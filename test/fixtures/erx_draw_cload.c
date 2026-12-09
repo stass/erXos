@@ -7,7 +7,7 @@
  * codes, written out without the image it loads into, so it counts the
  * bytes the codes take and stores no pixel. It stands in for cloadmemimage
  * of the 9front build, the twin's oracle in docs/design-display.md
- * ("Verification and testing"), until that build exists (TODO.md).
+ * ("Verification and testing"), until that build exists (docs/track).
  */
 
 #include <stddef.h>

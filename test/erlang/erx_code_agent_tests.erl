@@ -259,7 +259,7 @@ a_runtime_below_a_floor_fails_its_start() ->
 %% code_load_reason. A local alias and pid are shorter, so a field one of these messages
 %% gains past the model's is what makes it fail.
 %% erts_debug:flat_size/1 counts the local heap, near the funnel's count but not it; the
-%% funnel's own check of these terms is docs/todo-domains.md's "code bounds" item.
+%% funnel's own check of these terms is docs/track/domains.dl's "code bounds" item.
 the_largest_answers_fit_the_answer_floors_test() ->
     spawn_starter(env(false)),
     Report = receive {erx_code_agent, _} = Reported -> Reported

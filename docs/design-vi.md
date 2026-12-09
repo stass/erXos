@@ -844,7 +844,7 @@ of output. A one-line scroll changes every row, so on a console line at
 115,200 bit/s it rewrites the screen, about 170 ms (unmeasured). Scrolling
 with the terminal's own scroll commands when the new screen is the old
 one shifted would send one row instead; that waits for a measurement on
-the [performance watch list](todo-performance.md).
+the [performance watch list](track/performance.dl).
 
 ## Open decisions
 

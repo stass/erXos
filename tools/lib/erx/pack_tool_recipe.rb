@@ -18,7 +18,7 @@ module Erx
   module PackToolRecipe
     # BLAKE3's portable C, the same sources the kernel builds; the host tools
     # could take its SIMD code too, which is not imported
-    # (docs/todo-performance.md).
+    # (docs/track/performance.dl).
     BLAKE3 = %w[kernel/crypto/blake3/blake3.c kernel/crypto/blake3/blake3_portable.c].freeze
     # Each program: its binary's name, the cores it links and its main.
     PROGRAMS = { 'checker' => ['pack-check', ['kernel/core/pack.c', 'liberx/image_plan.c', *BLAKE3].freeze, 'tools/host/pack_check.c'].freeze,

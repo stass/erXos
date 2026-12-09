@@ -15,7 +15,7 @@ gives up and ends, and with it user_sup, kernel_sup's `temporary` child,
 which kernel_sup neither restarts nor counts (otp/lib/kernel/src/kernel.erl),
 as for erx_syslog_sup (docs/design-log.md, "Service lifetime and restart"):
 the machine runs on without a console, and a request to `user` then waits
-for ever (TODO.md).
+for ever (docs/track).
 """.
 -behaviour(supervisor).
 

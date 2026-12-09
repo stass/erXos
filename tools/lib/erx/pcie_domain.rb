@@ -114,7 +114,7 @@ module Erx
     # virtio-mmio row for them (docs/design-virtio-pci.md, "The QEMU suites"). The harness
     # attaches each device where this manifest places it (QemuPlan.argv). The console is
     # left out: the line's device is the system domain's, and the manifest check places a
-    # PCIe function only on a configured domain (docs/todo-drivers.md, the pcie suite's
+    # PCIe function only on a configured domain (docs/track/drivers.dl, the pcie suite's
     # unbuilt cases). The units move first, while the usb domain's pci facet is there for
     # each new holder's to be made like it (Manifest::Edit.moved_unit).
     def self.manifest_source(root, platform:)

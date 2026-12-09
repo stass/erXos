@@ -18,7 +18,7 @@
 # a not_run line to its cause.
 #
 # KIND says why:
-#   bug         a bug in erXos's code, with its TODO.md item in REASON
+#   bug         a bug in erXos's code, with its docs/track item in REASON
 #   fiasco      a documented difference of Fiasco and its backend, which
 #               erXos's kernel removes; REASON names where it is documented
 #   upstream    musl's or libc-test's own code; REASON cites the source

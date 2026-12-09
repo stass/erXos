@@ -239,7 +239,7 @@ installs() ->
 %% "Handing a facet on") does not exist, and the spec is refused without admitting a
 %% domain. The funnel reads no grant record: the grants installed here (b's grant of
 %% echo, the system domain's own, a's mint) are the fixture for the attenuating hand-on
-%% of TODO.md's facets item, which tells them apart, and each is refused alike.
+%% of docs/track's facets item, which tells them apart, and each is refused alike.
 %% console, a stopgap name outside the table, passes with a process of the system
 %% domain, so the spec fails only at its boot, checked after the facets, and is refused
 %% with a process of another node.

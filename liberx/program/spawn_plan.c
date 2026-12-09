@@ -153,7 +153,7 @@ has_empty_slot(const erx_spawn_plan_t *plan)
  * addfchdir's error for a descriptor the child holds, by the object's kind,
  * so a new kind makes the compiler ask what it answers.  None of the
  * starter's kinds is a directory.  An addopen's open may be one, but the
- * plan cannot tell before the open is made, so it refuses (TODO.md).
+ * plan cannot tell before the open is made, so it refuses (docs/track).
  */
 static int
 fchdir_error(const erx_spawn_fd_t *fd)

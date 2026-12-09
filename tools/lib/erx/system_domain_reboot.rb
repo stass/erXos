@@ -21,7 +21,7 @@ module Erx
     # -no-reboot turns into QEMU's exit.
     #
     # The line naming peer is today's outcome, while the domain library's fault thread
-    # does not keep the stop's 3 s deadline (docs/todo-liberx.md, the ordered end). Once
+    # does not keep the stop's 3 s deadline (docs/track/liberx.dl, the ordered end). Once
     # it does, the library stops peer at that deadline and the coordinator logs the stop
     # as confirmed, with peer counted at the deadline; UNCONFIRMED then becomes that line.
     module Reboot

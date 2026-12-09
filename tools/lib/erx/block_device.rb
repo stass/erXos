@@ -132,7 +132,7 @@ module Erx
   #
   # A step that fails prints "failed" in its line. Killing QEMU loses what the guest has
   # not yet handed the device, not what the device completed into the host's page cache
-  # (TODO.md, the block service's flush).
+  # (docs/track, the block service's flush).
   module BlockDevice
     SECTORS = 16
     TRANSPORT_VERSION = 2

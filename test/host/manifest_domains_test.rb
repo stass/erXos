@@ -1786,7 +1786,7 @@ class ManifestDomainsTest < Minitest::Test
   end
 
   # Seeds: two grants of one UART; two line grants of different UARTs, since one line
-  # service serves one line (TODO.md); and a grant to a session template.
+  # service serves one line (docs/track); and a grant to a session template.
   def test_a_manifest_grants_one_line_to_a_configured_domain
     refused_line('facet.parameter', with_line(line_grant('la', '@domain.alpha', '/pl011@9050000'),
                                               line_grant('lb', '@domain.beta', '/pl011@9050000')), /two line grants name one device/)

@@ -37,7 +37,7 @@ outside every job (docs/design-programs.md, "The command server"). The
 handler takes the three values from the server's table and waits for
 its start, which start/1 sends with a key only it holds once it monitors
 the handler; it exits if the caller ends first. Until the runtime's job tags exist, the caller's
-job is its group leader, as the shell's jobs are (TODO.md, "a job's
+job is its group leader, as the shell's jobs are (docs/track, "a job's
 processes are found by group leader").
 
 The spec's `window => Display`, in place of a buffer, starts the program

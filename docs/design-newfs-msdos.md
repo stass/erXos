@@ -49,7 +49,7 @@ Decisions every reader needs:
   encoding it again gives the same bytes.
 * **Partition tables are `gpart`'s job, not this command's.** A blank
   stick is formatted whole through `/media/raw/diskN/data`. `gpart` is a
-  planned feature in `TODO.md`.
+  planned feature in `docs/track`.
 * **Two formatters make the test images.** Every test that takes a FAT
   image runs over the image fsimg writes and over the image this
   formatter writes and the FAT server fills, so each checks the other.
@@ -665,7 +665,7 @@ leaves them.
 A stick that must carry a partition table, for a reader that requires
 one, needs `gpart`. A subset (`create -s mbr|gpt`, `add -t fat32|efi`,
 `show`, `destroy`, over `/media/raw/diskN/data`) is a planned feature in
-`TODO.md`, designed when somebody needs it.
+`docs/track`, designed when somebody needs it.
 
 ## One declaration of each structure
 

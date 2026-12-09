@@ -6,7 +6,7 @@
 A job's leader: the group leader of every process a job starts, which ends
 them all when the process that started the leader ends, so no process a job
 started outlives the shell or the exec it ran under. It stands in for the
-runtime's job tag (docs/design-shell.md, "Jobs and their tags"; TODO.md, "a
+runtime's job tag (docs/design-shell.md, "Jobs and their tags"; docs/track, "a
 job's processes are found by group leader"). The command shell starts one
 per job (erx_shell), and `rc -c` on a tty one for its whole command
 (erx_shell_script:command/3).

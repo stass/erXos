@@ -15,7 +15,7 @@ The clock is chosen once, by `select/1`, before any process of the stack starts:
 * `monotonic`, the default: `erlang:monotonic_time(microsecond)`, `erlang:send_after/4` at
   the deadline rounded up to the millisecond, and `erx_bytes:entropy/1`;
 * `{virtual, Clock}`: a test's clock process, to be served by `erx_net_vclock`, test code
-  that no image or release holds. That module is not built (docs/todo-network.md), so
+  that no image or release holds. That module is not built (docs/track/network-stack.dl), so
   `select/1` refuses a virtual clock with `{error, {seam, clock, erx_net_vclock}}` and the
   stack runs only on the monotonic clock.
 
@@ -48,7 +48,7 @@ one replaces it, or `infinity` when none is pending.
 
 -doc """
 Chooses the clock for every process of the stack on this node. Refuses a virtual clock,
-whose `erx_net_vclock` is not built (docs/todo-network.md).
+whose `erx_net_vclock` is not built (docs/track/network-stack.dl).
 """.
 -spec select(source()) -> ok | {error, {seam, clock, erx_net_vclock} | {clock, term()}}.
 select(monotonic) ->

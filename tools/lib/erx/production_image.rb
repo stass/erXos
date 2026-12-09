@@ -89,7 +89,7 @@ module Erx
     # The emulator's archive, which in the BeamAsm flavour holds asmjit's objects
     # beside ERTS's own, so its attribution there carries asmjit's notice too. It
     # also holds imports' objects whose notices it does not carry yet
-    # (docs/todo-storage.md, the production image's attribution item).
+    # (docs/track/storage.dl, the production image's attribution item).
     EMULATOR_ARCHIVE = 'libbeam.a'
     # Every other OTP archive's attribution: OTP's own license and status.
     OTP_ATTRIBUTION = { license: 'Apache-2.0', notices: ['otp/LICENSE.txt'].freeze, status: DependencyStatus::PERMANENT }.freeze
@@ -97,7 +97,7 @@ module Erx
     # One of the archives that the root or an added program links, or a fetched data file the
     # image carries (priv_archive), attributed whole under the license stated here, with
     # notices the tree paths of the documents that license names, and evidence saying how.
-    # TODO.md holds the gap: the boot cores hold BLAKE3 as well.
+    # docs/track holds the gap: the boot cores hold BLAKE3 as well.
     # font_data: true states that the OFL-1.1 content in the license is font data (LicenseExpression::FONT_DATA_ONLY).
     Archive = Data.define(:path, :label, :license, :status, :notices, :font_data, :evidence) do
       def initialize(path:, label:, license:, status:, notices:, font_data: false,
@@ -579,7 +579,7 @@ module Erx
     # kind does not take is refused before Fiasco builds (check_medium), and so is a
     # published medium in a tree whose Doom example is not fetched (DoomProgram.check_fetched,
     # which the one build runs again). Nothing on disk tells a published medium from a
-    # builder's yet (docs/todo-site.md, "site, the QEMU virt download"). Returns build's or
+    # builder's yet (docs/track/site.dl, "site, the QEMU virt download"). Returns build's or
     # build_medium's result. The raspi4b suite packs the development card for QEMU's
     # model (Machine.qemu_model) into a directory of its own (Raspi4bShell::PACKED_DIRECTORY).
     def self.pack_platform(root:, runner:, compiler:, linker:, platform:, medium:, jobs: 4, apps: ImageApps.none,
@@ -842,7 +842,7 @@ module Erx
     # build packs the development medium (MediumKind), so the check needs no example
     # fetched, with the kiosk: a card carries its own, as every card does, and QEMU's
     # medium takes the published one as its builder's app, so both compare the package's
-    # bytes. The published media, with Doom, are not compared (TODO.md, "the published
+    # bytes. The published media, with Doom, are not compared (docs/track, "the published
     # media and the Doom example").
     def check_reproducible(directory:)
       directory = OutputDirectory.prepare(root: @root, path: directory)
@@ -1259,7 +1259,7 @@ module Erx
       # record, and each PL011 the root drives physically (physical_paths) a -erx_record device
       # record (liberx/backend/core/boot_manifest.c, devices_read and device_kind). A
       # framebuffer row the system domain holds is not counted: its record depends on whether
-      # the firmware's tree placed the framebuffer, which the manifest does not say (TODO.md).
+      # the firmware's tree placed the framebuffer, which the manifest does not say (docs/track).
       def self.held_record_words(root, manifest, units, hostlink:)
         kinds = DeviceKinds.given(root).map { |kind| [kind.role, kind.compatible] }
         physical = physical_paths(manifest, hostlink: hostlink)
@@ -1626,7 +1626,7 @@ module Erx
          # An ordinary listing is its first page, [partial] when the page cut it
          # (docs/design-live.md, "The inspect service"). This boot's processes pass
          # inspect_reply_max, so the point does not show that every domain before
-         # the cut answered (docs/todo-inspection.md, erx:i()'s processes section).
+         # the cut answered (docs/track/inspection.dl, erx:i()'s processes section).
          console_point('inspect-processes', %r{\A/processes  [1-9][0-9]* entries(?: \[partial\])?\r*\n\z}n),
          console_point('inspect-scope', /\Aroot pool: pages of the root's pool:/n),
          console_point('inspect-answer', /\Aok\r*\n\z/n, type: PROC_EXPRESSION),

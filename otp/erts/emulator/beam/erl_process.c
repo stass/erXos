@@ -5718,7 +5718,7 @@ erts_sched_set_wakeup_other_type(ErtsSchedType sched_type, char *str)
  * backend ERTS runs on. That is Fiasco's rule: a spinning scheduler counts as
  * awake, so no trigger wakes it for its work, and it keeps the threads of a
  * lower band off its CPU. erXos's kernel, where very_short stays selectable,
- * does not host ERTS (docs/todo-runtime.md).
+ * does not host ERTS (docs/track/runtime.dl).
  */
 int
 erts_sched_set_busy_wait_threshold(ErtsSchedType sched_type, char *str)

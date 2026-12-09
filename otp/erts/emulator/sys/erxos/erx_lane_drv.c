@@ -477,7 +477,7 @@ input_act(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id, const lane_frame_t 
 		 * A LINK the peer has no link right for is kept when the target already holds a
 		 * link with the sender, as one of this domain's processes makes toward a peer's
 		 * process it was sent. That conditional LINK needs a link record the input task can
-		 * read (TODO.md); without it the LINK is answered as for an absent target, which is
+		 * read (docs/track); without it the LINK is answered as for an absent target, which is
 		 * wrong only when such a link exists: the peer's process then gets an exit of noproc.
 		 */
 	case ERX_FUNNEL_ANSWER_NOPROC:
@@ -512,7 +512,7 @@ typedef enum {
 /*
  * The bytes the entry's queue holds beyond what the busy limit counts: the answers it has
  * not sent, and any send of this domain's own with no process or from an async_dist one
- * (TODO.md, lane driver residuals). Read under the queue's lock, so the two sizes agree.
+ * (docs/track, lane driver residuals). Read under the queue's lock, so the two sizes agree.
  */
 static Sint64
 answers_unsent(DistEntry *dep)

@@ -1071,5 +1071,5 @@ pages, not by a test.
    check of the constructs Mermaid refuses and beautiful-mermaid draws,
    or not at all, leaving GitHub's preview and the review of rendered
    pages to catch such a diagram? Recommendation: not now, with the gap
-   kept as a low-severity item of `TODO.md`; the two diagrams the probe
+   kept as a low-severity item of `docs/track`; the two diagrams the probe
    found rejected are fixed in their source.

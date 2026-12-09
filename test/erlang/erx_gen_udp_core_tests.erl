@@ -90,7 +90,7 @@ active_modes() ->
 
 %% A datagram socket keeps its mode and active mode only; what only a TCP socket process
 %% keeps is refused, at open and at setopts, where stock gen_udp takes `buffer` (a
-%% difference in TODO.md) and refuses `{packet, 2}` at open.
+%% difference in docs/track) and refuses `{packet, 2}` at open.
 tcp_options_refused() ->
     [?assertEqual({error, einval}, erx_gen_udp:open(0, [Opt])) || Opt <- [{buffer, 1000}, {packet, 2}, {packet_size, 10}]],
     Core = new(#{}),

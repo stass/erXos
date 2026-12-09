@@ -97,7 +97,7 @@ From them:
 
 * **Every build promises**, for trusted workloads: the results in [the call table](#the-call-table),
   no memory errors, no deadlock, and exact accounting of whatever it reports. The call table is
-  the target, and each place the code differs from it is a bug in `TODO.md`.
+  the target, and each place the code differs from it is a bug in `docs/track`.
 * **A release build on Fiasco promises**, for every domain, trusted or not: isolation of each domain's
   memory and capabilities by Fiasco's address spaces and object spaces, which only the root
   writes, so that isolation rests on Fiasco and on the root's request decoder and placement code
@@ -368,7 +368,7 @@ would act for its caller on an object no admission checked. The `fiasco-private-
 entry points, `erx_fiasco_body_<call>`, to the generated dispatch. So a body holds nothing that names an object or a
 task but its admitted arguments and its caller: no function it can call turns an integer into either,
 and no function it can see takes one but those residuals. Three things the checks do not reach are residuals of
-[the TODO](todo-fiasco.md): `object.h` declares `erx_fiasco_object_admit` and `wire.h` the dispatch, so a body could call
+[the TODO](track/fiasco.dl): `object.h` declares `erx_fiasco_object_admit` and `wire.h` the dispatch, so a body could call
 either with a plan or a request of its own, and `core/handles.h`, which bodies include, declares the table's index-taking functions,
 which a body cannot call only because it holds no table pointer; and the include rules read include text,
 where a check of each body object's undefined symbols would read what it calls.
@@ -382,7 +382,7 @@ rights a field needs whatever the request's other values, and a right that follo
 body's rule over the admitted rights, `ERX_ERIGHTS` without it.
 
 No function a body can call takes a raw handle, and its view holds no handle word, so a body
-never holds one to compare ([the residuals](todo-fiasco.md) list what the checks do not reach). The handle table's operations take admitted entries: a
+never holds one to compare ([the residuals](track/fiasco.dl) list what the checks do not reach). The handle table's operations take admitted entries: a
 close frees the admitted entry ([Close and destroy](#handles)) and a duplicate copies it through
 the one copy, so each takes one lookup in all; a destroy ends the admitted object after its
 creator and keep checks; a pass takes `from` and `to` as admitted spaces, and `object.c`'s pass
@@ -961,7 +961,7 @@ its own semaphores; and loads and stores to its memory. Its setup does reach the
 Every consumer kept in Phase 1 has a row, and `ERX_ENOTSUP` answers everything else. This one table
 gives every call's result on Fiasco, its refusals included, on a development build and a release
 alike; it is the one place results are written, and the downside rows and other sections cite it.
-It is the target, and code that differs from it is a bug in `TODO.md`. Its last column names the rows of [Downsides against erXos's kernel](#downsides-against-erxoss-kernel)
+It is the target, and code that differs from it is a bug in `docs/track`. Its last column names the rows of [Downsides against erXos's kernel](#downsides-against-erxoss-kernel)
 where the result differs from erXos's kernel's, and a row whose last column says none gives erXos's
 kernel's result. The parity review between the backends works from it: a difference that neither a row nor its downside
 names is a bug in one backend. A call that names a space takes `ERX_CAP_SELF` or a space handle, and
@@ -2895,7 +2895,7 @@ to the system domain's slogan a median of 849.5 ms with spinning off against 845
 `very_short`, within a spread of 10 to 21 ms, while the whole boot to the command shell, 4.917 against 4.961 s,
 resolves only to about a second, mostly by when the console's session starts
 ([the measurement](research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning)). A park on each
-wait between domains is not priced on the board ([the performance watch list](todo-performance.md)).
+wait between domains is not priced on the board ([the performance watch list](track/performance.dl)).
 
 **A yield.** `erx_yield` and musl's `sched_yield` through it call `l4_thread_yield`, which is a receive from the
 thread itself with a zero timeout. Upstream
@@ -3128,7 +3128,7 @@ entry that puts the range in the record and then does as `erx_thread_exit`.
 **Condition variables.** Upstream's `unlock_requeue` wakes the next waiter, instead of requeueing it, for
 priority-inheriting and process-shared mutexes. erXos's `unlock_next` (`pthread_cond_timedwait.c`) always does so and
 never uses `FUTEX_REQUEUE`, so neither umtx needs a requeue. The cost, one extra wake per waiter, is on
-[the performance watch list](todo-performance.md).
+[the performance watch list](track/performance.dl).
 
 #### Task exit
 
@@ -3274,7 +3274,7 @@ boot's old log first.
 
 Every test that does not pass has its verdict in `test/conformance/libc-test-verdicts.txt`, one line each: the result it must
 have, and why; a failed line also pins the places in libc-test's source that the test's error lines name. The reason is a difference this document states, musl's own behaviour with its source cited, a bug with its
-`TODO.md` item, or, for a test not run, the cause the plan names. A test the table does not name must pass.
+`docs/track` item, or, for a test not run, the cause the plan names. A test the table does not name must pass.
 `check-libc-test` fails on any result that differs from its line, a failed test that reports a place its line does not
 list, a test not run for another cause than its line's, a line naming no test, a boot that leaks the pool, and a boot that
 never says whether it did, so a test that starts to pass needs its line removed. The backend's
@@ -3616,7 +3616,7 @@ boot's decision and a branch, and the rounds with them off (221.1 to 233.8 ns) o
 in the history repository (`bench/qemu-hvf-Mac15,9-1cpu-erxos`, commit `10633aa`). HVF's numbers indicate only, since a
 counter read and a store under QEMU cost what the host makes them cost; the Raspberry Pi 4's number, which the default
 below rests on, is still to be measured, with `wake`, `vm` and a run with a reader following every CPU's `kernel` row,
-and [todo-performance.md](todo-performance.md) holds the item until it is.
+and [docs/track/performance.dl](track/performance.dl) holds the item until it is.
 
 **What the rings may cost.** A development build keeps the rings on by default as long as
 `nullcall.root-cross-space` on the Raspberry Pi 4 rises by no more than 5 % with them. Past that, the writer is made cheaper
@@ -4747,7 +4747,7 @@ What happens on each path:
   boot, which starts no console, and a boot whose log service never makes its first take leave the route at `uart` for the
   whole run: the kernel writes the UART as upstream does, and a test task's bytes reach it unchanged. No console driver runs
   in the first two; for the third, FD26 publishes what sharing costs. The route moves in the same `service_log_take` as the
-  log's sink, so it holds the same ordering against the driver's start, and the `TODO.md` item on that handoff covers both.
+  log's sink, so it holds the same ordering against the driver's start, and the `docs/track` item on that handoff covers both.
 * **The log service stops.** Takes stop, the ring fills, and further lines are counted. The restarted service's first take
   drains the ring and logs the count. If its supervisor gives up past its restart intensity, the ring's lines and its count
   reach the UART when the machine ends.
@@ -5235,7 +5235,7 @@ no test can drive the change:
   The fork ends that interrupt at its chip and the chips upstream of it and returns, so the CPU's
   priority drops. No test drives it: the race does not fire reliably, and the build has no
   in-kernel test. A handler whose object was bound to the software chip by then still leaves that
-  CPU's interrupt unended, a hang `TODO.md` records under FD33's gaps.
+  CPU's interrupt unended, a hang `docs/track` records under FD33's gaps.
 * **The yield.** A receive from the thread itself whose timeout hit before it would wait yields the
   time slice (`thread-ipc.cpp`, [A yield](#scheduling)). Its test is the native task suite's
   `yield` case: upstream's receive keeps the CPU to the end of its slice, so the case misses its
@@ -5285,7 +5285,7 @@ no test can drive the change:
   thread. A grace period that waits for another, busy CPU is no work of this CPU after the second
   step, so the idle CPU halts as before and its tick drives the rest: it never spins on another
   CPU. The `posix` benchmark's `thread-create-join` cell measures it
-  ([todo-performance.md](todo-performance.md)): without it each reap waits for the RCU tick. A
+  ([docs/track/performance.dl](track/performance.dl)): without it each reap waits for the RCU tick. A
   grace period it ended too early would free an object still in use; the cases that delete
   threads and stop tasks while other CPUs run, the native threads suite's `join_loop` and the
   native task suite's stops in their 4-CPU cells, run over it.
@@ -5779,7 +5779,7 @@ and baseline recorded as CLAUDE.md requires, in
 * **a service round trip**, the null request, to price what stays in the root, and, on the Raspberry Pi 4 with and
   without the branch-predictor patch, to decide whether the fork carries it
   ([The release's Fiasco build](#the-releases-fiasco-build), FD32;
-  [todo-performance.md](todo-performance.md));
+  [docs/track/performance.dl](track/performance.dl));
 * **a connection's setup** by the domain library: its creations, placements and maps, since they
   move through domain factories: six creations, two binds and six placements in two passes, 10 root
   requests, and no map, since each party maps its sides itself; a disconnect, two destroys and six
@@ -5790,7 +5790,7 @@ and baseline recorded as CLAUDE.md requires, in
   ([Verification](#verification)), the cost of a wake of the urgent scheduler by another
   scheduler, a trigger and a thread switch, and of its waits with a zero deadline at its process
   switches ([Urgency](#urgency);
-  [todo-performance.md](todo-performance.md));
+  [docs/track/performance.dl](track/performance.dl));
 * **the boot with parks in place of spinning**, on the Raspberry Pi 4, with `+sbwt none` against
   `very_short`, which prices the rule that a wait blocks ([Scheduling](#scheduling);
   [research-fiasco-measurements.md](research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning));
@@ -5887,7 +5887,7 @@ Decided, and applied above:
   * **What is tested.** No erXos test raises an SError, since QEMU `virt` raises none a guest can
     cause; a host test checks the root's choice of fault kind. The fork ends an interrupt whose pin
     was unbound after another CPU acknowledged it, but a handler already bound to the software chip
-    by then never ends that CPU's interrupt, a silent hang of the CPU that `TODO.md` records with the
+    by then never ends that CPU's interrupt, a silent hang of the CPU that `docs/track` records with the
     rest of this row's gaps.
 
   What the release accepts is that an asynchronous error ends the task presumed its source or the

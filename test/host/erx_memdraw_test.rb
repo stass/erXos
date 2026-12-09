@@ -14,7 +14,7 @@ require_relative '../../tools/lib/erx/memdraw_build'
 # random draw messages through erx_draw_core and erx_memdraw agree pixel for
 # pixel with erx_draw_ref, and Y payloads decode alike through erx_draw_image
 # and 9front's cloadmemimage. The emulator cannot load ASan's runtime into a
-# NIF (TODO.md, storage), so the same operations, rectangles far outside every
+# NIF (docs/track, storage), so the same operations, rectangles far outside every
 # image among them, also run in a harness under ASan and UBSan. Strings (a font
 # cache, glyphs and s and x) agree with erx_draw_ref too. The shapes run through
 # erx_memdraw and through the 9front build, 9front's libmemdraw unmodified, and

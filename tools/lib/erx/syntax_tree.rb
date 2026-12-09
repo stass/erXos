@@ -37,7 +37,7 @@ module Erx
   # record counts as the record's member; one reached through a pointer the
   # record holds belongs to the record that pointer names.
   #
-  # What it does not see, a residual for trusted code (TODO.md, kernel
+  # What it does not see, a residual for trusted code (docs/track, kernel
   # chokepoints): a record pointer passed through `...` or a union of
   # pointers, a declaration that disagrees with its definition in another
   # file, an embedded record zero-filled by its container's initializer,

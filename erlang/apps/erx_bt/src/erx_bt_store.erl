@@ -14,7 +14,7 @@ the window and the controller group.
 too_large | unavailable}`: in development builds `erx_bt_state_file` over the root of
 the domain's `bt_state` grant, mounted at its place, `/data/bt` (erx_ns:place/1). The
 release builds' backend, the vault's state slot `{state, "bt"}` (docs/design-system.md,
-"State slots"), waits on the vault (docs/todo-bluetooth.md). Each call runs in a short-lived process the store monitors and kills at
+"State slots"), waits on the vault (docs/track/bluetooth.dl). Each call runs in a short-lived process the store monitors and kills at
 `bt_store_timeout_ms`; a `get` not answered by then is `unavailable` and a `put`
 unconfirmed. The store waits on nothing else, so it answers every request it takes
 within a read and a put.

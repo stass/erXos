@@ -2964,7 +2964,7 @@ next run only under a handshake that orders them: each handler answers
 the shell once its program has taken the signal, and the shell gives
 the job its reads back only after every answer, and with it the
 handler opens the terminal for reading. That handshake is open work
-([TODO.md](../TODO.md)). Writes, `tcgetattr`, `tcsetattr`, `TIOCGWINSZ`
+([docs/track](track)). Writes, `tcgetattr`, `tcsetattr`, `TIOCGWINSZ`
 and a `poll`, for input or output, are not affected; a `poll` for input
 takes no byte.
 
@@ -4624,7 +4624,7 @@ thread, and the price is `ENODEV` for a shared mapping of any other
 file, a documented difference with a test
 ([Shared libraries and mappings of
 files](#shared-libraries-and-mappings-of-files)). It is the file-backed
-object of [todo-kernel.md](todo-kernel.md), designed on its own if a
+object of [docs/track/kernel.dl](track/kernel.dl), designed on its own if a
 program needs shared pages of a changing file.
 
 **A session's object for each file mapped shared**, filled and written
@@ -4673,7 +4673,7 @@ third ([design-files.md](design-files.md#performance)).
 | `system`, `popen` and Erlang commands started by programs are slow, a command domain's start each first time | medium | a program that runs many commands is slow at its first | the command domain is kept for the program's image, so a second command costs a frame; a small release for the command image; `tools/erx bench system` |
 | `fork` of a large program is slow, a copy of all its memory | medium | `fork` followed by `exec` wastes the copy | `posix_spawn` stays the fast path; `tools/erx bench fork`; the copy-on-write `fork` option |
 | A session's code objects hold much of its budget | low | the session runs out of memory sooner | `code_objects_max` and an eighth of the budget bound the table; eviction keeps live objects alive in their programs only, and a failed fill or start holds nothing; data objects are the program's own and end with it |
-| Ported programs map a changing file shared, as SQLite with `mmap_size` set, LMDB and Berkeley DB do | medium | `mmap` fails with `ENODEV`, and a program that does not fall back to `read` and `write` fails | a program that needs it brings the file-backed object of [todo-kernel.md](todo-kernel.md) forward as a design of its own; the programs' corpus is searched for `MAP_SHARED` when each is ported |
+| Ported programs map a changing file shared, as SQLite with `mmap_size` set, LMDB and Berkeley DB do | medium | `mmap` fails with `ENODEV`, and a program that does not fall back to `read` and `write` fails | a program that needs it brings the file-backed object of [docs/track/kernel.dl](track/kernel.dl) forward as a design of its own; the programs' corpus is searched for `MAP_SHARED` when each is ported |
 | A static position-independent link through the task script that the planner refuses: a probe link, with `liberx` and musl built `-fPIE`, a `main` that returns 0 and the script naming the six dynamic sections, linked with LLD 23.1.3 and gave the shape above, the listed tags but `DT_FLAGS`, every relocation relative, `PT_DYNAMIC` at the start of the writable load, and an empty `PT_DYNAMIC` in the fixed link; no planner ran over it and nothing booted it | medium | a package's program fails the planner or the boot image's fixed programs fail the Fiasco backend's `erx_image_map` | `erx_elf_plan`'s host build over the SDK fixture's link, and the QEMU fixture's run, before the SDK's link lands |
 | Open second-tier question: `exec`'s step 1 has `liberx` check the file with `erx_elf_plan` in the program's own layer ([Exec](#exec)), but the `elf-reader-callers` chokepoint admits only `erx_exec`'s load and its pure core, the Fiasco backend's `erx_image_map`, the host planner, the fuzz target and the loader's host driver (`tools/lib/erx/chokepoint_rules/exec.rb:20-33`), and its seed is a call from `liberx/program` | certain once `exec` is built | the check fails the build, or the rule gains a site in the program layer and stops being one funnel | recommended: step 1 calls the pure planner of `liberx/exec/load_plan.c`, the funnel's own file, so the rule's sites stay as they are and `exec` and the loader refuse a file by one decision; the alternative, leaving the check to the next image's loader, loses `ENOEXEC` with the old image whole, which POSIX's `exec` requires |
 | Open second-tier question: shared libraries and dynamic executables need `DT_NEEDED`, a `DT_JMPREL` table of symbol relocations and `RELRO` ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files)), which the first tier's closed list of tags and its one relative relocation type refuse | certain once shared libraries are built | no library loads | recommended: one planner with one closed list per kind of file in `abi/formats/elf64.txt`, the static executable's list unchanged and a library's list naming exactly what musl's dynamic linker reads, chosen by the file's kind and never widened for a static executable |

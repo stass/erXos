@@ -70,7 +70,7 @@ flag outside this module's tables, a missing or extra key, or a value out
 of range fails with `einval`. The numeric encoding of a C program's struct
 belongs to the program protocol, not to this module.
 
-What it does not do, each recorded in TODO.md: VLNEXT, VDISCARD and
+What it does not do, each recorded in docs/track: VLNEXT, VDISCARD and
 FLUSHO, ECHOPRT, and the width of a double-width character on erase. Its
 other characters and flags behave as FreeBSD's do; IGNBRK, BRKINT, IGNPAR,
 INPCK, IXOFF, the control flags and the speeds are kept and returned, and

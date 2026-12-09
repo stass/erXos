@@ -23,7 +23,7 @@
  * receives into slot 0 and parks nothing.
  */
 
-/* Room for each faulting thread whose space's server has not stopped it yet, which nothing enforces (docs/todo-fiasco.md). */
+/* Room for each faulting thread whose space's server has not stopped it yet, which nothing enforces (docs/track/fiasco.dl). */
 #define ERX_FIASCO_REPLY_SLOTS	64u
 
 typedef struct erx_fiasco_reply_slots {

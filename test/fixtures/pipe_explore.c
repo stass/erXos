@@ -396,7 +396,7 @@ static const scenario_t scenarios[] = {
 	  .calls = { 1, 1 } },
 	/* The loss with nothing written: with bytes to read, the loss report
 	 * pending at each party keeps every step of the others in play, and
-	 * the shape is too large to explore (TODO.md). */
+	 * the shape is too large to explore (docs/track). */
 	{ .name = "coread-lost", .nw = 1, .nr = 2, .writes = { { 0 } },
 	  .deep = { { 0 } }, .read_len = 5, .lost = true,
 	  .calls = { 1, 2 } },

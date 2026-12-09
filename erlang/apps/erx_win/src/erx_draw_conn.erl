@@ -88,7 +88,7 @@ its core holds.
 A call to a connection that has ended answers `{error, ebadf}`. A crash
 report's state shows neither the images, the pixels nor the write
 (format_status/1); its stack trace and queued calls are not scrubbed
-(TODO.md).
+(docs/track).
 """.
 
 -include("generated/erx_abi.hrl").

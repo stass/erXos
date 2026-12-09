@@ -228,7 +228,7 @@ erXos's writer.
 | `SB_CHKSUM` | W, set at format | detects a corrupt superblock copy, so mount takes the other instead of a wrong geometry |
 | `LOST_FOUND` | W, not set at format | a directory with no rule a writer must keep; `fsck.f2fs` reconnects unreachable files into it, which on erXos's own volumes would hide an erXos bug from the oracle ([T 76]) |
 | `INODE_CRTIME`, `FLEXIBLE_INLINE_XATTR`, `QUOTA_INO`, `PRJQUOTA` | R only | images Linux distributions and Android tools make. A reader decodes nothing new: the creation time and project id are fields it ignores, the inline xattr size is one input of the inode layout ([Inodes](#inodes)), and quota files are inodes outside the tree. A writer would have to maintain them, so the volume mounts read-only |
-| `ENCRYPT`, `COMPRESSION`, `ATOMIC_WRITE` | refused, even read-only | decided in [design-storage.md](design-storage.md#read-write-storage); TODO.md keeps encryption and compression as items |
+| `ENCRYPT`, `COMPRESSION`, `ATOMIC_WRITE` | refused, even read-only | decided in [design-storage.md](design-storage.md#read-write-storage); docs/track keeps encryption and compression as items |
 | `VERITY`, `CASEFOLD` | refused | read-only verified content is EROFS under `erx_verity`; UNIX names are case-sensitive |
 | `BLKZONED`, a device list, `DEVICE_ALIAS`, `PACKED_SSA`, `RO` | refused | no zoned or multi-device media; layouts not studied |
 | any other bit | refused | unknown |
@@ -602,7 +602,7 @@ checkpoint, cleaning and the NAT scan ([The volume state](#the-volume-state)), a
 foreground cleaning need, but no other client's request. So no two requests of the volume ever interleave,
 no read sees part of a write, and the volume keeps no order of its own
 for a file's requests. Running requests of different files at once is a
-measured question ([todo-performance.md](todo-performance.md)).
+measured question ([docs/track/performance.dl](track/performance.dl)).
 The volume is linked to its supervisor, which runs at a restart
 intensity of 0: the end of the volume process, for a
 bug, a failed write or a failed flush, ends the storage domain, and the
@@ -1444,7 +1444,7 @@ An `fsync` is one request, and the volume runs one request at a time, so
 records are written one at a time, and a chain is a sequence of complete
 records with at most one incomplete one at its end. Folding the records
 of the `fsync`s that wait into one, group commit, is left for a latency
-measurement to ask for ([todo-performance.md](todo-performance.md)). An
+measurement to ask for ([docs/track/performance.dl](track/performance.dl)). An
 `fsync` that arrives while a checkpoint is in flight waits for it and is
 then planned in the new epoch, so no record straddles a checkpoint.
 
@@ -2367,7 +2367,7 @@ clean room's facts too.
   1 MiB of DMA memory ([design-storage.md](design-storage.md#data-model)),
   and four flushes; so the format's time on a card follows the NAT's
   size and the SD host's request size
-  ([todo-performance.md](todo-performance.md)). The counting test,
+  ([docs/track/performance.dl](track/performance.dl)). The counting test,
   `the_formats_cost_test_` in `test/erlang/erx_f2fs_format_tests.erl`,
   formats that partition through a window of the SD host's requests
   over a device that counts them and fails on any other figure.
@@ -3323,7 +3323,7 @@ chain written to the hot node log, which Linux's replay then misses.
 
 What to measure, with `tools/erx bench fs` on QEMU under HVF, and on the
 Pi 4's SD card at M12; each suspected cost is on the
-watch list ([todo-performance.md](todo-performance.md)):
+watch list ([docs/track/performance.dl](track/performance.dl)):
 
 * `fsync` latency: two flushes and one block written twice per record,
   against Linux's one preflush and FUA write;
@@ -3347,7 +3347,7 @@ watch list ([todo-performance.md](todo-performance.md)):
   or a per-file write buffer would turn into fewer writes
   ([Alternatives considered](#alternatives-considered)); the card
   profile and the comparison with Linux's F2FS on the same card in
-  [todo-performance.md](todo-performance.md) settle the number of logs;
+  [docs/track/performance.dl](track/performance.dl) settle the number of logs;
 * checkpoint cost: whole NAT and SIT blocks for every changed entry, with
   no journals, a checkpoint per timer tick while anything is dirty, and a
   checkpoint whenever the epoch's charge reaches its 512 blocks;
@@ -3376,7 +3376,7 @@ not with time, and an idle volume writes nothing. The counting test,
 `the_checkpoint_periods_cost_test_` in
 `test/erlang/erx_f2fs_volume_tests.erl`, fails above these figures; what
 the flushes cost on the Pi 4's card, in time and in wear, is a card
-measurement ([todo-performance.md](todo-performance.md)).
+measurement ([docs/track/performance.dl](track/performance.dl)).
 
 The common operations' costs in the volume process, with K accesses to
 an unchanged file, B the blocks of one write inside one direct node and
@@ -3569,7 +3569,7 @@ must fail it:
   macOS, so file-system test suites run on the host. A new mechanism whose consumer
   is the file-system test tool alone, which runs inside erXos instead; the interpreter
   reaches `erx_fs` without one, and the Mac's FUSE layer is a separate
-  item of [TODO.md](../TODO.md) for the namespace mount.
+  item of [docs/track](track) for the namespace mount.
 * **A reader of `log-writes`' log format**, so the harness enumerates
   subsets of Linux's writes as it does its own. Only Linux's GPL source
   and documentation state the format, so it would need a facts record
@@ -3598,7 +3598,7 @@ must fail it:
 | A Linux chain shape the records do not describe | low | a replay that fails the mount | the mount fails safely; the oracle's dirty Linux images exercise replay |
 | Linux, extending a file, reads the nodes a cut left mapped past its size | low | after a cut between a large truncate's steps, the file's old bytes in Linux's extension of it | the nodes-past-a-size probe settles it; if Linux reads them, a large truncate frees from the file's end and lowers the size at each step, so no checkpoint commits a slot past a size |
 | A medium that tears within a sector | low | a torn commit block or superblock | the storage design's sector assumption; recorded with the block driver's residual |
-| A cheap card keeps fewer than two units open, as some of Bergmann's did | medium | two logs alternate, and writes fall to tens of KB/s | the card profile of [todo-performance.md](todo-performance.md) measures the open-unit limit before G13; a card below two is a reason to revisit the file system, recorded with the measurement |
+| A cheap card keeps fewer than two units open, as some of Bergmann's did | medium | two logs alternate, and writes fall to tens of KB/s | the card profile of [docs/track/performance.dl](track/performance.dl) measures the open-unit limit before G13; a card below two is a reason to revisit the file system, recorded with the measurement |
 | A card's unit is larger than the 2 MiB section | medium | a cleaned section frees part of a unit, and the card copies the rest | accepted: `mkfs.f2fs`'s default makes the same one-segment sections on such cards ([T 2]); no measurement of section sizes is planned |
 | SD cards that ignore flushes | medium | any ordering lost on the Pi | recorded with the block driver's residual; the Pi's half of G13 measures it |
 | Two flushes and a pre-image per `fsync` too slow | medium | commit latency at G13 | the measurement decides; group commit across waiting `fsync`s and a forced-unit-access write are the fixes on the table |

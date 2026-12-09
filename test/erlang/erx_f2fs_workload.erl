@@ -33,7 +33,7 @@ The profiles weight the generator:
   syncs.
 
 The design's near-full profile, which meets the cleaner, waits for the
-cleaner (TODO.md); a run that answers enospc fails.
+cleaner (docs/track); a run that answers enospc fails.
 """.
 
 -export([generate/2, cells/0, fixed/0, corpus/0, geometry_sectors/1, profiles/0, payload/3]).

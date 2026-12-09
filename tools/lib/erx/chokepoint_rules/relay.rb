@@ -65,7 +65,7 @@ module Erx
         # module that holds its pid could reach it without naming
         # erx_tty_owner; the request for an open made for reading, which
         # open_reader builds, is refused outside erx_session_relay. Other
-        # requests built by hand pass it (TODO.md, relay).
+        # requests built by hand pass it (docs/track, relay).
         Chokepoints::ErlangForbidden.new(
           name: 'relay-requests', rule: 'only erx_session_relay builds {open, Holder, read}, the request for an ' \
                                         'open of the terminal made for reading',

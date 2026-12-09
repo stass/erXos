@@ -66,7 +66,7 @@ here logs, and no error term carries a request or an entry: a refusal is an atom
 %% Every operation may answer `unavailable`. `sae_commit` answers the station's scalar
 %% and element, `sae_key` the exchange's KCK and `ptk` the PTK's three keys, each else
 %% why there is none ("Credentials"). This core holds no SAE exchange and refuses
-%% `sae_commit` and `sae_key` as `badarg` (docs/todo-network.md, SAE's secret half).
+%% `sae_commit` and `sae_key` as `badarg` (docs/track/network-stack.dl, SAE's secret half).
 -type answer() :: ok | {ok, [name()]} | {ok, erx_wpa_kdf:ptk()} | {ok, <<_:256>>, <<_:512>>} | {ok, <<_:256>>}
                 | {error, unavailable | full | no_entry | no_secret | sae_only | no_pmk | no_commit
                           | bad_element | badarg | eio}.
@@ -253,7 +253,7 @@ marked(Entry) -> Entry.
 
 %% Entry kept under Ssid. A `set` replaces the PMK and keeps the entry's mark, since a
 %% `set` never clears a mark, and its SAE secret, since it carries no SAE values to
-%% replace it with (docs/todo-network.md, SAE's secret half), so giving a PSK never
+%% replace it with (docs/track/network-stack.dl, SAE's secret half), so giving a PSK never
 %% loses an SAE secret.
 set(Ssid, Entry, #{entries := Entries} = State) ->
     Set = State#{entries := Entries#{Ssid => Entry}},

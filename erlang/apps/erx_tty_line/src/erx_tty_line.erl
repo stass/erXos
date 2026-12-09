@@ -23,7 +23,7 @@ it ended (erx_console:shell_ending/1) and ends, which the line sees through
 its monitor; the line sends the channel that ending, `{exited, Status}`, or
 `{signaled, sigint}` for an exec Ctrl-C ended, a signal of the signal set
 tty_master of abi/signals.txt. That send exports the line process to the
-SSH domain; the tty's relay is to send the ending instead (docs/todo-session.md).
+SSH domain; the tty's relay is to send the ending instead (docs/track/session.dl).
 """.
 
 -behaviour(erx_session_line).

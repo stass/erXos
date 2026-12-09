@@ -466,7 +466,7 @@ shift(Count, Sh) ->
 %% rc's whatis: a set variable as an assignment, then a function, a builtin
 %% or what the runner runs for the name. A function's body is not printed:
 %% the tree keeps no source text and the evaluator has no printer of trees
-%% (TODO.md), so whatis says so instead of printing something else.
+%% (docs/track), so whatis says so instead of printing something else.
 whatis(Name, Sh) ->
     Value = var(Name, Sh),
     Sh1 = case Value of

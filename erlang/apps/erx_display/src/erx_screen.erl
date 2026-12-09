@@ -51,7 +51,7 @@ presents, and sends what they push as one frame.
 
 The core is made with the direct path closed: the core decides that path
 from the layout alone, without the buffer's size the design asks for, so
-every frame takes the copy path (TODO.md, the display domain).
+every frame takes the copy path (docs/track, the display domain).
 
 A window's end, seen by the screen's monitor on it, drops its image and
 its waiting present. The driver's end also ends this process: the

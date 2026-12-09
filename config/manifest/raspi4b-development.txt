@@ -63,10 +63,10 @@
 # windows_pixels_default, 8 MiB, each with its 4 KiB lane, for the apps row's four apps,
 # and nine more for sessions of root's template, whose display_root grants the display
 # (development.txt), 72 MiB and 36 KiB, where property 18 asks two, root's one session's
-# and its replacement's (docs/todo-display.md, "the display domains' outer budgets"); its
+# and its replacement's (docs/track/display.dl, "the display domains' outer budgets"); its
 # quota of seven connections is the four apps', root's session's, its replacement's and
 # the USB domain's input tree's.
-# Its memory and the display share's 100 mcpu are measured on neither board (TODO.md).
+# Its memory and the display share's 100 mcpu are measured on neither board (docs/track).
 limits display
   memory 41943040
   outer 110153728
@@ -158,7 +158,7 @@ unit gpio
 # pcie: the PCIe domain's unit, whose domain's rows are the common part's: the BCM2711's
 # bridge, closed, with its one listed place, the VL805, and its first line, SPI 147, which
 # the PCIe domain holds masked (docs/design-pcie.md, "The closed bus"; docs/design-platforms.md,
-# "PCIe bridges"); its second, SPI 148, is in no unit (docs/todo-domains.md, "the bridge's second line").
+# "PCIe bridges"); its second, SPI 148, is in no unit (docs/track/domains.dl, "the bridge's second line").
 # The BCM2711 bridge's driver starts it, and the enumerator gives the VL805 to the USB domain.
 unit pcie
   placement "pcie"
@@ -204,7 +204,7 @@ system_image
 # acts on genet0's link, to the system domain alone (property 8).
 #
 # Its 36 MiB is QEMU virt's measurement of the stack over erx_virtio_net; the stack over
-# erx_genet is not measured on the Pi (docs/todo-performance.md).
+# erx_genet is not measured on the Pi (docs/track/performance.dl).
 #
 # Its grant is the users share, 900 mcpu of the 2,325 mcpu the system share's reserve
 # leaves the configured domains (dom_system_reserve, liberx/system/dom_core.c).
@@ -229,7 +229,7 @@ domain network
 # each grow by that session. The template's
 # release is ntpd's (ReleaseFiles::RELEASE_SCRIPTS), its -eval starts erx_ntpd, and its
 # environment sets ERX_START_FLAGS, standing in for the start row's flags until the start
-# table carries them (docs/todo-runtime.md, "time, ntpd"). ntpd_net grants the network stack with small
+# table carries them (docs/track/runtime.dl, "time, ntpd"). ntpd_net grants the network stack with small
 # limits: two sockets (docs/design-time.md, "Who does what"), a lookup's UDP socket and
 # the TCP connection inet_res opens beside it for a truncated answer, while an exchange
 # holds one socket alone; 128 KiB of buffers, the least a row may state and that
@@ -321,7 +321,7 @@ start bleuart
 # SPI 143, as one unit (docs/design-usb.md, "The VL805 on the Raspberry Pi 4"); its DMA is
 # unconfined, so the USB domain is in the trusted base, and its 1 MiB of contiguous memory
 # lies below the bridge's dma_limit. Neither this domain's memory nor the PCIe domain's is
-# measured on the Pi 4 (docs/todo-usb.md, "USB on the Raspberry Pi 4").
+# measured on the Pi 4 (docs/track/usb.dl, "USB on the Raspberry Pi 4").
 runtime_limits usb
   max_frame 131072
   max_message_heap 131072
@@ -626,7 +626,7 @@ service wifi_state
 # into erx_wifi's priv from their deps.lock pins (docs/design-wifi.md, "The chip", "The
 # files"). The runtime limits, the
 # share and the limits are the Bluetooth domain's, its 32 MiB and its share's 50 mcpu on
-# CPU 0 measured on neither board (docs/todo-performance.md); with the Bluetooth
+# CPU 0 measured on neither board (docs/track/performance.dl); with the Bluetooth
 # domain's 50 mcpu and these, the configured domains' grants take 2,250 mcpu of the
 # 2,325 the media domain's comment counts from. The runtime is the interpreter image, as
 # the design names an interpreter domain, so the domain's spaces allow no JIT objects.
@@ -712,7 +712,7 @@ facet wifi_sdio
 # growth of up to 2.16 times what is live, beside the binary heap's least size, 46,422
 # words, which a collection counts whatever is live (erx_media_medium:memory_costs/0),
 # about 99,000 words, rounded up to a power of two. The reductions bound the facet alone
-# (TODO.md, the lent link's driver).
+# (docs/track, the lent link's driver).
 service wlan0
   server @domain.network
   interface ether

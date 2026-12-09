@@ -71,7 +71,7 @@ lent() ->
 %% it, as FreeBSD names a driver's units (vtnet0 of erx_virtio_net, genet0 of erx_genet).
 %% One link stands for the unit only while the unit holds one network device, as every
 %% platform record's does. With none or several, `net` names no link, so every request is
-%% refused rather than answered for one device while another runs on (TODO.md, the
+%% refused rather than answered for one device while another runs on (docs/track, the
 %% driver-control facets' units tables).
 units([#{name := Name}]) -> #{net => {erx_net_interfaces, Name}};
 units(_NoneOrSeveral) -> #{}.

@@ -66,7 +66,7 @@ Every answer read back passes a reader of `erx_win_core`, so a display's
 bytes reach the caller only as a checked term or `{error, eio}`.
 
 **The screen's size.** The window tree serves no `screen` file
-(TODO.md, the window tree's `screen`), so `open/2` takes the screen's size
+(docs/track, the window tree's `screen`), so `open/2` takes the screen's size
 from the new window's rectangle, which the single policy sets to the
 screen's; for the same reason the buffer is allocated after the window is
 made, and an area with no room answers `{error, enomem}` after the

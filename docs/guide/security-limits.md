@@ -4,7 +4,7 @@
 only` at boot and must run trusted code only. This page lists what a
 user of 0.2 is exposed to even when the machine runs only trusted code,
 in plain words, so you can decide where to put it. Each item names the
-design section or `TODO.md` item that records it. The release notes link
+design section or `docs/track` item that records it. The release notes link
 to this page, so there is one list, and to the
 [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel),
 which is what Fiasco, the kernel 0.2 runs on, lacks against erXos's own
@@ -21,18 +21,18 @@ or read on it.
   per-domain limits and the rights of each handle), and a development
   build carries grants a release build does not. Isolation holds against
   mistakes, not against a program that means to break out
-  ([TODO items](../todo-fiasco.md#security-residuals);
+  ([TODO items](../track/fiasco.dl);
   [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel)).
 * **Fiasco is not watched for upstream security fixes.** 0.2 ships
   without the monthly review of the upstream project's changes, so a
   defect its maintainers fixed after the imported commit may still be
   there. The first release build starts the review
-  ([TODO item](../todo-fiasco.md#security-residuals);
+  ([TODO item](../track/fiasco.dl);
   [design](../design-fiasco.md#upstream-security-fixes)).
 * **Fiasco does not refuse a mapping that is writable and executable at
   once.** The patch that makes it refuse one follows 0.2, so the rule that
   no page is both rests on the root service's code alone
-  ([TODO item](../todo-fiasco.md#major-initiatives);
+  ([TODO item](../track/fiasco.dl);
   [design](../design-fiasco.md#the-releases-fiasco-build)).
 * **No device of either platform is behind an IOMMU in 0.2.** A device that
   can write all of memory by itself puts the domain that drives it in the
@@ -43,11 +43,11 @@ or read on it.
   memory until its driver resets it
   ([FD12](../design-fiasco.md#downsides-against-erxoss-kernel);
   [DMA](../design-platforms.md#dma);
-  [TODO items](../todo-fiasco.md#security-residuals)).
+  [TODO items](../track/fiasco.dl)).
 * **A flood from the network can take CPU from other domains.** On
   Fiasco the network domain's CPU share and its limit on incoming
   traffic are records, not enforced, and no domain has a wall around it
-  ([TODO item](../todo-fiasco.md#security-residuals);
+  ([TODO item](../track/fiasco.dl);
   [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel)).
 * **A hardware error can be blamed on the wrong domain, and some hangs
   last until the power is cycled.** An error a device raises while a
@@ -58,7 +58,7 @@ or read on it.
   On the Raspberry Pi 4 the hardware watchdog is armed only once the
   root's watchdog thread runs, so a hang in the firmware or early in
   Fiasco's boot stays until you cycle the power
-  ([TODO item](../todo-fiasco.md#security-residuals);
+  ([TODO item](../track/fiasco.dl);
   [watchdog](../design-fiasco.md#the-watchdog)).
 * **A misbehaving device can take the machine down.** Fiasco's interrupt,
   exception and asynchronous-error code is checked by what a program does,
@@ -66,7 +66,7 @@ or read on it.
   makes it misbehave, such as a storm of interrupts on one line, may hang
   or panic Fiasco and end the machine instead of only the driver's domain
   ([FD33](../design-fiasco.md#downsides-against-erxoss-kernel);
-  [TODO item](../todo-drivers.md#security-residuals)).
+  [TODO item](../track/drivers.dl)).
 * **Idle CPUs sleep no deeper than a plain wait, and every CPU clock stands
   at its sustained level.** Fiasco reports no idle time and enters no deeper
   idle state, so a machine on a battery draws more power than it needs, and
@@ -80,16 +80,16 @@ or read on it.
   that the UART's buffer overran, so a damaged line is read as whole,
   or can undo the pause or the resume, so the console stops reading
   until output next polls the UART
-  ([TODO item](../../TODO.md#security-residuals)).
+  ([TODO item](../track)).
 * **The console logs root in with no login**, and the host link's web
   front end hands root's console line to a browser
   ([design-live.md](../design-live.md#the-console)). Whoever reaches the
   console reaches root, and every view the browser opens reads the
   machine-wide paths of `/proc`, the kernel log among them
-  ([TODO item](../todo-web.md#security-residuals)). A person or
+  ([TODO item](../track/web.dl)). A person or
   application that never enrolled can be enrolled by whoever reaches a
   console line first
-  ([TODO item](../todo-session.md#security-residuals)).
+  ([TODO item](../track/session.dl)).
 
 ## SSH and login
 
@@ -97,7 +97,7 @@ or read on it.
   `/data/ssh`. Anyone who can read the data partition can copy it and pose
   as the machine to your SSH clients. The vault, after 0.2, closes it
   ([design-ssh.md](../design-ssh.md#login-keys);
-  [TODO item](../todo-session.md#security-residuals)).
+  [TODO item](../track/session.dl)).
 * **SSH runs in root's own session, with root's authority.** OTP's SSH
   daemon, its transport and authentication included, is network-facing
   code that runs in root's session on port 2222, so a flaw in it that is
@@ -105,7 +105,7 @@ or read on it.
   read-only grant of the card's login keys, which the daemon reads at
   boot to import them. A separate SSH domain on port 22 comes in 0.3 and
   removes both ([design-ssh.md](../design-ssh.md#stages), H8;
-  [TODO items](../todo-session.md#security-residuals)).
+  [TODO items](../track/session.dl)).
 * **SSH and `bleuart` let `root` in remotely.** On 0.2's published images
   a login over SSH, and a connection to `bleuart` where it is on, is a
   login as `root`, with root's whole session: the machine's control, code
@@ -113,7 +113,7 @@ or read on it.
   image lets `root` in over the network or a radio: SSH and `bleuart` log
   in a principal `remote`, whose session holds none of those
   ([design-login.md](../design-login.md#who-comes-in-remotely),
-  [TODO item](../todo-session.md#planned-features)).
+  [TODO item](../track/session.dl)).
 * **Root's session can write the login keys, and so can anyone who
   holds the card.** In 0.2 the login keys are root's, the lines of
   `/root/.ssh/authorized_keys` on the data partition, which the first boot
@@ -135,10 +135,10 @@ or read on it.
   banner says nothing about an existing key, and a banner that names its
   sources does not certify strong entropy
   ([design-ssh.md](../design-ssh.md#host-keys);
-  [TODO item](../todo-session.md#security-residuals)).
+  [TODO item](../track/session.dl)).
 * **A flood of unauthenticated SSH connections can refuse others.** It
   fills the 64 connection slots for 120 seconds at a time. It refuses; it
-  lets no one in ([TODO item](../todo-session.md#security-residuals)).
+  lets no one in ([TODO item](../track/session.dl)).
 
 ## Data on the card
 
@@ -150,27 +150,27 @@ or read on it.
   into a stored log file that `cat /var/log/messages` then writes to your
   terminal. And they can add, change or remove an installed package under
   `/data/packages`
-  ([log TODO item](../todo-inspection.md#security-residuals);
-  [package TODO item](../todo-apps.md#security-residuals);
+  ([log TODO item](../track/inspection.dl);
+  [package TODO item](../track/apps.dl);
   [design-log.md](../design-log.md#the-store)).
 * **An installed package's signature is not checked.** No Ed25519
   verifier runs on the machine yet, so the check only requires that the
   package header names a trusted key, and a key is public. Anyone who
   can write the data partition can make a package of their own accepted,
   and it shows signer `unchecked`
-  ([TODO item](../todo-apps.md#security-residuals);
+  ([TODO item](../track/apps.dl);
   [design-packaging.md](../design-packaging.md#the-package)).
 * **A crash dump of the storage domain can hold file contents.** When
   the volume fails, the domain halts and its crash dump goes to its crash
   area. No process of the domain is marked sensitive, so the dump can
   hold sectors of `/data`, whatever they contain
-  ([TODO item](../todo-storage.md#security-residuals)).
+  ([TODO item](../track/storage.dl)).
 * **Copying files to the card from a computer can break its boot
   record.** A computer that writes the `ERXOS` volume, for
   `authorized_keys` or its own metadata files, may put data beside the
   boot-selection record, and a card pulled mid-copy can tear the record.
   The card then does not boot until it is written again
-  ([TODO item](../todo-storage.md#security-residuals);
+  ([TODO item](../track/storage.dl);
   [design-storage.md](../design-storage.md#removable-media-fat)).
 
 ## Bluetooth
@@ -189,7 +189,7 @@ or read on it.
 * **Bluetooth bond keys are plain files on the data partition.** Anyone
   with a copy of the card reads them, and a forgotten bond's keys can
   stay there until the next successful write
-  ([TODO item](../todo-bluetooth.md#security-residuals)).
+  ([TODO item](../track/bluetooth.dl)).
 
 ## Wi-Fi
 
@@ -201,12 +201,12 @@ or read on it.
   copy of the card. Root's `wlankey` derives a passphrase in the
   session, so the passphrase itself never enters the domain
   ([design-wifi.md](../design-wifi.md#decisions);
-  [TODO item](../todo-network.md#security-residuals)).
+  [TODO item](../track/network-stack.dl)).
 * **WPA3's arithmetic is not constant-time throughout.** A peer in radio
   range who can time the machine's answers over the air could learn
   something about a WPA3-SAE exchange
   ([design-wifi.md](../design-wifi.md#security);
-  [TODO item](../todo-network.md#security-residuals)).
+  [TODO item](../track/network-stack.dl)).
 
 ## The console and your terminal
 
@@ -218,7 +218,7 @@ or read on it.
   window title, lets the program type at the console line; and output
   already sent to the line can still appear after `Ctrl-G` or `detach`,
   where it can draw a false prompt
-  ([TODO items](../todo-shell.md#security-residuals)).
+  ([TODO items](../track/shell.dl)).
 
 ## Host tools
 
@@ -228,7 +228,7 @@ or read on it.
   takes over SSH (temperature, throttling, the ARM clock) or answer
   `reboot` with success while the board stays up. Benchmark numbers
   come from the console log, and the SSH session forwards nothing
-  ([TODO item](../../TODO.md#security-residuals)).
+  ([TODO item](../track)).
 
 ## Time
 
@@ -236,7 +236,7 @@ or read on it.
   anyone on the path to it, can set the machine's clock, so a certificate
   that expired is accepted for as long as the clock is held back
   ([design-time.md](../design-time.md#security);
-  [TODO item](../todo-network.md#security-residuals)).
+  [TODO item](../track/network-stack.dl)).
 * **The clock is approximate until `ntpd` or root sets it.** It starts at
   the build's date at each boot, so a certificate that expired since the
   build is accepted until then
@@ -246,8 +246,8 @@ or read on it.
 
 These need no hostile program, only a peer on the same link. Each is
 recorded in its subsystem's security residuals
-([network](../todo-network.md#security-residuals),
-[Bluetooth](../todo-bluetooth.md#security-residuals)) and refuses or
+([network](../track/network-stack.dl),
+[Bluetooth](../track/bluetooth.dl)) and refuses or
 degrades service, or leaks only what the link already carried.
 
 * A device on your local network can fill the machine's neighbour table
@@ -289,7 +289,7 @@ does not meet:
   site's missing Content Security Policy, and the display domain's
   restart after a fault, which can fail for lack of memory until the
   next boot: a bug that costs availability, not a way in, tracked in
-  [the domain residuals](../todo-domains.md#security-residuals).
+  [the domain residuals](../track/domains.dl).
 
 `tools/track --tag security_residual` lists the open residuals, one
 line each; `tools/track ID` prints one with its prose and links.

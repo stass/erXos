@@ -754,7 +754,7 @@ fails on any difference its tables do not explain. A table row
 names a suite, a group path, `-` or `*`, a case or `*`, the status erXos
 shows and the reason; a row naming a case wins over one naming only its
 group path. Each reason is an explained difference, a "cannot run" cause
-named as the plan's M3 names them, or a bug's `TODO.md` item. A `*` row
+named as the plan's M3 names them, or a bug's `docs/track` item. A `*` row
 claims only the cases that differ, so a case it covers that agrees with
 stock is the same; an exact row whose case agrees, and any row that
 accounts for no difference in two finished runs, is stale and fails the
@@ -855,6 +855,6 @@ failure names the file and its log, and a hang costs one file's deadline.
 The pool refuses to pass a file that printed no Minitest summary, so a test
 that forgets `require 'minitest/autorun'` cannot silently run nothing.
 
-`TODO.md` and the `docs/todo-*.md` files merge normally; a conflict is
+`docs/track` and the `docs/track/*.dl` files merge normally; a conflict is
 resolved by hunk, keeping what each side changed. No list merges by line
 union: a union merge silently brings back an entry one side closed.

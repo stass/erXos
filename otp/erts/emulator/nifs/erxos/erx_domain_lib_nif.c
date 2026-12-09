@@ -41,7 +41,7 @@
  * caller, since their caller is the device service (pci_report_nif). Which
  * process registers is the domain service's to win:
  * it registers
- * at its start, and a registration while it lives is refused (TODO.md, the
+ * at its start, and a registration while it lives is refused (docs/track, the
  * domain service's trust in system-domain processes).
  *
  * Every term an entry decodes comes from an Erlang caller and is checked
@@ -1353,7 +1353,7 @@ fault_main(void *arg)
 		status = erx_dom_lib_take(ERX_WAIT_FOREVER, &label, &record);
 		/*
 		 * A message that is not a record is dropped; any other
-		 * refusal ends the thread rather than spin (TODO.md).
+		 * refusal ends the thread rather than spin (docs/track).
 		 */
 		if (status == ERX_EINVAL)
 			continue;
@@ -1366,7 +1366,7 @@ fault_main(void *arg)
 		enif_mutex_unlock(lib_lock);
 		if (!ended || !heard)
 			continue;
-		/* A dead receiver loses the report (TODO.md, the domain library's lost ends). */
+		/* A dead receiver loses the report (docs/track, the domain library's lost ends). */
 		(void)enif_send(NULL, &to, env, report_term(env, &report));
 		enif_clear_env(env);
 	}

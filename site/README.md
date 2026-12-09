@@ -424,7 +424,7 @@ session and say so.
 ## Open items
 
 * The fault menu is checked under Node against a stand-in for v64, not
-  yet in a browser (`TODO.md`, "Planned features").
+  yet in a browser (`docs/track`, "Planned features").
 * The network's placement is checked under Node against v64's rule, and
   no test in the tree boots the site's machine to see its lease
-  (`TODO.md`).
+  (`docs/track`).

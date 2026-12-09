@@ -264,7 +264,7 @@ measured as the core builds it, so a change to a row changes the figure. It
 is the figure a host test holds a full grant to (erx_fs_tests), the heap bound
 of an owner with one client is set from it (erx_fs:grant_heap/0), and the
 sizing the serving domain's budget is to start from for a shared owner
-(TODO.md, the serving domain's memory).
+(docs/track, the serving domain's memory).
 """.
 -spec grant_words(term()) -> {Heap :: pos_integer(), OffHeap :: pos_integer()}.
 grant_words(Node) ->

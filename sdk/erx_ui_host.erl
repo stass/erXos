@@ -26,7 +26,7 @@ The renderers:
   buffer as descriptor 3, which a port cannot hand it, so Ruby starts it
   with the buffer there, as test/fixtures/erx_lvgl_buffer.rb does. A tree
   with a `present` property ends the UI: the host has no canonical text
-  for a presentation yet (TODO.md).
+  for a presentation yet (docs/track).
 * `erlang`: the Erlang renderer, not built yet; start/1 answers
   `{error, enotsup}`.
 

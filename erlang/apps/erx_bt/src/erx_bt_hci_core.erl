@@ -472,7 +472,7 @@ event({disconnection_complete, ?ERX_HCI_STATUS_SUCCESS, Handle, _Reason}, #core{
         #{Handle := #live{serial = Serial}} ->
             %% A packet still waiting for the writer is dropped with its handle, which the
             %% controller may give the next peer, and so is the handle's disconnect. The
-            %% packet the writer already holds is on the line (TODO.md, security residuals).
+            %% packet the writer already holds is on the line (docs/track, security residuals).
             {[{link_down, {Handle, Serial}}],
              Core#core{links = maps:remove(Handle, Links),
                        out = [Item || {Owner, _} = Item <- Core#core.out, Owner =/= Handle],

@@ -179,7 +179,7 @@ deliver(const erx_event_sink_t *sink, void *arg)
 		ErlNifEnv *const env = enif_alloc_env();
 		ErlNifPid pid;
 
-		/* Out of memory, the event is not told (TODO.md, erx_event.c). */
+		/* Out of memory, the event is not told (docs/track, erx_event.c). */
 		if (env == NULL)
 			break;
 		pid.pid = (ERL_NIF_TERM)sink->owner;

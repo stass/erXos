@@ -52,7 +52,7 @@ _Static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "entropy/1: a word's f
  * The reductions a call over ERX_BYTES_CALL_MAX bytes is charged: CRC-32C's two table steps a
  * byte and the portable SHA-256 each take about a quarter of a slice over 64 KiB on the
  * development host (Apple M-series, native, clang -O2; SHA-256 about 240 microseconds). Slower
- * targets are a watch-list item (docs/todo-performance.md).
+ * targets are a watch-list item (docs/track/performance.dl).
  */
 #define CRC32C_REDS_AT_MAX	960u
 #define SHA256_REDS_AT_MAX	1000u

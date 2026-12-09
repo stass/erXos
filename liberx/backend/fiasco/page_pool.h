@@ -47,7 +47,7 @@ uintptr_t	erx_fiasco_pool_take(erx_fiasco_pool_t *);
 /*
  * The contiguous pool (docs/design-fiasco.md, "The pool"): one flexpage's pages,
  * handed out first fit, each run aligned to a page, on the claim, unverified against the
- * architecture's report of its writeback granule (TODO.md), that no cache-writeback
+ * architecture's report of its writeback granule (docs/track), that no cache-writeback
  * granule exceeds a page. A run is never given back: an unconfined device may still write it.
  *
  * The flexpage is as large as the devices' memory the manifest declares: the

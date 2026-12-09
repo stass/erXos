@@ -295,7 +295,7 @@ is not known instead.
 | Before | After |
 | --- | --- |
 | This is a very important property that quite significantly reduces the attack surface. | This property removes one class of attack: a process cannot reach an object it was never handed. |
-| Context switches are probably fairly cheap. | The cost of a context switch on Fiasco is not measured; [todo-performance.md](../todo-performance.md) lists it. |
+| Context switches are probably fairly cheap. | The cost of a context switch on Fiasco is not measured; [docs/track/performance.dl](../track/performance.dl) lists it. |
 
 **Five sentences beat a hundred.** Adams's main point: a simple
 argument persuades more readers than a brilliant long one. Make the

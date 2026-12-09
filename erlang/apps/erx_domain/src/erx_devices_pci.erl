@@ -92,7 +92,7 @@ the library marks the bridge only after the request returns, while a
 request is in flight this process takes no `report`, which hands every
 held bridge an intake: it waits, parked, for the answer
 (docs/design-fiasco.md, "The firmware request"). The
-worker returns no reductions with its answer (TODO.md, the `erx_facet.erl`
+worker returns no reductions with its answer (docs/track, the `erx_facet.erl`
 item on admission by measured share).
 """.
 -behaviour(gen_server).

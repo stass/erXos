@@ -43,7 +43,7 @@ module Erx
   # not hold the lock, such as a compiler, can see the tree missing for the
   # moment between the two renames of a regeneration, or read files of the
   # old tree and of the new one in one pass; regeneration happens only when
-  # the stamp fails (TODO.md records the residual). Files
+  # the stamp fails (docs/track records the residual). Files
   # whose bytes did not change keep their modification time,
   # so make-style consumers rebuild only against outputs that changed.
   #

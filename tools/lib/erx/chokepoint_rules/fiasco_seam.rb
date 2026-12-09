@@ -791,7 +791,7 @@ module Erx
                     "static inline int f(void) { return (erx_fiasco_task_stop_body(0, 0, 0)); }\n" }
         ),
         # ERX_CAP_SELF as a budget is the Fiasco backend's reserved value for the caller's own
-        # budget (docs/todo-fiasco.md, "budget arguments"); erXos's kernel has none. Every
+        # budget (docs/track/fiasco.dl, "budget arguments"); erXos's kernel has none. Every
         # creator above the backend passes its boot information's budget, so the kernel port
         # changes one value; the backend's own creators and musl's thread seam run before
         # the system page exists. Test guests are the backend's own tests. The rule reads a

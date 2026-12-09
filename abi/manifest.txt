@@ -134,7 +134,7 @@ flags mf_device_flags u32
 # is the slot writer's and read-only. system is the one window on the system partition
 # of the slot the boot value names, and an unknown boot has none.
 # verified_image is a window on one EROFS image of the booted slot
-# (docs/todo-system-partition.md, deletions). record_volume is the one window on the
+# (docs/track/system-partition.dl, deletions). record_volume is the one window on the
 # whole record partition besides the slot writer's two, read-only, held by the domain
 # that holds the system window, which reads root's login keys through it
 # (docs/design-ssh.md, "Login keys on the medium"). drive is a drive's window,

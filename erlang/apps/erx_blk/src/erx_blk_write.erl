@@ -16,7 +16,7 @@
 %% read_segments/4, write_segments/4 and flush_segments/0 are pure, so the requests are
 %% tested and fuzzed on the host (test/erlang/erx_blk_request_tests.erl and
 %% erx_blk_request_fuzz.erl). write/7 does not apply U4's trial rule, which refuses every
-%% write but the boot-selection record's while a trial boots: TODO.md holds that gap.
+%% write but the boot-selection record's while a trial boots: docs/track holds that gap.
 %%
 %% The SD host controller's half is the same rule for the other act: writing the command
 %% register, which issues one command to the card. Only this module calls

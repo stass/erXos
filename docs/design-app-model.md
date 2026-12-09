@@ -1237,7 +1237,7 @@ domain does not hold; a space never outlives its parent; only
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
 | a person runs a file a compromised storage domain replaced | low | their session's rights | an `rwx` line of the home service is the manifest's choice; stated in the release's known limits |
-| an Erlang script costs a domain for each run | certain | slow, memory-heavy scripts | measured on the watch list ([todo-performance.md](todo-performance.md)); a command domain is kept while its program runs |
+| an Erlang script costs a domain for each run | certain | slow, memory-heavy scripts | measured on the watch list ([docs/track/performance.dl](track/performance.dl)); a command domain is kept while its program runs |
 | apps fill `users`, so a login over the web, another person's, or a second `remote` login over SSH is refused | medium | that login waits until an app stops | each console line, and `remote`'s SSH login where the manifest reserves it, always admits (decision 15) |
 | the reserved logins' walls hold memory nobody is using | certain | on a large machine an eighth of `users` per wall | one wall per console line the machine serves, and `remote`'s SSH wall only where the manifest reserves it; `share` is the manifest's choice per template |
 | `share` gives one login more than the next can have | medium | a second login refused with `no_memory` | the template's share is the manifest's; the refusal names the pool |

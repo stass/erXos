@@ -2670,13 +2670,13 @@ interface of its own ([design.md](design.md#decisions)).
 
 **The exempt name, a stopgap.** One facet name has no declared
 interface: `console`. The facet table check lets it appear only in the
-files its exemption lists, beside the TODO.md item that declares or
+files its exemption lists, beside the docs/track item that declares or
 removes it, and the list only shrinks: the check fails a list whose
 length is not its bound (`FacetNames::UNDECLARED`, `EXEMPTIONS_MAX`),
 which is lowered with each name that leaves and never raised. It is not
 in the facet funnel's table of service names; the funnel hands it on as
 a literal of its own, with any process of the system domain, until its
-TODO.md item removes it.
+docs/track item removes it.
 
 The services of the live machine are reached through facets of
 interfaces `abi/services` declares: `inspect`
@@ -2917,7 +2917,7 @@ modules, and fails the build when a floor passes the limit's default
 ([design-network-stack.md](design-network-stack.md#message-sizes),
 property 14). `abi/services/net.txt` holds one of them,
 `net_max_frame_min`, written by hand rather than generated, an open
-item of [todo-network.md](todo-network.md) ("the socket protocol's
+item of [docs/track/network-stack.dl](track/network-stack.dl) ("the socket protocol's
 floors"). The `code` protocol's floors are computed by the ABI
 generator from `abi/services/code.txt`'s limits
 ([design-live.md](design-live.md#the-code-server)).

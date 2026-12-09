@@ -675,7 +675,7 @@ framebuffer_give(const erx_dom_device_entry_t *entry, char *words, size_t capaci
  * gives, so a device never gets memory outside its range whatever the backend did.
  * *memory is the object, or ERX_CAP_NULL for none, and *absent the reason for none, NULL
  * when the device has its memory. An object made and then refused stays, unused, in the
- * root's table (TODO.md). Returns NULL, or why the root cannot boot: the backend refused
+ * root's table (docs/track). Returns NULL, or why the root cannot boot: the backend refused
  * the memory otherwise, or its device address.
  */
 static const char *

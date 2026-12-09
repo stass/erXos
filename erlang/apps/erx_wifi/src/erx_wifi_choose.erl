@@ -66,7 +66,7 @@ the elements, and this module decides from their values.
 %% The supported AKMs in the order the station prefers them, wpa_supplicant's
 %% (wpa_supplicant.c:2140-2169).
 %% The design's order is SAE, PSK-SHA256, PSK. SAE returns to it with the key holder's
-%% SAE operations (docs/todo-network.md, SAE's secret half): the holder refuses
+%% SAE operations (docs/track/network-stack.dl, SAE's secret half): the holder refuses
 %% `sae_commit`, so an SAE join could only fail.
 -define(PREFERRED, [psk_sha256, psk]).
 

@@ -19,7 +19,7 @@
 # inspect_agent_wait milliseconds for one domain's runtime agent, as long as it waits for
 # the domain service's view of the domains it may ask. The
 # sizes are provisional, for Phase 1's trusted workloads, until the measurement of
-# docs/todo-performance.md sets them. A word is 8 bytes, as manifest max_message_heap
+# docs/track/performance.dl sets them. A word is 8 bytes, as manifest max_message_heap
 # and OTP's max_heap_size count it.
 # It is offered to apps, each scoped to its own principal (docs/design-packaging.md,
 # property 19's first clause); the manifest check refuses it as unsupported until that

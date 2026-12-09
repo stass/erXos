@@ -173,7 +173,7 @@ code and 1.3 GB without, after its task heaps shrank
 unit on the macOS host took 113.5 s and 9.0 GB of peak resident memory.
 The app-domain runs on the Pi are slower than root's session mostly
 because every read of a package is uncached
-([todo-storage.md](todo-storage.md), the package reads item).
+([docs/track/storage.dl](track/storage.dl), the package reads item).
 
 ### Replacing the lab trial's edits
 
@@ -602,7 +602,7 @@ Flags carry no authority.
 | --- | --- | --- | --- |
 | memory beyond 64 MiB | the declaration's `memory`, carved from `users` when the session starts; refused `no_memory` when `users` cannot hold it | [design-app-model.md](design-app-model.md#memory) | no: step 9 of the [order of work](plan.md#order-of-work-app-model) ([OD4](#open-decisions)) |
 | a place for snapshots | `needs data`: `/data`, the app's own directory, `noexec` | [design-packaging.md](design-packaging.md#where-an-apps-files-lie) | yes |
-| a tree with `status`, `ctl` and files | `serves svc` | [design-app-trees.md](design-app-trees.md) | no ([todo-apps.md](todo-apps.md)) |
+| a tree with `status`, `ctl` and files | `serves svc` | [design-app-trees.md](design-app-trees.md) | no ([docs/track/apps.dl](track/apps.dl)) |
 | `service NAME CMD` | writes `CMD ...` to the app's `ctl` | [design-app-trees.md](design-app-trees.md#what-the-commands-show) | no: it lands with the first app whose tree has a `ctl`, which this is |
 | BeamAsm | none today | [OD2](#open-decisions) | no |
 | schedulers | layout A: one per domain, which any session has; layout B: two or more online in one node | the `limits session` record's share | yes |
@@ -696,7 +696,7 @@ wrong, only slow, and the status file shows `schedulers_online`.
 | Operation | What it takes | The least it could take |
 | --- | --- | --- |
 | boot a machine | one read of the module from `/app`, parsed once by `wasm:compile`; one read of its unit, loaded once per node and shared by every machine of that kernel in it; FreeBSD's initrd read once into one binary, which the guest copies into its memory disk | the same, but for the read path below |
-| read a package's bytes | through `erx_verity`, one 4 KiB cross-domain read per data block and per hash block, uncached: about 344 reads per MiB ([todo-storage.md](todo-storage.md)), so about 7,600 for Linux's module and unit and about 10,000 for FreeBSD's three files | one read per contiguous span; the package-read cache of that item |
+| read a package's bytes | through `erx_verity`, one 4 KiB cross-domain read per data block and per hash block, uncached: about 344 reads per MiB ([docs/track/storage.dl](track/storage.dl)), so about 7,600 for Linux's module and unit and about 10,000 for FreeBSD's three files | one read per contiguous span; the package-read cache of that item |
 | build a unit | on the build host, once per input set: 113.5 s and 9.0 GB of peak resident memory for 260 functions with 0.14.0; unmeasured for 0.17.0 | once per input set |
 | snapshot | one pass over the guest's non-free pages, compressed; one file of about 3.3 MB written to `/data` and one rename | the same |
 | restore | one read of the file, one decompression, one write of the saved pages into the fresh memory and zeroes over the gaps below `_end` | the same |
@@ -706,7 +706,7 @@ wrong, only slow, and the status file shows `schedulers_online`.
 The demo's own cost, the console tail, has a counting test (H9). The
 package reads are `erx_verity`'s, and their counting test belongs to the
 package-read cache's fix; the QEMU cells record the reads per boot for
-[todo-performance.md](todo-performance.md), with two more costs that
+[docs/track/performance.dl](track/performance.dl), with two more costs that
 nothing measures yet: how long loading a unit stalls other code loading
 in an erXos node, upstream's "few seconds" on a laptop
 (`docs/compiled-tier.md:246-247`), and the floor of FreeBSD's guest

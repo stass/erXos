@@ -66,7 +66,7 @@ limit wifi_ind_credit u32 32
 # write arrives, 2 s ("Concurrency and ordering"), before it takes the write and starts
 # the scan, then wifi_scan_ms until the chip process ends a scan the firmware has not.
 # The chip process's own latency, the transport and further holder calls are not in it
-# (docs/todo-network.md).
+# (docs/track/network-stack.dl).
 limit wifi_scan_answer_ms u32 12000
 # How long the chip process's leave as the stack stops may take (docs/design-wifi.md,
 # "Leaving as the stack stops"): from terminate/2's start to the disassociation's reply,

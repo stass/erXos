@@ -19,7 +19,7 @@ inspection agent calls through erx_inspector for the paths the schema marks `ser
 * `[bt, bonds]` and `[bt, bonds, Id]` are the store's bonds: id, identity address and
   level, never a key. A store that cannot read them answers `{error, unavailable}`.
 * `[bt, connections]` and the paths below it are `{error, unsupported}`: a connection's
-  number, the path's id, is not yet defined (docs/todo-bluetooth.md).
+  number, the path's id, is not yet defined (docs/track/bluetooth.dl).
 
 Each source is asked once per answer, the counters first, and each of the two processes
 within a third of inspect_agent_wait, so the agent answers within the worker's wait. Every record is checked whole by

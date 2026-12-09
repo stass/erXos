@@ -228,7 +228,7 @@ covers the whole of `/data`, read-write
 ([design-storage.md](design-storage.md#read-write-storage)),
 so those sessions can also read `kernel/messages`, which their scope
 `all` already allows, and rewrite or truncate either family at
-`/data/log` (TODO.md, Security residuals). In the target design a
+`/data/log` (docs/track, Security residuals). In the target design a
 user's session holds only its home, since property 19 grants the whole
 volume to no session in a release manifest
 ([design-files.md](design-files.md#building-binding-and-mounting), "A
@@ -455,7 +455,7 @@ filter. What is left open (the
 supervisor's report of a child's exit, which quotes the raw reason;
 logger's forwarding of an event to its group leader's node before any
 filter runs; the legacy `error_logger` calls that carry no `otp`
-domain) is a security residual in TODO.md.
+domain) is a security residual in docs/track.
 
 The filter reaches only reports. An exit reason still reaches the
 monitors and links of the process that exits, and a waiting caller of
@@ -646,7 +646,7 @@ key; a start that finds the key writes `erx_syslog: restarted` instead.
   so the console shows no log lines and the store grows no more, while
   `/proc/kernel/log` and `dmesg` show the ring's last 64 KiB. Whether a
   release build should end the machine with a crash record instead is
-  settled at the security closure (TODO.md).
+  settled at the security closure (docs/track).
 
 A writer that crashes, which a file error does not make it do, is
 restarted by its supervisor and begins again at Ready; the batch it held
@@ -712,7 +712,7 @@ the supervisor's report is in the kernel ring, at `/proc/kernel/log`.
   terminal unchanged, as a program's own output, so `/var/log` shows what
   the writer stored only while nothing else writes the store. A storage
   domain, or a holder of write access to `/data/log`, can put terminal
-  controls in a stored file; that is a security residual in TODO.md,
+  controls in a stored file; that is a security residual in docs/track,
   closed when a release manifest grants no session the whole volume. The trusted base parses
   nothing of the store: a batch's process reads one byte of each file
   and its size.
@@ -775,7 +775,7 @@ only from `erx_syslog`, over the system release's call graph
 ## Performance
 
 Logging is not on a hot path; one process renders and hands on. Items
-for [todo-performance.md](todo-performance.md):
+for [docs/track/performance.dl](track/performance.dl):
 
 * the kernel ring's 100 ms poll on an idle machine;
 * a flood at 256 domains' full rate, 4 MiB per second, through one

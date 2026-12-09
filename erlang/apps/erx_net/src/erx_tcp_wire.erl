@@ -125,7 +125,7 @@ segment's SYN flag is passed over. The decoder applies the SYN rule itself from 
 flags, as `tcp_input_with_port` and `tcp_do_segment` pass `TO_SYN` exactly when the segment
 carries SYN. The one check of `tcp_input_with_port` that differs by IP version, refusing an
 unspecified source address (`ips_badaddr`, `ip6s_badscope`), reads the IP header, which the
-codec does not see; it belongs to the step that hands the segment to TCP (TODO.md). So the
+codec does not see; it belongs to the step that hands the segment to TCP (docs/track). So the
 decoder takes no version.
 
 TCP-MD5 signatures (RFC 2385) are outside the stack (docs/design-network-stack.md, "Outside

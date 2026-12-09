@@ -33,7 +33,7 @@ the widget server, so an apply that comes while a report is open is
 answered once the present is; a refused present stops the program and
 ends the UI. No present is made after this process has taken the
 handler's `'DOWN'`; one whose report it took before may still name a
-range just returned (TODO.md, `erx_ui_lvgl`).
+range just returned (docs/track, `erx_ui_lvgl`).
 
 Two readers serve the window's input, each a process linked to this
 one, whose end ends them (ended/1) and whose failure stops the program
@@ -102,7 +102,7 @@ fault (`stalled`) and no call waits on it longer. A write that finds the
 program gone is dropped, and the program's end, its exit status or the
 loss of its pipes, stops the program as the core says. On the host a
 program that stops reading its input blocks the shell in port_command/2,
-and with it every call (a residual, TODO.md).
+and with it every call (a residual, docs/track).
 """.
 
 -export([start/3, apply/2, stop/1, window/2, resize/3, shown/1, await_reading/1]).
@@ -196,7 +196,7 @@ callback_mode() -> handle_event_function.
 %% data the tree and the program's unread output, and the log can name a
 %% record; the reason shows as its name (erx_report:status/2). A crash's stack trace does not pass through here, so a
 %% clause that fails with application terms as arguments still logs them (a
-%% residual, TODO.md).
+%% residual, docs/track).
 format_status(Status) ->
     erx_report:status(Status, #{state => keep}).
 

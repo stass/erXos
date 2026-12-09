@@ -322,7 +322,7 @@ init(safe) ->
     %% /proc tree): in every other domain over that domain's inspect facet;
     %% in the system domain over a local query worker at scope all, standing
     %% for the system shell's tree, which the console is to start with the
-    %% shell (TODO.md, /proc).
+    %% shell (docs/track, /proc).
     Proc = #{id => erx_procfs,
              start => {erx_procfs, start_link, []},
              restart => permanent,

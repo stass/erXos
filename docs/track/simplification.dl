@@ -1,0 +1,174 @@
+# These are proposals to evaluate, not changes to the target architecture.
+# An adopted decision belongs in its design document; an experiment with a
+# scheduled gate belongs in [the roadmap](plan.md#simplification-experiments).
+# Remove an item here when its decision is recorded. Existing limitations
+# are not implementation tasks merely because a different design is possible.
+
+item(id: :privileged_frontends_isolate_host, title: "privileged frontends: isolate host and interactive parsing", severity: :medium) {
+  body(text: """
+    **privileged frontends: isolate host and interactive parsing.**
+    A frontend with narrow grants to policy can reduce the authority exposed
+    to a parser defect. Measure its extra runtime footprint and round trips;
+    retain the existing host-link and console protocols. Owner:
+    [live machine](design-live.md).
+    """).
+  see(target: "docs/design-live.md").
+}
+
+item(id: :inspection_causal_explanations, title: "inspection: causal explanations", severity: :low) {
+  body(text: """
+    **inspection: causal explanations.**
+    Derive explanations of waits, quota exhaustion, retained resources and
+    unknown outcomes from the inspector's existing schema. Shell, host UI
+    and `/proc` should expose the same evidence, with reporter provenance and
+    scope checks. Include the effective DMA protection profile. The decision
+    test is whether an operator can diagnose a failed operation without
+    reconstructing its protocol. Owner: [inspection](design-live.md#inspection).
+    """).
+  see(target: "docs/design-live.md#inspection").
+}
+
+item(id: :request_lifetimes_reuse_small_pure, title: "request lifetimes: reuse a small pure protocol core", severity: :medium) {
+  body(text: """
+    **request lifetimes: reuse a small pure protocol core.**
+    Compare file flushes, program replies, host-link windows and code
+    activation for common commit, retry and abandonment semantics. Reuse
+    only where the states and ownership obligations agree; do not add a
+    universal RPC layer. The benefit is fewer independent lifetime rules;
+    the cost is coupling otherwise separate protocols. Owner:
+    [system services](design-system.md).
+    """).
+  see(target: "docs/design-system.md").
+}
+
+item(id: :protocol_schemas_generate_repetitive, title: "protocol schemas: generate repetitive protocol tables", severity: :medium) {
+  body(text: """
+    **protocol schemas: generate repetitive protocol tables.**
+    Evaluate small Ruby-generated transition tables only
+    where they make a protocol easier to read than its handwritten pure core.
+    Service stubs and wire codecs follow [the generation design](design-generation.md).
+    TLA+/TLC independently models the contract; generation never supplies both the implementation and its sole
+    expected answers. The cost is a generator and another representation to
+    review; no general protocol language is assumed. Owner:
+    [protocol verification](design-verification.md).
+    """).
+  see(target: "docs/design-generation.md").
+  see(target: "docs/design-verification.md").
+}
+
+item(id: :rings_one_bounded_queue_primitive, title: "rings: one bounded queue primitive", severity: :medium) {
+  body(text: """
+    **rings: one bounded queue primitive.** Evaluate a common ring
+    and doorbell core for connections, pipes and driver queues, using sDDF's
+    ownership model. It could reduce publication and wakeup mechanisms but
+    must preserve each protocol's distinct ordering and holder semantics.
+    Decide from conformance tests and matched workload measurements. Owner:
+    [connections](design-domains.md#connections), [pipes](design-pipes.md).
+    """).
+  see(target: "docs/design-domains.md#connections").
+  see(target: "docs/design-pipes.md").
+}
+
+item(id: :scheduler_plainer_kernel_interface, title: "scheduler: a plainer kernel interface", severity: :medium) {
+  body(text: """
+    **scheduler: a plainer kernel interface.** Evaluate, for
+    erXos's own kernel, five grant fields instead of ten; a kernel-set ready
+    bitmap in place of the ready list; synchronous signal delivery at
+    library boundaries in place of vCPU upcalls; a runtime fallback to the
+    plain configuration; and freeing executor slots at space stop. Gate G8
+    ([plan.md](plan.md#decision-gates)) decides which cooperation features
+    stay on and the slice, grace and capacity values; these are not its
+    questions. Synchronous signals lose delivery to a thread computing
+    without library calls; test that compatibility cost against the named
+    application corpus. Owner: [the scheduler](design-scheduler.md#performance),
+    [signals](design-programs.md#signals-in-liberx).
+    """).
+  see(target: "docs/plan.md#decision-gates").
+  see(target: "docs/design-scheduler.md#performance").
+  see(target: "docs/design-programs.md#signals-in-liberx").
+}
+
+item(id: :c_verification_beyond_budget_capability, title: "C verification beyond the budget and capability pilot", severity: :medium) {
+  body(text: """
+    **C verification beyond the budget and capability pilot.**
+    Evaluate the funnel's verdict over a bounded export table if the CBMC
+    pilot demonstrates useful assurance at maintainable cost. State input,
+    compiler and concurrency assumptions, retain an independent oracle, and
+    report bounded results as bounded. The benefit is checking the actual
+    admission code; the cost is a larger harness and model-to-code maintenance.
+    Owner: [protocol verification](design-verification.md#focused-tool-evaluations).
+    """).
+  see(target: "docs/design-verification.md#focused-tool-evaluations").
+}
+
+item(id: :authority_oracle_capsicum_api_test, title: "authority oracle: Capsicum's API and test corpus", severity: :medium) {
+  body(text: """
+    **authority oracle: Capsicum's API and test corpus.** Evaluate
+    FreeBSD Capsicum as an independent reference for descriptor confinement
+    and rights reduction in the POSIX personality. It could expose authority
+    gaps that functional libc tests miss; classify differences against
+    erXos's explicit authority model rather than adopting an API wholesale.
+    Review fixture licenses before importing tests. Owner:
+    [native programs](design-programs.md).
+    """).
+  see(target: "docs/design-programs.md").
+}
+
+item(id: :pipes_broker_for_multiple_holders, title: "pipes: a broker for multiple holders", severity: :medium) {
+  body(text: """
+    **pipes: a broker for multiple holders.** Compare a bounded
+    user-space broker with the direct rings' ordering and reader-lock
+    machinery on shell and build workloads. Keep the single-reader,
+    single-writer fast path. The broker costs copies and scheduling but
+    could remove shared-state recovery. Owner: [pipes](design-pipes.md).
+    """).
+  see(target: "docs/design-pipes.md").
+}
+
+item(id: :identity_exhaustion_structural, title: "identity exhaustion: structural incarnation identity", severity: :low) {
+  body(text: """
+    **identity exhaustion: structural incarnation identity.** Evaluate
+    a complete identity and OTP encoding design before promising indefinite
+    uptime. Safe exhaustion remains the contract; widening a C field alone
+    cannot change the external term format's 32-bit creation. The cost is
+    changes across identity, stale-reference checks and distribution. Owner:
+    [domain identity](design-domains.md#domain-ids-pids-and-references).
+    """).
+  see(target: "docs/design-domains.md#domain-ids-pids-and-references").
+}
+
+item(id: :secrets_stronger_placement_cache_sharing, title: "secrets: a stronger placement and cache-sharing profile", severity: :medium) {
+  body(text: """
+    **secrets: a stronger placement and cache-sharing profile.**
+    Evaluate optional placement restrictions for secret-bearing workloads
+    against time-protection research. CPU quotas and cpusets alone do not
+    establish timing confidentiality. Require supported hardware and an
+    explicit threat model before claiming a stronger property. Owner:
+    [threat model](design.md#threat-model).
+    """).
+  see(target: "docs/design.md#threat-model").
+}
+
+item(id: :inspection_report_trusted_base_fraction, title: "inspection: report the trusted-base fraction", severity: :low) {
+  body(text: """
+    **inspection: report the trusted-base fraction.** Report kernel,
+    trusted runtime and library code as a fraction of the whole image, with
+    the trust boundary and counting method stated. This could make changes
+    to the trusted base visible; line counts alone are not a security proof.
+    Owner: [inspection](design-live.md#inspection).
+    """).
+  see(target: "docs/design-live.md#inspection").
+}
+
+# The roadmap owns the hosted measurements of E-D1 and gate GP.
+# [TODO](docs/track) separately tracks live-code activation, security
+# wording and POSIX gaps; those items are not duplicated here.
+# Application compatibility is decided against a named corpus at the
+# personality's gates.
+#
+# Longer-range research includes execution-capacity handoff within one
+# principal and capability hardware for native compartments. The [architecture
+# evidence](research-architecture.md)
+# records their sources and limitations. They become experiments only when a
+# measured bottleneck or a supported hardware target supplies a reason; they
+# are not prerequisites for the working system.

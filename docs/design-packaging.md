@@ -2850,7 +2850,7 @@ packaged app beside the same app in the release, and the same package
 packed with `runtime jit`, whose start and memory
 [An app's runtime](#an-apps-runtime) estimates, stated with host,
 accelerator, QEMU version, compiler, flags, workload and baseline. Three
-costs go on the watch list ([todo-performance.md](todo-performance.md)),
+costs go on the watch list ([docs/track/performance.dl](track/performance.dl)),
 each with the measurement that settles it: code loading from an
 installed package against the release; a full-window frame drawn by a
 program through `/dev/draw`, which a game draws every frame; and the

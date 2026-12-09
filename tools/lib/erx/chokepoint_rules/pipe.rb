@@ -39,7 +39,7 @@ module Erx
         # each loaded with acquire order; over the pipe's own files, no file
         # makes an atomic load of
         # its own. Untyped pointer arithmetic with a plain dereference or a
-        # memcpy from a page escapes these text rules (TODO.md, the pipe's
+        # memcpy from a page escapes these text rules (docs/track, the pipe's
         # shared-page chokepoint).
         Chokepoints::Forbidden.new(
           name: 'pipe-pages-accessor',

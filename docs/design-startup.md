@@ -331,7 +331,7 @@ it would wait on, that never answers, and its start returns within a
 second with every mint provided ([Tests](#tests)). Where a start still
 reads its device, the network links' transports (`erx_virtio_net`,
 `erx_genet`) and the SD card driver, the domain's test lands with the
-move of that read after the start, [todo-drivers.md](todo-drivers.md)'s
+move of that read after the start, [docs/track/drivers.dl](track/drivers.dl)'s
 bring-up item.
 
 ### Waiting at use
@@ -471,7 +471,7 @@ follows the session's ready report by design
 ([design-packaging.md](design-packaging.md#an-apps-session)). With
 authority first, a session's `erx_session` could start from the
 session's boot script; that move is the session's own change
-([todo-domains.md](todo-domains.md)).
+([docs/track/domains.dl](track/domains.dl)).
 
 Measured by what a maintainer must keep in mind: the system loses one
 delivery moment of authority, three second phases, two waits with

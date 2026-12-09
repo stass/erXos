@@ -571,7 +571,7 @@ class RuntimeConsoleTest < Minitest::Test
 
   # With no terminal, as on stock, a shell does not edit: it reads lines, and the end of
   # input ends the runtime. What follows `erl` in the same read stays with the command
-  # shell's group (TODO.md), so the Erlang shell's end of input is the next test's.
+  # shell's group (docs/track), so the Erlang shell's end of input is the next test's.
   def test_end_of_input_evaluates_what_was_read_and_halts_with_status_0
     {
       '' => [],

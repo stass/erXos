@@ -23,7 +23,7 @@ _Static_assert(ERX_CAP_NULL == 0, "a zeroed page holds null capabilities");
  * temp_alloc) grow from 128 KiB to at most 1 MiB instead of up to 10 MiB, and mseg_alloc caches
  * two freed carriers instead of ten. With no cache, every carrier a process's collection gives
  * back is unmapped and the next one mapped again through liberx, which slows collecting work
- * badly; two carriers win back most of it at little memory (docs/todo-performance.md keeps the
+ * badly; two carriers win back most of it at little memory (docs/track/performance.dl keeps the
  * workloads still slower than with ten). They are defaults: a page's flag after them may change
  * them either way, on its domain's own budget.
  *

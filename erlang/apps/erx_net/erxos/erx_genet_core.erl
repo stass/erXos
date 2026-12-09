@@ -94,7 +94,7 @@ The sequences follow FreeBSD 975e3605ebb1, `sys/arm64/broadcom/genet/if_genet.c`
    enabled. A link down writes nothing, as in FreeBSD. The facts record shows that driver
    holding the MAC until link-up, not at a later one; the hold at every link-up is
    erXos's, from the board evidence above, and is the board's to confirm
-   (docs/todo-drivers.md).
+   (docs/track/drivers.dl).
 """.
 
 -export([identify/1, lladdr/1, reset/0, configure/1, start/0, link_up/1]).

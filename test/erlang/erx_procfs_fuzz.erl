@@ -55,7 +55,7 @@ walked(Dir, Name, Said) ->
         {{ok, {dir, Child}}, {ok, Child}} -> ok;
         {{ok, {lines, Child}}, {ok, Child}} -> ok;
         %% A text entry spelled "status", a module's of that name, is shadowed by the
-        %% directory's status file (TODO.md, /proc).
+        %% directory's status file (docs/track, /proc).
         {{ok, {status, Dir}}, _} when Name =:= <<"status">> -> ok;
         {{ok, {partial, Dir}}, error} when Name =:= <<".partial">> -> ok;
         {{error, enoent}, error} -> ok;

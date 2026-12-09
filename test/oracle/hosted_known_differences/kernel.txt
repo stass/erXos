@@ -3,8 +3,8 @@
 # on erXos's hosted runtime or in a QEMU guest differs from stock OTP
 # 29.1.2's. Each row names one of four causes: a difference a design
 # document states, a case that cannot run there (`cannot run:`), a bug
-# that TODO.md names (`bug (TODO.md):`), or a bug in stock OTP that
-# TODO.md records (`upstream bug (TODO.md):`). Any other
+# that docs/track names (`bug (docs/track):`), or a bug in stock OTP that
+# docs/track records (`upstream bug (docs/track):`). Any other
 # difference fails the comparison, and so does a row that then accounts
 # for no difference, or whose cases show another status on erXos.
 #
@@ -185,7 +185,7 @@ gen_tcp_misc_SUITE           inet_backend_default otp_17492                    u
 gen_tcp_misc_SUITE           inet_backend_default otp_18707                    user_skip  cannot run: socket; no network stack in Phase 1: gen_tcp answers eprotonosupport, socket and net are not built
 gen_tcp_misc_SUITE           inet_backend_default t_kernel_options             user_skip  cannot run: socket; no network stack in Phase 1: gen_tcp answers eprotonosupport, socket and net are not built
 gen_tcp_misc_SUITE           tickets  otp_18357                    user_skip  cannot run: socket; no network stack in Phase 1: gen_tcp answers eprotonosupport, socket and net are not built
-gen_tcp_misc_SUITE           inet_backend_default bidirectional_traffic        user_skip  cannot run: socket; no network stack in Phase 1: the case finds no local address and skips (TODO.md)
+gen_tcp_misc_SUITE           inet_backend_default bidirectional_traffic        user_skip  cannot run: socket; no network stack in Phase 1: the case finds no local address and skips (docs/track)
 gen_tcp_misc_SUITE           *        *                            failed     cannot run: socket; no network stack in Phase 1: gen_tcp answers eprotonosupport, socket and net are not built
 gen_tcp_socket_SUITE         *        *                            user_skip  cannot run: socket; no network stack in Phase 1: gen_tcp answers eprotonosupport, socket and net are not built
 gen_tcp_socket_SUITE         *        init_per_group               auto_skip  cannot run: socket; no network stack in Phase 1: gen_tcp answers eprotonosupport, socket and net are not built; every case under the group skips, so its group functions never run
@@ -380,4 +380,4 @@ logger_SUITE                 -        set_application_level        user_skip  ca
 prim_file_SUITE              files    large_write                  auto_skip  cannot run: os_mon, whose memsup reports system memory, is not in the release (design-runtime.md); init_per_testcase starts it
 
 # /tmp (erx_file_remote and its server).
-prim_file_SUITE              files/file_info file_write_file_info_opts    failed     /tmp answers einval for a time before 1970, which 9P2000.L's setattr cannot carry (TODO.md, erx_file_remote)
+prim_file_SUITE              files/file_info file_write_file_info_opts    failed     /tmp answers einval for a time before 1970, which 9P2000.L's setattr cannot carry (docs/track, erx_file_remote)

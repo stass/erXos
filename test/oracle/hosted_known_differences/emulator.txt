@@ -3,8 +3,8 @@
 # on erXos's hosted runtime or in a QEMU guest differs from stock OTP
 # 29.1.2's. Each row names one of four causes: a difference a design
 # document states, a case that cannot run there (`cannot run:`), a bug
-# that TODO.md names (`bug (TODO.md):`), or a bug in stock OTP that
-# TODO.md records (`upstream bug (TODO.md):`). Any other
+# that docs/track names (`bug (docs/track):`), or a bug in stock OTP that
+# docs/track records (`upstream bug (docs/track):`). Any other
 # difference fails the comparison, and so does a row that then accounts
 # for no difference, or whose cases show another status on erXos.
 #
@@ -23,7 +23,7 @@ a_SUITE             -                       long_timers                         
 a_SUITE             -                       pollset_size                                         failed     ERTS has no poll set: liberx event sources replace erts_check_io, so check_io_debug answers badarg (design-runtime.md)
 alloc_SUITE         -                       cpool_opt                                            failed     cannot run: no distribution; the case starts a peer node
 alloc_SUITE         -                       erts_mmap                                            failed     cannot run: no distribution; the case starts a peer node
-beam_SUITE          -                       select_val_mixed                                     passed     upstream bug (TODO.md): stock OTP 29.1.2's JIT crashes on the select, so stock skips the case
+beam_SUITE          -                       select_val_mixed                                     passed     upstream bug (docs/track): stock OTP 29.1.2's JIT crashes on the select, so stock skips the case
 bif_SUITE           -                       display                                              failed     cannot run: no distribution; the case starts a peer node
 bif_SUITE           -                       erl_bif_types                                        user_skip  cannot run: the release has no erts or dialyzer application directory to read BIF specs from
 bif_SUITE           -                       erl_crash_dump_bytes                                 failed     cannot run: no distribution; the case starts a peer node
@@ -200,7 +200,7 @@ port_SUITE                -                 env                                 
 port_SUITE                -                 exit_status_multi_scheduling_block              failed     cannot run: spawn port; open_port and os:cmd raise badarg (design-runtime.md)
 port_SUITE                -                 huge_env                                        failed     cannot run: spawn port; open_port and os:cmd raise badarg (design-runtime.md)
 port_SUITE                -                 iter_max_ports                                  failed     cannot run: no distribution; the case starts a peer node
-port_SUITE                -                 mon_port_bad_remote_on_local                    failed     bug (TODO.md): monitor(port, P) of a fake remote port does not raise the error stock raises
+port_SUITE                -                 mon_port_bad_remote_on_local                    failed     bug (docs/track): monitor(port, P) of a fake remote port does not raise the error stock raises
 port_SUITE                -                 mon_port_invalid_type                           failed     cannot run: the case takes a port from erlang:ports(), and the hosted runtime opens no ports
 port_SUITE                -                 otp_4389                                        user_skip  cannot run: spawn port; open_port and os:cmd raise badarg (design-runtime.md)
 port_SUITE                -                 pipe_limit_env                                  failed     cannot run: spawn port; open_port and os:cmd raise badarg (design-runtime.md)
@@ -271,7 +271,7 @@ signal_SUITE            priority_messages  priority_messages_order              
 signal_SUITE            priority_messages  priority_messages_qmarkers                failed     cannot run: spawn port; open_port and os:cmd raise badarg (design-runtime.md)
 smoke_test_SUITE        -                  boot_combo                                failed     cannot run: no distribution; the case starts a peer node
 statistics_SUITE        -                  msacc                                     failed     cannot run: socket; gen_tcp answers eprotonosupport (design-runtime.md)
-statistics_SUITE        -                  msb_scheduler_wall_time                   failed     bug (TODO.md): with multi-scheduling blocked, the guest's weighted scheduler utilization falls outside 0.9 to 1.1; cause not traced
+statistics_SUITE        -                  msb_scheduler_wall_time                   failed     bug (docs/track): with multi-scheduling blocked, the guest's weighted scheduler utilization falls outside 0.9 to 1.1; cause not traced
 statistics_SUITE        runtime            runtime_diff                              failed     statistics(runtime) raises notsup where CPU time is unsupported (design-runtime.md, edit 33)
 statistics_SUITE        runtime            runtime_sanity                            failed     statistics(runtime) raises notsup where CPU time is unsupported (design-runtime.md, edit 33)
 statistics_SUITE        runtime            runtime_update                            failed     statistics(runtime) raises notsup where CPU time is unsupported (design-runtime.md, edit 33)
@@ -303,7 +303,7 @@ trace_bif_SUITE         legacy_pre_post    trace_bif_local                      
 trace_bif_SUITE         legacy_pre_post    trace_bif_return                          failed     statistics(runtime) raises notsup where CPU time is unsupported (design-runtime.md, edit 33)
 trace_bif_SUITE         legacy_pre_post    trace_bif_timestamp                       failed     statistics(runtime) raises notsup where CPU time is unsupported (design-runtime.md, edit 33)
 trace_bif_SUITE         legacy_pre_post    trace_bif_timestamp_local                 failed     statistics(runtime) raises notsup where CPU time is unsupported (design-runtime.md, edit 33)
-trace_call_count_SUITE  dynamic_pre_post   combo                                     failed     bug (TODO.md): in the dynamic_pre_post group, combo sees trace messages stock does not
+trace_call_count_SUITE  dynamic_pre_post   combo                                     failed     bug (docs/track): in the dynamic_pre_post group, combo sees trace messages stock does not
 trace_session_SUITE     -                  destroy                                   failed     cannot run: the case takes a port from erlang:ports(), and the hosted runtime opens no ports
 trace_session_SUITE     -                  gc_multi_session                          failed     cannot run: no distribution; the case starts a peer node
 tuple_SUITE             -                  t_append_element_upper_boundry            user_skip  cannot run: os_mon, whose memsup reports system memory, is not in the release (design-runtime.md)

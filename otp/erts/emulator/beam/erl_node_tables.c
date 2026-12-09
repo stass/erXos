@@ -332,7 +332,7 @@ erts_channel_no_to_dist_entry(Uint cno)
      * one connected entry names that entry, and any other number names nothing. Domain
      * ids are never reused within a boot, but a node of another machine has a creation of
      * its own, so a number two connected entries share is ambiguous and names nothing
-     * rather than whichever connected last (the collision rule is open, TODO.md).
+     * rather than whichever connected last (the collision rule is open, docs/track).
      */
     DistEntry *lists[2];
     DistEntry *found = NULL, *dep;

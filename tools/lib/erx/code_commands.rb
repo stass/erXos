@@ -65,7 +65,7 @@ module Erx
 
     # Loads the module files beams as one batch in a session of their own, so a guest that
     # restarted between two loads of a watch is met with a new hello, though what earlier
-    # loads installed is not sent again (TODO.md). Returns the line that reports it.
+    # loads installed is not sent again (docs/track). Returns the line that reports it.
     def install(target, beams, connect:, ssh: CodeSsh.method(:install))
       blobs = beams.map { |path| CodeLoad::Blob.from_file(path) }
       result = if target.ssh

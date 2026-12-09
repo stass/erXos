@@ -180,7 +180,7 @@ module Erx
     # send, the guest reads nothing, so its receive window closes and must open again for
     # the echo to finish. Each recv asks for at most that buffer, 64 KiB, since
     # erx_tcp_conn answers {error, enomem} beyond it where stock gen_tcp takes up to 64 MiB
-    # (TODO.md).
+    # (docs/track).
     TCP_BYTES = 262_144
     RECV_PIECE = 65_536
     TCP_RECV_MS = 10_000

@@ -323,7 +323,7 @@ branch; each file carries its notice:
   tree's `armcap.c`, the `ARMV8_CPUID` test before `_armv8_cpuid_probe`)
   to pick code tuned for the core, and user mode's read of it traps on
   erXos. The kernel's feature words never claim `HWCAP_CPUID` (the rule
-  `TODO.md`'s feature-words item carries to where the words are filled),
+  `docs/track`'s feature-words item carries to where the words are filled),
   so the read is not reached. `OPENSSL_armcap` sets the features and
   returns before that test, so it never causes the read. With the words
   0, as on Fiasco, no feature bit is set, `OPENSSL_armcap_P` stays
@@ -642,7 +642,7 @@ became valid after the build date is refused. The window is the image's
 age. Development builds and 0.1 accept it; a release build's choice, to
 keep the start, to refuse TLS while `state` is `approximate`, or to drop
 the start, is open ([design-time.md](design-time.md#open-decisions),
-`TODO.md`).
+`docs/track`).
 
 **What an unset clock does.** Only a build without a date leaves a
 clock unset. Validation compares each certificate's
@@ -926,12 +926,12 @@ which OpenSSL's tests do not.
   ([Domains that call no OpenSSL](#domains-that-call-no-openssl)).
 * **The cost of `crypto` in the interpreter image**, its size and AES's
   speed without the cryptographic extension on the Pi 4, is on the watch
-  list ([todo-performance.md](todo-performance.md)),
+  list ([docs/track/performance.dl](track/performance.dl)),
   settled by `tools/erx bench` numbers for SSH's bulk transfer.
 * **`ssl` and `inets` in every session and app.** The `session` and
   `app` scripts load them in every such domain, whether it fetches
   anything or not; what that costs a session's memory and start is on
-  the watch list ([todo-performance.md](todo-performance.md)).
+  the watch list ([docs/track/performance.dl](track/performance.dl)).
 
 The decisions below are open:
 

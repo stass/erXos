@@ -29,7 +29,7 @@ restarts the keepers' branch, the rc.conf process and the table after
 it, so every session the keepers kept ends, and those
 started again receive new grants. A session no keeper kept, root's
 console session among them, keeps running with no `/svc/start` until it
-restarts (TODO.md). One grant's end ends that grant alone: grants are
+restarts (docs/track). One grant's end ends that grant alone: grants are
 temporary children.
 
 **The keepers' branch** is where the table's state outlives the table's

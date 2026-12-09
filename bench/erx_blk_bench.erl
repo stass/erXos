@@ -4,7 +4,7 @@
 -module(erx_blk_bench).
 -moduledoc """
 The blk benchmark's guest (docs/design-storage.md, "Performance";
-docs/todo-performance.md, the SD controller's programmed I/O): the block driver's
+docs/track/performance.dl, the SD controller's programmed I/O): the block driver's
 throughput and request rate as a client of the block service sees them, through the
 data partition's window (erx_blk_service:window(data), erx_blk_window), which maps
 its sectors to the data partition's and to nothing else. It runs in the domain that

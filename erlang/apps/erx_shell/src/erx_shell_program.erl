@@ -16,7 +16,7 @@ hold with `einval`, and since every other field of the spec is the
 shell's own and checked here or by `within` (erx_shell_runner), run/4
 reads that refusal as `not found`; a `within` path the handler cannot
 parse is refused with `einval` too, which then also reads as `not found`
-(docs/todo-shell.md).
+(docs/track/shell.dl).
 A domain that runs no command server starts no program, and there every
 such name is not found.
 
@@ -34,7 +34,7 @@ shell's stream unchanged, a terminal, an Erlang stage's pipe, a file or
 nothing; an input pump feeds the program what it reads from an Erlang
 stage's pipe or a file. Standard input that is the terminal or nothing is
 a pipe already at its end, since the terminal's input reaches no program
-yet (TODO.md). A pump that cannot write on stops reading, so a program
+yet (docs/track). A pump that cannot write on stops reading, so a program
 that writes on gets `EPIPE` as on UNIX. A closed descriptor stays closed.
 
 Its end. The status is rc's: empty for exit 0, the exit status in decimal
@@ -91,7 +91,7 @@ run(Image, Args, Within, #{name := Name, cwd := Cwd, env := Vars} = Ctx) ->
 %% (docs/design-programs.md, "What a program can start"): the session's
 %% whole namespace holds it with `rx`, and `within`'s grants are read-only
 %% and run nothing, so only a program `within` does not narrow holds the
-%% right (docs/todo-shell.md, "Planned features", `within`). What a holder
+%% right (docs/track/shell.dl, "Planned features", `within`). What a holder
 %% starts is still only what its namespace reaches with `rx`.
 spawn_right(all) -> true;
 spawn_right(Paths) when is_list(Paths) -> false.

@@ -91,7 +91,7 @@ reason reads against its layout whole and answers any other length malformed (er
 reason erx_hci:return/2), a choice of its design: a malformed event stops the HCI core and a
 reason malformed return stops the bring-up (erx_bt_hci_core). Core 6.3 Vol 4 Part E, 5.4.4,
 reason gives each event a specific number of parameters and was not found to say whether a
-reason host refuses or ignores octets past them (TODO.md).
+reason host refuses or ignores octets past them (docs/track).
 frame hci 0e050110000d34120c5d0078565a rejected
 frame hci 0e01021000808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf5a rejected
 frame hci 0e0103200031323334353637385a rejected

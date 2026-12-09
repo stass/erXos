@@ -1035,7 +1035,7 @@ through the log service, `erx_syslog`, which takes the kernel's ring with
   however its reads are cut. A person who types `Alt-]`, which sends
   `ESC ]`, opens a string, and the next `Ctrl-G` only closes it; the one
   after opens the menu. Two things no rule over the bytes can catch are
-  security residuals ([TODO.md](../TODO.md)): a terminal that reports text
+  security residuals ([docs/track](track)): a terminal that reports text
   a session chose, as xterm's title report does where it is allowed, lets
   the session type anything at the line, and a session that switches the
   terminal's keyboard mode can make `Ctrl-G` arrive as an escape sequence;
@@ -1424,7 +1424,7 @@ the Raspberry Pi 4 it is not yet: a polled write of Fiasco's to the mini
 UART reads `LSR`, clearing its overrun bit, and saves and restores `IER`
 around the write (`fiasco/kernel/src/lib/uart/uart_16550.cc`, `write`),
 so it can hide a loss and undo a pause or its end, a residual of
-[TODO.md](../TODO.md). The mini UART keeps its marks and its count of data reads since
+[docs/track](track). The mini UART keeps its marks and its count of data reads since
 the last read of `LSR` across a pause, and a send's reads of `LSR`, which
 clear its overrun bit, still go through its one reader of `LSR`, so an
 overrun during a pause is placed as any other. That the PL011 marks an
@@ -2288,7 +2288,7 @@ floor with the page through the collector's growth step from 514,838 to
 OTP's growth policy; and a reservation of 32 MiB per holder at the
 default manifests' limit of 2 in flight. The measurement of the encoded and decoded sizes
 of records and pages, and of the peak memory of the workers together
-([todo-performance.md](todo-performance.md)), sets them: the decoded
+([docs/track/performance.dl](track/performance.dl)), sets them: the decoded
 floor from the largest decoded answer, the frame floor from the largest
 encoded one with its envelope, and the worker's heap and the
 reservation from the peak. `inspect_funnel_depth_min` is not
@@ -3105,7 +3105,7 @@ and does not add application-state rollback.
     load before it loads anything and runs on; one that loads the batch
     just as `erx_code`'s deadline passes ends and loses its running
     state, with the time a 16 MiB batch takes on the slowest machines on
-    the [performance watch list](todo-performance.md#erts-and-the-runtime).
+    the [performance watch list](track/performance.dl).
   * **Any other target is left running.** A domain no specification
     restarts has no overlay to fall out of step with, and an end would
     be for good, so its code server waits for no word and a timeout
@@ -5465,7 +5465,7 @@ service bytes to load in one domain.
 | --- | --- | --- | --- |
 | The emulated UART is too slow for comfortable uploads | medium | slow `erx watch` | `tools/erx bench hostlink`; virtio-console behind the same framing |
 | A board's host link at 115,200 baud is slow for large loads | high | about 0.8 s for a median module, 1.7 s for `erx_genet` and 17 s for the largest generated one ([Performance](#performance)) | the missing-blob exchange sends only changed modules; the SSH route loads at the network's speed |
-| A domain legitimately busy for 30 s meets a load's deadline | low | the load answers `{error, timeout}` with nothing published; a supervised domain whose code server loads the batch just as the deadline passes ends, loses its running state and restarts from its published overlay, an accepted trade-off | the deadline is `code_load_wait`, one constant of `abi/services/code.txt`; a load is a fetch over the domain's lane and an atomic load that runs none of its modules' code, which takes far less; the time of a 16 MiB batch on the Raspberry Pi 4 and under TCG is on the [performance watch list](todo-performance.md#erts-and-the-runtime) |
+| A domain legitimately busy for 30 s meets a load's deadline | low | the load answers `{error, timeout}` with nothing published; a supervised domain whose code server loads the batch just as the deadline passes ends, loses its running state and restarts from its published overlay, an accepted trade-off | the deadline is `code_load_wait`, one constant of `abi/services/code.txt`; a load is a fetch over the domain's lane and an atomic load that runs none of its modules' code, which takes far less; the time of a 16 MiB batch on the Raspberry Pi 4 and under TCG is on the [performance watch list](track/performance.dl) |
 | A loaded driver ends its domain at every start, from its published overlay | medium | the domain restarts as its specification says, without serving | `load -d DOMAIN -r` at the console or over the host link, or a reboot, which drops a driver domain's overlay; either returns the domain to its release; a driver that ends only its own process is reloaded while its domain runs |
 | `erx_code` fails | low | every supervised domain that runs a published module restarts on its release, and every overlay is lost | `erx_code` is a trusted service with a pure core tested exhaustively; the restart is logged; `erx watch` loads its set again at its next change |
 | `prim_tty`'s ssh mode misses a feature the shell uses | low | a rendering gap | the console tests cover every request type; erXos owns `prim_tty` and can extend it |
@@ -5509,7 +5509,7 @@ Open decisions:
   considered describes. Recommendation: accept the restart, as the
   trusted base's other services are restarted rather than repaired;
   the deferred case is in
-  [todo-domains.md](todo-domains.md#planned-features).
+  [docs/track/domains.dl](track/domains.dl).
 * **A created specification's target.** A created domain whose request
   names `restart => permanent | transient` is supervised, and its
   overlay must outlive each of its domains, while a domain's record ends
@@ -5535,7 +5535,7 @@ Open decisions:
   that a load survive its domain's restarts. If a consumer appears, add a
   snapshot that `erx_code` writes after publishing and reads only when it
   starts, which never decides a load
-  ([todo-domains.md](todo-domains.md#planned-features)).
+  ([docs/track/domains.dl](track/domains.dl)).
 
 ## References
 

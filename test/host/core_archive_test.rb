@@ -13,7 +13,7 @@ require_relative '../fixtures/generated_tree'
 # build records, its seam copy, its undefined-symbol allowlist, and its
 # reuse of an unchanged build.
 class CoreArchiveTest < Minitest::Test
-  # Seam headers that still fail the C++17 seam check (docs/todo-kernel.md,
+  # Seam headers that still fail the C++17 seam check (docs/track/kernel.dl,
   # "Seam headers the glue cannot include"). The list only shrinks: a listed header that
   # passes fails the test until it is taken off.
   SEAM_UNCLEAN = %w[bcm2711_pins.h debug_log.h pm_wdt.h vc_mailbox.h vc_property.h].freeze

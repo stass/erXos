@@ -53,7 +53,7 @@ module Erx
   #   grant"). Together they are the unrowed grants.
   #
   # UNDECLARED lists the facets the code uses that no interface declares, each with
-  # its TODO.md item and the files that may use it; a use in another file fails, and so
+  # its docs/track item and the files that may use it; a use in another file fails, and so
   # does a listed file that no longer uses it. The list is a stopgap that only shrinks
   # (docs/design-domains.md, "Facets"): it holds exactly EXEMPTIONS_MAX names, a
   # bound lowered in the same change that removes an exemption and never raised. The
@@ -66,7 +66,7 @@ module Erx
   # erx_domain_srv:facets/2, which refuses a key outside the table it is built with: the
   # manifests' public service names, generated into HEADER (generation/1). No exempt
   # name is in that table: the funnel's one stopgap name, console, is a literal of its
-  # own, pointing at the TODO.md item that declares it.
+  # own, pointing at the docs/track item that declares it.
   # The manifests' own facet rows have no other line: the domain service trusts the
   # image's manifest and does not look its rows up at boot.
   module FacetNames
@@ -76,12 +76,12 @@ module Erx
     SCOPE = ErlangText::SCOPE
     GLOB_FLAGS = File::FNM_PATHNAME | File::FNM_EXTGLOB
 
-    # Facets the code uses with no abi/services interface: each one's TODO.md item,
+    # Facets the code uses with no abi/services interface: each one's docs/track item,
     # which replaces or declares it, and the files that use it.
     Exemption = Data.define(:todo, :sites)
     APPS = 'erlang/apps'
     UNDECLARED = {
-      'console' => Exemption.new(todo: 'docs/todo-domains.md, Bugs, "a facet of no manifest service": ' \
+      'console' => Exemption.new(todo: 'docs/track/domains.dl, Bugs, "a facet of no manifest service": ' \
                                        'no system manifest service instantiates console',
                                  sites: ["#{APPS}/erx/src/erx_console.erl",
                                          "#{APPS}/erx_session/src/erx_session_tty.erl"]),

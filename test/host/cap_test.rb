@@ -344,7 +344,7 @@ class CapTest < Minitest::Test
   # include. Any other file sees an incomplete type, so a member write,
   # a generated offset or an accessor call fails to compile, while the
   # size and alignment a caller needs to allocate a page stay public. A
-  # cast to bytes at an offset copied by hand still compiles (TODO.md).
+  # cast to bytes at an offset copied by hand still compiles (docs/track).
   def test_a_slots_members_are_out_of_reach_without_the_private_header
     { 'member' => ["void f(erx_cap_slot_t *s) { s->rights = 0; }\n", /incomplete definition of type/],
       'offset' => ["unsigned f(void) { return ERX_CAP_SLOT_OFF_RIGHTS; }\n", /undeclared identifier/],

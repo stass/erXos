@@ -94,7 +94,7 @@ Three facts from the tree set the scope.
   FD32); gate G5 needs `xdomain-pingpong` and `xdomain-throughput`
   ([design-domains.md, Performance](design-domains.md#performance)); the
   watch list names about twenty-five workloads that `tools/erx bench` refuses as
-  unknown ([todo-performance.md](todo-performance.md)); and CLAUDE.md asks
+  unknown ([docs/track/performance.dl](track/performance.dl)); and CLAUDE.md asks
   every change to the boot path, kernel entry, scheduler, IPC, domain
   creation or cross-domain messaging for before and after numbers.
 * **There is no history.** The records that exist were written by hand
@@ -110,7 +110,7 @@ Three facts from the tree set the scope.
 | The Raspberry Pi 4's interrupt measurement ([design-fiasco.md, Verification](design-fiasco.md#verification)) | the console and SD receipts per load cell, recorded and judged against 0.7 ms and 1 ms |
 | Gates G3, G5, G8, G9, GK3, GP and G6 ([plan.md](plan.md#decision-gates)) | the same benchmarks on QEMU under HVF, Fiasco's numbers as the baseline erXos's kernel is later held to |
 | The scheduler's E-S1 to E-S10 and the domains' E-D1 to E-D4 ([design-scheduler.md](design-scheduler.md#performance), [design-domains.md](design-domains.md#performance)) | named workloads with distributions, not batch means |
-| The watch list ([todo-performance.md](todo-performance.md)) | a recorded number to settle each item |
+| The watch list ([docs/track/performance.dl](track/performance.dl)) | a recorded number to settle each item |
 | CLAUDE.md, "Latency is UX" | the before and after of a change, with host, accelerator, QEMU version, compiler, flags, workload and baseline |
 
 ### The published numbers erXos is set against
@@ -1534,7 +1534,7 @@ set unchanged. Each requirement follows:
   `Checks::TEST_IMAGE_BUILDERS` lists may call
   (`tools/lib/erx/checks.rb:120`); that check proves who calls the entry
   point, not that every image carrying test code is marked, since other
-  packers carry unmarked test code (`checks.rb:106-112`, `TODO.md`). The
+  packers carry unmarked test code (`checks.rb:106-112`, `docs/track`). The
   archive check and the kernel's acceptance of the handoff refuse an
   archive or handoff that carries `ERX_PACK_TEST_CODE` without
   `ERX_PACK_DEVELOPMENT` (`kernel/core/pack.c:396-399`,
@@ -3276,7 +3276,7 @@ unverified until its guest runs, and its first probe reports it.
 
 | Operation | Act and correct result | erXos's path | erXos runs it | Linux | Same act? | L4Re |
 | --- | --- | --- | --- | --- | --- | --- |
-| `getpid` | `getpid()`; the same positive value every call | musl's `getpid` (`musl/src/unistd/getpid.c`) reaches `__erx_syscall`, whose seam hands the call back (`program_task.c:165`) to a row that returns a constant (`syscall.c:485-486`): no kernel call and no `liberx` call. By design the value is the startup message's `pid` from `liberx`'s record ([design-fiasco.md](design-fiasco.md#musl-over-the-backend)); the code answers 1 in every program ([todo-shell.md](todo-shell.md)) | yes | musl's `getpid`, a system call | nearest counterpart: erXos reads a value in user mode where Linux enters its kernel; the row is what a program pays, not what a system call costs on erXos | kernel rows only; `nullcall.kernel` beside `syscallbench` is the nearest |
+| `getpid` | `getpid()`; the same positive value every call | musl's `getpid` (`musl/src/unistd/getpid.c`) reaches `__erx_syscall`, whose seam hands the call back (`program_task.c:165`) to a row that returns a constant (`syscall.c:485-486`): no kernel call and no `liberx` call. By design the value is the startup message's `pid` from `liberx`'s record ([design-fiasco.md](design-fiasco.md#musl-over-the-backend)); the code answers 1 in every program ([docs/track/shell.dl](track/shell.dl)) | yes | musl's `getpid`, a system call | nearest counterpart: erXos reads a value in user mode where Linux enters its kernel; the row is what a program pays, not what a system call costs on erXos | kernel rows only; `nullcall.kernel` beside `syscallbench` is the nearest |
 | `clock-gettime` | `clock_gettime(CLOCK_MONOTONIC)`; returns 0, never decreasing | handed back by the seam (`program_task.c:160`) to `clock_gettime_call` (`syscall.c:231-245`), which reads the counter and scales it in user mode | yes | musl's aarch64 port looks up the kernel's user-mode `clock_gettime` (`musl/arch/aarch64/syscall_arch.h:74-76`) and falls back to a system call; that the static binary finds it is unverified | same act where Linux's user-mode path is taken: a counter read and a scaling on both | kernel rows only; none |
 
 **Files.** On erXos every file call is a request on the program's
@@ -5415,7 +5415,7 @@ The three choices of
   `virt` (through its own loader and firmware rather than `-kernel`, by
   its documentation, not yet read), the program's third C library and
   its pinned sysroot, the `/init` that replaces FreeBSD's `init` and
-  `rc`, and the board's support ([todo-build.md](todo-build.md)).
+  `rc`, and the board's support ([docs/track/build.dl](track/build.dl)).
 * **The shell rows run each system's own shell and commands**, rc and
   erXos's commands on erXos, the shell and commands each other system
   gives its users elsewhere, since that is what a user runs and what

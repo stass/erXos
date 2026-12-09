@@ -282,7 +282,7 @@ ERTS's overhead on it, which the domain's `memory` must leave room for.
 It does not promise a figure for that overhead: an allocation failure
 past the domain's budget is fatal for the domain, as any ERTS
 allocation failure is, and the ratio of the grant's memory to
-`held` is measured, not promised ([watch list](todo-performance.md)).
+`held` is measured, not promised ([watch list](track/performance.dl)).
 The root costs nothing, so a `tmp` of 0 makes a `/tmp` that is empty and
 refuses every creation with `enospc`.
 
@@ -509,7 +509,7 @@ domain's budget; its state includes the tree, so it holds two parts:
   memory per charged byte beyond the charge (headers, map entries,
   records), taken as 1, above the estimated worst ratio a tree
   reaches, a cap full of empty files, directories and links, whose
-  measurement the [watch list](todo-performance.md) holds.
+  measurement the [watch list](track/performance.dl) holds.
 
 Both parts are live words. A collection needs more than these while it
 runs: the heap in use, garbage included (a write rebuilds each chunk it
@@ -535,7 +535,7 @@ therefore pass a budget not sized from them and end the serving domain
 ([Failure handling](#failure-handling)); for `/tmp` that domain is the
 client itself, which ends no other domain. Sizing the serving domain's
 budget from what it admits is a release-blocking item of
-[TODO.md](../TODO.md).
+[docs/track](track).
 
 The grant and the lock table the grant starts, as a grant that is a
 tree of its own does ([design-files.md](design-files.md#locks)), are one

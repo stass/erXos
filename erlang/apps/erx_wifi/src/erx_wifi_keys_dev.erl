@@ -8,7 +8,7 @@ The development build's key holder (docs/design-wifi.md, "Where the holder runs"
 process of the WiFi domain over erx_wpa_holder's core, with the entries in the `keys`
 file of the domain's own tree on the data volume. A stopgap: the release holder is a
 purpose of the vault, and until then the PMKs and PTs sit unsealed in the file and in
-this process, the residual docs/todo-network.md records.
+this process, the residual docs/track/network-stack.dl records.
 
 Each facet has its own entry, which names the facet itself: request/1, the station's
 `wpa_key`, which erx_wifi_keys alone calls, and admin/1, `wpa_admin`, which only the

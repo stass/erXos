@@ -40,7 +40,7 @@ Every datum is charged its encoded size against one update's 64 KiB
 (web.txt's web_message_max) before what it holds is projected, so a record
 whose datums would pass it answers `too_large` at the first one over, and
 the work of a projection stays within one update however much its term
-shares, but for a huge integer's leading digits (TODO.md); the codec
+shares, but for a huge integer's leading digits (docs/track); the codec
 still checks the whole update exactly.
 """.
 

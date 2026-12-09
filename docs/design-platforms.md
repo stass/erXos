@@ -848,7 +848,7 @@ every DMA master is unconfined, any memory below its bus's limit; on QEMU
 for a confined function once the kernel's abort holds. The kernel hands
 out memory in that window, so a write into memory it has handed out
 corrupts it unseen. Nothing in the design closes the window; it is a
-[Medium] security residual in `TODO.md`.
+[Medium] security residual in `docs/track`.
 
 **The SMMUv3 is QEMU's.** The kernel's SMMUv3 driver covers what QEMU
 `virt`'s model needs: one SMMU, stage 1, 4 KiB pages and 16-bit ASIDs,

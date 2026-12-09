@@ -569,7 +569,7 @@ reported(_Key, unavailable) ->
 %% none (an unknown view, or a process's record): a process's domain is the
 %% one its proc_id() names, a domain's name, principal and state are the
 %% service's, unknown when the view is, and the rest are `unsupported` for
-%% another domain (TODO.md, the query worker's `[domains, D]`).
+%% another domain (docs/track, the query worker's `[domains, D]`).
 given(#{kind := Kind, attrs := Attrs} = Record, Of) ->
     {ok, Keys} = erx_schema:attributes(Kind),
     Given = maps:from_list([{Key, local(Kind, Key, Of)} || Key <- Keys, not runtime_reports(Kind, Key)]),

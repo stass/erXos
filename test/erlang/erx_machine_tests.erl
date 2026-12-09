@@ -138,7 +138,7 @@ freeze_prevents_no_end_test_() ->
 %% facet the manifest grants that is not installed is logged as an unsuccessful freeze,
 %% beside the one that froze. And the coordinator sends no checkpoint itself: each goes
 %% from a process of its own, so a send that a busy connection to a domain suspends
-%% (docs/todo-runtime.md, the system domain's queue to a domain) suspends only that
+%% (docs/track/runtime.dl, the system domain's queue to a domain) suspends only that
 %% process, and the freeze's deadline holds.
 freeze_reports_every_granted_facet_and_sends_from_its_own_processes_test_() ->
     {timeout, 30, fun() ->

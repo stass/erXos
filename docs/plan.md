@@ -7,7 +7,7 @@ transcript test, or on a board the hand test of 1b-I, reproduces, and has
 exit criteria that tests check. Where the design rests on a number nobody
 has measured, or on a choice not yet made, a decision gate
 measures or asks, and decides. The architecture is
-[design.md](design.md); open work outside this plan lives in `TODO.md`.
+[design.md](design.md); open work outside this plan lives in `docs/track`.
 
 Ground rules:
 
@@ -28,7 +28,7 @@ Ground rules:
   browser and the desktop, drivers in their domains, storage and
   networking on QEMU, and the Raspberry Pi 4. Each guarantee a Phase 1b item defers is a row of
   one list, [Downsides against erXos's kernel](design-fiasco.md#downsides-against-erxoss-kernel),
-  naming the milestone that closes it, and `TODO.md`'s security residuals
+  naming the milestone that closes it, and `docs/track`'s security residuals
   point to that list rather than copy it. 0.1, the first public preview, is published: a
   development build of part of that system, on the Raspberry Pi
   4 and QEMU `virt`. 0.2, erXos's first release, is a development
@@ -94,7 +94,7 @@ Ground rules:
   ([design-scheduler.md](design-scheduler.md#performance)).
 * **Stopgaps and Fiasco sit behind seams and leave on parity.** Neither leaks
   its formats. [Stopgaps and Fiasco](#stopgaps-and-fiasco) names the milestone that replaces each;
-  a third-party stopgap also has its `TODO.md` item, while a stopgap
+  a third-party stopgap also has its `docs/track` item, while a stopgap
   mechanism of erXos's own is tracked here alone. The replacement runs
   differentially against Fiasco over the test corpus, which for the
   kernel is Phase 1 and 1b's system's; every difference is a bug in the
@@ -659,7 +659,7 @@ suites, its first candidate, run on QEMU `virt` instead
 backend's rows between tasks and no device row, since a hosted runtime has
 no devices, and gets its design, reviewed as a design, before its code
 ([design-fiasco.md](design-fiasco.md#the-hosted-backend)). It is a
-planned feature in [TODO.md](../TODO.md). QEMU remains authoritative.
+planned feature in [docs/track](track). QEMU remains authoritative.
 
 ## M3: The shell is the operating system
 
@@ -667,7 +667,7 @@ planned feature in [TODO.md](../TODO.md). QEMU remains authoritative.
 root task, to `1>` on the serial console; OTP's `emulator`, `kernel`,
 `stdlib` and `compiler` suites run there under stock Common Test and are
 compared case by case with stock OTP 29.1.2, every difference fixed,
-explained or in `TODO.md`, and every case that cannot run yet shown with
+explained or in `docs/track`, and every case that cannot run yet shown with
 its reason.
 
 **Gate G3.** Measures: W1 of E-S1 (same-domain ping-pong and ring, spawn,
@@ -974,7 +974,7 @@ the smaller of the two bounds on a session's writers, 64 IRQ objects a
 group, about 30 writers in practice, and the gate worker's 32 programs at
 once, and the check at 31 writers and above runs on erXos's kernel, as
 M7's checks below do; both bounds are residuals in
-[TODO.md](../TODO.md)); job control pauses, resumes and
+[docs/track](track)); job control pauses, resumes and
 ends jobs of programs, checked at M7, which brings the pauses; all 256
 byte values and every control sequence a program writes reach the
 console exact (V1); a narrowed program that tries every command name
@@ -1571,7 +1571,7 @@ next available item of the plan.
    whose `unlinkat` removes, publication that answers once a dropped app's
    sessions have ended, and bounded recovery after a crash
    ([design-packaging.md](design-packaging.md)). One check of
-   design-packaging.md lands later (TODO.md, security residuals): `purge`
+   design-packaging.md lands later (docs/track, security residuals): `purge`
    with the storage service's `remove_app` and directories named by
    signer, at M10.
 
@@ -1691,7 +1691,7 @@ The design is [design-app-trees.md](design-app-trees.md); its work lands in this
 Each step lands with the tests and seeded faults of [design-app-trees.md](design-app-trees.md), none waits on a
 later one, and none leaves a command that worked before it broken: a
 path moves in the same step as every reader and writer of it.
-[todo-apps.md](todo-apps.md) ("Service trees at `/svc`") tracks the
+[docs/track/apps.dl](track/apps.dl) ("Service trees at `/svc`") tracks the
 steps.
 
 1. **The interface.** `abi/services/svc.txt` with `svc_rights` and the
@@ -1733,7 +1733,7 @@ steps.
    `facets` refuse an `svc` facet. The app trees (`erx_svc`,
    `erx_svc_status`, the provider rule with its reserved-name refusal,
    the grant records) are built by the item of
-   [todo-apps.md](todo-apps.md) against [design-app-trees.md](design-app-trees.md), installing app trees
+   [docs/track/apps.dl](track/apps.dl) against [design-app-trees.md](design-app-trees.md), installing app trees
    with the `svc` interface's number.
 8. **Other designs' trees.** The Bluetooth design places its control
    tree at `/svc/bluetooth` with `interface svc` and declares no
@@ -1743,7 +1743,7 @@ steps.
    by the steps of
    [design-service-namespace.md](#order-of-work-service-namespace);
    a drive's `status` and `ctl` move to
-   `/svc/media` only by a design of their own (`TODO.md`).
+   `/svc/media` only by a design of their own (`docs/track`).
 
 ### Order of work: service namespace
 
@@ -1752,7 +1752,7 @@ The design is [design-service-namespace.md](design-service-namespace.md); its wo
 No step waits on a later one, and a path moves in the same step as
 every reader and writer of it, the harness, the guide and README
 among them. Nothing here blocks release 0.2, and WiFi keeps
-`/proc/wifi` until its step. [todo-apps.md](todo-apps.md) tracks the
+`/proc/wifi` until its step. [docs/track/apps.dl](track/apps.dl) tracks the
 steps.
 
 1. **The schema.** The `files` mark and the generator's rules of the
@@ -1922,7 +1922,7 @@ board halted until its power is cycled. The QEMU image of the same build
 boots on QEMU `virt` with the same kiosk on its display and SSH through
 a host port forward. On QEMU, Doom, `/bin/doom` of both images, started
 from `rc`, plays with keys from QEMU's virtio keyboard; on the Pi it
-runs its demo loop with no keyboard, very slowly (`TODO.md`). The
+runs its demo loop with no keyboard, very slowly (`docs/track`). The
 website's browser demo runs 0.1's image.
 
 **Scope.** Each item names the design that owns it.
@@ -2071,13 +2071,13 @@ website's browser demo runs 0.1's image.
   the build's date at each boot until `ntpd` or root sets it, so a certificate that
   expired since the build is accepted until then; and the security residuals a user of 0.1 is exposed
   to, each pointing to its design section or its
-  `TODO.md` item rather than copying it: a development build, which runs
+  `docs/track` item rather than copying it: a development build, which runs
   only trusted code because it carries development-only grants and its
   isolation is hardened and reviewed only for the first release build; SSH's network-facing code, OTP's transport and authentication included, running in root's own session with root's authority, so a flaw in it reached before login is root's session ([design-ssh.md](design-ssh.md#stages), stage 1); root's session holding a read-only grant of the card's login keys (`login_keys`) for its first-boot import, so the keys are readable in a session beside the system domain, until the SSH domain of 0.3 removes the grant ([design-ssh.md](design-ssh.md#invariants), H8); the DMA handover
   evidence not recorded for the boards; and a host key made on a weak
   seed ([design-ssh.md](design-ssh.md#host-keys)) when a boot's seed is
   short and its banner says `quality: low`
-  ([TODO.md](../TODO.md)).
+  ([docs/track](track)).
 
 **Exit criteria.** 0.1 is published without these of its criteria,
 which carry over: the soak of
@@ -2088,7 +2088,7 @@ whole closure and the fuzz budgets of the set-time command's and the
 login-key reader's targets, which 0.2's criteria cover; the getting-started
 steps run by hand on a clean clone, 0.2's; and the hardware watchdog's
 checks by hand on the board and Doom on QEMU with the virtio keyboard
-by hand, each a `TODO.md` item.
+by hand, each a `docs/track` item.
 
 **Left to 0.2 and later.** The release build: no development banner, a
 login on the console, untrusted apps, the vault and SSH's stage 4; the
@@ -2314,7 +2314,7 @@ MSIs.
 * **security-limits.** The security residuals a user of 0.2 is exposed to are published in
   plain language, as 0.1's are: the release notes' known limitations
   link [Security limits of 0.2](guide/security-limits.md), the one
-  list, each item pointing to its design section or its `TODO.md` item.
+  list, each item pointing to its design section or its `docs/track` item.
   Every open security residual, as `tools/track --tag
   security_residual` lists them, that a user of a development build meets
   without running hostile code is on it, and the page says which it
@@ -2368,7 +2368,7 @@ Each step lands with its suites passing.
    report. Nothing outside the tree speaks the old protocol, so no step
    carries both ([design.md](design.md#compatibility)). The
    `native_domain` suite's lane party, whose domains already log an
-   unanswered ready report ([todo-liberx.md](todo-liberx.md)), learns
+   unanswered ready report ([docs/track/liberx.dl](track/liberx.dl)), learns
    the agent's report and its answer in the same commit, since an
    unanswered domain now stops at its boot timeout instead of booting
    on. The network domain then drives a virtio-pci function with no
@@ -2381,7 +2381,7 @@ Each step lands with its suites passing.
    window process's ask after their starts.
 4. **After 0.2,** the network links' and the SD card's bring-up after
    their start, each with its domain's silent-device test, as
-   [todo-drivers.md](todo-drivers.md)'s item describes.
+   [docs/track/drivers.dl](track/drivers.dl)'s item describes.
 
 ## The first release build, on Fiasco
 
@@ -2423,7 +2423,7 @@ neighbour answering. The release notes carry the downsides table.
   watch, the monthly review of
   [design-fiasco.md](design-fiasco.md#upstream-security-fixes), which
   the first release build starts: 0.2 ships on Fiasco without it, a
-  security residual in `TODO.md`. The build
+  security residual in `docs/track`. The build
   also hardens Fiasco's entry against branch-predictor injection only
   if the null-request bench on the Raspberry Pi 4 shows the patch costs
   nothing measurable; otherwise FD32 stays a published downside
@@ -2442,7 +2442,7 @@ neighbour answering. The release notes carry the downsides table.
   encoder and keypad drivers, the idle policy, the reserved chord and
   gate GD) and its part 9, the web on the network; the system trust
   store from Mozilla NSS's root list, as FreeBSD's `secure/caroot` and
-  `certctl(8)` (`TODO.md`); and M11's closure in its Fiasco form
+  `certctl(8)` (`docs/track`); and M11's closure in its Fiasco form
   ([design-fiasco.md](design-fiasco.md#the-security-closure)).
 * **One stopgap, under its release contract.** LVGL, as a program of
   its application's session
@@ -2582,7 +2582,7 @@ prototyped ([research-fiasco-vs-kernel.md](research-fiasco-vs-kernel.md)).
   fork with its policy in erXos's C17 cores
   ([design-fiasco.md](design-fiasco.md#stages-beyond-bands)); urgency
   within a band waits for a consumer or for the urgency-change rate of
-  [todo-performance.md](todo-performance.md). Exit criteria: each of
+  [docs/track/performance.dl](track/performance.dl). Exit criteria: each of
   the first three stages is kept or dropped by its before-and-after
   numbers on Fiasco over the workloads G8 names (E-S1, E-S3 to E-S9), as
   M8 keeps the ladder's features; group quotas either land, with a
@@ -2835,7 +2835,7 @@ the workloads Fiasco runs: parity over the system Fiasco carries, as
 replacing Fiasco or a stopgap needs. Both kernels may then stay
 supported for a while, each a backend behind the same kernel interface;
 once erXos's kernel has replaced it, the fork leaves the tree with its
-`TODO.md` item, and with it what
+`docs/track` item, and with it what
 [design-fiasco.md](design-fiasco.md#what-erxoss-kernel-keeps-and-drops)
 drops; the dependency table drops it.
 It also takes the measurements G5 and G9 defer to erXos's kernel: G5's
@@ -3011,7 +3011,7 @@ network and console devices is
 image table's, not G9's: through 0.2 only the `pcie` suite's image
 follows it, and the other QEMU `virt` development and test images move
 to PCI once a medium boot's time to `/data` is measured before and after
-([TODO.md](../TODO.md)).
+([docs/track](track)).
 
 ## 1b-G: Networking on QEMU
 
@@ -3262,12 +3262,12 @@ by side; (f) needs (b) and (c).
   11.1.3 has; for its board pass, a 4 GB board.
 * (b): (a); 1b-E's storage domain; the block driver's split into
   transport and service; for DMA, the device NIF's cache maintenance for
-  a device that is not coherent (`TODO.md`, `erx_device.c`, queues).
+  a device that is not coherent (`docs/track`, `erx_device.c`, queues).
 * (c): (a); 1b-E's network domain and 1b-G's network service; the
   device NIF's cache maintenance, as for (b).
 * (d): (a); 1b-C's part 3, the display domain, and part 4b's LVGL
   dashboard; the device
-  NIF's region call, `erx_device:fill/3` (`TODO.md`,
+  NIF's region call, `erx_device:fill/3` (`docs/track`,
   `docs/design-display.md`).
 * (e): (a); 1b-E's configured domains, for the devices domain; for
   the TPM, the vault's TPM design and a module on the board.
@@ -3701,7 +3701,7 @@ the VL805's internal hub types into the kiosk.
   mass storage.
 
 DWC2 on QEMU `raspi4b` is not a part of the track; it is planned work
-in `TODO.md` ([design-usb.md](design-usb.md#dwc2)).
+in `docs/track` ([design-usb.md](design-usb.md#dwc2)).
 
 Until (e), parts (b) and (c) test drives with a raw window client.
 
@@ -3834,7 +3834,7 @@ board ships keeps `bleuart`'s serial line open, needing no pairing
 ([design-bluetooth.md](design-bluetooth.md#on-the-board)). What the
 demo does not need follows 0.2: an installed app's `ble` grant, which
 waits for [track A](#track-a-apps)'s part 3, installing at run time,
-and the open items of [todo-bluetooth.md](todo-bluetooth.md) that no
+and the open items of [docs/track/bluetooth.dl](track/bluetooth.dl) that no
 step of the checklist reaches.
 
 **Goal.** A phone app finds an erXos machine, connects to it and talks
@@ -3981,7 +3981,7 @@ calling it directly pass on it
 ([design-ssh.md](design-ssh.md#verification)).
 
 **Exit criteria.** No open CRITICAL or HIGH finding; every residual risk
-either fixed or recorded in `TODO.md` as accepted, with its reason. One
+either fixed or recorded in `docs/track` as accepted, with its reason. One
 byte flipped in an EROFS image reads `eio`; the hash-checking reader runs
 its fuzz budget clean; a release
 manifest that lists the host link's `web` facet fails the manifest check;
@@ -4252,7 +4252,7 @@ F2FS to the boards, whose first boot formats erXos's F2FS on the data and vault
 partitions ([design-storage.md](design-storage.md#the-first-boot)); and
 the recovery option `erx.data=format`. The card image that holds
 only what is written, the populated partitions first and the image
-ending after boot A (`TODO.md`), whose first boot grows the data
+ending after boot A (`docs/track`), whose first boot grows the data
 partition to the card's end, and the
 update service's refusal of an update whose storage formats differ from
 the running system's ([design-storage.md](design-storage.md#system-updates)),

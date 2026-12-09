@@ -34,7 +34,7 @@ before the service, the grants of its read-only tree, the `dev` service an
 administrator's session mounts at `/dev`. Neither keeps state, so a
 restarted control tree serves the same tree; a restarted grants supervisor
 serves new sessions, and the sessions that held a grant of the old one lose
-their `/dev` until they are started again, as for `machine` (TODO.md).
+their `/dev` until they are started again, as for `machine` (docs/track).
 
 The login service, erx_login, is a permanent child started before the
 service, so it has named itself the process behind `login` (erx_facet:serve/2)

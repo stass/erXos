@@ -69,7 +69,7 @@ writes the start tree's `ctl` and prints.
 
 %% Where the session finds rc.conf: the data partition's `etc` directory, which the
 %% start service reads and writes (erx_starter_rc:directory/0), under the session's
-%% `data` grant until the `etc` tree is mounted at /etc (TODO.md, "/etc/rc.conf").
+%% `data` grant until the `etc` tree is mounted at /etc (docs/track, "/etc/rc.conf").
 -define(RC_CONF, <<"/data/etc/rc.conf">>).
 
 -doc """
@@ -268,7 +268,7 @@ act({Name, Command, false, _Settings}, false, _State, _Row) ->
     Word = atom_to_binary(Command),
     %% rc.subr answers so and returns 0, naming rc.conf; this names `service NAME enable`
     %% instead, since the start service writes the file from the text it last read, so a
-    %% hand edit made since would be lost at the next enable or disable (TODO.md).
+    %% hand edit made since would be lost at the next enable or disable (docs/track).
     [{out, [<<"Cannot '">>, Word, <<"' ">>, field(Name), <<". Set ">>, field(Name),
             <<"_enable to YES with 'service ">>, field(Name), <<" enable' or use 'one">>, Word,
             <<"' instead of '">>, Word, <<"'.\n">>]},

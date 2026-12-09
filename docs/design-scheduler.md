@@ -2032,7 +2032,7 @@ wake. Its caller's call pays for the posting and waits for the answer, and the
 home CPU's bounded work lands on whoever runs there, as all request work does.
 A configure of a group whose threads a hostile child created takes as long as
 those threads, which the child's budget paid for, on the parent's time. Both
-are residuals `TODO.md` records. No request
+are residuals `docs/track` records. No request
 writes a queue from another CPU, and a stale one follows its thread or is
 refused at the close of its queue ([Concurrency](#concurrency)). A pick never
 loads a shared area, so a runtime that rewrites its published urgencies from
@@ -2424,7 +2424,7 @@ client's.**
 * *What it buys.* One owner and a small model to check.
 * *Why it lost.* Every context switch and wake on the machine goes through
   one cache line, which puts M7's gate, to meet or beat Fiasco, at risk
-  on IPC-heavy work ([todo-performance.md](todo-performance.md)). It would
+  on IPC-heavy work ([docs/track/performance.dl](track/performance.dl)). It would
   also depart from Fiasco with no reason that Fiasco's protocol lacks, and
   contradict K14. It stays the fallback: it is taken
   if the protocol of [Concurrency](#concurrency) fails its model or its

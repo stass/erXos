@@ -64,7 +64,7 @@ module Erx
       # later the shell prints LOAD_ANSWER, every party's calls answered, and DRAIN_MS
       # after that, so the console has written that line before the end path writes to
       # it, the shell's process aborts the runtime, erlang:halt(abort). On erXos musl's
-      # abort ends in a store to address 0 (TODO.md, the liberx Fiasco backend's halt
+      # abort ends in a store to address 0 (docs/track, the liberx Fiasco backend's halt
       # item), a fault of the system domain, which on Fiasco is the root task: the end
       # path writes the crash record on the console and ends the machine. The Fiasco
       # backend keeps no crash region, so the console log is where the record is read

@@ -89,7 +89,7 @@ every client it serves, the programs of its own domain included, and runs
 under no heap bound: an owner of rows (start_owner/3) and an owner of a grant
 for its own domain (start_link/3, start_mounted/4,5). Its grants' counts and
 its domain's budget contain it, and a client at its declared limits can still
-pass that budget and end the serving domain (TODO.md, the serving domain's
+pass that budget and end the serving domain (docs/track, the serving domain's
 memory).
 """.
 
@@ -400,7 +400,7 @@ outcome(Owner, Outcome) when Outcome =:= none; tuple_size(Outcome) =:= 2, elemen
 %% them are not copied by each of its collections.
 %% What bounds the queue itself is each client domain's sender, which keeps at most
 %% file_records records in flight at a domain (docs/design-file-requests.md,
-%% "Admission"); until it does, a flood grows the owner's domain's memory (TODO.md).
+%% "Admission"); until it does, a flood grows the owner's domain's memory (docs/track).
 spawn_options() ->
     [{async_dist, false}, {message_queue_data, off_heap}].
 

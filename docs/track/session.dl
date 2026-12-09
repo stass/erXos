@@ -1,0 +1,1538 @@
+# Open work on sessions, SSH, the vault and login.
+
+item(id: :programs_narrowing_that_names_bin, title: "programs, a narrowing that names `/bin`", severity: :medium) {
+  body(text: """
+    programs, a narrowing that names `/bin` (`erx_prog_handler_core:narrowed/2`): `within`
+    with `/bin` among its paths makes the program's entry at `/bin` on the session's entry that
+    holds it, the shell's read-only one, so a spawn through it is `EACCES`, where
+    docs/design-shell.md ("Starting programs") says naming `/bin` keeps the program commands. The
+    narrowing should take `/bin` from the export's `rx` grant, as the join does for a whole table
+    (docs/design-files.md, "Where the export and a grant meet").
+    """).
+  tag(name: :bug).
+}
+
+item(id: :login_message_grant_parameters, title: "login, a message grant's parameters", severity: :medium) {
+  body(text: """
+    login, a message grant's parameters (`erx_domain_srv:served_grant/3`): the row's
+    parameters are merged into the grant map beside the keys the facet and its callback read
+    (`behind`, `scope`, `worker`), which stay intact only because the domain service
+    writes them later and no interface the system domain serves declares a parameter of those
+    names. Carry parameters under one key, or have the ABI generator refuse reserved names.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :erx_facet_crash_log_line, title: "erx_facet, the crash log line", severity: :low) {
+  body(text: """
+    erx_facet, the crash log line (`serve/1`): that a crash is logged by its callback's
+    name and its reason's leading atom alone has no test; add a capture-handler case with a
+    sentinel, as `erx_login_tests` has for the service.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :login_login_service_crash_spends_front, title: "login, a login service crash spends the front ends' intensities", severity: :medium) {
+  body(text: """
+    login, a login service crash spends the front ends' intensities (docs/design-login.md,
+    "Failure handling"): each crash ends every front end's domain, and each end counts against its
+    start row's intensity (5 in 600 s by default), so six crashes in ten minutes leave the front ends
+    down for the boot. Fails safe, with a stop. Have the domain service not
+    count an end a served facet's end caused, and reconcile with docs/track/domains.dl's re-grant item.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :login_connection_binding_test, title: "login, the connection-binding test", severity: :medium) {
+  body(text: """
+    login, the connection-binding test (docs/design-login.md, "Verification"): a
+    `login_key` from a process other than the cookie's answering `no_match`, with the table keyed
+    by the facet's forward as its seeded fault, lands with the key login, since the interface
+    declares no `login_key` until the service verifies a key.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_domain_programs_program_anchor, title: "session domain, programs: a program's anchor is a sub-space of the session, but...", severity: :medium) {
+  body(text: """
+    session domain, programs: a program's anchor is a sub-space of the session,
+    but nothing yet ends a session's programs with the session domain. Until something does, no test ends a
+    session while one of its programs runs.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_process_ids_beside_command, title: "session, process ids beside the command server", severity: :medium) {
+  body(text: """
+    session, process ids beside the command server (`erx_program:start/1`, `tools/lib/erx/programs.rb`
+    `spec/2`): the command server gives a pid at most once (docs/design-programs.md, "The command server"), but
+    any session process may still call `erx_program:start/1`, the driver's seam below the handler, with a pid
+    of its choosing, and the driver does not refuse one a live program already has. The programs suite's driver
+    cases do so with pids 2 to 45 in the session whose server gives the suite's handler cases 2 to 4; it holds
+    only because none of those three is an id a driver case gives pipe ends, an exception list. Reserve each
+    driver case's pid with `erx_command_srv:reserve/1`, the shell's process as its speaker. The
+    `program-start` chokepoint keeps every Erlang source but the handler from naming `erx_program`, but the
+    suite's driver cases type `erx_program:start/1` at a shell, which no build check reads.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_row_drops_at_any_erx_command_srv, title: "session, `erx_command_srv`: a row drops at any `{'DOWN', _, process, Speaker, _}` the...", severity: :low) {
+  body(text: """
+    session, `erx_command_srv`: a row drops at any `{'DOWN', _, process, Speaker, _}` the server takes,
+    so a session process that sends one forged drops a live row (its job's await or the session's stop
+    answered early, so `prep_stop/1` returns while its program runs; a kill of it `esrch`; the id is still never
+    given again); keeping each row's monitor reference and matching it would
+    count only real ends. A signal that reaches a handler before its start is carried out once the program
+    runs, but `{erx_job, pause}` and `{erx_read, _, _}` are dropped with the handler's other unknown messages,
+    so a job paused in that window runs its program (the `erx_prog_handler` item below).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_each_open_program_holds_one_fid, title: "session, `erx_session_export`: each open of a program's `/dev/clipboard` holds one fid...", severity: :low) {
+  body(text: """
+    session, `erx_session_export`: each open of a program's `/dev/clipboard` holds one fid on the
+    session's display grant, so a program and its children can hold up to their tree's pool of them and
+    make the session's other window opens fail at the display grant's pool.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_program_dev, title: "session, a program's `/dev`", severity: :medium) {
+  body(text: """
+    session, a program's `/dev` (docs/design-files.md, "A program's window"): each open of a
+    relayed window file (`kbd`, `mouse`, `wctl`, `label`) holds a fid on the session's grant of the
+    display, and each read of `kbd` or `mouse` waits there as a request in flight until the window has
+    input. A program and its children can open and read until they fill that grant's fid pool or its
+    requests in flight, and the session's other windows, the shell's included, then fail their opens and
+    reads at the display grant. Bound what one program's tree may hold on the session's grant (a share of
+    the pool per tree, or a grant of the display per windowed program), as the clipboard item above needs
+    too.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_displays_session_holds_erx, title: "session, `erx_session_export`, the displays a session holds", severity: :medium) {
+  body(text: """
+    session, `erx_session_export` (`displays/0`), the displays a session holds: a program's
+    first open of `/dev/draw` opens its window on the display its `display` variable names or on the
+    session's only display ([design-display.md](design-display.md#choosing-a-display)), which needs
+    the names of the `windows` grants among the session's facets. `displays/0` does not read the
+    interface number the registry (`erx_facets`) keeps with each facet, so it answers the facet named
+    `display`, the name every manifest
+    gives its one `windows` service. A session holding a second display under another name gets no window
+    on it (`ENODEV`), and one holding both opens on `display` rather than refusing. Read the names of
+    the facets of the `windows` interface through an `erx_facets` reader.
+    """).
+  see(target: "docs/design-display.md#choosing-a-display").
+  tag(name: :bug).
+}
+
+item(id: :session_export_serves_fixed_tree_alone, title: "session, `erx_session_export`: the export serves the fixed tree alone", severity: :medium) {
+  body(text: """
+    session, `erx_session_export`: the export serves the fixed tree alone. The tree of each of
+    the session's local providers, named from the session's counter when it is mounted
+    (docs/design-files.md, "Narrowing for a program"), is not there.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_statfs_answers_devfs_type_for, title: "session, `erx_session_export`: its statfs answers devfs's type for a tree that also...", severity: :low) {
+  body(text: """
+    session, `erx_session_export`: its statfs answers devfs's type for a tree that also holds
+    `/bin` and `/etc` (`abi/protocols/9p.txt`, `p9_magic`, one type per kind of tree), its files show
+    uid 0 where the design's owner of a file its server records none for is `nobody`
+    (docs/design-programs.md, "Users and files"; `erx_fs_node:attr/3`), and `/etc/passwd` shows size 0.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_login_name_erx_identity_start_2, title: "session, `erx_identity:of_start/2`: the login name `/etc/passwd`, `id` and `whoami`...", severity: :medium) {
+  body(text: """
+    session, `erx_identity:of_start/2`: the login name `/etc/passwd`, `id` and `whoami` show
+    is read back from the session's node name, the prefix before `_N`, so the format
+    erx_domain_core:session_name/3 makes is known in two modules, and a change to it gives a wrong name
+    or a session that fails to start. Have one function, beside erx_build:system_facts/0, give a
+    principal's session prefix to both, once it is settled that a session may read the system manifest.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_export_two_grants_each_build, title: "session, `erx_session_sup`: the export's two grants each build the fixed tree, so...", severity: :low) {
+  body(text: """
+    session, `erx_session_sup`: the export's two grants each build the fixed tree, so `/dev`
+    and `/etc` reached through the `rx` grant, and `/bin` through the `rw` one, have other qid paths
+    than through the grant a handler walks them on. No reader sees both while the handler reaches
+    `/bin` only through the `rx` grant and the rest only through the `rw` one; one tree behind both
+    grants would remove the question.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_second_tier_events_are_not_there, title: "session, `erx_pipe:step/2`: the second tier's events are not there: `{deposit}`...", severity: :medium) {
+  body(text: """
+    session, `erx_pipe:step/2`: the second tier's events are not there: `{deposit}`, `{redeem}`,
+    `{discard}`, `{withdraw}` and the collector of deposits no reader can reach
+    (docs/design-pipes.md, "The second tier" and "Deposits"), and `holder()` has no
+    `{deposit, Ticket}`. `test/erlang/erx_pipe_explore.erl` gains their events with them.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_handler_serves_erx_prog_lopen, title: "session, `erx_prog_handler`: the handler serves `lopen`, `lcreate`, `read`, `write`...", severity: :high) {
+  body(text: """
+    session, `erx_prog_handler` (file requests): the handler serves `lopen`, `lcreate`, `read`,
+    `write` and `clunk` over the program's narrowed namespace through `erx_file_description`, and moves
+    their bytes through the data area (`erx_program:data_read/3` and `data_write/3`), but no program
+    sends a file request yet: `liberx` has no file client (docs/design-files.md, "Native clients:
+    `liberx`'s file client"), so the programs QEMU suite has no C test program that opens, reads, writes
+    and closes a file. The driver's two data copies (`erx_program_drv.c` `data_slot`, `DATA_READ`,
+    `DATA_WRITE`) run on no target test either, though one needs no file client: a test that owns a
+    program's port can write and read back a slot, and be refused a slot equal to `slots`, a caller other
+    than the owner and a copy after the program ended. The handler's stand-in `erx_program:data_read/3`
+    answers `enosys`, so its effect suite never runs a write that succeeds. `prim_file:erx_open_at/5` and
+    `erx_file_remote:open_flags/4` have no host test against a stand-in file server; the handler's effect
+    suite stands in `erx_file_description`. The other operations of the `{file, ...}` row wait too. No
+    QEMU case runs a program's `pwrite` end to end yet (the programs suite's `fileio` runs `lseek`,
+    `pread` and `fstat`).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_that_writes_on_entry_that_is_erx, title: "session, `erx_file_remote:open_flags/4`: an `lopen` that writes on an entry that is...", severity: :low) {
+  body(text: """
+    session, `erx_file_remote:open_flags/4`: an `lopen` that writes on an entry that is not `rw`
+    answers `erofs` before the path is walked, so a missing file opened to write there is `erofs`, where
+    FreeBSD's `vn_open` answers `ENOENT` from the lookup first.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_property_test_design_files_md, title: "session, `erx_prog_handler`: the property test design-files.md's verification row F3...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler` (window exclusion): the property test design-files.md's
+    verification row F3 names (spawn chains, late installations, replacements, names) is not written;
+    the handler tests check one late installation, one replacement, one other name and a bind, and each
+    of the handler's two resolutions on one table.
+    The start-time checks (`refusal/2`, `shared_dev/1`) still count display entries the program never
+    sees, which can refuse a start with `einval` or send the first `/dev/draw` to a dropped entry.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_narrowed_entry_is_path_re_walked, title: "session, `erx_prog_handler_core`: a narrowed entry is a path re-walked at each open...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` (narrowing): a narrowed entry is a path re-walked at each
+    open, not a fid the handler walks at the start (docs/design-files.md, "Narrowing for a program"), so
+    a narrowing to a missing directory is refused only at each open, and a rename of the narrowed
+    directory at the server moves what the program reaches; a description holds one opened fid, not the
+    design's unopened and opened pair.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_tests_effect_suite_runs_no_file, title: "session, `erx_prog_handler` tests: the effect suite runs no file request past an...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler` tests: the effect suite runs no file request past an open's
+    refusal (its `erx_file_description` stand-in answers `enoent`), so the read, write, copy and clunk
+    actions and the description's loop run in no test; and the core's exhaustive walk checks only the
+    frames sent, not the relayed actions, and leaves out write, clunk, error answers and an answer of the
+    wrong kind on a waiting slot.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_release_refuses_every_with_erx, title: "session, `erx_prog_handler`: the release refuses every `lcreate` with `erofs`, an...", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler` (files): the release refuses every `lcreate` with `erofs`,
+    an exclusive one at an existing name included, where an image answers `eexist`; an open at a
+    directory of the empty root answers `eio`; a start whose `cwd` the startup grammar accepts but
+    `erx_path:cwd/1` refuses (a trailing `/`) is refused `einval`. An open that writes on a read-only
+    grant, the release or an image answers `erofs` before it looks, where FreeBSD's `vn_open_vnode`
+    answers a last link under `O_NOFOLLOW` `EMLINK` and a file under `O_DIRECTORY` `ENOTDIR` first; an
+    `O_DIRECTORY` open of a top answers `enotsup`, and a plain read-only open
+    of a directory on the release `eisdir`, where FreeBSD opens it. No case of `prim_file:erx_open_at/5`
+    runs on the host: its flag rules are reached by the programs suite alone. An `openat` relative to a
+    directory a program opened with `O_DIRECTORY` answers `ENOTDIR` (`liberx/program/file.c`, `dirfd_check`),
+    since the request carries no directory to resolve from.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_handler_starts_program_for, title: "session, `erx_prog_handler`: the handler starts a program for a session process with...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler`: the handler starts a program for a session process with its pipe
+    ends and a window's buffer, forwards its notices and reports, and tells the starter its end; the command
+    server (`erx_command_srv`) assigns its process id and spawns it. What remains: the program's requests
+    other than `kill`, `probe`, `spawn` and `waited`, the handler's side of
+    the server's messages to a row's handler (`{erx_job, pause}` and `{erx_job, resume}`, carried out with the
+    `job` cause, which no handler acts on, so `Ctrl-Z` pauses a line's Erlang processes and not its programs;
+    `{erx_signal, Signal, Sender}` and `{erx_job, {signal, Signal}}`: `sigkill` stops the program, `sigstop`
+    does nothing, and every other signal becomes the program's `signal` report, which `liberx`'s event
+    executor drops, so `kill -INT` or `-TERM` of a program answers `ok` and the program does not take the
+    signal; and
+    `{erx_read, Alias, Keys}`, which no handler answers yet, so
+    `erx_command_srv:read/2` gives every handler's value as `missing` after its whole wait), and the
+    QEMU tests of hand-offs between domains (docs/design-pipes.md, "Verification and testing"). The programs
+    suite's `handler` case runs the handler at root_1's shell; `pipe_hand` and `install` test the driver's
+    takes and installs directly.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_tests_exploration_in_erx_prog, title: "session, `erx_prog_handler_core` tests: the exploration in...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` tests: the exploration in
+    `test/erlang/erx_prog_handler_core_tests.erl` offers neither hand-off reports, the install answers, a
+    send error nor `pipes_lost`, and does not walk the reserving phase against every refusal point; a protocol
+    state machine is explored exhaustively.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_core_running_clauses_read_queue, title: "session, `erx_prog_handler`: the core's running clauses read the queue head's kind by...", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler`: the core's running clauses read the queue head's kind by matching
+    it (`{install_refused, _}` with a frame at the head crashes, which the effect layer never produces);
+    an `out` of `{sending, frame | hand}` makes those states unrepresentable. Errno decisions (`none` to
+    `einval`, `undef`/`noproc` to `enodev`, a lost pipe server to `enomem`, `badarg` to `einval`) sit in the
+    effect layer, and `error:undef` also reads a missing function of a present allocator as `enodev`. A
+    buffer's `Bytes` is not bounded by `prog_mem_bytes` before the alloc. `watch_pipes/0` is not retried
+    after a loss that finds no restarted server, so a second loss does not reach the program. `perform/2`
+    runs a nested step's actions before the rest of its list and is not a tail call; the `exit` action does
+    nothing. `pipe_report` and `erx_prog_stop` are taken from any process (session code is trusted), and
+    the pipe server's starter-named inherit trusts the `Starter` the handler names. In the reserving
+    phase an event the core does not expect is ignored, which leaves `start/1` waiting until its deadline; refusing it as
+    `einval` ends the phase by construction. `start/1` passes through `noproc` from `erx_pixels:lend/2`
+    and `badarg` from the pipe server, neither an errno it documents. A `closed` or `drained` notice
+    taken ahead of the pipe server's `'DOWN'` goes to the restarted server before `pipe_server_lost`
+    reaches the program, against docs/design-pipes.md, "The pipe server" (harmless: the restarted server
+    numbers its pipes past the old ones, so the notice names no end).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_erx_pipe_nif_c_erx_event_c, title: "session, `erx_pipe_nif.c` and `erx_event.c`", severity: :medium) {
+  body(text: """
+    session, `erx_pipe_nif.c` and `erx_event.c`: each ring of a session end's doorbell is one
+    `{erx_pipe_ready, _, _}` message, uncoalesced, so while an end waits (bits set for that wait only) a
+    co-reader that loops on the lock or a writer's repeated crossings can queue many messages before the
+    owner reads again, and `erx_pipe_srv:retry/2` leaves the extras in the mailbox. Coalesce per end (a
+    ready-sent flag the next `nif_read` re-arms), as a program's doorbell counts triggers once.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_when_fails_or_erx_pipe_nif_c, title: "session, `erx_pipe_nif.c`: when `enif_alloc_env` fails, a `closed`, `drained` or...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.c`: when `enif_alloc_env` fails, a `closed`, `drained` or
+    `pipe_server_lost` notice is dropped, so a closed end never reaches the server (no eof or `EPIPE`
+    follows) or a drained lane is never forgotten. Out of memory only; retry from the next call or
+    preallocate one environment per end.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_erx_pipe_nif_erl_make_lock_1, title: "session, `erx_pipe_nif.erl`: `make_lock/1`, `make_lane/1`, `make_bell/3`...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.erl`: `make_lock/1`, `make_lane/1`, `make_bell/3`, `hand_make/2` and
+    `program_holder/1` are exported, so code that does not come from the tree (an expression at a session's `erl`
+    shell, an app installed at run time) can make pipe objects outside the step's `pipes` quota, or make the holder
+    entry of a program whose handler has not made it yet and so speak for that program; objects are collected
+    with their terms. The build check `tools/lib/erx/chokepoint_rules/pipe.rb` keeps the tree's own modules from calling
+    them; restrict them to `erx_pipe_srv`'s and the handlers' processes when `erx_policy` sets the quota.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_broken_lane_line_goes_stderr_not, title: "session, `erx_pipe_nif.c`: the broken-lane line goes to stderr, not to the debug log...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.c` (`end_broken`): the broken-lane line goes to stderr, not to the
+    debug log as one escaped line (docs/design-pipes.md, "Failure handling, diagnostics and
+    debuggability"); it carries integers only.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_for_session_process_end_is_read, title: "session, `erx_pipe_nif.c`: for a session process's end, `closed` is read without...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.c` (`get_obj`, `obj_keep`): for a session process's end, `closed` is
+    read without `obj_mutex`, and a keep does not refuse a closed object; reachable only if the server
+    passed an object after its own close. Check and count under `obj_mutex`, as `obj_keep_held` does
+    for a hand-off.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_port_hold_names_program_not_port, title: "session, `erx_pipe_nif.c`: the port's hold names the program, not its port", severity: :medium) {
+  body(text: """
+    session, `erx_pipe_nif.c` (`erx_pipe_hand_take`, `erx_pipe_holder_release`): the port's
+    hold names the program, not its port. An owner that starts P1, then a second port P2 under the same
+    pid whose start takes a valid hand-off and then fails, has P2's undo release the hold P1 took; the
+    owner's `holder_drop` then sends the program's gone while P1 can still touch the pipe pages, so its
+    peers read the end of the stream early. Only the handler's one port per program prevents it. Pass
+    the driver's port as an opaque token to both calls, record it at the first take, and refuse a take or
+    ignore a release with another token.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_erx_pipe_erl_abi_erx_abi_txt, title: "session, `erx_pipe.erl` and `abi/erx_abi.txt`", severity: :low) {
+  body(text: """
+    session, `erx_pipe.erl` (`copies/1`) and `abi/erx_abi.txt` (`pipe_hand_copies_max`): the
+    build checks the limit's arithmetic, not that `copies/1` keeps to it. Add a pure test that fills a
+    session's quota with one pipe's write ends and 64 read ends and checks that a read end's descriptor
+    has exactly `?ERX_PIPE_HAND_COPIES_MAX` copies, and that `erx_program:install/2`'s walk
+    (`hand_count/2`) takes that descriptor within `?HOLES_WALK_MAX`.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_when_fails_program_gone_is_not, title: "session, `erx_pipe_nif.c`: when `enif_alloc_env` fails, the program's gone is not sent...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.c` (`holder_gone`): when `enif_alloc_env` fails, the program's gone
+    is not sent and the entry is forgotten, so the pipe server keeps the program's ends until it
+    restarts and their peers never read the end of the stream. Make the message's env with the entry,
+    so sending it cannot fail for memory.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_each_wake_restarts_whole_timeout, title: "session, `erx_pipe_srv`: each wake restarts the whole timeout, `write/3`'s spec leaves...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_srv` (`retry/2`): each wake restarts the whole timeout, `write/3`'s spec
+    leaves out `{error, eio}`, and a timeout after a partial write does not say how much was written.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_docs_design_pipes_md_erx_pipe, title: "session, `erx_pipe:step/2` and docs/design-pipes.md", severity: :medium) {
+  body(text: """
+    session, `erx_pipe:step/2` (`end_gone`, read end) and docs/design-pipes.md ("Ends and
+    their holders"): the pipe server closes a gone read end's doorbell at its gone, while the handler
+    may still have installs to make from an earlier step that name it: a child's write descriptor
+    lists every read end's doorbell, a child's read descriptor every other read end's, and a
+    `pipe_reader` report carries the new read end's. Such an install then fails, so a child's
+    creation fails or a running holder loses its end, though nothing was wrong (a reader that exits
+    while a sibling's write end is still being installed). The handler's merged join,
+    `{pipe_reader, ..., gone}` (docs/design-pipes.md, the program protocol's reports), installs a
+    copy of a read end's doorbell after that end went, so as written it can never succeed. A gone
+    write end's doorbell avoids this by staying with the server until it forgets the write end.
+    Two candidate fixes: a step's installs finish before the server takes its next event, or a
+    doorbell closes only once no pending install can name it; either makes both kinds of doorbell
+    follow one rule. The explorer applies a step's copies in that step, so it cannot see this; with
+    the fix it keeps each holder's copies pending until a separate install event and checks
+    `names_only_live` at the install, which shows the race on the unfixed tree.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_quota_is_parameter_at_most_by, title: "session, `erx_pipe:new/1`: the `pipes` quota is a parameter, at most and by default...", severity: :low) {
+  body(text: """
+    session, `erx_pipe:new/1` (`quota`): the `pipes` quota is a parameter, at most and by
+    default `abi/erx_abi.txt`'s `pipes_quota` lanes, a fixed value that `erx_policy` replaces with
+    each principal's own quota at M10. It counts lanes, so a pipe whose write ends have all gone and
+    drained keeps its lock page and its read ends' doorbells outside it, bounded only by its holders'
+    ends; settle that when `erx_policy` sets the quota.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :security_residual_session_erx_pipe_new_1, title: "security residual, session, `erx_pipe:new/1`", severity: :medium) {
+  body(text: """
+    security residual (Phase 1), session, `erx_pipe:new/1` (`quota`): one program can
+    exhaust its session's memory budget through `pipe` and `pipe2` before the quota stops it, since
+    `pipes_quota` lanes at up to 76 KiB each (`docs/design-pipes.md`, "The objects of a pipe") hold
+    more than a session template's budget, and so starve the session's own runtime; `pipe` then fails
+    with `ENOMEM`, which `docs/design-pipes.md`'s "Making a pipe" allows. `erx_policy`'s per-session
+    quota at M10, sized from the session's budget, settles it.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_exploration_is_test_erlang_erx, title: "session, `test/erlang/erx_pipe_explore.erl`: the exploration of `erx_pipe:step/2` is...", severity: :low) {
+  body(text: """
+    session, `test/erlang/erx_pipe_explore.erl`: the exploration of `erx_pipe:step/2` is bounded by
+    depth, 7 at the landing gate and 8 at `tools/erx check-fuzz`, not run to completion: a complete run
+    with a quota of one lane, numbers up to 3 and two read ends did not finish in 3 minutes. A state key
+    that identifies worlds equal up to renaming the two programs (symmetry reduction) may make a complete
+    run, or a deeper one, affordable.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_program_reaches_itself_children, title: "session, `erx_prog_handler_core`: a program reaches itself and the children of its...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` (`kill`, `probe`): a program reaches itself and the
+    children of its record alone. The program holds no `signal` right, and the handler asks the
+    command server neither `{kill, Scope, Target, Signal, Sender}` nor `{probe, Scope, Target}`, so
+    every other target is `esrch` (docs/design-programs.md, "The program protocol").
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_spawn_socketpairs_erx_prog, title: "session, `erx_prog_handler_core`, a spawn's socketpairs", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` (spawn), a spawn's socketpairs: a spawn that hands on
+    a socketpair's two ends answers `ENOTSUP`, since `erx_program:start/1` takes one hand-off per
+    descriptor. Let a start carry a socketpair's two hand-offs as one descriptor of the startup
+    message (docs/design-programs.md, "Starting a program", step 5).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_what_open_is_erx_prog_handler, title: "session, `erx_prog_handler_core`, what an open is", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler_core` (opens), what an open is: the handler records an open as
+    a directory only when the program opened it with `O_DIRECTORY`, so a directory opened without it
+    passes to a child as a `file` descriptor with read access. Once `liberx` builds `dir` descriptors
+    from the startup message, decide in docs/design-programs.md whether the kind comes from the
+    open's qid instead.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_order_child_first_request_erx, title: "session, `erx_file_description`, the order of a child's first request", severity: :low) {
+  body(text: """
+    session, `erx_file_description` (share), the order of a child's first request: the
+    starter's handler shares a description before it sends the child's start, and the child's
+    handler's requests reach the description after the share only because a send on one node is in
+    the receiver's queue when it returns; Erlang promises order per sender alone. A request that
+    overtook the share would be `ebadf` (a clunk) or served uncounted. If that ever matters, have the
+    description acknowledge the share to the child's handler, whose reservation waits for it.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_windowed_parent_child_erx_prog, title: "session, `erx_prog_handler_core`, a windowed parent's child", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` (spawn), a windowed parent's child: a child takes its
+    parent's table whole, the parent's own window `/dev` included, but resolves as a program without a
+    window, joining the session's shared `/dev` names over it and keeping its first-open window. Decide
+    in docs/design-programs.md whether a child shares its parent's window, then pass the child the
+    parent's `dev` or strip the window's entry.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_when_driver_refuses_write_end, title: "session, `erx_prog_handler_core`: when the driver refuses the write end's install...", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler_core` (`pipe`): when the driver refuses the write end's install
+    after the read end's, the handler closes both ends at the pipe server, but the read end's copies
+    and its doorbell's bind stay in the program's table, untold to the program, until it ends; on
+    Fiasco they hold a few capability slots and the pipe's objects, outside the session's `pipes`
+    quota, which the closes freed. Give the program driver an
+    uninstall of a hand-off's copies, or install both ends as one hand-off that passes whole or not
+    at all.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_it_has_clause_for_each_request, title: "session, `erx_prog_handler_core`: it has a clause for each request and notice case...", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler_core` (`from_program/2`): it has a clause for each request and
+    notice case `abi/protocols/prog.txt` declares, and no other, so a case added to the protocol
+    without its clause crashes the handler on the first such frame. Have the grammar generator export
+    the cases from the program, and an EUnit case feed the core one accepted frame of each.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_start_facet_mount_that_erlang, title: "session start, `erlang/apps/erx_session/src/erx_session_app.erl`: a facet mount that...", severity: :low) {
+  body(text: """
+    session start, `erlang/apps/erx_session/src/erx_session_app.erl` (`start/2`): a
+    facet mount that fails, of `/data`, `/apps` or `/svc`, fails the `ok =` match and ends
+    the session's start, where the session could start without that path and refuse the
+    commands that need it with `enoent`.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_start_session_templates_eval, title: "session start, the session templates' `-eval`", severity: :medium) {
+  body(text: """
+    session start, the session templates' `-eval` (`config/manifest/development.txt`,
+    `tools/lib/erx/apps.rb` `TEMPLATE_ARGS`, `tools/lib/erx/display_domain.rb` `CLIENT`):
+    `application:start(erx_session)` starts it `temporary`, where docs/design-programs.md ("The
+    command server") has every session start it permanent, so the command server's end ends the
+    session's domain; as it is, that end leaves a live domain that starts no program. Start it
+    with `application:start(erx_session, permanent)` and check the QEMU session cells.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_terminal_relay_each_tty_session, title: "session, terminal relay: each tty of the session has a relay, which its console reads...", severity: :medium) {
+  body(text: """
+    session, terminal relay (`erlang/apps/erx_session/src/erx_session_relay.erl`): each tty of the
+    session has a relay, which its console reads on demand, but `erx_cmd` does not read through
+    `open_reader/2` ([design-shell.md](design-shell.md#the-terminal-relays-protocol)): a stage's
+    standard input with no pipe or redirection is end of input (`erx_shell_runner:new/1`'s and
+    `erx_shell_script:run/2`'s `0 => null`), not the session's tty as design-shell.md ("Pipelines") has it,
+    so an SSH `exec` on a channel with a tty reads nothing where FreeBSD's sshd gives it the pty. The runtime's
+    writers' sender, `otp/lib/kernel/src/erx_output.erl`, which the design and the `relay-name` rule name, is
+    not in the tree, so only the console's write/1 sends `tty_write`, and `tty_drain` comes only from a console that exits with
+    its shell (`erx_console`'s `on_shell_end`), nor are edit 35's trap and edit 42
+    (`beam/bif.c`), which reach it; and `erx_tty_owner` is missing from `erx_session.app.src`'s
+    `registered` list. In a session with no console facet nothing holds `erx_tty_owner`, against
+    design-runtime.md's table, which names the logger proxy, a process already registered as `erx_log_h`:
+    when `erx_output` lands, that row's owner is built, splitting lines with `erx_log_user:lines/2` rather
+    than a second splitter, and the table's first row says "a session with a console tty".
+    """).
+  see(target: "docs/design-shell.md#the-terminal-relays-protocol").
+  tag(name: :bug).
+}
+
+item(id: :session_masterless_console_tty, title: "session, the masterless console tty", severity: :medium) {
+  body(text: """
+    session, the masterless console tty (`erlang/apps/erx_session/src/erx_session_sup.erl`,
+    `erx_session_tty.erl`, `erx_session_relay_core.erl`, `erx_tty_link.erl`): `erx_session_sup:line/1` starts
+    the console tty only for a session with a console facet, but `erx_session_tty:start_link/0` reads the
+    facet again, and the relay core's `master => none`, `erx_tty_link`'s path for no master and
+    `test/erlang/erx_session_tty_tests.erl`'s `in_session/1` keep a tty with no master that no session now
+    builds. Pass the facet `line/1` holds to the start and delete the masterless path and its cases.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_terminal_relay_requests, title: "session, terminal relay requests", severity: :medium) {
+  body(text: """
+    session, terminal relay requests (`erlang/apps/erx_session/src/erx_session_relay.erl`): the
+    chokepoints keep `erx_tty_owner` and the request for an open made for reading to `erx_session_relay`, and
+    an open is opaque, but a module that holds a relay's pid can still build any other request by hand
+    (`{tty, Open, ...}`, `{foreground, ...}`, `{console_group, G}`), which nothing checks. Option: one request
+    tag, `{erx_relay, Req}`, that the relay requires of every call, with one atom chokepoint keeping
+    `erx_relay` to `erx_session_relay`, which replaces the `relay-requests` shape rule.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_column_after_console_rendering, title: "session, the column after the console's rendering", severity: :low) {
+  body(text: """
+    session, the column after the console's rendering (`erlang/apps/erx/src/erx_tty.erl`, `rendered/3`):
+    rendered output counts every byte as a column, CR and LF included, as `output/3` does with `OPOST`
+    clear, so after the line editor's redraw the tty's column is not 0. Erasing a tab typed first in a cooked
+    job then backs up too few columns, `^T`'s status line starts with a newline it does not need, and `TAB3`
+    expands a program's first tab to the wrong width. Option: move the column for CR, LF, BS and TAB as
+    `post/2` does, bytes unchanged; what FreeBSD does with `t_column` under a clear `OPOST` is unverified.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_console_reads_relay, title: "session, the console's reads of the relay", severity: :medium) {
+  body(text: """
+    session, the console's reads of the relay (`erlang/apps/erx/src/erx_console.erl`, `read_for_ask/2`):
+    a process of the session's domain that sets the tty raw with `VMIN` 0 and `VTIME` 0 (an open's
+    `tcsetattr` with SIGTTOU ignored) makes the console's one-byte watch ready at once and its read answer
+    `{ok, <<>>}`, which `read_for_ask/2` has no clause for, so the console crashes and the line's shells
+    end. Watching again would spin; the console should not watch while such a setting holds, or read
+    through a mode of its own.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_console_reads_relay_2, title: "session, the console's reads of the relay", severity: :medium) {
+  body(text: """
+    session, the console's reads of the relay (`erlang/apps/erx/src/erx_console.erl`, `reader()`):
+    (1) The console-read
+    cases and seeded faults the design's Verification lists beyond the seven in
+    `test/erlang/erx_console_reads_tests.erl` (reads per ask, held bytes across a signal, one held set per
+    group, an interrupt queued before a read, one ask through blink and interrupt, a late event) are not
+    written, and the interrupt case does not pin that the group keeps its ask. (2) The ask, report, read and
+    event decisions are effects in the console; a pure core returning actions would let them be tested
+    without a relay. (3) After the relay gives up its name at a halt, a group's ask makes the console's call
+    exit `noproc`.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_terminal_relay_core, title: "session, terminal relay core", severity: :medium) {
+  body(text: """
+    session, terminal relay core (`erlang/apps/erx_session/src/erx_session_relay_core.erl`):
+    (1) The exploration checks safety only, and its alphabets leave out close, hangup, `tcsetattr`, timers and
+    output; reports are pooled across receivers.
+    (2) `erx_tty:input/3` returns a room the relay core discards, since it derives the next room from the
+    link; drop it from the result, or use it.
+    (3) `input/3`'s per-call room and output stopped live in the persistent `#tty{}` record, reset by
+    `input/3`; thread them as a call-local value.
+    (4) A writer's message (`{write, Done, Bytes}`) has no size bound and the queue no length bound; with no
+    master it drains only by a flush or a hangup. The writers are synchronous and in the session's own domain.
+    Writers whose messages refill the room exactly as it empties hold `out` waits off for as long as they keep
+    it up, since an `out` wait is reported only while no message waits.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_how_console_learns_session_tty, title: "session, how the console learns a session's tty", severity: :medium) {
+  body(text: """
+    session, how the console learns a session's tty (`docs/design-live.md`, "Between domains"): the design has the console learn the tty from a `tty` agent in the session domain's ready report, but the relay needs `erx:cap(console)`, which init sets only after that report, so a relay started by the boot script has no master and one started after the report is not in it. Edit 65's `tty` agent, the domain pid's check that every agent is a pid of the domain's node, and a way for the session's creator to read the agents are not built; `erx_console:add_session/2` takes the tty from whoever creates the session. Settle the order when root's session starts at boot.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_memory_re_measure_one_session_at, title: "session memory, `config/manifest/development.txt`: re-measure one session at its...", severity: :low) {
+  body(text: """
+    session memory, `config/manifest/development.txt`: re-measure one session at its command shell under the lane driver's frame-sized funnel scratch (at most about 132 KiB a connection) and lower the session's 36 MiB budget, the principal's memory and its `max_message_heap` of 131,072 words if the numbers allow; they were sized for a scratch of 16 bytes a word of `max_message_heap`.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_restarted_tty_relay_erlang_apps, title: "session, `erlang/apps/erx_session/src/erx_session_sup.erl`: a restarted tty relay...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx_session/src/erx_session_sup.erl`: a restarted tty relay names itself with a new pid, which the console refuses (`tty_opened/4`), so the session is cut off from its line while its domain lives and holds the principal's one domain; make the relay's end end the session domain, or accept a new tty of the same domain once the old one is dead.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_with_erlang_apps_erx_src_erx_tty, title: "session, `erlang/apps/erx/src/erx_tty.erl`: `VLNEXT`, `VDISCARD` with `FLUSHO`, and...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: `VLNEXT`, `VDISCARD` with `FLUSHO`, and `ECHOPRT` are not built. The two characters are kept and returned but act as ordinary bytes, and `FLUSHO` and `ECHOPRT` are outside the flag table, so the program protocol will drop them. `VLNEXT` needs a quoted mark on each held byte, as FreeBSD's input queue keeps (`sys/kern/tty_ttydisc.c:1072-1083`).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_raw_read_readiness_ignores, title: "session, `erlang/apps/erx/src/erx_tty.erl`: a raw read's readiness ignores the...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: a raw read's readiness ignores the reader's size. FreeBSD's read returns once its buffer is full, before `VMIN` bytes (`tty_ttydisc.c:290`), but `read_wait/2` has no size, so a read of fewer than `VMIN` bytes waits for `VMIN`. Carry the size in liberx's `{watch, Open, [read]}`.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_line_discipline_is_checked, title: "session, `test/erlang/erx_tty_tests.erl`: the line discipline is checked against its...", severity: :medium) {
+  body(text: """
+    session, `test/erlang/erx_tty_tests.erl`: the line discipline is checked against its own reference only; the differential run against a host pseudo-terminal with the same `termios` (`docs/design-live.md`, "Verification and testing", "The line discipline") is not built.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_erasing_utf_8_character_backs, title: "session, `erlang/apps/erx/src/erx_tty.erl`: erasing a UTF-8 character backs over one...", severity: :low) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: erasing a UTF-8 character backs over one column, where FreeBSD measures it with `teken_wcwidth` and backs over two for a double-width character (`tty_ttydisc.c:889-962`).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_waiters_are_keyed_by_open_so, title: "session, `erlang/apps/erx/src/erx_tty.erl`: waiters are keyed by open, so a blocking...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: waiters are keyed by open, so a blocking read and a `poll` of one open replace each other and the read loses its `VMIN`/`VTIME` timer. Key a wait by a handle (`{Open, read}`, `{Open, poll}`) before the terminal relay lets two threads wait on one open.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_re_arms_every_waiting_read_timer, title: "session, `erlang/apps/erx/src/erx_tty.erl`: `set/2` re-arms every waiting read's timer...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: `set/2` re-arms every waiting read's timer and forgets which reads timed out, even when `VMIN`, `VTIME` and `ICANON` did not change, so frequent `tcsetattr` calls keep a timed read of another open waiting, where FreeBSD fixes the deadline at the read's start (`sys/kern/tty_ttydisc.c:314-318`). Re-arm only on a change, and keep the expiry in the waiter's own state.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_restate_erlang_apps_erx_src_erx, title: "session, `erlang/apps/erx/src/erx_tty.erl`: `?VDISABLE` and `?MAX_SPEED` restate...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: `?VDISABLE` (0xff) and `?MAX_SPEED` restate
+    `abi/termios.txt`'s `UNNAMED` byte and the codec's 32-bit word, which musl's generated `bits/vdisable.h`
+    and `erx_abi_termios` take from the table; a changed `UNNAMED` would leave a byte that C programs think
+    disabled live in the tty. Export them from `erx_abi_termios` and use them in `erx_tty`.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_no_flush_on_last_close_which, title: "session, `erlang/apps/erx/src/erx_tty.erl`: no flush on last close, which FreeBSD makes", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: no flush on last close, which FreeBSD makes (`tty.c:1768-1773`, `tty_ttydisc.c:104-108`); the relay's close of the last open should call `flush/2`. `TOSTOP` is in the flag table, but design-programs.md has a first-tier `tcsetattr` with it fail with `EINVAL`; the relay must refuse it until the second tier.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_exploration_checks_what_readers, title: "session, `test/erlang/erx_tty_tests.erl`: the exploration checks what readers get, not...", severity: :medium) {
+  body(text: """
+    session, `test/erlang/erx_tty_tests.erl`: the exploration checks what readers get, not what is echoed or sent to the master (caret notation, erase widths, reprint, the output flags and the column), its only `set` event flips `ICANON`, and the seeded faults design-live.md names for the timers and the bound (a `read_wait` that starts no timer, a `poll` that starts one, the bound removed) and for stale timers and lost wakeups are not planted. The flag tables are written out again in the test and the fuzz target; export them from `erx_tty` or generate all three from the program protocol's termios table.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_full_raw_queue_switched_cooked, title: "session, `erlang/apps/erx/src/erx_tty.erl`: a full raw queue switched to cooked holds...", severity: :low) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: a full raw queue switched to cooked holds no line end and takes none, so reads get `eagain` until a signal flushes it; FreeBSD's cooked read takes a partial canonicalized line (`tty_ttydisc.c:236-256`). `read/3`, `input/3`, `output/3` and `status/3` crash on a non-integer or negative size where `set/2` and `size/3` return `einval`, so the relay checks those arguments.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_restarted_console_tty_erlang, title: "session, `erlang/apps/erx_session/src/erx_session_tty.erl`: a restarted console tty of...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx_session/src/erx_session_tty.erl`: a restarted console tty of a session (it is
+    `transient` under `erx_session_sup`) takes the `user` its predecessor started, since its config leaves `user` at
+    `take` (erx_console:start_user/1); that group ends at its dead driver's exit, after which the session domain has
+    no `user` and nothing restarts the console. Session domains run `-nouser`, so nothing but the console registers
+    `user` there: pass `user => replace`, as the system console's start_link/0 does, with a session QEMU case that
+    kills the console tty. While the session has no `user`, the groups of its other ttys (erx_session_tty:open/1),
+    which hold none of their own, fail at their next prompt, since `shell:prompt_width/1` asks `user` for its encoding.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_console_otp_lib_stdlib_src_shell, title: "session and console, `otp/lib/stdlib/src/shell.erl` `prompt_width/1`", severity: :medium) {
+  body(text: """
+    session and console, `otp/lib/stdlib/src/shell.erl` `prompt_width/1` (called from `group` and from
+    `prim_tty` inside a session console): every session console asks `io:getopts(user)` for its encoding, since none is
+    registered as `erx_console`, the one exception. On the line's own console that asks its own `user` group, which asks
+    the busy console back and times out after 2 s, so `getopts` returns an error that `proplists:get_value/3` crashes on;
+    on a terminal's tty it waits on the line's console, and fails once the line has hung up or crashed. Have both call
+    sites pass their own encoding to `prompt_width/2` (`prim_tty` holds `unicode`, `group` its `encoding`), extending edit
+    44 of design-runtime.md; then no session console needs `user`, and `user => none` (erx_console.erl) can go.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :session_lines_tty_ending_from_relay, title: "session lines, a tty's ending from its relay", severity: :medium) {
+  body(text: """
+    session lines, a tty's ending from its relay (`erlang/apps/erx_tty_line/src/erx_tty_line.erl`,
+    `erlang/apps/erx_session/src/erx_session_relay.erl`; [design-system.md](design-system.md#a-sessions-lines)):
+    each line is minted as a facet, but the SSH line still sends a channel its tty's ending itself, which exports
+    the line process to the SSH domain beside its facet. The tty's console hands its ending to the tty's relay
+    (`erx_console`'s `on_shell_end`, `erx_session_tty:open_channel/3`), which sends it to the channel as its last
+    message, as `erx_ssh_dev_channel` then takes it, and `erx_tty_line` sends a front end nothing; its `Notify`
+    and its `{erx_tty_line, ended, Tty, Ending}` report go. The design's "no door beside the facet" test, row 7
+    of its tests table, lands with it, with its seeded fault, the line process sending a tty's ending itself.
+    """).
+  see(target: "docs/design-system.md#a-sessions-lines").
+  tag(name: :bug).
+}
+
+item(id: :session_lines_line_for_system_domain, title: "session lines, a line for the system domain", severity: :medium) {
+  body(text: """
+    session lines, a line for the system domain (`erlang/apps/erx_domain/src/erx_domain_mints.erl`,
+    `request_line`, `start_line`, `live_peer/2`; [design-system.md](design-system.md#a-sessions-lines), the answers
+    table): the design answers `erx_domain:line/4` for the system domain as peer `{error, refused}`, but the mint core
+    sends the line a mint request at once, which the line drops (`erx_session_line`, `Grantee =/= System`), so the
+    caller waits out the 10 s deadline and gets `unavailable`. No caller asks for it. Refuse it in `request_line` and
+    delete the core's system-peer branches, with a case in the core's tests.
+    """).
+  see(target: "docs/design-system.md#a-sessions-lines").
+  tag(name: :bug).
+}
+
+item(id: :session_lines_forward_from_ended_facet, title: "session lines, a forward from an ended facet", severity: :low) {
+  body(text: """
+    session lines, a forward from an ended facet (`erlang/apps/erx/src/erx_session_line.erl`, the forward
+    clause of `line/4`; `erx_web_line:view_init/1`): a forward the old facet sent before a replacement or the host's
+    close still reaches `request/4`, so a web view it starts sends one record to the old grantee's caller before it
+    takes its facet's `'DOWN'`, and a stale `open_tty` opens a tty whose reply is lost. Match the held facet in
+    the forward clause, so only its forwards are served, and change the design's replacement row with it.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :web_line_calls_session_own, title: "web line, calls of the session's own", severity: :low) {
+  body(text: """
+    web line, calls of the session's own ([design-system.md](design-system.md#a-sessions-lines), "Calls of the
+    session's own"; `erlang/apps/erx_web_line/src/erx_web_line.erl`): the design has session processes call the line
+    directly, but the line serves no local call, which reaches `info/2` and is dropped. Nothing calls it yet; the
+    browser renderer adds the clause, or the design says the session reaches the line by messages.
+    """).
+  see(target: "docs/design-system.md#a-sessions-lines").
+  tag(name: :bug).
+}
+
+item(id: :ssh_how_job_messages_reach_their_job, title: "SSH, how a job's messages reach their job", severity: :medium) {
+  body(text: """
+    SSH, how a job's messages reach their job ([design-ssh.md](design-ssh.md#risks-and-open-questions)):
+    the channel's `job_input`, `job_eof`, `job_sent` and `job_hangup` name no job, and through the line's facet they
+    would arrive by `message/2`, which names the grantee and not the sender and is dropped once `in_flight` forwards
+    are outstanding, so a lost `job_eof`, `job_hangup` or `job_sent` would leave a job stuck. `open_job`'s design
+    settles routing and delivery together, by the open question's two ways: the job's relay handed to the channel
+    as the endpoint (recommended), or the channel's alias for the job as its key through the facet, bound to the
+    admitted grantee and a live job, with an admission that never drops them. `open_job` and the four messages stay
+    out of `tty_line`'s interface until then.
+    """).
+  see(target: "docs/design-ssh.md#risks-and-open-questions").
+  tag(name: :bug).
+}
+
+item(id: :files_facet_row_parameter_tree, title: "files, the facet row parameter `tree`", severity: :low) {
+  body(text: """
+    files, the facet row parameter `tree` (`files_tree`, `abi/services/files.txt`): it picks where a grant
+    is rooted within its service (`installed`, `home`, an app's directory), while a tree is the numbering a server
+    draws qid paths from (docs/design-files.md, "The tree beneath an entry"), so one word names two things. Rename the
+    parameter and its enum to `root` (`files_root`) in `abi/services/files.txt`, the manifest check's `files_grant`
+    and the design documents that cite it.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :sessions_shell_erx_session_erx_ssh_dev, title: "sessions, `erx_session`, `erx_ssh_dev` and the shell", severity: :medium) {
+  body(text: """
+    sessions, `erx_session`, `erx_ssh_dev` and the shell: root's session crashed with `eheap_alloc: Cannot
+    allocate 1898305688 bytes (old_heap)` ("session root_1 ended: crash") after a long-running call driven over SSH was
+    killed. Likely cause, not confirmed: the shell process's message queue filling from a killed producer (the output of
+    `unkernel_beam`'s `uk_vm`). A session should not die of a peer's message flood: bound what the shell queues from a
+    producer, or drop a dead producer's output. Seen on the Raspberry Pi 4, lab run of 2026-11-29.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :ssh_stage_1_host_key_on_pi_4_first_boot, title: "SSH stage 1, the host key's `einval` on a Pi 4 first boot", severity: :low) {
+  body(text: """
+    SSH stage 1, the host key's `einval` on a Pi 4 first boot
+    (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `host_key_file/1`):
+    about 0.15 s after the freshly formatted data volume was served, the
+    daemon's start failed with
+    `{host_key,"/data/ssh/ssh_host_ed25519_key",einval}`. A failed start is
+    tried again, paced, so the daemon comes up, but which of the key path's
+    file calls answered `einval` is not known (on a fresh volume the key is
+    missing, so `make_dir`, the temporary file's open, `write`,
+    `change_mode`, `sync` and `close`, the `rename`, and the directory's
+    open and sync in `erx_private_file`), and none of them should answer it
+    on a fresh volume. Log the failing call, and reproduce on a QEMU first
+    boot.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :ssh_login_keys_on_medium, title: "SSH, the login keys on the medium", severity: :low) {
+  body(text: """
+    SSH, the login keys on the medium (development builds, before the vault;
+    [design-ssh.md](design-ssh.md#login-keys-on-the-medium)): the keys are as sound as the
+    storage domain that reads `authorized_keys` and serves them as `login_keys`, and that domain serves
+    `system` to every domain and `data` to every principal, so a flaw in it that a client's requests could steer would be a way to
+    a login as `root` in 0.2 and as `remote` from 0.3. A storage domain whose only client is the system domain, as the vault's is, would
+    close it; the vault's arrival, after which the file is not read, closes it too.
+    """).
+  see(target: "docs/design-ssh.md#login-keys-on-the-medium").
+  tag(name: :security_residual).
+}
+
+item(id: :ssh_browser_demo_manifest, title: "SSH, the browser demo's manifest", severity: :medium) {
+  body(text: """
+    SSH, the browser demo's manifest ([design-ssh.md](design-ssh.md#login-keys-on-the-medium)):
+    `config/platforms/qemu-virt.json:9`'s `site_leaves_out` gains `ssh` in the same change that puts the SSH
+    domain into the development manifest, or the demo's image holds a domain that no one can give a key.
+    The same change (P7, the SSH domain's package) takes the `record_volume` window, the `login_keys`
+    service and the system domain's `login_keys` facet out of the site manifest
+    (`Erx::Platform#site_manifest_source`), which holds them because it derives from QEMU virt's
+    development manifest, although design-ssh.md's browser-demo bullet and its "each product's SSH domain" test
+    row say the demo holds no `record_volume` window. Until then they are inert there: the demo's
+    storage domain reads a medium with no `authorized_keys`, so `login_keys` serves an empty `root`, and no
+    SSH domain reads it.
+    """).
+  see(target: "docs/design-ssh.md#login-keys-on-the-medium").
+  tag(name: :security_residual).
+}
+
+item(id: :ssh_release_builds_record_volume, title: "SSH, release builds and the record volume", severity: :medium) {
+  body(text: """
+    SSH, release builds and the record volume ([design-ssh.md](design-ssh.md#login-keys-on-the-medium),
+    the test row "release builds refuse the development key"): the manifest check does not yet refuse a
+    release-kind manifest that holds a `record_volume` window, since `Check#check_mode`
+    (`tools/lib/erx/manifest.rb`) refuses every manifest that is not of the development kind. When
+    `check_mode` accepts release manifests, the release check refuses the window, with its seeded test
+    (the release check skipping the `record_volume` row: the manifest with the window passes).
+    """).
+  see(target: "docs/design-ssh.md#login-keys-on-the-medium").
+  tag(name: :security_residual).
+}
+
+item(id: :session_window_terminal_relay, title: "session, a window's terminal relay", severity: :medium) {
+  body(text: """
+    session, a window's terminal relay (`erlang/apps/erx_session/src/erx_session_relay.erl`,
+    `handle_info/2`): a relay whose master is in the session's own domain takes every plain message it
+    does not otherwise know as its master's, and its pid travels in every open, so any process of the
+    domain that holds an open can send it master messages (input, a hangup, a size). Acceptable for Phase
+    1's trusted domains. Fix: the relay names the reference of its monitor of the master in its `tty_open`,
+    and the master tags each message with it, which the relay requires.
+    """).
+  tag(name: :security_residual).
+}
+
+item(id: :ssh_before_vault_stages_2_3_development, title: "SSH before the vault, stages 2 and 3, development builds only", severity: :medium) {
+  body(text: """
+    SSH before the vault, stages 2 and 3, development builds only
+    ([design-ssh.md](design-ssh.md#login-keys)): the login facet's
+    `login_key` checks the signature itself but compares no host key, and
+    the host key is the file `/data/ssh/ssh_host_ed25519_key`, which the SSH
+    domain reaches through `ssh_state` and whoever reads the data partition
+    reads. So whoever takes the key poses as this machine to clients, and a
+    compromised SSH domain logs in as root whenever a client holding one of
+    the medium's keys completes an exchange with it, under any host key that
+    client accepts. Stage 4 closes both, with the vault's host key and the
+    facet's comparison of it.
+    """).
+  see(target: "docs/design-ssh.md#login-keys").
+  tag(name: :security_residual).
+}
+
+item(id: :ssh_channel_window_packet, title: "ssh, a channel's window and packet", severity: :medium) {
+  body(text: """
+    ssh, a channel's window and packet
+    ([design-ssh.md](design-ssh.md#risks-and-open-questions),
+    `otp/lib/ssh/src/ssh_connection.erl`): OTP sets a channel's window from
+    the socket's receive buffer and its packet at most 64 KiB, with no
+    option, so the SSH domain's 64 KiB and 32 KiB
+    ([Limits and who pays](design-ssh.md#limits-and-who-pays)) need a
+    daemon option in OTP's ssh for the window and packet a channel offers
+    before its worst case is the one that table counts.
+    """).
+  see(target: "docs/design-ssh.md#risks-and-open-questions").
+  see(target: "docs/design-ssh.md#limits-and-who-pays").
+  tag(name: :security_residual).
+}
+
+item(id: :ssh_unauthenticated_floods_otp_has_no, title: "SSH, unauthenticated floods: OTP has no counterpart of FreeBSD's `MaxStartups`, so a...", severity: :low) {
+  body(text: """
+    SSH, unauthenticated floods
+    ([design-ssh.md](design-ssh.md#limits-and-who-pays)): OTP has no
+    counterpart of FreeBSD's `MaxStartups`, so a flood of unauthenticated
+    connections holds the 64 slots until their 120 s grace ends, refusing
+    others. It refuses; it admits no one.
+    """).
+  see(target: "docs/design-ssh.md#limits-and-who-pays").
+  tag(name: :security_residual).
+}
+
+item(id: :ssh_on_weak_seed, title: "SSH on a weak seed", severity: :low) {
+  body(text: """
+    SSH on a weak seed ([design-ssh.md](design-ssh.md#host-keys)):
+    on a boot whose seed is short, fewer than 32 bytes from every source but
+    the counter together (`erx_entropy_short`), a host key made during that
+    boot is as guessable as the seed and stays so after reboot, and the login
+    facet's cookies are
+    only as unique across boots as the seed, so a key login that a
+    compromised SSH domain recorded opens a session again on a later boot
+    whose generator repeats that cookie, as a deterministic-mode boot does.
+    Such a boot's console prints `erx: entropy: quality: low, ...`; it
+    happens, for example, in deterministic mode, under QEMU's `raspi4b`
+    model, and on a board whose firmware gives fewer than 32 bytes of seed
+    and whose RNG200 fails.
+    The daemon neither records nor reports a key's creation seed, so only
+    the banner of the boot that made the key tells; a later boot's banner
+    says nothing about an existing key. Release builds refuse a short seed.
+    """).
+  see(target: "docs/design-ssh.md#host-keys").
+  tag(name: :security_residual).
+}
+
+item(id: :login_at_display_enrolment_gap, title: "login at a display, the enrolment gap", severity: :low) {
+  body(text: """
+    login at a display, the enrolment gap ([design-display.md](design-display.md#risks-and-decisions), 14):
+    a principal that a start row names, an app's or a person's, and that never enrolled can be enrolled by whoever
+    first reaches a secure console line, as any principal can, and then logged in to with its authority. Settle it in
+    the login design, which covers every place a person meets the system.
+    """).
+  see(target: "docs/design-display.md#risks-and-decisions").
+  tag(name: :security_residual).
+}
+
+item(id: :program_channel_on_fiasco, title: "program channel on Fiasco", severity: :low) {
+  body(text: """
+    program channel on Fiasco (`liberx/backend/fiasco/object.c`): a program can map the session's lane side read-write, the High item on rights per handle above. It can bind or unbind only IRQ objects it holds in its own group: it holds no handle to its channel doorbell, and `irq_group_allowed` refuses the session's doorbell, which is also the gate worker's IRQ for the program's port. A program also holds `TRIGGER` copies of its own pipe ends' doorbells, bound in its own group, and can rebind them to any label, label 1 included; that costs it only its own wakes. That any task can fill the machine-wide 256 IRQ objects is the High per-domain limits item of "0.2 on Fiasco". erXos's kernel enforces the rights the install grants (`erx_program_core.c` `install_rights`).
+    """).
+  tag(name: :security_residual).
+}
+
+item(id: :session_tty_input_each_is_checked_at_4, title: "Session tty input: each `{tty_input, Bytes}` is checked at 4 KiB, but what waits...", severity: :medium) {
+  body(text: """
+    Session tty input (erx_session_tty, erx_tty_link): each `{tty_input, Bytes}` is checked at 4 KiB, but what waits unread in the shell's group has no bound; a master that types faster than the session reads grows the session's heap. erx_tty's `input/3` bound (docs/design-live.md, "Between domains") closes it when the line discipline lands.
+    """).
+  tag(name: :security_residual).
+}
+
+item(id: :login_remote_logins_0_3, title: "login, remote logins, 0.3", severity: :medium) {
+  body(text: """
+    login, remote logins, 0.3 ([design-login.md](design-login.md#who-comes-in-remotely), decision 6):
+    not built. 0.2's published images keep SSH's stage 1 and `bleuart` over `root_line` in root's session, so both
+    let `root` in remotely, published limitations
+    ([security-limits.md](docs/guide/security-limits.md#ssh-and-login)). From 0.3 neither does: the login facet has
+    `open_login` in `root_line`'s place and `admits` with its check before every credential, the board manifests
+    declare the `remote` principal and template, the manifest check refuses the system principal at a front end of
+    a release manifest and a published medium, and SSH's stage 2 moves the daemon onto the facet with the medium's
+    login keys as `remote`'s (packages 5 and 6 of the login design's build order). Today the facet has `root_line`
+    and no `admits`, no manifest declares `remote`, and the published medium's build checks no `login` row. When
+    the keys become `remote`'s, the limitation items of the guide's `security-limits.md` for SSH and `bleuart` and
+    the 0.2 sentences of [plan.md](plan.md#02-the-first-release-a-development-build) are deleted in the same change.
+    """).
+  see(target: "docs/design-login.md#who-comes-in-remotely").
+  see(target: "docs/guide/security-limits.md#ssh-and-login").
+  see(target: "docs/plan.md#02-the-first-release-a-development-build").
+  tag(name: :planned_feature).
+}
+
+item(id: :native_programs_listings_entry_is_gives, title: "native programs' listings: an entry's `d_ino` is the `st_ino` a `stat` gives, and that...", severity: :low) {
+  body(text: """
+    native programs' listings (`erx_file_description`, [design-programs.md](design-programs.md),
+    "Listing a directory"): an entry's `d_ino` is the `st_ino` a `stat` gives, and that is 0 for a name
+    of the empty root that is no mount point, for a mount point whose grant has ended and for one whose
+    stat has not answered within the page's one-second deadline; a program that skips `d_ino` 0 as a
+    deleted entry, as FreeBSD's libc `readdir` does, misses them. Give the empty root's names inode
+    numbers that a `stat` and a listing both answer. A readdir of a regular file at a position of 2^62
+    or more answers the end rather than `enotdir`.
+    """).
+  see(target: "docs/design-programs.md").
+  tag(name: :planned_feature).
+}
+
+item(id: :release_erofs_file_identity, title: "release and EROFS file identity", severity: :low) {
+  body(text: """
+    release and EROFS file identity (`erx_prim_file.c` `erx_fill_info`, `erx_erofs.erl`): both answer
+    `major_device` 0, so a release file and an EROFS file can share (`st_dev`, `st_ino`) and `cp`, `test -ef` or
+    fts's cycle check can take one for the other. Give the release and each mounted image a `st_dev` of its
+    own, as the namespace gives each remote tree.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :login_user_names_move_into_application, title: "login, user names: move `erx_ident` into the `erx` application, its bound from...", severity: :low) {
+  body(text: """
+    login, user names ([design-login.md](design-login.md#operations)): move `erx_ident` into the `erx`
+    application, its bound from `identifier_max`, so a front end's prompt checks a user name as the facet
+    does; and bound the names of principals with a session template in the manifest check, since a
+    principal named in 62 or 63 bytes has a session name `NAME_N` that is no identifier.
+    """).
+  see(target: "docs/design-login.md#operations").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_on_login_facet_login_package_5, title: "SSH on the login facet, login package 5", severity: :medium) {
+  body(text: """
+    SSH on the login facet, login package 5 ([design-login.md](design-login.md#build-order),
+    [design-ssh.md](design-ssh.md#stages), stage 2; `erlang/apps/erx_session/src/erx_ssh_dev.erl`): when SSH
+    moves onto the login facet, `erx_ssh_dev`'s own check of keys and the writable copy in root's home,
+    `/root/.ssh/authorized_keys`, with its first-boot import (`import/2`, `import_when_ready/1`), retire, so
+    the medium's keys, `remote`'s from 0.3, come only from the card's `login_keys` tree, through the principal service's lookup, read at each key
+    login, until the vault. Root's session template's grant of `login_keys` goes in the same change (the item
+    on that grant below). The README's SSH steps, the Raspberry Pi 4 guide and the book's appendix C
+    (`docs/book/c-building.md`), which tell users of the copy, change with it.
+    """).
+  see(target: "docs/design-login.md#build-order").
+  see(target: "docs/design-ssh.md#stages").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_qemu_test_downloadable_medium, title: "SSH, the QEMU test of a downloadable medium", severity: :medium) {
+  body(text: """
+    SSH, the QEMU test of a downloadable medium ([design-ssh.md](design-ssh.md#the-ssh-domain)):
+    `MediumBoot` packs its medium from `site_manifest_source` (`tools/lib/erx/medium_boot.rb:499`,
+    `tools/lib/erx/bench_g5.rb:82`), the browser demo's manifest, which leaves the SSH domain out, so no harness
+    boots the QEMU release medium the website offers. The test needs `MediumBoot` to take its manifest from the
+    caller, the published medium of the development manifest for that test and
+    `site_manifest_source` for the medium suite and G5 as now.
+    """).
+  see(target: "docs/design-ssh.md#the-ssh-domain").
+  tag(name: :planned_feature).
+}
+
+item(id: :vault_tpm_2_0_client, title: "vault, the TPM 2.0 client", severity: :medium) {
+  body(text: """
+    vault, the TPM 2.0 client: choose between tpm2-tss as a NIF, a
+    small C client, and a client of erXos's own with Erlang framing and the
+    session cryptography in the vault's NIF; the design recommends the last,
+    behind `erx_seal`
+    ([design-system.md](design-system.md#risks-and-open-questions)).
+    """).
+  see(target: "docs/design-system.md#risks-and-open-questions").
+  tag(name: :planned_feature).
+}
+
+item(id: :vault_anchoring_under_tpm, title: "vault, anchoring under `tpm`", severity: :low) {
+  body(text: """
+    vault, anchoring under `tpm`: a TPM NV counter that versions the
+    machine's file and the set of enrolled principals, so a deleted or
+    rolled-back principal file reads as tampering; needs a recovery path for
+    a tampered medium
+    ([design-system.md](design-system.md#risks-and-open-questions)).
+    """).
+  see(target: "docs/design-system.md#risks-and-open-questions").
+  tag(name: :planned_feature).
+}
+
+item(id: :vault_credential_slots_fido2_slots, title: "vault, credential slots: FIDO2 slots through `hmac-secret` and recovery-code slots...", severity: :medium) {
+  body(text: """
+    vault, credential slots: FIDO2 slots through `hmac-secret`
+    and recovery-code slots, beside the passphrase slot, each wrapping the
+    principal's master key ([design-system.md](design-system.md)). A
+    recovery slot needs its own policy, since its protection can become the
+    easiest route to the master key.
+    """).
+  see(target: "docs/design-system.md").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_from_tools_erx_boot, title: "SSH from `tools/erx boot`", severity: :medium) {
+  body(text: """
+    SSH from `tools/erx boot`
+    ([design-ssh.md](design-ssh.md#stages),
+    `tools/lib/erx/interactive_boot.rb`): the interactive boot gives the
+    guest no network device and its image no login key, so `tools/erx ssh`
+    reaches nothing there; only the network domain's QEMU case logs in. It
+    needs a network device with a host forward from loopback port
+    `DevKey::PORT` to the guest's daemon, the key in its image, and with
+    them a refusal by construction of the key in the images the website
+    offers, beside the chokepoint check `Checks::LOGIN_KEY_BUILDERS`:
+    `ProductionImage` refusing `login_key` together with
+    `ProductionImage::Machine.site`.
+    """).
+  see(target: "docs/design-ssh.md#stages").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_port, title: "SSH stage 1, the port", severity: :low) {
+  body(text: """
+    SSH stage 1, the port (`tools/lib/erx/dev_key.rb`,
+    `erlang/apps/erx_session/src/erx_ssh_dev.erl`): `DevKey::PORT` is a
+    Ruby constant while the guest's port is the argument of the development
+    manifest's `-eval ok=erx_ssh_dev:boot(2222)` for root's session, so the
+    two agree only by being written alike. A constant of `abi/erx_abi.txt` that both read would make them one
+    fact.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_2_root_session_grant_login, title: "SSH stage 2, root's session's grant of `login_keys`", severity: :medium) {
+  body(text: """
+    SSH stage 2, root's session's grant of `login_keys`
+    (`config/manifest/development.txt`, `facet login_keys_session`;
+    `tools/lib/erx/manifest.rb`, `WELL_KNOWN`'s `login_keys_service` row;
+    [design-ssh.md](design-ssh.md#invariants) H8): stage 1's daemon
+    reads the card's keys through a read-only grant to root's session
+    template, which the check accepts beside the system domain's. When the
+    SSH domain lands, remove the grant and narrow the check back to the
+    system domain alone, as 0.1's known limitations say.
+    """).
+  see(target: "docs/design-ssh.md#invariants").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_2_port_22, title: "SSH stage 2, port 22", severity: :medium) {
+  body(text: """
+    SSH stage 2, port 22 ([design-ssh.md](design-ssh.md#stages),
+    `tools/lib/erx/manifest.rb`, `check_net_ports`): stage 1 listens on
+    2222, since a privileged port is only a configured domain's; the SSH
+    domain takes port 22.
+    """).
+  see(target: "docs/design-ssh.md#stages").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_browser_demo_record_volume, title: "SSH, the browser demo's record volume", severity: :low) {
+  body(text: """
+    SSH, the browser demo's record volume
+    (`tools/lib/erx/platform.rb`, `site_manifest_source`;
+    [design-ssh.md](design-ssh.md#login-keys-on-the-medium)):
+    the design says the demo's manifest holds no `record_volume` window,
+    but qemu-virt's site manifest leaves out only web and display, so it
+    keeps the window, `login_keys` and both its grants. Harmless, since
+    the demo's medium holds no `authorized_keys`; the site manifest should
+    drop the window as the design says.
+    """).
+  see(target: "docs/design-ssh.md#login-keys-on-the-medium").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_one_lookup_root_session, title: "SSH stage 1, one lookup of root's session template", severity: :low) {
+  body(text: """
+    SSH stage 1, one lookup of root's session template
+    (`tools/lib/erx/manifest.rb`, `root_template?` and
+    `planned_sessions`): both find the system principal's template by
+    the same predicate, and the check resolves the system principal from
+    the source again though the header holds it; one helper would serve
+    both.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_channel_refusal, title: "SSH stage 1, the channel's refusal", severity: :low) {
+  body(text: """
+    SSH stage 1, the channel's refusal
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`, `refuse/2`): it
+    decides that a request wants a reply by the tuple's shape (an integer
+    second element and a boolean third) instead of matching the request
+    shapes OTP's `ssh_connection` delivers, so a request of another shape is
+    silently ignored.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_empty_output, title: "SSH stage 1, empty output", severity: :low) {
+  body(text: """
+    SSH stage 1, empty output
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`, `tty_output`):
+    an empty piece of the tty's output is sent as a zero-length channel
+    data message instead of being skipped.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_bluetooth_start_table_one_doubling, title: "SSH, Bluetooth and the start table, one doubling pause", severity: :low) {
+  body(text: """
+    SSH, Bluetooth and the start table, one doubling pause
+    (`erx_ssh_dev:pause/1`, `erx_bt_store`'s `pace`,
+    `erx_start_table:read_answered/3`): the doubling pause with a log line at
+    the 1st, 2nd, 4th, 8th... failure is written three times. One module in
+    the `erx` application would leave one copy.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_two_waits_that_give_up, title: "SSH stage 1, two waits that give up", severity: :low) {
+  body(text: """
+    SSH stage 1, two waits that give up
+    (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `boot/2` and
+    `import_when_ready/1`): boot/2 waits ten minutes (`GRANT_WAIT_MS`) for the
+    session's `net` and `data` facets and then ends with one log line, so a
+    storage or network domain that comes up later leaves no daemon for the
+    boot; the import of root's keys gives up the same way. A failed start is
+    retried, paced, while the `net` facet lives, so the first wait could
+    follow the `net` facet at once and leave a missing `data` facet to the
+    start's retries (docs/design-recovery.md, "The ladder"); what replaces
+    the log line that names a manifest giving the session no such facet is
+    the open part.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_channels_per_connection, title: "SSH stage 1, channels per connection", severity: :low) {
+  body(text: """
+    SSH stage 1, channels per connection
+    (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `daemon/2`): the daemon
+    sets no `max_channels`, so one admitted connection can open a tty per
+    channel without bound.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_no_qemu_case_restarts, title: "SSH stage 1, no QEMU case restarts the network domain", severity: :low) {
+  body(text: """
+    SSH stage 1, no QEMU case restarts the network domain: the host
+    tests check the follow over a model registry; a QEMU case that kills the
+    network domain and logs in over SSH again, and checks that ntpd samples
+    again, needs a cell whose network domain restarts.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_card_read_untested, title: "SSH stage 1, the card read untested", severity: :low) {
+  body(text: """
+    SSH stage 1, the card read untested
+    (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `medium_file/0`): the
+    host tests give the key callback a stand-in for the read of
+    `login_keys`; the read through `erx:cap(login_keys)` and
+    `erx_file_remote` runs in no test. A QEMU case whose medium holds
+    `authorized_keys` on its record volume, logging in with that key, would
+    run it.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_signals, title: "SSH stage 1, signals", severity: :low) {
+  body(text: """
+    SSH stage 1, signals
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`, `ending/3`): the
+    tty's ending maps to SSH's signal names by one clause for `sigint`,
+    while `erx_console:shell_ending/1` reports `{signaled, S}` for every
+    member of the generated `ERX_TTY_MASTER_SIGNAL_MEMBERS`. That set
+    (`abi/signals.txt`, `signal_set tty_master`) holds only `int`, so a
+    signal added to it would crash the channel; the name should come from
+    that table.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_tty_relay_messages, title: "SSH stage 1, the tty relay's messages", severity: :low) {
+  body(text: """
+    SSH stage 1, the tty relay's messages
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`): `tty_output`
+    and `tty_open` from the tty's relay arrive untagged; tag them as the
+    job's messages are.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_does_not_list_erlang_apps, title: "SSH stage 1, `erlang/apps/erx_session/src/erx_session.app.src` does not list...", severity: :low) {
+  body(text: """
+    SSH stage 1, `erlang/apps/erx_session/src/erx_session.app.src`
+    does not list `erx_tty_line`, whose modules `erx_session` calls.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_channel_names, title: "SSH stage 1, the channel's names", severity: :low) {
+  body(text: """
+    SSH stage 1, the channel's names
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`): rename
+    `#state.input`, `job/2` and `erx_ssh_job_core`'s `job` key, and give
+    `channel_step/2`'s ending its own place in its result rather than
+    relying on it coming last.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_funnel_tests, title: "SSH stage 1, the funnel's tests", severity: :low) {
+  body(text: """
+    SSH stage 1, the funnel's tests
+    (`test/erlang/erx_ssh_dev_tests.erl`): the forged events should also
+    name the real connection with another channel, and another connection
+    with the real channel, so that dropping either check fails a case.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_job_relay_sends, title: "SSH, the job relay's sends", severity: :low) {
+  body(text: """
+    SSH, the job relay's sends
+    (`erlang/apps/erx_tty_line/src/erx_ssh_job.erl`): a relay sending to a
+    channel of the SSH domain can be suspended by a busy queue to that
+    domain ([design-domains.md](design-domains.md#the-peer)); send with
+    `nosuspend` or state the wait in design-ssh.md.
+    """).
+  see(target: "docs/design-domains.md#the-peer").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_output_requests_as_bytes, title: "SSH, output requests as bytes", severity: :low) {
+  body(text: """
+    SSH, output requests as bytes
+    (`erlang/apps/erx_tty_line/src/erx_ssh_job.erl`,
+    `erlang/apps/erx/src/erx_log_user.erl`): both turn an io output
+    request into bytes; one module should do it for both.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_edits_manual_window, title: "ssh edits, the manual window", severity: :low) {
+  body(text: """
+    ssh edits, the manual window (`otp/lib/ssh/src/ssh_client_channel.erl`,
+    `manual_window/1`): no test pins that a callback without `window/0`
+    has its window reopened past the first window; seed
+    `auto_adjust = false` to check that such a test fails.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :cannot_ask_for_tty_with_command_tools, title: "`tools/erx ssh` cannot ask for a tty with a command", severity: :low) {
+  body(text: """
+    `tools/erx ssh` cannot ask for a tty with a command (no `-t`);
+    add one only if someone needs it.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :design_ssh_md_passage_speaks_only, title: "design-ssh.md, `tools/erx ssh`: the passage speaks only of the session with a...", severity: :low) {
+  body(text: """
+    design-ssh.md, `tools/erx ssh`
+    ([Login keys](design-ssh.md#login-keys)):
+    the passage speaks only of the session with a pseudo-terminal; a
+    clause on an exec without a tty, whose output and error output reach
+    the operator's terminal unchanged as `ssh`'s do, would complete it.
+    """).
+  see(target: "docs/design-ssh.md#login-keys").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_chokepoint_on_login_keys, title: "SSH stage 1, the chokepoint on login keys", severity: :low) {
+  body(text: """
+    SSH stage 1, the chokepoint on login keys
+    (`tools/lib/erx/checks.rb`, `LOGIN_KEY_ENTRY`): the check matches the
+    keyword `login_key:` only, so `:login_key => key` or a splatted hash
+    passes it. Match any use of the identifier outside the definer and the
+    listed builders, with a test of the hash-rocket form, until
+    `ProductionImage` refuses the key by construction (the item above on
+    SSH from `tools/erx boot`).
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_sftp_both_stages_refuse_subsystem_so, title: "SSH, SFTP: both stages refuse the `sftp` subsystem, so OpenSSH's default `scp` fails", severity: :medium) {
+  body(text: """
+    SSH, SFTP ([design-ssh.md](design-ssh.md#sftp)): both stages
+    refuse the `sftp` subsystem, so OpenSSH's default `scp` fails. Not built:
+    the `subsystems` option naming `sftp`, `Run = sftp` on the job relay,
+    `erx_sftp_server`, the `ssh_xfer` and `ssh_sftpd` stream edits, and the
+    fuzz target of the server's stream.
+    """).
+  see(target: "docs/design-ssh.md#sftp").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_stage_1_without_shell_pty_req, title: "SSH, stage 1's `shell` without a `pty-req`", severity: :medium) {
+  body(text: """
+    SSH, stage 1's `shell` without a `pty-req`
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`): it opens a tty
+    of 24 by 80, `vt100`, where design-ssh.md
+    ([Sessions, ttys and shells](design-ssh.md#sessions-ttys-and-shells),
+    `Run`'s `shell`) runs `rc` on standard input as a job, as OpenSSH runs
+    the user's shell without a tty; that needs `erx_ssh_job` to run `rc`
+    without `-c`.
+    """).
+  see(target: "docs/design-ssh.md#sessions-ttys-and-shells").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_forwarding_daemon_refuses_every, title: "SSH, forwarding: the daemon refuses every forwarding request, since a forwarded...", severity: :medium) {
+  body(text: """
+    SSH, forwarding ([design-ssh.md](design-ssh.md#channel-policy)):
+    the daemon refuses every forwarding request, since a forwarded
+    connection would use the SSH domain's `net` grant. Design it to run in
+    the principal's session, as SFTP runs, on the session's own `net` grant.
+    """).
+  see(target: "docs/design-ssh.md#channel-policy").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_against_freebsd_max_auth_tries, title: "ssh, `max_auth_tries` against FreeBSD's `MaxAuthTries`", severity: :low) {
+  body(text: """
+    ssh, `max_auth_tries` against FreeBSD's `MaxAuthTries`
+    ([design-ssh.md](design-ssh.md#limits-and-who-pays),
+    `otp/lib/ssh/src/ssh_auth.erl`, `handle_userauth_request/3`): FreeBSD's
+    sshd (`crypto/openssh/auth2.c`) disconnects at 1,024 requests of any
+    kind (`:290-291`) and when the user name or service changes between
+    requests (`:323-328`), and counts an unoffered method sent as the first
+    request; OTP's daemon does none of these, so a client that knows an
+    authorized key can send `pk_ok` queries, each a `key_ok` call to the
+    system domain, for the whole 120 s grace.
+    """).
+  see(target: "docs/design-ssh.md#limits-and-who-pays").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_held_host_key_is_not_told_signature, title: "ssh, a held host key's `sign/3` is not told the signature algorithm", severity: :low) {
+  body(text: """
+    ssh, a held host key's `sign/3` is not told the signature algorithm
+    (`otp/lib/ssh/src/ssh_transport.erl`, `sign_with/4`): fine for Ed25519,
+    the only host key erXos offers, but a held RSA key could not choose
+    between `rsa-sha2-256` and `rsa-sha2-512`.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :login_keys_open_only_sessions_that_gave, title: "login, keys open only to sessions that gave the passphrase", severity: :medium) {
+  body(text: """
+    login, keys open only to sessions that gave the passphrase
+    ([design-login.md](design-login.md#risks-and-open-decisions), 3):
+    a key login's session uses the principal's vault keys while another
+    session of the principal holds them open
+    ([design-system.md](design-system.md#the-vault)). Opening them only
+    to sessions that gave the passphrase themselves needs a per-session
+    unlock in the login's row and the vault, and a way to give the
+    passphrase in a session after an SSH key login.
+    """).
+  see(target: "docs/design-login.md#risks-and-open-decisions").
+  see(target: "docs/design-system.md#the-vault").
+  tag(name: :planned_feature).
+}
+
+item(id: :ssh_hardware_backed_login_keys, title: "SSH, hardware-backed login keys", severity: :low) {
+  body(text: """
+    SSH, hardware-backed login keys
+    ([design-ssh.md](design-ssh.md#risks-and-open-questions)): FIDO keys
+    (`sk-ssh-ed25519@openssh.com`) are not accepted; accepting them needs
+    their signed data, with its flags and counter, in the login facet's check.
+    """).
+  see(target: "docs/design-ssh.md#risks-and-open-questions").
+  tag(name: :planned_feature).
+}
+
+item(id: :vault_key_facets_constrained_destination, title: "vault: key facets constrained to a destination, in the style of OpenSSH's restricted...", severity: :low) {
+  body(text: """
+    vault: key facets constrained to a destination, in the style of
+    OpenSSH's restricted agent, which need authenticated session evidence;
+    and a TEE backend for the sealing interface.
+    """).
+  tag(name: :planned_feature).
+}

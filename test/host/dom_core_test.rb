@@ -306,7 +306,7 @@ class DomCoreTest < Minitest::Test
     assert_includes lines, 'ctor partial_owned 0 3 0 4294967295 7',
                     'a partial-boot domain has no connection row and its id for a name'
     # No plan sets the boot page's supervised flag until erx_code sends start loads
-    # (docs/todo-domains.md): a supervised code server would wait for one until its
+    # (docs/track/domains.dl): a supervised code server would wait for one until its
     # domain's boot timeout ended it.
     # The machine's flags, those abi/erx_abi.txt marks inherited, are det and data_format,
     # which every domain inherits; root, installed_only and supervised stay each page's own.

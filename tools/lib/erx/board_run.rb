@@ -118,7 +118,7 @@ module Erx
       # carries only `reboot` and the sensors' read, so a host that answers at the board's
       # address could falsify the readings (temperature, throttle, ARM clock), or answer
       # `reboot` with success while the board stays up, and nothing else, since SshHardening
-      # forwards nothing of the user's. The residual is in TODO.md's security residuals.
+      # forwards nothing of the user's. The residual is in docs/track's security residuals.
       SSH = [*%w[ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
                  -o GlobalKnownHostsFile=/dev/null], '-o', "ConnectTimeout=#{CONNECT_SECONDS}",
              '-o', "ServerAliveInterval=#{ALIVE_SECONDS}", '-o', "ServerAliveCountMax=#{ALIVE_COUNT}", '-T',

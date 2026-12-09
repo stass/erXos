@@ -3585,7 +3585,7 @@ register_ring_post(queue_record_t *record, const erx_device_request_t *requested
 
 	if (requested->count == 0 || requested->count > ERX_DEVICE_CHAIN_MAX)
 		return (ERX_EINVAL);
-	/* A frame's fill is a split ring's alone (TODO.md, GENET's transmit burst). */
+	/* A frame's fill is a split ring's alone (docs/track, GENET's transmit burst). */
 	for (uint32_t step = 0; step < requested->count; step++) {
 		if (requested->pieces[step].fill != NULL)
 			return (ERX_EINVAL);
@@ -3663,7 +3663,7 @@ erx_device_post_many(const erx_device_t *device, uint32_t queue, const erx_devic
 		return (ERX_EINVAL);
 	if (record->form == QUEUE_SPLIT_RING)
 		return (split_ring_post_many(record, requests, count, posted));
-	/* A register ring takes one request a call (TODO.md, GENET's transmit burst). */
+	/* A register ring takes one request a call (docs/track, GENET's transmit burst). */
 	if (count != 1)
 		return (ERX_EINVAL);
 	status = register_ring_post(record, &requests[0]);

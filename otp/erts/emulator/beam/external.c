@@ -3062,7 +3062,7 @@ enc_pid(ErtsAtomCacheMap *acmp, Eterm pid, byte* ep, Uint64 dflags)
  * makes none; a failed lookup is recorded on the frame's edep as a refusal. The funnel
  * has already refused atoms of invalid text, so a lookup fails only on an atom this
  * runtime lacks. A term that also breaks a rule only this decoder checks, a repeated map
- * key, can be refused for its atom before the rule is reached (TODO.md).
+ * key, can be refused for its atom before the rule is reached (docs/track).
  * binary_to_term/2 decodes with no edep and records nothing.
  */
 static int

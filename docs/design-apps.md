@@ -1225,7 +1225,7 @@ and no more; the data partition, and so `start.conf`; the storage domain.
   session at a display a login nobody typed
   ([design-display.md](design-display.md#a-displays-session)). Whether a
   principal a start row names can also be enrolled and logged in to at a
-  console line is the login design's; the gap is recorded in `TODO.md`.
+  console line is the login design's; the gap is recorded in `docs/track`.
 
 ## Verification and testing
 
@@ -1441,7 +1441,7 @@ compiler, flags, workload and baseline.
 
 | Risk | Likelihood | Impact | Mitigation |
 | --- | --- | --- | --- |
-| an app's ready report comes before its applications have done any work, so a system fault soon after that point does not count toward rescue | medium | a machine that faults soon after every boot never reaches the rescue configuration | recorded in `TODO.md`; a later ready point is the change |
+| an app's ready report comes before its applications have done any work, so a system fault soon after that point does not count toward rescue | medium | a machine that faults soon after every boot never reaches the rescue configuration | recorded in `docs/track`; a later ready point is the change |
 | every app in the manifest makes the board's manifest long | medium | adding an app of the manifest is a manifest edit and a rebuild | packages ([design-packaging.md](design-packaging.md)), which add apps without either |
 
 Decisions:

@@ -245,7 +245,7 @@ module Erx
     # objects, their dependency files and its input list (PackProvenance reads these). The
     # dependency files leave out Fiasco's, musl's and the compiler's headers, system
     # headers here, so the receipt names erXos's own sources. Fiasco's audit answers for
-    # Fiasco's; TODO.md holds musl's. Returns the program, its receipt, and every file those name.
+    # Fiasco's; docs/track holds musl's. Returns the program, its receipt, and every file those name.
     def build_system_receipted(directory:, archives:, place:)
       program = build_system(directory: directory, archives: archives, place: place)
       receipted(program, sources: SYSTEM, script: LINK_SCRIPT, directory: directory)

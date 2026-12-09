@@ -114,7 +114,7 @@ open_plan(int flags, mode_t mode, uint16_t umask, open_plan_t *plan)
  * working directory the handler keeps, -EBADF for a descriptor the table
  * does not hold and -ENOTDIR for every object it holds, since the request
  * names no directory but the working directory (a directory opened with
- * O_DIRECTORY included: TODO.md).
+ * O_DIRECTORY included: docs/track).
  */
 static int
 dirfd_check(int dirfd)

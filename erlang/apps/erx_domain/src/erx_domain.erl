@@ -14,7 +14,7 @@ identifier, and its boot script, boot, an identifier naming
 bin/<boot>.boot of the boot image's domain release, may set boot_timeout,
 how long in milliseconds init has to report (by default the machine's boot
 timeout, the system manifest's boot_timeout_s, or infinity),
-and gives the domain library's request fields directly (TODO.md, the
+and gives the domain library's request fields directly (docs/track, the
 request fields item): runtime, release and release_files (the boot image's
 indexes of the domain release's run), memory, outer, grant, lane, args,
 env, and optionally connections, flags, spaces and limits (erx_domain_lib's

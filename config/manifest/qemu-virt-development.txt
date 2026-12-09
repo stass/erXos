@@ -24,7 +24,7 @@
 # its driver-control facet, to the system domain alone (property 8). The storage and
 # network rows choose the interpreter over BeamAsm, the default for a service domain
 # (docs/design-runtime.md, "BeamAsm"), because BeamAsm compiles each module it loads,
-# which slows a boot that starts several runtimes on one CPU (docs/todo-performance.md,
+# which slows a boot that starts several runtimes on one CPU (docs/track/performance.dl,
 # "every domain loads its own kernel and stdlib"). Where network throughput is
 # measured, the network row runs BeamAsm: the net_device suite's exchange cell, whose
 # TCP line measures it, boots the row on BeamAsm (NetDevice.manifest), and
@@ -75,12 +75,12 @@
 # configured domain's restart is admitted before that answer arrives. One such budget
 # is the bound as long as one domain at a time ends and the survivor answers before its
 # peer ends a second time; a second leftover refuses the next start
-# (docs/todo-domains.md, "A keeper's restart of a crashed session can be refused once"). The web and PCIe domains each hold a
+# (docs/track/domains.dl, "A keeper's restart of a crashed session can be refused once"). The web and PCIe domains each hold a
 # connection to the system domain alone, so their ends leave no such budget; the USB domain, which
 # the display's usb_input and the media domain's drive grant connect to, and the media domain each
 # leave their 1 MiB, which this 1 MiB holds; the display domain, which
 # root's session holds a connection to, leaves its whole outer budget, which this 1 MiB
-# does not hold (docs/todo-domains.md, "a display domain's end keeps its outer budget"). With it
+# does not hold (docs/track/domains.dl, "a display domain's end keeps its outer budget"). With it
 # the baseline leaves root_memory the block device's 1 MiB, the network
 # device's 256 KiB, the gpu's 9 MiB, the keyboard's and the tablet's 64 KiB each, the
 # xhci function's 1 MiB of DMA memory and the 8 MiB margin no one is promised: the domain
@@ -427,7 +427,7 @@ unit pcie
 # only once it has answered the PCIe domain's report, which raises the function
 # (docs/design-pcie.md, "The hold at boot"). Its memory, 32 MiB, is not measured yet: the
 # bare release takes 18.3 MiB loaded (the Footprint table above), the stack's modules
-# and one controller's queue blocks a few more (docs/todo-performance.md). Its grant,
+# and one controller's queue blocks a few more (docs/track/performance.dl). Its grant,
 # 100 mcpu on CPU 0, is a share of its own, sized for typing. max_frame holds the pci
 # facet's widest answer many times over.
 #

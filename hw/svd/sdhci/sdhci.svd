@@ -31,7 +31,7 @@
      change where or how the controller reads addresses or descriptors
      (docs/design-device-dma.md, "Register ownership"): CONTROL0's DMA_SELECT and
      CONTROL2's ADMA2_LENGTH_MODE, HOST_V4_ENABLE and ADDRESSING_64BIT. The generator
-     has no mark for a field (TODO.md), so the file shows them as plain fields; no
+     has no mark for a field (docs/track), so the file shows them as plain fields; no
      path turns DMA on while CMDTM is the NIF's. -->
 <device schemaVersion="1.3">
   <name>SDHCI</name><version>3</version>

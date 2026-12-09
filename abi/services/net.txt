@@ -16,7 +16,7 @@
 # of the ephemeral ports and ICMP echo identifiers, and from 128 KiB, room for one
 # connection's initial buffers (erx_net_grant's tcp_sendspace and tcp_recvspace), to
 # 64 MiB of buffers; nothing sums the grants' buffers against the network domain's memory
-# (TODO.md).
+# (docs/track).
 # ports and listen are sets of at most 16 ports, each stated by a parameter line of its
 # own: ports, the only local ports the grant may bind explicitly, in place of the default
 # 1024 to 65535, and listen, those of its ports a listener may bind, every one of

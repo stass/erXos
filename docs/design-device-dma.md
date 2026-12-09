@@ -2052,7 +2052,7 @@ A GENET buffer of 1,536 bytes is 24 lines of 64 bytes, the line the Pi 4's CPU r
 and is zeroed where no `out` bytes fill it and cleaned at a post, and
 cleaned and invalidated at a completion. Every driver register write
 takes the device lock. These costs are on the watch list
-([todo-performance.md](todo-performance.md)), measured on the board by
+([docs/track/performance.dl](track/performance.dl)), measured on the board by
 `tools/erx bench` against the same traffic with the maintenance and the
 zeroing skipped.
 

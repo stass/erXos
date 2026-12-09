@@ -499,7 +499,7 @@ wire_bytes(R, #{depth := Depth}) ->
 %% drawclip computes, stated one pixel at a time. Every pixel is read from the
 %% images as they were before the message, as libmemdraw reads a source that
 %% is Dst and does not replicate; a mask that is Dst, or a replicated source
-%% that is, libmemdraw reads partly after writing (TODO.md).
+%% that is, libmemdraw reads partly after writing (docs/track).
 draw(Dst, {RX0, RY0, _, _} = R, Src, {SX, SY}, Mask, {MX, MY}, Op) ->
     Targets = case intersect(R, maps:get(r, Dst)) of
                   empty -> empty;

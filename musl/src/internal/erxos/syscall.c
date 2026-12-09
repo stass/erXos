@@ -346,7 +346,7 @@ robust_list_get(long tid, void **head, size_t *size)
 
 /*
  * No mask is kept, so every mask reads as empty: no signal is caught, and the
- * one raised, SIGPIPE, ends the program unless it is ignored (TODO.md).
+ * one raised, SIGPIPE, ends the program unless it is ignored (docs/track).
  */
 static long
 sigprocmask_call(sigset_t *old, size_t size)

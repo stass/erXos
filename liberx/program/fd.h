@@ -188,7 +188,7 @@ int	erx_prog_fd_mmap(int fd, size_t len, int prot, int flags, off_t offset, void
  * fstat of slot fd: 0, or -EBADF for an empty slot.  null is a character
  * device of mode 0666, a pipe end a FIFO of mode 0600 and size 0, and a mem
  * range a regular file of mode 0600 whose size is its bytes (their parity
- * with FreeBSD is unverified, TODO.md).  Every other field is 0.  A file's
+ * with FreeBSD is unverified, docs/track).  Every other field is 0.  A file's
  * are the attributes its server gives (erx_prog_file_getattr).
  */
 int	erx_prog_fd_fstat(int fd, struct stat *st);

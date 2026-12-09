@@ -45,7 +45,7 @@ module Erx
   # them. Each event frame carries a sequence number, its length and a
   # CRC-32, so a damaged line is counted, never read, a lost one shows as a
   # gap, and a run that lost one is read as far as it can be and reported as
-  # incomplete (OracleResults.read's `lost`): TODO.md holds that residual.
+  # incomplete (OracleResults.read's `lost`): docs/track holds that residual.
   class OracleQemu
     WORK = '/tmp/ct'
     # The machine the suites run on. OTP's suites need more than the development

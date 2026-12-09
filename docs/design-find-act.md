@@ -907,7 +907,7 @@ could do here is stated, not engineered against.
   The residual: a program given the whole namespace holds no right
   beyond files unless `within -f` names one, yet a rule it writes runs
   with the session's; closing that needs a home for the rules that no
-  program's namespace holds, and is recorded in `TODO.md`.
+  program's namespace holds, and is recorded in `docs/track`.
 * **No binding reads typing.** A chord needs Ctrl, Alt or the logo key
   held, so no rule can take the keys of text, a password's among them,
   and run a line on each (FA9).
@@ -920,7 +920,7 @@ could do here is stated, not engineered against.
   of its own over the current palette with `wctl` `top`, which leaves
   the keyboard with the palette, so a person who types into what looks
   like the raised window types into the palette, and a Return runs its
-  selected offer. Both are residuals, recorded in `TODO.md`.
+  selected offer. Both are residuals, recorded in `docs/track`.
 * **The keyboard pass is the source window's to give.** Under
   decision 2, the keyboard moves only through the `wctl` of
   the window that has it, so a program confined to its own window's
@@ -1007,7 +1007,7 @@ worker.
 The cost that matters is the palette's appearance: a window made, a
 buffer allocated, a tree laid out and drawn, and the first present
 answered, all after a key. It is unmeasured; the watch list holds it
-([todo-performance.md](todo-performance.md)), to be settled with a
+([docs/track/performance.dl](track/performance.dl)), to be settled with a
 `tools/erx bench` workload from the bound key's down to the palette's
 first present answer, under QEMU and on a Raspberry Pi 4.
 

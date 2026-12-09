@@ -470,7 +470,7 @@ not one, as the WiFi chip is not.
 
 Each frame crosses between the two domains as a message within the
 credit `ether` grants. That cost is on the watch list
-([todo-performance.md](todo-performance.md)), measured on the board
+([docs/track/performance.dl](track/performance.dl)), measured on the board
 against the line rate.
 
 ### The driver

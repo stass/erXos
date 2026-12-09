@@ -21,7 +21,7 @@ class WebPresentTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_files].freeze
   TESTS = %w[test/erlang/erx_web_present_corpus.erl].freeze
-  # web.txt's web_segment_max: a longer entry name has no route (TODO.md).
+  # web.txt's web_segment_max: a longer entry name has no route (docs/track).
   SEGMENT_MAX = 256
   ERX_KEPT = 'const ERX_KEPT = /[A-Za-z0-9_+,:=@./-]/;'
 

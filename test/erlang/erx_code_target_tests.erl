@@ -185,7 +185,7 @@ a_failed_start_load_closes_the_domain_and_keeps_the_overlay_test() ->
 %% the same shapes with a 255-byte node name; a local alias and pid are shorter, so a
 %% field this message gains past the model's is what makes it fail.
 %% erts_debug:flat_size/1 counts the local heap, near the funnel's count but not it; the
-%% funnel's own check of these terms is docs/todo-domains.md's "code bounds" item.
+%% funnel's own check of these terms is docs/track/domains.dl's "code bounds" item.
 the_largest_load_fits_the_load_floors_test() ->
     Entries = [{<<I:32, (binary:copy(<<$m>>, 251))/binary>>, <<I:256>>, 1 bsl 63}
                || I <- lists:seq(1, ?ERX_CODE_MODULES_MAX)],

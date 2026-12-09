@@ -105,7 +105,7 @@ module Erx
     # literal in it names a test directory. A computed path that names test/ only
     # through a constant is beyond it, and so is what a loaded file loads in turn:
     # FuzzDrivers loads the drivers of tools/fuzz, whose targets load their seed
-    # fixtures (TODO.md).
+    # fixtures (docs/track).
     TOOL_CODE = %r{\Atools/(?:erx\z|lib/erx/)}
     LOAD_CALLS = %i[require require_relative load].freeze
     TEST_TREE = %r{(?:\A|/)test(?:/|\z)}
@@ -116,7 +116,7 @@ module Erx
     # oracle's run, the block device, system domain, programs, apps and display domain
     # suites') call that entry point, and that no other source passes a literal true for
     # the packer's test keyword. It does not prove that every image carrying test code is
-    # marked; other packers carry unmarked test code (TODO.md). So no Ruby
+    # marked; other packers carry unmarked test code (docs/track). So no Ruby
     # source under tools/, except the module that defines the entry point and those
     # callers, may match TEST_IMAGE_ENTRY: the entry point's name, in a call, a symbol or
     # a comment, or a literal true for the packer's test_code keyword. The check reads

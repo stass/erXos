@@ -395,7 +395,7 @@ take(#t{dev = Dev, rx = Rx} = T, Got, Bytes, Count) when Bytes < ?BATCH_BYTES, C
 take(_T, Got, _Bytes, _Count) ->
     {lists:append(lists:reverse(Got)), true}.
 
-%% Frames are posted one a call (TODO.md, GENET's transmit burst).
+%% Frames are posted one a call (docs/track, GENET's transmit burst).
 -doc false.
 transmit(Frames, T) ->
     erx_net_driver:transmit_each(fun transmit_frame/2, Frames, T).

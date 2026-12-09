@@ -74,7 +74,7 @@ SCREEN_CLEARED = b'\x1b[H\x1b[2J'
 # A command that runs until it is interrupted: top on a terminal shows a display, here
 # of 5 processes, then the next one every 600 s, until Ctrl-C. A command reading the
 # terminal will not do: a command's standard input there reads its end at once
-# (docs/todo-shell.md).
+# (docs/track/shell.dl).
 UNTIL_INTERRUPTED = b'top -s 600 5'
 
 

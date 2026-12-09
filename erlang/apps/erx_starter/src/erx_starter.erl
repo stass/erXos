@@ -566,7 +566,7 @@ written({error, Reason}, From, _Command, _Text, State) ->
 %% the table is made from the text, so making the table starts the row, and a
 %% table that ends after the clear finds the row unmarked and not held and
 %% starts it once its own read of rc.conf answers. A table that ends while the
-%% write is in progress leaves the mark, and the row stays stopped (TODO.md).
+%% write is in progress leaves the mark, and the row stays stopped (docs/track).
 clear_for_enable({enable, Name, _Settings}) -> erx_starter_sup:clear(Name);
 clear_for_enable(_Command) -> ok.
 

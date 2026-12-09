@@ -202,7 +202,7 @@ module Erx
     # those it keeps only what the cell judges: whether one was KIOSK_RECORD, and the kinds
     # (c, k or K) of the KIOSK_KINDS_KEPT most recent kbd records, never their runes, so
     # its answer shows no key a user types (typed_body's, beside it, still shows key
-    # codes: docs/todo-usb.md). Asked by {ki_get,Pid}, it answers {ki_records,Seen,Kinds}
+    # codes: docs/track/usb.dl). Asked by {ki_get,Pid}, it answers {ki_records,Seen,Kinds}
     # once it has seen KIOSK_RECORD, or at one deadline KIOSK_ASK_MS after the ask, and
     # ends its session. The arm answers, as text, whether the window was found and the
     # tracer armed, and the window.

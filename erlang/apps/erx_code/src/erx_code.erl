@@ -21,7 +21,7 @@ server also loads through, makes the batch current or refuses it whole: either e
 module of the manifest is current when `load/1` returns `ok` or none changed.
 `erx_code_batch:load/1` makes the names atoms, only after the manifest has been read, at
 most code_modules_max of 255 bytes each per load (abi/services/code.txt); a load the
-loader refuses still leaves its names' atoms behind (TODO.md).
+loader refuses still leaves its names' atoms behind (docs/track).
 
 **Start loads** (docs/design-live.md, "The code server", "The effect layer"). The domain
 service tells erx_code with `started/4` that a supervised domain's code server reported.
@@ -233,7 +233,7 @@ step(Target, Event, #state{targets = Targets} = State) ->
 
 %% The effects of a start load's actions. A start load names only the published overlay,
 %% whose blobs only a facet's load publishes, so begin_load holds no blob here; serve,
-%% reply and stop_domain come with the facet's loads and resets (docs/todo-domains.md,
+%% reply and stop_domain come with the facet's loads and resets (docs/track/domains.dl,
 %% "code service, start loads to supervised domains").
 effect(Target, {begin_load, Alias, DomainPid, _Hashes}, #state{loads = Loads, wait = Wait} = State) ->
     Deadline = erlang:monotonic_time(millisecond) + Wait,

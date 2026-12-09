@@ -413,7 +413,7 @@ rights_irq_bind(void)
 /*
  * budget_create's parent: budget (CARVE). A budget the refused call made wrongly is closed.
  * Then the budget row's resize from the root: the one wall grows within the root's. The
- * backend makes none of its refusals (docs/todo-fiasco.md, "budgets are not walls").
+ * backend makes none of its refusals (docs/track/fiasco.dl, "budgets are not walls").
  */
 static bool
 rights_carve(void)

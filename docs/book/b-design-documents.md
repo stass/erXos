@@ -25,7 +25,7 @@ Three properties of the documents surprise a newcomer.
   trimmed to match the code and says nothing of what is finished. To
   learn what is built, read the root
   [README.md, Current status](../../README.md#current-status), the
-  tree and its tests, and [TODO.md](../../TODO.md), which lists open
+  tree and its tests, and [docs/track](../track), which lists open
   defects and known gaps. The book's Built and Designed marks come from
   those, not from the design documents' tense.
 * **Three describe the kernel interface in a stronger form than the
@@ -260,10 +260,10 @@ written in two places comes to say two things.
   [Tensions](../design.md#tensions) names the trade-offs the
   architecture accepts knowingly.
 * **Simpler designs proposed and not adopted** wait in
-  [todo-simplification.md](../todo-simplification.md) with their
+  [docs/track/simplification.dl](../track/simplification.dl) with their
   evidence. When one is adopted, it moves into its design document and
   leaves that file.
-* **Defects and known gaps** are items of [TODO.md](../../TODO.md),
+* **Defects and known gaps** are items of [docs/track](../track),
   each with a severity and a component.
 * **Evidence** is in the dated research records that decisions cite.
 
@@ -319,7 +319,7 @@ design.md's dependency table, with every component's license, of
 
 The design documents are contracts, one per subsystem. They describe the complete design in
 the present tense, so whether a thing is built is found in README's
-Current status, the tree and TODO.md, not in their tense. Where a
+Current status, the tree and docs/track, not in their tense. Where a
 document describes kernel properties, design-fiasco.md says what the
 system's kernel, Fiasco, gives. A newcomer reads overview.md, part of
 design.md and five core documents before the subsystem of interest. Most documents share one layout, and Context,

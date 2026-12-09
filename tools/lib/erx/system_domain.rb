@@ -41,7 +41,7 @@ module Erx
   # must end by itself (Qemu#run's machine_end). That no domain is left running follows
   # from it, since every domain's space is a child of the system domain's; the cell does
   # not look for one. Nor does it read a crash record: on Fiasco the root's
-  # own stop writes none (TODO.md, the liberx Fiasco backend's halt item). The re-grant
+  # own stop writes none (docs/track, the liberx Fiasco backend's halt item). The re-grant
   # boot (Regrant) ends with the system domain killed under load, whose fault does write
   # one, and reads it back.
   module SystemDomain
@@ -428,7 +428,7 @@ module Erx
     # "Introduction and connection down", step 1) uses up 3 * CHURN_CYCLES of its entries,
     # far fewer than a party's table holds (abi/erx_abi.txt, domain_cap_limit), so a leak
     # shows only once the case counts the parties' entries in use, which needs a way to
-    # read them (docs/todo-runtime.md, "the session handle table's counts"). The figure
+    # read them (docs/track/runtime.dl, "the session handle table's counts"). The figure
     # keeps the case short and means nothing more. SdChurn lists each cycle that did not
     # answer {true,none,ok}, with its number.
     CHURN_CYCLES = 129

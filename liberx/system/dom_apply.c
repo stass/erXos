@@ -515,7 +515,7 @@ apply_give_step(apply_t *apply, uint32_t at, const erx_dom_step_t *step, uint32_
  * tree facts (erx_boot_dma_absent). The entry admits memory only when its
  * facts give a range (erx_boot_dma_memory), so only a pool outside that
  * range refuses it here; the object then stays in the holder's table,
- * unnamed (TODO.md). An entry the root asked nothing, as a library that
+ * unnamed (docs/track). An entry the root asked nothing, as a library that
  * reads no tree builds, has no range, so its record names no memory: no
  * fact, no memory.
  */

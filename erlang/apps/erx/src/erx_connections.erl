@@ -403,7 +403,7 @@ finished(Port, Ref) ->
 %% The port's end, awaited: once this returns no driver callback runs on the port. The
 %% driver's stop, which unmaps the sides, may still be running on another scheduler when
 %% the monitor fires, so every answer sent after it, close_side's and records/3's
-%% connection_unmapped and connection_lost, may precede the unmap (TODO.md).
+%% connection_unmapped and connection_lost, may precede the unmap (docs/track).
 close(Port, Reason) ->
     Ref = erlang:monitor(port, Port),
     exit(Port, Reason),
@@ -735,7 +735,7 @@ area_unmapped(#{domain_pid := DomainPid}, Tag, Held) ->
 %% the handles, and so is the label of a record with a handle of 0, since the driver's
 %% open needs no peer bell and would otherwise accept one that never rings. ERTS raises
 %% when it refuses the open, the driver's refusal among them; a refusal before the
-%% driver's open leaves them (docs/todo-runtime.md).
+%% driver's open leaves them (docs/track/runtime.dl).
 open_introduced(#{open := Open}, Peer, PeerNode, [Side, PeerSide, PeerBell, Label | Rest]) ->
     Handles = [handle_word(Handle) || Handle <- [Side, PeerSide, PeerBell]],
     Named = not lists:member("0", Handles),

@@ -92,7 +92,7 @@ lists operations to a callback without operation/1, since nothing would check th
 and one that lists none, as `operations none` rows do, to a callback with it, which
 would refuse every request.
 
-Residuals of the behaviour, each in TODO.md: the
+Residuals of the behaviour, each in docs/track: the
 generated admission path from the service's operation schema; admission by
 the grantee's share of reductions; the funnel's check of max_request
 before a message is queued, and the facet's queue quota and heap limit.

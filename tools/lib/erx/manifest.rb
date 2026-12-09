@@ -3097,7 +3097,7 @@ module Erx
       # some grant's (check_serial_devices), so the root, which writes a serial device's
       # record by its kind row, writes it only for the granted one. The grantee is a configured
       # domain, which mounts the tree its application start reads. The manifest grants the
-      # interface at most once, since one line service serves one line (TODO.md, the line's
+      # interface at most once, since one line service serves one line (docs/track, the line's
       # service side); the duplicate check runs first, so it holds once that limit is lifted.
       def check_line_grants(facets, values, tables)
         line = ->(service) { grant_checker(service.fetch('interface')) == 'line_grant' }
@@ -4028,7 +4028,7 @@ module Erx
       # states a quantity only to override its interface's (docs/design-abi.md, "Services,
       # facets and their parameter schemas"), so one equal to the interface's is refused
       # and each default is written once. Rows of the files interface are exempt until
-      # the tree interfaces' quantities go (docs/todo-domains.md).
+      # the tree interfaces' quantities go (docs/track/domains.dl).
       def facet_quantities(record, interface)
         stated = ABI::Contracts::FACET_QUANTITIES.select { |key| record.properties.key?(key) }
                                                   .to_h { |key| [key, number(record, key)] }

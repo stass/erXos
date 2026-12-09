@@ -93,7 +93,7 @@ ready_of(const poll_slot_t *slot, int fd, short events)
 		 * memory answer through poll_no_poll (sys/kern/kern_conf.c no_poll,
 		 * sys/kern/uipc_shm.c invfo_poll).  A file is always ready too: its
 		 * reads and writes are requests that no poll watches (FreeBSD's
-		 * answer for a regular file is unverified, TODO.md).
+		 * answer for a regular file is unverified, docs/track).
 		 */
 		return ((events & ~POLL_STANDARD) != 0 ? POLLNVAL : (POLLIN | POLLOUT));
 	}

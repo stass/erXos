@@ -248,7 +248,7 @@ session_pair_has_its_rows_pixels_test() ->
     ?assertEqual({5 * 4096, 5}, erx_domain_mints:pair_area({9, {rows, Rows}}, {5, {configured, ?S}}, Mints)).
 
 %% Two displays granted to each other share one connection: the lower server row's
-%% grant gives the pair its area (TODO.md, pair_area/3).
+%% grant gives the pair its area (docs/track, pair_area/3).
 displays_granted_to_each_other_test() ->
     Mints = erx_domain_mints:new(#{services => [{?S, display}, {?G, view}],
                                    grants => [{?G, display, ?S, #{pixels => 4096}}, {?S, view, ?G, #{pixels => 8192}}],

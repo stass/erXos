@@ -32,7 +32,7 @@ answer, both of which it monitors, when the facet ends it for the next ask, or w
 passes the grant's `max_heap_size`, off-heap binaries counted; its end ends nothing of
 the window or the medium. Its charge of the facet's
 account and its pause while the share is spent wait on erx_facet's account
-(docs/todo-storage.md, the erx_media item).
+(docs/track/storage.dl, the erx_media item).
 """.
 
 -export([start/2]).

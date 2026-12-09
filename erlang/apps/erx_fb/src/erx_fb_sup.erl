@@ -32,7 +32,7 @@
 %% keyboard and the tablet on QEMU virt, each sending its device's records to the window
 %% system (erx_virtio_input). They come last, so an input driver's end restarts only the
 %% input drivers after it, never the display driver or the screen; its ends count toward
-%% the supervisor's one restart intensity all the same (TODO.md). A malformed input record
+%% the supervisor's one restart intensity all the same (docs/track). A malformed input record
 %% starts no input driver, with one line in the kernel log; no record starts none, silently.
 %%
 %% Last, the follower of the domain's input grants (erx_input_follower), which keeps one

@@ -38,7 +38,7 @@ sends opens the menu, since each is a whole control. A terminal that
 reports text the session chose, such as xterm's title report when the
 terminal allows it, can still type anything at the line, and a session that
 switches the terminal's keyboard mode can make Ctrl-G arrive as something else;
-both are residuals (TODO.md).
+both are residuals (docs/track).
 """.
 
 -export([new/0, lost/1, split/2, next/2]).

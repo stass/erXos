@@ -17,7 +17,7 @@
 %% Nothing here escapes the text. It is the domain's own, and only the sink that shows it
 %% escapes it, so a domain that sends records of its own making gains nothing.
 %%
-%% A domain's console facet comes from the domain service, which hands out none (TODO.md),
+%% A domain's console facet comes from the domain service, which hands out none (docs/track),
 %% so the proxy writes each record into the kernel log, which escapes it and labels it
 %% with the domain's space, and the console writes that record as it writes the kernel's.
 %% A record finds no proxy and no erx_syslog only while either is starting or after it

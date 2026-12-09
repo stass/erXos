@@ -249,14 +249,14 @@ erx_status_t	erx_dom_lib_connect(erx_dom_lib_t *, uint32_t a, uint32_t b,
  * ERX_END_OFF or ERX_END_RESET, with erx_machine_end, and returns only its
  * refusal. It changes no domain of the view, since the end stops every thread
  * at once. It does not yet refuse a commit with no ending record
- * (docs/todo-liberx.md).
+ * (docs/track/liberx.dl).
  */
 erx_status_t	erx_dom_lib_end_commit(erx_dom_lib_t *, uint32_t how) ERX_WARN_UNUSED_RESULT;
 
 /*
  * erx_dom_end_begin and erx_dom_end_stop (erx/dom.h) at the clock's now, and
  * erx_dom_end_unstopped, under the caller's lock. The fault thread's wake and its acts on the
- * record's deadlines are not built (docs/todo-liberx.md), so a domain
+ * record's deadlines are not built (docs/track/liberx.dl), so a domain
  * past the stop's deadline runs until the machine's end.
  */
 erx_status_t	erx_dom_lib_end_begin(erx_dom_lib_t *, uint32_t how) ERX_WARN_UNUSED_RESULT;
@@ -468,7 +468,7 @@ erx_status_t	erx_dom_lib_pci_report(erx_dom_lib_t *, uint32_t bridge, const erx_
  * row, a mode outside the set, or a raise of a function no living domain
  * holds or its catalogue does not give (erx_dom_pci_given), so the library
  * says a raise only of a function a holder holds and could be given now
- * (docs/todo-drivers.md, "PCIe, the start's leftovers"); a holder's end lowers its
+ * (docs/track/drivers.dl, "PCIe, the start's leftovers"); a holder's end lowers its
  * functions itself.
  */
 erx_status_t	erx_dom_lib_pci_mode(erx_dom_lib_t *, uint32_t index, uint32_t mode) ERX_WARN_UNUSED_RESULT;

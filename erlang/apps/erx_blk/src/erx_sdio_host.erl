@@ -81,7 +81,7 @@ attach restarts it at most once per hold.
 -define(DATA_TIMEOUT, 14).
 %% The controller's largest block, 1,024 bytes, from the capabilities the design replaces
 %% for the legacy controller (docs/design-wifi.md, "The legacy controller's record"), which
-%% the record does not carry yet (TODO.md).
+%% the record does not carry yet (docs/track).
 -define(CONTROLLER_BLOCK_MAX, 1024).
 
 -type function_number() :: 0..?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_FUNCTION_MAX.

@@ -741,7 +741,7 @@ A window answers one request at a time per client in order, and a
 client that stops reading its lane blocks only its own window. A client
 in another domain that sends requests without waiting for their answers
 queues them on its window, which no facet admits
-([todo-storage.md](todo-storage.md)).
+([docs/track/storage.dl](track/storage.dl)).
 
 **Where the driver runs.** The block device goes to exactly one domain,
 named by the system configuration, whose creation gives it
@@ -1737,7 +1737,7 @@ each runtime flush, and the storage domain stops within its restart
 intensity. A flush that is slow but finishes after the restart's CMD0
 may have been cut off by it, which is the same unknown as a cache
 turned off mid-flush; that case is a security residual in
-[TODO.md](../TODO.md) until a card is tested. A flush with nothing
+[docs/track](track) until a card is tested. A flush with nothing
 written since the last flush answered `ok` is answered at once with no
 command, on either setting, as FreeBSD skips a clean eMMC flush
 (`MMCSD_DIRTY`, `mmcsd.c:1510-1531`); a write marks the card as it is
@@ -1762,7 +1762,7 @@ initialization (5.8.1.3, p.264). It would therefore have to follow the
 card's last read, which comes after the freeze, since a freeze refuses
 only writes, and only the end's last step, which runs no Erlang,
 follows that read. Whether the cache pays is the card profile's to
-measure ([todo-performance.md](todo-performance.md)), and the option
+measure ([docs/track/performance.dl](track/performance.dl)), and the option
 stays off by default until it does.
 
 **The allocation unit.** The SD status that ACMD13 reads for the cache
@@ -1779,7 +1779,7 @@ one costs speed and no data; nothing else reads it, and the file system
 sizes nothing to the card
 ([design-f2fs.md](design-f2fs.md#formatting-a-volume)). How many units
 a card keeps open no register says; the card profile measures it
-([todo-performance.md](todo-performance.md)).
+([docs/track/performance.dl](track/performance.dl)).
 
 **Discards.** A high-capacity card whose CSD lists command class 5, bit
 5 of the CCC field in bits 95 to 84 (`mmc.c:1236`), takes a discard as
@@ -1814,14 +1814,14 @@ ERASE_OFFSET, at least 1 s, plus 250 ms for each partly erased unit
 to 4.10.2.7, pp.128-129); ERASE_TIMEOUT reaches 63 s, so one unit's
 erase may exceed even the answer bound, and a card that reports
 ERASE_SIZE 0 gives no bound at all. The driver does not decode these
-fields yet ([todo-drivers.md](todo-drivers.md)); the board probe records
+fields yet ([docs/track/drivers.dl](track/drivers.dl)); the board probe records
 them with the time one unit's erase takes. A card past the bound fails
 the request as any missed bound does.
 
 **eMMC.** The driver admits SD cards alone. An eMMC device's erase
 group, cache and TRIM, and the devices known to corrupt data on TRIM,
 wait for a supported board that has one
-([todo-storage.md](todo-storage.md)).
+([docs/track/storage.dl](track/storage.dl)).
 
 **Deadlines and interrupts.** A request keeps the deadlines the
 contract gives it ([Data model](#data-model)) with one
@@ -2182,7 +2182,7 @@ partition, its directory included, matches the root hash before the
 reader parses it (E1), and a block of a crafted partition answers `eio`.
 A package block a client reads through the tree is therefore hashed
 twice, once here against the partition's tree and once in the client
-against the package's ([todo-performance.md](todo-performance.md)). The backend serves the partition's `apps/` as the tree's
+against the package's ([docs/track/performance.dl](track/performance.dl)). The backend serves the partition's `apps/` as the tree's
 root, so a grant reaches the packages and nothing else the packer
 wrote. The packer writes `apps/` on every medium, empty when the image
 has no package, so a partition without it is a fault, which the backend
@@ -2820,7 +2820,7 @@ vault's storage domain runs the same mount step on the vault's partition,
 whose length is fixed, so nothing grows there; what a freshly formatted
 vault partition means on a machine whose vault was provisioned before is
 the vault's to decide ([design-system.md](design-system.md#the-vault),
-[todo-storage.md](todo-storage.md)).
+[docs/track/storage.dl](track/storage.dl)).
 
 **The device's capacity.** The grown end and the format trust the
 capacity the device reports. The format writes F2FS's metadata, not every
@@ -3023,7 +3023,7 @@ Each requirement follows from that:
   remove ([research-fs-caching.md](research-fs-caching.md#netbsd-ubc)),
   bounded by the share and ended when a mapping is of the file's own
   pages: the file-backed memory object with evictable clean pages that
-  the kernel's work list plans ([todo-kernel.md](todo-kernel.md)),
+  the kernel's work list plans ([docs/track/kernel.dl](track/kernel.dl)),
   which is also the place for the data of files larger than memory.
   Where file data is kept by the file's identity and `data_version`
   ([design-files.md](design-files.md#identity-and-version)), it is at
@@ -4116,7 +4116,7 @@ record, the volume's only other file, and no cluster is marked bad. The
 record's own cluster is the record's file's, so no FAT writer allocates
 it. A host writing beside the record can still tear the record within
 their shared erase unit, a card pulled mid-copy among the ways; the
-card is then written again, a residual in `TODO.md`. The login keys are
+card is then written again, a residual in `docs/track`. The login keys are
 read from the medium only until the first boot imports them into root's
 home, in 0.2, and at each key login from 0.3 ([design-ssh.md](design-ssh.md#login-keys-on-the-medium)).
 
@@ -5207,7 +5207,7 @@ an entry settles,
 [design-drives.md](design-drives.md#time-and-memory)). A FAT write that
 covers a sector only in part reads it first, so many small writes into
 one sector cost a read and a write each
-([todo-performance.md](todo-performance.md)).
+([docs/track/performance.dl](track/performance.dl)).
 
 The FAT server's common operations cost, in window requests, with D the
 sectors a directory holds up to its end marker, R the sectors one request
@@ -5225,7 +5225,7 @@ sector ([The metadata cache](#the-metadata-cache)):
 The links a walk follows in the cache, and the names a lookup decodes
 and folds from cached sectors, are work in the volume's process alone;
 which of them is worth keeping in decoded form is on the watch list
-([todo-performance.md](todo-performance.md)).
+([docs/track/performance.dl](track/performance.dl)).
 
 Each figure has a counting test on the host, over a fake window that
 counts requests and sectors, with the seeded fault that must fail it:
@@ -5338,7 +5338,7 @@ about 3.3 MB/s, and a first boot takes that much longer; the fresh
 sector's read, the table's rewrite and the two clears add one sector read
 and at most five sector writes. The time at 512 KiB requests is not yet
 measured, and the cost is on the watch list
-([todo-performance.md](todo-performance.md)).
+([docs/track/performance.dl](track/performance.dl)).
 
 ## Portability
 
@@ -5441,7 +5441,7 @@ held by a module rule and a build-check rule on that second source, and
 a crafted partition would reach the EROFS parser of a domain that, in
 the default configuration, also serves principals' files. The tree
 costs a second SHA-256 of each package block read through the `system`
-tree, measured on [todo-performance.md](todo-performance.md), and a
+tree, measured on [docs/track/performance.dl](track/performance.dl), and a
 manifest field the update writes.
 
 **The hash tree checked in the driver.** The block driver would check
@@ -5625,7 +5625,7 @@ virtio could use it, and F2FS splits every run at `max_sectors`, so a
 longer run is a series of 32 KiB requests. Its cost is the backlog argument of the
 answer bound above, which counts one request of each window ahead.
 Cut until a measurement of longer runs asks for it
-([todo-performance.md](todo-performance.md#storage-and-file-systems)).
+([docs/track/performance.dl](track/performance.dl)).
 
 **A fixed wait limit, admission by the summed worst case of the
 backlog, or an in-flight bound from each request's worst case.** A
@@ -5739,7 +5739,7 @@ request, about 17 minutes at 512 KiB. Rejected.
 | The default configuration puts the block device and the data partition's file system in one domain | low | a logic bug in the Erlang file system that reaches the device NIF, or a storage-domain restart that drops every window on the medium | the build check that only the driver's modules reference the NIF; Erlang's memory safety; the configuration that gives the device a domain of its own, required where the controller is unconfined and available elsewhere |
 | Erlang file systems are slower than the boards need, on the Raspberry Pi 4 above all, which has no SHA-256 instructions | medium | medium | `tools/erx bench fs` on both boards; metadata caching in the reader; the per-byte work already in C |
 | A parser bug in the EROFS reader | low | low | on the boot medium and in packages it parses only blocks that passed a hash tree whose root the boot image pins, through a package's header or the system partition's root hash, so a crafted file or partition reaches no parser; a drive's image, which it parses unauthenticated, reaches it only in that volume's process of the media domain; a malformed structure fails the operation with `eio`; its fuzz target; fsimg's images as its oracle |
-| The kiosk and every app depend on the storage domain that serves `system`, which in the default configuration also serves the data partition | medium | medium | the same dependency every installed package and principal's file already has; every domain's release lies in the boot image, so the console's login and the update path run without it; a configuration may give the `system` window to a storage domain of its own; the boot-to-first-frame measurement of [todo-performance.md](todo-performance.md) |
+| The kiosk and every app depend on the storage domain that serves `system`, which in the default configuration also serves the data partition | medium | medium | the same dependency every installed package and principal's file already has; every domain's release lies in the boot image, so the console's login and the update path run without it; a configuration may give the `system` window to a storage domain of its own; the boot-to-first-frame measurement of [docs/track/performance.dl](track/performance.dl) |
 | A FAT volume removed or cut off while written loses files or clusters | high, for removable media | low | the dirty flag set and flushed before the first change; an ownership check before a volume mounts writable; batches of five flushed steps, new chains allocated and written before they are linked, sizes grown after their chains and shrunk before them, and chains cut before they are freed; each FAT sector of a step keeping the FAT's rule on its own, a link across sectors written after its target is allocated and a chain freed across sectors in rounds; clusters freed in a batch allocated only in a following one; FAT12 refused; a harness that reorders writes between flushes; a dirty volume mounts read-only; repair on another machine |
 | The SD controller's base clock in the capabilities register is wrong on the board | low: FreeBSD runs EMMC2 on it | a card clock too fast fails identification or transfers with CRC errors; too slow costs throughput | the board probe's timed slow read; the platform record's `clock` for the SD unit if the probe disagrees |
 | A fact the SD design leaves to the board probe (1.8 V signalling at hand-over, card detect, write spacing above 400 kHz, the base clock, command inhibit after a timeout, a cache the firmware left on) proves different on the board | medium | the card fails identification, or a step fails its deadline; a card the firmware left at 1.8 V cannot be driven, since only the firmware switches its regulator | each is a line in the log and no device process, never a wrong answer; [the board probe](#the-board-probe) settles each before the board pass counts |

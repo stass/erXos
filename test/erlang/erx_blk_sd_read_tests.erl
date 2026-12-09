@@ -8,7 +8,7 @@
 %% in its dictionary: init/1 identifies the model's card, its reads answering what the model
 %% answers each command the card core issues, and then one read of 8 sectors is taken and
 %% given its interrupt words one delivery at a time. The bytes the append moves are counted
-%% in ERTS, not here (docs/todo-runtime.md).
+%% in ERTS, not here (docs/track/runtime.dl).
 
 -module(erx_blk_sd_read_tests).
 

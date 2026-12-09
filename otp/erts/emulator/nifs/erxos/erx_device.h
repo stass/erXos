@@ -475,7 +475,7 @@ typedef struct erx_device_request {
  *                    and the ring is broken (ERX_ECORRUPT) until a reset takes back any request
  *                    decided before it.
  * Any refusal publishes nothing. On GENET only the transmit queue takes posts, one request a call
- * (TODO.md, GENET's transmit burst), of pieces the device reads, laid end to end in one buffer as
+ * (docs/track, GENET's transmit burst), of pieces the device reads, laid end to end in one buffer as
  * one frame; a post on the receive queue, which is standing, or of more than one request is
  * ERX_EINVAL, and so is a frame piece on GENET.
  */

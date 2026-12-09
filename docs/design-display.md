@@ -2831,7 +2831,7 @@ the clipboard moves; it does not know which input was a copy or a paste,
 so any key typed at a window opens the 500 ms to every request through
 that window's grant (Security states what that leaves open). The 500 ms
 are provisional until a measurement on the Raspberry Pi 4 settles them
-([todo-performance.md](todo-performance.md)).
+([docs/track/performance.dl](track/performance.dl)).
 
 Each request is judged when it arrives, and a copy is applied by its
 close. A copy whose open comes within the 500 ms and whose later write
@@ -2913,7 +2913,7 @@ destination shows. A shape runs on a dirty scheduler, since its cost
 follows from its geometry, not from the pixels it writes; the dirty
 schedulers are one pool for the client's runtime, so until a shape's work
 is bounded one program's shapes can delay its own session's other dirty
-work, and no other domain's (a residual in TODO.md). A shape whose
+work, and no other domain's (a residual in docs/track). A shape whose
 source is its destination reads it from a snapshot taken before the
 shape, as a draw does. A shape that cannot allocate a temporary answers
 `ENOMEM`, and may have drawn part of itself. Each operation returns the clipped rectangle it
@@ -2988,7 +2988,7 @@ pixels and their join copies 25), and the gaps of the pairs it joins
 past the bound. The rule weighs pixels, not requests: a list held at 16
 rectangles costs 32 virtio-gpu requests a present where one bounding
 box would cost two, a trade the performance watch list keeps open
-([todo-performance.md](todo-performance.md#drivers-and-devices)). `test/erlang/erx_draw_tests.erl` counts the
+([docs/track/performance.dl](track/performance.dl)). `test/erlang/erx_draw_tests.erl` counts the
 rectangles, pixels and virtio-gpu requests of sixteen overlapping draws
 through the screen, and `test/erlang/erx_win_core_tests.erl` the pixels
 of seventeen sparse ones; `test/host/erx_win_test.rb` seeds a list that
@@ -5753,7 +5753,7 @@ A kiosk's frame under LVGL on QEMU `virt` on Fiasco is therefore
 one copy of the changed rectangles and the device's transfer, and on a
 confined virtio-gpu or a panel on a bus no copy.
 
-Numbers to measure, for [todo-performance.md](todo-performance.md):
+Numbers to measure, for [docs/track/performance.dl](track/performance.dl):
 
 * the copy path's rate from a mapped pixel area into the screen image,
   in MB/s at 1920 by 1080 on HVF, and the same under TCG;
@@ -5889,7 +5889,7 @@ session's object and mapping limits before its budget is spent (FD14).
 | the Erlang renderer never reaches LVGL's frame times on panels | medium | LVGL stays | acceptable; it is a bounded native program behind the seam |
 | OSC 8 links confuse a terminal that declares `links` wrongly | low | stray characters | links follow the capability table; the serial console's default is off |
 | a program, or a session reached remotely, uses more of xterm than the subset, since the terminal is called `xterm` | medium | a misdrawn screen in that program | local programs read the restricted termcap entry; the ignored counters name the sequences, which become rows of the tables when a program needs them; FreeBSD's console has the same gap |
-| `io_ansi`'s fallback strings on erXos include forms that are not the sequences they name: `cursor_home` is `ESC H` (HTS), `scroll_forward` and `scroll_backward` are `ESC S` and `ESC T`, `tab_backward` is `ESC I`, and `hyperlink_start` writes the URI before the parameters (`otp/lib/stdlib/src/io_ansi.erl:2614`, `:2646-2649`, `:2684`, `:2788-2790`) | high, on every erXos terminal, since erXos has no terminfo | `io_ansi` callers misdraw | upstream OTP bugs, which erXos's OTP fixes, since erXos owns its OTP (the work is in `TODO.md`); `erx_vt` implements the standard sequences and does not imitate them |
+| `io_ansi`'s fallback strings on erXos include forms that are not the sequences they name: `cursor_home` is `ESC H` (HTS), `scroll_forward` and `scroll_backward` are `ESC S` and `ESC T`, `tab_backward` is `ESC I`, and `hyperlink_start` writes the URI before the parameters (`otp/lib/stdlib/src/io_ansi.erl:2614`, `:2646-2649`, `:2684`, `:2788-2790`) | high, on every erXos terminal, since erXos has no terminfo | `io_ansi` callers misdraw | upstream OTP bugs, which erXos's OTP fixes, since erXos owns its OTP (the work is in `docs/track`); `erx_vt` implements the standard sequences and does not imitate them |
 | a program on a remote host, reached over `ssh`, counts widths from its own tables | medium | a cursor parts from the text after a wide or combining character in that program | every program on erXos, the line editor and `erx_vt` read the one width table; a remote host's tables are its own, as between any two UNIX systems |
 | a display's session needs no passphrase | certain, until the login design | whoever is at the display holds what its session offers | a person's principal is named for a display only by a start row of the board's manifest, deliberately, and work that needs the principal's vault keys logs in at the UART or the host link; a kiosk's session is an app's, which holds only its template's grants; the login design (decision 14) replaces the first |
 | LVGL's periodic timers, its display refresh and input read, wake the program with nothing changed | medium | an idle kiosk spends CPU on a period, though it reports no pixels | the program reads input in LVGL 9's event mode, once per `input` record, and resumes the refresh timer only on an invalidation; the kiosk's idle test counts the program's wakes beside the driver's requests |
@@ -6000,7 +6000,7 @@ Decisions:
     in, the `login` facet the SSH, web and phone-console front ends hold,
     is settled in [design-login.md](design-login.md), whose open
     decision 2 says how a display's login would use it. The enrolment gap is recorded in
-    `TODO.md`: a principal a start row names, an app's or a person's,
+    `docs/track`: a principal a start row names, an app's or a person's,
     that never enrolled can be enrolled by whoever reaches a secure
     console line first, as any principal can, and then logged in to
     with the app's or the person's authority.

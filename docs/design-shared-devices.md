@@ -323,7 +323,7 @@ domain's busy processes. On Fiasco the priority is also what takes the
 owner's and such a driver's scheduler above every domain's ordinary
 work, since work of priority `high` runs on the runtime's urgent
 scheduler, at its band's ceiling ([design-fiasco.md](design-fiasco.md#urgency)); what
-that leaves of the delay is measured on the board (docs/todo-drivers.md,
+that leaves of the delay is measured on the board (docs/track/drivers.dl,
 the mini UART item). The priority starves no process of priority `normal` while the
 owner's work stays bounded: it runs only when a message arrives and
 does a bounded amount of work for each (a notice to each member, or one
@@ -514,7 +514,7 @@ direct line is named by one record, so its only binder is its driver.
 | --- | --- | --- | --- |
 | **SD1.** No register page and no interrupt line is held by two domains | units are closed under sharing a page and sharing a line; a give makes one window per page run and one IRQ object per line of the unit, in the one holder's budget; PCIe functions get MSIs, except a closed bus's rows, each of which names its INTx line as a device-tree row does | a unit row that splits a component; a give per device; an INTx line given on a bus no platform record closes, or apart from its row | the boot view's refusal, in the build and at boot, with a seeded split that shares only a line; the manifest check's seeded manifests that give the VL805's line apart from its function and an INTx line to `qemu-xhci` ([design-usb.md](design-usb.md#the-phase-1-part)) |
 | **SD2.** A record reaches only its own device's registers | every access is a register name of its own peripheral inside its window's reach, its peripheral's address block within the record's pages; the generator refuses a table past the block; the build proves each row's block meets no other row's range, and the NIF refuses a record whose reach meets another's | a raw offset in the interface; a table naming a register past the block; a block longer than its row's pages or onto another row | the NIF's host tests on two records of one page and on a reach past a range, with seeded faults; the generator's refusal with a seeded oversized table; `tools/lib/erx/device_reach.rb` with a seeded block widened onto a neighbour |
-| **SD3.** A line has at most one binder in a domain, and a shared line's binder is its owner | the NIF keeps one entry per line, whose binding is one process; the record's mark decides which bind the NIF accepts, `irq_bind/2` for a direct line and `irq_bind_owner/2` for a shared one; a bind through another record of a bound line is `ebusy`; only `erx_irq_line` calls the binds and `irq_ack/2` | a table keyed by record; a caller that says whether a line is shared; a driver that binds directly | the NIF's host tests with a seeded per-record table and a seeded mark the bind ignores; the device-callers source check, which reads every token of the Erlang sources, strings, quoted atoms and literal tables included, with seeded direct binds and acknowledgements; a pass over the driver applications' BEAM files, which would also see an atom spelled with escapes, is the target ([TODO.md](../TODO.md)) |
+| **SD3.** A line has at most one binder in a domain, and a shared line's binder is its owner | the NIF keeps one entry per line, whose binding is one process; the record's mark decides which bind the NIF accepts, `irq_bind/2` for a direct line and `irq_bind_owner/2` for a shared one; a bind through another record of a bound line is `ebusy`; only `erx_irq_line` calls the binds and `irq_ack/2` | a table keyed by record; a caller that says whether a line is shared; a driver that binds directly | the NIF's host tests with a seeded per-record table and a seeded mark the bind ignores; the device-callers source check, which reads every token of the Erlang sources, strings, quoted atoms and literal tables included, with seeded direct binds and acknowledgements; a pass over the driver applications' BEAM files, which would also see an atom spelled with escapes, is the target ([docs/track](track)) |
 | **SD4.** A shared line is acknowledged once per round, after every member told of it answered or went down, and no firing goes untold | `erx_irq_line_core` decides every acknowledgement and every notice; a firing during a round sets `Again`, which starts another round; a member is its monitor, so every member's exit reaches the core; the owner performs only the actions the core returns | an acknowledgement at the first answer; a firing during a round dropped; a member the core holds without a monitor | exhaustive exploration of the core on the host, with seeded faults |
 
 ## Failure handling
@@ -536,7 +536,7 @@ owner busy. Both are faults of a trusted domain's own driver or
 configuration; the restart that already exists is the recovery, and a
 deadline per firing, after which the owner restarts the slow driver,
 belongs with the rest of the hostile-driver work
-([TODO.md](../TODO.md)).
+([docs/track](track)).
 
 ## Verification
 
@@ -588,7 +588,7 @@ until the slowest driver answers. A firing during a round costs every
 member one more round. A direct line costs nothing new. On the Raspberry
 Pi 4 the console and the host link pay it, since both their lines are
 shared. The cost is unmeasured and is on the watch list
-([todo-performance.md](todo-performance.md)).
+([docs/track/performance.dl](track/performance.dl)).
 
 ## Alternatives considered
 

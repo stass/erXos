@@ -2981,7 +2981,7 @@ root's session still answers, and root's command logs its line before
 QEMU exits, within the ending record's deadline for `reboot`. Seeds: a manifest that also
 grants the other template, whose write then ends the machine first, and
 a `ctl` that answers `ok` without calling the coordinator. The harness
-cannot tell a power-off from a reset under `-no-reboot` (`TODO.md`,
+cannot tell a power-off from a reset under `-no-reboot` (`docs/track`,
 tooling, `machine_end`), so the log line tells the two ends apart.
 
 ### Granting a running domain
@@ -3593,7 +3593,7 @@ with what its grant names. The pieces:
     term's heap words times the word size plus the bytes of every binary
     it references, and the encoded size `erx_facet` checks, which stands
     in for the funnel's check while that is a residual of
-    [todo-domains.md](todo-domains.md): `erlang:external_size/1` of the
+    [docs/track/domains.dl](track/domains.dl): `erlang:external_size/1` of the
     call `{'$gen_call', From, Request}`, the envelope left out. Each is
     taken with the caller's pid and alias and every pid in `Request` of a
     node name at its 255-character bound, and the bound is the smallest
@@ -3625,7 +3625,7 @@ with what its grant names. The pieces:
 
   A line adds no enforcement of its own: what the facet behaviour
   enforces of these, and its residuals in
-  [todo-domains.md](todo-domains.md), are the line's.
+  [docs/track/domains.dl](track/domains.dl), are the line's.
 * **The mint.** The line process is its line's mint and the service
   behind its facet. Both line processes are built on one module,
   `erx_session_line`. It names itself the mint of its line with
@@ -5246,7 +5246,7 @@ throughput against the device's requirement, with host, accelerator,
 QEMU version, compiler, flags and workload; for a stopgap or third-party
 shim its origin and why it runs in place of an Erlang driver), the shape
 of the native shim, always a sub-space port of the driver's domain over
-`liberx`, and the `TODO.md` item that tracks it. sDDF is the model for the
+`liberx`, and the `docs/track` item that tracks it. sDDF is the model for the
 split and the oracle for behaviour and throughput, never the source: an
 sDDF driver may run as a stopgap shim, imported as erXos's code with an
 origin file, under a row of its own

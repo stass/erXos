@@ -674,7 +674,7 @@ faults the emulator. `remove_message`'s body is one function,
 `erts_msgq_take_msg`, for the interpreter, the JIT and `msgq_finish/2`, and a
 timeout ends any collection delay. Moving back to a held message walks from
 the first message, so an interpreted scan of a long queue costs time
-quadratic in its length ([todo-performance.md](todo-performance.md)).
+quadratic in its length ([docs/track/performance.dl](track/performance.dl)).
 `test/integration/runtime_eval_receive_test.rb` pins it.
 
 **Ports, NIFs and drivers** ([Programs as ports](#programs-as-ports),
@@ -1576,7 +1576,7 @@ inside the walk that configure already makes; it adds no call into the
 kernel and no message, since the slot rides in the create request a task
 already sends. Workers sit at seat 0, so a busy dirty I/O NIF takes
 turns with normal scheduler 1 on the run's first CPU; that cost is on
-[the performance watch list](todo-performance.md).
+[the performance watch list](track/performance.dl).
 
 **Tests.** Each passing case is paired with the fault that breaks it:
 
@@ -1648,7 +1648,7 @@ turns with normal scheduler 1 on the run's first CPU; that cost is on
   with `erx.trace` on, each of the four CPUs' kernel trace rings holds
   `switch` records of a system domain scheduler, the per-CPU check the
   `native_trace` suite waits for
-  ([todo-fiasco.md](todo-fiasco.md)). Seeded fault: the root starting a
+  ([docs/track/fiasco.dl](track/fiasco.dl)). Seeded fault: the root starting a
   thread with no mask, under which all eight share the root service's
   CPU and three rings record no switch.
 * Affinity, on both kernels: the scheduler's host test and the
@@ -2223,7 +2223,7 @@ The message is a local one, made by the runtime, which only a process of
 the domain itself could forge, and a forged one costs its receiver one
 refused attempt. Its cost against a stock-ERTS bell process per
 destination is on the watch list
-([todo-performance.md](todo-performance.md)).
+([docs/track/performance.dl](track/performance.dl)).
 
 ERTS's own `async_dist` flag keeps its stock meaning, with no edit: a
 flagged process's frames go onto the queue whatever its size and count
@@ -2868,7 +2868,7 @@ matching identity to the live table or resource, as stock ERTS does, so
 `binary_to_term(term_to_binary(Tid))` names the table. A peer that
 echoes such an identity inside a binary therefore reaches the table
 only if local code decodes that binary itself, a residual recorded in
-`TODO.md`.
+`docs/track`.
 
 ERTS routes a timer's cancel and read to the scheduler that made its
 reference. The runtime finds that scheduler by deciphering the four words:
@@ -4253,7 +4253,7 @@ its end, as the brief crash record keeps nothing of the system domain
 each access a lock round trip and five stores to cached memory beside an
 uncached device access, and it makes a domain's schedulers take turns at
 their devices' registers, an estimate on the
-[watch list](todo-performance.md); off, one predicted branch.
+[watch list](track/performance.dl); off, one predicted branch.
 
 **Synchronous stores.** `erx.devsync=1`, which a release build refuses
 as it refuses `erx.det=1`, sets `ERX_BOOT_DEVSYNC` in the root's boot
@@ -5929,7 +5929,7 @@ narrowing its program's group.
 | A pid of another machine's node prints with a creation equal to a domain id of this machine | low | low | the open question below |
 | An export lookup per encoded local pid shows on the cross-domain hot path | low | low | `tools/erx bench xdomain-pingpong` measures it; a per-entry cache of the sender's own pid is the fallback |
 | One connection's head-of-line blocking stalls unrelated processes of a domain toward one peer | medium | low | it is stock distribution's behaviour toward a busy distribution connection; the system domain's facets are per grantee, so no grantee stalls another's |
-| AES per reference on a CPU without the instructions threatens the local target | medium | medium | `erts-local` on the portable path; a per-domain switch to a cheaper permutation for references that never leave the domain is the fallback, recorded in `TODO.md` |
+| AES per reference on a CPU without the instructions threatens the local target | medium | medium | `erts-local` on the portable path; a per-domain switch to a cheaper permutation for references that never leave the domain is the fallback, recorded in `docs/track` |
 | Interrupt latency through the runtime's scheduler misses a device's timing | medium | medium | G9 measures per device class; a native shim as a sub-space port is the exception path |
 | libc++ or asmjit assume a host facility musl lacks | low | medium | found at the first BeamAsm build; fixed in the tree |
 

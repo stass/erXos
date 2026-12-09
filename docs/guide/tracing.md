@@ -64,7 +64,7 @@ Limits today:
   constant `all` and the traceable domains are the system domain alone;
   a trace started in a session domain's own runtime claims scope `all` and
   counts that runtime's pids as the system domain's, which
-  [todo-inspection.md](../todo-inspection.md) lists as a bug. Tracing a
+  [docs/track/inspection.dl](../track/inspection.dl) lists as a bug. Tracing a
   process in another domain through a relay in that domain is designed,
   not built.
 * The shell has no `trace/1` shortcut; spell it `erx:trace/1`.
@@ -77,7 +77,7 @@ unchanged and trace the processes of their own runtime
 trace suites among them, run on erXos in the oracle gate and are compared
 with stock OTP, so a difference is a recorded bug. One is recorded:
 `trace_call_count_SUITE:combo` fails in its `dynamic_pre_post` group
-([todo-runtime.md](../todo-runtime.md)). Whether `dbg` and the other tracing
+([docs/track/runtime.dl](../track/runtime.dl)). Whether `dbg` and the other tracing
 tools of OTP's runtime tools application are in the image was not checked
 for this page.
 
@@ -89,7 +89,7 @@ builds also record every device register access in a per-domain trace
 that is written to the crash area and read after a fault
 ([design-runtime.md](../design-runtime.md#the-device-access-trace)); its
 cost is on the performance watch list
-([todo-performance.md](../todo-performance.md)).
+([docs/track/performance.dl](../track/performance.dl)).
 
 ## The kernel's trace ring
 
@@ -135,5 +135,5 @@ prints its rows, and naming more systems boots them side by side. Several
 design documents name workloads the tool does not have yet, such as
 `app-start` and `fs`; `tools/erx bench` refuses them as unknown, so a
 document's mention of one is a plan. Costs suspected and not
-yet measured are listed in [todo-performance.md](../todo-performance.md),
+yet measured are listed in [docs/track/performance.dl](../track/performance.dl),
 each with the measurement that settles it.

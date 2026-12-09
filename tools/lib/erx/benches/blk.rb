@@ -5,7 +5,7 @@
 require_relative '../bench_suite'
 
 # The block driver's throughput and request rate (docs/design-storage.md, "Performance";
-# docs/todo-performance.md, the SD controller's programmed I/O): sequential reads and
+# docs/track/performance.dl, the SD controller's programmed I/O): sequential reads and
 # writes and random reads and writes through the data partition's window, one request
 # outstanding, at 1, 8, 16 and 32 sectors a request, on the last SCRATCH sectors of the
 # partition. The guest reports a cell above the transport's max_sectors unsupported (on

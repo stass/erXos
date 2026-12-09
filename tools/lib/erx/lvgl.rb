@@ -179,7 +179,7 @@ module Erx
       # lv_conf.h replaces with the C library's; FrogFS (MPL-2.0), whose decomp_raw.c no
       # option guards, the Makefile leaves out. These are the archive members that define
       # a symbol (llvm-nm --defined-only). A change to lv_conf.h that turns one of them on
-      # changes this expression too (TODO.md).
+      # changes this expression too (docs/track).
       LICENSE = 'MIT AND OFL-1.1'
       # The expression's OFL-1.1 covers font data alone (the role fonts above), which the
       # release check accepts for this archive only (LicenseExpression::FONT_DATA_ONLY).

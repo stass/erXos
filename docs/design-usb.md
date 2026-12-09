@@ -66,7 +66,7 @@ Decisions every reader needs:
   platform record fixes the bus's one position, so the line's sharers
   are known when the manifest is written; every other PCIe function
   interrupts by MSI ([Interrupts](#interrupts)). DWC2 on QEMU `raspi4b`
-  is outside this design, planned work in `TODO.md` ([DWC2](#dwc2)).
+  is outside this design, planned work in `docs/track` ([DWC2](#dwc2)).
   The order is [plan.md](plan.md#track-u-usb)'s.
 * **The Pi 4 boots from its microSD card alone.** The board's EEPROM
   boot order names no USB device and no network boot, so the boot
@@ -1096,7 +1096,7 @@ link is up, the VL805's command
 register through the bridge's configuration window and its `USBCMD` and
 `USBSTS`. A VL805 found running, bus mastering set, `USBCMD.R/S` set or
 `USBSTS.HCH` clear, shows that the window of that residual is open on that
-board under that firmware, and its `TODO.md` record says so; nothing in
+board under that firmware, and its `docs/track` record says so; nothing in
 this design depends on the answer.
 
 Every reset is followed by the firmware notification of
@@ -1235,7 +1235,7 @@ parts propose ([plan.md](plan.md#track-u-usb)):
   its function's report, since the catalogue entry it is given from
   exists only then.
 * **The give.** The domain library gives a PCIe function on a configured
-  row: the boot view's arm for `pci` selectors, which `TODO.md` asks for,
+  row: the boot view's arm for `pci` selectors, which `docs/track` asks for,
   takes the function's kind from the kinds table by its identity and
   position, and the give's body creates the register window over the BAR
   the catalogue entry records, the IRQ object, and the device's
@@ -4303,7 +4303,7 @@ The USB core, the class drivers, the xHCI driver, the PCIe enumerator and
 the BCM2711 bridge driver are the same code on Fiasco and on erXos's
 kernel; [The Phase 1 part](#the-phase-1-part) says what the backend and
 the manifest check add. Phase 1's residuals for USB and PCIe, each
-recorded here as the design's and in `TODO.md` when the code lands:
+recorded here as the design's and in `docs/track` when the code lands:
 
 * **Isolation between tasks rests on Fiasco and the root.** A task holds
   only the capabilities the root placed in it, at the rights its
@@ -5083,7 +5083,7 @@ USB domain, which it must report as running.
 
 ## Performance
 
-Unmeasured costs, each on [the watch list](todo-performance.md):
+Unmeasured costs, each on [the watch list](track/performance.dl):
 
 * the controller process as the one path for every transfer of its
   controller, and the TRB form's completion cost per event;
@@ -5095,7 +5095,7 @@ Unmeasured costs, each on [the watch list](todo-performance.md):
 
 ## Outside this design
 
-Each of these fails safe by being absent, and each becomes a `TODO.md`
+Each of these fails safe by being absent, and each becomes a `docs/track`
 item when the stack's code lands: consumer-page keys and digitizers in
 HID, keyboard LEDs, SuperSpeed hubs and the VL805's bulk-out burst quirk
 that comes with
@@ -5115,7 +5115,7 @@ full-speed hub on its port with `usb-kbd` and `usb-tablet` behind it at
 12 Mb/s (probe). On a real Pi 4 the DWC2 is on the USB-C power connector,
 disabled and in device mode by default (`usb-bus-on-raspberry-pi.adoc:36`).
 So DWC2 serves QEMU `raspi4b` alone and adds no board. It is planned
-work in `TODO.md`, later than every part of Track U
+work in `docs/track`, later than every part of Track U
 ([plan.md](plan.md#track-u-usb)).
 
 When it is built, `erx_dwc2` drives the controller in host mode by

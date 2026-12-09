@@ -1,0 +1,693 @@
+# Open work on the USB stack and its class drivers.
+
+item(id: :usb_command_abort_c_side, title: "USB, the command abort's C side", severity: :low) {
+  body(text: """
+    USB, the command abort's C side (`otp/erts/emulator/nifs/erxos/erx_device.c`,
+    `erx_device_trb_abort_command`): its `{error, einval}` stands for three causes (an idle call, a restart the
+    sequencer refuses, an unreadable `CRR`), and a device not xHCI answers `enotsup` where `post/4` answers
+    `einval`; `command_event`'s Command Ring Stopped branch mixes its seed macros into the real conditions.
+    The restart's register words are composed after `erx_trb_form_abort` has rewound the ledger, so a
+    composition that fails (unreachable while `xhci_registers` has checked the fields) breaks the form;
+    composing first would need the sequence before the form moves.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_aborted_stop_endpoint, title: "USB, an aborted Stop Endpoint", severity: :medium) {
+  body(text: """
+    USB, an aborted Stop Endpoint (`erlang/apps/erx_usb/src/erx_xhci_core.erl`, `activity/3`, `stopped/3`;
+    `otp/erts/emulator/nifs/erxos/erx_device_ledger.c`, a failed command's effects): the ledger keeps the endpoint
+    running after a stop answered Command Aborted or Command Ring Stopped, but a controller that did not
+    checkpoint the stop may have stopped it (xHCI 1.2, 4.6.1.2, p. 106). The teardown's second stop is then
+    answered with a context state error (unverified against 4.6.9), the core counts the queue quiet and the
+    ledger refuses Disable Slot, failing the controller. A bulk queue that halted under a second transfer while
+    the reset's stop was in flight takes the teardown's stop on a halted queue, refused the same way. Both
+    reset the controller where the design ends one slot; the explorer offers only success for a stop on a
+    stopping queue and one caller post per pipe, so it reaches neither. Fix in the ledger (a stop's context
+    state error, or the endpoint context's state, sets the queue stopped) or ask `queue_state` before the
+    teardown's stop; widen the model to match.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_command_abort_readability_reach, title: "USB, the command abort's readability and reach", severity: :low) {
+  body(text: """
+    USB, the command abort's readability and reach (`erx_xhci_core.erl`): `aborted` in the command tuple
+    restates `ring := {aborting, ...}`; "abort" names both the control request's and the command ring's;
+    `abandoned/4` takes any code on an aborted reset's Stop Endpoint where `commanded/4` fails on codes other
+    than success and a context state error; an aborted command of a hub's slot tears the hub down before its
+    children, which no trace covers; the process case waits out the real 5 s deadline.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_on_real_controllers_is_unconfirmed, title: "USB, `CRCR.CRR` on the real controllers is unconfirmed", severity: :low) {
+  body(text: """
+    USB, `CRCR.CRR` on the real controllers is unconfirmed (design-usb.md, "Aborting a command"): if
+    QEMU's xHCI or the VL805 does not keep `CRR` set while the ring runs, every abort breaks the form and
+    resets the controller, safe but no better than before. Probe both before the core relies on the abort.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_inquiry_peripheral_qualifier_001b, title: "USB, an INQUIRY's peripheral qualifier 001b", severity: :low) {
+  body(text: """
+    USB, an INQUIRY's peripheral qualifier 001b (`erx_usb_bot.erl`, `unit/2`): a unit whose qualifier says
+    capable but not connected now is refused for good as `{qualifier, 1}`. Decide from what readers report whether
+    001b is refused or polled.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_unit_media_counts, title: "USB, a unit's media counts", severity: :low) {
+  body(text: """
+    USB, a unit's media counts (`erx_usb_bot.erl`, the unit's `media` and `other_media`): design-usb.md's "A unit's
+    medium lines" keeps the count of a unit's later media, and of its media of another block length, in its record,
+    and the function's status shows them only in a crash report. Show them where the USB inspection record lands (the `usb` kind of `abi/inspection.txt` the design leaves open).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_inspection_device_segment_bound, title: "USB inspection, the device segment's bound", severity: :low) {
+  body(text: """
+    USB inspection, the device segment's bound (`tools/lib/erx/abi_inspection.rb` `DEVICE_NAME_MAX`): 255
+    is written by hand beside `abi/erx_abi.txt`'s `limit name_max`, and the fuzz targets and
+    `erx_schema_tests` copy it again. Derive it from the root limit (the inspection forms fixture's root
+    needs the limit too) and give the tests the generated bound.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_inspection_that_below_device_exists, title: "USB inspection, `erx_inspect_worker:role_child/2`: that `usb` below a device exists...", severity: :low) {
+  body(text: """
+    USB inspection, `erx_inspect_worker:role_child/2`: that `usb` below a device exists only for role
+    `usb` is one clause for one role word; a second role-named subtree would exist for every held device.
+    Make it hold by construction (a child that is a role word exists only for that role, or the schema
+    marks the role a child belongs to) when a second one is declared: design-live.md's `[devices, Name, line]`,
+    a line service's counters for a device of role `line`, is the next.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_inspection_docs_design_usb_md, title: "USB inspection, docs/design-usb.md \"The construction\"", severity: :low) {
+  body(text: """
+    USB inspection, docs/design-usb.md "The construction": "every kind, listing and literal of the
+    tree is `visible all`", while `abi/inspection.txt` marks only `[devices]` so; the deeper paths are
+    closed to scoped callers by `erx_inspector`'s `scoped_machine_path/1` allow-list. Mark them, or say so.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_pi_4_sandisk_cruzer_fit_after, title: "USB, the Pi 4's SanDisk Cruzer Fit after trouble", severity: :medium) {
+  body(text: """
+    USB, the Pi 4's SanDisk Cruzer Fit (0781:5571) after trouble: its port's reset is its only
+    recovery (`no_bot_reset`, design-usb.md, "Recovery") and every BOT function's restart path. A forced
+    `reset_port` end on a healthy stick brought it back as its next instance, writing rightly
+    (`~/erxos-history/pi-stick-restart-2026-11-28`); whether it comes back from a wedged write, where one
+    board run saw addressing fail with `{address, transaction_error}` and `medium none` until a reboot, is
+    unconfirmed. Plant a wedge on the board (a write cancelled mid data-out) and confirm the reattach.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_command_ring_that_does_not_stop, title: "USB, a command ring that does not stop", severity: :medium) {
+  body(text: """
+    USB, a command ring that does not stop: design-recovery.md's test table has the row "the fake
+    controller's command ring does not stop; the controller resets and the keyboard re-identifies in place,
+    keeping its number", with the seeded fault "restart the controller process instead", while design-usb.md
+    has no in-place controller reset: a ring that does not stop within 5 s of an abort ends the controller
+    process, the bus group restarts and each input number carries `release` (design-usb.md, "Failure
+    handling", the command-ring row). The code follows design-usb.md: `erx_xhci_core:command_expired/2`
+    fails the controller when `xhci_command_abort_deadline_ms` passes with the abort unfinished, or when a
+    teardown's command passes its deadline, and the controller process ends. Settle the row in
+    design-recovery.md against design-usb.md
+    (and its `controller_reset` rung, design-recovery.md's rung table, "every device that re-identifies in
+    place").
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_bot_replacement_case_decides_test, title: "USB, `test/erlang/erx_usb_bus_core_tests.erl`: the BOT replacement case decides the...", severity: :medium) {
+  body(text: """
+    USB, `test/erlang/erx_usb_bus_core_tests.erl`: the BOT replacement case decides the model's pipe
+    resets and its device's state from the core's own answer (a peek at the end's actions, a changed
+    reference), and the trace model's failed-end rule still expects pipe resets for every driver, so an
+    exploration that attached dev3 would refuse the core's port reset. Put the BOT rule in the model's
+    `follow({finish, _, _, failed}, _)` and have the device model see the port's reset itself.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_flush_sends_synchronize_cache_erlang, title: "USB, `erlang/apps/erx_usb/src/erx_usb_bot_core.erl`: a flush sends SYNCHRONIZE CACHE...", severity: :low) {
+  body(text: """
+    USB, `erlang/apps/erx_usb/src/erx_usb_bot_core.erl`: a flush sends SYNCHRONIZE CACHE even when nothing was
+    written since the last one (the raw window flushes before the first write of a boot); FreeBSD's da driver makes
+    such a flush a no-op (sys/cam/scsi/scsi_da.c:3478-3490 at 95719d8a, DA_FLAG_DIRTY). Skip it when the medium is clean.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_bus_core_exploration_at_4_0_0, title: "USB, the bus core's exploration at `{4, 0, 0}`", severity: :low) {
+  body(text: """
+    USB, the bus core's exploration at `{4, 0, 0}` (`test/erlang/erx_usb_bus_core_tests.erl`): it passes the
+    walk's 1 GB heap cap after about 325 s, so only its replug-during-reset path is checked, as a trace case. Run it
+    to completion on a larger host, or shrink its state, and add it to `?DEPTHS` if it fits.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_over_current_as_final_verdict, title: "USB, an over-current as a final verdict", severity: :low) {
+  body(text: """
+    USB, an over-current as a final verdict (`erlang/apps/erx_usb/src/erx_usb_bus_core.erl`, the verdicts of `give_up/5`):
+    design-usb.md names an over-current among the verdicts that keep a port `disabled` until its connection changes; the core
+    only counts and logs a port's over-current changes (`over_current/4`), so a port the hub cut for an over-current that ends
+    an enumeration is tried again at its paced attempts. Make a port whose status holds `over_current` a final verdict.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_loose_end_recovery_erlang_apps_erx, title: "USB, `erlang/apps/erx_usb/src/erx_usb_bot_core.erl`: a loose end of the recovery...", severity: :low) {
+  body(text: """
+    USB, `erlang/apps/erx_usb/src/erx_usb_bot_core.erl`: a loose end of the recovery ladder,
+    bounded and failing safe. A clear (`reset_pipe` after a failed data phase or CSW) that times out leaves its
+    reset running in the controller, so reset recovery's own `reset_pipe in` is answered `{error, resetting}`
+    and the function ends naming `reset_2` rather than the clear that timed out.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_bot_engine_explorer_delivers_test, title: "USB, `test/erlang/erx_usb_bot_core_tests.erl`: the BOT engine's explorer delivers...", severity: :medium) {
+  body(text: """
+    USB, `test/erlang/erx_usb_bot_core_tests.erl`: the BOT engine's explorer delivers every device
+    answer before the next deadline (at the model's time, or one millisecond before a tick), never at or past
+    it, so that every event decides the deadlines before anything else (`expire/2` ahead of `on/3`) rests on
+    two written traces alone; swapping the two in `step/3` passes the exploration. Offer each pending answer
+    also at the deadline, with the model taking a completion that arrives after its cancel as stale, and add
+    the swap as a seeded fault.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_medium_whose_function_ends_logs, title: "USB, `erlang/apps/erx_usb/src/erx_usb_bot.erl`: a medium whose function ends logs...", severity: :low) {
+  body(text: """
+    USB, `erlang/apps/erx_usb/src/erx_usb_bot.erl`: a medium whose function ends (a stick unplugged, a crash)
+    logs `ready` and never `ended`: the function logs only the ends it sees itself (its transport's and the
+    engine's `medium_ended`). Log it where the function ends, probably in the bus.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_usb_domain_figures, title: "USB, the USB domain's figures", severity: :medium) {
+  body(text: """
+    USB, the USB domain's figures (`config/manifest/qemu-virt-development.txt` and
+    `config/manifest/raspi4b-development.txt`, `limits usb`, `share usb`):
+    its memory, 32 MiB with outer 1 MiB, and its grant, 100 mcpu on CPU 0, are not measured. Measure the domain
+    with `Footprint` as the PCIe row was (its largest pool use at rest and with a keyboard typing, rounded up
+    with 2 MiB of headroom), and its CPU while a keyboard types, then set the row and move the totals it
+    counts (the system principal's memory, `root_memory`).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_review_open_points_on_input_tree, title: "USB, the review's open points on the input tree's hand-out", severity: :low) {
+  body(text: """
+    USB, the review's open points on the input tree's hand-out: the USB domain's `connections 2` has no
+    room for a display incarnation minted before the old connection is unmapped (design-system A3); the places'
+    host fixture finds the grants supervisor through the mint's links (`erx_usb_places_prop:mint_grants/1`)
+    rather than starting `erx_fs_grants` itself; the regression case
+    `the_mint_provides_before_the_report_and_the_controllers_start_after_test` has no seeded fault;
+    `Manifest::Edit.without_domain` would lower a limits record two peers share twice; `erx_fs_mint`'s
+    moduledoc lists its callers (and misses `login_keys`); and `erx_driver_ctl` and `erx_winfs` each repeat
+    `erx_fs_mint:mint_request/3`'s envelope check.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_input_tree_service_name, title: "USB, the input tree's service name", severity: :low) {
+  body(text: """
+    USB, the input tree's service name (`erx_usb_places_sup:start_mint/1`,
+    [design-usb.md](design-usb.md#hid-reaches-the-display)): every USB domain's mint names its service
+    `usb_input`, written at the mint's start, so a manifest with two USB domains that feed one display cannot
+    give each its own service row. Name the service from the manifest, as the display's own service name
+    reaches the display domain. A domain with two controllers is not affected: it runs one set of places and
+    one mint, and its controllers share the eight input numbers.
+    """).
+  see(target: "docs/design-usb.md#hid-reaches-the-display").
+  tag(name: :bug).
+}
+
+item(id: :usb_boot_mouse_transfer_length, title: "USB, the boot mouse's transfer length", severity: :medium) {
+  body(text: """
+    USB, the boot mouse's transfer length (`erx_hid_core:plan/2`, `erx_usb_hid`;
+    [design-usb.md](design-usb.md#from-reports-to-records)): in the boot protocol the transfer is the boot
+    layout's 3 bytes; a boot mouse that sends longer boot reports (unverified: whether HID 1.11, Appendix B.2,
+    lets bytes from 3 on be device-specific) babbles on the shorter transfer, halts its pipe and ends the
+    function. Check B.2 and, if so, size boot transfers to the endpoint's packet size, at most
+    `hid_input_report_max`.
+    """).
+  see(target: "docs/design-usb.md#from-reports-to-records").
+  tag(name: :bug).
+}
+
+item(id: :usb_hid_interface_whose_report, title: "USB, a HID interface whose report-descriptor read always times out", severity: :low) {
+  body(text: """
+    USB, a HID interface whose report-descriptor read always times out (`erx_usb_hid`,
+    `erx_usb_bus_core`): a timeout counts toward `usb_function_restarts_max`, so a non-boot interface that times
+    out every time is restarted to the limit and then the whole device is given up, a composite keyboard's
+    working interface with it. Fails safe (replugging recovers it). If it shows up, end such an interface
+    unusable once past the limit instead of detaching the device.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_controller_core_exploration, title: "USB, the controller core's exploration", severity: :medium) {
+  body(text: """
+    USB, the controller core's exploration (`test/erlang/erx_xhci_core_tests.erl`): at most one caller's post
+    per pipe, so a second bulk transfer left on a halted ring is never explored; the `stopped` answers of a restarted
+    ring always precede the command's completion, an order the design does not fix; answer contents are not checked
+    against what the model delivered; and bus commands never share the command queue with resets.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_controller_core_exploration_slot, title: "USB, the controller core's exploration of slot reuse", severity: :medium) {
+  body(text: """
+    USB, the controller core's exploration of slot reuse (`erx_xhci_core`, `test/erlang/erx_xhci_core_tests.erl`):
+    the pipe world explores one device and the address world one failed address, neither enabling a freed slot
+    again nor detaching the hub, so the interleavings where a slot's old answers meet its next device are covered
+    only by single traces (a reset step answered after the slot's reuse, a detached reference left bound). Add a
+    second device enabled at the freed slot with the same endpoint, and the hub's detach, as world events.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_no_exploration_detaches_translator, title: "USB, no exploration detaches a translator's hub", severity: :low) {
+  body(text: """
+    USB, no exploration detaches a translator's hub (`erx_xhci_core_tests`, `erx_usb_bus_core_tests`):
+    the xHCI pipe world detaches only the device, so a clear posted to a hub already detached (`{error, gone}`
+    from the reference lookup) and a hub's EP0 drained under a waiting clear are covered by no explored state;
+    and the bus-core exploration never sends `tt_clear_failed`, so its rule detaching the hub is checked by
+    single traces only. Add the hub's detach as an xHCI world event and the report as a bus-core event.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_bus_core_controller_core, title: "USB, the bus core and the controller core", severity: :medium) {
+  body(text: """
+    USB, the bus core and the controller core (`erx_usb_bus_core`, [design-usb.md](design-usb.md#ports-hubs-and-devices-the-bus-core)):
+    the code differs from the design in one place. A detach while Address Device is in flight releases the
+    address-zero turn, which the code derives from the port's state alone, before the controller answers the command,
+    so the next port's reset can start while the detached device's address is still being set; the design holds the
+    turn with the one Address Device sent and not yet answered, set only by the bus core's request-making function
+    and cleared only by its answer, which is never dropped as stale, and has the controller answer every Address
+    Device (`{error, gone}` when still unposted at the detach) with the failed address's Disable Slot being the
+    teardown's. Bring it to the design, with the seeded faults its Verification table names.
+    """).
+  see(target: "docs/design-usb.md#ports-hubs-and-devices-the-bus-core").
+  tag(name: :bug).
+}
+
+item(id: :usb_bus_core_re_read_after_clears, title: "USB, the bus core's re-read after clears", severity: :medium) {
+  body(text: """
+    USB, the bus core's re-read after clears (`erx_usb_bus_core`, [design-usb.md](design-usb.md#hubs)):
+    a read that saw changes queues its port again until a read sees none, and `handled` waits for an empty queue, so
+    on an external hub a port whose change bits set again faster than one clear and read (a device toggling its
+    pull-up) holds back the hub's next report while it lasts: a sibling port's unplug or plug goes unseen until it
+    stops, and the hub's EP0 carries reads and clears back to back. The root hub is not affected. Two ways out:
+    answer `handled` once every target the report named has been read once since it, re-reads going on in the queue;
+    or, as FreeBSD bounds it (`usb_hub.c:616-637`, one clear and one fresh read), leave the changes a re-read sees
+    latched at an external hub for its next report.
+    """).
+  see(target: "docs/design-usb.md#hubs").
+  tag(name: :bug).
+}
+
+item(id: :usb_bus_core_enumeration, title: "USB, the bus core's enumeration", severity: :medium) {
+  body(text: """
+    USB, the bus core's enumeration (`erx_usb_bus_core`, [design-usb.md](design-usb.md#ports-hubs-and-devices-the-bus-core)):
+    step 3, the language table and the manufacturer, product and serial strings, is not run, so a device's
+    inspection record has no strings, and a reattach ([Reattach](design-usb.md#reattach)) compares the speed and
+    the device and configuration descriptors but no serial: a stick of the same model answering a port reset
+    with another serial takes its functions' runs and counted ends over, though no medium (each is found
+    afresh). A failure there fails nothing, so adding it is a step between `device` and `config_head` with the
+    strings kept on the device and the serial added to `identified/3`'s parts.
+    """).
+  see(target: "docs/design-usb.md#ports-hubs-and-devices-the-bus-core").
+  see(target: "docs/design-usb.md#reattach").
+  tag(name: :bug).
+}
+
+item(id: :usb_bus_core_enumeration_tests, title: "USB, the bus core's enumeration tests", severity: :medium) {
+  body(text: """
+    USB, the bus core's enumeration tests (`test/erlang/erx_usb_bus_core_tests.erl`): no case reaches a
+    multi-TT hub (SET_INTERFACE's setup bytes, `multi_tt => true` in Configure Endpoint, `multi => true` in a
+    child's translator), a refused `bMaxPacketSize0`, a SuperSpeed hub-class device or a malformed descriptor
+    answer; add a multi-TT hub kind and targeted cases, with seeds for the EP0 bound loosened and SET_INTERFACE's
+    fields swapped. A full-speed hub gets hub fields and possibly the MTT flag, which FreeBSD
+    sets only at high speed (`controller/xhci.c:2662-2690`).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_bus_core_exploration_reduction, title: "USB, the bus core's exploration reduction", severity: :medium) {
+  body(text: """
+    USB, the bus core's exploration reduction (`test/erlang/erx_usb_bus_core_tests.erl`, `taken_alone/2`):
+    the answer choices/1 takes alone is chosen from the model's world, and its independence from every other choice is
+    argued from what `enumerated/6`, `configured/3` and `settle/3` do, not checked. A step that fails a device on a
+    well-formed answer (the refused `bMaxPacketSize0` or malformed-descriptor kinds above) or a deadline on a step after
+    the settle would break the argument silently. Check it instead: in `follow/2`, assert for every answer taken alone
+    that its actions are only the device's next request, its `start` or its new hub's `power_on`, with the deadline
+    unchanged and no detach.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_bus_core_seeded_depths, title: "USB, the bus core's seeded depths", severity: :medium) {
+  body(text: """
+    USB, the bus core's seeded depths (`test/host/erx_usb_bus_core_test.rb`): each exploration seed names a
+    depth that must lie within one of the test module's `?DEPTHS`, and nothing checks that; export the depths and have
+    the host test assert it, so dropping a depth from the module cannot leave a seed caught only by its own run.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_bus_core_exploration, title: "USB, the bus core's exploration", severity: :low) {
+  body(text: """
+    USB, the bus core's exploration (`test/erlang/erx_usb_bus_core_tests.erl`): the simulated bus never ends a
+    reset with the port disabled, never presents a low-speed device or a root port speed the controller cannot run,
+    so `{disabled, reset_disabled}` and `unsupported_speed` are reached by no case, and it checks no route or
+    translator parameter of Address Device. With one external hub it cannot reach a hub given up while a port below it holds the
+    turn and another hub could reset; `a_hub_given_up_keeps_its_childs_turn_test` covers that case alone.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_controller_whose_event_ring_never, title: "USB, a controller whose event ring never empties", severity: :low) {
+  body(text: """
+    USB, a controller whose event ring never empties (`erx_xhci_core`, drained/2; design-usb.md, "Events"):
+    its passes are paused and continued forever, so the process still serves its mailbox, but with no command in
+    flight and no error or halt in `USBSTS` nothing fails it, and no rung of design-recovery.md's ladder covers an
+    endless flood. Decide whether a flood past some rate is a fault that restarts the controller.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_core_nif_device_context_indexes, title: "USB, the core's and the NIF's device context indexes", severity: :low) {
+  body(text: """
+    USB, the core's and the NIF's device context indexes (`erx_xhci_core` dci/1, `erx_device_nif.c`
+    decode_endpoint): both follow 4.5.1 (p. 96) for every pipe a claim admits, but decode_endpoint also takes a
+    `control` endpoint, indexed 2n + 1, which the core would key 2n + direction. No claim makes one; dropping the
+    `control` type from decode_endpoint and design-usb.md's Configure Endpoint row removes the divergence.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_usb_3_root_port_after_disable, title: "USB, a USB 3 root port after a disable", severity: :low) {
+  body(text: """
+    USB, a USB 3 root port after a disable (`erx_xhci_core`, port_operation/2): writing PORTSC's PED to disable a
+    USB 3 port leaves it in the Disabled link state, which leaves only through a PLS write of RxDetect with LWS set
+    (xHCI 1.2, 5.4.8, p. 406); the core writes no PLS, so the port stays dead until the controller restarts. Nor does
+    the core issue a warm reset (WPR) for a port in SS.Inactive, so such a port also waits for a restart.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_trb_ring_form_design_text, title: "USB, the TRB ring form's design text", severity: :low) {
+  body(text: """
+    USB, the TRB ring form's design text (design-usb.md, "Two rules every ring keeps, on every controller"): it says a transfer that
+    continues past the link sets the link's chain bit, but each control stage is a TD of one TRB (xHCI 4.11.2.2), so no
+    TD of the form spans the link and the sequencer never sets it. design-device-dma.md's refusals list no answer for a command refused while another is
+    in flight or for want of a free block (`ERX_DEVICE_TRB_REFUSE_FULL`), nor for a post on a queue the command in
+    flight holds (`ERX_DEVICE_TRB_REFUSE_HALTED`).
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_bot_function_test_gaps, title: "USB, the BOT function's test gaps", severity: :medium) {
+  body(text: """
+    USB, the BOT function's test gaps (`erx_usb_bot`, [design-usb.md](design-usb.md#the-bot-engine)): `unit/2` has no host
+    test of its own, and the model stick covers no removable medium change, UNIT ATTENTION, READ CAPACITY(16), ILLEGAL REQUEST
+    readiness or READ(16).
+    """).
+  see(target: "docs/design-usb.md#the-bot-engine").
+  tag(name: :bug).
+}
+
+item(id: :usb_is_taken_at_top_not_when_start_erx, title: "USB, `erx_driver_hold:started/0` is taken at the top of `init/1`, not when the start...", severity: :low) {
+  body(text: """
+    USB, `erx_driver_hold:started/0` is taken at the top of `init/1`, not when the start returned as its doc and
+    `erx_net_driver`'s record comment say; the spacing still holds. Correct the wording.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_held_restart_not_yet_due_when, title: "USB, a held restart not yet due when a sibling resets the port", severity: :low) {
+  body(text: """
+    USB, a held restart not yet due when a sibling resets the port (`erx_usb_bus_core`, `next_run/2`, `take/7`):
+    a run held with `By = port` resets the port again when it falls due, ending the sibling's fresh instance uncounted.
+    After a reattach, turn a not-yet-due `{held, At, port, Name}` into a start.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_readability_share_name_erx_bus_core, title: "USB, `erx_usb_bus_core` readability: `claimed/1` and `claimed/3` share a name", severity: :low) {
+  body(text: """
+    USB, `erx_usb_bus_core` readability: `claimed/1` (a claim's verdict) and `claimed/3` (a claimed function's
+    lookup) share a name; `ended/6` tests a run's state inline instead of by a named predicate; `expire_port/4` on a
+    `{disabled, _, {retry, At}}` port recurses through a made-up `{settling, At}` instead of calling `attempt/4`.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_counts_controller_failing_at_every, title: "USB, `a_controller_failing_at_every_reset_is_restarted_once_per_hold_test` counts...", severity: :low) {
+  body(text: """
+    USB, `a_controller_failing_at_every_reset_is_restarted_once_per_hold_test` (`test/erlang/erx_usb_bus_tests.erl`)
+    counts starts over 6.5 holds of wall time (5 to 7 expected) and may flake on a loaded host.
+    """).
+  tag(name: :bug).
+}
+
+item(id: :usb_qemu_suite_controller_mid_typing, title: "USB, the QEMU suite's controller `reset` mid-typing", severity: :medium) {
+  body(text: """
+    USB, the QEMU suite's controller `reset` mid-typing (`tools/lib/erx/usb_boot.rb`;
+    [design-usb.md](design-usb.md#restarting-a-controller)): a `reset` written to the controller's `ctl` while a
+    key is held, its `release`, and the keyboard's return.
+    """).
+  see(target: "docs/design-usb.md#restarting-a-controller").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_mass_storage_quirks_table_cannot, title: "USB mass storage, quirks the table cannot hold", severity: :low) {
+  body(text: """
+    USB mass storage, quirks the table cannot hold ([design-usb.md](design-usb.md#device-quirks)): the
+    SCSI-layer quirk tables of FreeBSD (`scsi_da.c`), NetBSD and OpenBSD (`scsiconf.c`, OpenBSD's under a
+    four-clause license) name devices by INQUIRY strings, and among them are devices that stall on SYNCHRONIZE
+    CACHE rather than refuse it; erXos meets such a device as a readiness command that times out, and refuses
+    its mount. Bring a key and a consumer
+    only for a device met in testing that needs one. Likewise NetBSD's and OpenBSD's `umass_quirks.c` entries let
+    their driver take a named device's interface whatever its class; if one of those devices is met declaring a class other than 08h, a kind that lifts the class
+    check alone goes to `erx_usb_claim`.
+    """).
+  see(target: "docs/design-usb.md#device-quirks").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_dwc2_on_qemu_raspi4b, title: "USB, DWC2 on QEMU `raspi4b`", severity: :low) {
+  body(text: """
+    USB, DWC2 on QEMU `raspi4b` ([design-usb.md](design-usb.md#dwc2)): `erx_dwc2`, a
+    programmed-I/O host driver for the model's DWC2 beside `erx_xhci` under the same USB core, for low- and
+    full-speed devices with control, bulk and interrupt transfers. It serves QEMU `raspi4b` alone, since a real
+    Pi 4's DWC2 is the USB-C power connector's, so it comes after Track U's parts
+    ([plan.md](plan.md#track-u-usb)); its design keeps the three rules the USB design records.
+    """).
+  see(target: "docs/design-usb.md#dwc2").
+  see(target: "docs/plan.md#track-u-usb").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_on_raspberry_pi_4, title: "USB on the Raspberry Pi 4", severity: :medium) {
+  body(text: """
+    USB on the Raspberry Pi 4 (`config/manifest/raspi4b-development.txt`,
+    [design-usb.md](design-usb.md#who-holds-a-controller); [plan.md](plan.md#track-u-usb), part (c)): a USB keyboard
+    works on the board through the BCM2711 bridge driver, the VL805 and `erx_xhci`. Still open: the PCIe domain's
+    25 MiB is QEMU virt's measurement and the USB domain's 32 MiB and the media domain's 25 MiB and 50 mcpu are
+    measured nowhere, so measure all three on the board; a stick's FAT32 volume at `/media/disk0/s1` is written
+    and read back exact on the board but slowly, which [docs/track/storage.dl](docs/track/storage.dl) records; the raw stick
+    reads 64 KiB in 5.25 ms and 4 KiB in 1.57 ms (medians, with IMOD written), slow for a USB stick: each
+    Bulk-Only step after the CBW still takes about 0.4 ms, the driver's own round trip (interrupt, event, the next
+    post), and a transfer moves at most the 32 KiB bulk buffer, so look at both
+    (`~/erxos-history/pi-xhci-imod-2026-11-28`);
+    the VL805's line against the bridge's `interrupt-map` is not checked at boot (see "a closed place's line against
+    the tree" in [docs/track/liberx.dl](docs/track/liberx.dl)); the controller's level-line handling is host-tested
+    (`a_level_line_neither_storms_nor_loses_an_event_test`) and not yet seen under load on the board; the
+    stick's check (the `medium LUN L ready` line, which the board shows), and the board checklist of design-usb.md's
+    [QEMU suites](design-usb.md#qemu-suites) section, its non-coherent DMA steps among them, are still to be
+    added to the guide's Pi 4 checks ([raspberry-pi-4.md](docs/guide/raspberry-pi-4.md)).
+    """).
+  see(target: "docs/design-usb.md#who-holds-a-controller").
+  see(target: "docs/plan.md#track-u-usb").
+  see(target: "docs/track/storage.dl").
+  see(target: "docs/track/liberx.dl").
+  see(target: "docs/design-usb.md#qemu-suites").
+  see(target: "docs/guide/raspberry-pi-4.md").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_superspeed_hubs_bus_core_gives_up, title: "USB, SuperSpeed hubs: the bus core gives up a hub at SuperSpeed at its device...", severity: :low) {
+  body(text: """
+    USB, SuperSpeed hubs ([design-usb.md](design-usb.md#outside-this-design)): the bus core gives up a
+    hub at SuperSpeed at its device descriptor (`superspeed_hub`), and no device behind it runs at SuperSpeed. Driving one is a
+    design of its own, with the VL805's bulk-out burst quirk for mass storage behind such a hub that the design lists
+    beside it.
+    """).
+  see(target: "docs/design-usb.md#outside-this-design").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_qemu_suite_sector_cases, title: "USB, the `usb` QEMU suite's sector cases", severity: :medium) {
+  body(text: """
+    USB, the `usb` QEMU suite's sector cases (`tools/lib/erx/usb_boot.rb`;
+    [design-usb.md](design-usb.md#mass-storage-reaches-the-file-servers)): they read a medium's transport, since
+    nothing holds a drive's window before the media domain asks its grant for it (step 4 of the drives item in
+    [docs/track/storage.dl](docs/track/storage.dl)). Move them to the media domain's walk of the drive once it serves media,
+    and add a case that the medium is named `disk0`.
+    """).
+  see(target: "docs/design-usb.md#mass-storage-reaches-the-file-servers").
+  see(target: "docs/track/storage.dl").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_qemu_suite_controller_restart_two, title: "USB, the `usb` QEMU suite's controller restart and its two seeds. The case of a...", severity: :medium) {
+  body(text: """
+    USB, the `usb` QEMU suite's controller restart and its two seeds (`tools/lib/erx/usb_boot.rb`;
+    [design-usb.md](design-usb.md#qemu-suites)). The case of a `restart` written to the controller's `/dev` `ctl`
+    mid-typing has no file to write: erx_usb serves no controller tree, so nothing under `/dev` names the
+    controller, and the case waits on that tree. No section of design-usb.md defines it either (its only mention is
+    this suite case), so the tree, its `status` and its `ctl` with `restart`, wants a design section first: what
+    a `restart` ends, the controller's process and its devices' functions, and what a reader of `usb_input` sees
+    across it. The design's seeds, SET_CONFIGURATION skipped
+    (`erx_usb_bus_core`), which must fail the typing case, and the install's `INTE` write dropped (`erx_device.c`),
+    which must fail it from the first key, each need an image built from a seeded source, and nothing builds one:
+    ProductionImage packs the tree's own beams and ERTS, and the suites' only seeded builds are Fiasco's test
+    kernels (`Fiasco#build_test_kernel`), seeded device trees and seeded manifests. A seeded boot needs a build of the image from a
+    copy of the tree with one edit applied (a path, the text replaced and its replacement, as `MemdrawBuild::Seed`
+    states one), one per seed; the C seed rebuilds ERTS's device NIF too, so its boot costs a cross build.
+    """).
+  see(target: "docs/design-usb.md#qemu-suites").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_qemu_suite_devices_boot, title: "USB, the `usb` QEMU suite's devices boot", severity: :low) {
+  body(text: """
+    USB, the `usb` QEMU suite's devices boot (`tools/lib/erx/usb_boot.rb`,
+    [design-usb.md](design-usb.md#qemu-suites)): QMP's `input-send-event` without `device` sends a key to one
+    keyboard of several, which QEMU's documentation leaves unnamed, so the boot keeps one keyboard on the bus at each
+    key after the first and does not hold a key on one keyboard while another is plugged in, which wants a key
+    routed to a named keyboard (the keyboard's `display` property and the command's `device`, which take a display
+    device the suite's plan does not have); and no case plugs or unplugs a device during the stick's writes, nor
+    unplugs one device while a key is held on another.
+    """).
+  see(target: "docs/design-usb.md#qemu-suites").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_qemu_suite_guest_lines, title: "USB, the `usb` QEMU suite's guest lines", severity: :medium) {
+  body(text: """
+    USB, the `usb` QEMU suite's guest lines (`tools/lib/erx/usb_boot.rb`): the devices lines' readers of the
+    bus (`DV_DEVICES`'s DvChild and DvCore) copy enum_body's UbChild and UbCore, DvUntil and DvSeen are UbPoll's and
+    UbFpoll's poll loop written again, `DV_ARM` is a second tracer registered as `ub_tracer` beside follow_body's with
+    another protocol (`dv_get`, not `ub_get`), `TYPED` repeats `key_event`, and `QemuPlan` names a USB device both as a
+    `USB_DEVICES` string and as a `UsbDevice`. Emit each Erlang helper from one Ruby function, bound once at shell
+    level since the shell keeps bindings, keep one tracer, and give `UsbDevice` an optional port so it replaces the
+    strings. The line test parses each line alone; linting them in order with the shell's accumulated bindings
+    (`erl_lint:exprs/2`) would catch a binding one line leaves that a later one matches.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_kiosk_qemu_cells_display_tracers, title: "USB and the kiosk, the QEMU cells' display tracers", severity: :medium) {
+  body(text: """
+    USB and the kiosk, the QEMU cells' display tracers (`tools/lib/erx/usb_boot.rb`'s follow_body,
+    `tools/lib/erx/kiosk.rb`'s `KIOSK_ARM`): one tracer generator for the kiosk and usb cells. Both write by hand an
+    Erlang loop that keeps what a trace sees, answers when asked once a wanted record arrives or a deadline passes,
+    and differ only in what they trace, keep and wait for. follow_body's keeps the first 64 records, so a late one can
+    be dropped, and waits 5 s at a time with no overall deadline; the kiosk's keeps a bounded tail and one deadline.
+    One Ruby function emitting the loop from the trace pattern, the kept shape, the wanted record and the deadline
+    would serve both; it changes the usb suite's lines, so it lands with a run of that suite. The shared loop keeps
+    no key codes, only kinds and the verdict, as the kiosk's does (typed_body prints follow_body's raw
+    `{key,Dir,Code}` records into the host log), and caps its life from arming too, since before the ask the kiosk's
+    waits with no deadline when a failed first line means the ask never comes.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_inspection_declares_stack_kinds, title: "USB, inspection: `abi/inspection.txt` declares the stack's kinds below...", severity: :medium) {
+  body(text: """
+    USB, inspection ([design-usb.md](design-usb.md#inspection)): `abi/inspection.txt` declares the stack's
+    kinds below `[devices, C, usb]`, and `literals` of `[devices, C]` names `usb` from the device service's table,
+    but nothing collects them: `inspect` and `entries` of `[devices, C, usb]` and every path below it answer
+    `{error, unsupported}`. Write `erx_usb_inspect`, the
+    collector in the USB domain; route a path below a device to its holder's current incarnation in
+    `erx_inspect_worker`, with `{error, unavailable}` while no incarnation lives and `unknown` while it has no agent;
+    give the agent its device check; and keep a device's three strings and a port's last failure in the bus core, as "Facts kept for
+    inspection" says (a BOT function's breaks are kept already).
+    Without these paths a device that never enumerates leaves no trace: on the Raspberry Pi 4 a dead stick showed
+    only as silence after the PCIe lines and `medium none` at `/media/disk0/status`, which a stalled controller, a
+    lost grant or a regression would show the same way. The stack holds most of what the records show, each fact in
+    one process, and nothing reads it for inspection:
+
+    | Fact | Held by | Where |
+    | --- | --- | --- |
+    | every port's state, a `disabling` or `disabled` port's reason among them | the bus core | `port_state()`, `erx_usb_bus_core.erl`, exported by `ports/1` |
+    | every port's attempts in the window and over-current changes | the bus core | `port_history()`, exported by `histories/1` |
+    | every device's route, speed, slot, decoded device descriptor, functions and runs, each run's state, number and ends | the bus core | `device()` and `run()`, exported by `devices/1` |
+    | each living function instance's device reference, interface and run number | the bus process | `instance()` in `erx_usb_bus.erl` |
+    | each slot's device reference and address, and each pipe's state | the controller process | `slot_record()` and `pipe_record()`, `erx_xhci_core.erl` |
+    | a HID function's unmapped keys, short reports and reports of an unknown id | the HID function | `counts()`, `erx_hid_core.erl` |
+    | each unit's course, and the reason a unit is not served | the BOT function | `unit()`, `erx_usb_bot.erl`, set `{unserved, Reason}` |
+
+    `erx_usb_pipe` holds only its pipe's handle; the controller owns the
+    pipe's state. The bus core drops the address the controller assigns
+    and keeps no copy of it: the
+    controller's slot record is its one holder. The bus group's restart
+    count is OTP's supervisor's own and is not exported.
+
+    The bus core does not perform step 3 of the enumeration, so until it does every string reads `unknown`.
+    The runtime agent answers only `[domains, Self | _]`, its own processes' paths and, in a configured domain that
+    serves one, its served path ([design-live.md](design-live.md#the-runtime-agent)).
+    """).
+  see(target: "docs/design-usb.md#inspection").
+  see(target: "docs/design-live.md#the-runtime-agent").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_design_names_neither_second_argument, title: "USB, `docs/design-usb.md`: the design names neither `complete/2`'s second argument nor...", severity: :medium) {
+  body(text: """
+    USB, `docs/design-usb.md` ([The TRB ring form](design-usb.md#the-trb-ring-form)): the design names
+    neither `complete/2`'s second argument nor `negotiate/2`'s wanted value and answer for the TRB form. `erx_xhci`
+    assumes `complete(Dev, events)` and `negotiate(Dev, 0)` answering `{ok, _}`, all in its section "The device NIF's TRB
+    ring form"; state the NIF's shapes in the design and make that section match. Neither design document states
+    that a register array's `{Name, Index}` counts from 0, which `erx_xhci`'s register mapping assumes.
+    """).
+  see(target: "docs/design-usb.md#the-trb-ring-form").
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_case_that_runs_past_1_s_after_test, title: "USB, `test/erlang/erx_xhci_tests.erl`: a case that runs past 1 s after its...", severity: :low) {
+  body(text: """
+    USB, `test/erlang/erx_xhci_tests.erl`: a case that runs past 1 s after its controller's install meets the
+    core's status read of `USBSTS` where it expects another call; the cases finish in milliseconds, but a loaded host
+    could make one flake. A failed case also leaves its controller waiting on the stand-in.
+    """).
+  tag(name: :planned_feature).
+}
+
+item(id: :usb_key_codes_freebsd_maps_that_abi, title: "USB, `abi/formats/evdev.txt`: the key codes FreeBSD's `evdev_usb_scancodes` maps that...", severity: :low) {
+  body(text: """
+    USB, `abi/formats/evdev.txt` ([design-usb.md](design-usb.md#the-usage-table)): the key codes FreeBSD's
+    `evdev_usb_scancodes` maps that the file lacks (keypad keys, F13 to F24, `KEY_102ND`, `KEY_COMPOSE` and the others).
+    Add them, since the file holds every code erXos reads.
+    """).
+  see(target: "docs/design-usb.md#the-usage-table").
+  tag(name: :planned_feature).
+}

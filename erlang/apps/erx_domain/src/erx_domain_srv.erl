@@ -975,14 +975,14 @@ declared(Name, #{facet_names := Names}) ->
 
 %% The console stopgap's grant, whose pid is any process of this node, the system domain's;
 %% which process is the caller's to get right, so console could stand in front of
-%% any of the system domain's processes (the Phase 1 residual of TODO.md's facets item).
+%% any of the system domain's processes (the Phase 1 residual of docs/track's facets item).
 local({Pid, Limits}) ->
     node(Pid) =:= node() andalso {true, {Pid, Limits}}.
 
 %% The attenuating facet of a name of the table, which the service would mint in front
 %% of the starter's within the starter's grant record of that name's service
 %% (docs/design-domains.md, "Facets", Handing a facet on). The service does not make it
-%% (TODO.md's facets item), so a name of the table is refused, whatever the pid. Handing
+%% (docs/track's facets item), so a name of the table is refused, whatever the pid. Handing
 %% on the starter's own facet instead would pass it on unattenuated, and attenuation alone
 %% is not enough either: only the system domain holds a facet of driver control
 %% (docs/design-system.md, "The manifest", property 8), so the hand-on must also keep to
@@ -1136,7 +1136,7 @@ default_display(#{}) -> none.
 %% failed and is held the same way (docs/design-recovery.md, "A domain is paced too");
 %% a start refused once the domain was made ends that domain, whose end restarts it as
 %% any end does. A made domain whose stop the library refuses too stays, holding the
-%% name, so its row's held starts fail with name_taken (docs/todo-domains.md).
+%% name, so its row's held starts fail with name_taken (docs/track/domains.dl).
 start_configured(#{row := Row, name := Name, principal := Principal} = Entry, #{lib := Lib, boot_timeout := Timeout} = State) ->
     case erx_ident:new(Name) of
         {error, bad_identifier} ->
@@ -1558,7 +1558,7 @@ mint_tree(Id, DomainPid, Name, Limits, Grant, Exports) ->
 %% living process, or a grant whose limits fail that check, is left out and logged, so
 %% the domain finds the name absent,
 %% as it finds any service that is unavailable, until it restarts. Each facet ends with
-%% its process, and nothing grants a new one when the service restarts (TODO.md).
+%% its process, and nothing grants a new one when the service restarts (docs/track).
 served({configured, Row}, _Domain, #{served := Served}) ->
     served(Row, maps:get(Row, Served, []));
 served({session, _Template}, Domain, #{trees := Trees}) ->
@@ -1896,7 +1896,7 @@ wire({connection_down, Peer, Reason}) ->
 %% back the domain, keeping only the outer budget a survivor's connection still holds a
 %% child of. A refusal, which only a bug of the service or the library makes (a system
 %% connection whose disconnect was refused, say), leaves the record charged in the library,
-%% and is logged; the create of the domain is answered all the same (TODO.md).
+%% and is logged; the create of the domain is answered all the same (docs/track).
 retire(Lib, Id) ->
     case Lib:retire(Id) of
         ok ->
@@ -1965,7 +1965,7 @@ stop(Id, #{lib := Lib}) ->
 
 %% A domain's end: its system side's port ends before its connection's objects are
 %% destroyed and before its domain pid ends, so no driver callback touches them once they
-%% are gone (the unmap itself may still trail the port's end: TODO.md). Every peer that
+%% are gone (the unmap itself may still trail the port's end: docs/track). Every peer that
 %% knows of a connection with it is told connection_down with {domain_down, Id, Info};
 %% such a connection's objects go once the peer has answered. The domain is retired at
 %% once, before its restart, and only the outer budget such a connection's child is

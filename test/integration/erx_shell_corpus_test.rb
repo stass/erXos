@@ -37,7 +37,7 @@ class ErxShellCorpusTest < Minitest::Test
   DIFFERENCES = {
     # rc prints a function's body as its parser deparses it; the syntax
     # tree keeps no source text and the evaluator has no printer of trees
-    # (TODO.md), so whatis says it cannot show the body.
+    # (docs/track), so whatis says it cannot show the body.
     'whatis-function' => Run.new(stdout: "st not supported\n", stderr: "f: a function; its body is not shown\n",
                                  status: 'ok '),
     # An upstream bug: after a sequence of two or more commands rc's parser

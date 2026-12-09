@@ -108,7 +108,7 @@ module VtCorpus
      Case.new(name: 'insert-wide', bytes: "\u4e2d\e[D\e[D\e[@")]
   end
 
-  # The details the tables leave open (TODO.md, erx_vt).
+  # The details the tables leave open (docs/track, erx_vt).
   def choice_cases
     [Case.new(name: 'choice-can-in-osc', bytes: "\e]2;ti\x18A"), Case.new(name: 'choice-sub-in-csi', bytes: "\e[3\x1aA"),
      Case.new(name: 'choice-del-in-osc', bytes: "\e]8;;\x7f\e\\A"), Case.new(name: 'choice-del-in-csi', bytes: "\e[1\x7fCA"),

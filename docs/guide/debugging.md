@@ -201,7 +201,7 @@ published image.
   which you can add flags yourself.
 * **A native debugger, core files and a remote Erlang debugger.** They
   are planned for 0.2, to be designed together with LVGL-in-app
-  ([the item](../todo-apps.md#planned-features)).
+  ([the item](../track/apps.dl)).
   [design-programs.md](../design-programs.md) says erXos writes no core
   file, which that design has to settle.
 * **JTAG.** The Pi 4's JTAG pins appear in

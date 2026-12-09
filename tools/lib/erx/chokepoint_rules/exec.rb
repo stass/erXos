@@ -38,7 +38,7 @@ module Erx
         #
         # liberx's one function that maps an executable file's code into a
         # program. Only the loader program erx_exec is to call it
-        # (docs/todo-shell.md); its sites are the loader's own module and its
+        # (docs/track/shell.dl); its sites are the loader's own module and its
         # host driver, which runs it over memory calls of its own.
         Chokepoints::Forbidden.new(
           name: 'exec-code-map',

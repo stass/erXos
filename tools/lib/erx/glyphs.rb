@@ -186,7 +186,7 @@ module Erx
     # the fetched FreeType pin when it is missing or stale (Raster.ensure,
     # under its own lock), then write, under the output's lock (FileLock), so
     # two writers take turns. A make that reads OUTPUT runs after the lock is
-    # released; a writer that changes OUTPUT meanwhile is TODO.md's residual.
+    # released; a writer that changes OUTPUT meanwhile is docs/track's residual.
     # Returns write's Written.
     def ensure(root:, runner:)
       OutputDirectory.prepare(root: root, path: File.join(root, File.dirname(OUTPUT)))

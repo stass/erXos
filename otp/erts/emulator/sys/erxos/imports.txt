@@ -91,7 +91,7 @@ close fclose fdopen fileno open read write
 
 # What ERTS keeps of a Unix process: the node id's pid, _exit after a dump, the
 # terminal's select in sys_get_key, and ethread's signal masks. Each is answered
-# as ENOSYS tracing shows it (TODO.md).
+# as ENOSYS tracing shows it (docs/track).
 [stock_process]
 _exit getpid pthread_kill pthread_sigmask select sigwait
 

@@ -1085,7 +1085,7 @@ early, after a start that fails before that step, as one whose record
 `program/1` refuses or whose open fails, and after a failed reset) a
 controller that sends against a deasserted RTS raises line 153, which
 the host link shares, with no driver to clear it; that window is a
-residual of [todo-bluetooth.md](todo-bluetooth.md) (`erx_pl011`'s start
+residual of [docs/track/bluetooth.dl](track/bluetooth.dl) (`erx_pl011`'s start
 effects).
 
 **A reset that fails.** A driver that does not start at step 2 or 5,
@@ -2617,7 +2617,7 @@ a passkey shows the digits of a parsed line and never the line. The
 `abi/formats/bluetooth.txt`, beside `bt_handler_timeout_ms`. That the
 end of a handler in another domain reaches the registry within 5 s is
 unverified, as the monitor's firing itself is
-([todo-bluetooth.md](todo-bluetooth.md)); the Bluetooth suite's restart
+([docs/track/bluetooth.dl](track/bluetooth.dl)); the Bluetooth suite's restart
 and removal cases settle it.
 
 ### Links: the fixed channels
@@ -4645,7 +4645,7 @@ of these ([Board probes](#board-probes)).
 ## Performance
 
 Nothing here is on a fast path. What may matter, and is on the watch
-list ([todo-performance.md](todo-performance.md)):
+list ([docs/track/performance.dl](track/performance.dl)):
 
 * the patch download at 115200 baud on the Pi 4: `BCM4345C0.hcd`
   puts 64,129 bytes on the line, its 323 records with their indicators

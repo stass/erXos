@@ -455,7 +455,7 @@ system domain takes out of a process:
 
 The supervisor's report of a child's exit quotes the child's raw reason,
 a gap of the system domain's reports that
-[todo-inspection.md](todo-inspection.md) records as a security residual,
+[docs/track/inspection.dl](track/inspection.dl) records as a security residual,
 with its fix: the supervisor passing the reason through the child's
 `format_status/1`. `erx_login`'s core refuses with closed reasons
 (`error/1` of an atom), so its own decisions put no request in a reason,
@@ -750,7 +750,7 @@ then finds no start table.
    opens nothing in the vault and uses the principal's keys while another
    session holds them open ([design-ssh.md](design-ssh.md#logging-in)).
    A per-session unlock would be a field of the owner's login and a vault
-   record; it is an item of [todo-session.md](todo-session.md).
+   record; it is an item of [docs/track/session.dl](track/session.dl).
 4. **Monitors across domains.** The domain service monitors an owner in a
    front end's domain, and the login service monitors the same process
    for its cookie and login. Package 1 confirms on QEMU that such a monitor takes its

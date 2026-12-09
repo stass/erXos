@@ -605,7 +605,7 @@ that reads before that date to it.
   offset, and a holder of `sample` by steering its samples onto it,
   which an attacker on the network cannot, since `W` depends on the
   client's own counter readings. Telling the start's one write from
-  any other by the page's sequence closes it (`TODO.md`).
+  any other by the page's sequence closes it (`docs/track`).
 * **Approximate is cold.** A sample meets an approximate clock as it
   meets one the boot left alone: the first steps whatever its distance,
   since a build may be months older than the real date. A set by hand
@@ -677,7 +677,7 @@ starts at the host's time; the Raspberry Pi 4 has none of its own.
   `set` clock, so `ntpd` steps it only while it is within the
   [Steps](#steps) table's 1000 s and refuses a larger error `panic`;
   a reading more than 1000 s wrong stays until root's `date` sets the
-  clock ([TODO.md](../TODO.md)).
+  clock ([docs/track](track)).
 * **Deterministic mode** starts the PL031 at 2026-01-01
   ([design-fiasco.md](design-fiasco.md#deterministic-mode)), before any
   build's floor, so the reading is refused and the clock keeps the
@@ -686,7 +686,7 @@ starts at the host's time; the Raspberry Pi 4 has none of its own.
   `rtc` unit, no record and no keeper, and keeps the approximate start;
   the DS3231 module's `/dev/rtc` is the same keeper's other source
   ([design-header-io.md](design-header-io.md#devrtc)), which
-  [TODO.md](../TODO.md) holds. On erXos's kernel, which reads the PL031
+  [docs/track](track) holds. On erXos's kernel, which reads the PL031
   itself at boot ([design-kernel.md](design-kernel.md), "Time"), the
   page arrives `boot`, so a keeper's reading is refused `boot` and
   changes nothing; where the kernel's reading falls before the floor,
@@ -754,7 +754,7 @@ deadline, and for the run, the addresses still usable:
   after it. The session's resolver (`inet:getaddrs/3`) answers no TTL,
   so the doubled interval, at least 128 s, stands in for the shortest
   TTL of the last answers; a resolver call that answers TTLs is in
-  `TODO.md`. The run keeps one interval, which moves with the address in
+  `docs/track`. The run keeps one interval, which moves with the address in
   use, and the burst's 2 s spacing runs from the end of one exchange to
   the start of the next. The client remembers the last 64 addresses it
   polled, so a pool that rotates its addresses cannot grow its state.
@@ -913,7 +913,7 @@ session template's own environment sets `ERX_START_FLAGS`, which is the
 same variable ntpd reads, so moving the value to the row changes the
 manifest and nothing in ntpd; that stand-in, and the boot view's refusal
 of a template that sets the variable, which it postpones, are recorded
-in `TODO.md`.
+in `docs/track`.
 
 ## What /proc shows
 
@@ -1402,7 +1402,7 @@ ntpdate: the boot-time path is ntpd's first sample
   ([On Fiasco](#on-fiasco)).
 * **The server decides the time, and so does anyone on its path.** This
   is the residual, recorded in [design.md](design.md#residual-risks) and
-  `TODO.md`. SNTP without authentication cannot tell a forged reply from
+  `docs/track`. SNTP without authentication cannot tell a forged reply from
   a real one when the forger sees the request, and a client that uses one
   server passes on whatever that server says (RFC 8633 section 3.2). So a
   hostile server, or an attacker on the path to it, sets the clock to any
@@ -1680,7 +1680,7 @@ These were open and are settled as stated here:
    to whatever its server says. A forged or wrong reply to `ntpctl step
    server` can move the clock below the floor and, since the boot is then no longer cold,
    hold it against ntpd for the rest of the boot; that wider residual is
-   published ([Security](#security); `TODO.md`), and root's `date`
+   published ([Security](#security); `docs/track`), and root's `date`
    corrects it.
 8. **One command for network time, its source chosen by its
    arguments.** Root's manual fixes are `date` and `ntpctl step`. Named
@@ -1729,7 +1729,7 @@ These were open and are settled as stated here:
    the start, as development builds and 0.1 do; keep it and have
    validation refuse TLS while `state` is `approximate`, so a release
    needs `ntpd` or a real-time clock for HTTPS; or drop it. It is the
-   release's decision, recorded in `TODO.md`.
+   release's decision, recorded in `docs/track`.
 ## References
 
 * erXos's designs, linked where used: design-kernel.md ("Time"),

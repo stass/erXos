@@ -1221,7 +1221,7 @@ module Erx
     # a job with no tty, its output and error output apart (docs/design-ssh.md,
     # "Stages"). ssh replaces this process, so the terminal is the guest's, and a
     # job's output and error output are this process's. `tools/erx boot` forwards no
-    # port to the guest (docs/todo-session.md, "SSH from tools/erx boot").
+    # port to the guest (docs/track/session.dl, "SSH from tools/erx boot").
     def self.ssh(input_arguments)
       arguments = input_arguments.dup
       port = DevKey::PORT

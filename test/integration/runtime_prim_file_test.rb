@@ -143,7 +143,7 @@ class RuntimePrimFileTest < Minitest::Test
 
   # /tmp against stock OTP in a fresh host directory (design-tmp.md, Verification, "Against
   # stock OTP"): every step agrees but those named here, each as [stock, release], a
-  # difference the design states (Differences from stock OTP) or one TODO.md records.
+  # difference the design states (Differences from stock OTP) or one docs/track records.
   # None is named: macOS answers these paths as FreeBSD does.
   TMP_DIFFERENCES = {}.freeze
 

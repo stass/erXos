@@ -1197,7 +1197,7 @@ connection and the models are a few hundred lines of the client's own.
 ## Performance
 
 Numbers to measure, on the
-[watch list](todo-performance.md):
+[watch list](track/performance.dl):
 
 * `erx_ui_model:delta/2` and `erx_ui_schema` for a 1,000-node tree, and
   a tree's first attachment over several 64 KiB updates on the UART;

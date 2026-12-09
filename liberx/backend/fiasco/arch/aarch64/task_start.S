@@ -27,7 +27,7 @@ _start:
 	b	erx_fiasco_thread_trampoline
 	.size	_start, . - _start
 
-	/* A musl program's main runs here, and its frames are not small. No guard page: see TODO.md. */
+	/* A musl program's main runs here, and its frames are not small. No guard page: see docs/track. */
 	.bss
 	.balign	16
 	.space	262144

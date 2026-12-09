@@ -322,7 +322,7 @@ versions() ->
 
 %% A session identifier: rand's generator under the seed it takes from the
 %% time and the node, which the design accepts only in trusted development
-%% modes (docs/design-live.md, "Sessions"). TODO.md has drawing it from
+%% modes (docs/design-live.md, "Sessions"). docs/track has drawing it from
 %% erx_bytes:entropy/1 instead.
 entropy() ->
     rand:bytes(16).

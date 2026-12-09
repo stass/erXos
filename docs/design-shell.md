@@ -2444,7 +2444,7 @@ which three rules give:
   handler answers the shell once its program has taken the signal, and
   the shell sends `current` only after every answer; that handshake is
   open work, and with it the handler and the stream relay open for
-  reading ([TODO.md](../TODO.md)).
+  reading ([docs/track](track)).
 
 The window that remains is UNIX's. A reader whose read the relay
 answered before a signal was made may be ended by that signal before it

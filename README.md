@@ -514,7 +514,7 @@ Eshell V17.1.1 (type help(). for help)
   media domain gives a stick the drive `disk0` too and shows its partition
   table in `/media/disk0/status`, and mounts a stick's FAT32 volume, on
   which a file load writes and reads back exact, though slowly
-  ([todo-storage.md](docs/todo-storage.md)).
+  ([docs/track/storage.dl](docs/track/storage.dl)).
 
 **Networking**
 
@@ -758,7 +758,7 @@ for what counts as evidence.
   the development host, and the results are compared case by case. Every
   difference must be listed with its cause in a table of known differences:
   a difference the design states, a case that cannot run yet, a bug
-  `TODO.md` names, or an upstream bug. Any other difference, or a listed
+  `docs/track` names, or an upstream bug. Any other difference, or a listed
   one that no longer occurs, fails the gate. The same gate runs musl's
   `libc-test` against erXos's C library.
 * **Weak memory under herd7** (`make check-litmus`). herd7 simulates how a
@@ -788,7 +788,7 @@ for what counts as evidence.
   must make its harness fail.
 * **Fuzzing** (`make check-fuzz`). The rule is that every parser of
   untrusted input gets a fuzz target when it lands; the known gaps are in
-  `TODO.md`. The host fuzz targets include the boot image and its
+  `docs/track`. The host fuzz targets include the boot image and its
   manifests, executable headers, the funnel's term decoder, the 9P codec
   and the shell's parser.
 * **Sanitizers** (`make check-sanitizers`). Host tests of the C code run

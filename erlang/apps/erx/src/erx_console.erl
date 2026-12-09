@@ -27,7 +27,7 @@
 %% every shell on the line and every session's console facet; the restarted console
 %% writes the slogan and starts its driver and a new `user`, holds the line as at boot and
 %% logs the line's principal in itself, since boot step 4's login was its predecessor's.
-%% The sessions its predecessor knew run on, unreachable from the line (TODO.md).
+%% The sessions its predecessor knew run on, unreachable from the line (docs/track).
 %%
 %% A shell typed at the shell takes the input on a group of its own (run_shell/1), as
 %% user_drv's `s` and `c` start a shell and connect to it, and gives it back to the group

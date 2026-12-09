@@ -721,7 +721,7 @@ already show.
   The charge, the in-flight limit and the share are the target design,
   runtime and manifest code that is the same in both phases. On
   Fiasco the facet behaviour checks the limit in flight but admits by
-  no measured share (`TODO.md`, the facets item), so the one request in
+  no measured share (`docs/track`, the facets item), so the one request in
   flight holds there and the share does not: a PCIe domain that asks
   without pause keeps the worker and a system CPU busy, the sensor
   readings and the line's power cycles still each waiting behind at most
@@ -959,7 +959,7 @@ CPU of the system group spent for as long as the answer takes. A
 request's latency is unmeasured: no source read gives it, and FreeBSD's
 10 s wait (`bcm2835_mbox.c:244-247`) bounds it only loosely.
 `poll_duration` reports it on every board, and the watch list carries
-the measurement ([todo-performance.md](todo-performance.md)). If a poll
+the measurement ([docs/track/performance.dl](track/performance.dl)). If a poll
 turns out to cost too much, the fixes are a longer period, or one buffer
 of several tags per poll, which the interface allows (wiki, lines 22-34)
 at the cost of a multi-tag layout in the core. A third is a kernel call

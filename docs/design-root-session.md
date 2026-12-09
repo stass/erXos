@@ -42,7 +42,7 @@ What the tree does, read from the code and the design documents:
   keeps the line when root's session cannot start
   (`erx_console.erl:102-104`). A person who types at the boot prompt
   before root's session is up types into the system domain
-  ([todo-build.md](todo-build.md), the G3 benchmark item, records a
+  ([docs/track/build.dl](track/build.dl), the G3 benchmark item, records a
   harness caught by this), and the QEMU suites take the system shell on
   purpose, by its boot prompt and by the menu
   (`tools/lib/erx/apps.rb:270-291`).
@@ -562,7 +562,7 @@ the QEMU harness's change for the console's boot order (**Verification**).
   again as soon as each answer comes spends the domain service's time
   one request after another, as any request on its system lane can; the
   domain service's admission by a domain's share of time is the residual
-  [todo-domains.md](todo-domains.md) records for facets.
+  [docs/track/domains.dl](track/domains.dl) records for facets.
 * **What a target is exposed to.** The connected domain's frames, under
   the target's own funnel limits (D12), and spawns, which run the
   holder's chosen code with the target's authority. That is what the

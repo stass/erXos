@@ -10,7 +10,7 @@
  * is the root's defect and ends the machine. Every one charges the root's own
  * factory, from which every task is made, so a refusal is not yet any one
  * domain's: one domain spending kernel memory refuses the others' steps too,
- * until each domain has a factory of its own (docs/todo-fiasco.md).
+ * until each domain has a factory of its own (docs/track/fiasco.dl).
  *
  * The refusals, read in the kernel (fiasco/kernel/src):
  *  - A map or a placement goes through the one generic map, whose refusal for a

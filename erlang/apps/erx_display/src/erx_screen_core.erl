@@ -61,7 +61,7 @@ O(L^2 log L), and comparing two tilings walks both band lists together, in
 time linear in their runs. L counts the windows of every grant on the
 display and their decorations, so no one client's quota bounds it, and the
 work runs in `erx_screen`, not in a client's window processes
-(docs/design-display.md, G3; TODO.md records the residual).
+(docs/design-display.md, G3; docs/track records the residual).
 
 Input is checked whole before anything is decided: a malformed layout or
 rectangle, a coordinate outside draw(3)'s 32 bits, or more than 16 dirty

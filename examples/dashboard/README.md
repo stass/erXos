@@ -252,7 +252,7 @@ per change of a quote's state, as `quotes: btc fresh 64,412.50
 kraken_btc`; the cell passes when sol shows `quotes: sol no_data --
 too_big` for the fixture's first, oversized body, every quote then
 reaches `fresh`, and each history is logged (the fixture answers no
-history request: `TODO.md`). *Seeded fault:* a trust
+history request: `docs/track`). *Seeded fault:* a trust
 store with another root than the fixture's makes every quote `no_data --
 certificate`.
 

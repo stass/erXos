@@ -129,7 +129,7 @@ _Static_assert(ERX_PROGRAM_INSTALLS <= ERX_PROGRAM_CAP_LIMIT, "the install fits 
 /*
  * The session's pool for programs, which a spec's cap must not exceed. The Fiasco backend keeps
  * budgets as records and reports no budget's cap, so the session has no pool to read yet;
- * until it does, the carve of the program's budget is the only bound (TODO.md).
+ * until it does, the carve of the program's budget is the only bound (docs/track).
  */
 #define PROGRAM_POOL		UINT64_MAX
 

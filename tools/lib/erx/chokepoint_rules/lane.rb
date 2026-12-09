@@ -51,7 +51,7 @@ module Erx
         # OTP and musl. It cannot see untyped pointer arithmetic on a side's
         # address (the reader record's side pointers, or the mapping that
         # produced them), nor a name a macro pastes together
-        # (erx_lane_ ## hdr): those residuals are in TODO.md, for the
+        # (erx_lane_ ## hdr): those residuals are in docs/track, for the
         # syntax-tree leg and for the reader owning the mapping. A pipe's
         # lane is the lane layout and carries no frames (D3), so the pipe's
         # files may name its ring header and record, and nothing else of it.

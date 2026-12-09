@@ -111,7 +111,7 @@ The first case cannot run in a test domain, because it starts a second
 Erlang node. The second is a difference the design states: erXos's
 ERTS has no poll set.
 Every row names one of four causes: a difference a design document
-states, a case that cannot run, a bug that `TODO.md` names, or a bug
+states, a case that cannot run, a bug that `docs/track` names, or a bug
 in stock OTP.
 
 The comparison fails on any difference no row explains. It also fails
@@ -305,7 +305,7 @@ funnel, the 9P codec, the shell's parser, device rings, packets and
 file system images all have one
 ([design.md, Testing and the oracle](../design.md#testing-and-the-oracle)).
 The tree holds over a hundred targets, in `tools/fuzz/` and as
-`test/erlang/*_fuzz.erl`, and `TODO.md` lists the parsers still
+`test/erlang/*_fuzz.erl`, and `docs/track` lists the parsers still
 without one.
 
 > **Background: coverage-guided fuzzing.** Random bytes rarely get

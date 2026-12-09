@@ -14,9 +14,9 @@ A handler lives through four phases:
   the starter's namespace (resolve_image/3) before the holder entry or
   any descriptor is reserved, so a refusal has nothing to undo, though
   the command server has already given the program its id and job row
-  (TODO.md). A file it resolves is refused
+  (docs/track). A file it resolves is refused
   `enotsup`, since the filler that opens it, the code object and the loader
-  `erx_exec` are not built (TODO.md). A release image, `bin/NAME`, starts
+  `erx_exec` are not built (docs/track). A release image, `bin/NAME`, starts
   reserving at once.
 * **reserving**, steps 5 and 6: the program's holder entry, then each
   descriptor the starter named, one at a time in the order given (a
@@ -176,7 +176,7 @@ install the driver refuses drops the hand-off not yet installed and tells
 the pipe server that both ends are closed, so their objects close and the
 quota is free again; the copies of an end installed before the refusal,
 which the program is never told of, stay in its table until it ends
-(TODO.md). The reply is the pipe server's `enfile` (its quota, a count
+(docs/track). The reply is the pipe server's `enfile` (its quota, a count
 limit) or `eio` (a refusal no budget or limit explains) as given, and
 `enomem` for every other refusal: a full capability table refuses the
 driver's pass, which stops the program, so `emfile` comes only from
@@ -556,7 +556,7 @@ resolve_image(<<"/", _/binary>> = Path, Table, #{walk := Walk, info := Info}) ->
 
 %% No symbolic link is followed beneath a mount, the last name's included, so a
 %% package's link such as bin/x -> /bin/sh never starts a program outside the
-%% package (TODO.md). The resolution follows every link it meets, so each one
+%% package (docs/track). The resolution follows every link it meets, so each one
 %% reaches this callback and is refused here alone.
 unfollowed(_Entry, _Names) -> {error, eacces}.
 
@@ -592,7 +592,7 @@ image_at({top, _Entry}, _Walk, _Info) ->
 %% be read gives that error, as access(2) does.
 %% It reads the entry, so it holds only where an entry's rights never exceed its
 %% grant's; an rx mount of erx_ns does not yet make that so, and design-files.md
-%% (F6) asks for the grant's rx as well (TODO.md, "files, the app mount's rights").
+%% (F6) asks for the grant's rx as well (docs/track, "files, the app mount's rights").
 image_check(#{rights := Rights} = Entry, Names, Info) ->
     case Info(Entry, Names) of
         #file_info{mode = Mode} ->
@@ -1348,7 +1348,7 @@ spawn_asked(#core{children = Children, opens = Opens} = C, Slot, Path, #{fds := 
 %% name instead, for an open the requester does not hold, and for a dup of
 %% none, which names no end or open; the grammar refuses a dup of a dup. A
 %% socketpair's ends are enotsup: the child's start carries one hand-off per
-%% descriptor (docs/todo-session.md, "a spawn's socketpairs").
+%% descriptor (docs/track/session.dl, "a spawn's socketpairs").
 spawn_fds(Fds, Opens) ->
     Named = [Named || {_, {Kind, _} = Named} <- Fds, Kind =:= pipe orelse Kind =:= open],
     Shared = length(lists:usort(Named)) =/= length(Named),
@@ -1376,7 +1376,7 @@ names_something({_, null}) -> false.
 
 %% What the spawn's path names: a program of the boot image is reserved, step
 %% 5; an Erlang command is enoexec, since a program starts none; an executable
-%% file is enotsup until the filler reads it (TODO.md); a refusal is the
+%% file is enotsup until the filler reads it (docs/track); a refusal is the
 %% resolution's own.
 spawn_resolved(#core{spawning = {Slot, Start}} = C, Slot, {program, Name}) ->
     {C#core{spawning = {Slot, Start, <<"bin/", Name/binary>>}}, [reserve_child]};

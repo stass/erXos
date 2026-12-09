@@ -857,7 +857,7 @@ report) and interrupt delivery, so it lands with before and after
 numbers from `tools/erx bench boot`, `tools/erx bench blk` and
 `tools/erx bench irq`, on HVF, each stating its host, QEMU version and
 compiler. Two costs go on
-[docs/todo-performance.md](todo-performance.md): the ISR read per
+[docs/track/performance.dl](track/performance.dl): the ISR read per
 delivery, settled by `bench irq` and the network driver's packet rate
 with a second MSI-X entry for the configuration; and the boot's wait on
 the PCIe report, settled by `bench boot`.

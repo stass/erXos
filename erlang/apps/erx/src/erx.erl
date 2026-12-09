@@ -142,7 +142,7 @@ whose `D` equals the owner of a name the receiver holds came from the domain
 that name claims, so a reply sent to a forged name reaches no process of a third
 domain. Only the creation is compared, though: a name that carries the sender's id
 under a third domain's node name puts such a reply on that domain's connection,
-whose funnel drops it (TODO.md, security residuals).
+whose funnel drops it (docs/track, security residuals).
 """.
 -spec owner(pid() | reference() | port()) -> non_neg_integer().
 owner(Name) ->

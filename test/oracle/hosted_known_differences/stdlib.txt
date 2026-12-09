@@ -3,8 +3,8 @@
 # on erXos's hosted runtime or in a QEMU guest differs from stock OTP
 # 29.1.2's. Each row names one of four causes: a difference a design
 # document states, a case that cannot run there (`cannot run:`), a bug
-# that TODO.md names (`bug (TODO.md):`), or a bug in stock OTP that
-# TODO.md records (`upstream bug (TODO.md):`). Any other
+# that docs/track names (`bug (docs/track):`), or a bug in stock OTP that
+# docs/track records (`upstream bug (docs/track):`). Any other
 # difference fails the comparison, and so does a row that then accounts
 # for no difference, or whose cases show another status on erXos.
 #
@@ -160,9 +160,9 @@ peer_SUITE          tcp         attached                             user_skip c
 peer_SUITE          tcp         attached_cntrl_channel_handler_crash user_skip cannot run: the case needs run_erl or ssh, port programs the release does not ship
 
 # The oracle's priv_dir on erXos is under /tmp, not below the case's
-# current directory on /ct-logs as stock's is (TODO.md, the /ct-logs
+# current directory on /ct-logs as stock's is (docs/track, the /ct-logs
 # residual), and borderline names its priv_dir relative to that directory.
-tar_SUITE           -           borderline                           failed    harness bug (TODO.md): priv_dir is not below the current directory, so make_dir of the relative name answers enoent
+tar_SUITE           -           borderline                           failed    harness bug (docs/track): priv_dir is not below the current directory, so make_dir of the relative name answers enoent
 
 # The hosted runtime opens no ports, and ets_SUITE takes hd(erlang:ports()).
 ets_SUITE           -           t_match_spec_run                     failed    cannot run: make_port takes hd(erlang:ports()), and the hosted runtime opens no ports
@@ -191,13 +191,13 @@ zip_SUITE           -           init_per_suite                       failed    c
 
 # Upstream bug: y2k_SUITE's tz_next_date returns its argument when local
 # time is UTC, as erXos's is; stock fails the same way under TZ=UTC.
-y2k_SUITE           -           date_1999_02_28                      failed    upstream bug (TODO.md): tz_next_date returns its argument when local time is UTC, as it is on erXos
-y2k_SUITE           -           date_1999_09_09                      failed    upstream bug (TODO.md): tz_next_date returns its argument when local time is UTC, as it is on erXos
-y2k_SUITE           -           date_2000_01_01                      failed    upstream bug (TODO.md): tz_next_date returns its argument when local time is UTC, as it is on erXos
-y2k_SUITE           -           date_2000_02_29                      failed    upstream bug (TODO.md): tz_next_date returns its argument when local time is UTC, as it is on erXos
-y2k_SUITE           -           date_2001_01_01                      failed    upstream bug (TODO.md): tz_next_date returns its argument when local time is UTC, as it is on erXos
-y2k_SUITE           -           date_2001_02_29                      failed    upstream bug (TODO.md): tz_next_date returns its argument when local time is UTC, as it is on erXos
-y2k_SUITE           -           date_2004_02_29                      failed    upstream bug (TODO.md): tz_next_date returns its argument when local time is UTC, as it is on erXos
+y2k_SUITE           -           date_1999_02_28                      failed    upstream bug (docs/track): tz_next_date returns its argument when local time is UTC, as it is on erXos
+y2k_SUITE           -           date_1999_09_09                      failed    upstream bug (docs/track): tz_next_date returns its argument when local time is UTC, as it is on erXos
+y2k_SUITE           -           date_2000_01_01                      failed    upstream bug (docs/track): tz_next_date returns its argument when local time is UTC, as it is on erXos
+y2k_SUITE           -           date_2000_02_29                      failed    upstream bug (docs/track): tz_next_date returns its argument when local time is UTC, as it is on erXos
+y2k_SUITE           -           date_2001_01_01                      failed    upstream bug (docs/track): tz_next_date returns its argument when local time is UTC, as it is on erXos
+y2k_SUITE           -           date_2001_02_29                      failed    upstream bug (docs/track): tz_next_date returns its argument when local time is UTC, as it is on erXos
+y2k_SUITE           -           date_2004_02_29                      failed    upstream bug (docs/track): tz_next_date returns its argument when local time is UTC, as it is on erXos
 
 # q() ends the Erlang shell, not the runtime, so it is a shell-local
 # command (docs/design-shell.md, "Compatibility and migration"); the case
@@ -206,17 +206,17 @@ y2k_SUITE           -           date_2004_02_29                      failed    u
 shell_SUITE         restricted  start_restricted_from_shell          failed    q() is a shell-local command that ends the Erlang shell, not the runtime (design-shell.md, "Compatibility and migration")
 
 # Bugs until explained: differences not yet traced to a cause, each
-# listed in TODO.md's stdlib oracle item.
-edlin_expand_SUITE  -           filename_completion                  failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-edlin_expand_SUITE  -           function_parameter_completion        failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-escript_SUITE       -           archive_script                       failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-escript_SUITE       -           archive_script_file_access           failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-file_sorter_SUITE   -           misc                                 failed    bug (TODO.md): file:read with an absurd size answers eof, not einval
-filename_SUITE      -           absname                              failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-filename_SUITE      -           absname_bin                          failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-filename_SUITE      -           t_basedir_xdg                        failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-qlc_SUITE           evaluation  evaluator                            failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-rand_SUITE          -           doctests                             failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-shell_SUITE         -           otp_5435                             failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-shell_SUITE         records     records                              failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
-stdlib_SUITE        -           app_test                             failed    bug (TODO.md): unexplained; listed in the stdlib oracle item
+# listed in docs/track's stdlib oracle item.
+edlin_expand_SUITE  -           filename_completion                  failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+edlin_expand_SUITE  -           function_parameter_completion        failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+escript_SUITE       -           archive_script                       failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+escript_SUITE       -           archive_script_file_access           failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+file_sorter_SUITE   -           misc                                 failed    bug (docs/track): file:read with an absurd size answers eof, not einval
+filename_SUITE      -           absname                              failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+filename_SUITE      -           absname_bin                          failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+filename_SUITE      -           t_basedir_xdg                        failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+qlc_SUITE           evaluation  evaluator                            failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+rand_SUITE          -           doctests                             failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+shell_SUITE         -           otp_5435                             failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+shell_SUITE         records     records                              failed    bug (docs/track): unexplained; listed in the stdlib oracle item
+stdlib_SUITE        -           app_test                             failed    bug (docs/track): unexplained; listed in the stdlib oracle item

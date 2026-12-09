@@ -26,7 +26,7 @@ module Erx
   # the kernel log, then the lines erx_bench_hist:run/1 answers at the storage domain's
   # node (one CLOCK line, then the BENCH lines BenchMeasurement.boot judges), each
   # between naming lines, and resets. Nothing is typed. On QEMU's virt, which boots a
-  # release medium and has no test medium yet (TODO.md), the harness still types: at the
+  # release medium and has no test medium yet (docs/track), the harness still types: at the
   # system's command shell it asks the kernel log for the driver's start line, then at
   # the system's Erlang shell it loads the two guests into the storage domain by erpc and
   # runs them there.

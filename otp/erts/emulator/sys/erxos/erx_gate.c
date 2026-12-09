@@ -29,7 +29,7 @@
  * deposit and the trigger that follows, so once erx_gate_worker_unregister has taken it
  * and freed the sink, no trigger of the sink's object is still to come and its port may
  * close the object. On Fiasco a trigger is a request to the system domain's service,
- * which a scheduler taking the lock meanwhile waits behind (docs/todo-performance.md); no
+ * which a scheduler taking the lock meanwhile waits behind (docs/track/performance.dl); no
  * other lock is taken under gate_lock.
  */
 static erts_mtx_t gate_lock;

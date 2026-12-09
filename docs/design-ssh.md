@@ -289,7 +289,7 @@ and `tools/lib/erx/bench_g5.rb:82`) pack their medium from
 `site_manifest_source`, the browser demo's manifest, so they carry no
 SSH domain; the QEMU test of a downloadable medium
 ([Verification](#verification)) needs one packed as the published medium,
-an item in `TODO.md`.
+an item in `docs/track`.
 
 `erx_ssh` starts the daemon with `ssh:daemon/3` on a socket listening
 through the grant, as `gen_tcp` does in every domain
@@ -351,7 +351,7 @@ refuses the seed
 neither records nor reports the seed a key was made on, so a later
 boot's banner says nothing about an existing key, and a banner that
 names its sources does not certify that they gave strong entropy. It is
-a residual recorded in `TODO.md`.
+a residual recorded in `docs/track`.
 
 ### Logging in
 
@@ -407,7 +407,7 @@ machine's host key. Each requirement follows:
   the facet's cookies, 128 bits from the kernel's generator, do not repeat
   while that generator is well seeded; on a short seed, as on a boot
   whose banner says `quality: low` ([Host keys](#host-keys)), they are as
-  guessable as the seed, a residual recorded in `TODO.md`.
+  guessable as the seed, a residual recorded in `docs/track`.
 * **Binding to this machine.** An exchange whose host key is another
   host's answers `no_match`, so a signature made for any other server,
   whoever chose its cookie, opens nothing here.
@@ -616,7 +616,7 @@ holding one of the medium's keys connects to it. It compares no host key until t
 vault holds it: before then the SSH domain holds the key's file, so the
 comparison would add nothing against a compromised SSH domain. That gap
 and the host key's file are a development-build residual recorded in
-`TODO.md`. The interface has no passphrase operation before the vault,
+`docs/track`. The interface has no passphrase operation before the vault,
 since no passphrase exists.
 
 ### Login keys on the medium
@@ -1036,7 +1036,7 @@ started ends, as the web's do.
 | `auth-agent-req@openssh.com`, `x11-req` | refused | |
 | `signal`, `break` | ignored | the tty's `Ctrl-C` is the interrupt |
 
-Forwarding is a planned feature, recorded in `TODO.md`; its design runs
+Forwarding is a planned feature, recorded in `docs/track`; its design runs
 it in the session, as SFTP runs below, so it uses the session's own
 `net` grant, never the SSH domain's.
 
@@ -1146,7 +1146,7 @@ closes, which the log record of each connection shows.
 | logins in progress (`parallel_login`) | true: one process per connection | a stalled connection holds its own slot, never the acceptor | the SSH domain |
 | login grace (`negotiation_timeout`) | 120 s, FreeBSD's `LoginGraceTime` | how long an unauthenticated connection holds a slot | the SSH domain |
 | version line (`hello_timeout`) | 30 s | idle connections before the version line | the SSH domain |
-| authentication attempts per connection (`max_auth_tries`) | 6, FreeBSD's `MaxAuthTries`, counted as FreeBSD counts them ([Context](#context)) but for two cases recorded in `TODO.md`: an unoffered method as the first request goes free, and a change of user name between requests is not refused | guesses per connection | the SSH domain |
+| authentication attempts per connection (`max_auth_tries`) | 6, FreeBSD's `MaxAuthTries`, counted as FreeBSD counts them ([Context](#context)) but for two cases recorded in `docs/track`: an unoffered method as the first request goes free, and a change of user name between requests is not refused | guesses per connection | the SSH domain |
 | outstanding cookies and logins | one row per live connection process, its cookie for at most 120 s, dropped when its process exits; past the grant's `logins`, 128, `cookie` answers `unavailable` | the login facet's memory | the system domain, bounded by the grant |
 | failed logins across connections | none per name, so no peer locks root out but under the `tpm` backend, whose lockout all names share; the vault's one network derivation at a time, and its 5 failures in 60 s per terminal | guessing across connections | the vault, on its own grant |
 | channels per connection (`max_channels`) | 10, FreeBSD's `MaxSessions` | ttys and jobs per connection | the session, for each tty or job |
@@ -1166,7 +1166,7 @@ session per login the harnesses hold at once. FreeBSD's random early drop of
 unauthenticated connections (`MaxStartups`) has no OTP counterpart: a
 flood of unauthenticated connections fills the 64 slots until their
 grace ends, refusing others; it fails safe and is recorded as a
-residual in `TODO.md`. A flood of short connections takes no waiting
+residual in `docs/track`. A flood of short connections takes no waiting
 login's cookie, since each cookie ends with its connection.
 
 ### Logging
@@ -1488,7 +1488,7 @@ session writes, and a subsystem other than `sftp` is
   its keys are as sound as that storage domain: that domain serves `system` to
   every domain, so a flaw in it that a client's requests could steer
   would be a way to root's login. Development builds run trusted code
-  only; the dependency is a security residual in `TODO.md`.
+  only; the dependency is a security residual in `docs/track`.
 * **Downgrade.** The lists are fixed and no SHA-1 signature, CBC cipher or
   finite-field group is offered. The strict key exchange holds for every
   client that offers it; a client that does not is exposed to the prefix
@@ -1664,7 +1664,7 @@ boots the card and logs in.
   them, after which the reader would refuse the file a user copied. A
   host writing beside the record can tear the record, a card pulled
   mid-copy among the ways, and the card is then written again: a residual
-  in `TODO.md`.
+  in `docs/track`.
 * **A copy in root's home**, `/root/.ssh/authorized_keys`, FreeBSD's
   place, which the first boot imports from the medium and every login
   reads from then on, as Raspberry Pi OS imports its first-boot files
@@ -1691,7 +1691,7 @@ boots the card and logs in.
 * **Ed25519-only login keys**, for S3: RSA and ECDSA users use the
   passphrase method or make an Ed25519 key. FIDO keys
   (`sk-ssh-ed25519@openssh.com`) are not accepted, a planned feature in
-  `TODO.md`.
+  `docs/track`.
 * **Passphrases over SSH** are on once the vault checks passphrases, as
   FreeBSD's keyboard-interactive is, under the vault's network limit; a
   manifest argument turns the method off. Before the vault the daemon
@@ -1705,14 +1705,14 @@ boots the card and logs in.
 * **Typed-ahead input is lost past the tty's bound**, as at the console;
   a paste larger than the bound into a program that is not reading loses
   bytes. An acknowledgement of input in the console interface would carry
-  the SSH window to the tty; recorded in `TODO.md`.
+  the SSH window to the tty; recorded in `docs/track`.
 * **OTP sets a channel's window and packet from the socket**, whatever
   receive buffer the system reports and at most 64 KiB
   ([Context](#context)), with no option for
   [Limits and who pays](#limits-and-who-pays)' 64 KiB and 32 KiB, so the
   SSH domain needs an edit to OTP's ssh, a daemon option for the
   window and packet a channel offers, before its worst case is the
-  40 MiB that table counts; the item is in `TODO.md`.
+  40 MiB that table counts; the item is in `docs/track`.
 * **A job's printers are bounded per process, not per channel.** While
   the client takes no output, the job's group holds one output request
   and each printing process at most one more in the group's mailbox,
@@ -1745,7 +1745,7 @@ boots the card and logs in.
   by the process the message is sent to.
 * **Session creation per login** costs a domain's start; the latency of
   an SSH login is on the watch list
-  ([todo-performance.md](todo-performance.md)),
+  ([docs/track/performance.dl](track/performance.dl)),
   settled by `tools/erx bench ssh-login`.
 
 ## Sources

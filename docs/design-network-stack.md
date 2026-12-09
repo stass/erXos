@@ -2155,7 +2155,7 @@ addresses in ARP requests or solicitations therefore pushes out
 nothing. One that sends packets drawing a reply (an echo request, a
 segment to a closed port) still makes this host resolve each
 spoofed source, and those resolutions do make room, a residual
-`TODO.md` records. Both tables
+`docs/track` records. Both tables
 are one module, `erx_lltable`, as FreeBSD's `lltable` serves both: a
 keyed map ordered by deadline, whose `publish` and `unpublish` actions
 for the transmit path follow from each change of an entry, so neither
@@ -2604,7 +2604,7 @@ no start waits on a device exists to prevent
 ([design-startup.md](design-startup.md#starts-and-devices)). The device's
 reads belong in the driver's first step after its start, with the link's
 facts reaching the interface and `erx_dhcp4` as events
-([todo-drivers.md](todo-drivers.md)).
+([docs/track/drivers.dl](track/drivers.dl)).
 
 **Receiving.** The driver cuts each `{frames, Frames}` event into batches
 within the merge's limit, `erx_bytes:tcp_merge_limit/0`: a batch ends at
@@ -2949,7 +2949,7 @@ of at most 65,535 bytes or one frame of at most 9,014 and one sync, a
 flush at one sync. A sync never blocks, so a dirty scheduler would buy
 nothing. Nothing spins on the ring, which would hold a core and which
 netmap cannot use, since `tail` moves only at a sync
-([todo-performance.md](todo-performance.md) weighs latency at low rates).
+([docs/track/performance.dl](track/performance.dl) weighs latency at low rates).
 
 **What the shared memory may hold.** The mapping is shared with the
 kernel and with any process that registers a port in the same region; a
@@ -3073,7 +3073,7 @@ so this transport alone is not expected to raise TCP throughput much.
 * Frames past the receive credit are copied before the driver drops them
   as `no_room`; leaving them in the ring would need the receive credit's
   state across the transport's callbacks, a change that waits for the
-  flood numbers ([todo-performance.md](todo-performance.md)).
+  flood numbers ([docs/track/performance.dl](track/performance.dl)).
 
 **Open decision.** *A second jail on the switch,* for the
 FreeBSD-to-FreeBSD baseline. It changes the test host's setup, which puts
@@ -4149,7 +4149,7 @@ report CPU per byte at the default and at `+S 4:4`. ERTS's undocumented
 run-queue binding (the `scheduler` option of `spawn_opt` and
 `process_flag/2`, parsed in `erl_process.c` and `bif.c`) could keep a
 driver and its interface on one scheduler, a suspected saving on the
-watch list ([todo-performance.md](todo-performance.md)).
+watch list ([docs/track/performance.dl](track/performance.dl)).
 
 **The hop that stays.** A received segment still passes the driver and
 the interface: one hop per batch for bulk, one message, about a
@@ -4262,7 +4262,7 @@ would do across `bridge0` and an `epair` was not checked.
 * **A residual of Phase 1.** On Fiasco the virtio driver and the stack
   run in the system domain (plan.md's 1b-G), so a memory error in the
   merge's C is a fault of the system domain and resets the machine.
-  Development builds run trusted code only; the residual is in `TODO.md`
+  Development builds run trusted code only; the residual is in `docs/track`
   until the network domain holds its device.
 
 ### Fast-path concurrency and failure
@@ -4436,7 +4436,7 @@ takes the host measurements over tap (`--only` picks workloads).
 
 Each part lands with the host numbers before and after it, and with the
 HVF numbers when it changes erXos's code; the order of the parts is in
-`TODO.md`. One step per mailbox is judged by the connection's time per
+`docs/track`. One step per mailbox is judged by the connection's time per
 segment, ACKs per received segment and receive throughput; the lean step
 by calls, heap words and time per segment for a run of one and the
 request-reply rate; the tap transport by CPU per GiB and the driver's
@@ -5256,7 +5256,7 @@ a larger binary (by `binary:referenced_byte_size/1`) is copied with
 copied at most once. A stalled lane then keeps exactly what the queue
 bound counts, whatever the callers sent and however each send ended. The
 copy costs one pass over a send cut from larger binaries; the watch list
-holds its cost to a bulk send ([todo-performance.md](todo-performance.md)).
+holds its cost to a bulk send ([docs/track/performance.dl](track/performance.dl)).
 
 **Opening.** Opening is the one exchange outside the socket protocol. The
 opener, the process that calls `gen_tcp:connect`, `gen_tcp:listen` or
@@ -5298,7 +5298,7 @@ later would be held outside the credit that bounds every push. So:
 
 The first contact costs a connection's first send one lane round trip
 after the open returns; the watch list holds that wait
-([todo-performance.md](todo-performance.md)).
+([docs/track/performance.dl](track/performance.dl)).
 
 **States.** `opening` until it holds its socket (above), or until its
 opener stops it on a refused open; `open` for a
@@ -5661,7 +5661,7 @@ costs four local messages and one lane crossing each way; a passive
 crossing. A refused send costs one `nosuspend` attempt and one
 notification. The local hop is measured within one domain
 ([Alternatives considered](#alternatives-considered)); across domains the
-watch list holds the measurement ([todo-performance.md](todo-performance.md)).
+watch list holds the measurement ([docs/track/performance.dl](track/performance.dl)).
 
 **What it needs from the runtime.** Pid exports: the socket's pid
 reaches the socket process in the grant's reply, exported with `send` by
@@ -5768,7 +5768,7 @@ binaries, as it refuses one past the credit: the socket is aborted. A
 connection holds no byte beyond its send buffer's size, so its
 reservation at the grant covers everything its socket process can send
 it. A datagram socket's send is a lane round trip per datagram, which the
-watch list holds ([todo-performance.md](todo-performance.md)).
+watch list holds ([docs/track/performance.dl](track/performance.dl)).
 
 #### Requests in flight
 
@@ -6024,7 +6024,7 @@ sets `-erx queue_quota`, and which domains do is an open decision
 ([Open decisions](#open-decisions), 1). Without a quota the funnel
 delivers every authorised frame whatever its target already holds, so a
 flood that outruns a socket process grows its queue with nothing to stop
-it but the client domain's budget, the funnel's gap that `TODO.md`
+it but the client domain's budget, the funnel's gap that `docs/track`
 records.
 
 **Answers from the grant.** The grant's reply to a call reaches its
@@ -6118,7 +6118,7 @@ Each of these is a known gap, with the reason it stays:
   count of the entries each grant's packets started, with a cap past
   which its hand-overs are dropped as lost frames, would bound it; FreeBSD
   has no such bound, and the cost is a grant tag on every hand-over and
-  entry. `TODO.md` records it.
+  entry. `docs/track` records it.
 * **Stranded credit.** A sender killed between reserving credit and
   sending strands at most one hand-over's units on the receiver's counter
   until the receiver restarts ([Credited queues](#credited-queues)). For
@@ -6135,7 +6135,7 @@ Each of these is a known gap, with the reason it stays:
   transmit credit as clients' data does, so senders that keep it full
   delay resolution and handshakes until it drains. FreeBSD's send queue
   has no reserved share either; a small share of the transmit credit for
-  the interface's own frames would bound it, and `TODO.md` records it.
+  the interface's own frames would bound it, and `docs/track` records it.
 * **A network domain decides whether an open succeeds and when.** The
   `link` right a socket process exports is held by the network domain,
   not by one process of it, so any of its processes may link to a socket
@@ -6380,7 +6380,7 @@ CPU, a 224 MiB machine (raw logs and the script in erxos-history,
 `network-domain-tcp-2026-11-11`).
 
 Costs this design leaves unmeasured are on the performance watch list,
-[todo-performance.md](todo-performance.md).
+[docs/track/performance.dl](track/performance.dl).
 
 ## Verification
 
@@ -6506,7 +6506,7 @@ throughout is the plain checksum, `erx_inet_sum` in C and
   (`netstat -s -p tcp`) and the stack's `bad_sum` unchanged. *Seeded
   fault:* a `post_frame/5` that stores the sum uncomplemented.
 
-Three measurements are on the [watch list](todo-performance.md): the
+Three measurements are on the [watch list](track/performance.dl): the
 bulk transfer's stage breakdown under HVF, the FreeBSD run over tap and
 netmap, and the copy core against a copy followed by a separate sum.
 
@@ -7035,7 +7035,7 @@ send's reply and the socket process's schedule gone from rr-64's trace,
 one message a transaction fewer than master, CPU per transaction lower
 beyond the rounds' spread, and bulk within noise, reproducing within the
 spread the figures of the throwaway change whose record
-[todo-performance.md](todo-performance.md) cites. On the test host every socket
+[docs/track/performance.dl](track/performance.dl) cites. On the test host every socket
 is in one domain, so the outlet sends plainly and refuses nothing. On QEMU under HVF with
 the owner in a test domain, rr-64 and a 64 MiB bulk send are recorded
 against master with the lane crossings per transaction (two) and the
@@ -7472,7 +7472,7 @@ These are settled; two questions remain open
     shows the owner's side of a socket among the larger costs of a
     transaction, beside the lane crossings and the connection's own
     steps; the watch list holds that measurement
-    ([todo-performance.md](todo-performance.md)).
+    ([docs/track/performance.dl](track/performance.dl)).
 18. **The socket process sends through a refusing send, not past the
     busy limit.** It sends to its socket only with `erlang:send/3` and
     `[nosuspend, notify]`, through `erx_sock_out`; a refused message stays

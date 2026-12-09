@@ -988,7 +988,7 @@ at `/svc` reads with the same code, and the inspect query decoder.
     the record at `/dev/NAME/status` and dropping `/proc/devices` is a
     design of its own, since `/dev` is also a program's export and a
     window's tree; it is recorded in
-    [todo-drivers.md](todo-drivers.md).
+    [docs/track/drivers.dl](track/drivers.dl).
 
 ## References
 

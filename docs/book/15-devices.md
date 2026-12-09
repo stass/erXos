@@ -765,7 +765,7 @@ A USB domain that drives no controller, because it was given none or
 has not yet started it, answers the write `enxio`, as for a device no
 domain drives. This is **Built**, except the climb of a start that
 fails to the domain's restart: such a start leaves the group down
-([todo-drivers.md](../todo-drivers.md), the driver-start item).
+([docs/track/drivers.dl](../track/drivers.dl), the driver-start item).
 
 ## 15.8 The Raspberry Pi 4's small devices
 

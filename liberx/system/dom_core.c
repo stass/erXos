@@ -658,7 +658,7 @@ dom_spec_request(const erx_dom_view_t *view,
  * supervised: a
  * supervised domain's code server waits for its start load
  * (docs/design-live.md, "The code server"), and nothing sends start loads
- * until erx_code's targets are built (docs/todo-domains.md, "code service,
+ * until erx_code's targets are built (docs/track/domains.dl, "code service,
  * start loads to supervised domains"). Leaving it clear fails safe: the code server starts the domain at once on its release, and nothing
  * is sent a start load it would wait for.
  */

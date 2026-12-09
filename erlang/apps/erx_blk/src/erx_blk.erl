@@ -17,7 +17,7 @@
 %% Each call answers with one closed set of errors: bad_count for bytes that are not whole
 %% sectors or a count above max_sectors, and out_of_range for sectors past the capacity,
 %% both before the controller is touched; erofs, the write path's refusal on a trial boot
-%% (U4), which erx_blk_write does not apply yet (TODO.md); busy when the device process's
+%% (U4), which erx_blk_write does not apply yet (docs/track); busy when the device process's
 %% backlog is full; no_device when no device process runs; no_flush for a flush of a
 %% medium that cannot flush, which only erx_blk_usb answers; and {device, Detail} for a
 %% request the controller or the medium failed. Detail is built from fixed atoms and

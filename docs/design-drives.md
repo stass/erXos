@@ -1192,7 +1192,7 @@ and never read as something else:
 
 Decompression is not part of this design: LZ4, and LZMA, DEFLATE and
 Zstandard, the other algorithms EROFS defines, are a later item in
-[todo-storage.md](todo-storage.md). LZ4 is also the decompressor the
+[docs/track/storage.dl](track/storage.dl). LZ4 is also the decompressor the
 storage design names for the slots' system images should the media
 lack room ([design-storage.md](design-storage.md#data-model)), so one
 primitive would serve both; on a drive it would parse a stranger's
@@ -1704,7 +1704,7 @@ A drive's `status` and `ctl` lie beside its volumes, under `/media`,
 while every other service's control tree is at `/svc/NAME`
 ([design-app-trees.md](design-app-trees.md)). Moving the two files to
 `/svc/media`, so that `/media` holds mounted volumes alone, as
-`hier(7)` describes it, is a design of its own (`TODO.md`, "A drive's
+`hier(7)` describes it, is a design of its own (`docs/track`, "A drive's
 `status` and `ctl` at `/svc/media`"): a grant names one tree root, so
 one `media` grant cannot appear as files under `/media` and as control
 under `/svc` without a rule that selects which part of the tree each
@@ -2781,7 +2781,7 @@ open:
   every file walked while it draws them may hold many more (unverified:
   no such client is designed). Recommendation: keep 2 MiB and the
   shares until the media domain's own memory is measured, which
-  [todo-storage.md](todo-storage.md) already asks for to choose
+  [docs/track/storage.dl](track/storage.dl) already asks for to choose
   `media_volume_bytes`; if a workload meets `enfile`, raise
   `media_volume_bytes`, which raises every share in proportion, rather
   than take room from the batch, which only commits more often for it.
