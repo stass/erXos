@@ -1,4 +1,6 @@
 // Workarounds for horrible build environment idiosyncrasies.
+//
+// Modified by erXos: a build for erXos (-D__erxos__) takes the Linux case below.
 
 // Instead of polluting the code with strange #ifdefs to work around bugs
 // in specific compiler, library, or OS versions, localize all that here
@@ -10,6 +12,15 @@
 
 #if defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
 #define __IsBSD__
+#endif
+
+// erXos: erXos's C library is musl, whose interface is the one this file
+// and portability.c reach in their Linux case (<sys/statfs.h>, <sys/xattr.h>, the
+// mount list), so a build for erXos (-D__erxos__) takes that case. erXos's errno
+// names follow FreeBSD's, whose ENOATTR is Linux's ENODATA, a missing attribute.
+#if defined(__erxos__) && !defined(__linux__)
+#define __linux__ 1
+#define ENODATA ENOATTR
 #endif
 
 #ifdef __APPLE__

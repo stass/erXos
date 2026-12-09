@@ -3,8 +3,15 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'fileutils'
+require 'json'
+require_relative 'abi'
 require_relative 'bench_landing'
+require_relative 'bench_corpus'
 require_relative 'bench_measurement'
+require_relative 'bench_toybox'
+require_relative 'compiler_rt'
+require_relative 'dependency_status'
 require_relative 'error'
 require_relative 'fiasco'
 require_relative 'kernel_words'
@@ -12,11 +19,14 @@ require_relative 'manifest_edit'
 require_relative 'medium_boot'
 require_relative 'native_bench'
 require_relative 'native_root'
+require_relative 'native_runtime'
 require_relative 'peer_bench'
 require_relative 'platform'
 require_relative 'production_image'
 require_relative 'programs'
 require_relative 'qemu'
+require_relative 'release_files'
+require_relative 'runtime'
 require_relative 'session_domain'
 
 module Erx
@@ -43,6 +53,10 @@ module Erx
     # and the path a copy of the program is started from, the release's /bin, where
     # Programs.test_image puts it and rc finds it (erx_shell_program:find/1).
     ERXOS_FLAGS = ['-DERX_PEER_ERXOS', %(-DERX_PEER_SELF="/bin/#{PROGRAM}")].freeze
+    # The bench's toybox in the release's /bin (BenchToybox::ERXOS_PATH), by its name there.
+    TOYBOX = File.basename(BenchToybox::ERXOS_PATH)
+    # Where the image holds BenchCorpus's tree and archive, as Linux's initramfs does.
+    CORPUS = "#{ReleaseFiles::DOMAIN_PREFIX}bench".freeze
     # The name of root's session's own limits and runtime limits in the image's manifest.
     ROOT_SESSION = 'root_session'
 
@@ -95,7 +109,7 @@ module Erx
     # The program's flags beyond the tree's for runs of benchmark under accel: erXos's
     # define, PeerBench's and seeded, a seeded fault's.
     def flags(accel:, benchmark:, seeded: [])
-      [*ERXOS_FLAGS, *PeerBench.flags(accel: accel, benchmark: benchmark), *seeded].freeze
+      [*ERXOS_FLAGS, *PeerBench.flags(accel: accel, benchmark: benchmark, toybox: BenchToybox::ERXOS_PATH), *seeded].freeze
     end
 
     # The line typed at root's command shell: the program's benchmark (posix or rate) at
@@ -115,21 +129,87 @@ module Erx
     end
 
     # Builds the image under OUTPUT on platform for runs of benchmark under accel, with Fiasco as last
-    # built. Answers the built image, its machine and manifest, and the program's flags,
-    # SHA-256 and compiler (PeerBench.compiler_version, as Linux's record names it).
+    # built, holding the bench's toybox and corpus (bench_parts) and added, the caller's
+    # parts. Answers the built image, its machine and manifest, and the program's flags,
+    # SHA-256 and compiler (PeerBench.compiler_version, as Linux's record names it), and the
+    # toybox's SHA-256.
     def build(root:, runner:, compiler:, linker:, platform:, accel:, benchmark:, seeded: [], added: nil)
       named = PeerBench.compiler_version(runner, compiler)
       on = machine(platform)
       source = manifest(platform.manifest_source(root))
+      fiasco = Fiasco.new(root: root, runner: runner, compiler: compiler)
+      directory = File.join(root, OUTPUT, benchmark)
+      bench = bench_parts(root: root, runner: runner, compiler: compiler, linker: linker, platform: on.platform, fiasco: fiasco,
+                          directory: File.join(directory, 'bench'))
       built, programs = Programs.test_image(root: root, runner: runner, compiler: compiler, linker: linker, machine: on,
-                                            fiasco: Fiasco.new(root: root, runner: runner, compiler: compiler),
-                                            build: File.join(root, OUTPUT, benchmark), programs: { PROGRAM => PeerBench::SOURCE },
+                                            fiasco: fiasco, build: directory, programs: { PROGRAM => PeerBench::SOURCE },
                                             manifest_source: source,
-                                            flags: flags(accel: accel, benchmark: benchmark, seeded: seeded), added: added)
+                                            flags: flags(accel: accel, benchmark: benchmark, seeded: seeded),
+                                            added: joined(bench.fetch(:added), added))
       { built: built, machine: on, manifest: source, benchmark: benchmark,
         flags: flags(accel: accel, benchmark: benchmark, seeded: seeded),
         program_sha256: Digest::SHA256.file(programs.fetch(PROGRAM).fetch(:program)).hexdigest,
-        compiler: named }.freeze
+        toybox_sha256: Digest::SHA256.file(bench.fetch(:toybox)).hexdigest, compiler: named }.freeze
+    end
+
+    # The bench's toybox and corpus as the image's parts, built under directory
+    # (docs/design-bench.md, "How erXos runs the program"): toybox (BenchToybox) as the
+    # program TOYBOX of the release's /bin, the one place a session's program starts
+    # programs from, linked from NativeRoot::PROGRAM and toybox's sources compiled as
+    # inherited C (NativeRoot#inherited_archive), which the image attributes whole under
+    # toybox's license; and BenchCorpus's tree and archive under CORPUS, read-only. Answers
+    # the parts (ProductionImage::Added) and the toybox program's path.
+    def bench_parts(root:, runner:, compiler:, linker:, platform:, fiasco:, directory:)
+      codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
+      libc = NativeRuntime.new(root: root, runner: runner, compiler: compiler, linker: linker, fiasco: fiasco,
+                               platform: platform).build.libc
+      program, library = Runtime.reading(root: root) do
+        native = NativeRoot.new(root: root, runner: runner, compiler: compiler, linker: linker, platform: platform, fiasco: fiasco)
+        tree = BenchToybox.generate(root: root, runner: runner, directory: File.join(directory, 'toybox-generated'))
+        archive = native.inherited_archive(name: 'benchtoybox', base: tree.root, sources: tree.sources,
+                                           flags: [*BenchToybox::FLAGS, *BenchToybox::ERXOS_FLAGS, '-I', tree.root],
+                                           directory: File.join(directory, 'toybox-objects'))
+        [native.build_task_receipted(name: TOYBOX, sources: NativeRoot::PROGRAM, directory: File.join(directory, 'toybox'),
+                                     archives: [archive, libc, CompilerRt.archive(root: root, runner: runner, compiler: compiler)]),
+         archive]
+      end
+      corpus = corpus_entries(root: root, directory: File.join(directory, 'corpus'), codec: codec)
+      attributed = ProductionImage::Archive.new(path: library, label: 'toybox libbenchtoybox.a', license: BenchToybox::LICENSE,
+                                                status: DependencyStatus::PERMANENT, notices: BenchToybox::NOTICES)
+      { added: ProductionImage::Added.new(entries: [ProductionImage.program_entry(TOYBOX, program, codec: codec), *corpus].freeze,
+                                          inputs: [*program.fetch(:inputs), *corpus.flat_map { |entry| entry.values_at('artifact', 'receipt') },
+                                                   File.join(root, BenchCorpus::SOURCE)].uniq.freeze,
+                                          imports: {}.freeze, archives: [attributed].freeze),
+        toybox: program.fetch(:program) }.freeze
+    end
+
+    # BenchCorpus's tree and archive written under directory, each a file entry under
+    # CORPUS with a receipt naming the generator, BenchCorpus::SOURCE, as its source.
+    def corpus_entries(root:, directory:, codec:)
+      FileUtils.rm_rf(directory)
+      tree = BenchCorpus.tree
+      files = [*tree.map { |entry| ["tree/#{entry.path}", entry.bytes] }, ['tree.tar', BenchCorpus.archive(tree)]]
+      reference = ->(path) { { 'path' => path.delete_prefix("#{root}/"), 'sha256' => Digest::SHA256.file(path).hexdigest } }
+      generator = reference.call(File.join(root, BenchCorpus::SOURCE))
+      files.each_with_index.map do |(name, bytes), index|
+        artifact = File.join(directory, name)
+        FileUtils.mkdir_p(File.dirname(artifact))
+        File.binwrite(artifact, bytes)
+        receipt = File.join(directory, 'receipts', "#{index}.json")
+        FileUtils.mkdir_p(File.dirname(receipt))
+        File.write(receipt, JSON.pretty_generate('version' => 1, 'kind' => 'compiled', 'artifact' => reference.call(artifact),
+                                                 'sources' => [generator]))
+        { 'path' => "#{CORPUS}/#{name}", 'kind' => codec.member('entry_kind', 'file'), 'flags' => 0,
+          'id' => "bench-corpus-#{index}", 'artifact' => artifact, 'receipt' => receipt }.freeze
+      end
+    end
+
+    # Two images' parts as one, either of them absent (nil).
+    def joined(first, second)
+      parts = [first, second].compact
+      ProductionImage::Added.new(entries: parts.flat_map(&:entries).freeze, inputs: parts.flat_map(&:inputs).uniq.freeze,
+                                 imports: parts.map(&:imports).reduce({}, :merge).freeze,
+                                 archives: parts.flat_map(&:archives).freeze)
     end
 
     # One boot of the built image (build's answer) at cpus CPUs under accel with the kernel
@@ -184,7 +264,8 @@ module Erx
         answer = BenchMeasurement.boot(NativeBench.guest_lines(File.binread(serial)),
                                        PeerBench.asked(benchmark.name, cpus: cpus, clock: 'counter'))
         measured = { serial: serial, image_sha256: report.fetch('image_sha256'), flags: built.fetch(:flags),
-                     compiler: built.fetch(:compiler), workloads: { PROGRAM => built.fetch(:program_sha256) },
+                     compiler: built.fetch(:compiler),
+                     workloads: { PROGRAM => built.fetch(:program_sha256), TOYBOX => built.fetch(:toybox_sha256) },
                      qemu_version: report['qemu_version'], command_line: line, reused_from: report['reused_from'] }
         BenchLanding.booted(measured, answer, memory_mib: built.fetch(:machine).memory_mib, pinned: PeerBench.pins?(benchmark.name))
       end

@@ -14,6 +14,8 @@ module Erx
   # (/bench/tree, /bench/tree.tar); the program is told the corpus's shape by flags.
   module BenchCorpus
     SEED = 20_261_204
+    # This generator, which an image's receipt for the corpus names as its source.
+    SOURCE = 'tools/lib/erx/bench_corpus.rb'
     DIRS = 50
     FILES = 20
     KEY = 'ERXKEY'

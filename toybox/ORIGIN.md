@@ -15,7 +15,8 @@ leaves out `kconfig/` (Linux's kconfig, GPL-2.0, never read or built),
 
 Each file erXos changes says so in a `Modified by erXos` notice at its top:
 `lib/xwrap.c`, `lib/lib.h` and `toys/posix/xargs.c`, whose commands start
-over `posix_spawnp`.
+over `posix_spawnp`, and `lib/portability.h`, which builds for erXos
+(`-D__erxos__`) as for Linux, erXos's C library being musl.
 
 The inventory records the imported bytes and their license evidence.
 Third-party notices remain in their original files.

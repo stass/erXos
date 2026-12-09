@@ -341,6 +341,34 @@ module Erx
       sources.map { |source| compile(source, directory: directory, flags: flags, memo: memo) }
     end
 
+    # Inherited C as an archive a task links (build_task_receipted's archives), attributed
+    # whole by the image that carries the program (ProductionImage::Archive), as Doom's and
+    # LVGL's are. Its sources, relative to base, compile with the task code generation
+    # (CODE_FLAGS), musl's headers and flags, the code's own, and never with FLAGS:
+    # inherited code keeps its own warnings and dialect (CLAUDE.md, "Inherited code keeps
+    # its languages"), so -Werror and -pedantic judge erXos's own code alone. base is
+    # mapped to name in what the objects record, so no image holds the build's path.
+    # Answers directory/lib<name>.a.
+    def inherited_archive(name:, base:, sources:, flags:, directory:)
+      FileUtils.mkdir_p(directory)
+      memo = CompileMemo.new(root: @root, runner: @runner)
+      common = [@compiler, *CODE_FLAGS, *flags, '-isystem', File.join(@source, self.class.libc_headers(@source)),
+                "-ffile-prefix-map=#{base}=#{name}"]
+      objects = sources.each_with_index.map do |source, index|
+        object = File.join(directory, "#{index}-#{File.basename(source, '.c')}.o")
+        argv = [*common, '-MMD', '-MF', "#{object}.d", '-c', File.join(base, source), '-o', object]
+        memo.compile(argv, chdir: @source, object: object, depfile: "#{object}.d") do |command, environment|
+          @runner.run(command, name: "inherited-#{name}-#{index}", deadline: 120, chdir: @source, env: environment)
+        end
+        object
+      end
+      archive = File.join(directory, "lib#{name}.a")
+      FileUtils.rm_f(archive)
+      @runner.run([File.join(File.dirname(@compiler), 'llvm-ar'), 'rcs', archive, *objects],
+                  name: "inherited-#{name}-archive", deadline: 60, chdir: @source)
+      archive
+    end
+
     private
 
     def compile(source, directory:, flags:, memo:)

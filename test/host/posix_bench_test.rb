@@ -87,7 +87,29 @@ class PosixBenchTest < Minitest::Test
     # A copy starts from the release's /bin, where rc finds the program, not Linux's /.
     assert_equal ['-DERX_PEER_ERXOS', '-DERX_PEER_SELF="/bin/erx_peer_bench"'], flags.first(2)
     assert_equal '-DERX_PEER_SEED_NO_PROBE', flags.last
-    assert_equal Erx::PeerBench.flags(accel: 'tcg', benchmark: 'posix'), flags[2...-1]
+    # The bench's toybox is started from the release's /bin too, where its image puts it.
+    assert_equal Erx::PeerBench.flags(accel: 'tcg', benchmark: 'posix', toybox: '/bin/toybox'), flags[2...-1]
+    assert_includes flags, '-DERX_PEER_TOYBOX=/bin/toybox'
+    refute_includes flags, '-DERX_PEER_TOYBOX=/bench/toybox'
+  end
+
+  # The corpus is at /bench in the domain release, as in Linux's initramfs: every tree
+  # file and the archive, with the generator's bytes, each a read-only file entry whose
+  # receipt names the generator as its source.
+  def test_the_corpus_entries_hold_the_tree_and_archive_under_bench
+    codec = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: ROOT).schema)
+    Dir.mktmpdir('posix-corpus-', File.join(ROOT, 'build')) do |directory|
+      entries = Erx::PosixBench.corpus_entries(root: ROOT, directory: directory, codec: codec)
+      tree = Erx::BenchCorpus.tree
+      assert_equal tree.size + 1, entries.size
+      assert_equal "domains/erxos/bench/tree/#{tree.first.path}", entries.first.fetch('path')
+      assert_equal 'domains/erxos/bench/tree.tar', entries.last.fetch('path')
+      assert_equal tree.first.bytes, File.binread(entries.first.fetch('artifact'))
+      assert_equal Erx::BenchCorpus.archive(tree), File.binread(entries.last.fetch('artifact'))
+      assert(entries.all? { |entry| entry.fetch('kind') == codec.member('entry_kind', 'file') })
+      receipt = JSON.parse(File.read(entries.first.fetch('receipt')))
+      assert_equal ['tools/lib/erx/bench_corpus.rb'], receipt.fetch('sources').map { |source| source.fetch('path') }
+    end
   end
 
   def test_guest_boots_one_cpu_and_the_boot_count
@@ -115,7 +137,7 @@ class PosixBenchTest < Minitest::Test
     tcg = Erx::ProductionImage::Run::COMMAND_LINES.fetch('tcg')
     Dir.mktmpdir('erx-posix-bench-') do |directory|
       serial = File.join(directory, 'serial.log').tap { |path| File.write(path, '') }
-      built = { flags: [], compiler: 'clang', program_sha256: '0' * 64, machine: Struct.new(:memory_mib).new(512) }
+      built = { flags: [], compiler: 'clang', program_sha256: '0' * 64, toybox_sha256: '1' * 64, machine: Struct.new(:memory_mib).new(512) }
       [[[], 'hvf', 'erx.trace=0'], [[], 'tcg', "#{tcg} erx.trace=0"], [['erx.trace=1'], 'hvf', 'erx.trace=1']].each do |words, accel, line|
         lines = []
         boot = lambda do |command_line:, **|

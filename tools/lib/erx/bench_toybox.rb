@@ -17,8 +17,17 @@ module Erx
   module BenchToybox
     # The applets the rows run; grep's file also gives egrep and fgrep, which nothing starts.
     APPLETS = %w[true find xargs grep wc tar rm].freeze
-    # Where each image puts the program, which the rows start by this path.
+    # Where an image puts the program, which the rows start by this path: beside the
+    # corpus, at /bench, on every system but erXos, whose session programs start programs
+    # only from the release's /bin (docs/design-programs.md, "What a program can start").
     PATH = '/bench/toybox'
+    ERXOS_PATH = '/bin/toybox'
+    # erXos's build of the sources takes toybox's portability case for erXos
+    # (lib/portability.h).
+    ERXOS_FLAGS = %w[-D__erxos__].freeze
+    # The program's license and its notice, which an image that links it attributes it by.
+    LICENSE = '0BSD'
+    NOTICES = %w[toybox/LICENSE].freeze
     # toybox's own compiler flags (toybox/configure and scripts/portability.sh for clang),
     # without -Werror: toybox is inherited code, whose warnings are its own.
     FLAGS = %w[-std=gnu11 -Wall -Wundef -Werror=implicit-function-declaration -Wno-char-subscripts -Wno-pointer-sign
@@ -56,8 +65,8 @@ module Erx
       Tree.new(root: source, sources: sources(source))
     end
 
-    # The program's flag naming where every image puts the toybox, a bare word as the corpus key is.
-    def flags = ["-DERX_PEER_TOYBOX=#{PATH}"].freeze
+    # The program's flag naming where its image puts the toybox, path, a bare word as the corpus key is.
+    def flags(path) = ["-DERX_PEER_TOYBOX=#{path}"].freeze
 
     # main.c, every file of lib/ (the link drops what no applet calls) and each applet's file.
     def sources(source)

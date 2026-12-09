@@ -685,7 +685,7 @@ failed_reason(void)
 	return (reason);
 }
 
-/* A probe whose spawn of the bench toybox answered ENOENT: the system has none. */
+/* A probe whose stat of the bench toybox answered ENOENT: the system has none. */
 #define NO_TOYBOX	"no bench toybox"
 
 /*
@@ -2585,8 +2585,9 @@ cycle_check(void)
  * (tools/lib/erx/bench_toybox.rb), started with the applet as its first argument, over
  * the corpus tools/lib/erx/bench_corpus.rb generates: a tree of ERX_PEER_CORPUS_DIRS
  * directories of ERX_PEER_CORPUS_FILES files each, of which ERX_PEER_CORPUS_MATCHES hold
- * ERX_PEER_CORPUS_KEY, and its archive. A system whose image holds no toybox there
- * answers the probe's spawn with ENOENT, and every cell that runs it is unsupported.
+ * ERX_PEER_CORPUS_KEY, and its archive. Each cell that runs it begins with a stat of
+ * ERX_PEER_TOYBOX, so a system whose image holds no toybox there is unsupported before
+ * any spawn, and a spawn that fails once the toybox is there fails its cell.
  */
 
 #if !defined(ERX_PEER_SELF)
@@ -3121,9 +3122,30 @@ ring_round(uint64_t at)
 #define STDERR_BYTES	512u
 
 /*
- * Starts the bench's toybox with argv, the applet first, its standard input in, output
- * out and error err where each is not -1. A spawn answering ENOENT is kept as the
- * toybox's absence, which the probe reports unsupported.
+ * The applet cells' begin: the bench toybox is there, by a stat of its path, so a
+ * system without one is unsupported (NO_TOYBOX) and never a spawn's failure. Seeded with
+ * ERX_PEER_SEED_NO_TOYBOX_STAT, the begin finds it whatever the stat says, so on a
+ * system without it every sample's spawn fails and the cell is failed, never a number.
+ */
+static bool
+toybox_begin(void)
+{
+#if defined(ERX_PEER_SEED_NO_TOYBOX_STAT)
+	return (true);
+#else
+	struct stat st;
+
+	if (stat(TOYBOX, &st) == 0)
+		return (true);
+	(void)posix_ok(errno == ENOENT ? NO_TOYBOX : "stat", -1);
+	return (false);
+#endif
+}
+
+/*
+ * Starts the bench's toybox with argv, the applet first and at most five arguments after
+ * it, its standard input in, output out and error err where each is not -1; more
+ * arguments are refused, never cut.
  */
 static bool
 applet_spawn(pid_t *pid, char *const argv[], int in, int out, int err)
@@ -3135,12 +3157,10 @@ applet_spawn(pid_t *pid, char *const argv[], int in, int out, int err)
 		args[n] = argv[n - 1];
 		n++;
 	}
+	if (argv[n - 1] != NULL)
+		return (answer_invalid("applet arguments past five", (long)n));
 	args[n] = NULL;
-	if (spawned_with_error(pid, TOYBOX, args, in, out, err))
-		return (true);
-	if (refusal.error == ENOENT)
-		refusal.call = NO_TOYBOX;
-	return (false);
+	return (spawned_with_error(pid, TOYBOX, args, in, out, err));
 }
 
 /* spawn-wait of toybox's true, which exits 0. */
@@ -3202,12 +3222,20 @@ pipeline_drain(int count, int error, char *text, size_t size, size_t *errors)
  * must stay empty: xargs exits 123 where one of its greps exited 1 to 125, which grep
  * does for a batch of names none of which matched, as batches that differ between
  * systems may, and also for an error, which grep reports on its standard error.
+ * Seeded with ERX_PEER_SEED_NO_XARGS, find's names go to wc whole, so the count is every
+ * file's; with ERX_PEER_SEED_GREP_MISSING, grep is also given a file that does not
+ * exist, so xargs exits 123 with grep's complaint on the error pipe.
  */
 static bool
 pipeline_once(uint64_t at)
 {
 	char *const find[] = { (char *)"find", (char *)CORPUS_TREE, (char *)"-type", (char *)"f", NULL };
+#if defined(ERX_PEER_SEED_GREP_MISSING)
+	char *const xargs[] = { (char *)"xargs", (char *)TOYBOX, (char *)"grep", (char *)"-l", (char *)CORPUS_KEY,
+	    (char *)CORPUS_TREE "/missing", NULL };
+#else
 	char *const xargs[] = { (char *)"xargs", (char *)TOYBOX, (char *)"grep", (char *)"-l", (char *)CORPUS_KEY, NULL };
+#endif
 	char *const wc[] = { (char *)"wc", (char *)"-l", NULL };
 	int names[2] = { -1, -1 }, found[2] = { -1, -1 }, count[2] = { -1, -1 }, error[2] = { -1, -1 };
 	pid_t pids[3] = { -1, -1, -1 };
@@ -3223,8 +3251,13 @@ pipeline_once(uint64_t at)
 	right = posix_ok("pipe2", pipe2(names, O_CLOEXEC)) && posix_ok("pipe2", pipe2(found, O_CLOEXEC)) &&
 	    posix_ok("pipe2", pipe2(count, O_CLOEXEC)) && posix_ok("pipe2", pipe2(error, O_CLOEXEC)) &&
 	    applet_spawn(&pids[0], find, -1, names[1], error[1]) &&
+#if defined(ERX_PEER_SEED_NO_XARGS)
+	    applet_spawn(&pids[2], wc, names[0], count[1], error[1]);
+	(void)xargs;
+#else
 	    applet_spawn(&pids[1], xargs, names[0], found[1], error[1]) &&
 	    applet_spawn(&pids[2], wc, found[0], count[1], error[1]);
+#endif
 	descriptor_drop(&names[0]);
 	descriptor_drop(&names[1]);
 	descriptor_drop(&found[0]);
@@ -3245,7 +3278,7 @@ pipeline_once(uint64_t at)
 	if (!right)
 		return (false);
 	if (errors != 0)
-		return (answer_invalid("the stages' standard error bytes", (long)errors));
+		return (answer_invalid("standard error bytes of the stages", (long)errors));
 	counted = strtol(text, &end, 10);
 	return ((end != text && strcmp(end, "\n") == 0 && counted == ERX_PEER_CORPUS_MATCHES) ||
 	    answer_invalid("wc count", counted));
@@ -3285,11 +3318,23 @@ untar_prepare(uint64_t at)
 	return (posix_ok("mkdir", mkdir(UNTAR_DIR, 0755)));
 }
 
-/* untar's interval: toybox's tar extracting the corpus's archive into the fresh directory. */
+/*
+ * untar's interval: toybox's tar extracting the corpus's archive into the fresh
+ * directory. Seeded with ERX_PEER_SEED_LAST_MEMBER_DROPPED, tar leaves the archive's last
+ * member out, so untar_undo finds that file missing and names it.
+ */
 static bool
 untar_once(uint64_t at)
 {
+#if defined(ERX_PEER_SEED_LAST_MEMBER_DROPPED)
+	char last[PATH_BYTES];
+	char *const tar[] = { (char *)"tar", (char *)"xf", (char *)CORPUS_ARCHIVE, (char *)"-C", (char *)UNTAR_DIR, last,
+	    NULL };
+
+	snprintf(last, sizeof(last), "--exclude=d%02u/f%02u", ERX_PEER_CORPUS_DIRS - 1u, ERX_PEER_CORPUS_FILES - 1u);
+#else
 	char *const tar[] = { (char *)"tar", (char *)"xf", (char *)CORPUS_ARCHIVE, (char *)"-C", (char *)UNTAR_DIR, NULL };
+#endif
 
 	(void)at;
 	return (applet_run(tar));
@@ -3310,7 +3355,7 @@ untar_undo(uint64_t at)
 		for (unsigned file = 0; file < ERX_PEER_CORPUS_FILES && right; file++) {
 			snprintf(from, sizeof(from), "%s/d%02u/f%02u", CORPUS_TREE, dir, file);
 			snprintf(to, sizeof(to), "%s/d%02u/f%02u", UNTAR_DIR, dir, file);
-			snprintf(which, sizeof(which), "extracted d%02u/f%02u", dir, file);
+			snprintf(which, sizeof(which), "extracted d%02u f%02u", dir, file);
 			right = file_whole(from, part, &want) &&
 			    ((file_whole(to, part_back, &got) && want == got && memcmp(part, part_back, want) == 0) ||
 			    answer_invalid(which, (long)got));
@@ -3458,10 +3503,11 @@ posix_cell_run(const posix_cell_t *spec)
 
 static const posix_cell_t applet_cells[] = {
 	{ "spawn-wait", "same-cpu", PARAMS(PROGRAM("true")), .expensive = true,
-	  .op = APPLET_OP(nothing, spawn_wait_true, nothing) },
-	{ "pipeline", "same-cpu", PARAMS(COMMANDS), .expensive = true, .op = APPLET_OP(nothing, pipeline_once, nothing) },
+	  .op = APPLET_OP(nothing, spawn_wait_true, nothing), .begin = toybox_begin },
+	{ "pipeline", "same-cpu", PARAMS(COMMANDS), .expensive = true, .op = APPLET_OP(nothing, pipeline_once, nothing),
+	  .begin = toybox_begin },
 	{ "untar", "same-cpu", PARAMS(COMMANDS), .expensive = true, .op = APPLET_OP(untar_prepare, untar_once, untar_undo),
-	  .end = APPLET_END(untar_end) },
+	  .begin = toybox_begin, .end = APPLET_END(untar_end) },
 };
 
 static void

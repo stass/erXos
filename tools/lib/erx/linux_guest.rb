@@ -94,30 +94,28 @@ module Erx
     # (NativeBench::Seed#root_flags), which the program takes as the native bench root does.
     # accel is the accelerator the guest boots under, 'native' on a board, whose run deadline
     # the program and /init are built with, for runs of benchmark; board builds /init for
-    # the Raspberry Pi 4 (bench/linux/init.c, ERX_INIT_BOARD).
-    def build(root:, runner:, accel:, benchmark:, seeded: [], board: false)
+    # the Raspberry Pi 4 (bench/linux/init.c, ERX_INIT_BOARD). toybox false leaves the
+    # bench's toybox out, a guest whose toybox cells are unsupported.
+    def build(root:, runner:, accel:, benchmark:, seeded: [], board: false, toybox: true)
       dependencies = lock(root: root, runner: runner)
       parent = OutputDirectory.prepare(root: root, path: File.join(root, OUTPUT))
       output = Dir.mktmpdir("build-#{Process.pid}-", parent)
       usr = dependencies.fetched_tree(MUSL_DEV)
       peer_flags = [*PeerBench.flags(accel: accel, benchmark: benchmark), *seeded]
       peer = compile(root: root, usr: usr, output: output, runner: runner, source: PEER, flags: peer_flags)
-      tree = BenchToybox.generate(root: root, runner: runner, directory: File.join(output, 'toybox-generated'))
-      box = program(root: root, usr: usr, output: output, runner: runner, name: 'toybox', base: tree.root,
-                    sources: tree.sources, flags: [*BenchToybox::FLAGS, '-I', tree.root],
-                    link_flags: ['--gc-sections'])
+      box = toybox && bench_toybox(root: root, usr: usr, output: output, runner: runner)
       init = compile(root: root, usr: usr, output: output, runner: runner, source: INIT,
                      flags: ["-DERX_INIT_DEADLINE_S=#{deadline_seconds(accel, benchmark: benchmark)}u",
                              *(board ? ['-DERX_INIT_BOARD'] : [])])
       initrd = File.join(output, 'initramfs.cpio')
       File.binwrite(initrd, initramfs(init: File.binread(init), peer: File.binread(peer),
-                                      toybox: File.binread(box)))
+                                      toybox: box && File.binread(box)))
       kernel = dependencies.fetched_file(KERNEL)
       { kernel: kernel, initrd: initrd,
         subject: { 'kernel' => pin_of(dependencies, KERNEL), 'c_library' => pin_of(dependencies, MUSL_DEV),
                    'command_line' => COMMAND_LINE, 'initramfs_sha256' => Digest::SHA256.file(initrd).hexdigest,
                    'peer_sha256' => Digest::SHA256.file(peer).hexdigest,
-                   'toybox_sha256' => Digest::SHA256.file(box).hexdigest,
+                   'toybox_sha256' => box && Digest::SHA256.file(box).hexdigest,
                    'init_sha256' => Digest::SHA256.file(init).hexdigest,
                    'compiler' => PeerBench.compiler_version(runner, compiler),
                    'peer_flags' => c_flags('MUSL_DEV', peer_flags).join(' ') } }
@@ -186,6 +184,13 @@ module Erx
                   *objects, File.join(lib, 'libc.a'), CompilerRt.archive(root: root, runner: runner, compiler: clang),
                   File.join(lib, 'crtn.o')], name: "linux-guest-ld-#{name}", deadline: 120)
       executable
+    end
+
+    # The bench's toybox (BenchToybox), static against usr's musl, in output.
+    def bench_toybox(root:, usr:, output:, runner:)
+      tree = BenchToybox.generate(root: root, runner: runner, directory: File.join(output, 'toybox-generated'))
+      program(root: root, usr: usr, output: output, runner: runner, name: 'toybox', base: tree.root,
+              sources: tree.sources, flags: [*BenchToybox::FLAGS, '-I', tree.root], link_flags: ['--gc-sections'])
     end
 
     def compiler = ENV.fetch('ERX_CLANG') { raise Error, 'linux guest: set ERX_CLANG to the LLVM clang' }

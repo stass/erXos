@@ -498,21 +498,23 @@ item(id: :benchmark_process_workload_rows_posix, title: "The `posix` benchmark's
     The `posix` benchmark's process and workload rows (docs/design-bench.md,
     "Processes", "Whole workloads"; `bench/peer/erx_peer_bench.c`): toybox 0.8.15 is imported
     with its process helpers over `posix_spawnp`, and the bench's toybox
-    (`tools/lib/erx/bench_toybox.rb`) and `BenchCorpus`'s tree and archive are in Linux's
-    initramfs at `/bench`, so `pipeline` and `untar` run there. Still to build: the bench's
-    toybox for erXos's programs and erXos's `posix` image gaining it and the corpus at
-    `/bench` (`Programs.test_image` compiles every source with `NativeRoot::FLAGS`, whose
-    `-Werror -pedantic -mgeneral-regs-only` toybox does not build under, so a program of
-    inherited C needs its own flags there; toybox's `lib/portability.h` knows no system that
-    is neither Linux nor a BSD nor macOS); the design's seeded faults for `pipeline`,
-    `untar` and the unsupported probe (an `xargs` stage dropped, `grep` of a missing file,
-    the archive's last member dropped, the probe dropped); the seeded `spawn-main` fault;
-    and one Genode build, whose C library's `posix_spawn`, `waitpid`, `opendir` and `mkdir`
-    the file uses, unverified, and which must now pass `ERX_PEER_TOYBOX`. Review notes:
-    toybox's `xspawn` exits the calling applet when a spawn fails, so `find -exec` of a
-    missing command stops the walk where a forked child used to exit 127 alone; and the
-    probe infers absence from `posix_spawn` answering `ENOENT`, which a `stat` of the
-    toybox in the cells' `begin` would state by construction.
+    (`tools/lib/erx/bench_toybox.rb`) runs `pipeline` and `untar` on Linux (from its
+    initramfs's `/bench`). erXos's `posix` image holds it in the release's `/bin`, built as
+    inherited C by `NativeRoot#inherited_archive`, with `BenchCorpus`'s tree and archive at
+    `/bench`; each cell checks for the toybox with `stat` before it runs, and the rows'
+    seeded faults are in `test/integration/linux_guest_seed_test.rb`. On erXos (QEMU HVF,
+    1 CPU) `spawn-wait` of toybox's `true` is measured, but both rows fail: `untar`'s
+    `tar -C` gets `ENOSYS` from `chdir`, which erXos's programs lack (a spawn's
+    `addchdir` is offered, so the row could start `tar` in the directory instead, on
+    every system), and `pipeline`'s `xargs` exits 1, unverified why; its child's
+    standard input is an `addopen` of `/dev/null` (`toybox/lib/xwrap.c:273`), which a
+    session's program may not reach. Still to build: those two, the seeded `spawn-main`
+    fault; and one Genode build, whose C library's `posix_spawn`, `waitpid`, `opendir` and
+    `mkdir` the file uses, unverified, and whose image holds no toybox at `/bench/toybox`,
+    so its cells report `unsupported`. Review note: toybox's `xspawn` exits the calling
+    applet when a spawn fails, so `find -exec` of a missing command stops the walk where a
+    forked child used to exit 127 alone. Doom's and LVGL's builds compile their inherited C
+    each in their own way; `NativeRoot#inherited_archive` could take both.
     """).
   tag(name: :planned_feature).
 }

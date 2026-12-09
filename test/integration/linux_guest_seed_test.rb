@@ -33,9 +33,10 @@ class LinuxGuestSeedTest < Minitest::Test
   ACCEL = 'hvf'
 
   # The cells of a one-CPU boot of benchmark, and how long the boot took.
-  def peer_boot(benchmark, seeded)
+  def peer_boot(benchmark, seeded, toybox: true)
     runner = Erx::Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
-    built = Erx::LinuxGuest.build(root: ROOT, runner: runner, accel: ACCEL, benchmark: benchmark, seeded: seeded)
+    built = Erx::LinuxGuest.build(root: ROOT, runner: runner, accel: ACCEL, benchmark: benchmark, seeded: seeded,
+                                   toybox: toybox)
     started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     report = Dir.mktmpdir('linux-guest-seed-', File.join(ROOT, 'build')) do |directory|
       Erx::LinuxGuest.boot(root: ROOT, runner: runner, built: built, benchmark: benchmark, cpus: 1,
@@ -86,10 +87,13 @@ class LinuxGuestSeedTest < Minitest::Test
 
   # Each seed of the posix program and the operation whose cells it must fail: a close
   # skipped in a hundred, a munmap that does nothing, a peer flipping a byte in a hundred
-  # replies, a 0.5 ms sleep for the 1 ms asked, and a stream whose first two parts change
-  # places; each fails the operation's same-CPU cells.
+  # replies, a 0.5 ms sleep for the 1 ms asked, a stream whose first two parts change
+  # places, the pipeline's xargs stage left out, grep given a missing file, and the
+  # archive's last member left out of untar's extraction; each fails the operation's
+  # same-CPU cells.
   POSIX_SEEDS = { 'LEAKED_CLOSE' => 'open', 'NOOP_MUNMAP' => 'munmap', 'FLIPPED_REPLY' => 'pipe-rtt',
-                  'SHORT_SLEEP' => 'nanosleep', 'SWAPPED_PARTS' => 'tcp-stream' }.freeze
+                  'SHORT_SLEEP' => 'nanosleep', 'SWAPPED_PARTS' => 'tcp-stream', 'NO_XARGS' => 'pipeline',
+                  'GREP_MISSING' => 'pipeline', 'LAST_MEMBER_DROPPED' => 'untar' }.freeze
 
   # One test method per seed, named for it: test_the_seeded_leaked_close_fails_its_cells
   # and so on.
@@ -102,5 +106,26 @@ class LinuxGuestSeedTest < Minitest::Test
       refute_empty cells, "no #{operation} cell"
       cells.each { |kept| assert_equal 'failed', kept.status, "#{operation} #{kept.conditions.parameters}" }
     end
+  end
+  # A guest without the bench's toybox: its stat before the cells reports pipeline and
+  # untar unsupported, naming the toybox; with that probe seeded away
+  # (ERX_PEER_SEED_NO_TOYBOX_STAT), every sample's spawn fails and both cells are failed,
+  # never a number.
+  def test_a_guest_without_the_toybox_reports_its_cells_unsupported
+    toybox_cells(peer_boot('posix', [], toybox: false).first).each do |kept|
+      assert_equal ['unsupported', 'no bench toybox'], [kept.status, kept.reason], kept.operation
+    end
+  end
+
+  def test_the_seeded_dropped_probe_fails_the_toybox_cells
+    toybox_cells(peer_boot('posix', ['-DERX_PEER_SEED_NO_TOYBOX_STAT'], toybox: false).first).each do |kept|
+      assert_equal 'failed', kept.status, kept.operation
+    end
+  end
+
+  def toybox_cells(answer)
+    cells = answer.fetch(:cells).select { |kept| %w[pipeline untar].include?(kept.operation) }
+    assert_equal %w[pipeline untar], cells.map(&:operation).sort
+    cells
   end
 end

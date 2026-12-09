@@ -65,11 +65,13 @@ module Erx
 
     # The -D flags of the source's build for runs of benchmark under accel: the landing
     # profiles' sizes and the xdomain cells' parameters, as their declarations give them,
-    # the run's deadline, and the shape of the corpus the posix workloads read.
-    def flags(accel:, benchmark:)
+    # the run's deadline, the shape of the corpus the posix workloads read, and where the
+    # image puts the bench's toybox, toybox.
+    def flags(accel:, benchmark:, toybox: BenchToybox::PATH)
       bytes, encoded = xdomain_parameters.values_at('bytes', 'encoded')
       [*NativeBench.profile_flags, "-DERX_PEER_XDOMAIN_BYTES=#{bytes}u", "-DERX_PEER_XDOMAIN_ENCODED=#{encoded}u",
-       "-DERX_PEER_RUN_DEADLINE_S=#{run_deadline(accel, benchmark: benchmark)}u", *BenchCorpus.flags, *BenchToybox.flags].freeze
+       "-DERX_PEER_RUN_DEADLINE_S=#{run_deadline(accel, benchmark: benchmark)}u", *BenchCorpus.flags,
+       *BenchToybox.flags(toybox)].freeze
     end
 
     # The program's arguments for a run of benchmark name on cpus CPUs: a posix run is given

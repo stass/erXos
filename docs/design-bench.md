@@ -2040,7 +2040,7 @@ which ends the console's wait on it as its exit would.
   asked.
 * **The lines' checksum**: written by `bench_line.c`'s formatters and
   `erx_bench_hist`'s `line/2`, before a guest cuts a line into `MORE`
-  pieces (`bench/peer/erx_peer_bench.c:111-123`), and checked by one function of
+  pieces (`bench/peer/erx_peer_bench.c:115-130`), and checked by one function of
   `BenchMeasurement` on every joined line before any field is read. The
   host tests' and the fuzz seeds' lines are made through the same
   formatters or `Zlib.crc32`, so no fixture is sealed by hand. The bench
@@ -3441,7 +3441,7 @@ which gives their checks and their tests.
 
 | Operation | Act and correct result | Profile | erXos runs it |
 | --- | --- | --- | --- |
-| `pipeline` | three stages joined by pipes: `toybox find TREE -type f` over a generated tree of 1,000 files in 50 directories, its names to `toybox xargs toybox grep -l KEY`, and that to `toybox wc -l`, from the first spawn to the last `waitpid`; the count equals the generator's, `find` and `wc` exit 0, `xargs` exits 0 or 123, and no stage writes to its standard error, which the program gives each stage as a pipe it drains. `xargs` exits 123 when one of its `grep`s exits 1 to 125 (`bench/peer/erx_peer_bench.c:3131-3133`), and `grep` exits 1 for a batch of names none of which matched, which batch boundaries that differ between systems can make, and 2 for an error, which it reports on its standard error (POSIX's `grep`, its "EXIT STATUS" and "STDERR"; toybox's agreement unverified until the import): so the empty standard error tells a batch that matched nothing from a command that failed | expensive, 1 warm-up and 20 samples in both forms, as `storm` declares its own | waits on `posix_spawn`'s request, the child table, directory reads (`find` reads directories) and toybox's process helpers over `posix_spawn` ([design-programs.md](design-programs.md#toybox)), which `xargs` starts `grep` through |
+| `pipeline` | three stages joined by pipes: `toybox find TREE -type f` over a generated tree of 1,000 files in 50 directories, its names to `toybox xargs toybox grep -l KEY`, and that to `toybox wc -l`, from the first spawn to the last `waitpid`; the count equals the generator's, `find` and `wc` exit 0, `xargs` exits 0 or 123, and no stage writes to its standard error, which the program gives each stage as a pipe it drains. `xargs` exits 123 when one of its `grep`s exits 1 to 125 (`toybox/toys/posix/xargs.c:126-130`), and `grep` exits 1 for a batch of names none of which matched, which batch boundaries that differ between systems can make, and 2 for an error, which it reports on its standard error (POSIX's `grep`, its "EXIT STATUS" and "STDERR"; toybox's does so, `toybox/toys/posix/grep.c:512-513` and `:547`): so the empty standard error tells a batch that matched nothing from a command that failed | expensive, 1 warm-up and 20 samples in both forms, as `storm` declares its own | waits on `posix_spawn`'s request, the child table, directory reads (`find` reads directories) and toybox's process helpers over `posix_spawn` ([design-programs.md](design-programs.md#toybox)), which `xargs` starts `grep` through |
 | `untar` | `toybox tar xf` of a generated archive of 1,000 files in 50 directories into a fresh directory of `/tmp`, then `toybox rm -r` of it untimed; every file's bytes equal the archive's | expensive, 1 and 20, as `pipeline` | waits on `posix_spawn`'s request and the child table |
 
 Same act on both systems, and L4Re: kernel rows only; none. The tree and
@@ -3815,7 +3815,7 @@ calls, and a C library without them fails that link with the name of
 the missing function instead of a cell reporting an absence no one
 looked for. The program's other `fork` calls (`echo_process` and
 `write_faults`, compiled only off erXos,
-`bench/peer/erx_peer_bench.c:871`) are unchanged. The C library is not
+`bench/peer/erx_peer_bench.c:989` and `:1196`) are unchanged. The C library is not
 changed either: it still has no `fork`, and a program that calls `fork`
 still fails to link.
 
@@ -4071,7 +4071,7 @@ enters the record. Each requirement follows:
 
 | Row | Act and its check | Inputs | Timed, and where | erXos | Linux | Same act? |
 | --- | --- | --- | --- | --- | --- | --- |
-| `posix.pipeline` | as [Whole workloads](#the-operations-and-their-paths) gives it, with its rule for `xargs`'s 123 | the generated tree of 1,000 files in 50 directories | from the first `posix_spawn` to the last `waitpid`, the program's counter | a program of root's session in the `posix` image | `erx_peer_bench` and the bench's toybox, static against Alpine's musl, in [Linux's guest](#linuxs-guest) on the board; the tree in the initramfs's `/tmp` | same act |
+| `posix.pipeline` | as [Whole workloads](#the-operations-and-their-paths) gives it, with its rule for `xargs`'s 123 | the generated tree of 1,000 files in 50 directories | from the first `posix_spawn` to the last `waitpid`, the program's counter | a program of root's session in the `posix` image | `erx_peer_bench` and the bench's toybox, static against Alpine's musl, in [Linux's guest](#linuxs-guest) on the board; the tree and its archive in the initramfs's `/bench` | same act |
 | `posix.untar` | `toybox tar xf` into a fresh directory of `/tmp`, `toybox rm -r` untimed; every file's bytes equal the archive's | the generated `ustar` archive of that tree | from the spawn of `tar` to its `waitpid` | as above | as above | same act |
 | `erl.tar-extract`, `erl.compile` | one act in two legs, each its own cell: `erl_tar:extract/2` of the source archive into a fresh directory of `/tmp`, then `compile:file/2` of each of its modules in name order, one after another in one process as `erlc *.erl` compiles them, with `[{outdir, Out}, {i, Include}, deterministic, report_errors]`; then the directory removed untimed. Every member's bytes equal the generator's digest list, every compile answers `{ok, Module}` with the file's own name, and `Out` holds one `.beam` for each module | the **source archive**: `src/` and `include/` of `erlang/apps/erx_net`, erXos's network stack, 77 modules and 12 headers, about 24,000 lines, packed as `ustar` by the generator with sorted names, a fixed time and owner 0 | each leg on the node's counter, as `erl`'s rows time ([Erlang](#the-operations-and-their-paths)) | root's session's Erlang node in the `posix` image | stock OTP in Linux's Erlang guest on the board | same act |
 | `erl.kv-fsync` | `dets:insert/2` of one record, a 16-byte key from a counter and a 100-byte value, then `dets:sync/1`, which ends in `file:sync/1` (`otp/lib/stdlib/src/dets.erl:2537-2538`, `dets_utils.erl:274-280`), into a fresh table in a fresh directory. Every insert and every sync answers `ok`, or the cell is `failed`, naming the call; after the samples the table is closed and opened again, and every key reads its own value. What the row does not show is that each record was durable when its sync returned: that is each system's file system's contract, on erXos F2FS's `fsync` ([design-f2fs.md](design-f2fs.md#fsync)) over the block driver's `flush`, which answers `ok` only once every write answered before it is durable ([design-storage.md](design-storage.md)), and the row's counting test below checks that erXos's sync path reaches that flush | none: the records are made from the counter | each insert and its sync, on the node's counter; `expensive`'s own sizes | root's session's Erlang node, the table under `/root`, root's home on the card's data partition ([design-files.md](design-files.md#building-binding-and-mounting)) | Linux's Erlang guest on the board, the table under `/data`, the same data partition of the same card mounted with Linux's F2FS in the guest's `erl` boots alone | same act: the same code and the same file system format on the same partition; each system's own F2FS and SD driver |
@@ -4106,9 +4106,9 @@ its own headers, with `-include`, never `-include_lib`, so with the
 include path naming the extracted `include/` nothing reaches an image's
 installed headers, which a production image does not ship.
 
-**Unsupported, row by row.** `pipeline` and `untar`: `posix_spawn` of
-`toybox` answers `ENOENT` (`unsupported: no bench toybox`), or the
-spawn answers `ENOSYS`. The Erlang rows: `code:ensure_loaded/1` of
+**Unsupported, row by row.** `pipeline` and `untar`: a `stat` of
+the bench toybox's path, before any spawn, answers `ENOENT`
+(`unsupported: no bench toybox`), or the spawn answers `ENOSYS`. The Erlang rows: `code:ensure_loaded/1` of
 `erl_tar`, `compile`, `dets` or `inets` fails (`unsupported: inets not
 in the code path`); `kv-fsync`: its directory cannot be made because
 the parent does not exist (`unsupported: no data directory`; a reason names no path, which a cell's reason cannot carry), or `file:sync/1`
@@ -4362,8 +4362,8 @@ Each is new and named here; nothing else is added.
 
 | Test | Passing case | Seeded failure that must fail it |
 | --- | --- | --- |
-| `pipeline` | on both systems the count equals the generator's, and on a tree whose names split across batches with one batch matching nothing `xargs`'s 123 with an empty standard error passes | the `xargs` stage left out, so `wc` counts every name: the count differs and the cell is `failed`; and `grep` given a file that does not exist: `xargs` exits 123 with `grep`'s complaint on standard error and the cell is `failed` |
-| `untar` | every file's bytes equal the archive's | the archive's last member dropped before extraction: one file is missing and the cell is `failed`, naming it |
+| `pipeline` | on both systems the count equals the generator's, and on a tree whose names split across batches with one batch matching nothing `xargs`'s 123 with an empty standard error passes | the `xargs` stage left out (`ERX_PEER_SEED_NO_XARGS`), so `wc` counts every name: the count differs and the cell is `failed`; and `grep` given a file that does not exist (`ERX_PEER_SEED_GREP_MISSING`): `xargs` exits 123 with `grep`'s complaint on standard error and the cell is `failed` |
+| `untar` | every file's bytes equal the archive's | the archive's last member dropped from the extraction (`ERX_PEER_SEED_LAST_MEMBER_DROPPED`): one file is missing and the cell is `failed`, naming it |
 | `erl.compile` | every module answers `{ok, Module}` and `Out` holds one `.beam` for each | every tenth module skipped: the `.beam` count differs and the cell is `failed`, which shows the compile ran in the timed leg |
 | `erl.tar-extract` | every member's bytes equal the digest list | an extraction into a directory the check does not read: the digests are missing and the cell is `failed` |
 | `erl.kv-fsync` | every insert and sync answers `ok`, and after reopening every key reads its value | the value of every tenth insert made from the wrong counter: its key reads another value and the cell is `failed`, which shows the timed inserts are the ones reopened |
@@ -4376,7 +4376,7 @@ Each is new and named here; nothing else is added.
 | the Mac client (on the host, against a stand-in board) | `I`, `O`, `H` and `E` give the acts the stand-in checks, and the client exits 0 | a stand-in that writes `H` with D 200: the client refuses it and exits non-zero |
 | the walk's child (on the host, against a stand-in board) | a stand-in that prints the ready line and its `done` line gets a client started, then its group stopped and reaped, while console lines go on being read | a stand-in that never prints `done`: at the run's deadline the group is stopped, and no client or wrk process is left; and a ready line naming an address off the link: no client starts |
 | the release's figures (on the host) | fixture boots with medians 10, 11 and 30 for one system give the figure 11 and the spread 10 to 30; a rate of 100 beside 200 gives the ratio 2; a `mean` beside a median gives `unsupported: median beside mean` | the mean taken instead of the median: the figure comes out 17; the rate's ratio not inverted: it comes out 0.5; the statistics not compared: a ratio of a mean to a median is printed |
-| unsupported | Linux's guest without the bench's toybox gives `unsupported: no bench toybox` for `pipeline` and `untar` | the probe dropped: the timed spawn fails in every sample and the cell is `failed`, never a number |
+| unsupported | Linux's guest without the bench's toybox gives `unsupported: no bench toybox` for `pipeline` and `untar` | the probe dropped (`ERX_PEER_SEED_NO_TOYBOX_STAT`): the timed spawn fails in every sample and the cell is `failed`, never a number |
 
 #### Open decisions of the workload rows
 
@@ -4701,7 +4701,9 @@ session's release, the bench's toybox (`true`, `find`, `xargs`, `grep`,
 `wc`, `tar` and `rm`) as a program beside `erx_peer_bench`, toybox's
 `sed` as a program command of `/bin`, and the generated tree, archive,
 Erlang source archive, shell script, its input and its expected output
-in the domain release. Its command line carries `erx.trace=0`, as
+in the domain release, the tree and archive at `/bench`, as in Linux's
+initramfs; the toybox is in `/bin`, where a session's programs start
+programs from ([design-programs.md](design-programs.md#what-a-program-can-start)). Its command line carries `erx.trace=0`, as
 every erXos benchmark boot's does, so the kernel's trace rings record
 nothing while cells run. At root's session the console types
 `erx_peer_bench posix`, or `erx_peer_bench rate`, by its bare name, at
