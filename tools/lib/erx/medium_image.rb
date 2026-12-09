@@ -96,6 +96,9 @@ module Erx
     # The medium's length in sectors: through the end of the data partition.
     def sectors(data_sectors: SUITE_DATA_SECTORS) = constant('data_start') + data_sectors
 
+    # The data partition's place among the logical partitions in medium order, from 0.
+    def data_logical = logicals.index { |logical| logical.type == 'data_type' }
+
     def logicals(data_sectors: SUITE_DATA_SECTORS)
       [Logical.new(ebr: constant('system_a_ebr'), type: 'system_type', start: constant('system_a_start'),
                    sectors: constant('system_sectors')),

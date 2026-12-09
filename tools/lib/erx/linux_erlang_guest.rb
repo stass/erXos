@@ -107,10 +107,11 @@ module Erx
     }.freeze
     # The data disk of the QEMU form, and of the board form the card's data partition: the
     # medium layout's fourth logical partition (docs/design-storage.md, "The boot medium's
-    # table"), which Linux numbers 8 since it numbers an MBR's logical partitions from 5,
-    # on the card the vendor's tree names mmc0.
+    # table"), which Linux numbers from 5 in the medium's order of logical partitions
+    # (MediumImage.data_logical), on the card the vendor's tree names mmc0.
     DISK = '/dev/vda'
-    BOARD_DISK = '/dev/mmcblk0p8'
+    LINUX_FIRST_LOGICAL = 5
+    BOARD_DISK = "/dev/mmcblk0p#{MediumImage.data_logical + LINUX_FIRST_LOGICAL}".freeze
     # The data disk (docs/design-bench.md, "Workloads: real work and the wire"): one raw
     # virtio disk, F2FS over the whole of it as erXos's format makes it (DataVolume.f2fs),
     # which Linux's own F2FS mounts read-write at /data, as the board form mounts the card's

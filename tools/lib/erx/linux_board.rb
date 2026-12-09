@@ -119,29 +119,38 @@ module Erx
     def lay_out(root:, runner:, platform:, name:, directory:, compiler:, linker:, revision:)
       raise Error, "linux board: Linux's guest runs no counterpart of #{name}" unless runs?(name)
       lock = LinuxGuest.lock(root: root, runner: runner)
-      work = Dir.mktmpdir("board-#{name}-", OutputDirectory.prepare(root: root, path: File.join(root, LinuxErlangGuest::OUTPUT)))
-      guest = erlang?(name) ? erlang_guest(root: root, runner: runner, name: name, directory: work) : guest(root: root, runner: runner, name: name)
-      pinned = BootPartition::FIRMWARE.map { |id| Dependencies.new(root: root, runner: runner).archive_for(id) }
-      plan = plan(platform: platform, command_line: guest.command_line, initramfs: guest.initramfs,
-                  linux: [KERNEL, TREE, LICENSE].to_h { |id| [id, lock.fetched_file(id)] },
-                  firmware: pinned.to_h { |source, path| [source.fetch('filename'), path] },
-                  bl31: Bl31.ensure(root: root, runner: runner, compiler: compiler, linker: linker),
-                  bl31_license: Bl31.license(root: root, runner: runner))
-      linux = guest.subject.merge('kernel' => LinuxGuest.pin_of(lock, KERNEL), 'tree' => LinuxGuest.pin_of(lock, TREE),
-                                  'command_line' => guest.command_line)
-      record = { 'source' => (revision && { 'commit' => revision.commit, 'dirty' => revision.dirty }),
-                 'inputs' => { 'platform' => platform.name, 'firmware' => pinned.map(&:first),
-                               'bl31' => Bl31.record(root: root, compiler: compiler, linker: linker),
-                               'linux' => linux } }
-      written = BootPartition.write_set(root: root, directory: directory, plan: plan, record: record)
-      BoardRun::Subject.new(set: Netboot.boot_set(File.dirname(written.record), record: BootPartition::SET_RECORD),
-                            record: written.record, identity: nil, deadline_seconds: guest.deadline_seconds, root_flags: nil)
-    ensure
-      FileUtils.rm_rf(work) if work
+      with_guest(root: root, runner: runner, name: name) do |guest|
+        pinned = BootPartition::FIRMWARE.map { |id| Dependencies.new(root: root, runner: runner).archive_for(id) }
+        plan = plan(platform: platform, command_line: guest.command_line, initramfs: guest.initramfs,
+                    linux: [KERNEL, TREE, LICENSE].to_h { |id| [id, lock.fetched_file(id)] },
+                    firmware: pinned.to_h { |source, path| [source.fetch('filename'), path] },
+                    bl31: Bl31.ensure(root: root, runner: runner, compiler: compiler, linker: linker),
+                    bl31_license: Bl31.license(root: root, runner: runner))
+        linux = guest.subject.merge('kernel' => LinuxGuest.pin_of(lock, KERNEL), 'tree' => LinuxGuest.pin_of(lock, TREE),
+                                    'command_line' => guest.command_line)
+        record = { 'source' => (revision && { 'commit' => revision.commit, 'dirty' => revision.dirty }),
+                   'inputs' => { 'platform' => platform.name, 'firmware' => pinned.map(&:first),
+                                 'bl31' => Bl31.record(root: root, compiler: compiler, linker: linker),
+                                 'linux' => linux } }
+        written = BootPartition.write_set(root: root, directory: directory, plan: plan, record: record)
+        BoardRun::Subject.new(set: Netboot.boot_set(File.dirname(written.record), record: BootPartition::SET_RECORD),
+                              record: written.record, identity: nil, deadline_seconds: guest.deadline_seconds, root_flags: nil)
+      end
+    end
+
+    # Yields the Guest of a run of benchmark name and answers what the block does: Linux's
+    # guest for a C run, or the Erlang guest's board form for an Erlang run, built in a
+    # work directory removed once the block, which lays its initramfs into the set, is done.
+    def with_guest(root:, runner:, name:)
+      return yield c_guest(root: root, runner: runner, name: name) unless erlang?(name)
+
+      Dir.mktmpdir("board-#{name}-", OutputDirectory.prepare(root: root, path: File.join(root, LinuxErlangGuest::OUTPUT))) do |work|
+        yield erlang_guest(root: root, runner: runner, name: name, directory: work)
+      end
     end
 
     # The Guest of Linux's guest for a C run of benchmark name.
-    def guest(root:, runner:, name:)
+    def c_guest(root:, runner:, name:)
       built = LinuxGuest.build(root: root, runner: runner, accel: ACCEL, benchmark: name, board: true)
       Guest.new(initramfs: built.fetch(:initrd), subject: built.fetch(:subject), command_line: command_line(name),
                 deadline_seconds: LinuxGuest.deadline_seconds(ACCEL, benchmark: name))

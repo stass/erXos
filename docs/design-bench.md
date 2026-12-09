@@ -3088,7 +3088,11 @@ warnings on it, so none lands inside a `BENCH` line, the governor that
 holds the configured frequency, a restart on a panic, the run's CPU count and the program's arguments; the netboot
 entry appends its boot name as the last two words,
 `erx.arg=-erx_bench_boot erx.arg=NAME`, as on every set
-([The boot name](#the-bench-images-boot-set)).
+([The boot name](#the-bench-images-boot-set)). An Erlang run's set,
+`erl`'s or `wire`'s, holds the board form of
+[Linux's Erlang guest](#linuxs-erlang-guest) instead, whose line has
+`ip=dhcp` before `--` and the client's term and scheduler count after
+it ([Workloads: real work and the wire](#workloads-real-work-and-the-wire)).
 
 The board's `/init` takes those two words off the program's arguments and
 prints the naming line before the run and its end line after it, in
@@ -3103,7 +3107,7 @@ like erXos's.
 
 `tools/erx bench NAME --env pi4-4gb-linux --console DEVICE|tcp:HOST:PORT
 --ssh DEST --key FILE` is [the walk](#the-walk) of a benchmark that has
-an `erx_peer_bench` counterpart, with Linux's set laid out under
+an `erx_peer_bench` counterpart, or of `erl` or `wire`, with Linux's set laid out under
 `build/linux-board` as its subject in place of erXos's bench images: the
 same queue behind the same served link, pointed back and removed after
 the run, the same `queue.json` and `walk.json`, and the same reboot

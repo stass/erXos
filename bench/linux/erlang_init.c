@@ -62,7 +62,10 @@
 #define EXEC_FAILED	127
 #define EVAL_MAX	1024
 #define SCHEDULERS_MAX	3
-/* The guest has no network device, so the cookie guards nothing but the seeded fault. */
+/*
+ * The nodes listen on the loopback alone, also on the board, whose wired interface has an
+ * address, so the cookie guards nothing but the seeded fault.
+ */
 #define COOKIE		"erx_bench"
 #ifdef ERX_INIT_SEED_ECHO_COOKIE
 #define ECHO_COOKIE	"erx_bench_seeded"
@@ -82,9 +85,10 @@ static const char *const modules[] = { ERX_INIT_MODULES };
 
 /*
  * Loads the data disk's modules, if any, mounts devtmpfs and waits for the disk, then mounts it at
- * /data; on a failure, says which step failed and leaves no /data.
+ * /data; on a failure, says which step failed and leaves no /data. Answers whether /data
+ * is mounted.
  */
-static void
+static bool
 mount_data(void)
 {
 	const struct timespec poll = { .tv_nsec = EPMD_POLL_NS };
@@ -99,27 +103,43 @@ mount_data(void)
 			printf("erx: init: the module %s did not load: %s\n", modules[i], strerror(errno));
 			if (fd >= 0)
 				close(fd);
-			return;
+			return (false);
 		}
 		close(fd);
 	}
 #endif
 	if (mount("devtmpfs", "/dev", "devtmpfs", 0, NULL) != 0) {
 		printf("erx: init: /dev did not mount: %s\n", strerror(errno));
-		return;
+		return (false);
 	}
 	while (stat(ERX_INIT_DISK, &disk) != 0) {
 		if (monotonic_s() >= deadline) {
 			printf("erx: init: %s did not appear\n", ERX_INIT_DISK);
-			return;
+			return (false);
 		}
 		nanosleep(&poll, NULL);
 	}
 	if (mkdir("/data", 0755) != 0 || mount(ERX_INIT_DISK, "/data", "f2fs", 0, NULL) != 0) {
 		printf("erx: init: %s did not mount at /data: %s\n", ERX_INIT_DISK, strerror(errno));
 		rmdir("/data");
-		return;
+		return (false);
 	}
+	return (true);
+}
+
+/*
+ * Ends every process but init and unmounts /data, so nothing writes the disk after its
+ * file system is closed and the machine's end leaves the volume whole for erXos, whose
+ * data partition it is on the board.
+ */
+static void
+unmount_data(void)
+{
+	kill(-1, SIGKILL);
+	while (waitpid(-1, NULL, 0) > 0 || errno == EINTR)
+		continue;
+	if (umount("/data") != 0)
+		printf("erx: init: /data did not unmount: %s\n", strerror(errno));
 }
 #endif
 
@@ -248,32 +268,41 @@ run(char *guests, const char *count)
 	const int64_t deadline = monotonic_s() + ERX_INIT_DEADLINE_S;
 	sigset_t chld, before;
 	pid_t client;
-	int status;
+	bool late = false;
+#ifdef ERX_INIT_DISK
+	bool mounted;
+#endif
 
 	if (!catch_children(&chld, &before)) {
 		printf("erx: init: SIGCHLD could not be caught\n");
 		return (false);
 	}
 #ifdef ERX_INIT_DISK
-	mount_data();
+	mounted = mount_data();
 #endif
-	if ((client = start(guests, count, &before)) < 0)
-		return (false);
-	status = await(client, CLIENT, &chld, deadline);
-	report(CLIENT, status);
-	return (timed_out(status));
+	if ((client = start(guests, count, &before)) >= 0) {
+		const int status = await(client, CLIENT, &chld, deadline);
+
+		report(CLIENT, status);
+		late = timed_out(status);
+	}
+#ifdef ERX_INIT_DISK
+	if (mounted)
+		unmount_data();
+#endif
+	return (late);
 }
 
 int
 main(int argc, char **argv)
 {
+	bool late = false;
 #ifdef ERX_INIT_BOARD
 	const char *name = boot_name(&argc, argv);
 
 	if (name != NULL)
 		printf("erx: bench: boot %s\n", name);
 #endif
-	bool late = false;
 
 	if (argc != 3)
 		printf("erx: init: expected the guests' term and the scheduler count, got %d arguments\n", argc - 1);
