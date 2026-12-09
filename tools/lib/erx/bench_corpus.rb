@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'zlib'
 require_relative 'error'
 
 module Erx
@@ -27,6 +28,12 @@ module Erx
     SOURCE_APP = 'erlang/apps/erx_net'
     SOURCE_GLOBS = %w[src/*.erl include/*.hrl].freeze
     START_RELEASE = 'erx_bench_start'
+    # The wire rows' inputs (docs/design-bench.md, "Workloads: real work and the wire"):
+    # the stream pattern, the generator's 64 KiB block repeated to STREAM_BYTES, and the
+    # 1 KiB HTTP body, each from the seed.
+    STREAM_BLOCK_BYTES = 65_536
+    STREAM_BYTES = 256 * 1_048_576
+    BODY_BYTES = 1024
 
     # A file of the tree: its path relative to the tree's root, and its bytes.
     Entry = Data.define(:path, :bytes)
@@ -84,6 +91,19 @@ module Erx
       end
       %({release, {"#{START_RELEASE}", "1"}, {erts, "#{erts}"}, [{kernel, "#{kernel}"}, {stdlib, "#{stdlib}"}]}.\n)
     end
+
+    # The stream pattern's block, which every write and read of a stream repeats.
+    def stream_block(seed: SEED) = Random.new(seed + 1).bytes(STREAM_BLOCK_BYTES).freeze
+
+    # The CRC-32 of the pattern of bytes, whole blocks, as erlang:crc32/2 and Zlib.crc32 take it.
+    def stream_crc(block, bytes: STREAM_BYTES)
+      raise Error, "bench corpus: #{bytes} is not whole stream blocks" unless (bytes % block.bytesize).zero?
+
+      (bytes / block.bytesize).times.reduce(0) { |crc, _| Zlib.crc32(block, crc) }
+    end
+
+    # The HTTP body httpd's module serves from memory.
+    def body(seed: SEED) = Random.new(seed + 2).bytes(BODY_BYTES).freeze
 
     # The program's flags for the corpus's shape (PeerBench.flags), from the tree itself; the
     # key is a bare word, which the program makes a string, so no build system's quoting can

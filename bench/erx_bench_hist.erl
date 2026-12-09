@@ -25,7 +25,7 @@ erx_wake_bench), each module exporting cells(Arguments, Clock). main/1 is a stoc
 OTP boot's entry: the same run, printed under the oracle's identity line.
 """.
 -export([main/1, run/1, bucket/1, bounds/1, batch/2, cell/2, calibrate/0, clock_line/1, cell_line/1,
-         reason/2]).
+         window_line/1, ready_line/1, reason/2]).
 
 %% Sub-buckets per octave, and the largest samples a line carries.
 -define(SUB, 64).
@@ -79,7 +79,7 @@ run(Guests) ->
 
 guest_lines({Module, Arguments}, Clock) ->
     try
-        [cell_line(Cell) || Cell <- Module:cells(Arguments, Clock)]
+        [Line || Cell <- Module:cells(Arguments, Clock), Line <- cell_lines(Cell)]
     catch
         _:_ -> []
     end.
@@ -187,9 +187,27 @@ read_pair() ->
 -spec clock_line(map()) -> binary().
 clock_line(Clock) -> line(<<"CLOCK ">>, Clock).
 
+%% A rate cell, one with windows (each [Window, Worker, Iterations]), is its WINDOW lines
+%% in order and then its BENCH line ("A rate cell").
+cell_lines(#{windows := Windows} = Cell) ->
+    [window_line(Window) || Window <- Windows] ++ [cell_line(maps:remove(windows, Cell))];
+cell_lines(Cell) -> [cell_line(Cell)].
+
 -doc "A BENCH line from a cell, without its line end.".
 -spec cell_line(map()) -> binary().
 cell_line(Cell) -> line(<<"BENCH ">>, Cell).
+
+-doc "A rate cell's WINDOW line from [Window, Worker, Iterations], without its line end.".
+-spec window_line([non_neg_integer()]) -> binary().
+window_line([Window, Worker, Iterations]) ->
+    line(<<"WINDOW ">>, #{window => Window, worker => Worker, iterations => Iterations}).
+
+-doc """
+A READY line from its fields, without its line end: a guest whose run waits on a
+peer (erx_wire_bench) names in it what the peer is to reach.
+""".
+-spec ready_line(map()) -> binary().
+ready_line(Fields) -> line(<<"READY ">>, Fields).
 
 %% A line and its checksum (docs/design-bench.md, "A benchmark"): a space and the CRC-32 of
 %% the line's bytes before it, in eight lowercase hexadecimal digits, so a line damaged on
