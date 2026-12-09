@@ -1920,3 +1920,35 @@ item(id: :network_one_addressing_table_for_every, title: "network, one addressin
     """).
   tag(name: :planned_feature).
 }
+
+item(id: :network_tcp_send_credit_not_built, title: "network, TCP send credit is not built: a timed-out send's rest leaves out its piece in flight", severity: :high) {
+  body(text: """
+    network, the stream's send credit (design-network-stack.md, "Send credit") is not
+    built: the socket process sends a `send` in pieces of at most 64 KiB, one at a time,
+    and the connection answers each once all of it is in the send buffer
+    (`erx_tcp_user:fill/3`), taking what fits and holding the rest of the piece until
+    room opens. So a send whose `send_timeout` passes while a piece is in flight is
+    answered `{error, {timeout, Rest}}` with `Rest` leaving out that piece
+    (`erx_gen_tcp_core:withdrawn/3`; its module doc states this as "A piece in flight
+    when the deadline passes counts as sent", where the design says `Rest` is the bytes
+    not yet sent), though only part of it may be in the buffer: if the owner then closes
+    or shuts the write side, `tcp_usrclosed` sets `snd_closed` and the connection
+    answers the held part `epipe` (`erx_tcp:answer_send/1`) to no one, so bytes the
+    caller was told went never reach the stream. That is a wrong answer given as a
+    right one, which the project does not defer, so the fix is open, not parked. Under
+    `send_timeout_close` the answer is `{error, timeout}`, which claims no count, and a
+    send that ends with the connection is the design's own race of a write with a RST.
+    Answering the deadline only after the piece's reply would wait on the peer's
+    reading. Two fixes: build send credit as the design states (the connection's grant
+    rule and its reservation at the grant, the socket process's count, the shapes in
+    `erx_net_admit` and `erx_sock_admit`, their fuzz targets), which removes the piece
+    in flight, so `Rest` is exactly the bytes past the credit; or, sooner, a request
+    that withdraws the waiting piece, answered with the part the connection still holds
+    (replies on one pair arrive in order, so a piece's `ok` that crosses it is seen
+    first), which costs the deadline one lane round trip but is a request shape the
+    design does not name and that send credit deletes. Either comes with a core test
+    that a send timed out with a piece half taken answers exactly the bytes not taken.
+    """).
+  see(target: "docs/design-network-stack.md#the-socket-process").
+  tag(name: :bug).
+}
