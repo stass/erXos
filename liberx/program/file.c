@@ -68,7 +68,6 @@ static pthread_mutex_t chdir_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t cwd_lock = PTHREAD_MUTEX_INITIALIZER;
 static char cwd[ERX_PROG_PATH_MAX + 1] = "/";
 
-/* A file request's value: {file, lcreate, Path, Flags, Mode} with the longest path, and its framing. */
 /* A request's value: its paths, a renameat's two at most, and the rest of the term. */
 #define VALUE_MAX	(2 * ERX_PROG_PATH_MAX + 64)
 

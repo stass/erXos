@@ -1418,9 +1418,10 @@ server, every walk carries only plain names (F2), and an entry's top, a
 bind's root, a narrowed program's mount and `/` need no rule of their
 own. A relative path starts at the place of the working directory, or, for
 a program's path request that names a directory it holds open
-(`openat`'s descriptor), at the place that directory's open reached,
-kept with its description
-([design-programs.md](design-programs.md#descriptors-and-files)).
+(`openat`'s descriptor), from that directory's description: plain
+names below its place, with the authority it was opened with
+([design-file-requests.md](design-file-requests.md),
+      [design-programs.md](design-programs.md#descriptors-and-files)).
 
 **One implementation.** In an image resolution has one implementation:
 a C17 pure function of the runtime's file core, with the contract this

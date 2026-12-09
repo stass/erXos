@@ -183,7 +183,7 @@ int	erx_prog_file_truncate(const char *path, off_t length);
  * readlinkat: {file, readlink, Base, Path}, a link's text, its last link not
  * followed, of which at most size bytes are copied into buf with no NUL, as
  * FreeBSD's kern_readlinkat copies it.  The bytes copied, or a negative errno:
- * -EINVAL for a file that is not a link, or a check the path takes before
+ * -EINVAL for a file that is not a link, or the error of a check the path takes before
  * anything is sent.
  */
 ssize_t	erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size);

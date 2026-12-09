@@ -754,8 +754,6 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
         {Action, {ok, File, Type}} ->
             {Place, _} = Below = erx_below(Action, Table),
             {ok, File, erx_kind(Type, Place), Below};
-        {Action, {ok, File}} ->
-            {ok, File, file, erx_below(Action, Table)};
         {_, Error} -> Error
     end.
 

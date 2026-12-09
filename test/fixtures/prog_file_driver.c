@@ -1132,7 +1132,8 @@ main(int argc, char **argv)
 			if (got > 0)
 				printf("%zd %.*s\n", got, (int)got, text);
 			else
-				printf("%zd\n", got);		} else if (strcmp(word, "getcwd") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
+				printf("%zd\n", got);
+		} else if (strcmp(word, "getcwd") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
 			/* getcwd SIZE: its answer, the length with the NUL, then the text when it is one. */
 			char cwd[ERX_PROG_PATH_MAX + 1];
 			const long got = erx_prog_file_getcwd(cwd, (size_t)a);
