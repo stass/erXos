@@ -41,6 +41,7 @@ label_at(uint32_t index)
 }
 
 /* What neither backend offers, a kind that does not exist, and every handle checked. */
+/* Call table row: `erx_irq_create` (FD13, FD14, FD23). */
 bool
 function_api_case_irq_refusals(void)
 {
@@ -52,6 +53,7 @@ function_api_case_irq_refusals(void)
 	    erx_irq_ack(UINT64_C(1) << 40) == ERX_ESTALE && erx_group_take_ready(1) == ERX_ETYPE);
 }
 
+/* Call table row: `erx_irq_create` (FD13, FD14, FD23). */
 static bool
 case_irq_line_refused(void)
 {
@@ -61,6 +63,7 @@ case_irq_line_refused(void)
 }
 
 /* A software object has no line to mask, so its ack does nothing, bound or not. */
+/* Call table row: `erx_irq_create` (FD13, FD14, FD23). */
 bool
 function_api_case_irq_ack_unbound(void)
 {
@@ -98,6 +101,7 @@ ready_once_helper(uint64_t arg)
 	erx_thread_exit();
 }
 
+/* Call table row: `erx_irq_create` (FD13, FD14, FD23). */
 static bool
 case_irq_ready_once(void)
 {
@@ -140,6 +144,7 @@ irq_wakes_helper(uint64_t arg)
 }
 
 /* A worker fires and waits for the turn: one lost wake stops the pair until the patience runs out. */
+/* Call table rows: `erx_irq_create` (FD13, FD14, FD23) and `erx_park` (FD16). */
 bool
 function_api_case_irq_wakes_parked(void)
 {
@@ -157,6 +162,7 @@ function_api_case_irq_wakes_parked(void)
 }
 
 /* Objects run out as threads do. */
+/* Call table row: `erx_irq_create` (FD13, FD14, FD23). */
 bool
 function_api_case_irq_objects_run_out(void)
 {

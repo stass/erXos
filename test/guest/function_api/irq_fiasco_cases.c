@@ -29,6 +29,7 @@ static _Atomic uint32_t executor_answer;
  * "A bind to a thread"): the fire ends the thread's wait with the label; bound, the object
  * does not move to a group; unbound, a group takes it.
  */
+/* Call table row: `erx_irq_create` (FD13, FD14, FD23). */
 static bool
 case_irq_thread_target(void)
 {
@@ -57,6 +58,7 @@ irq_executor_helper(uint64_t irq)
  * ERX_ETYPE, and the object stays unbound, so a group then takes it; the object goes,
  * whatever the steps answered.
  */
+/* Call table rows: `erx_irq_create` (FD13, FD14, FD23) and `erx_park` (FD16). */
 static bool
 case_irq_executor_target(void)
 {

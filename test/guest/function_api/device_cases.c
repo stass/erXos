@@ -60,6 +60,7 @@ map_object(uint64_t mem, uint64_t size, uint32_t prot, uint64_t *addr)
 	return (erx_vm_reserve(ERX_CAP_SELF, 0, size, 0, addr) == ERX_OK && erx_vm_map(ERX_CAP_SELF, *addr, size, mem, 0, prot) == ERX_OK);
 }
 
+/* Call table row: `erx_mem_create_physical` (FD13). */
 static bool
 case_physical_reads_registers(void)
 {
@@ -77,6 +78,7 @@ case_physical_reads_registers(void)
  * a physical object's entry holds no PHYS (its creation kind's default set), so admission
  * refuses its dma_addr with ERX_ERIGHTS.
  */
+/* Call table rows: `erx_mem_create_physical` (FD13) and `erx_mem_create` (FD5, FD9). */
 static bool
 case_physical_refusals(void)
 {
@@ -122,6 +124,7 @@ contiguous_in_range(uint64_t pool, uint64_t next)
  * Each run is aligned to a page and holds its pages alone, within the pool's. 9 MiB is
  * more than a 1920x1080 screen's image at 4 bytes a pixel, and is one object.
  */
+/* Call table row: `erx_mem_create_contiguous` (FD12, FD13). */
 static bool
 case_contiguous_runs(void)
 {
@@ -155,6 +158,7 @@ case_contiguous_runs(void)
 }
 
 /* fw_cfg reads its own request from a run and writes its signature into the run's second page. */
+/* Call table row: `erx_mem_create_contiguous` (FD12, FD13). */
 static bool
 case_contiguous_device_writes(void)
 {

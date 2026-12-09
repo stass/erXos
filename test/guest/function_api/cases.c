@@ -97,6 +97,7 @@ page_is_zero(uint64_t addr)
 }
 
 /* Commit, write, decommit, recommit: the page reads zeros, its neighbours do not. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_decommit_recommit_reads_zeros(void)
 {
@@ -114,6 +115,7 @@ case_decommit_recommit_reads_zeros(void)
 }
 
 /* A release and a fresh reserve of the same pages: nothing the last holder wrote shows. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_released_pages_read_zeros(void)
 {
@@ -133,6 +135,7 @@ case_released_pages_read_zeros(void)
 }
 
 /* No access and back keeps both the page and its contents. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_no_access_and_back_keeps_contents(void)
 {
@@ -151,6 +154,7 @@ case_no_access_and_back_keeps_contents(void)
 }
 
 /* Read-only, then raised to read-write. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_read_only_raises_to_read_write(void)
 {
@@ -173,6 +177,7 @@ case_read_only_raises_to_read_write(void)
  * everything above the guard read-write. Only the stack costs pages, and access
  * commits them.
  */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_stack_through_no_access(void)
 {
@@ -197,6 +202,7 @@ case_stack_through_no_access(void)
 }
 
 /* A protect the pool cannot cover changes nothing: committing its first page alone costs exactly one. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_refused_protect_changes_nothing(void)
 {
@@ -214,6 +220,7 @@ case_refused_protect_changes_nothing(void)
 }
 
 /* Write with execute is refused, as is every value that is not a protection. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_write_and_execute_refused(void)
 {
@@ -230,6 +237,7 @@ case_write_and_execute_refused(void)
 }
 
 /* The call table's other refusals, and holes where each call treats them its own way. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_refusals(void)
 {
@@ -249,6 +257,7 @@ case_refusals(void)
 }
 
 /* A fixed reserve replaces what the range held: its pages return, and it reads zeros. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_fixed_reserve_replaces(void)
 {
@@ -271,6 +280,7 @@ case_fixed_reserve_replaces(void)
  * from each protection to each other keeps its contents and its one pool page,
  * and an uncommitted page given access costs one page and reads zeros.
  */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_every_protection_change(void)
 {
@@ -314,6 +324,7 @@ case_every_protection_change(void)
  * another reservation that stays writable: no moment of the change, and no
  * neighbour, may stop it.
  */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_many_pages_between_write_and_execute(void)
 {
@@ -342,6 +353,7 @@ case_many_pages_between_write_and_execute(void)
 }
 
 /* The whole pool at once: the index at its fullest. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_whole_pool_commits(void)
 {
@@ -361,6 +373,7 @@ case_whole_pool_commits(void)
 static uint64_t pool_at_start;
 
 /* Every memory case above gave back what it took. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_pool_count_steady(void)
 {
@@ -491,6 +504,7 @@ tls_helper(uint64_t arg)
 }
 
 /* The start record reaches the thread: its argument, its thread pointer, its stack. */
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_tls_and_arg(void)
 {
@@ -513,6 +527,7 @@ utcb_helper(uint64_t arg)
 }
 
 /* Each thread's UTCB holds its own address and is its own: a neighbour's store leaves this one's alone. */
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_utcb_is_each_threads(void)
 {
@@ -542,6 +557,7 @@ idle_helper(uint64_t arg)
  * NULL names no object (docs/design-fiasco.md, "Reserved values"): a create whose budget and space are
  * ERX_CAP_NULL, where neither row admits it, is ERX_ESTALE on both backends, and no thread is made.
  */
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_null_names_no_object(void)
 {
@@ -554,6 +570,7 @@ case_null_names_no_object(void)
 	return (status == ERX_ESTALE && thread == 0);
 }
 
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_double_start_refused(void)
 {
@@ -572,6 +589,7 @@ case_double_start_refused(void)
  * entry, ERX_ESTALE, as a stale one does; a clear word is the stub's own,
  * which knows only its task's threads, so a forged handle there is ERX_EINVAL.
  */
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_bad_handle_refused(void)
 {
@@ -590,6 +608,10 @@ case_bad_handle_refused(void)
  * erx_irq_route, which no row names. erx_thread_set_urgency's row refuses a thread other
  * than the caller's own, as 0 is.
  */
+/*
+ * Call table rows: `erx_thread_create` (`erx_thread_stop`, `_read`, `_write`),
+ * `erx_thread_set_urgency` (FD15, FD16), `erx_irq_create` (`erx_irq_route`) and `erx_ipc_send` (FD3, FD19).
+ */
 static bool
 case_unsupported_refused(void)
 {
@@ -602,6 +624,7 @@ case_unsupported_refused(void)
  * A grant keeps its CPU set and a report gives it back, marked reported only once configured,
  * with the status page's counts; capacity and usage are never reported.
  */
+/* Call table row: `erx_group_create` (FD6, FD14, FD15). */
 static bool
 case_group_info_and_configure(void)
 {
@@ -635,6 +658,10 @@ case_group_info_and_configure(void)
  * erx_info_partial naming both, a budget's used moving with a commit and a decommit with
  * its bit clear and erx_info_partial naming it alone, threads listed up to ERX_ERANGE, and
  * the refusals.
+ */
+/*
+ * Call table rows: `erx_cap_dup` (`erx_object_info`; FD1, FD3, FD4,
+ * FD5, FD6) and "Reporting kernel objects" (FD2, FD6).
  */
 static bool
 case_object_info(void)
@@ -689,6 +716,7 @@ case_object_info(void)
 	    erx_object_info(0, UINT32_C(99), 0, window, sizeof(window)) == ERX_EINVAL);
 }
 
+/* Call table row: `erx_umtx_wait` (FD22). */
 static bool
 case_umtx_word_differs(void)
 {
@@ -697,6 +725,7 @@ case_umtx_word_differs(void)
 	return (erx_umtx_wait(word_addr(&word), 0, ERX_WAIT_FOREVER) == ERX_OK);
 }
 
+/* Call table row: `erx_umtx_wait` (FD22). */
 static bool
 case_umtx_past_deadline(void)
 {
@@ -706,6 +735,7 @@ case_umtx_past_deadline(void)
 }
 
 /* A timed wait returns no sooner than its deadline, at several lengths. */
+/* Call table row: `erx_umtx_wait` (FD22). */
 static bool
 case_umtx_timeout_not_early(void)
 {
@@ -732,6 +762,7 @@ counted_helper(uint64_t arg)
 }
 
 /* A wake with no waiter counts none, and one that reaches its waiter counts it, whenever that waiter got there. */
+/* Call table row: `erx_umtx_wait` (FD22). */
 static bool
 case_umtx_wake_counts(void)
 {
@@ -766,6 +797,7 @@ ping_helper(uint64_t arg)
 }
 
 /* Turn by turn: one lost wake and the pair stops until the patience runs out. */
+/* Call table row: `erx_umtx_wait` (FD22). */
 static bool
 case_umtx_ping_pong(void)
 {
@@ -801,6 +833,7 @@ race_helper(uint64_t arg)
 	park_forever();
 }
 
+/* Call table row: `erx_umtx_wait` (FD22). */
 static bool
 case_umtx_timeout_races_wake(void)
 {
@@ -835,6 +868,7 @@ memory_helper(uint64_t arg)
 }
 
 /* Two threads call the memory calls at once; the count comes back. Their stacks count first. */
+/* Call table row: `erx_vm_reserve` (FD7, FD8, FD34). */
 static bool
 case_memory_from_threads(void)
 {
@@ -856,6 +890,7 @@ case_memory_from_threads(void)
  * An empty mask and a CPU past any there is are refused and leave the thread ready to
  * start. A mask holding a CPU that exists is taken, whatever else it names.
  */
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_affinity_refused(void)
 {
@@ -886,6 +921,7 @@ join_helper(uint64_t arg)
  * clears it, and a thread reuses the same stack as soon as it does. The joined
  * handle names no thread: a start or an affinity of it is ERX_EINVAL.
  */
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_join_loop(void)
 {
@@ -923,6 +959,7 @@ detached_helper(uint64_t base)
 }
 
 /* The backend releases each stack, so the pool's count comes back with no join to wait on. */
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_detached_loop(void)
 {
@@ -952,6 +989,7 @@ case_detached_loop(void)
 	return (true);
 }
 
+/* Call table row: `erx_park` (FD16). */
 static bool
 case_park_refusals(void)
 {
@@ -999,6 +1037,7 @@ park_self_helper(uint64_t arg)
 	erx_thread_exit();
 }
 
+/* Call table row: `erx_park` (FD16). */
 static bool
 case_park_alone(void)
 {
@@ -1029,6 +1068,7 @@ park_gate_helper(uint64_t arg)
 	erx_thread_exit();
 }
 
+/* Call table row: `erx_park` (FD16). */
 static bool
 case_park_trigger_in_window(void)
 {
@@ -1069,6 +1109,7 @@ park_worker_helper(uint64_t arg)
 }
 
 /* Two executors and a trigger per round: one lost wake stops the turn. */
+/* Call table row: `erx_park` (FD16). */
 static bool
 case_park_ping(void)
 {
@@ -1130,6 +1171,7 @@ park_race_helper(uint64_t arg)
 	erx_thread_exit();
 }
 
+/* Call table row: `erx_park` (FD16). */
 static bool
 case_park_timeout_races_wake(void)
 {
@@ -1145,6 +1187,7 @@ case_park_timeout_races_wake(void)
 	return (function_api_wait_for(&function_api_done, 1) && atomic_load(&park_race_stale) == 0);
 }
 
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_many_threads(void)
 {
@@ -1156,6 +1199,7 @@ case_many_threads(void)
 }
 
 /* A bad way to end is refused, and the machine goes on. */
+/* Call table row: `erx_watchdog_pet` (`erx_machine_end`; FD26, FD29). */
 static bool
 case_machine_end_refused(void)
 {
@@ -1163,6 +1207,7 @@ case_machine_end_refused(void)
 }
 
 /* The table's last indices never start: no free one is ERX_ENOMEM. */
+/* Call table row: `erx_thread_create` (FD2, FD14, FD15, FD16, FD19). */
 static bool
 case_indices_run_out(void)
 {
@@ -1181,6 +1226,7 @@ case_indices_run_out(void)
 #define ENTROPY_FILL	UINT64_C(0xaaaaaaaaaaaaaaaa)
 
 /* Two reads differ, and a read fills what it says and no byte past it. */
+/* Call table row: `erx_entropy_read` (FD26). */
 static bool
 case_entropy_read(void)
 {
@@ -1203,6 +1249,7 @@ case_entropy_read(void)
 	return (atomic_load(&utcb->mr[0]) != first[0] || atomic_load(&utcb->mr[1]) != first[1]);
 }
 
+/* Call table row: `erx_entropy_read` (FD26). */
 static bool
 case_entropy_add(void)
 {
@@ -1215,6 +1262,7 @@ case_entropy_add(void)
 	    erx_entropy_take(out, sizeof(out)) == ERX_OK);
 }
 
+/* Call table row: `erx_entropy_read` (FD26). */
 static bool
 case_entropy_refusals(void)
 {
@@ -1248,6 +1296,7 @@ bytes_filled(const uint8_t *bytes, size_t from, size_t to)
  * len, every mr word that held them is zero and the next is untouched, and a refused length
  * changes neither out nor mr.
  */
+/* Call table row: `erx_entropy_read` (FD26). */
 static bool
 case_entropy_take(void)
 {
@@ -1272,6 +1321,7 @@ case_entropy_take(void)
 }
 
 /* What is wrong with a request before any device comes into it. */
+/* Call table rows: `erx_mem_create_physical` (FD13) and `erx_mem_create_contiguous` (FD12, FD13). */
 static bool
 case_mem_device_refusals(void)
 {

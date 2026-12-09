@@ -59,6 +59,7 @@ map_two_pages(uint64_t mem)
 }
 
 /* A record at its last generation retires when its object goes, and the next create takes another. */
+/* Call table rows: `erx_cap_dup` (FD1, FD3, FD4, FD5, FD6) and `erx_mem_create` (FD5, FD9). */
 bool
 function_api_case_generations(void)
 {
@@ -140,6 +141,7 @@ stale_after_reuse(void)
  * of it is ERX_ESTALE too, in every wrapper that takes it; and it stays so once its record
  * holds a new object. A closed handle's old value stays so once its entry is taken again.
  */
+/* Call table row: `erx_cap_dup` (FD1, FD3, FD4, FD5, FD6). */
 bool
 function_api_case_stale_handle(void)
 {
@@ -163,6 +165,7 @@ function_api_case_stale_handle(void)
  * last mapping; and its creator destroys a mapped object, which revokes the mapping. A dup
  * of a dup is how this case sees a handle is good, since a map would keep the object.
  */
+/* Call table rows: `erx_cap_dup` (FD1, FD3, FD4, FD5, FD6) and `erx_mem_create` (FD5, FD9). */
 bool
 function_api_case_dup_and_close(void)
 {
@@ -209,6 +212,7 @@ function_api_case_dup_and_close(void)
  * time_set_offset names the time page alone, so another object reached through an entry
  * holding WRITE is ERX_ETYPE.
  */
+/* Call table rows: `erx_image_slice` (FD10) and the time page row (FD27). */
 bool
 function_api_case_memory_where_another_belongs(void)
 {
@@ -412,8 +416,9 @@ rights_irq_bind(void)
 
 /*
  * budget_create's parent: budget (CARVE). A budget the refused call made wrongly is closed.
- * Then the budget row's resize from the root: the one wall grows within the root's. The
- * backend makes none of its refusals (docs/track/fiasco.dl, "budgets are not walls").
+ * Then the budget row's resize from the root: the one wall grows within the root's. The carved
+ * budget is a wall, the one kind the row creates on Fiasco (an elastic kind is ERX_ENOTSUP). The
+ * backend makes none of the row's other refusals (docs/track/fiasco.dl, "budgets are not walls").
  */
 static bool
 rights_carve(void)
@@ -427,14 +432,18 @@ rights_carve(void)
 	lacking = rights_lacking(budget, ERX_HR_CARVE);
 	before = table_state();
 	passed = lacking != 0 &&
-	    rights_refused("budget_create", before, erx_budget_create(lacking, ERX_BUDGET_ELASTIC, 1, 2, &refused)) &&
-	    erx_budget_create(budget, ERX_BUDGET_ELASTIC, 1, 2, &carved) == ERX_OK &&
+	    rights_refused("budget_create", before, erx_budget_create(lacking, ERX_BUDGET_WALL, 1, 1, &refused)) &&
+	    erx_budget_create(budget, ERX_BUDGET_WALL, 1, 1, &carved) == ERX_OK &&
 	    rights_step("resize", erx_budget_resize(budget, 8, 8) == ERX_OK);
 	rights_close(refused, carved);
 	rights_close(lacking, budget);
 	return (passed);
 }
 
+/*
+ * Call table rows: `erx_image_slice` (FD10), `erx_mem_create_paged` (FD9), `erx_mem_child`,
+ * `erx_mem_create_contiguous` (FD12, FD13), `erx_irq_create` (FD13, FD14, FD23) and `erx_budget_create` (FD25).
+ */
 bool
 function_api_case_call_rights(void)
 {
