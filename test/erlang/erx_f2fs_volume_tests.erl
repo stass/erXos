@@ -1117,6 +1117,34 @@ a_write_survives_fsync_unmount_and_every_cut_test_() ->
                                    end)
      end}.
 
+%% On the 64 GiB disk's first boot's volume, whose SIT and NAT copies span
+%% more than one segment each, a file made, written and fsynced beside one
+%% written and not synced, as the block device suite's guest writes them, is
+%% whole on the medium as written when the fsync answers, read back by a
+%% read-only mount and by a read-write one, which writes its mount checkpoint.
+a_new_file_fsynced_is_on_a_64_gib_disks_volume_test_() ->
+    {timeout, 120,
+     fun() ->
+             %% The data partition the first boot grows: to the disk's last whole
+             %% erase unit (BlockDevice.grown_mib).
+             Sectors = (64 bsl 30) div ?SECTOR div ?ERX_MEDIUM_ERASE_SECTORS * ?ERX_MEDIUM_ERASE_SECTORS
+                 - ?ERX_MEDIUM_DATA_START,
+             {Volume, Device} = start_on(fresh(Sectors), read_write),
+             Root = root_of(Volume),
+             Synced = binary:copy(<<16#5a>>, 10000),
+             {_U, UH} = file(Volume, Root, <<"unsynced">>),
+             ?assertEqual({ok, 10000, 0}, erx_f2fs_calls:write(UH, 0, binary:copy(<<16#a5>>, 10000), Volume)),
+             {_S, SH} = file(Volume, Root, <<"synced">>),
+             ?assertEqual({ok, 10000, 0}, erx_f2fs_calls:write(SH, 0, Synced, Volume)),
+             ?assertEqual(ok, erx_f2fs_calls:fsync(SH, Volume)),
+             {Written, _Journal} = gen_server:call(Device, journal),
+             stop(Volume),
+             ?assertEqual({[<<"synced">>], Synced}, lists:keyfind([<<"synced">>], 1, paths_on(Written))),
+             {Again, _} = start_on(Written, read_write),
+             ?assertEqual({[<<"synced">>], Synced}, lists:keyfind([<<"synced">>], 1, paths(Again, root_of(Again)))),
+             stop(Again)
+     end}.
+
 %% Check over every crash state of Journal's writes on Medium.
 cuts(Medium, Journal, Check) ->
     rand:seed(exsss, {16#f2f5, 10, length(Journal)}),

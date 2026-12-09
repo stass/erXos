@@ -2025,13 +2025,14 @@ item(id: :storage_first_boot, title: "storage, the first boot", severity: :mediu
       (`boot/1`) reads the boot words for the slot and the trial; the mount step's host tests are built with their
     seeds (`test/host/erx_storage_data_test.rb`), among them no request before the clear's answer, and the first
     boot's cuts as `erx_crash_states`'s per-sector states, the format's last write enumerated whole, with the
-    seed of a clear between that write and its flush. What remains: (6) the QEMU recovery test of
-    [design-storage.md](design-storage.md#verification-and-testing); (8) a check that the storage domain's memory
+    seed of a clear between that write and its flush. What remains: (8) a check that the storage domain's memory
     row covers a first boot's format; (9) from that
-    section's "The first boot" rows: the QEMU first boot on a larger disk with its two seeds; and a case that
+    section's "The first boot" rows: a case that
     boots the cut states
     of the table's three records and of a torn fresh sector through the partition process and the mount step
-    together, which the partition process's and the stamps' host tests check apart.
+    together, which the partition process's and the stamps' host tests check apart. Built: (6), the QEMU recovery test of
+    [design-storage.md](design-storage.md#verification-and-testing), and (9)'s QEMU first boot on a larger disk with its two seeds.
+    The vault's parts of these rows wait for the vault.
     """).
   see(target: "docs/design-storage.md#the-first-boot").
   see(target: "docs/design-storage.md#verification-and-testing").

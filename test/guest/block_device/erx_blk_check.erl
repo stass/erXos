@@ -9,7 +9,8 @@
 %% command line's `-run erx_blk_check main` in the system domain. The block driver and /data
 %% run in the storage domain (docs/design-storage.md, "Read-write storage"), so each
 %% entry waits for that domain's node to run erx_storage, loads this module's object code there
-%% and runs the step at that node with erpc; the step's lines come back as its answer and
+%% and runs the step at that node with erpc, a step that reads or writes /data once /data is
+%% mounted there (run/1); the step's lines come back as its answer and
 %% the system domain prints them. No production image holds it.
 %%
 %% It drives the driver only through erx_blk's public calls: it reports the transport
@@ -39,7 +40,7 @@
 %% unsynced one, which nothing promises.
 %%
 %% data_fresh/0 is a first boot's, on a medium whose data partition the boot formats: it
-%% waits for /data, reports its size as its grant's statfs gives it, in MiB, whether /data/synced is
+%% reports /data's size as its grant's statfs gives it, in MiB, whether /data/synced is
 %% there, which an earlier volume's file would be, and then writes both power-cut files as
 %% data_write does, so a later boot's data_read reads them back.
 %%
@@ -100,12 +101,15 @@
 -define(DATA_BYTES, 10000).
 -define(SYNCED, "/data/synced").
 -define(UNSYNCED, "/data/unsynced").
-%% The storage domain's node (its manifest row's name at the machine's host) and how long
-%% an entry waits for it to run erx_storage, polling every POLL_MS, and for its step.
+%% The storage domain's node (its manifest row's name at the machine's host), how long
+%% an entry waits for it to run erx_storage, polling every POLL_MS, and for its step, and
+%% how long a /data step waits for /data within its step's time, so the wait's failure
+%% line comes back before the step's call is abandoned.
 -define(STORAGE_NODE, 'storage@erxos').
 -define(STORAGE_WAIT_MS, 90000).
 -define(POLL_MS, 200).
 -define(STEP_MS, 60000).
+-define(DATA_WAIT_MS, 45000).
 %% data_restart's file, data_content(2), and how long it waits for the storage domain to
 %% end once its volume process is killed. The kill waits KILL_DELAY_MS, so the kill step's answer
 %% leaves the node before the domain's end can overtake it.
@@ -135,13 +139,13 @@ main() -> report(at_storage(main_here) ++ control()).
 medium() -> report(at_storage(medium_here)).
 
 -spec data_write() -> ok.
-data_write() -> report(at_storage(data_write_here)).
+data_write() -> report(at_storage({data, data_write_here})).
 
 -spec data_read() -> ok.
-data_read() -> report(at_storage(data_read_here)).
+data_read() -> report(at_storage({data, data_read_here})).
 
 -spec data_fresh() -> ok.
-data_fresh() -> report(at_storage(data_fresh_here)).
+data_fresh() -> report(at_storage({data, data_fresh_here})).
 
 %% Prints Lines, then "blk: done".
 report(Lines) ->
@@ -253,14 +257,14 @@ attempt(Fun) ->
     try Fun() catch Class:Reason -> {Class, Reason} end.
 
 -spec data_restart() -> ok.
-data_restart() -> report(across_restart([restart_write_here, restart_kill_here], fun() -> restart_read_here end)).
+data_restart() -> report(across_restart([{data, restart_write_here}, restart_kill_here], fun() -> {data, restart_read_here} end)).
 
 %% The transfer's messages wait in this process's mailbox until the storage domain's end,
 %% when transfer_seen/2 takes them for the read back.
 -spec blk_kill() -> ok.
 blk_kill() ->
-    report(across_restart([{blk_kill_here, [self()]}],
-                          fun() -> {blk_read_here, tuple_to_list(transfer_seen(0, running))} end)).
+    report(across_restart([{data, {blk_kill_here, [self()]}}],
+                          fun() -> {data, {blk_read_here, tuple_to_list(transfer_seen(0, running))}} end)).
 
 %% Runs Steps at the storage domain's node once it runs erx_storage, the last of them
 %% killing a process whose end ends the domain, then sees the domain end and come back
@@ -344,17 +348,28 @@ wait_storage(Tries) ->
         false -> timer:sleep(?POLL_MS), wait_storage(Tries - 1)
     end.
 
-%% At the storage domain's node: Step's lines, in order.
--spec run(main_here | read_again_here | medium_here | data_write_here | data_read_here | data_fresh_here
-          | restart_write_here | restart_kill_here | restart_read_here
-          | {blk_kill_here | blk_read_here, [term()]}) -> [binary()].
+%% At the storage domain's node: Step's lines, in order. A step that reads or writes
+%% /data is named {data, Step} and runs only once /data is mounted (data_mounted/0); a
+%% wait that ends without it prints its line instead, so a mount that never came is not
+%% read as a lost file.
+-spec run(main_here | read_again_here | medium_here | restart_kill_here
+          | {data, data_write_here | data_read_here | data_fresh_here | restart_write_here
+                   | restart_read_here | {blk_kill_here | blk_read_here, [term()]}}) -> [binary()].
 run(Step) ->
     put(lines, []),
     ok = case Step of
-             {Name, Arguments} -> apply(?MODULE, Name, Arguments);
-             Name -> ?MODULE:Name()
+             {data, DataStep} ->
+                 case data_mounted() of
+                     {ok, _Entry} -> run_step(DataStep);
+                     {error, Reason} -> line("data not mounted: ~0p", [Reason])
+                 end;
+             _ ->
+                 run_step(Step)
          end,
     lines().
+
+run_step({Name, Arguments}) -> apply(?MODULE, Name, Arguments);
+run_step(Name) -> ?MODULE:Name().
 
 lines() -> lists:reverse(get(lines)).
 
@@ -467,7 +482,7 @@ data_read_here() ->
 
 -spec data_fresh_here() -> ok.
 data_fresh_here() ->
-    case data_statfs(?STORAGE_WAIT_MS div ?POLL_MS) of
+    case data_statfs() of
         {ok, #{blocks := Blocks, bsize := Size}} -> line("data size ~b MiB", [Blocks * Size div (1 bsl 20)]);
         Failed -> line("data size failed: ~0p", [Failed])
     end,
@@ -479,19 +494,29 @@ data_fresh_here() ->
     data_write_here().
 
 %% The statfs answer of /data's grant, as `mount` asks it: the one entry of this
-%% node's namespace at /data, through erx_file_remote. The storage domain runs
-%% erx_storage before its mount step has mounted /data, a first boot's format first,
-%% so the entry is waited for, polling every POLL_MS.
-data_statfs(Tries) ->
+%% node's namespace at /data, through erx_file_remote.
+data_statfs() ->
+    case data_mounted() of
+        {ok, #{provider := {grant, {Owner, No}, _Tree}, rights := Rights, root := Root}} ->
+            erx_file_remote:statfs({Owner, No, Rights}, {target, Root});
+        {ok, Entry} ->
+            {error, {provider, maps:get(provider, Entry)}};
+        Failed ->
+            Failed
+    end.
+
+%% /data's one entry in this node's namespace. The storage domain runs erx_storage
+%% before its mount step has mounted /data, a first boot's format first, and a larger
+%% volume's mount takes longer, so run/1 waits for the entry before a /data step,
+%% polling every POLL_MS for DATA_WAIT_MS: a path below /data before it names nothing.
+data_mounted() -> data_mounted(?DATA_WAIT_MS div ?POLL_MS).
+
+data_mounted(Tries) ->
     case [Entry || #{point := Point} = Entry <- prim_file:erx_table(),
                    iolist_to_binary([[$/, Name] || Name <- Point]) =:= <<"/data">>] of
-        [#{provider := {grant, {Owner, No}, _Tree}, rights := Rights, root := Root}] ->
-            erx_file_remote:statfs({Owner, No, Rights}, {target, Root});
-        [] when Tries > 0 ->
-            timer:sleep(?POLL_MS),
-            data_statfs(Tries - 1);
-        Entries ->
-            {error, {entries, length(Entries)}}
+        [Entry] -> {ok, Entry};
+        [] when Tries > 0 -> timer:sleep(?POLL_MS), data_mounted(Tries - 1);
+        Entries -> {error, {entries, length(Entries)}}
     end.
 
 data_content(Seed) ->

@@ -2403,3 +2403,16 @@ item(id: :virtio_over_pci_transport_is_virtio_mmio, title: "virtio over PCI: the
   see(target: "docs/design-virtio-pci.md").
   tag(name: :planned_feature).
 }
+
+item(id: :driver_domains_suite_corrupt_volume_boot, title: "Driver domains suite, the corrupt-volume boot (`ended_for_good/1`)", severity: :low) {
+  body(text: """
+    Driver domains suite, the corrupt-volume boot
+    (`test/guest/block_device/erx_blk_check.erl`, `ended_for_good/1`): it takes a storage
+    incarnation that runs erx_storage for one that mounted /data, but erx_storage runs before its
+    mount step mounts /data, so a poll that lands before a failing mount's end would report
+    "mounted /data" on a medium that never mounted (inferred from the order in
+    `erx_storage_data`, not seen). The check should ask for /data's namespace entry, answered as a
+    boolean, since the system domain decodes the storage node's answers in safe mode.
+    """).
+  tag(name: :bug).
+}
