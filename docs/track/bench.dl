@@ -7,24 +7,23 @@ item(id: :redox_peer, title: "Redox as a QEMU peer of the program rows", severit
 item(id: :wire_rows_on_the_board, title: "wire rows: the board run's harness and the walk's wiring", severity: :medium) {
   body(text: """
 The wire rows are built and tested on the host: the server (bench/erx_wire_bench.erl),
-the Mac client (tools/erx bench wire-peer), the typed Erlang board run erx_erl_bench and
-erx_wire_bench share (erx_bench_hist:typed/2 over the image's generated erx_bench_plan;
-SystemBench's typed erl and wire, WireBench, benches/wire.rb), BoardLog's READY mark,
-the walk's act that starts the client at the READY line and BoardRun's stop of its group
-before every reboot and at the walk's end, and the refusals of `bench wire` off the board
-and without wrk. What the first board run needs and what is still open: whether root's
-session's node, started by typing erl, has /test/bench in its code path and can read the
-inputs the typed set carries there (unverified; the design names the image's contents but
-not where the session's node finds them, so a run that cannot load erx_wire_bench prints
-no naming line and its entry times out); whether erXos's inet:getifaddrs/0 names the wired
-interface genet0 (unverified; without it every wire cell is unsupported: no address);
-wrk installed on the Mac (brew install wrk); and, in the record, the client's end as a
-fact of each boot and wrk's SHA-256 in the run's subject, which the walk only says on its
-output. Review leftovers: the client runs wrk by name, not the path whose SHA-256 the walk
-took; each typed set carries one benchmark's plan, where the design has one set serve
-all; SystemBench::RUN_MODULES restates each owner's run module; a crash reboot or an
-ended_unseen entry leaves its client running until the entry's deadline; a host aliased
-in ssh's configuration is not followed by the destination rule.
+the Mac client (tools/erx bench wire-peer, run with --wrk naming the wrk whose SHA-256 the
+walk took), the typed Erlang board run, the walk's client acts, and the record, which
+keeps wrk's SHA-256 in the run's subject and each boot's client end. inet:getifaddrs/0 asks
+the network grant (erx_inet:getifaddrs/0), and the typed set's manifest gives root's
+session's args -pa /test/bench. The first board run (erXos, 2026-12-09, record
+20261209T215035Z-0c308b2d7830-4233ceb1172c) typed erl and the run line, and root's
+session's node answered `undefined function erx_wire_bench:main/1`, so no READY line came,
+no client started and every cell timed out. Open: why the node still cannot load the
+module (whether the session template's args reach root_1's node, read with
+init:get_argument(pa) at its shell, and whether its namespace shows /test/bench); then a
+run whose cells are measured. A fresh worktree's board walk also needs `tools/erx pack
+--medium --platform raspi4b` first, since the walk's own build does not make
+bootstrap-raspi4b.raw. Linux's side has no wire counterpart on the board yet
+(LinuxBoard.runs? is false for wire). Review leftovers: each typed set carries one
+benchmark's plan, where the design has one set serve all; SystemBench::RUN_MODULES restates
+each owner's run module; a host aliased in ssh's configuration is not followed by the
+destination rule; inet:getifaddrs/0's dispatch to the grant has no test on the host.
 """).
   see(target: "docs/design-bench.md#workloads-real-work-and-the-wire").
   tag(name: :planned_feature).
