@@ -20,6 +20,7 @@ require_relative 'medium_image'
 require_relative 'native_bench'
 require_relative 'pack_wire'
 require_relative 'production_image'
+require_relative 'programs'
 require_relative 'qemu'
 require_relative 'release_files'
 require_relative 'runner'
@@ -190,13 +191,14 @@ module Erx
       private
 
       # The test image, its bench modules' beams and erXos's guest arguments, made once.
+      # Built by Programs.test_image with no programs: the bench inputs added to the system
+      # release, and erl-start's boot script in the domain release.
       def built
         @built ||= begin
-          fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
-          directory = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/erl-bench/image'))
-          image = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
-                                      fiasco: fiasco)
-                                 .build_test_image(directory: directory, added: added, domains: [START_BOOT], manifest_source: @manifest)
+          image, = Programs.test_image(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
+                                       fiasco: Fiasco.new(root: @root, runner: @runner, compiler: @compiler),
+                                       build: File.join(@root, 'build/erl-bench'), programs: {}, manifest_source: @manifest,
+                                       domains: [START_BOOT], added: added)
           codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
           paths = PackWire.entries_of(File.binread(image.archive), codec).map(&:first)
           bench = Bench.new(root: @root, runner: @runner)

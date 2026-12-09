@@ -735,7 +735,8 @@ ERLANG
     # runtime images link, with flags beyond the tree's, as a release file of the
     # session's: no system mark, since only the system release's files carry it. Built
     # under build, on machine, from manifest_source, with domains' boot scripts in the
-    # release. The suite's own image, which it lends to the posix benchmark (PosixBench).
+    # release. The suite's own image, which it lends to the posix benchmark (PosixBench)
+    # and, with no programs, to the erl boot's benchmarks (ErlBench).
     # Answers the image (ProductionImage's built image) and each program as
     # NativeRoot#build_task_receipted gives it, by name.
     def test_image(root:, runner:, compiler:, linker:, machine:, fiasco:, build:, programs:, manifest_source:,

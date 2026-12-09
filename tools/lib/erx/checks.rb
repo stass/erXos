@@ -123,6 +123,7 @@ module Erx
     # lines, as the JSON check does, so it catches a slip, not a name assembled from
     # pieces. Tests outside tools/ may name either.
     # block_device.rb lends its test image to driver_domains.rb (BlockDevice::Run#test_image_for);
+    # programs.rb lends its test image to posix_bench.rb and erl_bench.rb (Programs.test_image);
     # bt_domain.rb boots the Bluetooth suite's echo domain, a test application;
     # system_bench.rb builds a system set's image (docs/design-bench.md, "The system set").
     TEST_IMAGE_BUILDERS = %w[tools/lib/erx/oracle_qemu.rb tools/lib/erx/block_device.rb tools/lib/erx/system_domain.rb
