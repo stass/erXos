@@ -561,14 +561,74 @@ a_readdir_is_bounded_by_the_blocks_its_directory_holds_test() ->
 
 %%% The mount
 
+%%% Replay (docs/design-f2fs.md, "Replay")
+
+%% A read-write mount replays the records erXos's writer leaves after its
+%% checkpoint: a's two records and b's one, b's block under an indirect
+%% node the replay makes, each data block kept where the record wrote it;
+%% the mount checkpoint commits them, so the next mount walks no chain and
+%% finds the same files, as a read-only mount of it does.
+a_read_write_mount_replays_records_test() ->
+    {Partition, Medium, _Chain} = erx_f2fs_mount_tests:chained_volume(erx_f2fs_mount_tests:file_records()),
+    [{_, A0}, {B, B1}, {_, A0b}] = [hd(Blocks) || {_Name, Blocks} <- erx_f2fs_mount_tests:file_records()],
+    {_, [_, {A3, A3Bytes}]} = lists:last(erx_f2fs_mount_tests:file_records()),
+    ?assertNotEqual(A0, A0b),
+    Expected = #{<<"a">> => <<A0b/binary, 0:((A3 - 1) * ?BLOCK * 8), A3Bytes/binary>>,
+                 <<"b">> => <<0:(B * ?BLOCK * 8), B1/binary>>},
+    {Volume, Device} = start_on({Partition, Medium}, read_write),
+    ?assertEqual(Expected, #{Name => file_bytes(Volume, Name) || Name <- [<<"a">>, <<"b">>]}),
+    stop(Volume),
+    {{Partition, Committed}, _Journal} = gen_server:call(Device, journal),
+    ?assertMatch({ok, #{chain := []}}, erx_f2fs_mount_tests:chain_mounted(Partition, Committed)),
+    ?assertEqual(maps:get(<<"a">>, Expected), file_on({Partition, Committed}, [<<"a">>])),
+    {Again, _} = start_on({Partition, Committed}, read_write),
+    ?assertEqual(maps:get(<<"b">>, Expected), file_bytes(Again, <<"b">>)),
+    stop(Again).
+
+%% A record whose commit block a cut kept from the medium is not replayed:
+%% a keeps its first record's block and size.
+a_torn_record_is_not_replayed_test() ->
+    {Partition, Medium, [_A1, _B1, A2]} = erx_f2fs_mount_tests:chained_volume(erx_f2fs_mount_tests:file_records()),
+    [{<<"a">>, [{0, A0}]} | _] = erx_f2fs_mount_tests:file_records(),
+    {Volume, _Device} = start_on({Partition, maps:remove(lists:last(A2), Medium)}, read_write),
+    ?assertEqual(A0, file_bytes(Volume, <<"a">>)),
+    stop(Volume).
+
+%% A record's name that another inode holds at the checkpoint, which only
+%% a file made under a name unlinked since leaves, takes the name: the
+%% other inode loses it and, at its last link, is freed by the mount.
+a_replayed_name_removes_another_inodes_test() ->
+    {Partition, Medium, _} = erx_f2fs_mount_tests:chained_volume(
+                               [{<<"a">>, [{0, <<"old">>}]}, checkpoint, {unlink, <<"a">>},
+                                {<<"a">>, [{0, <<"new">>}]}]),
+    {Volume, _Device} = start_on({Partition, Medium}, read_write),
+    ?assertEqual(<<"new", 0:((?BLOCK - 3) * 8)>>, file_bytes(Volume, <<"a">>)),
+    {ok, #{ffree := Files}} = erx_f2fs_calls:statfs(Volume),
+    stop(Volume),
+    {Fresh, _} = start_on(erx_f2fs_mount_tests:fresh_volume(), read_write),
+    {ok, #{ffree := FreshFiles}} = erx_f2fs_calls:statfs(Fresh),
+    stop(Fresh),
+    ?assertEqual(FreshFiles - 1, Files).
+
+%% A read-only mount does not replay, and refuses a chain rather than serve
+%% the checkpoint without the fsyncs it acknowledged.
+a_read_only_mount_refuses_a_chain_test() ->
+    {Partition, Medium, _} = erx_f2fs_mount_tests:chained_volume(erx_f2fs_mount_tests:file_records()),
+    ?assertMatch({error, eintegrity}, start_on({Partition, Medium}, read_only, #{})).
+
+file_bytes(Volume, Name) ->
+    {ok, Handle} = erx_f2fs_calls:open(node(Volume, [Name]), 0, Volume),
+    contents(Volume, Handle).
+
 %% A chain to replay, tables past the allowance, a medium that cannot be
 %% read and a window whose requests cannot carry a block each refuse the
 %% mount, and a volume that mounts read-write is still served read-only.
 %% Only the mount reader's verdicts, the chain's and the allowance's, answer
 %% {refused, Errno} (start_link/2); a read the window fails, eio, does not.
 the_mount_refuses_what_it_cannot_serve_test() ->
-    {Partition, Chained} = erx_f2fs_mount_tests:chained_volume(),
-    ?assertMatch({{error, {refused, eintegrity}}, _}, start(image(Partition, Chained), 64, ?ALLOWANCE)),
+    {Chain, Chained, _} = erx_f2fs_mount_tests:chained_volume(erx_f2fs_mount_tests:file_records()),
+    ?assertMatch({{error, eintegrity}, _}, start(image(Chain, Chained), 64, ?ALLOWANCE)),
+    Partition = 16384,
     Fixture = image(Partition, erx_f2fs_mount_tests:fixture_volume()),
     ?assertMatch({{error, {refused, enomem}}, _}, start(Fixture, 64, 0)),
     ?assertMatch({{error, einval}, _}, start(Fixture, 4, ?ALLOWANCE)),
@@ -700,19 +760,20 @@ oracle_churn_facts([Directory]) ->
 %% oracle_chain_refused([Directory, Ino]) checks cut.img in Directory, the
 %% image Linux left in the F2FS oracle guest when its power cut followed an
 %% fdatasync of the file it wrote, whose inode number Linux printed as Ino: the mount
-%% reader finds the roll-forward chain and names it, its first fsynced node
-%% the file's inode, and the volume refuses the image read-only and read-write
-%% alike ("The walk" of docs/design-f2fs.md). With the
-%% refusal left out the mount meets the chain as an interrupted
-%% checkpoint's blocks and mounts at its checkpoint, which fails here.
+%% reader keeps the roll-forward chain, a node of the file's inode in it, and
+%% a read-only volume, which replays nothing, refuses it ("Replay" of
+%% docs/design-f2fs.md). With the chain left out the mount meets it as an
+%% interrupted checkpoint's blocks and mounts at its checkpoint, which
+%% fails here. Whether a read-write mount replays Linux's chain or refuses
+%% it is the oracle's question (docs/track/storage.dl).
 oracle_chain_refused([Directory, Ino]) ->
     {ok, Image} = file:read_file(filename:join(Directory, "cut.img")),
     Nid = list_to_integer(Ino),
-    ?assertMatch({error, {walk, {chain, _Start, Nid}}}, mounted(Image)),
+    {ok, #{chain := Chain}} = mounted(Image),
+    ?assertMatch([_ | _], [Node || #{ino := I} = Node <- Chain, I =:= Nid]),
     %% The stand-in device answers reads alone, so a start that wrote would
     %% not answer.
-    ?assertMatch([{read_only, {{error, {refused, eintegrity}}, _}}, {read_write, {{error, {refused, eintegrity}}, _}}],
-                 [{Mode, start(Image, 64, ?ALLOWANCE, Mode)} || Mode <- [read_only, read_write]]),
+    ?assertMatch({{error, eintegrity}, _}, start(Image, 64, ?ALLOWANCE, read_only)),
     ok.
 
 %% Every NAT entry on Image as Mounted reads it, by node id: each NAT

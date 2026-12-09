@@ -7,6 +7,6 @@
 # The mount's host test seeds it against the host's own chains, the oracle guest's test
 # against a chain Linux left.
 module F2fsChainRefusal
-  ANCHOR = '            require(not has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),'
-  LEFT_OUT = '            require(true orelse has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),'
+  ANCHOR = '                         At =< maps:get(Ino, Last, 0)].'
+  LEFT_OUT = '                         false].'
 end

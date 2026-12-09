@@ -1596,8 +1596,9 @@ read-write mount admits beside it the retired nids' masks its state may
 keep, about 112 bytes for each node that count counts and never more
 than for each NAT block of a copy ([The volume state](#the-volume-state));
 a mount of a read-only volume keeps no state and admits none, and an inflated count
-fails the SIT check, never the allowance. The walk admits each block it adds to the footprint,
-and replay each block it makes dirty, against what remains. A mount that
+fails the SIT check, never the allowance. The walk admits each node it keeps for replay, a
+file's blocks up to its last marked one, and replay each node and
+dentry block it makes dirty, against what remains. A mount that
 would pass the allowance stops there and fails with `enomem`, writing
 nothing, with a log line naming the allowance and what passed it. The
 storage domain's grant is sized to cover the SIT and the masks of each
@@ -1660,8 +1661,11 @@ admits as the walk grows it ([Mount](#mount)).
 
 When the checkpoint has `ORPHAN_PRESENT`, every listed inode is loaded,
 must have no link, and has its blocks, nodes and xattr node freed through
-`set_slot` and `set_node`, in memory, before replay, as Linux orders it
-([R 75]). The freeing is the one an orphan's last hold starts
+`set_slot` and `set_node`, in memory, after replay ([R 75] orders it
+before): a checkpoint the room rule forces between two of its steps
+commits the state it holds, so replay goes first and that checkpoint
+commits the replayed records rather than end their chain, and the orphans
+a replayed name leaves are freed with the listed ones. The freeing is the one an orphan's last hold starts
 ([The interface](#the-interface)): steps of at most 64 nodes, a node's
 children before it, each unlinked from its parent as it goes, so a checkpoint the
 room rule forces between two steps still lists the orphan. An orphan
@@ -2829,7 +2833,7 @@ committed checkpoint; "its chain" is the records written since.
 | [C 12] | a checkpoint covering data in flight | cannot arise from erXos's writes: no slot holds an address before its write is answered, and erXos writes no `NEW_ADDR` | in a Linux image `NEW_ADDR` reads zeros and other slots their old contents, in erXos as in Linux | ordering 1 |
 | [C 13] | replay at mount | nothing written; the next mount replays the same | the same | replay is pure |
 | [C 14] | the mount checkpoint | before its commit: CP N with the whole chain, recovered the same way again; after it: CP N+1 with no chain | before the commit the image mounts at CP N with its chain: the mount checkpoint wrote nothing the walk read, no data block the records name and no SSA block the old view reads, and its node blocks lie past the walk's end block | the durable view's blocks; the summary rule; the copies |
-| [C 15] | orphans listed in CP N | freed at mount, before replay | the same | [R 75] |
+| [C 15] | orphans listed in CP N | freed at mount, after replay | the same, freed before replay | [R 75] |
 | [C 16] | an orphan's freeing before the next checkpoint | freed again from CP N's state, whose blocks and nid stayed out of reach | the same | the free set and the nid rule |
 | [C 17] | an unlink not yet checkpointed | the file back, with its records | the same | the free set and the nid rule |
 | [C 18] | a superblock write | cannot arise after the format; a cut format leaves the earlier volume as it was, no valid copy, or the complete new volume | an image whose superblock Linux rewrote keeps one copy whole ([R 13]); erXos takes the first valid one | the format's order |

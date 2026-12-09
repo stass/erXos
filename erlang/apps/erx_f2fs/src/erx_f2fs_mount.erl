@@ -84,12 +84,10 @@ erXos's writer began and a cut interrupted leaves: node blocks of the
 committed epoch's version with no fsync mark, which nothing replays, so
 the walk passes them and adds them to its footprint, which a read-write
 mount's logs append past ("Read-write mounts: the mount checkpoint").
-erXos writes no fsync records, so a block with the fsync mark is a
-roll-forward chain only another writer leaves, and this mount does not
-replay one: it fails {walk, {chain, Start, Ino}}, naming the chain's first
-block and the inode of its first fsynced node, read-only mounts included;
-one mount in Linux, which replays the chain and writes a checkpoint, makes
-the volume mountable. An address the walk has read already fails it as
+Of the matching blocks the mount keeps the chain replay reads ("Replay"):
+each inode's blocks up to its last fsync-marked one, a record's commit
+block, so the blocks of a torn record after it are never replayed, each
+decoded once by erx_f2fs_core:chain_node/3. An address the walk has read already fails it as
 {walk, loop}, a block valid at the checkpoint as {walk, valid}, as
 fsck.f2fs treats both, and a walk past walk_blocks/0 matching blocks as
 {walk, long}, longer than an erXos checkpoint's nodes can reach.
@@ -106,12 +104,15 @@ of memory rather than of the medium: the tables of Bytes would pass the
 allowance, and the caller answers it enomem. It is decided from the
 superblock's geometry before the SIT is read, and for the masks from
 valid_node_count only once the SIT check has confirmed it, so it never
-stands for a check the volume failed. The orphan list, at most a
+stands for a check the volume failed. The chain's kept blocks are
+admitted beside them, at ?NODE_BYTES each, failing {allowance, {chain,
+Bytes}}, and admit_replay/3 admits the nodes and dentry blocks replay
+makes dirty, at as much each, failing {allowance, {replay, Bytes}}. The orphan list, at most a
 pack's blocks of 1020 numbers each, is bounded by the format and not
 admitted.
 """.
 
--export([mount/3, root/2, walk_blocks/0, offered/1]).
+-export([mount/3, root/2, walk_blocks/0, offered/1, admit_replay/3]).
 -export_type([blocks/0, mounted/0, mode/0, failure/0]).
 
 -include("generated/erx_abi.hrl").
@@ -143,6 +144,12 @@ admitted.
 %% measured with erts_debug:size at 103 bytes a block for full masks of
 %% 10,000 blocks on the host's OTP.
 -define(RETIRED_BYTES_PER_NAT_BLOCK, 112).
+%% What a mount holds for each node of the chain it keeps, and for each
+%% node or dentry block replay makes dirty, in bytes: computed, not
+%% measured, as the largest, a direct node's 1018 addresses held as a
+%% list of two words each, 16,288 bytes, with the 4,096-byte block a
+%% decoded node may share.
+-define(NODE_BYTES, 20480).
 -doc """
 The matching node blocks a walk passes at most, the bound the epoch's
 charge stays within (docs/design-f2fs.md, "The walk" and "The room rule").
@@ -194,6 +201,7 @@ root inode, and the mode: erx_f2fs_core's volume.
                                        entry := erx_f2fs_codec:sit_entry()}],
                      logs := [{0..5, non_neg_integer(), non_neg_integer(), 0 | 1}],
                      footprint := [non_neg_integer()],
+                     chain := [erx_f2fs_core:chain_node()],
                      nat := erx_f2fs_core:nat(),
                      root => erx_f2fs_codec:inode(),
                      mode := mode()}.
@@ -214,8 +222,8 @@ than the volume a superblock describes.
                    {sit, journal_duplicate | journal_segno | log_next_block | log_type | valid_blocks |
                          valid_nodes} |
                    {root, no_links | no_size | not_directory} |
-                   {walk, loop | valid | long | {chain, non_neg_integer(), non_neg_integer()}} |
-                   {allowance, {tables, non_neg_integer()}} |
+                   {walk, loop | valid | long} |
+                   {allowance, {tables | chain | replay, non_neg_integer()}} |
                    erx_f2fs_core:failure() | erx_f2fs_codec:failure().
 
 -doc """
@@ -243,8 +251,10 @@ mount(Partition, Allowance, Blocks) ->
                               sit => sit(Super, Checkpoint, Contents, Blocks)}),
         %% The SIT check has confirmed valid_node_count, which bounds the masks.
         admit_masks(Super, Mode, Checkpoint, Allowance),
-        Footprint = walk(Volume, walk_start(Super, Checkpoint), [], Blocks),
-        {ok, Volume#{footprint => Footprint, mode => Mode}}
+        {Footprint, Matching} = walk(Volume, walk_start(Super, Checkpoint), [], [], Blocks),
+        Chain = [ok(erx_f2fs_core:chain_node(Super, Address, Block)) || {Address, Block} <- kept(Matching)],
+        admit(tables(Super, Mode, Checkpoint, Chain), Allowance, chain),
+        {ok, Volume#{footprint => Footprint, chain => Chain, mode => Mode}}
     catch
         throw:{?MODULE, need, Addresses} -> {need, Addresses};
         throw:{?MODULE, failure, Failure} -> {error, Failure}
@@ -539,17 +549,37 @@ sit_journal(#{segment_count_main := Main}, Bytes) ->
 %% The SIT, ?SIT_BYTES_PER_SEGMENT for each main segment, within Allowance,
 %% else the mount fails {allowance, {tables, Bytes}} naming what it would take.
 admit_sit(Super, Allowance) ->
-    admit(sit_bytes(Super), Allowance).
+    admit(sit_bytes(Super), Allowance, tables).
 
 %% The SIT and the masks of retired nids a mount of Mode keeps, within
 %% Allowance, as admit_sit/2 fails.
 admit_masks(Super, Mode, Checkpoint, Allowance) ->
-    admit(sit_bytes(Super) + masks(Mode, Super, Checkpoint) * ?RETIRED_BYTES_PER_NAT_BLOCK, Allowance).
+    admit(tables(Super, Mode, Checkpoint, []), Allowance, tables).
+
+-doc """
+Whether Mounted, as mount/3 answered it, holds within Allowance once
+replay has made Dirty nodes and dentry blocks dirty (docs/design-f2fs.md,
+"Mount"): ok, or {error, {allowance, {replay, Bytes}}} naming what it
+would hold, which the caller answers enomem.
+""".
+-spec admit_replay(mounted(), non_neg_integer(), non_neg_integer()) ->
+          ok | {error, {allowance, {replay, non_neg_integer()}}}.
+admit_replay(#{superblock := Super, mode := Mode, checkpoint := Checkpoint, chain := Chain},
+             Allowance, Dirty) ->
+    case tables(Super, Mode, Checkpoint, Chain) + Dirty * ?NODE_BYTES of
+        Bytes when Bytes =< Allowance -> ok;
+        Bytes -> {error, {allowance, {replay, Bytes}}}
+    end.
+
+%% What a mount of Mode holds: the SIT, the masks and the chain's nodes.
+tables(Super, Mode, Checkpoint, Chain) ->
+    sit_bytes(Super) + masks(Mode, Super, Checkpoint) * ?RETIRED_BYTES_PER_NAT_BLOCK +
+        length(Chain) * ?NODE_BYTES.
 
 sit_bytes(#{segment_count_main := Main}) -> Main * ?SIT_BYTES_PER_SEGMENT.
 
-admit(Bytes, Allowance) ->
-    require(Bytes =< Allowance, {allowance, {tables, Bytes}}).
+admit(Bytes, Allowance, What) ->
+    require(Bytes =< Allowance, {allowance, {What, Bytes}}).
 
 %% The most masks a mount of Mode keeps: none for a mount of a read-only volume,
 %% which makes no state, and for a read-write one a mask for each node
@@ -643,29 +673,39 @@ walk_start(#{main_blkaddr := Main},
            #{cur_node_segno := [_Hot, Warm | _], cur_node_blkoff := [_, Offset | _]}) ->
     Main + Warm * ?BLOCKS_PER_SEG + Offset.
 
-%% The walk's footprint from Address, Read the blocks it has passed, latest
-%% first: every block it reads, its end included, in address order.
-walk(#{superblock := Super} = Volume, Address, Read, Blocks) ->
+%% The walk from Address, Read the blocks it has passed and Matching those
+%% of the checkpoint, each {Address, Block, Footer}, latest first: its
+%% footprint, every block it reads, its end included, in address order,
+%% and the matching blocks in the order it met them.
+walk(#{superblock := Super} = Volume, Address, Read, Matching, Blocks) ->
     case Address >= maps:get(main_blkaddr, Super) andalso Address < erx_f2fs_codec:main_end(Super) of
-        false -> lists:sort(Read);
-        true -> step(Volume, Address, Read, Blocks)
+        false -> {lists:sort(Read), lists:reverse(Matching)};
+        true -> step(Volume, Address, Read, Matching, Blocks)
     end.
 
-step(#{superblock := Super, checkpoint := Header, sit := Sit} = Volume, Address, Read, Blocks) ->
+step(#{superblock := Super, checkpoint := Header, sit := Sit} = Volume, Address, Read, Matching, Blocks) ->
     require(not lists:member(Address, Read), {walk, loop}),
     [Block] = read(Blocks, [Address]),
-    #{cp_ver := Version, flag := Flag, ino := Ino, next_blkaddr := Next} =
-        ok(erx_f2fs_codec:node_footer(Block)),
+    #{cp_ver := Version, next_blkaddr := Next} = Footer = ok(erx_f2fs_codec:node_footer(Block)),
     case of_checkpoint(Header, Version) of
         false ->
-            lists:sort([Address | Read]);
+            {lists:sort([Address | Read]), lists:reverse(Matching)};
         true ->
-            require(not has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),
-                    {walk, {chain, lists:last([Address | Read]), Ino}}),
             require(not valid(Super, Sit, Address), {walk, valid}),
             require(length(Read) < walk_blocks(), {walk, long}),
-            walk(Volume, Next, [Address | Read], Blocks)
+            walk(Volume, Next, [Address | Read], [{Address, Block, Footer} | Matching], Blocks)
     end.
+
+%% The matching blocks replay reads, {Address, Block} in the walk's order:
+%% each inode's up to its last fsync-marked one ([R 55]), so a record whose
+%% commit block a cut kept from the medium leaves nothing of it replayed.
+kept(Matching) ->
+    Last = maps:from_list([{Ino, At} || {At, {_Address, _Block, #{ino := Ino, flag := Flag}}}
+                                            <- lists:enumerate(Matching),
+                                        has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC)]),
+    [{Address, Block} || {At, {Address, Block, #{ino := Ino}}} <- lists:enumerate(Matching),
+                         %% erx-seed: f2fs-replay-mark
+                         At =< maps:get(Ino, Last, 0)].
 
 %% Whether the SIT marks main area block Address valid.
 valid(#{main_blkaddr := Main}, Sit, Address) ->

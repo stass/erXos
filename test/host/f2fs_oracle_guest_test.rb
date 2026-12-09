@@ -539,15 +539,15 @@ class F2fsOracleGuestTest < Minitest::Test
     refute_nil inode, escaped(result, 'churn')
     File.binwrite(File.join(trees, 'cut.img'), GUEST.unpacked(result, bytes: CHAIN_MIB << 20))
     mount = File.read(File.join(ROOT, MOUNT))
-    assert_equal 1, mount.scan(F2fsChainRefusal::ANCHOR).size, 'the seed no longer applies: the chain refusal left out'
+    assert_equal 1, mount.scan(F2fsChainRefusal::ANCHOR).size, 'the seed no longer applies: the chain left out'
     { {} => true, { MOUNT => mount.sub(F2fsChainRefusal::ANCHOR) { F2fsChainRefusal::LEFT_OUT } } => false }.each do |replaced, refused|
       Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
         ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
                           replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced), defines: %w[TEST])
         output, status = erxos_run(work, 'oracle_chain_refused', trees, inode, seconds: 60)
         assert_equal refused, status.success?, Erx::LineEscape.escape(output)
-        # Left out, the refusal lets the mount reader mount the volume at its checkpoint.
-        assert output.include?('{pattern,"{ error , { walk , { chain') && output.include?('{value,{ok,'),
+        # Left out, the chain is empty and the mount reader mounts the volume at its checkpoint.
+        assert output.include?('{value,{ok,'),
                "the chain refusal left out failed elsewhere:\n#{Erx::LineEscape.escape(output)}" unless refused
       end
     end

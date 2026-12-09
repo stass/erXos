@@ -78,11 +78,11 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
          free_sections/1, charge/1, charge_bound/0, fsync_facts/3, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
-         unheld_orphans/2]).
+         unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
 -export([frozen_view/1]).
 -export_type([nat/0, node_ref/0, volume/0, slot/0, dentry/0, failure/0, blocks/0, need/0, state/0, holds/0, node_value/0,
-              epoch/0, change/0, attributes/0, fsync_facts/0]).
+              epoch/0, change/0, attributes/0, fsync_facts/0, chain_node/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -203,6 +203,8 @@ read-write state asked of a read-only mount. erx_f2fs_volume answers each kind i
                    {space, no_free_section | full} | {mode, read_only} |
                    {sit, valid_bit | summary | block_addr} | {file, unmapped} | {dir, entry} |
                    {refused, enospc | emlink | enametoolong} | {orphan, links} | {node, offset} |
+                   {replay, address | copy | created | kind | layout | link | new_addr | node_kind | space | valid |
+                            xattr} |
                    erx_f2fs_codec:failure().
 -doc "The volume's metadata cache, of the kinds kinds/1 names.".
 -type blocks() :: erx_blk_cache:cache().
@@ -861,8 +863,10 @@ nodes and dentry blocks, the counters and the orphans.
 -doc """
 The state of a read-write mount of Mounted, erx_f2fs_mount's answer,
 taken from the durable view's blocks: every block live at the
-checkpoint and every block of the walk's footprint (docs/design-f2fs.md,
-"Read-write mounts: the mount checkpoint"). A section is free when it
+checkpoint, every block of the walk's footprint and every main area
+address a node of its chain names, which replay/4 may adopt
+(docs/design-f2fs.md, "Read-write mounts: the mount checkpoint"). A
+section is free when it
 holds none of them and no log of the checkpoint holds it. Each log
 resumes at the block after the last of them in its section, over all its
 segments, and takes the lowest free section instead when no block is
@@ -880,11 +884,12 @@ state(#{mode := {read_only, _}}, _Blocks) ->
     {error, {mode, read_only}};
 state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
         checkpoint := Header, sit := Sit, logs := Committed,
-        footprint := Footprint, sit_journal := Journal, orphans := Orphans,
+        footprint := Walked, chain := Chain, sit_journal := Journal, orphans := Orphans,
         data_summaries := Data, node_summaries := Node} = Mounted, Blocks) ->
     run(fun() ->
                 Volume = maps:with([superblock, checkpoint, sit, nat, pack], Mounted),
                 Sections = tuple_size(Sit) div S,
+                Footprint = Walked ++ chain_addresses(Volume, Chain),
                 Footed = lists:usort([(A - Main) div ?BLOCKS_PER_SEG div S || A <- Footprint]),
                 LogSections = [Segno div S || {_, Segno, _, _} <- Committed],
                 Held = lists:usort([Sec || Sec <- lists:seq(0, Sections - 1),
@@ -2538,3 +2543,259 @@ unheld_orphans(#state{orphans = Orphans}, Holds) ->
 
 held_nodes(Holds) ->
     [case Key of {walk, _, Node} -> Node; {open, _} -> element(2, Value) end || Key := Value <- Holds].
+
+%%% Replay (docs/design-f2fs.md, "Replay")
+
+%% The attributes an inode block's replay sets ([R 55]): mode, owner,
+%% group, project, size, times, advise bits, flags and, in a regular
+%% file's i_current_depth, the cleaner's failures.
+-define(REPLAYED_ATTRIBUTES, [i_mode, i_uid, i_gid, i_projid, i_size, i_atime, i_atime_nsec,
+                              i_ctime, i_ctime_nsec, i_mtime, i_mtime_nsec, i_advise, i_flags,
+                              i_current_depth]).
+
+%% The warm data log's type, the one erXos's writer places data in.
+-define(WARM_DATA, 1).
+
+-doc """
+A node block of a roll-forward chain as the mount decoded it once: its
+address, its footer's node id, inode and marks, and its body, an inode's
+map or a direct node's offset and addresses.
+""".
+-type chain_node() :: #{address := non_neg_integer(), nid := non_neg_integer(),
+                        ino := non_neg_integer(), marks := non_neg_integer(),
+                        value := {inode, erx_f2fs_codec:inode()} | {direct, non_neg_integer(), [non_neg_integer()]}}.
+
+-doc """
+The chain node of Block, at Address of a volume whose superblock is
+Super: an inode block of a regular file with an address array, at node
+offset 0 of its own inode, any other failing {replay, layout}, or a direct
+node, {direct, Offset, Addresses}. Any other node, an indirect one, which a
+chain never holds ([R 57]), or an xattr node, whose replay erXos leaves
+to Linux, fails {replay, node_kind}.
+""".
+-spec chain_node(erx_f2fs_codec:superblock(), non_neg_integer(), binary()) -> result(chain_node()).
+chain_node(Super, Address, Block) ->
+    run(fun() ->
+                #{nid := Nid, ino := Ino, flag := Flag} = ok(erx_f2fs_codec:node_footer(Block)),
+                Offset = Flag bsr ?ERX_F2FS_NODE_MARK_BITS,
+                Value = case offset_kind(Offset) of
+                            inode when Nid =:= Ino -> {inode, regular(ok(erx_f2fs_codec:inode(Super, Nid, Block)))};
+                            direct -> {direct, Offset, ok(erx_f2fs_codec:direct_node(Nid, Ino, Offset, Block))};
+                            _Other -> fail({replay, node_kind})
+                        end,
+                #{address => Address, nid => Nid, ino => Ino, value => Value,
+                  marks => Flag band (1 bsl ?ERX_F2FS_NODE_MARK_BITS - 1)}
+        end).
+
+%% Every main area address the nodes of Chain name, which the durable
+%% view holds until the mount checkpoint commits (state/2).
+chain_addresses(#{superblock := #{main_blkaddr := Main} = Super}, Chain) ->
+    End = erx_f2fs_codec:main_end(Super),
+    [A || #{value := Value} <- Chain, A <- chain_slots(Value), A >= Main, A < End].
+
+chain_slots({inode, #{addresses := Addresses}}) -> words(Addresses, 0);
+chain_slots({direct, _Offset, Addresses}) -> Addresses.
+
+-doc """
+State with the chain of Mounted, erx_f2fs_mount's answer, replayed at
+Time, in nanoseconds (docs/design-f2fs.md, "Replay"), in Linux's two
+passes ([R 54-55]). The mount kept of the chain only each inode's blocks
+up to its last fsync-marked one. The first pass takes the marked blocks
+in order and collects each inode at its first that names an inode the
+state holds, first creating it from an inode block with the dentry mark,
+whose NAT entry must be empty ([R 60]); a block of an inode never
+collected is passed over. The second pass replays each collected
+inode's blocks in order: an inode block sets the attributes [R 55] lists
+and, at the inode's last dentry-marked block, links i_name into i_pino,
+removing an entry there that names another inode and leaving that one an
+orphan or one link fewer ([R 56]), then sets each slot of its address
+array; a direct node sets each slot of the node at its offset in the
+file's tree, made with the indirect nodes on its path when the tree has
+none ([R 57]). A slot takes its new address through set_slot/5, a data
+block adopted where it lies when its segment holds the state's summary,
+of a data type, or held no valid block at the checkpoint and none of the
+walk's blocks; every node replay sets is dirty, written by the mount
+checkpoint.
+
+The shapes only another writer's chain holds fail {replay, Rule}, as
+does a chain that breaks a rule of [R 60]: a data block that must be
+copied (copy), a NEW_ADDR slot (new_addr), inline data, a file that is
+not regular or an address array of another size (layout), an inline
+xattr area replay would change (xattr), a new address still valid
+(valid) or of another kind (kind), a name the parent lacks for an inode
+the checkpoint holds, or one that names a directory (link), an inode
+whose last marked block is not its inode block, as its size would then
+follow its dnodes (layout), and blocks past the space the checkpoint
+offers (space).
+""".
+-spec replay(state(), erx_f2fs_mount:mounted(), non_neg_integer(), blocks()) -> stepped(state()).
+replay(State0, #{chain := Chain, sit := Committed, footprint := Footprint}, Time, Blocks) ->
+    run(fun() ->
+                {Collected, State1} = lists:foldl(fun(Node, Acc) -> collected(Node, Acc, Blocks) end,
+                                                  {#{}, State0}, Chain),
+                Dentry = maps:from_list([{Ino, A} || #{ino := Ino, address := A, marks := M,
+                                                       value := {inode, _}} <- Chain,
+                                                     has(M, ?ERX_F2FS_NODE_MARK_FSYNC bor ?ERX_F2FS_NODE_MARK_DENTRY)]),
+                LastMarked = maps:from_list([{Ino, Value} || #{ino := Ino, marks := M, value := Value} <- Chain,
+                                                             has(M, ?ERX_F2FS_NODE_MARK_FSYNC)]),
+                [require(element(1, Value) =:= inode, {replay, layout})
+                 || Ino := Value <- LastMarked, is_map_key(Ino, Collected)],
+                Placed = #{sit => Committed, footprint => Footprint, time => stamp(Time),
+                           created => Collected, dentry => Dentry},
+                State2 = lists:foldl(fun(#{ino := Ino} = Node, S) when is_map_key(Ino, Collected) ->
+                                             replayed(S, Node, Placed, Blocks);
+                                        (_Node, S) ->
+                                             S
+                                     end, State1, Chain),
+                #state{counts = #{valid_block_count := Valid}} = State2,
+                require(Valid =< erx_f2fs_mount:offered(State2#state.volume), {replay, space}),
+                State2
+        end).
+
+has(Marks, Bits) -> Marks band Bits =:= Bits.
+
+stamp(Time) -> {Time div 1000000000, Time rem 1000000000}.
+
+%% The first pass over Node: its inode collected, as created or found,
+%% at its first fsync-marked block that names one, each Collected's value
+%% whether replay created it.
+collected(#{ino := Ino, marks := Marks} = Node, {Collected, State}, Blocks) ->
+    case has(Marks, ?ERX_F2FS_NODE_MARK_FSYNC) andalso not is_map_key(Ino, Collected) of
+        false ->
+            {Collected, State};
+        true ->
+            {Created, Made} = case Node of
+                                  #{value := {inode, Inode}} when Marks band ?ERX_F2FS_NODE_MARK_DENTRY =/= 0 ->
+                                      {true, created(State, Ino, Inode, Blocks)};
+                                  #{} ->
+                                      {false, State}
+                              end,
+            case nat_entry(Made, Ino, Blocks) of
+                #{block_addr := ?ERX_F2FS_NULL_ADDR} -> {Collected, Made};
+                #{} -> {Collected#{Ino => Created}, Made}
+            end
+    end.
+
+%% State with inode Ino made from Inode, a chain's dentry-marked inode
+%% block, as Linux makes it ([R 54]): its fields with no size, no link
+%% but its one name, no data or node and no xattr node, and its nid out
+%% of the free nid pool, so no node the second pass makes takes it.
+created(#state{pool = Pool} = State, Ino, #{addresses := Addresses} = Inode, Blocks) ->
+    require(maps:get(block_addr, nat_entry(State, Ino, Blocks)) =:= ?ERX_F2FS_NULL_ADDR, {replay, created}),
+    Made = Inode#{i_size := 0, i_blocks := 0, i_links := 1, i_xattr_nid := 0,
+                  addresses := binary:copy(<<?ERX_F2FS_NULL_ADDR:32/little>>, byte_size(Addresses) div 4),
+                  i_nid := [0 || _ <- maps:get(i_nid, Inode)],
+                  footer := #{nid => Ino, ino => Ino, flag => 0, cp_ver => 0, next_blkaddr => 0}},
+    ok(set_node(put_node(State#state{pool = gb_sets:delete_any(Ino, Pool)}, Ino, {inode, Made}),
+                Ino, Ino, ?ERX_F2FS_NEW_ADDR, Blocks)).
+
+%% Inode, a regular file with an address array: a chain of another kind of
+%% file, or of inline data, only another writer makes. A chain's inode
+%% blocks are checked once, by chain_node/3; the state's inode at each
+%% replay, as the checkpoint may hold it inline.
+regular(#{i_mode := Mode} = Inode) ->
+    require(Mode band ?ERX_F2FS_MODE_TYPE_MASK =:= ?ERX_F2FS_MODE_REG andalso
+                is_map_key(addresses, Inode),
+            {replay, layout}),
+    Inode.
+
+%% The second pass over Node, an inode block or a direct node.
+replayed(State0, #{ino := Ino, address := Address, value := {inode, Inode}}, Placed, Blocks) ->
+    #{created := Created, dentry := Dentry} = Placed,
+    State1 = dirty_inode(State0, Ino, Blocks),
+    #{addresses := Held, inline_xattr := Xattr} = Current = regular(inode_of(State1, Ino)),
+    #{addresses := Addresses} = Inode,
+    require(byte_size(Addresses) =:= byte_size(Held), {replay, layout}),
+    require(maps:get(inline_xattr, Inode) =:= Xattr, {replay, xattr}),
+    State2 = put_node(State1, Ino, {inode, maps:merge(Current, maps:with(?REPLAYED_ATTRIBUTES, Inode))}),
+    State3 = case Dentry of
+                 #{Ino := Address} -> linked_name(State2, Ino, Inode, maps:get(Ino, Created), Placed, Blocks);
+                 #{} -> State2
+             end,
+    slots(State3, Ino, words(Addresses, 0), Placed, Blocks);
+replayed(State0, #{ino := Ino, value := {direct, Offset, Addresses}}, Placed, Blocks) ->
+    State1 = dirty_inode(State0, Ino, Blocks),
+    #{addresses := Held} = regular(inode_of(State1, Ino)),
+    {State2, Owner, 0, _First} = held_slot(State1, Ino, byte_size(Held) div 4 + dnode_block(Offset), Blocks),
+    slots(State2, Owner, Addresses, Placed, Blocks).
+
+%% State with Inode's name, from the chain's block, linked into its parent
+%% ([R 56]): kept when it names Ino; when it names another inode, that
+%% entry removed first, the inode losing a link or left an orphan; and
+%% added for an inode the first pass created, whose one link it is.
+linked_name(State0, Ino, #{i_name := Name, i_pino := Dir}, Created, #{time := Time}, Blocks) ->
+    require(byte_size(Name) >= 1 andalso byte_size(Name) =< ?ERX_F2FS_NAME_LEN_MAX andalso Dir =/= Ino,
+            {replay, link}),
+    State1 = directory_to_change(State0, Dir, Blocks),
+    State2 = case ok(lookup(view(State1), inode_of(State1, Dir), Name, Blocks)) of
+                 #{ino := Ino} ->
+                     State1;
+                 #{ino := Other, file_type := Type} = Entry ->
+                     require(Type =/= ?ERX_F2FS_FT_DIR, {replay, link}),
+                     unnamed(removed(State1, Dir, Entry, Time, Blocks), Dir, Other, Time, Blocks);
+                 none ->
+                     State1
+             end,
+    case ok(lookup(view(State2), inode_of(State2, Dir), Name, Blocks)) of
+        none ->
+            require(Created, {replay, link}),
+            inserted(State2, Dir, Name, Ino, erx_f2fs_codec:file_type(maps:get(i_mode, inode_of(State2, Ino))),
+                     Time, Blocks);
+        #{ino := Ino} ->
+            State2
+    end.
+
+%% State with each slot of dirty node Owner given its address in
+%% Addresses, in order.
+slots(State, Owner, Addresses, Placed, Blocks) ->
+    lists:foldl(fun({Index, Address}, S) -> slot(S, Owner, Index, Address, Placed, Blocks) end,
+                State, lists:enumerate(0, Addresses)).
+
+slot(#state{nodes = Nodes} = State, Owner, Index, Address, Placed, Blocks) ->
+    case value_slot(maps:get(Owner, Nodes), Index) of
+        Address -> State;
+        _Old when Address =:= ?ERX_F2FS_NEW_ADDR -> fail({replay, new_addr});
+        _Old when Address =:= ?ERX_F2FS_NULL_ADDR -> ok(set_slot(State, Owner, Index, Address, Blocks));
+        _Old -> ok(set_slot(adopted(State, Address, Placed), Owner, Index, Address, Blocks))
+    end.
+
+%% State ready to take data block Address where it lies (docs/design-f2fs.md,
+%% "Replay"): a block not valid, in a segment whose summary the state holds,
+%% a log's, of a data type; or in a segment that held no valid block at the
+%% checkpoint and holds none of the walk's blocks, entered as warm data so
+%% the mount checkpoint writes its summary. A block of a segment that held
+%% valid blocks is one only a copy would place, which erXos leaves to Linux.
+adopted(#state{volume = #{superblock := #{main_blkaddr := Main} = Super, sit := Sit},
+               summaries = Held} = State, Address, #{sit := Committed, footprint := Footprint}) ->
+    require(Address >= Main andalso Address < erx_f2fs_codec:main_end(Super), {replay, address}),
+    Segno = (Address - Main) div ?BLOCKS_PER_SEG,
+    #{type := Type, valid_map := Map} = element(Segno + 1, Sit),
+    require(erx_f2fs_codec:bit(Map, (Address - Main) rem ?BLOCKS_PER_SEG) =:= 0, {replay, valid}),
+    case is_map_key(Segno, Held) of
+        true ->
+            require(Type < ?ERX_F2FS_LOG_HOT_NODE, {replay, kind}),
+            State;
+        false ->
+            require(maps:get(valid_blocks, element(Segno + 1, Committed)) =:= 0, {replay, copy}),
+            require(not lists:any(fun(A) -> (A - Main) div ?BLOCKS_PER_SEG =:= Segno end, Footprint),
+                    {replay, kind}),
+            enter(State, ?WARM_DATA, Segno)
+    end.
+
+%% The first file block past the address array that the direct node at
+%% node offset Offset holds, the inverse of place/1: the spans of the
+%% trees before its own, then within its tree the spans of the children
+%% before each node on its path ([F 53]).
+dnode_block(Offset) -> dnode_block(Offset, ?TREE_DEPTHS, 1, 0).
+
+dnode_block(Offset, [Depth | Depths], First, Block) ->
+    case tree_nodes(Depth) of
+        Nodes when Offset < First + Nodes -> Block + tree_block(Offset - First, Depth);
+        Nodes -> dnode_block(Offset, Depths, First + Nodes, Block + span(Depth))
+    end.
+
+tree_block(0, 1) ->
+    0;
+tree_block(At, Depth) ->
+    Child = (At - 1) div tree_nodes(Depth - 1),
+    Child * span(Depth - 1) + tree_block((At - 1) rem tree_nodes(Depth - 1), Depth - 1).

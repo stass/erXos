@@ -2144,3 +2144,24 @@ item(id: :storage_f2fs_fsync_name_removed, title: "storage, F2FS fsync: a name r
   tag(name: :bug).
   closed(as: :done, note: "the design's fsync rule, the epoch's facts and the test table name a removed name beside renamed and linked ones; erx_f2fs_core:fsync_facts/3 keeps names_changed (erx_f2fs_plan_tests:each_fact_is_kept_where_its_change_is_made_test_)").
 }
+
+item(id: :f2fs_replay_linux_chain_shapes, title: "F2FS replay, the chain shapes only Linux writes", severity: :medium) {
+  body(text: """
+    F2FS replay (`erx_f2fs_core:replay/4`, design-f2fs.md, "Replay") replays the chains erXos's own records
+    make and fails the mount with `eintegrity`, writing nothing, on the shapes only Linux's chains hold: a data
+    block whose segment held valid blocks at the checkpoint and is none of its logs, which the mount checkpoint
+    must copy (`{replay, copy}`); inline data (`{replay, layout}`); `NEW_ADDR` slots (`{replay, new_addr}`); xattr
+    nodes and a changed inline xattr area (`{replay, node_kind}`, `{replay, xattr}`); an address another slot
+    still holds, which [R 57] clears from its stale owner first (`{replay, valid}`); a name the parent lacks for an
+    inode the checkpoint holds, or one naming a directory (`{replay, link}`); and an inode whose last marked block
+    is a dnode, whose size Linux raises from its addresses unless the keep-size rule says otherwise
+    (`{replay, layout}`). Refusing is safe: the files stay on the medium, and one mount in Linux replays them
+    and writes a checkpoint. The F2FS oracle guest's chain probes (`oracle_chain_refused`) settle which of
+    these Linux's own `fdatasync` chains hold; each is then replayed as the design says, or kept refused.
+    Read-only mounts, a trial's included, refuse every chain (`unreplayed/1` in `erx_f2fs_volume`) rather
+    than replay it in memory as the design states: a read-only mount builds no state today. Until erXos writes
+    records only a Linux chain meets either; a trial after an unordered end meets erXos's own once it does.
+    """).
+  see(target: "docs/design-f2fs.md").
+  tag(name: :planned_feature).
+}

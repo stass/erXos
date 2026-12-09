@@ -178,7 +178,7 @@ The state of the volume over Window, an erx_blk_window, mounted in the
 calling process with at most Allowance bytes of tables: {ok, State}; {error, {refused,
 Errno}} when the mount reader, erx_f2fs_mount:mount/3, which reads only the
 medium, refuses what it holds: eintegrity for read blocks that fail a check
-or a chain to replay, enomem for tables that pass the allowance, eio for a
+or a chain the mount reader cannot keep, enomem for tables that pass the allowance, eio for a
 window shorter than the volume its superblocks describe; or {error, Errno}
 for a failure of the volume's start outside that verdict: eintegrity for
 orphans whose freeing or a mount checkpoint whose plan fails a check, enospc
@@ -265,7 +265,7 @@ mounted({Window, Allowance, Shares, Mode, Period}) ->
                     case mount_versions() of
                         {ok, Versions} ->
                             writable_mounted(Cached#{volume => Volume, versions => Versions},
-                                             writable(Mode, Role, Volume));
+                                             writable(Mode, Role, Volume), Allowance);
                         {error, eio} ->
                             {error, eio}
                     end;
@@ -313,34 +313,86 @@ rooted(Mount, Shares, Effects) ->
 
 %% A mounted volume's state: a read-write one's core state, read through
 %% the cache, committed by the mount checkpoint.
-writable_mounted(State, false) ->
+writable_mounted(#{volume := #{chain := [_ | _]}}, false, _Allowance) ->
+    unreplayed(read_only);
+writable_mounted(State, false, _Allowance) ->
     {ok, State};
-writable_mounted(#{volume := Volume} = State, true) ->
+writable_mounted(#{volume := Volume} = State, true, Allowance) ->
     case stepped(fun(Given) -> erx_f2fs_core:state(Volume, Given) end, State) of
-        {ok, Core} ->
-            case reaped(State#{core => Core, holds => erx_f2fs_core:no_holds(),
-                                verdict => erx_f2fs_clean:no_verdict()}) of
-                {ok, #{stuck := Stuck, core := Reaped, holds := Holds} = Freed} when map_size(Stuck) =:= 0 ->
-                    case erx_f2fs_core:unheld_orphans(Reaped, Holds) of
-                        [] ->
-                            commit(Freed, ordinary);
-                        Left ->
-                            read_only_because({orphans_without_room, Left}),
-                            left_read_only(State, Freed)
-                    end;
-                {ok, #{stuck := Stuck}} ->
-                    logger:error("f2fs: the checkpoint's orphans failed their freeing, {orphan, cause} each: ~w",
-                                 [maps:to_list(Stuck)]),
-                    {error, unfreed(maps:values(Stuck))};
-                {ended, _State} ->
-                    {error, eio}
+        {ok, Core0} ->
+            case replayed(State, Core0, Allowance) of
+                {ok, Core} -> writable_core(State, Core);
+                {error, _} = Refused -> Refused
             end;
+        {error, Failure} when map_get(chain, Volume) =/= [] ->
+            unreplayed(Failure);
         {error, Failure} ->
             read_only_because(Failure),
             {ok, State};
         Failed ->
             {error, refused(Failed)}
     end.
+
+%% The mounted volume's state from Core, its chain replayed: its orphans
+%% freed, those the replay left among them, and the mount checkpoint
+%% written (docs/design-f2fs.md, "Replay").
+writable_core(State, Core) ->
+    case reaped(State#{core => Core, holds => erx_f2fs_core:no_holds(),
+                        verdict => erx_f2fs_clean:no_verdict()}) of
+        {ok, #{stuck := Stuck, core := Reaped, holds := Holds} = Freed} when map_size(Stuck) =:= 0 ->
+            case erx_f2fs_core:unheld_orphans(Reaped, Holds) of
+                [] ->
+                    commit(Freed, ordinary);
+                Left ->
+                    read_only_because({orphans_without_room, Left}),
+                    left_read_only(State, Freed)
+            end;
+        {ok, #{stuck := Stuck}} ->
+            logger:error("f2fs: the checkpoint's orphans failed their freeing, {orphan, cause} each: ~w",
+                         [maps:to_list(Stuck)]),
+            {error, unfreed(maps:values(Stuck))};
+        {ended, _State} ->
+            {error, eio}
+    end.
+
+%% Core with the mount's chain replayed (docs/design-f2fs.md, "Replay"),
+%% the nodes and dentry blocks it made dirty admitted against Allowance:
+%% {ok, Replayed}, or {error, Errno}: eintegrity for a chain that fails a
+%% check, enomem past the allowance, eio for a read or a rule of erXos's
+%% own writer. Never {refused, Errno}, which the recovery option formats
+%% on: replay is work over state the mount built (docs/design-storage.md,
+%% "The recovery option").
+replayed(#{volume := #{chain := []}}, Core, _Allowance) ->
+    {ok, Core};
+replayed(#{volume := Volume} = State, Core, Allowance) ->
+    Time = erlang:system_time(nanosecond),
+    case pooled(fun(C, Given) -> erx_f2fs_core:replay(C, Volume, Time, Given) end, Core, State) of
+        {{ok, Replayed}, _Scanned} ->
+            #{nodes := Nodes, dentry_blocks := Dentries} = erx_f2fs_core:charge(Replayed),
+            case erx_f2fs_mount:admit_replay(Volume, Allowance, Nodes + Dentries) of
+                ok -> {ok, Replayed};
+                {error, Over} -> {error, errno(Over)}
+            end;
+        {{unread, _Runs}, _Core} ->
+            {error, eio};
+        {{error, Failure}, _Core} ->
+            case failed("the chain's replay", Failure) of
+                Errno -> {error, Errno}
+            end;
+        {Short, _Core} ->
+            %% The NAT's end: no nid left for a node the chain's path needs.
+            logger:error("f2fs: the chain's replay found no free nid: ~0p", [Short]),
+            {error, eintegrity}
+    end.
+
+%% The refusal of a mount that cannot replay its chain: a read-only one,
+%% whose state erXos does not build, or one whose state Why kept from
+%% being built; serving the checkpoint without the chain would lose every
+%% acknowledged fsync it holds.
+unreplayed(Why) ->
+    logger:error("f2fs: the volume holds a roll-forward chain this mount cannot replay (~0p); "
+                 "a read-only mount replays none", [Why]),
+    {error, eintegrity}.
 
 %% Why the mount refuses a volume whose orphans it could not free, from each
 %% one's cause: eio when a block read failed for any, as what that block
@@ -368,6 +420,10 @@ left_read_only(State, Freed) ->
 %% freezing checkpoint of what Freed's last commit and the moves after it
 %% hold, since that commit may have freed sections the mounted checkpoint
 %% names and those moves written over them.
+read_only_from(#{volume := #{chain := [_ | _]}}, Freed) ->
+    %% The mounted checkpoint lacks the replayed records; only a freezing
+    %% checkpoint of Freed serves them.
+    {freeze, Freed};
 read_only_from(#{volume := #{checkpoint := Mounted}} = State, #{core := Core} = Freed) ->
     case erx_f2fs_core:view(Core) of
         #{checkpoint := Mounted} -> {ok, State};
@@ -377,11 +433,6 @@ read_only_from(#{volume := #{checkpoint := Mounted}} = State, #{core := Core} = 
 %% Why a mount failed, its errno (errno/1), logged once.
 refused({error, {allowance, _} = Failure}) ->
     logger:error("f2fs: the mount's tables pass its allowance: ~0p", [Failure]),
-    errno(Failure);
-refused({error, {walk, {chain, Start, Ino}} = Failure}) ->
-    logger:error("f2fs: the volume holds a roll-forward chain from block ~b, its first fsynced "
-                 "node inode ~b's, which erXos does not replay; mount it once in Linux, which "
-                 "replays the chain and writes a checkpoint", [Start, Ino]),
     errno(Failure);
 refused({error, {walk, long} = Failure}) ->
     logger:error("f2fs: the volume holds more than ~b matching node blocks after its checkpoint; mount it once "
@@ -452,7 +503,7 @@ errno({root, not_directory}) -> eintegrity;
 errno({walk, loop}) -> eintegrity;
 errno({walk, valid}) -> eintegrity;
 errno({walk, long}) -> eintegrity;
-errno({walk, {chain, _Start, _Ino}}) -> eintegrity;
+errno({replay, _Rule}) -> eintegrity;
 %% The medium's blocks: the core's and a request's checks of what they read.
 errno({nat, nid}) -> eintegrity;
 errno({nat, free}) -> eintegrity;
@@ -484,7 +535,7 @@ errno({partition, short}) -> eio;
 %% Room, memory and refusals.
 errno({space, no_free_section}) -> enospc;
 errno({space, full}) -> enospc;
-errno({allowance, {tables, _Bytes}}) -> enomem;
+errno({allowance, {_Held, _Bytes}}) -> enomem;
 errno({refused, enospc}) -> enospc;
 errno({refused, emlink}) -> emlink;
 errno({refused, enametoolong}) -> enametoolong.

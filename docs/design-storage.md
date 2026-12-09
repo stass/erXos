@@ -2679,7 +2679,7 @@ storage: data partition does not mount (eintegrity); erx.data=format: formatting
 and mounts the new volume. Only that refusal formats, since only it says
 what the medium holds: the mount reader reads nothing but the medium's
 blocks, and its checks refused them, as they refuse any volume erXos does
-not mount though Linux could, such as one holding a roll-forward chain
+not mount though Linux could, such as one whose roll-forward chain holds a node erXos does not replay
 ([design-f2fs.md](design-f2fs.md)). The volume's start answers the
 reader's verdict as `{refused, Errno}` and every failure after it as a
 bare errno (`erx_f2fs_volume:start_link/2`), and the mount step formats

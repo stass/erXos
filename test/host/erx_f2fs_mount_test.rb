@@ -129,13 +129,17 @@ class ErxF2fsMountTest < Minitest::Test
              anchor: "                   true -> Version bor (Crc bsl 32);",
              replacement: "                   true -> Version;",
              failure: /\(the version and CRC under CRC_RECOVERY\)[^\n]*failed/),
-    Seed.new(fault: 'an fsynced block passed as an interrupted checkpoint\'s',
+    Seed.new(fault: 'the chain left out, every record passed as an interrupted checkpoint\'s',
              anchor: F2fsChainRefusal::ANCHOR,
              replacement: F2fsChainRefusal::LEFT_OUT,
-             failure: /a_chain_fails_the_mount[^\n]*failed/),
+             failure: /the_mount_keeps_the_chain[^\n]*failed/),
+    Seed.new(fault: 'replay ignoring the mark, a torn record kept',
+             anchor: F2fsChainRefusal::ANCHOR,
+             replacement: '                         true].',
+             failure: /the_mount_keeps_the_chain[^\n]*failed/),
     Seed.new(fault: 'the walk ending at its first matching block',
-             anchor: '            walk(Volume, Next, [Address | Read], Blocks)',
-             replacement: '            lists:sort([Address | Read])',
+             anchor: '            walk(Volume, Next, [Address | Read], [{Address, Block, Footer} | Matching], Blocks)',
+             replacement: '            {lists:sort([Address | Read]), lists:reverse(Matching)}',
              failure: /the_walk_passes_unmarked_nodes[^\n]*failed/)
   ].freeze
 

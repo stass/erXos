@@ -34,7 +34,11 @@
 %% in the form erXos writes, an inode's i_ext with len 0 and its checksum aside
 %% (`round_trip`). A file's slot names only a valid main area block of a data
 %% log's segment (`kind`), whose summary entry names that slot, its node and
-%% its index (`owner`). A commit, a read-write mount carried through
+%% its index (`owner`). A chain of erXos's records with a torn one after
+%% them, one of its blocks or the block after it mutated, is mounted and
+%% replayed through each stage's need loop, keeping its rules and shapes,
+%% and the chain the mount keeps ends each inode's blocks at a marked
+%% one (`chain`). A commit, a read-write mount carried through
 %% erx_f2fs_core:state/2, which rebuilds the node logs' summaries from their
 %% footers when the pack holds none ([F 31]), and erx_f2fs_plan:checkpoint/3,
 %% starts from erx_f2fs_format's fresh volume or the same volume after a
@@ -122,6 +126,7 @@ run([Seed, Cases, ThirdParty, Lock]) ->
     ok = erx_fuzz_warm:closure(?MODULE),
     load_corpus(ThirdParty, Lock),
     load_commits(),
+    load_chains(),
     check_seeds(),
     Kinds = [fun superblock_case/0, fun area_case/0, fun checkpoint_case/0,
              fun orphan_case/0, fun nat_case/0, fun nat_journal_case/0,
@@ -129,7 +134,7 @@ run([Seed, Cases, ThirdParty, Lock]) ->
              fun compact_case/0, fun inode_case/0, fun inode_case/0,
              fun dentry_case/0, fun mount_case/0, fun mount_case/0, fun node_case/0,
              fun walk_case/0, fun walk_case/0, fun dir_case/0, fun dir_case/0,
-             fun commit_case/0],
+             fun commit_case/0, fun chain_case/0],
     Outcomes = [(pick(Kinds))() || _ <- lists:seq(1, Count)],
     io:format("fuzz: ~b cases ok~n", [Count]),
     %% How often each rule answered, so a run shows which checks the cases reach.
@@ -145,6 +150,74 @@ run([Seed, Cases, ThirdParty, Lock]) ->
 fail(Property, Detail) ->
     io:format("fuzz failure: ~s: ~0tp~n", [Property, Detail]),
     halt(1).
+
+%%% The chain (docs/design-f2fs.md, "Replay")
+
+%% The chained seeds: erx_f2fs_mount_tests' records of erXos's writer and
+%% one more of b's whose commit block a cut kept from the medium, so its
+%% unmarked direct node ends the chain.
+load_chains() ->
+    Records = erx_f2fs_mount_tests:file_records() ++ [{<<"b">>, [{930, <<"torn">>}]}],
+    {Partition, Medium, Chain} = erx_f2fs_mount_tests:chained_volume(Records),
+    Torn = lists:last(lists:last(Chain)),
+    Seed = maps:remove(Torn, Medium),
+    %% The blocks the seed's mount reads, given to each case's mount at its
+    %% start so that it asks only for those its mutation moves it to.
+    {{ok, _}, Given} = need_loop(mount, fun(G) -> erx_f2fs_mount:mount(Partition, ?ALLOWANCE, G) end,
+                                 Partition, Seed, #{}, ?MOUNT_ROUNDS),
+    persistent_term:put({?MODULE, chains}, [{Partition, Seed, lists:append(Chain), maps:keys(Given)}]).
+
+chains() -> persistent_term:get({?MODULE, chains}).
+
+%% A chained seed with one of its node blocks, or the block after them,
+%% mutated, or none: the mount, the read-write state and the replay each
+%% keep the need loop's rules and answer their shapes, and the mount keeps
+%% of each inode only the blocks up to its last fsync-marked one (`chain`).
+chain_case() ->
+    {Partition, Medium, Nodes, Reads} = pick(chains()),
+    Address = pick(Nodes ++ [lists:last(Nodes) + 1]),
+    Old = maps:get(Address, Medium, <<0:(?BLOCK * 8)>>),
+    New = case rand:uniform(4) of
+              1 -> mutate_bytes(Old, ?BLOCK);
+              2 -> write_word(Old, word_offset(), word_value(Partition));
+              3 -> write_word(Old, ?BLOCK - 4 - 8 - 4, rand:uniform(8) - 1);
+              4 -> Old
+          end,
+    Mutated = Medium#{Address => New},
+    outcome(chain, replayed(Partition, Mutated, maps:with(Reads, Mutated))).
+
+replayed(Partition, Medium, Read) ->
+    maybe
+        {{ok, Unrooted}, _Given} ?=
+            shaped(mount, need_loop(mount, fun(G) -> erx_f2fs_mount:mount(Partition, ?ALLOWANCE, G) end,
+                                    Partition, Medium, Read, ?MOUNT_ROUNDS)),
+        ok ?= marked(Unrooted),
+        {{ok, Mounted}, Cache} ?=
+            shaped(mount, need_loop(mount, fun(C) -> erx_f2fs_mount:root(Unrooted, C) end,
+                                    Partition, Medium, cache(Unrooted), ?MOUNT_ROUNDS)),
+        {{ok, State}, Cache} ?=
+            shaped(state, need_loop(state, fun(C) -> erx_f2fs_core:state(Mounted, C) end,
+                                    Partition, Medium, Cache, ?MOUNT_ROUNDS)),
+        Run = fun(Step) -> element(1, need_loop(replay, Step, Partition, Medium, Cache, ?MOUNT_ROUNDS)) end,
+        {{ok, Replayed}, _Scanned} ?=
+            erx_f2fs_core:pooled(fun(S, C) -> erx_f2fs_core:replay(S, Mounted, 1, C) end, State, Run),
+        is_tuple(Replayed) orelse fail(shape, {replay, Replayed}),
+        {ok, Replayed}
+    else
+        {{error, {Structure, _Rule}} = Failed, _} when is_atom(Structure) -> Failed;
+        {error, {Structure, _Rule}} = Failed when is_atom(Structure) -> Failed;
+        {Short, _State} when Short =:= checkpoint; Short =:= spent -> {error, {replay, Short}};
+        Other -> fail(shape, {replay, Other})
+    end.
+
+%% The chain a mount keeps ends each inode's blocks at a marked one, so no
+%% block of a record whose commit block is missing is replayed.
+marked(#{chain := Chain}) ->
+    Last = maps:from_list([{Ino, Marks} || #{ino := Ino, marks := Marks} <- Chain]),
+    case [Ino || Ino := Marks <- Last, Marks band ?ERX_F2FS_NODE_MARK_FSYNC =:= 0] of
+        [] -> ok;
+        Unmarked -> fail(chain, Unmarked)
+    end.
 
 %%% Seeds
 

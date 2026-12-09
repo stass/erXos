@@ -6,7 +6,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
--export([fixture_volume/0, cleared_fuchsia/0, chained_volume/0]).
+-export([fixture_volume/0, cleared_fuchsia/0, chained_volume/1, chain_mounted/2, file_records/0, fresh_volume/0]).
 
 -define(BLOCK, 4096).
 %% The most needs a step of these tests answers in (erx_f2fs_cached).
@@ -701,28 +701,206 @@ of_checkpoint(Crc) -> 1 bor (Crc bsl 32).
 
 -define(FSYNC, ?ERX_F2FS_NODE_MARK_FSYNC).
 
-%% erx_f2fs_volume_tests' volume with a chain to replay: the partition's
-%% blocks and its blocks by address.
-chained_volume() -> {?PARTITION, chained(0, [{?FSYNC, fun of_checkpoint/1, 0}])}.
+%% Whether a node block at the walk's start matches the checkpoint, under
+%% each rule of matching: a matching block extends the footprint past it,
+%% and one of another checkpoint ends the walk there.
+matches(Flags, Version) ->
+    {ok, #{footprint := Footprint}} = mount(chained(Flags, [{0, Version, ?WALK_START + 1}])),
+    length(Footprint) =:= 2.
 
-chain(Flags, Version) -> mount(chained(Flags, [{?FSYNC, Version, 0}])).
-
-%% An fsynced node block of the checkpoint at the walk's start is a chain
-%% and fails the mount, under each rule of matching; one of another
-%% checkpoint ends the walk.
-a_chain_fails_the_mount_test_() ->
+the_walk_matches_the_checkpoint_test_() ->
     Plain = ?ERX_F2FS_CP_CRC_RECOVERY,
-    Chain = {error, {walk, {chain, ?WALK_START, 3}}},
-    [{"the version and CRC under CRC_RECOVERY", ?_assertEqual(Chain, chain(0, fun of_checkpoint/1))},
-     {"the version alone under CRC_RECOVERY",
-      ?_assertMatch({ok, _}, chain(0, fun(_Crc) -> 1 end))},
-     {"an older version", ?_assertMatch({ok, _}, chain(0, fun(Crc) -> 0 bor (Crc bsl 32) end))},
+    [{"the version and CRC under CRC_RECOVERY", ?_assert(matches(0, fun of_checkpoint/1))},
+     {"the version alone under CRC_RECOVERY", ?_assertNot(matches(0, fun(_Crc) -> 1 end))},
+     {"an older version", ?_assertNot(matches(0, fun(Crc) -> 0 bor (Crc bsl 32) end))},
      {"the low half alone without NOCRC_RECOVERY",
-      ?_assertMatch({ok, _}, chain(0, fun(_Crc) -> 1 bor (16#dead bsl 32) end))},
+      ?_assertNot(matches(0, fun(_Crc) -> 1 bor (16#dead bsl 32) end))},
      {"the low half under NOCRC_RECOVERY",
-      ?_assertEqual(Chain, chain(?ERX_F2FS_CP_NOCRC_RECOVERY, fun(_Crc) -> 1 bor (16#dead bsl 32) end))},
+      ?_assert(matches(?ERX_F2FS_CP_NOCRC_RECOVERY, fun(_Crc) -> 1 bor (16#dead bsl 32) end))},
      {"the version alone without either flag",
-      ?_assertEqual(Chain, chain_without(Plain, fun(_Crc) -> 1 end))}].
+      ?_assertEqual({ok, 2}, footprint_without(Plain, fun(_Crc) -> 1 end))}].
+
+footprint_without(Flags, Version) ->
+    Header = header(),
+    Cleared = Header#{ckpt_flags := maps:get(ckpt_flags, Header) band bnot Flags},
+    {ok, #{footprint := Footprint}} = mount(chained(Cleared, [{0, Version, ?WALK_START + 1}], ?WALK_START)),
+    {ok, length(Footprint)}.
+
+%%% A chain erXos's records leave (docs/design-f2fs.md, "fsync")
+
+%% erx_f2fs_format's fresh volume of ?CHAIN_PARTITION blocks with Records
+%% written after its checkpoint as erXos's writer writes fsync records and
+%% no checkpoint after them: each record {Name, Blocks}, Blocks the file
+%% blocks of root's file Name it writes, each {Block, Bytes}, the file
+%% made by its first record, its size the end of its last block written.
+%% A record's data blocks go to the warm data log, then its dirty direct
+%% nodes and last its inode block, the record's commit block, with the
+%% fsync mark, and the dentry mark in the file's first record, to the warm
+%% node log, each naming the next; the chain ends at the block after the
+%% last record. {Partition, Medium, Chain}, Chain each record's node
+%% addresses in order.
+-define(CHAIN_PARTITION, 32768).
+
+chained_volume(Records) ->
+    {?CHAIN_PARTITION, Fresh} = fresh_volume(),
+    %% A running volume writes records after its mount checkpoint, at the
+    %% warm node log's next block that checkpoint records.
+    {State, Epoch} = recorded(checkpoint, epoch(Fresh, #{files => #{}, chain => []})),
+    {_State, #{medium := Medium, chain := Chain}} =
+        lists:foldl(fun(Record, {S, E}) -> recorded(Record, S, E) end, {State, Epoch}, Records),
+    {?CHAIN_PARTITION, Medium, lists:reverse(Chain)}.
+
+%% Records of two files, a and b: a's first record a block in its address
+%% array, b's one past its first indirect node, and a's second rewriting
+%% its block and adding one past its direct nodes.
+file_records() ->
+    [{<<"a">>, [{0, binary:copy(<<"a0">>, 2048)}]},
+     {<<"b">>, [{923 + 2 * 1018 + 5, binary:copy(<<"b1">>, 2048)}]},
+     {<<"a">>, [{0, binary:copy(<<"A0">>, 2048)}, {923 + 3, binary:copy(<<"a3">>, 2048)}]}].
+
+%% erx_f2fs_format's fresh volume: its partition's blocks and its blocks.
+fresh_volume() ->
+    {ok, Plan} = erx_f2fs_format:plan(#{start => ?ERX_MEDIUM_DATA_START,
+                                         sectors => ?CHAIN_PARTITION * (?BLOCK div 512)},
+                                       #{version => 16#2468ace1, uuid => binary:copy(<<16#5a>>, 16),
+                                         time => 1700000000}),
+    {?CHAIN_PARTITION, maps:from_list(lists:append(Plan))}.
+
+%% The writer's state once a checkpoint of State commits, and its epoch
+%% over the medium the checkpoint leaves, mounted again.
+recorded(checkpoint, {State, #{medium := Medium, cache := Cache} = Epoch}) ->
+    {ok, Plan, Committed} = cached(fun(C) -> erx_f2fs_plan:checkpoint(State, ordinary, C) end, Medium, Cache),
+    Written = maps:merge(Medium, maps:from_list(lists:append(Plan))),
+    {ok, Mounted} = chain_mounted(?CHAIN_PARTITION, Written),
+    {Committed, Epoch#{mounted := Mounted, medium := Written, cache := cache(Mounted)}}.
+
+%% The read-write state of a mount of Medium, which holds no chain, and
+%% the writer's epoch over it, Epoch's files and chain carried on.
+epoch(Medium, Epoch) ->
+    {ok, Mounted} = chain_mounted(?CHAIN_PARTITION, Medium),
+    Cache = cache(Mounted),
+    {ok, State} = cached(fun(C) -> erx_f2fs_core:state(Mounted, C) end, Medium, Cache),
+    {State, Epoch#{mounted => Mounted, medium => Medium, cache => Cache}}.
+
+%% The mount of Medium with its root, as erx_f2fs_volume runs it.
+chain_mounted(Partition, Medium) ->
+    case mount(Partition, Medium) of
+        {ok, Unrooted} ->
+            Cache = cache(Unrooted),
+            cached(fun(C) -> erx_f2fs_mount:root(Unrooted, C) end, Medium, Cache);
+        Failed ->
+            Failed
+    end.
+
+cache(#{superblock := Super}) ->
+    erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), shares => #{metadata => 1 bsl 30, data => 1 bsl 30}}).
+
+%% Step run over Cache, each need read from Medium, a block it lacks
+%% reading as zeros.
+cached(Step, Medium, Cache) ->
+    case Step(Cache) of
+        {need, Needs} ->
+            [erx_blk_cache:admit(Cache, Need, maps:get(A, Medium, <<0:(?BLOCK * 8)>>)) || {A, _Kind} = Need <- Needs],
+            cached(Step, Medium, Cache);
+        Answer ->
+            Answer
+    end.
+
+%% A step of the state run with the free nid pool filled as it runs short.
+pooled(Step, State, Medium, Cache) ->
+    {Answer, _Scanned} = erx_f2fs_core:pooled(Step, State, fun(Run) -> cached(Run, Medium, Cache) end),
+    Answer.
+
+recorded(checkpoint, State, Epoch) ->
+    recorded(checkpoint, {State, Epoch});
+recorded({unlink, Name}, State, #{mounted := #{root := #{footer := #{ino := Root}}}, medium := Medium,
+                                  cache := Cache, files := Files} = Epoch) ->
+    Unlink = fun(S, C) -> erx_f2fs_core:change(S, {unlink, Root, Name}, 3, C) end,
+    {ok, {ok, _Altered, Unlinked}} = pooled(Unlink, State, Medium, Cache),
+    {Unlinked, Epoch#{files := maps:remove(Name, Files)}};
+recorded({Name, Written}, State0, #{mounted := #{superblock := Super, root := Root} = Mounted,
+                                    medium := Medium0, cache := Cache, files := Files} = Epoch) ->
+    #{footer := #{ino := RootIno}} = Root,
+    {Ino, Created, State1} =
+        case Files of
+            #{Name := Known} ->
+                {Known, false, State0};
+            #{} ->
+                Create = fun(S, C) -> erx_f2fs_core:change(S, {create, RootIno, Name, regular, 8#644}, 1, C) end,
+                {ok, {{made, Nid, _Inode}, _Made, Made}} = pooled(Create, State0, Medium0, Cache),
+                {Nid, true, Made}
+        end,
+    {ok, Data, State2} = erx_f2fs_core:allocate(State1, 1, length(Written)),
+    Placed = [{Block, Address} || {{Block, _Bytes}, Address} <- lists:zip(Written, Data)],
+    Size = lists:max([(Block + 1) * ?BLOCK || {Block, _} <- Written]),
+    Write = fun(S, C) -> erx_f2fs_core:write(S, Ino, Placed, Size, 2, C) end,
+    {ok, {_Altered, State3}} = pooled(Write, State2, Medium0, Cache),
+    Medium1 = maps:merge(Medium0, maps:from_list([{A, pad(Bytes)} || {{_, Bytes}, A} <- lists:zip(Written, Data)])),
+    #{nodes := Dirty} = erx_f2fs_core:epoch(State3),
+    Direct = [{Nid, V} || {Nid, {direct, _, #{ino := I}} = V} <- Dirty, I =:= Ino],
+    {inode, Inode} = proplists:get_value(Ino, Dirty),
+    Marks = ?FSYNC bor case Created of
+                           true -> ?ERX_F2FS_NODE_MARK_DENTRY;
+                           false -> 0
+                       end,
+    Nodes = [{V, 0} || {_Nid, V} <- Direct] ++ [{{inode, Inode}, Marks}],
+    {ok, Addresses, State4} = erx_f2fs_core:allocate(State3, ?ERX_F2FS_LOG_HOT_NODE + 1, length(Nodes)),
+    Version = record_version(Mounted),
+    Blocks = [{A, erx_f2fs_core:encode_node(Super, footed(V, Version, Mark, A + 1))}
+              || {{V, Mark}, A} <- lists:zip(Nodes, Addresses)],
+    {State4, Epoch#{medium := maps:merge(Medium1, maps:from_list(Blocks)), files := Files#{Name => Ino},
+                    chain := [Addresses | maps:get(chain, Epoch)]}}.
+
+pad(Bytes) -> <<Bytes/binary, 0:((?BLOCK - byte_size(Bytes)) * 8)>>.
+
+%% The footer a record writes: the checkpoint's version, Marks over the
+%% node's offset and the next block of the log.
+footed({inode, #{footer := Footer} = Inode}, Version, Marks, Next) ->
+    {inode, Inode#{footer := Footer#{cp_ver := Version, flag := Marks, next_blkaddr := Next}}};
+footed({direct, Addresses, #{flag := Flag} = Footer}, Version, Marks, Next) ->
+    {direct, Addresses, Footer#{cp_ver := Version, flag := Flag bor Marks, next_blkaddr := Next}}.
+
+record_version(#{checkpoint := #{checkpoint_ver := Version, crc := Crc, ckpt_flags := Flags}}) ->
+    case Flags band ?ERX_F2FS_CP_CRC_RECOVERY of
+        0 -> Version;
+        _ -> Version bor (Crc bsl 32)
+    end.
+
+%% The mount keeps each record's blocks, its commit block last, decoded,
+%% admits them against its allowance, and keeps nothing of a record whose
+%% commit block a cut kept from the medium: its unmarked direct node is
+%% read by the walk, in the footprint, and never replayed.
+the_mount_keeps_the_chain_up_to_each_files_last_commit_test() ->
+    {Partition, Medium, [A1, B1, A2]} = chained_volume(file_records()),
+    {ok, #{chain := Chain, footprint := Footprint} = Mounted} = chain_mounted(Partition, Medium),
+    ?assertEqual(A1 ++ B1 ++ A2, [A || #{address := A} <- Chain]),
+    ?assertEqual(lists:sort(A1 ++ B1 ++ A2 ++ [lists:last(A2) + 1]), Footprint),
+    ?assertMatch([#{value := {inode, _}}, #{value := {direct, _, _}}, #{value := {inode, _}},
+                  #{value := {direct, _, _}}, #{value := {inode, _}}], Chain),
+    Torn = maps:remove(lists:last(A2), Medium),
+    {ok, #{chain := Kept}} = chain_mounted(Partition, Torn),
+    ?assertEqual(A1 ++ B1, [A || #{address := A} <- Kept]),
+    ?assertMatch(#{mode := read_write}, Mounted).
+
+%% The chain's kept blocks are admitted beside the tables, 20,480 bytes
+%% each: the least allowance that mounts the whole chain is two blocks'
+%% worth more than one that mounts it torn before its last commit block.
+the_mount_admits_the_chain_it_keeps_test() ->
+    {Partition, Medium, [_A1, _B1, A2]} = chained_volume(file_records()),
+    Least = fun(M) -> least(fun(Allowance) -> element(1, mount(Partition, Allowance, M)) =:= ok end,
+                            0, 1 bsl 30) end,
+    Whole = Least(Medium),
+    ?assertEqual(2 * 20480, Whole - Least(maps:remove(lists:last(A2), Medium))),
+    ?assertMatch({error, {allowance, {chain, Whole}}}, mount(Partition, Whole - 1, Medium)).
+
+%% The least value in Low..High that Passes, which High passes.
+least(_Passes, Low, Low) -> Low;
+least(Passes, Low, High) ->
+    Mid = (Low + High) div 2,
+    case Passes(Mid) of
+        true -> least(Passes, Low, Mid);
+        false -> least(Passes, Mid + 1, High)
+    end.
 
 %% What an interrupted checkpoint of erXos leaves, node blocks of the
 %% checkpoint's version without the fsync mark, mounts at the checkpoint
@@ -743,15 +921,28 @@ the_walk_passes_unmarked_nodes_test_() ->
       ?_assertEqual([S, S + 1, S + 2], Footprint([{0, V, S + 1}, {0, V, S + 2}, {0, Other, 0}]))},
      {"a dentry-marked node is passed",
       ?_assertEqual([S], Footprint([{?ERX_F2FS_NODE_MARK_DENTRY, V, 0}]))},
-     {"an fsynced node after unmarked ones",
-      ?_assertEqual({error, {walk, {chain, S, 3}}}, mount(chained(0, [{0, V, S + 1}, {?FSYNC, V, 0}])))},
+     {"an fsynced node after unmarked ones, kept and decoded, and here no inode",
+      ?_assertMatch({error, {inode, _}}, mount(chained(0, [{0, V, S + 1}, {?FSYNC, V, 0}])))},
      {"a loop", ?_assertEqual({error, {walk, loop}}, mount(chained(0, [{0, V, S + 1}, {0, V, S}])))},
      {"a block valid at the checkpoint",
       ?_assertEqual({error, {walk, valid}}, mount(chained(0, [{0, V, ?ROOT_DENTRIES}, {0, V, 0}])))},
      {"the bound's matching blocks", ?_assertEqual(513, length(Footprint(Long(512))))},
      {"one more", ?_assertEqual({error, {walk, long}}, mount(chained(0, Long(513))))}].
 
-chain_without(Flags, Version) ->
-    Header = header(),
-    Cleared = Header#{ckpt_flags := maps:get(ckpt_flags, Header) band bnot Flags},
-    mount(chained(Cleared, [{?FSYNC, Version, 0}], ?WALK_START)).
+
+%% A chain inode block of inline data, which only Linux's records hold, or
+%% of a file that is not regular fails the mount {replay, layout} at its one
+%% decoding, so nothing after the mount meets a chain inode without an
+%% address array.
+a_chain_inode_without_addresses_fails_the_mount_test() ->
+    {Partition, Medium, [[A1], _B1, _A2]} = chained_volume(file_records()),
+    {ok, #{superblock := Super}} = chain_mounted(Partition, Medium),
+    Block = maps:get(A1, Medium),
+    {ok, #{nid := Nid}} = erx_f2fs_codec:node_footer(Block),
+    {ok, Inode} = erx_f2fs_codec:inode(Super, Nid, Block),
+    {ok, Inline} = erx_f2fs_codec:inline_data(Super, Inode#{i_blocks := 1, i_size := 6}, <<"inline">>),
+    Directory = Inode#{i_mode := ?ERX_F2FS_MODE_DIR bor 8#755, i_links := 2},
+    [?assertEqual({error, {replay, layout}},
+                  mount(Partition, Medium#{A1 := erx_f2fs_core:encode_node(Super, {inode, Changed})}))
+     || Changed <- [Inline, Directory]].
+
