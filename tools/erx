@@ -1861,7 +1861,7 @@ module Erx
     # The guest's deadline of a set of benchmark name handed to the walk with --set: a
     # system set's plan's, or the native bench root's landing form's.
     def self.board_deadline(name)
-      return PeerBench.run_deadline(BoardRun::ACCEL, benchmark: name) if SystemBench.typed?(name)
+      return SystemBench.typed_deadline(name, accel: BoardRun::ACCEL) if SystemBench.typed?(name)
 
       SystemBench.declared?(name) ? SystemBench.deadline_seconds(name) : NativeBench::LANDING_DEADLINE_SECONDS
     end

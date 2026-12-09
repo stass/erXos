@@ -25,12 +25,17 @@ module Erx
     # link is derived, never declared: the local address a UDP socket connected to the
     # walk's ssh host takes, and that address's netmask.
     def refusal(address, ssh_host:)
-      local = local_address(ssh_host)
+      local = local_address(host(ssh_host))
       netmask = netmask_of(local) or return 'address off the link'
       allowed?(address, local: local, netmask: netmask) ? nil : 'address off the link'
     rescue SystemCallError, SocketError
       'address off the link'
     end
+
+    # The host of an ssh destination, [ssh://][user@]host[:port] as --ssh takes it: the
+    # host a socket can connect to. A name ssh's own configuration maps elsewhere is not
+    # followed.
+    def host(destination) = destination.to_s.delete_prefix('ssh://').sub(/\A[^@]*@/, '').sub(/:[0-9]+\z/, '')
 
     # Whether address lies in local's subnet and is neither local itself nor the subnet's
     # network or broadcast address.
@@ -53,12 +58,18 @@ module Erx
 
     # The group sent SIGTERM, SIGKILL STOP_SECONDS later, and the client reaped: the
     # client's end, `exited N` or `stopped`.
+    # The group takes SIGKILL however the wait ends, a signal to the walk during it
+    # included, and a client already reaped is stopped.
     def stop(started)
       signal_group('TERM', started.pid)
       status = reaped(started.pid, Process.clock_gettime(Process::CLOCK_MONOTONIC) + STOP_SECONDS)
       signal_group('KILL', started.pid)
       status ||= Process.wait2(started.pid).last
       status.exited? ? "exited #{status.exitstatus}" : 'stopped'
+    rescue Errno::ECHILD
+      'stopped'
+    ensure
+      signal_group('KILL', started.pid)
     end
 
     def reaped(pid, until_at)

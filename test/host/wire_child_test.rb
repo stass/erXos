@@ -67,4 +67,12 @@ class WireChildTest < Minitest::Test
   # A grandchild killed with the group is reaped by init, not by this process; until then
   # it may linger as a zombie, which holds no connection.
   def zombie?(pid) = `ps -o stat= -p #{Integer(pid)}`.start_with?('Z')
+  # --ssh takes any ssh destination; the destination rule connects to its host.
+  def test_the_destination_rules_host_is_the_ssh_destinations_host
+    %w[192.0.2.1 root@192.0.2.1 ssh://root@192.0.2.1:2222 ssh://192.0.2.1].each do |destination|
+      assert_equal '192.0.2.1', Erx::WireChild.host(destination), destination
+    end
+    assert_equal 'pi', Erx::WireChild.host('root@pi')
+  end
+
 end

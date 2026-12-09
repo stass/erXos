@@ -313,9 +313,9 @@ module Erx
     rescue SignalException => e
       [BoardWalk.step(plan, state || BoardWalk.start(plan, at: @clock.call), BoardWalk::Stop.new(ending: 'interrupted', at: @clock.call)), e]
     ensure
-      client_stopped
       @rebooting&.finish
       @rebooting = nil
+      client_stopped
     end
 
     def closed(plan, state) = BoardWalk.step(plan, state, BoardWalk::Stop.new(ending: 'console_closed', at: @clock.call))
@@ -371,11 +371,9 @@ module Erx
     # The running Mac client's group stopped and reaped, and its end said: the boot's run
     # is over, by its done form, a deadline, or the walk's end.
     def client_stopped
-      return unless @client
-
-      ending = @peer.stop(@client)
+      client = @client or return
       @client = nil
-      say("bench: wire client: #{ending}")
+      say("bench: wire client: #{@peer.stop(client)}")
     end
 
     # The outstanding reboot's events: once its ssh has ended or its deadline has passed it
