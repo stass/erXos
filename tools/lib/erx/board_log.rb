@@ -40,14 +40,20 @@ module Erx
     TIMED_OUT = 'the walk gave up on the run at a deadline'
     NO_WALK = 'the walk has no outcome for it'
     # The kinds of line that are no edge: a typed entry's banners and the console's close,
-    # which only a typed entry's judge reads.
-    MARKS = %i[session erlang close].freeze
+    # which only a typed entry's judge reads, and a run's READY line, which only the walk
+    # reads.
+    MARKS = %i[session erlang close ready].freeze
+    # A run's READY line (docs/design-bench.md, "Where they run, and how the Mac joins a
+    # boot"): the address the Mac client is to reach, as erx_bench_hist:ready_line/1 writes it.
+    READY_HEAD = /\AREADY /n
+    READY_LINE = /\A(?<line>READY \{"address":"(?<address>(?:[0-9]{1,3}\.){3}[0-9]{1,3})"\}) (?<checksum>[0-9a-f]{8})\z/n
 
     # A line the reader keeps, an edge, a mark or a guest line, with the byte offset just
     # past its line end. kind is :naming (name nil when broken), :banner, :end or :guest,
     # or a mark (MARKS): :session, a session's command shell's banner, :erlang, the Erlang
-    # shell's, or :close, a line holding the console's close; form is a naming line's done
-    # or deadline, or how the machine ended; text is kept for a banner and a guest line.
+    # shell's, :close, a line holding the console's close, or :ready, a run's READY line;
+    # form is a naming line's done or deadline, or how the machine ended; text is kept for
+    # a banner and a guest line, and is a READY line's address, nil when the line is broken.
     Kept = Data.define(:kind, :stop, :name, :form, :text)
     # What the log holds of one queued boot name: the indexes in the kept lines of its
     # naming lines, their end forms, its guest lines, and whether it booted twice.
@@ -154,7 +160,17 @@ module Erx
       elsif NativeBench::GUEST_LINE.match?(text) then Kept.new(kind: :guest, stop: stop, name: nil, form: nil, text: text)
       elsif text == ConsoleLines::SESSION_BANNER then Kept.new(kind: :session, stop: stop, name: nil, form: nil, text: nil)
       elsif ConsoleLines::ERLANG_BANNER.match?(text) then Kept.new(kind: :erlang, stop: stop, name: nil, form: nil, text: nil)
+      elsif READY_HEAD.match?(text) then Kept.new(kind: :ready, stop: stop, name: nil, form: nil, text: ready_address(text))
       end
+    end
+
+    # A READY line's address, or nil unless the line is whole: its form, its checksum, and
+    # an address of four octets each at most 255.
+    def ready_address(text)
+      found = READY_LINE.match(text)
+      return nil unless found && BenchMeasurement.checksum(found[:line]) == found[:checksum]
+
+      found[:address] if found[:address].split('.').all? { |octet| octet.to_i <= 255 }
     end
 
     # Each queued name the log holds, as Named, in one pass. open is the queued name of
@@ -278,6 +294,6 @@ module Erx
       BoardFiles::Returned.new(status: 'unexpected', identity: identity)
     end
 
-    private_class_method :kept, :named, :own, :stop, :boot, :typed, :left?, :not_run, :returned
+    private_class_method :ready_address, :kept, :named, :own, :stop, :boot, :typed, :left?, :not_run, :returned
   end
 end

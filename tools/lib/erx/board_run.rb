@@ -212,9 +212,13 @@ module Erx
     # monotonic seconds; pause sleeps; out takes the run's lines; record is the record's
     # seam, handed a Ran; codec is the ABI's (ABI::Codec), which reads a staged kernel8.img;
     # cpus is the board's CPU count, which a typed entry's steps carry; boot_seconds and
-    # session_seconds are the walk's boot and session deadlines.
+    # session_seconds are the walk's boot and session deadlines; peer, given only for the
+    # wire rows, starts the Mac client against a READY line's address with its output in
+    # the run's directory (start, answering the started client or the reason it was not) and stops it (stop, answering
+    # its end), as WireChild::Client does.
     def initialize(root:, www:, shell:, prepare:, console:, clock:, out:, record:, codec:, pause: Kernel.method(:sleep),
-                   cpus: BoardRecord::CPUS, boot_seconds: BOOT_SECONDS, session_seconds: SessionDomain::SESSION_SECONDS)
+                   cpus: BoardRecord::CPUS, boot_seconds: BOOT_SECONDS, session_seconds: SessionDomain::SESSION_SECONDS, peer: nil)
+      @peer = peer
       @cpus = cpus
       @boot_seconds = boot_seconds
       @session_seconds = session_seconds
@@ -277,6 +281,7 @@ module Erx
     # Opens the console, reads the sensors, serves the queue (yielding once it is served)
     # and walks; returns the ended state and the interruption that ended it, if one did.
     def served_walk(plan, directory, queue_path)
+      @directory = directory
       console = @console.call(log: File.join(directory, LOG))
       begin
         @before = reading('before')
@@ -308,6 +313,7 @@ module Erx
     rescue SignalException => e
       [BoardWalk.step(plan, state || BoardWalk.start(plan, at: @clock.call), BoardWalk::Stop.new(ending: 'interrupted', at: @clock.call)), e]
     ensure
+      client_stopped
       @rebooting&.finish
       @rebooting = nil
     end
@@ -335,17 +341,41 @@ module Erx
 
       case act.kind
       in :type then [console.type(act.text) ? state : closed(plan, state), act.number]
+      in :peer
+        client_started(act.text)
+        [state, act.number]
       in :reboot
+        client_stopped
         @rebooting&.finish
         @rebooting = @shell.start_reboot(at: @clock.call)
         say("bench: ssh could not be started: #{LineEscape.escape(@rebooting.reason)}") if @rebooting.is_a?(Ssh::Unstarted)
         [state, act.number]
       in :console_reboot
+        client_stopped
         typed = console.type(CONSOLE_REBOOT)
         say(typed ? 'bench: ssh could not ask the board to reboot; the walk typed reboot on its console' :
                     'bench: ssh could not ask the board to reboot, and the console could not be written')
         [typed ? state : closed(plan, state), act.number]
       end
+    end
+
+    # The Mac client started against address, or the reason it was not, said.
+    def client_started(address)
+      started = @peer.start(address, directory: @directory)
+      return say("bench: wire client: not started, #{LineEscape.escape(started)}") if started.is_a?(String)
+
+      @client = started
+      say("bench: wire client started against #{address}")
+    end
+
+    # The running Mac client's group stopped and reaped, and its end said: the boot's run
+    # is over, by its done form, a deadline, or the walk's end.
+    def client_stopped
+      return unless @client
+
+      ending = @peer.stop(@client)
+      @client = nil
+      say("bench: wire client: #{ending}")
     end
 
     # The outstanding reboot's events: once its ssh has ended or its deadline has passed it
@@ -446,7 +476,7 @@ module Erx
                                                               end_seconds: guest + NativeBench::DEADLINE_MARGIN_SECONDS,
                                                               return_seconds: @boot_seconds,
                                                               session_seconds: @session_seconds),
-                          byte_limit: BoardLog.boot_bytes(names.size), steps: steps)
+                          byte_limit: BoardLog.boot_bytes(names.size), steps: steps, peer: !@peer.nil?)
     end
 
     def reading(taken) = reading_of(taken, @shell.sensors)

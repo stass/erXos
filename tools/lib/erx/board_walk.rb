@@ -49,9 +49,10 @@ module Erx
     # one's set's banner names (BoardFiles::Identity, nil when unknown), the found pair's
     # return identity (nil when unknown), the deadlines, a boot's byte limit, and each
     # entry's steps (SystemBench::Step: after, :session or :erlang, and line), nil for a
-    # walk whose entries type nothing.
-    Plan = Data.define(:names, :identities, :return_identity, :deadlines, :byte_limit, :steps) do
-      def initialize(names:, identities:, return_identity:, deadlines:, byte_limit:, steps: nil) = super
+    # walk whose entries type nothing, and whether a typed run's READY line starts the Mac
+    # client (the wire rows).
+    Plan = Data.define(:names, :identities, :return_identity, :deadlines, :byte_limit, :steps, :peer) do
+      def initialize(names:, identities:, return_identity:, deadlines:, byte_limit:, steps: nil, peer: false) = super
 
       def typed?(position) = !steps.nil? && !steps.fetch(position).empty?
     end
@@ -68,8 +69,11 @@ module Erx
     # The reboot's ssh failed, read at at.
     RebootFailed = Data.define(:at)
     # What the run must do for the walk: type text (kind :type), ask the board to reboot over
-    # ssh (:reboot, text nil), or type the console's reboot request (:console_reboot, text
-    # nil). number counts the walk's acts from 1, so the run does each once.
+    # ssh (:reboot, text nil), type the console's reboot request (:console_reboot, text
+    # nil), or start the Mac client against the address text (:peer). Every reboot ends the
+    # boot whose client the run started, so the run stops that client before it asks for
+    # one, and at the walk's end. number counts the walk's acts from 1, so the run does
+    # each once.
     Act = Data.define(:number, :kind, :text)
 
     # phase is :waiting for the entry at position (the boot deadline), :running the entry
@@ -82,9 +86,10 @@ module Erx
     # running entry waits for (:session or :erlang, the banner its next step is typed after;
     # :run, the run's first naming line; :done, its done form), typed the steps typed of
     # it, session whether the boot's session banner came since its banner, act the latest
-    # act, and tail the position of the ended entry whose boot is still the board's.
+    # act, tail the position of the ended entry whose boot is still the board's, and
+    # peered whether the running entry's READY line has started its client.
     State = Data.define(:phase, :position, :outcomes, :deadline, :bytes, :pending, :open, :seen, :ending, :returned,
-                        :wait, :typed, :session, :act, :tail) do
+                        :wait, :typed, :session, :act, :tail, :peered) do
       def ended? = phase == :ended
 
       # Whether the latest act asked a reboot that no banner, nor the next entry's first
@@ -99,7 +104,7 @@ module Erx
     def start(plan, at:)
       State.new(phase: :waiting, position: 0, outcomes: Array.new(plan.names.size).freeze,
                 deadline: at + plan.deadlines.boot_seconds, bytes: 0, pending: 0, open: false, seen: nil, ending: nil,
-                returned: nil, wait: nil, typed: 0, session: false, act: nil, tail: nil)
+                returned: nil, wait: nil, typed: 0, session: false, act: nil, tail: nil, peered: false)
     end
 
     # The state after event. A typed entry's deadline passing times it out and the walk
@@ -191,8 +196,17 @@ module Erx
       in :naming if kept.name then named(plan, state, plan.names.index(kept.name), kept.form, at)
       in :session then banner_read(plan, state.with(session: true), :session, at)
       in :erlang then banner_read(plan, state, :erlang, at)
+      in :ready then ready(plan, state, kept.text)
       else state
       end
+    end
+
+    # A run's READY line naming address: the Mac client starts once, against it, while
+    # the typed entry's run is under way; a broken line starts none.
+    def ready(plan, state, address)
+      return state unless plan.peer && address && state.phase == :running && state.wait == :done && !state.peered
+
+      state.with(act: act(state, :peer, address), peered: true)
     end
 
     def banner(plan, state, kept)
@@ -268,7 +282,7 @@ module Erx
     def ended(plan, state, at, outcome: 'ended')
       outcomes = state.outcomes.dup
       outcomes[state.position] = outcome
-      after = plan.typed?(state.position) ? state.with(act: act(state, :reboot), wait: nil, session: false, tail: state.position) : state
+      after = plan.typed?(state.position) ? state.with(act: act(state, :reboot), wait: nil, session: false, tail: state.position, peered: false) : state
       if state.position == plan.names.size - 1
         after.with(phase: :returning, outcomes: outcomes.freeze, deadline: at + plan.deadlines.return_seconds)
       else
@@ -318,7 +332,7 @@ module Erx
       "#{waited}; a banner of another build, #{seen.build} index #{seen.index}, came: the board runs it until it is reset"
     end
 
-    private_class_method :ends_with_expiry?, :expire, :count, :limited, :read, :banner, :named, :running_named, :typed_begun, :banner_read,
+    private_class_method :ends_with_expiry?, :expire, :count, :limited, :read, :banner, :named, :running_named, :typed_begun, :banner_read, :ready,
                          :typed_step, :act, :ended, :finish, :identity, :returned, :returned_said, :boot_deadline_said
   end
 end

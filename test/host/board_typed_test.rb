@@ -160,6 +160,8 @@ class BoardTypedTest < Minitest::Test
 
       lines = run(words.drop(1))
       return say('usage: erx_peer_bench posix CPUS [unpinned] [NAME]') if lines.nil?
+      lines.insert(1, @current[:fault][:ready]) if @current&.dig(:fault, :ready)
+      return lines.first(2).each { |output| say(output) } if @current&.dig(:fault, :hang)
       return @late = { before: @current[:fault][:late] == :before, lines: lines } if @current&.dig(:fault, :late)
       return @due = [@clock.call + @current[:fault][:slow], lines] if @current&.dig(:fault, :slow)
 
@@ -329,7 +331,7 @@ class BoardTypedTest < Minitest::Test
 
   # Walks runs entries on the stand-in, each boot's fault from fault; answers the walk and
   # BoardLog's read of its log. real runs the walk on the real clock, with short deadlines.
-  def walk(runs, shell: Shell, real: false, &fault)
+  def walk(runs, shell: Shell, real: false, peer: nil, &fault)
     host, far = UNIXSocket.pair
     clock = real ? -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) } : @clock
     @board = Board.new(far, names: -> { @names }, fault: fault || ->(*) { {} }, clock: clock)
@@ -341,7 +343,7 @@ class BoardTypedTest < Minitest::Test
     deadlines = real ? { boot_seconds: 2, session_seconds: 0.4 } : {}
     board = Erx::BoardRun.new(root: @root, www: @link, shell: @shell, prepare: method(:prepare), console: console,
                               clock: clock, out: ->(line) { (@said ||= []) << line }, record: ->(ran) { @ran << ran }, codec: CODEC,
-                              pause: real ? ->(_seconds) {} : @clock.method(:advance), cpus: CPUS, **deadlines)
+                              pause: real ? ->(_seconds) {} : @clock.method(:advance), cpus: CPUS, peer: peer, **deadlines)
     walk = board.call(benchmark: 'posix', subjects: [subject], runs: runs, key: '/keys/signing.pem')
     ran = @ran.fetch(0)
     log = File.binread(File.join(ran.directory, Erx::BoardRun::LOG))
@@ -541,4 +543,65 @@ class BoardTypedTest < Minitest::Test
     console&.close
     far&.close
   end
+  # The wire rows' Mac client (docs/design-bench.md, "Where they run, and how the Mac joins
+  # a boot"): a stand-in that records what the walk starts and stops, refusing an address
+  # as the destination rule does.
+  class Peer
+    attr_reader :events
+
+    def initialize(refused: nil)
+      @refused = refused
+      @events = []
+    end
+
+    def start(address, directory:)
+      raise "no run directory" unless File.directory?(directory)
+
+      @events << [:start, address]
+      @refused || :client
+    end
+
+    def stop(client) = @events << [:stop, client] && "exited 0"
+  end
+
+  # A shell whose reboot crashes the walk.
+  class CrashingShell < Shell
+    def start_reboot(at:) = raise("the walk crashed")
+  end
+
+  READY = Erx::BenchMeasurement.sealed(%(READY {"address":"192.0.2.5"}))
+
+  def test_a_ready_line_starts_the_client_once_and_the_entrys_end_stops_it_before_the_reboot
+    peer = Peer.new
+    walk, read, = walk(2, peer: peer) { { ready: READY } }
+    assert_equal [%w[ended ended], [["measured"], ["measured"]]], [walk.outcomes, statuses(read)], said(walk, read)
+    assert_equal [[:start, "192.0.2.5"], [:stop, :client]] * 2, peer.events
+    assert_equal ["bench: wire client started against 192.0.2.5", "bench: wire client: exited 0"] * 2, @said.grep(/wire client/)
+  end
+
+  def test_a_run_that_never_ends_has_its_client_stopped_at_the_deadline
+    peer = Peer.new
+    walk, = walk(1, peer: peer) { { ready: READY, hang: true } }
+    assert_equal %w[timed_out], walk.outcomes
+    assert_equal [[:start, "192.0.2.5"], [:stop, :client]], peer.events
+  end
+
+  def test_no_client_starts_for_a_walk_without_one_a_broken_ready_line_or_an_address_off_the_link
+    walk, read, = walk(1) { { ready: READY } }
+    assert_equal [%w[ended], [["measured"]]], [walk.outcomes, statuses(read)]
+    broken = Peer.new
+    walk(1, peer: broken) { { ready: READY.sub("192.0.2.5", "192.0.2.6") } }
+    assert_empty broken.events
+    off = Peer.new(refused: "address off the link")
+    walk(1, peer: off) { { ready: READY } }
+    assert_equal [[:start, "192.0.2.5"]], off.events
+    assert_includes @said, "bench: wire client: not started, address off the link"
+  end
+
+  def test_a_walk_that_crashes_leaves_no_client_running
+    peer = Peer.new
+    assert_raises(RuntimeError) { walk(1, shell: CrashingShell, peer: peer) { { ready: READY } } }
+    assert_equal [[:start, "192.0.2.5"], [:stop, :client]], peer.events
+  end
+
 end

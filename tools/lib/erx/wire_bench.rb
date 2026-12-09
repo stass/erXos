@@ -34,7 +34,19 @@ module Erx
     OFF_BOARD = 'wire runs on the board only: it needs the Mac on the wired link'
     NO_WRK = 'wire needs wrk on this Mac: brew install wrk'
 
+    # The wrk the walk found on the Mac and its SHA-256, which names its build exactly.
+    Wrk = Data.define(:path, :sha256)
+
     module_function
+
+    # wrk in the directories of search, a PATH, or Error with NO_WRK.
+    def wrk(search)
+      found = search.to_s.split(File::PATH_SEPARATOR).map { |directory| File.join(directory, 'wrk') }
+                    .find { |path| File.file?(path) && File.executable?(path) }
+      raise Error, "bench: #{NO_WRK}" unless found
+
+      Wrk.new(path: found, sha256: Digest::SHA256.file(found).hexdigest)
+    end
 
     # Each operation's sizes: WORKLOAD for the streams, the landing profile for httpd.
     def profiles(benchmark)

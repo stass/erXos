@@ -1736,6 +1736,8 @@ module Erx
       return bench_table(arguments) if name == 'table'
       return bench_net(name, arguments) if name.to_s.start_with?('net-')
       return bench_board(name, arguments) if arguments.any? { |argument| argument == '--env' || argument.start_with?('--env=') }
+      require_relative 'lib/erx/wire_bench'
+      raise Error, "bench: #{WireBench::OFF_BOARD}" if name == WireBench::BENCHMARK
       return bench_blk(arguments) if name == 'blk'
       return bench_fs(arguments) if name == 'fs'
       return bench_lockhold(arguments) if name == 'lockhold'
@@ -1797,6 +1799,8 @@ module Erx
       require_relative 'lib/erx/bench_suite'
       require_relative 'lib/erx/board_run'
       require_relative 'lib/erx/fsimg'
+      require_relative 'lib/erx/wire_bench'
+      require_relative 'lib/erx/wire_child'
       options = { runs: 1, sets: [], http: Netboot::DEFAULT_HTTP_ROOT, kernel_words: [] }
       OptionParser.new do |flags|
         flags.on('--env NAME') { |value| options[:env] = value }
@@ -1824,6 +1828,8 @@ module Erx
         raise Error, "bench: --kernel-words applies only to erXos's sets this run builds, not with --set or --env #{LinuxBoard::ENVIRONMENT}"
       end
       KernelWords.bench(options[:kernel_words])
+      # The wire rows need wrk on this Mac, found before anything is built or served.
+      wrk = WireBench.wrk(ENV.fetch('PATH', '')) if name == WireBench::BENCHMARK
 
       history = BenchRecord.history
       BenchRecord::Destination.new(history: history, erxos_root: ROOT)
@@ -1846,8 +1852,9 @@ module Erx
         prepare: ->(**queue) { Netboot.prepare(**queue, runner: runner, fsimg: fsimg) },
         console: ->(log:) { BoardConsole.open(options[:console], log: log, clock: clock) },
         clock: clock, out: Terminal.method(:puts), codec: ABI::Codec.new(ABI::Generator.plan(root: ROOT).schema),
-        record: ->(ran) { bench_board_record(name, options[:env], ran, history) }
-      ).call(benchmark: name, subjects: subjects, runs: options[:runs], key: options[:key])
+        record: ->(ran) { bench_board_record(name, options[:env], ran, history) },
+        peer: wrk && WireChild::Client.new(argv: [RbConfig.ruby, File.join(ROOT, 'tools/erx'), 'bench', 'wire-peer'], ssh_host: options[:ssh])
+      ).tap { Terminal.puts("bench: wrk #{LineEscape.escape(wrk.path)} sha256 #{wrk.sha256}") if wrk }.call(benchmark: name, subjects: subjects, runs: options[:runs], key: options[:key])
       walk.ending == 'returned' ? 0 : 1
     end
 

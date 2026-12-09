@@ -87,5 +87,25 @@ module Erx
     end
 
     private_class_method :reaped, :signal_group, :local_address, :netmask_of
+
+    # The walk's Mac client (BoardRun's peer): argv, `tools/erx bench wire-peer`, started
+    # with a READY line's address once the destination rule allows it, its output in LOG
+    # in the walk's directory, and stopped at the boot's end.
+    class Client
+      LOG = 'wire-peer.log'
+
+      def initialize(argv:, ssh_host:)
+        @argv = argv
+        @ssh_host = ssh_host
+      end
+
+      # The Started client, or the reason it was not started.
+      def start(address, directory:)
+        WireChild.refusal(address, ssh_host: @ssh_host) ||
+          WireChild.start([*@argv, address], log: [File.join(directory, LOG), File::WRONLY | File::CREAT | File::APPEND, 0o644])
+      end
+
+      def stop(started) = WireChild.stop(started)
+    end
   end
 end
