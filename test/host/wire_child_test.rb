@@ -57,6 +57,35 @@ class WireChildTest < Minitest::Test
       assert_equal 'not started, the client could not start', missing.start('127.0.0.2', directory: dir)
     end
   end
+  # A client that ended before the boot's end is a zombie leading a group with no live
+  # member, which macOS signals with EPERM, not ESRCH: the group is already gone.
+  def test_a_client_that_ended_on_its_own_is_its_exit
+    Dir.mktmpdir('erx-wire-child-test') do |dir|
+      started = Erx::WireChild.start([RbConfig.ruby, '-e', 'exit!(3)'], log: File.join(dir, 'log'))
+      sleep 0.05 until zombie?(started.pid)
+      assert_equal 'exited 3', Erx::WireChild.stop(started)
+    end
+  end
+
+  # A client that ended on its own but left a child in its group that holds out against
+  # SIGTERM: the group still has a live member, and the stop kills it.
+  def test_a_child_left_by_a_client_that_ended_is_killed
+    Dir.mktmpdir('erx-wire-child-test') do |dir|
+      script = File.join(dir, 'client.rb')
+      File.write(script, <<~RUBY)
+        child = Process.spawn(RbConfig.ruby, '-e', "trap('TERM', 'IGNORE'); sleep 300")
+        File.write(File.join(__dir__, 'child'), child.to_s)
+        exit!(0)
+      RUBY
+      started = Erx::WireChild.start([RbConfig.ruby, script], log: File.join(dir, 'log'))
+      child_file = File.join(dir, 'child')
+      sleep 0.05 until File.size?(child_file) && zombie?(started.pid)
+      child = Integer(File.read(child_file))
+      assert_equal 'exited 0', Erx::WireChild.stop(started)
+      sleep 0.05 while alive?(child) && !zombie?(child)
+      refute alive?(child) && !zombie?(child), "the ended client's child outlived its group's stop"
+    end
+  end
 
   private
 

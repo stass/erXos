@@ -5,6 +5,7 @@
 require 'ipaddr'
 require 'socket'
 require_relative 'error'
+require_relative 'process_group'
 
 module Erx
   # The walk's half of the wire rows (docs/design-bench.md, "Where they run, and how the
@@ -70,17 +71,18 @@ module Erx
     # The group sent SIGTERM, SIGKILL STOP_SECONDS later, and the client reaped: the
     # client's end, `exited N` or `stopped`.
     # The group takes SIGKILL however the wait ends, a signal to the walk during it
-    # included, and a client already reaped is stopped.
+    # included, and a client already reaped is stopped. A group with no live member left,
+    # a client that ended on its own among them, is already gone (ProcessGroup.signal).
     def stop(started)
-      signal_group('TERM', started.pid)
+      ProcessGroup.signal('TERM', started.pid)
       status = reaped(started.pid, Process.clock_gettime(Process::CLOCK_MONOTONIC) + STOP_SECONDS)
-      signal_group('KILL', started.pid)
+      ProcessGroup.signal('KILL', started.pid)
       status ||= Process.wait2(started.pid).last
       status.exited? ? "exited #{status.exitstatus}" : 'stopped'
     rescue Errno::ECHILD
       'stopped'
     ensure
-      signal_group('KILL', started.pid)
+      ProcessGroup.signal('KILL', started.pid)
     end
 
     def reaped(pid, until_at)
@@ -93,13 +95,6 @@ module Erx
       end
     end
 
-    # A group whose members have all gone takes no signal.
-    def signal_group(signal, pgid)
-      Process.kill(signal, -pgid)
-    rescue Errno::ESRCH
-      nil
-    end
-
     def local_address(host)
       UDPSocket.open { |socket| socket.connect(host, 22).then { socket.local_address.ip_address } }
     end
@@ -108,7 +103,7 @@ module Erx
       Socket.getifaddrs.find { |ifaddr| ifaddr.addr&.ipv4? && ifaddr.addr.ip_address == local }&.netmask&.ip_address
     end
 
-    private_class_method :reaped, :signal_group, :local_address, :netmask_of
+    private_class_method :reaped, :local_address, :netmask_of
 
     # The walk's Mac client (BoardRun's peer): argv, `tools/erx bench wire-peer`, started
     # with --wrk naming the wrk the walk found (WireBench::Wrk), whose SHA-256 the run's
