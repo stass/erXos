@@ -1103,7 +1103,7 @@ a_windowed_programs_child_shares_its_window_test() ->
     {ok, Child0, [holder]} = erx_prog_handler_core:new(?CHILD, [], (files())#{table := Table}),
     Child = run(Child0, [{holder, ok}, started]),
     ?assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?PROGRAM(Table), [<<"data">>]}],
-                 element(2, erx_prog_handler_core:step(Child, ?ASK(7, {file, lopen, <<"/dev/draw">>, 2})))).
+                 element(2, erx_prog_handler_core:step(Child, ?ASK(7, {file, lopen, cwd, <<"/dev/draw">>, 2})))).
 
 display_test_() ->
     [?_assertEqual({ok, display}, erx_prog_handler_core:display(none, [display])),
