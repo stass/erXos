@@ -35,7 +35,7 @@ removed after it. cells/2 runs under erx_bench_hist:run/1, which prints the
 CLOCK line before these cells' BENCH lines.
 """.
 
--export([cells/2]).
+-export([main/1, cells/2]).
 
 -define(KEY_BITS, 128).
 -define(VALUE_WORDS, 25).
@@ -47,6 +47,14 @@ CLOCK line before these cells' BENCH lines.
                        cells := [#{operation := binary(), parameters := map()}],
                        tmp := binary(), data := binary(), archive => binary(), digests => binary(),
                        rel => binary(), erl => binary(), spec => map()}.
+
+-doc """
+A typed board run (docs/design-bench.md, "The program rows on the board"): this
+module's cells as the image's plan gives them, with Words, the benchmark and the
+boot's name as the walk typed them (erx_bench_hist:typed/2).
+""".
+-spec main([string()]) -> ok.
+main(Words) -> erx_bench_hist:typed(?MODULE, Words).
 
 -doc """
 The cells for Arguments: the benchmark's name, the expensive profile's Warmup and

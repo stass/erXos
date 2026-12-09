@@ -43,7 +43,7 @@ No IPv4 address and netmask on the wired interface makes every cell unsupported
 path).
 """.
 
--export([cells/2, do/1]).
+-export([main/1, cells/2, do/1]).
 
 -include_lib("inets/include/httpd.hrl").
 
@@ -70,6 +70,14 @@ path).
                        tmp := binary(), block := binary(), pattern_bytes := pos_integer(),
                        pattern_crc := non_neg_integer(), body := binary(), body_md5 := binary(),
                        interface => string(), link => link()}.
+
+-doc """
+A typed board run (docs/design-bench.md, "The program rows on the board"): this
+module's cells as the image's plan gives them, with Words, the benchmark and the
+boot's name as the walk typed them (erx_bench_hist:typed/2).
+""".
+-spec main([string()]) -> ok.
+main(Words) -> erx_bench_hist:typed(?MODULE, Words).
 
 -doc """
 The cells for Arguments: the benchmark's name, the expensive profile's Warmup and

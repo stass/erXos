@@ -74,6 +74,33 @@ class ErxBenchHistTest < Minitest::Test
     assert_equal [2000, 0, 0], [timer.summary.fetch('samples'), *timer.counts.values_at('lost', 'early')]
   end
 
+  # A typed run (docs/design-bench.md, "The program rows on the board"): the plan's guests
+  # of the module named and no other, the run's words in its CLOCK line, the boot's name
+  # before its first line and after each CLOCK and BENCH line, and its done form last; the
+  # judge takes its lines with those words asked.
+  PLAN = <<~ERLANG
+    -module(erx_bench_plan).
+    -export([plan/0]).
+    plan() -> \#{arguments => [{erx_xdomain_bench, \#{warmup => 1, samples => 1, bytes => 64, echo => facet}},
+                              {erx_wake_bench, \#{samples => 2000, priorities => [normal]}}]}.
+  ERLANG
+  NAME = '0123456789abcdef0123456789abcdef'
+
+  def test_a_typed_run_names_its_boot_around_its_lines_and_reports_its_words
+    directory = compiled
+    plan = File.join(directory, 'erx_bench_plan.erl').tap { |path| File.write(path, PLAN) }
+    runtime { |_, erlc| assert Open3.capture2e(erlc, '-o', directory, plan, stdin_data: '').last.success? }
+    lines = evaluate(%(erx_bench_hist:typed(erx_wake_bench, ["wake","#{NAME}"])), directory)
+    naming = "erx: bench: boot #{NAME}"
+    kinds = lines.map { |line| line == naming ? :naming : line[/\A(CLOCK|BENCH|erx: bench: done)/, 1] || line }
+    assert_equal [:naming, 'CLOCK', :naming, 'BENCH', :naming, 'erx: bench: done', "#{naming} done"], kinds
+    asked = Erx::BenchMeasurement::Asked.new(benchmarks: [Erx::NativeBench.wanted(Erx::BenchSuite.benchmark('wake'), boot: 'xdomain')],
+                                             clock: 'monotonic', pairs: [], arguments: ['wake', NAME])
+    answer = Erx::BenchMeasurement.boot(lines.grep(Erx::NativeBench::GUEST_LINE), asked)
+    assert_empty answer.fetch(:refused)
+    assert_equal %w[measured], answer.fetch(:cells).map(&:status).uniq
+  end
+
   # Each line ends with its checksum (docs/design-bench.md, "A benchmark"): a space and
   # zlib's CRC-32 of its bytes before it, in eight lowercase hexadecimal digits.
   def test_each_line_ends_with_zlibs_crc32_of_its_bytes

@@ -217,7 +217,7 @@ class BenchSuiteTest < Minitest::Test
   # paths beside each other, the xdomain boot's the runtimes' messages.
 def test_each_boot_is_one_layer
   assert_equal({ 'native' => 'kernel', 'xdomain' => 'Erlang', 'posix' => 'program', 'blk' => 'driver', 'fs' => 'file system',
-                 'lockhold' => 'Erlang', 'erl' => 'Erlang' },
+                 'lockhold' => 'Erlang', 'erl' => 'Erlang', 'wire' => 'Erlang' },
                Suite::BOOTS.transform_values(&:layer))
 end
 

@@ -6,6 +6,7 @@ require 'minitest/autorun'
 require 'digest'
 require 'fileutils'
 require 'json'
+require 'open3'
 require 'tmpdir'
 require_relative '../../tools/fuzz/bench_line'
 require_relative '../../tools/lib/erx/board_record'
@@ -210,7 +211,7 @@ class SystemBenchTest < Minitest::Test
   # TypedSets under the scratch root whose added entry is a stand-in beam, so no compiler runs.
   def typed_set(platform)
     Erx::SystemBench::TypedSets.new(root: @scratch, platform: platform).tap do |sets|
-      sets.define_singleton_method(:added_entries) do |code|
+      sets.define_singleton_method(:added_entries) do |code, _name|
         File.write(File.join(code, "#{Erx::SystemBench::STARTER}.beam"), 'beam')
         :added
       end
@@ -221,4 +222,38 @@ class SystemBenchTest < Minitest::Test
     assert_equal %w[erx.arg=-pa erx.arg=/test/bench erx.arg=-run erx.arg=erx_bench_boot erx.arg=announce],
                  Erx::SystemBench.start_words(Erx::SystemBench::TYPED_START_WORDS)
   end
+# The typed Erlang runs (docs/design-bench.md, "The program rows on the board"): erl
+# and wire are typed, each run line calls its own module's main/1 with the words the
+# judge holds its CLOCK line to, the wire run asks its three cells and is given its own
+# deadline, and the generated plan compiles to the one guest list main/1 runs.
+def test_the_typed_erlang_runs_type_their_modules_main_and_carry_their_plan
+  name = Erx::BenchLineFuzz::BOARD_NAMES.first
+  assert_equal %w[posix erl wire], Erx::SystemBench::TYPED
+  wire = Erx::SystemBench.steps("wire", cpus: 4, boot_name: name).map { |step| [step.after, step.line] }
+  assert_equal [[:session, "erl\r"], [:erlang, "erx_wire_bench:main([\"wire\",\"#{name}\"]).\r"]], wire
+  asked = Erx::SystemBench.typed_asked("wire", cpus: 4, boot_name: name)
+  assert_equal ["wire", name], asked.arguments
+  assert_equal %w[stream-in stream-out httpd], asked.benchmarks.first.cells.map(&:operation)
+  assert_equal Erx::WireBench::RUN_SECONDS, Erx::SystemBench.typed_deadline("wire", accel: "native")
+  assert_equal Erx::ErlBench::RUN_SECONDS, Erx::SystemBench.typed_deadline("erl", accel: "native")
+  assert_equal 300, Erx::SystemBench.typed_deadline("posix", accel: "native")
+  guests = planned("wire")
+  assert_equal 1, guests.size
+  assert_match(/\A\{erx_wire_bench,#\{.*interface => "genet0".*stream_port => 8780,.*window_ms => 1000.*\}\}\z/m, guests.first)
+  assert_equal 2, planned("erl").size
+end
+
+# The plan's guest list for name, each guest printed by stock OTP after compiling the plan.
+def planned(name)
+  Dir.mktmpdir("erx-typed-plan") do |work|
+    File.write(File.join(work, "erx_bench_plan.erl"), Erx::SystemBench.typed_plan_source(name))
+    erlc = ENV.fetch("ERX_ERLC")
+    assert system(erlc, "+warnings_as_errors", "-o", work, File.join(work, "erx_bench_plan.erl"), in: File::NULL)
+    output, status = Open3.capture2(ENV.fetch("ERX_ERL"), "-noshell", "-pa", work, "-eval",
+                                    "[io:format(\"~p~n\", [G]) || G <- maps:get(arguments, erx_bench_plan:plan())], halt().", stdin_data: "")
+    assert status.success?, output
+    output.split(/\n(?=\{)/).map { |guest| guest.gsub(/\s+/, " ").gsub(/\s*(=>)\s*/, " => ").strip }
+  end
+end
+
 end

@@ -100,7 +100,9 @@ module Erx
       'blk' => Boot.new(kind: nil, cpus: 1, layer: 'driver'),
       'fs' => Boot.new(kind: nil, cpus: 1, layer: 'file system'),
       'lockhold' => Boot.new(kind: nil, cpus: 4, layer: 'Erlang'),
-      'erl' => Boot.new(kind: nil, cpus: 1, layer: 'Erlang')
+      'erl' => Boot.new(kind: nil, cpus: 1, layer: 'Erlang'),
+      # The wire rows run on the board alone, in root's session, at the board's CPUs.
+      'wire' => Boot.new(kind: nil, cpus: 4, layer: 'Erlang')
     }.freeze
 
     # A benchmark: its operations by name and its landing cells per boot, each naming a

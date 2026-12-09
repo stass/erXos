@@ -89,13 +89,36 @@ module Erx
     def guests(asked, arguments)
       terms = asked.benchmarks.flat_map do |wanted|
         wanted.cells.group_by { |cell| wanted.profiles.fetch(cell.operation) }.map do |profile, cells|
-          fields = { benchmark: binary(wanted.benchmark.name), warmup: profile.warmup, samples: profile.samples,
-                     cells: "[#{cells.map { |cell| cell_text(cell) }.join(',')}]",
-                     **arguments.transform_values { |value| value.is_a?(Text) ? value.text : binary(value) } }
-          "{erx_erl_bench,#{map_text(fields)}}"
+          guest('erx_erl_bench', benchmark: wanted.benchmark.name, warmup: profile.warmup, samples: profile.samples,
+                                 cells: cells_text(cells), **arguments)
         end
       end
       "[#{terms.join(',')}]"
+    end
+
+    # One guest's term, {Module,Arguments}, as Erlang text: each field's value an Integer,
+    # Text, or a plain name or path written as a binary. The wire rows' guest
+    # (WireBench.board_guests) is made here too.
+    def guest(module_name, **fields)
+      values = fields.transform_values do |value|
+        case value
+        in Text then value.text
+        in Integer then value.to_s
+        else binary(value)
+        end
+      end
+      "{#{module_name},#{map_text(values)}}"
+    end
+
+    # The cells' list, as Text.
+    def cells_text(cells) = Text.new(text: "[#{cells.map { |cell| cell_text(cell) }.join(',')}]")
+
+    # erl's guest list on the board (docs/design-bench.md, "The program rows on the board"):
+    # root's session's /tmp and its home at /root on the card's data partition for the
+    # scratch directories, and the inputs the typed set carries under guest_path.
+    def board_guests(asked, guest_path:)
+      guests(asked, { tmp: '/tmp', data: '/root',
+                      **INPUTS.slice(:archive, :digests).transform_values { |name| "#{guest_path}/#{name}" } })
     end
 
     def binary(value)
@@ -106,9 +129,9 @@ module Erx
 
     def cell_text(cell)
       parameters = cell.parameters.map do |key, value|
-        raise Error, "erl bench: parameter #{key.inspect} is not a plain integer" unless key.match?(/\A[a-z_]+\z/) && value.is_a?(Integer)
+        raise Error, "erl bench: parameter #{key.inspect} is not a plain integer" unless key.match?(/\A[a-z][a-z_-]*\z/) && value.is_a?(Integer)
 
-        [key, value]
+        [key.include?('-') ? "'#{key}'" : key, value]
       end
       "\#{operation=>#{binary(cell.operation)},parameters=>#{map_text(parameters.to_h)}}"
     end
@@ -116,6 +139,34 @@ module Erx
     def map_text(fields) = "\#{#{fields.map { |key, value| "#{key}=>#{value}" }.join(',')}}"
 
     private_class_method :binary, :cell_text, :map_text
+
+    # The image's added entries of inputs, file name to bytes, as system files under
+    # guest_path, each written into directory with a receipt naming sources, the paths
+    # under root its bytes are made from; id prefixes each entry's id.
+    def added_inputs(root:, directory:, inputs:, guest_path:, sources:, id:)
+      codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
+      references = sources.map { |path| reference(root, File.join(root, path)) }
+      files = inputs.map do |name, bytes|
+        path = File.join(directory, name)
+        File.binwrite(path, bytes)
+        receipt = File.join(directory, "#{name}.receipt.json")
+        File.write(receipt, JSON.pretty_generate('version' => 1, 'kind' => 'compiled', 'artifact' => reference(root, path),
+                                                 'sources' => references))
+        [path, receipt, { 'path' => "system#{guest_path}/#{name}", 'kind' => codec.member('entry_kind', 'file'),
+                          'flags' => codec.member('entry_flags', 'system'), 'id' => "#{id}-#{name.tr('.', '-')}",
+                          'artifact' => path, 'receipt' => receipt }]
+      end
+      ProductionImage::Added.new(entries: files.map(&:last),
+                                 inputs: files.flat_map { |path, receipt, _| [path, receipt] } + sources.map { |path| File.join(root, path) },
+                                 imports: {})
+    end
+
+    def reference(root, path) = { 'path' => path.delete_prefix("#{root}/"), 'sha256' => Digest::SHA256.file(path).hexdigest }
+
+    # The sources erl's inputs are made from.
+    INPUT_SOURCES = ['tools/lib/erx/bench_corpus.rb', "#{BenchCorpus::SOURCE_APP}/src/erx_net.app.src"].freeze
+
+    private_class_method :reference
 
     # The generator's inputs, file name to bytes, from the tree under root.
     def inputs(root)
@@ -211,23 +262,9 @@ module Erx
       # generator and the application its bytes come from.
       def added
         code = OutputDirectory.prepare(root: @root, path: ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/erl-bench/inputs')))
-        codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
-        sources = ['tools/lib/erx/bench_corpus.rb', "#{BenchCorpus::SOURCE_APP}/src/erx_net.app.src"].map { |path| reference(File.join(@root, path)) }
-        files = ErlBench.inputs(@root).map do |name, bytes|
-          path = File.join(code, name)
-          File.binwrite(path, bytes)
-          receipt = File.join(code, "#{name}.receipt.json")
-          File.write(receipt, JSON.pretty_generate('version' => 1, 'kind' => 'compiled', 'artifact' => reference(path), 'sources' => sources))
-          [path, receipt, { 'path' => "system#{GUEST_PATH}/#{name}", 'kind' => codec.member('entry_kind', 'file'),
-                            'flags' => codec.member('entry_flags', 'system'), 'id' => "erl-bench-#{name.tr('.', '-')}",
-                            'artifact' => path, 'receipt' => receipt }]
-        end
-        ProductionImage::Added.new(entries: files.map(&:last), inputs: files.flat_map { |path, receipt, _| [path, receipt] } +
-                                                                   sources.map { |source| File.join(@root, source.fetch('path')) },
-                                   imports: {})
+        ErlBench.added_inputs(root: @root, directory: code, inputs: ErlBench.inputs(@root), guest_path: GUEST_PATH,
+                              sources: INPUT_SOURCES, id: 'erl-bench')
       end
-
-      def reference(path) = { 'path' => path.delete_prefix("#{@root}/"), 'sha256' => Digest::SHA256.file(path).hexdigest }
     end
 
     # erXos's guest of the erl boot in a comparison session (BenchSystem): one boot of the
