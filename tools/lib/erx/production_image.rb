@@ -839,22 +839,20 @@ module Erx
     # into gen/ beside the images and compared file by file with build/gen, whose
     # differences count as differing parts. build/gen's stamp must be the same after
     # both builds as at that comparison, so the builds read the tree it compared. Each
-    # build packs the development medium (MediumKind), so the check needs no example
-    # fetched, with the kiosk: a card carries its own, as every card does, and QEMU's
-    # medium takes the published one as its builder's app, so both compare the package's
-    # bytes. The published media, with Doom, are not compared (docs/track, "the published
-    # media and the Doom example").
+    # build packs the published medium (MediumKind.published), the one the website
+    # offers, with its kiosk and the Doom example, so the check refuses a tree whose
+    # example is not fetched (DoomProgram.check_fetched) before it cleans anything.
     def check_reproducible(directory:)
       directory = OutputDirectory.prepare(root: @root, path: directory)
       raise Error, 'a reproducibility check needs a clean directory' unless Dir.empty?(directory)
 
+      DoomProgram.check_fetched(root: @root, runner: @runner)
       generated = Generated.regeneration_differences(root: @root, scratch: File.join(directory, 'gen'))
       compared = generated_stamp
       (first, first_medium), (second, second_medium) = %w[first second].map do |name|
         @runtime.clean
         Bl31.clean(root: @root) if BootPartition.boot_partition_medium?(@machine.platform)
-        card = BootPartition.boot_partition_medium?(@machine.platform)
-        build_medium(directory: File.join(directory, name), apps: card ? ImageApps.none : published_apps)
+        build_medium(directory: File.join(directory, name), kind: MediumKind.published)
       end
       raise Error, 'build/gen was regenerated during the reproducibility check; run it again' unless generated_stamp == compared
 

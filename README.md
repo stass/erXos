@@ -818,8 +818,10 @@ for what counts as evidence.
   is not a tail jump fails the build.
 * **Reproducible images** (`make check-reproducible`). Two clean builds of
   the production boot image and its medium, both packing one build of the
-  kernel, must be byte-identical, for QEMU's disk image and for the
-  Raspberry Pi 4's SD card image, with BL31 built for each. In deterministic mode (`make check-qemu`, under TCG), two
+  kernel, must be byte-identical, for the published media: QEMU's disk
+  image and the Raspberry Pi 4's SD card image, each with the kiosk and
+  the Doom example (`tools/erx fetch --example doom` first), with BL31
+  built for each. In deterministic mode (`make check-qemu`, under TCG), two
   boots of the same image must write the same transcript.
 * **Target suites** (`make check-qemu`). QEMU suites boot guests and check
   the running system: threads, memory, interrupts, crash records and the

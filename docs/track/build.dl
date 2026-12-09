@@ -2926,6 +2926,7 @@ item(id: :build_gates_published_media_doom_example, title: "build gates, the pub
     still pack, fit their machine and build reproducibly. Give one gate cell a
     fetched Doom fork and have it pack both published media with Doom.
     """).
+  closed(as: :done, note: "make check-reproducible builds the published QEMU medium and Pi card with Doom (check-reproducible commits of branch repro-02)").
   tag(name: :bug).
 }
 

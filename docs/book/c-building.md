@@ -214,7 +214,7 @@ The slower gates run separately, when a change wants them:
 | Command | What it checks |
 | --- | --- |
 | `make check-qemu` | every QEMU suite, each boot fresh: under HVF, and under TCG a deterministic transcript and a one-CPU boot |
-| `make check-reproducible` | two clean builds of the QEMU medium, and of the Pi 4 card without its packages, are byte-identical |
+| `make check-reproducible` | two clean builds of the published QEMU medium and Pi 4 card, Doom included, are byte-identical |
 | `make check-sanitizers` | the host C code under AddressSanitizer and UndefinedBehaviorSanitizer, the concurrency tests under ThreadSanitizer |
 | `make check-fuzz` | the host fuzz targets, for their configured budgets |
 | `make check-tla` | the TLA+ protocol models under TLC, each with its seeded defects |
