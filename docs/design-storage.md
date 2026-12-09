@@ -3191,7 +3191,12 @@ OpenBSD, CLOCK-Pro and per-class shares in NetBSD, generations in
 
 **What it costs and saves.** A hit costs one ETS lookup, the copy of
 the form's terms out of the table, and a move in its segment's order,
-against a decode, a checksum or a window round trip; a written block
+against a decode, a checksum or a window round trip. A hit within
+protected writes only the entry's recency tick, an immediate integer
+that ETS replaces in place, and one new order row: never a new copy of
+the entry, whose forms may be far larger than its block; only a move
+between segments, a promotion or a demotion, copies the entry once. A
+written block
 costs one decode on its first use, and none if it is not read again.
 The figures each file system's common operations reach are in
 [design-f2fs.md](design-f2fs.md#performance) and under
@@ -3224,6 +3229,11 @@ must fail it:
   entry and one move in its segment's order each, counted by call counts
   on the `ets` functions the module uses. Seeded with a hit that reads
   the entry again to move it.
+* A hit copies no entry: 1,000 hits on a protected entry whose form is
+  far larger than its block make one ETS allocation each, the order row
+  of the move, counted by the calls of ETS's allocator, against two with
+  the copy. Seeded with a
+  move within a segment that writes the entry's segment again.
 * A trim's cost after no change: 1,000 steps that each hit a protected
   entry and trim make one more ETS read each and nothing else, and a trim
   after an admission still evicts to the share. Seeded with a counter

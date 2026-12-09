@@ -5,8 +5,8 @@
 %% cache"): a model run against a fake medium, the charge against ETS's own report, a walk
 %% that passes through probation, a stream of data held to its share apart from the
 %% metadata, a data share of 0 kept for one step, the cost of a hit and of a trim
-%% after no change in ETS calls, and the tables' privacy. Each has the seeded fault of
-%% test/host/erx_blk_cache_test.rb that must fail it.
+%% after no change in ETS calls, a hit that copies no entry, and the tables' privacy.
+%% Each has the seeded fault of test/host/erx_blk_cache_test.rb that must fail it.
 -module(erx_blk_cache_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -216,6 +216,27 @@ hit_cost_test() ->
     [erlang:trace_pattern(MFA, false, [call_count]) || MFA <- Counted],
     ?assertEqual([{lookup, 1000}, {lookup_element, 0}, {insert, 1000}, {delete, 1000},
                   {update_element, 1000}], Counts).
+
+%% 1,000 hits on a protected entry whose form is far larger than its block make one ETS
+%% allocation each, the order row of the move: the entry is updated in place, never
+%% copied into a new allocation of the table, which would make 2,000. The bound leaves room
+%% for another process's few allocations in ETS during the hits.
+hit_copies_no_entry_test() ->
+    Cache = new(64),
+    erx_blk_cache:admit(Cache, {1, big}, block(1, 0)),
+    erx_blk_cache:trim(Cache),
+    {ok, _} = erx_blk_cache:form(Cache, 1, big),
+    Before = ets_allocations(),
+    [{ok, [1 | _]} = erx_blk_cache:form(Cache, 1, big) || _ <- lists:seq(1, 1000)],
+    Allocations = ets_allocations() - Before,
+    ?assert(Allocations >= 1000 andalso Allocations < 1100, Allocations).
+
+%% The allocations and reallocations ETS has made in all its allocator instances.
+ets_allocations() ->
+    lists:sum([Giga * 1000000000 + Calls
+               || {instance, _, Info} <- erlang:system_info({allocator, ets_alloc}),
+                  {calls, AllCalls} <- Info, {Call, Giga, Calls} <- AllCalls,
+                  Call =:= ets_alloc orelse Call =:= ets_realloc]).
 
 %% 1,000 steps that each hit a protected entry and then trim: the hits change no counter,
 %% so each trim makes one ETS read and nothing else, while a trim after a change still

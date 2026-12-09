@@ -50,10 +50,13 @@ with it.
 
 -record(cache, {entries :: ets:tid(), order :: ets:tid(), kinds :: kinds(),
                 shares :: shares()}).
-%% An entry of the entries table; it is kept past a trim while its place
-%% is outside the step segment and its class's share has room for it.
--record(entry, {address :: non_neg_integer(), bytes :: binary(), place :: place(),
-                forms :: #{kind() => form()}, weight :: non_neg_integer()}).
+%% An entry of the entries table; it is kept past a trim while its segment
+%% is not step and its class's share has room for it. Its place in the
+%% order is {Segment, Tick}. The tick is a field of its own, an immediate
+%% integer, so a move within a segment updates it in place, where a new
+%% boxed place would make ETS copy the whole entry, forms and all, anew.
+-record(entry, {address :: non_neg_integer(), bytes :: binary(), segment :: segment(),
+                tick :: tick(), forms :: #{kind() => form()}, weight :: non_neg_integer()}).
 
 -opaque cache() :: #cache{}.
 -type kind() :: atom().
@@ -71,7 +74,10 @@ with it.
 %% tick and whether a counter changed since; a
 %% segment's entries follow its first key, {Segment, 0}, and nothing else
 %% does, since keys compare by their segment first.
--type place() :: {segment(), pos_integer()}.
+-type place() :: {segment(), tick()}.
+%% When an entry last moved, or a trim was made: a monotonic unique integer,
+%% counted across the node, and immediate until the node has made 2^59 of them.
+-type tick() :: pos_integer().
 
 -define(SEGMENTS, [{metadata, probation}, {metadata, protected}, {data, probation}, {data, protected}, step]).
 %% A segment's counter row: {Key, Bytes of its blocks, Weight of its entries}.
@@ -198,7 +204,7 @@ trim(#cache{order = Order} = Cache) ->
             drop_segment(Cache, step),
             evict(Cache, data),
             evict(Cache, metadata),
-            ets:insert(Order, {mark, erlang:unique_integer([monotonic, positive]), false}),
+            ets:insert(Order, {mark, tick(), false}),
             ok
     end.
 
@@ -242,11 +248,12 @@ own(Bytes) ->
 %% entry there, weighed by its bytes and the table memory it added.
 enter(#cache{entries = Entries, order = Order} = Cache, Address, Own, Segment, Forms) ->
     remove(Cache, Address),
-    Place = place(Segment),
+    Tick = tick(),
     Before = ets:info(Entries, memory),
     OrderBefore = ets:info(Order, memory),
-    ets:insert(Entries, #entry{address = Address, bytes = Own, place = Place, forms = Forms, weight = 0}),
-    ets:insert(Order, {Place, Address}),
+    ets:insert(Entries, #entry{address = Address, bytes = Own, segment = Segment, tick = Tick,
+                               forms = Forms, weight = 0}),
+    ets:insert(Order, {{Segment, Tick}, Address}),
     Weight = byte_size(Own) + table_growth(Entries, Before) + table_growth(Order, OrderBefore),
     ets:update_element(Entries, Address, {#entry.weight, Weight}),
     count(Cache, Segment, byte_size(Own), Weight),
@@ -254,7 +261,7 @@ enter(#cache{entries = Entries, order = Order} = Cache, Address, Own, Segment, F
 
 %% Entry with Forms in place of its forms, its weight grown by what that
 %% added to the table, as the entry now is.
-reweigh(#cache{entries = Entries} = Cache, #entry{address = Address, place = {Segment, _},
+reweigh(#cache{entries = Entries} = Cache, #entry{address = Address, segment = Segment,
                                                   weight = Weight} = Entry, Forms) ->
     Before = ets:info(Entries, memory),
     ets:update_element(Entries, Address, {#entry.forms, Forms}),
@@ -270,28 +277,29 @@ table_growth(Table, Before) ->
 %% entered since the last trim, then demoting protected's least recently
 %% used entries while protected passes its part of the class's share;
 %% within protected, to its most recent end; a step entry stays.
-touch(#cache{order = Order} = Cache, #entry{place = {{Class, probation}, Tick}} = Entry) ->
+touch(#cache{order = Order} = Cache, #entry{segment = {Class, probation}, tick = Tick} = Entry) ->
     case Tick > ets:lookup_element(Order, mark, ?MARK_TICK) of
         true -> ok;
         false -> move(Cache, Entry, {Class, protected}), demote(Cache, Class)
     end;
-touch(Cache, #entry{place = {{_, protected} = Protected, _}} = Entry) ->
+touch(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->
     move(Cache, Entry, Protected);
-touch(_Cache, #entry{place = {step, _}}) ->
+touch(_Cache, #entry{segment = step}) ->
     ok.
 
 move(#cache{entries = Entries, order = Order} = Cache,
-     #entry{address = Address, bytes = Bytes, place = {From, _} = Old, weight = Weight}, To) ->
-    New = place(To),
+     #entry{address = Address, bytes = Bytes, segment = From, tick = OldTick, weight = Weight}, To) ->
+    Tick = tick(),
     %% A move within a segment swaps an order row for one of the same
-    %% shape, so the tables' memory, and with it the charge, stays put.
-    ets:delete(Order, Old),
-    ets:insert(Order, {New, Address}),
-    ets:update_element(Entries, Address, {#entry.place, New}),
+    %% shape and the entry's immediate tick for another in place, so the
+    %% tables' memory, and with it the charge, stays put.
+    ets:delete(Order, {From, OldTick}),
+    ets:insert(Order, {{To, Tick}, Address}),
     case From =:= To of
         true ->
-            ok;
+            ets:update_element(Entries, Address, {#entry.tick, Tick});
         false ->
+            ets:update_element(Entries, Address, [{#entry.segment, To}, {#entry.tick, Tick}]),
             count(Cache, From, -byte_size(Bytes), -Weight),
             count(Cache, To, byte_size(Bytes), Weight)
     end.
@@ -338,6 +346,7 @@ drop_segment(Cache, Segment) ->
     end.
 
 %% The least recently used entry of Segment, as {Place, Address}, or none.
+-spec oldest(cache(), segment()) -> {place(), non_neg_integer()} | none.
 oldest(#cache{order = Order}, Segment) ->
     case ets:next(Order, {Segment, 0}) of
         {Segment, _} = Place -> {Place, ets:lookup_element(Order, Place, 2)};
@@ -348,8 +357,8 @@ remove(#cache{entries = Entries, order = Order} = Cache, Address) ->
     case ets:take(Entries, Address) of
         [] ->
             ok;
-        [#entry{bytes = Bytes, place = {Segment, _} = Place, weight = Weight}] ->
-            ets:delete(Order, Place),
+        [#entry{bytes = Bytes, segment = Segment, tick = Tick, weight = Weight}] ->
+            ets:delete(Order, {Segment, Tick}),
             count(Cache, Segment, -byte_size(Bytes), -Weight),
             ok
     end.
@@ -361,5 +370,5 @@ count(#cache{order = Order}, Segment, Bytes, Weight) ->
     ets:update_element(Order, mark, {?MARK_CHANGED, true}),
     ok.
 
--spec place(segment()) -> place().
-place(Segment) -> {Segment, erlang:unique_integer([monotonic, positive])}.
+-spec tick() -> tick().
+tick() -> erlang:unique_integer([monotonic, positive]).

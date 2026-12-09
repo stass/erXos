@@ -26,12 +26,12 @@ class ErxBlkCacheTest < Minitest::Test
     Seed.new(fault: 'a written block entering with the form held before it',
              anchor: "    enter(Cache, Address, own(Bytes), entry_segment(Cache, Kind), \#{}).",
              replacement: '    Old = case ets:lookup(Cache#cache.entries, Address) of ' \
-                          "[{entry, _, _, _, F, _}] -> F; [] -> \#{} end, " \
+                          "[{entry, _, _, _, _, F, _}] -> F; [] -> \#{} end, " \
                           'enter(Cache, Address, own(Bytes), entry_segment(Cache, Kind), Old).',
              failure: /model_run_test[^\n]*failed/),
     Seed.new(fault: "an eviction that leaves the block's bytes counted",
-             anchor: "            ets:delete(Order, Place),\n            count(Cache, Segment, -byte_size(Bytes), -Weight),",
-             replacement: "            ets:delete(Order, Place),\n            _ = {Segment, Bytes, Weight},",
+             anchor: "            ets:delete(Order, {Segment, Tick}),\n            count(Cache, Segment, -byte_size(Bytes), -Weight),",
+             replacement: "            ets:delete(Order, {Segment, Tick}),\n            _ = {Segment, Bytes, Weight},",
              failure: /model_run_test[^\n]*failed/),
     Seed.new(fault: 'a read block decoded before it is copied out of its run',
              anchor: '            Form = decode(Cache, Kind, Own),',
@@ -58,10 +58,14 @@ class ErxBlkCacheTest < Minitest::Test
              replacement: "    case entry_segment(Cache, Kind) of {data, _} -> ok; S -> enter(Cache, Address, own(Bytes), S, \#{}) end.",
              failure: /data_block_is_kept_and_replaced_by_a_write_test[^\n]*failed/),
     Seed.new(fault: 'a hit that reads the entry again to move it',
-             anchor: "touch(Cache, #entry{place = {{_, protected} = Protected, _}} = Entry) ->\n    move(",
-             replacement: "touch(Cache, #entry{place = {{_, protected} = Protected, _}} = Entry) ->\n    " \
+             anchor: "touch(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->\n    move(",
+             replacement: "touch(Cache, #entry{segment = {_, protected} = Protected} = Entry) ->\n    " \
                           "ets:lookup(Cache#cache.entries, Entry#entry.address),\n    move(",
              failure: /hit_cost_test[^\n]*failed/),
+    Seed.new(fault: 'a move within a segment that writes the boxed segment again',
+             anchor: '            ets:update_element(Entries, Address, {#entry.tick, Tick});',
+             replacement: '            ets:update_element(Entries, Address, [{#entry.segment, To}, {#entry.tick, Tick}]);',
+             failure: /hit_copies_no_entry_test[^\n]*failed/),
     Seed.new(fault: 'a counter change the next trim does not see',
              anchor: "    ets:update_element(Order, mark, {?MARK_CHANGED, true}),\n",
              replacement: '',
