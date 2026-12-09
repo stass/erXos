@@ -2142,4 +2142,5 @@ item(id: :storage_f2fs_fsync_name_removed, title: "storage, F2FS fsync: a name r
     """).
   see(target: "docs/design-f2fs.md#fsync").
   tag(name: :bug).
+  closed(as: :done, note: "the design's fsync rule, the epoch's facts and the test table name a removed name beside renamed and linked ones; erx_f2fs_core:fsync_facts/3 keeps names_changed (erx_f2fs_plan_tests:each_fact_is_kept_where_its_change_is_made_test_)").
 }

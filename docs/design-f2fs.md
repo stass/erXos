@@ -734,7 +734,8 @@ The state is one record that `erx_f2fs_core` alone constructs:
   steps, so a checkpoint between those steps lists the inode and a mount
   after a cut frees the rest ([R 75]);
 * **the epoch's facts**: per inode, what happened to it since the
-  checkpoint (created, recorded, renamed or linked, a node freed), which
+  checkpoint (created, recorded, a name renamed, linked or removed, a
+  node freed), which
   decide whether an `fsync` can be a record;
 * **the epoch's charge**: the blocks the next checkpoint, or a mount
   after a cut, would write into the logs ([The room rule](#the-room-rule));
@@ -1258,8 +1259,8 @@ stale entry it keeps for the block, now invalid, is read by no one.
 An answered `fsync` of a regular file makes durable everything about the
 file: its bytes, its size and attributes, and each name it has. A record
 carries all of that only when the file's one name is the one a replay
-gives it ([fsync](#fsync)); an `fsync` after the file was renamed or
-linked, or of a file created in a directory itself new since the
+gives it ([fsync](#fsync)); an `fsync` after a name of the file was
+renamed, linked or removed, or of a file created in a directory itself new since the
 checkpoint, waits for a checkpoint instead, which makes the whole tree
 durable as it stands. So `sync; rename(a, b); fsync(b)` leaves `b`, and
 no `a`, after any later cut.
@@ -1373,9 +1374,12 @@ express everything about the file that changed since the checkpoint, and
 asks for a checkpoint otherwise. The record is possible when all of these
 hold, each a fact the epoch keeps:
 
-* the file has one link and has not been renamed or linked since the
-  checkpoint, so its committed entry, or the one recovery recreates from
-  its `i_name` and `i_pino`, is its only name ([R 40], [R 56]);
+* the file has one link, and none of its names was renamed, linked or
+  removed since the checkpoint, so its committed entry, or the one
+  recovery recreates from its `i_name` and `i_pino`, is its only name
+  ([R 40], [R 56]); a file the checkpoint holds under two names, one of
+  them unlinked since, has one link but still two committed names, which
+  a record would leave both in place;
 * if the file was created since the checkpoint, its parent directory was
   not, and the committed tree has no entry of its name in that parent, so
   replaying the record's dentry mark removes no name: a file made under a
@@ -3249,7 +3253,7 @@ inputs, each paired with the seeded fault it must catch:
 | each encoder decodes back to the value it was given, over generated values and every value the codec's fuzz target reads, and encodes every block of the corpus images that erXos writes in that form back to Linux's bytes, but for the bytes no value holds, which it writes as zeros | the checkpoint CRC taken over the bytes before its checksum alone, which a hand-built header with its checksum short of the block end catches; a node footer's `nid` and `ino` swapped; a dentry block's reserved bytes left nonzero |
 | the CRC, against Linux-made superblocks and checkpoints | zlib's inversions kept |
 | the inode layout for every E and X of [F 48]'s table, and a flexible inline xattr size | the reserved word before inline data dropped |
-| the record decision, over every combination of the epoch's facts | the rename fact ignored |
+| the record decision, over every combination of the epoch's facts | the rename fact, or the name-removed fact, ignored |
 | a pre-image differs from its commit block only in `cp_ver` and matches under none of the three rules | the low 32 bits of `cp_ver` left unchanged |
 | `set_slot` keeps one owner per block and the counters | the stale owner not cleared |
 | `set_slot` clears an old block only when its summary names the slot, the pack's or the SSA's | the old block cleared without the summary's confirmation |
