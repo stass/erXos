@@ -269,7 +269,6 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_fallocate:
 	case SYS_fadvise64:
 	case SYS_readahead:
-	case SYS_fchdir:
 	case SYS_fchown:
 	case SYS_fstatfs:
 	case SYS_flock:
@@ -329,6 +328,12 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_chdir:
 		*result = erx_prog_file_chdir((const char *)args[0]);
 		return (true);
+	case SYS_fchdir:
+		*result = erx_prog_file_fchdir(fd);
+		return (true);
+	case SYS_readlinkat:	/* musl's readlink is readlinkat from AT_FDCWD on this target */
+		*result = erx_prog_file_readlinkat(fd, (const char *)args[1], (char *)args[2], (size_t)args[3]);
+		return (true);
 	case SYS_getcwd:	/* musl's getcwd takes the length with the NUL, as Linux's call answers it */
 		*result = erx_prog_file_getcwd((char *)args[0], (size_t)args[1]);
 		return (true);
@@ -364,7 +369,6 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_openat2:
 	case SYS_mknodat:
 	case SYS_fchownat:
-	case SYS_readlinkat:
 	case SYS_statx:		/* musl's statx falls back to fstatat on ENOSYS (src/linux/statx.c). */
 	case SYS_utimensat:
 	case SYS_execveat:

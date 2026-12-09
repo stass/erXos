@@ -124,51 +124,74 @@ open_plan(int flags, mode_t mode, uint16_t umask, open_plan_t *plan)
 }
 
 /*
- * Whether a relative path may be resolved from dirfd: 0 for AT_FDCWD, the
- * working directory the handler keeps, -EBADF for a descriptor the table
- * does not hold and -ENOTDIR for every object it holds, since the request
- * names no directory but the working directory (a directory opened with
- * O_DIRECTORY included: docs/track).
+ * A path a request names and where it starts (path_base of
+ * abi/protocols/prog.txt): the working directory, for AT_FDCWD and for every
+ * absolute path, or dir, the file object of dirfd's slot, whose open the
+ * request names.  The handler answers EBADF and ENOTDIR for an open that is
+ * no directory; liberx answers ENOTDIR itself for an object that is no file.
+ * dir's reference is held until the reply, as a read holds its file's, so a
+ * close meanwhile cannot clunk the open and let a new open take its number
+ * before the handler resolves from it.
+ */
+typedef struct path_arg {
+	const char	*path;
+	size_t		 len;
+	erx_prog_obj_t	*dir;		/* NULL for the working directory */
+} path_arg_t;
+
+static void
+path_put(path_arg_t *p)
+{
+	if (p->dir != NULL)
+		erx_prog_obj_put(p->dir);
+	p->dir = NULL;
+}
+
+/*
+ * Takes path and where it starts: 0, or -EFAULT for no path, -ENOENT for an
+ * empty one, -ENAMETOOLONG past prog_path_max, and for a relative one -EBADF
+ * for a dirfd the table does not hold and -ENOTDIR for an object no file
+ * opened.  path_put lets go of what a 0 took.
  */
 static int
-dirfd_check(int dirfd)
+path_take(int dirfd, const char *path, path_arg_t *p)
 {
-	erx_prog_obj_t *obj;
-	int result = -ENOTDIR;
-
-	if (dirfd == AT_FDCWD)
+	*p = (path_arg_t){ .path = path };
+	if (path == NULL)
+		return (-EFAULT);
+	p->len = strnlen(path, (size_t)ERX_PROG_PATH_MAX + 1);
+	if (p->len == 0)
+		return (-ENOENT);
+	if (p->len > ERX_PROG_PATH_MAX)
+		return (-ENAMETOOLONG);
+	if (path[0] == '/' || dirfd == AT_FDCWD)
 		return (0);
-	if ((obj = erx_prog_fd_get(dirfd)) == NULL)
+	if ((p->dir = erx_prog_fd_get(dirfd)) == NULL)
 		return (-EBADF);
-	switch (obj->kind) {
+	switch (p->dir->kind) {
+	case ERX_PROG_OBJ_FILE:
+		return (0);
 	case ERX_PROG_OBJ_NULL:
 	case ERX_PROG_OBJ_PIPE:
 	case ERX_PROG_OBJ_MEM:
-	case ERX_PROG_OBJ_FILE:
-		result = -ENOTDIR;
 		break;
 	}
-	erx_prog_obj_put(obj);
-	return (result);
+	path_put(p);
+	return (-ENOTDIR);
 }
 
-/* Starts a request's value: its tuple of arity items, the atom group, file or local, and the operation op. */
-/*
- * A path a call names: 0 and its length, or -EFAULT for none, -ENOENT for an
- * empty one, -ENAMETOOLONG past prog_path_max, and for a relative one what
- * dirfd_check answers for the directory it is taken from.
- */
-static int
-path_check(int dirfd, const char *path, size_t *len)
+/* Puts where p starts, cwd or {dir, Open}, then its path. */
+static void
+put_path(erx_etf_writer_t *w, const path_arg_t *p)
 {
-	if (path == NULL)
-		return (-EFAULT);
-	*len = strnlen(path, (size_t)ERX_PROG_PATH_MAX + 1);
-	if (*len == 0)
-		return (-ENOENT);
-	if (*len > ERX_PROG_PATH_MAX)
-		return (-ENAMETOOLONG);
-	return (path[0] == '/' ? 0 : dirfd_check(dirfd));
+	if (p->dir == NULL) {
+		erx_etf_put_atom(w, "cwd", 3);
+	} else {
+		erx_etf_put_tuple(w, 2);
+		erx_etf_put_atom(w, "dir", 3);
+		erx_etf_put_integer(w, erx_prog_file_of(p->dir)->open);
+	}
+	erx_etf_put_binary(w, p->path, p->len);
 }
 
 /* Starts a request's value: its tuple of arity items, the atom group, file or local, and the operation op. */
@@ -203,7 +226,7 @@ request(uint16_t which, erx_etf_writer_t *w, const uint8_t *value, erx_prog_repl
 
 /* An open's request: 0 and *open, or a negative errno. */
 static int
-open_request(const char *path, size_t path_len, const open_plan_t *plan, uint16_t *open)
+open_request(const path_arg_t *p, const open_plan_t *plan, uint16_t *open)
 {
 	uint8_t value[VALUE_MAX];
 	const erx_prog_open_reply_t *answer;
@@ -212,14 +235,14 @@ open_request(const char *path, size_t path_len, const open_plan_t *plan, uint16_
 	int status;
 
 	if (plan->request == ERX_PROG_REQUEST_FILE_LCREATE) {
-		value_start(&w, value, 5, "file", "lcreate");
-		erx_etf_put_binary(&w, path, path_len);
+		value_start(&w, value, 6, "file", "lcreate");
+		put_path(&w, p);
 		erx_etf_put_integer(&w, plan->p9_flags);
 		erx_etf_put_integer(&w, plan->mode);
 		answer = &reply.u.file_lcreate;
 	} else {
-		value_start(&w, value, 4, "file", "lopen");
-		erx_etf_put_binary(&w, path, path_len);
+		value_start(&w, value, 5, "file", "lopen");
+		put_path(&w, p);
 		erx_etf_put_integer(&w, plan->p9_flags);
 		answer = &reply.u.file_lopen;
 	}
@@ -252,14 +275,11 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 {
 	erx_prog_file_t *file;
 	open_plan_t plan;
-	size_t path_len;
+	path_arg_t p;
 	uint16_t open;
 	int fd, status;
 
-	if ((status = path_check(dirfd, path, &path_len)) != 0)
-		return (status);
-	status = open_plan(flags, mode, erx_prog_self()->umask, &plan);
-	if (status != 0)
+	if ((status = open_plan(flags, mode, erx_prog_self()->umask, &plan)) != 0)
 		return (status);
 	/* The object and the slot come before the request, so an open that cannot be kept is never made. */
 	if ((file = erx_prog_pages_take(sizeof(*file))) == NULL)
@@ -268,7 +288,9 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 		erx_prog_pages_give(file, sizeof(*file));
 		return (fd);
 	}
-	status = open_request(path, path_len, &plan, &open);
+	if ((status = path_take(dirfd, path, &p)) == 0)
+		status = open_request(&p, &plan, &open);
+	path_put(&p);
 	if (status != 0) {
 		erx_prog_fd_unreserve(fd);
 		erx_prog_pages_give(file, sizeof(*file));
@@ -291,7 +313,7 @@ erx_prog_file_open_bare(const char *path, int flags, mode_t mode, uint16_t umask
 
 	if ((status = open_plan(flags, mode, umask, &plan)) != 0)
 		return (status);
-	return (open_request(path, strlen(path), &plan, open));
+	return (open_request(&(path_arg_t){ .path = path, .len = strlen(path) }, &plan, open));
 }
 
 int
@@ -646,21 +668,35 @@ done(const erx_prog_done_reply_t *answer)
 	return (answer->which == ERX_PROG_DONE_REPLY_ERROR ? -answer->u.error.errnum : 0);
 }
 
+/*
+ * A path call's request: its value, which w holds, made once p is taken, and
+ * p let go of after the reply.  0, or a negative errno.
+ */
+static int
+path_request(uint16_t which, erx_etf_writer_t *w, const uint8_t *value, erx_prog_reply_t *reply,
+    path_arg_t *p)
+{
+	const int status = request(which, w, value, reply);
+
+	path_put(p);
+	return (status);
+}
+
 int
 erx_prog_file_mkdirat(int dirfd, const char *path, mode_t mode)
 {
 	uint8_t value[VALUE_MAX];
 	erx_prog_reply_t reply;
 	erx_etf_writer_t w;
-	size_t len;
+	path_arg_t p;
 	int status;
 
-	if ((status = path_check(dirfd, path, &len)) != 0)
+	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	value_start(&w, value, 4, "file", "mkdir");
-	erx_etf_put_binary(&w, path, len);
+	value_start(&w, value, 5, "file", "mkdir");
+	put_path(&w, &p);
 	erx_etf_put_integer(&w, mode & ~(mode_t)erx_prog_self()->umask & 07777);
-	if ((status = request(ERX_PROG_REQUEST_FILE_MKDIR, &w, value, &reply)) != 0)
+	if ((status = path_request(ERX_PROG_REQUEST_FILE_MKDIR, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (done(&reply.u.file_mkdir));
 }
@@ -671,17 +707,17 @@ erx_prog_file_unlinkat(int dirfd, const char *path, int flags)
 	uint8_t value[VALUE_MAX];
 	erx_prog_reply_t reply;
 	erx_etf_writer_t w;
-	size_t len;
+	path_arg_t p;
 	int status;
 
 	if ((flags & ~AT_REMOVEDIR) != 0)
 		return (-EINVAL);
-	if ((status = path_check(dirfd, path, &len)) != 0)
+	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	value_start(&w, value, 4, "file", "unlinkat");
-	erx_etf_put_binary(&w, path, len);
+	value_start(&w, value, 5, "file", "unlinkat");
+	put_path(&w, &p);
 	erx_etf_put_integer(&w, (flags & AT_REMOVEDIR) != 0 ? ERX_P9_AT_REMOVEDIR : 0);
-	if ((status = request(ERX_PROG_REQUEST_FILE_UNLINKAT, &w, value, &reply)) != 0)
+	if ((status = path_request(ERX_PROG_REQUEST_FILE_UNLINKAT, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (done(&reply.u.file_unlinkat));
 }
@@ -692,19 +728,23 @@ erx_prog_file_renameat(int fromfd, const char *from, int tofd, const char *to, u
 	uint8_t value[VALUE_MAX];
 	erx_prog_reply_t reply;
 	erx_etf_writer_t w;
-	size_t from_len, to_len;
+	path_arg_t f, t;
 	int status;
 
 	if (flags != 0)
 		return (-EINVAL);
-	if ((status = path_check(fromfd, from, &from_len)) != 0 || (status = path_check(tofd, to, &to_len)) != 0)
+	if ((status = path_take(fromfd, from, &f)) != 0)
 		return (status);
-	value_start(&w, value, 4, "file", "renameat");
-	erx_etf_put_binary(&w, from, from_len);
-	erx_etf_put_binary(&w, to, to_len);
-	if ((status = request(ERX_PROG_REQUEST_FILE_RENAMEAT, &w, value, &reply)) != 0)
+	if ((status = path_take(tofd, to, &t)) != 0) {
+		path_put(&f);
 		return (status);
-	return (done(&reply.u.file_renameat));
+	}
+	value_start(&w, value, 6, "file", "renameat");
+	put_path(&w, &f);
+	put_path(&w, &t);
+	status = path_request(ERX_PROG_REQUEST_FILE_RENAMEAT, &w, value, &reply, &t);
+	path_put(&f);
+	return (status != 0 ? status : done(&reply.u.file_renameat));
 }
 
 int
@@ -713,7 +753,7 @@ erx_prog_file_fstatat(int dirfd, const char *path, struct stat *st, int flags)
 	uint8_t value[VALUE_MAX];
 	erx_prog_reply_t reply;
 	erx_etf_writer_t w;
-	size_t len;
+	path_arg_t p;
 	int status;
 
 	if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH | AT_NO_AUTOMOUNT)) != 0)
@@ -723,12 +763,12 @@ erx_prog_file_fstatat(int dirfd, const char *path, struct stat *st, int flags)
 			return (erx_prog_fd_fstat(dirfd, st));
 		path = ".";
 	}
-	if ((status = path_check(dirfd, path, &len)) != 0)
+	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	value_start(&w, value, 4, "file", "stat");
-	erx_etf_put_binary(&w, path, len);
+	value_start(&w, value, 5, "file", "stat");
+	put_path(&w, &p);
 	put_link(&w, flags);
-	if ((status = request(ERX_PROG_REQUEST_FILE_STAT, &w, value, &reply)) != 0)
+	if ((status = path_request(ERX_PROG_REQUEST_FILE_STAT, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (stat_of(&reply.u.file_stat, st));
 }
@@ -739,18 +779,18 @@ erx_prog_file_faccessat(int dirfd, const char *path, int amode, int flags)
 	uint8_t value[VALUE_MAX];
 	erx_prog_reply_t reply;
 	erx_etf_writer_t w;
-	size_t len;
+	path_arg_t p;
 	int status;
 
 	if ((flags & ~(AT_EACCESS | AT_SYMLINK_NOFOLLOW)) != 0 || (amode & ~(R_OK | W_OK | X_OK)) != 0)
 		return (-EINVAL);
-	if ((status = path_check(dirfd, path, &len)) != 0)
+	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	value_start(&w, value, 5, "file", "access");
-	erx_etf_put_binary(&w, path, len);
+	value_start(&w, value, 6, "file", "access");
+	put_path(&w, &p);
 	erx_etf_put_integer(&w, amode);
 	put_link(&w, flags);
-	if ((status = request(ERX_PROG_REQUEST_FILE_ACCESS, &w, value, &reply)) != 0)
+	if ((status = path_request(ERX_PROG_REQUEST_FILE_ACCESS, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (done(&reply.u.file_access));
 }
@@ -761,18 +801,18 @@ erx_prog_file_fchmodat(int dirfd, const char *path, mode_t mode, int flags)
 	uint8_t value[VALUE_MAX];
 	erx_prog_reply_t reply;
 	erx_etf_writer_t w;
-	size_t len;
+	path_arg_t p;
 	int status;
 
 	if ((flags & ~AT_SYMLINK_NOFOLLOW) != 0)
 		return (-EINVAL);
-	if ((status = path_check(dirfd, path, &len)) != 0)
+	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	value_start(&w, value, 5, "file", "chmod");
-	erx_etf_put_binary(&w, path, len);
+	value_start(&w, value, 6, "file", "chmod");
+	put_path(&w, &p);
 	erx_etf_put_integer(&w, mode & 07777);
 	put_link(&w, flags);
-	if ((status = request(ERX_PROG_REQUEST_FILE_CHMOD, &w, value, &reply)) != 0)
+	if ((status = path_request(ERX_PROG_REQUEST_FILE_CHMOD, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (done(&reply.u.file_chmod));
 }
@@ -783,19 +823,65 @@ erx_prog_file_truncate(const char *path, off_t length)
 	uint8_t value[VALUE_MAX];
 	erx_prog_reply_t reply;
 	erx_etf_writer_t w;
-	size_t len;
+	path_arg_t p;
 	int status;
 
 	if (length < 0)
 		return (-EINVAL);
-	if ((status = path_check(AT_FDCWD, path, &len)) != 0)
+	if ((status = path_take(AT_FDCWD, path, &p)) != 0)
 		return (status);
-	value_start(&w, value, 4, "file", "truncate");
-	erx_etf_put_binary(&w, path, len);
+	value_start(&w, value, 5, "file", "truncate");
+	put_path(&w, &p);
 	erx_etf_put_integer(&w, (int64_t)length);
-	if ((status = request(ERX_PROG_REQUEST_FILE_TRUNCATE, &w, value, &reply)) != 0)
+	if ((status = path_request(ERX_PROG_REQUEST_FILE_TRUNCATE, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (done(&reply.u.file_truncate));
+}
+
+/* A readlink's destination: the caller's buffer and its size, and the bytes copied or the negative errno. */
+typedef struct link_copy {
+	char		*buf;
+	size_t		 size;
+	ssize_t		 result;
+} link_copy_t;
+
+/* A readlink's answer, taken while its frame is alive: at most size bytes of the link's text, no NUL. */
+static void
+link_reply(const erx_prog_reply_t *reply, void *arg)
+{
+	const erx_prog_readlink_reply_t *answer = &reply->u.file_readlink;
+	link_copy_t *c = arg;
+	size_t n;
+
+	if (answer->which == ERX_PROG_READLINK_REPLY_ERROR) {
+		c->result = -answer->u.error.errnum;
+		return;
+	}
+	n = answer->u.ok.file_path.len < c->size ? answer->u.ok.file_path.len : c->size;
+	memcpy(c->buf, answer->u.ok.file_path.bytes, n);
+	c->result = (ssize_t)n;
+}
+
+ssize_t
+erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size)
+{
+	uint8_t value[VALUE_MAX];
+	link_copy_t copy = { .buf = buf, .size = size };
+	erx_etf_writer_t w;
+	path_arg_t p;
+	size_t len;
+	int status;
+
+	if ((status = path_take(dirfd, path, &p)) != 0)
+		return (status);
+	value_start(&w, value, 4, "file", "readlink");
+	put_path(&w, &p);
+	if (!erx_etf_writer_done(&w, &len))
+		copy.result = -EIO;
+	else if (erx_prog_channel_request(ERX_PROG_REQUEST_FILE_READLINK, value, len, link_reply, &copy) != ERX_OK)
+		copy.result = -EIO;
+	path_put(&p);
+	return (copy.result);
 }
 
 /* A chdir's answer, taken while its frame is alive: 0 once the place is the copy, or the negative errno. */
@@ -812,25 +898,42 @@ cwd_reply(const erx_prog_reply_t *reply, void *arg)
 	*(int *)arg = 0;
 }
 
-int
-erx_prog_file_chdir(const char *path)
+/* {local, chdir, Base, Path} from dirfd: 0 once the handler's place is the copy, or a negative errno. */
+static int
+chdir_at(int dirfd, const char *path)
 {
 	uint8_t value[VALUE_MAX];
 	erx_etf_writer_t w;
+	path_arg_t p;
 	size_t len;
 	int status;
 
-	if ((status = path_check(AT_FDCWD, path, &len)) != 0)
+	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
-	value_start(&w, value, 3, "local", "chdir");
-	erx_etf_put_binary(&w, path, len);
-	if (!erx_etf_writer_done(&w, &len))
+	value_start(&w, value, 4, "local", "chdir");
+	put_path(&w, &p);
+	if (!erx_etf_writer_done(&w, &len)) {
+		path_put(&p);
 		return (-EIO);
+	}
 	pthread_mutex_lock(&chdir_lock);
 	if (erx_prog_channel_request(ERX_PROG_REQUEST_LOCAL_CHDIR, value, len, cwd_reply, &status) != ERX_OK)
 		status = -EIO;
 	pthread_mutex_unlock(&chdir_lock);
+	path_put(&p);
 	return (status);
+}
+
+int
+erx_prog_file_chdir(const char *path)
+{
+	return (chdir_at(AT_FDCWD, path));
+}
+
+int
+erx_prog_file_fchdir(int fd)
+{
+	return (fd == AT_FDCWD ? -EBADF : chdir_at(fd, "."));
 }
 
 long

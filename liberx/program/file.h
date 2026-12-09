@@ -69,11 +69,11 @@ erx_prog_file_of(erx_prog_obj_t *obj)
  * - -EFAULT for a NULL path, -ENOENT for an empty one and -ENAMETOOLONG for
  *   one of more than ERX_PROG_PATH_MAX bytes before its NUL;
  * - for a relative path, -EBADF when dirfd is neither AT_FDCWD nor a
- *   descriptor the table holds, and -ENOTDIR when it holds one, since no
- *   object of the table is a directory; an absolute path ignores dirfd;
+ *   descriptor the table holds, -ENOTDIR when it holds no open of the
+ *   handler's, and otherwise the handler's answer for an open that is no
+ *   directory; an absolute path ignores dirfd;
  * - -EINVAL for the access mode O_WRONLY | O_RDWR and for any flag the
- *   handler's request cannot carry, O_DIRECTORY, O_NOFOLLOW, O_NONBLOCK and
- *   O_PATH among them;
+ *   handler's request cannot carry, O_PATH among them;
  * - the handler's errno for a refused open;
  * - -ENOMEM when no memory holds the object, and -EMFILE when the table has
  *   no empty slot, both before any request, so the open is never made.
@@ -180,6 +180,15 @@ int	erx_prog_file_fchmodat(int dirfd, const char *path, mode_t mode, int flags);
 int	erx_prog_file_truncate(const char *path, off_t length);
 
 /*
+ * readlinkat: {file, readlink, Base, Path}, a link's text, its last link not
+ * followed, of which at most size bytes are copied into buf with no NUL, as
+ * FreeBSD's kern_readlinkat copies it.  The bytes copied, or a negative errno:
+ * -EINVAL for a file that is not a link, or a check the path takes before
+ * anything is sent.
+ */
+ssize_t	erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size);
+
+/*
  * The working directory (docs/design-files.md, "Native clients").  chdir
  * sends {local, chdir, Path}, which the handler resolves as set_cwd does,
  * following a last link, and answers with the place it reached; that place
@@ -193,6 +202,8 @@ int	erx_prog_file_truncate(const char *path, off_t length);
  * by prog_path_max.
  */
 int	erx_prog_file_chdir(const char *path);
+/* fchdir: chdir to "." from the directory fd holds open, as chdir answers. */
+int	erx_prog_file_fchdir(int fd);
 long	erx_prog_file_getcwd(char *buf, size_t size);
 void	erx_prog_file_cwd_set(const char *text, size_t len);
 

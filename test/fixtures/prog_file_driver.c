@@ -502,11 +502,69 @@ serve_chdir(const erx_prog_request_t *q, erx_prog_cwd_reply_t *r)
 	    .u.ok.cwd = { .bytes = (const uint8_t *)reached, .len = (size_t)n } };
 }
 
+/*
+ * Where a path request's path starts: a directory's open is logged as at:N,
+ * and one the stand-in does not hold, or did not open with O_DIRECTORY, makes
+ * the request answer EBADF or ENOTDIR, as the handler answers them.
+ */
+static void
+serve_base(const erx_prog_path_base_t *b)
+{
+	char line[32];
+	const uint16_t open = b->u.dir.open;
+
+	if (b->which != ERX_PROG_PATH_BASE_DIR)
+		return;
+	snprintf(line, sizeof(line), "at:%u", open);
+	log_line(line);
+	if (fail_next == 0 && (open >= OPENS || opens[open].file == NULL))
+		fail_next = EBADF;
+	if (fail_next == 0 && (opens[open].flags & ERX_P9_O_DIRECTORY) == 0)
+		fail_next = ENOTDIR;
+}
+
+/* A readlink: logged, then answered with fail_next, or with "/t/" and the path, the link's text. */
+static void
+serve_readlink(const erx_prog_request_t *q, erx_prog_readlink_reply_t *r)
+{
+	static char text[ERX_PROG_PATH_MAX + 8];
+	const erx_profile_text_t *path = &q->u.file_readlink.file_path;
+	char line[ERX_PROG_PATH_MAX + 64];
+	int n;
+
+	snprintf(line, sizeof(line), "readlink:%.*s", (int)path->len, (const char *)path->bytes);
+	log_line(line);
+	if (fail_next != 0) {
+		*r = (erx_prog_readlink_reply_t){ .which = ERX_PROG_READLINK_REPLY_ERROR, .u.error.errnum = fail_next };
+		return;
+	}
+	n = snprintf(text, sizeof(text), "/t/%.*s", (int)path->len, (const char *)path->bytes);
+	*r = (erx_prog_readlink_reply_t){ .which = ERX_PROG_READLINK_REPLY_OK,
+	    .u.ok.file_path = { .bytes = (const uint8_t *)text, .len = (size_t)n } };
+}
+
 static void
 serve(const erx_prog_request_t *q, erx_prog_reply_t *reply)
 {
 	char line[ERX_PROG_PATH_MAX + 64];
 
+	switch (q->which) {
+	case ERX_PROG_REQUEST_FILE_LOPEN: serve_base(&q->u.file_lopen.path_base); break;
+	case ERX_PROG_REQUEST_FILE_LCREATE: serve_base(&q->u.file_lcreate.path_base); break;
+	case ERX_PROG_REQUEST_FILE_MKDIR: serve_base(&q->u.file_mkdir.path_base); break;
+	case ERX_PROG_REQUEST_FILE_UNLINKAT: serve_base(&q->u.file_unlinkat.path_base); break;
+	case ERX_PROG_REQUEST_FILE_RENAMEAT:
+		serve_base(&q->u.file_renameat.path_base_1);
+		serve_base(&q->u.file_renameat.path_base_2);
+		break;
+	case ERX_PROG_REQUEST_FILE_STAT: serve_base(&q->u.file_stat.path_base); break;
+	case ERX_PROG_REQUEST_FILE_ACCESS: serve_base(&q->u.file_access.path_base); break;
+	case ERX_PROG_REQUEST_FILE_CHMOD: serve_base(&q->u.file_chmod.path_base); break;
+	case ERX_PROG_REQUEST_FILE_TRUNCATE: serve_base(&q->u.file_truncate.path_base); break;
+	case ERX_PROG_REQUEST_FILE_READLINK: serve_base(&q->u.file_readlink.path_base); break;
+	case ERX_PROG_REQUEST_LOCAL_CHDIR: serve_base(&q->u.local_chdir.path_base); break;
+	default: break;
+	}
 	switch (q->which) {
 	case ERX_PROG_REQUEST_FILE_LOPEN: {
 		struct file *const f = file_find(&q->u.file_lopen.file_path);
@@ -631,6 +689,9 @@ serve(const erx_prog_request_t *q, erx_prog_reply_t *reply)
 		break;
 	case ERX_PROG_REQUEST_LOCAL_CHDIR:
 		serve_chdir(q, &reply->u.local_chdir);
+		break;
+	case ERX_PROG_REQUEST_FILE_READLINK:
+		serve_readlink(q, &reply->u.file_readlink);
 		break;
 	case ERX_PROG_REQUEST_FILE_CLUNK:
 		open_find(q->u.file_clunk.open)->file = NULL;
@@ -1046,7 +1107,18 @@ main(int argc, char **argv)
 			printf("%d\n", erx_prog_file_truncate(path_of(arg, sizeof(arg)), (off_t)off));
 		} else if (strcmp(word, "chdir") == 0 && sscanf(line, "%*s %s", arg) == 1) {
 			printf("%d\n", erx_prog_file_chdir(path_of(arg, sizeof(arg))));
-		} else if (strcmp(word, "getcwd") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
+		} else if (strcmp(word, "fchdir") == 0 && sscanf(line, "%*s %d", &fd) == 1) {
+			printf("%d\n", erx_prog_file_fchdir(fd));
+		} else if (strcmp(word, "readlink") == 0 && sscanf(line, "%*s %31s %s %llu", word, arg, &a) == 3) {
+			/* readlink DIRFD PATH SIZE: its answer, then the bytes copied when it copied any. */
+			char text[ERX_PROG_PATH_MAX];
+			const ssize_t got = erx_prog_file_readlinkat(dirfd_of(word), path_of(arg, sizeof(arg)), text,
+			    (size_t)a < sizeof(text) ? (size_t)a : sizeof(text));
+
+			if (got > 0)
+				printf("%zd %.*s\n", got, (int)got, text);
+			else
+				printf("%zd\n", got);		} else if (strcmp(word, "getcwd") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
 			/* getcwd SIZE: its answer, the length with the NUL, then the text when it is one. */
 			char cwd[ERX_PROG_PATH_MAX + 1];
 			const long got = erx_prog_file_getcwd(cwd, (size_t)a);

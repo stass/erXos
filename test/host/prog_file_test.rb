@@ -49,7 +49,25 @@ class ProgFileTest < Minitest::Test
   FLAGS_CASE = 'O_DIRECTORY and O_NOFOLLOW as 9P2000.L values, whatever O_CREAT, and O_NONBLOCK as nothing'
   VECTOR_CASE = 'readv and writev of a file are one request for each slot of the vector'
 
+  DIRFD_CASE = 'a relative path from a directory open names that open, and readlink copies at most its buffer'
+
   CASES = {
+    DIRFD_CASE => [
+      ['slots 1', 'ok'],
+      ['open cwd /d rdonly|creat 0700', '0'],
+      ['open cwd /d rdonly|directory 0', '1'],
+      ['stat 1 g 0', E[:ENOENT].to_s],
+      ['mkdir 0 g 0777', E[:ENOTDIR].to_s],
+      ['mkdir 1 /g 0777', '0'],
+      ['rename 1 a cwd b 0', '0'],
+      ['readlink 1 link 4', '4 /t/l'],
+      ['readlink cwd link 64', '7 /t/link'],
+      ['fchdir 1', '0'],
+      ['fchdir 0', E[:ENOTDIR].to_s],
+      ['fchdir 9', E[:EBADF].to_s],
+      ['log', 'lcreate:/d:0:0700 lopen:/d:0x10000 at:1 stat:g:follow at:0 mkdir:g:0755 mkdir:/g:0755 ' \
+              'at:1 renameat:a:b at:1 readlink:link readlink:link at:1 chdir:. at:0 chdir:.']
+    ],
     'an open, a write, a read back and a close' => [
       ['slots 4', 'ok'],
       ['open cwd /a wronly|creat|trunc 0666', '0'],
@@ -90,7 +108,7 @@ class ProgFileTest < Minitest::Test
       ['open cwd #4097 rdonly 0', E[:ENAMETOOLONG].to_s],
       ['open 9 f rdonly 0', E[:EBADF].to_s],
       ['open 0 f rdonly 0', E[:ENOTDIR].to_s],
-      ['log', 'none'],
+      ['log', 'at:0 lopen:f:0'],
       ['open 9 /f rdonly 0', '1'],
       ['open cwd #4096 rdonly 0', E[:ENOENT].to_s],
       ['log', "lopen:/f:0 lopen:#{'a' * 4096}:0"]
@@ -342,9 +360,11 @@ class ProgFileTest < Minitest::Test
     'a chmod is sent less the umask' =>
       [SETATTR_CASE, FILE_C, "erx_etf_put_integer(&w, mode & 07777);\n\tput_link",
        "erx_etf_put_integer(&w, mode & ~(mode_t)erx_prog_self()->umask & 07777);\n\tput_link"],
+    'a relative path from a directory open sent from the working directory' =>
+      [DIRFD_CASE, FILE_C, "\tif (path[0] == '/' || dirfd == AT_FDCWD)\n", "\tif (path != NULL)\n"],
     'a negative truncate length is sent' =>
       ['access, chmod, truncate and the open calls refuse before a request', FILE_C,
-       "\tif (length < 0)\n\t\treturn (-EINVAL);\n\tif ((status = path_check(AT_FDCWD", "\tif ((status = path_check(AT_FDCWD"],
+       "\tif (length < 0)\n\t\treturn (-EINVAL);\n\tif ((status = path_take(AT_FDCWD", "\tif ((status = path_take(AT_FDCWD"],
     'an ftruncate of an open that does not write is sent' =>
       ['access, chmod, truncate and the open calls refuse before a request', FILE_C,
        "\tif (file->access == O_RDONLY)\n\t\treturn (-EINVAL);\n", ''],
