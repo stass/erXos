@@ -61,7 +61,7 @@ module Erx
     # native cells. An erXos set's environment keeps the set's kernel command line
     # (command_line), as a QEMU run's keeps its own, so runs with the kernel's trace rings on
     # and off are never compared (BenchCompare).
-    def set(boot_set, benchmark:)
+    def set(boot_set, benchmark:, wrk_sha256: nil)
       raise Error, "board record: the set #{boot_set.directory} is not named by an absolute directory" unless
         File.absolute_path?(boot_set.directory)
 
@@ -89,7 +89,7 @@ module Erx
           revision: commit, dirty: dirty,
           details: { 'kernel8_sha256' => files.fetch(BootPartition::KERNEL), 'record_sha256' => boot_set.record_sha256,
                      'root_flags' => boot_set.root_flags, 'compiler' => receipt.dig('inputs', 'bl31', 'compiler') }
-                     .merge('linux' => linux).compact
+                     .merge('linux' => linux, 'wrk_sha256' => wrk_sha256).compact
         ),
         asked: asked(benchmark, linux: linux),
         arm_clock_hz: card.arm_clock_hz,
@@ -131,15 +131,21 @@ module Erx
     # One record per set of the queue, in the queue's order of sets: the set's boots of
     # read in position order, each with its slice of the log as its serial log, and what
     # its lines refused.
-    def records(read, sets:, run:)
+    def records(read, sets:, run:, walk: nil)
       read.boots.group_by { |boot| boot.entry.set }.sort.map do |index, boots|
         set = sets.fetch(index)
         BenchSystem::Recorded.new(
           record: BenchRecord::Record.new(environment: set.environment, subject: set.subject, run: run,
-                                          boots: boots.map { |boot| boot.record_boot(set.details.call(boot.own)) }),
+                                          boots: boots.map { |boot| boot.record_boot(boot_details(set, boot, walk)) }),
           refused: boots.flat_map(&:refused), logs: boots.map { |boot| { serial: boot.log } }
         )
       end
+    end
+
+    # What the benchmark reads of a boot's own bytes, and the boot's Mac client's end when
+    # the walk started one (the wire rows).
+    def boot_details(set, boot, walk)
+      set.details.call(boot.own).merge('client' => walk&.client(boot.entry.position)).compact
     end
 
     # What a set's boots ask of benchmark, the one function the live walk's record and the
@@ -161,11 +167,12 @@ module Erx
     # outcomes (or nil) and the sensor readings; read is BoardLog's read of it, against
     # what each set's boots ask of the queue's benchmark at the landing profile.
     def recorded(log, queue:, walk:, readings:, started_by:)
-      sets = queue.sets.map { |boot_set| set(boot_set, benchmark: queue.benchmark) }
+      sets = queue.sets.map { |boot_set| set(boot_set, benchmark: queue.benchmark, wrk_sha256: queue.wrk_sha256) }
       read = BoardLog.read(log, queue: queue, asked: sets.map(&:asked), walk: walk)
       yield read if block_given?
-      records(read, sets: sets, run: run(queue: queue, walk: walk, read: read, readings: readings, started_by: started_by,
-                                         arm_clock_hz: clock(sets)))
+      records(read, sets: sets, walk: walk,
+                    run: run(queue: queue, walk: walk, read: read, readings: readings, started_by: started_by,
+                             arm_clock_hz: clock(sets)))
     end
 
     # The ARM clock every one of sets states, or nil when they state none or differ.

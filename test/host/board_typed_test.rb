@@ -547,6 +547,7 @@ class BoardTypedTest < Minitest::Test
   # a boot"): a stand-in that records what the walk starts and stops, refusing an address
   # as the destination rule does.
   class Peer
+    SHA256 = 'ab' * 32
     attr_reader :events
 
     def initialize(refused: nil)
@@ -562,6 +563,7 @@ class BoardTypedTest < Minitest::Test
     end
 
     def stop(client) = @events << [:stop, client] && "exited 0"
+    def wrk_sha256 = SHA256
   end
 
   # A shell whose reboot crashes the walk.
@@ -577,6 +579,12 @@ class BoardTypedTest < Minitest::Test
     assert_equal [%w[ended ended], [["measured"], ["measured"]]], [walk.outcomes, statuses(read)], said(walk, read)
     assert_equal [[:start, "192.0.2.5"], [:stop, :client]] * 2, peer.events
     assert_equal ["bench: wire client started against 192.0.2.5", "bench: wire client: exited 0"] * 2, @said.grep(/wire client/)
+    # The client's end of each boot and wrk's SHA-256 reach the walk's files, which the
+    # record and an import read.
+    assert_equal ["exited 0", "exited 0"], walk.clients
+    directory = @ran.fetch(0).directory
+    assert_equal walk, Erx::BoardFiles.read_walk(File.join(directory, Erx::BoardFiles::WALK))
+    assert_equal Peer::SHA256, Erx::BoardFiles.read_queue(File.join(directory, Erx::BoardFiles::QUEUE)).wrk_sha256
   end
 
   def test_a_run_that_never_ends_has_its_client_stopped_at_the_deadline
@@ -589,12 +597,14 @@ class BoardTypedTest < Minitest::Test
   def test_no_client_starts_for_a_walk_without_one_a_broken_ready_line_or_an_address_off_the_link
     walk, read, = walk(1) { { ready: READY } }
     assert_equal [%w[ended], [["measured"]]], [walk.outcomes, statuses(read)]
+    assert_equal [[nil], nil], [walk.clients, @ran.last.queue.wrk_sha256]
     broken = Peer.new
     walk(1, peer: broken) { { ready: READY.sub("192.0.2.5", "192.0.2.6") } }
     assert_empty broken.events
-    off = Peer.new(refused: "address off the link")
-    walk(1, peer: off) { { ready: READY } }
+    off = Peer.new(refused: "not started, address off the link")
+    walk, = walk(1, peer: off) { { ready: READY } }
     assert_equal [[:start, "192.0.2.5"]], off.events
+    assert_equal ["not started, address off the link"], walk.clients
     assert_includes @said, "bench: wire client: not started, address off the link"
   end
 

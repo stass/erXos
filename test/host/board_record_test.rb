@@ -56,25 +56,25 @@ class BoardRecordTest < Minitest::Test
                                  root_flags: ['-DERX_BENCH_DEADLINE_S=60u'])
   end
 
-  def queue(sets, set_of)
+  def queue(sets, set_of, wrk_sha256: nil)
     Erx::BoardFiles::Queue.new(
       benchmark: 'wake', date: '2026-11-25T00:15:00Z', sets: sets,
       entries: Fuzz::BOARD_NAMES.zip(set_of).each.with_index(1).map do |(name, set), position|
         Erx::BoardFiles::Entry.new(position: position, name: name, set: set, image_sha256: format('%064x', position))
       end,
-      return_identity: Erx::BoardFiles::Identity.new(**Fuzz::FOUND)
+      return_identity: Erx::BoardFiles::Identity.new(**Fuzz::FOUND), wrk_sha256: wrk_sha256
     )
   end
 
-  def walk(outcomes = %w[ended ended ended])
+  def walk(outcomes = %w[ended ended ended], clients: nil)
     Erx::BoardFiles::Walk.new(outcomes: outcomes, ending: 'returned', restored: true,
-                              returned: Erx::BoardFiles::Returned.new(status: 'booted'))
+                              returned: Erx::BoardFiles::Returned.new(status: 'booted'), clients: clients)
   end
 
   def recorded(queue, walk: walk(), log: Fuzz.board_log, readings: { 'before' => "cpu_temp 41.2\n", 'after' => nil })
     read = Erx::BoardLog.read(log, queue: queue, asked: Fuzz.board_asked * queue.sets.size, walk: walk)
-    sets = queue.sets.map { |set| Erx::BoardRecord.set(set, benchmark: queue.benchmark) }
-    Erx::BoardRecord.records(read, sets: sets,
+    sets = queue.sets.map { |set| Erx::BoardRecord.set(set, benchmark: queue.benchmark, wrk_sha256: queue.wrk_sha256) }
+    Erx::BoardRecord.records(read, sets: sets, walk: walk,
                                    run: Erx::BoardRecord.run(queue: queue, walk: walk, read: read, readings: readings,
                                                              started_by: 'manual', arm_clock_hz: Erx::BoardRecord.clock(sets)))
   end
@@ -101,6 +101,27 @@ class BoardRecordTest < Minitest::Test
                  record.run.details.values_at('ending', 'restored', 'returned')
     # Each boot's log is its slice of the console, and the slices are the whole log.
     assert_equal Fuzz.board_log.b, made.first.logs.map { |logs| logs.fetch(:serial) }.join
+  end
+
+  # The wire rows (docs/design-bench.md, "What reaches the wire run, and what it holds"):
+  # the run's subject holds wrk's SHA-256 and each boot its client's end; a walk without
+  # a client holds neither.
+  def test_a_wire_walk_records_wrks_sha256_and_each_boots_client_end
+    one = set_directory('wire', kernel: '11' * 32)
+    ends = ['exited 0', 'stopped', 'not started, address off the link']
+    record = recorded(queue([one], [0, 0, 0], wrk_sha256: 'cd' * 32), walk: walk(clients: ends)).first.record
+    assert_equal 'cd' * 32, record.subject.details.fetch('wrk_sha256')
+    assert_equal ends, record.boots.map { |boot| boot.details.fetch('client') }
+    plain = recorded(queue([one], [0, 0, 0])).first.record
+    refute plain.subject.details.key?('wrk_sha256')
+    refute(plain.boots.any? { |boot| boot.details.key?('client') })
+  end
+
+  def test_a_client_end_outside_the_closed_set_is_refused
+    ['exited', 'exited 1000', 'stopped by wrk', "not started, \e[31m"].each do |text|
+      assert_raises(Erx::Error, text) { walk(%w[ended], clients: [text]) }
+    end
+    assert_raises(Erx::Error) { walk(%w[ended ended], clients: ['stopped']) }
   end
 
   def test_a_paired_walk_is_one_record_per_set_each_at_its_entries_positions

@@ -8,6 +8,7 @@ require_relative 'bench_record'
 require_relative 'bounded_file'
 require_relative 'error'
 require_relative 'json_input'
+require_relative 'wire_child'
 
 module Erx
   # The two files a board run writes beside its log under build/bench-board/
@@ -17,7 +18,7 @@ module Erx
   # alike. Each type's constructor refuses what is not one, so a file read back is
   # either a whole queue or walk or an Erx::Error naming the file and the field.
   module BoardFiles
-    FORMAT = 2
+    FORMAT = 3
     QUEUE = 'queue.json'
     WALK = 'walk.json'
     # A boot name (docs/design-bench.md, "The construction: the server hands out a queue")
@@ -75,8 +76,8 @@ module Erx
     # the date of the run's records), its sets, its bench entries in position order (the
     # found pair, the queue's last entry, is not one of them), and the found pair's return
     # identity, nil when unknown.
-    Queue = Data.define(:benchmark, :date, :sets, :entries, :return_identity) do
-      def initialize(benchmark:, date:, sets:, entries:, return_identity:)
+    Queue = Data.define(:benchmark, :date, :sets, :entries, :return_identity, :wrk_sha256) do
+      def initialize(benchmark:, date:, sets:, entries:, return_identity:, wrk_sha256: nil)
         BoardFiles.need(benchmark.is_a?(String) && BenchRecord::NAME.match?(benchmark), 'the benchmark is not a name')
         BoardFiles.need(date.is_a?(String) && DATE.match?(date) && BoardFiles.time?(date), 'the date is not a UTC time to the second')
         BoardFiles.need(sets.is_a?(Array) && !sets.empty? && sets.all?(BootSet), 'the queue holds no sets')
@@ -85,7 +86,9 @@ module Erx
         BoardFiles.need(entries.map(&:name).uniq.size == entries.size, 'a boot name repeats')
         BoardFiles.need(entries.all? { |entry| entry.set < sets.size }, 'an entry names a set the queue does not hold')
         BoardFiles.need(return_identity.nil? || return_identity.is_a?(Identity), 'the return identity is not one')
-        super(benchmark: benchmark, date: date, sets: sets.freeze, entries: entries.freeze, return_identity: return_identity)
+        BoardFiles.need(wrk_sha256.nil? || (wrk_sha256.is_a?(String) && SHA256.match?(wrk_sha256)), "wrk's SHA-256 is not one")
+        super(benchmark: benchmark, date: date, sets: sets.freeze, entries: entries.freeze, return_identity: return_identity,
+              wrk_sha256: wrk_sha256)
       end
 
       def entry(name) = entries.find { |entry| entry.name == name }
@@ -120,9 +123,11 @@ module Erx
     OUTCOMES = %w[ended ended_unseen timed_out stopped not_run].freeze
 
     # A walk's outcomes: one per bench entry in position order, its ending, restored
-    # (whether the link named the found target again, on the host), and returned.
-    Walk = Data.define(:outcomes, :ending, :restored, :returned) do
-      def initialize(outcomes:, ending:, restored:, returned:)
+    # (whether the link named the found target again, on the host), returned, and each
+    # entry's Mac client's end (WireChild::ENDS), nil for an entry whose walk started none.
+    Walk = Data.define(:outcomes, :ending, :restored, :returned, :clients) do
+      def initialize(outcomes:, ending:, restored:, returned:, clients: nil)
+        clients ||= Array.new(outcomes.is_a?(Array) ? outcomes.size : 0)
         BoardFiles.need(outcomes.is_a?(Array) && !outcomes.empty? && outcomes.all? { |outcome| OUTCOMES.include?(outcome) },
                         'an outcome is not one of the outcomes')
         BoardFiles.need(ENDINGS.include?(ending), 'the ending is not one of the endings')
@@ -130,11 +135,15 @@ module Erx
         BoardFiles.need(stopped <= 1 && (stopped.zero? || STOPPING.include?(ending)), 'a stopped entry does not match the ending')
         BoardFiles.need([true, false].include?(restored), 'restored is not a boolean')
         BoardFiles.need(returned.is_a?(Returned), 'returned is not a return')
-        super(outcomes: outcomes.freeze, ending: ending, restored: restored, returned: returned)
+        BoardFiles.need(clients.is_a?(Array) && clients.size == outcomes.size &&
+                        clients.all? { |client| client.nil? || WireChild.end?(client) }, "a client's end is not one of the ends")
+        super(outcomes: outcomes.freeze, ending: ending, restored: restored, returned: returned, clients: clients.freeze)
       end
 
       # The walk's outcome for the entry at position.
       def outcome(position) = outcomes.fetch(position - 1)
+      # The client's end for the entry at position, nil when none was started.
+      def client(position) = clients.fetch(position - 1)
     end
 
     module_function
@@ -143,14 +152,16 @@ module Erx
       JSON.pretty_generate('format' => FORMAT, 'benchmark' => queue.benchmark, 'date' => queue.date,
                            'sets' => queue.sets.map { |set| set.to_h.transform_keys(&:to_s) },
                            'entries' => queue.entries.map { |entry| entry.to_h.transform_keys(&:to_s) },
-                           'return_identity' => queue.return_identity&.to_h&.transform_keys(&:to_s))
+                           'return_identity' => queue.return_identity&.to_h&.transform_keys(&:to_s),
+                           'wrk_sha256' => queue.wrk_sha256)
     end
 
     def walk_json(walk)
       JSON.pretty_generate('format' => FORMAT, 'outcomes' => walk.outcomes, 'ending' => walk.ending,
                            'restored' => walk.restored,
                            'returned' => { 'status' => walk.returned.status,
-                                           'identity' => walk.returned.identity&.to_h&.transform_keys(&:to_s) })
+                                           'identity' => walk.returned.identity&.to_h&.transform_keys(&:to_s) },
+                           'clients' => walk.clients)
     end
 
     # Writes queue's file, or walk's, into directory; a file already there is refused.
@@ -161,19 +172,21 @@ module Erx
 
     # The queue file at path (Queue).
     def read_queue(path)
-      keywords(parsed(path)) => { benchmark:, date:, sets: Array => sets, entries: Array => entries, return_identity: identity, **nil }
+      keywords(parsed(path)) => { benchmark:, date:, sets: Array => sets, entries: Array => entries, return_identity: identity,
+                                  wrk_sha256:, **nil }
       Queue.new(benchmark: benchmark, date: date, sets: sets.map { |set| BootSet.new(**keywords(set)) },
-                entries: entries.map { |entry| Entry.new(**keywords(entry)) }, return_identity: identity && Identity.new(**keywords(identity)))
+                entries: entries.map { |entry| Entry.new(**keywords(entry)) }, return_identity: identity && Identity.new(**keywords(identity)),
+                wrk_sha256: wrk_sha256)
     rescue NoMatchingPatternError, ArgumentError, TypeError
       raise Error, "board files: #{path} is not a queue file"
     end
 
     # The walk file at path (Walk).
     def read_walk(path)
-      keywords(parsed(path)) => { outcomes:, ending:, restored:, returned:, **nil }
+      keywords(parsed(path)) => { outcomes:, ending:, restored:, returned:, clients: Array => clients, **nil }
       keywords(returned) => { status:, identity:, **nil }
       Walk.new(outcomes: outcomes, ending: ending, restored: restored,
-               returned: Returned.new(status: status, identity: identity && Identity.new(**keywords(identity))))
+               returned: Returned.new(status: status, identity: identity && Identity.new(**keywords(identity))), clients: clients)
     rescue NoMatchingPatternError, ArgumentError, TypeError
       raise Error, "board files: #{path} is not a walk file"
     end

@@ -216,6 +216,9 @@ module Erx
     # wire rows, starts the Mac client against a READY line's address with its output in
     # the run's directory (start, answering the started client or the reason it was not) and stops it (stop, answering
     # its end), as WireChild::Client does.
+    # A started Mac client and the index of the entry whose boot it serves.
+    Running = Data.define(:started, :index)
+
     def initialize(root:, www:, shell:, prepare:, console:, clock:, out:, record:, codec:, pause: Kernel.method(:sleep),
                    cpus: BoardRecord::CPUS, boot_seconds: BOOT_SECONDS, session_seconds: SessionDomain::SESSION_SECONDS, peer: nil)
       @peer = peer
@@ -246,10 +249,11 @@ module Erx
         raise Error, "bench: #{QUEUE_LEFT}" if found.target && NetbootEntry.entries(found.target) > 1
 
         names = entries.map { SecureRandom.hex(16) }
+        @clients = Array.new(names.size)
         returning = return_identity(found)
         queue_path = @prepare.call(root: @link, sets: entries.map(&:set), names: names, key: key, found: found)
         directory, queue, state, interruption, restored = walked(benchmark, entries, names, returning, queue_path, found)
-        walk = BoardWalk.walk(state, restored: restored)
+        walk = BoardWalk.walk(state, restored: restored, clients: @clients)
         ended(directory, queue, walk)
         raise interruption if interruption
 
@@ -342,7 +346,7 @@ module Erx
       case act.kind
       in :type then [console.type(act.text) ? state : closed(plan, state), act.number]
       in :peer
-        client_started(act.text)
+        client_started(act.text, state.position)
         [state, act.number]
       in :reboot
         client_stopped
@@ -359,21 +363,27 @@ module Erx
       end
     end
 
-    # The Mac client started against address, or the reason it was not, said.
-    def client_started(address)
+    # The Mac client of the entry at index started against address; when it was not, its
+    # end is the entry's and is said.
+    def client_started(address, index)
       started = @peer.start(address, directory: @directory)
-      return say("bench: wire client: not started, #{LineEscape.escape(started)}") if started.is_a?(String)
+      return client_ended(index, started) if started.is_a?(String)
 
-      @client = started
+      @client = Running.new(started: started, index: index)
       say("bench: wire client started against #{address}")
     end
 
-    # The running Mac client's group stopped and reaped, and its end said: the boot's run
-    # is over, by its done form, a deadline, or the walk's end.
+    # The running Mac client's group stopped and reaped, and its end the entry's and said:
+    # the boot's run is over, by its done form, a deadline, or the walk's end.
     def client_stopped
-      client = @client or return
+      running = @client or return
       @client = nil
-      say("bench: wire client: #{@peer.stop(client)}")
+      client_ended(running.index, @peer.stop(running.started))
+    end
+
+    def client_ended(index, ending)
+      @clients[index] = ending
+      say("bench: wire client: #{LineEscape.escape(ending)}")
     end
 
     # The outstanding reboot's events: once its ssh has ended or its deadline has passed it
@@ -457,7 +467,7 @@ module Erx
           BoardFiles::Entry.new(position: position, name: name, set: records.index(entry.record),
                                 image_sha256: Digest::SHA256.file(File.join(queue_path, position.to_s, NetbootEntry::IMAGE)).hexdigest)
         end,
-        return_identity: returning
+        return_identity: returning, wrk_sha256: @peer&.wrk_sha256
       )
     end
 

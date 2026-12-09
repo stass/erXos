@@ -1853,7 +1853,7 @@ module Erx
         console: ->(log:) { BoardConsole.open(options[:console], log: log, clock: clock) },
         clock: clock, out: Terminal.method(:puts), codec: ABI::Codec.new(ABI::Generator.plan(root: ROOT).schema),
         record: ->(ran) { bench_board_record(name, options[:env], ran, history) },
-        peer: wrk && WireChild::Client.new(argv: [RbConfig.ruby, File.join(ROOT, 'tools/erx'), 'bench', 'wire-peer'], ssh_host: options[:ssh])
+        peer: wrk && WireChild::Client.new(argv: [RbConfig.ruby, File.join(ROOT, 'tools/erx'), 'bench', 'wire-peer'], ssh_host: options[:ssh], wrk: wrk)
       ).tap { Terminal.puts("bench: wrk #{LineEscape.escape(wrk.path)} sha256 #{wrk.sha256}") if wrk }.call(benchmark: name, subjects: subjects, runs: options[:runs], key: options[:key])
       walk.ending == 'returned' ? 0 : 1
     end
@@ -2159,13 +2159,17 @@ module Erx
 
     # The wire rows' Mac client against a board whose wire run is waiting
     # (docs/design-bench.md, "Where they run, and how the Mac joins a boot"): the walk
-    # starts it as a child, and a developer may run it by hand.
+    # starts it as a child with --wrk naming the wrk whose SHA-256 it took, and a developer
+    # may run it by hand, with the wrk on the path unless --wrk names one.
     def self.bench_wire_peer(arguments)
-      raise OptionParser::InvalidArgument, 'usage: tools/erx bench wire-peer ADDR' unless arguments.size == 1
-
+      require_relative 'lib/erx/wire_bench'
       require_relative 'lib/erx/wire_peer'
+      options = {}
+      OptionParser.new { |flags| flags.on('--wrk PATH') { |value| options[:wrk] = value } }.parse!(arguments)
+      raise OptionParser::InvalidArgument, 'usage: tools/erx bench wire-peer [--wrk PATH] ADDR' unless arguments.size == 1
+
       $stdout.sync = true
-      WirePeer.new(arguments.first).call
+      WirePeer.new(arguments.first, wrk: options[:wrk] || WireBench.wrk(ENV.fetch('PATH', '')).path).call
     end
 
     # tools/erx bench lockhold [--cpus N]: W6, an ERTS domain's contended locks alone and

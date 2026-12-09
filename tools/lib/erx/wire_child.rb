@@ -16,6 +16,13 @@ module Erx
   module WireChild
     STOP_SECONDS = 10
     POLL_SECONDS = 0.1
+    # Why the walk did not start a boot's client: the destination rule refused the READY
+    # line's address, or the client could not be spawned.
+    OFF_LINK = 'address off the link'
+    UNSTARTED = 'the client could not start'
+    # A client's end, a fact of its boot: `exited N` or `stopped` (stop), or `not started`
+    # with one of the reasons above (Client#start).
+    ENDS = /\A(?:exited [0-9]{1,3}|stopped|not started, (?:#{Regexp.escape(OFF_LINK)}|#{Regexp.escape(UNSTARTED)}))\z/
     # A started client: its pid, which is also its group's id.
     Started = Data.define(:pid)
 
@@ -26,11 +33,14 @@ module Erx
     # walk's ssh host takes, and that address's netmask.
     def refusal(address, ssh_host:)
       local = local_address(host(ssh_host))
-      netmask = netmask_of(local) or return 'address off the link'
-      allowed?(address, local: local, netmask: netmask) ? nil : 'address off the link'
+      netmask = netmask_of(local) or return OFF_LINK
+      allowed?(address, local: local, netmask: netmask) ? nil : OFF_LINK
     rescue SystemCallError, SocketError
-      'address off the link'
+      OFF_LINK
     end
+
+    # Whether text is a client's end (ENDS).
+    def end?(text) = text.is_a?(String) && ENDS.match?(text)
 
     # The host of an ssh destination, [ssh://][user@]host[:port] as --ssh takes it: the
     # host a socket can connect to. A name ssh's own configuration maps elsewhere is not
@@ -100,20 +110,29 @@ module Erx
     private_class_method :reaped, :signal_group, :local_address, :netmask_of
 
     # The walk's Mac client (BoardRun's peer): argv, `tools/erx bench wire-peer`, started
-    # with a READY line's address once the destination rule allows it, its output in LOG
-    # in the walk's directory, and stopped at the boot's end.
+    # with --wrk naming the wrk the walk found (WireBench::Wrk), whose SHA-256 the run's
+    # record holds, and a READY line's address once the destination rule allows it, its
+    # output in LOG in the walk's directory, and stopped at the boot's end.
     class Client
       LOG = 'wire-peer.log'
 
-      def initialize(argv:, ssh_host:)
+      def initialize(argv:, ssh_host:, wrk:)
         @argv = argv
         @ssh_host = ssh_host
+        @wrk = wrk
       end
 
-      # The Started client, or the reason it was not started.
+      def wrk_sha256 = @wrk.sha256
+
+      # The Started client, or its end when it was not started: `not started, REASON`.
       def start(address, directory:)
-        WireChild.refusal(address, ssh_host: @ssh_host) ||
-          WireChild.start([*@argv, address], log: [File.join(directory, LOG), File::WRONLY | File::CREAT | File::APPEND, 0o644])
+        refused = WireChild.refusal(address, ssh_host: @ssh_host)
+        return "not started, #{refused}" if refused
+
+        WireChild.start([*@argv, '--wrk', @wrk.path, address],
+                        log: [File.join(directory, LOG), File::WRONLY | File::CREAT | File::APPEND, 0o644])
+      rescue SystemCallError
+        "not started, #{UNSTARTED}"
       end
 
       def stop(started) = WireChild.stop(started)

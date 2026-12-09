@@ -6,6 +6,7 @@ require 'fileutils'
 require 'minitest/autorun'
 require 'rbconfig'
 require 'tmpdir'
+require_relative '../../tools/lib/erx/wire_bench'
 require_relative '../../tools/lib/erx/wire_child'
 
 # The walk's child (Erx::WireChild, docs/design-bench.md, "Their tests"): the destination
@@ -30,6 +31,31 @@ class WireChildTest < Minitest::Test
 
   def test_a_client_that_ignores_sigterm_is_killed_with_its_child
     assert_equal 'stopped', stopped(trap_term: true)
+  end
+
+  # --ssh takes any ssh destination; the destination rule connects to its host.
+  def test_the_destination_rules_host_is_the_ssh_destinations_host
+    %w[192.0.2.1 root@192.0.2.1 ssh://root@192.0.2.1:2222 ssh://192.0.2.1].each do |destination|
+      assert_equal '192.0.2.1', Erx::WireChild.host(destination), destination
+    end
+    assert_equal 'pi', Erx::WireChild.host('root@pi')
+  end
+
+  # The client runs the wrk whose SHA-256 the walk took, by its path, and a client that
+  # cannot be started is a reason, not a crash of the walk.
+  def test_the_client_runs_the_wrk_the_walk_found_and_a_client_that_cannot_start_is_a_reason
+    Dir.mktmpdir('erx-wire-client-test') do |dir|
+      script = File.join(dir, 'client.rb')
+      File.write(script, "File.write(File.join(__dir__, 'argv'), ARGV.join(' '))\n")
+      wrk = Erx::WireBench::Wrk.new(path: '/opt/wrk/bin/wrk', sha256: 'ab' * 32)
+      client = Erx::WireChild::Client.new(argv: [RbConfig.ruby, script], ssh_host: '127.0.0.1', wrk: wrk)
+      assert_equal 'ab' * 32, client.wrk_sha256
+      started = client.start('127.0.0.2', directory: dir)
+      Process.wait(started.pid)
+      assert_equal '--wrk /opt/wrk/bin/wrk 127.0.0.2', File.read(File.join(dir, 'argv'))
+      missing = Erx::WireChild::Client.new(argv: [File.join(dir, 'no-such-client'), 'wire-peer'], ssh_host: '127.0.0.1', wrk: wrk)
+      assert_equal 'not started, the client could not start', missing.start('127.0.0.2', directory: dir)
+    end
   end
 
   private
@@ -67,12 +93,4 @@ class WireChildTest < Minitest::Test
   # A grandchild killed with the group is reaped by init, not by this process; until then
   # it may linger as a zombie, which holds no connection.
   def zombie?(pid) = `ps -o stat= -p #{Integer(pid)}`.start_with?('Z')
-  # --ssh takes any ssh destination; the destination rule connects to its host.
-  def test_the_destination_rules_host_is_the_ssh_destinations_host
-    %w[192.0.2.1 root@192.0.2.1 ssh://root@192.0.2.1:2222 ssh://192.0.2.1].each do |destination|
-      assert_equal '192.0.2.1', Erx::WireChild.host(destination), destination
-    end
-    assert_equal 'pi', Erx::WireChild.host('root@pi')
-  end
-
 end

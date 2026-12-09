@@ -43,7 +43,7 @@ module Erx
     RETRY_SECONDS = 0.2
     WRK = %w[-t 4 -c 64].freeze
 
-    def initialize(address, wrk: 'wrk', out: $stdout, pattern_bytes: BenchCorpus::STREAM_BYTES,
+    def initialize(address, wrk:, out: $stdout, pattern_bytes: BenchCorpus::STREAM_BYTES,
                    stream_port: STREAM_PORT, http_port: HTTP_PORT, deadline_seconds: 3600)
       @address = IPAddr.new(address).tap { |ip| raise Error, "wire-peer: #{address} is not an IPv4 address" unless ip.ipv4? }.to_s
       @wrk = wrk

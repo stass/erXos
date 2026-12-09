@@ -137,8 +137,9 @@ module Erx
     def ends_with_expiry?(event) = event.is_a?(Quiet) || event.is_a?(RebootFailed)
 
     # The walk file's value of an ended state (BoardFiles::Walk).
-    def walk(state, restored:)
-      BoardFiles::Walk.new(outcomes: state.outcomes, ending: state.ending, restored: restored, returned: state.returned)
+    def walk(state, restored:, clients: nil)
+      BoardFiles::Walk.new(outcomes: state.outcomes, ending: state.ending, restored: restored, returned: state.returned,
+                           clients: clients)
     end
 
     # What the run says of an ended state, for a person: why the walk ended and what the
