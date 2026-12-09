@@ -233,7 +233,7 @@ module Erx
       outcomes[state.position] = 'ended_unseen' if state.phase == :running
       ((state.phase == :running ? state.position + 1 : state.position)...index).each { |skipped| outcomes[skipped] = 'not_run' }
       begun = state.with(phase: :running, position: index, outcomes: outcomes.freeze, deadline: at + plan.deadlines.end_seconds,
-                         seen: nil, tail: nil)
+                         seen: nil, tail: nil, peered: false)
       return typed_begun(plan, begun, at) if plan.typed?(index)
 
       form ? ended(plan, begun, at) : begun

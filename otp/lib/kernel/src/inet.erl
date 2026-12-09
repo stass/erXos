@@ -1664,6 +1664,8 @@ under `setopts/2`.
 
 getifaddrs([{inet_backend, Backend}|Opts]) ->
     do_getifaddrs(Backend, Opts);
+getifaddrs([]) ->
+    getifaddrs();
 getifaddrs(Opts) when is_list(Opts) ->
     do_getifaddrs(inet_backend(), Opts);
 getifaddrs(?module_socket(GenSocketMod, _) = _Socket)

@@ -22,7 +22,8 @@ module Erx
     UNSTARTED = 'the client could not start'
     # A client's end, a fact of its boot: `exited N` or `stopped` (stop), or `not started`
     # with one of the reasons above (Client#start).
-    ENDS = /\A(?:exited [0-9]{1,3}|stopped|not started, (?:#{Regexp.escape(OFF_LINK)}|#{Regexp.escape(UNSTARTED)}))\z/
+    UNSTARTED_ENDS = [OFF_LINK, UNSTARTED].to_h { |reason| [reason, "not started, #{reason}"] }.freeze
+    ENDS = /\A(?:exited [0-9]{1,3}|stopped|#{UNSTARTED_ENDS.values.map { |text| Regexp.escape(text) }.join('|')})\z/
     # A started client: its pid, which is also its group's id.
     Started = Data.define(:pid)
 
@@ -127,12 +128,12 @@ module Erx
       # The Started client, or its end when it was not started: `not started, REASON`.
       def start(address, directory:)
         refused = WireChild.refusal(address, ssh_host: @ssh_host)
-        return "not started, #{refused}" if refused
+        return UNSTARTED_ENDS.fetch(refused) if refused
 
         WireChild.start([*@argv, '--wrk', @wrk.path, address],
                         log: [File.join(directory, LOG), File::WRONLY | File::CREAT | File::APPEND, 0o644])
       rescue SystemCallError
-        "not started, #{UNSTARTED}"
+        UNSTARTED_ENDS.fetch(UNSTARTED)
       end
 
       def stop(started) = WireChild.stop(started)

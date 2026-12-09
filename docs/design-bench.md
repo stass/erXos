@@ -4178,8 +4178,8 @@ else.
 **The board leads; the Mac follows.** The wire run opens its listeners
 (below), then prints, through the bench's line writer and its checksum,
 a **ready line** naming the board's wired address. The walk, on reading
-it, starts the **Mac client**, `tools/erx bench wire-peer ADDR`, with
-that address once the address passes the destination rule below. The
+it, starts the **Mac client**, `tools/erx bench wire-peer --wrk PATH ADDR`,
+with that address once the address passes the destination rule below. The
 client knows no plan: it connects to the stream port, reads one byte
 the board writes, does what the byte names, and connects again for the
 next, until the board writes `E` or its own deadline passes:
@@ -4221,9 +4221,14 @@ group of its own, with wrk as the client's child in it. When the
 boot's run ends, at its `done` line, at its deadline or at the walk's
 interruption, the walk sends the group `SIGTERM`, `SIGKILL` ten seconds
 later, and reaps the client, so no stream, connection or wrk outlives
-the boot; then it asks for the reboot as for every typed run. The
-client's end (`exited N`, `stopped`, `not started` with the reason) is a
-fact of the boot. `wire-peer` is a subcommand of `tools/erx bench`
+the boot; then it asks for the reboot as for every typed run. A client
+serves only the entry whose ready line started it: when the board boots
+another entry on its own, the walk stops it then, and the new entry's
+ready line starts its own. The client's end (`exited N`, `stopped`, or
+`not started, ` with the reason, `address off the link` or `the client
+could not start`) is a fact of the boot: the walk's `walk.json` keeps
+each entry's under `clients`, and the record keeps it as the boot's
+`client` detail, so the live record and an import hold it alike. `wire-peer` is a subcommand of `tools/erx bench`
 because it is one benchmark's part, and a developer can run it by hand
 against a board whose run is waiting.
 
@@ -4270,8 +4275,10 @@ only listeners any benchmark opens, so this is its boundary:
   and a failure's reason is one of the module's fixed forms with numbers
   in it (`failed: stream-in count N, expected M`), never bytes a peer
   sent. The Mac client's output stays in its file; the run's subject
-  holds the SHA-256 of the `wrk` executable the walk found, which names
-  the build exactly, and no text wrk prints.
+  holds the SHA-256 of the `wrk` executable the walk found, by its real
+  path, which names the build exactly, and no text wrk prints; the
+  queue's `queue.json` keeps it as `wrk_sha256`, and the client runs
+  that file, by that path (`--wrk`).
 
 The destination rule is the Mac's half of the same boundary. The walk
 starts the client only if the ready line's address lies in the subnet
@@ -4280,7 +4287,7 @@ derived, not declared: the local address a UDP socket connected to the
 walk's `--ssh` destination takes, and that address's netmask from
 `Socket.getifaddrs`; and is neither that address nor the subnet's
 network or broadcast address. Any other address starts no client, and
-the boot records `peer: not started, address off the link`.
+the boot records `client: not started, address off the link`.
 
 #### Concurrency and failure
 

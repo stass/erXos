@@ -39,13 +39,15 @@ module Erx
 
     module_function
 
-    # wrk in the directories of search, a PATH, or Error with NO_WRK.
+    # wrk in the directories of search, a PATH, by its real path, so the file hashed is
+    # the file every boot runs even if a package manager moves the link; or Error with NO_WRK.
     def wrk(search)
       found = search.to_s.split(File::PATH_SEPARATOR).map { |directory| File.join(directory, 'wrk') }
                     .find { |path| File.file?(path) && File.executable?(path) }
       raise Error, "bench: #{NO_WRK}" unless found
 
-      Wrk.new(path: found, sha256: Digest::SHA256.file(found).hexdigest)
+      real = File.realpath(found)
+      Wrk.new(path: real, sha256: Digest::SHA256.file(real).hexdigest)
     end
 
     # Each operation's sizes: WORKLOAD for the streams, the landing profile for httpd.

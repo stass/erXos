@@ -216,6 +216,20 @@ class BoardWalkTest < Minitest::Test
     assert_equal [[[:type, 'erl'], [:reboot, nil]], 'timed_out'], [acts(states), states.last.outcomes[0]]
   end
 
+  # A board that boots the next entry of a wire walk on its own, before the running
+  # entry's end, leaves the next entry's READY line its own client: the walk starts one
+  # for each entry, and BoardRun stops the earlier one as the position moves.
+  def test_an_entry_begun_by_the_board_itself_starts_its_own_client
+    plan = typed_plan.with(peer: true)
+    ready = Erx::BenchMeasurement.sealed(%(READY {"address":"192.0.2.5"}))
+    texts = [Fuzz.banner(**Fuzz::BENCH_BUILD), "erx: bench: boot #{A}", SESSION, ESHELL, "erx: bench: boot #{A}", ready,
+             Fuzz.banner(**Fuzz::BENCH_BUILD), "erx: bench: boot #{B}", SESSION, "erx: bench: boot #{B}", ready]
+    states = typed_states(texts.each.with_index(1).map { |text, at| line(text, at: at) }, plan: plan)
+    assert_equal [[:peer, '192.0.2.5'], [:peer, '192.0.2.5']], states.map(&:act).uniq.compact.select { |act| act.kind == :peer }
+                                                                    .map { |act| [act.kind, act.text] }
+    assert_equal 'ended_unseen', states.last.outcomes[0]
+  end
+
   # The reboot's failure asks the console's reboot only while no banner has come since
   # the request, and once.
   def test_a_reboot_failure_types_the_consoles_reboot_only_before_the_next_banner

@@ -206,6 +206,9 @@ module Erx
       end
     end
 
+    # A started Mac client and the index of the entry whose boot it serves.
+    Running = Data.define(:started, :index)
+
     # root is the erXos tree, www the served link; shell answers reboot and sensors (Ssh);
     # prepare makes the queue as Netboot.prepare does, given its keywords but runner and
     # fsimg; console opens the console with a log path (BoardConsole.open); clock gives
@@ -214,11 +217,9 @@ module Erx
     # cpus is the board's CPU count, which a typed entry's steps carry; boot_seconds and
     # session_seconds are the walk's boot and session deadlines; peer, given only for the
     # wire rows, starts the Mac client against a READY line's address with its output in
-    # the run's directory (start, answering the started client or the reason it was not) and stops it (stop, answering
-    # its end), as WireChild::Client does.
-    # A started Mac client and the index of the entry whose boot it serves.
-    Running = Data.define(:started, :index)
-
+    # the run's directory (start, answering the started client or, when it was not, its
+    # end), stops it (stop, answering its end) and names the wrk it runs (wrk_sha256), as
+    # WireChild::Client does.
     def initialize(root:, www:, shell:, prepare:, console:, clock:, out:, record:, codec:, pause: Kernel.method(:sleep),
                    cpus: BoardRecord::CPUS, boot_seconds: BOOT_SECONDS, session_seconds: SessionDomain::SESSION_SECONDS, peer: nil)
       @peer = peer
@@ -340,6 +341,9 @@ module Erx
     # ssh, ending one still outstanding, or types the console's reboot; [the state, the
     # last act's number done]. A console that cannot be written closes the walk.
     def act(plan, state, console, acted)
+      # A client serves only the entry whose READY line started it, so one whose entry is
+      # no longer running (the board booted another on its own) ends here.
+      client_stopped if @client && @client.index != state.position
       act = state.act
       return [state, acted] if act.nil? || act.number <= acted
 

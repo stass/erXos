@@ -24,7 +24,7 @@ class WireBenchTest < Minitest::Test
       wrk = File.join(directory, 'wrk').tap { |path| File.write(path, "#!/bin/sh\n") }
       assert_raises(Erx::Error) { Erx::WireBench.wrk(directory) }
       File.chmod(0o755, wrk)
-      assert_equal Erx::WireBench::Wrk.new(path: wrk, sha256: Digest::SHA256.file(wrk).hexdigest),
+      assert_equal Erx::WireBench::Wrk.new(path: File.realpath(wrk), sha256: Digest::SHA256.file(wrk).hexdigest),
                    Erx::WireBench.wrk([empty, directory].join(File::PATH_SEPARATOR))
     end
   end
