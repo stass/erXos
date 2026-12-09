@@ -2189,7 +2189,9 @@ tree.
   (`tools/lib/erx/doom_program.rb`, which names the files it compiles).
   A builder's `tools/erx pack --medium` and every harness pack a medium
   without it, and need nothing of the fork. The media offer the gitlink's
-  commit as their source, so the build refuses a fork that is missing
+  commit as their source: their `NOTICES` carry, among Doom's documents, a
+  source offer the build writes from the gitlink and `.gitmodules`, the
+  fork's repository at that commit. So the build refuses a fork that is missing
   or does not hold that commit, and compiles a snapshot of the commit
   written from its blobs under `build/`, never the checkout's working
   files, which can differ from the commit where `git status` does not

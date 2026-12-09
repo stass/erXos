@@ -140,8 +140,22 @@ class DoomProgramTest < Minitest::Test
     end
   end
 
+  # The snapshot writes the source offer the image's notices carry: the fork's repository,
+  # as .gitmodules records it, at the commit the snapshot holds, the gitlink's, not the
+  # one the checkout stands at.
+  def test_the_source_offer_names_the_fork_at_the_pinned_commit
+    pinned, later = superproject
+    git(File.join(@root, FORK), 'checkout', '-q', later)
+    Erx::DoomProgram.snapshot(root: @root, runner: @runner)
+    text = File.read(File.join(@root, Erx::DoomProgram::SOURCE_OFFER))
+    assert_includes text, "#{Erx::DoomProgram::EXAMPLE.url} at commit #{pinned}"
+    refute_includes text, later
+    assert text.ascii_only?
+  end
+
   # /bin/doom is a program of the domain release, and its archive is attributed whole as
-  # the example, with the GPL-2.0 text and Freedoom's license as its notices.
+  # the example, with its source offer, the GPL-2.0 text and Freedoom's license as its
+  # notices.
   def test_the_image_takes_bin_doom_as_the_example
     codec = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: ROOT).schema)
     doom = { program: '/b/doom', receipt: '/b/doom.receipt', inputs: ['/b/doom.o'], archive: '/b/libdoom.a' }
@@ -152,7 +166,8 @@ class DoomProgramTest < Minitest::Test
     archive = parts.archives.first
     assert_equal ['/b/libdoom.a', Erx::PackProvenance::EXAMPLE_LABEL, 'example'], [archive.path, archive.label, archive.status]
     assert_includes Erx::PackProvenance::EXAMPLE_LICENSES, archive.license
-    assert_equal [File.join(Erx::DoomProgram::SNAPSHOT, 'LICENSE'), File.join(File.dirname(Erx::DoomProgram::WAD), 'COPYING.txt')], archive.notices
+    assert_equal [Erx::DoomProgram::SOURCE_OFFER, File.join(Erx::DoomProgram::SNAPSHOT, 'LICENSE'),
+                  File.join(File.dirname(Erx::DoomProgram::WAD), 'COPYING.txt')], archive.notices
   end
 
   # The website's image (InteractiveBoot, `tools/erx boot --without-web`: the site's machine

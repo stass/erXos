@@ -58,10 +58,15 @@ module Erx
     # The header `git cat-file --batch` writes before each object's bytes.
     BATCH_HEADER = /\A(\h{40}) blob (\d+)\n\z/
     Entry = Data.define(:oid, :path)
+    # The source offer the image's notices carry (write_source_offer), beside the snapshot.
+    SOURCE_OFFER = 'build/doom/source-offer.txt'
+    # A URL the offer may name: https, printable ASCII without `@`, so no user part.
+    OFFERED_URL = %r{\Ahttps://[!-?A-~]+\z}
     # The archive holds doomgeneric (GPL-2.0-or-later; the fork's LICENSE is the GPL-2.0
-    # text) and the WAD (BSD-3-Clause; Freedoom's COPYING.txt).
+    # text) and the WAD (BSD-3-Clause; Freedoom's COPYING.txt). The notices include the
+    # source offer, so the image names where the program's source is.
     LICENSE = 'GPL-2.0-or-later AND BSD-3-Clause'
-    NOTICES = [File.join(SNAPSHOT, 'LICENSE'), File.join(File.dirname(WAD), 'COPYING.txt')].freeze
+    NOTICES = [SOURCE_OFFER, File.join(SNAPSHOT, 'LICENSE'), File.join(File.dirname(WAD), 'COPYING.txt')].freeze
 
     # doomgeneric's portable sources (its Makefile's SRC_DOOM) less the X11 platform part,
     # whose job erXos's doomgeneric_erxos.c does.
@@ -118,9 +123,12 @@ module Erx
     # construction: neither the checkout's working files (an edit under assume-unchanged
     # or skip-worktree, an ignored file) nor what git does when it writes a file out (the
     # filters and line-end conversion that the checkout's own attributes and configuration
-    # name, which `git archive` applies too) reach it.
+    # name, which `git archive` applies too) reach it. It writes the source offer for that
+    # same commit (write_source_offer), so the offer and the program compiled from the
+    # snapshot name one commit by construction.
     def snapshot(root:, runner:)
       commit = pinned_commit(root: root, runner: runner)
+      write_source_offer(root: root, commit: commit)
       directory = File.join(root, SNAPSHOT)
       FileUtils.rm_rf(directory)
       FileUtils.mkdir_p(directory)
@@ -137,6 +145,28 @@ module Erx
       end
       source_directory(root)
     end
+
+    # Writes SOURCE_OFFER under root: the fork's repository, as .gitmodules records it, at
+    # commit, the gitlink's. The image ships the URL, so it must be a public https URL
+    # with no user part: a local path, a credential or a control character is refused.
+    def write_source_offer(root:, commit:)
+      raise Error, "#{EXAMPLE.path}'s URL #{EXAMPLE.url.dump} is not a public https URL to offer as its source" unless
+        EXAMPLE.url.match?(OFFERED_URL)
+      path = File.join(root, SOURCE_OFFER)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.write(path, <<~TEXT)
+        Source offer for /bin/doom
+
+        /bin/doom is doomgeneric with erXos's platform layer, under
+        GPL-2.0-or-later, with Freedoom's freedoom1.wad linked in. The source
+        of its GPL-covered part is the git repository
+        #{EXAMPLE.url} at commit #{commit},
+        whose deps.lock names the Freedoom release and its SHA-256. erXos's
+        tools/lib/erx/doom_program.rb, at the revision this image's
+        `uname -v` names, compiles and links it.
+      TEXT
+    end
+    private_class_method :write_source_offer
 
     def pinned_commit(root:, runner:)
       result = runner.run([*GIT, 'rev-parse', '--verify', "HEAD:#{EXAMPLE.path}"],

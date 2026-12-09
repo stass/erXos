@@ -826,14 +826,22 @@ item(id: :starter_erx_starter_row_init_1_erx, title: "starter, `erx_starter_row:
   tag(name: :bug).
 }
 
-item(id: :examples_doom_on_qemu_by_hand, title: "examples, Doom on QEMU by hand", severity: :low) {
+item(id: :examples_doom_on_qemu_by_hand, title: "examples, `doom` typed in root's `rc` exits 10 and opens no window", severity: :high) {
   body(text: """
-    examples, Doom on QEMU by hand (`/bin/doom`, `examples/doom/doom`; [design-packaging.md](design-packaging.md#examples)):
-    no gate builds Doom, and 0.1 is published without its by-hand check: on QEMU `virt`, with a medium packed by
-    `tools/erx pack --published`, `doom` typed in `rc` shows Doom's title, and a key from the virtio keyboard
-    moves its menu. Run it on the next published build.
+    examples, `doom` typed in root's `rc` exits 10 and opens no window (`/bin/doom`, `examples/doom/doom`;
+    [design-packaging.md](design-packaging.md#examples)): root's session at the console mounts the device
+    service's tree at `/dev` (`ls /dev` lists the devices there on QEMU's published medium), and a grant at `/dev` takes a program's first open of `/dev/draw`
+    ([design-files.md](design-files.md#narrowing-for-a-program)), so Doom's open of `/dev/draw` meets the device
+    tree, answers `ENOENT`, and the platform layer exits `EXIT_OPEN` (10) without a word. That contradicts
+    [design-display.md](design-display.md#a-displays-session)'s root development grant and its "Choosing a
+    display", under which root types
+    `doom` and its window takes the screen. Narrowed away from `/dev`, `within /bin /tmp -- doom &` reaches Doom's
+    title on QEMU's published medium and a QMP `send-key` opens its menu, as the kiosk suite's front cell starts
+    its stand-in. Which of the two design statements gives way is open; no gate builds Doom.
     """).
   see(target: "docs/design-packaging.md#examples").
+  see(target: "docs/design-files.md#narrowing-for-a-program").
+  see(target: "docs/design-display.md#a-displays-session").
   tag(name: :bug).
 }
 
