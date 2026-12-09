@@ -27,7 +27,7 @@ open, Kind what it reached, `file` or `{dir, Place}`, and `{erx_file_done, Slot,
 `eof` or `{error, Errno}`), a write (`ok` or `{error, Errno}`), each
 also at an offset of its own (pread and pwrite), which moves none, a
 seek (`{ok, Offset}` or `{error, Errno}`), a getattr (`{ok, #file_info{}}`
-with posix times, or `{error, Errno}`), an fsync, an ftruncate or an fchmod
+with posix times, or `{error, Errno}`), an fsync, an ftruncate, an fchmod or a futimens
 (`ok` or `{error, Errno}`, prim_file:erx_open_call/2), a readdir (`{ok,
 Bytes}` of packed entries, `eof` at the directory's end, or `{error,
 Errno}`) and the clunk (`ok` or `{error, Errno}`), after the last of which
@@ -35,7 +35,7 @@ the description ends. A directory of the empty root, which has no
 provider, is served here: its position is the description's, and its
 listing is only the mount points below it.
 
-A path call (mkdir, unlinkat, renameat, stat, access, chmod, truncate or readlink)
+A path call (mkdir, unlinkat, renameat, stat, access, chmod, truncate, utimens or readlink)
 holds no file: a path call's process (path_caller/0) runs each path call
 the handler gives it (path_call/5) over the program's namespace from its
 working directory (prim_file:erx_call_at/3), one at a time, and answers
@@ -62,8 +62,11 @@ every open it held, and the last open's end closes the file.
                    | {stat, binary(), follow | nofollow}
                    | {access, binary(), 0..7, follow | nofollow}
                    | {chmod, binary(), 0..8#7777, follow | nofollow}
-                   | {truncate, binary(), non_neg_integer()} | {chdir, binary()}.
--type open_call() :: fsync | {ftruncate, non_neg_integer()} | {fchmod, 0..8#7777}.
+                   | {truncate, binary(), non_neg_integer()} | {chdir, binary()}
+                   | {utimens, binary(), erx_file_remote:time_set(), erx_file_remote:time_set(),
+                      follow | nofollow}.
+-type open_call() :: fsync | {ftruncate, non_neg_integer()} | {fchmod, 0..8#7777}
+                   | {futimens, erx_file_remote:time_set(), erx_file_remote:time_set()}.
 
 -include("generated/erx_abi.hrl").
 -include_lib("kernel/include/file.hrl").
@@ -158,7 +161,7 @@ getattr(Description, Slot) ->
     Description ! {request, self(), Slot, getattr},
     ok.
 
--doc "An fsync, ftruncate or fchmod of the file (prim_file:erx_open_call/2), for reply slot `Slot`.".
+-doc "An fsync, ftruncate, fchmod or futimens of the file (prim_file:erx_open_call/2), for reply slot `Slot`.".
 -spec open_call(pid(), non_neg_integer(), open_call()) -> ok.
 open_call(Description, Slot, Op) ->
     Description ! {request, self(), Slot, {open_call, Op}},
@@ -306,7 +309,7 @@ close(File) -> file:close(File).
 %% A directory of the empty root, a read-only directory with no provider
 %% (docs/design-files.md, "Resolving a path"): its position is the
 %% description's own, a read is eisdir, a write ebadf, since it is opened only
-%% to read, an fsync is ok, an ftruncate einval and an fchmod erofs, as on a
+%% to read, an fsync is ok, an ftruncate einval and an fchmod or a futimens erofs, as on a
 %% read-only mount. Its attributes are a directory's, read-only, and no other.
 empty_root({seek, Offset, Whence}, {empty_root, Position} = File) ->
     Base = case Whence of
@@ -326,7 +329,8 @@ empty_root({write, _}, File) -> {{error, ebadf}, File};
 empty_root({pwrite, _, _}, File) -> {{error, ebadf}, File};
 empty_root({open_call, fsync}, File) -> {ok, File};
 empty_root({open_call, {ftruncate, _}}, File) -> {{error, einval}, File};
-empty_root({open_call, {fchmod, _}}, File) -> {{error, erofs}, File}.
+empty_root({open_call, {fchmod, _}}, File) -> {{error, erofs}, File};
+empty_root({open_call, {futimens, _, _}}, File) -> {{error, erofs}, File}.
 
 %% A page of the directory's listing at the description's position, of at most
 %% Count bytes, the file with its position moved to the page's last entry

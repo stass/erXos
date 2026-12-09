@@ -31,6 +31,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
@@ -524,6 +525,18 @@ serve_base(const erx_prog_path_base_t *b)
 		fail_next = ENOTDIR;
 }
 
+/* A time_set as the log writes it: omit, now, or SECONDS.NSEC. */
+static void
+time_text(char *out, size_t n, const erx_prog_time_set_t *t)
+{
+	if (t->which == ERX_PROG_TIME_SET_OMIT)
+		snprintf(out, n, "omit");
+	else if (t->which == ERX_PROG_TIME_SET_NOW)
+		snprintf(out, n, "now");
+	else
+		snprintf(out, n, "%lld.%u", (long long)t->u.set.file_time.seconds, t->u.set.time_nsec);
+}
+
 /* A readlink: logged, then answered with fail_next, or with "/t/" and the path, the link's text. */
 static void
 serve_readlink(const erx_prog_request_t *q, erx_prog_readlink_reply_t *r)
@@ -547,7 +560,7 @@ serve_readlink(const erx_prog_request_t *q, erx_prog_readlink_reply_t *r)
 static void
 serve(const erx_prog_request_t *q, erx_prog_reply_t *reply)
 {
-	char line[ERX_PROG_PATH_MAX + 64];
+	char line[ERX_PROG_PATH_MAX + 64], t0[32], t1[32];
 
 	switch (q->which) {
 	case ERX_PROG_REQUEST_FILE_LOPEN: serve_base(&q->u.file_lopen.path_base); break;
@@ -561,6 +574,7 @@ serve(const erx_prog_request_t *q, erx_prog_reply_t *reply)
 	case ERX_PROG_REQUEST_FILE_STAT: serve_base(&q->u.file_stat.path_base); break;
 	case ERX_PROG_REQUEST_FILE_ACCESS: serve_base(&q->u.file_access.path_base); break;
 	case ERX_PROG_REQUEST_FILE_CHMOD: serve_base(&q->u.file_chmod.path_base); break;
+	case ERX_PROG_REQUEST_FILE_UTIMENS: serve_base(&q->u.file_utimens.path_base); break;
 	case ERX_PROG_REQUEST_FILE_TRUNCATE: serve_base(&q->u.file_truncate.path_base); break;
 	case ERX_PROG_REQUEST_FILE_READLINK: serve_base(&q->u.file_readlink.path_base); break;
 	case ERX_PROG_REQUEST_LOCAL_CHDIR: serve_base(&q->u.local_chdir.path_base); break;
@@ -665,6 +679,22 @@ serve(const erx_prog_request_t *q, erx_prog_reply_t *reply)
 		    q->u.file_chmod.link == ERX_PROG_LINK_FOLLOW ? "follow" : "nofollow");
 		log_line(line);
 		reply->u.file_chmod = done_of(fail_next);
+		break;
+	case ERX_PROG_REQUEST_FILE_UTIMENS:
+		time_text(t0, sizeof(t0), &q->u.file_utimens.time_set_1);
+		time_text(t1, sizeof(t1), &q->u.file_utimens.time_set_2);
+		snprintf(line, sizeof(line), "utimens:%.*s:%s:%s:%s", (int)q->u.file_utimens.file_path.len,
+		    (const char *)q->u.file_utimens.file_path.bytes, t0, t1,
+		    q->u.file_utimens.link == ERX_PROG_LINK_FOLLOW ? "follow" : "nofollow");
+		log_line(line);
+		reply->u.file_utimens = done_of(fail_next);
+		break;
+	case ERX_PROG_REQUEST_FILE_FUTIMENS:
+		time_text(t0, sizeof(t0), &q->u.file_futimens.time_set_1);
+		time_text(t1, sizeof(t1), &q->u.file_futimens.time_set_2);
+		snprintf(line, sizeof(line), "futimens:%u:%s:%s", q->u.file_futimens.open, t0, t1);
+		log_line(line);
+		reply->u.file_futimens = done_of(fail_next);
 		break;
 	case ERX_PROG_REQUEST_FILE_TRUNCATE:
 		snprintf(line, sizeof(line), "truncate:%.*s:%lld", (int)q->u.file_truncate.file_path.len,
@@ -997,6 +1027,20 @@ path_of(char *arg, size_t cap)
 	return (arg);
 }
 
+/* A time of a utimens or futimens command: now, omit, or SECONDS.NSEC. */
+static struct timespec
+time_of(const char *word)
+{
+	long long s = 0, ns = 0;
+
+	if (strcmp(word, "now") == 0)
+		return ((struct timespec){ .tv_nsec = UTIME_NOW });
+	if (strcmp(word, "omit") == 0)
+		return ((struct timespec){ .tv_nsec = UTIME_OMIT });
+	(void)sscanf(word, "%lld.%lld", &s, &ns);
+	return ((struct timespec){ .tv_sec = (time_t)s, .tv_nsec = (long)ns });
+}
+
 /* A script's *at flags: 0, removedir, nofollow, empty, or bad, a flag no path call takes. */
 static int
 at_flags(const char *word)
@@ -1031,9 +1075,9 @@ main(int argc, char **argv)
 {
 	static char line[2 * ERX_PROG_PATH_MAX + 256];
 	static char arg[ERX_PROG_PATH_MAX + 64], path2[ERX_PROG_PATH_MAX + 64];
-	char word[32], word2[32], arg2[256];
+	char word[32], word2[32], arg2[256], t0[64], t1[64];
 	unsigned long long a, b;
-	long long off;
+	long long off, id0, id1;
 	FILE *script;
 	int fd;
 
@@ -1117,7 +1161,25 @@ main(int argc, char **argv)
 		} else if (strcmp(word, "chmod") == 0 && sscanf(line, "%*s %31s %s %llo %255s", word, arg, &a, arg2) == 4) {
 			/* chmod DIRFD PATH MODE FLAGS: FLAGS 0, nofollow or bad. */
 			printf("%d\n", erx_prog_file_fchmodat(dirfd_of(word), path_of(arg, sizeof(arg)), (mode_t)a, at_flags(arg2)));
-		} else if (strcmp(word, "truncate") == 0 && sscanf(line, "%*s %s %lld", arg, &off) == 2) {
+} else if (strcmp(word, "utimens") == 0 &&
+    sscanf(line, "%*s %31s %s %63s %63s %255s", word, arg, t0, t1, arg2) == 5) {
+	/* utimens DIRFD PATH T0 T1 FLAGS: each time now, omit or S.N; T0 null for no times. */
+	const struct timespec times[2] = { time_of(t0), time_of(t1) };
+
+	printf("%d\n", erx_prog_file_utimensat(dirfd_of(word), path_of(arg, sizeof(arg)),
+	    strcmp(t0, "null") == 0 ? NULL : times, at_flags(arg2)));
+} else if (strcmp(word, "futimens") == 0 && sscanf(line, "%*s %d %63s %63s", &fd, t0, t1) == 3) {
+	const struct timespec times[2] = { time_of(t0), time_of(t1) };
+
+	printf("%d\n", erx_prog_fd_futimens(fd, times));
+} else if (strcmp(word, "chown") == 0 &&
+    sscanf(line, "%*s %31s %s %lld %lld %255s", word, arg, &id0, &id1, arg2) == 5) {
+	/* chown DIRFD PATH UID GID FLAGS: -1 for an id left as it is. */
+	printf("%d\n", erx_prog_file_fchownat(dirfd_of(word), path_of(arg, sizeof(arg)), (uid_t)id0,
+	    (gid_t)id1, at_flags(arg2)));
+} else if (strcmp(word, "fchown") == 0 && sscanf(line, "%*s %d %lld %lld", &fd, &id0, &id1) == 3) {
+	printf("%d\n", erx_prog_fd_fchown(fd, (uid_t)id0, (gid_t)id1));
+} else if (strcmp(word, "truncate") == 0 && sscanf(line, "%*s %s %lld", arg, &off) == 2) {
 			printf("%d\n", erx_prog_file_truncate(path_of(arg, sizeof(arg)), (off_t)off));
 		} else if (strcmp(word, "chdir") == 0 && sscanf(line, "%*s %s", arg) == 1) {
 			printf("%d\n", erx_prog_file_chdir(path_of(arg, sizeof(arg))));

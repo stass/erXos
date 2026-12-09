@@ -269,7 +269,6 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_fallocate:
 	case SYS_fadvise64:
 	case SYS_readahead:
-	case SYS_fchown:
 	case SYS_fstatfs:
 	case SYS_flock:
 	case SYS_fgetxattr:
@@ -322,6 +321,9 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 	case SYS_fchmod:
 		*result = erx_prog_fd_fchmod(fd, (mode_t)args[1]);
 		return (true);
+	case SYS_fchown:
+		*result = erx_prog_fd_fchown(fd, (uid_t)args[1], (gid_t)args[2]);
+		return (true);
 	case SYS_truncate:
 		*result = erx_prog_file_truncate((const char *)args[0], (off_t)args[1]);
 		return (true);
@@ -366,11 +368,18 @@ erx_fiasco_libc_fd(long n, const long args[6], long *result)
 		/* musl's stat, lstat and fstatat come here with its struct kstat, as fstat's row takes it. */
 		*result = erx_prog_file_fstatat(fd, (const char *)args[1], (struct stat *)args[2], (int)args[3]);
 		return (true);
+	case SYS_fchownat:	/* musl's chown and lchown are fchownat from AT_FDCWD on this target */
+		*result = erx_prog_file_fchownat(fd, (const char *)args[1], (uid_t)args[2], (gid_t)args[3],
+		    (int)args[4]);
+		return (true);
+	case SYS_utimensat:
+		/* musl's futimens names no path (src/stat/futimens.c); utimes and futimesat come here too. */
+		*result = args[1] == 0 ? erx_prog_fd_futimens(fd, (const struct timespec *)args[2]) :
+		    erx_prog_file_utimensat(fd, (const char *)args[1], (const struct timespec *)args[2], (int)args[3]);
+		return (true);
 	case SYS_openat2:
 	case SYS_mknodat:
-	case SYS_fchownat:
 	case SYS_statx:		/* musl's statx falls back to fstatat on ENOSYS (src/linux/statx.c). */
-	case SYS_utimensat:
 	case SYS_execveat:
 	case SYS_name_to_handle_at:
 		*result = at_unoffered(fd, (const char *)args[1], AT_FDCWD, NULL);

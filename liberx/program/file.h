@@ -180,6 +180,34 @@ int	erx_prog_file_fchmodat(int dirfd, const char *path, mode_t mode, int flags);
 int	erx_prog_file_truncate(const char *path, off_t length);
 
 /*
+ * utimensat, {file, utimens, Path, Atime, Mtime, Link}: times[0] and times[1]
+ * the access and modification times, each a time, UTIME_NOW or UTIME_OMIT, and
+ * NULL for both now, the handler's clock giving now.  It takes
+ * AT_SYMLINK_NOFOLLOW and AT_EMPTY_PATH, EINVAL for another flag, as
+ * kern_utimensat does; AT_EMPTY_PATH with an empty path is a futimens of dirfd.
+ * erx_prog_file_times_asked answers the number of times that times sets, 0 to
+ * 2, or -EINVAL for a nanosecond out of range that is neither UTIME_NOW nor
+ * UTIME_OMIT, as FreeBSD's getutimens checks it before anything else; with
+ * both omitted utimensat sets nothing and only looks the path up, as fstatat
+ * does, since kern_utimensat runs namei before it returns.  0, or a negative
+ * errno.
+ */
+int	erx_prog_file_times_asked(const struct timespec times[2]);
+int	erx_prog_file_utimensat(int dirfd, const char *path, const struct timespec times[2], int flags);
+
+/*
+ * fchownat: no file has an owner to change (docs/design-programs.md, "Users
+ * and files"), so it changes nothing.  It answers 0 when uid and gid are each
+ * -1 or what the file's stat reports, as FreeBSD's ufs_chown lets a caller
+ * set what is already set, and EPERM otherwise; it takes AT_SYMLINK_NOFOLLOW
+ * and AT_EMPTY_PATH, EINVAL for another flag, as kern_fchownat does, and
+ * sends fstatat's request alone; erx_prog_file_fchown answers the same from
+ * the open's getattr.  0, or a negative errno.
+ */
+int	erx_prog_file_fchownat(int dirfd, const char *path, uid_t uid, gid_t gid, int flags);
+int	erx_prog_file_fchown(erx_prog_file_t *file, uid_t uid, gid_t gid);
+
+/*
  * readlinkat: {file, readlink, Base, Path}, a link's text, its last link not
  * followed, of which at most size bytes are copied into buf with no NUL, as
  * FreeBSD's kern_readlinkat copies it.  The bytes copied, or a negative errno:
@@ -217,6 +245,8 @@ void	erx_prog_file_cwd_set(const char *text, size_t len);
 int	erx_prog_file_fsync(erx_prog_file_t *file);
 int	erx_prog_file_ftruncate(erx_prog_file_t *file, off_t length);
 int	erx_prog_file_fchmod(erx_prog_file_t *file, mode_t mode);
+/* futimens of the open, {file, futimens, Open, Atime, Mtime}, its times as utimensat's. */
+int	erx_prog_file_futimens(erx_prog_file_t *file, const struct timespec times[2]);
 
 /*
  * Lets go of a file whose last reference went: {file, clunk, Open}, whose

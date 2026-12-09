@@ -884,7 +884,10 @@ principal and `nobody`, user 65534, the owner a file shows when its
 server records none. What it must not promise is that modes tell
 users apart. `chmod` changes the mode a server records, whose owner's
 triplet every tree enforces for every holder alike, as a catch on the
-file; `chown` fails with `EPERM` unless it changes nothing; and grants
+file; `chown` fails with `EPERM` unless it changes nothing, which
+`liberx` decides from the file's `stat` without a request of its own;
+`utimensat` and `futimens` set the times a server records, through a
+grant that takes a write, as `chmod` does; and grants
 alone decide which files a program reaches at all. So `access` and
 `test -w` answer from the rights of the grant the path resolves
 through, met with the owner's triplet, and predict what `open` does

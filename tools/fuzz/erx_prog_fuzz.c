@@ -452,6 +452,23 @@ read_based_path(const erx_prog_path_base_t *base, erx_profile_text_t t)
 	read_path(t);
 }
 
+/* A utimens's or a futimens's time: omit, now, or a time_t and its nanoseconds. */
+static void
+read_time_set(const erx_prog_time_set_t *t)
+{
+	switch (t->which) {
+	case ERX_PROG_TIME_SET_OMIT:
+	case ERX_PROG_TIME_SET_NOW:
+		return;
+	case ERX_PROG_TIME_SET_SET:
+		if (t->u.set.time_nsec > 999999999)
+			abort();
+		return;
+	default:
+		abort();
+	}
+}
+
 /* A read's or a write's count and data slot. */
 static void
 read_io(uint32_t count, uint8_t slot)
@@ -594,6 +611,17 @@ read_request(const erx_prog_request_t *r)
 		read_mode(r->u.file_chmod.file_mode);
 		if (r->u.file_chmod.link > ERX_PROG_LINK_NOFOLLOW)
 			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_UTIMENS:
+		read_based_path(&r->u.file_utimens.path_base, r->u.file_utimens.file_path);
+		read_time_set(&r->u.file_utimens.time_set_1);
+		read_time_set(&r->u.file_utimens.time_set_2);
+		if (r->u.file_utimens.link > ERX_PROG_LINK_NOFOLLOW)
+			abort();
+		return;
+	case ERX_PROG_REQUEST_FILE_FUTIMENS:
+		read_time_set(&r->u.file_futimens.time_set_1);
+		read_time_set(&r->u.file_futimens.time_set_2);
 		return;
 	case ERX_PROG_REQUEST_FILE_TRUNCATE:
 		read_based_path(&r->u.file_truncate.path_base, r->u.file_truncate.file_path);

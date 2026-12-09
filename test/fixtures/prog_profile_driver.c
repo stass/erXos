@@ -83,6 +83,24 @@ put_path_base(erx_etf_writer_t *w, const erx_prog_path_base_t *b)
 	put_u64(w, b->u.dir.open);
 }
 
+/* A time_set: omit, now, or {set, Seconds, Nsec}. */
+static void
+put_time_set(erx_etf_writer_t *w, const erx_prog_time_set_t *t)
+{
+	if (t->which == ERX_PROG_TIME_SET_OMIT) {
+		put_atom(w, "omit");
+		return;
+	}
+	if (t->which == ERX_PROG_TIME_SET_NOW) {
+		put_atom(w, "now");
+		return;
+	}
+	erx_etf_put_tuple(w, 3);
+	put_atom(w, "set");
+	erx_etf_put_integer(w, t->u.set.file_time.seconds);
+	put_u64(w, t->u.set.time_nsec);
+}
+
 /* A named number's protocol name, from the table of its kind word ("?" for none). */
 static void
 put_named(erx_etf_writer_t *w, const char *word, int32_t number)
@@ -733,6 +751,24 @@ put_request(uint8_t slot, const erx_prog_request_t *r, uint8_t *out,
 		put_u64(&w, r->u.file_chmod.file_mode);
 		put_link(&w, r->u.file_chmod.link);
 		break;
+	case ERX_PROG_REQUEST_FILE_UTIMENS:
+		erx_etf_put_tuple(&w, 7);
+		put_atom(&w, "file");
+		put_atom(&w, "utimens");
+		put_path_base(&w, &r->u.file_utimens.path_base);
+		put_text(&w, r->u.file_utimens.file_path);
+		put_time_set(&w, &r->u.file_utimens.time_set_1);
+		put_time_set(&w, &r->u.file_utimens.time_set_2);
+		put_link(&w, r->u.file_utimens.link);
+		break;
+	case ERX_PROG_REQUEST_FILE_FUTIMENS:
+		erx_etf_put_tuple(&w, 5);
+		put_atom(&w, "file");
+		put_atom(&w, "futimens");
+		put_u64(&w, r->u.file_futimens.open);
+		put_time_set(&w, &r->u.file_futimens.time_set_1);
+		put_time_set(&w, &r->u.file_futimens.time_set_2);
+		break;
 	case ERX_PROG_REQUEST_FILE_TRUNCATE:
 		erx_etf_put_tuple(&w, 5);
 		put_atom(&w, "file");
@@ -972,6 +1008,12 @@ put_reply(uint8_t slot, const erx_prog_reply_t *r, uint8_t *out, size_t cap,
 		break;
 	case ERX_PROG_REQUEST_FILE_FTRUNCATE:
 		put_ok_or_errno(&w, r->u.file_ftruncate.which == ERX_PROG_DONE_REPLY_OK, r->u.file_ftruncate.u.error.errnum);
+		break;
+	case ERX_PROG_REQUEST_FILE_UTIMENS:
+		put_ok_or_errno(&w, r->u.file_utimens.which == ERX_PROG_DONE_REPLY_OK, r->u.file_utimens.u.error.errnum);
+		break;
+	case ERX_PROG_REQUEST_FILE_FUTIMENS:
+		put_ok_or_errno(&w, r->u.file_futimens.which == ERX_PROG_DONE_REPLY_OK, r->u.file_futimens.u.error.errnum);
 		break;
 	case ERX_PROG_REQUEST_FILE_FCHMOD:
 		put_ok_or_errno(&w, r->u.file_fchmod.which == ERX_PROG_DONE_REPLY_OK, r->u.file_fchmod.u.error.errnum);

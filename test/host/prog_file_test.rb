@@ -39,13 +39,15 @@ class ProgFileTest < Minitest::Test
   TSAN = ['-fsanitize=thread'].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   # The driver's errors are the host's own numbers; the stand-in answers in them too.
-  E = %i[ENOENT EIO EBADF EACCES EEXIST ENOTDIR EINVAL EMFILE EFAULT ENAMETOOLONG ENOSYS EBUSY EOVERFLOW ENOTEMPTY
+  E = %i[EPERM ENOENT EIO EBADF EACCES EEXIST ENOTDIR EINVAL EMFILE EFAULT ENAMETOOLONG ENOSYS EBUSY EOVERFLOW ENOTEMPTY
          ERANGE]
       .to_h { |name| [name, -Errno.const_get(name)::Errno] }.freeze
 
   PATH_CASE = 'path calls send one request each, naming their paths as an open does'
   CHDIR_CASE = 'chdir sends its path and keeps the place the handler answered, which getcwd answers'
   SETATTR_CASE = 'access, chmod, truncate and an open\'s fsync, ftruncate and fchmod'
+  TIMES_CASE = 'utimensat and futimens send each time, now or omit, and both omitted set nothing'
+  CHOWN_CASE = 'chown and fchown succeed only when they change nothing'
   FLAGS_CASE = 'O_DIRECTORY and O_NOFOLLOW as 9P2000.L values, whatever O_CREAT, and O_NONBLOCK as nothing'
   VECTOR_CASE = 'readv and writev of a file are one request for each slot of the vector'
 
@@ -175,6 +177,43 @@ class ProgFileTest < Minitest::Test
       ['log', 'access:/f:6:follow access:/f:1:nofollow access:/f:0:follow chmod:/f:04755:follow ' \
               'chmod:/f:0644:nofollow truncate:/f:3 lcreate:/f:0x2:0600 fsync:0 ftruncate:0:7 fchmod:0:0700 ' \
               'access:/f:1:follow']
+    ],
+    TIMES_CASE => [
+      ['slots 1', 'ok'],
+      ['open cwd /f rdwr|creat 0600', '0'],
+      ['utimens cwd /f 5.7 omit 0', '0'],
+      ['utimens 9 /f now 9.0 nofollow', '0'],
+      ['utimens cwd /f null x 0', '0'],
+      ['utimens cwd /f omit omit 0', '0'],
+      ['utimens 0 % now 1.2 empty', '0'],
+      ['futimens 0 now 3.4', '0'],
+      ['futimens 0 omit omit', '0'],
+      ['futimens 9 omit omit', '0'],
+      ['log', 'lcreate:/f:0x2:0600 utimens:/f:5.7:omit:follow utimens:/f:now:9.0:nofollow ' \
+              'utimens:/f:now:now:follow stat:/f:follow futimens:0:now:1.2 futimens:0:now:3.4'],
+      ['utimens cwd /f 1.1000000000 omit 0', E[:EINVAL].to_s],
+      ['utimens cwd /f omit 1.-3 0', E[:EINVAL].to_s],
+      ['utimens cwd /f now now bad', E[:EINVAL].to_s],
+      ['utimens cwd @ now now 0', E[:EFAULT].to_s],
+      ['futimens 0 5.1000000000 omit', E[:EINVAL].to_s],
+      ['futimens 9 now now', E[:EBADF].to_s],
+      ['log', 'none']
+    ],
+    CHOWN_CASE => [
+      ['slots 1', 'ok'],
+      ['open cwd /f rdwr|creat 0600', '0'],
+      ['chown cwd /f -1 -1 0', '0'],
+      ['chown 9 /f 0 0 nofollow', '0'],
+      ['chown cwd /f 5 -1 0', E[:EPERM].to_s],
+      ['chown cwd /f -1 5 0', E[:EPERM].to_s],
+      ['chown cwd /nope 0 0 0', E[:ENOENT].to_s],
+      ['fchown 0 0 -1', '0'],
+      ['fchown 0 7 0', E[:EPERM].to_s],
+      ['log', 'lcreate:/f:0x2:0600 stat:/f:follow stat:/f:nofollow stat:/f:follow stat:/f:follow stat:/nope:follow ' \
+              'getattr:0 getattr:0'],
+      ['chown cwd /f 0 0 bad', E[:EINVAL].to_s],
+      ['fchown 9 0 0', E[:EBADF].to_s],
+      ['log', 'none']
     ],
     'access, chmod, truncate and the open calls refuse before a request' => [
       ['slots 1', 'ok'],
@@ -369,6 +408,10 @@ class ProgFileTest < Minitest::Test
     'an access mode past R_OK | W_OK | X_OK is sent' =>
       ['access, chmod, truncate and the open calls refuse before a request', FILE_C,
        ' || (amode & ~(R_OK | W_OK | X_OK)) != 0', ''],
+    'a chown to another owner succeeds' =>
+      [CHOWN_CASE, FILE_C, "\treturn (-EPERM);\n", "\treturn (0);\n"],
+    'two omitted times are sent' =>
+      [TIMES_CASE, FILE_C, "\tif (asked == 0)\n", "\tif (false)\n"],
     'a chmod is sent less the umask' =>
       [SETATTR_CASE, FILE_C, "erx_etf_put_integer(&w, mode & 07777);\n\tput_link",
        "erx_etf_put_integer(&w, mode & ~(mode_t)erx_prog_self()->umask & 07777);\n\tput_link"],

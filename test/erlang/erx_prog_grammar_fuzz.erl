@@ -22,7 +22,7 @@
 -define(REQUESTS, [kill, probe, pipe, file_lopen, file_lcreate, file_read, file_write, file_pread, file_pwrite,
                    file_getattr, file_clunk, local_seek, file_mkdir, file_unlinkat, file_renameat,
                    file_stat, file_access, file_chmod, file_truncate, file_fsync, file_ftruncate,
-                   file_fchmod, file_readlink, local_chdir, spawn, waited,
+                   file_fchmod, file_utimens, file_futimens, file_readlink, local_chdir, spawn, waited,
                    file_readdir]).
 -define(DEPTH, 3).
 -define(PATH_MAX, 4096).
@@ -126,6 +126,9 @@ requests() ->
      {file, chmod, cwd, <<"/">>, 0, follow}, {file, truncate, cwd, <<"f">>, 16#7fffffffffffffff},
      {file, truncate, {dir, 3}, <<"f">>, 0}, {file, fsync, 16#ffff}, {file, ftruncate, 0, 16#7fffffffffffffff},
      {file, fchmod, 3, 8#7777}, {file, readlink, cwd, <<"l">>},
+     {file, utimens, {dir, 3}, <<"f">>, {set, -16#8000000000000000, 999999999}, now, nofollow},
+     {file, utimens, cwd, <<"/">>, omit, {set, 16#7fffffffffffffff, 0}, follow},
+     {file, futimens, 16#ffff, now, omit}, {file, futimens, 0, {set, 0, 0}, omit},
      {file, readlink, {dir, 16#ffff}, binary:copy(<<"l">>, ?PATH_MAX)},
      {local, chdir, cwd, <<"/">>}, {local, chdir, {dir, 3}, <<"..">>},
      {spawn, <<"/bin/cat">>, spawn_start()},
@@ -156,6 +159,7 @@ replies() ->
      {file_stat, {ok, #{mode => 8#40755}}}, {file_stat, {error, enoent}}, {file_access, ok},
      {file_access, {error, eacces}}, {file_chmod, {error, erofs}}, {file_truncate, {error, eisdir}},
      {file_fsync, ok}, {file_ftruncate, {error, einval}}, {file_fchmod, ok},
+     {file_utimens, {error, erofs}}, {file_utimens, ok}, {file_futimens, {error, einval}},
      {file_readlink, {ok, <<"/a/b">>}}, {file_readlink, {error, einval}},
      {local_chdir, {ok, <<"/data">>}}, {local_chdir, {error, enotdir}},
      {spawn, {ok, 2}}, {spawn, {ok, 16#7fffffff}}, {spawn, {error, eperm}}, {spawn, {error, eagain}},

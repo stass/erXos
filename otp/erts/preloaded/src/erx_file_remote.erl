@@ -84,7 +84,7 @@
 -include("generated/erx_abi.hrl").
 
 -type grant() :: {Owner :: pid(), No :: pos_integer(), Rights :: erx_abi_enums:files_rights()}.
--export_type([grant/0, pending/0]).
+-export_type([grant/0, pending/0, time_set/0]).
 %% A record sent and not yet answered: to an owner of the caller's own domain under the
 %% record's tag, which the record as sent carries for its reply's check, or to the
 %% domain's sender under the reference the sender answers by. A record to an owner
@@ -240,7 +240,8 @@ write_file_info(Grant, {target, Names}, Info) ->
             end
     end.
 
-%% A native program's chmod or truncate of a path: Change, {mode, Mode} or {size, Size},
+%% A native program's chmod, truncate or utimens of a path: Change, {mode, Mode},
+%% {size, Size} or {times, Atime, Mtime},
 %% set on the file the walk reaches, its last link followed as Link says. The file is
 %% looked at first, so a missing name is enoent, a size on a directory eisdir, as
 %% FreeBSD's kern_truncate answers before it asks for write access, and only then is a
@@ -255,10 +256,27 @@ set_attr(Grant, {target, Names}, Link, Change) ->
         {Other, _, _} -> Other
     end.
 
--type change() :: {mode, 0..8#7777} | {size, 0..?ERX_OFF_MAX}.
+-type change() :: {mode, 0..8#7777} | {size, 0..?ERX_OFF_MAX} | {times, time_set(), time_set()}.
+%% A time utimensat or futimens sets: omitted, now, or a time_t and its nanoseconds.
+-type time_set() :: omit | now | {set, integer(), 0..999999999}.
 
 set_on(Grant, Place, {mode, Mode}) -> one(Grant, {setattr, ?TAG, Place, #{mode => Mode}});
-set_on(Grant, Place, {size, Size}) -> one(Grant, {setattr, ?TAG, Place, #{size => Size}}).
+set_on(Grant, Place, {size, Size}) -> one(Grant, {setattr, ?TAG, Place, #{size => Size}});
+set_on(Grant, Place, {times, Atime, Mtime}) ->
+    Now = os:system_time(nanosecond),
+    Asked = [{Key, Set} || {Key, Set} <- [{atime, Atime}, {mtime, Mtime}], Set =/= omit],
+    Early = [Set || {_, {set, Sec, _} = Set} <- Asked, Sec < 0],
+    if
+        Asked =:= [] -> ok;
+        Early =/= [] -> {error, einval};
+        true -> one(Grant, {setattr, ?TAG, Place, maps:from_list([{Key, set_time(Set, Now)} || {Key, Set} <- Asked])})
+    end.
+
+%% A time to set as the file protocol carries it, at or after the epoch (set_on/3 answers
+%% einval before it, as the protocol's unsigned seconds cannot carry one): now is this
+%% node's clock, as FreeBSD's getutimens takes vfs_timestamp.
+set_time(now, Now) -> {Now div 1000000000, Now rem 1000000000};
+set_time({set, Sec, Nsec}, _) -> {Sec, Nsec}.
 
 set_each(_, _, []) ->
     ok;
@@ -1094,15 +1112,16 @@ truncate(Fd) ->
                         set_on(Grant, {open, OpenNo, []}, {size, atomics:get(Cells, ?OFFSET)})
                 end).
 
-%% A native program's ftruncate or fchmod of its open: a size needs the open to write,
+%% A native program's ftruncate, fchmod or futimens of its open: a size needs the open to write,
 %% einval otherwise, as kern_ftruncate answers, sending nothing, and moves no offset; a
-%% mode is set whatever the open's access, and on a grant that takes no write is erofs.
+%% mode or times are set whatever the open's access, and on a grant that takes no write
+%% are erofs.
 -spec set_open(#file_descriptor{}, change()) -> ok | {error, posix()}.
 set_open(Fd, {size, _} = Change) ->
     emptied(Fd, fun(#{access := read}) -> {error, einval};
                    (#{grant := Grant, open := OpenNo}) -> set_on(Grant, {open, OpenNo, []}, Change)
                 end);
-set_open(Fd, {mode, _} = Change) ->
+set_open(Fd, Change) ->
     on_open(Fd, fun(#{grant := Grant, open := OpenNo}) ->
                         case writable(Grant) of
                             true -> set_on(Grant, {open, OpenNo, []}, Change);

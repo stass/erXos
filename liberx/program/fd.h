@@ -207,6 +207,15 @@ int	erx_prog_fd_ftruncate(int fd, off_t length);
 int	erx_prog_fd_fchmod(int fd, mode_t mode);
 
 /*
+ * futimens and fchown of slot fd's object, as fchmod: a file's open answers
+ * them (erx_prog_file_futimens, erx_prog_file_fchown), a pipe EINVAL, as FreeBSD's pipe answers both, and any other
+ * object ENOSYS.  futimens checks its times first and, with both omitted,
+ * answers 0 without looking at fd, as kern_futimens does.
+ */
+int	erx_prog_fd_futimens(int fd, const struct timespec times[2]);
+int	erx_prog_fd_fchown(int fd, uid_t uid, gid_t gid);
+
+/*
  * lseek of slot fd: null's new offset, which only an lseek moves, as
  * FreeBSD's /dev/null keeps one (erx_prog_seek_plan, with no contents to
  * end at), a file's, which its description moves (erx_prog_file_seek),

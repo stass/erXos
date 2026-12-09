@@ -24,7 +24,11 @@
  * 31 to 34 check chdir and getcwd as kern_chdir and kern___getcwd answer
  * them: getcwd answers the directory chdir reached, a relative path then
  * resolves from it, ".." leads back, a file is ENOTDIR, a missing name
- * ENOENT and a buffer too short ERANGE.  It
+ * ENOENT and a buffer too short ERANGE.  Steps 35 to 37 check utimensat,
+ * utimes and futimens as kern_utimensat answers them, setting each time
+ * named and leaving an omitted one, and chown, lchown and fchown, which
+ * succeed only when they change nothing and answer EPERM otherwise
+ * (docs/design-programs.md, "Users and files").  It
  * removes all it made and ends with 0, or with the number of the first step
  * that does not agree.
  */
@@ -34,6 +38,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 static int failed_with(int, int);
@@ -42,6 +47,7 @@ static int dot_of(char *, size_t, const char *);
 static int mode_is(const struct stat *, mode_t);
 static int attribute_steps(const char *, const char *, const char *);
 static int cwd_steps(const char *, const char *, const char *);
+static int times_owner_steps(const char *, const char *);
 int main(int, char **);
 
 /* Each path below the directory argv[1] names, by its name's index. */
@@ -151,6 +157,34 @@ cwd_steps(const char *top, const char *file, const char *missing)
 	return (0);
 }
 
+/*
+ * Steps 35 to 37 from file and missing, a name that does not exist: 0 when
+ * each agrees, or the number of the first that does not.
+ */
+static int
+times_owner_steps(const char *file, const char *missing)
+{
+	const struct timespec set[2] = { { .tv_sec = 1000, .tv_nsec = 5 }, { .tv_nsec = UTIME_OMIT } };
+	const struct timeval tv[2] = { { .tv_sec = 3000 }, { .tv_sec = 4000 } };
+	struct stat st, was;
+	int fd;
+
+	if (stat(file, &was) != 0 || utimensat(AT_FDCWD, file, set, 0) != 0 || stat(file, &st) != 0 ||
+	    st.st_atim.tv_sec != 1000 || st.st_mtim.tv_sec != was.st_mtim.tv_sec ||
+	    !failed_with(utimensat(AT_FDCWD, missing, NULL, 0), ENOENT))
+		return (35);
+	if (utimes(file, tv) != 0 || (fd = open(file, O_RDONLY)) == -1 || futimens(fd, set) != 0 ||
+	    fstat(fd, &st) != 0 || st.st_atim.tv_sec != 1000 || st.st_mtim.tv_sec != 4000 || close(fd) != 0)
+		return (36);
+	if (chown(file, st.st_uid, st.st_gid) != 0 || lchown(file, (uid_t)-1, (gid_t)-1) != 0 ||
+	    !failed_with(chown(file, st.st_uid + 1, (gid_t)-1), EPERM) ||
+	    (fd = open(file, O_RDONLY)) == -1 || fchown(fd, (uid_t)-1, st.st_gid) != 0 ||
+	    !failed_with(fchown(fd, (uid_t)-1, st.st_gid + 1), EPERM) || close(fd) != 0 ||
+	    !failed_with(chown(missing, (uid_t)-1, (gid_t)-1), ENOENT))
+		return (37);
+	return (0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -185,6 +219,8 @@ main(int argc, char **argv)
 	if ((step = attribute_steps(paths[FILE_G], paths[DIR_E], paths[FILE_F])) != 0)
 		return (step);
 	if ((step = cwd_steps(paths[TOP], paths[FILE_G], paths[FILE_F])) != 0)
+		return (step);
+	if ((step = times_owner_steps(paths[FILE_G], paths[FILE_F])) != 0)
 		return (step);
 	if (!failed_with(rename(paths[DIR_E], paths[DIR_FULL]), ENOTEMPTY))
 		return (22);

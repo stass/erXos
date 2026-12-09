@@ -269,7 +269,7 @@ pipe_mutations() ->
 %% The busy slots of the replies: slot 3 holds a kill, slot 5 a probe, slot 6 an
 %% lopen, slot 7 a read, slot 8 a clunk, slot 9 a pipe, slot 10 a seek, slot 11 a
 %% pread, slot 12 a getattr, slot 13 a mkdir, slot 14 a stat, slot 0 an access,
-%% slot 1 a truncate, slot 2 an fsync and slot 15 an fchmod.
+%% slot 1 a truncate, slot 2 an fsync and slot 15 an fchmod; slot 4 is idle.
 -define(BUSY, #{3 => kill, 5 => probe, 6 => file_lopen, 7 => file_read, 8 => file_clunk, 9 => pipe,
                 10 => local_seek, 11 => file_pread, 12 => file_getattr, 13 => file_mkdir,
                 14 => file_stat, 0 => file_access, 1 => file_truncate, 2 => file_fsync,
@@ -351,6 +351,11 @@ request_valid() ->
      request(fsync_open, 14, {file, fsync, 16#ffff}),
      request(ftruncate_max, 14, {file, ftruncate, 0, ?OFF_MAX}),
      request(fchmod_max, 15, {file, fchmod, 3, 8#7777}),
+     request(utimens_set, 12, {file, utimens, {dir, 3}, <<"f">>, {set, ?OFF_MIN, 999999999}, now, nofollow}),
+     request(utimens_omit, 12, {file, utimens, cwd, <<"f">>, omit, {set, ?OFF_MAX, 0}, follow}),
+     request(futimens_now, 15, {file, futimens, 16#ffff, now, omit}),
+     {futimens_erofs, {frame, reply, #{4 => file_futimens},
+                       element(2, erx_prog_grammar:build_reply(file_futimens, 4, {error, erofs}))}, "accept"},
      reply(access_ok, file_access, 0, ok),
      reply(access_eacces, file_access, 0, {error, eacces}),
      reply(truncate_eisdir, file_truncate, 1, {error, eisdir}),
@@ -534,6 +539,8 @@ request_mutations() ->
      {truncate_negative, {frame, request, {erx_prog, 1, 0, {file, truncate, cwd, <<"f">>, -1}}}, "range file_offset"},
      {ftruncate_past, {frame, request, {erx_prog, 1, 0, {file, ftruncate, 0, 1 bsl 63}}}, "range file_offset"},
      {fchmod_mode_past, {frame, request, {erx_prog, 1, 0, {file, fchmod, 0, 8#10000}}}, "range file_mode"},
+     {utimens_nsec_past, {frame, request, {erx_prog, 1, 0, {file, utimens, cwd, <<"f">>, {set, 0, 1000000000}, omit, follow}}}, "range time_nsec"},
+     {futimens_no_case, {frame, request, {erx_prog, 1, 0, {file, futimens, 0, never, omit}}}, "no_case time_set"},
      {fsync_open_past, {frame, request, {erx_prog, 1, 0, {file, fsync, 16#10000}}}, "range open"},
      {access_reply_count, {frame, reply, ?BUSY, {erx_prog, 1, 0, {ok, 1}}}, "no_case done_reply"},
      {lopen_reply_no_case, {frame, reply, ?BUSY, {erx_prog, 1, 6, ok}}, "no_case open_reply"},

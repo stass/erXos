@@ -660,6 +660,22 @@ put_link(erx_etf_writer_t *w, int flags)
 	erx_etf_put_atom(w, nofollow ? "nofollow" : "follow", nofollow ? 8 : 6);
 }
 
+/*
+ * Whether an *at call with AT_EMPTY_PATH and an empty path names its open
+ * dirfd itself, as FreeBSD's namei takes it; for AT_FDCWD it names ".", which
+ * *path becomes.
+ */
+static bool
+names_dirfd(int dirfd, const char **path, int flags)
+{
+	if ((flags & AT_EMPTY_PATH) == 0 || *path == NULL || (*path)[0] != '\0')
+		return (false);
+	if (dirfd != AT_FDCWD)
+		return (true);
+	*path = ".";
+	return (false);
+}
+
 /* A path call's answer: 0, or its negative errno. */
 static int
 done(const erx_prog_done_reply_t *answer)
@@ -757,11 +773,8 @@ erx_prog_file_fstatat(int dirfd, const char *path, struct stat *st, int flags)
 
 	if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH | AT_NO_AUTOMOUNT)) != 0)
 		return (-EINVAL);
-	if ((flags & AT_EMPTY_PATH) != 0 && path != NULL && path[0] == '\0') {
-		if (dirfd != AT_FDCWD)
-			return (erx_prog_fd_fstat(dirfd, st));
-		path = ".";
-	}
+	if (names_dirfd(dirfd, &path, flags))
+		return (erx_prog_fd_fstat(dirfd, st));
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
 	value_start(&w, value, 5, "file", "stat");
@@ -770,6 +783,39 @@ erx_prog_file_fstatat(int dirfd, const char *path, struct stat *st, int flags)
 	if ((status = path_request(ERX_PROG_REQUEST_FILE_STAT, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (stat_of(&reply.u.file_stat, st));
+}
+
+/* chown's rule: 0 when uid and gid are each -1 or what st shows, else -EPERM. */
+static int
+owner_unchanged(const struct stat *st, uid_t uid, gid_t gid)
+{
+	if ((uid == (uid_t)-1 || uid == st->st_uid) && (gid == (gid_t)-1 || gid == st->st_gid))
+		return (0);
+	return (-EPERM);
+}
+
+int
+erx_prog_file_fchownat(int dirfd, const char *path, uid_t uid, gid_t gid, int flags)
+{
+	struct stat st;
+	int status;
+
+	if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH)) != 0)
+		return (-EINVAL);
+	if ((status = erx_prog_file_fstatat(dirfd, path, &st, flags)) != 0)
+		return (status);
+	return (owner_unchanged(&st, uid, gid));
+}
+
+int
+erx_prog_file_fchown(erx_prog_file_t *file, uid_t uid, gid_t gid)
+{
+	struct stat st;
+	int status;
+
+	if ((status = erx_prog_file_getattr(file, &st)) != 0)
+		return (status);
+	return (owner_unchanged(&st, uid, gid));
 }
 
 int
@@ -814,6 +860,69 @@ erx_prog_file_fchmodat(int dirfd, const char *path, mode_t mode, int flags)
 	if ((status = path_request(ERX_PROG_REQUEST_FILE_CHMOD, &w, value, &reply, &p)) != 0)
 		return (status);
 	return (done(&reply.u.file_chmod));
+}
+
+int
+erx_prog_file_times_asked(const struct timespec times[2])
+{
+	int asked = 0;
+
+	if (times == NULL)
+		return (2);
+	for (int i = 0; i < 2; i++) {
+		if (times[i].tv_nsec == UTIME_OMIT)
+			continue;
+		if (times[i].tv_nsec != UTIME_NOW && (times[i].tv_nsec < 0 || times[i].tv_nsec > 999999999))
+			return (-EINVAL);
+		asked++;
+	}
+	return (asked);
+}
+
+/* Puts times[i] as a time_set: omit, now, or {set, Seconds, Nsec}; NULL times are both now. */
+static void
+put_time(erx_etf_writer_t *w, const struct timespec *times, int i)
+{
+	if (times == NULL || times[i].tv_nsec == UTIME_NOW) {
+		erx_etf_put_atom(w, "now", 3);
+	} else if (times[i].tv_nsec == UTIME_OMIT) {
+		erx_etf_put_atom(w, "omit", 4);
+	} else {
+		erx_etf_put_tuple(w, 3);
+		erx_etf_put_atom(w, "set", 3);
+		erx_etf_put_integer(w, (int64_t)times[i].tv_sec);
+		erx_etf_put_integer(w, times[i].tv_nsec);
+	}
+}
+
+int
+erx_prog_file_utimensat(int dirfd, const char *path, const struct timespec times[2], int flags)
+{
+	uint8_t value[VALUE_MAX];
+	erx_prog_reply_t reply;
+	erx_etf_writer_t w;
+	struct stat st;
+	path_arg_t p;
+	int asked, status;
+
+	if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH)) != 0)
+		return (-EINVAL);
+	if ((asked = erx_prog_file_times_asked(times)) < 0)
+		return (asked);
+	if (asked == 0)
+		return (erx_prog_file_fstatat(dirfd, path, &st, flags));
+	if (names_dirfd(dirfd, &path, flags))
+		return (erx_prog_fd_futimens(dirfd, times));
+	if ((status = path_take(dirfd, path, &p)) != 0)
+		return (status);
+	value_start(&w, value, 7, "file", "utimens");
+	put_path(&w, &p);
+	put_time(&w, times, 0);
+	put_time(&w, times, 1);
+	put_link(&w, flags);
+	if ((status = path_request(ERX_PROG_REQUEST_FILE_UTIMENS, &w, value, &reply, &p)) != 0)
+		return (status);
+	return (done(&reply.u.file_utimens));
 }
 
 int
@@ -1004,6 +1113,23 @@ erx_prog_file_fchmod(erx_prog_file_t *file, mode_t mode)
 	if ((status = request(ERX_PROG_REQUEST_FILE_FCHMOD, &w, value, &reply)) != 0)
 		return (status);
 	return (done(&reply.u.file_fchmod));
+}
+
+int
+erx_prog_file_futimens(erx_prog_file_t *file, const struct timespec times[2])
+{
+	uint8_t value[VALUE_MAX];
+	erx_prog_reply_t reply;
+	erx_etf_writer_t w;
+	int status;
+
+	value_start(&w, value, 5, "file", "futimens");
+	erx_etf_put_integer(&w, file->open);
+	put_time(&w, times, 0);
+	put_time(&w, times, 1);
+	if ((status = request(ERX_PROG_REQUEST_FILE_FUTIMENS, &w, value, &reply)) != 0)
+		return (status);
+	return (done(&reply.u.file_futimens));
 }
 
 void

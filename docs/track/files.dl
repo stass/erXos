@@ -58,3 +58,16 @@ item(id: :open_reached_kind_three_spellings, title: "what an open reached is spe
     """).
   see(target: "docs/style.md#readability-standard").
 }
+
+item(id: :prog_setattr_empty_root_eio, title: "programs, chmod, truncate and utimens of the empty root or the top answer EIO", severity: :low) {
+  body(text: """
+    `prim_file:erx_set_at/5` gives neither an `empty_root` nor a `top` action, so a program's
+    `chmod`, `truncate` or `utimensat` of a directory of the empty root, or of the namespace's
+    top, falls to `erx_run_at`'s default and answers `EIO`, where a futimens through an open of
+    the same directory answers `EROFS` (`erx_file_description:empty_root/2`). FreeBSD answers a
+    directory's truncate `EISDIR` and the rest `EROFS` on a read-only mount: give both actions
+    `erx_unwritten`'s answer for a directory, with a case in `erx_prog_path_calls_tests`.
+    """).
+  see(target: "docs/design-programs.md#descriptors-and-files").
+  tag(name: :bug).
+}

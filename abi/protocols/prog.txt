@@ -37,7 +37,7 @@
 #   the handler maps (p9_o_* of protocols/9p.txt); a file mode is 0 to
 #   8#7777.
 # * A path request (an open, mkdir, unlinkat, renameat, getattr of a path,
-#   access, chmod, truncate, readlink, chdir) names each of its paths
+#   access, chmod, truncate, utimens, readlink, chdir) names each of its paths
 #   after where the path starts, a path_base: cwd, the program's working
 #   directory, or {dir, Open}, a directory open of the program's table,
 #   openat's dirfd. The handler resolves a relative path from that
@@ -53,7 +53,12 @@
 #   getattr of a path, follows its last link, or with nofollow does not,
 #   as stat and lstat differ, and so do access and chmod. access's mode is
 #   R_OK, W_OK and X_OK, 4, 2 and 1, or 0 for F_OK; truncate's size is an
-#   offset, as ftruncate's is.
+#   offset, as ftruncate's is. utimens and futimens name the access and
+#   modification times, each a time_set: omit leaves it, now is the
+#   handler's clock, and {set, Seconds, Nsec} a time_t and its nanoseconds,
+#   which the handler answers einval before the epoch, since a file's
+#   server keeps unsigned seconds (docs/design-programs.md, "Users and
+#   files").
 # * A read or a write names a data area slot, 0 to prog_data_slots_max - 1,
 #   which the handler checks against the program's own slots, and a count of
 #   1 to prog_data_slot_bytes, one slot's bytes (liberx answers a count of 0
@@ -344,6 +349,10 @@ protocol erx_prog
   union link
     case follow
     case nofollow
+  union time_set
+    case omit
+    case now
+    case set file_time time_nsec
   union whence
     case bof
     case cur
@@ -450,16 +459,21 @@ protocol erx_prog
     reply done_reply
     case file =truncate path_base file_path file_offset
     reply done_reply
+    # utimensat: 9P2000.L's setattr of a path's atime and mtime.
+    case file =utimens path_base file_path time_set time_set link
+    reply done_reply
     # readlink of a path, its last link not followed: the link's text.
     case file =readlink path_base file_path
     reply readlink_reply
     # 9P2000.L's fsync and setattr of the program's open, as fsync,
-    # ftruncate and fchmod.
+    # ftruncate, fchmod and futimens.
     case file =fsync open
     reply done_reply
     case file =ftruncate open file_offset
     reply done_reply
     case file =fchmod open file_mode
+    reply done_reply
+    case file =futimens open time_set time_set
     reply done_reply
     # An operation the session answers from its own tables: lseek on the
     # open's description (docs/design-programs.md, "The program protocol").

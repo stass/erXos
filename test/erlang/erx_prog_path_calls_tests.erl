@@ -371,6 +371,27 @@ chmod_answers_as_freebsd_test() ->
                         ?assertEqual(8#600, Unchanged band 8#7777)
                 end).
 
+%% utimensat(2) sets each time it names and leaves an omitted one, as kern_utimensat
+%% does, now being the handler's clock; through an entry that takes no write it is
+%% erofs, as on a read-only mount, and a time before the epoch, which the file protocol
+%% cannot carry, einval. Both omitted set nothing, yet a missing file is still enoent.
+utimens_answers_as_freebsd_test() ->
+    with_tables(fun(T) ->
+                        ?assertEqual(ok, at({utimens, <<"/data/f">>, {set, 1000, 5}, {set, 2000, 0}, follow}, T)),
+                        ?assertMatch({ok, #file_info{atime = 1000, mtime = 2000}}, at({stat, <<"/data/f">>, follow}, T)),
+                        Before = os:system_time(second),
+                        ?assertEqual(ok, at({utimens, <<"/data/f">>, omit, now, follow}, T)),
+                        {ok, #file_info{atime = 1000, mtime = Now}} = at({stat, <<"/data/f">>, follow}, T),
+                        ?assert(Now >= Before),
+                        ?assertEqual(ok, at({utimens, <<"/data/f">>, omit, omit, follow}, T)),
+                        ?assertEqual({error, einval}, at({utimens, <<"/data/f">>, {set, -1, 0}, omit, follow}, T)),
+                        ?assertEqual({error, erofs}, at({utimens, <<"/ro/f">>, now, now, follow}, T)),
+                        ?assertEqual({error, erofs}, at({utimens, <<"/bin/f">>, now, omit, follow}, T)),
+                        ?assertEqual({error, enoent}, at({utimens, <<"/data/nope">>, now, now, follow}, T)),
+                        ?assertEqual({error, enoent}, at({utimens, <<"/data/nope">>, omit, omit, follow}, T)),
+                        ?assertMatch({ok, #file_info{atime = 1000}}, at({stat, <<"/data/f">>, follow}, T))
+                end).
+
 %% truncate(2) sets the size, as kern_truncate does: a directory is eisdir before
 %% the entry's rights are asked, and a read-only entry erofs.
 truncate_answers_as_freebsd_test() ->
@@ -401,11 +422,15 @@ open_calls_answer_as_freebsd_test() ->
                         {ok, R, _, _} = ?PRIM:erx_open_at(<<"/data/f">>, 0, none, T, []),
                         ?assertEqual({error, einval}, ?PRIM:erx_open_call(R, {ftruncate, 0})),
                         ?assertEqual(ok, ?PRIM:erx_open_call(R, {fchmod, 8#640})),
+                        ?assertEqual(ok, ?PRIM:erx_open_call(R, {futimens, {set, 7, 0}, {set, 9, 1}})),
+                        ?assertEqual({error, einval}, ?PRIM:erx_open_call(R, {futimens, omit, {set, -1, 0}})),
+                        ?assertMatch({ok, #file_info{atime = 7, mtime = 9}}, at({stat, <<"/data/f">>, follow}, T)),
                         ok = file:close(R),
                         {ok, #file_info{mode = Mode}} = at({stat, <<"/data/f">>, follow}, T),
                         ?assertEqual(8#640, Mode band 8#7777),
                         {ok, Ro, _, _} = ?PRIM:erx_open_at(<<"/ro/f">>, 0, none, T, []),
                         ?assertEqual({error, erofs}, ?PRIM:erx_open_call(Ro, {fchmod, 8#777})),
+                        ?assertEqual({error, erofs}, ?PRIM:erx_open_call(Ro, {futimens, now, omit})),
                         ?assertEqual(ok, ?PRIM:erx_open_call(Ro, fsync)),
                         ok = file:close(Ro)
                 end).

@@ -811,8 +811,9 @@ erx_release_dirent(Names, Name) ->
 %% name's eisdir, "/", stays. rmdir's and renameat's enotempty stays, and stat answers a
 %% #file_info{} with posix times, its last link followed or not. access answers from
 %% the file's entry and its mode (erx_access/3); chmod, its mode already within
-%% ALLPERMS (liberx masks it as setfmode does, and the grammar bounds it), and truncate
-%% set an attribute (erx_set_at/5). chdir resolves as set_cwd/1 does and answers
+%% ALLPERMS (liberx masks it as setfmode does, and the grammar bounds it), truncate and
+%% utimens set an attribute (erx_set_at/5); a utimens that omits both times sets
+%% nothing but still looks the file up, as kern_utimensat runs namei first. chdir resolves as set_cwd/1 does and answers
 %% {cwd, Text}, the place it reached, as erx_cwd/1 gives it. readlink answers a link's
 %% text, its last link not followed, and einval for anything else, as
 %% kern_readlinkat does. renameat resolves its destination from its own place, ToCwd.
@@ -846,6 +847,13 @@ erx_call_at({access, Path, Amode, Link}, Table, Cwd) ->
         {Action, #file_info{} = Info} -> erx_access(Amode, erx_rights(Action), Info);
         {_, {error, _} = Error} -> Error
     end;
+erx_call_at({utimens, Path, omit, omit, Link}, Table, Cwd) ->
+    case erx_call_at({stat, Path, Link}, Table, Cwd) of
+        {ok, _} -> ok;
+        {error, _} = Error -> Error
+    end;
+erx_call_at({utimens, Path, Atime, Mtime, Link}, Table, Cwd) ->
+    erx_set_at(Path, Link, {times, Atime, Mtime}, Table, Cwd);
 erx_call_at({chmod, Path, Mode, Link}, Table, Cwd) ->
     erx_set_at(Path, Link, {mode, Mode}, Table, Cwd);
 erx_call_at({chdir, Path}, Table, Cwd) ->
@@ -894,7 +902,8 @@ erx_access(Amode, Rights, #file_info{type = Type, mode = Mode}) ->
 erx_rights({target, #{rights := Rights}, _, _}) -> Rights;
 erx_rights(_Action) -> ro.
 
-%% A chmod's or a truncate's Change, {mode, Mode} or {size, Size}, at Path: on a grant a
+%% A chmod's, a truncate's or a utimens's Change, {mode, Mode}, {size, Size} or
+%% {times, Atime, Mtime}, at Path: on a grant a
 %% setattr (erx_file_remote:set_attr/4). The release and an EROFS image take no write,
 %% so there, once the file is found, a size on a directory is eisdir, as kern_truncate
 %% answers before it asks for write access, and anything else erofs.
@@ -912,9 +921,10 @@ erx_unwritten(#file_info{}, _Change) -> {error, erofs};
 erx_unwritten({error, _} = Error, _Change) -> Error.
 
 %% erXos: a native program's call on its open (design-programs.md, Descriptors and
-%% files): fsync, ftruncate to a size or fchmod to a mode. Only a grant's file is ever
+%% files): fsync, ftruncate to a size, fchmod to a mode or futimens to times. Only a
+%% grant's file is ever
 %% open to write; the release's and an image's are opened to read, so there a size is
-%% einval, as kern_ftruncate answers an open that does not write, a mode erofs, as on a
+%% einval, as kern_ftruncate answers an open that does not write, a mode or times erofs, as on a
 %% read-only mount, and an fsync has nothing to write.
 erx_open_call(#file_descriptor{module = erx_file_remote} = Fd, fsync) ->
     erx_file_remote:sync(Fd);
@@ -922,9 +932,12 @@ erx_open_call(#file_descriptor{module = erx_file_remote} = Fd, {ftruncate, Size}
     erx_file_remote:set_open(Fd, {size, Size});
 erx_open_call(#file_descriptor{module = erx_file_remote} = Fd, {fchmod, Mode}) ->
     erx_file_remote:set_open(Fd, {mode, Mode});
+erx_open_call(#file_descriptor{module = erx_file_remote} = Fd, {futimens, Atime, Mtime}) ->
+    erx_file_remote:set_open(Fd, {times, Atime, Mtime});
 erx_open_call(#file_descriptor{}, fsync) -> ok;
 erx_open_call(#file_descriptor{}, {ftruncate, _}) -> {error, einval};
-erx_open_call(#file_descriptor{}, {fchmod, _}) -> {error, erofs}.
+erx_open_call(#file_descriptor{}, {fchmod, _}) -> {error, erofs};
+erx_open_call(#file_descriptor{}, {futimens, _, _}) -> {error, erofs}.
 
 %% An operation's answer at Path, resolved over Table from Cwd with Flags.
 erx_at(Path, Op, Flags, Ops, Table, Cwd) ->

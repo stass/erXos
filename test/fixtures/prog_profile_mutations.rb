@@ -89,6 +89,8 @@ module ProgProfileMutations
     ['request', t(:file, :access, :cwd, 'd', 6, :follow)], ['request', t(:file, :chmod, :cwd, 'd', 0o644, :nofollow)],
     ['request', t(:file, :truncate, :cwd, 'd', 3)], ['request', t(:file, :fsync, 0)],
     ['request', t(:file, :ftruncate, 0, 7)], ['request', t(:file, :fchmod, 0, 0o600)],
+    ['request', t(:file, :utimens, t(:dir, 7), 'f', t(:set, -(2**63), 999_999_999), :now, :nofollow)],
+    ['request', t(:file, :futimens, 0, :omit, t(:set, (2**63) - 1, 0))],
     ['request', t(:file, :renameat, t(:dir, 7), 'a', :cwd, 'b')], ['request', t(:file, :stat, :cwd, 'l', :nofollow)],
     ['reply', :ok, '3:file_mkdir'], ['reply', t(:error, :enotempty), '3:file_unlinkat'],
     ['reply', t(:ok, { mode: 0o40755 }), '3:file_stat'],

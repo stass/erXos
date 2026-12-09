@@ -603,7 +603,7 @@ starter's, with rights no wider
 directory descriptor the program inherits or is passed is no way
 around the table: a path from it resolves over the receiver's own
 table, not the table it was opened through, so handing a program a
-descriptor never widens what it reaches
+descriptor never widens what it reaches by path
 ([design-file-requests.md](../design-file-requests.md)). Every
 session also runs a file server of its own, its export
 (`erx_session_export`), with a fixed tree of `/bin`, `/dev` and

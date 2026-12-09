@@ -771,16 +771,25 @@ erx_prog_fd_fstat(int fd, struct stat *st)
 	return (result);
 }
 
-/* The calls of fd_call, each answered by a file's open. */
+/* The calls of fd_call, each answered by a file's open, and the argument each takes. */
 typedef enum fd_call {
 	FD_FSYNC,
 	FD_FTRUNCATE,
-	FD_FCHMOD
+	FD_FCHMOD,
+	FD_FUTIMENS,
+	FD_FCHOWN
 } fd_call_t;
 
-/* An fsync, ftruncate or fchmod of slot fd, arg the length or the mode, as fd.h says. */
+typedef struct fd_arg {
+	int64_t			 n;		/* ftruncate's length, fchmod's mode */
+	const struct timespec	*times;	/* futimens's */
+	uid_t			 uid;		/* fchown's */
+	gid_t			 gid;
+} fd_arg_t;
+
+/* An fsync, ftruncate, fchmod, futimens or fchown of slot fd, with arg, as fd.h says. */
 static int
-fd_call(int fd, fd_call_t call, int64_t arg)
+fd_call(int fd, fd_call_t call, const fd_arg_t *arg)
 {
 	erx_prog_obj_t *obj;
 	int result = -ENOSYS;
@@ -803,10 +812,16 @@ fd_call(int fd, fd_call_t call, int64_t arg)
 			result = erx_prog_file_fsync(erx_prog_file_of(obj));
 			break;
 		case FD_FTRUNCATE:
-			result = erx_prog_file_ftruncate(erx_prog_file_of(obj), (off_t)arg);
+			result = erx_prog_file_ftruncate(erx_prog_file_of(obj), (off_t)arg->n);
 			break;
 		case FD_FCHMOD:
-			result = erx_prog_file_fchmod(erx_prog_file_of(obj), (mode_t)arg);
+			result = erx_prog_file_fchmod(erx_prog_file_of(obj), (mode_t)arg->n);
+			break;
+		case FD_FUTIMENS:
+			result = erx_prog_file_futimens(erx_prog_file_of(obj), arg->times);
+			break;
+		case FD_FCHOWN:
+			result = erx_prog_file_fchown(erx_prog_file_of(obj), arg->uid, arg->gid);
 			break;
 		}
 		break;
@@ -818,7 +833,7 @@ fd_call(int fd, fd_call_t call, int64_t arg)
 int
 erx_prog_fd_fsync(int fd)
 {
-	return (fd_call(fd, FD_FSYNC, 0));
+	return (fd_call(fd, FD_FSYNC, &(fd_arg_t){ 0 }));
 }
 
 int
@@ -826,13 +841,29 @@ erx_prog_fd_ftruncate(int fd, off_t length)
 {
 	if (length < 0)
 		return (-EINVAL);
-	return (fd_call(fd, FD_FTRUNCATE, (int64_t)length));
+	return (fd_call(fd, FD_FTRUNCATE, &(fd_arg_t){ .n = (int64_t)length }));
 }
 
 int
 erx_prog_fd_fchmod(int fd, mode_t mode)
 {
-	return (fd_call(fd, FD_FCHMOD, (int64_t)mode));
+	return (fd_call(fd, FD_FCHMOD, &(fd_arg_t){ .n = (int64_t)mode }));
+}
+
+int
+erx_prog_fd_futimens(int fd, const struct timespec times[2])
+{
+	const int asked = erx_prog_file_times_asked(times);
+
+	if (asked <= 0)
+		return (asked);
+	return (fd_call(fd, FD_FUTIMENS, &(fd_arg_t){ .times = times }));
+}
+
+int
+erx_prog_fd_fchown(int fd, uid_t uid, gid_t gid)
+{
+	return (fd_call(fd, FD_FCHOWN, &(fd_arg_t){ .uid = uid, .gid = gid }));
 }
 
 off_t

@@ -658,7 +658,8 @@ unknown_open_is_ebadf_test_() ->
                    erx_prog_handler_core:step(opened(running(), 7, desc), ?ASK(3, Request)))
      || Request <- [{file, read, 1, 4, 0}, {file, write, 1, 4, 0}, {file, clunk, 1},
                     {file, pread, 1, 0, 4, 0}, {file, pwrite, 1, 0, 4, 0}, {local, seek, 1, 0, bof},
-                    {file, getattr, 1}, {file, fsync, 1}, {file, ftruncate, 1, 0}, {file, fchmod, 1, 8#644}]].
+                    {file, getattr, 1}, {file, fsync, 1}, {file, ftruncate, 1, 0}, {file, fchmod, 1, 8#644},
+                    {file, futimens, 1, now, now}]].
 
 %% A pread goes to the description at its own offset, and its bytes are copied as a
 %% read's are, never more than it asked for.
@@ -724,7 +725,11 @@ path_calls_are_relayed_then_answered_test_() ->
     {Access, AccessSent} = Ask({file, access, cwd, <<"f">>, 6, follow}),
     {Chmod, ChmodSent} = Ask({file, chmod, cwd, <<"l">>, 8#4755, nofollow}),
     {Truncate, TruncateSent} = Ask({file, truncate, cwd, <<"/data/f">>, 1 bsl 40}),
-    [?_assertEqual(Relayed({mkdir, <<"d">>, 8#755}), MkdirSent),
+    {Utimens, UtimensSent} = Ask({file, utimens, cwd, <<"f">>, now, {set, 7, 1}, nofollow}),
+    [?_assertEqual(Relayed({utimens, <<"f">>, now, {set, 7, 1}, nofollow}), UtimensSent),
+     ?_assertEqual({error, erofs}, Done(Utimens, {error, erofs})),
+     ?_assertEqual(ok, Done(Utimens, ok)),
+     ?_assertEqual(Relayed({mkdir, <<"d">>, 8#755}), MkdirSent),
      ?_assertEqual(Relayed({access, <<"f">>, 6, follow}), AccessSent),
      ?_assertEqual(Relayed({chmod, <<"l">>, 8#4755, nofollow}), ChmodSent),
      ?_assertEqual(Relayed({truncate, <<"/data/f">>, 1 bsl 40}), TruncateSent),
@@ -775,7 +780,10 @@ open_calls_are_relayed_to_the_description_test_() ->
     {Fsync, FsyncSent} = Ask({file, fsync, 0}),
     {Ftruncate, FtruncateSent} = Ask({file, ftruncate, 0, 4096}),
     {Fchmod, FchmodSent} = Ask({file, fchmod, 0, 8#600}),
-    [?_assertEqual([{open_call, desc, 3, fsync}], FsyncSent),
+    {Futimens, FutimensSent} = Ask({file, futimens, 0, omit, now}),
+    [?_assertEqual([{open_call, desc, 3, {futimens, omit, now}}], FutimensSent),
+     ?_assertEqual({error, erofs}, Done(Futimens, {error, erofs})),
+     ?_assertEqual([{open_call, desc, 3, fsync}], FsyncSent),
      ?_assertEqual([{open_call, desc, 3, {ftruncate, 4096}}], FtruncateSent),
      ?_assertEqual([{open_call, desc, 3, {fchmod, 8#600}}], FchmodSent),
      ?_assertEqual(ok, Done(Fsync, ok)),

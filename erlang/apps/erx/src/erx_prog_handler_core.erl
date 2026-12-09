@@ -145,8 +145,8 @@ pending included, is `emfile`; otherwise it is resolved and opened over
 the narrowed namespace alone, and its answer is a new open. An `lcreate`
 with `O_DIRECTORY` creates nothing: it is resolved as an `lopen`, as
 FreeBSD's `vn_open_cred` looks up `O_CREAT | O_DIRECTORY`.
-A `read`, `pread`, `write`, `pwrite`, `seek`, `getattr`, `fsync`, `ftruncate`, `fchmod`
-or `clunk` of an open not in
+A `read`, `pread`, `write`, `pwrite`, `seek`, `getattr`, `fsync`, `ftruncate`, `fchmod`,
+`futimens` or `clunk` of an open not in
 the table is `ebadf`, and a data slot past the program's slots is `einval`.
 A `readdir` is a read of the directory's listing at the description's
 position (erx_prog_listing), its packed entries copied as a read's bytes; a
@@ -159,9 +159,9 @@ bytes are copied into the slot, and the copy's answer is the reply's. A `getattr
 reply holds the attributes the file's server gave and no other (stat/1),
 and is `eoverflow` when one lies past what the protocol carries. A `clunk` takes the open
 out of the table at once, and its description closes after the requests
-it holds. An `fsync`, an `ftruncate` or an `fchmod` is relayed to the open's
+it holds. An `fsync`, an `ftruncate`, an `fchmod` or a `futimens` is relayed to the open's
 description and answered with its answer. A path call, `mkdir`, `unlinkat`,
-`renameat`, `stat`, `access`, `chmod`, `truncate` or `readlink`, holds no open: it is resolved
+`renameat`, `stat`, `access`, `chmod`, `truncate`, `utimens` or `readlink`, holds no open: it is resolved
 over the narrowed namespace from the working directory, as an open is, and answered
 with the server's answer, a `stat` with the attributes a `getattr` gives. An error
 the protocol has no name for is `eio`.
@@ -328,14 +328,15 @@ session code and the program's own driver.
                  | {copied, file_read | file_pread | file_readdir, non_neg_integer()}
                  | {count, file_write | file_pwrite, pos_integer()}.
 -type path_call() :: file_mkdir | file_unlinkat | file_renameat | file_stat | file_access | file_chmod
-                   | file_truncate | file_readlink | local_chdir.
+                   | file_truncate | file_utimens | file_readlink | local_chdir.
 -define(PATH_CALL(Case), (Case =:= file_mkdir orelse Case =:= file_unlinkat orelse Case =:= file_renameat
                          orelse Case =:= file_stat orelse Case =:= file_access orelse Case =:= file_chmod
-                         orelse Case =:= file_truncate orelse Case =:= file_readlink
+                         orelse Case =:= file_truncate orelse Case =:= file_utimens orelse Case =:= file_readlink
                          orelse Case =:= local_chdir)).
 %% A call on an open that its description answers ok or with an error.
--type open_call() :: file_fsync | file_ftruncate | file_fchmod.
--define(OPEN_CALL(Case), (Case =:= file_fsync orelse Case =:= file_ftruncate orelse Case =:= file_fchmod)).
+-type open_call() :: file_fsync | file_ftruncate | file_fchmod | file_futimens.
+-define(OPEN_CALL(Case), (Case =:= file_fsync orelse Case =:= file_ftruncate orelse Case =:= file_fchmod
+                         orelse Case =:= file_futimens)).
 
 %% Every action that carries a table a program's path resolves over carries it as
 %% erx_facets:program(), which only erx_facets:program_table/1 reads; an open and
@@ -1064,6 +1065,8 @@ from_program(C, {erx_prog, _, Slot, {file, access, Base, Path, Amode, Link}}) ->
     path_call(C, Slot, file_access, Base, {access, Path, Amode, Link});
 from_program(C, {erx_prog, _, Slot, {file, chmod, Base, Path, Mode, Link}}) ->
     path_call(C, Slot, file_chmod, Base, {chmod, Path, Mode, Link});
+from_program(C, {erx_prog, _, Slot, {file, utimens, Base, Path, Atime, Mtime, Link}}) ->
+    path_call(C, Slot, file_utimens, Base, {utimens, Path, Atime, Mtime, Link});
 from_program(C, {erx_prog, _, Slot, {file, truncate, Base, Path, Size}}) ->
     path_call(C, Slot, file_truncate, Base, {truncate, Path, Size});
 from_program(C, {erx_prog, _, Slot, {file, fsync, Open}}) ->
@@ -1072,6 +1075,8 @@ from_program(C, {erx_prog, _, Slot, {file, ftruncate, Open, Size}}) ->
     open_call(C, Slot, file_ftruncate, Open, {ftruncate, Size});
 from_program(C, {erx_prog, _, Slot, {file, fchmod, Open, Mode}}) ->
     open_call(C, Slot, file_fchmod, Open, {fchmod, Mode});
+from_program(C, {erx_prog, _, Slot, {file, futimens, Open, Atime, Mtime}}) ->
+    open_call(C, Slot, file_futimens, Open, {futimens, Atime, Mtime});
 from_program(C, {erx_prog, _, Slot, {file, getattr, Open}}) ->
     on_open(C, Slot, file_getattr, Open, fun(Desc) -> {file_getattr, {getattr, Desc, Slot}} end);
 from_program(C, {erx_prog, _, Slot, {spawn, Path, Start}}) ->
