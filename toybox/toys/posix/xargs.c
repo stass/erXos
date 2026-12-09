@@ -5,7 +5,11 @@
  * Modified by erXos: each command starts over posix_spawn through
  * xspawn_stdin, its standard input /dev/null or /dev/tty, or with -a over
  * xpopen_both, so a system without vfork runs it
- * (docs/design-programs.md, toybox).
+ * (docs/design-programs.md, toybox). On erXos a refused SIGUSR1 or SIGUSR2
+ * handler, which only raises and lowers -P while it runs, does not end
+ * xargs: liberx refuses handlers until it delivers them
+ * (liberx/program/signal.c), and either signal then ends xargs, as an
+ * unhandled one does.
  *
  * See http://opengroup.org/onlinepubs/9699919799/utilities/xargs.html
  *
@@ -138,8 +142,17 @@ void xargs_main(void)
   pid_t pid = 0;
   FILE *args_fp = TT.a ? xfopen(TT.a, "re") : stdin;
 
+#ifdef __erxos__
+  {
+    struct sigaction sa = {.sa_handler = signal_P, .sa_flags = SA_RESTART};
+
+    sigaction(SIGUSR1, &sa, 0);
+    sigaction(SIGUSR2, &sa, 0);
+  }
+#else
   xsignal_flags(SIGUSR1, signal_P, SA_RESTART);
   xsignal_flags(SIGUSR2, signal_P, SA_RESTART);
+#endif
 
   // POSIX requires that we never hit the ARG_MAX limit, even if we try to
   // with -s. POSIX also says we have to reserve 2048 bytes "to guarantee

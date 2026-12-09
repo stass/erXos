@@ -506,14 +506,24 @@ item(id: :benchmark_process_workload_rows_posix, title: "The `posix` benchmark's
     1 CPU) `spawn-wait` of toybox's `true` is measured. A native program's `chdir` and
     `getcwd` are the program protocol's `{local, chdir, Path}` (design-programs.md), which
     `untar`'s `tar -C` needs; `pipeline`'s stages write their error pipe to the bench's
-    standard error, so a failing `xargs` shows why. On erXos both rows still fail, each for a
-    cause other than `chdir` or `/dev/null`: toybox `xargs` installs `SIGUSR1` and `SIGUSR2`
-    handlers for `-P` (`toys/posix/xargs.c:141-142`), which `liberx` refuses with `EINVAL`
-    (`liberx/program/signal.c`: no handlers without upcalls), so it exits 1 with `xsignal 30`;
-    toybox `find /bench/tree` reports `Is a directory`, unverified why; and `untar`'s `tar`,
-    past its `chdir`, reports `bad symlink` for every entry from `dirflush`'s `xabspath`
-    (`toys/posix/tar.c:542`), unverified why. Still to build: those three, the seeded `spawn-main`
-    fault; and one Genode build, whose C library's `posix_spawn`, `waitpid`, `opendir` and
+    standard error, so a failing `xargs` shows why. On erXos toybox `xargs` goes on when
+    `liberx` refuses its `SIGUSR1` and `SIGUSR2` handlers, which only change `-P` while it runs
+    (`liberx/program/signal.c`). Both rows fail on directory descriptors.
+    toybox's tree walk (`lib/dirtree.c`) opens each directory with `openat(parent, name,
+    O_CLOEXEC)`, without `O_DIRECTORY`, and stats and opens its entries relative to that
+    descriptor: `find /bench/tree` stops at the first open, which `prim_file:erx_open_at/5`
+    answers `eisdir` on the release, where FreeBSD opens a directory to read (the
+    `erx_open_at` flag-rules item of docs/track/session.dl), and past it every `fstatat` and
+    `openat` relative to the directory answers `ENOTDIR` (`dirfd_check`,
+    `liberx/program/file.c`). `untar`'s `tar` checks each name in `dirflush` with `xabspath`
+    (`lib/xwrap.c`), which walks the path from `open("/", O_PATH)` by `readlinkat` and
+    `openat(dir, name, O_PATH)`: `liberx` refuses `O_PATH` with `EINVAL`, offers no
+    `readlinkat`, and the walk needs `openat` relative to a directory too. Still to build:
+    directory descriptors through which the `*at` calls resolve (design-programs.md names a
+    `dir` descriptor "through which `openat` resolves", but no file request carries one, which
+    needs a design decision on how a request names its directory), a read-only open of a directory without `O_DIRECTORY`, `readlinkat`,
+    and `O_PATH` or a toybox build without it; the seeded `spawn-main` fault; and one Genode
+    build, whose C library's `posix_spawn`, `waitpid`, `opendir` and
     `mkdir` the file uses, unverified, and whose image holds no toybox at `/bench/toybox`,
     so its cells report `unsupported`. Review note: toybox's `xspawn` exits the calling
     applet when a spawn fails, so `find -exec` of a missing command stops the walk where a
