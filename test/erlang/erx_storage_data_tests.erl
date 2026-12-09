@@ -144,6 +144,36 @@ a_trial_boot_mounts_read_only_test() ->
     ?assertEqual({error, erofs}, volume_mount(Window, read_only, none)),
     ?assertEqual([], journal(Window)).
 
+%% A trial boot after a power cut that followed answered fsyncs mounts the
+%% data volume and serves what the records hold, replayed in memory, with
+%% no read-write mount first (docs/design-f2fs.md, "Read-only mounts"); its
+%% mount and its unmount write nothing, over a window that fails every
+%% write and flush.
+a_trial_mount_serves_the_records_a_cut_left_test() ->
+    Records = erx_f2fs_mount_tests:file_records(),
+    {Partition, Blocks, _Chain} = erx_f2fs_mount_tests:chained_volume(Records),
+    [{_, A0}, {B, B1}, {_, A0b}] = [hd(Written) || {_Name, Written} <- Records],
+    {_, [_, {A3, A3Bytes}]} = lists:last(Records),
+    ?assertNotEqual(A0, A0b),
+    Window = window({Partition, Blocks}, #{flag => false, failing => true}),
+    {ok, Volume} = volume_mount(Window, erx_storage_data:mode([["boot", "trial", "b"]]), none),
+    ?assertEqual(#{<<"a">> => <<A0b/binary, 0:((A3 - 1) * ?BLOCK * 8), A3Bytes/binary>>,
+                   <<"b">> => <<0:(B * ?BLOCK * 8), B1/binary>>},
+                 #{Name => file_bytes(Volume, Name) || Name <- [<<"a">>, <<"b">>]}),
+    ok = erx_f2fs_volume:unmount(Volume),
+    ?assertEqual([], journal(Window)).
+
+file_bytes(Volume, Name) ->
+    {ok, File, _Qid} = in_root(Volume, fun(Root, Fs) -> erx_f2fs_calls:walk(Root, Name, Fs) end),
+    {ok, Handle} = erx_f2fs_calls:open(File, 0, Volume),
+    file_bytes(Volume, Handle, 0, <<>>).
+
+file_bytes(Volume, Handle, At, Acc) ->
+    case erx_f2fs_calls:read(Handle, At, 65536, Volume) of
+        {ok, <<>>} -> Acc;
+        {ok, Bytes} -> file_bytes(Volume, Handle, At + byte_size(Bytes), <<Acc/binary, Bytes/binary>>)
+    end.
+
 %% A clear that fails after the format and the mount fails the mount step,
 %% which answers the failure and so hands the volume no state, the flag kept,
 %% so the domain's restart asks again.

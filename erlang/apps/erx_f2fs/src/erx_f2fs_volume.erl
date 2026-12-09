@@ -44,8 +44,10 @@ A volume started with mode read_write mounts read-write when its window's
 role is writable and the mount answers read_write, and read-only
 otherwise, with a log line naming why. A read-write mount builds
 erx_f2fs_core's state and writes the mount checkpoint before it serves
-anything ("Read-write mounts: the mount checkpoint"). Its requests read
-the state's view, and every change is held in the state until an fsync,
+anything ("Read-write mounts: the mount checkpoint"). A read-only mount of
+a volume holding a chain builds that state too, replays the chain in it
+and serves its read-only view, writing nothing ("Read-only mounts"). A
+read-write volume's requests read the state's view, and every change is held in the state until an fsync,
 checkpoint/2, unmount/1 or the checkpoint timer runs erx_f2fs_plan's
 checkpoint, an unmount checkpoint for a freeze or an unmount and an
 ordinary one otherwise: each
@@ -264,7 +266,7 @@ mounted({Window, Allowance, Shares, Mode, Period}) ->
                 {{ok, Volume}, Cached} ->
                     case mount_versions() of
                         {ok, Versions} ->
-                            writable_mounted(Cached#{volume => Volume, versions => Versions},
+                            mounted_state(Cached#{volume => Volume, versions => Versions},
                                              writable(Mode, Role, Volume), Allowance);
                         {error, eio} ->
                             {error, eio}
@@ -311,18 +313,21 @@ rooted(Mount, Shares, Effects) ->
             {Failed, Effects}
     end.
 
-%% A mounted volume's state: a read-write one's core state, read through
-%% the cache, committed by the mount checkpoint.
-writable_mounted(#{volume := #{chain := [_ | _]}}, false, _Allowance) ->
-    unreplayed(read_only);
-writable_mounted(State, false, _Allowance) ->
+%% A mounted volume's state. A read-write one's is its core state, read
+%% through the cache, its chain replayed and committed by the mount
+%% checkpoint. A read-only one's is the mounted volume, or, when it holds
+%% a chain, the read-only view of its core state with the chain replayed
+%% in memory, which nothing writes (docs/design-f2fs.md, "Read-only
+%% mounts").
+mounted_state(#{volume := #{chain := []}} = State, false, _Allowance) ->
     {ok, State};
-writable_mounted(#{volume := Volume} = State, true, Allowance) ->
+mounted_state(#{volume := Volume} = State, Writable, Allowance) ->
     case stepped(fun(Given) -> erx_f2fs_core:state(Volume, Given) end, State) of
         {ok, Core0} ->
-            case replayed(State, Core0, Allowance) of
-                {ok, Core} -> writable_core(State, Core);
-                {error, _} = Refused -> Refused
+            case {replayed(State, Core0, Allowance), Writable} of
+                {{ok, Core}, true} -> writable_core(State, Core);
+                {{ok, Core}, false} -> {ok, State#{volume := erx_f2fs_core:read_only_view(Core)}};
+                {{error, _} = Refused, _} -> Refused
             end;
         {error, Failure} when map_get(chain, Volume) =/= [] ->
             unreplayed(Failure);
@@ -385,13 +390,12 @@ replayed(#{volume := Volume} = State, Core, Allowance) ->
             {error, eintegrity}
     end.
 
-%% The refusal of a mount that cannot replay its chain: a read-only one,
-%% whose state erXos does not build, or one whose state Why kept from
-%% being built; serving the checkpoint without the chain would lose every
-%% acknowledged fsync it holds.
+%% The refusal of a mount that cannot replay its chain because its state
+%% failed to build for Why: {mode, read_only} for a volume that mounts
+%% read-only by its features or section count. Serving the checkpoint
+%% without the chain would lose every acknowledged fsync it holds.
 unreplayed(Why) ->
-    logger:error("f2fs: the volume holds a roll-forward chain this mount cannot replay (~0p); "
-                 "a read-only mount replays none", [Why]),
+    logger:error("f2fs: the volume holds a roll-forward chain this mount cannot replay (~0p)", [Why]),
     {error, eintegrity}.
 
 %% Why the mount refuses a volume whose orphans it could not free, from each
@@ -885,14 +889,14 @@ checkpointed(false, State) -> committed(State).
 %% an unmount writes too: an
 %% unmount checkpoint of whatever its epoch holds, and from its commit a
 %% read-only volume, reading the committed state through
-%% erx_f2fs_core:frozen_view/1, with no tick and no holds, since no file
+%% erx_f2fs_core:read_only_view/1, with no tick and no holds, since no file
 %% on it loses a name and no write follows.
 frozen(#{core := _} = State) ->
     case commit(State, unmount) of
         {ok, #{core := Core, tick := Tick, monitors := Monitors} = Committed} ->
             _ = erlang:cancel_timer(Tick),
             _ = [demonitor(Monitor, [flush]) || Monitor <- maps:values(Monitors)],
-            {ok, (maps:without([core, holds, verdict, tick], Committed))#{volume := erx_f2fs_core:frozen_view(Core),
+            {ok, (maps:without([core, holds, verdict, tick], Committed))#{volume := erx_f2fs_core:read_only_view(Core),
                                                                 monitors := #{}}};
         {error, _} = Failed ->
             Failed

@@ -406,9 +406,10 @@ opened_for(_Handle, _Need) -> {reply, {error, ebadf}}.
 at({_Node, _Access, true, _No}, _Offset) -> 'end';
 at({_Node, _Access, false, _No}, Offset) -> Offset.
 
-%% Whether Volume is a read-write volume's view, which holds its dirty
-%% nodes (erx_f2fs_core:view/1).
-writable(Volume) -> is_map_key(dirty, Volume).
+%% Whether Volume is a read-write volume's view (erx_f2fs_core:view/1). A
+%% read-only view (erx_f2fs_core:read_only_view/1) is not, nor is the
+%% mounted volume of a read-only mount, which no state made.
+writable(Volume) -> maps:get(writable, Volume, false).
 
 %%% write
 
@@ -958,12 +959,13 @@ dirent_type(_Unknown) -> ?ERX_P9_DT_UNKNOWN.
 %% writes, counted against the view's live counts, so its free blocks run
 %% out where a write answers enospc, and none are free on a volume already
 %% past it; a read-only volume's are the checkpoint's user blocks, counted
-%% against the checkpoint's counts.
+%% against the counts its view holds, a replayed chain's or a frozen epoch's,
+%% else the checkpoint's.
 statfs(#{superblock := Super, checkpoint := #{user_block_count := User} = Header} = Volume) ->
     {Blocks, #{valid_block_count := Valid, valid_node_count := Nodes}} =
         case writable(Volume) of
             true -> {erx_f2fs_mount:offered(Volume), maps:get(counts, Volume)};
-            false -> {User, Header}
+            false -> {User, maps:get(counts, Volume, Header)}
         end,
     Free = max(0, Blocks - Valid),
     Files = erx_f2fs_codec:node_capacity(Super),

@@ -610,24 +610,36 @@ a_replayed_name_removes_another_inodes_test() ->
     stop(Fresh),
     ?assertEqual(FreshFiles - 1, Files).
 
-%% A read-only mount does not replay, and refuses a chain rather than serve
-%% the checkpoint without the fsyncs it acknowledged.
-a_read_only_mount_refuses_a_chain_test() ->
+%% A read-only mount, a trial's, replays the chain in memory and serves what
+%% the read-write mount serves (docs/design-f2fs.md, "Read-only mounts"):
+%% the records' bytes, and statfs counting the files they made. It writes
+%% nothing, through a mutation it refuses, a freezing checkpoint and its
+%% unmount, so the medium stays byte for byte as it was (F2-R5).
+a_read_only_mount_serves_the_replayed_records_test() ->
     {Partition, Medium, _} = erx_f2fs_mount_tests:chained_volume(erx_f2fs_mount_tests:file_records()),
-    ?assertMatch({error, eintegrity}, start_on({Partition, Medium}, read_only, #{})).
+    Names = [<<"a">>, <<"b">>],
+    {Written, _} = start_on({Partition, Medium}, read_write),
+    Replayed = #{Name => file_bytes(Written, Name) || Name <- Names},
+    {ok, #{ffree := Files}} = erx_f2fs_calls:statfs(Written),
+    stop(Written),
+    {Volume, Device} = start_on({Partition, Medium}, read_only),
+    ?assertEqual(Replayed, #{Name => file_bytes(Volume, Name) || Name <- Names}),
+    ?assertMatch({ok, #{ffree := Files}}, erx_f2fs_calls:statfs(Volume)),
+    ?assertEqual({error, erofs}, erx_f2fs_calls:make(node(Volume, []), <<"c">>, {file, 8#644, 0}, Volume)),
+    ok = erx_f2fs_volume:checkpoint(Volume, #{freeze => true}),
+    ok = erx_f2fs_volume:unmount(Volume),
+    ?assertEqual({{Partition, Medium}, []}, gen_server:call(Device, journal)).
 
 file_bytes(Volume, Name) ->
     {ok, Handle} = erx_f2fs_calls:open(node(Volume, [Name]), 0, Volume),
     contents(Volume, Handle).
 
-%% A chain to replay, tables past the allowance, a medium that cannot be
-%% read and a window whose requests cannot carry a block each refuse the
-%% mount, and a volume that mounts read-write is still served read-only.
-%% Only the mount reader's verdicts, the chain's and the allowance's, answer
+%% Tables past the allowance, a medium that cannot be read and a window
+%% whose requests cannot carry a block each refuse the mount, and a volume
+%% that mounts read-write is still served read-only. Only the mount
+%% reader's verdicts, such as the allowance's, answer
 %% {refused, Errno} (start_link/2); a read the window fails, eio, does not.
 the_mount_refuses_what_it_cannot_serve_test() ->
-    {Chain, Chained, _} = erx_f2fs_mount_tests:chained_volume(erx_f2fs_mount_tests:file_records()),
-    ?assertMatch({{error, eintegrity}, _}, start(image(Chain, Chained), 64, ?ALLOWANCE)),
     Partition = 16384,
     Fixture = image(Partition, erx_f2fs_mount_tests:fixture_volume()),
     ?assertMatch({{error, {refused, enomem}}, _}, start(Fixture, 64, 0)),
@@ -761,20 +773,23 @@ oracle_churn_facts([Directory]) ->
 %% image Linux left in the F2FS oracle guest when its power cut followed an
 %% fdatasync of the file it wrote, whose inode number Linux printed as Ino: the mount
 %% reader keeps the roll-forward chain, a node of the file's inode in it, and
-%% a read-only volume, which replays nothing, refuses it ("Replay" of
+%% a read-only volume replays it or refuses it, writing nothing ("Replay" of
 %% docs/design-f2fs.md). With the chain left out the mount meets it as an
 %% interrupted checkpoint's blocks and mounts at its checkpoint, which
-%% fails here. Whether a read-write mount replays Linux's chain or refuses
-%% it is the oracle's question (docs/track/storage.dl).
+%% fails here. Whether replay takes Linux's chain or refuses a shape only
+%% Linux writes is the oracle's question (docs/track/storage.dl).
 oracle_chain_refused([Directory, Ino]) ->
     {ok, Image} = file:read_file(filename:join(Directory, "cut.img")),
     Nid = list_to_integer(Ino),
     {ok, #{chain := Chain}} = mounted(Image),
     ?assertMatch([_ | _], [Node || #{ino := I} = Node <- Chain, I =:= Nid]),
-    %% The stand-in device answers reads alone, so a start that wrote would
-    %% not answer.
-    ?assertMatch({{error, eintegrity}, _}, start(Image, 64, ?ALLOWANCE, read_only)),
-    ok.
+    %% A read-only volume replays the chain in memory or refuses it,
+    %% eintegrity; the stand-in device answers reads alone, so a start that
+    %% wrote would not answer.
+    case start(Image, 64, ?ALLOWANCE, read_only) of
+        {{ok, Volume}, _Device} -> stop(Volume);
+        Started -> ?assertMatch({{error, eintegrity}, _}, Started)
+    end.
 
 %% Every NAT entry on Image as Mounted reads it, by node id: each NAT
 %% block's in the copy the checkpoint selects, decoded once, under the
@@ -1103,8 +1118,8 @@ contents(Volume, Handle, At, Acc) ->
         {ok, Bytes} -> contents(Volume, Handle, At + byte_size(Bytes), <<Acc/binary, Bytes/binary>>)
     end.
 
-%% A file's bytes on Medium, through a read-only volume, or through one of
-%% Mode, a read-write one replaying the chain a read-only one refuses.
+%% A file's bytes on Medium, through a read-only volume, which replays the
+%% chain in memory, or through a volume of Mode.
 file_on(Medium, Path) -> file_on(Medium, Path, read_only).
 
 file_on(Medium, Path, Mode) ->
@@ -1146,8 +1161,9 @@ overwritten(Old, At, Bytes) ->
 %% A read-write volume writes its mount checkpoint, reads a write back
 %% before and after the fsync whose record commits it, and its unmount
 %% checkpoint leaves a medium whose file holds the write. Every crash
-%% state of what it wrote mounts read-write at one of its checkpoints,
-%% replaying the record where it is whole: the file's old bytes before the
+%% state of what it wrote mounts at one of its checkpoints, read-only and
+%% read-write alike, replaying the record where it is whole, the one in
+%% memory, the other committing it: the file's old bytes before the
 %% record's second phase ([C 7]), old or new bytes during it, its commit
 %% block whole or its pre-image, and its new bytes from then on; each
 %% phase between two flushes over the medium as the flushes before left
@@ -1188,7 +1204,8 @@ a_write_survives_fsync_unmount_and_every_cut_test_() ->
                                                  Phase =:= Commit -> [Old, New];
                                                  true -> [New]
                                              end,
-                                  Read = file_on(Crashed, Path, read_write),
+                                  Read = file_on(Crashed, Path, read_only),
+                                  ?assertEqual(Read, file_on(Crashed, Path, read_write), {V, Phase}),
                                   ?assert(lists:member(Read, Expected), {V, Phase})
                           end)
      end}.
@@ -1767,7 +1784,7 @@ checkpoint_after(Device, Version, Polls) ->
 %% the checkpoint's counts, as erx_f2fs_core:view/1 gives one at mount.
 writable({#{checkpoint := Header} = Volume, Blocks}) ->
     Counts = maps:with([valid_block_count, valid_node_count, valid_inode_count], Header),
-    {Volume#{dirty => #{}, counts => Counts}, Blocks}.
+    {Volume#{dirty => #{}, counts => Counts, writable => true}, Blocks}.
 
 %% A handle answers only the access it was opened for: a write through one
 %% opened to read, appending or not, and a read through one opened only to

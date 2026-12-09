@@ -71,7 +71,7 @@ node is read as the value the state holds and a dirty dentry block as the
 slots it holds, and a data
 block's owner is judged against the state's summaries, so a read sees
 every change since the checkpoint and no summary a commit replaced. A
-frozen volume reads frozen_view/1, the same volume with nothing to change.
+frozen volume, or a read-only mount that replayed its chain, reads\nread_only_view/1, the same volume with nothing to change.
 """.
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
@@ -80,7 +80,7 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
--export([frozen_view/1]).
+-export([read_only_view/1]).
 -export_type([nat/0, node_ref/0, volume/0, slot/0, dentry/0, failure/0, blocks/0, need/0, state/0, holds/0, node_value/0,
               epoch/0, change/0, attributes/0, fsync_facts/0, chain_node/0]).
 
@@ -174,7 +174,8 @@ summaries from the pack, as erx_f2fs_mount answers them.
                     checkpoint := erx_f2fs_codec:checkpoint(),
                     sit := tuple(), nat := nat(),
                     logs => [{0..5, non_neg_integer(), non_neg_integer(), 0 | 1}],
-                    data_summaries => [[erx_f2fs_codec:summary()]], atom() => term()}.
+                    data_summaries => [[erx_f2fs_codec:summary()]], writable => boolean(),
+                    atom() => term()}.
 -doc """
 Where a file block's slot lies: the node holding it (the inode's own nid
 for its address array), the slot's index there, counted after the extra
@@ -1534,25 +1535,28 @@ replace(List, Index, Value) ->
     Before ++ [Value | After].
 
 -doc """
-The volume as State holds it, for reads (docs/design-f2fs.md, "Inodes"):
-its tables, its dirty nodes and dentry blocks, its summaries, which a
-read takes for a segment they hold over the pack's and the SSA's, and its
-counts, which statfs reads in place of the last checkpoint's.
+The volume as State holds it, for a read-write volume's reads
+(docs/design-f2fs.md, "Inodes"): its tables, its dirty nodes and dentry
+blocks, its summaries, which a read takes for a segment they hold over the
+pack's and the SSA's, its counts, which statfs reads in place of the last
+checkpoint's, and writable, which erx_f2fs_request admits mutations on.
 """.
 -spec view(state()) -> volume().
 view(#state{volume = Volume, nodes = Nodes, summaries = Summaries, dentries = Dentries,
             counts = Counts}) ->
-    Volume#{dirty => Nodes, dirty_dentries => Dentries, held => Summaries, counts => Counts}.
+    Volume#{dirty => Nodes, dirty_dentries => Dentries, held => Summaries, counts => Counts,
+            writable => true}.
 
 -doc """
-The volume as a frozen volume's State holds it, its epoch clean once the
-freezing checkpoint committed (docs/design-f2fs.md, "Freezing"): view/1's
-volume without the dirty nodes, a read-only one to erx_f2fs_request, which
-answers every mutation on it erofs.
+The volume as State holds it for a read-only volume's reads: view/1's,
+not writable, so erx_f2fs_request answers every mutation on it erofs. A
+frozen volume reads it once the freezing checkpoint committed its epoch
+(docs/design-f2fs.md, "Freezing"), a read-only mount once its chain is
+replayed in memory, its replayed nodes still dirty, since nothing writes
+them ("Read-only mounts").
 """.
--spec frozen_view(state()) -> volume().
-frozen_view(#state{nodes = Nodes, dentries = Dentries} = State) when Nodes =:= #{}, Dentries =:= #{} ->
-    maps:remove(dirty, view(State)).
+-spec read_only_view(state()) -> volume().
+read_only_view(State) -> (view(State))#{writable := false}.
 
 -doc """
 The block a node's value is written as: its footer and its body, an

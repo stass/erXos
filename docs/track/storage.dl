@@ -2160,7 +2160,7 @@ item(id: :f2fs_replay_linux_chain_shapes, title: "F2FS replay, the chain shapes 
     these Linux's own `fdatasync` chains hold; each is then replayed as the design says, or kept refused.
     Since replay refuses inline data, `erx_f2fs_plan:fsync_route/1` sends an `fsync` of an inline file, which
     only another writer's volume holds, to a checkpoint until it does.
-    Read-only mounts refuse every chain, Linux's among them: `storage_f2fs_read_only_mount_refuses_chain`.
+    A read-only mount whose state does not build refuses its chain: `storage_f2fs_read_only_replay_needs_state`.
     """).
   see(target: "docs/design-f2fs.md").
   tag(name: :planned_feature).
@@ -2170,7 +2170,7 @@ item(id: :storage_f2fs_read_only_mount_refuses_chain, title: "storage, F2FS: a r
   body(text: """
     storage, F2FS ([design-f2fs.md](design-f2fs.md#read-only-mounts)): a read-only mount, a trial's or one
     that a volume's features, size, sections or room require, replays the chain in memory as the design
-    states. `erx_f2fs_volume:writable_mounted/3` instead refuses every chain with `eintegrity`
+    states. `erx_f2fs_volume:mounted_state/3` instead refuses every chain with `eintegrity`
     (`unreplayed/1`), since a read-only mount builds no state. erXos's `fsync` writes records, so a power
     cut after an answered `fsync` leaves a chain of erXos's own, and the next read-only mount of that volume,
     a trial boot's above all, fails until a read-write mount replays the chain and checkpoints it. Nothing is
@@ -2178,5 +2178,53 @@ item(id: :storage_f2fs_read_only_mount_refuses_chain, title: "storage, F2FS: a r
     read-only mount needs and runs `erx_f2fs_core:replay/4` over it without the mount checkpoint.
     """).
   see(target: "docs/design-f2fs.md#read-only-mounts").
+  tag(name: :bug).
+  closed(as: :done, note: "erx_f2fs_volume:mounted_state/3 builds a read-only mount's state when the volume holds a chain, replays it and serves erx_f2fs_core:read_only_view/1, writing nothing (erx_f2fs_volume_tests:a_read_only_mount_serves_the_replayed_records_test, erx_storage_data_tests:a_trial_mount_serves_the_records_a_cut_left_test, and the seeded fault of a read-only mount committing the chain)").
+}
+
+item(id: :storage_f2fs_read_only_replay_needs_state, title: "storage, F2FS: a read-only mount replays only where a read-write state builds", severity: :medium) {
+  body(text: """
+    storage, F2FS ([design-f2fs.md](design-f2fs.md#read-only-mounts)): a read-only mount replays a chain in
+    the state `erx_f2fs_core:state/2` builds for a read-write mount, so it inherits that state's preconditions.
+    A volume that mounts read-only by its own features or section count, which only another writer makes,
+    builds none (`{mode, read_only}`), and a volume whose logs must move to a new section with none free
+    fails `{space, no_free_section}`; either refuses its chain with `eintegrity`, writing nothing, where the
+    design replays it in memory. erXos's own chains meet the second only when the room rule's reserve for
+    the mount after a cut falls short (`f2fs_need_warm_data_log_at_mount`). The fix builds a state for replay
+    alone, whose logs take no section, since a mount that writes nothing allocates nothing.
+    """).
+  see(target: "docs/design-f2fs.md#read-only-mounts").
+  tag(name: :bug).
+}
+
+item(id: :f2fs_model_harness_assume_fsync_checkpoints, title: "F2FS model, cut harness and slice cells assume every fsync is a checkpoint", severity: :high) {
+  body(text: """
+    `erx_f2fs_model` holds that the volume keeps no fsync records, so an answered fsync makes the whole tree
+    durable; `erx_f2fs_harness` judges a cut's read-only listing against the trees of the checkpoint version
+    it mounts. Once `fsync` writes records, a read-only mount after a cut shows the recorded file beside an
+    older checkpoint, and `erx_f2fs_model_test.rb`, `erx_f2fs_harness_test.rb` and
+    `erx_f2fs_workload_test.rb` (the `fsync_chains` slice cells) fail: a durable listing missing writes to other
+    files an fsync did not make durable, a recorded file the checkpoint's tree lacks, and two seeds whose anchors
+    the record writer moved ("the volume answering an fsync without a checkpoint", "an address installed before
+    its write is answered"). The model's durable trees after an fsync become the last checkpoint's tree with
+    the fsynced file's contents and name as the record makes them durable (docs/design-f2fs.md, "fsync"), the
+    harness's accepted trees the same, and the seeds follow the code. Blocks landing the record writer.
+    """).
+  see(target: "docs/design-f2fs.md#fsync").
+  tag(name: :bug).
+}
+
+item(id: :f2fs_need_warm_data_log_at_mount, title: "F2FS room rule: need/1 counts the mount checkpoint's dentry blocks in the warm node log", severity: :medium) {
+  body(text: """
+    `erx_f2fs_plan:need/1` takes the sections a mount after a cut needs from the warm node log alone, the
+    epoch's nodes and its chain counted there (`erx_f2fs_core:cut_free/3`), and holds that the warm data log
+    resumes where the committed checkpoint left it and takes no section. The mount checkpoint after replay
+    also writes the dentry blocks the chain's dentry marks made dirty, which go to the warm data log, so the
+    rule counts them in the wrong log: a warm data log near its section's end at the cut may need a free
+    section need/1 did not reserve, and the read-write mount then fails with `enospc`, writing nothing. The
+    fix counts those dentry blocks in the warm data log's allocation at the mount, as the running branch of
+    need/1 does.
+    """).
+  see(target: "docs/design-f2fs.md#the-room-rule").
   tag(name: :bug).
 }

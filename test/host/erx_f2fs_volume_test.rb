@@ -67,8 +67,8 @@ class ErxF2fsVolumeTest < Minitest::Test
              replacement: '[erx_blk_cache:discarded(Cache, Address, 0 * byte_size(Block))',
              caught_by: 'writes_read_back_across_checkpoints_test_'),
     Seed.new(fault: "a read judging an owner without the state's summaries", source: CORE,
-             anchor: '    Volume#{dirty => Nodes, dirty_dentries => Dentries, held => Summaries, counts => Counts}.',
-             replacement: '    Volume#{dirty => Nodes, dirty_dentries => Dentries, held => #{}, counts => Counts}.',
+             anchor: '    Volume#{dirty => Nodes, dirty_dentries => Dentries, held => Summaries, counts => Counts,',
+             replacement: '    Volume#{dirty => Nodes, dirty_dentries => Dentries, held => #{}, counts => Counts,',
              caught_by: 'a_write_survives_fsync_unmount_and_every_cut_test_'),
     Seed.new(fault: "a read taking a dirty node's committed block", source: CORE,
              anchor: 'node_form(#{dirty := Dirty}, Nid, Ino, _Blocks) when is_map_key(Nid, Dirty) ->',
@@ -328,7 +328,11 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: "true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | DnodeWrites]),\n" \
                      '                              [{Commit, CommitBlock}]], Recorded1};',
              replacement: 'true -> {ok, [lists:keysort(1, [{Commit, CommitBlock} | DnodeWrites])], Recorded1};',
-             caught_by: 'a_one_block_files_fsync_is_a_record_of_two_writes_and_two_flushes_test')
+             caught_by: 'a_one_block_files_fsync_is_a_record_of_two_writes_and_two_flushes_test'),
+    Seed.new(fault: 'a read-only mount committing its replayed chain with the mount checkpoint', source: VOLUME,
+             anchor: '{{ok, Core}, true} -> writable_core(State, Core);',
+             replacement: '{{ok, Core}, _} -> writable_core(State, Core);',
+             caught_by: 'a_read_only_mount_serves_the_replayed_records_test')
   ].freeze
 
   def test_eunit_cases_pass
