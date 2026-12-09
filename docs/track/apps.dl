@@ -868,8 +868,10 @@ item(id: :files_mark_on_tree_domain_serves_for, title: "files, the `links none` 
 
 item(id: :apps_app_directory, title: "apps, an app's directory", severity: :medium) {
   body(text: """
-    apps, an app's directory ([design-packaging.md](design-packaging.md#invariants), PK4): `service
-    NAME purge` answers `enotsup` until the storage service offers `remove_app`.
+    apps, an app's directory ([design-packaging.md](design-packaging.md#invariants), PK4): nothing removes an
+    app's data when the app is removed; no `service NAME purge` exists yet (an unknown verb answers
+    `unknown_command`), and it waits on the storage service offering `remove_app`. Root's session can delete
+    the directory by hand.
     """).
   see(target: "docs/design-packaging.md#invariants").
   tag(name: :security_residual).
