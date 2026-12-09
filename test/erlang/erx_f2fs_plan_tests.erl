@@ -954,8 +954,8 @@ scanned_write(Partition, Medium, Ino) ->
 %% The facts of a regular file of one link that nothing since the
 %% checkpoint keeps from a record.
 recordable() ->
-    #{regular => true, links => 1, names_changed => false, freed => false, created => none,
-      record_nodes => 1, blocks => 100, user_blocks => 100, charge => erx_f2fs_core:charge_bound() - 3}.
+    #{regular => true, inline => false, links => 1, names_changed => false, freed => false, created => none,
+      recorded => false, record_nodes => 1, blocks => 100, user_blocks => 100, charge => erx_f2fs_core:charge_bound() - 3}.
 
 a_one_link_regular_file_takes_a_record_test() ->
     New = #{parent_created => false, name_held => false},
@@ -966,6 +966,7 @@ each_route_the_design_sends_to_a_checkpoint_takes_one_test_() ->
     Bound = erx_f2fs_core:charge_bound(),
     New = #{parent_created => false, name_held => false},
     Routes = [{"a directory, a symlink or another kind", #{regular => false}},
+              {"a file of inline data, which replay refuses", #{inline => true}},
               {"a file of two links", #{links => 2}},
               {"a file of no link", #{links => 0}},
               {"a name linked, moved or removed", #{names_changed => true}},
@@ -983,14 +984,15 @@ each_route_the_design_sends_to_a_checkpoint_takes_one_test_() ->
 the_decision_over_every_combination_of_the_facts_test() ->
     Bound = erx_f2fs_core:charge_bound(),
     Created = [none | [#{parent_created => P, name_held => H} || P <- [false, true], H <- [false, true]]],
-    Combinations = [#{regular => R, links => L, names_changed => N, freed => F, created => C,
-                      record_nodes => 1, blocks => B, user_blocks => 100, charge => Charge}
-                    || R <- [true, false], L <- [0, 1, 2], N <- [false, true], F <- [false, true], C <- Created,
-                       B <- [100, 101], Charge <- [0, Bound - 3]],
-    Admits = fun(#{regular := R, links := L, names_changed := N, freed := F, created := C, blocks := B,
-                   charge := Charge}) ->
-                     Mark = case C of none -> 0; #{} -> 8 end,
-                     R andalso L =:= 1 andalso not N andalso not F andalso B =< 100 andalso
+    Combinations = [#{regular => R, inline => I, links => L, names_changed => N, freed => F, created => C,
+                      recorded => Rec, record_nodes => 1, blocks => B, user_blocks => 100, charge => Charge}
+                    || R <- [true, false], I <- [false, true], L <- [0, 1, 2], N <- [false, true],
+                       F <- [false, true], C <- Created, Rec <- [false, true], B <- [100, 101],
+                       Charge <- [0, Bound - 3, Bound - 11]],
+    Admits = fun(#{regular := R, inline := I, links := L, names_changed := N, freed := F, created := C,
+                   recorded := Rec, blocks := B, charge := Charge}) ->
+                     Mark = case {C, Rec} of {none, _} -> 0; {#{}, true} -> 0; {#{}, false} -> 8 end,
+                     R andalso not I andalso L =:= 1 andalso not N andalso not F andalso B =< 100 andalso
                          lists:member(C, [none, #{parent_created => false, name_held => false}]) andalso
                          Charge + 3 + Mark =< Bound
              end,
@@ -1030,6 +1032,64 @@ route({State, Cache, Medium}, Ino) ->
     {ok, Facts} = erx_f2fs_cached:over(Cache, fun(B) -> erx_f2fs_core:fsync_facts(State, Ino, B) end,
                                        Medium, ?ROUNDS),
     {Facts, erx_f2fs_plan:fsync_route(Facts)}.
+
+%% An fsync's plan in World: {ok, Plan, State}, or checkpoint.
+fsync_plan({State, Cache, Medium}, Ino) ->
+    case erx_f2fs_cached:over(Cache, fun(B) -> erx_f2fs_plan:fsync(State, Ino, B) end, Medium, ?ROUNDS) of
+        {ok, Plan, Recorded} -> {ok, Plan, Recorded};
+        checkpoint -> checkpoint
+    end.
+
+%% A new file's record (docs/design-f2fs.md, "fsync"): two phases, the
+%% first the pre-image at the address the commit block takes, the second
+%% the commit block, with the fsync and dentry marks and the epoch's
+%% cp_ver, which the pre-image holds inverted and is otherwise the same.
+%% Once written the inode lives at that block and is clean, the record's
+%% charge is on the chain, and a second fsync of the clean file writes
+%% nothing; a change makes it dirty again, and its record then carries no
+%% dentry mark, the file having one in the epoch.
+a_record_writes_the_commit_block_over_its_pre_image_and_leaves_the_file_clean_test() ->
+    {F, {State0, _, _} = Made} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    #{chain := Chain0} = erx_f2fs_core:charge(State0),
+    {ok, [[{A, Pre}], [{A, Commit}]], Recorded} = fsync_plan(Made, F),
+    #{volume := #{superblock := Super, checkpoint := #{checkpoint_ver := Version, crc := Crc}}} =
+        erx_f2fs_core:epoch(Recorded),
+    {ok, {inode, #{footer := #{flag := Flag, cp_ver := CpVer}}}} = erx_f2fs_codec:node(Super, Commit),
+    Marks = ?ERX_F2FS_NODE_MARK_FSYNC bor ?ERX_F2FS_NODE_MARK_DENTRY,
+    ?assertEqual(Marks, Flag band Marks),
+    ?assertEqual(Version bor (Crc bsl 32), CpVer),
+    <<Same:4084/binary, PreVer:64, Tail:4/binary>> = Pre,
+    ?assertEqual(<<Same/binary, (bnot PreVer band (1 bsl 64 - 1)):64, Tail/binary>>, Commit),
+    #{nodes := Dirty} = erx_f2fs_core:dirty(Recorded),
+    ?assertNot(lists:keymember(F, 1, Dirty)),
+    ?assertEqual(Chain0 + 3 + 8, maps:get(chain, erx_f2fs_core:charge(Recorded))),
+    Written = {Recorded, erx_f2fs_cached:cache(Recorded), written(element(3, Made), [[{A, Commit}]])},
+    ?assertMatch({ok, #{address := A, dirty := false}},
+                 erx_f2fs_cached:over(element(2, Written), fun(B) -> erx_f2fs_core:held_node(Recorded, F, B) end,
+                                      element(3, Written), ?ROUNDS)),
+    ?assertMatch({ok, [], _}, fsync_plan(Written, F)),
+    Changed = changed(Written, [{setattr, F, #{mode => 8#600}}]),
+    {ok, [_, [{_, Again}]], _} = fsync_plan(Changed, F),
+    {ok, {inode, #{footer := #{flag := AgainFlag}}}} = erx_f2fs_codec:node(Super, Again),
+    ?assertEqual(?ERX_F2FS_NODE_MARK_FSYNC, AgainFlag band Marks).
+
+%% A file of two links takes a checkpoint, never a record.
+a_file_of_two_links_takes_a_checkpoint_test() ->
+    {F, Made} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    Linked = changed(committed(Made), [{link, ?ERX_F2FS_ROOT_INO, <<"g">>, F}]),
+    ?assertEqual(checkpoint, fsync_plan(committed(Linked), F)).
+
+%% A name a record's dentry mark made durable is a committed name: a file
+%% renamed away from it after its record, and a new file made under it,
+%% takes a checkpoint, since the new file's dentry mark would remove the
+%% first file's replayed name and free it.
+a_name_a_record_made_durable_is_held_test() ->
+    {F, Made} = made(world(), ?ERX_F2FS_ROOT_INO, <<"n">>, regular),
+    {ok, Plan, Recorded} = fsync_plan(Made, F),
+    Written = {Recorded, erx_f2fs_cached:cache(Recorded), written(element(3, Made), Plan)},
+    Renamed = changed(Written, [{rename, ?ERX_F2FS_ROOT_INO, <<"n">>, ?ERX_F2FS_ROOT_INO, <<"m">>}]),
+    {G, Again} = made(Renamed, ?ERX_F2FS_ROOT_INO, <<"n">>, regular),
+    ?assertMatch({#{created := #{name_held := true}}, checkpoint}, route(Again, G)).
 
 a_new_file_and_a_committed_one_of_one_link_take_a_record_test() ->
     {F, Made} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),

@@ -45,12 +45,23 @@ does.
 A failure is {Structure, Rule}, a NAT block's read failing its decoder,
 or {space, no_free_section} when a log cannot take a section.
 
-fsync_route/1 is the decision between a record and a checkpoint for an
-fsync (docs/design-f2fs.md, "fsync"), a pure function of the facts
-erx_f2fs_core:fsync_facts/3 reads from the epoch.
+fsync/3 is an fsync's plan (docs/design-f2fs.md, "fsync"): the decision
+between a record and a checkpoint, fsync_route/1, a pure function of the
+facts erx_f2fs_core:fsync_facts/3 reads from the epoch, and for a record
+its two phases in the warm node log, a flush after each, and the state
+once the second flush is answered. The first phase holds the file's
+dirty direct nodes, unmarked, and at the address its inode block, the
+commit block, takes, that block's pre-image: the commit block with every
+bit of its footer's cp_ver inverted, which no walk matches ([R 50]). The
+second phase is the commit block over it, with the fsync mark, and the
+dentry mark when the file was created since the checkpoint and has no
+record yet in the epoch ([R 43-44]). Each footer's marks are set from
+those facts, never kept from a block a read decoded. Once the record is
+durable its nodes live at its blocks and are clean
+(erx_f2fs_core:recorded/4).
 """.
 
--export([checkpoint/3, need/1, fsync_route/1]).
+-export([checkpoint/3, need/1, fsync_route/1, fsync/3]).
 -export_type([plan/0, kind/0]).
 
 -include("generated/erx_abi.hrl").
@@ -78,8 +89,10 @@ The free sections the next checkpoint takes, need in the room rule
 take as checkpoint/2 allocates them, the charge's dentry blocks in the
 warm data log and then its nodes in the warm node log, and those a mount
 after a cut during it takes, the warm node log moved past the nodes it
-wrote and the block the walk reads after them (erx_f2fs_core:cut_free/3).
-At that mount the warm data log, which the walk never reads, resumes
+wrote and the block the walk reads after them (erx_f2fs_core:cut_free/3),
+the chain the epoch's records left among them, and then what that
+mount's own checkpoint writes for the chain, its share of the charge,
+counted in the warm node log past them. At that mount the warm data log, which the walk never reads, resumes
 where the committed checkpoint left it, which the allocator never leaves
 at a section's end, and the logs the volume does not write stay where
 they are, so neither takes a section. One more than the free sections
@@ -88,12 +101,12 @@ when the logs cannot take what they need.
 -spec need(erx_f2fs_core:state()) -> non_neg_integer().
 need(State) ->
     Free = length(erx_f2fs_core:free_sections(State)),
-    #{nodes := Nodes, dentry_blocks := Dentries} = erx_f2fs_core:charge(State),
+    #{nodes := Nodes, dentry_blocks := Dentries, chain := Chain} = erx_f2fs_core:charge(State),
     Running = case erx_f2fs_core:allocate(State, ?WARM_DATA, Dentries) of
                   {ok, _, WithDentries} -> placed(erx_f2fs_core:allocate(WithDentries, ?WARM_NODE, Nodes));
                   {error, enospc} -> {error, enospc}
               end,
-    Mount = erx_f2fs_core:cut_free(State, ?WARM_NODE, Nodes),
+    Mount = erx_f2fs_core:cut_free(State, ?WARM_NODE, Nodes + Chain),
     max(taken(Free, Running), taken(Free, Mount)).
 
 placed({ok, _Addresses, Placed}) -> {ok, length(erx_f2fs_core:free_sections(Placed))};
@@ -107,7 +120,8 @@ Whether an fsync whose file and epoch Facts describe writes a record or
 waits for a checkpoint (docs/design-f2fs.md, "fsync"). A record when all
 of these hold, else a checkpoint, which is always a correct answer:
 
-* the file is a regular file of one link, none of whose names was
+* the file is a regular file whose data is not inline, which replay
+  refuses, of one link, none of whose names was
   linked, moved or removed since the checkpoint, so its committed entry,
   or the one replay makes from its i_name and i_pino, is its only name;
 * when it was created since the checkpoint, its parent was not, and the
@@ -122,12 +136,12 @@ of these hold, else a checkpoint, which is always a correct answer:
   ("The room rule").
 """.
 -spec fsync_route(erx_f2fs_core:fsync_facts()) -> record | checkpoint.
-fsync_route(#{regular := Regular, links := Links, names_changed := NamesChanged, freed := Freed,
-              created := Created, record_nodes := Nodes, blocks := Blocks, user_blocks := User,
-              charge := Charge}) ->
-    Record = Regular andalso Links =:= 1 andalso not NamesChanged andalso replays_no_name_away(Created)
-        andalso not Freed andalso Blocks =< User
-        andalso Charge + record_charge(Nodes, Created) =< erx_f2fs_core:charge_bound(),
+fsync_route(#{regular := Regular, inline := Inline, links := Links, names_changed := NamesChanged,
+              freed := Freed, created := Created, recorded := Recorded, record_nodes := Nodes,
+              blocks := Blocks, user_blocks := User, charge := Charge}) ->
+    Record = Regular andalso not Inline andalso Links =:= 1 andalso not NamesChanged
+        andalso replays_no_name_away(Created) andalso not Freed andalso Blocks =< User
+        andalso Charge + record_charge(Nodes, dentry_mark(Created, Recorded)) =< erx_f2fs_core:charge_bound(),
     case Record of
         true -> record;
         false -> checkpoint
@@ -137,17 +151,101 @@ replays_no_name_away(none) -> true;
 replays_no_name_away(#{parent_created := ParentCreated, name_held := NameHeld}) ->
     not ParentCreated andalso not NameHeld.
 
+%% Whether a file's record carries the dentry mark: when the file was
+%% created since the checkpoint and no record of it was written since
+%% ([R 43-44]).
+dentry_mark(none, _Recorded) -> false;
+dentry_mark(#{}, Recorded) -> not Recorded.
+
 %% The record's share of the charge ("The room rule"): three blocks for
 %% each of its node blocks, the node and the two indirect nodes a new path
 %% can need at the mount checkpoint after a cut, and eight for its dentry
-%% mark, which a file created since the checkpoint carries: the parent's
-%% dentry blocks, nodes and inode when its directory grows a level, and the
-%% entry and inode of a name it replaces.
-record_charge(Nodes, Created) ->
-    3 * Nodes + case Created of
-                    none -> 0;
-                    #{} -> 8
+%% mark: the parent's dentry blocks, nodes and inode when its directory
+%% grows a level, and the entry and inode of a name it replaces.
+record_charge(Nodes, Marked) ->
+    3 * Nodes + case Marked of
+                    true -> 8;
+                    false -> 0
                 end.
+
+-doc """
+The fsync of inode Ino in State from Blocks, the metadata cache: {ok,
+Plan, Recorded}, a record's two phases and the state once Plan's last
+flush is answered, an empty Plan when no node of the file is dirty;
+checkpoint when fsync_route/1 answers a checkpoint, or the record's
+state fails the room rule (erx_f2fs_core:room/2) or finds no section;
+{need, Needs}; or {error, Failure}.
+""".
+-spec fsync(erx_f2fs_core:state(), non_neg_integer(), erx_f2fs_core:blocks()) ->
+          {ok, plan(), erx_f2fs_core:state()} | checkpoint | {need, [erx_f2fs_core:need()]} |
+          {error, erx_f2fs_core:failure()}.
+fsync(State, Ino, Blocks) ->
+    try
+        Facts = result(erx_f2fs_core:fsync_facts(State, Ino, Blocks)),
+        case fsync_route(Facts) of
+            checkpoint -> checkpoint;
+            record -> record(State, Ino, Facts, Blocks)
+        end
+    catch
+        throw:{?MODULE, need, Addresses} -> {need, Addresses};
+        throw:{?MODULE, failure, {space, no_free_section}} -> checkpoint;
+        throw:{?MODULE, failure, Failure} -> {error, Failure}
+    end.
+
+%% A record of Ino's file: its dirty direct nodes, then its inode, each
+%% placed in the warm node log and moved there by set_node/5, so the
+%% epoch read after every placement holds what each block encodes, as a
+%% checkpoint's nodes are.
+record(State0, Ino, #{created := Created, recorded := Recorded}, Blocks) ->
+    #{nodes := Dirty} = erx_f2fs_core:dirty(State0),
+    Direct = [Node || {_Nid, direct, Of} = Node <- Dirty, Of =:= Ino],
+    case Direct =:= [] andalso not lists:keymember(Ino, 1, Dirty) of
+        true ->
+            {ok, [], State0};
+        false ->
+            State1 = held_dirty(State0, Ino, Blocks),
+            {Places, State2} = lists:mapfoldl(fun(N, S) -> node(N, S, Blocks) end, State1,
+                                              Direct ++ [{Ino, inode, Ino}]),
+            #{volume := #{superblock := Super, checkpoint := Committed}, nodes := Nodes} =
+                erx_f2fs_core:epoch(State2),
+            Values = maps:from_list(Nodes),
+            Marked = dentry_mark(Created, Recorded),
+            Marks = ?ERX_F2FS_NODE_MARK_FSYNC bor case Marked of
+                                                        true -> ?ERX_F2FS_NODE_MARK_DENTRY;
+                                                        false -> 0
+                                                    end,
+            {DnodePlaces, [{Ino, Commit, CommitNext}]} = lists:split(length(Direct), Places),
+            Encoded = fun(Nid, Next, NodeMarks) ->
+                              erx_f2fs_core:encode_node(Super, completed(maps:get(Nid, Values),
+                                                                         fun(F) -> footer(F, Committed, Next, NodeMarks) end))
+                      end,
+            DnodeWrites = [{Address, Encoded(Nid, Next, 0)} || {Nid, Address, Next} <- DnodePlaces],
+            CommitBlock = Encoded(Ino, CommitNext, Marks),
+            Nids = [Nid || {Nid, _Address, _Next} <- Places],
+            Recorded1 = erx_f2fs_core:recorded(State2, Ino, Nids, record_charge(length(Nids), Marked), Marked),
+            case erx_f2fs_core:room(Recorded1, step) of
+                true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | DnodeWrites]),
+                              [{Commit, CommitBlock}]], Recorded1};
+                false -> checkpoint
+            end
+    end.
+
+%% State with inode Ino dirty, its value the one held, so the record
+%% encodes it from the epoch as it does the file's dirty direct nodes.
+held_dirty(State, Ino, Blocks) ->
+    case result(erx_f2fs_core:held_node(State, Ino, Blocks)) of
+        #{dirty := true} -> State;
+        #{dirty := false, value := Value} -> erx_f2fs_core:put_node(State, Ino, Value)
+    end.
+
+%% A commit block's pre-image: the block with every bit of its footer's
+%% cp_ver ([F 43]) inverted, so it matches the epoch under none of the
+%% walk's three rules ([R 50]) and differs from the commit block only
+%% inside its last sector.
+pre_image(Block) ->
+    At = byte_size(Block) - ?ERX_F2FS_NODE_FOOTER_SIZE + ?ERX_F2FS_NODE_FOOTER_OFF_CP_VER,
+    <<Head:At/binary, CpVer:64, Tail/binary>> = Block,
+    <<Head/binary, (bnot CpVer band (1 bsl 64 - 1)):64, Tail/binary>>.
 
 -doc """
 The checkpoint of State of Kind from Blocks, the metadata cache: {ok,
@@ -176,7 +274,7 @@ checkpoint(State0, Kind, Blocks) ->
                         || {Slot, Address} <- DentryPlaces],
         %% erx-seed: f2fs-node-write-before
         NodeWrites = [{Address, erx_f2fs_core:encode_node(Super, completed(maps:get(Nid, NodeValues),
-                                                                           fun(Footer) -> footer(Footer, Committed, Next) end))}
+                                                                           fun(Footer) -> footer(Footer, Committed, Next, 0) end))}
                       || {Nid, Address, Next} <- NodePlaces],
         {NatWrites, NatBitmap} = nat(Epoch, Blocks),
         {SitWrites, SitBitmap} = sit(Epoch),
@@ -216,8 +314,12 @@ node({Nid, _Kind, Ino}, State, Blocks) ->
 completed({inode, #{footer := Footer} = Inode}, Complete) -> {inode, Inode#{footer := Complete(Footer)}};
 completed({Kind, Body, Footer}, Complete) -> {Kind, Body, Complete(Footer)}.
 
-footer(#{flag := Flag} = Footer, #{checkpoint_ver := Version, crc := Crc}, Next) ->
-    Footer#{flag := Flag band bnot (?ERX_F2FS_NODE_MARK_FSYNC bor ?ERX_F2FS_NODE_MARK_DENTRY),
+%% A node's footer completed for its block at the log's position before
+%% Next: the committed version with the committed CRC in its upper 32 bits,
+%% Next, and Marks, the fsync and dentry marks it carries, set whatever the
+%% held footer had.
+footer(#{flag := Flag} = Footer, #{checkpoint_ver := Version, crc := Crc}, Next, Marks) ->
+    Footer#{flag := Flag band bnot (?ERX_F2FS_NODE_MARK_FSYNC bor ?ERX_F2FS_NODE_MARK_DENTRY) bor Marks,
             cp_ver := Version bor (Crc bsl 32), next_blkaddr := Next}.
 
 allocate(State, Type) ->

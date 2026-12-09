@@ -76,7 +76,7 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
-         free_sections/1, charge/1, charge_bound/0, fsync_facts/3, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+         free_sections/1, charge/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
@@ -119,8 +119,9 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 %% a record. files holds per inode the facts of its file: created, with
 %% the directory it was made in and whether the committed tree held an
 %% entry of its name there; names_changed, when a name of it was linked,
-%% moved or removed, its creation aside; and freed, when a node of it was
-%% freed. added holds the names {Dir, Name} the epoch put in a directory
+%% moved or removed, its creation aside; freed, when a node of it was
+%% freed; and recorded, when a record of it was written, so a later one
+%% carries no dentry mark. added holds the names {Dir, Name} the epoch put in a directory
 %% that still stand, and vacated the committed names it removed, so a name
 %% removed from a directory was committed exactly when added does not
 %% hold it. chain is the record's share of the epoch's charge, the blocks
@@ -1140,10 +1141,11 @@ pass_over(#state{victim = Victim, passed = Passed} = State, Section) ->
                 passed = gb_sets:add_element(Section, Passed)}.
 
 -doc """
-The epoch's charge (docs/design-f2fs.md, "The room rule"): the blocks the
-next checkpoint writes into the logs, its dirty nodes and dentry blocks,
+The epoch's charge (docs/design-f2fs.md, "The room rule"): its dirty
+nodes and dentry blocks, which the next checkpoint writes into the logs,
 and the chain, the blocks the mount checkpoint after a cut writes for
-the records the epoch wrote.
+the records the epoch wrote. A node a record wrote is clean, so it moves
+from the first part to the chain, and is dirty again only when it changes.
 """.
 -spec charge(state()) -> #{nodes := non_neg_integer(), dentry_blocks := non_neg_integer(),
                            chain := non_neg_integer()}.
@@ -1157,17 +1159,20 @@ charged(State) ->
 
 -doc """
 What an fsync of a file decides on (docs/design-f2fs.md, "fsync"):
-whether it is a regular file, its links, whether a name of it was
+whether it is a regular file, whether its data is inline, which replay
+refuses, its links, whether a name of it was
 linked, moved or removed since the checkpoint, whether a node of it was
 freed since, and, when it was created since, whether its parent
 directory was too and whether the committed tree held an entry of its
-name in that parent; the node blocks its record writes, its dirty direct
-nodes and its inode block; the blocks valid at the checkpoint and those
+name in that parent, and whether a record of it was written since; the
+node blocks its record writes, its dirty direct nodes and its inode
+block; the blocks valid at the checkpoint and those
 allocated in the epoch, and user_block_count; and the epoch's charge.
 """.
--type fsync_facts() :: #{regular := boolean(), links := non_neg_integer(),
+-type fsync_facts() :: #{regular := boolean(), inline := boolean(), links := non_neg_integer(),
                          names_changed := boolean(), freed := boolean(),
                          created := none | #{parent_created := boolean(), name_held := boolean()},
+                         recorded := boolean(),
                          record_nodes := pos_integer(), blocks := non_neg_integer(),
                          user_blocks := non_neg_integer(), charge := non_neg_integer()}.
 
@@ -1181,21 +1186,44 @@ fsync_facts(#state{volume = #{checkpoint := #{valid_block_count := Valid, user_b
                    nodes = Nodes, allocated = Allocated, facts = #facts{files = Files}} = State,
             Ino, Blocks) ->
     run(fun() ->
-                #{i_mode := Mode, i_links := Links} = ok(inode(view(State), Ino, Blocks)),
+                #{i_mode := Mode, i_links := Links} = Inode = ok(inode(view(State), Ino, Blocks)),
                 File = maps:get(Ino, Files, #{}),
                 Created = case File of
-                              #{created := {Parent, Held}} ->
+                              #{created := {Parent, _Name, Held}} ->
                                   #{parent_created => is_map_key(created, maps:get(Parent, Files, #{})),
                                     name_held => Held};
                               #{} ->
                                   none
                           end,
                 Direct = [Nid || Nid := {direct, _Addresses, #{ino := Of}} <- Nodes, Of =:= Ino],
-                #{regular => Mode band ?ERX_F2FS_MODE_TYPE_MASK =:= ?ERX_F2FS_MODE_REG, links => Links,
+                #{regular => Mode band ?ERX_F2FS_MODE_TYPE_MASK =:= ?ERX_F2FS_MODE_REG,
+                  inline => is_map_key(inline_data, Inode), links => Links,
                   names_changed => is_map_key(names_changed, File), freed => is_map_key(freed, File),
-                  created => Created, record_nodes => length(Direct) + 1, blocks => Valid + Allocated,
+                  created => Created, recorded => is_map_key(recorded, File), record_nodes => length(Direct) + 1, blocks => Valid + Allocated,
                   user_blocks => User, charge => charged(State)}
         end).
+
+-doc """
+State once a record of inode Ino's file is durable (docs/design-f2fs.md,
+"fsync"): Nids, the nodes the record wrote, each already at its record
+block by set_node/5, clean, Charge, the record's share of the charge,
+added to the chain, and the file recorded. Its indirect nodes stay dirty
+and its NAT and SIT changes pending for the next checkpoint. When the
+record carries the dentry mark, Marked, the name the file was created
+under is durable, as a committed one is: it leaves the names the epoch
+added, so its removal is a committed name's, which a file made under it
+later finds held, and no later record's dentry mark removes it.
+""".
+-spec recorded(state(), non_neg_integer(), [non_neg_integer()], non_neg_integer(), boolean()) -> state().
+recorded(#state{nodes = Nodes, facts = #facts{chain = Chain, files = Files, added = Added} = Facts} = State,
+         Ino, Nids, Charge, Marked) ->
+    Durable = case {Marked, Files} of
+                  {true, #{Ino := #{created := {Dir, Name, _Held}}}} -> sets:del_element({Dir, Name}, Added);
+                  {false, _} -> Added
+              end,
+    noted(State#state{nodes = maps:without(Nids, Nodes),
+                      facts = Facts#facts{chain = Chain + Charge, added = Durable}},
+          Ino, recorded).
 
 -doc """
 The blocks the epoch's charge stays within, one segment's, the least a
@@ -1227,11 +1255,12 @@ after it, as a checkpoint's nodes do (docs/design-f2fs.md, "The room
 rule"): the blocks lie where the allocator places them, the walk reads
 them and the block after them, and the mount's position rule (state/2)
 moves the log past all of them, to a free section when they reach its
-section's end. The mount walks from the committed checkpoint's position,
-which is the log's next block while nothing but a checkpoint writes into
-the log, as for the warm node log with no fsync records; and its free
-set holds State's, so only the difference is the mount's. {error,
-enospc} when no free section is left for them.
+section's end. The mount walks from the committed checkpoint's position;
+the records the epoch wrote lie between it and the log's next block,
+already allocated in State, so walking on from the log's next block
+takes the sections the whole walk takes; and its free set holds
+State's, so only the difference is the mount's. {error, enospc} when no
+free section is left for them.
 """.
 -spec cut_free(state(), 0..5, non_neg_integer()) -> {ok, non_neg_integer()} | {error, enospc}.
 cut_free(#state{logs = Logs, volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}}} = State,
@@ -2021,12 +2050,14 @@ vacated(#state{facts = #facts{added = Added, vacated = Vacated} = Facts} = State
                         end}.
 
 %% State with inode Ino's file created in the epoch as Name in directory
-%% Dir, and whether the committed tree held an entry of Name there.
+%% Dir, and whether the committed tree, or a record's dentry mark, held an
+%% entry of Name there.
 created(#state{facts = #facts{files = Files, vacated = Vacated} = Facts} = State, Ino, Dir, Name) ->
     File = maps:get(Ino, Files, #{}),
-    State#state{facts = Facts#facts{files = Files#{Ino => File#{created => {Dir, sets:is_element({Dir, Name}, Vacated)}}}}}.
+    State#state{facts = Facts#facts{files = Files#{Ino => File#{created => {Dir, binary:copy(Name),
+                                                                           sets:is_element({Dir, Name}, Vacated)}}}}}.
 
-%% State with Fact, names_changed or freed, holding of inode Ino's file.
+%% State with Fact, names_changed, freed or recorded, holding of inode Ino's file.
 noted(#state{facts = #facts{files = Files} = Facts} = State, Ino, Fact) ->
     File = maps:get(Ino, Files, #{}),
     State#state{facts = Facts#facts{files = Files#{Ino => File#{Fact => true}}}}.

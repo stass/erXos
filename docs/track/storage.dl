@@ -2158,10 +2158,25 @@ item(id: :f2fs_replay_linux_chain_shapes, title: "F2FS replay, the chain shapes 
     (`{replay, layout}`). Refusing is safe: the files stay on the medium, and one mount in Linux replays them
     and writes a checkpoint. The F2FS oracle guest's chain probes (`oracle_chain_refused`) settle which of
     these Linux's own `fdatasync` chains hold; each is then replayed as the design says, or kept refused.
-    Read-only mounts, a trial's included, refuse every chain (`unreplayed/1` in `erx_f2fs_volume`) rather
-    than replay it in memory as the design states: a read-only mount builds no state today. Until erXos writes
-    records only a Linux chain meets either; a trial after an unordered end meets erXos's own once it does.
+    Since replay refuses inline data, `erx_f2fs_plan:fsync_route/1` sends an `fsync` of an inline file, which
+    only another writer's volume holds, to a checkpoint until it does.
+    Read-only mounts refuse every chain, Linux's among them: `storage_f2fs_read_only_mount_refuses_chain`.
     """).
   see(target: "docs/design-f2fs.md").
   tag(name: :planned_feature).
+}
+
+item(id: :storage_f2fs_read_only_mount_refuses_chain, title: "storage, F2FS: a read-only mount refuses the chain an fsync record leaves", severity: :high) {
+  body(text: """
+    storage, F2FS ([design-f2fs.md](design-f2fs.md#read-only-mounts)): a read-only mount, a trial's or one
+    that a volume's features, size, sections or room require, replays the chain in memory as the design
+    states. `erx_f2fs_volume:writable_mounted/3` instead refuses every chain with `eintegrity`
+    (`unreplayed/1`), since a read-only mount builds no state. erXos's `fsync` writes records, so a power
+    cut after an answered `fsync` leaves a chain of erXos's own, and the next read-only mount of that volume,
+    a trial boot's above all, fails until a read-write mount replays the chain and checkpoints it. Nothing is
+    lost: the files stay on the medium and a read-write mount serves them. The fix builds the state a
+    read-only mount needs and runs `erx_f2fs_core:replay/4` over it without the mount checkpoint.
+    """).
+  see(target: "docs/design-f2fs.md#read-only-mounts").
+  tag(name: :bug).
 }

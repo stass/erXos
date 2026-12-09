@@ -133,10 +133,10 @@ class ErxF2fsVolumeTest < Minitest::Test
              replacement: '    [Ino || Ino <- Orphans, Held =:= Held].',
              caught_by: 'an_unlinked_file_stays_readable_until_its_last_hold_goes_test'),
     Seed.new(fault: "the mount leaving the checkpoint's orphans", source: VOLUME,
-             anchor: "            case reaped(State\#{core => Core, holds => erx_f2fs_core:no_holds(),\n" \
-                     "                                verdict => erx_f2fs_clean:no_verdict()}) of\n",
-             replacement: "            case {ok, State\#{core => Core, holds => erx_f2fs_core:no_holds(),\n" \
-                          "                                verdict => erx_f2fs_clean:no_verdict()}} of\n",
+             anchor: "    case reaped(State\#{core => Core, holds => erx_f2fs_core:no_holds(),\n" \
+                     "                        verdict => erx_f2fs_clean:no_verdict()}) of\n",
+             replacement: "    case {ok, State\#{core => Core, holds => erx_f2fs_core:no_holds(),\n" \
+                          "                        verdict => erx_f2fs_clean:no_verdict()}} of\n",
              caught_by: 'an_orphan_checkpointed_between_its_freeing_steps_is_freed_by_the_mount_test_'),
     Seed.new(fault: "a write's last block merged over the medium's bytes past the size", source: REQUEST,
              anchor: '{ok, Bytes} ?= erx_f2fs_core:read(volume(Reader), Inode, From, Length, Blocks),',
@@ -151,9 +151,9 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: "        {error, eio} ->\n            {ended, {error, eio}, State}\n",
              replacement: "        {error, eio} ->\n            {{error, eio}, State}\n",
              caught_by: 'a_failed_write_or_flush_ends_the_volume_with_eio_test_'),
-    Seed.new(fault: "a failed fsync's checkpoint leaving the volume running", source: VOLUME,
-             anchor: "        {ok, Committed} -> {ok, Committed};\n        {error, _} -> {ended, {error, eio}, State}",
-             replacement: "        {ok, Committed} -> {ok, Committed};\n        {error, _} -> {{error, eio}, State}",
+    Seed.new(fault: 'a failed fsync leaving the volume running', source: VOLUME,
+             anchor: "        {ok, Synced} -> {ok, Synced};\n        {error, _} -> {ended, {error, eio}, State}",
+             replacement: "        {ok, Synced} -> {ok, Synced};\n        {error, _} -> {{error, eio}, State}",
              caught_by: 'a_failed_write_or_flush_ends_the_volume_with_eio_test_'),
     Seed.new(fault: 'a handle answering an access it was not opened for', source: REQUEST,
              anchor: 'opened_for({Node, Access, Append, _No}, Need) when (Access =:= Need orelse Access =:= read_write) andalso',
@@ -323,7 +323,12 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: 'call(Request, {{Holder, _Root}, Volume}) -> step(Request, Holder, Volume).',
              replacement: 'call(Request, {{Holder, _Root}, Volume}) -> self() ! {seeded_call, Request}, ' \
                           'step(Request, Holder, Volume).',
-             caught_by: 'a_stat_of_three_names_is_one_message_to_the_volume_test')
+             caught_by: 'a_stat_of_three_names_is_one_message_to_the_volume_test'),
+    Seed.new(fault: "a record's two phases written as one, the flush between them dropped", source: PLAN,
+             anchor: "true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | DnodeWrites]),\n" \
+                     '                              [{Commit, CommitBlock}]], Recorded1};',
+             replacement: 'true -> {ok, [lists:keysort(1, [{Commit, CommitBlock} | DnodeWrites])], Recorded1};',
+             caught_by: 'a_one_block_files_fsync_is_a_record_of_two_writes_and_two_flushes_test')
   ].freeze
 
   def test_eunit_cases_pass

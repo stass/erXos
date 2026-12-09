@@ -1103,9 +1103,12 @@ contents(Volume, Handle, At, Acc) ->
         {ok, Bytes} -> contents(Volume, Handle, At + byte_size(Bytes), <<Acc/binary, Bytes/binary>>)
     end.
 
-%% A file's bytes on Medium, through a read-only volume.
-file_on(Medium, Path) ->
-    {Volume, _Device} = start_on(Medium, read_only),
+%% A file's bytes on Medium, through a read-only volume, or through one of
+%% Mode, a read-write one replaying the chain a read-only one refuses.
+file_on(Medium, Path) -> file_on(Medium, Path, read_only).
+
+file_on(Medium, Path, Mode) ->
+    {Volume, _Device} = start_on(Medium, Mode),
     {ok, Handle} = erx_f2fs_calls:open(node(Volume, Path), 0, Volume),
     Bytes = contents(Volume, Handle),
     stop(Volume),
@@ -1141,13 +1144,15 @@ overwritten(Old, At, Bytes) ->
       (binary:part(Padded, min(End, byte_size(Padded)), max(0, byte_size(Padded) - End)))/binary>>.
 
 %% A read-write volume writes its mount checkpoint, reads a write back
-%% before and after the fsync that commits it, and its unmount checkpoint
-%% leaves a medium whose file holds the write. Every crash state of what
-%% it wrote mounts at one of its checkpoints, with the file's old bytes
-%% before the fsync's and its new bytes from it on: each phase between two
-%% flushes over the medium as the flushes before left it, sampled as none
-%% of its blocks, all, all but each one, each torn in half and random
-%% subsets.
+%% before and after the fsync whose record commits it, and its unmount
+%% checkpoint leaves a medium whose file holds the write. Every crash
+%% state of what it wrote mounts read-write at one of its checkpoints,
+%% replaying the record where it is whole: the file's old bytes before the
+%% record's second phase ([C 7]), old or new bytes during it, its commit
+%% block whole or its pre-image, and its new bytes from then on; each
+%% phase between two flushes over the medium as the flushes before left
+%% it, sampled as none of its blocks, all, all but each one, each torn in
+%% half and random subsets.
 a_write_survives_fsync_unmount_and_every_cut_test_() ->
     {timeout, 900,
      fun() ->
@@ -1165,17 +1170,27 @@ a_write_survives_fsync_unmount_and_every_cut_test_() ->
              ?assertEqual(New, contents(Volume, Handle)),
              ?assertEqual(ok, erx_f2fs_volume:unmount(Volume)),
              {After, Journal} = gen_server:call(Device, journal),
-             ?assertEqual(V0 + 3, version(After)),
+             %% The corpus file takes a record, or a checkpoint where its
+             %% facts or the room rule send it to one.
+             Recorded = version(After) =:= V0 + 2,
+             ?assert(Recorded orelse version(After) =:= V0 + 3),
              ?assertEqual(New, file_on(After, Path)),
-             cuts(Medium, Journal, fun(Crashed) ->
-                                           V = version(Crashed),
-                                           ?assert(V >= V0 andalso V =< V0 + 3),
-                                           Expected = case V >= V0 + 2 of
-                                                          true -> New;
-                                                          false -> Old
-                                                      end,
-                                           ?assertEqual({V, Expected}, {V, file_on(Crashed, Path)})
-                                   end)
+             Commit = case Recorded of
+                          true -> commit_phase(phases(Journal));
+                          false -> 3
+                      end,
+             indexed_cuts(Medium, Journal,
+                          fun(Crashed, Phase) ->
+                                  V = version(Crashed),
+                                  ?assert(V >= V0 andalso V =< version(After)),
+                                  Expected = if
+                                                 Phase < Commit -> [Old];
+                                                 Phase =:= Commit -> [Old, New];
+                                                 true -> [New]
+                                             end,
+                                  Read = file_on(Crashed, Path, read_write),
+                                  ?assert(lists:member(Read, Expected), {V, Phase})
+                          end)
      end}.
 
 %% On the 64 GiB disk's first boot's volume, whose SIT and NAT copies span
@@ -1200,21 +1215,107 @@ a_new_file_fsynced_is_on_a_64_gib_disks_volume_test_() ->
              ?assertEqual(ok, erx_f2fs_calls:fsync(SH, Volume)),
              {Written, _Journal} = gen_server:call(Device, journal),
              stop(Volume),
-             ?assertEqual({[<<"synced">>], Synced}, lists:keyfind([<<"synced">>], 1, paths_on(Written))),
              {Again, _} = start_on(Written, read_write),
              ?assertEqual({[<<"synced">>], Synced}, lists:keyfind([<<"synced">>], 1, paths(Again, root_of(Again)))),
              stop(Again)
      end}.
 
 %% Check over every crash state of Journal's writes on Medium.
-cuts(Medium, Journal, Check) ->
+cuts(Medium, Journal, Check) -> indexed_cuts(Medium, Journal, fun(Crashed, _Phase) -> Check(Crashed) end).
+
+%%% fsync records (docs/design-f2fs.md, "fsync")
+
+%% The journal's entries a call made: Journal less the Before it extends.
+since(Before, Journal) -> lists:nthtail(length(Before), Journal).
+
+%% A one-link file of one block, made, written and fsynced, its first
+%% fsync a record: two block writes of its commit block's address, the
+%% pre-image and the commit block, each followed by a flush, and no
+%% checkpoint, so the volume's version stays the mount checkpoint's.
+a_one_block_files_fsync_is_a_record_of_two_writes_and_two_flushes_test() ->
+    {Volume, Device} = start_on(fresh(), read_write),
+    {_F, Handle} = file(Volume, root_of(Volume), <<"f">>),
+    ?assertEqual({ok, ?BLOCK, 0}, erx_f2fs_calls:write(Handle, 0, binary:copy(<<16#7e>>, ?BLOCK), Volume)),
+    {Mounted, Before} = gen_server:call(Device, journal),
+    ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+    {Synced, Journal} = gen_server:call(Device, journal),
+    stop(Volume),
+    ?assertMatch([{write, [{A, _}]}, flush, {write, [{A, _}]}, flush], since(Before, Journal)),
+    ?assertEqual(version(Mounted), version(Synced)).
+
+%% A record is durable without a checkpoint: a volume stopped after an
+%% fsync's record, with no checkpoint after it, leaves a medium whose next
+%% read-write mount replays the record and serves the file as written,
+%% beside a file written and not synced, which it does not hold. Every
+%% cut of the record ([C 7]) mounts with the file whole or absent: absent
+%% before its second phase, either during it, whole after it.
+a_record_is_replayed_by_the_next_read_write_mount_test() ->
+    {Volume, Device} = start_on(fresh(), read_write),
+    Root = root_of(Volume),
+    Bytes = binary:copy(<<16#3c>>, 3 * ?BLOCK + 100),
+    {_S, SH} = file(Volume, Root, <<"synced">>),
+    ?assertEqual({ok, byte_size(Bytes), 0}, erx_f2fs_calls:write(SH, 0, Bytes, Volume)),
+    {_U, UH} = file(Volume, Root, <<"unsynced">>),
+    ?assertEqual({ok, 10, 0}, erx_f2fs_calls:write(UH, 0, binary:copy(<<1>>, 10), Volume)),
+    {Mounted, Before} = gen_server:call(Device, journal),
+    ?assertEqual(ok, erx_f2fs_calls:fsync(SH, Volume)),
+    {Written, Journal} = gen_server:call(Device, journal),
+    stop(Volume),
+    ?assertEqual(version(Mounted), version(Written)),
+    ?assertEqual([{[<<"synced">>], Bytes}], replayed_paths(Written)),
+    indexed_cuts(Mounted, since(Before, Journal),
+                 fun(Crashed, Phase) ->
+                         Expected = case Phase of
+                                        0 -> [[]];
+                                        1 -> [[], [{[<<"synced">>], Bytes}]];
+                                        _ -> [[{[<<"synced">>], Bytes}]]
+                                    end,
+                         ?assert(lists:member(replayed_paths(Crashed), Expected), Phase)
+                 end).
+
+%% The paths on Medium through a read-write volume, which replays its chain.
+replayed_paths(Medium) ->
+    {Volume, _Device} = start_on(Medium, read_write),
+    Paths = paths(Volume, root_of(Volume)),
+    stop(Volume),
+    Paths.
+
+%% A file of two links takes a checkpoint, never a record, and a one-link
+%% file a record, so only the first fsync moves the volume's version.
+an_fsync_of_a_file_of_two_links_takes_a_checkpoint_test() ->
+    {Volume, Device} = start_on(fresh(), read_write),
+    Root = root_of(Volume),
+    {F, FH} = file(Volume, Root, <<"f">>),
+    ?assertMatch({ok, F, _}, erx_f2fs_calls:make(Root, <<"g">>, {link, F}, Volume)),
+    {_O, OH} = file(Volume, Root, <<"one">>),
+    {Mounted, _} = gen_server:call(Device, journal),
+    ?assertEqual(ok, erx_f2fs_calls:fsync(FH, Volume)),
+    {Checkpointed, _} = gen_server:call(Device, journal),
+    ?assertEqual(version(Mounted) + 1, version(Checkpointed)),
+    ?assertEqual({ok, 5, 0}, erx_f2fs_calls:write(OH, 0, <<"hello">>, Volume)),
+    ?assertEqual(ok, erx_f2fs_calls:fsync(OH, Volume)),
+    {Recorded, _} = gen_server:call(Device, journal),
+    stop(Volume),
+    ?assertEqual(version(Checkpointed), version(Recorded)).
+
+%% Check over every crash state of Journal's writes on Medium, each with
+%% the index of the phase it cut, from 0.
+indexed_cuts(Medium, Journal, Check) ->
     rand:seed(exsss, {16#f2f5, 10, length(Journal)}),
-    lists:foldl(fun(Phase, Prefix) ->
+    lists:foldl(fun({Index, Phase}, Prefix) ->
                         Writes = lists:append([Blocks || {write, Blocks} <- Phase]),
-                        [Check(landed(Prefix, Landed)) || Landed <- landings(Writes, Prefix)],
+                        [Check(landed(Prefix, Landed), Index) || Landed <- landings(Writes, Prefix)],
                         landed(Prefix, Writes)
-                end, Medium, phases(Journal)),
+                end, Medium, lists:enumerate(0, phases(Journal))),
     ok.
+
+%% The index of a record's second phase among Phases: the first phase
+%% that writes only blocks the phase before wrote, its commit block over
+%% the pre-image.
+commit_phase(Phases) ->
+    Addresses = [lists:usort([A || {write, Blocks} <- P, {A, _} <- Blocks]) || P <- Phases],
+    hd([I || {I, {Before, Now}} <- lists:enumerate(1, lists:zip(lists:droplast(Addresses), tl(Addresses))),
+             Now =/= [], Now -- Before =:= []]).
 
 %% The journal's writes between flushes, a list for each.
 phases(Journal) ->
@@ -2145,14 +2246,14 @@ a_volumes_kept_versions_stay_bounded_test_() ->
 a_reused_nid_takes_the_mounts_version_test() ->
     {Volume, _Device} = start_on(fresh(), read_write),
     Root = root_of(Volume),
-    {K, KH} = file(Volume, Root, <<"k">>),
+    {K, _KH} = file(Volume, Root, <<"k">>),
     Stamp = data_version(Volume, K),
     {F, FH} = file(Volume, Root, <<"f">>),
     {ok, 3, 0} = erx_f2fs_calls:write(FH, 0, <<"abc">>, Volume),
     ?assertNotEqual(Stamp, data_version(Volume, F)),
     ok = erx_f2fs_calls:unlink(Root, <<"f">>, file, Volume),
     [ok = erx_f2fs_calls:Release(Held, Volume) || {Release, Held} <- [{clunk, FH}, {forget, F}]],
-    ok = erx_f2fs_calls:fsync(KH, Volume),
+    ok = erx_f2fs_volume:checkpoint(Volume, #{freeze => false}),
     {G, _} = file(Volume, Root, <<"g">>),
     ?assertEqual(nid(F), nid(G)),
     ?assertEqual(Stamp, data_version(Volume, G)),
@@ -3016,12 +3117,12 @@ a_freed_nid_is_not_handed_out_again_test() ->
 -define(CHURN_BLOCK, 1000).
 
 %% Three rounds on Volume below Root of two files made, each with a direct
-%% node, committed by an fsync, then removed and freed, with a file made in
-%% the same epoch before the fsync that commits the freeing. No file made
+%% node, committed by a checkpoint, then removed and freed, with a file made in
+%% the same epoch before the checkpoint that commits the freeing. No file made
 %% in the epoch that freed a nid takes it; each later round's inodes take
 %% the nids the round before freed, lowest first, each with a greater
 %% i_generation than the freed inode's, its later epoch's (docs/design-f2fs.md,
-%% "The volume state" and "Inodes"). The paths each fsync commits, their bytes digested, from
+%% "The volume state" and "Inodes"). The paths each checkpoint commits, their bytes digested, from
 %% what the rounds wrote: a walk would hold the files it reads, and a held
 %% file is not freed.
 nid_churn_workload(Volume, Root) ->
@@ -3040,8 +3141,7 @@ churn_round(Volume, Root, Round, {Freed, Kept, Snapshots}) ->
     Taken = [{Nid, Generation} || {_, Nid, Generation, _} <- Made],
     [?assertEqual({reused, [Nid || {Nid, _} <- Freed]}, {reused, [Nid || {Nid, _} <- Taken]}) || Freed =/= []],
     [?assert(Generation > Was) || {{_, Was}, {_, Generation}} <- lists:zip(Freed, Taken, trim)],
-    [{_, _, _, First} | _] = Made,
-    ?assertEqual(ok, erx_f2fs_calls:fsync(First, Volume)),
+    ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
     Removed = [{[churn_name(Round, K)], churned(Round, K)} || K <- [1, 2]],
     [begin
          ?assertEqual(ok, erx_f2fs_calls:unlink(Root, churn_name(Round, K), file, Volume)),
@@ -3053,7 +3153,7 @@ churn_round(Volume, Root, Round, {Freed, Kept, Snapshots}) ->
     ok = marked(Volume, Handle, [{0, 10 + Round}, {?CHURN_BLOCK, 9}]),
     ?assertEqual({in_the_freeing_epoch, false},
                  {in_the_freeing_epoch, lists:keymember(OtherPath band 16#ffffffff, 1, Taken)}),
-    ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+    ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
     Kept1 = [{[Name], churned(10 + Round, 9)} | Kept],
     {Taken, Kept1, [digested(lists:sort(Kept1)), digested(lists:sort(Removed ++ Kept)) | Snapshots]}.
 
@@ -3456,7 +3556,7 @@ truncates_free_what_lies_past_the_size_and_survive_every_cut_test_() ->
              ?assertEqual(Fresh#{valid_block_count := FreshBlocks + 9 + Nodes - 1,
                                  valid_node_count := FreshNodes + Nodes - 1}, counts(Volume)),
              ?assertEqual(9 + Nodes, IBlocks()),
-             ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
              Setattr = fun(Changes) -> set_attrs({node, F}, Changes, Volume) end,
              Step = fun(NewSize, Data, Freed) ->
                             Counts = counts(Volume),
@@ -3473,7 +3573,7 @@ truncates_free_what_lies_past_the_size_and_survive_every_cut_test_() ->
              Step(1000000 * ?BLOCK + 7, 3, 3 + 2 + 1),
              [?assertEqual(binary:copy(<<K>>, ?BLOCK), Read(Block)) || {Block, K} <- Marks, Block < 1000000],
              ?assertEqual(<<>>, Read(1500000)),
-             ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
              %% Inside the second direct tree: indirect tree 1 goes whole.
              Step(2600 * ?BLOCK + 10, 2, 3),
              %% Inside a mapped block: its bytes past the size are zeroed,
@@ -3487,7 +3587,7 @@ truncates_free_what_lies_past_the_size_and_survive_every_cut_test_() ->
              ?assertEqual({ok, 4, 7000 * ?BLOCK + 1}, erx_f2fs_calls:write(Handle, 7000 * ?BLOCK + 1, <<"tail">>, Volume)),
              ?assertEqual(<<0:(?BLOCK * 8)>>, Read(4999)),
              ?assertEqual(<<0, "tail">>, Read(7000)),
-             ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
              %% Emptied by an open with O_TRUNC: only the inode is left.
              ?assertMatch({ok, _}, erx_f2fs_calls:open(F, ?ERX_P9_O_RDWR bor ?ERX_P9_O_TRUNC, Volume)),
              ?assertEqual({0, 1, Fresh}, {Size(), IBlocks(), counts(Volume)}),
@@ -3534,7 +3634,7 @@ committed_file(Crashed, Committed) ->
 
 %% A file of more nodes than one step frees, removed while a handle holds
 %% it: every crash state of the volume's writes mounts at one of its
-%% checkpoints, the one an fsync wrote while the handle held the file
+%% checkpoints, the one a checkpoint call wrote while the handle held the file
 %% listing it as an orphan, and a read-write mount frees that orphan in
 %% steps before its mount checkpoint, so its counts return to the fresh
 %% volume's and the orphan list is empty.
@@ -3549,10 +3649,10 @@ an_orphan_is_freed_by_the_mount_after_every_cut_test_() ->
              {A, Handle} = file(Volume, Root, <<"a">>),
              Marks = [{Block, 16#a5} || Block <- sparse_blocks(66)],
              ok = marked(Volume, Handle, Marks),
-             ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
              Written = counts(Volume),
              ?assertEqual(ok, erx_f2fs_calls:unlink(Root, <<"a">>, file, Volume)),
-             ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
              [?assertEqual(binary:copy(<<K>>, ?BLOCK), block_at(Volume, Handle, B)) || {B, K} <- Marks],
              ok = erx_f2fs_calls:clunk(Handle, Volume),
              ok = erx_f2fs_calls:forget(A, Volume),

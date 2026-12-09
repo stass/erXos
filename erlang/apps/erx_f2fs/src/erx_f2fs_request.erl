@@ -46,7 +46,8 @@ file's size and zeros at and past it, the size once they are set (or, for
 a truncate's rewrite, {setattr, Changes}, the setattr's changes, the size
 among them) and the write's answer, naming the bytes they take, so a write may be short. The
 volume claims the blocks, sets them in their slots and writes them
-(erx_f2fs_volume). An fsync answers the move checkpoint. A make of a
+(erx_f2fs_volume). An fsync answers the move {fsync, Ino}, its file's
+inode, whose record or checkpoint the volume writes. A make of a
 regular file, a directory, a symlink or a hard link, an unlink, a rename
 and a setattr are checked
 here in erx_f2fs_core's order, the errno each refusal answers included, and
@@ -157,7 +158,8 @@ only by reader/2 and read only by volume/1 and version/2.
 -opaque reader() :: {erx_f2fs_core:volume(), fun((non_neg_integer()) -> non_neg_integer())}.
 -doc "What a request does next.".
 -type move() :: {reply, term()} | {then, step()} | {failed, non_neg_integer(), failure()} |
-                checkpoint | {change, erx_f2fs_core:change(), fun((term()) -> move())} |
+                checkpoint | {fsync, non_neg_integer()} |
+                {change, erx_f2fs_core:change(), fun((term()) -> move())} |
                 {write, non_neg_integer(), [{non_neg_integer(), binary()}],
                  non_neg_integer() | {setattr, erx_f2fs_core:attributes()}, term()} |
                 {and_then, move(), move()} | {steps, erx_f2fs_core:change(), move()}.
@@ -216,10 +218,14 @@ start({readlink, Node}, _Reader) ->
                            end)};
 start(statfs, Reader) ->
     {reply, {ok, statfs(volume(Reader))}};
-start({fsync, _Handle}, Reader) ->
-    case writable(volume(Reader)) of
-        true -> checkpoint;
-        false -> {reply, ok}
+start({fsync, Handle}, Reader) ->
+    case {writable(volume(Reader)), Handle} of
+        {false, _} ->
+            {reply, ok};
+        {true, {Node, _Access, _Append, _No}} ->
+            {then, presented(Node, fun(_Inode, _Reader, _Blocks) -> {fsync, erx_f2fs_core:ref_nid(Node)} end)};
+        {true, _Malformed} ->
+            {reply, {error, ebadf}}
     end;
 start({Mutation, Arguments}, Start)
   when Mutation =:= write; Mutation =:= make; Mutation =:= setattr; Mutation =:= unlink;

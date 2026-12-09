@@ -521,7 +521,9 @@ section 16.4.3.
 F2FS commits its state in **checkpoints**: a checkpoint names the
 tables that say which blocks are in use. Between two checkpoints, an
 `fsync` of one file appends a **roll-forward record** to a chain that
-the next mount replays. What a mount rebuilds after a cut, the last
+the next mount replays. Once a record is durable its blocks are the
+file's live nodes, so the next checkpoint writes them again only if
+they change. What a mount rebuilds after a cut, the last
 checkpoint and its chain, the design calls the **durable view**, and
 its one rule is that no write ever lands on a block the durable view
 references

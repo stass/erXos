@@ -72,7 +72,7 @@ a_write_over_a_cached_block_is_read_back_test() ->
                  (binary:copy(<<$a>>, ?SIZE - 110))/binary>>,
     ?assertEqual(Expected, erx_f2fs_volume_tests:contents(Volume, Handle)),
     cache_agrees(Volume, Device),
-    ok = erx_f2fs_calls:fsync(Handle, Volume),
+    ok = erx_f2fs_volume:checkpoint(Volume, #{freeze => false}),
     cache_agrees(Volume, Device),
     {Medium, _} = gen_server:call(Device, journal),
     erx_f2fs_volume_tests:stop(Volume),

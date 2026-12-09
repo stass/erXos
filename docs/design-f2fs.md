@@ -1325,7 +1325,11 @@ whole from the state at its start:
    nodes and inodes, then indirect nodes, each allocated in its log with
    its footer completed at allocation: the epoch's `cp_ver` (the
    committed version, with the committed CRC in the upper 32 bits), the
-   log's next block, no fsync or dentry mark ([R 35], [R 43]).
+   log's next block, no fsync or dentry mark ([R 35], [R 43]). A node a
+   record wrote and nothing changed since is clean, so the checkpoint
+   does not rewrite it: its NAT entry commits its record block, which
+   keeps its marks and `cp_ver`, and no later walk reads it, every walk
+   starting past it ([fsync](#fsync)).
 2. **Write the NAT blocks** holding a changed entry, each whole, into the
    copy the committed version bitmap does not select, flipping its bit
    ([F 34], [R 3]); **the SIT blocks** the same way ([F 38], [R 4]); and
@@ -1407,7 +1411,8 @@ checkpoint is the card measurement's question
 
 **The record's plan** has two phases, both in the warm node log:
 
-1. Every dirty direct node of the file but its inode block, unmarked, and
+1. Every direct node of the file changed since its last write, the dirty
+   ones, but its inode block, unmarked, and
    at the address the file's **commit block**, its inode block, will
    take, that block's **pre-image**: the commit block exactly as it will
    be written, with the fsync mark, the dentry mark when the file was
@@ -1416,7 +1421,11 @@ checkpoint is the card measurement's question
    bit of the footer's `cp_ver` inverted, so that it matches the epoch
    under none of the three matching rules ([R 50]). Then a **flush**.
 2. The commit block, over its pre-image. Then a **flush**, and the
-   `fsync` is answered.
+   `fsync` is answered. Each footer's marks are set from these facts,
+   never kept from a block a read decoded.
+
+A file with no dirty node writes nothing: its last record or the
+checkpoint already holds it ([R 42]).
 
 Only a file's last block in a record, its commit block, is marked, which
 is Linux's atomic form ([R 45]): recovery replays a file's chain blocks up
@@ -1454,9 +1463,17 @@ then planned in the new epoch, so no record straddles a checkpoint.
 
 Indirect nodes are never in a record; recovery builds the path to a
 replayed dnode ([R 57]), and the next checkpoint writes the file's
-indirect nodes. A record's blocks are live, and the blocks they replace
-stay in sections only the next commit can free, so a chain block is
-never overwritten before a checkpoint makes it unnecessary.
+indirect nodes. Once the second flush is answered, `set_node` gives each
+node the record wrote its block there, so a record's blocks are its
+nodes' live blocks from its commit: each node is clean, and the next
+checkpoint commits its NAT entry and rewrites it only if it changes
+again. A later record of the file writes only what changed since, so a
+file whose nodes stay unchanged costs no write again. The file's
+unwritten indirect nodes stay dirty, and the NAT and SIT changes stay
+pending, for the next checkpoint. The blocks a record's nodes replace,
+earlier chain blocks among them, stay in sections only the next commit
+can free, so a chain block is never overwritten before a checkpoint
+makes it unnecessary.
 
 ### The device flushes
 
@@ -1635,8 +1652,10 @@ which still ends the walk:
 [The mount checkpoint](#read-write-mounts-the-mount-checkpoint)), and
 the epoch's charge
 ([The room rule](#the-room-rule)) counts every block either writes: a
-record's node block three times, and each node a checkpoint writes once,
-as the dirty node it was; dentry blocks go to the warm data log, which
+record's node block three times, and each still-dirty node a checkpoint
+writes once, as the dirty node it was; a node a record wrote is dirty
+again only when it changes, and its charge then counts its next write
+once more; dentry blocks go to the warm data log, which
 the walk never reads. The volume keeps the charge, since the on-disk
 format bounds no chain: it runs a checkpoint before any step would carry the charge past 512
 ([What is durable when](#what-is-durable-when)), so the charge stays
@@ -1726,7 +1745,12 @@ differently:
   state with no address, its footer, nid, offset and checksum as the
   state has them, and the mount checkpoint writes each into a new block.
   A chain's node block is never live in the replayed state; it is only in
-  the footprint.
+  the footprint. A running volume does make a record's blocks its nodes'
+  live blocks ([fsync](#fsync)), because it wrote them from the very
+  nodes it holds; replay holds only what the chain says, and a replayed
+  node is the checkpoint's node with the fields of [R 55] set, which may
+  differ from the chain block in every other field, so it is written
+  whole.
 * **Data blocks are adopted where the summary rule allows.** A data
   block a replayed slot names is live where it lies when its segment
   held no valid block at the committed checkpoint or was one of its
@@ -3335,7 +3359,12 @@ Pi 4's SD card at M12; each suspected cost is on the
 watch list ([docs/track/performance.dl](track/performance.dl)):
 
 * `fsync` latency: two flushes and one block written twice per record,
-  against Linux's one preflush and FUA write;
+  against Linux's one preflush and FUA write. A record of a file with D
+  dirty direct nodes writes D + 2 node blocks, its pre-image included,
+  and its nodes are then clean, so the next checkpoint does not write
+  those D + 1 again unless they change; a file of one block whose
+  address its inode holds writes two blocks, at one address, and two
+  flushes (`erx_f2fs_volume_tests`, the record's counting test);
 * small writes without a buffer: a write of less than a block rewrites
   the whole block out of place, so a stream of short appends rewrites its
   last block each time, taking its old bytes from the block cache's data

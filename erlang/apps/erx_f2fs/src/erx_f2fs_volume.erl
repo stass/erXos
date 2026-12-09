@@ -826,6 +826,11 @@ moved(checkpoint, State) ->
         {ok, Committed} -> {ok, Committed};
         {error, _} -> {ended, {error, eio}, State}
     end;
+moved({fsync, Ino}, State) ->
+    case synced(Ino, State) of
+        {ok, Synced} -> {ok, Synced};
+        {error, _} -> {ended, {error, eio}, State}
+    end;
 moved({write, _Ino, _Placed, _Size, _Reply} = Write, State) ->
     stored(fun(S) -> tried(Write, S) end, State);
 moved({change, Change, Answer}, State) ->
@@ -858,6 +863,17 @@ committed(#{core := Core} = State) ->
     case erx_f2fs_core:changed(Core) of
         false -> {ok, State};
         true -> commit(State, ordinary)
+    end.
+
+%% The fsync of inode Ino (docs/design-f2fs.md, "fsync"): its record,
+%% each phase written and then flushed and the recorded state adopted
+%% after the last flush, or a checkpoint when the plan answers one.
+synced(Ino, #{core := Core} = State) ->
+    case stepped(fun(Given) -> erx_f2fs_plan:fsync(Core, Ino, Given) end, State) of
+        checkpoint -> committed(State);
+        {ok, Plan, Recorded} -> phased(Plan, Recorded, State);
+        {unread, _Runs} -> {error, eio};
+        {error, Failure} -> {error, failed("an fsync's record", Failure)}
     end.
 
 %% The durability facet's checkpoint: with a freeze the freezing one,
@@ -1103,11 +1119,8 @@ written_and_adopted(Core, Writes, Reply, State) ->
 commit(#{core := Core} = State, Kind) ->
     case stepped(fun(Given) -> planned(Core, Kind, Given) end, State) of
         {ok, Plan, Committed} ->
-            Kinds = kinds(Committed, dentry),
-            case lists:foldl(fun(Phase, {ok, S}) -> flushed(written(Phase, Kinds, S));
-                                (_Phase, Failed) -> Failed
-                             end, {ok, State}, Plan) of
-                {ok, State2} -> lived(Kind, State2#{core := Committed});
+            case phased(Plan, Committed, State) of
+                {ok, State2} -> lived(Kind, State2);
                 Failed -> Failed
             end;
         {unread, _Runs} ->
@@ -1131,6 +1144,18 @@ lived(ordinary, #{core := Core} = State) ->
         epochs ->
             logger:notice("f2fs: the mount's 2^32 epochs are spent; the volume ends after this checkpoint"),
             {error, eio}
+    end.
+
+%% Plan's phases written, each then flushed, and Core, the state once the
+%% last flush is answered, adopted: {ok, State}, or {error, eio} for a write
+%% or a flush that failed, with nothing adopted.
+phased(Plan, Core, State) ->
+    Kinds = kinds(Core, dentry),
+    case lists:foldl(fun(Phase, {ok, S}) -> flushed(written(Phase, Kinds, S));
+                        (_Phase, Failed) -> Failed
+                     end, {ok, State}, Plan) of
+        {ok, State1} -> {ok, State1#{core := Core}};
+        Failed -> Failed
     end.
 
 -ifdef(TEST).
