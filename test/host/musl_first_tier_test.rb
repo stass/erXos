@@ -3,7 +3,6 @@
 # frozen_string_literal: true
 
 require 'English'
-require 'fileutils'
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/musl'
@@ -24,18 +23,18 @@ class MuslFirstTierTest < Minitest::Test
     assert_empty present(LIBC)
   end
 
-  # Seeded fault: an archive given back one of the calls is caught, by name.
+  # Seeded fault: an archive that defines one of the calls is caught, by name, and a
+  # call the first tier keeps is not. The archive is built here, so this case runs
+  # without the runtime build.
   def test_a_libc_that_defines_fork_is_named
-    skip "build the runtime first: #{LIBC} is missing" unless File.exist?(LIBC)
     Dir.mktmpdir do |directory|
       source = File.join(directory, 'seeded.c')
-      File.write(source, "int fork(void) { return -1; }\n")
+      File.write(source, "int fork(void) { return -1; }\nint getpid(void) { return 1; }\n")
       object = File.join(directory, 'seeded.o')
       assert system(compiler, '--target=aarch64-none-elf', '-c', source, '-o', object), 'the seed compiles'
       archive = File.join(directory, 'libc.a')
-      FileUtils.cp(LIBC, archive)
-      assert system(tool('llvm-ar'), 'r', archive, object), 'the seed joins the archive'
-      assert_includes present(archive), 'fork'
+      assert system(tool('llvm-ar'), 'rc', archive, object), 'the seed makes an archive'
+      assert_equal ['fork'], present(archive)
     end
   end
 
