@@ -345,8 +345,7 @@ module Erx
     # whole by the image that carries the program (ProductionImage::Archive), as Doom's and
     # LVGL's are. Its sources, relative to base, compile with the task code generation
     # (CODE_FLAGS), musl's headers and flags, the code's own, and never with FLAGS:
-    # inherited code keeps its own warnings and dialect (CLAUDE.md, "Inherited code keeps
-    # its languages"), so -Werror and -pedantic judge erXos's own code alone. base is
+    # inherited code keeps its own warnings and dialect (CLAUDE.md, "Dependencies"), so -Werror and -pedantic judge erXos's own code alone. base is
     # mapped to name in what the objects record, so no image holds the build's path.
     # Answers directory/lib<name>.a.
     def inherited_archive(name:, base:, sources:, flags:, directory:)

@@ -217,7 +217,7 @@ int	erx_prog_file_fchown(erx_prog_file_t *file, uid_t uid, gid_t gid);
 ssize_t	erx_prog_file_readlinkat(int dirfd, const char *path, char *buf, size_t size);
 
 /*
- * The working directory (docs/design-files.md, "Native clients").  chdir
+ * The working directory (docs/design-files.md, "Native clients: `liberx`'s file client").  chdir
  * sends {local, chdir, Path}, which the handler resolves as set_cwd does,
  * following a last link, and answers with the place it reached; that place
  * becomes the copy liberx keeps, which getcwd answers and a spawn plans a

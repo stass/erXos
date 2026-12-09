@@ -171,7 +171,7 @@ gave, an open of a directory taking its kind from what it reached and not
 from `O_DIRECTORY`. The path is resolved from that place over the program's
 own table, never the table the directory was opened over, so a directory a
 starter handed on reaches nothing its child's table does not
-(design-file-requests.md, "Open-file descriptions"). It retraces the place by
+(design-file-requests.md, "Descriptions"). It retraces the place by
 name rather than walking from the directory's node
 (docs/track/files.dl, programs_dir_open_resolves_by_name); an open not in
 the table is `ebadf`, and a file's `enotdir`. A `readlink` answers the link's
