@@ -10,10 +10,10 @@ file of the domain's own tree on the data volume. A stopgap: the release holder 
 purpose of the vault, and until then the PMKs and PTs sit unsealed in the file and in
 this process, the residual docs/track/network-stack.dl records.
 
-Each facet has its own entry, which names the facet itself: request/1, the station's
-`wpa_key`, which erx_wifi_keys alone calls, and admin/1, `wpa_admin`, which only the
-facet served to root's session calls (chokepoint `wpa-holder-through-its-facets`), so
-no caller chooses its facet. The core refuses an operation of the other facet. The file is read once, at the start, at most one byte more
+Each request names its facet: request/1 sends the station's `wpa_key`, and
+erx_wifi_keys alone calls it; the `wpa_admin` facet served to root's session,
+erx_wpa_admin_facet, alone sends `{wpa_admin, Request}` (chokepoint
+`wpa-holder-through-its-facets`), so no caller chooses its facet. The core refuses an operation of the other facet. The file is read once, at the start, at most one byte more
 than the largest file the layout allows; a file that cannot be read or does not decode
 is logged, with its rule and never its bytes, and every answer is then `unavailable`
 until the domain starts again. A missing file is an empty holder only when its
@@ -32,7 +32,7 @@ rewrites what its end reports to names.
 
 -include("generated/erx_abi.hrl").
 
--export([start_link/1, request/1, admin/1]).
+-export([start_link/1, request/1]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 
 %% The holder call's deadline (docs/design-wifi.md, "Concurrency and ordering").
@@ -55,14 +55,6 @@ when it is not running.
 -spec request(erx_wpa_holder:key_operation()) -> erx_wpa_holder:answer() | timeout.
 request(Operation) ->
     call({wpa_key, Operation}).
-
--doc """
-The holder's answer to an operation of the administrator's facet, `wpa_admin`, as
-request/1 answers.
-""".
--spec admin(erx_wpa_holder:admin_operation()) -> erx_wpa_holder:answer() | timeout.
-admin(Operation) ->
-    call({wpa_admin, Operation}).
 
 %% The call's exit, whose reason carries the request, is dropped unread but for its
 %% kind: the deadline's, `timeout`, or the holder's absence, `unavailable`.

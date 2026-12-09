@@ -750,6 +750,23 @@ facet wifi_root
   service @service.wifi
   operations none
   parameter rights rw
+# wpa_admin: the development key holder's administrator facet (docs/design-wifi.md,
+# "Credentials", "Where the holder runs"), served by the WiFi domain, where
+# erx_wpa_admin_facet is its mint, to root's session template alone, so root gives a
+# network its secret with wlankey and no other session can. Its quantities are the
+# interface's (abi/services/wifi.txt).
+service wpa_admin
+  server @domain.wifi
+  interface wpa_admin
+facet wpa_admin
+  grantee @session.system
+  service @service.wpa_admin
+  operations none
+  max_request 1024
+  in_flight 1
+  reductions 100000
+  period_ns 1000000000
+  max_heap_size 8192
 facet line
   grantee @domain.bt
   service @service.line

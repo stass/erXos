@@ -17,7 +17,9 @@ class ErxWpaHolderTest < Minitest::Test
   HOLDER = 'erlang/apps/erx_wifi/src/erx_wpa_holder.erl'
   ARITH = 'erlang/apps/erx_wifi/src/erx_wpa_arith.erl'
   DEV = 'erlang/apps/erx_wifi/src/erx_wifi_keys_dev.erl'
-  TESTS = %w[test/erlang/erx_wpa_holder_tests.erl test/erlang/erx_sae_peer.erl].freeze
+  FACET = 'erlang/apps/erx_wifi/src/erx_wpa_admin_facet.erl'
+  TESTS = %w[test/erlang/erx_wpa_holder_tests.erl test/erlang/erx_wpa_admin_facet_tests.erl
+              test/erlang/erx_sae_peer.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
   # The tree's crypto, built once for every case of the run and removed at its end.
@@ -88,7 +90,14 @@ class ErxWpaHolderTest < Minitest::Test
              replacement: '', failure: /a_change_renamed_but_not_synced_is_taken_and_answered_eio_test.*failed/m),
     Seed.new(fault: 'the holder not sensitive', source: DEV,
              anchor: '    process_flag(sensitive, true),', replacement: '',
-             failure: /the_holder_is_sensitive.*failed/m)
+             failure: /the_holder_is_sensitive.*failed/m),
+    Seed.new(fault: 'a station operation passed through the administrator''s facet', source: FACET,
+             anchor: '{forward, Holder, {wpa_admin, Request}, State}',
+             replacement: '{forward, Holder, case Request of names -> {wpa_key, names}; _ -> {wpa_admin, Request} end, State}',
+             failure: /a_station_operation_is_refused.*failed/m),
+    Seed.new(fault: 'a facet that is not sensitive', source: FACET,
+             anchor: '    process_flag(sensitive, true),', replacement: '',
+             failure: /the_facet_is_sensitive.*failed/m)
   ].freeze
 
   def test_eunit_cases_pass
@@ -115,7 +124,7 @@ class ErxWpaHolderTest < Minitest::Test
       ErlangBuild.compile(work, applications: %w[erx erx_wifi], tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '300', ENV.fetch('ERX_ERL'), '-noshell',
                                 '-pa', self.class.crypto_ebin, '-pa', work, '-eval',
-                                ErlangBuild.eunit_eval('[erx_wpa_holder_tests]'), chdir: work, stdin_data: '')
+                                ErlangBuild.eunit_eval('[erx_wpa_holder_tests, erx_wpa_admin_facet_tests]'), chdir: work, stdin_data: '')
     end
   end
 end

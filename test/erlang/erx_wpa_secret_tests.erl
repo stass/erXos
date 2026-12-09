@@ -81,3 +81,36 @@ sae_refusals_test_() ->
      ?_assertEqual({error, ssid}, erx_wpa_secret:sae(<<"p">>, <<>>, none)),
      ?_assertEqual({error, ssid}, erx_wpa_secret:sae(<<"p">>, binary:copy(<<"s">>, 33), none)),
      ?_assertEqual({error, password}, erx_wpa_secret:sae(not_a_binary, <<"n">>, none))].
+
+%% `wlankey set`'s request to the holder (docs/design-wifi.md, "Giving a secret"): a
+%% passphrase serves WPA2 and WPA3, so it gives the PMK and the hashed values of itself
+%% with no identifier; a raw PSK gives the PMK alone; an SAE password of its own gives
+%% the hashed values of it and its identifier, beside the passphrase's PMK, or alone
+%% when the first answer was empty.
+set_request_of_a_passphrase_serves_wpa2_and_wpa3_test() ->
+    {ok, Pmk} = erx_wpa_secret:pmk(<<"made-up phrase">>, <<"home">>),
+    {ok, {U1, U2}} = erx_wpa_secret:sae(<<"made-up phrase">>, <<"home">>, none),
+    ?assertEqual({ok, {set, #{ssid => <<"home">>, pmk => Pmk, sae => #{u1 => U1, u2 => U2, identifier => none}}}},
+                 erx_wpa_secret:set(<<"home">>, <<"made-up phrase">>, none)).
+
+set_request_of_a_raw_psk_serves_wpa2_alone_test() ->
+    Raw = binary:copy(<<"0f">>, ?ERX_WPA_PMK_SIZE),
+    ?assertEqual({ok, {set, #{ssid => <<"home">>, pmk => binary:decode_hex(Raw), sae => none}}},
+                 erx_wpa_secret:set(<<"home">>, Raw, none)).
+
+set_request_of_an_sae_password_test_() ->
+    {ok, Pmk} = erx_wpa_secret:pmk(<<"made-up phrase">>, <<"home">>),
+    {ok, {U1, U2}} = erx_wpa_secret:sae(<<"sae word">>, <<"home">>, <<"me">>),
+    Sae = #{u1 => U1, u2 => U2, identifier => <<"me">>},
+    [?_assertEqual({ok, {set, #{ssid => <<"home">>, pmk => Pmk, sae => Sae}}},
+                   erx_wpa_secret:set(<<"home">>, <<"made-up phrase">>, {<<"sae word">>, <<"me">>})),
+     ?_assertEqual({ok, {set, #{ssid => <<"home">>, pmk => none, sae => Sae}}},
+                   erx_wpa_secret:set(<<"home">>, <<>>, {<<"sae word">>, <<"me">>}))].
+
+set_request_refusals_test_() ->
+    [?_assertEqual({error, passphrase}, erx_wpa_secret:set(<<"home">>, <<>>, none)),
+     ?_assertEqual({error, passphrase}, erx_wpa_secret:set(<<"home">>, <<"short">>, none)),
+     ?_assertEqual({error, passphrase}, erx_wpa_secret:set(<<"home">>, <<"short">>, {<<"p">>, none})),
+     ?_assertEqual({error, password}, erx_wpa_secret:set(<<"home">>, <<>>, {<<>>, none})),
+     ?_assertEqual({error, identifier}, erx_wpa_secret:set(<<"home">>, <<>>, {<<"p">>, <<>>})),
+     ?_assertEqual({error, ssid}, erx_wpa_secret:set(<<>>, <<"made-up phrase">>, none))].

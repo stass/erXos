@@ -4,15 +4,16 @@
 -module(erx_wifi_top).
 -moduledoc """
 The WiFi application and its top supervisor (docs/design-wifi.md, "The WiFi domain"). The
-release's boot script starts it before init's ready report, and it starts only the mint
-of the `wifi` tree, which must name itself before that report: `erx_fs_mint` registered
-as `erx_wifi_tree_mint` (erx_wifi_fs:start_mint/0), whose grants wait for the file
-service that starts with the stack. The domain row's `-eval`,
+release's boot script starts it before init's ready report, and it starts only the two
+mints, which must name themselves before that report: the `wpa_admin` facet's,
+erx_wpa_admin_facet, whose facets find the key holder at each request, and the `wifi`
+tree's, `erx_fs_mint` registered as `erx_wifi_tree_mint` (erx_wifi_fs:start_mint/0),
+whose grants wait for the file service that starts with the stack. The domain row's `-eval`,
 `ok=erx_wifi_top:start_stack()`, which init runs once it holds the domain's facets,
 starts the rest below this supervisor: `erx_wifi_sup`, the station and the chip process,
 then the file service, `erx_wifi_fs`, which hands the station the tree's commands.
 
-The supervisor is one_for_all with intensity 0: it restarts nothing. The mint's end, the
+The supervisor is one_for_all with intensity 0: it restarts nothing. A mint's end, the
 stack's or the file service's ends it, so the permanent application stops and the domain
 with it, and the domain service's restart, which loads the firmware afresh and mints
 every grant anew, is the one recovery. The grants are not its children: each is a child
@@ -25,7 +26,7 @@ of the `erx_fs_grants` its mint links to itself, and ends with the mint.
 -export([start_stack/0, start_stack/1]).
 -export([start_link/0, init/1]).
 
--doc "The application's start: the supervisor and the mint below it.".
+-doc "The application's start: the supervisor and the mints below it.".
 start(_Type, _Args) ->
     start_link().
 
@@ -94,4 +95,5 @@ await_grant(Name) ->
 
 init([]) ->
     {ok, {#{strategy => one_for_all, intensity => 0, period => 1},
-          [#{id => erx_wifi_tree_mint, start => {erx_wifi_fs, start_mint, []}}]}}.
+          [#{id => erx_wpa_admin_facet, start => {erx_wpa_admin_facet, start_link, []}},
+           #{id => erx_wifi_tree_mint, start => {erx_wifi_fs, start_mint, []}}]}}.

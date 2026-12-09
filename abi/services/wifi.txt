@@ -1,0 +1,23 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# The wpa_admin interface (docs/design-wifi.md, "Credentials"): what root's session asks
+# of WiFi's key holder, the administrator's two operations. set gives a network its
+# secrets, a PMK and SAE's two hashed values with the password's identifier, which
+# wlankey derived in the session, so no passphrase reaches the holder; forget removes the
+# network's entry. A facet row says operations none and the facet forwards every request
+# as the holder's administrator operation (erx_wpa_admin_facet), whose core checks each
+# shape and refuses the station's operations (erx_wpa_holder:request/2). The development
+# holder serves it from the WiFi domain (docs/design-wifi.md, "Where the holder runs").
+# A request is one map of fixed-length binaries: an SSID of at most 32 bytes, a PMK of
+# 32, two hashed values of 48 and an identifier of at most 64: 876 octets with its call's
+# framing from a node of a 255-character name, so the next power of two; one is in flight, since the session waits for each answer; the reductions and
+# period every interface takes; and a heap of 8,192 words, room for that one request.
+service wpa_admin 29
+  served_as message
+  operation set 1
+  operation forget 2
+  quantity max_request 1024
+  quantity in_flight 1
+  quantity reductions 100000
+  quantity period_ns 1000000000
+  quantity max_heap_size 8192

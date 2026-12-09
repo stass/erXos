@@ -4,12 +4,17 @@
 %% What reads WiFi's records outside the WiFi domain (docs/design-wifi.md, "Control and
 %% inspection"): erx_wifi_elements, the walker of information elements, which the chip
 %% process's erx_bwfm_bss and the shell's ifconfig both call, so the two never disagree
-%% on where an element ends. A library: it starts no process, so a session's release
-%% takes it without erx_wifi, whose start brings up the chip.
+%% on where an element ends; and erx_wpa_secret, `wlankey`'s derivation of a network's
+%% PMK and SAE's hashed values in root's session (docs/design-wifi.md, "Credentials"),
+%% over crypto, which every session loads and the system domain, whose shell holds no
+%% wpa_admin facet and so runs no wlankey, does not: crypto is optional. A library: it
+%% starts no process, so a session's release takes it without erx_wifi, whose start
+%% brings up the chip.
 {application, erx_wifi_client,
  [{description, "erXos WiFi client"},
   {vsn, "1"},
-  {modules, [erx_wifi_elements]},
+  {modules, [erx_wifi_elements, erx_wpa_secret]},
   {registered, []},
-  {applications, [kernel, stdlib, erx]},
+  {applications, [kernel, stdlib, erx, crypto]},
+  {optional_applications, [crypto]},
   {env, []}]}.

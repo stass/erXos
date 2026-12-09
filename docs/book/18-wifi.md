@@ -25,9 +25,10 @@
 > because the access point blocks the gateway from guests; traffic beyond
 > it is not shown. Built with host tests over the stand-in chip, and not
 > tried on the board: WPA2 and WPA3, the key holder, the public half of
-> the WPA3 SAE exchange, the EAPOL-Key codec and the WPA key arithmetic.
+> the WPA3 SAE exchange, the EAPOL-Key codec, the WPA key arithmetic and
+> `wlankey` with its `wpa_admin` facet.
 > Designed: SAE's three functions in OTP's `crypto`, the Transition
-> Disable report, `wlankey`, the join words of `ifconfig wlan0` and
+> Disable report, the join words of `ifconfig wlan0` and
 > the leave the chip process sends as the stack stops.
 
 **Background needed.** [Chapter 3](03-erlang.md): processes, NIFs and
@@ -473,8 +474,9 @@ refused line at `/svc/wifi`. The file lies in a tree of its own that
 the WiFi domain may only read and root's session edits as
 `/etc/wifi/wpa_supplicant.conf`. The
 request module, the configuration reader and the holder's core, its SAE
-operations included, are built; `wlankey` and the facets are designed
-and not built.
+operations included, are built, and so are `wlankey` and its
+`wpa_admin` facet, which the development holder serves from the WiFi
+domain.
 
 ### 18.3.2 The four-way handshake, and each key installed once
 

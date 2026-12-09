@@ -41,24 +41,27 @@ module Erx
           rule: 'only erx_wpa_secret calls crypto:pbkdf2_hmac/5',
           design: 'docs/design-wifi.md#invariants',
           scope: WPA_HOLDER_SCOPE, strings: :blanked,
-          sites: %w[erlang/apps/erx_wifi/src/erx_wpa_secret.erl],
+          sites: %w[erlang/apps/erx_wifi_client/src/erx_wpa_secret.erl],
           pattern: /\bcrypto:pbkdf2_hmac\b/,
           seed: { 'erlang/apps/erx_wifi/src/erx_wpa_kdf.erl' => "f(P, S) -> crypto:pbkdf2_hmac(sha, P, S, 4096, 32).\n" }
         ),
-        # The development holder's two entries name their facets, so the facet is the
-        # entry's, not the caller's word: the station reaches `wpa_key` only through
-        # erx_wifi_keys, which has no `set`, and `wpa_admin` only through the facet
-        # served to root's session, which lists itself here when it is built.
+        # The development holder's requests name their facets, so the facet is the
+        # sender's module's, not the caller's word: the station reaches `wpa_key` only
+        # through erx_wifi_keys, which has no `set`, and `wpa_admin` only through the facet
+        # served to root's session, erx_wpa_admin_facet, which forwards each request as
+        # `{wpa_admin, Request}`; the holder's own modules name the tag to take it.
         Chokepoints::ErlangForbidden.new(
           name: 'wpa-holder-through-its-facets',
-          rule: "only erx_wifi_keys calls erx_wifi_keys_dev's request/1, and only the wpa_admin facet's " \
-                'server its admin/1',
+          rule: "only erx_wifi_keys calls erx_wifi_keys_dev's request/1, and only the wpa_admin facet " \
+                'names its administrator operation, {wpa_admin, Request}',
           design: 'docs/design-wifi.md#where-the-holder-runs',
           scope: WPA_HOLDER_SCOPE, strings: :blanked,
-          sites: %w[erlang/apps/erx_wifi/src/erx_wifi_keys.erl],
-          pattern: /\berx_wifi_keys_dev:(?:request|admin)\b/,
-          seed: { 'erlang/apps/erx_wifi/src/erx_wifi_station.erl' => "f(S) -> erx_wifi_keys_dev:admin({forget, S}).\n",
-                  'erlang/apps/erx_wifi/src/erx_wifi_join.erl' => "f() -> erx_wifi_keys_dev:request(names).\n" }
+          sites: %w[erlang/apps/erx_wifi/src/erx_wifi_keys.erl erlang/apps/erx_wifi/src/erx_wpa_admin_facet.erl
+                    erlang/apps/erx_wifi/src/erx_wifi_keys_dev.erl erlang/apps/erx_wifi/src/erx_wpa_holder.erl],
+          pattern: /\berx_wifi_keys_dev:request\b|\{\s*wpa_admin\s*,/,
+          seed: {                   'erlang/apps/erx_wifi/src/erx_wifi_join.erl' => "f() -> erx_wifi_keys_dev:request(names).\n",
+                  'erlang/apps/erx_wifi/src/erx_wifi_fs.erl' =>
+                    "f(S) -> gen_server:call(erx_wifi_keys_dev, {wpa_admin, {forget, S}}).\n" }
         )
       ]
     )

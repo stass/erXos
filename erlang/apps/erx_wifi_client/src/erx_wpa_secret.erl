@@ -8,6 +8,8 @@
 passphrase gives, and SAE's two hashed values of its password, computed in the
 administrator's session that typed it, so the passphrase and the password never
 leave that session and the key holder receives the PMK and the hashed values alone.
+It is a module of erx_wifi_client, the library every session ships, since `wlankey`
+runs in root's session and the WiFi stack does not.
 
 What was typed is either a passphrase of wpa_passphrase_min to wpa_passphrase_max
 printable ASCII characters, whose PMK is PBKDF2-HMAC-SHA1 salted with the SSID over
@@ -29,7 +31,7 @@ reaches an error term, a stack trace or a crash report from here.
 
 -include("generated/erx_abi.hrl").
 
--export([pmk/2, sae/3]).
+-export([pmk/2, sae/3, set/3]).
 
 -define(HEX_DIGITS, (2 * ?ERX_WPA_PMK_SIZE)).
 
@@ -77,6 +79,40 @@ sae(Password, Ssid, Id) ->
     catch
         _:_ -> {error, derivation}
     end.
+
+-doc """
+`wlankey set`'s request to the key holder's `set` for the network Ssid, from what was
+typed: Passphrase, a passphrase or a raw PSK, or empty when an SAE password alone is
+given; and Sae, `none` or the SAE password and its identifier. A passphrase serves WPA2
+and WPA3 alike, so with no SAE password it gives the PMK and the hashed values of
+itself with no identifier; a raw PSK gives the PMK alone; an SAE password gives the
+hashed values of itself and its identifier. Answers `{ok, {set, Secrets}}`, or the
+refusal of pmk/2, then of sae/3, which an empty passphrase with no SAE password is
+among: `{error, passphrase}`.
+""".
+-spec set(binary(), binary(), none | {binary(), none | binary()}) ->
+          {ok, erx_wpa_holder:admin_operation()}
+        | {error, passphrase | password | identifier | ssid | derivation}.
+set(Ssid, <<>>, {Password, Id}) ->
+    secrets(Ssid, {ok, none}, sae(Password, Ssid, Id), Id);
+set(Ssid, Passphrase, {Password, Id}) ->
+    secrets(Ssid, pmk(Passphrase, Ssid), sae(Password, Ssid, Id), Id);
+set(Ssid, Passphrase, none) ->
+    Sae = case form(Passphrase) of
+              passphrase -> sae(Passphrase, Ssid, none);
+              _RawOrNone -> none
+          end,
+    secrets(Ssid, pmk(Passphrase, Ssid), Sae, none).
+
+%% The holder's set of the two derivations, or the first one's refusal.
+secrets(_Ssid, {error, _} = Refused, _Sae, _Id) ->
+    Refused;
+secrets(_Ssid, _Pmk, {error, _} = Refused, _Id) ->
+    Refused;
+secrets(Ssid, {ok, Pmk}, none, _Id) ->
+    {ok, {set, #{ssid => Ssid, pmk => Pmk, sae => none}}};
+secrets(Ssid, {ok, Pmk}, {ok, {U1, U2}}, Id) ->
+    {ok, {set, #{ssid => Ssid, pmk => Pmk, sae => #{u1 => U1, u2 => U2, identifier => Id}}}}.
 
 %% HKDF-Expand of Prk under Info to sae_hashed_value_size bytes, two blocks of SHA-256.
 expanded(Prk, Info) ->

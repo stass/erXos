@@ -69,7 +69,7 @@ class ErxWpaTest < Minitest::Test
   # replaced; the output and status.
   def eunit(replaced)
     Dir.mktmpdir('erx-wpa-test') do |work|
-      ErlangBuild.compile(work, applications: %w[erx erx_wifi], tests: TESTS, replaced: replaced)
+      ErlangBuild.compile(work, applications: %w[erx erx_wifi erx_wifi_client], tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '300', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
                                 ErlangBuild.eunit_eval('[erx_wpa_kdf_tests, erx_wpa_key_tests, erx_wpa_secret_tests]'),
                                 chdir: work, stdin_data: '')

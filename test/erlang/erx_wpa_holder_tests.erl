@@ -294,7 +294,7 @@ log(#{msg := Msg, meta := Meta} = Event, #{config := #{to := To}}) ->
 
 %% A core request through the process's entry for its facet.
 call({wpa_key, Operation}) -> erx_wifi_keys_dev:request(Operation);
-call({wpa_admin, Operation}) -> erx_wifi_keys_dev:admin(Operation).
+call({wpa_admin, _Operation} = Request) -> gen_server:call(erx_wifi_keys_dev, Request).
 
 %% A `set` replaces both of an entry's secrets and keeps its mark: a PMK alone leaves it
 %% no SAE secret, in memory and in the file.
