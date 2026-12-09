@@ -868,13 +868,40 @@ UnixBench's own way of keeping one row from dominating; it is shown
 in the comparison tables only, is not a UnixBench score and is never
 set beside one.
 
-The same Raspberry Pi 4 also boots stock L4Re and Linux, with
-the same firmware settings, and each runs the counterpart of an
-operation where one exists; the side-by-side table says where none does.
-L4Re runs its own IPC benchmark, and its published numbers for this
-board are a diagnostic of the setup, not a condition for the
-comparison. Linux runs one small C program of erXos's own, compiled on
-the board, and serves as the best-case comparison there.
+Whole jobs come last (**designed**), since a user feels jobs rather
+than calls. Each is one act whose code is the same on every system
+compared: toybox, built from erXos's tree as one program, unpacking an
+archive of a thousand files and running a pipeline of `find`, `xargs`,
+`grep` and `wc` over them; and, in Erlang on erXos and on stock OTP,
+starting a new Erlang runtime, a small store that syncs every write to
+the data partition, and unpacking and compiling erXos's own network
+stack. Two more need a second machine: the development Mac, on the
+board's Ethernet cable, streams data to an Erlang server on the board
+and back, and loads the board's Erlang web server with many
+connections at once. Every job is timed and checked on the board, on
+the same counter as every other benchmark; the Mac only sends,
+receives and loads as the board's run tells it, and the board counts
+only the answers it got right. Every job checks its result against
+what the build generated (the files unpacked, the modules compiled,
+the bytes and their checksum, the page served), so a job that did less
+than asked is a failure, never a fast number.
+
+The same Raspberry Pi 4 also boots stock L4Re, seL4's Microkit and
+Linux, with the same firmware settings, and each runs the counterpart
+of an operation where one exists; the side-by-side table says where
+none does. L4Re runs its own IPC benchmark, and its published numbers
+for this board are a diagnostic of the setup, not a condition for the
+comparison. Linux runs one small C program of erXos's own, built for
+the board, and the same Erlang as erXos on stock OTP, and serves as
+the best-case comparison there. What a release says about where erXos
+is slower, and by how much, is read from three boots of each system:
+for each row, a system's figure is the median of its three boots'
+medians, shown with the lowest and highest of them, and the answer is
+the ratio of the two figures, taken so that above 1 always means erXos
+did worse: erXos's time over the other's, or the other's rate over
+erXos's. It is not a verdict:
+systems set side by side need no noise band, which is the tool for
+telling whether a change made erXos itself slower.
 
 Nobody needs to stand at the board while erXos's own benchmarks run on
 it. A benchmark image has no shell, so it cannot be told to reboot;

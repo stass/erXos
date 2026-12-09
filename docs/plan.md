@@ -234,8 +234,10 @@ The order reaches a usable system first:
   domain. Programs as ports of their sessions over pipes and the first
   part of the POSIX personality (1b-D) follow, and on its first slice the
   kiosk on QEMU `virt` drawn by LVGL (1b-C's part 4), whose LVGL program
-  is a program of the kiosk's session; toybox's applets, the
-  rest of 1b-B, come after 1b-D; gate G6's baseline records the result on
+  is a program of the kiosk's session; toybox's import and the
+  bench's toybox, which 0.2 takes for its benchmarks, come after 1b-D's
+  first part, and toybox's applets as commands of the session, the
+  rest of 1b-B, after 1b-D; gate G6's baseline records the result on
   Fiasco and decides nothing. The desktop with terminal windows (1b-F)
   comes after all of these, and last the boards' panels and the network
   front end. The backend grows the rows these need behind the unchanged
@@ -934,7 +936,9 @@ holds there, while that a program cannot escape `liberx` does not
   programs, which are first tested from Erlang
   ([design-shell.md](design-shell.md#pipelines));
 * toybox 0.8.15 and `wak` imported as erXos's code and built applet by
-  applet, each with toybox's own tests in a test domain;
+  applet, each with toybox's own tests in a test domain; the import
+  and the bench's toybox are 0.2's
+  ([0.2](#02-the-first-release-a-development-build));
 * evi, the screen editor, run as `vi` ([design-vi.md](design-vi.md)), an
   estimated 2,500 lines of Erlang: it follows the session domain and its
   terminal relay and needs no program, pipe or toybox applet, so it lands
@@ -2192,9 +2196,17 @@ MSIs.
   `example` of [design.md](design.md#licenses-and-notices), in the
   published images; and the first three steps of the
   [order of work for authority at the shell](#order-of-work-authority-at-the-shell),
-  `id` and `whoami`, the long listing and `ns`. Track A's
+  `id` and `whoami`, the long listing and `ns`; and toybox 0.8.15
+  imported into `toybox/` as erXos's code, with its process helpers
+  over `posix_spawn` ([design-programs.md](design-programs.md#toybox)),
+  built as the bench's toybox, the multicall program of `true`, `find`,
+  `xargs`, `grep`, `wc`, `tar` and `rm` that the benchmarks' `pipeline`
+  and `untar` rows start on erXos and on Linux
+  ([design-bench.md](design-bench.md#workloads-real-work-and-the-wire)),
+  whose checks are those rows'. Track A's
   part 3, installing an app at run time, and these parts of Phase 1b
-  (toybox's applets and evi of 1b-B, the desktop of 1b-F,
+  (toybox's applets as commands of the session, with toybox's own
+  tests, and evi of 1b-B, the desktop of 1b-F,
   1b-I's header in its part (e), and the Raspberry
   Pi 5 of 1b-J) follow 0.2, and so do three parts of 1b-D (the Open
   POSIX Test Suite, `libc-test` run in program mode, and the G6
@@ -2297,11 +2309,24 @@ MSIs.
 * **bench.** The cross-OS benchmark comparison on the 4 GB Raspberry Pi 4 is run
   and published as a research record: the program rows against Linux
   and L4Re for the kernel rows, and against the other systems
-  [design-bench.md](design-bench.md) names, together with high-level
-  workloads (network throughput in the manner of iperf, rows shaped
-  like UnixBench's, and real-world workloads), so that the release
-  says where erXos is slower than each system and by how much. The
-  record states each number's host, accelerator, versions, flags,
+  [design-bench.md](design-bench.md) names on the board; Genode, whose
+  release has no Raspberry Pi 4 board, is compared on QEMU under TCG,
+  its table set beside that session's erXos and Linux runs only. With
+  them come the high-level workloads of
+  [design-bench.md](design-bench.md#workloads-real-work-and-the-wire):
+  network throughput in the manner of iperf, a TCP stream each way
+  between an Erlang server on the board and a client on the Mac over
+  the wired link, with `inets`' `httpd` under load from the Mac; rows
+  shaped like UnixBench's; and real-world workloads, toybox's `untar`
+  and `pipeline` as C programs against Linux, and Erlang start, a
+  key-value store that syncs each write to `/data`, and an `erl_tar`
+  extraction and compile of an Erlang tree against stock OTP on Linux on
+  the same board. The release says where erXos is slower than each
+  system and by how much as each row's ratio of medians over three
+  boots of each system, with the spread of the boots shown
+  ([design-bench.md](design-bench.md#other-systems-on-the-same-raspberry-pi-4),
+  "The release's figures"); no row needs a noise band or a paired run.
+  The record states each number's host, accelerator, versions, flags,
   workload and baseline, as [design-bench.md](design-bench.md) does.
 * **measurements.** The measurements of
   [design-fiasco.md](design-fiasco.md#measurements) are recorded,
@@ -4433,7 +4458,8 @@ Phase 1b, in order of its demos (backend rows, hosted backend too; BeamAsm besid
              --> 1b-G network domain, GN-QEMU, M14 on QEMU
            1b-G's driver and stack in the system domain (from Phase 1, beside 1b-A)
              --> 1b-C track D part 3, the window stack on QEMU
-             --> 1b-D track P's first part --> G6 baseline --> toybox's applets (the rest of 1b-B)
+             --> 1b-D track P's first part --> the bench's toybox (in 0.2)
+                                           --> G6 baseline --> toybox's applets as commands (the rest of 1b-B)
              --> 1b-C track D part 4, the QEMU kiosk (on 1b-D's first slice, with 1b-B's sub-space ports and pipes, and track A's part 2)
              --> 1b-F track D part 6 --> part 7 --> part 8, desktop programs
            1b-H M13 on QEMU, its 0.2 form (stages 1 to 16); its fsync records after 0.2

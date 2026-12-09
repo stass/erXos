@@ -1709,7 +1709,7 @@ them is [The program rows on the board](#the-program-rows-on-the-board)'s.
 
 ### The program rows on the board
 
-`posix`, `rate`, `erl` and `erl-rate` run in root's session, whose
+`posix`, `rate`, `erl`, `erl-rate` and `wire` run in root's session, whose
 `/tmp` and `net` facet they use, and write their lines to the session's
 terminal ([How erXos runs the program](#how-erxos-runs-the-program)).
 Their consumer on the board is the program table of `pi4-4gb-erxos`
@@ -1770,11 +1770,11 @@ Each requirement follows:
   the development card's `cmdline.txt` followed by `erx.trace=0` and the
   start words `erx.arg=-pa erx.arg=/test/bench erx.arg=-run
   erx.arg=erx_bench_boot erx.arg=announce`. It carries the program, the
-  Erlang modules, toybox's applets, the generated tree and script, and
+  Erlang modules, the bench's toybox, the generated files, and
   the manifest edit that raises root's session's `/tmp` to 64 MiB and its
   memory by 128 MiB. The development card image carries none of these,
   and is no test image, so it cannot print the boot's name. One set serves
-  all four benchmarks; each walk takes one of them. The grown manifest
+  all five benchmarks; each walk takes one of them. The grown manifest
   passes the manifest's check and the domain library's plan on the
   board's record, its `ntpd` and `bleuart` start rows' sessions
   included (`test/host/dom_planner_test.rb`,
@@ -1814,6 +1814,7 @@ Each requirement follows:
   | `rate` | `erx_peer_bench rate 4 NAME` | |
   | `erl` | `erl` | `erx_erl_bench:main(["erl","NAME"]).` |
   | `erl-rate` | `erl` | `erx_erl_bench:main(["erl-rate","NAME"]).` |
+  | `wire` | `erl` | `erx_wire_bench:main(["wire","NAME"]).` |
 
   Each ends with a carriage return; NAME is the queue's own name for the
   entry, never bytes read from the board. The program's words are
@@ -2795,7 +2796,20 @@ not corrected.
 
 Each system's files are fetched by the fetch step at a pinned URL and
 SHA-256 and netbooted; nothing from them enters the tree, and nothing of
-them runs on the host, and the board's SD card is not written. The clock is held by `config.txt` for every
+them runs on the host. The board's SD card is written only on its data
+partition, and only by the boots that mount it read-write: erXos's
+typed sets, whose system mounts `/data` from the card as every network
+boot does ([design-platforms.md](design-platforms.md#netbooting-from-a-mac)),
+and Linux's `erl` boots, which mount it for `erl.kv-fsync`
+([Workloads: real work and the wire](#workloads-real-work-and-the-wire)).
+`kv-fsync`'s own files lie in a directory the cell makes and removes,
+but a read-write mount writes more than they: erXos's F2FS writes a
+checkpoint at every read-write mount
+([design-f2fs.md](design-f2fs.md)), and each system's F2FS updates
+the volume's metadata, allocation and cleaning state as it writes. So
+each boot inherits the card as the boots before it left it, and the
+record keeps the order of the boots, which is that state's history.
+The clock is held by `config.txt` for every
 system, whatever its own frequency driver does; no system's governor is
 relied on.
 
@@ -2808,6 +2822,27 @@ subjects stand beside the numbers, and a system with no such record
 shows `no run`. It reads records only, boots nothing and writes
 nothing; it is the table a research record of the board's comparison
 is made from.
+
+**The release's figures.** What a release states about where erXos is
+slower than another system, and by how much, is read from three boots
+of each system on the board, every boot a side of one walk's record.
+For each cell, a system's **figure** is the median of its three boots'
+values of the one statistic its summary form gives: a histogram
+cell's median, a rate cell's score, and for a `mean` cell, which holds
+no median ([The record](#the-record)), the mean its program printed,
+labelled `mean`. Its **spread** is the lowest and the highest of the
+three. The **ratio** is erXos's figure over the other system's for a
+time, and the other system's over erXos's for a rate, so that above 1
+always means erXos took longer or did less; it is taken only between
+figures of one statistic, so a median set beside a mean prints
+`unsupported: median beside mean` in place of a ratio, never one
+substituted for the other. The table prints each system's figure
+with its spread beside it, and the ratio; it gives no verdict, no band
+and no paired run, which [Comparison](#comparison) needs for a change
+of erXos against itself and which systems set side by side do not. A
+system with fewer than three boots of a cell prints its figure as
+`partial, N of 3 boots`, and a cell under ten ticks takes no ratio, as
+everywhere.
 
 ### The board's ARM clock
 
@@ -3382,22 +3417,30 @@ never subtracts from them.
 
 **Whole workloads.** Each started by the program with `posix_spawn`,
 its pipes and file actions, as a shell would start it, so no shell is
-on either system's path; every command is toybox's applet of that name,
-built from the tree's toybox for each system, so the commands are the
-same code too. erXos's command shell runs Erlang commands under several
-of these names, which is what an erXos user runs; those are a later row
-of their own, and the shell rows run each system's own shell and
-commands ([Decisions](#the-common-benchmarks-rows)). The command set is
-one parameter of the cells, `commands`, and a system whose image holds no
-toybox applets reports these cells, and `spawn-wait` of `true`,
-`unsupported`, naming what is missing. On erXos that is until stage
-1b-B's applets land ([the plan](plan.md#track-s-the-command-shell-and-toybox));
-0.2 does not build them.
+on either system's path; every command is an applet of **the bench's
+toybox**, one multicall `toybox` program built from the tree's toybox
+for each system with the applets these rows name, started by that name
+with the applet as its first argument (`toybox grep -l KEY`), so the
+commands are the same code too, and none of them depends on what a
+system's `/bin` holds under the applet's own name. On erXos `/bin`'s
+`grep`, `wc`, `rm` and `true` are Erlang commands, which shadow toybox's
+applets of those names, and a program's spawn of an Erlang command
+answers `ENOEXEC` until a program can start one
+([design-shell.md](design-shell.md#commands),
+[design-programs.md](design-programs.md#toybox)); those commands are
+what an erXos user runs, a later row of their own, and the shell rows
+run each system's own shell and commands
+([Decisions](#the-common-benchmarks-rows)). The command set is one
+parameter of the cells, `commands`, and a system whose image holds no
+bench toybox reports these cells, and `spawn-wait` of `true`,
+`unsupported`, naming what is missing. These two rows are the C half of
+[Workloads: real work and the wire](#workloads-real-work-and-the-wire),
+which gives their checks and their tests.
 
 | Operation | Act and correct result | Profile | erXos runs it |
 | --- | --- | --- | --- |
-| `pipeline` | three stages joined by pipes: `find` over a generated tree of 1,000 files in 50 directories, its names to `xargs grep -l KEY`, and that to `wc -l`, from the first spawn to the last `waitpid`; the count equals the generator's | expensive | waits on `posix_spawn`'s request, the child table and directory reads (`find` reads directories) |
-| `untar` | toybox's `tar xf` of a generated archive of 1,000 files in 50 directories into a fresh directory of `/tmp`, then `rm -r` of it untimed; every file's bytes equal the archive's | expensive | waits on `posix_spawn`'s request and the child table |
+| `pipeline` | three stages joined by pipes: `toybox find TREE -type f` over a generated tree of 1,000 files in 50 directories, its names to `toybox xargs toybox grep -l KEY`, and that to `toybox wc -l`, from the first spawn to the last `waitpid`; the count equals the generator's, `find` and `wc` exit 0, `xargs` exits 0 or 123, and no stage writes to its standard error, which the program gives each stage as a pipe it drains. `xargs` exits 123 when one of its `grep`s exits 1 to 125 (`bench/peer/erx_peer_bench.c:3131-3133`), and `grep` exits 1 for a batch of names none of which matched, which batch boundaries that differ between systems can make, and 2 for an error, which it reports on its standard error (POSIX's `grep`, its "EXIT STATUS" and "STDERR"; toybox's agreement unverified until the import): so the empty standard error tells a batch that matched nothing from a command that failed | expensive, 1 warm-up and 20 samples in both forms, as `storm` declares its own | waits on `posix_spawn`'s request, the child table, directory reads (`find` reads directories) and toybox's process helpers over `posix_spawn` ([design-programs.md](design-programs.md#toybox)), which `xargs` starts `grep` through |
+| `untar` | `toybox tar xf` of a generated archive of 1,000 files in 50 directories into a fresh directory of `/tmp`, then `toybox rm -r` of it untimed; every file's bytes equal the archive's | expensive, 1 and 20, as `pipeline` | waits on `posix_spawn`'s request and the child table |
 
 Same act on both systems, and L4Re: kernel rows only; none. The tree and
 the archive are made by one Ruby generator from a fixed seed, so every
@@ -3927,6 +3970,408 @@ these rows, as every erXos benchmark boot, runs with the kernel's trace
 rings off, `erx.trace=0` on its command line, so no row pays for
 recording.
 
+### Workloads: real work and the wire
+
+The program table times one call at a time; a user feels whole jobs. A
+release that says where erXos is slower than another system, and by how
+much ([The release's figures](#other-systems-on-the-same-raspberry-pi-4)),
+needs rows that time jobs people run: unpacking an archive, a pipeline
+of commands, starting Erlang, a store that syncs every write, a web
+server under load, compiling a tree of Erlang, and a bulk stream over the
+wire. This section gives those rows. Each is run on the 4 GB Raspberry
+Pi 4 against Linux on the same board, the C rows with the same program
+and the Erlang rows with the same module on stock OTP 29.1.2; none has
+an L4Re, seL4 or Genode counterpart, since none of those runs the
+program's spawns or an Erlang node on the board.
+
+#### How others measure these
+
+From documentation only, fetched as the References list; no source of a
+copyleft tool is read.
+
+* **Unpacking.** The Phoronix Test Suite's "Unpacking The Linux Kernel"
+  profile times the extraction of one `.tar.xz` source tree, in seconds,
+  run four times (`pts/unpack-linux-1.2.0`, its `test-definition.xml`).
+* **A store that syncs.** LevelDB's `db_bench` writes 16-byte keys and
+  100-byte values; its `fillsync` flushes "from the operating system to
+  the disk after every operation" and reports microseconds per
+  operation (LevelDB's README, its section on write performance). The Phoronix
+  SQLite profile times a fixed number of insertions into an indexed
+  database (`pts/sqlite-2.2.0`).
+* **A server under load.** wrk keeps a number of HTTP connections open
+  over a number of threads for a fixed duration and reports requests a
+  second and the latency distribution (wrk's README); ApacheBench
+  makes a fixed number of requests at a fixed concurrency, with
+  keep-alive as an option (`ab.html`, `-n`, `-c`, `-k`).
+* **A bulk stream.** iperf3 times TCP throughput from a client to a
+  server and, with `-R`, the reverse (`iperf3-invoking.html`); netperf's
+  `TCP_STREAM` excludes connection setup and includes the final flush
+  ([the survey](#the-other-suites-operations)).
+* **Starting Erlang.** No suite times it. erXos's own measurement of an
+  embedded boot of a small release, 0.13 s on the development host, is
+  the basis of the domain creation budget
+  ([design-domains.md](design-domains.md#performance)).
+
+What these rows take from them: a fixed job timed whole for a job the
+machine does alone, as the unpacking and SQLite profiles do; a fixed
+duration and a rate for a server under load, as wrk does; both
+directions of a stream, as iperf3's `-R` does; and `fillsync`'s record
+shape. What they leave: compression, which times the CPU and the
+compressor rather than the system, so every archive here is plain
+`ustar`; a load generator on the machine under test, which would time
+the generator too; and a load generator's own report as the measure,
+since what it counts is not what the board did correctly: the board
+counts what it served.
+
+#### The construction: one act, the same code everywhere, timed and checked on the board
+
+A **workload row** is one act whose code is the same on every system,
+and only the system beneath it differs: the bench's toybox for the C
+rows, one Erlang module on erXos's ERTS and on stock OTP for the Erlang
+rows, and for the wire rows one Erlang server on the board. Every act
+is timed and checked on the board, on the boot's one clock, by the
+program or the node that runs it. Where a row needs the development
+Mac, the Mac is only the wire's far end: it sends, receives and loads
+as the board's run tells it, and what it answers is an input the board
+checks, never a measurement. So every cell of these rows is an ordinary
+cell, a `BENCH` line under the boot's one `CLOCK` line, and nothing new
+enters the record. Each requirement follows:
+
+* **Fair by construction.** The same toybox source and compiler, or the
+  same Erlang beam files, run on each system, as the program table's
+  [Fairness](#fairness) gives. Every row's clock is the board's counter,
+  calibrated by the boot's `CLOCK` line as every cell's is; the Mac's
+  client and the cable are the same for every system.
+* **Correct or not a number.** Every expected value comes from the
+  generator, never from the system measured: the tree's and archives'
+  digest lists, the stream pattern's length and CRC-32, the HTTP body's
+  digest. A check that fails makes the cell `failed`, naming what
+  differed, as every row's does, so a timed act that did less work than
+  asked never comes back `measured`.
+* **The system says what it lacks.** The warm-up act runs first and
+  untimed. A part it finds absent (no toybox, no `/data`, no address on
+  the wired link, `inets` not in the node's code path) makes the cell
+  `unsupported` with that part named, so no list of which rows run on
+  which system is kept anywhere.
+* **One record, live or imported.** Since every cell is a line the
+  board printed, a kept console log imported later gives the same cells
+  as the live walk, through the same reader
+  ([Importing a log](#importing-a-log)). What only the walk saw, the Mac
+  client's exit and the load generator's identity, are facts of the boot
+  and the run, which an import shows as unknown.
+* **Seconds, not microseconds.** Most of these acts take seconds, so
+  each declaration sets its own sizes under the `expensive` profile, as
+  `storm`'s does: one warm-up act, then twenty timed, the fewest a median
+  takes, in both forms. `kv-fsync`, whose act takes milliseconds, keeps
+  `expensive`'s own sizes, and `wire.httpd` is a rate cell.
+
+#### The rows
+
+| Row | Act and its check | Inputs | Timed, and where | erXos | Linux | Same act? |
+| --- | --- | --- | --- | --- | --- | --- |
+| `posix.pipeline` | as [Whole workloads](#the-operations-and-their-paths) gives it, with its rule for `xargs`'s 123 | the generated tree of 1,000 files in 50 directories | from the first `posix_spawn` to the last `waitpid`, the program's counter | a program of root's session in the `posix` image | `erx_peer_bench` and the bench's toybox, static against Alpine's musl, in [Linux's guest](#linuxs-guest) on the board; the tree in the initramfs's `/tmp` | same act |
+| `posix.untar` | `toybox tar xf` into a fresh directory of `/tmp`, `toybox rm -r` untimed; every file's bytes equal the archive's | the generated `ustar` archive of that tree | from the spawn of `tar` to its `waitpid` | as above | as above | same act |
+| `erl.tar-extract`, `erl.compile` | one act in two legs, each its own cell: `erl_tar:extract/2` of the source archive into a fresh directory of `/tmp`, then `compile:file/2` of each of its modules in name order, one after another in one process as `erlc *.erl` compiles them, with `[{outdir, Out}, {i, Include}, deterministic, report_errors]`; then the directory removed untimed. Every member's bytes equal the generator's digest list, every compile answers `{ok, Module}` with the file's own name, and `Out` holds one `.beam` for each module | the **source archive**: `src/` and `include/` of `erlang/apps/erx_net`, erXos's network stack, 77 modules and 12 headers, about 24,000 lines, packed as `ustar` by the generator with sorted names, a fixed time and owner 0 | each leg on the node's counter, as `erl`'s rows time ([Erlang](#the-operations-and-their-paths)) | root's session's Erlang node in the `posix` image | stock OTP in Linux's Erlang guest on the board | same act |
+| `erl.kv-fsync` | `dets:insert/2` of one record, a 16-byte key from a counter and a 100-byte value, then `dets:sync/1`, which ends in `file:sync/1` (`otp/lib/stdlib/src/dets.erl:2537-2538`, `dets_utils.erl:274-280`), into a fresh table in a fresh directory. Every insert and every sync answers `ok`, or the cell is `failed`, naming the call; after the samples the table is closed and opened again, and every key reads its own value. What the row does not show is that each record was durable when its sync returned: that is each system's file system's contract, on erXos F2FS's `fsync` ([design-f2fs.md](design-f2fs.md#fsync)) over the block driver's `flush`, which answers `ok` only once every write answered before it is durable ([design-storage.md](design-storage.md)), and the row's counting test below checks that erXos's sync path reaches that flush | none: the records are made from the counter | each insert and its sync, on the node's counter; `expensive`'s own sizes | root's session's Erlang node, the table under `/root`, root's home on the card's data partition ([design-files.md](design-files.md#building-binding-and-mounting)) | Linux's Erlang guest on the board, the table under `/data`, the same data partition of the same card mounted with Linux's F2FS in the guest's `erl` boots alone | same act: the same code and the same file system format on the same partition; each system's own F2FS and SD driver |
+| `erl-start.node` | erXos: `erx_domain:create/1` of the **start domain**: a fresh name for each sample, `boot` naming `erx_bench_start`, and the other request fields those of the `posix` image's root session template, with one system connection, and four schedulers, the board's CPU count, on both systems (`+S 4`; on erXos in the spec's `flags`, whether that field carries an emulator flag being unverified). `create/1` returns once the domain's `init` reports ready, which it does after its boot script has started every application (`erlang/apps/erx_domain/src/erx_domain.erl:8-12`); the system connection is what makes that so, since a domain without one is taken as ready when its first thread runs. The domain is then stopped with `erx_domain:stop/2` and the sample ends untimed at its monitor's `{domain_down, Id, stopped}`, so no sample begins while the last one's domain lives. Linux: `open_port` of `erlexec` with `+S 4 -boot erx_bench_start -noshell` and an `-eval` that prints one ready line and halts at the next line on its standard input, which `init` runs only after the boot script has started every application; then the asking node writes that line and waits, untimed, for the port's exit status 0. On both, the boot script is made by each system's own `systools` from one `.rel` the generator writes, naming `kernel` and `stdlib` and no other application, and a boot script whose application does not start ends `init` before it reports, so the ready report is the check that both started | the `.rel` | from the request to the ready report, on the asking node's counter | the system domain, in a started set ([The system set](#the-system-set)): `erx_domain:create/1` calls the domain service by its registered name (`erx_domain.erl:82-83`), which only the system domain's processes reach | a stock node in Linux's Erlang guest on the board | nearest counterpart: on erXos a new domain, its space, its connections and its runtime; on Linux a new process, its exec and its loader; on both, a new Erlang runtime booted to the end of its boot script |
+| `wire.stream-in` | one connection a sample, on which the board's server first writes `I`: the Mac then writes the stream pattern, 256 MiB in 64 KiB writes, and half-closes; the server reads to the end, taking the count and CRC-32 (`erlang:crc32/2`) of the bytes as they arrive, and closes. The count and CRC-32 equal the generator's for the pattern | the stream pattern, from the seed | from the first byte of the pattern read to the end of the stream, on the node's counter; connection setup and the act byte excluded, as netperf's `TCP_STREAM` | `erx_wire_bench` in root's session's Erlang node, on `gen_tcp`, which reaches `erx_net` ([design-network-stack.md](design-network-stack.md)); the board's Ethernet | the same module on stock OTP in Linux's Erlang guest; Linux's stack and Ethernet driver | same act |
+| `wire.stream-out` | as `stream-in` with `O` and the other direction: the server writes the pattern in 64 KiB `gen_tcp:send/2` calls and half-closes; the Mac reads to the end and answers twelve bytes, its count and CRC-32 (Ruby's `Zlib.crc32`), which equal the generator's | as above | from the first send to the last byte of the Mac's answer, so the time covers delivery and not only the queueing of sends; it includes the answer's one round trip, small beside a stream of seconds | as above | as above | same act |
+| `wire.httpd` | `inets`' `httpd`, started by `erx_wire_bench` with one module, `erx_wire_bench` itself, which answers a `GET` of `/body` with the generated 1 KiB body from memory as a 200, refuses a peer off the wired link with 403 and answers anything else 404. The act is one `GET` of `/body` answered 200; the module counts each in the window the node's counter is in when the answer is made, as a rate cell's pass is counted ([A rate cell](#the-construction-a-rate-cell)), with one copy, the server. The Mac runs `wrk -t 4 -c 64 -d D` against `/body` for the plan's span and a margin. The body's bytes equal the generator's digest, checked once when the server loads it; every answer the module made in the run was that 200, or the cell is `failed`, naming how many were not; an error `inets`' request reader answers before any module runs is not seen and counts nothing, so it can make the server look slower and never faster | the 1 KiB body, from the seed | the rate cell's plan on the node's counter: it starts at the first 200, then 1 s of warm-up and the profile's windows; it ends at the first 200 past the last window, and none within 5 s of that end makes the cell `partial`, naming the last window the load reached | as `wire.stream-in` | as `wire.stream-in` | same act |
+
+`wire.httpd`'s rate enters [the release's figures](#other-systems-on-the-same-raspberry-pi-4)
+inverted, as every rate does; the streams are times, so a slower stream
+is a larger figure like every other time.
+
+**The choices.** 256 MiB a stream takes about two seconds at the
+link's rate, long enough that connection and window growth are a small
+part of it; 64 KiB writes are the program table's `pipe-stream` and
+`tcp-stream` size. The CRC-32 is taken inside the timed stream on both
+systems, by the same BIF, so it adds the same work to each; it is what
+catches a stack that delivers wrong bytes fast. wrk's 64 connections
+over 4 threads are meant to keep the board's four CPUs busy, which the
+first runs show or refute. The 1 KiB body makes the server's work per
+request the measure, where a large one would make the link's rate the
+measure; it comes from memory, so the row times `httpd`'s requests, the
+node and the stack, and no peer's request reaches a file (reading files
+is what the `posix` and `erl` file rows time). wrk's report is not
+read: the board counts the answers it made correctly, which wrk cannot
+tell apart from others, and wrk's latency figures are left out with
+it. `erx_net` is the compiled tree because it is a real application of
+77 modules, ours to redistribute, and builds on stock OTP as a
+standalone application; the tree's whole compile is long enough that
+loading the compiler is a small part of it. Its modules include only
+its own headers, with `-include`, never `-include_lib`, so with the
+include path naming the extracted `include/` nothing reaches an image's
+installed headers, which a production image does not ship.
+
+**Unsupported, row by row.** `pipeline` and `untar`: `posix_spawn` of
+`toybox` answers `ENOENT` (`unsupported: no bench toybox`), or the
+spawn answers `ENOSYS`. The Erlang rows: `code:ensure_loaded/1` of
+`erl_tar`, `compile`, `dets` or `inets` fails (`unsupported: inets not
+in the code path`); `kv-fsync`: its directory cannot be made because
+the parent does not exist (`unsupported: no /data`), or `file:sync/1`
+answers `{error, enotsup}`. The wire rows: the board's run finds no
+IPv4 address and netmask on its wired interface with
+`inet:getifaddrs/0` (whether erXos's `inet` answers it through
+`erx_net` is unverified, and a run that cannot read it says so here),
+and every wire cell of the boot is `unsupported: no address`.
+
+#### Where they run, and how the Mac joins a boot
+
+On erXos the C and Erlang rows are typed runs of the `posix` image in
+root's session ([The program rows on the board](#the-program-rows-on-the-board)),
+whose node holds the 64 MiB `/tmp`, the `net` facet and the `home`
+facet at `/root` on the card's data partition. The wire rows are a
+benchmark of their own, `wire`, whose walk types `erl` and then
+`erx_wire_bench:main(["wire","NAME"]).`, 65 bytes, as the `erl` rows'
+walk types theirs, so its boots are not `erl`'s. `erl-start` runs in a
+started set of its own, since only the system domain creates domains.
+A network boot loads no system partition, and `/data` still comes from
+the card ([design-platforms.md](design-platforms.md#netbooting-from-a-mac)),
+so the card must be in the board, on the board's side of a card
+multiplexer where one is fitted, for every system's boots of these
+rows.
+
+On Linux the C rows run in [Linux's guest](#linuxs-guest), booted as
+[Linux on the same board](#linux-on-the-same-board) boots it, and the
+Erlang and wire rows in [Linux's Erlang guest](#linuxs-erlang-guest),
+booted the same way with its own initramfs. Its board form adds three
+things to that guest's `/init` and initramfs: in its `erl` boots alone,
+the card's data partition, the fourth logical partition of the medium
+layout ([design-storage.md](design-storage.md#data-model), "The boot
+medium's table"), mounted at `/data` with Linux's F2FS, which mounts
+erXos's volumes read-write ([design-f2fs.md](design-f2fs.md)); an
+address on the wired interface from the kernel's own `ip=dhcp` on its
+command line, from the same DHCP service as erXos's (whether the
+vendor's kernel is built with it, and with F2FS, is unverified, and the
+guest's ready line shows either); and the `inets` and `compiler`
+applications of the exported OTP tree with the source archive. Its
+`epmd` and distribution stay on loopback as that guest sets them, so
+the wired interface carries the wire run's two listeners and nothing
+else.
+
+**The board leads; the Mac follows.** The wire run opens its listeners
+(below), then prints, through the bench's line writer and its checksum,
+a **ready line** naming the board's wired address. The walk, on reading
+it, starts the **Mac client**, `tools/erx bench wire-peer ADDR`, with
+that address once the address passes the destination rule below. The
+client knows no plan: it connects to the stream port, reads one byte
+the board writes, does what the byte names, and connects again for the
+next, until the board writes `E` or its own deadline passes:
+
+| Byte | The Mac client |
+| --- | --- |
+| `I` | writes the stream pattern, half-closes, reads to the end |
+| `O` | reads to the end, at most the pattern's length, writes its count and CRC-32 |
+| `H` and one byte, D seconds | closes, runs `wrk -t 4 -c 64 -d Ds http://ADDR:PORT/body`, D at most 120, then connects again |
+| `E` | exits 0 |
+
+So the board's run is the one place the plan lives: it decides which
+act comes next and how long the load lasts, and it ends itself when its
+plan is done, closing its listeners and printing its `done` line. The
+Mac sends it no control, and a Mac client that stops answering costs
+only the cells still to come (below). A board that misbehaves can make
+the client write the pattern to it, read at most the pattern from it,
+and load its own address on the declared HTTP port for at most 120 s
+at a time, and nothing else.
+
+**The Mac client is a child, not a call.** The walk's process pumps the
+console and every deadline in one loop
+(`tools/lib/erx/board_run.rb:301-304`), so it never runs a stream or
+waits for wrk itself. It starts the client as it starts its reboot's
+ssh: a child process with an argument vector, standard input closed,
+its output in a file beside the walk's log and never in a cell, and a
+deadline the loop wakes for (`board_run.rb:127-141`), here in a process
+group of its own, with wrk as the client's child in it. When the
+boot's run ends, at its `done` line, at its deadline or at the walk's
+interruption, the walk sends the group `SIGTERM`, `SIGKILL` ten seconds
+later, and reaps the client, so no stream, connection or wrk outlives
+the boot; then it asks for the reboot as for every typed run. The
+client's end (`exited N`, `stopped`, `not started` with the reason) is a
+fact of the boot. `wire-peer` is a subcommand of `tools/erx bench`
+because it is one benchmark's part, and a developer can run it by hand
+against a board whose run is waiting.
+
+#### What reaches the wire run, and what it holds
+
+The wire run is test code in a development test image, and it opens the
+only listeners any benchmark opens, so this is its boundary:
+
+* **Where it listens.** On the wired interface's own address alone,
+  never on every address: `gen_tcp:listen/2` with `{ip, Addr}`, and
+  `httpd` with `bind_address` given, since `inets` binds to every
+  address when none is given (`otp/lib/inets/src/http_server/httpd_conf.erl:158-164`).
+  The two ports are fixed by the declaration. Both listeners open just
+  before the ready line and close at the run's end, so they live for
+  one bounded plan.
+* **Whom it admits.** Only a peer on the wired interface's own subnet:
+  the stream listener closes, unread, a connection whose
+  `inet:peername/1` lies outside it, and `httpd`'s module refuses such a
+  request with 403, which fails the cell. A host on that link can already
+  answer the board's network boot with a kernel of its own choosing,
+  which reads the card's `/data`
+  ([design-platforms.md](design-platforms.md#netbooting-from-a-mac)), so
+  admitting it gives no host a reach it lacks.
+* **How much it takes.** The stream server serves one connection at a
+  time and reads at most the pattern's length from an `I` connection,
+  failing the act on a byte more; a connection on which no byte moves
+  for 10 s fails its act, and a sample whose connection does not come
+  within 30 s of the last act's end is `timed_out`, the warm-up acts
+  included. `httpd` runs with `max_clients` 64, `keep_alive_timeout`
+  5 s and its header and body sizes set to the least a `GET` of `/body`
+  needs, not left to `inets`' defaults.
+* **What it can reach.** No peer's request names a file: the body is in
+  memory, the module answers only `/body`, and `httpd`'s `server_root`
+  and `document_root`, which its configuration requires
+  (`httpd_conf.erl:180`), are an empty directory of `/tmp` the run
+  makes. The node still holds root's session's grants, `/root` among
+  them, so a defect of `gen_tcp`, `erx_net` or `inets`' request reader
+  that a peer on the link reaches reaches what root's session holds:
+  the reach that link already has through the network boot, above.
+* **What reaches the record.** Only the board's lines: the cells'
+  fields are numbers and names the reader validates against closed sets,
+  and a failure's reason is one of the module's fixed forms with numbers
+  in it (`failed: stream-in count N, expected M`), never bytes a peer
+  sent. The Mac client's output stays in its file; the run's subject
+  holds the SHA-256 of the `wrk` executable the walk found, which names
+  the build exactly, and no text wrk prints.
+
+The destination rule is the Mac's half of the same boundary. The walk
+starts the client only if the ready line's address lies in the subnet
+of the Mac's own address on the interface that reaches the board,
+derived, not declared: the local address a UDP socket connected to the
+walk's `--ssh` destination takes, and that address's netmask from
+`Socket.getifaddrs`; and is neither that address nor the subnet's
+network or broadcast address. Any other address starts no client, and
+the boot records `peer: not started, address off the link`.
+
+#### Concurrency and failure
+
+* **One act at a time.** Each row's samples run one after another; the
+  board's plan runs no stream while `httpd` is under load, so no row
+  loads another. The board's other work is what each system runs idle,
+  recorded, not removed.
+* **Every wait is bounded on both sides.** On the board, each act's
+  connection and each act's progress have the bounds above, and the
+  whole run has the typed run's deadline, as every typed run does; a
+  sample past a bound makes its cell `timed_out` or `failed` and the run
+  moves to the next cell, so a gone Mac costs at most 30 s a cell and
+  the run still prints its `done` line. On the Mac, the client's
+  connects and reads have the same bounds, wrk runs at most D seconds,
+  and the walk's stop of the group bounds everything else.
+* **A dropped link or a failed tool.** A socket error during a stream
+  fails its sample's cell, naming the error's atom; wrk exiting non-zero
+  shows on the board as a load that stopped early, a `partial` cell, and
+  in the boot's facts as the client's exit. Nothing is retried within a
+  boot: the three boots are the repetition.
+* **Left-over state.** `kv-fsync` and the `/tmp` rows begin by removing
+  any directory of their own name, so a boot cut off mid-run leaves
+  none of their files for a later boot. The data partition's other
+  state carries from boot to boot as
+  [Other systems on the same Raspberry Pi 4](#other-systems-on-the-same-raspberry-pi-4)
+  says; Linux's writes to it are F2FS's, which erXos's F2FS reads and
+  replays ([design-f2fs.md](design-f2fs.md)), and the walk's last entry
+  boots the board's found set, which mounts that volume.
+* **The Mac's own load.** The Mac's load average is recorded with the
+  run, as the host's is with every run; the Mac serves the walk's
+  downloads, which stop before a boot's run begins.
+
+#### Refusals and error results
+
+* `tools/erx bench wire` with an environment other than the board's is
+  refused: `wire runs on the board only: it needs the Mac on the wired
+  link`.
+* A walk of `wire` is refused before any download when `wrk` is not on
+  the Mac's path (`wire needs wrk on this Mac: brew install wrk`).
+* `tools/erx bench wire-peer` refuses an `H` whose D is over 120 and an
+  unknown byte, ending with a non-zero status that names the byte.
+* A cell whose check fails is `failed` with what differed (`failed:
+  stream-in count 268369920, expected 268435456`, `failed: httpd made
+  12 answers other than 200`); a load that stopped before the plan's
+  end is `partial` (`partial: load ended in window 7`); a gone Mac makes
+  the remaining cells `timed_out`.
+* The release's figures print `partial, N of 3 boots` for a system with
+  fewer than three boots of a cell, never a figure from fewer.
+
+#### What they cost
+
+The generator makes the tree, the archives, the body, the pattern and
+their digests once per build; each system reads them from its own
+read-only files. Each sample does the act once; nothing is copied for
+the measurement but what the act copies, and the streams' CRC-32 is the
+one piece of work added to an act, on both systems alike. On the board
+a full set takes about 10 to 20 minutes a boot for each system by this
+design's estimate, the compile and the streams the most, so the three
+boots a side of a release's figures take about two hours of the board;
+the first runs replace the estimate.
+
+#### What they need
+
+Each is new and named here; nothing else is added.
+
+* **The bench's toybox**: the tree's toybox built as one multicall
+  program with `true`, `find`, `xargs`, `grep`, `wc`, `tar` and `rm`,
+  for erXos's programs and static against Alpine's musl for Linux, with
+  toybox's process helpers over `posix_spawn`
+  ([design-programs.md](design-programs.md#toybox)).
+* **The generator's additions**: the source archive with its digest
+  list, the 1 KiB body and its digest, the stream pattern with its
+  length and CRC-32, and the start domain's `.rel`, from the same seed.
+* **`erl`'s new operations** `tar-extract`, `compile` and `kv-fsync` in
+  `erx_erl_bench`, with their checks.
+* **`erl-start`**: its declaration, its guest in the system domain and
+  its started set; its Linux side in Linux's Erlang guest.
+* **`wire`**: `bench/erx_wire_bench.erl`, the server, its plan, its
+  `httpd` module and its ready line; `tools/erx bench wire-peer`, the
+  Mac client; and in the walk, the destination rule and the client as a
+  child.
+* **Linux's Erlang guest on the board**: its board set, `/data` in its
+  `erl` boots, the address and the two applications above.
+* **The release's figures** in `Erx::BenchSideBySide`: each system's
+  figure, its spread and the ratio, from the boots of the runs the table
+  reads.
+
+#### Their tests
+
+| Test | Passing case | Seeded failure that must fail it |
+| --- | --- | --- |
+| `pipeline` | on both systems the count equals the generator's, and on a tree whose names split across batches with one batch matching nothing `xargs`'s 123 with an empty standard error passes | the `xargs` stage left out, so `wc` counts every name: the count differs and the cell is `failed`; and `grep` given a file that does not exist: `xargs` exits 123 with `grep`'s complaint on standard error and the cell is `failed` |
+| `untar` | every file's bytes equal the archive's | the archive's last member dropped before extraction: one file is missing and the cell is `failed`, naming it |
+| `erl.compile` | every module answers `{ok, Module}` and `Out` holds one `.beam` for each | every tenth module skipped: the `.beam` count differs and the cell is `failed`, which shows the compile ran in the timed leg |
+| `erl.tar-extract` | every member's bytes equal the digest list | an extraction into a directory the check does not read: the digests are missing and the cell is `failed` |
+| `erl.kv-fsync` | every insert and sync answers `ok`, and after reopening every key reads its value | the value of every tenth insert made from the wrong counter: its key reads another value and the cell is `failed`, which shows the timed inserts are the ones reopened |
+| `kv-fsync`'s sync path (QEMU, the block device suite's `/data` step) | ten inserts each followed by `dets:sync/1` on a table under `/data` raise QEMU's own count of flush requests on the data disk (QMP `query-blockstats`; the field's name is to be checked against QEMU's schema) by at least ten | `dets:sync/1` taken out of the step: the count rises by less than ten and the test fails, which shows the sync, not the table's close, issued the flushes |
+| `erl-start.node` | on both systems the ready report comes and the stop completes before the next sample | a `.rel` naming an application the release does not hold: erXos's `create/1` answers `{error, {boot, _}}` and Linux's node exits with no ready line, and the cell is `failed` on both |
+| `wire.stream-in` (on the host, the server against a stand-in client) | the server's count and CRC-32 equal the generator's | a stand-in client that drops one 64 KiB write in a hundred: the count differs and the cell is `failed` |
+| `wire.stream-out` (on the host) | the stand-in's answer equals the generator's count and CRC-32 | a server that flips one byte of the pattern: the CRC-32 differs and the cell is `failed` |
+| `wire.httpd` (on the host, the server under a stand-in load) | the windows count the 200s the stand-in received, and the plan ends past its last window | a stand-in that asks for `/other` once in a hundred: the cell is `failed`, naming the 404s; and a stand-in that stops at window 3: the cell is `partial`, naming it |
+| admission (on the host) | a connection from the subnet is served | a stand-in peer whose address is outside the subnet: its stream connection is closed unread and its request is answered 403, and the cell is `failed` |
+| the Mac client (on the host, against a stand-in board) | `I`, `O`, `H` and `E` give the acts the stand-in checks, and the client exits 0 | a stand-in that writes `H` with D 200: the client refuses it and exits non-zero |
+| the walk's child (on the host, against a stand-in board) | a stand-in that prints the ready line and its `done` line gets a client started, then its group stopped and reaped, while console lines go on being read | a stand-in that never prints `done`: at the run's deadline the group is stopped, and no client or wrk process is left; and a ready line naming an address off the link: no client starts |
+| the release's figures (on the host) | fixture boots with medians 10, 11 and 30 for one system give the figure 11 and the spread 10 to 30; a rate of 100 beside 200 gives the ratio 2; a `mean` beside a median gives `unsupported: median beside mean` | the mean taken instead of the median: the figure comes out 17; the rate's ratio not inverted: it comes out 0.5; the statistics not compared: a ratio of a mean to a median is printed |
+| unsupported | Linux's guest without the bench's toybox gives `unsupported: no bench toybox` for `pipeline` and `untar` | the probe dropped: the timed spawn fails in every sample and the cell is `failed`, never a number |
+
+#### Open decisions of the workload rows
+
+* **Linux on erXos's data partition.** `kv-fsync` on Linux writes the
+  card's data partition with Linux's F2FS. The other choice is a
+  scratch partition only Linux uses, which changes the medium layout
+  for a benchmark. **Recommendation: the data partition**, in a
+  directory the cell makes and removes: the same partition of the same
+  card is the fairest place, and erXos's F2FS is designed to read what
+  Linux writes; the state the boots leave each other is the cost, which
+  the record's boot order shows.
+* **The HTTP load generator.** wrk, a tool of the Mac under Apache-2.0,
+  or a generator in Ruby in the tree. The board counts what it served
+  either way, so the choice is only which can load the board fully; a
+  Ruby generator adds no tool but may itself be the limit under 64
+  connections, which would make two systems look equal.
+  **Recommendation: wrk.**
+* **The compiled tree.** `erx_net`'s sources, or an application of OTP
+  29.1.2 such as `stdlib`. `stdlib` is a larger and more familiar tree
+  but includes headers of other applications through `include_lib`,
+  which a production image does not ship. **Recommendation: `erx_net`.**
+
 ### Genode's guest
 
 Genode is the second microkernel operating system in the comparison: its
@@ -4224,10 +4669,12 @@ Linux guest boots with the same RAM (`LinuxGuest.machine`), as does
 Linux's Erlang guest for the Erlang rows ([Where they run](#where-they-run)). It is the
 production image with `erx_peer_bench`, built as a program from
 `NativeRoot::PROGRAM` and the file as the suite builds its programs,
-`erx_erl_bench` and `erx_bench_hist` in root's session's release, and
-toybox's `true`, `find`, `xargs`, `grep`, `wc`, `tar`, `rm` and `sed`,
-the generated tree, archive, shell script, its input and its expected
-output in the domain release. Its command line carries `erx.trace=0`, as
+`erx_erl_bench`, `erx_wire_bench` and `erx_bench_hist` in root's
+session's release, the bench's toybox (`true`, `find`, `xargs`, `grep`,
+`wc`, `tar` and `rm`) as a program beside `erx_peer_bench`, toybox's
+`sed` as a program command of `/bin`, and the generated tree, archive,
+Erlang source archive, shell script, its input and its expected output
+in the domain release. Its command line carries `erx.trace=0`, as
 every erXos benchmark boot's does, so the kernel's trace rings record
 nothing while cells run. At root's session the console types
 `erx_peer_bench posix`, or `erx_peer_bench rate`, by its bare name, at
@@ -5442,6 +5889,44 @@ The other ways, a session that runs a command when it starts, typing at
 the prompt, one line per cell, and these rows compared with Linux in
 QEMU alone, are in [Alternatives considered](#alternatives-considered).
 
+### The workload rows
+
+The choices behind
+[Workloads: real work and the wire](#workloads-real-work-and-the-wire):
+
+* **Both kinds of real work**: toybox's `pipeline` and `untar` as C
+  programs, and the Erlang workloads (Erlang start, a store that syncs
+  every write to `/data`, an `erl_tar` extraction and compile of an
+  Erlang tree, and `inets`' `httpd` under load from the Mac), each
+  against Linux on the same board.
+* **Throughput is a wired stream from the Mac**, each way, through each
+  system's own stack and Ethernet driver.
+* **A release's figures are medians over three boots** of each system,
+  with the spread shown and no verdict
+  ([The release's figures](#other-systems-on-the-same-raspberry-pi-4)).
+* **Genode is compared under TCG**, in a QEMU session of its own, since
+  its release has no Raspberry Pi 4 board.
+* **The board times and checks every act, the wire rows included.** The
+  other way, the Mac timing what it sends and receives and its load
+  generator's report counting the server's answers, needs cells of a
+  second kind with the Mac's clock, its own validation and its own
+  evidence for an import, and wrk's report cannot show that its
+  responses were right. With the board's counter and the board's checks,
+  every cell is an ordinary `BENCH` line, the Mac is only the wire's far
+  end, and wrk's report is not read.
+* **The board leads the Mac.** The board's run holds the one plan and
+  tells the Mac client each act by one byte, so the Mac sends the board
+  no control and the run ends itself; the client runs as a child of the
+  walk, so the walk's console loop never waits on the wire.
+* **The HTTP body comes from memory**, so no peer's request reaches a
+  file, and the listeners admit only peers on the wired link, which the
+  network boot already trusts with the board's kernel.
+* **A sync's durability is the file system's contract, not the row's.**
+  `kv-fsync` checks every answer and every value read back; that each
+  sync reached the medium is checked once, by a counting test of erXos's
+  sync path under QEMU, and by the file system's and block driver's own
+  tests, since no count the board can read shows it per write.
+
 ## Open decisions
 
 ### A hardware watchdog in the bench root
@@ -5563,3 +6048,21 @@ the survey `~/erxos-scratch/proposals/os-bench-survey.md` (SHA-256
 which records each source, its version and its SHA-256 and read no
 source code; [The other suites' operations](#the-other-suites-operations)
 relies on that survey alone.
+
+For [Workloads: real work and the wire](#workloads-real-work-and-the-wire),
+fetched on 2026-12-08 over HTTPS into
+`~/erxos-scratch/sources-bench-realworld/` and read as data; nothing
+fetched was run. Each GitHub file is named below by the commit it is
+read at: the latest commit touching its path on the default branch on
+that date, whose blob at that path has the same git object id as the
+file fetched (checked through GitHub's API on 2026-12-09). The two web
+pages have no versioned address; their SHA-256 names what was read.
+
+| Source | File | SHA-256 |
+| --- | --- | --- |
+| Phoronix Test Suite profile "Unpacking The Linux Kernel" 1.2.0, `https://raw.githubusercontent.com/phoronix-test-suite/test-profiles/79e4e88d0d18377d662b2b237f51651d71e42947/pts/unpack-linux-1.2.0/test-definition.xml` (metadata only) | `pts-unpack-linux.xml` | `a624ed3a7f9867e657e98bd1ae28c016d590236bf211812a11579aa0b768f14e` |
+| Phoronix Test Suite profile "SQLite" 2.2.0, `https://raw.githubusercontent.com/phoronix-test-suite/test-profiles/73de5d70f39b974b3f822f761564355331468b3d/pts/sqlite-2.2.0/test-definition.xml` (metadata only) | `pts-sqlite.xml` | `1b8d12e75a520459e67f5accffbc1ff55bcc8e884097939e98f7510bcf1e02c6` |
+| LevelDB, BSD-3-Clause, `https://raw.githubusercontent.com/google/leveldb/1d6e8d64ee8489a85ce939b819d106d2b54abb15/README.md`, "Performance" | `leveldb-benchmark.md` | `87a8ae2a56e9f03deb639a75b919c75ed0c04acd69afd7fdad4f05b5fabfe7ca` |
+| wrk, Apache-2.0, `https://raw.githubusercontent.com/wg/wrk/91655b5520b524fc0b802ad12220c9dcd546757e/README.md` | `wrk-README.md` | `e971a4b5ef49437c2a8ccfce040a0d9465618a1b004070dc35596068b8afd3ce` |
+| ApacheBench, Apache HTTP Server 2.4 documentation, `https://httpd.apache.org/docs/2.4/programs/ab.html` | `ab.html` | `f1171a94c2a20eaaa2f3c201e1c32b74d2517b8a9eb9f9927b7a023d46e1c178` |
+| iperf3, "Invoking iperf3", `https://software.es.net/iperf/invoking.html` | `iperf3-invoking.html` | `424c5e2106dc73734ba670f1a7c8d5ac78bf447f48199643eb8df48d96e3505c` |
