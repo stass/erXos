@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'digest'
 require_relative 'error'
 
 module Erx
@@ -20,6 +21,10 @@ module Erx
     SIZES = (64..4095)
     LETTERS = [*'a'..'z', "\n"].freeze
     BLOCK = 512
+    # The Erlang tree the compile row builds, its parts, and the start domain's release.
+    SOURCE_APP = 'erlang/apps/erx_net'
+    SOURCE_GLOBS = %w[src/*.erl include/*.hrl].freeze
+    START_RELEASE = 'erx_bench_start'
 
     # A file of the tree: its path relative to the tree's root, and its bytes.
     Entry = Data.define(:path, :bytes)
@@ -51,6 +56,31 @@ module Erx
          *members.fetch(dir).flat_map { |entry| [header(entry.path, size: entry.bytes.bytesize, mode: 0o644, type: '0'), padded(entry.bytes)] }]
       end
       (blocks.join + ("\0" * (2 * BLOCK))).b
+    end
+
+    # The Erlang workload rows' source archive (docs/design-bench.md, "Workloads: real work
+    # and the wire"): src/ and include/ of erx_net, read from the tree under root, in name
+    # order, as archive/1 packs them.
+    def source_tree(root)
+      SOURCE_GLOBS.flat_map { |glob| Dir.glob(glob, base: File.join(root, SOURCE_APP)) }.sort.map do |path|
+        Entry.new(path: path, bytes: File.binread(File.join(root, SOURCE_APP, path)).freeze)
+      end.freeze
+    end
+
+    # The digest list erx_erl_bench checks an extraction against: one Erlang term a member,
+    # {Name, Md5Hex}, which file:consult/1 reads.
+    def digest_list(entries)
+      entries.map { |entry| %({"#{entry.path}",<<"#{Digest::MD5.hexdigest(entry.bytes)}">>}.\n) }.join
+    end
+
+    # The start domain's .rel: kernel and stdlib of the tree's OTP and no other
+    # application, at the versions its vsn.mk files give, which stock OTP 29.1.2 shares.
+    def start_rel(root)
+      erts, kernel, stdlib = [%w[erts VSN], %w[lib/kernel KERNEL_VSN], %w[lib/stdlib STDLIB_VSN]].map do |dir, name|
+        File.read(File.join(root, 'otp', dir, 'vsn.mk'))[/^#{name} = ([0-9.]+)$/, 1] or
+          raise Error, "bench corpus: otp/#{dir}/vsn.mk gives no #{name}"
+      end
+      %({release, {"#{START_RELEASE}", "1"}, {erts, "#{erts}"}, [{kernel, "#{kernel}"}, {stdlib, "#{stdlib}"}]}.\n)
     end
 
     # The program's flags for the corpus's shape (PeerBench.flags), from the tree itself; the

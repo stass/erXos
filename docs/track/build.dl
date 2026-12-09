@@ -507,7 +507,8 @@ item(id: :benchmarks_common_os_benchmarks, title: "benchmarks, the common OS ben
     on, and the index in `Erx::BenchSideBySide` derived from it; the comparison's mirrored verdict for a
     score, where higher is faster; the full form's ten 2,000 ms windows (the cells declare `window-ms` 1,000
     and every guest is built with the landing profiles only); the `erl-rate` benchmark (`erl_rate.rb`) and
-    the Erlang module (`bench/erx_erl_bench.erl`), with `erl` and `erl-rate` at root's session's Erlang
+    the `erl` table's operations in the Erlang module (`bench/erx_erl_bench.erl`, which holds only the workload
+    rows' operations, the item below), with `erl` and `erl-rate` at root's session's Erlang
     shell; the `posix` table's rows not yet declared in `posix.rb` (`visit`, `socketpair-rtt`, `tcp-rtt`,
     `udp-rtt`, and the `process` forms of `pipe-rtt`, `poll-rtt` and `pipe-stream`; `tcp-stream` runs, its
     peer a child in the program's `sink` mode); and the other suites' rows
@@ -516,6 +517,26 @@ item(id: :benchmarks_common_os_benchmarks, title: "benchmarks, the common OS ben
     """).
   see(target: "docs/design-bench.md#the-common-os-benchmarks-operations").
   see(target: "docs/design-bench.md#the-other-suites-operations").
+  tag(name: :major_initiative).
+}
+
+item(id: :benchmarks_erlang_workload_rows_run, title: "benchmarks, the Erlang workload rows: the guest is built, no boot runs it", severity: :medium) {
+  body(text: """
+    benchmarks, the Erlang workload rows ([design-bench.md](design-bench.md#workloads-real-work-and-the-wire)):
+    `bench/erx_erl_bench.erl` has `tar-extract`, `compile`, `kv-fsync` and `node` with their checks and
+    `unsupported` probes, `Erx::BenchCorpus` makes the source archive of `erx_net`, its digest list and the
+    start `.rel`, and `test/host/erx_erl_bench_test.rb` runs them on stock OTP on the host with four seeded
+    faults. Not built: the `erl` and `erl-start` declarations and their harness; the archive, digest list
+    and `.rel` as read-only files of the `posix` image and of Linux's Erlang guest; `erl-start`'s started
+    set in the system domain and `erx_bench_start.boot` in the boot image's domain release, which
+    `erx_domain:create/1`'s `boot` names, so on erXos the boot script is made when the image is built, not
+    by the system's `systools` at run time as the design says; the `node` act's erXos path, which no test
+    has run; Linux's Erlang guest running these rows (its `/init` runs only the `xdomain` cells); and the
+    counting test of `kv-fsync`'s sync path in the block device suite, a `/data` step of ten `dets`
+    inserts each with `dets:sync/1` and the harness reading `query-blockstats`' `flush_operations` of the
+    data disk over QMP before and after it, which needs a QMP socket on that suite's boots.
+    """).
+  see(target: "docs/design-bench.md#workloads-real-work-and-the-wire").
   tag(name: :major_initiative).
 }
 
