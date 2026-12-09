@@ -37,6 +37,14 @@
  */
 #define LIVE_WAITS	10000u
 #define LIVE_WAIT_US	UINT64_C(1000)
+/*
+ * How long, blocked, a task_live count must then hold. A count one thread short equals the
+ * pool's free count only between two of the task's thread starts, so it fails unless the task
+ * stalls this long between them. The sleep also lets the last spawn request finish in the
+ * root's service, which takes a thread's pair as the request starts and can be read before it
+ * ends, so a case that measures next does not measure that request too.
+ */
+#define LIVE_SETTLE_US	UINT64_C(50000)
 /* The band case's window, in which the root counts its work, and how many windows it takes the best of. */
 #define BAND_WINDOW_NS		UINT64_C(50000000)
 #define BAND_WINDOWS		3u
@@ -392,34 +400,39 @@ case_utcb_area_congruent(void)
 }
 
 /*
- * Whether a launched task's threads came up within LIVE_WAITS: the slot pool is down to live
- * free pairs, the task's own and one for each of its threads taken.
+ * Whether a task launched when the slot pool had free_before pairs free brought its threads
+ * up within LIVE_WAITS and kept them up through LIVE_SETTLE_US: the pool is down by the task's
+ * own ERX_FIASCO_TASK_PAIRS pairs and one for each of its threads, its TASK_OWN_THREADS and
+ * the mode_threads its mode starts.
  */
 static bool
-task_live(uint32_t live)
+task_live(uint32_t free_before, uint32_t mode_threads)
 {
+	const uint32_t live = free_before - ERX_FIASCO_TASK_PAIRS - (TASK_OWN_THREADS + mode_threads);
+
 	for (uint32_t wait = 0; wait < LIVE_WAITS && erx_fiasco_test_pool_free() != live; wait++)
 		erx_fiasco_test_ipc_sleep_us(LIVE_WAIT_US);
+	if (erx_fiasco_test_pool_free() != live)
+		return (false);
+	erx_fiasco_test_ipc_sleep_us(LIVE_SETTLE_US);
 	return (erx_fiasco_test_pool_free() == live);
 }
 
 /*
  * The root stops a task that has not stopped itself, with the root's own status, once its
- * threads are live: the task's ERX_FIASCO_TASK_PAIRS pairs of the slot pool and one for each thread are
- * taken, and all of them are free again after the join.
+ * threads are live (task_live), and the slot pool's pairs are all free again after the join.
  */
 static void
 case_root_stops(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	const uint32_t pairs = erx_fiasco_test_pool_free();
-	const uint32_t live = pairs - ERX_FIASCO_TASK_PAIRS - (TASK_OWN_THREADS + WAIT_THREADS);
 	uint64_t space;
 	int64_t status = 0;
 	const bool launched = erx_fiasco_launch(program_entry, 0, MODE_WAIT, &space) == ERX_OK;
 	bool live_seen, passed;
 
-	live_seen = launched && task_live(live);
+	live_seen = launched && task_live(pairs, WAIT_THREADS);
 	/* Stopped and joined even when its threads never came up, so a failure leaves nothing running. */
 	passed = launched && erx_space_stop(space, 33) == ERX_OK &&
 	    erx_fiasco_task_join(space, &status) == ERX_OK && status == 33 && live_seen;
@@ -454,14 +467,13 @@ static void
 case_band(void)
 {
 	const uint32_t pairs = erx_fiasco_test_pool_free();
-	const uint32_t live = pairs - 2 - (TASK_OWN_THREADS + SPIN_THREADS);
 	const uint64_t alone = band_work();
 	uint64_t beside = 0, space;
 	int64_t status = 0;
 	const bool launched = erx_fiasco_launch(program_entry, 0, MODE_SPIN, &space) == ERX_OK;
 	bool live_seen, passed;
 
-	live_seen = launched && task_live(live);
+	live_seen = launched && task_live(pairs, SPIN_THREADS);
 	if (live_seen)
 		beside = band_work();
 	/* Stopped and joined even when its threads never came up, so a failure leaves nothing running. */
