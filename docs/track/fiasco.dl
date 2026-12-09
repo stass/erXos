@@ -2617,7 +2617,10 @@ item(id: :fiasco_backend_lock_is_not_the_designs, title: "Fiasco backend, `liber
     only behind the ready threads of its own priority (`fiasco/kernel/src/kern/thread-ipc.cpp:452-460`,
     `:824-853`), so a waiter at a band's ceiling that preempted a holder at its base on the same CPU spins and the
     holder never runs to its unlock; the root's locks are shared by the system domain's threads at both
-    priorities ("Locks and priorities"). Read in source, not run. Building the design's lock needs its
+    priorities ("Locks and priorities"). `test/guest/native_lock` (`tools/lib/erx/native_lock.rb`, in no QEMU suite: `make
+    check-native-seeds` expects its failure until the lock is fixed) shows it on one CPU under HVF: a waiter at the root
+    band's ceiling does not take the lock from a holder at its base within 2 seconds, and takes it at once when
+    dropped to the base. Building the design's lock needs its
     semaphores' slots, which the slot table of
     [Capabilities in Fiasco's object space](design-fiasco.md#capabilities-in-fiascos-object-space) does not name:
     a task's three in its own object space beside the per-thread runs, the root's slots for them in the slot

@@ -9,6 +9,7 @@ require_relative '../../tools/lib/erx/bench_suite'
 require_relative '../../tools/lib/erx/native_console_ring'
 require_relative '../../tools/lib/erx/native_irq'
 require_relative '../../tools/lib/erx/native_kernel_trap'
+require_relative '../../tools/lib/erx/native_lock'
 require_relative '../../tools/lib/erx/native_seeds'
 require_relative '../../tools/lib/erx/native_semaphore_race'
 require_relative '../../tools/lib/erx/native_syscall_fuzz'
@@ -53,6 +54,17 @@ class NativeSeedsTest < Minitest::Test
   def test_an_up_held_across_a_timed_down
     ran = Erx::NativeSemaphoreRace::Run.new(root: ROOT).call(accels: %w[hvf], cpus: [4], build: true)
     assert_equal %w[hvf-4cpu], ran.keys
+  end
+
+  # Not a seed but a known failure (docs/todo-fiasco.md): the backend's lock yields to a
+  # holder only at the waiter's own level, so a waiter at the ceiling stays out of a lock
+  # held at the base on its CPU. When the lock is fixed this fails, and the case moves
+  # into a QEMU suite.
+  def test_a_ceiling_waiter_over_a_base_holder
+    error = assert_raises(Erx::Error) do
+      Erx::NativeLock::Run.new(root: ROOT).call(accels: %w[hvf], cpus: [1], build: false)
+    end
+    assert_match(/ceiling_over_base FAILED/, error.message)
   end
 
   # A seed of the kernel's own: the kill of a thread that never started stays pending
