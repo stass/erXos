@@ -3,7 +3,9 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
+require 'tmpdir'
 require_relative '../../tools/lib/erx/bench_suite'
+require_relative '../../tools/lib/erx/build_path'
 require_relative '../../tools/lib/erx/linux_erlang_guest'
 
 # Linux's Erlang guest (docs/design-bench.md, "Linux's Erlang guest"): where the oracle's
@@ -278,6 +280,22 @@ class LinuxErlangGuestBoardTest < Minitest::Test
     %w[erl wire].each do |name|
       term = Guest.guests(Guest.board_asked(name), boot: Guest.board_boot(name), bindir: '/install/lib/erlang/erts-17.1.2/bin')
       assert_operator "erx_bench_hist:main(#{term})".bytesize, :<, eval_max, name
+    end
+  end
+end
+
+# The bench modules the guest packs are compiled by the stock oracle's erlc as plain bytes
+# of their source, without the host's path, so the board's set, which refuses a file
+# holding the build's path (BootPartition), takes them.
+class LinuxErlangGuestBeamsTest < Minitest::Test
+  ROOT = File.expand_path('../..', __dir__)
+
+  def test_the_packed_beams_hold_no_build_path
+    skip 'the stock oracle is not built' unless File.directory?(File.join(ROOT, 'build/oracle/jit'))
+    Dir.mktmpdir('erx-linux-beams-', File.join(ROOT, 'build')) do |directory|
+      runner = Erx::Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
+      beams = Erx::LinuxErlangGuest.send(:compile_beams, root: ROOT, runner: runner, output: directory, modules: Erx::WireBench::MODULES)
+      beams.each { |name, data| assert_nil Erx::BuildPath.find_in(data, root: ROOT), name }
     end
   end
 end

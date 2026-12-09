@@ -4169,17 +4169,29 @@ the initramfs, which syncs nothing.
 On Linux the C rows run in [Linux's guest](#linuxs-guest), booted as
 [Linux on the same board](#linux-on-the-same-board) boots it, and the
 Erlang and wire rows in [Linux's Erlang guest](#linuxs-erlang-guest),
-booted the same way with its own initramfs. Its board form adds three
-things to that guest's `/init` and initramfs: in its `erl` boots alone,
-the card's data partition, the fourth logical partition of the medium
-layout ([design-storage.md](design-storage.md#data-model), "The boot
-medium's table"), mounted at `/data` with Linux's F2FS, which mounts
-erXos's volumes read-write ([design-f2fs.md](design-f2fs.md)); an
-address on the wired interface from the kernel's own `ip=dhcp` on its
-command line, from the same DHCP service as erXos's (whether the
-vendor's kernel is built with it, and with F2FS, is unverified, and the
-guest's ready line shows either); and the `inets` and `compiler`
-applications of the exported OTP tree with the source archive. Its
+booted the same way with its own initramfs. The board runs Linux's
+side of erXos's two typed Erlang runs, `erl` and `wire`
+(`SystemBench::ERLANG`), but untyped: `/init` (`erlang_init.c` built
+with `ERX_INIT_BOARD`) takes the netboot entry's boot name off its
+arguments, prints the entry's naming line, runs the client with
+`erx_bench_hist:main/1` on the monotonic clock as under QEMU, prints the
+end line and restarts the board, as the C guest's `/init` does. Its
+board form adds three things to that guest's `/init` and initramfs: in
+its `erl` boots alone, the card's data partition, the fourth logical
+partition of the medium layout
+([design-storage.md](design-storage.md#data-model), "The boot medium's
+table"), which Linux names `/dev/mmcblk0p8` since it numbers an MBR's
+logical partitions from 5 and the vendor's tree aliases the card's
+controller as `mmc0`, mounted at `/data` with Linux's F2FS, which
+mounts erXos's volumes read-write ([design-f2fs.md](design-f2fs.md)); an
+address on the wired interface, `eth0`, from the kernel's own `ip=dhcp`
+on its command line, from the same DHCP service as erXos's; and the
+`inets` application of the exported OTP tree in the `wire` boot, beside
+the `compiler` and `sasl` of the `erl` boot. The vendor's kernel builds
+in what these need, so the board form loads no module: its
+`kernel8.img` (`rpi-kernel8` of `bench/linux/deps.lock`) carries the
+kernel's IP-Config and DHCP/BOOTP messages, F2FS's, and the GENET,
+its PHY's and the card controller's drivers. Its
 `epmd` and distribution stay on loopback as that guest sets them, so
 the wired interface carries the wire run's two listeners and nothing
 else.
@@ -4230,7 +4242,11 @@ group of its own, with wrk as the client's child in it. When the
 boot's run ends, at its `done` line, at its deadline or at the walk's
 interruption, the walk sends the group `SIGTERM`, `SIGKILL` ten seconds
 later, and reaps the client, so no stream, connection or wrk outlives
-the boot; then it asks for the reboot as for every typed run. A client
+the boot; then it asks for the reboot as for every typed run. Linux's
+entry types nothing, so its ready line starts the client from the
+entry's first naming line, and its board restarts itself after its end
+line; its client is stopped when the walk moves to the next entry or
+ends. A client
 serves only the entry whose ready line started it: when the board boots
 another entry on its own, the walk stops it then, and the new entry's
 ready line starts its own. The client's end (`exited N`, `stopped`, or
