@@ -59,6 +59,9 @@ module Erx
     CORPUS = "#{ReleaseFiles::DOMAIN_PREFIX}bench".freeze
     # The name of root's session's own limits and runtime limits in the image's manifest.
     ROOT_SESSION = 'root_session'
+    # Where the typed set carries its Erlang guests, plan and inputs, which the system
+    # domain's start words and root's session's node both have in their code paths.
+    GUEST_PATH = '/test/bench'
 
     module_function
 
@@ -73,7 +76,8 @@ module Erx
     # ceiling (dom_limits_within, liberx/system/dom_core.c), the system principal's native
     # limits, whose runtime limits are the system domain's own, so their /tmp cap is
     # raised to TMP_MIB too: a cap, charged only as the system domain's /tmp is used,
-    # which nothing here uses.
+    # which nothing here uses. Root's session's node, where the walk types a typed run's
+    # Erlang line, takes `-pa GUEST_PATH` after its own arguments.
     def manifest(source)
       tmp = TMP_MIB << 20
       growth = GROWTH_MIB << 20
@@ -84,7 +88,8 @@ module Erx
       grown = Manifest::Edit.grow(with_root_session, { ["limits #{ROOT_SESSION}", 'memory'] => growth,
                                                        ['principal system', 'memory'] => growth,
                                                        %w[machine root_memory] => growth })
-      Manifest::Edit.set(grown, { ["runtime_limits #{ROOT_SESSION}", 'tmp'] => tmp, ['runtime_limits system', 'tmp'] => tmp })
+      capped = Manifest::Edit.set(grown, { ["runtime_limits #{ROOT_SESSION}", 'tmp'] => tmp, ['runtime_limits system', 'tmp'] => tmp })
+      Manifest::Edit.with_args(capped, record: 'session system', words: ['-pa', GUEST_PATH])
     end
 
     # text with field of record, which names the session's record of the field's own kind

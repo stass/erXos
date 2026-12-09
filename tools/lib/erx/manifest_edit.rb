@@ -38,6 +38,15 @@ module Erx
         end)
       end
 
+      # text with the quoted args of the record named record followed by words, as the
+      # typed set adds its guests' directory to root's session's code path.
+      def with_args(text, record:, words:)
+        source = Frontend.read(text)
+        found = named(source, record)
+        token = ABI::Token.new(value: [found.string('args'), *words].join(' ').freeze, quoted: true).freeze
+        Frontend.render(replaced(source, found, with_field(found, 'args', token)))
+      end
+
       # The number of field in the record named record.
       def value(text, record:, field:) = named(Frontend.read(text), record).decimal(field)
 

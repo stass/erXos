@@ -40,6 +40,14 @@ class PosixBenchTest < Minitest::Test
     assert_equal @platform.memory_mib + 128, Erx::PosixBench.machine(@platform).memory_mib
   end
 
+# Root's session's node, where the walk types a typed run's Erlang line, has the
+# typed set's guests under /test/bench in its code path, as the system domain's start
+# words give the system domain's; every other session keeps its arguments.
+def test_root_sessions_node_has_the_guests_in_its_code_path
+  args = ->(text) { Erx::Manifest::Frontend.read(text).records.fetch("session").find { |r| r.name == "system" }.string("args") }
+  assert_equal "#{args.call(@source)} -pa /test/bench", args.call(Erx::PosixBench.manifest(@source))
+end
+
   # A board's RAM is its hardware's: the typed set built for the Raspberry Pi 4 boots on
   # the platform's own RAM, which ends where the firmware's framebuffer window starts, so
   # the session's larger /tmp comes out of the room that RAM has, and the manifest's check

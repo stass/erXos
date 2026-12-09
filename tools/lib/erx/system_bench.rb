@@ -39,7 +39,7 @@ module Erx
   # build but a development one. check_set refuses a set handed to a board run whose
   # kernel8.img does not carry both marks, before anything is served.
   module SystemBench
-    GUEST_PATH = '/test/bench'
+    GUEST_PATH = PosixBench::GUEST_PATH
     STARTER = 'erx_bench_boot'
     PLAN = 'erx_bench_plan'
     START_WORDS = ['-pa', GUEST_PATH, '-run', STARTER, 'main'].freeze
