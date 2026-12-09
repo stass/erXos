@@ -149,14 +149,14 @@ listing_shows_the_mount_points_below_a_directory_test() ->
                         [Other] = [P || #{point := [<<"other">>], provider := {grant, P, _}} <- T0],
                         T = [entry([<<"data">>], {grant, Program, <<"tmp">>}, [<<"sub">>], rw),
                              entry([<<"data">>, <<"e">>], {grant, Other, <<"tmp">>}, [], rw)],
-                        {ok, D} = opened(<<"/data">>, 16#10000, T),
+                        {ok, D, _} = opened(<<"/data">>, 16#10000, T),
                         Listed = listed(D),
                         {Served, [Mount]} = lists:split(length(Listed) - 1, Listed),
                         ?assertEqual({<<"e">>, (1 bsl 62) + 1, 4}, Mount),
                         ?assertEqual([<<"d">>, <<"f">>, <<"full">>, <<"l">>],
                                      lists:sort([N || {N, _, _} <- Served] -- [<<".">>, <<"..">>])),
                         ?assertEqual([], listed(D)),
-                        {ok, Root} = opened(<<"/">>, 16#10000, T),
+                        {ok, Root, _} = opened(<<"/">>, 16#10000, T),
                         ?assertEqual([{<<"data">>, (1 bsl 62) + 1, 4}], listed(Root)),
                         ok = erx_file_description:seek(Root, 3, 0, bof),
                         receive {erx_file_done, 3, {ok, 0}} -> ok after ?REPLY_BOUND -> error(no_seek) end,
@@ -180,13 +180,15 @@ an_image_directory_lists_as_its_reader_does_test() ->
                         %% table may, fails this case alone.
                         Trapping = process_flag(trap_exit, true),
                         _ = erx_file_description:open(1, <<"/app/many">>, 16#10000, none, T, []),
-                        {ok, D} = receive
+                        {ok, D, {dir, [<<"app">>, <<"many">>]}} = receive
                                       {erx_file_opened, 1, Answer} -> Answer;
                                       {'EXIT', _, Why} -> {ended, Why}
                                   after ?DOWN_BOUND -> no_open
                                   end,
                         process_flag(trap_exit, Trapping),
                         Listed = paged(D, 512),
+                        ?assertMatch({ok, _, {dir, [<<"app">>, <<"many">>]}}, opened(<<"/app/many">>, 0, T)),
+                        ?assertMatch({ok, _, file}, opened(<<"/app/many/", (hd(Names))/binary>>, 0, T)),
                         ?assertEqual(length(Names) + 1, length(Listed)),
                         {Image, [Mount]} = lists:split(length(Names), Listed),
                         ?assertEqual([{Name, I, 8} || {I, Name} <- lists:enumerate(Names)],
@@ -216,7 +218,7 @@ change_mode_carries_the_sticky_bit_test() ->
 %% the file where it was.
 rename_across_two_grants_is_exdev_test() ->
     with_tables(fun(T) ->
-                        ?assertEqual({error, exdev}, at({renameat, <<"/data/f">>, <<"/other/f">>}, T)),
+                        ?assertEqual({error, exdev}, at({renameat, <<"/data/f">>, [], <<"/other/f">>}, T)),
                         ?assertEqual(3, size_at(<<"/data/f">>, T)),
                         ?assertEqual({error, enoent}, at({stat, <<"/other/f">>, follow}, T))
                 end).
@@ -225,9 +227,9 @@ rename_across_two_grants_is_exdev_test() ->
 %% or onto the release, is erofs.
 rename_on_a_read_only_entry_is_erofs_test() ->
     with_tables(fun(T) ->
-                        ?assertEqual({error, erofs}, at({renameat, <<"/data/f">>, <<"/ro/g">>}, T)),
-                        ?assertEqual({error, erofs}, at({renameat, <<"/ro/f">>, <<"/data/g">>}, T)),
-                        ?assertEqual({error, erofs}, at({renameat, <<"/data/f">>, <<"/g">>}, T)),
+                        ?assertEqual({error, erofs}, at({renameat, <<"/data/f">>, [], <<"/ro/g">>}, T)),
+                        ?assertEqual({error, erofs}, at({renameat, <<"/ro/f">>, [], <<"/data/g">>}, T)),
+                        ?assertEqual({error, erofs}, at({renameat, <<"/data/f">>, [], <<"/g">>}, T)),
                         ?assertEqual(3, size_at(<<"/data/f">>, T))
                 end).
 
@@ -389,20 +391,20 @@ truncate_answers_as_freebsd_test() ->
 %% to take a write, whatever the open's access; fsync answers once the server has.
 open_calls_answer_as_freebsd_test() ->
     with_tables(fun(T) ->
-                        {ok, W, _} = ?PRIM:erx_open_at(<<"/data/f">>, 2, none, T, []),
+                        {ok, W, _, _} = ?PRIM:erx_open_at(<<"/data/f">>, 2, none, T, []),
                         {ok, 2} = file:position(W, 2),
                         ?assertEqual(ok, ?PRIM:erx_open_call(W, {ftruncate, 1})),
                         ?assertEqual({ok, 2}, file:position(W, cur)),
                         ?assertEqual(1, size_at(<<"/data/f">>, T)),
                         ?assertEqual(ok, ?PRIM:erx_open_call(W, fsync)),
                         ok = file:close(W),
-                        {ok, R, _} = ?PRIM:erx_open_at(<<"/data/f">>, 0, none, T, []),
+                        {ok, R, _, _} = ?PRIM:erx_open_at(<<"/data/f">>, 0, none, T, []),
                         ?assertEqual({error, einval}, ?PRIM:erx_open_call(R, {ftruncate, 0})),
                         ?assertEqual(ok, ?PRIM:erx_open_call(R, {fchmod, 8#640})),
                         ok = file:close(R),
                         {ok, #file_info{mode = Mode}} = at({stat, <<"/data/f">>, follow}, T),
                         ?assertEqual(8#640, Mode band 8#7777),
-                        {ok, Ro, _} = ?PRIM:erx_open_at(<<"/ro/f">>, 0, none, T, []),
+                        {ok, Ro, _, _} = ?PRIM:erx_open_at(<<"/ro/f">>, 0, none, T, []),
                         ?assertEqual({error, erofs}, ?PRIM:erx_open_call(Ro, {fchmod, 8#777})),
                         ?assertEqual(ok, ?PRIM:erx_open_call(Ro, fsync)),
                         ok = file:close(Ro)
@@ -412,8 +414,8 @@ open_calls_answer_as_freebsd_test() ->
 %% module's eexist is rename/2's alone.
 rename_onto_a_full_directory_is_enotempty_test() ->
     with_tables(fun(T) ->
-                        ?assertEqual({error, enotempty}, at({renameat, <<"/data/e">>, <<"/data/full">>}, T)),
-                        ?assertEqual(ok, at({renameat, <<"/data/f">>, <<"/data/g">>}, T)),
+                        ?assertEqual({error, enotempty}, at({renameat, <<"/data/e">>, [], <<"/data/full">>}, T)),
+                        ?assertEqual(ok, at({renameat, <<"/data/f">>, [], <<"/data/g">>}, T)),
                         ?assertEqual(3, size_at(<<"/data/g">>, T))
                 end).
 
@@ -522,3 +524,36 @@ started({ok, Owner, Handle}) ->
 
 pid({Owner, _No}) -> Owner.
 
+
+%% An open names what it reached: a directory opened to read without O_DIRECTORY opens,
+%% as FreeBSD's vn_open_vnode opens one, and answers its place, and so does one with
+%% O_DIRECTORY; a file answers file. A directory opened to write is eisdir.
+an_open_names_what_it_reached_test() ->
+    with_tables(fun(T) ->
+                        ?assertMatch({ok, _, {dir, [<<"data">>, <<"d">>]}}, opened(<<"/data/d">>, 0, T)),
+                        ?assertMatch({ok, _, {dir, [<<"data">>]}}, opened(<<"/data">>, 16#10000, T)),
+                        ?assertMatch({ok, _, file}, opened(<<"/data/f">>, 0, T)),
+                        ?assertEqual({error, eisdir}, opened(<<"/data/d">>, 2, T))
+                end).
+
+%% readlink(2) as FreeBSD's kern_readlinkat answers it: a link's text, its last link
+%% not followed, einval for anything else, a directory of the empty root included.
+readlink_answers_as_freebsd_test() ->
+    with_tables(fun(T) ->
+                        ?assertEqual({ok, <<"/data/f">>}, at({readlink, <<"/data/l">>}, T)),
+                        ?assertEqual({ok, <<"/data/f">>}, ?PRIM:erx_call_at({readlink, <<"l">>}, T, [<<"data">>])),
+                        ?assertEqual({error, einval}, at({readlink, <<"/data/f">>}, T)),
+                        ?assertEqual({error, einval}, at({readlink, <<"/data/d">>}, T)),
+                        ?assertEqual({error, enoent}, at({readlink, <<"/data/none">>}, T)),
+                        ?assertEqual({error, einval}, at({readlink, <<"/">>}, tl(T)))
+                end).
+
+%% renameat(2)'s two paths each start from their own place: the source from the call's,
+%% the destination from its own.
+rename_resolves_each_path_from_its_own_place_test() ->
+    with_tables(fun(T) ->
+                        ?assertEqual(ok, ?PRIM:erx_call_at({renameat, <<"f">>, [<<"data">>, <<"d">>], <<"g">>},
+                                                           T, [<<"data">>])),
+                        ?assertEqual(3, size_at(<<"/data/d/g">>, T)),
+                        ?assertEqual({error, enoent}, at({stat, <<"/data/f">>, follow}, T))
+                end).

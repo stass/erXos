@@ -454,7 +454,7 @@ a_refused_windowed_start_ends_what_it_made(_) ->
 %% A window at a program's first open of /dev/draw (docs/design-programs.md, "The
 %% handler"), over the stand-ins: the session's display is the facet `display` of its
 %% registry, and every window, connection and open is told to the test.
--define(OPEN(Slot, Path), {erx_prog, 1, Slot, {file, lopen, Path, 2}}).
+-define(OPEN(Slot, Path), {erx_prog, 1, Slot, {file, lopen, cwd, Path, 2}}).
 -define(REPLY(Slot, Reply), {erx_prog, 1, Slot, Reply}).
 
 %% With no display, the open is enodev, the program runs on, and an open once the
@@ -618,7 +618,7 @@ a_path_call_walks_no_display(_) ->
     on_a_display([?RELEASE_ENTRY], fun() ->
                          persistent_term:put(erx_win, self()),
                          {H, Port, []} = started([]),
-                         H ! {erx_channel, Port, {erx_prog, 1, 4, {file, stat, <<"/n/display/w">>, follow}}},
+                         H ! {erx_channel, Port, {erx_prog, 1, 4, {file, stat, cwd, <<"/n/display/w">>, follow}}},
                          Called = receive {erx_win, {path_call, Call, Table}} -> {Call, Table}
                                   after ?WAIT -> none
                                   end,
@@ -637,7 +637,7 @@ a_path_call_walks_the_export_as_it_stands(_) ->
                                           persistent_term:put({erx_session_export, shared},
                                                               {Export, 1, <<"export">>, rw}),
                                           H ! {erx_channel, Port,
-                                               {erx_prog, 1, Slot, {file, stat, <<"/dev/null">>, follow}}},
+                                               {erx_prog, 1, Slot, {file, stat, cwd, <<"/dev/null">>, follow}}},
                                           receive {erx_win, {path_call, _Call, Table}} -> Table
                                           after ?WAIT -> none
                                           end
@@ -667,7 +667,7 @@ a_path_call_walks_the_export_as_it_stands(_) ->
 a_withheld_path_call_leaves_the_other_slots_served(_) ->
     withheld(fun() ->
                      {H, Port, []} = started([]),
-                     H ! {erx_channel, Port, {erx_prog, 1, 4, {file, mkdir, <<"/d">>, 8#755}}},
+                     H ! {erx_channel, Port, {erx_prog, 1, 4, {file, mkdir, cwd, <<"/d">>, 8#755}}},
                      Runner = held_runner(),
                      H ! {erx_channel, Port, {erx_prog, 1, 9, {kill, ?PID + 1, sigterm}}},
                      Killed = fake(send),
@@ -683,7 +683,7 @@ a_withheld_path_call_leaves_the_other_slots_served(_) ->
 a_handlers_end_ends_its_path_calls(_) ->
     withheld(fun() ->
                      {H, Port, []} = started([]),
-                     H ! {erx_channel, Port, {erx_prog, 1, 4, {file, stat, <<"/d">>, follow}}},
+                     H ! {erx_channel, Port, {erx_prog, 1, 4, {file, stat, cwd, <<"/d">>, follow}}},
                      Runner = held_runner(),
                      Ref = monitor(process, Runner),
                      exit(H, kill),
@@ -698,7 +698,7 @@ one_process_takes_a_programs_path_calls_in_turn(_) ->
     {H, Port, []} = started([]),
     erlang:trace(H, true, [procs, {tracer, self()}]),
     Replies = [begin
-                   H ! {erx_channel, Port, {erx_prog, 1, Slot, {file, stat, <<"/none">>, follow}}},
+                   H ! {erx_channel, Port, {erx_prog, 1, Slot, {file, stat, cwd, <<"/none">>, follow}}},
                    fake(send)
                end || Slot <- [4, 5, 6]],
     erlang:trace(H, false, [procs]),
@@ -713,15 +713,15 @@ one_process_takes_a_programs_path_calls_in_turn(_) ->
 a_path_call_behind_a_held_one_takes_a_process_of_its_own(_) ->
     withheld(fun() ->
                      {H, Port, []} = started([]),
-                     H ! {erx_channel, Port, {erx_prog, 1, 4, {file, mkdir, <<"/d">>, 8#755}}},
+                     H ! {erx_channel, Port, {erx_prog, 1, 4, {file, mkdir, cwd, <<"/d">>, 8#755}}},
                      First = held_runner(),
-                     H ! {erx_channel, Port, {erx_prog, 1, 5, {file, stat, <<"/e">>, follow}}},
+                     H ! {erx_channel, Port, {erx_prog, 1, 5, {file, stat, cwd, <<"/e">>, follow}}},
                      Second = held_runner(),
                      [Second ! {release, {error, enoent}} || is_pid(Second)],
                      Stated = fake(send),
                      [First ! {release, ok} || is_pid(First)],
                      Made = fake(send),
-                     H ! {erx_channel, Port, {erx_prog, 1, 6, {file, stat, <<"/f">>, follow}}},
+                     H ! {erx_channel, Port, {erx_prog, 1, 6, {file, stat, cwd, <<"/f">>, follow}}},
                      Third = held_runner(),
                      [Third ! {release, {error, enoent}} || is_pid(Third)],
                      Last = fake(send),
@@ -745,7 +745,7 @@ a_path_calls_reply_is_encoded_only_by_the_send(_) ->
     {H, Port, []} = started([]),
     erlang:trace_pattern({erlang, term_to_binary, '_'}, true, [global]),
     erlang:trace(H, true, [call, set_on_spawn, {tracer, self()}]),
-    H ! {erx_channel, Port, {erx_prog, 1, 4, {file, stat, <<"/none">>, follow}}},
+    H ! {erx_channel, Port, {erx_prog, 1, 4, {file, stat, cwd, <<"/none">>, follow}}},
     Reply = fake(send),
     erlang:trace(H, false, [call, set_on_spawn]),
     erlang:trace_pattern({erlang, term_to_binary, '_'}, false, [global]),
@@ -857,7 +857,7 @@ shared_description_test() ->
     persistent_term:put({erx_prim_file_stand_in, file}, Host),
     try
         Desc = erx_file_description:open(1, <<"x">>, 0, none, [], []),
-        ?assertEqual({ok, Desc}, receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end),
+        ?assertMatch({ok, Desc, _}, receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end),
         Ended = monitor(process, Desc),
         Child = spawn_link(fun holder/0),
         ok = erx_file_description:share(Desc, Child),
@@ -884,7 +884,7 @@ shared_description_holder_end_test() ->
     persistent_term:put({erx_prim_file_stand_in, file}, Host),
     try
         Desc = erx_file_description:open(1, <<"x">>, 0, none, [], []),
-        {ok, Desc} = receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end,
+        {ok, Desc, _} = receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end,
         Ended = monitor(process, Desc),
         Stranger = spawn(fun holder/0),
         ?assertEqual({error, ebadf}, asked(Stranger, fun(S) -> erx_file_description:clunk(Desc, S) end)),
@@ -960,7 +960,7 @@ listed_directory(Entries, Below, Case) ->
     persistent_term:put({erx_prim_file_stand_in, dirents}, {self(), Entries}),
     try
         Desc = erx_file_description:open(1, <<"/d">>, 0, none, [], []),
-        {ok, Desc} = receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end,
+        {ok, Desc, _} = receive {erx_file_opened, 1, Opened} -> Opened after 1000 -> timeout end,
         Case(Desc),
         ok = asked(self(), fun(S) -> erx_file_description:clunk(Desc, S) end)
     after

@@ -269,9 +269,17 @@ class ErxProgHandlerTest < Minitest::Test
                  replacement: "Open = lowest_free(1, Opens),\n    file_reply(",
                  caught_by: 'opens_take_the_lowest_free_number_in_every_order_test_'),
     'a first open of /dev/draw waiting for its window that the open bound does not count' =>
-      Mutant.new(file: CORE, original: '+ length([Waiting || {opening, _, _, _, _, _, _} = Waiting <- [First]]),',
+      Mutant.new(file: CORE, original: '+ length([Waiting || {opening, _, _, _, _, _, _, _} = Waiting <- [First]]),',
                  replacement: '+ 0 * length([First]),',
                  caught_by: 'an_open_waiting_for_its_window_counts_toward_the_bound_test'),
+    'a directory open\'s path resolved from / rather than its place' =>
+      Mutant.new(file: CORE, original: '#{Open := {_, {dir, Place}, _}} -> {ok, Place};',
+                 replacement: '#{Open := {_, {dir, _Place}, _}} -> {ok, []};',
+                 caught_by: 'a_path_starts_at_its_directory_open_test_'),
+    'a file\'s open taken as where a path starts' =>
+      Mutant.new(file: CORE, original: '#{Open := _} -> {error, enotdir};',
+                 replacement: '#{Open := _} -> {ok, []};',
+                 caught_by: 'a_path_starts_at_its_directory_open_test_'),
     'a clunk that does not free its number' =>
       Mutant.new(file: CORE, original: '_Access}, Rest} -> relay(C#core{opens = Rest}, Slot, file_clunk,',
                  replacement: '_Access}, _Rest} -> relay(C, Slot, file_clunk,',

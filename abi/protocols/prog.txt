@@ -36,8 +36,15 @@
 # * A file request's flags are 9P2000.L's open flags as a u32, the bits
 #   the handler maps (p9_o_* of protocols/9p.txt); a file mode is 0 to
 #   8#7777.
-# * A path call (mkdir, unlinkat, renameat, getattr of a path, access,
-#   chmod, truncate) names its paths as an open does. mkdir's mode is a
+# * A path request (an open, mkdir, unlinkat, renameat, getattr of a path,
+#   access, chmod, truncate, readlink, chdir) names each of its paths
+#   after where the path starts, a path_base: cwd, the program's working
+#   directory, or {dir, Open}, a directory open of the program's table,
+#   openat's dirfd. The handler resolves a relative path from that
+#   directory's place over the program's own table, and answers ebadf
+#   for an open the table does not hold and enotdir for one that is no
+#   directory; an absolute path starts from / whatever its base.
+# * A path call names its paths as an open does. mkdir's mode is a
 #   file mode, the program's umask already taken off, and chmod's one
 #   with no umask taken off; unlinkat's flags are 0 or AT_REMOVEDIR,
 #   9P2000.L's values (p9_at_removedir of protocols/9p.txt); stat, the
@@ -216,6 +223,10 @@ protocol erx_prog
   text env_var max @prog_args_max utf8 refuse nul assign sum args
   text cwd max @prog_path_max utf8 refuse nul path
   text file_path max @prog_path_max refuse nul
+  # Where a path starts (the file requests' path_base, above).
+  union path_base
+    case cwd
+    case dir open
   list argv arg max @prog_args_max
   list env env_var max @prog_args_max
   list signals signal max 128 ascending
@@ -372,6 +383,11 @@ protocol erx_prog
   union cwd_reply
     case ok cwd
     case error errno
+  # readlink's reply: the link's text, bytes as its server holds them, or
+  # its error, einval for a file that is not a link.
+  union readlink_reply
+    case ok file_path
+    case error errno
   # kill's Signal is a signal's name, never 0: kill(pid, 0), which only
   # checks that kill would reach the target, is the request probe.
   union request
@@ -391,9 +407,9 @@ protocol erx_prog
     # 9P2000.L's operations, each a case of its own after the atom file, a
     # path in place of a walked fid and the program's open in place of an
     # opened one.
-    case file =lopen file_path open_flags
+    case file =lopen path_base file_path open_flags
     reply open_reply
-    case file =lcreate file_path open_flags file_mode
+    case file =lcreate path_base file_path open_flags file_mode
     reply open_reply
     case file =read open io_count data_slot
     reply io_reply
@@ -413,25 +429,28 @@ protocol erx_prog
     reply io_reply
     # The path calls: 9P2000.L's mkdir, unlinkat, renameat and getattr,
     # each naming paths in place of a directory's fid and a name.
-    case file =mkdir file_path file_mode
+    case file =mkdir path_base file_path file_mode
     reply done_reply
-    case file =unlinkat file_path unlink_flags
+    case file =unlinkat path_base file_path unlink_flags
     reply done_reply
-    case file =renameat file_path file_path
+    case file =renameat path_base file_path path_base file_path
     reply done_reply
     # getattr of a path: the grammar selects a case by its arity and atoms,
     # so it takes the name of the POSIX call it answers, as seek does.
-    case file =stat file_path link
+    case file =stat path_base file_path link
     reply getattr_reply
     # access, chmod and truncate of a path, named as the POSIX calls they
     # answer: access is answered from the entry and the file's mode, chmod
     # and truncate are 9P2000.L's setattr.
-    case file =access file_path access_mode link
+    case file =access path_base file_path access_mode link
     reply done_reply
-    case file =chmod file_path file_mode link
+    case file =chmod path_base file_path file_mode link
     reply done_reply
-    case file =truncate file_path file_offset
+    case file =truncate path_base file_path file_offset
     reply done_reply
+    # readlink of a path, its last link not followed: the link's text.
+    case file =readlink path_base file_path
+    reply readlink_reply
     # 9P2000.L's fsync and setattr of the program's open, as fsync,
     # ftruncate and fchmod.
     case file =fsync open
@@ -446,7 +465,7 @@ protocol erx_prog
     reply seek_reply
     # chdir: the handler resolves Path as set_cwd does and keeps the place
     # it reached as the program's working directory.
-    case local =chdir file_path
+    case local =chdir path_base file_path
     reply cwd_reply
   union notice
     case closed pipe_id end_id

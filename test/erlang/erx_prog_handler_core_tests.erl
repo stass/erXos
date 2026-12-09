@@ -219,7 +219,7 @@ spawn_hands_an_open_on_its_description_test_() ->
     [?_assertEqual({{share, Desc, H}, [{0, {open, {Desc, Kind, Access}}}, {1, {dup, 0}}]}, Handed(Flags))
      || {Flags, Kind, Access} <- [{0, file, read}, {?ERX_P9_O_WRONLY, file, write},
                                   {?ERX_P9_O_RDWR bor ?ERX_P9_O_APPEND, file, read_write},
-                                  {?ERX_P9_O_DIRECTORY, dir, read}]].
+                                  {?ERX_P9_O_DIRECTORY, {dir, [<<"data">>, <<"x">>]}, read}]].
 
 %% The child's open names the description it was handed: a seek of the
 %% requester's open and a read of the child's go to the one description, so
@@ -229,7 +229,7 @@ handed_open_is_the_childs_own_on_the_same_description_test_() ->
     Desc = handler(9),
     {Parent, Open} = lopen_answered(spawner(), Desc, 0),
     {_, Seek} = erx_prog_handler_core:step(Parent, ?ASK(3, {local, seek, Open, 5, bof})),
-    {ok, C0, [holder]} = new(?CHILD, [{0, {open, {Desc, file, read}}}, {1, {dup, 0}}, {2, {open, {Desc, dir, read}}}]),
+    {ok, C0, [holder]} = new(?CHILD, [{0, {open, {Desc, file, read}}}, {1, {dup, 0}}, {2, {open, {Desc, {dir, [<<"d">>]}, read}}}]),
     {C1, Start} = erx_prog_handler_core:step(C0, {holder, ok}),
     {_, Read} = erx_prog_handler_core:step(run(C1, [started]), ?ASK(4, {file, read, 0, 4, 2})),
     [?_assertEqual([{seek, Desc, 3, 5, bof}], Seek),
@@ -503,15 +503,15 @@ waited(C, Pid, Count) ->
 
 
 open_is_relayed_then_answered_with_an_open_test_() ->
-    {C1, Relayed} = erx_prog_handler_core:step(running(), ?ASK(7, {file, lopen, <<"doom.wad">>, 0})),
-    {C2, Answered} = erx_prog_handler_core:step(C1, {file_opened, 7, {ok, desc}}),
-    {_, Second} = erx_prog_handler_core:step(sent(C2), ?ASK(8, {file, lcreate, <<"f">>, 1, 8#644})),
+    {C1, Relayed} = erx_prog_handler_core:step(running(), ?ASK(7, {file, lopen, cwd, <<"doom.wad">>, 0})),
+    {C2, Answered} = erx_prog_handler_core:step(C1, {file_opened, 7, {ok, desc, file}}),
+    {_, Second} = erx_prog_handler_core:step(sent(C2), ?ASK(8, {file, lcreate, cwd, <<"f">>, 1, 8#644})),
     [?_assertEqual([{open, 7, <<"doom.wad">>, 0, none, ?PROGRAM(?TABLE), [<<"data">>]}], Relayed),
      ?_assertEqual([?ANSWER(7, {ok, 0})], Answered),
      ?_assertEqual([{open, 8, <<"f">>, 1, 8#644, ?PROGRAM(?TABLE), [<<"data">>]}], Second)].
 
 refused_open_answers_its_errno_test_() ->
-    {C1, _} = erx_prog_handler_core:step(running(), ?ASK(7, {file, lopen, <<"x">>, 0})),
+    {C1, _} = erx_prog_handler_core:step(running(), ?ASK(7, {file, lopen, cwd, <<"x">>, 0})),
     [?_assertMatch({_, [?ANSWER(7, {error, enoent})]},
                    erx_prog_handler_core:step(C1, {file_opened, 7, {error, enoent}})),
      %% An error the protocol has no name for is eio.
@@ -520,9 +520,9 @@ refused_open_answers_its_errno_test_() ->
 
 unknown_open_flags_are_einval_test_() ->
     [?_assertMatch({_, [?ANSWER(7, {error, einval})]}, erx_prog_handler_core:step(running(), ?ASK(7, Request)))
-     || Request <- [{file, lopen, <<"x">>, 16#40}, {file, lopen, <<"x">>, 3},
-                    {file, lcreate, <<"x">>, 16#40000, 8#644},
-                    {file, lcreate, <<"x">>, ?ERX_P9_O_EXCL bor ?ERX_P9_O_DIRECTORY, 8#644}]].
+     || Request <- [{file, lopen, cwd, <<"x">>, 16#40}, {file, lopen, cwd, <<"x">>, 3},
+                    {file, lcreate, cwd, <<"x">>, 16#40000, 8#644},
+                    {file, lcreate, cwd, <<"x">>, ?ERX_P9_O_EXCL bor ?ERX_P9_O_DIRECTORY, 8#644}]].
 
 %% O_DIRECTORY and O_NOFOLLOW go to the resolution as the program sent them; an lcreate
 %% with O_DIRECTORY, which creates nothing, goes as a lookup, and an lopen with O_EXCL
@@ -533,15 +533,15 @@ directory_and_nofollow_are_relayed_test_() ->
     Excl = ?ERX_P9_O_EXCL bor ?ERX_P9_O_DIRECTORY,
     [?_assertMatch({_, [{open, 7, <<"d">>, Flags, Mode, _, _}]},
                    erx_prog_handler_core:step(running(), ?ASK(7, Request)))
-     || {Request, Flags, Mode} <- [{{file, lopen, <<"d">>, Both}, Both, none},
-                                   {{file, lcreate, <<"d">>, ?ERX_P9_O_NOFOLLOW, 8#644}, ?ERX_P9_O_NOFOLLOW, 8#644},
-                                   {{file, lcreate, <<"d">>, Directory, 8#644}, Directory, none},
-                                   {{file, lopen, <<"d">>, Excl}, Excl, none}]].
+     || {Request, Flags, Mode} <- [{{file, lopen, cwd, <<"d">>, Both}, Both, none},
+                                   {{file, lcreate, cwd, <<"d">>, ?ERX_P9_O_NOFOLLOW, 8#644}, ?ERX_P9_O_NOFOLLOW, 8#644},
+                                   {{file, lcreate, cwd, <<"d">>, Directory, 8#644}, Directory, none},
+                                   {{file, lopen, cwd, <<"d">>, Excl}, Excl, none}]].
 
 opens_past_the_descriptor_bound_are_emfile_test() ->
     Full = lists:foldl(fun(N, C) -> opened(C, 7, N) end, running(), lists:seq(1, 1024)),
     ?assertMatch({_, [?ANSWER(7, {error, emfile})]},
-                 erx_prog_handler_core:step(Full, ?ASK(7, {file, lopen, <<"x">>, 0}))).
+                 erx_prog_handler_core:step(Full, ?ASK(7, {file, lopen, cwd, <<"x">>, 0}))).
 
 %% A first open of /dev/draw waits for its window outside the pending
 %% requests and still counts toward the bound: with 1023 opens held and it
@@ -549,9 +549,9 @@ opens_past_the_descriptor_bound_are_emfile_test() ->
 an_open_waiting_for_its_window_counts_toward_the_bound_test() ->
     Held = lists:foldl(fun(N, C) -> opened(C, 7, N) end, running(), lists:seq(1, 1023)),
     {Waiting, [{first_window, none}]} =
-        erx_prog_handler_core:step(Held, ?ASK(9, {file, lopen, <<"/dev/draw">>, 2})),
+        erx_prog_handler_core:step(Held, ?ASK(9, {file, lopen, cwd, <<"/dev/draw">>, 2})),
     ?assertMatch({_, [?ANSWER(8, {error, emfile})]},
-                 erx_prog_handler_core:step(Waiting, ?ASK(8, {file, lopen, <<"y">>, 0}))).
+                 erx_prog_handler_core:step(Waiting, ?ASK(8, {file, lopen, cwd, <<"y">>, 0}))).
 
 read_copies_then_answers_its_count_test() ->
     C = opened(running(), 7, desc),
@@ -717,13 +717,13 @@ path_calls_are_relayed_then_answered_test_() ->
     Ask = fun(Request) -> erx_prog_handler_core:step(running(), ?ASK(3, Request)) end,
     Done = fun(C, Result) -> answer(erx_prog_handler_core:step(C, {file_done, 3, Result})) end,
     Relayed = fun(Call) -> [{path_call, 3, Call, ?PROGRAM(?TABLE), [<<"data">>]}] end,
-    {Mkdir, MkdirSent} = Ask({file, mkdir, <<"d">>, 8#755}),
-    {Unlink, UnlinkSent} = Ask({file, unlinkat, <<"d">>, 16#200}),
-    {Rename, RenameSent} = Ask({file, renameat, <<"a">>, <<"/data/b">>}),
-    {Stat, StatSent} = Ask({file, stat, <<"l">>, nofollow}),
-    {Access, AccessSent} = Ask({file, access, <<"f">>, 6, follow}),
-    {Chmod, ChmodSent} = Ask({file, chmod, <<"l">>, 8#4755, nofollow}),
-    {Truncate, TruncateSent} = Ask({file, truncate, <<"/data/f">>, 1 bsl 40}),
+    {Mkdir, MkdirSent} = Ask({file, mkdir, cwd, <<"d">>, 8#755}),
+    {Unlink, UnlinkSent} = Ask({file, unlinkat, cwd, <<"d">>, 16#200}),
+    {Rename, RenameSent} = Ask({file, renameat, cwd, <<"a">>, cwd, <<"/data/b">>}),
+    {Stat, StatSent} = Ask({file, stat, cwd, <<"l">>, nofollow}),
+    {Access, AccessSent} = Ask({file, access, cwd, <<"f">>, 6, follow}),
+    {Chmod, ChmodSent} = Ask({file, chmod, cwd, <<"l">>, 8#4755, nofollow}),
+    {Truncate, TruncateSent} = Ask({file, truncate, cwd, <<"/data/f">>, 1 bsl 40}),
     [?_assertEqual(Relayed({mkdir, <<"d">>, 8#755}), MkdirSent),
      ?_assertEqual(Relayed({access, <<"f">>, 6, follow}), AccessSent),
      ?_assertEqual(Relayed({chmod, <<"l">>, 8#4755, nofollow}), ChmodSent),
@@ -734,7 +734,7 @@ path_calls_are_relayed_then_answered_test_() ->
      ?_assertEqual({error, eisdir}, Done(Truncate, {error, eisdir})),
      ?_assertEqual(ok, Done(Truncate, ok)),
      ?_assertEqual(Relayed({unlinkat, <<"d">>, 16#200}), UnlinkSent),
-     ?_assertEqual(Relayed({renameat, <<"a">>, <<"/data/b">>}), RenameSent),
+     ?_assertEqual(Relayed({renameat, <<"a">>, [<<"data">>], <<"/data/b">>}), RenameSent),
      ?_assertEqual(Relayed({stat, <<"l">>, nofollow}), StatSent),
      ?_assertEqual(ok, Done(Mkdir, ok)),
      ?_assertEqual({error, eexist}, Done(Mkdir, {error, eexist})),
@@ -752,13 +752,13 @@ chdir_moves_the_working_directory_test_() ->
     Ask = fun(C, Request) -> erx_prog_handler_core:step(C, ?ASK(3, Request)) end,
     Done = fun(C, Result) -> erx_prog_handler_core:step(C, {file_done, 3, Result}) end,
     Relayed = fun(Call, Cwd) -> [{path_call, 3, Call, ?PROGRAM(?TABLE), Cwd}] end,
-    {Chdir, ChdirSent} = Ask(running(), {local, chdir, <<"d">>}),
+    {Chdir, ChdirSent} = Ask(running(), {local, chdir, cwd, <<"d">>}),
     {Moved, MovedOut} = Done(Chdir, {cwd, <<"/data/d">>}),
-    {_, StatSent} = Ask(Moved, {file, stat, <<"f">>, follow}),
+    {_, StatSent} = Ask(Moved, {file, stat, cwd, <<"f">>, follow}),
     {Failed, FailedOut} = Done(Chdir, {error, enotdir}),
-    {_, StayedSent} = Ask(Failed, {file, stat, <<"f">>, follow}),
+    {_, StayedSent} = Ask(Failed, {file, stat, cwd, <<"f">>, follow}),
     {Odd, OddOut} = Done(Chdir, {cwd, <<"/data/d/">>}),
-    {_, OddSent} = Ask(Odd, {file, stat, <<"f">>, follow}),
+    {_, OddSent} = Ask(Odd, {file, stat, cwd, <<"f">>, follow}),
     [?_assertEqual(Relayed({chdir, <<"d">>}, [<<"data">>]), ChdirSent),
      ?_assertEqual({ok, <<"/data/d">>}, answer({Moved, MovedOut})),
      ?_assertEqual(Relayed({stat, <<"f">>, follow}, [<<"data">>, <<"d">>]), StatSent),
@@ -806,7 +806,7 @@ data_slot_past_the_program_slots_is_einval_test_() ->
 
 %% A kill reaches the program while a file request waits.
 kill_while_a_file_request_waits_test() ->
-    {C1, _} = erx_prog_handler_core:step(running(), ?ASK(7, {file, lopen, <<"x">>, 0})),
+    {C1, _} = erx_prog_handler_core:step(running(), ?ASK(7, {file, lopen, cwd, <<"x">>, 0})),
     ?assertMatch({_, [{end_program, ?KILLED}, ?ANSWER(3, ok)]},
                  erx_prog_handler_core:step(C1, ?ASK(3, {kill, ?PID, sigkill}))).
 
@@ -889,7 +889,7 @@ window_test_() ->
     {C1, Window} = erx_prog_handler_core:step(C0, {holder, ok}),
     {C2, Start} = erx_prog_handler_core:step(C1, {windowed, {Grant, 1, <<"dev-tree">>, rw}}),
     {_, [{open, _, _, _, _, Table, _}]} =
-        erx_prog_handler_core:step(run(C2, [started]), ?ASK(7, {file, lopen, <<"x">>, 0})),
+        erx_prog_handler_core:step(run(C2, [started]), ?ASK(7, {file, lopen, cwd, <<"x">>, 0})),
     {_, Refused} = erx_prog_handler_core:step(C1, {refused, enodev}),
     Full = [Bind([integer_to_binary(N)]) || N <- lists:seq(2, ?ERX_NS_MOUNTS_MAX)],
     [?_assertEqual([{window, display}], Window),
@@ -926,13 +926,13 @@ window_test_() ->
 
 %% A window at the first open of /dev/draw (docs/design-programs.md, "The handler").
 first_window_test_() ->
-    Draw = ?ASK(7, {file, lopen, <<"/dev/draw">>, 2}),
+    Draw = ?ASK(7, {file, lopen, cwd, <<"/dev/draw">>, 2}),
     {C1, Asked} = erx_prog_handler_core:step(running(), Draw),
     Dev = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"dev-tree">>}, root => [<<"dev">>], rights => rw},
     {C2, Opened} = erx_prog_handler_core:step(C1, {first_window, {ok, {self(), 1, <<"dev-tree">>, rw}}}),
     {C3, Refused} = erx_prog_handler_core:step(C1, {first_window, {error, enodev}}),
     Failed = run(C1, [{first_window, {failed, enomem}}]),
-    Relayed = fun(C, Path) -> element(2, erx_prog_handler_core:step(sent(C), ?ASK(8, {file, lopen, Path, 0}))) end,
+    Relayed = fun(C, Path) -> element(2, erx_prog_handler_core:step(sent(C), ?ASK(8, {file, lopen, cwd, Path, 0}))) end,
     Buffered = run(element(2, new(?PID, [{3, {buffer, 1, 4096}}])),
                    [{holder, ok}, {reserved, {mem, 1, 1, 0}}, started]),
     {ok, Named, _} = erx_prog_handler_core:new(?PID, [], (files())#{display => <<"hdmi">>}),
@@ -954,7 +954,7 @@ first_window_test_() ->
      ?_assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}], Opened),
      %% One window: a later open of /dev/draw meets the program's own tree.
      ?_assertEqual([{open, 8, <<"/dev/draw">>, 0, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}],
-                   Relayed(run(C2, [{file_opened, 7, {ok, d}}]), <<"/dev/draw">>)),
+                   Relayed(run(C2, [{file_opened, 7, {ok, d, file}}]), <<"/dev/draw">>)),
      %% A display refused before anything opened fails the open; a later open tries again.
      ?_assertEqual([?ANSWER(7, {error, enodev})], Refused),
      ?_assertEqual(running, erx_prog_handler_core:phase(C3)),
@@ -970,7 +970,7 @@ first_window_test_() ->
      ?_assertMatch([{open, 8, <<"/dev/draw/.">>, _, _, _, _}], Relayed(running(), <<"/dev/draw/.">>)),
      ?_assertMatch([{open, 8, <<"/dev/draw">>, _, _, _, _}],
                    element(2, erx_prog_handler_core:step(running(),
-                                                         ?ASK(8, {file, lopen, <<"/dev/draw">>, ?ERX_P9_O_DIRECTORY})))),
+                                                         ?ASK(8, {file, lopen, cwd, <<"/dev/draw">>, ?ERX_P9_O_DIRECTORY})))),
      ?_assertMatch([{open, 8, <<"../dev/draw">>, _, _, _, _}], Relayed(running(), <<"../dev/draw">>)),
      ?_assertMatch([{open, 8, <<"dev/draw">>, _, _, _, _}], Relayed(running(), <<"dev/draw">>)),
      %% A program with a buffer gets no window.
@@ -1075,7 +1075,7 @@ a_grant_at_dev_caps_a_window_test_() ->
     {ok, Writable, [holder]} = New(DeviceDev),
     {_, [{open, _, _, _, _, Table, _}]} =
         erx_prog_handler_core:step(run(Writable, [{holder, ok}, {windowed, Window}, started]),
-                                   ?ASK(7, {file, lopen, <<"x">>, 0})),
+                                   ?ASK(7, {file, lopen, cwd, <<"x">>, 0})),
     Own = #{point => [<<"dev">>], provider => {grant, {self(), 1}, <<"export">>}, root => [<<"dev">>], rights => rw},
     [?_assertEqual({error, eacces}, New(DeviceDev#{rights := ro})),
      ?_assertEqual(?WINDOWED(?TABLE ++ [Own]), Table)].
@@ -1235,16 +1235,16 @@ walk(C, M, Depth, Count) ->
 events(#{next := N}) ->
     [{report, {pipe_lost, 9, N}}, {sent, ok}, {sent, busy}, room, stop, {exit_status, 0},
      {frame, {erx_prog, 1, {closed, 9, 1}}}, ?ASK(N rem 16, {probe, ?PID}),
-     ?ASK(14, {file, lopen, <<"x">>, 0}), {file_opened, 14, {ok, desc}}, ?ASK(13, {file, read, 0, 4, 0}),
+     ?ASK(14, {file, lopen, cwd, <<"x">>, 0}), {file_opened, 14, {ok, desc, file}}, ?ASK(13, {file, read, 0, 4, 0}),
      {file_done, 13, {ok, <<"ab">>}}, {file_copied, 13, ok}
      | [{pipe_request, N rem 16, Outcome} || Outcome <- [installed, read_refused, write_refused, enfile]]].
 
 %% The files of the model: an open waits on slot 14 and becomes the lowest
 %% free open; a read of open 0 on slot 13 is ebadf until it exists, then
 %% waits, is copied, and answers the copied count.
-file_model(?ASK(14, {file, lopen, _, _}), #{pending := P} = M) ->
+file_model(?ASK(14, {file, lopen, _, _, _}), #{pending := P} = M) ->
     M#{pending := P#{14 => open}};
-file_model({file_opened, 14, {ok, _}}, #{pending := #{14 := open} = P, opens := Opens} = M) ->
+file_model({file_opened, 14, {ok, _, _}}, #{pending := #{14 := open} = P, opens := Opens} = M) ->
     Open = hd([N || N <- lists:seq(0, 1023), not lists:member(N, Opens)]),
     M#{pending := maps:remove(14, P), opens := [Open | Opens],
        queued := maps:get(queued, M) ++ [{erx_prog, 1, 14, {ok, Open}}]};
@@ -1437,15 +1437,15 @@ files() ->
 %% The narrowed table a core holds, read from the open it relays.
 files_of({ok, C0, _}) ->
     {_, [{open, _, _, _, _, Table, _}]} =
-        erx_prog_handler_core:step(run(C0, [{holder, ok}, started]), ?ASK(7, {file, lopen, <<"x">>, 0})),
+        erx_prog_handler_core:step(run(C0, [{holder, ok}, started]), ?ASK(7, {file, lopen, cwd, <<"x">>, 0})),
     Table;
 files_of({error, _} = Refused) ->
     Refused.
 
 %% C with one more open, whose description is Desc, its answer sent.
 opened(C, Slot, Desc) ->
-    {C1, _} = erx_prog_handler_core:step(C, ?ASK(Slot, {file, lopen, <<"x">>, 0})),
-    {C2, [?ANSWER(Slot, {ok, _})]} = erx_prog_handler_core:step(C1, {file_opened, Slot, {ok, Desc}}),
+    {C1, _} = erx_prog_handler_core:step(C, ?ASK(Slot, {file, lopen, cwd, <<"x">>, 0})),
+    {C2, [?ANSWER(Slot, {ok, _})]} = erx_prog_handler_core:step(C1, {file_opened, Slot, {ok, Desc, file}}),
     sent(C2).
 
 %% C once the frame out was taken.
@@ -1474,8 +1474,12 @@ lopen_answered(C, Desc) ->
 
 %% The same, opened with Flags.
 lopen_answered(C, Desc, Flags) ->
-    {C1, _} = erx_prog_handler_core:step(C, ?ASK(7, {file, lopen, <<"x">>, Flags})),
-    {C2, [?ANSWER(7, {ok, Open})]} = erx_prog_handler_core:step(C1, {file_opened, 7, {ok, Desc}}),
+    {C1, _} = erx_prog_handler_core:step(C, ?ASK(7, {file, lopen, cwd, <<"x">>, Flags})),
+    Kind = case Flags band ?ERX_P9_O_DIRECTORY of
+               0 -> file;
+               _ -> {dir, [<<"data">>, <<"x">>]}
+           end,
+    {C2, [?ANSWER(7, {ok, Open})]} = erx_prog_handler_core:step(C1, {file_opened, 7, {ok, Desc, Kind}}),
     {sent(C2), Open}.
 
 %% C with Open clunked and its clunk answered.
@@ -1487,3 +1491,56 @@ clunked(C, Open) ->
 %% The reply a step sent.
 answer({_, [{send, {erx_prog, 1, _Slot, Reply}}]}) ->
     Reply.
+
+%% Where a path starts (docs/design-programs.md, "Descriptors and files"): an open's
+%% answer names what it reached, and a directory's open keeps the place it reached. A
+%% path request based on it is resolved from that place over the program's own table,
+%% each of renameat's two paths from its own base; one based on an open the table does
+%% not hold is ebadf, and on a file's open enotdir, before anything is relayed.
+a_path_starts_at_its_directory_open_test_() ->
+    Place = [<<"data">>, <<"d">>],
+    {C1, _} = erx_prog_handler_core:step(running(), ?ASK(7, {file, lopen, cwd, <<"d">>, 0})),
+    {C2, [?ANSWER(7, {ok, Dir})]} = erx_prog_handler_core:step(C1, {file_opened, 7, {ok, dd, {dir, Place}}}),
+    {C3, _} = erx_prog_handler_core:step(sent(C2), ?ASK(7, {file, lopen, cwd, <<"f">>, 0})),
+    {C4, [?ANSWER(7, {ok, File})]} = erx_prog_handler_core:step(C3, {file_opened, 7, {ok, ff, file}}),
+    C = sent(C4),
+    Ask = fun(Request) -> erx_prog_handler_core:step(C, ?ASK(3, Request)) end,
+    Relayed = fun(Request) -> element(2, Ask(Request)) end,
+    [?_assertEqual([{open, 3, <<"g">>, 0, none, ?PROGRAM(?TABLE), Place}],
+                   Relayed({file, lopen, {dir, Dir}, <<"g">>, 0})),
+     ?_assertEqual([{path_call, 3, {stat, <<"../g">>, follow}, ?PROGRAM(?TABLE), Place}],
+                   Relayed({file, stat, {dir, Dir}, <<"../g">>, follow})),
+     ?_assertEqual([{path_call, 3, {chdir, <<".">>}, ?PROGRAM(?TABLE), Place}],
+                   Relayed({local, chdir, {dir, Dir}, <<".">>})),
+     ?_assertEqual([{path_call, 3, {renameat, <<"a">>, [<<"data">>], <<"b">>}, ?PROGRAM(?TABLE), Place}],
+                   Relayed({file, renameat, {dir, Dir}, <<"a">>, cwd, <<"b">>})),
+     ?_assertEqual([{path_call, 3, {renameat, <<"a">>, Place, <<"b">>}, ?PROGRAM(?TABLE), [<<"data">>]}],
+                   Relayed({file, renameat, cwd, <<"a">>, {dir, Dir}, <<"b">>})),
+     ?_assertEqual([{path_call, 3, {readlink, <<"l">>}, ?PROGRAM(?TABLE), Place}],
+                   Relayed({file, readlink, {dir, Dir}, <<"l">>})),
+     ?_assertEqual({error, enotdir}, answer(Ask({file, stat, {dir, File}, <<"g">>, follow}))),
+     ?_assertEqual({error, enotdir}, answer(Ask({file, lopen, {dir, File}, <<"g">>, 0}))),
+     ?_assertEqual({error, ebadf}, answer(Ask({file, mkdir, {dir, 99}, <<"g">>, 8#755}))),
+     ?_assertEqual({error, ebadf}, answer(Ask({file, renameat, cwd, <<"a">>, {dir, 99}, <<"b">>})))].
+
+%% A readlink's answer is the link's text, and a text the protocol cannot carry, with a
+%% NUL, is eio.
+readlink_answers_the_links_text_test_() ->
+    {C1, _} = erx_prog_handler_core:step(running(), ?ASK(3, {file, readlink, cwd, <<"l">>})),
+    Done = fun(Result) -> answer(erx_prog_handler_core:step(C1, {file_done, 3, Result})) end,
+    [?_assertEqual({ok, <<"/data/f">>}, Done({ok, <<"/data/f">>})),
+     ?_assertEqual({error, einval}, Done({error, einval})),
+     ?_assertEqual({error, eio}, Done({ok, <<"a", 0>>}))].
+
+%% A directory open handed to a child resolves the child's paths over the child's own
+%% table from the place the open reached, never over the table it was opened with: the
+%% open carries the place alone, so `..` and an absolute path stay in the child's table.
+a_handed_directory_resolves_over_the_childs_table_test() ->
+    Narrow = [#{point => [<<"data">>], provider => release, root => [<<"data">>], rights => ro}],
+    Place = [<<"data">>, <<"d">>],
+    {ok, C0, _} = erx_prog_handler_core:new(?CHILD, [{3, {open, {self(), {dir, Place}, read}}}],
+                                            (files())#{table => Narrow}),
+    C = run(C0, [{holder, ok}, started]),
+    ?assertEqual([{path_call, 3, {stat, <<"../../../secret">>, follow}, ?PROGRAM(Narrow), Place}],
+                 element(2, erx_prog_handler_core:step(C, ?ASK(3, {file, stat, {dir, 0}, <<"../../../secret">>,
+                                                                   follow})))).

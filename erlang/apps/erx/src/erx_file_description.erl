@@ -22,8 +22,8 @@ The open resolves the program's path over the program's narrowed
 namespace from its working directory, with 9P2000.L's open flags and
 create mode as the program gave them (prim_file:erx_open_at/5). Every
 answer goes to the handler as a message naming the request's reply slot:
-`{erx_file_opened, Slot, {ok, Description} | {error, Errno}}` for the
-open, and `{erx_file_done, Slot, Answer}`, to the handler that asked, for a read (`{ok, Bytes}`,
+`{erx_file_opened, Slot, {ok, Description, Kind} | {error, Errno}}` for the
+open, Kind what it reached, `file` or `{dir, Place}`, and `{erx_file_done, Slot, Answer}`, to the handler that asked, for a read (`{ok, Bytes}`,
 `eof` or `{error, Errno}`), a write (`ok` or `{error, Errno}`), each
 also at an offset of its own (pread and pwrite), which moves none, a
 seek (`{ok, Offset}` or `{error, Errno}`), a getattr (`{ok, #file_info{}}`
@@ -35,7 +35,7 @@ the description ends. A directory of the empty root, which has no
 provider, is served here: its position is the description's, and its
 listing is only the mount points below it.
 
-A path call (mkdir, unlinkat, renameat, stat, access, chmod or truncate)
+A path call (mkdir, unlinkat, renameat, stat, access, chmod, truncate or readlink)
 holds no file: a path call's process (path_caller/0) runs each path call
 the handler gives it (path_call/5) over the program's namespace from its
 working directory (prim_file:erx_call_at/3), one at a time, and answers
@@ -58,7 +58,8 @@ every open it held, and the last open's end closes the file.
 -export_type([path_call/0, open_call/0]).
 
 -type path_call() :: {mkdir, binary(), 0..8#7777} | {unlinkat, binary(), non_neg_integer()}
-                   | {renameat, binary(), binary()} | {stat, binary(), follow | nofollow}
+                   | {renameat, binary(), erx_path:place(), binary()} | {readlink, binary()}
+                   | {stat, binary(), follow | nofollow}
                    | {access, binary(), 0..7, follow | nofollow}
                    | {chmod, binary(), 0..8#7777, follow | nofollow}
                    | {truncate, binary(), non_neg_integer()} | {chdir, binary()}.
@@ -221,11 +222,11 @@ path_calls(Handler) ->
 init(Handler, Slot, Path, Flags, Mode, Table, Cwd) ->
     process_flag(trap_exit, true),
     case prim_file:erx_open_at(Path, Flags, Mode, Table, Cwd) of
-        {ok, empty_root, Below} ->
-            Handler ! {erx_file_opened, Slot, {ok, self()}},
+        {ok, empty_root, Kind, Below} ->
+            Handler ! {erx_file_opened, Slot, {ok, self(), Kind}},
             serve({empty_root, 0}, {Table, Below, unread}, #{Handler => 1});
-        {ok, File, Below} ->
-            Handler ! {erx_file_opened, Slot, {ok, self()}},
+        {ok, File, Kind, Below} ->
+            Handler ! {erx_file_opened, Slot, {ok, self(), Kind}},
             serve(File, {Table, Below, unread}, #{Handler => 1});
         {error, Errno} ->
             Handler ! {erx_file_opened, Slot, {error, Errno}}

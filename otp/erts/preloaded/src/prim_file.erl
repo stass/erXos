@@ -703,30 +703,39 @@ erx_resolve_from(Text, Op, Flags, Table, Place) ->
 %% them. On a grant the flags and mode go to the server as given
 %% (erx_file_remote:open_flags/4). The release and an EROFS image are read-only: an open
 %% there that writes answers erofs, an lcreate at an existing name on an image what an
-%% image answers, and an open that reads opens the file to read, a directory too under
-%% O_DIRECTORY. A directory of the empty root (erx_path:resolve/6) has no provider: an
-%% open that only reads it opens `empty_root`, and one that writes or creates answers as
-%% an open of any existing directory does. The open file's process is the caller. The
-%% answer names, beside the file, the mount points of Table its listing shows after the
-%% provider's entries (erx_path:listing/3), with the directory's place, none for a file a
-%% create reached. An open of the release keeps its names, which its listing reads
-%% (erx_dirents/1).
+%% image answers, and an open that reads opens the file to read, and a directory to
+%% read with or without O_DIRECTORY, as FreeBSD's vn_open_vnode refuses a directory
+%% only to an open that writes. A directory of the empty root (erx_path:resolve/6) has
+%% no provider: an open that only reads it opens `empty_root`, and one that writes or
+%% creates answers as an open of any existing directory does. The open file's process
+%% is the caller. The answer names, beside the file, what the open reached, `file` or
+%% `{dir, Place}`, a directory with its place, the grant's last qid or the directory a
+%% local open met telling them apart, and the mount points of Table its listing shows
+%% after the provider's entries (erx_path:listing/3), with the directory's place. An
+%% open of the release keeps its names, which its listing reads (erx_dirents/1).
 erx_open_at(Path, Flags, Mode, Table, Cwd) ->
     Exclusive = Flags band ?ERX_P9_O_EXCL =/= 0,
     Directory = Flags band ?ERX_P9_O_DIRECTORY =/= 0,
     Writes = Mode =/= none orelse Flags band (?ERX_P9_O_ACCMODE bor ?ERX_P9_O_TRUNC) =/= 0,
-    Read = [read, binary | [directory || Directory]],
-    ReadOnly = fun(_Open) when Writes -> {error, erofs};
-                  (Open) -> Open()
-               end,
-    Ops = #{release => fun(Names) -> ReadOnly(fun() -> erx_named(opened(open_nif(Names, Read), Read), Names) end) end,
-            remote => fun(Grant, Where) -> erx_file_remote:open_flags(Grant, Where, Flags, Mode) end,
-            image => fun(Fs, Names) -> ReadOnly(fun() -> erx_erofs_file:open(Fs, Names, Read) end) end,
+    Read = [read, binary],
+    %% A local open: a read, and a directory, which a plain read refuses eisdir as
+    %% stock's open does, opened as one; each answer with what it reached.
+    Local = fun(_Open) when Writes -> {error, erofs};
+               (Open) when Directory -> erx_reached(Open([directory | Read]), directory);
+               (Open) ->
+                    case Open(Read) of
+                        {error, eisdir} -> erx_reached(Open([directory | Read]), directory);
+                        Opened -> erx_reached(Opened, regular)
+                    end
+            end,
+    Ops = #{release => fun(Names) -> Local(fun(Modes) -> erx_named(opened(open_nif(Names, Modes), Modes), Names) end) end,
+            remote => fun(Grant, Where) -> erx_remote_reached(erx_file_remote:open_flags(Grant, Where, Flags, Mode)) end,
+            image => fun(Fs, Names) -> Local(fun(Modes) -> erx_erofs_file:open(Fs, Names, Modes) end) end,
             image_exists => erx_open_exists([exclusive || Exclusive]),
             top => erx_open_top([exclusive || Exclusive]),
             empty_root => case Writes of
                               true -> erx_open_top([exclusive || Exclusive]);
-                              false -> {ok, empty_root}
+                              false -> {ok, empty_root, directory}
                           end},
     Op = case Mode of
              none -> lookup;
@@ -737,9 +746,24 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
                  false -> ?ERX_FOLLOW
              end,
     case erx_run_at((erx_resolver(Table, Cwd))(Path, Op, Follow), erx_mode(Follow), Ops) of
-        {Action, {ok, File}} -> {ok, File, erx_below(Action, Table)};
+        {Action, {ok, File, Type}} ->
+            {Place, _} = Below = erx_below(Action, Table),
+            {ok, File, erx_kind(Type, Place), Below};
+        {Action, {ok, File}} ->
+            {ok, File, file, erx_below(Action, Table)};
         {_, Error} -> Error
     end.
+
+%% What an open reached: a file, or a directory at its place.
+erx_kind(directory, Place) -> {dir, Place};
+erx_kind(_Type, _Place) -> file.
+
+erx_reached({ok, File}, Type) -> {ok, File, Type};
+erx_reached(Error, _Type) -> Error.
+
+%% A grant's open, with what its last qid names; a resumption or an error as it is.
+erx_remote_reached({ok, Fd}) -> {ok, Fd, erx_file_remote:opened_type(Fd)};
+erx_remote_reached(Answer) -> Answer.
 
 %% The place of the directory an open reached and the mount points its listing shows
 %% after its provider's entries.
@@ -785,7 +809,9 @@ erx_release_dirent(Names, Name) ->
 %% the file's entry and its mode (erx_access/3); chmod, its mode already within
 %% ALLPERMS (liberx masks it as setfmode does, and the grammar bounds it), and truncate
 %% set an attribute (erx_set_at/5). chdir resolves as set_cwd/1 does and answers
-%% {cwd, Text}, the place it reached, as erx_cwd/1 gives it.
+%% {cwd, Text}, the place it reached, as erx_cwd/1 gives it. readlink answers a link's
+%% text, its last link not followed, and einval for anything else, as
+%% kern_readlinkat does. renameat resolves its destination from its own place, ToCwd.
 erx_call_at({mkdir, Path, Mode}, Table, Cwd) ->
     erx_at(Path, create, #{follow => false, willbedir => true},
            #{release => fun make_dir_nif/1,
@@ -803,8 +829,12 @@ erx_call_at({unlinkat, Path, ?ERX_P9_AT_REMOVEDIR}, Table, Cwd) ->
     erx_at(Path, delete, ?ERX_NOFOLLOW,
            #{release => fun del_dir_nif/1, remote => fun erx_file_remote:del_dir/2,
              top => {error, ebusy}}, Table, Cwd);
-erx_call_at({renameat, From, To}, Table, Cwd) ->
-    erx_rename(erx_resolver(Table, Cwd), From, To);
+erx_call_at({renameat, From, ToCwd, To}, Table, Cwd) ->
+    erx_rename(erx_resolver(Table, Cwd), From, erx_resolver(Table, ToCwd), To);
+erx_call_at({readlink, Path}, Table, Cwd) ->
+    erx_at(Path, lookup, ?ERX_NOFOLLOW,
+           #{release => fun read_link_nif/1, remote => fun erx_file_remote:read_link/2,
+             image => fun erx_erofs:read_link/2, empty_root => {error, einval}}, Table, Cwd);
 erx_call_at({access, Path, Amode, Link}, Table, Cwd) ->
     Flags = erx_info_flags(erx_follow_links(Link)),
     case erx_run_at((erx_resolver(Table, Cwd))(Path, lookup, Flags), erx_mode(Flags),
@@ -1488,7 +1518,7 @@ rename(Source, Destination) ->
             _ ->
                 Table = erx_table(),
                 Resolve = fun(Encoded, Op, Flags) -> erx_resolve(Encoded, Op, Flags, Table) end,
-                case erx_rename(Resolve, EncodedSource, EncodedDestination) of
+                case erx_rename(Resolve, EncodedSource, Resolve, EncodedDestination) of
                     {error, enotempty} -> {error, eexist};
                     Answer -> Answer
                 end
@@ -1506,10 +1536,11 @@ rename(Source, Destination) ->
 %% destination's degenerate "/" answers einval for a directory, as kern_renameat sets
 %% the one and turns the other. A path on a read-only entry, the release's included, answers erofs once its
 %% directory is walked, before its last name is looked up, as FreeBSD's lookup refuses
-%% DELETE's and RENAME's last name on a read-only mount. Resolve resolves a path with
-%% an operation and its flags: the runtime's own, or a native program's (erx_call_at/3).
+%% DELETE's and RENAME's last name on a read-only mount. Resolve and ResolveTo resolve
+%% the source and the destination with an operation and its flags: the runtime's own, or
+%% a native program's from each path's own place (erx_call_at/3).
 %% rename/2 turns enotempty into eexist (step 4).
-erx_rename(Resolve, Source0, Destination) ->
+erx_rename(Resolve, Source0, ResolveTo, Destination) ->
     Source = Resolve(Source0, delete, ?ERX_NOFOLLOW),
     case erx_read_only(Source) orelse erx_settle(Source, nofollow) of
         true ->
@@ -1520,7 +1551,7 @@ erx_rename(Resolve, Source0, Destination) ->
             {error, ebusy};
         {From, Kind} ->
             Directory = Kind =:= directory,
-            To = case Resolve(Destination, rename, #{follow => false, willbedir => Directory}) of
+            To = case ResolveTo(Destination, rename, #{follow => false, willbedir => Directory}) of
                      {error, eisdir} when Directory -> {error, einval};
                      Resolved -> Resolved
                  end,

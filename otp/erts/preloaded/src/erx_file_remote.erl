@@ -65,7 +65,7 @@
 -export([executable/1, runs/2]).
 -export([read_file_info/3, read_link/2, list_dir/2, write_file_info/3, set_attr/4, make_dir/2, make_dir/3,
          del_dir/2, delete/2, rename/3, make_link/3, make_symlink/3]).
--export([open/3, open_flags/4, read_file/2, set_cwd/2, identity/2, statfs/2, readdir/3]).
+-export([open/3, open_flags/4, opened_type/1, read_file/2, set_cwd/2, identity/2, statfs/2, readdir/3]).
 %% An open file's operations, which file dispatches to by its descriptor's module.
 -export([close/1, read/2, read_line/1, pread/2, pread/3, write/2, pwrite/2, pwrite/3,
          position/2, truncate/1, set_open/2, sync/1, datasync/1, advise/4, allocate/3,
@@ -598,8 +598,8 @@ file_mode(Mode) -> Mode.
 %% the grammar holds them.
 described({ok, N, Qids}, Grant, #{directory := false, type_check := true} = Open) ->
     unless_directory(Grant, N, Qids, fun() -> descriptor(N, Grant, Open) end);
-described({ok, N, _}, Grant, Open) ->
-    descriptor(N, Grant, Open);
+described({ok, N, Qids}, Grant, Open) ->
+    descriptor(N, Grant, Open#{type => qid_kind(last(Qids))});
 described(Other, _, _) ->
     Other.
 
@@ -615,12 +615,21 @@ unless_directory(Grant, N, Qids, Opened) ->
             Opened()
     end.
 
-descriptor(N, Grant, #{access := Access, append := Append, ahead := Ahead}) ->
+descriptor(N, Grant, #{access := Access, append := Append, ahead := Ahead} = Open) ->
     Cells = atomics:new(?CELLS, [{signed, false}]),
     {ok, #file_descriptor{module = ?MODULE,
                           data = #{grant => Grant, open => N, owner => self(), cells => Cells,
                                    access => Access, append => Append, unit => ?UNIT,
-                                   ahead => Ahead, buffer => prim_buffer:new()}}}.
+                                   ahead => Ahead, buffer => prim_buffer:new(),
+                                   type => maps:get(type, Open, regular)}}}.
+
+%% What a native program's open reached, as the last qid of its open's reply named it
+%% (described/3): directory, or regular for anything else.
+-spec opened_type(#file_descriptor{}) -> directory | regular.
+opened_type(Fd) ->
+    on_open(Fd, fun(#{type := directory}) -> directory;
+                   (#{}) -> regular
+                end).
 
 %% The open file's state, for its controlling process alone: any other process's call
 %% raises, as stock's get_fd_data/1 raises. A closed file answers einval, as stock's does.

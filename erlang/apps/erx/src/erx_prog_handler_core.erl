@@ -161,10 +161,18 @@ and is `eoverflow` when one lies past what the protocol carries. A `clunk` takes
 out of the table at once, and its description closes after the requests
 it holds. An `fsync`, an `ftruncate` or an `fchmod` is relayed to the open's
 description and answered with its answer. A path call, `mkdir`, `unlinkat`,
-`renameat`, `stat`, `access`, `chmod` or `truncate`, holds no open: it is resolved
+`renameat`, `stat`, `access`, `chmod`, `truncate` or `readlink`, holds no open: it is resolved
 over the narrowed namespace from the working directory, as an open is, and answered
 with the server's answer, a `stat` with the attributes a `getattr` gives. An error
 the protocol has no name for is `eio`.
+Every path request names where its path starts: `cwd`, the working
+directory, or `{dir, Open}`, a directory's open, whose place the open's answer
+gave, an open of a directory taking its kind from what it reached and not
+from `O_DIRECTORY`. The path is resolved from that place over the program's
+own table, never the table the directory was opened over, so a directory a
+starter handed on reaches nothing its child's table does not; an open not in
+the table is `ebadf`, and a file's `enotdir`. A `readlink` answers the link's
+text, `eio` for one the protocol cannot carry.
 
 A `{pipe, Flags}` makes a pipe whose two ends the program holds
 (docs/design-pipes.md, "Making a pipe"): the pipe server makes it, with
@@ -274,7 +282,7 @@ session code and the program's own driver.
                | {child_started, Handler :: pid(), {ok, list()} | {error, atom()}}
                | {exit_status, integer()}
                | port_closed
-               | {file_opened, slot(), {ok, description()} | {error, atom()}}
+               | {file_opened, slot(), {ok, description(), kind()} | {error, atom()}}
                | {file_done, slot(), {ok, binary()} | eof | ok | {error, atom()}}
                | {file_copied, slot(), ok | {error, atom()}}
                | {first_window, {ok, DevGrant :: erx_fs:grant_handle()} | {error, enodev} | {failed, atom()}}
@@ -300,26 +308,28 @@ session code and the program's own driver.
 %% An open of the program's table: the description it names, and what the
 %% open is, as the startup message of a program it is handed on to names it
 %% (docs/design-programs.md, "The startup message"): a directory for an open
-%% with O_DIRECTORY, else a file, with the access its mode gives, which a
+%% the open reached, at the place it reached, else a file, with the access
+%% its mode gives, which a
 %% spawn hands on as it is, so a child's access is never wider than its
 %% starter's.
 -type open() :: {description(), kind(), access()}.
--type kind() :: file | dir.
+-type kind() :: file | {dir, erx_path:place()}.
 -type access() :: read | write | read_write.
 %% A pending file request: the reply case it answers, and for a read or a
 %% write its count, and for a read the data slot its bytes go to.
 %% A read's answer is copied into its data slot (copy), then answered with
 %% the count copied (copied); a write's is answered with its count (count).
--type pending() :: {open_reply, file_lopen | file_lcreate, kind(), access()} | file_clunk | file_getattr | local_seek | path_call()
+-type pending() :: {open_reply, file_lopen | file_lcreate, access()} | file_clunk | file_getattr | local_seek | path_call()
                  | open_call()
                  | {copy, file_read | file_pread | file_readdir, pos_integer(), slot()}
                  | {copied, file_read | file_pread | file_readdir, non_neg_integer()}
                  | {count, file_write | file_pwrite, pos_integer()}.
 -type path_call() :: file_mkdir | file_unlinkat | file_renameat | file_stat | file_access | file_chmod
-                   | file_truncate | local_chdir.
+                   | file_truncate | file_readlink | local_chdir.
 -define(PATH_CALL(Case), (Case =:= file_mkdir orelse Case =:= file_unlinkat orelse Case =:= file_renameat
                          orelse Case =:= file_stat orelse Case =:= file_access orelse Case =:= file_chmod
-                         orelse Case =:= file_truncate orelse Case =:= local_chdir)).
+                         orelse Case =:= file_truncate orelse Case =:= file_readlink
+                         orelse Case =:= local_chdir)).
 %% A call on an open that its description answers ok or with an error.
 -type open_call() :: file_fsync | file_ftruncate | file_fchmod.
 -define(OPEN_CALL(Case), (Case =:= file_fsync orelse Case =:= file_ftruncate orelse Case =:= file_fchmod)).
@@ -412,7 +422,7 @@ resolve carries in the same place of an action().".
                %% yet: {first, Named}, Named its display variable or none; or the
                %% open whose window is being opened.
                first = never :: never | {first, none | binary()}
-                              | {opening, slot(), file_lopen | file_lcreate, binary(), non_neg_integer(),
+                              | {opening, slot(), file_lopen | file_lcreate, erx_path:place(), binary(), non_neg_integer(),
                                  none | non_neg_integer(), none | binary()},
                queue = queue:new() :: queue:queue(outgoing()),
                %% The head of the queue is out: sent and not yet answered, or
@@ -960,8 +970,8 @@ step(#core{phase = running} = C, port_closed) ->
     {C#core{phase = {ended, program_lost}, queue = queue:new()}, []};
 step(#core{phase = running, pending = Pending} = C, {file_opened, Slot, Result}) ->
     case maps:take(Slot, Pending) of
-        {{open_reply, Case, Kind, Access}, Rest} ->
-            opened(C#core{pending = Rest}, Slot, Case, {Kind, Access}, Result);
+        {{open_reply, Case, Access}, Rest} ->
+            opened(C#core{pending = Rest}, Slot, Case, Access, Result);
         _ ->
             {C, []}
     end;
@@ -980,9 +990,9 @@ step(#core{phase = running, pending = Pending} = C, {file_copied, Slot, Result})
         {{{copied, Case, _}, Rest}, {error, Errno}} -> file_reply(C#core{pending = Rest}, Case, Slot, {error, Errno});
         _ -> {C, []}
     end;
-step(#core{phase = running, first = {opening, Slot, Case, Path, Flags, Mode, Named}} = C,
+step(#core{phase = running, first = {opening, Slot, Case, Place, Path, Flags, Mode, Named}} = C,
      {first_window, Result}) ->
-    first_window(C#core{first = {first, Named}}, Slot, Case, Path, Flags, Mode, Result);
+    first_window(C#core{first = {first, Named}}, Slot, Case, {Place, Path}, Flags, Mode, Result);
 step(C, _Event) ->
     {C, []}.
 
@@ -992,9 +1002,9 @@ step(C, _Event) ->
 %% /dev; a window that failed once its opening began ends the handler.
 first_window(C, Slot, Case, _Path, _Flags, _Mode, {error, enodev}) ->
     file_reply(C, Case, Slot, {error, enodev});
-first_window(C, Slot, Case, Path, Flags, Mode, {ok, {Owner, No, _, _} = DevGrant})
+first_window(C, Slot, Case, {Place, Path}, Flags, Mode, {ok, {Owner, No, _, _} = DevGrant})
   when is_pid(Owner), ?IS_POS(No) ->
-    relay_open((windowed(C, DevGrant))#core{first = never}, Slot, Case, Path, Flags, Mode);
+    relay_open((windowed(C, DevGrant))#core{first = never}, Slot, Case, Place, Path, Flags, Mode);
 first_window(C, _Slot, _Case, _Path, _Flags, _Mode, {failed, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, {shutdown, {window, Errno}}}, queue = queue:new()}, []}.
 
@@ -1016,10 +1026,10 @@ from_program(C, {erx_prog, _, Slot, {probe, Target}}) ->
         none -> reply(C, probe, Slot, {error, esrch});
         _Reached -> reply(C, probe, Slot, ok)
     end;
-from_program(C, {erx_prog, _, Slot, {file, lopen, Path, Flags}}) ->
-    open(C, Slot, file_lopen, Path, Flags, none);
-from_program(C, {erx_prog, _, Slot, {file, lcreate, Path, Flags, Mode}}) ->
-    open(C, Slot, file_lcreate, Path, Flags, Mode);
+from_program(C, {erx_prog, _, Slot, {file, lopen, Base, Path, Flags}}) ->
+    at(C, Slot, file_lopen, [Base], fun([Place]) -> open(C, Slot, file_lopen, Place, Path, Flags, none) end);
+from_program(C, {erx_prog, _, Slot, {file, lcreate, Base, Path, Flags, Mode}}) ->
+    at(C, Slot, file_lcreate, [Base], fun([Place]) -> open(C, Slot, file_lcreate, Place, Path, Flags, Mode) end);
 from_program(C, {erx_prog, _, Slot, {file, read, Open, Count, Data}}) ->
     on_open(C, Slot, file_read, Open, Data,
             fun(Desc) -> {{copy, file_read, Count, Data}, {read, Desc, Slot, Count}} end);
@@ -1034,22 +1044,25 @@ from_program(C, {erx_prog, _, Slot, {file, pwrite, Open, Offset, Count, Data}}) 
             fun(Desc) -> {{count, file_pwrite, Count}, {pwrite, Desc, Slot, Data, Offset, Count}} end);
 from_program(C, {erx_prog, _, Slot, {local, seek, Open, Offset, Whence}}) ->
     on_open(C, Slot, local_seek, Open, fun(Desc) -> {local_seek, {seek, Desc, Slot, Offset, Whence}} end);
-from_program(C, {erx_prog, _, Slot, {local, chdir, Path}}) ->
-    path_call(C, Slot, local_chdir, {chdir, Path});
-from_program(C, {erx_prog, _, Slot, {file, mkdir, Path, Mode}}) ->
-    path_call(C, Slot, file_mkdir, {mkdir, Path, Mode});
-from_program(C, {erx_prog, _, Slot, {file, unlinkat, Path, Flags}}) ->
-    path_call(C, Slot, file_unlinkat, {unlinkat, Path, Flags});
-from_program(C, {erx_prog, _, Slot, {file, renameat, From, To}}) ->
-    path_call(C, Slot, file_renameat, {renameat, From, To});
-from_program(C, {erx_prog, _, Slot, {file, stat, Path, Link}}) ->
-    path_call(C, Slot, file_stat, {stat, Path, Link});
-from_program(C, {erx_prog, _, Slot, {file, access, Path, Amode, Link}}) ->
-    path_call(C, Slot, file_access, {access, Path, Amode, Link});
-from_program(C, {erx_prog, _, Slot, {file, chmod, Path, Mode, Link}}) ->
-    path_call(C, Slot, file_chmod, {chmod, Path, Mode, Link});
-from_program(C, {erx_prog, _, Slot, {file, truncate, Path, Size}}) ->
-    path_call(C, Slot, file_truncate, {truncate, Path, Size});
+from_program(C, {erx_prog, _, Slot, {local, chdir, Base, Path}}) ->
+    path_call(C, Slot, local_chdir, Base, {chdir, Path});
+from_program(C, {erx_prog, _, Slot, {file, mkdir, Base, Path, Mode}}) ->
+    path_call(C, Slot, file_mkdir, Base, {mkdir, Path, Mode});
+from_program(C, {erx_prog, _, Slot, {file, unlinkat, Base, Path, Flags}}) ->
+    path_call(C, Slot, file_unlinkat, Base, {unlinkat, Path, Flags});
+from_program(C, {erx_prog, _, Slot, {file, renameat, FromBase, From, ToBase, To}}) ->
+    at(C, Slot, file_renameat, [FromBase, ToBase],
+       fun([Place, ToPlace]) -> relay_path_call(C, Slot, file_renameat, {renameat, From, ToPlace, To}, Place) end);
+from_program(C, {erx_prog, _, Slot, {file, readlink, Base, Path}}) ->
+    path_call(C, Slot, file_readlink, Base, {readlink, Path});
+from_program(C, {erx_prog, _, Slot, {file, stat, Base, Path, Link}}) ->
+    path_call(C, Slot, file_stat, Base, {stat, Path, Link});
+from_program(C, {erx_prog, _, Slot, {file, access, Base, Path, Amode, Link}}) ->
+    path_call(C, Slot, file_access, Base, {access, Path, Amode, Link});
+from_program(C, {erx_prog, _, Slot, {file, chmod, Base, Path, Mode, Link}}) ->
+    path_call(C, Slot, file_chmod, Base, {chmod, Path, Mode, Link});
+from_program(C, {erx_prog, _, Slot, {file, truncate, Base, Path, Size}}) ->
+    path_call(C, Slot, file_truncate, Base, {truncate, Path, Size});
 from_program(C, {erx_prog, _, Slot, {file, fsync, Open}}) ->
     open_call(C, Slot, file_fsync, Open, fsync);
 from_program(C, {erx_prog, _, Slot, {file, ftruncate, Open, Size}}) ->
@@ -1079,14 +1092,14 @@ from_program(#core{opens = Opens} = C, {erx_prog, _, Slot, {file, clunk, Open}})
     end.
 
 %% An lopen or an lcreate, relayed to be resolved over the program's
-%% namespace from its working directory, or refused; or, for the program's
+%% namespace from Place, where its path starts, or refused; or, for the program's
 %% first open of /dev/draw, its window opened first.
-open(#core{opens = Opens, pending = Pending, first = First} = C, Slot, Case, Path, Flags, Mode) ->
+open(#core{opens = Opens, pending = Pending, first = First} = C, Slot, Case, Place, Path, Flags, Mode) ->
     %% The opens held and those still pending, each of which may become one:
     %% the relayed ones, and a first open of /dev/draw waiting for its window.
     Taken = map_size(Opens)
-        + length([P || {open_reply, _, _, _} = P <- maps:values(Pending)])
-        + length([Waiting || {opening, _, _, _, _, _, _} = Waiting <- [First]]),
+        + length([P || {open_reply, _, _} = P <- maps:values(Pending)])
+        + length([Waiting || {opening, _, _, _, _, _, _, _} = Waiting <- [First]]),
     if
         Flags band bnot ?OPEN_FLAGS =/= 0; Flags band ?ERX_P9_O_ACCMODE =:= ?ERX_P9_O_ACCMODE;
         Case =:= file_lcreate, Flags band ?EXCL_DIRECTORY =:= ?EXCL_DIRECTORY ->
@@ -1094,32 +1107,54 @@ open(#core{opens = Opens, pending = Pending, first = First} = C, Slot, Case, Pat
         Taken >= ?ERX_PROG_FDS_MAX ->
             file_reply(C, Case, Slot, {error, emfile});
         true ->
-            case first_draw(C, Path, Flags) of
-                no -> relay_open(C, Slot, Case, Path, Flags, Mode);
+            case first_draw(C, Place, Path, Flags) of
+                no -> relay_open(C, Slot, Case, Place, Path, Flags, Mode);
                 {refused, Errno} -> file_reply(C, Case, Slot, {error, Errno});
                 {open, Named} ->
-                    {C#core{first = {opening, Slot, Case, Path, Flags, Mode, Named}}, [{first_window, Named}]}
+                    {C#core{first = {opening, Slot, Case, Place, Path, Flags, Mode, Named}}, [{first_window, Named}]}
             end
     end.
 
-%% A path call, relayed to be resolved over the program's namespace from its
-%% working directory as an open is.
-path_call(#core{cwd = Cwd} = C, Slot, Case, Call) ->
-    relay(C, Slot, Case, {path_call, Slot, Call, program(C), Cwd}).
+%% A path call, relayed to be resolved over the program's namespace from where Base
+%% says its path starts, as an open is.
+path_call(C, Slot, Case, Base, Call) ->
+    at(C, Slot, Case, [Base], fun([Place]) -> relay_path_call(C, Slot, Case, Call, Place) end).
+
+relay_path_call(C, Slot, Case, Call, Place) ->
+    relay(C, Slot, Case, {path_call, Slot, Call, program(C), Place}).
+
+%% The places where a request's paths start, its Bases (path_base of
+%% abi/protocols/prog.txt), handed to Then: the working directory for cwd, and for
+%% {dir, Open} the place the directory's open reached; or the request answered ebadf
+%% for an open the table does not hold and enotdir for a file's. An open keeps its
+%% place alone, never the table it was reached over, so a path is resolved over the
+%% requesting program's own table, whoever opened the directory.
+at(C, Slot, Case, Bases, Then) ->
+    Places = [base_place(C, Base) || Base <- Bases],
+    case [Errno || {error, Errno} <- Places] of
+        [] -> Then([Place || {ok, Place} <- Places]);
+        [Errno | _] -> file_reply(C, Case, Slot, {error, Errno})
+    end.
+
+base_place(#core{cwd = Cwd}, cwd) ->
+    {ok, Cwd};
+base_place(#core{opens = Opens}, {dir, Open}) ->
+    case Opens of
+        #{Open := {_, {dir, Place}, _}} -> {ok, Place};
+        #{Open := _} -> {error, enotdir};
+        #{} -> {error, ebadf}
+    end.
 
 %% A call on an open, relayed to its description.
 open_call(C, Slot, Case, Open, Op) ->
     on_open(C, Slot, Case, Open, fun(Desc) -> {Case, {open_call, Desc, Slot, Op}} end).
 
-relay_open(#core{cwd = Cwd} = C, Slot, Case, Path, Flags, Mode) ->
-    relay(C, Slot, {open_reply, Case, kind(Flags), access(Flags band ?ERX_P9_O_ACCMODE)},
-          {open, Slot, Path, Flags, create_mode(Flags, Mode), program(C), Cwd}).
+relay_open(C, Slot, Case, Place, Path, Flags, Mode) ->
+    relay(C, Slot, {open_reply, Case, access(Flags band ?ERX_P9_O_ACCMODE)},
+          {open, Slot, Path, Flags, create_mode(Flags, Mode), program(C), Place}).
 
-%% What an open is (open/0), from the flags it was opened with: open/6 refused
-%% the access mode 3, so the mode left, 0, is read-only.
-kind(Flags) when Flags band ?ERX_P9_O_DIRECTORY =/= 0 -> dir;
-kind(_Flags) -> file.
-
+%% The access an open's mode gives: open/7 refused the access mode 3, so the
+%% mode left, 0, is read-only.
 access(?ERX_P9_O_WRONLY) -> write;
 access(?ERX_P9_O_RDWR) -> read_write;
 access(0) -> read.
@@ -1133,8 +1168,8 @@ program(#core{table = Table, dev = Dev}) -> {program, erx_facets:program(Table),
 %% resolver takes, and the table resolves that place to the shared /dev
 %% (shared_dev/1). Its last name is `draw` itself and it opens no directory,
 %% so the open the window's /dev then serves can be granted.
-first_draw(#core{first = {first, Named}, table = Table, cwd = Cwd}, Path, Flags) ->
-    Draws = place(Path, Cwd) =:= [<<"dev">>, <<"draw">>]
+first_draw(#core{first = {first, Named}, table = Table}, Place, Path, Flags) ->
+    Draws = place(Path, Place) =:= [<<"dev">>, <<"draw">>]
         andalso lists:last(binary:split(Path, <<"/">>, [global])) =:= <<"draw">>
         andalso Flags band ?ERX_P9_O_DIRECTORY =:= 0,
     case Draws andalso shared_dev(Table) of
@@ -1146,7 +1181,7 @@ first_draw(#core{first = {first, Named}, table = Table, cwd = Cwd}, Path, Flags)
                 Errno -> {refused, Errno}
             end
     end;
-first_draw(_C, _Path, _Flags) ->
+first_draw(_C, _Place, _Path, _Flags) ->
     no.
 
 %% Whether the table lets an open of /dev/draw open the program's window
@@ -1169,14 +1204,14 @@ shared_dev(Table) ->
         #{} -> false
     end.
 
-%% The place Path names from Cwd, read lexically: each empty or `.` name
+%% The place Path names from Place, read lexically: each empty or `.` name
 %% dropped, and none for a path with a `..`.
-place(Path, Cwd) ->
+place(Path, Place) ->
     Names = [Name || Name <- binary:split(Path, <<"/">>, [global]), Name =/= <<>>, Name =/= <<".">>],
     case {lists:member(<<"..">>, Names), Path} of
         {true, _} -> none;
         {false, <<"/", _/binary>>} -> Names;
-        {false, _} -> Cwd ++ Names
+        {false, _} -> Place ++ Names
     end.
 
 %% The mode an open creates its file with: none, a lookup, for one with O_DIRECTORY.
@@ -1206,11 +1241,11 @@ relay(#core{pending = Pending} = C, Slot, Waiting, Action) ->
     {C#core{pending = Pending#{Slot => Waiting}}, [Action]}.
 
 %% An open's answer: the lowest open number free names the description,
-%% with what the open is.
-opened(#core{opens = Opens} = C, Slot, Case, {Kind, Access}, {ok, Desc}) ->
+%% with what the open reached, as its description answered it.
+opened(#core{opens = Opens} = C, Slot, Case, Access, {ok, Desc, Kind}) ->
     Open = lowest_free(0, Opens),
     file_reply(C#core{opens = Opens#{Open => {Desc, Kind, Access}}}, Case, Slot, {ok, Open});
-opened(C, Slot, Case, _What, {error, Errno}) ->
+opened(C, Slot, Case, _Access, {error, Errno}) ->
     file_reply(C, Case, Slot, {error, Errno}).
 
 %% The lowest open number from N up that Opens does not hold. open/6 counts
@@ -1242,12 +1277,15 @@ done(C, Slot, local_seek, {ok, _Past}) ->
     file_reply(C, local_seek, Slot, {error, eio});
 done(C, Slot, Case, {ok, #file_info{} = Info}) when Case =:= file_getattr; Case =:= file_stat ->
     checked_reply(C, Case, Slot, {ok, stat(Info)}, {error, eoverflow});
+done(C, Slot, file_readlink, {ok, Text}) ->
+    checked_reply(C, file_readlink, Slot, {ok, Text}, {error, eio});
 done(C, Slot, local_chdir, {cwd, Text}) ->
     case erx_path:cwd(Text) of
         {ok, Place} -> file_reply(C#core{cwd = Place}, local_chdir, Slot, {ok, Text});
         error -> file_reply(C, local_chdir, Slot, {error, einval})
     end;
-done(C, Slot, Case, ok) when Case =:= file_clunk; ?PATH_CALL(Case), Case =/= file_stat, Case =/= local_chdir;
+done(C, Slot, Case, ok) when Case =:= file_clunk; ?PATH_CALL(Case), Case =/= file_stat, Case =/= local_chdir,
+                                                  Case =/= file_readlink;
                             ?OPEN_CALL(Case) ->
     file_reply(C, Case, Slot, ok);
 done(C, Slot, Waiting, {error, Errno}) ->
@@ -1541,7 +1579,7 @@ reserve_next(#core{todo = [], made = Made} = C) ->
 %% An open as the startup message names it: a file with its access, a
 %% directory with none.
 startup_open(Open, file, Access) -> {file, Open, Access};
-startup_open(Open, dir, _Access) -> {dir, Open}.
+startup_open(Open, {dir, _Place}, _Access) -> {dir, Open}.
 
 %% Everything a refused start reserved, given back whatever the start took.
 undo(#core{made = Newest}) ->
@@ -1585,7 +1623,11 @@ valid_fds(Fds) ->
 valid_fd({N, {pipe, _End}}) when ?IS_FD(N) -> true;
 valid_fd({N, {buffer, Peer, Bytes}}) when ?IS_FD(N), ?IS_POS(Peer), ?IS_POS(Bytes) -> true;
 valid_fd({N, {open, {Desc, Kind, Access}}}) when ?IS_FD(N), is_pid(Desc) ->
-    lists:member(Kind, [file, dir]) andalso lists:member(Access, [read, write, read_write]);
+    valid_kind(Kind) andalso lists:member(Access, [read, write, read_write]);
 valid_fd({N, {dup, M}}) when ?IS_FD(N), ?IS_FD(M) -> true;
 valid_fd({N, null}) when ?IS_FD(N) -> true;
 valid_fd(_) -> false.
+
+valid_kind(file) -> true;
+valid_kind({dir, Place}) -> is_list(Place);
+valid_kind(_) -> false.
