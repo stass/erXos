@@ -1625,35 +1625,7 @@ item(id: :wifi_supplicant_cores_left_by_first, title: "WiFi supplicant cores, le
       the choice reads the marks as none, so only the holder's names make an SSID SAE-only;
     - the development key holder, `erx_wifi_keys_dev`, runs: `erx_wifi_top` starts it over
       `/data/wifi/keys` once the `wifi_state` tree is mounted, and the station reaches its
-      `wpa_key` entry through `erx_wifi_keys`. Nothing serves its `admin/1` to root's session
-      yet, so `wlankey` does not exist and the `keys` file is made off the board;
-    - `erx_wifi_keys_dev:admin/1` waits the station's 2 s for `set` and `forget`, whose write
-      syncs the file and its directory; on a slow card `wlankey` reads `unavailable` for a
-      change the holder then makes (admin/1 answers `timeout` at the deadline, which the
-      `wpa_admin` facet's server reports to `wlankey` as `unavailable`). Give the
-      administrator's entry a deadline of its own, or have `wlankey` read `names` after an
-      `unavailable` or `timeout`;
-    - SAE's secret half is not built: the key holder's SAE operations (`sae_commit`,
-      `sae_key`, SAE's `ptk` from its exchange, and `set` with the two hashed values, from
-      which `erx_wpa_arith` makes PT; `erx_wpa_holder` takes only a PMK in `set`, answers
-      `no_pmk` to every SAE `ptk` and refuses `sae_commit` and `sae_key` as `badarg`, though
-      the `keys` file and `names` carry PT and its identifier; until this half answers, the
-      choice leaves SAE out of its order (`erx_wifi_choose` ?PREFERRED) and refuses an SSID
-      whose only secret is SAE's `akm_unsupported`, and `set`, which takes no SAE values,
-      keeps an entry's SAE secret; SAE returns to the order with this half, and with it
-      `erx_wifi_station_test.rb`'s seeds of SAE admitted by any secret and of SAE dropped
-      for a held BSS; `erx_wifi_oracle_tests.erl` then holds the hashed values, keyseed,
-      KCK and PMK to it, not to `erx_sae_peer`) and
-      `wlankey`'s hashed
-      values (`erx_wpa_secret`). `crypto`'s `sae_pt/3`, `sae_commit/5`
-      and `sae_key/5` ("OTP's `crypto`: SAE's arithmetic"), which the holder calls, are built
-      (`test/host/crypto_sae_test.rb`, `crypto_sae_nif_test.rb`, fuzz target `crypto_sae`),
-      but nothing calls them yet. `erx_sae`'s tests stand on
-      `test/erlang/erx_sae_peer.erl`, whose arithmetic on Erlang integers matches Annex J.10's
-      vectors; the holder's cases and seeds of Verification (the element not negated,
-      `sae_key/5`'s `badarg` escaping, a keyseed salted with zeros whatever the list, the
-      entropy seam's scalar of 1) and the recorded hostapd exchange wait for them. The call
-      that performs a request to the holder belongs to the station's process;
+      `wpa_key` entry through `erx_wifi_keys`;
     - `erx_sae` takes a password identifier in `new/1`, but `erx_wifi_join` passes none, since
       the choice's candidate does not carry the identifier the holder's names report;
     - SAE's `keying` state: no join-level case drives a holder's `bad_element` through
@@ -1689,6 +1661,34 @@ item(id: :wifi_supplicant_cores_left_by_first, title: "WiFi supplicant cores, le
     """).
   see(target: "docs/design-wifi.md#the-supplicant").
   tag(name: :planned_feature).
+}
+
+item(id: :wifi_sae_key_holder_checks_still_open, title: "WiFi, the key holder's SAE half: what its checks still lack", severity: :medium) {
+  body(text: """
+    WiFi, the key holder's SAE half (`erx_wpa_holder`, `erx_wpa_arith`, `erx_sae`; built, with `wlankey` and the
+    `wpa_admin` facet): what its checks still lack.
+    - The recorded hostapd SAE exchange (commit, confirm, PMK and keyseed from a hostapd run) is pending; until it
+      lands, PT, PWE and the keyseed are checked only against the tests' model
+      (`test/erlang/erx_sae_peer.erl`, `test/fixtures/sae_crypto.rb`) and the Annex J.10 vectors, not against
+      hostapd's bytes.
+    - [Medium] the holder's fuzz target never sends a well-formed SAE request, so it does not reach the
+      `sae_commit` and `sae_key` paths past their first checks.
+    - [Low] an exchange is keyed by SSID only, so two exchanges for one SSID (two BSSs) share one slot.
+    - [Low] `strong_rand_bytes` is called inside the pure core, so the core's tests cannot fix the scalar except
+      through the entropy seam.
+    """).
+  see(target: "docs/design-wifi.md#credentials").
+  tag(name: :bug).
+}
+
+item(id: :wifi_no_rate_limit_on_sae_guesses, title: "WiFi: no rate limit on SAE guesses through the key holder's `sae_commit` and `sae_key`", severity: :medium) {
+  body(text: """
+    WiFi: no rate limit on SAE guesses through the key holder's `sae_commit` and `sae_key` by a compromised WiFi
+    domain; published in [docs/guide/security-limits.md](guide/security-limits.md).
+    """).
+  see(target: "docs/design-wifi.md#credentials").
+  see(target: "docs/guide/security-limits.md").
+  tag(name: :security_residual).
 }
 
 item(id: :wifi_station_choice_left_by_first_slice, title: "WiFi station's choice, left by its first slice", severity: :low) {
