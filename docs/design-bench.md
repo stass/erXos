@@ -1764,7 +1764,8 @@ Each requirement follows:
 * **The image.** The set is the `posix` image of
   [How erXos runs the program](#how-erxos-runs-the-program), built
   through `PosixBench` for the board's platform, with `erx_bench_boot`
-  added as test code under `/test/bench`, and laid out as
+  added as test code under the system release's `/test/bench`, which
+  the system domain runs, and laid out as
   `blk`'s set is ([The system set](#the-system-set)): the development
   set's firmware and `config.txt` with the bench set's clock lines, and
   the development card's `cmdline.txt` followed by `erx.trace=0` and the
@@ -1772,7 +1773,13 @@ Each requirement follows:
   erx.arg=erx_bench_boot erx.arg=announce`. It carries the program, the
   Erlang modules, the bench's toybox, the generated files, and
   the manifest edit that raises root's session's `/tmp` to 64 MiB and its
-  memory by 128 MiB. The development card image carries none of these,
+  memory by 128 MiB. An Erlang run's line runs in root's session, whose
+  `/` is the domain release, so the run's guests, its plan and its
+  inputs are test code under the domain release's `/test/bench`, and the
+  same edit appends `-pa /test/bench` to the arguments of root's
+  session's template (`session system`), which puts them in its node's
+  code path; the system release's `/test/bench` is not in that
+  session's namespace. The development card image carries none of these,
   and is no test image, so it cannot print the boot's name. One set serves
   all five benchmarks; each walk takes one of them. The grown manifest
   passes the manifest's check and the domain library's plan on the

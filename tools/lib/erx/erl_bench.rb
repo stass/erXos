@@ -140,10 +140,22 @@ module Erx
 
     private_class_method :binary, :cell_text, :map_text
 
-    # The image's added entries of inputs, file name to bytes, as system files under
-    # guest_path, each written into directory with a receipt naming sources, the paths
-    # under root its bytes are made from; id prefixes each entry's id.
-    def added_inputs(root:, directory:, inputs:, guest_path:, sources:, id:)
+    # The archive path and flags of the file name under guest_path in release, the archive
+    # prefix of the release that holds it (ReleaseFiles::SYSTEM.prefix or
+    # ReleaseFiles::DOMAIN_PREFIX): the system release's files carry the system mark and
+    # the domain release's none, as every other file of theirs.
+    def placed(release:, guest_path:, name:, codec:)
+      raise Error, "bench: #{release.inspect} is no release's prefix" unless
+        [ReleaseFiles::SYSTEM.prefix, ReleaseFiles::DOMAIN_PREFIX].include?(release)
+
+      { 'path' => "#{release}#{guest_path.delete_prefix('/')}/#{name}",
+        'flags' => release == ReleaseFiles::SYSTEM.prefix ? codec.member('entry_flags', 'system') : 0 }
+    end
+
+    # The image's added entries of inputs, file name to bytes, as files under guest_path in
+    # release (placed), each written into directory with a receipt naming sources, the
+    # paths under root its bytes are made from; id prefixes each entry's id.
+    def added_inputs(root:, directory:, inputs:, release:, guest_path:, sources:, id:)
       codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
       references = sources.map { |path| reference(root, File.join(root, path)) }
       files = inputs.map do |name, bytes|
@@ -152,8 +164,8 @@ module Erx
         receipt = File.join(directory, "#{name}.receipt.json")
         File.write(receipt, JSON.pretty_generate('version' => 1, 'kind' => 'compiled', 'artifact' => reference(root, path),
                                                  'sources' => references))
-        [path, receipt, { 'path' => "system#{guest_path}/#{name}", 'kind' => codec.member('entry_kind', 'file'),
-                          'flags' => codec.member('entry_flags', 'system'), 'id' => "#{id}-#{name.tr('.', '-')}",
+        [path, receipt, { **placed(release: release, guest_path: guest_path, name: name, codec: codec),
+                          'kind' => codec.member('entry_kind', 'file'), 'id' => "#{id}-#{name.tr('.', '-')}",
                           'artifact' => path, 'receipt' => receipt }]
       end
       ProductionImage::Added.new(entries: files.map(&:last),
@@ -262,7 +274,8 @@ module Erx
       # generator and the application its bytes come from.
       def added
         code = OutputDirectory.prepare(root: @root, path: ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/erl-bench/inputs')))
-        ErlBench.added_inputs(root: @root, directory: code, inputs: ErlBench.inputs(@root), guest_path: GUEST_PATH,
+        ErlBench.added_inputs(root: @root, directory: code, inputs: ErlBench.inputs(@root), release: ReleaseFiles::SYSTEM.prefix,
+                              guest_path: GUEST_PATH,
                               sources: INPUT_SOURCES, id: 'erl-bench')
       end
     end

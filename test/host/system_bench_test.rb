@@ -218,6 +218,29 @@ class SystemBenchTest < Minitest::Test
     end
   end
 
+  # A typed Erlang run's line runs in root's session, whose / is the domain release
+  # (docs/design-runtime.md, "The release file system is a view of a sorted list of
+  # paths"), so the set carries the run's guests, plan and inputs there under GUEST_PATH,
+  # with no system mark; only the starter, which the system domain runs, lies in the
+  # system release.
+  def test_a_typed_erlang_sets_guests_lie_in_root_sessions_release
+    root = File.expand_path('../..', __dir__)
+    sets = Erx::SystemBench::TypedSets.new(root: root, platform: Erx::Platform.load(root: root, name: 'raspi4b'))
+    sets.define_singleton_method(:compile) do |directory, source|
+      File.join(directory, "#{File.basename(source, '.erl')}.beam").tap { |beam| File.write(beam, 'beam') }
+    end
+    entries = sets.send(:added_entries, @scratch, 'wire').entries
+    system_mark = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: root).schema).member('entry_flags', 'system')
+    starters, guests = entries.partition { |entry| entry.fetch('path').end_with?("/#{Erx::SystemBench::STARTER}.beam") }
+    assert_equal [["system#{Erx::SystemBench::GUEST_PATH}/#{Erx::SystemBench::STARTER}.beam", system_mark]],
+                 starters.map { |entry| entry.values_at('path', 'flags') }
+    session = "#{Erx::ReleaseFiles::DOMAIN_PREFIX}#{Erx::SystemBench::GUEST_PATH.delete_prefix('/')}/"
+    assert_equal [], guests.reject { |entry| entry.fetch('path').start_with?(session) && entry.fetch('flags').zero? }
+    beams = [*Erx::WireBench::MODULES, Erx::SystemBench::PLAN].map { |name| "#{session}#{name}.beam" }
+    assert_equal [], beams - guests.map { |entry| entry.fetch('path') }
+    assert_equal Erx::WireBench.inputs.size, guests.size - beams.size
+  end
+
   def test_a_typed_set_starts_only_the_announcement
     assert_equal %w[erx.arg=-pa erx.arg=/test/bench erx.arg=-run erx.arg=erx_bench_boot erx.arg=announce],
                  Erx::SystemBench.start_words(Erx::SystemBench::TYPED_START_WORDS)
