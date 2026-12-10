@@ -11,7 +11,7 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--export([corpus/0]).
+-export([corpus/0, cases/1]).
 
 %% Each record of both forms with the tag its decoder is handed.
 corpus() ->
@@ -93,3 +93,56 @@ replies_test() ->
     ?assertEqual({error, eio}, erx_file_record:decode_reply(owner, Read, <<Ok/binary, 0>>)),
     %% A reply's status word: four zero bytes after the status.
     ?assertEqual({error, eio}, erx_file_record:decode_reply(owner, Read, <<2:32/little, 1:32/little>>)).
+
+%% The differential cases of test/host/erx_file_record_c_test.rb, written to File as lines
+%% "FORM HEX EXPECTED": every record of the corpus, each changed by one bit at every byte,
+%% and records the encoder writes but no form allows; EXPECTED is error, or the record as
+%% ~w prints it with its tag the atom tag and each map as {map, Pairs} in key order.
+cases(File) ->
+    Long = binary:copy(<<"a">>, 256),
+    Rejected = [{owner, {mkdir, tag, {grant, 1, [], follow}, Long, 0, false}},
+                {owner, {mkdir, tag, {grant, 1, [Long], follow}, <<"d">>, 0, false}},
+                {owner, {mkdir, tag, {grant, 1, [<<"..">>], follow}, <<"d">>, 0, false}},
+                {owner, {mkdir, tag, {grant, 1, [<<"a/b">>], follow}, <<"d">>, 0, false}},
+                {owner, {mkdir, tag, {grant, 1, [<<"a", 0, "b">>], follow}, <<"d">>, 0, false}},
+                {owner, {mkdir, tag, {grant, 1, [<<255>>], follow}, <<"d">>, 0, false}},
+                {owner, {mkdir, tag, {grant, 1, [<<>>], follow}, <<"d">>, 0, false}},
+                {owner, {mkdir, tag, {grant, 1, lists:duplicate(17, <<"n">>), follow}, <<"d">>, 0, false}},
+                {owner, {mkdir, tag, {grant, 1, [], follow}, <<"d">>, 16#1000, false}},
+                {caller, {open, tag, {cwd, <<"a", 0>>, follow}, read, [], 0}},
+                {caller, {open, tag, {cwd, binary:copy(<<"p">>, 4097), follow}, read, [], 0}},
+                {caller, {read, tag, 9, 0, 65537}},
+                {caller, {setattr, tag, {cwd, <<"f">>, follow}, #{atime => {5, now}}}},
+                {caller, {setattr, tag, {cwd, <<"f">>, follow}, #{mtime => {5, 1000000000}}}},
+                {owner, {read, tag, 9, here, 1}},
+                {owner, {symlink, tag, {grant, 1, [], follow}, <<"l">>, <<"t", 0>>}}],
+    Lines = [line(Form, case element(2, R) of tag -> tag(Form); Tag -> Tag end, B) || {Form, R} <- corpus() ++ Rejected,
+                              Bytes <- [erx_file_record:encode(Form, R)],
+                              B <- [Bytes | changed(Bytes)]],
+    ok = file:write_file(File, Lines).
+
+changed(Bytes) ->
+    [<<Before/binary, (Byte bxor (1 bsl Bit)), After/binary>>
+     || At <- lists:seq(0, byte_size(Bytes) - 1), Bit <- [0, 1, 7],
+        <<Before:At/binary, Byte, After/binary>> <- [Bytes]].
+
+%% Which pool a tag may name is the carrier's rule, which no decoder of bytes sees, so an
+%% owner's record is taken when it decodes under a tag of either pool.
+line(Form, Tag, Bytes) ->
+    Tags = case Form of owner -> [{work, 0, 1}, {wait, 0, 1}]; caller -> [Tag] end,
+    Decoded = [D || T <- Tags, {ok, D} <- [erx_file_record:decode(Form, T, Bytes)]],
+    Expected = case Decoded ++ [einval] of
+                   [Record | _] when is_tuple(Record) -> io_lib:format("~w", [sorted_maps(setelement(2, Record, tag))]);
+                   [einval] -> "error"
+               end,
+    [atom_to_list(Form), " ", binary:encode_hex(Bytes), " ", Expected, "\n"].
+
+%% A tag of the form's shape: a reference from a caller, a work entry from another domain.
+tag(caller) -> make_ref();
+tag(owner) -> {work, 0, 1}.
+
+%% A map as {map, Pairs}, its pairs in key order, so the C driver prints it the same.
+sorted_maps(Map) when is_map(Map) -> {map, lists:sort([{K, sorted_maps(V)} || {K, V} <- maps:to_list(Map)])};
+sorted_maps(Tuple) when is_tuple(Tuple) -> list_to_tuple(sorted_maps(tuple_to_list(Tuple)));
+sorted_maps(List) when is_list(List) -> [sorted_maps(E) || E <- List];
+sorted_maps(Term) -> Term.
