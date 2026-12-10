@@ -18,6 +18,8 @@
 -define(CAP, (1 bsl 20)).
 -define(MAX_SIZE, ((1 bsl 63) - 1)).
 -define(CHUNK, 4096).
+%% The charge of a node, a directory entry and a link text of up to 384 bytes.
+-define(CELL, 384).
 
 %% ---------------------------------------------------------------------------
 %% Fixtures
@@ -256,7 +258,7 @@ open_refusals_test() ->
 
 make_file_charges_a_node_and_a_name_test() ->
     {File, _Handle, Tree} = create(?ROOT, <<"abc">>, tree()),
-    ?assertEqual(256 + 64 + 3, held(Tree)),
+    ?assertEqual(?CELL + ?CELL, held(Tree)),
     ?assertMatch(#{nlink := 1, size := 0, data_version := File}, attr(File, Tree)),
     ?assertMatch(#{mtime := ?NOW, data_version := File}, attr(?ROOT, Tree)).
 
@@ -266,15 +268,18 @@ make_file_takes_the_mode_it_is_given_test() ->
 
 %% Opened on creation whatever the mode, as Linux opens a file it just made.
 make_file_opens_a_new_file_whatever_its_mode_test() ->
-    {{ok, File, _, {File, read_write, false}}, _} =
+    %% The handle is the step's stamp, as the node's inode number is.
+    {{ok, File, _, File}, _} =
         ok_step({make, ?ROOT, <<"f">>, {file, 8#000, {read_write, []}}}, tree()).
 
 make_file_without_excl_opens_the_existing_file_test() ->
     {File, Tree1} = file(?ROOT, <<"f">>, <<"data">>, tree()),
-    {Reply, Tree2} =
-        ok_step({make, ?ROOT, <<"f">>, {file, 8#600, {write, [trunc, append]}}},
-                Tree1),
-    ?assertMatch({ok, File, {file, _, File}, {File, write, true}}, Reply),
+    Stamp = stamp(),
+    {Reply, Tree2} = erx_ramfs_core:step(
+                       {make, ?ROOT, <<"f">>, {file, 8#600, {write, [trunc, append]}}},
+                       Stamp, ?NOW, Tree1),
+    ?assertEqual({ok, File, {file, Stamp, File}, Stamp}, Reply),
+    ?assertEqual(ok, erx_ramfs_core:check(Tree2)),
     ?assertMatch(#{size := 0, mode := 8#644}, attr(File, Tree2)).
 
 make_file_refusals_test() ->
@@ -297,9 +302,9 @@ make_file_refusals_test() ->
     refused(einval, Make(?ROOT, <<"new">>, [directory]), Tree7),
     refused(einval, Make(?ROOT, <<"a/b">>, []), Tree7),
     refused(enoent, Make(?ROOT, <<>>, []), Tree7),
-    refused(enospc, Make(?ROOT, <<"new">>, []), tree(256 + 64 + 2)),
+    refused(enospc, Make(?ROOT, <<"new">>, []), tree(2 * ?CELL - 1)),
     ?assertMatch({{ok, _, _, _}, _},
-                 step(Make(?ROOT, <<"new">>, []), tree(256 + 64 + 3))).
+                 step(Make(?ROOT, <<"new">>, []), tree(2 * ?CELL))).
 
 %% A repeated stamp would overwrite a node; the step refuses it instead.
 make_with_a_used_stamp_is_eio_test() ->
@@ -334,7 +339,7 @@ make_directory_refusals_test() ->
 make_symlink_charges_its_text_test() ->
     Text = binary:copy(<<"t">>, 4095),
     {Link, Tree} = symlink(?ROOT, <<"l">>, Text, tree()),
-    ?assertEqual(256 + 64 + 1 + 4095, held(Tree)),
+    ?assertEqual(?CELL + ?CELL + ?CHUNK, held(Tree)),
     ?assertMatch(#{kind := symlink, mode := 8#777, size := 4095}, attr(Link, Tree)),
     ?assertEqual({{ok, Text}, Tree}, step({readlink, Link}, Tree)).
 
@@ -345,7 +350,7 @@ make_symlink_refusals_test() ->
     refused(enametoolong, Make(<<"l">>, binary:copy(<<"t">>, 4096)), Tree),
     refused(einval, Make(<<"l">>, <<"a", 0, "b">>), Tree),
     refused(eexist, Make(<<"f">>, <<"t">>), Tree),
-    refused(enospc, Make(<<"l">>, <<"tt">>), tree(256 + 64 + 1 + 1)).
+    refused(enospc, Make(<<"l">>, <<"tt">>), tree(3 * ?CELL - 1)).
 
 %% ---------------------------------------------------------------------------
 %% make of a hard link, and of a device node
@@ -357,7 +362,7 @@ make_link_adds_a_name_test() ->
     {Reply, Tree2} = ok_step({make, ?ROOT, <<"g">>, {link, File}}, Tree1),
     ?assertMatch({ok, File, {file, _, File}}, Reply),
     ?assertEqual(2, attr(nlink, File, Tree2)),
-    ?assertEqual(Held + 64 + 1, held(Tree2)).
+    ?assertEqual(Held + ?CELL, held(Tree2)).
 
 make_link_refusals_test() ->
     {Dir, Tree1} = mkdir(?ROOT, <<"d">>, tree()),
@@ -370,7 +375,7 @@ make_link_refusals_test() ->
     refused(enoent, {make, ?ROOT, <<"x">>, {link, File}}, Tree5),
     refused(eexist, {make, ?ROOT, <<"kept">>, {link, Kept}}, Tree5),
     refused(eacces, {make, Shut, <<"x">>, {link, Kept}}, Tree5),
-    {Small, Tree6} = file(?ROOT, <<"k">>, <<>>, tree(256 + 65 + 64)),
+    {Small, Tree6} = file(?ROOT, <<"k">>, <<>>, tree(3 * ?CELL - 1)),
     refused(enospc, {make, ?ROOT, <<"x">>, {link, Small}}, Tree6).
 
 make_device_node_is_eperm_test() ->
@@ -456,7 +461,7 @@ write_of_no_bytes_changes_nothing_test() ->
     ?assertEqual({{ok, 0, ?MAX_SIZE}, Tree}, step({write, Handle, ?MAX_SIZE, <<>>}, Tree)).
 
 write_past_the_cap_writes_nothing_test() ->
-    {File, Handle, Tree1} = create(?ROOT, <<"f">>, tree(256 + 65 + ?CHUNK)),
+    {File, Handle, Tree1} = create(?ROOT, <<"f">>, tree(2 * ?CELL + ?CHUNK)),
     Tree2 = write(Handle, 0, <<"x">>, Tree1),
     refused(enospc, {write, Handle, ?CHUNK - 1, <<"yz">>}, Tree2),
     ?assertEqual(1, attr(size, File, Tree2)).
@@ -500,7 +505,7 @@ readdir_refusals_test() ->
     {_File, Handle, Tree1} = create(?ROOT, <<"f">>, tree()),
     {DirHandle, Tree2} = open(?ROOT, {read, []}, Tree1),
     refused(enotdir, {readdir, Handle, 0, 10}, Tree2),
-    refused(ebadf, {readdir, {?ROOT, write, false}, 0, 10}, Tree2),
+    refused(ebadf, {readdir, 999999, 0, 10}, Tree2),
     refused(einval, {readdir, DirHandle, -1, 10}, Tree2),
     refused(einval, {readdir, DirHandle, 0, 0}, Tree2).
 
@@ -633,7 +638,7 @@ an_unlinked_open_file_lives_until_its_last_clunk_test() ->
     Tree4 = write(Handle, 0, <<"still here">>, Tree3),
     ?assertEqual(<<"still here">>, read(Handle, 0, 100, Tree4)),
     ?assertMatch(#{nlink := 0, size := 10}, attr(File, Tree4)),
-    ?assertEqual(256 + ?CHUNK, held(Tree4)),
+    ?assertEqual(?CELL + ?CHUNK, held(Tree4)),
     Tree5 = clunk(Handle, Tree4),
     ?assertEqual(held(Tree1), held(Tree5)),
     refused(enoent, {getattr, File}, Tree5),
@@ -672,14 +677,14 @@ rename_moves_the_name_test() ->
     {File, Tree1} = file(?ROOT, <<"a">>, <<"x">>, tree()),
     {ok, Tree2} = ok_step({rename, ?ROOT, <<"a">>, ?ROOT, <<"longer">>}, Tree1),
     ?assertEqual(File, walk(?ROOT, <<"longer">>, Tree2)),
-    ?assertEqual(held(Tree1) + 5, held(Tree2)).
+    ?assertEqual(held(Tree1), held(Tree2)).
 
 rename_over_a_file_frees_the_replaced_test() ->
     {_, Tree1} = file(?ROOT, <<"a">>, <<"new">>, tree()),
     {Old, Tree2} = file(?ROOT, <<"b">>, binary:copy(<<1>>, 5000), Tree1),
     {ok, Tree3} = ok_step({rename, ?ROOT, <<"a">>, ?ROOT, <<"b">>}, Tree2),
     refused(enoent, {getattr, Old}, Tree3),
-    ?assertEqual(256 + 65 + ?CHUNK, held(Tree3)).
+    ?assertEqual(2 * ?CELL + ?CHUNK, held(Tree3)).
 
 rename_over_an_open_file_keeps_its_bytes_test() ->
     {_, Tree1} = file(?ROOT, <<"a">>, <<"new">>, tree()),
@@ -736,9 +741,9 @@ rename_refusals_test() ->
     refused(enotempty, Rename(A, <<"g">>, ?ROOT, <<"a">>), Tree7),
     refused(eacces, Rename(?ROOT, <<"f">>, Shut, <<"f">>), Tree7),
     refused(eacces, Rename(?ROOT, <<"fixed">>, A, <<"fixed">>), Tree7),
-    %% A longer name costs more, and a full tree has no room for it.
-    {_, Full} = file(?ROOT, <<"f">>, <<>>, tree(256 + 65)),
-    refused(enospc, Rename(?ROOT, <<"f">>, ?ROOT, <<"longer">>), Full).
+    %% A name costs one cell whatever its length, so a full tree still renames.
+    {_, Full} = file(?ROOT, <<"f">>, <<>>, tree(2 * ?CELL)),
+    {ok, _} = ok_step(Rename(?ROOT, <<"f">>, ?ROOT, <<"longer">>), Full).
 
 %% ---------------------------------------------------------------------------
 %% Stored binaries
@@ -797,6 +802,52 @@ overlaid(File, At, Bytes) ->
       (binary_part(File, End, byte_size(File) - End))/binary>>.
 
 %% ---------------------------------------------------------------------------
+%% Handles: each the stamp of its open, answered once
+%% ---------------------------------------------------------------------------
+
+%% docs/design-file-requests.md, "A handle is answered once": a repeated clunk of
+%% one open ends no other open of the same node.
+handle_is_answered_once_test() ->
+    {File, Tree1} = file(?ROOT, <<"f">>, <<"data">>, tree()),
+    {First, Tree2} = open(File, {read, []}, Tree1),
+    {Second, Tree3} = open(File, {read, []}, Tree2),
+    ?assertNotEqual(First, Second),
+    {ok, Tree4} = ok_step({unlink, ?ROOT, <<"f">>, file}, Tree3),
+    Tree5 = clunk(First, Tree4),
+    ?assertEqual({ok, Tree5}, step({clunk, First}, Tree5)),
+    ?assertEqual(<<"data">>, read(Second, 0, 10, Tree5)),
+    ?assertMatch(#{nlink := 0}, attr(File, Tree5)),
+    Tree6 = clunk(Second, Tree5),
+    refused(enoent, {getattr, File}, Tree6),
+    ?assertEqual(0, held(Tree6)).
+
+%% A handle that names no open answers ebadf to a read, a write, a listing and a
+%% setattr, and a clunk of it changes nothing.
+a_clunked_handle_names_nothing_test() ->
+    {_File, Handle, Tree1} = create(?ROOT, <<"f">>, tree()),
+    Tree2 = clunk(Handle, Tree1),
+    refused(ebadf, {read, Handle, 0, 1}, Tree2),
+    refused(ebadf, {write, Handle, 0, <<"x">>}, Tree2),
+    refused(ebadf, {readdir, Handle, 0, 1}, Tree2),
+    refused(ebadf, {setattr, {open, Handle}, #{size => 0}}, Tree2),
+    ?assertEqual({ok, Tree2}, step({clunk, Handle}, Tree2)),
+    ?assertEqual({ok, Tree2}, step({clunk, 999999}, Tree2)).
+
+%% An open is not stored data: it costs nothing, and a hold neither.
+an_open_costs_nothing_test() ->
+    {File, Tree1} = file(?ROOT, <<"f">>, <<"x">>, tree()),
+    {_Handle, Tree2} = open(File, {read, []}, Tree1),
+    {{ok, _Hold}, Tree3} = ok_step({hold, File}, Tree2),
+    ?assertEqual(held(Tree1), held(Tree3)).
+
+%% A link's text of up to one cell is charged the cell; a longer one a page.
+a_link_text_takes_a_cell_or_a_page_test() ->
+    {_, Short} = symlink(?ROOT, <<"l">>, binary:copy(<<"t">>, ?CELL), tree()),
+    ?assertEqual(3 * ?CELL, held(Short)),
+    {_, Long} = symlink(?ROOT, <<"l">>, binary:copy(<<"t">>, ?CELL + 1), tree()),
+    ?assertEqual(2 * ?CELL + ?CHUNK, held(Long)).
+
+%% ---------------------------------------------------------------------------
 %% fsync, statfs, xattr and requests no callback builds
 %% ---------------------------------------------------------------------------
 
@@ -806,10 +857,10 @@ fsync_does_nothing_test() ->
 
 statfs_counts_blocks_and_nodes_test() ->
     {_, Tree} = file(?ROOT, <<"f">>, <<"x">>, tree(100 * ?CHUNK)),
-    Free = 100 * ?CHUNK - (256 + 65 + ?CHUNK),
+    Free = 100 * ?CHUNK - (2 * ?CELL + ?CHUNK),
     ?assertEqual({{ok, #{bsize => ?CHUNK, blocks => 100,
                          bfree => Free div ?CHUNK, bavail => Free div ?CHUNK,
-                         files => 2 + Free div 256, ffree => Free div 256,
+                         files => 2 + Free div ?CELL, ffree => Free div ?CELL,
                          namelen => 255}}, Tree},
                  step(statfs, Tree)).
 

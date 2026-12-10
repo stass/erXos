@@ -56,8 +56,8 @@ class ErxRamfsTest < Minitest::Test
               to: '            Tree1 = Tree,',
               caught_by: 'clunking_every_fid_frees_a_nameless_file_test'),
     Fault.new(name: 'an open with no access that holds nothing', file: "#{APP}/erx_ramfs_core.erl",
-              from: '{done, {ok, {Ino, none, false}}, opened(Ino, N, [], Stamp, Now, Tree)}',
-              to: '{done, {ok, {Ino, none, false}}, Tree}',
+              from: '{done, {ok, Stamp}, opened(Ino, N, none, [], Stamp, Now, Tree)}',
+              to: '{done, {ok, Stamp}, Tree}',
               caught_by: 'an_open_with_no_access_holds_an_unlinked_file_test'),
     # A callback that calls a process of its own, as a tree process would be called:
     # a monitored keeper asked for each step and its answer awaited.

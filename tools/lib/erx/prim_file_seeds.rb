@@ -45,11 +45,11 @@ module Erx
 
     TMP_SEEDS = [
       seed('tmp-setattr-node', 'tmp-seeded', ['tmp truncate 0444'],
-           [Plant[CORE, "        {Ino, Access, _} = Handle,\n        {ok, Ino, N, {open, Access}}\n",
-                  "        {Ino, _Access, _} = Handle,\n        {ok, Ino, N, node}\n"]]),
+           [Plant[CORE, "        {ok, Ino, N, {open, Access}}\n",
+                  "        _ = Access,\n        {ok, Ino, N, node}\n"]]),
       seed('tmp-clunk-keeps-charge', 'tmp-held', ['tmpx held after close'],
-           [Plant[CORE, "            {done, ok, charged(-freed_charge(Ino, N1, Tree), release(Ino, N1, Tree))};\n",
-                  "            {done, ok, release(Ino, N1, Tree)};\n"]]),
+           [Plant[CORE, "            {done, ok, charged(-freed_charge(Ino, N1, Tree1), release(Ino, N1, Tree1))};\n",
+                  "            {done, ok, release(Ino, N1, Tree1)};\n"]]),
       seed('tmp-inode-counter-in-state', 'tmp-seeded', ['tmpx inode above'],
            [Plant[RAMFS, "        {ok, Stamp} -> erx_ramfs_core:step(Request, Stamp, time_ns(), Tree);\n",
                   "        {ok, _} ->\n            Next = case get(counter) of undefined -> 1000000; C -> C + 1 end,\n" \

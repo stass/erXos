@@ -18,8 +18,12 @@ builds; it only ever frees, so it needs no comparison with the cap.
 
 Nodes are named by inode numbers, the stamps of their creation, so a number
 is never given to a second node and a request naming a node that is gone
-answers `enoent`. A node lives while a directory entry names it (`links`),
-an open holds it (`opens`) or a fid of the tree's one grant names it (the
+answers `enoent`. An open's handle is the stamp of the step that made it
+and names one open record, the node, the access and whether it appends, so
+a handle is answered once: its clunk removes the record, and a read or a
+write through it then answers `ebadf` and a second clunk changes nothing.
+A node lives while a directory entry names it (`links`),
+an open record holds it (`opens`) or a fid of the tree's one grant names it (the
 tree's set `walked`), as FreeBSD's tmpfs keeps a node while a vnode
 references it; the step that leaves a node with no links, no opens and no
 place in `walked` frees it and returns its charge. A walk adds the node it
@@ -43,10 +47,11 @@ anything else.
 
 -export_type([tree/0, ino/0, request/0, reply/0, handle/0, qid/0]).
 
-%% Charges (docs/design-tmp.md, "Charges"): what the cap bounds.
+%% Charges (docs/design-tmp.md, "Charges"): what the cap bounds. A node, a
+%% directory entry and a link text of up to ?CELL bytes are charged a cell;
+%% a chunk and a longer text a page; an open nothing.
 -define(CHUNK_BYTES, 4096).
--define(NODE_CHARGE, 256).
--define(ENTRY_CHARGE, 64).
+-define(CELL, 384).
 -define(ZERO_CHUNK, <<0:(?CHUNK_BYTES * 8)>>).
 
 %% Linux's limits: tmpfs's largest file, NAME_MAX, PATH_MAX less its NUL.
@@ -68,12 +73,13 @@ anything else.
 -type name() :: binary().
 -type kind() :: file | directory | symlink.
 -type access() :: read | write | read_write.
-%% A hold's handle names its node with no access (hold/2 of erx_fs): it counts in
-%% the node's opens, serves no read, write or readdir, and its clunk lets it go.
--type hold_handle() :: {ino(), none, false}.
 -type option() :: trunc | append | excl | directory.
 -type open_flags() :: {access(), [option()]}.
--type handle() :: {ino(), access(), Append :: boolean()} | hold_handle().
+%% The stamp of the step that made the open, which names its record.
+-type handle() :: pos_integer().
+%% An open's record: its node, its access, none for a hold (hold/2 of erx_fs),
+%% which serves no read, write or readdir, and whether it appends.
+-type open() :: {ino(), access() | none, Append :: boolean()}.
 -type qid() :: {kind(), Version :: pos_integer(), ino()}.
 -type what() :: {file, Mode :: non_neg_integer(), open_flags()}
               | {directory, Mode :: non_neg_integer()}
@@ -134,6 +140,8 @@ anything else.
     root :: ino(),
     %% The nodes the grant's fids name, the one record of the holds.
     walked :: sets:set(ino()),
+    %% The open records, each under its handle.
+    handles :: #{handle() => open()},
     held :: non_neg_integer(),
     cap :: non_neg_integer()
 }).
@@ -158,7 +166,7 @@ new(Cap, Stamp, Now)
                  mode = ?ROOT_MODE, links = 2, opens = 0, size = 0,
                  atime = Now, mtime = Now, ctime = Now, version = Stamp},
     #tree{nodes = #{Stamp => Root}, root = Stamp, walked = sets:new([{version, 2}]),
-          held = 0, cap = Cap}.
+          handles = #{}, held = 0, cap = Cap}.
 
 -doc """
 One request decided whole. `Stamp` is a fresh value of the domain's file
@@ -196,7 +204,9 @@ Recomputes the tree's invariants from its nodes (docs/design-tmp.md, T2-T4)
 and answers `ok` or every violation found: `held` against the charges of
 what the tree holds and the cap; each node's shape, chunks inside its size
 and zero past it, names and texts valid and holding no larger binary; each
-`links` against the entries naming it; every nameless node open or walked,
+`links` against the entries naming it; each `opens` against the open
+records naming it, and every record's node in the tree; every nameless
+node open or walked,
 every nameless directory empty; every named directory's parents reaching
 the root; every walked node in the tree. It grows
 with the tree, so it runs in tests only.
@@ -204,7 +214,8 @@ with the tree, so it runs in tests only.
 -spec check(tree()) -> ok | {error, [term()]}.
 check(#tree{} = Tree) ->
     Checks = [fun check_root/1, fun check_held/1, fun check_shapes/1,
-              fun check_links/1, fun check_parents/1, fun check_walked/1],
+              fun check_links/1, fun check_parents/1, fun check_walked/1,
+              fun check_opens/1],
     case lists:flatmap(fun(Check) -> Check(Tree) end, Checks) of
         [] -> ok;
         Problems -> {error, Problems}
@@ -289,8 +300,8 @@ open(Ino, Flags, Stamp, Now, Tree) ->
         {ok, N} ?= node(Ino, Tree),
         ok ?= not_a_removed_directory(N),
         ok ?= openable(N, Access, Options),
-        {done, {ok, handle(Ino, Access, Options)},
-         opened(Ino, N, Options, Stamp, Now, Tree)}
+        ok ?= unused_handle(Stamp, Tree),
+        {done, {ok, Stamp}, opened(Ino, N, Access, Options, Stamp, Now, Tree)}
     end.
 
 %% A hold of a node, for an open with no access: no permission check and none of
@@ -298,7 +309,8 @@ open(Ino, Flags, Stamp, Now, Tree) ->
 open_hold(Ino, Stamp, Now, Tree) ->
     maybe
         {ok, N} ?= node(Ino, Tree),
-        {done, {ok, {Ino, none, false}}, opened(Ino, N, [], Stamp, Now, Tree)}
+        ok ?= unused_handle(Stamp, Tree),
+        {done, {ok, Stamp}, opened(Ino, N, none, [], Stamp, Now, Tree)}
     end.
 
 %% A device node is refused before anything is looked up: the tree keeps
@@ -328,9 +340,9 @@ make_existing(Ino, {file, _Mode, {Access, Options}}, Stamp, Now, Tree) ->
         {false, file} ->
             maybe
                 ok ?= openable(N, Access, Options),
-                Tree1 = opened(Ino, N, Options, Stamp, Now, Tree),
-                {done, {ok, Ino, qid(Ino, Tree1), handle(Ino, Access, Options)},
-                 Tree1}
+                ok ?= unused_handle(Stamp, Tree),
+                Tree1 = opened(Ino, N, Access, Options, Stamp, Now, Tree),
+                {done, {ok, Ino, qid(Ino, Tree1), Stamp}, Tree1}
             end
     end;
 make_existing(_Ino, _What, _Stamp, _Now, _Tree) ->
@@ -344,12 +356,18 @@ make_new(Dir, D, Name, What, Stamp, Now, Tree) ->
         ok ?= unused_stamp(What, Stamp, Tree),
         Charge = entry_charge(Name) + node_charge_of(What),
         ok ?= fits(Charge, Tree),
-        {done, made_reply(What, Name, Stamp, Tree),
-         charged(Charge, created(Dir, Name, What, Stamp, Now, Tree))}
+        Tree1 = charged(Charge, created(Dir, Name, What, Stamp, Now, Tree)),
+        {done, made_reply(What, Name, Stamp, Tree), made_open(What, Stamp, Now, Tree1)}
     end.
 
-made_reply({file, _Mode, {Access, Options}}, _Name, Stamp, _Tree) ->
-    {ok, Stamp, {file, Stamp, Stamp}, handle(Stamp, Access, Options)};
+%% A new file is opened in the step that makes it, under the step's stamp.
+made_open({file, _Mode, {Access, Options}}, Stamp, Now, Tree) ->
+    opened(Stamp, fetch(Stamp, Tree), Access, Options, Stamp, Now, Tree);
+made_open(_What, _Stamp, _Now, Tree) ->
+    Tree.
+
+made_reply({file, _Mode, _Flags}, _Name, Stamp, _Tree) ->
+    {ok, Stamp, {file, Stamp, Stamp}, Stamp};
 made_reply({directory, _Mode}, _Name, Stamp, _Tree) ->
     {ok, Stamp, {directory, Stamp, Stamp}};
 made_reply({symlink, _Text}, _Name, Stamp, _Tree) ->
@@ -360,7 +378,7 @@ made_reply({link, Ino}, _Name, _Stamp, Tree) ->
 
 read(Handle, Offset, Count, Tree) ->
     maybe
-        {ok, _Ino, N, _Append} ?= opened_for(Handle, read, Tree),
+        {ok, _Ino, N, _Access, _Append} ?= opened_for(Handle, read, Tree),
         ok ?= is_file(N),
         ok ?= non_negative([Offset, Count]),
         End = min(Offset + min(Count, ?MAX_READ), N#node.size),
@@ -372,7 +390,7 @@ read(Handle, Offset, Count, Tree) ->
 %% changes nothing.
 write(Handle, Offset, Data, Stamp, Now, Tree) ->
     maybe
-        {ok, Ino, N, Append} ?= opened_for(Handle, write, Tree),
+        {ok, Ino, N, _Access, Append} ?= opened_for(Handle, write, Tree),
         ok ?= is_file(N),
         ok ?= non_negative([Offset]),
         true ?= is_binary(Data) orelse {error, einval},
@@ -407,7 +425,7 @@ written(Ino, #node{data = {file, Chunks}} = N, At, Data, Stamp, Now, Tree) ->
 
 readdir(Handle, Offset, Max, Tree) ->
     maybe
-        {ok, _Ino, N, _Append} ?= opened_for(Handle, read, Tree),
+        {ok, _Ino, N, _Access, _Append} ?= opened_for(Handle, read, Tree),
         {directory, _Parent, Entries, Order, _Next} ?=
             case N#node.data of
                 {directory, _, _, _, _} = Data -> Data;
@@ -533,23 +551,23 @@ renamed(#{dir := Dir, name := Name, ino := Ino, moved := Moved,
              fun(T) -> update(NewDir, fun(P) -> changed(P, Stamp, Now) end, T) end],
     lists:foldl(fun(Step, T) -> Step(T) end, Tree, Steps).
 
-%% The handle came from open, hold or make, and erx_fs clunks each exactly once;
-%% a clunk of a node already gone, or not open, changes nothing.
-clunk({Ino, _Access, _Append}, #tree{nodes = Nodes} = Tree) ->
-    case Nodes of
-        #{Ino := #node{opens = Opens} = N} when Opens > 0 ->
-            N1 = N#node{opens = Opens - 1},
-            {done, ok, charged(-freed_charge(Ino, N1, Tree), release(Ino, N1, Tree))};
-        #{} ->
+%% A handle names one open record, so a repeated clunk finds none and changes
+%% nothing, and no clunk ends another open of the same node.
+clunk(Handle, #tree{handles = Handles} = Tree) ->
+    case maps:take(Handle, Handles) of
+        {{Ino, _Access, _Append}, Handles1} ->
+            N = fetch(Ino, Tree),
+            N1 = N#node{opens = N#node.opens - 1},
+            Tree1 = Tree#tree{handles = Handles1},
+            {done, ok, charged(-freed_charge(Ino, N1, Tree1), release(Ino, N1, Tree1))};
+        error ->
             {done, ok, Tree}
-    end;
-clunk(_Handle, Tree) ->
-    {done, ok, Tree}.
+    end.
 
 %% files - ffree is the nodes in use, as df -i shows.
 statfs(#tree{nodes = Nodes, held = Held, cap = Cap}) ->
     Free = max(0, Cap - Held),
-    FreeNodes = Free div ?NODE_CHARGE,
+    FreeNodes = Free div ?CELL,
     #{bsize => ?CHUNK_BYTES, blocks => Cap div ?CHUNK_BYTES,
       bfree => Free div ?CHUNK_BYTES, bavail => Free div ?CHUNK_BYTES,
       files => map_size(Nodes) + FreeNodes, ffree => FreeNodes,
@@ -637,22 +655,26 @@ openable(#node{data = {file, _}, mode = Mode}, Access, Options) ->
         false -> erx_fs:open_permitted(Mode, Access, lists:member(trunc, Options))
     end.
 
-handle(Ino, Access, Options) ->
-    {Ino, Access, lists:member(append, Options)}.
-
-%% A handle's node, if the handle was opened for Need.
-opened_for({Ino, Access, Append}, Need, Tree) when is_boolean(Append) ->
-    case allows(Access, Need) of
-        true ->
-            case node(Ino, Tree) of
-                {ok, N} -> {ok, Ino, N, Append};
-                {error, enoent} -> {error, ebadf}
+%% The open record Handle names, if it was opened for Need; a record keeps its
+%% node in the tree.
+opened_for(Handle, Need, #tree{handles = Handles} = Tree) ->
+    case Handles of
+        #{Handle := {Ino, Access, Append}} ->
+            case allows(Access, Need) of
+                true -> {ok, Ino, fetch(Ino, Tree), Access, Append};
+                false -> {error, ebadf}
             end;
-        false ->
+        #{} ->
             {error, ebadf}
-    end;
-opened_for(_Handle, _Need, _Tree) ->
-    {error, ebadf}.
+    end.
+
+%% The counter never repeats a stamp; a handle it would repeat is refused
+%% rather than let it overwrite another open's record.
+unused_handle(Stamp, #tree{handles = Handles}) ->
+    case is_map_key(Stamp, Handles) of
+        true -> {error, eio};
+        false -> ok
+    end.
 
 allows(read_write, _Need) -> true;
 allows(read, read) -> true;
@@ -673,8 +695,7 @@ non_negative(Values) ->
 
 setattr_target({open, Handle}, Tree) ->
     maybe
-        {ok, Ino, N, _Append} ?= opened_for(Handle, any, Tree),
-        {Ino, Access, _} = Handle,
+        {ok, Ino, N, Access, _Append} ?= opened_for(Handle, any, Tree),
         {ok, Ino, N, {open, Access}}
     end;
 setattr_target({node, Ino}, Tree) ->
@@ -748,9 +769,10 @@ linkable(_What, _Tree) ->
 %% let it overwrite a node.
 unused_stamp({link, _Ino}, _Stamp, _Tree) ->
     ok;
-unused_stamp(_What, Stamp, #tree{nodes = Nodes}) ->
+unused_stamp(What, Stamp, #tree{nodes = Nodes} = Tree) ->
     case is_map_key(Stamp, Nodes) of
         true -> {error, eio};
+        false when element(1, What) =:= file -> unused_handle(Stamp, Tree);
         false -> ok
     end.
 
@@ -870,20 +892,25 @@ fits(Charge, #tree{held = Held, cap = Cap}) ->
 charged(Charge, #tree{held = Held} = Tree) ->
     Tree#tree{held = Held + Charge}.
 
-entry_charge(Name) ->
-    ?ENTRY_CHARGE + byte_size(Name).
+%% A name takes one cell, whatever its length.
+entry_charge(_Name) ->
+    ?CELL.
+
+%% A link's text takes a cell when it fits one, and a page when it does not.
+text_charge(Text) when byte_size(Text) =< ?CELL -> ?CELL;
+text_charge(_Text) -> ?CHUNK_BYTES.
 
 %% A node's own charge: the node, its chunks and its link text.
 node_charge(#node{data = {file, Chunks}}) ->
-    ?NODE_CHARGE + map_size(Chunks) * ?CHUNK_BYTES;
+    ?CELL + map_size(Chunks) * ?CHUNK_BYTES;
 node_charge(#node{data = {symlink, Text}}) ->
-    ?NODE_CHARGE + byte_size(Text);
+    ?CELL + text_charge(Text);
 node_charge(#node{}) ->
-    ?NODE_CHARGE.
+    ?CELL.
 
-node_charge_of({file, _Mode, _Flags}) -> ?NODE_CHARGE;
-node_charge_of({directory, _Mode}) -> ?NODE_CHARGE;
-node_charge_of({symlink, Text}) -> ?NODE_CHARGE + byte_size(Text);
+node_charge_of({file, _Mode, _Flags}) -> ?CELL;
+node_charge_of({directory, _Mode}) -> ?CELL;
+node_charge_of({symlink, Text}) -> ?CELL + text_charge(Text);
 node_charge_of({link, _Ino}) -> 0.
 
 %% The charge a node returns when it is freed: all of it once it has no
@@ -916,14 +943,17 @@ replaced_charge(Target, NewName, Tree) ->
 %% Building: runs only after the step's checks and charge passed
 %% ---------------------------------------------------------------------------
 
-opened(Ino, N, Options, Stamp, Now, Tree) ->
+%% An open's record under the step's stamp, which holds the node, and the
+%% truncation it asks for.
+opened(Ino, N, Access, Options, Stamp, Now, #tree{handles = Handles} = Tree) ->
     N1 = N#node{opens = N#node.opens + 1},
+    Tree1 = Tree#tree{handles = Handles#{Stamp => {Ino, Access, lists:member(append, Options)}}},
     case lists:member(trunc, Options) andalso kind(N1) =:= file of
         true ->
             {N2, Charge} = resize(N1, 0, Stamp, Now),
-            charged(Charge, put_node(Ino, N2, Tree));
+            charged(Charge, put_node(Ino, N2, Tree1));
         false ->
-            put_node(Ino, N1, Tree)
+            put_node(Ino, N1, Tree1)
     end.
 
 %% The node the new name names, then the name in Dir; a new directory's
@@ -950,7 +980,7 @@ created(Dir, Name, What, Stamp, Now, Tree) ->
 fresh(What, Dir, Stamp, Now) ->
     {Data, Mode, Size, Links, Opens} =
         case What of
-            {file, M, _Flags} -> {{file, #{}}, M, 0, 1, 1};
+            {file, M, _Flags} -> {{file, #{}}, M, 0, 1, 0};
             {directory, M} ->
                 {{directory, Dir, #{}, gb_trees:empty(), 1}, M, 0, 2, 0};
             {symlink, Text} ->
@@ -1276,6 +1306,14 @@ links(Ino, #node{data = {directory, Parent, Entries, _, _}, links = Links,
 links(Ino, #node{links = Links, opens = Opens}, Names, _Root, _Nodes, Walked) ->
     [{links, Ino, Links, length(Names)} || Links =/= length(Names)]
         ++ [{unreferenced, Ino} || Links =:= 0, Opens =:= 0, not sets:is_element(Ino, Walked)].
+
+%% Each node's opens against the open records naming it, and every record's
+%% node in the tree.
+check_opens(#tree{nodes = Nodes, handles = Handles}) ->
+    Named = maps:groups_from_list(fun({Ino, _Access, _Append}) -> Ino end, maps:values(Handles)),
+    [{open_gone, Handle, Ino} || Handle := {Ino, _, _} <- Handles, not is_map_key(Ino, Nodes)]
+        ++ [{opens, Ino, Opens, length(maps:get(Ino, Named, []))}
+            || Ino := #node{opens = Opens} <- Nodes, Opens =/= length(maps:get(Ino, Named, []))].
 
 %% Every node a fid names is in the tree.
 check_walked(#tree{nodes = Nodes, walked = Walked}) ->

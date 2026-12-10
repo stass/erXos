@@ -72,23 +72,19 @@ item(id: :prog_setattr_empty_root_eio, title: "programs, chmod, truncate and uti
   tag(name: :bug).
 }
 
-item(id: :tmp_tree_cell_pages_kept, title: "/tmp's tree in C and its oracle: one cell size charged at its size, open records, the keep", severity: :medium) {
+item(id: :tmp_tree_cell_pages_kept, title: "/tmp's tree in the core: the keep drained by the core's step, walk marks cleared by erx_ramfs", severity: :medium) {
   body(text: """
-    The design settles what F1 left open (design-tmp.md, "The tree's memory" and "Stamps and
-    time"; design-file-requests.md, "The file core" and "Trees"), and `liberx/erx_tmp_tree.c`
-    and `erx_ramfs_core` follow it in F2, before the core relies on the tree. Every node,
-    directory entry and short link text takes one 384-byte cell and is charged 384, a longer
-    text a page charged 4,096, and chunk and open records 64-byte index cells charged nothing,
-    in place of seven size classes under charges of 256, 64 plus the name's length and the
-    text's length, with which a probe held 9.5 times the cap; cell pages stay with the tree,
-    which the one cell size bounds to about 2.1 times the cap. A handle is the stamp of the step
-    that made the open and names one open record, where the tree takes `{ino, access, append}`
-    and lowers a count. The reserve's keep is 18 pages, a constant of the tree, not a parameter
-    of `erx_tmp_tree_new`, and the core's step takes the pages past it after each step. The
-    walked mark is `erx_ramfs`'s alone: the core's own steps look names up and mark nothing,
-    and `erx_ramfs` clears every mark when it starts. Tests: design-file-requests.md's rows
-    "A handle is answered once", "A walk's hold has one holder", "The reserve keeps its keep"
-    and "The tree's memory per cap".
+    `liberx/erx_tmp_tree.c` and `erx_ramfs_core` follow the design of design-tmp.md, "The tree's
+    memory" and "Stamps and time", and design-file-requests.md, "Trees": one 384-byte cell for
+    every node, entry and short link text, each charged as it is taken; pages for chunks and
+    longer texts; index cells for chunk and open records; handles that are the stamps of their
+    opens; the reserve's keep of 18 pages, a constant of the tree. The rows "A handle is
+    answered once" and "The tree's memory per cap" hold them (test/host/erx_tmp_tree_test.rb,
+    test/erlang/erx_ramfs_core_tests.erl). What waits for the tree's wiring into the file core
+    (design-file-requests.md, "The file core"): the core's step takes the pages past the keep
+    after each step and lists them for its caller, `erx_ramfs` over the core clears every walked
+    mark when it starts, and the core's own records look names up without marking them; with
+    the rows "A walk's hold has one holder" and "The reserve keeps its keep".
     """).
   see(target: "docs/design-tmp.md#the-trees-memory").
   see(target: "docs/design-file-requests.md#trees").

@@ -6,11 +6,11 @@
 /*
  * /tmp's tree (liberx/erx_tmp_tree.c) over hostile requests: names, link
  * texts, modes, offsets, counts, handles and inode numbers as a domain's
- * records would carry them.  The input's first byte picks the cap, the
- * second the reserve's keep; then each request is an operation byte and
- * the bytes its fields take, read through one cursor that answers 0 once
- * the input runs out.  Nodes and handles are named by an index into those
- * earlier replies gave, or are made up.
+ * records would carry them.  The input's first byte picks the cap; then
+ * each request is an operation byte and the bytes its fields take, read
+ * through one cursor that answers 0 once the input runs out.  Nodes and
+ * handles are named by an index into those earlier replies gave, or are
+ * made up: a handle from a node's inode number or 0, which names no open.
  *
  * The reserve is filled only when a step answers short, with the pages it
  * lacks, so a step that takes a page it did not ask for finds none.
@@ -94,8 +94,7 @@ handle(struct cursor *c)
 
 	if (b < nhandles)
 		return handles[b];
-	return (erx_tmp_handle_t){ .ino = inos[b % ninos],
-	    .access = (enum erx_tmp_access)(b & 3), .append = (b & 4) != 0 };
+	return (erx_tmp_handle_t){ b == 255 ? 0 : inos[b % ninos] };
 }
 
 static erx_tmp_request_t
@@ -208,7 +207,7 @@ LLVMFuzzerTestOneInput(const uint8_t *input, size_t size)
 	memset(long_text, 't', sizeof(long_text));
 	if ((tree_page = aligned_alloc(ERX_TMP_PAGE, ERX_TMP_PAGE)) == NULL)
 		return 0;
-	t = erx_tmp_tree_new(tree_page, PICK(&c, caps), next(&c) % 4, 1, 1);
+	t = erx_tmp_tree_new(tree_page, PICK(&c, caps), 1, 1);
 	inos[0] = 1;
 	ninos = 1;
 	nhandles = 0;

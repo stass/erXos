@@ -354,8 +354,11 @@ That is at most about 2.1 times the cap and 64 bytes for each open,
 reached only by a tree filled to its cap with names, emptied, and filled
 again with data; a tree that holds one kind of thing holds about 1.07
 times its charges. The domain's `memory` leaves room for it as it does
-for the cap. Each kind's fit in its cell is a static assertion of the
-tree's C, and the counting test "the tree's memory per cap" holds the
+for the cap. The core's tree takes each charge as it takes the cell or
+page and returns it as it frees them, so `held` is the memory of its
+charged cells and pages by construction, and no step can charge a thing
+less than it takes. Each kind's fit in its cell is a static assertion of
+the tree's C, and the counting test "the tree's memory per cap" holds the
 bound ([design-file-requests.md](design-file-requests.md#tests)).
 
 Two simpler-looking layouts take more. Cells sized to each kind and each

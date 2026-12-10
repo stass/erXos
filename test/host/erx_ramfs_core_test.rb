@@ -60,7 +60,11 @@ class ErxRamfsCoreTest < Minitest::Test
     Seed.new(fault: 'an open of a directory with no name left',
              anchor: "not_a_removed_directory(#node{data = {directory, none, _, _, _}}) ->\n    {error, enoent};",
              replacement: "not_a_removed_directory(#node{data = {directory, nothing, _, _, _}}) ->\n    {error, enoent};",
-             catching_case: 'a_file_with_no_name_opens_and_a_directory_does_not_test')
+             catching_case: 'a_file_with_no_name_opens_and_a_directory_does_not_test'),
+    Seed.new(fault: "an open's record kept under its node's inode number, not its handle",
+             anchor: 'Tree1 = Tree#tree{handles = Handles#{Stamp => ',
+             replacement: 'Tree1 = Tree#tree{handles = Handles#{Ino => ',
+             catching_case: 'handle_is_answered_once_test')
   ].freeze
 
   def test_core_cases_pass_under_eunit

@@ -742,7 +742,8 @@ deep_fids_serve_at_their_bounds_test_() ->
              Grant = tmp_grant(32 * 1024 * 1024),
              Monitor = monitor(process, pid(Grant)),
              {Depth, _Bottom} = chain(Grant, hold(Grant, []), infinity),
-             ?assert(Depth > 50000),
+             %% A directory's node and name take a cell of 384 bytes each.
+             ?assert(Depth > 32 * 1024 * 1024 div (2 * 384) - 100),
              Before = live_words(pid(Grant)),
              Opens = deep_pool(Grant, 400),
              ?assertEqual(erx_fs_owner:opens_max(), length(Opens) + 2),

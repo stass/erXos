@@ -17,9 +17,11 @@ require_relative '../../tools/lib/erx/sanitizer_environment'
 # and test/fixtures/tmp_tree_driver.c, under the address and undefined sanitizers, replays them
 # through the C tree, meeting each short answer with pages, which must give the same replies
 # and the same trees. The driver's counting mode runs the rows of "Counting tests" that concern
-# the tree. Seeded faults: an append that writes at the handle's offset, a cap that is not
-# checked and a rename that skips the ancestor check must each make the trees differ, and a
-# write that takes pages the reserve lacks must make the fuzz target fail.
+# the tree, and its "handles" mode the row "A handle is answered once". Seeded faults: an append
+# that writes at the handle's offset, a cap that is not checked and a rename that skips the
+# ancestor check must each make the trees differ; a write that takes pages the reserve lacks must
+# make the fuzz target fail; an open's handle made of its node's inode number must end the other
+# open; and a freed cell that is never taken again must pass the memory bound.
 class ErxTmpTreeTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
@@ -27,22 +29,36 @@ class ErxTmpTreeTest < Minitest::Test
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g',
            '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'].freeze
   CASES = 400
-  # The most memory the tree takes per byte charged, at its worst (the counting row).
-  MEMORY_PER_CHARGE = 4
+  # docs/design-tmp.md, "The tree's memory": the cell a node, an entry or a short link text
+  # takes and is charged, ten to a page, and the index cells of chunks and opens, 63 to a page.
+  CELL = 384
+  CELLS_PER_PAGE = 10
+  INDEX_CELLS_PER_PAGE = 63
 
   # A seeded fault, the edit that plants it, and how it must be caught.
   MUTANTS = {
     'an append that writes at the offset' =>
-      ['at = q->u.write.handle.append ? (uint64_t)n->size : (uint64_t)q->u.write.offset;',
+      ['at = o->append ? (uint64_t)n->size : (uint64_t)q->u.write.offset;',
        'at = (uint64_t)q->u.write.offset;', :differential],
     'the cap not checked on a make' =>
-      ["\tif (!fits(t, cost, 0))\n\t\treturn ENOSPC;\n", '', :differential],
+      ["\t\treturn error;\n\tif (!fits(t, demand_charge(&need)))\n\t\treturn ENOSPC;\n", "\t\treturn error;\n", :differential],
     'a rename that skips the ancestor check' =>
       ['if (moved->kind == ERX_TMP_DIRECTORY && ancestor(t, moved, nd))', 'if (false)', :differential],
     'a write that takes pages the reserve lacks' =>
       ["\tif (!covered(t, &need, lack))\n\t\treturn SHORT;\n\tfor (done = 0;",
-       "\tif (!covered(t, &need, lack) && false)\n\t\treturn SHORT;\n\tfor (done = 0;", :fuzz]
+       "\tif (!covered(t, &need, lack) && false)\n\t\treturn SHORT;\n\tfor (done = 0;", :fuzz],
+    "an open's handle made of its node's inode number" =>
+      ['o->handle = stamp;', 'o->handle = n->ino;', :handles],
+    'a freed cell never taken again' =>
+      ["\tpage_push(&c->free, cell);\n\tc->nfree++;\n", "\t(void)c;\n\t(void)cell;\n", :memory]
   }.freeze
+
+  # What the "handles" mode prints when each handle names its own open.
+  HANDLES_ANSWERED_ONCE = <<~TEXT
+    the second open reads: error 0 count 4
+    before its clunk the node: error 0
+    after its clunk the node: error 2 held 0
+  TEXT
 
   def test_c_tree_answers_as_erx_ramfs_core
     Dir.mktmpdir('erx-tmp-tree-') do |work|
@@ -56,8 +72,8 @@ class ErxTmpTreeTest < Minitest::Test
   # a write copy the bytes once each, the core's one copy of the row's two; every other row
   # is one step with no copy and no short answer; a write into a new page with the reserve
   # empty is answered short once and then fetches one page; an unlink of a closed 64 KiB file
-  # with the reserve full returns its 16 pages. And the cap bounds memory: the worst names and link
-  # texts take at most MEMORY_PER_CHARGE times their charge.
+  # with the reserve full returns its 16 pages. And "The tree's memory per cap": the most pages
+  # the tree holds in use are within the bound of "The tree's memory".
   def test_counting_rows
     Dir.mktmpdir('erx-tmp-tree-') do |work|
       output, errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '60',
@@ -73,13 +89,13 @@ class ErxTmpTreeTest < Minitest::Test
       expect.call('unlink of an empty file', steps: 1, copies: 0)
       expect.call('a 4 KiB write into a new page, the reserve empty', steps: 2, shorts: 1, copies: 1, fetched: 1)
       expect.call('an unlink of a closed 64 KiB file, the reserve full', steps: 1, copies: 0, returned: 16)
-      memory = rows.select { |name, _| name.start_with?('memory per charge') }
-      assert_equal 2, memory.size
-      memory.each do |name, counted|
-        pages, held = counted.scan(/\d+/).map(&:to_i)
-        assert_operator pages * 4096, :<=, MEMORY_PER_CHARGE * held, "#{name}: too much memory for its charges"
-      end
+      assert_within_memory_bound rows.fetch('memory per cap')
     end
+  end
+
+  # docs/design-file-requests.md, "A handle is answered once".
+  def test_a_handle_is_answered_once
+    Dir.mktmpdir('erx-tmp-tree-') { |work| assert_equal HANDLES_ANSWERED_ONCE, handles_output(work, TREE) }
   end
 
   def test_fuzz_seeds_pass
@@ -102,6 +118,8 @@ class ErxTmpTreeTest < Minitest::Test
         caught = case catcher
                  when :differential then !differ(driver(work, mutant), cases, expected).nil?
                  when :fuzz then !run_fuzz(work, mutant, fuzz_target.seeds.keys).last.success?
+                 when :memory then memory_bound_exceeded?(work, mutant)
+                 when :handles then handles_output(work, mutant) != HANDLES_ANSWERED_ONCE
                  end
         assert caught, "seeded fault not caught: #{name}"
       end
@@ -111,6 +129,37 @@ class ErxTmpTreeTest < Minitest::Test
   private
 
   def sanitizer_env = Erx::SanitizerEnvironment.call(compiler: COMPILER)
+
+  # The memory row's count against the bound: the cell pages the cap's charges can fill, and
+  # one; the chunk and text pages the cap can pay for; one index cell per chunk and per open.
+  def assert_within_memory_bound(counted)
+    cap, pages, opens = counted.scan(/\d+/).map(&:to_i)
+    assert_operator pages, :<=, memory_bound(cap, opens), "the tree's memory per cap: #{pages} pages under a cap of #{cap}"
+  end
+
+  def memory_bound(cap, opens)
+    cap.fdiv(CELL * CELLS_PER_PAGE).ceil + 1 + cap / 4096 + (cap / 4096 + opens).fdiv(INDEX_CELLS_PER_PAGE).ceil
+  end
+
+  # What the driver's "handles" mode over tree prints, or its errors when it fails.
+  def handles_output(work, tree)
+    output, errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '60',
+                                            driver(work, tree), 'handles', stdin_data: '')
+    status.success? ? output : errors
+  end
+
+  # Whether a tree's memory passes the bound: the counting rows' driver over tree.
+  # Whether tree's memory row printed and its pages passed the bound; a driver that fails
+  # before the row judges nothing, so it counts as not caught.
+  def memory_bound_exceeded?(work, tree)
+    output, _errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '120',
+                                             driver(work, tree), 'counts', stdin_data: '')
+    row = output.lines.find { |line| line.start_with?('memory per cap') }
+    return false unless status.success? && row
+
+    cap, pages, opens = row.scan(/\d+/).map(&:to_i)
+    pages > memory_bound(cap, opens)
+  end
 
   def fuzz_target = Erx::PackFuzz.targets.find { |target| target.kind == 'tmp_tree' }
 

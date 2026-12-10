@@ -9,17 +9,21 @@
  * With no argument it reads test/erlang/erx_tmp_tree_diff.erl's cases on
  * standard input, steps each request through liberx/erx_tmp_tree.c and
  * prints the replies and each case's final tree in the form that module
- * prints erx_ramfs_core's.  The reserve starts empty and keeps two pages:
- * a short answer is met by handing over the pages it lacks and stepping
- * again, and must have left the tree as it was.  erx_tmp_tree_check runs
- * after every step.
+ * prints erx_ramfs_core's.  The reserve starts empty and keeps no page,
+ * not ERX_TMP_KEEP, so every page a step takes must be one its demand
+ * asked for, and steps run short often: a short answer is met by
+ * handing over the pages it lacks and stepping again, and must have left
+ * the tree as it was.  erx_tmp_tree_check runs after every step.
  *
  * With "counts" it runs the counting rows of docs/design-file-requests.md,
- * "Counting tests", that concern the tree, and prints what each counted.
+ * "Counting tests", that concern the tree, and the memory per cap, and
+ * prints what each counted.  With "handles" it runs the row "A handle is
+ * answered once" and prints what the second open saw.
  *
  * Through the tree's private header, liberx/erx_tmp_tree_impl.h, it reads
- * the tree's records for the dump, and "counts" lowers the tree's keep to
- * empty its reserve; nothing else here reaches past include/erx/tmp_tree.h.
+ * the tree's records for the dump, lowers the tree's keep and counts the
+ * pages the reserve holds; nothing else here reaches past
+ * include/erx/tmp_tree.h.
  */
 
 #include <errno.h>
@@ -118,6 +122,7 @@ dump(FILE *out, const erx_tmp_tree_t *t)
 	const struct node *n;
 	const struct entry *e;
 	const struct chunk *c;
+	const struct open *o;
 
 	fprintf(out, "tree %llu %llu %llu %llu\n", (unsigned long long)t->held,
 	    (unsigned long long)t->cap, (unsigned long long)t->root.ino,
@@ -155,6 +160,11 @@ dump(FILE *out, const erx_tmp_tree_t *t)
 			fputc('\n', out);
 			break;
 		}
+	}
+	for (a = avl_first(t->handles); a != NULL; a = avl_next(a)) {
+		o = CONTAINER(a, struct open, link);
+		fprintf(out, "open %llu %llu %u %d\n", (unsigned long long)o->handle,
+		    (unsigned long long)o->node->ino, o->access, o->append);
 	}
 }
 
@@ -205,8 +215,7 @@ bytes(struct line *l, int i)
 static erx_tmp_handle_t
 handle(const struct line *l, int i)
 {
-	return (erx_tmp_handle_t){ .ino = (uint64_t)num(l, i),
-	    .access = (enum erx_tmp_access)num(l, i + 1), .append = num(l, i + 2) != 0 };
+	return (erx_tmp_handle_t){ .stamp = (uint64_t)num(l, i) };
 }
 
 static erx_tmp_changes_t
@@ -263,22 +272,22 @@ request(struct line *l)
 	} else if (strcmp(op, "read") == 0) {
 		q.op = ERX_TMP_READ_OP;
 		q.u.read.handle = handle(l, 1);
-		q.u.read.offset = num(l, 4);
-		q.u.read.count = num(l, 5);
+		q.u.read.offset = num(l, 2);
+		q.u.read.count = num(l, 3);
 		q.u.read.out = read_out;
 	} else if (strcmp(op, "write") == 0) {
 		q.op = ERX_TMP_WRITE_OP;
 		q.u.write.handle = handle(l, 1);
-		q.u.write.offset = num(l, 4);
-		if ((uint64_t)num(l, 6) > sizeof(data))
+		q.u.write.offset = num(l, 2);
+		if ((uint64_t)num(l, 4) > sizeof(data))
 			die("a write is too long");
-		fill((uint64_t)num(l, 5), (size_t)num(l, 6));
-		q.u.write.data = (erx_tmp_bytes_t){ data, (size_t)num(l, 6) };
+		fill((uint64_t)num(l, 3), (size_t)num(l, 4));
+		q.u.write.data = (erx_tmp_bytes_t){ data, (size_t)num(l, 4) };
 	} else if (strcmp(op, "readdir") == 0) {
 		q.op = ERX_TMP_READDIR;
 		q.u.readdir.handle = handle(l, 1);
-		q.u.readdir.offset = num(l, 4);
-		q.u.readdir.max = num(l, 5);
+		q.u.readdir.offset = num(l, 2);
+		q.u.readdir.max = num(l, 3);
 		if (q.u.readdir.max > (int64_t)(sizeof(dir_out) / sizeof(dir_out[0])))
 			die("a listing is too long");
 		q.u.readdir.out = dir_out;
@@ -286,7 +295,7 @@ request(struct line *l)
 		q.op = ERX_TMP_SETATTR;
 		q.u.setattr.via_handle = true;
 		q.u.setattr.handle = handle(l, 1);
-		q.u.setattr.changes = changes(l, 4);
+		q.u.setattr.changes = changes(l, 2);
 	} else if (strcmp(op, "setattr_n") == 0) {
 		q.op = ERX_TMP_SETATTR;
 		q.u.setattr.ino = (uint64_t)num(l, 1);
@@ -341,13 +350,11 @@ print_reply(const erx_tmp_request_t *q, const erx_tmp_reply_t *r)
 		printf("made %llu", (unsigned long long)r->ino);
 		print_qid(r->qid);
 		if (q->op == ERX_TMP_MAKE && q->u.make.what == ERX_TMP_MAKE_FILE)
-			printf(" handle %llu %u %d", (unsigned long long)r->handle.ino,
-			    r->handle.access, r->handle.append);
+			printf(" handle %llu", (unsigned long long)r->handle.stamp);
 		break;
 	case ERX_TMP_OPEN:
 	case ERX_TMP_HOLD:
-		printf("handle %llu %u %d", (unsigned long long)r->handle.ino,
-		    r->handle.access, r->handle.append);
+		printf("handle %llu", (unsigned long long)r->handle.stamp);
 		break;
 	case ERX_TMP_GETATTR:
 		printf("attr %u %u %u %lld %llu %lld %lld %lld %llu %llu", a->kind, a->mode,
@@ -442,7 +449,8 @@ cases(void)
 			die("a case does not start with its header");
 		printf("case %llu\n", id);
 		page = page_new();
-		t = erx_tmp_tree_new(page, cap, 2, 1, 1000);
+		t = erx_tmp_tree_new(page, cap, 1, 1000);
+		t->keep = 0;
 		for (k = 1; k <= steps; k++) {
 			if (fgets(text, sizeof(text), stdin) == NULL)
 				die("a case ends early");
@@ -510,45 +518,101 @@ make(uint64_t dir, const char *name, enum erx_tmp_make what)
 }
 
 /*
- * Memory against the cap: names of name_len bytes and link texts of
- * text_len, each symbolic link followed by a hard link to it, until the
- * cap refuses.  Prints the pages the tree kept and the bytes it is
- * charged for.
+ * The memory per cap (docs/design-file-requests.md, "The tree's memory per
+ * cap"): under a 4 MiB cap, hard links with names of 48 and then of 11
+ * bytes, symbolic links with texts of 257, 65 and 1 byte, each made until
+ * the cap refuses and then removed, and last one file written until the
+ * cap refuses.  Prints the most pages the tree held in use at once, past
+ * its own page and its reserve, and the opens it held then.
  */
+#define MEMORY_CAP	(4u << 20)
+
+struct memory {
+	erx_tmp_tree_t	*t;
+	uint64_t	 stamp, peak;
+};
+
+/* One step of the memory row, met with pages; the most in use so far. */
+static erx_tmp_reply_t
+memory_step(struct memory *m, erx_tmp_request_t q)
+{
+	erx_tmp_reply_t r;
+	uint32_t lack;
+	uint64_t used;
+
+	m->stamp++;
+	while (erx_tmp_step(m->t, &q, m->stamp, 1, &r, &lack) == ERX_TMP_SHORT)
+		give(m->t, lack);
+	take_all(m->t);
+	used = m->t->counts.pages_given - m->t->counts.pages_taken - m->t->reserved;
+	if (used > m->peak)
+		m->peak = used;
+	return r;
+}
+
+/* Names of name_len bytes in the root, each a hard link to target or a
+ * symbolic link of text_len bytes, made until the cap refuses, then removed. */
 static void
-memory_per_charge(int name_len, size_t text_len)
+memory_fill(struct memory *m, int name_len, uint64_t target, size_t text_len)
 {
 	static uint8_t text[ERX_TMP_LINK_MAX];
 	char name[ERX_TMP_NAME_MAX + 1];
-	void *page = page_new();
-	erx_tmp_tree_t *t = erx_tmp_tree_new(page, 1u << 20, 0, 1, 1);
 	erx_tmp_request_t q;
 	erx_tmp_reply_t r;
-	uint64_t stamp = 1, link = 0;
-	uint32_t lack;
-	int i;
+	int i, made;
 
 	memset(text, 'l', sizeof(text));
-	for (i = 0; ; i++) {
-		snprintf(name, sizeof(name), "%0*d", name_len, i);
-		q = make(1, name, i % 2 == 0 ? ERX_TMP_MAKE_SYMLINK : ERX_TMP_MAKE_LINK);
+	for (made = 0; ; made++) {
+		snprintf(name, sizeof(name), "%0*d", name_len, made);
+		q = make(1, name, target != 0 ? ERX_TMP_MAKE_LINK : ERX_TMP_MAKE_SYMLINK);
+		q.u.make.target = target;
 		q.u.make.text = (erx_tmp_bytes_t){ text, text_len };
-		q.u.make.target = link;
-		stamp++;
-		while (erx_tmp_step(t, &q, stamp, 1, &r, &lack) == ERX_TMP_SHORT)
-			give(t, lack);
+		r = memory_step(m, q);
 		if (r.error == ENOSPC)
 			break;
 		if (r.error != 0)
 			die("a make for the memory row was refused");
-		link = i % 2 == 0 ? r.ino : link;
 	}
-	take_all(t);
-	printf("memory per charge, names %d, texts %zu: pages %llu held %llu\n", name_len, text_len,
-	    (unsigned long long)(t->counts.pages_given - t->counts.pages_taken),
-	    (unsigned long long)t->held);
-	erx_tmp_tree_end(t);
-	take_all(t);
+	for (i = 0; i < made; i++) {
+		snprintf(name, sizeof(name), "%0*d", name_len, i);
+		r = memory_step(m, (erx_tmp_request_t){ .op = ERX_TMP_UNLINK, .u.unlink = {
+		    .dir = 1, .name = { (const uint8_t *)name, (size_t)name_len } } });
+		if (r.error != 0)
+			die("an unlink for the memory row was refused");
+	}
+}
+
+static void
+memory_per_cap(void)
+{
+	void *page = page_new();
+	struct memory m = { .t = erx_tmp_tree_new(page, MEMORY_CAP, 1, 1), .stamp = 1 };
+	erx_tmp_reply_t r;
+	uint64_t target;
+	int64_t at;
+
+	r = memory_step(&m, make(1, "target", ERX_TMP_MAKE_FILE));
+	target = r.ino;
+	memory_step(&m, (erx_tmp_request_t){ .op = ERX_TMP_CLUNK, .u.clunk.handle = r.handle });
+	memory_fill(&m, 48, target, 0);
+	memory_fill(&m, 11, target, 0);
+	memory_fill(&m, 11, 0, 257);
+	memory_fill(&m, 11, 0, 65);
+	memory_fill(&m, 11, 0, 1);
+	r = memory_step(&m, make(1, "data", ERX_TMP_MAKE_FILE));
+	fill(1, 4096);
+	for (at = 0; ; at += 4096)
+		if (memory_step(&m, (erx_tmp_request_t){ .op = ERX_TMP_WRITE_OP, .u.write = {
+		    .handle = r.handle, .offset = at, .data = { data, 4096 } } }).error != 0)
+			break;
+	/* A seeded fault may break the tree's invariants too; the row still
+	 * prints its count, which is what it judges. */
+	if (erx_tmp_tree_check(m.t) != NULL)
+		printf("check: %s\n", erx_tmp_tree_check(m.t));
+	printf("memory per cap: cap %u pages %llu opens 1\n", MEMORY_CAP,
+	    (unsigned long long)m.peak);
+	erx_tmp_tree_end(m.t);
+	take_all(m.t);
 	free(page);
 }
 
@@ -556,7 +620,7 @@ static void
 counts(void)
 {
 	void *page = page_new();
-	erx_tmp_tree_t *t = erx_tmp_tree_new(page, 32u << 20, 4, 1, 1);
+	erx_tmp_tree_t *t = erx_tmp_tree_new(page, 32u << 20, 1, 1);
 	erx_tmp_counts_t before;
 	erx_tmp_reply_t r;
 	erx_tmp_request_t q;
@@ -618,7 +682,7 @@ counts(void)
 	row("a 4 KiB write into a new page, the reserve empty", since(t, before), 4096);
 
 	/* The unlink of the last name of a closed 64 KiB file, the reserve full. */
-	give(t, 32);
+	give(t, 2 * ERX_TMP_KEEP);
 	r = answered(t, make(1, "big", ERX_TMP_MAKE_FILE), &stamp);
 	for (i = 0; i < 16; i++) {
 		fill(i, 4096);
@@ -639,10 +703,64 @@ counts(void)
 	erx_tmp_tree_end(t);
 	take_all(t);
 	free(page);
-	/* Short names and texts; and names one byte past a short entry's
-	 * with texts one byte past a text cell's, the worst. */
-	memory_per_charge(6, 1);
-	memory_per_charge(48, 1025);
+	memory_per_cap();
+}
+
+/* A step that must be answered, met with pages; its reply. */
+static erx_tmp_reply_t
+handed(erx_tmp_tree_t *t, erx_tmp_request_t q, uint64_t *stamp)
+{
+	erx_tmp_reply_t r;
+	uint32_t lack;
+
+	(*stamp)++;
+	while (erx_tmp_step(t, &q, *stamp, (int64_t)*stamp, &r, &lack) == ERX_TMP_SHORT)
+		give(t, lack);
+	return r;
+}
+
+/*
+ * docs/design-file-requests.md, "A handle is answered once": two opens of
+ * one file, its name removed, the first clunked twice; the second still
+ * reads, and the node goes only at the second's clunk.
+ */
+static void
+handles(void)
+{
+	void *page = page_new();
+	erx_tmp_tree_t *t = erx_tmp_tree_new(page, 1u << 20, 1, 1);
+	erx_tmp_reply_t r;
+	erx_tmp_handle_t first, second;
+	uint64_t stamp = 1, file;
+
+	r = handed(t, make(1, "f", ERX_TMP_MAKE_FILE), &stamp);
+	file = r.ino;
+	fill(1, 4);
+	handed(t, (erx_tmp_request_t){ .op = ERX_TMP_WRITE_OP,
+	    .u.write = { .handle = r.handle, .data = { data, 4 } } }, &stamp);
+	handed(t, (erx_tmp_request_t){ .op = ERX_TMP_CLUNK, .u.clunk.handle = r.handle }, &stamp);
+	first = handed(t, (erx_tmp_request_t){ .op = ERX_TMP_OPEN,
+	    .u.open = { .ino = file, .access = ERX_TMP_READ } }, &stamp).handle;
+	second = handed(t, (erx_tmp_request_t){ .op = ERX_TMP_OPEN,
+	    .u.open = { .ino = file, .access = ERX_TMP_READ } }, &stamp).handle;
+	handed(t, (erx_tmp_request_t){ .op = ERX_TMP_UNLINK, .u.unlink = { .dir = 1,
+	    .name = { (const uint8_t *)"f", 1 } } }, &stamp);
+	handed(t, (erx_tmp_request_t){ .op = ERX_TMP_CLUNK, .u.clunk.handle = first }, &stamp);
+	handed(t, (erx_tmp_request_t){ .op = ERX_TMP_CLUNK, .u.clunk.handle = first }, &stamp);
+	r = handed(t, (erx_tmp_request_t){ .op = ERX_TMP_READ_OP,
+	    .u.read = { .handle = second, .count = 10, .out = read_out } }, &stamp);
+	printf("the second open reads: error %d count %llu\n", r.error, (unsigned long long)r.count);
+	r = handed(t, (erx_tmp_request_t){ .op = ERX_TMP_GETATTR, .u.node.ino = file }, &stamp);
+	printf("before its clunk the node: error %d\n", r.error);
+	handed(t, (erx_tmp_request_t){ .op = ERX_TMP_CLUNK, .u.clunk.handle = second }, &stamp);
+	r = handed(t, (erx_tmp_request_t){ .op = ERX_TMP_GETATTR, .u.node.ino = file }, &stamp);
+	printf("after its clunk the node: error %d held %llu\n", r.error,
+	    (unsigned long long)t->held);
+	if (erx_tmp_tree_check(t) != NULL)
+		printf("check: %s\n", erx_tmp_tree_check(t));
+	erx_tmp_tree_end(t);
+	take_all(t);
+	free(page);
 }
 
 int
@@ -650,6 +768,8 @@ main(int argc, char **argv)
 {
 	if (argc == 2 && strcmp(argv[1], "counts") == 0)
 		counts();
+	else if (argc == 2 && strcmp(argv[1], "handles") == 0)
+		handles();
 	else
 		cases();
 	return 0;

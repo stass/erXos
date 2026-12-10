@@ -28,7 +28,7 @@ refusals are compared too.
 -define(OPTIONS, [{1, trunc}, {2, append}, {4, excl}, {8, directory}]).
 
 -record(gen, {inos = [] :: [pos_integer()],
-              handles = [] :: [{pos_integer(), atom(), boolean()}]}).
+              handles = [] :: [pos_integer()]}).
 
 write([Seed, Count, CasesPath, ExpectedPath]) ->
     rand:seed(exsss, {list_to_integer(Seed), 7, 11}),
@@ -98,24 +98,24 @@ request(Gen) ->
             {D, N} = {dir(Gen), name()},
             {line([mknod, D, hex(N)]), {make, D, N, {node, 0, 0, 0}}};
         read ->
-            {{I, A, P}, H} = handle(Gen),
+            H = handle(Gen),
             {Off, Count} = {offset(), pick([0, 1, 100, 4096, 5000, 65536, 70000, -1])},
-            {line([read, I, A, P, Off, Count]), {read, H, Off, Count}};
+            {line([read, H, Off, Count]), {read, H, Off, Count}};
         write ->
-            {{I, A, P}, H} = handle(Gen),
+            H = handle(Gen),
             {Off, S, Len} = {offset(), rand:uniform(250), pick([0, 1, 100, 4096, 4097, 9000, 65536])},
-            {line([write, I, A, P, Off, S, Len]), {write, H, Off, fill(S, Len)}};
+            {line([write, H, Off, S, Len]), {write, H, Off, fill(S, Len)}};
         readdir ->
-            {{I, A, P}, H} = handle(Gen),
+            H = handle(Gen),
             {Off, Max} = {pick([0, 0, 0, 1, 2, 3, 5, -1]), pick([-1, 0, 1, 2, 3, 20])},
-            {line([readdir, I, A, P, Off, Max]), {readdir, H, Off, Max}};
+            {line([readdir, H, Off, Max]), {readdir, H, Off, Max}};
         readlink ->
             I = ino(Gen),
             {line([readlink, I]), {readlink, I}};
         setattr_h ->
-            {{I, A, P}, H} = handle(Gen),
+            H = handle(Gen),
             {Set, Line, Changes} = changes(),
-            {line([setattr_h, I, A, P, Set | Line]), {setattr, {open, H}, Changes}};
+            {line([setattr_h, H, Set | Line]), {setattr, {open, H}, Changes}};
         setattr_n ->
             I = ino(Gen),
             {Set, Line, Changes} = changes(),
@@ -132,11 +132,11 @@ request(Gen) ->
             {D, N, ND, NN} = {dir(Gen), name(), dir(Gen), name()},
             {line([rename, D, hex(N), ND, hex(NN)]), {rename, D, N, ND, NN}};
         fsync ->
-            {{I, A, P}, H} = handle(Gen),
-            {line([fsync, I, A, P]), {fsync, H}};
+            H = handle(Gen),
+            {line([fsync, H]), {fsync, H}};
         clunk ->
-            {{I, A, P}, H} = handle(Gen),
-            {line([clunk, I, A, P]), {clunk, H}};
+            H = handle(Gen),
+            {line([clunk, H]), {clunk, H}};
         statfs ->
             {"statfs", statfs}
     end.
@@ -165,22 +165,23 @@ dir(Gen) ->
         _ -> ino(Gen)
     end.
 
+%% A handle an earlier reply gave, the later ones likelier, clunked ones
+%% included, so a repeated clunk and a use after it come up; or one that
+%% names no open, such as a node's inode number.
 handle(#gen{handles = []} = Gen) ->
-    made_handle(Gen);
+    stray_handle(Gen);
 handle(#gen{handles = Handles} = Gen) ->
     case rand:uniform(6) of
-        1 -> made_handle(Gen);
-        R when R < 4 -> encode_handle(pick(lists:sublist(Handles, 3)));
-        _ -> encode_handle(pick(Handles))
+        1 -> stray_handle(Gen);
+        R when R < 4 -> pick(lists:sublist(Handles, 3));
+        _ -> pick(Handles)
     end.
 
-made_handle(Gen) ->
-    {_, AC} = access(),
-    encode_handle({ino(Gen), AC, rand:uniform(4) =:= 1}).
-
-encode_handle({I, AC, Append}) ->
-    {A, AC} = lists:keyfind(AC, 2, ?ACCESS),
-    {{I, A, bool(Append)}, {I, AC, Append}}.
+stray_handle(Gen) ->
+    case rand:uniform(3) of
+        1 -> pick([999999, 0]);
+        _ -> ino(Gen)
+    end.
 
 bool(true) -> 1;
 bool(false) -> 0.
@@ -202,6 +203,7 @@ name() ->
 
 text() ->
     pick([<<"target">>, <<"../x">>, <<"/tmp/a">>, <<>>, <<"a", 0, "b">>,
+          binary:copy(<<"t">>, 384), binary:copy(<<"t">>, 385),
           binary:copy(<<"t">>, 4095), binary:copy(<<"t">>, 4096)]).
 
 offset() -> pick([0, 0, 0, 1, 100, 4095, 4096, 5000, 12288, 40000, -1,
@@ -229,7 +231,7 @@ fill(Seed, Len) ->
 
 learn({ok, Ino, _Qid}, Gen) -> add_ino(Ino, Gen);
 learn({ok, Ino, _Qid, Handle}, Gen) -> add_handle(Handle, add_ino(Ino, Gen));
-learn({ok, {_, _, _} = Handle}, Gen) -> add_handle(Handle, Gen);
+learn({ok, Handle}, Gen) when is_integer(Handle) -> add_handle(Handle, Gen);
 learn(_Reply, Gen) -> Gen.
 
 add_ino(Ino, #gen{inos = Inos} = Gen) -> Gen#gen{inos = [Ino | lists:delete(Ino, Inos)]}.
@@ -247,9 +249,9 @@ reply(_Request, {error, Posix}) ->
 reply(_Request, {ok, Ino, {_, _, _} = Qid}) ->
     line([made, Ino | qid(Qid)]);
 reply(_Request, {ok, Ino, Qid, Handle}) ->
-    line([made, Ino | qid(Qid)] ++ [handle | handle_words(Handle)]);
-reply(_Request, {ok, {_, _, _} = Handle}) ->
-    line([handle | handle_words(Handle)]);
+    line([made, Ino | qid(Qid)] ++ [handle, Handle]);
+reply(_Request, {ok, Handle}) when is_integer(Handle) ->
+    line([handle, Handle]);
 reply(statfs, {ok, #{bsize := B, blocks := Bl, bfree := Bf, bavail := Ba, files := F,
                      ffree := Ff, namelen := N}}) ->
     line([statfs, B, Bl, Bf, Ba, F, Ff, N]);
@@ -267,16 +269,17 @@ reply(_Request, {ok, Entries}) when is_list(Entries) ->
 
 qid({Kind, Version, Ino}) -> [maps:get(Kind, ?KINDS), Version, Ino].
 
-handle_words({Ino, Access, Append}) ->
-    {A, Access} = lists:keyfind(Access, 2, ?ACCESS),
-    [Ino, A, bool(Append)].
-
 %% The tree, read from erx_ramfs_core's records: the oracle keeps its
 %% representation to itself, and only this test looks inside.
-dump({tree, Nodes, Root, Walked, Held, Cap}) ->
+dump({tree, Nodes, Root, Walked, Handles, Held, Cap}) ->
     Header = line([tree, Held, Cap, Root, map_size(Nodes)]),
     [Header, $\n | [node_dump(Ino, maps:get(Ino, Nodes), sets:is_element(Ino, Walked))
-                    || Ino <- lists:sort(maps:keys(Nodes))]].
+                    || Ino <- lists:sort(maps:keys(Nodes))]]
+        ++ [open_dump(H, maps:get(H, Handles)) || H <- lists:sort(maps:keys(Handles))].
+
+open_dump(Handle, {Ino, Access, Append}) ->
+    {A, Access} = lists:keyfind(Access, 2, ?ACCESS),
+    [line([open, Handle, Ino, A, bool(Append)]), $\n].
 
 node_dump(Ino, {node, Data, Mode, Links, Opens, Size, Atime, Mtime, Ctime, Version}, Walked) ->
     Kind = maps:get(element(1, Data), ?KINDS),

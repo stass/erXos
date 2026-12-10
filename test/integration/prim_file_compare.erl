@@ -1640,8 +1640,8 @@ tmp_concurrent_fill() ->
            end,
     Writers = [spawn(Fill(N)) || N <- lists:seq(1, 8)],
     Ends = [receive {filled, W, Last} -> Last after ?HELPER_WAIT -> helper_silent({filler, W}) end || W <- Writers],
-    %% The tree charges a directory entry 64 bytes and its name's length, a node 256 bytes
-    %% and each started 4096-byte chunk of a file. What the entries cost, from the files'
+    %% The tree charges a directory entry and a node 384 bytes each, a cell of the tree's
+    %% memory, and each started 4096-byte chunk of a file. What the entries cost, from the files'
     %% sizes (a write refused for space leaves an empty file, which costs its entry and
     %% node), never passes the cap, and leaves less than one more chunk free: a cap
     %% checked before the others' writes landed overruns it, and a cap reached early
@@ -1658,9 +1658,9 @@ filled_size(Path) ->
     {ok, #file_info{size = Size}} = file:read_file_info(Path),
     Size.
 
-%% What the tree charges for a file entry of this name and size.
-charge(Name, Size) ->
-    64 + byte_size(Name) + 256 + 4096 * ((Size + 4095) div 4096).
+%% What the tree charges for a file entry of this size, whatever its name.
+charge(_Name, Size) ->
+    384 + 384 + 4096 * ((Size + 4095) div 4096).
 
 %% Code from /tmp in a runtime whose first use of /tmp is the code server's: a path
 %% with /tmp on it, a module found nowhere (the code server lists /tmp and reads a missing

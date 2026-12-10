@@ -30,11 +30,12 @@
                      {make, symlink}, {make, link}, forget]).
 
 %% The state of one sequence: the tree; the next stamp; every inode number a
-%% reply named, kept after its node is gone; the handles open; and per file
+%% reply named, kept after its node is gone; the handles open, each with its
+%% file and whether it appends; and per file
 %% the model: its size and its writes, newest first; the inode numbers the
 %% walks put in walked; and per operation the steps the tree accepted, which the
 %% run reports to show what it reached.
--record(run, {tree, stamp = 2, inos = [?ROOT], handles = [], files = #{},
+-record(run, {tree, stamp = 2, inos = [?ROOT], handles = #{}, files = #{},
               holds = [], accepted = #{}}).
 
 run([Seed]) ->
@@ -59,7 +60,7 @@ sequence(Number) ->
     lists:foreach(fun(Ino) -> held_is_there(Number, Ino, Run1#run.tree) end,
                   Run1#run.holds),
     Run2 = lists:foldl(fun(Handle, R) -> apply_step(Number, last, {clunk, Handle}, R) end,
-                       Run1, Run1#run.handles),
+                       Run1, maps:keys(Run1#run.handles)),
     Run3 = lists:foldl(fun(Ino, R) -> apply_step(Number, last, {forget, Ino}, R) end,
                        Run2, Run2#run.holds),
     lists:foreach(fun(Ino) -> closed_or_named(Number, Ino, Run3#run.tree) end,
@@ -175,11 +176,11 @@ offset() ->
 
 data() -> rand:bytes(pick([0, 1, 2, 100, 4095, 4096, 4097, 9000])).
 
-handle(#run{handles = []}) -> {?GONE, read_write, false};
+handle(#run{handles = Handles}) when map_size(Handles) =:= 0 -> ?GONE;
 handle(#run{handles = Handles}) ->
     case rand:uniform(20) of
-        1 -> {?GONE, read_write, false};
-        _ -> pick(Handles)
+        1 -> ?GONE;
+        _ -> pick(maps:keys(Handles))
     end.
 
 target(Run) ->
@@ -195,8 +196,8 @@ changes() ->
     maps:from_list([Field || Field <- Fields, rand:uniform(4) =:= 1]).
 
 %% Each open handle is clunked once, as erx_fs clunks it.
-clunk_request(#run{handles = []} = Run) -> {getattr, ino(Run)};
-clunk_request(#run{handles = Handles}) -> {clunk, pick(Handles)}.
+clunk_request(#run{handles = Handles} = Run) when map_size(Handles) =:= 0 -> {getattr, ino(Run)};
+clunk_request(#run{handles = Handles}) -> {clunk, pick(maps:keys(Handles))}.
 
 pick(List) -> lists:nth(rand:uniform(length(List)), List).
 
@@ -215,20 +216,21 @@ observed(N, S, {getattr, Ino}, {ok, #{kind := file, size := Size}}, Run) ->
         #{} -> Run
     end;
 observed(_N, _S, {open, Ino, {_, Options}}, {ok, Handle}, Run) ->
-    opened(Handle, truncated_if(Options, Ino, Run));
+    opened(Handle, Ino, Options, truncated_if(Options, Ino, Run));
 observed(_N, _S, {make, _, _, {file, _, {_, Options}}}, {ok, Ino, _Qid, Handle},
          #run{files = Files} = Run) ->
     Run1 = case Files of
                #{Ino := _} -> truncated_if(Options, Ino, Run);
                #{} -> Run#run{files = Files#{Ino => {0, []}}}
            end,
-    opened(Handle, known(Ino, Run1));
+    opened(Handle, Ino, Options, known(Ino, Run1));
 observed(_N, _S, {make, _, _, _}, {ok, Ino, _Qid}, Run) ->
     known(Ino, Run);
 %% A write lands at the end for an append handle and at its offset
 %% otherwise, and is cut short at the largest size.
-observed(N, S, {write, {Ino, _, Append}, Offset, Data}, {ok, Count, At},
+observed(N, S, {write, Handle, Offset, Data}, {ok, Count, At},
          #run{files = Files} = Run) ->
+    {Ino, Append} = map_get(Handle, Run#run.handles),
     {Size, Writes} = map_get(Ino, Files),
     ExpectedAt = case Append of
                      true -> Size;
@@ -246,7 +248,8 @@ observed(N, S, {write, {Ino, _, Append}, Offset, Data}, {ok, Count, At},
                       [{At, binary_part(Data, 0, Count)} | Writes]}
             end,
     Run#run{files = Files#{Ino := Model}};
-observed(N, S, {read, {Ino, _, _}, Offset, Count}, {ok, Bytes}, Run) ->
+observed(N, S, {read, Handle, Offset, Count}, {ok, Bytes}, Run) ->
+    {Ino, _Append} = map_get(Handle, Run#run.handles),
     Expected = expected(map_get(Ino, Run#run.files), Offset, Count),
     case Bytes =:= Expected of
         true -> Run;
@@ -254,12 +257,12 @@ observed(N, S, {read, {Ino, _, _}, Offset, Count}, {ok, Bytes}, Run) ->
     end;
 observed(_N, _S, {setattr, Target, #{size := Size}}, ok, Run) ->
     Ino = case Target of
-              {open, {I, _, _}} -> I;
+              {open, Handle} -> element(1, map_get(Handle, Run#run.handles));
               {node, I} -> I
           end,
     resized(Ino, Size, Run);
 observed(_N, _S, {clunk, Handle}, ok, #run{handles = Handles} = Run) ->
-    Run#run{handles = lists:delete(Handle, Handles)};
+    Run#run{handles = maps:remove(Handle, Handles)};
 observed(_N, _S, _Request, _Reply, Run) ->
     Run.
 
@@ -269,8 +272,8 @@ known(Ino, #run{inos = Inos} = Run) ->
         false -> Run#run{inos = [Ino | Inos]}
     end.
 
-opened(Handle, #run{handles = Handles} = Run) ->
-    Run#run{handles = [Handle | Handles]}.
+opened(Handle, Ino, Options, #run{handles = Handles} = Run) ->
+    Run#run{handles = Handles#{Handle => {Ino, lists:member(append, Options)}}}.
 
 truncated_if(Options, Ino, Run) ->
     case lists:member(trunc, Options) andalso is_map_key(Ino, Run#run.files) of
