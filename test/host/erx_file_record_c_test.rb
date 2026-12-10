@@ -11,7 +11,7 @@ require_relative '../../tools/lib/erx/sanitizer_environment'
 require_relative '../fixtures/erlang_build'
 
 # The C decoder of the file record (liberx/erx_file_record.c) against erx_file_record and
-# erx_file_grammar together (docs/design-file-requests.md, "Record decoders"): every case
+# erx_file_grammar together (docs/design-file-requests.md, "Tests", the row "Record decoders"): every case
 # erx_file_record_tests:cases/1 writes, each record of both forms changed by one bit at
 # every byte and records no form allows, is taken or refused alike, a record both take has
 # equal fields, and the record the C writer writes back from it is exactly its bytes; the

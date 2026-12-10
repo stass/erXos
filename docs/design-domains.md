@@ -798,7 +798,7 @@ reply is written at once and never waits for room, a client that
 stops reading holds back only its own entries, and no thread or
 process of either domain waits for the other
 ([design-file-requests.md](design-file-requests.md#crossings), "A
-position is an entry"). Each
+position is an entry, not a place in a queue"). Each
 record lane has a bell, which the sending core rings after it publishes
 a record or a reply, and which reaches the reading runtime's **file
 thread**, the worker that steps its core and waits in IPC for its
