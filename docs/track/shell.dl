@@ -322,6 +322,24 @@ item(id: :programs_mmap_of_a_file_has_no_data_object, title: "programs, `mmap` o
   see(target: "docs/design-file-requests.md#mapped-files").
   see(target: "docs/design-programs.md#file-objects").
   tag(name: :planned_feature).
+  closed(as: :superseded, note: "a private mapping of a file is a copy the program layer reads at the mmap (erx_prog_file_map_copy), MAP_SHARED of a file is ENODEV, and musl's __map_file maps privately, with the programs suite's mapfile case on /tmp; what remains is item programs_mappings_of_files_are_a_copy").
+}
+
+item(id: :programs_mappings_of_files_are_a_copy, title: "programs, mappings of files are a copy made at the `mmap`, not a sealed file object", severity: :medium) {
+  body(text: """
+    programs, mappings of files are a stopgap: `erx_prog_file_map_copy` (`liberx/program/file.c`) answers a
+    private `mmap` of a file with fresh memory it fills with `pread` at the call, and `MAP_SHARED` of every file
+    with `ENODEV` ([design-programs.md](design-programs.md#shared-libraries-and-mappings-of-files), "The current
+    implementation: a copy at the map"). The design's sealed file objects replace it: a private mapping a
+    copy-on-write child of the object, read-only private mappings sharing its pages, and a read-only shared
+    mapping of a file of the release slice or an EROFS image. Also open, of the test \"musl reads its files
+    from any tree\" (design-file-requests.md's package 1): its `/data` half, since the programs suite
+    (`tools/lib/erx/programs.rb`) boots without a disk, and its message catalog (`catopen`, `catgets`) and
+    translation (`dcgettext`) halves, which need fixtures; its `mapfile` case covers a time zone under `/tmp`.
+    """).
+  see(target: "docs/design-programs.md#shared-libraries-and-mappings-of-files").
+  see(target: "docs/design-file-requests.md#mapped-files").
+  tag(name: :stopgap_replacement).
 }
 
 item(id: :programs_bit_layout_is_written_out_by,title: "programs, the bit layout of `erx_prog_sigset_t` is written out by hand at each use", severity: :low) {

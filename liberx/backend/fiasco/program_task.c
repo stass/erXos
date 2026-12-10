@@ -55,8 +55,8 @@ erx_fiasco_libc_write(const void *bytes, size_t length)
 }
 
 /*
- * mmap through the seam, its arguments in the call's order. PROT_EXEC is ENOTSUP before
- * anything else, and a fixed range must miss the mem range; an anonymous mapping is then
+ * mmap through the seam, its arguments in the call's order. The table's map check refuses
+ * PROT_EXEC and a fixed range that meets the mem range; an anonymous mapping is then
  * musl's to make (false), and a mapping of a descriptor the table's.
  */
 static bool
@@ -68,16 +68,9 @@ mmap_call(const long args[6], long *result)
 	void *where = NULL;
 	int status;
 
-	if ((prot & PROT_EXEC) != 0) {
-		*result = -ENOTSUP;
+	if ((status = erx_prog_fd_map_check(addr, len, prot, flags)) != 0) {
+		*result = status;
 		return (true);
-	}
-	if (flags & MAP_FIXED) {
-		status = erx_prog_fd_fixed_check(addr, len);
-		if (status != 0) {
-			*result = status;
-			return (true);
-		}
 	}
 	if (flags & MAP_ANONYMOUS)
 		return (false);

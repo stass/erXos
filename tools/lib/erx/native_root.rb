@@ -186,7 +186,8 @@ module Erx
                       liberx/program/spawn_plan.c liberx/program/spawn_request.c liberx/erx_profile.c
                       build/gen/liberx/generated/prog_profile.c test/guest/programs/args.c
                       test/guest/programs/bigargs.c test/guest/programs/note.c test/guest/programs/pipeio.c
-                      test/guest/programs/uiprobe.c test/guest/programs/fileio.c test/guest/programs/pathcalls.c test/guest/programs/dirio.c
+                      test/guest/programs/uiprobe.c test/guest/programs/fileio.c test/guest/programs/mapfile.c
+                      test/guest/programs/pathcalls.c test/guest/programs/dirio.c
                       test/guest/programs/rcio.c test/guest/programs/spawnio.c
                       test/guest/programs/frontfill.c bench/peer/erx_peer_bench.c
                       display/lvgl/erx_lvgl.c build/gen/display/generated/erx_ui_wire.c].freeze

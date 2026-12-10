@@ -51,6 +51,7 @@ class ProgFdTest < Minitest::Test
   ESPIPE = Errno::ESPIPE::Errno
   ENOSYS = Errno::ENOSYS::Errno
   ENOTTY = Errno::ENOTTY::Errno
+  ENOTSUP = Errno::ENOTSUP::Errno
   EAGAIN = Errno::EAGAIN::Errno
   CLOEXEC = Fcntl::FD_CLOEXEC.to_s
   # The write position after one record of three bytes, its header included.
@@ -254,15 +255,18 @@ class ProgFdTest < Minitest::Test
 # docs/design-programs.md#the-startup-message: while a descriptor holds the mem range, a
 # munmap inside it unmaps nothing, so a byte written before reads back after; one a page
 # across either end and a fixed mmap inside fail; munmap's own checks come first; and once
-# the last descriptor closed, a munmap of the range releases it.
+# the last descriptor closed, a munmap of the range releases it. Every mmap with PROT_EXEC
+# is ENOTSUP, fixed or not, since only liberx's loader maps code ("The POSIX-lite personality").
 "a mem range's memory rules" =>
   [['reserve 2', 'reserved'], ["start #{REAL_MEM_START}", 'setup 0'],
    ["poke #{at(4096)} 5a", 'poked'], ["munmap #{at(4096)} 1000", '0'],
    ["munmap #{at(0)} 2000", '0'], ["peek #{at(4096)}", '5a'],
    ["munmap #{at(-4096)} 2000", (-EINVAL).to_s],
    ["munmap #{at(4096)} 2000", (-EINVAL).to_s],
-   ["fixed #{at(4096)} 1000", (-EINVAL).to_s],
-   ["fixed #{at(8192)} 1000", '0'],
+   ["mapcheck #{at(4096)} 1000 r shared+fixed", (-EINVAL).to_s],
+   ["mapcheck #{at(8192)} 1000 r shared+fixed", '0'], ["mapcheck #{at(4096)} 1000 r private", '0'],
+   ["mapcheck 0 1000 rx private", (-ENOTSUP).to_s], ["mapcheck 0 1000 x shared", (-ENOTSUP).to_s],
+   ["mapcheck #{at(8192)} 1000 rx private+fixed", (-ENOTSUP).to_s],
    ["munmap #{at(1)} 1000", (-EINVAL).to_s],
    ["munmap #{at(0)} 0", (-EINVAL).to_s],
    ["munmap #{(2**64 - 4096).to_s(16)} 2000", (-EINVAL).to_s],
@@ -345,6 +349,8 @@ class ProgFdTest < Minitest::Test
 
   # A seeded fault, the case that must catch it, and the edit that plants it.
   MUTANTS = {
+    'an mmap with PROT_EXEC runs' =>
+      ["a mem range's memory rules", FD, '(prot & PROT_EXEC) != 0', '(prot & 0) != 0'],
     'pipe2 loses an error reply\'s errno' => ['pipe2 errors', PIPE, "\t\tmade->result = -r->u.error.errnum;\n",
                                               "\t\tmade->result = -EIO;\n"],
     'a snapshot drops FD_CLOEXEC' => ['snapshot', FD, "\t\ttable[fd] = slots[fd];\n", "\t\ttable[fd] = (erx_prog_slot_t){ .obj = slots[fd].obj };\n"],

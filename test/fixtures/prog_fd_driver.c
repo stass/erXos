@@ -58,7 +58,9 @@
  *                          @P is its first page, in eight hex digits, and
  *                          @A+X or @A-X its address plus or minus hex X
  *   munmap ADDR LEN        erx_prog_fd_munmap, both in hex: STATUS
- *   fixed ADDR LEN         erx_prog_fd_fixed_check, both in hex: STATUS
+ *   mapcheck ADDR LEN PROT FLAGS
+ *                          erx_prog_fd_map_check, ADDR and LEN in hex, PROT
+ *                          and FLAGS as fdmmap reads them: STATUS
  *   poke ADDR V | peek ADDR  store or load one byte, in hex
  *   spawn T fdread FD N    worker T makes the call; "spawned"
  *   spawn T fdwrite FD TEXT
@@ -225,6 +227,15 @@ erx_vm_map(uint64_t space, uint64_t addr, uint64_t size, uint64_t mem, uint64_t 
 		status = ERX_ENOMEM;
 	pthread_mutex_unlock(&fake);
 	return (status);
+}
+
+int
+erx_space_protect(uint64_t space, uint64_t addr, uint64_t size, uint32_t prot)
+{
+	(void)space;
+	return (mprotect((void *)(uintptr_t)addr, (size_t)size,
+	    prot == ERX_PROT_RW ? PROT_READ | PROT_WRITE : prot == ERX_PROT_R ? PROT_READ : PROT_NONE) == 0 ?
+	    ERX_OK : ERX_EINVAL);
 }
 
 int
@@ -1118,22 +1129,33 @@ do_maps(void)
 	printf("%u\n", live);
 }
 
+/* The protection a word names: r, w and x in any mix, or none. */
+static int
+prot_of(const char *word)
+{
+	return (strcmp(word, "none") == 0 ? PROT_NONE :
+	    (strchr(word, 'r') != NULL ? PROT_READ : 0) |
+	    (strchr(word, 'w') != NULL ? PROT_WRITE : 0) |
+	    (strchr(word, 'x') != NULL ? PROT_EXEC : 0));
+}
+
+/* The mapping flags a word names: shared or private, either with "+fixed". */
+static int
+map_flags_of(const char *word)
+{
+	return ((strncmp(word, "private", 7) == 0 ? MAP_PRIVATE : MAP_SHARED) |
+	    (strstr(word, "+fixed") != NULL ? MAP_FIXED : 0));
+}
+
 /*
  * One erx_prog_fd_mmap: its status and the address it gave, in hex (0 when
- * it failed).  prot is r, w, rw, rwx or none; flags shared, private or
- * shared+fixed.
+ * it failed).  prot and flags are words prot_of and map_flags_of read.
  */
 static void
 do_fdmmap(int fd, size_t len, const char *prot_word, const char *flags_word, off_t offset)
 {
-	const int prot = strcmp(prot_word, "none") == 0 ? PROT_NONE :
-	    (strchr(prot_word, 'r') != NULL ? PROT_READ : 0) |
-	    (strchr(prot_word, 'w') != NULL ? PROT_WRITE : 0) |
-	    (strchr(prot_word, 'x') != NULL ? PROT_EXEC : 0);
-	const int flags = strcmp(flags_word, "private") == 0 ? MAP_PRIVATE :
-	    strcmp(flags_word, "shared+fixed") == 0 ? MAP_SHARED | MAP_FIXED : MAP_SHARED;
 	void *addr = NULL;
-	const int status = erx_prog_fd_mmap(fd, len, prot, flags, offset, &addr);
+	const int status = erx_prog_fd_mmap(fd, len, prot_of(prot_word), map_flags_of(flags_word), offset, &addr);
 
 	printf("%d %" PRIxPTR "\n", status, (uintptr_t)addr);
 }
@@ -1394,8 +1416,8 @@ main(int argc, char **argv)
 			do_reserve(a);
 		} else if (strcmp(word, "munmap") == 0 && sscanf(line, "%*s %llx %llx", &a, &b) == 2) {
 			printf("%d\n", erx_prog_fd_munmap(a, b));
-		} else if (strcmp(word, "fixed") == 0 && sscanf(line, "%*s %llx %llx", &a, &b) == 2) {
-			printf("%d\n", erx_prog_fd_fixed_check(a, b));
+		} else if (strcmp(word, "mapcheck") == 0 && sscanf(line, "%*s %llx %llx %15s %15s", &a, &b, arg, arg + 16) == 4) {
+			printf("%d\n", erx_prog_fd_map_check(a, b, prot_of(arg), map_flags_of(arg + 16)));
 		} else if (strcmp(word, "poke") == 0 && sscanf(line, "%*s %llx %llx", &a, &b) == 2) {
 			*(volatile uint8_t *)(uintptr_t)a = (uint8_t)b;
 			printf("poked\n");

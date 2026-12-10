@@ -5,10 +5,11 @@
 > JIT alias; budgets that end everything charged to them, each
 > domain's own and outer budgets, and admission arithmetic; sub-spaces
 > that end with their creator; eager copies; one machine-wide figure
-> reported as partial. **Designed:** budgets as walls over kernel
+> reported as partial; a program's private mapping of a file as a copy
+> made at the `mmap`. **Designed:** budgets as walls over kernel
 > memory, pages and the root's tables;
 > per-budget reports; a refused map that fails only the domain's call;
-> mappings of files.
+> mappings of files as sealed objects.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 virtual memory (section 1.4) and [chapter 8](08-kernel-interface.md)
@@ -577,7 +578,9 @@ whose copy is the file; of any other file it is refused with `ENODEV`,
 and the programs that write a database through a shared mapping are
 the price
 ([design-file-requests.md, Mapped files](../design-file-requests.md#mapped-files)).
-Mappings of files are designed and not built.
+The sealed objects are designed and not built: a private mapping of a
+file is a copy the program's library reads at the `mmap`, and a shared
+mapping of any file is refused.
 
 ## 12.9 Reporting a budget, and what is not charged
 

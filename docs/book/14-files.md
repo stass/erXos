@@ -17,7 +17,8 @@
 > from programs by its interface at every resolution; a grant whose
 > root is pending until its tree is mounted; the export's `/etc` in
 > a program's table, and the export serving the session's local
-> files; mappings of files; a `sysctl(3)` reader for programs; an
+> files; mappings of files as sealed objects, where a private mapping
+> is a copy made at the `mmap`; a `sysctl(3)` reader for programs; an
 > app's own tree at `/svc/NAME`; and the path of a file request from
 > a program as one record, in a binary form of the same declaration,
 > to a C file core in every runtime, with
@@ -684,9 +685,15 @@ paid by programs that keep a database in a shared mapping, such as
 LMDB and SQLite with `mmap_size` set; nothing in erXos does
 ([design-file-requests.md, Mapped files](../design-file-requests.md#mapped-files)).
 
-Mappings of files are designed and not built. A program can map with
-`MAP_SHARED` only a memory object its session already mapped for it,
-such as its window's buffer.
+Sealed objects for mappings are designed and not built. What is built
+is a stopgap: a program's private mapping of a file is a copy its
+library reads with `pread` at the `mmap`, which shows the file as it
+was then, as the sealed object would, and a shared mapping of any file
+is refused with `ENODEV`. musl reads its time zones and catalogs
+through such a private mapping, so it reads them from any tree. A
+program can map with `MAP_SHARED` only a memory object its session
+already mapped for it, such as its window's buffer
+([design-programs.md](../design-programs.md#shared-libraries-and-mappings-of-files)).
 
 ## 14.4 `/tmp`: a file system in Erlang
 

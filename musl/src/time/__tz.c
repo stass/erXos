@@ -1,3 +1,6 @@
+/* Modified by erXos: a zone file without a footer gives timezone and the daylight offset from
+   its types as signed 32-bit offsets, as the rest of this file reads them, so a zone east of UTC
+   is not read as an offset of nearly 2^32 seconds (test/guest/programs/mapfile.c). */
 #include "time_impl.h"
 #include <stdint.h>
 #include <limits.h>
@@ -217,11 +220,11 @@ static void do_tzset()
 			for (p=types; p<abbrevs; p+=6) {
 				if (!p[4] && !__tzname[0]) {
 					__tzname[0] = (char *)abbrevs + p[5];
-					__timezone = -zi_read32(p);
+					__timezone = -(int32_t)zi_read32(p);
 				}
 				if (p[4] && !__tzname[1]) {
 					__tzname[1] = (char *)abbrevs + p[5];
-					dst_off = -zi_read32(p);
+					dst_off = -(int32_t)zi_read32(p);
 					__daylight = 1;
 				}
 			}

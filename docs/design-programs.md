@@ -3564,6 +3564,47 @@ contract, and the trade-off with the programs it breaks, are
 [design-files.md](design-files.md#shared-mappings) and
 [design-file-requests.md](design-file-requests.md#mapped-files).
 
+**The current implementation: a copy at the map.** Mappings of files
+are served by a stopgap behind the same `mmap`, which file objects
+replace ([docs/track/shell.dl](track/shell.dl)). `liberx`'s program
+layer (`erx_prog_file_map_copy`, `liberx/program/file.c`) answers `mmap`
+of a file with `MAP_PRIVATE` with fresh private memory of the
+mapping's length rounded up to pages, fills it by reading the file
+from the mapping's offset with `pread` at the call, one file request
+for each data slot of the length and one more when the length passes
+the file's end, and then gives it the protection asked. A private
+mapping so shows the file as it was at the `mmap`, as a sealed
+object's child does, and the bytes past the file's end read as zeros.
+Every `MAP_SHARED` of a file fails with `ENODEV`, a file of the release
+slice or of an EROFS image included; `MAP_FIXED` of a file fails with
+`ENOTSUP`, POSIX's answer for a `MAP_FIXED` an implementation does not
+support; an open without read fails with `EACCES`, and an offset and
+length past `OFF_MAX` with `EOVERFLOW`. `PROT_EXEC` stays refused with
+`ENOTSUP` before the call reaches the descriptor table, in the `mmap`
+and in any later `mprotect` of the copy, so the copy is no more
+executable than any memory the program wrote with `read`, and a
+program still maps code only through the loader; what a program that
+bypasses musl's calls can do with its own memory is
+[design-fiasco.md](design-fiasco.md)'s FD8. musl's `__map_file`, through which musl reads time zones,
+locales and message catalogs, maps with `MAP_PRIVATE`
+([design-file-requests.md](design-file-requests.md#mapped-files)), so
+musl reads those files from any tree.
+
+The copy's trade-off (principle 5). What it gains is a private mapping
+of every file a program can read, musl's time zones under `/tmp` and
+`/data` among them, with no file object, no filler and no new kernel
+object: one function of the program layer over the file calls it has
+already. What it costs is the mapping's whole length read and charged
+at the `mmap`, in every program that maps the file, where a sealed
+object is filled once and a read-only mapping of it shares its pages.
+What it breaks is a program that maps a file with `MAP_SHARED`, which
+gets `ENODEV` for every file and must fall back to `read`, as the design
+makes it do for a file that can change; a program that touches a whole
+page past the file's end and expects `SIGBUS`, which reads zeros; and
+a program that maps a file with `MAP_FIXED`, as a dynamic loader does,
+which gets `ENOTSUP`. Nothing in the tree does any of these: erXos's
+loader maps code itself, and musl's other readers only read their bytes.
+
 **The right to make code.** None of this lets a program make code: it maps
 code only from objects it cannot write, it is given a code object only
 after the handler's image check of its own `rx` grant, and no program's
@@ -3828,8 +3869,8 @@ define it.
   A `MAP_SHARED` mapping of a file is the second tier's: it is made
   only of a file that cannot change, and of any other file fails with
   `ENODEV` ([Shared libraries and mappings
-  of files](#shared-libraries-and-mappings-of-files)); it fails with
-  `ENOTSUP` in the first. `PROT_EXEC` in `mmap` or `mprotect` fails with
+  of files](#shared-libraries-and-mappings-of-files)); in the first tier
+  it fails with `ENODEV` for every file. `PROT_EXEC` in `mmap` or `mprotect` fails with
   `ENOTSUP`: only the loader maps code (P10).
 * **Users and files.** `getuid`, `getgid` and their relatives return the
   principal's number, the startup message's `uid`, never 0. `/etc/passwd` and `/etc/group`, which the
@@ -3968,8 +4009,8 @@ test:
 | when the session stops, as at the machine's end, a program gets `SIGTERM` and then 2 s, where FreeBSD's init gives it 10 s before `SIGKILL` | the ordered end gives a domain 3 s in all, so one hung program costs a reboot 2 s ([The session's stop](#the-sessions-stop)) |
 | once the session stops, `fork` and spawning fail with `EAGAIN`, where FreeBSD lets a process fork until its `SIGKILL` | no program then starts without the session's `SIGTERM` ([The session's stop](#the-sessions-stop)) |
 | no `sigaltstack`, no `RUSAGE_CHILDREN` | no stack switching; no usage reports from children |
+| the copy at the map that serves mappings of files: `mmap` of a file with `MAP_PRIVATE` reads the mapping's whole length at the call, so a whole page past the file's end reads zeros where POSIX delivers `SIGBUS`; `MAP_SHARED` of any file fails with `ENODEV` and `MAP_FIXED` of a file with `ENOTSUP` | file objects are not built; the copy gives every program musl's private reads of a file from any tree with no new mechanism ([Shared libraries and mappings of files](#shared-libraries-and-mappings-of-files)) |
 | `PROT_EXEC` in `mmap` and `mprotect` fails with `ENOTSUP`, and a shared library with text relocations is refused | only the loader maps code, and code is never writable (P10) |
-| in the first tier, `MAP_SHARED` mappings of files fail with `ENOTSUP` | a mapping of a file is the second tier's |
 | a shared anonymous `mmap` (`MAP_SHARED\|MAP_ANON`) is charged whole at the call, `PROT_NONE` included, and fails there with `ENOMEM`, where QNX reserves it and charges at the `mprotect`; a private anonymous `PROT_NONE` mapping is free until it is given access, as on QNX | a shared memory object's pages are charged to its budget at its creation, so that the forked children and the mappings that share it never fault for lack of memory (K6) and no mapping's commit can be refused by another's; a test maps a shared anonymous `PROT_NONE` range larger than the pool and expects `ENOMEM`, and the same range private and expects success |
 
 ## Failure handling, diagnostics and debuggability

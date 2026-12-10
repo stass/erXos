@@ -175,13 +175,16 @@ ssize_t	erx_prog_fd_readv(int fd, const struct iovec *iov, int count);
 ssize_t	erx_prog_fd_writev(int fd, const struct iovec *iov, int count);
 
 /*
- * mmap of slot fd (docs/design-programs.md#the-startup-message).  Only a
- * mem range maps, and it is mapped already: with flags MAP_SHARED alone,
- * offset 0, a len of 1 to the range's bytes and prot within PROT_READ |
- * PROT_WRITE, *addr is the address the session mapped it at.  0, or
- * -EBADF for an empty slot, -ENODEV for an object of another kind, -EINVAL
- * for any other flags, offset or len, and -EACCES for any other prot.  The
- * program's seam refuses PROT_EXEC before an mmap reaches the table.
+ * mmap of slot fd (docs/design-programs.md, "Shared libraries and mappings
+ * of files").  A mem range is mapped already: with flags MAP_SHARED alone,
+ * offset 0, a len of 1 to
+ * the range's bytes and prot within PROT_READ | PROT_WRITE, *addr is the
+ * address the session mapped it at, else -EINVAL for any other flags,
+ * offset or len and -EACCES for any other prot.  A file maps privately as
+ * a copy (erx_prog_file_map_copy).  0, or -EBADF for an empty slot and
+ * -ENODEV for an object of another kind.  erx_prog_fd_map_check, which the
+ * program's seam runs first, has refused PROT_EXEC before an mmap reaches
+ * the table.
  */
 int	erx_prog_fd_mmap(int fd, size_t len, int prot, int flags, off_t offset, void **addr);
 /*
@@ -260,11 +263,13 @@ int	erx_prog_fd_ioctl(int fd, unsigned long request, void *arg);
  */
 int	erx_prog_fd_munmap(uint64_t addr, uint64_t len);
 /*
- * Whether an mmap with MAP_FIXED of len bytes at addr may run: 0, or -EINVAL
- * when the range meets the held mem range or its end passes 2^64, so the
- * descriptor's mmap never returns an address that holds something else.
+ * Whether an mmap of len bytes at addr with prot and flags may run, anonymous
+ * or of a descriptor: 0, or -ENOTSUP for PROT_EXEC, since only liberx's
+ * loader maps code (docs/design-programs.md, "The POSIX-lite personality"),
+ * and with MAP_FIXED -EINVAL when the range meets the held mem range or its
+ * end passes 2^64, so no mmap returns an address that holds something else.
  */
-int	erx_prog_fd_fixed_check(uint64_t addr, uint64_t len);
+int	erx_prog_fd_map_check(uint64_t addr, uint64_t len, int prot, int flags);
 
 /*
  * The executor's: the end a report or a doorbell's label names by pipe and

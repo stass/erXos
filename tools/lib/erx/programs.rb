@@ -84,6 +84,11 @@ module Erx
 #   open, write, read, dup and close reach the handler as file requests, the bytes cross
 #   the data area; it then reads the file back with fstat, lseek, read and pread, checking
 #   its size and bytes and that its st_blksize is a data slot's bytes, and it ends with 0.
+# * mapfile runs test/guest/programs/mapfile.c over the session's /tmp: musl reads a time
+#   zone file the program wrote through __map_file, a private map, so tzset gives its zone;
+#   a private map holds the file as of the map, MAP_SHARED of the file is ENODEV and PROT_EXEC
+#   ENOTSUP (docs/design-programs.md, "Shared libraries and mappings of files"), and it
+#   ends with 0.
 # * stdio runs fileio with two paths: it copies 768 KiB of a file the shell wrote to another
 #   through musl's stdio in parts of 4 KiB, and the shell counts the read and write
 #   requests the handler takes, by a call trace of erx_prog_handler_core:from_program/2
@@ -122,7 +127,7 @@ module Erx
     # them there as the toolkit's program, which every release that holds erx_ui carries
     # (ProductionImage.toolkit_parts); the image carries the client script, TOOLKIT_BOOT,
     # for it, which no domain of the suite boots.
-    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio pathcalls dirio rcio spawnio].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
+    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio mapfile pathcalls dirio rcio spawnio].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
@@ -509,6 +514,13 @@ Case.new(name: 'fileio', seconds: 120, answer: '{fileio,{exited,0}}', expression
      {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('fileio', argv: '[<<"fileio">>, <<"/tmp/fileio">>]')}),
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      {fileio, Status}
+   end)().
+ERLANG
+Case.new(name: 'mapfile', seconds: 120, answer: '{mapfile,{exited,0}}', expression: line(<<~ERLANG)),
+  (fun() ->
+     {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('mapfile', argv: '[<<"mapfile">>, <<"/tmp">>]')}),
+     Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
+     {mapfile, Status}
    end)().
 ERLANG
 Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,{12,12}}', expression: line(<<~ERLANG)),

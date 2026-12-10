@@ -81,6 +81,15 @@ erx_vm_commit(uint64_t space, uint64_t addr, uint64_t size)
 }
 
 int
+erx_space_protect(uint64_t space, uint64_t addr, uint64_t size, uint32_t prot)
+{
+	(void)space;
+	return (mprotect((void *)(uintptr_t)addr, (size_t)size,
+	    prot == ERX_PROT_RW ? PROT_READ | PROT_WRITE : prot == ERX_PROT_R ? PROT_READ : PROT_NONE) == 0 ?
+	    ERX_OK : ERX_EINVAL);
+}
+
+int
 erx_vm_release(uint64_t space, uint64_t addr, uint64_t size)
 {
 	(void)space;
@@ -878,6 +887,61 @@ do_readn(int fd, unsigned seed, size_t n)
 	printf("%zd %s\n", got, same ? "same" : "differs");
 }
 
+/* The last mapping mmap made, and its length; the commands after it read and write it. */
+static uint8_t *mapped;
+static size_t mapped_len;
+
+/*
+ * The last mapping as text: its bytes up to the first NUL, or "-" for none,
+ * then "z" and how many bytes after them to the mapping's last page's end
+ * are zero, so a copy that stops at the file's end shows its zeros.
+ */
+static void
+print_mapped(void)
+{
+	const size_t pages = (mapped_len + ERX_PAGE_SIZE - 1) & ~(size_t)(ERX_PAGE_SIZE - 1);
+	size_t text = 0, zeros = 0;
+
+	while (text < pages && mapped[text] != 0)
+		text++;
+	while (text + zeros < pages && mapped[text + zeros] == 0)
+		zeros++;
+	printf("%.*s z%zu\n", text == 0 ? 1 : (int)text, text == 0 ? "-" : (const char *)mapped, zeros);
+}
+
+/*
+ * mmap FD LEN PROT FLAGS OFF: erx_prog_fd_mmap, PROT r, w, rw or none and
+ * FLAGS shared, private or either with "+fixed".  The status, and for a
+ * mapping the mapping as print_mapped shows it, or with seed the n bytes
+ * checked against its pattern instead: "same" or "differs".
+ */
+static void
+do_mmap(int fd, size_t len, const char *prot_word, const char *flags_word, off_t offset, long seed)
+{
+	const int prot = strcmp(prot_word, "none") == 0 ? PROT_NONE :
+	    (strchr(prot_word, 'r') != NULL ? PROT_READ : 0) | (strchr(prot_word, 'w') != NULL ? PROT_WRITE : 0);
+	const int flags = (strncmp(flags_word, "private", 7) == 0 ? MAP_PRIVATE : MAP_SHARED) |
+	    (strstr(flags_word, "+fixed") != NULL ? MAP_FIXED : 0);
+	void *addr = NULL;
+	const int status = erx_prog_fd_mmap(fd, len, prot, flags, offset, &addr);
+	bool same = true;
+
+	if (status != 0 || (prot & PROT_READ) == 0) {
+		printf("%d\n", status);
+		return;
+	}
+	mapped = addr;
+	mapped_len = len;
+	if (seed < 0) {
+		printf("0 ");
+		print_mapped();
+		return;
+	}
+	for (size_t at = 0; at < len; at++)
+		same = same && mapped[at] == pattern((unsigned)seed, at);
+	printf("0 %s\n", same ? "same" : "differs");
+}
+
 /* The lengths of a vector written as "L1,L2,...": the count of entries, at most max. */
 static int
 lengths_of(char *list, size_t *lens, int max)
@@ -1131,6 +1195,16 @@ main(int argc, char **argv)
 			const ssize_t got = erx_prog_fd_pread(fd, buf, a < sizeof(buf) - 1 ? (size_t)a : sizeof(buf) - 1, (off_t)off);
 
 			printf("%zd %s\n", got, got > 0 ? buf : "-");
+		} else if (strcmp(word, "mmap") == 0 && sscanf(line, "%*s %d %llu %31s %255s %lld", &fd, &a, word, arg2, &off) == 5) {
+			do_mmap(fd, (size_t)a, word, arg2, (off_t)off, -1);
+		} else if (strcmp(word, "mmapn") == 0 && sscanf(line, "%*s %d %llu %llu", &fd, &a, &b) == 3) {
+			/* mmapn FD N SEED: a private read-only map of N bytes from 0, checked against SEED's pattern. */
+			do_mmap(fd, (size_t)a, "r", "private", 0, (long)b);
+		} else if (strcmp(word, "mapped") == 0) {
+			print_mapped();
+		} else if (strcmp(word, "mapwrite") == 0 && sscanf(line, "%*s %255s", arg) == 1) {
+			memcpy(mapped, arg, strlen(arg));
+			printf("ok\n");
 		} else if (strcmp(word, "pwrite") == 0 && sscanf(line, "%*s %d %lld %255s", &fd, &off, arg) == 3) {
 			printf("%zd\n", erx_prog_fd_pwrite(fd, arg, strlen(arg), (off_t)off));
 		} else if (strcmp(word, "fstat") == 0 && sscanf(line, "%*s %d", &fd) == 1) {

@@ -114,6 +114,27 @@ ssize_t	erx_prog_file_writev(erx_prog_file_t *file, const struct iovec *iov, int
 ssize_t	erx_prog_file_pread(erx_prog_file_t *file, void *buf, size_t len, off_t offset);
 ssize_t	erx_prog_file_pwrite(erx_prog_file_t *file, const void *buf, size_t len, off_t offset);
 /*
+ * mmap of a file (docs/design-programs.md, "Shared libraries and mappings of
+ * files"): with MAP_PRIVATE, fresh memory of len bytes rounded up to pages,
+ * filled by reading the file
+ * from offset with pread at the call and then given prot, its address in
+ * *addr.  A part of the mapping past the file's end reads as zeros.  0, or:
+ *
+ * - -ENODEV for MAP_SHARED or MAP_SHARED_VALIDATE, whatever else is asked,
+ *   since a copy is not the file a shared mapping promises;
+ * - -EINVAL for any other mapping type, a len of 0 and an offset that is
+ *   negative or off a page;
+ * - -EACCES for an open without read;
+ * - -ENOTSUP for MAP_FIXED or any flag but MAP_NORESERVE, POSIX's answer for
+ *   a MAP_FIXED the implementation does not support;
+ * - -EOVERFLOW when offset plus len passes OFF_MAX;
+ * - -ENOMEM when no memory holds the copy;
+ * - the read's errno, -ENODEV for a directory's -EISDIR.
+ *
+ * PROT_EXEC never reaches it: erx_prog_fd_map_check refuses it first.
+ */
+int	erx_prog_file_map_copy(erx_prog_file_t *file, size_t len, int prot, int flags, off_t offset, void **addr);
+/*
  * getdents64: {file, readdir, Open, Count, Slot} at the description's
  * position, which the handler moves past the entries it answers and lseek
  * sets, its packed entries converted into len bytes at buf

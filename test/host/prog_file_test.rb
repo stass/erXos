@@ -40,7 +40,7 @@ class ProgFileTest < Minitest::Test
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   # The driver's errors are the host's own numbers; the stand-in answers in them too.
   E = %i[EPERM ENOENT EIO EBADF EACCES EEXIST ENOTDIR EINVAL EMFILE EFAULT ENAMETOOLONG ENOSYS EBUSY EOVERFLOW ENOTEMPTY
-         ERANGE]
+         ERANGE ENODEV ENOTSUP]
       .to_h { |name| [name, -Errno.const_get(name)::Errno] }.freeze
 
   PATH_CASE = 'path calls send one request each, naming their paths as an open does'
@@ -53,8 +53,52 @@ class ProgFileTest < Minitest::Test
 
   DIRFD_CASE = 'a relative path from a directory open names that open, and readlink copies at most its buffer'
   DIRFD_CLOSE_CASE = 'a directory open a path call names outlives a close until the reply'
+  MAP_COPY_CASE = 'a private map of a file is a copy as of the map, zero past the file\'s end'
+  MAP_REFUSED_CASE = 'a shared map of a file is ENODEV, and a private one checks its open, flags, length and offset'
+  MAP_PARTS_CASE = 'a private map reads its file in data-slot parts, a request for each'
 
   CASES = {
+    # docs/design-programs.md, "Shared libraries and mappings of files": the copy holds
+    # the file's bytes when it was made and zeros to its last page's end; a later write
+    # of the file does not reach it, and a store to it does not reach the file. Past the
+    # file's end a read answers 0, which ends the copy.
+    MAP_COPY_CASE => [
+      ['slots 1', 'ok'],
+      ['open cwd /m rdwr|creat 0644', '0'],
+      ['write 0 hello', '5'],
+      ['mmap 0 6000 rw private 0', '0 hello z8187'],
+      ['write 0 world', '5'],
+      ['mapped', 'hello z8187'],
+      ['mapwrite HELLO', 'ok'],
+      ['mapped', 'HELLO z8187'],
+      ['pread 0 20 0', '10 helloworld'],
+      ['mmap 0 4096 r private 4096', '0 - z4096'],
+      ['log', 'lcreate:/m:0x2:0644 write:0:5:0 pread:0:0:6000:0 pread:0:5:5995:0 write:0:5:0 pread:0:0:20:0 pread:0:4096:4096:0']
+    ],
+    MAP_REFUSED_CASE => [
+      ['slots 1', 'ok'],
+      ['open cwd /m wronly|creat 0644', '0'],
+      ['open cwd /m rdonly 0', '1'],
+      ['mmap 0 4096 r private 0', E[:EACCES].to_s],
+      ['mmap 1 4096 r shared 0', E[:ENODEV].to_s],
+      ['mmap 1 4096 rw shared 0', E[:ENODEV].to_s],
+      ['mmap 0 4096 r shared 0', E[:ENODEV].to_s],
+      ['mmap 1 4096 r private+fixed 0', E[:ENOTSUP].to_s],
+      ['mmap 1 0 r private 0', E[:EINVAL].to_s],
+      ['mmap 1 4096 r private 100', E[:EINVAL].to_s],
+      ['mmap 1 4096 r private -4096', E[:EINVAL].to_s],
+      ['mmap 1 8192 r private 9223372036854771712', E[:EOVERFLOW].to_s],
+      ['mmap 1 18446744073709547520 r private 0', E[:EOVERFLOW].to_s],
+      ['log', 'lcreate:/m:0x1:0644 lopen:/m:0']
+    ],
+    MAP_PARTS_CASE => [
+      ['slots 2', 'ok'],
+      ['open cwd /p rdwr|creat 0644', '0'],
+      ['writen 0 7 197608', '197608'],
+      ['mmapn 0 197608 7', '0 same'],
+      ['log', 'lcreate:/p:0x2:0644 write:0:65536:0 write:0:65536:0 write:0:65536:0 write:0:1000:0 ' \
+              'pread:0:0:65536:0 pread:0:65536:65536:0 pread:0:131072:65536:0 pread:0:196608:1000:0']
+    ],
     # Another thread closes the directory once the request is sent: the call's own
     # reference keeps the open, which is clunked only after the reply, so no new
     # open can take its number before the handler resolves from it.
@@ -385,6 +429,12 @@ class ProgFileTest < Minitest::Test
 
   # A seeded fault, the case that must catch it, and the edit that plants it.
   MUTANTS = {
+    'a shared map of a file is not ENODEV' =>
+      [MAP_REFUSED_CASE, FILE_C, "\tcase MAP_SHARED:\n\tcase MAP_SHARED_VALIDATE:\n\t\treturn (-ENODEV);\n", ''],
+    'an open without read is copied' =>
+      [MAP_REFUSED_CASE, FILE_C, 'file->access == O_WRONLY', 'file->access == -1'],
+    'offset plus length may pass OFF_MAX' =>
+      [MAP_REFUSED_CASE, FILE_C, '(int64_t)offset, (int64_t)len, &end)', '(int64_t)offset, (int64_t)0, &end)'],
     'a negative pread offset is sent' =>
       ['lseek, pread, pwrite and fstat of a file', FD, "\tif (offset < 0)\n\t\treturn (-EINVAL);\n\tif (len == 0)\n", "\tif (len == 0)\n"],
     'a getattr error is read as attributes' =>

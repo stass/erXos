@@ -21,6 +21,8 @@ the ground up.
   appear, ejecting it, and how many files a FAT volume serves at once.
 * [Recovering `/data`](recovery.md): when the data partition does not
   mount, and `erx.data=format`, which erases it.
+* [Programs and POSIX](posix-differences.md): where a ported program
+  finds erXos behaving differently from POSIX, such as mapped files.
 * [Security limits of 0.2](security-limits.md): what a user of the
   development build is exposed to beyond running trusted code only.
 

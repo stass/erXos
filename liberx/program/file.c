@@ -20,6 +20,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -27,6 +28,7 @@
 #include "erx/abi.h"
 #include "erx/etf.h"
 #include "erx/prog_profile.h"
+#include "liberx/backend/api.h"
 #include "liberx/program/channel.h"
 #include "liberx/program/data.h"
 #include "liberx/program/dirent.h"
@@ -524,6 +526,92 @@ erx_prog_file_pwrite(erx_prog_file_t *file, const void *buf, size_t len, off_t o
 	const struct iovec entry = one_entry(buf, len);
 
 	return (transfer(file, &io_pwrite, &entry, 1, len, offset));
+}
+
+/*
+ * Linux's mapping type mask and its validating shared type, which musl
+ * defines and a host build's own headers may lack: there, the same values.
+ */
+#ifndef MAP_TYPE
+#define MAP_TYPE		0x0f
+#endif
+#ifndef MAP_SHARED_VALIDATE
+#define MAP_SHARED_VALIDATE	0x03
+#endif
+
+/* Whether a private copy of len bytes at offset may be made of file with flags, as file.h says. */
+static int
+map_copy_check(const erx_prog_file_t *file, size_t len, int flags, off_t offset)
+{
+	int64_t end;
+
+	switch (flags & MAP_TYPE) {
+	case MAP_PRIVATE:
+		break;
+	case MAP_SHARED:
+	case MAP_SHARED_VALIDATE:
+		return (-ENODEV);
+	default:
+		return (-EINVAL);
+	}
+	if (file->access == O_WRONLY)
+		return (-EACCES);
+	if ((flags & ~(MAP_TYPE | MAP_NORESERVE)) != 0)
+		return (-ENOTSUP);
+	if (len == 0 || offset < 0 || (offset & (ERX_PAGE_SIZE - 1)) != 0)
+		return (-EINVAL);
+	if (len > INT64_MAX || __builtin_add_overflow((int64_t)offset, (int64_t)len, &end))
+		return (-EOVERFLOW);
+	return (0);
+}
+
+/*
+ * Reads len bytes of file from offset into the fresh pages at to, until the
+ * file ends; the bytes past its end stay the zeros the pages were made with.
+ */
+static int
+map_copy_fill(erx_prog_file_t *file, uint8_t *to, size_t len, off_t offset)
+{
+	size_t done = 0;
+	ssize_t got;
+
+	while (done < len) {
+		got = erx_prog_file_pread(file, to + done, len - done, offset + (off_t)done);
+		if (got < 0)
+			return (got == -EISDIR ? -ENODEV : (int)got);
+		if (got == 0)
+			break;
+		done += (size_t)got;
+	}
+	return (0);
+}
+
+int
+erx_prog_file_map_copy(erx_prog_file_t *file, size_t len, int prot, int flags, off_t offset, void **addr)
+{
+	/* The pages are read-write once committed; a copy asked without write keeps less. */
+	const uint32_t kept = (prot & PROT_WRITE) != 0 ? ERX_PROT_RW : (prot & PROT_READ) != 0 ? ERX_PROT_R : ERX_PROT_NONE;
+	uint64_t base, size;
+	int result;
+
+	if ((result = map_copy_check(file, len, flags, offset)) != 0)
+		return (result);
+	/* len is 1 to INT64_MAX, so its pages do not overflow. */
+	size = erx_prog_page_round(len);
+	if (erx_vm_reserve(ERX_CAP_SELF, 0, size, 0, &base) != ERX_OK)
+		return (-ENOMEM);
+	if (erx_vm_commit(ERX_CAP_SELF, base, size) != ERX_OK)
+		result = -ENOMEM;
+	else
+		result = map_copy_fill(file, (uint8_t *)(uintptr_t)base, len, offset);
+	if (result == 0 && kept != ERX_PROT_RW && erx_space_protect(ERX_CAP_SELF, base, size, kept) != ERX_OK)
+		result = -ENOMEM;
+	if (result != 0) {
+		(void)erx_vm_release(ERX_CAP_SELF, base, size);
+		return (result);
+	}
+	*addr = (void *)(uintptr_t)base;
+	return (0);
 }
 
 ssize_t

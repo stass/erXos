@@ -731,7 +731,9 @@ erx_prog_fd_mmap(int fd, size_t len, int prot, int flags, off_t offset, void **a
 	switch (obj->kind) {
 	case ERX_PROG_OBJ_NULL:
 	case ERX_PROG_OBJ_PIPE:
+		break;
 	case ERX_PROG_OBJ_FILE:
+		result = erx_prog_file_map_copy(erx_prog_file_of(obj), len, prot, flags, offset, addr);
 		break;
 	case ERX_PROG_OBJ_MEM:
 		result = mem_map_check(mem_of(obj), len, prot, flags, offset);
@@ -1162,11 +1164,13 @@ erx_prog_fd_munmap(uint64_t addr, uint64_t len)
 }
 
 int
-erx_prog_fd_fixed_check(uint64_t addr, uint64_t len)
+erx_prog_fd_map_check(uint64_t addr, uint64_t len, int prot, int flags)
 {
 	uint64_t end;
 
-	if (len == 0)
+	if ((prot & PROT_EXEC) != 0)
+		return (-ENOTSUP);
+	if ((flags & MAP_FIXED) == 0 || len == 0)
 		return (0);
 	if (__builtin_add_overflow(addr, len, &end))
 		return (-EINVAL);
