@@ -30,7 +30,7 @@
  *    malformed (:280,283).
  *  - sigma0's I/O-memory map is a map item sigma0 sends the root, so the root's quota
  *    refuses it with the same Map_failed, which the kernel gives the receiver in the
- *    receive phase (kern/thread-ipc.cpp:483-487; abi/l4_error.cpp), and sigma0's
+ *    receive phase (kern/thread-ipc.cpp:484-488; abi/l4_error.cpp), and sigma0's
  *    library folds into its IPC failure, keeping the code in the thread's error word
  *    (charge_verdict.h). sigma0's refusal of a range no one region of its I/O memory
  *    holds, RAM among them, is ERX_ERANGE; a misaligned request and any other IPC error

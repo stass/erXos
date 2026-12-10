@@ -44,7 +44,7 @@ typedef struct {
  * Fiasco's: Irq::Op (irq.cpp:24-28, Trigger 2 and Eoi 4, the unmask), Irq_sender::Op
  * (irq.cpp:65-71, Detach 1, Bind_vcpu 2, Bind 0x10 on the kobject protocol), Semaphore::Op
  * (semaphore.cpp:16-19, Down 0; up is the IRQ protocol's trigger) and Thread::Op
- * (thread.cpp:52-67, 0 to 9 and the architecture's Set_tpidruro_arm 0x10).
+ * (thread.cpp:53-68, 0 to 9 and the architecture's Set_tpidruro_arm 0x10).
  */
 static const operation_t ops_any[] = { { FORM_SEND, DRAWN, DRAWN }, { FORM_CALL, DRAWN, DRAWN } };
 static const operation_t ops_irq[] = {

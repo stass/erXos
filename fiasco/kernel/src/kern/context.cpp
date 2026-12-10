@@ -1866,7 +1866,7 @@ Context::enqueue_drq(Drq *rq, bool)
   Reschedule do_sched = _drq_q.execute_request(rq, true);
   if (   access_once(&_home_cpu) == current_cpu()
       && (state() & Thread_ready_mask) && !in_ready_list())
-    return Sched_context::rq.current().deblock(sched(), current()->sched());
+    do_sched |= Sched_context::rq.current().deblock(sched(), current()->sched());
   return do_sched;
 }
 
@@ -2325,8 +2325,13 @@ Context::_execute_drq(Drq *rq, bool offline_cpu = false)
 
   if (!in_ready_list() && (state(false) & Thread_ready_mask))
     {
+      // The DRQ function may itself have asked for a reschedule; the wake
+      // only adds to that.
       if (!offline_cpu) [[likely]]
-        return Sched_context::rq.current().deblock(sched(), current()->sched());
+        {
+          do_sched |= Sched_context::rq.current().deblock(sched(), current()->sched());
+          return do_sched;
+        }
 
       Sched_context::rq.cpu(home_cpu()).ready_enqueue(sched(), Ready_place::Newly_ready);
       return Reschedule::Yes;

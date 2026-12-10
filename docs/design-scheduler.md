@@ -2117,7 +2117,7 @@ reading that lane and tell the system domain, which takes the connection down
 | Runtimes | ERTS's adapter and the test runtime against the contract: wakeups under storms, capacity changes, yield requests | the runtimes' own tests and OTP's suites |
 | Runtimes | runs: four ERTS domains on eight CPUs with the same cpuset and a capacity of two each, normal and dirty CPU schedulers busy, runs placed by the policy | each domain's executors only on its own run; no CPU shared by two domains' executors in steady state |
 | Runtimes | attribution: a service serving three clients with known work per request, its per-client report against a cycle-counter ground truth | the report within the budget E-S5 sets; shown as runtime-reported in the inspector, with a seeded misreport changing nothing outside the service: its group's usage stays within its quota |
-| Parity | Fiasco and erXos's kernel run the same group-readiness tests (create, bind, trigger, take ready, park, wake); the decisions of C0 and C1 are tested on erXos's kernel alone | identical readiness results on both; quotas, urgency, charging, shares and the finishing share answer unsupported on Fiasco, each by a test, and Fiasco's placement of a woken thread at the head of its level is the one documented scheduling difference |
+| Parity | Fiasco and erXos's kernel run the same group-readiness tests (create, bind, trigger, take ready, park, wake); the decisions of C0 and C1 are tested on erXos's kernel alone | identical readiness results on both; quotas, urgency, charging, shares and the finishing share answer unsupported on Fiasco, each by a test, and the one documented scheduling difference is that on Fiasco a wake preempts a running thread of its own level and takes the head, where erXos's kernel queues it at the tail ([design-fiasco.md](design-fiasco.md#bands)) |
 
 Every test runs under HVF; TCG runs only the deterministic-mode transcript
 and a boot smoke test. A failure seen under one accelerator only is a bug
@@ -2372,7 +2372,7 @@ client's.**
   priority; a group's CPU share can then come only from what Fiasco has: a scheduling context per
   thread with a fixed priority and a time quantum, round robin within a
   priority (`src/kern/sched_context-fixed_prio.cpp:107-111`, `:236-241`;
-  `Ready_queue_fp::requeue`, `src/kern/ready_queue_fp.cpp:158-164`). Fiasco
+  `Ready_queue_fp::requeue`, `src/kern/ready_queue_fp.cpp:161-167`). Fiasco
   has no object that caps a group of threads as a whole; the scheduling
   constraints of the L4Re research paper are not in its tree.
 * *Why it lost.* That is close to C1 already. erXos's own kernel owns its

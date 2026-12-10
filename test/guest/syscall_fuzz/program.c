@@ -47,7 +47,7 @@ _Static_assert(ERX_FIASCO_CALL_DOMAIN_SPACE_CREATE < SERVICE_LABELS, "the servic
 #define TAG_FLAGS_SHIFT	12u
 /* The message registers a call fills: gen.c's, or the UTCB's fewer. */
 #define MRS	(ERX_SYSFUZZ_MRS < L4_UTCB_GENERIC_DATA_SIZE ? ERX_SYSFUZZ_MRS : L4_UTCB_GENERIC_DATA_SIZE)
-/* An opcode sits in the first register's low 16 bits (Fiasco's Opcode_mask, thread.cpp:51). */
+/* An opcode sits in the first register's low 16 bits (Fiasco's Opcode_mask, thread.cpp:52). */
 #define OPCODE_MASK	UINT64_C(0xffff)
 /* The neighbour's pause between its service calls, and a fuzz thread's between looks at the start. */
 #define NEIGHBOUR_PAUSE_US	1000u

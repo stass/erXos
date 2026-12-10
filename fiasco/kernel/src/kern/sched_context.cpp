@@ -95,13 +95,11 @@ Sched_context::Ready_queue::set_current_sched(Sched_context *sched)
           // Its quantum ran out while it was in the kernel: like
           // Timeslice_timeout::expired, it goes behind its equals.
           s->replenish();
-#ifndef ERX_TEST_SPENT_QUANTUM_KEEPS_FRONT // seed: the outgoing context keeps its place
           if (s->in_ready_list())
             {
               dequeue(s);
               enqueue(s, Ready_place::Newly_ready);
             }
-#endif
         }
 
       LOG_SCHED_SAVE(s);

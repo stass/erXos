@@ -372,7 +372,7 @@ erx_fiasco_test_semaphore_up(uint64_t semaphore)
 /*
  * Ends the kernel call root thread index is blocked in with Fiasco's cancel status, as the
  * root's pause does (docs/design-fiasco.md, "Threads, bands and stops"): ex_regs with
- * Exr_cancel (fiasco/kernel/src/kern/thread.cpp:81) and the thread's pc and sp unchanged.
+ * Exr_cancel (fiasco/kernel/src/kern/thread.cpp:82) and the thread's pc and sp unchanged.
  */
 void
 erx_fiasco_test_thread_cancel(uint32_t index)

@@ -517,9 +517,9 @@ case_wake_order(void)
  * The wake turn case (docs/design-fiasco.md, "Bands"): a thread that makes requests of the
  * root's service without pause does not keep another thread of its level from the CPU. The
  * woken one runs within half a quantum, ERX_FIASCO_ROOT_SLICE_US / 2, in the median of the
- * task's rounds (about 0.2 ms on one HVF CPU). Were a caller whose quantum ran out in the
- * kernel to keep its place at the front, the woken one would wait out the caller's next
- * quantum too (about 1 ms, the ERX_TEST_SPENT_QUANTUM_KEEPS_FRONT seed).
+ * task's rounds (about 0.2 ms on one HVF CPU, a timer's step). Neither seed of the ready-queue
+ * placement fails it reliably: it bounds the caller loop's cost to a woken thread, which the
+ * wake order case and spawnio's checks 12-14 do not.
  */
 static void
 case_wake_turn(void)

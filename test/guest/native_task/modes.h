@@ -80,7 +80,7 @@
  * the median, in us, of how long the woken thread waited to run, WAKE_TURN_LIMIT_MS when it
  * did not run while the calls went on.
  */
-#define WAKE_TURN_ROUNDS	5u
+#define WAKE_TURN_ROUNDS	11u
 #define WAKE_TURN_SLEEP_MS	5u
 #define WAKE_TURN_LIMIT_MS	200u
 

@@ -666,7 +666,7 @@ item(id: :fiasco_backend_cpu_topic_liberx_service, title: "Fiasco backend, `libe
   body(text: """
     Fiasco backend, `liberx/backend/fiasco/service.c`, `erx_object_info`'s cpu topic: no CPU reports `idle_time`.
     The one-shot kernel's fine-grained CPU time charges a context only when it is switched away from
-    (`fiasco/kernel/src/kern/context.cpp:1131-1142`, microseconds), and `l4_scheduler_idle_time` returns the idle
+    (`fiasco/kernel/src/kern/context.cpp:1132-1143`, microseconds), and `l4_scheduler_idle_time` returns the idle
     context's count without bringing it up to date (`Scheduler::op_sched_idle`, `kern/scheduler.cpp:125-133`), so a
     CPU that stays idle reads a count that does not grow, and the count includes the interrupts taken while idle.
     Reporting it needs a Fiasco patch that updates the target CPU's idle context first, by a request to that CPU as
@@ -1457,7 +1457,7 @@ item(id: :fiasco_own_warnings_sets_no_warning, title: "Fiasco's own warnings: `c
     Fiasco's own warnings (`fiasco/kernel/src/kern/warn.cpp`, `WARN`): `config/fiasco/kernel.defconfig` sets no warning
     level, so both builds take Kconfig's default `WARN_WARNING`, and a warning goes to the kernel's console by polling whatever the
     debug log's sink is. After the log service's first take such a line can fall inside the console driver's writes, as the
-    reply-capability warning below does at each domain fault; `thread-ipc.cpp:260` (a fault whose pager capability is invalid) is
+    reply-capability warning below does at each domain fault; `thread-ipc.cpp:261` (a fault whose pager capability is invalid) is
     another, whether it fires in erXos's configuration unverified. Either set `WARN_NONE` in the release kernel's configuration
     or publish the interleaving with the release.
     """).
@@ -2614,7 +2614,7 @@ item(id: :fiasco_backend_lock_is_not_the_designs, title: "Fiasco backend, `liber
   body(text: """
     Fiasco backend, `liberx/backend/fiasco/lock.h`: the backend lock is a spinlock whose failed attempt
     yields, not the word and Fiasco semaphore of [Locks](design-fiasco.md#locks). Fiasco's yield puts the thread
-    only behind the ready threads of its own priority (`fiasco/kernel/src/kern/thread-ipc.cpp:452-460`,
+    only behind the ready threads of its own priority (`fiasco/kernel/src/kern/thread-ipc.cpp:453-461`,
     `:824-853`), so a waiter at a band's ceiling that preempted a holder at its base on the same CPU spins and the
     holder never runs to its unlock; the root's locks are shared by the system domain's threads at both
     priorities ("Locks and priorities"). `test/guest/native_lock` (`tools/lib/erx/native_lock.rb`, in no QEMU suite: `make
@@ -2724,7 +2724,7 @@ item(id: :fiasco_quantum_counts_donated_time, title: "Fiasco scheduling: a calle
     caller's level that wakes meanwhile runs once that quantum ends, or at once when its wake
     lands in the caller's own code: the native task suite's `wake_turn` case, a thread calling
     the root's service without pause while another of its level wakes, measures a median wait
-    of 0.2 ms on one HVF CPU, 1 ms when a quantum spent in the kernel keeps the front (Apple M3
+    of 0.2 ms on one HVF CPU (Apple M3
     Max, QEMU 11.1.3, 1 ms quantum; erxos-history
     `bench-investigations/2026-12-10-spawn-reply/fix/`). Settle the rest by charging a quantum
     to the thread's own time alone and measuring the same case against a slow server.
