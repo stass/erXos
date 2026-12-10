@@ -27,7 +27,7 @@ class ErxFileServeTest < Minitest::Test
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
            ending table triggers release nodewords names lanecancel takes
-           lanedown].freeze
+           lanedown ownerlane].freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -144,7 +144,10 @@ MUTANTS = {
     ["\tif (m->extent > t->len)\n", "\tif (false && m->extent > t->len)\n", 'takes'],
   'a lane\'s index freed at its taken end with a record still in flight' =>
     ["\tif (--k->detached == 0)\n", "\tif (--k->detached == 0 || k->next == QUEUE_NONE)\n", 'lanedown',
-     'liberx/erx_file_core.c']
+     'liberx/erx_file_core.c'],
+  'an owner\'s end leaving the records of an ended lane in flight' =>
+    ["\t\tif (!f->live || f->kind != FLIGHT_LANE || f->owner != owner)\n\t\t\tcontinue;\n\t\terx_file_flight_finish",
+     "\t\tif (f->live || true)\n\t\t\tcontinue;\n\t\terx_file_flight_finish", 'ownerlane']
 }.freeze
 
   MODES.each do |mode|

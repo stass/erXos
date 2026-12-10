@@ -405,9 +405,9 @@ typedef struct done {
  * queue id's encoder and decoder; the one function that links an entry,
  * of a kind and index, behind everything queued; the queuing of a cancel of
  * the record in flight at entry behind it, once, through a free cancel cell
- * of its place; and a caller's end, at index of the caller table, which
- * cancels each of its records in flight that has no cancel yet and queues
- * the end behind them all, counted with its detached records.
+ * of its place; and a caller's end, at index of the caller table, queued
+ * behind whatever its end's step queued, its cancels among them, and
+ * counted with its detached records.
  */
 erx_file_effects_t	erx_file_leave(erx_file_core_t *, done_t);
 uint32_t		erx_file_queue_id(const erx_file_core_t *, queue_kind_t, uint32_t index);

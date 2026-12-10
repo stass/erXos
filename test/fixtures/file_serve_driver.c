@@ -1615,7 +1615,6 @@ takes(void)
 	static erx_file_message_t m;
 	uint32_t o = owner_new();
 	uint64_t gw = give(), g, open, ow;
-	erx_file_tag_t tag;
 	served_t done;
 	int32_t s;
 	msg_t w;
@@ -1651,9 +1650,7 @@ takes(void)
 	CHECK(revoke(core, o, g, &port) == 0, "the revoke refused");
 	CHECK(erx_file_next(core, &m) && m.carry.end == ERX_FILE_END_NONE && m.carry.word[0] == gw &&
 	    m.carry.word[1] == ow, "the record not taken first with its rows' words");
-	tag = m.carry.tag;
 	CHECK(answer_status(&m.carry, EIO, &done), "the write's answer was dropped");
-	(void)tag;
 	drain();
 	CHECK(ledger[gw] == 2 && ledger[ow] == 2, "the grant's and the open's words not back");
 	holds_nothing();
@@ -1702,6 +1699,38 @@ lanedown(void)
 	printf("ok lanedown\n");
 }
 
+/*
+ * A lane down while its record is with the owner, then the owner's end:
+ * the owner's end finishes the detached record, and the lane's index is
+ * free once that and the lane's end are both gone.
+ */
+static void
+ownerlane(void)
+{
+	static dom_t a;
+	uint64_t ring[4];
+	uint32_t o = owner_new(), e, nring;
+	erx_file_carry_t c;
+	msg_t m;
+
+	dom_up(&a, 1);
+	m = getattr_msg(GRANT(grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give()), "f"));
+	CHECK(send(&a, &m, &c, &e) == 0, "the getattr not handed to its owner");
+	CHECK(lane_down(core, a.label, &port), "connection_down refused");
+	caller_ends = 0;
+	drain();
+	CHECK(caller_ends == 1 && core->lane[0].caller.state == CALLER_ENDED,
+	    "the lane's index free while its record is with the owner");
+	CHECK(owner_end(core, o, ring, &nring, &port) && nring == 0, "the owner's end refused, or rang an ended lane");
+	drain();
+	CHECK(core->lane[0].caller.state == CALLER_FREE, "the lane's index not free after its owner's end");
+	for (uint64_t w = 1; w < words_next; w++)
+		if (ledger[w] == 1)
+			ledger[w] = 3;
+	holds_nothing();
+	printf("ok ownerlane\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1714,7 +1743,8 @@ main(int argc, char **argv)
 	    { "rows", rows }, { "orphans", orphans }, { "rings", rings }, { "ending", ending }, { "table", table },
 	    { "triggers", triggers }, { "release", release }, { "nodewords", nodewords },
 	    { "names", names }, { "lanecancel", lanecancel },
-	    { "takes", takes }, { "lanedown", lanedown } };
+	    { "takes", takes }, { "lanedown", lanedown },
+	    { "ownerlane", ownerlane } };
 
 	CHECK(argc == 2, "usage: %s MODE", argv[0]);
 	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

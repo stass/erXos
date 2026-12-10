@@ -365,9 +365,7 @@ item(id: :serving_core_fuzz_owner_replies, title: "files, the serving core's row
     input pick a reply's head and tail bytes, its tag, operation and word, as
     `erx_file_record_c_test.rb` does for the record decoder, so a reply past its record's shape
     is fuzzed through the rows it would change. From the second review (none Critical or High):
-    `erx_file_owner_end`'s loop over records whose lane ended is untested (drop its `detached--`
-    and `lane_settle` and no mode fails; a lane index would stay ended): add a mode with a lane
-    down while its record is at the owner, then the owner's end, and that seeded fault. The
+    The
     owner's end must take its rows off the queue before stepping them, since
     `erx_file_row_next` queues a queued row again at `ROW_OWNER_END`: let a queued row become
     `ROW_DEAD_QUEUED` in its place and delete `unqueue_owner` (one sentence of "An owner's end"

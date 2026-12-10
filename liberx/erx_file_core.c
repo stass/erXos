@@ -495,6 +495,7 @@ erx_file_flight_named(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, ui
 /*
  * One detached record of the ended caller at index, or its end once taken,
  * is gone: the one place a caller's index is freed, once neither is left.
+ * Only an ended caller counts detached records, so the count is above 0 here.
  */
 void
 erx_file_caller_let(erx_file_core_t *c, uint32_t index)
