@@ -503,7 +503,9 @@ node_is_idle(const node_row_t *nr)
 /*
  * A node row with nothing resting on it: one ending has its close queued, and
  * a live one a report emptied ends, since a row lasts only while it holds
- * values or something rests on it.
+ * values or something rests on it.  A refill that empties its row and is not
+ * taken leaves the row for the row's next fill (fill_take), an idle row that
+ * eviction or release/1 ends.
  */
 static void
 node_settle(erx_file_core_t *c, uint32_t n)
@@ -2216,14 +2218,21 @@ room_make(erx_file_core_t *c, owner_t *o, uint64_t cost)
 }
 
 /*
- * Takes counted fill f, whose cells and charge cost, into owner o's rows, or
- * answers false when it is not taken: with nothing changed, except that a
- * fill past the share has made room first (room_make).  A fill with an open makes a row of a
- * node o holds none of, one without fills a live row, whose old values it
- * replaces; one that meets a closing row or makes a row the table has none
- * for is not taken, and one that would carry the charge past the share makes
- * room for a later fill and is not taken.  Its open and pages are then the
- * row's, answered none in their places.
+ * Takes counted fill f into owner o's rows, cost being its cells' and row's
+ * charge, and answers whether it was taken; a fill taken has its open and
+ * pages the row's, answered none in their places.
+ *
+ * A fill with an open makes a row of a node o holds none of; one without
+ * refills a live row, which first lets its old values go, as a report
+ * empties a row: its names at once, its pages dropped, still counted until
+ * the port takes their words, and the row becomes the most recently used.
+ * Only then is the fill reckoned, so it is never refused for its own old
+ * names and evicts nothing for its old pages, and the charge stays within the
+ * share: a refill those pages leave no room for is not taken, and leaves the
+ * row emptied for its next fill, which finds them gone once the port has
+ * taken their words.  A fill that meets a closing row or makes a row the
+ * table has none for is not taken, and one that would carry the charge past
+ * the share makes room for a later fill (room_make) and is not taken.
  */
 static bool
 fill_take(erx_file_core_t *c, owner_t *o, erx_file_fill_t *f, uint64_t cost)
@@ -2235,21 +2244,22 @@ fill_take(erx_file_core_t *c, owner_t *o, erx_file_fill_t *f, uint64_t cost)
 
 	if (n == ROW_NONE ? f->open.word == 0 : f->open.word != 0 || c->node[n].row.state != ROW_LIVE)
 		return (false);
-	if (n != ROW_NONE)
+	if (!erx_file_reserve_covers(&c->reserve, erx_cells_pages(&o->cells, cells), &lack))
+		return (false);
+	/* A refill's row is charged already, and node_make charges a new row itself. */
+	if (n != ROW_NONE) {
 		cost -= ERX_FILE_FILL_CELL + o->price;
+		values_empty(c, n);
+		used(c, n, NULL);
+	}
 	if (o->charged + cost > o->share) {
 		room_make(c, o, cost);
 		return (false);
 	}
-	if (!erx_file_reserve_covers(&c->reserve, erx_cells_pages(&o->cells, cells), &lack))
-		return (false);
 	if (n == ROW_NONE) {
 		if ((n = erx_file_node_make(c, o->id, f->path, f->open.word).index) == ROW_NONE)
 			return (false);
 		cost -= ERX_FILE_FILL_CELL + o->price;
-	} else {
-		values_empty(c, n);
-		used(c, n, NULL);
 	}
 	nr = &c->node[n];
 	nr->filled = true;

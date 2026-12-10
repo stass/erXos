@@ -29,7 +29,7 @@ class ErxFileServeTest < Minitest::Test
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
            ending table triggers release nodewords names lanecancel takes
-           lanedown ownerlane fills meets installs answers nonames reportfirst ownerend model].freeze
+           lanedown ownerlane fills meets installs answers nonames reportfirst ownerend refill model].freeze
 
 # A mode's hook in the lane, which only its build carries: "reportfirst" and "model" see each reply as the lane
 # publishes it.
@@ -201,7 +201,14 @@ MUTANTS = {
   'a name fill taken from an owner whose tree fills none' =>
     ['if (!fill_formed(f) || ((f->complete || f->nnames != 0) && !o->names))', 'if (!fill_formed(f))', 'nonames'],
   'a refill that takes its fill without first dropping the row\'s old values' =>
-    ["\t\tvalues_empty(c, n);\n\t\tused(c, n, NULL);\n\t}\n\tnr = &c->node[n];", "\t\tused(c, n, NULL);\n\t}\n\tnr = &c->node[n];",
+    ["\t\tcost -= ERX_FILE_FILL_CELL + o->price;\n\t\tvalues_empty(c, n);\n", "\t\tcost -= ERX_FILE_FILL_CELL + o->price;\n",
+     'model'],
+  'a refill reckoned before its old values go, so they count against it' =>
+    ["\t\tvalues_empty(c, n);\n\t\tused(c, n, NULL);\n\t}\n\tif (o->charged + cost > o->share) {\n\t\troom_make(c, o, cost);\n\t\treturn (false);\n\t}\n",
+     "\t}\n\tif (o->charged + cost > o->share) {\n\t\troom_make(c, o, cost);\n\t\treturn (false);\n\t}\n\tif (n != ROW_NONE) {\n\t\tvalues_empty(c, n);\n\t\tused(c, n, NULL);\n\t}\n",
+     'refill'],
+  'a fill reckoned without what is leaving, so a refill passes the share by its old pages' =>
+    ["\tif (o->charged + cost > o->share) {\n\t\troom_make(c, o, cost);", "\tif (o->charged - o->leaving + cost > o->share) {\n\t\troom_make(c, o, cost);",
      'model'],
   'a report applied before the fills, so a fill read before its change keeps stale bytes' =>
     ["\tuint64_t counted = 0, cost;\n\n\tfor (uint32_t i = 0; i < offer->nfills; i++) {",

@@ -2622,6 +2622,9 @@ ownerend(void)
 #define	MODEL_PAGE	((uint64_t)ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE)
 #define	MODEL_SHARE	(2 * MODEL_ROW + 3 * MODEL_PAGE)
 
+/* The share of the sequences being checked: MODEL_SHARE, or A's alone for model_lone. */
+static uint64_t mshare = MODEL_SHARE;
+
 enum model_op { OP_FILL_A, OP_FILL_B, OP_FILL_C, OP_REPORT_A, OP_REPORT_B, OP_HOLD_A, OP_HOLD_B, OP_READ_A,
     OP_READ_B, OP_DROP, OP_RELEASE, MODEL_OPS };
 
@@ -2727,9 +2730,9 @@ model_room(model_t *m, uint64_t cost)
 	for (uint32_t k = 0; k < m->nuse; k++)
 		if (m->holds[m->use[k]] == 0)
 			could += MODEL_ROW;
-	if (model_charge(m, false) - model_charge(m, true) - could + cost > MODEL_SHARE)
+	if (model_charge(m, false) - model_charge(m, true) - could + cost > mshare)
 		return;
-	while (model_charge(m, false) - model_charge(m, true) + cost > MODEL_SHARE) {
+	while (model_charge(m, false) - model_charge(m, true) + cost > mshare) {
 		if (m->npage_use > 0) {
 			uint8_t p = m->page_use[0];
 
@@ -2745,9 +2748,10 @@ model_room(model_t *m, uint64_t cost)
 }
 
 /*
- * A fill of file i: one that meets a closing row is not taken; one the share
- * has room for is taken, replacing a live row's values; any other makes room
- * (model_room) and is not taken.
+ * A fill of file i: one that meets a closing row is not taken; a refill of a
+ * live row first lets its old values go, its pages dropped and still counted,
+ * and makes it the most recently used; then one the share has room for is
+ * taken, and any other makes room (model_room) and is not taken.
  */
 static void
 model_fill(model_t *m, uint32_t i)
@@ -2756,12 +2760,14 @@ model_fill(model_t *m, uint32_t i)
 
 	if (m->row[i] == M_CLOSING)
 		return;
-	if (model_charge(m, false) + cost > MODEL_SHARE) {
+	if (m->row[i] == M_LIVE) {
+		model_empty(m, i);
+		list_last(m->use, &m->nuse, (uint8_t)i);
+	}
+	if (model_charge(m, false) + cost > mshare) {
 		model_room(m, cost);
 		return;
 	}
-	if (m->row[i] == M_LIVE)
-		model_empty(m, i);
 	m->row[i] = M_LIVE;
 	m->filled[i] = true;
 	list_last(m->use, &m->nuse, (uint8_t)i);
@@ -2971,47 +2977,138 @@ model_step(enum model_op op)
 	model_check();
 }
 
+/*
+ * A refill lets its row's old values go before it is reckoned: a held
+ * directory whose names fill its owner's share takes a refill of as many
+ * others at once, since names leave with no word to wait for, and the charge
+ * is the share again, never past it.
+ */
+static void
+refill(void)
+{
+	static dom_t a;
+	const uint64_t share = ERX_FILE_FILL_CELL + 4 * ERX_FILE_FILL_CELL;
+	uint32_t o, e;
+	uint64_t g, other, held;
+	erx_file_carry_t c;
+	erx_file_reply_t out;
+	erx_file_effects_t fx;
+	erx_file_fill_t f[1];
+	erx_file_offer_t of = { .nfills = 1, .fills = f };
+
+	names_made();
+	CHECK(erx_file_owner_start(core, SHAPE(share, 0), &o), "no owner row");
+	dom_up(&a, 1);
+	g = grant_new(o, 1, ERX_FILE_RW, 20, give());
+	other = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
+	CHECK(reaches(&a, M(getattr_msg(GRANT(g, "x"))), &c, &e, &out), "a walk in an empty root");
+	f[0] = dir_fill(20, 0, 4);
+	while (!(fx = offer_reply(&c, ENOENT, NULL, &of)).ok && fx.lack != 0)
+		reserve_give(fx.lack);
+	CHECK(fx.ok, "the fill's reply was not answered");
+	fill_taken(&f[0]);
+	(void)client_status(&a, e, &out);
+	CHECK(row_of(owner_of(o), 20)->complete && owner_of(o)->charged == share, "the directory does not fill the share");
+	CHECK(at_core(&a, M(open_msg(GRANT(g, NULL), ERX_FILE_ACCESS_NONE, 0)), &out) == 0, "a held directory");
+	held = open_of(&out);
+
+	/* The refill, on a record of the owner's other grant, which says nothing of the directory. */
+	CHECK(reaches(&a, M(getattr_msg(GRANT(other, "f"))), &c, &e, &out), "a getattr in the other grant");
+	fill_opens = false;
+	f[0] = dir_fill(20, 4, 4);
+	fill_opens = true;
+	while (!(fx = offer_reply(&c, ENOENT, NULL, &of)).ok && fx.lack != 0)
+		reserve_give(fx.lack);
+	CHECK(fx.ok, "the refill's reply was not answered");
+	fill_taken(&f[0]);
+	(void)client_status(&a, e, &out);
+	CHECK(row_of(owner_of(o), 20)->complete && owner_of(o)->charged == share && owner_charge_holds(core, owner_of(o)),
+	    "a held directory's refill was refused for the names it replaces");
+	CHECK(at_core(&a, M(getattr_msg(GRANT(g, "n00000"))), &out) == ENOENT, "a name the refill replaced is still known");
+
+	CHECK(at_core(&a, M(on_open(ERX_FILE_OP_CLOSE, held)), &out) == 0, "the held directory's close");
+	printf("ok refill\n");
+}
+
+static const erx_file_shape_t msh = { .lanes = 1, .owners = 1, .grants = 2, .nodes = 4,
+    .label_end = UINT64_C(1) << 40 };
+static void *mmem;
+
+/* A new core and owner of share mshare, its grants at A and B, for the sequence in mseq. */
+static void
+model_begin(void)
+{
+	for (uint64_t w = 1; w < words_next; w++)
+		ledger[w] = 0;
+	words_next = 1;
+	memset(mmem, 0, erx_file_core_size(&msh));
+	CHECK((core = erx_file_core_init(mmem, &msh)) != NULL, "the core refused its shape");
+	dom_lanes(&mdom);
+	CHECK(erx_file_owner_start(core, SHAPE(mshare, MODEL_PRICE), &mowner), "no owner row");
+	mgrant[0] = grant_new(mowner, 1, ERX_FILE_RW, model_path[0], give());
+	mgrant[1] = grant_new(mowner, 1, ERX_FILE_RW, model_path[1], give());
+	reserve_give(2);
+	memset(&mstate, 0, sizeof(mstate));
+	mopen[0] = mopen[1] = 0;
+}
+
+/* The owner answers the closes it took, and its end hands every other word back once. */
+static void
+model_end(void)
+{
+	uint64_t ring[1];
+	uint32_t nring;
+
+	(void)drain();
+	CHECK(owner_end(core, mowner, ring, &nring, &port), "%s: the owner's end refused", mseq);
+	(void)drain();
+	all_back();
+	spare_back(erx_file_reserve_end(&core->reserve));
+}
+
+/*
+ * A lone refill of A in a share A fills: its old pages go and still count,
+ * so the refill is not taken and the charge stays the share; the row's next
+ * fill, after the port has taken their words, fits.
+ */
+static void
+model_lone(void)
+{
+	const node_row_t *nr;
+
+	mshare = MODEL_ROW + 2 * MODEL_PAGE;
+	memcpy(mseq, "aaa", 4);
+	model_begin();
+	model_step(OP_FILL_A);
+	CHECK(owner_of(mowner)->charged == mshare, "A's fill does not fill the share");
+	model_step(OP_FILL_A);
+	nr = model_row_of(0);
+	CHECK(nr != NULL && !nr->filled && owner_of(mowner)->charged == mshare && owner_of(mowner)->leaving == 2 * MODEL_PAGE,
+	    "A's refill under a share A fills was taken, or its old pages left the charge before their words");
+	model_step(OP_FILL_A);
+	CHECK(model_row_of(0)->filled && owner_of(mowner)->charged == mshare && owner_of(mowner)->leaving == 0,
+	    "A's refill after its old words were taken did not fit");
+	model_end();
+	mshare = MODEL_SHARE;
+}
+
 static void
 model(void)
 {
-	static const erx_file_shape_t sh = { .lanes = 1, .owners = 1, .grants = 2, .nodes = 4,
-	    .label_end = UINT64_C(1) << 40 };
-	size_t size = erx_file_core_size(&sh);
-	void *mem;
-	uint64_t total = 1, ring[1];
-	uint32_t nring;
+	uint64_t total = 1;
 
-	CHECK(posix_memalign(&mem, 64, size) == 0, "no memory");
-	memset(mem, 0, size);
-	CHECK((core = erx_file_core_init(mem, &sh)) != NULL, "the core refused its shape");
+	CHECK(posix_memalign(&mmem, 64, erx_file_core_size(&msh)) == 0, "no memory");
 	dom_up(&mdom, 1);
+	model_lone();
 	for (uint32_t k = 0; k < MODEL_LENGTH; k++)
 		total *= MODEL_OPS;
 	for (uint64_t s = 0; s < total; s++) {
-		for (uint64_t w = 1; w < words_next; w++)
-			ledger[w] = 0;
-		words_next = 1;
-		if (s > 0) {
-			memset(mem, 0, size);
-			CHECK((core = erx_file_core_init(mem, &sh)) != NULL, "the core refused its shape");
-			dom_lanes(&mdom);
-		}
-		CHECK(erx_file_owner_start(core, SHAPE(MODEL_SHARE, MODEL_PRICE), &mowner), "no owner row");
-		mgrant[0] = grant_new(mowner, 1, ERX_FILE_RW, model_path[0], give());
-		mgrant[1] = grant_new(mowner, 1, ERX_FILE_RW, model_path[1], give());
-		reserve_give(2);
-		memset(&mstate, 0, sizeof(mstate));
-		mopen[0] = mopen[1] = 0;
 		for (uint32_t k = 0, x = (uint32_t)s; k < MODEL_LENGTH; k++, x /= MODEL_OPS)
 			mseq[k] = (char)('a' + x % MODEL_OPS);
+		model_begin();
 		for (uint32_t k = 0; k < MODEL_LENGTH; k++)
 			model_step((enum model_op)(mseq[k] - 'a'));
-		/* The owner answers the closes it took, and its end hands every other word back once. */
-		(void)drain();
-		CHECK(owner_end(core, mowner, ring, &nring, &port), "%s: the owner's end refused", mseq);
-		(void)drain();
-		all_back();
-		spare_back(erx_file_reserve_end(&core->reserve));
+		model_end();
 	}
 	printf("ok model\n");
 }
@@ -3031,7 +3128,7 @@ main(int argc, char **argv)
 	    { "takes", takes }, { "lanedown", lanedown },
 	    { "ownerlane", ownerlane }, { "fills", fills }, { "meets", meets }, { "installs", installs },
 	    { "answers", answers }, { "nonames", nonames }, { "reportfirst", reportfirst },
-	    { "ownerend", ownerend }, { "model", model } };
+	    { "ownerend", ownerend }, { "refill", refill }, { "model", model } };
 
 	CHECK(argc == 2, "usage: %s MODE", argv[0]);
 	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

@@ -626,7 +626,11 @@ logarithmic. The core checks each fill whole before it takes any of
 it, and a fill it cannot take, for want of room or because it is
 malformed, is simply left out: the reply still goes, and the
 references the owner offered with that fill come straight back in the
-same call. A filled page is the block cache's own bytes, held by
+same call. A fill that replaces a file's values lets the old ones go
+first, so it never makes room for what it replaces; when the old pages
+still leave no room, that fill is not taken, and the file's next fill,
+once they are gone, is. A
+filled page is the block cache's own bytes, held by
 reference; when the core drops it, by eviction or because the owner
 reported its file changed, the reference joins its owner's list of
 dropped pages, which waits as one entry on the one queue of what the
