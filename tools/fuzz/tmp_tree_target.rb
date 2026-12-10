@@ -10,7 +10,7 @@
 # write past a small cap.
 make = ->(what, dir, name, text: 0, target: 0) { [5, what, dir, name, 0, 3, 0, text, target] }
 Erx::PackFuzz.declare_target(
-  sources: ['liberx/erx_tmp_tree.c'],
+  sources: ['liberx/erx_tmp_tree.c', 'liberx/erx_file_reserve.c', 'liberx/erx_avl.c'],
   seeds: {
     'file' => [4, *make.call(0, 0, 0), 7, 0, 0, 5, 0x41, 6, 0, 0, 5,
                10, 1, 0, 1, 0x08, 0, 3, 0, 0, 14, 0, 11, 0, 0, 0, 0].pack('C*'),

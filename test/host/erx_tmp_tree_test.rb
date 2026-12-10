@@ -26,6 +26,10 @@ class ErxTmpTreeTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   TREE = File.join(ROOT, 'liberx/erx_tmp_tree.c')
+  # The tree and the modules it is built with (docs/design-file-requests.md, "Pages, cells and
+  # ordered lookups are one module each").
+  RESERVE = File.join(ROOT, 'liberx/erx_file_reserve.c')
+  SOURCES = [TREE, RESERVE, File.join(ROOT, 'liberx/erx_avl.c')].freeze
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g',
            '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'].freeze
   CASES = 400
@@ -35,7 +39,7 @@ class ErxTmpTreeTest < Minitest::Test
   CELLS_PER_PAGE = 10
   INDEX_CELLS_PER_PAGE = 63
 
-  # A seeded fault, the edit that plants it, and how it must be caught.
+  # A seeded fault, the edit that plants it, how it must be caught and, past the tree, its file.
   MUTANTS = {
     'an append that writes at the offset' =>
       ['at = o->append ? (uint64_t)n->size : (uint64_t)q->u.write.offset;',
@@ -45,12 +49,12 @@ class ErxTmpTreeTest < Minitest::Test
     'a rename that skips the ancestor check' =>
       ['if (moved->kind == ERX_TMP_DIRECTORY && ancestor(t, moved, nd))', 'if (false)', :differential],
     'a write that takes pages the reserve lacks' =>
-      ["\tif (!covered(t, &need, lack))\n\t\treturn SHORT;\n\tfor (done = 0;",
-       "\tif (!covered(t, &need, lack) && false)\n\t\treturn SHORT;\n\tfor (done = 0;", :fuzz],
+      ["\tif (!covered(t, reserve, &need, lack))\n\t\treturn SHORT;\n\tfor (done = 0;",
+       "\tif (!covered(t, reserve, &need, lack) && false)\n\t\treturn SHORT;\n\tfor (done = 0;", :fuzz],
     "an open's handle made of its node's inode number" =>
       ['o->handle = stamp;', 'o->handle = n->ino;', :handles],
     'a freed cell never taken again' =>
-      ["\tpage_push(&c->free, cell);\n\tc->nfree++;\n", "\t(void)c;\n\t(void)cell;\n", :memory]
+      ["\tpush(&c->free, cell);\n\tc->nfree++;\n", "\t(void)c;\n\t(void)cell;\n", :memory, RESERVE]
   }.freeze
 
   # What the "handles" mode prints when each handle names its own open.
@@ -63,7 +67,7 @@ class ErxTmpTreeTest < Minitest::Test
   def test_c_tree_answers_as_erx_ramfs_core
     Dir.mktmpdir('erx-tmp-tree-') do |work|
       cases, expected = erlang_cases(work)
-      mismatch = differ(driver(work, TREE), cases, expected)
+      mismatch = differ(driver(work, SOURCES), cases, expected)
       assert_nil mismatch, mismatch
     end
   end
@@ -77,7 +81,7 @@ class ErxTmpTreeTest < Minitest::Test
   def test_counting_rows
     Dir.mktmpdir('erx-tmp-tree-') do |work|
       output, errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '60',
-                                              driver(work, TREE), 'counts', stdin_data: '')
+                                              driver(work, SOURCES), 'counts', stdin_data: '')
       assert status.success?, errors
       rows = output.lines.to_h { |line| line.chomp.split(': ', 2) }
       expect = lambda do |name, steps:, copies:, shorts: 0, fetched: 0, returned: 0|
@@ -95,26 +99,30 @@ class ErxTmpTreeTest < Minitest::Test
 
   # docs/design-file-requests.md, "Tests", the row "A handle is answered once".
   def test_a_handle_is_answered_once
-    Dir.mktmpdir('erx-tmp-tree-') { |work| assert_equal HANDLES_ANSWERED_ONCE, handles_output(work, TREE) }
+    Dir.mktmpdir('erx-tmp-tree-') { |work| assert_equal HANDLES_ANSWERED_ONCE, handles_output(work, SOURCES) }
   end
 
   def test_fuzz_seeds_pass
     Dir.mktmpdir('erx-tmp-tree-fuzz-') do |work|
-      output, status = run_fuzz(work, TREE, fuzz_target.seeds.keys)
+      output, status = run_fuzz(work, SOURCES, fuzz_target.seeds.keys)
       assert status.success?, output
     end
   end
 
   def test_seeded_faults_are_caught
-    source = File.read(TREE)
     Dir.mktmpdir('erx-tmp-tree-mutant-') do |work|
       cases, expected = erlang_cases(work)
-      # A seeded copy includes the tree's private header from beside it, as the tree does.
-      File.write(File.join(work, 'erx_tmp_tree_impl.h'), File.read(File.join(ROOT, 'liberx/erx_tmp_tree_impl.h')))
-      MUTANTS.each do |name, (original, replacement, catcher)|
+      # A seeded copy includes liberx's private headers from beside it, as the tree does.
+      %w[erx_tmp_tree_impl.h erx_avl.h].each do |header|
+        File.write(File.join(work, header), File.read(File.join(ROOT, 'liberx', header)))
+      end
+      MUTANTS.each do |name, (original, replacement, catcher, file)|
+        file ||= TREE
+        source = File.read(file)
         assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
-        mutant = File.join(work, "#{name.delete('^a-z')}.c")
-        File.write(mutant, source.sub(original, replacement))
+        seeded = File.join(work, "#{name.delete('^a-z')}.c")
+        File.write(seeded, source.sub(original, replacement))
+        mutant = SOURCES.map { |path| path == file ? seeded : path }
         caught = case catcher
                  when :differential then !differ(driver(work, mutant), cases, expected).nil?
                  when :fuzz then !run_fuzz(work, mutant, fuzz_target.seeds.keys).last.success?
@@ -141,19 +149,18 @@ class ErxTmpTreeTest < Minitest::Test
     cap.fdiv(CELL * CELLS_PER_PAGE).ceil + 1 + cap / 4096 + (cap / 4096 + opens).fdiv(INDEX_CELLS_PER_PAGE).ceil
   end
 
-  # What the driver's "handles" mode over tree prints, or its errors when it fails.
-  def handles_output(work, tree)
+  # What the driver's "handles" mode over sources prints, or its errors when it fails.
+  def handles_output(work, sources)
     output, errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '60',
-                                            driver(work, tree), 'handles', stdin_data: '')
+                                            driver(work, sources), 'handles', stdin_data: '')
     status.success? ? output : errors
   end
 
-  # Whether a tree's memory passes the bound: the counting rows' driver over tree.
-  # Whether tree's memory row printed and its pages passed the bound; a driver that fails
+  # Whether the tree's memory row printed and its pages passed the bound; a driver that fails
   # before the row judges nothing, so it counts as not caught.
-  def memory_bound_exceeded?(work, tree)
+  def memory_bound_exceeded?(work, sources)
     output, _errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '120',
-                                             driver(work, tree), 'counts', stdin_data: '')
+                                             driver(work, sources), 'counts', stdin_data: '')
     row = output.lines.find { |line| line.start_with?('memory per cap') }
     return false unless status.success? && row
 
@@ -178,11 +185,14 @@ class ErxTmpTreeTest < Minitest::Test
     [cases, expected]
   end
 
-  # Builds the driver over tree, a path to erx_tmp_tree.c or a seeded copy.
-  def driver(work, tree)
-    program = File.join(work, "driver-#{File.basename(tree, '.c')}")
+  # The seeded file's name among sources, or the tree's.
+  def label(sources) = File.basename(sources.find { |path| !SOURCES.include?(path) } || TREE, '.c')
+
+  # Builds the driver over sources, SOURCES or SOURCES with one file a seeded copy.
+  def driver(work, sources)
+    program = File.join(work, "driver-#{label(sources)}")
     output, status = Open3.capture2e(COMPILER, *FLAGS, '-I', File.join(ROOT, 'include'), '-I', File.join(ROOT, 'liberx'),
-                                     File.join(ROOT, 'test/fixtures/tmp_tree_driver.c'), tree, '-o', program,
+                                     File.join(ROOT, 'test/fixtures/tmp_tree_driver.c'), *sources, '-o', program,
                                      stdin_data: '')
     assert status.success?, output
     program
@@ -208,11 +218,12 @@ class ErxTmpTreeTest < Minitest::Test
 
   def blocks(text) = text.lines.slice_before(/^case /).to_a
 
-  # Builds the fuzz target over tree and runs it once over the named seeds.
-  def run_fuzz(work, tree, names)
-    program = File.join(work, "fuzz-#{File.basename(tree, '.c')}")
+  # Builds the fuzz target over sources and runs it once over the named seeds.
+  def run_fuzz(work, sources, names)
+    program = File.join(work, "fuzz-#{label(sources)}")
+    seeded = SOURCES.zip(sources).to_h
     command = Erx::PackFuzz.compile_command(fuzz_target, root: ROOT, compiler: COMPILER, program: program)
-    output, status = Open3.capture2e(*command.map { |arg| arg == TREE ? tree : arg }, stdin_data: '')
+    output, status = Open3.capture2e(*command.map { |arg| seeded.fetch(arg, arg) }, stdin_data: '')
     assert status.success?, output
     seeds = names.map do |name|
       File.join(work, "seed-#{name}").tap { |path| File.binwrite(path, fuzz_target.seeds.fetch(name)) }

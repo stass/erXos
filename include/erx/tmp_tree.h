@@ -14,16 +14,18 @@
  * decides it whole and answers it, or answers short and changes nothing.
  *
  * The tree makes no kernel call, reads no global state and allocates
- * nothing: its memory is pages its caller hands it.  It keeps a reserve
- * of them; a step that needs more pages than the reserve holds answers
- * ERX_TMP_SHORT with the count, its caller hands that many pages over with
- * erx_tmp_tree_give outside the lock and runs the step again.  Its memory
- * is laid out as docs/design-tmp.md, "The tree's memory", gives: a file's
- * chunk and a link text longer than ERX_TMP_CELL are a page each, charged
+ * nothing: its memory is pages of the core's one reserve
+ * (include/erx/file_reserve.h), which the caller passes to every step.  A
+ * step that needs more pages than the reserve holds answers
+ * ERX_TMP_SHORT with the count; its caller gives the reserve that many
+ * pages outside the lock and runs the step again.  Its memory is laid
+ * out as docs/design-tmp.md, "The tree's memory", gives: a file's chunk
+ * and a link text longer than ERX_TMP_CELL are a page each, charged
  * ERX_TMP_PAGE; a node, a directory entry and a shorter link text are a
- * cell each, charged ERX_TMP_CELL; chunk and open records are index cells,
- * charged nothing.  Whole pages a step frees go to the reserve, and
- * erx_tmp_tree_take hands back each page past the reserve's keep.
+ * cell each, charged ERX_TMP_CELL; chunk and open records are index
+ * cells, charged nothing.  The cells come from the tree's own two cell
+ * sets.  Whole pages a step frees go back to the reserve, and what lies
+ * past its keep is the caller's to take out with erx_file_reserve_spare.
  *
  * An open's handle is the stamp of the step that made it and names one
  * open record, so a handle is answered once: after its clunk a read or a
@@ -39,8 +41,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The size of a page the caller hands over, and of a file's chunk. */
-#define ERX_TMP_PAGE		4096u
+#include "erx/file_reserve.h"
+
+/* The size of a page of the reserve, and of a file's chunk. */
+#define ERX_TMP_PAGE		ERX_FILE_RESERVE_PAGE
 /* Linux's NAME_MAX, PATH_MAX less its NUL, and tmpfs's largest file. */
 #define ERX_TMP_NAME_MAX	255u
 #define ERX_TMP_LINK_MAX	4095u
@@ -55,9 +59,9 @@
  * bytes takes, and its charge (docs/design-tmp.md, "Charges").
  */
 #define ERX_TMP_CELL		384u
-/* The most pages the reserve keeps: the most one step takes, the 17 chunks
- * of a 64 KiB write that starts inside a page and one page of their index
- * cells (docs/design-file-requests.md, "The file core"). */
+/* The keep of a reserve that serves the tree: the most one step takes,
+ * the 17 chunks of a 64 KiB write that starts inside a page and one page
+ * of their index cells (docs/design-file-requests.md, "The file core"). */
 #define ERX_TMP_KEEP		18u
 
 typedef struct erx_tmp_tree erx_tmp_tree_t;
@@ -265,40 +269,31 @@ typedef struct erx_tmp_counts {
 	uint64_t	steps;
 	uint64_t	shorts;
 	uint64_t	bytes_copied;	/* file bytes copied in by writes, out by reads */
-	uint64_t	pages_given;
-	uint64_t	pages_taken;
 } erx_tmp_counts_t;
 
 /*
  * An empty tree in page, one page of ERX_TMP_PAGE bytes the caller keeps
  * until the tree ends: its root takes stamp as its inode number, under a
- * cap of cap bytes of charges, and its reserve keeps up to ERX_TMP_KEEP pages.
+ * cap of cap bytes of charges.
  */
 erx_tmp_tree_t	*erx_tmp_tree_new(void *page, uint64_t cap, uint64_t stamp,
 		    int64_t now);
 
 /*
  * One request decided whole, with stamp a fresh value of the domain's file
- * version counter, never 0 (EINVAL), and now the time in nanoseconds.
- * On ERX_TMP_SHORT,
- * *pages is the count the reserve lacks.
+ * version counter, never 0 (EINVAL), and now the time in nanoseconds,
+ * taking its pages from reserve and giving back the pages it frees.
+ * On ERX_TMP_SHORT, *pages is the count the reserve lacks.
  */
-enum erx_tmp_answer erx_tmp_step(erx_tmp_tree_t *, const erx_tmp_request_t *,
-		    uint64_t stamp, int64_t now, erx_tmp_reply_t *,
-		    uint32_t *pages);
-
-/* Hands the tree one page of ERX_TMP_PAGE bytes for its reserve. */
-void		 erx_tmp_tree_give(erx_tmp_tree_t *, void *page);
-
-/* Takes back one page past the reserve's keep, zeroed, or NULL when none is. */
-void		*erx_tmp_tree_take(erx_tmp_tree_t *);
+enum erx_tmp_answer erx_tmp_step(erx_tmp_tree_t *, erx_file_reserve_t *reserve,
+		    const erx_tmp_request_t *, uint64_t stamp, int64_t now,
+		    erx_tmp_reply_t *, uint32_t *pages);
 
 /*
- * Ends the tree: every page it holds, cell pages included, moves to the
- * reserve and the keep drops to 0, so erx_tmp_tree_take hands all of them back.  The tree's
- * own page is the caller's again once take answers NULL.
+ * Ends the tree: every page it holds, cell pages included, goes back to
+ * reserve, and the tree's own page is the caller's again.
  */
-void		 erx_tmp_tree_end(erx_tmp_tree_t *);
+void		 erx_tmp_tree_end(erx_tmp_tree_t *, erx_file_reserve_t *reserve);
 
 uint64_t	 erx_tmp_tree_held(const erx_tmp_tree_t *);
 uint64_t	 erx_tmp_tree_root(const erx_tmp_tree_t *);

@@ -8,25 +8,26 @@
  * the C form of erlang/apps/erx_files/src/erx_ramfs_core.erl, which stays
  * in the tree as its oracle and gives every rule here its order.
  *
- * Nodes are found by inode number, a directory's entries by name and by
- * the sequence number each took when it was made, and a file's chunks by
- * index, each through one balanced tree (an AVL tree with parent links,
- * walked by loops, never by recursion).  Every operation runs its checks
- * and computes its charge first, then the pages it needs, and only then
- * changes the tree, so a refusal and a short answer leave it as it was.
+ * Nodes are found by inode number, a directory's entries by name and by the
+ * sequence number each took when it was made, and a file's chunks by index,
+ * each through one balanced tree of liberx/erx_avl.c.  Every operation runs
+ * its checks and computes its charge first, then the pages it needs, and
+ * only then changes the tree, so a refusal and a short answer leave it as
+ * it was.
  *
  * Memory (docs/design-tmp.md, "The tree's memory"): a file's chunk and a
- * link text longer than ERX_TMP_CELL take a page from the reserve; nodes,
- * entries and shorter texts take a cell of ERX_TMP_CELL bytes, and chunk
- * and open records an index cell of INDEX_CELL, each cut from reserve
- * pages.  A charge is taken with its cell or page and returned with it,
- * so held is the memory of the tree's charged cells and pages by
- * construction.  There is one size of charged cell, so a cell freed by
- * one kind is taken by whatever the tree makes next; cell pages stay with
- * the tree until it ends, and a freed page goes back to the reserve.
+ * link text longer than ERX_TMP_CELL take a page from the core's reserve,
+ * which every step is handed (include/erx/file_reserve.h); nodes, entries and
+ * shorter texts take a cell of ERX_TMP_CELL bytes, and chunk and open
+ * records an index cell of INDEX_CELL, each from one of the tree's two cell
+ * sets.  A charge is taken with its cell or page and returned with it, so
+ * held is the memory of the tree's charged cells and pages by
+ * construction.  There is one size of charged cell, so a cell freed by one
+ * kind is taken by whatever the tree makes next; cell pages stay with the
+ * tree until it ends, and a freed page goes back to the reserve.
  *
- * Opens: each is a record under its handle, the stamp of the step that
- * made it, so a handle names one open and a clunk ends only that one.
+ * Opens: each is a record under its handle, the stamp of the step that made
+ * it, so a handle names one open and a clunk ends only that one.
  */
 
 #include <errno.h>
@@ -46,15 +47,13 @@
 #define OWNER_WRITE	0200u
 #define OWNER_SEARCH	0100u
 
-/* A page cut into cells starts with this link; its cells follow. */
-#define CELL_PAGE_HEAD	16u
 /* An index cell: a chunk's record or an open's, charged nothing. */
 #define INDEX_CELL	64u
 
 _Static_assert(sizeof(struct erx_tmp_tree) <= ERX_TMP_PAGE, "the tree fits its page");
-_Static_assert((ERX_TMP_PAGE - CELL_PAGE_HEAD) / ERX_TMP_CELL == 10, "ten cells to a page");
-_Static_assert((ERX_TMP_PAGE - CELL_PAGE_HEAD) / INDEX_CELL == 63, "63 index cells to a page");
-_Static_assert(ERX_TMP_CELL % 16 == 0 && INDEX_CELL % 16 == 0 && CELL_PAGE_HEAD % 16 == 0,
+_Static_assert(ERX_CELLS_PER_PAGE(ERX_TMP_CELL) == 10, "ten cells to a page");
+_Static_assert(ERX_CELLS_PER_PAGE(INDEX_CELL) == 63, "63 index cells to a page");
+_Static_assert(ERX_TMP_CELL % 16 == 0 && INDEX_CELL % 16 == 0 && ERX_CELLS_HEAD % 16 == 0,
     "every cell is aligned for any record");
 _Static_assert(sizeof(struct node) <= ERX_TMP_CELL, "a node fits its cell");
 _Static_assert(offsetof(struct entry, name) + ERX_TMP_NAME_MAX <= ERX_TMP_CELL,
@@ -77,250 +76,9 @@ struct demand {
 /* A step's answer before the dispatcher: a reply, a refusal or short. */
 #define SHORT	(-1)
 
-static void	avl_link(struct avl **, struct avl *, struct avl **, struct avl *);
-static void	avl_unlink(struct avl **, struct avl *);
-
 /* ------------------------------------------------------------------------
- * Balanced trees
+ * Pages and cells, from the step's reserve
  * --------------------------------------------------------------------- */
-
-/* Puts new in old's place under old's parent, or at the root. */
-static void
-avl_replace(struct avl **root, struct avl *old, struct avl *new)
-{
-	struct avl *p = old->parent;
-
-	if (p == NULL)
-		*root = new;
-	else if (p->left == old)
-		p->left = new;
-	else
-		p->right = new;
-	if (new != NULL)
-		new->parent = p;
-}
-
-static void
-avl_rotate_left(struct avl **root, struct avl *x)
-{
-	struct avl *y = x->right;
-
-	x->right = y->left;
-	if (y->left != NULL)
-		y->left->parent = x;
-	avl_replace(root, x, y);
-	y->left = x;
-	x->parent = y;
-}
-
-static void
-avl_rotate_right(struct avl **root, struct avl *x)
-{
-	struct avl *y = x->left;
-
-	x->left = y->right;
-	if (y->right != NULL)
-		y->right->parent = x;
-	avl_replace(root, x, y);
-	y->right = x;
-	x->parent = y;
-}
-
-/*
- * Rebalances x, whose balance is 2 or -2, by one or two rotations;
- * answers whether its subtree came out lower than it was.
- */
-static bool
-avl_rebalance(struct avl **root, struct avl *x)
-{
-	struct avl *y, *z;
-
-	if (x->balance == 2) {
-		y = x->right;
-		if (y->balance >= 0) {
-			avl_rotate_left(root, x);
-			if (y->balance == 0) {
-				x->balance = 1;
-				y->balance = -1;
-				return false;
-			}
-			x->balance = 0;
-			y->balance = 0;
-			return true;
-		}
-		z = y->left;
-		avl_rotate_right(root, y);
-		avl_rotate_left(root, x);
-		x->balance = z->balance == 1 ? -1 : 0;
-		y->balance = z->balance == -1 ? 1 : 0;
-		z->balance = 0;
-		return true;
-	}
-	y = x->left;
-	if (y->balance <= 0) {
-		avl_rotate_right(root, x);
-		if (y->balance == 0) {
-			x->balance = -1;
-			y->balance = 1;
-			return false;
-		}
-		x->balance = 0;
-		y->balance = 0;
-		return true;
-	}
-	z = y->right;
-	avl_rotate_left(root, y);
-	avl_rotate_right(root, x);
-	x->balance = z->balance == -1 ? 1 : 0;
-	y->balance = z->balance == 1 ? -1 : 0;
-	z->balance = 0;
-	return true;
-}
-
-/* Attaches n at slot, a NULL child pointer of parent (or the root). */
-static void
-avl_link(struct avl **root, struct avl *parent, struct avl **slot,
-    struct avl *n)
-{
-	struct avl *child = n, *p;
-
-	n->left = n->right = NULL;
-	n->parent = parent;
-	n->balance = 0;
-	*slot = n;
-	for (p = parent; p != NULL; child = p, p = p->parent) {
-		p->balance += child == p->left ? -1 : 1;
-		if (p->balance == 0)
-			return;
-		if (p->balance == 2 || p->balance == -2) {
-			avl_rebalance(root, p);
-			return;
-		}
-	}
-}
-
-static void
-avl_unlink(struct avl **root, struct avl *n)
-{
-	struct avl *parent, *s, *child, *up;
-	bool left, up_left;
-
-	if (n->left == NULL || n->right == NULL) {
-		child = n->left != NULL ? n->left : n->right;
-		parent = n->parent;
-		left = parent != NULL && parent->left == n;
-		avl_replace(root, n, child);
-	} else {
-		/* n's successor s, which has no left child, takes n's place. */
-		for (s = n->right; s->left != NULL; s = s->left)
-			;
-		if (s->parent == n) {
-			parent = s;
-			left = false;
-		} else {
-			parent = s->parent;
-			left = true;
-			parent->left = s->right;
-			if (s->right != NULL)
-				s->right->parent = parent;
-			s->right = n->right;
-			n->right->parent = s;
-		}
-		s->left = n->left;
-		n->left->parent = s;
-		s->balance = n->balance;
-		avl_replace(root, n, s);
-	}
-	/* The side that lost height climbs until a subtree keeps its own. */
-	while (parent != NULL) {
-		up = parent->parent;
-		up_left = up != NULL && up->left == parent;
-		parent->balance += left ? 1 : -1;
-		if (parent->balance == 1 || parent->balance == -1)
-			return;
-		if (parent->balance != 0 && !avl_rebalance(root, parent))
-			return;
-		parent = up;
-		left = up_left;
-	}
-}
-
-/* ------------------------------------------------------------------------
- * Pages and cells
- * --------------------------------------------------------------------- */
-
-static void
-page_push(void **list, void *page)
-{
-	*(void **)page = *list;
-	*list = page;
-}
-
-static void *
-page_pop(void **list)
-{
-	void *page = *list;
-
-	*list = *(void **)page;
-	return page;
-}
-
-static void
-cells_init(struct cells *c, size_t size)
-{
-	c->free = NULL;
-	c->nfree = 0;
-	c->size = (uint32_t)size;
-	c->per_page = (uint32_t)((ERX_TMP_PAGE - CELL_PAGE_HEAD) / size);
-}
-
-/* The pages c must cut to hand out n cells. */
-static uint64_t
-cells_pages(const struct cells *c, uint64_t n)
-{
-	return n <= c->nfree ? 0 : (n - c->nfree + c->per_page - 1) / c->per_page;
-}
-
-/* A page from the reserve, which the step's demand made sure holds it. */
-static void *
-take_page(erx_tmp_tree_t *t)
-{
-	t->reserved--;
-	return page_pop(&t->reserve);
-}
-
-static void
-free_page(erx_tmp_tree_t *t, void *page)
-{
-	page_push(&t->reserve, page);
-	t->reserved++;
-}
-
-/* A free cell of c, cutting a reserve page into cells when c has none. */
-static void *
-cut(erx_tmp_tree_t *t, struct cells *c)
-{
-	uint8_t *page;
-	uint32_t i;
-
-	if (c->nfree == 0) {
-		page = take_page(t);
-		page_push(&t->cell_pages, page);
-		for (i = 0; i < c->per_page; i++)
-			page_push(&c->free, page + CELL_PAGE_HEAD + (size_t)i * c->size);
-		c->nfree = c->per_page;
-	}
-	c->nfree--;
-	return page_pop(&c->free);
-}
-
-/* A cell back among c's free ones, for whatever is made next. */
-static void
-uncut(struct cells *c, void *cell)
-{
-	page_push(&c->free, cell);
-	c->nfree++;
-}
 
 /* The one change of the charges: add less sub. */
 static void
@@ -331,45 +89,45 @@ charge(erx_tmp_tree_t *t, uint64_t add, uint64_t sub)
 
 /* A node, an entry or a short link text: a cell, charged its size. */
 static void *
-cell_take(erx_tmp_tree_t *t)
+cell_take(erx_tmp_tree_t *t, erx_file_reserve_t *reserve)
 {
 	charge(t, ERX_TMP_CELL, 0);
-	return cut(t, &t->cells);
+	return erx_cells_take(&t->cells, reserve);
 }
 
 static void
 cell_free(erx_tmp_tree_t *t, void *cell)
 {
 	charge(t, 0, ERX_TMP_CELL);
-	uncut(&t->cells, cell);
+	erx_cells_free(&t->cells, cell);
 }
 
 /* A chunk or a long link text: a page, charged its size. */
 static void *
-data_take(erx_tmp_tree_t *t)
+data_take(erx_tmp_tree_t *t, erx_file_reserve_t *reserve)
 {
 	charge(t, ERX_TMP_PAGE, 0);
-	return take_page(t);
+	return erx_file_reserve_take(reserve);
 }
 
 static void
-data_free(erx_tmp_tree_t *t, void *page)
+data_free(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, void *page)
 {
 	charge(t, 0, ERX_TMP_PAGE);
-	free_page(t, page);
+	erx_file_reserve_give(reserve, page);
 }
 
 /* A chunk's or an open's record: an index cell, charged nothing. */
 static void *
-index_take(erx_tmp_tree_t *t)
+index_take(erx_tmp_tree_t *t, erx_file_reserve_t *reserve)
 {
-	return cut(t, &t->index);
+	return erx_cells_take(&t->index, reserve);
 }
 
 static void
 index_free(erx_tmp_tree_t *t, void *cell)
 {
-	uncut(&t->index, cell);
+	erx_cells_free(&t->index, cell);
 }
 
 /* Whether a link text of len bytes fits a cell; a longer one takes a page. */
@@ -380,18 +138,19 @@ text_in_cell(size_t len)
 }
 
 static uint8_t *
-text_take(erx_tmp_tree_t *t, size_t len)
+text_take(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, size_t len)
 {
-	return text_in_cell(len) ? cell_take(t) : data_take(t);
+	return text_in_cell(len) ? cell_take(t, reserve) : data_take(t, reserve);
 }
 
 static void
-text_free(erx_tmp_tree_t *t, uint8_t *text, size_t len)
+text_free(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, uint8_t *text,
+    size_t len)
 {
 	if (text_in_cell(len))
 		cell_free(t, text);
 	else
-		data_free(t, text);
+		data_free(t, reserve, text);
 }
 
 /* What d will be charged: its pages and cells, each at its size. */
@@ -403,16 +162,13 @@ demand_charge(const struct demand *d)
 
 /* Whether the reserve covers d; if not, *lack is what it lacks. */
 static bool
-covered(const erx_tmp_tree_t *t, const struct demand *d, uint32_t *lack)
+covered(const erx_tmp_tree_t *t, const erx_file_reserve_t *reserve,
+    const struct demand *d, uint32_t *lack)
 {
-	uint64_t need = d->pages + cells_pages(&t->cells, d->cells) +
-	    cells_pages(&t->index, d->index);
+	uint64_t pages = d->pages + erx_cells_pages(&t->cells, d->cells) +
+	    erx_cells_pages(&t->index, d->index);
 
-	if (need <= t->reserved)
-		return true;
-	*lack = need - t->reserved > UINT32_MAX ? UINT32_MAX :
-	    (uint32_t)(need - t->reserved);
-	return false;
+	return erx_file_reserve_covers(reserve, pages, lack);
 }
 
 /* ------------------------------------------------------------------------
@@ -422,11 +178,11 @@ covered(const erx_tmp_tree_t *t, const struct demand *d, uint32_t *lack)
 static struct node *
 node_find(const erx_tmp_tree_t *t, uint64_t ino)
 {
-	struct avl *a = t->nodes;
+	erx_avl_t *a = t->nodes;
 	struct node *n;
 
 	while (a != NULL) {
-		n = CONTAINER(a, struct node, by_ino);
+		n = ERX_CONTAINER(a, struct node, by_ino);
 		if (ino == n->ino)
 			return n;
 		a = ino < n->ino ? a->left : a->right;
@@ -437,25 +193,25 @@ node_find(const erx_tmp_tree_t *t, uint64_t ino)
 static void
 node_insert(erx_tmp_tree_t *t, struct node *n)
 {
-	struct avl **slot = &t->nodes, *parent = NULL;
+	erx_avl_t **slot = &t->nodes, *parent = NULL;
 
 	while (*slot != NULL) {
 		parent = *slot;
-		slot = n->ino < CONTAINER(parent, struct node, by_ino)->ino ?
+		slot = n->ino < ERX_CONTAINER(parent, struct node, by_ino)->ino ?
 		    &parent->left : &parent->right;
 	}
-	avl_link(&t->nodes, parent, slot, &n->by_ino);
+	erx_avl_link(&t->nodes, parent, slot, &n->by_ino);
 	t->node_count++;
 }
 
 static struct open *
 open_find(const erx_tmp_tree_t *t, uint64_t handle)
 {
-	struct avl *a = t->handles;
+	erx_avl_t *a = t->handles;
 	struct open *o;
 
 	while (a != NULL) {
-		o = CONTAINER(a, struct open, link);
+		o = ERX_CONTAINER(a, struct open, link);
 		if (handle == o->handle)
 			return o;
 		a = handle < o->handle ? a->left : a->right;
@@ -466,36 +222,26 @@ open_find(const erx_tmp_tree_t *t, uint64_t handle)
 static void
 open_insert(erx_tmp_tree_t *t, struct open *o)
 {
-	struct avl **slot = &t->handles, *parent = NULL;
+	erx_avl_t **slot = &t->handles, *parent = NULL;
 
 	while (*slot != NULL) {
 		parent = *slot;
-		slot = o->handle < CONTAINER(parent, struct open, link)->handle ?
+		slot = o->handle < ERX_CONTAINER(parent, struct open, link)->handle ?
 		    &parent->left : &parent->right;
 	}
-	avl_link(&t->handles, parent, slot, &o->link);
-}
-
-static int
-name_cmp(const uint8_t *a, size_t alen, const uint8_t *b, size_t blen)
-{
-	int c = memcmp(a, b, alen < blen ? alen : blen);
-
-	if (c != 0)
-		return c;
-	return alen < blen ? -1 : alen > blen;
+	erx_avl_link(&t->handles, parent, slot, &o->link);
 }
 
 static struct entry *
 entry_find(const struct node *d, erx_tmp_bytes_t name)
 {
-	struct avl *a = d->u.dir.names;
+	erx_avl_t *a = d->u.dir.names;
 	struct entry *e;
 	int c;
 
 	while (a != NULL) {
-		e = CONTAINER(a, struct entry, by_name);
-		c = name_cmp(name.p, name.len, e->name, e->len);
+		e = ERX_CONTAINER(a, struct entry, by_name);
+		c = erx_name_cmp(name.p, name.len, e->name, e->len);
 		if (c == 0)
 			return e;
 		a = c < 0 ? a->left : a->right;
@@ -507,30 +253,30 @@ entry_find(const struct node *d, erx_tmp_bytes_t name)
 static void
 entry_insert(struct node *d, struct entry *e)
 {
-	struct avl **slot = &d->u.dir.names, *parent = NULL;
+	erx_avl_t **slot = &d->u.dir.names, *parent = NULL;
 	struct entry *at;
 
 	while (*slot != NULL) {
 		parent = *slot;
-		at = CONTAINER(parent, struct entry, by_name);
-		slot = name_cmp(e->name, e->len, at->name, at->len) < 0 ?
+		at = ERX_CONTAINER(parent, struct entry, by_name);
+		slot = erx_name_cmp(e->name, e->len, at->name, at->len) < 0 ?
 		    &parent->left : &parent->right;
 	}
-	avl_link(&d->u.dir.names, parent, slot, &e->by_name);
+	erx_avl_link(&d->u.dir.names, parent, slot, &e->by_name);
 	/* Sequence numbers only grow, so each new one is the rightmost. */
 	e->seq = d->u.dir.next_seq++;
 	parent = NULL;
 	for (slot = &d->u.dir.order; *slot != NULL; slot = &parent->right)
 		parent = *slot;
-	avl_link(&d->u.dir.order, parent, slot, &e->by_seq);
+	erx_avl_link(&d->u.dir.order, parent, slot, &e->by_seq);
 	d->u.dir.count++;
 }
 
 static void
 entry_remove(struct node *d, struct entry *e)
 {
-	avl_unlink(&d->u.dir.names, &e->by_name);
-	avl_unlink(&d->u.dir.order, &e->by_seq);
+	erx_avl_unlink(&d->u.dir.names, &e->by_name);
+	erx_avl_unlink(&d->u.dir.order, &e->by_seq);
 	d->u.dir.count--;
 }
 
@@ -538,27 +284,27 @@ entry_remove(struct node *d, struct entry *e)
 static struct entry *
 entry_after(const struct node *d, uint64_t seq)
 {
-	struct avl *a = d->u.dir.order, *best = NULL;
+	erx_avl_t *a = d->u.dir.order, *best = NULL;
 
 	while (a != NULL) {
-		if (CONTAINER(a, struct entry, by_seq)->seq > seq) {
+		if (ERX_CONTAINER(a, struct entry, by_seq)->seq > seq) {
 			best = a;
 			a = a->left;
 		} else {
 			a = a->right;
 		}
 	}
-	return best == NULL ? NULL : CONTAINER(best, struct entry, by_seq);
+	return best == NULL ? NULL : ERX_CONTAINER(best, struct entry, by_seq);
 }
 
 static struct chunk *
 chunk_find(const struct node *f, uint64_t index)
 {
-	struct avl *a = f->u.file.chunks;
+	erx_avl_t *a = f->u.file.chunks;
 	struct chunk *c;
 
 	while (a != NULL) {
-		c = CONTAINER(a, struct chunk, link);
+		c = ERX_CONTAINER(a, struct chunk, link);
 		if (index == c->index)
 			return c;
 		a = index < c->index ? a->left : a->right;
@@ -570,48 +316,50 @@ chunk_find(const struct node *f, uint64_t index)
 static struct chunk *
 chunk_from(const struct node *f, uint64_t index)
 {
-	struct avl *a = f->u.file.chunks, *best = NULL;
+	erx_avl_t *a = f->u.file.chunks, *best = NULL;
 
 	while (a != NULL) {
-		if (CONTAINER(a, struct chunk, link)->index >= index) {
+		if (ERX_CONTAINER(a, struct chunk, link)->index >= index) {
 			best = a;
 			a = a->left;
 		} else {
 			a = a->right;
 		}
 	}
-	return best == NULL ? NULL : CONTAINER(best, struct chunk, link);
+	return best == NULL ? NULL : ERX_CONTAINER(best, struct chunk, link);
 }
 
 /* Chunk index of f, made zeroed from the reserve if it is a hole. */
 static struct chunk *
-chunk_get(erx_tmp_tree_t *t, struct node *f, uint64_t index)
+chunk_get(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct node *f,
+    uint64_t index)
 {
-	struct avl **slot = &f->u.file.chunks, *parent = NULL;
+	erx_avl_t **slot = &f->u.file.chunks, *parent = NULL;
 	struct chunk *c;
 
 	while (*slot != NULL) {
 		parent = *slot;
-		c = CONTAINER(parent, struct chunk, link);
+		c = ERX_CONTAINER(parent, struct chunk, link);
 		if (index == c->index)
 			return c;
 		slot = index < c->index ? &parent->left : &parent->right;
 	}
-	c = index_take(t);
+	c = index_take(t, reserve);
 	c->index = index;
-	c->page = data_take(t);
+	c->page = data_take(t, reserve);
 	bzero(c->page, ERX_TMP_PAGE);
-	avl_link(&f->u.file.chunks, parent, slot, &c->link);
+	erx_avl_link(&f->u.file.chunks, parent, slot, &c->link);
 	f->u.file.count++;
 	return c;
 }
 
 static void
-chunk_free(erx_tmp_tree_t *t, struct node *f, struct chunk *c)
+chunk_free(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct node *f,
+    struct chunk *c)
 {
-	avl_unlink(&f->u.file.chunks, &c->link);
+	erx_avl_unlink(&f->u.file.chunks, &c->link);
 	f->u.file.count--;
-	data_free(t, c->page);
+	data_free(t, reserve, c->page);
 	index_free(t, c);
 }
 
@@ -632,22 +380,22 @@ fits(const erx_tmp_tree_t *t, uint64_t add)
 
 /* Frees n with its charge when no name, open or fid keeps it. */
 static void
-release(erx_tmp_tree_t *t, struct node *n)
+release(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct node *n)
 {
-	struct avl *a, *next;
+	erx_avl_t *a, *next;
 
 	if (n->links != 0 || n->opens != 0 || n->walked)
 		return;
 	/* Each cell and page returns its own charge as it is freed. */
 	if (n->kind == ERX_TMP_FILE) {
-		for (a = avl_first(n->u.file.chunks); a != NULL; a = next) {
-			next = avl_next(a);
-			chunk_free(t, n, CONTAINER(a, struct chunk, link));
+		for (a = erx_avl_first(n->u.file.chunks); a != NULL; a = next) {
+			next = erx_avl_next(a);
+			chunk_free(t, reserve, n, ERX_CONTAINER(a, struct chunk, link));
 		}
 	}
 	if (n->kind == ERX_TMP_SYMLINK)
-		text_free(t, n->u.link.text, (size_t)n->size);
-	avl_unlink(&t->nodes, &n->by_ino);
+		text_free(t, reserve, n->u.link.text, (size_t)n->size);
+	erx_avl_unlink(&t->nodes, &n->by_ino);
 	t->node_count--;
 	cell_free(t, n);
 }
@@ -664,8 +412,8 @@ changed(struct node *d, uint64_t stamp, int64_t now)
  * one zeroed, or the file extends with a hole.  It only ever frees.
  */
 static void
-resize(erx_tmp_tree_t *t, struct node *f, int64_t size, uint64_t stamp,
-    int64_t now)
+resize(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct node *f,
+    int64_t size, uint64_t stamp, int64_t now)
 {
 	uint64_t below = ((uint64_t)size + ERX_TMP_PAGE - 1) / ERX_TMP_PAGE;
 	uint32_t keep = (uint32_t)((uint64_t)size % ERX_TMP_PAGE);
@@ -673,10 +421,10 @@ resize(erx_tmp_tree_t *t, struct node *f, int64_t size, uint64_t stamp,
 
 	if (size < f->size) {
 		for (c = chunk_from(f, below); c != NULL; c = next) {
-			struct avl *a = avl_next(&c->link);
+			erx_avl_t *a = erx_avl_next(&c->link);
 
-			next = a == NULL ? NULL : CONTAINER(a, struct chunk, link);
-			chunk_free(t, f, c);
+			next = a == NULL ? NULL : ERX_CONTAINER(a, struct chunk, link);
+			chunk_free(t, reserve, f, c);
 		}
 	}
 	if (keep != 0 && (c = chunk_find(f, (uint64_t)size / ERX_TMP_PAGE)) != NULL)
@@ -693,10 +441,11 @@ resize(erx_tmp_tree_t *t, struct node *f, int64_t size, uint64_t stamp,
  * index cell, and the step checked that no record has the stamp yet.
  */
 static erx_tmp_handle_t
-opened(erx_tmp_tree_t *t, struct node *n, enum erx_tmp_access access,
-    unsigned int options, uint64_t stamp, int64_t now)
+opened(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct node *n,
+    enum erx_tmp_access access, unsigned int options, uint64_t stamp,
+    int64_t now)
 {
-	struct open *o = index_take(t);
+	struct open *o = index_take(t, reserve);
 
 	o->handle = stamp;
 	o->node = n;
@@ -705,26 +454,27 @@ opened(erx_tmp_tree_t *t, struct node *n, enum erx_tmp_access access,
 	open_insert(t, o);
 	n->opens++;
 	if ((options & ERX_TMP_O_TRUNC) != 0 && n->kind == ERX_TMP_FILE)
-		resize(t, n, 0, stamp, now);
+		resize(t, reserve, n, 0, stamp, now);
 	return (erx_tmp_handle_t){ o->handle };
 }
 
 /* The open's end: its record goes, and the node with it if nothing else
  * keeps it. */
 static void
-closed(erx_tmp_tree_t *t, struct open *o)
+closed(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct open *o)
 {
 	struct node *n = o->node;
 
-	avl_unlink(&t->handles, &o->link);
+	erx_avl_unlink(&t->handles, &o->link);
 	index_free(t, o);
 	n->opens--;
-	release(t, n);
+	release(t, reserve, n);
 }
 
 /* Lowers the links of n, which lost its name in dir. */
 static void
-drop_name(erx_tmp_tree_t *t, struct node *n, struct node *dir, int64_t now)
+drop_name(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct node *n,
+    struct node *dir, int64_t now)
 {
 	if (n->kind == ERX_TMP_DIRECTORY) {
 		dir->links--;
@@ -734,7 +484,7 @@ drop_name(erx_tmp_tree_t *t, struct node *n, struct node *dir, int64_t now)
 		n->links--;
 	}
 	n->ctime = now;
-	release(t, n);
+	release(t, reserve, n);
 }
 
 /* ------------------------------------------------------------------------
@@ -861,7 +611,8 @@ is_file(const struct node *n)
 /* Whether ancestor is ino or above it, by a loop up the parents that
  * takes at most one step per node. */
 static bool
-ancestor(const erx_tmp_tree_t *t, const struct node *ancestor, const struct node *n)
+ancestor(const erx_tmp_tree_t *t, const struct node *ancestor,
+    const struct node *n)
 {
 	uint64_t fuel;
 
@@ -888,7 +639,8 @@ qid(const struct node *n)
  * --------------------------------------------------------------------- */
 
 static int
-op_walk(erx_tmp_tree_t *t, uint64_t dir, erx_tmp_bytes_t name, erx_tmp_reply_t *r)
+op_walk(erx_tmp_tree_t *t, uint64_t dir, erx_tmp_bytes_t name,
+    erx_tmp_reply_t *r)
 {
 	struct node *d;
 	struct entry *e;
@@ -907,19 +659,21 @@ op_walk(erx_tmp_tree_t *t, uint64_t dir, erx_tmp_bytes_t name, erx_tmp_reply_t *
 
 /* An open's one index cell, before anything changes. */
 static int
-open_room(const erx_tmp_tree_t *t, uint64_t stamp, uint32_t *lack)
+open_room(const erx_tmp_tree_t *t, const erx_file_reserve_t *reserve,
+    uint64_t stamp, uint32_t *lack)
 {
 	const struct demand need = { .index = 1 };
 	int error;
 
 	if ((error = unused_handle(t, stamp)) != 0)
 		return error;
-	return covered(t, &need, lack) ? 0 : SHORT;
+	return covered(t, reserve, &need, lack) ? 0 : SHORT;
 }
 
 static int
-op_open(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
-    int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
+op_open(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now, erx_tmp_reply_t *r,
+    uint32_t *lack)
 {
 	struct node *n;
 	int error;
@@ -929,32 +683,33 @@ op_open(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 	if ((n = node_find(t, q->u.open.ino)) == NULL || removed(n))
 		return ENOENT;
 	if ((error = openable(n, q->u.open.access, q->u.open.options)) != 0 ||
-	    (error = open_room(t, stamp, lack)) != 0)
+	    (error = open_room(t, reserve, stamp, lack)) != 0)
 		return error;
-	r->handle = opened(t, n, q->u.open.access, q->u.open.options, stamp, now);
+	r->handle = opened(t, reserve, n, q->u.open.access, q->u.open.options, stamp, now);
 	return 0;
 }
 
 /* A hold: an open with no access, no permission check and no truncation. */
 static int
-op_hold(erx_tmp_tree_t *t, uint64_t ino, uint64_t stamp, int64_t now,
-    erx_tmp_reply_t *r, uint32_t *lack)
+op_hold(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, uint64_t ino,
+    uint64_t stamp, int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
 {
 	struct node *n;
 	int error;
 
 	if ((n = node_find(t, ino)) == NULL)
 		return ENOENT;
-	if ((error = open_room(t, stamp, lack)) != 0)
+	if ((error = open_room(t, reserve, stamp, lack)) != 0)
 		return error;
-	r->handle = opened(t, n, ERX_TMP_NONE, 0, stamp, now);
+	r->handle = opened(t, reserve, n, ERX_TMP_NONE, 0, stamp, now);
 	return 0;
 }
 
 /* lcreate without O_EXCL opens the regular file the name already names. */
 static int
-make_existing(erx_tmp_tree_t *t, struct node *n, const erx_tmp_request_t *q,
-    uint64_t stamp, int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
+make_existing(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct node *n,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now, erx_tmp_reply_t *r,
+    uint32_t *lack)
 {
 	int error;
 
@@ -965,9 +720,9 @@ make_existing(erx_tmp_tree_t *t, struct node *n, const erx_tmp_request_t *q,
 	if (n->kind == ERX_TMP_DIRECTORY)
 		return EISDIR;
 	if ((error = openable(n, q->u.make.access, q->u.make.options)) != 0 ||
-	    (error = open_room(t, stamp, lack)) != 0)
+	    (error = open_room(t, reserve, stamp, lack)) != 0)
 		return error;
-	r->handle = opened(t, n, q->u.make.access, q->u.make.options, stamp, now);
+	r->handle = opened(t, reserve, n, q->u.make.access, q->u.make.options, stamp, now);
 	r->ino = n->ino;
 	r->qid = qid(n);
 	return 0;
@@ -987,8 +742,9 @@ make_demand(const erx_tmp_request_t *q)
 	    .index = what == ERX_TMP_MAKE_FILE };
 }
 static int
-make_new(erx_tmp_tree_t *t, struct node *d, const erx_tmp_request_t *q,
-    uint64_t stamp, int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
+make_new(erx_tmp_tree_t *t, erx_file_reserve_t *reserve, struct node *d,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now, erx_tmp_reply_t *r,
+    uint32_t *lack)
 {
 	enum erx_tmp_make what = q->u.make.what;
 	struct node *n, *target = NULL;
@@ -1014,7 +770,7 @@ make_new(erx_tmp_tree_t *t, struct node *d, const erx_tmp_request_t *q,
 		return error;
 	if (!fits(t, demand_charge(&need)))
 		return ENOSPC;
-	if (!covered(t, &need, lack))
+	if (!covered(t, reserve, &need, lack))
 		return SHORT;
 
 	if (what == ERX_TMP_MAKE_LINK) {
@@ -1022,7 +778,7 @@ make_new(erx_tmp_tree_t *t, struct node *d, const erx_tmp_request_t *q,
 		n->links++;
 		n->ctime = now;
 	} else {
-		n = cell_take(t);
+		n = cell_take(t, reserve);
 		bzero(n, sizeof(*n));
 		n->ino = n->version = stamp;
 		n->atime = n->mtime = n->ctime = now;
@@ -1044,28 +800,29 @@ make_new(erx_tmp_tree_t *t, struct node *d, const erx_tmp_request_t *q,
 			n->mode = LINK_MODE;
 			n->links = 1;
 			n->size = (int64_t)q->u.make.text.len;
-			n->u.link.text = text_take(t, q->u.make.text.len);
+			n->u.link.text = text_take(t, reserve, q->u.make.text.len);
 			bcopy(q->u.make.text.p, n->u.link.text, q->u.make.text.len);
 			break;
 		}
 		node_insert(t, n);
 	}
-	e = cell_take(t);
+	e = cell_take(t, reserve);
 	e->node = n;
 	e->len = (uint8_t)q->u.make.name.len;
 	bcopy(q->u.make.name.p, e->name, e->len);
 	entry_insert(d, e);
 	changed(d, stamp, now);
 	if (what == ERX_TMP_MAKE_FILE)
-		r->handle = opened(t, n, q->u.make.access, q->u.make.options, stamp, now);
+		r->handle = opened(t, reserve, n, q->u.make.access, q->u.make.options, stamp, now);
 	r->ino = n->ino;
 	r->qid = qid(n);
 	return 0;
 }
 
 static int
-op_make(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
-    int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
+op_make(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now, erx_tmp_reply_t *r,
+    uint32_t *lack)
 {
 	struct node *d;
 	struct entry *e;
@@ -1098,8 +855,8 @@ op_make(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 	    (error = searchable(d)) != 0)
 		return error;
 	if ((e = entry_find(d, q->u.make.name)) != NULL)
-		return make_existing(t, e->node, q, stamp, now, r, lack);
-	return make_new(t, d, q, stamp, now, r, lack);
+		return make_existing(t, reserve, e->node, q, stamp, now, r, lack);
+	return make_new(t, reserve, d, q, stamp, now, r, lack);
 }
 
 static int
@@ -1144,8 +901,9 @@ op_read(erx_tmp_tree_t *t, const erx_tmp_request_t *q, erx_tmp_reply_t *r)
  * changes nothing.  Only chunks that do not exist cost anything.
  */
 static int
-op_write(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
-    int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
+op_write(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now, erx_tmp_reply_t *r,
+    uint32_t *lack)
 {
 	const struct open *o;
 	struct node *n;
@@ -1174,14 +932,14 @@ op_write(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 	need.index = need.pages;
 	if (!fits(t, demand_charge(&need)))
 		return ENOSPC;
-	if (!covered(t, &need, lack))
+	if (!covered(t, reserve, &need, lack))
 		return SHORT;
 	for (done = 0; done < len; done += hi - lo) {
 		index = (at + done) / ERX_TMP_PAGE;
 		lo = (at + done) % ERX_TMP_PAGE;
 		hi = end - index * ERX_TMP_PAGE < ERX_TMP_PAGE ?
 		    end - index * ERX_TMP_PAGE : ERX_TMP_PAGE;
-		bcopy(q->u.write.data.p + done, chunk_get(t, n, index)->page + lo, hi - lo);
+		bcopy(q->u.write.data.p + done, chunk_get(t, reserve, n, index)->page + lo, hi - lo);
 	}
 	if ((int64_t)end > n->size)
 		n->size = (int64_t)end;
@@ -1198,7 +956,7 @@ op_readdir(erx_tmp_tree_t *t, const erx_tmp_request_t *q, erx_tmp_reply_t *r)
 	const struct open *o;
 	const struct node *d;
 	struct entry *e;
-	struct avl *a;
+	erx_avl_t *a;
 	int error;
 
 	if ((error = opened_for(t, q->u.readdir.handle, ERX_TMP_READ, &o)) != 0)
@@ -1213,8 +971,8 @@ op_readdir(erx_tmp_tree_t *t, const erx_tmp_request_t *q, erx_tmp_reply_t *r)
 	while (e != NULL && r->count < (uint64_t)q->u.readdir.max) {
 		q->u.readdir.out[r->count++] = (erx_tmp_dirent_t){ .qid = qid(e->node),
 		    .seq = e->seq, .name = { e->name, e->len } };
-		a = avl_next(&e->by_seq);
-		e = a == NULL ? NULL : CONTAINER(a, struct entry, by_seq);
+		a = erx_avl_next(&e->by_seq);
+		e = a == NULL ? NULL : ERX_CONTAINER(a, struct entry, by_seq);
 	}
 	return 0;
 }
@@ -1225,8 +983,8 @@ op_readdir(erx_tmp_tree_t *t, const erx_tmp_request_t *q, erx_tmp_reply_t *r)
  * does.  An owner or group but 0, the domain's one user, is EPERM.
  */
 static int
-op_setattr(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
-    int64_t now)
+op_setattr(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now)
 {
 	const erx_tmp_changes_t *c = &q->u.setattr.changes;
 	const struct open *o = NULL;
@@ -1256,7 +1014,7 @@ op_setattr(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 			return EINVAL;
 		if (!q->u.setattr.via_handle && (n->mode & OWNER_WRITE) == 0)
 			return EACCES;
-		resize(t, n, c->size, stamp, now);
+		resize(t, reserve, n, c->size, stamp, now);
 	}
 	if ((c->set & ERX_TMP_SET_MODE) != 0)
 		n->mode = (uint16_t)(c->mode & MODE_BITS);
@@ -1269,8 +1027,8 @@ op_setattr(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 }
 
 static int
-op_unlink(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
-    int64_t now)
+op_unlink(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now)
 {
 	enum erx_tmp_unlink kind = q->u.unlink.kind;
 	struct node *d, *victim;
@@ -1300,7 +1058,7 @@ op_unlink(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 	entry_remove(d, e);
 	cell_free(t, e);
 	changed(d, stamp, now);
-	drop_name(t, victim, d, now);
+	drop_name(t, reserve, victim, d, now);
 	return 0;
 }
 
@@ -1314,8 +1072,8 @@ op_unlink(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
  * rename takes no memory and no charge, and is never refused for either.
  */
 static int
-op_rename(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
-    int64_t now)
+op_rename(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now)
 {
 	erx_tmp_bytes_t name = q->u.rename.name, new_name = q->u.rename.new_name;
 	struct node *d, *nd, *moved, *replaced;
@@ -1363,7 +1121,7 @@ op_rename(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 	if (replaced != NULL) {
 		entry_remove(nd, target);
 		cell_free(t, target);
-		drop_name(t, replaced, nd, now);
+		drop_name(t, reserve, replaced, nd, now);
 	}
 	e->len = (uint8_t)new_name.len;
 	bcopy(new_name.p, e->name, e->len);
@@ -1403,8 +1161,9 @@ attr_of(const struct node *n, erx_tmp_attr_t *a)
 }
 
 static int
-decide(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
-    int64_t now, erx_tmp_reply_t *r, uint32_t *lack)
+decide(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now, erx_tmp_reply_t *r,
+    uint32_t *lack)
 {
 	struct node *n;
 	struct open *o;
@@ -1415,7 +1174,7 @@ decide(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 	case ERX_TMP_FORGET:
 		if ((n = node_find(t, q->u.node.ino)) != NULL && n->walked) {
 			n->walked = false;
-			release(t, n);
+			release(t, reserve, n);
 		}
 		return 0;
 	case ERX_TMP_GETATTR:
@@ -1424,15 +1183,15 @@ decide(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 		attr_of(n, &r->attr);
 		return 0;
 	case ERX_TMP_OPEN:
-		return op_open(t, q, stamp, now, r, lack);
+		return op_open(t, reserve, q, stamp, now, r, lack);
 	case ERX_TMP_HOLD:
-		return op_hold(t, q->u.node.ino, stamp, now, r, lack);
+		return op_hold(t, reserve, q->u.node.ino, stamp, now, r, lack);
 	case ERX_TMP_MAKE:
-		return op_make(t, q, stamp, now, r, lack);
+		return op_make(t, reserve, q, stamp, now, r, lack);
 	case ERX_TMP_READ_OP:
 		return op_read(t, q, r);
 	case ERX_TMP_WRITE_OP:
-		return op_write(t, q, stamp, now, r, lack);
+		return op_write(t, reserve, q, stamp, now, r, lack);
 	case ERX_TMP_READDIR:
 		return op_readdir(t, q, r);
 	case ERX_TMP_READLINK:
@@ -1443,17 +1202,17 @@ decide(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 		r->text = (erx_tmp_bytes_t){ n->u.link.text, (size_t)n->size };
 		return 0;
 	case ERX_TMP_SETATTR:
-		return op_setattr(t, q, stamp, now);
+		return op_setattr(t, reserve, q, stamp, now);
 	case ERX_TMP_UNLINK:
-		return op_unlink(t, q, stamp, now);
+		return op_unlink(t, reserve, q, stamp, now);
 	case ERX_TMP_RENAME:
-		return op_rename(t, q, stamp, now);
+		return op_rename(t, reserve, q, stamp, now);
 	case ERX_TMP_FSYNC:
 		return 0;
 	case ERX_TMP_CLUNK:
 		/* A handle names one open: a repeated clunk finds no record. */
 		if ((o = open_find(t, q->u.clunk.handle.stamp)) != NULL)
-			closed(t, o);
+			closed(t, reserve, o);
 		return 0;
 	case ERX_TMP_STATFS:
 		statfs_of(t, &r->statfs);
@@ -1473,9 +1232,8 @@ erx_tmp_tree_new(void *page, uint64_t cap, uint64_t stamp, int64_t now)
 
 	bzero(t, sizeof(*t));
 	t->cap = cap;
-	t->keep = ERX_TMP_KEEP;
-	cells_init(&t->cells, ERX_TMP_CELL);
-	cells_init(&t->index, INDEX_CELL);
+	erx_cells_init(&t->cells, ERX_TMP_CELL);
+	erx_cells_init(&t->index, INDEX_CELL);
 	t->root = (struct node){ .ino = stamp, .version = stamp, .atime = now,
 	    .mtime = now, .ctime = now, .links = 2, .mode = ROOT_MODE,
 	    .kind = ERX_TMP_DIRECTORY,
@@ -1485,15 +1243,16 @@ erx_tmp_tree_new(void *page, uint64_t cap, uint64_t stamp, int64_t now)
 }
 
 enum erx_tmp_answer
-erx_tmp_step(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
-    int64_t now, erx_tmp_reply_t *r, uint32_t *pages)
+erx_tmp_step(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
+    const erx_tmp_request_t *q, uint64_t stamp, int64_t now, erx_tmp_reply_t *r,
+    uint32_t *pages)
 {
 	int error;
 
 	bzero(r, sizeof(*r));
 	t->counts.steps++;
 	/* A stamp names a node: the counter starts at 1. */
-	error = stamp == 0 ? EINVAL : decide(t, q, stamp, now, r, pages);
+	error = stamp == 0 ? EINVAL : decide(t, reserve, q, stamp, now, r, pages);
 	if (error == SHORT) {
 		t->counts.shorts++;
 		return ERX_TMP_SHORT;
@@ -1503,53 +1262,29 @@ erx_tmp_step(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp,
 }
 
 void
-erx_tmp_tree_give(erx_tmp_tree_t *t, void *page)
+erx_tmp_tree_end(erx_tmp_tree_t *t, erx_file_reserve_t *reserve)
 {
-	free_page(t, page);
-	t->counts.pages_given++;
-}
-
-void *
-erx_tmp_tree_take(erx_tmp_tree_t *t)
-{
-	void *page;
-
-	if (t->reserved <= t->keep)
-		return NULL;
-	/* A page leaves with nothing of the files it held. */
-	page = take_page(t);
-	bzero(page, ERX_TMP_PAGE);
-	t->counts.pages_taken++;
-	return page;
-}
-
-void
-erx_tmp_tree_end(erx_tmp_tree_t *t)
-{
-	struct avl *a, *k;
+	erx_avl_t *a, *k;
 	struct node *n;
 
 	/* The pages of data first, then the cell pages, records and all. */
-	for (a = avl_first(t->nodes); a != NULL; a = avl_next(a)) {
-		n = CONTAINER(a, struct node, by_ino);
+	for (a = erx_avl_first(t->nodes); a != NULL; a = erx_avl_next(a)) {
+		n = ERX_CONTAINER(a, struct node, by_ino);
 		if (n->kind == ERX_TMP_FILE)
-			for (k = avl_first(n->u.file.chunks); k != NULL; k = avl_next(k))
-				free_page(t, CONTAINER(k, struct chunk, link)->page);
+			for (k = erx_avl_first(n->u.file.chunks); k != NULL; k = erx_avl_next(k))
+				erx_file_reserve_give(reserve, ERX_CONTAINER(k, struct chunk, link)->page);
 		else if (n->kind == ERX_TMP_SYMLINK && !text_in_cell((size_t)n->size))
-			free_page(t, n->u.link.text);
+			erx_file_reserve_give(reserve, n->u.link.text);
 	}
-	while (t->cell_pages != NULL)
-		free_page(t, page_pop(&t->cell_pages));
 	/* Nothing of the tree is left to reach: no node, no open, no cell, no charge. */
-	cells_init(&t->cells, ERX_TMP_CELL);
-	cells_init(&t->index, INDEX_CELL);
+	erx_cells_end(&t->cells, reserve);
+	erx_cells_end(&t->index, reserve);
 	t->nodes = NULL;
 	t->node_count = 0;
 	t->handles = NULL;
 	t->root.u.dir.names = t->root.u.dir.order = NULL;
 	t->root.u.dir.count = 0;
 	t->held = 0;
-	t->keep = 0;
 }
 
 uint64_t
@@ -1576,10 +1311,10 @@ erx_tmp_tree_counts(const erx_tmp_tree_t *t)
 
 /* An index's links agree, its keys rise, and its depth is an AVL tree's. */
 static const char *
-check_index(const struct avl *root, uint64_t count, int (*cmp)(const struct avl *,
-    const struct avl *))
+check_index(const erx_avl_t *root, uint64_t count, int (*cmp)(const erx_avl_t *,
+    const erx_avl_t *))
 {
-	const struct avl *a, *prev = NULL, *up;
+	const erx_avl_t *a, *prev = NULL, *up;
 	uint64_t seen = 0, depth, bits, v;
 
 	/* An AVL tree of n links is at most 1.45 log2(n + 2) deep. */
@@ -1587,7 +1322,7 @@ check_index(const struct avl *root, uint64_t count, int (*cmp)(const struct avl 
 		bits++;
 	if (root != NULL && root->parent != NULL)
 		return "an index's root has a parent";
-	for (a = avl_first(root); a != NULL; a = avl_next(a)) {
+	for (a = erx_avl_first(root); a != NULL; a = erx_avl_next(a)) {
 		if ((a->left != NULL && a->left->parent != a) ||
 		    (a->right != NULL && a->right->parent != a))
 			return "an index's parent link is wrong";
@@ -1606,46 +1341,46 @@ check_index(const struct avl *root, uint64_t count, int (*cmp)(const struct avl 
 }
 
 static int
-cmp_ino(const struct avl *a, const struct avl *b)
+cmp_ino(const erx_avl_t *a, const erx_avl_t *b)
 {
-	uint64_t x = CONTAINER(a, struct node, by_ino)->ino;
-	uint64_t y = CONTAINER(b, struct node, by_ino)->ino;
+	uint64_t x = ERX_CONTAINER(a, struct node, by_ino)->ino;
+	uint64_t y = ERX_CONTAINER(b, struct node, by_ino)->ino;
 
 	return x < y ? -1 : x > y;
 }
 
 static int
-cmp_name(const struct avl *a, const struct avl *b)
+cmp_name(const erx_avl_t *a, const erx_avl_t *b)
 {
-	const struct entry *x = CONTAINER(a, struct entry, by_name);
-	const struct entry *y = CONTAINER(b, struct entry, by_name);
+	const struct entry *x = ERX_CONTAINER(a, struct entry, by_name);
+	const struct entry *y = ERX_CONTAINER(b, struct entry, by_name);
 
-	return name_cmp(x->name, x->len, y->name, y->len);
+	return erx_name_cmp(x->name, x->len, y->name, y->len);
 }
 
 static int
-cmp_seq(const struct avl *a, const struct avl *b)
+cmp_seq(const erx_avl_t *a, const erx_avl_t *b)
 {
-	uint64_t x = CONTAINER(a, struct entry, by_seq)->seq;
-	uint64_t y = CONTAINER(b, struct entry, by_seq)->seq;
+	uint64_t x = ERX_CONTAINER(a, struct entry, by_seq)->seq;
+	uint64_t y = ERX_CONTAINER(b, struct entry, by_seq)->seq;
 
 	return x < y ? -1 : x > y;
 }
 
 static int
-cmp_chunk(const struct avl *a, const struct avl *b)
+cmp_chunk(const erx_avl_t *a, const erx_avl_t *b)
 {
-	uint64_t x = CONTAINER(a, struct chunk, link)->index;
-	uint64_t y = CONTAINER(b, struct chunk, link)->index;
+	uint64_t x = ERX_CONTAINER(a, struct chunk, link)->index;
+	uint64_t y = ERX_CONTAINER(b, struct chunk, link)->index;
 
 	return x < y ? -1 : x > y;
 }
 
 static int
-cmp_handle(const struct avl *a, const struct avl *b)
+cmp_handle(const erx_avl_t *a, const erx_avl_t *b)
 {
-	uint64_t x = CONTAINER(a, struct open, link)->handle;
-	uint64_t y = CONTAINER(b, struct open, link)->handle;
+	uint64_t x = ERX_CONTAINER(a, struct open, link)->handle;
+	uint64_t y = ERX_CONTAINER(b, struct open, link)->handle;
 
 	return x < y ? -1 : x > y;
 }
@@ -1669,11 +1404,11 @@ node_charge(const struct node *n)
 static uint64_t
 opens_of(const erx_tmp_tree_t *t, const struct node *n)
 {
-	const struct avl *a;
+	const erx_avl_t *a;
 	uint64_t opens = 0;
 
-	for (a = avl_first(t->handles); a != NULL; a = avl_next(a))
-		opens += CONTAINER(a, struct open, link)->node == n;
+	for (a = erx_avl_first(t->handles); a != NULL; a = erx_avl_next(a))
+		opens += ERX_CONTAINER(a, struct open, link)->node == n;
 	return opens;
 }
 
@@ -1681,17 +1416,17 @@ opens_of(const erx_tmp_tree_t *t, const struct node *n)
 static uint64_t
 links_of(const erx_tmp_tree_t *t, const struct node *n)
 {
-	const struct avl *a, *b;
+	const erx_avl_t *a, *b;
 	const struct node *d;
 	const struct entry *e;
 	uint64_t names = 0, subdirs = 0;
 
-	for (a = avl_first(t->nodes); a != NULL; a = avl_next(a)) {
-		d = CONTAINER(a, struct node, by_ino);
+	for (a = erx_avl_first(t->nodes); a != NULL; a = erx_avl_next(a)) {
+		d = ERX_CONTAINER(a, struct node, by_ino);
 		if (d->kind != ERX_TMP_DIRECTORY)
 			continue;
-		for (b = avl_first(d->u.dir.names); b != NULL; b = avl_next(b)) {
-			e = CONTAINER(b, struct entry, by_name);
+		for (b = erx_avl_first(d->u.dir.names); b != NULL; b = erx_avl_next(b)) {
+			e = ERX_CONTAINER(b, struct entry, by_name);
 			names += e->node == n;
 			subdirs += d == n && e->node->kind == ERX_TMP_DIRECTORY;
 		}
@@ -1704,7 +1439,7 @@ links_of(const erx_tmp_tree_t *t, const struct node *n)
 static const char *
 check_node(const erx_tmp_tree_t *t, const struct node *n, uint64_t *charges)
 {
-	const struct avl *a;
+	const erx_avl_t *a;
 	const struct chunk *c;
 	const struct entry *e;
 	const char *problem;
@@ -1722,8 +1457,8 @@ check_node(const erx_tmp_tree_t *t, const struct node *n, uint64_t *charges)
 	case ERX_TMP_FILE:
 		if ((problem = check_index(n->u.file.chunks, n->u.file.count, cmp_chunk)) != NULL)
 			return problem;
-		for (a = avl_first(n->u.file.chunks); a != NULL; a = avl_next(a)) {
-			c = CONTAINER(a, struct chunk, link);
+		for (a = erx_avl_first(n->u.file.chunks); a != NULL; a = erx_avl_next(a)) {
+			c = ERX_CONTAINER(a, struct chunk, link);
 			if (c->index * ERX_TMP_PAGE >= (uint64_t)n->size)
 				return "a chunk lies past its file's size";
 			for (i = (uint64_t)n->size - c->index * ERX_TMP_PAGE; i < ERX_TMP_PAGE; i++)
@@ -1739,8 +1474,8 @@ check_node(const erx_tmp_tree_t *t, const struct node *n, uint64_t *charges)
 			return "a directory with no name holds entries";
 		if (n->links == 0 && n->u.dir.parent != NULL)
 			return "a directory with no name has a parent";
-		for (a = avl_first(n->u.dir.order); a != NULL; a = avl_next(a)) {
-			e = CONTAINER(a, struct entry, by_seq);
+		for (a = erx_avl_first(n->u.dir.order); a != NULL; a = erx_avl_next(a)) {
+			e = ERX_CONTAINER(a, struct entry, by_seq);
 			if (valid_name((erx_tmp_bytes_t){ e->name, e->len }) != 0)
 				return "an entry's name is not a plain name";
 			if (node_find(t, e->node->ino) != e->node)
@@ -1763,7 +1498,7 @@ check_node(const erx_tmp_tree_t *t, const struct node *n, uint64_t *charges)
 const char *
 erx_tmp_tree_check(const erx_tmp_tree_t *t)
 {
-	const struct avl *a;
+	const erx_avl_t *a;
 	const struct open *o;
 	const char *problem;
 	uint64_t charges = 0, opens = 0;
@@ -1772,19 +1507,19 @@ erx_tmp_tree_check(const erx_tmp_tree_t *t)
 		return "the root is not its own parent in the tree";
 	if ((problem = check_index(t->nodes, t->node_count, cmp_ino)) != NULL)
 		return problem;
-	for (a = avl_first(t->nodes); a != NULL; a = avl_next(a))
-		opens += CONTAINER(a, struct node, by_ino)->opens;
+	for (a = erx_avl_first(t->nodes); a != NULL; a = erx_avl_next(a))
+		opens += ERX_CONTAINER(a, struct node, by_ino)->opens;
 	if ((problem = check_index(t->handles, opens, cmp_handle)) != NULL)
 		return problem;
-	for (a = avl_first(t->handles); a != NULL; a = avl_next(a)) {
-		o = CONTAINER(a, struct open, link);
+	for (a = erx_avl_first(t->handles); a != NULL; a = erx_avl_next(a)) {
+		o = ERX_CONTAINER(a, struct open, link);
 		if (node_find(t, o->node->ino) != o->node)
 			return "an open record names a node not in the tree";
 		if (o->access > ERX_TMP_READ_WRITE)
 			return "an open record has no valid access";
 	}
-	for (a = avl_first(t->nodes); a != NULL; a = avl_next(a))
-		if ((problem = check_node(t, CONTAINER(a, struct node, by_ino), &charges)) != NULL)
+	for (a = erx_avl_first(t->nodes); a != NULL; a = erx_avl_next(a))
+		if ((problem = check_node(t, ERX_CONTAINER(a, struct node, by_ino), &charges)) != NULL)
 			return problem;
 	if (charges != t->held)
 		return "held differs from the charges of what the tree holds";

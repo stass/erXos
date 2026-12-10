@@ -12,10 +12,12 @@
  * handles are named by an index into those earlier replies gave, or are
  * made up: a handle from a node's inode number or 0, which names no open.
  *
- * The reserve is filled only when a step answers short, with the pages it
- * lacks, so a step that takes a page it did not ask for finds none.
- * Checked after every step: erx_tmp_tree_check finds nothing wrong, and a
- * short answer lacked at least a page and left the charges as they were.
+ * The target owns the reserve (include/erx/file_reserve.h).  It starts empty,
+ * keeps up to ERX_TMP_KEEP pages between steps and is filled only when a
+ * step answers short, with the pages it lacks, so a step that takes more
+ * pages than it asked for soon finds none.  Checked after every step:
+ * erx_tmp_tree_check finds nothing wrong, and a short answer lacked at
+ * least a page and left the charges as they were.
  */
 
 #include <stdint.h>
@@ -23,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "erx/file_reserve.h"
 #include "erx/tmp_tree.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
@@ -202,12 +205,14 @@ LLVMFuzzerTestOneInput(const uint8_t *input, size_t size)
 	const char *problem;
 	uint64_t held, stamp = 1;
 	uint32_t lack, k;
-	void *tree_page, *page;
+	erx_file_reserve_t reserve;
+	void *tree_page, *page, *spare;
 
 	memset(long_text, 't', sizeof(long_text));
 	if ((tree_page = aligned_alloc(ERX_TMP_PAGE, ERX_TMP_PAGE)) == NULL)
 		return 0;
 	t = erx_tmp_tree_new(tree_page, PICK(&c, caps), 1, 1);
+	erx_file_reserve_init(&reserve, ERX_TMP_KEEP);
 	inos[0] = 1;
 	ninos = 1;
 	nhandles = 0;
@@ -215,7 +220,7 @@ LLVMFuzzerTestOneInput(const uint8_t *input, size_t size)
 		q = request(&c);
 		stamp++;
 		held = erx_tmp_tree_held(t);
-		while (erx_tmp_step(t, &q, stamp, (int64_t)stamp, &r, &lack) == ERX_TMP_SHORT) {
+		while (erx_tmp_step(t, &reserve, &q, stamp, (int64_t)stamp, &r, &lack) == ERX_TMP_SHORT) {
 			if (lack == 0 || erx_tmp_tree_held(t) != held)
 				fail("a short answer lacked nothing or changed the charges");
 			if ((problem = erx_tmp_tree_check(t)) != NULL)
@@ -223,17 +228,18 @@ LLVMFuzzerTestOneInput(const uint8_t *input, size_t size)
 			for (; lack > 0; lack--) {
 				if ((page = aligned_alloc(ERX_TMP_PAGE, ERX_TMP_PAGE)) == NULL)
 					fail("out of memory");
-				erx_tmp_tree_give(t, page);
+				erx_file_reserve_give(&reserve, page);
 			}
 		}
 		if ((problem = erx_tmp_tree_check(t)) != NULL)
 			fail(problem);
 		learn(&q, &r);
-		while ((page = erx_tmp_tree_take(t)) != NULL)
+		for (spare = erx_file_reserve_spare(&reserve); (page = erx_file_reserve_next(&spare)) != NULL;)
 			free(page);
 	}
-	erx_tmp_tree_end(t);
-	while ((page = erx_tmp_tree_take(t)) != NULL)
+	erx_tmp_tree_end(t, &reserve);
+	reserve.keep = 0;
+	for (spare = erx_file_reserve_spare(&reserve); (page = erx_file_reserve_next(&spare)) != NULL;)
 		free(page);
 	free(tree_page);
 	return 0;
