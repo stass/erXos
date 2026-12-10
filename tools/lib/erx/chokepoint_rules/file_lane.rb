@@ -17,7 +17,7 @@ module Erx
     FILE_RECORD_PASSES = 'liberx/erx_file_record_passes.h'
 
     declare_group(
-      unchecked_objects: [FILE_LANE],
+      unchecked_objects: [FILE_LANE, FILE_LANE_IMPL],
       rules: [
         # Only a core's lane reader reads a record lane and only its file
         # thread writes one (docs/design-domains.md, "Record lanes"). Every
