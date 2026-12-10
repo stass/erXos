@@ -604,8 +604,14 @@ makes the owner's checks itself, in C, before the owner sees a
 record. A record names one grant: its later places,
 a rename's destination among them, are looked up among that grant's
 rows alone, so a rename between two grants answers `EXDEV` as one
-between two file systems does, while a closed open in that place
-answers `EBADF` as a closed descriptor does. An open's number is 64
+between two file systems does. An open number the core does not
+have, in any place, answers `EIO`, and its `close` succeeds with
+nothing done: a client's own table already answers `EBADF` for a
+descriptor it does not hold and sends nothing after its own close, so
+such a number is one the server ended, by taking its grant back or by
+its owner's end. So an owner's end ends every grant and open it made
+in one step, and a client that keeps an ended owner's files open
+holds nothing at the server. An open's number is 64
 bits, an index and a generation, no generation starts again, and an
 index whose generation is spent is never given out again, so a closed
 number never names a later open. Beside

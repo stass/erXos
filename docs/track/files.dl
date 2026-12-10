@@ -323,23 +323,33 @@ item(id: :record_lane_pair_key, title: "files, the packer and the domain service
 item(id: :serving_core_rows_review, title: "files, the serving core's rows: what their review left open", severity: :medium) {
   body(text: """
     From the deep review of the serving core's rows (`liberx/erx_file_serve.c`), none of them
-    Critical or High. An ended owner's grant row is freed only once its client closes every open
-    the owner left, so a client that never closes them pins one grant row and its table for each
-    owner restart, and a core whose grant rows are all pinned answers every domain's `grant/5`
-    `enfile`: bound it per lane, or let such a row be made again once only ended opens hold it,
-    and state the bound in "What a caller can spend". The row state machine is spread across
-    about nine handlers, with `state`, `holds` and `queued` varying apart: fold it into one pure
-    `row_next(state, event)` with an exhaustive host test, as the functional-core rule asks.
-    Tests still lack records in flight at an owner's end (an attached close, an open being made)
-    and a lane ending with an ended owner's opens, in the driver, and seeded faults for each guard
-    of `end_answered`; the fuzz target never fuzzes an owner's reply itself. Lows: the table's
-    fullness is decided in `admit_op` and again in `open_take`; a row id is decoded in three
-    places; `rows_answered`'s bool and its call site read poorly and a status reply is built two
-    ways; grant rows' generations are 32 bits with no retirement, so an end-record tag could
-    repeat after 2^32 grants on one row; `erx_file_owner_end` writes EIO into lanes but names no
-    lane to ring (as before this change); the `caller_` and `flight_` helpers are unprefixed
-    globals. And `ERX_FILE_GRANT_ROWS_MAX` is 2^20 as the design says, but an end record's tag
-    must fit 32 bits, so `erx_file_core_init` refuses shapes a little short of 2^20 grant rows.
+    Critical or High. The design settles the open points ("The serving core": check 3, "An
+    owner's end", "No number is given twice", the tag space), and the code follows in these
+    changes. (1) An owner's end ends every grant and open row of the owner in its step:
+    `open_orphan` makes a live open dead, not orphaned, and the grant row is dead, not orphaned;
+    `ROW_ORPHAN` and its branches in `grant_settle`, `erx_file_lane_down` and `place_check` go,
+    so no client can pin a grant row and drive every domain's `grant/5` to `enfile`. (2)
+    `place_check` answers `EIO`, not `EBADF`, for an open place naming no live open of the lane
+    (ending, closed, of another lane, never given), and `admit` answers a `close` whose first
+    place names no live open `ok` at the core with nothing done, in place of `CLOSED_HERE`.
+    (3) `erx_file_owner_end` answers the labels of the lanes it wrote `EIO` into, each once, for
+    its caller to ring; its header comment follows. (4) `ERX_FILE_GRANT_ROWS_MAX` is 2^16; a
+    static assertion shows the records in flight at their most, the grant rows and their open
+    rows fit below `FLIGHT_NONE`, and `erx_file_core_init`'s run-time check of that sum goes.
+    (5) A grant row whose grant had generation 2^32 - 1 is retired when freed, as an open row
+    is, and `erx_file_grant` skips it. (6) At rung 3, `erx_fs_owner:open_of/2` refuses `eio`,
+    and a `close` of an open it does not hold is answered `ok`. Tests: the design's rows "No row
+    outlives its owner" and "An owner's end rings what it wrote" are new, and "A close settles
+    held records", "An open's number names no later open" and "A later place passes its own
+    check first" now expect `EIO`, each with its seeded fault. Still open from the review: the
+    row state machine is spread across about nine handlers, with `state`, `holds` and `queued`
+    varying apart: fold it into one pure `row_next(state, event)` with an exhaustive host test,
+    as the functional-core rule asks. Tests still lack records in flight at an owner's end (an
+    attached close, an open being made) and seeded faults for each guard of `end_answered`;
+    the fuzz target never fuzzes an owner's reply itself. Lows: the table's fullness is decided
+    in `admit_op` and again in `open_take`; a row id is decoded in three places;
+    `rows_answered`'s bool and its call site read poorly and a status reply is built two ways;
+    the `caller_` and `flight_` helpers are unprefixed globals.
     """).
   see(target: "docs/design-file-requests.md").
   see(target: "liberx/erx_file_serve.c").
