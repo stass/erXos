@@ -656,12 +656,16 @@ erx_file_record_places(const erx_file_record_t *r, erx_file_place_t p[ERX_FILE_P
 		if (f->rules & ERX_FILE_RULE_OPEN) {
 			p[n++] = (erx_file_place_t){ .kind = ERX_FILE_PLACE_OPEN, .number = load(head + f->offset, f->width) };
 		} else if (f->rules & ERX_FILE_RULE_PLACE) {
-			const erx_file_node_t *start;
+			const erx_file_node_t *start, *link;
+			const erx_file_span_t *names;
 
 			c = place_case(r, place++);
 			start = NODE(c->first);
+			link = NODE(c->first + ERX_FILE_PLACE_LINK);
+			names = span_of(&r->tail, NODE(c->first + ERX_FILE_PLACE_NAMES));
 			p[n++] = (erx_file_place_t){ .kind = c->number, .number = load(head + start->offset, start->width),
-			    .names = names_of(r, c) };
+			    .names = names->count, .at = names->copy,
+			    .link = (uint8_t)load(head + link->offset, link->width) };
 		}
 	}
 	return (n);

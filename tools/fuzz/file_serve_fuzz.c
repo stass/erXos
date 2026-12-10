@@ -28,6 +28,7 @@
 #include <erx/file_lane.h>
 
 #include "erx_file_core_impl.h"
+#include "file_serve_charge.h"
 #include "file_serve_msgs.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
@@ -38,6 +39,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 #define	WORDS		4096
 /* The owner's share: small, so the fuzzer's fills cross it. */
 #define	SHARE		(64u * 1024)
+/* An owner's shape of share s and price p, its tree filling names. */
+#define	SHAPE(s, p)	(&(erx_file_owner_shape_t){ .share = (s), .price = (p), .names = true })
 #define	FILLS		3
 #define	FILL_NAMES	8
 #define	FILL_PAGES	8
@@ -511,7 +514,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	if ((mem = calloc(1, erx_file_core_size(&sh))) == NULL)
 		abort();
 	core = erx_file_core_init(mem, &sh);
-	REQUIRE(core != NULL && erx_file_owner_start(core, SHARE, 0, &owner));
+	REQUIRE(core != NULL && erx_file_owner_start(core, SHAPE(SHARE, 0), &owner));
 	nwords = npending = 0;
 	port = triggered = false;
 	memset(nodes, 0, sizeof(nodes));
@@ -568,13 +571,17 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		default:
 			/* The owner ends: its records in flight are answered EIO, and its words come back free. */
 			REQUIRE((fx = erx_file_owner_end(core, owner, ring, &nring)).ok && (port = fx.port, rings_once(ring, nring)) &&
-			    erx_file_owner_start(core, SHARE, 0, &owner));
+			    erx_file_owner_start(core, SHAPE(SHARE, 0), &owner));
 			triggered |= port;
 			npending = 0;
 			memset(nodes, 0, sizeof(nodes));
 			break;
 		}
 		drain();
+		/* After every step, refills and reports among them, the live owner's charge is its recount, within its share. */
+		for (uint32_t k = 0; k < core->owners; k++)
+			if (core->owner[k].live)
+				REQUIRE(owner_charge_holds(core, &core->owner[k]));
 	}
 	/* Everything ends: every lane and node row, then every answer; every word comes back once. */
 	for (uint32_t i = 0; i < DOMAINS; i++)

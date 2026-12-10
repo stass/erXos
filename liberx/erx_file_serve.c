@@ -110,6 +110,9 @@ erx_file_row_next(row_kind_t kind, row_state_t s, row_event_t ev)
 	const row_next_t stay = TO(s, ROW_STAY), go = TO(ROW_FREE, ROW_GO);
 	const bool grant = kind == ROW_GRANT, open = kind == ROW_OPEN;
 
+	/* A core open holds nothing at the owner: its end, its close and its owner's end free it at once. */
+	if (kind == ROW_CORE_OPEN)
+		return (s == ROW_LIVE && (ev == ROW_END || ev == ROW_CLOSE || ev == ROW_OWNER_END) ? go : stay);
 	if (ev == ROW_OWNER_END) {
 		if (erx_file_row_holds(s))
 			return (TO(ROW_DEAD_QUEUED, ROW_QUEUE));
@@ -190,6 +193,13 @@ static uint32_t
 node_id(const erx_file_core_t *c, uint32_t n)
 {
 	return (nodes_from(c) + n);
+}
+
+/* The node row a core open's word names: its index in the low 32 bits, its generation in the high. */
+static node_name_t
+word_node(uint64_t word)
+{
+	return ((node_name_t){ .index = (uint32_t)word, .generation = (uint32_t)(word >> 32) });
 }
 
 static uint32_t
@@ -478,14 +488,22 @@ grant_settle(erx_file_core_t *c, uint32_t g)
 		row_step(c, g, ROW_EMPTY);
 }
 
-/* A node row ending with nothing resting on it: its close is queued. */
+/*
+ * A node row with nothing resting on it: one ending has its close queued, and
+ * a live one a report emptied ends, since a row lasts only while it holds
+ * values or something rests on it.
+ */
 static void
 node_settle(erx_file_core_t *c, uint32_t n)
 {
 	const node_row_t *nr = &c->node[n];
 
-	if (nr->row.state == ROW_ENDING && nr->cores == 0 && nr->with == 0)
+	if (nr->cores != 0 || nr->with != 0)
+		return;
+	if (nr->row.state == ROW_ENDING)
 		row_step(c, node_id(c, n), ROW_EMPTY);
+	else if (nr->row.state == ROW_LIVE && !nr->filled)
+		row_step(c, node_id(c, n), ROW_END);
 }
 
 /* Links live node row n at the most recently used end of its owner's list. */
@@ -657,7 +675,9 @@ row_step(erx_file_core_t *c, uint32_t id, row_event_t ev)
 	row_kind_t kind = row_kind(c, id);
 	uint32_t place, g = kind == ROW_NODE ? ROW_NONE : row_grant(c, id, &place);
 	row_t *r = row_at(c, id);
-	row_next_t n = erx_file_row_next(kind, (row_state_t)r->state, ev);
+	bool core = kind == ROW_OPEN && open_at(c, g, place)->core;
+	uint64_t word = r->word;
+	row_next_t n = erx_file_row_next(core ? ROW_CORE_OPEN : kind, (row_state_t)r->state, ev);
 
 	if (kind == ROW_NODE && r->state == ROW_LIVE && n.state != ROW_LIVE) {
 		use_unlink(c, id - nodes_from(c));
@@ -672,6 +692,8 @@ row_step(erx_file_core_t *c, uint32_t id, row_event_t ev)
 		break;
 	case ROW_GO:
 		row_free(c, id);
+		if (core)
+			erx_file_node_let(c, word_node(word), NODE_CORE_OPEN);
 		if (kind == ROW_OPEN)
 			grant_settle(c, g);
 		break;
@@ -1025,6 +1047,304 @@ makes_open(const erx_file_record_t *r)
 	return (h.hold != 0);
 }
 
+/* A lane's record leaves the flights: each core open it named lets go of the node row it rested on. */
+static void
+lane_finish(erx_file_core_t *c, uint32_t e)
+{
+	flight_t *f = &c->flight[e];
+
+	for (uint32_t k = 0; k < ERX_FILE_PLACES_MAX; k++)
+		if (f->node[k] != ROW_NONE)
+			erx_file_node_let(c, (node_name_t){ .index = f->node[k], .generation = f->node_generation[k] },
+			    NODE_RECORD);
+	erx_file_flight_finish(c, e);
+}
+
+/* Owner o's row of path when it is live and holds its values, or ROW_NONE: only such a row answers. */
+static uint32_t
+resident(erx_file_core_t *c, const owner_t *o, uint64_t path)
+{
+	uint32_t n = node_by_path(c, o, path);
+
+	return (n != ROW_NONE && c->node[n].row.state == ROW_LIVE && c->node[n].filled ? n : ROW_NONE);
+}
+
+/* The resident row open op of owner o rests on: a core open's own, an owner open's by its qid path. */
+static uint32_t
+open_resident(erx_file_core_t *c, const owner_t *o, const open_row_t *op)
+{
+	uint32_t n;
+
+	if (!op->core)
+		return (resident(c, o, op->qid.path));
+	n = node_named(c, word_node(op->row.word));
+	return (n != ROW_NONE && c->node[n].row.state == ROW_LIVE && c->node[n].filled ? n : ROW_NONE);
+}
+
+static erx_file_qid_t
+row_qid(const node_row_t *nr)
+{
+	return ((erx_file_qid_t){ .type = nr->attr.qid.e0, .version = nr->attr.qid.e1, .path = nr->attr.qid.e2 });
+}
+
+static bool
+row_is(const node_row_t *nr, uint32_t type)
+{
+	return ((nr->attr.mode & ERX_P9_S_IFMT) == type);
+}
+
+/* The cell of complete names nr whose bytes are b's len, or NULL. */
+static const name_cell_t *
+name_find(const node_row_t *nr, const uint8_t *b, uint32_t len)
+{
+	const erx_avl_t *at = nr->names;
+
+	while (at != NULL) {
+		const name_cell_t *nc = ERX_CONTAINER(at, const name_cell_t, link);
+		int d = erx_name_cmp(b, len, nc->bytes, nc->len);
+
+		if (d == 0)
+			return (nc);
+		at = d < 0 ? at->left : at->right;
+	}
+	return (NULL);
+}
+
+/* What the core's walk of a place came to. */
+typedef enum walked {
+	WALK_REACHED,	/* every name found: the reached row and each name's qid */
+	WALK_ABSENT,	/* the first name absent from complete names: ENOENT */
+	WALK_OWNER	/* only the owner can answer it */
+} walked_t;
+
+/* A qid packed as protocols/9p.txt packs one: type, version and path, little-endian. */
+static void
+qid_pack(uint8_t *b, erx_file_qid_t q)
+{
+	b[0] = q.type;
+	for (int i = 0; i < 4; i++)
+		b[1 + i] = (uint8_t)(q.version >> (8 * i));
+	for (int i = 0; i < 8; i++)
+		b[5 + i] = (uint8_t)(q.path >> (8 * i));
+}
+
+/*
+ * Walks place p of r, owner o's, from resident row n through complete names
+ * ("A directory's names are absent or complete"): each name is read from
+ * the record's checked copy, a 2-byte length and its bytes, and leads to the
+ * resident row of the path its cell names, whose own qid is packed into
+ * qids, 13 bytes a name.  A name absent past the first, a row not resident,
+ * and a link the place would follow or one met before the last name are the
+ * owner's to answer.
+ */
+static walked_t
+walk(erx_file_core_t *c, const owner_t *o, const erx_file_record_t *r, const erx_file_place_t *p, uint32_t *n,
+    uint8_t *qids)
+{
+	const uint8_t *b = r->tail.copy + p->at;
+	uint32_t at = 0;
+
+	if (p->names == 0 && row_is(&c->node[*n], ERX_P9_S_IFLNK) && p->link == ERX_FILE_LINK_FOLLOW)
+		return (WALK_OWNER);
+	for (uint32_t i = 0; i < p->names; i++) {
+		const name_cell_t *nc;
+		uint32_t len = (uint32_t)b[at] | (uint32_t)b[at + 1] << 8;
+
+		if (!c->node[*n].complete)
+			return (WALK_OWNER);
+		nc = name_find(&c->node[*n], b + at + 2, len);
+		at += 2 + len;
+		if (nc == NULL)
+			return (i == 0 ? WALK_ABSENT : WALK_OWNER);
+		if ((*n = resident(c, o, nc->path)) == ROW_NONE)
+			return (WALK_OWNER);
+		if (row_is(&c->node[*n], ERX_P9_S_IFLNK) && (i + 1 < p->names || p->link == ERX_FILE_LINK_FOLLOW))
+			return (WALK_OWNER);
+		qid_pack(qids + 13 * i, row_qid(&c->node[*n]));
+	}
+	return (WALK_REACHED);
+}
+
+/*
+ * Answers r at the lane's tag with an ok reply whose head's first head_len
+ * bytes are head and whose tail is the core's answer slot's first bytes:
+ * the reply is decoded as an owner's would be and published the same way.
+ */
+static void
+lane_reply(erx_file_core_t *c, lane_t *l, erx_file_tag_t tag, const erx_file_record_t *r, const void *head,
+    size_t head_len, size_t slot_len)
+{
+	erx_file_reply_t out;
+
+	if (erx_file_reply_decode(r, head, head_len, c->answer, slot_len, c->answer_copy, &out))
+		(void)erx_file_lane_answer(l->end, tag, &out, c->answer);
+	else
+		lane_status(l, tag, EIO);
+}
+
+/*
+ * A read of resident row nr's bytes into the answer slot: true with their
+ * count when every page the range needs is resident, false when one is not
+ * and the owner reads it.  A read at or past the size answers no bytes.
+ */
+static bool
+read_resident(erx_file_core_t *c, const node_row_t *nr, uint64_t offset, uint32_t count, uint32_t *got)
+{
+	uint64_t size = nr->attr.size, want;
+
+	*got = 0;
+	if (offset >= size || count == 0)
+		return (true);
+	want = size - offset < count ? size - offset : count;
+	for (uint64_t at = offset; at < offset + want;) {
+		uint64_t index = at / ERX_FILE_FILL_PAGE, in = at % ERX_FILE_FILL_PAGE;
+		uint64_t take = ERX_FILE_FILL_PAGE - in < offset + want - at ? ERX_FILE_FILL_PAGE - in : offset + want - at;
+		const erx_avl_t *t = nr->pages;
+		const page_record_t *p = NULL;
+
+		while (t != NULL && (p = ERX_CONTAINER(t, const page_record_t, link))->index != index)
+			t = index < p->index ? t->left : t->right;
+		if (t == NULL)
+			return (false);
+		memcpy(c->answer + (at - offset), p->bytes + in, (size_t)take);
+		at += take;
+	}
+	*got = (uint32_t)want;
+	return (true);
+}
+
+/*
+ * Opens resident row n for r at the core ("Two kinds of open"): a row of
+ * the record's grant's table, live at once, whose word names the node row
+ * and which rests on it.  Its number answers r with qids, k of them.
+ */
+static void
+core_open(erx_file_core_t *c, lane_t *l, erx_file_tag_t tag, const erx_file_record_t *r, const reached_t *at,
+    uint32_t n, uint32_t k)
+{
+	erx_file_open_head_t h;
+	erx_file_open_reply_t rep = { .qids = 13 * k };
+	uint32_t place = open_take(c, at->grant);
+	open_row_t *o = open_at(c, at->grant, place);
+	node_name_t name = { .index = n, .generation = c->node[n].row.generation };
+
+	memcpy(&h, r->head, sizeof(h));
+	*o = (open_row_t){ .row = { .generation = o->row.generation, .state = ROW_LIVE,
+	    .word = (uint64_t)name.generation << 32 | name.index }, .qid = row_qid(&c->node[n]), .access = h.access,
+	    .append = (h.flags & ERX_FILE_OPEN_APPEND) != 0, .walked = at->place[0].names > 0, .core = true };
+	erx_file_node_hold(c, name, NODE_CORE_OPEN);
+	erx_file_node_touch(c, name);
+	rep.open = open_number(c, at->grant, place);
+	lane_reply(c, l, tag, r, &rep, sizeof(rep), rep.qids);
+}
+
+/*
+ * Whether open r through place p may be one the core makes ("Two kinds of
+ * open"), before its walk: one that changes nothing, since every open that
+ * writes, creates or truncates is the owner's whatever the walk meets (a
+ * create makes the name complete names lack); with no access only through
+ * no name, since remove and rename_open act on the entry an owner open's
+ * word keeps.
+ */
+static bool
+open_holds(const erx_file_record_t *r, const erx_file_place_t *p)
+{
+	erx_file_open_head_t h;
+
+	memcpy(&h, r->head, sizeof(h));
+	/* Only flags known to do nothing at an open that writes nothing: any other, a new one among them, is the owner's. */
+	return (!erx_file_record_writes(r) && (h.flags & ~(uint32_t)(ERX_FILE_OPEN_DIRECTORY | ERX_FILE_OPEN_APPEND)) == 0 &&
+	    (h.access != ERX_FILE_ACCESS_NONE || p->names == 0));
+}
+
+/*
+ * Whether open r, which holds only (open_holds), may hold the row nr its
+ * walk reached: for reading only within both the row's open's access and
+ * its last fill's.  Its directory flag on a node that is not one, and every
+ * other refusal of the node's type, the owner answers.
+ */
+static bool
+core_opens(const erx_file_record_t *r, const node_row_t *nr)
+{
+	erx_file_open_head_t h;
+
+	memcpy(&h, r->head, sizeof(h));
+	if ((h.flags & ERX_FILE_OPEN_DIRECTORY) && !row_is(nr, ERX_P9_S_IFDIR))
+		return (false);
+	return (h.access == ERX_FILE_ACCESS_NONE ||
+	    (nr->access == ERX_FILE_FILL_READ && nr->named == ERX_FILE_FILL_READ));
+}
+
+/*
+ * What the core answers itself, from what is resident ("The serving core"):
+ * a getattr and an open's walk through complete names, ENOENT for a first
+ * name they lack, an open made at the core, a read of resident pages, and a
+ * core open's close.  Every other record, and each of these the resident
+ * values do not cover, goes to the owner: false.
+ */
+static bool
+core_answers(erx_file_core_t *c, lane_t *l, erx_file_tag_t tag, const erx_file_record_t *r, const reached_t *at)
+{
+	const grant_t *gr = &c->grant[at->grant];
+	const owner_t *o = live_owner(c, gr->owner);
+	const erx_file_place_t *p = &at->place[0];
+	const open_row_t *op = at->open[0] != ROW_NONE ? open_at(c, at->grant, at->open[0]) : NULL;
+	uint32_t n, got, k;
+	uint16_t number = r->op->number;
+
+	if (o == NULL || at->nplaces == 0)
+		return (false);
+	if (number == ERX_FILE_OP_CLOSE) {
+		if (!op->core)
+			return (false);
+		row_step(c, open_id(c, at->grant, at->open[0]), ROW_CLOSE);
+		lane_status(l, tag, 0);
+		return (true);
+	}
+	if ((number != ERX_FILE_OP_GETATTR && number != ERX_FILE_OP_OPEN && number != ERX_FILE_OP_READ) ||
+	    (number == ERX_FILE_OP_OPEN && !open_holds(r, p)))
+		return (false);
+	n = op != NULL ? open_resident(c, o, op) : resident(c, o, gr->root);
+	if (n == ROW_NONE)
+		return (false);
+	if (number == ERX_FILE_OP_READ) {
+		erx_file_read_head_t h;
+		erx_file_read_reply_t rep = { 0 };
+
+		memcpy(&h, r->head, sizeof(h));
+		if (!row_is(&c->node[n], ERX_P9_S_IFREG) || h.count > ERX_PROG_DATA_SLOT_BYTES ||
+		    !read_resident(c, &c->node[n], h.offset, h.count, &got))
+			return (false);
+		erx_file_node_touch(c, (node_name_t){ .index = n, .generation = c->node[n].row.generation });
+		rep.data = got;
+		lane_reply(c, l, tag, r, &rep, sizeof(rep), got);
+		return (true);
+	}
+	switch (walk(c, o, r, p, &n, c->answer)) {
+	case WALK_ABSENT:
+		lane_status(l, tag, ENOENT);
+		return (true);
+	case WALK_OWNER:
+		return (false);
+	default:
+		break;
+	}
+	if (number == ERX_FILE_OP_GETATTR) {
+		erx_file_getattr_reply_t rep = { .attr = c->node[n].attr };
+
+		lane_reply(c, l, tag, r, &rep, erx_file_reply_head_size(r, 0), 0);
+		return (true);
+	}
+	if (!core_opens(r, &c->node[n]))
+		return (false);
+	/* An open with no names answers the qid of the node it starts at. */
+	k = p->names;
+	if (k == 0)
+		qid_pack(c->answer + 13 * k++, row_qid(&c->node[n]));
+	core_open(c, l, tag, r, at, n, k);
+	return (true);
+}
+
 /*
  * The position's room takes the record's checked copies (erx_file_lane_take
  * writes it only at an idle position, whose record, if any, was answered and
@@ -1068,6 +1388,8 @@ lane_step(erx_file_core_t *c, uint64_t label, uint32_t position)
 		lane_status(l, ltag, error == EIO && r.op->number == ERX_FILE_OP_CLOSE ? 0 : error);
 		return ((done_t){ .ok = false, .ring = label });
 	}
+	if (core_answers(c, l, ltag, &r, &at))
+		return ((done_t){ .ok = false, .ring = label });
 	f = erx_file_flight_take(c, FLIGHT_LANE, place);
 	e = (uint32_t)(f - c->flight);
 	f->owner = c->grant[at.grant].owner;
@@ -1083,6 +1405,15 @@ lane_step(erx_file_core_t *c, uint64_t label, uint32_t position)
 		f->open = at.open[0];
 	if (f->open != ROW_NONE)
 		f->open_generation = open_at(c, at.grant, f->open)->row.generation;
+	for (uint32_t k = 0; k < ERX_FILE_PLACES_MAX; k++) {
+		const open_row_t *o = k < at.nplaces && at.open[k] != ROW_NONE ? open_at(c, at.grant, at.open[k]) : NULL;
+
+		f->node[k] = o != NULL && o->core ? word_node(o->row.word).index : ROW_NONE;
+		if (f->node[k] == ROW_NONE)
+			continue;
+		f->node_generation[k] = word_node(o->row.word).generation;
+		erx_file_node_hold(c, word_node(o->row.word), NODE_RECORD);
+	}
 	if (r.op->number == ERX_FILE_OP_CLOSE)
 		row_step(c, open_id(c, at.grant, f->open), ROW_CLOSE);
 	erx_file_handon(c, QUEUE_RECORD, e);
@@ -1099,10 +1430,10 @@ erx_file_lane_step(erx_file_core_t *c, uint64_t label, uint32_t position)
 }
 
 bool
-erx_file_owner_start(erx_file_core_t *c, uint64_t share, uint64_t price, uint32_t *owner)
+erx_file_owner_start(erx_file_core_t *c, const erx_file_owner_shape_t *sh, uint32_t *owner)
 {
 	/* An open's price within the share keeps every fill's charge from wrapping. */
-	if (price > share || share > UINT64_MAX / 2)
+	if (sh->price > sh->share || sh->share > UINT64_MAX / 2)
 		return (false);
 	for (uint32_t i = 0; i < c->owners; i++) {
 		/* A slot is given out again only once its last dropped page's word is taken. */
@@ -1112,7 +1443,7 @@ erx_file_owner_start(erx_file_core_t *c, uint64_t share, uint64_t price, uint32_
 		if (c->owner_next == ERX_FILE_OWNER_SESSION)
 			return (false);
 		c->owner[i] = (owner_t){ .live = true, .id = c->owner_next++, .use_head = ROW_NONE, .use_tail = ROW_NONE,
-		    .next = QUEUE_NONE, .share = share, .price = price };
+		    .next = QUEUE_NONE, .share = sh->share, .price = sh->price, .names = sh->names };
 		(void)erx_cells_init(&c->owner[i].cells, ERX_FILE_FILL_CELL);
 		*owner = c->owner[i].id;
 		return (true);
@@ -1208,6 +1539,14 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 		return ((done_t){ .ok = false });
 	*nring = 0;
 	unqueue_owner(c, owner);
+	/*
+	 * Its node rows end first: letting a rest go below (a record's, a core
+	 * open's) then finds each row dead and queues nothing, so no row is
+	 * queued twice.
+	 */
+	for (uint32_t n = 0; n < c->node_fresh; n++)
+		if (c->node[n].owner == owner)
+			row_step(c, node_id(c, n), ROW_OWNER_END);
 	/* Its records on live lanes are answered EIO, each lane rung once. */
 	for (uint32_t i = 0; i < c->lanes; i++) {
 		lane_t *l = &c->lane[i];
@@ -1222,7 +1561,7 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 				continue;
 			lane_status(l, c->flight[e].lane_tag, EIO);
 			l->entry[p] = FLIGHT_NONE;
-			erx_file_flight_finish(c, e);
+			lane_finish(c, e);
 			wrote = true;
 		}
 		if (wrote)
@@ -1230,8 +1569,9 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 	}
 	/*
 	 * Its programs' records on live images are answered EIO, each image rung
-	 * once; the rest, whose lane or image ended, are let go, and an ended
-	 * image's index comes free with its last.
+	 * once; the rest, whose lane or image ended, are let go, each core open
+	 * a lane's record named letting go of its node row, and an ended image's
+	 * index comes free with its last.
 	 */
 	for (uint32_t e = 0; e < c->flights; e++) {
 		flight_t *f = &c->flight[e];
@@ -1239,7 +1579,11 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 
 		if (!f->live || f->owner != owner)
 			continue;
-		if (f->kind != FLIGHT_IMAGE || !f->attached) {
+		if (f->kind == FLIGHT_LANE) {
+			lane_finish(c, e);
+			continue;
+		}
+		if (!f->attached) {
 			erx_file_flight_finish(c, e);
 			continue;
 		}
@@ -1254,9 +1598,6 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 		for (uint32_t i = 0; i < c->grant[g].fresh; i++)
 			row_step(c, open_id(c, g, i), ROW_OWNER_END);
 	}
-	for (uint32_t n = 0; n < c->node_fresh; n++)
-		if (c->node[n].owner == owner)
-			row_step(c, node_id(c, n), ROW_OWNER_END);
 	/* Its pages are on its dropped list now, whose cells stay until erx_file_next takes the last word. */
 	o->rows = NULL;
 	if (o->drop_head == NULL)
@@ -1415,7 +1756,10 @@ record_handed(erx_file_core_t *c, uint32_t e, erx_file_message_t *m)
 	out->word[out->nwords++] = c->grant[f->grant].row.word;
 	nplaces = erx_file_record_places(&m->record, places);
 	for (uint32_t k = 0; k < nplaces; k++)
-		if (places[k].kind == ERX_FILE_PLACE_OPEN)
+		if (f->node[k] != ROW_NONE)
+			/* A core open's place: its row's open, from the node row the record holds, whatever became of the open. */
+			out->word[out->nwords++] = c->node[f->node[k]].row.word;
+		else if (places[k].kind == ERX_FILE_PLACE_OPEN)
 			out->word[out->nwords++] = open_word(c, f->grant, places[k].number);
 	if (out->op != ERX_FILE_OP_CLOSE)
 		return;
@@ -1696,7 +2040,8 @@ fill_counted(const owner_t *o, const erx_file_fill_t *f, uint64_t *charged)
 {
 	uint64_t cost;
 
-	if (!fill_formed(f))
+	/* An owner whose tree fills no names (its shape) has every name fill refused here, so no row of it is ever complete. */
+	if (!fill_formed(f) || ((f->complete || f->nnames != 0) && !o->names))
 		return (0);
 	cost = ERX_FILE_FILL_CELL + o->price + (uint64_t)f->nnames * ERX_FILE_FILL_CELL +
 	    (uint64_t)f->npages * (ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE);
@@ -1809,6 +2154,7 @@ fill_take(erx_file_core_t *c, owner_t *o, erx_file_fill_t *f, uint64_t cost)
 	/* The access is the row's open's, which a refill does not change. */
 	if (f->open.word != 0)
 		nr->access = f->access;
+	nr->named = f->access;
 	nr->attr = f->attr;
 	nr->complete = f->complete;
 	names_take(c, o, nr, f);
@@ -1937,7 +2283,7 @@ reply_answered(erx_file_core_t *c, owner_t *o, uint32_t owner, erx_file_tag_t ta
 		l->entry[f->lane_tag.entry] = FLIGHT_NONE;
 		done.ring = label_of_lane(c, l);
 	}
-	erx_file_flight_finish(c, tag.entry);
+	lane_finish(c, tag.entry);
 	return (done);
 drop:
 	c->dropped++;

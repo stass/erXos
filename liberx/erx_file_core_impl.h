@@ -117,6 +117,13 @@ typedef struct flight {
 	uint32_t		grant;
 	uint32_t		open;
 	uint32_t		open_generation;
+	/*
+	 * For each place that is a core open, the node row it rests on until the
+	 * record is answered, whose row's open is the place's word; ROW_NONE
+	 * otherwise.
+	 */
+	uint32_t		node[ERX_FILE_PLACES_MAX];
+	uint32_t		node_generation[ERX_FILE_PLACES_MAX];
 	erx_file_record_t	record;
 } flight_t;
 
@@ -137,7 +144,8 @@ struct page_record;
  * share"); cells is its one set of ERX_FILE_FILL_CELL cells, cut from the
  * core's reserve.  Its filled pages are linked by use from pages_head;
  * its dropped pages from drop_head, through the same link, and next is
- * its link in the hand-on queue while that list holds a page.
+ * its link in the hand-on queue while that list holds a page.  names is
+ * whether its tree fills a directory's names, from its shape.
  */
 typedef struct owner {
 	bool		live;
@@ -148,6 +156,7 @@ typedef struct owner {
 	uint64_t	share;
 	uint64_t	price;
 	uint64_t	charged;
+	bool		names;
 	erx_cells_t	cells;
 	erx_avl_t	*rows;
 	struct page_record *pages_head, *pages_tail;
@@ -234,11 +243,15 @@ typedef struct row_next {
 	uint8_t		act;
 } row_next_t;
 
-/* The three kinds of row that carry an owner's word. */
+/*
+ * The three kinds of row that carry an owner's word, and a core open, an
+ * open row that carries none, whose steps the row state machine takes apart.
+ */
 typedef enum row_kind {
 	ROW_GRANT,
 	ROW_OPEN,
 	ROW_NODE,
+	ROW_CORE_OPEN,
 	ROW_KINDS
 } row_kind_t;
 
@@ -292,7 +305,10 @@ typedef struct grant {
  * row's index times ERX_FILE_GRANT_OPENS plus its place in the low 32 bits
  * and its generation in the high 32.  What the owner's answer made it: its
  * qid, its access and append, and whether an open with no access was walked
- * to by a name.
+ * to by a name.  A core open, which the core made itself of a live node row,
+ * has no handle at the owner: its word names that row, its index in the low
+ * 32 bits and its generation in the high 32, and is the core's, never the
+ * owner's.
  */
 typedef struct open_row {
 	row_t		row;
@@ -300,6 +316,7 @@ typedef struct open_row {
 	uint8_t		access;
 	bool		append;
 	bool		walked;
+	bool		core;
 } open_row_t;
 
 /* The figure "What the tables cost" states: 85 rows a page, 192 KiB a table. */
@@ -312,7 +329,7 @@ _Static_assert(sizeof(open_row_t) == 48, "an open row is 48 bytes");
  * and the records on its row's open that are with the owner; its links in
  * its owner's list of live rows by use and in its owner's tree by path; and
  * its values: whether it holds attributes, its row's open's access, the
- * attributes, whether its names are complete, and the roots of its trees of
+ * access its last fill named, the attributes, whether its names are complete, and the roots of its trees of
  * names and of pages.  A row holds names and pages only under attributes,
  * and values only while it is live.
  */
@@ -328,6 +345,7 @@ typedef struct node_row {
 	bool		filled;
 	bool		complete;
 	uint8_t		access;
+	uint8_t		named;
 	erx_file_attr_t	attr;
 	erx_avl_t	*names;
 	erx_avl_t	*pages;
@@ -518,6 +536,9 @@ struct erx_file_core {
 	erx_resolve_t	resolve;
 	char		names[2 * ERX_PATH_MAX];
 	erx_file_reserve_t reserve;
+	/* A reply the core answers itself: its tail's bytes, and the decoder's copies of them. */
+	_Alignas(16) uint8_t answer[ERX_PROG_DATA_SLOT_BYTES];
+	uint8_t		answer_copy[ERX_FILE_COPY_MAX];
 };
 
 /* The caller table (erx_file_core.c): an index's caller, its label, the live caller a label names, and giving one out. */

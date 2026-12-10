@@ -3918,7 +3918,12 @@ watches and the checks above go: they are the core's.
   compare as bytes, so a tree whose names compare otherwise fills
   none: FAT takes a name with the same bytes first and otherwise the
   first whose uppercase form is equal (`erx_fat_name.erl:97-120`), and
-  every FAT lookup goes to its owner.
+  every FAT lookup goes to its owner. An owner states at its start, in
+  its shape beside its share and price, whether its tree fills names,
+  as its tree's kind decides, and the core refuses every fill that
+  carries names from an owner that states it fills none, so no row of
+  such a tree is complete and no name of it answers `ENOENT` at the
+  core, whatever its fill path does.
 * **Every qid the core answers is read from its node's own row.** A
   walk's qids and a `getattr`'s come from the attributes of the node
   they name, so a write to a file, which changes its version and not

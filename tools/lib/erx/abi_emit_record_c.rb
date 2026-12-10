@@ -618,11 +618,15 @@ module Erx
           /*
            * A place of an owner's record, its place and open fields in the record's
            * order: kind #{upper}_PLACE_GRANT or #{upper}_PLACE_OPEN, the grant's or
-           * the open's number, and for a place field its names, 0 for an open field.
+           * the open's number, and for a place field its names, 0 for an open field,
+           * their checked bytes at at in the record's copy, each a 2-byte length
+           * and its bytes, and its link, 0 for an open field.
            */
           typedef struct #{prefix}_place {
           \tuint8_t\t\tkind;
+          \tuint8_t\t\tlink;
           \tuint32_t\tnames;
+          \tuint32_t\tat;
           \tuint64_t\tnumber;
           } #{prefix}_place_t;
 

@@ -22,6 +22,7 @@
 #include <erx/file_lane.h>
 
 #include "erx_file_core_impl.h"
+#include "file_serve_charge.h"
 #include "file_serve_msgs.h"
 
 #define	POS		ERX_FILE_LANE_POSITIONS
@@ -30,6 +31,8 @@
 #define	WORDS		120000u
 /* An owner share no test here reaches. */
 #define	SHARE		(UINT64_C(1) << 40)
+/* An owner's shape of share s and price p, its tree filling names. */
+#define	SHAPE(s, p)	(&(erx_file_owner_shape_t){ .share = (s), .price = (p), .names = true })
 #define	ROOT_TOP	100u
 #define	ROOT_SUB	200u
 
@@ -162,10 +165,15 @@ take_next(erx_file_core_t *c, erx_file_carry_t *out)
 /* A node row's name as it stands, for the tests that name a live row by its index. */
 #define	NAME(n)	((node_name_t){ .index = (n), .generation = core->node[(n)].row.generation })
 
+/* A row as a fill makes one: holding values, so it lasts until a report or the share ends it. */
 static uint32_t
 node_make(erx_file_core_t *c, uint32_t owner, uint64_t path, uint64_t word)
 {
-	return (erx_file_node_make(c, owner, path, word).index);
+	uint32_t n = erx_file_node_make(c, owner, path, word).index;
+
+	if (n != ROW_NONE)
+		c->node[n].filled = true;
+	return (n);
 }
 
 /*
@@ -470,7 +478,7 @@ owner_new(void)
 {
 	uint32_t o;
 
-	CHECK(erx_file_owner_start(core, SHARE, 0, &o), "no owner row");
+	CHECK(erx_file_owner_start(core, SHAPE(SHARE, 0), &o), "no owner row");
 	return (o);
 }
 
@@ -1106,7 +1114,16 @@ rows(void)
 {
 	static const char *const names[ROW_KINDS] = { "grant", "open", "node row" };
 
-	for (int k = 0; k < ROW_KINDS; k++) {
+	/* A core open carries no owner word: its end, its close and its owner's end free it, and nothing else moves it. */
+	for (int s = 0; s < ROW_STATES; s++)
+		for (int ev = 0; ev < ROW_EVENTS; ev++) {
+			row_next_t n = erx_file_row_next(ROW_CORE_OPEN, (row_state_t)s, (row_event_t)ev);
+			bool go = s == ROW_LIVE && (ev == ROW_END || ev == ROW_CLOSE || ev == ROW_OWNER_END);
+
+			CHECK(go ? n.state == ROW_FREE && n.act == ROW_GO : n.state == s && n.act == ROW_STAY,
+			    "a core open in state %d moved wrongly at event %d", s, ev);
+		}
+	for (int k = 0; k < ROW_CORE_OPEN; k++) {
 		row_kind_t kind = (row_kind_t)k;
 		const char *name = names[k];
 		bool reached[ROW_STATES] = { 0 }, can_go[ROW_STATES] = { 0 };
@@ -1937,7 +1954,7 @@ fills(void)
 	msg_t m;
 
 	names_made();
-	CHECK(erx_file_owner_start(core, 64 * 1024, 0, &o), "no owner row");
+	CHECK(erx_file_owner_start(core, SHAPE(64 * 1024, 0), &o), "no owner row");
 	dom_up(&a, 1);
 	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, gw = give());
 	op = open_now(&a, GRANT(g, "dir", "y"), ERX_FILE_ACCESS_NONE, &s);
@@ -2003,7 +2020,7 @@ meets(void)
 
 	names_made();
 	fill_opens = false;
-	CHECK(erx_file_owner_start(core, share, 0, &o), "no owner row");
+	CHECK(erx_file_owner_start(core, SHAPE(share, 0), &o), "no owner row");
 	dom_up(&a, 1);
 	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
 	m = getattr_msg(GRANT(g, "f"));
@@ -2111,7 +2128,7 @@ installs(void)
 	node_row_t *nr;
 
 	names_made();
-	CHECK(erx_file_owner_start(core, 64 * 1024, price, &ow), "no owner row");
+	CHECK(erx_file_owner_start(core, SHAPE(64 * 1024, price), &ow), "no owner row");
 	o = owner_of(ow);
 	dom_up(&a, 1);
 	g = grant_new(ow, 1, ERX_FILE_RW, ROOT_TOP, give());
@@ -2216,6 +2233,360 @@ installs(void)
 	printf("ok installs\n");
 }
 
+/* A record as a pointer to its own copy, for the calls below. */
+#define	M(x)	((msg_t[1]){ x })
+
+/*
+ * Sends m from d and reads what the core did with it: true with its carry and
+ * entry when it reached the owner, false with the core's own reply in *out,
+ * the reply's tail in reply_bytes.
+ */
+static uint8_t reply_bytes[SLOT];
+
+static bool
+reaches(dom_t *d, const msg_t *m, erx_file_carry_t *carry, uint32_t *entry, erx_file_reply_t *out)
+{
+	static _Alignas(8) uint8_t slot[SLOT];
+	static uint8_t copy[ERX_FILE_COPY_MAX];
+	uint16_t op;
+	uint32_t e = 0;
+
+	memcpy(&op, m->head, 2);
+	while (e < POS && !erx_file_lane_free(d->client, e))
+		e++;
+	CHECK(e < POS, "no free entry");
+	memset(slot, 0, m->len + 1);
+	memcpy(slot, m->tail, m->len);
+	CHECK(erx_file_record_decode(ERX_FILE_OWNER, m->head, erx_file_ops[op].size, slot, m->len,
+	    d->rcopy + (size_t)e * ERX_FILE_COPY_MAX, &d->rec[e]), "the driver's record %u does not decode", op);
+	CHECK(erx_file_lane_send(d->client, e, &d->rec[e], slot), "the lane refused the send");
+	*entry = e;
+	if (lane_stepped(d->label, e, carry) == LANE_CARRY)
+		return (true);
+	CHECK(erx_file_lane_reply(d->client, e, &d->rec[e], reply_bytes, copy, out) == ERX_FILE_LANE_REPLIED,
+	    "the core neither handed on nor answered op %u", op);
+	return (false);
+}
+
+/* Sends m from d, which the core must answer itself: its status, its reply in *out. */
+static int32_t
+at_core(dom_t *d, const msg_t *m, erx_file_reply_t *out)
+{
+	erx_file_carry_t c;
+	uint32_t e;
+
+	CHECK(!reaches(d, m, &c, &e, out), "op %u reached the owner", c.op);
+	return (out->status);
+}
+
+/* Sends m from d, which must reach the owner: its carry, the owner answering it ENOENT. */
+static erx_file_carry_t
+at_owner(dom_t *d, const msg_t *m)
+{
+	erx_file_carry_t c;
+	erx_file_reply_t out;
+	served_t done;
+	uint32_t e;
+	uint16_t op;
+
+	memcpy(&op, m->head, 2);
+	CHECK(reaches(d, m, &c, &e, &out), "op %u answered at the core, status %d", op, out.status);
+	CHECK(answer_status(&c, ENOENT, &done), "the owner's answer was dropped");
+	(void)client_status(d, e, &out);
+	return (c);
+}
+
+static msg_t
+read_msg(uint64_t open, uint64_t offset, uint32_t count)
+{
+	msg_t m = on_open(ERX_FILE_OP_READ, open);
+
+	memcpy(m.head + OFF(read, offset), &offset, 8);
+	memcpy(m.head + OFF(read, count), &count, 4);
+	return (m);
+}
+
+/* The names of the tree the modes below fill: the root's "d", "f" and "g", and nothing in "d". */
+static const erx_file_fill_name_t root_names[] = {
+	{ .bytes = (const uint8_t *)"d", .len = 1, .type = ERX_P9_QTDIR, .path = 12 },
+	{ .bytes = (const uint8_t *)"f", .len = 1, .path = 11 },
+	{ .bytes = (const uint8_t *)"g", .len = 1, .path = 13 }
+};
+
+/*
+ * The owner answers a getattr that reaches it, filling the root, complete,
+ * "f" of 5,000 bytes with its first page, readable, "g", whose fill names no
+ * access, and "d", complete and empty.
+ */
+static void
+tree_filled(dom_t *a, uint64_t g)
+{
+	erx_file_fill_t f[4];
+	erx_file_offer_t of = { .nfills = 4, .fills = f };
+	erx_file_carry_t c;
+	erx_file_reply_t out;
+	uint32_t e;
+
+	CHECK(reaches(a, M(getattr_msg(GRANT(g, "f"))), &c, &e, &out), "a getattr answered before any fill");
+	f[0] = dir_fill(ROOT_TOP, 0, 3);
+	f[0].names = root_names;
+	f[1] = file_fill(11, 5000, 0, 1);
+	f[2] = file_fill(13, 100, 0, 0);
+	f[2].access = ERX_FILE_FILL_NONE;
+	f[3] = dir_fill(12, 0, 0);
+	CHECK(offer_reply(&c, ENOENT, NULL, &of).ok, "the reply with its fills was not answered");
+	for (uint32_t i = 0; i < 4; i++)
+		fill_taken(&f[i]);
+	(void)client_status(a, e, &out);
+	fills_free(&of);
+}
+
+static uint64_t
+open_of(const erx_file_reply_t *out)
+{
+	uint64_t open;
+
+	memcpy(&open, (const uint8_t *)out->head + offsetof(erx_file_open_reply_t, open), 8);
+	return (open);
+}
+
+/*
+ * The serving core answers from resident node rows ("The serving core holds
+ * only its owner's states", the core's part, and "A core open rests on its
+ * row's open", over a stand-in owner): getattr through complete names, a
+ * first name they lack ENOENT, a read of resident pages and one past them at
+ * the owner on the row's open, a core open for reading and one with no
+ * access through no name, every open that writes, or names an access its
+ * row's fill does not, at the owner; a report empties the row, so its next
+ * getattr and read go to the owner while its core open keeps it, and the
+ * core open's close ends at the core, its row's open closed after.  The
+ * owner's charge is its recount, through a refill.
+ */
+static void
+answers(void)
+{
+	static dom_t a;
+	uint32_t ow, e;
+	uint64_t g, open, none, rowword;
+	erx_file_reply_t out;
+	erx_file_carry_t c;
+	erx_file_fill_t f[1];
+	erx_file_offer_t of = { .nfills = 1, .fills = f };
+	erx_file_getattr_reply_t attr;
+	owner_t *o;
+
+	memset(fill_page, 0x5a, sizeof(fill_page));
+	CHECK(erx_file_owner_start(core, SHAPE(64 * 1024, 100), &ow), "no owner row");
+	o = owner_of(ow);
+	dom_up(&a, 1);
+	g = grant_new(ow, 1, ERX_FILE_RW, ROOT_TOP, give());
+	reserve_give(4);
+	tree_filled(&a, g);
+	CHECK(owner_charge_holds(core, o), "the fills' charge is not its recount");
+
+	/* getattr and its lookups from resident rows. */
+	CHECK(at_core(&a, M(getattr_msg(GRANT(g, "f"))), &out) == 0, "a resident getattr failed");
+	memcpy(&attr, out.head, sizeof(attr) - sizeof(attr.dev));
+	CHECK(attr.attr.size == 5000 && attr.attr.qid.e2 == 11, "the getattr answered another node's attributes");
+	CHECK(at_core(&a, M(getattr_msg(GRANT(g, NULL))), &out) == 0, "the root's getattr failed");
+	CHECK(at_core(&a, M(getattr_msg(GRANT(g, "x"))), &out) == ENOENT, "a name complete names lack");
+	(void)at_owner(&a, M(getattr_msg(GRANT(g, "d", "x"))));
+
+	/* A core open for reading, and its reads. */
+	CHECK(at_core(&a, M(open_msg(GRANT(g, "f"), ERX_FILE_ACCESS_READ, 0)), &out) == 0, "a core open");
+	open = open_of(&out);
+	rowword = row_of(o, 11)->row.word;
+	CHECK(at_core(&a, M(read_msg(open, 10, 16)), &out) == 0 && out.tail.span[0].len == 16 &&
+	    bytes_are(&(erx_file_message_t){ 0 }, 0, 0, 0) && reply_bytes[out.tail.span[0].at] == 0x5a,
+	    "a resident read");
+	CHECK(at_core(&a, M(read_msg(open, 6000, 16)), &out) == 0 && out.tail.span[0].len == 0,
+	    "a read past the size");
+	c = at_owner(&a, M(read_msg(open, 4000, 200)));
+	CHECK(c.nwords == 2 && c.word[1] == rowword, "a read past the resident pages went without its row's open");
+
+	/* Every other open is the owner's. */
+	(void)at_owner(&a, M(open_msg(GRANT(g, "f"), ERX_FILE_ACCESS_WRITE, 0)));
+	(void)at_owner(&a, M(open_msg(GRANT(g, "f"), ERX_FILE_ACCESS_RDWR, 0)));
+	(void)at_owner(&a, M(open_msg(GRANT(g, "f"), ERX_FILE_ACCESS_READ, ERX_FILE_OPEN_TRUNC)));
+	(void)at_owner(&a, M(open_msg(GRANT(g, "x"), ERX_FILE_ACCESS_WRITE, ERX_FILE_OPEN_CREATE)));
+	(void)at_owner(&a, M(open_msg(GRANT(g, "g"), ERX_FILE_ACCESS_READ, 0)));
+	(void)at_owner(&a, M(open_msg(GRANT(g, "f"), ERX_FILE_ACCESS_NONE, 0)));
+	(void)at_owner(&a, M(open_msg(GRANT(g, "f"), ERX_FILE_ACCESS_READ, ERX_FILE_OPEN_DIRECTORY)));
+	CHECK(at_core(&a, M(open_msg(GRANT(g, NULL), ERX_FILE_ACCESS_NONE, 0)), &out) == 0, "a held root");
+	none = open_of(&out);
+	CHECK(at_core(&a, M(getattr_msg(AT(none, "f"))), &out) == 0, "a getattr from a core open");
+
+	/* A refill of the file without an open: its new values replace the old, charged as recounted. */
+	CHECK(reaches(&a, M(getattr_msg(GRANT(g, "d", "y"))), &c, &e, &out), "a walk past an empty name");
+	fill_opens = false;
+	f[0] = file_fill(11, 9000, 1, 2);
+	CHECK(offer_reply(&c, ENOENT, NULL, &of).ok, "the refill's reply was not answered");
+	fill_taken(&f[0]);
+	(void)client_status(&a, e, &out);
+	fills_free(&of);
+	fill_opens = true;
+	CHECK(row_of(o, 11)->attr.size == 9000 && owner_charge_holds(core, o), "the refill's charge is not its recount");
+	drain();
+	CHECK(owner_charge_holds(core, o), "the refill's dropped pages left the charge apart from its recount");
+
+	/* A refill naming no access narrows what the core opens, though the row's open still reads. */
+	CHECK(reaches(&a, M(getattr_msg(GRANT(g, "d", "w"))), &c, &e, &out), "a walk past an empty name");
+	fill_opens = false;
+	f[0] = file_fill(11, 9000, 1, 0);
+	f[0].access = ERX_FILE_FILL_NONE;
+	CHECK(offer_reply(&c, ENOENT, NULL, &of).ok, "the narrowing refill's reply was not answered");
+	fill_taken(&f[0]);
+	(void)client_status(&a, e, &out);
+	fills_free(&of);
+	fill_opens = true;
+	drain();
+	(void)at_owner(&a, M(open_msg(GRANT(g, "f"), ERX_FILE_ACCESS_READ, 0)));
+
+	/* A report empties the row; its core open keeps it, and its records go to the owner. */
+	CHECK(reaches(&a, M(getattr_msg(GRANT(g, "d", "z"))), &c, &e, &out), "a walk past an empty name");
+	of.nfills = 0;
+	of.report = (erx_file_report_t){ .npaths = 1, .paths = (const uint64_t[]){ 11 } };
+	CHECK(offer_reply(&c, ENOENT, NULL, &of).ok, "the report's reply was not answered");
+	(void)client_status(&a, e, &out);
+	CHECK(row_of(o, 11) != NULL && !row_of(o, 11)->filled, "the reported row was not emptied and kept");
+	/* Its dropped page goes back first. */
+	drain();
+	(void)at_owner(&a, M(getattr_msg(GRANT(g, "f"))));
+	c = at_owner(&a, M(read_msg(open, 10, 16)));
+	CHECK(c.word[1] == rowword, "a read on the emptied row went without its row's open");
+	drain();
+	CHECK(at_core(&a, M(on_open(ERX_FILE_OP_CLOSE, open)), &out) == 0, "a core open's close");
+	CHECK(row_of(o, 11) == NULL, "the emptied row outlived its last core open");
+	drain();
+	CHECK(at_core(&a, M(on_open(ERX_FILE_OP_CLOSE, none)), &out) == 0, "the held root's close");
+	CHECK(owner_charge_holds(core, o), "the charge is not its recount");
+	printf("ok answers\n");
+}
+
+/*
+ * FAT fills no names: an owner whose shape says its tree fills none has a
+ * complete directory's fill refused and its attributes alone taken, so every
+ * lookup reaches it, while a getattr and an open with no access of the root
+ * itself are answered at the core.
+ */
+static void
+nonames(void)
+{
+	static dom_t a;
+	uint32_t ow, e;
+	uint64_t g;
+	erx_file_reply_t out;
+	erx_file_carry_t c;
+	erx_file_fill_t f[2];
+	erx_file_offer_t of = { .nfills = 2, .fills = f };
+
+	CHECK(erx_file_owner_start(core, &(erx_file_owner_shape_t){ .share = 64 * 1024, .names = false }, &ow),
+	    "no owner row");
+	dom_up(&a, 1);
+	g = grant_new(ow, 1, ERX_FILE_RW, ROOT_TOP, give());
+	reserve_give(2);
+	CHECK(reaches(&a, M(getattr_msg(GRANT(g, NULL))), &c, &e, &out), "a getattr answered before a fill");
+	f[0] = dir_fill(12, 0, 0);
+	f[0].complete = false;
+	f[1] = dir_fill(ROOT_TOP, 0, 3);
+	f[1].names = root_names;
+	CHECK(offer_reply(&c, ENOENT, NULL, &of).ok, "the reply was not answered");
+	fill_taken(&f[0]);
+	fills_not_taken_from(&of, 1);
+	(void)client_status(&a, e, &out);
+	CHECK(reaches(&a, M(getattr_msg(GRANT(g, NULL))), &c, &e, &out), "the root's fill was taken");
+	f[0] = dir_fill(ROOT_TOP, 0, 0);
+	f[0].complete = false;
+	of.nfills = 1;
+	CHECK(offer_reply(&c, ENOENT, NULL, &of).ok, "the reply was not answered");
+	fill_taken(&f[0]);
+	(void)client_status(&a, e, &out);
+	CHECK(at_core(&a, M(getattr_msg(GRANT(g, NULL))), &out) == 0, "the root's attributes");
+	(void)at_owner(&a, M(getattr_msg(GRANT(g, "x"))));
+	CHECK(at_core(&a, M(open_msg(GRANT(g, NULL), ERX_FILE_ACCESS_NONE, 0)), &out) == 0, "a held root");
+	printf("ok nonames\n");
+}
+
+/*
+ * The lane's publish, which the "reportfirst" build calls from
+ * erx_file_lane_answer before it publishes: a reply published while the
+ * watched path's row still holds values its report empties fails.
+ */
+static uint64_t watched = UINT64_MAX;
+
+void	driver_published(void);
+
+void
+driver_published(void)
+{
+	node_row_t *nr;
+
+	if (watched == UINT64_MAX)
+		return;
+	nr = row_of(owner_of(core->owner[0].id), watched);
+	CHECK(nr == NULL || !nr->filled, "a reply was published before its report was applied");
+}
+
+/* "The serving core holds only its owner's states": the change report is applied before the reply leaves. */
+static void
+reportfirst(void)
+{
+	static dom_t a;
+	uint32_t ow, e;
+	uint64_t g;
+	erx_file_reply_t out;
+	erx_file_carry_t c;
+	erx_file_offer_t of = { .report = { .npaths = 1, .paths = (const uint64_t[]){ 11 } } };
+
+	CHECK(erx_file_owner_start(core, SHAPE(64 * 1024, 0), &ow), "no owner row");
+	dom_up(&a, 1);
+	g = grant_new(ow, 1, ERX_FILE_RW, ROOT_TOP, give());
+	reserve_give(4);
+	tree_filled(&a, g);
+	CHECK(reaches(&a, M(getattr_msg(GRANT(g, "d", "x"))), &c, &e, &out), "a walk past an empty name");
+	watched = 11;
+	CHECK(offer_reply(&c, ENOENT, NULL, &of).ok, "the report's reply was not answered");
+	watched = UINT64_MAX;
+	(void)client_status(&a, e, &out);
+	drain();
+	(void)at_owner(&a, M(getattr_msg(GRANT(g, "f"))));
+	printf("ok reportfirst\n");
+}
+
+/*
+ * An owner's end with a core open on a row a report emptied: the core open
+ * goes, its row's open and every other row's word come back once, and every
+ * row is free after.
+ */
+static void
+ownerend(void)
+{
+	static dom_t a;
+	uint32_t ow, e, nring;
+	uint64_t g, ring[1];
+	erx_file_reply_t out;
+	erx_file_carry_t c;
+	erx_file_offer_t of = { .report = { .npaths = 1, .paths = (const uint64_t[]){ 11 } } };
+
+	CHECK(erx_file_owner_start(core, SHAPE(64 * 1024, 0), &ow), "no owner row");
+	dom_up(&a, 1);
+	g = grant_new(ow, 1, ERX_FILE_RW, ROOT_TOP, give());
+	reserve_give(4);
+	tree_filled(&a, g);
+	CHECK(at_core(&a, M(open_msg(GRANT(g, "f"), ERX_FILE_ACCESS_READ, 0)), &out) == 0, "a core open");
+	CHECK(reaches(&a, M(getattr_msg(GRANT(g, "d", "x"))), &c, &e, &out), "a walk past an empty name");
+	CHECK(offer_reply(&c, ENOENT, NULL, &of).ok, "the report's reply was not answered");
+	(void)client_status(&a, e, &out);
+	drain();
+	CHECK(owner_end(core, ow, ring, &nring, &port), "the owner's end refused");
+	drain();
+	for (uint32_t n = 0; n < core->node_fresh; n++)
+		CHECK(core->node[n].row.state == ROW_FREE, "node row %u in state %u after its owner's end", n,
+		    core->node[n].row.state);
+	CHECK(core->queue_head == QUEUE_NONE, "the queue is not empty");
+	printf("ok ownerend\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2229,7 +2600,9 @@ main(int argc, char **argv)
 	    { "triggers", triggers }, { "release", release }, { "nodewords", nodewords },
 	    { "names", names }, { "lanecancel", lanecancel },
 	    { "takes", takes }, { "lanedown", lanedown },
-	    { "ownerlane", ownerlane }, { "fills", fills }, { "meets", meets }, { "installs", installs } };
+	    { "ownerlane", ownerlane }, { "fills", fills }, { "meets", meets }, { "installs", installs },
+	    { "answers", answers }, { "nonames", nonames }, { "reportfirst", reportfirst },
+	    { "ownerend", ownerend } };
 
 	CHECK(argc == 2, "usage: %s MODE", argv[0]);
 	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

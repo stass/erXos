@@ -1026,3 +1026,38 @@ item(id: :tmp_hosted_transcript_core_form, title: "files, the hosted prim_file t
   see(target: "docs/design-tmp.md#verification").
   closed(as: :done, note: "the held steps read /tmp's free blocks from the core's statfs (erx_core_file:statfs/0, the core's statfs step); restart, which only the grant's form has, runs on an erx_ramfs grant mounted at /rs; a write's answer carries the tree's place (erx_file_tmp_answer_t.at), so an append is one core step with no fstat (file_core_driver.c erlang mode, seeded); erx_core_file follows stock on a closed open (einval), advise/4 (erx_file_remote:advised/3), a mode's owner bits as access, and the read buffer (erx_file_remote:read_buffered/3 and line_buffered/2, one rule for both clients)").
 }
+
+item(id: :serving_core_walk_stops_at_owner, title: "files, a walk through complete names that stops past its first name goes to the owner", severity: :low) {
+  body(text: """
+    **files, a walk through complete names that stops past its first name goes to the
+    owner.** The serving core answers a walk through complete names when it reaches every
+    name, and `ENOENT` when the first name is absent, but a name absent past the first, a
+    link met on the way, or a name whose node has no resident row goes to the owner, which
+    answers the stopped walk with its qids. Answering the stopped walk at the core needs the
+    walked reply's head and qids built there; measure first how often `/data` walks stop
+    past their first name.
+    """).
+  see(target: "liberx/erx_file_serve.c").
+  see(target: "docs/design-file-requests.md#the-serving-core").
+}
+
+item(id: :serving_core_locks_through_core_opens, title: "files, a lock taken through a core open lands on the row's shared open", severity: :medium) {
+  body(text: """
+    **files, a lock taken through a core open lands on the row's shared open.** A `lock` or
+    `getlock` on a core open goes to the owner on its node row's open, the one handle every
+    core open of that node shares, and the core open's close ends at the core, so the owner
+    never sees the clunk that design-files.md says ends a lock: the lock outlives its open
+    while any other core open keeps the row. "Two kinds of open" does not say what a lock
+    through a core open is. The design must decide it, for example that a lock on a core
+    open is refused or that an open that may lock is an owner open, before package 3b's lock
+    rows land. The review of P3b2e also left these: the core refuses a whole fill from an
+    owner that fills no names rather than only its names (safe, costs a trip); no host test
+    yet sends a record on a core open that is closed before `erx_file_next` takes the record
+    (the core now hands the row's open from the node row the record holds); `core_answers`
+    could split into a close, a read and a walk-then-answer helper.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  see(target: "docs/design-files.md").
+  see(target: "liberx/erx_file_serve.c").
+  tag(name: :bug).
+}

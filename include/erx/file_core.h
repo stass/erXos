@@ -575,13 +575,25 @@ ERX_FILE_EFFECTS	erx_file_lane_down(erx_file_core_t *, uint64_t label);
 ERX_FILE_EFFECTS	erx_file_lane_step(erx_file_core_t *, uint64_t label, uint32_t position);
 
 /*
- * Gives an owner a row with its share, the bytes its fills may take, and
- * price, the bytes it keeps for each row's open (docs/design-file-requests.md,
- * "The owner's share"), and writes its number, never 0, the session's, nor
- * one given before.  False when none is free, or price is past share or
- * share past half the 64-bit range, so no fill's charge wraps.
+ * An owner's shape: its share, the bytes its fills may take; price, the
+ * bytes it keeps for each row's open (docs/design-file-requests.md, "The
+ * owner's share"); and names, whether its tree fills a directory's names,
+ * which its tree's kind fixes: a tree whose names compare otherwise than as
+ * bytes, as FAT's do, fills none, and the core takes no name fill from it.
  */
-bool	erx_file_owner_start(erx_file_core_t *, uint64_t share, uint64_t price, uint32_t *owner);
+typedef struct erx_file_owner_shape {
+	uint64_t	share;
+	uint64_t	price;
+	bool		names;
+} erx_file_owner_shape_t;
+
+/*
+ * Gives an owner of shape sh a row and writes its number, never 0, the
+ * session's, nor one given before.  False when none is free, or the price is
+ * past the share or the share past half the 64-bit range, so no fill's
+ * charge wraps.
+ */
+bool	erx_file_owner_start(erx_file_core_t *, const erx_file_owner_shape_t *sh, uint32_t *owner);
 
 /* One page of ERX_FILE_RESERVE_PAGE bytes, aligned to its size, into the core's reserve, after a short answer. */
 void	erx_file_give(erx_file_core_t *, void *page);

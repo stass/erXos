@@ -29,7 +29,12 @@ class ErxFileServeTest < Minitest::Test
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
            ending table triggers release nodewords names lanecancel takes
-           lanedown ownerlane fills meets installs].freeze
+           lanedown ownerlane fills meets installs answers nonames reportfirst ownerend].freeze
+
+# A mode's hook in the lane, which only its build carries: "reportfirst" sees each reply as the lane publishes it.
+LANE = File.join(ROOT, 'liberx/erx_file_lane.c')
+HOOKS = { 'reportfirst' => ["\tt = &s->position[tag.entry];\n\tt->state = TAKEN_IDLE;\n",
+                            "\tvoid driver_published(void);\n\n\tdriver_published();\n\tt = &s->position[tag.entry];\n\tt->state = TAKEN_IDLE;\n"] }.freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -129,7 +134,7 @@ MUTANTS = {
     ["\t\terx_file_cancel_queue(c, e);\n\t\treturn ((done_t){ .ok = true });\n", "\t\treturn ((done_t){ .ok = true });\n",
      'lanecancel'],
   'a node row closing while a record on its row\'s open is with the owner' =>
-    ['nr->cores == 0 && nr->with == 0', 'nr->cores == 0', 'triggers'],
+    ["\tif (nr->cores != 0 || nr->with != 0)\n", "\tif (nr->cores != 0)\n", 'triggers'],
   'release/1\'s choice ignoring records on a row\'s open with the owner' =>
     ['c->node[n].cores == 0 && c->node[n].with == 0', 'c->node[n].cores == 0', 'release'],
   'a released row also sent a close' =>
@@ -173,15 +178,38 @@ MUTANTS = {
      'installs'],
   'a report not applied before the reply' =>
     ["\toffer_settle(c, o, offer, true);\n\tif (f->attached) {", "\tif (f->attached) {", 'installs'],
+  'the core answering nothing itself' =>
+    ["\tif (core_answers(c, l, ltag, &r, &at))\n", "\tif (false && core_answers(c, l, ltag, &r, &at))\n", 'answers'],
+  'an answer from a row whose report has not applied' =>
+    ["\treturn (n != ROW_NONE && c->node[n].row.state == ROW_LIVE && c->node[n].filled ? n : ROW_NONE);\n}\n\n/* The resident row open",
+     "\treturn (n != ROW_NONE && c->node[n].row.state == ROW_LIVE ? n : ROW_NONE);\n}\n\n/* The resident row open", 'answers'],
+  'a read past the cached pages answered' =>
+    ["\t\tif (t == NULL)\n\t\t\treturn (false);\n\t\tmemcpy(", "\t\tif (t == NULL)\n\t\t\tbreak;\n\t\tmemcpy(", 'answers'],
+  'a core open that grants write' =>
+    ['return (!erx_file_record_writes(r) && (h.flags', 'return ((h.flags', 'answers'],
+  'a create of a name complete names lack answered ENOENT at the core' =>
+    ['return (!erx_file_record_writes(r) && (h.flags & ~(uint32_t)(ERX_FILE_OPEN_DIRECTORY | ERX_FILE_OPEN_APPEND)) == 0 &&',
+     'return (', 'answers'],
+  'a core open within its row\'s open but past its last fill' =>
+    [' && nr->named == ERX_FILE_FILL_READ));', '));', 'answers'],
+  'a core open with no access walked to by a name' =>
+    ["(h.access != ERX_FILE_ACCESS_NONE || p->names == 0)", "(h.access != ERX_FILE_ACCESS_NONE || (p->names | 1) != 0)", 'answers'],
+  'a record on a core open sent with the open\'s own word' =>
+    ["\t\tif (f->node[k] != ROW_NONE)\n\t\t\t/* A core open", "\t\tif (false)\n\t\t\t/* A core open", 'answers'],
+  'a name fill taken from an owner whose tree fills none' =>
+    ['if (!fill_formed(f) || ((f->complete || f->nnames != 0) && !o->names))', 'if (!fill_formed(f))', 'nonames'],
+  'a report applied after the reply is published' =>
+    ["\toffer_settle(c, o, offer, true);\n\tif (f->attached) {\n\t\tif (instead != 0)\n\t\t\t*out = status_reply(instead);\n\t\t(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);\n",
+     "\tif (f->attached) {\n\t\tif (instead != 0)\n\t\t\t*out = status_reply(instead);\n\t\t(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);\n\t\toffer_settle(c, o, offer, true);\n", 'reportfirst'],
   'an owner\'s end leaving the records of an ended lane in flight' =>
-    ["\t\tif (f->kind != FLIGHT_IMAGE || !f->attached) {\n\t\t\terx_file_flight_finish(c, e);\n",
-     "\t\tif (f->kind != FLIGHT_IMAGE || !f->attached) {\n\t\t\tif (f->kind == FLIGHT_LANE)\n\t\t\t\tcontinue;\n\t\t\terx_file_flight_finish(c, e);\n", 'ownerlane'],
+    ["\t\tif (f->kind == FLIGHT_LANE) {\n\t\t\tlane_finish(c, e);\n\t\t\tcontinue;\n",
+     "\t\tif (f->kind == FLIGHT_LANE) {\n\t\t\tcontinue;\n", 'ownerlane'],
 }.freeze
 
   MODES.each do |mode|
     define_method("test_#{mode}") do
       Dir.mktmpdir('erx-file-serve-') do |work|
-        output, status = run_mode(build(work, SERVE), mode)
+        output, status = run_mode(build(work, SERVE, mode: mode), mode)
         assert status.success?, output
         assert_equal "ok #{mode}\n", output.lines.grep(/\Aok /).join
       end
@@ -196,7 +224,7 @@ MUTANTS = {
         assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
         mutant = File.join(work, "#{name.delete('^a-z')}.c")
         File.write(mutant, source.sub(original, replacement))
-        _, status = run_mode(build(work, mutant, replaces: edited), mode)
+        _, status = run_mode(build(work, mutant, replaces: edited, mode: mode), mode)
         refute status.success?, "seeded fault not caught by #{mode}: #{name}"
       end
     end
@@ -204,14 +232,23 @@ MUTANTS = {
 
   private
 
-  # Builds the driver with source in place of the file it replaces, the serving core by default.
-  def build(work, source, replaces: SERVE)
-    program = File.join(work, "driver-#{File.basename(source, '.c')}")
+  # Builds the driver with source in place of the file it replaces, the serving core by default, and the
+  # lane with the mode's hook when it has one.
+  def build(work, source, replaces: SERVE, mode: nil)
+    program = File.join(work, "driver-#{mode}-#{File.basename(source, '.c')}")
     sources = [SERVE, *SOURCES].map { |file| file == replaces ? source : file }
+    sources = sources.map { |file| file == LANE ? hooked_lane(work, mode) : file } if HOOKS.key?(mode)
     output, status = Open3.capture2e(COMPILER, *FLAGS, '-I', File.join(ROOT, 'include'), '-I', File.join(GEN, 'include'),
                                      '-I', File.join(ROOT, 'liberx'), *sources, '-o', program, stdin_data: '')
     assert status.success?, output
     program
+  end
+
+  def hooked_lane(work, mode)
+    original, replacement = HOOKS.fetch(mode)
+    source = File.read(LANE)
+    assert_equal 1, source.scan(original).size, "the #{mode} hook must edit exactly one place"
+    File.join(work, "lane-#{mode}.c").tap { |path| File.write(path, source.sub(original, replacement)) }
   end
 
   def run_mode(program, mode)
