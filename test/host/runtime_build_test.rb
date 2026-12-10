@@ -4,6 +4,7 @@
 
 require 'fileutils'
 require 'minitest/autorun'
+require 'open3'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/origin'
 require_relative '../../tools/lib/erx/runtime'
@@ -157,7 +158,7 @@ class RuntimeBuildTest < Minitest::Test
       write_tree(File.join(ErlangApps.source(application), 'src', "#{application}.app.src"),
                  "{application, #{application}, [{modules, []}]}.\n")
     end
-    write_otp('erts/preloaded/src/Makefile', "PRE_LOADED_ERL_MODULES = \\\n\tinit \\\n\terlang\n\n" \
+    write_otp('erts/preloaded/src/preloaded.mk', "PRE_LOADED_ERL_MODULES = \\\n\tinit \\\n\terlang\n\n" \
                                               "PRE_LOADED_BEAM_MODULES = \\\n\tprim_eval\n")
     @generated = FakeGenerated.new
     @generated.files = { File.join('otp', GRAMMAR) => 'generated' }
@@ -269,16 +270,25 @@ class RuntimeBuildTest < Minitest::Test
     assert_includes @runner.preloaded_sources, File.basename(GRAMMAR)
   end
 
-  # Every beam the emulator embeds is one the preloaded make compiles, in the tree
-  # itself: PRELOAD_BEAM names the preloaded Makefile's modules in erts/ebin, that
-  # Makefile's EBIN, and nothing else. So a grammar change reaches a rebuilt runtime,
-  # and with erts/ebin kept out of the copy (the next two cases) nothing else is embedded.
-  def test_the_emulator_embeds_exactly_what_the_preloaded_make_compiles
+  # Every beam the emulator embeds, and every module erts.app names, is one the
+  # preloaded make compiles: the emulator's PRELOAD_BEAM and the preloaded
+  # Makefile's APP_MODULES both expand preloaded.mk's one list, here evaluated by
+  # make itself. EBIN is erts/ebin, so with erts/ebin kept out of the copy (the
+  # next two cases) nothing else is embedded.
+  def test_the_emulator_and_erts_app_expand_the_one_preload_list
     otp = File.join(TREE, 'otp')
-    embedded = File.read(File.join(otp, 'erts/emulator/Makefile.in'))[/^PRELOAD_BEAM =((?:.*\\\n)*.*\n)/, 1]
-    assert_equal '../../ebin', File.read(File.join(otp, 'erts/preloaded/src/Makefile'))[/^EBIN=(.*)$/, 1]
-    assert_equal Erx::ServingSet.preloaded(root: TREE).map { |name| "$(ERL_TOP)/erts/ebin/#{name}.beam" }.sort,
-                 embedded.split.reject { |word| word == '\\' }.sort
+    emulator = File.read(File.join(otp, 'erts/emulator/Makefile.in'))
+    preloaded = File.read(File.join(otp, 'erts/preloaded/src/Makefile'))
+    assert_equal '../../ebin', preloaded[/^EBIN=(.*)$/, 1]
+    makefile = ["ERL_TOP=#{otp}", emulator[%r{^include \$\(ERL_TOP\)/erts/preloaded/src/preloaded\.mk\nPRELOAD_BEAM = .*$}],
+                preloaded[/^empty=\ncomma= ,\nAPP_MODULES= .*$/],
+                "show:\n\t@echo '$(PRELOAD_BEAM)'\n\t@echo '$(APP_MODULES)'\n"].join("\n")
+    out, status = Open3.capture2('gmake', '-s', '-f', '-', 'show', stdin_data: makefile)
+    assert status.success?, out
+    beams, modules = out.lines.map(&:chomp)
+    names = Erx::ServingSet.preloaded(root: TREE)
+    assert_equal names.map { |name| "#{otp}/erts/ebin/#{name}.beam" }, beams.split
+    assert_equal names.join(','), modules
   end
 
   # A preloaded beam's one make prerequisite is its .erl, so a change to a generated

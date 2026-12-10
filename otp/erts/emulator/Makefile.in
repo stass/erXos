@@ -1,4 +1,4 @@
-# Modified by erXos: builds erXos sources, ctaes (from $(ERX_TREE)/ctaes) and libmemdraw (from $(ERX_TREE)/display) into the emulator, with the headers erXos generates (in $(ERX_GEN)) ahead of the tree's, and preloads erx_file_remote, erx_9p_grammar, erx_file_grammar, erx_path, erx_facets, erx_verity, erx_verity_tree, erx_erofs, erx_erofs_file, the generated erx_prog and erx_prog_grammar, and erx_program, embedding the beams erts/preloaded/src's make compiles into erts/ebin rather than prebuilt ones. Builds sys/erxos/erx_alias.c (edit 17), and the erx_program driver beside erx_lane's. Generates driver_tab_crypto.c, the static NIF table of the interpreter and BeamAsm images, with the static NIF archives erXos's build names in ERX_CRYPTO_NIF_LIBS, and leaves driver_tab.o out of libbeam.a, so each image links its table by name.
+# Modified by erXos: builds erXos sources, ctaes (from $(ERX_TREE)/ctaes) and libmemdraw (from $(ERX_TREE)/display) into the emulator, with the headers erXos generates (in $(ERX_GEN)) ahead of the tree's, and preloads erXos's own modules, embedding the beams erts/preloaded/src's make compiles into erts/ebin rather than prebuilt ones; PRELOAD_BEAM is derived from erts/preloaded/src/preloaded.mk, the one preload list, so the modules are embedded, and erlang:pre_loaded() lists them, in that list's order rather than stock's; the emulator stages them all before it commits any, so start-up does not depend on the order. Builds sys/erxos/erx_alias.c (edit 17), and the erx_program driver beside erx_lane's. Generates driver_tab_crypto.c, the static NIF table of the interpreter and BeamAsm images, with the static NIF archives erXos's build names in ERX_CRYPTO_NIF_LIBS, and leaves driver_tab.o out of libbeam.a, so each image links its table by name.
 #
 # %CopyrightBegin%
 #
@@ -820,41 +820,12 @@ endif
 
 # Preloaded code.
 # 
-# This list must be consistent with PRE_LOADED_MODULES in
-# erts/preloaded/src/Makefile, whose opt target compiles them into
-# erts/ebin; make_preload strips each one as it embeds it.
+# The modules of erts/preloaded/src/preloaded.mk, the one preload list;
+# erts/preloaded/src/Makefile's opt target compiles them into erts/ebin, and
+# make_preload strips each one as it embeds it.
 
-PRELOAD_BEAM =	$(ERL_TOP)/erts/ebin/erts_code_purger.beam \
-		$(ERL_TOP)/erts/ebin/erl_init.beam \
-		$(ERL_TOP)/erts/ebin/init.beam \
-		$(ERL_TOP)/erts/ebin/prim_buffer.beam \
-		$(ERL_TOP)/erts/ebin/prim_eval.beam \
-		$(ERL_TOP)/erts/ebin/prim_inet.beam \
-		$(ERL_TOP)/erts/ebin/prim_file.beam \
-		$(ERL_TOP)/erts/ebin/erx_file_remote.beam \
-		$(ERL_TOP)/erts/ebin/erx_9p_grammar.beam \
-		$(ERL_TOP)/erts/ebin/erx_file_grammar.beam \
-		$(ERL_TOP)/erts/ebin/erx_path.beam \
-		$(ERL_TOP)/erts/ebin/erx_facets.beam \
-		$(ERL_TOP)/erts/ebin/erx_verity.beam \
-		$(ERL_TOP)/erts/ebin/erx_verity_tree.beam \
-		$(ERL_TOP)/erts/ebin/erx_erofs.beam \
-		$(ERL_TOP)/erts/ebin/erx_erofs_file.beam \
-		$(ERL_TOP)/erts/ebin/erx_prog.beam \
-		$(ERL_TOP)/erts/ebin/erx_prog_grammar.beam \
-		$(ERL_TOP)/erts/ebin/erx_program.beam \
-		$(ERL_TOP)/erts/ebin/zlib.beam \
-		$(ERL_TOP)/erts/ebin/prim_zip.beam \
-		$(ERL_TOP)/erts/ebin/erl_prim_loader.beam \
-		$(ERL_TOP)/erts/ebin/erlang.beam \
-		$(ERL_TOP)/erts/ebin/erts_internal.beam \
-		$(ERL_TOP)/erts/ebin/erl_tracer.beam \
-		$(ERL_TOP)/erts/ebin/erts_literal_area_collector.beam \
-		$(ERL_TOP)/erts/ebin/erts_trace_cleaner.beam \
-		$(ERL_TOP)/erts/ebin/erts_dirty_process_signal_handler.beam \
-		$(ERL_TOP)/erts/ebin/atomics.beam \
-		$(ERL_TOP)/erts/ebin/counters.beam \
-		$(ERL_TOP)/erts/ebin/persistent_term.beam
+include $(ERL_TOP)/erts/preloaded/src/preloaded.mk
+PRELOAD_BEAM = $(PRE_LOADED_MODULES:%=$(ERL_TOP)/erts/ebin/%.beam)
 
 ifeq ($(TARGET),win32)
 # On windows the preloaded objects are in a resource object.

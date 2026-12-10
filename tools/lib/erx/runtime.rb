@@ -375,7 +375,7 @@ module Erx
     #
     # The emulator embeds the preloaded modules, so they are compiled first, by
     # erts/preloaded/src's own opt target, into erts/ebin, where the emulator's
-    # PRELOAD_BEAM names them and make_preload strips each one as it embeds it. The copy
+    # PRELOAD_BEAM, derived from the one list in erts/preloaded/src/preloaded.mk, names them and make_preload strips each one as it embeds it. The copy
     # takes nothing from erts/ebin (BUILD_OUTPUTS). Before the emulator embeds them, the
     # beams' calls are checked against what the boot holds before it loads any module
     # (PreloadCalls).

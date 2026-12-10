@@ -7,6 +7,7 @@ require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 require_relative '../../tools/lib/erx/generated'
+require_relative '../../tools/lib/erx/serving_set'
 
 # erx_file_remote is preloaded and calls only BIFs and preloaded modules (T6 of
 # docs/design-tmp.md): whatever process reaches a server's path runs it, the code server
@@ -34,7 +35,6 @@ class ErxFileRemoteTest < Minitest::Test
               'erx_erofs' => 'otp/erts/preloaded/src/erx_erofs.erl',
               'erx_erofs_file' => 'otp/erts/preloaded/src/erx_erofs_file.erl' }
             .transform_values { |path| File.join(ROOT, path) }.freeze
-  PRELOAD_MAKEFILE = File.join(ROOT, 'otp/erts/preloaded/src/Makefile')
   BIF_TAB = File.join(ROOT, 'otp/erts/emulator/beam/bif.tab')
   INCLUDES = %w[otp/lib/kernel/include build/gen/erlang/apps/erx/include].map { |dir| File.join(ROOT, dir) }.freeze
   LAST = "last([Only]) -> Only;\n"
@@ -89,12 +89,7 @@ class ErxFileRemoteTest < Minitest::Test
 
   private
 
-  def preloaded
-    text = File.read(PRELOAD_MAKEFILE)
-    %w[PRE_LOADED_ERL_MODULES PRE_LOADED_BEAM_MODULES].flat_map do |list|
-      text[/^#{list} = \\\n((?:.*\\\n)*.*\n)/, 1].split.reject { |word| word == '\\' }
-    end
-  end
+  def preloaded = Erx::ServingSet.preloaded(root: ROOT)
 
   # erXos's own BIFs, which stock's emulator, where xref runs, lacks: [Module, Function, Arity].
   def erxos_bifs

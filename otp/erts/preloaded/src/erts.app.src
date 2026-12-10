@@ -1,4 +1,4 @@
-%% Modified by erXos: erx_file_remote, erx_9p_grammar, erx_path, erx_facets, erx_verity, erx_verity_tree, erx_erofs, erx_erofs_file, erx_prog, erx_prog_grammar and erx_program are added to the preloaded modules.
+%% Modified by erXos: the modules list is the preloaded modules of preloaded.mk, which the Makefile writes into it, and the ESOCK_MODS placeholder is removed. So the modules key names every preloaded module, where stock omits erl_tracer, erts_literal_area_collector and erts_dirty_process_signal_handler.
 %%
 %% %CopyrightBegin%
 %%
@@ -23,37 +23,7 @@
 {application, erts, [
 	{description, "ERTS  CXC 138 10"},
 	{vsn, "%VSN%"},
-	{modules, [
-		%% preloaded
-		erlang,
-		erl_prim_loader,
-		erts_internal,
-		init,
-		erl_init,
-		erts_code_purger,
-                erts_trace_cleaner,
-		prim_buffer,
-		prim_eval,
-		prim_file,
-		erx_file_remote,
-		erx_9p_grammar,
-		erx_path,
-		erx_facets,
-		erx_verity,
-		erx_verity_tree,
-		erx_erofs,
-		erx_erofs_file,
-		erx_prog,
-		erx_prog_grammar,
-		erx_program,
-		prim_inet,
-		prim_zip,
-                atomics,
-                counters,
-                persistent_term,
-		%ESOCK_MODS%
-		zlib
-	    ]},
+	{modules, [%PRELOADED%]},
 	{registered, []},
 	{applications, []},
 	{env, []},

@@ -18,8 +18,8 @@ module Erx
   # chunk), so it sees every direct remote call with its arity, a call the compiler wrote
   # included; a literal external fun (fun M:F/A, kept in the literal table) and a call
   # through a variable module (erlang:apply/3) it does not see. The allowed set is
-  # derived: the preload list is the preloaded Makefile's PRE_LOADED_MODULES, which the
-  # emulator's PRELOAD_BEAM repeats (erts/emulator/Makefile.in), and the BIFs are the
+  # derived: the preload list is PRE_LOADED_MODULES of erts/preloaded/src/preloaded.mk,
+  # from which the emulator's PRELOAD_BEAM and erts.app derive theirs, and the BIFs are the
   # lines of the emulator's bif.tab. The runtime build checks the beams it compiled,
   # before the emulator embeds them (Runtime#build_emulator).
   #
@@ -32,7 +32,7 @@ module Erx
   module PreloadCalls
     class Refused < Error; end
 
-    MAKEFILE = 'erts/preloaded/src/Makefile'
+    MAKEFILE = 'erts/preloaded/src/preloaded.mk'
     BIF_TABLE = 'erts/emulator/beam/bif.tab'
     BOUND = /\Aerx_/
 
@@ -80,8 +80,8 @@ module Erx
       imports.reject { |import| preloaded.include?(import.module_name) || bifs.include?(import.to_s) }
     end
 
-    # The preload list, PRE_LOADED_ERL_MODULES and PRE_LOADED_BEAM_MODULES of the
-    # preloaded Makefile, each a variable of names continued across lines.
+    # The preload list, PRE_LOADED_ERL_MODULES and PRE_LOADED_BEAM_MODULES of
+    # preloaded.mk, each a variable of names continued across lines.
     def modules(makefile)
       makefile.gsub("\\\n", ' ')
               .scan(/^PRE_LOADED_(?:ERL|BEAM)_MODULES\s*=(.*)$/)

@@ -17,8 +17,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Modified by erXos: prim_socket, prim_net and socket_registry are removed, from erts.app too;
-# erx_file_remote, erx_path, erx_facets, erx_verity, erx_verity_tree, erx_erofs, erx_erofs_file, erx_program and the generated erx_9p_grammar, erx_file_grammar, erx_prog and erx_prog_grammar are added, and the erXos ABI's Erlang header, which erXos's build generates into $(ERX_GEN), is on the include path. No prebuilt beams are kept: erXos's runtime build runs the opt target, which compiles every module into $(EBIN), and the emulator embeds them from there; the copy target, which refreshed them, is removed.
+# Modified by erXos: prim_socket, prim_net and socket_registry are removed, from erts.app too, with erts.app's ESOCK_MODS substitution; the preload list moves to preloaded.mk, which this Makefile and erts/emulator's include, and erts.app's modules are that list (APP_MODULES);
+# erXos's own modules are added to that list, and the erXos ABI's Erlang header, which erXos's build generates into $(ERX_GEN), is on the include path. No prebuilt beams are kept: erXos's runtime build runs the opt target, which compiles every module into $(EBIN), and the emulator embeds them from there; the copy target, which refreshed them, is removed.
 #
 # %CopyrightEnd%
 
@@ -29,42 +29,7 @@ include $(ERL_TOP)/make/$(TARGET)/otp.mk
 include $(ERL_TOP)/erts/vsn.mk
 include $(ERL_TOP)/lib/kernel/vsn.mk
 
-PRE_LOADED_ERL_MODULES = \
-	erl_prim_loader \
-	init \
-	prim_buffer \
-	prim_file \
-	erx_file_remote \
-	erx_9p_grammar \
-	erx_file_grammar \
-	erx_path \
-	erx_facets \
-	erx_verity \
-	erx_verity_tree \
-	erx_erofs \
-	erx_erofs_file \
-	erx_prog \
-	erx_prog_grammar \
-	erx_program \
-	prim_inet \
-	zlib \
-	prim_zip \
-	erl_init \
-	erts_code_purger \
-	erlang \
-	erts_internal \
-	erl_tracer \
-	erts_literal_area_collector \
-	erts_trace_cleaner \
-	erts_dirty_process_signal_handler \
-	atomics \
-	counters \
-        persistent_term
-
-PRE_LOADED_BEAM_MODULES = \
-	prim_eval
-
-PRE_LOADED_MODULES = $(PRE_LOADED_ERL_MODULES) $(PRE_LOADED_BEAM_MODULES)
+include preloaded.mk
 
 RELSYSDIR = $(RELEASE_PATH)/lib/erts-$(VSN)
 # not $(RELEASE_PATH)/erts-$(VSN)/preloaded
@@ -79,7 +44,10 @@ TARGET_FILES = $(PRE_LOADED_MODULES:%=$(EBIN)/%.$(EMULATOR)) \
 APP_FILE= erts.app
 APP_SRC= $(APP_FILE).src
 APP_TARGET= $(EBIN)/$(APP_FILE)
-APP_ESOCK_MODS=
+# erts.app's modules: the preloaded ones, separated by commas.
+empty=
+comma= ,
+APP_MODULES= $(subst $(empty) $(empty),$(comma),$(strip $(PRE_LOADED_MODULES)))
 
 
 KERNEL_SRC=$(ERL_TOP)/lib/kernel/src
@@ -117,8 +85,8 @@ $(TARGET_FILES): | $(EBIN)
 clean:
 	rm -rf $(EBIN)
 
-$(APP_TARGET): $(APP_SRC) $(ERL_TOP)/erts/vsn.mk
-	$(vsn_verbose)sed -e 's;%VSN%;$(VSN);' -e 's;%ESOCK_MODS%;$(APP_ESOCK_MODS);' $< > $@
+$(APP_TARGET): $(APP_SRC) preloaded.mk $(ERL_TOP)/erts/vsn.mk
+	$(vsn_verbose)sed -e 's;%VSN%;$(VSN);' -e 's;%PRELOADED%;$(APP_MODULES);' $< > $@
 
 #
 # Combine a BEAM assembly script file a stub Erlang file into a BEAM file.

@@ -22,7 +22,7 @@ module Erx
     APPLICATION = 'erx_files'
     MODULE = 'erx_ramfs_serving'
 
-    PRELOAD_MAKEFILE = 'otp/erts/preloaded/src/Makefile'
+    PRELOAD_MAKEFILE = 'otp/erts/preloaded/src/preloaded.mk'
     # xref's name for a call of a fun value, which names no module.
     FUN_CALL = '$M_EXPR'
     DEADLINE = 300
