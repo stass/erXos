@@ -285,16 +285,15 @@ typedef struct erx_file_fill_page {
 /*
  * A fill: the node's qid path; its row's open, whose word is 0 when the
  * owner's set already holds the node; that open's access, an
- * erx_file_fill_access_t; the node's attributes, a getattr reply as the
- * reply decoder writes it, whose attr is the generated C form of
- * protocols/file.txt's attr; whether its names are complete, and if so
- * nnames names; and npages pages.
+ * erx_file_fill_access_t; the node's attributes, in the generated C form of
+ * protocols/file.txt's attr, whose qid's path must be the fill's; whether
+ * its names are complete, and if so nnames names; and npages pages.
  */
 typedef struct erx_file_fill {
 	uint64_t			 path;
 	erx_file_given_t		 open;
 	uint8_t				 access;
-	erx_file_getattr_reply_t	 attr;
+	erx_file_attr_t			 attr;
 	bool				 complete;
 	uint32_t			 nnames;
 	const erx_file_fill_name_t	*names;

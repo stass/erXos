@@ -1790,11 +1790,20 @@ places_unanswered(const erx_file_offer_t *of, const erx_file_given_t *word)
 	}
 }
 
-/* Every fill of offer answered not taken, once, and acted on by the edge. */
+/* Fill f taken: the core keeps its open and its pages, and answers each place none. */
 static void
-fills_not_taken(const erx_file_offer_t *of)
+fill_taken(const erx_file_fill_t *f)
 {
-	for (uint32_t i = 0; i < of->nfills; i++) {
+	CHECK(f->open.back.kind == ERX_FILE_BACK_NONE, "a taken fill's open came back");
+	for (uint32_t p = 0; p < f->npages; p++)
+		CHECK(f->pages[p].word.back.kind == ERX_FILE_BACK_NONE, "a taken fill's page %u came back", p);
+}
+
+/* Every fill of offer from first answered not taken, once, and acted on by the edge. */
+static void
+fills_not_taken_from(const erx_file_offer_t *of, uint32_t first)
+{
+	for (uint32_t i = first; i < of->nfills; i++) {
 		const erx_file_fill_t *f = &of->fills[i];
 
 		CHECK(f->open.word == 0 ? f->open.back.kind == ERX_FILE_BACK_NONE :
@@ -1809,14 +1818,24 @@ fills_not_taken(const erx_file_offer_t *of)
 	}
 }
 
+static void
+fills_not_taken(const erx_file_offer_t *of)
+{
+	fills_not_taken_from(of, 0);
+}
+
+/* Whether a fill the helpers below make carries a row's open, a new word, or none, for a node the owner holds. */
+static bool fill_opens = true;
+
 /* A directory fill of nnames names from first, its open a new word. */
 static erx_file_fill_t
 dir_fill(uint64_t path, uint32_t first, uint32_t nnames)
 {
-	erx_file_fill_t f = { .path = path, .open = { .word = edge_give() }, .complete = true, .nnames = nnames,
-	    .names = &fill_names[first] };
+	erx_file_fill_t f = { .path = path, .open = { .word = fill_opens ? edge_give() : 0 }, .complete = true,
+	    .nnames = nnames, .names = &fill_names[first] };
 
-	f.attr.attr.mode = ERX_P9_S_IFDIR | 0755;
+	f.attr.mode = ERX_P9_S_IFDIR | 0755;
+	f.attr.qid.e2 = path;
 	return (f);
 }
 
@@ -1824,12 +1843,13 @@ dir_fill(uint64_t path, uint32_t first, uint32_t nnames)
 static erx_file_fill_t
 file_fill(uint64_t path, uint64_t size, uint64_t first, uint32_t npages)
 {
-	erx_file_fill_t f = { .path = path, .open = { .word = edge_give() }, .access = ERX_FILE_FILL_READ,
+	erx_file_fill_t f = { .path = path, .open = { .word = fill_opens ? edge_give() : 0 }, .access = ERX_FILE_FILL_READ,
 	    .npages = npages, .pages = calloc(npages + 1, sizeof(erx_file_fill_page_t)) };
 
 	CHECK(f.pages != NULL, "no memory");
-	f.attr.attr.mode = ERX_P9_S_IFREG | 0644;
-	f.attr.attr.size = size;
+	f.attr.mode = ERX_P9_S_IFREG | 0644;
+	f.attr.size = size;
+	f.attr.qid.e2 = path;
 	for (uint32_t p = 0; p < npages; p++)
 		f.pages[p] = (erx_file_fill_page_t){ .index = first + p, .bytes = fill_page, .word = { .word = edge_give() } };
 	return (f);
@@ -1943,12 +1963,17 @@ fills(void)
 	CHECK(word.back.kind == ERX_FILE_BACK_FREE && word.back.word == wold,
 	    "the rename_open's place did not answer the word it displaced, free");
 	edge_answer(&word);
-	fills_not_taken(&of);
-	/* The call handed in 56 words and let 56 go, one of them the open's old word: the rows keep the grant's and the new one. */
-	CHECK(edge_copied == 56 && edge_let_go == 56, "the edge copied %llu words and let %llu go",
+	fill_taken(&f[0]);
+	fills_not_taken_from(&of, 1);
+	/*
+	 * The call handed in 56 words and let 55 go, one of them the open's old
+	 * word: the rows keep the grant's, the new one and the first fill's open.
+	 */
+	CHECK(edge_copied == 56 && edge_let_go == 55, "the edge copied %llu words and let %llu go",
 	    (unsigned long long)edge_copied, (unsigned long long)edge_let_go);
 	for (uint64_t w = 1; w < words_next; w++)
-		CHECK((ledger[w] == 1) == (w == gw || w == word.word), "word %llu held %u", (unsigned long long)w, ledger[w]);
+		CHECK((ledger[w] == 1) == (w == gw || w == word.word || w == f[0].open.word), "word %llu held %u",
+		    (unsigned long long)w, ledger[w]);
 	(void)client_status(&a, e, &out);
 	fills_free(&of);
 	printf("ok fills\n");
@@ -1977,6 +2002,7 @@ meets(void)
 	msg_t m;
 
 	names_made();
+	fill_opens = false;
 	CHECK(erx_file_owner_start(core, share, 0, &o), "no owner row");
 	dom_up(&a, 1);
 	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
@@ -2027,6 +2053,169 @@ meets(void)
 	printf("ok meets\n");
 }
 
+/* The live owner whose number is id. */
+static owner_t *
+owner_of(uint32_t id)
+{
+	for (uint32_t i = 0; i < core->owners; i++)
+		if (core->owner[i].live && core->owner[i].id == id)
+			return (&core->owner[i]);
+	CHECK(false, "no owner %u", id);
+	return (NULL);
+}
+
+/* Owner o's live row of path, by its list by use. */
+static node_row_t *
+row_of(const owner_t *o, uint64_t path)
+{
+	for (uint32_t n = o->use_head; n != ROW_NONE; n = core->node[n].use_next)
+		if (core->node[n].path == path)
+			return (&core->node[n]);
+	return (NULL);
+}
+
+/* A getattr record handed to the owner of grant g, its carry in c. */
+static void
+handed(dom_t *a, uint64_t g, erx_file_carry_t *c, uint32_t *e)
+{
+	msg_t m = getattr_msg(GRANT(g, "f"));
+
+	CHECK(send(a, &m, c, e) == 0, "a getattr did not reach the owner");
+}
+
+/*
+ * "A fill is checked whole" (its taken case), "A reply's fills meet the
+ * reserve" whole, "Dropped pages leave by their owner's list" and "An owner
+ * word comes back once" for pages: fills are taken into rows, names and
+ * pages, each charged to the share; a fill whose attributes name another
+ * path, or a fill of a row the owner holds that carries a new open, is not
+ * taken; a report empties the rows it names before the reply is published,
+ * a row with a core open on it emptied and kept; each dropped page counts in
+ * the share until erx_file_next hands its word back free, once; and at the
+ * owner's end every page left goes the same way before its slot is reused.
+ */
+static void
+installs(void)
+{
+	static dom_t a;
+	const uint64_t price = 100, row = ERX_FILE_FILL_CELL + price, page = ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE;
+	uint32_t ow, e, nring;
+	uint64_t g, charged, ring[1];
+	erx_file_carry_t c;
+	erx_file_reply_t out;
+	erx_file_effects_t fx;
+	erx_file_fill_t f[6];
+	erx_file_offer_t of = { .nfills = 6, .fills = f };
+	uint64_t reported_paths[1];
+	owner_t *o;
+	node_row_t *nr;
+
+	names_made();
+	CHECK(erx_file_owner_start(core, 64 * 1024, price, &ow), "no owner row");
+	o = owner_of(ow);
+	dom_up(&a, 1);
+	g = grant_new(ow, 1, ERX_FILE_RW, ROOT_TOP, give());
+	reserve_give(4);
+
+	handed(&a, g, &c, &e);
+	f[0] = dir_fill(10, 0, 3);
+	f[1] = file_fill(11, 2 * 4096, 0, 2);
+	f[2] = file_fill(12, 4096, 0, 1);
+	f[2].attr.qid.e2 = 13;
+	f[3] = dir_fill(14, 0, 1);
+	f[3].access = ERX_FILE_FILL_READ;
+	/* A name of 256 bytes, and a directory with a page. */
+	f[4] = dir_fill(15, 0, 1);
+	f[4].names = &(erx_file_fill_name_t){ .bytes = (const uint8_t *)name_text, .len = ERX_FILE_FILL_NAME_MAX + 1 };
+	f[5] = file_fill(16, 4096, 0, 1);
+	f[5].attr.mode = ERX_P9_S_IFDIR | 0755;
+	f[5].access = ERX_FILE_FILL_NONE;
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	CHECK(fx.ok, "the reply with its fills was not answered");
+	fill_taken(&f[0]);
+	fill_taken(&f[1]);
+	fills_not_taken_from(&of, 2);
+	CHECK(o->charged == 2 * row + 3 * ERX_FILE_FILL_CELL + 2 * page, "the fills charged %llu",
+	    (unsigned long long)o->charged);
+	CHECK((nr = row_of(o, 10)) != NULL && nr->filled && nr->complete && nr->names != NULL && nr->pages == NULL,
+	    "the directory's row does not hold its names");
+	CHECK((nr = row_of(o, 11)) != NULL && nr->filled && nr->pages != NULL && o->pages_head != NULL,
+	    "the file's row does not hold its pages");
+	CHECK(row_of(o, 12) == NULL && row_of(o, 13) == NULL && row_of(o, 14) == NULL && row_of(o, 15) == NULL &&
+	    row_of(o, 16) == NULL, "a fill not well formed made a row");
+	(void)client_status(&a, e, &out);
+	fills_free(&of);
+
+	/* A fill of a node the owner holds with a new open is not taken, the row's values kept. */
+	handed(&a, g, &c, &e);
+	of.nfills = 1;
+	f[0] = file_fill(11, 4096, 0, 1);
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	fills_not_taken(&of);
+	CHECK(row_of(o, 11)->pages != NULL && row_of(o, 11)->attr.size == 2 * 4096, "a refused fill changed its row");
+	(void)client_status(&a, e, &out);
+	fills_free(&of);
+
+	/*
+	 * The report names both rows; the directory's has a core open on it and is
+	 * emptied and kept, the file's ends and its two pages are dropped, the
+	 * share still counting them.
+	 */
+	erx_file_node_hold(core, NAME((uint32_t)(row_of(o, 10) - core->node)), NODE_CORE_OPEN);
+	handed(&a, g, &c, &e);
+	of.nfills = 0;
+	of.report = (erx_file_report_t){ .npaths = 2, .paths = (const uint64_t[]){ 10, 11 } };
+	charged = o->charged;
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	CHECK(fx.ok && fx.port, "the reply with its report was not answered");
+	CHECK((nr = row_of(o, 10)) != NULL && !nr->filled && nr->names == NULL, "a reported row kept its names");
+	CHECK(row_of(o, 11) == NULL && o->pages_head == NULL && o->drop_head != NULL, "a reported file kept its pages");
+	CHECK(o->charged == charged - 3 * ERX_FILE_FILL_CELL, "the report let charges go early: %llu of %llu",
+	    (unsigned long long)o->charged, (unsigned long long)charged);
+	(void)client_status(&a, e, &out);
+	for (uint32_t i = 0; i < 2; i++) {
+		charged = o->charged;
+		CHECK(take_next(core, &c) && c.back.kind == ERX_FILE_BACK_FREE && c.owner == ow,
+		    "a dropped page's word was not handed back free");
+		CHECK(o->charged == charged - page, "a dropped page's charge did not leave with its word");
+		owner_takes(&c);
+	}
+	CHECK(o->drop_head == NULL, "the dropped list is not empty");
+	drain();
+	CHECK(o->charged == row, "the ended row's charge stayed: %llu", (unsigned long long)o->charged);
+	erx_file_node_let(core, NAME((uint32_t)(row_of(o, 10) - core->node)), NODE_CORE_OPEN);
+
+	/* A whole report, then the owner's end with pages filled: every page word comes back once. */
+	fill_opens = true;
+	handed(&a, g, &c, &e);
+	of.nfills = 1;
+	of.report = (erx_file_report_t){ .whole = true };
+	f[0] = file_fill(20, 3 * 4096, 0, 3);
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	CHECK(fx.ok && row_of(o, 20) == NULL && row_of(o, 10) == NULL, "a whole report left a row live");
+	fill_taken(&f[0]);
+	(void)client_status(&a, e, &out);
+	fills_free(&of);
+	drain();
+	handed(&a, g, &c, &e);
+	of.report = (erx_file_report_t){ .npaths = 1, .paths = reported_paths };
+	reported_paths[0] = 99;
+	f[0] = file_fill(21, 2 * 4096, 0, 2);
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	fill_taken(&f[0]);
+	fills_free(&of);
+	CHECK(owner_end(core, ow, ring, &nring, &port), "the owner's end refused");
+	CHECK(o->drop_head != NULL && !o->live, "the ended owner's pages were not dropped");
+	drain();
+	CHECK(o->drop_head == NULL && o->cells.pages == NULL, "the ended owner's cells were kept");
+	for (uint64_t w = 1; w < words_next; w++)
+		if (ledger[w] == 1)
+			ledger[w] = 3;
+	holds_nothing();
+	spare_back(erx_file_reserve_end(&core->reserve));
+	printf("ok installs\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2040,7 +2229,7 @@ main(int argc, char **argv)
 	    { "triggers", triggers }, { "release", release }, { "nodewords", nodewords },
 	    { "names", names }, { "lanecancel", lanecancel },
 	    { "takes", takes }, { "lanedown", lanedown },
-	    { "ownerlane", ownerlane }, { "fills", fills }, { "meets", meets } };
+	    { "ownerlane", ownerlane }, { "fills", fills }, { "meets", meets }, { "installs", installs } };
 
 	CHECK(argc == 2, "usage: %s MODE", argv[0]);
 	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

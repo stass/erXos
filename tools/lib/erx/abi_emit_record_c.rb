@@ -511,13 +511,14 @@ module Erx
 "_Static_assert(sizeof(#{prefix}_cell_t) == #{L::CELL}, \"a cell's bytes\");",
 "_Static_assert(offsetof(#{prefix}_cell_t, sequence) == #{L::CELL - 8}, \"the sequence word is last\");",
 '_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "the sequence word is lock-free");', '']
+        lines.concat(named_kinds)
         operations.each do |op|
           lines << "typedef struct #{prefix}_#{op.name}_head {"
           lines << "\t_Alignas(8) uint16_t\top;" << "\tuint16_t\tversion;"
-          lines.concat(op.fields.map { |m| "\t#{c_type(m.node)}\t#{m.name};" })
+          lines.concat(op.fields.map { |m| "\t#{member_type(m)}\t#{m.name};" })
           lines << "} #{prefix}_#{op.name}_head_t;" << ''
           lines << "typedef struct #{prefix}_#{op.name}_reply {" << "\t_Alignas(8) int32_t\tstatus;" << "\tuint32_t\tzero;"
-          lines.concat(op.reply.map { |m| "\t#{c_type(m.node)}\t#{m.name};" })
+          lines.concat(op.reply.map { |m| "\t#{member_type(m)}\t#{m.name};" })
           lines << "} #{prefix}_#{op.name}_reply_t;" << ''
           lines.concat(present_bits(op))
         end
@@ -535,6 +536,21 @@ module Erx
         end
         bits.empty? ? [] : bits << ''
       end
+
+      # The kinds a C reader names apart from a record, each a typedef of its own: a node's
+      # attributes, which the serving core keeps in a node row as a fill hands them.
+      NAMED_KINDS = %w[attr].freeze
+
+      def named_kinds
+        members = operations.flat_map { |op| op.fields + op.reply }
+        NAMED_KINDS.flat_map do |kind|
+          member = members.find { |m| m.kind == kind } or raise ArgumentError, "no field of kind #{kind}"
+          ["/* The protocol's #{kind}, as every record and reply that carries one lays it out. */",
+           "typedef #{c_type(member.node)} #{prefix}_#{kind}_t;", '']
+        end
+      end
+
+      def member_type(member) = NAMED_KINDS.include?(member.kind) ? "#{prefix}_#{member.kind}_t" : c_type(member.node)
 
       def c_type(node)
         case node

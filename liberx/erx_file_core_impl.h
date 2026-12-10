@@ -21,6 +21,8 @@
 #include <erx/resolve.h>
 #include <erx/tmp_tree.h>
 
+#include "erx_avl.h"
+
 /*
  * A request slot's state (docs/design-file-requests.md, "A request slot's
  * states"): number is the sequence number of its last record.
@@ -122,22 +124,64 @@ typedef struct flight {
 /* No row: a record that names no open row, or a grant row of none. */
 #define	ROW_NONE	UINT32_MAX
 
+struct page_record;
+
 /*
  * An owner of the runtime: its row lives from erx_file_owner_start to
- * erx_file_owner_end.  Its live node rows are linked by use, the least
- * recently used at use_head.  share is the bytes its fills may take and
- * price what it keeps for each row's open; cells is its one set of
- * ERX_FILE_FILL_CELL cells, cut from the core's reserve.
+ * erx_file_owner_end, and its slot is not given out again until its list
+ * of dropped pages is empty.  Its live node rows are linked by use, the
+ * least recently used at use_head, and its live and closing ones are in
+ * rows, its tree by qid path.  share is the bytes its fills may take,
+ * price what it keeps for each row's open, and charged what its rows and
+ * cells take of the share now (docs/design-file-requests.md, "The owner's
+ * share"); cells is its one set of ERX_FILE_FILL_CELL cells, cut from the
+ * core's reserve.  Its filled pages are linked by use from pages_head;
+ * its dropped pages from drop_head, through the same link, and next is
+ * its link in the hand-on queue while that list holds a page.
  */
 typedef struct owner {
 	bool		live;
 	uint32_t	id;
 	uint32_t	use_head;
 	uint32_t	use_tail;
+	uint32_t	next;
 	uint64_t	share;
 	uint64_t	price;
+	uint64_t	charged;
 	erx_cells_t	cells;
+	erx_avl_t	*rows;
+	struct page_record *pages_head, *pages_tail;
+	struct page_record *drop_head, *drop_tail;
 } owner_t;
+
+/*
+ * A page record (docs/design-file-requests.md, "Where filled values live"),
+ * a cell of its owner's set: its index in its file, the address of its
+ * bytes, its word, its node row's name, its link in that row's tree of pages
+ * by index, and its two links in its owner's list of pages by use, whose
+ * next link also holds it in its owner's list of dropped pages.
+ */
+typedef struct page_record {
+	erx_avl_t		 link;
+	struct page_record	*prev, *next;
+	uint64_t		 index;
+	const uint8_t		*bytes;
+	uint64_t		 word;
+	uint32_t		 node;
+	uint32_t		 generation;
+} page_record_t;
+
+/* A name of a complete directory, a cell: its link in its row's tree by erx_name_cmp, its node's qid path and type. */
+typedef struct name_cell {
+	erx_avl_t	link;
+	uint64_t	path;
+	uint8_t		type;
+	uint8_t		len;
+	uint8_t		bytes[ERX_FILE_FILL_NAME_MAX];
+} name_cell_t;
+
+_Static_assert(sizeof(page_record_t) <= ERX_FILE_FILL_CELL && sizeof(name_cell_t) <= ERX_FILE_FILL_CELL,
+    "a page record and a name are each a cell");
 
 /*
  * A grant row's, an open row's or a node row's state
@@ -265,9 +309,12 @@ _Static_assert(sizeof(open_row_t) == 48, "an open row is 48 bytes");
  * A node row (docs/design-file-requests.md, "The serving core", "Where filled
  * values live"): a row of the core's node table, whose word is its row's
  * open; its owner and its node's qid path; what rests on it, its core opens
- * and the records on its row's open that are with the owner; and its links
- * in its owner's list of live rows by use.  The fills' values join it with
- * the fills.
+ * and the records on its row's open that are with the owner; its links in
+ * its owner's list of live rows by use and in its owner's tree by path; and
+ * its values: whether it holds attributes, its row's open's access, the
+ * attributes, whether its names are complete, and the roots of its trees of
+ * names and of pages.  A row holds names and pages only under attributes,
+ * and values only while it is live.
  */
 typedef struct node_row {
 	row_t		row;
@@ -277,7 +324,17 @@ typedef struct node_row {
 	uint32_t	with;
 	uint32_t	use_prev;
 	uint32_t	use_next;
+	erx_avl_t	by_path;
+	bool		filled;
+	bool		complete;
+	uint8_t		access;
+	erx_file_attr_t	attr;
+	erx_avl_t	*names;
+	erx_avl_t	*pages;
 } node_row_t;
+
+/* The figure "Where filled values live" states: a row is at most 384 bytes. */
+_Static_assert(sizeof(node_row_t) <= ERX_FILE_FILL_CELL, "a node row is at most a cell's bytes");
 
 /* What rests on a node row: a core open on it, or a record on its row's open that is with the owner. */
 typedef enum node_rest {
@@ -397,7 +454,8 @@ _Static_assert(sizeof(cancel_cell_t) == 16, "a cancel cell is 16 bytes");
  * a record's entry among the records in flight and past those a row, which
  * its end record's tag names; then the cancel cells; then the callers, whose
  * link carries a caller's end; then the descriptions, whose link carries the
- * close of a description's owner open.  erx_file_queue_id encodes a kind and its
+ * close of a description's owner open; then the owners, whose link carries a
+ * list of dropped pages.  erx_file_queue_id encodes a kind and its
  * index and erx_file_queue_item decodes an id, so the layout is written once.
  */
 #define	QUEUE_NONE	UINT32_MAX
@@ -407,7 +465,8 @@ typedef enum queue_kind {
 	QUEUE_ROW,
 	QUEUE_CELL,
 	QUEUE_CALLER,
-	QUEUE_DESCRIPTION
+	QUEUE_DESCRIPTION,
+	QUEUE_OWNER
 } queue_kind_t;
 
 typedef struct queue_item {

@@ -233,10 +233,12 @@ offer_of(const uint8_t *b, size_t n)
 		x3 = byte_at(b, n, 4 + 4 * f);
 		*fl = (erx_file_fill_t){ .path = x1, .access = (uint8_t)((x0 >> 2) % 3), .complete = (x0 & 16) != 0,
 		    .nnames = x1 % (FILL_NAMES + 1), .names = fill_names[f], .pages = fill_pages[f] };
-		fl->attr.attr.mode = modes[x0 & 3];
-		fl->attr.attr.size = (uint64_t)x3 * 1024;
+		fl->attr.mode = modes[x0 & 3];
+		fl->attr.size = (uint64_t)x3 * 1024;
+		/* Bit 5 of x2 names another node's path in the attributes. */
+		fl->attr.qid.e2 = (x2 & 32) != 0 ? fl->path + 1 : fl->path;
 		if ((x0 & 32) != 0 && nwords + 2 < WORDS)
-			fl->open.word = word_new((model_t){ .open = true });
+			fl->open.word = word_new((model_t){ .node = true });
 		/* Names "a", "aa", ... increase; bit 6 repeats each, bit 7 makes the last empty or too long. */
 		for (uint32_t k = 0; k < fl->nnames; k++)
 			fill_names[f][k] = (erx_file_fill_name_t){ .bytes = name_text,
@@ -252,17 +254,21 @@ offer_of(const uint8_t *b, size_t n)
 }
 
 /*
- * The core answered every place of of: none after a short step; otherwise,
- * since no fill is taken, each row's open clunk and each page free, which the
- * model takes back.
+ * The core answered every place of of: none after a short step; otherwise
+ * each fill taken, its open and pages none and held by the core until a row's
+ * close or a page's drop hands them back, or not taken, its open clunk and
+ * each page free, which the model takes back.
  */
 static void
 offer_answered(const erx_file_offer_t *of, bool short_step)
 {
 	for (uint32_t f = 0; f < of->nfills; f++) {
 		const erx_file_fill_t *fl = &of->fills[f];
+		/* A fill with an open is taken when its open stays; one without, when its pages do. */
+		bool taken = short_step || (fl->open.word != 0 ? fl->open.back.kind == ERX_FILE_BACK_NONE :
+		    fl->npages == 0 || fl->pages[0].word.back.kind == ERX_FILE_BACK_NONE);
 
-		if (short_step || fl->open.word == 0) {
+		if (taken || fl->open.word == 0) {
 			REQUIRE(fl->open.back.kind == ERX_FILE_BACK_NONE);
 		} else {
 			REQUIRE(fl->open.back.kind == ERX_FILE_BACK_CLUNK && fl->open.back.word == fl->open.word);
@@ -271,8 +277,8 @@ offer_answered(const erx_file_offer_t *of, bool short_step)
 		for (uint32_t k = 0; k < fl->npages; k++) {
 			const erx_file_given_t *g = &fl->pages[k].word;
 
-			REQUIRE(g->back.kind == (short_step ? ERX_FILE_BACK_NONE : ERX_FILE_BACK_FREE));
-			if (!short_step) {
+			REQUIRE(g->back.kind == (taken ? ERX_FILE_BACK_NONE : ERX_FILE_BACK_FREE));
+			if (!taken) {
 				REQUIRE(g->back.word == g->word);
 				word_back(g->word);
 			}
@@ -358,9 +364,12 @@ answer(uint32_t i, bool ok, const uint8_t *b, size_t n)
 	}
 	given.word = w;
 	if (!(done = edge_reply(&c, h, len, 13, w != 0 ? &given : NULL, &of, &out)).ok) {
-		/* An answer the record refuses leaves it waiting, its word free: the owner answers it an errno instead. */
+		/* A dropped reply still takes its report, which may queue rows. */
+		triggered |= done.port;
+		/* An answer the record refuses leaves it waiting, its word the owner's to clunk: it answers an errno instead. */
 		if (w != 0) {
-			REQUIRE(given.back.kind == ERX_FILE_BACK_FREE && given.back.word == w);
+			REQUIRE(given.back.kind == (c.op == ERX_FILE_OP_RENAME_OPEN ? ERX_FILE_BACK_FREE : ERX_FILE_BACK_CLUNK) &&
+			    given.back.word == w);
 			word_back(w);
 		}
 		w = 0;

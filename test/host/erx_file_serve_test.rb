@@ -29,7 +29,7 @@ class ErxFileServeTest < Minitest::Test
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
            ending table triggers release nodewords names lanecancel takes
-           lanedown ownerlane fills meets].freeze
+           lanedown ownerlane fills meets installs].freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -155,7 +155,24 @@ MUTANTS = {
     ['f->open.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = f->open.word };',
      'f->open.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = f->open.word };', 'fills'],
   'each fill checked against the share alone' =>
-    ['if (cost > o->share - charged)', 'if (cost > o->share + 0 * charged)', 'meets'],
+    ['if (cost > o->share - *charged)', 'if (cost > o->share + 0 * *charged)', 'meets'],
+  'a fill whose attributes name another path taken' =>
+    ["\tif (f->attr.qid.e2 != f->path)\n\t\treturn (false);\n", '', 'installs'],
+  'a name past 255 bytes taken' =>
+    ['if (n->len == 0 || n->len > ERX_FILE_FILL_NAME_MAX)', 'if (n->len == 0 || n->len > ERX_FILE_FILL_NAME_MAX + 1)', 'installs'],
+  'read access taken on a directory' =>
+    ['(f->access != ERX_FILE_FILL_READ || type != ERX_P9_S_IFREG)', '(f->access != ERX_FILE_FILL_READ)', 'installs'],
+  'pages taken on a directory' =>
+    ['if (f->npages != 0 && type != ERX_P9_S_IFREG)', 'if (false)', 'installs'],
+  'stale names kept after a report' =>
+    ["\tvalues_empty(c, n);\n\tuse_unlink(c, n);\n\tuse_link(c, n);\n}", "\tuse_unlink(c, n);\n\tuse_link(c, n);\n}", 'installs'],
+  'a dropped page\'s charge leaving early' =>
+    ["\to->drop_tail = p;\n}", "\to->drop_tail = p;\n\to->charged -= ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE;\n}", 'installs'],
+  'a taken page\'s word handed back as well' =>
+    ["if (!take || cost == 0 || !fill_take(c, o, f, cost))", "if (!take || cost == 0 || !fill_take(c, o, f, cost) || f->npages > 0)",
+     'installs'],
+  'a report not applied before the reply' =>
+    ["\toffer_settle(c, o, offer, true);\n\tif (f->attached) {", "\tif (f->attached) {", 'installs'],
   'an owner\'s end leaving the records of an ended lane in flight' =>
     ["\t\tif (f->kind != FLIGHT_IMAGE || !f->attached) {\n\t\t\terx_file_flight_finish(c, e);\n",
      "\t\tif (f->kind != FLIGHT_IMAGE || !f->attached) {\n\t\t\tif (f->kind == FLIGHT_LANE)\n\t\t\t\tcontinue;\n\t\t\terx_file_flight_finish(c, e);\n", 'ownerlane'],

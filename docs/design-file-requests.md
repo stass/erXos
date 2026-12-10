@@ -1249,9 +1249,12 @@ reserve holds returns `short` with the count and has changed nothing;
 its caller takes the pages from the domain's private memory outside the
 lock, hands them to the core and runs the step again. Whole pages a
 step frees go into the reserve, and the reserve keeps at most its
-**keep**, the most pages one step can take: 18, the 17 chunks a write
-of 64 KiB touches when it starts inside a page and one page of their
-index cells. Before the step returns it takes every page past the keep
+**keep**, 18 pages: the most a step over `/tmp` can take, the 17
+chunks a write of 64 KiB touches when it starts inside a page and one
+page of their index cells. A reply's fills can take more, at most a
+share's worth of cells, 204 pages for 2,000 names and 40 pages; such a
+step answers `short` like any other, and what its pages leave past the
+keep goes back at its end. Before the step returns it takes every page past the keep
 out of the reserve and lists them, and its caller gives them back to
 the domain after the lock is let go. So a step never calls the kernel
 and never stops half-way for want of memory, a file made and removed
@@ -3403,9 +3406,13 @@ through that place and its kind. `reply/2` hands the core one for the
 answer's word and one inside its offer for each row's open and each
 page ("A reply's offer in C", below), and the step answers each in its
 own place: none for a word it keeps; `clunk` for a row's open not
-taken; `free` for a page not taken; and a `rename_open`'s place
+taken; `free` for a page not taken; a `rename_open`'s place
 answers the word it displaced, `free`, or its own new word, `free`,
-when the open had ended. So the words a call hands back are never more
+when the open had ended; and the answer's word of a reply the core
+drops, one its record does not hold or no record waits for, answers
+`clunk`: the open that answer made is the owner's, and no row took it,
+so the owner closes it; a dropped `rename_open`'s new word answers
+`free`, since it shares the handle the open's row still keeps. So the words a call hands back are never more
 than the words it was handed, need no array of their own and no bound,
 and the edge walks the form it built and acts on each answer by its
 kind; `reply/2` gives its owner the list of the `clunk` ones.
@@ -4163,20 +4170,22 @@ form, in `include/erx/file_core.h`:
 | Part | Its fields |
 | --- | --- |
 | the offer, `erx_file_offer_t` | its fills in the reply's order, as a count and an array of `erx_file_fill_t`, and its report |
-| a fill, `erx_file_fill_t` | the node's qid path; the row's open, an `erx_file_given_t` whose word is 0 when the owner's set already holds the node; the access the row's open has, none or read; the node's attributes, in the generated C form of `protocols/file.txt`'s `attr`, which the edge decodes from the binary `erx_file_grammar` encoded, by the decoder the reply's own `getattr` answer uses; whether its names are complete, and if so their count and an array of names; and its pages' count and an array of pages |
+| a fill, `erx_file_fill_t` | the node's qid path; the row's open, an `erx_file_given_t` whose word is 0 when the owner's set already holds the node; the access the row's open has, none or read; the node's attributes, an `erx_file_attr_t`, the type the generator names for `protocols/file.txt`'s `attr`, which the edge decodes from the binary `erx_file_grammar` encoded, by the decoder the reply's own `getattr` answer uses; whether its names are complete, and if so their count and an array of names; and its pages' count and an array of pages |
 | a name | its bytes, referenced in the owner's binary, and their length; and the qid path and type of the node it leads to |
 | a page | its index in the file; its 4 KiB, the block cache's binary, which the edge checks is 4,096 bytes; and its word, an `erx_file_given_t`, the binary copied into an environment of its own |
 | a report, `erx_file_report_t` | whole, for every node of the owner's tree; or a count and an array of qid paths |
 
 The step checks the offer whole before it takes any of it, in the pass
-that counts its cells. A fill is **well formed** when its access is
+that counts its cells. A fill is **well formed** when its attributes' qid
+has the fill's path, since attributes kept under another node's path
+would answer that node's `getattr` wrongly, its access is
 read only for a regular file, its names only for a directory and with
 every length from 1 to 255 bytes and in strictly increasing
 `erx_name_cmp` order, so no two are equal, and its pages only for a
 regular file, at strictly increasing indexes each below the page count
 of the size its attributes give. A fill that is not well formed is not
 taken, as one past the share is not, and its words come back in their
-places; the reply and the report are taken as if it were absent. So a
+places; the reply and the report are taken as if it were absent. A report is taken after the reply's fills and before the reply is published, and also with a reply the core drops, since the owner's state changed all the same. So a
 fill is checked once, by one function, before it changes anything, and
 an owner's mistake in one costs a later record a trip to the owner,
 never a wrong answer or a memory error. A report has no form to break:
