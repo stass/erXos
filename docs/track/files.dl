@@ -108,15 +108,9 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
     descriptions in the core, `/tmp`'s tree in the core, and `prim_file` on the core. Not built:
     `erx_ipc_call` and `erx_ipc_reply_wait` answer `ERX_ENOTSUP` on Fiasco, `/tmp` is served by
     `erx_ramfs`, paths resolve in `erx_path` and descriptions are `erx_file_description`
-    processes. `abi/protocols/file.txt` does not yet hold what the record's binary form adds to it
-    (the list "What `file.txt` declares for it" of the design's binary form): the numbers, the two
-    forms' marks, the caller's paths and own records, `here` and `now` in kinds of their own, a
-    `link` in every place, `dev`, the 9P2000.L directory entry and the attributes' sizes; and
-    `erx_fs_owner` runs `getattr` and `setattr` on a place's last name even when it is a link,
-    since no place yet says whether the operation follows that link, and answers `eloop`, not
-    `emlink`, to an `open` with an access mode under `nofollow` at a link. An extended
-    attribute's value is bounded by what its record's slot leaves (decision 20), and no writer
-    of a `setxattr` answers `e2big` yet.
+    processes. `abi/protocols/file.txt` declares the terms of both forms but not yet the binary
+    form's numbers. An extended attribute's value is bounded by what its record's slot leaves
+    (decision 20), and no writer of a `setxattr` answers `e2big` yet.
     """).
   see(target: "docs/design-file-requests.md#the-file-record").
   see(target: "docs/design-file-requests.md#the-records-binary-form").
@@ -125,4 +119,25 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
   see(target: "docs/design-file-requests.md#tests").
   see(target: "docs/design-fiasco.md#message-gates").
   tag(name: :planned_feature).
+}
+
+item(id: :file_record_walked_link_under_nofollow, title: "files, a walked-at-a-link reply to a nofollow place passes the record grammar", severity: :medium) {
+  body(text: """
+    `erx_file_grammar:decode_reply/3` takes `{walked, Field, Count, link, Qids}` at a place's last
+    name whatever the place's `link` says, though an owner answers it only where the place follows
+    its last link. An owner of another domain can so answer a `nofollow` record, and the client's
+    resolver (`erx_file_remote`) then resumes through the link, so an `lstat`- or `lchmod`-style call
+    acts on a target the owner chose. The generator's walked check (`walked_replies` in
+    `tools/lib/erx/abi_emit_record_grammar.rb`) should refuse a last-name link unless the place
+    follows, with a grammar case and a seeded fault. Beside it: `erx_file_remote`'s `make_link`
+    checks its source with a `follow` getattr and then sends the place `nofollow`, a race and a
+    round trip the place's own `link` removes; `opened/3` keeps two branches no owner answers any
+    more; `erx_fs_owner`'s `attr/1` crashes on a tree's non-integer `valid` where `eio` is the
+    answer; a create from a held link with no path answers `eloop` where a walk answers `enotdir`;
+    and the generator does not check that a named value lies past its kind's range, that a tuple
+    holding one has only integer members, or that a grant or open case is marked `owner`.
+    """).
+  see(target: "docs/design-file-requests.md#the-records-binary-form").
+  see(target: "docs/design-files.md#erlang-clients-prim_file-and-erx_file_remote").
+  tag(name: :bug).
 }

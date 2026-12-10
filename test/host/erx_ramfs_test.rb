@@ -40,7 +40,7 @@ class ErxRamfsTest < Minitest::Test
                   '_ -> Stamp end, Now, Tree) of',
               caught_by: 'a_fid_never_reaches_a_file_made_after_its_own_test'),
     Fault.new(name: 'an owner that skips the grammar for a caller of its own domain', file: OWNER,
-              from: "local_decoded(Caller, Term, #owner{refused = Refused} = Owner) ->\n    case erx_file_grammar:decode(Term) of",
+              from: "local_decoded(Caller, Term, #owner{refused = Refused} = Owner) ->\n    case erx_file_grammar:decode(owner, Term) of",
               to: "local_decoded(Caller, Term, #owner{refused = Refused} = Owner) ->\n    case {ok, Term} of",
               caught_by: 'names_that_break_the_grammar_are_refused_before_a_callback_test'),
     Fault.new(name: "an owner that does not close a dead caller's opens", file: OWNER,

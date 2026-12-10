@@ -5,9 +5,19 @@
 # and their replies, as Erlang terms while records travel as messages
 # (rung 3 of docs/design-file-requests.md#the-ladder).
 # tools/lib/erx/abi_emit_record_grammar.rb generates
-# build/gen/otp/erts/preloaded/src/erx_file_grammar.erl from it: decode/1
-# for a record, decode_reply/2 for its reply, writes/1 and changes/1 from
-# the marks, pool/1 from the waits, and is_name/1.
+# build/gen/otp/erts/preloaded/src/erx_file_grammar.erl from it: decode/2
+# for a record of a form, decode_reply/3 for its reply, writes/1 and
+# changes/1 from the marks, pool/1 from the waits, and is_name/1.
+#
+# A record has two forms (docs/design-file-requests.md#the-records-binary-form).
+# Its owner's form names its file by a place, a walk from a grant's root or
+# an open; its caller's form, which a program writes and a core resolves,
+# by a path. A member marked caller is in the caller's form alone, one
+# marked owner in the owner's alone, and an unmarked one in both; a term
+# holds the members of its form alone, so a mkdir is {mkdir, Tag, Place,
+# Mode, Hold} in the caller's form and {mkdir, Tag, Place, Name, Mode, Hold}
+# in the owner's. Every owner takes the owner's form and refuses the
+# caller's. A caller's record's Tag is a reference.
 #
 # A record is {Operation, Tag, Field...}, its fields in the order below.
 # Its Tag is {Pool, Entry, Generation}: Pool is work or wait, the pool the
@@ -41,6 +51,15 @@
 # Members, besides the kinds of protocols/9p.txt (integer, text, tuple,
 # list, map) and unions whose cases are atoms, each with the fields of
 # its tuple or none for a bare atom:
+# * The marks: "caller" or "owner" after a record's name, a field's or a
+#   reply field's kind, a union case's fields, or a named value's number.
+# * A kind word "@NAME" names a top-level flags type of the ABI, as "@NAME"
+#   in a bound names a limit: its term is a list of distinct flag names.
+#   "i64" is a signed 64-bit integer.
+# * "value NAME NUMBER" under an integer: a number past its range, held in
+#   the term as the atom NAME. A named value stands for the whole tuple
+#   that holds it, whose other members are 0: a time set to the clock is
+#   {0, now}.
 # * "record NAME" starts a record; its lines follow.
 # * "field NAME KIND": a request field, in the record's order.
 # * "reply NAME KIND": a reply field, in the reply's order; with
@@ -81,8 +100,35 @@
 # * A write's reply holds where its bytes landed, at: the record's offset, or
 #   the file's end through an open made for appending, which only the owner
 #   knows at the step that placed them (docs/design-file-requests.md#descriptions).
-# * A time is seconds since the epoch, unsigned, and nanoseconds below 10^9.
+# * A time is seconds since the epoch, unsigned, and nanoseconds below 10^9;
+#   a time set to now, the core's clock, is {0, now}.
 # * A mode in a record is the permission bits only, 0 to 0xfff.
+# * A readdir entry is a qid, the offset of the entry after it, a type and
+#   a name, as 9P2000.L packs one (p9_dirent_fixed bytes and the name's).
+# * getxattr and listxattr answer the value's or the list's whole size
+#   beside at most count bytes of it, a count of 0 asking for the size; a
+#   list is each name's length in one byte and the name, as FreeBSD's
+#   extattr_list_file packs it.
+
+# The flags of an open, as file_open_flags' list in a record.
+flags file_open_flags u32
+  bit create 0
+  bit excl 1
+  bit trunc 2
+  bit append 3
+  bit directory 4
+  bit sync 5
+
+# A description's status flags, for fcntl's F_GETFL and F_SETFL.
+flags file_status_flags u32
+  bit append 0
+  bit nonblock 1
+
+# What access asks of a file; none asks whether it exists, as F_OK does.
+flags file_access_mode u32
+  bit read 0
+  bit write 1
+  bit exec 2
 
 # The records one domain may have in flight at another on its work
 # entries, and those that wait for another party there on its wait
@@ -110,30 +156,38 @@ protocol erx_file
   integer grant u64
   integer count u32 max @prog_data_slot_bytes
   integer offset u64 max @off_max
+  # A read's, a write's or a readdir's offset; here, in the caller's form,
+  # is the description's own.
+  integer io_offset u64 max @off_max
+    value here 0xffffffffffffffff caller
   integer mode u32 max 0xfff
   text name max @name_max utf8 refuse nul slash empty dot dotdot
   text entry_name max @name_max utf8 refuse nul slash empty
   text xattr_name max @name_max utf8 refuse nul slash empty
   text data max @prog_data_slot_bytes
   text target max @p9_symlink_max refuse nul
+  text path max @prog_path_max refuse nul
   list names name max @file_names_max
+  # Whether a place's last link is followed (docs/design-file-requests.md#the-records-binary-form).
+  union link
+    case follow
+    case nofollow
+  # The owner's walk from a grant's root or an open of the sending domain,
+  # or the caller's path from its working directory or an open of its table.
   union place
-    case grant grant names
-    case open open names
+    case grant grant names link owner
+    case open open names link owner
+    case cwd path link caller
+    case at open path link caller
   union access
     case read
     case write
     case rdwr
     case none
-  union open_flag
-    case create
-    case excl
-    case trunc
-    case append
-    case directory
-    case nofollow
-    case sync
-  list open_flags open_flag max 7
+  union whence
+    case bof
+    case cur
+    case eof
   union lock_type
     case rdlck
     case wrlck
@@ -143,14 +197,17 @@ protocol erx_file
     case create
     case replace
   integer nsec u32 max 999999999
+  integer set_nsec u32 max 999999999
+    value now 0xffffffff caller
   tuple time u64 nsec
-  tuple dirent u64 u64 u8 entry_name
+  tuple set_time u64 set_nsec
   # A qid as protocols/9p.txt packs one: type, version and path.
   tuple qid u8 u32 u64
   list qids qid max @file_names_max
+  tuple dirent qid offset u8 entry_name
   list dirents dirent max @p9_dirents_max packed @p9_dirent_fixed
   map attr
-    field valid u64
+    field valid @p9_getattr_mask
     field mode u32
     field uid u32
     field gid u32
@@ -171,8 +228,8 @@ protocol erx_file
     optional uid u32
     optional gid u32
     optional size offset
-    optional atime time
-    optional mtime time
+    optional atime set_time
+    optional mtime set_time
   map statfs
     field type u32
     field bsize u32
@@ -186,7 +243,7 @@ protocol erx_file
   record open
     field place place
     field access access
-    field flags open_flags
+    field flags @file_open_flags
     field mode mode
     reply open open
     reply qids qids
@@ -200,14 +257,14 @@ protocol erx_file
     changes nothing
     holds
     field open open
-    field offset offset
+    field offset io_offset
     field count count
     reply data data
     check data.bytes le count.value
   record write
     holds
     field open open
-    field offset offset
+    field offset io_offset
     field data data
     reply count count
     reply at offset
@@ -217,6 +274,7 @@ protocol erx_file
     changes nothing
     field place place
     reply attr attr
+    reply dev u64 caller
   record setattr
     field place place
     field set set_attr
@@ -225,7 +283,7 @@ protocol erx_file
   record readdir
     changes nothing
     field open open
-    field offset u64
+    field offset io_offset
     field count count
     reply entries dirents
     check entries.packed le count.value
@@ -233,7 +291,7 @@ protocol erx_file
   # not at all (docs/design-file-requests.md#the-file-record).
   record mkdir
     field place place
-    field name name
+    field name name owner
     field mode mode
     field hold boolean
     reply open open when hold
@@ -241,23 +299,23 @@ protocol erx_file
     changes names
   record unlink
     field place place
-    field name name
+    field name name owner
     field directory boolean
     changes names
   record rename
     field place place
-    field name name
+    field name name owner
     field to place
-    field to_name name
+    field to_name name owner
     changes names
   record link
     field place place
     field to place
-    field name name
+    field name name owner
     changes names
   record symlink
     field place place
-    field name name
+    field name name owner
     field target target
     reply qid qid
     changes names
@@ -278,12 +336,14 @@ protocol erx_file
     field place place
     field name xattr_name
     field count count
+    reply size u64
     reply value data
     check value.bytes le count.value
   record listxattr
     changes nothing
     field place place
     field count count
+    reply size u64
     reply names data
     check names.bytes le count.value
   record setxattr
@@ -302,7 +362,7 @@ protocol erx_file
     field type lock_type
     field start offset
     field length offset
-    field owner u64
+    field owner u64 owner
     field wait boolean
     waits when wait
   record getlock
@@ -311,7 +371,7 @@ protocol erx_file
     field type lock_type
     field start offset
     field length offset
-    field owner u64
+    field owner u64 owner
     reply type lock_type
     reply start offset
     reply length offset
@@ -322,7 +382,32 @@ protocol erx_file
   record rename_open
     field open open
     field to place
-    field to_name name
+    field to_name name owner
     changes names
   record cancel
     cancels
+  # The caller's own records, which its core answers from its descriptions,
+  # working directories and entries (docs/design-file-requests.md#the-records-binary-form).
+  record seek caller
+    changes nothing
+    field open open
+    field offset i64
+    field whence whence
+    reply offset offset
+  record chdir caller
+    changes nothing
+    field place place
+    reply path path
+  record access caller
+    changes nothing
+    field place place
+    field mode @file_access_mode
+  record getfl caller
+    changes nothing
+    field open open
+    reply access access
+    reply flags @file_status_flags
+  record setfl caller
+    changes nothing
+    field open open
+    field flags @file_status_flags

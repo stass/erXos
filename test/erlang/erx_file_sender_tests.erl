@@ -46,8 +46,8 @@ record(read) -> {read, none, 1, erlang:unique_integer([positive]) rem 100000000,
 %% answers it held on a work entry and its bytes on a wait entry.
 record(stream) -> {read, none, ?STREAM, erlang:unique_integer([positive]) rem 100000000, 8};
 record(lock) -> {lock, none, 1, wrlck, 0, 1, 7, true};
-record(open) -> {open, none, {grant, 1, [<<"f">>]}, read, [], 0};
-record(mkdir) -> {mkdir, none, {grant, 1, []}, <<"d">>, 8#755, true};
+record(open) -> {open, none, {grant, 1, [<<"f">>], follow}, read, [], 0};
+record(mkdir) -> {mkdir, none, {grant, 1, [], follow}, <<"d">>, 8#755, true};
 record({close, Open}) -> {close, none, Open}.
 
 %% Every event the model can take next.
@@ -144,10 +144,10 @@ effect({send, Owner, {cancel, Tag}}, {W, Downs}) ->
     ?assertMatch({wait, _, _}, Tag),
     {W, Downs};
 effect({send, Owner, Record}, {#world{ended = Ended} = W, Downs}) when is_map_key(Owner, Ended) ->
-    ?assertEqual({ok, Record}, erx_file_grammar:decode(Record)),
+    ?assertEqual({ok, Record}, erx_file_grammar:decode(owner, Record)),
     {W, Downs};
 effect({send, Owner, Record}, {#world{held = Held, rows = Rows, opens = Opens, domains = Domains, size = Size} = W, Downs}) ->
-    ?assertEqual({ok, Record}, erx_file_grammar:decode(Record)),
+    ?assertEqual({ok, Record}, erx_file_grammar:decode(owner, Record)),
     {Pool, Entry, _} = Tag = element(2, Record),
     Row = {map_get(Owner, Domains), Pool, Entry},
     %% No owner of the domain holds a record on this entry: it would answer eagain.
@@ -682,7 +682,7 @@ take(_Domain, _Sender, {cancel, Tag}, #{cancels := Cancels, rows := Rows} = Stat
     State#{cancels := Cancels + 1};
 take(Domain, Sender, Record, #{order := Order, rows := Rows, received := Received, eagain := Eagain,
                                max := Max, opens := Opens, closes := Closes} = State) ->
-    {ok, Record} = erx_file_grammar:decode(Record),
+    {ok, Record} = erx_file_grammar:decode(owner, Record),
     {Pool, Entry, _} = Tag = element(2, Record),
     State1 = State#{received := Received + 1},
     case [T || {P, E, _} = T := _ <- Rows, P =:= Pool, E =:= Entry] of
@@ -734,7 +734,7 @@ a_held_read_holds_up_nothing_test() ->
                         end, ?CORE:new(?RECORDS), lists:seq(0, 15)),
     ?assertMatch(#{held := 16, queued := 0}, ?CORE:info(Core1)),
     {[{send, o1, {getattr, {work, 0, _}, _}}], Core2} =
-        ?CORE:submit(c1, stat, d1, o1, {getattr, none, {open, 1, []}}, Core1),
+        ?CORE:submit(c1, stat, d1, o1, {getattr, none, {open, 1, [], follow}}, Core1),
     {[{send, o1, {read, {work, 1, _}, 1, _, 8}}], Core3} = ?CORE:submit(c1, file, d1, o1, record(read), Core2),
     {[{send, o1, {read, {work, 2, G}, ?STREAM, 16, 8}}], Core4} = ?CORE:submit(c1, {r, 16}, d1, o1, Stream(16), Core3),
     {[], Core5} = ?CORE:reply(d1, {work, 2, G}, held, Core4),

@@ -316,7 +316,11 @@ bridge among it, may name places too. A member a record does not hold,
 one of the other form among them, is absent from its Erlang term and
 zero in its bytes, so a `mkdir` in the caller's form is a tuple
 without its `name`, and `erx_file_grammar` checks a term against the
-form its reader names. Every path and every place says
+form its reader names. The values only a caller writes, `here` for
+the description's own offset and `now` for the core's clock, are atoms
+in a term and all ones in bytes, and such a value stands for the
+whole tuple that holds it, so a time set to the clock is `{0, now}`.
+Every path and every place says
 whether a link at its end is followed, so an owner never runs an
 operation at a link the operation should have gone through. A set of
 flags, as the attributes' `valid`, is a `flags` type of the whole ABI,

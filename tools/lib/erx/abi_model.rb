@@ -280,7 +280,7 @@ module Erx
         translations = validate_translations(by_kind.fetch('translation', []), types)
         elements = by_kind.fetch('elements', []).map { |item| validate_elements(item, types) }
         projections = validate_projections(by_kind.fetch('projection', []), types)
-        protocols = validate_protocols(by_kind.fetch('protocol', []), constants, signals: signals, errnos: errnos)
+        protocols = validate_protocols(by_kind.fetch("protocol", []), constants, types, signals: signals, errnos: errnos)
         inspection = validate_inspection(by_kind, types, rights, objects)
         ui = validate_ui(by_kind, types)
         draw = validate_draw(by_kind)
@@ -1434,9 +1434,10 @@ module Erx
         Contracts.services(declarations, types: types)
       end
 
-      def validate_protocols(declarations, constants, signals:, errnos:)
+      def validate_protocols(declarations, constants, types, signals:, errnos:)
         require_relative 'abi_protocol'
-        Protocols.validate(declarations, constants, named: Protocols.named_rows(signals: signals, errnos: errnos))
+        flags = types.filter_map { |name, type| [name, type.members.sort_by(&:last)] if type.is_a?(EnumType) && type.flags }
+        Protocols.validate(declarations, constants, named: Protocols.named_rows(signals: signals, errnos: errnos), flags: flags.to_h)
       end
 
       def validate_signals(by_kind)

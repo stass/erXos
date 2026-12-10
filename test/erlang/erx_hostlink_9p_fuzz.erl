@@ -138,7 +138,7 @@ effect({host, Bytes}, #fuzz{host = Host, msize = Msize} = F) ->
     F#fuzz{host = maps:remove(Tag, Host), msize = msize(Operation, Reply, Msize)};
 effect({record, Owner, Ref, Record}, #fuzz{held = Held, owners = Owners} = F) ->
     true = lists:member(Owner, Owners),
-    case erx_file_grammar:decode(setelement(2, Record, Ref)) of
+    case erx_file_grammar:decode(owner, setelement(2, Record, Ref)) of
         {ok, _} -> ok;
         {error, einval} -> ok
     end,
@@ -215,7 +215,7 @@ request(#fuzz{host = Host}) ->
 answers() ->
     Qid = {pick([0, 16#80, 2]), 0, rand:uniform(100)},
     Time = {1, 2},
-    Attr = #{valid => 1, mode => 8#100644, uid => 0, gid => 0, nlink => 1, rdev => 0, qid => Qid, size => 3,
+    Attr = #{valid => [mode], mode => 8#100644, uid => 0, gid => 0, nlink => 1, rdev => 0, qid => Qid, size => 3,
              blksize => 4096, blocks => 1, atime => Time, mtime => Time, ctime => Time, btime => Time, gen => 0,
              data_version => 0},
     %% An open the owner made, the answer that fills the fid table, comes most often.

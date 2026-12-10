@@ -82,7 +82,7 @@ reply_within(Tag, Timeout) ->
     receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after Timeout -> none end.
 
 %% Where Names lead from the grant's root, as a record's place field names it.
-place({_Owner, No}, Names) -> {grant, No, Names}.
+place({_Owner, No}, Names) -> {grant, No, Names, follow}.
 
 %% The answer to an open of Path for Access with Flags: {ok, Open}, its qids dropped, or
 %% a refusal.
@@ -378,8 +378,8 @@ a_removed_stick_answers_eio_test() ->
         exit(Proxy, kill),
         ?assertEqual({error, eio}, reply_within(Tag, ?REPLY_BOUND)),
         ?assertEqual({error, eio}, call(Grant, {read, File, 0, 4096})),
-        ?assertEqual({error, eio}, call(Grant, {getattr, {open, Volume, [<<"hello.txt">>]}})),
-        ?assertEqual({error, eio}, call(Grant, {getattr, {open, Volume, []}}))
+        ?assertEqual({error, eio}, call(Grant, {getattr, {open, Volume, [<<"hello.txt">>], follow}})),
+        ?assertEqual({error, eio}, call(Grant, {getattr, {open, Volume, [], follow}}))
     after
         stop(Tree)
     end.
@@ -401,7 +401,7 @@ session(Name) ->
     try
         Copied = << <<(I rem 251)>> || I <- lists:seq(1, 20000) >>,
         Volume = held(Grant, [<<"disk0">>, <<"s1">>]),
-        In = fun(Names) -> {open, Volume, Names} end,
+        In = fun(Names) -> {open, Volume, Names, follow} end,
         Before = table_size(),
         {ok, Copy, _} = call(Grant, {open, In([<<"copy.txt">>]), write, [create], 8#644}),
         ?assertEqual({ok, 20000, 0}, call(Grant, {write, Copy, 0, Copied})),
@@ -414,7 +414,7 @@ session(Name) ->
         {ok, _} = call(Grant, {mkdir, In([]), <<"New Dir">>, 8#755, false}),
         {ok, _} = call(Grant, {mkdir, In([]), <<"Kept">>, 8#755, false}),
         {ok, NewDir, _} = call(Grant, {open, In([<<"New Dir">>]), none, [], 0}),
-        ok = call(Grant, {rename, In([]), <<"copy.txt">>, {open, NewDir, []}, <<"moved.txt">>}),
+        ok = call(Grant, {rename, In([]), <<"copy.txt">>, {open, NewDir, [], follow}, <<"moved.txt">>}),
         {ok, Gone, _} = call(Grant, {open, In([<<"gone.txt">>]), write, [create], 8#644}),
         ok = call(Grant, {close, Gone}),
         ok = call(Grant, {unlink, In([]), <<"gone.txt">>, false}),
@@ -484,7 +484,7 @@ opens_leave_the_table_as_they_found_it_test() ->
         ?assertEqual(Before, table_size()),
         %% A removed file read through the open that alone still holds it.
         {ok, Reader} = opened(Grant, S1 ++ [<<"hello.txt">>], read, []),
-        ok = call(Grant, {unlink, {open, Volume, []}, <<"hello.txt">>, false}),
+        ok = call(Grant, {unlink, {open, Volume, [], follow}, <<"hello.txt">>, false}),
         ?assertEqual({ok, <<"hello, stick\n">>}, call(Grant, {read, Reader, 0, 4096})),
         ok = call(Grant, {close, Reader}),
         ?assertEqual(Before, table_size()),
@@ -494,7 +494,7 @@ opens_leave_the_table_as_they_found_it_test() ->
         OtherEmpty = held(Other, S1 ++ [<<"empty">>]),
         _OtherSub = held(Other, S1 ++ [<<"sub">>]),
         ok = call(Other, {close, OtherEmpty}),
-        ?assertMatch({ok, #{size := 0}}, call(Grant, {getattr, {open, Empty, []}})),
+        ?assertMatch({ok, #{size := 0}}, call(Grant, {getattr, {open, Empty, [], follow}})),
         ?assertEqual(Before + 2, table_size()),
         kill_and_wait(pid(Other)),
         ?assertEqual(Before + 1, table_size()),
@@ -512,7 +512,7 @@ an_open_does_only_what_its_access_allows_test() ->
     try
         {ok, Reader} = opened(Grant, Hello, read, []),
         ?assertEqual({error, ebadf}, call(Grant, {write, Reader, 0, <<"x">>})),
-        ?assertEqual({error, einval}, call(Grant, {setattr, {open, Reader, []}, #{size => 0}})),
+        ?assertEqual({error, einval}, call(Grant, {setattr, {open, Reader, [], follow}, #{size => 0}})),
         ok = call(Grant, {close, Reader}),
         {ok, Writer} = opened(Grant, Hello, write, []),
         ?assertEqual({error, ebadf}, call(Grant, {read, Writer, 0, 16})),

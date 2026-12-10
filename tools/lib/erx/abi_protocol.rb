@@ -87,14 +87,16 @@ module Erx
       module_function
 
       # named: each named number's rows, as named_rows gives them.
-      def validate(declarations, constants, named:)
+      # flags: each top-level flags type's [name, [[flag, mask], ...] in the order of their bits],
+      # which a record protocol's kind word @NAME names.
+      def validate(declarations, constants, named:, flags: {})
         names = {}
         declarations.map do |declaration|
           Model.arity(declaration.line, 2)
           name = atom_name(declaration.args[0], line: declaration.line)
           declaration.fail!('duplicate protocol') if names.key?(name)
           names[name] = true
-          protocol(declaration, name, constants, named)
+          protocol(declaration, name, constants, named, flags)
         end.freeze
       end
 
@@ -108,10 +110,11 @@ module Erx
       # {Tag, Version, Value} or {Tag, Version, Slot, Value} (docs/design-abi.md,
       # "Program protocol"). Both declare their kinds in the one language below;
       # the members that describe 9P2000.L's bytes fail in a frame protocol.
-      def protocol(declaration, name, constants, named)
+      def protocol(declaration, name, constants, named, flags)
         errors = nil
         error_type = nil
-        kinds = {}
+        record = declaration.members.any? { |member| member.indent == 2 && member.words.first == 'record' }
+        kinds = record ? Records.seeded_kinds(flags) : {}
         operations = []
         frames = []
         records = []
@@ -134,8 +137,10 @@ module Erx
             if kinds.key?(kind_name) || BASE_KINDS.include?(kind_name) || totals.key?(kind_name)
               line.fail!("duplicate kind #{kind_name}")
             end
-            line.fail!('only a map or a union takes members') unless children.empty? || %w[map union].include?(keyword)
-            kinds[kind_name] = kind(keyword, words.drop(1), children, line, kinds, constants)
+            unless children.empty? || %w[map union].include?(keyword) || (record && keyword == 'integer')
+              line.fail!('only a map or a union, or an integer of a record protocol, takes members')
+            end
+            kinds[kind_name] = kind(keyword, words.drop(1), children, line, kinds, constants, record: record)
           when 'total'
             line.fail!('expected total NAME MAX') unless words.size == 2
             total = atom_name(words[0], line: line)
@@ -206,9 +211,11 @@ module Erx
         { operation: walk.fetch(:name), names: names.first.first }.freeze
       end
 
-      def kind(form, words, children, line, kinds, constants)
+      # record: whether the protocol is a record protocol, whose integers take
+      # named values and whose union cases and named values take a form's mark.
+      def kind(form, words, children, line, kinds, constants, record: false)
         case form
-        when 'integer' then integer_kind(words, line, constants)
+        when 'integer' then integer_kind(words, line, constants).then { |kind| record ? Records.named_values(kind, children, constants) : kind }
         when 'capability' then capability_kind(words, line, constants)
         when 'offset' then offset_kind(words, line, constants)
         when 'time' then time_kind(words, line)
@@ -219,7 +226,7 @@ module Erx
           { form: 'tuple', elements: words.map { |word| known_kind(word, line, kinds) }.freeze }.freeze
         when 'list' then list_kind(words, line, kinds, constants)
         when 'map' then map_kind(words, children, line, kinds)
-        when 'union' then union_kind(words, children, line, kinds)
+        when 'union' then union_kind(words, children, line, kinds, record: record)
         end
       end
 
@@ -243,12 +250,13 @@ module Erx
       # case's own first, and the kinds of its fields; and the "reply KIND"
       # line after a request's case, naming the union of its replies, or nil.
       # Which unions take reply lines is the frames' to say (Profile.reply_rules!).
-      def union_kind(words, children, line, kinds)
+      def union_kind(words, children, line, kinds, record: false)
         line.fail!('a union takes no options') unless words.empty?
         groups = children.slice_before { |child| child.words.first == 'case' }.to_a
         line.fail!("a union has at most #{MAX_CASES} cases") if groups.size > MAX_CASES
         cases = groups.map do |child, *replies|
           keyword, first, *rest = child.words
+          mark = record && Records::FORMS.include?(rest.last) ? rest.pop : nil
           child.fail!('expected case ATOM [=ATOM...] [KIND...]') unless keyword == 'case' && first
           literals = rest.take_while { |word| word.start_with?('=') }
           fields = rest.drop(literals.size)
@@ -256,7 +264,7 @@ module Erx
           atoms = [first, *literals.map { |word| word.delete_prefix('=') }].map { |word| atom_name(word, line: child) }
           child.fail!('a case has at most 32 elements') if atoms.size + fields.size > MAX_FIELDS
           { atoms: atoms.freeze, fields: fields.map { |word| known_kind(word, child, kinds) }.freeze,
-            c_name: atoms.join('_'), reply: case_reply(replies, kinds) }.freeze
+            c_name: atoms.join('_'), reply: case_reply(replies, kinds), mark: mark }.freeze
         end
         { form: 'union', cases: cases.freeze }.freeze
       end
@@ -610,6 +618,10 @@ module Erx
       end
 
       def known_kind(word, line, kinds)
+        if word.start_with?('@')
+          line.fail!("#{word} names no top-level flags type, the one kind a record protocol names by @NAME") unless kinds.key?(word)
+          return word
+        end
         name = atom_name(word, line: line)
         known = BASE_KINDS.include?(name) || FRAME_BUILTINS.include?(name) || kinds.key?(name)
         line.fail!("unknown kind #{name}") unless known

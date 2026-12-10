@@ -119,11 +119,6 @@ a `setattr` sets as now from its `clock`; it makes no other effect itself.
 -define(LOCK_BLOCKED, 1).
 -define(LOCK_FLAGS_BLOCK, 1).
 -define(LOCK_TYPES, [{0, rdlck}, {1, wrlck}, {2, unlck}]).
-%% A readdir entry's d_type, and the qid type it means.
--define(DT_DIR, 4).
--define(DT_LNK, 10).
--define(QTDIR, 16#80).
--define(QTSYMLINK, 16#02).
 
 -type tag() :: 0..16#ffff.
 -type fid() :: non_neg_integer().
@@ -345,7 +340,7 @@ plan({attach, Fid, ?ERX_P9_NOFID, _Uname, Aname, _NUname}, #bridge{trees = Trees
     new_fid(Fid, B),
     case Trees(Aname) of
         {ok, {Owner, No}, _Tree} when is_pid(Owner), is_integer(No) ->
-            {send, Owner, {open, ?TAG, {grant, No, []}, none, [], 0}, made(Fid, Owner, B)};
+            {send, Owner, {open, ?TAG, {grant, No, [], nofollow}, none, [], 0}, made(Fid, Owner, B)};
         _ ->
             refuse(enoent)
     end;
@@ -358,19 +353,19 @@ plan({walk, Fid, New, Names}, #bridge{fids = Fids} = B) ->
                Fid -> Fids;
                _ -> new_fid(New, B), made(New, Owner, B)
            end,
-    {send, Owner, {open, ?TAG, {open, N, Names}, none, [], 0}, Made};
+    {send, Owner, {open, ?TAG, {open, N, Names, nofollow}, none, [], 0}, Made};
 plan({lopen, Fid, Flags}, B) ->
-    on([Fid], fun([N]) -> {open, ?TAG, {open, N, []}, access(Flags), open_flags(Flags), 0} end, B);
+    on([Fid], fun([N]) -> {open, ?TAG, {open, N, [], nofollow}, access(Flags), open_flags(Flags), 0} end, B);
 plan({lcreate, Fid, Name, Flags, Mode, _Gid}, B) ->
     Create = [create | [excl || Flags band ?ERX_P9_O_EXCL =/= 0]],
-    on([Fid], fun([N]) -> {open, ?TAG, {open, N, [Name]}, access(Flags), Create ++ open_flags(Flags),
+    on([Fid], fun([N]) -> {open, ?TAG, {open, N, [Name], nofollow}, access(Flags), Create ++ open_flags(Flags),
                            Mode band ?ALLPERMS} end, B);
 plan({clunk, Fid}, B) ->
     ended(Fid, on([Fid], fun([N]) -> {close, ?TAG, N} end, B));
 plan({remove, Fid}, B) ->
     ended(Fid, on([Fid], fun([N]) -> {remove, ?TAG, N} end, B));
 plan({rename, Fid, Dir, Name}, B) ->
-    on([Fid, Dir], fun([N, D]) -> {rename_open, ?TAG, N, {open, D, []}, Name} end, B);
+    on([Fid, Dir], fun([N, D]) -> {rename_open, ?TAG, N, {open, D, [], nofollow}, Name} end, B);
 plan({read, Fid, Offset, Count}, B) ->
     on([Fid], fun([N]) -> {read, ?TAG, N, Offset, min(Count, msize(B) - ?READ_FIXED)} end, B);
 plan({write, Fid, Offset, Data}, B) ->
@@ -380,23 +375,23 @@ plan({readdir, Fid, Offset, Count}, B) ->
 plan({fsync, Fid, Datasync}, B) ->
     on([Fid], fun([N]) -> {fsync, ?TAG, N, Datasync =/= 0} end, B);
 plan({getattr, Fid, _Mask}, B) ->
-    on([Fid], fun([N]) -> {getattr, ?TAG, {open, N, []}} end, B);
+    on([Fid], fun([N]) -> {getattr, ?TAG, {open, N, [], nofollow}} end, B);
 plan({setattr, Fid, Attr}, B) ->
-    on([Fid], fun([N]) -> {setattr, ?TAG, {open, N, []}, set_attr(Attr, B)} end, B);
+    on([Fid], fun([N]) -> {setattr, ?TAG, {open, N, [], nofollow}, set_attr(Attr, B)} end, B);
 plan({readlink, Fid}, B) ->
-    on([Fid], fun([N]) -> {readlink, ?TAG, {open, N, []}} end, B);
+    on([Fid], fun([N]) -> {readlink, ?TAG, {open, N, [], nofollow}} end, B);
 plan({statfs, Fid}, B) ->
-    on([Fid], fun([N]) -> {statfs, ?TAG, {open, N, []}} end, B);
+    on([Fid], fun([N]) -> {statfs, ?TAG, {open, N, [], nofollow}} end, B);
 plan({mkdir, Dir, Name, Mode, _Gid}, B) ->
-    on([Dir], fun([D]) -> {mkdir, ?TAG, {open, D, []}, Name, Mode band ?ALLPERMS, false} end, B);
+    on([Dir], fun([D]) -> {mkdir, ?TAG, {open, D, [], nofollow}, Name, Mode band ?ALLPERMS, false} end, B);
 plan({symlink, Dir, Name, Target, _Gid}, B) ->
-    on([Dir], fun([D]) -> {symlink, ?TAG, {open, D, []}, Name, Target} end, B);
+    on([Dir], fun([D]) -> {symlink, ?TAG, {open, D, [], nofollow}, Name, Target} end, B);
 plan({link, Dir, Fid, Name}, B) ->
-    on([Fid, Dir], fun([N, D]) -> {link, ?TAG, {open, N, []}, {open, D, []}, Name} end, B);
+    on([Fid, Dir], fun([N, D]) -> {link, ?TAG, {open, N, [], nofollow}, {open, D, [], nofollow}, Name} end, B);
 plan({renameat, Dir, Name, ToDir, ToName}, B) ->
-    on([Dir, ToDir], fun([D, T]) -> {rename, ?TAG, {open, D, []}, Name, {open, T, []}, ToName} end, B);
+    on([Dir, ToDir], fun([D, T]) -> {rename, ?TAG, {open, D, [], nofollow}, Name, {open, T, [], nofollow}, ToName} end, B);
 plan({unlinkat, Dir, Name, Flags}, B) ->
-    on([Dir], fun([D]) -> {unlink, ?TAG, {open, D, []}, Name, Flags =/= 0} end, B);
+    on([Dir], fun([D]) -> {unlink, ?TAG, {open, D, [], nofollow}, Name, Flags =/= 0} end, B);
 plan({lock, Fid, Type, Flags, Start, Length, ProcId, _ClientId}, B) ->
     Wait = Flags band ?LOCK_FLAGS_BLOCK =/= 0,
     on([Fid], fun([N]) -> {lock, ?TAG, N, lock_type(Type), Start, Length, ProcId, Wait} end, B);
@@ -443,11 +438,12 @@ access(Flags) ->
         _ -> refuse(einval)
     end.
 
-%% The open flags a record carries, from 9P2000.L's; others, Linux's own such as
+%% The open flags a record carries, from 9P2000.L's; O_NOFOLLOW is every place's, which
+%% follows no link as a 9P2000.L walk never does, and others, Linux's own such as
 %% O_LARGEFILE, change nothing an owner serves.
 open_flags(Flags) ->
     [Flag || {Flag, Bits} <- [{trunc, ?ERX_P9_O_TRUNC}, {append, ?ERX_P9_O_APPEND}, {directory, ?ERX_P9_O_DIRECTORY},
-                              {nofollow, ?ERX_P9_O_NOFOLLOW}, {sync, ?ERX_P9_O_SYNC}],
+                              {sync, ?ERX_P9_O_SYNC}],
              Flags band Bits =:= Bits].
 
 lock_type(Type) ->
@@ -488,7 +484,7 @@ replied(Ref, Reply, #bridge{closing = Closing, slots = Slots} = B) ->
 %% and the host gets its answer unless the request was abandoned.
 answered(Tag, Reply, #bridge{slots = Slots} = B) ->
     #request{edge = Edge, at = {sent, _, Owner, Record}, abandoned = Abandoned} = map_get(Tag, Slots),
-    Checked = case erx_file_grammar:decode_reply(Record, Reply) of
+    Checked = case erx_file_grammar:decode_reply(owner, Record, Reply) of
                   {ok, Held} -> Held;
                   {error, eio} -> {error, eio}
               end,
@@ -528,7 +524,7 @@ outcome({remove, _}, Owner, {remove, _, N}, Reply, B) when Reply =/= ok ->
 outcome({getattr, _, _}, _, _, {ok, Attr}, B) ->
     {B, [], {ok, p9_attr(Attr)}};
 outcome({readdir, _, _, _}, _, _, {ok, Entries}, B) ->
-    {B, [], {ok, [{{qid_type(Type), 0, Path}, Offset, Type, Name} || {Path, Offset, Type, Name} <- Entries]}};
+    {B, [], {ok, Entries}};
 outcome({lock, _, _, _, _, _, _, _}, _, _, Reply, B) ->
     {B, [], case Reply of
                 ok -> {ok, ?LOCK_SUCCESS};
@@ -572,14 +568,12 @@ closed(Owner, N, #bridge{ref = Fresh, closing = Closing} = B) ->
     {B#bridge{closing = Closing#{Ref => Owner}}, [{record, Owner, Ref, {close, ?TAG, N}}]}.
 
 %% A record's attributes as 9P2000.L's getattr carries them.
-p9_attr(#{atime := {As, An}, mtime := {Ms, Mn}, ctime := {Cs, Cn}, btime := {Bs, Bn}} = Attr) ->
+p9_attr(#{valid := Valid, atime := {As, An}, mtime := {Ms, Mn}, ctime := {Cs, Cn}, btime := {Bs, Bn}} = Attr) ->
     (maps:without([atime, mtime, ctime, btime], Attr))#{atime_sec => As, atime_nsec => An, mtime_sec => Ms,
                                                        mtime_nsec => Mn, ctime_sec => Cs, ctime_nsec => Cn,
-                                                       btime_sec => Bs, btime_nsec => Bn}.
+                                                       btime_sec => Bs, btime_nsec => Bn,
+                                                       valid => erx_file_grammar:flag_mask(p9_getattr_mask, Valid)}.
 
-qid_type(?DT_DIR) -> ?QTDIR;
-qid_type(?DT_LNK) -> ?QTSYMLINK;
-qid_type(_) -> 0.
 
 %% An owner that ended: each record of it in flight fails with eio, as its
 %% reply would, and the fids and closes at it are forgotten.

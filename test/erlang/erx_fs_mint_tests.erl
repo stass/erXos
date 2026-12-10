@@ -231,7 +231,7 @@ rows_left(Grants, Count, Wait) ->
 
 %% The place of Grant's root, and of Names under it.
 root(Grant) -> place(Grant, []).
-place({_Owner, No}, Names) -> {grant, No, Names}.
+place({_Owner, No}, Names) -> {grant, No, Names, follow}.
 
 %% Sends Request, a record without its tag, to Grant's owner from domain D on work entry
 %% Entry, in D's envelope; or, for own, bare from the test, tagged with a reference. The

@@ -24,12 +24,56 @@ module Erx
       # What a place's names refuse, so a walk only descends (design-files.md, F2).
       BASE_INTEGERS = %w[u8 u16 u32 u64].freeze
       NAME_REFUSALS = %w[nul slash empty dot dotdot].freeze
+      # The two forms of a record (docs/design-file-requests.md#the-records-binary-form):
+      # a member marked caller is in the caller's form alone, one marked owner in
+      # the owner's alone, and an unmarked one in both.
+      FORMS = %w[caller owner].freeze
+      # The kind of the field that ends every case of place: whether its last
+      # link is followed.
+      LINK_KIND = 'link'
+      LINK_CASES = %w[follow nofollow].freeze
+      # The signed integer a record protocol's field may take beside the bases.
+      SIGNED = 'i64'
 
       module_function
+
+      # The kinds a record protocol has before it declares any: i64, and each
+      # top-level flags type as @NAME, a list of distinct flag names. Those it
+      # does not use are dropped once its records are read.
+      def seeded_kinds(flags)
+        seeded = flags.to_h do |name, bits|
+          ["@#{name}", { form: 'flags', type: name, flags: bits.map(&:first).freeze, masks: bits.to_h.freeze }.freeze]
+        end
+        seeded.merge(SIGNED => { form: 'integer', base: SIGNED, local: false }.freeze)
+      end
+
+      def seeded?(kind_name) = kind_name == SIGNED || kind_name.start_with?('@')
+
+      # An integer's "value NAME NUMBER [MARK]" lines: a number past its range
+      # that the term holds as the atom NAME, in the forms its mark allows.
+      def named_values(kind, children, constants)
+        return kind if children.empty?
+
+        named = children.map do |child|
+          words = child.words
+          mark = words.size == 4 && FORMS.include?(words.last) ? words.last : nil
+          child.fail!('expected value NAME NUMBER [caller|owner]') unless words.first == 'value' && words.size == (mark ? 4 : 3)
+          bits = Protocols::INTEGER_BITS.fetch(kind.fetch(:base)) { child.fail!('a named value needs an unsigned base') }
+          { name: Protocols.atom_name(words[1], line: child),
+            value: Protocols.number(words[2], (1 << bits) - 1, child, constants), mark: mark }.freeze
+        end
+        names = named.map { |item| item.fetch(:name) }
+        children.first.fail!('duplicate named value') unless names.uniq.size == names.size
+        kind.merge(named: named.freeze).freeze
+      end
 
       # named: the named numbers' rows (Protocols.named_rows); a reply's error is an errno.
       def protocol(declaration, name, records, kinds, constants, named, message_lines)
         kinds.each { |kind_name, kind| closed_kind!(declaration, kind_name, kind) }
+        (FORMS & kinds.keys).each { |kind_name| declaration.fail!("a kind cannot be named #{kind_name}, a form's mark") }
+        kinds.each_key do |kind_name|
+          declaration.fail!("kind #{kind_name} shares its name with the flags type @#{kind_name}") if kinds.key?("@#{kind_name}")
+        end
         (FILE_KINDS + [QIDS_KIND]).each do |kind_name|
           declaration.fail!("a record protocol declares the kind #{kind_name}") unless kinds.key?(kind_name)
         end
@@ -38,7 +82,9 @@ module Erx
         declaration.fail!('duplicate record') unless parsed.map { |item| item.fetch(:name) }.uniq.size == parsed.size
         declaration.fail!('a record protocol has one cancels record') unless parsed.count { |item| item.fetch(:cancels) } == 1
         roots = parsed.flat_map { |item| (item.fetch(:fields) + item.fetch(:reply)).map(&:last) }
-        unused = kinds.keys - Protocols.used_kinds(kinds, roots)
+        used = Protocols.used_kinds(kinds, roots)
+        kinds = kinds.reject { |kind_name, _| seeded?(kind_name) && !used.include?(kind_name) }
+        unused = kinds.keys - used
         declaration.fail!("unused kinds #{unused.join(' ')}") unless unused.empty?
         { name: name, module: "#{name}_grammar", source: declaration.line.path,
           errors: named.fetch('errno').map(&:first).freeze,
@@ -65,22 +111,33 @@ module Erx
         parsed.freeze
       end
 
-      # Every case of place is {Start, Number, Names}: an integer naming where
-      # the walk starts and a list of plain names, so the generated walked
-      # check reads the names at element 3 and a walk only descends.
+      # Every case of place ends with its link, a union of follow and nofollow.
+      # A case of the owner's form is {Start, Number, Names, Link}: an integer
+      # naming where the walk starts and a list of plain names, so the generated
+      # walked check reads the names at element 3 and a walk only descends; a
+      # case marked caller names a path, which the core resolves.
       def place!(declaration, kinds)
+        links = kinds.dig(LINK_KIND, :cases)&.map { |item| [item.fetch(:atoms), item.fetch(:fields), item[:mark]] }
+        unless links == LINK_CASES.map { |atom| [[atom], [], nil] }
+          declaration.fail!("#{LINK_KIND} is a union of the bare cases #{LINK_CASES.join(' and ')}, in both forms")
+        end
         cases = kinds.dig('place', :cases)
         fits = cases&.all? do |item|
-          number, names = item.fetch(:fields)
-          list = kinds[names]
-          text = list && list[:form] == 'list' && kinds[list.fetch(:element)]
-          item.fetch(:fields).size == 2 && (kinds.dig(number, :form) == 'integer' || BASE_INTEGERS.include?(number)) &&
-            text && text[:form] == 'text' && text[:utf8] && (NAME_REFUSALS - text.fetch(:refuse)).empty?
+          *fields, last = item.fetch(:fields)
+          last == LINK_KIND && (item[:mark] == 'caller' || owner_case?(kinds, fields))
         end
         return if fits
 
-        declaration.fail!('place is a union of cases ATOM INTEGER NAMES, NAMES a list of utf8 text ' \
-                          "refusing #{NAME_REFUSALS.join(' ')}")
+        declaration.fail!("place is a union of cases ATOM INTEGER NAMES #{LINK_KIND}, NAMES a list of utf8 text " \
+                          "refusing #{NAME_REFUSALS.join(' ')}, or of cases marked caller ending in #{LINK_KIND}")
+      end
+
+      def owner_case?(kinds, fields)
+        number, names = fields
+        list = kinds[names]
+        text = list && list[:form] == 'list' && kinds[list.fetch(:element)]
+        fields.size == 2 && (kinds.dig(number, :form) == 'integer' || BASE_INTEGERS.include?(number)) &&
+          text && text[:form] == 'text' && text[:utf8] && (NAME_REFUSALS - text.fetch(:refuse)).empty?
       end
 
       # A union of a record protocol is atoms, each with its tuple's fields:
@@ -103,8 +160,11 @@ module Erx
       end
 
       def record(line, words, children, kinds)
-        line.fail!('expected record NAME') unless words.size == 1
+        mark = words.size == 2 && FORMS.include?(words.last) ? words.last : nil
+        line.fail!('expected record NAME [caller|owner]') unless words.size == (mark ? 2 : 1)
         name = Protocols.atom_name(words.first, line: line)
+        field_marks = {}
+        reply_marks = {}
         line.fail!("a record cannot be named #{name}") if REPLY_ATOMS.include?(name)
         fields = []
         reply = []
@@ -117,9 +177,14 @@ module Erx
         nothing = false
         children.each do |child|
           keyword, *rest = child.words
+          member_mark = %w[field reply].include?(keyword) && rest.size == 3 && FORMS.include?(rest.last) ? rest.pop : nil
           case [keyword, rest.size]
-          in ['field', 2] then fields << field(rest, child, kinds)
-          in ['reply', 2] then reply << field(rest, child, kinds)
+          in ['field', 2]
+            fields << field(rest, child, kinds)
+            field_marks[rest.first] = member_mark if member_mark
+          in ['reply', 2]
+            reply << field(rest, child, kinds)
+            reply_marks[rest.first] = member_mark if member_mark
           in ['reply', 4] if rest[2] == 'when'
             reply << field(rest.first(2), child, kinds)
             reply_when[rest.first] = boolean_field(child, rest.last, fields)
@@ -145,7 +210,9 @@ module Erx
         line.fail!('a record that holds may not wait or cancel') if holds && (waits || cancels)
         marks!(line, cancels: cancels, nothing: nothing, changes: changes, reply: reply, checks: checks)
         line.fail!('duplicate changes') unless changes.map { |item| item.fetch(:what) }.uniq.size == changes.size
-        { name: name, fields: fields.freeze, reply: reply.freeze, reply_when: reply_when.freeze, cancels: cancels, waits: waits, holds: holds,
+        line.fail!('a record of one form marks none of its members') if mark && !(field_marks.empty? && reply_marks.empty?)
+        { name: name, mark: mark, field_marks: field_marks.freeze, reply_marks: reply_marks.freeze,
+          fields: fields.freeze, reply: reply.freeze, reply_when: reply_when.freeze, cancels: cancels, waits: waits, holds: holds,
           places: fields.select { |_, kind| kind == 'place' }.map(&:first).freeze,
           checks: checks.map { |child, rest| Protocols.check(rest, child, fields, reply, kinds) }.freeze,
           changes: changes.freeze }.freeze
@@ -213,6 +280,7 @@ module Erx
                   in [:bare, 'union'] then bare_atoms(kind)
                   in [:has, 'list'] then bare_atoms(kinds.fetch(kind.fetch(:element), {}))
                   in [:has, 'map'] then kind.fetch(:optional)
+                  in [:has, 'flags'] then kind.fetch(:flags)
                   else line.fail!("changes cannot test #{field} that way")
                   end
         atoms.each { |atom| line.fail!("#{field} cannot hold #{atom}") unless allowed.include?(atom) }

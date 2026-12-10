@@ -49,6 +49,17 @@ class ErxFileGrammarTest < Minitest::Test
     assert_match(/dotdot_test/, output)
   end
 
+  # Seeded fault: a time's now no longer pins its seconds to 0, so {5, now} decodes,
+  # a time whose bytes the binary decoder refuses.
+  def test_a_now_with_seconds_fails_the_cases
+    source = File.binread(File.join(ROOT, Erx::Generated::OUTPUT, GENERATED))
+    seeded = source.sub("(E2 =/= now orelse E1 =:= 0)", 'true')
+    refute_equal source, seeded, 'the seed must remove the tuple check of now'
+    output, status = eunit(seeded)
+    refute status.success?, output
+    assert_match(/forms_test/, output)
+  end
+
   # Seeded faults: u64's check one bit short, which refuses 2^63 to 2^64 - 1, or one bit
   # long, which takes 2^64.
   def test_a_u64_check_of_the_wrong_width_fails_the_cases
@@ -100,7 +111,9 @@ class ErxFileGrammarTest < Minitest::Test
     {
       '  list names name max @file_names_max' => ['  list names name max @file_names_max ascending',
                                                     /list is ELEMENT max N/],
-      '    case open open names' => ['    case open open', /place is a union of cases ATOM INTEGER NAMES/],
+      '    case open open names link owner' => ['    case open open link owner', /place is a union of cases ATOM INTEGER NAMES/],
+      '    case cwd path link caller' => ['    case cwd path caller', /or of cases marked caller ending in link/],
+      '    case nofollow' => ['    case nofollow caller', /link is a union of the bare cases follow and nofollow, in both forms/],
       '  union lock_type' => ["  union lock_type\n    case set =a", /union case is ATOM \[KIND...\]/],
       'limit file_records u32 16' => ['limit file_slots u32 16', /undefined numeric reference @file_records/]
     }.each do |from, (to, message)|
@@ -108,6 +121,24 @@ class ErxFileGrammarTest < Minitest::Test
       error = assert_raises(Erx::Error) { validate(text.sub(from, to)) }
       assert_match(message, error.message, to)
     end
+  end
+
+  # A kind word @NAME names a top-level flags type, as @NAME in a bound names a limit:
+  # one that names a limit, or nothing, fails generation with its line.
+  def test_a_kind_word_names_only_a_flags_type
+    %w[@file_records @no_such_flags].each do |word|
+      text = File.binread(table_path(ROOT)).sub("    field flags @file_open_flags\n", "    field flags #{word}\n")
+      error = assert_raises(Erx::Error) { validate(text) }
+      assert_match(/file\.txt:\d+: .*#{word} names no top-level flags type/, error.message)
+    end
+  end
+
+  # Seeded fault: mkdir's name loses its owner mark, so the caller's form must hold it
+  # too and the caller's mkdir without it is refused: the form cases fail.
+  def test_a_member_whose_form_is_ignored_fails_the_cases
+    output, status = eunit(generated("    field name name owner\n    field mode mode\n" => "    field name name\n    field mode mode\n"))
+    refute status.success?, output
+    assert_match(/forms_test|every_operation_decodes_test/, output)
   end
 
   private

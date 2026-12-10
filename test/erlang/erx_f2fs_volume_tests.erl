@@ -2557,7 +2557,7 @@ a_grant_sets_modes_times_and_sizes_test() ->
         ok = recorded(Grant, {setattr, Key, #{mode => 8#600}}),
         ?assertMatch({ok, #{mode := 8#100600, size := 0}}, recorded(Grant, {getattr, Key})),
         {ok, 3, _} = recorded(Grant, {write, Open, 0, <<"abc">>}),
-        ok = recorded(Grant, {setattr, {open, Open, []}, #{size => 1}}),
+        ok = recorded(Grant, {setattr, {open, Open, [], follow}, #{size => 1}}),
         ?assertMatch({ok, #{mode := 8#100600, size := 1}}, recorded(Grant, {getattr, Key})),
         ?assertEqual({error, eperm}, recorded(Grant, {setattr, Key, #{uid => 1}}))
     after
@@ -4038,7 +4038,7 @@ started({ok, {Owner, _No, _Tree, _Rights} = Handle}) ->
 pid({Owner, _No}) -> Owner.
 
 %% Names under grant Grant's root, as a record's place.
-place({_Owner, No}, Names) -> {grant, No, Names}.
+place({_Owner, No}, Names) -> {grant, No, Names, follow}.
 
 %% Request, a record without its tag, sent to Grant's owner as a caller of its own
 %% domain sends one, tagged with a reference, and its reply.

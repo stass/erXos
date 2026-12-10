@@ -29,7 +29,7 @@ run([Seed]) ->
     io:format("fuzz: ~p rounds ok~n", [?ROUNDS]).
 
 record_round(Term) ->
-    case ?G:decode(Term) of
+    case ?G:decode(owner, Term) of
         {ok, Term} ->
             Changes = ?G:changes(Term),
             true = lists:all(fun(Mark) -> lists:member(Mark, [bytes, size, names, attrs]) end, Changes),
@@ -38,15 +38,15 @@ record_round(Term) ->
             %% writes/1 refuses it as writing and decode_reply/2 takes no reply but an error to
             %% it; neither raises.
             true = ?G:writes(Term),
-            {ok, {error, eio}} = ?G:decode_reply(Term, {error, eio}),
-            {error, eio} = ?G:decode_reply(Term, ok);
+            {ok, {error, eio}} = ?G:decode_reply(owner, Term, {error, eio}),
+            {error, eio} = ?G:decode_reply(owner, Term, ok);
         Other ->
             error({unexpected_decode, Term, Other})
     end.
 
 name_round(Name) ->
-    Record = {getattr, {work, 0, 0}, {grant, 1, [Name]}},
-    Decoded = element(1, ?G:decode(Record)) =:= ok,
+    Record = {getattr, {work, 0, 0}, {grant, 1, [Name], follow}},
+    Decoded = element(1, ?G:decode(owner, Record)) =:= ok,
     case Decoded =:= reference_name(Name) andalso Decoded =:= ?G:is_name(Name) of
         true -> ok;
         false -> error({disagrees_with_reference, Name, Decoded})
@@ -63,7 +63,7 @@ reference_name(_) ->
     false.
 
 reply_round(Record, Reply) ->
-    case ?G:decode_reply(Record, Reply) of
+    case ?G:decode_reply(owner, Record, Reply) of
         {ok, Reply} ->
             true = within_count(Record, Reply),
             case Reply of
@@ -115,10 +115,10 @@ random_field() ->
         2 -> random_name();
         3 -> random_bytes(pick([0, 1, 255, 256, 4095, 4096, 65536, 65537]));
         4 -> {pick([grant, open, root]), pick([0, 1, -1, 16#100000000]),
-              [random_name() || _ <- lists:seq(1, pick([0, 1, 16, 17]))]};
+              [random_name() || _ <- lists:seq(1, pick([0, 1, 16, 17]))], pick([follow, nofollow, other])};
         5 -> {pick([work, wait, other]), pick([0, 15, 16, -1]), pick([0, 16#ffffffff, 16#100000000])};
         6 -> pick([read, write, rdwr, none, rdlck, wrlck, unlck, either, create, true, false]);
-        7 -> [pick([create, excl, trunc, append, directory, nofollow, sync, bad]) || _ <- lists:seq(1, rand:uniform(9))];
+        7 -> [pick([create, excl, trunc, append, directory, sync, nofollow, bad]) || _ <- lists:seq(1, rand:uniform(9))];
         8 -> maps:from_list([{pick([mode, uid, gid, size, atime, mtime, colour]), random_field()}
                              || _ <- lists:seq(1, rand:uniform(3))]);
         9 -> {rand:uniform(100), pick([0, 999999999, -1])};

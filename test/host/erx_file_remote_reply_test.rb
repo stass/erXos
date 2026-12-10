@@ -24,7 +24,7 @@ class ErxFileRemoteReplyTest < Minitest::Test
 
   FAULTS = [
     Fault.new(name: "a reply's count taken without checking it against what was asked",
-              from: "    case erx_file_grammar:decode_reply(Record, Reply) of\n",
+              from: "    case erx_file_grammar:decode_reply(owner, Record, Reply) of\n",
               to: "    case {ok, Reply} of\n",
               caught_by: 'a_count_past_what_was_asked_is_eio_test')
   ].freeze

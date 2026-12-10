@@ -972,6 +972,20 @@ every member, with a zero standing for the absent ones, would give the
 record one shape at the price of a second representation of absence,
 a value its readers must know to ignore.
 
+A term's `Tag` is the tag its carrier held ("A record's bytes hold no tag", below):
+in the owner's form `{Pool, Entry, Generation}` from another domain or
+a reference from the owner's own, and in the caller's form always a
+reference, the one the core makes for the waiting slot of a record it
+hands its session's Erlang, so the term grammar refuses a caller's
+record that carries a pool's entry. A named value, `here` or `now`, is
+its name as an atom in a term and its number in bytes, as a union's
+case is an atom in a term and a number in bytes: a read at the
+description's offset is `{read, Tag, Open, here, Count}`. A named
+value stands for the whole tuple that holds it, so the tuple's other
+members are 0: a time set to the core's clock is `{0, now}`, and the
+term grammar refuses `{Sec, now}` with any other `Sec`, as the binary
+decoder refuses its bytes.
+
 An `open` whose place is a path answers one qid, the opened node's,
 since its path may cross links and owners; an `open` on a place
 answers the place's list ([The file record](#the-file-record)).
@@ -1011,7 +1025,7 @@ bridge writes `nofollow`, as a 9P2000.L walk never follows a link.
 
 | Record | Fields, in order | Reply fields, in order | What the core does |
 | --- | --- | --- | --- |
-| `seek` | `open`; `offset`, an `i64`; `whence`, a union of `set`, `cur` and `end` | `offset`, of the kind `offset` | moves the description's offset as `lseek` does, asking the owner for the file's size with a `getattr` only for `end` |
+| `seek` | `open`; `offset`, an `i64`; `whence`, a union of `bof`, `cur` and `eof`, the names Erlang's `file:position/2` gives `SEEK_SET`, `SEEK_CUR` and `SEEK_END`, since `end` is a word Erlang reserves | `offset`, of the kind `offset` | moves the description's offset as `lseek` does, asking the owner for the file's size with a `getattr` only for `eof` |
 | `chdir` | `place` | `path`, a text of at most `prog_path_max` bytes | resolves the place to a directory, makes it the caller's working directory and answers its text, which `getcwd` reads |
 | `access` | `place`; `mode`, of the kind `@file_access_mode`, the flags `read`, `write` and `exec`, none asking whether the file exists | none | answers from the rights of the entry the place lay on and the file's attributes, as `faccessat` does |
 | `getfl` | `open` | `access`; `flags`, of the kind `@file_status_flags`, the flags `append` and `nonblock` | answers the description's access mode and status flags, for `fcntl`'s `F_GETFL` |

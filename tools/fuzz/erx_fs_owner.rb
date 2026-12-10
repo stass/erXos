@@ -45,7 +45,7 @@ module ErxFsOwnerFuzz
                             from: '#{Key := _} ->', to: '#{Key := _} when false ->',
                             verdict: '{record_on_a_held_tag_answered,'),
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-reply-unchecked', fault: "a tree's answer taken unchecked",
-                            from: 'erx_file_grammar:decode_reply(Record, Reply)', to: '{ok, Reply}',
+                            from: 'erx_file_grammar:decode_reply(owner, Record, Reply)', to: '{ok, Reply}',
                             verdict: '{reply_outside_its_shapes,'),
     Erx::FuzzSeed::Seed.new(name: 'fs-owner-open-domain', fault: "an open looked up in another domain's opens",
                             from: 'open_of(N, D)', to: 'open_of(N, domain(1, Owner))',

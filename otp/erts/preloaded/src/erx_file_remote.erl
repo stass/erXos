@@ -28,7 +28,7 @@
 %% reference the caller makes, and its reply comes back bare; a record to an owner of
 %% another domain goes through the domain's sender, erx_file_sender, which tags it with
 %% an entry of its pools and answers ?ERX_FILE_MSG_ANSWER (Crossings). Each reply is held
-%% to its record by the generated grammar, erx_file_grammar:decode_reply/2, on this
+%% to its record by the generated grammar, erx_file_grammar:decode_reply/3, on this
 %% side: here for the own domain's, which its owner checked too, and by the sender for
 %% another's. A reply of any other shape answers
 %% eio and raises nothing in the caller, which may be the code server. An owner's end
@@ -136,9 +136,6 @@
 -define(UNIT, ?ERX_PROG_DATA_SLOT_BYTES).
 %% What read_file asks for at a time of a file whose size is 0, as stock's NIF does.
 -define(END_PIECE, 16384).
-%% A directory entry's d_type for a directory and a link (FreeBSD's sys/dirent.h).
--define(DT_DIR, 4).
--define(DT_LNK, 10).
 
 %% Reading -----------------------------------------------------------------
 
@@ -159,19 +156,19 @@ read_file_info(Grant, {target, Names}, Follow) ->
 %% Building, binding and mounting). It writes nothing, so a grant of any rights may ask it.
 -spec statfs(grant(), where()) -> {ok, #{atom() => non_neg_integer()}} | {error, posix()} | resume().
 statfs(Grant, {target, Names}) ->
-    at(Grant, [Names], fun([Place]) -> one(Grant, {statfs, ?TAG, Place}) end).
+    at(Grant, [{Names, follow}], fun([Place]) -> one(Grant, {statfs, ?TAG, Place}) end).
 
 %% A link's text. A path written with a trailing "/" reaches a directory, which is not a
 %% link, and the owner answers einval, as readlink answers for any file not a link.
 -spec read_link(grant(), where()) -> {ok, binary()} | {error, posix()} | resume().
 read_link(Grant, {target, Names}) ->
-    at(Grant, [Names], fun([Place]) -> one(Grant, {readlink, ?TAG, Place}) end).
+    at(Grant, [{Names, nofollow}], fun([Place]) -> one(Grant, {readlink, ?TAG, Place}) end).
 
 %% The names of a directory's entries, "." and ".." left out, as raw names: the
 %% directory opened to read, a page at a time, and closed.
 -spec list_dir(grant(), where()) -> {ok, [binary()]} | {error, posix()} | resume().
 list_dir(Grant, {target, Names}) ->
-    at(Grant, [Names],
+    at(Grant, [{Names, follow}],
        fun([Place]) ->
                case one(Grant, {open, ?TAG, Place, read, [directory], 0}) of
                    {ok, N, _} ->
@@ -185,23 +182,13 @@ list_dir(Grant, {target, Names}) ->
 
 %% A native program's page of an open directory (design-programs.md, Listing a directory):
 %% one readdir of its open from Offset, of at most Count bytes, the entries as the owner
-%% gave them, each {Qid, Offset, Type, Name} with a qid made of its type and inode, which
+%% gave them, each {Qid, Offset, Type, Name} with the qid the tree answered, which
 %% its caller reads as untrusted. The open's own offset is its caller's to move.
 -spec readdir(#file_descriptor{}, non_neg_integer(), pos_integer()) ->
           {ok, [{{byte(), non_neg_integer(), non_neg_integer()}, non_neg_integer(), byte(), binary()}]}
           | {error, posix()}.
 readdir(Fd, Offset, Count) ->
-    on_open(Fd, fun(#{grant := Grant, open := N}) ->
-                        case one(Grant, {readdir, ?TAG, N, Offset, min(Count, ?UNIT)}) of
-                            {ok, Entries} -> {ok, [{{qid_type(Type), 0, Ino}, Next, Type, Name}
-                                                   || {Ino, Next, Type, Name} <- Entries]};
-                            Error -> Error
-                        end
-                end).
-
-qid_type(?DT_DIR) -> ?ERX_P9_QTDIR;
-qid_type(?DT_LNK) -> ?ERX_P9_QTSYMLINK;
-qid_type(_) -> 0.
+    on_open(Fd, fun(#{grant := Grant, open := N}) -> one(Grant, {readdir, ?TAG, N, Offset, min(Count, ?UNIT)}) end).
 
 %% A page at a time, each of a unit and from the offset the last entry of the one before
 %% gave, until an empty page (design-files.md, Open files and offsets).
@@ -235,7 +222,7 @@ write_file_info(Grant, {target, Names}, Info) ->
             on_ok(ok_of(attr(Grant, Names, follow)), {error, erofs});
         {true, {ok, Steps}} ->
             case attr(Grant, Names, follow) of
-                {ok, _} -> at(Grant, [Names], fun([Place]) -> set_each(Grant, Place, Steps) end);
+                {ok, _} -> at(Grant, [{Names, follow}], fun([Place]) -> set_each(Grant, Place, Steps) end);
                 Other -> Other
             end
     end.
@@ -252,7 +239,7 @@ set_attr(Grant, {target, Names}, Link, Change) ->
         {{ok, #{mode := Mode}}, {size, _}, _} when Mode band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFDIR ->
             {error, eisdir};
         {{ok, _}, _, false} -> {error, erofs};
-        {{ok, _}, _, true} -> at(Grant, [Names], fun([Place]) -> set_on(Grant, Place, Change) end);
+        {{ok, _}, _, true} -> at(Grant, [{Names, Link}], fun([Place]) -> set_on(Grant, Place, Change) end);
         {Other, _, _} -> Other
     end.
 
@@ -358,7 +345,7 @@ make_symlink(Grant, Where, EncodedTarget) ->
 made(Grant, {parent, Dir, Name}, Make) ->
     case writable(Grant) of
         %% The made node's qid is the bridge's; a caller here needs only ok.
-        true -> ok_of(at(Grant, [Dir], fun([Place]) -> one(Grant, Make(Place, Name)) end));
+        true -> ok_of(at(Grant, [{Dir, follow}], fun([Place]) -> one(Grant, Make(Place, Name)) end));
         false -> exists(looked_up(Grant, Dir, Name, nofollow))
     end.
 
@@ -377,16 +364,16 @@ exists(Other) -> Other.
 %% and prim_file turns the answers by the error steps.
 -spec delete(grant(), where()) -> ok | {error, posix()} | resume().
 delete(Grant, {parent, Dir, Name}) ->
-    if_writable(Grant, [Dir], fun([Place]) -> {unlink, ?TAG, Place, Name, false} end).
+    if_writable(Grant, [{Dir, follow}], fun([Place]) -> {unlink, ?TAG, Place, Name, false} end).
 
 -spec del_dir(grant(), where()) -> ok | {error, posix()} | resume().
 del_dir(Grant, {parent, Dir, Name}) ->
-    if_writable(Grant, [Dir], fun([Place]) -> {unlink, ?TAG, Place, Name, true} end).
+    if_writable(Grant, [{Dir, follow}], fun([Place]) -> {unlink, ?TAG, Place, Name, true} end).
 
 %% A rename between two parents on this grant.
 -spec rename(grant(), where(), where()) -> ok | {error, posix()} | resume().
 rename(Grant, {parent, FromDir, FromName}, {parent, ToDir, ToName}) ->
-    if_writable(Grant, [FromDir, ToDir],
+    if_writable(Grant, [{FromDir, follow}, {ToDir, follow}],
                 fun([From, To]) -> {rename, ?TAG, From, FromName, To, ToName} end).
 
 %% A hard link to the file the existing path reaches, its last link followed: a link
@@ -397,7 +384,7 @@ rename(Grant, {parent, FromDir, FromName}, {parent, ToDir, ToName}) ->
 make_link(Grant, {target, Names}, {parent, Dir, Name}) ->
     case {attr(Grant, Names, follow), writable(Grant)} of
         {{ok, _}, true} ->
-            at(Grant, [Names, Dir], fun([Place, To]) -> one(Grant, {link, ?TAG, Place, To, Name}) end);
+            at(Grant, [{Names, nofollow}, {Dir, follow}], fun([Place, To]) -> one(Grant, {link, ?TAG, Place, To, Name}) end);
         {{ok, _}, false} ->
             case exists(looked_up(Grant, Dir, Name, nofollow)) of
                 {resume, 1, Reply} -> {resume, 2, Reply};
@@ -419,7 +406,7 @@ if_writable(Grant, Paths, _) ->
 
 walked_dirs(_, [], _) ->
     ok;
-walked_dirs(Grant, [Dir | Dirs], Which) ->
+walked_dirs(Grant, [{Dir, _} | Dirs], Which) ->
     case attr(Grant, Dir, directory) of
         {ok, _} -> walked_dirs(Grant, Dirs, Which + 1);
         {resume, 1, Reply} -> {resume, Which, Reply};
@@ -436,13 +423,11 @@ ok_of({ok, _}) -> ok;
 ok_of(Answer) -> Answer.
 
 %% The attributes of the file at Names, its last name as Mode asks: as it is (nofollow),
-%% not a link, which is the resolver's to follow (follow), or a directory (directory),
-%% enotdir otherwise.
+%% not a link, which the owner stops at for the resolver to follow (follow), or a
+%% directory (directory), enotdir otherwise.
 attr(Grant, Names, Mode) ->
-    case at(Grant, [Names], fun([Place]) -> one(Grant, {getattr, ?TAG, Place}) end) of
-        {ok, #{mode := Type}} when Mode =/= nofollow, Type band ?ERX_P9_S_IFMT =:= ?ERX_P9_S_IFLNK,
-                                   Names =/= [] ->
-            {resume, 1, {directories(length(Names) - 1) ++ [link], ok}};
+    Link = case Mode of nofollow -> nofollow; _ -> follow end,
+    case at(Grant, [{Names, Link}], fun([Place]) -> one(Grant, {getattr, ?TAG, Place}) end) of
         {ok, #{mode := Type}} when Mode =:= directory, Type band ?ERX_P9_S_IFMT =/= ?ERX_P9_S_IFDIR ->
             {error, enotdir};
         Answer ->
@@ -551,8 +536,7 @@ record_access(read_write) -> rdwr.
 
 record_flags(Flags) ->
     [Flag || {Flag, Bit} <- [{excl, ?ERX_P9_O_EXCL}, {trunc, ?ERX_P9_O_TRUNC}, {append, ?ERX_P9_O_APPEND},
-                             {directory, ?ERX_P9_O_DIRECTORY}, {nofollow, ?ERX_P9_O_NOFOLLOW},
-                             {sync, ?ERX_P9_O_SYNC}],
+                             {directory, ?ERX_P9_O_DIRECTORY}, {sync, ?ERX_P9_O_SYNC}],
              Flags band Bit =/= 0].
 
 %% An open that may create Name in Dir. A link at Name is followed unless the open is
@@ -591,7 +575,7 @@ opened(Grant, Names, #{access := Access, flags := Flags, mode := Mode} = Open) -
                  #{create := true} -> [create];
                  #{} -> []
              end,
-    Answer = at(Grant, [Names],
+    Answer = at(Grant, [{Names, last_mode(unfollowing(Flags) =/= follow)}],
                 fun([Place]) ->
                         described(one(Grant, {open, ?TAG, Place, record_access(Access),
                                               Create ++ record_flags(Flags), file_mode(Mode)}),
@@ -764,7 +748,7 @@ reads(_, Offset, Size, _, Parts) when Size =:= 0; Offset > ?ERX_OFF_MAX ->
     {ok, joined(Parts, [])};
 reads(#{unit := Unit} = File, Offset, Size, unknown, Parts) when Size > Unit ->
     #{grant := Grant, open := OpenNo} = File,
-    [Attr, Reply] = records(Grant, [{getattr, ?TAG, {open, OpenNo, []}}, {read, ?TAG, OpenNo, Offset, Unit}]),
+    [Attr, Reply] = records(Grant, [{getattr, ?TAG, {open, OpenNo, [], follow}}, {read, ?TAG, OpenNo, Offset, Unit}]),
     End = case Attr of
               {ok, #{size := FileSize}} when is_integer(FileSize) -> FileSize;
               _ -> 0
@@ -1062,7 +1046,7 @@ checked_offset(Offset) when Offset =< ?ERX_OFF_MAX -> {ok, Offset};
 checked_offset(_) -> {error, eio}.
 
 size_of(#{grant := Grant, open := OpenNo}) ->
-    case [one(Grant, {getattr, ?TAG, {open, OpenNo, []}})] of
+    case [one(Grant, {getattr, ?TAG, {open, OpenNo, [], follow}})] of
         [{ok, #{size := Size}}] -> checked_offset(Size);
         [{error, _} = Error] -> Error
     end.
@@ -1196,7 +1180,7 @@ read_handle_info(Fd, Options) ->
     end.
 
 handle_info(Grant, OpenNo, Type) ->
-    case [one(Grant, {getattr, ?TAG, {open, OpenNo, []}})] of
+    case [one(Grant, {getattr, ?TAG, {open, OpenNo, [], follow}})] of
         [{ok, Attr}] -> {ok, times(file_info(Grant, Attr), Type)};
         [Error] -> Error
     end.
@@ -1282,7 +1266,7 @@ identity({Owner, No, _} = Grant, {target, Names}) ->
 walk(_Grant, []) ->
     {[], ok};
 walk(Grant, Names) ->
-    case at(Grant, [Names], fun([Place]) -> {walk_reply, one(Grant, {getattr, ?TAG, Place})} end) of
+    case at(Grant, [{Names, nofollow}], fun([Place]) -> {walk_reply, one(Grant, {getattr, ?TAG, Place})} end) of
         {ok, #{mode := Mode}} -> {directories(length(Names) - 1) ++ [kind(Mode)], ok};
         {resume, 1, Reply} -> Reply;
         {missing, Passed} -> {directories(Passed), {error, enoent}};
@@ -1359,30 +1343,23 @@ at(Grant, Paths, Act) ->
 
 reached(_, [], _, Reached) ->
     {ok, lists:reverse(Reached, [])};
-reached({_, No, _} = Grant, [Names | Paths], Which, Reached) ->
-    case reach(Grant, {grant, No}, Names, 0, []) of
+reached({_, No, _} = Grant, [{Names, Link} | Paths], Which, Reached) ->
+    case reach(Grant, {grant, No}, Names, Link, 0, []) of
         {ok, Place, Skipped, Opens} ->
             reached(Grant, Paths, Which + 1, [{Place, Skipped, Opens} | Reached]);
         {stopped, Answer, Opens} ->
             {stopped, which(Answer, Which), Opens ++ [N || {_, _, Made} <- Reached, N <- Made]}
     end.
 
-reach(_, {Kind, Id}, Names, Skipped, Opens) when length(Names) =< ?ERX_FILE_NAMES_MAX ->
-    {ok, {Kind, Id, Names}, Skipped, Opens};
-reach(Grant, {Kind, Id}, Names, Skipped, Opens) ->
+%% A path's last place ends at its last name and follows a link there as Link says; a
+%% chunk's ends short of it, and the path goes on through a link there, so it follows:
+%% the owner stops at the link for the resolver to read.
+reach(_, {Kind, Id}, Names, Link, Skipped, Opens) when length(Names) =< ?ERX_FILE_NAMES_MAX ->
+    {ok, {Kind, Id, Names, Link}, Skipped, Opens};
+reach(Grant, {Kind, Id}, Names, Link, Skipped, Opens) ->
     {Chunk, Rest} = split_at(?ERX_FILE_NAMES_MAX, Names),
-    case one(Grant, {open, ?TAG, {Kind, Id, Chunk}, none, [], 0}) of
-        {ok, N, Qids} ->
-            case qid_kind(last(Qids)) of
-                %% An open with no access opens a last link itself; the path goes on
-                %% through it, so the resolver reads it, as a walk stopped there.
-                link ->
-                    closed(Grant, [N]),
-                    Stopped = {walked, place, ?ERX_FILE_NAMES_MAX - 1, link, Qids},
-                    {stopped, resumed(Stopped, [Skipped]), Opens};
-                _ ->
-                    reach(Grant, {open, N}, Rest, Skipped + ?ERX_FILE_NAMES_MAX, [N | Opens])
-            end;
+    case one(Grant, {open, ?TAG, {Kind, Id, Chunk, follow}, none, [], 0}) of
+        {ok, N, _Qids} -> reach(Grant, {open, N}, Rest, Link, Skipped + ?ERX_FILE_NAMES_MAX, [N | Opens]);
         Answer -> {stopped, resumed(Answer, [Skipped]), Opens}
     end.
 
@@ -1402,7 +1379,7 @@ closed(Grant, Opens) -> _ = records(Grant, [{close, ?TAG, N} || N <- Opens]), ok
 %% ended), a link on the way or at the last name eloop, a directory eisdir.
 -spec open_image(grant(), [binary()]) -> {ok, non_neg_integer()} | {error, posix()}.
 open_image(Grant, Names) ->
-    Answer = at(Grant, [Names],
+    Answer = at(Grant, [{Names, follow}],
                 fun([Place]) ->
                         image_opened(Grant, one(Grant, {open, ?TAG, Place, read, [], 0}))
                 end),
@@ -1425,7 +1402,7 @@ image(Grant, N, Asks) ->
 answers([], []) -> [];
 answers([Ask | Asks], [Answer | Answers]) -> [image_answer(Ask, Answer) | answers(Asks, Answers)].
 
-image_record(N, size) -> {getattr, ?TAG, {open, N, []}};
+image_record(N, size) -> {getattr, ?TAG, {open, N, [], follow}};
 image_record(N, {read, Offset, Count}) -> {read, ?TAG, N, Offset, Count}.
 
 image_answer(size, {ok, #{size := Size}}) -> {ok, Size};
@@ -1557,7 +1534,7 @@ cancel({sender, Sender, Ref}) ->
 -spec checked(tuple(), term()) -> term().
 checked(Record, Reply) ->
     %% erx-seed: file-remote-reply-held
-    case erx_file_grammar:decode_reply(Record, Reply) of
+    case erx_file_grammar:decode_reply(owner, Record, Reply) of
         {ok, Valid} -> Valid;
         {error, eio} -> {error, eio}
     end.

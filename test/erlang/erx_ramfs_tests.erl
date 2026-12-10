@@ -47,8 +47,8 @@ stop({Owner, _}) ->
 pid({Owner, _}) -> Owner.
 
 %% A place under the grant's root, or under an open.
-at({_, No}, Names) -> {grant, No, Names}.
-in(Open, Names) -> {open, Open, Names}.
+at({_, No}, Names) -> {grant, No, Names, follow}.
+in(Open, Names) -> {open, Open, Names, follow}.
 
 %% Sends Request, a record without its tag, bare and tagged with a reference, as a
 %% caller of the owner's own domain sends one: the tag.

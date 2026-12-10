@@ -74,7 +74,7 @@ sequence() ->
 %% the number domain 1 was given. Every reply is taken, so the read's is checked.
 another_domains_open() ->
     with_owner(fun(S0) ->
-                       S1 = sent(S0#{take := all}, 1, domain_pid(1), {open, {work, 0, 0}, {grant, 21, [<<"top">>]}, read, [], 8#644},
+                       S1 = sent(S0#{take := all}, 1, domain_pid(1), {open, {work, 0, 0}, {grant, 21, [<<"top">>], follow}, read, [], 8#644},
                                  fun(Term, O) -> erx_fs_owner:record(1, domain_pid(1), Term, O) end),
                        N = case maps:keys(maps:get(1, maps:get(opened, S1))) of
                                [Opened] -> Opened;
@@ -346,9 +346,9 @@ reached(What, #{reached := Reached} = S) ->
     S#{reached := maps:update_with(What, fun(N) -> N + 1 end, Reached)}.
 
 check_shape(Term, Reply) ->
-    case erx_file_grammar:decode(Term) of
+    case erx_file_grammar:decode(owner, Term) of
         {ok, Record} ->
-            case erx_file_grammar:decode_reply(Record, Reply) of
+            case erx_file_grammar:decode_reply(owner, Record, Reply) of
                 {ok, _} -> ok;
                 _ -> is_error(Reply) orelse fail(reply_outside_its_shapes, {Term, Reply})
             end;
@@ -366,8 +366,8 @@ foreign(Domain, Term, #{grants := Grants, opened := Opened, asked := Asked}) ->
     Others = [N || D := Ns <- Opened, D =/= Domain, N := _ <- Ns],
     Grant = fun(No) -> maps:get(No, Grants, none) =/= Domain end,
     Open = fun(N) -> is_integer(N) andalso N >= Bound andalso lists:member(N, Others) end,
-    lists:any(fun({grant, No, _}) -> Grant(No);
-                 ({open, N, _}) -> Open(N);
+    lists:any(fun({grant, No, _, _}) -> Grant(No);
+                 ({open, N, _, _}) -> Open(N);
                  (_) -> false
               end, fields(Term))
         orelse lists:any(Open, opens_of(Term)).
@@ -450,10 +450,13 @@ record(#{opens := Opens} = S, Domain) ->
 place(#{opens := Opens, grants := Grants}, Domain) ->
     Own = [No || No := D <- Grants, D =:= Domain],
     case rand:uniform(4) of
-        1 -> {open, pick(maps:get(Domain, Opens)), names()};
-        2 -> {grant, pick([11, 12, 21, 22, 99 | maps:keys(Grants)]), names()};
-        _ -> {grant, pick([99 | Own] ++ Own ++ Own), names()}
+        1 -> {open, pick(maps:get(Domain, Opens)), names(), link()};
+        2 -> {grant, pick([11, 12, 21, 22, 99 | maps:keys(Grants)]), names(), link()};
+        _ -> {grant, pick([99 | Own] ++ Own ++ Own), names(), link()}
     end.
+
+link() ->
+    pick([follow, nofollow]).
 
 names() ->
     case rand:uniform(5) of
@@ -464,7 +467,7 @@ names() ->
     end.
 
 flags() ->
-    [F || F <- [create, excl, trunc, append, directory, nofollow], rand:uniform(4) =:= 1].
+    [F || F <- [create, excl, trunc, append, directory], rand:uniform(4) =:= 1].
 
 name() -> pick(?NAMES).
 

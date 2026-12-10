@@ -82,14 +82,15 @@ record_loop(Left, Seen) ->
 place(Names) ->
     Skipped = (length(Names) - 1) div ?ERX_FILE_NAMES_MAX * ?ERX_FILE_NAMES_MAX,
     {_, Chunk} = lists:split(Skipped, Names),
-    {Skipped, case Skipped of 0 -> {grant, 41, Chunk}; _ -> {open, 3, Chunk} end}.
+    Link = pick([follow, nofollow]),
+    {Skipped, case Skipped of 0 -> {grant, 41, Chunk, Link}; _ -> {open, 3, Chunk, Link} end}.
 
 %% A record, a reply to it and what the client must answer for it: the reply itself
 %% when it is the record's or an error of abi/errno.txt, a link met at a name of the
 %% place as erx_path's resumption, every name before it a directory, and eio for any
 %% other reply: a count or a page past what was asked, a walk stopped at no name of the
 %% place, a field the record has not, a wrong shape.
-record_reply({_, _, Chunk} = Place, Skipped) ->
+record_reply({_, _, Chunk, _} = Place, Skipped) ->
     case rand:uniform(4) of
         1 ->
             Attr = attr(),
@@ -145,7 +146,7 @@ error_reply(Record) ->
 %% A getattr's attributes, every field the owner gives.
 attr() ->
     Time = {rand:uniform(1 bsl 32) - 1, rand:uniform(1000000000) - 1},
-    #{valid => 16#7ff, mode => 8#100644, uid => 0, gid => 0, nlink => 1, rdev => 0,
+    #{valid => [mode, nlink, uid, gid, rdev, atime, mtime, ctime, ino, size, blocks], mode => 8#100644, uid => 0, gid => 0, nlink => 1, rdev => 0,
       qid => {0, 0, rand:uniform(1 bsl 20)}, size => rand:uniform(1 bsl 20) - 1, blksize => 4096,
       blocks => 1, atime => Time, mtime => Time, ctime => Time, btime => Time, gen => 0, data_version => 0}.
 

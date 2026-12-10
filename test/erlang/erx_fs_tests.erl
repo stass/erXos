@@ -44,7 +44,7 @@ pid({Owner, _}) -> Owner.
 stop(Grant) ->
     exit(pid(Grant), kill).
 
-at({_, No}, Names) -> {grant, No, Names}.
+at({_, No}, Names) -> {grant, No, Names, follow}.
 
 %% Sends Request, a record without its tag, bare and tagged with a reference, as a
 %% caller of the owner's own domain sends one: the tag.
@@ -150,7 +150,7 @@ asked(Owner, D, Entry, Request) ->
     replied(Owner, ask(Owner, D, Entry, Request), 2000).
 
 %% A mkdir under grant No's root: what it answers shows whose grant it reached.
-mkdir(No, Name) -> {mkdir, {grant, No, []}, Name, 8#755, false}.
+mkdir(No, Name) -> {mkdir, {grant, No, [], follow}, Name, 8#755, false}.
 
 %% One domain's two grants on one tree keep their own rights, each record reaching the
 %% grant its number names; a grant taken back answers eacces to its old number and, made
@@ -209,7 +209,7 @@ a_stopped_reader_stops_no_owner_test() ->
     Owner = bare_owner(),
     Stopped = domain_grant(Owner, ?CLIENT, rw),
     Reading = domain_grant(Owner, ?THIRD, rw),
-    Getattr = fun(No) -> {getattr, {grant, No, []}} end,
+    Getattr = fun(No) -> {getattr, {grant, No, [], follow}} end,
     trace_replies(Owner),
     ok = erx_dist:refuse(?CLIENT, true),
     try
@@ -249,7 +249,7 @@ a_refused_queue_ends_with_its_domain_test() ->
     {ok, {Owner, No, ?TREE, rw}} = erx_fs:grant(Owner, rw, #{client => ?CLIENT, ends_with => Holder}),
     ok = erx_dist:refuse(?CLIENT, true),
     try
-        _ = [ask(Owner, ?CLIENT, Entry, {getattr, {grant, No, []}}) || Entry <- lists:seq(0, 2)],
+        _ = [ask(Owner, ?CLIENT, Entry, {getattr, {grant, No, [], follow}}) || Entry <- lists:seq(0, 2)],
         ?assertMatch(#{rows := 1, records := 3}, erx_fs:info(Owner)),
         Holder ! go,
         ok = rows_left(Owner, 0, 2000),
@@ -312,9 +312,9 @@ a_crashing_callback_fails_only_its_record_test() ->
     {_, O1} = core_grant(2, O0),
     true = ets:delete(Tab),
     {T1, T2} = {make_ref(), make_ref()},
-    {E1, O2} = erx_fs_owner:local_record(self(), {getattr, T1, {grant, 1, [<<"top">>]}}, O1),
+    {E1, O2} = erx_fs_owner:local_record(self(), {getattr, T1, {grant, 1, [<<"top">>], follow}}, O1),
     ?assertEqual([{error, eio}], replies(E1, T1)),
-    {E2, O3} = erx_fs_owner:local_record(self(), {getattr, T2, {grant, 2, [<<"top">>]}}, O2),
+    {E2, O3} = erx_fs_owner:local_record(self(), {getattr, T2, {grant, 2, [<<"top">>], follow}}, O2),
     ?assertMatch([{ok, #{}}], replies(E2, T2)),
     ?assertMatch(#{crashed := 1}, erx_fs_owner:info(O3)).
 
@@ -417,13 +417,13 @@ a_full_grant_of_one_client_lives_under_its_bound_test() ->
                  process_info(Owner, max_heap_size)),
     ?assertEqual({error, lone}, erx_fs:grant(Owner, rw, #{client => ?THIRD, ends_with => none})),
     trace_replies(Owner),
-    Open = fun(N) -> asked(Owner, ?CLIENT, N rem ?ERX_FILE_RECORDS, {open, {grant, No, [<<"f">>]}, read, [], 0}) end,
+    Open = fun(N) -> asked(Owner, ?CLIENT, N rem ?ERX_FILE_RECORDS, {open, {grant, No, [<<"f">>], follow}, read, [], 0}) end,
     Opens = [Open(N) || N <- lists:seq(1, erx_fs_owner:opens_max())],
     ?assertEqual([], [Answer || Answer <- Opens, element(1, Answer) =/= ok]),
     ?assertEqual({error, emfile}, Open(0)),
     ok = erx_dist:refuse(?CLIENT, true),
     try
-        _ = [ask(Owner, ?CLIENT, Entry, {getattr, {grant, No, []}}) || Entry <- lists:seq(0, ?ERX_FILE_RECORDS - 1)],
+        _ = [ask(Owner, ?CLIENT, Entry, {getattr, {grant, No, [], follow}}) || Entry <- lists:seq(0, ?ERX_FILE_RECORDS - 1)],
         ?assertMatch(#{records := ?ERX_FILE_RECORDS}, erx_fs:info(Owner)),
         [true = erlang:garbage_collect(Owner) || _ <- lists:seq(1, 4)],
         ?assert(is_process_alive(Owner))
@@ -445,14 +445,14 @@ an_owner_of_one_client_past_its_bound_ends_alone_test() ->
     {Other, OtherNo} = lone_grant(erx_ramfs, Block, ?THIRD),
     Watch = monitor(process, Past),
     [trace_replies(Owner) || Owner <- [Past, Other]],
-    {ok, Big, _} = asked(Past, ?CLIENT, 0, {open, {grant, No, [<<"big">>]}, rdwr, [create], 8#644}),
+    {ok, Big, _} = asked(Past, ?CLIENT, 0, {open, {grant, No, [<<"big">>], follow}, rdwr, [create], 8#644}),
     Data = binary:copy(<<7>>, Block),
     Blocks = lists:seq(0, Bytes div Block),
     Write = fun(N) -> replied(Past, ask(Past, ?CLIENT, N rem ?ERX_FILE_RECORDS, {write, Big, N * Block, Data}), 500) end,
     Written = lists:takewhile(fun(N) -> Write(N) =/= none end, Blocks),
     ?assert(length(Written) < length(Blocks)),
     ?assertEqual(killed, receive {'DOWN', Watch, process, Past, Reason} -> Reason after 2000 -> none end),
-    ?assertMatch({ok, _}, asked(Other, ?THIRD, 0, {getattr, {grant, OtherNo, []}})),
+    ?assertMatch({ok, _}, asked(Other, ?THIRD, 0, {getattr, {grant, OtherNo, [], follow}})),
     exit(Other, kill).
 
 %% The pending root (docs/design-startup.md, "The pending root") -----------
@@ -626,12 +626,12 @@ write_answers_where_it_wrote_test() ->
 truncate_through_a_read_only_open_is_refused_test() ->
     {Tab, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree, shell())),
     {T1, T2, T3} = {make_ref(), make_ref(), make_ref()},
-    {E1, O1} = erx_fs_owner:local_record(self(), {open, T1, {grant, 1, [<<"top">>]}, read, [], 0}, O0),
+    {E1, O1} = erx_fs_owner:local_record(self(), {open, T1, {grant, 1, [<<"top">>], follow}, read, [], 0}, O0),
     [{ok, Open, _}] = replies(E1, T1),
-    {E2, O2} = erx_fs_owner:local_record(self(), {setattr, T2, {open, Open, []}, #{size => 0}}, O1),
+    {E2, O2} = erx_fs_owner:local_record(self(), {setattr, T2, {open, Open, [], follow}, #{size => 0}}, O1),
     ?assertEqual([{error, einval}], replies(E2, T2)),
     ?assertEqual(0, erx_fs_owner_test_tree:calls({Tab, none}, setattr)),
-    {E3, _} = erx_fs_owner:local_record(self(), {setattr, T3, {grant, 1, [<<"top">>]}, #{size => 0}}, O2),
+    {E3, _} = erx_fs_owner:local_record(self(), {setattr, T3, {grant, 1, [<<"top">>], follow}, #{size => 0}}, O2),
     ?assertEqual([ok], replies(E3, T3)).
 
 %% A listing fills its count with as many entries as fit as they are packed, and a count
@@ -726,7 +726,7 @@ a_keepers_end_answers_its_reads_eio_test() ->
 a_keepers_answer_is_held_to_its_shapes_test() ->
     {_, O0} = core_grant(1, erx_fs_owner:new(erx_fs_owner_test_tree, shell())),
     {T1, T2} = {make_ref(), make_ref()},
-    {E1, O1} = erx_fs_owner:local_record(self(), {open, T1, {grant, 1, [<<"p">>]}, read, [], 0}, O0),
+    {E1, O1} = erx_fs_owner:local_record(self(), {open, T1, {grant, 1, [<<"p">>], follow}, read, [], 0}, O0),
     [{ok, Open, _}] = replies(E1, T1),
     {E2, O2} = erx_fs_owner:local_record(self(), {read, T2, Open, 0, 16}, O1),
     [{wait, own, T2, _, _}] = [E || {wait, _, _, _, _} = E <- E2],

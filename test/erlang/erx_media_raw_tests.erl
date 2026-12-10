@@ -222,7 +222,7 @@ grant(Module, Tree) ->
 pid({Owner, _No}) -> Owner.
 
 %% Where Names lead from the grant's root, as a record's place field names it.
-place({_Owner, No}, Names) -> {grant, No, Names}.
+place({_Owner, No}, Names) -> {grant, No, Names, follow}.
 
 %% Record's reply, sent as a caller of the owner's own domain sends it.
 call(Grant, Record) ->

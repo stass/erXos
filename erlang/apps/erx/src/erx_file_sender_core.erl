@@ -46,7 +46,7 @@ counted.
 Effects, in order; a step answers its callers before it sends anything:
 * `{send, Owner, Record}`: the tagged record, or a `cancel`, to its owner.
 * `{reply, Caller, Ref, Reply}`: the reply to the record the caller sent
-  under `Ref`, held to its record by erx_file_grammar:decode_reply/2.
+  under `Ref`, held to its record by erx_file_grammar:decode_reply/3.
 * `{monitor, Role, Pid}` and `{demonitor, Role, Pid}`: begin or end the
   one monitor of Pid as a caller or as an owner, the Role. A process's
   end in a role, reported by down/3, ends that monitor, so no demonitor
@@ -165,7 +165,7 @@ reply(Domain, Tag, Reply, #core{peers = Peers, dropped = Dropped} = Core) ->
     case in_flight(Tag, Peers, Domain) of
         {ok, Pool, Entry} ->
             {#entry{record = Record} = E, Core1} = free(Domain, Pool, Entry, Core),
-            finish(take_reply(Domain, E, erx_file_grammar:decode_reply(Record, Reply), Core1));
+            finish(take_reply(Domain, E, erx_file_grammar:decode_reply(owner, Record, Reply), Core1));
         none ->
             finish(Core#core{dropped = Dropped + 1})
     end.

@@ -26,7 +26,7 @@ module ErxFileRemoteFuzz
     Erx::FuzzSeed::Seed.new(name: 'file-remote-passed-link', fault: 'a followed link passing',
                             from: 'Kind =/= link', to: 'true', verdict: '{passed,'),
     Erx::FuzzSeed::Seed.new(name: 'file-remote-reply-held', fault: "a record's reply taken unchecked",
-                            from: 'erx_file_grammar:decode_reply(Record, Reply)', to: '{ok, Reply}',
+                            from: 'erx_file_grammar:decode_reply(owner, Record, Reply)', to: '{ok, Reply}',
                             verdict: '{checked,'),
     Erx::FuzzSeed::Seed.new(name: 'file-remote-resume-skipped',
                             fault: 'a resumption forgetting the names of the chunks before',
