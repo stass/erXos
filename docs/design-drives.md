@@ -1649,6 +1649,44 @@ Two things finish volumes:
   carry no timer of their own: they end when the volume answers or
   ends.
 
+### Fills and change reports
+
+Each volume process is its tree's owner, and the media domain's file
+core answers from memory what the volume fills into it, as the
+serving core of
+[design-file-requests.md](design-file-requests.md#the-serving-core)
+does for every tree:
+
+* **FAT** fills the attributes of each file whose entry it decoded,
+  the names of a directory it read whole, and the data clusters' pages
+  a read answered, as the block cache's bytes held by reference, within
+  its fill share. Its change report is derived from its writes, never
+  listed for each operation: a change of a file's bytes, size, times or
+  name writes its directory entry, so the report is every directory
+  whose sectors the step's writes change and every file whose entry
+  lies in them, by the volume's own table from an entry's place to its
+  node ([Identity](#identity)). Every `open` and `close` reaches the
+  volume, which keeps its opens by its own rules.
+* **EROFS** fills attributes, names and pages, and its report is
+  always empty, since nothing changes a mounted image; the core answers
+  an open of a resident node itself.
+* **F2FS** on a drive fills and reports as on `/data`
+  ([design-f2fs.md](design-f2fs.md#fills-and-change-reports)).
+* **The media tree and a medium's raw tree** fill nothing. The media
+  tree's names change with a medium's arrival and end, which no record
+  makes, and a raw read or write is its raw process's work on the
+  medium, with its deadline; a writing open of the raw tree first
+  finishes every volume it covers ([Raw sectors](#raw-sectors)), whose
+  end drops what the core held of it.
+
+A volume's end, by its finish, its window's end or a fault, ends its
+row in the core, which drops everything the volume filled and answers
+`EIO` to every record in flight at it. A memory error in the core
+ends the media domain and with it every drive's volumes, the published
+downside of
+[design-file-requests.md](design-file-requests.md#security), "The
+serving core's trade-off".
+
 ## The media tree
 
 ### Paths

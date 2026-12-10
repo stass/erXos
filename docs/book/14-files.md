@@ -576,7 +576,12 @@ design that replaces this path: a program's request is one record, sent
 by one kernel call through a file gate to a file core in its session,
 which answers it for the trees it holds or hands it to the tree's
 owner, and records between domains travel core to core over record
-lanes. That core, the gate and the lanes are designed, not built
+lanes. At a server, the core answers from memory what the tree's
+owner has filled into it, a file's attributes, a directory's names
+whole and a file's pages, and the owner hands it, with each reply,
+the files its step changed, which the core drops before the reply
+leaves, so it never answers a state the owner did not have. That
+core, the gate and the lanes are designed, not built
 ([design-file-requests.md, The ladder](../design-file-requests.md#the-ladder)).
 The resolver of this chapter is one C function in that design, which
 Erlang calls too, with the Erlang module as its test oracle.
@@ -940,7 +945,11 @@ files are designed to follow (section 14.3.1).
 What does the user see when a part dies?
 
 * **A file server's domain ends.** Its owners and their grants end, and every open
-  descriptor on them answers `eio`. A facet's entry finds the new grant
+  descriptor on them answers `eio`. In the design's serving core, a
+  memory error in its C ends the whole domain this way, every tree it
+  serves at once, where a fault in an owner's Erlang ends that owner
+  alone
+  ([design-file-requests.md, Security](../design-file-requests.md#security)). A facet's entry finds the new grant
   at the next `open` once the server restarts; an entry mounted by pid
   becomes `ended` until it is unmounted.
 * **A client process ends with files open.** For the owner's own

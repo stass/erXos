@@ -410,6 +410,38 @@ for a check of the medium ([Failure handling](#failure-handling)). A request
 that crosses several nodes, as a readdir reads each entry's inode, takes
 one step per node, so a step holds one node's blocks at a time.
 
+### Fills and change reports
+
+The volume is its tree's owner, and its runtime's file core answers
+from memory what the volume fills into it
+([design-file-requests.md](design-file-requests.md#the-serving-core)).
+With each reply the volume hands the core the step's **change
+report**, the files whose attributes, names or bytes the step changed,
+which the core drops before the reply leaves. The report is derived
+from the plan, never listed for each operation: F2FS writes out of
+place, so a change of a file's bytes, of a directory's entries or of
+an inode's fields writes a node block of that file, its inode or a
+direct or indirect node whose addresses moved, and every node block's
+footer names the inode it belongs to ([Inodes](#inodes)). The report
+is the set of those inodes over the node blocks the plan's writes
+carry, as the nodes their qids name, computed by one function of the
+volume's module from a plan. A node written with nothing of its file
+changed, an `fsync` record's or a cleaner's move, names its file too
+and costs the core a fill; a step the cleaner runs outside any record
+changes nothing a fill holds, so its report goes nowhere. A read-only
+volume's plans write nothing, so its reports are empty.
+
+The volume **fills** what its step read: the attributes of an inode
+it decoded, the names of a directory whose every dentry block the step
+read, as a `readdir` to its end or an inline directory does, and each
+data block a read answered, as the block cache's bytes held by
+reference ([design-storage.md](design-storage.md#the-metadata-cache)).
+What to fill is the volume's choice and changes no answer, only which
+records reach it. An `open` and a `close` always reach the volume,
+whose opens keep an unlinked file until its last close
+([Orphan cleanup](#orphan-cleanup)). The volume passes its fill share
+to the core when it starts serving.
+
 ### A chain never spans a mount
 
 A mount replays the chain in memory, through the same core operations a

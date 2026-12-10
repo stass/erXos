@@ -164,6 +164,9 @@ connection to a file server the domain holds a grant at also has two
 **record lanes**, on which the two runtimes' file cores exchange file
 records and replies without an Erlang process carrying them
 ([design-domains.md, Record lanes](../design-domains.md#record-lanes)).
+A record lane is not a ring: its records finish out of order, so it
+has one position for each of the client's entries at that server,
+and a sequence word its writer writes last says what is new there.
 A connection is all two domains share
 ([design-domains.md, Connections](../design-domains.md#connections)).
 

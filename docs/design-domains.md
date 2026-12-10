@@ -780,20 +780,25 @@ file server it holds a grant at therefore has, beside its two lanes, two
 records into one, and the server's core writes their replies into the
 other ([design-file-requests.md](design-file-requests.md#crossings)).
 
-A record lane is a ring of 32 fixed file records, whose layout and
-decoder are generated from `abi/protocols/file.txt`, and a payload area
-of 32 slots of 64 KiB, 2 MiB in all. Sixteen of the ring's entries are
-for work and sixteen for records that wait for another party, a lock
-that waits or a read or a write a keeper holds
+A record lane is an array of 32 positions, one for each of the
+client's entries at that server, whose layout and decoder are
+generated from `abi/protocols/file.txt`, and a payload area of 32
+slots of 64 KiB, 2 MiB in all. Sixteen of the positions are for work
+and sixteen for records that wait for another party, a lock that
+waits or a read or a write a keeper holds
 ([design-file-requests.md](design-file-requests.md#admission)). A
-record's bytes travel in the payload slot whose index is its entry in
-the ring, of either kind, and its reply's bytes in the slot of the same index
-on the lane back, so each page still has one writer (D16). The ring
-holds every record a core may have in flight at that server, 16 of
-each kind, so a record is never refused for want of room; a
-reply waits in its row at the serving core until the client frees the
-slot, so a client that stops reading holds back only its own records,
-and no thread or process of either domain waits for the other. Each
+position is not a place in a queue, since records finish out of
+order: the record on entry i travels in position i and slot i of the
+client's lane, and its reply in position i and slot i of the lane
+back, so each page still has one writer (D16). Each position ends in
+a sequence word, the entry's generation and a cancel mark, which its
+writer writes last; a client's newer word at a position tells the
+server that both slots there are free, so no message frees one, a
+reply is written at once and never waits for room, a client that
+stops reading holds back only its own entries, and no thread or
+process of either domain waits for the other
+([design-file-requests.md](design-file-requests.md#crossings), "A
+position is an entry"). Each
 record lane has a bell, which the sending core rings after it publishes
 a record or a reply, and which reaches the reading runtime's **file
 thread**, the worker that steps its core and waits in IPC for its

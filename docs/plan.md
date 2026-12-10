@@ -2186,10 +2186,15 @@ MSIs.
   packages of [design-file-requests.md](design-file-requests.md#order-of-work),
   the request by names and F2FS keeping the data it read, and one
   Erlang owner for each tree, without record locks, if it is complete,
-  and the session's file core in C with its file gate (package 4),
-  while record locks (package 3b, built once Fiasco has signal handlers
-  and `exec`) and the serving cores and their record lanes (package 5)
-  follow 0.2,
+  the session's file core in C with its file gate (package 4),
+  and the serving cores and their record lanes for every tree, F2FS
+  on `/data` and on drives, FAT, EROFS and the media trees (package
+  5), whose wider fault scope, a memory error in a serving runtime's
+  C ending every tree it serves, is a published downside of 0.2 with
+  the mitigations its design requires
+  ([design-file-requests.md](design-file-requests.md#security)),
+  while record locks (package 3b, built once Fiasco has signal
+  handlers and `exec`) follow 0.2,
   and a lock call in 0.2 answers `EINVAL` from `fcntl` and `lockf`;
   and Wi-Fi, 1b-I's
   part (f), W0 to W5 of [design-wifi.md](design-wifi.md), the station
