@@ -1076,7 +1076,40 @@ item(id: :serving_core_step_fuzz_target, title: "files, the serving core's step:
   see(target: "docs/design-file-requests.md#the-serving-core").
   see(target: "tools/fuzz/file_serve_fuzz.c").
   see(target: "test/fixtures/file_serve_driver.c").
+  see(target: "tools/fuzz/file_serving_core_fuzz.c").
   tag(name: :planned_feature).
+  closed(as: :done, note: "tools/fuzz/file_serving_core_fuzz.c drives the core's step from three client lanes with the stand-in owner's answers, fills, change reports and drops between them, its tree the oracle: every answer the core gives itself is the tree's for the same place, no record is answered or handed on through a grant or open that is not the client's own live one, the charge is its recount within the share, and every word comes back once; seeded faults (a report not applied, the lane check of a grant dropped, a name's charge kept, a refill reckoned before its old values go) each fail it. It shares the lane, the edge of reply/2, the word ledger, the port's input task and the end of a run with file_serve_fuzz.c through test/fixtures/file_serve_edge.h").
+}
+
+item(id: :serving_core_step_fuzz_gaps, title: "files, the serving core's step fuzz target: what its oracle does not yet check", severity: :medium) {
+  body(text: """
+    tools/fuzz/file_serving_core_fuzz.c leaves five things unchecked, each a failure it
+    would then catch:
+    - Open words are checked per grant, not per open: a record handed on through the
+      client's own grant but carrying another live open's word of the same grant (the
+      owner would act on an open the client never named) passes, since the check accepts
+      any open word made through that grant. Checking it means recording which owner open
+      each client open stands for.
+    - The order of fills and report in offer_settle is untested: the stand-in owner's
+      fills always show the tree after the change, so a core that applied the report after
+      taking the fills, throwing away the values it had just taken, answers the same, every
+      later record going to the owner. Recounting which rows hold values after an answer
+      that both reports and fills a node would catch it.
+    - One owner only: a core that answered one owner's record from another owner's rows,
+      or charged one owner's fill to another's share, is not exercised; two owners whose
+      trees share qid paths would catch it.
+    - The sender is found through core->flight, the core's own record of the flight, so a
+      core that hands on a record with the wrong flight tag, the reply then reaching
+      another client's entry, is checked only by the lane it lands on. Matching each
+      carry to the record the harness sent, by its bytes, would catch a wrong tag.
+    - A refill says whether it was taken only through its pages, so a directory's refill,
+      and a file's with no pages, is never checked to let its old values go: a core that
+      kept a directory's old names after a refill it did not take passes, since they still
+      match the tree. Writing back whether each fill was taken in erx_file_fill_t would let
+      the oracle check every refill.
+    """).
+  see(target: "tools/fuzz/file_serving_core_fuzz.c").
+  see(target: "docs/design-file-requests.md#the-serving-core").
 }
 
 item(id: :serving_core_share_review, title: "files, the serving core's share: what the review of its eviction left open", severity: :medium) {
