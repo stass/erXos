@@ -2641,7 +2641,7 @@ removes one: an unmap names a task capability, and no task holds one. Fiasco pla
 of its handles. The one placement those reach is static in `charge.c`, the `fiasco-charge` rule keeps every map item
 there (but a test guest's, which the root's receive refuses), the map takes a window page and no flexpage, and a
 call that names a capability does not build (`test/host/chokepoints_charge_test.rb`). So applying runs every fresh map of the plan first, in ascending address order,
-and only then the steps that cannot fail, also in ascending order. A fresh map Fiasco refuses unmaps the fresh maps before it,
+and only then the steps that cannot fail: every unmap, then the raises and the pages given back, each in ascending order. The unmaps go by runs: each run of adjacent pages that lose the same rights is one unmap, sent as the fewest aligned flexpages that tile it (`erx_fiasco_vm_fpage_order`), so releasing a committed run of n pages takes at most 2 log2(n + 1) kernel calls, one when the run is an aligned power of two. Only a page with rights to lose joins a run, so no flexpage reaches a hole, a page the call leaves alone or an object's mapping; every drop precedes every raise, so no page is writable and executable at once; and a page goes back to the pool only once the kernel maps it nowhere. A fresh map Fiasco refuses unmaps the fresh maps before it,
 returns to the pool the pages the plan took, and answers `ERX_ENOMEM`; a committed page with no access whose fresh map is undone
 stays committed with no access, its contents kept. The call changes nothing, as a refused plan does, and the failure is the
 domain's own. Commit and decommit pass over holes, as the kernel's do; a protect that meets a hole is `ERX_ERANGE`. A commit,
@@ -2649,9 +2649,9 @@ decommit whose range meets a mapping, and a release or a fixed reserve that cove
 
 * **Commit:** an uncommitted page takes a page, zeroes it, and `l4_task_map(task, L4_BASE_TASK_CAP, l4_fpage(window,
   L4_PAGESHIFT, prot), l4_map_control(addr, 0, 0))`. A committed page is present, and one already committed becomes read-write as [Protection](#protection) says.
-* **Decommit:** `l4_task_unmap(task, l4_fpage(addr, L4_PAGESHIFT, L4_FPAGE_RWX), L4_FP_ALL_SPACES)`, unless the page has
-  no access and so no mapping, and the page returns to the pool.
-* **Release:** decommit what is committed, unmap and drop each mapping the range covers whole, drop the addresses from the runs. `ERX_VM_FIXED` over reserved addresses does this first.
+* **Decommit:** `l4_task_unmap(task, l4_fpage(addr, order, L4_FPAGE_RWX), L4_FP_ALL_SPACES)` over each run of committed pages
+  with access, by the flexpages above (a page with no access has no mapping), and the pages return to the pool.
+* **Release:** decommit what is committed, unmap and drop each mapping the range covers whole, each mapping as one run, drop the addresses from the runs. `ERX_VM_FIXED` over reserved addresses does this first.
 * **Revoke** (an object going while mapped): `l4_task_unmap(L4_BASE_TASK_CAP, l4_fpage(window, L4_PAGESHIFT,
   L4_FPAGE_RWX), L4_FP_OTHER_SPACES)` for each of its pages, which removes every derived mapping in every task and keeps the window's;
   its mapping records are dropped from their tasks, then the pages return to the pool.

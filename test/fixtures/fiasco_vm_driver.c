@@ -99,6 +99,8 @@ mmu_index(uint64_t addr)
  * spent factory refuses it. A raise of rights over a present mapping takes no memory.
  */
 static uint64_t		maps_left = UINT64_MAX;
+/* The kernel calls the effects make: an unmap goes as the flexpages Fiasco's effect would send. */
+static uint64_t		kernel_maps, kernel_unmaps;
 
 static void
 fake_add_rights(mmu_page_t *page, uint64_t addr, uint32_t prot)
@@ -123,6 +125,7 @@ fake_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 	if (maps_left == 0)
 		return (ERX_ENOMEM);
 	maps_left--;
+	kernel_maps++;
 	page->window = window;
 	fake_add_rights(page, addr, prot);
 	return (0);
@@ -139,21 +142,39 @@ fake_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 		fail("a raise where no page is mapped", addr);
 	if (page->window != window)
 		fail("a raise over a mapping of a different page", addr);
+	kernel_maps++;
 	fake_add_rights(page, addr, prot);
 }
 
-static void
-fake_unmap(uint32_t label, uint64_t addr, uint32_t rights)
+/* The flexpages that tile [addr, end), as liberx/backend/fiasco/vm.c's unmap sends them. */
+static uint64_t
+fpages_count(uint64_t addr, uint64_t end)
 {
-	mmu_page_t *page = &mmu[mmu_index(addr)];
+	uint64_t count = 0;
 
+	while (addr < end) {
+		addr += UINT64_C(1) << erx_fiasco_vm_fpage_order(addr, end);
+		count++;
+	}
+	return (count);
+}
+
+static void
+fake_unmap(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights)
+{
 	(void)label;
+	if (size == 0 || size % PAGE != 0)
+		fail("an unmap of no whole pages", size);
+	kernel_unmaps += fpages_count(addr, addr + size);
+	for (uint64_t at = addr; at < addr + size; at += PAGE) {
+		mmu_page_t *page = &mmu[mmu_index(at)];
 
-	if (page->window == 0)
-		fail("an unmap of nothing", addr);
-	page->rights &= ~rights;
-	if ((rights & ERX_PROT_R) != 0)
-		*page = (mmu_page_t){ 0 };
+		if (page->window == 0)
+			fail("an unmap of nothing", at);
+		page->rights &= ~rights;
+		if ((rights & ERX_PROT_R) != 0)
+			*page = (mmu_page_t){ 0 };
+	}
 }
 
 /* A record page from the host, full of garbage so a page the core does not zero shows. */
@@ -189,7 +210,11 @@ fake_take(uint64_t addr)
 static void
 fake_give(uintptr_t window, uint64_t addr)
 {
-	(void)addr;
+	const uint64_t index = (addr - AREA_START) / PAGE;
+
+	/* The fake memory unit models the area; a page given back there is mapped nowhere. */
+	if (addr >= AREA_START && index < RANDOM_AREA_PAGES && mmu[index].window == window)
+		fail("a page given back while still mapped", addr);
 	erx_fiasco_pool_put(&pool, window);
 }
 
@@ -765,18 +790,20 @@ label_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 
 /* As in Fiasco and the fake memory unit, taking away read takes the whole entry. */
 static void
-label_unmap(uint32_t label, uint64_t addr, uint32_t rights)
+label_unmap(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights)
 {
-	bool *present = label_entry(label, addr);
+	for (uint64_t at = addr; at < addr + size; at += PAGE) {
+		bool *present = label_entry(label, at);
 
-	if (!*present)
-		fail("an unmap of nothing", addr);
-	if (label == 1)
-		label_rights[(addr - AREA_START) / PAGE] &= ~rights;
-	if ((rights & ERX_PROT_R) != 0) {
-		*present = false;
+		if (!*present)
+			fail("an unmap of nothing", at);
 		if (label == 1)
-			label_rights[(addr - AREA_START) / PAGE] = 0;
+			label_rights[(at - AREA_START) / PAGE] &= ~rights;
+		if ((rights & ERX_PROT_R) != 0) {
+			*present = false;
+			if (label == 1)
+				label_rights[(at - AREA_START) / PAGE] = 0;
+		}
 	}
 }
 
@@ -1550,6 +1577,104 @@ check_iomem_verdicts(void)
 }
 
 /*
+ * The flexpage planner over every run of up to FPAGE_PAGES pages from every page below
+ * FPAGE_PAGES, from a high aligned base and from just below the top of the address
+ * space: the flexpages tile the run exactly, each a page at least and aligned to its
+ * size, and there are no more than the fewest any tiling by aligned powers of two
+ * allows, a count found here by search rather than by the planner's rule.
+ */
+#define FPAGE_PAGES	96u
+
+static unsigned
+fewest_blocks(uint64_t first, uint64_t pages)
+{
+	unsigned best[FPAGE_PAGES + 1];
+
+	best[pages] = 0;
+	for (uint64_t at = pages; at-- > 0;) {
+		best[at] = UINT32_MAX;
+		for (uint64_t block = 1; block <= pages - at; block *= 2)
+			if ((first + at) % block == 0 && best[at + block] + 1 < best[at])
+				best[at] = best[at + block] + 1;
+	}
+	return (best[0]);
+}
+
+static void
+fpage_run_check(uint64_t first, uint64_t pages)
+{
+	const uint64_t end = (first + pages) * PAGE;
+	uint64_t count = 0;
+
+	for (uint64_t at = first * PAGE; at < end; count++) {
+		const unsigned order = erx_fiasco_vm_fpage_order(at, end);
+		const uint64_t size = UINT64_C(1) << order;
+
+		if (size < PAGE)
+			fail("a flexpage below a page", at);
+		if (at % size != 0)
+			fail("a flexpage off its alignment", at);
+		if (size > end - at)
+			fail("a flexpage past its run's end", at);
+		at += size;
+	}
+	if (count > fewest_blocks(first, pages))
+		fail("more flexpages than the fewest tiling", first * PAGE);
+	checks++;
+}
+
+static void
+check_fpage_orders(void)
+{
+	const uint64_t bases[] = { 0, AREA_START / PAGE, (UINT64_MAX / PAGE + 1) - 2 * FPAGE_PAGES };
+
+	current_case = "flexpages";
+	for (size_t base = 0; base < sizeof(bases) / sizeof(bases[0]); base++)
+		for (uint64_t first = 0; first < FPAGE_PAGES; first++)
+			for (uint64_t pages = 1; pages <= FPAGE_PAGES; pages++)
+				fpage_run_check(bases[base] + first, pages);
+}
+
+/*
+ * The kernel calls of an mmap and a munmap of n anonymous pages as the posix layer makes
+ * them (musl's mmap: a reserve, then a protect to read-write; its munmap: a release). The
+ * mmap maps each page once, n kernel calls, and unmaps nothing; the munmap maps nothing
+ * and unmaps the committed run as the fewest flexpages: one for an aligned power of two,
+ * at most 2 log2(n + 1) for any run.
+ */
+static void
+check_call_counts(void)
+{
+	static const struct {
+		uint64_t first, pages, unmaps;
+	} cases[] = { { 0, 1, 1 }, { 0, 64, 1 }, { 1, 64, 7 }, { 0, 96, 2 }, { 5, 3, 2 } };
+
+	current_case = "call counts";
+	for (size_t at = 0; at < sizeof(cases) / sizeof(cases[0]); at++) {
+		const uint64_t addr = AREA_START + cases[at].first * PAGE, size = cases[at].pages * PAGE;
+		uint64_t got;
+
+		world_reset(POOL_PAGES);
+		if (call(ERX_BACKEND_VM_RESERVE, addr, size, ERX_VM_FIXED, ERX_PROT_NONE, &got) != 0)
+			fail("a reserve for the counts refused", addr);
+		kernel_maps = kernel_unmaps = 0;
+		if (call(ERX_BACKEND_VM_PROTECT, addr, size, 0, ERX_PROT_RW, NULL) != 0)
+			fail("an mmap's protect refused", addr);
+		if (kernel_maps != cases[at].pages || kernel_unmaps != 0)
+			fail("an mmap of n pages took other than n kernel calls", kernel_maps + kernel_unmaps);
+		kernel_maps = kernel_unmaps = 0;
+		if (call(ERX_BACKEND_VM_RELEASE, addr, size, 0, ERX_PROT_NONE, NULL) != 0)
+			fail("a munmap refused", addr);
+		if (kernel_maps != 0 || kernel_unmaps != cases[at].unmaps)
+			fail("a munmap took other than its fewest flexpages", kernel_maps + kernel_unmaps);
+		for (uint64_t page = 0; page < RANDOM_AREA_PAGES; page++)
+			if (mmu[page].window != 0)
+				fail("a munmap left a page mapped", AREA_START + page * PAGE);
+		checks++;
+	}
+}
+
+/*
  * Every three-page range of every kind, committed or protected to each mapped state,
  * with the kernel refusing each fresh map the call makes in turn: the call answers
  * ERX_ENOMEM and changes nothing, the pool holding every page it took. The same call
@@ -1676,6 +1801,8 @@ main(int argc, char **argv)
 	check_charge_verdicts();
 	check_iomem_verdicts();
 	check_refused_maps();
+	check_fpage_orders();
+	check_call_counts();
 	check_refused_object_map();
 	erx_backend_grow_table_clear(&table.runs);
 	if (records_held != 0)

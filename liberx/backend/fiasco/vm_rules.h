@@ -92,5 +92,14 @@ int	erx_fiasco_vm_paged_rule(uint64_t flags, uint64_t size, bool root) ERX_WARN_
  */
 int	erx_fiasco_vm_child_rule(erx_fiasco_vm_traits_t parent, uint64_t parent_size, uint64_t offset, uint64_t size)
 	    ERX_WARN_UNUSED_RESULT;
+/*
+ * The order (log2 of its bytes) of the first flexpage of the fewest that tile
+ * [addr, end), both page-aligned and addr below end: the largest power of two, a page
+ * at least, that addr is aligned to and that ends at or before end. The caller takes
+ * that flexpage and asks again from its end, so a run of n pages takes at most
+ * 2 log2(n + 1) flexpages, one when the run is itself an aligned power of two
+ * (docs/design-fiasco.md, "The range table").
+ */
+unsigned	erx_fiasco_vm_fpage_order(uint64_t addr, uint64_t end) ERX_WARN_UNUSED_RESULT;
 
 #endif /* ERX_FIASCO_VM_RULES_H */

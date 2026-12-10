@@ -164,12 +164,13 @@ typedef struct erx_backend_vm_steps {
  * with no entry, answers 0, or ERX_ENOMEM when the kernel has no memory for it and
  * nothing was mapped. A raise adds rights to the entry already there, which takes no
  * kernel memory; it and the other effects end the machine rather than report a
- * refusal.
+ * refusal. An unmap takes rights from every page of [addr, addr + size), a whole
+ * number of pages, each of which the core has mapped.
  */
 typedef struct erx_backend_vm_effects {
 	int	(*map)(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot);
 	void	(*raise)(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot);
-	void	(*unmap)(uint32_t label, uint64_t addr, uint32_t rights);
+	void	(*unmap)(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights);
 	/* A page for addr, reading zeros, its address page-aligned and nonzero. The plan counted it, so there is one. */
 	uintptr_t (*take)(uint64_t addr);
 	/* Gives back the page addr held; nothing maps it any more. */

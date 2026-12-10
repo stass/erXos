@@ -134,3 +134,14 @@ erx_fiasco_vm_child_rule(erx_fiasco_vm_traits_t parent, uint64_t parent_size, ui
 		return (ERX_ERANGE);
 	return (ERX_OK);
 }
+
+unsigned
+erx_fiasco_vm_fpage_order(uint64_t addr, uint64_t end)
+{
+	/* Zero is aligned to every power of two; any other address, to its lowest set bit. */
+	unsigned order = addr == 0 ? 63u : (unsigned)__builtin_ctzll(addr);
+
+	while (end - addr < UINT64_C(1) << order)
+		order--;
+	return (order);
+}

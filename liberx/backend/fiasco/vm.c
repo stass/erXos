@@ -126,11 +126,11 @@ _Static_assert(sizeof(vm_object_t) <= ERX_PAGE_SIZE, "an object's record fits a 
 static unsigned	fpage_rights(uint32_t);
 static int	vm_map(uint32_t, uintptr_t, uint64_t, uint32_t);
 static void	vm_raise(uint32_t, uintptr_t, uint64_t, uint32_t);
-static void	vm_unmap(uint32_t, uint64_t, uint32_t);
-static void	vm_unmap_range(l4_cap_idx_t, uint64_t, uint64_t);
+static void	vm_unmap(uint32_t, uint64_t, uint64_t, uint32_t);
+static void	vm_unmap_range(l4_cap_idx_t, uint64_t, uint64_t, unsigned);
 static int	vm_no_map(uint32_t, uintptr_t, uint64_t, uint32_t);
 static void	vm_no_raise(uint32_t, uintptr_t, uint64_t, uint32_t);
-static void	vm_no_unmap(uint32_t, uint64_t, uint32_t);
+static void	vm_no_unmap(uint32_t, uint64_t, uint64_t, uint32_t);
 static uintptr_t vm_take(uint64_t);
 static void	vm_give(uintptr_t, uint64_t);
 static void	vm_unmapped(uint32_t);
@@ -336,7 +336,7 @@ erx_fiasco_vm_task_shed(uint32_t task)
 	if (!erx_backend_vm_shed_piece(table, VM_SHED_PAGES, &piece))
 		return (false);
 	/* Out of the task's space first, so no page goes back to the pool while the task maps it. */
-	vm_unmap_range(erx_fiasco_task_cap(task), piece.start, piece.end);
+	vm_unmap_range(erx_fiasco_task_cap(task), piece.start, piece.end, L4_FPAGE_RWX);
 	erx_backend_vm_shed(table, &vm_no_effects, &piece);
 	return (true);
 }
@@ -354,7 +354,7 @@ erx_fiasco_vm_object_free(uint32_t index)
 		 * Out of every space now, so no mapping made from this range outlives the object, and
 		 * then back, so the range taken again holds nothing of it.
 		 */
-		vm_unmap_range(L4_BASE_TASK_CAP, object->table.run, object->table.run + object->size);
+		vm_unmap_range(L4_BASE_TASK_CAP, object->table.run, object->table.run + object->size, L4_FPAGE_RWX);
 		erx_fiasco_device_window_give(&vm_device_window, object->table.run);
 		break;
 	case ERX_FIASCO_VM_CONTIGUOUS:
@@ -492,7 +492,7 @@ device_map(uint64_t base, uint64_t size, uint64_t window)
 	const int status = erx_fiasco_charge_iomem(base, size, window);
 
 	if (status != ERX_OK)
-		vm_unmap_range(L4_BASE_TASK_CAP, window, window + size);
+		vm_unmap_range(L4_BASE_TASK_CAP, window, window + size, L4_FPAGE_RWX);
 	return (status);
 }
 
@@ -516,7 +516,7 @@ erx_fiasco_vm_physical_create(uint32_t object, uint64_t base, uint64_t size)
 	}
 	status = object_over_run(object, size, ERX_FIASCO_VM_PHYSICAL, (uintptr_t)window);
 	if (status != ERX_OK) {
-		vm_unmap_range(L4_BASE_TASK_CAP, window, window + size);
+		vm_unmap_range(L4_BASE_TASK_CAP, window, window + size, L4_FPAGE_RWX);
 		erx_fiasco_device_window_give(&vm_device_window, window);
 	}
 	return (status);
@@ -776,10 +776,11 @@ vm_no_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 }
 
 static void
-vm_no_unmap(uint32_t label, uint64_t addr, uint32_t rights)
+vm_no_unmap(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights)
 {
 	(void)label;
 	(void)addr;
+	(void)size;
 	(void)rights;
 }
 
@@ -799,30 +800,22 @@ vm_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 }
 
 static void
-vm_unmap(uint32_t label, uint64_t addr, uint32_t rights)
+vm_unmap(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights)
 {
-	const l4_msgtag_t tag = l4_task_unmap(erx_fiasco_task_cap(vm_label_task(label)),
-	    l4_fpage(addr, L4_PAGESHIFT, fpage_rights(rights)), L4_FP_ALL_SPACES);
-
-	if (l4_error(tag) < 0)
-		vm_refused("erx: memory: the kernel refused an unmap\n");
+	vm_unmap_range(erx_fiasco_task_cap(vm_label_task(label)), addr, addr + size, fpage_rights(rights));
 }
 
 /*
- * Every right of [start, end) of a space, page-aligned and above zero, by the largest aligned
- * flexpages that tile it, from that space and every mapping made from it.
+ * The rights (the kernel's spelling) of [start, end) of a space, page-aligned, by the
+ * fewest aligned flexpages that tile it, from that space and every mapping made from it.
  */
 static void
-vm_unmap_range(l4_cap_idx_t space, uint64_t start, uint64_t end)
+vm_unmap_range(l4_cap_idx_t space, uint64_t start, uint64_t end, unsigned rights)
 {
 	for (uint64_t addr = start; addr < end;) {
-		/* An address above zero: its lowest set bit is its alignment. */
-		unsigned order = (unsigned)__builtin_ctzll(addr);
-		l4_msgtag_t tag;
+		const unsigned order = erx_fiasco_vm_fpage_order(addr, end);
+		const l4_msgtag_t tag = l4_task_unmap(space, l4_fpage(addr, order, rights), L4_FP_ALL_SPACES);
 
-		while (end - addr < UINT64_C(1) << order)
-			order--;
-		tag = l4_task_unmap(space, l4_fpage(addr, order, L4_FPAGE_RWX), L4_FP_ALL_SPACES);
 		if (l4_error(tag) < 0)
 			vm_refused("erx: memory: the kernel refused an unmap\n");
 		addr += UINT64_C(1) << order;

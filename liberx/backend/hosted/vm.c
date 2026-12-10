@@ -57,7 +57,7 @@
 static void	vm_init(void);
 static int	vm_map(uint32_t, uintptr_t, uint64_t, uint32_t);
 static void	vm_raise(uint32_t, uintptr_t, uint64_t, uint32_t);
-static void	vm_unmap(uint32_t, uint64_t, uint32_t);
+static void	vm_unmap(uint32_t, uint64_t, uint64_t, uint32_t);
 static uintptr_t vm_take(uint64_t);
 static void	vm_give(uintptr_t, uint64_t);
 static void	vm_unmapped(uint32_t);
@@ -219,16 +219,18 @@ vm_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 
 /* As on a real table a read right's unmap takes the mapping whole. */
 static void
-vm_unmap(uint32_t label, uint64_t addr, uint32_t rights)
+vm_unmap(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights)
 {
-	uint8_t *const byte = page_byte(addr);
-
 	(void)label;
-	if ((rights & ERX_PROT_R) != 0)
-		*byte &= (uint8_t)~PAGE_RIGHTS;
-	else
-		*byte &= (uint8_t)~rights;
-	page_touched(addr);
+	for (uint64_t page = addr; page < addr + size; page += PAGE) {
+		uint8_t *const byte = page_byte(page);
+
+		if ((rights & ERX_PROT_R) != 0)
+			*byte &= (uint8_t)~PAGE_RIGHTS;
+		else
+			*byte &= (uint8_t)~rights;
+		page_touched(page);
+	}
 }
 
 /* A dirty page's sibling keeps the host page mapped, so the bytes are cleaned under a brief write right. */
