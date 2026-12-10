@@ -164,6 +164,31 @@ item(id: :file_requests_package_5_serving_cores, title: "files, file requests pa
   tag(name: :planned_feature).
 }
 
+item(id: :record_lanes_outer_budgets, title: "files, outer budgets do not cover a connection's record lanes", severity: :high) {
+  body(text: """
+    A connection with record lanes adds a lane and a bell, 2,109,440 bytes, to each party's child
+    for the connection (`erx_dom_plan_connect`, `ERX_FILE_LANE_BYTES`), but every configured
+    domain and the session template declare an outer budget of 1 MiB
+    (`config/manifest/development.txt`, `config/manifest/qemu-virt-development.txt`), and the
+    manifest's reader checks outer budgets only against pixel areas (`check_display_grants` in
+    `tools/lib/erx/manifest.rb`). On Fiasco a carve does not check its parent's wall
+    (`erx_fiasco_object_carve`), so the connections are made; once walls are enforced (FD25) every
+    introduction of a file server and its client fails `ENOMEM`, which the domain service
+    answers `system_limit`, losing the pair's ordinary lanes too. A file server's outer budget
+    needs about 2 MiB for each client and a client's for each file server it holds a grant at:
+    the manifest check, beside the display one, and the resized outer budgets, which the
+    principals' sums in the manifests' comments then follow. The native_domain suite's waiters
+    (`.outer = MIB`) make `link_records` the same way. A pair whose domains serve files to each
+    other gets one pair of lanes for two client and server relationships, which the lanes'
+    positions cannot carry (design-file-requests.md, "A position is an entry, not a place in a
+    queue"); the manifest refuses no such pair yet. Until the file thread maps them, the lanes'
+    4 MiB for each pair are made and not used.
+    """).
+  see(target: "docs/design-domains.md#record-lanes").
+  see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
+  tag(name: :bug).
+}
+
 item(id: :file_core_skeleton_leftovers, title: "files, what the file core's skeleton leaves to the core's later steps", severity: :medium) {
   body(text: """
     `liberx/erx_file_core.c` keeps one record in flight for each request slot of each image and
