@@ -842,6 +842,23 @@ item(id: :examples_doom_on_qemu_by_hand, title: "examples, `doom` typed in root'
   see(target: "docs/design-packaging.md#examples").
   see(target: "docs/design-files.md#narrowing-for-a-program").
   see(target: "docs/design-display.md#a-displays-session").
+  closed(as: :done, note: "commit d63056c96 made a facet at /dev give a first open of /dev/draw up to the program window (erx_prog_handler_core:shared_dev/1); checked on master bad52b6c9 by packing the published QEMU medium with the Doom example (make pack PLATFORM=qemu-virt), booting it under HVF, typing `doom` bare at root rc over the serial console: Doom reads its IWAD, sets up its graphics, does not exit 10 and its game screen shows (QMP screendump)").
+  tag(name: :bug).
+}
+
+item(id: :examples_draw_by_provider_kind, title: "programs, `shared_dev/1` decides `draw` by provider kind, so a /dev grant that is not a facet answers ENOENT", severity: :low) {
+  body(text: """
+    programs, `shared_dev/1` (`erlang/apps/erx/src/erx_prog_handler_core.erl`) decides whether a first open of
+    `/dev/draw` opens the program's window by the provider kind of the entry at `/dev`: a facet, or none, takes it. A
+    grant mounted at `/dev` by handle, or a release slice narrowed to `/dev`, has another provider kind, so a program
+    behind one still answers `ENOENT` for `draw` and a program such as Doom exits `EXIT_OPEN` (10) without a word.
+    The by-construction fix gives a window's own `/dev` entry a provider kind of its own, `{window, Pid, Tree}`, made
+    only by `window_dev/2`, so that only that entry keeps `draw` and `shared_dev/1` reads "no entry, or an entry that
+    is not a window's own" instead of listing the kinds that take it
+    ([design-programs.md](design-programs.md), "The handler"; [design-files.md](design-files.md#narrowing-for-a-program)).
+    """).
+  see(target: "docs/design-programs.md").
+  see(target: "docs/design-files.md#narrowing-for-a-program").
   tag(name: :bug).
 }
 
