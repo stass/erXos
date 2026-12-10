@@ -218,7 +218,8 @@ area_make(uint32_t slots)
 		fail("the data area is made once");
 	self.data_bytes = erx_file_area_bytes(slots);
 	self.data_slots = slots;
-	self.data_area = malloc(self.data_bytes);
+	/* Zeroed, as a new image's area is: each cell holds 0, the number before its slot's first record. */
+	self.data_area = calloc(1, self.data_bytes);
 	if (self.data_area == NULL)
 		fail("no memory for the data area");
 }
@@ -444,6 +445,8 @@ serve_seek(const erx_prog_request_t *q, erx_prog_seek_reply_t *r)
 
 static _Thread_local erx_utcb_t utcb;
 static uint32_t late;		/* microseconds the next gate record's reply waits after its wait, or 0 */
+static bool refuse;		/* the next gate record is refused, as the core refuses one outside the layout */
+static uint32_t last[ERX_PROG_DATA_SLOTS_MAX];	/* each slot's last number the core took */
 
 erx_utcb_t *
 erx_utcb_self(void)
@@ -512,7 +515,10 @@ serve_getattr(const erx_file_record_t *r, erx_file_getattr_reply_t *reply)
  * The program's gate call: the record its words hold, decoded in the caller's form as the file
  * core decodes it, answered wait with its reply already in its slot's cell, as a session that
  * answers before the gate's wait reaches the caller does; or, after late, with its reply
- * published later by another thread, which then rings the doorbell.
+ * published later by another thread, which then rings the doorbell.  Its numbers are the part of
+ * the core's (docs/design-file-requests.md, "A request slot's states") that a program which never
+ * sends a record twice reaches: a record runs only with the number after its slot's last, and a
+ * refused one, after refuse, is answered EINVAL with nothing changed.
  */
 int
 erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
@@ -535,6 +541,12 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 	    sizeof(erx_file_getattr_head_t), erx_prog_data_bytes(w.slot), ERX_PROG_DATA_SLOT_BYTES, copy, &r) ||
 	    r.op->number != ERX_FILE_OP_GETATTR)
 		fail("a gate record the core refuses");
+	if (refuse || w.sequence != last[w.slot] + 1) {
+		refuse = false;
+		status = ERX_FILE_EINVAL;
+		goto answered;
+	}
+	last[w.slot] = w.sequence;
 	serve_getattr(&r, &answer);
 	if (late != 0) {
 		struct late_reply *const later = malloc(sizeof(*later));
@@ -549,6 +561,7 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 	} else {
 		publish(w.slot, w.sequence, &answer, sizeof(answer));
 	}
+answered:
 	pthread_mutex_unlock(&handler_lock);
 	(void)erx_utcb_mr_store(&utcb, 0, (uint32_t)status);
 	reply->raw = 0;
@@ -1394,6 +1407,9 @@ main(int argc, char **argv)
 			printf("ok\n");
 		} else if (strcmp(word, "closing") == 0 && sscanf(line, "%*s %d", &fd) == 1) {
 			closing = fd;
+			printf("ok\n");
+		} else if (strcmp(word, "refuse") == 0) {
+			refuse = true;
 			printf("ok\n");
 		} else if (strcmp(word, "late") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
 			late = (uint32_t)a;

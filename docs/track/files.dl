@@ -475,6 +475,21 @@ item(id: :file_gate_slot_numbers, title: "files, a gate call that fails or is re
     """).
   tag(name: :bug).
   see(target: "docs/design-file-requests.md#waiting").
+  closed(as: :done, note: "fixed as the design's refusal row asks (a refused record changes nothing in the core), not by keeping refusals: liberx keeps no count, and a record's number is one past the number its slot's reply cell holds, which only the core's publish moves, so the two sides cannot part; a new image's area is zeroed, so a fork's child starts at 1 as its entry does. Fiasco's erx_ipc_call makes a call the pause cancels again with the same words (design-fiasco.md, The pause). prog_file_test's stand-in gate takes the core's numbers and a refuse, with the seeded fault 'a refused record leaves its number used'. A gate call that fails without an answer loses its slot for the image's life, so no later record takes its reply. The cancel half is file_gate_cancel_resend_case").
+}
+
+item(id: :file_gate_cancel_resend_case, title: "files, no test makes a gate call cancelled at a pause again", severity: :medium) {
+  body(text: """
+    Fiasco's `erx_ipc_call` (liberx/backend/fiasco/service_stubs.c) makes a call Fiasco cancels
+    again with the same words, as design-fiasco.md's "The pause" says, and the file gate's slot
+    states answer the second copy without running it. Nothing exercises it: `erx_space_pause` is
+    not built. The pause's case, and design-file-requests.md's "A call runs once" row on the
+    programs suite, cancel a program's file call before the file thread takes it, after the step
+    and while it waits, with the seeded fault of a stub that answers the cancel `ERX_EDEAD`.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-fiasco.md").
+  see(target: "docs/design-file-requests.md#waiting").
 }
 
 item(id: :file_gate_closed_wait_hold, title: "files, a gate record's closed wait records no obligation", severity: :medium) {

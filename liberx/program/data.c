@@ -11,10 +11,18 @@
  * (channel.c), and every give wakes them, each looking again under the
  * lock.
  *
- * A file record's slot also keeps the number of the last record sent on it
- * and, while a record waits, a bit in waiting and its requester in
- * cell_waiters, under lock.  The requester marks the slot waiting and joins
- * before its gate call and reads its wake word before each look at the
+ * A file record's number is one past the number its slot's reply cell holds,
+ * the number of the last record the core answered there: the core moves a
+ * slot's number only with a record it takes, so a record it refuses, with
+ * nothing changed, leaves the cell and the next number as they were, and no
+ * count of liberx's own can pass the core's.  A call the kernel cancels is
+ * made again by the backend's call stub with the same words, so the same
+ * number.  A gate call that fails leaves its record's fate unknown, so its
+ * slot is lost: its bit in lost keeps it taken for the image's life, and no
+ * later record on it can be taken for that record's reply.  While a record
+ * waits its slot keeps its number in waited, a bit in waiting and its
+ * requester in cell_waiters, under lock.  The requester marks the slot
+ * waiting and joins before its gate call and reads its wake word before each look at the
  * cell, and the executor looks at the cell of each waiting slot at every
  * doorbell, so a reply published before the gate's wait reaches the
  * requester is found at its first look, and one published later wakes it.
@@ -39,7 +47,8 @@ _Static_assert(ERX_PROG_DATA_SLOTS_MAX <= 32, "taken holds a bit for each slot")
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t taken;
 static erx_prog_waitq_t waiters;
-static uint32_t numbers[ERX_PROG_DATA_SLOTS_MAX];
+static uint32_t lost;
+static uint32_t waited[ERX_PROG_DATA_SLOTS_MAX];
 static uint32_t waiting;
 static erx_prog_waitq_t cell_waiters[ERX_PROG_DATA_SLOTS_MAX];
 
@@ -87,7 +96,7 @@ void
 erx_prog_data_give(uint32_t slot)
 {
 	(void)pthread_mutex_lock(&lock);
-	taken &= ~(UINT32_C(1) << slot);
+	taken &= ~(UINT32_C(1) << slot) | lost;
 	erx_prog_waitq_wake(&waiters);
 	(void)pthread_mutex_unlock(&lock);
 }
@@ -105,11 +114,21 @@ cell_of(uint32_t slot)
 	return ((const erx_file_cell_t *)erx_prog_self()->data_area + slot);
 }
 
-/* Whether slot's cell holds the reply to its record number, read with the acquire that pairs with the session's publish. */
+/*
+ * The number slot's cell holds, read with the acquire that pairs with the session's publish;
+ * the session stores a record's 32-bit number in the 64-bit word.
+ */
+static uint32_t
+cell_number(uint32_t slot)
+{
+	return ((uint32_t)atomic_load_explicit(&cell_of(slot)->sequence, memory_order_acquire));
+}
+
+/* Whether slot's cell holds the reply to its record number. */
 static bool
 cell_answered(uint32_t slot, uint32_t number)
 {
-	return (atomic_load_explicit(&cell_of(slot)->sequence, memory_order_acquire) == number);
+	return (cell_number(slot) == number);
 }
 
 /*
@@ -122,16 +141,16 @@ gate_call(uint32_t slot, uint32_t number, const void *head, size_t len, uint64_t
 {
 	uint64_t msg[ERX_MSG_WORDS] = { 0 };
 	const erx_file_call_word_t w = { .sequence = number, .slot = (uint8_t)slot };
-	const size_t sent = (sizeof(w) + len + sizeof(uint64_t) - 1) / sizeof(uint64_t);
+	const size_t words_out = (sizeof(w) + len + sizeof(uint64_t) - 1) / sizeof(uint64_t);
 	erx_msgtag_t got;
 	uint64_t tag = 0;
 	int status;
 
 	memcpy(msg, &w, sizeof(w));
 	memcpy((uint8_t *)msg + sizeof(w), head, len);
-	for (size_t word = 0; word < sent; word++)
+	for (size_t word = 0; word < words_out; word++)
 		(void)erx_utcb_mr_store(erx_utcb_self(), word, msg[word]);
-	(void)erx_msgtag_raw_words_set(&tag, sent);
+	(void)erx_msgtag_raw_words_set(&tag, words_out);
 	status = erx_ipc_call(erx_prog_self()->file_gate.raw, tag, ERX_WAIT_FOREVER, ERX_WAIT_FOREVER, &got);
 	*words = erx_msgtag_raw_words_get(got.raw) < ERX_MSG_WORDS ? erx_msgtag_raw_words_get(got.raw) : ERX_MSG_WORDS;
 	for (size_t word = 0; status == ERX_OK && word < *words; word++)
@@ -152,11 +171,14 @@ erx_prog_data_call(uint32_t slot, const void *head, size_t len, void *reply, siz
 	if (len > ERX_FILE_HEAD_MAX)
 		return (-EIO);
 	(void)pthread_mutex_lock(&lock);
-	number = ++numbers[slot];
+	number = waited[slot] = cell_number(slot) + 1;
 	waiting |= bit;
 	erx_prog_waitq_join(&cell_waiters[slot], &me);
 	(void)pthread_mutex_unlock(&lock);
 	if (gate_call(slot, number, head, len, words, &got) != ERX_OK || got == 0) {
+		(void)pthread_mutex_lock(&lock);
+		lost |= bit;
+		(void)pthread_mutex_unlock(&lock);
 		status = -EIO;
 	} else {
 		memcpy(&status, words, sizeof(status));
@@ -187,7 +209,7 @@ erx_prog_data_cells(void)
 {
 	(void)pthread_mutex_lock(&lock);
 	for (uint32_t slot = 0; slot < ERX_PROG_DATA_SLOTS_MAX; slot++)
-		if ((waiting & (UINT32_C(1) << slot)) != 0 && cell_answered(slot, numbers[slot]))
+		if ((waiting & (UINT32_C(1) << slot)) != 0 && cell_answered(slot, waited[slot]))
 			erx_prog_waitq_wake(&cell_waiters[slot]);
 	(void)pthread_mutex_unlock(&lock);
 }

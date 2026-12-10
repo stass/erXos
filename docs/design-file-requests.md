@@ -2360,8 +2360,11 @@ looks at both lanes: for each slot marked waiting it loads the cell's
 sequence word with an acquire load, and a word equal to the slot's
 number marks it answered and wakes its requester. The requester copies
 its reply and its bytes out, and only then frees the slot for the next
-call, whose number is one higher, so a cell that still holds the last
-number is never taken for the next record's reply. Every write into an
+call, whose number is one past the cell's, so a cell that still holds
+the last number is never taken for the next record's reply. A gate
+call that fails without an answer leaves its record's fate unknown, so
+its slot is never freed again in that image, and no later record on
+it can take that record's reply. Every write into an
 image's data area is made inside a step under the lock, so the cells of
 one slot are written in the order of their records, and the step that
 ends an image's entry runs before the port driver unmaps the image's
@@ -2374,8 +2377,14 @@ its queued records because its end is queued behind them").
 
 **A request slot's states.** The core keeps, for each of an image's 16
 request slots, the sequence number of its last record and one of three
-states. `liberx` raises the number for every record it sends on a
-slot.
+states. `liberx` keeps no count of its own: a record's number is one
+past the number its slot's reply cell holds, the last record the core
+answered there, since only a record the core takes moves the slot's
+number and a refused one changes nothing. So the two sides' numbers
+cannot part, whatever a refusal or a cancelled call left. A new
+image's area is new memory, whose cells hold 0, so its first record on
+each slot is number 1, as its fresh entry expects, and a `fork`'s
+child, whose image is new, starts where its entry does.
 
 | State | A record with the same number | A record with the next number | The owner's reply |
 | --- | --- | --- | --- |

@@ -415,7 +415,9 @@ int	erx_ipc_wait(uint64_t wait_by, erx_msgtag_t *tag, uint64_t *label) ERX_WARN_
  * A message gate's call and its thread's reply (docs/design-fiasco.md, "Message gates"): the
  * tag's words, and no item, from the public UTCB, the answer's into it. The call's reply tag
  * is *reply; the reply wait answers the thread's one caller, ERX_ENOCALLER with no wait when
- * there is none, then waits as erx_ipc_wait does. The hosted backend refuses both.
+ * there is none, then waits as erx_ipc_wait does. The hosted backend refuses both. A call the
+ * kernel cancels is made again with the same words (docs/design-fiasco.md, "The pause"), so a
+ * receiver may take one call twice, and every gate's protocol answers a second copy harmlessly.
  */
 int	erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
 	    ERX_WARN_UNUSED_RESULT;

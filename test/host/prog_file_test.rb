@@ -396,6 +396,7 @@ class ProgFileTest < Minitest::Test
     # fstat is a getattr record through the image's file gate (docs/design-file-requests.md,
     # "Waiting"): its reply published before the gate's wait reaches the caller is taken at the
     # first look at the cell, and one published later, after late, wakes the caller at the doorbell.
+    # A record the core refuses changes nothing there, so the next fstat on its slot runs.
     'lseek, pread, pwrite and fstat of a file' => [
       ['slots 1', 'ok'],
       ['open cwd /f rdwr|creat 0600', '0'],
@@ -417,9 +418,12 @@ class ProgFileTest < Minitest::Test
       ['fstat 0', '0 100640 2 0 0 5 0.0 -86400.999999999 0.0 65536'],
       ["fail #{-E[:EOVERFLOW]}", 'ok'],
       ['fstat 0', E[:EOVERFLOW].to_s],
+      ['refuse', 'ok'],
+      ['fstat 0', E[:EINVAL].to_s],
+      ['fstat 0', '0 100640 2 0 0 5 0.0 -86400.999999999 0.0 65536'],
       ['log', 'lcreate:/f:0x2:0600 write:0:5:0 seek:0:0:cur seek:0:-2:eof read:0:100:0 seek:0:-6:cur ' \
               'seek:0:9223372036854775807:cur pread:0:1:3:0 read:0:100:0 pwrite:0:1:2:0 pread:0:0:100:0 ' \
-              'pread:0:99:4:0 getattr:0 getattr:0 getattr:0']
+              'pread:0:99:4:0 getattr:0 getattr:0 getattr:0 getattr:0']
     ]
   }.freeze
 
@@ -449,6 +453,8 @@ class ProgFileTest < Minitest::Test
     'a requester sleeps before it looks at its cell' =>
       ['lseek, pread, pwrite and fstat of a file', DATA, '!cell_answered(slot, number); seen',
        '(erx_prog_wake_sleep(seen, ERX_WAIT_FOREVER), !cell_answered(slot, number)); seen'],
+    'a refused record leaves its number used' =>
+      ['lseek, pread, pwrite and fstat of a file', DATA, 'number = waited[slot] = cell_number(slot) + 1;', 'number = ++waited[slot];'],
     'the doorbell wakes no requester' =>
       ['lseek, pread, pwrite and fstat of a file', DATA, "\t\t\terx_prog_waitq_wake(&cell_waiters[slot]);\n", "\t\t\t;\n"],
     'a time the server did not give is read' =>

@@ -801,23 +801,35 @@ stub_timeout(uint64_t deadline)
  * capability at gate's entry's slot in the gate window, which holds nothing else, and which
  * a closed entry leaves empty (stub_call_refused). The caller's window is closed too, so its
  * reply maps nothing whatever its tag says.
+ *
+ * A cancelled call is made again with the same words from the public UTCB: the root's pause
+ * (docs/design-fiasco.md, "The pause") cancels it and resumes the thread, so no caller sees the
+ * pause, and a receiver whose thread ended answers the next try Not_existent, refused below; a
+ * receiver that took the first call answers the second as its protocol does for a call made
+ * twice (the file gate's request slots, docs/design-file-requests.md, "Waiting").
  */
 int
 erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
 {
+	/* Fiasco's L4_error::Canceled, in the send and the receive phase (kernel/src/abi/l4_error.cpp). */
+	enum { IPC_CANCELED = 6, IPC_R_CANCELED = 7 };
 	const l4_cap_idx_t slot = (l4_cap_idx_t)erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, gate);
 	l4_utcb_t *const utcb = l4_utcb();
 	l4_msgtag_t answer;
-	unsigned words;
+	unsigned words, error;
 
 	if (stub_message_words(tag, &words) != ERX_OK)
 		return (ERX_EINVAL);
 	if (!l4_is_valid_cap(slot))
 		return (stub_call_refused(gate));
-	stub_words_send(utcb, words);
-	erx_fiasco_window_close(utcb);
-	answer = l4_ipc_call(slot, utcb, l4_msgtag(0, words, 0, 0), l4_timeout(stub_timeout(send_by), stub_timeout(reply_by)));
-	switch (l4_ipc_error(answer, utcb)) {
+	do {
+		stub_words_send(utcb, words);
+		erx_fiasco_window_close(utcb);
+		answer = l4_ipc_call(slot, utcb, l4_msgtag(0, words, 0, 0),
+		    l4_timeout(stub_timeout(send_by), stub_timeout(reply_by)));
+		error = (unsigned)l4_ipc_error(answer, utcb);
+	} while (error == IPC_CANCELED || error == IPC_R_CANCELED);
+	switch (error) {
 	case 0:
 		break;
 	case L4_IPC_ENOT_EXISTENT:
@@ -826,7 +838,7 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 	case L4_IPC_RETIMEOUT:
 		return (ERX_ETIMEDOUT);
 	default:
-		/* Cancelled or aborted: the gate's thread dropped the call. */
+		/* Aborted, or another failure: the call was not answered. */
 		return (ERX_EDEAD);
 	}
 	reply->raw = 0;
