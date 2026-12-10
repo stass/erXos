@@ -302,12 +302,19 @@ is a fixed structure for its operation, every fixed-size field in
 place and, for each text or list, the count of its bytes; the tail is
 those bytes in field order, in the record's **slot**, the 64 KiB
 that travels with it. So a path, a place's names and a write's bytes
-all lie in the slot, each value has one encoding, and a core reads
-each byte a program could change once, copying what it checks
-before it checks it. A program's record names its file by a path,
-which its core resolves over the program's table; only an owner's
-record names a grant or an open with names, and a core refuses such
-a place from a program
+all lie in the slot. The writer writes every byte, zero where no value
+is, so each record has one encoding, and its head carries the version
+of the layouts it was written against, which every reader checks. A
+core reads each byte a program could change once, copying what it
+checks before it checks it. A record has two forms with one layout:
+the **caller's form** names its file by a path, which the core
+resolves over the caller's table, and the **owner's form** by a
+place, a grant's root or an open and the names walked from it. A
+program writes only the caller's form, so its core refuses a grant, a
+place's names or a lock's owner from it; the domain's own Erlang, the
+bridge among it, may name places too. Every path and every place says
+whether a link at its end is followed, so an owner never runs an
+operation at a link the operation should have gone through
 ([design-file-requests.md, The record's binary form](../design-file-requests.md#the-records-binary-form)).
 
 9P2000.L's bytes exist only at the machine's edges, where a codec

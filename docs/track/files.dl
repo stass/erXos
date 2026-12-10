@@ -108,20 +108,19 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
     descriptions in the core, `/tmp`'s tree in the core, and `prim_file` on the core. Not built:
     `erx_ipc_call` and `erx_ipc_reply_wait` answer `ERX_ENOTSUP` on Fiasco, `/tmp` is served by
     `erx_ramfs`, paths resolve in `erx_path` and descriptions are `erx_file_description`
-    processes. The record's binary form is not yet stated well enough to generate: a program's
-    record by a path, with its request slot and number, has no declaration in `file.txt`, which
-    declares only places; where a place's names and a record's other text lie (16 names of 255
-    bytes do not fit in a call's words) is not stated; the design's reply of "a status and one
-    value" disagrees with `file.txt`'s replies of several fields (`write`, `getlock`, `open`, a
-    stopped walk); `wait`, `held`, a stopped walk and what it met have no numbers; and whether the
-    Erlang binary decoder of rung 3's next change lands with the C decoder, as the "Record
-    decoders" test's C-against-Erlang case needs, is not said.
+    processes. `abi/protocols/file.txt` does not yet hold what the record's binary form adds to it
+    (the list "What `file.txt` declares for it" of the design's binary form): the numbers, the two
+    forms' marks, the caller's paths and own records, `here` and `now` in kinds of their own, a
+    `link` in every place, `dev`, the 9P2000.L directory entry and the attributes' sizes; and
+    `erx_fs_owner` runs `getattr` and `setattr` on a place's last name even when it is a link,
+    since no place yet says whether the operation follows that link.
     """).
-  asks(question: "Settle the record's binary form in the design before its C layouts are generated: "
-                 "the program's record by a path with its slot and number, where text lies, the "
-                 "reply's fields, the numbers of wait, held and a stopped walk, and whether the "
-                 "Erlang binary decoder lands with the C one.").
+  asks(question: "Choose the largest extended attribute a record sets: what a 64 KiB slot leaves "
+                 "beside the path and the name (at least 61,169 bytes, recommended), or a second "
+                 "data slot for the value (design-file-requests.md, Open decisions).").
   see(target: "docs/design-file-requests.md#the-file-record").
+  see(target: "docs/design-file-requests.md#the-records-binary-form").
+  see(target: "docs/design-file-requests.md#open-decisions").
   see(target: "docs/design-file-requests.md#security").
   see(target: "docs/design-file-requests.md#tests").
   see(target: "docs/design-fiasco.md#message-gates").
