@@ -3364,3 +3364,15 @@ item(id: :musl_archive_keeps_removed_sources_objects, title: "musl, `musl/Makefi
     """).
   tag(name: :bug).
 }
+
+item(id: :runtime_one_utf8_check_for_liberx, title: "runtime, one UTF-8 check for `liberx`", severity: :low) {
+  body(text: """
+    `liberx/erx_utf8.c`'s `erx_utf8_text_valid` (well-formed UTF-8, no NUL) is the resolver's text check;
+    `liberx/release_fs.c` keeps a private copy of the same function (`erx_release_fs_utf8_valid`) and
+    `liberx/erx_etf.c` one for atom text. Move both onto `erx_utf8_text_valid` and add `liberx/erx_utf8.c`
+    to the build lists and fuzz targets that name `release_fs.c` and `erx_etf.c`, so one function decides
+    what text is UTF-8.
+    """).
+  tag(name: :bug).
+  see(target: "docs/style.md#readability-standard").
+}

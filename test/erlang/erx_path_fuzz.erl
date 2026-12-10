@@ -33,6 +33,8 @@
 
 -module(erx_path_fuzz).
 -export([run/1]).
+%% The generators test/erlang/erx_resolve_diff.erl draws its cases from.
+-export([tree/1, table/1, cwd/1, path/0, steered_path/2, raw_bytes/0]).
 
 -define(CASES, 4000).
 -define(PATHS, 25).

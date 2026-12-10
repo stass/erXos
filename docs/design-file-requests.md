@@ -2801,7 +2801,10 @@ from the package before it, never from today's stamped legs.
    session's path call's and description's processes. Then the resolver in
    C and `prim_file` on the core. Until package 5, the core hands
    every record for another domain's file to the domain's sender of
-   package 3.
+   package 3. The resolver's pure function, with its differential test
+   against `erx_path` and its fuzz target, is built before the gate,
+   since the core cannot answer a program's path call without it; only
+   its wiring into the core and `prim_file` waits for this place.
 5. **Rungs 5 and 6, the serving core and its record lanes.** The
    domain library's record lanes with the connection, each bell bound
    by its reader to its file thread; the core of
