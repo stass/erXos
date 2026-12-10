@@ -585,7 +585,16 @@ keeps its identity and an unlinked file its storage while the core
 needs them. Those opens take room in the owner's table of open
 files, so when a client's open finds that table full, the owner first
 has the core let go a file it keeps but nobody is using, and answers
-`ENFILE` only when there is none. The core makes itself only the opens, for reading or with
+`ENFILE` only when there is none. What the core keeps is bounded by
+the owner's share: a row for each file in a table laid out like the
+grant and open tables, and names and page records in cells cut from
+the same reserve of pages `/tmp`'s tree uses, so a reply whose fills
+the reserve cannot hold is answered `short` and run again, as a write
+to `/tmp` is. A filled page is the block cache's own bytes, held by
+reference; when the core drops it, by eviction or because the owner
+reported its file changed, the reference goes back through the core's
+queue, which the server's file thread takes, and the bytes are let
+go. The core makes itself only the opens, for reading or with
 no access, that the owner would have made with no effect but that
 hold, and ends their closes itself. Every other open, a writer's, a
 create's or a raw disk's among them, is the owner's, with its own
