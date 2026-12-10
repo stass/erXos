@@ -21,13 +21,14 @@ class ErxFileServeTest < Minitest::Test
   SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
   SOURCES = [File.join(ROOT, 'liberx/erx_file_core.c'), File.join(ROOT, 'liberx/erx_file_lane.c'),
              File.join(ROOT, 'liberx/erx_file_record.c'), File.join(ROOT, 'liberx/erx_utf8.c'),
+             File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_serve_driver.c')].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
            ending table triggers release nodewords names lanecancel takes
-           lanedown ownerlane].freeze
+           lanedown ownerlane fills meets].freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -47,8 +48,8 @@ MUTANTS = {
   'an open answered after its grant\'s end freed with no end record' =>
     ["\t\trow_step(c, id, ROW_MADE_LATE);\n", "\t\trow_step(c, id, ROW_UNMADE);\n", 'words'],
   'a rename_open\'s replaced word handed back as clunk' =>
-    ['done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = *word };',
-     'done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = *word };', 'words'],
+    ['word->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = word->word };',
+     'word->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = word->word };', 'words'],
   'the owner\'s end queuing nothing' =>
     ['return (TO(ROW_DEAD_QUEUED, ROW_QUEUE));', 'return (TO(ROW_DEAD_QUEUED, ROW_STAY));', 'words'],
   'the lane\'s end leaving its grants live' =>
@@ -61,7 +62,7 @@ MUTANTS = {
   'a later place looked up only among the first grant\'s rows' =>
     ["\t\t\treturn (error);\n\t\tif (k == 0)\n", "\t\t\treturn (k == 0 ? error : EXDEV);\n\t\tif (k == 0)\n", 'later'],
   'a rename_open\'s new word dropped' =>
-    ["\t\t\tdone->back.word = o->row.word;\n\t\t\to->row.word = *word;\n", "\t\t\tdone->back.word = o->row.word;\n",
+    ["\t\t\tword->back.word = o->row.word;\n\t\t\to->row.word = word->word;\n", "\t\t\tword->back.word = o->row.word;\n",
      'moves'],
   'the retirement dropped' =>
     ['r->state = r->generation == GENERATION_LAST ? ROW_RETIRED : ROW_FREE;', 'r->state = ROW_FREE;', 'generations'],
@@ -145,6 +146,15 @@ MUTANTS = {
   'a lane\'s index freed at its taken end with a record still in flight' =>
     ["\tif (--k->detached == 0)\n", "\tif (--k->detached == 0 || k->next == QUEUE_NONE)\n", 'lanedown',
      'liberx/erx_file_core.c'],
+  "an offer's names' order not checked" =>
+    ["\t\tif (i > 0 && erx_name_cmp(", "\t\tif (false && erx_name_cmp(", 'fills'],
+  "a fill's page index checked against the page count plus one" =>
+    ['if (f->pages[i].index >= pages ||', 'if (f->pages[i].index > pages ||', 'fills'],
+  "a not-taken row's open answered free" =>
+    ['f->open.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = f->open.word };',
+     'f->open.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = f->open.word };', 'fills'],
+  'each fill checked against the share alone' =>
+    ['if (cost > o->share - charged)', 'if (cost > o->share + 0 * charged)', 'meets'],
   'an owner\'s end leaving the records of an ended lane in flight' =>
     ["\t\tif (!f->live || f->kind != FLIGHT_LANE || f->owner != owner)\n\t\t\tcontinue;\n\t\terx_file_flight_finish",
      "\t\tif (f->live || true)\n\t\t\tcontinue;\n\t\terx_file_flight_finish", 'ownerlane']

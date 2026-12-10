@@ -65,6 +65,7 @@
 #include <erx/file_lane.h>
 #include <erx/shm.h>
 
+#include "erx_avl.h"
 #include "erx_file_core_impl.h"
 
 #define	OPENS			ERX_FILE_GRANT_OPENS
@@ -371,7 +372,8 @@ erx_file_caller_end(erx_file_core_t *c, uint32_t index)
 erx_file_effects_t
 erx_file_leave(erx_file_core_t *c, done_t done)
 {
-	erx_file_effects_t fx = { .ok = done.ok, .ring = done.ring, .back = done.back };
+	erx_file_effects_t fx = { .ok = done.ok, .ring = done.ring, .lack = done.lack,
+	    .spare = erx_file_reserve_spare(&c->reserve) };
 
 	fx.port = c->queue_head != QUEUE_NONE && !c->told;
 	if (fx.port)
@@ -684,23 +686,23 @@ erx_file_node_close_idle(erx_file_core_t *c, uint32_t owner)
 }
 
 static done_t
-release(erx_file_core_t *c, uint32_t owner)
+release(erx_file_core_t *c, uint32_t owner, erx_file_back_t *back)
 {
 	owner_t *o = live_owner(c, owner);
 	uint32_t n = o == NULL ? ROW_NONE : node_idle(c, o);
-	done_t done = { .ok = n != ROW_NONE };
 
+	*back = (erx_file_back_t){ .kind = ERX_FILE_BACK_NONE };
 	if (n == ROW_NONE)
-		return (done);
-	done.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = c->node[n].row.word };
+		return ((done_t){ .ok = false });
+	*back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = c->node[n].row.word };
 	row_step(c, node_id(c, n), ROW_RELEASE);
-	return (done);
+	return ((done_t){ .ok = true });
 }
 
 erx_file_effects_t
-erx_file_release(erx_file_core_t *c, uint32_t owner)
+erx_file_release(erx_file_core_t *c, uint32_t owner, erx_file_back_t *back)
 {
-	return (erx_file_leave(c, release(c, owner)));
+	return (erx_file_leave(c, release(c, owner, back)));
 }
 
 /* Grant row g ends: no record finds it, each of its live owner opens ends, and its end record follows its last open. */
@@ -972,15 +974,20 @@ erx_file_lane_step(erx_file_core_t *c, uint64_t label, uint32_t position)
 }
 
 bool
-erx_file_owner_start(erx_file_core_t *c, uint32_t *owner)
+erx_file_owner_start(erx_file_core_t *c, uint64_t share, uint64_t price, uint32_t *owner)
 {
+	/* An open's price within the share keeps every fill's charge from wrapping. */
+	if (price > share || share > UINT64_MAX / 2)
+		return (false);
 	for (uint32_t i = 0; i < c->owners; i++) {
 		if (c->owner[i].live)
 			continue;
 		/* Owner numbers are never given twice: once the counter wraps no owner starts. */
 		if (c->owner_next == ERX_FILE_OWNER_SESSION)
 			return (false);
-		c->owner[i] = (owner_t){ .live = true, .id = c->owner_next++, .use_head = ROW_NONE, .use_tail = ROW_NONE };
+		c->owner[i] = (owner_t){ .live = true, .id = c->owner_next++, .use_head = ROW_NONE, .use_tail = ROW_NONE,
+		    .share = share, .price = price };
+		(void)erx_cells_init(&c->owner[i].cells, ERX_FILE_FILL_CELL);
 		*owner = c->owner[i].id;
 		return (true);
 	}
@@ -1104,6 +1111,7 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 	for (uint32_t n = 0; n < c->node_fresh; n++)
 		if (c->node[n].owner == owner)
 			row_step(c, node_id(c, n), ROW_OWNER_END);
+	erx_cells_end(&o->cells, &c->reserve);
 	o->live = false;
 	return ((done_t){ .ok = true });
 }
@@ -1384,8 +1392,7 @@ end_answered(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op
  * for an open made after its grant or its lane ended, which ends at once.
  */
 static int
-rows_answered(erx_file_core_t *c, const flight_t *f, bool ok, const uint64_t *word, erx_file_reply_t *out,
-    done_t *done)
+rows_answered(erx_file_core_t *c, const flight_t *f, bool ok, erx_file_given_t *word, erx_file_reply_t *out)
 {
 	uint32_t id = f->open != ROW_NONE ? open_id(c, f->grant, f->open) : ROW_NONE;
 	open_row_t *o = f->open != ROW_NONE ? open_at(c, f->grant, f->open) : NULL;
@@ -1406,10 +1413,10 @@ rows_answered(erx_file_core_t *c, const flight_t *f, bool ok, const uint64_t *wo
 		if (word == NULL)
 			return (0);
 		/* The two words share the open's handle: the one the row does not keep comes back free. */
-		done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = *word };
+		word->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = word->word };
 		if (same) {
-			done->back.word = o->row.word;
-			o->row.word = *word;
+			word->back.word = o->row.word;
+			o->row.word = word->word;
 		}
 		return (0);
 	default:
@@ -1421,7 +1428,7 @@ rows_answered(erx_file_core_t *c, const flight_t *f, bool ok, const uint64_t *wo
 		row_step(c, id, ROW_UNMADE);
 		return (0);
 	}
-	o->row.word = *word;
+	o->row.word = word->word;
 	if (!f->attached || c->grant[f->grant].row.state != ROW_LIVE) {
 		row_step(c, id, ROW_MADE_LATE);
 		return (EIO);
@@ -1443,9 +1450,106 @@ rows_answered(erx_file_core_t *c, const flight_t *f, bool ok, const uint64_t *wo
 	return (0);
 }
 
+/*
+ * Whether fill f is well formed ("A reply's offer in C"): read access only
+ * for a regular file; names only for a directory, each 1 to 255 bytes and
+ * in strictly increasing erx_name_cmp order; pages only for a regular
+ * file, at strictly increasing indexes below the page count of its size.
+ */
+static bool
+fill_formed(const erx_file_fill_t *f)
+{
+	uint32_t type = f->attr.attr.mode & ERX_P9_S_IFMT;
+	uint64_t size = f->attr.attr.size;
+	uint64_t pages = size / ERX_FILE_FILL_PAGE + (size % ERX_FILE_FILL_PAGE != 0);
+
+	if (f->access != ERX_FILE_FILL_NONE && (f->access != ERX_FILE_FILL_READ || type != ERX_P9_S_IFREG))
+		return (false);
+	if (f->complete && type != ERX_P9_S_IFDIR)
+		return (false);
+	if (!f->complete && f->nnames != 0)
+		return (false);
+	for (uint32_t i = 0; i < f->nnames; i++) {
+		const erx_file_fill_name_t *n = &f->names[i];
+
+		if (n->len == 0 || n->len > ERX_FILE_FILL_NAME_MAX)
+			return (false);
+		if (i > 0 && erx_name_cmp(f->names[i - 1].bytes, f->names[i - 1].len, n->bytes, n->len) >= 0)
+			return (false);
+	}
+	if (f->npages != 0 && type != ERX_P9_S_IFREG)
+		return (false);
+	for (uint32_t i = 0; i < f->npages; i++)
+		if (f->pages[i].index >= pages || (i > 0 && f->pages[i].index <= f->pages[i - 1].index))
+			return (false);
+	return (true);
+}
+
+/*
+ * The one pass over an offer before anything of it is taken: the cells its
+ * well-formed fills could take together, a cell for each name and each
+ * page, as if none met a row or a page already held.  The fills are added
+ * in the reply's order, each charged its row's 384 and open price, 384 a
+ * name and 384 and 4 KiB a page, and one that would carry the charges past
+ * o's share is left out, so the cells counted are at most a share's worth.
+ */
+static uint64_t
+offer_cells(const owner_t *o, const erx_file_offer_t *offer)
+{
+	uint64_t charged = 0, cells = 0, cost;
+
+	for (uint32_t i = 0; i < offer->nfills; i++) {
+		const erx_file_fill_t *f = &offer->fills[i];
+
+		if (!fill_formed(f))
+			continue;
+		cost = ERX_FILE_FILL_CELL + o->price + (uint64_t)f->nnames * ERX_FILE_FILL_CELL +
+		    (uint64_t)f->npages * (ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE);
+		if (cost > o->share - charged)
+			continue;
+		charged += cost;
+		cells += (uint64_t)f->nnames + f->npages;
+	}
+	return (cells);
+}
+
+/* Each fill of offer is not taken: its row's open comes back clunk, for the owner to clunk, and each page free. */
+static void
+fills_not_taken(erx_file_offer_t *offer)
+{
+	for (uint32_t i = 0; i < offer->nfills; i++) {
+		erx_file_fill_t *f = &offer->fills[i];
+
+		if (f->open.word != 0)
+			f->open.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = f->open.word };
+		for (uint32_t p = 0; p < f->npages; p++)
+			f->pages[p].word.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = f->pages[p].word.word };
+	}
+}
+
+/* Every place of a word in the call starts answered none: the core keeps it unless the step says otherwise. */
+static void
+places_none(erx_file_given_t *word, erx_file_offer_t *offer)
+{
+	if (word != NULL)
+		word->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_NONE };
+	for (uint32_t i = 0; i < offer->nfills; i++) {
+		erx_file_fill_t *f = &offer->fills[i];
+
+		f->open.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_NONE };
+		for (uint32_t p = 0; p < f->npages; p++)
+			f->pages[p].word.back = (erx_file_back_t){ .kind = ERX_FILE_BACK_NONE };
+	}
+}
+
+/*
+ * The reply itself, once its offer's cells are covered: its record or end
+ * record found, held to it and published.  A dropped reply's word comes back
+ * free in its place: no row took it.
+ */
 static done_t
-serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
-    size_t head_len, const void *slot, size_t slot_len, const uint64_t *word, erx_file_reply_t *out, uint8_t *copy)
+reply_answered(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
+    size_t head_len, const void *slot, size_t slot_len, erx_file_given_t *word, erx_file_reply_t *out, uint8_t *copy)
 {
 	done_t done = { .ok = true };
 	flight_t *f;
@@ -1474,7 +1578,7 @@ serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op,
 	} else if (!moves && word != NULL) {
 		goto drop;
 	}
-	instead = rows_answered(c, f, ok, word, out, &done);
+	instead = rows_answered(c, f, ok, word, out);
 	if (f->attached) {
 		if (instead != 0)
 			*out = status_reply(instead);
@@ -1486,12 +1590,40 @@ serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op,
 	return (done);
 drop:
 	c->dropped++;
+	if (word != NULL)
+		word->back = (erx_file_back_t){ .word = word->word, .kind = ERX_FILE_BACK_FREE };
 	return ((done_t){ .ok = false });
+}
+
+/*
+ * reply/2's step: the offer is checked and its cells counted before the
+ * reply is held to its record, and a reserve that lacks their pages answers
+ * short with nothing changed; then the reply is answered and each fill is
+ * answered not taken in its places.
+ */
+static done_t
+serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
+    size_t head_len, const void *slot, size_t slot_len, erx_file_given_t *word, erx_file_offer_t *offer,
+    erx_file_reply_t *out, uint8_t *copy)
+{
+	owner_t *o = live_owner(c, owner);
+	uint64_t pages = o != NULL ? erx_cells_pages(&o->cells, offer_cells(o, offer)) : 0;
+	uint32_t lack = 0;
+	done_t done;
+
+	places_none(word, offer);
+	if (!erx_file_reserve_covers(&c->reserve, pages, &lack))
+		return ((done_t){ .lack = lack });
+	done = reply_answered(c, owner, tag, op, head, head_len, slot, slot_len, word, out, copy);
+	fills_not_taken(offer);
+	return (done);
 }
 
 erx_file_effects_t
 erx_file_serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
-    size_t head_len, const void *slot, size_t slot_len, const uint64_t *word, erx_file_reply_t *out, uint8_t *copy)
+    size_t head_len, const void *slot, size_t slot_len, erx_file_given_t *word, erx_file_offer_t *offer,
+    erx_file_reply_t *out, uint8_t *copy)
 {
-	return (erx_file_leave(c, serve_reply(c, owner, tag, op, head, head_len, slot, slot_len, word, out, copy)));
+	return (erx_file_leave(c, serve_reply(c, owner, tag, op, head, head_len, slot, slot_len, word, offer, out,
+	    copy)));
 }

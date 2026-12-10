@@ -24,7 +24,8 @@ class ErxFileCoreTest < Minitest::Test
   CORE = File.join(ROOT, 'liberx/erx_file_core.c')
   IMPL = File.join(ROOT, 'liberx/erx_file_core_impl.h')
   SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
-  SOURCES = [SERVE, File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
+  SOURCES = [SERVE, File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
+             File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
              File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_core_driver.c')].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')

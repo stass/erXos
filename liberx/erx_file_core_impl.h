@@ -113,13 +113,18 @@ typedef struct flight {
 /*
  * An owner of the runtime: its row lives from erx_file_owner_start to
  * erx_file_owner_end.  Its live node rows are linked by use, the least
- * recently used at use_head.
+ * recently used at use_head.  share is the bytes its fills may take and
+ * price what it keeps for each row's open; cells is its one set of
+ * ERX_FILE_FILL_CELL cells, cut from the core's reserve.
  */
 typedef struct owner {
 	bool		live;
 	uint32_t	id;
 	uint32_t	use_head;
 	uint32_t	use_tail;
+	uint64_t	share;
+	uint64_t	price;
+	erx_cells_t	cells;
 } owner_t;
 
 /*
@@ -370,6 +375,7 @@ struct erx_file_core {
 	node_row_t	*node;
 	cancel_cell_t	*cell;
 	erx_file_room_t	*room;
+	erx_file_reserve_t reserve;
 };
 
 /* The caller table (erx_file_core.c): an index's caller, its label, the live caller a label names, and giving one out. */
@@ -391,13 +397,14 @@ uint32_t	erx_file_lane_place(const erx_file_core_t *, uint32_t lane, uint32_t po
 
 /*
  * What a step did, which it hands the one exit, erx_file_leave: it has no
- * port, so no step can set or forget the trigger, which the exit derives
- * from the queue.
+ * port or spare pages, so no step can set or forget the trigger or keep
+ * pages past the keep, which the exit derives from the queue and the
+ * reserve.  lack is nonzero only for a short answer.
  */
 typedef struct done {
 	bool		ok;
 	uint64_t	ring;
-	erx_file_back_t	back;
+	uint32_t	lack;
 } done_t;
 
 /*

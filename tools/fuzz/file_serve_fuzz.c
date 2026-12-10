@@ -35,7 +35,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 #define	POS		ERX_FILE_LANE_POSITIONS
 #define	SLOT		ERX_PROG_DATA_SLOT_BYTES
 #define	DOMAINS		3
-#define	WORDS		1024
+#define	WORDS		4096
+/* The owner's share: small, so the fuzzer's fills cross it. */
+#define	SHARE		(64u * 1024)
+#define	FILLS		3
+#define	FILL_NAMES	8
+#define	FILL_PAGES	8
 #define	PENDING		4096
 
 #define	REQUIRE(cond) do { if (!(cond)) abort(); } while (0)
@@ -191,21 +196,153 @@ send(uint32_t i, uint8_t kind, uint8_t a, uint8_t b)
 		triggered |= erx_file_lane_step(core, l->label, e).port;
 }
 
-/* The owner answers pending carry i: ok, making an open with a new word where it makes one, or an errno. */
-static void
-answer(uint32_t i, bool ok)
+/*
+ * The C form of an offer, as the edge of reply/2 builds it, from up to
+ * 1 + 4 * FILLS bytes of b: its fills' types, accesses, names (in order, out
+ * of order, repeated, empty or too long), pages (in or past their file's
+ * size) and words, and a report.  Every word it carries is a new one.
+ */
+static erx_file_fill_t fills[FILLS];
+static erx_file_fill_name_t fill_names[FILLS][FILL_NAMES];
+static erx_file_fill_page_t fill_pages[FILLS][FILL_PAGES];
+static uint8_t name_text[2 * FILL_NAMES + 256], page_text[ERX_FILE_FILL_PAGE];
+static const uint64_t report_paths[4] = { 1, 2, 3, 4 };
+
+static uint8_t
+byte_at(const uint8_t *b, size_t n, size_t i)
 {
-	static _Alignas(8) uint8_t h[64], slot[64];
+	return (i < n ? b[i] : 0);
+}
+
+static erx_file_offer_t
+offer_of(const uint8_t *b, size_t n)
+{
+	static const uint32_t modes[4] = { ERX_P9_S_IFREG, ERX_P9_S_IFDIR, ERX_P9_S_IFLNK, 0 };
+	erx_file_offer_t of = { .fills = fills };
+	uint8_t x0, x1, x2, x3;
+
+	memset(name_text, 'a', sizeof(name_text));
+	if (n == 0)
+		return (of);
+	of.nfills = b[0] % (FILLS + 1);
+	of.report = (erx_file_report_t){ .whole = (b[0] & 4) != 0, .npaths = (b[0] >> 3) % 5, .paths = report_paths };
+	for (uint32_t f = 0; f < of.nfills; f++) {
+		erx_file_fill_t *fl = &fills[f];
+
+		x0 = byte_at(b, n, 1 + 4 * f), x1 = byte_at(b, n, 2 + 4 * f), x2 = byte_at(b, n, 3 + 4 * f);
+		x3 = byte_at(b, n, 4 + 4 * f);
+		*fl = (erx_file_fill_t){ .path = x1, .access = (uint8_t)((x0 >> 2) % 3), .complete = (x0 & 16) != 0,
+		    .nnames = x1 % (FILL_NAMES + 1), .names = fill_names[f], .pages = fill_pages[f] };
+		fl->attr.attr.mode = modes[x0 & 3];
+		fl->attr.attr.size = (uint64_t)x3 * 1024;
+		if ((x0 & 32) != 0 && nwords + 2 < WORDS)
+			fl->open.word = word_new((model_t){ .open = true });
+		/* Names "a", "aa", ... increase; bit 6 repeats each, bit 7 makes the last empty or too long. */
+		for (uint32_t k = 0; k < fl->nnames; k++)
+			fill_names[f][k] = (erx_file_fill_name_t){ .bytes = name_text,
+			    .len = (x0 & 64) != 0 ? 1 + k / 2 : 1 + k, .path = 100 + k };
+		if ((x0 & 128) != 0 && fl->nnames > 0)
+			fill_names[f][fl->nnames - 1].len = (x3 & 1) != 0 ? 0 : 256;
+		fl->npages = nwords + FILL_PAGES + 2 < WORDS ? x2 % (FILL_PAGES + 1) : 0;
+		for (uint32_t k = 0; k < fl->npages; k++)
+			fill_pages[f][k] = (erx_file_fill_page_t){ .index = k + (x2 >> 6), .bytes = page_text,
+			    .word = { .word = word_new((model_t){ 0 }) } };
+	}
+	return (of);
+}
+
+/*
+ * The core answered every place of of: none after a short step; otherwise,
+ * since no fill is taken, each row's open clunk and each page free, which the
+ * model takes back.
+ */
+static void
+offer_answered(const erx_file_offer_t *of, bool short_step)
+{
+	for (uint32_t f = 0; f < of->nfills; f++) {
+		const erx_file_fill_t *fl = &of->fills[f];
+
+		if (short_step || fl->open.word == 0) {
+			REQUIRE(fl->open.back.kind == ERX_FILE_BACK_NONE);
+		} else {
+			REQUIRE(fl->open.back.kind == ERX_FILE_BACK_CLUNK && fl->open.back.word == fl->open.word);
+			word_back(fl->open.word);
+		}
+		for (uint32_t k = 0; k < fl->npages; k++) {
+			const erx_file_given_t *g = &fl->pages[k].word;
+
+			REQUIRE(g->back.kind == (short_step ? ERX_FILE_BACK_NONE : ERX_FILE_BACK_FREE));
+			if (!short_step) {
+				REQUIRE(g->back.word == g->word);
+				word_back(g->word);
+			}
+		}
+	}
+}
+
+/* Every page of a spare list back to the domain, each wholly zero. */
+static void
+spare_back(erx_file_spare_t spare)
+{
+	static const uint8_t zero[ERX_FILE_RESERVE_PAGE];
+	void *page;
+
+	while ((page = erx_file_reserve_next(&spare)) != NULL) {
+		REQUIRE(memcmp(page, zero, sizeof(zero)) == 0);
+		free(page);
+	}
+}
+
+/*
+ * The edge of reply/2: the step with offer of, and after a short answer, which
+ * answered every place none and asked at most a share's worth of cells' pages,
+ * the pages it lacks and the same step again, which is never short.
+ */
+static erx_file_effects_t
+edge_reply(const erx_file_carry_t *c, const void *h, size_t len, size_t slot_len, erx_file_given_t *word,
+    erx_file_offer_t *of, erx_file_reply_t *out)
+{
+	static _Alignas(8) uint8_t slot[64];
+	erx_file_effects_t done = erx_file_serve_reply(core, owner, c->tag, c->op, h, len, slot, slot_len, word, of, out,
+	    copy);
+
+	if (done.lack != 0) {
+		REQUIRE(!done.ok && done.lack <= (SHARE / ERX_FILE_FILL_CELL + 9) / 10);
+		REQUIRE(word == NULL || word->back.kind == ERX_FILE_BACK_NONE);
+		offer_answered(of, true);
+		for (uint32_t k = 0; k < done.lack; k++) {
+			void *page = aligned_alloc(ERX_FILE_RESERVE_PAGE, ERX_FILE_RESERVE_PAGE);
+
+			REQUIRE(page != NULL);
+			erx_file_give(core, page);
+		}
+		done = erx_file_serve_reply(core, owner, c->tag, c->op, h, len, slot, slot_len, word, of, out, copy);
+		REQUIRE(done.lack == 0);
+	}
+	spare_back(done.spare);
+	offer_answered(of, false);
+	return (done);
+}
+
+/*
+ * The owner answers pending carry i: ok, making an open with a new word where
+ * it makes one, or an errno, with the offer the bytes b make.
+ */
+static void
+answer(uint32_t i, bool ok, const uint8_t *b, size_t n)
+{
+	static _Alignas(8) uint8_t h[64];
 	erx_file_carry_t c = pending[i];
 	erx_file_reply_t out;
 	erx_file_effects_t done;
+	erx_file_offer_t of = offer_of(b, n), none = { 0 };
+	erx_file_given_t given = { 0 };
 	uint64_t w = 0;
 	size_t len = 8;
 	int32_t status = ok ? 0 : ENOENT;
 
 	pending[i] = pending[--npending];
 	memset(h, 0, sizeof(h));
-	memset(slot, 0, sizeof(slot));
 	memcpy(h, &status, 4);
 	if (ok && nwords + 1 < WORDS && c.end == ERX_FILE_END_NONE && (c.op == ERX_FILE_OP_OPEN || c.op == ERX_FILE_OP_MKDIR ||
 	    c.op == ERX_FILE_OP_RENAME_OPEN)) {
@@ -219,21 +356,23 @@ answer(uint32_t i, bool ok)
 			len = sizeof(erx_file_mkdir_reply_t);
 		}
 	}
-	if (!(done = erx_file_serve_reply(core, owner, c.tag, c.op, h, len, slot, 13, w != 0 ? &w : NULL, &out, copy)).ok) {
-		/* An answer the record refuses leaves it waiting: the owner answers it an errno instead. */
-		if (w != 0)
-			model[w].state = 2;
+	given.word = w;
+	if (!(done = edge_reply(&c, h, len, 13, w != 0 ? &given : NULL, &of, &out)).ok) {
+		/* An answer the record refuses leaves it waiting, its word free: the owner answers it an errno instead. */
+		if (w != 0) {
+			REQUIRE(given.back.kind == ERX_FILE_BACK_FREE && given.back.word == w);
+			word_back(w);
+		}
 		w = 0;
 		status = ENOENT;
 		memset(h, 0, sizeof(h));
 		memcpy(h, &status, 4);
-		REQUIRE((done = erx_file_serve_reply(core, owner, c.tag, c.op, h, 8, slot, 0, NULL, &out, copy)).ok);
+		REQUIRE((done = edge_reply(&c, h, 8, 0, NULL, &none, &out)).ok);
+	} else if (w != 0 && given.back.kind != ERX_FILE_BACK_NONE) {
+		REQUIRE(given.back.kind == ERX_FILE_BACK_FREE && c.op == ERX_FILE_OP_RENAME_OPEN);
+		word_back(given.back.word);
 	}
 	triggered |= done.port;
-	if (done.back.kind != ERX_FILE_BACK_NONE) {
-		REQUIRE(done.back.kind == ERX_FILE_BACK_FREE && c.op == ERX_FILE_OP_RENAME_OPEN);
-		word_back(done.back.word);
-	}
 	if (w != 0 && out.status == 0 && c.op == ERX_FILE_OP_OPEN)
 		memcpy(&model[w].number, (const uint8_t *)out.head + offsetof(erx_file_open_reply_t, open), 8);
 }
@@ -259,12 +398,14 @@ drain(void)
 {
 	static erx_file_message_t m;
 
-	if (triggered)
-		while (erx_file_next(core, &m))
+	if (triggered) {
+		while (erx_file_next(core, &m)) {
 			if (m.carry.end == ERX_FILE_END_CALLER)
 				lane_gone(&m.carry);
 			else
 				carried(NULL, &m.carry);
+		}
+	}
 	triggered = false;
 	REQUIRE(core->queue_head == QUEUE_NONE);
 }
@@ -279,6 +420,7 @@ node_event(uint8_t a, uint8_t b)
 {
 	uint32_t k = a % NODES, rest = b & 1;
 	erx_file_effects_t done;
+	erx_file_back_t back;
 	node_row_t *n = &core->node[nodes[k].index];
 	bool same = nodes[k].made && n->row.generation == nodes[k].generation;
 
@@ -318,9 +460,9 @@ node_event(uint8_t a, uint8_t b)
 		(void)erx_file_node_close_idle(core, owner);
 		break;
 	default:
-		if ((done = erx_file_release(core, owner)).ok) {
-			REQUIRE(done.back.kind == ERX_FILE_BACK_CLUNK && model[done.back.word].node);
-			word_back(done.back.word);
+		if ((done = erx_file_release(core, owner, &back)).ok) {
+			REQUIRE(back.kind == ERX_FILE_BACK_CLUNK && model[back.word].node);
+			word_back(back.word);
 		}
 		triggered |= done.port;
 		break;
@@ -360,7 +502,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	if ((mem = calloc(1, erx_file_core_size(&sh))) == NULL)
 		abort();
 	core = erx_file_core_init(mem, &sh);
-	REQUIRE(core != NULL && erx_file_owner_start(core, &owner));
+	REQUIRE(core != NULL && erx_file_owner_start(core, SHARE, 0, &owner));
 	nwords = npending = 0;
 	port = triggered = false;
 	memset(nodes, 0, sizeof(nodes));
@@ -396,7 +538,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			break;
 		case 3:
 			if (npending > 0)
-				answer(data[2] % npending, data[3] & 1);
+				answer(data[2] % npending, data[3] & 1, data + 4, size - 4);
 			break;
 		case 4:
 			if (lanes[i].label == 0)
@@ -417,7 +559,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		default:
 			/* The owner ends: its records in flight are answered EIO, and its words come back free. */
 			REQUIRE((fx = erx_file_owner_end(core, owner, ring, &nring)).ok && (port = fx.port, rings_once(ring, nring)) &&
-			    erx_file_owner_start(core, &owner));
+			    erx_file_owner_start(core, SHARE, 0, &owner));
 			triggered |= port;
 			npending = 0;
 			memset(nodes, 0, sizeof(nodes));
@@ -443,7 +585,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	triggered |= erx_file_leave(core, (done_t){ .ok = true }).port;
 	drain();
 	while (npending > 0) {
-		answer(npending - 1, false);
+		answer(npending - 1, false, NULL, 0);
 		drain();
 	}
 	for (uint64_t w = 1; w <= nwords; w++)
@@ -454,6 +596,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	for (uint32_t n = 0; n < core->node_fresh; n++)
 		REQUIRE(core->node[n].row.state == ROW_FREE || core->node[n].row.state == ROW_RETIRED);
 	REQUIRE(core->queue_head == ROW_NONE);
+	spare_back(erx_file_reserve_end(&core->reserve));
 	free(mem);
 	return (0);
 }

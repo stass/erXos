@@ -37,7 +37,7 @@
 * an owner.  Each grant, open and node row keeps an owner word the core never
 * reads, handed to the owner with each record that reaches the row and
 * handed back once, at the row's end: by an end record, a close the core
-* queues of its own, or in the effects of erx_file_serve_reply or
+* queues of its own, in a place erx_file_serve_reply answers, or by
 * erx_file_release.
 *
 * Whatever a step gives its runtime, a program's or a lane's record, a
@@ -61,6 +61,7 @@
 #include <erx/abi.h>
 #include <erx/cdefs.h>
 #include <erx/file_record.h>
+#include <erx/file_reserve.h>
 
 typedef struct erx_file_core erx_file_core_t;
 /* A lane's serving end (include/erx/file_lane.h). */
@@ -157,6 +158,88 @@ typedef struct erx_file_back {
 	uint64_t	word;
 } erx_file_back_t;
 
+/*
+ * A word handed in (docs/design-file-requests.md, "A word handed in is
+ * answered where it was handed in"): word, the edge's copy, and back, the
+ * core's answer in that place, which the edge reads once the call returns:
+ * none while the core keeps the word, or the word that leaves through this
+ * place, with its kind.  Every call that takes it sets back first to none,
+ * and answers it at most once more.
+ */
+typedef struct erx_file_given {
+	uint64_t	word;
+	erx_file_back_t	back;
+} erx_file_given_t;
+
+/*
+ * A reply's offer in C (docs/design-file-requests.md, "A reply's offer in
+ * C"), which the edge of reply/2 builds from the owner's terms outside the
+ * lock and nothing but the calling thread writes: the fills its step read,
+ * in the reply's order, and its change report.  The bytes it references are
+ * the owner's binaries.  The core writes only the back of each given place.
+ */
+
+/* What a fill's row's open has: no access, or read. */
+typedef enum erx_file_fill_access {
+	ERX_FILE_FILL_NONE,
+	ERX_FILE_FILL_READ
+} erx_file_fill_access_t;
+
+/* A name's and a page record's cell, and a node row's own charge against its owner's share. */
+#define ERX_FILE_FILL_CELL	384u
+/* A filled page's bytes, the block cache's binary. */
+#define ERX_FILE_FILL_PAGE	4096u
+/* The longest name of a complete directory. */
+#define ERX_FILE_FILL_NAME_MAX	255u
+
+/* A name of a complete directory: its bytes in the owner's binary, and the node it leads to. */
+typedef struct erx_file_fill_name {
+	const uint8_t	*bytes;
+	uint32_t	 len;
+	uint8_t		 type;
+	uint64_t	 path;
+} erx_file_fill_name_t;
+
+/* A filled page: its index in the file, its ERX_FILE_FILL_PAGE bytes, and its word, the binary's. */
+typedef struct erx_file_fill_page {
+	uint64_t		 index;
+	const uint8_t		*bytes;
+	erx_file_given_t	 word;
+} erx_file_fill_page_t;
+
+/*
+ * A fill: the node's qid path; its row's open, whose word is 0 when the
+ * owner's set already holds the node; that open's access, an
+ * erx_file_fill_access_t; the node's attributes, a getattr reply as the
+ * reply decoder writes it, whose attr is the generated C form of
+ * protocols/file.txt's attr; whether its names are complete, and if so
+ * nnames names; and npages pages.
+ */
+typedef struct erx_file_fill {
+	uint64_t			 path;
+	erx_file_given_t		 open;
+	uint8_t				 access;
+	erx_file_getattr_reply_t	 attr;
+	bool				 complete;
+	uint32_t			 nnames;
+	const erx_file_fill_name_t	*names;
+	uint32_t			 npages;
+	erx_file_fill_page_t		*pages;
+} erx_file_fill_t;
+
+/* A change report: whole, every node of the owner's tree, or npaths qid paths. */
+typedef struct erx_file_report {
+	bool		 whole;
+	uint32_t	 npaths;
+	const uint64_t	*paths;
+} erx_file_report_t;
+
+typedef struct erx_file_offer {
+	uint32_t		 nfills;
+	erx_file_fill_t		*fills;
+	erx_file_report_t	 report;
+} erx_file_offer_t;
+
 /* What an end record ends. */
 typedef enum erx_file_end {
 	ERX_FILE_END_NONE,	/* a client's record, not an end record */
@@ -222,15 +305,22 @@ typedef struct erx_file_message {
  * core's port, set only by the one exit every step leaves through, when the
  * queue holds something and the port has not been told of it since
  * erx_file_next last found it empty; ring, the label of the image or lane
- * whose doorbell to ring, 0 for none; and back, a word handed back, as
- * erx_file_serve_reply and erx_file_release say.
+ * whose doorbell to ring, 0 for none; lack, nonzero when the step answered
+ * short, the pages the core's reserve lacks, the step having changed nothing
+ * (erx_file_give, then the same step again); and spare, the core's pages
+ * past its keep, zeroed, for the caller to give back to the domain.  A word
+ * handed back is answered in the place it was handed in, never here.
  */
 typedef struct erx_file_effects {
-	bool		ok;
-	bool		port;
-	uint64_t	ring;
-	erx_file_back_t	back;
+	bool			ok;
+	bool			port;
+	uint64_t		ring;
+	uint32_t		lack;
+	erx_file_spare_t	spare;
 } erx_file_effects_t;
+
+/* The pages the core's reserve keeps once a step is done: what one /tmp step takes (ERX_TMP_KEEP). */
+#define ERX_FILE_KEEP	18u
 
 #define	ERX_FILE_EFFECTS	ERX_WARN_UNUSED_RESULT erx_file_effects_t
 
@@ -335,8 +425,17 @@ ERX_FILE_EFFECTS	erx_file_lane_down(erx_file_core_t *, uint64_t label);
  */
 ERX_FILE_EFFECTS	erx_file_lane_step(erx_file_core_t *, uint64_t label, uint32_t position);
 
-/* Gives an owner a row and writes its number, never 0, the session's, nor one given before.  False when none is free. */
-bool	erx_file_owner_start(erx_file_core_t *, uint32_t *owner);
+/*
+ * Gives an owner a row with its share, the bytes its fills may take, and
+ * price, the bytes it keeps for each row's open (docs/design-file-requests.md,
+ * "The owner's share"), and writes its number, never 0, the session's, nor
+ * one given before.  False when none is free, or price is past share or
+ * share past half the 64-bit range, so no fill's charge wraps.
+ */
+bool	erx_file_owner_start(erx_file_core_t *, uint64_t share, uint64_t price, uint32_t *owner);
+
+/* One page of ERX_FILE_RESERVE_PAGE bytes, aligned to its size, into the core's reserve, after a short answer. */
+void	erx_file_give(erx_file_core_t *, void *page);
 
 /*
  * Ends owner (docs/design-file-requests.md, "An owner's end"): its records
@@ -373,11 +472,11 @@ ERX_FILE_EFFECTS	erx_file_revoke(erx_file_core_t *, uint32_t owner, uint64_t num
  * erx_file:release/1 (docs/design-file-requests.md, "Idle rows give way to a
  * client's hold"): lets owner's least recently used idle node row go in this
  * step, one with no core open and no record on its row's open with the
- * owner, with no closing: back is its row's open's word, clunk, which the
- * owner clunks before it calls its core again.  ok false, with back none,
+ * owner, with no closing: *back is its row's open's word, clunk, which the
+ * owner clunks before it calls its core again.  ok false, with *back none,
  * when owner has no idle row or is not live.
  */
-ERX_FILE_EFFECTS	erx_file_release(erx_file_core_t *, uint32_t owner);
+ERX_FILE_EFFECTS	erx_file_release(erx_file_core_t *, uint32_t owner, erx_file_back_t *back);
 
 /*
  * The port's input task: writes the next queued, oldest first, into m,
@@ -394,23 +493,34 @@ bool	erx_file_next(erx_file_core_t *, erx_file_message_t *m);
 
 /*
  * erx_file:reply/2 for a record carried from a lane or an end record: owner's
- * answer to tag, of operation op.  word is the word of the owner open the
- * answer makes, or of the open a rename_open moved, and NULL for an answer
- * that makes neither.  A client's record's reply is held to it as
+ * answer to tag, of operation op, and offer, its step's fills and report.
+ * word is the word of the owner open the answer makes, or of the open a
+ * rename_open moved, and NULL for an answer that makes neither.
+ *
+ * The step first checks offer whole and counts the cells its well-formed
+ * fills could take, a fill that would carry their charges past owner's share
+ * left out; when the core's reserve lacks the pages those cells need, it
+ * answers short, lack the pages lacking, with nothing changed and every place
+ * answered none.  Then a client's record's reply is held to it as
  * erx_file_reply's is, and published on its lane with the number the core
  * gave an open it made; an end record's answer is not read and ends its
  * row.  An open answered after its grant or its lane ended is made ending:
  * its client is answered EIO and its word comes back by its end record.
- * ring is the lane to ring and back the word handed back, free: a
- * rename_open's old word while its open lives, or its new one after.  ok
- * false drops the reply, counted, as erx_file_reply does, when the answer
- * and word disagree on whether an open was made; an ok open with no qid
- * breaks the reply's form, which erx_file_reply_decode refuses.  A dropped
- * reply takes nothing: its word stays the edge's to let go of.
+ * ring is the lane to ring.  ok false drops the reply, counted, as
+ * erx_file_reply does, when the answer and word disagree on whether an open
+ * was made; an ok open with no qid breaks the reply's form, which
+ * erx_file_reply_decode refuses.
+ *
+ * Every place a word was handed in is answered once: word's none while a row
+ * keeps it, and free for a rename_open's old word while its open lives, its
+ * new one after, and the word of a dropped reply, which no row took, so an
+ * open its answer made is the owner's to close; each fill not taken answers
+ * its row's open clunk, when it came with one, and each of its pages free;
+ * this core installs no fill, so every fill is answered as not taken.
  */
 ERX_FILE_EFFECTS	erx_file_serve_reply(erx_file_core_t *, uint32_t owner, erx_file_tag_t tag, uint16_t op,
-    const void *head, size_t head_len, const void *slot, size_t slot_len, const uint64_t *word,
-    erx_file_reply_t *out, uint8_t *copy);
+    const void *head, size_t head_len, const void *slot, size_t slot_len, erx_file_given_t *word,
+    erx_file_offer_t *offer, erx_file_reply_t *out, uint8_t *copy);
 
 /* The replies erx_file_reply and erx_file_serve_reply dropped. */
 uint64_t	erx_file_dropped(const erx_file_core_t *);

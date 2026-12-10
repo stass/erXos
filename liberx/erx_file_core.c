@@ -154,6 +154,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->owner_next = ERX_FILE_OWNER_SESSION + 1;
 	c->grant_next = 1;
 	c->queue_head = c->queue_tail = QUEUE_NONE;
+	erx_file_reserve_init(&c->reserve, ERX_FILE_KEEP);
 	c->image = (image_t *)(c + 1);
 	c->flight = (flight_t *)(c->image + sh->images);
 	c->lane = (lane_t *)(c->flight + c->flights);
@@ -169,6 +170,12 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	for (uint32_t g = 0; g < c->grants; g++)
 		c->grant[g].free_head = c->grant[g].free_tail = ROW_NONE;
 	return (c);
+}
+
+void
+erx_file_give(erx_file_core_t *c, void *page)
+{
+	erx_file_reserve_give(&c->reserve, page);
 }
 
 /* The caller table's entry index: an image's below c->images, a lane's past them. */

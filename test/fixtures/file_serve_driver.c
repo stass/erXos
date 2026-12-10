@@ -28,6 +28,8 @@
 #define	SLOT		ERX_PROG_DATA_SLOT_BYTES
 #define	OPENS		ERX_FILE_GRANT_OPENS
 #define	WORDS		120000u
+/* An owner share no test here reaches. */
+#define	SHARE		(UINT64_C(1) << 40)
 #define	ROOT_TOP	100u
 #define	ROOT_SUB	200u
 
@@ -61,7 +63,7 @@ static bool port;
 static uint8_t ledger[WORDS];
 static uint64_t words_next = 1;
 
-/* What the driver's tests read of a step's effects, by the names they had before effects were one value. */
+/* What the driver's tests read of a step's effects, and back, the answer in the place of the word handed in. */
 typedef struct served {
 	uint64_t	ring;
 	erx_file_back_t	back;
@@ -72,9 +74,12 @@ static bool
 serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head, size_t head_len,
     const void *slot, size_t slot_len, const uint64_t *word, erx_file_reply_t *out, uint8_t *copy, served_t *done)
 {
-	erx_file_effects_t fx = erx_file_serve_reply(c, owner, tag, op, head, head_len, slot, slot_len, word, out, copy);
+	erx_file_given_t given = { .word = word != NULL ? *word : 0 };
+	erx_file_offer_t none = { 0 };
+	erx_file_effects_t fx = erx_file_serve_reply(c, owner, tag, op, head, head_len, slot, slot_len,
+	    word != NULL ? &given : NULL, &none, out, copy);
 
-	*done = (served_t){ .ring = fx.ring, .back = fx.back, .port = fx.port };
+	*done = (served_t){ .ring = fx.ring, .back = given.back, .port = fx.port };
 	return (fx.ok);
 }
 
@@ -108,9 +113,10 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring, b
 static bool
 release_row(erx_file_core_t *c, uint32_t owner, served_t *done)
 {
-	erx_file_effects_t fx = erx_file_release(c, owner);
+	erx_file_back_t back;
+	erx_file_effects_t fx = erx_file_release(c, owner, &back);
 
-	*done = (served_t){ .ring = fx.ring, .back = fx.back, .port = fx.port };
+	*done = (served_t){ .ring = fx.ring, .back = back, .port = fx.port };
 	return (fx.ok);
 }
 
@@ -460,7 +466,7 @@ owner_new(void)
 {
 	uint32_t o;
 
-	CHECK(erx_file_owner_start(core, &o), "no owner row");
+	CHECK(erx_file_owner_start(core, SHARE, 0, &o), "no owner row");
 	return (o);
 }
 
@@ -1731,6 +1737,292 @@ ownerlane(void)
 	printf("ok ownerlane\n");
 }
 
+/*
+ * A reply's offer (docs/design-file-requests.md, "A reply's offer in C"),
+ * through a stand-in edge that counts the words it copies into a call and
+ * the words it frees or hands the owner from the call's answers.
+ */
+static uint64_t edge_copied, edge_let_go;
+static uint8_t fill_page[ERX_FILE_FILL_PAGE];
+/* Names "n00000" to "n02099", in erx_name_cmp order as their numbers are. */
+static char name_text[2100][8];
+static erx_file_fill_name_t fill_names[2100];
+
+/* A word the edge copies into the call. */
+static uint64_t
+edge_give(void)
+{
+	edge_copied++;
+	return (give());
+}
+
+/* The edge acts on one answered place by its kind alone. */
+static void
+edge_answer(const erx_file_given_t *g)
+{
+	switch (g->back.kind) {
+	case ERX_FILE_BACK_CLUNK:
+		back(g->back.word);
+		edge_let_go++;
+		break;
+	case ERX_FILE_BACK_FREE:
+		freed(g->back.word);
+		edge_let_go++;
+		break;
+	default:
+		break;
+	}
+}
+
+/* Every place of offer and word answered none: a short step. */
+static void
+places_unanswered(const erx_file_offer_t *of, const erx_file_given_t *word)
+{
+	CHECK(word == NULL || word->back.kind == ERX_FILE_BACK_NONE, "a short step answered the reply's word");
+	for (uint32_t i = 0; i < of->nfills; i++) {
+		CHECK(of->fills[i].open.back.kind == ERX_FILE_BACK_NONE, "a short step answered fill %u's open", i);
+		for (uint32_t p = 0; p < of->fills[i].npages; p++)
+			CHECK(of->fills[i].pages[p].word.back.kind == ERX_FILE_BACK_NONE, "a short step answered a page");
+	}
+}
+
+/* Every fill of offer answered not taken, once, and acted on by the edge. */
+static void
+fills_not_taken(const erx_file_offer_t *of)
+{
+	for (uint32_t i = 0; i < of->nfills; i++) {
+		const erx_file_fill_t *f = &of->fills[i];
+
+		CHECK(f->open.word == 0 ? f->open.back.kind == ERX_FILE_BACK_NONE :
+		    f->open.back.kind == ERX_FILE_BACK_CLUNK && f->open.back.word == f->open.word,
+		    "fill %u's open not taken did not come back clunk", i);
+		edge_answer(&f->open);
+		for (uint32_t p = 0; p < f->npages; p++) {
+			CHECK(f->pages[p].word.back.kind == ERX_FILE_BACK_FREE &&
+			    f->pages[p].word.back.word == f->pages[p].word.word, "fill %u's page %u did not come back free", i, p);
+			edge_answer(&f->pages[p].word);
+		}
+	}
+}
+
+/* A directory fill of nnames names from first, its open a new word. */
+static erx_file_fill_t
+dir_fill(uint64_t path, uint32_t first, uint32_t nnames)
+{
+	erx_file_fill_t f = { .path = path, .open = { .word = edge_give() }, .complete = true, .nnames = nnames,
+	    .names = &fill_names[first] };
+
+	f.attr.attr.mode = ERX_P9_S_IFDIR | 0755;
+	return (f);
+}
+
+/* A regular file's fill of size bytes with npages pages at indexes from first, each a new word. */
+static erx_file_fill_t
+file_fill(uint64_t path, uint64_t size, uint64_t first, uint32_t npages)
+{
+	erx_file_fill_t f = { .path = path, .open = { .word = edge_give() }, .access = ERX_FILE_FILL_READ,
+	    .npages = npages, .pages = calloc(npages + 1, sizeof(erx_file_fill_page_t)) };
+
+	CHECK(f.pages != NULL, "no memory");
+	f.attr.attr.mode = ERX_P9_S_IFREG | 0644;
+	f.attr.attr.size = size;
+	for (uint32_t p = 0; p < npages; p++)
+		f.pages[p] = (erx_file_fill_page_t){ .index = first + p, .bytes = fill_page, .word = { .word = edge_give() } };
+	return (f);
+}
+
+static void
+fills_free(erx_file_offer_t *of)
+{
+	for (uint32_t i = 0; i < of->nfills; i++)
+		free(of->fills[i].pages);
+}
+
+/* The owner answers carry c with status alone, handing word and offer. */
+static erx_file_effects_t
+offer_reply(const erx_file_carry_t *c, int32_t status, erx_file_given_t *word, erx_file_offer_t *of)
+{
+	static _Alignas(8) uint8_t h[8];
+	static uint8_t copy[ERX_FILE_COPY_MAX];
+	erx_file_reply_t out;
+
+	memset(h, 0, sizeof(h));
+	memcpy(h, &status, 4);
+	return (erx_file_serve_reply(core, c->owner, c->tag, c->op, h, sizeof(h), NULL, 0, word, of, &out, copy));
+}
+
+/* n pages from the domain into the core's reserve, as the edge gives them after a short answer. */
+static void
+reserve_give(uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++) {
+		void *page = aligned_alloc(ERX_FILE_RESERVE_PAGE, ERX_FILE_RESERVE_PAGE);
+
+		CHECK(page != NULL, "no memory");
+		erx_file_give(core, page);
+	}
+}
+
+/* Every page of a spare list back to the domain, each wholly zero: how many. */
+static uint32_t
+spare_back(erx_file_spare_t spare)
+{
+	static const uint8_t zero[ERX_FILE_RESERVE_PAGE];
+	uint32_t n = 0;
+	void *page;
+
+	for (; (page = erx_file_reserve_next(&spare)) != NULL; n++) {
+		CHECK(memcmp(page, zero, sizeof(zero)) == 0, "a spare page is not zero");
+		free(page);
+	}
+	return (n);
+}
+
+static void
+names_made(void)
+{
+	for (uint32_t i = 0; i < 2100; i++) {
+		snprintf(name_text[i], sizeof(name_text[i]), "n%05u", i);
+		fill_names[i] = (erx_file_fill_name_t){ .bytes = (const uint8_t *)name_text[i], .len = 6, .type = 0,
+		    .path = 5000 + i };
+	}
+}
+
+/*
+ * "A fill is checked whole before it is taken" and "An owner word comes back
+ * once" for the places a reply hands in: a rename_open's new word and four
+ * fills, one well formed within the share, one past the share, one whose
+ * names repeat a name, one with a page at the index its size ends at.  With
+ * the reserve empty the step answers short for the first fill's cells alone,
+ * every place none; given that page, every place is answered once and the
+ * edge's copies less its frees are the one word the core keeps.
+ */
+static void
+fills(void)
+{
+	static dom_t a;
+	uint32_t o, e;
+	uint64_t g, gw, op, wold, dropped;
+	int32_t s;
+	erx_file_carry_t c;
+	erx_file_reply_t out;
+	erx_file_effects_t fx;
+	erx_file_given_t word;
+	erx_file_fill_t f[4];
+	erx_file_offer_t of = { .nfills = 4, .fills = f };
+	msg_t m;
+
+	names_made();
+	CHECK(erx_file_owner_start(core, 64 * 1024, 0, &o), "no owner row");
+	dom_up(&a, 1);
+	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, gw = give());
+	op = open_now(&a, GRANT(g, "dir", "y"), ERX_FILE_ACCESS_NONE, &s);
+	m = rename_open_msg(op, GRANT(g, "dir"), "z");
+	CHECK(send(&a, &m, &c, &e) == 0, "a rename_open did not reach the owner");
+	wold = c.word[1];
+	word = (erx_file_given_t){ .word = edge_give() };
+	f[0] = dir_fill(10, 0, 3);
+	f[1] = file_fill(11, 40 * 4096, 0, 40);
+	f[2] = dir_fill(12, 100, 12);
+	f[2].names = (erx_file_fill_name_t[12]){ 0 };
+	memcpy((void *)f[2].names, &fill_names[100], 12 * sizeof(erx_file_fill_name_t));
+	((erx_file_fill_name_t *)f[2].names)[6] = fill_names[105];
+	f[3] = file_fill(13, 10 * 4096, 0, 11);
+	dropped = erx_file_dropped(core);
+	fx = offer_reply(&c, 0, &word, &of);
+	CHECK(!fx.ok && fx.lack == 1 && fx.spare.first == NULL && erx_file_dropped(core) == dropped,
+	    "a reserve short of the first fill's cell page answered ok %d lack %u", fx.ok, fx.lack);
+	places_unanswered(&of, &word);
+	reserve_give(fx.lack);
+	fx = offer_reply(&c, 0, &word, &of);
+	CHECK(fx.ok && fx.lack == 0 && fx.ring != 0, "the reply given its page was not answered");
+	CHECK(word.back.kind == ERX_FILE_BACK_FREE && word.back.word == wold,
+	    "the rename_open's place did not answer the word it displaced, free");
+	edge_answer(&word);
+	fills_not_taken(&of);
+	/* The call handed in 56 words and let 56 go, one of them the open's old word: the rows keep the grant's and the new one. */
+	CHECK(edge_copied == 56 && edge_let_go == 56, "the edge copied %llu words and let %llu go",
+	    (unsigned long long)edge_copied, (unsigned long long)edge_let_go);
+	for (uint64_t w = 1; w < words_next; w++)
+		CHECK((ledger[w] == 1) == (w == gw || w == word.word), "word %llu held %u", (unsigned long long)w, ledger[w]);
+	(void)client_status(&a, e, &out);
+	fills_free(&of);
+	printf("ok fills\n");
+}
+
+/*
+ * The short half of "A reply's fills meet the reserve": with the reserve
+ * empty, a reply that fills a directory of 2,000 names and a file of 40 pages
+ * answers short with the pages their cells need and changes nothing, the
+ * record still in flight; given them it is answered, and the pages past the
+ * keep go back, zeroed, at the step's end.  A fill larger than the share asks
+ * for no pages; ten fills of half the share each ask for two fills' cells.
+ */
+static void
+meets(void)
+{
+	static dom_t a;
+	const uint64_t share = 1024 * 1024;
+	uint32_t o, e;
+	uint64_t g, dropped;
+	erx_file_carry_t c;
+	erx_file_reply_t out;
+	erx_file_effects_t fx;
+	erx_file_fill_t f[10];
+	erx_file_offer_t of = { .nfills = 2, .fills = f };
+	msg_t m;
+
+	names_made();
+	CHECK(erx_file_owner_start(core, share, 0, &o), "no owner row");
+	dom_up(&a, 1);
+	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
+	m = getattr_msg(GRANT(g, "f"));
+	CHECK(send(&a, &m, &c, &e) == 0, "a getattr did not reach the owner");
+	f[0] = dir_fill(20, 0, 2000);
+	f[1] = file_fill(21, 40 * 4096, 0, 40);
+	dropped = erx_file_dropped(core);
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	CHECK(!fx.ok && fx.lack == 204 && erx_file_dropped(core) == dropped,
+	    "2,040 cells asked for %u pages, not 204", fx.lack);
+	places_unanswered(&of, NULL);
+	reserve_give(fx.lack);
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	CHECK(fx.ok && fx.lack == 0, "the reply given its pages was not answered");
+	CHECK(spare_back(fx.spare) == 204 - ERX_FILE_KEEP && core->reserve.count == ERX_FILE_KEEP,
+	    "the pages past the keep did not go back at the step's end");
+	fills_not_taken(&of);
+	fills_free(&of);
+	(void)client_status(&a, e, &out);
+
+	/* A fill larger than the share asks for no pages. */
+	CHECK(send(&a, &m, &c, &e) == 0, "a getattr did not reach the owner");
+	of.nfills = 1;
+	f[0] = file_fill(22, 300 * 4096, 0, 300);
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	CHECK(fx.ok && fx.lack == 0, "a fill past the share asked for %u pages", fx.lack);
+	fills_not_taken(&of);
+	fills_free(&of);
+	(void)client_status(&a, e, &out);
+
+	/* Ten fills of half the share each: two fit, 232 cells, 24 pages, six past the keep's 18. */
+	CHECK(send(&a, &m, &c, &e) == 0, "a getattr did not reach the owner");
+	of.nfills = 10;
+	for (uint32_t i = 0; i < 10; i++)
+		f[i] = file_fill(30 + i, 116 * 4096, 0, 116);
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	CHECK(!fx.ok && fx.lack == 24 - ERX_FILE_KEEP, "ten half-share fills lacked %u pages, not two fills' 6", fx.lack);
+	places_unanswered(&of, NULL);
+	reserve_give(fx.lack);
+	fx = offer_reply(&c, ENOENT, NULL, &of);
+	CHECK(fx.ok && fx.lack == 0 && spare_back(fx.spare) == 6, "the reply given its pages was not answered");
+	fills_not_taken(&of);
+	fills_free(&of);
+	(void)client_status(&a, e, &out);
+	CHECK(edge_copied == edge_let_go, "an offer's word did not come back");
+	spare_back(erx_file_reserve_end(&core->reserve));
+	printf("ok meets\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1744,7 +2036,7 @@ main(int argc, char **argv)
 	    { "triggers", triggers }, { "release", release }, { "nodewords", nodewords },
 	    { "names", names }, { "lanecancel", lanecancel },
 	    { "takes", takes }, { "lanedown", lanedown },
-	    { "ownerlane", ownerlane } };
+	    { "ownerlane", ownerlane }, { "fills", fills }, { "meets", meets } };
 
 	CHECK(argc == 2, "usage: %s MODE", argv[0]);
 	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
