@@ -57,11 +57,9 @@ static void	device_explore(void);
 static erx_status_t give(uint32_t, uint32_t, erx_dom_unit_plan_t *);
 static void	link_record_cases(void);
 
-static const char *const step_names[] = {
-	"CARVE", "SPACE", "GROUP", "MEM", "BELL", "SLICE", "IMAGE_MAP", "MAP",
-	"INSTALL", "BOOTINFO", "THREAD", "RESOURCE", "WINDOW", "IRQ", "DMA",
-	"CONTIGUOUS", "MSI", "GIVE"
-};
+#define STEP(name)	#name,
+static const char *const step_names[] = { ERX_DOM_STEPS(STEP) };
+#undef STEP
 
 /*
  * Five records: 5 running, 6 built, 7 ended, 8 building, one free; and

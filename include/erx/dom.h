@@ -934,108 +934,170 @@ void		erx_dom_clocks(const erx_dom_view_t *view, erx_dom_device_entry_t *devices
 		    erx_dom_firmware_ask_t *ask);
 
 /*
- * The objects a plan names. The first group is what the plan makes; the
- * second is what the library already holds, which a plan only refers to.
+ * The objects a plan names, in their order: ONE(NAME) is the one object
+ * ERX_DOM_OBJ_NAME, and RUN(NAME, N) the N numbered objects
+ * ERX_DOM_OBJ_NAME + i. The first group is what the plan makes; the
+ * second, from PRINCIPAL_BUDGET on, is what the library already holds,
+ * which a plan only refers to. The enum below and every table of their
+ * names expand this one list.
  */
-typedef enum erx_dom_obj {
-	ERX_DOM_OBJ_NONE,
-	ERX_DOM_OBJ_BUDGET,		/* the domain's own budget */
-	ERX_DOM_OBJ_OUTER,		/* its outer budget */
-	ERX_DOM_OBJ_SPACE,
-	ERX_DOM_OBJ_GROUP,
-	ERX_DOM_OBJ_SPACES_GROUP,
-	ERX_DOM_OBJ_BOOTINFO,
-	ERX_DOM_OBJ_CRASH,
-	ERX_DOM_OBJ_SYS_BUDGET,		/* the system connection's child budget */
-	ERX_DOM_OBJ_SYS_SIDE,		/* the system domain's side: the domain reads it */
-	ERX_DOM_OBJ_DOM_SIDE,		/* the domain's side: the system domain reads it */
-	ERX_DOM_OBJ_SYS_BELL,		/* bound to the system domain's group */
-	ERX_DOM_OBJ_DOM_BELL,		/* bound to the domain's group */
-	ERX_DOM_OBJ_SLICE,		/* the release slice */
-	ERX_DOM_OBJ_THREAD,		/* the first thread */
-	/* A connection between domains a and b (erx_dom_plan_connect). */
-	ERX_DOM_OBJ_LINK_BUDGET_A,	/* a's child budget, carved from a's outer */
-	ERX_DOM_OBJ_LINK_BUDGET_B,	/* b's, carved from b's outer */
-	ERX_DOM_OBJ_SIDE_A,		/* a's side: a writes it, b reads it */
-	ERX_DOM_OBJ_SIDE_B,		/* b's side: b writes it, a reads it */
-	ERX_DOM_OBJ_BELL_A,		/* bound to a's group: a waits on it */
-	ERX_DOM_OBJ_BELL_B,		/* bound to b's group */
-	ERX_DOM_OBJ_AREA_A,		/* the pixel area a writes and b reads */
-	ERX_DOM_OBJ_AREA_B,		/* the pixel area b writes and a reads */
-	ERX_DOM_OBJ_RLANE_A,		/* a's record lane: a writes it, b reads it */
-	ERX_DOM_OBJ_RLANE_B,		/* b's record lane: b writes it, a reads it */
-	ERX_DOM_OBJ_RBELL_A,		/* a's record bell: a binds it, b rings it */
-	ERX_DOM_OBJ_RBELL_B,		/* b's record bell: b binds it, a rings it */
-	/*
-	 * A unit given to a domain (erx_dom_plan_unit_give). Device d is
-	 * devices[d] of the give, and its objects are the kind's first
-	 * number plus d; the unit's windows and lines are numbered in the
-	 * give's order of them.
-	 */
-	ERX_DOM_OBJ_DEV_RESOURCE,	/* device d's resource, carved from the root's */
-	ERX_DOM_OBJ_DEV_WINDOW = ERX_DOM_OBJ_DEV_RESOURCE + ERX_DOM_DEVICES_MAX,
-					/* the unit's register window w */
-	ERX_DOM_OBJ_DEV_IRQ = ERX_DOM_OBJ_DEV_WINDOW + ERX_DOM_UNIT_WINDOWS_MAX,
-					/* the unit's line l's IRQ object */
-	ERX_DOM_OBJ_DEV_DMA = ERX_DOM_OBJ_DEV_IRQ + ERX_DOM_UNIT_LINES_MAX,
-					/* confined device d's DMA window */
-	ERX_DOM_OBJ_DEV_MEMORY = ERX_DOM_OBJ_DEV_DMA + ERX_DOM_DEVICES_MAX,
-					/* unconfined device d's contiguous
-					 * memory, made at its first give */
-	ERX_DOM_OBJ_MADE_COUNT = ERX_DOM_OBJ_DEV_MEMORY + ERX_DOM_DEVICES_MAX,
-	/* Held by the library. */
-	ERX_DOM_OBJ_PRINCIPAL_BUDGET = ERX_DOM_OBJ_MADE_COUNT,
-	ERX_DOM_OBJ_PARENT_GROUP,	/* the plan's resolved CPU parent */
-	ERX_DOM_OBJ_SYSTEM_SPACE,
-	ERX_DOM_OBJ_SYSTEM_GROUP,
-	ERX_DOM_OBJ_FAULT_GATE,		/* the library's fault gate */
-	ERX_DOM_OBJ_TIME_PAGE,
-	ERX_DOM_OBJ_OUTER_A,		/* a connection's parties' records' objects */
-	ERX_DOM_OBJ_OUTER_B,
-	ERX_DOM_OBJ_GROUP_A,
-	ERX_DOM_OBJ_GROUP_B,
-	ERX_DOM_OBJ_SPACE_A,
-	ERX_DOM_OBJ_SPACE_B,
-	ERX_DOM_OBJ_ROOT_RESOURCE,	/* the root resource, listing every device */
-	ERX_DOM_OBJ_SYSTEM_BUDGET,	/* the system domain's own budget */
-	ERX_DOM_OBJ_HOLDER_BUDGET,	/* a device's holder's own budget */
-	ERX_DOM_OBJ_HOLDER_SPACE,
-	ERX_DOM_OBJ_DEV_KEPT,		/* device d's record's contiguous memory,
-					 * made at an earlier give: DEV_KEPT + d */
-	ERX_DOM_OBJ_COUNT = ERX_DOM_OBJ_DEV_KEPT + ERX_DOM_DEVICES_MAX
-} erx_dom_obj_t;
+#define ERX_DOM_OBJS(ONE, RUN)						\
+	ONE(NONE)							\
+	ONE(BUDGET)		/* the domain's own budget */		\
+	ONE(OUTER)		/* its outer budget */			\
+	ONE(SPACE)							\
+	ONE(GROUP)							\
+	ONE(SPACES_GROUP)						\
+	ONE(BOOTINFO)							\
+	ONE(CRASH)							\
+	ONE(SYS_BUDGET)		/* the system connection's child	\
+				 * budget */				\
+	ONE(SYS_SIDE)		/* the system domain's side: the	\
+				 * domain reads it */			\
+	ONE(DOM_SIDE)		/* the domain's side: the system	\
+				 * domain reads it */			\
+	ONE(SYS_BELL)		/* bound to the system domain's		\
+				 * group */				\
+	ONE(DOM_BELL)		/* bound to the domain's group */	\
+	ONE(SLICE)		/* the release slice */			\
+	ONE(THREAD)		/* the first thread */			\
+	/*								\
+	 * A connection between domains a and b				\
+	 * (erx_dom_plan_connect).					\
+	 */								\
+	ONE(LINK_BUDGET_A)	/* a's child budget, carved from	\
+				 * a's outer */				\
+	ONE(LINK_BUDGET_B)	/* b's, carved from b's outer */	\
+	ONE(SIDE_A)		/* a's side: a writes it, b reads	\
+				 * it */				\
+	ONE(SIDE_B)		/* b's side: b writes it, a reads	\
+				 * it */				\
+	ONE(BELL_A)		/* bound to a's group: a waits on	\
+				 * it */				\
+	ONE(BELL_B)		/* bound to b's group */		\
+	ONE(AREA_A)		/* the pixel area a writes and b	\
+				 * reads */				\
+	ONE(AREA_B)		/* the pixel area b writes and a	\
+				 * reads */				\
+	ONE(RLANE_A)		/* a's record lane: a writes it, b	\
+				 * reads it */				\
+	ONE(RLANE_B)		/* b's record lane: b writes it, a	\
+				 * reads it */				\
+	ONE(RBELL_A)		/* a's record bell: a binds it, b	\
+				 * rings it */				\
+	ONE(RBELL_B)		/* b's record bell: b binds it, a	\
+				 * rings it */				\
+	/*								\
+	 * A unit given to a domain (erx_dom_plan_unit_give).		\
+	 * Device d is devices[d] of the give, and its objects are	\
+	 * the kind's first number plus d; the unit's windows and	\
+	 * lines are numbered in the give's order of them.		\
+	 */								\
+	/* device d's resource, carved from the root's */		\
+	RUN(DEV_RESOURCE, ERX_DOM_DEVICES_MAX)				\
+	/* the unit's register window w */				\
+	RUN(DEV_WINDOW, ERX_DOM_UNIT_WINDOWS_MAX)			\
+	/* the unit's line l's IRQ object */				\
+	RUN(DEV_IRQ, ERX_DOM_UNIT_LINES_MAX)				\
+	/* confined device d's DMA window */				\
+	RUN(DEV_DMA, ERX_DOM_DEVICES_MAX)				\
+	/*								\
+	 * unconfined device d's contiguous memory, made at its		\
+	 * first give							\
+	 */								\
+	RUN(DEV_MEMORY, ERX_DOM_DEVICES_MAX)				\
+	/* Held by the library. */					\
+	ONE(PRINCIPAL_BUDGET)						\
+	ONE(PARENT_GROUP)	/* the plan's resolved CPU parent */	\
+	ONE(SYSTEM_SPACE)						\
+	ONE(SYSTEM_GROUP)						\
+	ONE(FAULT_GATE)		/* the library's fault gate */		\
+	ONE(TIME_PAGE)							\
+	ONE(OUTER_A)		/* a connection's parties'		\
+				 * records' objects */			\
+	ONE(OUTER_B)							\
+	ONE(GROUP_A)							\
+	ONE(GROUP_B)							\
+	ONE(SPACE_A)							\
+	ONE(SPACE_B)							\
+	ONE(ROOT_RESOURCE)	/* the root resource, listing		\
+				 * every device */			\
+	ONE(SYSTEM_BUDGET)	/* the system domain's own budget */	\
+	ONE(HOLDER_BUDGET)	/* a device's holder's own budget */	\
+	ONE(HOLDER_SPACE)						\
+	/*								\
+	 * device d's record's contiguous memory, made at an		\
+	 * earlier give							\
+	 */								\
+	RUN(DEV_KEPT, ERX_DOM_DEVICES_MAX)
 
+/* A run's last object is ERX_DOM_OBJ_NAME_LAST, so the next one follows it. */
+#define ERX_DOM_OBJ_ENUM_ONE(name)	ERX_DOM_OBJ_##name,
+#define ERX_DOM_OBJ_ENUM_RUN(name, n)					\
+	ERX_DOM_OBJ_##name,						\
+	ERX_DOM_OBJ_##name##_LAST = ERX_DOM_OBJ_##name + (n) - 1,
+typedef enum erx_dom_obj {
+	ERX_DOM_OBJS(ERX_DOM_OBJ_ENUM_ONE, ERX_DOM_OBJ_ENUM_RUN)
+	ERX_DOM_OBJ_COUNT,
+	ERX_DOM_OBJ_MADE_COUNT = ERX_DOM_OBJ_PRINCIPAL_BUDGET
+} erx_dom_obj_t;
+#undef ERX_DOM_OBJ_ENUM_ONE
+#undef ERX_DOM_OBJ_ENUM_RUN
+
+/*
+ * The kinds of a plan's steps, in their order: STEP(NAME) is
+ * ERX_DOM_STEP_NAME. The enum below and every table of their names
+ * expand this one list.
+ */
+#define ERX_DOM_STEPS(STEP)						\
+	STEP(CARVE)		/* obj: a wall budget of size		\
+				 * under budget */			\
+	STEP(SPACE)		/* obj under target (parent), aux,	\
+				 * label, flags */			\
+	STEP(GROUP)		/* obj under target with grant */	\
+	STEP(MEM)		/* obj of size, charged to budget */	\
+	STEP(BELL)		/* obj, charged to budget, bound	\
+				 * to target with label */		\
+	STEP(SLICE)		/* obj from files [index, index +	\
+				 * count), charged to budget */		\
+	STEP(IMAGE_MAP)		/* the runtime image file index		\
+				 * into target */			\
+	STEP(MAP)		/* obj into target, read-only */	\
+	STEP(INSTALL)		/* obj into target with rights */	\
+	STEP(BOOTINFO)		/* write obj from the installs'		\
+				 * values */				\
+	STEP(THREAD)		/* obj in space target and group	\
+				 * aux, stopped */			\
+	STEP(RESOURCE)		/* obj: device index carved from	\
+				 * resource target, charged to		\
+				 * budget */				\
+	STEP(WINDOW)		/* obj: physical memory with		\
+				 * device attributes over the size	\
+				 * bytes at device address base,	\
+				 * of resource target, the root's,	\
+				 * since a page run may span		\
+				 * several devices; charged to		\
+				 * budget */				\
+	STEP(IRQ)		/* obj: an IRQ object of line		\
+				 * index of resource target,		\
+				 * charged to budget */			\
+	STEP(DMA)		/* obj: a DMA window on resource	\
+				 * target's stream, charged to		\
+				 * budget */				\
+	STEP(CONTIGUOUS)	/* obj: contiguous memory of size	\
+				 * for the device of resource		\
+				 * target, charged to budget */		\
+	STEP(MSI)		/* obj: an MSI IRQ object for the	\
+				 * PCIe function of resource		\
+				 * target, charged to budget */		\
+	STEP(GIVE)		/* a creation's: gives[index],		\
+				 * applied whole */
+
+#define ERX_DOM_STEP_ENUM(name)	ERX_DOM_STEP_##name,
 typedef enum erx_dom_step_kind {
-	ERX_DOM_STEP_CARVE,		/* obj: a wall budget of size under budget */
-	ERX_DOM_STEP_SPACE,		/* obj under target (parent), aux, label, flags */
-	ERX_DOM_STEP_GROUP,		/* obj under target with grant */
-	ERX_DOM_STEP_MEM,		/* obj of size, charged to budget */
-	ERX_DOM_STEP_BELL,		/* obj, charged to budget, bound to target with label */
-	ERX_DOM_STEP_SLICE,		/* obj from files [index, index + count), charged to budget */
-	ERX_DOM_STEP_IMAGE_MAP,		/* the runtime image file index into target */
-	ERX_DOM_STEP_MAP,		/* obj into target, read-only */
-	ERX_DOM_STEP_INSTALL,		/* obj into target with rights */
-	ERX_DOM_STEP_BOOTINFO,		/* write obj from the installs' values */
-	ERX_DOM_STEP_THREAD,		/* obj in space target and group aux, stopped */
-	ERX_DOM_STEP_RESOURCE,		/* obj: device index carved from resource
-					 * target, charged to budget */
-	ERX_DOM_STEP_WINDOW,		/* obj: physical memory with device
-					 * attributes over the size bytes at device
-					 * address base, of resource target, the
-					 * root's, since a page run may span several
-					 * devices; charged to budget */
-	ERX_DOM_STEP_IRQ,		/* obj: an IRQ object of line index of
-					 * resource target, charged to budget */
-	ERX_DOM_STEP_DMA,		/* obj: a DMA window on resource target's
-					 * stream, charged to budget */
-	ERX_DOM_STEP_CONTIGUOUS,	/* obj: contiguous memory of size for the
-					 * device of resource target, charged to
-					 * budget */
-	ERX_DOM_STEP_MSI,		/* obj: an MSI IRQ object for the PCIe
-					 * function of resource target, charged
-					 * to budget */
-	ERX_DOM_STEP_GIVE		/* a creation's: gives[index], applied whole */
+	ERX_DOM_STEPS(ERX_DOM_STEP_ENUM)
 } erx_dom_step_kind_t;
+#undef ERX_DOM_STEP_ENUM
 
 /* What undoes an applied step. */
 typedef enum erx_dom_undo_kind {

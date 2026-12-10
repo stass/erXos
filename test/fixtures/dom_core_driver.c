@@ -61,29 +61,35 @@ static const erx_dom_file_t files[] = {
 	{ ERX_ENTRY_IMAGE, 0, false, 0, 8 * ERX_PAGE_SIZE, 100 },
 };
 
-/* Eight names of a device object kind, one per device, window or line. */
-#define EIGHT(kind)	kind "0", kind "1", kind "2", kind "3", kind "4", kind "5", kind "6", kind "7"
-static const char *const obj_names[] = {
-	"NONE", "BUDGET", "OUTER", "SPACE", "GROUP", "SPACES_GROUP", "BOOTINFO",
-	"CRASH", "SYS_BUDGET", "SYS_SIDE", "DOM_SIDE", "SYS_BELL", "DOM_BELL",
-	"SLICE", "THREAD", "LINK_BUDGET_A", "LINK_BUDGET_B", "SIDE_A", "SIDE_B",
-	"BELL_A", "BELL_B", "AREA_A", "AREA_B", "RLANE_A", "RLANE_B", "RBELL_A",
-	"RBELL_B", EIGHT("DEV_RESOURCE"),
-	EIGHT("DEV_WINDOW"), EIGHT("DEV_IRQ"), EIGHT("DEV_DMA"), EIGHT("DEV_MEMORY"),
-	"PRINCIPAL_BUDGET", "PARENT_GROUP", "SYSTEM_SPACE",
-	"SYSTEM_GROUP", "FAULT_GATE", "TIME_PAGE", "OUTER_A", "OUTER_B",
-	"GROUP_A", "GROUP_B", "SPACE_A", "SPACE_B", "ROOT_RESOURCE",
-	"SYSTEM_BUDGET", "HOLDER_BUDGET", "HOLDER_SPACE", EIGHT("DEV_KEPT")
-};
-#undef EIGHT
-_Static_assert(sizeof(obj_names) / sizeof(obj_names[0]) == ERX_DOM_OBJ_COUNT,
-    "obj_names names every object");
+/*
+ * Each object's name, expanded from dom.h's one list: a run's objects take
+ * their number in it, as DEV_RESOURCE0 is device 0's resource.
+ */
+static char obj_names[ERX_DOM_OBJ_COUNT][24];
 
-static const char *const step_names[] = {
-	"CARVE", "SPACE", "GROUP", "MEM", "BELL", "SLICE", "IMAGE_MAP", "MAP",
-	"INSTALL", "BOOTINFO", "THREAD", "RESOURCE", "WINDOW", "IRQ", "DMA",
-	"CONTIGUOUS", "MSI", "GIVE"
-};
+static void
+name_objects(void)
+{
+	uint32_t obj = 0;
+
+#define ONE(name)							\
+	do {								\
+		snprintf(obj_names[obj++], sizeof(obj_names[0]), #name); \
+	} while (0);
+#define RUN(name, n)							\
+	do {								\
+		for (uint32_t i = 0; i < (n); i++)			\
+			snprintf(obj_names[obj++], sizeof(obj_names[0]), \
+			    #name "%u", i);				\
+	} while (0);
+	ERX_DOM_OBJS(ONE, RUN)
+#undef ONE
+#undef RUN
+}
+
+#define STEP(name)	#name,
+static const char *const step_names[] = { ERX_DOM_STEPS(STEP) };
+#undef STEP
 
 static erx_grant_t
 grant(uint64_t quota, uint64_t cpuset, uint8_t ceiling)
@@ -2050,6 +2056,7 @@ gives(void)
 int
 main(int argc, char **argv)
 {
+	name_objects();
 	if (argc == 2 && strcmp(argv[1], "passes") == 0)
 		return (passes());
 	if (argc == 2 && strcmp(argv[1], "explore") == 0)
