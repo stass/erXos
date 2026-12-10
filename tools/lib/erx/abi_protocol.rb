@@ -118,6 +118,7 @@ module Erx
         operations = []
         frames = []
         records = []
+        statuses = []
         messages = []
         totals = {}
         version = nil
@@ -154,6 +155,9 @@ module Erx
             reader = 'c'
           when 'frame' then frames << frame(line, words, kinds)
           when 'record' then records << [line, words, children]
+          when 'status'
+            line.fail!('a status takes no members') unless children.empty?
+            statuses << [line, words]
           when 'message'
             line.fail!('a message takes no members') unless children.empty?
             messages << [line, words]
@@ -163,11 +167,11 @@ module Erx
             line.fail!("unknown protocol member #{keyword}")
           end
         end
-        declaration.fail!('only a record protocol declares messages') if records.empty? && !messages.empty?
+        declaration.fail!('only a record protocol declares messages and statuses') if records.empty? && !(messages + statuses).empty?
         unless records.empty?
           declaration.fail!('a record protocol takes no errors, total, version, reader, frame or operation') if
             errors || version || reader || !totals.empty? || !frames.empty? || !operations.empty?
-          return Records.protocol(declaration, name, records, kinds, constants, named, messages)
+          return Records.protocol(declaration, name, records, kinds, constants, named, messages, statuses)
         end
         return Profile.frames(declaration, name: name, kinds: kinds, frames: frames, totals: totals,
                                            version: version, reader: reader, constants: constants, named: named,
@@ -225,25 +229,30 @@ module Erx
           line.fail!('a tuple has 1 to 32 elements') unless words.size.between?(1, MAX_FIELDS)
           { form: 'tuple', elements: words.map { |word| known_kind(word, line, kinds) }.freeze }.freeze
         when 'list' then list_kind(words, line, kinds, constants)
-        when 'map' then map_kind(words, children, line, kinds)
+        when 'map' then map_kind(words, children, line, kinds, record: record)
         when 'union' then union_kind(words, children, line, kinds, record: record)
         end
       end
 
-      def map_kind(words, children, line, kinds)
+      # In a record protocol an optional field carries its bit in the map's
+      # mask: "optional NAME BIT KIND" (docs/design-file-requests.md#the-records-binary-form).
+      def map_kind(words, children, line, kinds, record: false)
         line.fail!('a map takes no options') unless words.empty?
         line.fail!('a map has 1 to 32 fields') unless children.size.between?(1, MAX_FIELDS)
+        bits = {}
         fields = children.map do |child|
-          unless child.words.size == 3 && %w[field optional].include?(child.words.first)
-            child.fail!('expected field NAME KIND or optional NAME KIND')
+          words = child.words.dup
+          bits[words[1]] = Records.literal(words.delete_at(2), Records::OPTIONAL_BITS - 1, child) if record && words.first == 'optional'
+          unless words.size == 3 && %w[field optional].include?(words.first)
+            child.fail!(record ? 'expected field NAME KIND or optional NAME BIT KIND' : 'expected field NAME KIND or optional NAME KIND')
           end
-          [atom_name(child.words[1], line: child), known_kind(child.words[2], child, kinds),
-           child.words.first == 'optional'].freeze
+          [atom_name(words[1], line: child), known_kind(words[2], child, kinds), words.first == 'optional'].freeze
         end
+        line.fail!('duplicate optional bit') unless bits.values.uniq.size == bits.size
         line.fail!('duplicate map field') unless fields.map(&:first).uniq.size == fields.size
         # fields keeps the [name, kind] pairs every map has; optional names the keys that may be absent.
         { form: 'map', fields: fields.map { |field, kind, _| [field, kind].freeze }.freeze,
-          optional: fields.select(&:last).map(&:first).freeze }.freeze
+          optional: fields.select(&:last).map(&:first).freeze, bits: bits.freeze }.freeze
       end
 
       # Each "case ATOM [=ATOM...] [KIND...]": the atoms that select it, the
@@ -258,14 +267,17 @@ module Erx
           keyword, first, *rest = child.words
           mark = record && Records::FORMS.include?(rest.last) ? rest.pop : nil
           child.fail!('expected case ATOM [=ATOM...] [KIND...]') unless keyword == 'case' && first
+          # A record protocol's case carries its number: "case ATOM NUMBER [KIND...] [MARK]".
+          number = record ? Records.literal(rest.shift, Records::CASE_MAX, child, min: 1) : nil
           literals = rest.take_while { |word| word.start_with?('=') }
           fields = rest.drop(literals.size)
           child.fail!('a literal atom comes before the fields') if fields.any? { |word| word.start_with?('=') }
           atoms = [first, *literals.map { |word| word.delete_prefix('=') }].map { |word| atom_name(word, line: child) }
           child.fail!('a case has at most 32 elements') if atoms.size + fields.size > MAX_FIELDS
           { atoms: atoms.freeze, fields: fields.map { |word| known_kind(word, child, kinds) }.freeze,
-            c_name: atoms.join('_'), reply: case_reply(replies, kinds), mark: mark }.freeze
+            c_name: atoms.join('_'), reply: case_reply(replies, kinds), mark: mark, number: number }.freeze
         end
+        line.fail!('duplicate case number') if record && cases.map { |item| item.fetch(:number) }.uniq.size != cases.size
         { form: 'union', cases: cases.freeze }.freeze
       end
 

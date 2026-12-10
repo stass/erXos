@@ -12,6 +12,7 @@ require_relative 'abi_emit_fiasco_wire'
 require_relative 'abi_emit_support'
 require_relative 'abi_emit_erlang'
 require_relative 'abi_emit_protocol'
+require_relative 'abi_emit_record_codec'
 require_relative 'abi_emit_wire'
 require_relative 'generation_plan'
 require_relative 'abi_emit_inspection'
@@ -64,6 +65,7 @@ module Erx
         files.merge!(FiascoWireEmitter.outputs(schema))
         files.merge!(ErlangEmitter.outputs(schema))
         files.merge!(ProtocolEmitter.outputs(schema))
+        files.merge!(RecordCodecEmitter.outputs(schema))
         files.merge!(ProfileEmitter.outputs(schema))
         files.merge!(WireEmitter.outputs(schema))
         files.merge!(InspectionEmitter.outputs(schema))

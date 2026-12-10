@@ -34,15 +34,34 @@ module Erx
       LINK_CASES = %w[follow nofollow].freeze
       # The signed integer a record protocol's field may take beside the bases.
       SIGNED = 'i64'
+      # The numbers file.txt writes literally (docs/design-file-requests.md#the-records-binary-form):
+      # an operation is a u16 from 1, a union's case a u8 from 1, an optional
+      # field a bit of a u32 mask from 0, so a head of zeros is no record.
+      OPERATION_MAX = 0xffff
+      CASE_MAX = 0xff
+      OPTIONAL_BITS = 32
+      # The statuses of a reply that are no errno, each below 0 so no errno
+      # takes one; ok is 0.
+      STATUSES = %w[wait held walked].freeze
+      STATUS_MIN = -(1 << 31)
 
       module_function
+
+      # A number written in decimal, min to max.
+      def literal(word, max, line, min: 0)
+        value = word&.match?(/\A(0|[1-9][0-9]*)\z/) ? Integer(word, 10) : nil
+        line.fail!("expected a number #{min} to #{max}, not #{word.inspect}") unless value&.between?(min, max)
+        value
+      end
 
       # The kinds a record protocol has before it declares any: i64, and each
       # top-level flags type as @NAME, a list of distinct flag names. Those it
       # does not use are dropped once its records are read.
       def seeded_kinds(flags)
-        seeded = flags.to_h do |name, bits|
-          ["@#{name}", { form: 'flags', type: name, flags: bits.map(&:first).freeze, masks: bits.to_h.freeze }.freeze]
+        seeded = flags.to_h do |name, type|
+          bits = type.fetch(:bits)
+          ["@#{name}", { form: 'flags', type: name, base: type.fetch(:base), flags: bits.map(&:first).freeze,
+                          masks: bits.to_h.freeze }.freeze]
         end
         seeded.merge(SIGNED => { form: 'integer', base: SIGNED, local: false }.freeze)
       end
@@ -68,7 +87,7 @@ module Erx
       end
 
       # named: the named numbers' rows (Protocols.named_rows); a reply's error is an errno.
-      def protocol(declaration, name, records, kinds, constants, named, message_lines)
+      def protocol(declaration, name, records, kinds, constants, named, message_lines, status_lines)
         kinds.each { |kind_name, kind| closed_kind!(declaration, kind_name, kind) }
         (FORMS & kinds.keys).each { |kind_name| declaration.fail!("a kind cannot be named #{kind_name}, a form's mark") }
         kinds.each_key do |kind_name|
@@ -80,6 +99,7 @@ module Erx
         place!(declaration, kinds)
         parsed = records.map { |line, words, children| record(line, words, children, kinds) }
         declaration.fail!('duplicate record') unless parsed.map { |item| item.fetch(:name) }.uniq.size == parsed.size
+        declaration.fail!('duplicate record number') unless parsed.map { |item| item.fetch(:number) }.uniq.size == parsed.size
         declaration.fail!('a record protocol has one cancels record') unless parsed.count { |item| item.fetch(:cancels) } == 1
         roots = parsed.flat_map { |item| (item.fetch(:fields) + item.fetch(:reply)).map(&:last) }
         used = Protocols.used_kinds(kinds, roots)
@@ -89,7 +109,21 @@ module Erx
         { name: name, module: "#{name}_grammar", source: declaration.line.path,
           errors: named.fetch('errno').map(&:first).freeze,
           records_limit: Protocols.number("@#{RECORDS_LIMIT}", (1 << 32) - 1, declaration.line, constants),
+          errnos: named.fetch('errno').to_h.freeze, statuses: statuses(declaration, status_lines),
           kinds: kinds.freeze, records: parsed.freeze, messages: messages(declaration, message_lines) }.freeze
+      end
+
+      # "status NAME NUMBER" for each status of STATUSES, a distinct number below 0.
+      def statuses(declaration, lines)
+        parsed = lines.to_h do |line, words|
+          line.fail!("expected status NAME NUMBER, NAME one of #{STATUSES.join(' ')}") unless words.size == 2 && STATUSES.include?(words.first)
+          value = words.last.match?(/\A-[1-9][0-9]*\z/) ? Integer(words.last, 10) : nil
+          line.fail!('a status is a number below 0') unless value && value >= STATUS_MIN
+          [words.first, value]
+        end
+        declaration.fail!("a record protocol declares the statuses #{STATUSES.join(' ')} once each") unless
+          parsed.keys.sort == STATUSES.sort && lines.size == STATUSES.size && parsed.values.uniq.size == STATUSES.size
+        parsed.freeze
       end
 
       # Each "message NAME ATOM FIELD...": the tuple {ATOM, FIELD...} that
@@ -160,9 +194,10 @@ module Erx
       end
 
       def record(line, words, children, kinds)
-        mark = words.size == 2 && FORMS.include?(words.last) ? words.last : nil
-        line.fail!('expected record NAME [caller|owner]') unless words.size == (mark ? 2 : 1)
+        mark = words.size == 3 && FORMS.include?(words.last) ? words.last : nil
+        line.fail!('expected record NAME NUMBER [caller|owner]') unless words.size == (mark ? 3 : 2)
         name = Protocols.atom_name(words.first, line: line)
+        number = literal(words[1], OPERATION_MAX, line, min: 1)
         field_marks = {}
         reply_marks = {}
         line.fail!("a record cannot be named #{name}") if REPLY_ATOMS.include?(name)
@@ -211,7 +246,7 @@ module Erx
         marks!(line, cancels: cancels, nothing: nothing, changes: changes, reply: reply, checks: checks)
         line.fail!('duplicate changes') unless changes.map { |item| item.fetch(:what) }.uniq.size == changes.size
         line.fail!('a record of one form marks none of its members') if mark && !(field_marks.empty? && reply_marks.empty?)
-        { name: name, mark: mark, field_marks: field_marks.freeze, reply_marks: reply_marks.freeze,
+        { name: name, number: number, mark: mark, field_marks: field_marks.freeze, reply_marks: reply_marks.freeze,
           fields: fields.freeze, reply: reply.freeze, reply_when: reply_when.freeze, cancels: cancels, waits: waits, holds: holds,
           places: fields.select { |_, kind| kind == 'place' }.map(&:first).freeze,
           checks: checks.map { |child, rest| Protocols.check(rest, child, fields, reply, kinds) }.freeze,

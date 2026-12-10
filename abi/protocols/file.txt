@@ -60,7 +60,18 @@
 #   the term as the atom NAME. A named value stands for the whole tuple
 #   that holds it, whose other members are 0: a time set to the clock is
 #   {0, now}.
-# * "record NAME" starts a record; its lines follow.
+# * "record NAME NUMBER" starts a record, NUMBER its operation in the
+#   binary form, 1 to 65535; its lines follow.
+# * "case ATOM NUMBER [KIND...]": a union's case, NUMBER its byte in the
+#   binary form, 1 to 255; "optional NAME BIT KIND": a map's optional field,
+#   BIT its bit of the map's mask, 0 to 31.
+# * "status NAME NUMBER", at the protocol's level: a reply's status that
+#   is no errno, wait, held or walked, numbered below 0 so no errno takes
+#   one; ok is 0 and an errno its number in abi/errno.txt.
+# Numbers are given in declaration order when first declared and never
+# move (docs/design-file-requests.md#the-records-binary-form); the binary
+# form's layouts, its version and its codecs are derived from this file by
+# tools/lib/erx/abi_record_layout.rb.
 # * "field NAME KIND": a request field, in the record's order.
 # * "reply NAME KIND": a reply field, in the reply's order; with
 #   "when FIELD" the reply holds it only when the boolean request FIELD
@@ -152,6 +163,10 @@ protocol erx_file
   message send erx_file_send caller ref owner record
   message cancel erx_file_cancel caller ref
   message answer erx_file_answer ref reply
+  # A reply's status that is no errno (docs/design-file-requests.md#the-records-binary-form).
+  status wait -1
+  status held -2
+  status walked -3
   integer open u32
   integer grant u64
   integer count u32 max @prog_data_slot_bytes
@@ -170,32 +185,32 @@ protocol erx_file
   list names name max @file_names_max
   # Whether a place's last link is followed (docs/design-file-requests.md#the-records-binary-form).
   union link
-    case follow
-    case nofollow
+    case follow 1
+    case nofollow 2
   # The owner's walk from a grant's root or an open of the sending domain,
   # or the caller's path from its working directory or an open of its table.
   union place
-    case grant grant names link owner
-    case open open names link owner
-    case cwd path link caller
-    case at open path link caller
+    case grant 1 grant names link owner
+    case open 2 open names link owner
+    case cwd 3 path link caller
+    case at 4 open path link caller
   union access
-    case read
-    case write
-    case rdwr
-    case none
+    case read 1
+    case write 2
+    case rdwr 3
+    case none 4
   union whence
-    case bof
-    case cur
-    case eof
+    case bof 1
+    case cur 2
+    case eof 3
   union lock_type
-    case rdlck
-    case wrlck
-    case unlck
+    case rdlck 1
+    case wrlck 2
+    case unlck 3
   union xattr_mode
-    case either
-    case create
-    case replace
+    case either 1
+    case create 2
+    case replace 3
   integer nsec u32 max 999999999
   integer set_nsec u32 max 999999999
     value now 0xffffffff caller
@@ -224,12 +239,12 @@ protocol erx_file
     field gen u64
     field data_version u64
   map set_attr
-    optional mode mode
-    optional uid u32
-    optional gid u32
-    optional size offset
-    optional atime set_time
-    optional mtime set_time
+    optional mode 0 mode
+    optional uid 1 u32
+    optional gid 2 u32
+    optional size 3 offset
+    optional atime 4 set_time
+    optional mtime 5 set_time
   map statfs
     field type u32
     field bsize u32
@@ -240,7 +255,7 @@ protocol erx_file
     field ffree u64
     field fsid u64
     field namelen u32
-  record open
+  record open 1
     field place place
     field access access
     field flags @file_open_flags
@@ -250,10 +265,10 @@ protocol erx_file
     changes bytes when access is write rdwr
     changes size when flags has trunc
     changes names when flags has create
-  record close
+  record close 2
     changes nothing
     field open open
-  record read
+  record read 3
     changes nothing
     holds
     field open open
@@ -261,7 +276,7 @@ protocol erx_file
     field count count
     reply data data
     check data.bytes le count.value
-  record write
+  record write 4
     holds
     field open open
     field offset io_offset
@@ -270,17 +285,17 @@ protocol erx_file
     reply at offset
     check count.value le data.bytes
     changes bytes
-  record getattr
+  record getattr 5
     changes nothing
     field place place
     reply attr attr
     reply dev u64 caller
-  record setattr
+  record setattr 6
     field place place
     field set set_attr
     changes attrs
     changes size when set has size
-  record readdir
+  record readdir 7
     changes nothing
     field open open
     field offset io_offset
@@ -289,7 +304,7 @@ protocol erx_file
     check entries.packed le count.value
   # With hold, the made directory's open with no access, made with it or
   # not at all (docs/design-file-requests.md#the-file-record).
-  record mkdir
+  record mkdir 8
     field place place
     field name name owner
     field mode mode
@@ -297,41 +312,41 @@ protocol erx_file
     reply open open when hold
     reply qid qid
     changes names
-  record unlink
+  record unlink 9
     field place place
     field name name owner
     field directory boolean
     changes names
-  record rename
+  record rename 10
     field place place
     field name name owner
     field to place
     field to_name name owner
     changes names
-  record link
+  record link 11
     field place place
     field to place
     field name name owner
     changes names
-  record symlink
+  record symlink 12
     field place place
     field name name owner
     field target target
     reply qid qid
     changes names
-  record readlink
+  record readlink 13
     changes nothing
     field place place
     reply target target
-  record statfs
+  record statfs 14
     changes nothing
     field place place
     reply statfs statfs
-  record fsync
+  record fsync 15
     changes nothing
     field open open
     field data_only boolean
-  record getxattr
+  record getxattr 16
     changes nothing
     field place place
     field name xattr_name
@@ -339,24 +354,24 @@ protocol erx_file
     reply size u64
     reply value data
     check value.bytes le count.value
-  record listxattr
+  record listxattr 17
     changes nothing
     field place place
     field count count
     reply size u64
     reply names data
     check names.bytes le count.value
-  record setxattr
+  record setxattr 18
     field place place
     field name xattr_name
     field value data
     field mode xattr_mode
     changes attrs
-  record removexattr
+  record removexattr 19
     field place place
     field name xattr_name
     changes attrs
-  record lock
+  record lock 20
     changes nothing
     field open open
     field type lock_type
@@ -365,7 +380,7 @@ protocol erx_file
     field owner u64 owner
     field wait boolean
     waits when wait
-  record getlock
+  record getlock 21
     changes nothing
     field open open
     field type lock_type
@@ -376,38 +391,38 @@ protocol erx_file
     reply start offset
     reply length offset
     reply owner u64
-  record remove
+  record remove 22
     field open open
     changes names
-  record rename_open
+  record rename_open 23
     field open open
     field to place
     field to_name name owner
     changes names
-  record cancel
+  record cancel 24
     cancels
   # The caller's own records, which its core answers from its descriptions,
   # working directories and entries (docs/design-file-requests.md#the-records-binary-form).
-  record seek caller
+  record seek 25 caller
     changes nothing
     field open open
     field offset i64
     field whence whence
     reply offset offset
-  record chdir caller
+  record chdir 26 caller
     changes nothing
     field place place
     reply path path
-  record access caller
+  record access 27 caller
     changes nothing
     field place place
     field mode @file_access_mode
-  record getfl caller
+  record getfl 28 caller
     changes nothing
     field open open
     reply access access
     reply flags @file_status_flags
-  record setfl caller
+  record setfl 29 caller
     changes nothing
     field open open
     field flags @file_status_flags

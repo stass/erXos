@@ -1436,7 +1436,9 @@ module Erx
 
       def validate_protocols(declarations, constants, types, signals:, errnos:)
         require_relative 'abi_protocol'
-        flags = types.filter_map { |name, type| [name, type.members.sort_by(&:last)] if type.is_a?(EnumType) && type.flags }
+        flags = types.filter_map do |name, type|
+          [name, { base: type.base.name, bits: type.members.sort_by(&:last).freeze }.freeze] if type.is_a?(EnumType) && type.flags
+        end
         Protocols.validate(declarations, constants, named: Protocols.named_rows(signals: signals, errnos: errnos), flags: flags.to_h)
       end
 
