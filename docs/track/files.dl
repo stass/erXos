@@ -554,7 +554,7 @@ item(id: :file_handler_exit_window, title: "files, a record handed to a program'
     """).
   tag(name: :bug).
   see(target: "docs/design-file-requests.md#waiting").
-  closed(as: :done, note: "each process an image's records are handed to is an owner of the session's core, monitored by the core's port, and its end is the owner's end, which answers EIO every record of it not yet answered and frees an ended image's index with its last (\"A session's receivers are its owners\"). file_core_driver's receiver mode tests it; the QEMU case is file_receiver_killed_misses").
+  closed(as: :done, note: "each process an image's records are handed to is an owner of the session's core, monitored by the core's port, and its end is the owner's end, which answers EIO every record of it not yet answered and frees an ended image's index with its last (\"A session's receivers are its owners\"). file_core_driver's receiver mode tests the core's step, and the programs suite's receiver_ended case the wiring on QEMU, the port's monitor of a receiver and its report: 300 times a stand-in receiver takes heldio's fstat record and exits unanswered, and no start is refused").
 }
 
 item(id: :file_core_port_closed_receiver_end, title: "files, a receiver that ends while the core's port is closed is ended only at the next image's start", severity: :low) {
@@ -589,4 +589,5 @@ item(id: :file_receiver_killed_misses, title: "files, the programs suite's recei
     """).
   tag(name: :bug).
   see(target: "docs/design-file-requests.md#waiting").
+  closed(as: :done, note: "the case is receiver_ended: a stand-in for a handler starts heldio (test/guest/programs/heldio.c), whose one file call, an fstat, is a carried record, so it owns the port and receives the record, takes it from its mailbox and exits without an answer, so the record is held by construction, not by suspending a handler; 300 starts are never refused on the programs 1-CPU HVF cell, and with erx_file_thread_receiver_end seeded away the 257th is refused enomem").
 }

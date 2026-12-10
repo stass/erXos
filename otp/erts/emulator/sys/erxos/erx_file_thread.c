@@ -29,7 +29,9 @@
 /*
  * The images one runtime's core holds at once: a session's live programs, each an image, and
  * an image that ended with records in flight until they finish. A start past it is ERX_ENOMEM,
- * which the program's start reports as any refused start step.
+ * which the program's start reports as any refused start step. The programs suite's
+ * receiver_ended case starts more programs than this, each leaving a record unanswered, so
+ * it proves a receiver's end only while its count stays above FILE_IMAGES.
  */
 #define	FILE_IMAGES	256u
 _Static_assert((FILE_IMAGES & (FILE_IMAGES - 1)) == 0 && FILE_IMAGES <= ERX_FILE_IMAGES_MAX,

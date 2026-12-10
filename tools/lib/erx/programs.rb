@@ -89,6 +89,9 @@ module Erx
 #   a private map holds the file as of the map, MAP_SHARED of the file is ENODEV and PROT_EXEC
 #   ENOTSUP (docs/design-programs.md, "Shared libraries and mappings of files"), and it
 #   ends with 0.
+# * receiver_ended runs test/guest/programs/heldio.c, whose fstat of a descriptor its spec
+#   names is a record carried to its port's owner, under a stand-in owner that takes it
+#   and exits without an answer; the comment at the case says what it proves.
 # * stdio runs fileio with two paths: it copies 768 KiB of a file the shell wrote to another
 #   through musl's stdio in parts of 4 KiB, and the shell counts the read and write
 #   requests the handler takes, by a call trace of erx_prog_handler_core:from_program/2
@@ -127,7 +130,7 @@ module Erx
     # them there as the toolkit's program, which every release that holds erx_ui carries
     # (ProductionImage.toolkit_parts); the image carries the client script, TOOLKIT_BOOT,
     # for it, which no domain of the suite boots.
-    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio mapfile pathcalls dirio rcio spawnio].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
+    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio mapfile heldio pathcalls dirio rcio spawnio].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
@@ -477,46 +480,34 @@ module Erx
             {opener, Before, Connect, After, Owner =:= Self, Stop, S}
           end)().
        ERLANG
-# A receiver's end answers what it holds (docs/design-file-requests.md, "Waiting"):
-# 300 times fileio runs under its handler, the handler is suspended until a carried
-# file record lies unread in its mailbox, and is killed. The port closes with its owner
-# and the program ends; the core's port, which monitors each receiver, ends it as an
-# owner of the core, which answers the record EIO, so the ended image's index comes
-# free. Were it never answered, a start would find every one of the session's 256
-# indexes held and be refused before the 300th.
-Case.new(name: 'receiver_killed', seconds: 300, answer: '{receiver_killed,300}', expression: line(<<~ERLANG)),
-  (fun() ->
-     Carried = fun(H) -> case erlang:process_info(H, messages) of
-                             {messages, Ms} -> lists:any(fun(M) -> element(1, M) =:= erx_file_record end,
-                                                         [M || M <- Ms, is_tuple(M), tuple_size(M) =:= 5]);
-                             undefined -> ended
-                         end
-               end,
-     Catch = fun W(H, T) when T > 0 ->
-                     true = erlang:suspend_process(H),
-                     receive after 20 -> ok end,
-                     case Carried(H) of
-                         true -> held;
-                         ended -> ended;
-                         false -> true = erlang:resume_process(H), W(H, T - 1)
-                     end;
-                 W(_, _) -> missed
-             end,
-     Hold = fun() ->
-                case erx_prog_handler:start(#{handler_spec('fileio', argv: '[<<"fileio">>, <<"/tmp/held">>]')}) of
-                    {ok, H, M, []} ->
-                        R = Catch(H, 200),
-                        exit(H, kill),
-                        receive {'DOWN', M, process, H, _} -> R after #{WAIT_MS} -> timeout end;
-                    Refused -> Refused
-                end
-            end,
-     Count = fun C(N) when N < 300 -> case Hold() of held -> C(N + 1); Other -> {N, Other} end;
-                 C(N) -> N
-             end,
-     {receiver_killed, Count(0)}
-   end)().
-ERLANG
+       # A receiver's end answers what it holds (docs/design-file-requests.md, "Waiting"):
+       # 300 times a stand-in for a handler starts heldio, so it owns the port and receives
+       # the image's records, takes heldio's one record, its fstat of descriptor 3, and
+       # exits without an answer while heldio waits on it. The port closes with its owner and the program
+       # ends; the core's port, which monitors each receiver, ends the stand-in as an owner
+       # of the core, which answers the record EIO, so the ended image's index comes free.
+       # Were it never answered, a start would find every one of the session's 256 indexes
+       # held and be refused before the 300th.
+       Case.new(name: 'receiver_ended', seconds: 300, answer: '{receiver_ended,300}', expression: line(<<~ERLANG)),
+         (fun() ->
+            Hold = fun(N) ->
+                       {_, M} = spawn_monitor(
+                                  fun() ->
+                                      case erx_program:start(#{spec('heldio', 'N', fds: '[{3, {file, 1, read}}]')}) of
+                                          P when is_port(P) ->
+                                              receive {erx_file_record, P, _, _, _} -> exit(held)
+                                              after #{WAIT_MS} -> exit(missed) end;
+                                          Refused -> exit(Refused)
+                                      end
+                                  end),
+                       receive {'DOWN', M, process, _, Why} -> Why after #{2 * WAIT_MS} -> timeout end
+                   end,
+            Count = fun C(N) when N < 300 -> case Hold(1000 + N) of held -> C(N + 1); Other -> {N, Other} end;
+                        C(N) -> N
+                    end,
+            {receiver_ended, Count(0)}
+          end)().
+       ERLANG
        # The handler's stop of a program its grammar refuses: the end reports the status given.
        Case.new(name: 'stop', seconds: 60, answer: '{stop,ok,268}', expression: line(<<~ERLANG)),
          (fun() ->
