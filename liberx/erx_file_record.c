@@ -42,6 +42,8 @@
 #include <erx/file_record.h>
 #include <erx/utf8.h>
 
+#include "erx_file_record_passes.h"
+
 #define	NODE(i)	(&erx_file_nodes[(i)])
 #define	HEAD_ROOM	(ERX_FILE_HEAD_MAX > ERX_FILE_REPLY_HEAD_MAX ? ERX_FILE_HEAD_MAX : ERX_FILE_REPLY_HEAD_MAX)
 
@@ -289,14 +291,16 @@ uncovered_zero(const walk_t *w, size_t size)
 }
 
 /*
- * Decodes a record of form from its head, head_len bytes, and the slot of
- * slot_len bytes its tail lies in, copying the fields it interprets into copy,
- * ERX_FILE_COPY_MAX bytes, which r's tail then points at. True when r holds
- * it; false refuses it (EINVAL), with r's contents meaningless.
+ * The head pass of erx_file_record_decode: decodes a record of form from
+ * its head, head_len bytes, into r, whose tail's len is then the bytes the
+ * head's sizes cover and whose copies go to copy. A reader that copies the
+ * slot out of shared memory itself, the record lane's, copies those bytes
+ * and passes the copy to erx_file_record_tail_decode. False refuses it
+ * (EINVAL), with r's contents meaningless.
  */
 bool
-erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, const void *slot, size_t slot_len,
-    uint8_t *copy, erx_file_record_t *r)
+erx_file_record_head_decode(erx_file_form_t form, const void *head, size_t head_len, uint8_t *copy,
+    erx_file_record_t *r)
 {
 	walk_t w = { .form = form, .head = (const uint8_t *)r->head, .tail = &r->tail };
 	uint16_t number;
@@ -315,9 +319,27 @@ erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, 
 	r->tail.nspans = 0;
 	r->tail.copied = 0;
 	r->tail.copy = copy;
-	if (!head_nodes(&w, r->op->fields, r->op->nfields) || !uncovered_zero(&w, head_len))
-		return (false);
+	return (head_nodes(&w, r->op->fields, r->op->nfields) && uncovered_zero(&w, head_len));
+}
+
+/* The tail pass: holds r's tail to the slot of slot_len bytes and copies and checks what it interprets. */
+bool
+erx_file_record_tail_decode(erx_file_record_t *r, const void *slot, size_t slot_len)
+{
 	return (r->tail.len <= slot_len && tail_pass(&r->tail, slot));
+}
+
+/*
+ * Decodes a record of form from its head, head_len bytes, and the slot of
+ * slot_len bytes its tail lies in, copying the fields it interprets into copy,
+ * ERX_FILE_COPY_MAX bytes, which r's tail then points at. True when r holds
+ * it; false refuses it (EINVAL), with r's contents meaningless.
+ */
+bool
+erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, const void *slot, size_t slot_len,
+    uint8_t *copy, erx_file_record_t *r)
+{
+	return (erx_file_record_head_decode(form, head, head_len, copy, r) && erx_file_record_tail_decode(r, slot, slot_len));
 }
 
 /*
@@ -535,6 +557,15 @@ bool
 erx_file_reply_decode(const erx_file_record_t *r, const void *head, size_t head_len, const void *slot,
     size_t slot_len, uint8_t *copy, erx_file_reply_t *out)
 {
+	return (erx_file_reply_head_decode(r, head, head_len, copy, out) &&
+	    erx_file_reply_tail_decode(r, out, slot, slot_len));
+}
+
+/* The head pass of erx_file_reply_decode, as erx_file_record_head_decode is of a record's. */
+bool
+erx_file_reply_head_decode(const erx_file_record_t *r, const void *head, size_t head_len, uint8_t *copy,
+    erx_file_reply_t *out)
+{
 	walk_t w = { .form = r->form, .head = (const uint8_t *)out->head, .tail = &out->tail };
 	size_t size;
 
@@ -552,8 +583,13 @@ erx_file_reply_decode(const erx_file_record_t *r, const void *head, size_t head_
 	out->tail.nspans = 0;
 	out->tail.copied = 0;
 	out->tail.copy = copy;
-	if (!reply_head(&w, r, out->status) || !uncovered_zero(&w, size))
-		return (false);
+	return (reply_head(&w, r, out->status) && uncovered_zero(&w, size));
+}
+
+/* The tail pass of a reply, then the checks that hold it to r. */
+bool
+erx_file_reply_tail_decode(const erx_file_record_t *r, erx_file_reply_t *out, const void *slot, size_t slot_len)
+{
 	return (out->tail.len <= slot_len && tail_pass(&out->tail, slot) &&
 	    (out->status != 0 || answers(r, out)) &&
 	    (out->status != ERX_FILE_STATUS_WALKED || stopped(r, out)));

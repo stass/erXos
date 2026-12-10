@@ -242,12 +242,15 @@ module Erx
       end
 
       # What generation refuses: a head that with its call word passes a
-      # message's words, or a reply head past the cell's room.
+      # message's words, a reply head past the cell's room, or an owner's-form
+      # head past a record lane's position, which is a cell.
       def check_bounds!
         words = @msg_words
         operations.each do |op|
           raise ArgumentError, "#{op.name}: head of #{op.size} bytes passes #{words - 1} words" if op.size / 8 + 1 > words
           raise ArgumentError, "#{op.name}: reply head of #{op.reply_size} bytes passes #{CELL - 8}" if op.reply_size > CELL - 8
+          # A record lane's position is a reply cell, so an owner's-form record head fits one too.
+          raise ArgumentError, "#{op.name}: record head of #{op.size} bytes passes a position's #{CELL - 8}" if op.mark != 'caller' && op.size > CELL - 8
         end
       end
 

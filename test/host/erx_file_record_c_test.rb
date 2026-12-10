@@ -116,7 +116,7 @@ class ErxFileRecordCTest < Minitest::Test
       File.binwrite(decoder, decoder_text)
       driver = File.join(work, 'driver')
       output, status = Open3.capture2e(COMPILER, *FLAGS, *Erx::Generated.include_flags(root: ROOT),
-                                       '-I', File.join(ROOT, 'include'), '-o', driver, decoder,
+                                       '-I', File.join(ROOT, 'include'), '-I', File.join(ROOT, 'liberx'), '-o', driver, decoder,
                                        File.join(GEN, 'liberx/generated/file_record.c'),
                                        *SOURCES.map { |path| File.join(ROOT, path) }, stdin_data: '')
       return [output, status] unless status.success?
