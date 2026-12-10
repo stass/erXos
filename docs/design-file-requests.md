@@ -1440,8 +1440,8 @@ messages, at rung 3 of [the ladder](#the-ladder). Once records arrive
 over record lanes they are rows of the owner's runtime's core, with the
 same fields, bounds and ends, and three things move with them: the
 owner writes and takes back a grant row by a call into the core, the
-core numbers each client domain's opens and counts them against the
-grant's 4,096, and the core learns a client domain's end from its
+core numbers each grant's opens as rows of that grant's own table of
+4,096, and the core learns a client domain's end from its
 lane's end rather than the owner from `monitor_node/2`
 ([The serving core](#the-serving-core), "Grants and opens are rows of
 the core").
@@ -2153,9 +2153,13 @@ reaches through its port, and it refuses gates; two cores over one
 lane are a host test of their own, in one process over shared memory
 ([Tests](#tests)).
 
-**An image's incarnation.** The core's image table gives an image an
+**An image's incarnation.** The core's caller table, which holds
+images and, at a server, client domains' record lanes alike
+([The serving core](#the-serving-core)), gives an image an
 entry, an index and a **generation** that rises each time the index is
-given out, and the pair is the gate's label. The step takes a record
+given out, and the pair is the gate's label. A lane's bell is bound
+with its entry's pair in the same way, so a label names one caller,
+an image or a lane, never both. The step takes a record
 only when the label's index holds a live entry of the label's
 generation, under the core's lock, and answers `EINVAL` otherwise,
 with nothing run. So a record the file thread received from an image,
@@ -2858,8 +2862,14 @@ replaces ([Trees](#trees)); the state of a shared tree is the owner's
 own. An open's word holds its node and its handle, fixed, and the
 entry it was walked by, which one record moves: `rename_open`. Its
 answer carries the open's new word, and the core puts it in the old
-one's place in the step that publishes the reply; the edge frees the
-old copy, and nothing is clunked, since the open keeps its handle. The
+one's place in the step that publishes the reply and hands the old one
+back `free` ("A word comes back once", below): nothing is clunked,
+since the open keeps its handle. A `rename_open` whose open is no
+longer live at its reply, because the open ended while the record was
+with the owner, changes no row: its new word comes back `free`, and
+the old one stays in the row for the open's end record, which clunks
+the handle the two words share, once. The open's entry is gone with
+the open, so no record reads the new one. The
 entry is read only by `remove` and `rename_open`, and one of them on
 the open handed on before that step carries the old entry
 and runs after the move, so the tree's check finds that the old name
@@ -2872,8 +2882,9 @@ of the owner's term copied once into an environment of its own
 (`enif_alloc_env` and `enif_make_copy`,
 `erts/emulator/beam/erl_nif_api_funcs.h`); the core's edge copies the
 term into each message that hands the word over and frees it when the
-core hands the word back, so each term has one copy and is let go
-once, as a handle is clunked once. The host builds of the core take
+core hands the word back, by the one rule of "A word comes back once"
+(below), so each term has one copy and is let go once, as a handle is
+clunked once. The host builds of the core take
 whatever value a stand-in owner gives.
 
 The owner reaches these rows by four NIF calls, each one step under
@@ -2882,9 +2893,9 @@ its process ("An owner's end", below).
 
 | Call | What the step does | What it answers |
 | --- | --- | --- |
-| `erx_file:grant(Owner, Domain, Rights, Root, Word)` | makes a grant row: the client domain `Domain`, the rights `ro`, `rw` or `rx` as the owner's policy and its tree's callbacks narrowed them (F5), the root's qid `Root`, and the grant's word; the number is drawn from the core's counter ([Trees](#trees)) | `{ok, Number}`, which the server's policy puts in the client's namespace entry |
+| `erx_file:grant(Owner, Domain, Rights, Root, Word)` | makes a grant row on the live record lane of the client domain `Domain` ("A client domain's lane is a caller of the core", below), with its own table of 4,096 open rows ("The core numbers opens", below), the rights `ro`, `rw` or `rx` as the owner's policy and its tree's callbacks narrowed them (F5), the root's qid `Root`, and the grant's word; the number is drawn from the core's counter ([Trees](#trees)) | `{ok, Number}`, which the server's policy puts in the client's namespace entry; `{error, enotconn}` when `Domain` has no live record lane at this runtime, never connected or already ended, and nothing is made; `{error, enfile}` when every grant row of the core is taken |
 | `erx_file:revoke(Owner, Number)` | makes the grant row **ending**: no record finds it from then (`EACCES`); each core open made through it ends at once, and each owner open made through it becomes ending, its `close` sent; the grant's word comes back when its last open has ended ("Every row ends once", below) | `ok`; `{error, eacces}` for a number that names no live grant of that owner |
-| `erx_file:reply(Tag, Answer)` | above; an answer that makes an owner open carries its word, and a `rename_open`'s answer the open's new word | the words the core did not take, which the owner clunks in the same step: a row's open whose fill it did not take (below), and an owner open made for a grant or a client domain that ended while its record was with the owner |
+| `erx_file:reply(Tag, Answer)` | above; an answer that makes an owner open carries its word, and a `rename_open`'s answer the open's new word | the `clunk` words the step hands back, which the owner clunks in the same step: a row's open whose fill it did not take (below); the step's `free` words, a `rename_open`'s, the edge frees without showing them ("A word comes back once", below) |
 | `erx_file:release(Owner)` | "Idle rows give way to a client's hold", below | the row's open it let go, or none |
 
 **Every row ends once, and its word comes back once.** A row that
@@ -2897,15 +2908,17 @@ the row, by one path, the **end record**: a `close` the core sends of
 its own, naming the row and carrying its word, which reaches the owner
 behind every record handed to it before. The owner lets go of what the
 word names in that step, clunking a handle or forgetting a root, and
-its answer ends the row, whose copy the edge then frees. An open rests
+its answer ends the row. The end record is how the word is handed back,
+as `clunk`, so the row keeps no word once it is taken, and the edge
+frees its copy once it has copied it into the `close`. An open rests
 on nothing in the core, so its end record goes in the step that makes
 it ending; the records a keeper holds on it are the owner's to settle
 before it answers the close ([Trees](#trees)). A grant rests on its
-opens, counted exactly by its 4,096, so its end record goes in the
-step in which an ending grant's count reaches zero: at once when it
-has no open, and otherwise in the step that ends its last one, the
-answer to that open's `close` or to a record whose open it no longer
-makes.
+opens, the rows of its own open table ("The core numbers opens",
+below), so its end record goes in the step in which an ending grant's
+table has no row in use: at once when it has no open, and otherwise in
+the step that ends its last one, the answer to that open's `close`, or
+the refusal of a record that had taken a row for an open.
 A record that named the grant was handed on before the end record and
 has run its step when the owner reaches it, so no walk from the root
 comes after the root is let go. A node row rests on its core opens,
@@ -2913,13 +2926,13 @@ and ends only when it has none.
 
 | Row | The event that makes it ending | Its word comes back in |
 | --- | --- | --- |
-| a grant | `revoke/2`; its client domain's lane's end | its end record, when its count of opens reaches zero |
+| a grant | `revoke/2`; the end of the lane it was made on | its end record, when its open table has no row in use |
 | an owner open | the client's `close`; its grant becoming ending; its client domain's lane's end; a `remove` its owner answers `ok`, at that reply | its end record, sent in that step; the client's `close` is its end record |
-| an owner open being made | its answer, when its grant or its client domain ended while the record was with the owner | `reply/2`'s answer, clunked in that step |
+| an owner open being made | its answer, when its grant or its client domain's lane ended while the record was with the owner: the open is made ending | its end record, sent in that step |
 | a node row | its values emptied with no core open on it, or the share closing it | its end record, the `close` of its row's open |
-| a node row | `release/1` | `release/1`'s answer, clunked in that step |
-| a fill's offered row | the fill not taken | `reply/2`'s answer, clunked in that step |
-| every row of an owner | the owner's end | none: the edge frees each copy ("An owner's end", below) |
+| a node row | `release/1` | `release/1`'s answer, `clunk`, clunked in that step |
+| a fill's offered row | the fill not taken | `reply/2`'s answer, `clunk`, clunked in that step |
+| every row of an owner | the owner's end | `free`, to the edge alone, for each row whose word has not yet come back ("An owner's end", below) |
 
 A successful `remove` ends its open by this path too: the owner unlinks
 the name and leaves the handle to the end record, which the core sends
@@ -2928,50 +2941,142 @@ crosses its grant's end, whose open was already ending with its close
 in the owner's queue, finds it ending at its reply and sends nothing
 more, and the handle is clunked once. Nothing else ends a row.
 
-**The core numbers opens.** An open's number is a row of its client
-domain's open table in the core, the row's index and a generation, as
-a tag is, so a number that has been closed names no later open. The
-number is 64 bits, `open` of `abi/protocols/file.txt`: the index in
-its low 32 and the generation in its high 32. A row's next generation
-is one above its last, and a row whose open had generation 2^32 - 1 is
-retired when that open ends: its index is never given out again, as a
-lane's entry and an image's index retire ([Crossings](#crossings),
-[The file gate and the file thread](#the-file-gate-and-the-file-thread)),
-and the table takes a fresh index only when no free row is left. So
-no number is ever given twice for the connection's life, and a
-retired row costs its bytes once for each 2^32 opens through it, one
-row an hour at a million opens a second. A 32-bit number could not
-say this: any split of it runs out after 2^32 opens of one connection,
-about 70 minutes at that rate, and a connection lives as long as its
-two domains. A record that would make an owner open, an `open` or a `mkdir` with
-`hold`, takes a row before the core hands it on: the row counts
-against its grant's 4,096 from then, and a grant whose count is spent
-answers `EMFILE` at the core. The record's entry among the records in
-flight names the row. At the owner's answer the core fills the row in,
-the qid, the access mode and append from the record, whether an open
-with no access was walked to by a name, and the word, and writes the
-row's number into the reply; at a refusal it frees the row and its
-count. An answer that comes after its grant or its domain ended makes
-no open: the row is freed, a client that lives is answered `EIO`, and
-the word goes back in `reply/2`'s answer. A core open (below) takes its
-row and its count in the core's own step. So a grant's count is exact
-at every step with no count kept by the owner, and a client meets
-`EMFILE` only for its own grant's opens.
+**A word comes back once, with what to do with it.** Every word the
+core gives up leaves it as a **handed-back word**: the word and its
+kind, which the core sets because only it knows why the word left.
+
+* **`clunk`**: the owner lets go of what the word names, clunking a
+  handle or forgetting a root. The word reaches the owner in an end
+  record's `close`, or in the answer of the owner's own call,
+  `reply/2`'s or `release/1`'s.
+* **`free`**: nothing at the owner rests on the word, and the owner
+  never sees it: a `rename_open`'s replaced word, which shares its
+  handle with the word the row keeps, and every word of an owner that
+  has ended, whose handles ended with it.
+
+The edge acts on the kind alone: it copies a `clunk` word into what it
+hands the owner and then frees its copy, and frees a `free` word at
+once. It frees a copy at no other time and keeps no list of words. A
+row whose word has been handed back keeps none, so no later event can
+hand that word back again: an ending open whose end record the owner
+already has holds no word when its owner ends, and a `rename_open`
+answered after that end record left finds no live row and hands back
+its own new word. So every copy the edge makes is freed exactly once,
+and the core is the one place that decides it. In the core's C the
+kinds are a closed enumeration in the one type that carries every word
+out, and the calls that give words up, `erx_file_next`, which takes
+end records and an ended owner's words in their order, and
+`erx_file_serve_reply` and the core's half of `release/1`, write only
+that type.
+
+**The core numbers opens, in a table of each grant's own.** Every
+grant row of the core has its own **open table** of 4,096 rows, laid
+out with the core, and an open is a row of the table of the grant it
+was made through. Its number is 64 bits, `open` of
+`abi/protocols/file.txt`: in its low 32 the row's index, the grant
+row's index times 4,096 plus the row's place in its table, which fits
+since a core is laid out with at most 2^20 grant rows, and in its
+high 32 the row's generation, as a tag's is. So a number names its
+grant as well as its open, and a grant's count of opens is the rows
+of its table in use, which nothing else keeps. A record that would
+make an owner open, an `open` or a `mkdir` with `hold`, takes a row of
+its grant's table before the core hands it on, and a grant whose 4,096
+rows are all taken answers `EMFILE` at the core. The bounds follow
+from the tables with no count beside them: at most 4,096 opens through
+one grant, the figure of [Trees](#trees) and of
+[design-files.md](design-files.md#bounds)'s pool of fids; at most
+4,096 for each grant a client domain holds at that server; and at most
+4,096 for each grant row the server's core is laid out with. Another
+grant of the same domain has a table of its own, so a client meets
+`EMFILE` only for the grant it opens through, and no domain's opens
+take room from another's.
+
+**No number is given twice.** A row's next generation is one above its
+last, and no generation starts again: not when the grant row is made
+for a later grant, nor when a lane comes up, so a closed number names
+no later open of any grant for the core's life, and an open number of
+a revoked grant names nothing in the grant made on its row after it. A
+table gives out its free rows in turn, the longest free first, so its
+rows' generations rise together, and a row whose open had generation
+2^32 - 1 is retired when that open ends: its index is never given out
+again, as a lane's entry and a caller's index retire
+([Crossings](#crossings),
+[The file gate and the file thread](#the-file-gate-and-the-file-thread)).
+So a table's first row retires only after 2^44 opens through its grant
+row, 4,096 times 2^32, about 200 days of a million opens a second
+without pause, and a table that has retired rows holds that many fewer
+opens: an open past them answers `EMFILE`, never a number given
+before. A 32-bit number could not say this: any split of it runs out
+after 2^32 opens, about 70 minutes at that rate.
+
+**What the tables cost.** An open row is about 40 bytes: its
+generation and state, the qid, the access mode, append and walked mark
+its owner's answer set, its word, and one link, which holds it in its
+table's free rows or in the queue of end records. A grant row's table
+is then 160 KiB, and a server's tables 160 KiB for each grant row of
+its shape, laid out once when the core starts. An end record carries
+no record, only its row's words, so its room is its row: the queue of
+end records links rows, grant rows and open rows alike, and an end
+record's tag names its row as a record's tag names its entry among the
+records in flight, a tag's entry past those entries naming a row, the
+grant rows' first and then the open rows' in their tables' order. No
+row takes a record's room of its own, so the records in flight are the
+lanes' positions and the images' slots, and taking room for an end
+record never fails.
+
+At the owner's answer the core fills the row in: the qid its answer
+carries, an `open`'s last qid, which for an open with no names is the
+qid of the node it starts at ([The file record](#the-file-record)),
+and a `mkdir`'s made node's; the access mode and append from the
+record; whether an open with no access was walked to by a name; and
+the word. It writes the row's number into the reply. An `ok` answer to
+an `open` that carries no qid breaks its record's form and is dropped
+and counted, as a reply that disagrees with its word is. At a refusal
+the core frees the row. An answer that comes after its grant or its
+client domain's lane ended makes the open ending at once: a client
+that lives is answered `EIO`, with no number, and the open's end
+record carries its word to the owner in that step, as every owner
+open's word comes back. A core open (below) takes its row in the
+core's own step.
 
 **A client domain's lane is a caller of the core.** At a server each
 client domain's record lane is one caller of its runtime's core, as an
-image is in a session ([The file core](#the-file-core)): the label the
-lane is bound with at `connection_up` names it, its domain is the
+image is in a session ([The file core](#the-file-core)). Images and
+lanes are entries of one **caller table**, whose index and generation
+make a caller's label ("An image's incarnation", in
+[The file gate and the file thread](#the-file-gate-and-the-file-thread)):
+an image's gate and a lane's bell are bound to the file thread with
+their caller's label, so a label the file thread's wait takes, and a
+label a step answers as the caller to ring, names one caller of one
+kind, and no image and lane share one. The lane's domain is the
 connection's peer, which the system domain named and no field of a
-record sets, its table is that domain's grant rows, its opens are that
-domain's opens, and its positions are its slots. At `connection_down`
+record sets. Two domains have one connection, so a domain has at most
+one live lane at a core, and the core refuses a second lane for a
+domain whose lane is live. The lane's table is the grant rows made on
+it, and its positions are its slots.
+
+**A grant is made on a live lane.** `erx_file:grant/5` finds the live
+lane of the domain it names, and the grant row names that lane; a
+domain with no live lane, one never connected or one whose connection
+has ended, is answered `{error, enotconn}` and nothing is made. So
+every grant row has a lane whose end will end it, and its word comes
+back: a grant made after its client's lane ended, which no end would
+ever reach, cannot be made. The system domain introduces a client to a
+server before it asks the server's mint for the client's grant, and the
+server's runtime binds the lane in its core before it answers the
+`connection_up`, so a mint finds its client's lane, and meets
+`enotconn` only for a client whose connection ended before the grant;
+the policy answers that mint as it answers one for any client that
+ended.
+
+At `connection_down`
 the runtime ends the caller in a step before it unbinds the lane's
 bell and lets the lane go
 ([design-domains.md](design-domains.md#connections)), and the lane's
 end is an image's end ([Waiting](#waiting)): each record in flight
 from it loses its destination, the owner gets a `cancel` for each on a
 wait entry, and a reply that comes later is finished with nothing
-written; and each of the domain's grant rows becomes ending in that
+written; and each grant row made on the lane becomes ending in that
 step, as at `revoke/2`, so its core opens end at once, its owner opens
 by their end records, and the grant's own end record reaches the owner
 when its last open has ended ("Every row ends once", above). The owner
@@ -2985,21 +3090,26 @@ record that fails one is answered its errno at the core and reaches no
 owner:
 
 1. the sending domain is the lane's peer, never a field of the record;
-2. a grant place's number names a live grant row whose client domain
-   is the lane's domain, and that row gives the owner; a number another
-   domain learned, or one taken back, answers `EACCES`;
-3. an open place's number names a live row of the lane's domain's open
-   table by its index and generation, and an ending or closed one
-   answers `EBADF`; the open's grant is the one its row names;
+2. a grant place's number names a live grant row made on the lane,
+   and that row gives the owner; a number another domain learned, or
+   one taken back, answers `EACCES`;
+3. an open place's number names a live row, by its index and
+   generation, of the table of a grant made on the lane, and an ending
+   or closed one answers `EBADF`; the open's grant is the one its
+   number names;
 4. a record has one grant, which its first place gives, or its `open`
-   field: a grant place by its number, an open place by its row's
-   grant. Every later place of the record, `rename`'s and `link`'s `to`
-   and `rename_open`'s, is looked up among that grant's rows alone, a
-   grant place by being that grant and an open place by being an open
-   made through it, so a place of another grant is not found and
-   answers `EXDEV`, as a rename between two trees does. The step then
+   field: a grant place by its number, an open place by its number's
+   grant. Every place, the first and each later one, passes check 2 or
+   3 first, so a later place whose number names no live grant of the
+   lane answers `EACCES` and no live open of the lane `EBADF`, as a
+   first place does and as `renameat(2)` answers a `fromfd` or `tofd`
+   that is not a valid descriptor (`lib/libsys/rename.2:282-297` of
+   FreeBSD 15.1.0, `~/erxos-ref/sources/freebsd-15.1.0-rename`). A later place, `rename`'s and `link`'s `to` and
+   `rename_open`'s, that passes them must then be that grant, or an
+   open in that grant's table; one of another grant answers `EXDEV`,
+   as a rename between two trees does. The step then
    hands the owner one grant, whose word leads `Words`, and checks 5
-   and 7 read that grant's rights and count. There is no second grant
+   and 7 read that grant's rights and table. There is no second grant
    for a step to pick or for a later check to forget, as the rung-3
    owner refuses such a record `EXDEV` before it runs
    (`subject/4` in `erx_fs_owner.erl`). A caller's core never sends
@@ -3009,8 +3119,10 @@ owner:
    ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote));
 5. a record that the `changes` lines of `abi/protocols/file.txt` mark
    as changing something, through a grant that is not `rw`, answers
-   `EROFS` (F5); the C decoder's mark and `erx_file_grammar:writes/1`
-   are generated from the same lines;
+   `EROFS` (F5); the C core reads the mark from a generated table of
+   those lines, each a head field, its test (always, any bit of a
+   mask, or one of a set of values) and the values, and
+   `erx_file_grammar:writes/1` is generated from the same lines;
 6. an operation on an open, against the open's access mode and kind,
    by the owner's rules at rung 3: `read` and `readdir` need read
    access and `readdir` a directory (`ENOTDIR`), `write` needs write
@@ -3019,8 +3131,8 @@ owner:
    (`EBUSY` and `EXDEV` for one walked to by none), each otherwise
    `EBADF`; and an `open` with no access that creates or truncates
    answers `EINVAL`;
-7. an `open` or a `mkdir` with `hold` against its grant's count,
-   `EMFILE`;
+7. an `open` or a `mkdir` with `hold` against its grant's open
+   table, `EMFILE` when its 4,096 rows are taken;
 8. every name, by the decoder: none empty, `.` or `..`, or holding `/`
    or NUL (F2).
 
@@ -3210,7 +3322,7 @@ take more than the share, and a stream of reads drops pages and never
 a node in use. Only a fill makes a row; an open never does, since a
 core open is made on a row the share already holds and an open that
 finds none is an owner open, so no row is kept past the share. A
-client's opens are rows of the core's open table, bounded by its
+client's opens are rows of its grant's own open table, bounded by its
 grant's 4,096 as at rung 3, not by the share. The share is the tree's,
 not a client's: one client's reads can evict what another's use, which
 costs the other a fill and never a wrong answer. The block cache counts
@@ -3272,8 +3384,16 @@ row of the owner's tree, whose opens ended with the owner, and keeps
 every client open on the tree, core opens and owner opens alike, as an
 ended open that answers `EIO` to every record but `close`, until its
 client closes it or the client's domain ends. The owner's grant rows end with it, so a
-record that names one answers `EACCES`, and the core's edge frees the
-words of the owner's rows, which no owner is left to take back. No core arms a deadline of its own.
+record that names one answers `EACCES`. In the step that ends the
+owner the core drops the owner's end records still queued and queues
+in their place, behind the end records already queued for other
+owners, the word of every row of the owner that still holds one, each
+as `free` ("A word comes back once", above), in the room each row
+keeps for its end record; a row whose end record the owner already
+took holds no word and queues nothing. The edge takes them as it takes
+end records and frees each, so an ended owner's words come back by the
+same path and the same count as every other word, and no owner is
+asked to take them. No core arms a deadline of its own.
 An owner's waits on its medium carry the deadlines, 40 s for F2FS's
 and FAT's block requests and for a keeper's request through the window
 proxy, and a request past one ends the owner
@@ -3522,7 +3642,7 @@ step. An owner is one process and runs one record at a time.
 | A caller flushes a read a keeper holds | the sender sends the owner a `cancel`; the owner hands it to the keeper, which answers the read `EINTR` at once, or with the record it had already taken; that reply frees the wait entry. A read cancelled before it is held is answered `EINTR` by the sender when its owner answers it `held` | the read's reply, then the flush's |
 | A process closes an open on which a keeper holds a read or a write, or ends | the owner flushes the keeper and takes no more records on the open; the keeper answers each held record, `EINTR` if nothing of it had begun and otherwise what it did; the owner sends each answer, or drops it for an ended caller, then clunks the open's handle and answers the close ([Trees](#trees)) | each held record's true result before the close's reply: a write that landed answers its count; nothing taken from the keeper for an ended caller |
 | A client domain stops reading its replies | each reply is written into its position at once and stays there, unread, and the client's entries stay in flight, at most its own 16 on each pool, so it sends no more than they allow; at rung 3 the owner's sends to it are refused and the replies stay in the owner's rows, at most 2 MiB; every other client is served | the other clients see nothing |
-| A grant is taken back while its owner has a record for it | at rung 3 the owner answers a record it has not run `EIO` and makes no open; at rung 6 a record the core handed on before `erx_file:revoke/2` runs as admitted, and an open its answer makes is not taken: the core answers it `EIO` and hands its word back for the owner to clunk; the grant's root and handle stay with the owner until the grant's end record, which the core sends when the grant's last open has ended, behind every record that named the grant ([The serving core](#the-serving-core), "Every row ends once"); at both, the grant's opens end, each after its held records are answered as at a close, and no other grant's, and a change already made stays made | `EIO` on that grant's files; a held record's true result |
+| A grant is taken back while its owner has a record for it | at rung 3 the owner answers a record it has not run `EIO` and makes no open; at rung 6 a record the core handed on before `erx_file:revoke/2` runs as admitted, and an open its answer makes is ending at once: the core answers it `EIO`, with no number, and the open's end record carries its word for the owner to clunk; the grant's root and handle stay with the owner until the grant's end record, which the core sends when the grant's last open has ended, behind every record that named the grant ([The serving core](#the-serving-core), "Every row ends once"); at both, the grant's opens end, each after its held records are answered as at a close, and no other grant's, and a change already made stays made | `EIO` on that grant's files; a held record's true result |
 | A server's core ends a node row while the owner is running an open of the node | the row's `close` waits in the owner's queue behind the open; the open is an owner open with its own handle, and a fill in its answer, sent without an open since the owner has not yet seen the close, meets the closing row and is dropped; the close then lets the row's open go and no other ([The serving core](#the-serving-core)) | the open, as without the core |
 | A reply's fill does not fit the share once the core has dropped every page and closed every row it may | the fill is not taken; a row's open that came with it is answered as not taken and clunked by the owner in the same step | the reply, unchanged |
 | An owner, its domain or the connection ends | the caller's core answers `EIO` for every record in flight there and every description on it | `EIO` |
@@ -3548,12 +3668,13 @@ step. An owner is one process and runs one record at a time.
 | An `open` at an owner whose grant already holds 4,096 opens of the sending domain | `EMFILE` ([Trees](#trees)) |
 | A write, a create or a truncation that would pass `/tmp`'s cap, or pages the domain cannot give | `ENOSPC`, nothing written |
 | A path through more than 32 links | `ELOOP` |
-| A `rename`, a `rename_open` or a `link` between two trees, or between two grants of one tree | `EXDEV`; at a server, a later place not found among the record's one grant's rows ([The serving core](#the-serving-core), "What the core compares") |
+| A `rename`, a `rename_open` or a `link` between two trees, or between two grants of one tree | `EXDEV`; at a server, a later place that is a live grant or open of the sending domain's lane but of another grant than the record's one ([The serving core](#the-serving-core), "What the core compares") |
 | A `remove` or a `rename_open` whose walked name no longer names the open's node | `ENOENT`, nothing changed |
 | A `remove` or a `rename_open` from an open with an access mode | `EBADF` |
 | A `remove`; a `rename_open`, from an open with no access made at a grant's root | `EBUSY`; `EXDEV` |
 | An `open` with an access mode whose place does not follow, at a link: its last name, or with no names an open with no access that holds a link | `EMLINK` ([The file record](#the-file-record)) |
-| A record that names a grant number the sending domain holds no row for, or an open that is not that domain's | `EACCES`; `EBADF` |
+| A record that names, in any of its places, a grant number the sending domain's lane holds no live row for, or an open that is not a live open of that lane | `EACCES`; `EBADF` |
+| `erx_file:grant/5` for a domain with no live record lane at the runtime, or when every grant row of the core is taken | `{error, enotconn}`; `{error, enfile}`; nothing is made |
 | A record from another domain that already has `file_records` records at the owner on the record's pool, work entries or wait entries | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it, and a record from the owner's own domain is never refused for a count ([Admission](#admission)) |
 | A record handed to the sender for an owner of the sender's own domain | `EINVAL` at once, in `erx_file_answer`; nothing is sent, since that owner's reply would carry no envelope ([Crossings](#crossings)) |
 | A lock that asks to wait, arrives on a work entry because the domain's wait entries there are all taken, and must wait | `ENOLCK` at once ([Admission](#admission)) |
@@ -3950,11 +4071,16 @@ full, and opens through the owner whose answers cross the close of their node's 
 | An owner's end (programs suite; and host, two stand-in owners in one serving domain, the first holding 16 reads of one client domain unanswered until it ends) | every record in flight at it answers `EIO`, and so does every later call on its files; the client domain's read for the second owner, which waits for a work entry while the first holds all 16, is sent at the first owner's end and answered | the records left waiting: the program never returns; or the entries kept at the end: the second owner's read has no answer at the test's deadline |
 | Grants are their domain's, each with its own root and rights (host, three client domains at one owner, one holding two grants on the tree, rooted at its top read-write and at a subdirectory read-only) | a record through the narrower grant reaches nothing above its root and writes nothing; taking that grant back ends its opens and leaves the other grant's; the grant made again has a new number and the old number answers `EACCES`; the same numbers sent by another domain answer `EACCES` | the row looked up by domain and tree: the narrower grant's record reads above its root and writes; or a number reused: the old namespace entry reaches the new grant |
 | Two owners in one runtime (host, the serving core with two stand-in owners that each grant one client domain, then the first restarting) | the two grants' numbers differ; a record with each number reaches its own owner's root and rights; after the restart the first owner's old numbers answer `EACCES`, its new grants have new numbers, and the second owner's grants are unchanged | the number drawn from a counter of each owner: both owners issue 1, and a record for the second owner's grant reaches the first owner's root |
-| An owner word comes back once (host, the serving core with a stand-in owner that counts the words it gives and gets back) | over every row of the table of "Every row ends once": grants made and taken back with owner opens on them, a client's lane ending with grants and opens, records in flight when a grant or a client's lane ends, an open answered after its grant's end, a successful `remove`, a `remove` with the owner when its grant is taken back, a fill not taken, a `release/1` and the owner's end, every word given comes back exactly once, none while its row lives, and the core then holds no row | an owner open already ending at its client's lane's end sent a second `close` when its grant is taken back: its word comes back twice; or an open answered after its grant's end freed without its word in `reply/2`'s answer: a word never comes back; or a successful `remove` that crossed its grant's end sending its own end record: the handle is clunked twice; or the lane's end leaving the domain's grants live: their words never come back |
+| An owner word comes back once, with its kind (host, the serving core with a stand-in edge that counts the words it gives and gets back, and a stand-in owner that clunks only what it is shown) | over every row of the table of "Every row ends once": grants made and taken back with owner opens on them, a client's lane ending with grants and opens, records in flight when a grant or a client's lane ends, an open answered after its grant's end, a successful `remove`, a `remove` with the owner when its grant is taken back, a `rename_open` answered while its open lives and one answered after its open's end record left, a fill not taken, a `release/1` and the owner's end with end records queued and taken, every word given comes back exactly once, none while its row lives, each `clunk` word is clunked once and no `free` word is, and the core then holds no row | an owner open already ending at its client's lane's end sent a second `close` when its grant is taken back: its word comes back twice; or an open answered after its grant's end freed with no end record: a word never comes back; or a `rename_open`'s replaced word handed back as `clunk`: the open's handle is clunked while it lives and the next `read` through it fails; or the owner's end queuing nothing: its rows' words never come back; or a row's word kept after its end record left: the owner's end hands it back a second time; or a successful `remove` that crossed its grant's end sending its own end record: the handle is clunked twice; or the lane's end leaving the domain's grants live: their words never come back |
 | A grant's state outlives its users (host, the serving core with a stand-in owner whose tree holds a read on a keeper and counts the walks from each grant's root) | a grant taken back while a keeper holds a read on one of its owner opens and a `getattr` through the grant waits in the owner's queue: the `getattr` runs from the root, the held read is answered, and the grant's end record reaches the owner only after that open's `close` is answered; the same when the client's lane ends | `revoke/2` sending the grant's end record at once: the end record runs before the open's `close` is answered, so the stand-in sees its root let go while that open lives; or the end record sent ahead of the records already handed on: the `getattr` walks from a root the owner has let go |
 | A record names one grant (host, the serving core with one client domain holding two grants on one tree, and a stand-in owner) | a `rename`, a `link` and a `rename_open` whose second place is the other grant's root or an open made through it answer `EXDEV` and reach no owner; with both places in one grant they reach the owner with one grant's word | the later places looked up in the domain's table rather than the first place's grant: the cross-grant `rename` reaches the owner, with the first grant's rights over the second grant's subtree |
 | An open's walked entry moves with `rename_open` (host, the serving core with a stand-in owner) | a `rename_open`, then a `remove` sent after its reply, removes the file by its new name; a `remove` sent before the reply answers `ENOENT` and removes nothing, and no other file named as the old name is touched | the answer's new word dropped: the `remove` after the reply carries the old entry and answers `ENOENT` |
-| An open's number names no later open (host, the serving core with a client domain's open table, each row's generation started at 2^32 - 3) | opens and closes through one row reach its last generation, 2^32 - 1; when that open is closed the row is retired, the next open takes another index, and every closed number, the last among them, answers `EBADF` | the retirement dropped: the row's generation wraps to 0 and a number closed 2^32 opens before names the new open |
+| An open's number names no later open (host, the serving core with one grant's open table, each row's generation started at 2^32 - 3) | opens and closes through the table reach each row's last generation, 2^32 - 1, the rows taken in turn; when such an open is closed its row is retired, the next open takes another index, and every closed number, the last among them, answers `EBADF`; a grant revoked and made again on the same grant row for the same lane: every number of the first grant answers `EBADF` | the retirement dropped: the row's generation wraps to 0 and a number closed 2^32 opens before names the new open; or the generations started again when the grant row is made again: a number of the revoked grant names an open of the new one |
+| A grant's opens are its own table (host, the serving core with one client domain holding two grants, and a stand-in owner) | 4,096 opens through one grant are made and the next answers `EMFILE` at the core, while the other grant still makes 4,096; after a `close` the full grant opens once more | one table for the lane shared by its grants: the second grant's open answers `EMFILE` before its 4,096 |
+| A grant needs a live lane (host, the serving core with a stand-in owner, and the serving core's fuzz target, whose sequences make grants before a lane comes up and after it ends) | `grant/5` for a domain whose lane is not up, and for one whose lane has ended, answers `enotconn` and makes no row; after a lane comes up for the domain the grant is made, and the lane's end brings its end record; every word comes back | the lane check removed: the grant made after the lane's end never sends its end record, and its word never comes back |
+| A later place passes its own check first (host, the serving core with one client domain holding two grants, and a stand-in owner) | a `rename` whose `to` is a closed open of the record's grant answers `EBADF`, one whose `to` is a revoked grant's number `EACCES`, and one whose `to` is a live open of the other grant `EXDEV`; none reaches the owner | a later place looked up only among the first grant's rows: the closed open answers `EXDEV` |
+| One label space (host, a core with images and lanes) | an image and a lane given the same index of the caller table have different labels, a lane's step refuses an image's label and an image's step a lane's, and a reply's ring names the caller its record came from | images and lanes in two tables: the first image and the first lane share a label, and a lane's reply rings the image |
+| An open keeps the qid of what it opened (host, the serving core with a stand-in owner) | an `open` of a file by two names through a directory, then a `readdir` through it, answers `ENOTDIR` at the core; an `open` with no names of a directory, then a `readdir`, reaches the owner; a `mkdir` with `hold` keeps the made directory's qid; an `ok` answer to an `open` with no qid is dropped and counted | the first qid of the reply's list kept: the `readdir` through the file's open reaches the owner |
 | A writable handle only on a window tree (host, `erx_facets` over a registry holding an `rw` grant of the `windows` interface, an `ro` one, and an `rw` grant of `files`) | `file_grant(Name, rw)` answers `{Owner, No, rw}` for the `rw` windows grant, and `eacces` for the `ro` windows grant and for the `rw` files grant; `ro` and `rx` answer as before | `rw` given for any `rw` grant: the files grant's handle writes outside every namespace entry |
 | A stopped reader stops no owner (host, two client domains at one owner over stand-in connections, the first of which refuses every send) | the second client's 100 `stat`s are answered while the first holds 16 answered records; once the first connection takes sends, its 16 replies arrive once each, in order, and the owner holds no row | the owner's plain send: the owner suspends and the second client's `stat` never returns |
 | An owner serves a record in one message (host, F2FS's volume as the owner) | a `stat` of a three-name path sends the volume one message and makes no open; a walk that stops at a link runs nothing | the operation run after a walk that stopped: the wrong file's attributes |

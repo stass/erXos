@@ -597,24 +597,30 @@ state rather than the blocks it writes, and the core drops them after
 taking the reply's fills and before the reply leaves, so it never
 answers a state the owner did not have. The grant and open rows of
 section 14.2.3 are rows of that core too. The owner makes a grant row
-by one call into the core and takes it back by another, the core
-numbers each client domain's opens and counts them against the
-grant's 4,096, and it makes the owner's checks itself, in C, before
-the owner sees a record. A record names one grant: its later places,
+by one call into the core, only for a client domain whose lane is up,
+and takes it back by another. Each grant has a table of 4,096 opens of
+its own, so its opens never take another grant's room, and the core
+makes the owner's checks itself, in C, before the owner sees a
+record. A record names one grant: its later places,
 a rename's destination among them, are looked up among that grant's
 rows alone, so a rename between two grants answers `EXDEV` as one
-between two file systems does. An open's number is 64 bits, an index
-and a generation, and an index whose generation is spent is never
-given out again, so a closed number never names a later open. Beside
+between two file systems does, while a closed open in that place
+answers `EBADF` as a closed descriptor does. An open's number is 64
+bits, an index and a generation, no generation starts again, and an
+index whose generation is spent is never given out again, so a closed
+number never names a later open. Beside
 each row the core keeps the owner's own values for it, a grant's root
 and an open's handle, which stay fixed while the row lives, without
-reading them, and hands each back to the owner once. A row ends in two
+reading them, and hands each back once, marked either for the owner
+to let go or only for the core's edge to free, as when an ended owner
+leaves nothing to let go. A row ends in two
 moves: it stops taking records at once, and its values come back in a
 close of the core's own, behind every record handed on before and,
 for a grant, only after its last open has ended, so nothing that
 still runs on a grant finds its root let go. So the owner keeps no
 table beside its tree. A client domain's lane counts as
-a caller of the core, as a program is of its session's, so the
+a caller of the core, as a program is of its session's, in one table
+of callers and so under labels no program shares, so the
 domain's end is its lane's end, which its runtime reports to the core,
 and which ends the domain's grants as taking them back does; the
 owner watches no domain
