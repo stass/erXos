@@ -2917,6 +2917,16 @@ domain's wait entries. One rule of the core keeps POSIX's
 obligation that a process's locks on a file end at every close of a
 descriptor of it.
 
+A lock is never refused for the kind of open it is asked on. A `lock` or
+`getlock` on a description whose open the core made goes to the owner
+like any record the core cannot answer, and the owner makes its own open
+for that description, an owner open with a handle of its own
+([The serving core](#the-serving-core), "Two kinds of open"). The lock lives on that owner
+open, so its close, which goes to the owner, ends the lock as at any
+owner open, and a lock never outlives the open it was taken on while
+other core opens keep the node's row. The lock rows of package 3b state
+how the description's row changes kind.
+
 An image's entry has one **lock mark**, its process's. The core sets it
 in the step that sends the process's first `lock` record, before the
 owner or the table sees the request, and nothing clears it. `liberx`
@@ -3962,7 +3972,9 @@ making it or ending it at the owner would do anything:
   `rename_open` act on the entry it was walked by, which only an owner
   open's word keeps. A core open has no handle at the owner: a
   record on it that the core cannot answer goes to the owner on the
-  row's open, and its `close` ends at the core.
+  row's open, and its `close` ends at the core. The one record that
+  turns a core open into an owner open is a lock
+  ([Record locks](#record-locks)).
 * An **owner open** is every other open. The owner makes it, as at
   rung 3, by its tree's `open`, `make` or `hold`, with a handle of its
   own, which the core keeps in the open's row. A record on it that the
@@ -4104,7 +4116,10 @@ refers to, the bytes stay in memory, counted in the core's share and
 no longer in the cache's, so each share bounds what it holds and what
 a tree keeps for its fills and its blocks is bounded by the sum of its
 shares ([design-storage.md](design-storage.md#the-metadata-cache)).
-Each tree's figure joins the storage design's open decision on shares.
+Each tree's share is fixed: 4 MiB for the data partition's F2FS, 1 MiB for
+`system`'s EROFS and 256 KiB for each drive's volume, at most 2 MiB for
+the media domain's eight, with no borrowing between them. They are
+starting values that the measurements of F2FS under fills revisit.
 
 **Where filled values live.** A node row is a row of the core's **node
 table**, laid out with the core beside the grant rows and their open

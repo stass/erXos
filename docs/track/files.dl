@@ -1041,25 +1041,29 @@ item(id: :serving_core_walk_stops_at_owner, title: "files, a walk through comple
   see(target: "docs/design-file-requests.md#the-serving-core").
 }
 
-item(id: :serving_core_locks_through_core_opens, title: "files, a lock taken through a core open lands on the row's shared open", severity: :medium) {
+item(id: :serving_core_locks_through_core_opens, title: "files, a lock taken through a core open goes to an owner open: build it with the 3b lock rows", severity: :medium) {
   body(text: """
-    **files, a lock taken through a core open lands on the row's shared open.** A `lock` or
-    `getlock` on a core open goes to the owner on its node row's open, the one handle every
-    core open of that node shares, and the core open's close ends at the core, so the owner
-    never sees the clunk that design-files.md says ends a lock: the lock outlives its open
-    while any other core open keeps the row. "Two kinds of open" does not say what a lock
-    through a core open is. The design must decide it, for example that a lock on a core
-    open is refused or that an open that may lock is an owner open, before package 3b's lock
-    rows land. The review of P3b2e also left these: the core refuses a whole fill from an
-    owner that fills no names rather than only its names (safe, costs a trip); no host test
-    yet sends a record on a core open that is closed before `erx_file_next` takes the record
-    (the core now hands the row's open from the node row the record holds); `core_answers`
-    could split into a close, a read and a walk-then-answer helper.
+    **files, a lock taken through a core open goes to an owner open.** The rule is designed
+    ([design-file-requests.md](design-file-requests.md#record-locks)): a `lock` or `getlock`
+    on a description whose open the core made goes to the owner, which makes its own open for
+    that description, and the lock lives on that owner open; it is never refused. Building it
+    waits on package 3b's lock rows, which also state how the description's row changes kind.
+    Until then the core sends such a record to the owner on its node row's open, the one
+    handle every core open of that node shares, so a lock taken so outlives its open while
+    another core open keeps the row. The review of P3b2e also left these: the core refuses a
+    whole fill from an owner that fills no names rather than only its names (safe, costs a
+    trip); no host test yet sends a record on a core open that is closed before
+    `erx_file_next` takes the record (the core now hands the row's open from the node row the
+    record holds); `core_answers` could split into a close, a read and a walk-then-answer
+    helper. The serving core's share sizes (4 MiB `/data`, 1 MiB `system`, 256 KiB for each
+    drive's volume) are starting values: the measurements of F2FS under fills (P6) revisit
+    them.
     """).
+  see(target: "docs/design-file-requests.md#record-locks").
   see(target: "docs/design-file-requests.md#the-serving-core").
   see(target: "docs/design-files.md").
   see(target: "liberx/erx_file_serve.c").
-  tag(name: :bug).
+  tag(name: :planned_feature).
 }
 
 item(id: :serving_core_step_fuzz_target, title: "files, the serving core's step: its own fuzz target with the owner's answer as oracle", severity: :medium) {

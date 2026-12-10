@@ -614,7 +614,8 @@ needs them. Those opens take room in the owner's table of open
 files, so when a client's open finds that table full, the owner first
 has the core let go a file it keeps but nobody is using, and answers
 `ENFILE` only when there is none. What the core keeps is bounded by
-the owner's share: a row for each file in a table laid out like the
+the owner's share (4 MiB for `/data`, 1 MiB for `system`, 256 KiB for each
+drive's volume): a row for each file in a table laid out like the
 grant and open tables, which reuses the row it freed last so that its
 pages follow the shares rather than the files it has ever kept, and
 names and page records in cells cut from the same reserve of pages
