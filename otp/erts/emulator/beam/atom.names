@@ -290,6 +290,8 @@ atom error_info
 atom error_logger
 atom error_only
 atom domain erx_origin introduce link spawn
+atom erx_file_cancel
+atom erx_file_record
 atom erx_lane_ready
 atom erx_untraced
 atom erx_foreign_reason

@@ -41,6 +41,8 @@ module Erx
                       'liberx/backend/core/boot_info.c', 'liberx/backend/core/boot_manifest.c', 'kernel/core/seat.c',
                       'liberx/backend/hosted/start.c', 'liberx/erx_lane.c', 'liberx/erx_funnel.c',
                       'liberx/erx_etf.c', 'liberx/erx_pipe_check.c', 'liberx/erx_pipe_core.c', 'liberx/erx_pipe_run.c',
+                      'liberx/erx_file_core.c', 'liberx/erx_file_record.c', 'build/gen/liberx/generated/file_record.c',
+                      'liberx/erx_utf8.c',
                       'liberx/system/dom_lib_none.c', 'liberx/system/dom_dump.c',
                       'liberx/backend/hosted/refused.c'].freeze
     # The tracked trees the hosted archive and the release's manifest are compiled from, for

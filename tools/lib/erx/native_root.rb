@@ -71,6 +71,10 @@ module Erx
     # What ERTS's pipe NIF (erx_pipe_nif.c) calls: the pipe core, its checks and the runner
     # that performs the core's steps on an end's mapped pages (docs/design-pipes.md).
     PIPE = %w[liberx/erx_pipe_check.c liberx/erx_pipe_core.c liberx/erx_pipe_run.c].freeze
+    # The file core a runtime's file thread steps, and the record's generated codec, which a
+    # program's file calls write their records with (docs/design-file-requests.md, "The file core").
+    FILE_RECORD = %w[liberx/erx_file_record.c build/gen/liberx/generated/file_record.c liberx/erx_utf8.c].freeze
+    FILE = ['liberx/erx_file_core.c', *FILE_RECORD].freeze
     # The domain library: its pure core, its apply phase and install funnel, and the lanes it sizes.
     DOMAIN_LIBRARY = %w[liberx/system/dom_core.c liberx/system/dom_life.c liberx/system/dom_apply.c
                         liberx/system/dom_args.c liberx/system/dom_boot.c liberx/system/dom_boot_view.c liberx/system/dom_install.c
@@ -141,7 +145,7 @@ module Erx
               'liberx/backend/core/arch/aarch64/cpu_features.c',
               "#{BACKEND}/api_names.c", "#{BACKEND}/libc_start.c", "#{BACKEND}/libc_root_start.c", "#{BACKEND}/libc_root_write.c", *OUTPUT_LINE, "#{BACKEND}/runtime_entry.c",
               "#{BACKEND}/park_report.c", "#{BACKEND}/runtime_main.c", "#{BACKEND}/rng200.c", 'liberx/release_fs.c',
-              *DOMAIN_LIBRARY, *CONNECTION, *PIPE, *DEVICE_TREE].freeze
+              *DOMAIN_LIBRARY, *CONNECTION, *PIPE, *FILE, *DEVICE_TREE].freeze
     # A domain's runtime image: the interpreter ERTS as a task's program, at task.ld's
     # fixed addresses, since erx_image_map loads only an ERX_IMAGE_FIXED image. musl's
     # start enters ERTS's main through domain_entry.c, which first checks the boot page;
@@ -160,7 +164,7 @@ module Erx
                       "#{BACKEND}/runtime_main.c", 'liberx/backend/core/boot_info.c', 'kernel/core/seat.c', 'liberx/backend/core/boot_manifest.c',
                       BackendCore::REFUSED, 'liberx/backend/core/object_info.c', 'kernel/core/log.c', "#{BACKEND}/api_names.c",
                       "#{BACKEND}/task_refused.c", 'liberx/system/dom_lib_none.c', "#{BACKEND}/release_task.c", 'liberx/release_fs.c', 'liberx/system/dom_dump.c',
-                      'kernel/crypto/blake3/blake3.c', 'kernel/crypto/blake3/blake3_portable.c', *CONNECTION, *PIPE].freeze
+                      'kernel/crypto/blake3/blake3.c', 'kernel/crypto/blake3/blake3_portable.c', *CONNECTION, *PIPE, *FILE].freeze
     # The sources that read musl's headers, which only NativeRuntime's sysroot holds:
     # - the boot page builder and the domain library;
     # - the native_domain root and the string functions that link it;
