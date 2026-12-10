@@ -377,12 +377,19 @@ module Erx
           # capability, which no liberx call can ask (docs/design-fiasco.md, "The release's cases");
           # it names exactly the headers, symbols and protocols below and runs in the root's guest
           # and in the domain's program.
+          # The native space suite's raw gate calls send a message gate a call with a typed item,
+          # a call with a wrong count of words and a send, which no liberx call makes, and ask
+          # whether one of the root's own slots holds a capability (docs/design-file-requests.md,
+          # "Tests", the row "Raw calls at the gate"); the suite's one raw-IPC file names exactly
+          # the headers, symbols and map item below.
           sites: [Chokepoints::Site.new(glob: 'test/fixtures/l4_stub/**/*'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/ops.h'),
                   Chokepoints::Site.new(glob: 'test/guest/native_task/program.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',
-                                        permits: %r{\A<l4/sys/(?:consts|err|ipc|types|utcb)\.h\z})],
+                                        permits: %r{\A<l4/sys/(?:consts|err|ipc|types|utcb)\.h\z}),
+                  Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h',
+                                        permits: %r{\A<l4/sys/(?:ipc|task|utcb)\.h\z})],
           seed: { 'liberx/seeded.c' => "#include <l4/sys/ipc.h>\n", 'kernel/core/seeded.c' => "#include <l4/re/env.h>\n" }
         ),
         # Names the backend's headers outside it, so a plain include of a
@@ -461,7 +468,10 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',
                                         permits: /\Al4_(?:cap_idx_t|umword_t|utcb(?:_t|_mr_u|_br_u)?|msgtag(?:_t|_label)?|ipc_call|ipc_error)\z/),
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/guest.c', permits: /\Al4_cap_idx_t\z/),
-                  Chokepoints::Site.new(glob: 'test/guest/native_domain/program.c', permits: /\Al4_cap_idx_t\z/)],
+                  Chokepoints::Site.new(glob: 'test/guest/native_domain/program.c', permits: /\Al4_cap_idx_t\z/),
+                  # The native space suite's raw gate calls (see fiasco-headers-in-backend).
+                  Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h',
+                                        permits: /\Al4_(?:cap_idx_t|utcb(?:_t|_mr_u|_br_u)?|msg_regs_t|buf_regs_t|msgtag(?:_t|_label|_words)?|ipc_call|ipc_send|ipc_error|task_cap_valid|map_obj_control|obj_fpage)\z/)],
           seed: { 'kernel/core/seeded.c' => "void f(void) { l4_ipc_call(0, 0, 0, 0); }\n",
                   'liberx/seeded.c' => "void f(void) { l4re_env(); }\n" }
         ),
@@ -608,8 +618,9 @@ module Erx
         # and the map item's builders, since a map item in any IPC charges its receiver, and
         # sigma0's I/O-memory map, whose map items charge the root. The
         # probes that read Fiasco's own answer make theirs in charge.c behind the test hooks;
-        # the one other site is the native task program's request that carries a map item,
-        # which the root's receive refuses.
+        # the other sites are the native task program's request that carries a map item,
+        # which the root's receive refuses, and the native space suite's raw gate call with a
+        # map item, which the server's closed window refuses.
         Chokepoints::Forbidden.new(
           name: 'fiasco-charge',
           rule: "only liberx's Fiasco backend's charge.c makes a Fiasco call that charges a task's quota: " \
@@ -619,6 +630,8 @@ module Erx
           pattern: /\bl4_(?:task_map|factory_create|task_add_ku_mem|map_(?:obj_)?control)\w*|\bl4sigma0_map_iomem\b|\bL4_(?:TASK_MAP_OP|TASK_ADD_KU_MEM_OP|PROTO_FACTORY|PROTO_TASK|ITEM_MAP)\b|\bL4_MAP_ITEM_\w+/,
           sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/charge.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_task/program.c',
+                                        permits: /\A(?:l4_map_obj_control|L4_MAP_ITEM_MAP)\z/),
+                  Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h',
                                         permits: /\A(?:l4_map_obj_control|L4_MAP_ITEM_MAP)\z/),
                   # The slot probe's refused requests, whose protocol labels it sends.
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',

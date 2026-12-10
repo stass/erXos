@@ -16,9 +16,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <l4/sys/ipc.h>
-#include <l4/sys/utcb.h>
-
 #include "erx/abi.h"
 #include "liberx/backend/api.h"
 #include "liberx/backend/core/handles.h"
@@ -31,6 +28,7 @@
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
 #include "test/guest/native_space/modes.h"
+#include "test/guest/native_space/raw_gate.h"
 
 #define PAGE	((uint64_t)ERX_PAGE_SIZE)
 /* The handle table of each space the creator makes. */
@@ -817,33 +815,11 @@ mode_ringer(uint64_t doorbell)
 }
 
 /* The Fiasco slot of a gate handle's entry, where the root placed its capability. */
-static l4_cap_idx_t
+static uint64_t
 entry_slot(uint64_t handle)
 {
-	return ((l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_TASK_KIND_TASK, ERX_FIASCO_WINDOW_GATE,
+	return (erx_fiasco_window_slot_cap(ERX_FIASCO_TASK_KIND_TASK, ERX_FIASCO_WINDOW_GATE,
 	    (uint32_t)(ERX_BACKEND_HANDLE_NUMBER(handle) - 1)));
-}
-
-/* Whether slot is empty: a send to it, which waits for nothing, finds no object. */
-static bool
-slot_empty(l4_cap_idx_t slot)
-{
-	l4_utcb_t *const utcb = l4_utcb();
-
-	return (l4_ipc_error(l4_ipc_send(slot, utcb, l4_msgtag(0, 0, 0, 0), L4_IPC_SEND_TIMEOUT_0), utcb) == L4_IPC_ENOT_EXISTENT);
-}
-
-/*
- * Opens a receive window at slot, which names one capability: an item a caller sends would
- * map there unless the wait closes the window first, as erx_fiasco_wait does.
- */
-static void
-window_open(l4_cap_idx_t slot)
-{
-	l4_buf_regs_t *const buffers = l4_utcb_br_u(l4_utcb());
-
-	buffers->bdr = 0;
-	buffers->br[0] = L4_RCV_ITEM_SINGLE_CAP | slot;
 }
 
 /* A tag of words words and no item. */
@@ -908,7 +884,7 @@ static int64_t
 gate_serve(void)
 {
 	const uint64_t deadline = erx_fiasco_clock_ns() + CREATOR_WAIT_NS;
-	const l4_cap_idx_t window = (l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_TASK_KIND_TASK, ERX_FIASCO_WINDOW_IRQ,
+	const uint64_t window = erx_fiasco_window_slot_cap(ERX_FIASCO_TASK_KIND_TASK, ERX_FIASCO_WINDOW_IRQ,
 	    GATE_WINDOW_ENTRY);
 	uint64_t label, first = 0, second = 0, item_status = UINT64_MAX;
 	unsigned sends = 0, deliveries = 0, calls = 0;
@@ -917,12 +893,12 @@ gate_serve(void)
 	uint64_t words[sizeof(record) / sizeof(uint64_t)];
 	int status;
 
-	window_open(window);
+	raw_window_open(window);
 	status = erx_ipc_wait(deadline, &got, &label);
 	for (;;) {
 		if (status == ERX_ENOCALLER) {
 			sends++;
-			window_open(window);
+			raw_window_open(window);
 			status = erx_ipc_wait(deadline, &got, &label);
 			continue;
 		}
@@ -930,13 +906,13 @@ gate_serve(void)
 			return (160);
 		if (label == GATE_CHILD_LABEL)
 			break;
-		if (label != GATE_LABEL || !slot_empty(window))
+		if (label != GATE_LABEL || !raw_slot_empty(window))
 			return (161);
 		if (erx_msgtag_raw_kind_get(got.raw) == ERX_MSG_DELIVERY) {
 			if (erx_msgtag_raw_words_get(got.raw) != 0)
 				return (164);
 			deliveries++;
-			window_open(window);
+			raw_window_open(window);
 			status = erx_ipc_wait(deadline, &got, &label);
 			continue;
 		}
@@ -952,7 +928,7 @@ gate_serve(void)
 			(void)erx_utcb_mr_store(erx_utcb_self(), 0, first + second);
 			(void)erx_msgtag_raw_words_set(&answer.raw, 1);
 		}
-		window_open(window);
+		raw_window_open(window);
 		status = erx_ipc_reply_wait(answer.raw, deadline, &got, &label);
 	}
 	for (size_t word = 0; word < sizeof(words) / sizeof(words[0]); word++)
@@ -1030,13 +1006,9 @@ windows_widened(void)
 static int64_t
 mode_caller(uint64_t gate)
 {
-	const l4_cap_idx_t slot = entry_slot(gate);
-	l4_utcb_t *const utcb = l4_utcb();
-	l4_msg_regs_t *const registers = l4_utcb_mr_u(utcb);
+	const uint64_t slot = entry_slot(gate);
 	erx_msgtag_t reply;
-	uint64_t sum = 0;
-	l4_umword_t item_status;
-	l4_msgtag_t empty;
+	uint64_t sum = 0, item_status;
 
 	if (!windows_widened())
 		return (176);
@@ -1047,15 +1019,10 @@ mode_caller(uint64_t gate)
 	if (erx_ipc_call(gate, gate_message(1, 2).raw, ERX_WAIT_FOREVER, ERX_WAIT_FOREVER, &reply) != ERX_OK ||
 	    erx_msgtag_raw_words_get(reply.raw) != 1 || !erx_utcb_mr_load(erx_utcb_self(), 0, &sum) || sum != 2 * GATE_WORD + 3)
 		return (170);
-	registers->mr[0] = GATE_WORD;
-	registers->mr[1] = l4_map_obj_control(0, L4_MAP_ITEM_MAP);
-	registers->mr[2] = l4_obj_fpage(slot, 0, L4_CAP_FPAGE_RO).raw;
-	item_status = l4_ipc_error(l4_ipc_call(slot, utcb, l4_msgtag(0, 1, 1, 0), L4_IPC_NEVER), utcb);
-	empty = l4_ipc_call(slot, utcb, l4_msgtag(0, 0, 0, 0), L4_IPC_NEVER);
-	if (l4_ipc_error(empty, utcb) != 0 || l4_msgtag_words(empty) != 0)
+	item_status = raw_call_item(slot, GATE_WORD);
+	if (!raw_call_empty_answered(slot))
 		return (171);
-	registers->mr[0] = GATE_WORD | 5;
-	if (l4_ipc_error(l4_ipc_send(slot, utcb, l4_msgtag(0, 1, 0, 0), L4_IPC_NEVER), utcb) != 0)
+	if (raw_send(slot, GATE_WORD | 5) != 0)
 		return (172);
 	(void)erx_utcb_mr_store(erx_utcb_self(), 0, GATE_WORD | 6);
 	(void)erx_utcb_mr_store(erx_utcb_self(), 1, item_status);

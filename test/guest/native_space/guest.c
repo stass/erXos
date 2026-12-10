@@ -22,8 +22,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <l4/sys/task.h>
-
 #include "erx/abi.h"
 #include "liberx/backend/api.h"
 #include "liberx/backend/core/group_report.h"
@@ -44,6 +42,7 @@
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/backend/runtime_entry.h"
 #include "test/guest/native_space/modes.h"
+#include "test/guest/native_space/raw_gate.h"
 
 /* Closes a handle an integer-typed call returned (erx_cap_close takes erx_cap_t). */
 static int
@@ -481,13 +480,6 @@ case_windows_root(void)
 	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, 1) == L4_INVALID_CAP);
 }
 
-/* Whether the root's own slot cap holds a capability. */
-static bool
-root_slot_full(uint64_t cap)
-{
-	return (l4_msgtag_label(l4_task_cap_valid(L4_BASE_TASK_CAP, (l4_cap_idx_t)cap)) != 0);
-}
-
 /*
  * The gates case_gate_root_close makes: past the pool's task pairs, a pair for each two
  * slots up to the gate slot of the root's entry 2,048.
@@ -520,7 +512,7 @@ case_gate_root_close(void)
 	erx_msgtag_t reply;
 	bool passed = true, closed = false;
 
-	while (passed && made < FILL_GATES_MAX && (victim == FILL_GATES_MAX || !root_slot_full(slot))) {
+	while (passed && made < FILL_GATES_MAX && (victim == FILL_GATES_MAX || !raw_root_slot_full(slot))) {
 		passed = erx_gate_create(ERX_CAP_SELF, &fill_gates[made]) == ERX_OK;
 		if (passed && victim == FILL_GATES_MAX && ((gate_slot_of(fill_gates[made]) >> L4_CAP_SHIFT) - ERX_FIASCO_POOL_SLOT) % 2u == 0) {
 			victim = made;
@@ -530,9 +522,9 @@ case_gate_root_close(void)
 	}
 	say_count("gate_root_close_entry", victim < made ? ERX_BACKEND_HANDLE_NUMBER(fill_gates[victim]) : 0);
 	say_count("gate_root_close_fill", made);
-	passed = passed && victim < made && root_slot_full(slot) && erx_ipc_call(fill_gates[victim], 0, 0, 0, &reply) == ERX_ESTALE;
+	passed = passed && victim < made && raw_root_slot_full(slot) && erx_ipc_call(fill_gates[victim], 0, 0, 0, &reply) == ERX_ESTALE;
 	closed = victim < made && handle_close(fill_gates[victim]) == ERX_OK;
-	passed = passed && closed && root_slot_full(slot);
+	passed = passed && closed && raw_root_slot_full(slot);
 	while (made > 0)
 		if (--made != victim || !closed)
 			passed = handle_close(fill_gates[made]) == ERX_OK && passed;
