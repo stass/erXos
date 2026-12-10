@@ -46,6 +46,14 @@ class ErlBenchTest < Minitest::Test
     assert_includes node, 'cells => [#{operation => <<"node">>,parameters => #{schedulers => 1}}]'
   end
 
+  # erXos's created domain runs one scheduler (the users share caps its grant at 0.9 CPU, and
+  # the scheduler count follows the grant's rate), so Linux's node runs +S 1, whatever CPUs the
+  # erl boot has.
+  def test_the_start_node_asks_one_scheduler
+    cell = Erx::BenchSuite.benchmark('erl-start').landing.fetch('erl').first
+    assert_equal({ 'schedulers' => 1 }, cell.parameters)
+  end
+
   def test_a_path_that_is_not_plain_is_refused
     assert_raises(Erx::Error) { Erx::ErlBench.guests(asked('erl'), PATHS.merge(tmp: "/tmp'),x")) }
   end

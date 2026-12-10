@@ -526,7 +526,9 @@ body(text: """
   the `erl` and `erl-start` benchmarks run in QEMU under HVF at one CPU in comparison sessions
   (`tools/erx bench erl --systems erxos,linux`): `Erx::ErlBench` boots a test image with the inputs under
   `/test/erl` and `bin/erx_bench_start.boot` packed in its domain release, on a fresh medium, and runs every
-  cell in the system domain; Linux's Erlang guest runs them in its `erl` boot, with a data disk of erXos's F2FS
+  cell in the system domain; `erl-start` runs one scheduler on both systems (erXos's created domain
+  gets one, since the users share caps its grant at 0.9 CPU, and Linux's node runs `+S 1`); Linux's Erlang guest
+  runs them in its `erl` boot, with a data disk of erXos's F2FS
   format that Linux's F2FS mounts at `/data`. Not built: the counting test of `kv-fsync`'s sync path in the
   block device suite (a `/data` step of ten `dets` inserts each with `dets:sync/1`, with the harness reading
   `query-blockstats`' `flush_operations` of the data disk over QMP before and after it). It needs four parts

@@ -174,9 +174,10 @@ act(<<"compile">>, _Parameters, Directory, #{archive := Archive} = Arguments) ->
         ok = beams(Out, length(Modules)),
         Ticks
     end;
-%% On erXos the domain's grant sets its schedulers, one per CPU of its set, and a
-%% specification that raises S ends the start (docs/design-runtime.md), so the harness
-%% gives a grant of as many CPUs as the cell's schedulers and the spec names no -S.
+%% On erXos the domain's grant sets its schedulers, and a specification that raises S
+%% ends the start (docs/design-runtime.md). A created domain's grant is capped by the
+%% users share at 0.9 CPU, which rounds up to one scheduler, the cell's schedulers, so
+%% the spec names no -S.
 act(<<"node">>, _Parameters, _Directory, #{spec := Spec}) ->
     domain(Spec);
 act(<<"node">>, #{schedulers := Schedulers}, Directory, #{rel := Rel} = Arguments) ->

@@ -54,7 +54,7 @@ module Erx
     GUEST_PATH = '/test/erl'
     # The system domain's /tmp cap: the archive extracted (about 1 MiB) and its beams.
     TMP_MIB = 32
-    # erl-start's domain: its budget, the words its ERTS runs after the guest's +S, those
+    # erl-start's domain: its budget, the words its ERTS runs, those
     # of MediumBoot's domain that stays up, and its boot script. The build refuses a domain
     # boot script without what every domain's kernel starts (ReleaseFiles::DOMAIN_BASE:
     # erx, the carrier the ready report crosses, erx_files and erx_net_client), so on erXos
@@ -183,8 +183,8 @@ module Erx
     end
 
     # erXos's arguments beside the cells: the scratch directories, the inputs under
-    # GUEST_PATH and erl-start's spec, less the name, args' +S and boot timeout the guest
-    # sets, from the packed archive's paths.
+    # GUEST_PATH and erl-start's spec, less the name and boot timeout the guest sets, from
+    # the packed archive's paths.
     def erxos_arguments(paths, grant:)
       runtime = paths.index(ProductionImage::DOMAIN_RUNTIME_PATH.b)
       run = ReleaseFiles.domain_runs(paths)[START_BOOT.name]
