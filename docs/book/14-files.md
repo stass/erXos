@@ -595,7 +595,19 @@ each. With each reply the
 owner hands it the files its step changed, read off the owner's own
 state rather than the blocks it writes, and the core drops them after
 taking the reply's fills and before the reply leaves, so it never
-answers a state the owner did not have. That
+answers a state the owner did not have. The grant and open rows of
+section 14.2.3 are rows of that core too. The owner makes a grant row
+by one call into the core and takes it back by another, the core
+numbers each client domain's opens and counts them against the
+grant's 4,096, and it makes the owner's checks itself, in C, before
+the owner sees a record. Beside each row it keeps the owner's own
+values for it, a grant's root and an open's handle, without reading
+them, and hands each back to the owner once, at the row's end, so the
+owner keeps no table beside its tree. A client domain's lane counts as
+a caller of the core, as a program is of its session's, so the
+domain's end is its lane's end, which its runtime reports to the core,
+and the owner watches no domain
+([design-file-requests.md, The serving core](../design-file-requests.md#the-serving-core)). That
 core, the gate and the lanes are designed, not built
 ([design-file-requests.md, The ladder](../design-file-requests.md#the-ladder)).
 The resolver of this chapter is one C function in that design, which
