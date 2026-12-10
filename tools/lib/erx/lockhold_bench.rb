@@ -47,7 +47,7 @@ module Erx
     RUN_SECONDS = 1800
     RUN_MARGIN_SECONDS = 120
     # The service domain this boot leaves out, as the narrow manifest does
-    # (ProductionImage::Run::NARROW_DROPPED): its grant of the users share counts against
+    # (ProductionImage::Run::NARROW_DROPPED): its grant of the network share counts against
     # the system share (dom_system_reserve, liberx/system/dom_core.c), and no cell uses
     # the network.
     DROPPED = 'network'

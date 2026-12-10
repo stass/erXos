@@ -1368,6 +1368,16 @@ a position in the group's run, and runs on the CPU at that position:
   Fiasco, in `service_sched_param` (`liberx/backend/fiasco/service.c`),
   which then hands Fiasco a one-CPU mask, so Fiasco's own choice within
   a mask never applies.
+* A grant's `capacity_first` is how a manifest keeps two domains'
+  runs apart. In the development manifests the session and users
+  shares' runs start at position 0, CPU 0, and the network share's,
+  with the same rate and cpuset, at position 1, so on a machine of more
+  than one CPU the network domain's schedulers do not take turns with
+  root's session's on CPU 0; on one CPU the position wraps to CPU 0. A
+  call between two domains whose runs differ costs a wake across CPUs
+  each way, 8.1 us on the Raspberry Pi 4
+  ([design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread)), which is on
+  [the performance watch list](track/performance.dl).
 
 The modulo makes the mapping total: every slot of every pool lands on a
 CPU of the run, and no executor is unplaced however many a runtime
@@ -1552,7 +1562,7 @@ since the booted set exists only at boot.
 **Costs.** Threads each domain's space holds, from the table above, and
 the schedulers created and online, with the development manifests'
 grants (`config/manifest/development.txt`): the system share four CPUs
-and 3.1 CPUs of quota, the users share four CPUs and 0.9, and the small
+and 3.1 CPUs of quota, the users and network shares four CPUs and 0.9 each, and the small
 services' shares one CPU and at most one CPU of quota. The Raspberry
 Pi 4's manifest gives its domains the same shares, and its four CPUs
 give the four-CPU column.

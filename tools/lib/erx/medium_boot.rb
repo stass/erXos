@@ -87,7 +87,7 @@ module Erx
     # eighth of a CPU on the users share's CPUs. The configured domains' grants together
     # may come to at most the system share's rate less its reserve, 2,325 mcpu of its 3,100
     # (dom_system_reserve, liberx/system/dom_core.c). The development manifest's storage
-    # and network domains take the users share, 900 mcpu, each and its web, display, USB, PCIe
+    # and network domains take the users and network shares, 900 mcpu each, and its web, display, USB, PCIe
     # and media domains, which the site manifest leaves out, 450 mcpu, 150, 100, 100, 50 and 50;
     # without them 525 mcpu remain: room for two eighths, as SystemDomain's erts and peer take. Nothing enforces a grant at run time in Phase 1
     # (docs/design-fiasco.md, property 13 and FD15), and the share's CPUs, which set a runtime's

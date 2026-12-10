@@ -1723,11 +1723,12 @@ library holds a session's grant to its principal's, `users`. Property 13
 of [design-system.md](design-system.md#the-manifest) holds the
 configured service domains' grants to `system`'s rate less
 `system_reserve` of it, 2.325 CPUs after the reserve's 250 thousandths,
-of which the storage and network domains, on `users`, take 0.9 each,
+of which the storage domain, on `users`, and the network domain, on
+`network`, take 0.9 each,
 on QEMU `virt` the web share 0.15, the display and USB shares 0.1 each
 and the PCIe share 0.05, 2.2 in all. Growing `system` keeps the reserve's headroom and takes nothing
 from the web and display shares; the 0.1 CPU `users` gives up is a tenth
-of the storage and network domains' grants, none of them measured, which
+of the storage domain's grant, which is not measured and which
 nothing enforces on Fiasco ([design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel),
 FD15). The website's manifest leaves the
 PCIe domain out, as it leaves out the web and display domains

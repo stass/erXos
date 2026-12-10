@@ -264,6 +264,11 @@ the lowest free slot, so each processor of the run gets one of each,
 and no normal scheduler waits behind another of its own runtime. No
 runtime names a processor
 ([design-runtime.md, CPUs and threads](../design-runtime.md#cpus-and-threads)).
+Where a run starts is the grant's to say: the network domain's share
+starts its run at the second processor, so on a machine with more than
+one its schedulers do not take turns with those of root's session on
+the first, at the cost of a wake across processors each way for a call
+between them.
 
 **A slice is 1 ms.** A thread's time slice is its domain's configured
 slice, 1 ms in the development manifests, in place of Fiasco's 10 ms.

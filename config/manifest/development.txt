@@ -161,13 +161,27 @@ limits storage
   band driver
   peer_held 4096
   peer_held_total 4096
+# The network domain's share: 900 mcpu on every CPU, its run starting at position 1, so on a board of more than one CPU its schedulers sit on CPU 1, apart from
+# root's session at CPU 0, and on one CPU the position wraps to CPU 0
+# (docs/design-runtime.md, "CPUs and threads").
+share network
+  quota_ns 9000000
+  period_ns 10000000
+  cpuset 15
+  capacity_mcpu 900
+  capacity_first 1
+  slice_us 1000
+  grace_us 5
+  base 16
+  ceiling 31
+  flags none
 # The network domain's limits. Its connections quota holds what property 20 of
 # docs/design-system.md counts on the board that joins it to the most domains, the
 # Raspberry Pi 4, where the WiFi domain holds the wlan0 facet it serves.
 limits network
   memory 37748736
   outer 1048576
-  grant @share.users
+  grant @share.network
   spaces none
   lane 65536
   connections 8

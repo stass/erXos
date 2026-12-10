@@ -2181,7 +2181,7 @@ module Erx
       # still fit the system share, as the domain
       # library requires
       # (docs/design-system.md, "The domain library").
-      # Two CPUs' system share less its reserve holds one grant of users, not two, so the
+      # Two CPUs' system share less its reserve holds one 900 mcpu grant, not two, so the
       # narrow manifest leaves out the network domain (NARROW_DROPPED), whose net unit the
       # narrow cells, which boot without a network device, do not use, and with it the apps
       # row (Manifest::Edit.without_apps), whose services name the network's net. The
