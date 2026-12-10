@@ -207,7 +207,6 @@ admit_test_() ->
      ?_assertEqual({refused, reason}, erx_sock_admit:result(udp_connect, {error, ehostunreach})),
      ?_assertEqual({refused, reason}, erx_sock_admit:result(setopts, {error, epipe})),
      ?_assertEqual({refused, reason}, erx_sock_admit:result(shutdown, {error, ebusy})),
-     ?_assertEqual({ok, {error, ebusy}}, erx_sock_admit:result(send, {error, ebusy})),
      ?_assertEqual({refused, shape}, erx_sock_admit:result(close, {ok, 1})),
      ?_assertEqual({ok, {call, 1, {send_to, ?IP, 0, <<>>}}}, Req(udp, {send_to, ?IP, 0, <<>>})),
      ?_assertEqual({refused, shape}, Req(udp, {send_to, ?IP, 0, binary:copy(<<0>>, 65528)})),

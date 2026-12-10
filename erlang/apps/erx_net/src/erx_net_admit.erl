@@ -138,7 +138,7 @@ socket.
                  | {call, non_neg_integer(),
                     {shutdown, read | write | read_write} | close
                     | {setopts, [{nodelay, boolean()}]} | {getopts, [nodelay]} | sockname | peername
-                    | {send_to, inet:ip4_address(), inet:port_number(), binary()}
+                    | {send_to, inet:ip4_address(), inet:port_number(), binary()} | {send, binary()}
                     | {connect, inet:ip4_address(), 1..16#ffff}
                     | {echo_send, inet:ip4_address(), 0..16#ffff, 1..255 | default, binary()}
                     | {accept, pid(), timeout()}}.
