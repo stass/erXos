@@ -6,7 +6,7 @@
 # table): the serving core's grant and open rows (tools/fuzz/file_serve_fuzz.c), four
 # bytes an event. The seeds are the two planted from the rung-3 owner's target
 # (tools/fuzz/erx_fs_owner.rb): a grant used by its number alone from another domain,
-# and an open used in another domain's table; and a grant taken back with an open in flight.
+# and an open used in another domain's table; and, a third, a grant taken back with an open in flight.
 event = ->(kind, domain, a, b) { [kind, domain, a, b].pack('C4') }
 grant = event.call(0, 0, 1, 0)
 open = event.call(2, 0 * 3 + 0 + 3, 1, 1)

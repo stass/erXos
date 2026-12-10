@@ -82,7 +82,7 @@ word_back(uint64_t w)
 	model[w].state = 2;
 }
 
-static void
+static bool
 lane_new(uint32_t i, uint64_t domain)
 {
 	lane_mem_t *l = &lanes[i];
@@ -92,7 +92,9 @@ lane_new(uint32_t i, uint64_t domain)
 	memset(l->cells, 0, sizeof(l->cells));
 	l->domain = domain;
 	l->client = erx_file_lane_client_init(l->cmem, &c, &s);
-	REQUIRE(l->client != NULL && erx_file_lane_up(core, erx_file_lane_server_init(l->smem, &s, &c), domain, &l->label));
+	REQUIRE(l->client != NULL);
+	/* Every index live or ended, or a label retired: the harness's limit, not the core's fault. */
+	return (erx_file_lane_up(core, erx_file_lane_server_init(l->smem, &s, &c), domain, &l->label));
 }
 
 /* What the core hands an owner holds to the model. */
@@ -172,7 +174,7 @@ answer(uint32_t i, bool ok)
 	memset(h, 0, sizeof(h));
 	memset(slot, 0, sizeof(slot));
 	memcpy(h, &status, 4);
-	if (ok && c.end == ERX_FILE_END_NONE && (c.op == ERX_FILE_OP_OPEN || c.op == ERX_FILE_OP_MKDIR ||
+	if (ok && nwords + 1 < WORDS && c.end == ERX_FILE_END_NONE && (c.op == ERX_FILE_OP_OPEN || c.op == ERX_FILE_OP_MKDIR ||
 	    c.op == ERX_FILE_OP_RENAME_OPEN)) {
 		w = word_new((model_t){ .open = true, .grant = c.word[0] });
 		if (c.op == ERX_FILE_OP_OPEN) {
@@ -223,12 +225,14 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	nwords = npending = 0;
 	memset(model, 0, sizeof(model));
 	for (uint32_t i = 0; i < DOMAINS; i++)
-		lane_new(i, next_domain++);
+		REQUIRE(lane_new(i, next_domain++));
 	for (; size >= 4; data += 4, size -= 4) {
 		uint32_t i = data[1] % DOMAINS;
 
 		switch (data[0] % 6) {
 		case 0: {
+			if (nwords + 2 >= WORDS)
+				break;
 			model_t g = { .rights = (uint8_t)(1 + data[2] % 3), .domain = lanes[i].domain };
 			uint64_t w = word_new(g);
 
@@ -240,15 +244,19 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			(void)erx_file_revoke(core, owner, pick(data[2]));
 			break;
 		case 2:
-			send(i, data[1] / DOMAINS, data[2], data[3]);
+			if (lanes[i].label != 0 && nwords + 2 < WORDS)
+				send(i, data[1] / DOMAINS, data[2], data[3]);
 			break;
 		case 3:
 			if (npending > 0)
 				answer(data[2] % npending, data[3] & 1);
 			break;
 		case 4:
+			if (lanes[i].label == 0)
+				break;
 			REQUIRE(erx_file_lane_down(core, lanes[i].label));
-			lane_new(i, next_domain++);
+			if (!lane_new(i, next_domain++))
+				lanes[i].label = 0;
 			break;
 		default:
 			break;
@@ -257,7 +265,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	}
 	/* Everything ends: every lane, then every answer; every word comes back once. */
 	for (uint32_t i = 0; i < DOMAINS; i++)
-		REQUIRE(erx_file_lane_down(core, lanes[i].label));
+		if (lanes[i].label != 0)
+			REQUIRE(erx_file_lane_down(core, lanes[i].label));
 	drain();
 	while (npending > 0) {
 		answer(npending - 1, false);

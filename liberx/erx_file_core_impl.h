@@ -9,8 +9,8 @@
 /*
  * The file core's records, for liberx/erx_file_core.c, liberx/erx_file_serve.c and their host test
  * driver alone, which compares a core's state before and after a step.
- * Every value lies in the core's one block, so a byte copy of the block is
- * a snapshot of the core.
+ * Every value lies in the core's one block but each lane's server end,
+ * which its caller holds.
  */
 
 #include <erx/file_core.h>

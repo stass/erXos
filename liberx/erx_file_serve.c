@@ -193,6 +193,10 @@ open_take(erx_file_core_t *c, lane_t *l, uint32_t g)
 	o->state = ROW_MAKING;
 	o->grant = g;
 	o->word = 0;
+	o->qid = (erx_file_qid_t){ 0 };
+	o->access = ERX_FILE_ACCESS_NONE;
+	o->append = false;
+	o->walked = false;
 	c->grant[g].count++;
 	l->used++;
 	return (index);
