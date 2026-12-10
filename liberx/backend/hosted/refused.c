@@ -52,6 +52,14 @@ erx_cap_close(erx_cap_t cap)
 	return (ERX_ENOTSUP);
 }
 
+/* A hosted runtime has no file thread to bind to, as it has no gates. */
+int
+erx_thread_self(uint64_t *thread)
+{
+	*thread = ERX_CAP_NULL;
+	return (ERX_ENOTSUP);
+}
+
 int
 erx_gate_bind(uint64_t gate, uint64_t thread, uint64_t label)
 {

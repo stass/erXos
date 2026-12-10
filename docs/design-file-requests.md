@@ -2177,6 +2177,22 @@ message has no item and neither side reserves a slot for one, so no
 capability passes
 ([design-kernel.md](design-kernel.md#passing-capabilities)).
 
+**Who binds to the file thread.** The file thread reads its own
+handle with `erx_thread_self` once, before its first wait, and
+publishes it to its runtime under the handshake of its start, as the
+gate worker reports its bind. The handle stays private to the file
+thread's module, which offers a gate's bind with an image's label and
+a record bell's bind with a lane's, never the handle itself, so that
+module alone keeps the two sets of labels apart. The handle is the
+thread's borrowed own-task handle, which another thread of the space
+may use for a bind; it has no generation
+([design-fiasco.md](design-fiasco.md#thread-creation), "Thread
+handles"), so it is kept only because the file thread lives as long
+as its runtime and never ends while the handle could name another
+thread. Every label a bind gives is below `gate_label_end`, the
+widest a gate's label is on every kernel (`abi/erx_abi.txt`), which
+the Fiasco bind holds to its own `fiasco_gate_label_end`.
+
 The gate is the one way a record enters a core from a program. The
 file thread never waits for anything but its next caller: a record the
 step cannot answer gets the reply `wait`, and the thread goes on.

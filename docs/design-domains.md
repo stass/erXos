@@ -811,7 +811,12 @@ system domain creates it from the reader's child and gives the reader
 its own bell with `BIND` and the sender with `TRIGGER`, and at
 `connection_up` the reader's runtime binds it to its file thread with
 `erx_irq_bind`, with a label of its own that names the lane in its
-core and that no file gate's label takes. At `connection_down` the
+core and that no file gate's label takes. The file thread reads its own
+handle once with `erx_thread_self` before its first wait, and the one
+module of its runtime that owns it makes every bind to it, a gate's
+with an image's label and a bell's with a lane's, so that module alone
+keeps the two sets of labels apart
+([design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread)). At `connection_down` the
 runtime unbinds it before it lets the connection's objects go, and
 only then reuses the label; a ring that comes between finds no lane
 and costs one look, as every delivery is a hint to look

@@ -333,6 +333,13 @@ erx_thread_start(uint64_t thread)
 }
 
 int
+erx_thread_self(uint64_t *thread)
+{
+	*thread = erx_fiasco_thread_handle(erx_fiasco_thread_self()->index);
+	return (ERX_OK);
+}
+
+int
 erx_thread_set_affinity(uint64_t thread, uint64_t mask)
 {
 	const erx_fiasco_thread_set_affinity_request_t request = { .caller = erx_fiasco_thread_self()->index,

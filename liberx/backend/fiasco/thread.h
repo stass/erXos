@@ -131,6 +131,9 @@ int	erx_thread_set_affinity(uint64_t thread, uint64_t mask) ERX_WARN_UNUSED_RESU
  */
 int	erx_fiasco_thread_set_clear_word(uint64_t thread, uint64_t word) ERX_WARN_UNUSED_RESULT;
 
+/* The caller's own-task handle, the base plus its record's index (docs/design-fiasco.md, "Thread handles"). */
+int	erx_thread_self(uint64_t *thread) ERX_WARN_UNUSED_RESULT;
+
 /* Gives the CPU to the next thread of the caller's priority on it, if any. */
 void	erx_yield(void);
 

@@ -83,6 +83,12 @@ int	erx_thread_set_clear_word(uint64_t thread, uint64_t word) ERX_WARN_UNUSED_RE
 _Noreturn void	erx_thread_exit(void);
 /* The same for a detached thread, whose stack is this range: it is released once the thread is gone. */
 _Noreturn void	erx_thread_exit_release(uint64_t base, uint64_t size);
+/*
+ * The calling thread's own handle, borrowed: another thread of the same space may use it,
+ * for a bind to this thread above all. It carries no generation, so only a thread that lives
+ * as long as its space keeps it. The hosted backend refuses it with ERX_ENOTSUP.
+ */
+int	erx_thread_self(uint64_t *thread) ERX_WARN_UNUSED_RESULT;
 /* The value erx_thread_create's start record gave as tls. */
 uint64_t	erx_thread_pointer(void);
 erx_utcb_t	*erx_utcb_self(void);

@@ -2045,3 +2045,17 @@ item(id: :toybox_untar_cost, title: "The posix untar row takes about a hundred t
     """).
   see(target: "bench/peer/erx_peer_bench.c").
 }
+
+item(id: :clone_keeps_thread_handle, title: "musl's __clone drops the handle erx_thread_create returns", severity: :medium) {
+  body(text: """
+    `musl/src/thread/erxos/clone.c`'s `__clone` takes the new thread's handle from
+    `erx_thread_create`, uses it to start the thread and set its clear word, and keeps it
+    nowhere. On Fiasco the handle is an own-task handle, the base plus the thread's index, with
+    no entry behind it, so nothing leaks. On erXos's own kernel a handle is an entry of the
+    space's handle table: `__clone` must keep it in the new thread's `liberx` record, so that
+    `erx_thread_self` returns it and the thread's exit closes it, or every thread leaks a slot.
+    """).
+  see(target: "docs/design-fiasco.md#thread-creation").
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+  tag(name: :bug).
+}

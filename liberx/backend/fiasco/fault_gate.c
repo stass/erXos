@@ -268,6 +268,7 @@ erx_fiasco_gate_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_ar
 	uint64_t id = ERX_BACKEND_GATE_NO_THREAD;
 	uint32_t index;
 
+	_Static_assert(ERX_GATE_LABEL_END <= ERX_FIASCO_GATE_LABEL_END, "every label the ABI promises fits a Fiasco gate");
 	if (label >= ERX_FIASCO_GATE_LABEL_END)
 		return (ERX_EINVAL);
 	if (erx_fiasco_arg_absent(thread)) {
