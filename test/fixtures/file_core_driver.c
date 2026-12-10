@@ -32,6 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <erx/file_core.h>
@@ -45,6 +46,13 @@
 #define	TMP_CAP		(UINT64_C(1) << 22)
 #define	LABEL_END	(UINT64_C(1) << 61)
 #define	READ_COUNT	64
+#define	TMP_DEV		UINT64_C(0x7e)
+#define	UID		1001u
+#define	GID		1002u
+
+/* The table every image starts with: no entry, which reaches nothing; the tests step no path. */
+static erx_file_ns_t no_ns;
+#define	START	(&(const erx_file_start_t){ .ns = &no_ns, .cwd = { "home", 4 }, .uid = UID, .gid = GID })
 
 #define	CHECK(cond, ...) do {						\
 	if (!(cond)) {							\
@@ -183,9 +191,9 @@ world_new(world_t *wd)
 {
 	void *mem;
 
-	wd->size = erx_file_core_size(&(erx_file_shape_t){ .images = IMAGES, .opens = OPENS, .label_end = LABEL_END });
+	wd->size = erx_file_core_size(&(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS, .label_end = LABEL_END });
 	CHECK(posix_memalign(&mem, 64, wd->size) == 0, "no memory");
-	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .opens = OPENS, .label_end = LABEL_END });
+	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS, .label_end = LABEL_END });
 	CHECK(wd->core != NULL, "init refused");
 	wd->size = (size_t)((uint8_t *)wd->core->room - (uint8_t *)wd->core);
 	for (int i = 0; i < IMAGES; i++) {
@@ -195,7 +203,7 @@ world_new(world_t *wd)
 		memset(wd->area[i], 0, sizeof(area_t));
 		CHECK(erx_file_area_of(wd->area[i], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX, &a) == ERX_OK &&
 		    a.cells == wd->area[i]->cells && a.slots == wd->area[i]->slots, "the area not laid out as its session maps it");
-		CHECK(erx_file_image_start(wd->core, &a, ERX_FILE_OWNER_SESSION, &wd->label[i]), "image %d not started", i);
+		CHECK(erx_file_image_start(wd->core, &a, ERX_FILE_OWNER_SESSION, START, &wd->label[i]), "image %d not started", i);
 	}
 }
 
@@ -538,7 +546,7 @@ test_held(void)
 	old = wd.label[0];
 	CHECK(image_ended(wd.core, old), "image not ended");
 	a = (erx_file_area_t){ .cells = wd.area[0]->cells, .slots = wd.area[0]->slots, .nslots = 4 };
-	CHECK(erx_file_image_start(wd.core, &a, ERX_FILE_OWNER_SESSION, &fresh), "no image");
+	CHECK(erx_file_image_start(wd.core, &a, ERX_FILE_OWNER_SESSION, START, &fresh), "no image");
 	CHECK((fresh & 0xffff) == (old & 0xffff) && fresh != old, "the new image did not take the index");
 	snap(&wd, &s);
 	seen_step(wd.core, old, msg, len, &ans);
@@ -560,7 +568,7 @@ test_held(void)
 
 		CHECK(posix_memalign(&mem, 64, erx_file_core_size(&(erx_file_shape_t){ .images = 1 })) == 0, "no memory");
 		c = erx_file_core_init(mem, &(erx_file_shape_t){ .images = 1, .label_end = UINT64_C(4) << 16 });
-		for (int i = 0; i < 6 && erx_file_image_start(c, &a, ERX_FILE_OWNER_SESSION, &label); i++, started++)
+		for (int i = 0; i < 6 && erx_file_image_start(c, &a, ERX_FILE_OWNER_SESSION, START, &label); i++, started++)
 			CHECK(label >> 16 == (uint64_t)i + 1 && image_ended(c, label), "a generation repeated");
 		CHECK(started == 3, "an index gave %d generations below the end", started);
 		free(mem);
@@ -806,7 +814,7 @@ small_new(small_t *w)
 	w->area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	CHECK(w->core != NULL && w->area != MAP_FAILED, "no memory");
 	a = (erx_file_area_t){ .cells = w->area->cells, .slots = w->area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
-	CHECK(erx_file_image_start(w->core, &a, ERX_FILE_OWNER_SESSION, &w->label), "no image");
+	CHECK(erx_file_image_start(w->core, &a, ERX_FILE_OWNER_SESSION, START, &w->label), "no image");
 }
 
 static void
@@ -1146,7 +1154,7 @@ detached_one(small_t *w, const erx_file_area_t *a, erx_file_tag_t *tag)
 {
 	bool ended = false;
 
-	if (!erx_file_image_start(w->core, a, ERX_FILE_OWNER_SESSION, &w->label))
+	if (!erx_file_image_start(w->core, a, ERX_FILE_OWNER_SESSION, START, &w->label))
 		return (false);
 	CHECK(small_send(w, KIND_READ, 1, 0).port, "the read not queued");
 	CHECK(erx_file_image_end(w->core, w->label).ok, "the image not ended");
@@ -1173,7 +1181,7 @@ test_detached(void)
 	for (uint32_t i = 0; i < DETACHED_IMAGES; i++)
 		CHECK(detached_one(&w, &a, &held[i]), "start %u refused with fewer than %u images ended", i,
 		    DETACHED_IMAGES);
-	CHECK(!erx_file_image_start(w.core, &a, ERX_FILE_OWNER_SESSION, &w.label), "a start given an index whose record is still held");
+	CHECK(!erx_file_image_start(w.core, &a, ERX_FILE_OWNER_SESSION, START, &w.label), "a start given an index whose record is still held");
 	for (uint32_t i = 0; i < DETACHED_IMAGES; i++) {
 		uint32_t index = w.core->flight[held[i].entry].image;
 
@@ -1229,9 +1237,9 @@ test_receiver(void)
 	CHECK(a.core != NULL && a.area != MAP_FAILED && b.area != MAP_FAILED, "no memory");
 	CHECK(erx_file_owner_start(a.core, 0, 0, &a_owner) && erx_file_owner_start(a.core, 0, 0, &b_owner), "no owner");
 	area = (erx_file_area_t){ .cells = a.area->cells, .slots = a.area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
-	CHECK(erx_file_image_start(a.core, &area, a_owner, &a.label), "image A not started");
+	CHECK(erx_file_image_start(a.core, &area, a_owner, START, &a.label), "image A not started");
 	area = (erx_file_area_t){ .cells = b.area->cells, .slots = b.area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
-	CHECK(erx_file_image_start(b.core, &area, b_owner, &b.label), "image B not started");
+	CHECK(erx_file_image_start(b.core, &area, b_owner, START, &b.label), "image B not started");
 	a_index = (uint32_t)(a.label & 0xffff);
 	b_index = (uint32_t)(b.label & 0xffff);
 
@@ -1274,7 +1282,7 @@ test_receiver(void)
 	CHECK(erx_file_image_end(a.core, a.label).ok, "A not ended");
 	CHECK(erx_file_next(a.core, &taken) && taken.carry.end == ERX_FILE_END_CALLER, "A's end not taken");
 	CHECK(a.core->image[a_index].caller.state == CALLER_FREE, "A's index not freed at its end's take");
-	CHECK(!erx_file_image_start(a.core, &area, a_owner, &a.label), "an image started for an ended owner");
+	CHECK(!erx_file_image_start(a.core, &area, a_owner, START, &a.label), "an image started for an ended owner");
 
 	CHECK(erx_file_owner_end(a.core, b_owner, ring, &nring).ok && nring == 0, "B's owner not ended");
 	CHECK(a.core->image[b_index].caller.state == CALLER_FREE, "B's index not freed at its owner's end");
@@ -1343,8 +1351,8 @@ tmp_open(world_t *wd, int image, const char *path, enum erx_tmp_access access, u
 	uint32_t lack;
 
 	do {
-		(void)acted(wd, erx_file_tmp_open(wd->core, wd->label[image], names(path), access, options, 0644, rights,
-		    NOW, &a), &lack);
+		(void)acted(wd, erx_file_tmp_open(wd->core, wd->label[image], names(path), access, options, 0644,
+		    (desc_entry_t){ .rights = rights, .dev = TMP_DEV }, NOW, &a), &lack);
 		CHECK(lack == 0 || a.error == 0, "a short step answered an error");
 	} while (lack > 0);
 	return (a);
@@ -1589,7 +1597,7 @@ test_tables(void)
 	CHECK(ffree(&wd) < before, "an image's end closed another image's share");
 	CHECK(fstat_of(&wd, 1, again).error == 0, "the other image's share lost its file");
 	CHECK(erx_file_area_of(wd.area[0], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX, &area) == ERX_OK &&
-	    erx_file_image_start(wd.core, &area, ERX_FILE_OWNER_SESSION, &wd.label[0]), "restart refused");
+	    erx_file_image_start(wd.core, &area, ERX_FILE_OWNER_SESSION, START, &wd.label[0]), "restart refused");
 	CHECK(fstat_of(&wd, 0, all[0]).error == EBADF, "a new image reached its index's old open");
 	CHECK(image_ended(wd.core, wd.label[1]), "end refused");
 	CHECK(ffree(&wd) == before, "an ended image's open kept its node");
@@ -1609,8 +1617,8 @@ test_short(void)
 
 	tmp_world(&wd);
 	fresh = wd.core->open_fresh;
-	fx = erx_file_tmp_open(wd.core, wd.label[0], names("f"), ERX_TMP_READ_WRITE, DESC_O_CREAT, 0644, ERX_FILE_RW,
-	    NOW, &a);
+	fx = erx_file_tmp_open(wd.core, wd.label[0], names("f"), ERX_TMP_READ_WRITE, DESC_O_CREAT, 0644,
+	    (desc_entry_t){ .rights = ERX_FILE_RW, .dev = TMP_DEV }, NOW, &a);
 	CHECK(fx.lack > 0 && a.error == 0 && !fx.ok, "a create in an empty reserve not short");
 	CHECK(wd.core->open_fresh == fresh && stat_of(&wd, 0, "f").error == ENOENT, "a short step changed something");
 	(void)acted(&wd, fx, &lack);
@@ -1623,6 +1631,240 @@ test_short(void)
 	    "the reserve kept pages past its keep after a step");
 	world_free(&wd);
 	printf("ok short\n");
+}
+
+/* The closes the queue hands on, each to owner: their count, and the last's number in *number. */
+static uint32_t
+closes_to(world_t *wd, uint32_t owner, uint64_t *number)
+{
+	uint32_t n = 0;
+
+	while (erx_file_next(wd->core, &taken)) {
+		if (taken.carry.end != ERX_FILE_END_DESCRIPTION)
+			continue;
+		CHECK(taken.carry.owner == owner && taken.carry.op == ERX_FILE_OP_CLOSE && taken.carry.nwords == 1,
+		    "a description's close handed to %u", taken.carry.owner);
+		*number = taken.carry.word[0];
+		n++;
+	}
+	return (n);
+}
+
+static desc_answer_t
+described(world_t *wd, int image, uint32_t owner, uint64_t number, enum erx_tmp_access access,
+    erx_file_rights_t rights)
+{
+	desc_answer_t a;
+	erx_file_effects_t fx = erx_file_desc_owner(wd->core, wd->label[image], owner, number, access,
+	    (desc_entry_t){ .rights = rights, .dev = TMP_DEV }, &a);
+
+	CHECK(fx.ok == (a.error == 0) && fx.lack == 0, "a description's effects disagree with its answer");
+	return (a);
+}
+
+/*
+ * An owner open's description (docs/design-file-requests.md, "Descriptions")
+ * in a session's core, which has no grant: it names the owner and the
+ * owner's own number; its authority is the entry's; a record on it goes to
+ * that owner, past the end of the image that opened it; its last share
+ * queues the open's close to the owner, once; a refused description closes
+ * the open it was given; and once the owner has ended, a record answers EIO
+ * and no close is handed to it.
+ */
+static void
+test_owners(void)
+{
+	const uint64_t number = UINT64_C(0x500000009);
+	erx_tmp_changes_t ch = { .set = ERX_TMP_SET_MODE, .mode = 0600 };
+	world_t wd;
+	uint32_t o, nring, lack;
+	uint64_t n, mine, theirs, ring[1];
+	desc_answer_t a;
+
+	world_new(&wd);
+	CHECK(erx_file_owner_start(wd.core, 0, 0, &o), "no owner");
+	a = described(&wd, 0, o, number, ERX_TMP_READ, ERX_FILE_RO);
+	CHECK(a.error == 0, "a session's core refused an owner open's description: %d", a.error);
+	mine = a.open;
+	a = fstat_of(&wd, 0, mine);
+	CHECK(a.error == 0 && a.carry && a.owner == o && a.owner_open == number,
+	    "an owner's fstat not carried to it with its number");
+	CHECK(fstat_of(&wd, 1, mine).error == EBADF, "another image reached the description");
+	/* The authority is the entry's: ro refuses a change of attributes and a write open. */
+	(void)acted(&wd, erx_file_open_setattr(wd.core, wd.label[0], mine, &ch, NOW, &a), &lack);
+	CHECK(a.error == EROFS && !a.carry, "an ro entry's setattr carried: %d", a.error);
+	CHECK(described(&wd, 0, o, 77, ERX_TMP_WRITE, ERX_FILE_RO).error == EROFS, "a write open through ro");
+	CHECK(closes_to(&wd, o, &n) == 1 && n == 77, "a refused description left its owner's open open");
+	/* A share outlives the image that opened it, and the open closes once, at the last share. */
+	theirs = shared(&wd, 0, mine, 1);
+	CHECK(erx_file_image_end(wd.core, wd.label[0]).ok, "image 0 not ended");
+	CHECK(closes_to(&wd, o, &n) == 0, "an image's end closed a shared owner open");
+	a = fstat_of(&wd, 1, theirs);
+	CHECK(a.error == 0 && a.carry && a.owner == o && a.owner_open == number,
+	    "the child's share lost its owner open at the parent's end");
+	CHECK(close_of(&wd, 1, theirs) == 0 && closes_to(&wd, o, &n) == 1 && n == number,
+	    "the last share's close did not close the owner's open once");
+	CHECK(close_of(&wd, 1, theirs) == EBADF, "a closed open still answers");
+	/* The owner's end: a record answers EIO, and no close goes to it, queued before or made after. */
+	mine = described(&wd, 1, o, 41, ERX_TMP_READ, ERX_FILE_RW).open;
+	theirs = described(&wd, 1, o, 42, ERX_TMP_READ, ERX_FILE_RW).open;
+	CHECK(close_of(&wd, 1, theirs) == 0, "the close refused");
+	CHECK(erx_file_owner_end(wd.core, o, ring, &nring).ok, "the owner not ended");
+	a = fstat_of(&wd, 1, mine);
+	CHECK(a.error == EIO && !a.carry, "a record on an ended owner's open: %d", a.error);
+	CHECK(close_of(&wd, 1, mine) == 0, "the close of an ended owner's open refused");
+	CHECK(closes_to(&wd, o, &n) == 0, "a close handed to an ended owner");
+	CHECK(described(&wd, 1, o, 43, ERX_TMP_READ, ERX_FILE_RO).error == EIO, "a description of an ended owner's open");
+	for (uint32_t i = 0; i < wd.core->description_fresh; i++)
+		CHECK(wd.core->description[i].kind == DESCRIPTION_FREE, "description %u not free", i);
+	world_free(&wd);
+	printf("ok owners\n");
+}
+
+/*
+ * An image's namespace table (docs/design-file-requests.md, "One
+ * resolver"): set at its start, which refuses an image without one,
+ * replaced whole, held by a resolution past a replace and the image's end,
+ * and handed back once, when its last hold goes.
+ */
+static void
+test_namespaces(void)
+{
+	static char long_cwd[ERX_PATH_MAX + 1];
+	erx_file_ns_t a = { 0 }, b = { 0 };
+	erx_file_area_t area;
+	erx_file_effects_t fx;
+	erx_file_ns_t *held;
+	const image_t *im;
+	world_t wd;
+	uint64_t label;
+
+	world_new(&wd);
+	CHECK(erx_file_image_end(wd.core, wd.label[0]).let_go == NULL, "a start table handed back while another image holds it");
+	CHECK(erx_file_image_end(wd.core, wd.label[1]).let_go == &no_ns, "a start table kept past its last image");
+	while (erx_file_next(wd.core, &taken))
+		;
+	CHECK(erx_file_area_of(wd.area[0], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX, &area) == ERX_OK, "no area");
+	CHECK(!erx_file_image_start(wd.core, &area, ERX_FILE_OWNER_SESSION, &(const erx_file_start_t){ .ns = NULL },
+	    &label), "an image started without a table");
+	memset(long_cwd, 'a', sizeof(long_cwd));
+	CHECK(!erx_file_image_start(wd.core, &area, ERX_FILE_OWNER_SESSION,
+	    &(const erx_file_start_t){ .ns = &a, .cwd = { long_cwd, sizeof(long_cwd) } }, &label) && a.holds == 0,
+	    "an image started with a working directory past ERX_PATH_MAX");
+	CHECK(erx_file_image_start(wd.core, &area, ERX_FILE_OWNER_SESSION,
+	    &(const erx_file_start_t){ .ns = &a, .cwd = { "home/u", 6 }, .uid = 7, .gid = 8 }, &wd.label[0]), "no image");
+	CHECK(erx_file_image_start(wd.core, &area, ERX_FILE_OWNER_SESSION, &(const erx_file_start_t){ .ns = &a },
+	    &wd.label[1]) && a.holds == 2, "a table shared by two images not held twice");
+	im = &wd.core->image[erx_file_caller_live(wd.core, wd.label[0])];
+	CHECK(im->cwd_len == 6 && memcmp(im->cwd, "home/u", 6) == 0 && im->uid == 7 && im->gid == 8,
+	    "the start's working directory, user and group not kept");
+	/* A resolution in flight holds the old table past the replace and the image's end. */
+	held = erx_file_ns_hold(wd.core, wd.label[0]);
+	CHECK(held == &a && a.holds == 3, "a resolution's hold not taken");
+	fx = erx_file_ns_replace(wd.core, wd.label[0], &b);
+	CHECK(fx.ok && fx.let_go == NULL && a.holds == 2 && b.holds == 1 && im->ns == &b, "the replace not whole");
+	CHECK(erx_file_image_end(wd.core, wd.label[1]).let_go == NULL && a.holds == 1, "a held table handed back");
+	CHECK(erx_file_ns_let(held) == &a && a.holds == 0, "the last hold's let did not hand the table back");
+	/* A table replaced with itself is kept; the image's end hands back its last hold. */
+	fx = erx_file_ns_replace(wd.core, wd.label[0], &b);
+	CHECK(fx.ok && fx.let_go == NULL && b.holds == 1, "a table replaced with itself handed back");
+	CHECK(!erx_file_ns_replace(wd.core, wd.label[1], &a).ok && a.holds == 0, "an ended image's table replaced");
+	CHECK(!erx_file_ns_replace(wd.core, wd.label[0], NULL).ok, "a table replaced with none");
+	CHECK(erx_file_image_end(wd.core, wd.label[0]).let_go == &b && b.holds == 0, "the image's end kept its table");
+	CHECK(erx_file_ns_hold(wd.core, wd.label[0]) == NULL, "an ended image's table held");
+	while (erx_file_next(wd.core, &taken))
+		;
+	world_free(&wd);
+	printf("ok namespaces\n");
+}
+
+/* A program's fstat or close of open through the gate on slot 0, record number: the gate's answer. */
+static erx_file_answer_t
+gate_send(world_t *wd, int image, uint16_t op, uint64_t open, uint32_t number)
+{
+	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX] = { 0 };
+	const erx_file_call_word_t w = { .sequence = number, .slot = 0 };
+	erx_file_answer_t answer;
+	size_t len;
+
+	memcpy(msg, &w, sizeof(w));
+	if (op == ERX_FILE_OP_GETATTR) {
+		erx_file_getattr_head_t h;
+
+		memset(&h, 0, sizeof(h));
+		h.op = op;
+		h.version = ERX_FILE_RECORD_VERSION;
+		h.place.number = ERX_FILE_PLACE_AT;
+		h.place.u.at.f0 = open;
+		h.place.u.at.f2 = ERX_FILE_LINK_FOLLOW;
+		memcpy(msg + sizeof(w), &h, sizeof(h));
+		len = sizeof(h);
+	} else {
+		erx_file_close_head_t h;
+
+		memset(&h, 0, sizeof(h));
+		h.op = op;
+		h.version = ERX_FILE_RECORD_VERSION;
+		h.open = open;
+		memcpy(msg + sizeof(w), &h, sizeof(h));
+		len = sizeof(h);
+	}
+	(void)erx_file_step(wd->core, wd->label[image], msg, sizeof(w) + len, &answer);
+	return (answer);
+}
+
+static int32_t
+gate_status(const erx_file_answer_t *a)
+{
+	int32_t status;
+
+	memcpy(&status, a->head, sizeof(status));
+	return (status);
+}
+
+/*
+ * The gate on a description of /tmp's tree (docs/design-file-requests.md,
+ * "The file gate and the file thread"): an fstat is answered in the step,
+ * its reply head encoded from the tree, and a retry replays it; a close
+ * ends the open in the step; a number that names no such description of
+ * the image goes on to the image's owner.
+ */
+static void
+test_gate(void)
+{
+	erx_file_getattr_reply_t r;
+	erx_file_answer_t ans;
+	world_t wd;
+	uint64_t open;
+
+	tmp_world(&wd);
+	open = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW);
+	CHECK(fchmod_of(&wd, 0, open, 0640) == 0, "fchmod refused");
+	ans = gate_send(&wd, 0, ERX_FILE_OP_GETATTR, open, 1);
+	CHECK(gate_status(&ans) == 0 && ans.size == sizeof(r), "the fstat not answered in the step: %d, %u bytes",
+	    gate_status(&ans), ans.size);
+	memcpy(&r, ans.head, sizeof(r));
+	CHECK(r.attr.mode == (S_IFREG | 0640) && r.attr.nlink == 1 && r.attr.size == 0 && r.attr.uid == UID &&
+	    r.attr.gid == GID && r.dev == TMP_DEV && r.attr.qid.e0 == 0 &&
+	    r.attr.qid.e2 == fstat_of(&wd, 0, open).attr.ino && r.attr.mtime.e0 == (uint64_t)(NOW / 1000000000),
+	    "the fstat's reply head not the tree's attributes");
+	CHECK((r.attr.valid & (ERX_P9_GETATTR_MASK_MODE | ERX_P9_GETATTR_MASK_SIZE | ERX_P9_GETATTR_MASK_INO)) ==
+	    (ERX_P9_GETATTR_MASK_MODE | ERX_P9_GETATTR_MASK_SIZE | ERX_P9_GETATTR_MASK_INO), "the reply's valid mask");
+	CHECK(!erx_file_next(wd.core, &taken), "a /tmp fstat handed to an owner");
+	CHECK(atomic_load_explicit(&wd.area[0]->cells[0].sequence, memory_order_acquire) == 1,
+	    "the step's answer left the cell's number behind, so the program's next record would replay it");
+	ans = gate_send(&wd, 1, ERX_FILE_OP_GETATTR, open, 1);
+	CHECK(gate_status(&ans) == ERX_FILE_STATUS_WAIT && erx_file_next(wd.core, &taken) &&
+	    taken.carry.op == ERX_FILE_OP_GETATTR, "another image's number not sent on to its owner");
+	/* The close ends the open in the step; its retry replays the kept answer. */
+	ans = gate_send(&wd, 0, ERX_FILE_OP_CLOSE, open, 2);
+	CHECK(gate_status(&ans) == 0 && fstat_of(&wd, 0, open).error == EBADF, "the close not answered in the step");
+	ans = gate_send(&wd, 0, ERX_FILE_OP_CLOSE, open, 2);
+	CHECK(gate_status(&ans) == 0, "the close's retry not replayed: %d", gate_status(&ans));
+	CHECK(!erx_file_next(wd.core, &taken), "a /tmp close handed to an owner");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok gate\n");
 }
 
 int
@@ -1644,6 +1886,9 @@ main(int argc, char **argv)
 		{ "unlinked", test_unlinked },
 		{ "tables", test_tables },
 		{ "short", test_short },
+		{ "owners", test_owners },
+		{ "namespaces", test_namespaces },
+		{ "gate", test_gate },
 		{ "trigger", test_trigger },
 		{ "cancels", test_cancels },
 		{ "ended", test_ended },
@@ -1658,6 +1903,6 @@ main(int argc, char **argv)
 			return (0);
 		}
 	}
-	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|receiver|authority|shared|unlinked|tables|short\n");
+	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|receiver|authority|shared|unlinked|tables|short|owners|namespaces|gate\n");
 	return (2);
 }

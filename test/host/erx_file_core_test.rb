@@ -38,7 +38,7 @@ class ErxFileCoreTest < Minitest::Test
             'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address,
             'endcancels' => :address, 'detached' => :address, 'receiver' => :address,
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
-            'short' => :address }.freeze
+            'short' => :address, 'owners' => :address, 'namespaces' => :address, 'gate' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -97,7 +97,7 @@ class ErxFileCoreTest < Minitest::Test
       ["\t\ta->open = open_take(c, to_label, from->description);\n",
        "\t{ const description_t *src = &c->description[from->description];\n" \
        "\tconst uint32_t copy = description_take(c, (description_kind_t)src->kind, (enum erx_tmp_access)src->access,\n" \
-       "\t    (erx_file_rights_t)src->authority);\n\tc->description[copy].file = src->file;\n" \
+       "\t    (desc_entry_t){ .rights = (erx_file_rights_t)src->authority, .dev = src->dev });\n\tc->description[copy].file = src->file;\n" \
        "\ta->open = open_take(c, to_label, copy); }\n", 'shared', DESC],
     'an open that holds no open of the tree: the node freed at the unlink' =>
       ['q = (erx_tmp_request_t){ .op = ERX_TMP_OPEN,', 'q = (erx_tmp_request_t){ .op = ERX_TMP_GETATTR,', 'unlinked', DESC],
@@ -107,7 +107,22 @@ class ErxFileCoreTest < Minitest::Test
       ['o->label == label && o->generation == number >> 32 ?', 'o->label == label ?', 'tables', DESC],
     "an ended image's opens left open" => ["\terx_file_image_opens_end(c, label);\n", '', 'tables'],
     'the pages past the keep left in the reserve' =>
-      ['.spare = erx_file_reserve_spare(&c->reserve) };', '.spare = { 0 } };', 'short', SERVE]
+      ['.spare = erx_file_reserve_spare(&c->reserve), .let_go', '.spare = { 0 }, .let_go', 'short', SERVE],
+    "an owner open's record answered after its owner's end" =>
+      ["\t\tif (!erx_file_owner_live(c, (*d)->file.owner.owner))\n\t\t\treturn (EIO);\n", '', 'owners', DESC],
+    "a description's last share leaving its owner open open" =>
+      ["\tif (d->kind == DESCRIPTION_OWNER) {\n\t\towner_close(c, dn);", "\tif (d->kind == DESCRIPTION_OWNER) {\n\t\tdescription_free(c, dn);",
+       'owners', DESC],
+    "a description's authority not the entry's" =>
+      ['.authority = (uint8_t)entry.rights,', '.authority = (uint8_t)ERX_FILE_RW,', 'owners', DESC],
+    'a close handed to an ended owner' =>
+      ['const bool live = erx_file_owner_live(c, d->file.owner.owner);', 'const bool live = true;', 'owners', DESC],
+    "a replace letting the old table go before it holds the new" =>
+      ["\tns->holds++;\n\told = im->ns;", "\told = im->ns;", 'namespaces'],
+    "a resolution's hold not counted" => ["\tim->ns->holds++;\n\treturn (im->ns);", "\treturn (im->ns);", 'namespaces'],
+    "an image's end keeping its table" => ['let_go = erx_file_ns_let(im->ns);', 'let_go = NULL;', 'namespaces'],
+    "an fstat's dev not the description's" => ["\tr.dev = dev;\n", "\tr.dev = dev & 0;\n", 'gate', DESC],
+    "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 
   MODES.each_key do |mode|

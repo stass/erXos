@@ -64,6 +64,11 @@ typedef struct caller {
 typedef struct image {
 	caller_t	caller;
 	uint32_t	owner;
+	erx_file_ns_t	*ns;
+	uint32_t	uid;
+	uint32_t	gid;
+	uint32_t	cwd_len;
+	char		cwd[ERX_PATH_MAX];
 	erx_file_area_t	area;
 	slot_t		slot[ERX_PROG_DATA_SLOTS_MAX];
 } image_t;
@@ -306,13 +311,16 @@ bool		erx_file_node_close_idle(erx_file_core_t *, uint32_t owner);
 /*
  * A description (docs/design-file-requests.md, "Descriptions"), the one row
  * of an open file's state for its images: its file, a node of /tmp's tree,
- * held by the tree's open record under handle, or an owner open, the row of
- * a grant's open table that number names, whose end record carries the
- * owner's word back; its offset; its access mode (enum erx_tmp_access); its
- * authority, the rights of the entry and grant its open resolved through,
- * fixed at the open and apart from the access mode; and shares, the image
- * opens that name it.  It keeps no attribute of its file.  A free one is on
- * the free list through next.
+ * held by the tree's open record under handle, or an owner open, which
+ * the owner that made it numbers, by that owner and the owner's own number,
+ * never by a row of any grant's table of this core; its offset; its access
+ * mode (enum erx_tmp_access); its authority, the rights of the namespace
+ * entry its open resolved through, narrowed, fixed at the open and apart
+ * from the access mode; dev, the number that entry gives the file's tree;
+ * and shares, the image opens that name it.  It keeps no attribute of its
+ * file.  A free one is on the free list through next; an owner open's
+ * whose last share went is on the hand-on queue through next, with no
+ * share, until its close is handed to its owner.
  */
 typedef enum description_kind {
 	DESCRIPTION_FREE,
@@ -327,9 +335,10 @@ typedef struct description {
 	uint32_t	shares;
 	uint32_t	next;
 	uint64_t	offset;
+	uint64_t	dev;
 	union {
 		struct { erx_tmp_handle_t handle; uint64_t ino; } tmp;
-		uint64_t	open;
+		struct { uint32_t owner; uint64_t number; } owner;
 	} file;
 } description_t;
 
@@ -381,7 +390,8 @@ _Static_assert(sizeof(cancel_cell_t) == 16, "a cancel cell is 16 bytes");
  * (docs/design-file-requests.md, "What the tables cost"): the tags' space,
  * a record's entry among the records in flight and past those a row, which
  * its end record's tag names; then the cancel cells; then the callers, whose
- * link carries a caller's end.  erx_file_queue_id encodes a kind and its
+ * link carries a caller's end; then the descriptions, whose link carries the
+ * close of a description's owner open.  erx_file_queue_id encodes a kind and its
  * index and erx_file_queue_item decodes an id, so the layout is written once.
  */
 #define	QUEUE_NONE	UINT32_MAX
@@ -390,7 +400,8 @@ typedef enum queue_kind {
 	QUEUE_RECORD,
 	QUEUE_ROW,
 	QUEUE_CELL,
-	QUEUE_CALLER
+	QUEUE_CALLER,
+	QUEUE_DESCRIPTION
 } queue_kind_t;
 
 typedef struct queue_item {
@@ -457,12 +468,14 @@ uint32_t	erx_file_lane_place(const erx_file_core_t *, uint32_t lane, uint32_t po
  * What a step did, which it hands the one exit, erx_file_leave: it has no
  * port or spare pages, so no step can set or forget the trigger or keep
  * pages past the keep, which the exit derives from the queue and the
- * reserve.  lack is nonzero only for a short answer.
+ * reserve.  lack is nonzero only for a short answer; let_go is a namespace
+ * table whose last hold the step let go.
  */
 typedef struct done {
 	bool		ok;
 	uint64_t	ring;
 	uint32_t	lack;
+	erx_file_ns_t	*let_go;
 } done_t;
 
 /*
@@ -500,17 +513,41 @@ flight_t	*erx_file_flight_named(erx_file_core_t *, uint32_t owner, erx_file_tag_
 void		 erx_file_flight_finish(erx_file_core_t *, uint32_t entry);
 
 /*
- * An owner open as a description names it (erx_file_serve.c): the owner of
- * the live open number names, of any grant, with its grant's rights, or
- * ROW_NONE when it names none;
- * and its end, its end record queued with its word, which a number that
- * names no live open leaves as it is.
+ * An image's opens end at its end (erx_file_desc.c); and the hand-on of a
+ * description whose close is queued, at index of the description table:
+ * true with its close in m for its owner, false when its owner has ended,
+ * so no close goes to an owner that is gone.  Either way the row is free.
  */
-uint32_t	erx_file_open_owner(const erx_file_core_t *, uint64_t number, erx_file_rights_t *rights);
-void		erx_file_open_end(erx_file_core_t *, uint64_t number);
-
-/* An image's opens end at its end (erx_file_desc.c). */
 void		erx_file_image_opens_end(erx_file_core_t *, uint64_t label);
+bool		erx_file_desc_handed(erx_file_core_t *, uint32_t index, erx_file_message_t *m);
+
+/*
+ * The gate's answer, in the step, to a program's record on a description
+ * of a node of /tmp's tree, which never reaches an owner: an fstat, its
+ * getattr reply head encoded from the tree's attributes, and a close.
+ * False, with a untouched, when the record is neither or names no such
+ * description of image's, and it goes on to its owner (erx_file_desc.c).
+ */
+bool		erx_file_desc_answer(erx_file_core_t *, uint32_t image, const erx_file_record_t *, erx_file_answer_t *a);
+
+/*
+ * The image's namespace table held for a resolution, which keeps it alive
+ * past a replace or the image's end, or NULL when label names no live
+ * image; and a hold let go: the table, when that was its last, for the
+ * step to hand back as let_go, else NULL (erx_file_core.c).
+ */
+erx_file_ns_t	*erx_file_ns_hold(erx_file_core_t *, uint64_t label);
+erx_file_ns_t	*erx_file_ns_let(erx_file_ns_t *);
+
+/*
+ * The entry an open resolved through, as its description keeps it: its
+ * rights, narrowed, the description's authority; and dev, the number it
+ * gives its tree.
+ */
+typedef struct desc_entry {
+	erx_file_rights_t	rights;
+	uint64_t		dev;
+} desc_entry_t;
 
 /*
  * What a description or /tmp step answers beside its effects: error, 0 or
@@ -535,7 +572,10 @@ typedef struct desc_answer {
  * number of the core's image open table, which names nothing for another
  * image; rights is the authority the record's path resolved through.  now
  * is the time in nanoseconds.  erx_file_desc_owner makes the description of
- * an owner open the owner's answer made, which no other description names.
+ * the open number owner's answer made, which no other description names; a
+ * description it refuses queues that open's close, so the owner's open
+ * never outlives the answer that made it unnamed, unless no description row
+ * is free to carry the close.
  */
 /* An open of erx_file_tmp_open that makes its file when no name leads to one, beside the tree's ERX_TMP_O_ options. */
 #define	DESC_O_CREAT	0x100u
@@ -543,10 +583,10 @@ _Static_assert((DESC_O_CREAT & ERX_TMP_O_ALL) == 0, "the create option is none o
 
 ERX_FILE_EFFECTS	erx_file_tmp_start(erx_file_core_t *, uint64_t cap, int64_t now);
 ERX_FILE_EFFECTS	erx_file_tmp_open(erx_file_core_t *, uint64_t label, erx_ns_names_t names,
-			    enum erx_tmp_access access, unsigned int options, uint32_t mode, erx_file_rights_t rights,
+			    enum erx_tmp_access access, unsigned int options, uint32_t mode, desc_entry_t entry,
 			    int64_t now, desc_answer_t *);
-ERX_FILE_EFFECTS	erx_file_desc_owner(erx_file_core_t *, uint64_t label, uint64_t owner_open,
-			    enum erx_tmp_access access, erx_file_rights_t rights, desc_answer_t *);
+ERX_FILE_EFFECTS	erx_file_desc_owner(erx_file_core_t *, uint64_t label, uint32_t owner, uint64_t number,
+			    enum erx_tmp_access access, desc_entry_t entry, desc_answer_t *);
 ERX_FILE_EFFECTS	erx_file_open_share(erx_file_core_t *, uint64_t label, uint64_t open, uint64_t to_label,
 			    desc_answer_t *);
 ERX_FILE_EFFECTS	erx_file_open_close(erx_file_core_t *, uint64_t label, uint64_t open, int64_t now,

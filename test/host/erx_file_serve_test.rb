@@ -29,7 +29,7 @@ class ErxFileServeTest < Minitest::Test
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
            ending table triggers release nodewords names lanecancel takes
-           lanedown ownerlane fills meets descriptions].freeze
+           lanedown ownerlane fills meets].freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -159,13 +159,6 @@ MUTANTS = {
   'an owner\'s end leaving the records of an ended lane in flight' =>
     ["\t\tif (f->kind != FLIGHT_IMAGE || !f->attached) {\n\t\t\terx_file_flight_finish(c, e);\n",
      "\t\tif (f->kind != FLIGHT_IMAGE || !f->attached) {\n\t\t\tif (f->kind == FLIGHT_LANE)\n\t\t\t\tcontinue;\n\t\t\terx_file_flight_finish(c, e);\n", 'ownerlane'],
-  "a description's last share leaving its owner open open" =>
-    ["\t\terx_file_open_end(c, d->file.open);\n", "\t\t(void)d;\n", 'descriptions', 'liberx/erx_file_desc.c'],
-  "a description's owner open ended at a share's close" =>
-    ['if (--d->shares > 0)', 'if (--d->shares > 0 && d->kind == DESCRIPTION_TMP)', 'descriptions', 'liberx/erx_file_desc.c'],
-  "an owner open a description names found by its generation alone" =>
-    ['return (o->row.state == ROW_LIVE && o->row.generation == number >> 32 ? o : NULL);',
-     'return (o->row.generation == number >> 32 ? o : NULL);', 'descriptions']
 }.freeze
 
   MODES.each do |mode|

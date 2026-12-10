@@ -530,29 +530,42 @@ item(id: :file_core_port_wiring, title: "files, the core's port is told apart in
   see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
 }
 
-item(id: :file_core_descriptions_wiring, title: "files, the file core's descriptions and /tmp steps are not yet reached from a record", severity: :high) {
+item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and resolver are not yet reached from a record", severity: :high) {
   body(text: """
     `liberx/erx_file_desc.c` holds the images' open table and descriptions (a node of /tmp's
-    tree by its handle, or an owner open of a grant's table by its number, with offset, access
-    mode, authority and shares) and /tmp's tree, started on the core's reserve by
-    `erx_file_tmp_start`, and steps open (with create), close, fstat, a change of attributes
-    through a description, stat and unlink on it, each returning the effects value; the host
-    tests drive those steps directly (test/host/erx_file_core_test.rb, modes `authority`,
-    `shared`, `unlinked`, `tables` and `short`; test/host/erx_file_serve_test.rb, mode
-    `descriptions`). `erx_file_step` does not run them yet: a gate record's path needs the C
-    resolver to place it on /tmp or on a grant of the session's core, an image's record that
-    makes an owner open must take a row of that grant's table and make its description at the
-    owner's answer, the core encodes no getattr reply head from the tree's attributes, and the
-    session's file thread makes no tree. The offset's turn, the status flags and `openat` over
-    the receiver's table come with reads and writes. The core fuzz target's owner-open steps
-    only ever meet numbers that name nothing, since its core has no lane to make a grant on.
-    Programs' /tmp cannot move to the core's tree alone: the session's Erlang still serves
-    /tmp through erx_ramfs, so a file the shell writes (the programs suite's stdio case)
-    would be missing from the programs' /tmp. The tree's Erlang callers come with it,
-    erx_ramfs as an owner over the core or prim_file on the core. Before package 5, an
-    owner open in a session has no grant table to be a row of: the session's records for
-    another domain's files go to its Erlang and on through the sender of package 3, and
-    the design does not say what the description of such an open names.
+    tree by its handle, or an owner open by its owner and the owner's own number, with offset,
+    access mode, authority from the entry, dev and shares) and /tmp's tree, started on the
+    core's reserve by `erx_file_tmp_start`. A description's last share queues its owner open's
+    close to that owner (`ERX_FILE_END_DESCRIPTION`), handed on only while the owner lives, and
+    a record on it once its owner has ended answers EIO. An image starts with its namespace
+    table, working directory, user and group (`erx_file_start_t`); `erx_file_ns_replace`
+    replaces the table whole and a resolution's hold keeps the old one, which the effects'
+    `let_go` hands back at its last hold. The step answers a program's fstat and close of a
+    /tmp description itself, encoding getattr's reply head from the tree. Host tests:
+    test/host/erx_file_core_test.rb, modes `authority`, `shared`, `unlinked`, `tables`, `short`,
+    `owners`, `namespaces` and `gate`. What is left: `prim_file`'s `core` provider kind,
+    whose NIFs step the tree by names, laid out at every runtime's start, hosted mode included,
+    with the session's Erlang off erx_ramfs for its own /tmp in the same change, since a program
+    and the Erlang must see one tree; the resolver's wiring into the step, over the table each
+    image starts with, placing a path on /tmp or handing it to an owner; the program driver
+    carrying the handler's narrowed table, working directory, user and group to the start
+    (`erx_file_thread.c` starts every image on an empty table) and the replace NIF for the
+    first open of /dev/draw; the facet map of "One resolver", which the `windows` rule and the
+    /dev and /etc join read; the session's image open table (`erx_file_thread.c` lays the core
+    out with no opens) and the entry's dev for /tmp. While the image open numbers and the
+    session Erlang's open numbers share a gate, a number the core gave names a description
+    first, so the step answers it and the Erlang's number of the same value goes unreached;
+    the wiring gives every open a number of the core's. A description refused after the
+    owner's answer made its open closes that open only while a description row is free to
+    carry the close; reserving the row before the open goes to its owner would make that hold
+    always. The runtime routes a handed message by `carry.caller`, and a description's close
+    names none: it must route `ERX_FILE_END_DESCRIPTION` by `carry.owner`, and its owner answers
+    nothing, since an answer to its tag counts as dropped. `erx_file_ns_hold` and `_let` have no
+    caller but the tests until the resolver's wiring, and a step hands back one table at most.
+    A /tmp fstat answers the asking image's user and group, as the tree keeps no owner, and the
+    runtime starts every image as user 0. Each image row holds its working directory inline,
+    ERX_PATH_MAX bytes, which "What the tables cost" does not yet count. The offset's turn, the
+    status flags and `openat` over the receiver's table come with reads and writes.
     """).
   see(target: "docs/design-file-requests.md#descriptions").
   see(target: "docs/design-file-requests.md#trees").
@@ -568,7 +581,7 @@ item(id: :file_core_descriptions_in_pages, title: "files, the core's description
     through a cell rather than an index, and an image's end that walks the image's own opens
     instead of the table. One pool of opens for every image answers `EMFILE` for all of them;
     a bound per image and `ENFILE` for the pool come with that change. The names say "open" for
-    three things: the grants' open rows (`c->open`, `erx_file_open_owner`, `erx_file_open_end`),
+    three things: the grants' open rows (`c->open`),
     the image open table (`image_open`, `shape.opens`) and the steps on it (`erx_file_open_close`
     and its siblings), and `open_take` is a static of both erx_file_desc.c and erx_file_serve.c;
     the rewrite names each by its table (`owner_open_*`, `image_open_*`, `shape.image_opens`).

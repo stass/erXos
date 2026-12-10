@@ -582,7 +582,12 @@ core, the one row of an open file's state: a node of `/tmp`'s tree, or
 an open at the file's owner. A spawn, a fork or a passed descriptor
 adds an open naming the same description, so they share one offset
 and one authority, and the owner's open is closed once, by the core,
-when the last of them goes. At a server, the core answers from memory what the tree's
+when the last of them goes. The description names that open by its
+owner and the number the owner gave it, so a child's share outlives
+the parent that opened it. A program's namespace table comes with its
+start, beside its working directory, user and group, and is replaced
+whole only when a window's `/dev` stands in at its first open of
+`/dev/draw`. At a server, the core answers from memory what the tree's
 owner has filled into it, a file's attributes, a directory's names
 when it has all of them and a file's pages. It holds each file it
 keeps values of at the owner by one open of its own, so the file

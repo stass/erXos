@@ -78,6 +78,8 @@ fuzz_desc(erx_file_core_t *core, const uint64_t label[2], unsigned int kind, con
 	    (uint64_t)(b[0] / 4 % 4) << 32 | (b[1] % (OPENS + 2));
 	const enum erx_tmp_access access = (enum erx_tmp_access)(b[1] % 4);
 	const erx_file_rights_t rights = (erx_file_rights_t)(b[3] / 2 % 3 + 1);
+	/* Owner b[2] % 4: the session, the two owners or one never started. */
+	const desc_entry_t entry = { .rights = rights, .dev = b[3] };
 	const erx_ns_names_t names = { (const char *)b + DESC_ARGS, len - DESC_ARGS };
 	const unsigned int options = (b[2] & ERX_TMP_O_ALL) | ((b[3] & 1) != 0 ? DESC_O_CREAT : 0);
 	erx_tmp_changes_t changes = { .set = b[2], .mode = (uint32_t)b[2] << 4 | b[3], .size = b[3] };
@@ -87,10 +89,10 @@ fuzz_desc(erx_file_core_t *core, const uint64_t label[2], unsigned int kind, con
 	for (int round = 0; round < 2; round++) {
 		switch (kind) {
 		case 8:
-			fx = erx_file_tmp_open(core, at, names, access, options, 0644, rights, 1, &a);
+			fx = erx_file_tmp_open(core, at, names, access, options, 0644, entry, 1, &a);
 			break;
 		case 9:
-			fx = erx_file_desc_owner(core, at, open, access, rights, &a);
+			fx = erx_file_desc_owner(core, at, b[2] % 4, open, access, entry, &a);
 			break;
 		case 10:
 			fx = erx_file_open_share(core, at, open, to, &a);
@@ -137,6 +139,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	erx_file_area_t area = { .cells = cells[0], .slots = slots[0], .nslots = 4 };
 	erx_file_area_t area1 = { .cells = cells[1], .slots = slots[1], .nslots = ERX_PROG_DATA_SLOTS_MAX };
+	erx_file_ns_t ns = { 0 };
+	const erx_file_start_t start = { .ns = &ns };
 	erx_file_tag_t tag = { .entry = 0, .generation = 0 };
 	const erx_file_shape_t shape = { .images = IMAGES, .owners = OWNERS, .opens = OPENS, .label_end = UINT64_C(1) << 20 };
 	uint32_t owner[OWNERS], nrung;
@@ -151,7 +155,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		abort();
 	core = erx_file_core_init(mem, &shape);
 	if (core == NULL || !erx_file_owner_start(core, 0, 0, &owner[0]) || !erx_file_owner_start(core, 0, 0, &owner[1]) ||
-	    !erx_file_image_start(core, &area, owner[0], &label) || !erx_file_image_start(core, &area1, owner[1], &other))
+	    !erx_file_image_start(core, &area, owner[0], &start, &label) || !erx_file_image_start(core, &area1, owner[1], &start, &other))
 		abort();
 	pages_give(core, 1);
 	fx = erx_file_tmp_start(core, UINT64_C(1) << 20, 1);
@@ -184,7 +188,9 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			if (a.size > ERX_FILE_REPLY_HEAD_MAX)
 				abort();
 			while (kind % 7 == 4 && erx_file_next(core, &taken)) {
-				if (taken.carry.tag.entry >= IMAGES * ERX_PROG_DATA_SLOTS_MAX ||
+				/* A description's close names no entry: nothing waits for its answer. */
+				if ((taken.carry.end == ERX_FILE_END_DESCRIPTION) != (taken.carry.tag.entry == UINT32_MAX) ||
+				    (taken.carry.end != ERX_FILE_END_DESCRIPTION && taken.carry.tag.entry >= IMAGES * ERX_PROG_DATA_SLOTS_MAX) ||
 				    (taken.carry.record != NULL && taken.carry.record->tail.copy != taken.copy))
 					abort();
 				if (taken.carry.record != NULL) {
@@ -211,7 +217,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			if (erx_file_image_end(core, label).ok) {
 				while (erx_file_next(core, &taken) && taken.carry.end != ERX_FILE_END_CALLER)
 					;
-				if (!erx_file_image_start(core, &area, owner[0], &label))
+				if (!erx_file_image_start(core, &area, owner[0], &start, &label))
 					label = 0;
 			}
 			break;

@@ -279,6 +279,13 @@ core_made(void)
 	return (core);
 }
 
+/*
+ * The table every image starts with.  The program driver carries no table to the start, so an
+ * image's table holds no entry and reaches nothing, and the step resolves no path; the core
+ * counts its holds under file_lock, and nothing frees it.
+ */
+static erx_file_ns_t empty_ns;
+
 int
 erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, uint64_t bell, void *area,
     uint64_t bytes, uint32_t slots, uint64_t gate, uint64_t *label)
@@ -303,7 +310,7 @@ erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, uint64_t 
 	made = core_made();
 	if (made != NULL && (r = receiver_of(owner)) == NULL && (r = receiver_made(made, owner)) != NULL)
 		irq = port_irq;
-	if (r != NULL && erx_file_image_start(made, &mapped, r->owner, label)) {
+	if (r != NULL && erx_file_image_start(made, &mapped, r->owner, &(const erx_file_start_t){ .ns = &empty_ns }, label)) {
 		*route_of(*label) = (erx_file_route_t){ .owner = owner, .port = port, .bell = bell };
 		started = true;
 	}

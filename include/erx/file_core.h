@@ -66,6 +66,7 @@
 #include <erx/cdefs.h>
 #include <erx/file_record.h>
 #include <erx/file_reserve.h>
+#include <erx/resolve.h>
 
 typedef struct erx_file_core erx_file_core_t;
 /* A lane's serving end (include/erx/file_lane.h). */
@@ -111,6 +112,33 @@ typedef struct erx_file_area {
 	uint8_t		*slots;
 	uint32_t	 nslots;
 } erx_file_area_t;
+
+/*
+ * A namespace table as the core holds it (docs/design-file-requests.md,
+ * "One resolver"): an immutable value its maker lays out and checks, as the
+ * resolver trusts it, and hands in with holds 0.  holds is the core's
+ * alone, written only under its lock: the images whose table it is and the
+ * resolutions in flight over it.  The value stays the maker's to free
+ * while the core holds it not at all: before a start or a replace takes it,
+ * after one refuses it, and once a step's effects hand it back as let_go.
+ */
+typedef struct erx_file_ns {
+	erx_ns_table_t	table;
+	uint32_t	holds;
+} erx_file_ns_t;
+
+/*
+ * What an image starts with (docs/design-file-requests.md, "One resolver"):
+ * its namespace table, never NULL, so no live image is without one; its
+ * working directory, a place as the table's writer checks one, copied in;
+ * and its user and group.
+ */
+typedef struct erx_file_start {
+	erx_file_ns_t	*ns;
+	erx_ns_names_t	 cwd;
+	uint32_t	 uid;
+	uint32_t	 gid;
+} erx_file_start_t;
 
 /*
  * The area of nslots slots its session mapped at base, bytes long, in *area:
@@ -284,7 +312,8 @@ typedef enum erx_file_end {
 	ERX_FILE_END_OPEN,	/* an owner open: a close of its own, or the client's close */
 	ERX_FILE_END_GRANT,	/* a grant, once its last open has ended */
 	ERX_FILE_END_NODE,	/* a node row: the close of its row's open, once nothing rests on the row */
-	ERX_FILE_END_CALLER	/* a caller's end, for the runtime and no owner: it lets the caller's memory go */
+	ERX_FILE_END_CALLER,	/* a caller's end, for the runtime and no owner: it lets the caller's memory go */
+	ERX_FILE_END_DESCRIPTION /* a description's last share: the close of the owner open word[0] numbers, answered by nothing */
 } erx_file_end_t;
 
 /*
@@ -348,7 +377,9 @@ typedef struct erx_file_message {
  * whose doorbell to ring, 0 for none; lack, nonzero when the step answered
  * short, the pages the core's reserve lacks, the step having changed nothing
  * (erx_file_give, then the same step again); and spare, the core's pages
- * past its keep, zeroed, for the caller to give back to the domain.  A word
+ * past its keep, zeroed, for the caller to give back to the domain; and let_go,
+ * a namespace table whose last hold the step let go, for the caller to free,
+ * NULL for none (a step lets go of at most one).  A word
  * handed back is answered in the place it was handed in, never here.
  */
 typedef struct erx_file_effects {
@@ -357,6 +388,7 @@ typedef struct erx_file_effects {
 	uint64_t		ring;
 	uint32_t		lack;
 	erx_file_spare_t	spare;
+	erx_file_ns_t		*let_go;
 } erx_file_effects_t;
 
 /* The pages the core's reserve keeps once a step is done: what one /tmp step takes (ERX_TMP_KEEP). */
@@ -394,9 +426,23 @@ erx_file_core_t	*erx_file_core_init(void *mem, const erx_file_shape_t *);
  * not queued.  An index is given out
  * again only once every record in flight from its last image is finished,
  * so a slot's record always finds an entry.  False when no index is free,
- * the area is not of that shape, or owner is not live.
+ * the area is not of that shape, or owner is not live, or start's table is
+ * missing or held too often, or its working directory is longer than
+ * ERX_PATH_MAX; the core takes a hold of the table only when it starts the
+ * image.
  */
-bool	erx_file_image_start(erx_file_core_t *, const erx_file_area_t *, uint32_t owner, uint64_t *label);
+bool	erx_file_image_start(erx_file_core_t *, const erx_file_area_t *, uint32_t owner, const erx_file_start_t *start,
+    uint64_t *label);
+
+/*
+ * Replaces the image's namespace table with ns, whole (docs/design-files.md,
+ * "the one addition"): the image's later resolutions run over ns, and one
+ * already in flight keeps the table it holds.  The old table's hold goes;
+ * the effects' let_go is the old table when that was its last.  ok false,
+ * and ns not taken, when label names no live image or ns is missing or held
+ * too often.
+ */
+ERX_FILE_EFFECTS	erx_file_ns_replace(erx_file_core_t *, uint64_t label, erx_file_ns_t *ns);
 
 /*
  * Ends the image with label: its records in flight lose their destination,

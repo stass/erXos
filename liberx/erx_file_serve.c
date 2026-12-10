@@ -295,28 +295,8 @@ named_open(erx_file_core_t *c, uint64_t label, uint64_t number, uint32_t *g, uin
 	return (o != NULL && c->grant[*g].lane == label ? o : NULL);
 }
 
-uint32_t
-erx_file_open_owner(const erx_file_core_t *c, uint64_t number, erx_file_rights_t *rights)
-{
-	uint32_t g, place;
-
-	if (numbered_open(c, number, &g, &place) == NULL)
-		return (ROW_NONE);
-	*rights = (erx_file_rights_t)c->grant[g].rights;
-	return (c->grant[g].owner);
-}
 
 static void	row_step(erx_file_core_t *, uint32_t id, row_event_t);
-
-/* A description's last share is gone: its owner open ends as a client's close would end it, by its end record. */
-void
-erx_file_open_end(erx_file_core_t *c, uint64_t number)
-{
-	uint32_t g, place;
-
-	if (numbered_open(c, number, &g, &place) != NULL)
-		row_step(c, open_id(c, g, place), ROW_END);
-}
 
 /* The rows' ids end here. */
 static uint32_t
@@ -338,8 +318,10 @@ queue_base(const erx_file_core_t *c, queue_kind_t kind)
 		return (c->flights);
 	case QUEUE_CELL:
 		return (cells);
-	default:
+	case QUEUE_CALLER:
 		return (cells + c->flights * CELLS_A_PLACE);
+	default:
+		return (cells + c->flights * CELLS_A_PLACE + c->images + c->lanes);
 	}
 }
 
@@ -353,12 +335,13 @@ queue_item_t
 erx_file_queue_item(const erx_file_core_t *c, uint32_t id)
 {
 	queue_kind_t kind = id < queue_base(c, QUEUE_ROW) ? QUEUE_RECORD : id < queue_base(c, QUEUE_CELL) ? QUEUE_ROW :
-	    id < queue_base(c, QUEUE_CALLER) ? QUEUE_CELL : QUEUE_CALLER;
+	    id < queue_base(c, QUEUE_CALLER) ? QUEUE_CELL : id < queue_base(c, QUEUE_DESCRIPTION) ? QUEUE_CALLER :
+	    QUEUE_DESCRIPTION;
 
 	return ((queue_item_t){ .kind = kind, .index = id - queue_base(c, kind) });
 }
 
-/* The one link of the entry a queue id names: a record's entry, a row, a cancel cell or a caller. */
+/* The one link of the entry a queue id names: a record's entry, a row, a cancel cell, a caller or a description. */
 static uint32_t *
 link_of(erx_file_core_t *c, uint32_t id)
 {
@@ -371,8 +354,10 @@ link_of(erx_file_core_t *c, uint32_t id)
 		return (&row_at(c, it.index)->next);
 	case QUEUE_CELL:
 		return (&c->cell[it.index].next);
-	default:
+	case QUEUE_CALLER:
 		return (&erx_file_caller_at(c, it.index)->next);
+	default:
+		return (&c->description[it.index].next);
 	}
 }
 
@@ -411,7 +396,7 @@ erx_file_effects_t
 erx_file_leave(erx_file_core_t *c, done_t done)
 {
 	erx_file_effects_t fx = { .ok = done.ok, .ring = done.ring, .lack = done.lack,
-	    .spare = erx_file_reserve_spare(&c->reserve) };
+	    .spare = erx_file_reserve_spare(&c->reserve), .let_go = done.let_go };
 
 	fx.port = c->queue_head != QUEUE_NONE && !c->told;
 	if (fx.port)
@@ -1422,6 +1407,10 @@ erx_file_next(erx_file_core_t *c, erx_file_message_t *m)
 		case QUEUE_CALLER:
 			caller_handed(c, it.index, m);
 			return (true);
+		case QUEUE_DESCRIPTION:
+			if (erx_file_desc_handed(c, it.index, m))
+				return (true);
+			break;
 		}
 	}
 }

@@ -259,31 +259,65 @@ erx_file_area_of(void *base, uint64_t bytes, uint32_t nslots, erx_file_area_t *a
 	return (ERX_OK);
 }
 
+/* Whether one more hold of ns fits: a table held UINT32_MAX times is refused, never wrapped. */
+static bool
+ns_holdable(const erx_file_ns_t *ns)
+{
+	return (ns != NULL && ns->holds < UINT32_MAX);
+}
+
+erx_file_ns_t *
+erx_file_ns_hold(erx_file_core_t *c, uint64_t label)
+{
+	image_t *im = live_image(c, label);
+
+	if (im == NULL || !ns_holdable(im->ns))
+		return (NULL);
+	im->ns->holds++;
+	return (im->ns);
+}
+
+erx_file_ns_t *
+erx_file_ns_let(erx_file_ns_t *ns)
+{
+	return (--ns->holds == 0 ? ns : NULL);
+}
+
 bool
-erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint32_t owner, uint64_t *label)
+erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint32_t owner, const erx_file_start_t *start,
+    uint64_t *label)
 {
 	if (area->nslots < 1 || area->nslots > ERX_PROG_DATA_SLOTS_MAX || (uintptr_t)area->slots % 8 != 0 ||
-	    !erx_file_owner_live(c, owner))
+	    !erx_file_owner_live(c, owner) ||
+	    !ns_holdable(start->ns) || start->cwd.len > sizeof(c->image[0].cwd))
 		return (false);
 	for (uint32_t i = 0; i < c->images; i++) {
 		if (!erx_file_caller_give(c, i, label))
 			continue;
 		c->image[i].area = *area;
 		c->image[i].owner = owner;
+		c->image[i].ns = start->ns;
+		c->image[i].ns->holds++;
+		c->image[i].uid = start->uid;
+		c->image[i].gid = start->gid;
+		c->image[i].cwd_len = (uint32_t)start->cwd.len;
+		if (start->cwd.len > 0)
+			memcpy(c->image[i].cwd, start->cwd.text, start->cwd.len);
 		return (true);
 	}
 	return (false);
 }
 
 /*
- * The image's opens end, each record in flight from it is detached and
- * cancelled, and the image's end queued behind them, which keeps its area
+ * The image's opens end, its table's hold goes, each record in flight from
+ * it is detached and cancelled, and the image's end queued behind them, which keeps its area
  * for the records still queued and its index until both are gone.
  */
 static done_t
 image_end(erx_file_core_t *c, uint64_t label)
 {
 	image_t *im = live_image(c, label);
+	erx_file_ns_t *let_go;
 
 	if (im == NULL)
 		return ((done_t){ .ok = false });
@@ -298,13 +332,30 @@ image_end(erx_file_core_t *c, uint64_t label)
 	memset(im->slot, 0, sizeof(im->slot));
 	im->caller.state = CALLER_ENDED;
 	erx_file_caller_end(c, (uint32_t)(im - c->image));
-	return ((done_t){ .ok = true });
+	let_go = erx_file_ns_let(im->ns);
+	im->ns = NULL;
+	return ((done_t){ .ok = true, .let_go = let_go });
 }
 
 erx_file_effects_t
 erx_file_image_end(erx_file_core_t *c, uint64_t label)
 {
 	return (erx_file_leave(c, image_end(c, label)));
+}
+
+/* The new table's hold is taken before the old one's goes, so replacing a table with itself keeps it. */
+erx_file_effects_t
+erx_file_ns_replace(erx_file_core_t *c, uint64_t label, erx_file_ns_t *ns)
+{
+	image_t *im = live_image(c, label);
+	erx_file_ns_t *old;
+
+	if (im == NULL || !ns_holdable(ns))
+		return (erx_file_leave(c, (done_t){ .ok = false }));
+	ns->holds++;
+	old = im->ns;
+	im->ns = ns;
+	return (erx_file_leave(c, (done_t){ .ok = true, .let_go = erx_file_ns_let(old) }));
 }
 
 /* The gate's answer of a status alone: an i32 and four zero bytes. */
@@ -323,6 +374,25 @@ cancel(erx_file_core_t *c, const slot_t *s, uint32_t number, erx_file_answer_t *
 	answer_status(a, 0);
 	if (s->state == SLOT_WAITING && s->number == number)
 		erx_file_cancel_queue(c, s->entry);
+}
+
+static void	publish(image_t *, uint8_t index, const erx_file_reply_t *, const void *slot);
+
+/*
+ * The answer the step gave record number of slot index in the step itself,
+ * published as an owner's reply is: the cell's sequence word stays the one
+ * record of the slot's number, which the program's next record follows,
+ * and the slot keeps the answer for the record's retry.
+ */
+static void
+keep(image_t *im, uint8_t index, uint32_t number, const erx_file_answer_t *a)
+{
+	erx_file_reply_t out = { .size = a->size };
+
+	memcpy(&out.status, a->head, sizeof(out.status));
+	memcpy(out.head, a->head, a->size);
+	im->slot[index].number = number;
+	publish(im, index, &out, NULL);
 }
 
 /* Gives record r, its copies in the room of slot index of image, an entry, queues it, and gives the slot the record's number. */
@@ -438,10 +508,12 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 		return;
 	case DECIDE_RUN:
 		/* The slot is kept or has no record: its room holds none, so a record that fails to decode harms nothing. */
-		if (decode(im, w.slot, msg, msg_len, &c->room[erx_file_image_place(c, image, w.slot)], &r))
-			run(c, image, w.slot, w.sequence, &r, a);
-		else
+		if (!decode(im, w.slot, msg, msg_len, &c->room[erx_file_image_place(c, image, w.slot)], &r))
 			answer_status(a, ERX_FILE_EINVAL);
+		else if (erx_file_desc_answer(c, image, &r, a))
+			keep(im, w.slot, w.sequence, a);
+		else
+			run(c, image, w.slot, w.sequence, &r, a);
 		return;
 	default:
 		answer_status(a, ERX_FILE_EINVAL);

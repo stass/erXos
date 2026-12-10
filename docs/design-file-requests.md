@@ -1372,9 +1372,13 @@ domain's boundary and the owner.
 | **an Erlang process of the domain** | everything else: F2FS's volume for `/data`, a FAT volume, a live tree such as `/proc`, `/dev` or `/svc/NAME`, a terminal, a session's export, the bridge to a 9P server outside | the owner takes the record as one message and answers once |
 
 `/tmp` is a memory tree in its runtime's core, with the charges and the
-cap of [design-tmp.md](design-tmp.md#data-model). A program reaches it
-by the step, and the runtime's Erlang by `prim_file`'s NIF, whose call
-is a step. A domain that holds a grant on another domain's `/tmp`
+cap of [design-tmp.md](design-tmp.md#data-model). The core is laid out
+at the runtime's start, in every runtime and in hosted mode too, not
+at its first image's start. A program reaches the tree by the step,
+and the runtime's Erlang through a `core` provider kind of
+`prim_file`, beside `release` and `remote`, whose NIFs step the core's
+tree by names while `erx_path` resolves the Erlang caller's path; each
+NIF call is a step. A domain that holds a grant on another domain's `/tmp`
 reaches that domain's `erx_ramfs`, an owner process whose every
 callback is a NIF call into the same core, so the tree has one home
 and one lock for all three. Every call into the tree is a step of the
@@ -2431,11 +2435,11 @@ the one home of an open file's state, for a file of any tree:
 
 | Field | What it is |
 | --- | --- |
-| the file | a node of a tree this core holds, by the handle of the open record the tree keeps for it, or an owner open, a row of a grant's open table, by the number the core gave it ([The serving core](#the-serving-core), "The core numbers opens") |
+| the file | a node of a tree this core holds, by the handle of the open record the tree keeps for it, or an owner open, by the owner that made it and the 64-bit number that owner gave it in its answer |
 | the offset | one for every open that shares the description |
 | the status flags | `O_APPEND` and `O_NONBLOCK` |
 | the access mode | fixed at the open, checked at every read and write |
-| **the authority** | the rights (`ro`, `rw` or `rx`) of the namespace entry and the grant the open's path resolved through, and for a directory its place below that entry's root |
+| **the authority** | the rights (`ro`, `rw` or `rx`) of the namespace entry the open's path resolved through, narrowed as the entry is, and for a directory its place below that entry's root |
 | the lock generation | its tree's, at the open, for a tree this core holds ([Record locks](#record-locks)) |
 | the shares | the count of opens, in any caller, that name it |
 | **the turn** | whether a waiting record is using the offset, and the count of waiting records that name the description |
@@ -2483,19 +2487,32 @@ again, in the high 32, so a closed number names no later open and
 another image's number names nothing. A description is the only row
 that names its file: an owner open is named by one description, made
 when the owner's answer makes the open, and there is no second table
-of opens beside the grants' open tables. A share is an open of the
+of opens beside the owners' own. An owner open's description holds
+the owner and the owner's own number, never a row of the caller's
+grant tables: a grant's open table is a serving core's row, made only
+on a live lane, and a session's core has none. Its authority comes
+from the namespace entry, narrowed. A share is an open of the
 table, so a description's shares are the opens that name it. When the
 last share goes, by a `close` or its image's end, the description
 ends with it: a node's open record is clunked, which frees a node
-already unlinked, and an owner open ends as a client's `close` ends
-it, by its end record, which carries the owner's word back once
-("Every row ends once, and its word comes back once"). An owner open
-that ended under its description, by its grant's revoke or its
-owner's end, answers `EIO` to every record on the description but its
-`close`, as an open the server ended does. `fstat` and every other
+already unlinked, and for an owner open the core queues a `close` of
+the owner's number to that owner, which the hand-on gives it only
+while it lives. A description refused once the owner's answer made
+its open, for a write through an entry that is not `rw`, an image
+that ended or a full open table, queues that close the same way. A record on an owner's
+tree goes to the owner the description names: through package 3's
+sender for another domain's tree, or to a local owner, never to the
+image's own receiver, so a description shared with a child outlives
+its parent's handler. Once that owner has ended, so has its open, and
+every record on the description but its `close` answers `EIO`, as an
+open the server ended does. Package 5 changes only where the number
+comes from and the route a record takes. `fstat` and every other
 record on a node of a tree the core holds is answered from the tree in
-the step; on an owner open it goes to the open's owner with the
-open's number, and the description keeps no attribute of its file.
+the step, the core encoding `getattr`'s reply head from the tree's
+attributes, with `dev` from the description's entry and, since `/tmp`
+keeps no owner, the user and group its image started with; on an
+owner open it goes to the open's owner with the open's number, and
+the description keeps no attribute of its file.
 
 ### One resolver
 
@@ -2512,14 +2529,35 @@ number of a grant the owner made for this domain. A program's narrowed
 entry keeps its starter's grant and adds a narrower root and rights of
 its own, so two entries on one grant still differ where they should.
 
+An image's table is set at its start: the start call carries it with
+the image's working directory, user and group, so no live image is
+ever without one. A table is an immutable value, shared by a fork and
+kept alive while a resolution in flight holds it; the core counts its
+holds and hands it back to its maker at the last. One call replaces an
+image's table whole, for the one later change, the first open of
+`/dev/draw`, which stands a window's `/dev` in
+([design-files.md](design-files.md#narrowing-for-a-program)): a
+resolution already in flight keeps the table it holds. `chdir` changes
+the image's working directory, not its table.
+
+Two rules read the session's live state at resolution: the one that
+keeps a program from a facet of the `windows` interface, and the join
+of `/dev` and `/etc` from the session's export. A table entry names
+no provider beyond its places, so the core holds a second value beside
+the tables, the session's **facet map**: for each facet the session
+holds, its grant number and its interface, replaced whole by the
+session's Erlang when a facet comes or goes and held as a table is. An
+entry on a facet names it in that map, and the two rules read the map
+in the step.
+
 The step runs the resolver over the calling image's table, and
 `prim_file`'s NIF runs it over the domain's for an Erlang caller. An
 action on a tree the core holds is performed in the step. An action on
 an owner's tree becomes the record's place, and the record goes to the
 owner; a reply that stopped at a link or short of its names goes back
-into the resolver when it arrives. The session's facet registry is
-read at each resolution, by the rule that keeps a program from a facet
-of the `windows` interface
+into the resolver when it arrives. The facet map is read at each
+resolution, by the rule that keeps a program from a facet of the
+`windows` interface
 ([design-files.md](design-files.md#narrowing-for-a-program)).
 `erx_path`, the same contract in Erlang, stays in the tree as the
 oracle the C function is tested against, and ships in no image.
@@ -4791,9 +4829,15 @@ from the package before it, never from today's stamped legs.
    record handed to the session's Erlang as its owner, and the
    throwaway `fstat` step through the gate with the real decoder and
    the open table, measured under HVF and on the board. Then the
-   core's callers, descriptions and `/tmp`'s tree, in place of the
-   session's path call's and description's processes. Then the resolver in
-   C and `prim_file` on the core. Until package 5, the core hands
+   core's descriptions and `/tmp`'s tree, and the start call that
+   carries each image's table. `/tmp` moves into the core in one step
+   with both its other callers, since a program and the runtime's
+   Erlang must see one tree: `prim_file`'s `core` provider kind for
+   the runtime's Erlang, and the resolver's wiring for images over the
+   tables their starts carry, which replace the session's path call's
+   and description's processes. An owner open's description names the
+   owner and its number from the first; package 5 changes only where
+   the number comes from and the record's route. Until package 5, the core hands
    every record for another domain's file to the domain's sender of
    package 3. A release without package 3 has no owners in other
    domains to send to, so there the core resolves only the trees it

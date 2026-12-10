@@ -566,9 +566,14 @@ bytes.
 ## Starting and mounting
 
 In an image the runtime makes the tree in its file core at its start,
-with the cap that `erx_ns:tmp_limit/0` reads from the `tmp` field of
+in every runtime and in hosted mode too, never at its first program
+image's start, with the cap that `erx_ns:tmp_limit/0` reads from the `tmp` field of
 the runtime's startup limits
 ([design-runtime.md](design-runtime.md#starting-a-runtime)), and mounts it at `/tmp` with rights `rw` as a tree of the domain's own core.
+The runtime's Erlang reaches the tree through `prim_file`'s `core`
+provider kind, whose NIFs step the tree by names, and a program
+through the core's resolver over the table its image started with
+([design-file-requests.md](design-file-requests.md#one-resolver)).
 `erx_ramfs_sup`, a child of `kernel_safe_sup`, starts the tree's lock
 table, which raises the tree's lock generation as it starts
 ([design-file-requests.md](design-file-requests.md#record-locks)), and

@@ -9,12 +9,13 @@
  *
  * An image's open is a row of the core's image open table naming a
  * description; a description names a node of /tmp's tree, held by the
- * tree's open record under its handle, or an owner open, a row of a grant's
- * open table, by that row's number.  A description lives while an open
- * names it.  At its last share a node's description clunks its handle,
+ * tree's open record under its handle, or an owner open, by the owner that
+ * made it and the number that owner gave it.  A description lives while an
+ * open names it.  At its last share a node's description clunks its handle,
  * which frees an unlinked node at its last open, and an owner open's
- * description ends the open by its end record (erx_file_open_end), which
- * carries the owner's word back as every owner open's end does.
+ * description queues the open's close for its owner, which the hand-on
+ * gives the owner only while it lives.  A record on an owner open whose
+ * owner has ended answers EIO.
  *
  * Each step decides whole under the caller's lock: its checks, then at most
  * one request of the tree that changes it, then the rows.  The core's
@@ -24,6 +25,8 @@
  * leaves through erx_file_leave, whose effects carry a short step's lack
  * and the pages past the reserve's keep.
  */
+
+#include <sys/stat.h>
 
 #include <errno.h>
 #include <stdbool.h>
@@ -110,14 +113,22 @@ split(erx_ns_names_t names, erx_tmp_bytes_t *last)
  * The image open table and the descriptions
  * --------------------------------------------------------------------- */
 
-/*
- * Whether one more open fits.  Every description in use has a share, each
- * an open, so a free open row means a free description too.
- */
+/* Whether one more open fits. */
 static bool
 open_room(const erx_file_core_t *c)
 {
 	return (c->open_fresh < c->opens || c->open_free_head != ROW_NONE);
+}
+
+/*
+ * Whether one more description fits: a description in use has a share, or
+ * waits on the hand-on queue with its owner open's close, so a free open
+ * row does not promise a free description.
+ */
+static bool
+description_room(const erx_file_core_t *c)
+{
+	return (c->description_fresh < c->opens || c->description_free != ROW_NONE);
 }
 
 /*
@@ -182,9 +193,9 @@ open_free(erx_file_core_t *c, uint32_t i)
 	c->open_free_tail = i;
 }
 
-/* A new description with no share, open_room having seen room for it. */
+/* A new description with no share, description_room having seen room for it. */
 static uint32_t
-description_take(erx_file_core_t *c, description_kind_t kind, enum erx_tmp_access access, erx_file_rights_t rights)
+description_take(erx_file_core_t *c, description_kind_t kind, enum erx_tmp_access access, desc_entry_t entry)
 {
 	uint32_t d;
 
@@ -195,39 +206,73 @@ description_take(erx_file_core_t *c, description_kind_t kind, enum erx_tmp_acces
 		d = c->description_fresh++;
 	}
 	c->description[d] = (description_t){ .kind = (uint8_t)kind, .access = (uint8_t)access,
-	    .authority = (uint8_t)rights, .next = ROW_NONE };
+	    .authority = (uint8_t)entry.rights, .dev = entry.dev, .next = ROW_NONE };
 	return (d);
+}
+
+static void
+description_free(erx_file_core_t *c, uint32_t dn)
+{
+	c->description[dn] = (description_t){ .next = c->description_free };
+	c->description_free = dn;
+}
+
+/*
+ * An owner open's description with no share: its close is queued for its
+ * owner, or, its owner having ended with the open, it is free at once.
+ */
+static void
+owner_close(erx_file_core_t *c, uint32_t dn)
+{
+	if (erx_file_owner_live(c, c->description[dn].file.owner.owner))
+		erx_file_handon(c, QUEUE_DESCRIPTION, dn);
+	else
+		description_free(c, dn);
 }
 
 /*
  * Ends open row i: a description no other open shares ends with it, its
- * node's handle clunked or its owner open ended by its end record.
+ * node's handle clunked, or its owner open's close queued for its owner.
  */
 static void
 open_end(erx_file_core_t *c, uint32_t i, int64_t now)
 {
 	const uint32_t dn = c->image_open[i].description;
 	description_t *d = &c->description[dn];
+	erx_tmp_request_t q = { .op = ERX_TMP_CLUNK };
+	erx_tmp_reply_t r;
+	uint32_t lack;
 
 	open_free(c, i);
 	if (--d->shares > 0)
 		return;
-	if (d->kind == DESCRIPTION_TMP) {
-		erx_tmp_request_t q = { .op = ERX_TMP_CLUNK, .u.clunk.handle = d->file.tmp.handle };
-		erx_tmp_reply_t r;
-		uint32_t lack;
-
-		/* A clunk takes no page, and the handle is this description's alone. */
-		(void)tree_step(c, &q, now, &r, &lack);
-	} else {
-		erx_file_open_end(c, d->file.open);
+	if (d->kind == DESCRIPTION_OWNER) {
+		owner_close(c, dn);
+		return;
 	}
-	*d = (description_t){ .next = c->description_free };
-	c->description_free = dn;
+	q.u.clunk.handle = d->file.tmp.handle;
+	/* A clunk takes no page, and the handle is this description's alone. */
+	(void)tree_step(c, &q, now, &r, &lack);
+	description_free(c, dn);
+}
+
+bool
+erx_file_desc_handed(erx_file_core_t *c, uint32_t index, erx_file_message_t *m)
+{
+	const description_t *d = &c->description[index];
+	const bool live = erx_file_owner_live(c, d->file.owner.owner);
+
+	/* Its tag names no entry: nothing waits for the close's answer, which the core drops. */
+	if (live)
+		m->carry = (erx_file_carry_t){ .owner = d->file.owner.owner, .tag = { .entry = QUEUE_NONE },
+		    .op = ERX_FILE_OP_CLOSE, .end = ERX_FILE_END_DESCRIPTION, .nwords = 1, .word = { d->file.owner.number } };
+	description_free(c, index);
+	return (live);
 }
 
 void
-erx_file_image_opens_end(erx_file_core_t *c, uint64_t label)
+erx_file_image_opens_end
+(erx_file_core_t *c, uint64_t label)
 {
 	for (uint32_t i = 0; i < c->open_fresh; i++)
 		if (c->image_open[i].label == label)
@@ -253,7 +298,7 @@ erx_file_tmp_start(erx_file_core_t *c, uint64_t cap, int64_t now)
 
 static int
 tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_access access,
-    unsigned int options, uint32_t mode, erx_file_rights_t rights, int64_t now, desc_answer_t *a, uint32_t *lack)
+    unsigned int options, uint32_t mode, desc_entry_t entry, int64_t now, desc_answer_t *a, uint32_t *lack)
 {
 	const bool create = (options & DESC_O_CREAT) != 0;
 	const unsigned int tree_options = options & ~(DESC_O_CREAT | ERX_TMP_O_EXCL);
@@ -266,9 +311,9 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 		return (EBADF);
 	if ((options & ~(ERX_TMP_O_ALL | DESC_O_CREAT)) != 0)
 		return (EINVAL);
-	if (rights != ERX_FILE_RW && ((access & ERX_TMP_WRITE) != 0 || (options & ERX_TMP_O_TRUNC) != 0))
+	if (entry.rights != ERX_FILE_RW && ((access & ERX_TMP_WRITE) != 0 || (options & ERX_TMP_O_TRUNC) != 0))
 		return (EROFS);
-	if (!open_room(c))
+	if (!open_room(c) || !description_room(c))
 		return (EMFILE);
 	error = look_up(c, names.text, names.len, now, &ino, lack);
 	if (error == 0 && create && (options & ERX_TMP_O_EXCL) != 0)
@@ -280,7 +325,7 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 		erx_tmp_bytes_t last;
 		const size_t parent = split(names, &last);
 
-		if (rights != ERX_FILE_RW)
+		if (entry.rights != ERX_FILE_RW)
 			return (EROFS);
 		if ((error = look_up(c, names.text, parent, now, &ino, lack)) != 0)
 			return (error);
@@ -292,7 +337,7 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 	if ((error = tree_step(c, &q, now, &r, lack)) != 0)
 		return (error);
 	{
-		const uint32_t d = description_take(c, DESCRIPTION_TMP, access, rights);
+		const uint32_t d = description_take(c, DESCRIPTION_TMP, access, entry);
 
 		c->description[d].file.tmp.handle = r.handle;
 		c->description[d].file.tmp.ino = q.op == ERX_TMP_OPEN ? ino : r.ino;
@@ -303,43 +348,48 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 
 erx_file_effects_t
 erx_file_tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_access access,
-    unsigned int options, uint32_t mode, erx_file_rights_t rights, int64_t now, desc_answer_t *a)
+    unsigned int options, uint32_t mode, desc_entry_t entry, int64_t now, desc_answer_t *a)
 {
 	uint32_t lack = 0;
 
 	memset(a, 0, sizeof(*a));
-	return (erx_file_leave(c, answered(tmp_open(c, label, names, access, options, mode, rights, now, a, &lack),
+	return (erx_file_leave(c, answered(tmp_open(c, label, names, access, options, mode, entry, now, a, &lack),
 	    lack, a)));
 }
 
-/* The rights both a and b allow: the same, the one narrower than rw, or ro for rx beside rw's other. */
-static erx_file_rights_t
-narrower(erx_file_rights_t a, erx_file_rights_t b)
-{
-	return (a == b || b == ERX_FILE_RW ? a : a == ERX_FILE_RW ? b : ERX_FILE_RO);
-}
-
-/* The description's authority is the entry's rights narrowed by the grant the owner open was made through. */
+/*
+ * The description of the open number owner's answer made: its authority is
+ * the entry's rights, narrowed, never a grant row of this core, which a
+ * session's core has none of.  A description refused once its row is taken
+ * (the image ended, a write through an entry that is not rw, no open row)
+ * queues the open's close as a last share's does; an owner that ended has
+ * ended its open with it.
+ */
 erx_file_effects_t
-erx_file_desc_owner(erx_file_core_t *c, uint64_t label, uint64_t owner_open, enum erx_tmp_access access,
-    erx_file_rights_t rights, desc_answer_t *a)
+erx_file_desc_owner(erx_file_core_t *c, uint64_t label, uint32_t owner, uint64_t number, enum erx_tmp_access access,
+    desc_entry_t entry, desc_answer_t *a)
 {
-	erx_file_rights_t grant = ERX_FILE_RO;
+	uint32_t d;
 	int error = 0;
 
 	memset(a, 0, sizeof(*a));
-	if (!image_live(c, label) || erx_file_open_owner(c, owner_open, &grant) == ROW_NONE) {
+	if (!erx_file_owner_live(c, owner))
+		return (erx_file_leave(c, answered(EIO, 0, a)));
+	if (!description_room(c))
+		return (erx_file_leave(c, answered(EMFILE, 0, a)));
+	d = description_take(c, DESCRIPTION_OWNER, access, entry);
+	c->description[d].file.owner.owner = owner;
+	c->description[d].file.owner.number = number;
+	if (!image_live(c, label))
 		error = EBADF;
-	} else if (narrower(rights, grant) != ERX_FILE_RW && (access & ERX_TMP_WRITE) != 0) {
+	else if (entry.rights != ERX_FILE_RW && (access & ERX_TMP_WRITE) != 0)
 		error = EROFS;
-	} else if (!open_room(c)) {
+	else if (!open_room(c))
 		error = EMFILE;
-	} else {
-		const uint32_t d = description_take(c, DESCRIPTION_OWNER, access, narrower(rights, grant));
-
-		c->description[d].file.open = owner_open;
+	if (error == 0)
 		a->open = open_take(c, label, d);
-	}
+	else
+		owner_close(c, d);
 	return (erx_file_leave(c, answered(error, 0, a)));
 }
 
@@ -374,8 +424,9 @@ erx_file_open_close(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t n
 /*
  * Where a record on a description's file goes: 0 with the description, its
  * owner open carried in a when the file is an owner's, or the errno to
- * answer.  An owner open that ended under the description, by its grant's
- * revoke or its owner's end, is one the server ended: EIO.
+ * answer.  An owner open whose owner has ended is one the server ended: EIO.
+ * The record goes to the owner the description names, never to the image's
+ * own, so a description shared with a child outlives its parent's owner.
  */
 static int
 reach(erx_file_core_t *c, uint64_t label, uint64_t open, const description_t **d, desc_answer_t *a)
@@ -386,13 +437,11 @@ reach(erx_file_core_t *c, uint64_t label, uint64_t open, const description_t **d
 		return (EBADF);
 	*d = description_of(c, o);
 	if ((*d)->kind == DESCRIPTION_OWNER) {
-		erx_file_rights_t grant;
-
-		a->owner = erx_file_open_owner(c, (*d)->file.open, &grant);
-		if (a->owner == ROW_NONE)
+		if (!erx_file_owner_live(c, (*d)->file.owner.owner))
 			return (EIO);
 		a->carry = true;
-		a->owner_open = (*d)->file.open;
+		a->owner = (*d)->file.owner.owner;
+		a->owner_open = (*d)->file.owner.number;
 	}
 	return (0);
 }
@@ -482,4 +531,116 @@ erx_file_tmp_unlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, en
 			error = tree_step(c, &q, now, &r, &lack);
 	}
 	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* ------------------------------------------------------------------------
+ * The gate's answers on /tmp's descriptions
+ * --------------------------------------------------------------------- */
+
+#define	NSEC	INT64_C(1000000000)
+
+/* A time in nanoseconds as seconds, floored, and the nanoseconds past them. */
+static void
+time_of(int64_t ns, uint64_t *sec, uint32_t *nsec)
+{
+	int64_t s = ns / NSEC, n = ns % NSEC;
+
+	if (n < 0) {
+		s--;
+		n += NSEC;
+	}
+	*sec = (uint64_t)s;
+	*nsec = (uint32_t)n;
+}
+
+/*
+ * The getattr reply of a node of /tmp's tree, from the tree's attributes in
+ * the step: the tree keeps no owner, so its files are the user and group the
+ * image started with, and dev is the description's, from its entry.  Every
+ * byte of the head is written, its padding zero, so no byte of the core
+ * reaches the program.
+ */
+static void
+attr_reply(const erx_tmp_attr_t *t, const image_t *im, uint64_t dev, void *head)
+{
+	static const uint32_t type[] = { [ERX_TMP_FILE] = S_IFREG, [ERX_TMP_DIRECTORY] = S_IFDIR,
+	    [ERX_TMP_SYMLINK] = S_IFLNK };
+	static const uint8_t qid_type[] = { [ERX_TMP_FILE] = 0, [ERX_TMP_DIRECTORY] = ERX_P9_QTDIR,
+	    [ERX_TMP_SYMLINK] = ERX_P9_QTSYMLINK };
+	erx_file_getattr_reply_t r;
+
+	memset(&r, 0, sizeof(r));
+	r.dev = dev;
+	r.attr.valid = ERX_P9_GETATTR_MASK_MODE | ERX_P9_GETATTR_MASK_NLINK | ERX_P9_GETATTR_MASK_UID |
+	    ERX_P9_GETATTR_MASK_GID | ERX_P9_GETATTR_MASK_INO | ERX_P9_GETATTR_MASK_SIZE | ERX_P9_GETATTR_MASK_BLOCKS |
+	    ERX_P9_GETATTR_MASK_ATIME | ERX_P9_GETATTR_MASK_MTIME | ERX_P9_GETATTR_MASK_CTIME |
+	    ERX_P9_GETATTR_MASK_DATA_VERSION;
+	r.attr.mode = type[t->kind] | (t->mode & 07777);
+	r.attr.uid = im->uid;
+	r.attr.gid = im->gid;
+	r.attr.nlink = t->nlink;
+	r.attr.qid.e0 = qid_type[t->kind];
+	r.attr.qid.e1 = (uint32_t)t->data_version;
+	r.attr.qid.e2 = t->ino;
+	r.attr.size = (uint64_t)t->size;
+	r.attr.blksize = ERX_PROG_DATA_SLOT_BYTES;
+	r.attr.blocks = t->blocks;
+	time_of(t->atime, &r.attr.atime.e0, &r.attr.atime.e1);
+	time_of(t->mtime, &r.attr.mtime.e0, &r.attr.mtime.e1);
+	time_of(t->ctime, &r.attr.ctime.e0, &r.attr.ctime.e1);
+	r.attr.data_version = t->data_version;
+	memcpy(head, &r, sizeof(r));
+}
+
+_Static_assert(sizeof(erx_file_getattr_reply_t) <= sizeof(((erx_file_answer_t *)0)->head),
+    "a getattr reply fits the gate's answer");
+
+/* The image open a program's fstat or close names, an fstat's place being the open with no path; 0 for any other record. */
+static uint64_t
+open_named(const erx_file_record_t *r)
+{
+	erx_file_getattr_head_t g;
+	erx_file_close_head_t k;
+
+	switch (r->op->number) {
+	case ERX_FILE_OP_GETATTR:
+		memcpy(&g, r->head, sizeof(g));
+		return (g.place.number == ERX_FILE_PLACE_AT && g.place.u.at.f1 == 0 ? g.place.u.at.f0 : 0);
+	case ERX_FILE_OP_CLOSE:
+		memcpy(&k, r->head, sizeof(k));
+		return (k.open);
+	default:
+		return (0);
+	}
+}
+
+bool
+erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, erx_file_answer_t *a)
+{
+	const image_t *im = &c->image[image];
+	const uint64_t label = erx_file_caller_label(c, image);
+	const image_open_t *o = open_of(c, label, open_named(r));
+	const description_t *d;
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	erx_tmp_reply_t t;
+	uint32_t lack;
+	int32_t status = 0;
+
+	if (o == NULL || (d = description_of(c, o))->kind != DESCRIPTION_TMP)
+		return (false);
+	memset(a, 0, sizeof(*a));
+	if (r->op->number == ERX_FILE_OP_CLOSE) {
+		open_end(c, (uint32_t)(o - c->image_open), 0);
+	} else {
+		/* A getattr takes no page of the reserve: a short answer would be the tree's fault, and fails. */
+		q.u.node.ino = d->file.tmp.ino;
+		status = tree_step(c, &q, 0, &t, &lack);
+		status = status == SHORT ? EIO : status;
+	}
+	a->size = (uint16_t)erx_file_reply_head_size(r, status);
+	if (status == 0 && r->op->number == ERX_FILE_OP_GETATTR)
+		attr_reply(&t.attr, im, d->dev, a->head);
+	else
+		memcpy(a->head, &status, sizeof(status));
+	return (true);
 }
