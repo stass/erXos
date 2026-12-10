@@ -41,7 +41,7 @@ int	erx_fiasco_gate_create_body(const erx_fiasco_caller_t *caller, const erx_fia
 	    uint64_t *gate)
 	    ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_gate_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gate_t *gate,
-	    const erx_fiasco_arg_thread_t *thread) ERX_WARN_UNUSED_RESULT;
+	    const erx_fiasco_arg_thread_t *thread, uint64_t label) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_gate_take_body(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
 	    ERX_WARN_UNUSED_RESULT;
 

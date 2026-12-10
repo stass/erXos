@@ -786,7 +786,7 @@ delivery_expect(const _Atomic uint64_t *page, uint64_t word, erx_backend_gate_go
 	uint64_t label = 0;
 
 	if (erx_backend_gate_delivery(page, word, &label) != want ||
-	    (want == ERX_BACKEND_GATE_GOT_DELIVERY && label != want_label))
+	    ((want == ERX_BACKEND_GATE_GOT_DELIVERY || want == ERX_BACKEND_GATE_GOT_MESSAGE) && label != want_label))
 		fail(what);
 }
 
@@ -817,7 +817,15 @@ run_delivery(void)
 	(void)erx_backend_gate_label_store(page, 3, 0, DELIVERY_GROUP);
 	delivery_expect(page, second, ERX_BACKEND_GATE_GOT_NOTHING, 0,
 	    "delivery: misattributed, a gone thread bind's word read a group bind's label");
-	printf("delivery: %u reads\n", 8u);
+	/* A message gate's word, the sender's rights bits set or not, is its binder's label whatever the page holds. */
+	delivery_expect(page, ERX_BACKEND_GATE_MESSAGE_WORD(0), ERX_BACKEND_GATE_GOT_MESSAGE, 0, "delivery: a message gate, label 0");
+	delivery_expect(page, ERX_BACKEND_GATE_MESSAGE_WORD(DELIVERY_FIRST) | 3, ERX_BACKEND_GATE_GOT_MESSAGE, DELIVERY_FIRST,
+	    "delivery: a message gate, with the rights bits");
+	delivery_expect(page, ERX_BACKEND_GATE_MESSAGE_WORD(ERX_FIASCO_GATE_LABEL_END - 1) | 2, ERX_BACKEND_GATE_GOT_MESSAGE,
+	    ERX_FIASCO_GATE_LABEL_END - 1, "delivery: a message gate, the widest label");
+	delivery_expect(page, (ERX_BACKEND_GATE_GENERATION_END - 1) * ERX_BACKEND_GATE_WORD_STRIDE, ERX_BACKEND_GATE_GOT_NOTHING, 0,
+	    "delivery: the last generation's word is no message gate's");
+	printf("delivery: %u reads\n", 12u);
 }
 
 int

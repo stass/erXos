@@ -838,6 +838,14 @@ limit fiasco_task_rows u32 1024
 # task's label page, so erx_ipc_wait tells a gate's notice from the delivery of
 # an object bound to the same thread (docs/design-fiasco.md, "Fault gates").
 limit fiasco_notice_label u32 64
+# A message gate's Fiasco label (docs/design-fiasco.md, "Message gates"): the
+# binder's label shifted left by two, past the two bits in which Fiasco reports
+# the rights of the sender's capability, with the mark, the top bit, which no
+# word of a task's label page and not the notice label carries. A bind's label
+# is below fiasco_gate_label_end, the widest the mark leaves; a wider one is
+# ERX_EINVAL.
+limit fiasco_gate_mark u64 0x8000000000000000
+limit fiasco_gate_label_end u64 0x2000000000000000
 # The two facts the layout starts from below its object space: Fiasco's base
 # capabilities, the slots up to L4_BASE_CAPS_LAST's, a count root_layout.h
 # fails to build unless Fiasco's header agrees with; and a task's threads, the

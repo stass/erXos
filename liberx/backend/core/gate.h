@@ -124,6 +124,7 @@ void	erx_backend_gates_clear(erx_backend_gates_t *);
 typedef enum erx_backend_gate_got {
 	ERX_BACKEND_GATE_GOT_NOTICE,	/* a gate's notice: a record may wait */
 	ERX_BACKEND_GATE_GOT_DELIVERY,	/* anything else bound to the thread, for the caller */
+	ERX_BACKEND_GATE_GOT_MESSAGE,	/* a call through a message gate, with its binder's label, for the caller */
 	ERX_BACKEND_GATE_GOT_NOTHING,	/* no delivery for the caller: an IPC error, a stray label, a timeout short of the deadline */
 	ERX_BACKEND_GATE_GOT_TIMEOUT,	/* the deadline, which the receive never reports early */
 } erx_backend_gate_got_t;
@@ -173,8 +174,16 @@ int	erx_backend_gate_wait(const erx_backend_gate_wait_effects_t *, void *context
  * receives those) and a thread's is at least one stride.
  */
 #define ERX_BACKEND_GATE_WORD_STRIDE	(2u * ERX_BACKEND_PARK_OBJECTS_MAX)
-/* Below this a generation's word fits Fiasco's label word. */
-#define ERX_BACKEND_GATE_GENERATION_END	(UINT64_MAX / ERX_BACKEND_GATE_WORD_STRIDE)
+/*
+ * Below this a generation's word fits Fiasco's label word below a message gate's mark
+ * (docs/design-fiasco.md, "Message gates"), so no bind's word carries the mark.
+ */
+#define ERX_BACKEND_GATE_GENERATION_END	(ERX_FIASCO_GATE_MARK / ERX_BACKEND_GATE_WORD_STRIDE)
+/*
+ * A message gate's word for its binder's label, below ERX_FIASCO_GATE_LABEL_END: the label
+ * shifted past the two bits in which Fiasco reports the sender's rights, and the mark.
+ */
+#define ERX_BACKEND_GATE_MESSAGE_WORD(label)	(ERX_FIASCO_GATE_MARK | (uint64_t)(label) << 2)
 
 /*
  * Stores the entry's label under generation, which is 0 for a group's bind and for an
@@ -184,7 +193,8 @@ int	erx_backend_gate_wait(const erx_backend_gate_wait_effects_t *, void *context
  */
 uint64_t	erx_backend_gate_label_store(_Atomic uint64_t *page, uint32_t entry, uint64_t generation, uint64_t label);
 /*
- * What a thread's receive of Fiasco's label word took: a notice; a delivery, with its
+ * What a thread's receive of Fiasco's label word took: a notice; a call through a message
+ * gate, with its binder's label in *label, the rights bits masked off; a delivery, with its
  * bind's label in *label, while the entry holds the word's generation; or nothing, for a
  * word of a bind that has gone, of a group's entry, or of no entry.
  */

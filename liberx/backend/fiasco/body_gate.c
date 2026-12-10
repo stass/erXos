@@ -32,9 +32,8 @@ erx_fiasco_body_gate_bind(const erx_fiasco_caller_t *caller,
     const erx_fiasco_gate_bind_view_t *request, const erx_fiasco_arg_gate_t *gate,
     const erx_fiasco_arg_thread_t *thread, erx_fiasco_reply_t *reply)
 {
-	(void)request;
 	(void)reply;
-	return (erx_fiasco_gate_bind_body(caller, gate, thread));
+	return (erx_fiasco_gate_bind_body(caller, gate, thread, request->label));
 }
 
 int

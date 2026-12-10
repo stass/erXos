@@ -383,20 +383,28 @@ case_revoke(void)
 }
 
 /*
- * What the gate calls refuse: every message call; a bind of a handle that names no
+ * What the gate calls refuse: a call through an entry whose slot holds no message gate, a
+ * call through an IRQ object's handle, which the IRQ answers with a label (ERX_ETYPE), a
+ * call that names an item, a send, a lone reply and a reply with no caller; a bind wider than
+ * a message gate's label; a bind of a handle that names no
  * gate, or no entry; a bind to another task's thread; a space whose fault names no
  * gate. A bound thread with nothing queued waits until its deadline.
  */
 static void
 case_gate_refusals(void)
 {
-	uint64_t gate, mem, space = 0, thread = 0, refused, label;
+	uint64_t gate, mem, irq = 0, space = 0, thread = 0, refused, label, item_tag = 0;
+	erx_msgtag_t reply;
 	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) == ERX_OK &&
-	    task_make_gated(&space, gate, 1) &&
+	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) == ERX_OK && task_make_gated(&space, gate, 1) &&
 	    erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK;
 
-	passed = passed && erx_ipc_call(gate, 0, 0, 0) == ERX_ENOTSUP && erx_ipc_send(gate, 0, 0) == ERX_ENOTSUP &&
-	    erx_ipc_reply(0) == ERX_ENOTSUP && erx_ipc_reply_wait(0, 0) == ERX_ENOTSUP &&
+	(void)erx_msgtag_raw_items_set(&item_tag, 1);
+	passed = passed && erx_ipc_call(gate, 0, 0, 0, &reply) == ERX_ESTALE && erx_ipc_call(gate, item_tag, 0, 0, &reply) == ERX_EINVAL &&
+	    erx_ipc_call(irq, 0, 0, 0, &reply) == ERX_ETYPE &&
+	    erx_ipc_send(gate, 0, 0) == ERX_ENOTSUP && erx_ipc_reply(0) == ERX_ENOTSUP &&
+	    erx_ipc_reply_wait(0, 0, &reply, &label) == ERX_ENOCALLER &&
+	    erx_gate_bind(gate, ERX_CAP_SELF_THREAD, ERX_FIASCO_GATE_LABEL_END) == ERX_EINVAL &&
 	    erx_gate_bind(mem, ERX_CAP_SELF_THREAD, 0) == ERX_ETYPE &&
 	    erx_gate_bind(gate + 1000, ERX_CAP_SELF_THREAD, 0) == ERX_ESTALE &&
 	    erx_gate_bind(gate, thread, 0) == ERX_ENOTSUP &&
@@ -412,7 +420,7 @@ case_gate_refusals(void)
 		passed = passed && erx_space_stop(space, 0) == ERX_OK && erx_fiasco_task_join(space, &status) == ERX_OK &&
 		    erx_ipc_wait(erx_fiasco_clock_ns() + SHORT_NS, &tag, &label) == ERX_ETIMEDOUT;
 	}
-	passed = passed && handle_close(mem) == ERX_OK && handle_close(gate) == ERX_OK;
+	passed = passed && handle_close(mem) == ERX_OK && handle_close(gate) == ERX_OK && handle_close(irq) == ERX_OK;
 	say_case("gate_refusals", passed);
 }
 
@@ -1190,6 +1198,45 @@ case_made(void)
 }
 
 /*
+ * Raw calls at a message gate (docs/design-file-requests.md, "Raw calls at the gate"):
+ * a task makes a gate, binds it to its own thread and passes it into a child at CALL
+ * alone, which calls through it (MODE_GATE and MODE_CALLER in program.c). The root's own
+ * pass of a gate is refused, since the root's band runs above the base. The transcript
+ * shows the status Fiasco gives the child's call whose item met the server's closed
+ * window, which the task's status carries below GATE_ENDED.
+ */
+static void
+case_gate_calls(void)
+{
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	uint64_t domain = ERX_CAP_NULL, slice = ERX_CAP_NULL, budget = ERX_CAP_NULL, task = 0, held = ERX_CAP_NULL;
+	uint64_t gate = ERX_CAP_NULL;
+	int64_t status = INT64_MIN;
+	bool passed = erx_group_create(ERX_CAP_SELF, 0, &domain) == ERX_OK && erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK &&
+	    erx_fiasco_launch_make(program_entry, 0, &task, &program_pc) == ERX_OK && task_budget(task, ERX_HR_SPACES | ERX_HR_CARVE, &budget, &held);
+
+	passed = passed && erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 1) == ERX_OK;
+	item_put(0, gate, ERX_HR_CALL, false);
+	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 1) == ERX_ENOTSUP;
+	item_put(0, slice, ERX_HR_READ | ERX_HR_MAP, false);
+	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 1) == ERX_OK;
+	if (passed && group_start(task, domain, MODE_GATE | (item_word(0, 1) & HANDLE_MASK) << MAKER_SLICE_SHIFT, held)) {
+		if (erx_fiasco_task_join_until(task, erx_fiasco_clock_ns() + MADE_WAIT_NS, &status) != ERX_OK)
+			status = INT64_MIN;
+	} else if (task != 0) {
+		task_drop(task);
+	}
+	say_count("gate_calls_status", (uint64_t)status);
+	if ((status & ~INT64_C(0xffff)) == GATE_ENDED)
+		say_count("gate_item_ipc_error", (uint64_t)(status & 0xffff));
+	/* Fiasco ends the item call with the send phase's overflow, L4_error::Overflow (abi/l4_error.cpp). */
+	passed = passed && status == (GATE_ENDED | 8) && erx_object_destroy(domain) == ERX_ESTALE;
+	passed = (gate == ERX_CAP_NULL || erx_object_destroy(gate) == ERX_OK) && handle_close(slice) == ERX_OK &&
+	    (budget == ERX_CAP_NULL || handle_close(budget) == ERX_OK) && passed;
+	say_case("gate_calls", passed && erx_fiasco_vm_free_pages() == before);
+}
+
+/*
  * A task that holds the last handle of the budget its own space is charged to ends that
  * budget with its own end. The root moves the budget and a group charged to it into
  * the space, so it keeps no handle to either, and starts the space's first thread,
@@ -1896,6 +1943,7 @@ erx_fiasco_root_main(void)
 	case_budget_held();
 	case_doorbells();
 	case_made();
+	case_gate_calls();
 	if (erx_fiasco_launcher_find(pack, RELEASE_FIRST_PATH, &release_first) != ERX_OK)
 		say("erx: space: no domain release\n");
 	case_slices(release_first);

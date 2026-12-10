@@ -16,8 +16,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <l4/sys/ipc.h>
+#include <l4/sys/utcb.h>
+
 #include "erx/abi.h"
 #include "liberx/backend/api.h"
+#include "liberx/backend/core/handles.h"
+#include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/park.h"
 #include "liberx/backend/fiasco/service.h"
@@ -811,6 +816,205 @@ mode_ringer(uint64_t doorbell)
 	return (erx_irq_trigger(doorbell) == ERX_OK ? 0 : 141);
 }
 
+/* The Fiasco slot of a gate or IRQ handle's entry, where the root placed its capability. */
+static l4_cap_idx_t
+entry_slot(uint64_t handle)
+{
+	return ((l4_cap_idx_t)erx_fiasco_irq_slot_cap((uint32_t)(ERX_BACKEND_HANDLE_NUMBER(handle) - 1)));
+}
+
+/* Whether slot is empty: a send to it, which waits for nothing, finds no object. */
+static bool
+slot_empty(l4_cap_idx_t slot)
+{
+	l4_utcb_t *const utcb = l4_utcb();
+
+	return (l4_ipc_error(l4_ipc_send(slot, utcb, l4_msgtag(0, 0, 0, 0), L4_IPC_SEND_TIMEOUT_0), utcb) == L4_IPC_ENOT_EXISTENT);
+}
+
+/*
+ * Opens a receive window at slot, which names one capability: an item a caller sends would
+ * map there unless the wait closes the window first, as erx_fiasco_wait does.
+ */
+static void
+window_open(l4_cap_idx_t slot)
+{
+	l4_buf_regs_t *const buffers = l4_utcb_br_u(l4_utcb());
+
+	buffers->bdr = 0;
+	buffers->br[0] = L4_RCV_ITEM_SINGLE_CAP | slot;
+}
+
+/* A tag of words words and no item. */
+static erx_msgtag_t
+words_tag(unsigned words)
+{
+	erx_msgtag_t tag = { 0 };
+
+	(void)erx_msgtag_raw_words_set(&tag.raw, words);
+	return (tag);
+}
+
+/* A message of words words, from GATE_WORD with index first on, in the public UTCB. */
+static erx_msgtag_t
+gate_message(uint64_t first, unsigned words)
+{
+	for (unsigned word = 0; word < words; word++)
+		(void)erx_utcb_mr_store(erx_utcb_self(), word, GATE_WORD | (first + word));
+	return (words_tag(words));
+}
+
+/* The pass refusals of MODE_GATE, each its own step: ERX_OK once all hold. */
+static int64_t
+gate_refusals(uint64_t budget, uint64_t faults, uint64_t calls, uint64_t child)
+{
+	uint64_t other;
+
+	/* An unbound gate does not pass, so a message gate always has a receiver. */
+	item_put(0, calls, ERX_HR_CALL);
+	if (erx_cap_pass(ERX_CAP_SELF, child, 1) != ERX_ENOTSUP)
+		return (150);
+	/* A gate a space names as its fault gate does not pass. */
+	item_put(0, faults, ERX_HR_CALL);
+	if (erx_cap_pass(ERX_CAP_SELF, child, 1) != ERX_ENOTSUP)
+		return (151);
+	/* A label past the mark's room is refused. */
+	if (erx_gate_bind(calls, ERX_CAP_SELF_THREAD, ERX_FIASCO_GATE_LABEL_END) != ERX_EINVAL ||
+	    erx_gate_bind(calls, ERX_CAP_SELF_THREAD, GATE_LABEL) != ERX_OK)
+		return (152);
+	/* The pass holds CALL alone, whatever the item asks. */
+	item_put(0, calls, ERX_HR_CALL | ERX_HR_SERVE | ERX_HR_DESTROY);
+	if (erx_cap_pass(ERX_CAP_SELF, child, 1) != ERX_OK ||
+	    erx_msg_item_desc_rights_get(atomic_load_explicit(&erx_utcb_self()->mr[0], memory_order_relaxed)) != ERX_HR_CALL)
+		return (153);
+	/* A message gate is no space's fault gate, and has no unbind. */
+	if (erx_space_create(budget, ERX_CAP_SELF, calls, GATE_CHILD_LABEL, 0, CREATED_CAP_LIMIT, &other) != ERX_ENOTSUP ||
+	    erx_gate_bind(calls, ERX_CAP_NULL, 0) != ERX_ENOTSUP)
+		return (154);
+	return (ERX_OK);
+}
+
+/*
+ * Serves the child's calls until its exit record: two words answered with their sum, any
+ * other count with none, a send's reply finding no caller and the wait not going on. Each
+ * wait starts with a window open at the window entry's slot, which the wait closes, so the
+ * slot stays empty through every call. Returns GATE_ENDED with the item
+ * call's status the last call carried.
+ */
+static int64_t
+gate_serve(void)
+{
+	const uint64_t deadline = erx_fiasco_clock_ns() + CREATOR_WAIT_NS;
+	const l4_cap_idx_t window = (l4_cap_idx_t)erx_fiasco_irq_slot_cap(GATE_WINDOW_ENTRY);
+	uint64_t label, first = 0, second = 0, item_status = UINT64_MAX;
+	unsigned sends = 0;
+	erx_msgtag_t got, answer;
+	erx_fault_t record;
+	uint64_t words[sizeof(record) / sizeof(uint64_t)];
+	int status;
+
+	window_open(window);
+	status = erx_ipc_wait(deadline, &got, &label);
+	for (;;) {
+		if (status == ERX_ENOCALLER) {
+			sends++;
+			window_open(window);
+			status = erx_ipc_wait(deadline, &got, &label);
+			continue;
+		}
+		if (status != ERX_OK)
+			return (160);
+		if (label == GATE_CHILD_LABEL)
+			break;
+		if (label != GATE_LABEL || !slot_empty(window))
+			return (161);
+		answer = words_tag(0);
+		if (erx_msgtag_raw_words_get(got.raw) == 2 && erx_utcb_mr_load(erx_utcb_self(), 0, &first) &&
+		    erx_utcb_mr_load(erx_utcb_self(), 1, &second)) {
+			if (first == (GATE_WORD | 6))
+				item_status = second;
+			(void)erx_utcb_mr_store(erx_utcb_self(), 0, first + second);
+			(void)erx_msgtag_raw_words_set(&answer.raw, 1);
+		}
+		window_open(window);
+		status = erx_ipc_reply_wait(answer.raw, deadline, &got, &label);
+	}
+	for (size_t word = 0; word < sizeof(words) / sizeof(words[0]); word++)
+		words[word] = atomic_load_explicit(&erx_utcb_self()->mr[word], memory_order_relaxed);
+	__builtin_memcpy(&record, words, sizeof(words));
+	if (record.kind != ERX_FAULT_EXIT || record.status != 0 || sends != 1)
+		return (162);
+	return (item_status <= 0xffff ? GATE_ENDED | (int64_t)item_status : 163);
+}
+
+/*
+ * A session's file gate, made from this task's own authority (MODE_GATE): a gate the
+ * child's space names as its fault gate, and a message gate bound to this thread with
+ * GATE_LABEL and passed into the child at CALL alone, after the pass refusals
+ * (gate_refusals). The child (MODE_CALLER) calls through it; this thread serves the calls
+ * and takes the child's exit record on the same receive (gate_serve).
+ */
+static int64_t
+mode_gate(uint64_t argument, uint64_t held)
+{
+	const uint64_t slice = argument >> MAKER_SLICE_SHIFT & HANDLE_MASK;
+	uint64_t budget, faults, calls, child, pc, thread, value;
+	int64_t step;
+
+	if (erx_budget_create(held, ERX_BUDGET_WALL, MAKER_PAGES, MAKER_PAGES, &budget) != ERX_OK ||
+	    erx_gate_create(budget, &faults) != ERX_OK || erx_gate_create(budget, &calls) != ERX_OK ||
+	    erx_space_create(budget, ERX_CAP_SELF, faults, GATE_CHILD_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK ||
+	    erx_image_map(child, slice, 0, &pc) != ERX_OK || erx_gate_bind(faults, ERX_CAP_SELF_THREAD, 0) != ERX_OK)
+		return (155);
+	step = gate_refusals(budget, faults, calls, child);
+	if (step != ERX_OK)
+		return (step);
+	value = item_value(0);
+	first_registers(pc, MODE_CALLER | value << SLOT_SHIFT);
+	if (erx_thread_create(ERX_CAP_SELF, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
+		return (156);
+	step = gate_serve();
+	return (erx_object_destroy(budget) == ERX_OK ? step : 157);
+}
+
+/*
+ * The program behind a session's file gate (MODE_CALLER): a call through the stub is
+ * answered; a raw call with a typed item, the child's own gate, gains nothing, and its
+ * status is kept; a raw call of no words is answered with none; a raw send is taken and
+ * costs the server nothing; and the next call is answered, carrying the item call's status.
+ */
+static int64_t
+mode_caller(uint64_t gate)
+{
+	const l4_cap_idx_t slot = entry_slot(gate);
+	l4_utcb_t *const utcb = l4_utcb();
+	l4_msg_regs_t *const registers = l4_utcb_mr_u(utcb);
+	erx_msgtag_t reply;
+	uint64_t sum = 0;
+	l4_umword_t item_status;
+	l4_msgtag_t empty;
+
+	if (erx_ipc_call(gate, gate_message(1, 2).raw, ERX_WAIT_FOREVER, ERX_WAIT_FOREVER, &reply) != ERX_OK ||
+	    erx_msgtag_raw_words_get(reply.raw) != 1 || !erx_utcb_mr_load(erx_utcb_self(), 0, &sum) || sum != 2 * GATE_WORD + 3)
+		return (170);
+	registers->mr[0] = GATE_WORD;
+	registers->mr[1] = l4_map_obj_control(0, L4_MAP_ITEM_MAP);
+	registers->mr[2] = l4_obj_fpage(slot, 0, L4_CAP_FPAGE_RO).raw;
+	item_status = l4_ipc_error(l4_ipc_call(slot, utcb, l4_msgtag(0, 1, 1, 0), L4_IPC_NEVER), utcb);
+	empty = l4_ipc_call(slot, utcb, l4_msgtag(0, 0, 0, 0), L4_IPC_NEVER);
+	if (l4_ipc_error(empty, utcb) != 0 || l4_msgtag_words(empty) != 0)
+		return (171);
+	registers->mr[0] = GATE_WORD | 5;
+	if (l4_ipc_error(l4_ipc_send(slot, utcb, l4_msgtag(0, 1, 0, 0), L4_IPC_NEVER), utcb) != 0)
+		return (172);
+	(void)erx_utcb_mr_store(erx_utcb_self(), 0, GATE_WORD | 6);
+	(void)erx_utcb_mr_store(erx_utcb_self(), 1, item_status);
+	if (erx_ipc_call(gate, words_tag(2).raw, ERX_WAIT_FOREVER, ERX_WAIT_FOREVER, &reply) != ERX_OK ||
+	    erx_msgtag_raw_words_get(reply.raw) != 1)
+		return (173);
+	return (0);
+}
+
 static bool
 bytes_equal(const uint8_t *bytes, const char *text, size_t length)
 {
@@ -926,6 +1130,10 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (bell_run(argument, BELL_LABEL));
 	case MODE_MAKER:
 		return (mode_maker(argument, budget));
+	case MODE_GATE:
+		return (mode_gate(argument, budget));
+	case MODE_CALLER:
+		return (mode_caller(argument >> SLOT_SHIFT & HANDLE_MASK));
 	case MODE_RINGER:
 		return (mode_ringer(argument >> SLOT_SHIFT));
 	case MODE_RELEASE:

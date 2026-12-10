@@ -1732,14 +1732,26 @@ item(id: :lane_reader_chokepoint_in_pages_tools, title: "Lane reader chokepoint,
 
 item(id: :fiasco_backend_message_gates, title: "Fiasco backend, message gates", severity: :medium) {
   body(text: """
-    Fiasco backend, message gates ([design-fiasco.md](design-fiasco.md#message-gates),
-    the gate row of [The call table](design-fiasco.md#the-call-table)): `erx_ipc_call` and
-    `erx_ipc_reply_wait` answer `ERX_ENOTSUP` on both backends whatever they are handed
-    (`liberx/backend/core/refused.c`), against their row's message-gate bodies, which
-    [design-file-requests.md](design-file-requests.md#order-of-work) builds. No function-API case
-    calls either (`test/guest/function_api/covered_elsewhere.txt`); the row's cases land with
-    them: a call and its reply carrying words, a tag naming an item `ERX_EINVAL`, a call through a
-    fault gate `ERX_ENOTSUP`.
+    Fiasco backend, message gates ([design-fiasco.md](design-fiasco.md#message-gates), the
+    gate row of [The call table](design-fiasco.md#the-call-table)). The calls, the pass
+    refusals and the closed window are built and covered by native_space's `gate_calls` and
+    `gate_refusals` cases. Still open:
+    the system-call fuzz campaign's seed of its own: the fuzz task is the root's, and the
+    root's band refuses a gate's pass, so the seed needs the fuzz task made by a task of an app
+    band that serves a message gate it passes in at an entry slot of the fuzz task;
+    the empty round trip as a `native_bench` row under HVF with 1 CPU (the design estimates
+    0.4 us; a throwaway timing of 10,000 empty `erx_ipc_call`s from native_space's caller child
+    gave a mean of 331 ns on an Apple M3 Max under HVF, QEMU 11.1.3, the tree's native build, no baseline row), which needs the same
+    pattern of a task that passes the gate into a child it times from;
+    `erx_irq_trigger` and `erx_irq_ack` through a message gate's handle find the gate at the
+    entry's slot, so the bound thread receives a one-word message and the caller is told
+    `ERX_OK` (a call through an IRQ's handle is `ERX_ETYPE`, since the IRQ answers with a
+    label; a trigger is a send and has no answer); a holder can send to its gate raw anyway,
+    so this gains no authority, and placing gates and IRQ objects in separate slot windows
+    would refuse both by construction, at the cost of halving a task's window;
+    a message gate whose thread is deleted stays bound in Fiasco (the IPC gate keeps its
+    reference to the dead thread, `kern/ipc_gate.cpp`) and its record keeps the thread, so a
+    caller's answer is Fiasco's for a dead partner, unchecked by any case.
     """).
   see(target: "docs/design-fiasco.md#message-gates").
   see(target: "docs/design-fiasco.md#the-call-table").

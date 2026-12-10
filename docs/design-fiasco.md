@@ -3899,8 +3899,14 @@ patch to Fiasco and no request to the root on a call's path.
   `l4_factory_create_gate` on the bound thread, as it makes a task's request gate
   ([The root service](#the-root-service)). Its one placement function for gates, the only code that places a gate's
   capability in a holder, maps it into `to` at the new entry's slot, with the send right, when the entry's rights hold
-  `CALL`. The slot is the one the entry's index names, an IRQ entry's slot ([Handles](#handles)), since an entry names one
-  object. A later bind of the gate runs `l4_rcv_ep_bind_thread` on the Fiasco gate.
+  `CALL`. The send right is Fiasco's read right alone, the one that makes a capability present: without the special
+  right a holder can neither bind the gate nor pass a strong capability through it (`kern/ipc_gate.cpp`,
+  `abi/l4_fpage.cpp`). The map drops the gate's object-specific right, so the holder's capability is Fiasco's plain IPC gate
+  (`Ipc_gate_ctl::downgrade`, `kern/ipc_gate.cpp`; `kern/map_util.cpp`'s attributes), which carries every message to the
+  bound thread and never reaches the kernel-object protocol's bind, information or reference-count operations. The slot is the one the entry's index names, an IRQ entry's slot
+  ([Handles](#handles)), since an entry names one object. A later bind of the gate runs `l4_rcv_ep_bind_thread` on the
+  Fiasco gate; an unbind of a message gate is `ERX_ENOTSUP`, since a Fiasco IPC gate has no unbind and a message gate
+  always has a receiver.
 * **The label.** The Fiasco label is the binder's label shifted left by two, clear of the two bits in which Fiasco
   reports the rights of the sender's capability, with a mark that no entry of the task's label page carries
   ([Interrupts and readiness](#interrupts-and-readiness)). So a wait tells a gate's caller from the delivery of an object
@@ -3909,7 +3915,8 @@ patch to Fiasco and no request to the root on a call's path.
 * **The call.** `erx_ipc_call(gate, tag, send_by, reply_by)` is `l4_ipc_call` on the capability at the entry's slot. The
   stub copies the tag's words from the caller's public UTCB into the native message registers and the reply's back; a
   tag that names an item, or more words than the registers hold, is `ERX_EINVAL`. A handle whose entry was closed finds its
-  slot empty, which the stub maps to `ERX_ESTALE`, as a ring through a closed IRQ handle does (FD1).
+  slot empty, which the stub maps to `ERX_ESTALE`, as a ring through a closed IRQ handle does (FD1); an IRQ object's
+  handle names the same slot, and the object answers a call with a label, which the stub maps to `ERX_ETYPE`.
 * **The wait and the reply.** A thread that a message gate or an IRQ object is bound to waits locally: `erx_ipc_wait` and
   `erx_ipc_reply_wait` are forms of `erx_fiasco_wait`, `liberx`'s one receive, which closes the receive window before
   every wait (`liberx/backend/fiasco/receive.h`; the `fiasco-service-receive` chokepoint). So Fiasco maps no typed item
@@ -3920,14 +3927,17 @@ patch to Fiasco and no request to the root on a call's path.
 * **What a holder can do.** A program can invoke the capability with Fiasco's own calls, past the stub: a send that
   awaits no reply, a call with typed items or with any count of words, from any of its threads. The receiver's closed
   window, its check of the count of words before it reads one, the zero send timeout and the label the root set are what
-  a file thread rests on, never the stub ([design-file-requests.md](design-file-requests.md#security)). What status
-  Fiasco gives a sender whose items meet a closed window is unverified here, and the gate's first probe records it.
+  a file thread rests on, never the stub ([design-file-requests.md](design-file-requests.md#security)). Fiasco ends a
+  call whose item meets the closed window with the send phase's overflow, `L4_error::Overflow` (8, `abi/l4_error.cpp`),
+  and the receiver takes nothing of it, which native_space's `gate_calls` case records.
 * **Levels.** A call makes the bound thread run at its own task's level. A session runs in the interactive or the app
   band, whose ceiling is the base ([Urgency](#urgency), "What reaches the urgent level"), so a program gains no CPU above
   the base by calling. In a task of the root or driver band, where a thread can be above the base, the pass of a gate is
   `ERX_ENOTSUP`.
 * **Threads.** A thread's one receive takes its message gates' calls, its bound objects' deliveries and its fault gates'
-  notices alike, and the label says which ([Fault gates](#fault-gates)), so a thread may serve any mix of them.
+  notices alike, and the label says which ([Fault gates](#fault-gates)), so a thread may serve any mix of them, and its
+  binder gives each a label of its own: a message of no words is otherwise a delivery, and one of a record's words a
+  record.
 * **Ends.** A close of the holder's entry, and the gate's destroy, unmap the capability from the holder's slot before
   the call answers, as for an IRQ object, so a later call finds the slot empty. A program's task ends with its threads
   deleted, so no caller of an image's gate outlives the image's exit record. A record the file thread received before the

@@ -491,9 +491,12 @@ object_pass_item(const erx_fiasco_caller_t *caller, uint32_t to, erx_msg_item_t 
 		type = admitted.type;
 		status = object_pass_type(type);
 	}
+	if (status == ERX_OK && type == ERX_K_GATE)
+		status = erx_fiasco_gate_passes(from, admitted.index);
 	/* The type is checked before anything is added, and the copy is of the entry admitted. */
 	if (status == ERX_OK)
-		status = erx_backend_handle_copy(&object_records, &admitted, object_handles_of(to), mask & ~ERX_HR_DESTROY,
+		status = erx_backend_handle_copy(&object_records, &admitted, object_handles_of(to),
+		    type == ERX_K_GATE ? mask & ERX_HR_CALL : mask & ~ERX_HR_DESTROY,
 		    &value, &rights);
 	if (status == ERX_OK)
 		status = object_entry_place(to, admitted.index, value, rights);
@@ -514,9 +517,11 @@ object_pass_item(const erx_fiasco_caller_t *caller, uint32_t to, erx_msg_item_t 
 
 /*
  * Whether a handle of this type passes: a memory object, an IRQ object, which its
- * holder triggers and acks, and a budget and a group, for the domain library's install.
+ * holder triggers and acks, a budget and a group, for the domain library's install, and a
+ * gate, at CALL alone, which is a message gate from then on (docs/design-fiasco.md,
+ * "Message gates").
  * A task that holds a budget's last handle ends it after its own end, by the drain. A
- * space's, a gate's or a thread's handle never passes, so that handles flow down from an
+ * space's or a thread's handle never passes, so that handles flow down from an
  * object's creator, and a thread entry names a thread only for the creator of its space.
  * The types that pass are an allow-list, so a new one is refused until it is placed here.
  */
@@ -528,6 +533,7 @@ object_pass_type(erx_ktype_t type)
 	case ERX_K_BUDGET:
 	case ERX_K_GROUP:
 	case ERX_K_IRQ:
+	case ERX_K_GATE:
 		return (ERX_OK);
 	default:
 		return (ERX_ENOTSUP);
@@ -577,8 +583,8 @@ object_make(uint32_t task, erx_ktype_t type, uint64_t charged, uint32_t rights, 
 
 
 /*
- * Every entry a call adds ends here: an IRQ entry in irq.c's one placement, and no other
- * type has a capability in its holder. A placement that fails takes the new entry back,
+ * Every entry a call adds ends here: an IRQ entry in irq.c's one placement, a gate's in
+ * fault_gate.c's, and no other type has a capability in its holder. A placement that fails takes the new entry back,
  * which leaves its record's holders as they were.
  */
 static int
@@ -588,9 +594,16 @@ object_entry_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t righ
 	bool freed;
 	int status;
 
-	if (erx_backend_object_at(&object_records, index)->type != ERX_K_IRQ)
+	switch (erx_backend_object_at(&object_records, index)->type) {
+	case ERX_K_IRQ:
+		status = erx_fiasco_irq_place(task, index, handle, rights);
+		break;
+	case ERX_K_GATE:
+		status = erx_fiasco_gate_place(task, index, handle, rights);
+		break;
+	default:
 		return (ERX_OK);
-	status = erx_fiasco_irq_place(task, index, handle, rights);
+	}
 	if (status != ERX_OK)
 		(void)object_entry_close(task, handle, &freed, &closed);
 	return (status);
@@ -642,11 +655,16 @@ object_close(uint32_t task, const erx_backend_admitted_t *argument)
 	return (status);
 }
 
-/* The IRQ slot of task's entry numbered entry emptied, when record, the live one it named or UINT32_MAX, is an IRQ object. */
+/*
+ * The slot of task's entry numbered entry emptied, when record, the live one it named or
+ * UINT32_MAX, is an IRQ object or a gate, the two types a holder's slot holds.
+ */
 static void
 object_entry_unplace(uint32_t task, uint32_t entry, uint32_t record)
 {
-	if (record != UINT32_MAX && erx_backend_object_at(&object_records, record)->type == ERX_K_IRQ)
+	const erx_ktype_t type = record != UINT32_MAX ? erx_backend_object_at(&object_records, record)->type : 0;
+
+	if (type == ERX_K_IRQ || type == ERX_K_GATE)
 		erx_fiasco_irq_unplace(task, entry);
 }
 

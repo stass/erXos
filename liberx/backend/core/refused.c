@@ -52,16 +52,6 @@ erx_irq_route(uint64_t irq, uint64_t cpu)
 }
 
 int
-erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by)
-{
-	(void)gate;
-	(void)tag;
-	(void)send_by;
-	(void)reply_by;
-	return (ERX_ENOTSUP);
-}
-
-int
 erx_ipc_send(uint64_t gate, uint64_t tag, uint64_t send_by)
 {
 	(void)gate;
@@ -74,14 +64,6 @@ int
 erx_ipc_reply(uint64_t tag)
 {
 	(void)tag;
-	return (ERX_ENOTSUP);
-}
-
-int
-erx_ipc_reply_wait(uint64_t tag, uint64_t wait_by)
-{
-	(void)tag;
-	(void)wait_by;
 	return (ERX_ENOTSUP);
 }
 

@@ -93,11 +93,12 @@ int	erx_thread_read(uint64_t thread) ERX_WARN_UNUSED_RESULT;
 int	erx_thread_write(uint64_t thread) ERX_WARN_UNUSED_RESULT;
 int	erx_thread_set_urgency(uint64_t thread, uint64_t urgency) ERX_WARN_UNUSED_RESULT;
 int	erx_irq_route(uint64_t irq, uint64_t cpu) ERX_WARN_UNUSED_RESULT;
-/* No gate carries a message (docs/design-fiasco.md, "IPC gates and where transfer fits"). */
-int	erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by) ERX_WARN_UNUSED_RESULT;
+/*
+ * A gate carries no message but a message gate's words, a call and its reply
+ * (docs/design-fiasco.md, "Message gates"), so a send and a reply alone are refused.
+ */
 int	erx_ipc_send(uint64_t gate, uint64_t tag, uint64_t send_by) ERX_WARN_UNUSED_RESULT;
 int	erx_ipc_reply(uint64_t tag) ERX_WARN_UNUSED_RESULT;
-int	erx_ipc_reply_wait(uint64_t tag, uint64_t wait_by) ERX_WARN_UNUSED_RESULT;
 
 /* Waits. Correct within a space. A wake that finds no waiter counts none. */
 int	erx_umtx_wait(uint64_t addr, uint32_t expected, uint64_t deadline);
@@ -404,5 +405,14 @@ int	erx_cap_pass(uint64_t from, uint64_t to, uint32_t n) ERX_WARN_UNUSED_RESULT;
 int	erx_gate_create(uint64_t budget, uint64_t *gate) ERX_WARN_UNUSED_RESULT;
 int	erx_gate_bind(uint64_t gate, uint64_t thread, uint64_t label) ERX_WARN_UNUSED_RESULT;
 int	erx_ipc_wait(uint64_t wait_by, erx_msgtag_t *tag, uint64_t *label) ERX_WARN_UNUSED_RESULT;
+/*
+ * A message gate's call and its thread's reply (docs/design-fiasco.md, "Message gates"): the
+ * tag's words, and no item, from the public UTCB, the answer's into it. The call's reply tag
+ * is *reply; the reply wait answers the thread's one caller, ERX_ENOCALLER with no wait when
+ * there is none, then waits as erx_ipc_wait does. The hosted backend refuses both.
+ */
+int	erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
+	    ERX_WARN_UNUSED_RESULT;
+int	erx_ipc_reply_wait(uint64_t tag, uint64_t wait_by, erx_msgtag_t *got, uint64_t *label) ERX_WARN_UNUSED_RESULT;
 
 #endif /* ERX_BACKEND_API_H */

@@ -154,11 +154,14 @@ erx_backend_gate_wait(const erx_backend_gate_wait_effects_t *effects, void *cont
 	int status = ERX_OK;
 
 	for (;;) {
-		switch (effects->receive(context, deadline)) {
+		const erx_backend_gate_got_t got_now = effects->receive(context, deadline);
+
+		switch (got_now) {
 		case ERX_BACKEND_GATE_GOT_TIMEOUT:
 			return (ERX_ETIMEDOUT);
 		case ERX_BACKEND_GATE_GOT_DELIVERY:
-			*got = ERX_BACKEND_GATE_GOT_DELIVERY;
+		case ERX_BACKEND_GATE_GOT_MESSAGE:
+			*got = got_now;
 			return (ERX_OK);
 		case ERX_BACKEND_GATE_GOT_NOTICE:
 			if (effects->take(context, &status)) {
@@ -193,6 +196,8 @@ gate_unlink(erx_backend_gate_entry_t *entry)
 	entry->gate = NULL;
 }
 
+_Static_assert(ERX_FIASCO_GATE_LABEL_END << 2 == ERX_FIASCO_GATE_MARK && ERX_FIASCO_NOTICE_LABEL < ERX_FIASCO_GATE_MARK,
+    "a message gate's word is its label past the rights bits, under the mark, and no notice's");
 _Static_assert(ERX_FIASCO_NOTICE_LABEL >= ERX_BACKEND_PARK_OBJECTS_MAX && ERX_FIASCO_NOTICE_LABEL < ERX_BACKEND_GATE_WORD_STRIDE,
     "the notice's word is no bind's: no entry, and no generation");
 
@@ -218,6 +223,10 @@ erx_backend_gate_delivery(const _Atomic uint64_t *page, uint64_t word, uint64_t 
 
 	if (word == ERX_FIASCO_NOTICE_LABEL)
 		return (ERX_BACKEND_GATE_GOT_NOTICE);
+	if ((word & ERX_FIASCO_GATE_MARK) != 0) {
+		*label = (word & ~ERX_FIASCO_GATE_MARK) >> 2;
+		return (ERX_BACKEND_GATE_GOT_MESSAGE);
+	}
 	if (entry >= ERX_BACKEND_PARK_OBJECTS_MAX || generation == 0)
 		return (ERX_BACKEND_GATE_GOT_NOTHING);
 	stored = atomic_load_explicit(&page[entry], memory_order_acquire);

@@ -29,6 +29,8 @@
 #define MODE_SHRINK	18	/* passes its read-only time page handle on with WRITE added, to a copy and a child: ends with 0 */
 #define MODE_RIGHTS	19	/* each call refused for each right its handle lacks, and allowed with it: ends with the refusals it missed */
 #define MODE_CARVE	20	/* carves through a budget entry without CARVE and one without SPACES: ends with the checks it missed */
+#define MODE_GATE	21	/* makes a message gate, passes it into a child at CALL, serves its calls: ends with GATE_ENDED */
+#define MODE_CALLER	22	/* calls through the gate MODE_GATE passed it, raw calls too: ends with 0 */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
 /*
@@ -177,5 +179,21 @@ enum { RIGHTS_SLICE_READ, RIGHTS_SLICE_MAP, RIGHTS_PARENT_NO_CHILD, RIGHTS_PAREN
 #define RIGHTS_MISSED_SETUP	(INT64_C(1) << RIGHTS_HANDLES)
 #define RIGHTS_MISSED_CALLER_ROOT	(INT64_C(1) << (RIGHTS_HANDLES + 1))
 #define RIGHTS_LABEL	UINT64_C(10)
+
+/*
+ * The raw calls at a message gate (MODE_GATE, docs/design-file-requests.md, "Raw calls at
+ * the gate"): its argument is the slice handle at MAKER_SLICE_SHIFT; its child, MODE_CALLER,
+ * reports under GATE_CHILD_LABEL and calls under GATE_LABEL, two words GATE_WORD with an
+ * index, which the server answers with their sum, and any other count with no word. The
+ * server's status is GATE_ENDED with the low bits Fiasco's IPC error for the child's call
+ * that carried an item, which the child sends in its last call. GATE_WINDOW_ENTRY is the
+ * entry whose slot the server opens a receive window at before every wait, and finds empty
+ * after every call, since the wait closes the window first.
+ */
+#define GATE_LABEL	UINT64_C(0x0123456789abcde)
+#define GATE_CHILD_LABEL	UINT64_C(9)
+#define GATE_WORD	UINT64_C(0x6a7e000000000000)
+#define GATE_ENDED	INT64_C(0x10000)
+#define GATE_WINDOW_ENTRY	200u
 
 #endif /* ERX_NATIVE_SPACE_MODES_H */

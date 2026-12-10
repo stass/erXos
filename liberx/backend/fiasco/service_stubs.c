@@ -11,6 +11,7 @@
  */
 
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -713,12 +714,114 @@ erx_gate_bind(uint64_t gate, uint64_t thread, uint64_t label)
 }
 
 /*
- * erx_ipc_wait's effects (docs/design-fiasco.md, "Fault gates"): the thread's one receive,
- * whose Fiasco label tells a gate's notice from an object bound to the thread; the take,
- * which asks the service for the oldest record of the gates bound to it; and the clock.
+ * A message gate's words (docs/design-fiasco.md, "Message gates"): a tag of words alone, no
+ * more than the message registers hold, in *words; ERX_EINVAL for any other tag.
+ */
+static int
+stub_message_words(uint64_t tag, unsigned *words)
+{
+	const uint64_t count = erx_msgtag_raw_words_get(tag);
+	uint64_t only = 0;
+
+	_Static_assert(ERX_MSG_WORDS <= L4_UTCB_GENERIC_DATA_SIZE, "a message's words fit Fiasco's message registers");
+	if (count > ERX_MSG_WORDS || !erx_msgtag_raw_words_set(&only, count) || only != tag)
+		return (ERX_EINVAL);
+	*words = (unsigned)count;
+	return (ERX_OK);
+}
+
+/* The first words words of the caller's public UTCB into Fiasco's message registers. */
+static void
+stub_words_send(l4_utcb_t *utcb, unsigned words)
+{
+	const erx_utcb_t *const public = erx_utcb_self();
+	l4_msg_regs_t *const registers = l4_utcb_mr_u(utcb);
+
+	for (unsigned word = 0; word < words; word++) {
+		uint64_t value = 0;
+
+		(void)erx_utcb_mr_load(public, word, &value);
+		registers->mr[word] = value;
+	}
+}
+
+/* A received tag's words, at most a message's, from Fiasco's message registers into the public UTCB. */
+static unsigned
+stub_words_receive(l4_utcb_t *utcb, l4_msgtag_t tag)
+{
+	const unsigned words = l4_msgtag_words(tag) < ERX_MSG_WORDS ? l4_msgtag_words(tag) : ERX_MSG_WORDS;
+	erx_utcb_t *const public = erx_utcb_self();
+	const l4_msg_regs_t *const registers = l4_utcb_mr_u(utcb);
+
+	for (unsigned word = 0; word < words; word++)
+		(void)erx_utcb_mr_store(public, word, registers->mr[word]);
+	return (words);
+}
+
+/* One phase's Fiasco timeout for an absolute deadline: ERX_WAIT_FOREVER never ends it. */
+static l4_timeout_s
+stub_timeout(uint64_t deadline)
+{
+	if (deadline == ERX_WAIT_FOREVER)
+		return (L4_IPC_TIMEOUT_NEVER);
+	return (l4_timeout_from_us(erx_fiasco_time_wait_us(erx_fiasco_clock_ns(), deadline, L4_TIMEOUT_US_MAX)));
+}
+
+/*
+ * A call through a message gate (docs/design-fiasco.md, "Message gates"): l4_ipc_call on the
+ * capability at the slot of gate's entry, which a closed entry leaves empty. The caller's
+ * window is closed too, so its reply maps nothing whatever its tag says. A message gate's
+ * thread answers with label 0 (erx_ipc_reply_wait); an IRQ object at the same slot answers
+ * a call of protocol 0 with a negative label (Irq_sender::kinvoke, kern/irq.cpp), so a
+ * labelled answer is ERX_ETYPE: the handle names no message gate.
+ */
+int
+erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
+{
+	const l4_cap_idx_t slot = irq_slot(gate);
+	l4_utcb_t *const utcb = l4_utcb();
+	l4_msgtag_t answer;
+	unsigned words;
+
+	if (stub_message_words(tag, &words) != ERX_OK)
+		return (ERX_EINVAL);
+	if (!l4_is_valid_cap(slot))
+		return (ERX_ESTALE);
+	stub_words_send(utcb, words);
+	erx_fiasco_window_close(utcb);
+	answer = l4_ipc_call(slot, utcb, l4_msgtag(0, words, 0, 0), l4_timeout(stub_timeout(send_by), stub_timeout(reply_by)));
+	switch (l4_ipc_error(answer, utcb)) {
+	case 0:
+		break;
+	case L4_IPC_ENOT_EXISTENT:
+		return (ERX_ESTALE);
+	case L4_IPC_SETIMEOUT:
+	case L4_IPC_RETIMEOUT:
+		return (ERX_ETIMEDOUT);
+	default:
+		/* Cancelled or aborted: the gate's thread dropped the call. */
+		return (ERX_EDEAD);
+	}
+	if (l4_msgtag_label(answer) != 0)
+		return (ERX_ETYPE);
+	reply->raw = 0;
+	(void)erx_msgtag_raw_words_set(&reply->raw, stub_words_receive(utcb, answer));
+	return (ERX_OK);
+}
+
+/*
+ * erx_ipc_wait's and erx_ipc_reply_wait's effects (docs/design-fiasco.md, "Fault gates" and
+ * "Message gates"): the thread's one receive, whose Fiasco label tells a gate's notice, a
+ * message gate's call and an object bound to the thread apart; the take, which asks the
+ * service for the oldest record of the gates bound to it; and the clock. A reply wait's
+ * first receive also replies to the thread's one caller, with a zero send timeout.
  */
 typedef struct stub_wait {
-	uint64_t	*label;		/* the caller's: a record's space label, or a delivery's */
+	uint64_t	*label;		/* the caller's: a record's space label, a binder's, or a delivery's */
+	unsigned	 words;		/* a message gate call's, in the public UTCB */
+	bool		 replying;	/* the next receive replies first, with reply's words */
+	l4_msgtag_t	 reply;
+	bool		 no_caller;	/* the reply found no caller, and the wait did not go on */
 } stub_wait_t;
 
 /*
@@ -731,21 +834,34 @@ stub_wait_receive(void *context, uint64_t deadline)
 {
 	stub_wait_t *const wait = context;
 	l4_utcb_t *const utcb = l4_utcb();
-	l4_timeout_t timeout = L4_IPC_NEVER;
 	l4_umword_t label = 0;
+	erx_backend_gate_got_t got;
 	l4_msgtag_t tag;
 	l4_umword_t error;
 
-	if (deadline != ERX_WAIT_FOREVER)
-		timeout = l4_timeout(L4_IPC_TIMEOUT_NEVER,
-		    l4_timeout_from_us(erx_fiasco_time_wait_us(erx_fiasco_clock_ns(), deadline, L4_TIMEOUT_US_MAX)));
-	tag = erx_fiasco_wait(utcb, ERX_FIASCO_WAIT_ANY, L4_INVALID_CAP, l4_msgtag(0, 0, 0, 0), &label, timeout);
-	error = l4_ipc_error(tag, utcb);
+	if (wait->replying) {
+		wait->replying = false;
+		tag = erx_fiasco_wait(utcb, ERX_FIASCO_REPLY_AND_WAIT, L4_INVALID_CAP, wait->reply, &label,
+		    l4_timeout(L4_IPC_TIMEOUT_0, stub_timeout(deadline)));
+		error = l4_ipc_error(tag, utcb);
+		/* A send phase's error has the receive bit clear: as in Fiasco, the wait does not go on. */
+		if (error != 0 && (error & 1) == 0) {
+			wait->no_caller = true;
+			return (ERX_BACKEND_GATE_GOT_TIMEOUT);
+		}
+	} else {
+		tag = erx_fiasco_wait(utcb, ERX_FIASCO_WAIT_ANY, L4_INVALID_CAP, l4_msgtag(0, 0, 0, 0), &label,
+		    l4_timeout(L4_IPC_TIMEOUT_NEVER, stub_timeout(deadline)));
+		error = l4_ipc_error(tag, utcb);
+	}
 	if (error == L4_IPC_RETIMEOUT && erx_fiasco_clock_ns() >= deadline)
 		return (ERX_BACKEND_GATE_GOT_TIMEOUT);
 	if (error != 0)
 		return (ERX_BACKEND_GATE_GOT_NOTHING);
-	return (erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label));
+	got = erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label);
+	if (got == ERX_BACKEND_GATE_GOT_MESSAGE)
+		wait->words = stub_words_receive(utcb, tag);
+	return (got);
 }
 
 static bool
@@ -772,18 +888,46 @@ stub_wait_clock(void *context)
 static const erx_backend_gate_wait_effects_t stub_wait_effects = { .receive = stub_wait_receive,
     .take = stub_wait_take, .clock_ns = stub_wait_clock };
 
-/* A record is a message of an erx_fault_t's words, from the kernel; any other delivery, of none. */
+/*
+ * A record is a message of an erx_fault_t's words, from the kernel; a message gate's call, a
+ * message of its words and never an item; any other delivery, of none.
+ */
+static int
+stub_wait_run(stub_wait_t *wait, uint64_t wait_by, erx_msgtag_t *tag)
+{
+	erx_backend_gate_got_t got = ERX_BACKEND_GATE_GOT_NOTHING;
+	const int status = erx_backend_gate_wait(&stub_wait_effects, wait, wait_by, &got);
+
+	tag->raw = 0;
+	if (wait->no_caller)
+		return (ERX_ENOCALLER);
+	if (status == ERX_OK && got == ERX_BACKEND_GATE_GOT_NOTICE)
+		(void)erx_msgtag_raw_words_set(&tag->raw, sizeof(erx_fault_t) / sizeof(uint64_t));
+	if (status == ERX_OK && got == ERX_BACKEND_GATE_GOT_MESSAGE)
+		(void)erx_msgtag_raw_words_set(&tag->raw, wait->words);
+	return (status);
+}
+
 int
 erx_ipc_wait(uint64_t wait_by, erx_msgtag_t *tag, uint64_t *label)
 {
 	stub_wait_t wait = { .label = label };
-	erx_backend_gate_got_t got;
-	const int status = erx_backend_gate_wait(&stub_wait_effects, &wait, wait_by, &got);
 
-	tag->raw = 0;
-	if (status == ERX_OK && got == ERX_BACKEND_GATE_GOT_NOTICE)
-		(void)erx_msgtag_raw_words_set(&tag->raw, sizeof(erx_fault_t) / sizeof(uint64_t));
-	return (status);
+	return (stub_wait_run(&wait, wait_by, tag));
+}
+
+/* The reply's words from the public UTCB, to the thread's one caller, then the wait. */
+int
+erx_ipc_reply_wait(uint64_t tag, uint64_t wait_by, erx_msgtag_t *got, uint64_t *label)
+{
+	unsigned words;
+	stub_wait_t wait = { .label = label, .replying = true };
+
+	if (stub_message_words(tag, &words) != ERX_OK)
+		return (ERX_EINVAL);
+	stub_words_send(l4_utcb(), words);
+	wait.reply = l4_msgtag(0, words, 0, 0);
+	return (stub_wait_run(&wait, wait_by, got));
 }
 
 int

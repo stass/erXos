@@ -588,7 +588,7 @@ module Erx
                                                            'otp/erts/emulator/sys/erxos/**/*']),
           pattern: /\bl4_(?:ipc(?!_(?:call|send|reply|sleep|error)\b)|irq_(?!(?:trigger|unmask|detach)\b))\w*/,
           sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/receive.h',
-                                        permits: /\Al4_ipc_(?:wait|wait_ext|reply_and_wait_ext)\z/),
+                                        permits: /\Al4_ipc_(?:wait|wait_ext|reply_and_wait|reply_and_wait_ext)\z/),
                   Chokepoints::Site.new(glob: 'liberx/backend/fiasco/console_warn.c', permits: /\Al4_ipc\z/),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c')],
           seed: { 'liberx/backend/fiasco/service.c' => "void f(void) { l4_ipc_reply_and_wait_ext(0, 0, 0, 0, 0); }\n",

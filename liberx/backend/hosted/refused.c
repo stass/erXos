@@ -73,6 +73,20 @@ erx_ipc_wait(uint64_t wait_by, erx_msgtag_t *tag, uint64_t *label)
 	return (ERX_ENOTSUP);
 }
 
+int
+erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
+{
+	(void)gate, (void)tag, (void)send_by, (void)reply_by, (void)reply;
+	return (ERX_ENOTSUP);
+}
+
+int
+erx_ipc_reply_wait(uint64_t tag, uint64_t wait_by, erx_msgtag_t *got, uint64_t *label)
+{
+	(void)tag, (void)wait_by, (void)got, (void)label;
+	return (ERX_ENOTSUP);
+}
+
 /*
  * The erx_program driver's (sys/erxos/erx_program_drv.c): a hosted runtime runs no
  * programs, so its first step, the channel's memory, is refused by erx_mem_create above and

@@ -23,6 +23,7 @@
 #include "liberx/backend/core/grow_table.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/core/slot_pool.h"
+#include "liberx/backend/fiasco/band.h"
 #include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/fault_gate_impl.h"
@@ -52,7 +53,20 @@ typedef struct gate_space {
 	erx_backend_grow_table_t faults;	/* erx_backend_gate_entry_t, one per thread index used */
 } gate_space_t;
 
+/*
+ * A gate's message part (docs/design-fiasco.md, "Message gates"): its Fiasco IPC gate, which
+ * its first pass makes, bound to the gate's thread with its bind's label as the message word.
+ * A gate with one is a message gate: no space names it as its fault gate, and it stays bound.
+ */
+typedef struct gate_message {
+	bool		 made;		/* the IPC gate is made, at ipc's first slot */
+	erx_slot_pair_t	 ipc;
+	uint64_t	 label;		/* the last bind's, below ERX_FIASCO_GATE_LABEL_END */
+} gate_message_t;
+
 static gate_space_t	*gate_space(uint32_t);
+static gate_message_t	*gate_message(uint32_t);
+static int	gate_make(uint32_t);
 static uint64_t	gate_thread_id(uint32_t, uint32_t);
 static void	gate_trigger(const erx_backend_gate_t *);
 static uint64_t	gate_notice_cap(uint32_t);
@@ -64,6 +78,8 @@ static erx_backend_gates_t gates;
 static erx_backend_grow_table_t gate_spaces;
 /* Each gate's notice, by the gate's index: the pool pair whose first slot holds its IRQ object. */
 static erx_backend_grow_table_t gate_notices;
+/* Each gate's message part, by the gate's index. */
+static erx_backend_grow_table_t gate_messages;
 
 const char *
 erx_fiasco_gate_init(void)
@@ -71,6 +87,7 @@ erx_fiasco_gate_init(void)
 	erx_backend_gates_init(&gates, &erx_fiasco_vm_records);
 	erx_backend_grow_table_init(&gate_spaces, sizeof(gate_space_t), &erx_fiasco_vm_records);
 	erx_backend_grow_table_init(&gate_notices, sizeof(erx_slot_pair_t), &erx_fiasco_vm_records);
+	erx_backend_grow_table_init(&gate_messages, sizeof(gate_message_t), &erx_fiasco_vm_records);
 	if (erx_fiasco_gate_space_open(ERX_FIASCO_TASK_ROOT, GATE_NONE, 0) != ERX_OK)
 		return ("gates: the pool cannot hold the root's space");
 	return (NULL);
@@ -87,6 +104,8 @@ erx_fiasco_gate_named(const erx_fiasco_arg_gate_t *fault, uint32_t *gate)
 	}
 	if (*record >= GATE_GONE - 1)
 		return (ERX_ETYPE);
+	if (gate_message(*record)->made)
+		return (ERX_ENOTSUP);
 	*gate = *record + 1;
 	return (ERX_OK);
 }
@@ -208,6 +227,15 @@ erx_fiasco_gate_free(uint32_t index)
 	const uint64_t cap = gate_notice_cap(index);
 
 	erx_backend_gate_close(&gates, index);
+	if (gate_message(index)->made) {
+		gate_message_t *const message = gate_message(index);
+		const uint64_t ipc = erx_fiasco_task_pool_pair_cap(message->ipc);
+
+		/* Fiasco's delete of the IPC gate empties every holder's slot of it before the destroy answers. */
+		erx_fiasco_caps_delete(&ipc, 1);
+		erx_fiasco_task_pool_pair_free(&message->ipc);
+		message->made = false;
+	}
 	/* Fiasco's delete of the object detaches it and withdraws a notice still queued at its thread. */
 	erx_fiasco_caps_delete(&cap, 1);
 	erx_fiasco_task_pool_pair_free(notice);
@@ -232,30 +260,100 @@ erx_fiasco_gate_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_
  */
 int
 erx_fiasco_gate_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gate_t *gate,
-    const erx_fiasco_arg_thread_t *thread)
+    const erx_fiasco_arg_thread_t *thread, uint64_t label)
 {
 	erx_backend_gate_t *const bound = erx_backend_gate_at(&gates, *erx_fiasco_arg_gate_record(gate));
+	gate_message_t *const message = gate_message(bound->index);
 	const l4_cap_idx_t notice = (l4_cap_idx_t)gate_notice_cap(bound->index);
 	uint64_t id = ERX_BACKEND_GATE_NO_THREAD;
 	uint32_t index;
 
+	if (label >= ERX_FIASCO_GATE_LABEL_END)
+		return (ERX_EINVAL);
 	if (erx_fiasco_arg_absent(thread)) {
+		/* A message gate always has a receiver. */
+		if (message->made)
+			return (ERX_ENOTSUP);
 		(void)l4_irq_detach(notice);
 	} else {
 		const int status = erx_fiasco_arg_thread_own(caller, thread, &index);
 
 		if (status != ERX_OK)
 			return (status);
+		if (message->made && l4_error(l4_rcv_ep_bind_thread((l4_cap_idx_t)erx_fiasco_task_pool_pair_cap(message->ipc),
+		    (l4_cap_idx_t)erx_fiasco_task_thread_cap(caller->task, index), ERX_BACKEND_GATE_MESSAGE_WORD(label))) < 0)
+			return (ERX_EINVAL);
 		if (l4_error(l4_rcv_ep_bind_thread(notice, (l4_cap_idx_t)erx_fiasco_task_thread_cap(caller->task, index),
 		    ERX_FIASCO_NOTICE_LABEL)) < 0)
 			return (ERX_EINVAL);
 		id = gate_thread_id(caller->task, index);
 	}
+	message->label = label;
 	gate_trigger(erx_backend_gate_bind(bound, id));
 	return (ERX_OK);
 }
 
-/* The record's words go to the caller's public UTCB through the window, whose reply orders them. */
+/*
+ * Whether task may pass gate index into a space it created (docs/design-fiasco.md, "Message
+ * gates"): a gate passes only bound, so a message gate always has a receiver; never once a
+ * space names it as its fault gate; and never from a task of a band whose threads can run
+ * above the base, so no caller gains a level by calling.
+ */
+int
+erx_fiasco_gate_passes(uint32_t task, uint32_t index)
+{
+	const erx_fiasco_band_levels_t levels = erx_fiasco_band_levels(erx_fiasco_task(task)->bands.band);
+	const uint32_t spaces = erx_backend_grow_table_capacity(&gate_spaces);
+
+	if (erx_backend_gate_at(&gates, index)->thread == ERX_BACKEND_GATE_NO_THREAD || levels.ceiling != levels.base)
+		return (ERX_ENOTSUP);
+	for (uint32_t space = 0; space < spaces; space++)
+		if (gate_space(space)->fault_gate == index + 1)
+			return (ERX_ENOTSUP);
+	return (gate_make(index));
+}
+
+/*
+ * The IPC gate of gate index, made at its first pass, which only erx_fiasco_gate_passes
+ * reaches once the gate is bound, on the bound thread with the last bind's label. A gate
+ * with an IPC gate is a message gate from then on.
+ */
+static int
+gate_make(uint32_t index)
+{
+	gate_message_t *const message = gate_message(index);
+	const uint64_t thread = erx_backend_gate_at(&gates, index)->thread - 1;
+
+	if (!message->made) {
+		if (!erx_fiasco_task_pool_pair_take(&message->ipc))
+			return (ERX_ENOMEM);
+		if (erx_fiasco_charge_gate(erx_fiasco_task_pool_pair_cap(message->ipc),
+		    erx_fiasco_task_thread_cap((uint32_t)(thread / ERX_FIASCO_TASK_THREADS),
+		    (uint32_t)(thread % ERX_FIASCO_TASK_THREADS)), ERX_BACKEND_GATE_MESSAGE_WORD(message->label)) != ERX_OK) {
+			erx_fiasco_task_pool_pair_free(&message->ipc);
+			return (ERX_ENOMEM);
+		}
+		message->made = true;
+	}
+	return (ERX_OK);
+}
+
+/*
+ * The one placement of a gate's capability in a holder: its IPC gate, at the slot of the
+ * holder's entry when the entry's rights hold CALL. Only a pass makes the IPC gate
+ * (gate_make), so the creator's own entries of a gate never passed hold nothing.
+ */
+int
+erx_fiasco_gate_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t rights)
+{
+	gate_message_t *const message = gate_message(index);
+
+	if ((rights & ERX_HR_CALL) == 0 || !message->made)
+		return (ERX_OK);
+	return (erx_fiasco_charge_place_gate(task, erx_fiasco_task_pool_pair_cap(message->ipc),
+	    ERX_BACKEND_HANDLE_NUMBER(handle) - 1));
+}
+
 int
 erx_fiasco_gate_take_body(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
 {
@@ -282,6 +380,12 @@ static gate_space_t *
 gate_space(uint32_t task)
 {
 	return (erx_backend_grow_table_at(&gate_spaces, task));
+}
+
+static gate_message_t *
+gate_message(uint32_t index)
+{
+	return (erx_backend_grow_table_at(&gate_messages, index));
 }
 
 /* A thread's id in the core: never ERX_BACKEND_GATE_NO_THREAD, and below 2^32 for every task the table can hold. */
@@ -324,8 +428,10 @@ gate_fill(uint32_t index, const void *request)
 	erx_slot_pair_t *notice;
 
 	(void)request;
-	if (erx_backend_grow_table_room(&gate_notices, index + 1) != ERX_OK)
+	if (erx_backend_grow_table_room(&gate_notices, index + 1) != ERX_OK ||
+	    erx_backend_grow_table_room(&gate_messages, index + 1) != ERX_OK)
 		return (ERX_ENOMEM);
+	*gate_message(index) = (gate_message_t){ .made = false };
 	notice = erx_backend_grow_table_at(&gate_notices, index);
 	if (!erx_fiasco_task_pool_pair_take(notice))
 		return (ERX_ENOMEM);

@@ -48,4 +48,13 @@ bool	erx_fiasco_gate_fault(uint32_t task, const erx_fault_t *fault);
 /* The gate record's end: its queue is dropped and every space naming it is left with none. */
 void	erx_fiasco_gate_free(uint32_t index);
 
+/*
+ * A gate's pass (docs/design-fiasco.md, "Message gates"), checked before the new entry is
+ * added: ERX_ENOTSUP for a gate no thread is bound to, one a space names as its fault gate,
+ * or a pass from a task whose band can run above the base.
+ */
+int	erx_fiasco_gate_passes(uint32_t task, uint32_t index) ERX_WARN_UNUSED_RESULT;
+/* The one placement of gate index's capability, at the slot of task's entry handle, when rights hold CALL. */
+int	erx_fiasco_gate_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t rights) ERX_WARN_UNUSED_RESULT;
+
 #endif /* ERX_FIASCO_FAULT_GATE_IMPL_H */

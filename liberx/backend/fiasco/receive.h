@@ -42,11 +42,12 @@ typedef enum {
 	ERX_FIASCO_WAIT_ANY,		/* the next message to this thread */
 	ERX_FIASCO_WAIT_SLOT,		/* the next message, its sender's reply kept in slot */
 	ERX_FIASCO_REPLY_AND_WAIT_SLOT,	/* answer tag from slot, then as ERX_FIASCO_WAIT_SLOT */
+	ERX_FIASCO_REPLY_AND_WAIT,	/* answer tag to the thread's one caller, then as ERX_FIASCO_WAIT_ANY */
 } erx_fiasco_wait_form_t;
 
 /*
  * Closes the window, then waits in form `form` until `timeout`. slot names the explicit
- * reply slot of the two slot forms, and tag the answer of the reply form; the forms that do
+ * reply slot of the two slot forms, and tag the answer of the two reply forms; the forms that do
  * not use them ignore them. Returns the tag and sets *label to the sender's label.
  */
 static inline l4_msgtag_t
@@ -59,6 +60,8 @@ erx_fiasco_wait(l4_utcb_t *utcb, erx_fiasco_wait_form_t form, l4_cap_idx_t slot,
 		return (l4_ipc_wait_ext(slot, utcb, label, timeout));
 	case ERX_FIASCO_REPLY_AND_WAIT_SLOT:
 		return (l4_ipc_reply_and_wait_ext(slot, utcb, tag, label, timeout));
+	case ERX_FIASCO_REPLY_AND_WAIT:
+		return (l4_ipc_reply_and_wait(utcb, tag, label, timeout));
 	case ERX_FIASCO_WAIT_ANY:
 		break;
 	}

@@ -134,6 +134,12 @@ erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry)
 }
 
 int
+erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t entry)
+{
+	return (place(task, cap, L4_CAP_FPAGE_RO, erx_fiasco_irq_slot_cap(entry)));
+}
+
+int
 erx_fiasco_charge_task(uint64_t cap, l4_fpage_t area)
 {
 	return (charged(l4_factory_create_task(L4_BASE_FACTORY_CAP, (l4_cap_idx_t)cap, &area), CREATE_REFUSED, "task create"));
