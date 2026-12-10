@@ -2324,19 +2324,17 @@ item(id: :serving_core_fill_past_share_not_taken, title: "serving core, a fill p
 
 item(id: :serving_core_same_runtime_write_extra_copy, title: "file core, a write handed to an owner of the same runtime is copied once more", severity: :low) {
   body(text: """
-    **file core, a write handed to an owner of the same runtime is copied once more.** A
-    program's write that goes to an owner of its own runtime is copied from its data slot
+    **file core, a write handed to an owner of the same runtime is copied once more.** The
+    core copies a program's write that goes to an owner of its own runtime from its data slot
     into its slot's room at the step and from the room into the input task's message at
-    `erx_file_next`, one copy more than reading the slot at the take would make; the room is
-    what lets an image's area go at its end with nothing still pointing into it
-    ([design-file-requests.md](design-file-requests.md), "A record's room is its slot's").
-    A server's lane records add none, since the room takes the place of their private copy.
-    Measure on QEMU `virt` (HVF) the throughput of 64 KiB sequential writes from a program to
-    a file served by an owner of its own session's runtime, beside the same writes to `/tmp`,
-    which the step answers from the slot with no room copy, and count the bytes copied per
-    write in the session core's host test. Fix if the copy shows: build the message from the
-    data slot while the image lives, and copy into the room only at the image's end for a
-    record still queued.
+    `erx_file_next`, and a lane's record from its payload slot into its position's room at the
+    take. The design keeps only a record's checked copies in its room and has `erx_file_next`
+    copy the unchecked bytes once, from the caller's slot into the message, with the caller's
+    end queued behind its records so its area outlives them
+    ([design-file-requests.md](design-file-requests.md), "A record keeps what was checked; its
+    bytes stay in its slot"). Building it removes the copy and 64 KiB from every room; count
+    the bytes copied per write in the session core's host test, which should fall from two
+    copies to one.
     """).
   see(target: "docs/design-file-requests.md#the-serving-core").
 }

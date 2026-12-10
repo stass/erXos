@@ -604,10 +604,16 @@ filled from empty, so a close never overtakes a record handed on
 before it, nor a cancel its record. Whether to wake the port is part
 of what every call of the core returns, worked out from the queue
 itself, so no step can queue and forget to wake it. A queued record
-keeps its checked fields and its bytes in its request slot's own room
-in the core, which only that slot's next record overwrites, and a
-cancel takes one of the slot's two small cells rather than room of its
-own. The core makes itself only the opens, for reading or with
+keeps only its checked fields, in its request slot's own small room in
+the core, which only that slot's next record overwrites; the bytes
+nothing checks, a write's, stay in the caller's slot, and the port
+copies them once, straight into the message it hands on. A cancel
+takes one of the slot's two small cells rather than room of its own.
+When a program or a client domain ends, the core queues a cancel
+behind each of its records still in flight, which an owner acts on
+only for a record it holds waiting, and then the caller's end itself,
+and only when the port takes that end is the caller's memory let go,
+so every record it queued has been taken first. The core makes itself only the opens, for reading or with
 no access, that the owner would have made with no effect but that
 hold, and ends their closes itself. Every other open, a writer's, a
 create's or a raw disk's among them, is the owner's, with its own
