@@ -121,7 +121,7 @@ live_image(erx_file_core_t *c, uint64_t label)
 bool
 erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint64_t *label)
 {
-	if (area->nslots < 1 || area->nslots > ERX_PROG_DATA_SLOTS_MAX)
+	if (area->nslots < 1 || area->nslots > ERX_PROG_DATA_SLOTS_MAX || (uintptr_t)area->slots % 8 != 0)
 		return (false);
 	for (uint32_t i = 0; i < c->images; i++) {
 		image_t *im = &c->image[i];
@@ -352,7 +352,7 @@ erx_file_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t 
 	size_t bound = slot_len < ERX_PROG_DATA_SLOT_BYTES ? slot_len : ERX_PROG_DATA_SLOT_BYTES;
 
 	*ring = 0;
-	if (f == NULL) {
+	if (f == NULL || (uintptr_t)slot % 8 != 0) {
 		c->dropped++;
 		return (false);
 	}

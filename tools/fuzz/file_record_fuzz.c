@@ -7,7 +7,8 @@
  * The file record's C decoder (liberx/erx_file_record.c) over hostile bytes:
  * the input's first byte picks the form, its low bit the caller's or the
  * owner's; the rest is a head, its operation's size, and a slot that ends
- * where the input ends, so a read past the head, its sizes or the slot is a
+ * at the word that holds the input's end, as the decoder reads a slot in
+ * whole words, so a read past the head, its sizes or the slot is a
  * sanitizer report. A record it takes is written back and must be exactly
  * the bytes it took, and the bytes after its tail are decoded as a reply to
  * it, whose sizes must lie within what it was handed.
@@ -21,6 +22,9 @@
 
 #include <erx/file_record.h>
 
+/* A slot buffer for n bytes: at least one byte, rounded up to whole words, as the decoder reads a slot. */
+#define	WORDS(n)	((size_t)(n) == 0 ? 8 : ((size_t)(n) + 7) & ~(size_t)7)
+
 int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 
 static erx_file_record_t record;
@@ -33,7 +37,7 @@ static uint8_t back_tail[1 << 17];
 /*
  * The bytes after a decoded record's tail as a reply to it: a head of the
  * size its status gives, in a buffer that ends where the head ends, and the
- * rest its slot, so a read past either is a sanitizer report.
+ * rest its slot, which ends at its last word, so a read past either is a sanitizer report.
  */
 static void
 reply_to(const uint8_t *b, size_t len)
@@ -47,7 +51,7 @@ reply_to(const uint8_t *b, size_t len)
 	if (head_len > len)
 		return;
 	head = malloc(head_len);
-	slot = malloc(len - head_len + 1);
+	slot = malloc(WORDS(len - head_len));
 	if (head == NULL || slot == NULL)
 		abort();
 	memcpy(head, b, head_len);
@@ -79,7 +83,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		return (0);
 	slot_len = size - head_len;
 	head = malloc(head_len);
-	slot = malloc(slot_len + 1);
+	slot = malloc(WORDS(slot_len));
 	if (head == NULL || slot == NULL)
 		abort();
 	memcpy(head, data, head_len);

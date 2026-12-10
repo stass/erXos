@@ -9,8 +9,8 @@
  * 64 bytes on a wait entry, and the input is a hostile server's position
  * for it, its head's bytes, then its word, then the bytes of its slot.  The
  * client must take a reply only for its record's generation, as the
- * decoder holds it to the read, and never copy past the slot or its own
- * buffers.
+ * decoder holds it to the read, copy the reply's tail out of the slot as
+ * its step would, and never copy past the slot or its own buffers.
  */
 
 #include <stdbool.h>
@@ -42,6 +42,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	erx_file_read_head_t h;
 	erx_file_lane_client_t *c;
 	uint64_t word = 0;
+	const void *slot = NULL;
 	size_t n;
 
 	if (erx_file_lane_client_size() > sizeof(mem))
@@ -70,9 +71,9 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	memcpy(server_slots + (size_t)AT * SLOT, data, size < SLOT ? size : SLOT);
 	atomic_store_explicit(&server_cells[AT].sequence, word, memory_order_relaxed);
 
-	if (erx_file_lane_reply(c, AT, &record, bytes, copy, &reply) == ERX_FILE_LANE_REPLIED) {
+	if (erx_file_lane_reply(c, AT, &record, &slot, copy, &reply) == ERX_FILE_LANE_REPLIED) {
 		if (word != 2 || reply.status == ERX_FILE_STATUS_HELD || reply.size > ERX_FILE_REPLY_HEAD_MAX || reply.tail.len > 64 ||
-		    !erx_file_lane_free(c, AT))
+		    !erx_file_lane_free(c, AT) || !erx_file_tail_write(&reply.tail, slot, bytes, SLOT))
 			abort();
 	}
 	return (0);

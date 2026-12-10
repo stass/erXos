@@ -16,7 +16,10 @@
  * field a reader interprets, a text with a rule over its bytes or a list,
  * into the record's buffer and checks the copy (the tail pass). A field no
  * reader interprets, a write's bytes or an attribute's value, it does not
- * read at all. Every head byte that holds no value in the record's form,
+ * read at all: erx_file_tail_write copies it once from the slot to where it
+ * goes. Every read of a slot, the tail pass's and erx_file_tail_write's, is
+ * slot_copy's, through erx_shm_copy, so a party that rewrites the slot
+ * meanwhile changes only what is copied. Every head byte that holds no value in the record's form,
  * padding, the room a smaller case leaves and a member of the other form, must
  * be zero, so a record has one encoding.
  *
@@ -40,6 +43,7 @@
 #include <string.h>
 
 #include <erx/file_record.h>
+#include <erx/shm.h>
 #include <erx/utf8.h>
 
 #include "erx_file_record_passes.h"
@@ -258,9 +262,22 @@ list_valid(const erx_file_node_t *n, const uint8_t *b, uint32_t len, uint32_t *c
 	return (true);
 }
 
+/*
+ * The one read of a slot: len bytes at offset at, which a span of a tail held
+ * to the slot names, into dst. A slot is 8-byte aligned and is read in whole
+ * aligned words, as erx_shm_copy reads, so its words up to the one holding
+ * the tail's last byte must be readable. The area is taken as 2^32 bytes,
+ * past any tail's 32-bit length, so an offset is never wrapped.
+ */
+static void
+slot_copy(void *dst, const void *slot, uint32_t at, uint32_t len)
+{
+	erx_shm_copy((const _Atomic uint64_t *)slot, UINT64_C(1) << 32, at, dst, len);
+}
+
 /* Copies each field the copied rule marks from the slot once and checks the copy. */
 static bool
-tail_pass(erx_file_tail_t *t, const uint8_t *slot)
+tail_pass(erx_file_tail_t *t, const void *slot)
 {
 	for (uint16_t i = 0; i < t->nspans; i++) {
 		erx_file_span_t *s = &t->span[i];
@@ -270,7 +287,7 @@ tail_pass(erx_file_tail_t *t, const uint8_t *slot)
 			continue;
 		if (s->len > ERX_FILE_COPY_MAX - t->copied)
 			return (false);
-		memcpy(copy, slot + s->at, s->len);
+		slot_copy(copy, slot, s->at, s->len);
 		s->copy = t->copied;
 		t->copied += s->len;
 		if (s->node->kind == ERX_FILE_NODE_LIST ? !list_valid(s->node, copy, s->len, &s->count) :
@@ -294,9 +311,9 @@ uncovered_zero(const walk_t *w, size_t size)
  * The head pass of erx_file_record_decode: decodes a record of form from
  * its head, head_len bytes, into r, whose tail's len is then the bytes the
  * head's sizes cover and whose copies go to copy. A reader that copies the
- * slot out of shared memory itself, the record lane's, copies those bytes
- * and passes the copy to erx_file_record_tail_decode. False refuses it
- * (EINVAL), with r's contents meaningless.
+ * head out of shared memory itself, the record lane's, then passes the slot
+ * in place to erx_file_record_tail_decode. False refuses it (EINVAL), with
+ * r's contents meaningless.
  */
 bool
 erx_file_record_head_decode(erx_file_form_t form, const void *head, size_t head_len, uint8_t *copy,
@@ -332,8 +349,10 @@ erx_file_record_tail_decode(erx_file_record_t *r, const void *slot, size_t slot_
 /*
  * Decodes a record of form from its head, head_len bytes, and the slot of
  * slot_len bytes its tail lies in, copying the fields it interprets into copy,
- * ERX_FILE_COPY_MAX bytes, which r's tail then points at. True when r holds
- * it; false refuses it (EINVAL), with r's contents meaningless.
+ * ERX_FILE_COPY_MAX bytes, which r's tail then points at. The slot is 8-byte
+ * aligned and readable in whole words (slot_copy), and another party may
+ * write it meanwhile. True when r holds it; false refuses it (EINVAL), with
+ * r's contents meaningless.
  */
 bool
 erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, const void *slot, size_t slot_len,
@@ -345,8 +364,8 @@ erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, 
 /*
  * Writes a decoded tail to slot_out, slot_len bytes, from its copies and,
  * for the fields it did not copy, from slot, the slot it was decoded from,
- * whose bytes this reads once. False, with nothing written, when it does
- * not fit.
+ * whose bytes this reads once, through slot_copy. False, with nothing
+ * written, when it does not fit.
  */
 bool
 erx_file_tail_write(const erx_file_tail_t *t, const void *slot, void *slot_out, size_t slot_len)
@@ -356,8 +375,10 @@ erx_file_tail_write(const erx_file_tail_t *t, const void *slot, void *slot_out, 
 	for (uint16_t i = 0; i < t->nspans; i++) {
 		const erx_file_span_t *s = &t->span[i];
 
-		memcpy((uint8_t *)slot_out + s->at, s->copy == ERX_FILE_NOT_COPIED ?
-		    (const uint8_t *)slot + s->at : t->copy + s->copy, s->len);
+		if (s->copy == ERX_FILE_NOT_COPIED)
+			slot_copy((uint8_t *)slot_out + s->at, slot, s->at, s->len);
+		else
+			memcpy((uint8_t *)slot_out + s->at, t->copy + s->copy, s->len);
 	}
 	return (true);
 }

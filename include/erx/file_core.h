@@ -20,8 +20,8 @@
  *
  * What a program can write, the message's words and its data area's slots
  * and cells, is untrusted: the core reads the call word once, decodes a
- * record with erx_file_record_decode, which reads each byte of the slot
- * once, and never reads a cell.  What an owner hands back is untrusted too:
+ * record with erx_file_record_decode, which copies each field it interprets
+ * once and no other byte of the slot, and never reads a cell.  What an owner hands back is untrusted too:
  * a reply is taken only for the record in flight its tag names, from the
  * owner that record went to and for that operation, and only as
  * erx_file_reply_decode holds it to that record.
@@ -47,8 +47,9 @@ typedef struct erx_file_core erx_file_core_t;
 /*
  * An image's data area as its session maps it: its page of reply cells,
  * one cell for each request slot, and its nslots data slots of
- * ERX_PROG_DATA_SLOT_BYTES each.  Request slot i is data slot i and reply
- * cell i.
+ * ERX_PROG_DATA_SLOT_BYTES each, 8-byte aligned, since the record decoder
+ * reads a slot in whole words (erx_shm_copy).  Request slot i is data slot i
+ * and reply cell i.
  */
 typedef struct erx_file_area {
 	erx_file_cell_t	*cells;
@@ -94,9 +95,11 @@ erx_file_core_t	*erx_file_core_init(void *mem, uint32_t images, uint64_t label_e
 
 /*
  * Gives an image an entry with its data area, area->nslots 1 to
- * ERX_PROG_DATA_SLOTS_MAX, and writes its label.  An index is given out
+ * ERX_PROG_DATA_SLOTS_MAX and its slots 8-byte aligned, and writes its
+ * label.  An index is given out
  * again only once every record in flight from its last image is finished,
- * so a slot's record always finds an entry.  False when no index is free.
+ * so a slot's record always finds an entry.  False when no index is free,
+ * or the area is not of that shape.
  */
 bool	erx_file_image_start(erx_file_core_t *, const erx_file_area_t *, uint64_t *label);
 
@@ -122,13 +125,15 @@ void	erx_file_step(erx_file_core_t *, uint64_t label, const void *msg, size_t ms
 /*
  * Takes owner's reply to the record in flight tag names, of operation op:
  * its head, head_len bytes, and the slot of slot_len bytes its tail lies
- * in; out and copy, ERX_FILE_COPY_MAX bytes, are the caller's room for it.
+ * in, 8-byte aligned and read in whole words as the record decoder reads a
+ * slot (erx_file_record_decode); out and copy, ERX_FILE_COPY_MAX bytes, are the caller's room for it.
  * A reply to an attached record is held to it and to its data slot and
  * published into its image's slot and cell, and *ring is the label of the
  * image whose doorbell to ring; a detached record's reply is not read, the
  * record is finished with nothing written, and *ring is 0.  False drops the
  * reply, counted, and changes nothing else: no live entry of that
- * generation, another owner or operation, or a reply its record refuses,
+ * generation, another owner or operation, a slot not 8-byte aligned, or a
+ * reply its record refuses,
  * which leaves the record waiting for a reply it takes.
  */
 bool	erx_file_reply(erx_file_core_t *, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,

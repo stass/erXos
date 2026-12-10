@@ -28,10 +28,14 @@
  * holds the one lock around every call and rings the peer's bell after a
  * call that wrote.  Everything of the peer's lane is untrusted: the one
  * lane reader loads each word once for each decision, copies a position's
- * head and then the bytes the head names, once each, into the caller's
- * private memory with relaxed atomic loads (erx_shm_copy), and decodes the
- * copies with erx_file_record's decoder.  A peer that rewrites its lane
- * meanwhile changes only what is copied.
+ * head once into private memory with relaxed atomic loads (erx_shm_copy),
+ * and decodes it with erx_file_record's decoder, whose tail pass reads the
+ * position's slot in place: it copies each field it interprets once, the
+ * same way, into the caller's copy buffer and checks the copy, and copies no
+ * other byte.  A field it does not interpret, a write's bytes or a read's
+ * data, its caller copies once from the slot to where it goes, with
+ * erx_file_tail_write.  A peer that rewrites its lane meanwhile changes
+ * only what is copied.
  */
 
 #include <stdbool.h>
@@ -107,32 +111,33 @@ bool	erx_file_lane_cancel(erx_file_lane_client_t *, uint32_t entry);
 
 /*
  * Looks at the server's word for entry, whose record in flight is r, and
- * takes the reply written for that record's generation alone: copies it,
- * decodes it against r into out, with bytes, ERX_PROG_DATA_SLOT_BYTES, the
- * private copy of its slot, and copy, ERX_FILE_COPY_MAX bytes, the
- * decoder's, and frees the entry, or retires it at the last generation.
+ * takes the reply written for that record's generation alone: decodes it
+ * against r into out, with copy, ERX_FILE_COPY_MAX bytes, the decoder's,
+ * sets slot to the server's slot its tail lies in, and frees the entry, or
+ * retires it at the last generation.  The tail's fields not copied stay in
+ * that slot until the client sends on the entry again.
  * Any other word, and a reply r refuses, is dropped and counted, and the
  * record stays in flight; so is held on a wait entry, where it never
  * answers.  copy is not r's own copy, whose fields the reply is held to.
  */
 erx_file_lane_reply_t	erx_file_lane_reply(erx_file_lane_client_t *, uint32_t entry, const erx_file_record_t *r,
-    uint8_t *bytes, uint8_t *copy, erx_file_reply_t *out);
+    const void **slot, uint8_t *copy, erx_file_reply_t *out);
 
 /* The words erx_file_lane_reply dropped. */
 uint64_t	erx_file_lane_dropped(const erx_file_lane_client_t *);
 
 /*
  * Looks at the client's word for position.  Idle there, at a generation
- * above the last it took, it copies the record, decodes it in the owner's
- * form into r, with bytes and copy as erx_file_lane_reply's, and holds the
+ * above the last it took, it decodes the record in the owner's form into r,
+ * with slot and copy as erx_file_lane_reply's, and holds the
  * position, or answers a record the decoder refuses EINVAL at once; a
  * cancel record is refused, since a cancel on a lane is its record's odd
  * word.  Holding a record, it acts on its cancel's word alone, once.  tag
  * is the record's, its position and generation, for a record, a refusal
- * and a cancel.  r's tail points into bytes and copy, which its caller
- * keeps until it answers the record.
+ * and a cancel.  r's tail lies in slot, the client's, and copy, which its
+ * caller keeps until it answers the record.
  */
-erx_file_lane_take_t	erx_file_lane_take(erx_file_lane_server_t *, uint32_t position, uint8_t *bytes, uint8_t *copy,
+erx_file_lane_take_t	erx_file_lane_take(erx_file_lane_server_t *, uint32_t position, const void **slot, uint8_t *copy,
     erx_file_record_t *r, erx_file_tag_t *tag);
 
 /*

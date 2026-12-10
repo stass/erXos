@@ -1094,9 +1094,11 @@ whose reply head passes the cell's 248 bytes.
 the file thread's own UTCB, where the kernel copied it, and no program
 writes there; the decoder reads each of its fields once, into the
 decoded record the step works on. Whatever another party can write,
-the decoder reads through one cursor that copies as it reads, the
-user-mode form of the kernel's rule that what a domain can write is
-read once for each decision:
+a program's data slot or a record lane's slot, the decoder reads in
+place through one cursor that copies as it reads,
+with relaxed atomic loads, the user-mode form of the kernel's rule
+that what a domain can write is read once for each decision; no
+reader copies a slot whole before the decoder reads it:
 
 * a record lane's position, its head and its sequence word, which the
   other domain can write as it can the payload slot, is copied into
@@ -1682,11 +1684,16 @@ generation.
 after everything the word publishes. A look loads the word once, with
 an acquire load that pairs with that store, before it copies anything
 of the position or its slot; then the core's one lane reader copies
-the head, and after the head's check the bytes it names, once each,
-into private memory with relaxed atomic loads, as a connection's lane
-is read ([design-domains.md](design-domains.md#the-funnel), step 1).
-A peer that rewrites a position or a slot meanwhile changes only what
-is copied, which the decoder then checks, and never makes the copy
+the head once into private memory, and after the head's check the
+decoder reads the slot in place, as it reads a program's
+([A record is read once](#the-records-binary-form)): it copies each
+field it interprets once and copies no other byte, and the step copies
+a write's bytes or a read's data once from the peer's slot to where
+they go. Every copy out of the peer's lane uses relaxed atomic loads,
+as a connection's lane is read
+([design-domains.md](design-domains.md#the-funnel), step 1). A peer
+that rewrites a position or a slot meanwhile changes only what is
+copied, which the decoder then checks, and never makes the copy
 undefined behaviour. Each decision acts on the word it loaded.
 
 **A generation never wraps.** A client's core draws an entry's next

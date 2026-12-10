@@ -9,9 +9,9 @@
 /*
  * The record decoder's two passes, for liberx/erx_file_record.c and the
  * record lane's reader, liberx/erx_file_lane.c, alone.  A reader that copies
- * a slot out of shared memory itself runs the head pass on its copy of the
- * head, copies the tail's len bytes the head names, and runs the tail pass on
- * that copy (docs/design-file-requests.md, "Reading a word").  A record or a
+ * a head out of shared memory itself runs the head pass on its copy of the
+ * head and then the tail pass on the slot in place, which copies only the
+ * fields it interprets (docs/design-file-requests.md, "Reading a word").  A record or a
  * reply between its passes is half decoded: its tail is unchecked and its
  * copies are not made, so nothing but the tail pass may read it.
  */

@@ -14,7 +14,8 @@ require_relative '../../tools/lib/erx/sanitizer_environment'
 # address and undefined sanitizers: "position" is the design's "A position, exhaustively",
 # every interleaving of one wait entry's two ends from generation 2^63 - 3 to the last with
 # a peer that writes any of the window's words at any time; "reads" holds the lane reader
-# to one load of each word of a lane in each call and to its slot's bound. Every source is
+# to one load of each word of a lane in each call and to its slot's bound, and the decoder to
+# reading a tail in place: a field it interprets once, its other bytes never. Every source is
 # built with test/fixtures/file_lane_loads.h forced in, which hands each atomic load to the
 # driver. Each seeded fault must make its mode fail.
 class ErxFileLaneTest < Minitest::Test
@@ -31,12 +32,19 @@ class ErxFileLaneTest < Minitest::Test
            '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'].freeze
   MODES = %w[position reads].freeze
 
+  # The lane reader's tail pass over a position's slot, which two seeded faults edit.
+  TAIL_DECODE = "\t    erx_file_record_tail_decode(r, slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES));"
+
   # A seeded fault, the edit that plants it, and the mode that must catch it.
   MUTANTS = {
     'a double fetch: the held record\'s word loaded again' =>
       ['if (w != 2 * t->generation + 1)', 'if (word_load(&s->lanes.in, i) != 2 * t->generation + 1)', 'reads'],
-    'an unchecked length: the tail copied past its slot' =>
-      ["\tif (len > ERX_PROG_DATA_SLOT_BYTES)\n\t\treturn (false);\n", '', 'reads'],
+    'an unbounded slot: a record past its slot taken' =>
+      [TAIL_DECODE, TAIL_DECODE.sub('ERX_PROG_DATA_SLOT_BYTES', '2 * ERX_PROG_DATA_SLOT_BYTES'), 'reads'],
+    'a tail copied whole before the decoder reads it' =>
+      [TAIL_DECODE, "\t    r->tail.len <= ERX_PROG_DATA_SLOT_BYTES && (erx_shm_copy((const _Atomic uint64_t *)\n" \
+                    "\t    (const void *)slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES, 0,\n" \
+                    "\t    (uint8_t[ERX_PROG_DATA_SLOT_BYTES]){ 0 }, r->tail.len), true) &&\n#{TAIL_DECODE}", 'reads'],
     'a wrapped position: the last generation not retired' =>
       ['e->state = e->generation == ERX_FILE_LANE_GENERATION_LAST ? ENTRY_RETIRED : ENTRY_FREE;',
        'e->state = ENTRY_FREE;', 'position'],

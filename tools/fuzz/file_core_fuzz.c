@@ -27,10 +27,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 #define	IMAGES	2
 
 static erx_file_cell_t cells[2][ERX_PROG_DATA_SLOTS_MAX];
-static uint8_t slots[2][ERX_PROG_DATA_SLOTS_MAX * ERX_PROG_DATA_SLOT_BYTES];
+static _Alignas(8) uint8_t slots[2][ERX_PROG_DATA_SLOTS_MAX * ERX_PROG_DATA_SLOT_BYTES];
 static erx_file_record_t record;
 static erx_file_reply_t reply;
 static uint8_t record_copy[ERX_FILE_COPY_MAX], reply_copy[ERX_FILE_COPY_MAX];
+/* A reply's slot, 8-byte aligned and read in whole words as erx_file_reply reads it; a part's 16-bit length fits it. */
+static _Alignas(8) uint8_t reply_slot[ERX_PROG_DATA_SLOT_BYTES];
 
 int
 LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
@@ -76,8 +78,9 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			head_len = (size_t)(b[0] | b[1] << 8);
 			if (head_len > len - 2)
 				head_len = len - 2;
+			memcpy(reply_slot, b + 2 + head_len, len - 2 - head_len);
 			(void)erx_file_reply(core, ERX_FILE_OWNER_SESSION, tag, record.op != NULL ? record.op->number : 0,
-			    b + 2, head_len, b + 2 + head_len, len - 2 - head_len, &reply, reply_copy, &ring);
+			    b + 2, head_len, reply_slot, len - 2 - head_len, &reply, reply_copy, &ring);
 			break;
 		case 3:
 			if (erx_file_image_end(core, label) && !erx_file_image_start(core, &area, &label))

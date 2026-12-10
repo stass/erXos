@@ -8,10 +8,11 @@
  * docs/design-file-requests.md, "Record lanes" to "A generation never
  * wraps").  Each end writes only its own lane, and reads the peer's only
  * through the lane reader below: one acquire load of a position's word for
- * each decision, then erx_shm_copy of the position's head and of the bytes
- * the head names into the caller's private memory, which
- * erx_file_record's decoder checks.  Every decision acts on the word it
- * loaded, never on the lane again.
+ * each decision, then erx_shm_copy of the position's head into private
+ * memory, which erx_file_record's head pass checks, and the tail pass over
+ * the position's slot in place, which copies each field it interprets once
+ * through erx_shm_copy and copies no other byte.  Every decision acts on the
+ * word it loaded, never on the lane again.
  */
 
 #include <errno.h>
@@ -63,9 +64,9 @@ publish(const erx_file_area_t *out, uint32_t i, const void *head, size_t size, u
 
 /*
  * The lane reader.  word_load is the one load of the peer's word at i for a
- * decision; read_head and read_tail copy what that word published, the
- * position's head and then the len bytes of its slot the head names, each
- * once, and only after the word was loaded.
+ * decision; after it, read_head copies the position's head once, and the
+ * decoder's tail pass reads the slot in place, the fields it interprets
+ * once each and nothing else.
  */
 static uint64_t
 word_load(const erx_file_area_t *in, uint32_t i)
@@ -79,18 +80,9 @@ read_head(const erx_file_area_t *in, uint32_t i, uint64_t head[HEAD_BYTES / 8])
 	erx_shm_copy((const _Atomic uint64_t *)(const void *)&in->cells[i], ERX_FILE_CELL_BYTES, 0, head, HEAD_BYTES);
 }
 
+/* Copies and decodes the record at position i in the owner's form; its tail lies in slot i. */
 static bool
-read_tail(const erx_file_area_t *in, uint32_t i, uint32_t len, uint8_t *bytes)
-{
-	if (len > ERX_PROG_DATA_SLOT_BYTES)
-		return (false);
-	erx_shm_copy((const _Atomic uint64_t *)(const void *)slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES, 0, bytes, len);
-	return (true);
-}
-
-/* Copies and decodes the record at position i in the owner's form; its tail lies in bytes. */
-static bool
-read_record(const erx_file_area_t *in, uint32_t i, uint8_t *bytes, uint8_t *copy, erx_file_record_t *r)
+read_record(const erx_file_area_t *in, uint32_t i, uint8_t *copy, erx_file_record_t *r)
 {
 	uint64_t head[HEAD_BYTES / 8];
 	const uint8_t *b = (const uint8_t *)head;
@@ -103,19 +95,18 @@ read_record(const erx_file_area_t *in, uint32_t i, uint8_t *bytes, uint8_t *copy
 		return (false);
 	/* A cancel on a lane is its record's odd word alone, never a record of its own. */
 	return (erx_file_record_head_decode(ERX_FILE_OWNER, head, erx_file_ops[number].size, copy, r) && !r->op->cancels &&
-	    read_tail(in, i, r->tail.len, bytes) && erx_file_record_tail_decode(r, bytes, ERX_PROG_DATA_SLOT_BYTES));
+	    erx_file_record_tail_decode(r, slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES));
 }
 
-/* Copies and decodes the reply at position i to r; its tail lies in bytes. */
+/* Copies and decodes the reply at position i to r; its tail lies in slot i. */
 static bool
-read_reply(const erx_file_area_t *in, uint32_t i, const erx_file_record_t *r, uint8_t *bytes, uint8_t *copy,
-    erx_file_reply_t *out)
+read_reply(const erx_file_area_t *in, uint32_t i, const erx_file_record_t *r, uint8_t *copy, erx_file_reply_t *out)
 {
 	uint64_t head[HEAD_BYTES / 8];
 
 	read_head(in, i, head);
-	return (erx_file_reply_head_decode(r, head, sizeof(head), copy, out) && read_tail(in, i, out->tail.len, bytes) &&
-	    erx_file_reply_tail_decode(r, out, bytes, ERX_PROG_DATA_SLOT_BYTES));
+	return (erx_file_reply_head_decode(r, head, sizeof(head), copy, out) &&
+	    erx_file_reply_tail_decode(r, out, slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES));
 }
 
 size_t
@@ -185,7 +176,7 @@ erx_file_lane_cancel(erx_file_lane_client_t *c, uint32_t entry)
 }
 
 erx_file_lane_reply_t
-erx_file_lane_reply(erx_file_lane_client_t *c, uint32_t entry, const erx_file_record_t *r, uint8_t *bytes,
+erx_file_lane_reply(erx_file_lane_client_t *c, uint32_t entry, const erx_file_record_t *r, const void **slot,
     uint8_t *copy, erx_file_reply_t *out)
 {
 	entry_t *e;
@@ -199,9 +190,10 @@ erx_file_lane_reply(erx_file_lane_client_t *c, uint32_t entry, const erx_file_re
 	w = word_load(&c->lanes.in, entry);
 	if (flying && w == 2 * e->generation) {
 		/* held answers a work entry alone: on a wait entry it would send the record round again. */
-		if (read_reply(&c->lanes.in, entry, r, bytes, copy, out) &&
+		if (read_reply(&c->lanes.in, entry, r, copy, out) &&
 		    (out->status != ERX_FILE_STATUS_HELD || entry < ERX_FILE_RECORDS)) {
 			e->state = e->generation == ERX_FILE_LANE_GENERATION_LAST ? ENTRY_RETIRED : ENTRY_FREE;
+			*slot = slot_of(&c->lanes.in, entry);
 			return (ERX_FILE_LANE_REPLIED);
 		}
 		c->dropped++;
@@ -226,7 +218,7 @@ erx_file_lane_dropped(const erx_file_lane_client_t *c)
 }
 
 erx_file_lane_take_t
-erx_file_lane_take(erx_file_lane_server_t *s, uint32_t i, uint8_t *bytes, uint8_t *copy, erx_file_record_t *r,
+erx_file_lane_take(erx_file_lane_server_t *s, uint32_t i, const void **slot, uint8_t *copy, erx_file_record_t *r,
     erx_file_tag_t *tag)
 {
 	static const int32_t refused[2] = { EINVAL, 0 };
@@ -243,10 +235,11 @@ erx_file_lane_take(erx_file_lane_server_t *s, uint32_t i, uint8_t *bytes, uint8_
 			return (ERX_FILE_LANE_NOTHING);
 		t->generation = w >> 1;
 		*tag = (erx_file_tag_t){ .entry = i, .generation = t->generation };
-		if (!read_record(&s->lanes.in, i, bytes, copy, r)) {
+		if (!read_record(&s->lanes.in, i, copy, r)) {
 			publish(&s->lanes.out, i, refused, sizeof(refused), 2 * t->generation);
 			return (ERX_FILE_LANE_REFUSED);
 		}
+		*slot = slot_of(&s->lanes.in, i);
 		if (w & 1) {
 			t->state = TAKEN_HELD_CANCELLED;
 			return (ERX_FILE_LANE_RECORD_CANCELLED);

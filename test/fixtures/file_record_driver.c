@@ -28,6 +28,9 @@
 
 #define	LINE_MAX_BYTES	(2 * 140000)
 
+/* A slot buffer for n bytes: at least one byte, rounded up to whole words, as the decoder reads a slot. */
+#define	WORDS(n)	((size_t)(n) == 0 ? 8 : ((size_t)(n) + 7) & ~(size_t)7)
+
 static erx_file_record_t record;
 /* The bytes the decoder copies out of a record's and a reply's tails. */
 static uint8_t record_copy[ERX_FILE_COPY_MAX], reply_copy[ERX_FILE_COPY_MAX];
@@ -279,8 +282,8 @@ decode_record(erx_file_form_t form, const uint8_t *b, size_t len, uint8_t **slot
 
 	if (head_len > len)
 		return (false);
-	/* The slot ends where the bytes end, so a read past it is a sanitizer report. */
-	*slot = malloc(len - head_len + 1);
+	/* The slot ends at the word that holds the bytes' end, as the decoder reads a slot in whole words, so a read past it is a sanitizer report. */
+	*slot = malloc(WORDS(len - head_len));
 	if (*slot == NULL)
 		abort();
 	memcpy(*slot, b + head_len, len - head_len);
@@ -380,7 +383,7 @@ replies(void)
 			free(slot);
 			continue;
 		}
-		reply_slot = malloc((size_t)reply_len - head_len + 1);
+		reply_slot = malloc(WORDS((size_t)reply_len - head_len));
 		if (reply_slot == NULL)
 			abort();
 		memcpy(reply_slot, reply_bytes + head_len, (size_t)reply_len - head_len);
@@ -426,8 +429,8 @@ records(void)
 			printf("error\n");
 			continue;
 		}
-		/* The slot ends where the bytes end, so a read past it is a sanitizer report. */
-		slot = malloc(len - head_len + 1);
+		/* The slot ends at the word that holds the bytes' end, as the decoder reads a slot in whole words, so a read past it is a sanitizer report. */
+		slot = malloc(WORDS(len - head_len));
 		if (slot == NULL)
 			return (2);
 		memcpy(slot, bytes + head_len, len - head_len);

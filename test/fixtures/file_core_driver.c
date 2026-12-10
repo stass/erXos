@@ -156,7 +156,7 @@ static bool
 answer_read(world_t *wd, uint32_t owner, erx_file_tag_t tag, uint16_t op, uint32_t count, uint8_t fill,
     uint64_t *ring)
 {
-	static uint8_t slot[2 * ERX_PROG_DATA_SLOT_BYTES];
+	static _Alignas(8) uint8_t slot[2 * ERX_PROG_DATA_SLOT_BYTES];
 	erx_file_read_reply_t h = { .status = 0, .data = count };
 
 	memset(slot, fill, count);
@@ -542,7 +542,7 @@ static void *
 completer(void *arg)
 {
 	mailbox_t *box = arg;
-	static uint8_t slots[2][READ_COUNT];
+	static _Alignas(8) uint8_t slots[2][READ_COUNT];
 	static erx_file_reply_t replies[2];
 	static uint8_t copies[2][ERX_FILE_COPY_MAX];
 	int me = box == &boxes[0] ? 0 : 1;

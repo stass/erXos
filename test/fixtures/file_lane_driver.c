@@ -16,12 +16,14 @@
  *   against what the ends handed on, and an honest pair must always end
  *   with the entry retired.
  *
- * reads: a write's round trip, a cancelled read, held on a wait entry, a
+ * reads: a write's round trip, a setxattr, a cancelled read, held on a wait entry, a
  *   cancel record and a record past its slot, each call made with every
  *   load of the lanes counted: no word of either lane is loaded twice in one
  *   call, none of a position's head or slot before its word, and a record
  *   whose sizes pass its slot is refused before a byte past the slot is
- *   copied.
+ *   copied.  The decoder reads a taken record's tail in the client's slot:
+ *   a field it interprets once, a write's bytes and an attribute's value
+ *   never.
  *
  * Every source of the test is built with file_lane_loads.h forced in, so
  * file_lane_load below sees each atomic load.
@@ -60,7 +62,9 @@ static const erx_file_area_t server_lane = { .cells = server_cells, .slots = ser
 
 static erx_file_lane_client_t *client;
 static erx_file_lane_server_t *server;
-static uint8_t *bytes, *copy;
+static uint8_t *copy;
+/* The peer's slot a taken record's or reply's tail lies in. */
+static const void *taken;
 
 /* Each word of both lanes' memory, counted while a call runs. */
 #define	LANE_WORDS	((sizeof(client_cells) + sizeof(client_slots)) / 8)
@@ -109,6 +113,21 @@ file_lane_load(const _Atomic uint64_t *object, memory_order order)
 		*n = 1;
 	}
 	return (__c11_atomic_load(object, order));
+}
+
+/*
+ * The loads, in the last counted call, of the words of slot i of lane (0
+ * the client's, 1 the server's) that lie wholly in its bytes from to to.
+ */
+static unsigned
+slot_loads(size_t lane, uint32_t i, size_t from, size_t to)
+{
+	size_t base = sizeof(client_cells) / 8 + (size_t)i * (SLOT / 8);
+	unsigned n = 0;
+
+	for (size_t w = (from + 7) / 8; w < to / 8; w++)
+		n += loads[lane][base + w];
+	return (n);
 }
 
 static void
@@ -207,7 +226,7 @@ typedef struct world {
 static erx_file_record_t record, server_record;
 static erx_file_tag_t server_tag;
 static erx_file_reply_t reply, client_reply;
-static uint8_t reply_slot[SLOT], record_copy[ERX_FILE_COPY_MAX], reply_copy[ERX_FILE_COPY_MAX];
+static _Alignas(8) uint8_t reply_slot[SLOT], record_copy[ERX_FILE_COPY_MAX], reply_copy[ERX_FILE_COPY_MAX];
 static uint64_t worlds, edges;
 
 /* The values a peer may write: 0, and each word of the window's generations and the one below. */
@@ -309,7 +328,7 @@ act(const world_t *w, int action, uint64_t value, world_t *next)
 			CHECK(word(&client_lane, ENTRY) == 2 * w->c.generation + 1, "a cancel's word is not its record's");
 		break;
 	case C_REPLY:
-		if (erx_file_lane_reply(client, ENTRY, &record, bytes, copy, &client_reply) == ERX_FILE_LANE_REPLIED) {
+		if (erx_file_lane_reply(client, ENTRY, &record, &taken, copy, &client_reply) == ERX_FILE_LANE_REPLIED) {
 			CHECK((w->c.state == ENTRY_SENT || w->c.state == ENTRY_CANCELLED) && w->ws == 2 * w->c.generation,
 			    "a reply completed an entry it was not written for");
 			CHECK(!w->ws_honest || w->answered == w->c.generation, "an old reply completed a later record");
@@ -319,7 +338,7 @@ act(const world_t *w, int action, uint64_t value, world_t *next)
 		}
 		break;
 	case S_TAKE:
-		switch (erx_file_lane_take(server, ENTRY, bytes, copy, &server_record, &server_tag)) {
+		switch (erx_file_lane_take(server, ENTRY, &taken, copy, &server_record, &server_tag)) {
 		case ERX_FILE_LANE_RECORD:
 		case ERX_FILE_LANE_RECORD_CANCELLED:
 			CHECK(!w->holding, "a record taken over one not answered: its slot was freed early");
@@ -411,10 +430,10 @@ position(void)
 	/* Both positions hold what an honest pair writes, so only the words and the ends vary. */
 	client->entry[ENTRY] = (entry_t){ .generation = START - 1, .state = ENTRY_FREE };
 	CHECK(erx_file_lane_send(client, ENTRY, &record, NULL), "the first send");
-	CHECK(erx_file_lane_take(server, ENTRY, bytes, copy, &server_record, &server_tag) == ERX_FILE_LANE_RECORD,
+	CHECK(erx_file_lane_take(server, ENTRY, &taken, copy, &server_record, &server_tag) == ERX_FILE_LANE_RECORD,
 	    "the first take");
 	CHECK(erx_file_lane_answer(server, server_tag, &reply, reply_slot), "the first answer");
-	CHECK(erx_file_lane_reply(client, ENTRY, &record, bytes, copy, &client_reply) == ERX_FILE_LANE_REPLIED,
+	CHECK(erx_file_lane_reply(client, ENTRY, &record, &taken, copy, &client_reply) == ERX_FILE_LANE_REPLIED,
 	    "the first reply");
 
 	memset(&w, 0, sizeof(w));
@@ -430,7 +449,7 @@ position(void)
 static void
 reads(void)
 {
-	static _Alignas(8) uint8_t data[100], src[SLOT];
+	static _Alignas(8) uint8_t data[100], src[SLOT], out[SLOT];
 	erx_file_write_head_t wh;
 	erx_file_write_reply_t wr;
 	erx_file_read_head_t rh = read_head(64);
@@ -453,9 +472,11 @@ reads(void)
 	memcpy(src, data, sizeof(data));
 	CHECK(erx_file_lane_send(client, 2, &record, src), "the write sent");
 	count_start();
-	CHECK(erx_file_lane_take(server, 2, bytes, copy, &r, &tag) == ERX_FILE_LANE_RECORD, "the write taken");
+	CHECK(erx_file_lane_take(server, 2, &taken, copy, &r, &tag) == ERX_FILE_LANE_RECORD, "the write taken");
 	count_end();
-	CHECK(r.op->number == ERX_FILE_OP_WRITE && r.tail.len == sizeof(data) && memcmp(bytes, data, sizeof(data)) == 0,
+	CHECK(slot_loads(0, 2, 0, sizeof(data)) == 0, "a write's bytes read by the decoder");
+	CHECK(r.op->number == ERX_FILE_OP_WRITE && r.tail.len == sizeof(data) &&
+	    erx_file_tail_write(&r.tail, taken, out, SLOT) && memcmp(out, data, sizeof(data)) == 0,
 	    "the write's bytes");
 	memset(&wr, 0, sizeof(wr));
 	wr.count = sizeof(data);
@@ -463,28 +484,48 @@ reads(void)
 	CHECK(erx_file_reply_decode(&r, &wr, sizeof(wr), src, SLOT, reply_copy, &reply), "the write's reply");
 	CHECK(erx_file_lane_answer(server, tag, &reply, src), "the write answered");
 	count_start();
-	CHECK(erx_file_lane_reply(client, 2, &record, bytes, copy, &client_reply) == ERX_FILE_LANE_REPLIED,
+	CHECK(erx_file_lane_reply(client, 2, &record, &taken, copy, &client_reply) == ERX_FILE_LANE_REPLIED,
 	    "the write's reply taken");
 	count_end();
 	CHECK(client_reply.status == 0 && erx_file_lane_free(client, 2), "the write's entry is free again");
+
+	/* A setxattr's name, which the decoder interprets, read once; its value, which it does not, never. */
+	memset(&xh, 0, sizeof(xh));
+	xh.op = ERX_FILE_OP_SETXATTR;
+	xh.version = ERX_FILE_RECORD_VERSION;
+	xh.place.number = 2;
+	xh.place.u.open.f0 = 3;
+	xh.place.u.open.f2 = ERX_FILE_LINK_FOLLOW;
+	xh.name = 4;
+	xh.value = sizeof(data);
+	xh.mode = 1;
+	memcpy(src, "name", 4);
+	memcpy(src + 4, data, sizeof(data));
+	record_of(&xh, ERX_FILE_OP_SETXATTR, src, 4 + sizeof(data), record_copy, &record);
+	CHECK(erx_file_lane_send(client, 4, &record, src), "the setxattr sent");
+	count_start();
+	CHECK(erx_file_lane_take(server, 4, &taken, copy, &r, &tag) == ERX_FILE_LANE_RECORD, "the setxattr taken");
+	count_end();
+	CHECK(slot_loads(0, 4, 0, 8) == 1 && slot_loads(0, 4, 8, 4 + sizeof(data)) == 0,
+	    "a setxattr's name not read once, or its value read by the decoder");
 
 	/* A read on a wait entry, held and cancelled: the cancel is handed on once. */
 	record_of(&rh, ERX_FILE_OP_READ, NULL, 0, record_copy, &record);
 	CHECK(erx_file_lane_send(client, ENTRY, &record, NULL), "the read sent");
 	CHECK(!erx_file_lane_cancel(client, 2), "a work entry cancelled");
 	count_start();
-	CHECK(erx_file_lane_take(server, ENTRY, bytes, copy, &r, &tag) == ERX_FILE_LANE_RECORD, "the read taken");
+	CHECK(erx_file_lane_take(server, ENTRY, &taken, copy, &r, &tag) == ERX_FILE_LANE_RECORD, "the read taken");
 	count_end();
 	CHECK(erx_file_lane_cancel(client, ENTRY), "the read cancelled");
 	count_start();
-	CHECK(erx_file_lane_take(server, ENTRY, bytes, copy, &r, &tag) == ERX_FILE_LANE_CANCEL, "the cancel handed on");
+	CHECK(erx_file_lane_take(server, ENTRY, &taken, copy, &r, &tag) == ERX_FILE_LANE_CANCEL, "the cancel handed on");
 	count_end();
 	count_start();
-	CHECK(erx_file_lane_take(server, ENTRY, bytes, copy, &r, &tag) == ERX_FILE_LANE_NOTHING, "the cancel handed on twice");
+	CHECK(erx_file_lane_take(server, ENTRY, &taken, copy, &r, &tag) == ERX_FILE_LANE_NOTHING, "the cancel handed on twice");
 	count_end();
 	read_reply(&record, "", reply_slot, reply_copy, &reply);
 	CHECK(erx_file_lane_answer(server, tag, &reply, reply_slot), "the cancelled read answered");
-	CHECK(erx_file_lane_reply(client, ENTRY, &record, bytes, copy, &client_reply) == ERX_FILE_LANE_REPLIED,
+	CHECK(erx_file_lane_reply(client, ENTRY, &record, &taken, copy, &client_reply) == ERX_FILE_LANE_REPLIED,
 	    "the cancelled read's reply");
 
 	/* held answers a work entry alone: on a wait entry the client drops it and keeps the record in flight. */
@@ -492,10 +533,10 @@ reads(void)
 		const int32_t held[2] = { ERX_FILE_STATUS_HELD, 0 };
 
 		CHECK(erx_file_lane_send(client, ENTRY, &record, NULL), "the read sent again");
-		CHECK(erx_file_lane_take(server, ENTRY, bytes, copy, &r, &tag) == ERX_FILE_LANE_RECORD, "the read taken again");
+		CHECK(erx_file_lane_take(server, ENTRY, &taken, copy, &r, &tag) == ERX_FILE_LANE_RECORD, "the read taken again");
 		CHECK(erx_file_reply_decode(&r, held, sizeof(held), reply_slot, 0, reply_copy, &reply), "held decodes");
 		CHECK(erx_file_lane_answer(server, tag, &reply, reply_slot), "the read answered held");
-		CHECK(erx_file_lane_reply(client, ENTRY, &record, bytes, copy, &client_reply) == ERX_FILE_LANE_NO_REPLY &&
+		CHECK(erx_file_lane_reply(client, ENTRY, &record, &taken, copy, &client_reply) == ERX_FILE_LANE_NO_REPLY &&
 		    !erx_file_lane_free(client, ENTRY), "held taken on a wait entry");
 	}
 
@@ -505,7 +546,7 @@ reads(void)
 
 		memcpy(client_cells[3].head, cancel, sizeof(cancel));
 		word_set(&client_lane, 3, 2);
-		CHECK(erx_file_lane_take(server, 3, bytes, copy, &r, &tag) == ERX_FILE_LANE_REFUSED, "a cancel record taken");
+		CHECK(erx_file_lane_take(server, 3, &taken, copy, &r, &tag) == ERX_FILE_LANE_REFUSED, "a cancel record taken");
 	}
 
 	/*
@@ -529,7 +570,7 @@ reads(void)
 	g = 7;
 	word_set(&client_lane, POSITIONS - 1, 2 * g);
 	count_start();
-	CHECK(erx_file_lane_take(server, POSITIONS - 1, bytes, copy, &r, &tag) == ERX_FILE_LANE_REFUSED,
+	CHECK(erx_file_lane_take(server, POSITIONS - 1, &taken, copy, &r, &tag) == ERX_FILE_LANE_REFUSED,
 	    "a record past its slot taken");
 	count_end();
 	CHECK(word(&server_lane, POSITIONS - 1) == 2 * g, "the refusal's word");
@@ -540,7 +581,7 @@ reads(void)
 		CHECK(status == EINVAL, "the refusal is not EINVAL");
 	}
 	count_start();
-	CHECK(erx_file_lane_take(server, POSITIONS - 1, bytes, copy, &r, &tag) == ERX_FILE_LANE_NOTHING,
+	CHECK(erx_file_lane_take(server, POSITIONS - 1, &taken, copy, &r, &tag) == ERX_FILE_LANE_NOTHING,
 	    "a refused record taken again");
 	count_end();
 }
@@ -548,9 +589,8 @@ reads(void)
 int
 main(int argc, char **argv)
 {
-	bytes = malloc(SLOT);
 	copy = malloc(ERX_FILE_COPY_MAX);
-	CHECK(argc == 2 && bytes != NULL && copy != NULL, "usage: file_lane_driver position|reads");
+	CHECK(argc == 2 && copy != NULL, "usage: file_lane_driver position|reads");
 	if (strcmp(argv[1], "position") == 0)
 		position();
 	else if (strcmp(argv[1], "reads") == 0)
