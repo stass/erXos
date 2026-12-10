@@ -82,10 +82,11 @@ typedef struct erx_dom_handles {
 /*
  * One connection between two domains' handles, object by object from
  * ERX_DOM_OBJ_LINK_BUDGET_A: its two child budgets, two sides, two bells
- * and two pixel area slots, of which one at most is used. A system connection's handles are its domain's, so its row's
+ * two pixel area slots, of which one at most is used, and two record lanes
+ * and their two bells, where it has them. A system connection's handles are its domain's, so its row's
  * stay empty.
  */
-#define ERX_DOM_LINK_OBJS	(ERX_DOM_OBJ_AREA_B - ERX_DOM_OBJ_LINK_BUDGET_A + 1u)
+#define ERX_DOM_LINK_OBJS	(ERX_DOM_OBJ_RBELL_B - ERX_DOM_OBJ_LINK_BUDGET_A + 1u)
 
 typedef struct erx_dom_link_handles {
 	uint64_t	made[ERX_DOM_LINK_OBJS];	/* ERX_CAP_NULL for none */
@@ -220,6 +221,17 @@ typedef struct erx_dom_party {
 	bool		area_writes;	/* whether it writes the pixel area or reads it */
 	uint64_t	area;		/* the pixel area; 0 for a connection without one */
 	uint64_t	area_bytes;	/* its size; 0 without one */
+	/*
+	 * The record lanes (docs/design-domains.md, "Record lanes"), all 0
+	 * for a connection without them: its own lane, which it writes, the
+	 * other's, which it reads, the other's record bell, which it rings,
+	 * and its own, which it binds to its file thread with a label of its
+	 * own; each lane is ERX_FILE_LANE_BYTES.
+	 */
+	uint64_t	record_lane;
+	uint64_t	peer_record_lane;
+	uint64_t	peer_record_bell;
+	uint64_t	record_bell;
 } erx_dom_party_t;
 
 /* What erx_dom_lib_connect returns: the connection's number and each party's values. */
@@ -229,7 +241,7 @@ typedef struct erx_dom_linked {
 } erx_dom_linked_t;
 
 /*
- * erx_dom_connect(a, b, a_reads, b_reads, area, area_reader),
+ * erx_dom_connect(a, b, a_reads, b_reads, area, area_reader, records),
  * erx_dom_plan_connect's
  * arguments: plans, applies each step in order, and records the
  * connection in the view. On a refused step the children carved so far
@@ -240,7 +252,7 @@ typedef struct erx_dom_linked {
  */
 erx_status_t	erx_dom_lib_connect(erx_dom_lib_t *, uint32_t a, uint32_t b,
 		    uint32_t a_reads, uint32_t b_reads, uint64_t area,
-		    uint32_t area_reader, erx_dom_linked_t *linked)
+		    uint32_t area_reader, bool records, erx_dom_linked_t *linked)
 		    ERX_WARN_UNUSED_RESULT;
 
 /*

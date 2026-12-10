@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include "erx/dom.h"
+#include "erx/file_lane.h"
 #include "dom_install_spy.h"
 
 #define NDOMAINS	5
@@ -130,12 +131,12 @@ reader_budget(erx_dom_obj_t obj)
 		return (ERX_DOM_OBJ_OUTER_A);
 	if (obj == ERX_DOM_OBJ_LINK_BUDGET_B)
 		return (ERX_DOM_OBJ_OUTER_B);
-	/* a reads b's side and waits on its own bell. */
+	/* a reads b's side and record lane, and waits on its own bell and record bell. */
 	if (obj == ERX_DOM_OBJ_SIDE_B || obj == ERX_DOM_OBJ_BELL_A ||
-	    obj == ERX_DOM_OBJ_AREA_B)
+	    obj == ERX_DOM_OBJ_AREA_B || obj == ERX_DOM_OBJ_RLANE_B || obj == ERX_DOM_OBJ_RBELL_A)
 		return (ERX_DOM_OBJ_LINK_BUDGET_A);
 	if (obj == ERX_DOM_OBJ_SIDE_A || obj == ERX_DOM_OBJ_BELL_B ||
-	    obj == ERX_DOM_OBJ_AREA_A)
+	    obj == ERX_DOM_OBJ_AREA_A || obj == ERX_DOM_OBJ_RLANE_A || obj == ERX_DOM_OBJ_RBELL_B)
 		return (ERX_DOM_OBJ_LINK_BUDGET_B);
 	return (ERX_DOM_OBJ_NONE);
 }
@@ -210,7 +211,7 @@ model_left(const model_t *m)
  * steps after `tag` and returns their number, 0 when it was refused.
  */
 static uint32_t
-explore_link(uint64_t area, uint32_t reader, const char *tag)
+explore_link(uint64_t area, uint32_t reader, bool records, const char *tag)
 {
 	erx_dom_link_plan_t plan;
 	erx_dom_teardown_t teardown;
@@ -219,7 +220,7 @@ explore_link(uint64_t area, uint32_t reader, const char *tag)
 	model_t m;
 
 	reset_view();
-	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, area, reader, &plan) != ERX_OK) {
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, area, reader, records, &plan) != ERX_OK) {
 		printf("FAIL the valid connection was refused\n");
 		failures++;
 		return (0);
@@ -262,10 +263,12 @@ explore_link(uint64_t area, uint32_t reader, const char *tag)
 static int
 explore(void)
 {
-	uint32_t nsteps = explore_link(0, 0, "steps");
+	uint32_t nsteps = explore_link(0, 0, false, "steps");
 
-	(void)explore_link(2 * ERX_PAGE_SIZE, 5, "area-steps");
-	(void)explore_link(2 * ERX_PAGE_SIZE, 6, "area-b-steps");
+	(void)explore_link(2 * ERX_PAGE_SIZE, 5, false, "area-steps");
+	(void)explore_link(2 * ERX_PAGE_SIZE, 6, false, "area-b-steps");
+	(void)explore_link(0, 0, true, "records-steps");
+	(void)explore_link(2 * ERX_PAGE_SIZE, 5, true, "all-steps");
 	device_explore();
 	printf("explore steps=%u failures=%lu\n", nsteps, failures);
 	return (failures == 0 ? 0 : 1);
@@ -278,7 +281,7 @@ connect_case(const char *name, uint32_t a, uint32_t b, uint32_t a_reads,
 	erx_dom_link_plan_t plan;
 	erx_status_t status;
 
-	status = erx_dom_plan_connect(&view, a, b, a_reads, b_reads, 0, 0, &plan);
+	status = erx_dom_plan_connect(&view, a, b, a_reads, b_reads, 0, 0, false, &plan);
 	if (status != ERX_OK) {
 		printf("case %s %d\n", name, status);
 		return;
@@ -311,7 +314,7 @@ link_record_cases(void)
 
 	/* The record is what the next plan sees: 6's one connection is taken. */
 	reset_view();
-	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, &plan) != ERX_OK)
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, false, &plan) != ERX_OK)
 		failures++;
 	link_record_case("record_ok", &plan);
 	connect_case("record_then_quota", 5, 6, 65536, 16384);
@@ -319,7 +322,7 @@ link_record_cases(void)
 
 	/* A plan that no longer fits the view leaves it as it was. */
 	reset_view();
-	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, &plan) != ERX_OK)
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, false, &plan) != ERX_OK)
 		failures++;
 	domains[0].id = 9;
 	link_record_case("record_stale_slot", &plan);
@@ -333,7 +336,7 @@ link_record_cases(void)
 	/* The last number spends them. */
 	reset_view();
 	view.next_connection = UINT32_MAX;
-	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, &plan) != ERX_OK)
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, false, &plan) != ERX_OK)
 		failures++;
 	link_record_case("record_last_number", &plan);
 }
@@ -351,7 +354,7 @@ area_case(const char *name, uint64_t area, uint32_t reader)
 	erx_status_t status;
 
 	reset_view();
-	status = erx_dom_plan_connect(&view, 5, 6, 65536, 16384, area, reader, &plan);
+	status = erx_dom_plan_connect(&view, 5, 6, 65536, 16384, area, reader, false, &plan);
 	if (status != ERX_OK) {
 		printf("case %s %d\n", name, status);
 		return;
@@ -389,6 +392,68 @@ area_cases(void)
 	area_case("area_third_reader", 8192, 7);
 	area_case("area_reader_alone", 0, 5);
 	area_case("area_child_wraps", UINT64_MAX - ERX_PAGE_SIZE + 1, 5);
+}
+
+static const char *
+link_obj_name(erx_dom_obj_t obj)
+{
+	static const struct { erx_dom_obj_t obj; const char *name; } names[] = {
+		{ ERX_DOM_OBJ_RLANE_A, "lane_a" }, { ERX_DOM_OBJ_RLANE_B, "lane_b" },
+		{ ERX_DOM_OBJ_RBELL_A, "bell_a" }, { ERX_DOM_OBJ_RBELL_B, "bell_b" },
+		{ ERX_DOM_OBJ_LINK_BUDGET_A, "a" }, { ERX_DOM_OBJ_LINK_BUDGET_B, "b" },
+		{ ERX_DOM_OBJ_SPACE_A, "a" }, { ERX_DOM_OBJ_SPACE_B, "b" }, { ERX_DOM_OBJ_NONE, "none" },
+	};
+
+	for (size_t index = 0; index < sizeof(names) / sizeof(names[0]); index++)
+		if (names[index].obj == obj)
+			return (names[index].name);
+	return ("other");
+}
+
+/*
+ * A connection with record lanes or without: the children, each record
+ * lane with the child it is charged to and its size, each record bell with
+ * its child and what it is bound to, and each install of them with its
+ * rights, BIND only on a party's own bell.
+ */
+static void
+records_case(const char *name, bool records)
+{
+	erx_dom_link_plan_t plan;
+	const erx_dom_step_t *step;
+	erx_status_t status;
+
+	reset_view();
+	status = erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, records, &plan);
+	if (status != ERX_OK) {
+		printf("case %s %d\n", name, status);
+		return;
+	}
+	printf("case %s %d records=%d children=%llu,%llu", name, status, plan.records,
+	    (unsigned long long)plan.steps[0].size, (unsigned long long)plan.steps[1].size);
+	for (uint32_t index = 0; index < plan.nsteps; index++) {
+		step = &plan.steps[index];
+		if (step->obj < ERX_DOM_OBJ_RLANE_A || step->obj > ERX_DOM_OBJ_RBELL_B)
+			continue;
+		if (step->kind == ERX_DOM_STEP_MEM)
+			printf(" mem=%s,%s,%llu", link_obj_name(step->obj), link_obj_name(step->budget),
+			    (unsigned long long)step->size);
+		else if (step->kind == ERX_DOM_STEP_BELL)
+			printf(" irq=%s,%s,%s", link_obj_name(step->obj), link_obj_name(step->budget),
+			    link_obj_name(step->target));
+		else
+			printf(" install=%s,%s,%s%s%s", link_obj_name(step->obj), link_obj_name(step->target),
+			    (step->rights & ERX_HR_WRITE) != 0 ? "w" : "", (step->rights & ERX_HR_TRIGGER) != 0 ? "t" : "",
+			    (step->rights & ERX_HR_BIND) != 0 ? "b" : "");
+	}
+	printf(" lane=%d\n", ERX_FILE_LANE_BYTES == ERX_FILE_LANE_CELLS_BYTES + ERX_FILE_LANE_POSITIONS * ERX_PROG_DATA_SLOT_BYTES);
+}
+
+static void
+records_cases(void)
+{
+	records_case("records", true);
+	records_case("records_none", false);
 }
 
 static void
@@ -961,7 +1026,7 @@ seeded(void)
 	uint32_t last;
 
 	reset_view();
-	if (erx_dom_plan_connect(&view, 5, 6, 65536, 65536, 0, 0, &valid) != ERX_OK)
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 65536, 0, 0, false, &valid) != ERX_OK)
 		failures++;
 	last = valid.nsteps - 1;
 	printf("seeded valid %d\n", erx_dom_link_check(&valid));
@@ -1001,7 +1066,7 @@ seeded(void)
 
 	/* A pixel area read by a: AREA_B, charged to a's child, at step 6. */
 	reset_view();
-	if (erx_dom_plan_connect(&view, 5, 6, 65536, 65536, 8192, 5, &valid) != ERX_OK)
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 65536, 8192, 5, false, &valid) != ERX_OK)
 		failures++;
 	printf("seeded area_valid %d\n", erx_dom_link_check(&valid));
 	SEED("area_writer_pays", plan.steps[6].budget = ERX_DOM_OBJ_LINK_BUDGET_B);
@@ -1022,7 +1087,45 @@ seeded(void)
 		plan.area_reader = plan.b;
 	});
 	SEED("area_unaligned", plan.steps[6].size = ERX_PAGE_SIZE + 1);
-#undef SEED
+
+	/*
+	 * Record lanes, at steps 6 to 9: lane a, lane b, bell a, bell b. Each
+	 * lane is charged to its reader's child, never its writer's, the system
+	 * domain's or an outer budget directly (D16); each bell to its binder's
+	 * child, bound to nothing; and only a bell's binder holds BIND on it.
+	 */
+	reset_view();
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 65536, 0, 0, true, &valid) != ERX_OK)
+		failures++;
+	printf("seeded records_valid %d\n", erx_dom_link_check(&valid));
+	SEED("rlane_writer_pays", plan.steps[6].budget = ERX_DOM_OBJ_LINK_BUDGET_A);
+	SEED("rlane_system_pays", plan.steps[6].budget = ERX_DOM_OBJ_PRINCIPAL_BUDGET);
+	SEED("rlane_outer_pays", plan.steps[7].budget = ERX_DOM_OBJ_OUTER_A);
+	SEED("rlane_short", plan.steps[7].size -= ERX_PAGE_SIZE);
+	SEED("rbell_bound", plan.steps[8].target = ERX_DOM_OBJ_GROUP_A);
+	SEED("rbell_ringer_pays", plan.steps[9].budget = ERX_DOM_OBJ_LINK_BUDGET_A);
+	SEED("records_unset", plan.records = false);
+	SEED("records_one_lane", plan.steps[7].obj = ERX_DOM_OBJ_SIDE_A);
+	SEED("rlane_peer_writable", {
+		for (uint32_t index = 0; index < plan.nsteps; index++)
+			if (plan.steps[index].kind == ERX_DOM_STEP_INSTALL &&
+			    plan.steps[index].obj == ERX_DOM_OBJ_RLANE_B &&
+			    plan.steps[index].target == ERX_DOM_OBJ_SPACE_A)
+				plan.steps[index].rights |= ERX_HR_WRITE;
+	});
+	SEED("rbell_ringer_binds", {
+		for (uint32_t index = 0; index < plan.nsteps; index++)
+			if (plan.steps[index].kind == ERX_DOM_STEP_INSTALL &&
+			    plan.steps[index].obj == ERX_DOM_OBJ_RBELL_A &&
+			    plan.steps[index].target == ERX_DOM_OBJ_SPACE_B)
+				plan.steps[index].rights |= ERX_HR_BIND;
+	});
+	/* Lanes without the flag: the plan must say it makes them. */
+	reset_view();
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 65536, 0, 0, false, &valid) != ERX_OK)
+		failures++;
+	SEED("records_without_lanes", plan.records = true);
+  #undef SEED
 }
 
 /* Seeded gives: each breaks one rule erx_dom_unit_check enforces. */
@@ -1293,10 +1396,10 @@ passes(void)
 	erx_dom_unit_plan_t unit;
 
 	reset_view();
-	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, &link) != ERX_OK)
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 0, 0, false, &link) != ERX_OK)
 		fail("a valid connection was refused", 0);
 	passes_one("link", link.steps, link.nsteps);
-	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 8192, 5, &link) != ERX_OK)
+	if (erx_dom_plan_connect(&view, 5, 6, 65536, 16384, 8192, 5, false, &link) != ERX_OK)
 		fail("a valid connection was refused", 1);
 	passes_one("area", link.steps, link.nsteps);
 	devices[1].row = 0;
@@ -1405,6 +1508,7 @@ main(int argc, char **argv)
 	if (argc == 2 && strcmp(argv[1], "cases") == 0) {
 		connect_cases();
 		area_cases();
+		records_cases();
 		teardown_cases();
 		end_cases();
 		device_cases();

@@ -34,7 +34,7 @@ lock and fault thread live as long as the system domain.
 
 The registered process, the domain service, is also the only one that may
 change the library: create/1, configured/3, session/5, app_session/8, start/1, stop/2, retire/1,
-connect/6 and disconnect/1 answer {error, erights} to any other caller, and
+connect/7 and disconnect/1 answer {error, erights} to any other caller, and
 so does crash/1, which reads a domain's crash dump. info/2 answers any
 caller, since a group's or budget's report holds none of the domain's data,
 and so do pci_report/2, the PCIe catalogue's intake, pci_bridges/0, its
@@ -43,11 +43,11 @@ the write of the incarnation answered, and firmware/2, a bridge's
 notification or a power line's phase, whose caller is the device service.
 """.
 
--export([register/0, create/1, start/1, stop/2, retire/1, crash/1, info/2, connect/6, disconnect/1,
+-export([register/0, create/1, start/1, stop/2, retire/1, crash/1, info/2, connect/7, disconnect/1,
          configured/0, configured/3, templates/0, apps/0, devices/0, session/5, app_session/8, code_object/2,
          code_drop/2, end_commit/1, end_begin/1, end_stop/0, end_unstopped/0, pci_report/2, pci_bridges/0, pci_mode/2, pci_answered/1,
          firmware/2, cpu_clocks/0]).
--nifs([register_nif/0, create_nif/1, start_nif/1, stop_nif/2, retire_nif/1, crash_nif/1, info_nif/3, connect_nif/6,
+-nifs([register_nif/0, create_nif/1, start_nif/1, stop_nif/2, retire_nif/1, crash_nif/1, info_nif/3, connect_nif/7,
        disconnect_nif/1, configured_nif/0, configured_create_nif/3, templates_nif/0, apps_nif/0, devices_nif/0,
        session_create_nif/5, app_session_create_nif/8, code_object_nif/2, code_drop_nif/2,
        end_commit_nif/1, end_begin_nif/1, end_stop_nif/0, end_unstopped_nif/0, pci_report_nif/2, pci_bridges_nif/0, pci_mode_nif/2, pci_answered_nif/1,
@@ -262,18 +262,21 @@ info(Kind, Id) when Kind =:= group; Kind =:= budget ->
 Connects domains A and B, A reading a ring of AReads bytes and B one of
 BReads, with a pixel area of Area bytes, whole pages, that AreaReader,
 A or B, maps read-only and the other writes (docs/design-display.md,
-"The pixel area"), or none for Area and AreaReader 0:
+"The pixel area"), or none for Area and AreaReader 0, and with a record
+lane each party writes and a record bell each binds when Records is true
+(docs/design-domains.md, "Record lanes"):
 {ok, #{number => N, a => Party, b => Party}}, each Party the side,
-peer_side, peer_bell, label and area in that domain's own table, area
-none or {Handle, Bytes, write | read}.
+peer_side, peer_bell, label, area and records in that domain's own table,
+area none or {Handle, Bytes, write | read}, records none or
+{Lane, PeerLane, PeerBell, Bell}.
 """.
 -spec connect(pos_integer(), pos_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer(),
-              non_neg_integer()) ->
+              non_neg_integer(), boolean()) ->
           {ok, #{number := pos_integer(), a := map(), b := map()}} | error().
-connect(A, B, AReads, BReads, Area, AreaReader) ->
-    connect_nif(A, B, AReads, BReads, Area, AreaReader).
+connect(A, B, AReads, BReads, Area, AreaReader, Records) ->
+    connect_nif(A, B, AReads, BReads, Area, AreaReader, Records).
 
--doc "Destroys connection Number's child budgets, with its sides, bells and pixel area.".
+-doc "Destroys connection Number's child budgets, with its sides, bells, pixel area and record lanes.".
 -spec disconnect(pos_integer()) -> ok | error().
 disconnect(Number) ->
     disconnect_nif(Number).
@@ -598,7 +601,7 @@ crash_nif(_Id) ->
 info_nif(_Id, _Topic, _Size) ->
     erlang:nif_error(undef).
 
-connect_nif(_A, _B, _AReads, _BReads, _Area, _AreaReader) ->
+connect_nif(_A, _B, _AReads, _BReads, _Area, _AreaReader, _Records) ->
     erlang:nif_error(undef).
 
 disconnect_nif(_Number) ->

@@ -783,7 +783,8 @@ other ([design-file-requests.md](design-file-requests.md#crossings)).
 A record lane is an array of 32 positions, one for each of the
 client's entries at that server, whose layout and decoder are
 generated from `abi/protocols/file.txt`, and a payload area of 32
-slots of 64 KiB, 2 MiB in all. Sixteen of the positions are for work
+slots of 64 KiB, 2 MiB in all: one memory object whose positions fill
+its first pages and whose slots follow at the next page boundary. Sixteen of the positions are for work
 and sixteen for records that wait for another party, a lock that
 waits or a read or a write a keeper holds
 ([design-file-requests.md](design-file-requests.md#admission)). A
@@ -820,8 +821,12 @@ binds only to a thread at its band's base, as the file thread is
 urgent level").
 
 A record lane is an object of the connection like its lanes: the system
-domain creates it with the connection, charges it to its reader's child
-for the connection, gives the rights above and deletes it with the
+domain creates it with the connection, when the manifest grants one
+party a files service the other serves, decided for the pair from the
+two domains' grants as its pixel area is, so every introduction of the
+pair makes the same lanes; the lanes have no direction of their own,
+each party writing one and reading the other's. The system domain
+charges it to its reader's child for the connection, gives the rights above and deletes it with the
 connection's other objects once both parties have let go. It differs
 from a lane in what reads it. A lane carries frames that the funnel
 decodes into terms for Erlang processes; a record lane carries fixed

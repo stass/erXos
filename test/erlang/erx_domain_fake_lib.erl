@@ -35,7 +35,7 @@
 -module(erx_domain_fake_lib).
 -export([start_log/0, start_ns/0, stop_ns/0, next_call/0, kill_and_await/1]).
 -export([register/0, configured/0, configured/3, templates/0, apps/0, devices/0, session/5, app_session/8, create/1, start/1, stop/2, retire/1, crash/1,
-         connect/6, disconnect/1]).
+         connect/7, disconnect/1]).
 -export([open_side/2, close_side/2, become_installer/0, grant/1, export/3]).
 -export([agent/2, reader/1]).
 %% The device service's calls the domain service makes (erx_devices).
@@ -198,21 +198,24 @@ disconnect(Number) -> erase({connection, Number}), erase({system, Number}), log(
 %% pixel area is checked as the library checks it (docs/design-system.md, "The domain
 %% library", erx_dom_connect): a whole number of pages, read by one of the two parties,
 %% and no reader without an area; a connection with one is logged with its bytes and
-%% reader, so a test sees who reads it, and each party's area slot is 9.
-connect(A, B, AReads, BReads, Area, AreaReader) ->
+%% reader, so a test sees who reads it, and each party's area slot is 9. A connection
+%% with record lanes is logged {records, A, B} after it, and each party's lanes are
+%% slots 10 to 13.
+connect(A, B, AReads, BReads, Area, AreaReader, Records) ->
     log(case Area of
             0 -> {connect, A, B, AReads, BReads};
             _ -> {connect, A, B, AReads, BReads, Area, AreaReader}
         end),
+    Records andalso log({records, A, B}),
     Ending = [Id || Id <- [A, B], element(2, get({domain, Id})) =:= <<"ending">>],
     case area_valid(A, B, Area, AreaReader) of
         true when Ending =:= [] ->
             Number = A * 100 + B,
             put({connection, Number}, {A, B}),
             {ok, #{number => Number, a => #{side => 1, peer_side => 2, peer_bell => 3, label => 7,
-                                            area => party_area(A, Area, AreaReader)},
+                                            area => party_area(A, Area, AreaReader), records => party_records(Records)},
                    b => #{side => 4, peer_side => 5, peer_bell => 6, label => 8,
-                          area => party_area(B, Area, AreaReader)}}};
+                          area => party_area(B, Area, AreaReader), records => party_records(Records)}}};
         _ ->
             {error, einval}
     end.
@@ -221,6 +224,9 @@ area_valid(_A, _B, 0, 0) -> true;
 area_valid(A, B, Area, AreaReader) ->
     is_integer(Area) andalso Area > 0 andalso Area rem ?ERX_PAGE_SIZE =:= 0
         andalso (AreaReader =:= A orelse AreaReader =:= B).
+
+party_records(false) -> none;
+party_records(true) -> {10, 11, 12, 13}.
 
 party_area(_Id, 0, _AreaReader) -> none;
 party_area(Id, Bytes, Id) -> {9, Bytes, read};

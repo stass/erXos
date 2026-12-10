@@ -119,7 +119,7 @@ round_trip(const uint32_t *ids, uint64_t *connect_ticks, uint64_t *disconnect_ti
 	/* The seed: a connect whose path makes one request more, which its count must refuse. */
 	(void)nullcall_refusal();
 #endif
-	status = erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, &linked);
+	status = erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, false, &linked);
 	*connect_ticks = erx_fiasco_counter() - start;
 	count(&cells[CONNECT], received, erx_fiasco_test_received());
 	cells[CONNECT].refused = status != ERX_OK;

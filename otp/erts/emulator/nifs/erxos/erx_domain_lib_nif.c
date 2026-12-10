@@ -1143,12 +1143,14 @@ info_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 
 /*
  * One party's values of a connection, as a map; area is none for a
- * connection without a pixel area, else {Handle, Bytes, write | read}.
+ * connection without a pixel area, else {Handle, Bytes, write | read};
+ * records is none for a connection without record lanes, else
+ * {Lane, PeerLane, PeerBell, Bell}, ERX_FILE_LANE_BYTES each lane.
  */
 static ERL_NIF_TERM
 party_term(ErlNifEnv *env, const erx_dom_party_t *party)
 {
-	ERL_NIF_TERM keys[5], values[5], result;
+	ERL_NIF_TERM keys[6], values[6], result;
 
 	keys[0] = atom(env, "side");
 	values[0] = enif_make_uint64(env, party->side);
@@ -1162,33 +1164,41 @@ party_term(ErlNifEnv *env, const erx_dom_party_t *party)
 	values[4] = party->area_bytes == 0 ? atom(env, "none") :
 	    enif_make_tuple3(env, enif_make_uint64(env, party->area), enif_make_uint64(env, party->area_bytes),
 	    atom(env, party->area_writes ? "write" : "read"));
-	if (!enif_make_map_from_arrays(env, keys, values, 5, &result))
+	keys[5] = atom(env, "records");
+	values[5] = party->record_lane == 0 ? atom(env, "none") :
+	    enif_make_tuple4(env, enif_make_uint64(env, party->record_lane), enif_make_uint64(env, party->peer_record_lane),
+	    enif_make_uint64(env, party->peer_record_bell), enif_make_uint64(env, party->record_bell));
+	if (!enif_make_map_from_arrays(env, keys, values, 6, &result))
 		return (enif_make_new_map(env));
 	return (result);
 }
 
 /*
- * connect(A, B, AReads, BReads, Area, AreaReader): {ok, #{number, a, b}},
- * each party's values in its own table; Area 0 and AreaReader 0 for a
- * connection without a pixel area.
+ * connect(A, B, AReads, BReads, Area, AreaReader, Records): {ok, #{number,
+ * a, b}}, each party's values in its own table; Area 0 and AreaReader 0 for
+ * a connection without a pixel area, and Records true for one with record
+ * lanes, false for one without.
  */
 static ERL_NIF_TERM
 connect_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
 	unsigned int a, b, a_reads, b_reads, area_reader;
 	ErlNifUInt64 area;
+	bool records;
 	erx_dom_linked_t linked;
 	erx_status_t status;
 	ERL_NIF_TERM keys[3], values[3], result;
 
-	if (argc != 6 || !enif_get_uint(env, argv[0], &a) || !enif_get_uint(env, argv[1], &b) ||
+	if (argc != 7 || !enif_get_uint(env, argv[0], &a) || !enif_get_uint(env, argv[1], &b) ||
 	    !enif_get_uint(env, argv[2], &a_reads) || !enif_get_uint(env, argv[3], &b_reads) ||
-	    !enif_get_uint64(env, argv[4], &area) || !enif_get_uint(env, argv[5], &area_reader))
+	    !enif_get_uint64(env, argv[4], &area) || !enif_get_uint(env, argv[5], &area_reader) ||
+	    !(enif_is_identical(argv[6], atom(env, "true")) || enif_is_identical(argv[6], atom(env, "false"))))
 		return (enif_make_badarg(env));
+	records = enif_is_identical(argv[6], atom(env, "true"));
 	if (lib == NULL)
 		return (status_error(env, ERX_ENOTSUP));
 	enif_mutex_lock(lib_lock);
-	status = caller_is_service(env) ? erx_dom_lib_connect(lib, a, b, a_reads, b_reads, area, area_reader, &linked) :
+	status = caller_is_service(env) ? erx_dom_lib_connect(lib, a, b, a_reads, b_reads, area, area_reader, records, &linked) :
 	    ERX_ERIGHTS;
 	enif_mutex_unlock(lib_lock);
 	if (status != ERX_OK)

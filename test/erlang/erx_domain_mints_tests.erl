@@ -241,6 +241,29 @@ other_pairs_have_no_area_test() ->
     ?assertEqual(none, erx_domain_mints:pair_area({5, {configured, ?S}}, {9, request}, Mints)),
     ?assertEqual(none, erx_domain_mints:pair_area({5, {configured, ?T}}, {9, {rows, [{display, ?S, #{}}]}}, Mints)).
 
+%% Record lanes are a fact of the pair too (pair_files/3): a pair of a files service's
+%% server row and a row or session that holds a grant of it, in either order, has them;
+%% a pair joined only by another service's grant, a session whose rows hold none though
+%% its template is granted one, a grant of another server's, and a request's domain have
+%% none.
+files(Grants) ->
+    (windows(Grants))#{files := [data]}.
+
+files_pair_has_record_lanes_test() ->
+    Mints = files([{?G, data, ?S, #{}}]),
+    ?assert(erx_domain_mints:pair_files({5, {configured, ?S}}, {6, {configured, ?G}}, Mints)),
+    ?assert(erx_domain_mints:pair_files({6, {configured, ?G}}, {5, {configured, ?S}}, Mints)),
+    ?assert(erx_domain_mints:pair_files({9, {rows, [{data, ?S, #{}}]}}, {5, {configured, ?S}}, Mints)).
+
+pair_without_a_files_grant_has_no_record_lanes_test() ->
+    Mints = files([{?G, display, ?S, #{}}, {{template, 0}, data, ?S, #{}}, {?T, data, ?G, #{}}]),
+    ?assertNot(erx_domain_mints:pair_files({5, {configured, ?S}}, {6, {configured, ?G}}, Mints)),
+    ?assertNot(erx_domain_mints:pair_files({5, {configured, ?S}}, {9, {rows, []}}, Mints)),
+    ?assertNot(erx_domain_mints:pair_files({5, {configured, ?S}}, {9, {rows, [{display, ?S, #{}}]}}, Mints)),
+    ?assertNot(erx_domain_mints:pair_files({5, {configured, ?S}}, {9, {rows, [{data, ?G, #{}}]}}, Mints)),
+    ?assertNot(erx_domain_mints:pair_files({5, {configured, ?S}}, {9, request}, Mints)),
+    ?assertNot(erx_domain_mints:pair_files({5, {configured, ?S}}, {7, {configured, ?T}}, Mints)).
+
 %% A session's area is its own row's, whatever its template is granted.
 session_pair_has_its_rows_pixels_test() ->
     Mints = windows([{{template, 0}, display, ?S, #{pixels => 3 * 4096}}]),

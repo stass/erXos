@@ -50,6 +50,7 @@
 #include "erx/dom.h"
 #include "erx/dom_lib.h"
 #include "erx/etf.h"
+#include "erx/file_lane.h"
 #include "erx/lane.h"
 #include "liberx/backend/api.h"
 #include "liberx/backend/fiasco/console.h"
@@ -2366,8 +2367,8 @@ case_link(uint32_t program)
 	ids[1] = waiter(program, &system[1]);
 	pages = erx_fiasco_vm_free_pages();
 	passed = passed && ids[0] != 0 && ids[1] != 0 &&
-	    erx_dom_lib_connect(&lib, ids[0], ids[0], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, &linked) == ERX_EINVAL &&
-	    erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, &linked) == ERX_OK &&
+	    erx_dom_lib_connect(&lib, ids[0], ids[0], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, false, &linked) == ERX_EINVAL &&
+	    erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, false, &linked) == ERX_OK &&
 	    linked.number != 0 && linked.a.side != ERX_CAP_NULL && linked.a.peer_side != ERX_CAP_NULL &&
 	    linked.a.peer_bell != ERX_CAP_NULL && linked.b.side != ERX_CAP_NULL &&
 	    linked.b.peer_side != ERX_CAP_NULL && linked.b.peer_bell != ERX_CAP_NULL &&
@@ -2377,7 +2378,7 @@ case_link(uint32_t program)
 	/* The first connection takes the service's tables' pages, as the first domain does; a second takes none. */
 	warm = pages - erx_fiasco_vm_free_pages();
 	pages = erx_fiasco_vm_free_pages();
-	passed = passed && erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, &linked) == ERX_OK &&
+	passed = passed && erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, false, &linked) == ERX_OK &&
 	    linked.a.label == ERX_DOM_SYSTEM_LABEL + 2 && erx_dom_lib_disconnect(&lib, linked.number) == ERX_OK &&
 	    erx_fiasco_vm_free_pages() == pages;
 	say_count("link_warm_pages", warm);
@@ -2389,16 +2390,45 @@ case_link(uint32_t program)
 	 * with the connection's children at the disconnect.
 	 */
 	passed = passed && erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN,
-	    2 * ERX_PAGE_SIZE, ids[0] + ids[1] + 1, &linked) == ERX_EINVAL &&
-	    erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, ERX_PAGE_SIZE + 1, ids[1],
+	    2 * ERX_PAGE_SIZE, ids[0] + ids[1] + 1, false, &linked) == ERX_EINVAL &&
+	    erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, ERX_PAGE_SIZE + 1, ids[1], false,
 	    &linked) == ERX_EINVAL &&
-	    erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 2 * ERX_PAGE_SIZE, ids[1],
+	    erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 2 * ERX_PAGE_SIZE, ids[1], false,
 	    &linked) == ERX_OK &&
 	    linked.a.area != ERX_CAP_NULL && linked.b.area != ERX_CAP_NULL && linked.a.area_writes &&
 	    !linked.b.area_writes && linked.a.area_bytes == 2 * ERX_PAGE_SIZE &&
 	    linked.b.area_bytes == 2 * ERX_PAGE_SIZE && erx_dom_lib_disconnect(&lib, linked.number) == ERX_OK &&
 	    erx_fiasco_vm_free_pages() == pages;
 	say_case("link_area", passed);
+
+	/*
+	 * A connection with record lanes (docs/design-domains.md, "Record
+	 * lanes"): each party holds its own lane, the other's, the other's
+	 * record bell and its own; their charge is the two lanes and the two
+	 * bells beyond a plain connection's, counted in free pages while it
+	 * stands, and goes back with the children at the disconnect. One
+	 * without them holds none.
+	 */
+	{
+		uint64_t plain, with, lanes = 2 * (ERX_FILE_LANE_BYTES + ERX_DOM_BELL_BYTES) / ERX_PAGE_SIZE;
+		bool none, held;
+
+		passed = passed && erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, false,
+		    &linked) == ERX_OK;
+		plain = pages - erx_fiasco_vm_free_pages();
+		none = linked.a.record_lane == 0 && linked.a.peer_record_lane == 0 && linked.a.peer_record_bell == 0 &&
+		    linked.a.record_bell == 0 && linked.b.record_lane == 0 && linked.b.record_bell == 0;
+		passed = passed && erx_dom_lib_disconnect(&lib, linked.number) == ERX_OK &&
+		    erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, true, &linked) == ERX_OK;
+		with = pages - erx_fiasco_vm_free_pages();
+		held = linked.a.record_lane != 0 && linked.a.peer_record_lane != 0 && linked.a.peer_record_bell != 0 &&
+		    linked.a.record_bell != 0 && linked.b.record_lane != 0 && linked.b.peer_record_lane != 0 &&
+		    linked.b.peer_record_bell != 0 && linked.b.record_bell != 0;
+		passed = passed && none && held && with >= plain + lanes &&
+		    erx_dom_lib_disconnect(&lib, linked.number) == ERX_OK && erx_fiasco_vm_free_pages() == pages;
+		say_count("link_records_pages", with - plain);
+		say_case("link_records", passed);
+	}
 
 	pages = erx_fiasco_vm_free_pages();
 	handles = handles_used();
@@ -2407,9 +2437,9 @@ case_link(uint32_t program)
 	for (uint32_t step = 0; passed && step < 2 * ERX_DOM_LINK_STEPS; step++) {
 		lib.fail_step = step / 2;
 		lib.fail_made = step % 2 != 0;
-		/* A connection with a pixel area has every step a connection can have. */
+		/* A connection with a pixel area and record lanes has every step a connection can have. */
 		passed = erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 2 * ERX_PAGE_SIZE,
-		    ids[1], &linked) == ERX_ENOMEM &&
+		    ids[1], true, &linked) == ERX_ENOMEM &&
 		    lib.failed_at == step / 2 && erx_fiasco_vm_free_pages() == pages && handles_used() == handles &&
 		    erx_fiasco_object_handles_used_all() == all && rows_used() == rows;
 		steps = passed ? step + 1 : step;
@@ -2423,7 +2453,7 @@ case_link(uint32_t program)
 	 * Both end and are retired while their connection stands: each outer
 	 * budget stays as remains, and the disconnect destroys both with it.
 	 */
-	passed = erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, &linked) == ERX_OK &&
+	passed = erx_dom_lib_connect(&lib, ids[0], ids[1], ERX_LANE_MIN, ERX_LANE_MIN, 0, 0, false, &linked) == ERX_OK &&
 	    passed;
 	passed = waiters_end(ids, system) && passed;
 	say_count("link_remains", remains_used());

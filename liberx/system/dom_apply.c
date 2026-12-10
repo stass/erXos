@@ -206,6 +206,9 @@ make_step(handle_set_t *set, const erx_dom_step_t *step, uint64_t budget, uint64
 		if (status != ERX_OK)
 			return (status);
 		set_note(set, step, handle);
+		/* A record bell is bound by the party that holds it, to its file thread. */
+		if (step->target == ERX_DOM_OBJ_NONE)
+			return (ERX_OK);
 		return (erx_irq_bind(handle, target, step->label));
 	default:
 		return (ERX_EINVAL);
@@ -1200,7 +1203,7 @@ link_object(const link_t *link, erx_dom_obj_t obj)
 	const uint64_t *const a = link->lib->handles[link->plan->a_slot].made;
 	const uint64_t *const b = link->lib->handles[link->plan->b_slot].made;
 
-	if (obj >= ERX_DOM_OBJ_LINK_BUDGET_A && obj <= ERX_DOM_OBJ_AREA_B)
+	if (obj >= ERX_DOM_OBJ_LINK_BUDGET_A && obj <= ERX_DOM_OBJ_RBELL_B)
 		return (link->handles.made[obj - ERX_DOM_OBJ_LINK_BUDGET_A]);
 	switch (obj) {
 	case ERX_DOM_OBJ_OUTER_A:
@@ -1222,7 +1225,8 @@ link_object(const link_t *link, erx_dom_obj_t obj)
 
 /*
  * Where an install's value goes: the party whose space it enters, as its
- * own side, the other's side, the other's bell or the pixel area; NULL for
+ * own side, the other's side, the other's bell, the pixel area, or its own
+ * record lane, the other's, the other's record bell or its own; NULL for
  * anything else.
  */
 static uint64_t *
@@ -1244,6 +1248,14 @@ link_value(link_t *link, const erx_dom_step_t *step)
 		party->area_writes = (step->rights & ERX_HR_WRITE) != 0;
 		return (&party->area);
 	}
+	if (step->obj == (to_a ? ERX_DOM_OBJ_RLANE_A : ERX_DOM_OBJ_RLANE_B))
+		return (&party->record_lane);
+	if (step->obj == (to_a ? ERX_DOM_OBJ_RLANE_B : ERX_DOM_OBJ_RLANE_A))
+		return (&party->peer_record_lane);
+	if (step->obj == (to_a ? ERX_DOM_OBJ_RBELL_B : ERX_DOM_OBJ_RBELL_A))
+		return (&party->peer_record_bell);
+	if (step->obj == (to_a ? ERX_DOM_OBJ_RBELL_A : ERX_DOM_OBJ_RBELL_B))
+		return (&party->record_bell);
 	return (NULL);
 }
 
@@ -1267,7 +1279,7 @@ link_step(link_t *link, const erx_dom_step_t *step, uint32_t width)
 		}
 		return (erx_dom_install(step, width, objects, link_object(link, step->target), values));
 	}
-	if (step->kind == ERX_DOM_STEP_BELL)
+	if (step->obj == ERX_DOM_OBJ_BELL_A || step->obj == ERX_DOM_OBJ_BELL_B)
 		(step->obj == ERX_DOM_OBJ_BELL_A ? &link->linked.a : &link->linked.b)->label = step->label;
 	return (make_step(&set, step, link_object(link, step->budget), link_object(link, step->target)));
 }
@@ -1294,7 +1306,7 @@ link_view_caps(erx_dom_lib_t *lib, uint32_t row)
 
 erx_status_t
 erx_dom_lib_connect(erx_dom_lib_t *lib, uint32_t a, uint32_t b, uint32_t a_reads, uint32_t b_reads,
-    uint64_t area, uint32_t area_reader, erx_dom_linked_t *linked)
+    uint64_t area, uint32_t area_reader, bool records, erx_dom_linked_t *linked)
 {
 	erx_dom_obj_t undo[ERX_DOM_LINK_STEPS];
 	erx_dom_link_plan_t plan;
@@ -1303,7 +1315,7 @@ erx_dom_lib_connect(erx_dom_lib_t *lib, uint32_t a, uint32_t b, uint32_t a_reads
 	erx_status_t status;
 	uint32_t applied, width;
 
-	status = erx_dom_plan_connect(&lib->view, a, b, a_reads, b_reads, area, area_reader, &plan);
+	status = erx_dom_plan_connect(&lib->view, a, b, a_reads, b_reads, area, area_reader, records, &plan);
 	if (status != ERX_OK)
 		return (status);
 	link = (link_t){ .lib = lib, .plan = &plan };

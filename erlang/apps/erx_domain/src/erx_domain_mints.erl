@@ -199,7 +199,7 @@ from one counter, so a tag names one of them at most.
 
 -export([new/1, step/2, deadline/0, grants/1, granted/3, granted_names/2, granted_services/2, granted_of/3,
          installed_services/2, svc_servers/1, in_place/3, settled/3,
-         pair_area/3]).
+         pair_area/3, pair_files/3]).
 -export_type([state/0, config/0, event/0, action/0, grant/0, key/0, pair/0, query/0]).
 
 -define(DEADLINE, 10000).
@@ -289,7 +289,7 @@ from one counter, so a tag names one of them at most.
                      windows := [name()],
                      inputs := [name()],
                      interfaces := #{{row(), name()} => pos_integer()},
-                     areas := #{row() => [area()]},
+                     held := #{row() => [erx_domain_core:session_row()]},
                      deadline := pos_integer()}.
 %% A party of a pair as the domain service records it: its id and what it holds, a
 %% configured row's grants by its row, a session's facet rows, those its plan gave it
@@ -306,7 +306,8 @@ or system and the grant's limits. A grantee
 {template, T}'s grants are kept nowhere here: each session carries the facet
 rows its plan gave it, in its ready report and as a party. Files names the
 services of the interfaces whose parameters files_grant checks
-(?ERX_FILES_GRANT_SERVICES), whose grants a namespace mounts, and Windows
+(?ERX_FILES_GRANT_SERVICES), whose grants a namespace mounts and whose pairs
+have record lanes (pair_files/3), and Windows
 those of the windows interface, whose grants size their pairs'
 pixel areas (pair_area/3), and Inputs those of the input interface, whose
 grants are read-only (grant_limits/2); none of any by default. Interfaces
@@ -338,7 +339,7 @@ new(#{services := Services, grants := Grants, owner := Owner} = Config) when is_
           reserved => [atom_to_binary(Name) || {_Server, Name} := ?ERX_SERVICE_SVC <- Interfaces],
           next_tag => 1, owner => Owner, files => maps:get(files, Config, []), windows => Windows,
           inputs => maps:get(inputs, Config, []), interfaces => Interfaces,
-          areas => areas(Windows, Grants), deadline => maps:get(deadline, Config, ?DEADLINE)}.
+          held => held(Grants), deadline => maps:get(deadline, Config, ?DEADLINE)}.
 
 %% Each drive's grant record: of the service drive, installed as {drive, N} beside its
 %% grantee, with the interface's limits and drive => N, which its mint request carries.
@@ -972,19 +973,19 @@ start({Grantee, _Name} = Key, {ServerId, GranteeId} = Pair, Cancel,
              set_grant(Key, {introducing, Pair, Tag}, Armed)}
     end.
 
-%% The pixel areas each configured row holds, by its grants of the windows services
-%% Windows. A template's grants are its sessions' facet rows, which each session's party
-%% carries as {rows, Rows} (party_areas/2), and property 18 refuses a windows grant to the system domain,
-%% whose connections no introduction makes.
-areas(Windows, Grants) ->
-    ByGrantee = maps:groups_from_list(fun({Grantee, _, _, _}) -> Grantee end,
-                                      fun({_, Name, Server, Limits}) -> {Name, Server, Limits} end,
-                                      [Grant || {Grantee, _, _, _} = Grant <- Grants, is_integer(Grantee)]),
-    maps:map(fun(_Grantee, Held) -> windows_areas(Held, Windows) end, ByGrantee).
+%% The grants each configured row holds, by the manifest, in the shape of a session's
+%% facet rows. A template's grants are its sessions' facet rows, which each session's party
+%% carries as {rows, Rows} (party_rows/2), and the system domain's are not a party's,
+%% since no introduction makes its connections.
+held(Grants) ->
+    maps:groups_from_list(fun({Grantee, _, _, _}) -> Grantee end,
+                          fun({_, Name, Server, Limits}) -> {Name, Server, Limits} end,
+                          [Grant || {Grantee, _, _, _} = Grant <- Grants, is_integer(Grantee)]).
 
 %% The areas of the facet rows Rows that grant a windows service of Windows: each row's
 %% pixels, or windows_pixels_default where its limits state none, rounded up to whole
 %% pages. The manifest's reader bounds pixels.
+-spec windows_areas([erx_domain_core:session_row()], [name()]) -> [area()].
 windows_areas(Rows, Windows) ->
     [{Server, pages(maps:get(pixels, Limits, ?ERX_WINDOWS_PIXELS_DEFAULT))}
      || {Name, Server, Limits} <- Rows, is_integer(Server), lists:member(Name, Windows)].
@@ -1014,11 +1015,33 @@ pair_area({IdA, HoldsA}, {IdB, HoldsB}, State) ->
         [] -> none
     end.
 
-%% The pixel areas a party holds: a configured row's by the manifest's grants, a
-%% session's by its facet rows, and a request's domain none.
-party_areas({configured, Row}, #{areas := Areas}) -> maps:get(Row, Areas, []);
-party_areas({rows, Rows}, #{windows := Windows}) -> windows_areas(Rows, Windows);
-party_areas(request, _State) -> [].
+%% The pixel areas a party holds, by the grants it holds of the windows services.
+party_areas(Party, #{windows := Windows} = State) -> windows_areas(party_rows(Party, State), Windows).
+
+%% The grants a party holds: a configured row's by the manifest, a session's by its facet
+%% rows, and a request's domain none.
+party_rows({configured, Row}, #{held := Held}) -> maps:get(Row, Held, []);
+party_rows({rows, Rows}, _State) -> Rows;
+party_rows(request, _State) -> [].
+
+-doc """
+Whether the connection between parties A and B, as pair_area/3 takes them, has
+record lanes (docs/design-domains.md, "Record lanes"): true when one party is a
+configured row that serves a files service, one of Files, that the other holds, by
+the manifest's grants to its row or, for a session, by the facet rows its plan gave
+it; false for every other pair, a request's domain always among them. Like
+pair_area/3 it reads only grants and rows fixed before either domain is built, so
+every introduction of the pair makes the same lanes. The lanes have no direction:
+each party writes one and reads the other's, whichever of them serves.
+""".
+-spec pair_files(party(), party(), state()) -> boolean().
+pair_files({_IdA, HoldsA}, {_IdB, HoldsB}, #{files := Files} = State) ->
+    lists:any(fun({{configured, Server}, Other}) ->
+                      lists:any(fun({Name, Row, _Limits}) -> Row =:= Server andalso lists:member(Name, Files) end,
+                                party_rows(Other, State));
+                 ({_Holds, _Other}) ->
+                      false
+              end, [{HoldsA, HoldsB}, {HoldsB, HoldsA}]).
 
 %% The request to the server's mint for the grant Key and its operation Tag, with the
 %% grant's limits as its mark has them (session_limits/2).

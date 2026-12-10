@@ -26,6 +26,7 @@
 #include <stdint.h>
 
 #include "erx/dom.h"
+#include "erx/file_lane.h"
 #include "erx/lane.h"
 
 static bool	life_add(uint64_t, uint64_t, uint64_t *);
@@ -237,11 +238,11 @@ life_room(const erx_dom_view_t *view, const erx_dom_t *dom)
 erx_status_t
 erx_dom_plan_connect(const erx_dom_view_t *view, uint32_t a, uint32_t b,
     uint32_t a_reads, uint32_t b_reads, uint64_t area, uint32_t area_reader,
-    erx_dom_link_plan_t *plan)
+    bool records, erx_dom_link_plan_t *plan)
 {
 	const erx_dom_t *da, *db;
 	const erx_dom_grant_row_t *row;
-	erx_dom_link_plan_t draft = { .a = a, .b = b, .area_reader = area_reader };
+	erx_dom_link_plan_t draft = { .a = a, .b = b, .area_reader = area_reader, .records = records };
 	bool made[ERX_DOM_OBJ_MADE_COUNT] = { false };
 	uint64_t side_a = erx_lane_side_bytes(b_reads);
 	uint64_t side_b = erx_lane_side_bytes(a_reads);
@@ -259,6 +260,10 @@ erx_dom_plan_connect(const erx_dom_view_t *view, uint32_t a, uint32_t b,
 	if (area_reader == a && !life_add(child_a, area, &child_a))
 		return (ERX_EINVAL);
 	if (area_reader == b && !life_add(child_b, area, &child_b))
+		return (ERX_EINVAL);
+	/* Each party reads the other's record lane and binds its own record bell, on its own child. */
+	if (records && (!life_add(child_a, ERX_FILE_LANE_BYTES + ERX_DOM_BELL_BYTES, &child_a) ||
+	    !life_add(child_b, ERX_FILE_LANE_BYTES + ERX_DOM_BELL_BYTES, &child_b)))
 		return (ERX_EINVAL);
 	da = &view->domains[draft.a_slot];
 	db = &view->domains[draft.b_slot];
@@ -310,6 +315,21 @@ erx_dom_plan_connect(const erx_dom_view_t *view, uint32_t a, uint32_t b,
 		    .obj = area_reader == b ? ERX_DOM_OBJ_AREA_A : ERX_DOM_OBJ_AREA_B,
 		    .budget = area_reader == b ? ERX_DOM_OBJ_LINK_BUDGET_B :
 		    ERX_DOM_OBJ_LINK_BUDGET_A, .size = area };
+	/*
+	 * The record lanes, each named by its writer and charged to its reader's
+	 * child, and their bells, each named by and charged to the party that
+	 * binds it to its file thread, so it is bound to nothing here.
+	 */
+	if (records) {
+		draft.steps[draft.nsteps++] = (erx_dom_step_t){ .kind = ERX_DOM_STEP_MEM,
+		    .obj = ERX_DOM_OBJ_RLANE_A, .budget = ERX_DOM_OBJ_LINK_BUDGET_B, .size = ERX_FILE_LANE_BYTES };
+		draft.steps[draft.nsteps++] = (erx_dom_step_t){ .kind = ERX_DOM_STEP_MEM,
+		    .obj = ERX_DOM_OBJ_RLANE_B, .budget = ERX_DOM_OBJ_LINK_BUDGET_A, .size = ERX_FILE_LANE_BYTES };
+		draft.steps[draft.nsteps++] = (erx_dom_step_t){ .kind = ERX_DOM_STEP_BELL,
+		    .obj = ERX_DOM_OBJ_RBELL_A, .budget = ERX_DOM_OBJ_LINK_BUDGET_A };
+		draft.steps[draft.nsteps++] = (erx_dom_step_t){ .kind = ERX_DOM_STEP_BELL,
+		    .obj = ERX_DOM_OBJ_RBELL_B, .budget = ERX_DOM_OBJ_LINK_BUDGET_B };
+	}
 	for (uint32_t index = 0; index < draft.nsteps; index++)
 		made[draft.steps[index].obj] = true;
 	/* Each party's share comes from erx_dom_grants alone (A7), of what it made. */
@@ -350,9 +370,10 @@ life_granted(const erx_dom_step_t *step)
 /*
  * One step of a connection against what the steps before it made. The
  * pairs below are the charging rule: each child from its own party's
- * outer budget, the side a reads (b's), a's bell and the pixel area a reads
- * (AREA_B) on a's child, and the same for b; a connection has one area at
- * most.
+ * outer budget, the side a reads (b's), a's bell, the pixel area a reads
+ * (AREA_B), the record lane a reads (b's) and a's record bell on a's child,
+ * and the same for b; a connection has one area at most, and a record
+ * lane is ERX_FILE_LANE_BYTES and its bell bound to nothing.
  */
 static bool
 life_step_ok(const erx_dom_step_t *step, const bool *made)
@@ -381,8 +402,16 @@ life_step_ok(const erx_dom_step_t *step, const bool *made)
 		    step->budget == ERX_DOM_OBJ_LINK_BUDGET_A) ||
 		    (obj == ERX_DOM_OBJ_AREA_A && !made[ERX_DOM_OBJ_AREA_B] &&
 		    step->size % ERX_PAGE_SIZE == 0 &&
-		    step->budget == ERX_DOM_OBJ_LINK_BUDGET_B)));
+		    step->budget == ERX_DOM_OBJ_LINK_BUDGET_B) ||
+		    (obj == ERX_DOM_OBJ_RLANE_A && step->size == ERX_FILE_LANE_BYTES &&
+		    step->budget == ERX_DOM_OBJ_LINK_BUDGET_B) ||
+		    (obj == ERX_DOM_OBJ_RLANE_B && step->size == ERX_FILE_LANE_BYTES &&
+		    step->budget == ERX_DOM_OBJ_LINK_BUDGET_A)));
 	case ERX_DOM_STEP_BELL:
+		if (obj == ERX_DOM_OBJ_RBELL_A || obj == ERX_DOM_OBJ_RBELL_B)
+			return (fresh && charged && step->label == 0 && step->target == ERX_DOM_OBJ_NONE &&
+			    step->budget == (obj == ERX_DOM_OBJ_RBELL_A ? ERX_DOM_OBJ_LINK_BUDGET_A :
+			    ERX_DOM_OBJ_LINK_BUDGET_B));
 		/* Label 1 is the system connection's (ERX_DOM_SYSTEM_LABEL). */
 		return (fresh && charged && step->label > ERX_DOM_SYSTEM_LABEL &&
 		    step->label < ERX_LABEL_SPLIT &&
@@ -436,6 +465,10 @@ erx_dom_link_check(const erx_dom_link_plan_t *plan)
 	if (plan->area_reader != (made[ERX_DOM_OBJ_AREA_A] ? plan->b :
 	    made[ERX_DOM_OBJ_AREA_B] ? plan->a : 0))
 		return (ERX_EINVAL);
+	/* Both record lanes and both their bells, or none, as the plan says. */
+	for (uint32_t obj = ERX_DOM_OBJ_RLANE_A; obj <= ERX_DOM_OBJ_RBELL_B; obj++)
+		if (made[obj] != plan->records)
+			return (ERX_EINVAL);
 	return (ERX_OK);
 }
 

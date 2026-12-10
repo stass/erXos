@@ -1739,10 +1739,10 @@ open_side(Agent, Id, Pid, Ref, Values) ->
 %% The library's own refusals, a party at its limit or with an outer budget that cannot
 %% fund its child for the connection, are system_limit too, and its einval for a domain
 %% it has ended before the end reached the service is badarg, as for any ended domain.
-%% The connection carries the pair's pixel area, which the mint core decides from the two
-%% domains' origins alone, a session's with the facet rows its plan gave it
-%% (erx_domain_mints:pair_area/3), so whichever introduction makes the connection, a
-%% grant's or a request's, makes the same area.
+%% The connection carries the pair's pixel area and its record lanes, which the mint core
+%% decides from the two domains' origins alone, a session's with the facet rows its plan
+%% gave it (erx_domain_mints:pair_area/3 and pair_files/3), so whichever introduction
+%% makes the connection, a grant's or a request's, makes the same area and lanes.
 introduce(_A, _B, #{lib := none} = State) ->
     {{error, enotsup}, State};
 introduce(A, B, #{core := Core, links := Links, lib := Lib, mints := Mints} = State) ->
@@ -1757,7 +1757,8 @@ introduce(A, B, #{core := Core, links := Links, lib := Lib, mints := Mints} = St
                     case erx_domain_links:room(A, Links) andalso erx_domain_links:room(B, Links) of
                         true ->
                             {Area, AreaReader} = connection_area({A, HoldsA}, {B, HoldsB}, Mints),
-                            Made = Lib:connect(A, B, ReaderA, ReaderB, Area, AreaReader),
+                            Records = erx_domain_mints:pair_files({A, HoldsA}, {B, HoldsB}, Mints),
+                            Made = Lib:connect(A, B, ReaderA, ReaderB, Area, AreaReader, Records),
                             connect(Made, A, B, ReaderA, ReaderB, State);
                         false -> {{error, system_limit}, State}
                     end;

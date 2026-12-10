@@ -130,8 +130,12 @@ item(id: :file_requests_package_5_serving_cores, title: "files, file requests pa
     record decoder's head and tail passes; its exhaustive test of one position from generation
     2^63 - 3 with a peer writing any word at any time, its test that no lane word is loaded twice
     in a call, seven seeded faults (`test/host/erx_file_lane_test.rb`), and the fuzz targets of
-    both readers (`file_lane_record`, `file_lane_reply`). Not built: the lanes' memory and bells
-    in the domain library, the cores' entries as the two pools at a server, the serving core's
+    both readers (`file_lane_record`, `file_lane_reply`). The domain library makes a connection's
+    two record lanes and their bells, each charged to its reader's child, for a pair the manifest
+    joins by a files grant (`erx_dom_plan_connect`'s `records`, `erx_domain_mints:pair_files/3`),
+    and installs them, but no runtime maps a lane or binds its bell yet, and `connection_up`
+    does not name them, since nothing in a runtime owns them before the file thread does. Not
+    built: the cores' entries as the two pools at a server, the serving core's
     step and owners' rows, fills and change reports with their exhaustive model test, the two
     cores over shared memory under ThreadSanitizer ("A record lane" of the design's tests), and
     rung 5 and 6 of the ladder. A reply the client's record refuses, and `held` on a wait entry,

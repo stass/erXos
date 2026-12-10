@@ -90,7 +90,7 @@
 #define ERX_DOM_SPACES		0x2u	/* holds SPACES, with a sub-space group */
 #define ERX_DOM_FLAGS_KNOWN	(ERX_DOM_SECRET | ERX_DOM_SPACES)
 
-/* What a plan reserves on a budget for one bell, an IRQ object. */
+/* What a plan reserves on a budget for one bell, an IRQ object, a record bell too. */
 #define ERX_DOM_BELL_BYTES	ERX_PAGE_SIZE
 /* The most devices one configured domain holds, in all its units. */
 #define ERX_DOM_DEVICES_MAX	8u
@@ -108,7 +108,7 @@
 #define ERX_DOM_UNIT_WINDOWS_MAX	8u
 #define ERX_DOM_UNIT_LINES_MAX	8u
 /* The most steps a creation plan holds: its own and a GIVE step per unit. */
-#define ERX_DOM_PLAN_STEPS_MAX	(44u + ERX_DOM_GIVES_MAX)
+#define ERX_DOM_PLAN_STEPS_MAX	(52u + ERX_DOM_GIVES_MAX)
 /* The fields of erx_runtime_limits_t a request may leave out; dom_core.c
  * pins the layout, so a new field fails the build until it is handled. */
 #define ERX_DOM_LIMITS_FIELDS	11u
@@ -962,6 +962,10 @@ typedef enum erx_dom_obj {
 	ERX_DOM_OBJ_BELL_B,		/* bound to b's group */
 	ERX_DOM_OBJ_AREA_A,		/* the pixel area a writes and b reads */
 	ERX_DOM_OBJ_AREA_B,		/* the pixel area b writes and a reads */
+	ERX_DOM_OBJ_RLANE_A,		/* a's record lane: a writes it, b reads it */
+	ERX_DOM_OBJ_RLANE_B,		/* b's record lane: b writes it, a reads it */
+	ERX_DOM_OBJ_RBELL_A,		/* a's record bell: a binds it, b rings it */
+	ERX_DOM_OBJ_RBELL_B,		/* b's record bell: b binds it, a rings it */
 	/*
 	 * A unit given to a domain (erx_dom_plan_unit_give). Device d is
 	 * devices[d] of the give, and its objects are the kind's first
@@ -1225,12 +1229,13 @@ typedef struct erx_dom_grant_row {
 /*
  * Every install a plan may make into a domain's table (A7), one row per
  * object and the space it goes into: nine for a creation, into SPACE;
- * three into each party of a connection; and five into a unit's holder,
+ * three into each party of a connection, one more into each for a pixel
+ * area and four more for record lanes; and five into a unit's holder,
  * where the row of DEV_WINDOW covers every register window and the row of
  * DEV_IRQ every line, and each of the rows of DEV_DMA, DEV_MEMORY and
  * DEV_KEPT every device's.
  */
-#define ERX_DOM_GRANTS_ROWS	24u
+#define ERX_DOM_GRANTS_ROWS	32u
 extern const erx_dom_grant_row_t erx_dom_grants[ERX_DOM_GRANTS_ROWS];
 
 /*
@@ -1469,8 +1474,11 @@ uint32_t	erx_dom_install_run(const erx_dom_step_t *steps, uint32_t nsteps);
  * neither a failed connect's undo nor a disconnect leaves anything in a
  * living party's table, and no install needs a slot of its own.
  */
-/* Seven objects made and eight installs: three for each party, and the area's two. */
-#define ERX_DOM_LINK_STEPS	15u
+/*
+ * Eleven objects made and sixteen installs: three for each party, the
+ * area's two, and four for each party of a connection with record lanes.
+ */
+#define ERX_DOM_LINK_STEPS	27u
 
 typedef struct erx_dom_link_plan {
 	uint32_t	a, b;		/* the parties' domain ids */
@@ -1478,16 +1486,20 @@ typedef struct erx_dom_link_plan {
 	uint32_t	row;		/* the free connection row it takes */
 	uint32_t	number;		/* its number, view->next_connection */
 	uint32_t	area_reader;	/* a or b when it makes a pixel area, else 0 */
+	bool		records;	/* whether it makes record lanes */
 	uint32_t	nsteps;
 	erx_dom_step_t	steps[ERX_DOM_LINK_STEPS];
 } erx_dom_link_plan_t;
 
 /*
- * Plans erx_dom_connect(a, b, a_reads, b_reads, area, area_reader):
+ * Plans erx_dom_connect(a, b, a_reads, b_reads, area, area_reader, records):
  * a_reads sizes the data area of the side a reads, b's, and b_reads the
  * one b reads; an area other than 0 adds a pixel area of that many bytes,
  * which area_reader maps read-only and the other party writes, charged to
- * area_reader's child (docs/design-display.md, "The pixel area"). ERX_OK;
+ * area_reader's child (docs/design-display.md, "The pixel area"); records
+ * adds a record lane each party writes, ERX_FILE_LANE_BYTES charged to
+ * the other's child, and a record bell each party binds, charged to its
+ * own (docs/design-domains.md, "Record lanes"). ERX_OK;
  * ERX_EINVAL for a == b, a domain with no record or outside built and
  * running, a size that is not a lane's, an area that is not a whole
  * number of pages, or an area whose
@@ -1499,13 +1511,15 @@ typedef struct erx_dom_link_plan {
  */
 erx_status_t	erx_dom_plan_connect(const erx_dom_view_t *, uint32_t a,
 		    uint32_t b, uint32_t a_reads, uint32_t b_reads,
-		    uint64_t area, uint32_t area_reader,
+		    uint64_t area, uint32_t area_reader, bool records,
 		    erx_dom_link_plan_t *plan);
 
 /*
  * Checks a connection's plan whole: each object is charged to the child of
  * the party that reads it or waits on it, the pixel area too, one at most,
- * of whole pages and read by the party area_reader names; each child is
+ * of whole pages and read by the party area_reader names, the record
+ * lanes and their bells all or none, as records says, each lane of
+ * ERX_FILE_LANE_BYTES and each bell bound to nothing; each child is
  * carved from its own party's outer budget, and each install has its row
  * of erx_dom_grants. ERX_EINVAL otherwise.
  */

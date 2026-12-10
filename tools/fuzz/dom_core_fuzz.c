@@ -377,7 +377,7 @@ fuzz_life(const fuzz_input_t *in, bool connect)
 
 	if (connect) {
 		if (erx_dom_plan_connect(&view, in->a, in->b, in->a_reads,
-		    in->b_reads, in->area, in->area_reader, &link) != ERX_OK)
+		    in->b_reads, in->area, in->area_reader, false, &link) != ERX_OK)
 			return;
 		if (erx_dom_link_check(&link) != ERX_OK || link.a == link.b ||
 		    link.a_slot >= 3 || link.b_slot >= 3 || link.row >= 3 ||
@@ -416,7 +416,7 @@ fuzz_life(const fuzz_input_t *in, bool connect)
 		    link.number + 1))
 			abort();
 		if (erx_dom_plan_connect(&view, in->a, in->b, in->a_reads,
-		    in->b_reads, in->area, in->area_reader, &again) == ERX_OK &&
+		    in->b_reads, in->area, in->area_reader, false, &again) == ERX_OK &&
 		    (again.row == link.row || again.number != view.next_connection))
 			abort();
 		return;

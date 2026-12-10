@@ -34,6 +34,10 @@ class DomLifeTest < Minitest::Test
   LINK_STEPS = %w[CARVE CARVE MEM MEM BELL BELL INSTALL INSTALL INSTALL INSTALL INSTALL INSTALL].freeze
   # The same with the pixel area made after the bells and installed into each party.
   AREA_STEPS = (LINK_STEPS[0, 6] + %w[MEM] + LINK_STEPS[6..] + %w[INSTALL INSTALL]).freeze
+  # With record lanes: two lanes and two bells after the bells, four installs into each party.
+  RECORDS_STEPS = (LINK_STEPS[0, 6] + %w[MEM MEM BELL BELL] + LINK_STEPS[6..] + %w[INSTALL] * 8).freeze
+  # Both: the area first, then the record lanes.
+  ALL_STEPS = (LINK_STEPS[0, 6] + %w[MEM MEM MEM BELL BELL] + LINK_STEPS[6..] + %w[INSTALL] * 10).freeze
 
   # The side a reads is b's, 64 KiB of data plus its two pages, and a's bell:
   # a's child; b reads 16 KiB.
@@ -53,6 +57,12 @@ class DomLifeTest < Minitest::Test
     'area_one_page' => '0 reader=5 children=81920,28672 mem=B,a,4096 install=a,r install=b,rw recorded=5',
     'area_unaligned' => EINVAL, 'area_half_page' => EINVAL, 'area_no_reader' => EINVAL,
     'area_third_reader' => EINVAL, 'area_reader_alone' => EINVAL, 'area_child_wraps' => EINVAL,
+    # Each record lane, 8 KiB of positions and 2 MiB of slots, on its reader's child, each
+    # record bell on its binder's, bound to nothing; BIND only to the bell's binder.
+    'records' => '0 records=1 children=2187264,2138112 mem=lane_a,b,2105344 mem=lane_b,a,2105344 ' \
+                 'irq=bell_a,a,none irq=bell_b,b,none install=lane_a,a,w install=lane_b,a, install=bell_b,a,t ' \
+                 'install=bell_a,a,b install=lane_b,b,w install=lane_a,b, install=bell_a,b,t install=bell_b,b,b lane=1',
+    'records_none' => '0 records=0 children=77824,28672 lane=1',
     # erx_dom_link_record: row 2, the parties' labels and the next number after it.
     'record_ok' => '0 row=20,5,6 labels=2,4 next=21', 'record_then_quota' => ELIMIT,
     'record_twice' => '-1 row=20,5,6 labels=2,4 next=21',
@@ -163,6 +173,8 @@ DEVICES = {
               child_from_peer child_from_principal bell_on_peer_group bell_label_zero bell_label_split
               out_of_order made_twice too_many obj_range same_party number_zero
               area_writer_pays area_reader_unset area_reader_writer area_reader_writable area_twice area_unaligned
+              rlane_writer_pays rlane_system_pays rlane_outer_pays rlane_short rbell_bound rbell_ringer_pays
+              records_unset records_one_lane rlane_peer_writable rbell_ringer_binds records_without_lanes
               dev_gate dev_install_resource dev_install_unmade dev_window_phys dev_foreign_space
               dev_resource_not_root dev_window_system_pays dev_memory_holder_pays dev_window_unaligned
               dev_window_meets dev_out_of_order dev_dma_and_memory dev_system_holder dev_too_many
@@ -321,6 +333,8 @@ DEVICES = {
     assert_includes lines, 'dev-explore 1 steps=35'
     assert_includes lines, "area-steps #{AREA_STEPS.join(' ')}"
     assert_includes lines, "area-b-steps #{AREA_STEPS.join(' ')}"
+    assert_includes lines, "records-steps #{RECORDS_STEPS.join(' ')}"
+    assert_includes lines, "all-steps #{ALL_STEPS.join(' ')}"
   end
 
   # Each party's installs, and a give's into its holder, take ceil(K / 4)
@@ -373,8 +387,9 @@ DEVICES = {
     assert_includes lines, 'seeded valid 0'
     assert_includes lines, 'seeded dev_valid 0'
     assert_includes lines, 'seeded area_valid 0'
+    assert_includes lines, 'seeded records_valid 0'
     SEEDED.each { |name| assert_includes lines, "seeded #{name} #{EINVAL}", name }
-    assert_equal SEEDED.size + 3, lines.size
+    assert_equal SEEDED.size + 4, lines.size
   end
 
   def test_each_mutant_changes_its_line
