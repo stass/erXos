@@ -1411,8 +1411,9 @@ answers its earliest deadline through a pure `next_deadline/1`
 (`infinity` when it has none). Only the process at its edge reads the
 clock: it keeps one wake-up timer no later than that deadline, and the
 timer's message is a hint to step the core with the current time, never
-an event in itself. Leaving a state drops its deadline, so nothing is
-cancelled and no stale timer message needs recognising; and the core's
+an event in itself. Leaving a state drops its deadline, so the core
+cancels nothing, and a stale timer message is a look at the clock that
+finds nothing due; and the core's
 tests treat the clock as one more input
 ([style.md](style.md#functional-core),
 [design-network-stack.md](design-network-stack.md#deadlines-not-timers)).

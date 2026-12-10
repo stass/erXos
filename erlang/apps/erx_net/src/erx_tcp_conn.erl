@@ -45,8 +45,8 @@ socket process is gone then gives both of its buffers back to the grant
 the FIN, its receive queue was dropped with the socket process, and nothing more can be
 queued or delivered; with them it leaves the grant's sockets, so a client's closed
 connections hold none of the grant's `buffers` or `sockets` limit through the 2MSL wait.
-Then the loop arms the clock no later than the earliest of the step's deadline and the
-connect deadline.
+Then the loop arms the clock at the earliest of the step's deadline and the connect
+deadline.
 
 **The socket protocol** (docs/design-network-stack.md, "The socket process"). The
 connection's owner is its socket process, the grant's caller, which it monitors and the
@@ -773,7 +773,7 @@ timeouts(#state{connect = {From, Deadline}} = S) when is_integer(Deadline) ->
 timeouts(S) ->
     S.
 
-%% One hint no later than the earliest deadline: the step's and the connect's.
+%% One hint at the earliest deadline: the step's and the connect's.
 arm(#state{tcb = Tcb, connect = Connect, armed = Armed} = S) ->
     Deadlines = [erx_tcp:next_deadline(Tcb)] ++ [D || {_, D} <- [Connect]],
     S#state{armed = erx_net_clock:arm_by(lists:min(Deadlines), Armed)}.

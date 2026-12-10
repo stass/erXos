@@ -6,7 +6,8 @@ require 'minitest/autorun'
 require_relative 'erx_net_eunit'
 
 # Runs the EUnit cases of the network stack's effect layer: the interface core against
-# canned frames (test/erlang/erx_net_if_core_tests.erl), the driver and pipe with a
+# canned frames (test/erlang/erx_net_if_core_tests.erl), the clock's one timer
+# (erx_net_clock_tests.erl), the driver and pipe with a
 # stand-in interface (erx_net_driver_tests.erl) and a TCP connection's loop with a
 # stand-in interface, driver and peer (erx_tcp_conn_tests.erl), the grant's sockets and
 # buffer reservations (erx_net_grant_core_tests.erl), and seeds the faults the design names for
@@ -16,6 +17,10 @@ class ErxNetEffectTest < Minitest::Test
 
   def test_interface_core_passes_under_eunit
     assert_erx_net_eunit(:erx_net_if_core_tests)
+  end
+
+  def test_clock_hints_only_at_the_live_deadline
+    assert_erx_net_eunit(:erx_net_clock_tests)
   end
 
   def test_driver_and_pipe_pass_under_eunit

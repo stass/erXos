@@ -21,8 +21,10 @@ The clock is chosen once, by `select/1`, before any process of the stack starts:
 
 A hint, the message `{erx_net_clock, hint}`, is only a hint: a process that gets one
 looks at its own deadlines, which may have moved. `arm_by/2` keeps at most one timer per
-caller, as the virtual clock keeps one deadline per caller: it arms only when the new
-deadline is earlier than the armed one, and then cancels the armed timer. A process passes
+caller, at its earliest deadline, as the virtual clock keeps one deadline per caller and
+FreeBSD's TCP keeps one callout at `tcp_timer_next`'s earliest (`tcp_timer_activate`,
+`tcp_timer.c:906-935`): when that deadline changes, it cancels the armed timer and starts
+one at the new deadline, if there is one. A process passes
 its `armed()` through `hinted/1` when a hint arrives: the cancel is asynchronous, so the
 hint may be the replaced timer's, and only a hint at or after the armed deadline is that
 timer's own. Both sources keep the contract this rests on: the hint for a deadline arrives
@@ -41,8 +43,8 @@ the virtual clock sets the time before it sends).
 -type source() :: monotonic | {virtual, Clock :: pid()}.
 
 -doc """
-The one timer a process has pending: its deadline and the timer to cancel when an earlier
-one replaces it, or `infinity` when none is pending.
+The one timer a process has pending: its deadline and the timer to cancel when the
+deadline changes, or `infinity` when none is pending.
 """.
 -type armed() :: {integer(), reference()} | infinity.
 
@@ -75,24 +77,27 @@ arm(Deadline) when is_integer(Deadline) ->
     ok.
 
 -doc """
-Arms `Next` when no timer is pending or it comes before the pending one, which it then
-cancels, and returns what is armed now.
+Keeps the one pending timer at `Next`, the caller's earliest deadline, and returns what is
+armed now: the pending timer when it is already at `Next`; otherwise the pending one is
+cancelled, and a timer at `Next` started unless `Next` is `infinity`. A deadline that
+moves later or goes away thus sends no hint at the old one.
 """.
 -spec arm_by(integer() | infinity, armed()) -> armed().
-arm_by(infinity, Armed) ->
+arm_by(Next, {Next, _Timer} = Armed) ->
     Armed;
-arm_by(Next, infinity) ->
-    {Next, start(Next)};
-arm_by(Next, {Deadline, Timer}) when Next < Deadline ->
+arm_by(Next, {_Deadline, Timer}) ->
     _ = cancel(Timer),
-    {Next, start(Next)};
-arm_by(_Next, Armed) ->
-    Armed.
+    arm_by(Next, infinity);
+arm_by(infinity, infinity) ->
+    infinity;
+arm_by(Next, infinity) ->
+    {Next, start(Next)}.
 
 -doc """
-What is armed once a hint has arrived: nothing when the armed deadline has passed, since
-its timer has fired; otherwise the hint was a replaced timer's, and the armed one is still
-pending.
+What is armed once a hint has arrived: nothing when the armed deadline has passed, whose
+timer has fired or fires within the millisecond; otherwise the hint was a replaced timer's,
+and the armed one is still pending. A replaced timer's hint taken after the armed deadline
+thus drops a timer still pending, whose hint then costs one more look and misses nothing.
 """.
 -spec hinted(armed()) -> armed().
 hinted({Deadline, _Timer} = Armed) ->

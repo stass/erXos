@@ -46,7 +46,7 @@ Decisions every reader needs:
   process per layer.
 * **Deadlines, not timers.** A connection's timers are deadlines in its
   state, as FreeBSD 15 keeps them and as every protocol core keeps them
-  ([design.md](design.md#drivers-and-dma), "Deadlines in state"), and the process holds one Erlang timer at the earliest. A timer message is a hint to look at the clock, never
+  ([design.md](design.md#drivers-and-dma), "Deadlines in state"), and the process holds one Erlang timer at the earliest, moved when the earliest moves. A timer message is a hint to look at the clock, never
   an event in itself, so a late, early or duplicate one changes nothing.
 * **Every packet queue is credited.** A process that hands packets to
   another does so only against a credit the receiver published. Every
@@ -388,18 +388,21 @@ shape. A connection's state holds its deadlines (retransmission or
 persist, keepalive, delayed ACK, 2MSL, which also ends FIN-WAIT-2, and
 whatever the loss-detection module asks for);
 `erx_tcp:next_deadline/1` returns the earliest. After
-every step the process makes sure one hint is armed no later than that
-deadline, through `erx_net_clock:arm/1` ([The clock](#the-clock)): it
-arms one when none is outstanding or the deadline is earlier than the
-outstanding one, and otherwise leaves the outstanding one, which may then
-arrive early. When a hint arrives, the process calls `step({expired, Now}, ...)`,
-which runs every deadline at or before `Now` and does nothing for the
-rest.
+every step the process keeps its one hint armed at that deadline,
+through `erx_net_clock:arm_by/2` ([The clock](#the-clock)), as
+`tcp_timer_activate` resets FreeBSD's one callout at `tcp_timer_next`'s
+earliest or stops it when none is left (`tcp_timer.c:906-935`): when the
+earliest deadline changes, the outstanding timer is cancelled and one
+is started at the new deadline, if there is one. A deadline that moves
+later or goes away, as the delayed ACK's does when the reply carries the
+ACK, thus sends no hint at the old time. When a hint arrives, the
+process calls `step({expired, Now}, ...)`, which runs every deadline at
+or before `Now` and does nothing for the rest.
 
-A timer message carries no meaning of its own, so there is nothing to
-cancel and no stale message to recognise: restarting the retransmission
-timer on an ACK is a field update, and a timer that fires early is a
-look at the clock that finds nothing due. FreeBSD's rule that the
+A timer message carries no meaning of its own: restarting the
+retransmission timer on an ACK is a field update in the step, after
+which the process moves its one timer, and a hint whose cancel crossed
+it in the mailbox is a look at the clock that finds nothing due. FreeBSD's rule that the
 retransmission and persist timers are never both armed becomes a type:
 `send_timer :: none | {rexmt, Deadline} | {persist, Deadline}`. The
 count of timeouts in a row, `t_rxtshift`, is a field of its own,
@@ -3414,22 +3417,23 @@ through it, and through nothing else.
 The clock is chosen once, from the `clock` key, before any process
 starts. `monotonic`, the default and the only value the network domain's
 configuration sets, is ERTS's monotonic clock, `erlang:send_after/4` at
-the deadline rounded up to the millisecond, and `erx_bytes:entropy/1`.
+the deadline rounded up to the millisecond, `erlang:cancel_timer/2` when
+the deadline changes, and `erx_bytes:entropy/1`.
 `{virtual, Clock}` is a test's clock process, served by `erx_net_vclock`,
 test code packed into no image and no release; where it is absent the
 application refuses to start with `{error, {seam, clock,
 erx_net_vclock}}`, so a production build cannot run on a virtual clock or
 a seeded generator. The virtual clock shares the time through an
-`atomics` counter, keeps one deadline per caller (the earliest given)
-until it sends that caller's hint, draws entropy from an `erx_net_rand`
+`atomics` counter, keeps one deadline per caller (the last armed, which
+a cancel clears) until it sends that caller's hint, draws entropy from an `erx_net_rand`
 generator keyed by the run's seed, and moves only when the test advances
 it, setting the new time first and then hinting every caller whose
 deadline it reached, in order of deadline and then of arming.
 
 A virtual clock is this simple because a hint is only a hint
-([Deadlines, not timers](#deadlines-not-timers)): the clock never cancels
-anything, and a hint for a deadline that has since moved finds nothing
-due. Every timeout of the stack is a deadline in some owner's state, a
+([Deadlines, not timers](#deadlines-not-timers)): the clock holds no
+timers, only one deadline per caller, and a hint for a deadline that has
+since moved finds nothing due. Every timeout of the stack is a deadline in some owner's state, a
 request's `Timeout` included, so nothing waits on a timer the virtual
 clock does not see; a local call between stack processes waits with a
 monitor and the timeout `infinity`. A build check keeps it so

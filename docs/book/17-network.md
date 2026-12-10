@@ -199,12 +199,14 @@ longer wanted. Every cancel then races with a timer message already in
 the mailbox, and each handler must recognise a stale one.
 
 Instead a connection's state holds its deadlines,
-`erx_tcp:next_deadline/1` returns the earliest, and after every step the process makes sure one
-**hint** is armed no later than that deadline. When a hint arrives,
-the step runs every deadline that is due. A timer message carries no
-meaning of its own, so there is nothing to cancel: restarting the
-retransmission timer on an ACK is a field update, and a hint that
-arrives early finds nothing due.
+`erx_tcp:next_deadline/1` returns the earliest, and after every step the process keeps one
+**hint** armed at that deadline, moving it when the earliest deadline
+moves and cancelling it when none is left, as FreeBSD keeps one callout
+per connection. When a hint arrives, the step runs every deadline that
+is due. A timer message carries no meaning of its own: restarting the
+retransmission timer on an ACK is a field update in the step, after
+which the process moves its one timer, and a hint whose cancel came too
+late finds nothing due.
 
 The rule that the retransmission and persist timers are never both
 armed is a type, so it cannot be broken. The field in
