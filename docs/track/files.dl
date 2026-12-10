@@ -546,6 +546,13 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's descript
     session's file thread makes no tree. The offset's turn, the status flags and `openat` over
     the receiver's table come with reads and writes. The core fuzz target's owner-open steps
     only ever meet numbers that name nothing, since its core has no lane to make a grant on.
+    Programs' /tmp cannot move to the core's tree alone: the session's Erlang still serves
+    /tmp through erx_ramfs, so a file the shell writes (the programs suite's stdio case)
+    would be missing from the programs' /tmp. The tree's Erlang callers come with it,
+    erx_ramfs as an owner over the core or prim_file on the core. Before package 5, an
+    owner open in a session has no grant table to be a row of: the session's records for
+    another domain's files go to its Erlang and on through the sender of package 3, and
+    the design does not say what the description of such an open names.
     """).
   see(target: "docs/design-file-requests.md#descriptions").
   see(target: "docs/design-file-requests.md#trees").

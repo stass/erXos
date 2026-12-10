@@ -2228,7 +2228,10 @@ the file thread's receive. An index
 whose generation reaches the largest the label holds is retired and
 never given out again, as a capability slot retires before its
 generation wraps; the label's width is a limit of `abi/erx_abi.txt`
-([design-fiasco.md](design-fiasco.md#message-gates)).
+([design-fiasco.md](design-fiasco.md#message-gates)). A session's core
+holds at most `session_file_images` images at once, its live programs
+and those that ended with records in flight; a start past it is
+refused with `ENOMEM`.
 
 The file thread is a worker, so it sits at seat 0 of its runtime's run
 ([design-runtime.md](design-runtime.md#cpus-and-threads)). On Fiasco a

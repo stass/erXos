@@ -148,6 +148,11 @@ limit prog_fds_max u32 1024
 # children quota never passes it, and liberx's child table holds that many
 # (docs/design-programs.md, "The program protocol").
 limit prog_children_max u32 64
+# The images a session's file core holds at once, a power of two: its live
+# programs and those that ended with records in flight. A start past it is
+# refused with ENOMEM (docs/design-file-requests.md#the-file-gate-and-the-file-thread,
+# "An image's incarnation").
+limit session_file_images u32 256
 limit prog_data_slots_max u32 16
 # Each slot of a program's data area, in bytes: the session sizes the area
 # and the program maps it as its reply cells, a cell for each slot an area

@@ -26,16 +26,9 @@
 #include "erx_file_thread.h"
 #include "erx/file_core.h"
 
-/*
- * The images one runtime's core holds at once: a session's live programs, each an image, and
- * an image that ended with records in flight until they finish. A start past it is ERX_ENOMEM,
- * which the program's start reports as any refused start step. The programs suite's
- * receiver_ended case starts more programs than this, each leaving a record unanswered, so
- * it proves a receiver's end only while its count stays above FILE_IMAGES.
- */
-#define	FILE_IMAGES	256u
-_Static_assert((FILE_IMAGES & (FILE_IMAGES - 1)) == 0 && FILE_IMAGES <= ERX_FILE_IMAGES_MAX,
-    "an image's route is its label's index, below FILE_IMAGES");
+/* The images this core holds, a limit of abi/protocols/prog.txt: an image's label's index masks into tables of that size. */
+_Static_assert((ERX_SESSION_FILE_IMAGES & (ERX_SESSION_FILE_IMAGES - 1)) == 0 &&
+    ERX_SESSION_FILE_IMAGES <= ERX_FILE_IMAGES_MAX, "an image's route is its label's index, below ERX_SESSION_FILE_IMAGES");
 
 /*
  * A session's core: images and their receivers, each an owner. It has no lanes, grants or
@@ -45,8 +38,8 @@ _Static_assert((FILE_IMAGES & (FILE_IMAGES - 1)) == 0 && FILE_IMAGES <= ERX_FILE
  * is free at once, so a start can find an index free and every row held by a handler still
  * ending. Twice as many owners as images leave room for those.
  */
-#define	FILE_OWNERS	(2 * FILE_IMAGES)
-static const erx_file_shape_t shape = { .images = FILE_IMAGES, .owners = FILE_OWNERS,
+#define	FILE_OWNERS	(2 * ERX_SESSION_FILE_IMAGES)
+static const erx_file_shape_t shape = { .images = ERX_SESSION_FILE_IMAGES, .owners = FILE_OWNERS,
     .label_end = ERX_GATE_LABEL_END };
 
 /*
@@ -69,7 +62,7 @@ static erx_file_core_t *core;
  * core's port takes its end: the core gives an index out again only after that take, so a
  * record or a cancel always finds its own image's route.
  */
-static erx_file_route_t routes[FILE_IMAGES];
+static erx_file_route_t routes[ERX_SESSION_FILE_IMAGES];
 /*
  * The receivers (docs/design-file-requests.md, "Waiting"): each process the core's port
  * hands an image's records to, the owner of them in the core, owner its number, never 0, and
@@ -86,7 +79,7 @@ typedef struct receiver {
 
 static receiver_t receivers[FILE_OWNERS];
 /* erx_file_thread_receiver_end's room for the labels of the images whose doorbells to ring, under file_lock. */
-static uint64_t rung[FILE_IMAGES];
+static uint64_t rung[ERX_SESSION_FILE_IMAGES];
 /* The core's port's IRQ object, ERX_CAP_NULL until erx_file_thread_port; set once, under file_lock. */
 static uint64_t port_irq = ERX_CAP_NULL;
 /*
@@ -133,11 +126,11 @@ trigger(uint64_t irq)
 		(void)erx_irq_trigger(irq);
 }
 
-/* The route of the image whose label is label, by its index, which this core keeps below FILE_IMAGES. */
+/* The route of the image whose label is label, by its index, which this core keeps below ERX_SESSION_FILE_IMAGES. */
 static erx_file_route_t *
 route_of(uint64_t label)
 {
-	return (&routes[label & (FILE_IMAGES - 1)]);
+	return (&routes[label & (ERX_SESSION_FILE_IMAGES - 1)]);
 }
 
 /* The receiver row of pid, or NULL, under file_lock. */

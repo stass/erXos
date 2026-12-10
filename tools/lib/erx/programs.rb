@@ -6,6 +6,7 @@ require_relative 'abi'
 require_relative 'compiler_rt'
 require_relative 'error'
 require_relative 'fiasco'
+require_relative 'generated_abi'
 require_relative 'lvgl'
 require_relative 'medium_boot'
 require_relative 'native_root'
@@ -135,6 +136,10 @@ module Erx
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
     MANY_RUNS = 50
+    # How many programs receiver_ended starts, each leaving a record unanswered: one more
+    # than the images a session's core holds at once, so the last start is refused unless
+    # a receiver's end frees its image. Each start is allowed a second of the case's time.
+    HELD_RUNS = ABI::Generated::CODEC.constant('session_file_images') + 1
     # How long an expression waits for a program's message, its port's end or its
     # credit's admission of a reply, in milliseconds.
     WAIT_MS = 10_000
@@ -481,14 +486,14 @@ module Erx
           end)().
        ERLANG
        # A receiver's end answers what it holds (docs/design-file-requests.md, "Waiting"):
-       # 300 times a stand-in for a handler starts heldio, so it owns the port and receives
+       # HELD_RUNS times a stand-in for a handler starts heldio, so it owns the port and receives
        # the image's records, takes heldio's one record, its fstat of descriptor 3, and
        # exits without an answer while heldio waits on it. The port closes with its owner and the program
        # ends; the core's port, which monitors each receiver, ends the stand-in as an owner
        # of the core, which answers the record EIO, so the ended image's index comes free.
-       # Were it never answered, a start would find every one of the session's 256 indexes
-       # held and be refused before the 300th.
-       Case.new(name: 'receiver_ended', seconds: 300, answer: '{receiver_ended,300}', expression: line(<<~ERLANG)),
+       # Were it never answered, a start would find every one of the session's indexes
+       # held and be refused before the last.
+       Case.new(name: 'receiver_ended', seconds: HELD_RUNS, answer: "{receiver_ended,#{HELD_RUNS}}", expression: line(<<~ERLANG)),
          (fun() ->
             Hold = fun(N) ->
                        {_, M} = spawn_monitor(
@@ -502,7 +507,7 @@ module Erx
                                   end),
                        receive {'DOWN', M, process, _, Why} -> Why after #{2 * WAIT_MS} -> timeout end
                    end,
-            Count = fun C(N) when N < 300 -> case Hold(1000 + N) of held -> C(N + 1); Other -> {N, Other} end;
+            Count = fun C(N) when N < #{HELD_RUNS} -> case Hold(1000 + N) of held -> C(N + 1); Other -> {N, Other} end;
                         C(N) -> N
                     end,
             {receiver_ended, Count(0)}
