@@ -44,13 +44,13 @@ class ChokepointsTest < Minitest::Test
   # lists the names that cannot wait for a sender, so a name it does not list is refused, and a call stays free.
   def test_only_erx_fiasco_wait_waits_for_a_message_from_any_sender
     rules = [rule('fiasco-service-receive')]
-    assert_empty evaluate(rules, { 'liberx/backend/fiasco/receive.h' => "void f(void) { l4_ipc_reply_and_wait_ext(0, 0, 0, 0, 0); l4_ipc_wait_ext(0, 0, 0, 0); l4_ipc_wait(0, 0, 0); }\n",
+    assert_empty evaluate(rules, { 'liberx/backend/fiasco/receive.h' => "void f(void) { l4_ipc_reply_and_wait(0, 0, 0, 0); l4_ipc_reply_and_wait_ext(0, 0, 0, 0, 0); l4_ipc_wait_ext(0, 0, 0, 0); l4_ipc_wait(0, 0, 0); }\n",
                                    'liberx/backend/fiasco/console.c' => "void f(void) { l4_ipc_call(0, 0, 0, 0); l4_ipc_send(0); l4_ipc_reply(0); l4_ipc_sleep(0); l4_ipc_error(0, 0); l4_irq_trigger(0); l4_irq_unmask(0); l4_irq_detach(0); }\n" })
     %w[l4_ipc_wait_ext l4_ipc_reply_and_wait l4_ipc_receive l4_ipc_send_and_wait l4_ipc_unheard_of l4_irq_wait l4_irq_receive l4_ipc].each do |form|
       refute_empty evaluate(rules, { 'liberx/backend/fiasco/park.c' => "void f(void) { #{form}(0); }\n" }), form
     end
     refute_empty evaluate(rules, { 'liberx/backend/fiasco/service_receive.c' => "void f(void) { l4_ipc_wait_ext(0, 0, 0, 0); }\n" })
-    refute_empty evaluate(rules, { 'liberx/backend/fiasco/receive.h' => "void f(void) { l4_ipc_reply_and_wait(0, 0, 0, 0); }\n" })
+    refute_empty evaluate(rules, { 'liberx/backend/fiasco/receive.h' => "void f(void) { l4_ipc_receive(0, 0, 0); }\n" })
     refute_empty evaluate(rules, { 'otp/erts/emulator/nifs/erxos/a.c' => "void f(void) { l4_ipc_wait(0, 0, 0); }\n" })
   end
 
