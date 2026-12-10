@@ -311,7 +311,9 @@ module Erx
       flags = [*init_flags(workload, bindir: bindir(export.inventory), modules: modules.keys, board: board), *seeded]
       init = LinuxGuest.compile(root: root, usr: dependencies.fetched_tree(LinuxGuest::MUSL_DEV), output: directory,
                                 runner: runner, source: INIT, flags: flags)
-      beams = compile_beams(root: root, runner: runner, output: directory, modules: workload.modules)
+      beams = Oracle.new(root: root, runner: runner).with_runtime(FLAVOUR) do |oracle|
+        compile_beams(root: root, runner: runner, erlc: oracle.fetch('erlc'), output: directory, modules: workload.modules)
+      end
       listed = export.inventory.fetch('files')
       loaded = packed(listed, boot: member(export.directory, fetch_member(listed, BOOT)), applications: workload.applications)
       files = loaded.map { |file| [file.fetch('path'), member(export.directory, file)] }
@@ -504,15 +506,14 @@ module Erx
         **(modules.empty? ? {} : { 'kernel_modules' => modules.transform_values { |data| Digest::SHA256.hexdigest(data) } }) }
     end
 
-    # The bench modules compiled by the stock oracle's erlc, as stock OTP loads them;
-    # deterministic, so they hold no host path.
-    def compile_beams(root:, runner:, output:, modules:)
+    # The bench modules compiled by erlc, the stock oracle's erlc, as stock OTP loads
+    # them; deterministic, so they hold no host path. The caller holds the oracle's
+    # runtime (Oracle#with_runtime).
+    def compile_beams(root:, runner:, erlc:, output:, modules:)
       directory = File.join(output, 'ebin').tap { |path| Dir.mkdir(path) }
-      Oracle.new(root: root).with_runtime(FLAVOUR) do |oracle|
-        runner.run([oracle.fetch('erlc'), '+warnings_as_errors', '+deterministic', '-o', directory,
-                    *modules.map { |name| File.join(root, 'bench', "#{name}.erl") }],
-                   name: 'linux-erlang-erlc', deadline: 120, clear_env: true, env: { 'PATH' => '/usr/bin:/bin' })
-      end
+      runner.run([erlc, '+warnings_as_errors', '+deterministic', '-o', directory,
+                  *modules.map { |name| File.join(root, 'bench', "#{name}.erl") }],
+                 name: 'linux-erlang-erlc', deadline: 120, clear_env: true, env: { 'PATH' => '/usr/bin:/bin' })
       modules.to_h { |name| [name, File.binread(File.join(directory, "#{name}.beam"))] }
     end
 

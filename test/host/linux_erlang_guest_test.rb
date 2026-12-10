@@ -308,11 +308,13 @@ end
 class LinuxErlangGuestBeamsTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
 
+  # Compiled by ERX_ERLC, the stock oracle's erlc, which make check's host-test runner
+  # hands its tests while it holds the oracle's runtime.
   def test_the_packed_beams_hold_no_build_path
-    skip 'the stock oracle is not built' unless File.directory?(File.join(ROOT, 'build/oracle/jit'))
     Dir.mktmpdir('erx-linux-beams-', File.join(ROOT, 'build')) do |directory|
       runner = Erx::Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
-      beams = Erx::LinuxErlangGuest.send(:compile_beams, root: ROOT, runner: runner, output: directory, modules: Erx::WireBench::MODULES)
+      beams = Erx::LinuxErlangGuest.send(:compile_beams, root: ROOT, runner: runner, erlc: ENV.fetch('ERX_ERLC'),
+                                                         output: directory, modules: Erx::WireBench::MODULES)
       beams.each { |name, data| assert_nil Erx::BuildPath.find_in(data, root: ROOT), name }
     end
   end
