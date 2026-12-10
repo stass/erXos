@@ -19,7 +19,8 @@
 > a program's table, and the export serving the session's local
 > files; mappings of files; a `sysctl(3)` reader for programs; an
 > app's own tree at `/svc/NAME`; and the path of a file request from
-> a program as one record to a C file core in every runtime, with
+> a program as one record, in a binary form of the same declaration,
+> to a C file core in every runtime, with
 > record lanes between cores, a file gate for programs, `/tmp`'s
 > tree and the path resolver in C in that core, and a serving core
 > at a server.
@@ -292,6 +293,22 @@ empty, `.`, `..` or holds `/` or a NUL byte is refused with `einval`.
 An error is an OTP posix atom such as `enoent`, never a number. A
 `write` reply also names the offset the bytes landed at, which an
 append needs.
+
+In the design the same declaration also gives the record's **binary
+form**, in which a program's record reaches its session's file core
+through a kernel call and one core's record reaches another's
+through a shared ring. A record is a **head** and a **tail**: the head
+is a fixed structure for its operation, every fixed-size field in
+place and, for each text or list, the count of its bytes; the tail is
+those bytes in field order, in the record's **slot**, the 64 KiB
+that travels with it. So a path, a place's names and a write's bytes
+all lie in the slot, each value has one encoding, and a core reads
+each byte a program could change once, copying what it checks
+before it checks it. A program's record names its file by a path,
+which its core resolves over the program's table; only an owner's
+record names a grant or an open with names, and a core refuses such
+a place from a program
+([design-file-requests.md, The record's binary form](../design-file-requests.md#the-records-binary-form)).
 
 9P2000.L's bytes exist only at the machine's edges, where a codec
 turns messages into records and back. The host link's **bridge**

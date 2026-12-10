@@ -531,22 +531,60 @@ arguments as plain fields (an offset, a count, flags, a mode) and the
 file it is for, named one of three ways:
 
 * by **an open**, a number the record's receiver gave its sender;
-* by **a path**, in a program's record to its session and in an Erlang
-  caller's call to its own core, which resolve it over the caller's
-  table ([One resolver](#one-resolver));
-* by **a place**, which is what an owner sees: where a walk starts,
-  either the root of one of the sending domain's grants, named by the
-  grant's number, or an open of the sending domain's, and at most 16
-  plain names walked from there.
+* by **a path**, in a **caller's record**, the record a program or an
+  Erlang caller hands its own core: where the path starts, the
+  caller's working directory or an open of its table, the path's text,
+  and whether its last link is followed. The core resolves it over the
+  caller's table ([One resolver](#one-resolver)). A path with no text
+  names where it starts, as FreeBSD's `AT_EMPTY_PATH` does (`namei` in
+  `sys/kern/vfs_lookup.c` of FreeBSD 15.1, lines 712-721, answers
+  `ENOENT` for an empty path unless the call asked for it), so a call
+  on an open, an `fstat` or an `fchmod`, is a path with no text from
+  that open, and `liberx` answers `ENOENT` itself for an empty path
+  the program gave without `AT_EMPTY_PATH`;
+* by **a place**, in an **owner's record**, the record a core or a
+  sender hands an owner: where a walk starts, either the root of one
+  of the sending domain's grants, named by the grant's number, or an
+  open of the sending domain's, and at most 16 plain names walked from
+  there.
 
-A reply holds a status, which is 0, an errno, to a program `wait`, or
-from an owner to the record's sender `held`
-([Admission](#admission)); one value (a count, an open number, an
-offset or the count of names walked); and for attributes one fixed
-layout with a mask of the fields the owner gave. A path's bytes and a
-write's bytes lie in the sender's data slot, a read's bytes, a
-directory's entries, a link's text and a reply's qids come back in it,
-and a record holds no address.
+A caller names the file itself; an owner's record that makes, removes
+or renames a name names the directory by its place and the name apart,
+in its `name` and `to_name` fields, which the core takes off the end of
+the caller's path as FreeBSD's `namei` takes the last name of a lookup
+that creates or deletes. This difference and the few others between
+the two records are marked in `abi/protocols/file.txt`
+([The record's binary form](#the-records-binary-form)).
+
+A reply holds a status and the fields its record's reply lines
+declare. The status is 0, an errno, or one of three statuses that are
+not errors: `wait`, from a core to a program whose record went to its
+owner; `held`, from an owner to the record's sender
+([Admission](#admission)); and `walked`, from an owner to a record
+whose walk stopped short, below. Attributes are one fixed layout with
+a mask of the fields the owner gave. A record holds no address: the
+fields whose size varies, a path, a place's names, a name, a link's
+text, a write's bytes, and in a reply a read's bytes, a directory's
+entries and the qids, lie in the record's slot, the 64 KiB that
+travels with it ([The record's binary form](#the-records-binary-form)).
+
+**A walk that stops short** answers `walked` with the place field it
+stopped in, the count of names it walked, what it met there, `link`
+or an errno, and the qids of the names walked and, at a link, the
+link's. A walk answers `walked` with an errno only past its first
+name, and at its first name it answers the errno alone, which is what 9P2000.L's
+`Rwalk` needs: a walk whose first name fails is an error, and one that
+fails later answers the qids of the names it walked (`walk(5)` of Plan
+9, lines 96-109). The core's resolver goes on from a link and answers
+a caller the errno of any other stop.
+
+**The extended attributes' size.** `getxattr` and `listxattr` answer,
+beside at most `count` bytes of the value or the list, its whole size.
+A record with a count of 0 asks for the size alone, as FreeBSD's
+`extattr_get_file` and `extattr_list_file` with no buffer answer the
+size and with one consume it as `read` does
+(`lib/libsys/extattr_get_file.2` of FreeBSD 15.1.0, lines 100-122), and
+9P2000.L's `xattrwalk` takes its size from the same record.
 
 **A reply that reaches or makes a node carries the qid the tree
 answered for it.** A qid is 9P2000.L's: a type, a version and a path,
@@ -567,12 +605,14 @@ caller asks the owner again for what the owner held a moment before:
   number, whose value is the qid's path, and its `data_version`, with
   that field's bit in the mask when the tree gave it.
 
-In the binary form the qids of an `open`, a stopped walk, a `mkdir` and
-a `symlink` lie in the data slot, 13 bytes each and at most 16, and
-`getattr`'s qid is a field of the attribute layout. The bridge needs
-them for its replies ([The bridge](#the-bridge)); every other caller
-takes what it needs, a program's `stat` its inode number from the qid's
-path.
+In the binary form the qids of an `open` and of a stopped walk are a
+list, and lie in the slot, 13 bytes each and at most 16; a `mkdir`'s
+and a `symlink`'s qid, and `getattr`'s, are fixed fields of the reply.
+To a caller's record, whose path may cross links and several owners,
+an `open` answers one qid, the opened node's. The bridge needs the
+qids for its replies ([The bridge](#the-bridge)); every other caller
+takes what it needs, a program's `stat` its inode number from the
+qid's path.
 
 A record makes nothing its sender must later drop. An operation on a
 place walks the names and runs in one request of its owner; when the
@@ -690,45 +730,293 @@ is a record of its own, as `remove` is beside `unlink`, so each record
 names its file one way: `rename` by a place and a name, `rename_open`
 by an open.
 
-A read or a write at the description's offset is the
+A read, a write or a `readdir` at the description's offset is the
 caller's core's, which keeps the offset
 ([Descriptions](#descriptions)), so an owner sees positioned reads and
-writes only, and an `lseek` is the core's own but to the end, which is
-a `getattr`.
+writes only. A caller's record asks for the description's offset with
+the offset `here`, as FreeBSD's `read` hands `dofileread` the offset
+-1 where `pread` hands it its own (`sys/kern/sys_generic.c` of
+FreeBSD 15.1.0, lines 290 and 335). Three records are a caller's
+alone, since the core answers each from its own state: `seek`, an
+`lseek` of a description, which goes to the owner only for the end, as
+a `getattr`; `chdir`, which resolves a path to the caller's working
+directory and answers its text; and `access`, which the core answers
+from the entry's rights and the file's attributes.
 
 The operations and the layouts are declared once, in
 `abi/protocols/file.txt`, which takes the place of the `file` and
 `local` cases of the program protocol and of 9P2000.L's term profile
 inside the machine; `abi/protocols/9p.txt` keeps what the codec at the edges
-needs. Each operation is marked with what it touches: an open, a path,
-a file's bytes, its size, its names. The generator derives the C
-structures and their offsets, the C decoder with its bounds (the
-operation, each slot against the caller's slots, a count against
-65,536, a path's length against `prog_path_max` and its slot, a name's
-against 255), the Erlang decoder and encoder an owner uses, as binary
-patterns, and from the marks which operations each rule of this
-document covers. So one declaration is the grammar on every side, and
-no hand-written decoder reads a record. While records travel between
-Erlang processes as terms, at rung 3 of [the ladder](#the-ladder),
-the same declaration is emitted as a term grammar of the record's
-operations, by the generator that emits the protocols' term grammars
-(`tools/lib/erx/abi_emit_protocol.rb`): an owner decodes each request
-with it, and the sender holds each reply to its entry as a core does
-([Waiting](#waiting)). The next change of rung 3 turns the same
-declaration into the binary layouts, so no second grammar is ever
-written. It also declares the
+needs. Each operation is marked with what it may change, `changes`
+with `bytes`, `size`, `names` or `attrs`, each optionally under a
+condition on a field, or `changes nothing`, and from these marks the
+generator derives `writes/1`, the records a read-only grant refuses;
+a lock that may wait is marked `waits`, from which it derives
+`pool/1`, and a read or a write a keeper may hold `holds`
+([Admission](#admission)). The generator derives the binary form of
+both kinds of record, its C structures, offsets and sizes, the C
+decoder with its bounds and the writers, and the Erlang codec
+([The record's binary form](#the-records-binary-form)). So one
+declaration is the grammar on every side, and no hand-written decoder
+reads a record. While records travel between Erlang processes as
+terms, at rung 3 of [the ladder](#the-ladder), the same declaration
+is emitted as a term grammar of the owner's records,
+`erx_file_grammar`, by `tools/lib/erx/abi_emit_record_grammar.rb`: an
+owner decodes each request with it, and the sender holds each reply to
+its entry as a core does ([Waiting](#waiting)). Rung 3's second change
+puts the binary form in the messages in place of the terms, so no
+second grammar is ever written. It also declares the
 protocol's one bound on records between domains, `file_records`, 16:
 the records one domain may have in flight at another on its work
 entries, and the locks it may have waiting there on its wait entries,
 which the client's two pools, the owner's rows and a record lane's
 ring all take from it ([Admission](#admission)).
 
-A record is read once. From a program the kernel copies its words out
-of the caller's UTCB into the file thread's, and a path is copied out
-of the slot once, before anything looks at it, so a program cannot
-change a path between its check and its use. A write's bytes are not
-interpreted, so a program that rewrites its slot during the call
-changes only what its own file receives.
+### The record's binary form
+
+A record travels as bytes wherever no Erlang term can carry it: from
+a program to its session's core through the file gate, from a core to
+an owner of another domain through a record lane, and, from rung 3's
+second change on, in the messages that carry records between domains.
+One construction serves them all.
+
+**How others carry names beside a fixed message.** FreeBSD copies a
+system call's path into a kernel buffer once, with `copyinstr` into a
+buffer of the `namei` zone (`sys/kern/vfs_lookup.c` of FreeBSD 15.1,
+lines 466-473), and every later step reads that copy. FreeBSD's FUSE
+client sends a fixed structure followed by names, each ended by a NUL,
+as a symlink's name and its target follow each other
+(`sys/fs/fuse/fuse_vnops.c`, lines 2512-2517), so its reader finds
+where a name ends by scanning for it. FIDL lays a message out as one
+fixed primary object followed by out-of-line objects in traversal
+order, each aligned to 8 bytes; a string or a vector holds its count
+in place and its bytes out of line; a writer fills every padding byte
+with zeros and a reader refuses one that is not; and a union's ordinal
+0 is invalid (FIDL's wire format, [References](#references)).
+9P2000.L packs a text as its length and its bytes and a list as its
+count and its elements, in field order (`abi/protocols/9p.txt`, lines
+45-50). An L4 message is the caller's message registers, at most 63
+words, 504 bytes, on Fiasco and in erXos's kernel interface
+(`abi/erx_abi.txt`, `msg_words` and `utcb_bytes_max`, lines 79 and
+88), which the kernel copies from the caller's UTCB into the
+receiver's; a path of 4,096 bytes and 16 names of 255 do not fit, and
+bulk bytes go through memory both sides map, as a program's data area
+is. erXos takes FIDL's and 9P2000.L's order, the fixed part first and
+the varying parts after it in field order, FIDL's zero padding and
+invalid zero, and FreeBSD's one copy.
+
+**A record is a head and a tail.** The **head** is a fixed structure
+for each operation: the operation's number first, then every field
+whose size is fixed, in declaration order, and for each field whose
+size varies, a text or a list, the count of its bytes. The **tail** is
+the bytes of the varying fields, in the same order, one after another
+from the first byte of the record's **slot**. The slot is the 64 KiB
+that travels with the record: a program's data slot, the payload slot
+of a record lane's entry, or the binary beside a record in a message.
+A reply is a head and a tail too, its tail in the same slot. So every
+field has its place by one rule, a fixed size in the head and a
+varying size in the slot: a place's names, a path, a `name`, a
+`to_name`, a link's `target`, an `xattr_name`, a write's bytes and a
+reply's qids, data and entries all lie in the slot, and a head holds no
+address and no position in the slot.
+
+Each value has one encoding. Where a field's bytes lie follows from
+the sizes before it, so a writer has nothing to choose and two writers
+of one record write the same bytes; encoding a decoded record gives
+its bytes back, as every generated codec of the ABI does
+([design-abi.md](design-abi.md#layouts-in-erlang)), and the C decoder
+can be compared with the Erlang one byte for byte. Spans of the slot,
+an offset and a length for each field, would let one record be written
+many ways, admit fields that overlap and bytes that belong to none,
+and give every field two numbers to check. The sizes sit in the head
+rather than before each field in the tail, so every field's size is in
+memory no other party writes (below), and the tail's total is checked
+against the slot before a byte of it is read; only a list's elements
+carry their own lengths in the tail, each read once.
+
+| A kind of `file.txt` | In the head | In the tail |
+| --- | --- | --- |
+| an integer, `u8` to `u64` or `i64` | in place, at its width | nothing |
+| a boolean | a `u8`, 0 or 1 | nothing |
+| a union of atoms, as a field | a `u8`, the case's number | nothing |
+| a union of atoms that a list holds, as `open_flags` | a `u32` mask, bit N for the case numbered N | nothing |
+| a union with fields, as a place | a `u8`, the case's number, then the cases' fields overlaid, as large as the largest case, whose bytes a smaller case leaves zero | its case's varying fields |
+| a tuple, as a time or a qid | a structure of its members | packed as 9P2000.L packs it where a list holds it, a qid in 13 bytes |
+| a map | a structure of its fields in order; a map with optional fields starts with a `u32` mask, a bit for each, and an absent field's bytes are zero | nothing |
+| a text | a `u32`, the count of its bytes | its bytes |
+| a list | a `u32`, the count of its bytes in the tail | its elements, each packed as 9P2000.L packs it: a text as a `u16` length and its bytes, a tuple's members in order |
+| a reply field `when FIELD` | in place, zero when the field is false | nothing |
+
+Every field sits at an offset that is a multiple of its width, a
+structure at its widest member's, little-endian, and a head is padded
+to a multiple of 8 bytes, a message word. Every padding byte is zero,
+written so and checked. These are the alignment rules of every layout
+C reads ([design-abi.md](design-abi.md#packed-layouts)); the generator
+derives every offset and size from them, and the source writes none.
+Each record, each union case and each optional field's bit carries its
+number in `file.txt`, since the ABI writes every assignment literally
+([design-abi.md](design-abi.md#numeric-assignment-and-versions)):
+operations and union cases from 1, so a head of zeros is no record, as
+FIDL's ordinal 0 is invalid, and flag and presence bits from 0.
+
+**A caller's record and an owner's record** are the same records and
+differ only where a caller and an owner name things differently. A
+member of `file.txt` marked `caller` is in a caller's record alone,
+one marked `owner` in an owner's record alone, and an unmarked member
+in both; the generator derives each kind's heads from its own members,
+and each kind's decoder refuses a member of the other with `EINVAL`.
+The marks are few, and each has its reason:
+
+| Member | Marked | Why |
+| --- | --- | --- |
+| the place cases `grant` and `open`, each with its names | `owner` | a walk from a grant's root or an open, without the caller's table, is what an owner runs; a caller reaches files only through its table, so a program that sent a grant's number or names from an open would pass its narrowing ([Descriptions](#descriptions)) |
+| the place case `path`: a `path_base`, `cwd` or `at` an open of the caller's table, the path's text, and a `link`, `follow` or `nofollow` | `caller` | a caller names paths, and the core resolves them |
+| every field of the kind `name`: `mkdir`'s, `unlink`'s, `link`'s and `symlink`'s `name`, `rename`'s `name` and `to_name`, and `rename_open`'s `to_name` | `owner` | the core takes the last name off a caller's path |
+| the open flag `nofollow` | `owner` | a caller's path says whether its last link is followed |
+| the offset's value `here`, all ones | `caller` | a read, a write or a `readdir` at the description's offset |
+| the nanoseconds' value `now`, all ones | `caller` | a time set to the core's clock, as FreeBSD's `UTIME_NOW` is a value of `tv_nsec` (`sys/sys/stat.h` of FreeBSD 15.1.0, line 359) |
+| the records `seek`, `chdir` and `access` | `caller` | the core answers each from its own descriptions, working directories and entries, asking an owner at most for a file's attributes |
+
+**A program's call.** A file call is one message through the gate:
+its first word is the **call word**, and the head's words follow. The
+call word holds the slot's sequence number, a `u32` at byte 0, the
+request slot, a `u8` at byte 4, a zero byte, and the record's version,
+a `u16` at byte 6. The image is the gate's label, never a field. A
+message of any other count of words than one more than its operation's
+head has is refused. A cancel is the call word of the record it cancels
+and a head of the operation `cancel` alone, and the step acts on it
+only while that slot waits with that number ([Waiting](#waiting)).
+
+A record names one slot, its request slot: request slot i is data
+slot i and reply cell i. The step checks it against the slots the
+image's data area has, 1 to 16 (`abi/protocols/prog.txt`), and no
+field names another. The gate's reply is the reply's head; a record
+that waits is answered the status `wait` alone, and its reply later
+goes into the slot's cell, the head at the cell's start, its tail in
+the data slot, and the sequence word in the cell's last 8 bytes. The
+cells are one page for the 16 slots, so a cell is 256 bytes and a
+reply head at most 248.
+
+An Erlang caller's record is written by `prim_file`'s NIF into the
+core's own memory and stepped there. It crosses no protection boundary
+and has no call word: its destination is the calling process.
+
+**An owner's record** is a head and a tail with its tag beside them,
+held by whatever carries the record: a message holds the tag as the
+term it holds at rung 3, `{Pool, Entry, Generation}` from another
+domain or a reference from the owner's own, and a record lane holds it
+in each position of its ring, which rung 5 lays out. A cancel is a head
+of `cancel` beside the tag of the record it cancels.
+
+**A reply's head** is a status word, an `i32` and four zero bytes, and
+a body the status selects:
+
+| Status | Its value | Answered by | The body |
+| --- | --- | --- | --- |
+| `ok` | 0 | a core or an owner | the record's reply fields, in the order of its reply lines |
+| an errno | its number in `abi/errno.txt`, above 0 | a core or an owner | none |
+| `wait` | -1 | a core, to a program at the gate | none |
+| `held` | -2 | an owner, to the record's sender | none |
+| `walked` | -3 | an owner, to a record that holds a place | the place field the walk stopped in, a `u8` counting the record's place fields from 0; the count of names walked, a `u8`; what it met, an `i32` that is 0 at a link and the errno otherwise; and the qids' bytes, with the qids in the tail |
+
+The three statuses that are not errors are numbered below 0 in
+`file.txt`, so no errno takes one. A program sees `ok`, an errno or
+`wait`: the step finishes `walked` and `held` itself. The cell's room
+and the message's 63 words bound the heads, and generation fails on an
+operation whose record head with its call word passes `msg_words`, or
+whose reply head passes the cell's 248 bytes.
+
+**A record is read once.** The head of a program's record arrives in
+the file thread's own UTCB, where the kernel copied it, and no program
+writes there; the step copies it into the core's memory before it
+decodes it. The tail lies in the program's data slot, which the program
+can write while the step reads it, as the other domain can write a
+record lane's payload slot. So the decoder reads a tail through one
+cursor that copies as it reads, the user-mode form of the kernel's rule
+that what a domain can write is read once for each decision:
+
+* it checks the sum of the head's sizes against the slot, with checked
+  arithmetic, before it reads a byte of the tail;
+* it copies each field it interprets, a path, a place's names, a name,
+  a link's target, an attribute's name, into the core's buffer in one
+  pass, and checks the copy, never the slot again; a list element's
+  length is read once, checked against what is left of its field, and
+  its bytes copied;
+* a field that nothing interprets, a write's bytes or an attribute's
+  value, it does not read at all: the step copies it once from the slot
+  to where it goes, so a program that rewrites its slot during the call
+  changes only what its own file receives.
+
+**What the decoder refuses**, with `EINVAL` and nothing changed: a
+count of words that is not its operation's; a version other than its
+own; an operation, a union case or a bit that its kind of record does
+not have; a byte of padding, of a smaller case's room or of an absent
+field that is not zero; a boolean other than 0 or 1; an integer past
+its kind's bound, a count past 65,536, a mode past `0xfff`, an offset
+past `off_max` but for `here` from a caller; a sum of tail sizes past
+the slot, a field past its bound, a list whose elements do not fill
+its bytes exactly or number more than its bound, more than 16 names in
+a place; a path longer than `prog_path_max` or holding a NUL; and a
+name that is empty, `.`, `..`, holds `/` or NUL, or is not UTF-8 where
+its kind says so. An owner's reply that the core reads is held to the
+same rules and to its record's `check` lines, and is dropped and
+counted otherwise ([Waiting](#waiting)).
+
+**The record's version.** The call word's version is the leading 16
+bits of the SHA-256 of the canonical text of the record layouts,
+derived as a reader's version is
+([design-abi.md](design-abi.md#numeric-assignment-and-versions)). A
+program built against other layouts, which `ERX_ABI_VERSION`, a number
+written by hand, does not tell apart, is refused at its first call
+rather than misread. Between two runtimes the version is compared
+once where the carrier between them is made, which rung 3's second
+change and rung 5 state, and never on each record.
+
+**What is generated** from `file.txt`, by the record generator:
+
+* in C, each operation's head and reply head for each kind of record,
+  the call word and the cell, as structures with their sizes, in a
+  header of the build tree; the decoders of a caller's record, of an
+  owner's record and of an owner's reply, each over a slot it reads
+  through its cursor; and the writers, `liberx`'s of a caller's record
+  and the core's of a reply and of an owner's record;
+* in Erlang, `erx_file_record`, the codec of both kinds of record and
+  their replies: decoding gives the record as the term `file.txt`
+  declares, the shape `erx_file_grammar` checks, with the tag its
+  carrier supplies, and encoding is its inverse. It is the
+  C decoder's oracle from its first day, the session's Erlang reads
+  with it the records the core hands it while that Erlang owns every
+  file, in package 4's first step, and rung 3's second change sends
+  it between domains;
+* `erx_file_grammar`, the owner's records as terms, as at rung 3.
+
+**What `file.txt` declares for it**, each described in the file's own
+grammar comment beside its declarations: a number on every `record`
+and every union `case`, and on every `optional` field its bit; the
+marks `caller` and `owner` on a record, a field, a case or a named
+value; a named value of an integer kind, `value NAME NUMBER`, for
+`here` and `now`; `status NAME NUMBER` for `wait`, `held` and
+`walked`; the integer width `i64`; the kinds `path`, `path_base`,
+`link`, `whence` and `access_mode`; the place case `path`; the records
+`seek`, `chdir` and `access`; `readdir`'s offset of the kind `offset`,
+as FreeBSD's `d_off` is an `off_t` (`sys/sys/dirent.h` of FreeBSD
+15.1.0, line 65), so `here` lies outside every position; and a `size` before `getxattr`'s value
+and `listxattr`'s names, a `u64` that the value's and the list's bytes
+never pass.
+
+**What it costs.** The head crosses once, in the kernel's copy of the
+message words: for a `stat` of a three-name path 5 words in and 21
+out, for an `open` 7 in and 2 out with one qid in the slot, for a
+4 KiB `read` 4 in and 2 out, the counts the rules above give. A path
+is copied twice, by `liberx` into the slot and by the core out of it,
+where FreeBSD copies it once: the second copy is the price of a
+session that cannot read the program's memory, and is the length of a
+path, tens of bytes. A read's bytes are copied twice, as
+[The path of each call](#the-path-of-each-call) says. Nothing is
+decoded twice: the step decodes a record once, writes a record for an
+owner once, and the owner decodes it once. The counting row "the
+record's own copies" of [Counting tests](#counting-tests) checks the
+copies and the reads of the tail.
 
 ### The file core
 
@@ -2345,6 +2633,7 @@ the programs suite on QEMU; the others run on the host.
 | a 64 KiB `read` and a 64 KiB `write` of another domain's raw medium file, `/media/raw/diskN/data`, at rung 3 | the media domain's raw process over a stand-in window | for each, messages each way between the domains; copies of the write's bytes into the connection; the owner's messages to the keeper and the keeper's answers; work and wait entries held while it runs | 1 and 1; 1; 1 and 1; 1 and 0 |
 | a `walk` of three names, a `mkdir` and a `getattr` through the bridge at rung 3 | a stand-in owner | records for each 9P2000.L message; `getattr` records sent for qids | 1 each; 0 |
 | a 768 KiB file copied through stdio in parts of 4 KiB | | read requests; write requests | 12; 12 |
+| the record's own copies: a program's `stat` and `open` of a three-name path in `/tmp`, and a 4 KiB `write` | `liberx`'s record writer and the step over a slot whose reads are counted, on the host | copies of the path; bytes of the slot the decoder reads; copies of the write's bytes out of the slot | 2, `liberx`'s into the slot and the core's out of it; the path's length; 1 |
 
 ## Concurrency and failure
 
@@ -2394,7 +2683,7 @@ step. An owner is one process and runs one record at a time.
 
 | Condition | Answer |
 | --- | --- |
-| A record outside the layout: an unknown operation, a slot past the caller's slots, a count over 65,536, a path longer than `prog_path_max` or than its slot, a NUL inside a path | `EINVAL`, with nothing changed |
+| A record outside the layout: an unknown operation, a slot past the caller's slots, a count over 65,536, a path longer than `prog_path_max` or than its slot, a NUL inside a path, a member of the other kind of record (a grant or names from an open in a program's record, a path in an owner's), a version other than the core's, a padding byte that is not zero, or any other refusal of [The record's binary form](#the-records-binary-form) | `EINVAL`, with nothing changed |
 | A message at the gate that is not a record: another count of words, or any item | `EINVAL`, with nothing changed and nothing received ([Security](#security)) |
 | A record whose gate label names an image entry that has ended, or another generation of its index | `EINVAL`, with nothing run |
 | A sequence number that is neither the slot's last nor its successor, or a new record on a slot whose record waits | `EINVAL` |
@@ -2462,9 +2751,10 @@ never both answer to one number ([Trees](#trees)).
 core, C, reads its programs' records and the replies of the owners it
 sent records to, beside the port driver and the funnel's channel mode,
 which read the same programs' frames in C there today. Every field is
-bounded by the generated decoder before the step uses it, a path is
-copied once before it is parsed, sizes and offsets are added with
-checked arithmetic, and a reply is taken only for a live entry sent on
+bounded by the generated decoder before the step uses it, every field
+the step interprets is copied out of the slot once before it is
+checked ([The record's binary form](#the-records-binary-form)), sizes
+and offsets are added with checked arithmetic, and a reply is taken only for a live entry sent on
 the lane it came back on, to the owner it names, with a count no
 larger than asked. A serving domain's core, C, reads other domains'
 records from its record lanes in the same way, by the same generated
@@ -2552,8 +2842,8 @@ thread's are not charged to the client (FD31).
 
 | Target | Input | Oracle |
 | --- | --- | --- |
-| the record decoder, C | a program's record | no read past the record or the slot |
-| the record decoder, Erlang, at rung 3 | a record's bytes from another domain | the C decoder's answer for the same bytes |
+| the record decoders, C | a caller's record, an owner's record and an owner's reply, each with its slot | no read past the head, its sizes or the slot; no byte of the slot read twice |
+| the record codec, Erlang, `erx_file_record` | the same bytes | the C decoder's answer for the same bytes |
 | a record lane, at either core | a peer's ring indexes, records and payload slots | no read outside the ring or its payload area; no record of one client completes or reads another's |
 | the serving core's step | records from three clients through their lanes, with fills, change reports and drops of resident nodes between them | the owner's answer for the same state; no answer above a grant's root or beyond its rights; no answer from a state the owner never had |
 | the step | sequences of records from two images, with images ending and indexes given out again between them | `erx_ramfs_core` and the description's rules; no reply that names another image's state; no record stepped under a label whose generation ended |
@@ -2670,7 +2960,11 @@ waiting one land with package 3b ([Order of work](#order-of-work)).
 
 | Test | Passing case | Seeded fault |
 | --- | --- | --- |
-| Record decoders (host, and their fuzz targets) | every operation's record decodes the same in C and in Erlang and its reply encodes back; no input reads past the record or the slot | the count's bound against the slot removed: the fuzz target reports the overrun under AddressSanitizer |
+| Record decoders (host, differential, and their fuzz targets, for a caller's record, an owner's record and an owner's reply) | the same bytes, `erx_file_record`'s encoding of random records of every operation of each kind, each also changed in one byte, one size, one case number or one bit, are taken or refused alike by the C decoder and by `erx_file_record`, and the fields of a record both take are equal; every reply the core writes decodes in Erlang and encodes back to the same bytes; no input reads past its head, its sizes or its slot | the bound of a name's length removed: the fuzz target reports the overrun under AddressSanitizer, and the C decoder takes a record Erlang refuses; or a padding byte left unchecked in C: the same |
+| A tail is read once (host, the decoder over a slot whose reads are counted byte by byte) | for the largest record of every operation, each byte of the tail is read at most once, and a write's bytes not at all | a name's length read again when its bytes are copied: a byte read twice |
+| A program names only paths (host, the step over a stand-in owner) | a program's record whose place is a grant's number, or an open with names, answers `EINVAL` and reaches no owner; its `stat` of a path the narrowed table does not reach answers `ENOENT` | the place cases decoded alike for both kinds of record: the record walks the grant's tree past the program's table |
+| A program of other layouts (host, the step) | a call whose call word holds another version answers `EINVAL` and runs nothing | the version unchecked: the record runs |
+| An extended attribute's size (host, an owner over `erx_ramfs`) | a `getxattr` with a count of 0 answers the value's size and no bytes, and one with a count below the value's size answers that many bytes and the whole size | the size taken from the bytes answered: the first answers 0 |
 | The step against the oracle (host, property) | random sequences of records give the replies and the tree that `erx_ramfs_core` and the description's rules give | an append that writes at the description's offset: the tree differs |
 | One offset (host threads, under ThreadSanitizer) | two threads read one description of a 2,000-byte file one byte at a time; every byte is read once | the offset read outside the lock: a byte is read twice, and the sanitizer reports the race |
 | One offset at an owner (host, a stand-in owner that answers in any order) | the same two threads on a file of another owner; every byte is read once | a read that takes no turn: a byte is read twice |
@@ -2773,8 +3067,11 @@ from the package before it, never from today's stamped legs.
    from a grant to the volume and no client or server that speaks both
    protocols ever ships. The grant processes, 9P2000.L's term profile
    inside the machine, the fid owners and a tree service's facet
-   quantities go with this change. Second the binary layouts of the
-   same declaration and their generated Erlang in place of the terms.
+   quantities go with this change. Second the binary form of the same
+   declaration in the messages in place of the terms, written and read
+   with the Erlang codec generated with the C layouts
+   ([The record's binary form](#the-records-binary-form)), by whichever
+   of this change and package 4 comes first.
    Third F2FS's step, if package 0's profile says what it spends. The
    session's path call's and description's processes stay until
    rung 4. Erlang, every domain. Package 3 serves no record lock: a
@@ -2792,8 +3089,10 @@ from the package before it, never from today's stamped legs.
    is a rule of whatever holds the session's descriptions when 3b
    lands: the session's description process before package 4, the
    core from package 4 on. Erlang, `liberx`.
-4. **Rung 4, the session's core.** First the gate, the record's C
-   layouts, the file thread, request slots and cells, with every
+4. **Rung 4, the session's core.** First the gate, the record's
+   binary form, its C layouts, decoders and writers with the Erlang
+   codec that is their oracle, the file thread, request slots and
+   cells, with every
    record handed to the session's Erlang as its owner, and the
    throwaway `fstat` step through the gate with the real decoder and
    the open table, measured under HVF and on the board. Then the
@@ -3061,27 +3360,6 @@ device's write is most of a write.
 Every decision this design needed is taken
 ([Decisions taken](#decisions-taken)).
 
-### Open items of the record's declaration
-
-These are left open by the text above, and are settled in this design
-before `abi/protocols/file.txt` declares the operations they touch.
-
-* **A walk that stops short other than at a link.** A walk that stops
-  at a link or short of its names answers with how many names were
-  walked and what was met ([The file record](#the-file-record)). What
-  the reply carries when the walk stops at a missing name or at a node
-  that is not a directory, and whether the resolver goes on from such a stop or answers its errno,
-  is not stated.
-* **The extended attributes' size query.** 9P2000.L's `xattrwalk` and
-  POSIX's `getxattr` with no buffer ask for an attribute's size alone;
-  whether that is a read of the attribute with a count of 0 whose
-  value is the size, or an operation of its own, is not declared.
-* **The marks' vocabulary.** Each operation is marked with what it
-  touches, and the generator derives from the marks which operations
-  each rule of this document covers
-  ([The file record](#the-file-record)). The closed set of marks, and
-  the rule each one drives, is not yet fixed.
-
 ## What changes in the owning documents
 
 | Document | What changes |
@@ -3094,7 +3372,7 @@ before `abi/protocols/file.txt` declares the operations they touch.
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; T1 and T6 go; T3's holds are an open's handle, let go only by its `clunk`, and a walk's for one record ([Trees](#trees)) |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; the FAT volume as an owner |
-| [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator; on Fiasco a doorbell another domain rings is bound to no thread above the base, so a record lane's bell binds to its reader's file thread ([design-fiasco.md](design-fiasco.md#urgency)) |
+| [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator, and the record's binary form, which takes the place of the program protocol's `file` and `local` cases ([The record's binary form](#the-records-binary-form)); on Fiasco a doorbell another domain rings is bound to no thread above the base, so a record lane's bell binds to its reader's file thread ([design-fiasco.md](design-fiasco.md#urgency)) |
 | [design-domains.md](design-domains.md#record-lanes), [design-system.md](design-system.md#the-domain-library) | a connection between a domain and a file server it holds a grant at has two record lanes beside its two lanes, made and charged with it, each a ring of 32 records, 16 for work entries and 16 for wait entries, with a payload slot of 64 KiB for each, and each with a bell its reader binds to its file thread; a process whose sends to another domain are bounded by what it has in flight runs with `async_dist` ([design-domains.md](design-domains.md#flow-control)) |
 | [design-system.md](design-system.md) property 16, `abi/services/files.txt` | a tree service's facet takes no quantities, so property 16 keeps the floor of `files_max_frame_min` on each receiver's `max_frame` and loses its clause on the facet's `max_request` ([Admission](#admission)) |
 | [design-system.md](design-system.md#facets-a-configured-domain-serves), "The registry" | `erx_facets:file_grant/2` gives `rw` only for an `rw` grant of the `windows` interface and answers `eacces` otherwise; `ro` and `rx` are as before ([Trees](#trees)) |
@@ -3170,6 +3448,37 @@ its place.
   SHA-256
   `8fc755b778bcc603ab0a6f3057d7d0cf48dc98a7995b9aff277da02c856a7a25`,
   kept in `~/erxos-ref/sources/file-requests-2026-12-05/`.
+* The record's binary form: FreeBSD 15.1, `sys/kern/vfs_lookup.c`,
+  SHA-256
+  `d1e4ccd344058b5fe02f3d54b8c219848a6390d69b9a1bb4c4d6da899b354546`,
+  kept in `~/erxos-ref/sources/freebsd-15.1-vfs/` beside
+  `vfs_syscalls.c`, whose lines 128-129 turn `AT_EMPTY_PATH` into
+  `EMPTYPATH`; FreeBSD 15.1.0, tag `release/15.1.0`:
+  `sys/kern/sys_generic.c` (SHA-256
+  `f9ad58b274cb2a7f67e46f4fec0a638b1db0cb5b3b1a4404d9b7e62eb3d7e5b8`),
+  `sys/sys/stat.h` (SHA-256
+  `c820822b30813cd3d21a3a3dda9d290c9f212f9ceccae7e4b12fa5ba3c38d96b`),
+  `sys/sys/dirent.h` (SHA-256
+  `19fed2e1f5136919f522f553e6a07888f59a0c8a3994131a8f9c6de94c293bba`)
+  and the manual page `extattr_get_file(2)`
+  (`lib/libsys/extattr_get_file.2`, SHA-256
+  `c0d93244380bea679c857f48be32a8043b470d1fffd05906ecc03312a6610da6`),
+  kept in `~/erxos-ref/sources/freebsd-15.1.0-file-record/`; FreeBSD
+  `sys/fs/fuse/fuse_vnops.c` at commit
+  `95719d8a895bf8170851e9844d9b4092b1d2b6fe`, SHA-256
+  `0fe9e01d13a6911814f003947e20242b001789d270bfe16a2d4ca12d288f0533`,
+  and Plan 9's `walk(5)` at commit
+  `ed1a9c21e3297d7497a48053d33683375c75fbb4` of `plan9foundation/plan9`,
+  SHA-256
+  `2ca4afd21073ce39d112a487c69709ee84906a4f6313c85a13081be8a1847af5`,
+  both kept in `~/erxos-ref/sources/fast-file-path-2026-12-05/`; and
+  FIDL's wire format, `fuchsia.dev/fuchsia-src/reference/fidl/language/wire-format`,
+  fetched 2026-12-09, the page last updated 2026-05-11, SHA-256
+  `9e3066cab52b0a88d1532b5635a24bd1745fc0de6a1eda3875448440f36b8b10`,
+  kept in `~/erxos-ref/sources/fidl-wire-format-2026-12-09/`: a
+  message's primary object and out-of-line objects in traversal order,
+  8-byte alignment, zero padding a reader checks, and a union's
+  ordinal 0 invalid.
 * QNX SDP 8.0, System Architecture: "File descriptor namespace"
   (`proc_File_descriptor.html`, SHA-256
   `fb1955c314de1dcd2e096c0d6b2ef38d9a564795eccbcd7e8442e4c54ce0d3ed`)
