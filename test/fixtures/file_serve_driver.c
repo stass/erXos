@@ -2605,7 +2605,9 @@ ownerend(void)
  * opens through a grant rooted at each) and reads of their first page; C's
  * fill of three pages is the eviction pressure.  The share holds A and B
  * whole, two rows and three pages, so a fill past what is free makes room:
- * pages least recently used first, then idle rows.  The shortest sequence
+ * pages least recently used first, then idle rows, planned whole first, so
+ * a fill of C while A and B are both held drops nothing (fill B, hold B,
+ * fill A, hold A, fill C).  The shortest sequence
  * whose eviction depends on a read's place by use is five steps long (fill
  * A, fill B, hold A, read A, fill C); six steps add a step after each such
  * eviction (a drop, a release, a report, a fill that then fits), and each of

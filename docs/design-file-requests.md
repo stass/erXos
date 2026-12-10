@@ -4066,11 +4066,14 @@ owner's fills hold, at every moment.
 
 A fill is taken only when it fits in what the share has free. One that
 does not, but would fit in the whole share, makes room for a later
-fill: the core drops the least recently used pages, then, when no page
-is left, closes the least recently used idle rows, those with no core
-open and no record on their row's open with the owner, until what is
-neither dropped nor closing leaves room for it. The fill itself is not
-taken, since what it freed still counts until the port has taken the
+fill, planned whole before anything goes: the core first counts what
+dropping every page and closing every idle row would give back, those
+rows with no core open and no record on their row's open with the
+owner, and when that would still leave no room for the fill, it drops
+nothing. Otherwise it drops the least recently used pages, then, when
+no page is left, closes the least recently used idle rows, until what
+is neither dropped nor closing leaves room for it. The fill itself is
+not taken, since what it freed still counts until the port has taken the
 dropped words and the owner has answered the closes; when it would
 have made a row, the reply answers that row's open as not taken. A
 fill is the owner's offer and no part of an answer, so a fill not
@@ -4569,7 +4572,7 @@ step. An owner is one process and runs one record at a time.
 | A client domain stops reading its replies | each reply is written into its position at once and stays there, unread, and the client's entries stay in flight, at most its own 16 on each pool, so it sends no more than they allow; at rung 3 the owner's sends to it are refused and the replies stay in the owner's rows, at most 2 MiB; every other client is served | the other clients see nothing |
 | A grant is taken back while its owner has a record for it | at rung 3 the owner answers a record it has not run `EIO` and makes no open; at rung 6 a record the core handed on before `erx_file:revoke/2` runs as admitted, and an open its answer makes is ending at once: the core answers it `EIO`, with no number, and the open's end record carries its word for the owner to clunk; the grant's root and handle stay with the owner until the grant's end record, which the core sends when the grant's last open has ended, behind every record that named the grant ([The serving core](#the-serving-core), "Every row ends once"); at both, the grant's opens end, each after its held records are answered as at a close, and no other grant's, and a change already made stays made | `EIO` on that grant's files; a held record's true result |
 | A server's core ends a node row while the owner is running an open of the node | the row's `close` waits in the owner's queue behind the open; the open is an owner open with its own handle, and a fill in its answer, sent without an open since the owner has not yet seen the close, meets the closing row and is dropped; the close then lets the row's open go and no other ([The serving core](#the-serving-core)) | the open, as without the core |
-| A reply's fill does not fit in what the share has free | the fill is not taken; it drops pages and closes idle rows until the share would hold it once their words are taken and their closes answered, and a row's open that came with it is answered as not taken and clunked by the owner in the same step; a fill larger than the share drops nothing | the reply, unchanged; a later read of that data goes to the owner |
+| A reply's fill does not fit in what the share has free | the fill is not taken; it drops pages and closes idle rows until the share would hold it once their words are taken and their closes answered, and a row's open that came with it is answered as not taken and clunked by the owner in the same step; a fill larger than the share, or one that dropping every page and closing every idle row would still leave no room for, drops nothing | the reply, unchanged; a later read of that data goes to the owner |
 | An owner, its domain or the connection ends | the caller's core answers `EIO` for every record in flight there and every description on it | `EIO` |
 | An owner faults | every client's records and opens on the tree answer `EIO`, where a grant's process ended one client's; its supervisor starts it again, a new pid, which a client reaches through a grant made again, as after a server's restart | `EIO`; a program opens again |
 | The sender faults, at rungs 3 and 4 | `kernel_sup` ends the runtime, since a restarted sender's pools would not match the owners' rows ([Crossings](#crossings), "The sender does not restart"); every owner drops the domain's rows and opens at its end | the domain's end |

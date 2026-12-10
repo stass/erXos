@@ -1082,19 +1082,28 @@ item(id: :serving_core_step_fuzz_target, title: "files, the serving core's step:
 item(id: :serving_core_share_review, title: "files, the serving core's share: what the review of its eviction left open", severity: :medium) {
   body(text: """
     From the deep review of the share's eviction (`room_make` in `liberx/erx_file_serve.c`),
-    none of them Critical or High. Two are design questions for "The owner's share": a refill
+    none of them Critical or High. One is a design question for "The owner's share": a refill
     of a live row counts the values it replaces against what the share has free, so under a
     full share it drops other files' pages and is then not taken (the old pages do count until
-    their words are taken, so the rule is safe, only wasteful); and a fill that no eviction
-    can make room for, because held rows take the rest of the share, still drops every page
-    and closes every idle row before it finds so. The design could count first what pages and
-    idle rows can give back, and do nothing when that is short. Lows: `charged` and `leaving`
+    their words are taken, so the rule is safe, only wasteful). Charging a refill by its net
+    change, never refused for room it already holds, would let the charge pass the share by
+    the pages it replaced until the port takes their words (at most one row's pages, since
+    the next refill or fill finds them still counted): the design's "never take more than the
+    share" would become "the share and one refill's replaced pages", a decision on that bound.
+    Releasing the old values first and then reckoning keeps the bound and evicts nothing for
+    them, but a refill under a full share then waits for the port to take its old words. Lows: `charged` and `leaving`
     are two counters moved together at four places; keeping what is kept and what is leaving,
     with the charge their sum, would make each transition one move. `node_idle` rescans from
     the head on each pass of `room_make` (a cursor at the closed row's next fixes it), and
     `read_resident` relinks the row once per page it copies. A resident read at or past the
     end of a file no longer moves its row, and a read that ends at the owner still moves the
-    pages it found; the design's list of what counts as a use should say which.
+    pages it found; the design's list of what counts as a use should say which. The plan
+    `room_make` makes before it drops anything (`room_could`) counts each idle row's names,
+    which no test exercises: the model's fills hold pages only, so a plan that left the names
+    out would refuse room it could make and nothing would fail; a model file whose fill holds
+    names, with a seeded fault that drops that term, would cover it. `room_could` walks every
+    page, live row and name on each fill past the share; a page count per owner and a name
+    count per row would make it a walk of the idle rows alone.
     """).
   see(target: "docs/design-file-requests.md#the-serving-core").
   see(target: "liberx/erx_file_serve.c").

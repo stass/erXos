@@ -489,6 +489,18 @@ grant_settle(erx_file_core_t *c, uint32_t g)
 }
 
 /*
+ * Whether live node row nr is idle, the rule by which release/1 lets a row go
+ * and the share closes one: no core open on it and no record on its row's
+ * open with the owner, so a row in use and a read in flight on a row's open
+ * are never let go.
+ */
+static bool
+node_is_idle(const node_row_t *nr)
+{
+	return (nr->cores == 0 && nr->with == 0);
+}
+
+/*
  * A node row with nothing resting on it: one ending has its close queued, and
  * a live one a report emptied ends, since a row lasts only while it holds
  * values or something rests on it.
@@ -498,7 +510,7 @@ node_settle(erx_file_core_t *c, uint32_t n)
 {
 	const node_row_t *nr = &c->node[n];
 
-	if (nr->cores != 0 || nr->with != 0)
+	if (!node_is_idle(nr))
 		return;
 	if (nr->row.state == ROW_ENDING)
 		row_step(c, node_id(c, n), ROW_EMPTY);
@@ -836,18 +848,6 @@ erx_file_node_empty(erx_file_core_t *c, node_name_t name)
 
 	if (n != ROW_NONE)
 		row_step(c, node_id(c, n), ROW_END);
-}
-
-/*
- * Whether live node row nr is idle, the rule by which release/1 lets a row go
- * and the share closes one: no core open on it and no record on its row's
- * open with the owner, so a row in use and a read in flight on a row's open
- * are never let go.
- */
-static bool
-node_is_idle(const node_row_t *nr)
-{
-	return (nr->cores == 0 && nr->with == 0);
 }
 
 /* The least recently used idle node row of owner, or ROW_NONE when it has none. */
@@ -2274,7 +2274,7 @@ reported(erx_file_core_t *c, uint32_t n)
 {
 	const node_row_t *nr = &c->node[n];
 
-	if (nr->with == 0 && nr->cores == 0) {
+	if (node_is_idle(nr)) {
 		row_step(c, node_id(c, n), ROW_END);
 		return;
 	}

@@ -136,9 +136,9 @@ MUTANTS = {
     ["\t\terx_file_cancel_queue(c, e);\n\t\treturn ((done_t){ .ok = true });\n", "\t\treturn ((done_t){ .ok = true });\n",
      'lanecancel'],
   'a node row closing while a record on its row\'s open is with the owner' =>
-    ["\tif (nr->cores != 0 || nr->with != 0)\n", "\tif (nr->cores != 0)\n", 'triggers'],
+    ['return (nr->cores == 0 && nr->with == 0);', 'return (nr->cores == 0);', 'triggers'],
   'release/1\'s choice ignoring records on a row\'s open with the owner' =>
-    ['c->node[n].cores == 0 && c->node[n].with == 0', 'c->node[n].cores == 0', 'release'],
+    ['return (nr->cores == 0 && nr->with == 0);', 'return (nr->cores == 0);', 'release'],
   'a released row also sent a close' =>
     ['return (kind == ROW_NODE ? go : stay);', 'return (kind == ROW_NODE ? TO(ROW_QUEUED, ROW_QUEUE) : stay);', 'release'],
   'a released row left closing' =>
@@ -216,7 +216,7 @@ MUTANTS = {
   'what is leaving left out of the room eviction makes' =>
     ['while (o->charged - o->leaving + cost > o->share) {', 'while (o->charged + cost > o->share) {', 'model'],
   'eviction that drops before it plans, so a fill no eviction can make room for still drops every page' =>
-    ["\tif (o->charged - o->leaving - room_could(c, o) + cost > o->share)\n\t\treturn;\n", '', 'model'],
+    ["\tif (o->charged - o->leaving - room_could(c, o) + cost > o->share)\n\t\treturn;\n", "\t(void)room_could(c, o);\n", 'model'],
   'a report applied after the reply is published' =>
     ["\toffer_settle(c, o, offer, true);\n\tif (f->attached) {\n\t\tif (instead != 0)\n\t\t\t*out = status_reply(instead);\n\t\t(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);\n",
      "\tif (f->attached) {\n\t\tif (instead != 0)\n\t\t\t*out = status_reply(instead);\n\t\t(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);\n\t\toffer_settle(c, o, offer, true);\n", 'reportfirst'],
