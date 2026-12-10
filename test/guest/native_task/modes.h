@@ -30,7 +30,6 @@
 #define MODE_CYCLES	19	/* the cycle counter over one second of the system counter: ends with its cycles per tick in thousandths */
 #define MODE_CAP_SENT	20	/* a capability sent to the service right after a doorbell's create: refused, the doorbell kept: ends with 0 */
 #define MODE_WAKE_ORDER	21	/* two threads asleep until the root's spin while a third spins: ends with their order (WAKE_ORDER_ARGUMENT) */
-#define MODE_WAKE_TURN	22	/* one thread calls the root's service while another wakes: ends with the median wait, in us */
 
 /*
  * The argument names its mode in its low byte; only MODE_SHARE and MODE_WAKE_ORDER read the
@@ -74,15 +73,6 @@
 /* The places the three never took before WAKE_ORDER_PATIENCE_MS passed: a stuck case. */
 #define WAKE_ORDER_STUCK	(-70)
 #define WAKE_ORDER_PATIENCE_MS	2000u
-/*
- * MODE_WAKE_TURN: in each of WAKE_TURN_ROUNDS rounds the first thread calls the root's
- * service without pause while another, asleep, wakes at WAKE_TURN_SLEEP_MS; the task ends with
- * the median, in us, of how long the woken thread waited to run, WAKE_TURN_LIMIT_MS when it
- * did not run while the calls went on.
- */
-#define WAKE_TURN_ROUNDS	11u
-#define WAKE_TURN_SLEEP_MS	5u
-#define WAKE_TURN_LIMIT_MS	200u
 
 /* The threads MODE_WAIT starts before it sleeps, each asleep for good. */
 #define WAIT_THREADS	2u

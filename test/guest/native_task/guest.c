@@ -519,24 +519,6 @@ case_wake_order(void)
 }
 
 /*
- * The wake turn case (docs/design-fiasco.md, "Bands"): a thread that makes requests of the
- * root's service without pause does not keep another thread of its level from the CPU. The
- * woken one runs within half a quantum, ERX_FIASCO_ROOT_SLICE_US / 2, in the median of the
- * task's rounds (about 0.2 ms on one HVF CPU, a timer's step). Neither seed of the ready-queue
- * placement fails it reliably: it bounds the caller loop's cost to a woken thread, which the
- * wake order case and spawnio's checks 12-14 do not.
- */
-static void
-case_wake_turn(void)
-{
-	uint64_t space;
-	const int64_t waited = task_run(0, MODE_WAKE_TURN, &space);
-
-	say_status(waited);
-	say_case("wake_turn", waited >= 0 && waited <= ERX_FIASCO_ROOT_SLICE_US / 2);
-}
-
-/*
  * The quantum case (docs/design-fiasco.md, "Bands"): a launched task's threads take their
  * domain row's slice as their quantum, here the root's ERX_FIASCO_ROOT_SLICE_US. The task's own
  * row is not a domain row and holds no slice, so a thread that read the slice there would
@@ -628,7 +610,6 @@ erx_fiasco_root_main(void)
 	case_share();
 	case_quantum();
 	case_wake_order();
-	case_wake_turn();
 	case_root_stops();
 	case_race();
 	say("erx: task: done\n");

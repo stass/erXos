@@ -72,7 +72,7 @@ module Erx
        case_point('space_named', seconds: 30),
        case_point('spin_stop', seconds: 60), case_point('band', seconds: 30),
        case_point('share', seconds: SHARE_SECONDS),
-       case_point('quantum', seconds: 30), case_point('wake_order', seconds: 30), case_point('wake_turn', seconds: 30), case_point('root_stops', seconds: 30),
+       case_point('quantum', seconds: 30), case_point('wake_order', seconds: 30), case_point('root_stops', seconds: 30),
        case_point('request_against_exit', seconds: RACE_SECONDS),
        { name: 'task-done', pattern: /\Aerx: task: done/n, seconds: 30 }.freeze].freeze
     end

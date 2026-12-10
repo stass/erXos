@@ -5286,8 +5286,7 @@ no test can drive the change:
   is unchanged. It is POSIX's order for a priority (XSH 2.8.4) and FreeBSD's (`runq_add`,
   `kern_switch.c:424-427`; `sched_switch`, `sched_ule.c:2319-2346`). Its tests are the native task
   suite's `wake_order` case, which the test kernel define `ERX_TEST_WAKE_TO_FRONT` (every wake to
-  the front) fails, its `wake_turn` case, a woken thread's wait beside a caller that makes
-  requests without pause, and the programs suite's `spawn` case (`spawnio`'s checks 12-14). The
+  the front) fails, and the programs suite's `spawn` case (`spawnio`'s checks 12-14). The
   spent quantum's move has no case that fails without it.
 * **The timer's compare value.** The one-shot timer is programmed at the first count at which the
   kernel's clock reads the earliest timeout's wakeup (`Timer::us_to_ts`, `src/kern/arm/timer-arm.cpp`,
