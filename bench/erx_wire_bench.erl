@@ -258,6 +258,9 @@ hex(Crc) -> binary:encode_hex(<<Crc:32>>, lowercase).
 
 %% httpd: inets' httpd bound to the link's address with this module alone, its roots an
 %% empty directory; the answers' table holds the link, the body and the plan's counts.
+%% Its sockets are nodelay: httpd writes an answer's header and its body in two sends,
+%% and under Nagle's algorithm the body waits for the client's delayed ACK of the
+%% header, which holds each connection to one answer per delayed-ACK interval.
 httpd_started({Address, Mask}, #{body := Body}, #{http_port := Port, tmp := Tmp}) ->
     case code:ensure_loaded(httpd) of
         {module, httpd} ->
@@ -277,7 +280,8 @@ httpd_served(Root, {Address, Mask}, Body, Port) ->
     true = ets:insert(?TABLE, [{link, Address, Mask}, {body, body(Body)}]),
     _ = application:ensure_all_started(inets),
     Config = [{port, Port}, {bind_address, Address}, {ipfamily, inet}, {server_name, "erx-bench"},
-              {server_root, Root}, {document_root, Root}, {modules, [?MODULE]} | ?HTTPD_BOUNDS],
+              {server_root, Root}, {document_root, Root}, {modules, [?MODULE]},
+              {socket_type, {ip_comm, [{nodelay, true}]}} | ?HTTPD_BOUNDS],
     case inets:start(httpd, Config) of
         {ok, Pid} -> #{pid => Pid, root => Root, body => Body};
         Refused -> #{failed => erx_bench_hist:reason("httpd did not start", Refused), root => Root}
