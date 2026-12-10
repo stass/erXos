@@ -34,14 +34,16 @@
 void	erx_file_thread_init(void);
 
 /*
- * Gives an image an entry in the core with its data area, area, as the session maps it: its
- * page of reply cells, prog_data_cells_bytes, then its slots of prog_data_slot_bytes
- * (abi/protocols/prog.txt). Binds gate to the file thread with the image's label, and records
- * port as the port whose owner its records are carried to.
- * *label is the image's, for erx_file_thread_image_end. ERX_ENOTSUP with no file thread,
- * ERX_ENOMEM when the core has no free index, or the bind's status, with nothing kept.
+ * Gives an image an entry in the core with its data area of slots slots, as the session
+ * maps it at area, bytes long, laid out as include/erx/file_core.h states. Binds gate to the
+ * file thread with the image's label, and records port as the port whose owner its records
+ * are carried to. *label is the image's, for erx_file_thread_image_end. ERX_ENOTSUP with no
+ * file thread, ERX_EINVAL for slots out of range or bytes not that area's
+ * (erx_file_area_of), ERX_ENOMEM when the core has no free index or its memory is refused, or
+ * the bind's status, with nothing kept.
  */
-int	erx_file_thread_image_start(ErlDrvTermData port, void *area, uint32_t slots, uint64_t gate, uint64_t *label);
+int	erx_file_thread_image_start(ErlDrvTermData port, void *area, uint64_t bytes, uint32_t slots, uint64_t gate,
+	    uint64_t *label);
 
 /*
  * Ends the image with label: after it returns the core writes nothing into its data area, so

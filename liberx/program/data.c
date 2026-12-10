@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
+#include "erx/file_core.h"
 #include "liberx/backend/api.h"
 #include "liberx/program/data.h"
 #include "liberx/program/program.h"
@@ -27,11 +28,11 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t taken;
 static erx_prog_waitq_t waiters;
 
-/* The area's slots, as program.c mapped them: whole slots, 1 to ERX_PROG_DATA_SLOTS_MAX. */
+/* The area's slots, as program.c mapped them: 1 to ERX_PROG_DATA_SLOTS_MAX. */
 static uint32_t
 slot_count(void)
 {
-	return ((uint32_t)(erx_prog_self()->data_bytes / ERX_PROG_DATA_SLOT_BYTES));
+	return (erx_prog_self()->data_slots);
 }
 
 /* The lowest free slot of all, or all when every one is taken; the caller holds lock. */
@@ -79,5 +80,5 @@ erx_prog_data_give(uint32_t slot)
 void *
 erx_prog_data_bytes(uint32_t slot)
 {
-	return ((uint8_t *)erx_prog_self()->data_area + (size_t)slot * ERX_PROG_DATA_SLOT_BYTES);
+	return ((uint8_t *)erx_prog_self()->data_area + erx_file_area_slot_offset(slot));
 }

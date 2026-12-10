@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "erx/file_core.h"
 #include "erx_program_core.h"
 
 #define STEP_FAILURE	ERX_ELIMIT
@@ -337,6 +338,8 @@ static const char *const act_names[] = {
 	[ERX_PROGRAM_BELL_CREATE] = "bell_create",
 	[ERX_PROGRAM_DATA_CREATE] = "data_create",
 	[ERX_PROGRAM_DATA_MAP] = "data_map",
+	[ERX_PROGRAM_FILE_GATE_CREATE] = "file_gate_create",
+	[ERX_PROGRAM_FILE_IMAGE_START] = "file_image_start",
 	[ERX_PROGRAM_IRQ_CREATE] = "irq_create",
 	[ERX_PROGRAM_SINK_REGISTER] = "sink_register",
 	[ERX_PROGRAM_IRQ_BIND] = "irq_bind",
@@ -365,6 +368,8 @@ static const char *const act_names[] = {
 	[ERX_PROGRAM_IRQ_UNBIND] = "irq_unbind",
 	[ERX_PROGRAM_SINK_UNREGISTER] = "sink_unregister",
 	[ERX_PROGRAM_IRQ_CLOSE] = "irq_close",
+	[ERX_PROGRAM_FILE_IMAGE_END] = "file_image_end",
+	[ERX_PROGRAM_FILE_GATE_DESTROY] = "file_gate_destroy",
 	[ERX_PROGRAM_DATA_UNMAP] = "data_unmap",
 	[ERX_PROGRAM_DATA_DESTROY] = "data_destroy",
 	[ERX_PROGRAM_BELL_DESTROY] = "bell_destroy",
@@ -408,7 +413,9 @@ constants(void)
 	printf("const hr_alloc %" PRIu32 "\nconst hr_attach %" PRIu32 "\nconst hr_signal %" PRIu32 "\n", ERX_HR_ALLOC,
 	    ERX_HR_ATTACH, ERX_HR_SIGNAL);
 	printf("const prot_r %" PRIu32 "\nconst prot_rw %" PRIu32 "\n", ERX_PROT_R, ERX_PROT_RW);
-	printf("const data_slot_bytes %" PRIu32 "\n", (uint32_t)ERX_PROG_DATA_SLOT_BYTES);
+	printf("const data_slot_bytes %" PRIu32 "\nconst data_cells_bytes %" PRIu32 "\n", (uint32_t)ERX_PROG_DATA_SLOT_BYTES,
+	    (uint32_t)ERX_PROG_DATA_CELLS_BYTES);
+	printf("const hr_call %" PRIu32 "\n", ERX_HR_CALL);
 	printf("const hr_read %" PRIu32 "\nconst hr_write %" PRIu32 "\nconst hr_map %" PRIu32 "\nconst hr_trigger %" PRIu32 "\n",
 	    ERX_HR_READ, ERX_HR_WRITE, ERX_HR_MAP, ERX_HR_TRIGGER);
 	for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
@@ -426,6 +433,7 @@ installs(void)
 		[ERX_PROGRAM_ARG_PEER_SIDE] = "peer_side",
 		[ERX_PROGRAM_ARG_DOORBELL] = "doorbell",
 		[ERX_PROGRAM_INSTALL_DATA] = "data",
+		[ERX_PROGRAM_INSTALL_FILE_GATE] = "file_gate",
 	};
 
 	for (uint32_t index = 0; index < ERX_PROGRAM_INSTALLS; index++)

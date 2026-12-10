@@ -25,10 +25,6 @@
 #include "erx_file_thread.h"
 #include "erx/file_core.h"
 
-_Static_assert(ERX_PROG_DATA_CELLS_BYTES % ERX_PAGE_SIZE == 0 &&
-    ERX_PROG_DATA_SLOTS_MAX * sizeof(erx_file_cell_t) <= ERX_PROG_DATA_CELLS_BYTES,
-    "a data area's cells are whole pages before its slots, and hold a cell for each slot");
-
 /*
  * The images one runtime's core holds at once: a session's live programs, each an image, and
  * an image that ended with records in flight until they finish. A start past it is ERX_ENOMEM,
@@ -230,15 +226,19 @@ core_made(void)
 }
 
 int
-erx_file_thread_image_start(ErlDrvTermData port, void *area, uint32_t slots, uint64_t gate, uint64_t *label)
+erx_file_thread_image_start(ErlDrvTermData port, void *area, uint64_t bytes, uint32_t slots, uint64_t gate,
+    uint64_t *label)
 {
-	const erx_file_area_t mapped = { .cells = area, .slots = (uint8_t *)area + ERX_PROG_DATA_CELLS_BYTES, .nslots = slots };
+	erx_file_area_t mapped;
 	erx_file_core_t *made;
 	bool started;
 	int status;
 
 	if (self == ERX_CAP_NULL)
 		return (ERX_ENOTSUP);
+	status = erx_file_area_of(area, bytes, slots, &mapped);
+	if (status != ERX_OK)
+		return (status);
 	erts_mtx_lock(&file_lock);
 	made = core_made();
 	started = made != NULL && erx_file_image_start(made, &mapped, (uint64_t)port, label);

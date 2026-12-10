@@ -57,7 +57,7 @@
  * A bound on the actions one input of the end returns: a report, a stop, the whole release
  * (one undo per step at most) and a close. erx_program_core.c asserts the plan fits.
  */
-#define ERX_PROGRAM_ACTIONS_MAX	26
+#define ERX_PROGRAM_ACTIONS_MAX	28
 
 typedef enum {
 	ERX_PROGRAM_DONE = 0,		/* the start's run is over; see erx_program_start_t.error */
@@ -78,6 +78,8 @@ typedef enum {
 	ERX_PROGRAM_BELL_CREATE,	/* the program's doorbell, which the driver triggers */
 	ERX_PROGRAM_DATA_CREATE,	/* the program's data area */
 	ERX_PROGRAM_DATA_MAP,		/* it into the session's space, as erx_program_session_prot says */
+	ERX_PROGRAM_FILE_GATE_CREATE,	/* the image's file gate (docs/design-file-requests.md) */
+	ERX_PROGRAM_FILE_IMAGE_START,	/* the image's entry in the file core over the mapped area, the gate bound */
 	ERX_PROGRAM_IRQ_CREATE,		/* the session's doorbell, the port's own IRQ object, which the program triggers */
 	ERX_PROGRAM_SINK_REGISTER,	/* the port's sink in the event table, which gives the bind's label */
 	ERX_PROGRAM_IRQ_BIND,		/* the session's doorbell into the session's group under that label */
@@ -107,6 +109,8 @@ typedef enum {
 	ERX_PROGRAM_IRQ_UNBIND,		/* a bind to ERX_CAP_NULL */
 	ERX_PROGRAM_SINK_UNREGISTER,
 	ERX_PROGRAM_IRQ_CLOSE,
+	ERX_PROGRAM_FILE_IMAGE_END,	/* after it the file core writes nothing into the data area */
+	ERX_PROGRAM_FILE_GATE_DESTROY,
 	ERX_PROGRAM_DATA_UNMAP,		/* erx_vm_release of the session's mapping of the data area */
 	ERX_PROGRAM_DATA_DESTROY,
 	ERX_PROGRAM_BELL_DESTROY,
@@ -300,7 +304,12 @@ size_t	erx_program_end_next(erx_program_end_t *end, erx_program_input_t input,
 _Static_assert(ERX_PROGRAM_ARG_HWCAP == ERX_PROGRAM_ARG_DOORBELL + 1 &&
     ERX_PROGRAM_ARG_HWCAP2 == ERX_PROGRAM_ARG_HWCAP + 1,
     "program_arg's objects end at the doorbell, and the feature words follow them");
-#define ERX_PROGRAM_INSTALLS		(ERX_PROGRAM_INSTALL_DATA + 1)
+/*
+ * Then the image's file gate, which the program may only call, and whose value the startup
+ * message carries too (docs/design-file-requests.md, "The file gate and the file thread").
+ */
+#define ERX_PROGRAM_INSTALL_FILE_GATE	(ERX_PROGRAM_INSTALL_DATA + 1)
+#define ERX_PROGRAM_INSTALLS		(ERX_PROGRAM_INSTALL_FILE_GATE + 1)
 
 /* The rights the program's copy at index carries: 0 past the last index. */
 uint32_t	erx_program_install_rights(uint32_t index);

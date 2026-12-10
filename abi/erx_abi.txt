@@ -621,10 +621,10 @@ limit pipes_quota u32 1024
 # (erx_gate_core.h, ERX_GATE_SINKS).
 limit programs_quota u32 32
 # A running program's entries: its channel's two sides, its doorbell, its
-# data area, its budget, its group, the port's IRQ object, its anchor, its
-# image and its first thread; erx_program_drv.c fails to build unless it
-# holds as many.
-limit program_session_handles u32 10
+# data area, its file gate, its budget, its group, the port's IRQ object,
+# its anchor, its image and its first thread; erx_program_drv.c fails to
+# build unless it holds as many.
+limit program_session_handles u32 11
 # A pipe lane's entries at most, when it is its pipe's first: the lock
 # page, the lane's ring and reader page, and the doorbells of the pipe's
 # two ends (docs/design-pipes.md, Limits); a lane added to a pipe holds

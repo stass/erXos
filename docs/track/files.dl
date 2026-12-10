@@ -108,13 +108,14 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
     (`otp/erts/emulator/sys/erxos/erx_file_thread.c`) is in ERTS's build and starts with the
     runtime: it reads its own handle with `erx_thread_self`, lays the core out at the first
     image's start, steps the core at the file gates and carries a record to its image's port
-    owner, the image's cookie in the core. `abi/protocols/prog.txt` states the data area's page
-    of reply cells before its slots, which the port driver, `erx_program_data_span` and `liberx`'s
-    data slots do not yet lay out; they move together with the driver's first image start, and the
-    host test of a carried record's tail from a slot other than 0 lands with them. Not built: the port driver's gate per image and the data area's page of reply cells,
-    the handler's answer through the port, `liberx`'s file call and cell wait, the startup
-    message's gate, and every file call on the gate, `fstat` first; until they are, every file
-    call stays on the channel. An extended
+    owner, the image's cookie in the core. A data area is its reply cells, then its slots, as
+    `include/erx/file_core.h` alone states for the port driver, the file thread and `liberx`. The
+    port driver makes each image's file gate, starts the image in the core over its mapped area
+    with the gate bound to the file thread, passes the gate with the right to call alone, and ends
+    the image in the core before it unmaps the area; the startup message's `file_gate` names the
+    gate. Not built: the handler's answer through the port, `liberx`'s file call and cell wait,
+    and every file call on the gate, `fstat` first; until they are, every file call stays on the
+    channel. An extended
     attribute's value is bounded by what its record's slot leaves (decision 20), and no writer
     of a `setxattr` answers `e2big` yet.
     """).
@@ -393,4 +394,26 @@ item(id: :serving_core_fuzz_owner_replies, title: "files, the serving core's row
   see(target: "tools/fuzz/file_serve_fuzz.c").
   see(target: "liberx/erx_file_serve.c").
   tag(name: :bug).
+}
+
+item(id: :file_gate_unanswered_records, title: "files, a carried record no owner answers holds its image's entry in the file core", severity: :high) {
+  body(text: """
+    Each program's image holds a callable file gate bound to the session's file thread, but the
+    record the core carries to the image's port owner, the program's handler, has no answer yet:
+    the handler ignores `{erx_file_record, ...}` and nothing calls `erx_file_thread_reply`. When
+    the image ends, `erx_file_image_end` detaches its waiting records and keeps the image's index
+    until each is finished, which never happens, so each such image keeps one of the core's 256
+    indices and its flight entries until the runtime restarts. A program that calls its gate by
+    hand (liberx does not yet) and exits, repeated 256 times, makes every later program start of
+    the session fail with `ENOMEM`. Development builds run only trusted code; this blocks a
+    release. It closes with the handler's answer through the port, and must also cover the
+    design's rows for an owner that ends with records unanswered (every entry answers `EIO` and is
+    freed) and the cancel image end owes each waiting record. Separately, a gate passes only from
+    a domain whose band ceiling is its base (`erx_fiasco_gate_passes`), true of the one domain
+    with `flags spaces` today, `session`; a program-running domain of another band would fail
+    every start at the install with `ENOTSUP`, which no manifest check states.
+    """).
+  tag(name: :security_residual).
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+  see(target: "docs/design-file-requests.md#waiting").
 }

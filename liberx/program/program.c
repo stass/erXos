@@ -35,6 +35,7 @@
 #include <string.h>
 
 #include "erx/abi.h"
+#include "erx/file_core.h"
 #include "erx/lane.h"
 #include "liberx/backend/api.h"
 #include "liberx/exec/release.h"
@@ -360,7 +361,7 @@ env_copy(erx_prog_env_iter_t it, char **list, uint32_t count, char **text)
 static int
 main_run(void)
 {
-	const uint64_t data_bytes = (uint64_t)plan.data_slots * ERX_PROG_DATA_SLOT_BYTES;
+	const uint64_t data_bytes = erx_file_area_bytes(plan.data_slots);
 	uint64_t pointers, bytes;
 	char **argv, **envp, *text;
 	void *data;
@@ -391,6 +392,8 @@ main_run(void)
 	erx_prog_file_cwd_set(plan.cwd, plan.cwd_len);
 	self.data_area = data;
 	self.data_bytes = data_bytes;
+	self.data_slots = plan.data_slots;
+	self.file_gate = plan.file_gate;
 	environ = envp;
 	/* Nothing reads the message from here on: the strings are copied and the executor is past it. */
 	erx_prog_pages_give(message, message_run);

@@ -57,8 +57,10 @@ typedef struct erx_prog_self {
 	uint16_t		 umask;
 	erx_prog_sigset_t	 sigmask;
 	erx_prog_sigset_t	 sigignore;
-	void			*data_area;
-	size_t			 data_bytes;
+	void			*data_area;	/* the area's mapping: its cells, then its slots (erx/file_core.h) */
+	size_t			 data_bytes;	/* the mapping's bytes */
+	uint32_t		 data_slots;	/* its slots, 1 to ERX_PROG_DATA_SLOTS_MAX */
+	erx_cap_t		 file_gate;	/* the image's file gate, which it may only call */
 	_Atomic uint64_t	 rings;
 	_Atomic uint64_t	 strays;
 } erx_prog_self_t;

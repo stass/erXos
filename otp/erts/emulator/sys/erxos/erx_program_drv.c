@@ -81,11 +81,13 @@
 #include "erl_driver.h"
 #include "external.h"
 #include "liberx/backend/api.h"
+#include "erx/file_core.h"
 #include "erx/funnel.h"
 #include "erx/lane.h"
 #include "erx/release.h"
 #include "erx_area.h"
 #include "erx_event.h"
+#include "erx_file_thread.h"
 #include "erx_gate.h"
 #include "erx_pipe.h"
 #include "erx_program_core.h"
@@ -178,6 +180,7 @@ typedef struct {
 		uint64_t	side[CHANNEL_SIDES];	/* the channel's sides, by SESSION_SIDE and PROGRAM_SIDE */
 		uint64_t	bell;		/* the program's doorbell */
 		uint64_t	data;		/* the program's data area */
+		uint64_t	file_gate;	/* the image's file gate */
 		uint64_t	budget;
 		uint64_t	group;
 		uint64_t	irq;		/* the session's doorbell, the port's own IRQ object */
@@ -188,6 +191,7 @@ typedef struct {
 	uint64_t		side_addr[CHANNEL_SIDES]; /* the session's mappings of the sides */
 	uint64_t		data_addr;	/* and of the data area */
 	uint32_t		sink;		/* the event table's label for the port */
+	uint64_t		file_label;	/* the image's label in the file core, from its start to its end */
 	erx_area_lease_t	*lease;		/* the window's buffer, from its take to its return */
 	uint64_t		pc;		/* the image's entry, from erx_image_map */
 	/* What the install made of each copy: its value in the image's table, by install index. */
@@ -461,11 +465,11 @@ channel_map(program_t *program)
 	return (ERX_OK);
 }
 
-/* The data area's bytes: the spec's slots, at most ERX_PROG_DATA_SLOTS_MAX, of a slot's bytes each. */
+/* The data area's bytes: its cells, then the spec's slots, 1 to ERX_PROG_DATA_SLOTS_MAX (erx/file_core.h). */
 static uint64_t
 data_bytes(const program_t *program)
 {
-	return (program->spec.slots * ERX_PROG_DATA_SLOT_BYTES);
+	return (erx_file_area_bytes(program->spec.slots));
 }
 
 /* The session's mapping of the data area, as erx_program_session_prot says, or none. */
@@ -556,6 +560,7 @@ install(program_t *program)
 		[ERX_PROGRAM_ARG_GROUP] = program->entries.group,
 		[ERX_PROGRAM_ARG_DOORBELL] = program->entries.irq,
 		[ERX_PROGRAM_INSTALL_DATA] = program->entries.data,
+		[ERX_PROGRAM_INSTALL_FILE_GATE] = program->entries.file_gate,
 	};
 	uint32_t count;
 
@@ -818,6 +823,11 @@ apply(program_t *program, erx_program_action_t action)
 		return (erx_mem_create(boot->budget.raw, data_bytes(program), 0, &program->entries.data));
 	case ERX_PROGRAM_DATA_MAP:
 		return (data_map(program));
+	case ERX_PROGRAM_FILE_GATE_CREATE:
+		return (erx_gate_create(boot->budget.raw, &program->entries.file_gate));
+	case ERX_PROGRAM_FILE_IMAGE_START:
+		return (erx_file_thread_image_start(driver_mk_port(program->port), (void *)(uintptr_t)program->data_addr,
+		    data_bytes(program), (uint32_t)program->spec.slots, program->entries.file_gate, &program->file_label));
 	case ERX_PROGRAM_BUDGET_CREATE:
 		return (erx_budget_create(boot->budget.raw, ERX_BUDGET_ELASTIC, program->spec.guarantee,
 		    program->spec.cap, &program->entries.budget));
@@ -899,6 +909,11 @@ apply(program_t *program, erx_program_action_t action)
 	case ERX_PROGRAM_BUDGET_DESTROY:
 		return (destroy(&program->entries.budget));
 	/* What the session made from its own budget, deleted only after the program's. */
+	case ERX_PROGRAM_FILE_IMAGE_END:
+		erx_file_thread_image_end(program->file_label);
+		return (ERX_OK);
+	case ERX_PROGRAM_FILE_GATE_DESTROY:
+		return (destroy(&program->entries.file_gate));
 	case ERX_PROGRAM_DATA_UNMAP:
 		data_unmap(program);
 		return (ERX_OK);
@@ -1470,7 +1485,7 @@ frame_send(program_t *program, const char *buf, size_t len)
 }
 
 /*
- * STARTED's answer after "ok": the data area's value, then each hand-off's count of copies
+ * STARTED's answer after "ok": the data area's value and the file gate's, then each hand-off's count of copies
  * and their values, into memory of its own, which the caller frees; NULL when there is none.
  * A failed start answers no payload, so only a start that installed every copy answers
  * hand-offs, and the counts it walks are those hand_values was made for.
@@ -1482,12 +1497,13 @@ started_values(const program_t *program, size_t *len)
 	const uint32_t hands = program->start_error == ERX_OK ? program->hand_count : 0;
 	uint8_t *bytes, *at;
 
-	*len = sizeof(uint64_t);
+	*len = 2 * sizeof(uint64_t);
 	if (hands > 0)
 		*len += hands * sizeof(uint32_t) + program->hand_copies * sizeof(uint64_t);
 	if ((bytes = driver_alloc(*len)) == NULL)
 		return (NULL);
 	at = word_put(bytes, program->installed[ERX_PROGRAM_INSTALL_DATA], sizeof(uint64_t));
+	at = word_put(at, program->installed[ERX_PROGRAM_INSTALL_FILE_GATE], sizeof(uint64_t));
 	for (uint32_t hand = 0; hand < hands; hand++) {
 		const uint32_t copies = program->hand[hand].copies;
 

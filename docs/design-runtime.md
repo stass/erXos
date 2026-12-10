@@ -2546,7 +2546,7 @@ applied in this order, each step undoing the ones before it on failure:
    The quota is one of the facts the session's handle table is sized
    from: a running program holds `program_session_handles` of the
    session's entries, its channel's two sides, its doorbell, its data
-   area, its budget, its group, the port's IRQ object, its anchor, its
+   area, its file gate, its budget, its group, the port's IRQ object, its anchor, its
    image and its first thread, which the driver holds until the program
    ends; a lane of the session's pipes holds at most
    `pipe_lane_session_handles` ([design-pipes.md](design-pipes.md#security));

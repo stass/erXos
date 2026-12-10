@@ -348,7 +348,7 @@ put_start(const erx_prog_start_t *s, uint8_t *out, size_t cap, size_t *len)
 	erx_etf_put_tuple(&w, 3);
 	put_atom(&w, "erx_start");
 	put_u64(&w, 1);
-	erx_etf_put_map(&w, s->has_image ? 13 : 12);
+	erx_etf_put_map(&w, s->has_image ? 14 : 13);
 	put_atom(&w, "pid");
 	put_u64(&w, s->pid);
 	put_atom(&w, "ppid");
@@ -373,6 +373,8 @@ put_start(const erx_prog_start_t *s, uint8_t *out, size_t cap, size_t *len)
 	erx_etf_put_tuple(&w, 2);
 	put_cap(&w, s->data_area.cap);
 	put_u64(&w, s->data_area.data_slots);
+	put_atom(&w, "file_gate");
+	put_cap(&w, s->file_gate);
 	put_atom(&w, "fds");
 	fds = s->fds;
 	erx_etf_put_list(&w, fds.view.left);

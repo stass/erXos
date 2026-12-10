@@ -139,8 +139,8 @@ plan(const uint8_t *frame, size_t len)
 	    (unsigned long long)out.sigmask.bits[0],
 	    (unsigned long long)out.sigignore.bits[1],
 	    (unsigned long long)out.sigignore.bits[0]);
-	printf(" data_area=%llu data_slots=%u",
-	    (unsigned long long)out.data_area.raw, out.data_slots);
+	printf(" data_area=%llu data_slots=%u file_gate=%llu",
+	    (unsigned long long)out.data_area.raw, out.data_slots, (unsigned long long)out.file_gate.raw);
 	if (out.has_image)
 		printf(" image=%llu", (unsigned long long)out.image.raw);
 	printf(" argc=%u argv_bytes=%zu envc=%u env_bytes=%zu cwd=",

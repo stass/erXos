@@ -13,6 +13,7 @@
  *		messages against a core snapshot.
  *   held	"A record held between the receive and the step".
  *   replies	"A reply is held to its request", with two stand-in owners.
+ *   area	The data area's layout, erx_file_area_of, refusing a wrong shape.
  *   whole	A reply in one piece, its head and tail together as the
  *		session's Erlang encodes it, split by the record in flight.
  *   publish	"A reply is published once": a requester and two completing
@@ -50,7 +51,7 @@
 	}								\
 } while (0)
 
-/* A program image's data area as its session maps it. */
+/* A program image's data area as its session maps it, laid out as erx_file_area_of reads it. */
 typedef struct area {
 	_Alignas(4096) erx_file_cell_t	cells[ERX_PROG_DATA_SLOTS_MAX];
 	uint8_t		slots[ERX_PROG_DATA_SLOTS_MAX * ERX_PROG_DATA_SLOT_BYTES];
@@ -188,8 +189,8 @@ world_new(world_t *wd)
 
 		CHECK(posix_memalign((void **)&wd->area[i], 4096, sizeof(area_t)) == 0, "no memory");
 		memset(wd->area[i], 0, sizeof(area_t));
-		a = (erx_file_area_t){ .cells = wd->area[i]->cells, .slots = wd->area[i]->slots,
-		    .nslots = ERX_PROG_DATA_SLOTS_MAX };
+		CHECK(erx_file_area_of(wd->area[i], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX, &a) == ERX_OK &&
+		    a.cells == wd->area[i]->cells && a.slots == wd->area[i]->slots, "the area not laid out as its session maps it");
 		CHECK(erx_file_image_start(wd->core, &a, &wd->label[i]), "image %d not started", i);
 	}
 }
@@ -599,6 +600,25 @@ test_replies(void)
 	unsnap(&s);
 	world_free(&wd);
 	printf("ok replies\n");
+}
+
+/*
+ * The area's layout (erx_file_area_of): a slot count outside 1 to
+ * ERX_PROG_DATA_SLOTS_MAX, or a mapping of any size but its area's, is refused.
+ */
+static void
+test_area(void)
+{
+	erx_file_area_t a;
+	world_t wd;
+
+	world_new(&wd);
+	CHECK(erx_file_area_of(wd.area[0], erx_file_area_bytes(1), 0, &a) == ERX_EINVAL &&
+	    erx_file_area_of(wd.area[0], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX + 1, &a) == ERX_EINVAL &&
+	    erx_file_area_of(wd.area[0], sizeof(area_t) - 1, ERX_PROG_DATA_SLOTS_MAX, &a) == ERX_EINVAL &&
+	    erx_file_area_of(wd.area[0], sizeof(area_t), 4, &a) == ERX_EINVAL, "an area of the wrong shape laid out");
+	world_free(&wd);
+	printf("ok area\n");
 }
 
 /* A read's reply in one piece, len bytes of it: its head, then count bytes of value fill. */
@@ -1095,6 +1115,7 @@ main(int argc, char **argv)
 		{ "quiet", test_quiet },
 		{ "held", test_held },
 		{ "replies", test_replies },
+		{ "area", test_area },
 		{ "whole", test_whole },
 		{ "publish", test_publish },
 		{ "trigger", test_trigger },
@@ -1109,6 +1130,6 @@ main(int argc, char **argv)
 			return (0);
 		}
 	}
-	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|whole|publish|trigger|cancels|ended|endcancels\n");
+	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels\n");
 	return (2);
 }

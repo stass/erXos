@@ -44,8 +44,13 @@ class ErxProgramCoreTest < Minitest::Test
   # the port's hold on the program's holder entry and then the lease's return, are the last
   # of every release, and the hand-offs' copies and doorbells follow the program's own
   # (docs/design-pipes.md, "Hand-offs").
+  # The image's file gate, from the session's budget, and its entry in the file core over the
+  # mapped data area follow the area's map, so a release ends the image in the core, after
+  # which the core writes nothing into the area, before the area's unmap, and destroys the gate
+  # only after the program's budget, with every thread that could call it
+  # (docs/design-file-requests.md, "The file gate and the file thread").
   STEPS = %i[lease_take hands_take channel_create channel_map bell_create data_create data_map
-             irq_create sink_register irq_bind budget_create group_create gate_register_anchor
+             file_gate_create file_image_start irq_create sink_register irq_bind budget_create group_create gate_register_anchor
              gate_register_image anchor_create image_create lease_map image_map install
              hands_install bell_bind hands_bind thread_create].freeze
   # What undoes each step that made something; a map into the image and an install die with
@@ -53,7 +58,8 @@ class ErxProgramCoreTest < Minitest::Test
   # maps, of the channel and of the data area, are released by undos of their own.
   UNDO = { lease_take: :lease_return, hands_take: :hold_release, channel_create: :channel_destroy,
            channel_map: :channel_unmap, bell_create: :bell_destroy,
-           data_create: :data_destroy, data_map: :data_unmap, irq_create: :irq_close,
+           data_create: :data_destroy, data_map: :data_unmap, file_gate_create: :file_gate_destroy,
+           file_image_start: :file_image_end, irq_create: :irq_close,
            sink_register: :sink_unregister, irq_bind: :irq_unbind, budget_create: :budget_destroy, group_create: :group_close,
            gate_register_anchor: :gate_unregister_anchor, gate_register_image: :gate_unregister_image,
            anchor_create: :anchor_destroy, image_create: :image_close, bell_bind: :bell_unbind,
@@ -61,13 +67,14 @@ class ErxProgramCoreTest < Minitest::Test
   RELEASE = STEPS.reverse.filter_map { UNDO[_1] }.freeze
   # The undos that delete or unmap what the session made from its own budget for the program:
   # docs/design-programs.md ("The channel") deletes them only after the program's budget.
-  SESSION_KEPT = %i[channel_destroy channel_unmap bell_destroy data_destroy data_unmap irq_close].freeze
+  SESSION_KEPT = %i[channel_destroy channel_unmap bell_destroy data_destroy data_unmap file_gate_destroy
+                    file_image_end irq_close].freeze
   # The rights of each copy the install passes, by the names of docs/design-programs.md's tables.
   # The program writes its own side of the channel alone, and only maps the session's side,
   # its peer side, which the session writes.
   INSTALL_RIGHTS = { 'budget' => %w[alloc], 'group' => %w[attach signal], 'own_side' => %w[read write map],
                      'peer_side' => %w[read map], 'doorbell' => %w[trigger],
-                     'data' => %w[read write map] }.freeze
+                     'data' => %w[read write map], 'file_gate' => %w[call] }.freeze
 
   # Each spec the driver names and the status constant erx_program_spec_check answers.
   SPECS = {
@@ -217,6 +224,10 @@ class ErxProgramCoreTest < Minitest::Test
     assert_empty order_violations(output), order_violations(output).first(20).join("\n")
   end
 
+  def test_the_file_image_ends_before_its_data_area_is_unmapped
+    assert_empty area_violations(output), area_violations(output).first(20).join("\n")
+  end
+
   def test_each_side_of_the_channel_has_one_writer
     assert_empty side_differences(output), side_differences(output).join("\n")
   end
@@ -243,6 +254,8 @@ class ErxProgramCoreTest < Minitest::Test
                '{ ERX_PROGRAM_BELL_CREATE, ERX_PROGRAM_BELL_DESTROY },',
                '{ ERX_PROGRAM_DATA_CREATE, ERX_PROGRAM_DATA_DESTROY },',
                '{ ERX_PROGRAM_DATA_MAP, ERX_PROGRAM_DATA_UNMAP },',
+               '{ ERX_PROGRAM_FILE_GATE_CREATE, ERX_PROGRAM_FILE_GATE_DESTROY },',
+               '{ ERX_PROGRAM_FILE_IMAGE_START, ERX_PROGRAM_FILE_IMAGE_END },',
                '{ ERX_PROGRAM_IRQ_CREATE, ERX_PROGRAM_IRQ_CLOSE },',
                '{ ERX_PROGRAM_SINK_REGISTER, ERX_PROGRAM_SINK_UNREGISTER },',
                '{ ERX_PROGRAM_IRQ_BIND, ERX_PROGRAM_IRQ_UNBIND },',
@@ -282,6 +295,15 @@ class ErxProgramCoreTest < Minitest::Test
     'the session maps the data area read-only' =>
       [:side_differences, "case ERX_PROGRAM_INSTALL_DATA:\n\t\treturn (ERX_PROT_RW);",
        "case ERX_PROGRAM_INSTALL_DATA:\n\t\treturn (ERX_PROT_R);"],
+    "the file image starts before the data area's map, so it ends after the unmap" =>
+      [:area_violations, "{ ERX_PROGRAM_DATA_MAP, ERX_PROGRAM_DATA_UNMAP },\n\t{ ERX_PROGRAM_FILE_GATE_CREATE, ERX_PROGRAM_FILE_GATE_DESTROY },\n\t{ ERX_PROGRAM_FILE_IMAGE_START, ERX_PROGRAM_FILE_IMAGE_END },",
+       "{ ERX_PROGRAM_FILE_GATE_CREATE, ERX_PROGRAM_FILE_GATE_DESTROY },\n\t{ ERX_PROGRAM_FILE_IMAGE_START, ERX_PROGRAM_FILE_IMAGE_END },\n\t{ ERX_PROGRAM_DATA_MAP, ERX_PROGRAM_DATA_UNMAP },"],
+    "the file image is never ended" =>
+      [:area_violations, '{ ERX_PROGRAM_FILE_IMAGE_START, ERX_PROGRAM_FILE_IMAGE_END },', '{ ERX_PROGRAM_FILE_IMAGE_START, NO_UNDO },'],
+    'the file gate is passed with more than the right to call' =>
+      [:install_differences, '[ERX_PROGRAM_INSTALL_FILE_GATE] = ERX_HR_CALL,', '[ERX_PROGRAM_INSTALL_FILE_GATE] = ERX_HR_CALL | ERX_HR_DUP,'],
+    'a slot starts at the area, over its cells' =>
+      [:data_differences, '*offset = erx_file_area_slot_offset(slot);', '*offset = slot * ERX_PROG_DATA_SLOT_BYTES;'],
     "the data area's map is never undone" =>
       [:start_differences, '{ ERX_PROGRAM_DATA_MAP, ERX_PROGRAM_DATA_UNMAP },', '{ ERX_PROGRAM_DATA_MAP, NO_UNDO },'],
     'the install passes one copy fewer' =>
@@ -397,6 +419,25 @@ class ErxProgramCoreTest < Minitest::Test
       batch_differences(out[:batches], got.size, k.fetch('msg_caps'))
   end
 
+  # Every run of actions in which the file image's start succeeded and that unmaps the data area
+  # ends the image in the file core first, so the core never writes into an area the session no
+  # longer maps. A failed start's steps before its failing one succeeded; every end's release
+  # follows a whole start.
+  def area_violations(out)
+    starts = out[:starts].map do |name, (acts, _)|
+      failed = name[/fail-(\d+)\z/, 1]&.to_i
+      ["start #{name}", acts, (failed ? acts.first(failed - 1) : acts).include?(:file_image_start)]
+    end
+    ends = out[:ends].map { |(state, input), (_, acts)| ["end #{state.to_h} #{input.inspect}", acts.map(&:first), true] }
+    unmapping = (starts + ends).select { |_, acts, started| started && acts.include?(:data_unmap) }
+    return ['no run unmaps the data area'] if unmapping.empty?
+
+    unmapping.filter_map do |name, acts, _|
+      at = acts.index(:file_image_end)
+      "#{name}: data_unmap with no file_image_end before it" if at.nil? || at > acts.index(:data_unmap)
+    end
+  end
+
   # Every run of the core that lets the port's hold go, a failed start's or a release, lets it
   # go after every undo but the lease's return, which comes last, and after the anchor's
   # destroy whenever the run destroys the anchor; and a run that destroys the anchor always
@@ -449,7 +490,7 @@ class ErxProgramCoreTest < Minitest::Test
   def data_differences(out)
     slot_bytes = constant('data_slot_bytes')
     problems = out[:data].filter_map do |(slots, slot, count), (status, offset)|
-      want = slot < slots && count <= slot_bytes ? [constant('ok'), slot * slot_bytes] : [constant('einval'), 0]
+      want = slot < slots && count <= slot_bytes ? [constant('ok'), constant('data_cells_bytes') + slot * slot_bytes] : [constant('einval'), 0]
       "data slots #{slots} slot #{slot} count #{count}: got #{[status, offset]}, want #{want}" unless [status, offset] == want
     end
     out[:data].empty? ? ['the driver asked about no data copy'] : problems

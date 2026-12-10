@@ -11,8 +11,8 @@
  * docs/design-files.md, "Native clients: liberx's file client"): the
  * memory object the session mapped into the program at its start, which
  * program.c maps read-write before main and keeps in erx_prog_self.  It
- * holds data_bytes / ERX_PROG_DATA_SLOT_BYTES slots, 1 to
- * ERX_PROG_DATA_SLOTS_MAX, through which the bytes of a file request move.
+ * holds its reply cells, then data_slots slots, 1 to ERX_PROG_DATA_SLOTS_MAX
+ * (erx/file_core.h), through which the bytes of a file request move.
  * A request takes a free slot, names it, and gives it back once it has
  * copied the reply's bytes out or the request is over; a thread that finds
  * every slot taken waits for one, so a program's data requests in flight

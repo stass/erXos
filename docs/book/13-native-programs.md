@@ -87,7 +87,8 @@ program itself holds almost none of them
 | its budget and group | what its memory is charged to, and what its threads run in | the session; the program spends from the budget |
 | its channel | two lanes and two doorbells to its handler (section 13.2) | the session and the program, one lane each |
 | its **table** | what it may reach: its namespace, open files and pipe ends | its handler, in Erlang |
-| its data area | a memory object of 64 KiB slots that file bytes move through | mapped by both |
+| its data area | a page of reply cells, then 64 KiB slots that file bytes move through | mapped by both |
+| its file gate | the IPC gate its file calls go through to the session's file thread (section 13.2.2) | the session; the program may only call it |
 | its process id | a number from 2 up, never reused in the session | the command server |
 
 *Table 13.1. The parts of a program, and who holds each.*

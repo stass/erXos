@@ -321,7 +321,15 @@ exactly the features its domain does
 The session holds the only `DESTROY` on the channel's objects and deletes
 them only after the program's budget is destroyed, so the program never
 faults on its own channel; a program that unmaps or closes its channel
-loses only its own way out.
+loses only its own way out. The image's data area and its **file gate**
+come from the session's budget in the same way, and their values reach
+the program in the startup message, not in registers: the area with
+`READ`, `WRITE` and `MAP`, the gate with `CALL` alone. The session
+binds the gate to its file thread under the image's label in its file
+core, ends the image there before it unmaps the area, so the core never
+writes into an area the session no longer maps, and destroys the gate
+after the program's budget
+([design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread)).
 
 **Frames.** Each lane carries frames of the program protocol's grammar,
 each frame one record of kind `ERX_REC_FRAME`, read as on a connection:
@@ -435,6 +443,7 @@ The message is `{erx_start, 1, Start}`. Its frame profile,
   starts, every other signal taking its default action;
 * `data_area`, the data area's capability in the program's table and its
   count of 64 KiB slots;
+* `file_gate`, the image's file gate's capability in the program's table;
 * `fds`, each descriptor number from 0 to 1023 with its descriptor, or
   `null` for a closed one;
 * after an `exec` only: `sigpending`, the signals still pending;

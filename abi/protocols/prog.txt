@@ -150,10 +150,12 @@ limit prog_fds_max u32 1024
 limit prog_children_max u32 64
 limit prog_data_slots_max u32 16
 # Each slot of a program's data area, in bytes: the session sizes the area
-# and the program maps it as its page of reply cells, prog_data_cells_bytes,
-# then data_slots of these (docs/design-file-requests.md, "Waiting").
+# and the program maps it as its reply cells, a cell for each slot an area
+# may have in whole pages, then data_slots of these
+# (docs/design-file-requests.md, "Waiting"). include/erx/file_core.h derives
+# the cells' bytes, ERX_PROG_DATA_CELLS_BYTES, from the file record's cell and
+# prog_data_slots_max, and states the layout once for every side.
 limit prog_data_slot_bytes u32 65536
-limit prog_data_cells_bytes u32 4096
 # The labels of the doorbells bound into a program's group. The channel's
 # bell takes prog_channel_label. A pipe end's takes
 # (Pipe << pipe_label_shift) | End, computed in 64 bits, which is at least
@@ -295,6 +297,7 @@ protocol erx_prog
     field sigignore signals
     field umask umask
     field data_area data_area
+    field file_gate cap
     field fds fds
     optional image image
   # spawn's start (docs/design-programs.md, "The program protocol"): each

@@ -12,6 +12,7 @@
 #include <strings.h>
 
 #include "erx/etf.h"
+#include "erx/file_core.h"
 #include "erx_program_core.h"
 
 /*
@@ -31,6 +32,10 @@
  * after the anchor's destroy: the port's hold on the program's holder entry goes after every
  * image of the program has ended (docs/design-pipes.md, "A program's gone"), then the lease
  * returns after the buffer's mapping has ended (docs/design-display.md, "The pixel area").
+ * The image's file gate and its entry in the file core follow the data area's map, so every
+ * release ends the image in the core, which then writes nothing more into the area, before
+ * the area's unmap, and destroys the gate only after the program's budget, with every thread
+ * that could call it (docs/design-file-requests.md, "The file gate and the file thread").
  * The buffer is mapped into the image before the image's own map, so an image that meets it
  * is refused.
  */
@@ -45,6 +50,8 @@ static const struct {
 	{ ERX_PROGRAM_BELL_CREATE, ERX_PROGRAM_BELL_DESTROY },
 	{ ERX_PROGRAM_DATA_CREATE, ERX_PROGRAM_DATA_DESTROY },
 	{ ERX_PROGRAM_DATA_MAP, ERX_PROGRAM_DATA_UNMAP },
+	{ ERX_PROGRAM_FILE_GATE_CREATE, ERX_PROGRAM_FILE_GATE_DESTROY },
+	{ ERX_PROGRAM_FILE_IMAGE_START, ERX_PROGRAM_FILE_IMAGE_END },
 	{ ERX_PROGRAM_IRQ_CREATE, ERX_PROGRAM_IRQ_CLOSE },
 	{ ERX_PROGRAM_SINK_REGISTER, ERX_PROGRAM_SINK_UNREGISTER },
 	{ ERX_PROGRAM_IRQ_BIND, ERX_PROGRAM_IRQ_UNBIND },
@@ -146,7 +153,7 @@ erx_program_start_next(erx_program_start_t *run, int result)
  * the group to create threads in and bind IRQ objects to; the program's own side of the
  * channel to read, write and map, and the session's side, its peer side, to read and map
  * alone, so each side has one writer; the session's doorbell to trigger alone; the data
- * area to read, write and map.
+ * area to read, write and map; the image's file gate to call alone.
  */
 static const uint32_t install_rights[ERX_PROGRAM_INSTALLS] = {
 	[ERX_PROGRAM_ARG_BUDGET] = ERX_HR_ALLOC,
@@ -155,6 +162,7 @@ static const uint32_t install_rights[ERX_PROGRAM_INSTALLS] = {
 	[ERX_PROGRAM_ARG_PEER_SIDE] = ERX_HR_READ | ERX_HR_MAP,
 	[ERX_PROGRAM_ARG_DOORBELL] = ERX_HR_TRIGGER,
 	[ERX_PROGRAM_INSTALL_DATA] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP,
+	[ERX_PROGRAM_INSTALL_FILE_GATE] = ERX_HR_CALL,
 };
 
 uint32_t
@@ -195,7 +203,7 @@ erx_program_data_span(uint64_t slots, uint64_t slot, uint64_t count, uint64_t *o
 	*offset = 0;
 	if (slot >= slots || count > ERX_PROG_DATA_SLOT_BYTES)
 		return (ERX_EINVAL);
-	*offset = slot * ERX_PROG_DATA_SLOT_BYTES;
+	*offset = erx_file_area_slot_offset(slot);
 	return (ERX_OK);
 }
 

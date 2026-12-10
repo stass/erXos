@@ -159,6 +159,7 @@ erx_prog_startup_plan(const uint8_t *frame, size_t len, void *scratch,
 	out->umask = start.umask;
 	out->data_area = start.data_area.cap;
 	out->data_slots = start.data_area.data_slots;
+	out->file_gate = start.file_gate;
 	out->has_image = start.has_image;
 	if (start.has_image)
 		out->image = start.image.u.object.cap;

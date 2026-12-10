@@ -322,10 +322,10 @@ module Erx
        Case.new(name: 'startup', seconds: 60, answer: '{startup,{error,einval},ok,<<"ok">>,127}', expression: line(<<~ERLANG)),
          (fun() ->
             P = open_port({spawn_driver, "erx_program 7 0 4096 4 0 0 0 bin/args"}, [binary]),
-            <<"ok", D:64>> = port_control(P, 1, []),
+            <<"ok", D:64, G:64>> = port_control(P, 1, []),
             F = {erx_start, 1, \#{pid => 7, ppid => 1, pgid => 7, argv => [<<"args">>], env => [],
                                  cwd => <<"home/u">>, spawn => false, sigmask => [], sigignore => [],
-                                 umask => 8#022, data_area => {D, 4}, fds => []}},
+                                 umask => 8#022, data_area => {D, 4}, file_gate => G, fds => []}},
             {startup, erx_program:send(P, {erx_prog, 1, 3, ok}), erx_program:send(P, F), port_control(P, 3, []),
              receive {P, {exit_status, S}} -> S after #{WAIT_MS} -> timeout end}
           end)().
@@ -437,11 +437,11 @@ module Erx
        Case.new(name: 'busy', seconds: 60, answer: '{busy,ok,busy,room,ok,127}', expression: line(<<~ERLANG)),
          (fun() ->
             P = open_port({spawn_driver, "erx_program 12 0 4096 4 0 0 0 bin/spin"}, [binary]),
-            <<"ok", D:64>> = port_control(P, 1, []),
+            <<"ok", D:64, G:64>> = port_control(P, 1, []),
             {ok, F} = erx_prog_grammar:build_start(\#{pid => 12, ppid => 1, pgid => 12,
                                                      argv => [<<"spin">>, binary:copy(<<"x">>, 40000)], env => [],
                                                      cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [],
-                                                     umask => 8#022, data_area => {D, 4}, fds => []}),
+                                                     umask => 8#022, data_area => {D, 4}, file_gate => G, fds => []}),
             R = {erx_prog, 1, {pipe_lost, 0, 1}},
             A = erx_program:send(P, F),
             B = erx_program:send(P, R),

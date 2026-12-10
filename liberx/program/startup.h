@@ -98,6 +98,7 @@ typedef struct erx_prog_startup {
 	erx_prog_sigset_t	 sigignore;
 	erx_cap_t		 data_area;	/* the data area's capability value */
 	uint8_t			 data_slots;	/* its 64 KiB slots */
+	erx_cap_t		 file_gate;	/* the image's file gate's capability value */
 	bool			 has_image;
 	erx_cap_t		 image;		/* the image object's capability value */
 } erx_prog_startup_t;

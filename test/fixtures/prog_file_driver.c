@@ -37,6 +37,7 @@
 
 #include "erx/abi.h"
 #include "erx/etf.h"
+#include "erx/file_core.h"
 #include "erx/prog_profile.h"
 #include "liberx/backend/api.h"
 #include "liberx/program/channel.h"
@@ -211,7 +212,8 @@ area_make(uint32_t slots)
 {
 	if (self.data_area != NULL)
 		fail("the data area is made once");
-	self.data_bytes = (size_t)slots * ERX_PROG_DATA_SLOT_BYTES;
+	self.data_bytes = erx_file_area_bytes(slots);
+	self.data_slots = slots;
 	self.data_area = malloc(self.data_bytes);
 	if (self.data_area == NULL)
 		fail("no memory for the data area");
@@ -315,9 +317,9 @@ open_find(uint16_t open)
 static uint8_t *
 slot_bytes(uint8_t slot)
 {
-	if ((size_t)(slot + 1) * ERX_PROG_DATA_SLOT_BYTES > self.data_bytes)
+	if (slot >= self.data_slots)
 		fail("a data slot past the program's slots");
-	return ((uint8_t *)self.data_area + (size_t)slot * ERX_PROG_DATA_SLOT_BYTES);
+	return ((uint8_t *)self.data_area + erx_file_area_slot_offset(slot));
 }
 
 static void

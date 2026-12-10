@@ -75,17 +75,45 @@ typedef struct erx_file_lane_server erx_file_lane_server_t;
 #define ERX_FILE_IMAGES_MAX	65536u
 
 /*
- * An image's data area as its session maps it: its page of reply cells,
- * one cell for each request slot, and its nslots data slots of
+ * A program's data area (abi/protocols/prog.txt), the one statement of its
+ * layout, which the session's port driver, the file thread and liberx's
+ * program layer all read: its reply cells, a cell for each slot an area may
+ * have, in whole pages, ERX_PROG_DATA_CELLS_BYTES, then its slots of
  * ERX_PROG_DATA_SLOT_BYTES each, 8-byte aligned, since the record decoder
  * reads a slot in whole words (erx_shm_copy).  Request slot i is data slot i
  * and reply cell i.
  */
+#define	ERX_PROG_DATA_CELLS_BYTES						\
+	((ERX_PROG_DATA_SLOTS_MAX * ERX_FILE_CELL_BYTES + ERX_PAGE_SIZE - 1) /	\
+	    ERX_PAGE_SIZE * ERX_PAGE_SIZE)
+
+/* Where data slot slot starts in its area: slot is below ERX_PROG_DATA_SLOTS_MAX. */
+static inline uint64_t
+erx_file_area_slot_offset(uint64_t slot)
+{
+	return (ERX_PROG_DATA_CELLS_BYTES + slot * ERX_PROG_DATA_SLOT_BYTES);
+}
+
+/* The bytes of an area of nslots slots, 1 to ERX_PROG_DATA_SLOTS_MAX. */
+static inline uint64_t
+erx_file_area_bytes(uint64_t nslots)
+{
+	return (erx_file_area_slot_offset(nslots));
+}
+
+/* An image's data area as its session maps it, laid out as above. */
 typedef struct erx_file_area {
 	erx_file_cell_t	*cells;
 	uint8_t		*slots;
 	uint32_t	 nslots;
 } erx_file_area_t;
+
+/*
+ * The area of nslots slots its session mapped at base, bytes long, in *area:
+ * ERX_OK; ERX_EINVAL, with *area untouched, for nslots outside 1 to
+ * ERX_PROG_DATA_SLOTS_MAX or bytes other than erx_file_area_bytes(nslots).
+ */
+int	erx_file_area_of(void *base, uint64_t bytes, uint32_t nslots, erx_file_area_t *area);
 
 /* A record in flight: its entry and the generation the entry had when the record took it. */
 typedef struct erx_file_tag {

@@ -244,6 +244,16 @@ live_image(erx_file_core_t *c, uint64_t label)
 	return (index < c->images ? &c->image[index] : NULL);
 }
 
+int
+erx_file_area_of(void *base, uint64_t bytes, uint32_t nslots, erx_file_area_t *area)
+{
+	if (nslots < 1 || nslots > ERX_PROG_DATA_SLOTS_MAX || bytes != erx_file_area_bytes(nslots))
+		return (ERX_EINVAL);
+	*area = (erx_file_area_t){ .cells = base, .slots = (uint8_t *)base + ERX_PROG_DATA_CELLS_BYTES,
+	    .nslots = nslots };
+	return (ERX_OK);
+}
+
 bool
 erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint64_t *label)
 {

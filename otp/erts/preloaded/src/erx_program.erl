@@ -126,8 +126,8 @@ start(#{image := Image, pid := Pid} = Spec) when is_binary(Image), is_integer(Pi
     %% The message is checked whole before anything is made, every capability value at its
     %% longest, each distinct, since the message refuses a value named twice.
     {Buffer, Hands} = Fds,
-    Longest = longest(Hands, ?LONGEST_CAP - 1),
-    case frame(Spec, ?LONGEST_CAP, Slots, {Buffer, Longest}) of
+    Longest = longest(Hands, ?LONGEST_CAP - 2),
+    case frame(Spec, {?LONGEST_CAP, ?LONGEST_CAP - 1}, Slots, {Buffer, Longest}) of
         {ok, _} -> open(Spec, Image, Pid, Guarantee, Cap, Slots, Fds);
         {error, _} = Refused -> Refused
     end;
@@ -154,9 +154,9 @@ open(Spec, Image, Pid, Guarantee, Cap, Slots, {Buffer, Hands}) ->
                                 Image]),
     Port = open_port({spawn_driver, Command}, [binary]),
     case port_control(Port, ?ERX_PROGRAM_CONTROL_STARTED, []) of
-        <<"ok", Data:64, Rest/binary>> ->
+        <<"ok", Data:64, Gate:64, Rest/binary>> ->
             case started(Hands, Rest) of
-                {ok, Filled} -> built(Port, frame(Spec, Data, Slots, {Buffer, Filled}));
+                {ok, Filled} -> built(Port, frame(Spec, {Data, Gate}, Slots, {Buffer, Filled}));
                 error -> built(Port, {error, einval})
             end;
         Refused ->
@@ -178,7 +178,7 @@ longest([{N, _, Count, Descriptor} | Hands], Next) ->
 longest([], _) ->
     [].
 
-%% Each hand-off of STARTED's answer after the data area's value, in the spec's order: the
+%% Each hand-off of STARTED's answer after the data area's and the file gate's values, in the spec's order: the
 %% count of its copies, 32 bits, and each copy's value, 64 bits. Each count must be the one
 %% its descriptor names, and nothing may follow the last.
 started([{N, _, Count, Descriptor} | Hands], <<Count:32, Values:(8 * Count)/binary, Rest/binary>>) ->
@@ -191,7 +191,7 @@ started([], <<>>) ->
 started(_, _) ->
     error.
 
-%% Writes the startup message with the data area's value, then starts the first
+%% Writes the startup message with the data area's and the file gate's values, then starts the first
 %% thread. The message is the channel's first frame, so the driver is never busy
 %% with an earlier one.
 run(Port, Frame) ->
@@ -401,24 +401,24 @@ refused(Port, <<$e, _/binary>> = Status) ->
     port_close(Port),
     {error, binary_to_atom(Status)}.
 
-%% The startup message's value, with the data area's value Data, the window's buffer as
+%% The startup message's value, with the data area's value Data and the file gate's Gate, the window's buffer as
 %% a mem range at the buffer place, each hand-off's descriptor with its copies' values in
 %% place, in descriptor order, and the pid as the spec gives it; every other key the
 %% message needs comes from the spec, and a missing one is the builder's refusal.
-message(#{pid := Pid} = Spec, Data, Slots, {Buffer, Hands}) ->
+message(#{pid := Pid} = Spec, {Data, Gate}, Slots, {Buffer, Hands}) ->
     Fds = buffer_fds(Buffer) ++ [Fd || Fd <- maps:get(fds, Spec, []), plain(Fd)] ++
         [{N, fill(Descriptor, list_to_tuple(Values))} || {N, _Count, Descriptor, Values} <- Hands],
     maps:merge(maps:with(?MESSAGE_KEYS, Spec),
-               #{pid => Pid, data_area => {Data, Slots}, fds => lists:keysort(1, Fds)}).
+               #{pid => Pid, data_area => {Data, Slots}, file_gate => Gate, fds => lists:keysort(1, Fds)}).
 
 buffer_fds(none) -> [];
 buffer_fds({N, _Lease, Pages}) -> [{N, {mem, ?ERX_PROG_MEM_BASE div ?ERX_PAGE_SIZE, Pages}}].
 
-%% The startup message's frame with the data area's value Data, the buffer and the
+%% The startup message's frame with the data area's and the file gate's values Objects, the buffer and the
 %% hand-offs' values, or its refusal's status. Its size is the channel's bound, the
 %% driver's, checked here so that a start past it is e2big before the port opens.
-frame(Spec, Data, Slots, Fds) ->
-    case erx_prog_grammar:build_start(message(Spec, Data, Slots, Fds)) of
+frame(Spec, Objects, Slots, Fds) ->
+    case erx_prog_grammar:build_start(message(Spec, Objects, Slots, Fds)) of
         {ok, Frame} = Built ->
             case byte_size(encoded(Frame)) =< ?ERX_PROG_FRAME_MAX of
                 true -> Built;

@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "erx/file_core.h"
 #include "liberx/program/program.h"
 
 int	main(int, char **, char **);
@@ -140,7 +141,8 @@ main(int argc, char **argv, char **envp)
 	if (self->sigmask.bits[0] != UINT64_C(1) << (ERX_SIGTERM - 1) || self->sigmask.bits[1] != 0 ||
 	    self->sigignore.bits[0] != 0 || self->sigignore.bits[1] != 0)
 		return (7);
-	if (self->data_area == NULL || self->data_bytes != 4 * 65536)
+	if (self->data_area == NULL || self->data_bytes != erx_file_area_bytes(4) || self->data_slots != 4 ||
+	    self->file_gate.raw == 0)
 		return (8);
 	return (descriptors());
 }
