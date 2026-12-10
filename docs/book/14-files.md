@@ -597,10 +597,17 @@ it, by eviction or because the owner reported its file changed, the
 reference goes onto the one queue of what the core hands its runtime,
 and the page counts in the share until the core's port takes it there
 and the bytes are let go, so the share counts exactly what the core
-holds. The same queue carries the records the core hands its owners
-and the closes it sends of its own, and the port, the one sender of
-all of them, takes it whenever a step has queued anything, so a close
-never overtakes a record handed on before it. The core makes itself only the opens, for reading or with
+holds. The same queue carries the records the core hands its owners,
+the cancels of those records and the closes it sends of its own, and
+the port, the one sender of all of them, takes it whenever it has
+filled from empty, so a close never overtakes a record handed on
+before it, nor a cancel its record. Whether to wake the port is part
+of what every call of the core returns, worked out from the queue
+itself, so no step can queue and forget to wake it. A queued record
+keeps its checked fields and its bytes in its request slot's own room
+in the core, which only that slot's next record overwrites, and a
+cancel takes one of the slot's two small cells rather than room of its
+own. The core makes itself only the opens, for reading or with
 no access, that the owner would have made with no effect but that
 hold, and ends their closes itself. Every other open, a writer's, a
 create's or a raw disk's among them, is the owner's, with its own

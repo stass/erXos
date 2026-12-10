@@ -1264,7 +1264,9 @@ there. Every runtime has one, under one lock. It holds:
   runtime's own Erlang. For each image: its open table, its narrowed
   namespace table and working directory, its user and group, where the
   session maps its data area, the state of each of its 16 request
-  slots, its process's lock mark ([Record locks](#record-locks)), and
+  slots with the slot's room for its record and its two cancel cells
+  ([The serving core](#the-serving-core), "A record's room is its
+  slot's"), its process's lock mark ([Record locks](#record-locks)), and
   its refusal count: the calls an entry of its table refused, for
   `write` or `exec` or for a name no entry covers, which the resolver
   knows and an `errno` alone does not tell
@@ -1321,10 +1323,12 @@ and returns one of three answers:
 A step writes memory, makes no kernel call and sends no message. The
 memory it writes is its own and the data areas of its images: a
 record's bytes into its data slot and a reply into its reply cell.
-Beside its answer it returns what its caller must do: whether to
-trigger the core's port, which the step marks whenever it queues
-something for an owner, the doorbells to ring and the pages to fetch
-or return. Its caller does these after the lock is let go. A wake
+Beside its answer it returns what its caller must do, its effects:
+whether to trigger the core's port, which follows from the core's
+queue rather than from a mark the step sets, the doorbells to ring and
+the pages to fetch or return ([The serving core](#the-serving-core),
+"A step's effects are its return value"). Its caller does these after
+the lock is let go. A wake
 announces only what the step already wrote, so one that comes late or
 twice makes its receiver look again and find it. A step finishes within
 a bound set by the record: a copy of at most 64 KiB, a lookup that is
@@ -2253,8 +2257,10 @@ one caller, sends the core a `cancel` naming the request slot and the
 record's number, and the thread goes on waiting. The cancel takes no
 slot of its own, and the step answers it in the gate's reply, the
 status 0 alone whatever it found: it acts
-only on a slot waiting with that number, and sends the owner a
-`cancel` naming the record's tag, as it does at a caller's end; a slot
+only on a slot waiting with that number, and queues for the owner a
+`cancel` naming the record's tag, behind the record, as it does at a
+caller's end ([The serving core](#the-serving-core), "A `cancel` goes
+behind its record"); a slot
 already `kept` with that number, a lock granted while the cancel was
 on its way, is left as it is. The lock table answers the tag's waiting
 lock at once with `EINTR`, since a waiting lock has begun nothing, and
@@ -2348,7 +2354,7 @@ end, and each of the other ends only detaches it.
 | What ends | In that step | Later |
 | --- | --- | --- |
 | the record, at its owner's reply | the core looks the tag up among the records in flight and takes the reply only for a live entry of that generation, from the owner the record went to, for that operation, with a count no larger than asked; it finishes the record (an offset advanced, a turn passed on, an open's description made), publishes the reply and frees the entry | a reply that fails the lookup is dropped and counted |
-| an image, at its exit record | each of its entries loses its destination, and for each on a wait entry the core sends its owner a `cancel`, which takes no entry and has no reply of its own, while a record its owner answers `held` later is not handed on again; the image's entry ends | the reply still comes into the core, by the reply lane or the owner's `erx_file:reply/2`, never to the ended caller, and is finished there alone: nothing is written into an image's area, an open it made is closed again, and the entry is freed |
+| an image, at its exit record | each of its entries loses its destination, and for each on a wait entry the core queues for its owner a `cancel` behind the record, which takes no entry and has no reply of its own, while a record its owner answers `held` later is not handed on again; the image's entry ends | the reply still comes into the core, by the reply lane or the owner's `erx_file:reply/2`, never to the ended caller, and is finished there alone: nothing is written into an image's area, an open it made is closed again, and the entry is freed |
 | an Erlang caller | the same, at the process's end, which the core learns from the resource's monitor | the same |
 | a client domain's record lane, at a server | the same, at the connection's end, which the runtime hands its core in a step at `connection_down` before it unbinds the lane's bell and lets the lane go ([design-domains.md](design-domains.md#connections)); and every open of that domain ends, as at its grant's end ([The serving core](#the-serving-core), "Grants and opens are rows of the core") | the same: nothing is written into a lane that has ended |
 | an owner, its domain or the connection to it | every entry at that owner answers `EIO` and is freed, and every description on it answers `EIO` from then on | nothing reaches a freed entry |
@@ -2992,29 +2998,101 @@ core's half of `release/1`, write only that type.
 **The port hands on what the core queues.** Everything the core gives
 its runtime goes through one **hand-on queue** in the core, in the
 order the steps queued it: each record from a program or a lane that
-goes to an owner, each end record, an ended owner's words and dropped
-pages' words. One function links an entry onto it, and the same
-function marks the step's answer to trigger the core's port, so no
-path can queue without the trigger: the trigger is part of queuing,
-and no caller has to remember it. Every caller of a step acts on its
-answer after the lock is let go, as it acts on the doorbells and pages
-the answer lists ([The file core](#the-file-core)): the file thread,
-the edges of `reply/2`, `revoke/2` and `release/1`, the owner's
-monitor at its end, and the runtime's step at a client's
-`connection_down`, which queues the end records of that lane's opens
-and grants. The trigger is the port's own IRQ object, which the
-gate worker already triggers for an exit record
+goes to an owner, each `cancel` of one, each end record, an ended
+owner's words and dropped pages' words. One function links an entry
+onto it. The trigger is the port's own IRQ object, which the gate
+worker already triggers for an exit record
 ([design-runtime.md](design-runtime.md#programs-as-ports)); it wakes
 an executor, which runs the port's input task, and the input task is
 the queue's one taker. It calls `erx_file_next` until the queue is
-empty, sends each record and each end record to its owner as one
-message, and frees each `free` word. So one sender, the port, hands
-every owner every record from a program or a lane and every end
-record, and Erlang's order between one sender and one receiver puts
-an end record behind every record queued before it. A trigger that
-comes late or twice makes the input task find the queue empty, as
-for any wake. Nothing queued waits for a client's next record, and
-nothing a client does delays it.
+empty, sends each record, each `cancel` and each end record to its
+owner as one message, and frees each `free` word. So one sender, the
+port, hands every owner everything the core gives it, and Erlang's
+order between one sender and one receiver puts an end record behind
+every record queued before it and a `cancel` behind its record.
+Nothing queued waits for a client's next record, and nothing a client
+does delays it.
+
+**A step's effects are its return value.** Every public call of the
+core returns one value, its **effects**: the doorbells to ring, the
+pages to fetch or return, the word it hands back, and whether to
+trigger the port. No step sets the trigger. One function, the single
+exit of every public call, builds the effects and answers the trigger
+when the queue holds something and the port has not been told since
+the input task last found the queue empty; it then marks the port
+told, and `erx_file_next` clears that mark when it finds the queue
+empty. A step that queues behind entries the port was already told of
+answers no trigger, since the input task takes everything up to an
+empty queue before the mark clears, so the port is triggered once each
+time the queue fills from empty, however many steps queue meanwhile.
+So the trigger follows from the queue and cannot be forgotten by a
+step, and it is part of the return type and cannot be dropped by a
+caller: no list of steps that queue exists to be kept. A trigger that
+comes late or twice makes the input task find the queue empty, as for
+any wake. Every caller acts on the effects after the lock is let go,
+as on the doorbells and pages ([The file core](#the-file-core)): the
+file thread, the edges of `reply/2`, `revoke/2` and `release/1`, the
+owner's monitor at its end, and the runtime's step at a client's
+`connection_down`, which queues the end records of that lane's opens
+and grants.
+
+**A record's room is its slot's.** A record that queues outlives the
+step that took it, so what it points at must too. Each request slot of
+an image and each position of a lane has a **room** in the core, which
+holds the record as its owner gets it: the head the decoder copied,
+the fields it copied and checked (names, a target, every field
+`abi/protocols/file.txt` marks copied), at most `ERX_FILE_COPY_MAX`
+bytes, which the generator derives, and a write's bytes, at most a data
+slot. The step decodes every record into its slot's room, after it has
+read the slot's state and number, so a record the slot refuses never
+reaches the room; no caller hands the core a buffer for a record. A
+slot or position carries one record at a time, and its caller sends the
+next only after taking the last one's reply, so the room is written
+again only after the owner has had the record and answered it; a
+caller's index, with its rooms, is given out again only once every
+record in flight from it is finished. So the room outlives its record
+by construction, whether the step answers the record, the record waits
+at its owner or it waits on the queue, and whatever ends meanwhile.
+`erx_file_next` writes the message from the room into the input task's
+buffer under the core's lock, so the input task reads nothing a step
+can change, and nothing it hands on reads the caller's area, which the
+caller's end lets go at once: a record whose caller ended while it was
+queued is handed on as every detached record is, and its reply is
+finished with nothing written ([Waiting](#waiting)). A record answered
+in its step, a `/tmp` read or write, takes nothing from the room but
+its decoded fields, and its bytes go straight between the data slot and
+the tree. A write handed to an owner of the same runtime is copied from
+its slot into the room and from the room into the message, one copy
+more than reading the slot at the take would make; that copy is what
+lets a caller's area go at its end with nothing still pointing into it.
+A server's lane records already copy their slot privately before they
+are decoded, so the room takes that copy's place and adds none.
+
+**A `cancel` goes behind its record.** A `cancel` must reach the owner
+after the record it names, or the owner, holding no waiting lock for
+the tag, ignores it and the lock waits on. The port is the one sender,
+so the `cancel` is queued like everything else, and each request slot
+and lane position has two **cancel cells** for it: a link, the record's
+tag and nothing else. Every `cancel` is queued the same way, whether
+its record is still on the queue or already with its owner: the step
+links a free cell of the record's slot, naming the record's tag, and
+the queue's order puts it after the record. A cell is free again when
+`erx_file_next` takes it, and two always suffice: a slot's second
+`cancel` while its first is still queued is for a newer record, sent
+only after the older one's reply, which the owner gave after the port
+handed it the older record; and a third needs the second record
+handed on, which the queue's order does only after it has taken the
+first cell. `erx_file_next` sends a cell's `cancel` only if its tag
+still names a record in flight on a wait entry; one whose record was
+answered meanwhile is freed with nothing sent. The cells are 16 bytes
+each, 32 bytes a slot: 512 bytes an image and 1 KiB a lane. Reusing the
+record's own entry as the `cancel`'s place on the queue would cost
+more: an entry answered while its `cancel` is still queued could not be
+freed, so the table of records in flight would need room for two
+entries a slot, 432 bytes more for each. Taking a still-queued record
+off the queue at its `cancel` would need a second link on every row the
+queue links, and would still leave the `cancel` of a record the port
+has taken but not yet sent to be queued.
 
 The core has no wake of its own for this. The file thread takes no
 queue: it steps records from gates and lanes, which only it can take,
@@ -3085,7 +3163,8 @@ written, a table costs a page for each 85 opens made through its grant
 row, and reaches its 192 KiB only once 4,096 have been made. An end record carries
 no record, only its row's words, so its room is its row: the hand-on
 queue links rows, grant rows, open rows and node rows alike, beside
-records' entries, each through its one link, and an end
+records' entries and the slots' cancel cells, each through its one
+link, and an end
 record's tag names its row as a record's tag names its entry among the
 records in flight, a tag's entry past those entries naming a row, the
 grant rows' first, then the open rows' in their tables' order, then
@@ -3467,7 +3546,13 @@ only its end record to its own owner, so reusing the row freed last
 costs nothing but one retired row for each 2^32 rows made on one
 index. A fill that would make a row when none is free is not taken.
 The node row cannot be a cell: its end record's tag and the queue name
-it by index, as they name every row. What varies in size
+it by index, as they name every row. Everything else names a node row
+by its index and generation, as a client names an open: a fill, a core
+open and a page record keep both, and every call of the node table
+reaches its row through one lookup that takes the pair and finds no
+row when the generation is not the row's own. So a holder that outlived
+its row, which release/1 or the owner's end can free in another step,
+finds nothing rather than the row given out next. What varies in size
 takes cells of the core's one reserve
 ([The file core](#the-file-core)): each name of a complete directory
 is a 384-byte cell with the name inline and its node's qid path and
@@ -4250,7 +4335,9 @@ its keepers, stay.
 | A reply's fills meet the reserve (host, the serving core with a stand-in owner) | with the reserve empty, a reply that fills a directory of 2,000 names and 40 pages answers `short` with the count of pages its cells need and changes nothing, the record still in flight; given those pages, the same reply is answered as with a full reserve, every name found at the core and a name the directory lacks answered `ENOENT`; a fill larger than the share asks for no pages and is not taken; a reply of ten fills each of half the share asks for at most a share's worth of cells and takes only the fills its count holds; pages past the keep go back at the step's end, and the pages cut for the owner's cells stay within its share times 4,096 / 3,840 and one page | seeded apart: the count taken after the names are installed: the `short` leaves half the directory resident and marked complete, and a lookup of a name of the other half answers `ENOENT`; or each fill checked against the share alone: the ten fills ask for five shares' worth of pages |
 | A dropped page counts until its word is taken (host, the serving core with a stand-in owner and a stand-in edge whose input task runs only when told) | at a share of eight pages, a stream of reads over forty files fills past the share while the input task is held: the bytes of every page the core holds, its node's or queued, never pass the share, and a fill that finds no free room is not taken and drops pages; once the input task takes the queue the next fill is taken; every page's bytes are let go exactly once | the drop function taking the page's 4 KiB out of the share at its drop: with the input task held, the pages the core holds pass the share |
 | The node table follows the shares (host, the serving core with a stand-in owner at a share of four rows) | 100,000 rows made and closed one after another, with a core open held on two of them throughout: the node table's rows ever written stay at most the most in use at once, six | the table giving out its never-written rows first, as an open table does: its written rows climb past 1,000 |
-| Whatever queues triggers the port (host, the serving core with a stand-in edge that counts the port's triggers and runs the input task only at a trigger) | an end record queued by each path, `reply/2`, `revoke/2`, `release/1`, the owner's end and a client's `connection_down`, and a record a lane hands on through the file thread: each reaches the stand-in owner, or is freed, with no record sent after it; a node row whose values a change report empties while a read on its row's open is with the owner keeps its close until that read is answered, and the close reaches the owner after it | the `connection_down` step linking its end records by its own loop rather than the one queue function: the grants' end records never reach the owner; or a node row closing at the report while the read is with the owner: the close reaches the stand-in before the read, which then names a clunked handle |
+| Whatever queues triggers the port (host, the serving core with a stand-in edge that counts the port's triggers and runs the input task only at a trigger) | an end record queued by each path, `reply/2`, `revoke/2`, `release/1`, the owner's end and a client's `connection_down`, a record a lane hands on, a record a program hands on and a `cancel` of each: each reaches the stand-in owner, or is freed, with no record sent after it, and a thousand steps that queue while the input task is held answer one trigger; a node row whose values a change report empties while a read on its row's open is with the owner keeps its close until that read is answered, and the close reaches the owner after it | the effects' trigger answered from the step's own record of having queued rather than from the queue: the `connection_down` step, which links its end records by its own loop, answers none and the grants' end records never reach the owner; the told mark cleared at each take rather than at an empty queue: the thousand steps answer a thousand triggers; or a node row closing at the report while the read is with the owner: the close reaches the stand-in before the read, which then names a clunked handle |
+| A `cancel` never overtakes its record (host, the serving core and the session core with a stand-in edge whose input task runs only when told, and a stand-in owner whose lock table answers a waiting lock `EINTR` at its `cancel` and ignores a `cancel` for a tag it does not hold) | a lock on a wait entry cancelled while its record is still queued, and again after the port has taken it but before the stand-in sent it; a slot whose first `cancel` is still queued when the owner grants the lock, the program sends its next lock and cancels it: each waiting lock is answered `EINTR`, the stale `cancel` is freed with nothing sent, and no cell is linked twice; a queued write whose image ended before the take reaches the owner whole, from its slot's room, and its reply is finished with nothing written | the `cancel` sent at its step rather than queued: the second case's stand-in sees the `cancel` first and the lock waits for ever; one cancel cell a slot: the third case links a busy cell and the queue loses the record behind it; the message built from the image's data slot rather than the room: the ended image's write reads an area the stand-in has unmapped and the host test faults under ASan |
+| Node rows are named by index and generation (host, the serving core with a stand-in owner) | a fill's holder of a node row that `release/1` let go, and the row given out next to another node, calls the node table with its old pair: the call finds no row and changes nothing | the lookup comparing the index alone: the stale holder empties the new row's values |
 | A record lane (host, two cores over shared memory in one process, and the two fuzz targets of its readers; and under ThreadSanitizer) | `file_records` records in flight on each pool, replies out of order, a cancel of a held read and of a waiting lock, a client that stops reading: every record is answered once, the cancelled ones `EINTR` by their keeper and the lock table, the server serves a second client meanwhile, and the two cores' copies race on no byte | seeded apart: the serving core admits a record at a position before it has replied to the one it took there, so the first record's reply is lost and its entry never comes back; the serving core looks at no word of a position it holds, so the cancelled read never ends; the reader copies a head with plain loads, which ThreadSanitizer reports |
 | A position, exhaustively (host, model) | both sides of one position, the client's free, sent, cancelled and retired and the serving core's idle, taken and replied, from generation 2^63 - 3 to the last, every interleaving of their steps, a cancel before and after the take and a reply before the cancel among them, with a peer that writes any value to any word at any time, stale and future generations among them: no reply completes an entry it was not written for, no record is taken twice, a cancel reaches the owner at most once, a held record ends at its cancel, an entry at the last generation is retired and never sent on, and an honest pair always ends with the entry free or retired | seeded apart: the client's core takes a reply without comparing its generation, so a reply to an earlier generation completes the later record; the serving core acts on a cancel of a generation it does not hold, so a cancel reaches the owner for a record it never took; the next generation drawn past the last, so a wrapped word completes an old record |
 | Fills and change reports, exhaustively (host, model, a stand-in owner over a tree of two directories, three files and a hard link from one directory to a file of the other) | every interleaving of a client's `stat`, lookup, open, read and close through the core with the owner's partial-page writes, creates, unlinks, renames, setattrs and truncations, each reply with its report and its fills, fills the step read before its change among them, the core's evictions at a share of a few pages and rows, its
