@@ -2746,9 +2746,18 @@ item(id: :native_task_wake_turn_fails_under_tcg, title: "Native task suite: wake
     ready-queue placement patch lands: either measure the wait against the same boot's plain
     wake (the same thread woken with no caller running) so the bound is the caller's cost
     alone, or drop the case and keep `wake_order` and spawnio's checks 12-14 as the patch's
-    tests, which loses the check of a quantum spent in the kernel
-    (`ERX_TEST_SPENT_QUANTUM_KEEPS_FRONT`). Runs: Apple M3 Max, QEMU 11.1.3, HVF and TCG
+    tests; the spent quantum's move has no failing case either way. Runs: Apple M3 Max, QEMU 11.1.3, HVF and TCG
     (cortex-a76), branch spawn-reply-latency.
+
+    Two facts weigh against the first option. No seed fails the case: its medians, each run
+    in a boot that first ran the plain wake's rounds below, read 195 to 472 us under
+    `ERX_TEST_WAKE_TO_FRONT` on one HVF CPU and 904 to 950 us on four TCG CPUs, the patched
+    tree's own range (3, 600 and 800 us; 868 to 907 us), and the spent-quantum seed is gone
+    from the kernel. Two of those three patched HVF medians are above the 500 us bound too. And the plain wake, the sleeper woken with the
+    first thread blocked, is slower than the wake beside the caller: 1,244 to 2,511 us under
+    HVF and 2,749 to 3,012 us under TCG, because the CPU is idle when the timer fires, so a
+    factor of it bounds nothing. A baseline that keeps the CPU busy without calls, the first
+    thread yielding, is unmeasured.
     """).
   see(target: "docs/design-fiasco.md#bands").
   tag(name: :bug).
@@ -2770,4 +2779,5 @@ item(id: :native_task_band_noisy_on_shared_tcg, title: "Native task suite: the b
     """).
   see(target: "docs/design-fiasco.md#bands").
   tag(name: :bug).
+  closed(as: :done, note: "The band case bounds the work beside the spinners at half the work alone and says both numbers. Seeded by hand with the app band at the base level (band.c's table) it reads 223,053 of 1,110,753 (one HVF CPU) and 91,043 of 467,606 (four TCG CPUs), a fifth, so it fails by 2.5 times.").
 }

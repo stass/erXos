@@ -84,9 +84,6 @@ class NativeSeedsTest < Minitest::Test
     assert_match(/wake_order FAILED/, error.message)
   end
 
-    assert_match(/wake_turn FAILED/, error.message)
-  end
-
   # A seed of the kernel's own: a release-configuration kernel that loads from an
   # unmapped address in kernel mode must enter the machine stop, record the trap
   # in a brief record's fault field and end the machine through PSCI, which a

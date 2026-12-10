@@ -459,9 +459,11 @@ band_work(void)
 
 /*
  * The band case (docs/design-fiasco.md, "Verification", band): the root's thread, at the base
- * level, does no less work, within a tenth, while a launched task, at the app level, spins
+ * level, does at least half its work alone while a launched task, at the app level, spins
  * SPIN_THREADS threads on the root's CPU. Were the task at the base level, the spinners would
- * share that CPU with the root's thread, a quantum each in turn.
+ * share that CPU with the root's thread, a quantum each in turn, and the root would do about a
+ * fifth (0.20 of it under HVF and TCG alike). The bound is half, not near the work alone,
+ * because a loaded host under TCG makes the two windows differ by a fifth on its own.
  */
 static void
 case_band(void)
@@ -479,7 +481,10 @@ case_band(void)
 	/* Stopped and joined even when its threads never came up, so a failure leaves nothing running. */
 	passed = launched && erx_space_stop(space, 33) == ERX_OK &&
 	    erx_fiasco_task_join(space, &status) == ERX_OK && status == 33 && live_seen;
-	say_case("band", passed && beside >= alone - alone / 10 && erx_fiasco_test_pool_free() == pairs);
+	/* The statuses in order: the work alone, the work beside the spinners. */
+	say_status((int64_t)alone);
+	say_status((int64_t)beside);
+	say_case("band", passed && beside >= alone / 2 && erx_fiasco_test_pool_free() == pairs);
 }
 
 /*
