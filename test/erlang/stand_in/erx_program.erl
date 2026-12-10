@@ -8,7 +8,7 @@ each call goes to erx_prog_handler_fakes, which reports it to the test
 and answers what the test set.
 """.
 
--export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3]).
+-export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, file_reply/4]).
 
 start(Spec) -> erx_prog_handler_fakes:start(Spec).
 send(Port, Frame) -> erx_prog_handler_fakes:send(Port, Frame).
@@ -17,3 +17,4 @@ stop(Port, Anchor, Status) -> erx_prog_handler_fakes:stop(Port, Anchor, Status).
 slots(Spec) -> maps:get(slots, Spec, 4).
 data_read(_Port, _Slot, _Count) -> {error, enosys}.
 data_write(_Port, _Slot, _Bytes) -> ok.
+file_reply(Port, Tag, Op, Reply) -> erx_prog_handler_fakes:file_reply(Port, Tag, Op, Reply).

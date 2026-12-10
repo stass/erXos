@@ -5,7 +5,7 @@
 -moduledoc """
 The answers of the stand-ins for the modules erx_prog_handler acts
 through, in its tests (test/erlang/stand_in/): the program driver
-(erx_program's start/1, send/2, install/2, stop/3) and the pixel
+(erx_program's start/1, send/2, install/2, stop/3, file_reply/4) and the pixel
 allocator (erx_pixels' alloc/2, lend/2, unlend/1). Every call is sent to
 the test process as `{fake, Call}`; start/1 answers a real port of the
 handler's that runs a shell command, `read x` (which ends when the port
@@ -21,10 +21,10 @@ the range's owner, and, when the test set `pixels` to `absent`, unloads the
 stand-in and fails with `undef` as the call of a module the release lacks
 does, or, set to `stopped`, answers `{error, none}` as erx_pixels does where
 its code is loaded but no allocator runs; lend/2 never answers when the test
-set `lend` to `never`.
+set `lend` to `never`; file_reply/4 answers `ok`, or raises `badarg` on a closed port.
 """.
 
--export([setup/1, set/2, start/1, send/2, install/2, stop/3, alloc/2, lend/2, unlend/1]).
+-export([setup/1, set/2, start/1, send/2, install/2, stop/3, file_reply/4, alloc/2, lend/2, unlend/1]).
 
 -doc "Sends every later call to Pid, with the default answers.".
 setup(Pid) ->
@@ -73,6 +73,11 @@ install(Port, {pipe_hand, Number, Term}) ->
 
 stop(Port, anchor, Status) ->
     tell({stop, Port, Status}),
+    open(Port),
+    ok.
+
+file_reply(Port, Tag, Op, Reply) ->
+    tell({file_reply, Port, Tag, Op, Reply}),
     open(Port),
     ok.
 

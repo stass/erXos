@@ -104,7 +104,9 @@
  * with no payload, the first thread's start; STOP, with a status of 8 bytes big-endian, the
  * anchor's stop with that status; INSTALL, with a hand-off's number of 8 bytes and the count
  * of copies its descriptor names, 8 bytes, its install into the running program, "ok"
- * followed by the value each copy took, 8 bytes each. Every word is big-endian.
+ * followed by the value each copy took, 8 bytes each; FILE_REPLY, with a carried record's
+ * entry of 4 bytes, its generation of 8 and its operation of 2, then its reply's bytes, the
+ * reply handed to the file core (file_reply). Every word is big-endian.
  */
 /* What end_feed hands back for a SEND the end found busy: no status is positive. */
 #define SEND_BUSY		1
@@ -1616,6 +1618,32 @@ data_slot(program_t *program, uint64_t slot, uint64_t count, uint8_t **at)
 	return (status);
 }
 
+/* FILE_REPLY's words before the reply's bytes: the record's entry, generation and operation. */
+#define FILE_REPLY_WORDS	(sizeof(uint32_t) + sizeof(uint64_t) + sizeof(uint16_t))
+
+/*
+ * The owner's reply, len bytes at buf after FILE_REPLY_WORDS, to a record the file thread
+ * carried to it: ERX_OK when the core took it, ringing the program's doorbell when the reply
+ * was published into its cell; ERX_EINVAL when the core dropped it (no record in flight of that
+ * tag and operation, as after the image's end, or a reply its record refuses). A record is
+ * carried only while its image is live in the core, and the image ends there before the
+ * doorbell is destroyed, so a reply that rings finds the bell.
+ */
+static int
+file_reply(program_t *program, const uint8_t *buf, size_t len)
+{
+	const uint32_t entry = (uint32_t)word_at(buf, sizeof(uint32_t));
+	const uint64_t generation = word_at(buf + sizeof(uint32_t), sizeof(uint64_t));
+	const uint16_t op = (uint16_t)word_at(buf + sizeof(uint32_t) + sizeof(uint64_t), sizeof(uint16_t));
+	uint64_t ring;
+
+	if (!erx_file_thread_reply(entry, generation, op, buf + FILE_REPLY_WORDS, len - FILE_REPLY_WORDS, &ring))
+		return (ERX_EINVAL);
+	if (ring != 0)
+		(void)erx_irq_trigger(program->entries.bell);
+	return (ERX_OK);
+}
+
 /*
  * The owner's commands. ERTS lets any process of the runtime call port_control on a port it
  * names, so every caller but the owner, the process that opened the port, is refused einval
@@ -1701,6 +1729,11 @@ program_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT le
 		status = data_slot(program, word_at((const uint8_t *)buf, sizeof(uint64_t)), count, &at);
 		if (status == ERX_OK)
 			memcpy(at, buf + sizeof(uint64_t), (size_t)count);
+		return (answer(status, NULL, 0, rbuf));
+	case ERX_PROGRAM_CONTROL_FILE_REPLY:
+		if (len < FILE_REPLY_WORDS)
+			return (-1);
+		status = program->start_error == ERX_OK ? file_reply(program, (const uint8_t *)buf, len) : ERX_EINVAL;
 		return (answer(status, NULL, 0, rbuf));
 	default:
 		return (-1);

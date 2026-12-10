@@ -1552,3 +1552,30 @@ a_handed_directory_resolves_over_the_childs_table_test() ->
     ?assertEqual([{path_call, 3, {stat, <<"../../../secret">>, follow}, ?PROGRAM(Narrow), Place}],
                  element(2, erx_prog_handler_core:step(C, ?ASK(3, {file, stat, {dir, 0}, <<"../../../secret">>,
                                                                    follow})))).
+
+%% A record the image's file gate carried is always answered through the port: a
+%% getattr of an open by its description, with each attribute it gives and the tree's
+%% device; one of an open the program does not hold ebadf; any other record enotsup;
+%% bytes that are no record einval.
+carried_record_is_answered_test_() ->
+    Tag = {5, 9},
+    Getattr = {getattr, make_ref(), {at, 0, <<>>, follow}},
+    Carried = fun(R) -> {file_record, Tag, erx_file_record:encode(caller, R)} end,
+    Reply = fun(R, Answer) -> {file_record_reply, Tag, 5, erx_file_record:encode_reply(caller, R, Answer)} end,
+    {C1, Relayed} = erx_prog_handler_core:step(opened(running(), 7, desc), Carried(Getattr)),
+    Info = #file_info{size = 5, mode = 8#100600, links = 1, inode = 77, major_device = 7, minor_device = 9},
+    {_, [Answered]} = erx_prog_handler_core:step(C1, {file_done, {record, Tag}, {ok, Info}}),
+    {ok, {ok, Attr, Dev}} = erx_file_record:decode_reply(caller, Getattr, element(4, Answered)),
+    {_, Unheld} = erx_prog_handler_core:step(running(), Carried(Getattr)),
+    {_, Other} = erx_prog_handler_core:step(opened(running(), 7, desc), Carried({getattr, make_ref(), {cwd, <<"a">>, follow}})),
+    {_, Garbage} = erx_prog_handler_core:step(running(), {file_record, Tag, <<5:16/little, 0:16>>}),
+    {_, Failed} = erx_prog_handler_core:step(C1, {file_done, {record, Tag}, {error, eacces}}),
+    [?_assertEqual([{getattr, desc, {record, Tag}}], Relayed),
+     ?_assertMatch({file_record_reply, Tag, 5, _}, Answered),
+     ?_assertEqual({7, 5, 8#100600, {0, 0, 77}, 9}, {Dev, maps:get(size, Attr), maps:get(mode, Attr), maps:get(qid, Attr),
+                                                       maps:get(rdev, Attr)}),
+     ?_assertEqual([mode, nlink, rdev, ino, size], maps:get(valid, Attr)),
+     ?_assertEqual([Reply(Getattr, {error, ebadf})], Unheld),
+     ?_assertEqual([Reply(Getattr, {error, enotsup})], Other),
+     ?_assertEqual([Reply(Getattr, {error, einval})], Garbage),
+     ?_assertEqual([Reply(Getattr, {error, eacces})], Failed)].

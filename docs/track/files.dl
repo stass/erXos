@@ -416,4 +416,35 @@ item(id: :file_gate_unanswered_records, title: "files, a carried record no owner
   tag(name: :security_residual).
   see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
   see(target: "docs/design-file-requests.md#waiting").
+  closed(as: :done, note: "the session handler answers every record its port carries (erx_prog_handler_core, file_record): a getattr of an open by the open's description, any other record enotsup, bytes that are no record einval, each through the port's FILE_REPLY to erx_file_thread_reply, which rings the program's doorbell when the reply is published; the image's end in the file thread is erx_file_image_owner_end, which finishes every record at the session, since the session answers only through the image's port, which closes with it, so neither an ended image nor a handler that dies keeps an index (erx_file_core_test owner_end, with a seeded fault that only detaches). The band half is file_gate_band_ceiling").
+}
+
+item(id: :file_gate_band_ceiling, title: "files, a file gate passes only from a domain whose band ceiling is its base", severity: :medium) {
+  body(text: """
+    `erx_fiasco_gate_passes` passes a gate only from a domain whose band ceiling is its base, true
+    of the one domain with `flags spaces` today, `session`; a program-running domain of another
+    band would fail every program start at the gate's install with `ENOTSUP`, which no manifest
+    check states.
+    """).
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+}
+
+item(id: :file_reply_image_bound, title: "files, a session's reply to a carried record is not held to its port's image", severity: :medium) {
+  body(text: """
+    `erx_file_thread_reply` takes a record's entry, generation and operation, not the image of the
+    port the reply came through, and the program driver rings its own program's doorbell for any
+    published reply. A FILE_REPLY on one port carrying another image's tag would publish into the
+    other program's cell and ring the wrong bell. Only trusted session Erlang can send one, and each
+    handler answers only tags its own port carried, so it is not reachable; fix by construction by
+    passing the port's label to the reply and refusing an entry of another image in `in_flight`.
+    Also open from the same review: the grammar holds a caller's tag to be a reference, so the
+    handler decodes a carried record with `make_ref()` standing in for the core's tag (fix the
+    generator, `abi_emit_record_grammar.rb`); a late reply after an image's end counts in
+    `erx_file_dropped` like a faulty one; `attr/1` in erx_prog_handler_core.erl is a second
+    #file_info-to-attributes converter beside erx_fs_owner.erl's, with qid type, blksize, blocks and
+    nanoseconds 0 and a time before 1970 answered EOVERFLOW; erx_file_description:getattr/2's spec
+    still names a slot only; the file core fuzz target does not reach `erx_file_image_owner_end`; a
+    `nofollow` empty-path getattr answers enotsup.
+    """).
+  see(target: "docs/design-file-requests.md#waiting").
 }

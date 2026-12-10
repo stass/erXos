@@ -286,7 +286,8 @@ session code and the program's own driver.
                | {exit_status, integer()}
                | port_closed
                | {file_opened, slot(), {ok, description(), kind()} | {error, atom()}}
-               | {file_done, slot(), {ok, binary()} | eof | ok | {error, atom()}}
+               | {file_done, slot() | {record, record_tag()}, {ok, binary()} | eof | ok | {error, atom()}}
+               | {file_record, record_tag(), binary()}
                | {file_copied, slot(), ok | {error, atom()}}
                | {first_window, {ok, DevGrant :: erx_fs:grant_handle()} | {error, enodev} | {failed, atom()}}
                | ignored.
@@ -306,6 +307,8 @@ session code and the program's own driver.
 -type spawn_image() :: {program, binary()} | {command, binary()}
                      | {file, erx_path:entry(), [erx_path:name()]} | {error, atom()}.
 -type slot() :: non_neg_integer().
+%% A record the image's file gate carried: its entry and generation in the file core.
+-type record_tag() :: {non_neg_integer(), non_neg_integer()}.
 %% An open-file description, a session process the effect side made.
 -type description() :: pid().
 %% An open of the program's table: the description it names, and what the
@@ -323,6 +326,7 @@ session code and the program's own driver.
 %% A read's answer is copied into its data slot (copy), then answered with
 %% the count copied (copied); a write's is answered with its count (count).
 -type pending() :: {open_reply, file_lopen | file_lcreate, access()} | file_clunk | file_getattr | local_seek | path_call()
+                 | {record, record_tag(), tuple(), non_neg_integer()}
                  | open_call()
                  | {copy, file_read | file_pread | file_readdir, pos_integer(), slot()}
                  | {copied, file_read | file_pread | file_readdir, non_neg_integer()}
@@ -372,7 +376,8 @@ session code and the program's own driver.
                 | {write, description(), slot(), slot(), pos_integer()}
                 | {pwrite, description(), slot(), slot(), non_neg_integer(), pos_integer()}
                 | {seek, description(), slot(), integer(), bof | cur | eof}
-                | {getattr, description(), slot()}
+                | {getattr, description(), slot() | {record, record_tag()}}
+                | {file_record_reply, record_tag(), non_neg_integer(), binary()}
                 | {open_call, description(), slot(), erx_file_description:open_call()}
                 | {copy_in, slot(), slot(), binary()}
                 | {clunk, description(), slot()}
@@ -941,6 +946,19 @@ step(#core{phase = running} = C, {frame, Frame}) ->
     end;
 step(#core{phase = running} = C, stop) ->
     stop(C, ?STOP_STATUS);
+%% A record the image's file gate carried (docs/design-file-requests.md, "The file
+%% gate and the file thread"), its bytes the program's, read in the caller's form;
+%% every one is answered, so none holds the program's request slot: a getattr of an
+%% open, as fstat sends it, by the open's description; any other record enotsup, and
+%% bytes that are none einval.
+step(#core{phase = running} = C, {file_record, Tag, Bytes}) ->
+    %% The grammar holds a caller's tag to be a reference, as an Erlang caller's is; a
+    %% carried record's is the core's, kept beside it, and a reference stands in for it.
+    case erx_file_record:decode(caller, make_ref(), Bytes) of
+        {ok, {getattr, _, {at, Open, <<>>, follow}} = R} -> record_getattr(C, Tag, R, op_of(Bytes), Open);
+        {ok, R} -> {C, [record_reply(Tag, R, op_of(Bytes), {error, enotsup})]};
+        {error, einval} -> {C, [record_reply(Tag, none, op_of(Bytes), {error, einval})]}
+    end;
 %% A signal for the program: the command server's for a kill, the session's
 %% for its job, or its parent's handler's. sigkill ends a program whatever
 %% it set at run time, so it stops the program as a stop does; sigstop is
@@ -986,6 +1004,7 @@ step(#core{phase = running, pending = Pending} = C, {file_done, Slot, Result}) -
         {Case, Rest} when Case =:= file_clunk; Case =:= file_getattr; Case =:= local_seek; ?PATH_CALL(Case);
                   ?OPEN_CALL(Case) ->
             done(C#core{pending = Rest}, Slot, Case, Result);
+        {{record, Tag, R, Op}, Rest} -> {C#core{pending = Rest}, [record_done(Tag, R, Op, Result)]};
         _ -> {C, []}
     end;
 step(#core{phase = running, pending = Pending} = C, {file_copied, Slot, Result}) ->
@@ -1077,8 +1096,6 @@ from_program(C, {erx_prog, _, Slot, {file, fchmod, Open, Mode}}) ->
     open_call(C, Slot, file_fchmod, Open, {fchmod, Mode});
 from_program(C, {erx_prog, _, Slot, {file, futimens, Open, Atime, Mtime}}) ->
     open_call(C, Slot, file_futimens, Open, {futimens, Atime, Mtime});
-from_program(C, {erx_prog, _, Slot, {file, getattr, Open}}) ->
-    on_open(C, Slot, file_getattr, Open, fun(Desc) -> {file_getattr, {getattr, Desc, Slot}} end);
 from_program(C, {erx_prog, _, Slot, {spawn, Path, Start}}) ->
     spawn_asked(C, Slot, Path, Start);
 from_program(#core{children = Children} = C, {erx_prog, _, Slot, {waited, Pid, N}}) ->
@@ -1090,6 +1107,8 @@ from_program(#core{children = Children} = C, {erx_prog, _, Slot, {waited, Pid, N
     end;
 from_program(C, {erx_prog, _, Slot, {file, readdir, _Open, Count, _Data}}) when Count < ?LISTING_PAGE_MIN ->
     reply(C, file_readdir, Slot, {error, einval});
+from_program(C, {erx_prog, _, Slot, {file, getattr, Open}}) ->
+    on_open(C, Slot, file_getattr, Open, fun(Desc) -> {file_getattr, {getattr, Desc, Slot}} end);
 from_program(C, {erx_prog, _, Slot, {file, readdir, Open, Count, Data}}) ->
     on_open(C, Slot, file_readdir, Open, Data,
             fun(Desc) -> {{copy, file_readdir, Count, Data}, {readdir, Desc, Slot, Count}} end);
@@ -1323,6 +1342,58 @@ file_reply(C, Case, Slot, {error, Errno}) ->
     checked_reply(C, Case, Slot, {error, Errno}, {error, eio});
 file_reply(C, Case, Slot, Value) ->
     reply(C, Case, Slot, Value).
+
+%% A carried getattr of Open, relayed to the open's description, its request
+%% waiting under the record's tag, or refused ebadf.
+record_getattr(#core{opens = Opens, pending = Pending} = C, Tag, R, Op, Open) ->
+    case maps:find(Open, Opens) of
+        {ok, {Desc, _Kind, _Access}} ->
+            {C#core{pending = Pending#{{record, Tag} => {record, Tag, R, Op}}}, [{getattr, Desc, {record, Tag}}]};
+        error ->
+            {C, [record_reply(Tag, R, Op, {error, ebadf})]}
+    end.
+
+%% A carried record's answer from its description: a getattr's attributes as the
+%% record's reply names them, and the tree's device beside them.
+record_done(Tag, R, Op, {ok, #file_info{major_device = Dev} = Info}) ->
+    record_reply(Tag, R, Op, {ok, attr(Info), field(Dev)});
+record_done(Tag, R, Op, {error, Errno}) ->
+    record_reply(Tag, R, Op, {error, Errno});
+record_done(Tag, R, Op, _Other) ->
+    record_reply(Tag, R, Op, {error, eio}).
+
+%% The reply to carried record R, tagged Tag, of operation Op, as the port hands it
+%% to the core; R is none for bytes that are no record, whose reply is an error.
+%% A reply the record's grammar does not hold, a field past its bound, is eoverflow,
+%% as done/4 answers a stat's, and an errno the protocol lacks eio, so no value is
+%% ever cut to fit its field.
+record_reply(Tag, R, Op, Reply) ->
+    Held = case erx_file_grammar:decode_reply(caller, R, Reply) of
+               {ok, Reply} -> Reply;
+               {error, eio} when element(1, Reply) =:= ok -> {error, eoverflow};
+               {error, eio} -> {error, eio}
+           end,
+    {file_record_reply, Tag, Op, erx_file_record:encode_reply(caller, R, Held)}.
+
+%% A carried record's operation, its bytes' first 16 bits: the core carried only a
+%% record it decoded, so they are there.
+op_of(<<Op:16/little, _/binary>>) -> Op.
+
+%% A getattr's attributes from the description's record: each field that holds a
+%% value is marked valid, any other is 0. The file's number is the qid's path, its
+%% inode; times are whole seconds, as stat/1 gives them.
+attr(#file_info{mode = Mode, links = Links, uid = Uid, gid = Gid, size = Size, atime = ATime, mtime = MTime,
+                ctime = CTime, inode = Inode, minor_device = Rdev}) ->
+    Fields = [{mode, Mode}, {nlink, Links}, {uid, Uid}, {gid, Gid}, {rdev, Rdev}, {atime, ATime},
+              {mtime, MTime}, {ctime, CTime}, {ino, Inode}, {size, Size}],
+    #{valid => [Name || {Name, Value} <- Fields, is_integer(Value)],
+      mode => field(Mode), uid => field(Uid), gid => field(Gid), nlink => field(Links), rdev => field(Rdev),
+      qid => {0, 0, field(Inode)}, size => field(Size), blksize => 0, blocks => 0,
+      atime => {field(ATime), 0}, mtime => {field(MTime), 0}, ctime => {field(CTime), 0}, btime => {0, 0},
+      gen => 0, data_version => 0}.
+
+field(Value) when is_integer(Value) -> Value;
+field(_Absent) -> 0.
 
 %% A kill of Signal on Slot of the target reach/2 found: esrch beyond the
 %% program's reach, eperm for a signal of the session's job control, and

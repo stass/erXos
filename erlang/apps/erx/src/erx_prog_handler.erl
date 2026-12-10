@@ -299,6 +299,7 @@ next_event(Port, Closed, Starter, Pid, Pipes) ->
         {erx_job, {signal, Signal}} -> {signal, Signal, 1};
         {erx_file_opened, Slot, Result} -> {file_opened, Slot, Result};
         {erx_file_done, Slot, Result} -> {file_done, Slot, Result};
+        {erx_file_record, Port, Entry, Generation, Bytes} -> {file_record, {Entry, Generation}, Bytes};
         {erx_path_done, Caller, Slot, Result} -> {path_done, Caller, {file_done, Slot, Result}};
         %% Nothing else is for the handler; it must not pile up.
         _Other -> ignored
@@ -437,6 +438,9 @@ act({seek, Description, Slot, Offset, Whence}, H) ->
     H;
 act({getattr, Description, Slot}, H) ->
     ok = erx_file_description:getattr(Description, Slot),
+    H;
+act({file_record_reply, Tag, Op, Reply}, #h{port = Port} = H) ->
+    _ = driver(Port, fun() -> erx_program:file_reply(Port, Tag, Op, Reply) end, {error, edead}),
     H;
 act({open_call, Description, Slot, Op}, H) ->
     ok = erx_file_description:open_call(Description, Slot, Op),

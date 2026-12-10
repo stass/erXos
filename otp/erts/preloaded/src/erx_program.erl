@@ -28,7 +28,7 @@ the startup message with the program protocol's generated grammar
 frame it sends gives the program's credit, and reads how each step ended.
 """.
 
--export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3]).
+-export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, file_reply/4]).
 
 %% The driver's port_control commands (?ERX_PROGRAM_CONTROL_*), the reply slot
 %% of a send that answers no request (?ERX_PROGRAM_SEND_NO_REPLY) and each
@@ -314,6 +314,25 @@ than a slot's 64 KiB in place of its count, and nothing copied.
 -spec data_write(port(), non_neg_integer(), binary()) -> ok | {error, atom()}.
 data_write(Port, Slot, Bytes) when is_port(Port), ?IS_WORD(Slot), is_binary(Bytes) ->
     case port_control(Port, ?ERX_PROGRAM_CONTROL_DATA_WRITE, [<<Slot:64>>, Bytes]) of
+        <<"ok">> -> ok;
+        <<$e, _/binary>> = Refused -> {error, binary_to_atom(Refused)}
+    end.
+
+-doc """
+Hands the program's file core `Reply`, the bytes of the reply to the record the
+image's file gate carried to the port's owner as `{erx_file_record, Port, Entry,
+Generation, Bytes}`, of operation `Op`
+(docs/design-file-requests.md#the-file-gate-and-the-file-thread): `ok` when
+the core took it and published it to the program; `{error, einval}` for a
+caller other than the port's owner, or a reply the core dropped: no record of
+that tag and operation in flight, as after the program's end, or a reply its
+record refuses. A field outside its range is `badarg`.
+""".
+-spec file_reply(port(), {non_neg_integer(), non_neg_integer()}, non_neg_integer(), binary()) -> ok | {error, atom()}.
+file_reply(Port, {Entry, Generation}, Op, Reply)
+  when is_port(Port), is_integer(Entry), Entry >= 0, Entry =< 16#ffffffff, ?IS_WORD(Generation),
+       is_integer(Op), Op >= 0, Op =< 16#ffff, is_binary(Reply) ->
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_FILE_REPLY, [<<Entry:32, Generation:64, Op:16>>, Reply]) of
         <<"ok">> -> ok;
         <<$e, _/binary>> = Refused -> {error, binary_to_atom(Refused)}
     end.

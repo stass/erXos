@@ -2404,6 +2404,7 @@ end, and each of the other ends only detaches it.
 | an Erlang caller | the same, at the process's end, which the core learns from the resource's monitor | the same |
 | a client domain's record lane, at a server | the same, at the connection's end, which the runtime hands its core in a step at `connection_down` before it unbinds the lane's bell, and the runtime lets the lane go when the input task takes the lane's end ([design-domains.md](design-domains.md#connections)); and every open of that domain ends, as at its grant's end ([The serving core](#the-serving-core), "Grants and opens are rows of the core") | the same: nothing is written into a lane that has ended |
 | an owner, its domain or the connection to it | every entry at that owner answers `EIO` and is freed, and every description on it answers `EIO` from then on | nothing reaches a freed entry |
+| a program's image, for its records at its session | the session answers a program's records only through the image's port, which closes with the image, so the image's end is also the end of the connection to that owner: each of its records at the session is finished with nothing written and its entry freed, and the image's index is free at once | a late reply finds no entry and is dropped |
 
 A change an owner made stays made, and a record whose reply is lost
 answers `EIO` and is never sent again. The one record that arrives
