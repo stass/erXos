@@ -600,13 +600,24 @@ section 14.2.3 are rows of that core too. The owner makes a grant row
 by one call into the core and takes it back by another, the core
 numbers each client domain's opens and counts them against the
 grant's 4,096, and it makes the owner's checks itself, in C, before
-the owner sees a record. Beside each row it keeps the owner's own
-values for it, a grant's root and an open's handle, without reading
-them, and hands each back to the owner once, at the row's end, so the
-owner keeps no table beside its tree. A client domain's lane counts as
+the owner sees a record. A record names one grant: its later places,
+a rename's destination among them, are looked up among that grant's
+rows alone, so a rename between two grants answers `EXDEV` as one
+between two file systems does. An open's number is 64 bits, an index
+and a generation, and an index whose generation is spent is never
+given out again, so a closed number never names a later open. Beside
+each row the core keeps the owner's own values for it, a grant's root
+and an open's handle, which stay fixed while the row lives, without
+reading them, and hands each back to the owner once. A row ends in two
+moves: it stops taking records at once, and its values come back in a
+close of the core's own, behind every record handed on before and,
+for a grant, only after its last open has ended, so nothing that
+still runs on a grant finds its root let go. So the owner keeps no
+table beside its tree. A client domain's lane counts as
 a caller of the core, as a program is of its session's, so the
 domain's end is its lane's end, which its runtime reports to the core,
-and the owner watches no domain
+and which ends the domain's grants as taking them back does; the
+owner watches no domain
 ([design-file-requests.md, The serving core](../design-file-requests.md#the-serving-core)). That
 core, the gate and the lanes are designed, not built
 ([design-file-requests.md, The ladder](../design-file-requests.md#the-ladder)).
