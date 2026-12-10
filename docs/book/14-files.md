@@ -614,7 +614,12 @@ port of the program driver, opened when the core is laid out at the
 first program's start and kept as long as the runtime; it hands each
 program's records to that program's handler, and when it takes a
 program's end it lets go of the program's data area, which nothing
-queued reads any more. Whether to wake the port is part
+queued reads any more. Each handler is an owner of the core, and the
+only process whose replies its records take; the port monitors it
+before anything reaches it, and the handler's end, however it comes,
+is that owner's end, which answers `EIO` every record it still held,
+so no record outlives the process it was handed to and no ended
+program's place in the core stays taken. Whether to wake the port is part
 of what every call of the core returns, worked out from the queue
 itself, so no step can queue and forget to wake it. A queued record
 keeps only its checked fields, in its request slot's own small room in

@@ -249,6 +249,12 @@ live_owner(erx_file_core_t *c, uint32_t id)
 	return (NULL);
 }
 
+bool
+erx_file_owner_live(const erx_file_core_t *c, uint32_t owner)
+{
+	return (owner == ERX_FILE_OWNER_SESSION || live_owner((erx_file_core_t *)c, owner) != NULL);
+}
+
 /* The live grant row number names, or ROW_NONE: numbers are drawn once, so at most one row has it. */
 static uint32_t
 live_grant(const erx_file_core_t *c, uint64_t number)
@@ -1058,6 +1064,16 @@ unqueue_owner(erx_file_core_t *c, uint32_t owner)
 	c->queue_tail = tail;
 }
 
+/* Adds label to ring, *nring labels long, unless it is there already. */
+static void
+ring_once(uint64_t *ring, uint32_t *nring, uint64_t label)
+{
+	for (uint32_t i = 0; i < *nring; i++)
+		if (ring[i] == label)
+			return;
+	ring[(*nring)++] = label;
+}
+
 /*
  * Its records leave the queue first, so none is finished while queued; a
  * client's close still queued leaves its word in its closing open, which
@@ -1092,13 +1108,23 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 		if (wrote)
 			ring[(*nring)++] = label_of_lane(c, l);
 	}
-	/* Its records whose lane ended are let go. */
+	/*
+	 * Its programs' records on live images are answered EIO, each image rung
+	 * once; the rest, whose lane or image ended, are let go, and an ended
+	 * image's index comes free with its last.
+	 */
 	for (uint32_t e = 0; e < c->flights; e++) {
 		flight_t *f = &c->flight[e];
+		uint64_t label;
 
-		if (!f->live || f->kind != FLIGHT_LANE || f->owner != owner)
+		if (!f->live || f->owner != owner)
 			continue;
-		erx_file_flight_finish(c, e);
+		if (f->kind != FLIGHT_IMAGE || !f->attached) {
+			erx_file_flight_finish(c, e);
+			continue;
+		}
+		label = erx_file_image_status(c, e, ERX_FILE_EIO);
+		ring_once(ring, nring, label);
 	}
 	/* Every row of it ends: each word it holds is queued free, behind the end records of other owners. */
 	for (uint32_t g = 0; g < c->grants; g++) {

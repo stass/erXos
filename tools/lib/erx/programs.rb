@@ -477,6 +477,46 @@ module Erx
             {opener, Before, Connect, After, Owner =:= Self, Stop, S}
           end)().
        ERLANG
+# A receiver's end answers what it holds (docs/design-file-requests.md, "Waiting"):
+# 300 times fileio runs under its handler, the handler is suspended until a carried
+# file record lies unread in its mailbox, and is killed. The port closes with its owner
+# and the program ends; the core's port, which monitors each receiver, ends it as an
+# owner of the core, which answers the record EIO, so the ended image's index comes
+# free. Were it never answered, a start would find every one of the session's 256
+# indexes held and be refused before the 300th.
+Case.new(name: 'receiver_killed', seconds: 300, answer: '{receiver_killed,300}', expression: line(<<~ERLANG)),
+  (fun() ->
+     Carried = fun(H) -> case erlang:process_info(H, messages) of
+                             {messages, Ms} -> lists:any(fun(M) -> element(1, M) =:= erx_file_record end,
+                                                         [M || M <- Ms, is_tuple(M), tuple_size(M) =:= 5]);
+                             undefined -> ended
+                         end
+               end,
+     Catch = fun W(H, T) when T > 0 ->
+                     true = erlang:suspend_process(H),
+                     receive after 20 -> ok end,
+                     case Carried(H) of
+                         true -> held;
+                         ended -> ended;
+                         false -> true = erlang:resume_process(H), W(H, T - 1)
+                     end;
+                 W(_, _) -> missed
+             end,
+     Hold = fun() ->
+                case erx_prog_handler:start(#{handler_spec('fileio', argv: '[<<"fileio">>, <<"/tmp/held">>]')}) of
+                    {ok, H, M, []} ->
+                        R = Catch(H, 200),
+                        exit(H, kill),
+                        receive {'DOWN', M, process, H, _} -> R after #{WAIT_MS} -> timeout end;
+                    Refused -> Refused
+                end
+            end,
+     Count = fun C(N) when N < 300 -> case Hold() of held -> C(N + 1); Other -> {N, Other} end;
+                 C(N) -> N
+             end,
+     {receiver_killed, Count(0)}
+   end)().
+ERLANG
        # The handler's stop of a program its grammar refuses: the end reports the status given.
        Case.new(name: 'stop', seconds: 60, answer: '{stop,ok,268}', expression: line(<<~ERLANG)),
          (fun() ->

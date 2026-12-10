@@ -61,6 +61,7 @@ typedef struct caller {
 
 typedef struct image {
 	caller_t	caller;
+	uint32_t	owner;
 	erx_file_area_t	area;
 	slot_t		slot[ERX_PROG_DATA_SLOTS_MAX];
 } image_t;
@@ -422,6 +423,19 @@ queue_item_t		erx_file_queue_item(const erx_file_core_t *, uint32_t id);
 void			erx_file_handon(erx_file_core_t *, queue_kind_t, uint32_t index);
 void			erx_file_cancel_queue(erx_file_core_t *, uint32_t entry);
 void			erx_file_caller_end(erx_file_core_t *, uint32_t index);
+
+/*
+ * Whether owner may be handed a record: the session's, which never ends, or
+ * one whose row is live (erx_file_serve.c).
+ */
+bool	erx_file_owner_live(const erx_file_core_t *, uint32_t owner);
+
+/*
+ * Answers the attached record in flight at entry, a program's, with status
+ * alone, published into its slot's cell as a reply is, and frees the entry:
+ * the label of the image whose doorbell to ring (erx_file_core.c).
+ */
+uint64_t	erx_file_image_status(erx_file_core_t *, uint32_t entry, int32_t status);
 
 /* The entries among the records in flight, shared by the session's steps and the serving core's (erx_file_core.c). */
 flight_t	*erx_file_flight_take(erx_file_core_t *, flight_kind_t, uint32_t place);

@@ -1029,7 +1029,7 @@ labels(void)
 	msg_t m;
 
 	core_shaped(&sh);
-	CHECK(erx_file_image_start(core, &area, &image), "no image");
+	CHECK(erx_file_image_start(core, &area, ERX_FILE_OWNER_SESSION, &image), "no image");
 	dom_up(&a, 1);
 	CHECK(image != a.label, "the first image and the first lane share a label");
 	CHECK(lane_stepped(image, 0, &c) == LANE_NOTHING, "a lane's step took an image's label");

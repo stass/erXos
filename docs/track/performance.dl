@@ -2390,3 +2390,17 @@ item(id: :file_core_port_hand_on_leg, title: "files, a carried record's hand-on 
   see(target: "docs/design-file-requests.md#the-serving-core").
   see(target: "docs/track/performance.dl").
 }
+
+item(id: :file_core_owner_live_scan, title: "files, every step of a session's record scans the core's owner rows", severity: :low) {
+  body(text: """
+    **files, every step of a session's record scans the core's owner rows.** A session's core
+    has an owner row for each receiver, 512 rows, and `erx_file_owner_live` (liberx/erx_file_serve.c),
+    which the start and every step of a record of an image call, finds its owner by a linear
+    scan of them, under the core's lock. With a handful of receivers live the scan passes
+    mostly free rows. The measurement that settles it: `posix.fstat` medians of 4000 calls on
+    HVF, 1 CPU, with the session's core at 512 owner rows against one built with 16. If the
+    difference passes 0.5 us, the cheap fix is to keep an owner's row index beside its number
+    in the image, so the check is one load and a compare.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+}

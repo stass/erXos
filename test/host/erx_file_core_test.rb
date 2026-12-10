@@ -34,7 +34,7 @@ class ErxFileCoreTest < Minitest::Test
                  thread: ['-fsanitize=thread'] }.freeze
   MODES = { 'states' => :address, 'quiet' => :address, 'held' => :address, 'replies' => :address, 'area' => :address, 'whole' => :address,
             'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address,
-            'endcancels' => :address }.freeze
+            'endcancels' => :address, 'detached' => :address, 'receiver' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -79,7 +79,14 @@ class ErxFileCoreTest < Minitest::Test
       ["\tmemset(im->slot, 0, sizeof(im->slot));\n", "\tmemset(im->slot, 0, sizeof(im->slot));\n" \
        "\tim->area = (erx_file_area_t){ 0 };\n", 'ended'],
     'an image\'s end cancelling only records the core marks waiting' =>
-      ["\t\terx_file_cancel_queue(c, im->slot[i].entry);\n", '', 'endcancels']
+      ["\t\terx_file_cancel_queue(c, im->slot[i].entry);\n", '', 'endcancels'],
+    "an ended image's index not freed by its last detached record" =>
+      ["\tif (--k->detached == 0)\n\t\tk->state = CALLER_FREE;\n", "\t--k->detached;\n", 'detached'],
+    "an owner's end skipping the records handed to it from images" =>
+      ["\t\tif (!f->live || f->owner != owner)\n", "\t\tif (!f->live || f->owner != owner || f->kind == FLIGHT_IMAGE)\n",
+       'receiver', SERVE],
+    "a record of an image whose owner ended queued for it" =>
+      ["\tif (!erx_file_owner_live(c, im->owner) && op", "\tif (im->owner == UINT32_MAX && op", 'receiver']
   }.freeze
 
   MODES.each_key do |mode|

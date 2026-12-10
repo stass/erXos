@@ -68,6 +68,7 @@
              erx_domain_lib,
              erx_driver_ctl,
              erx_facet,
+             erx_file,
              erx_file_description,
              erx_file_sender,
              erx_file_sender_core,

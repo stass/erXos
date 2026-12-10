@@ -26,7 +26,7 @@ class ErxProgHandlerTest < Minitest::Test
   TESTS = %w[test/erlang/erx_pipe_fake_nif.erl test/erlang/erx_prog_handler_fakes.erl
              test/erlang/stand_in/erx_win.erl test/erlang/stand_in/erx_draw_conn.erl
              erlang/apps/erx_session/src/erx_session_export.erl
-             test/erlang/stand_in/erx_program.erl test/erlang/stand_in/erx_pixels.erl
+             test/erlang/stand_in/erx_program.erl test/erlang/stand_in/erx_file.erl test/erlang/stand_in/erx_pixels.erl
              test/erlang/stand_in/erx_pipe_nif.erl test/erlang/stand_in/erx_prim_file_stand_in.erl
              test/erlang/host_bytes/erx_bytes.erl
              test/erlang/erx_erofs_tests.erl

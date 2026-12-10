@@ -265,7 +265,9 @@ init(Starter, #{pid := Pid} = Spec) ->
 
 %% Once the core has ended, the handler exits with the core's reason, which it
 %% first logs when it is neither `normal` nor the program's exit: the starter then
-%% tells no status, and the log says why.
+%% tells no status, and the log says why. A carried record it still holds is
+%% answered EIO by the file core at the handler's end, however it ends
+%% (docs/design-file-requests.md, "Waiting").
 loop(#h{core = Core, port = Port, closed = Closed, starter = Starter, spec = #{pid := Pid}, pipes = Pipes} = H) ->
     case erx_prog_handler_core:phase(Core) of
         {ended, Reason} ->
@@ -439,8 +441,13 @@ act({seek, Description, Slot, Offset, Whence}, H) ->
 act({getattr, Description, Slot}, H) ->
     ok = erx_file_description:getattr(Description, Slot),
     H;
-act({file_record_reply, Tag, Op, Reply}, #h{port = Port} = H) ->
-    _ = driver(Port, fun() -> erx_program:file_reply(Port, Tag, Op, Reply) end, {error, edead}),
+%% A carried record's reply goes to the file core by its tag, through no port, so it is
+%% taken whether or not the program still runs: after the program's end the core
+%% finishes the record with nothing written. Only the handler the record was handed
+%% to answers it; the core drops a stale tag, a reply its record refuses, or one
+%% from any other process, which changes nothing.
+act({file_record_reply, Tag, Op, Reply}, H) ->
+    _ = erx_file:reply(Tag, {Op, Reply}),
     H;
 act({open_call, Description, Slot, Op}, H) ->
     ok = erx_file_description:open_call(Description, Slot, Op),

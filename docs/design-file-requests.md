@@ -2413,7 +2413,7 @@ end, and each of the other ends only detaches it.
 | an Erlang caller | the same, at the process's end, which the core learns from the resource's monitor | the same |
 | a client domain's record lane, at a server | the same, at the connection's end, which the runtime hands its core in a step at `connection_down` before it unbinds the lane's bell, and the runtime lets the lane go when the input task takes the lane's end ([design-domains.md](design-domains.md#connections)); and every open of that domain ends, as at its grant's end ([The serving core](#the-serving-core), "Grants and opens are rows of the core") | the same: nothing is written into a lane that has ended |
 | an owner, its domain or the connection to it | every entry at that owner answers `EIO` and is freed, and every description on it answers `EIO` from then on | nothing reaches a freed entry |
-| a program's image, for its records at its session | the session answers a program's records only through the image's port, which closes with the image, so the image's end is also the end of the connection to that owner: each of its records at the session is finished with nothing written and its entry freed, and the image's index is free at once | a late reply finds no entry and is dropped |
+| an owner of a session's records, a receiver, at its process's end, however it ends | the same step: each record of it not yet answered, queued, in the process's mailbox or held, answers `EIO` into its live image's cell, that image's doorbell rung, or, its image ended, is finished, and the ended image's index comes free with its last; each later record of its images that would run is answered `EIO` by the step and never queued | nothing reaches the ended receiver; a reply that comes is dropped |
 
 A change an owner made stays made, and a record whose reply is lost
 answers `EIO` and is never sent again. The one record that arrives
@@ -3126,6 +3126,36 @@ core's port the session's mapping of the image's data area and the
 area's memory object, and the core's port lets both go when it takes
 the image's end, behind every record the image queued, so nothing it
 takes reads an area that is gone.
+
+**The handler answers by the record's tag.** The program's handler
+answers each record with `erx_file:reply/2`, a NIF call that steps
+the core under its lock and needs no port, so a reply is taken whether
+or not the image still runs: the core publishes it and rings the
+image's doorbell while the image is live, or finishes the detached
+record with nothing written and frees the ended image's index with its
+last such record. The doorbell is rung under the core's lock, which
+the image's end also takes before its port destroys the doorbell, so
+no reply rings a bell that is gone. The tag's generation keeps a
+stale or repeated reply from reaching a later record.
+
+**A session's receivers are its owners.** The process an image's
+records are handed to, the owner of the image's port, is its
+**receiver**, and the receiver is an owner of the core: one owner a
+process, made at its first image's start, so every image's records go
+to the owner its port hands them to. Only that owner answers them: the
+reply's owner is the process that calls `erx_file:reply/2`, and any
+other process's reply is dropped. The core's port monitors each
+receiver before anything reaches it, since an image's start that makes
+one triggers the port, whose input task watches every receiver it does
+not watch yet before it takes from the queue, and again after the port
+closes and opens, since its monitors close with it. At the monitor's
+report the receiver ends as an owner, by the one owner's end of the
+"Waiting" table, whatever ended it: a record queued at its image's
+end, one unread in its mailbox and one it held when it crashed or was
+killed are answered alike, so no record outlives the process it was
+handed to and no ended image's index stays taken. A program that
+spawns children whose handlers end holding records therefore takes no
+index for good.
 
 **A step's effects are its return value.** Every public call of the
 core returns one value, its **effects**, of fixed size: `ok`, whether

@@ -7,10 +7,10 @@ require_relative '../lib/erx/abi_record_layout'
 
 # The file core's gate input and owners' replies: events of a kind byte, a 16-bit length
 # and their bytes (tools/fuzz/file_core_fuzz.c): steps, a slot's bytes, replies in two pieces
-# and in one, and image ends. Seeds are of the current record layout and
+# and in one, image ends and owner ends. Seeds are of the current record layout and
 # version (abi/protocols/file.txt): a read of slot 0 answered with four bytes, the same read
-# sent twice and cancelled, a read whose image ends before its reply, and a read answered in one
-# piece.
+# sent twice and cancelled, a read whose image ends before its reply, a read answered in one
+# piece, and a read whose owner ends before its reply.
 schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: File.expand_path('../..', __dir__), architecture: 'aarch64'))
 protocol = schema.protocols.find { |item| item.key?(:records) }
 version = Erx::ABI::RecordLayout.of(protocol).fetch(:version)
@@ -27,6 +27,7 @@ Erx::PackFuzz.declare_target(
     'read' => read + answer + read + event.call(0, call.call(2) + [3, version, 0, 3, 0, 64, 0].pack('vvVQ<Q<VV')),
     'cancel' => read + read + cancel + answer,
     'ended' => read + event.call(3, '') + answer + read,
-    'whole' => read + event.call(5, [0, 0, 4, 0].pack('l<VVV') + 'abcd')
+    'whole' => read + event.call(5, [0, 0, 4, 0].pack('l<VVV') + 'abcd'),
+    'owner_end' => read + event.call(4, '') + event.call(6, '') + answer + read
   }
 )

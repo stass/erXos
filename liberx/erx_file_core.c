@@ -255,14 +255,16 @@ erx_file_area_of(void *base, uint64_t bytes, uint32_t nslots, erx_file_area_t *a
 }
 
 bool
-erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint64_t *label)
+erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint32_t owner, uint64_t *label)
 {
-	if (area->nslots < 1 || area->nslots > ERX_PROG_DATA_SLOTS_MAX || (uintptr_t)area->slots % 8 != 0)
+	if (area->nslots < 1 || area->nslots > ERX_PROG_DATA_SLOTS_MAX || (uintptr_t)area->slots % 8 != 0 ||
+	    !erx_file_owner_live(c, owner))
 		return (false);
 	for (uint32_t i = 0; i < c->images; i++) {
 		if (!erx_file_caller_give(c, i, label))
 			continue;
 		c->image[i].area = *area;
+		c->image[i].owner = owner;
 		return (true);
 	}
 	return (false);
@@ -333,7 +335,7 @@ run(erx_file_core_t *c, uint32_t image, uint8_t index, uint32_t number, const er
 		return;
 	}
 	f = erx_file_flight_take(c, FLIGHT_IMAGE, place);
-	f->owner = ERX_FILE_OWNER_SESSION;
+	f->owner = c->image[image].owner;
 	f->image = image;
 	f->slot = index;
 	f->record = *r;
@@ -406,6 +408,12 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 	}
 	s = &im->slot[w.slot];
 	image = (uint32_t)(im - c->image);
+	/* Its owner ended: nothing more is handed to it, and the step answers what would wait. */
+	if (!erx_file_owner_live(c, im->owner) && op != ERX_FILE_OP_CANCEL &&
+	    slot_decide(s->state, s->number, w.sequence) == DECIDE_RUN) {
+		answer_status(a, ERX_FILE_EIO);
+		return;
+	}
 	if (op == ERX_FILE_OP_CANCEL) {
 		if (cancel_valid(msg, msg_len))
 			cancel(c, s, w.sequence, a);
@@ -466,6 +474,19 @@ publish(image_t *im, uint8_t index, const erx_file_reply_t *out, const void *slo
 	 * executor: a program that reads the number reads the reply and its bytes.
 	 */
 	atomic_store_explicit(&cell->sequence, s->number, memory_order_release);
+}
+
+uint64_t
+erx_file_image_status(erx_file_core_t *c, uint32_t e, int32_t status)
+{
+	const flight_t *f = &c->flight[e];
+	erx_file_reply_t out = { .status = status, .size = ERX_FILE_STATUS_BYTES };
+	uint64_t ring = erx_file_caller_label(c, f->image);
+
+	memcpy(out.head, &status, sizeof(status));
+	publish(&c->image[f->image], f->slot, &out, NULL);
+	erx_file_flight_finish(c, e);
+	return (ring);
 }
 
 /* Takes the next free entry, which its caller knows is there, for a record of kind. */

@@ -378,7 +378,6 @@ enum program_control u8
   value install 5
   value data_read 6
   value data_write 7
-  value file_reply 8
 # The kind of each grant a send's payload carries: a {closed} or a
 # {drained} notice the frame makes due (docs/design-programs.md#the-program-protocol,
 # Credit). A send's reply slot is program_send_no_reply for a frame that

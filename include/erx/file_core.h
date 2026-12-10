@@ -376,12 +376,16 @@ erx_file_core_t	*erx_file_core_init(void *mem, const erx_file_shape_t *);
 /*
  * Gives an image an entry with its data area, area->nslots 1 to
  * ERX_PROG_DATA_SLOTS_MAX and its slots 8-byte aligned, and writes its
- * label.  An index is given out
+ * label; its records go to owner,
+ * ERX_FILE_OWNER_SESSION or a live owner's number: in a session, the process
+ * its port hands them to, whose end ends them (erx_file_owner_end).  Once
+ * owner has ended, a record of the image that would run is answered EIO and
+ * not queued.  An index is given out
  * again only once every record in flight from its last image is finished,
  * so a slot's record always finds an entry.  False when no index is free,
- * or the area is not of that shape.
+ * the area is not of that shape, or owner is not live.
  */
-bool	erx_file_image_start(erx_file_core_t *, const erx_file_area_t *, uint64_t *label);
+bool	erx_file_image_start(erx_file_core_t *, const erx_file_area_t *, uint32_t owner, uint64_t *label);
 
 /*
  * Ends the image with label: its records in flight lose their destination,
@@ -479,13 +483,14 @@ void	erx_file_give(erx_file_core_t *, void *page);
 
 /*
  * Ends owner (docs/design-file-requests.md, "An owner's end"): its records
- * in flight from lanes are answered EIO, its end records still queued are
+ * in flight from lanes and live images are answered EIO, those whose lane or
+ * image ended are let go, its end records still queued are
  * dropped, and every grant and open row of it ends in this step: the word of
  * each that still holds one is queued free, for erx_file_next to hand back,
  * and each row goes once its word is taken, a grant once its table is empty
  * too.  Its grants' numbers name nothing from then (EACCES) and its opens'
  * numbers no open (EIO, a close ok).  ring, with room for a label of each
- * lane of the core's shape, gets the label of each lane it wrote an EIO
+ * image and lane of the core's shape, gets the label of each it wrote an EIO
  * into, once, *nring of them, whose bells the caller rings.  ok false when
  * owner names no live owner, with nothing changed.
  */

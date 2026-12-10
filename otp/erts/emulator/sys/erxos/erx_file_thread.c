@@ -36,16 +36,24 @@ _Static_assert((FILE_IMAGES & (FILE_IMAGES - 1)) == 0 && FILE_IMAGES <= ERX_FILE
     "an image's route is its label's index, below FILE_IMAGES");
 
 /*
- * A session's core: images only. It has no lanes, owners, grants or nodes, so it holds no
- * tree and takes no fill, and its steps never answer short nor give pages back.
+ * A session's core: images and their receivers, each an owner. It has no lanes, grants or
+ * nodes, so it holds no tree and takes no fill, and its steps never answer short nor give
+ * pages back. A receiver is a process with an image, or one whose end the core's port has
+ * yet to report: its row outlives its last image until that report, while the image's index
+ * is free at once, so a start can find an index free and every row held by a handler still
+ * ending. Twice as many owners as images leave room for those.
  */
-static const erx_file_shape_t shape = { .images = FILE_IMAGES, .label_end = ERX_GATE_LABEL_END };
+#define	FILE_OWNERS	(2 * FILE_IMAGES)
+static const erx_file_shape_t shape = { .images = FILE_IMAGES, .owners = FILE_OWNERS,
+    .label_end = ERX_GATE_LABEL_END };
 
 /*
  * file_lock is the core's one lock (include/erx/file_core.h); it covers the core, the routes
- * and the start's handshake. No lock but the allocator's is taken under it, and no kernel
- * call is made under it but the allocator's, once, when the first image's start lays the
- * core out: the gate's bind and the port's trigger are made after it is let go.
+ * and the start's handshake. No lock but the allocator's is taken under it, and two kernel
+ * calls are made under it: the allocator's, once, when the first image's start lays the
+ * core out, and a reply's ring of its image's doorbell, which the image's end, taking the
+ * lock, orders before the doorbell's destroy. The gate's bind and the port's trigger are
+ * made after it is let go.
  */
 static erts_mtx_t file_lock;
 static erts_cnd_t file_started;
@@ -60,6 +68,23 @@ static erx_file_core_t *core;
  * record or a cancel always finds its own image's route.
  */
 static erx_file_route_t routes[FILE_IMAGES];
+/*
+ * The receivers (docs/design-file-requests.md, "Waiting"): each process the core's port
+ * hands an image's records to, the owner of them in the core, owner its number, never 0, and
+ * 0 in a free row. One row a process, made at its first image's start, so a reply's owner is
+ * the process that sends it; watched once the core's port monitors it. Only the core's port
+ * watches a row and frees it, at its process's end, in its own callbacks, which never run
+ * at once; an image's start only makes rows.
+ */
+typedef struct receiver {
+	ErlDrvTermData	pid;
+	uint32_t	owner;
+	bool		watched;
+} receiver_t;
+
+static receiver_t receivers[FILE_OWNERS];
+/* erx_file_thread_receiver_end's room for the labels of the images whose doorbells to ring, under file_lock. */
+static uint64_t rung[FILE_IMAGES];
 /* The core's port's IRQ object, ERX_CAP_NULL until erx_file_thread_port; set once, under file_lock. */
 static uint64_t port_irq = ERX_CAP_NULL;
 /*
@@ -111,6 +136,32 @@ static erx_file_route_t *
 route_of(uint64_t label)
 {
 	return (&routes[label & (FILE_IMAGES - 1)]);
+}
+
+/* The receiver row of pid, or NULL, under file_lock. */
+static receiver_t *
+receiver_of(ErlDrvTermData pid)
+{
+	for (size_t i = 0; i < FILE_OWNERS; i++)
+		if (receivers[i].owner != 0 && receivers[i].pid == pid)
+			return (&receivers[i]);
+	return (NULL);
+}
+
+/* A new receiver row of pid, an owner of the core c, or NULL when no row or owner is free, under file_lock. */
+static receiver_t *
+receiver_made(erx_file_core_t *c, ErlDrvTermData pid)
+{
+	for (size_t i = 0; i < FILE_OWNERS; i++) {
+		if (receivers[i].owner != 0)
+			continue;
+		if (!erx_file_owner_start(c, 0, 0, &receivers[i].owner))
+			return (NULL);
+		receivers[i].pid = pid;
+		receivers[i].watched = false;
+		return (&receivers[i]);
+	}
+	return (NULL);
 }
 
 /*
@@ -234,11 +285,13 @@ core_made(void)
 }
 
 int
-erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, void *area, uint64_t bytes,
-    uint32_t slots, uint64_t gate, uint64_t *label)
+erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, uint64_t bell, void *area,
+    uint64_t bytes, uint32_t slots, uint64_t gate, uint64_t *label)
 {
 	erx_file_area_t mapped;
 	erx_file_core_t *made;
+	receiver_t *r = NULL;
+	uint64_t irq = ERX_CAP_NULL;
 	bool started = false;
 	int status;
 
@@ -253,11 +306,15 @@ erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, void *are
 		return (ERX_ENOTSUP);
 	}
 	made = core_made();
-	if (made != NULL && erx_file_image_start(made, &mapped, label)) {
-		*route_of(*label) = (erx_file_route_t){ .owner = owner, .port = port };
+	if (made != NULL && (r = receiver_of(owner)) == NULL && (r = receiver_made(made, owner)) != NULL)
+		irq = port_irq;
+	if (r != NULL && erx_file_image_start(made, &mapped, r->owner, label)) {
+		*route_of(*label) = (erx_file_route_t){ .owner = owner, .port = port, .bell = bell };
 		started = true;
 	}
 	erts_mtx_unlock(&file_lock);
+	/* A new receiver: the core's port's input task watches it before it takes anything. */
+	trigger(irq);
 	if (!started)
 		return (ERX_ENOMEM);
 	status = erx_gate_bind(gate, self, *label);
@@ -291,21 +348,25 @@ erx_file_thread_image_end(uint64_t label, uint64_t area, uint64_t bytes, uint64_
 }
 
 bool
-erx_file_thread_reply(uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
-    uint64_t *ring)
+erx_file_thread_reply(ErlDrvTermData from, uint32_t entry, uint64_t generation, uint16_t op, const void *bytes,
+    size_t len)
 {
 	erx_file_effects_t fx = { 0 };
 	uint64_t irq = ERX_CAP_NULL;
+	receiver_t *r;
 
 	erts_mtx_lock(&file_lock);
-	if (core != NULL) {
-		fx = erx_file_reply_bytes(core, ERX_FILE_OWNER_SESSION, (erx_file_tag_t){ entry, generation }, op,
-		    bytes, len, &replied, replied_copy);
+	/* A process that is no receiver holds no record: its reply is dropped. */
+	if (core != NULL && (r = receiver_of(from)) != NULL) {
+		fx = erx_file_reply_bytes(core, r->owner, (erx_file_tag_t){ entry, generation }, op, bytes, len, &replied,
+		    replied_copy);
 		irq = trigger_of(fx);
+		/* The core rings only a live image, whose doorbell its port destroys after the image's end. */
+		if (fx.ring != 0)
+			(void)erx_irq_trigger(route_of(fx.ring)->bell);
 	}
 	erts_mtx_unlock(&file_lock);
 	trigger(irq);
-	*ring = fx.ring;
 	return (fx.ok);
 }
 
@@ -325,4 +386,59 @@ erx_file_thread_next(erx_file_message_t *m, erx_file_route_t *route)
 	}
 	erts_mtx_unlock(&file_lock);
 	return (taken);
+}
+
+void
+erx_file_thread_watch(ErlDrvPort port)
+{
+	ErlDrvTermData pids[FILE_OWNERS];
+	ErlDrvMonitor monitor;
+	size_t n = 0;
+
+	erts_mtx_lock(&file_lock);
+	for (size_t i = 0; i < FILE_OWNERS; i++) {
+		if (receivers[i].owner == 0 || receivers[i].watched)
+			continue;
+		receivers[i].watched = true;
+		pids[n++] = receivers[i].pid;
+	}
+	erts_mtx_unlock(&file_lock);
+	/*
+	 * Outside file_lock: the monitor takes the process's lock, which a reply's sender holds
+	 * while it takes file_lock. A process already gone (> 0) ends here, as its report would.
+	 */
+	for (size_t i = 0; i < n; i++)
+		if (driver_monitor_process(port, pids[i], &monitor) > 0)
+			erx_file_thread_receiver_end(pids[i]);
+}
+
+void
+erx_file_thread_unwatch(void)
+{
+	erts_mtx_lock(&file_lock);
+	for (size_t i = 0; i < FILE_OWNERS; i++)
+		receivers[i].watched = false;
+	erts_mtx_unlock(&file_lock);
+}
+
+void
+erx_file_thread_receiver_end(ErlDrvTermData pid)
+{
+	erx_file_effects_t fx = { 0 };
+	uint64_t irq = ERX_CAP_NULL;
+	uint32_t nrung = 0;
+	receiver_t *r;
+
+	erts_mtx_lock(&file_lock);
+	r = receiver_of(pid);
+	if (r != NULL) {
+		fx = erx_file_owner_end(core, r->owner, rung, &nrung);
+		irq = trigger_of(fx);
+		/* The core rings only live images, whose doorbells their ports destroy after their ends. */
+		for (uint32_t i = 0; i < nrung; i++)
+			(void)erx_irq_trigger(route_of(rung[i])->bell);
+		*r = (receiver_t){ 0 };
+	}
+	erts_mtx_unlock(&file_lock);
+	trigger(irq);
 }

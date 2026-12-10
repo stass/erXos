@@ -1563,3 +1563,4 @@ carried_record_is_answered_test_() ->
      ?_assertEqual({error, einval}, erx_file_record:decode(caller, {1 bsl 32, 0}, erx_file_record:encode(caller, Getattr))),
      ?_assertEqual({error, einval}, erx_file_record:decode(caller, {0, 1 bsl 64}, erx_file_record:encode(caller, Getattr))),
      ?_assertEqual({error, einval}, erx_file_record:decode(caller, {0, 0, 0}, erx_file_record:encode(caller, Getattr)))].
+

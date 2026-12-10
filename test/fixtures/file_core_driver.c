@@ -191,7 +191,7 @@ world_new(world_t *wd)
 		memset(wd->area[i], 0, sizeof(area_t));
 		CHECK(erx_file_area_of(wd->area[i], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX, &a) == ERX_OK &&
 		    a.cells == wd->area[i]->cells && a.slots == wd->area[i]->slots, "the area not laid out as its session maps it");
-		CHECK(erx_file_image_start(wd->core, &a, &wd->label[i]), "image %d not started", i);
+		CHECK(erx_file_image_start(wd->core, &a, ERX_FILE_OWNER_SESSION, &wd->label[i]), "image %d not started", i);
 	}
 }
 
@@ -517,7 +517,7 @@ test_held(void)
 	old = wd.label[0];
 	CHECK(image_ended(wd.core, old), "image not ended");
 	a = (erx_file_area_t){ .cells = wd.area[0]->cells, .slots = wd.area[0]->slots, .nslots = 4 };
-	CHECK(erx_file_image_start(wd.core, &a, &fresh), "no image");
+	CHECK(erx_file_image_start(wd.core, &a, ERX_FILE_OWNER_SESSION, &fresh), "no image");
 	CHECK((fresh & 0xffff) == (old & 0xffff) && fresh != old, "the new image did not take the index");
 	snap(&wd, &s);
 	seen_step(wd.core, old, msg, len, &ans);
@@ -539,7 +539,7 @@ test_held(void)
 
 		CHECK(posix_memalign(&mem, 64, erx_file_core_size(&(erx_file_shape_t){ .images = 1 })) == 0, "no memory");
 		c = erx_file_core_init(mem, &(erx_file_shape_t){ .images = 1, .label_end = UINT64_C(4) << 16 });
-		for (int i = 0; i < 6 && erx_file_image_start(c, &a, &label); i++, started++)
+		for (int i = 0; i < 6 && erx_file_image_start(c, &a, ERX_FILE_OWNER_SESSION, &label); i++, started++)
 			CHECK(label >> 16 == (uint64_t)i + 1 && image_ended(c, label), "a generation repeated");
 		CHECK(started == 3, "an index gave %d generations below the end", started);
 		free(mem);
@@ -785,7 +785,7 @@ small_new(small_t *w)
 	w->area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	CHECK(w->core != NULL && w->area != MAP_FAILED, "no memory");
 	a = (erx_file_area_t){ .cells = w->area->cells, .slots = w->area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
-	CHECK(erx_file_image_start(w->core, &a, &w->label), "no image");
+	CHECK(erx_file_image_start(w->core, &a, ERX_FILE_OWNER_SESSION, &w->label), "no image");
 }
 
 static void
@@ -1107,6 +1107,162 @@ test_endcancels(void)
 	printf("ok endcancels\n");
 }
 
+/*
+ * An image that ends with a record held keeps its index until the record's
+ * reply comes, after the end (docs/design-file-requests.md, "Waiting", "A
+ * waiting record ends once"): a session's 256 images each end with a read
+ * held by its owner, and a 257th start is refused while every reply is still
+ * owed.  The late replies come, one for each ended image, are finished with
+ * nothing written, and each frees its image's index; then 256 more images
+ * each end with a read held and are answered after their end, and no start
+ * is ever refused.
+ */
+#define	DETACHED_IMAGES	256u
+
+/* Starts an image, sends it one read, ends it and takes what it queued: the read's tag. */
+static bool
+detached_one(small_t *w, const erx_file_area_t *a, erx_file_tag_t *tag)
+{
+	bool ended = false;
+
+	if (!erx_file_image_start(w->core, a, ERX_FILE_OWNER_SESSION, &w->label))
+		return (false);
+	CHECK(small_send(w, KIND_READ, 1, 0).port, "the read not queued");
+	CHECK(erx_file_image_end(w->core, w->label).ok, "the image not ended");
+	CHECK(erx_file_next(w->core, &taken) && taken.carry.op == ERX_FILE_OP_READ, "the read not handed on");
+	*tag = taken.carry.tag;
+	while (erx_file_next(w->core, &taken))
+		ended = taken.carry.end == ERX_FILE_END_CALLER;
+	CHECK(ended, "the image's end not taken");
+	return (true);
+}
+
+static void
+test_detached(void)
+{
+	const erx_file_shape_t sh = { .images = DETACHED_IMAGES, .label_end = LABEL_END };
+	erx_file_tag_t held[DETACHED_IMAGES], tag;
+	erx_file_area_t a;
+	small_t w;
+
+	w.core = erx_file_core_init(calloc(1, erx_file_core_size(&sh)), &sh);
+	w.area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(w.core != NULL && w.area != MAP_FAILED, "no memory");
+	a = (erx_file_area_t){ .cells = w.area->cells, .slots = w.area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
+	for (uint32_t i = 0; i < DETACHED_IMAGES; i++)
+		CHECK(detached_one(&w, &a, &held[i]), "start %u refused with fewer than %u images ended", i,
+		    DETACHED_IMAGES);
+	CHECK(!erx_file_image_start(w.core, &a, ERX_FILE_OWNER_SESSION, &w.label), "a start given an index whose record is still held");
+	for (uint32_t i = 0; i < DETACHED_IMAGES; i++) {
+		uint32_t index = w.core->flight[held[i].entry].image;
+
+		CHECK(w.core->image[index].caller.state == CALLER_ENDED, "image %u's index free before its reply", i);
+		CHECK(small_answer(&w, held[i], EINTR), "the late reply to image %u's read not taken", i);
+		CHECK(w.core->image[index].caller.state == CALLER_FREE, "image %u's index not freed by its late reply", i);
+		CHECK(!small_answer(&w, held[i], EINTR), "a second reply to image %u's read taken", i);
+	}
+	for (uint32_t i = 0; i < DETACHED_IMAGES; i++) {
+		CHECK(detached_one(&w, &a, &tag), "start %u refused after %u ends answered late", i, DETACHED_IMAGES + i);
+		CHECK(small_answer(&w, tag, EINTR), "the late reply to end %u not taken", DETACHED_IMAGES + i);
+	}
+	small_free(&w);
+	printf("ok detached\n");
+}
+
+/*
+ * A session's receiver is the owner of the records its port hands it
+ * (docs/design-file-requests.md, "Waiting", "A waiting record ends once"):
+ * at its end every record of it is answered once.  Image A's owner holds two
+ * reads handed on and a third still queued when it ends: each is answered EIO
+ * in its cell, A's bell is rung once, nothing is handed on after, a record
+ * that would run is answered EIO at once, a late reply is dropped, and A's
+ * index is free once its end is taken.  Image B ends first with a read held;
+ * its index stays taken until its owner ends, which frees it.
+ */
+static int32_t
+cell_status(const area_t *area, uint8_t slot)
+{
+	int32_t status;
+
+	memcpy(&status, area->cells[slot].head, sizeof(status));
+	return (status);
+}
+
+static void
+test_receiver(void)
+{
+	const erx_file_shape_t sh = { .images = 2, .owners = 2, .label_end = LABEL_END };
+	uint64_t ring[2];
+	uint32_t a_owner, b_owner, nring = 0, a_index, b_index;
+	erx_file_tag_t handed[2], b_tag;
+	erx_file_answer_t answer;
+	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX];
+	erx_file_area_t area;
+	small_t a, b;
+	int32_t status;
+	bool ended = false;
+
+	a.core = b.core = erx_file_core_init(calloc(1, erx_file_core_size(&sh)), &sh);
+	a.area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	b.area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(a.core != NULL && a.area != MAP_FAILED && b.area != MAP_FAILED, "no memory");
+	CHECK(erx_file_owner_start(a.core, 0, 0, &a_owner) && erx_file_owner_start(a.core, 0, 0, &b_owner), "no owner");
+	area = (erx_file_area_t){ .cells = a.area->cells, .slots = a.area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
+	CHECK(erx_file_image_start(a.core, &area, a_owner, &a.label), "image A not started");
+	area = (erx_file_area_t){ .cells = b.area->cells, .slots = b.area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
+	CHECK(erx_file_image_start(b.core, &area, b_owner, &b.label), "image B not started");
+	a_index = (uint32_t)(a.label & 0xffff);
+	b_index = (uint32_t)(b.label & 0xffff);
+
+	/* B ends with a read handed on and held. */
+	CHECK(small_send(&b, KIND_READ, 1, 0).port, "B's read not queued");
+	CHECK(erx_file_next(b.core, &taken) && taken.carry.owner == b_owner, "B's read not handed to its owner");
+	b_tag = taken.carry.tag;
+	CHECK(erx_file_image_end(b.core, b.label).ok, "B not ended");
+
+	/* A's three reads: two handed on, the third queued behind B's cancel and end. */
+	for (uint8_t s = 0; s < 3; s++)
+		(void)small_send(&a, KIND_READ, 1, s);
+	while (erx_file_next(a.core, &taken))
+		if (taken.carry.end == ERX_FILE_END_CALLER) {
+			ended = true;
+			break;
+		}
+	CHECK(ended, "B's end not taken");
+	CHECK(a.core->image[b_index].caller.state == CALLER_ENDED, "B's index free while its read is held");
+	for (int i = 0; i < 2; i++) {
+		CHECK(erx_file_next(a.core, &taken) && taken.carry.owner == a_owner && taken.carry.op == ERX_FILE_OP_READ,
+		    "A's read %d not handed to its owner", i);
+		handed[i] = taken.carry.tag;
+	}
+
+	CHECK(erx_file_owner_end(a.core, a_owner, ring, &nring).ok, "A's owner not ended");
+	CHECK(nring == 1 && ring[0] == a.label, "A's bell rung %u times", nring);
+	for (uint8_t s = 0; s < 3; s++) {
+		CHECK(atomic_load_explicit(&a.area->cells[s].sequence, memory_order_acquire) == 1 &&
+		    cell_status(a.area, s) == ERX_FILE_EIO, "A's read on slot %u not answered EIO", s);
+	}
+	CHECK(!erx_file_next(a.core, &taken), "a record of an ended owner handed on");
+	CHECK(!small_answer(&a, handed[0], 0) && !small_answer(&a, handed[1], 0), "a reply of an ended owner taken");
+	(void)erx_file_step(a.core, a.label, msg, message(msg, KIND_READ, 1, 3), &answer);
+	memcpy(&status, answer.head, sizeof(status));
+	CHECK(status == ERX_FILE_EIO, "a read to an ended owner answered %d", status);
+	CHECK(!erx_file_next(a.core, &taken), "a read to an ended owner queued");
+	CHECK(!erx_file_owner_end(a.core, a_owner, ring, &nring).ok, "an owner ended twice");
+
+	CHECK(erx_file_image_end(a.core, a.label).ok, "A not ended");
+	CHECK(erx_file_next(a.core, &taken) && taken.carry.end == ERX_FILE_END_CALLER, "A's end not taken");
+	CHECK(a.core->image[a_index].caller.state == CALLER_FREE, "A's index not freed at its end's take");
+	CHECK(!erx_file_image_start(a.core, &area, a_owner, &a.label), "an image started for an ended owner");
+
+	CHECK(erx_file_owner_end(a.core, b_owner, ring, &nring).ok && nring == 0, "B's owner not ended");
+	CHECK(a.core->image[b_index].caller.state == CALLER_FREE, "B's index not freed at its owner's end");
+	CHECK(!small_answer(&b, b_tag, 0), "a reply to B's read taken after its owner's end");
+	munmap(b.area, sizeof(area_t));
+	small_free(&a);
+	printf("ok receiver\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1125,6 +1281,8 @@ main(int argc, char **argv)
 		{ "cancels", test_cancels },
 		{ "ended", test_ended },
 		{ "endcancels", test_endcancels },
+		{ "detached", test_detached },
+		{ "receiver", test_receiver },
 	};
 
 	for (size_t i = 0; argc == 2 && i < sizeof(modes) / sizeof(modes[0]); i++) {
@@ -1133,6 +1291,6 @@ main(int argc, char **argv)
 			return (0);
 		}
 	}
-	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels\n");
+	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|receiver\n");
 	return (2);
 }
