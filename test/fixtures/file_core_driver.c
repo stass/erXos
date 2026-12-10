@@ -110,9 +110,9 @@ world_new(world_t *wd)
 {
 	void *mem;
 
-	wd->size = erx_file_core_size(IMAGES);
+	wd->size = erx_file_core_size(&(erx_file_shape_t){ .images = IMAGES, .label_end = LABEL_END });
 	CHECK(posix_memalign(&mem, 64, wd->size) == 0, "no memory");
-	wd->core = erx_file_core_init(mem, IMAGES, LABEL_END);
+	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .label_end = LABEL_END });
 	CHECK(wd->core != NULL, "init refused");
 	for (int i = 0; i < IMAGES; i++) {
 		erx_file_area_t a;
@@ -350,6 +350,16 @@ rnd(uint32_t n)
 	return ((uint32_t)(rng % n));
 }
 
+/* At most READ_COUNT bytes a read whose head a flipped bit may have changed asks for. */
+static uint32_t
+read_count(const erx_file_record_t *r)
+{
+	erx_file_read_head_t h;
+
+	memcpy(&h, r->head, sizeof(h));
+	return (h.count < READ_COUNT ? h.count : READ_COUNT);
+}
+
 /*
  * "A step that does not answer changes nothing else": a step that answers
  * wait changes only its slot and the record's entry; every other answer
@@ -400,8 +410,8 @@ test_quiet(void)
 		unsnap(&s);
 		/* Owners answer now and then, so slots move on. */
 		if (rnd(3) == 0 && sl != NULL && sl->state == SLOT_WAITING)
-			CHECK(answer_read(&wd, ERX_FILE_OWNER_SESSION, tags[image][slot], ERX_FILE_OP_READ, rnd(READ_COUNT),
-			    0x11, &ring) || wd.core->flight[sl->entry].record.op->number != ERX_FILE_OP_READ,
+			CHECK(answer_read(&wd, ERX_FILE_OWNER_SESSION, tags[image][slot], ERX_FILE_OP_READ,
+			    rnd(read_count(&wd.core->flight[sl->entry].record) + 1), 0x11, &ring) || wd.core->flight[sl->entry].record.op->number != ERX_FILE_OP_READ,
 			    "a read's reply not taken");
 		if (rnd(3) == 0 && sl != NULL && sl->state == SLOT_WAITING &&
 		    wd.core->flight[sl->entry].record.op->number == ERX_FILE_OP_CLOSE) {
@@ -455,8 +465,8 @@ test_held(void)
 		uint64_t label;
 		int started = 0;
 
-		CHECK(posix_memalign(&mem, 64, erx_file_core_size(1)) == 0, "no memory");
-		c = erx_file_core_init(mem, 1, UINT64_C(4) << 16);
+		CHECK(posix_memalign(&mem, 64, erx_file_core_size(&(erx_file_shape_t){ .images = 1 })) == 0, "no memory");
+		c = erx_file_core_init(mem, &(erx_file_shape_t){ .images = 1, .label_end = UINT64_C(4) << 16 });
 		for (int i = 0; i < 6 && erx_file_image_start(c, &a, &label); i++, started++)
 			CHECK(label >> 16 == (uint64_t)i + 1 && erx_file_image_end(c, label), "a generation repeated");
 		CHECK(started == 3, "an index gave %d generations below the end", started);

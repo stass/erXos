@@ -1,0 +1,270 @@
+/*
+ * Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * Fuzz target "an owner's tables" (docs/design-file-requests.md, "Untrusted
+ * input"): the serving core's grant and open rows under sequences of records
+ * from three client domains, domain 1 holding two grants on the tree with
+ * different roots and rights, with grants made, taken back and made again,
+ * numbers sent by the wrong domain, replies and refusals in any order, and
+ * lanes ending between them.  Each input byte pair is an event.  A flat model
+ * of every word checks what the core hands an owner: a record's grant word is
+ * a live grant of the sending domain, every open word one made through that
+ * grant, a record that writes comes only through a read-write grant, and no
+ * word comes back twice or while its row lives.
+ */
+
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <erx/file_core.h>
+#include <erx/file_lane.h>
+
+#include "file_serve_msgs.h"
+
+int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
+
+#define	POS		ERX_FILE_LANE_POSITIONS
+#define	SLOT		ERX_PROG_DATA_SLOT_BYTES
+#define	DOMAINS		3
+#define	WORDS		1024
+#define	PENDING		4096
+
+#define	REQUIRE(cond) do { if (!(cond)) abort(); } while (0)
+
+/* What a word stands for: a grant of a domain with rights, or an open made through a grant word. */
+typedef struct model {
+	uint8_t		state;		/* 0 unused, 1 held by a row, 2 back */
+	bool		open;
+	uint8_t		rights;
+	uint64_t	domain;
+	uint64_t	grant;		/* an open's grant word */
+	uint64_t	number;		/* a grant's number, an open's number once made */
+} model_t;
+
+typedef struct lane_mem {
+	_Alignas(4096) erx_file_cell_t	cells[2][POS];
+	_Alignas(4096) uint8_t		slots[2][POS * SLOT];
+	_Alignas(16) uint8_t		cmem[4096], smem[4096];
+	erx_file_lane_client_t		*client;
+	uint64_t			label, domain;
+	erx_file_record_t		rec[POS], srec[POS];
+	uint8_t				sbytes[POS][SLOT];
+} lane_mem_t;
+
+static lane_mem_t lanes[DOMAINS];
+static model_t model[WORDS];
+static uint64_t nwords;
+static erx_file_carry_t pending[PENDING];
+static uint32_t npending;
+static uint8_t copy[ERX_FILE_COPY_MAX], rcopy[ERX_FILE_COPY_MAX];
+static erx_file_core_t *core;
+static uint32_t owner;
+
+static uint64_t
+word_new(model_t m)
+{
+	REQUIRE(nwords + 1 < WORDS);
+	m.state = 1;
+	model[++nwords] = m;
+	return (nwords);
+}
+
+static void
+word_back(uint64_t w)
+{
+	REQUIRE(w > 0 && w <= nwords && model[w].state == 1);
+	model[w].state = 2;
+}
+
+static void
+lane_new(uint32_t i, uint64_t domain)
+{
+	lane_mem_t *l = &lanes[i];
+	erx_file_area_t c = { .cells = l->cells[0], .slots = l->slots[0], .nslots = POS };
+	erx_file_area_t s = { .cells = l->cells[1], .slots = l->slots[1], .nslots = POS };
+
+	memset(l->cells, 0, sizeof(l->cells));
+	l->domain = domain;
+	l->client = erx_file_lane_client_init(l->cmem, &c, &s);
+	REQUIRE(l->client != NULL && erx_file_lane_up(core, erx_file_lane_server_init(l->smem, &s, &c), domain, &l->label));
+}
+
+/* What the core hands an owner holds to the model. */
+static void
+carried(const lane_mem_t *l, const erx_file_carry_t *c)
+{
+	const model_t *g = &model[c->word[0]];
+
+	REQUIRE(c->owner == owner && c->nwords >= 1 && c->word[0] <= nwords && !g->open && g->state == 1);
+	if (c->end == ERX_FILE_END_NONE) {
+		REQUIRE(l != NULL && g->domain == l->domain);
+		REQUIRE(!erx_file_record_writes(c->record) || g->rights == ERX_FILE_RW);
+	}
+	for (uint32_t k = 1; k < c->nwords; k++)
+		REQUIRE(c->word[k] <= nwords && model[c->word[k]].open && model[c->word[k]].grant == c->word[0] &&
+		    model[c->word[k]].state == 1);
+	if (c->op == ERX_FILE_OP_CLOSE && c->end != ERX_FILE_END_GRANT)
+		word_back(c->word[1]);
+	else if (c->end == ERX_FILE_END_GRANT)
+		word_back(c->word[0]);
+	REQUIRE(npending < PENDING);
+	pending[npending++] = *c;
+}
+
+/* A number the fuzzer picks: one some word stands for, whatever its domain or state, or a raw one. */
+static uint64_t
+pick(uint8_t b)
+{
+	return (b < 0xf0 && nwords > 0 ? model[1 + b % nwords].number : b);
+}
+
+static void
+send(uint32_t i, uint8_t kind, uint8_t a, uint8_t b)
+{
+	static _Alignas(8) uint8_t slot[SLOT];
+	lane_mem_t *l = &lanes[i];
+	erx_file_carry_t c;
+	msg_t m;
+	uint16_t op;
+	uint32_t e = 0;
+
+	switch (kind % 7) {
+	case 0: m = getattr_msg(GRANT(pick(a), "f")); break;
+	case 1: m = open_msg(GRANT(pick(a), b & 1 ? "f" : NULL), (uint8_t)(1 + b % 4), b & 8 ? ERX_FILE_OPEN_CREATE : 0); break;
+	case 2: m = on_open(b & 1 ? ERX_FILE_OP_CLOSE : ERX_FILE_OP_READ, pick(a)); break;
+	case 3: m = on_open(ERX_FILE_OP_REMOVE, pick(a)); break;
+	case 4: m = rename_msg(GRANT(pick(a), NULL), "x", b & 1 ? GRANT(pick(b), NULL) : AT(pick(b), NULL), "y"); break;
+	case 5: m = rename_open_msg(pick(a), AT(pick(b), NULL), "y"); break;
+	default: m = mkdir_msg(AT(pick(a), NULL), "d", b & 1); break;
+	}
+	memcpy(&op, m.head, 2);
+	while (e < POS && !erx_file_lane_free(l->client, e))
+		e++;
+	if (e == POS)
+		return;
+	memset(slot, 0, sizeof(m.tail));
+	memcpy(slot, m.tail, m.len);
+	REQUIRE(erx_file_record_decode(ERX_FILE_OWNER, m.head, erx_file_ops[op].size, slot, m.len, rcopy, &l->rec[e]));
+	REQUIRE(erx_file_lane_send(l->client, e, &l->rec[e], slot));
+	if (erx_file_lane_step(core, l->label, e, l->sbytes[e], copy, &l->srec[e], &c) == ERX_FILE_LANE_THEN_CARRY)
+		carried(l, &c);
+}
+
+/* The owner answers pending carry i: ok, making an open with a new word where it makes one, or an errno. */
+static void
+answer(uint32_t i, bool ok)
+{
+	static _Alignas(8) uint8_t h[64], slot[64];
+	erx_file_carry_t c = pending[i];
+	erx_file_reply_t out;
+	erx_file_served_t done;
+	uint64_t w = 0;
+	size_t len = 8;
+	int32_t status = ok ? 0 : ENOENT;
+
+	pending[i] = pending[--npending];
+	memset(h, 0, sizeof(h));
+	memset(slot, 0, sizeof(slot));
+	memcpy(h, &status, 4);
+	if (ok && c.end == ERX_FILE_END_NONE && (c.op == ERX_FILE_OP_OPEN || c.op == ERX_FILE_OP_MKDIR ||
+	    c.op == ERX_FILE_OP_RENAME_OPEN)) {
+		w = word_new((model_t){ .open = true, .grant = c.word[0] });
+		if (c.op == ERX_FILE_OP_OPEN) {
+			uint32_t bytes = 13;
+
+			memcpy(h + offsetof(erx_file_open_reply_t, qids), &bytes, 4);
+			len = sizeof(erx_file_open_reply_t);
+		} else if (c.op == ERX_FILE_OP_MKDIR) {
+			len = sizeof(erx_file_mkdir_reply_t);
+		}
+	}
+	if (!erx_file_serve_reply(core, owner, c.tag, c.op, h, len, slot, 13, w != 0 ? &w : NULL, &out, copy, &done)) {
+		/* An answer the record refuses leaves it waiting: the owner answers it an errno instead. */
+		if (w != 0)
+			model[w].state = 2;
+		w = 0;
+		status = ENOENT;
+		memset(h, 0, sizeof(h));
+		memcpy(h, &status, 4);
+		REQUIRE(erx_file_serve_reply(core, owner, c.tag, c.op, h, 8, slot, 0, NULL, &out, copy, &done));
+	}
+	if (done.back)
+		word_back(done.word);
+	if (w != 0 && out.status == 0 && c.op == ERX_FILE_OP_OPEN)
+		memcpy(&model[w].number, (const uint8_t *)out.head + offsetof(erx_file_open_reply_t, open), 8);
+}
+
+static void
+drain(void)
+{
+	erx_file_carry_t c;
+
+	while (erx_file_next(core, &c))
+		carried(NULL, &c);
+}
+
+int
+LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+	erx_file_shape_t sh = { .lanes = DOMAINS * 2, .owners = 2, .grants = 8, .opens = 64, .label_end = UINT64_C(1) << 40 };
+	uint64_t next_domain = 1;
+	void *mem;
+
+	if (posix_memalign(&mem, 64, erx_file_core_size(&sh)) != 0)
+		abort();
+	core = erx_file_core_init(mem, &sh);
+	REQUIRE(core != NULL && erx_file_owner_start(core, &owner));
+	nwords = npending = 0;
+	memset(model, 0, sizeof(model));
+	for (uint32_t i = 0; i < DOMAINS; i++)
+		lane_new(i, next_domain++);
+	for (; size >= 4; data += 4, size -= 4) {
+		uint32_t i = data[1] % DOMAINS;
+
+		switch (data[0] % 6) {
+		case 0: {
+			model_t g = { .rights = (uint8_t)(1 + data[2] % 3), .domain = lanes[i].domain };
+			uint64_t w = word_new(g);
+
+			if (!erx_file_grant(core, owner, g.domain, g.rights, data[3], w, &model[w].number))
+				model[w].state = 2;
+			break;
+		}
+		case 1:
+			(void)erx_file_revoke(core, owner, pick(data[2]));
+			break;
+		case 2:
+			send(i, data[1] / DOMAINS, data[2], data[3]);
+			break;
+		case 3:
+			if (npending > 0)
+				answer(data[2] % npending, data[3] & 1);
+			break;
+		case 4:
+			REQUIRE(erx_file_lane_down(core, lanes[i].label));
+			lane_new(i, next_domain++);
+			break;
+		default:
+			break;
+		}
+		drain();
+	}
+	/* Everything ends: every lane, then every answer; every word comes back once. */
+	for (uint32_t i = 0; i < DOMAINS; i++)
+		REQUIRE(erx_file_lane_down(core, lanes[i].label));
+	drain();
+	while (npending > 0) {
+		answer(npending - 1, false);
+		drain();
+	}
+	for (uint64_t w = 1; w <= nwords; w++)
+		REQUIRE(model[w].state == 2);
+	free(mem);
+	return (0);
+}

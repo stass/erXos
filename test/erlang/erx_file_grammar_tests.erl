@@ -191,7 +191,7 @@ place_test() ->
     ?assert(ok({getattr, ?WORK, {grant, 1, Names, follow}})),
     ?assert(ok({getattr, ?WORK, {open, 16#ffffffff, Names, nofollow}})),
     ?assertNot(ok({getattr, ?WORK, {grant, 1, [<<"a">> | Names], follow}})),
-    ?assertNot(ok({getattr, ?WORK, {open, 16#100000000, [], follow}})),
+    ?assertNot(ok({getattr, ?WORK, {open, 1 bsl 64, [], follow}})),
     ?assertNot(ok({getattr, ?WORK, {grant, -1, [], follow}})),
     ?assertNot(ok({getattr, ?WORK, {grant, 1, [<<"a">> | <<"b">>], follow}})),
     ?assertNot(ok({getattr, ?WORK, {root, 1, []}})),
@@ -343,7 +343,7 @@ qids_test() ->
     Held = {mkdir, ?WORK, ?PLACE, <<"d">>, 8#755, true},
     ?assertEqual({ok, {ok, 3, ?QID}}, ?G:decode_reply(owner, Held, {ok, 3, ?QID})),
     ?assertEqual({error, eio}, ?G:decode_reply(owner, Held, {ok, ?QID})),
-    ?assertEqual({error, eio}, ?G:decode_reply(owner, Held, {ok, 1 bsl 32, ?QID})),
+    ?assertEqual({error, eio}, ?G:decode_reply(owner, Held, {ok, 1 bsl 64, ?QID})),
     ?assertEqual({error, eio}, ?G:decode_reply(owner, {mkdir, ?WORK, ?PLACE, <<"d">>, 8#755, false}, {ok, 3, ?QID})).
 
 %% held answers only a read or a write on a work entry: one on a wait entry is the

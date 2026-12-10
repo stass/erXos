@@ -615,3 +615,102 @@ erx_file_reply_tail_decode(const erx_file_record_t *r, erx_file_reply_t *out, co
 	    (out->status != 0 || answers(r, out)) &&
 	    (out->status != ERX_FILE_STATUS_WALKED || stopped(r, out)));
 }
+
+/*
+ * Whether r changes anything, by its operation's "changes" lines of
+ * abi/protocols/file.txt, the lines erx_file_grammar:writes/1 is generated
+ * from.  r is a decoded record, so every field a line tests is in its head.
+ */
+bool
+erx_file_record_writes(const erx_file_record_t *r)
+{
+	for (uint16_t i = 0; i < r->op->nchanges; i++) {
+		const erx_file_change_t *c = &erx_file_changes[r->op->changes + i];
+		uint64_t v = load((const uint8_t *)r->head + c->offset, c->width);
+
+		if (c->test == ERX_FILE_CHANGE_ALWAYS || (c->test == ERX_FILE_CHANGE_ANY && (v & c->mask) != 0) ||
+		    (c->test == ERX_FILE_CHANGE_IS && v < 64 && (c->mask >> v & 1) != 0))
+			return (true);
+	}
+	return (false);
+}
+
+/*
+ * The places of r, an owner's record, into p in the record's order: an open
+ * field names an open, and a place field the start of its walk, a grant or
+ * an open, with its names.  Answers how many.
+ */
+uint32_t
+erx_file_record_places(const erx_file_record_t *r, erx_file_place_t p[ERX_FILE_PLACES_MAX])
+{
+	const uint8_t *head = (const uint8_t *)r->head;
+	uint32_t n = 0, place = 0;
+
+	for (uint16_t i = 0; i < r->op->nfields; i++) {
+		const erx_file_node_t *f = NODE(r->op->fields + i), *c;
+
+		if (f->rules & ERX_FILE_RULE_OPEN) {
+			p[n++] = (erx_file_place_t){ .kind = ERX_FILE_PLACE_OPEN, .number = load(head + f->offset, f->width) };
+		} else if (f->rules & ERX_FILE_RULE_PLACE) {
+			const erx_file_node_t *start;
+
+			c = place_case(r, place++);
+			start = NODE(c->first);
+			p[n++] = (erx_file_place_t){ .kind = c->number, .number = load(head + start->offset, start->width),
+			    .names = names_of(r, c) };
+		}
+	}
+	return (n);
+}
+
+/* Writes open, the number the core gave, into out's open field, a reply to r that answers one. */
+void
+erx_file_reply_set_open(const erx_file_record_t *r, erx_file_reply_t *out, uint64_t open)
+{
+	for (uint16_t i = 0; i < r->op->nreply; i++) {
+		const erx_file_node_t *m = NODE(r->op->reply + i);
+
+		if (!(m->rules & ERX_FILE_RULE_OPEN) || !answered(r, m))
+			continue;
+		for (uint8_t b = 0; b < m->width; b++)
+			((uint8_t *)out->head)[m->offset + b] = (uint8_t)(open >> (8 * b));
+	}
+}
+
+/* The qid of a packed tuple of three integers at b: type, version and path. */
+static erx_file_qid_t
+qid_at(const erx_file_node_t *tuple, const uint8_t *b)
+{
+	const erx_file_node_t *type = NODE(tuple->first), *version = type + 1, *path = type + 2;
+
+	return ((erx_file_qid_t){ .type = (uint8_t)load(b, type->width), .version = (uint32_t)load(b + type->width,
+	    version->width), .path = load(b + type->width + version->width, path->width) });
+}
+
+/*
+ * The qid of what an ok reply to r made: the last of its qids, or its one
+ * qid.  False when it answers none, as a reply of no qids does.
+ */
+bool
+erx_file_reply_qid(const erx_file_record_t *r, const erx_file_reply_t *out, erx_file_qid_t *q)
+{
+	for (uint16_t i = 0; i < r->op->nreply; i++) {
+		const erx_file_node_t *m = NODE(r->op->reply + i);
+		const erx_file_span_t *s;
+
+		if (m->rules & ERX_FILE_RULE_QID) {
+			const uint8_t *head = (const uint8_t *)out->head;
+			const erx_file_node_t *type = NODE(m->first);
+
+			*q = (erx_file_qid_t){ .type = (uint8_t)load(head + type->offset, type->width),
+			    .version = (uint32_t)load(head + type[1].offset, type[1].width),
+			    .path = load(head + type[2].offset, type[2].width) };
+			return (true);
+		}
+		if (!(m->rules & ERX_FILE_RULE_QIDS) || (s = span_of(&out->tail, m)) == NULL || s->count == 0)
+			continue;
+		*q = qid_at(NODE(m->first), out->tail.copy + s->copy + (size_t)(s->count - 1) * (s->len / s->count));
+		return (true);
+	}
+	return (false);
+}

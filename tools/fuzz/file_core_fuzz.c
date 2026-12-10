@@ -40,13 +40,14 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	erx_file_area_t area = { .cells = cells[0], .slots = slots[0], .nslots = 4 };
 	erx_file_area_t area1 = { .cells = cells[1], .slots = slots[1], .nslots = ERX_PROG_DATA_SLOTS_MAX };
 	erx_file_tag_t tag = { .entry = 0, .generation = 0 };
+	const erx_file_shape_t shape = { .images = IMAGES, .label_end = UINT64_C(1) << 20 };
 	uint64_t label, other, ring;
 	erx_file_core_t *core;
 	void *mem;
 
-	if (posix_memalign(&mem, 64, erx_file_core_size(IMAGES)) != 0)
+	if (posix_memalign(&mem, 64, erx_file_core_size(&shape)) != 0)
 		abort();
-	core = erx_file_core_init(mem, IMAGES, UINT64_C(1) << 20);
+	core = erx_file_core_init(mem, &shape);
 	if (core == NULL || !erx_file_image_start(core, &area, &label) || !erx_file_image_start(core, &area1, &other))
 		abort();
 	while (size >= 3) {

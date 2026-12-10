@@ -19,7 +19,10 @@ module Erx
       KINDS = %w[INT BOOL ATOMS FLAGS UNION CASE TUPLE MAP TEXT LIST NAMED PINT PTEXT PTUPLE].freeze
       RULES = { 'signed' => 0x01, 'bounded' => 0x02, 'mask' => 0x04, 'utf8' => 0x08, 'nul' => 0x10,
                 'slash' => 0x20, 'empty' => 0x40, 'dot' => 0x80, 'dotdot' => 0x100, 'place' => 0x200,
-                'qids' => 0x400, 'copied' => 0x800 }.freeze
+                'qids' => 0x400, 'copied' => 0x800, 'open' => 0x1000, 'qid' => 0x2000 }.freeze
+      # What a change line's condition tests in the head: always true, any bit of
+      # mask in the field's value, or the bit of the field's value in mask.
+      CHANGE_TESTS = %w[ALWAYS ANY IS].freeze
       MEASURES = %w[value bytes length packed].freeze
       MARKS = { nil => 'ERX_FILE_BOTH', 'caller' => 'ERX_FILE_CALLER', 'owner' => 'ERX_FILE_OWNER' }.freeze
       TYPES = { 1 => 'uint8_t', 2 => 'uint16_t', 4 => 'uint32_t', 8 => 'uint64_t' }.freeze
@@ -43,6 +46,7 @@ module Erx
         @kinds = protocol.fetch(:kinds)
         @nodes = []
         @checks = []
+        @changes = []
         @ops = @layout.fetch(:operations).map { |op| flatten(op) }
         @walked_qids = append([row(walked_qids_node)])
         check_bounds!
@@ -89,8 +93,35 @@ module Erx
             reply_measure: measure(item.fetch(:reply)),
             request: fields.first + names.index(item.dig(:request, :field)), request_measure: measure(item.fetch(:request)) }
         end
+        changes = record.fetch(:changes).map { |item| change_row(op, item[:when]) }
         { op: op, fields: fields, reply: reply, holds: record.fetch(:holds), cancels: record.fetch(:cancels),
-          checks: [@checks.size.tap { @checks.concat(checks) }, checks.size] }
+          checks: [@checks.size.tap { @checks.concat(checks) }, checks.size],
+          changes: [@changes.size.tap { @changes.concat(changes) }, changes.size] }
+      end
+
+      # The member kind an open's number has, in a place's open case and as a field.
+      OPEN_KIND = 'open'
+      # The kind of a reply's one qid, a tuple in the head.
+      QID_KIND = 'qid'
+
+      # A "changes" line's condition as the head holds it: the same lines
+      # erx_file_grammar:changes/1 is generated from, so the C mark and writes/1
+      # have one source.
+      def change_row(op, rule)
+        return { test: 'ALWAYS', offset: 0, width: 0, mask: 0 } unless rule
+
+        node = op.fields.find { |m| m.name == rule.fetch(:field) }.node
+        case [rule.fetch(:test), node]
+        in ['true', L::Bool] then { test: 'ANY', offset: node.offset, width: 1, mask: 0xff }
+        in ['is', L::Atoms]
+          numbers = node.cases.select { |_, atom, _| rule.fetch(:atoms).include?(atom) }.map(&:first)
+          { test: 'IS', offset: node.offset, width: 1, mask: numbers.sum { |n| 1 << n } }
+        in ['member', L::Flags]
+          { test: 'ANY', offset: node.offset, width: node.width, mask: node.bits.to_h.fetch(rule.fetch(:atoms).first) }
+        in ['key', L::Map]
+          bit = node.fields.find { |key, _, _| key == rule.fetch(:atoms).first }[1]
+          { test: 'ANY', offset: node.mask_offset, width: 4, mask: 1 << bit }
+        end
       end
 
       # A check's measure as the C reads it. A packed list's measure is its
@@ -122,6 +153,8 @@ module Erx
             item.when = request_names && member.when_field ? request_names.index(member.when_field) + 1 : 0
             item.rules |= RULES['place'] if member.kind == 'place'
             item.rules |= RULES['qids'] if member.kind == Records::QIDS_KIND
+            item.rules |= RULES['open'] if member.kind == OPEN_KIND
+            item.rules |= RULES['qid'] if member.kind == QID_KIND
           end
         end
         [append(rows), rows.size]
@@ -299,8 +332,19 @@ module Erx
          "#define\t#{upper}_PLACE_NAMES\t#{place_child(:list)}",
          "#define\t#{upper}_PLACE_LINK\t#{place_child(:link)}",
          "#define\t#{upper}_LINK_FOLLOW\t#{link_follow}",
+         "/* A place's owner cases, an open's access modes and a lock's types, by number. */",
+         *owner_cases('place').map { |number, atom| "#define\t#{upper}_PLACE_#{atom.upcase}\t#{number}" },
+         "/* The most places, place fields and open fields, an operation has. */",
+         "#define\t#{upper}_PLACES_MAX\t#{places_max}",
+         *%w[access lock_type].flat_map { |kind| owner_cases(kind).map { |number, atom| "#define\t#{upper}_#{kind.upcase}_#{atom.upcase}\t#{number}" } },
          "#define\t#{upper}_ERRNOS\t#{@protocol.fetch(:errnos).size}",
          '', 'enum {', *operations.map { |op| "\t#{upper}_OP_#{op.name.upcase} = #{op.number}," }, '};', ''].join("\n")
+      end
+
+      def places_max = operations.map { |op| op.fields.count { |m| m.kind == 'place' || m.kind == OPEN_KIND } }.max
+
+      def owner_cases(kind)
+        @kinds.dig(kind, :cases).reject { |item| item[:mark] == 'caller' }.map { |item| [item.fetch(:number), item.fetch(:atoms).first] }
       end
 
       def link_follow
@@ -362,7 +406,22 @@ module Erx
           \tuint16_t\tnreply;
           \tuint16_t\tchecks;
           \tuint16_t\tnchecks;
+          \tuint16_t\tchanges;
+          \tuint16_t\tnchanges;
           } #{prefix}_op_t;
+
+          enum { #{CHANGE_TESTS.map { |t| "#{upper}_CHANGE_#{t}" }.join(', ')} };
+
+          /*
+           * A "changes" line of abi/protocols/file.txt: the record changes something
+           * when its test holds of the width bytes of the head at offset.
+           */
+          typedef struct #{prefix}_change {
+          \tuint16_t\toffset;
+          \tuint8_t\t\twidth;
+          \tuint8_t\t\ttest;
+          \tuint64_t\tmask;
+          } #{prefix}_change_t;
 
           /* How a check line measures a field: its value, a text's bytes, a list's elements or bytes. */
           enum { #{MEASURES.map { |m| "#{upper}_MEASURE_#{m.upcase}" }.join(', ')} };
@@ -397,6 +456,7 @@ module Erx
           extern const #{prefix}_node_t #{prefix}_nodes[];
           extern const #{prefix}_op_t #{prefix}_ops[#{upper}_OP_MAX + 1];
           extern const #{prefix}_check_t #{prefix}_checks[];
+          extern const #{prefix}_change_t #{prefix}_changes[];
           extern const #{prefix}_walked_stop_t #{prefix}_walked_stops[#{upper}_WALKED_STOPS];
           extern const #{prefix}_errno_t #{prefix}_errnos[#{upper}_ERRNOS];
         C
@@ -488,6 +548,27 @@ module Erx
 
           bool\t#{prefix}_record_decode(#{prefix}_form_t, const void *, size_t, const void *, size_t, uint8_t *,
           \t    #{prefix}_record_t *);
+          /*
+           * A place of an owner's record, its place and open fields in the record's
+           * order: kind #{upper}_PLACE_GRANT or #{upper}_PLACE_OPEN, the grant's or
+           * the open's number, and for a place field its names, 0 for an open field.
+           */
+          typedef struct #{prefix}_place {
+          \tuint8_t\t\tkind;
+          \tuint32_t\tnames;
+          \tuint64_t\tnumber;
+          } #{prefix}_place_t;
+
+          typedef struct #{prefix}_qid {
+          \tuint8_t\t\ttype;
+          \tuint32_t\tversion;
+          \tuint64_t\tpath;
+          } #{prefix}_qid_t;
+
+          bool\t#{prefix}_record_writes(const #{prefix}_record_t *);
+          uint32_t	#{prefix}_record_places(const #{prefix}_record_t *, #{prefix}_place_t[#{upper}_PLACES_MAX]);
+          void\t#{prefix}_reply_set_open(const #{prefix}_record_t *, #{prefix}_reply_t *, uint64_t);
+          bool\t#{prefix}_reply_qid(const #{prefix}_record_t *, const #{prefix}_reply_t *, #{prefix}_qid_t *);
           bool\t#{prefix}_tail_write(const #{prefix}_tail_t *, const void *, void *, size_t);
           bool\t#{prefix}_record_write(const #{prefix}_record_t *, const void *, void *, void *, size_t);
           size_t\t#{prefix}_reply_head_size(const #{prefix}_record_t *, int32_t);
@@ -515,7 +596,11 @@ module Erx
             ".last_follows = #{stop.last_follows} },"
         end
         errnos = @protocol.fetch(:errnos).sort_by(&:last).map { |name, number| "\t{ .number = #{number}, .name = \"#{name}\" }," }
+        changes = @changes.map do |c|
+          "\t{ .offset = #{c[:offset]}, .width = #{c[:width]}, .test = #{upper}_CHANGE_#{c[:test]}, .mask = 0x#{c[:mask].to_s(16)}u },"
+        end
         ["const #{prefix}_check_t #{prefix}_checks[] = {", *checks, '};', '',
+         "const #{prefix}_change_t #{prefix}_changes[] = {", *changes, '};', '',
          "const #{prefix}_walked_stop_t #{prefix}_walked_stops[#{upper}_WALKED_STOPS] = {", *stops, '};', '',
          "const #{prefix}_errno_t #{prefix}_errnos[#{upper}_ERRNOS] = {", *errnos, '};'].join("\n")
       end
@@ -526,7 +611,8 @@ module Erx
           "\t[#{op.number}] = { .name = \"#{op.name}\", .number = #{op.number}, .mark = #{MARKS.fetch(op.mark)}, " \
             ".size = #{op.size}, .reply_size = #{op.reply_size}, .fields = #{item[:fields].first}, .nfields = #{item[:fields].last}, " \
             ".reply = #{item[:reply].first}, .nreply = #{item[:reply].last}, .holds = #{item[:holds]}, .cancels = #{item[:cancels]}, " \
-            ".checks = #{item[:checks].first}, .nchecks = #{item[:checks].last} },"
+            ".checks = #{item[:checks].first}, .nchecks = #{item[:checks].last}, " \
+            ".changes = #{item[:changes].first}, .nchanges = #{item[:changes].last} },"
         end
         ["const #{prefix}_op_t #{prefix}_ops[#{upper}_OP_MAX + 1] = {", *rows, '};'].join("\n")
       end

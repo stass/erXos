@@ -99,7 +99,7 @@
 #   another.
 #
 # Readings where docs/design-file-requests.md states no bound:
-# * An open is a u32 and a grant's number a u64; whoever numbers grants
+# * A grant's number is a u64; whoever numbers grants
 #   keeps them below 2^64 (unverified for erlang:unique_integer/1).
 # * A read's, a readdir's and an extended attribute's count, and a write's
 #   and a value's bytes, are at most one data slot, prog_data_slot_bytes.
@@ -167,7 +167,7 @@ protocol erx_file
   status wait -1
   status held -2
   status walked -3
-  integer open u32
+  integer open u64
   integer grant u64
   integer count u32 max @prog_data_slot_bytes
   integer offset u64 max @off_max

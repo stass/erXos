@@ -26,9 +26,21 @@
  * owner that record went to and for that operation, and only as
  * erx_file_reply_decode holds it to that record.
  *
- * Every record a program sends goes to its session's Erlang, the owner
- * ERX_FILE_OWNER_SESSION; the core answers none from a tree of its own.
- */
+* Every record a program sends goes to its session's Erlang, the owner
+* ERX_FILE_OWNER_SESSION; the core answers none from a tree of its own.
+*
+* At a server the core also serves its runtime's owners
+* (docs/design-file-requests.md, "The serving core"): each client domain's
+* record lane is a caller, as an image is; the owners write grant rows into
+* the core and take them back; the core numbers each client domain's opens
+* and makes the checks of "What the core compares" before a record reaches
+* an owner.  Each grant and open row keeps an owner word the core never
+* reads, handed to the owner with each record that reaches the row and
+* handed back once, at the row's end: by an end record, a close the core
+* queues of its own, or in erx_file_serve_reply's answer.  After every call
+* its caller hands on the end records erx_file_next gives, in order, before
+* anything a later call returns.
+*/
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -38,6 +50,8 @@
 #include <erx/file_record.h>
 
 typedef struct erx_file_core erx_file_core_t;
+/* A lane's serving end (include/erx/file_lane.h). */
+typedef struct erx_file_lane_server erx_file_lane_server_t;
 
 /* The owner every record goes to: the session's own Erlang. */
 #define ERX_FILE_OWNER_SESSION	0u
@@ -79,19 +93,84 @@ typedef struct erx_file_answer {
 	erx_file_tag_t	tag;
 } erx_file_answer_t;
 
-/* The bytes of a core of images images, which erx_file_core_init lays out. */
-size_t	erx_file_core_size(uint32_t images);
+/*
+ * A core's tables: images programs' images, whose labels are below
+ * label_end; lanes client domains' record lanes, labelled the same way;
+ * owners owner rows; grants grant rows of every owner; and opens rows of
+ * each lane's open table.  A session's core has no lanes, owners or grants,
+ * and a server's with no programs no images.
+ */
+typedef struct erx_file_shape {
+	uint32_t	images;
+	uint32_t	lanes;
+	uint32_t	owners;
+	uint32_t	grants;
+	uint32_t	opens;
+	uint64_t	label_end;
+} erx_file_shape_t;
+
+/* A grant's rights (F5): read-only, read-write, or read and run. */
+typedef enum erx_file_rights {
+	ERX_FILE_RO = 1,
+	ERX_FILE_RW,
+	ERX_FILE_RX
+} erx_file_rights_t;
+
+/* The most opens a grant has at once ([Trees], design-files.md "Bounds"). */
+#define ERX_FILE_GRANT_OPENS	4096u
+
+/* What an end record ends. */
+typedef enum erx_file_end {
+	ERX_FILE_END_NONE,	/* a client's record, not an end record */
+	ERX_FILE_END_OPEN,	/* an owner open: a close of its own, or the client's close */
+	ERX_FILE_END_GRANT	/* a grant, once its last open has ended */
+} erx_file_end_t;
 
 /*
- * Lays a core of images images out in mem, erx_file_core_size(images)
- * bytes aligned for any type.  An image's incarnation, its gate's label,
+ * A record handed to an owner from a lane, or an end record: tag, which the
+ * owner hands back with its answer, op, the record's operation, the record
+ * as decoded for a client's record and NULL for an end record, and the
+ * owner words of the places it reached, its grant's first and then each
+ * open's.  An end record of an open carries its grant's word and the
+ * open's, of a grant the grant's.
+ */
+typedef struct erx_file_carry {
+	uint32_t			owner;
+	erx_file_tag_t			tag;
+	uint16_t			op;
+	uint8_t				end;
+	const erx_file_record_t		*record;
+	uint32_t			nwords;
+	uint64_t			word[1 + ERX_FILE_PLACES_MAX];
+} erx_file_carry_t;
+
+/* What a lane step found: nothing to hand on, a record to carry, or the cancel of one carried. */
+typedef enum erx_file_lane_then {
+	ERX_FILE_LANE_THEN_NOTHING,
+	ERX_FILE_LANE_THEN_CARRY,
+	ERX_FILE_LANE_THEN_CANCEL
+} erx_file_lane_then_t;
+
+/* What erx_file_serve_reply did besides: the lane whose bell to ring, 0 for none, and a word it hands back. */
+typedef struct erx_file_served {
+	uint64_t	ring;
+	bool		back;
+	uint64_t	word;
+} erx_file_served_t;
+
+/* The bytes of a core of that shape, which erx_file_core_init lays out. */
+size_t	erx_file_core_size(const erx_file_shape_t *);
+
+/*
+ * Lays a core of shape out in mem, erx_file_core_size(shape) bytes aligned
+ * for any type.  An image's incarnation, its gate's label,
  * is its generation shifted past its 16-bit index, and every label is below
  * label_end: an index whose next generation would reach label_end >> 16 is
- * retired and never given out again.  NULL
- * when images is 0 or past ERX_FILE_IMAGES_MAX, or label_end leaves no
- * generation.
+ * retired and never given out again; a lane's label likewise.  NULL when
+ * images or lanes is past ERX_FILE_IMAGES_MAX, the core has no caller, it
+ * has lanes but no owner or grant row, or label_end leaves no generation.
  */
-erx_file_core_t	*erx_file_core_init(void *mem, uint32_t images, uint64_t label_end);
+erx_file_core_t	*erx_file_core_init(void *mem, const erx_file_shape_t *);
 
 /*
  * Gives an image an entry with its data area, area->nslots 1 to
@@ -139,7 +218,79 @@ void	erx_file_step(erx_file_core_t *, uint64_t label, const void *msg, size_t ms
 bool	erx_file_reply(erx_file_core_t *, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
 	    size_t head_len, const void *slot, size_t slot_len, erx_file_reply_t *out, uint8_t *copy, uint64_t *ring);
 
-/* The replies erx_file_reply dropped. */
+/*
+ * Gives a client domain's record lane, whose server end is end and whose
+ * peer is domain, a caller's entry, and writes its label.  False when no
+ * index is free.
+ */
+bool	erx_file_lane_up(erx_file_core_t *, erx_file_lane_server_t *end, uint64_t domain, uint64_t *label);
+
+/*
+ * Ends the lane with label (connection_down): its records in flight lose
+ * their destination, and every grant row of its domain becomes ending, as at
+ * erx_file_revoke, queuing end records.  After it returns the core writes
+ * nothing into the lane.  False when label names no live lane.
+ */
+bool	erx_file_lane_down(erx_file_core_t *, uint64_t label);
+
+/*
+ * Looks at position of the lane with label and steps what it finds: a record
+ * that fails a check of "What the core compares" is answered its errno on
+ * the lane at once; one that passes takes an entry among the records in
+ * flight and is carried, into out, with r, which points into bytes and copy
+ * (erx_file_lane_take), which the caller keeps until the record is
+ * answered; the cancel of a record carried is handed on as a cancel of its
+ * tag.
+ */
+erx_file_lane_then_t	erx_file_lane_step(erx_file_core_t *, uint64_t label, uint32_t position, uint8_t *bytes,
+    uint8_t *copy, erx_file_record_t *r, erx_file_carry_t *out);
+
+/* Gives an owner a row and writes its number, never 0, the session's, nor one given before.  False when none is free. */
+bool	erx_file_owner_start(erx_file_core_t *, uint32_t *owner);
+
+/*
+ * Ends owner: every row of it goes without its word coming back, its
+ * records in flight from lanes are answered EIO, and its end records are
+ * dropped.  False when owner names no live owner.
+ */
+bool	erx_file_owner_end(erx_file_core_t *, uint32_t owner);
+
+/*
+ * erx_file:grant/5: makes a grant row of owner for client domain, with
+ * rights, its root's qid path root and word, and writes its number, drawn
+ * from the core's counter.  False when owner is not live or no row is free.
+ */
+bool	erx_file_grant(erx_file_core_t *, uint32_t owner, uint64_t domain, erx_file_rights_t rights, uint64_t root,
+    uint64_t word, uint64_t *number);
+
+/*
+ * erx_file:revoke/2: makes owner's grant number ending, queuing an end
+ * record for each of its live owner opens, and its own once it has no open.
+ * 0, or EACCES when number names no live grant of owner.
+ */
+int	erx_file_revoke(erx_file_core_t *, uint32_t owner, uint64_t number);
+
+/* Takes the next end record queued, oldest first, into out.  False when none is. */
+bool	erx_file_next(erx_file_core_t *, erx_file_carry_t *out);
+
+/*
+ * erx_file:reply/2 for a record carried from a lane or an end record: owner's
+ * answer to tag, of operation op.  word is the word of the owner open the
+ * answer makes, or of the open a rename_open moved, and NULL for an answer
+ * that makes neither.  A client's record's reply is held to it as
+ * erx_file_reply's is, and published on its lane with the number the core
+ * gave an open it made; an end record's answer is not read and ends its
+ * row.  done says which lane to ring and the word handed back: an open's
+ * made after its grant or domain ended, a rename_open's old one, or a new
+ * word the core did not take.  False drops the reply, counted, as
+ * erx_file_reply does, and when the answer and word disagree on whether an
+ * open was made.
+ */
+bool	erx_file_serve_reply(erx_file_core_t *, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
+    size_t head_len, const void *slot, size_t slot_len, const uint64_t *word, erx_file_reply_t *out, uint8_t *copy,
+    erx_file_served_t *done);
+
+/* The replies erx_file_reply and erx_file_serve_reply dropped. */
 uint64_t	erx_file_dropped(const erx_file_core_t *);
 
 #endif /* !ERX_FILE_CORE_H */

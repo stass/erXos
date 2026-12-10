@@ -1,0 +1,22 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+# Fuzz target "an owner's tables" (docs/design-file-requests.md, the fuzz targets'
+# table): the serving core's grant and open rows (tools/fuzz/file_serve_fuzz.c), four
+# bytes an event. The seeds are the two planted from the rung-3 owner's target
+# (tools/fuzz/erx_fs_owner.rb): a grant used by its number alone from another domain,
+# and an open used in another domain's table; and a grant taken back with an open in flight.
+event = ->(kind, domain, a, b) { [kind, domain, a, b].pack('C4') }
+grant = event.call(0, 0, 1, 0)
+open = event.call(2, 0 * 3 + 0 + 3, 1, 1)
+Erx::PackFuzz.declare_target(
+  sources: ['liberx/erx_file_serve.c', 'liberx/erx_file_core.c', 'liberx/erx_file_lane.c', 'liberx/erx_file_record.c',
+            'liberx/erx_utf8.c', 'build/gen/liberx/generated/file_record.c'],
+  includes: %w[include liberx test/fixtures],
+  seeds: {
+    'grant by number alone' => grant + event.call(2, 1, 0, 0) + event.call(2, 2, 0, 0),
+    'open in another domain' => grant + open + event.call(3, 0, 0, 1) + event.call(2, 7, 1, 0),
+    'grant taken back' => grant + open + event.call(1, 0, 0, 0) + event.call(3, 0, 0, 1)
+  }
+)

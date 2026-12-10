@@ -21,7 +21,7 @@ walked = [protocol.fetch(:statuses).fetch('walked'), 0, 0, 1, '', 0, 2 * qid.byt
 Erx::PackFuzz.declare_target(
   sources: ['liberx/erx_file_record.c', 'liberx/erx_utf8.c', 'build/gen/liberx/generated/file_record.c'],
   seeds: {
-    'close' => [1, 2, version, 9].pack('CvvV') + [2, 0].pack('l<V'),
+    'close' => [1, 2, version, 0, 9].pack('CvvVQ<') + [2, 0].pack('l<V'),
     'getattr' => [1, 5, version, 0, 1, '', 7, names.bytesize, 1, ''].pack('CvvVCa7QVCa3') + names + walked,
     'open' => [0, 1, version, 0, 3, '', 3, 1, '', 0, 0, 1, '', 0, 0, 0].pack('CvvVCa7VCa3VVCa3VVV') + 'a/b'
   }

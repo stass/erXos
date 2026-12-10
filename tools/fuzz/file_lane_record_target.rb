@@ -13,8 +13,8 @@ schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: File.expand_path(
 protocol = schema.protocols.find { |item| item.key?(:records) }
 version = Erx::ABI::RecordLayout.of(protocol).fetch(:version)
 position = ->(head, word, slot) { head.ljust(248, "\0") + [word, word | 1].pack('Q<Q<') + slot }
-read = [3, version, 3, 0, 64, 0].pack('vvVQ<VV')
-write = [4, version, 3, 0, 4, 0].pack('vvVQ<VV')
+read = [3, version, 0, 3, 0, 64, 0].pack('vvVQ<Q<VV')
+write = [4, version, 0, 3, 0, 4, 0].pack('vvVQ<Q<VV')
 Erx::PackFuzz.declare_target(
   sources: ['liberx/erx_file_lane.c', 'liberx/erx_file_record.c', 'liberx/erx_utf8.c',
             'build/gen/liberx/generated/file_record.c'],
