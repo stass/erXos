@@ -1061,3 +1061,57 @@ item(id: :serving_core_locks_through_core_opens, title: "files, a lock taken thr
   see(target: "liberx/erx_file_serve.c").
   tag(name: :bug).
 }
+
+item(id: :serving_core_step_fuzz_target, title: "files, the serving core's step: its own fuzz target with the owner's answer as oracle", severity: :medium) {
+  body(text: """
+    The design's fuzz target "the serving core's step" (docs/design-file-requests.md, the fuzz
+    targets' table) is not yet its own: records from three clients through their lanes, with
+    fills, change reports and drops of resident nodes between them, checked against a stand-in
+    owner's tree (every answer the core gives equals the owner's for the same state, none
+    above a grant's root or beyond its rights, none from a state the owner never had). Until it
+    lands, "an owner's tables" (`tools/fuzz/file_serve_fuzz.c`) covers fills, reports, drops
+    and the share's eviction with the charge and leaving recounts as its oracle, and the
+    serving driver's model mode checks one owner's cached state exhaustively over six steps.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  see(target: "tools/fuzz/file_serve_fuzz.c").
+  see(target: "test/fixtures/file_serve_driver.c").
+  tag(name: :planned_feature).
+}
+
+item(id: :serving_core_share_review, title: "files, the serving core's share: what the review of its eviction left open", severity: :medium) {
+  body(text: """
+    From the deep review of the share's eviction (`room_make` in `liberx/erx_file_serve.c`),
+    none of them Critical or High. Two are design questions for "The owner's share": a refill
+    of a live row counts the values it replaces against what the share has free, so under a
+    full share it drops other files' pages and is then not taken (the old pages do count until
+    their words are taken, so the rule is safe, only wasteful); and a fill that no eviction
+    can make room for, because held rows take the rest of the share, still drops every page
+    and closes every idle row before it finds so. The design could count first what pages and
+    idle rows can give back, and do nothing when that is short. Lows: `charged` and `leaving`
+    are two counters moved together at four places; keeping what is kept and what is leaving,
+    with the charge their sum, would make each transition one move. `node_idle` rescans from
+    the head on each pass of `room_make` (a cursor at the closed row's next fixes it), and
+    `read_resident` relinks the row once per page it copies. A resident read at or past the
+    end of a file no longer moves its row, and a read that ends at the owner still moves the
+    pages it found; the design's list of what counts as a use should say which.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  see(target: "liberx/erx_file_serve.c").
+  see(target: "docs/track/performance.dl").
+  tag(name: :bug).
+}
+
+item(id: :serving_core_recency_channel, title: "files, the serving core's share: one client can time which nodes another used lately", severity: :low) {
+  body(text: """
+    The share is the tree's, not a client's, and evicts least recently used first, so a
+    client that fills the share and then times core answers against owner answers on nodes
+    it can reach learns how recently another client of the same tree used them: residency was
+    observable before eviction by use, recency now is. Only nodes the prober's own grants
+    reach are measured. The design accepts cross-client eviction as a cost; this timing
+    channel should be named in "The owner's share" with its trade-off, or closed by a share
+    a grant at a time.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  tag(name: :security_residual).
+}

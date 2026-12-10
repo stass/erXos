@@ -29,12 +29,14 @@ class ErxFileServeTest < Minitest::Test
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
            ending table triggers release nodewords names lanecancel takes
-           lanedown ownerlane fills meets installs answers nonames reportfirst ownerend].freeze
+           lanedown ownerlane fills meets installs answers nonames reportfirst ownerend model].freeze
 
-# A mode's hook in the lane, which only its build carries: "reportfirst" sees each reply as the lane publishes it.
+# A mode's hook in the lane, which only its build carries: "reportfirst" and "model" see each reply as the lane
+# publishes it.
 LANE = File.join(ROOT, 'liberx/erx_file_lane.c')
-HOOKS = { 'reportfirst' => ["\tt = &s->position[tag.entry];\n\tt->state = TAKEN_IDLE;\n",
-                            "\tvoid driver_published(void);\n\n\tdriver_published();\n\tt = &s->position[tag.entry];\n\tt->state = TAKEN_IDLE;\n"] }.freeze
+PUBLISHED = ["\tt = &s->position[tag.entry];\n\tt->state = TAKEN_IDLE;\n",
+             "\tvoid driver_published(void);\n\n\tdriver_published();\n\tt = &s->position[tag.entry];\n\tt->state = TAKEN_IDLE;\n"].freeze
+HOOKS = { 'reportfirst' => PUBLISHED, 'model' => PUBLISHED }.freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -170,7 +172,7 @@ MUTANTS = {
   'pages taken on a directory' =>
     ['if (f->npages != 0 && type != ERX_P9_S_IFREG)', 'if (false)', 'installs'],
   'stale names kept after a report' =>
-    ["\tvalues_empty(c, n);\n\tuse_unlink(c, n);\n\tuse_link(c, n);\n}", "\tuse_unlink(c, n);\n\tuse_link(c, n);\n}", 'installs'],
+    ["\tvalues_empty(c, n);\n\tused(c, n, NULL);\n}", "\tused(c, n, NULL);\n}", 'installs'],
   'a dropped page\'s charge leaving early' =>
     ["\to->drop_tail = p;\n}", "\to->drop_tail = p;\n\to->charged -= ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE;\n}", 'installs'],
   'a taken page\'s word handed back as well' =>
@@ -184,7 +186,7 @@ MUTANTS = {
     ["\treturn (n != ROW_NONE && c->node[n].row.state == ROW_LIVE && c->node[n].filled ? n : ROW_NONE);\n}\n\n/* The resident row open",
      "\treturn (n != ROW_NONE && c->node[n].row.state == ROW_LIVE ? n : ROW_NONE);\n}\n\n/* The resident row open", 'answers'],
   'a read past the cached pages answered' =>
-    ["\t\tif (t == NULL)\n\t\t\treturn (false);\n\t\tmemcpy(", "\t\tif (t == NULL)\n\t\t\tbreak;\n\t\tmemcpy(", 'answers'],
+    ["\t\tif (t == NULL)\n\t\t\treturn (false);\n\t\tused(c, n, p);\n\t\tmemcpy(", "\t\tif (t == NULL)\n\t\t\tbreak;\n\t\tused(c, n, p);\n\t\tmemcpy(", 'answers'],
   'a core open that grants write' =>
     ['return (!erx_file_record_writes(r) && (h.flags', 'return ((h.flags', 'answers'],
   'a create of a name complete names lack answered ENOENT at the core' =>
@@ -198,6 +200,21 @@ MUTANTS = {
     ["\t\tif (f->node[k] != ROW_NONE)\n\t\t\t/* A core open", "\t\tif (false)\n\t\t\t/* A core open", 'answers'],
   'a name fill taken from an owner whose tree fills none' =>
     ['if (!fill_formed(f) || ((f->complete || f->nnames != 0) && !o->names))', 'if (!fill_formed(f))', 'nonames'],
+  'a refill that takes its fill without first dropping the row\'s old values' =>
+    ["\t\tvalues_empty(c, n);\n\t\tused(c, n, NULL);\n\t}\n\tnr = &c->node[n];", "\t\tused(c, n, NULL);\n\t}\n\tnr = &c->node[n];",
+     'model'],
+  'a report applied before the fills, so a fill read before its change keeps stale bytes' =>
+    ["\tuint64_t counted = 0, cost;\n\n\tfor (uint32_t i = 0; i < offer->nfills; i++) {",
+     "\tuint64_t counted = 0, cost;\n\n\tfor (uint32_t i = 0, n; o != NULL && i < rp->npaths; i++)\n\t\tif ((n = node_by_path(c, o, rp->paths[i])) != ROW_NONE && c->node[n].row.state == ROW_LIVE)\n\t\t\treported(c, n);\n\trp = &(erx_file_report_t){ 0 };\n\tfor (uint32_t i = 0; i < offer->nfills; i++) {",
+     'model'],
+  'a dropped page\'s charge leaving at its drop, seen by the model' =>
+    ["\to->drop_tail = p;\n}", "\to->drop_tail = p;\n\to->charged -= ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE;\n}", 'model'],
+  'a held row taken as idle, so the share evicts it' =>
+    ['c->node[n].cores == 0 && c->node[n].with == 0', 'c->node[n].with == 0', 'model'],
+  'a read that leaves its page\'s place by use as it was' =>
+    ["\t\tused(c, n, p);\n\t\tmemcpy(", "\t\tmemcpy(", 'model'],
+  'what is leaving left out of the room eviction makes' =>
+    ['while (o->charged - o->leaving + cost > o->share) {', 'while (o->charged + cost > o->share) {', 'model'],
   'a report applied after the reply is published' =>
     ["\toffer_settle(c, o, offer, true);\n\tif (f->attached) {\n\t\tif (instead != 0)\n\t\t\t*out = status_reply(instead);\n\t\t(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);\n",
      "\tif (f->attached) {\n\t\tif (instead != 0)\n\t\t\t*out = status_reply(instead);\n\t\t(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);\n\t\toffer_settle(c, o, offer, true);\n", 'reportfirst'],

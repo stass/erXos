@@ -50,11 +50,30 @@ owner_recount(const erx_file_core_t *c, const owner_t *o)
 	return (sum);
 }
 
-/* Whether o's charge is its recount and within its share. */
+/* What of o's charge is leaving, counted again: its rows not free and no longer live, and its dropped pages. */
+static inline uint64_t
+owner_leaving_recount(const erx_file_core_t *c, const owner_t *o)
+{
+	uint64_t sum = 0;
+
+	for (uint32_t n = 0; n < c->node_fresh; n++) {
+		const node_row_t *nr = &c->node[n];
+
+		if (nr->owner == o->id && nr->row.state != ROW_FREE && nr->row.state != ROW_RETIRED &&
+		    nr->row.state != ROW_LIVE)
+			sum += ERX_FILE_FILL_CELL + o->price;
+	}
+	for (const page_record_t *p = o->drop_head; p != NULL; p = p->next)
+		sum += ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE;
+	return (sum);
+}
+
+/* Whether o's charge and what of it is leaving are their recounts, and the charge is within its share. */
 static inline bool
 owner_charge_holds(const erx_file_core_t *c, const owner_t *o)
 {
-	return (o->charged == owner_recount(c, o) && o->charged <= o->share);
+	return (o->charged == owner_recount(c, o) && o->leaving == owner_leaving_recount(c, o) &&
+	    o->charged <= o->share);
 }
 
 #endif /* !FILE_SERVE_CHARGE_H */

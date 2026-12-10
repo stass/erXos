@@ -141,8 +141,11 @@ struct page_record;
  * rows, its tree by qid path.  share is the bytes its fills may take,
  * price what it keeps for each row's open, and charged what its rows and
  * cells take of the share now (docs/design-file-requests.md, "The owner's
- * share"); cells is its one set of ERX_FILE_FILL_CELL cells, cut from the
- * core's reserve.  Its filled pages are linked by use from pages_head;
+ * share"), leaving the part of it already on its way out, dropped pages
+ * and rows that are no longer live (closing, or ending until nothing rests
+ * on them), which the share's eviction does not count as room it can make;
+ * cells is its one set of ERX_FILE_FILL_CELL cells, cut from the core's
+ * reserve.  Its filled pages are linked by use from pages_head;
  * its dropped pages from drop_head, through the same link, and next is
  * its link in the hand-on queue while that list holds a page.  names is
  * whether its tree fills a directory's names, from its shape.
@@ -156,6 +159,7 @@ typedef struct owner {
 	uint64_t	share;
 	uint64_t	price;
 	uint64_t	charged;
+	uint64_t	leaving;
 	bool		names;
 	erx_cells_t	cells;
 	erx_avl_t	*rows;
