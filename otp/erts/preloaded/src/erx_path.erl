@@ -453,12 +453,20 @@ kinds(_, _, _, _) ->
 %% Follows the link Name, below the entry's point after the names Joined,
 %% the link's directory: its text is read before Rest. No link of an entry
 %% marked nofollow is followed: eacces, as vfs_lookup answers on a
-%% nosymfollow mount, whatever the count of links followed so far.
+%% nosymfollow mount, whatever the count of links followed so far. When the
+%% names after the link leave no room for a text of one byte, no text could
+%% pass text_error/2, so the link is not read: enametoolong.
 follow(#{nofollow := true}, _, _, _, _, _) ->
     {error, eacces};
 follow(_, _, _, _, _, #st{links = ?LINKS_MAX}) ->
     {error, eloop};
 follow(Entry, Point, Joined, Name, Rest, St) ->
+    case 1 + text_size(Rest, 1) > ?ERX_PATH_MAX of
+        true -> {error, enametoolong};
+        false -> read_link(Entry, Point, Joined, Name, Rest, St)
+    end.
+
+read_link(Entry, Point, Joined, Name, Rest, St) ->
     case (maps:get(read_link, St#st.callbacks))(Entry, root(Entry) ++ Joined ++ [Name]) of
         %% erx-seed: path-link-text
         {ok, Text} when is_binary(Text) ->

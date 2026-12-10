@@ -86,6 +86,7 @@ static landing_t land(const erx_resolve_t *, const erx_resolve_reply_t *);
 static void	last(erx_resolve_t *, erx_resolve_action_t *);
 static void	next(erx_resolve_t *, erx_resolve_action_t *);
 static void	parent(erx_resolve_t *, placed_t, erx_resolve_action_t *);
+static size_t	place_len(const erx_resolve_t *, size_t);
 static erx_ns_names_t place_names(const erx_resolve_t *, size_t, size_t);
 static placed_t place_of(const erx_resolve_t *, size_t);
 static bool	place_push(erx_resolve_t *, const char *, size_t);
@@ -132,7 +133,16 @@ void
 erx_resolve_walked(erx_resolve_t *r, const erx_resolve_reply_t *reply,
     erx_resolve_action_t *out)
 {
-	switch (r->awaits) {
+	enum awaits awaits = r->awaits;
+
+	/*
+	 * Each reply is taken once: a reply function ends the wait before
+	 * it acts, so only an action that asks for a reply (WALK,
+	 * READ_LINK, TARGET, PARENT) sets one, and any other reply answers
+	 * einval.
+	 */
+	r->awaits = AWAITS_NOTHING;
+	switch (awaits) {
 	case AWAITS_WALK:
 		walked(r, reply, out);
 		break;
@@ -149,7 +159,10 @@ void
 erx_resolve_read(erx_resolve_t *r, int error, const char *text, size_t len,
     erx_resolve_action_t *out)
 {
-	if (r->awaits != AWAITS_LINK) {
+	enum awaits awaits = r->awaits;
+
+	r->awaits = AWAITS_NOTHING;
+	if (awaits != AWAITS_LINK) {
 		fail(r, out, EINVAL);
 		return;
 	}
@@ -184,6 +197,7 @@ static void
 read_text(erx_resolve_t *r, const char *text, size_t len,
     erx_resolve_action_t *out)
 {
+	/* erx_path's text_size(Rest, 1): "/" and each name, and the NUL. */
 	size_t after = rest_empty(r) ? 1 :
 	    sizeof(r->rest_text) - r->rest_at + 2;
 	size_t end;
@@ -451,7 +465,6 @@ walked(erx_resolve_t *r, const erx_resolve_reply_t *reply,
 	landing_t landing = land(r, reply);
 	bool missing;
 
-	r->awaits = AWAITS_NOTHING;
 	switch (landing.landed) {
 	case LANDED_ALL:
 		if (rest_empty(r))
@@ -495,7 +508,6 @@ resumed(erx_resolve_t *r, const erx_resolve_reply_t *reply,
 	landing_t landing = land(r, reply);
 	bool before_last = r->point + landing.at + 1 < r->place_n;
 
-	r->awaits = AWAITS_NOTHING;
 	if (landing.landed == LANDED_LINK &&
 	    (before_last || (r->flags & ERX_RESOLVE_FOLLOW) != 0))
 		follow(r, landing.at, out);
@@ -512,12 +524,19 @@ resumed(erx_resolve_t *r, const erx_resolve_reply_t *reply,
  * Follows the link at the name `at` below the point: the names after it
  * go back before the rest, and the link is read.  No link of an entry
  * marked nofollow is followed: eacces, as vfs_lookup answers on a
- * nosymfollow mount, whatever the count of links followed so far.
+ * nosymfollow mount, whatever the count of links followed so far.  When
+ * the names to read after the link leave no room for a text of one byte
+ * (read_text's bound), no text could be accepted, and the link is not
+ * read: enametoolong.
  */
 static void
 follow(erx_resolve_t *r, size_t at, erx_resolve_action_t *out)
 {
 	size_t link = r->point + at;
+	erx_ns_names_t after = place_names(r, link + 1, r->place_n);
+	size_t rest_len = sizeof(r->rest_text) - r->rest_at;
+	size_t names_len = after.len + rest_len +
+	    (after.len > 0 && rest_len > 0 ? 1 : 0);
 
 	if (r->table->entries[r->entry].nofollow) {
 		fail(r, out, EACCES);
@@ -527,13 +546,10 @@ follow(erx_resolve_t *r, size_t at, erx_resolve_action_t *out)
 		fail(r, out, ELOOP);
 		return;
 	}
-	if (link + 1 < r->place_n) {
-		erx_ns_names_t after = place_names(r, link + 1, r->place_n);
-
-		if (!rest_prepend(r, after.text, after.len)) {
-			fail(r, out, ENAMETOOLONG);
-			return;
-		}
+	if ((names_len > 0 && 1 + names_len + 2 > ERX_PATH_MAX) ||
+	    (after.len > 0 && !rest_prepend(r, after.text, after.len))) {
+		fail(r, out, ENAMETOOLONG);
+		return;
 	}
 	r->place_n = link + 1;
 	r->awaits = AWAITS_LINK;
@@ -610,7 +626,7 @@ count_names(erx_ns_names_t names)
 static placed_t
 place_of(const erx_resolve_t *r, size_t n)
 {
-	size_t len = n == 0 ? 0 : r->place_at[n] - 1u;
+	size_t len = place_len(r, n);
 	placed_t placed = { .lies = LIES_NOWHERE };
 	bool above = n == 0;
 
@@ -637,6 +653,16 @@ place_of(const erx_resolve_t *r, size_t n)
 	return (placed);
 }
 
+/*
+ * The bytes of the place's first n names, joined: place_at[n] is where
+ * the next name would start, one past the '/' before it.
+ */
+static size_t
+place_len(const erx_resolve_t *r, size_t n)
+{
+	return (n == 0 ? 0 : r->place_at[n] - 1u);
+}
+
 /* The place's names from index from up to, not including, index to. */
 static erx_ns_names_t
 place_names(const erx_resolve_t *r, size_t from, size_t to)
@@ -644,7 +670,7 @@ place_names(const erx_resolve_t *r, size_t from, size_t to)
 	if (from == to)
 		return ((erx_ns_names_t){ .text = r->place_text, .len = 0 });
 	return ((erx_ns_names_t){ .text = r->place_text + r->place_at[from],
-	    .len = r->place_at[to] - 1u - r->place_at[from] });
+	    .len = place_len(r, to) - r->place_at[from] });
 }
 
 /*
@@ -694,9 +720,9 @@ rest_dots(const erx_resolve_t *r)
 static bool
 rest_prepend(erx_resolve_t *r, const char *names, size_t len)
 {
-	size_t room = r->rest_at - (rest_empty(r) ? 0 : 1);
+	size_t gap = rest_empty(r) ? 0 : 1;
 
-	if (len > room)
+	if (r->rest_at < gap || len > r->rest_at - gap)
 		return (false);
 	if (!rest_empty(r))
 		r->rest_text[--r->rest_at] = '/';

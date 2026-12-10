@@ -29,7 +29,7 @@
 
 write([Seed, CasesFile, ExpectFile]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
-    emit([one_case(N) || N <- lists:seq(1, ?CASES)], CasesFile, ExpectFile).
+    emit([one_case(N) || N <- lists:seq(1, ?CASES)] ++ [long_case(?CASES + 1)], CasesFile, ExpectFile).
 
 measure([CasesFile, ExpectFile]) ->
     emit([worst_case()], CasesFile, ExpectFile).
@@ -58,6 +58,17 @@ mark(Entry) ->
         1 -> Entry#{nofollow => true};
         _ -> Entry
     end.
+
+%% A working directory of 12 names of 250 bytes whose first is a link, and
+%% a path y/.. and 12 more such names: the walk of y meets the link, and
+%% the names after it with the path's rest leave no room for any link text,
+%% so the resolution answers enametoolong without reading the link.
+long_case(N) ->
+    Cwd = lists:duplicate(12, binary:copy(<<"n">>, 250)),
+    Path = iolist_to_binary(["y/..", [["/", binary:copy(<<"m">>, 250)] || _ <- lists:seq(1, 12)]]),
+    Tree = erx_path_tree:new(#{hd(Cwd) => {link, <<"q">>}}),
+    record(N, Tree, [#{point => [], root => []}], Cwd, Path, lookup,
+           #{follow => true, willbedir => false}, false).
 
 %% The worst path: from "/", a chain of 250 directories named a, 700 pairs
 %% "b/.." in the last, and then l, a link in it whose text is the path

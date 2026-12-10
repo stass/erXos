@@ -62,6 +62,14 @@ class ErxResolveTest < Minitest::Test
     end
   end
 
+  # Every seed passes the fuzz target's checks, a reply to a resolution that ended among them.
+  def test_fuzz_seeds_pass
+    Dir.mktmpdir('erx-resolve-fuzz-') do |work|
+      output, status = run_fuzz(work, RESOLVER, Erx::PackFuzz.targets.find { |t| t.kind == 'resolve' }.seeds.keys)
+      assert status.success?, output
+    end
+  end
+
   def test_seeded_faults_are_caught
     source = File.read(RESOLVER)
     Dir.mktmpdir('erx-resolve-mutant-') do |work|
@@ -135,15 +143,20 @@ class ErxResolveTest < Minitest::Test
 
   # True when the fuzz target, built over resolver, reports a loop on its loop seed.
   def fuzz_reports_loop(work, resolver)
+    output, status = run_fuzz(work, resolver, ['loop'])
+    !status.success? && output.include?('resolve_fuzz: loop: too many links read')
+  end
+
+  # Builds the fuzz target over resolver and runs it once over the named seeds.
+  def run_fuzz(work, resolver, names)
     target = Erx::PackFuzz.targets.find { |candidate| candidate.kind == 'resolve' }
-    program = File.join(work, 'fuzz-mutant')
+    program = File.join(work, "fuzz-#{File.basename(resolver, '.c')}")
     command = Erx::PackFuzz.compile_command(target, root: ROOT, compiler: COMPILER, program: program)
     output, status = Open3.capture2e(*command.map { |arg| arg == RESOLVER ? resolver : arg }, stdin_data: '')
     assert status.success?, output
-    seed = File.join(work, 'loop-seed')
-    File.binwrite(seed, target.seeds.fetch('loop'))
-    output, status = Open3.capture2e(Erx::SanitizerEnvironment.call(compiler: COMPILER), program, seed,
-                                     stdin_data: '', chdir: work)
-    !status.success? && output.include?('resolve_fuzz: loop: too many links read')
+    seeds = names.map do |name|
+      File.join(work, "seed-#{name}").tap { |path| File.binwrite(path, target.seeds.fetch(name)) }
+    end
+    Open3.capture2e(Erx::SanitizerEnvironment.call(compiler: COMPILER), program, *seeds, stdin_data: '', chdir: work)
   end
 end

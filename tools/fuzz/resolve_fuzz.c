@@ -201,5 +201,18 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			break;
 		}
 	}
+
+	/* A resolution that ended takes no reply: einval, nothing else. */
+	if (action.step == ERX_RESOLVE_TOP ||
+	    action.step == ERX_RESOLVE_EMPTY_ROOT ||
+	    action.step == ERX_RESOLVE_ERROR) {
+		erx_resolve_read(&resolution, 0, self_link, 1, &action);
+		if (action.step != ERX_RESOLVE_ERROR || action.error != EINVAL)
+			abort();
+		reply = (erx_resolve_reply_t){ kinds, 0, 0 };
+		erx_resolve_walked(&resolution, &reply, &action);
+		if (action.step != ERX_RESOLVE_ERROR || action.error != EINVAL)
+			abort();
+	}
 	return (0);
 }
