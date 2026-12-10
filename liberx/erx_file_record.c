@@ -290,12 +290,13 @@ uncovered_zero(const walk_t *w, size_t size)
 
 /*
  * Decodes a record of form from its head, head_len bytes, and the slot of
- * slot_len bytes its tail lies in. True when r holds it; false refuses it
- * (EINVAL), with r's contents meaningless.
+ * slot_len bytes its tail lies in, copying the fields it interprets into copy,
+ * ERX_FILE_COPY_MAX bytes, which r's tail then points at. True when r holds
+ * it; false refuses it (EINVAL), with r's contents meaningless.
  */
 bool
 erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, const void *slot, size_t slot_len,
-    erx_file_record_t *r)
+    uint8_t *copy, erx_file_record_t *r)
 {
 	walk_t w = { .form = form, .head = (const uint8_t *)r->head, .tail = &r->tail };
 	uint16_t number;
@@ -313,16 +314,36 @@ erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, 
 	r->tail.len = 0;
 	r->tail.nspans = 0;
 	r->tail.copied = 0;
+	r->tail.copy = copy;
 	if (!head_nodes(&w, r->op->fields, r->op->nfields) || !uncovered_zero(&w, head_len))
 		return (false);
 	return (r->tail.len <= slot_len && tail_pass(&r->tail, slot));
 }
 
 /*
+ * Writes a decoded tail to slot_out, slot_len bytes, from its copies and,
+ * for the fields it did not copy, from slot, the slot it was decoded from,
+ * whose bytes this reads once. False, with nothing written, when it does
+ * not fit.
+ */
+bool
+erx_file_tail_write(const erx_file_tail_t *t, const void *slot, void *slot_out, size_t slot_len)
+{
+	if (t->len > slot_len)
+		return (false);
+	for (uint16_t i = 0; i < t->nspans; i++) {
+		const erx_file_span_t *s = &t->span[i];
+
+		memcpy((uint8_t *)slot_out + s->at, s->copy == ERX_FILE_NOT_COPIED ?
+		    (const uint8_t *)slot + s->at : t->copy + s->copy, s->len);
+	}
+	return (true);
+}
+
+/*
  * Writes a decoded record back: its head to head_out, exactly its
- * operation's size, and its tail to slot_out, slot_len bytes, from the
- * record's copies and, for the fields it did not copy, from slot, the slot
- * it was decoded from. False when the tail does not fit.
+ * operation's size, and its tail as erx_file_tail_write does. False when
+ * the tail does not fit.
  */
 bool
 erx_file_record_write(const erx_file_record_t *r, const void *slot, void *head_out, void *slot_out, size_t slot_len)
@@ -330,13 +351,7 @@ erx_file_record_write(const erx_file_record_t *r, const void *slot, void *head_o
 	if (r->tail.len > slot_len)
 		return (false);
 	memcpy(head_out, r->head, r->op->size);
-	for (uint16_t i = 0; i < r->tail.nspans; i++) {
-		const erx_file_span_t *s = &r->tail.span[i];
-
-		memcpy((uint8_t *)slot_out + s->at, s->copy == ERX_FILE_NOT_COPIED ?
-		    (const uint8_t *)slot + s->at : r->tail.copy + s->copy, s->len);
-	}
-	return (true);
+	return (erx_file_tail_write(&r->tail, slot, slot_out, slot_len));
 }
 
 static bool
@@ -509,7 +524,8 @@ erx_file_reply_head_size(const erx_file_record_t *r, int32_t status)
 /*
  * Decodes the reply to r, in the form r was decoded in, from its
  * head, which lies in head_len bytes that may run past it (a cell), and the
- * slot of slot_len bytes its tail lies in. True when out holds it, its head
+ * slot of slot_len bytes its tail lies in, copying as erx_file_record_decode
+ * does into copy. True when out holds it, its head
  * out->size bytes; false refuses it (EIO), with out's contents meaningless.
  * held is taken for a record that may be held; that the record is on a work
  * entry, where alone held answers, is its carrier's to check, as the pool a
@@ -517,7 +533,7 @@ erx_file_reply_head_size(const erx_file_record_t *r, int32_t status)
  */
 bool
 erx_file_reply_decode(const erx_file_record_t *r, const void *head, size_t head_len, const void *slot,
-    size_t slot_len, erx_file_reply_t *out)
+    size_t slot_len, uint8_t *copy, erx_file_reply_t *out)
 {
 	walk_t w = { .form = r->form, .head = (const uint8_t *)out->head, .tail = &out->tail };
 	size_t size;
@@ -535,6 +551,7 @@ erx_file_reply_decode(const erx_file_record_t *r, const void *head, size_t head_
 	out->tail.len = 0;
 	out->tail.nspans = 0;
 	out->tail.copied = 0;
+	out->tail.copy = copy;
 	if (!reply_head(&w, r, out->status) || !uncovered_zero(&w, size))
 		return (false);
 	return (out->tail.len <= slot_len && tail_pass(&out->tail, slot) &&

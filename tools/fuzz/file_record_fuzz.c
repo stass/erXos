@@ -25,6 +25,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 
 static erx_file_record_t record;
 static erx_file_reply_t reply;
+/* The bytes the decoder copies out of the record's and the reply's tails. */
+static uint8_t record_copy[ERX_FILE_COPY_MAX], reply_copy[ERX_FILE_COPY_MAX];
 static uint8_t back_head[ERX_FILE_HEAD_MAX];
 static uint8_t back_tail[1 << 17];
 
@@ -50,8 +52,8 @@ reply_to(const uint8_t *b, size_t len)
 		abort();
 	memcpy(head, b, head_len);
 	memcpy(slot, b + head_len, len - head_len);
-	if (erx_file_reply_decode(&record, head, head_len, slot, len - head_len, &reply) &&
-	    (reply.size != head_len || reply.tail.len > len - head_len || reply.tail.copied > sizeof(reply.tail.copy)))
+	if (erx_file_reply_decode(&record, head, head_len, slot, len - head_len, reply_copy, &reply) &&
+	    (reply.size != head_len || reply.tail.len > len - head_len || reply.tail.copied > ERX_FILE_COPY_MAX))
 		abort();
 	free(head);
 	free(slot);
@@ -82,8 +84,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		abort();
 	memcpy(head, data, head_len);
 	memcpy(slot, data + head_len, slot_len);
-	if (erx_file_record_decode(form, head, head_len, slot, slot_len, &record)) {
-		if (record.tail.len > slot_len || record.tail.copied > sizeof(record.tail.copy) ||
+	if (erx_file_record_decode(form, head, head_len, slot, slot_len, record_copy, &record)) {
+		if (record.tail.len > slot_len || record.tail.copied > ERX_FILE_COPY_MAX ||
 		    !erx_file_record_write(&record, slot, back_head, back_tail, sizeof(back_tail)) ||
 		    memcmp(back_head, head, head_len) != 0 || memcmp(back_tail, slot, record.tail.len) != 0)
 			abort();

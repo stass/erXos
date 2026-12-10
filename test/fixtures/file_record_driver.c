@@ -29,6 +29,8 @@
 #define	LINE_MAX_BYTES	(2 * 140000)
 
 static erx_file_record_t record;
+/* The bytes the decoder copies out of a record's and a reply's tails. */
+static uint8_t record_copy[ERX_FILE_COPY_MAX], reply_copy[ERX_FILE_COPY_MAX];
 static uint8_t bytes[LINE_MAX_BYTES / 2];
 static uint8_t back_head[ERX_FILE_HEAD_MAX];
 static uint8_t back_tail[sizeof(bytes)];
@@ -282,7 +284,7 @@ decode_record(erx_file_form_t form, const uint8_t *b, size_t len, uint8_t **slot
 	if (*slot == NULL)
 		abort();
 	memcpy(*slot, b + head_len, len - head_len);
-	return (erx_file_record_decode(form, b, head_len, *slot, len - head_len, &record) &&
+	return (erx_file_record_decode(form, b, head_len, *slot, len - head_len, record_copy, &record) &&
 	    record.tail.len == len - head_len);
 }
 
@@ -383,7 +385,7 @@ replies(void)
 			abort();
 		memcpy(reply_slot, reply_bytes + head_len, (size_t)reply_len - head_len);
 		if (!erx_file_reply_decode(&record, reply_bytes, head_len, reply_slot, (size_t)reply_len - head_len,
-		    &reply) || reply.size != head_len || reply.tail.len != (size_t)reply_len - head_len)
+		    reply_copy, &reply) || reply.size != head_len || reply.tail.len != (size_t)reply_len - head_len)
 			printf("error\n");
 		else
 			print_reply(form, &reply, reply_slot);
@@ -429,7 +431,7 @@ records(void)
 		if (slot == NULL)
 			return (2);
 		memcpy(slot, bytes + head_len, len - head_len);
-		if (!erx_file_record_decode(form, bytes, head_len, slot, len - head_len, &record) ||
+		if (!erx_file_record_decode(form, bytes, head_len, slot, len - head_len, record_copy, &record) ||
 		    record.tail.len != len - head_len)
 			printf("error\n");
 		else if (!erx_file_record_write(&record, slot, back_head, back_tail, sizeof(back_tail)) ||

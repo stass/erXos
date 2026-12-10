@@ -1,0 +1,378 @@
+/*
+ * Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * The session's file core (include/erx/file_core.h): the image table, each
+ * image's request slots, the records in flight and the publishing of a
+ * reply into a reply cell.
+ *
+ * A program's record is stepped only under the label's live incarnation;
+ * its call word is read once and its record decoded once, and the slot's
+ * state then decides it (slot_decide, the table of "A request slot's
+ * states").  A record that runs takes an entry among the records in flight
+ * and is carried to its owner; everything else answers the gate and changes
+ * nothing.  An owner's reply is held to its entry and its record, then
+ * published: its tail into the data slot, its head into the cell, and last
+ * the record's number into the cell's sequence word by a release store, so
+ * a program that sees the number sees the reply.
+ *
+ * Every write into an image's area is made here, under the caller's lock,
+ * and an image's end detaches its records before the area goes, so no
+ * write lands in an area that is gone.  An index is given out again only
+ * once its detached records are finished, which bounds the records in
+ * flight at one for each slot of each index, the table's size.
+ */
+
+#include <errno.h>
+#include <stdalign.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <erx/file_core.h>
+
+#include "erx_file_core_impl.h"
+
+#define	INDEX_BITS	16
+#define	INDEX_MASK	(ERX_FILE_IMAGES_MAX - 1)
+
+_Static_assert(ERX_FILE_IMAGES_MAX == 1u << INDEX_BITS, "an index fills the label's low bits");
+_Static_assert(ERX_FILE_REPLY_HEAD_MAX <= sizeof(((erx_file_cell_t *)0)->head), "a reply head fits its cell");
+
+/* What a record does to its request slot, by the slot's state and the record's number. */
+typedef enum slot_decision {
+	DECIDE_REFUSE,	/* EINVAL; nothing runs */
+	DECIDE_REPLAY,	/* the kept reply; nothing runs */
+	DECIDE_PENDING,	/* wait; nothing runs */
+	DECIDE_RUN	/* the record runs */
+} slot_decision_t;
+
+/*
+ * docs/design-file-requests.md, "A request slot's states": only the last
+ * number and its successor are compared, modulo 2^32, so a counter that
+ * wraps changes nothing.
+ */
+static slot_decision_t
+slot_decide(slot_state_t state, uint32_t last, uint32_t number)
+{
+	bool same = number == last, next = number == (uint32_t)(last + 1);
+
+	switch (state) {
+	case SLOT_KEPT:
+		return (same ? DECIDE_REPLAY : next ? DECIDE_RUN : DECIDE_REFUSE);
+	case SLOT_WAITING:
+		return (same ? DECIDE_PENDING : DECIDE_REFUSE);
+	default:
+		return (next ? DECIDE_RUN : DECIDE_REFUSE);
+	}
+}
+
+size_t
+erx_file_core_size(uint32_t images)
+{
+	return (sizeof(erx_file_core_t) + (size_t)images * sizeof(image_t) +
+	    (size_t)images * ERX_PROG_DATA_SLOTS_MAX * sizeof(flight_t));
+}
+
+erx_file_core_t *
+erx_file_core_init(void *mem, uint32_t images, uint64_t label_end)
+{
+	erx_file_core_t *c = mem;
+
+	_Static_assert(sizeof(erx_file_core_t) % alignof(max_align_t) == 0 &&
+	    sizeof(image_t) % alignof(flight_t) == 0, "the core's arrays follow it aligned");
+	if (images == 0 || images > ERX_FILE_IMAGES_MAX || (label_end >> INDEX_BITS) < 2)
+		return (NULL);
+	memset(mem, 0, erx_file_core_size(images));
+	c->images = images;
+	c->flights = images * ERX_PROG_DATA_SLOTS_MAX;
+	c->generation_end = label_end >> INDEX_BITS;
+	c->image = (image_t *)(c + 1);
+	c->flight = (flight_t *)(c->image + images);
+	for (uint32_t i = 0; i < c->flights; i++)
+		c->flight[i].next = i + 1 < c->flights ? i + 1 : FLIGHT_NONE;
+	c->free_flight = 0;
+	return (c);
+}
+
+static uint64_t
+label_of(const erx_file_core_t *c, uint32_t index)
+{
+	return (c->image[index].generation << INDEX_BITS | index);
+}
+
+/* The live image label names, or NULL. */
+static image_t *
+live_image(erx_file_core_t *c, uint64_t label)
+{
+	uint64_t index = label & INDEX_MASK;
+	image_t *im;
+
+	if (index >= c->images)
+		return (NULL);
+	im = &c->image[index];
+	return (im->state == IMAGE_LIVE && im->generation == label >> INDEX_BITS ? im : NULL);
+}
+
+bool
+erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint64_t *label)
+{
+	if (area->nslots < 1 || area->nslots > ERX_PROG_DATA_SLOTS_MAX)
+		return (false);
+	for (uint32_t i = 0; i < c->images; i++) {
+		image_t *im = &c->image[i];
+
+		if (im->state != IMAGE_FREE)
+			continue;
+		if (im->generation + 1 >= c->generation_end) {
+			im->state = IMAGE_RETIRED;
+			continue;
+		}
+		im->generation++;
+		im->state = IMAGE_LIVE;
+		im->area = *area;
+		*label = label_of(c, i);
+		return (true);
+	}
+	return (false);
+}
+
+bool
+erx_file_image_end(erx_file_core_t *c, uint64_t label)
+{
+	image_t *im = live_image(c, label);
+
+	if (im == NULL)
+		return (false);
+	for (uint32_t i = 0; i < ERX_PROG_DATA_SLOTS_MAX; i++) {
+		if (im->slot[i].state != SLOT_WAITING)
+			continue;
+		c->flight[im->slot[i].entry].attached = false;
+		im->detached++;
+	}
+	memset(im->slot, 0, sizeof(im->slot));
+	im->area = (erx_file_area_t){ 0 };
+	im->state = im->detached > 0 ? IMAGE_ENDED : IMAGE_FREE;
+	return (true);
+}
+
+/* The gate's answer of a status alone: an i32 and four zero bytes. */
+static void
+answer_status(erx_file_answer_t *a, int32_t status)
+{
+	memset(a, 0, sizeof(*a));
+	memcpy(a->head, &status, sizeof(status));
+	a->size = ERX_FILE_STATUS_BYTES;
+	a->then = ERX_FILE_THEN_ANSWER;
+}
+
+/* A cancel acts only on a slot waiting with its number, and is answered 0 whatever it found. */
+static void
+cancel(const erx_file_core_t *c, const slot_t *s, uint32_t number, erx_file_answer_t *a)
+{
+	const flight_t *f;
+
+	answer_status(a, 0);
+	if (s->state != SLOT_WAITING || s->number != number)
+		return;
+	f = &c->flight[s->entry];
+	a->then = ERX_FILE_THEN_CANCEL;
+	a->owner = f->owner;
+	a->tag = (erx_file_tag_t){ .entry = s->entry, .generation = f->generation };
+}
+
+/* Gives the record r on slot index of image an entry, and the slot the record's number. */
+static void
+run(erx_file_core_t *c, uint32_t image, uint8_t index, uint32_t number, const erx_file_record_t *r,
+    erx_file_answer_t *a)
+{
+	slot_t *s = &c->image[image].slot[index];
+	uint32_t e = c->free_flight;
+	flight_t *f;
+
+	/* Never empty: a slot has one record in flight, an ended index none past its detached ones. */
+	if (e == FLIGHT_NONE) {
+		answer_status(a, EINVAL);
+		return;
+	}
+	f = &c->flight[e];
+	c->free_flight = f->next;
+	f->generation++;
+	f->live = true;
+	f->attached = true;
+	f->owner = ERX_FILE_OWNER_SESSION;
+	f->image = image;
+	f->slot = index;
+	f->next = FLIGHT_NONE;
+	f->record = *r;
+	f->record.tail.copy = NULL;
+	s->state = SLOT_WAITING;
+	s->number = number;
+	s->size = 0;
+	s->entry = e;
+	memset(s->head, 0, sizeof(s->head));
+	answer_status(a, ERX_FILE_STATUS_WAIT);
+	a->then = ERX_FILE_THEN_CARRY;
+	a->owner = f->owner;
+	a->tag = (erx_file_tag_t){ .entry = e, .generation = f->generation };
+}
+
+/* Decodes the record whose head follows the call word in msg, its tail in the data slot index of im. */
+static bool
+decode(const image_t *im, uint8_t index, const void *msg, size_t msg_len, erx_file_record_t *r, uint8_t *copy)
+{
+	const uint8_t *head = (const uint8_t *)msg + sizeof(erx_file_call_word_t);
+	const uint8_t *slot = im->area.slots + (size_t)index * ERX_PROG_DATA_SLOT_BYTES;
+
+	return (erx_file_record_decode(ERX_FILE_CALLER, head, msg_len - sizeof(erx_file_call_word_t), slot,
+	    ERX_PROG_DATA_SLOT_BYTES, copy, r));
+}
+
+/*
+ * The record's number alone decides what a slot does with it, before
+ * anything of the record is read but its operation's number: a record sent
+ * again finds its slot kept or waiting whatever its data slot holds now,
+ * which the reply's bytes may have overwritten.  Only a record that runs,
+ * and a cancel, is decoded.
+ */
+void
+erx_file_step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_file_record_t *r,
+    uint8_t *copy, erx_file_answer_t *a)
+{
+	image_t *im = live_image(c, label);
+	erx_file_call_word_t w;
+	uint16_t op;
+	slot_t *s;
+
+	if (im == NULL || msg_len < sizeof(w) + sizeof(op)) {
+		answer_status(a, EINVAL);
+		return;
+	}
+	memcpy(&w, msg, sizeof(w));
+	memcpy(&op, (const uint8_t *)msg + sizeof(w), sizeof(op));
+	if (w.slot >= im->area.nslots || (w.zero[0] | w.zero[1] | w.zero[2]) != 0) {
+		answer_status(a, EINVAL);
+		return;
+	}
+	s = &im->slot[w.slot];
+	if (op == ERX_FILE_OP_CANCEL) {
+		if (decode(im, w.slot, msg, msg_len, r, copy))
+			cancel(c, s, w.sequence, a);
+		else
+			answer_status(a, EINVAL);
+		return;
+	}
+	switch (slot_decide(s->state, s->number, w.sequence)) {
+	case DECIDE_REPLAY:
+		memset(a, 0, sizeof(*a));
+		memcpy(a->head, s->head, s->size);
+		a->size = s->size;
+		a->then = ERX_FILE_THEN_ANSWER;
+		return;
+	case DECIDE_PENDING:
+		answer_status(a, ERX_FILE_STATUS_WAIT);
+		return;
+	case DECIDE_RUN:
+		if (decode(im, w.slot, msg, msg_len, r, copy))
+			run(c, (uint32_t)(im - c->image), w.slot, w.sequence, r, a);
+		else
+			answer_status(a, EINVAL);
+		return;
+	default:
+		answer_status(a, EINVAL);
+		return;
+	}
+}
+
+/*
+ * Publishes reply out, decoded against the data slot's bytes so its tail
+ * fits, to slot index of im: its tail into the data slot from
+ * its copies and from slot, the owner's slot it was decoded from, its head
+ * into the cell, and then the record's number into the cell's sequence word.
+ */
+static void
+publish(image_t *im, uint8_t index, const erx_file_reply_t *out, const void *slot)
+{
+	slot_t *s = &im->slot[index];
+	erx_file_cell_t *cell = &im->area.cells[index];
+
+	(void)erx_file_tail_write(&out->tail, slot, im->area.slots + (size_t)index * ERX_PROG_DATA_SLOT_BYTES,
+	    ERX_PROG_DATA_SLOT_BYTES);
+	memcpy(cell->head, out->head, out->size);
+	s->state = SLOT_KEPT;
+	s->size = out->size;
+	memset(s->head, 0, sizeof(s->head));
+	memcpy(s->head, out->head, out->size);
+	/*
+	 * Pairs with the acquire load of the sequence word by the program's event
+	 * executor: a program that reads the number reads the reply and its bytes.
+	 */
+	atomic_store_explicit(&cell->sequence, s->number, memory_order_release);
+}
+
+/* The record in flight tag names, when owner may answer it with a reply of operation op; else NULL. */
+static flight_t *
+in_flight(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op)
+{
+	flight_t *f;
+
+	if (tag.entry >= c->flights)
+		return (NULL);
+	f = &c->flight[tag.entry];
+	if (!f->live || f->generation != tag.generation || f->owner != owner || f->record.op->number != op)
+		return (NULL);
+	return (f);
+}
+
+/* Frees entry e; the last detached record of an ended image frees its index. */
+static void
+finish(erx_file_core_t *c, uint32_t e)
+{
+	flight_t *f = &c->flight[e];
+	image_t *im = &c->image[f->image];
+
+	if (!f->attached && --im->detached == 0)
+		im->state = IMAGE_FREE;
+	f->live = false;
+	f->attached = false;
+	f->next = c->free_flight;
+	c->free_flight = e;
+}
+
+bool
+erx_file_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
+    size_t head_len, const void *slot, size_t slot_len, erx_file_reply_t *out, uint8_t *copy, uint64_t *ring)
+{
+	flight_t *f = in_flight(c, owner, tag, op);
+	/* A reply's tail lands in the record's data slot, so it is held to that slot's bytes. */
+	size_t bound = slot_len < ERX_PROG_DATA_SLOT_BYTES ? slot_len : ERX_PROG_DATA_SLOT_BYTES;
+
+	*ring = 0;
+	if (f == NULL) {
+		c->dropped++;
+		return (false);
+	}
+	/* A detached record's image ended: nothing is written, so its reply is not read. */
+	if (!f->attached) {
+		finish(c, tag.entry);
+		return (true);
+	}
+	if (!erx_file_reply_decode(&f->record, head, head_len, slot, bound, copy, out)) {
+		c->dropped++;
+		return (false);
+	}
+	publish(&c->image[f->image], f->slot, out, slot);
+	*ring = label_of(c, f->image);
+	finish(c, tag.entry);
+	return (true);
+}
+
+uint64_t
+erx_file_dropped(const erx_file_core_t *c)
+{
+	return (c->dropped);
+}

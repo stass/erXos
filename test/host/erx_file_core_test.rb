@@ -1,0 +1,94 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+# erx-gate: sanitizers
+
+require 'minitest/autorun'
+require 'open3'
+require 'tmpdir'
+require_relative '../../tools/lib/erx/generated'
+require_relative '../../tools/lib/erx/sanitizer_environment'
+
+# The session's file core (liberx/erx_file_core.c, docs/design-file-requests.md, "The file
+# core" and "Waiting") through test/fixtures/file_core_driver.c, one mode for each of the
+# design's host tests: "A call runs once" over the request slot's states exhaustively, "A
+# step that does not answer changes nothing else", "A record held between the receive and
+# the step" and "A reply is held to its request" under the address and undefined
+# sanitizers, and "A reply is published once" under ThreadSanitizer. Each seeded fault
+# must make its mode fail.
+class ErxFileCoreTest < Minitest::Test
+  ROOT = File.expand_path('../..', __dir__)
+  Erx::Generated.ensure(root: ROOT)
+  GEN = File.join(ROOT, Erx::Generated::OUTPUT)
+  CORE = File.join(ROOT, 'liberx/erx_file_core.c')
+  IMPL = File.join(ROOT, 'liberx/erx_file_core_impl.h')
+  SOURCES = [File.join(ROOT, 'liberx/erx_file_record.c'), File.join(ROOT, 'liberx/erx_utf8.c'),
+             File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_core_driver.c')].freeze
+  COMPILER = ENV.fetch('ERX_CLANG', 'clang')
+  FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g'].freeze
+  SANITIZERS = { address: ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'],
+                 thread: ['-fsanitize=thread'] }.freeze
+  MODES = { 'states' => :address, 'quiet' => :address, 'held' => :address, 'replies' => :address,
+            'publish' => :thread }.freeze
+
+  # A seeded fault, the edit that plants it, and the mode that must catch it.
+  MUTANTS = {
+    'the slot check removed: a record runs again' =>
+      ['switch (slot_decide(s->state, s->number, w.sequence)) {', 'switch (slot_decide(s->state, s->number, w.sequence) | DECIDE_RUN) {',
+       'states'],
+    'a refused record moves its slot' =>
+      ["\ts = &im->slot[w.slot];\n", "\ts = &im->slot[w.slot];\n\ts->number = w.sequence;\n", 'quiet'],
+    'the label without its generation' =>
+      ['im->state == IMAGE_LIVE && im->generation == label >> INDEX_BITS', 'im->state == IMAGE_LIVE', 'held'],
+    'the owner not compared' => [' f->owner != owner ||', ' (owner & 0) != 0 ||', 'replies'],
+    'the generation not compared' => [' f->generation != tag.generation ||', '', 'replies'],
+    'the sequence word stored before the reply' =>
+      ["\t(void)erx_file_tail_write(&out->tail, slot,",
+       "\tatomic_store_explicit(&cell->sequence, s->number, memory_order_release);\n" \
+       "\t(void)erx_file_tail_write(&out->tail, slot,", 'publish']
+  }.freeze
+
+  MODES.each_key do |mode|
+    define_method("test_#{mode}") do
+      Dir.mktmpdir('erx-file-core-') do |work|
+        output, status = run_mode(build(work, CORE, MODES.fetch(mode)), mode)
+        assert status.success?, output
+        assert_equal "ok #{mode}\n", output.lines.grep(/\Aok /).join
+      end
+    end
+  end
+
+  def test_seeded_faults_are_caught
+    source = File.read(CORE)
+    Dir.mktmpdir('erx-file-core-mutant-') do |work|
+      # A seeded copy includes the core's private header from beside it, as the core does.
+      File.write(File.join(work, 'erx_file_core_impl.h'), File.read(IMPL))
+      MUTANTS.each do |name, (original, replacement, mode)|
+        assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
+        mutant = File.join(work, "#{name.delete('^a-z')}.c")
+        File.write(mutant, source.sub(original, replacement))
+        _, status = run_mode(build(work, mutant, MODES.fetch(mode)), mode)
+        refute status.success?, "seeded fault not caught by #{mode}: #{name}"
+      end
+    end
+  end
+
+  private
+
+  def build(work, core, sanitizer)
+    program = File.join(work, "driver-#{File.basename(core, '.c')}-#{sanitizer}")
+    return program if File.exist?(program)
+
+    output, status = Open3.capture2e(COMPILER, *FLAGS, *SANITIZERS.fetch(sanitizer), '-I', File.join(ROOT, 'include'),
+                                     '-I', File.join(GEN, 'include'), '-I', File.dirname(core), '-I',
+                                     File.join(ROOT, 'liberx'), core, *SOURCES, '-o', program, stdin_data: '')
+    assert status.success?, output
+    program
+  end
+
+  def run_mode(program, mode)
+    env = Erx::SanitizerEnvironment.call(compiler: COMPILER)
+    output, status = Open3.capture2e(env, 'gtimeout', '-k', '10', '300', program, mode, stdin_data: '')
+    [output, status]
+  end
+end

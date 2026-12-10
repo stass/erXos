@@ -55,8 +55,8 @@ module Erx
 
       def header
         guard = "ERX_#{short.upcase}_RECORD_H"
-        [banner, '', "#ifndef #{guard}", "#define #{guard}", '', '#include <stdbool.h>', '#include <stddef.h>',
-         '#include <stdint.h>', '', constants, types, heads, '', prototypes, '', "#endif /* !#{guard} */", ''].join("\n")
+        [banner, '', "#ifndef #{guard}", "#define #{guard}", '', '#include <stdatomic.h>', '#include <stdbool.h>',
+         '#include <stddef.h>', '#include <stdint.h>', '', constants, types, heads, '', prototypes, '', "#endif /* !#{guard} */", ''].join("\n")
       end
 
       def source
@@ -399,9 +399,13 @@ module Erx
         lines = ['/* The call word before a program\'s head: the slot\'s sequence number and its request slot. */',
                  "typedef struct #{prefix}_call_word {", "\tuint32_t\tsequence;", "\tuint8_t\t\tslot;", "\tuint8_t\t\tzero[3];",
                  "} #{prefix}_call_word_t;", '',
-                 '/* A reply cell: the reply head, then the sequence word in its last 8 bytes. */',
-                 "typedef struct #{prefix}_cell {", "\tuint8_t\t\thead[#{CELL - 8}];", "\tuint64_t\tsequence;",
-                 "} #{prefix}_cell_t;", '']
+                 '/* A reply cell: the reply head, then the sequence word in its last 8 bytes, published by a release store. */',
+                 "typedef struct #{prefix}_cell {", "\tuint8_t\t\thead[#{CELL - 8}];", "\t_Atomic uint64_t\tsequence;",
+"} #{prefix}_cell_t;", '',
+'/* A program reads its cells: their size, the sequence word last and lock-free are their ABI. */',
+"_Static_assert(sizeof(#{prefix}_cell_t) == #{CELL}, \"a cell's bytes\");",
+"_Static_assert(offsetof(#{prefix}_cell_t, sequence) == #{CELL - 8}, \"the sequence word is last\");",
+'_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "the sequence word is lock-free");', '']
         operations.each do |op|
           lines << "typedef struct #{prefix}_#{op.name}_head {"
           lines << "\t_Alignas(8) uint16_t\top;" << "\tuint16_t\tversion;"
@@ -437,7 +441,9 @@ module Erx
           /*
            * A decoded tail: every varying field's span of the slot, a list's count
            * of elements, and the bytes of those a reader interprets copied once into
-           * copy and checked there (liberx/erx_file_record.c).
+           * copy, the decoder's caller's buffer of #{upper}_COPY_MAX bytes, and checked
+           * there (liberx/erx_file_record.c). A record kept past its copies, as the
+           * file core keeps one in flight, keeps its spans and a null copy.
            */
           typedef struct #{prefix}_span {
           \tconst #{prefix}_node_t\t*node;
@@ -454,7 +460,7 @@ module Erx
           \tuint16_t\tnspans;
           \t#{prefix}_span_t\tspan[#{upper}_SPANS_MAX];
           \tuint32_t\tcopied;
-          \tuint8_t\t\tcopy[#{upper}_COPY_MAX];
+          \tuint8_t\t\t*copy;
           } #{prefix}_tail_t;
 
           /* A decoded record: its form, its operation, its head copied once, and its tail. */
@@ -473,10 +479,13 @@ module Erx
           \t#{prefix}_tail_t\ttail;
           } #{prefix}_reply_t;
 
-          bool\t#{prefix}_record_decode(#{prefix}_form_t, const void *, size_t, const void *, size_t, #{prefix}_record_t *);
+          bool\t#{prefix}_record_decode(#{prefix}_form_t, const void *, size_t, const void *, size_t, uint8_t *,
+          \t    #{prefix}_record_t *);
+          bool\t#{prefix}_tail_write(const #{prefix}_tail_t *, const void *, void *, size_t);
           bool\t#{prefix}_record_write(const #{prefix}_record_t *, const void *, void *, void *, size_t);
           size_t\t#{prefix}_reply_head_size(const #{prefix}_record_t *, int32_t);
-          bool\t#{prefix}_reply_decode(const #{prefix}_record_t *, const void *, size_t, const void *, size_t, #{prefix}_reply_t *);
+          bool\t#{prefix}_reply_decode(const #{prefix}_record_t *, const void *, size_t, const void *, size_t, uint8_t *,
+          \t    #{prefix}_reply_t *);
         C
       end
 

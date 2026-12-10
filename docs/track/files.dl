@@ -100,9 +100,13 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
     descriptions in the core, `/tmp`'s tree in the core, and `prim_file` on the core. Not built:
     `erx_ipc_call` and `erx_ipc_reply_wait` answer `ERX_ENOTSUP` on Fiasco, `/tmp` is served by
     `erx_ramfs`, paths resolve in `erx_path` and descriptions are `erx_file_description`
-    processes. `abi/protocols/file.txt` declares the terms of both forms but not yet the binary
-    form's numbers. An extended attribute's value is bounded by what its record's slot leaves
-    (decision 20), and no writer of a `setxattr` answers `e2big` yet.
+    processes. The core's skeleton is built and tested on the host alone (`liberx/erx_file_core.c`,
+    `test/host/erx_file_core_test.rb`): the image table with each image's incarnation, the request
+    slots' states, the records in flight and a reply published into its cell, every record carried
+    to the session's Erlang. Nothing calls it yet: the file gate, the file thread and the data
+    area's page of reply cells are its wiring into the port driver and `liberx`. An extended
+    attribute's value is bounded by what its record's slot leaves (decision 20), and no writer
+    of a `setxattr` answers `e2big` yet.
     """).
   see(target: "docs/design-file-requests.md#the-file-record").
   see(target: "docs/design-file-requests.md#the-records-binary-form").
@@ -110,6 +114,32 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
   see(target: "docs/design-file-requests.md#security").
   see(target: "docs/design-file-requests.md#tests").
   see(target: "docs/design-fiasco.md#message-gates").
+  tag(name: :planned_feature).
+}
+
+item(id: :file_core_skeleton_leftovers, title: "files, what the file core's skeleton leaves to the core's later steps", severity: :medium) {
+  body(text: """
+    `liberx/erx_file_core.c` keeps one record in flight for each request slot of each image and
+    gives an image's index out again only once its detached records are finished, so a record
+    always finds an entry; the design's admission, `file_records` work entries and as many wait
+    entries at each owner with a further record waiting in the core, comes with owners other
+    than the session's Erlang, and with it a reply `held`, the cancel an image's end sends for a
+    record on a wait entry, and an owner's end answering its records `EIO`; until then a reply
+    its record refuses leaves the record waiting, and the program's thread with it. The table
+    costs about 9.5 KiB for each image (a `flight_t` is 400 bytes, an `image_t` 3,112), so a
+    session sizes its image table to the programs it runs. A record an owner
+    completes for an ended image is freed with nothing written, and an `open` it made is not
+    closed again until descriptions are the core's. A tag's generation is a `u64` that never
+    wraps, where an owner of another domain carries a `u32` one (`abi/protocols/file.txt`), and
+    the image's label takes the label's end as a parameter until the message gates' limit is in
+    `abi/erx_abi.txt` on this branch. `erx_file_step` has no `now`: nothing it answers reads a
+    time yet. "A reply is published once" catches the sequence word stored before the reply
+    by its content check, not by ThreadSanitizer, which orders the writes that follow a release
+    store in the same thread as the store itself.
+    """).
+  see(target: "docs/design-file-requests.md#admission").
+  see(target: "docs/design-file-requests.md#waiting").
+  see(target: "liberx/erx_file_core.c").
   tag(name: :planned_feature).
 }
 

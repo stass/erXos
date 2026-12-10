@@ -1,0 +1,28 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+require_relative '../lib/erx/abi'
+require_relative '../lib/erx/abi_record_layout'
+
+# The file core's gate input and owners' replies: events of a kind byte, a 16-bit length
+# and their bytes (tools/fuzz/file_core_fuzz.c). Seeds are of the current record layout and
+# version (abi/protocols/file.txt): a read of slot 0 answered with four bytes, the same read
+# sent twice and cancelled, and a read whose image ends before its reply.
+schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: File.expand_path('../..', __dir__), architecture: 'aarch64'))
+protocol = schema.protocols.find { |item| item.key?(:records) }
+version = Erx::ABI::RecordLayout.of(protocol).fetch(:version)
+event = ->(kind, bytes) { [kind, bytes.bytesize].pack('Cv') + bytes }
+call = ->(number) { [number, 0, ''].pack('VCa3') }
+read = event.call(0, call.call(1) + [3, version, 3, 0, 64, 0].pack('vvVQ<VV'))
+cancel = event.call(0, call.call(1) + [24, version, 0].pack('vvV'))
+answer = event.call(2, [16].pack('v') + [0, 0, 4, 0].pack('l<VVV') + 'abcd')
+Erx::PackFuzz.declare_target(
+  sources: ['liberx/erx_file_core.c', 'liberx/erx_file_record.c', 'liberx/erx_utf8.c',
+            'build/gen/liberx/generated/file_record.c'],
+  seeds: {
+    'read' => read + answer + read + event.call(0, call.call(2) + [3, version, 3, 0, 64, 0].pack('vvVQ<VV')),
+    'cancel' => read + read + cancel + answer,
+    'ended' => read + event.call(3, '') + answer + read
+  }
+)
