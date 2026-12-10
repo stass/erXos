@@ -587,14 +587,20 @@ files, so when a client's open finds that table full, the owner first
 has the core let go a file it keeps but nobody is using, and answers
 `ENFILE` only when there is none. What the core keeps is bounded by
 the owner's share: a row for each file in a table laid out like the
-grant and open tables, and names and page records in cells cut from
-the same reserve of pages `/tmp`'s tree uses, so a reply whose fills
-the reserve cannot hold is answered `short` and run again, as a write
-to `/tmp` is. A filled page is the block cache's own bytes, held by
-reference; when the core drops it, by eviction or because the owner
-reported its file changed, the reference goes back through the core's
-queue, which the server's file thread takes, and the bytes are let
-go. The core makes itself only the opens, for reading or with
+grant and open tables, which reuses the row it freed last so that its
+pages follow the shares rather than the files it has ever kept, and
+names and page records in cells cut from the same reserve of pages
+`/tmp`'s tree uses, so a reply whose fills the reserve cannot hold is
+answered `short` and run again, as a write to `/tmp` is. A filled page
+is the block cache's own bytes, held by reference; when the core drops
+it, by eviction or because the owner reported its file changed, the
+reference goes onto the one queue of what the core hands its runtime,
+and the page counts in the share until the core's port takes it there
+and the bytes are let go, so the share counts exactly what the core
+holds. The same queue carries the records the core hands its owners
+and the closes it sends of its own, and the port, the one sender of
+all of them, takes it whenever a step has queued anything, so a close
+never overtakes a record handed on before it. The core makes itself only the opens, for reading or with
 no access, that the owner would have made with no effect but that
 hold, and ends their closes itself. Every other open, a writer's, a
 create's or a raw disk's among them, is the owner's, with its own
