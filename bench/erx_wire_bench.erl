@@ -38,8 +38,9 @@ connection does not come within 30 s; httpd's clients, its keep-alive and its
 request's sizes are bounded below. No peer's bytes reach a line: a reason is one
 of this module's fixed forms with numbers in it.
 
-No IPv4 address and netmask on the wired interface makes every cell unsupported
-(no address); inets out of the code path makes httpd's (inets not in the code
+No IPv4 address and netmask on the wired interface within 30 s of the run's start,
+which a run typed at the shell before DHCP has bound waits out, makes every cell
+unsupported (no address); inets out of the code path makes httpd's (inets not in the code
 path).
 """.
 
@@ -55,6 +56,8 @@ path).
 -define(LOAD_MARGIN_S, 3).
 -define(LOAD_MAX_S, 120).
 -define(POLL_MS, 50).
+-define(ADDRESS_MS, 30000).
+-define(ADDRESS_POLL_MS, 250).
 -define(TABLE, erx_wire_bench).
 %% httpd's bounds: the clients wrk opens, its keep-alive, and the least a GET of
 %% /body needs of a request's header, URI and body.
@@ -69,7 +72,7 @@ path).
                        stream_port := inet:port_number(), http_port := inet:port_number(),
                        tmp := binary(), block := binary(), pattern_bytes := pos_integer(),
                        pattern_crc := non_neg_integer(), body := binary(), body_md5 := binary(),
-                       interface => string(), link => link()}.
+                       interface => string(), link => link(), address_ms => non_neg_integer()}.
 
 -doc """
 A typed board run (docs/design-bench.md, "The program rows on the board"): this
@@ -96,9 +99,26 @@ cells(#{cells := Declared} = Arguments, Clock) ->
                end,
     [summary(Cell, Arguments, Clock, Outcome) || {Cell, Outcome} <- lists:zip(Declared, Outcomes)].
 
-%% The wired interface's IPv4 address and netmask, or none.
+%% The wired interface's IPv4 address and netmask, waited for up to address_ms
+%% (?ADDRESS_MS unless a test gives it), or none.
 wired(#{link := Link}) -> {ok, Link};
-wired(#{interface := Name}) ->
+wired(#{interface := Name} = Arguments) ->
+    Wait = maps:get(address_ms, Arguments, ?ADDRESS_MS),
+    addressed(Name, erlang:monotonic_time(millisecond) + Wait);
+wired(_Arguments) -> none.
+
+addressed(Name, Deadline) ->
+    case address(Name) of
+        {ok, Link} ->
+            {ok, Link};
+        none ->
+            case erlang:monotonic_time(millisecond) < Deadline of
+                true -> timer:sleep(?ADDRESS_POLL_MS), addressed(Name, Deadline);
+                false -> none
+            end
+    end.
+
+address(Name) ->
     case inet:getifaddrs() of
         {ok, Interfaces} ->
             Options = proplists:get_value(Name, Interfaces, []),
@@ -108,8 +128,7 @@ wired(#{interface := Name}) ->
                 [] -> none
             end;
         {error, _} -> none
-    end;
-wired(_Arguments) -> none.
+    end.
 
 %% Every cell's outcome once both listeners are open and the READY line is out; each
 %% listener closes once opened, whatever follows it. A stream port that cannot open

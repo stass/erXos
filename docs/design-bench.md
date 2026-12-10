@@ -4131,7 +4131,8 @@ in the code path`); `kv-fsync`: its directory cannot be made because
 the parent does not exist (`unsupported: no data directory`; a reason names no path, which a cell's reason cannot carry), or `file:sync/1`
 answers `{error, enotsup}`. The wire rows: the board's run finds no
 IPv4 address and netmask on its wired interface with
-`inet:getifaddrs/0` (whether erXos's `inet` answers it through
+`inet:getifaddrs/0` within 30 s of the run's start, which a run typed
+before DHCP has bound waits out (whether erXos's `inet` answers it through
 `erx_net` is unverified, and a run that cannot read it says so here),
 and every wire cell of the boot is `unsupported: no address`.
 

@@ -70,10 +70,14 @@ a_peer_off_the_link_is_refused_test_() ->
         ?assertEqual(403, receive {refused, Code} -> Code after 0 -> none end)
     end}.
 
-%% No address on the wired interface: every cell is unsupported, and nothing listens.
+%% No address on the wired interface within the wait: every cell is unsupported, and
+%% nothing listens.
 no_address_is_unsupported_test() ->
     Arguments = maps:remove(link, arguments([<<"stream-in">>, <<"httpd">>], #{})),
-    Cells = erx_wire_bench:cells(Arguments#{interface => "erx-no-such-interface"}, ?CLOCK),
+    Started = erlang:monotonic_time(millisecond),
+    Cells = erx_wire_bench:cells(Arguments#{interface => "erx-no-such-interface", address_ms => 600},
+                                 ?CLOCK),
+    ?assert(erlang:monotonic_time(millisecond) - Started >= 600),
     ?assertEqual([#{status => <<"unsupported">>, reason => <<"no address">>}],
                  lists:usort([maps:with([status, reason], Cell) || Cell <- Cells])).
 
