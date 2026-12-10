@@ -2768,15 +2768,16 @@ owner has filled into it. Each state has one writer:
 | State | Its one writer | Who reads it |
 | --- | --- | --- |
 | the grant rows of every client | the owner, as the server's policy grants and takes back | the core, at every record |
-| the clients' opens and records | the core | the core; the owner sees each record handed to it, with its open's node |
+| the clients' opens and records | the core | the core; the owner sees each record handed to it, with its open's node and the handle it goes on |
 | a node's values: its attributes, a directory's names, a file's pages | the owner, by **fills** and **change reports** | the core |
-| the **node rows** that keep those values, and the core's hold of each node at the owner | the core, which makes a node row at a fill or an open and ends it with its hold | the core; the owner keeps each hold as a hold of its tree |
+| the **node rows** that keep those values, each with the **row's open**, the one open of the node the owner made for the core | the core, which makes a node row only at a fill and ends it by closing the row's open | the core; the owner keeps each row's open as an open of its tree |
 | the tree on the medium and the block cache | the owner | the owner |
 
 A record the core cannot answer from what is resident, and every
 change, lock, `fsync`, and open the core does not make itself (below),
 goes to the owner through the core's port, with the node or the place
-it names and a term that names the core's row for the record and its
+it names, the handle it goes on, its owner open's own or its core
+open's row's open (below), and a term that names the core's row for the record and its
 pool, which the owner hands back with its answer; the owner runs it as
 a step of its own and answers with `erx_file:reply/2`. In the same
 call the owner hands the core its step's change report and may fill
@@ -2857,81 +2858,151 @@ reply has no such race.
   table below). A step that moves blocks and changes no value, a
   checkpoint, the cleaner, an `fsync` record, reports nothing.
 
-**A node row holds its node at the owner.** The core keeps what an
-owner filled in one node row for each node, keyed by the node's qid
-path within its tree, beside the client opens made on the node. The
-owner gives the core one hold of each node it fills or opens for it,
-by its tree's `hold` ([Trees](#trees)), and gives no second one for a
-node the core holds already; so the owner keeps, of its core, exactly
-those holds. A node row lasts while it holds values or opens, and at
-its end the core closes its hold, in one record for the holds a step
-lets go. Until the owner answers that record the row takes no fill and
-its records go to the owner, so a fill that crossed the close never
-lands over a hold the owner has let go; a reply after the close's
-answer makes a new row, with the hold the owner gave for it. Emptying
-a row's values never ends a hold an open needs. Every identity the
-core answers is then one its owner keeps: an F2FS node's nid and
+**Two kinds of open.** An open a client makes at a server is one of
+two kinds, fixed when it is made, and what divides them is whether
+making it or ending it at the owner would do anything:
+
+* A **core open** is made by the core itself, in its record's step and
+  under the core's lock, with no access or for reading, of a node it
+  holds a live row of (below), reached through complete names the core
+  holds or through no name, within both what the row's open allows
+  and what the attributes' fill names, after the checks of the node's
+  type the record's `open` makes. It has no handle at the owner: a
+  record on it that the core cannot answer goes to the owner on the
+  row's open, and its `close` ends at the core.
+* An **owner open** is every other open. The owner makes it, as at
+  rung 3, by its tree's `open`, `make` or `hold`, with a handle of its
+  own, which the core keeps in the open's row. A record on it that the
+  core cannot answer goes to the owner on that handle, and its `close`
+  goes to the owner, which settles it and clunks the handle as at any
+  close ([Trees](#trees)). Every open of a tree that fills nothing is
+  one, and so is every open that writes, creates or truncates.
+
+So the core makes only an open whose owner open would have done
+nothing but hold the node and whose close would have done nothing but
+let that hold go, since a fill names an access only where the owner's
+rules open the node so, and the row's open already holds the node.
+Every effect a tree puts at an open or at a close stays with the
+owner, one open and one handle at a time, as without the core: a
+medium's raw file counts each writing open and returns its volumes only
+after the last writer's close
+([design-drives.md](design-drives.md#raw-sectors)), a create makes its
+file, a truncating open truncates, and each owner open keeps its node
+until its own handle's `clunk`. Nothing the core does ends an owner
+open's handle, and a core open holds nothing at the owner that its
+row's open does not. The core decides no permission of a tree's: what
+an open may be made with, and which directories a walk passes through,
+are what the owner filled.
+
+What an open costs the owner follows. A program's `open`, read and
+`close` of a file on `/data` cost F2FS's volume nothing when the core
+holds complete every directory's names on the path, the file's row
+and the pages read. FAT fills no names, so its walks reach the volume
+and an open by a path is an owner open, one step of the volume for
+the open and one for its close; a FAT core open is only one made with
+no names from an open the client already holds, as the bridge's
+`lopen` of a walked fid is. On either tree a read the core answers
+from resident pages costs the owner nothing, whichever kind its open
+is.
+
+**A node row holds its node by the row's open.** The core keeps what
+an owner filled in one node row for each node, keyed by the node's
+qid path within its tree. With the fill that makes a row the owner
+hands the core the **row's open**, an open of the node it makes for
+the core as for a client: for reading, by the tree's `open`, where the
+node is a regular file and the fill names reading, and with no access,
+by its `hold`, otherwise. The owner keeps the set of nodes whose row's
+open it has handed the core and not yet seen closed, and fills a node
+of that set without a new open. `erx_file:reply/2` answers, in the
+owner's own step, the row's opens the core did not take (below), which
+the owner clunks in that step and leaves out of its set; so after
+every reply the owner's set is the core's rows, closing ones among
+them. A node row lasts while it holds values or core opens. At its
+end the core closes the row's open, in one `close` record for the rows
+a step ends, which reaches the owner behind every record handed to it
+before; the row stays, **closing**, until the owner answers that
+record. A closing row has no values and no core opens and takes
+neither: a fill of its node, which the owner sent before it saw the
+close and so without an open, is dropped, and a record that would read
+the row goes to the owner. A reply after the close's answer makes a
+new row, with a new open.
+
+So every node a client reaches at a server is held at the owner by a
+handle made for that purpose: an owner open's by its own, a core
+open's by its row's open, and a row with a core open on it never ends,
+whatever empties its values. An owner open that crosses the close of
+its node's row, one the owner makes and answers while that close still
+waits in its queue, needs nothing of the row: it holds its node by its
+own handle, and a fill in its answer meets the closing row and is
+dropped. A core open is made only by the core's own step from a live
+row, so none rests on a row's open the core has closed. Every identity
+the core answers is then one its owner keeps: an F2FS node's nid and
 generation, and a FAT file's path, which the server's table keeps
 while a hold names the file
 ([design-storage.md](design-storage.md#read-write-storage)). A file is
-freed, and a FAT entry's path given up, only once no hold names it,
-so no row names a freed file and no report needs to name one. An
-owner fills nothing of a node no name reaches, an F2FS orphan or a
-FAT removed file, so such a node's row lives only while its opens do,
-and its freeing starts at its last close, as without the core. EROFS,
-whose image never changes, gives no hold and its rows close none.
-A filled page is a reference the core holds, so its bytes stay valid
-while the core keeps it, whatever the block cache does.
-
-**Opens and closes.** The core makes an open for reading, or with no
-access, of a node it holds a row of, by the checks of the node's type
-the record's `open` makes and within the accesses its attributes'
-fill names, and ends every close of an open it made; so an F2FS or
-FAT file opened, read from what is resident and closed costs its
-owner nothing. Every other open, one that writes, creates or
-truncates, and one of a node the core holds no row of, goes to the
-owner, and the core makes the open from the owner's answer, with the
-hold if it had none. The owner sees a node's last close only as the
-core's close of its hold, and its own rules then run as at any last
-close: an unlinked F2FS file is freed, a FAT file leaves the table.
-The core decides no permission of a tree's: what an open may be made
-with, and which directories a walk passes through, are what the
-owner filled.
+freed, and a FAT entry's path given up, only once no handle names it,
+so no row names a freed file and no report needs to name one. An owner
+fills nothing of a node no name reaches, an F2FS orphan or a FAT
+removed file, so such a node's row lives only while its core opens do,
+and its freeing starts at the last close of any handle that names it,
+its row's open's or an owner open's, as without the core. EROFS's open
+keeps nothing at the server and its `clunk` does nothing, so its
+row's open costs it nothing. A filled page is a reference the core
+holds, so its bytes stay valid while the core keeps it, whatever the
+block cache does.
 
 **The owner's share.** The owner sets at its start the bytes its fills
-may take, its share, and the bytes it keeps for each hold of its
-core's, the hold's price: FAT's 4,523, a hold's dearest cost in the
-server's table
+may take, its share, and the bytes it keeps for each row's open, the
+open's price: FAT's 4,523, a hold's dearest cost in the server's table
 ([design-storage.md](design-storage.md#read-write-storage)), F2FS's
-what its volume's test measures for a hold, EROFS's none. A node row
-counts its hold's price and its values, a page 4 KiB and a node the
-bytes of its attributes and names. A fill past the share makes the
-core drop the least recently used page, and only when no page is left
-the least recently used row that no open holds, closing its hold, so
-a stream of reads drops pages and never a node in use. The share is the
-tree's, not a client's: one client's reads can evict what another's
-use, which costs the other a fill and never a wrong answer. Rows that opens
-hold count in the share as well, so while they are many the core
-keeps no other: on FAT the core's rows then take no more of the
-server's 115 holds than the larger of the share's rows, 57 at a share
-of 256 KiB, and the nodes its clients hold open, and the table answers
-`enfile` only where those opens alone fill it. The block cache counts
+what its volume's test measures for an open, EROFS's none. A node row
+counts its open's price and its values, a page 4 KiB and a node the
+bytes of its attributes and names, from the reply that makes it until
+the owner answers its close, so a closing row still counts. A fill
+past the share makes the core drop the least recently used page,
+then, when no page is left, close the least recently used live row
+that no core open is on; a fill that still does not fit is not taken,
+and when it would have made a row, the reply answers that row's open
+as not taken. A fill is the owner's offer and no part of an answer, so
+a fill not taken leaves its reply as it was and costs a later record a
+trip to the owner. So the core's rows, closing ones among them, never
+take more than the share, and a stream of reads drops pages and never
+a node in use. Only a fill makes a row; an open never does, since a
+core open is made on a row the share already holds and an open that
+finds none is an owner open, so no row is kept past the share. A
+client's opens are rows of the core's open table, bounded by its
+grant's 4,096 as at rung 3, not by the share. The share is the tree's,
+not a client's: one client's reads can evict what another's use, which
+costs the other a fill and never a wrong answer. The block cache counts
 only its own entries: when it trims a block that a filled page still
 refers to, the bytes stay in memory, counted in the core's share and
-no longer in the cache's, so each share bounds what it holds and a
-tree's memory is bounded by the sum of its shares
-([design-storage.md](design-storage.md#the-metadata-cache)). Each
-tree's figure joins the storage design's open decision on shares.
+no longer in the cache's, so each share bounds what it holds and what
+a tree keeps for its fills and its blocks is bounded by the sum of its
+shares ([design-storage.md](design-storage.md#the-metadata-cache)).
+Each tree's figure joins the storage design's open decision on shares.
+
+On FAT the owner takes a row's open before the core says whether it
+takes the fill, so within one step the server's table holds that
+step's offers beside the core's rows, and the owner clunks the ones
+not taken before the step ends; an offer whose hold the table refuses
+with `enfile` is a fill the owner does not make. Between steps the
+core's rows take at most 57 of the server's 115 holds at a share of
+256 KiB, closing rows among them. The table's other holds are its
+clients', counted hold by hold, not node by node: each owner open's
+handle, a second open of a node already held among them, and each
+walk's hold for the record that walks. A client's open or walk meets
+`enfile` when those are spent, whatever the core's rows hold; the
+share sets how the table divides between them.
 
 **An owner's end.** An owner's row in its runtime's core is a resource
 of the owner's process, whose monitor fires at the owner's end, as an
 Erlang caller's does ([Waiting](#waiting)). The core then answers
 `EIO` to every record in flight at that owner, each into the lane it
 came on or to its caller in the runtime, empties and ends every node
-row of the owner's tree, whose holds ended with the owner, and keeps
-the owner's opens as ended rows that answer `EIO` to every record but
-`close`, until their client closes them or their grant or the client's
-domain ends. No core arms a deadline of its own.
+row of the owner's tree, whose opens ended with the owner, and keeps
+every client open on the tree, core opens and owner opens alike, as an
+ended open that answers `EIO` to every record but `close`, until its
+client closes it or its grant or the client's domain ends. No core arms a deadline of its own.
 An owner's waits on its medium carry the deadlines, 40 s for F2FS's
 and FAT's block requests and for a keeper's request through the window
 proxy, and a request past one ends the owner
@@ -2945,10 +3016,10 @@ make it answer one itself.
 | Tree | Its owner | What it fills | Its change report |
 | --- | --- | --- | --- |
 | F2FS, on `/data` and on a drive | the volume's process | attributes, the complete names of a directory one record read whole, pages | the files whose inode, node or dentry block values the step changes, read off the volume state as the step makes them dirty, the collector that also decides their versions; the whole tree when the step changes every file's version ([design-f2fs.md](design-f2fs.md#fills-and-change-reports)) |
-| FAT, on a drive | the FAT server's volume process | attributes and pages; no names, since FAT's compare folded | the files and directories whose node in the server's table the step changes, a named or a removed file's alike, and the directories whose entries the step changes in its batch, before any commit writes them ([design-drives.md](design-drives.md#fills-and-change-reports)) |
-| EROFS, `system` and a drive's | the volume's process | attributes, complete names, pages, with no hold | none: nothing changes it |
-| the media tree and a medium's raw tree | the media tree's process, the medium's raw process | nothing: their names change with a medium's arrival and end, which no record makes, and a raw read or write is a keeper's work on the medium | none |
-| a keeper's stream files, a display's `kbd` and `mouse` among them | the keeper | nothing: its reads wait for events | none |
+| FAT, on a drive | the FAT server's volume process | attributes and pages; no names, since FAT's compare folded | the files whose version the step draws, which it draws at every write, truncate and setattr whether or not the file's entry comes out different, a named or a removed file's alike; the files and directories whose node in the server's table the step changes; and the directories whose entries the step changes in its batch; all before any commit writes them ([design-drives.md](design-drives.md#fills-and-change-reports)) |
+| EROFS, `system` and a drive's | the volume's process | attributes, complete names, pages; its row's open keeps nothing at the server | none: nothing changes it |
+| the media tree and a medium's raw tree | the media tree's process, the medium's raw process | nothing, so every open of them is an owner open: their names change with a medium's arrival and end, which no record makes, and a raw read or write is a keeper's work on the medium | none |
+| a keeper's stream files, a display's `kbd` and `mouse` among them | the keeper | nothing, so every open of them is an owner open: its reads wait for events | none |
 
 What moves out of Erlang at a server is the decoding of other domains'
 records, the checks of a grant and an open, and the answer to a
@@ -3013,11 +3084,11 @@ the same for its reply. In the end state:
 
 | Call | On `/tmp` | On `/data` |
 | --- | --- | --- |
-| `lseek` with `SEEK_SET` or `SEEK_CUR`; `close` | one call P to S; the step answers | the same, since the offset and the opens are S's; a `close` that ends its description sends F the open's `close` after the reply, and no program waits for it |
+| `lseek` with `SEEK_SET` or `SEEK_CUR`; `close` | one call P to S; the step answers | the same, since the offset and the opens are S's; a `close` that ends its description sends F the open's `close` after the reply, and no program waits for it; F ends a core open's close itself and hands an owner open's to the volume |
 | `fstat`; `lseek` with `SEEK_END` | one call; the step answers | one call, answered `wait`; a lane S to F; F's step answers from what the volume filled; a lane F to S; a cell |
 | `stat`, `access` | one call; the resolver and the tree's step | the same five legs; S resolves to the place, F walks the complete names it holds and answers from the last node's row; a directory without complete names, or a node without its row's attributes, goes to the volume, a sixth leg |
 | `unlink`, `mkdir`, `rename` | one call; the resolver and the tree's step | the five legs and the volume's step, which runs the change and reports it to F's core before the reply |
-| `open` | one call; the step makes the description | for reading or with no access, of a node F holds a row of: the five legs, F makes the open, S the description; one that writes, creates or truncates, or of a node F holds no row of: the volume's step too, a sixth leg, which gives F its hold of the node |
+| `open` | one call; the step makes the description | for reading or with no access, through complete names F holds, of a node F holds a live row of whose row's open allows it: the five legs, F makes a core open, S the description; any other, one that writes, creates or truncates among them: the volume's step too, a sixth leg, which makes an owner open with its own handle |
 | `read`, 4 KiB or 64 KiB | one call; two copies: page to data slot, slot to buffer | the five legs; F copies the resident page into the lane's payload slot, S into the data slot, `liberx` into the buffer |
 | `write` | one call; two copies | the five legs and the volume's step, which writes the device before it answers, as [design-f2fs.md](design-f2fs.md#what-is-durable-when) says |
 
@@ -3032,7 +3103,7 @@ process, the grant and the volume, in three exchanges.
 | --- | --- |
 | One offset for every descriptor, thread and program that shares an open | an `open` makes one description in the caller's core; `dup` costs no request; a spawn, a fork and a passed descriptor add a share to the same description; steps run one at a time under the core's lock, and a record that waits holds the description's turn |
 | `O_APPEND` | on a tree of the core the step that writes sets the offset to the node's size first; at an owner the open carries the flag, the owner places the bytes at the end inside its own step, and its reply names where they landed |
-| Unlink while open | a node lives while a name or an open holds it, at the core and at every owner |
+| Unlink while open | a node lives while a name or an open holds it, at the core and at every owner; at a server an owner open holds it by its own handle and a core open by its row's open, which outlives every core open on it ([The serving core](#the-serving-core)) |
 | `rename` | one step of a memory tree, or one record that its owner runs as one transaction |
 | A request is answered once, and no answer reaches the wrong place | a waiting record is an entry with a generation; a reply is taken only for a live entry, from the owner it went to; an image's end detaches its records, and their replies still reach the core, which outlives every caller; a change made is never sent again ([Waiting](#waiting)) |
 | A request is answered with what it did | a record a keeper holds is answered by its keeper alone, and an open's end waits for those answers before the open goes, so a write that lands is never answered as failed; `EIO` answers only a failure, whose outcome it leaves unknown ([Trees](#trees)) |
@@ -3125,8 +3196,9 @@ the programs suite on QEMU; the others run on the host.
 | a 4 KiB `write` into new pages of a file in `/tmp` | the core's reserve empty | the program's kernel calls; steps; `short` answers; page fetches | 1; 2; 1; 1 |
 | an `unlink` of the last name of a closed 64 KiB file in `/tmp` | the reserve full | steps; pages returned to the domain, after the step | 1; 16 |
 | `stat` of a path of three names on another domain's tree whose names and attributes its owner filled | | records each way through the lanes; Erlang messages in either domain; opens made; rows left after the reply | 1 and 1; 0; 0; 0 |
-| `open` for reading, a 4 KiB `read` and `close` of a file of another domain's tree whose attributes and page its owner filled | | records each way through the lanes for each; records handed to the owner; holds the owner keeps after the `close` | 1 and 1; 0; 1, the core's, until its row is evicted |
+| `open` for reading, a 4 KiB `read` and `close` of a file of another domain's F2FS tree whose directories' complete names, attributes and page its owner filled | | records each way through the lanes for each; records handed to the owner; opens the owner makes; the owner's opens of the file after the `close` | 1 and 1; 0; 0; 1, the row's open, until its row ends |
 | the same at rung 3, on a stand-in owner | after a first record at that owner | frames each way between the domains, monitor signals among them; messages each way inside the client domain, through its sender; the owner's messages to any other process; opens made; the owner's rows after the reply | 1 and 1; 1 and 1; 0; 0; 0 |
+| `open` for reading by a path, a 4 KiB `read` and `close` of a file of another domain's FAT tree whose attributes and page its owner filled | | records handed to the owner for the `open`, the `read` and the `close`; opens the owner makes; the server's holds of the file after the `close` | 1, 0 and 1; 1, an owner open with its own handle; 1, the row's open, until its row ends |
 | a `mkdir` with `hold`, as the window system's client makes a window | a grant's owner over a stand-in tree, then the same grant with its opens spent | records handed to the owner for the directory and its open; opens made; directories made once the opens are spent | 1; 1; 0 |
 | a `write` of 4 KiB on another domain's file, then a `read` of it from a second client | | records handed to the owner; change reports in the owner's reply; the second client's answer | 1; 1; the bytes written |
 | `open`, a 4 KiB `read` and `close` on the same | | messages each way for each, the deferred `close` among them; copies of the read's bytes on both sides; the owner's rows and opens after the `close`'s reply | 1 and 1 each; 4: the cached block goes into the reply uncopied, then into the connection's lane, out of it, into the data slot, into the caller's buffer; 0 and 0 |
@@ -3180,6 +3252,8 @@ step. An owner is one process and runs one record at a time.
 | A process closes an open on which a keeper holds a read or a write, or ends | the owner flushes the keeper and takes no more records on the open; the keeper answers each held record, `EINTR` if nothing of it had begun and otherwise what it did; the owner sends each answer, or drops it for an ended caller, then clunks the open's handle and answers the close ([Trees](#trees)) | each held record's true result before the close's reply: a write that landed answers its count; nothing taken from the keeper for an ended caller |
 | A client domain stops reading its replies | each reply is written into its position at once and stays there, unread, and the client's entries stay in flight, at most its own 16 on each pool, so it sends no more than they allow; at rung 3 the owner's sends to it are refused and the replies stay in the owner's rows, at most 2 MiB; every other client is served | the other clients see nothing |
 | A grant is taken back while its owner has a record for it | the owner answers a record it has not run `EIO` and makes no open; the grant's opens end, each after its held records are answered as at a close, and no other grant's; a change already made stays made | `EIO` on that grant's files; a held record's true result |
+| A server's core ends a node row while the owner is running an open of the node | the row's `close` waits in the owner's queue behind the open; the open is an owner open with its own handle, and a fill in its answer, sent without an open since the owner has not yet seen the close, meets the closing row and is dropped; the close then lets the row's open go and no other ([The serving core](#the-serving-core)) | the open, as without the core |
+| A reply's fill does not fit the share once the core has dropped every page and closed every row it may | the fill is not taken; a row's open that came with it is answered as not taken and clunked by the owner in the same step | the reply, unchanged |
 | An owner, its domain or the connection ends | the caller's core answers `EIO` for every record in flight there and every description on it | `EIO` |
 | An owner faults | every client's records and opens on the tree answer `EIO`, where a grant's process ended one client's; its supervisor starts it again, a new pid, which a client reaches through a grant made again, as after a server's restart | `EIO`; a program opens again |
 | The sender faults, at rungs 3 and 4 | `kernel_sup` ends the runtime, since a restarted sender's pools would not match the owners' rows ([Crossings](#crossings), "The sender does not restart"); every owner drops the domain's rows and opens at its end | the domain's end |
@@ -3481,7 +3555,7 @@ none.
 | A reply reaches only its request | an alias and a monitor for each request, and the client's checks of its reply | the tag's generation, and the same checks on the tag |
 | A request that waits ends once | a keeper's completion | the entry ends at its reply or its owner's end; any other end detaches it |
 | A handle ends once, at its close or its holder's end | F10, with a monitor from the server to each fid owner of another domain | an open row ends at its `close`, its grant's end or its domain's end, which `monitor_node/2` reports |
-| An unlinked file lives while an open needs it, and one client's cleanup never frees another's | a hold for each grant's process, which the tree keys by its caller | an open's handle, which only its `clunk` lets go, and a walk's hold for one record ([Trees](#trees)) |
+| An unlinked file lives while an open needs it, and one client's cleanup never frees another's | a hold for each grant's process, which the tree keys by its caller | an open's handle, which only its `clunk` lets go, and a walk's hold for one record ([Trees](#trees)); at a server an owner open's own handle, or for a core open, which makes nothing at the owner but a hold, its node row's open ([The serving core](#the-serving-core)) |
 | One request at a time uses a shared offset | the description's process | the description's turn |
 | A description outlives a close while a request uses it | the description process's life | the description lives while a waiting record names it, and its owner's open is closed after |
 | A clunk or a `remove` waits for its fid's requests, and flushes answer in order | at every grant | at the bridge, for its edge |
@@ -3568,11 +3642,13 @@ waiting one land with package 3b ([Order of work](#order-of-work)).
 | A grant's opens are bounded (host, an owner) | 4,096 opens through one grant succeed and the next answers `EMFILE`, while another grant of the same domain on the tree still opens; after a `close` the grant opens once more | the count kept for the domain rather than the grant: the second grant's open answers `EMFILE`; or the count not lowered at a `close`: the open after it answers `EMFILE` |
 | The serving core holds only its owner's states (host, property, F2FS's volume over a stand-in device as the owner) | reads answered by the core interleaved with writes, truncations, renames and unlinks through the owner: every answer equals the owner's for a state between the record's arrival and its answer, and a read after a change's reply sees the change | the change report applied after the reply is published: a read after a write's reply returns the old bytes |
 | F2FS's report is its changes (host, the volume over a stand-in device as the owner, no checkpoint between the steps) | a create, a `mkdir`, a link, an unlink, an `rmdir`, a rename over an existing name, a setattr of the mode, of the times and of the size, a write and a truncate, each after a `stat` of every node it touches: after its reply the core's answer for each equals the volume's; a checkpoint, a cleaner pass and an `fsync` record report nothing | seeded apart: the report taken from the node blocks the step's plan writes, so after an unlink's reply the core still answers the name; the report taken from the files whose version the step draws, so after a `chmod`'s reply the core answers the old mode |
-| FAT's report is its changes (host, the FAT volume over a stand-in device as the owner) | an open file unlinked and then written, truncated and given new times, and a named file written while its directory's sector is still in the batch: after each reply an `fstat` through the core answers the volume's size and times | seeded apart: the report taken from the directories whose entries the batch changes alone, so the unlinked file's `fstat` answers its old size; the report taken at the batch's commit, so the named file's `stat` answers its old size until the commit |
-| A node row holds its node (host, the serving core with F2FS's volume and the FAT volume over stand-in devices as owners) | a file made resident by a `stat`, opened for reading by two clients, read from what is resident and closed: records handed to the owner 0; unlinked by a third client while open, it stays readable through the core and is freed at its last close, when the core closes its hold; a FAT file resident between two walks answers one path; a fill that crosses the core's close of its hold is not installed, and the owner's holds equal the core's rows after every reply | seeded apart: emptying a row's values closes its hold, so a read on the open after the unlink answers `estale`; a fill that crossed the close installed, so the FAT file's row keeps a path the table gave up, a write's report misses it and its `stat` answers the old size |
+| FAT's report is its changes (host, the FAT volume over a stand-in device as the owner) | an open file unlinked and then written, truncated and given new times, and a named file written while its directory's sector is still in the batch: after each reply an `fstat` through the core answers the volume's size and times; a named file read through the core, then overwritten in place by as many bytes within one two-second FAT time, so its first cluster, size and time come out as they were: the next read through the core answers the new bytes | seeded apart: the report taken from the directories whose entries the batch changes alone, so the unlinked file's `fstat` answers its old size; the report taken at the batch's commit, so the named file's `stat` answers its old size until the commit; the report taken from the table's nodes whose fields the step changes, so the overwritten file's read answers its old bytes |
+| A core open rests on its row's open (host, the serving core with F2FS's volume and the FAT volume over stand-in devices as owners) | an F2FS file made resident by a `stat` through complete names, opened for reading by two clients, read from what is resident and closed: records handed to the volume 0, opens it makes 0; opened again and unlinked by a third client, it stays readable through the core, a page never filled is read at the volume on the row's open, and the file is freed at the core's close of that open after the last close; a FAT file resident between two walks answers one path; a fill that crosses the core's close of a row's open is not installed, and after every reply the volume's set of the core's rows equals the core's rows, closing ones among them | seeded apart: the row's open made by `hold` for a file the fill names readable, so the read of the page never filled answers `EBADF`; emptying a row's values closes its open while a core open is on it, so a read after the unlink answers `estale`; a fill that crossed the close installed, so the FAT file's row keeps a path the table gave up, a write's report misses it and its `stat` answers the old size |
+| An owner open keeps its handle (host, the serving core with the FAT volume and a medium's raw tree over stand-in devices as owners) | two writing opens and a reading open of `/media/raw/diskN/data` through the core: the volumes come back at the second writer's close, while the reader is still open; a FAT file the core holds a row of, opened for writing through the volume while the core closes the row, so the open's answer crosses the close: the open writes, reads and closes on its own handle, and the file leaves the server's table only at that handle's `clunk` | seeded apart: one handle for each node, as one hold of each node would be, a second open answered from the first's handle and only the node's last close sent on, so the volumes come back only at the reader's close; the crossing open taken into its closing row as a core open, so after the row's close its `fstat` answers `ENOENT` |
+| The share bounds the core's rows at the owner (host, the serving core over the FAT volume on a stand-in device as the owner) | at a share of four rows, one client walks and `stat`s twenty files while another holds core opens on three: after every reply the server's table holds at most four of the core's opens, closing rows among them; every record is answered as without the core; a fill the core does not take leaves its reply as it was, and its row's open is clunked in the same step | seeded apart: a closing row not counted in the share, so fills that cross the closes leave the core with more than four at the server; a row's open the core did not take left unclunked, so the table holds more of the core's opens than the core has rows |
 | A record lane (host, two cores over shared memory in one process, and the two fuzz targets of its readers; and under ThreadSanitizer) | `file_records` records in flight on each pool, replies out of order, a cancel of a held read and of a waiting lock, a client that stops reading: every record is answered once, the cancelled ones `EINTR` by their keeper and the lock table, the server serves a second client meanwhile, and the two cores' copies race on no byte | seeded apart: the serving core admits a record at a position before it has replied to the one it took there, so the first record's reply is lost and its entry never comes back; the serving core looks at no word of a position it holds, so the cancelled read never ends; the reader copies a head with plain loads, which ThreadSanitizer reports |
 | A position, exhaustively (host, model) | both sides of one position, the client's free, sent, cancelled and retired and the serving core's idle, taken and replied, from generation 2^63 - 3 to the last, every interleaving of their steps, a cancel before and after the take and a reply before the cancel among them, with a peer that writes any value to any word at any time, stale and future generations among them: no reply completes an entry it was not written for, no record is taken twice, a cancel reaches the owner at most once, a held record ends at its cancel, an entry at the last generation is retired and never sent on, and an honest pair always ends with the entry free or retired | seeded apart: the client's core takes a reply without comparing its generation, so a reply to an earlier generation completes the later record; the serving core acts on a cancel of a generation it does not hold, so a cancel reaches the owner for a record it never took; the next generation drawn past the last, so a wrapped word completes an old record |
-| Fills and change reports, exhaustively (host, model, a stand-in owner over a tree of two directories, three files and a hard link from one directory to a file of the other) | every interleaving of a client's `stat`, lookup, open, read and close through the core with the owner's partial-page writes, creates, unlinks, renames, setattrs and truncations, each reply with its report and its fills, fills the step read before its change among them, and the core's evictions at a share of a few pages and rows: every answer the core gives equals the owner's for a state the owner had between the record's arrival and its answer, a name that complete names lack is missing at the owner, every qid the core answers is the node's current one through either link, and the owner's holds equal the core's rows | seeded apart: the report applied before the fills, so after a partial write's reply the page answers the old bytes; names that keep each child's qid version, so a walk after a write through the other link answers the old version; a directory whose attributes alone are resident taken as having complete names, so a name that exists answers `ENOENT`; a report that leaves out the directory a create writes, so after the create's reply the core answers the new name `ENOENT` |
+| Fills and change reports, exhaustively (host, model, a stand-in owner over a tree of two directories, three files and a hard link from one directory to a file of the other) | every interleaving of a client's `stat`, lookup, open, read and close through the core with the owner's partial-page writes, creates, unlinks, renames, setattrs and truncations, each reply with its report and its fills, fills the step read before its change among them, the core's evictions at a share of a few pages and rows, and opens through the owner whose answers cross the close of their node's row: every answer the core gives equals the owner's for a state the owner had between the record's arrival and its answer, a name that complete names lack is missing at the owner, every qid the core answers is the node's current one through either link, the owner's set of the core's rows equals the core's rows, and every open's node is held at the owner, by its own handle or by its row's open, until the open closes | seeded apart: an open through the owner taken into its node's row, so after a crossing close the model's owner frees an unlinked file an open still reads; the report applied before the fills, so after a partial write's reply the page answers the old bytes; names that keep each child's qid version, so a walk after a write through the other link answers the old version; a directory whose attributes alone are resident taken as having complete names, so a name that exists answers `ENOENT`; a report that leaves out the directory a create writes, so after the create's reply the core answers the new name `ENOENT` |
 | A record bell wakes the file thread (native suite, a serving domain whose schedulers are parked with nothing to run) | a client's `stat` through the record lane is answered, and the server's executors stay parked | the bell bound to the runtime's group: the delivery wakes an executor that finds nothing to run, and the `stat` is never answered |
 | A record held between the receive and the step (host, the file thread's loop over a stand-in wait) | the loop receives an image's record and is held; the image exits and a new image takes the index; the loop resumes: the step runs nothing and neither image's table, slots or cells change | the label without its generation: the record runs in the new image's table |
 | No owner hangs the session (programs suite, a stand-in server that stops answering and then stops reading its record lane) | with one program's read waiting at it, another program's calls on `/tmp` and on a second server, and the shell, stay responsive; `SIGTERM` ends the first program | the file thread waiting for room in the full lane: the second program's call on the second server stops |
@@ -3721,7 +3797,7 @@ from the package before it, never from today's stamped legs.
    by its reader to its file thread; the core of
    every runtime that serves files taking their records on its file
    thread and handing them to its owners, for every tree; then the
-   owners' fills, change reports and holds of the core's node rows,
+   owners' fills, change reports and the opens of the core's node rows,
    F2FS's volume first, then FAT's
    and EROFS's ([The serving core](#the-serving-core), "Each tree").
    The core's entries become the domain's count once `prim_file` is
@@ -3834,6 +3910,19 @@ device's write is most of a write.
   name, to decide what to forget. A hold that is its open's handle
   makes that release impossible to write and needs neither count
   ([Trees](#trees)).
+* **One hold of each node at a server's core, standing for every open
+  of it**, the owner's answer to an open folded into the node row's
+  hold and only the node's last close sent on. It loses what a tree
+  does at each open and each close: a raw file's count of writing
+  opens, whose barrier a remaining reader would then hold back, and an
+  open's access, since a hold with no access serves no read. An open
+  the owner answered while the row's close waited in its queue would
+  rest on a hold already let go. Telling the opens that have no effect
+  at the owner from the others, and keeping a handle for each of the
+  others, removes all three ([The serving core](#the-serving-core),
+  "Two kinds of open"). Sending every open and close to the owner
+  removes them too, at a step of the owner for each, which an open for
+  reading of a resident F2FS file does not need.
 * **A second resolver in C for programs only.** Two implementations of
   one decision.
 * **A session's mapper for read-only shared mappings of a file that can
@@ -4016,7 +4105,7 @@ Every decision this design needed is taken
 | [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)) |
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; T1 and T6 go; T3's holds are an open's handle, let go only by its `clunk`, and a walk's for one record ([Trees](#trees)) |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
-| [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; a block the cache trims while a filled page refers to it counted in the core's share alone; each tree's fill share in the open decision on shares; the FAT volume as an owner, its fills and its change reports, the core's row of a FAT node as one hold of the server's table, EROFS's fills, and the media and raw trees filling nothing |
+| [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; a block the cache trims while a filled page refers to it counted in the core's share alone; each tree's fill share in the open decision on shares; the FAT volume as an owner, its fills and its change reports, the core's row of a FAT node as one open of the server's table and every other open the volume's own, with its handle, EROFS's fills, and the media and raw trees filling nothing |
 | [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator, a record protocol's kind word `@NAME` of a top-level `flags` type ([Sets of flags are the ABI's](#the-records-binary-form)), and the record's binary form, which takes the place of the program protocol's `file` and `local` cases ([The record's binary form](#the-records-binary-form)); on Fiasco a doorbell another domain rings is bound to no thread above the base, so a record lane's bell binds to its reader's file thread ([design-fiasco.md](design-fiasco.md#urgency)) |
 | [design-domains.md](design-domains.md#record-lanes), [design-system.md](design-system.md#the-domain-library) | a connection between a domain and a file server it holds a grant at has two record lanes beside its two lanes, made and charged with it, each a ring of 32 records, 16 for work entries and 16 for wait entries, with a payload slot of 64 KiB for each, and each with a bell its reader binds to its file thread; a process whose sends to another domain are bounded by what it has in flight runs with `async_dist` ([design-domains.md](design-domains.md#flow-control)) |
 | [design-system.md](design-system.md) property 16, `abi/services/files.txt` | a tree service's facet takes no quantities, so property 16 keeps the floor of `files_max_frame_min` on each receiver's `max_frame` and loses its clause on the facet's `max_request` ([Admission](#admission)) |

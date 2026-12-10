@@ -1664,30 +1664,43 @@ does for every tree:
   otherwise the first whose uppercase form is equal
   (`erx_fat_name.erl:97-120`), which names compared as bytes cannot
   answer, so every lookup and listing reaches the volume. The core
-  holds each node it keeps a row of by the volume's `hold`, so the
-  node stays in the volume's table, keeping its path and its place's
-  key, for as long as the core keeps its row ([Identity](#identity));
-  that is what lets the report find it. Its change report is derived
-  from its changes, never listed for each operation and never read
-  off the sectors it writes, which the batch may keep until a later
-  commit: it is every node of the table whose value the step changes,
-  a named file's and a removed file's alike, since a write, a
-  truncate or a setattr of an unlinked open file changes its node and
-  publishes no entry, and every directory whose entries the step
-  places, removes or rewrites in the batch, which the directory
-  module names as it changes them. A node no hold names is in no row,
-  so it needs no report, and the volume fills nothing of a removed
-  file, so its row lives only while its opens do. The core answers an
-  open for reading of a node it holds; every other open reaches the
-  volume, and a node's last close reaches it as the core's close of
-  its hold.
-* **EROFS** fills attributes, complete names and pages, takes no hold,
-  and its report is always empty, since nothing changes a mounted
-  image.
+  holds each node it keeps a row of by the row's open, which the
+  volume makes for it as for a client, for reading a file the fill
+  names readable and by `hold` otherwise, so the node stays in the
+  volume's table, keeping its path and its place's key, for as long
+  as the core keeps its row ([Identity](#identity)); that is what
+  lets the report find it. Its change report is derived from its
+  changes, never listed for each operation and never read off the
+  sectors it writes, which the batch may keep until a later commit.
+  It is every file whose version the step draws, which the volume
+  draws at every write, truncate and setattr of a file, a named
+  file's and a removed file's alike, whether or not the file's entry
+  comes out different: an overwrite in place within one two-second
+  FAT time leaves the entry's first cluster, size and time as they
+  were and changes only the file's bytes, and a removed file
+  publishes no entry at all. With them it is every node of the table
+  whose value the step changes, as a rename moves where a file's
+  entry lies, and every directory whose entries the step places,
+  removes or rewrites in the batch, which the directory module names
+  as it changes them. A node no hold names is in no row, so it needs
+  no report, and the volume fills nothing of a removed file, so its
+  row lives only while the core's opens on it do. Since FAT fills no
+  names, an open by a path walks at the volume and is the volume's
+  own, with its own handle, whose close reaches the volume; the core
+  makes an open itself, for reading or with no access, only with no
+  names from an open its client holds and of a node it keeps a row of
+  ([design-file-requests.md](design-file-requests.md#the-serving-core),
+  "Two kinds of open"). A node's last close reaches the volume as the
+  `clunk` of the last handle that names it, an open's own or a row's.
+* **EROFS** fills attributes, complete names and pages, its row's open
+  keeps nothing at the volume, and its report is always empty, since
+  nothing changes a mounted image.
 * **F2FS** on a drive fills and reports as on `/data`
   ([design-f2fs.md](design-f2fs.md#fills-and-change-reports)).
-* **The media tree and a medium's raw tree** fill nothing. The media
-  tree's names change with a medium's arrival and end, which no record
+* **The media tree and a medium's raw tree** fill nothing, so every
+  open of them is the tree's own, with its own handle and its own
+  close, and a raw file counts each writing open as without the core.
+  The media tree's names change with a medium's arrival and end, which no record
   makes, and a raw read or write is its raw process's work on the
   medium, with its deadline; a writing open of the raw tree first
   finishes every volume it covers ([Raw sectors](#raw-sectors)), whose

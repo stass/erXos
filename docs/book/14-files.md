@@ -578,10 +578,16 @@ which answers it for the trees it holds or hands it to the tree's
 owner, and records between domains travel core to core over record
 lanes. At a server, the core answers from memory what the tree's
 owner has filled into it, a file's attributes, a directory's names
-when it has all of them and a file's pages, and makes the opens for
-reading of what it holds. It holds each such file at the owner by
-one open of its own, so the file keeps its identity and an unlinked
-file its storage while the core needs them. With each reply the
+when it has all of them and a file's pages. It holds each file it
+keeps values of at the owner by one open of its own, so the file
+keeps its identity and an unlinked file its storage while the core
+needs them, and it makes itself only the opens, for reading or with
+no access, that the owner would have made with no effect but that
+hold, and ends their closes itself. Every other open, a writer's, a
+create's or a raw disk's among them, is the owner's, with its own
+handle and its own close, so whatever a tree does at an open or a
+close, such as counting a disk's writers, it still does once for
+each. With each reply the
 owner hands it the files its step changed, read off the owner's own
 state rather than the blocks it writes, and the core drops them after
 taking the reply's fills and before the reply leaves, so it never

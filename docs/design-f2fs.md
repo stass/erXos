@@ -460,14 +460,21 @@ fills before its report's drops, so a value the step read before its
 change, an inode's old attributes or the old bytes a partial write
 merges, never outlives the reply. What to fill is the volume's choice
 and changes no answer, only which records reach it. The core holds
-each node it keeps a row of by the volume's `hold`, one handle for the
-node however often it is filled, so an unlinked file the core still
-has open stays readable through it, and the core's close of that
-handle at the row's end is the last close that starts the file's
-freeing ([Orphan cleanup](#orphan-cleanup)). An open for reading of a
-node the core holds never reaches the volume. The volume passes its
-fill share and the price of its hold to the core when it starts
-serving.
+each node it keeps a row of by the row's open, one open the volume
+makes for the core, for reading a regular file the fill names readable
+and by `hold` otherwise, however often the node is filled. An open for
+reading or with no access that the core makes itself, of a node it
+keeps a row of and through names it holds complete, never reaches the
+volume: it reads on the row's open, which outlives it, so an unlinked
+file the core still has open stays readable, and the core's close of
+the row's open at the row's end is the last close that starts the
+file's freeing ([Orphan cleanup](#orphan-cleanup)), when no open of
+the volume's own still holds it. Every other open, one that writes,
+creates or truncates and one whose walk reaches the volume, is the
+volume's own, with its own handle and its own close
+([design-file-requests.md](design-file-requests.md#the-serving-core),
+"Two kinds of open"). The volume passes its fill share and the price
+of a row's open to the core when it starts serving.
 
 ### A chain never spans a mount
 

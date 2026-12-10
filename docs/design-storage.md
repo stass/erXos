@@ -2955,8 +2955,13 @@ tree beneath an entry"). The path depends on what the format offers:
   that price all the same. When it is full, a walk, the one into the
   volume's root included, an open, a `hold` or a create that would add
   a hold fails with `enfile`. The file core's row of a node is one
-  such hold, an open with no access of the core's, kept while the core
-  keeps the row, and its share bounds how many it keeps
+  such hold, the row's open, which the server makes for the core as for
+  a client and which the core keeps until the server answers its close;
+  the core's share bounds how many it keeps, and the rest of the table
+  is its clients', each owner open's handle and each walk's hold
+  counted alone. An open the core makes itself, for reading or with no
+  access, holds nothing at the server beyond its row's open; every
+  other open is the server's own, with its own handle
   ([design-file-requests.md](design-file-requests.md#the-serving-core)).
   A file that no hold names leaves the table, so a file closed
   and opened again may get a new path, which costs a client's cache a
