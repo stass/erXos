@@ -23,11 +23,11 @@ module Erx
                 -fno-stack-protector -mno-outline-atomics -Wa,--noexecstack].freeze
     # What names a sysroot's header tree (merge_headers), before its digest.
     HEADERS_PREFIX = 'include-'
-    # Where merge_headers copies a tree before naming it, outside HEADERS_PREFIX's names.
     # What the first tier leaves out, so that a program calling it fails to link
     # (docs/design-programs.md, "The POSIX-lite personality"); musl/ORIGIN.md lists the
     # sources removed for it.
     FIRST_TIER_ABSENT = %w[_Fork execl execle execlp execv execve execvp execvpe fexecve fork vfork].freeze
+    # Where merge_headers copies a tree before naming it, outside HEADERS_PREFIX's names.
     HEADERS_STAGING = 'include.new'
 
     # The CPU's sources under source that trap to a kernel with no replacement under
@@ -52,13 +52,16 @@ module Erx
       traps = Musl.unreplaced_traps(source)
       raise Error, "musl sources trap past liberx: #{traps.join(', ')}" unless traps.empty?
 
-      FileUtils.mkdir_p(directory)
-      bin = File.dirname(@compiler)
-      arguments = ['-f', File.join(source, 'Makefile'), "-j#{jobs}", "srcdir=#{source}", "ARCH=#{ARCH}", "CC=#{@compiler}",
-                   "CFLAGS_AUTO=#{CFLAGS.join(' ')}", "AR=#{bin}/llvm-ar", "RANLIB=#{bin}/llvm-ranlib", "ERX_ROOT=#{@root}", "ERX_GEN=#{File.join(@root, Generated::OUTPUT)}",
-                   "ERX_COMPILER_INCLUDE=#{compiler_include}", 'lib/libc.a']
-      @runner.run(['gmake', *arguments], name: 'musl-build', deadline: 900, chdir: directory)
+      make('lib/libc.a', directory: directory, jobs: jobs, name: 'musl-build', deadline: 900)
       File.join(directory, 'lib/libc.a')
+    end
+
+    # Writes under directory only the headers musl's build generates (its headers
+    # target), which include_directories searches first: for a compile against musl's
+    # headers that links no libc.a. Returns directory.
+    def generate_headers(directory:)
+      make('headers', directory: directory, jobs: 1, name: 'musl-headers', deadline: 60)
+      directory
     end
 
     # In search order, for a program compiled with -nostdinc against this musl. The
@@ -112,6 +115,16 @@ module Erx
     private
 
     def source = File.join(@root, 'musl')
+
+    # Runs musl's Makefile for the erxos arch on target, building in directory.
+    def make(target, directory:, jobs:, name:, deadline:)
+      FileUtils.mkdir_p(directory)
+      bin = File.dirname(@compiler)
+      arguments = ['-f', File.join(source, 'Makefile'), "-j#{jobs}", "srcdir=#{source}", "ARCH=#{ARCH}", "CC=#{@compiler}",
+                   "CFLAGS_AUTO=#{CFLAGS.join(' ')}", "AR=#{bin}/llvm-ar", "RANLIB=#{bin}/llvm-ranlib", "ERX_ROOT=#{@root}",
+                   "ERX_GEN=#{File.join(@root, Generated::OUTPUT)}", "ERX_COMPILER_INCLUDE=#{compiler_include}", target]
+      @runner.run(['gmake', *arguments], name: name, deadline: deadline, chdir: directory)
+    end
 
     def compiler_include
       output, status = Open3.capture2(@compiler, '-print-resource-dir')

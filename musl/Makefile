@@ -1,4 +1,6 @@
-# Modified by erXos: an arch may layer on a CPU's arch (ARCH_CPU).
+# Modified by erXos: an arch may layer on a CPU's arch (ARCH_CPU), and the headers
+# target writes only the generated headers (GENH), for a compile against musl's
+# headers that needs no library.
 #
 # Makefile for musl (requires GNU make)
 #
@@ -94,6 +96,8 @@ all:
 else
 
 all: $(ALL_LIBS) $(ALL_TOOLS)
+
+headers: $(GENH)
 
 OBJ_DIRS = $(sort $(patsubst %/,%,$(dir $(ALL_LIBS) $(ALL_TOOLS) $(ALL_OBJS) $(GENH) $(GENH_INT))) obj/include)
 
@@ -241,4 +245,4 @@ clean:
 distclean: clean
 	rm -f config.mak
 
-.PHONY: all clean install install-libs install-headers install-tools
+.PHONY: all headers clean install install-libs install-headers install-tools

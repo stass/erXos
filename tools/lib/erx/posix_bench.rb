@@ -160,10 +160,10 @@ module Erx
     # Answers the parts (ProductionImage::Added) and the toybox program's path.
     def bench_parts(root:, runner:, compiler:, linker:, platform:, fiasco:, directory:)
       codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
-      libc = NativeRuntime.new(root: root, runner: runner, compiler: compiler, linker: linker, fiasco: fiasco,
-                               platform: platform).build.libc
+      runtime = NativeRuntime.new(root: root, runner: runner, compiler: compiler, linker: linker, fiasco: fiasco,
+                                  platform: platform).build
       program, library = toybox(root: root, runner: runner, compiler: compiler, linker: linker, platform: platform,
-                                fiasco: fiasco, libc: libc, directory: directory)
+                                fiasco: fiasco, libc: runtime.libc, headers: runtime.headers, directory: directory)
       corpus = corpus_entries(root: root, directory: File.join(directory, 'corpus'), codec: codec)
       attributed = ProductionImage::Archive.new(path: library, label: 'toybox libbenchtoybox.a', license: BenchToybox::LICENSE,
                                                 status: DependencyStatus::PERMANENT, notices: BenchToybox::NOTICES)
@@ -174,22 +174,28 @@ module Erx
         toybox: program.fetch(:program) }.freeze
     end
 
-    # The bench's toybox (BenchToybox) for erXos, built under directory: toybox's sources
-    # compiled as inherited C (NativeRoot#inherited_archive), which an image attributes
-    # whole under toybox's license, and linked as the program TOYBOX from
-    # NativeRoot::PROGRAM against libc, the runtime's musl. Answers the program
+    # The bench's toybox (BenchToybox) for erXos, built under directory: its archive
+    # (toybox_archive), compiled against headers, the runtime's musl header tree, and linked
+    # as the program TOYBOX from NativeRoot::PROGRAM against libc, the runtime's musl. Answers the program
     # (NativeRoot#build_task_receipted) and the archive.
-    def toybox(root:, runner:, compiler:, linker:, platform:, fiasco:, libc:, directory:)
+    def toybox(root:, runner:, compiler:, linker:, platform:, fiasco:, libc:, headers:, directory:)
       Runtime.reading(root: root) do
         native = NativeRoot.new(root: root, runner: runner, compiler: compiler, linker: linker, platform: platform, fiasco: fiasco)
-        tree = BenchToybox.generate(root: root, runner: runner, directory: File.join(directory, 'toybox-generated'))
-        archive = native.inherited_archive(name: 'benchtoybox', base: tree.root, sources: tree.sources,
-                                           flags: [*BenchToybox::FLAGS, *BenchToybox::ERXOS_FLAGS, '-I', tree.root],
-                                           directory: File.join(directory, 'toybox-objects'))
+        archive = toybox_archive(root: root, runner: runner, native: native, headers: headers, directory: directory)
         [native.build_task_receipted(name: TOYBOX, sources: NativeRoot::PROGRAM, directory: File.join(directory, 'toybox'),
                                      archives: [archive, libc, CompilerRt.archive(root: root, runner: runner, compiler: compiler)]),
          archive]
       end
+    end
+
+    # toybox's sources for erXos, compiled under directory against headers, a musl header
+    # tree (Musl#merge_headers), as inherited C (NativeRoot#inherited_archive), which an
+    # image attributes whole under toybox's license. Answers the archive.
+    def toybox_archive(root:, runner:, native:, headers:, directory:)
+      tree = BenchToybox.generate(root: root, runner: runner, directory: File.join(directory, 'toybox-generated'))
+      native.inherited_archive(name: 'benchtoybox', base: tree.root, sources: tree.sources,
+                               flags: [*BenchToybox::FLAGS, *BenchToybox::ERXOS_FLAGS, '-I', tree.root],
+                               headers: headers, directory: File.join(directory, 'toybox-objects'))
     end
 
     # BenchCorpus's tree and archive written under directory, each a file entry under

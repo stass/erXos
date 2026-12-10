@@ -344,14 +344,15 @@ module Erx
     # Inherited C as an archive a task links (build_task_receipted's archives), attributed
     # whole by the image that carries the program (ProductionImage::Archive), as Doom's and
     # LVGL's are. Its sources, relative to base, compile with the task code generation
-    # (CODE_FLAGS), musl's headers and flags, the code's own, and never with FLAGS:
-    # inherited code keeps its own warnings and dialect (CLAUDE.md, "Dependencies"), so -Werror and -pedantic judge erXos's own code alone. base is
+    # (CODE_FLAGS), musl's headers (headers, a tree Musl#merge_headers made) and flags, the
+    # code's own, and never with FLAGS: inherited code keeps its own warnings and dialect
+    # (CLAUDE.md, "Dependencies"), so -Werror and -pedantic judge erXos's own code alone. base is
     # mapped to name in what the objects record, so no image holds the build's path.
     # Answers directory/lib<name>.a.
-    def inherited_archive(name:, base:, sources:, flags:, directory:)
+    def inherited_archive(name:, base:, sources:, flags:, headers:, directory:)
       FileUtils.mkdir_p(directory)
       memo = CompileMemo.new(root: @root, runner: @runner)
-      common = [@compiler, *CODE_FLAGS, *flags, '-isystem', File.join(@source, self.class.libc_headers(@source)),
+      common = [@compiler, *CODE_FLAGS, *flags, '-isystem', headers,
                 "-ffile-prefix-map=#{base}=#{name}"]
       objects = sources.each_with_index.map do |source, index|
         object = File.join(directory, "#{index}-#{File.basename(source, '.c')}.o")
