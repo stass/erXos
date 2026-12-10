@@ -16,7 +16,13 @@ leaves out `kconfig/` (Linux's kconfig, GPL-2.0, never read or built),
 Each file erXos changes says so in a `Modified by erXos` notice at its top:
 `lib/xwrap.c`, `lib/lib.h` and `toys/posix/xargs.c`, whose commands start
 over `posix_spawnp`, and `lib/portability.h`, which builds for erXos
-(`-D__erxos__`) as for Linux, erXos's C library being musl. On erXos,
+(`-D__erxos__`) as for Linux, erXos's C library being musl. erXos's first
+tier has no `fork`, `vfork` or `exec`, so its build leaves out `xfork`
+(`lib/portability.c`), `xvdaemon`, `xexec` and `xvforkwrap`, and
+`xpopen_setup` refuses the two cases that need a forked child: a callback,
+and a second copy of toybox itself, which `tar` starts to extract or list a
+compressed archive from input it cannot seek back in, such as a pipe
+(docs/design-programs.md, toybox). On erXos,
 `xargs` goes on when `liberx` refuses its `SIGUSR1` and `SIGUSR2` handlers.
 
 The inventory records the imported bytes and their license evidence.

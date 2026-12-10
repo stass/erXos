@@ -2,7 +2,9 @@
  *
  * Copyright 2006 Rob Landley <rob@landley.net>
  *
- * Modified by erXos: declares xspawn_stdin (lib/xwrap.c).
+ * Modified by erXos: declares xspawn_stdin (lib/xwrap.c); a build for erXos
+ * (-D__erxos__), which has no exec or vfork, does not declare xvdaemon,
+ * xexec, xvforkwrap or XVFORK, so a call to one fails to build.
  */
 
 // llist.c
@@ -123,8 +125,10 @@ void xputsl(char *s, int len);
 void xputsn(char *s);
 void xputs(char *s);
 void xputc(char c);
+#ifndef __erxos__
 void xvdaemon(void);
 void xexec(char **argv);
+#endif
 pid_t xpopen_setup(char **argv, int *pipes, void (*callback)(char **argv));
 pid_t xpopen_both(char **argv, int *pipes);
 pid_t xspawn_stdin(char **argv, char *path, int flags);
@@ -420,8 +424,10 @@ char *relative_path(char *from, char *to, int abs);
 void names_to_pid(char **names, int (*callback)(pid_t pid, char *name),
     int scripts);
 
+#ifndef __erxos__
 pid_t __attribute__((returns_twice)) xvforkwrap(pid_t pid);
 #define XVFORK() xvforkwrap(vfork())
+#endif
 
 // Wrapper to make xfuncs() return (via siglongjmp) instead of exiting.
 // Assigns true/false "did it exit" value to first argument.

@@ -155,15 +155,32 @@ module Erx
     # The bench's toybox and corpus as the image's parts, built under directory
     # (docs/design-bench.md, "How erXos runs the program"): toybox (BenchToybox) as the
     # program TOYBOX of the release's /bin, the one place a session's program starts
-    # programs from, linked from NativeRoot::PROGRAM and toybox's sources compiled as
-    # inherited C (NativeRoot#inherited_archive), which the image attributes whole under
-    # toybox's license; and BenchCorpus's tree and archive under CORPUS, read-only. Answers
-    # the parts (ProductionImage::Added) and the toybox program's path.
+    # programs from, as PosixBench.toybox builds it and attributed whole under toybox's
+    # license (ProductionImage::Archive); and BenchCorpus's tree and archive under CORPUS, read-only.
+    # Answers the parts (ProductionImage::Added) and the toybox program's path.
     def bench_parts(root:, runner:, compiler:, linker:, platform:, fiasco:, directory:)
       codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
       libc = NativeRuntime.new(root: root, runner: runner, compiler: compiler, linker: linker, fiasco: fiasco,
                                platform: platform).build.libc
-      program, library = Runtime.reading(root: root) do
+      program, library = toybox(root: root, runner: runner, compiler: compiler, linker: linker, platform: platform,
+                                fiasco: fiasco, libc: libc, directory: directory)
+      corpus = corpus_entries(root: root, directory: File.join(directory, 'corpus'), codec: codec)
+      attributed = ProductionImage::Archive.new(path: library, label: 'toybox libbenchtoybox.a', license: BenchToybox::LICENSE,
+                                                status: DependencyStatus::PERMANENT, notices: BenchToybox::NOTICES)
+      { added: ProductionImage::Added.new(entries: [ProductionImage.program_entry(TOYBOX, program, codec: codec), *corpus].freeze,
+                                          inputs: [*program.fetch(:inputs), *corpus.flat_map { |entry| entry.values_at('artifact', 'receipt') },
+                                                   File.join(root, BenchCorpus::SOURCE)].uniq.freeze,
+                                          imports: {}.freeze, archives: [attributed].freeze),
+        toybox: program.fetch(:program) }.freeze
+    end
+
+    # The bench's toybox (BenchToybox) for erXos, built under directory: toybox's sources
+    # compiled as inherited C (NativeRoot#inherited_archive), which an image attributes
+    # whole under toybox's license, and linked as the program TOYBOX from
+    # NativeRoot::PROGRAM against libc, the runtime's musl. Answers the program
+    # (NativeRoot#build_task_receipted) and the archive.
+    def toybox(root:, runner:, compiler:, linker:, platform:, fiasco:, libc:, directory:)
+      Runtime.reading(root: root) do
         native = NativeRoot.new(root: root, runner: runner, compiler: compiler, linker: linker, platform: platform, fiasco: fiasco)
         tree = BenchToybox.generate(root: root, runner: runner, directory: File.join(directory, 'toybox-generated'))
         archive = native.inherited_archive(name: 'benchtoybox', base: tree.root, sources: tree.sources,
@@ -173,14 +190,6 @@ module Erx
                                      archives: [archive, libc, CompilerRt.archive(root: root, runner: runner, compiler: compiler)]),
          archive]
       end
-      corpus = corpus_entries(root: root, directory: File.join(directory, 'corpus'), codec: codec)
-      attributed = ProductionImage::Archive.new(path: library, label: 'toybox libbenchtoybox.a', license: BenchToybox::LICENSE,
-                                                status: DependencyStatus::PERMANENT, notices: BenchToybox::NOTICES)
-      { added: ProductionImage::Added.new(entries: [ProductionImage.program_entry(TOYBOX, program, codec: codec), *corpus].freeze,
-                                          inputs: [*program.fetch(:inputs), *corpus.flat_map { |entry| entry.values_at('artifact', 'receipt') },
-                                                   File.join(root, BenchCorpus::SOURCE)].uniq.freeze,
-                                          imports: {}.freeze, archives: [attributed].freeze),
-        toybox: program.fetch(:program) }.freeze
     end
 
     # BenchCorpus's tree and archive written under directory, each a file entry under

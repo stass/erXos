@@ -1,7 +1,7 @@
 // Workarounds for horrible build environment idiosyncrasies.
 //
 // Modified by erXos: a build for erXos (-D__erxos__) takes the Linux case below,
-// and its O_PATH is 0, as on macOS.
+// and its O_PATH is 0, as on macOS. It has no fork, so xfork is not declared.
 
 // Instead of polluting the code with strange #ifdefs to work around bugs
 // in specific compiler, library, or OS versions, localize all that here
@@ -302,7 +302,7 @@ typedef double FLOAT;
 typedef float FLOAT;
 #endif
 
-#ifndef __uClinux__
+#if !defined(__uClinux__) && !defined(__erxos__)
 pid_t xfork(void);
 #endif
 

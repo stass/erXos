@@ -2870,7 +2870,14 @@ toybox enters the tree as erXos's code, with an `ORIGIN.md`, and builds as
 one multicall program over the POSIX-lite personality. Its library's process
 helpers, which use `vfork` and `exec`, are rewritten over `posix_spawn` in
 erXos's tree, so `env`, `timeout`, `watch`, `xargs` and `find -exec` start
-programs. Its applets that need a terminal, `fork` or process groups, such
+programs. The helpers' two cases that need a forked child, a callback run
+in the child before its command and a second copy of toybox itself, which
+`tar` starts to extract or list a compressed archive from input it cannot
+seek back in, such as a pipe, fail in the first tier with an error naming
+the missing `fork`: the first tier stays without `fork` at the cost of that
+`tar` case, which a first-tier user runs as two commands, the decompressor
+writing a file and `tar` reading it. Its applets that need a terminal,
+`fork` or process groups, such
 as `sh`, `less` and `setsid`, build in the second tier
 ([The second tier](#the-second-tier)); those that report or change UNIX's
 users, groups and logins, `login` among them, are not built, since erXos

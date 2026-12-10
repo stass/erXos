@@ -10,7 +10,10 @@
  * pipes moved to the child's standard input and output by file actions, so
  * a system without fork or vfork starts it (docs/design-programs.md,
  * toybox); xspawn_stdin, the same for a command whose standard input is a
- * file, is new.
+ * file, is new. A build for erXos (-D__erxos__) has no fork, vfork or exec,
+ * which erXos's first tier leaves out of its C library: xvdaemon, xvforkwrap
+ * and xexec are not built, and xpopen_setup refuses a callback or a rerun of
+ * this program, the two cases that need a forked child.
  */
 
 #include "toys.h"
@@ -192,6 +195,7 @@ void xputc(char c)
   xferror(stdout);
 }
 
+#ifndef __erxos__
 // daemonize via vfork(). Does not chdir("/"), caller should do that first
 // note: restarts process from command_main()
 void xvdaemon(void)
@@ -245,6 +249,7 @@ void xexec(char **argv)
   if (!toys.stacktop) _exit(toys.exitval);
   xexit();
 }
+#endif
 
 // Start argv over posix_spawnp with actions, or die as xexec does: a command
 // not found exits 127, one that cannot run 126.
@@ -284,11 +289,19 @@ pid_t xspawn_stdin(char **argv, char *path, int flags)
 //           NULL treated as {0, 1}, I.E. leave stdin/stdout as is
 // callback: run in a forked child before argv; a command started without
 //           one goes over posix_spawnp, and no fork is made.
+// A build for erXos has no fork, so it refuses a callback and a rerun.
 // return: pid of child process
 pid_t xpopen_setup(char **argv, int *pipes, void (*callback)(char **argv))
 {
   int cestnepasun[4], pid;
   posix_spawn_file_actions_t actions;
+
+#ifdef __erxos__
+  // A callback runs in a forked child, and a rerun is a forked copy of this
+  // process: neither exists without fork. Refused before any pipe is made.
+  if (!argv) error_exit("can't run a second copy here: no fork");
+  if (callback) error_exit("can't start %s here: no fork", *argv);
+#endif
 
   // Make the pipes?
   memset(cestnepasun, 0, sizeof(cestnepasun));
@@ -317,6 +330,7 @@ pid_t xpopen_setup(char **argv, int *pipes, void (*callback)(char **argv))
       if (out > 2 && out != in) posix_spawn_file_actions_addclose(&actions, out);
     }
     pid = xspawn(argv, &actions);
+#ifndef __erxos__
   } else if (!(pid = CFG_TOYBOX_FORK ? xfork() : XVFORK())) {
     // Child process: Dance of the stdin/stdout redirection.
     // cestnepasun[1]->cestnepasun[0] and cestnepasun[3]->cestnepasun[2]
@@ -378,6 +392,9 @@ pid_t xpopen_setup(char **argv, int *pipes, void (*callback)(char **argv))
 
   // Parent process: vfork had a shared environment, clean up.
   if (!CFG_TOYBOX_FORK) **toys.argv &= 0x7f;
+#else
+  }
+#endif
 
   if (pipes) {
     if (cestnepasun[1]) {

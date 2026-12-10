@@ -2,6 +2,9 @@
  *
  * Copyright 2012 Rob Landley <rob@landley.net>
  * Copyright 2012 Georgi Chorbadzhiyski <gf@unixsol.org>
+ *
+ * Modified by erXos: a build for erXos (-D__erxos__), which has no fork, does
+ * not build xfork.
  */
 
 #include "toys.h"
@@ -19,7 +22,7 @@
 // re-exec self without depending on the filesystem, I'm all ears),
 // and use the arguments to signal reentry.
 
-#if CFG_TOYBOX_FORK
+#if CFG_TOYBOX_FORK && !defined(__erxos__)
 pid_t xfork(void)
 {
   pid_t pid = fork();
