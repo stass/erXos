@@ -1133,9 +1133,9 @@ otherwise ([Waiting](#waiting)).
 **The record's version** is the leading 16 bits of the SHA-256 of the
 canonical text of `file.txt`'s protocol, every record, case, flag,
 field, kind, mark, named value and status with its number, each
-top-level `flags` type a kind names with its bits, and the value of
-each limit a kind takes a bound from, derived as a reader's
-version is
+top-level `flags` type a kind names with its bits, the value of each
+limit a kind takes a bound from, and the number of each errno of
+`abi/errno.txt` a reply may carry, derived as a reader's version is
 ([design-abi.md](design-abi.md#numeric-assignment-and-versions)). Every
 decoder of a record checks the version in its head, so a record
 written against other layouts, from a program built with another

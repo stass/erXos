@@ -11,7 +11,7 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
--export([corpus/0, cases/1]).
+-export([corpus/0, cases/1, reply_cases/1]).
 
 %% Each record of both forms with the tag its decoder is handed.
 corpus() ->
@@ -125,6 +125,84 @@ changed(Bytes) ->
     [<<Before/binary, (Byte bxor (1 bsl Bit)), After/binary>>
      || At <- lists:seq(0, byte_size(Bytes) - 1), Bit <- [0, 1, 7],
         <<Before:At/binary, Byte, After/binary>> <- [Bytes]].
+
+%% The reply cases of test/host/erx_file_record_c_test.rb, written to File as lines
+%% "FORM RECORD REPLY EXPECTED", RECORD and REPLY in hex: for every record of the corpus,
+%% an errno, wait, held, a sample of its own reply and stopped walks of each place
+%% field at every count and at a link or an errno, each changed by one bit at every
+%% byte; EXPECTED is error, or the reply as ~w prints it with each map as {map, Pairs}.
+reply_cases(File) ->
+    Lines = [reply_line(Form, R, B)
+             || {Form, R} <- corpus(),
+                Reply <- [{error, enoent}, wait, held, sample(Form, R) | walks(Form, R)],
+                Bytes <- [erx_file_record:encode_reply(Form, R, Reply)],
+                B <- [Bytes, <<100000:32/little, 0:32>>, <<Bytes/binary, 0>> | changed(Bytes)]],
+    ok = file:write_file(File, Lines).
+
+%% A reply is taken when it decodes to the record under a tag of either pool: held on
+%% a wait entry is the carrier's to refuse, as the pool a tag names is.
+reply_line(Form, R, Bytes) ->
+    Tags = case Form of owner -> [{work, 0, 1}, {wait, 0, 1}]; caller -> [element(2, R)] end,
+    Decoded = [D || T <- Tags, {ok, D} <- [erx_file_record:decode_reply(Form, setelement(2, R, T), Bytes)]],
+    Expected = case Decoded of
+                   [Reply | _] -> io_lib:format("~w", [sorted_maps(Reply)]);
+                   [] -> "error"
+               end,
+    [atom_to_list(Form), " ", binary:encode_hex(erx_file_record:encode(Form, R)), " ", binary:encode_hex(Bytes), " ",
+     Expected, "\n"].
+
+-define(QID, {16#80, 3, 99}).
+
+%% A reply each record's operation answers, in Form.
+sample(Form, R) ->
+    case element(1, R) of
+        open -> {ok, 5, lists:duplicate(qids(Form, element(3, R)), ?QID)};
+        read -> {ok, <<"ab">>};
+        write -> {ok, 1, 0};
+        getattr when Form =:= owner -> {ok, attr()};
+        getattr -> {ok, attr(), 7};
+        readdir -> {ok, [{?QID, 1, 0, <<"e">>}]};
+        mkdir when element(tuple_size(R), R) -> {ok, 3, ?QID};
+        mkdir -> {ok, ?QID};
+        symlink -> {ok, ?QID};
+        readlink -> {ok, <<"t">>};
+        statfs -> {ok, maps:from_list([{Key, 1} || Key <- [type, bsize, blocks, bfree, bavail, files, ffree, fsid,
+                                                         namelen]])};
+        getxattr -> {ok, 1, <<"v">>};
+        listxattr -> {ok, 2, <<"a", 0>>};
+        getlock -> {ok, unlck, 0, 0, 0};
+        seek -> {ok, 5};
+        chdir -> {ok, <<"/a">>};
+        getfl -> {ok, rdwr, [nonblock]};
+        _ -> ok
+    end.
+
+qids(owner, {_, _, Names, _}) -> max(1, length(Names));
+qids(_, _) -> 1.
+
+attr() ->
+    maps:from_list([{valid, []}, {qid, ?QID}
+                    | [{Key, 0} || Key <- [mode, uid, gid, nlink, rdev, size, blksize, blocks, gen, data_version]]]
+                   ++ [{Key, {0, 0}} || Key <- [atime, mtime, ctime, btime]]).
+
+%% Stopped walks of each place field of an owner's record: at every count to one past
+%% its names, at a link or an errno, with the qids a stop holds and one more.
+walks(owner, R) ->
+    [{walked, Field, Count, Met, lists:duplicate(Qids, ?QID)}
+     || {Field, {_, _, Names, _}} <- places(R),
+        Count <- lists:seq(0, length(Names) + 1),
+        Met <- [link, enoent],
+        Qids <- [Count, Count + 1]];
+walks(caller, _) ->
+    [].
+
+%% The place fields of an owner's record as file.txt names them: place and then to, or
+%% rename_open's to alone.
+places(R) ->
+    Places = [P || P <- tl(tl(tuple_to_list(R))), is_tuple(P), tuple_size(P) =:= 4,
+                   lists:member(element(1, P), [grant, open]), is_list(element(3, P))],
+    Names = case element(1, R) of rename_open -> [to]; _ -> [place, to] end,
+    lists:zip(lists:sublist(Names, length(Places)), Places).
 
 %% Which pool a tag may name is the carrier's rule, which no decoder of bytes sees, so an
 %% owner's record is taken when it decodes under a tag of either pool.

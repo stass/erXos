@@ -9,7 +9,8 @@
  * owner's; the rest is a head, its operation's size, and a slot that ends
  * where the input ends, so a read past the head, its sizes or the slot is a
  * sanitizer report. A record it takes is written back and must be exactly
- * the bytes it took.
+ * the bytes it took, and the bytes after its tail are decoded as a reply to
+ * it, whose sizes must lie within what it was handed.
  */
 
 #include <stdbool.h>
@@ -23,8 +24,38 @@
 int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 
 static erx_file_record_t record;
+static erx_file_reply_t reply;
 static uint8_t back_head[ERX_FILE_HEAD_MAX];
 static uint8_t back_tail[1 << 17];
+
+/*
+ * The bytes after a decoded record's tail as a reply to it: a head of the
+ * size its status gives, in a buffer that ends where the head ends, and the
+ * rest its slot, so a read past either is a sanitizer report.
+ */
+static void
+reply_to(const uint8_t *b, size_t len)
+{
+	size_t head_len;
+	uint8_t *head, *slot;
+
+	if (len < ERX_FILE_STATUS_BYTES)
+		return;
+	head_len = erx_file_reply_head_size(&record, (int32_t)(b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24));
+	if (head_len > len)
+		return;
+	head = malloc(head_len);
+	slot = malloc(len - head_len + 1);
+	if (head == NULL || slot == NULL)
+		abort();
+	memcpy(head, b, head_len);
+	memcpy(slot, b + head_len, len - head_len);
+	if (erx_file_reply_decode(&record, head, head_len, slot, len - head_len, &reply) &&
+	    (reply.size != head_len || reply.tail.len > len - head_len || reply.tail.copied > sizeof(reply.tail.copy)))
+		abort();
+	free(head);
+	free(slot);
+}
 
 int
 LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
@@ -52,10 +83,11 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	memcpy(head, data, head_len);
 	memcpy(slot, data + head_len, slot_len);
 	if (erx_file_record_decode(form, head, head_len, slot, slot_len, &record)) {
-		if (record.tail > slot_len || record.copied > sizeof(record.copy) ||
+		if (record.tail.len > slot_len || record.tail.copied > sizeof(record.tail.copy) ||
 		    !erx_file_record_write(&record, slot, back_head, back_tail, sizeof(back_tail)) ||
-		    memcmp(back_head, head, head_len) != 0 || memcmp(back_tail, slot, record.tail) != 0)
+		    memcmp(back_head, head, head_len) != 0 || memcmp(back_tail, slot, record.tail.len) != 0)
 			abort();
+		reply_to(slot + record.tail.len, slot_len - record.tail.len);
 	}
 	free(head);
 	free(slot);

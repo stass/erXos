@@ -6,12 +6,16 @@
 /*
  * The C decoder of the file record (liberx/erx_file_record.c) against
  * erx_file_record and erx_file_grammar (test/host/erx_file_record_c_test.rb).
- * Each line of standard input is "FORM HEX", a record's bytes; each line of
- * output is "error", or the decoded record as Erlang's ~w prints it with its
- * tag the atom tag and each map as {map, Pairs} in key order, after the record written back from the decoded one has
- * been compared with the bytes. A record's bytes are its head and exactly
- * the tail its sizes cover, as a binary carries it; the decoder is handed
- * the tail in a slot of its own that ends where the bytes end.
+ * Run as "driver records", each line of standard input is "FORM HEX", a
+ * record's bytes; each line of output is "error", or the decoded record as
+ * Erlang's ~w prints it with its tag the atom tag and each map as
+ * {map, Pairs} in key order, after the record written back from the decoded
+ * one has been compared with the bytes. Run as "driver replies", each line
+ * is "FORM RECORD REPLY", a record and a reply to it in hex; each line of
+ * output is "error", or the decoded reply as ~w prints it. A record's or a
+ * reply's bytes are its head and exactly the tail its sizes cover, as a
+ * binary carries it; the decoder is handed the tail in a slot of its own
+ * that ends where the bytes end.
  */
 
 #include <stdbool.h>
@@ -31,7 +35,8 @@ static uint8_t back_tail[sizeof(bytes)];
 
 /* What the printer reads: the decoded record and the slot it came from. */
 typedef struct print {
-	const erx_file_record_t	*r;
+	const uint8_t		*head;
+	const erx_file_tail_t	*tail;
 	const uint8_t		*slot;
 	uint16_t		 span;
 } print_t;
@@ -105,7 +110,7 @@ by_name(const void *a, const void *b)
 static void
 node(print_t *p, const erx_file_node_t *n)
 {
-	const uint8_t *h = (const uint8_t *)p->r->head;
+	const uint8_t *h = p->head;
 	const erx_file_node_t *sorted[32];
 	const erx_file_span_t *s;
 	uint64_t v, mask;
@@ -202,9 +207,9 @@ node(print_t *p, const erx_file_node_t *n)
 		return;
 	case ERX_FILE_NODE_TEXT:
 	case ERX_FILE_NODE_LIST:
-		s = &p->r->span[p->span++];
+		s = &p->tail->span[p->span++];
 		{
-			const uint8_t *b = s->copy == ERX_FILE_NOT_COPIED ? p->slot + s->at : p->r->copy + s->copy;
+			const uint8_t *b = s->copy == ERX_FILE_NOT_COPIED ? p->slot + s->at : p->tail->copy + s->copy;
 
 			if (n->kind == ERX_FILE_NODE_TEXT) {
 				binary(b, s->len);
@@ -230,7 +235,7 @@ form_member(erx_file_form_t form, const erx_file_node_t *n)
 static void
 print_record(erx_file_form_t form, const erx_file_record_t *r, const uint8_t *slot)
 {
-	print_t p = { .r = r, .slot = slot };
+	print_t p = { .head = (const uint8_t *)r->head, .tail = &r->tail, .slot = slot };
 
 	printf("{%s,tag", r->op->name);
 	for (uint16_t i = 0; i < r->op->nfields; i++) {
@@ -244,8 +249,152 @@ print_record(erx_file_form_t form, const erx_file_record_t *r, const uint8_t *sl
 	printf("}\n");
 }
 
-int
-main(void)
+/* The bytes of the hex word at *cursor into out; its length, or -1. */
+static long
+hex_word(char **cursor, uint8_t *out, size_t room)
+{
+	char *hex = *cursor;
+	size_t len = 0;
+
+	for (; hex[0] != '\n' && hex[0] != '\0' && hex[0] != ' '; hex += 2) {
+		unsigned byte;
+
+		if (len == room || sscanf(hex, "%2x", &byte) != 1)
+			return (-1);
+		out[len++] = (uint8_t)byte;
+	}
+	*cursor = hex[0] == ' ' ? hex + 1 : hex;
+	return ((long)len);
+}
+
+/* The record a reply answers: its head's size from its operation, the rest its tail. */
+static bool
+decode_record(erx_file_form_t form, const uint8_t *b, size_t len, uint8_t **slot)
+{
+	uint16_t number = len >= 2 ? (uint16_t)le(b, 2) : 0;
+	size_t head_len = number >= 1 && number <= ERX_FILE_OP_MAX && erx_file_ops[number].number == number ?
+	    erx_file_ops[number].size : 8;
+
+	if (head_len > len)
+		return (false);
+	/* The slot ends where the bytes end, so a read past it is a sanitizer report. */
+	*slot = malloc(len - head_len + 1);
+	if (*slot == NULL)
+		abort();
+	memcpy(*slot, b + head_len, len - head_len);
+	return (erx_file_record_decode(form, b, head_len, *slot, len - head_len, &record) &&
+	    record.tail.len == len - head_len);
+}
+
+static bool
+answered(const erx_file_node_t *n)
+{
+	const uint8_t *h = (const uint8_t *)record.head;
+
+	return (n->when == 0 || h[erx_file_nodes[record.op->fields + n->when - 1].offset] == 1);
+}
+
+static const char *
+errno_name(int32_t number)
+{
+	for (unsigned i = 0; i < ERX_FILE_ERRNOS; i++)
+		if (erx_file_errnos[i].number == number)
+			return (erx_file_errnos[i].name);
+	return ("?");
+}
+
+/* The reply as Erlang's ~w prints it. */
+static void
+print_reply(erx_file_form_t form, const erx_file_reply_t *reply, const uint8_t *slot)
+{
+	print_t p = { .head = (const uint8_t *)reply->head, .tail = &reply->tail, .slot = slot };
+	const erx_file_op_t *op = record.op;
+	int32_t met;
+	unsigned place = 0;
+
+	if (reply->status > 0) {
+		printf("{error,%s}\n", errno_name(reply->status));
+	} else if (reply->status == ERX_FILE_STATUS_HELD) {
+		printf("held\n");
+	} else if (reply->status == ERX_FILE_STATUS_WALKED) {
+		printf("{walked,");
+		for (uint16_t i = 0; i < op->nfields; i++) {
+			const erx_file_node_t *n = &erx_file_nodes[op->fields + i];
+
+			if ((n->rules & ERX_FILE_RULE_PLACE) && place++ == p.head[ERX_FILE_WALKED_FIELD])
+				printf("%s", n->name);
+		}
+		met = (int32_t)le(p.head + ERX_FILE_WALKED_MET, 4);
+		printf(",%u,%s,", p.head[ERX_FILE_WALKED_COUNT], met == 0 ? "link" : errno_name(met));
+		node(&p, &erx_file_nodes[ERX_FILE_WALKED_QIDS_NODE]);
+		printf("}\n");
+	} else {
+		bool any = false;
+
+		for (uint16_t i = 0; i < op->nreply; i++) {
+			const erx_file_node_t *n = &erx_file_nodes[op->reply + i];
+
+			if (!form_member(form, n) || !answered(n))
+				continue;
+			printf("%s", any ? "," : "{ok,");
+			node(&p, n);
+			any = true;
+		}
+		printf("%s\n", any ? "}" : "ok");
+	}
+}
+
+static int
+replies(void)
+{
+	static char line[LINE_MAX_BYTES + 16];
+	static uint8_t reply_bytes[sizeof(bytes)];
+	static erx_file_reply_t reply;
+	char form_word[8];
+
+	while (fgets(line, sizeof(line), stdin) != NULL) {
+		char *cursor = strchr(line, ' ');
+		erx_file_form_t form;
+		uint8_t *slot = NULL, *reply_slot = NULL;
+		long len, reply_len;
+		size_t head_len;
+
+		if (cursor == NULL || sscanf(line, "%7s", form_word) != 1)
+			return (2);
+		form = strcmp(form_word, "caller") == 0 ? ERX_FILE_CALLER : ERX_FILE_OWNER;
+		cursor++;
+		len = hex_word(&cursor, bytes, sizeof(bytes));
+		reply_len = hex_word(&cursor, reply_bytes, sizeof(reply_bytes));
+		if (len < 0 || reply_len < 0)
+			return (2);
+		if (!decode_record(form, bytes, (size_t)len, &slot)) {
+			printf("norecord\n");
+			free(slot);
+			continue;
+		}
+		head_len = reply_len >= 4 ? erx_file_reply_head_size(&record, (int32_t)le(reply_bytes, 4)) : 8;
+		if (head_len > (size_t)reply_len) {
+			printf("error\n");
+			free(slot);
+			continue;
+		}
+		reply_slot = malloc((size_t)reply_len - head_len + 1);
+		if (reply_slot == NULL)
+			abort();
+		memcpy(reply_slot, reply_bytes + head_len, (size_t)reply_len - head_len);
+		if (!erx_file_reply_decode(&record, reply_bytes, head_len, reply_slot, (size_t)reply_len - head_len,
+		    &reply) || reply.size != head_len || reply.tail.len != (size_t)reply_len - head_len)
+			printf("error\n");
+		else
+			print_reply(form, &reply, reply_slot);
+		free(slot);
+		free(reply_slot);
+	}
+	return (0);
+}
+
+static int
+records(void)
 {
 	static char line[LINE_MAX_BYTES + 16];
 	char form_word[8];
@@ -281,14 +430,24 @@ main(void)
 			return (2);
 		memcpy(slot, bytes + head_len, len - head_len);
 		if (!erx_file_record_decode(form, bytes, head_len, slot, len - head_len, &record) ||
-		    record.tail != len - head_len)
+		    record.tail.len != len - head_len)
 			printf("error\n");
 		else if (!erx_file_record_write(&record, slot, back_head, back_tail, sizeof(back_tail)) ||
-		    memcmp(back_head, bytes, head_len) != 0 || memcmp(back_tail, slot, record.tail) != 0)
+		    memcmp(back_head, bytes, head_len) != 0 || memcmp(back_tail, slot, record.tail.len) != 0)
 			printf("mismatch\n");
 		else
 			print_record(form, &record, slot);
 		free(slot);
 	}
 	return (0);
+}
+
+int
+main(int argc, char **argv)
+{
+	if (argc == 2 && strcmp(argv[1], "records") == 0)
+		return (records());
+	if (argc == 2 && strcmp(argv[1], "replies") == 0)
+		return (replies());
+	return (2);
 }

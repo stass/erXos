@@ -8,7 +8,7 @@ module Erx
       none: 'the file record decoder walks a generated table over its arguments alone, with no private header: ' \
             'include/erx/file_record.h (generated) and include/erx/utf8.h are its whole interface, it allocates ' \
             'nothing, and no design names a rule of the form only the decoder may do something',
-      unchecked_objects: %w[liberx/erx_file_record.c liberx/erx_utf8.c]
+      unchecked_objects: %w[liberx/erx_file_record.c]
     )
   end
 end

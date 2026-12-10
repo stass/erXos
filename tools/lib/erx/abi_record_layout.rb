@@ -41,12 +41,12 @@ module Erx
       # A list: its bytes' count at offset; its elements packed as element.
       List = Data.define(:offset, :max, :packed_max, :element)
       # A packed element: an integer, a text with a u16 length, or a tuple of them.
-      PackedInt = Data.define(:width)
+      PackedInt = Data.define(:width, :max)
       PackedText = Data.define(:max, :utf8, :refuse)
       PackedTuple = Data.define(:members)
-      # A record's or a reply's member: its name, its form's mark (nil in both)
+      # A record's or a reply's member: its name, its kind's name, its form's mark (nil in both)
       # and, for a reply field answered "when" a boolean request field, that field.
-      Member = Data.define(:name, :mark, :node, :when_field)
+      Member = Data.define(:name, :kind, :mark, :node, :when_field)
       # An operation: its number, name and mark, the head's size and members
       # after the word of its number and version, and the ok reply's.
       Operation = Data.define(:number, :name, :mark, :size, :fields, :reply_size, :reply, :places)
@@ -93,7 +93,7 @@ module Erx
           size, alignment = measure(kind, kinds)
           offset = align(at, alignment)
           at = offset + size
-          Member.new(name: name, mark: marks[name], node: node(kind, kinds, offset), when_field: whens[name])
+          Member.new(name: name, kind: kind, mark: marks[name], node: node(kind, kinds, offset), when_field: whens[name])
         end
         [list.freeze, at]
       end
@@ -192,11 +192,14 @@ module Erx
       end
 
       def packed(kind_name, kinds)
-        return PackedInt.new(width: WIDTHS.fetch(kind_name)) if WIDTHS.key?(kind_name)
+        return PackedInt.new(width: WIDTHS.fetch(kind_name), max: nil) if WIDTHS.key?(kind_name)
 
         kind = kinds.fetch(kind_name)
         case kind.fetch(:form)
-        when 'integer' then PackedInt.new(width: WIDTHS.fetch(kind.fetch(:base)))
+        when 'integer'
+          raise ArgumentError, "a list element's integer #{kind_name} has named values" unless kind.fetch(:named, []).empty?
+
+          PackedInt.new(width: WIDTHS.fetch(kind.fetch(:base)), max: kind[:max]&.fetch(:value))
         when 'text' then PackedText.new(max: kind.dig(:max, :value), utf8: kind.fetch(:utf8), refuse: kind.fetch(:refuse))
         when 'tuple' then PackedTuple.new(members: kind.fetch(:elements).map { |item| packed(item, kinds) })
         else raise ArgumentError, "a list element of form #{kind.fetch(:form)} has no packing"

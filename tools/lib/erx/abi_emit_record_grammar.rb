@@ -225,20 +225,24 @@ module Erx
         end
       end
 
-      # A walk stops at a link only where the place follows it: short of the
-      # place's last name, or at that name when its link is follow, since a
-      # nofollow place hands the operation the link itself
-      # (docs/design-file-requests.md#the-records-binary-form).
+      # A walk stops where one of Records::WALKED_STOPS allows, short of the
+      # place's names (docs/design-file-requests.md#the-records-binary-form).
       def walked_replies(record)
+        stops = Records::WALKED_STOPS.map { |stop| walked_stop(stop) }.join("\n                 orelse ")
         record.fetch(:places).map do |place|
           names = fields(record, 'owner').map { |field, _| field == place ? '{_, _, Names, Link}' : '_' }
           "reply_shape(owner, #{pattern(record.fetch(:name), ['_'] + names)}, {walked, #{place}, WalkedCount, Met, Qids}) ->\n" \
             "    is_integer(WalkedCount) andalso WalkedCount < length(Names)\n" \
             "        andalso #{check(Records::QIDS_KIND)}(Qids)\n" \
-            "        andalso ((Met =:= link andalso WalkedCount >= 0 andalso length(Qids) =:= WalkedCount + 1\n" \
-            "                  andalso (Link =:= follow orelse WalkedCount + 1 < length(Names)))\n" \
-            "                 orelse (WalkedCount >= 1 andalso is_error({error, Met}) andalso length(Qids) =:= WalkedCount))"
+            "        andalso (#{stops})"
         end
+      end
+
+      def walked_stop(stop)
+        met = stop.met == :link ? 'Met =:= link' : 'is_error({error, Met})'
+        follows = "(Link =:= #{Records::LINK_CASES.first} orelse WalkedCount + 1 < length(Names))" if stop.last_follows
+        "(#{[met, "WalkedCount >= #{stop.min_count}", "length(Qids) =:= WalkedCount + #{stop.qids_extra}", follows]
+              .compact.join(' andalso ')})"
       end
 
       # held, for a record that holds: only on a work entry, since one on a

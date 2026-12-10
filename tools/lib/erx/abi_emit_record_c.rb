@@ -18,7 +18,9 @@ module Erx
       L = RecordLayout
       KINDS = %w[INT BOOL ATOMS FLAGS UNION CASE TUPLE MAP TEXT LIST NAMED PINT PTEXT PTUPLE].freeze
       RULES = { 'signed' => 0x01, 'bounded' => 0x02, 'mask' => 0x04, 'utf8' => 0x08, 'nul' => 0x10,
-                'slash' => 0x20, 'empty' => 0x40, 'dot' => 0x80, 'dotdot' => 0x100 }.freeze
+                'slash' => 0x20, 'empty' => 0x40, 'dot' => 0x80, 'dotdot' => 0x100, 'place' => 0x200,
+                'qids' => 0x400, 'copied' => 0x800 }.freeze
+      MEASURES = %w[value bytes length packed].freeze
       MARKS = { nil => 'ERX_FILE_BOTH', 'caller' => 'ERX_FILE_CALLER', 'owner' => 'ERX_FILE_OWNER' }.freeze
       TYPES = { 1 => 'uint8_t', 2 => 'uint16_t', 4 => 'uint32_t', 8 => 'uint64_t' }.freeze
       # The cell a program's reply lands in: 16 to a page, the sequence word in its last 8 bytes.
@@ -26,19 +28,23 @@ module Erx
 
       def self.outputs(schema)
         schema.protocols.select { |protocol| protocol.key?(:records) }.each_with_object({}) do |protocol, files|
-          emitter = new(protocol, msg_words: schema.constants.fetch('msg_words').value)
+          emitter = new(protocol, msg_words: schema.constants.fetch('msg_words').value,
+                                  slot_bytes: schema.constants.fetch('prog_data_slot_bytes').value)
           files["include/erx/#{emitter.short}_record.h"] = emitter.header
           files["liberx/generated/#{emitter.short}_record.c"] = emitter.source
         end.freeze
       end
 
-      def initialize(protocol, msg_words:)
+      def initialize(protocol, msg_words:, slot_bytes:)
         @msg_words = msg_words
+        @slot_bytes = slot_bytes
         @protocol = protocol
         @layout = L.of(protocol)
         @kinds = protocol.fetch(:kinds)
         @nodes = []
+        @checks = []
         @ops = @layout.fetch(:operations).map { |op| flatten(op) }
+        @walked_qids = append([row(walked_qids_node)])
         check_bounds!
       end
 
@@ -55,7 +61,7 @@ module Erx
 
       def source
         [banner, '', '#include <stddef.h>', '#include <stdint.h>', '', "#include <erx/#{short}_record.h>", '',
-         nodes_table, '', ops_table, '', asserts, ''].join("\n")
+         nodes_table, '', ops_table, '', reply_tables, '', asserts, ''].join("\n")
       end
 
       private
@@ -74,16 +80,73 @@ module Erx
         fields = add_members(op.fields, nil)
         names = op.fields.map(&:name)
         reply = add_members(op.reply, names)
-        { op: op, fields: fields, reply: reply }
+        record = @protocol.fetch(:records).find { |item| item.fetch(:name) == op.name }
+        checks = record.fetch(:checks).map do |item|
+          # A check's request field is in both forms, so every decoded record holds it.
+          raise ArgumentError, "#{op.name}: a check's request field is marked" if op.fields.find { |m| m.name == item.dig(:request, :field) }.mark
+
+          { reply: reply.first + op.reply.index { |m| m.name == item.dig(:reply, :field) },
+            reply_measure: measure(item.fetch(:reply)),
+            request: fields.first + names.index(item.dig(:request, :field)), request_measure: measure(item.fetch(:request)) }
+        end
+        { op: op, fields: fields, reply: reply, holds: record.fetch(:holds), cancels: record.fetch(:cancels),
+          checks: [@checks.size.tap { @checks.concat(checks) }, checks.size] }
       end
 
+      # A check's measure as the C reads it. A packed list's measure is its
+      # bytes in the tail, which holds only while each element packs into the
+      # tail in its kind's packed count of fixed bytes and its name's.
+      def measure(item)
+        if item.fetch(:measure) == 'packed'
+          kind = @kinds.fetch(item.fetch(:kind))
+          element = L.node(item.fetch(:kind), @kinds, 0).element
+          unless packed_fixed(element) == kind.dig(:packed, :value)
+            raise ArgumentError, "#{item.fetch(:kind)}: packed #{kind.dig(:packed, :value)} is not its elements' fixed bytes"
+          end
+        end
+        "#{upper}_MEASURE_#{item.fetch(:measure).upcase}"
+      end
+
+      def packed_fixed(node)
+        case node
+        in L::PackedInt then node.width
+        in L::PackedText then 2
+        in L::PackedTuple then node.members.sum { |m| packed_fixed(m) }
+        end
+      end
+
+      # A member's row, marked as a place or as the qids a reply answers.
       def add_members(members, request_names)
         rows = members.map do |member|
           row(member.node, mark: member.mark, name: member.name).tap do |item|
             item.when = request_names && member.when_field ? request_names.index(member.when_field) + 1 : 0
+            item.rules |= RULES['place'] if member.kind == 'place'
+            item.rules |= RULES['qids'] if member.kind == Records::QIDS_KIND
           end
         end
         [append(rows), rows.size]
+      end
+
+      # The qids of a stopped walk: a list of the kind a reply answers, at the
+      # walked body's offset.
+      def walked_qids_node
+        member = operations.flat_map(&:reply).find { |m| m.kind == Records::QIDS_KIND }
+        raise ArgumentError, 'a record protocol answers qids' unless member
+        # A place field is in both forms, so the walk of a record of either form finds its places.
+        raise ArgumentError, 'a place field is marked' if operations.flat_map(&:fields).any? { |m| m.kind == 'place' && m.mark }
+
+        member.node.with(offset: @layout.dig(:walked, :qids))
+      end
+
+      # The index among a place's owner case's fields of its names (a list)
+      # or its link (Records.place!), the same in every owner case.
+      def place_child(form)
+        indexes = @kinds.dig('place', :cases).reject { |item| item[:mark] == 'caller' }.map do |item|
+          item.fetch(:fields).index { |field| field == Records::LINK_KIND ? form == :link : @kinds.dig(field, :form) == form.to_s }
+        end
+        raise ArgumentError, "place: its #{form} moves between owner cases" unless indexes.uniq.size == 1 && indexes.first
+
+        indexes.first
       end
 
       # Appends rows contiguously, then their children; answers the first's index.
@@ -141,11 +204,13 @@ module Erx
         in L::Text
           base('TEXT', offset: node.offset, mark: mark, name: name).tap do |item|
             item.rules = text_rules(node)
+            item.rules |= RULES['copied'] unless item.rules.zero?
             item.value = node.max
             item.bytes = node.max
           end
         in L::List
           base('LIST', offset: node.offset, mark: mark, name: name).tap do |item|
+            item.rules = RULES['copied']
             item.value = node.max
             item.bytes = node.max * packed_max(node.element)
             item.children << packed_row(node.element)
@@ -157,7 +222,12 @@ module Erx
 
       def packed_row(node)
         case node
-        in L::PackedInt then base('PINT').tap { |item| item.width = node.width }
+        in L::PackedInt
+          base('PINT').tap do |item|
+            item.width = node.width
+            item.rules = node.max ? RULES['bounded'] : 0
+            item.value = node.max || 0
+          end
         in L::PackedText then base('PTEXT').tap { |item| item.value = node.max; item.rules = text_rules(node) }
         in L::PackedTuple then base('PTUPLE').tap { |item| node.members.each { |m| item.children << packed_row(m) } }
         end
@@ -181,12 +251,16 @@ module Erx
         end
       end
 
-      # The varying fields one record of either form may hold, and the bytes
-      # of those a reader copies: texts with a rule over their bytes, and lists.
-      def spans_max = @ops.map { |item| varying(@nodes[item[:fields].first, item[:fields].last]).size }.max
-      def copy_max = @ops.map { |item| varying(@nodes[item[:fields].first, item[:fields].last]).select { |n| copied?(n) }.sum(&:bytes) }.max
+      # The varying fields one record, reply or stopped walk may hold, and the
+      # bytes of those a reader copies, which the copied rule bit marks: texts
+      # with a rule over their bytes, and lists. Every tail lies in one data
+      # slot, so no decode copies more than a slot holds; the decoder refuses
+      # a span or a copy past these bounds rather than trusting them.
+      def tails = @ops.flat_map { |item| [item[:fields], item[:reply]] } + [[@walked_qids, 1]]
+      def spans_max = tails.map { |first, count| varying(@nodes[first, count]).size }.max
+      def copy_max = [tails.map { |first, count| varying(@nodes[first, count]).select { |n| copied?(n) }.sum(&:bytes) }.max, @slot_bytes].min
 
-      def copied?(row) = row.kind == 'LIST' || (row.kind == 'TEXT' && row.rules != 0)
+      def copied?(row) = row.rules.anybits?(RULES['copied'])
 
       def varying(rows)
         rows.flat_map do |item|
@@ -207,7 +281,23 @@ module Erx
          "#define\t#{upper}_SPANS_MAX\t#{spans_max}",
          "#define\t#{upper}_COPY_MAX\t#{copy_max}",
          "#define\t#{upper}_CELL_BYTES\t#{CELL}",
+         "/* A reply head's status word: an i32 and four zero bytes. */",
+         "#define\t#{upper}_STATUS_BYTES\t#{L::REPLY_FIELDS}",
+         "/* A stopped walk's body: its offsets, its size and the node of its qids. */",
+         *@layout.fetch(:walked).map { |name, offset| "#define\t#{upper}_WALKED_#{name.upcase}\t#{offset}" },
+         "#define\t#{upper}_WALKED_SIZE\t#{@layout.fetch(:walked_size)}",
+         "#define\t#{upper}_WALKED_QIDS_NODE\t#{@walked_qids}",
+         "#define\t#{upper}_WALKED_STOPS\t#{Records::WALKED_STOPS.size}",
+         "/* A place's owner case: its names' and its link's index among its fields, and follow's number. */",
+         "#define\t#{upper}_PLACE_NAMES\t#{place_child(:list)}",
+         "#define\t#{upper}_PLACE_LINK\t#{place_child(:link)}",
+         "#define\t#{upper}_LINK_FOLLOW\t#{link_follow}",
+         "#define\t#{upper}_ERRNOS\t#{@protocol.fetch(:errnos).size}",
          '', 'enum {', *operations.map { |op| "\t#{upper}_OP_#{op.name.upcase} = #{op.number}," }, '};', ''].join("\n")
+      end
+
+      def link_follow
+        @kinds.dig(Records::LINK_KIND, :cases).find { |item| item.fetch(:atoms) == [Records::LINK_CASES.first] }.fetch(:number)
       end
 
       def types
@@ -247,21 +337,61 @@ module Erx
           \tconst char\t*name;
           } #{prefix}_node_t;
 
-          /* An operation: its head's and its ok reply's sizes and members. */
+          /*
+           * An operation: its head's and its ok reply's sizes and members, whether
+           * it may be answered held or is a cancel, and its check lines.
+           */
           typedef struct #{prefix}_op {
           \tconst char\t*name;
           \tuint16_t\tnumber;
           \tuint8_t\t\tmark;
+          \tbool\t\tholds;
+          \tbool\t\tcancels;
           \tuint16_t\tsize;
           \tuint16_t\treply_size;
           \tuint16_t\tfields;
           \tuint16_t\tnfields;
           \tuint16_t\treply;
           \tuint16_t\tnreply;
+          \tuint16_t\tchecks;
+          \tuint16_t\tnchecks;
           } #{prefix}_op_t;
+
+          /* How a check line measures a field: its value, a text's bytes, a list's elements or bytes. */
+          enum { #{MEASURES.map { |m| "#{upper}_MEASURE_#{m.upcase}" }.join(', ')} };
+
+          /* A check line: the reply field's measure is at most the request field's. */
+          typedef struct #{prefix}_check {
+          \tuint16_t\treply;
+          \tuint16_t\trequest;
+          \tuint8_t\t\treply_measure;
+          \tuint8_t\t\trequest_measure;
+          } #{prefix}_check_t;
+
+          /*
+           * Where a walk may stop (tools/lib/erx/abi_records.rb, WALKED_STOPS): at a
+           * link or an errno, past min_count names, its qids the count's and
+           * qids_extra, and at the place's last name only where it follows its
+           * link when last_follows.
+           */
+          typedef struct #{prefix}_walked_stop {
+          \tbool\t\tlink;
+          \tuint8_t\t\tmin_count;
+          \tuint8_t\t\tqids_extra;
+          \tbool\t\tlast_follows;
+          } #{prefix}_walked_stop_t;
+
+          /* An errno a reply may carry (abi/errno.txt), by number. */
+          typedef struct #{prefix}_errno {
+          \tint32_t\t\tnumber;
+          \tconst char\t*name;
+          } #{prefix}_errno_t;
 
           extern const #{prefix}_node_t #{prefix}_nodes[];
           extern const #{prefix}_op_t #{prefix}_ops[#{upper}_OP_MAX + 1];
+          extern const #{prefix}_check_t #{prefix}_checks[];
+          extern const #{prefix}_walked_stop_t #{prefix}_walked_stops[#{upper}_WALKED_STOPS];
+          extern const #{prefix}_errno_t #{prefix}_errnos[#{upper}_ERRNOS];
         C
       end
 
@@ -305,31 +435,48 @@ module Erx
       def prototypes
         <<~C.chomp
           /*
-           * A decoded record: the head copied once into head, every varying field's
-           * span of the slot, and the bytes of those a reader interprets copied once
-           * into copy and checked there (liberx/erx_file_record.c).
+           * A decoded tail: every varying field's span of the slot, a list's count
+           * of elements, and the bytes of those a reader interprets copied once into
+           * copy and checked there (liberx/erx_file_record.c).
            */
           typedef struct #{prefix}_span {
           \tconst #{prefix}_node_t\t*node;
           \tuint32_t\tat;
           \tuint32_t\tlen;
           \tuint32_t\tcopy;
+          \tuint32_t\tcount;
           } #{prefix}_span_t;
 
           #define\t#{upper}_NOT_COPIED\tUINT32_MAX
 
-          typedef struct #{prefix}_record {
-          \tconst #{prefix}_op_t\t*op;
-          \tuint64_t\thead[#{upper}_HEAD_MAX / 8];
-          \tuint32_t\ttail;
+          typedef struct #{prefix}_tail {
+          \tuint32_t\tlen;
           \tuint16_t\tnspans;
           \t#{prefix}_span_t\tspan[#{upper}_SPANS_MAX];
           \tuint32_t\tcopied;
           \tuint8_t\t\tcopy[#{upper}_COPY_MAX];
+          } #{prefix}_tail_t;
+
+          /* A decoded record: its form, its operation, its head copied once, and its tail. */
+          typedef struct #{prefix}_record {
+          \t#{prefix}_form_t\tform;
+          \tconst #{prefix}_op_t\t*op;
+          \tuint64_t\thead[#{upper}_HEAD_MAX / 8];
+          \t#{prefix}_tail_t\ttail;
           } #{prefix}_record_t;
+
+          /* A decoded reply: its status, its head of size bytes copied once, and its tail. */
+          typedef struct #{prefix}_reply {
+          \tint32_t\t\tstatus;
+          \tuint16_t\tsize;
+          \tuint64_t\thead[#{upper}_REPLY_HEAD_MAX / 8];
+          \t#{prefix}_tail_t\ttail;
+          } #{prefix}_reply_t;
 
           bool\t#{prefix}_record_decode(#{prefix}_form_t, const void *, size_t, const void *, size_t, #{prefix}_record_t *);
           bool\t#{prefix}_record_write(const #{prefix}_record_t *, const void *, void *, void *, size_t);
+          size_t\t#{prefix}_reply_head_size(const #{prefix}_record_t *, int32_t);
+          bool\t#{prefix}_reply_decode(const #{prefix}_record_t *, const void *, size_t, const void *, size_t, #{prefix}_reply_t *);
         C
       end
 
@@ -342,12 +489,28 @@ module Erx
         ["const #{prefix}_node_t #{prefix}_nodes[] = {", *rows, '};'].join("\n")
       end
 
+      def reply_tables
+        checks = @checks.map do |c|
+          "\t{ .reply = #{c[:reply]}, .request = #{c[:request]}, .reply_measure = #{c[:reply_measure]}, " \
+            ".request_measure = #{c[:request_measure]} },"
+        end
+        stops = Records::WALKED_STOPS.map do |stop|
+          "\t{ .link = #{stop.met == :link}, .min_count = #{stop.min_count}, .qids_extra = #{stop.qids_extra}, " \
+            ".last_follows = #{stop.last_follows} },"
+        end
+        errnos = @protocol.fetch(:errnos).sort_by(&:last).map { |name, number| "\t{ .number = #{number}, .name = \"#{name}\" }," }
+        ["const #{prefix}_check_t #{prefix}_checks[] = {", *checks, '};', '',
+         "const #{prefix}_walked_stop_t #{prefix}_walked_stops[#{upper}_WALKED_STOPS] = {", *stops, '};', '',
+         "const #{prefix}_errno_t #{prefix}_errnos[#{upper}_ERRNOS] = {", *errnos, '};'].join("\n")
+      end
+
       def ops_table
         rows = @ops.map do |item|
           op = item[:op]
           "\t[#{op.number}] = { .name = \"#{op.name}\", .number = #{op.number}, .mark = #{MARKS.fetch(op.mark)}, " \
             ".size = #{op.size}, .reply_size = #{op.reply_size}, .fields = #{item[:fields].first}, .nfields = #{item[:fields].last}, " \
-            ".reply = #{item[:reply].first}, .nreply = #{item[:reply].last} },"
+            ".reply = #{item[:reply].first}, .nreply = #{item[:reply].last}, .holds = #{item[:holds]}, .cancels = #{item[:cancels]}, " \
+            ".checks = #{item[:checks].first}, .nchecks = #{item[:checks].last} },"
         end
         ["const #{prefix}_op_t #{prefix}_ops[#{upper}_OP_MAX + 1] = {", *rows, '};'].join("\n")
       end

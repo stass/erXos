@@ -20,8 +20,18 @@
  * padding, the room a smaller case leaves and a member of the other form, must
  * be zero, so a record has one encoding.
  *
+ * A reply is decoded the same way, against the decoded record it answers:
+ * its status word selects its body, an ok reply's fields (each answered
+ * "when" its boolean request field is true), an errno, held or a stopped
+ * walk, and the reply is then held to the record by its operation's check
+ * lines, its qids' count and, for a stopped walk, the stops
+ * erx_file_walked_stops allows, which the Erlang grammar's walked check is
+ * generated from too.
+ *
  * The decoder keeps no state between calls: everything it reads and decides
- * is in its arguments and the record it fills.
+ * is in its arguments and the record or reply it fills. The table's bounds,
+ * ERX_FILE_SPANS_MAX and ERX_FILE_COPY_MAX, come from the same copied rule
+ * bit it reads, and it refuses a span or a copy past them all the same.
  */
 
 #include <stdbool.h>
@@ -33,13 +43,14 @@
 #include <erx/utf8.h>
 
 #define	NODE(i)	(&erx_file_nodes[(i)])
+#define	HEAD_ROOM	(ERX_FILE_HEAD_MAX > ERX_FILE_REPLY_HEAD_MAX ? ERX_FILE_HEAD_MAX : ERX_FILE_REPLY_HEAD_MAX)
 
-/* One decode: its form, the record it fills and which head bytes hold a value. */
+/* One decode: its form, the head's copy and the tail it fills, and which head bytes hold a value. */
 typedef struct walk {
 	erx_file_form_t		 form;
-	erx_file_record_t	*r;
 	const uint8_t		*head;
-	uint8_t			 covered[ERX_FILE_HEAD_MAX];
+	erx_file_tail_t		*tail;
+	uint8_t			 covered[HEAD_ROOM];
 	bool			 named;
 } walk_t;
 
@@ -52,17 +63,23 @@ in_form(erx_file_form_t form, uint8_t mark)
 	return (mark == ERX_FILE_BOTH || mark == form);
 }
 
-/* The little-endian integer of width bytes at offset of the head's copy. */
+/* The little-endian integer of width bytes at b, a head's copy. */
 static uint64_t
-take(walk_t *w, uint16_t offset, uint8_t width)
+load(const uint8_t *b, uint8_t width)
 {
 	uint64_t v = 0;
 
-	for (uint8_t i = 0; i < width; i++) {
-		v |= (uint64_t)w->head[offset + i] << (8 * i);
-		w->covered[offset + i] = 1;
-	}
+	for (uint8_t i = 0; i < width; i++)
+		v |= (uint64_t)b[i] << (8 * i);
 	return (v);
+}
+
+/* The integer at offset of the head's copy, its bytes marked as holding a value. */
+static uint64_t
+take(walk_t *w, uint16_t offset, uint8_t width)
+{
+	memset(w->covered + offset, 1, width);
+	return (load(w->head + offset, width));
 }
 
 static const erx_file_node_t *
@@ -77,16 +94,16 @@ child_numbered(const erx_file_node_t *n, uint64_t number)
 static bool
 add_span(walk_t *w, const erx_file_node_t *n, uint64_t len)
 {
-	erx_file_record_t *r = w->r;
-	uint32_t tail;
+	erx_file_tail_t *t = w->tail;
+	uint32_t end;
 
-	if (len > (n->kind == ERX_FILE_NODE_TEXT ? n->value : n->bytes))
+	if (len > (n->kind == ERX_FILE_NODE_TEXT ? n->value : n->bytes) || t->nspans == ERX_FILE_SPANS_MAX)
 		return (false);
-	if (__builtin_add_overflow(r->tail, (uint32_t)len, &tail))
+	if (__builtin_add_overflow(t->len, (uint32_t)len, &end))
 		return (false);
-	r->span[r->nspans++] = (erx_file_span_t){ .node = n, .at = r->tail, .len = (uint32_t)len,
+	t->span[t->nspans++] = (erx_file_span_t){ .node = n, .at = t->len, .len = (uint32_t)len,
 	    .copy = ERX_FILE_NOT_COPIED };
-	r->tail = tail;
+	t->len = end;
 	return (true);
 }
 
@@ -203,7 +220,8 @@ packed(const erx_file_node_t *n, const uint8_t *b, uint32_t len, uint32_t *at)
 
 	switch (n->kind) {
 	case ERX_FILE_NODE_PINT:
-		if (len - *at < n->width)
+		if (len - *at < n->width ||
+		    ((n->rules & ERX_FILE_RULE_BOUNDED) && load(b + *at, n->width) > n->value))
 			return (false);
 		*at += n->width;
 		return (true);
@@ -226,41 +244,47 @@ packed(const erx_file_node_t *n, const uint8_t *b, uint32_t len, uint32_t *at)
 	}
 }
 
-/* A list's copied bytes: its elements fill them exactly, at most its bound. */
+/* A list's copied bytes: its elements fill them exactly, at most its bound; *count of them. */
 static bool
-list_valid(const erx_file_node_t *n, const uint8_t *b, uint32_t len)
+list_valid(const erx_file_node_t *n, const uint8_t *b, uint32_t len, uint32_t *count)
 {
 	uint32_t at = 0;
 
-	for (uint64_t count = 0; at < len; count++)
-		if (count == n->value || !packed(NODE(n->first), b, len, &at))
+	for (*count = 0; at < len; (*count)++)
+		if (*count == n->value || !packed(NODE(n->first), b, len, &at))
 			return (false);
 	return (true);
 }
 
+/* Copies each field the copied rule marks from the slot once and checks the copy. */
 static bool
-interpreted(const erx_file_node_t *n)
+tail_pass(erx_file_tail_t *t, const uint8_t *slot)
 {
-	return (n->kind == ERX_FILE_NODE_LIST || n->rules != 0);
-}
+	for (uint16_t i = 0; i < t->nspans; i++) {
+		erx_file_span_t *s = &t->span[i];
+		uint8_t *copy = t->copy + t->copied;
 
-/* Copies each interpreted field from the slot once and checks the copy. */
-static bool
-tail_pass(erx_file_record_t *r, const uint8_t *slot)
-{
-	for (uint16_t i = 0; i < r->nspans; i++) {
-		erx_file_span_t *s = &r->span[i];
-		uint8_t *copy = r->copy + r->copied;
-
-		if (!interpreted(s->node))
+		if (!(s->node->rules & ERX_FILE_RULE_COPIED))
 			continue;
+		if (s->len > ERX_FILE_COPY_MAX - t->copied)
+			return (false);
 		memcpy(copy, slot + s->at, s->len);
-		s->copy = r->copied;
-		r->copied += s->len;
-		if (s->node->kind == ERX_FILE_NODE_LIST ? !list_valid(s->node, copy, s->len) :
+		s->copy = t->copied;
+		t->copied += s->len;
+		if (s->node->kind == ERX_FILE_NODE_LIST ? !list_valid(s->node, copy, s->len, &s->count) :
 		    !text_valid(s->node->rules, copy, s->len))
 			return (false);
 	}
+	return (true);
+}
+
+/* Every byte of a head's size bytes that holds no value is zero, so a head has one encoding. */
+static bool
+uncovered_zero(const walk_t *w, size_t size)
+{
+	for (size_t i = 0; i < size; i++)
+		if (!w->covered[i] && w->head[i] != 0)
+			return (false);
 	return (true);
 }
 
@@ -273,7 +297,7 @@ bool
 erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, const void *slot, size_t slot_len,
     erx_file_record_t *r)
 {
-	walk_t w = { .form = form, .r = r, .head = (const uint8_t *)r->head };
+	walk_t w = { .form = form, .head = (const uint8_t *)r->head, .tail = &r->tail };
 	uint16_t number;
 
 	if (head_len < 4 || head_len > ERX_FILE_HEAD_MAX)
@@ -282,18 +306,16 @@ erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, 
 	number = (uint16_t)take(&w, 0, 2);
 	if (number == 0 || number > ERX_FILE_OP_MAX || take(&w, 2, 2) != ERX_FILE_RECORD_VERSION)
 		return (false);
+	r->form = form;
 	r->op = &erx_file_ops[number];
 	if (r->op->number != number || r->op->size != head_len || !in_form(form, r->op->mark))
 		return (false);
-	r->tail = 0;
-	r->nspans = 0;
-	r->copied = 0;
-	if (!head_nodes(&w, r->op->fields, r->op->nfields))
+	r->tail.len = 0;
+	r->tail.nspans = 0;
+	r->tail.copied = 0;
+	if (!head_nodes(&w, r->op->fields, r->op->nfields) || !uncovered_zero(&w, head_len))
 		return (false);
-	for (size_t i = 0; i < head_len; i++)
-		if (!w.covered[i] && w.head[i] != 0)
-			return (false);
-	return (r->tail <= slot_len && tail_pass(r, slot));
+	return (r->tail.len <= slot_len && tail_pass(&r->tail, slot));
 }
 
 /*
@@ -305,14 +327,217 @@ erx_file_record_decode(erx_file_form_t form, const void *head, size_t head_len, 
 bool
 erx_file_record_write(const erx_file_record_t *r, const void *slot, void *head_out, void *slot_out, size_t slot_len)
 {
-	if (r->tail > slot_len)
+	if (r->tail.len > slot_len)
 		return (false);
 	memcpy(head_out, r->head, r->op->size);
-	for (uint16_t i = 0; i < r->nspans; i++) {
-		const erx_file_span_t *s = &r->span[i];
+	for (uint16_t i = 0; i < r->tail.nspans; i++) {
+		const erx_file_span_t *s = &r->tail.span[i];
 
 		memcpy((uint8_t *)slot_out + s->at, s->copy == ERX_FILE_NOT_COPIED ?
-		    (const uint8_t *)slot + s->at : r->copy + s->copy, s->len);
+		    (const uint8_t *)slot + s->at : r->tail.copy + s->copy, s->len);
 	}
 	return (true);
+}
+
+static bool
+errno_known(int64_t number)
+{
+	for (size_t i = 0; i < ERX_FILE_ERRNOS; i++)
+		if (erx_file_errnos[i].number == number)
+			return (true);
+	return (false);
+}
+
+/*
+ * The span node n's bytes hold in t. Every text or list a decode walked has
+ * one, and a check line's fields are walked whenever it is read: the reply's
+ * is answered, and the request's is in both forms (abi_emit_record_c.rb).
+ */
+static const erx_file_span_t *
+span_of(const erx_file_tail_t *t, const erx_file_node_t *n)
+{
+	for (uint16_t i = 0; i < t->nspans; i++)
+		if (t->span[i].node == n)
+			return (&t->span[i]);
+	return (NULL);
+}
+
+/* What a check line measures of member n: its value in head, or its span's bytes or elements. */
+static uint64_t
+measure(const void *head, const erx_file_tail_t *t, const erx_file_node_t *n, uint8_t how)
+{
+	switch (how) {
+	case ERX_FILE_MEASURE_VALUE:
+		return (load((const uint8_t *)head + n->offset, n->width));
+	case ERX_FILE_MEASURE_LENGTH:
+		return (span_of(t, n)->count);
+	default:
+		/* A text's bytes, or a packed list's, which are its bytes in the tail. */
+		return (span_of(t, n)->len);
+	}
+}
+
+/* Whether reply member m is answered: always, or when its boolean request field is true. */
+static bool
+answered(const erx_file_record_t *r, const erx_file_node_t *m)
+{
+	return (m->when == 0 || ((const uint8_t *)r->head)[NODE(r->op->fields + m->when - 1)->offset] == 1);
+}
+
+/* The case of r's place field number index, counting its place fields from 0, or NULL. */
+static const erx_file_node_t *
+place_case(const erx_file_record_t *r, uint64_t index)
+{
+	uint64_t place = 0;
+
+	for (uint16_t i = 0; i < r->op->nfields; i++) {
+		const erx_file_node_t *n = NODE(r->op->fields + i), *c;
+
+		if (!(n->rules & ERX_FILE_RULE_PLACE) || place++ != index)
+			continue;
+		c = child_numbered(n, ((const uint8_t *)r->head)[n->offset]);
+		return (c != NULL && c->mark != ERX_FILE_CALLER ? c : NULL);
+	}
+	return (NULL);
+}
+
+static uint32_t
+names_of(const erx_file_record_t *r, const erx_file_node_t *place)
+{
+	return (span_of(&r->tail, NODE(place->first + ERX_FILE_PLACE_NAMES))->count);
+}
+
+/* The head of a reply by its status, walked into w: an ok reply's fields, an errno, held or a stopped walk. */
+static bool
+reply_head(walk_t *w, const erx_file_record_t *r, int32_t status)
+{
+	const erx_file_op_t *op = r->op;
+	uint64_t field, met;
+
+	if (status > 0)
+		return (errno_known(status));
+	switch (status) {
+	case 0:
+		if (op->cancels)
+			return (false);
+		for (uint16_t i = 0; i < op->nreply; i++) {
+			const erx_file_node_t *m = NODE(op->reply + i);
+
+			if (in_form(w->form, m->mark) && answered(r, m) && !head_node(w, m))
+				return (false);
+		}
+		return (true);
+	case ERX_FILE_STATUS_HELD:
+		return (w->form == ERX_FILE_OWNER && op->holds);
+	case ERX_FILE_STATUS_WALKED:
+		field = take(w, ERX_FILE_WALKED_FIELD, 1);
+		(void)take(w, ERX_FILE_WALKED_COUNT, 1);
+		met = take(w, ERX_FILE_WALKED_MET, 4);
+		return (w->form == ERX_FILE_OWNER && place_case(r, field) != NULL &&
+		    (met == 0 || errno_known((int32_t)met)) && head_node(w, NODE(ERX_FILE_WALKED_QIDS_NODE)));
+	default:
+		return (false);
+	}
+}
+
+/* An ok reply held to its record: each check line, and its qids' count. */
+static bool
+answers(const erx_file_record_t *r, const erx_file_reply_t *out)
+{
+	erx_file_form_t form = r->form;
+	const erx_file_op_t *op = r->op;
+	const erx_file_node_t *place = form == ERX_FILE_OWNER ? place_case(r, 0) : NULL;
+
+	for (uint16_t i = 0; i < op->nchecks; i++) {
+		const erx_file_check_t *c = &erx_file_checks[op->checks + i];
+		const erx_file_node_t *reply = NODE(c->reply), *request = NODE(c->request);
+
+		if (!in_form(form, reply->mark) || !answered(r, reply))
+			continue;
+		if (measure(r->head, &r->tail, request, c->request_measure) <
+		    measure(out->head, &out->tail, reply, c->reply_measure))
+			return (false);
+	}
+	for (uint16_t i = 0; i < op->nreply; i++) {
+		const erx_file_node_t *m = NODE(op->reply + i);
+		uint32_t qids, names;
+
+		if (!(m->rules & ERX_FILE_RULE_QIDS) || !in_form(form, m->mark) || !answered(r, m))
+			continue;
+		qids = span_of(&out->tail, m)->count;
+		if (form == ERX_FILE_CALLER && qids != 1)
+			return (false);
+		names = place != NULL ? names_of(r, place) : 0;
+		if (place != NULL && qids != (names > 1 ? names : 1))
+			return (false);
+	}
+	return (true);
+}
+
+/* A stopped walk held to its record: short of the place's names, at a stop erx_file_walked_stops allows. */
+static bool
+stopped(const erx_file_record_t *r, const erx_file_reply_t *out)
+{
+	const uint8_t *h = (const uint8_t *)out->head;
+	const erx_file_node_t *place = place_case(r, h[ERX_FILE_WALKED_FIELD]);
+	uint32_t count = h[ERX_FILE_WALKED_COUNT], names = names_of(r, place);
+	uint32_t qids = span_of(&out->tail, NODE(ERX_FILE_WALKED_QIDS_NODE))->count;
+	uint8_t link = ((const uint8_t *)r->head)[NODE(place->first + ERX_FILE_PLACE_LINK)->offset];
+	bool at_link = load(h + ERX_FILE_WALKED_MET, 4) == 0;
+
+	if (count >= names)
+		return (false);
+	for (size_t i = 0; i < ERX_FILE_WALKED_STOPS; i++) {
+		const erx_file_walked_stop_t *stop = &erx_file_walked_stops[i];
+
+		if (stop->link == at_link && count >= stop->min_count && qids == count + stop->qids_extra &&
+		    (!stop->last_follows || link == ERX_FILE_LINK_FOLLOW || count + 1 < names))
+			return (true);
+	}
+	return (false);
+}
+
+/* The bytes of r's reply head with status: the ok reply's, a stopped walk's, or the status word alone. */
+size_t
+erx_file_reply_head_size(const erx_file_record_t *r, int32_t status)
+{
+	if (status == 0)
+		return (r->op->reply_size);
+	return (status == ERX_FILE_STATUS_WALKED ? ERX_FILE_WALKED_SIZE : ERX_FILE_STATUS_BYTES);
+}
+
+/*
+ * Decodes the reply to r, in the form r was decoded in, from its
+ * head, which lies in head_len bytes that may run past it (a cell), and the
+ * slot of slot_len bytes its tail lies in. True when out holds it, its head
+ * out->size bytes; false refuses it (EIO), with out's contents meaningless.
+ * held is taken for a record that may be held; that the record is on a work
+ * entry, where alone held answers, is its carrier's to check, as the pool a
+ * tag names is.
+ */
+bool
+erx_file_reply_decode(const erx_file_record_t *r, const void *head, size_t head_len, const void *slot,
+    size_t slot_len, erx_file_reply_t *out)
+{
+	walk_t w = { .form = r->form, .head = (const uint8_t *)out->head, .tail = &out->tail };
+	size_t size;
+
+	if (head_len < ERX_FILE_STATUS_BYTES)
+		return (false);
+	memcpy(out->head, head, head_len < sizeof(out->head) ? head_len : sizeof(out->head));
+	out->status = (int32_t)take(&w, 0, 4);
+	size = erx_file_reply_head_size(r, out->status);
+	if (size > head_len)
+		return (false);
+	/* The room past the head is no part of it: what a cell held before. */
+	memset((uint8_t *)out->head + size, 0, sizeof(out->head) - size);
+	out->size = (uint16_t)size;
+	out->tail.len = 0;
+	out->tail.nspans = 0;
+	out->tail.copied = 0;
+	if (!reply_head(&w, r, out->status) || !uncovered_zero(&w, size))
+		return (false);
+	return (out->tail.len <= slot_len && tail_pass(&out->tail, slot) &&
+	    (out->status != 0 || answers(r, out)) &&
+	    (out->status != ERX_FILE_STATUS_WALKED || stopped(r, out)));
 }

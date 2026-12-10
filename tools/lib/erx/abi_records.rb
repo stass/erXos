@@ -32,6 +32,18 @@ module Erx
       # link is followed.
       LINK_KIND = 'link'
       LINK_CASES = %w[follow nofollow].freeze
+      # Where an owner's walk of a place may stop and answer walked
+      # (docs/design-file-requests.md#the-records-binary-form): at a link, or at
+      # an errno. Count names were walked, at least min_count and fewer than
+      # the place's names; the qids are Count's and, at a link, the link's
+      # (qids_extra); and where last_follows, a stop at the place's last name
+      # needs the place to follow its link, since a nofollow place hands the
+      # operation the link itself. The grammar (abi_emit_record_grammar.rb)
+      # and the C reply decoder's table (abi_emit_record_c.rb) both render
+      # these facts, so neither restates the rule.
+      WalkedStop = Data.define(:met, :min_count, :qids_extra, :last_follows)
+      WALKED_STOPS = [WalkedStop.new(met: :link, min_count: 0, qids_extra: 1, last_follows: true),
+                      WalkedStop.new(met: :errno, min_count: 1, qids_extra: 0, last_follows: false)].freeze
       # The signed integer a record protocol's field may take beside the bases.
       SIGNED = 'i64'
       # The numbers file.txt writes literally (docs/design-file-requests.md#the-records-binary-form):
