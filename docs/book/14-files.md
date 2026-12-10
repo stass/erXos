@@ -312,9 +312,16 @@ resolves over the caller's table, and the **owner's form** by a
 place, a grant's root or an open and the names walked from it. A
 program writes only the caller's form, so its core refuses a grant, a
 place's names or a lock's owner from it; the domain's own Erlang, the
-bridge among it, may name places too. Every path and every place says
+bridge among it, may name places too. A member a record does not hold,
+one of the other form among them, is absent from its Erlang term and
+zero in its bytes, so a `mkdir` in the caller's form is a tuple
+without its `name`, and `erx_file_grammar` checks a term against the
+form its reader names. Every path and every place says
 whether a link at its end is followed, so an owner never runs an
-operation at a link the operation should have gone through
+operation at a link the operation should have gone through. A set of
+flags, as the attributes' `valid`, is a `flags` type of the whole ABI,
+which a record names as `@p9_getattr_mask`, so no bit is declared
+twice
 ([design-file-requests.md, The record's binary form](../design-file-requests.md#the-records-binary-form)).
 
 9P2000.L's bytes exist only at the machine's edges, where a codec
@@ -450,7 +457,7 @@ The owner checks each record, in this order, before any callback:
    The marks come from the `changes` lines of `abi/protocols/file.txt`.
 
 Only then does the record run, and every reply is held to its record's
-shapes by `erx_file_grammar:decode_reply/2`, so a callback's malformed
+shapes by `erx_file_grammar:decode_reply/3`, so a callback's malformed
 answer reaches the client as `eio`.
 
 An open ends exactly once: by its `close`, by a `remove` through it, by

@@ -772,10 +772,10 @@ decoder with its bounds and the writers, and the Erlang codec
 declaration is the grammar on every side, and no hand-written decoder
 reads a record. While records travel between Erlang processes as
 terms, at rung 3 of [the ladder](#the-ladder), the same declaration
-is emitted as a term grammar of the owner's records,
+is emitted as a term grammar of the records of either form,
 `erx_file_grammar`, by `tools/lib/erx/abi_emit_record_grammar.rb`: an
-owner decodes each request with it, and the sender holds each reply to
-its entry as a core does ([Waiting](#waiting)). Rung 3's second change
+owner decodes each request with it in the owner's form, and the
+sender holds each reply to its entry as a core does ([Waiting](#waiting)). Rung 3's second change
 puts the binary form in the messages in place of the terms, so no
 second grammar is ever written. It also declares the
 protocol's one bound on records between domains, `file_records`, 16:
@@ -862,7 +862,7 @@ carry their own lengths in the tail, each read once.
 | an integer, `u8` to `u64` or `i64` | in place, at its width | nothing |
 | a boolean | a `u8`, 0 or 1 | nothing |
 | a union of atoms, as `access` | a `u8`, the case's number | nothing |
-| a set of flags, as `open_flags` | a `u32` mask, with the bit its declaration gives each flag | nothing |
+| a set of flags, a `flags` type the ABI declares, named `@NAME`, as `@file_open_flags` | a mask at the type's base width, with the bit its declaration gives each flag | nothing |
 | a union with fields, as a place | a `u8`, the case's number, then the case's fields as a structure | its case's varying fields |
 | a tuple, as a time or a qid | a structure of its members | packed as 9P2000.L packs it where a list holds it, a qid in 13 bytes |
 | a map | a structure of its fields in order; a map with optional fields starts with a `u32` mask, a bit for each | nothing |
@@ -901,7 +901,27 @@ invalid, and flags and optional fields from bit 0. A union holds one of
 its cases and a set of flags any of its flags; they are different
 kinds, numbered apart.
 
-**Attributes.** `attr`'s `valid` is of the kind `p9_getattr_mask`,
+**Sets of flags are the ABI's.** The ABI source is one namespace:
+`abi/erx_abi.txt` includes every protocol file, and a top-level
+`flags` declaration of any of them is a type of the whole ABI, as a
+`limit` is a constant of it. `p9_getattr_mask` is such a type, which
+`abi/protocols/9p.txt` holds beside the protocol `erx_9p` rather than
+inside it, so no kind is taken from another protocol. A record
+protocol's kind word may be `@NAME`, naming a top-level `flags` type,
+as `@NAME` in a bound names a limit: its term is a list of distinct
+flag names, its head a mask at the type's base width, and generation
+fails on a name that is no `flags` type. Every set of flags a record
+has is such a type: `@p9_getattr_mask` for `attr`'s `valid`, and
+`file_open_flags`, `file_status_flags` and `file_access_mode`, which
+`file.txt` declares at its top level, before `protocol erx_file`. So
+the protocol has no flags kind of its own, no bit is written twice,
+and every bit's C name is the one the ABI header already gives each
+top-level `flags` type, which `liberx`'s writer takes. The generator's
+part is small: the protocol validator receives the top-level `flags`
+types with the limits it receives today, and resolves a kind word
+`@NAME` among them.
+
+**Attributes.** `attr`'s `valid` is of the kind `@p9_getattr_mask`,
 whose bits `abi/protocols/9p.txt` declares as 9P2000.L numbers them,
 so it holds no other bit. Every field of `attr` but `qid` and
 `blksize`, which every tree gives, is under the bit of its name, and a
@@ -933,6 +953,24 @@ where it stands:
   long path name places so ([The bridge](#the-bridge)): they are the
   domain's own code, and what narrows a program's table does not
   narrow its domain.
+
+**A member a record does not hold is absent from its term and zero in
+its bytes.** One rule covers every kind of absence: a reply field
+whose `when` field is false, a map's optional field that is not set,
+and a member of the other form. As an Erlang term, a record is
+`{Operation, Tag, Field...}` and a reply `{ok, Field...}` with only
+the members it holds, in their order; in bytes every member of either
+form keeps its place and an absent one is zeros. So a `mkdir` in the
+caller's form is `{mkdir, Tag, Place, Mode, Hold}` and in the owner's
+`{mkdir, Tag, Place, Name, Mode, Hold}`, a `lock` in the caller's form
+has no `owner`, and an owner answers a `getattr` `{ok, Attr}` while
+the core answers its caller `{ok, Attr, Dev}`. A term's shape follows
+from its form, which every reader knows from where it stands (above),
+so no term carries a zero that means nothing, and the grammar has no
+rule for absence that the `when` fields do not already have. Keeping
+every member, with a zero standing for the absent ones, would give the
+record one shape at the price of a second representation of absence,
+a value its readers must know to ignore.
 
 An `open` whose place is a path answers one qid, the opened node's,
 since its path may cross links and owners; an `open` on a place
@@ -975,9 +1013,9 @@ bridge writes `nofollow`, as a 9P2000.L walk never follows a link.
 | --- | --- | --- | --- |
 | `seek` | `open`; `offset`, an `i64`; `whence`, a union of `set`, `cur` and `end` | `offset`, of the kind `offset` | moves the description's offset as `lseek` does, asking the owner for the file's size with a `getattr` only for `end` |
 | `chdir` | `place` | `path`, a text of at most `prog_path_max` bytes | resolves the place to a directory, makes it the caller's working directory and answers its text, which `getcwd` reads |
-| `access` | `place`; `mode`, of the kind `access_mode`, the flags `read`, `write` and `exec`, none asking whether the file exists | none | answers from the rights of the entry the place lay on and the file's attributes, as `faccessat` does |
-| `getfl` | `open` | `access`; `flags`, of the kind `status_flags`, the flags `append` and `nonblock` | answers the description's access mode and status flags, for `fcntl`'s `F_GETFL` |
-| `setfl` | `open`; `flags`, of the kind `status_flags` | none | sets the description's status flags, for `F_SETFL`, so every open that shares the description sees them ([Descriptions](#descriptions)) |
+| `access` | `place`; `mode`, of the kind `@file_access_mode`, the flags `read`, `write` and `exec`, none asking whether the file exists | none | answers from the rights of the entry the place lay on and the file's attributes, as `faccessat` does |
+| `getfl` | `open` | `access`; `flags`, of the kind `@file_status_flags`, the flags `append` and `nonblock` | answers the description's access mode and status flags, for `fcntl`'s `F_GETFL` |
+| `setfl` | `open`; `flags`, of the kind `@file_status_flags` | none | sets the description's status flags, for `F_SETFL`, so every open that shares the description sees them ([Descriptions](#descriptions)) |
 
 **A program's call.** A file call is one message through the gate:
 its first word is the **call word**, and the head's words follow. The
@@ -1080,8 +1118,9 @@ otherwise ([Waiting](#waiting)).
 
 **The record's version** is the leading 16 bits of the SHA-256 of the
 canonical text of `file.txt`'s protocol, every record, case, flag,
-field, kind, mark, named value and status with its number, and the
-value of each limit a kind takes a bound from, derived as a reader's
+field, kind, mark, named value and status with its number, each
+top-level `flags` type a kind names with its bits, and the value of
+each limit a kind takes a bound from, derived as a reader's
 version is
 ([design-abi.md](design-abi.md#numeric-assignment-and-versions)). Every
 decoder of a record checks the version in its head, so a record
@@ -1102,30 +1141,63 @@ writer took.
   it reads through its cursor; and the writers, `liberx`'s of the
   caller's form and the core's of a reply and of the owner's form;
 * in Erlang, `erx_file_record`, the codec of both forms and their
-  replies: decoding gives the record as the term `file.txt` declares,
-  the shape `erx_file_grammar` checks, with the tag its carrier
-  supplies, and encoding is its inverse. It is the C decoder's oracle
-  from its first day, the session's Erlang reads with it the records
-  the core hands it while that Erlang owns every file, in package 4's
-  first step, and rung 3's second change sends it between domains;
-* `erx_file_grammar`, the owner's records as terms, as at rung 3.
+  replies: `decode(Form, Tag, Bytes)` gives the record as the term
+  `file.txt` declares for that form, `decode_reply(Form, Record,
+  Bytes)` its reply, and `encode/2` and `encode_reply/3` are their
+  inverses. It is the C decoder's oracle from its first day, the
+  session's Erlang reads with it the records the core hands it while
+  that Erlang owns every file, in package 4's first step, and rung 3's
+  second change sends it between domains;
+* `erx_file_grammar`, a record and its reply as terms, of the form its
+  caller names: `decode(Form, Record)` and `decode_reply(Form, Record,
+  Reply)`. It refuses a term of the other form, an operation, a case
+  or a named value its form lacks, and a term holding a member its
+  form lacks, since its shape is then not the form's. An owner calls
+  it with `owner`, as at rung 3; `writes/1`, `changes/1` and `pool/1`
+  take an owner's record, since only an owner's grants and pools use
+  them.
+
+**Bytes and terms are checked once each.** `erx_file_record` refuses
+only what cannot become a term or is not the one encoding: a length
+or a version not its own, a number of no operation, case or flag, a
+byte that holds no value and is not zero, a boolean byte other than 0
+or 1, sizes past the slot and a list whose elements do not fill its
+bytes. Every other rule of [What the decoder refuses](#the-records-binary-form),
+a bound, a name, a named value in the wrong form, a `check` line, it
+leaves to `erx_file_grammar`, which it calls with the form on each
+term it builds. So Erlang has one implementation of each rule a term
+can break, the grammar an owner already runs, and the C decoder, which
+must check all of them on bytes, is compared with the two together.
+
+**A record's bytes hold no tag**: its carrier holds it, so
+`erx_file_record` reads none and invents none, and puts in the term
+the `Tag` its caller passes. That is the tag the carrier held beside
+the bytes: the term a message holds at rung 3, `{Pool, Entry,
+Generation}` from another domain or a reference from the owner's own;
+and for a record the core hands its session's Erlang in package 4's
+first step, a reference the core makes for the waiting slot, as every
+caller of an owner's own domain tags its record, so that Erlang
+serves it as any owner serves a record of its own domain. A test that
+decodes bytes passes a reference of its own.
 
 **What `file.txt` declares for it**, each described in the file's own
 grammar comment beside its declarations:
 
-* a number on every `record`, every union `case`, every flag and every
+* a number on every `record`, every union `case` and every
   `optional` field; the marks `caller` and `owner` on a record, a
   field, a case or a named value; a named value of an integer kind,
   `value NAME NUMBER`; `status NAME NUMBER` for `wait`, `held` and
-  `walked`; the integer width `i64`; and sets of flags declared as
+  `walked`; the integer width `i64`; the kind word `@NAME` of a
+  top-level `flags` type; and, at the file's top level, declared as
   `abi/protocols/9p.txt` declares `p9_getattr_mask`, a `bit NAME N`
-  for each, for `open_flags`, `status_flags` and `access_mode`;
+  for each flag, the types `file_open_flags`, `file_status_flags` and
+  `file_access_mode`;
 * the place's cases `grant`, `open`, `cwd` and `at`, each ending with
   a `link`, and no open flag `nofollow`;
 * the kinds `io_offset`, an offset or `here`, for `read`'s, `write`'s
   and `readdir`'s offset, and `set_nsec`, nanoseconds or `now`, in the
   tuple `set_time` of `set_attr`'s `atime` and `mtime`;
-* `attr`'s `valid` of the kind `p9_getattr_mask`, and `getattr`'s
+* `attr`'s `valid` of the kind `@p9_getattr_mask`, and `getattr`'s
   reply `dev`, a `u64`;
 * the request field `owner` of `lock` and `getlock` marked `owner`;
 * the caller's own records above;
@@ -3114,6 +3186,8 @@ waiting one land with package 3b ([Order of work](#order-of-work)).
 | Test | Passing case | Seeded fault |
 | --- | --- | --- |
 | Record decoders (host, differential, and their fuzz targets, for a record's caller's form, its owner's form and an owner's reply) | the same bytes, from the fuzzer and from `erx_file_record`'s encoding of random records and replies of every operation in each form, each also changed in one byte, one size, one case number or one bit, are taken or refused alike by the C decoder and by `erx_file_record`, and the fields of a record both take are equal; every record and reply either takes encodes back to exactly its bytes, the head and the tail its sizes cover; a binary with a byte past its record is refused; no input reads past its head, its sizes or its slot | the bound of a name's length removed: the fuzz target reports the overrun under AddressSanitizer, and the C decoder takes a record Erlang refuses; or a padding byte left unchecked in C, or a member of the other form left unchecked: the same |
+| Record terms of each form (host, `erx_file_grammar`) | a `mkdir` without its `name` and a `lock` without its `owner` are taken in the caller's form and refused in the owner's, and with them the reverse; an owner's `getattr` reply `{ok, Attr}` is taken in the owner's form and `{ok, Attr, Dev}` in the caller's, each refused in the other; a place of the case `cwd`, an offset `here` and a `seek` are refused in the owner's form, and an owner sent any of them answers `einval` before any callback | the form ignored for a marked member, so both shapes are taken in either form: the refusals fail |
+| A flags kind of the ABI (host, the ABI generator and `erx_file_record`) | `attr`'s `valid`, of the kind `@p9_getattr_mask`, decodes from its mask to its names in the order of their bits and encodes back to the same bytes; a kind word `@NAME` naming a limit, or nothing, fails generation with its line | `@NAME` resolved among every top-level name rather than the `flags` types: the limit's kind generates and the case fails |
 | A tail is read once (host, the decoder over a slot whose reads are counted byte by byte) | for the largest record of every operation, each byte of the tail is read at most once, and a write's bytes not at all | a name's length read again when its bytes are copied: a byte read twice |
 | A program names only paths (host, the step over a stand-in owner) | a program's record whose place is a grant's number, or an open with names, or that holds a `name` or a lock's `owner`, answers `EINVAL` and reaches no owner; its `stat` of a path the narrowed table does not reach answers `ENOENT`; an Erlang caller's `open` with no access from a grant's root, as the bridge's `attach` sends it, reaches the owner and answers the place's qids | the place cases decoded alike for both forms: the program's record walks the grant's tree past its table |
 | A lock speaks for its process (host, the step over a stand-in owner, with package 3b) | a program's `lock` whose `owner` holds another process's `ProcId` answers `EINVAL`, and one whose `owner` is zero reaches the owner with the `ProcId` the gate's label names | the decoder takes the program's `owner` and the core keeps it: the stand-in sees the other process's `ProcId` |
@@ -3246,9 +3320,26 @@ from the package before it, never from today's stamped legs.
    is a rule of whatever holds the session's descriptions when 3b
    lands: the session's description process before package 4, the
    core from package 4 on. Erlang, `liberx`.
-4. **Rung 4, the session's core.** First the gate, the record's
-   binary form, its C layouts, decoders and writers with the Erlang
-   codec that is their oracle, the file thread, request slots and
+4. **Rung 4, the session's core.** First the declaration's terms
+   alone: `file.txt` declares every term of both forms that
+   [The record's binary form](#the-records-binary-form) gives it,
+   which changes what owners, the bridge, the sender and the clients
+   exchange at rung 3: a `link` at the end of every place in place of
+   the open flag `nofollow`, and `EMLINK` answered at a last link the
+   place does not follow; a qid in each `readdir` entry; `valid` a
+   list of `@p9_getattr_mask`'s names; a `size` in `getxattr`'s and
+   `listxattr`'s replies; the marks `caller` and `owner`, the caller's
+   cases, named values and records, and `erx_file_grammar` taking the
+   form, so an owner refuses a caller's record; and the generator's
+   kind word `@NAME`. It lands with the owners', the bridge's and the
+   clients' suites and the term rows of [Tests](#tests); it moves no
+   row of the ladder, so it is measured by nothing but those suites.
+   Then the binary form on the host alone: the numbers, the version,
+   the C layouts, decoders and writers, `erx_file_record`, the
+   differential test and the fuzz targets. It changes no term, so
+   every difference the differential test finds is in the new code,
+   and it serves rung 3's second change as well, whichever lands
+   first. Then the gate, the file thread, request slots and
    cells, with every
    record handed to the session's Erlang as its owner, and the
    throwaway `fstat` step through the gate with the real decoder and
@@ -3555,7 +3646,7 @@ Every decision this design needed is taken
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; T1 and T6 go; T3's holds are an open's handle, let go only by its `clunk`, and a walk's for one record ([Trees](#trees)) |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; the FAT volume as an owner |
-| [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator, and the record's binary form, which takes the place of the program protocol's `file` and `local` cases ([The record's binary form](#the-records-binary-form)); on Fiasco a doorbell another domain rings is bound to no thread above the base, so a record lane's bell binds to its reader's file thread ([design-fiasco.md](design-fiasco.md#urgency)) |
+| [design-runtime.md](design-runtime.md#files), [design-fiasco.md](design-fiasco.md#message-gates), [design-abi.md](design-abi.md#program-protocol) | the core and the file thread in every runtime, and the gate, stated there with this design; a file gate's label is the image's index and generation; `abi/protocols/file.txt` and its generator, a record protocol's kind word `@NAME` of a top-level `flags` type ([Sets of flags are the ABI's](#the-records-binary-form)), and the record's binary form, which takes the place of the program protocol's `file` and `local` cases ([The record's binary form](#the-records-binary-form)); on Fiasco a doorbell another domain rings is bound to no thread above the base, so a record lane's bell binds to its reader's file thread ([design-fiasco.md](design-fiasco.md#urgency)) |
 | [design-domains.md](design-domains.md#record-lanes), [design-system.md](design-system.md#the-domain-library) | a connection between a domain and a file server it holds a grant at has two record lanes beside its two lanes, made and charged with it, each a ring of 32 records, 16 for work entries and 16 for wait entries, with a payload slot of 64 KiB for each, and each with a bell its reader binds to its file thread; a process whose sends to another domain are bounded by what it has in flight runs with `async_dist` ([design-domains.md](design-domains.md#flow-control)) |
 | [design-system.md](design-system.md) property 16, `abi/services/files.txt` | a tree service's facet takes no quantities, so property 16 keeps the floor of `files_max_frame_min` on each receiver's `max_frame` and loses its clause on the facet's `max_request` ([Admission](#admission)) |
 | [design-system.md](design-system.md#facets-a-configured-domain-serves), "The registry" | `erx_facets:file_grant/2` gives `rw` only for an `rw` grant of the `windows` interface and answers `eacces` otherwise; `ro` and `rx` are as before ([Trees](#trees)) |

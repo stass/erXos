@@ -3425,7 +3425,7 @@ sends it: every record comes from code of its own domain,
 (`open_image/2`, `image/3`), or `erx_win`, and a malformed one
 reaches its caller as the owner's `einval`.
 
-Each reply is held to its record by `erx_file_grammar:decode_reply/2`,
+Each reply is held to its record by `erx_file_grammar:decode_reply/3`,
 which never raises: an error reply `{error, Errno}`, `Errno` one of
 `abi/errno.txt`'s, is answered as it is whatever the record, since it
 states only the owner's refusal; any other reply is answered only
@@ -4460,7 +4460,7 @@ request function.
   read-only bind of a writable grant); a link the walk
   stopped at passed as a name walked (`erx_file_remote`'s fuzz target,
   `passed`); a record's reply taken without
-  `erx_file_grammar:decode_reply/2` (the same target, `checked`); a
+  `erx_file_grammar:decode_reply/3` (the same target, `checked`); a
   resumed walk that forgets the names of the runs before it (the same,
   `checked`);
 * owner: a grant found by its number alone (the owner's fuzz target,
