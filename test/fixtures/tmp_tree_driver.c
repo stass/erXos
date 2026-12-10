@@ -518,7 +518,7 @@ make(uint64_t dir, const char *name, enum erx_tmp_make what)
 }
 
 /*
- * The memory per cap (docs/design-file-requests.md, "The tree's memory per
+ * The memory per cap (docs/design-file-requests.md, "Tests", the row "The tree's memory per
  * cap"): under a 4 MiB cap, hard links with names of 48 and then of 11
  * bytes, symbolic links with texts of 257, 65 and 1 byte, each made until
  * the cap refuses and then removed, and last one file written until the
@@ -720,7 +720,7 @@ handed(erx_tmp_tree_t *t, erx_tmp_request_t q, uint64_t *stamp)
 }
 
 /*
- * docs/design-file-requests.md, "A handle is answered once": two opens of
+ * docs/design-file-requests.md, "Tests", the row "A handle is answered once": two opens of
  * one file, its name removed, the first clunked twice; the second still
  * reads, and the node goes only at the second's clunk.
  */

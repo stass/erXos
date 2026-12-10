@@ -805,8 +805,8 @@ overlaid(File, At, Bytes) ->
 %% Handles: each the stamp of its open, answered once
 %% ---------------------------------------------------------------------------
 
-%% docs/design-file-requests.md, "A handle is answered once": a repeated clunk of
-%% one open ends no other open of the same node.
+%% docs/design-file-requests.md, "Tests", the row "A handle is answered
+%% once": a repeated clunk of one open ends no other open of the same node.
 handle_is_answered_once_test() ->
     {File, Tree1} = file(?ROOT, <<"f">>, <<"data">>, tree()),
     {First, Tree2} = open(File, {read, []}, Tree1),

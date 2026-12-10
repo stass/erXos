@@ -93,7 +93,7 @@ class ErxTmpTreeTest < Minitest::Test
     end
   end
 
-  # docs/design-file-requests.md, "A handle is answered once".
+  # docs/design-file-requests.md, "Tests", the row "A handle is answered once".
   def test_a_handle_is_answered_once
     Dir.mktmpdir('erx-tmp-tree-') { |work| assert_equal HANDLES_ANSWERED_ONCE, handles_output(work, TREE) }
   end
