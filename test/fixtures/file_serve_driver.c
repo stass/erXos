@@ -18,7 +18,7 @@
 
 erx_file_core_t *core;
 bool port;
-uint8_t ledger[WORDS];
+word_state_t ledger[WORDS];
 uint64_t words_next = 1;
 uint32_t caller_ends;
 uint8_t reply_bytes[EDGE_SLOT];
@@ -182,7 +182,7 @@ freed(uint64_t w)
 void
 words_start(void)
 {
-	memset(ledger, WORD_UNGIVEN, words_next);
+	memset(ledger, 0, words_next * sizeof(ledger[0]));
 	words_next = 1;
 }
 
@@ -299,23 +299,12 @@ entry_free(const edge_lane_t *d)
 int32_t
 send_record(edge_lane_t *d, const msg_t *m, erx_file_carry_t *carry, uint32_t *entry)
 {
-	uint16_t op = msg_op(m);
 	erx_file_reply_t out;
 
-	*entry = entry_free(d);
-	lane_put(d, m, *entry);
-	switch (lane_stepped(d->label, *entry, carry)) {
-	case LANE_CARRY:
-		CHECK(carry->record != NULL && carry->record->op->number == op, "the carry is not the record taken");
+	if (reaches(d, m, carry, entry, &out))
 		return (0);
-	case LANE_NOTHING:
-		break;
-	default:
-		CHECK(false, "a record answered with a cancel");
-	}
-	(void)client_status(d, *entry, &out);
 	if (out.status == 0) {
-		CHECK(op == ERX_FILE_OP_CLOSE, "the core answered a record ok of its own");
+		CHECK(msg_op(m) == ERX_FILE_OP_CLOSE, "the core answered a record ok of its own");
 		return (CLOSED_AT_CORE);
 	}
 	return (out.status);
@@ -330,6 +319,56 @@ client_status(edge_lane_t *d, uint32_t e, erx_file_reply_t *out)
 	CHECK(erx_file_lane_reply(d->client, e, &d->rec[e], reply_bytes, copy, out) == ERX_FILE_LANE_REPLIED,
 	    "no reply on entry %u", e);
 	return (out->status);
+}
+
+/*
+ * Sends m from d and reads what the core did with it: true with its carry and
+ * entry when it reached the owner, false with the core's own reply in *out,
+ * the reply's tail in reply_bytes.
+ */
+bool
+reaches(edge_lane_t *d, const msg_t *m, erx_file_carry_t *carry, uint32_t *entry, erx_file_reply_t *out)
+{
+	*entry = entry_free(d);
+	lane_put(d, m, *entry);
+	switch (lane_stepped(d->label, *entry, carry)) {
+	case LANE_CARRY:
+		CHECK(carry->record != NULL && carry->record->op->number == msg_op(m),
+		    "the carry is not the record taken");
+		return (true);
+	case LANE_NOTHING:
+		break;
+	default:
+		CHECK(false, "a record answered with a cancel");
+	}
+	(void)client_status(d, *entry, out);
+	return (false);
+}
+
+/* Sends m from d, which the core must answer itself: its status, its reply in *out. */
+int32_t
+at_core(edge_lane_t *d, const msg_t *m, erx_file_reply_t *out)
+{
+	erx_file_carry_t c;
+	uint32_t e;
+
+	CHECK(!reaches(d, m, &c, &e, out), "op %u reached the owner", c.op);
+	return (out->status);
+}
+
+/* Sends m from d, which must reach the owner: its carry, the owner answering it ENOENT. */
+erx_file_carry_t
+at_owner(edge_lane_t *d, const msg_t *m)
+{
+	erx_file_carry_t c;
+	erx_file_reply_t out;
+	served_t done;
+	uint32_t e;
+
+	CHECK(reaches(d, m, &c, &e, &out), "op %u answered at the core, status %d", msg_op(m), out.status);
+	CHECK(answer_status(&c, ENOENT, &done), "the owner's answer was dropped");
+	(void)client_status(d, e, &out);
+	return (c);
 }
 
 /* The open number an open's reply carries. */
@@ -351,11 +390,11 @@ void
 owner_takes(const erx_file_carry_t *c)
 {
 	/* An end record's close carries the row's own word first; an open's close carries its grant's, then its own. */
-	uint32_t closed = c->end == ERX_FILE_END_GRANT || c->end == ERX_FILE_END_NODE ? 0 : 1;
+	uint32_t back_at = c->end == ERX_FILE_END_GRANT || c->end == ERX_FILE_END_NODE ? 0 : 1;
 
 	switch (c->back.kind) {
 	case ERX_FILE_BACK_CLUNK:
-		CHECK(c->op == ERX_FILE_OP_CLOSE && c->back.word == c->word[closed],
+		CHECK(c->op == ERX_FILE_OP_CLOSE && c->back.word == c->word[back_at],
 		    "a clunk word that is not its close's row's");
 		back(c->back.word);
 		break;

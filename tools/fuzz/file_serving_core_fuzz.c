@@ -791,7 +791,7 @@ send(uint32_t i, cursor_t *in)
 	erx_file_reply_t out;
 	uint32_t e = 0;
 
-	memcpy(&s.op, m.head, 2);
+	s.op = msg_op(&m);
 	while (e < POS && !erx_file_lane_free(l->client, e))
 		e++;
 	if (e == POS)

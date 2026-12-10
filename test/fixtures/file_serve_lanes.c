@@ -4,9 +4,9 @@
  */
 
 /*
- * The serving core's host driver (file_serve_driver.h), its modes of
- * lanes and their records: a lane's grants and labels, an open's qid, a cancel, the take of a record and a
- * record in flight at its lane's end.
+ * The serving core's host driver (file_serve_driver.h), its modes of lanes
+ * and their records: a lane's grants and labels, an open's qid, a cancel,
+ * the take of a record and a record in flight at its lane's end.
  */
 
 #include <errno.h>
@@ -54,7 +54,7 @@ labels(void)
 	erx_file_shape_t sh = { .images = 2, .lanes = 2, .owners = 1, .grants = 1, .label_end = UINT64_C(1) << 40 };
 	erx_file_area_t area = { .cells = cells, .slots = slots, .nslots = 1 };
 	uint64_t image, g;
-	uint64_t call_word[4] = { 0 };
+	uint64_t call_args[4] = { 0 };
 	erx_file_answer_t ans;
 	erx_file_carry_t c;
 	served_t done;
@@ -67,7 +67,7 @@ labels(void)
 	lane_up(&a, 1);
 	CHECK(image != a.label, "the first image and the first lane share a label");
 	CHECK(lane_stepped(image, 0, &c) == LANE_NOTHING, "a lane's step took an image's label");
-	CHECK(!erx_file_step(core, a.label, call_word, sizeof(call_word), &ans).port, "an image's step took a lane's label");
+	CHECK(!erx_file_step(core, a.label, call_args, sizeof(call_args), &ans).port, "an image's step took a lane's label");
 	memcpy(&status, ans.head, sizeof(status));
 	CHECK(status == EINVAL, "an image's step took a lane's label");
 	o = owner_new();

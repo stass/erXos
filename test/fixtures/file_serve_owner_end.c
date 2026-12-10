@@ -4,8 +4,9 @@
  */
 
 /*
- * The serving core's host driver (file_serve_driver.h), its modes of
- * an owner's end: its words, its opens, the lanes it rings, the records in flight and the rows left.
+ * The serving core's host driver (file_serve_driver.h), its modes of an
+ * owner's end: its words, its opens, the lanes it rings, the records in
+ * flight and the rows left.
  */
 
 #include <errno.h>

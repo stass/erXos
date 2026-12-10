@@ -21,8 +21,8 @@
 uint64_t call_words, call_let_go;
 uint8_t fill_page[ERX_FILE_FILL_PAGE];
 /* Names "n00000" to "n02099", in erx_name_cmp order as their numbers are. */
-char name_text[2100][8];
-erx_file_fill_name_t fill_names[2100];
+char name_text[FILL_NAMES][8];
+erx_file_fill_name_t fill_names[FILL_NAMES];
 /* Whether a fill the helpers below make carries a row's open, a new word, or none, for a node the owner holds. */
 bool fill_opens = true;
 
@@ -160,7 +160,7 @@ offer_given(const erx_file_carry_t *c, erx_file_offer_t *of)
 void
 names_made(void)
 {
-	for (uint32_t i = 0; i < 2100; i++) {
+	for (uint32_t i = 0; i < FILL_NAMES; i++) {
 		snprintf(name_text[i], sizeof(name_text[i]), "n%05u", i);
 		fill_names[i] = (erx_file_fill_name_t){ .bytes = (const uint8_t *)name_text[i], .len = 6, .type = 0,
 		    .path = 5000 + i };
@@ -197,52 +197,6 @@ handed(edge_lane_t *a, uint64_t g, erx_file_carry_t *c, uint32_t *e)
 	CHECK(send_record(a, &m, c, e) == 0, "a getattr did not reach the owner");
 }
 
-/*
- * Sends m from d and reads what the core did with it: true with its carry and
- * entry when it reached the owner, false with the core's own reply in *out,
- * the reply's tail in reply_bytes.
- */
-bool
-reaches(edge_lane_t *d, const msg_t *m, erx_file_carry_t *carry, uint32_t *entry, erx_file_reply_t *out)
-{
-	static uint8_t copy[ERX_FILE_COPY_MAX];
-	uint32_t e = entry_free(d);
-
-	lane_put(d, m, e);
-	*entry = e;
-	if (lane_stepped(d->label, e, carry) == LANE_CARRY)
-		return (true);
-	CHECK(erx_file_lane_reply(d->client, e, &d->rec[e], reply_bytes, copy, out) == ERX_FILE_LANE_REPLIED,
-	    "the core neither handed on nor answered op %u", msg_op(m));
-	return (false);
-}
-
-/* Sends m from d, which the core must answer itself: its status, its reply in *out. */
-int32_t
-at_core(edge_lane_t *d, const msg_t *m, erx_file_reply_t *out)
-{
-	erx_file_carry_t c;
-	uint32_t e;
-
-	CHECK(!reaches(d, m, &c, &e, out), "op %u reached the owner", c.op);
-	return (out->status);
-}
-
-/* Sends m from d, which must reach the owner: its carry, the owner answering it ENOENT. */
-erx_file_carry_t
-at_owner(edge_lane_t *d, const msg_t *m)
-{
-	erx_file_carry_t c;
-	erx_file_reply_t out;
-	served_t done;
-	uint32_t e;
-
-	CHECK(reaches(d, m, &c, &e, &out), "op %u answered at the core, status %d", msg_op(m), out.status);
-	CHECK(answer_status(&c, ENOENT, &done), "the owner's answer was dropped");
-	(void)client_status(d, e, &out);
-	return (c);
-}
-
 msg_t
 read_msg(uint64_t open, uint64_t offset, uint32_t count)
 {
@@ -253,7 +207,7 @@ read_msg(uint64_t open, uint64_t offset, uint32_t count)
 	return (m);
 }
 
-/* The names of the tree the modes below fill: the root's "d", "f" and "g", and nothing in "d". */
+/* The names of the tree tree_filled fills: the root's "d", "f" and "g", and nothing in "d". */
 const erx_file_fill_name_t root_names[3] = {
 	{ .bytes = (const uint8_t *)"d", .len = 1, .type = ERX_P9_QTDIR, .path = 12 },
 	{ .bytes = (const uint8_t *)"f", .len = 1, .path = 11 },

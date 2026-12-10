@@ -4,8 +4,9 @@
  */
 
 /*
- * The serving core's host driver (file_serve_driver.h), its modes of
- * the records the core answers itself from resident rows, and the order of a report and its reply.
+ * The serving core's host driver (file_serve_driver.h), its modes of the
+ * records the core answers itself from resident rows, and the order of a
+ * report and its reply.
  */
 
 #include <errno.h>

@@ -4,9 +4,9 @@
  */
 
 /*
- * The serving core's host driver (file_serve_driver.h), its modes of
- * the row state machine and the node rows: the table, the port's triggers, release/1, the node rows' words
- * and their names.
+ * The serving core's host driver (file_serve_driver.h), its modes of the row
+ * state machine and the node rows: the table, the port's triggers,
+ * release/1, the node rows' words and their names.
  */
 
 #include <errno.h>

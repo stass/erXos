@@ -4,9 +4,9 @@
  */
 
 /*
- * The serving core's host driver (file_serve_driver.h), its modes of
- * the share's model: every sequence of fills, reports, holds, reads, drops and releases checked against a
- * pure model of one owner's cached state.
+ * The serving core's host driver (file_serve_driver.h), its modes of the
+ * share's model: every sequence of fills, reports, holds, reads, drops and
+ * releases checked against a pure model of one owner's cached state.
  */
 
 #include <errno.h>
@@ -248,7 +248,10 @@ model_row_of(uint32_t i)
 	return (NULL);
 }
 
-/* The core's state of the owner is the model's: rows, values, holds, both orders by use, the dropped list, the charge. */
+/*
+ * The core's state of the owner is the model's: rows, values, holds, both
+ * orders by use, the dropped list, the charge.
+ */
 static void
 model_check(void)
 {
@@ -344,7 +347,10 @@ model_hold(uint32_t i)
 	mstate.dropped = 0;
 }
 
-/* A read of file i's first bytes through its core open: at the core when its first page is resident, else the owner's. */
+/*
+ * A read of file i's first bytes through its core open: at the core when its
+ * first page is resident, else the owner's.
+ */
 static void
 model_read(uint32_t i)
 {

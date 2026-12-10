@@ -4,9 +4,9 @@
  */
 
 /*
- * The serving core's host driver (file_serve_driver.h), its modes of
- * a reply's fills and reports: a fill checked whole, the reserve a reply meets, the rows fills make and
- * reports empty, and a refill.
+ * The serving core's host driver (file_serve_driver.h), its modes of a
+ * reply's fills and reports: a fill checked whole, the reserve a reply
+ * meets, the rows fills make and reports empty, and a refill.
  */
 
 #include <errno.h>

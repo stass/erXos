@@ -147,7 +147,7 @@ send(uint32_t i, uint8_t kind, uint8_t a, uint8_t b)
 	case 5: m = rename_open_msg(pick(a), AT(pick(b), NULL), "y"); break;
 	default: m = mkdir_msg(AT(pick(a), NULL), "d", b & 1); break;
 	}
-	memcpy(&op, m.head, 2);
+	op = msg_op(&m);
 	/* Now and then a wait entry, its record cancelled before the core takes it or after. */
 	if (b & 16)
 		e = ERX_FILE_RECORDS;

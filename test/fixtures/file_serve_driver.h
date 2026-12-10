@@ -15,8 +15,7 @@
  *
  * file_serve_driver.c is the world every mode runs in (the core, the ledger,
  * the client lanes, the stand-in owner and edge) and the mode table;
- * file_serve_offers.c the owner's replies that offer fills and reports, and
- * the records the core answers itself.  The modes live by concern:
+ * file_serve_offers.c the owner's replies that offer fills and reports.  The modes live by concern:
  * file_serve_grants.c, file_serve_lanes.c, file_serve_rows.c,
  * file_serve_owner_end.c, file_serve_fills.c, file_serve_answers.c and
  * file_serve_model.c.
@@ -83,7 +82,7 @@ enum lane_then { LANE_NOTHING, LANE_CARRY, LANE_CANCEL };
 extern erx_file_core_t *core;
 /* The last step's answer to trigger the core's port. */
 extern bool port;
-extern uint8_t ledger[WORDS];		/* a word_state_t a word */
+extern word_state_t ledger[WORDS];
 extern uint64_t words_next;
 /* The lanes' ends the stand-in runtime has taken: a caller's end goes to the runtime, never to an owner. */
 extern uint32_t caller_ends;
@@ -125,6 +124,9 @@ void		lane_put(edge_lane_t *, const msg_t *, uint32_t);
 uint32_t	entry_free(const edge_lane_t *);
 int32_t		send_record(edge_lane_t *, const msg_t *, erx_file_carry_t *, uint32_t *);
 int32_t		client_status(edge_lane_t *, uint32_t, erx_file_reply_t *);
+bool		reaches(edge_lane_t *, const msg_t *, erx_file_carry_t *, uint32_t *, erx_file_reply_t *);
+int32_t		at_core(edge_lane_t *, const msg_t *, erx_file_reply_t *);
+erx_file_carry_t at_owner(edge_lane_t *, const msg_t *);
 uint64_t	open_of(const erx_file_reply_t *);
 
 /* The stand-in owner. */
@@ -140,8 +142,10 @@ uint32_t	drain(void);
 /* The owner's offers (file_serve_offers.c). */
 extern uint64_t call_words, call_let_go;
 extern uint8_t fill_page[ERX_FILE_FILL_PAGE];
-extern char name_text[2100][8];
-extern erx_file_fill_name_t fill_names[2100];
+/* Names "n00000" to "n02099", in erx_name_cmp order as their numbers are. */
+#define	FILL_NAMES	2100
+extern char name_text[FILL_NAMES][8];
+extern erx_file_fill_name_t fill_names[FILL_NAMES];
 extern bool fill_opens;
 extern const erx_file_fill_name_t root_names[3];
 extern uint64_t watched;
@@ -161,9 +165,6 @@ void		names_made(void);
 owner_t		*owner_of(uint32_t);
 node_row_t	*row_of(const owner_t *, uint64_t);
 void		handed(edge_lane_t *, uint64_t, erx_file_carry_t *, uint32_t *);
-bool		reaches(edge_lane_t *, const msg_t *, erx_file_carry_t *, uint32_t *, erx_file_reply_t *);
-int32_t		at_core(edge_lane_t *, const msg_t *, erx_file_reply_t *);
-erx_file_carry_t at_owner(edge_lane_t *, const msg_t *);
 msg_t		read_msg(uint64_t, uint64_t, uint32_t);
 void		tree_filled(edge_lane_t *, uint64_t);
 void		driver_published(void);

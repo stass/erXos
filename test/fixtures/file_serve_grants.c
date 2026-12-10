@@ -4,9 +4,9 @@
  */
 
 /*
- * The serving core's host driver (file_serve_driver.h), its modes of
- * grants and their opens: whose a grant is, its open table, the words its rows hold, and the numbers of
- * its places and opens.
+ * The serving core's host driver (file_serve_driver.h), its modes of grants
+ * and their opens: whose a grant is, its open table, the words its rows
+ * hold, and the numbers of its places and opens.
  */
 
 #include <errno.h>
@@ -52,7 +52,8 @@ grants(void)
 	m = mkdir_msg(GRANT(sub, NULL), "d", false);
 	CHECK(call(&a, &m, 0, NULL) == EROFS, "a read-only grant changed something");
 	m = open_msg(GRANT(sub, "f"), ERX_FILE_ACCESS_WRITE, 0);
-	CHECK(send_record(&a, &m, &(erx_file_carry_t){ 0 }, &(uint32_t){ 0 }) == EROFS, "a read-only grant opened for writing");
+	CHECK(send_record(&a, &m, &(erx_file_carry_t){ 0 }, &(uint32_t){ 0 }) == EROFS,
+	    "a read-only grant opened for writing");
 	keep = open_now(&a, GRANT(top, "k"), ERX_FILE_ACCESS_READ, &s);
 	CHECK(s == 0, "an open through the wider grant: %d", s);
 	gone = open_now(&a, GRANT(sub, "g"), ERX_FILE_ACCESS_READ, &s);
