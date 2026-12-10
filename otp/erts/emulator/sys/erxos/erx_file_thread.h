@@ -29,6 +29,8 @@
 #include "erl_driver.h"
 
 /* include/erx/file_core.h's, which sys.c, built without the tree's include directory, never reads. */
+struct erx_file_core;
+struct erx_file_effects;
 struct erx_file_message;
 
 /*
@@ -48,12 +50,31 @@ typedef struct erx_file_route {
 
 /*
  * At start-up, from erl_sys_init: starts the file thread, which reads its own handle
- * (erx_thread_self) before its first wait. The core is laid out at the first image's start,
- * so a runtime that runs no program never spends its bytes. Where the backend has no thread
+ * (erx_thread_self) before its first wait, once the core is laid out with /tmp's tree and the
+ * runtime's own Erlang's image, which every runtime pays for at its start. Where the backend has no thread
  * handle to give, as the hosted one has none, there is no file thread and every image start
  * is ERX_ENOTSUP. A core that cannot be made, or a thread whose handle is refused otherwise,
  * ends the start.
  */
+/*
+ * Runs step over the runtime's file core as one step, taking the core's lock itself
+ * (docs/design-file-requests.md, "Trees"), and applies its effects once the lock is let go:
+ * the port's trigger and the reserve's spare pages back to the domain.  A step that answered
+ * short changed nothing: the pages it lacked are taken from the domain outside the lock and
+ * given to the core, and step runs again.  ERX_OK, or ERX_ENOMEM, with nothing changed, when
+ * the domain refuses those pages.  step reads its arguments from arg and writes its answer
+ * there; it runs under the lock, so it calls only into the core.
+ */
+__attribute__((__warn_unused_result__)) int erx_file_thread_core_step(struct erx_file_effects (*step)(struct erx_file_core *, void *), void *arg);
+
+/*
+ * The label of the runtime's own Erlang's image, the caller prim_file's core provider kind
+ * steps /tmp as, through erx_file_tmp_open and the core's other steps by names and on opens
+ * (include/erx/file_core.h): its opens are numbered by the core's one open table, and its
+ * steps name /tmp's entry's rights, ERX_FILE_RW.  Every step's now is erts_os_system_time().
+ */
+uint64_t	erx_file_thread_erlang(void);
+
 void	erx_file_thread_init(void);
 
 /*

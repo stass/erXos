@@ -543,14 +543,27 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     `let_go` hands back at its last hold. The step answers a program's fstat and close of a
     /tmp description itself, encoding getattr's reply head from the tree. Host tests:
     test/host/erx_file_core_test.rb, modes `authority`, `shared`, `unlinked`, `tables`, `short`,
-    `owners`, `namespaces` and `gate`. What is left: `prim_file`'s `core` provider kind,
-    whose NIFs step the tree by names, each NIF call one step through the file thread's one
-    accessor, `int erx_file_thread_core_step(erx_file_effects_t (*step)(erx_file_core_t *, void
-    *), void *arg)` (`otp/erts/emulator/sys/erxos/erx_file_thread.h`): it runs `step` under the
-    core's lock, applies its effects once the lock is let go (the port's trigger, spare pages
-    back to the domain) and, when the step answered short, gives the core the pages it lacked
-    and runs it again; `ERX_OK`, or `ERX_ENOMEM`, with nothing changed, when those pages are
-    refused. The core and its /tmp tree are laid out at every runtime's start, hosted mode included,
+    `owners`, `namespaces`, `gate` and `erlang`. The file thread lays the core out at the
+    runtime's start, every runtime and hosted mode included, with its reserve, /tmp's tree
+    (`erx_file_tmp_start`, the cap of the startup limits) and the image open table
+    (`session_file_opens` rows), and the runtime's own Erlang as one image of it more, which no
+    gate is bound to. `otp/erts/emulator/sys/erxos/erx_file_thread.h` gives `prim_file`'s `core`
+    provider kind its two calls: `int erx_file_thread_core_step(erx_file_effects_t
+    (*step)(erx_file_core_t *, void *), void *arg)`, which runs `step` under the core's lock as
+    one step, applies its effects once the lock is let go (the port's trigger, spare pages back
+    to the domain) and, when the step answered short, gives the core the pages it lacked and
+    runs it again, answering `ERX_OK`, or `ERX_ENOMEM` with nothing changed when the domain
+    refuses them; and `uint64_t erx_file_thread_erlang(void)`, the label of the Erlang's image.
+    Inside `step` a NIF calls the core's steps of `include/erx/file_core.h` with that label,
+    rights `ERX_FILE_RW`, an `erx_file_entry_t` and now `erts_os_system_time()`: by names
+    `erx_file_tmp_open` (`ERX_FILE_O_CREAT` beside the tree's `ERX_TMP_O_` options),
+    `erx_file_tmp_getattr` (the walk: the node the names lead to, no link followed),
+    `erx_file_tmp_mkdir`, `erx_file_tmp_unlink`, `erx_file_tmp_rename` and
+    `erx_file_tmp_readlink`; on an open `erx_file_open_read`, `erx_file_open_write`,
+    `erx_file_open_readdir` (`erx_file_dirent_t` rows, names copied), `erx_file_open_getattr`,
+    `erx_file_open_setattr` and `erx_file_open_close`; each answers in an
+    `erx_file_tmp_answer_t`. What is left: the `core` provider kind itself, its NIFs and the
+    domain table's /tmp entry moved onto it,
     with the session's Erlang off erx_ramfs for its own /tmp in the same change, since a program
     and the Erlang must see one tree; the resolver's wiring into the step, over the table each
     image starts with, placing a path on /tmp or handing it to an owner; the program driver
@@ -568,10 +581,9 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     names none: it must route `ERX_FILE_END_DESCRIPTION` by `carry.owner`, and its owner answers
     nothing, since an answer to its tag counts as dropped. `erx_file_ns_hold` and `_let` have no
     caller but the tests until the resolver's wiring, and a step hands back one table at most.
-    A /tmp fstat answers the asking image's user and group, as the tree keeps no owner, and the
-    runtime starts every image as user 0. Each image row holds its working directory inline,
+    The runtime starts every image as user 0. Each image row holds its working directory inline,
     ERX_PATH_MAX bytes, which "What the tables cost" does not yet count. The offset's turn, the
-    status flags and `openat` over the receiver's table come with reads and writes.
+    status flags and `openat` over the receiver's table come with reads and writes. Every runtime pays the core's tables at its start, about 1 MiB with each of the 257 image rows' inline working directory, which "What the tables cost" does not yet state. `erx_file_thread_core_step`, its page refill and the Erlang's image have no test of their own, no fuzz target steps the by-names steps, and rename's and unlink's rights checks have no seed; readlink is tested only on a file.
     """).
   see(target: "docs/design-file-requests.md#descriptions").
   see(target: "docs/design-file-requests.md#trees").

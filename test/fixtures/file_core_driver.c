@@ -1343,16 +1343,16 @@ tmp_world(world_t *wd)
 }
 
 /* An open of path in /tmp by image, run again with the pages a short step lacks: its answer. */
-static desc_answer_t
+static erx_file_tmp_answer_t
 tmp_open(world_t *wd, int image, const char *path, enum erx_tmp_access access, unsigned int options,
     erx_file_rights_t rights)
 {
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	uint32_t lack;
 
 	do {
 		(void)acted(wd, erx_file_tmp_open(wd->core, wd->label[image], names(path), access, options, 0644,
-		    (desc_entry_t){ .rights = rights, .dev = TMP_DEV }, NOW, &a), &lack);
+		    (erx_file_entry_t){ .rights = rights, .dev = TMP_DEV }, NOW, &a), &lack);
 		CHECK(lack == 0 || a.error == 0, "a short step answered an error");
 	} while (lack > 0);
 	return (a);
@@ -1362,16 +1362,16 @@ static uint64_t
 opened(world_t *wd, int image, const char *path, enum erx_tmp_access access, unsigned int options,
     erx_file_rights_t rights)
 {
-	desc_answer_t a = tmp_open(wd, image, path, access, options, rights);
+	erx_file_tmp_answer_t a = tmp_open(wd, image, path, access, options, rights);
 
 	CHECK(a.error == 0 && !a.carry, "open of %s answered %d", path, a.error);
 	return (a.open);
 }
 
-static desc_answer_t
+static erx_file_tmp_answer_t
 fstat_of(world_t *wd, int image, uint64_t open)
 {
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	uint32_t lack;
 
 	(void)acted(wd, erx_file_open_getattr(wd->core, wd->label[image], open, NOW, &a), &lack);
@@ -1383,7 +1383,7 @@ static int
 fchmod_of(world_t *wd, int image, uint64_t open, uint32_t mode)
 {
 	erx_tmp_changes_t ch = { .set = ERX_TMP_SET_MODE, .mode = mode };
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	uint32_t lack;
 
 	(void)acted(wd, erx_file_open_setattr(wd->core, wd->label[image], open, &ch, NOW, &a), &lack);
@@ -1394,7 +1394,7 @@ fchmod_of(world_t *wd, int image, uint64_t open, uint32_t mode)
 static int
 close_of(world_t *wd, int image, uint64_t open)
 {
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	uint32_t lack;
 
 	(void)acted(wd, erx_file_open_close(wd->core, wd->label[image], open, NOW, &a), &lack);
@@ -1404,7 +1404,7 @@ close_of(world_t *wd, int image, uint64_t open)
 static uint64_t
 shared(world_t *wd, int image, uint64_t open, int to)
 {
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	uint32_t lack;
 
 	(void)acted(wd, erx_file_open_share(wd->core, wd->label[image], open, wd->label[to], &a), &lack);
@@ -1415,7 +1415,7 @@ shared(world_t *wd, int image, uint64_t open, int to)
 static int
 unlink_of(world_t *wd, int image, const char *path, erx_file_rights_t rights)
 {
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	uint32_t lack;
 
 	(void)acted(wd, erx_file_tmp_unlink(wd->core, wd->label[image], names(path), ERX_TMP_UNLINK_FILE, rights, NOW,
@@ -1423,10 +1423,10 @@ unlink_of(world_t *wd, int image, const char *path, erx_file_rights_t rights)
 	return (a.error);
 }
 
-static desc_answer_t
+static erx_file_tmp_answer_t
 stat_of(world_t *wd, int image, const char *path)
 {
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	uint32_t lack;
 
 	(void)acted(wd, erx_file_tmp_getattr(wd->core, wd->label[image], names(path), NOW, &a), &lack);
@@ -1450,7 +1450,7 @@ ffree(world_t *wd)
 static void
 made(world_t *wd, const char *path)
 {
-	CHECK(close_of(wd, 0, opened(wd, 0, path, ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW)) == 0, "close refused");
+	CHECK(close_of(wd, 0, opened(wd, 0, path, ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW)) == 0, "close refused");
 }
 
 static void
@@ -1486,7 +1486,7 @@ test_authority(void)
 	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_WRITE, 0, ERX_FILE_RO).error == EROFS, "a write open through ro");
 	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ_WRITE, 0, ERX_FILE_RX).error == EROFS, "a write open through rx");
 	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ, ERX_TMP_O_TRUNC, ERX_FILE_RO).error == EROFS, "a truncating open through ro");
-	CHECK(tmp_open(&wd, 0, "g", ERX_TMP_READ, DESC_O_CREAT, ERX_FILE_RO).error == EROFS, "a create through ro");
+	CHECK(tmp_open(&wd, 0, "g", ERX_TMP_READ, ERX_FILE_O_CREAT, ERX_FILE_RO).error == EROFS, "a create through ro");
 	CHECK(stat_of(&wd, 0, "g").error == ENOENT, "a refused create made its file");
 	CHECK(unlink_of(&wd, 0, "f", ERX_FILE_RO) == EROFS, "an unlink through ro");
 	tree_whole(&wd);
@@ -1500,11 +1500,11 @@ test_shared(void)
 {
 	world_t wd;
 	uint64_t parent, child;
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	const description_t *dp, *dc;
 
 	tmp_world(&wd);
-	parent = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW);
+	parent = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 	child = shared(&wd, 0, parent, 1);
 	CHECK(child != parent, "the child's open took the parent's number");
 	dp = &wd.core->description[wd.core->image_open[(uint32_t)parent].description];
@@ -1530,11 +1530,11 @@ test_unlinked(void)
 {
 	world_t wd;
 	uint64_t before, held, a, b;
-	desc_answer_t out;
+	erx_file_tmp_answer_t out;
 
 	tmp_world(&wd);
 	before = ffree(&wd);
-	a = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW);
+	a = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 	b = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
 	held = ffree(&wd);
 	CHECK(stat_of(&wd, 0, "f").error == 0 && held < before, "the file not made");
@@ -1559,13 +1559,13 @@ test_tables(void)
 {
 	world_t wd;
 	uint64_t before, mine, again, all[OPENS];
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	erx_file_area_t area;
 	uint32_t lack;
 
 	tmp_world(&wd);
 	before = ffree(&wd);
-	mine = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW);
+	mine = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 	/* Another image's open number names nothing for it. */
 	CHECK(fstat_of(&wd, 1, mine).error == EBADF, "an image read another's description");
 	CHECK(fchmod_of(&wd, 1, mine, 0600) == EBADF, "an image changed another's file");
@@ -1583,7 +1583,7 @@ test_tables(void)
 	CHECK(fstat_of(&wd, 0, mine).error == EBADF, "a closed number named a later open");
 	/* A full table refuses, and the refused open leaves nothing in the tree. */
 	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == EMFILE, "a full table took an open");
-	CHECK(tmp_open(&wd, 0, "h", ERX_TMP_READ, DESC_O_CREAT, ERX_FILE_RW).error == EMFILE, "a full table took a create");
+	CHECK(tmp_open(&wd, 0, "h", ERX_TMP_READ, ERX_FILE_O_CREAT, ERX_FILE_RW).error == EMFILE, "a full table took a create");
 	CHECK(stat_of(&wd, 0, "h").error == ENOENT, "a refused create made its file");
 	for (uint32_t i = 1; i < OPENS; i++)
 		CHECK(close_of(&wd, 0, all[i]) == 0, "close refused");
@@ -1611,18 +1611,18 @@ static void
 test_short(void)
 {
 	world_t wd;
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	erx_file_effects_t fx;
 	uint32_t fresh, lack;
 
 	tmp_world(&wd);
 	fresh = wd.core->open_fresh;
-	fx = erx_file_tmp_open(wd.core, wd.label[0], names("f"), ERX_TMP_READ_WRITE, DESC_O_CREAT, 0644,
-	    (desc_entry_t){ .rights = ERX_FILE_RW, .dev = TMP_DEV }, NOW, &a);
+	fx = erx_file_tmp_open(wd.core, wd.label[0], names("f"), ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, 0644,
+	    (erx_file_entry_t){ .rights = ERX_FILE_RW, .dev = TMP_DEV }, NOW, &a);
 	CHECK(fx.lack > 0 && a.error == 0 && !fx.ok, "a create in an empty reserve not short");
 	CHECK(wd.core->open_fresh == fresh && stat_of(&wd, 0, "f").error == ENOENT, "a short step changed something");
 	(void)acted(&wd, fx, &lack);
-	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW).error == 0, "the step run again refused");
+	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW).error == 0, "the step run again refused");
 	give(&wd, ERX_FILE_KEEP + 5);
 	fx = erx_file_tmp_getattr(wd.core, wd.label[0], names(""), NOW, &a);
 	CHECK(a.error == 0 && a.attr.kind == ERX_TMP_DIRECTORY, "the root's stat");
@@ -1650,13 +1650,13 @@ closes_to(world_t *wd, uint32_t owner, uint64_t *number)
 	return (n);
 }
 
-static desc_answer_t
+static erx_file_tmp_answer_t
 described(world_t *wd, int image, uint32_t owner, uint64_t number, enum erx_tmp_access access,
     erx_file_rights_t rights)
 {
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 	erx_file_effects_t fx = erx_file_desc_owner(wd->core, wd->label[image], owner, number, access,
-	    (desc_entry_t){ .rights = rights, .dev = TMP_DEV }, &a);
+	    (erx_file_entry_t){ .rights = rights, .dev = TMP_DEV }, &a);
 
 	CHECK(fx.ok == (a.error == 0) && fx.lack == 0, "a description's effects disagree with its answer");
 	return (a);
@@ -1679,7 +1679,7 @@ test_owners(void)
 	world_t wd;
 	uint32_t o, nring, lack;
 	uint64_t n, mine, theirs, ring[1];
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 
 	world_new(&wd);
 	CHECK(erx_file_owner_start(wd.core, 0, 0, &o), "no owner");
@@ -1838,14 +1838,14 @@ test_gate(void)
 	uint64_t open;
 
 	tmp_world(&wd);
-	open = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW);
+	open = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 	CHECK(fchmod_of(&wd, 0, open, 0640) == 0, "fchmod refused");
 	ans = gate_send(&wd, 0, ERX_FILE_OP_GETATTR, open, 1);
 	CHECK(gate_status(&ans) == 0 && ans.size == sizeof(r), "the fstat not answered in the step: %d, %u bytes",
 	    gate_status(&ans), ans.size);
 	memcpy(&r, ans.head, sizeof(r));
-	CHECK(r.attr.mode == (S_IFREG | 0640) && r.attr.nlink == 1 && r.attr.size == 0 && r.attr.uid == UID &&
-	    r.attr.gid == GID && r.dev == TMP_DEV && r.attr.qid.e0 == 0 &&
+	CHECK(r.attr.mode == (S_IFREG | 0640) && r.attr.nlink == 1 && r.attr.size == 0 &&
+	    r.attr.uid == ERX_TMP_OWNER && r.attr.gid == ERX_TMP_OWNER && r.dev == TMP_DEV && r.attr.qid.e0 == 0 &&
 	    r.attr.qid.e2 == fstat_of(&wd, 0, open).attr.ino && r.attr.mtime.e0 == (uint64_t)(NOW / 1000000000),
 	    "the fstat's reply head not the tree's attributes");
 	CHECK((r.attr.valid & (ERX_P9_GETATTR_MASK_MODE | ERX_P9_GETATTR_MASK_SIZE | ERX_P9_GETATTR_MASK_INO)) ==
@@ -1865,6 +1865,75 @@ test_gate(void)
 	tree_whole(&wd);
 	world_free(&wd);
 	printf("ok gate\n");
+}
+
+/* A step run again, with the pages its short answer lacked, until it is not short. */
+#define	STEPPED(wd, call)	do {							\
+	uint32_t lack_;									\
+	do									\
+		(void)acted((wd), (call), &lack_);				\
+	while (lack_ > 0);							\
+} while (0)
+
+/*
+ * The runtime's own Erlang's steps on /tmp by names and on its opens
+ * (erx_file_thread_erlang): mkdir, rename and readlink by names, and read,
+ * write and readdir of an open, each through the one open table, each
+ * refusing a write through an entry that is not rw.
+ */
+static void
+test_erlang(void)
+{
+	world_t wd;
+	erx_file_tmp_answer_t a;
+	erx_file_dirent_t rows[4];
+	uint8_t bytes[16];
+	char text[ERX_PATH_MAX];
+	uint64_t file, dir;
+
+	tmp_world(&wd);
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RO, NOW, &a));
+	CHECK(a.error == EROFS, "a mkdir through an ro entry answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == 0 && stat_of(&wd, 0, "d").attr.kind == ERX_TMP_DIRECTORY, "mkdir answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == EEXIST, "a second mkdir answered %d", a.error);
+
+	file = opened(&wd, 0, "d/f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
+	STEPPED(&wd, erx_file_open_write(wd.core, wd.label[0], file, 0, "hello", 5, NOW, &a));
+	CHECK(a.error == 0 && a.count == 5, "a write answered %d, %llu", a.error, (unsigned long long)a.count);
+	STEPPED(&wd, erx_file_open_write(wd.core, wd.label[0], file, 0, bytes, ERX_TMP_WRITE_MAX + 1u, NOW, &a));
+	CHECK(a.error == EINVAL, "a write past the tree's most answered %d", a.error);
+	memset(bytes, 0, sizeof(bytes));
+	STEPPED(&wd, erx_file_open_read(wd.core, wd.label[0], file, 1, bytes, sizeof(bytes), NOW, &a));
+	CHECK(a.error == 0 && a.count == 4 && memcmp(bytes, "ello", 4) == 0, "a read answered %d, %llu", a.error,
+	    (unsigned long long)a.count);
+	STEPPED(&wd, erx_file_open_read(wd.core, wd.label[1], file, 0, bytes, sizeof(bytes), NOW, &a));
+	CHECK(a.error == EBADF, "another image's number read: %d", a.error);
+
+	dir = opened(&wd, 0, "d", ERX_TMP_READ, 0, ERX_FILE_RW);
+	STEPPED(&wd, erx_file_open_readdir(wd.core, wd.label[0], dir, 0, rows, 4, NOW, &a));
+	CHECK(a.error == 0, "readdir answered %d", a.error);
+	bool seen = false;
+	for (uint64_t i = 0; i < a.count; i++)
+		seen |= rows[i].len == 1 && rows[i].name[0] == 'f' && rows[i].kind == ERX_TMP_FILE &&
+		    rows[i].ino == fstat_of(&wd, 0, file).attr.ino;
+	CHECK(seen, "readdir did not list d/f among %llu rows", (unsigned long long)a.count);
+
+	STEPPED(&wd, erx_file_tmp_readlink(wd.core, wd.label[0], names("d/f"), text, NOW, &a));
+	CHECK(a.error == EINVAL, "a readlink of a file answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_rename(wd.core, wd.label[0], names("d/f"), names("g"), ERX_FILE_RO, NOW, &a));
+	CHECK(a.error == EROFS, "a rename through an ro entry answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_rename(wd.core, wd.label[0], names("d/f"), names("g"), ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == 0 && stat_of(&wd, 0, "d/f").error == ENOENT && stat_of(&wd, 0, "g").error == 0,
+	    "rename answered %d", a.error);
+	CHECK(fstat_of(&wd, 0, file).error == 0, "the open lost its file at the rename");
+	CHECK(close_of(&wd, 0, file) == 0 && close_of(&wd, 0, dir) == 0, "a close refused");
+	STEPPED(&wd, erx_file_open_read(wd.core, wd.label[0], file, 0, bytes, sizeof(bytes), NOW, &a));
+	CHECK(a.error == EBADF, "a closed number read: %d", a.error);
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok erlang\n");
 }
 
 int
@@ -1889,6 +1958,7 @@ main(int argc, char **argv)
 		{ "owners", test_owners },
 		{ "namespaces", test_namespaces },
 		{ "gate", test_gate },
+		{ "erlang", test_erlang },
 		{ "trigger", test_trigger },
 		{ "cancels", test_cancels },
 		{ "ended", test_ended },

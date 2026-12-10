@@ -2509,8 +2509,9 @@ open the server ended does. Package 5 changes only where the number
 comes from and the route a record takes. `fstat` and every other
 record on a node of a tree the core holds is answered from the tree in
 the step, the core encoding `getattr`'s reply head from the tree's
-attributes, with `dev` from the description's entry and, since `/tmp`
-keeps no owner, the user and group its image started with; on an
+attributes, with `dev` from the description's entry and the user and
+group `/tmp` gives every node, 0, the domain's one user, whatever
+image asks ([design-tmp.md](design-tmp.md#operations)); on an
 owner open it goes to the open's owner with the open's number, and
 the description keeps no attribute of its file.
 

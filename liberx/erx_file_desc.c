@@ -46,7 +46,7 @@
 
 /* What a step did: its errno, or SHORT and the pages it lacks. */
 static done_t
-answered(int error, uint32_t lack, desc_answer_t *a)
+answered(int error, uint32_t lack, erx_file_tmp_answer_t *a)
 {
 	a->error = error == SHORT ? 0 : error;
 	return ((done_t){ .ok = error == 0, .lack = error == SHORT ? lack : 0 });
@@ -195,7 +195,7 @@ open_free(erx_file_core_t *c, uint32_t i)
 
 /* A new description with no share, description_room having seen room for it. */
 static uint32_t
-description_take(erx_file_core_t *c, description_kind_t kind, enum erx_tmp_access access, desc_entry_t entry)
+description_take(erx_file_core_t *c, description_kind_t kind, enum erx_tmp_access access, erx_file_entry_t entry)
 {
 	uint32_t d;
 
@@ -298,10 +298,10 @@ erx_file_tmp_start(erx_file_core_t *c, uint64_t cap, int64_t now)
 
 static int
 tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_access access,
-    unsigned int options, uint32_t mode, desc_entry_t entry, int64_t now, desc_answer_t *a, uint32_t *lack)
+    unsigned int options, uint32_t mode, erx_file_entry_t entry, int64_t now, erx_file_tmp_answer_t *a, uint32_t *lack)
 {
-	const bool create = (options & DESC_O_CREAT) != 0;
-	const unsigned int tree_options = options & ~(DESC_O_CREAT | ERX_TMP_O_EXCL);
+	const bool create = (options & ERX_FILE_O_CREAT) != 0;
+	const unsigned int tree_options = options & ~(ERX_FILE_O_CREAT | ERX_TMP_O_EXCL);
 	erx_tmp_request_t q;
 	erx_tmp_reply_t r;
 	uint64_t ino;
@@ -309,7 +309,7 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 
 	if (!image_live(c, label))
 		return (EBADF);
-	if ((options & ~(ERX_TMP_O_ALL | DESC_O_CREAT)) != 0)
+	if ((options & ~(ERX_TMP_O_ALL | ERX_FILE_O_CREAT)) != 0)
 		return (EINVAL);
 	if (entry.rights != ERX_FILE_RW && ((access & ERX_TMP_WRITE) != 0 || (options & ERX_TMP_O_TRUNC) != 0))
 		return (EROFS);
@@ -348,7 +348,7 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 
 erx_file_effects_t
 erx_file_tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_access access,
-    unsigned int options, uint32_t mode, desc_entry_t entry, int64_t now, desc_answer_t *a)
+    unsigned int options, uint32_t mode, erx_file_entry_t entry, int64_t now, erx_file_tmp_answer_t *a)
 {
 	uint32_t lack = 0;
 
@@ -367,7 +367,7 @@ erx_file_tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum
  */
 erx_file_effects_t
 erx_file_desc_owner(erx_file_core_t *c, uint64_t label, uint32_t owner, uint64_t number, enum erx_tmp_access access,
-    desc_entry_t entry, desc_answer_t *a)
+    erx_file_entry_t entry, erx_file_tmp_answer_t *a)
 {
 	uint32_t d;
 	int error = 0;
@@ -395,7 +395,7 @@ erx_file_desc_owner(erx_file_core_t *c, uint64_t label, uint32_t owner, uint64_t
 
 /* A spawn, a fork or a passed descriptor: to_label's new open shares the description, its offset and authority. */
 erx_file_effects_t
-erx_file_open_share(erx_file_core_t *c, uint64_t label, uint64_t open, uint64_t to_label, desc_answer_t *a)
+erx_file_open_share(erx_file_core_t *c, uint64_t label, uint64_t open, uint64_t to_label, erx_file_tmp_answer_t *a)
 {
 	const image_open_t *from = open_of(c, label, open);
 	int error = 0;
@@ -411,7 +411,7 @@ erx_file_open_share(erx_file_core_t *c, uint64_t label, uint64_t open, uint64_t 
 }
 
 erx_file_effects_t
-erx_file_open_close(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t now, desc_answer_t *a)
+erx_file_open_close(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t now, erx_file_tmp_answer_t *a)
 {
 	const image_open_t *o = open_of(c, label, open);
 
@@ -429,7 +429,7 @@ erx_file_open_close(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t n
  * own, so a description shared with a child outlives its parent's owner.
  */
 static int
-reach(erx_file_core_t *c, uint64_t label, uint64_t open, const description_t **d, desc_answer_t *a)
+reach(erx_file_core_t *c, uint64_t label, uint64_t open, const description_t **d, erx_file_tmp_answer_t *a)
 {
 	const image_open_t *o = open_of(c, label, open);
 
@@ -448,7 +448,7 @@ reach(erx_file_core_t *c, uint64_t label, uint64_t open, const description_t **d
 
 /* fstat: a node of /tmp's tree is answered here, from the tree, never from a value kept; an owner's open is carried. */
 erx_file_effects_t
-erx_file_open_getattr(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t now, desc_answer_t *a)
+erx_file_open_getattr(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t now, erx_file_tmp_answer_t *a)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	const description_t *d;
@@ -468,7 +468,7 @@ erx_file_open_getattr(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t
 /* fchmod, ftruncate and a change of times through a description need rw in its authority, whatever its access mode. */
 erx_file_effects_t
 erx_file_open_setattr(erx_file_core_t *c, uint64_t label, uint64_t open, const erx_tmp_changes_t *changes,
-    int64_t now, desc_answer_t *a)
+    int64_t now, erx_file_tmp_answer_t *a)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_SETATTR };
 	const description_t *d;
@@ -491,7 +491,7 @@ erx_file_open_setattr(erx_file_core_t *c, uint64_t label, uint64_t open, const e
 
 /* stat by names, of the node they lead to, its last link not followed. */
 erx_file_effects_t
-erx_file_tmp_getattr(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, int64_t now, desc_answer_t *a)
+erx_file_tmp_getattr(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, int64_t now, erx_file_tmp_answer_t *a)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_tmp_reply_t r;
@@ -509,7 +509,7 @@ erx_file_tmp_getattr(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, i
 
 erx_file_effects_t
 erx_file_tmp_unlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_unlink kind,
-    erx_file_rights_t rights, int64_t now, desc_answer_t *a)
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
 {
 	erx_tmp_request_t q = { .op = ERX_TMP_UNLINK };
 	erx_tmp_reply_t r;
@@ -529,6 +529,182 @@ erx_file_tmp_unlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, en
 		q.u.unlink.kind = kind;
 		if ((error = look_up(c, names.text, parent, now, &q.u.unlink.dir, &lack)) == 0)
 			error = tree_step(c, &q, now, &r, &lack);
+	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* mkdir by names: the directory's parent looked up, its last name made. */
+erx_file_effects_t
+erx_file_tmp_mkdir(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, uint32_t mode, erx_file_rights_t rights,
+    int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_MAKE };
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if (!image_live(c, label)) {
+		error = EBADF;
+	} else if (rights != ERX_FILE_RW) {
+		error = EROFS;
+	} else if (names.len == 0) {
+		error = EEXIST;
+	} else {
+		const size_t parent = split(names, &q.u.make.name);
+
+		q.u.make.what = ERX_TMP_MAKE_DIRECTORY;
+		q.u.make.mode = mode;
+		if ((error = look_up(c, names.text, parent, now, &q.u.make.dir, &lack)) == 0)
+			error = tree_step(c, &q, now, &r, &lack);
+	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* rename by names, within the tree: both parents looked up, the tree moving the one name to the other. */
+erx_file_effects_t
+erx_file_tmp_rename(erx_file_core_t *c, uint64_t label, erx_ns_names_t from, erx_ns_names_t to,
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_RENAME };
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if (!image_live(c, label)) {
+		error = EBADF;
+	} else if (rights != ERX_FILE_RW) {
+		error = EROFS;
+	} else if (from.len == 0 || to.len == 0) {
+		error = EBUSY;
+	} else {
+		const size_t from_parent = split(from, &q.u.rename.name);
+		const size_t to_parent = split(to, &q.u.rename.new_name);
+
+		if ((error = look_up(c, from.text, from_parent, now, &q.u.rename.dir, &lack)) == 0 &&
+		    (error = look_up(c, to.text, to_parent, now, &q.u.rename.new_dir, &lack)) == 0)
+			error = tree_step(c, &q, now, &r, &lack);
+	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* readlink by names, the link they lead to not followed: its text copied into out, ERX_PATH_MAX bytes. */
+erx_file_effects_t
+erx_file_tmp_readlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, char *out, int64_t now,
+    erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_READLINK };
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if (!image_live(c, label))
+		error = EBADF;
+	else if ((error = look_up(c, names.text, names.len, now, &q.u.node.ino, &lack)) == 0 &&
+	    (error = tree_step(c, &q, now, &r, &lack)) == 0 && r.text.len > ERX_PATH_MAX)
+		error = ENAMETOOLONG;
+	if (error == 0) {
+		memcpy(out, r.text.p, r.text.len);
+		a->count = r.text.len;
+	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/*
+ * The /tmp description open names, for a step on its handle: 0, or EBADF
+ * for a number that names none or names an owner's open, which only the
+ * gate's records reach.
+ */
+static int
+reach_tmp(erx_file_core_t *c, uint64_t label, uint64_t open, const description_t **d, erx_file_tmp_answer_t *a)
+{
+	if (reach(c, label, open, d, a) != 0 || (*d)->kind != DESCRIPTION_TMP) {
+		a->carry = false;
+		return (EBADF);
+	}
+	return (0);
+}
+
+/* A read of an open at offset: the tree checks the open's access, and its bytes land in out. */
+erx_file_effects_t
+erx_file_open_read(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t offset, void *out, uint64_t count,
+    int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_READ_OP };
+	const description_t *d;
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if ((error = reach_tmp(c, label, open, &d, a)) == 0) {
+		q.u.read.handle = d->file.tmp.handle;
+		q.u.read.offset = offset;
+		q.u.read.count = count > ERX_TMP_READ_MAX ? ERX_TMP_READ_MAX : (int64_t)count;
+		q.u.read.out = out;
+		if ((error = tree_step(c, &q, now, &r, &lack)) == 0)
+			a->count = r.count;
+	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* A write of count bytes of data to an open at offset; the tree checks the open's access. */
+erx_file_effects_t
+erx_file_open_write(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t offset, const void *data,
+    uint64_t count, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_WRITE_OP };
+	const description_t *d;
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if ((error = reach_tmp(c, label, open, &d, a)) == 0 && count > ERX_TMP_WRITE_MAX) {
+		error = EINVAL;
+	} else if (error == 0) {
+		q.u.write.handle = d->file.tmp.handle;
+		q.u.write.offset = offset;
+		q.u.write.data = (erx_tmp_bytes_t){ data, (size_t)count };
+		if ((error = tree_step(c, &q, now, &r, &lack)) == 0)
+			a->count = r.count;
+	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* The most rows one readdir step lists: the tree's own rows are on the step's stack. */
+#define	DIRENTS_MAX	64u
+
+/* A readdir of a directory's open after the cookie offset: at most count rows, DIRENTS_MAX, their names copied. */
+erx_file_effects_t
+erx_file_open_readdir(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t offset, erx_file_dirent_t *out,
+    uint64_t count, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_READDIR };
+	erx_tmp_dirent_t rows[DIRENTS_MAX];
+	const description_t *d;
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if ((error = reach_tmp(c, label, open, &d, a)) == 0) {
+		q.u.readdir.handle = d->file.tmp.handle;
+		q.u.readdir.offset = offset;
+		q.u.readdir.max = count > DIRENTS_MAX ? DIRENTS_MAX : (int64_t)count;
+		q.u.readdir.out = rows;
+		if ((error = tree_step(c, &q, now, &r, &lack)) == 0) {
+			for (uint64_t i = 0; i < r.count; i++) {
+				/* Its padding too, so no byte of the step's stack leaves with a row. */
+				memset(&out[i], 0, sizeof(out[i]));
+				out[i] = (erx_file_dirent_t){ .ino = rows[i].qid.ino, .seq = rows[i].seq,
+				    .kind = (uint8_t)rows[i].qid.kind, .len = (uint8_t)rows[i].name.len };
+				memcpy(out[i].name, rows[i].name.p, rows[i].name.len);
+			}
+			a->count = r.count;
+		}
 	}
 	return (erx_file_leave(c, answered(error, lack, a)));
 }
@@ -555,13 +731,13 @@ time_of(int64_t ns, uint64_t *sec, uint32_t *nsec)
 
 /*
  * The getattr reply of a node of /tmp's tree, from the tree's attributes in
- * the step: the tree keeps no owner, so its files are the user and group the
- * image started with, and dev is the description's, from its entry.  Every
+ * the step: every node's user and group are the tree's one owner, whatever
+ * image asks, and dev is the description's, from its entry.  Every
  * byte of the head is written, its padding zero, so no byte of the core
  * reaches the program.
  */
 static void
-attr_reply(const erx_tmp_attr_t *t, const image_t *im, uint64_t dev, void *head)
+attr_reply(const erx_tmp_attr_t *t, uint64_t dev, void *head)
 {
 	static const uint32_t type[] = { [ERX_TMP_FILE] = S_IFREG, [ERX_TMP_DIRECTORY] = S_IFDIR,
 	    [ERX_TMP_SYMLINK] = S_IFLNK };
@@ -576,8 +752,8 @@ attr_reply(const erx_tmp_attr_t *t, const image_t *im, uint64_t dev, void *head)
 	    ERX_P9_GETATTR_MASK_ATIME | ERX_P9_GETATTR_MASK_MTIME | ERX_P9_GETATTR_MASK_CTIME |
 	    ERX_P9_GETATTR_MASK_DATA_VERSION;
 	r.attr.mode = type[t->kind] | (t->mode & 07777);
-	r.attr.uid = im->uid;
-	r.attr.gid = im->gid;
+	r.attr.uid = ERX_TMP_OWNER;
+	r.attr.gid = ERX_TMP_OWNER;
 	r.attr.nlink = t->nlink;
 	r.attr.qid.e0 = qid_type[t->kind];
 	r.attr.qid.e1 = (uint32_t)t->data_version;
@@ -617,7 +793,6 @@ open_named(const erx_file_record_t *r)
 bool
 erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, erx_file_answer_t *a)
 {
-	const image_t *im = &c->image[image];
 	const uint64_t label = erx_file_caller_label(c, image);
 	const image_open_t *o = open_of(c, label, open_named(r));
 	const description_t *d;
@@ -639,7 +814,7 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 	}
 	a->size = (uint16_t)erx_file_reply_head_size(r, status);
 	if (status == 0 && r->op->number == ERX_FILE_OP_GETATTR)
-		attr_reply(&t.attr, im, d->dev, a->head);
+		attr_reply(&t.attr, d->dev, a->head);
 	else
 		memcpy(a->head, &status, sizeof(status));
 	return (true);

@@ -1004,8 +1004,8 @@ op_setattr(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
 	    ((c->set & ERX_TMP_SET_ATIME_NOW) != 0 && (c->set & ERX_TMP_SET_ATIME) == 0) ||
 	    ((c->set & ERX_TMP_SET_MTIME_NOW) != 0 && (c->set & ERX_TMP_SET_MTIME) == 0))
 		return EINVAL;
-	if (((c->set & ERX_TMP_SET_UID) != 0 && c->uid != 0) ||
-	    ((c->set & ERX_TMP_SET_GID) != 0 && c->gid != 0))
+	if (((c->set & ERX_TMP_SET_UID) != 0 && c->uid != ERX_TMP_OWNER) ||
+	    ((c->set & ERX_TMP_SET_GID) != 0 && c->gid != ERX_TMP_OWNER))
 		return EPERM;
 	if ((c->set & ERX_TMP_SET_SIZE) != 0) {
 		if (c->size < 0)

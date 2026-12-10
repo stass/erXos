@@ -67,6 +67,7 @@
 #include <erx/file_record.h>
 #include <erx/file_reserve.h>
 #include <erx/resolve.h>
+#include <erx/tmp_tree.h>
 
 typedef struct erx_file_core erx_file_core_t;
 /* A lane's serving end (include/erx/file_lane.h). */
@@ -626,5 +627,100 @@ ERX_FILE_EFFECTS	erx_file_serve_reply(erx_file_core_t *, uint32_t owner, erx_fil
 
 /* The replies erx_file_reply and erx_file_serve_reply dropped. */
 uint64_t	erx_file_dropped(const erx_file_core_t *);
+
+/*
+ * The entry an open resolved through, as its description keeps it: its
+ * rights, narrowed, the description's authority; and dev, the number it
+ * gives its tree.
+ */
+typedef struct erx_file_entry {
+	erx_file_rights_t	rights;
+	uint64_t		dev;
+} erx_file_entry_t;
+
+/*
+ * What a description or /tmp step answers beside its effects: error, 0 or
+ * an errno, and 0 too when the step was short of pages (the effects' lack);
+ * an open's number in the image's table; a getattr's attributes; the bytes
+ * a read, a write or a readlink moved, or the rows a readdir filled; or carry,
+ * the record goes to owner naming its owner open owner_open.
+ */
+typedef struct erx_file_tmp_answer {
+	int		error;
+	uint64_t	open;
+	erx_tmp_attr_t	attr;
+	uint64_t	count;
+	bool		carry;
+	uint32_t	owner;
+	uint64_t	owner_open;
+} erx_file_tmp_answer_t;
+
+/*
+ * The core's steps on descriptions and /tmp's tree (erx_file_desc.c), which
+ * erx_file_step runs once the resolver has placed a record: names are names
+ * in /tmp's tree from its root, as the resolver hands them, looked up with
+ * no link followed; label is the image that sends the record, and an open a
+ * number of the core's image open table, which names nothing for another
+ * image; rights is the authority the record's path resolved through.  now
+ * is the time in nanoseconds.  erx_file_desc_owner makes the description of
+ * the open number owner's answer made, which no other description names; a
+ * description it refuses queues that open's close, so the owner's open
+ * never outlives the answer that made it unnamed, unless no description row
+ * is free to carry the close.
+ */
+/* An open of erx_file_tmp_open that makes its file when no name leads to one, beside the tree's ERX_TMP_O_ options. */
+#define	ERX_FILE_O_CREAT	0x100u
+_Static_assert((ERX_FILE_O_CREAT & ERX_TMP_O_ALL) == 0, "the create option is none of the tree's");
+
+ERX_FILE_EFFECTS	erx_file_tmp_start(erx_file_core_t *, uint64_t cap, int64_t now);
+ERX_FILE_EFFECTS	erx_file_tmp_open(erx_file_core_t *, uint64_t label, erx_ns_names_t names,
+			    enum erx_tmp_access access, unsigned int options, uint32_t mode, erx_file_entry_t entry,
+			    int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_desc_owner(erx_file_core_t *, uint64_t label, uint32_t owner, uint64_t number,
+			    enum erx_tmp_access access, erx_file_entry_t entry, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_share(erx_file_core_t *, uint64_t label, uint64_t open, uint64_t to_label,
+			    erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_close(erx_file_core_t *, uint64_t label, uint64_t open, int64_t now,
+			    erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_getattr(erx_file_core_t *, uint64_t label, uint64_t open, int64_t now,
+			    erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_setattr(erx_file_core_t *, uint64_t label, uint64_t open,
+			    const erx_tmp_changes_t *, int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_getattr(erx_file_core_t *, uint64_t label, erx_ns_names_t names, int64_t now,
+			    erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_unlink(erx_file_core_t *, uint64_t label, erx_ns_names_t names,
+			    enum erx_tmp_unlink kind, erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *);
+
+
+/*
+ * The steps below on /tmp's tree and on opens, for the runtime's own Erlang,
+ * beside those the gate's records run: mkdir makes a directory, rename moves
+ * a name within the tree, readlink answers a link's text, read and write move
+ * bytes of an open at an offset, and readdir lists a directory's open from a
+ * cookie.  Each takes the room it fills; a read's is min(count,
+ * ERX_TMP_READ_MAX) bytes, a readlink's ERX_PATH_MAX, and a readdir copies
+ * each entry's name into its row, since the tree's bytes last only until
+ * the next step.  count is a read's or write's bytes, readdir's rows.
+ */
+typedef struct erx_file_dirent {
+	uint64_t	ino;
+	uint64_t	seq;	/* the cookie the next page starts after */
+	uint8_t		kind;	/* an enum erx_tmp_kind */
+	uint8_t		len;
+	char		name[ERX_NAME_MAX];
+} erx_file_dirent_t;
+
+ERX_FILE_EFFECTS	erx_file_tmp_mkdir(erx_file_core_t *, uint64_t label, erx_ns_names_t names, uint32_t mode,
+			    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_rename(erx_file_core_t *, uint64_t label, erx_ns_names_t from, erx_ns_names_t to,
+			    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_readlink(erx_file_core_t *, uint64_t label, erx_ns_names_t names, char *out,
+			    int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_read(erx_file_core_t *, uint64_t label, uint64_t open, int64_t offset, void *out,
+			    uint64_t count, int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_write(erx_file_core_t *, uint64_t label, uint64_t open, int64_t offset,
+			    const void *data, uint64_t count, int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_readdir(erx_file_core_t *, uint64_t label, uint64_t open, int64_t offset,
+			    erx_file_dirent_t *out, uint64_t count, int64_t now, erx_file_tmp_answer_t *);
 
 #endif /* !ERX_FILE_CORE_H */

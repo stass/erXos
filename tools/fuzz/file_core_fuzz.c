@@ -79,12 +79,12 @@ fuzz_desc(erx_file_core_t *core, const uint64_t label[2], unsigned int kind, con
 	const enum erx_tmp_access access = (enum erx_tmp_access)(b[1] % 4);
 	const erx_file_rights_t rights = (erx_file_rights_t)(b[3] / 2 % 3 + 1);
 	/* Owner b[2] % 4: the session, the two owners or one never started. */
-	const desc_entry_t entry = { .rights = rights, .dev = b[3] };
+	const erx_file_entry_t entry = { .rights = rights, .dev = b[3] };
 	const erx_ns_names_t names = { (const char *)b + DESC_ARGS, len - DESC_ARGS };
-	const unsigned int options = (b[2] & ERX_TMP_O_ALL) | ((b[3] & 1) != 0 ? DESC_O_CREAT : 0);
+	const unsigned int options = (b[2] & ERX_TMP_O_ALL) | ((b[3] & 1) != 0 ? ERX_FILE_O_CREAT : 0);
 	erx_tmp_changes_t changes = { .set = b[2], .mode = (uint32_t)b[2] << 4 | b[3], .size = b[3] };
 	erx_file_effects_t fx;
-	desc_answer_t a;
+	erx_file_tmp_answer_t a;
 
 	for (int round = 0; round < 2; round++) {
 		switch (kind) {

@@ -38,7 +38,8 @@ class ErxFileCoreTest < Minitest::Test
             'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address,
             'endcancels' => :address, 'detached' => :address, 'receiver' => :address,
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
-            'short' => :address, 'owners' => :address, 'namespaces' => :address, 'gate' => :address }.freeze
+            'short' => :address, 'owners' => :address, 'namespaces' => :address, 'gate' => :address,
+            'erlang' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -97,7 +98,7 @@ class ErxFileCoreTest < Minitest::Test
       ["\t\ta->open = open_take(c, to_label, from->description);\n",
        "\t{ const description_t *src = &c->description[from->description];\n" \
        "\tconst uint32_t copy = description_take(c, (description_kind_t)src->kind, (enum erx_tmp_access)src->access,\n" \
-       "\t    (desc_entry_t){ .rights = (erx_file_rights_t)src->authority, .dev = src->dev });\n\tc->description[copy].file = src->file;\n" \
+       "\t    (erx_file_entry_t){ .rights = (erx_file_rights_t)src->authority, .dev = src->dev });\n\tc->description[copy].file = src->file;\n" \
        "\ta->open = open_take(c, to_label, copy); }\n", 'shared', DESC],
     'an open that holds no open of the tree: the node freed at the unlink' =>
       ['q = (erx_tmp_request_t){ .op = ERX_TMP_OPEN,', 'q = (erx_tmp_request_t){ .op = ERX_TMP_GETATTR,', 'unlinked', DESC],
@@ -122,6 +123,11 @@ class ErxFileCoreTest < Minitest::Test
     "a resolution's hold not counted" => ["\tim->ns->holds++;\n\treturn (im->ns);", "\treturn (im->ns);", 'namespaces'],
     "an image's end keeping its table" => ['let_go = erx_file_ns_let(im->ns);', 'let_go = NULL;', 'namespaces'],
     "an fstat's dev not the description's" => ["\tr.dev = dev;\n", "\tr.dev = dev & 0;\n", 'gate', DESC],
+    "an fstat answering the asking image's user" => ["\tr.attr.uid = ERX_TMP_OWNER;", "\tr.attr.uid = 1001;", 'gate', DESC],
+    "a mkdir's rights not checked" => ["\t} else if (rights != ERX_FILE_RW) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {",
+                                       "\t} else if ((rights & 0) != 0) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {",
+                                       'erlang', DESC],
+    "a readdir's names not copied" => ["memcpy(out[i].name, rows[i].name.p, rows[i].name.len);", '', 'erlang', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 

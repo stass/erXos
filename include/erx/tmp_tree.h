@@ -128,6 +128,9 @@ typedef struct erx_tmp_statfs {
 
 /* The fields a setattr changes; a time set to now takes the step's time,
  * and its _NOW bit without its field's is EINVAL. */
+/* The user and group of every node, the domain's one user: a change to any other is EPERM. */
+#define ERX_TMP_OWNER		0
+
 #define ERX_TMP_SET_MODE	0x01u
 #define ERX_TMP_SET_UID		0x02u
 #define ERX_TMP_SET_GID		0x04u
