@@ -325,8 +325,12 @@ every server.
 
 ### The tree's memory
 
-The core's tree takes all its memory as pages its caller hands it
-([design-file-requests.md](design-file-requests.md#the-file-core)), and
+The core's tree takes all its memory as pages from the core's one
+reserve, which the core's step hands the tree's step, and cuts its
+cells with the core's one cell cutter, as the owners the core serves
+cut theirs
+([design-file-requests.md](design-file-requests.md#the-file-core),
+"Pages, cells and ordered lookups are one module each"), and
 uses each page in one of three ways:
 
 | A page holds | What | Charged |

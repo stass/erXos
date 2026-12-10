@@ -1312,6 +1312,25 @@ The tree's own step lists no pages: what lies past the keep is a count
 the reserve knows, and the core's step, the only caller of the tree's,
 is the one place that empties it.
 
+**Pages, cells and ordered lookups are one module each.** Two liberx
+modules serve every holder of the core, `/tmp`'s tree and each owner
+the core serves, so neither keeps a copy of the other's allocator or
+balanced tree:
+
+| Module | What it is | Its interface | Who owns what |
+| --- | --- | --- | --- |
+| `erx_reserve` | the reserve and the cells cut from it | `erx_reserve_t`, the free pages linked through their first word, their count and the keep; `erx_reserve_covers(r, pages, &lack)`; `erx_reserve_take(r)`, a page the step's count made sure of; `erx_reserve_give(r, page)`; `erx_reserve_spare(r)`, every page past the keep, zeroed, as one list linked through each page's first word. `erx_cells_t`, a holder's cells of one size: its free cells, the pages it cut and how many fit a page; `erx_cells_pages(c, n)`, the pages `n` more cells need; `erx_cells_take(c, r)`, cutting a reserve page when `c` has no free cell; `erx_cells_free(c, cell)`; `erx_cells_end(c, r)`, every page `c` cut back to the reserve | the core owns its one reserve: `erx_file_give` fills it and the one exit of every step empties it into the effects' spare pages ("A step's effects are its return value"); each holder owns its own cell sets, `/tmp`'s tree its 384-byte and 64-byte sets and each owner its one 384-byte set, and ends them at its own end; each holder counts its own charges, `/tmp` against its cap and an owner against its share, and the module counts none |
+| `erx_avl` | an AVL tree with parent links, walked by loops | the link, `erx_avl_link(root, parent, slot, n)` after its holder's descent found the slot, `erx_avl_unlink(root, n)`, `erx_avl_first` and `erx_avl_next`, and `erx_name_cmp`, the one order of names as bytes, shorter first on a common prefix | the module holds no state; each tree's root is its holder's: `/tmp`'s nodes by number, a directory's entries by name and by sequence, a file's chunks and the opens by handle; an owner's node rows by qid path, and a node row's names by name and its pages by index ("Where filled values live") |
+
+So the core has one reserve and one keep, a page that `/tmp` frees can
+be cut into an owner's cells and the other way round without a trip
+through the domain, and the tree's step takes the core's reserve as an
+argument instead of keeping one of its own. Against a serving core
+with its own copies the model a maintainer keeps is smaller: one
+reserve, one kind of cell set and one balanced tree instead of two of
+each, and one place, the core's exit, that gives spare pages back
+instead of two whose keeps would have to agree.
+
 `erx_file_step(core, caller, record, now)` decodes a record, runs it
 and returns one of three answers:
 
@@ -1319,7 +1338,7 @@ and returns one of three answers:
 | --- | --- | --- |
 | a reply | the record is answered | what the operation changes |
 | `wait` | the record goes to the file's owner ([Waiting](#waiting)) | the request slot, the turn of the description it uses, and the record's entry among the records in flight |
-| `short` | the reserve lacks pages | nothing |
+| `short` | the reserve lacks pages, as many as the effects' `lack` | nothing |
 
 A step writes memory, makes no kernel call and sends no message. The
 memory it writes is its own and the data areas of its images: a
@@ -2920,7 +2939,7 @@ its process ("An owner's end", below).
 | --- | --- | --- |
 | `erx_file:grant(Owner, Domain, Rights, Root, Word)` | makes a grant row on the live record lane of the client domain `Domain` ("A client domain's lane is a caller of the core", below), with its own table of 4,096 open rows ("The core numbers opens", below), the rights `ro`, `rw` or `rx` as the owner's policy and its tree's callbacks narrowed them (F5), the root's qid `Root`, and the grant's word; the number is drawn from the core's counter ([Trees](#trees)) | `{ok, Number}`, which the server's policy puts in the client's namespace entry; `{error, enotconn}` when `Domain` has no live record lane at this runtime, never connected or already ended, and nothing is made; `{error, enfile}` when every grant row of the core is taken, which only the server's own grants do: an ended grant's row is held only until its opens' end records are answered, and no longer than its owner's life ("An owner's end", below) |
 | `erx_file:revoke(Owner, Number)` | makes the grant row **ending**: no record finds it from then (`EACCES`); each core open made through it ends at once, and each owner open made through it becomes ending, its `close` sent; the grant's word comes back when its last open has ended ("Every row ends once", below) | `ok`; `{error, eacces}` for a number that names no live grant of that owner |
-| `erx_file:reply(Tag, Answer)` | above; an answer that makes an owner open carries its word, and a `rename_open`'s answer the open's new word | the `clunk` words the step hands back, which the owner clunks in the same step: a row's open whose fill it did not take (below); the step's `free` words, a `rename_open`'s, the edge frees without showing them ("A word comes back once", below) |
+| `erx_file:reply(Tag, Answer)` | above; an answer that makes an owner open carries its word, and a `rename_open`'s answer the open's new word; `Answer` carries the step's offer, its fills and its report ("A reply's offer in C", below) | the `clunk` words the step hands back, which the owner clunks in the same step: a row's open whose fill it did not take (below); the step's `free` words, a `rename_open`'s, the edge frees without showing them ("A word comes back once", below) |
 | `erx_file:release(Owner)` | "Idle rows give way to a client's hold", below | the row's open it let go, or none |
 
 **Every row ends once, and its word comes back once.** A row that
@@ -3002,11 +3021,35 @@ out, and the calls that give words up, `erx_file_next`, which takes
 the hand-on queue in its order, and `erx_file_serve_reply` and the
 core's half of `release/1`, write only that type.
 
+**A word handed in is answered where it was handed in.** A word
+reaches the core only as an `erx_file_given_t`: the word the edge
+copied and, beside it, the core's answer, an `erx_file_back_t` that is
+none while the core keeps the word and otherwise the word that leaves
+through that place and its kind. `reply/2` hands the core one for the
+answer's word and one inside its offer for each row's open and each
+page ("A reply's offer in C", below), and the step answers each in its
+own place: none for a word it keeps; `clunk` for a row's open not
+taken; `free` for a page not taken; and a `rename_open`'s place
+answers the word it displaced, `free`, or its own new word, `free`,
+when the open had ended. So the words a call hands back are never more
+than the words it was handed, need no array of their own and no bound,
+and the edge walks the form it built and acts on each answer by its
+kind; `reply/2` gives its owner the list of the `clunk` ones.
+`release/1`, the one call handed no word that hands one back, writes it
+into an `erx_file_back_t` its caller passes. Every other word leaves
+off the hand-on queue. So a word leaves the core by one of two paths,
+set by who must act on it: the calling owner, in its own step, or the
+port. Words cannot take the queue in place of the first path: the
+port's input task runs apart from the owner, and an owner must clunk a
+row's open the core did not take before it calls its core again, so
+that its set and the core's rows agree at every call.
+
 **The port hands on what the core queues.** Everything the core gives
 its runtime goes through one **hand-on queue** in the core, in the
 order the steps queued it: each record from a program or a lane that
 goes to an owner, each `cancel` of one, each end record, an ended
-owner's words, dropped pages' words and each caller's end. One
+owner's words, each owner's list of dropped pages ("Where filled
+values live", below) and each caller's end. One
 function links an entry onto it. The trigger is the port's own IRQ object, which the gate
 worker already triggers for an exit record
 ([design-runtime.md](design-runtime.md#programs-as-ports)); it wakes
@@ -3021,9 +3064,15 @@ Nothing queued waits for a client's next record, and nothing a client
 does delays it.
 
 **A step's effects are its return value.** Every public call of the
-core returns one value, its **effects**: the doorbells to ring, the
-pages to fetch or return, the word it hands back, and whether to
-trigger the port. No step sets the trigger. One function, the single
+core returns one value, its **effects**, of fixed size: `ok`, whether
+the call did what it names; `ring`, the label whose doorbell to ring;
+`lack`, nonzero when the step answers `short`, the pages the reserve
+lacks, and the step has changed nothing; `spare`, the pages past the
+keep, one list linked through each page's first word, which the caller
+gives back to the domain; and `port`, whether to trigger the port. It
+carries no word: a word handed back to the caller is answered where it
+was handed in ("A word handed in is answered where it was handed in",
+above). No step sets the trigger. One function, the single
 exit of every public call, builds the effects and answers the trigger
 when the queue holds something and the port has not been told since
 the input task last found the queue empty; it then marks the port
@@ -3592,8 +3641,9 @@ and opens ends it too, with live and closing among its states. A row
 is at most 384 bytes: its node's qid path and its owner, the
 attributes in the generated layout of `getattr`'s reply, its counts of
 core opens and of records on its row's open that are with the owner,
-its links in its owner's list of rows by use, and the roots of its
-names and its pages. The table has 2^20 rows of address space. It
+its links in its owner's list of rows by use, its link in its owner's
+tree of rows by path, and the roots of its trees of names and of
+pages. The table has 2^20 rows of address space. It
 gives out the row it freed last first, and a row it has never written
 only when no row it has written is free. Every row in use counts at
 least its 384 in its owner's share until it is free, an ended owner's
@@ -3618,10 +3668,9 @@ takes cells of the core's one reserve
 ([The file core](#the-file-core)): each name of a complete directory
 is a 384-byte cell with the name inline and its node's qid path and
 type, as `/tmp`'s directory entry is, and each filled page takes a
-cell, its **page record**, which keeps the page's index in its file,
-the address of its bytes, its word and one link, in its owner's list
-of pages by use. Each owner keeps cells of its own, cut from pages of
-the reserve as `/tmp`'s tree cuts its own, so one allocator serves
+cell, its **page record** (below). Each owner keeps a cell set of its
+own, cut from pages of the core's reserve as `/tmp`'s tree cuts its
+own, so one allocator, `erx_reserve`, serves
 both, every holder counts only what it holds, `/tmp` against its cap
 and an owner against its share, and nothing keeps a second count. A
 cell one kind frees is taken by the next of any kind, so the pages cut
@@ -3629,35 +3678,108 @@ for an owner's cells are at most its share times 4,096 / 3,840 and one
 page, the bound of [design-tmp.md](design-tmp.md#the-trees-memory), and
 they go back to the domain once the last word of its end is taken.
 
+Every lookup the core makes in what an owner filled is logarithmic,
+through the one balanced tree ([The file core](#the-file-core), "Pages,
+cells and ordered lookups are one module each"): an owner finds its
+node row of a qid path in a tree of its own rows by path, live and
+closing ones, which a row joins when it is made and leaves when it is
+freed; a node row finds a name in the tree of its complete names by
+`erx_name_cmp`, the order `/tmp`'s entries use; and it finds a page in
+the tree of its pages by index. The link of each is in its row or its
+cell, so a lookup takes no memory, and a walk of a path's names costs
+two lookups a name, the name in its directory's row and the row of the
+node the name leads to.
+
+**A reply's offer in C.** An owner's `reply/2` hands the core, beside
+its answer, its **offer**: the fills its step read and its change
+report. The edge of `reply/2` reads the offer's terms once, each by
+the NIF interface's checked calls, a list's length taken before its
+elements, and builds the offer's C form in memory it allocates outside
+the lock; a term of the wrong shape answers `badarg` before any word
+is copied, so nothing is taken and nothing comes back. Only then does
+it copy each word into an environment of its own, take the lock and
+call the step, so the core reads only the C form, which nothing but
+the calling thread writes, and the bytes it references, the owner's
+binaries, which are immutable while the call runs. In Erlang the offer
+is the second and third elements of `Answer`, `{Reply, Fills, Report}`:
+each fill `{Path, Open, Access, Attr, Names, Pages}`, with `Open` the
+row's open's term or `none`, `Access` `none` or `read`, `Attr` the
+binary `erx_file_grammar` encodes for `attr`, `Names` `none` or the
+directory's complete names as a list of `{Name, Path, Type}`, and
+`Pages` a list of
+`{Index, Binary}`; and `Report` `whole` or a list of qid paths. The C
+form, in `include/erx/file_core.h`:
+
+| Part | Its fields |
+| --- | --- |
+| the offer, `erx_file_offer_t` | its fills in the reply's order, as a count and an array of `erx_file_fill_t`, and its report |
+| a fill, `erx_file_fill_t` | the node's qid path; the row's open, an `erx_file_given_t` whose word is 0 when the owner's set already holds the node; the access the row's open has, none or read; the node's attributes, in the generated C form of `protocols/file.txt`'s `attr`, which the edge decodes from the binary `erx_file_grammar` encoded, by the decoder the reply's own `getattr` answer uses; whether its names are complete, and if so their count and an array of names; and its pages' count and an array of pages |
+| a name | its bytes, referenced in the owner's binary, and their length; and the qid path and type of the node it leads to |
+| a page | its index in the file; its 4 KiB, the block cache's binary, which the edge checks is 4,096 bytes; and its word, an `erx_file_given_t`, the binary copied into an environment of its own |
+| a report, `erx_file_report_t` | whole, for every node of the owner's tree; or a count and an array of qid paths |
+
+The step checks the offer whole before it takes any of it, in the pass
+that counts its cells. A fill is **well formed** when its access is
+read only for a regular file, its names only for a directory and with
+every length from 1 to 255 bytes and in strictly increasing
+`erx_name_cmp` order, so no two are equal, and its pages only for a
+regular file, at strictly increasing indexes each below the page count
+of the size its attributes give. A fill that is not well formed is not
+taken, as one past the share is not, and its words come back in their
+places; the reply and the report are taken as if it were absent. So a
+fill is checked once, by one function, before it changes anything, and
+an owner's mistake in one costs a later record a trip to the owner,
+never a wrong answer or a memory error. A report has no form to break:
+its paths are numbers, and a path the owner holds no row of empties
+nothing. The core copies each taken name once, into its cell, and no
+page's bytes.
+
 A reply's fills meet the reserve as a write does. Before it decodes
-the reply or holds it to its record, `erx_file_serve_reply` counts the
-cells the reply's fills could take together, a cell for each name and
-each page, as if no fill met a row or a page already held. It adds
-the fills in the reply's order, and a fill that would carry the sum
-past the share is left out of the count and is not taken, so the sum
-is at most a share's worth of cells, and no fill the step may take
-needs a cell the count left out. When the reserve lacks the pages for
-the sum the step answers `short` with it and has changed nothing, and
-the edge of `reply/2` takes the pages from the domain outside the
-lock, hands them to the core and runs the step again under the same
-hold of the lock, so no other step takes them between. Pages past the
-keep go back to the domain at the step's end, as after any step.
+the reply's answer or holds it to its record, `erx_file_serve_reply`
+counts the cells the offer's fills could take together, in the pass
+that checks the offer whole, a cell for each name and each page, as if
+no fill met a row or a page already held. It adds the well-formed
+fills in the reply's order, and a fill that would carry the sum past
+the share is left out of the count and is not taken, so the sum is at
+most a share's worth of cells, and no fill the step may take needs a
+cell the count left out. When the reserve lacks the pages for the sum,
+the owner's cell set's `erx_cells_pages`, the step answers `short`,
+the count in its effects' `lack`, and has changed nothing, every
+place of its words still answering none; the edge of `reply/2` takes
+the pages from the domain outside the lock, hands them to the core by
+`erx_file_give` and runs the step again under the same hold of the
+lock, so no other step takes them between. Pages past the keep go back
+to the domain from the effects' `spare`, as after any step.
 
 A page leaves the core by one function, through which every path
 that empties a page passes: the share's eviction, and the emptying of
 its row's values by a change report, a closing, `release/1` and the
-owner's end. It unlinks the page record from its node and from the
-list by use and links it, through the same link, onto the hand-on
-queue ("The port hands on what the core queues", above); the page
-still counts in the share. `erx_file_next` takes it there in the
-port's input task, under the lock: it takes the page's 4 KiB and its
-record's 384 out of the share, frees the cell and returns the word as
-`free`, and the input task frees the word before it takes the next
-entry, so the block cache's bytes go. No owner sees these words, and
-a report that drops thousands of pages needs no room beyond the
-records it drops. A page the core holds is then in exactly one place,
-its node's pages or the hand-on queue, so its word comes back once,
-and what an owner's fills hold is at most its share.
+owner's end. A page record keeps its index in its file, the address of
+its bytes, its word, the name of its node row, its link in that row's
+tree of pages and its two links in its owner's list of pages by use.
+The function unlinks the record from its row's tree and from the list
+by use and links it, through the list's next link, onto its owner's
+**list of dropped pages**; the page still counts in the share. That
+list is one entry of the hand-on queue ("The port hands on what the
+core queues", above), named by the owner's index past the callers'
+ids, as a row is named by its own: a page record is a cell, which no
+queue id can name, and an owner is a row of a table, which one can.
+The function links the owner onto the queue when its list goes from
+empty to one page, and never again while the list holds one, so a
+report that drops thousands of pages queues one entry and needs no
+room beyond the records it drops. `erx_file_next`, finding the owner's
+entry at the queue's head, takes one page off its list, takes the
+page's 4 KiB and its record's 384 out of the share, frees the cell and
+returns the word as `free`, as it returns an ended owner's word, and
+leaves the owner's entry at the head until its list is empty; the
+input task frees the word before it takes the next entry, so the block
+cache's bytes go. No owner sees these words. A page the core holds is
+then in exactly one place, its node's pages or its owner's list of
+dropped pages, so its word comes back once, and what an owner's fills
+hold is at most its share. An owner whose list is queued is not given
+out again: like a caller, its row ends only once the port has taken
+its last word, the last dropped page among them, and its cell pages
+then go back to the reserve.
 
 On FAT the owner takes a row's open before the core says whether it
 takes the fill, so within one step the server's table holds that
@@ -4394,6 +4516,9 @@ its keepers, stay.
 | The share bounds the core's rows at the owner (host, the serving core over the FAT volume on a stand-in device as the owner) | at a share of four rows, one client walks and `stat`s twenty files while another holds core opens on three: after every reply the server's table holds at most four of the core's opens, closing rows among them; every record is answered as without the core; a fill the core does not take leaves its reply as it was, and its row's open is clunked in the same step | seeded apart: a closing row not counted in the share, so fills that cross the closes leave the core with more than four at the server; a row's open the core did not take left unclunked, so the table holds more of the core's opens than the core has rows |
 | Idle rows give way to a client's hold (host, the serving core over the FAT volume on a stand-in device as the owner, its table cut to a few holds more than a share of six rows) | one client `stat`s six files, so the core holds six rows; a second client holds a core open on one of them; a third client's core open reads another, its block request held at the stand-in device, and a second thread of that client closes the open while the read waits; a fourth client opens files by path until one answers `enfile`: every open before it succeeds, the four idle rows go least recently used first, each released row's open is clunked exactly once, before the owner's next call into its core, and the released row is free in the step that released it, so a fill of a released node in the same step's reply, with a new open, makes a new row, the row with the core open and the row with the read in flight stay, the owner answers the held read on its row's open once the device answers, and the open that answers `enfile` finds the table holding only the mount's root, those two rows and the fourth client's holds | seeded apart: the owner answers `enfile` without asking the core, so an open answers `enfile` while idle rows hold the table; the core's choice ignores records in flight on a row's open, so the row with the held read is let go and the read answers `EBADF`; the core also sends a released row a `close` record, so the owner sees a close for a handle it has clunked and the test counts two clunks of it; the released row left closing: the fill of the released node in that step's reply meets it and is dropped, and the test finds no row for the node |
 | A reply's fills meet the reserve (host, the serving core with a stand-in owner) | with the reserve empty, a reply that fills a directory of 2,000 names and 40 pages answers `short` with the count of pages its cells need and changes nothing, the record still in flight; given those pages, the same reply is answered as with a full reserve, every name found at the core and a name the directory lacks answered `ENOENT`; a fill larger than the share asks for no pages and is not taken; a reply of ten fills each of half the share asks for at most a share's worth of cells and takes only the fills its count holds; pages past the keep go back at the step's end, and the pages cut for the owner's cells stay within its share times 4,096 / 3,840 and one page | seeded apart: the count taken after the names are installed: the `short` leaves half the directory resident and marked complete, and a lookup of a name of the other half answers `ENOENT`; or each fill checked against the share alone: the ten fills ask for five shares' worth of pages |
+| A fill is checked whole before it is taken (host, the serving core with a stand-in edge that counts the words it copies and the answers it gets) | one reply with a `rename_open`'s new word and four fills: one well formed and within the share, one past the share, one whose names repeat a name, one with a page at the index its size ends at; the first is taken and its names and page answered at the core, the other three are not taken and the reply is published as without them; every place of a word is answered once, the kept ones none, the rows' opens not taken `clunk`, the pages not taken `free` and the `rename_open`'s place the word it displaced, `free`; the edge's copies less its frees are the words the core keeps | seeded apart: the names' order not checked: the repeated name is installed and a lookup of it answers the second name's qid; or the page index checked against the page count plus one: a read past the end answers the filled page's bytes; or a not-taken row's open answered `free`: the stand-in owner's set holds a node the core has no row of, and the next fill of it comes without an open and is not taken |
+| Dropped pages leave by their owner's list (host, the serving core with a stand-in edge and two owners) | a report of the whole tree that drops 10,000 pages of one owner while the other owner's end record and a client's record are queued behind it: the dropping owner is linked onto the queue once, `erx_file_next` hands back each page's word once as `free`, the share counting each page until its word is taken, and then hands on the other owner's end record and the record in their order; a page dropped while its owner's list is queued joins the list without a second entry; the owner's end with a list queued frees its row and its cell pages only once the list is empty | seeded apart: the owner linked onto the queue at every drop: the queue's links form a loop and `erx_file_next` never finds it empty; or the owner's entry taken off the head with its first page: the other 9,999 words never come back and the share stays full; or an ended owner's row freed with its list queued: the next owner given that index hands its pages back against the wrong share |
+| One reserve for `/tmp` and the owners (host, the two modules with `/tmp`'s tree and an owner's cell set over one reserve) | the tree fills its cap with names, an owner fills its share with names and pages, both end; every cell page each cut is back in the reserve, the pages past the keep come out of one `erx_reserve_spare` zeroed, and the tree then writes to its cap again taking from the domain only the pages the owner's cells did not return; the tree's own tests, its differential test against the Erlang oracle and "The tree's memory per cap", run unchanged over the module | seeded apart: an owner's end that keeps its cell pages: the tree's second fill takes them from the domain again and the core holds more than the keep in idle pages; or a spare page left unzeroed: a page handed back to the domain still holds a filled name's bytes |
 | A dropped page counts until its word is taken (host, the serving core with a stand-in owner and a stand-in edge whose input task runs only when told) | at a share of eight pages, a stream of reads over forty files fills past the share while the input task is held: the bytes of every page the core holds, its node's or queued, never pass the share, and a fill that finds no free room is not taken and drops pages; once the input task takes the queue the next fill is taken; every page's bytes are let go exactly once | the drop function taking the page's 4 KiB out of the share at its drop: with the input task held, the pages the core holds pass the share |
 | The node table follows the shares (host, the serving core with a stand-in owner at a share of four rows) | 100,000 rows made and closed one after another, with a core open held on two of them throughout: the node table's rows ever written stay at most the most in use at once, six | the table giving out its never-written rows first, as an open table does: its written rows climb past 1,000 |
 | Whatever queues triggers the port (host, the serving core with a stand-in edge that counts the port's triggers and runs the input task only at a trigger) | an end record queued by each path, `reply/2`, `revoke/2`, `release/1`, the owner's end and a client's `connection_down`, a record a lane hands on, a record a program hands on and a `cancel` of each: each reaches the stand-in owner, or is freed, with no record sent after it, and a thousand steps that queue while the input task is held answer one trigger; a node row whose values a change report empties while a read on its row's open is with the owner keeps its close until that read is answered, and the close reaches the owner after it | the effects' trigger answered from the step's own record of having queued rather than from the queue: the `connection_down` step, which links its end records by its own loop, answers none and the grants' end records never reach the owner; the told mark cleared at each take rather than at an empty queue: the thousand steps answer a thousand triggers; or a node row closing at the report while the read is with the owner: the close reaches the stand-in before the read, which then names a clunked handle |

@@ -590,14 +590,22 @@ the owner's share: a row for each file in a table laid out like the
 grant and open tables, which reuses the row it freed last so that its
 pages follow the shares rather than the files it has ever kept, and
 names and page records in cells cut from the same reserve of pages
-`/tmp`'s tree uses, so a reply whose fills the reserve cannot hold is
-answered `short` and run again, as a write to `/tmp` is. A filled page
-is the block cache's own bytes, held by reference; when the core drops
-it, by eviction or because the owner reported its file changed, the
-reference goes onto the one queue of what the core hands its runtime,
-and the page counts in the share until the core's port takes it there
-and the bytes are let go, so the share counts exactly what the core
-holds. The same queue carries the records the core hands its owners,
+`/tmp`'s tree uses, by the same cutter, so a reply whose fills the
+reserve cannot hold is answered `short` and run again, as a write to
+`/tmp` is. Names, pages and the rows themselves are found through
+balanced trees, the one kind `/tmp` uses, so a lookup at the core is
+logarithmic. The core checks each fill whole before it takes any of
+it, and a fill it cannot take, for want of room or because it is
+malformed, is simply left out: the reply still goes, and the
+references the owner offered with that fill come straight back in the
+same call. A filled page is the block cache's own bytes, held by
+reference; when the core drops it, by eviction or because the owner
+reported its file changed, the reference joins its owner's list of
+dropped pages, which waits as one entry on the one queue of what the
+core hands its runtime, and the page counts in the share until the
+core's port takes it off that list and the bytes are let go, so the
+share counts exactly what the core holds. The same queue carries the
+records the core hands its owners,
 the cancels of those records and the closes it sends of its own, and
 the port, the one sender of all of them, takes it whenever it has
 filled from empty, so a close never overtakes a record handed on
