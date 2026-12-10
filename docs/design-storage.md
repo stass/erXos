@@ -2957,7 +2957,11 @@ tree beneath an entry"). The path depends on what the format offers:
   a hold fails with `enfile`. The file core's row of a node is one
   such hold, the row's open, which the server makes for the core as for
   a client and which the core keeps until the server answers its close;
-  the core's share bounds how many it keeps, and the rest of the table
+  the core's share bounds how many it keeps, and a client's hold that
+  finds the table full first has the core let an idle row go, so it
+  fails only when no row is idle
+  ([design-file-requests.md](design-file-requests.md#the-serving-core)).
+  The rest of the table
   is its clients', each owner open's handle and each walk's hold
   counted alone. An open the core makes itself, for reading or with no
   access, holds nothing at the server beyond its row's open; every

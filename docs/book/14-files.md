@@ -581,7 +581,10 @@ owner has filled into it, a file's attributes, a directory's names
 when it has all of them and a file's pages. It holds each file it
 keeps values of at the owner by one open of its own, so the file
 keeps its identity and an unlinked file its storage while the core
-needs them, and it makes itself only the opens, for reading or with
+needs them. Those opens take room in the owner's table of open
+files, so when a client's open finds that table full, the owner first
+has the core let go a file it keeps but nobody is using, and answers
+`ENFILE` only when there is none. The core makes itself only the opens, for reading or with
 no access, that the owner would have made with no effect but that
 hold, and ends their closes itself. Every other open, a writer's, a
 create's or a raw disk's among them, is the owner's, with its own
