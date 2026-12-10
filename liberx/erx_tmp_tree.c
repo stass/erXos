@@ -1232,8 +1232,8 @@ erx_tmp_tree_new(void *page, uint64_t cap, uint64_t stamp, int64_t now)
 
 	bzero(t, sizeof(*t));
 	t->cap = cap;
-	erx_cells_init(&t->cells, ERX_TMP_CELL);
-	erx_cells_init(&t->index, INDEX_CELL);
+	(void)erx_cells_init(&t->cells, ERX_TMP_CELL);
+	(void)erx_cells_init(&t->index, INDEX_CELL);
 	t->root = (struct node){ .ino = stamp, .version = stamp, .atime = now,
 	    .mtime = now, .ctime = now, .links = 2, .mode = ROOT_MODE,
 	    .kind = ERX_TMP_DIRECTORY,

@@ -206,7 +206,8 @@ LLVMFuzzerTestOneInput(const uint8_t *input, size_t size)
 	uint64_t held, stamp = 1;
 	uint32_t lack, k;
 	erx_file_reserve_t reserve;
-	void *tree_page, *page, *spare;
+	void *tree_page, *page;
+	erx_file_spare_t spare;
 
 	memset(long_text, 't', sizeof(long_text));
 	if ((tree_page = aligned_alloc(ERX_TMP_PAGE, ERX_TMP_PAGE)) == NULL)
@@ -238,8 +239,7 @@ LLVMFuzzerTestOneInput(const uint8_t *input, size_t size)
 			free(page);
 	}
 	erx_tmp_tree_end(t, &reserve);
-	reserve.keep = 0;
-	for (spare = erx_file_reserve_spare(&reserve); (page = erx_file_reserve_next(&spare)) != NULL;)
+	for (spare = erx_file_reserve_end(&reserve); (page = erx_file_reserve_next(&spare)) != NULL;)
 		free(page);
 	free(tree_page);
 	return 0;

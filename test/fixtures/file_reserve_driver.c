@@ -69,10 +69,10 @@ give(erx_file_reserve_t *r, uint64_t n)
 
 /* Every spare page back to the domain, each wholly zero; how many. */
 static uint64_t
-spare_back(erx_file_reserve_t *r)
+spare_back(erx_file_spare_t spare)
 {
 	static const uint8_t zero[ERX_FILE_RESERVE_PAGE];
-	void *spare = erx_file_reserve_spare(r), *page;
+	void *page;
 	uint64_t n = 0;
 
 	while ((page = erx_file_reserve_next(&spare)) != NULL) {
@@ -105,17 +105,23 @@ reserve_mode(void)
 	    "an empty reserve lacks every page asked for");
 	expect(!erx_file_reserve_covers(&r, UINT64_MAX, &lack) && lack == UINT32_MAX,
 	    "a lack past 32 bits is clamped");
+	expect(erx_file_reserve_take(&r) == NULL && r.count == 0, "an empty reserve refuses a take");
+	expect(!erx_cells_init(&c, 0) && !erx_cells_init(&c, 24) &&
+	    !erx_cells_init(&c, ERX_FILE_RESERVE_PAGE - ERX_CELLS_HEAD + 16),
+	    "a cell size that is no multiple of 16 or fits no page is refused");
 	give(&r, 5);
 	expect(r.count == 5 && erx_file_reserve_covers(&r, 5, &lack), "five pages given");
 	expect(!erx_file_reserve_covers(&r, 7, &lack) && lack == 2, "two short of seven");
 	page = erx_file_reserve_take(&r);
 	expect(r.count == 4, "a take counts");
 	erx_file_reserve_give(&r, page);
-	expect(spare_back(&r) == 3 && r.count == 2, "the spare is every page past the keep");
-	expect(erx_file_reserve_spare(&r) == NULL, "nothing past the keep, no spare");
+	expect(spare_back(erx_file_reserve_spare(&r)) == 3 && r.count == 2, "the spare is every page past the keep");
+	expect(erx_file_reserve_spare(&r).first == NULL, "nothing past the keep, no spare");
 
 	/* A cell set of the tree's charged size: ten cells to a page. */
-	erx_cells_init(&c, ERX_TMP_CELL);
+	expect(erx_cells_init(&c, ERX_TMP_CELL), "a cell of the tree's size fits");
+	expect(erx_cells_take(&c, &(erx_file_reserve_t){ .keep = 0 }) == NULL && c.nfree == 0 && c.pages == NULL,
+	    "a set over an empty reserve refuses a take");
 	expect(erx_cells_pages(&c, 0) == 0 && erx_cells_pages(&c, 1) == 1 &&
 	    erx_cells_pages(&c, 10) == 1 && erx_cells_pages(&c, 11) == 2,
 	    "a set with no cell cuts a page for every ten");
@@ -148,8 +154,7 @@ reserve_mode(void)
 	    "an end gives back every page cut");
 	expect(c.size == ERX_TMP_CELL && erx_cells_pages(&c, 1) == 1,
 	    "an ended set keeps its size");
-	r.keep = 0;
-	expect(spare_back(&r) == 3 && r.count == 0, "with no keep, every page is spare");
+	expect(spare_back(erx_file_reserve_end(&r)) == 3 && r.count == 0, "at its end, every page is spare");
 	expect(domain_given == domain_returned, "every page went back to the domain");
 	puts("reserve ok");
 }
@@ -335,7 +340,7 @@ shared_mode(void)
 	first = tree_fill(t, &r, &stamp);
 
 	/* The owner's share: cells holding names, and whole pages of data. */
-	erx_cells_init(&owner, ERX_TMP_CELL);
+	expect(erx_cells_init(&owner, ERX_TMP_CELL), "an owner's cell fits");
 	if (!erx_file_reserve_covers(&r, erx_cells_pages(&owner, OWNER_NAMES) + OWNER_PAGES,
 	    &lack))
 		give(&r, lack);
@@ -359,7 +364,7 @@ shared_mode(void)
 	    "a page is held by neither holder nor the reserve");
 
 	/* One spare, zeroed, leaves the keep. */
-	spare_back(&r);
+	spare_back(erx_file_reserve_spare(&r));
 	idle = domain_given - domain_returned;
 	expect(idle == ERX_TMP_KEEP && r.count == ERX_TMP_KEEP,
 	    "the core holds other than the keep in idle pages");
@@ -372,8 +377,7 @@ shared_mode(void)
 	expect(second + ERX_TMP_KEEP == first,
 	    "the second fill took other than the first less the keep");
 	erx_tmp_tree_end(t, &r);
-	r.keep = 0;
-	spare_back(&r);
+	spare_back(erx_file_reserve_end(&r));
 	expect(r.count == 0 && domain_given == domain_returned,
 	    "every page went back to the domain");
 	free(tree_page);

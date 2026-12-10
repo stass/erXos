@@ -79,12 +79,12 @@ give(uint32_t n)
 		erx_file_reserve_give(&reserve, page_new());
 }
 
-/* Every page past the reserve's keep, which must come out wholly zero. */
+/* Every page of a spare list, which must come out wholly zero. */
 static void
-take_all(void)
+take_all(erx_file_spare_t spare)
 {
 	static const uint8_t zero[ERX_FILE_RESERVE_PAGE];
-	void *spare = erx_file_reserve_spare(&reserve), *page;
+	void *page;
 
 	for (; (page = erx_file_reserve_next(&spare)) != NULL; taken++) {
 		if (memcmp(page, zero, sizeof(zero)) != 0)
@@ -98,8 +98,7 @@ static void
 end_tree(erx_tmp_tree_t *t, void *page)
 {
 	erx_tmp_tree_end(t, &reserve);
-	reserve.keep = 0;
-	take_all();
+	take_all(erx_file_reserve_end(&reserve));
 	if (reserve.count != 0)
 		die("the reserve kept a page past the end");
 	free(page);
@@ -449,7 +448,7 @@ step(erx_tmp_tree_t *t, const erx_tmp_request_t *q, uint64_t stamp)
 	if ((problem = erx_tmp_tree_check(t)) != NULL)
 		printf("check: %s\n", problem);
 	print_reply(q, &r);
-	take_all();
+	take_all(erx_file_reserve_spare(&reserve));
 }
 
 static void
@@ -572,7 +571,7 @@ memory_step(struct memory *m, erx_tmp_request_t q)
 	m->stamp++;
 	while (erx_tmp_step(m->t, &reserve, &q, m->stamp, 1, &r, &lack) == ERX_TMP_SHORT)
 		give(lack);
-	take_all();
+	take_all(erx_file_reserve_spare(&reserve));
 	used = given - taken - reserve.count;
 	if (used > m->peak)
 		m->peak = used;
@@ -698,7 +697,7 @@ counts(void)
 	/* A 4 KiB write into a new page with the reserve empty: with nothing
 	 * kept, the reserve hands back every page it holds. */
 	reserve.keep = 0;
-	take_all();
+	take_all(erx_file_reserve_spare(&reserve));
 	reserve.keep = ERX_TMP_KEEP;
 	before = tally(t);
 	q = (erx_tmp_request_t){ .op = ERX_TMP_WRITE_OP,
@@ -720,11 +719,11 @@ counts(void)
 		    &stamp);
 	}
 	answered(t, (erx_tmp_request_t){ .op = ERX_TMP_CLUNK, .u.clunk.handle = r.handle }, &stamp);
-	take_all();
+	take_all(erx_file_reserve_spare(&reserve));
 	before = tally(t);
 	answered(t, (erx_tmp_request_t){ .op = ERX_TMP_UNLINK, .u.unlink = { .dir = 1,
 	    .name = { (const uint8_t *)"big", 3 } } }, &stamp);
-	take_all();
+	take_all(erx_file_reserve_spare(&reserve));
 	row("an unlink of a closed 64 KiB file, the reserve full", since(t, before), 0);
 
 	if (erx_tmp_tree_check(t) != NULL)

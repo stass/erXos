@@ -15,9 +15,13 @@
  * and the keep, the most pages it holds once a step is done.  A step first
  * asks erx_file_reserve_covers whether the reserve holds every page it will
  * take, answers short with what it lacks if not, and only then takes; so
- * erx_file_reserve_take never finds the reserve empty.  Freed pages go back
- * with erx_file_reserve_give, and erx_file_reserve_spare takes out every page past
- * the keep, zeroed, for the caller to hand back to the domain.
+ * erx_file_reserve_take finds the reserve empty only through a fault of
+ * its caller's count, and then answers NULL.  Freed pages go back with
+ * erx_file_reserve_give, and erx_file_reserve_spare takes out every page
+ * past the keep, zeroed, as a spare list for the caller to hand back to the
+ * domain; erx_file_reserve_end takes out every page.  A spare list's pages
+ * are an incomplete type: the list is read only by erx_file_reserve_next,
+ * which clears each page's link word, so a page leaves wholly zero.
  *
  * A cell set is a holder's cells of one size: its free cells, the pages
  * it cut and how many cells fit a page.  It cuts a reserve page into cells
@@ -46,6 +50,14 @@ typedef struct erx_file_reserve {
 	uint64_t	 keep;
 } erx_file_reserve_t;
 
+/*
+ * Pages taken out of a reserve, linked through their first word; its pages
+ * are an incomplete type, so only erx_file_reserve_next reads the list.
+ */
+typedef struct erx_file_spare {
+	struct erx_file_spare_page	*first;
+} erx_file_spare_t;
+
 typedef struct erx_cells {
 	void		*free;		/* free cells, linked through their first word */
 	void		*pages;		/* the pages cut, linked the same way */
@@ -63,31 +75,34 @@ void		 erx_file_reserve_init(erx_file_reserve_t *, uint64_t keep);
 bool		 erx_file_reserve_covers(const erx_file_reserve_t *, uint64_t pages,
 		    uint32_t *lack);
 
-/* A page the step's erx_file_reserve_covers made sure of; never NULL. */
+/*
+ * A page the step's erx_file_reserve_covers made sure of; NULL, with the
+ * reserve unchanged, when it is empty, which only a wrong count reaches.
+ */
 void		*erx_file_reserve_take(erx_file_reserve_t *);
 
 /* One page of ERX_FILE_RESERVE_PAGE bytes into the reserve. */
 void		 erx_file_reserve_give(erx_file_reserve_t *, void *page);
 
-/*
- * Every page past the keep, out of the reserve and zeroed, as one list
- * linked through each page's first word; NULL when there is none.
- */
-void		*erx_file_reserve_spare(erx_file_reserve_t *);
+/* Every page past the keep, out of the reserve and zeroed; an empty list when there is none. */
+erx_file_spare_t	 erx_file_reserve_spare(erx_file_reserve_t *);
+
+/* Every page of the reserve, zeroed, at its holder's end; the reserve keeps none from then. */
+erx_file_spare_t	 erx_file_reserve_end(erx_file_reserve_t *);
 
 /* The next page of a spare list, wholly zero, link word included; NULL
  * at the list's end. */
-void		*erx_file_reserve_next(void **spare);
+void		*erx_file_reserve_next(erx_file_spare_t *);
 
-/* An empty cell set of cells of size bytes, a multiple of 16 that fits a
- * page after its head. */
-void		 erx_cells_init(erx_cells_t *, size_t size);
+/* An empty cell set of cells of size bytes; false, with nothing written,
+ * unless size is a multiple of 16 from 16 that fits a page after its head. */
+bool		 erx_cells_init(erx_cells_t *, size_t size);
 
 /* The reserve pages the set must cut to hand out n more cells. */
 uint64_t	 erx_cells_pages(const erx_cells_t *, uint64_t n);
 
 /* A free cell, cutting a page of r into cells when the set has none;
- * the step's count made sure r holds it. */
+ * the step's count made sure r holds it, and NULL when r is empty. */
 void		*erx_cells_take(erx_cells_t *, erx_file_reserve_t *r);
 
 /* A cell back among the set's free ones, for whatever is made next. */
