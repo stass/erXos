@@ -104,35 +104,73 @@ typedef struct owner {
 	uint32_t	id;
 } owner_t;
 
+/*
+ * A grant row's or an open row's state (docs/design-file-requests.md, "Every
+ * row ends once").  The state says alone whether the row holds the owner's
+ * word and whether it is on the queue of end records (erx_file_row_holds,
+ * erx_file_row_queued), and erx_file_row_next is the one place it changes once
+ * the row is made.
+ */
 typedef enum row_state {
 	ROW_FREE,	/* no row: the index may be given out */
-	ROW_MAKING,	/* an open's row taken for a record with its owner */
-	ROW_LIVE,	/* records find it */
-	ROW_ENDING,	/* no record finds it; its end record is queued, or with its owner */
-	ROW_CLOSING,	/* an open whose client's close, its end record, is with its owner */
-	ROW_ORPHAN,	/* its owner ended: a grant's number finds nothing, an open answers EIO but to a close */
-	ROW_DEAD,	/* an open nothing finds, kept until its word, queued free, is taken */
-	ROW_RETIRED	/* an open row whose last open had the last generation: never given out again */
+	ROW_MAKING,	/* an open's row taken for a record with its owner; no word yet */
+	ROW_LIVE,	/* records find it; it holds its word */
+	ROW_ENDING,	/* a grant no record finds, holding its word until its table has no row in use */
+	ROW_QUEUED,	/* no record finds it; its end record, with its word, is queued */
+	ROW_SENT,	/* its end record, with its word, is with its owner */
+	ROW_CLOSING,	/* an open whose client's close, with its word, is with its owner */
+	ROW_DEAD_QUEUED,	/* its owner ended: its word is queued free */
+	ROW_DEAD,	/* a grant whose owner ended, holding no word until its table has no row in use */
+	ROW_RETIRED,	/* a row whose last grant or open had the last generation: never given out again */
+	ROW_STATES
 } row_state_t;
+
+/* What happens to a row once it is made: each is an event of erx_file_row_next. */
+typedef enum row_event {
+	ROW_MADE,	/* an open's owner answered it ok while its grant and lane live */
+	ROW_MADE_LATE,	/* an open's owner answered it ok after its grant or its lane ended */
+	ROW_UNMADE,	/* an open's owner answered it failed: no word */
+	ROW_END,	/* revoke/2, its lane's end, or a successful remove: no record finds it */
+	ROW_CLOSE,	/* an open's client's close carries its word to its owner */
+	ROW_CLOSED,	/* its owner answered the client's close */
+	ROW_EMPTY,	/* a grant's table has no row in use */
+	ROW_TAKEN,	/* erx_file_next took its word off the queue */
+	ROW_ANSWERED,	/* its owner answered its end record */
+	ROW_OWNER_END,	/* its owner ended: what it holds is answered EIO or queued free */
+	ROW_EVENTS
+} row_event_t;
+
+/* What the caller does after a step: nothing, queue the row behind everything queued, or free its index. */
+typedef enum row_act {
+	ROW_STAY,
+	ROW_QUEUE,
+	ROW_GO
+} row_act_t;
+
+typedef struct row_next {
+	uint8_t		state;
+	uint8_t		act;
+} row_next_t;
+
+/* The row state machine, a pure function (erx_file_serve.c): an event with no effect in a state leaves it, with ROW_STAY. */
+row_next_t	erx_file_row_next(bool grant, row_state_t, row_event_t);
+bool		erx_file_row_holds(row_state_t);
+bool		erx_file_row_queued(row_state_t);
 
 /*
  * What a grant row and an open row share (docs/design-file-requests.md, "A
- * word comes back once"): the owner's word while holds says it has not come
- * back, a generation that names the row in a number and an end record's tag
- * and never starts again, its state, and one link, which holds an open row
- * in its table's free rows or either row in the queue of end records, where
- * kind says how its word comes back.  An end record's tag names a row by
- * its id: a grant row's index, or past the grant rows an open row's place
- * among the tables in their order.
+ * word comes back once"): the owner's word while its state holds one, a
+ * generation that names the row in a number and an end record's tag and
+ * never starts again, its state, and one link, which holds an open row in
+ * its table's free rows or either row in the queue of end records.  An end
+ * record's tag names a row by its id: a grant row's index, or past the
+ * grant rows an open row's place among the tables in their order.
  */
 typedef struct row {
 	uint64_t	word;
 	uint32_t	generation;
 	uint32_t	next;
 	uint8_t		state;
-	bool		holds;
-	bool		queued;
-	uint8_t		kind;
 } row_t;
 
 /*
@@ -209,15 +247,15 @@ struct erx_file_core {
 
 /* The caller table (erx_file_core.c): an index's caller, its label, the live caller a label names, and giving one out. */
 #define	CALLER_NONE	UINT32_MAX
-caller_t	*caller_at(erx_file_core_t *, uint32_t index);
-uint64_t	 caller_label(erx_file_core_t *, uint32_t index);
-uint32_t	 caller_live(erx_file_core_t *, uint64_t label);
-bool		 caller_give(erx_file_core_t *, uint32_t index, uint64_t *label);
+caller_t	*erx_file_caller_at(erx_file_core_t *, uint32_t index);
+uint64_t	 erx_file_caller_label(erx_file_core_t *, uint32_t index);
+uint32_t	 erx_file_caller_live(erx_file_core_t *, uint64_t label);
+bool		 erx_file_caller_give(erx_file_core_t *, uint32_t index, uint64_t *label);
 
 /* The entries among the records in flight, shared by the session's steps and the serving core's (erx_file_core.c). */
-flight_t	*flight_take(erx_file_core_t *, flight_kind_t);
-flight_t	*flight_named(erx_file_core_t *, uint32_t owner, erx_file_tag_t, uint16_t op, flight_kind_t);
-void		 flight_finish(erx_file_core_t *, uint32_t entry);
+flight_t	*erx_file_flight_take(erx_file_core_t *, flight_kind_t);
+flight_t	*erx_file_flight_named(erx_file_core_t *, uint32_t owner, erx_file_tag_t, uint16_t op, flight_kind_t);
+void		 erx_file_flight_finish(erx_file_core_t *, uint32_t entry);
 
 #endif /* !ERX_FILE_CORE_IMPL_H */
 

@@ -105,7 +105,7 @@ record's reply.
 
 **An open outlives the records a keeper holds on it.** Every end of an open,
 its close, its grant's end, its opener's end and its domain's end, takes it
-out of use at once (a record that names it is `ebadf`) and flushes the
+out of use at once (a record that names it is `eio`, its close `ok`) and flushes the
 keeper of each record held on it. Each such record is answered by its keeper
 alone, `eintr` if nothing of it had begun and otherwise with what it did, and
 only once the last is answered is the open's handle clunked, its row ended
@@ -586,6 +586,8 @@ perform(Domain, From, Record, #owner{module = Module, shell = Shell} = Owner) ->
                          domain = D, tree = Owner#owner.tree},
             {Outcome, Step1} = run(Record, Subject, Step),
             {Outcome, end_step(Domain, Step1, Owner)};
+        {error, eio} when element(1, Record) =:= close ->
+            {{reply, ok}, Owner};
         {error, _} = Error ->
             {{reply, Error}, Owner}
     end.
@@ -662,11 +664,13 @@ grant_of(No, Domain, #owner{grants = Grants}) ->
         #{} -> refuse(eacces)
     end.
 
-%% An ending open is as good as closed to every record.
+%% An open number the owner does not hold, ending, closed, ended or never
+%% given, is one the server ended: every record on it answers eio and its
+%% close ok (docs/design-file-requests.md, "The serving core", check 3).
 open_of(N, #domain{opens = Opens}) ->
     case Opens of
         #{N := #open{ending = false} = Open} -> Open;
-        #{} -> refuse(ebadf)
+        #{} -> refuse(eio)
     end.
 
 %% The access mode an open record needs, and the opens a grant may hold.

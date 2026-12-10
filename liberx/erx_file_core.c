@@ -109,10 +109,18 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	    sizeof(flight_t) % alignof(lane_t) == 0 && sizeof(lane_t) % alignof(owner_t) == 0 &&
 	    sizeof(owner_t) % alignof(grant_t) == 0 && sizeof(grant_t) % alignof(open_row_t) == 0,
 	    "the core's arrays follow it aligned");
-	/* One caller table holds images and lanes; an end record's tag names a row past the flights. */
+	/*
+	 * An end record's tag names a row past the flights: every caller's records
+	 * in flight, every grant row and every open row fit its 32-bit entry, for
+	 * every shape init takes (docs/design-file-requests.md, "What the tables cost").
+	 */
+	_Static_assert((uint64_t)ERX_FILE_IMAGES_MAX * (ERX_PROG_DATA_SLOTS_MAX + ERX_FILE_LANE_POSITIONS) +
+	    ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS < FLIGHT_NONE,
+	    "an end record's tag names every row");
+	/* One caller table holds images and lanes. */
 	if ((size_t)sh->images + sh->lanes > ERX_FILE_IMAGES_MAX || sh->images + sh->lanes == 0 ||
 	    (sh->lanes > 0 && (sh->owners == 0 || sh->grants == 0)) || sh->grants > ERX_FILE_GRANT_ROWS_MAX ||
-	    flights_of(sh) + sh->grants + opens_of(sh) >= FLIGHT_NONE || (sh->label_end >> INDEX_BITS) < 2)
+	    (sh->label_end >> INDEX_BITS) < 2)
 		return (NULL);
 	memset(mem, 0, head_size(sh));
 	c->images = sh->images;
@@ -140,35 +148,35 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 
 /* The caller table's entry index: an image's below c->images, a lane's past them. */
 caller_t *
-caller_at(erx_file_core_t *c, uint32_t index)
+erx_file_caller_at(erx_file_core_t *c, uint32_t index)
 {
 	return (index < c->images ? &c->image[index].caller : &c->lane[index - c->images].caller);
 }
 
 uint64_t
-caller_label(erx_file_core_t *c, uint32_t index)
+erx_file_caller_label(erx_file_core_t *c, uint32_t index)
 {
-	return (caller_at(c, index)->generation << INDEX_BITS | index);
+	return (erx_file_caller_at(c, index)->generation << INDEX_BITS | index);
 }
 
 /* The index of the live caller label names, or CALLER_NONE. */
 uint32_t
-caller_live(erx_file_core_t *c, uint64_t label)
+erx_file_caller_live(erx_file_core_t *c, uint64_t label)
 {
 	uint32_t index = (uint32_t)(label & INDEX_MASK);
 	caller_t *k;
 
 	if (index >= c->images + c->lanes)
 		return (CALLER_NONE);
-	k = caller_at(c, index);
+	k = erx_file_caller_at(c, index);
 	return (k->state == CALLER_LIVE && k->generation == label >> INDEX_BITS ? index : CALLER_NONE);
 }
 
 /* Gives out entry index when it is free and has a generation left, retiring it when it has none. */
 bool
-caller_give(erx_file_core_t *c, uint32_t index, uint64_t *label)
+erx_file_caller_give(erx_file_core_t *c, uint32_t index, uint64_t *label)
 {
-	caller_t *k = caller_at(c, index);
+	caller_t *k = erx_file_caller_at(c, index);
 
 	if (k->state != CALLER_FREE)
 		return (false);
@@ -179,7 +187,7 @@ caller_give(erx_file_core_t *c, uint32_t index, uint64_t *label)
 	k->generation++;
 	k->state = CALLER_LIVE;
 	k->detached = 0;
-	*label = caller_label(c, index);
+	*label = erx_file_caller_label(c, index);
 	return (true);
 }
 
@@ -187,7 +195,7 @@ caller_give(erx_file_core_t *c, uint32_t index, uint64_t *label)
 static image_t *
 live_image(erx_file_core_t *c, uint64_t label)
 {
-	uint32_t index = caller_live(c, label);
+	uint32_t index = erx_file_caller_live(c, label);
 
 	return (index < c->images ? &c->image[index] : NULL);
 }
@@ -198,7 +206,7 @@ erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint64_t *
 	if (area->nslots < 1 || area->nslots > ERX_PROG_DATA_SLOTS_MAX || (uintptr_t)area->slots % 8 != 0)
 		return (false);
 	for (uint32_t i = 0; i < c->images; i++) {
-		if (!caller_give(c, i, label))
+		if (!erx_file_caller_give(c, i, label))
 			continue;
 		c->image[i].area = *area;
 		return (true);
@@ -264,7 +272,7 @@ run(erx_file_core_t *c, uint32_t image, uint8_t index, uint32_t number, const er
 		answer_status(a, EINVAL);
 		return;
 	}
-	f = flight_take(c, FLIGHT_IMAGE);
+	f = erx_file_flight_take(c, FLIGHT_IMAGE);
 	f->owner = ERX_FILE_OWNER_SESSION;
 	f->image = image;
 	f->slot = index;
@@ -376,7 +384,7 @@ publish(image_t *im, uint8_t index, const erx_file_reply_t *out, const void *slo
 
 /* Takes the next free entry, which its caller knows is there, for a record of kind. */
 flight_t *
-flight_take(erx_file_core_t *c, flight_kind_t kind)
+erx_file_flight_take(erx_file_core_t *c, flight_kind_t kind)
 {
 	flight_t *f = &c->flight[c->free_flight];
 
@@ -395,7 +403,7 @@ flight_take(erx_file_core_t *c, flight_kind_t kind)
  * reply of operation op and it has been handed on; else NULL.
  */
 flight_t *
-flight_named(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, flight_kind_t kind)
+erx_file_flight_named(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, flight_kind_t kind)
 {
 	flight_t *f;
 
@@ -413,7 +421,7 @@ flight_named(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op
  * index; a lane's is the serving core's to settle (lane_settle).
  */
 void
-flight_finish(erx_file_core_t *c, uint32_t e)
+erx_file_flight_finish(erx_file_core_t *c, uint32_t e)
 {
 	flight_t *f = &c->flight[e];
 
@@ -429,7 +437,7 @@ bool
 erx_file_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
     size_t head_len, const void *slot, size_t slot_len, erx_file_reply_t *out, uint8_t *copy, uint64_t *ring)
 {
-	flight_t *f = flight_named(c, owner, tag, op, FLIGHT_IMAGE);
+	flight_t *f = erx_file_flight_named(c, owner, tag, op, FLIGHT_IMAGE);
 	/* A reply's tail lands in the record's data slot, so it is held to that slot's bytes. */
 	size_t bound = slot_len < ERX_PROG_DATA_SLOT_BYTES ? slot_len : ERX_PROG_DATA_SLOT_BYTES;
 
@@ -440,7 +448,7 @@ erx_file_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t 
 	}
 	/* A detached record's image ended: nothing is written, so its reply is not read. */
 	if (!f->attached) {
-		flight_finish(c, tag.entry);
+		erx_file_flight_finish(c, tag.entry);
 		return (true);
 	}
 	if (!erx_file_reply_decode(&f->record, head, head_len, slot, bound, copy, out)) {
@@ -448,8 +456,8 @@ erx_file_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t 
 		return (false);
 	}
 	publish(&c->image[f->image], f->slot, out, slot);
-	*ring = caller_label(c, f->image);
-	flight_finish(c, tag.entry);
+	*ring = erx_file_caller_label(c, f->image);
+	erx_file_flight_finish(c, tag.entry);
 	return (true);
 }
 

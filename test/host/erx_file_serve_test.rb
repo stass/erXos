@@ -25,59 +25,89 @@ class ErxFileServeTest < Minitest::Test
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
            '-fno-sanitize-recover=undefined'].freeze
-  MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids].freeze
+MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
+           ending].freeze
 
-  # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
-  # file it edits when that is not liberx/erx_file_serve.c.
-  MUTANTS = {
-    'the grant row looked up without its lane' =>
-      ['return (*g == ROW_NONE || c->grant[*g].lane != label ? EACCES : 0);', 'return (*g == ROW_NONE ? EACCES : 0);',
-       'grants'],
-    'a grant number reused' => ["\t\tgr->number = c->grant_next++;\n", "\t\tgr->number = g + 1;\n", 'grants'],
-    'a number drawn from a counter of each owner' =>
-      ["\t\tgr->number = c->grant_next++;\n", "\t\tgr->number = (c->grant_next++, 1u);\n", 'owners'],
-    'an ended owner\'s open answering EBADF' => ["\tif (o->row.state == ROW_ORPHAN)\n\t\treturn (EIO);\n", '', 'owners'],
-    'one table for the lane shared by its grants' =>
-      ['f->open = open_take(c, at.grant);', 'f->open = open_take(c, 0);', 'bounded'],
-    'a closed row not given out again' => ['} else if (gr->free_head != ROW_NONE) {', '} else if (false) {', 'bounded'],
-    'an ending open sent a second close' =>
-      ['if (open_at(c, g, i)->row.state == ROW_LIVE)',
-       'if (open_at(c, g, i)->row.state == ROW_LIVE || open_at(c, g, i)->row.state == ROW_ENDING)', 'words'],
-    'an open answered after its grant\'s end freed with no end record' =>
-      ["\t\topen_end(c, f->grant, f->open);\n\t\treturn (true);", "\t\topen_free(c, f->grant, f->open);\n\t\treturn (true);",
-       'words'],
-    'a rename_open\'s replaced word handed back as clunk' =>
-      ['done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = *word };',
-       'done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = *word };', 'words'],
-    'the owner\'s end queuing nothing' =>
-      ["\tif (r->holds)\n\t\tqueue(c, open_id(c, g, place), ERX_FILE_BACK_FREE);\n", '', 'words'],
-    'a row\'s word kept after its end record left' => ["\tr->holds = false;\n\tr->word = 0;\n", '', 'words'],
-    'a remove that crossed its open\'s end sends its own end record' => ["\t\tif (ok && same)\n", "\t\tif (ok)\n", 'words'],
-    'the lane\'s end leaving its grants live' => ["\t\t\tgrant_end(c, g);\n\t\t\tcontinue;\n", "\t\t\tcontinue;\n", 'words'],
-    'a grant\'s end record sent with opens left' =>
-      ['if (gr->used != 0 || gr->row.queued)', 'if (gr->row.queued)', 'outlives'],
-    'a later place looked up beyond the first place\'s grant' =>
-      ["\t\telse if (g != at->grant)\n", "\t\telse if (false)\n", 'exdev'],
-    'a later place looked up only among the first grant\'s rows' =>
-      ["\t\tif (error != 0)\n\t\t\treturn (error);\n", "\t\tif (error != 0)\n\t\t\treturn (k == 0 ? error : EXDEV);\n",
-       'later'],
-    'a rename_open\'s new word dropped' =>
-      ["\t\t\tdone->back.word = o->row.word;\n\t\t\to->row.word = *word;\n", "\t\t\tdone->back.word = o->row.word;\n",
-       'moves'],
-    'the retirement dropped' => ['if (o->row.generation == OPEN_GENERATION_LAST) {', 'if (false) {', 'generations'],
-    'the generations started again when the grant row is made again' =>
-      ["\t\tgr->root = root;\n", "\t\tgr->root = root;\n\t\tgr->fresh = 0;\n", 'generations'],
-    'the lane check removed' => ["\tif (li == c->lanes)\n\t\treturn (ENOTCONN);\n", "\tif (li == c->lanes)\n\t\tli = 0;\n", 'lanes'],
-    'a second live lane for a domain' =>
-      ["\t\tif (c->lane[i].caller.state == CALLER_LIVE && c->lane[i].domain == domain)\n\t\t\treturn (false);\n", '',
-       'lanes'],
-    'images and lanes in two tables' =>
-      ['return (caller_label(c, c->images + (uint32_t)(l - c->lane)));',
-       'return (caller_label(c, (uint32_t)(l - c->lane)));', 'labels'],
-    'the first qid of the reply\'s list kept' =>
-      ['(size_t)(s->count - 1) * (s->len / s->count)', '(size_t)0 * (s->len / s->count)', 'qids',
-       'liberx/erx_file_record.c']
-  }.freeze
+# Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
+# file it edits when that is not liberx/erx_file_serve.c.
+MUTANTS = {
+  'the grant row looked up without its lane' =>
+    ['return (*g == ROW_NONE || c->grant[*g].lane != label ? EACCES : 0);', 'return (*g == ROW_NONE ? EACCES : 0);',
+     'grants'],
+  'a grant number reused' => ["\t\tgr->number = c->grant_next++;\n", "\t\tgr->number = g + 1;\n", 'grants'],
+  'a number drawn from a counter of each owner' =>
+    ["\t\tgr->number = c->grant_next++;\n", "\t\tgr->number = (c->grant_next++, 1u);\n", 'owners'],
+  'a close of an open the core does not have answered EIO' =>
+    ['error == EIO && r->op->number == ERX_FILE_OP_CLOSE ? 0 : error', 'error', 'owners'],
+  'one table for the lane shared by its grants' =>
+    ['f->open = open_take(c, at.grant);', 'f->open = open_take(c, 0);', 'bounded'],
+  'a closed row not given out again' => ["\tif (r->state == ROW_RETIRED)\n\t\treturn;\n", "\tif (true)\n\t\treturn;\n",
+                                         'bounded'],
+  'an open answered after its grant\'s end freed with no end record' =>
+    ["\t\trow_step(c, id, ROW_MADE_LATE);\n", "\t\trow_step(c, id, ROW_UNMADE);\n", 'words'],
+  'a rename_open\'s replaced word handed back as clunk' =>
+    ['done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = *word };',
+     'done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = *word };', 'words'],
+  'the owner\'s end queuing nothing' =>
+    ['return (TO(ROW_DEAD_QUEUED, ROW_QUEUE));', 'return (TO(ROW_DEAD_QUEUED, ROW_STAY));', 'words'],
+  'the lane\'s end leaving its grants live' =>
+    ["\t\t\tgrant_end(c, g);\n\tlane_settle(l);\n", "\t\t\tcontinue;\n\tlane_settle(l);\n", 'words'],
+  'a grant\'s end record sent with opens left' => ["\tif (c->grant[g].used == 0)\n", "\tif (true)\n", 'outlives'],
+  'a later place looked up beyond the first place\'s grant' =>
+    ["\t\telse if (g != at->grant)\n", "\t\telse if (false)\n", 'exdev'],
+  'a later place looked up only among the first grant\'s rows' =>
+    ["\t\t\treturn (error);\n\t\tif (k == 0)\n", "\t\t\treturn (k == 0 ? error : EXDEV);\n\t\tif (k == 0)\n", 'later'],
+  'a rename_open\'s new word dropped' =>
+    ["\t\t\tdone->back.word = o->row.word;\n\t\t\to->row.word = *word;\n", "\t\t\tdone->back.word = o->row.word;\n",
+     'moves'],
+  'the retirement dropped' =>
+    ['r->state = r->generation == GENERATION_LAST ? ROW_RETIRED : ROW_FREE;', 'r->state = ROW_FREE;', 'generations'],
+  'the generations started again when the grant row is made again' =>
+    ["\t\tgr->root = root;\n", "\t\tgr->root = root;\n\t\tgr->fresh = 0;\n", 'generations'],
+  'a retired grant row given out again' =>
+    ["\t\tif (gr->row.state != ROW_FREE)\n", "\t\tif (gr->row.state != ROW_FREE && gr->row.state != ROW_RETIRED)\n",
+     'generations'],
+  'the lane check removed' => ["\tif (li == c->lanes)\n\t\treturn (ENOTCONN);\n", "\tif (li == c->lanes)\n\t\tli = 0;\n", 'lanes'],
+  'a second live lane for a domain' =>
+    ["\t\tif (c->lane[i].caller.state == CALLER_LIVE && c->lane[i].domain == domain)\n\t\t\treturn (false);\n", '',
+     'lanes'],
+  'images and lanes in two tables' =>
+    ['return (erx_file_caller_label(c, c->images + (uint32_t)(l - c->lane)));',
+     'return (erx_file_caller_label(c, (uint32_t)(l - c->lane)));', 'labels'],
+  'the first qid of the reply\'s list kept' =>
+    ['(size_t)(s->count - 1) * (s->len / s->count)', '(size_t)0 * (s->len / s->count)', 'qids',
+     'liberx/erx_file_record.c'],
+  'an owner\'s end leaving a live row without its word' =>
+    ['return (TO(ROW_DEAD_QUEUED, ROW_QUEUE));', 'return (TO(ROW_DEAD, ROW_STAY));', 'rows'],
+  'a grant\'s end record not queued when its table empties' =>
+    ['ev == ROW_EMPTY && grant ? TO(ROW_QUEUED, ROW_QUEUE) : stay', 'ev == ROW_EMPTY && grant ? TO(ROW_QUEUED, ROW_STAY) : stay',
+     'rows'],
+  'an ending open sent a second close' =>
+    ['return (ev == ROW_ANSWERED ? go : stay);', 'return (ev == ROW_ANSWERED ? go : ev == ROW_END ? TO(ROW_QUEUED, ROW_QUEUE) : stay);',
+     'rows'],
+  'a row whose end record is with its owner freed at its grant\'s end' =>
+    ['return (ev == ROW_ANSWERED ? go : stay);', 'return (ev == ROW_ANSWERED || ev == ROW_END ? go : stay);', 'rows'],
+  'the opens of an ended owner kept until their client closes them' =>
+    ["\t\tfor (uint32_t i = 0; i < c->grant[g].fresh; i++)\n\t\t\trow_step(c, open_id(c, g, i), ROW_OWNER_END);\n", '',
+     'orphans'],
+  'an owner\'s end ringing no lane' =>
+    ["\t\tif (wrote)\n", "\t\tif (wrote && false)\n", 'rings'],
+  'an owner\'s end ringing a lane for each record' =>
+    ["\t\t\twrote = true;\n", "\t\t\tring[(*nring)++] = label_of_lane(c, l);\n", 'rings'],
+  'an open being made kept at its owner\'s end' =>
+    ['if (s == ROW_MAKING || s == ROW_SENT || s == ROW_CLOSING)', 'if (s == ROW_SENT || s == ROW_CLOSING)', 'ending'],
+  'an end record answered as any operation' =>
+    ['if (op != ERX_FILE_OP_CLOSE || id >= c->grants + c->grants * OPENS)', 'if ((void)op, id >= c->grants + c->grants * OPENS)',
+     'ending'],
+  'an end record answered past every row' =>
+    ['if (op != ERX_FILE_OP_CLOSE || id >= c->grants + c->grants * OPENS)', 'if (op != ERX_FILE_OP_CLOSE)', 'ending'],
+  'an end record answered before it was taken' =>
+    ['if (r->state != ROW_SENT || r->generation', 'if (r->state == ROW_FREE || r->generation', 'ending'],
+  'an end record answered with another generation' =>
+    [' || r->generation != tag.generation || ', ' || ', 'ending'],
+  'an end record answered by another owner' =>
+    ['r->generation != tag.generation || c->grant[g].owner != owner)', 'r->generation != tag.generation || ((void)owner, c->grant[g].owner == UINT32_MAX))', 'ending']
+}.freeze
 
   MODES.each do |mode|
     define_method("test_#{mode}") do

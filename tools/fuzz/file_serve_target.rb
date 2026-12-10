@@ -18,9 +18,9 @@ Erx::PackFuzz.declare_target(
             'liberx/erx_utf8.c', 'build/gen/liberx/generated/file_record.c'],
   includes: %w[include liberx test/fixtures],
   seeds: {
-    'grant by number alone' => grant + event.call(2, 1, 0, 0) + event.call(2, 2, 0, 0),
-    'open in another domain' => grant + open + event.call(3, 0, 0, 1) + event.call(2, 7, 1, 0),
-    'grant taken back' => grant + open + event.call(1, 0, 0, 0) + event.call(3, 0, 0, 1),
-    'grant with no lane' => (0..3).map { |a| grant + event.call(2, 0, a, 0) + lane_end }.join + grant
+    'grant-by-number-alone' => grant + event.call(2, 1, 0, 0) + event.call(2, 2, 0, 0),
+    'open-in-another-domain' => grant + open + event.call(3, 0, 0, 1) + event.call(2, 7, 1, 0),
+    'grant-taken-back' => grant + open + event.call(1, 0, 0, 0) + event.call(3, 0, 0, 1),
+    'grant-with-no-lane' => (0..3).map { |a| grant + event.call(2, 0, a, 0) + lane_end }.join + grant
   }
 )

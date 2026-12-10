@@ -119,10 +119,11 @@ grants_are_their_domains_test() ->
     %% Another domain's numbers reach none of domain 1's rows.
     ?assertEqual({error, eacces}, reply(2, r(getattr, [{grant, 12, [], follow}]), O2)),
     ?assertEqual({error, eacces}, reply(2, r(getattr, [{grant, 11, [], follow}]), O2)),
-    ?assertEqual({error, ebadf}, reply(2, r(read, [Wide, 0, 10]), O2)),
+    ?assertEqual({error, eio}, reply(2, r(read, [Wide, 0, 10]), O2)),
     %% Taking the narrower grant back ends its opens and leaves the other's.
     {[], O3} = erx_fs_owner:revoke(12, O2),
-    ?assertEqual({error, ebadf}, reply(1, r(read, [Narrow, 0, 10]), O3)),
+    ?assertEqual({error, eio}, reply(1, r(read, [Narrow, 0, 10]), O3)),
+    ?assertEqual(ok, reply(1, r(close, [Narrow]), O3)),
     ?assertEqual({ok, <<"top">>}, reply(1, r(read, [Wide, 0, 10]), O3)),
     %% Made again, it is a new number, and the old one reaches nothing.
     {{ok, _, _}, O4} = erx_fs_owner:grant(13, 1, {ok, {element(1, Fs), Sub}}, ro, O3),
@@ -197,7 +198,7 @@ remove_checks_its_walked_name_test() ->
     {Path2, O5} = open(1, {grant, 11, [<<"a">>, <<"g">>], follow}, none, O4),
     {ok, O6} = call(1, r(remove, [Path2]), O5),
     ?assertEqual(none, ?TREE:ino(Fs, [<<"a">>, <<"g">>])),
-    ?assertEqual({error, ebadf}, reply(1, r(close, [Path2]), O6)),
+    ?assertEqual(ok, reply(1, r(close, [Path2]), O6)),
     %% An ordinary open is not removed by an open's remove.
     {Io, O7} = open(1, {grant, 11, [<<"top">>], follow}, read, O6),
     ?assertEqual({error, ebadf}, reply(1, r(remove, [Io]), O7)).
@@ -550,7 +551,7 @@ a_local_open_serves_its_whole_domain_test() ->
     ?assertMatch(#{opens := 2}, erx_fs_owner:info(O4)),
     {[{demonitor, A}], O5} = erx_fs_owner:caller_down(A, O4),
     ?assertMatch(#{opens := 1}, erx_fs_owner:info(O5)),
-    ?assertMatch({[], {error, ebadf}, _}, local(B, read, [A2, 0, 3], O5)),
+    ?assertMatch({[], {error, eio}, _}, local(B, read, [A2, 0, 3], O5)),
     ?assertMatch({[], {ok, <<"top">>}, _}, local(C, read, [B1, 0, 3], O5)),
     %% A close by another caller of an opener's last open ends its watch.
     {[{monitor, C}], {ok, C1, _}, O6} = local(C, open, [Top, read, [], 0], O5),
@@ -608,7 +609,7 @@ a_close_waits_for_the_reads_held_on_its_open_test() ->
     Close = r(close, 2, [P]),
     {Closed, O3} = erx_fs_owner:record(1, Me, Close, erx_fs_owner:waiting(1, Tag, Alias, O2)),
     ?assertEqual([{flush, Keeper, Alias}], Closed),
-    ?assertEqual({error, ebadf}, reply(1, r(read, 3, [P, 0, 10]), O3)),
+    ?assertEqual({error, eio}, reply(1, r(read, 3, [P, 0, 10]), O3)),
     ?assertMatch(#{opens := 1}, erx_fs_owner:info(O3)),
     {Answered, O3a} = erx_fs_owner:answered(Alias, {ok, <<"x">>}, O3),
     ?assertEqual([{send, 1, [{Me, Tag, {ok, <<"x">>}}, {Me, element(2, Close), ok}]}], Answered),

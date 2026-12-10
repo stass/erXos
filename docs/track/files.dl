@@ -354,4 +354,35 @@ item(id: :serving_core_rows_review, title: "files, the serving core's rows: what
   see(target: "docs/design-file-requests.md").
   see(target: "liberx/erx_file_serve.c").
   tag(name: :bug).
+  closed(as: :done, note: "liberx/erx_file_serve.c follows the design's check 3 and owner's end: ROW_ORPHAN is gone and an owner's end ends every grant and open row of the owner in its step; an open number the core does not have answers EIO and its close ok at the core; erx_file_owner_end answers the labels of the lanes it wrote, each once; ERX_FILE_GRANT_ROWS_MAX is 2^16 with a static assertion in erx_file_core_init in place of the run-time sum check; grant rows retire at generation 2^32 - 1. The row state machine is one pure erx_file_row_next over closed states and events, from whose state alone a row's word and queue place follow, with the rows mode of test/fixtures/file_serve_driver.c checking it exhaustively. New modes orphans, rings and ending (records in flight at an owner's end, each guard of end_answered), each with seeded faults in test/host/erx_file_serve_test.rb. Lows fixed: a table's fullness decided once (table_full), a row id decoded once (row_grant), rows_answered answers the errno in place of a bool and one status_reply builds status replies, the caller and flight helpers carry the erx_file_ prefix. Rung 3's erx_fs_owner:open_of/2 refuses eio and a close of an open it does not hold is answered ok. Left: serving_core_fuzz_owner_replies").
+}
+
+item(id: :serving_core_fuzz_owner_replies, title: "files, the serving core's rows: what their second review left open", severity: :medium) {
+  body(text: """
+    The fuzz target "an owner's tables" (`tools/fuzz/file_serve_fuzz.c`) answers every record
+    with a well-formed reply its stand-in owner builds, so the bytes of an owner's reply and the
+    word it carries reach `erx_file_serve_reply` only in the shapes the target makes. Let the
+    input pick a reply's head and tail bytes, its tag, operation and word, as
+    `erx_file_record_c_test.rb` does for the record decoder, so a reply past its record's shape
+    is fuzzed through the rows it would change. From the second review (none Critical or High):
+    `erx_file_owner_end`'s loop over records whose lane ended is untested (drop its `detached--`
+    and `lane_settle` and no mode fails; a lane index would stay ended): add a mode with a lane
+    down while its record is at the owner, then the owner's end, and that seeded fault. The
+    owner's end must take its rows off the queue before stepping them, since
+    `erx_file_row_next` queues a queued row again at `ROW_OWNER_END`: let a queued row become
+    `ROW_DEAD_QUEUED` in its place and delete `unqueue_owner` (one sentence of "An owner's end"
+    changes). `row_step` feeds `ROW_EMPTY` back through `grant_settle` after every grant step
+    but `ROW_EMPTY`: pass the table's emptiness into `erx_file_row_next` instead. The rows mode
+    checks properties, not which event moves which state (`MAKING` and `ROW_MADE_LATE` to
+    `ROW_LIVE` passes it). Lows: grant-only and open-only states share one enum under a
+    `bool grant`, and `erx_file_row_next`'s `default:` hides `-Wswitch`; the `ROW_MAKING` arm's
+    chained ternary and `erx_file_next`'s kind ternary read poorly; `rows()` packs its properties
+    into compound checks, `ending()` gives words inside call arguments, and
+    `erx_file_serve_test.rb`'s `MODES` and `MUTANTS` sit at column 0 with long lines; rung 3's
+    `perform/4` answers a close `ok` for any `eio` of the checks, right only while `open_of/2`
+    is the one check that refuses `eio`.
+    """).
+  see(target: "tools/fuzz/file_serve_fuzz.c").
+  see(target: "liberx/erx_file_serve.c").
+  tag(name: :bug).
 }

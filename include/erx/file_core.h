@@ -118,8 +118,12 @@ typedef enum erx_file_rights {
 /* The most opens a grant has at once ([Trees], design-files.md "Bounds"). */
 #define ERX_FILE_GRANT_OPENS	4096u
 
-/* The most grant rows a core is laid out with: an open's number holds the grant row's index times 4,096. */
-#define ERX_FILE_GRANT_ROWS_MAX	(1u << 20)
+/*
+ * The most grant rows a core is laid out with: an open's number holds the
+ * grant row's index times 4,096, and an end record's tag names every grant
+ * and open row past the records in flight in its 32-bit entry.
+ */
+#define ERX_FILE_GRANT_ROWS_MAX	(1u << 16)
 
 /*
  * A word the core hands back, with its kind, which only the core knows
@@ -279,13 +283,16 @@ bool	erx_file_owner_start(erx_file_core_t *, uint32_t *owner);
 /*
  * Ends owner (docs/design-file-requests.md, "An owner's end"): its records
  * in flight from lanes are answered EIO, its end records still queued are
- * dropped, and the word of every row of it that still holds one is queued
- * free, for erx_file_next to hand back.  Its grants' numbers name nothing
- * from then, and each live open of them stays, answering EIO to every record
- * but a close, until its client closes it or its lane ends.  False when owner
- * names no live owner.
+ * dropped, and every grant and open row of it ends in this step: the word of
+ * each that still holds one is queued free, for erx_file_next to hand back,
+ * and each row goes once its word is taken, a grant once its table is empty
+ * too.  Its grants' numbers name nothing from then (EACCES) and its opens'
+ * numbers no open (EIO, a close ok).  ring, with room for a label of each
+ * lane of the core's shape, gets the label of each lane it wrote an EIO
+ * into, once, *nring of them, whose bells the caller rings.  False when
+ * owner names no live owner, with nothing changed.
  */
-bool	erx_file_owner_end(erx_file_core_t *, uint32_t owner);
+bool	erx_file_owner_end(erx_file_core_t *, uint32_t owner, uint64_t *ring, uint32_t *nring);
 
 /*
  * erx_file:grant/5: makes a grant row of owner on the live lane of client

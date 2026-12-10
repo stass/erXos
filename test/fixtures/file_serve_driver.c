@@ -85,15 +85,20 @@ freed(uint64_t w)
 }
 
 static void
-core_new(void)
+core_shaped(const erx_file_shape_t *sh)
 {
-	erx_file_shape_t sh = { .lanes = 4, .owners = 4, .grants = 16, .label_end = UINT64_C(1) << 40 };
 	void *mem;
 
-	CHECK(posix_memalign(&mem, 64, erx_file_core_size(&sh)) == 0, "no memory");
-	memset(mem, 0, erx_file_core_size(&sh));
-	core = erx_file_core_init(mem, &sh);
+	CHECK(posix_memalign(&mem, 64, erx_file_core_size(sh)) == 0, "no memory");
+	memset(mem, 0, erx_file_core_size(sh));
+	core = erx_file_core_init(mem, sh);
 	CHECK(core != NULL, "the core refused its shape");
+}
+
+static void
+core_new(void)
+{
+	core_shaped(&(erx_file_shape_t){ .lanes = 4, .owners = 4, .grants = 16, .label_end = UINT64_C(1) << 40 });
 }
 
 static void
@@ -414,7 +419,7 @@ grants(void)
 	CHECK(erx_file_revoke(core, o, sub) == 0, "the narrower grant not taken back");
 	CHECK(drain() == 2, "taking a grant back did not end its open and then the grant");
 	m = on_open(ERX_FILE_OP_READ, gone);
-	CHECK(call(&a, &m, 0, NULL) == EBADF, "an open of a taken-back grant still reads");
+	CHECK(call(&a, &m, 0, NULL) == EIO, "an open of a taken-back grant still reads");
 	m = on_open(ERX_FILE_OP_READ, keep);
 	CHECK(call(&a, &m, EIO, NULL) == EIO, "the other grant's open ended with it");
 	sub2 = grant_new(o, 1, ERX_FILE_RO, ROOT_SUB, give());
@@ -428,23 +433,24 @@ grants(void)
 	m = getattr_msg(GRANT(sub2, NULL));
 	CHECK(call(&c3, &m, 0, NULL) == EACCES, "another domain's number reached the owner from domain 3");
 	m = on_open(ERX_FILE_OP_READ, keep);
-	CHECK(call(&b, &m, 0, NULL) == EBADF, "another domain's open reached its owner");
+	CHECK(call(&b, &m, 0, NULL) == EIO, "another domain's open reached its owner");
 	CHECK(close_now(&a, keep) == 0, "the kept open did not close");
 	printf("ok grants\n");
 }
 
 /*
  * Two owners in one runtime, the first restarting: its words come back free,
- * its grants' numbers answer EACCES, and its open answers EIO until closed.
+ * its grants' numbers answer EACCES, its open's number EIO, and its close ok
+ * at the core, before and after.
  */
 static void
 owners(void)
 {
 	static dom_t a, b;
 	uint32_t o1 = owner_new(), o2 = owner_new(), o3;
-	uint64_t w1 = give(), w2 = give(), g1, g2, g3, kept;
+	uint64_t w1 = give(), w2 = give(), g1, g2, g3, kept, ring[4];
 	erx_file_carry_t c;
-	uint32_t e;
+	uint32_t e, n;
 	int32_t s;
 	msg_t m;
 
@@ -463,7 +469,7 @@ owners(void)
 	CHECK(answer_status(&c, ENOENT, &(erx_file_served_t){ 0 }), "dropped");
 	kept = open_now(&a, GRANT(g1, "k"), ERX_FILE_ACCESS_READ, &s);
 	CHECK(s == 0, "an open through the first owner: %d", s);
-	CHECK(erx_file_owner_end(core, o1), "the first owner did not end");
+	CHECK(erx_file_owner_end(core, o1, ring, &n) && n == 0, "the first owner did not end");
 	CHECK(drain() == 2, "the ended owner's grant and open words did not come back free");
 	o3 = owner_new();
 	CHECK(o3 != o1, "a restarted owner took its old number");
@@ -473,9 +479,12 @@ owners(void)
 	CHECK(call(&a, &m, 0, NULL) == EACCES, "an ended owner's number still reaches a row");
 	m = on_open(ERX_FILE_OP_READ, kept);
 	CHECK(call(&a, &m, 0, NULL) == EIO, "an ended owner's open does not answer EIO");
-	CHECK(close_now(&a, kept) == 0, "an ended owner's open does not close");
+	m = on_open(ERX_FILE_OP_CLOSE, kept);
+	CHECK(send(&a, &m, &c, &e) == CLOSED_AT_CORE, "an ended owner's open does not close at the core");
 	m = on_open(ERX_FILE_OP_READ, kept);
-	CHECK(call(&a, &m, 0, NULL) == EBADF, "a closed open of an ended owner still answers");
+	CHECK(call(&a, &m, 0, NULL) == EIO, "a closed open of an ended owner does not answer EIO");
+	m = on_open(ERX_FILE_OP_CLOSE, kept);
+	CHECK(send(&a, &m, &c, &e) == CLOSED_AT_CORE, "a second close of an ended owner's open");
 	m = getattr_msg(GRANT(g2, NULL));
 	CHECK(send(&b, &m, &c, &e) == 0 && c.owner == o2 && c.word[0] == w2, "the second owner's grant changed");
 	(void)answer_status(&c, 0, &(erx_file_served_t){ 0 });
@@ -521,11 +530,11 @@ words(void)
 {
 	static dom_t a, b;
 	uint32_t o = owner_new();
-	uint64_t g, gb, g2, o1, o2, o3, o5, o6, o7, w, wold;
+	uint64_t g, gb, g2, o1, o2, o3, o5, o6, o7, w, wold, ring[4];
 	erx_file_carry_t c, cr, cl, crn, cl5, taken;
 	erx_file_served_t done;
 	erx_file_reply_t out;
-	uint32_t e, er, ecl, ern, ecl5;
+	uint32_t e, er, ecl, ern, ecl5, n;
 	int32_t s;
 	msg_t m;
 
@@ -608,7 +617,7 @@ words(void)
 	CHECK(erx_file_revoke(core, o, g) == 0, "the grant was not taken back");
 	CHECK(erx_file_next(core, &taken) && taken.end == ERX_FILE_END_OPEN, "no end record");
 	owner_takes(&taken);
-	CHECK(erx_file_owner_end(core, o), "the owner did not end");
+	CHECK(erx_file_owner_end(core, o, ring, &n) && n == 0, "the owner did not end");
 	CHECK(!answer_status(&taken, 0, &done), "an ended owner's end record was answered");
 	/* Free: g's word, its two queued opens', g2's and o7's; the taken end record's word came back already. */
 	CHECK(drain() == 5, "the owner's end did not hand back each word left");
@@ -700,7 +709,7 @@ exdev(void)
 	printf("ok exdev\n");
 }
 
-/* A later place passes its own check first: a closed open is EBADF, a revoked grant EACCES, another grant's EXDEV. */
+/* A later place passes its own check first: a closed open is EIO, a revoked grant EACCES, another grant's EXDEV. */
 static void
 later(void)
 {
@@ -719,7 +728,7 @@ later(void)
 	at2 = open_now(&a, GRANT(g2, "d"), ERX_FILE_ACCESS_NONE, &s);
 	CHECK(erx_file_revoke(core, o, gone) == 0 && drain() == 1, "a revoke");
 	m = rename_msg(GRANT(g1, NULL), "a", AT(closed, NULL), "b");
-	CHECK(call(&a, &m, 0, NULL) == EBADF, "a rename to a closed open of its own grant is not EBADF");
+	CHECK(call(&a, &m, 0, NULL) == EIO, "a rename to a closed open of its own grant is not EIO");
 	m = rename_msg(GRANT(g1, NULL), "a", GRANT(gone, NULL), "b");
 	CHECK(call(&a, &m, 0, NULL) == EACCES, "a rename to a revoked grant is not EACCES");
 	m = rename_msg(GRANT(g1, NULL), "a", AT(at2, NULL), "b");
@@ -785,10 +794,10 @@ generations(void)
 	renewed = open_now(&a, GRANT(g, "f"), ERX_FILE_ACCESS_READ, &s);
 	CHECK(s == 0 && renewed != old, "a grant made again on its row gave an old number");
 	m = on_open(ERX_FILE_OP_READ, old);
-	CHECK(call(&a, &m, 0, NULL) == EBADF, "a revoked grant's number names an open of the grant made after it");
+	CHECK(call(&a, &m, 0, NULL) == EIO, "a revoked grant's number names an open of the grant made after it");
 	/* A number at a place its table never wrote names nothing. */
 	m = on_open(ERX_FILE_OP_READ, (uint64_t)1 << 32 | (grant_row(g) * OPENS + 4000));
-	CHECK(call(&a, &m, 0, NULL) == EBADF, "a number past its table's written rows named an open");
+	CHECK(call(&a, &m, 0, NULL) == EIO, "a number past its table's written rows named an open");
 	/* Every row of a second grant's table free, listed in place order: row 0 at 2^32 - 3, the rest one behind. */
 	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
 	gi = grant_row(g);
@@ -813,8 +822,18 @@ generations(void)
 	CHECK(s == 0 && (uint32_t)open != gi * OPENS, "the next open took the retired row");
 	for (int i = 0; i < 3; i++) {
 		m = on_open(ERX_FILE_OP_READ, closed[i]);
-		CHECK(call(&a, &m, 0, NULL) == EBADF, "closed number %d still names an open", i);
+		CHECK(call(&a, &m, 0, NULL) == EIO, "closed number %d still names an open", i);
 	}
+	/* A grant row retires once its grant of the last generation ends, and the next grant takes another. */
+	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
+	gi = grant_row(g);
+	core->grant[gi].row.generation = UINT32_MAX - 2;
+	for (int i = 0; i < 3; i++) {
+		CHECK(erx_file_revoke(core, o, g) == 0 && drain() == 1, "a revoke");
+		g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
+		CHECK((grant_row(g) == gi) == (i < 2), "grant %d took the wrong row", i);
+	}
+	CHECK(core->grant[gi].row.state == ROW_RETIRED, "the grant row did not retire at its last generation");
 	printf("ok generations\n");
 }
 
@@ -863,13 +882,9 @@ labels(void)
 	erx_file_served_t done;
 	uint32_t e, o;
 	int32_t status;
-	void *mem;
 	msg_t m;
 
-	CHECK(posix_memalign(&mem, 64, erx_file_core_size(&sh)) == 0, "no memory");
-	memset(mem, 0, erx_file_core_size(&sh));
-	core = erx_file_core_init(mem, &sh);
-	CHECK(core != NULL, "the core refused its shape");
+	core_shaped(&sh);
 	CHECK(erx_file_image_start(core, &area, &image), "no image");
 	dom_up(&a, 1);
 	CHECK(image != a.label, "the first image and the first lane share a label");
@@ -929,6 +944,202 @@ qids(void)
 	printf("ok qids\n");
 }
 
+/*
+ * The row state machine, over every state a made row reaches and every
+ * event: the owner's word arrives only when an open is made and leaves only
+ * off the queue or with its client's close; a row is queued exactly when it
+ * enters a queued state; it goes holding no word and off the queue; every
+ * state it reaches can go, and after its owner's end it goes by its word's
+ * taking and its table's emptying alone.
+ */
+static void
+rows(void)
+{
+	for (int grant = 0; grant < 2; grant++) {
+		bool reached[ROW_STATES] = { 0 }, can_go[ROW_STATES] = { 0 };
+
+		reached[grant ? ROW_LIVE : ROW_MAKING] = true;
+		for (int round = 0; round < ROW_STATES; round++)
+			for (int s = 0; s < ROW_STATES; s++)
+				for (int ev = 0; ev < ROW_EVENTS && reached[s]; ev++) {
+					row_next_t n = erx_file_row_next(grant, (row_state_t)s, (row_event_t)ev);
+					bool h = erx_file_row_holds((row_state_t)s), q = erx_file_row_queued((row_state_t)s);
+					bool hn = erx_file_row_holds((row_state_t)n.state), qn = erx_file_row_queued((row_state_t)n.state);
+
+					CHECK(h || !hn || (!grant && s == ROW_MAKING && (ev == ROW_MADE || ev == ROW_MADE_LATE)),
+					    "a %s in state %d took a word from nowhere at event %d", grant ? "grant" : "open", s, ev);
+					CHECK(!h || hn || n.act == ROW_GO || (q && ev == ROW_TAKEN) ||
+					    (!grant && s == ROW_LIVE && ev == ROW_CLOSE),
+					    "a %s in state %d lost its word at event %d", grant ? "grant" : "open", s, ev);
+					CHECK((n.act == ROW_QUEUE) == (qn && (!q || ev == ROW_OWNER_END)),
+					    "a %s in state %d queued wrongly at event %d", grant ? "grant" : "open", s, ev);
+					/* A row whose word is with its owner waits for its owner's answer, or its end. */
+					CHECK((s != ROW_SENT && s != ROW_CLOSING) || (n.state == s && n.act == ROW_STAY) ||
+					    ev == ROW_ANSWERED || ev == ROW_CLOSED || ev == ROW_OWNER_END,
+					    "a %s in state %d left before its owner answered, at event %d", grant ? "grant" : "open", s, ev);
+					CHECK(!q || qn || ev == ROW_TAKEN, "a %s in state %d left the queue at event %d",
+					    grant ? "grant" : "open", s, ev);
+					CHECK(n.act != ROW_GO || ((!h && !q) || ev == ROW_TAKEN) && n.state == ROW_FREE,
+					    "a %s in state %d went holding its word at event %d", grant ? "grant" : "open", s, ev);
+					CHECK(n.act == ROW_GO || (grant ? n.state != ROW_MAKING && n.state != ROW_CLOSING :
+					    n.state != ROW_ENDING && n.state != ROW_DEAD), "a %s reached state %d",
+					    grant ? "grant" : "open", n.state);
+					if (n.act == ROW_GO || can_go[n.state])
+						can_go[s] = true;
+					if (n.act != ROW_GO)
+						reached[n.state] = true;
+				}
+		for (int s = 0; s < ROW_STATES; s++) {
+			row_next_t n = erx_file_row_next(grant, (row_state_t)s, ROW_OWNER_END);
+
+			if (!reached[s])
+				continue;
+			CHECK(can_go[s], "a %s in state %d never goes", grant ? "grant" : "open", s);
+			/* After its owner's end: its word taken, then its table emptied. */
+			if (n.act != ROW_GO && erx_file_row_queued((row_state_t)n.state))
+				n = erx_file_row_next(grant, (row_state_t)n.state, ROW_TAKEN);
+			if (n.act != ROW_GO)
+				n = erx_file_row_next(grant, (row_state_t)n.state, ROW_EMPTY);
+			CHECK(n.act == ROW_GO, "a %s in state %d outlives its owner", grant ? "grant" : "open", s);
+		}
+	}
+	printf("ok rows\n");
+}
+
+/*
+ * No row outlives its owner: two grant rows, one lane, and an owner started
+ * again 1,000 times, each start granting the client one grant through which
+ * it opens a file it never closes but on every other start.
+ */
+static void
+orphans(void)
+{
+	static dom_t a;
+	erx_file_carry_t c;
+	uint32_t e, n;
+	uint64_t ring[1];
+	int32_t s;
+	msg_t m;
+
+	core_shaped(&(erx_file_shape_t){ .lanes = 1, .owners = 1, .grants = 2, .label_end = UINT64_C(1) << 40 });
+	dom_up(&a, 1);
+	for (int i = 0; i < 1000; i++) {
+		uint32_t o = owner_new();
+		uint64_t wg = give(), g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, wg), open;
+
+		open = open_now(&a, GRANT(g, "f"), ERX_FILE_ACCESS_READ, &s);
+		CHECK(s == 0, "start %d's open: %d", i, s);
+		CHECK(erx_file_owner_end(core, o, ring, &n) && n == 0, "the owner did not end");
+		m = on_open(ERX_FILE_OP_READ, open);
+		CHECK(call(&a, &m, 0, NULL) == EIO, "start %d's ended open does not answer EIO at the core", i);
+		if (i % 2 == 1) {
+			m = on_open(ERX_FILE_OP_CLOSE, open);
+			CHECK(send(&a, &m, &c, &e) == CLOSED_AT_CORE, "start %d's ended open does not close at the core", i);
+		}
+		CHECK(drain() == 2 && ledger[wg] == 3 && ledger[words_next - 1] == 3,
+		    "start %d's words did not come back free", i);
+	}
+	holds_nothing();
+	all_back();
+	CHECK(core->lane[0].caller.state == CALLER_LIVE, "the client's lane ended");
+	printf("ok orphans\n");
+}
+
+/* An owner's end rings what it wrote: two of three lanes hold its records, one of them two. */
+static void
+rings(void)
+{
+	static dom_t a, b, d3;
+	uint32_t o = owner_new(), ea1, ea2, eb, n;
+	uint64_t ga, gb, ring[4];
+	erx_file_carry_t c;
+	erx_file_reply_t out;
+	msg_t m;
+
+	dom_up(&a, 1);
+	dom_up(&b, 2);
+	dom_up(&d3, 3);
+	ga = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
+	gb = grant_new(o, 2, ERX_FILE_RW, ROOT_TOP, give());
+	(void)grant_new(o, 3, ERX_FILE_RW, ROOT_TOP, give());
+	m = getattr_msg(GRANT(ga, NULL));
+	CHECK(send(&a, &m, &c, &ea1) == 0, "a getattr did not reach the owner");
+	m = getattr_msg(GRANT(ga, "x"));
+	CHECK(send(&a, &m, &c, &ea2) == 0, "a getattr did not reach the owner");
+	m = getattr_msg(GRANT(gb, NULL));
+	CHECK(send(&b, &m, &c, &eb) == 0, "a getattr did not reach the owner");
+	CHECK(erx_file_owner_end(core, o, ring, &n), "the owner did not end");
+	CHECK(n == 2 && ((ring[0] == a.label && ring[1] == b.label) || (ring[0] == b.label && ring[1] == a.label)),
+	    "the owner's end rang %u lanes, not the two it wrote, once each", n);
+	CHECK(client_status(&a, ea1, &out) == EIO && client_status(&a, ea2, &out) == EIO &&
+	    client_status(&b, eb, &out) == EIO, "a record in flight at its owner's end was not answered EIO");
+	CHECK(drain() == 3, "the owner's grants' words did not come back");
+	all_back();
+	printf("ok rings\n");
+}
+
+/*
+ * An owner's end with records in flight that hold an open row, an open being
+ * made and an attached close; and each guard on an end record's answer.
+ */
+static void
+ending(void)
+{
+	static dom_t a;
+	uint32_t o = owner_new(), o2 = owner_new(), eo, ec, n;
+	uint64_t g, g2, open, w, ring[4];
+	erx_file_carry_t cm, cc, end, bad, queued;
+	erx_file_served_t done;
+	erx_file_reply_t out;
+	int32_t s;
+	msg_t m;
+
+	dom_up(&a, 1);
+	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
+	g2 = grant_new(o2, 1, ERX_FILE_RW, ROOT_TOP, give());
+	(void)open_now(&a, GRANT(g2, "e"), ERX_FILE_ACCESS_READ, &s);
+	open = open_now(&a, GRANT(g2, "q"), ERX_FILE_ACCESS_READ, &s);
+	CHECK(erx_file_revoke(core, o2, g2) == 0 && erx_file_next(core, &end) && end.end == ERX_FILE_END_OPEN,
+	    "no end record");
+	owner_takes(&end);
+	/* Each guard: the operation, the owner, the generation, a tag past every row, a row whose end record is queued. */
+	bad = end;
+	bad.op = ERX_FILE_OP_READ;
+	CHECK(!answer_status(&bad, 0, &done), "an end record answered as another operation");
+	bad = end;
+	bad.owner = o;
+	CHECK(!answer_status(&bad, 0, &done), "another owner answered an end record");
+	bad = end;
+	bad.tag.generation++;
+	CHECK(!answer_status(&bad, 0, &done), "an end record answered with another generation");
+	bad = end;
+	bad.tag.entry = UINT32_MAX;
+	CHECK(!answer_status(&bad, 0, &done), "an end record past every row answered");
+	queued = end;
+	queued.tag = (erx_file_tag_t){ .entry = core->flights + core->grants + (uint32_t)open,
+	    .generation = (uint32_t)(open >> 32) };
+	CHECK(!answer_status(&queued, 0, &done), "an end record still queued answered");
+	CHECK(answer_status(&end, 0, &done), "the end record's answer was dropped");
+	CHECK(drain() == 2, "the second open's and then the grant's end records");
+	/* At the owner's end: a close and an open with it. */
+	open = open_now(&a, GRANT(g, "c"), ERX_FILE_ACCESS_READ, &s);
+	m = on_open(ERX_FILE_OP_CLOSE, open);
+	CHECK(send(&a, &m, &cc, &ec) == 0, "a close did not reach the owner");
+	owner_takes(&cc);
+	m = open_msg(GRANT(g, "m"), ERX_FILE_ACCESS_READ, 0);
+	CHECK(send(&a, &m, &cm, &eo) == 0, "an open did not reach the owner");
+	CHECK(erx_file_owner_end(core, o, ring, &n) && n == 1 && ring[0] == a.label, "the owner's end rang wrongly");
+	CHECK(client_status(&a, ec, &out) == EIO && client_status(&a, eo, &out) == EIO,
+	    "a close or an open at its owner's end was not answered EIO");
+	CHECK(!answer_status(&cc, 0, &done) && !answer_made(&cm, 1, false, w = give(), &done),
+	    "an ended owner's answer was taken");
+	ledger[w] = 3;
+	CHECK(drain() == 1, "the ended owner's rows held more than the grant's word");
+	holds_nothing();
+	all_back();
+	printf("ok ending\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -937,7 +1148,8 @@ main(int argc, char **argv)
 		void		(*run)(void);
 	} modes[] = { { "grants", grants }, { "owners", owners }, { "bounded", bounded }, { "words", words },
 	    { "outlives", outlives }, { "exdev", exdev }, { "later", later }, { "moves", moves },
-	    { "generations", generations }, { "lanes", lanes }, { "labels", labels }, { "qids", qids } };
+	    { "generations", generations }, { "lanes", lanes }, { "labels", labels }, { "qids", qids },
+	    { "rows", rows }, { "orphans", orphans }, { "rings", rings }, { "ending", ending } };
 
 	CHECK(argc == 2, "usage: %s MODE", argv[0]);
 	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

@@ -223,11 +223,30 @@ drain(void)
 		carried(NULL, &c);
 }
 
+/* An owner's end rings only live lanes, each once. */
+static bool
+rings_once(const uint64_t *ring, uint32_t nring)
+{
+	for (uint32_t k = 0; k < nring; k++) {
+		bool live = false;
+
+		for (uint32_t i = 0; i < DOMAINS; i++)
+			live = live || (ring[k] != 0 && lanes[i].label == ring[k]);
+		for (uint32_t j = 0; j < k; j++)
+			if (ring[j] == ring[k])
+				return (false);
+		if (!live)
+			return (false);
+	}
+	return (true);
+}
+
 int
 LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	erx_file_shape_t sh = { .lanes = DOMAINS * 2, .owners = 2, .grants = 8, .label_end = UINT64_C(1) << 40 };
-	uint64_t next_domain = 1;
+	uint64_t next_domain = 1, ring[DOMAINS * 2];
+	uint32_t nring;
 	void *mem;
 
 	if (posix_memalign(&mem, 64, erx_file_core_size(&sh)) != 0)
@@ -278,7 +297,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			break;
 		default:
 			/* The owner ends: its records in flight are answered EIO, and its words come back free. */
-			REQUIRE(erx_file_owner_end(core, owner) && erx_file_owner_start(core, &owner));
+			REQUIRE(erx_file_owner_end(core, owner, ring, &nring) && rings_once(ring, nring) &&
+			    erx_file_owner_start(core, &owner));
 			npending = 0;
 			break;
 		}
