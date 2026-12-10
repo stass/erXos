@@ -178,10 +178,7 @@ item(id: :record_lanes_outer_budgets, title: "files, outer budgets do not cover 
     needs about 2 MiB for each client and a client's for each file server it holds a grant at:
     the manifest check, beside the display one, and the resized outer budgets, which the
     principals' sums in the manifests' comments then follow. The native_domain suite's waiters
-    (`.outer = MIB`) make `link_records` the same way. A pair whose domains serve files to each
-    other gets one pair of lanes for two client and server relationships, which the lanes'
-    positions cannot carry (design-file-requests.md, "A position is an entry, not a place in a
-    queue"); the manifest refuses no such pair yet. Until the file thread maps them, the lanes'
+    (`.outer = MIB`) make `link_records` the same way. Until the file thread maps them, the lanes'
     4 MiB for each pair are made and not used.
     """).
   see(target: "docs/design-domains.md#record-lanes").

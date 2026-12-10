@@ -1632,8 +1632,8 @@ each direction, each an array of twice `file_records` **positions**,
 one for each work entry and one for each wait entry
 ([Admission](#admission)), with a payload area of twice
 `file_records` slots of 64 KiB, one for each position, 2 MiB, which
-the system domain makes with the connection and charges to the
-connection's budget, as it makes a display client's pixel area
+the system domain makes with the connection and charges to its
+reader's child for the connection, as it charges a pixel area to its reader's
 ([design-domains.md](design-domains.md#connections)). A wait entry
 has a slot as a work entry has, since a read a keeper holds answers
 bytes and a write it holds carries them, while a lock and its reply

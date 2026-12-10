@@ -81,7 +81,7 @@ typedef struct erx_dom_handles {
 
 /*
  * One connection between two domains' handles, object by object from
- * ERX_DOM_OBJ_LINK_BUDGET_A: its two child budgets, two sides, two bells
+ * ERX_DOM_OBJ_LINK_BUDGET_A: its two child budgets, two sides, two bells,
  * two pixel area slots, of which one at most is used, and two record lanes
  * and their two bells, where it has them. A system connection's handles are its domain's, so its row's
  * stay empty.
@@ -245,7 +245,7 @@ typedef struct erx_dom_linked {
  * erx_dom_plan_connect's
  * arguments: plans, applies each step in order, and records the
  * connection in the view. On a refused step the children carved so far
- * are destroyed, which deletes the sides, bells and area charged to them and,
+ * are destroyed, which deletes the sides, bells, pixel area, record lanes and record bells charged to them and,
  * on erXos's kernel, clears every install of them (K25), and the step's status is returned with
  * *linked untouched: ERX_ENOMEM when a party's outer budget cannot hold
  * its child.

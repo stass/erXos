@@ -825,7 +825,13 @@ domain creates it with the connection, when the manifest grants one
 party a files service the other serves, decided for the pair from the
 two domains' grants as its pixel area is, so every introduction of the
 pair makes the same lanes; the lanes have no direction of their own,
-each party writing one and reading the other's. The system domain
+each party writing one and reading the other's. One pair of lanes
+carries one client and one server, and no pair needs two: only a
+configured domain serves a files service, and every grant between two
+configured domains is an edge of the boot order
+([design-system.md](design-system.md#the-manifest), property 10), which
+the manifest's check refuses to close into a cycle, so no two
+configured domains serve files to each other. The system domain
 charges it to its reader's child for the connection, gives the rights above and deletes it with the
 connection's other objects once both parties have let go. It differs
 from a lane in what reads it. A lane carries frames that the funnel

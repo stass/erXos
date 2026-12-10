@@ -1229,8 +1229,8 @@ typedef struct erx_dom_grant_row {
 /*
  * Every install a plan may make into a domain's table (A7), one row per
  * object and the space it goes into: nine for a creation, into SPACE;
- * three into each party of a connection, one more into each for a pixel
- * area and four more for record lanes; and five into a unit's holder,
+ * three into each party of a connection, two more into each for a pixel
+ * area, as its writer or its reader, and four more into each for record lanes; and five into a unit's holder,
  * where the row of DEV_WINDOW covers every register window and the row of
  * DEV_IRQ every line, and each of the rows of DEV_DMA, DEV_MEMORY and
  * DEV_KEPT every device's.
@@ -1463,7 +1463,8 @@ uint32_t	erx_dom_install_run(const erx_dom_step_t *steps, uint32_t nsteps);
 /*
  * A connection's plan (docs/design-system.md, "Introducing two domains"):
  * a child budget carved from each party's outer budget, the two sides, the
- * two bells and, for a connection with one, the pixel area, each charged to
+ * two bells, for a connection with one the pixel area, and for a connection
+ * with record lanes its two record lanes and their two bells, each charged to
  * the child of the party that reads it or waits on it, and each party's
  * share installed from erx_dom_grants. The
  * held objects it names are the parties' records' (OUTER_A, GROUP_A,

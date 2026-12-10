@@ -38,6 +38,7 @@
 
 #include "erx/abi_reader.h"
 #include "erx/dom.h"
+#include "erx/file_lane.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 
@@ -135,6 +136,7 @@ typedef struct fuzz_input {
 	uint32_t		a, b, a_reads, b_reads, number, next;
 	uint64_t		area;		/* a connection's pixel area and its reader */
 	uint32_t		area_reader;
+	uint32_t		records;	/* bit 0: the pair has record lanes */
 	uint64_t		label;
 	erx_fault_t		record;
 	/* A unit's give over the input's two-entry catalogue, and a principal's check. */
@@ -150,7 +152,8 @@ typedef struct fuzz_input {
  * The entries after creation over the input's records and rows: connect
  * (connect true), or disconnect, retire, stop and the record step. Each
  * result names only records and rows the view holds, a connection's plan
- * passes its check with each object on its reader's child, and its undo
+ * passes its check with each object on its reader's child, its record
+ * lanes and bells present as records says (fuzz_record_lanes), and its undo
  * is its two carves, last first. A unit's give goes to a domain being
  * created into a free record, holds every entry of the unit and none that
  * a living domain holds, passes its check, keeps each window inside the
@@ -167,7 +170,9 @@ typedef struct fuzz_input {
  * the lengths and the bytes, never the pointers, so these are set again
  * after the patches, into the input's own strings, and the lengths held to
  * them. The session template's arguments and environment are held the
- * same way, as boot_templates holds them.
+ * same way, as boot_templates holds them. Every bool of the input, which the
+ * boot view and the library write as 0 or 1, is taken at its byte's bit 0
+ * (fuzz_bool).
  */
 static void fuzz_row_strings(fuzz_input_t *in);
 
@@ -299,12 +304,32 @@ fuzz_window_covered(const erx_dom_device_entry_t *devs, const erx_dom_unit_plan_
 	return (true);
 }
 
+/* A patched bool as its writer leaves it: 0 or 1, from its byte's bit 0. */
+static void
+fuzz_bool(bool *flag)
+{
+	uint8_t raw;
+
+	memcpy(&raw, flag, 1);
+	*flag = (raw & 1) != 0;
+}
+
 static void
 fuzz_row_strings(fuzz_input_t *in)
 {
 	erx_dom_configured_t *row = &in->configured;
 	erx_dom_template_t *template = &in->template;
 
+	fuzz_bool(&row->kept);
+	for (uint32_t index = 0; index < 3; index++) {
+		fuzz_bool(&in->doms[index].kept);
+		fuzz_bool(&in->conns[index].closing);
+	}
+	for (uint32_t index = 0; index < 2; index++) {
+		fuzz_bool(&in->devs[index].confined);
+		fuzz_bool(&in->devs[index].power_line);
+		fuzz_bool(&in->devs[index].asked);
+	}
 	if (row->name_len > sizeof(in->names))
 		row->name_len = sizeof(in->names);
 	if (row->args_len > sizeof(in->strings))
@@ -320,6 +345,42 @@ fuzz_row_strings(fuzz_input_t *in)
 		template->env_len = (uint32_t)(sizeof(in->strings) - template->args_len);
 	template->args = in->strings;
 	template->env = in->strings + template->args_len;
+}
+
+/*
+ * Whether a connection's plan makes record lanes and bells as records
+ * says (docs/design-domains.md, "Record lanes"): none without, and with
+ * them each lane of ERX_FILE_LANE_BYTES on its reader's child, the
+ * other party's, and each bell on its binder's, its own party's.
+ */
+static bool
+fuzz_record_lanes(const erx_dom_link_plan_t *link, bool records)
+{
+	const erx_dom_step_t *step;
+	uint32_t made = 0;
+	erx_dom_obj_t payer;
+
+	for (uint32_t index = 0; index < link->nsteps; index++) {
+		step = &link->steps[index];
+		if (step->obj < ERX_DOM_OBJ_RLANE_A || step->obj > ERX_DOM_OBJ_RBELL_B ||
+		    (step->kind != ERX_DOM_STEP_MEM && step->kind != ERX_DOM_STEP_BELL))
+			continue;
+		made++;
+		switch (step->obj) {
+		case ERX_DOM_OBJ_RLANE_A:
+		case ERX_DOM_OBJ_RBELL_B:
+			payer = ERX_DOM_OBJ_LINK_BUDGET_B;
+			break;
+		default:
+			payer = ERX_DOM_OBJ_LINK_BUDGET_A;
+			break;
+		}
+		if (step->budget != payer || (step->kind == ERX_DOM_STEP_MEM) !=
+		    (step->obj == ERX_DOM_OBJ_RLANE_A || step->obj == ERX_DOM_OBJ_RLANE_B) ||
+		    (step->kind == ERX_DOM_STEP_MEM && step->size != ERX_FILE_LANE_BYTES))
+			return (false);
+	}
+	return (link->records == records && made == (records ? 4u : 0u));
 }
 
 /* The rows of the three that name id. */
@@ -359,28 +420,21 @@ fuzz_life(const fuzz_input_t *in, bool connect)
 	erx_dom_teardown_t teardown;
 	erx_dom_action_t action;
 	erx_dom_obj_t undo[ERX_DOM_LINK_STEPS];
-	uint8_t raw;
+	bool records = (in->records & 1) != 0;
 
-	/* The library writes its own records, so a flag is always a bool. */
+	/* Its flags are bools already (fuzz_row_strings). */
 	memcpy(doms, in->doms, sizeof(doms));
 	memcpy(conns, in->conns, sizeof(conns));
 	memcpy(remains, in->remains, sizeof(remains));
-	for (uint32_t index = 0; index < 3; index++) {
-		memcpy(&raw, &conns[index].closing, 1);
-		conns[index].closing = (raw & 1) != 0;
-	}
 	memcpy(devs, in->devs, sizeof(devs));
-	for (uint32_t index = 0; index < 2; index++) {
-		memcpy(&raw, &devs[index].confined, 1);
-		devs[index].confined = (raw & 1) != 0;
-	}
 
 	if (connect) {
 		if (erx_dom_plan_connect(&view, in->a, in->b, in->a_reads,
-		    in->b_reads, in->area, in->area_reader, false, &link) != ERX_OK)
+		    in->b_reads, in->area, in->area_reader, records, &link) != ERX_OK)
 			return;
 		if (erx_dom_link_check(&link) != ERX_OK || link.a == link.b ||
 		    link.a_slot >= 3 || link.b_slot >= 3 || link.row >= 3 ||
+		    !fuzz_record_lanes(&link, records) ||
 		    doms[link.a_slot].id != in->a ||
 		    doms[link.b_slot].id != in->b ||
 		    conns[link.row].number != 0 || link.number != in->next ||
@@ -416,7 +470,7 @@ fuzz_life(const fuzz_input_t *in, bool connect)
 		    link.number + 1))
 			abort();
 		if (erx_dom_plan_connect(&view, in->a, in->b, in->a_reads,
-		    in->b_reads, in->area, in->area_reader, false, &again) == ERX_OK &&
+		    in->b_reads, in->area, in->area_reader, records, &again) == ERX_OK &&
 		    (again.row == link.row || again.number != view.next_connection))
 			abort();
 		return;
@@ -681,7 +735,7 @@ LLVMFuzzerTestOneInput(const uint8_t *bytes, size_t length)
 		    .budget_b = { 55 }, .closing = true } },
 		.remains = { { .id = 9, .principal = 1, .outer = { 92 }, .bytes = 4096 } },
 		.a = 5, .b = 7, .a_reads = 65536, .b_reads = 16384, .number = 2,
-		.area = 8192, .area_reader = 7,
+		.area = 8192, .area_reader = 7, .records = 1,
 		.next = 3, .label = 5, .record = { .kind = ERX_FAULT_EXIT },
 		.devs = { { .nranges = 1, .nlines = 1,
 		    .ranges = { { 0x0a003000, 0x1000 } }, .memory = FUZZ_MIB },

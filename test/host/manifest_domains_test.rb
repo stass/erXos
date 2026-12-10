@@ -804,6 +804,25 @@ class ManifestDomainsTest < Minitest::Test
             message: /c's grantee .*#{floor}/)
   end
 
+  # One pair of record lanes carries one client and one server (docs/design-domains.md,
+  # "Record lanes"). Two configured domains that serve files to each other never meet:
+  # each grant between them is an edge of property 10's boot order, which refuses a
+  # cycle, whether each serves the files or the media interface; one direction alone is
+  # admitted.
+  def test_two_domains_that_serve_files_to_each_other_are_refused
+    floor = @codec.constant('files_max_frame_min')
+    files_facet = ->(name, grantee, served) { facet(name, grantee, served).sub('max_request 1', "max_request #{floor}") }
+    one_way = @source + service('f', '@domain.beta').sub('interface 1', 'interface files') +
+              files_facet.call('f', '@domain.alpha', '@service.f')
+    admit(one_way)
+    # The media interface declares its own max_request, which its facet leaves out.
+    { 'files' => files_facet.call('g', '@domain.beta', '@service.g'),
+      'media' => display_facet('g', '@domain.beta', '@service.g') }.each do |interface, granted|
+      both = one_way + service('g', '@domain.alpha').sub('interface 1', "interface #{interface}") + granted
+      refused(Erx::Manifest::Invalid, 'domain', both, message: /facets, windows or pci devices lead back to it/)
+    end
+  end
+
   # A files facet's rights, the files interface's member parameter (abi/services/files.txt):
   # ro, rw or rx, each packed as its member's value; any other word, rwx among them, a
   # quoted name or a number is refused.
