@@ -5,12 +5,14 @@ item(id: :programs_file_requests_on_raspberry_pi_4, title: "programs, file reque
     programs, file requests ([design-file-requests.md](design-file-requests.md#order-of-work)): on the
     Raspberry Pi 4 a program's small file calls on `/tmp` take 82 to 218 times Linux's on the same board and its
     64 KiB calls 10 to 19 times, and under HVF a call on `/data` costs 2.5 to 16 times the same call on `/tmp`
-    ([the measurements](design-file-requests.md#the-measurements), with their hosts and builds). Not built, in
-    the design's order of work: package 0, the measurements (the lean Erlang path, F2FS's step with every block
-    in memory, the `/data` rows on the board and Linux on F2FS on the same card); package 1, the request by
-    names and musl's `__map_file` mapping privately; package 2, F2FS's data share; package 3, the record and
-    one owner process for each tree, in Erlang; package 4, the session's file core in C with the file gate on
-    Fiasco; and package 5, the serving cores and their record lanes. Not written: the sections of
+    ([the measurements](design-file-requests.md#the-measurements), with their hosts and builds). Built: package
+    1's request by names, package 2, F2FS's data share, and package 3's first change, one Erlang owner for
+    each tree with records as terms. Not built, in the design's order of work: the rest of package 0, the
+    measurements (the lean Erlang path, F2FS's step with every block in memory, the `/data` rows on the board
+    and Linux on F2FS on the same card); musl's `__map_file` mapping privately (package 1); package 3's
+    binary layouts and F2FS step; package 3b, record locks; package 4, the session's file core in C with the
+    file gate on Fiasco, which 0.2 takes (item `file_requests_package_4_session_core` of `files.dl`); and
+    package 5, the serving cores and their record lanes. Not written: the sections of
     [design-files.md](design-files.md) (the file protocol inside the machine, fid owners, serving, both
     clients), [design-programs.md](design-programs.md) (the handler's file steps, descriptors and files) and
     [design-tmp.md](design-tmp.md) (the grant that holds the tree) that the design's table of changes names,

@@ -2186,8 +2186,10 @@ MSIs.
   packages of [design-file-requests.md](design-file-requests.md#order-of-work),
   the request by names and F2FS keeping the data it read, and one
   Erlang owner for each tree, without record locks, if it is complete,
+  and the session's file core in C with its file gate (package 4),
   while record locks (package 3b, built once Fiasco has signal handlers
-  and `exec`), the C file cores and their record lanes follow 0.2,
+  and `exec`) and the serving cores and their record lanes (package 5)
+  follow 0.2,
   and a lock call in 0.2 answers `EINVAL` from `fcntl` and `lockf`;
   and Wi-Fi, 1b-I's
   part (f), W0 to W5 of [design-wifi.md](design-wifi.md), the station

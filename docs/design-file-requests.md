@@ -2818,8 +2818,8 @@ nothing of packages 4 and 5. Package 4 rests on nothing of erXos's
 kernel: it changes the backend's gate row, the root's making of a gate
 and the stubs of the calls, with no patch to Fiasco. Package 5 adds a
 lane kind to the domain library. Release 0.2 takes packages 1 and 2,
-and package 3 without locks if it is complete; packages 3b, 4 and 5
-follow 0.2 ([Decisions taken](#decisions-taken)).
+package 3 without locks if it is complete, and package 4; packages 3b
+and 5 follow 0.2 ([Decisions taken](#decisions-taken)).
 
 Later, each after its measurement and with a design of its own: the
 release slice as a tree of the core, a file thread for each CPU of the
@@ -2984,9 +2984,11 @@ device's write is most of a write.
    gate on a release. Durable writes, tails and contended calls are
    measured and reported apart.
 7. **Release 0.2 waits for packages 1 and 2**, the request by names and
-   F2FS's data cache, **and package 3**, one Erlang owner for each tree,
-   without record locks, if it is complete. Record locks, package 3b,
-   the C cores and record lanes follow 0.2.
+   F2FS's data cache, **package 3**, one Erlang owner for each tree,
+   without record locks, if it is complete, **and package 4**, the
+   session's file core in C with its file gate, because a file call's
+   speed is 0.2's first priority. Record locks, package 3b, and the
+   serving cores and record lanes of package 5 follow 0.2.
 8. **Inside the machine 9P2000.L, a process for each grant and a fid's
    owner are replaced** by the record, the owner's rows and opens;
    9P2000.L stays at the edges. Each grant keeps its own authority by

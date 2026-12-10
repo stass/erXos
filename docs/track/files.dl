@@ -98,3 +98,32 @@ item(id: :tmp_tree_cell_pages_kept, title: "/tmp's tree in C: cell pages kept un
   see(target: "docs/design-file-requests.md#the-file-core").
   see(target: "docs/design-tmp.md#data-model").
 }
+
+item(id: :file_requests_package_4_session_core, title: "files, file requests package 4: the session's file core in C, for 0.2", severity: :high) {
+  body(text: """
+    files, package 4 of [design-file-requests.md](design-file-requests.md#order-of-work), the
+    session's file core in C with its file gate, which release 0.2 takes (decision 7): the record's
+    C layouts generated from `abi/protocols/file.txt` with their decoder fuzz target, the message
+    gates on Fiasco, the one C resolver, the core with its file thread, slots and reply cells, the
+    descriptions in the core, `/tmp`'s tree in the core, and `prim_file` on the core. Not built:
+    `erx_ipc_call` and `erx_ipc_reply_wait` answer `ERX_ENOTSUP` on Fiasco, `/tmp` is served by
+    `erx_ramfs`, paths resolve in `erx_path` and descriptions are `erx_file_description`
+    processes. The record's binary form is not yet stated well enough to generate: a program's
+    record by a path, with its request slot and number, has no declaration in `file.txt`, which
+    declares only places; where a place's names and a record's other text lie (16 names of 255
+    bytes do not fit in a call's words) is not stated; the design's reply of "a status and one
+    value" disagrees with `file.txt`'s replies of several fields (`write`, `getlock`, `open`, a
+    stopped walk); `wait`, `held`, a stopped walk and what it met have no numbers; and whether the
+    Erlang binary decoder of rung 3's next change lands with the C decoder, as the "Record
+    decoders" test's C-against-Erlang case needs, is not said.
+    """).
+  asks(question: "Settle the record's binary form in the design before its C layouts are generated: "
+                 "the program's record by a path with its slot and number, where text lies, the "
+                 "reply's fields, the numbers of wait, held and a stopped walk, and whether the "
+                 "Erlang binary decoder lands with the C one.").
+  see(target: "docs/design-file-requests.md#the-file-record").
+  see(target: "docs/design-file-requests.md#security").
+  see(target: "docs/design-file-requests.md#tests").
+  see(target: "docs/design-fiasco.md#message-gates").
+  tag(name: :planned_feature).
+}
