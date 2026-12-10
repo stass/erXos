@@ -1725,7 +1725,7 @@ static ErlNifFunc nif_funcs[] = {
 	{ "code_drop_nif", 2, code_drop_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "crash_nif", 1, crash_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "info_nif", 3, info_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
-	{ "connect_nif", 6, connect_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
+	{ "connect_nif", 7, connect_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "disconnect_nif", 1, disconnect_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "configured_nif", 0, configured_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "templates_nif", 0, templates_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
