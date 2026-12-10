@@ -122,20 +122,32 @@ typedef enum erx_fiasco_window {
 } erx_fiasco_window_t;
 
 /*
- * The slot of a handle table's entry index in window, in every task's object space alike:
- * the capability the root places in the IRQ window for an IRQ entry is what the holder
- * triggers and acks, and the one in the gate window for a gate entry what it calls. The
- * root has no gate window: its other slots lie past its IRQ window, so no gate is placed
- * in the root (erx_fiasco_gate_place).
+ * The kinds of task whose windows differ: the root, whose own slots lie past its IRQ
+ * window, and every other task. A task's stubs take it for the root's kind until its start
+ * says it is a task
+ * (erx_fiasco_windows_task), so a task whose start was missed keeps the root's windows and
+ * fails closed; the service takes a task's kind from its index (erx_fiasco_task_kind). How
+ * many entries each kind's windows hold is one table (thread.c, window_entries), which both
+ * the stubs and the service read through erx_fiasco_window_slot_cap.
  */
-uint64_t	erx_fiasco_window_slot_cap(erx_fiasco_window_t window, uint32_t index);
+typedef enum erx_fiasco_task_kind {
+	ERX_FIASCO_TASK_KIND_ROOT,
+	ERX_FIASCO_TASK_KIND_TASK,
+	ERX_FIASCO_TASK_KINDS
+} erx_fiasco_task_kind_t;
 
 /*
- * The calling task's slot of handle's entry in window: a task's windows hold
- * ERX_FIASCO_WINDOW_ENTRIES each, and the root's IRQ window its ERX_FIASCO_ROOT_HANDLES,
- * beside no gate window. A number of 0, or past the window, is L4_INVALID_CAP, so a
- * handle reaches no slot of the other window, and in the root none of its own past its
- * window.
+ * The slot of a handle table's entry index in window, in a task of kind: the window's base
+ * plus index while index is within kind's window, and L4_INVALID_CAP past it, so no caller
+ * reaches a slot of another window or one of the root's own. The capability the root
+ * places in the IRQ window for an IRQ entry is what the holder triggers and acks, and the
+ * one in the gate window for a gate entry what it calls.
+ */
+uint64_t	erx_fiasco_window_slot_cap(erx_fiasco_task_kind_t kind, erx_fiasco_window_t window, uint32_t index);
+
+/*
+ * The calling task's slot of handle's entry in window, by the caller's kind; a number of 0
+ * is L4_INVALID_CAP too.
  */
 uint64_t	erx_fiasco_window_slot(erx_fiasco_window_t window, uint64_t handle);
 /* Says that the caller is a task, not the root, before its first thread starts another. */

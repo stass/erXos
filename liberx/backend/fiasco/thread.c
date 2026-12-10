@@ -151,9 +151,29 @@ static const uint32_t window_bases[ERX_FIASCO_WINDOWS] = {
 };
 _Static_assert(ERX_FIASCO_WINDOWS == 2, "each window has its base above");
 
+/*
+ * The entries of each window, by the kind of task (root_layout.h), the one statement of
+ * how far each reaches: the root's IRQ window holds its handle table's entries and its
+ * own slots follow, so it has no gate window; every other task's windows hold
+ * ERX_FIASCO_WINDOW_ENTRIES each.
+ */
+static const uint32_t window_entries[ERX_FIASCO_TASK_KINDS][ERX_FIASCO_WINDOWS] = {
+	[ERX_FIASCO_TASK_KIND_ROOT] = {
+		[ERX_FIASCO_WINDOW_IRQ] = ERX_FIASCO_ROOT_HANDLES,
+		[ERX_FIASCO_WINDOW_GATE] = 0,
+	},
+	[ERX_FIASCO_TASK_KIND_TASK] = {
+		[ERX_FIASCO_WINDOW_IRQ] = ERX_FIASCO_WINDOW_ENTRIES,
+		[ERX_FIASCO_WINDOW_GATE] = ERX_FIASCO_WINDOW_ENTRIES,
+	},
+};
+_Static_assert(ERX_FIASCO_TASK_KINDS == 2, "each kind has its windows' entries above");
+
 uint64_t
-erx_fiasco_window_slot_cap(erx_fiasco_window_t window, uint32_t index)
+erx_fiasco_window_slot_cap(erx_fiasco_task_kind_t kind, erx_fiasco_window_t window, uint32_t index)
 {
+	if (index >= window_entries[kind][window])
+		return (L4_INVALID_CAP);
 	return ((window_bases[window] + (uint64_t)index) << L4_CAP_SHIFT);
 }
 

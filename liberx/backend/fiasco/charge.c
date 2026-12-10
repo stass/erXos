@@ -62,6 +62,9 @@ static int	charged(l4_msgtag_t, l4_ret_t, const char *);
 static _Noreturn void charge_defect(const char *, l4_ret_t);
 static void	line_add(char *, size_t *, size_t, const char *);
 static int	place(uint32_t, uint64_t, unsigned, uint64_t);
+static int	window_place(uint32_t, erx_fiasco_window_t, uint32_t, uint64_t);
+static void	unplace(uint32_t, erx_fiasco_window_t, uint32_t);
+static uint64_t	window_slot(uint32_t, erx_fiasco_window_t, uint32_t);
 
 #define MAP_REFUSED	(-(L4_EIPC_LO + L4_IPC_SEMAPFAILED))
 #define CREATE_REFUSED	(-L4_ENOMEM)
@@ -128,16 +131,52 @@ erx_fiasco_charge_place_lock(uint32_t task, uint32_t lock)
 }
 
 int
-erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry)
+erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t number)
 {
-	return (place(task, erx_fiasco_irq_object_cap(irq), L4_CAP_FPAGE_RO,
-	    erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, entry)));
+	return (window_place(task, ERX_FIASCO_WINDOW_IRQ, number, erx_fiasco_irq_object_cap(irq)));
 }
 
 int
-erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t entry)
+erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t number)
 {
-	return (place(task, cap, L4_CAP_FPAGE_RO, erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, entry)));
+	return (window_place(task, ERX_FIASCO_WINDOW_GATE, number, cap));
+}
+
+void
+erx_fiasco_charge_unplace_irq(uint32_t task, uint32_t number)
+{
+	unplace(task, ERX_FIASCO_WINDOW_IRQ, number);
+}
+
+void
+erx_fiasco_charge_unplace_gate(uint32_t task, uint32_t number)
+{
+	unplace(task, ERX_FIASCO_WINDOW_GATE, number);
+}
+
+/*
+ * The one placement in a window: cap, read-only, at the slot of task's entry numbered
+ * number, or ERX_ENOTSUP when the entry is past the task's window.
+ */
+static int
+window_place(uint32_t task, erx_fiasco_window_t window, uint32_t number, uint64_t cap)
+{
+	const uint64_t slot = window_slot(task, window, number);
+
+	if (slot == L4_INVALID_CAP)
+		return (ERX_ENOTSUP);
+	return (place(task, cap, L4_CAP_FPAGE_RO, slot));
+}
+
+/* The one unplacement, of what window_place put in a window. */
+static void
+unplace(uint32_t task, erx_fiasco_window_t window, uint32_t number)
+{
+	const uint64_t slot = window_slot(task, window, number);
+
+	if (slot != L4_INVALID_CAP)
+		(void)l4_task_unmap((l4_cap_idx_t)erx_fiasco_task_cap(task),
+		    l4_obj_fpage((l4_cap_idx_t)slot, 0, L4_CAP_FPAGE_RWSD), L4_FP_ALL_SPACES);
 }
 
 int
@@ -200,6 +239,19 @@ place(uint32_t task, uint64_t cap, unsigned rights, uint64_t slot)
 	return (charged(l4_task_map((l4_cap_idx_t)erx_fiasco_task_cap(task), L4_BASE_TASK_CAP,
 	    l4_obj_fpage((l4_cap_idx_t)cap, 0, rights), l4_map_obj_control((l4_cap_idx_t)slot, L4_MAP_ITEM_MAP)),
 	    MAP_REFUSED, "placement"));
+}
+
+/*
+ * The slot in window of task's entry numbered number (a handle's number), by the task's
+ * kind: the service's one way to a holder's window slot, so it names no slot past the
+ * task's window (root_layout.h). A number of 0 names no entry, and so no slot.
+ */
+static uint64_t
+window_slot(uint32_t task, erx_fiasco_window_t window, uint32_t number)
+{
+	if (number == 0)
+		return (L4_INVALID_CAP);
+	return (erx_fiasco_window_slot_cap(erx_fiasco_task_kind(task), window, number - 1));
 }
 
 /* Fiasco's answer to a charged step named step: refusal is the quota's own. */

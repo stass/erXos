@@ -20,6 +20,7 @@
 #include "liberx/backend/fiasco/band.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
+#include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service_wire.h"
 
 /*
@@ -36,6 +37,8 @@
 
 /* In the root, the capability that names a task's space. */
 uint64_t	erx_fiasco_task_cap(uint32_t task);
+/* The kind of task's object space, whose windows root_layout.h gives: the root's for the root. */
+erx_fiasco_task_kind_t	erx_fiasco_task_kind(uint32_t task);
 /* The words of erx_fiasco_task_thread_map's map, a bit for each thread index. */
 #define ERX_FIASCO_TASK_THREAD_MAP_WORDS	((ERX_FIASCO_TASK_THREADS + 63) / 64)
 /* A stopped task's status when a fault ended it. */

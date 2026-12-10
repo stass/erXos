@@ -14,12 +14,14 @@
 
 /*
  * The root's steps that take kernel memory (docs/design-fiasco.md, "The
- * construction"): every Fiasco call that charges a task's quota, and nothing
- * else, which the fiasco-charge chokepoint keeps to charge.c. Each answers
- * ERX_OK once Fiasco has accepted the step, or ERX_ENOMEM when it refused it
- * and nothing was made, mapped or added. The caller writes its own record only
- * after ERX_OK, and on ERX_ENOMEM undoes what its call made before, by
- * unmapping and deleting alone, which take no kernel memory.
+ * construction"): every Fiasco call that charges a task's quota, which the
+ * fiasco-charge chokepoint keeps to charge.c, and the undoing of a placement in
+ * a holder's window, which charges nothing, so that one module alone reaches a
+ * window's slots. Each step answers ERX_OK once Fiasco has accepted it, or
+ * ERX_ENOMEM when it refused it and nothing was made, mapped or added; a window
+ * placement answers ERX_ENOTSUP for an entry past the holder's window. The
+ * caller writes its own record only after ERX_OK, and otherwise undoes what its
+ * call made before, by unmapping and deleting alone, which take no kernel memory.
  */
 
 /* Maps the root's window page at window into task at addr, with Fiasco's page rights. */
@@ -42,10 +44,20 @@ int	erx_fiasco_charge_place_pager(uint32_t task) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_charge_place_semaphore(uint32_t task, uint32_t index) ERX_WARN_UNUSED_RESULT;
 /* The semaphore of task's lock, an erx_fiasco_task_lock_t, in that lock's slot of the task. */
 int	erx_fiasco_charge_place_lock(uint32_t task, uint32_t lock) ERX_WARN_UNUSED_RESULT;
-/* The root's IRQ object irq, read-only, in the IRQ slot of task's handle entry entry. */
-int	erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry) ERX_WARN_UNUSED_RESULT;
-/* The root's IPC gate at cap, read-only, which a holder can call, in the gate slot of task's handle entry entry. */
-int	erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t entry) ERX_WARN_UNUSED_RESULT;
+/*
+ * The root's IRQ object irq, read-only, in the IRQ slot of task's entry numbered number
+ * (a handle's number); ERX_ENOTSUP when the entry is past the task's IRQ window.
+ */
+int	erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t number) ERX_WARN_UNUSED_RESULT;
+/*
+ * The root's IPC gate at cap, read-only, which a holder can call, in the gate slot of
+ * task's entry numbered number; ERX_ENOTSUP when the entry is past the task's gate
+ * window, as every entry of the root's is.
+ */
+int	erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t number) ERX_WARN_UNUSED_RESULT;
+/* Empties the IRQ or gate slot of task's entry numbered number, when the task's window has one. */
+void	erx_fiasco_charge_unplace_irq(uint32_t task, uint32_t number);
+void	erx_fiasco_charge_unplace_gate(uint32_t task, uint32_t number);
 /* Makes a task at cap, with its first kernel-user area. */
 int	erx_fiasco_charge_task(uint64_t cap, l4_fpage_t area) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_charge_thread(uint64_t cap) ERX_WARN_UNUSED_RESULT;

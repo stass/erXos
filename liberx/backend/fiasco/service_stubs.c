@@ -659,20 +659,13 @@ erx_irq_bind(uint64_t irq, uint64_t target, uint64_t label)
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_IRQ_BIND, &request, sizeof(request), &reply));
 }
 
-/*
- * The entries of each of the calling task's windows: the root's, the narrower, until a
- * task's start says it is a task (root_layout.h), so a missed start fails closed.
- */
-static uint32_t window_entries[ERX_FIASCO_WINDOWS] = {
-	[ERX_FIASCO_WINDOW_IRQ] = ERX_FIASCO_ROOT_HANDLES,
-	[ERX_FIASCO_WINDOW_GATE] = 0,
-};
+/* The calling task's kind: the root's until a task's start says it is a task (root_layout.h). */
+static erx_fiasco_task_kind_t self_kind = ERX_FIASCO_TASK_KIND_ROOT;
 
 void
 erx_fiasco_windows_task(void)
 {
-	window_entries[ERX_FIASCO_WINDOW_IRQ] = ERX_FIASCO_WINDOW_ENTRIES;
-	window_entries[ERX_FIASCO_WINDOW_GATE] = ERX_FIASCO_WINDOW_ENTRIES;
+	self_kind = ERX_FIASCO_TASK_KIND_TASK;
 }
 
 uint64_t
@@ -680,9 +673,9 @@ erx_fiasco_window_slot(erx_fiasco_window_t window, uint64_t handle)
 {
 	const uint32_t number = ERX_BACKEND_HANDLE_NUMBER(handle);
 
-	if (number == 0 || number > window_entries[window])
+	if (number == 0)
 		return (L4_INVALID_CAP);
-	return (erx_fiasco_window_slot_cap(window, number - 1));
+	return (erx_fiasco_window_slot_cap(self_kind, window, number - 1));
 }
 
 /*

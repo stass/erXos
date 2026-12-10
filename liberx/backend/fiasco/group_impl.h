@@ -49,11 +49,10 @@ void	erx_fiasco_group_free(uint32_t record);
  * which every create, duplicate and pass of an IRQ entry ends in: the record's object goes
  * to the IRQ slot of the new entry, handle, in task's object space, with Fiasco's read right
  * alone, when the entry's rights hold ERX_HR_TRIGGER or ERX_HR_ACK, and nothing goes there
- * otherwise. ERX_ENOMEM when Fiasco does not map it.
+ * otherwise. ERX_ENOMEM when Fiasco does not map it, and ERX_ENOTSUP when the entry lies
+ * past the task's IRQ window.
  */
 int	erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t rights) ERX_WARN_UNUSED_RESULT;
-/* Empties the IRQ slot of task's entry numbered entry (a handle's number), at its close. */
-void	erx_fiasco_irq_unplace(uint32_t task, uint32_t entry);
 /* What an IRQ record's end gives back: its bind goes, then its kernel object. */
 void	erx_fiasco_irq_free(uint32_t record);
 /*

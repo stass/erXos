@@ -407,6 +407,12 @@ erx_fiasco_task_cap(uint32_t task)
 	return (task != ERX_FIASCO_TASK_ROOT ? task_slot_cap(task, TASK_SLOT_TASK) : L4_BASE_TASK_CAP);
 }
 
+erx_fiasco_task_kind_t
+erx_fiasco_task_kind(uint32_t task)
+{
+	return (task != ERX_FIASCO_TASK_ROOT ? ERX_FIASCO_TASK_KIND_TASK : ERX_FIASCO_TASK_KIND_ROOT);
+}
+
 static uint64_t
 task_ended_cap(uint32_t task)
 {

@@ -820,7 +820,8 @@ mode_ringer(uint64_t doorbell)
 static l4_cap_idx_t
 entry_slot(uint64_t handle)
 {
-	return ((l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, (uint32_t)(ERX_BACKEND_HANDLE_NUMBER(handle) - 1)));
+	return ((l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_TASK_KIND_TASK, ERX_FIASCO_WINDOW_GATE,
+	    (uint32_t)(ERX_BACKEND_HANDLE_NUMBER(handle) - 1)));
 }
 
 /* Whether slot is empty: a send to it, which waits for nothing, finds no object. */
@@ -907,7 +908,8 @@ static int64_t
 gate_serve(void)
 {
 	const uint64_t deadline = erx_fiasco_clock_ns() + CREATOR_WAIT_NS;
-	const l4_cap_idx_t window = (l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, GATE_WINDOW_ENTRY);
+	const l4_cap_idx_t window = (l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_TASK_KIND_TASK, ERX_FIASCO_WINDOW_IRQ,
+	    GATE_WINDOW_ENTRY);
 	uint64_t label, first = 0, second = 0, item_status = UINT64_MAX;
 	unsigned sends = 0, deliveries = 0, calls = 0;
 	erx_msgtag_t got, answer;
@@ -1009,9 +1011,9 @@ windows_widened(void)
 {
 	const uint64_t last = ERX_FIASCO_WINDOW_ENTRIES;
 
-	return (erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last) == erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, last - 1) &&
+	return (erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last) == (ERX_FIASCO_IRQ_SLOT_BASE + last - 1) << L4_CAP_SHIFT &&
 	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last + 1) == L4_INVALID_CAP &&
-	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, last) == erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, last - 1) &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, last) == (ERX_FIASCO_GATE_SLOT_BASE + last - 1) << L4_CAP_SHIFT &&
 	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, last + 1) == L4_INVALID_CAP &&
 	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, 0) == L4_INVALID_CAP);
 }

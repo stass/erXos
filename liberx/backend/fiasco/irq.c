@@ -576,7 +576,6 @@ erx_fiasco_irq_unbind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_a
 int
 erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t rights)
 {
-	const uint32_t index = ERX_BACKEND_HANDLE_NUMBER(handle) - 1;
 	const irq_object_t *const object = irq_of(record);
 
 	if ((rights & (ERX_HR_TRIGGER | ERX_HR_ACK)) == 0)
@@ -584,16 +583,7 @@ erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t r
 	/* Every live IRQ record has its object, so a record with none is the root's defect. */
 	if (object == NULL)
 		erx_fiasco_end_refused("erx: service: an IRQ record with no object\n");
-	return (erx_fiasco_charge_place_irq(task, (uint32_t)(object - irq_objects), index));
-}
-
-void
-erx_fiasco_irq_unplace(uint32_t task, uint32_t entry)
-{
-	const uint32_t index = entry - 1;
-
-	(void)l4_task_unmap(erx_fiasco_task_cap(task),
-	    l4_obj_fpage(erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, index), 0, L4_CAP_FPAGE_RWSD), L4_FP_ALL_SPACES);
+	return (erx_fiasco_charge_place_irq(task, (uint32_t)(object - irq_objects), ERX_BACKEND_HANDLE_NUMBER(handle)));
 }
 
 void
@@ -691,7 +681,8 @@ irq_probe_place(l4_cap_idx_t from, l4_cap_idx_t to)
 const char *
 erx_fiasco_test_object_space_probe(uint64_t irq)
 {
-	const l4_cap_idx_t placed = (l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, ERX_BACKEND_HANDLE_NUMBER(irq) - 1);
+	const l4_cap_idx_t placed = (l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_TASK_KIND_ROOT, ERX_FIASCO_WINDOW_IRQ,
+	    ERX_BACKEND_HANDLE_NUMBER(irq) - 1);
 	const l4_cap_idx_t last = (l4_cap_idx_t)(ERX_FIASCO_OBJ_SPACE_SLOTS - 1) << L4_CAP_SHIFT;
 	const l4_cap_idx_t before = last - L4_CAP_OFFSET, past = last + L4_CAP_OFFSET;
 	const l4_cap_idx_t alias = before + ((l4_cap_idx_t)1 << (39 + L4_CAP_SHIFT));

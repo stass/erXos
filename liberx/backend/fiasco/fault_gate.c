@@ -16,7 +16,6 @@
 
 #include <l4/sys/irq.h>
 #include <l4/sys/rcv_endpoint.h>
-#include <l4/sys/task.h>
 
 #include "erx/abi.h"
 #include "liberx/backend/core/gate.h"
@@ -339,19 +338,12 @@ gate_make(uint32_t index)
 	return (ERX_OK);
 }
 
-/* Whether task has a gate window: every task but the root (root_layout.h). */
-static bool
-gate_window(uint32_t task)
-{
-	return (task != ERX_FIASCO_TASK_ROOT);
-}
-
 /*
  * The one placement of a gate's capability in a holder: its IPC gate, at the gate slot of
  * the holder's entry when the entry's rights hold CALL. Only a pass makes the IPC gate
- * (gate_make), so the creator's own entries of a gate never passed hold nothing. The root
- * has no gate window, since its own slots lie past its IRQ window (root_layout.h), so an
- * entry of the root's that would hold the IPC gate is ERX_ENOTSUP.
+ * (gate_make), so the creator's own entries of a gate never passed hold nothing. An entry
+ * past the holder's gate window, as every entry of the root's is (root_layout.h), is
+ * ERX_ENOTSUP.
  */
 int
 erx_fiasco_gate_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t rights)
@@ -360,19 +352,8 @@ erx_fiasco_gate_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t r
 
 	if ((rights & ERX_HR_CALL) == 0 || !message->made)
 		return (ERX_OK);
-	if (!gate_window(task))
-		return (ERX_ENOTSUP);
 	return (erx_fiasco_charge_place_gate(task, erx_fiasco_task_pool_pair_cap(message->ipc),
-	    ERX_BACKEND_HANDLE_NUMBER(handle) - 1));
-}
-
-/* Nothing in the root, whose slot at a gate slot's index is its pool's, never a gate's. */
-void
-erx_fiasco_gate_unplace(uint32_t task, uint32_t entry)
-{
-	if (gate_window(task))
-		(void)l4_task_unmap(erx_fiasco_task_cap(task),
-		    l4_obj_fpage(erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, entry - 1), 0, L4_CAP_FPAGE_RWSD), L4_FP_ALL_SPACES);
+	    ERX_BACKEND_HANDLE_NUMBER(handle)));
 }
 
 int

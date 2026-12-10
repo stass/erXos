@@ -32,6 +32,7 @@
 
 #include "erx/abi.h"
 #include "liberx/backend/fiasco/budget_impl.h"
+#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/fault_gate_impl.h"
 #include "liberx/backend/fiasco/generated/wire_impl.h"
@@ -666,9 +667,9 @@ object_entry_unplace(uint32_t task, uint32_t entry, uint32_t record)
 	const erx_ktype_t type = record != UINT32_MAX ? erx_backend_object_at(&object_records, record)->type : 0;
 
 	if (type == ERX_K_IRQ)
-		erx_fiasco_irq_unplace(task, entry);
+		erx_fiasco_charge_unplace_irq(task, entry);
 	if (type == ERX_K_GATE)
-		erx_fiasco_gate_unplace(task, entry);
+		erx_fiasco_charge_unplace_gate(task, entry);
 }
 
 static erx_backend_handles_t *

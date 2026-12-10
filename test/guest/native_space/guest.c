@@ -475,7 +475,7 @@ case_windows_root(void)
 	const uint64_t last = ERX_FIASCO_ROOT_HANDLES;
 
 	say_case("windows_root",
-	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last) == erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, last - 1) &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last) == (ERX_FIASCO_IRQ_SLOT_BASE + last - 1) << L4_CAP_SHIFT &&
 	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last + 1) == L4_INVALID_CAP &&
 	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, 0) == L4_INVALID_CAP &&
 	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, 1) == L4_INVALID_CAP);
@@ -496,11 +496,12 @@ root_slot_full(uint64_t cap)
 
 static uint64_t fill_gates[FILL_GATES_MAX];
 
-/* The root's slot at the gate slot of gate's entry, where the root's pool lies. */
+/* The root's slot at a started task's gate slot of gate's entry, where the root's pool lies. */
 static uint64_t
 gate_slot_of(uint64_t gate)
 {
-	return (erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, ERX_BACKEND_HANDLE_NUMBER(gate) - 1));
+	return (erx_fiasco_window_slot_cap(ERX_FIASCO_TASK_KIND_TASK, ERX_FIASCO_WINDOW_GATE,
+	    ERX_BACKEND_HANDLE_NUMBER(gate) - 1));
 }
 
 /*
