@@ -225,13 +225,18 @@ module Erx
         end
       end
 
+      # A walk stops at a link only where the place follows it: short of the
+      # place's last name, or at that name when its link is follow, since a
+      # nofollow place hands the operation the link itself
+      # (docs/design-file-requests.md#the-records-binary-form).
       def walked_replies(record)
         record.fetch(:places).map do |place|
-          names = fields(record, 'owner').map { |field, _| field == place ? variable(field) : '_' }
+          names = fields(record, 'owner').map { |field, _| field == place ? '{_, _, Names, Link}' : '_' }
           "reply_shape(owner, #{pattern(record.fetch(:name), ['_'] + names)}, {walked, #{place}, WalkedCount, Met, Qids}) ->\n" \
-            "    is_integer(WalkedCount) andalso WalkedCount < length(element(3, #{variable(place)}))\n" \
+            "    is_integer(WalkedCount) andalso WalkedCount < length(Names)\n" \
             "        andalso #{check(Records::QIDS_KIND)}(Qids)\n" \
-            "        andalso ((Met =:= link andalso WalkedCount >= 0 andalso length(Qids) =:= WalkedCount + 1)\n" \
+            "        andalso ((Met =:= link andalso WalkedCount >= 0 andalso length(Qids) =:= WalkedCount + 1\n" \
+            "                  andalso (Link =:= follow orelse WalkedCount + 1 < length(Names)))\n" \
             "                 orelse (WalkedCount >= 1 andalso is_error({error, Met}) andalso length(Qids) =:= WalkedCount))"
         end
       end

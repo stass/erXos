@@ -376,22 +376,25 @@ rename(Grant, {parent, FromDir, FromName}, {parent, ToDir, ToName}) ->
     if_writable(Grant, [{FromDir, follow}, {ToDir, follow}],
                 fun([From, To]) -> {rename, ?TAG, From, FromName, To, ToName} end).
 
-%% A hard link to the file the existing path reaches, its last link followed: a link
-%% record acts on a last link itself, so the path is looked at first and a link there
-%% is the resolver's to follow. On an entry that is not rw the new name is looked up as
-%% made/3 looks it up.
+%% A hard link to the file the existing path reaches, its last link followed: the
+%% place follows, so the owner stops at a link there for the resolver to follow. On an
+%% entry that is not rw the existing path is looked at, following its last link, and
+%% the new name is looked up as made/3 looks it up.
 -spec make_link(grant(), where(), where()) -> ok | {error, posix()} | resume().
 make_link(Grant, {target, Names}, {parent, Dir, Name}) ->
-    case {attr(Grant, Names, follow), writable(Grant)} of
-        {{ok, _}, true} ->
-            at(Grant, [{Names, nofollow}, {Dir, follow}], fun([Place, To]) -> one(Grant, {link, ?TAG, Place, To, Name}) end);
-        {{ok, _}, false} ->
-            case exists(looked_up(Grant, Dir, Name, nofollow)) of
-                {resume, 1, Reply} -> {resume, 2, Reply};
-                Answer -> Answer
-            end;
-        {Other, _} ->
-            Other
+    case writable(Grant) of
+        true ->
+            at(Grant, [{Names, follow}, {Dir, follow}], fun([Place, To]) -> one(Grant, {link, ?TAG, Place, To, Name}) end);
+        false ->
+            case attr(Grant, Names, follow) of
+                {ok, _} ->
+                    case exists(looked_up(Grant, Dir, Name, nofollow)) of
+                        {resume, 1, Reply} -> {resume, 2, Reply};
+                        Answer -> Answer
+                    end;
+                Other ->
+                    Other
+            end
     end.
 
 %% Sends the record Act makes on the places the paths reach, on an entry that allows
@@ -562,8 +565,9 @@ unfollowing(Flags) when Flags band ?ERX_P9_O_NOFOLLOW =/= 0 -> emlink;
 unfollowing(_Flags) -> follow.
 
 %% The open record at Names, alone: the type the eisdir check needs is the last qid of
-%% its reply (described/3). A link the open stops at is the resolver's; one under
-%% O_NOFOLLOW answers emlink, and one at the last name of an exclusive create eexist.
+%% its reply (described/3). A link the open stops at is the resolver's; at the last name
+%% of an open under O_NOFOLLOW or O_EXCL the place does not follow (unfollowing/1), so
+%% the owner answers emlink, or eexist for a create, there itself.
 %% On an entry that is not rw an open that writes or truncates is erofs, before
 %% anything is sent: the owner serves the grant's own rights, and a read-only view of
 %% a writable grant is the entry's alone.
@@ -575,20 +579,12 @@ opened(Grant, Names, #{access := Access, flags := Flags, mode := Mode} = Open) -
                  #{create := true} -> [create];
                  #{} -> []
              end,
-    Answer = at(Grant, [{Names, last_mode(unfollowing(Flags) =/= follow)}],
-                fun([Place]) ->
-                        described(one(Grant, {open, ?TAG, Place, record_access(Access),
-                                              Create ++ record_flags(Flags), file_mode(Mode)}),
-                                  Grant, Open)
-                end),
-    case {Answer, unfollowing(Flags), Create} of
-        {{resume, 1, {Kinds, ok}}, Refused, _} when length(Kinds) =:= length(Names), Refused =/= follow ->
-            {error, Refused};
-        {{error, eloop}, emlink, _} ->
-            {error, emlink};
-        _ ->
-            Answer
-    end.
+    at(Grant, [{Names, last_mode(unfollowing(Flags) =/= follow)}],
+       fun([Place]) ->
+               described(one(Grant, {open, ?TAG, Place, record_access(Access),
+                                     Create ++ record_flags(Flags), file_mode(Mode)}),
+                         Grant, Open)
+       end).
 
 file_mode(none) -> 0;
 file_mode(Mode) -> Mode.
@@ -748,7 +744,7 @@ reads(_, Offset, Size, _, Parts) when Size =:= 0; Offset > ?ERX_OFF_MAX ->
     {ok, joined(Parts, [])};
 reads(#{unit := Unit} = File, Offset, Size, unknown, Parts) when Size > Unit ->
     #{grant := Grant, open := OpenNo} = File,
-    [Attr, Reply] = records(Grant, [{getattr, ?TAG, {open, OpenNo, [], follow}}, {read, ?TAG, OpenNo, Offset, Unit}]),
+    [Attr, Reply] = records(Grant, [{getattr, ?TAG, open_place(OpenNo)}, {read, ?TAG, OpenNo, Offset, Unit}]),
     End = case Attr of
               {ok, #{size := FileSize}} when is_integer(FileSize) -> FileSize;
               _ -> 0
@@ -1046,7 +1042,7 @@ checked_offset(Offset) when Offset =< ?ERX_OFF_MAX -> {ok, Offset};
 checked_offset(_) -> {error, eio}.
 
 size_of(#{grant := Grant, open := OpenNo}) ->
-    case [one(Grant, {getattr, ?TAG, {open, OpenNo, [], follow}})] of
+    case [one(Grant, {getattr, ?TAG, open_place(OpenNo)})] of
         [{ok, #{size := Size}}] -> checked_offset(Size);
         [{error, _} = Error] -> Error
     end.
@@ -1094,7 +1090,7 @@ truncate(Fd) ->
     emptied(Fd, fun(#{access := read}) ->
                         {error, einval};
                    (#{grant := Grant, open := OpenNo, cells := Cells}) ->
-                        set_on(Grant, {open, OpenNo, []}, {size, atomics:get(Cells, ?OFFSET)})
+                        set_on(Grant, open_place(OpenNo), {size, atomics:get(Cells, ?OFFSET)})
                 end).
 
 %% A native program's ftruncate, fchmod or futimens of its open: a size needs the open to write,
@@ -1104,12 +1100,12 @@ truncate(Fd) ->
 -spec set_open(#file_descriptor{}, change()) -> ok | {error, posix()}.
 set_open(Fd, {size, _} = Change) ->
     emptied(Fd, fun(#{access := read}) -> {error, einval};
-                   (#{grant := Grant, open := OpenNo}) -> set_on(Grant, {open, OpenNo, []}, Change)
+                   (#{grant := Grant, open := OpenNo}) -> set_on(Grant, open_place(OpenNo), Change)
                 end);
 set_open(Fd, Change) ->
     on_open(Fd, fun(#{grant := Grant, open := OpenNo}) ->
                         case writable(Grant) of
-                            true -> set_on(Grant, {open, OpenNo, []}, Change);
+                            true -> set_on(Grant, open_place(OpenNo), Change);
                             false -> {error, erofs}
                         end
                 end).
@@ -1180,7 +1176,7 @@ read_handle_info(Fd, Options) ->
     end.
 
 handle_info(Grant, OpenNo, Type) ->
-    case [one(Grant, {getattr, ?TAG, {open, OpenNo, [], follow}})] of
+    case [one(Grant, {getattr, ?TAG, open_place(OpenNo)})] of
         [{ok, Attr}] -> {ok, times(file_info(Grant, Attr), Type)};
         [Error] -> Error
     end.
@@ -1325,6 +1321,10 @@ last_passed(Kind, directory) -> Kind =:= directory.
 
 %% Places ---------------------------------------------------------------------
 
+%% The place that is the open N's node itself: no names, so nothing is walked, and an
+%% open with an access mode never holds a link.
+open_place(N) -> {open, N, [], follow}.
+
 %% Runs Act on the places each path reaches from the grant's root, then answers what Act
 %% answered, a stopped walk as its path's resumption (resumed/2). A place holds at most
 %% file_names_max names; a path of more is reached a chunk at a time through opens with
@@ -1402,7 +1402,7 @@ image(Grant, N, Asks) ->
 answers([], []) -> [];
 answers([Ask | Asks], [Answer | Answers]) -> [image_answer(Ask, Answer) | answers(Asks, Answers)].
 
-image_record(N, size) -> {getattr, ?TAG, {open, N, [], follow}};
+image_record(N, size) -> {getattr, ?TAG, open_place(N)};
 image_record(N, {read, Offset, Count}) -> {read, ?TAG, N, Offset, Count}.
 
 image_answer(size, {ok, #{size := Size}}) -> {ok, Size};

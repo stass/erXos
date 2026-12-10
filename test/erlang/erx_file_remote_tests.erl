@@ -192,6 +192,11 @@ open_file_cases(Grant) ->
     ?assertEqual({ok, <<"top">>}, erx_file_remote:read(Fd, 10)),
     ?assertEqual(ok, erx_file_remote:pwrite(Fd, 0, <<"TOP">>)),
     ?assertEqual({ok, <<"TOP">>}, erx_file_remote:pread(Fd, 0, 3)),
+    %% ftruncate, fchmod and futimens are a setattr of the open's own node, as
+    %% file:truncate/1 is, which the owner takes; the stand-in tree keeps no change.
+    ?assertEqual(ok, erx_file_remote:set_open(Fd, {size, 3})),
+    ?assertEqual(ok, erx_file_remote:truncate(Fd)),
+    ?assertEqual(ok, erx_file_remote:set_open(Fd, {mode, 8#644})),
     ?assertMatch(#{opens := 1}, counts(Grant)),
     ?assertEqual(ok, erx_file_remote:close(Fd)),
     ?assertEqual({error, einval}, erx_file_remote:close(Fd)),
@@ -215,6 +220,16 @@ a_stopped_walk_resumes_in_the_resolver_test() ->
     ?assertEqual({resume, 2, {[link], ok}},
                  erx_file_remote:rename(Grant, {parent, [], <<"top">>}, {parent, [<<"l">>], <<"x">>})),
     ?assertEqual({error, enoent}, erx_file_remote:read_file_info(Grant, {target, [<<"none">>]}, true)).
+
+%% A hard link follows its existing path's last link through the place's own link, so
+%% it is one record and one reply, and a link there stops the walk for the resolver.
+a_hard_link_follows_its_last_link_in_one_record_test() ->
+    Grant = owner(own),
+    ?assertEqual(ok, erx_file_remote:make_link(Grant, {target, [<<"top">>]}, {parent, [], <<"top2">>})),
+    ?assertMatch(#{records := 1, replies := 1}, counts(Grant)),
+    ?assertEqual({resume, 1, {[link], ok}},
+                 erx_file_remote:make_link(Grant, {target, [<<"l">>]}, {parent, [], <<"l2">>})),
+    ?assertEqual({error, enoent}, erx_file_remote:read_file_info(Grant, {target, [<<"l2">>]}, false)).
 
 %% A walk the owner refuses says where it stopped, as erx_path reads a walk: a missing
 %% last name after directories is the resolver's to make, so mkdir("a/new/") makes it,

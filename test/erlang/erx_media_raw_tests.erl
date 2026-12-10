@@ -315,7 +315,7 @@ listing_and_placement(_F) ->
     {ok, Cut} = call(Raw, {read, Open, 120 * 512, 8192}),
     ?assertEqual(8 * 512, byte_size(Cut)),
     ?assertEqual({ok, <<>>}, call(Raw, {read, Open, 128 * 512, 512})),
-    ?assertMatch({ok, #{size := 65536}}, call(Raw, {getattr, {open, Open, []}})),
+    ?assertMatch({ok, #{size := 65536}}, call(Raw, {getattr, {open, Open, [], follow}})),
     ok = call(Raw, {close, Open}).
 
 reading(_F) ->
@@ -552,7 +552,7 @@ one_round_trip(_F) ->
     %% The owner's core takes the sender's records as the client domain's (erx_dist's stand-in).
     persistent_term:put({erx_dist, Sender}, ?CLIENT_DOMAIN),
     try
-        Place = {grant, ?REMOTE_GRANT, [<<"disk0">>, <<"s1.data">>]},
+        Place = {grant, ?REMOTE_GRANT, [<<"disk0">>, <<"s1.data">>], follow},
         {ok, Open, _} = remote(Owner, {open, 0, Place, rdwr, [], 0}),
         #{records := 1} = remote_counts(Owner),
         Bytes = binary:copy(<<16#a5>>, 65536),

@@ -312,7 +312,16 @@ walked_test() ->
     ?assertEqual({error, eio}, ?G:decode_reply(owner, Rename, {walked, place, 1, link})),
     ?assertEqual({error, eio}, ?G:decode_reply(owner, Rename, W(name, 0, link, 1))),
     ?assertEqual({error, eio}, ?G:decode_reply(owner, {getattr, ?WORK, ?AT}, W(place, 0, link, 1))),
-    ?assertEqual({error, eio}, ?G:decode_reply(owner, {read, ?WORK, 9, 0, 1}, W(place, 0, link, 1))).
+    ?assertEqual({error, eio}, ?G:decode_reply(owner, {read, ?WORK, 9, 0, 1}, W(place, 0, link, 1))),
+    %% A place that does not follow its last link hands the operation the link, so a
+    %% walk stops at a link only short of its last name; an errno stays an answer there.
+    Lstat = {getattr, ?WORK, {grant, 5, [<<"usr">>, <<"lib">>], nofollow}},
+    ?assertEqual({error, eio}, ?G:decode_reply(owner, Lstat, W(place, 1, link, 2))),
+    ?assertEqual({ok, W(place, 0, link, 1)}, ?G:decode_reply(owner, Lstat, W(place, 0, link, 1))),
+    ?assertEqual({ok, W(place, 1, enoent, 1)}, ?G:decode_reply(owner, Lstat, W(place, 1, enoent, 1))),
+    ?assertEqual({ok, W(place, 1, link, 2)}, ?G:decode_reply(owner, {getattr, ?WORK, ?PLACE}, W(place, 1, link, 2))),
+    ?assertEqual({error, eio},
+                 ?G:decode_reply(owner, {readlink, ?WORK, {open, 9, [<<"l">>], nofollow}}, W(place, 0, link, 1))).
 
 %% An open answers a qid for each name it walked, or its start's for none; mkdir and
 %% symlink the made node's.

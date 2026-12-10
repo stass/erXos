@@ -293,7 +293,7 @@ whether the display answers the attributes of `clipboard` at its root.
 -spec clipboard(atom()) -> boolean().
 clipboard(Display) when is_atom(Display) ->
     case tree(Display) of
-        {ok, {_, No, _} = Tree} -> element(1, one(Tree, {getattr, ?TAG, {grant, No, [?CLIPBOARD]}})) =:= ok;
+        {ok, {_, No, _} = Tree} -> element(1, one(Tree, {getattr, ?TAG, {grant, No, [?CLIPBOARD], follow}})) =:= ok;
         {error, _} -> false
     end.
 
@@ -316,7 +316,7 @@ clipboard_open(Display, Flags) when is_atom(Display), is_integer(Flags), Flags >
         {{ok, {_, No, _} = Tree}, Access} ->
             Kept = [Flag || {Flag, Bit} <- [{trunc, ?ERX_P9_O_TRUNC}, {append, ?ERX_P9_O_APPEND}],
                             Flags band Bit =/= 0],
-            case one(Tree, {open, ?TAG, {grant, No, [?CLIPBOARD]}, Access, Kept, 0}) of
+            case one(Tree, {open, ?TAG, {grant, No, [?CLIPBOARD], follow}, Access, Kept, 0}) of
                 {ok, Open, _Qids} -> {ok, {Tree, Open}};
                 Refused -> refused(Refused)
             end
@@ -402,8 +402,8 @@ allocation(Options) when not is_map_key(buffer, Options) -> alloc.
 %% holds. A refused mkdir closes whatever the round's opens reached, another process's
 %% window of that name.
 open_on({_, No, rw} = Tree, Peer, Name, Allocation) ->
-    Records = [{mkdir, ?TAG, {grant, No, []}, Name, 8#755, true}
-               | [{open, ?TAG, {grant, No, [Name, atom_to_binary(File)]}, Access, [], 0}
+    Records = [{mkdir, ?TAG, {grant, No, [], follow}, Name, 8#755, true}
+               | [{open, ?TAG, {grant, No, [Name, atom_to_binary(File)], follow}, Access, [], 0}
                   || {File, Access} <- files()]],
     [Made | Answers] = erx_file_remote:records(Tree, Records),
     case Made of

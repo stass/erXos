@@ -1104,7 +1104,8 @@ shaped(Other) -> failed(Other).
 attr({ok, #{valid := Valid0, qid := Qid, mode := Mode, uid := Uid, gid := Gid,
             nlink := Nlink, rdev := Rdev, size := Size, blksize := Blksize, blocks := Blocks,
             atime_sec := As, atime_nsec := An, mtime_sec := Ms, mtime_nsec := Mn,
-            ctime_sec := Cs, ctime_nsec := Cn, btime_sec := Bs, btime_nsec := Bn, gen := Gen} = Attr}) ->
+            ctime_sec := Cs, ctime_nsec := Cn, btime_sec := Bs, btime_nsec := Bn, gen := Gen} = Attr})
+  when is_integer(Valid0) ->
     {Valid, Version} = case Attr of
                            #{data_version := V} -> {Valid0, V};
                            #{} -> {Valid0 band bnot ?ERX_P9_GETATTR_MASK_DATA_VERSION, 0}

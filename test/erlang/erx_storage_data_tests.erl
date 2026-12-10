@@ -999,8 +999,9 @@ call({Owner, _No}, Record) ->
         erlang:error({no_reply, Record})
     end.
 
-%% Where Names lead from Grant's root, as a record's place field names it.
-place({_Owner, No}, Names) -> {grant, No, Names}.
+%% Where Names lead from Grant's root, as a record's place field names it, following a
+%% last link.
+place({_Owner, No}, Names) -> {grant, No, Names, follow}.
 
 %% The names directory Dir lists through Grant, less `.` and `..`, sorted: opened, read
 %% a page of p9_io_max bytes at a time to the end, and closed.

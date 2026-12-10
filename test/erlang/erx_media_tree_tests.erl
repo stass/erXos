@@ -82,7 +82,10 @@ reply_within(Tag, Timeout) ->
     receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after Timeout -> none end.
 
 %% Where Names lead from the grant's root, as a record's place field names it.
-place({_Owner, No}, Names) -> {grant, No, Names, follow}.
+place(Grant, Names) -> place(Grant, Names, follow).
+
+%% The place Names on the grant, its last link followed or not as Link says.
+place({_Owner, No}, Names, Link) -> {grant, No, Names, Link}.
 
 %% The answer to an open of Path for Access with Flags: {ok, Open}, its qids dropped, or
 %% a refusal.
@@ -250,7 +253,7 @@ two_mounts_are_distinct_test() ->
         ?assert(One > 0 andalso Two > 0 andalso One =/= Two),
         ?assertEqual([0, 0], [Ino band (1 bsl ?NODE_BITS - 1) || Ino <- Roots]),
         ?assertEqual([One, Two], [mount_number(Ino) || Ino <- Files]),
-        ?assertEqual(Roots, [Ino || {Ino, _, _, Name} <- entries(Grant, [<<"disk0">>]),
+        ?assertEqual(Roots, [Ino || {{_, _, Ino}, _, _, Name} <- entries(Grant, [<<"disk0">>]),
                                     lists:member(Name, [<<"s1">>, <<"s2">>])]),
         %% The same medium inserted again is another mount.
         kill_and_wait(maps:get(proxy, Tree)),
@@ -279,7 +282,7 @@ list_and_read_through_the_tree_test() ->
         ?assertEqual([<<"raw">>, <<"disk0">>], names(Grant, [])),
         Listed = entries(Grant, [<<"disk0">>]),
         ?assertEqual([<<"status">>, <<"ctl">>, <<"s1">>, <<"s2">>], [Name || {_, _, _, Name} <- Listed]),
-        {S1Ino, _, _, <<"s1">>} = lists:keyfind(<<"s1">>, 4, Listed),
+        {{_, _, S1Ino}, _, _, <<"s1">>} = lists:keyfind(<<"s1">>, 4, Listed),
         ?assertEqual([1, S1Ino], [ino(Grant, Path) || Path <- [[<<"disk0">>], [<<"disk0">>, <<"s1">>]]]),
         ?assertMatch({walked, place, 1, eio, _}, getattr(Grant, [<<"disk0">>, <<"s2">>])),
         ?assertEqual(lists:sort([<<"hello.txt">>, <<"empty">>, <<"sub">>]), lists:sort(names(Grant, [<<"disk0">>, <<"s1">>]))),
@@ -668,18 +671,19 @@ an_erofs_stick_is_served_read_only_from_its_root_test() ->
         ?assertEqual({ok, erx_erofs_tests:contents(12388, 3)}, read_all(Grant, S1 ++ [<<"big">>])),
         ?assertEqual(lists:sort([<<"a">>, <<"big">>, <<"block">>, <<"empty">>, <<"many">>, <<"small">>,
                                  <<"small-again">>, <<"to-b">>, <<"to-small">>]), lists:sort(names(Grant, S1))),
-        {ok, #{mode := Mode, qid := {_, _, LinkIno}}} = getattr(Grant, Link),
+        {ok, #{mode := Mode, qid := {_, _, LinkIno}}} = call(Grant, {getattr, place(Grant, Link, nofollow)}),
         ?assertEqual(?ERX_P9_S_IFLNK, Mode band ?ERX_P9_S_IFMT),
         ?assertEqual(mount_number(ino(Grant, S1)), mount_number(LinkIno)),
-        ?assertEqual({ok, <<"small">>}, call(Grant, {readlink, place(Grant, Link)})),
-        ?assertEqual({error, eloop}, opened(Grant, Link, read, [nofollow])),
+        ?assertEqual({ok, <<"small">>}, call(Grant, {readlink, place(Grant, Link, nofollow)})),
+        ?assertEqual({error, emlink}, call(Grant, {open, place(Grant, Link, nofollow), read, [], 8#644})),
         ?assertMatch({walked, place, 2, link, _}, opened(Grant, Link, read, [])),
+        ?assertMatch({walked, place, 2, link, _}, getattr(Grant, Link)),
         ?assertMatch({walked, place, 2, link, _}, getattr(Grant, Link ++ [<<"x">>])),
         ?assertEqual({error, einval}, call(Grant, {readlink, place(Grant, S1)})),
         ?assertMatch({ok, _}, getattr(Grant, Small)),
         ?assertEqual({error, erofs}, opened(Grant, Small, write, [])),
         ?assertEqual({error, erofs}, call(Grant, {setattr, place(Grant, Small), #{size => 0}})),
-        ?assertEqual({error, erofs}, call(Grant, {setattr, place(Grant, Link), #{mtime => {1, 0}}})),
+        ?assertEqual({error, erofs}, call(Grant, {setattr, place(Grant, Link, nofollow), #{mtime => {1, 0}}})),
         ?assertEqual({error, erofs}, opened(Grant, S1 ++ [<<"n">>], write, [create])),
         ?assertEqual({error, erofs}, call(Grant, {mkdir, place(Grant, S1), <<"d">>, 8#755, false})),
         ?assertEqual({error, erofs}, call(Grant, {unlink, place(Grant, S1), <<"small">>, false})),

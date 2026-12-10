@@ -140,4 +140,21 @@ item(id: :file_record_walked_link_under_nofollow, title: "files, a walked-at-a-l
   see(target: "docs/design-file-requests.md#the-records-binary-form").
   see(target: "docs/design-files.md#erlang-clients-prim_file-and-erx_file_remote").
   tag(name: :bug).
+  closed(as: :done, note: "the generated walked check destructures the place and takes a link at its last name only when its link is follow (erx_file_grammar_tests walked_test, the old acceptance failing it); make_link sends its existing path follow and pre-checks only on an entry that is not rw (erx_file_remote_tests, one record and one reply); opened/3 lost its two dead branches; attr/1 takes only an integer valid; the rest is file_record_grammar_leftovers").
+}
+
+item(id: :file_record_grammar_leftovers, title: "files, a held link's create answers eloop, and record-table checks the generator lacks, O_EXCL alone at a link", severity: :low) {
+  body(text: """
+    A create from a held link with no path answers `eloop` where a walk to the same link answers
+    `enotdir`. The record grammar's generator (`tools/lib/erx/abi_emit_record_grammar.rb`) does not
+    check that a named value lies past its kind's range, that a tuple holding one has only integer
+    members, or that a `grant` or `open` case of `place` is marked `owner`; each is a table edit
+    that would build a grammar refusing or passing the wrong terms without a build failure.
+    The walked check takes a place's names third and its link fourth without checking that order
+    against the `place` kind. And `erx_file_remote`'s `unfollowing/1` treats `O_EXCL` without
+    `O_CREAT` as not following, where prim_file's resolver follows, so such an open of a link
+    answers `emlink` (an error, never a wrong follow).
+    """).
+  see(target: "docs/design-file-requests.md#the-records-binary-form").
+  tag(name: :bug).
 }

@@ -80,7 +80,7 @@ open(Grant) ->
 %% Opens Name, a file of the tree's root, with Access and Flags: `{ok, Open}`, its qids
 %% dropped, or the open's refusal.
 open({_Owner, No} = Grant, Name, Access, Flags) ->
-    case call(Grant, {open, {grant, No, [Name]}, Access, Flags, 8#200}) of
+    case call(Grant, {open, {grant, No, [Name], follow}, Access, Flags, 8#200}) of
         {ok, Open, _Qids} -> {ok, Open};
         Refused -> Refused
     end.
@@ -368,7 +368,7 @@ both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
                                     {erx_facet_mint, 9, bluetooth, ?ERX_SYSTEM_DOMAIN_ID, <<"system">>, #{}}},
                             {ok, Grant, <<"bt">>} = minted(9, 1000),
                             GrantDown = monitor(process, pid(Grant)),
-                            Getattr = system_send(Grant, {getattr, {grant, element(2, Grant), []}}),
+                            Getattr = system_send(Grant, {getattr, {grant, element(2, Grant), [], follow}}),
                             ?assertEqual(none, system_answer(Getattr, 200)),
                             {ok, _} = supervisor:start_child(Top, #{id => erx_bt_sup, type => supervisor,
                                                                     start => {supervisor, start_link, [?MODULE, stack(Volume)]}}),

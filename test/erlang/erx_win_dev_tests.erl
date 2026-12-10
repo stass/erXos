@@ -96,7 +96,7 @@ walk(Grant, Path) ->
 
 %% An open of Path with the access of the 9P2000.L access mode Flags, or none.
 open({_, No} = Grant, Path, Flags) ->
-    case call(Grant, {open, tag, {grant, No, Path}, access(Flags), [], 0}) of
+    case call(Grant, {open, tag, {grant, No, Path, follow}, access(Flags), [], 0}) of
         {ok, N, _Qids} -> {ok, N};
         {walked, _, _, _, _} -> {error, enoent};
         {error, _} = Error -> Error

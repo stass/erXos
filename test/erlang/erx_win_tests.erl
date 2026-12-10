@@ -279,7 +279,7 @@ no_allocator_test() ->
 %% free (docs/design-file-requests.md, "The file record").
 no_open_left_test() ->
     with(fun(#{grant := {Owner, No} = Grant}) ->
-        Fill = fun(_) -> {ok, Open, _} = record(Owner, {open, make_ref(), {grant, No, []}, none, [], 0}), Open end,
+        Fill = fun(_) -> {ok, Open, _} = record(Owner, {open, make_ref(), {grant, No, [], follow}, none, [], 0}), Open end,
         Opens = lists:map(Fill, lists:seq(1, erx_fs_owner:opens_max())),
         ?assertEqual({error, emfile}, erx_win:open(?SERVICE, #{name => <<"spent">>, buffer => none})),
         [ok = record(Owner, {close, make_ref(), Open}) || Open <- Opens],
@@ -358,7 +358,7 @@ present_area_end_test() ->
 %% of the owner's own domain sends it: bare, tagged with a reference.
 getattr({Owner, No}, Name) ->
     Tag = make_ref(),
-    Owner ! ?ERX_FILE_MSG_RECORD(self(), {getattr, Tag, {grant, No, [Name]}}),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), {getattr, Tag, {grant, No, [Name], follow}}),
     receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> Reply after ?WAIT -> error({no_reply, Name}) end.
 
 %% A display of another domain (docs/design-file-requests.md, "Crossings"): the window's
