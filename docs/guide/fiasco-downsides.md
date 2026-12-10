@@ -378,7 +378,17 @@ the owner of another doorbell the holder holds, or an early unmask of a
 line the holder holds. Nothing is mapped, passed, bound or destroyed through
 such a handle, and it needs a program that uses a handle it has closed.
 
-<!-- row eeea680e70be -->
+A different mix-up shows in the error code. A ring, an acknowledgement or
+a call through the handle of an object that has no slot of its own (a
+budget or a memory object), and a ring or an acknowledgement through a
+file gate's handle, answer `ERX_ESTALE` on Fiasco, where erXos's kernel
+answers `ERX_ETYPE`. A program cannot ask Fiasco what a slot holds, because
+a task holds no capability to its own task, so the library cannot tell a
+wrong kind of handle from a stale one. A program that treats `ERX_ESTALE`
+as "this handle is gone" and `ERX_ETYPE` as "I used the wrong handle" sees
+the first on Fiasco for both.
+
+<!-- row cd0b05af6fbb -->
 
 ### FD8: Any domain can run code it wrote
 
