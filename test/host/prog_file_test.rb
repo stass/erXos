@@ -31,7 +31,8 @@ class ProgFileTest < Minitest::Test
   FD = 'liberx/program/fd.c'
   FILE_C = 'liberx/program/file.c'
   DATA = 'liberx/program/data.c'
-  SOURCES = [FD, 'liberx/program/fd_plan.c', FILE_C, 'liberx/program/dirent.c', DATA, 'liberx/program/wake.c', 'liberx/program/pages.c', 'liberx/erx_profile.c',
+  SOURCES = [FD, 'liberx/program/fd_plan.c', FILE_C, 'liberx/erx_file_record.c', 'liberx/erx_utf8.c',
+             'build/gen/liberx/generated/file_record.c', 'liberx/program/dirent.c', DATA, 'liberx/program/wake.c', 'liberx/program/pages.c', 'liberx/erx_profile.c',
              'liberx/erx_etf.c', 'kernel/crypto/blake3/blake3.c', 'kernel/crypto/blake3/blake3_portable.c',
              'build/gen/liberx/generated/prog_profile.c', 'test/fixtures/prog_file_driver.c'].freeze
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g', '-pthread'].freeze
@@ -392,6 +393,9 @@ class ProgFileTest < Minitest::Test
     # leave it; a whence past SEEK_END and a negative pread offset send nothing. fstat
     # reports the attributes the server gave and 0 for the others, atime's value included,
     # a regular file's st_blksize as a data slot's bytes, and the handler's error as its errno.
+    # fstat is a getattr record through the image's file gate (docs/design-file-requests.md,
+    # "Waiting"): its reply published before the gate's wait reaches the caller is taken at the
+    # first look at the cell, and one published later, after late, wakes the caller at the doorbell.
     'lseek, pread, pwrite and fstat of a file' => [
       ['slots 1', 'ok'],
       ['open cwd /f rdwr|creat 0600', '0'],
@@ -409,11 +413,13 @@ class ProgFileTest < Minitest::Test
       ['pread 0 4 -1', "#{E[:EINVAL]} -"],
       ['pread 0 4 99', '0 -'],
       ['fstat 0', '0 100640 2 0 0 5 0.0 -86400.999999999 0.0 65536'],
+      ['late 20000', 'ok'],
+      ['fstat 0', '0 100640 2 0 0 5 0.0 -86400.999999999 0.0 65536'],
       ["fail #{-E[:EOVERFLOW]}", 'ok'],
       ['fstat 0', E[:EOVERFLOW].to_s],
       ['log', 'lcreate:/f:0x2:0600 write:0:5:0 seek:0:0:cur seek:0:-2:eof read:0:100:0 seek:0:-6:cur ' \
               'seek:0:9223372036854775807:cur pread:0:1:3:0 read:0:100:0 pwrite:0:1:2:0 pread:0:0:100:0 ' \
-              'pread:0:99:4:0 getattr:0 getattr:0']
+              'pread:0:99:4:0 getattr:0 getattr:0 getattr:0']
     ]
   }.freeze
 
@@ -439,9 +445,14 @@ class ProgFileTest < Minitest::Test
       ['lseek, pread, pwrite and fstat of a file', FD, "\tif (offset < 0)\n\t\treturn (-EINVAL);\n\tif (len == 0)\n", "\tif (len == 0)\n"],
     'a getattr error is read as attributes' =>
       ['lseek, pread, pwrite and fstat of a file', FILE_C,
-       "\tif (answer->which == ERX_PROG_GETATTR_REPLY_ERROR)\n\t\treturn (-answer->u.error.errnum);\n", ''],
+       "\tif (r->status != 0)\n\t\treturn (-r->status);\n", ''],
+    'a requester sleeps before it looks at its cell' =>
+      ['lseek, pread, pwrite and fstat of a file', DATA, '!cell_answered(slot, number); seen',
+       '(erx_prog_wake_sleep(seen, ERX_WAIT_FOREVER), !cell_answered(slot, number)); seen'],
+    'the doorbell wakes no requester' =>
+      ['lseek, pread, pwrite and fstat of a file', DATA, "\t\t\terx_prog_waitq_wake(&cell_waiters[slot]);\n", "\t\t\t;\n"],
     'a time the server did not give is read' =>
-      ['lseek, pread, pwrite and fstat of a file', FILE_C, '.tv_sec = has ? time.seconds : 0', '.tv_sec = time.seconds'],
+      ['lseek, pread, pwrite and fstat of a file', FILE_C, '.tv_sec = (valid & bit) != 0 ? (time_t)seconds : 0', '.tv_sec = (time_t)seconds'],
     'a slot taken is not marked taken' => ['two threads take turns at one data slot', DATA, "\ttaken |= UINT32_C(1) << slot;\n", ''],
     'a read answer past its count is copied' =>
       ['a read answer past its count is EIO', FILE_C, "\tif (answer->u.ok.io_done > count)\n\t\treturn (-EIO);\n", "\tif (false)\n\t\treturn (-EIO);\n"],

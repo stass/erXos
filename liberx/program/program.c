@@ -40,6 +40,7 @@
 #include "liberx/backend/api.h"
 #include "liberx/exec/release.h"
 #include "liberx/program/channel.h"
+#include "liberx/program/data.h"
 #include "liberx/program/fd.h"
 #include "liberx/program/file.h"
 #include "liberx/program/inbound.h"
@@ -128,7 +129,8 @@ channel_open(void)
  * Takes the group's ready labels: the channel's fixed label, which the session bound the
  * program's doorbell with and no pipe end's equals, counted in rings; a pipe end's; or a
  * stray, counted in strays. The channel's label may say the session freed outbound room,
- * so it wakes the senders waiting for room; a pipe end's wakes the threads waiting on the
+ * so it wakes the senders waiting for room, or published a file record's reply into its cell,
+ * so it wakes the requesters whose cells hold theirs; a pipe end's wakes the threads waiting on the
  * end. How many it took; none or an error says there is nothing to look at.
  */
 static int
@@ -143,6 +145,7 @@ labels_take(void)
 		if (label == ERX_PROG_CHANNEL_LABEL) {
 			atomic_fetch_add_explicit(&self.rings, 1, memory_order_relaxed);
 			erx_prog_channel_room();
+			erx_prog_data_cells();
 		} else if (!erx_pipe_doorbell(label)) {
 			atomic_fetch_add_explicit(&self.strays, 1, memory_order_relaxed);
 		}

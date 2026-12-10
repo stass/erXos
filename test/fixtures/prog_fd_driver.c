@@ -457,6 +457,23 @@ erx_space_stop(uint64_t space, int64_t status)
 	_exit(0);
 }
 
+/*
+ * The file gate (liberx/program/data.c) is prog_file_test's: no case here
+ * makes a call through it, so reaching it fails the run.
+ */
+erx_utcb_t *
+erx_utcb_self(void)
+{
+	fail("the file gate's UTCB reached");
+}
+
+int
+erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
+{
+	(void)gate, (void)tag, (void)send_by, (void)reply_by, (void)reply;
+	fail("a call through the file gate");
+}
+
 /* The reply frame the next request takes, which a "reply" request arms. */
 static uint8_t *armed_reply;
 static size_t armed_len;

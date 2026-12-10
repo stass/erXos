@@ -41,6 +41,7 @@
 #include "erx/prog_profile.h"
 #include "liberx/backend/api.h"
 #include "liberx/program/channel.h"
+#include "liberx/program/data.h"
 #include "liberx/program/fd.h"
 #include "liberx/program/file.h"
 #include "liberx/program/pipe.h"
@@ -199,7 +200,10 @@ erx_prog_sig_raise(int signo)
 }
 
 /* The program's start: its umask and its data area of slots slots, which "slots" sets. */
-static erx_prog_self_t self = { .umask = 022 };
+/* The image's file gate, which only the stand-in gate answers. */
+#define FILE_GATE	0x5a
+
+static erx_prog_self_t self = { .umask = 022, .file_gate = { FILE_GATE } };
 
 const erx_prog_self_t *
 erx_prog_self(void)
@@ -435,30 +439,121 @@ serve_seek(const erx_prog_request_t *q, erx_prog_seek_reply_t *r)
 	}
 }
 
+/* ---------------------------------------------------------------------
+ * The stand-in file gate: the session's file thread and its handler in one */
+
+static _Thread_local erx_utcb_t utcb;
+static uint32_t late;		/* microseconds the next gate record's reply waits after its wait, or 0 */
+
+erx_utcb_t *
+erx_utcb_self(void)
+{
+	return (&utcb);
+}
+
+/* A late reply: its cell, its number and its head, published after its delay, then the doorbell. */
+struct late_reply {
+	uint32_t			 delay;
+	uint8_t				 slot;
+	uint32_t			 number;
+	erx_file_getattr_reply_t	 head;
+};
+
+static void
+publish(uint8_t slot, uint32_t number, const void *head, size_t len)
+{
+	erx_file_cell_t *const cell = (erx_file_cell_t *)self.data_area + slot;
+
+	memcpy(cell->head, head, len);
+	atomic_store_explicit(&cell->sequence, number, memory_order_release);
+}
+
+static void *
+late_main(void *arg)
+{
+	struct late_reply *const r = arg;
+
+	usleep(r->delay);
+	publish(r->slot, r->number, &r->head, sizeof(r->head));
+	erx_prog_data_cells();
+	free(r);
+	return (NULL);
+}
+
 /*
- * A getattr, as a description answers from a server that gives the mode, the
- * links, the size and the modification time to the nanosecond, and neither
- * owner nor the other times; atime holds a value it did not give, which
- * the client must not read.  After a fail, its errno, the stat left holding
- * values the client must not read either.
+ * A getattr record, as a description answers from a server that gives the mode, the links,
+ * the size and the modification time to the nanosecond, and neither owner nor the other
+ * times; atime holds a value it did not give, which the client must not read.  After a fail,
+ * its errno, the attributes left holding values the client must not read either.
  */
 static void
-serve_getattr(const erx_prog_request_t *q, erx_prog_getattr_reply_t *r)
+serve_getattr(const erx_file_record_t *r, erx_file_getattr_reply_t *reply)
 {
-	struct open *const o = open_find(q->u.file_getattr.open);
+	erx_file_getattr_head_t h;
+	struct open *o;
 	char line[32];
 
-	snprintf(line, sizeof(line), "getattr:%u", q->u.file_getattr.open);
+	memcpy(&h, r->head, sizeof(h));
+	if (h.place.number != ERX_FILE_PLACE_AT || h.place.u.at.f1 != 0 || h.place.u.at.f2 != ERX_FILE_LINK_FOLLOW)
+		fail("an fstat that is no getattr of an open with an empty path");
+	o = open_find((uint16_t)h.place.u.at.f0);
+	snprintf(line, sizeof(line), "getattr:%u", h.place.u.at.f0);
 	log_line(line);
-	*r = (erx_prog_getattr_reply_t){ .which = ERX_PROG_GETATTR_REPLY_OK,
-	    .u.ok.stat = { .has_mode = true, .mode = S_IFREG | 0640, .has_nlink = true, .nlink = 2,
-		.has_size = true, .size = (int64_t)o->file->size, .has_mtime = true,
-		.mtime = { .seconds = -86400 }, .has_mtime_nsec = true, .mtime_nsec = 999999999,
-		.atime = { .seconds = 77 }, .atime_nsec = 5 } };
+	*reply = (erx_file_getattr_reply_t){ .attr = { .valid = ERX_P9_GETATTR_MASK_MODE | ERX_P9_GETATTR_MASK_NLINK |
+	    ERX_P9_GETATTR_MASK_SIZE | ERX_P9_GETATTR_MASK_MTIME, .mode = S_IFREG | 0640, .nlink = 2,
+	    .size = o->file->size, .mtime = { .e0 = (uint64_t)-86400, .e1 = 999999999 }, .atime = { .e0 = 77, .e1 = 5 } } };
 	if (fail_next != 0) {
-		r->which = ERX_PROG_GETATTR_REPLY_ERROR;
-		r->u.error.errnum = fail_next;
+		reply->status = fail_next;
+		fail_next = 0;
 	}
+}
+
+/*
+ * The program's gate call: the record its words hold, decoded in the caller's form as the file
+ * core decodes it, answered wait with its reply already in its slot's cell, as a session that
+ * answers before the gate's wait reaches the caller does; or, after late, with its reply
+ * published later by another thread, which then rings the doorbell.
+ */
+int
+erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
+{
+	static uint8_t copy[ERX_FILE_COPY_MAX];
+	const size_t words = erx_msgtag_raw_words_get(tag);
+	uint64_t msg[ERX_MSG_WORDS];
+	erx_file_call_word_t w;
+	erx_file_getattr_reply_t answer;
+	erx_file_record_t r;
+	int32_t status = ERX_FILE_STATUS_WAIT;
+
+	if (gate != FILE_GATE || send_by != ERX_WAIT_FOREVER || reply_by != ERX_WAIT_FOREVER || words > ERX_MSG_WORDS)
+		fail("a gate call not as a file record makes it");
+	for (size_t word = 0; word < words; word++)
+		(void)erx_utcb_mr_load(&utcb, word, &msg[word]);
+	memcpy(&w, msg, sizeof(w));
+	pthread_mutex_lock(&handler_lock);
+	if (w.slot >= self.data_slots || !erx_file_record_decode(ERX_FILE_CALLER, (uint8_t *)msg + sizeof(w),
+	    sizeof(erx_file_getattr_head_t), erx_prog_data_bytes(w.slot), ERX_PROG_DATA_SLOT_BYTES, copy, &r) ||
+	    r.op->number != ERX_FILE_OP_GETATTR)
+		fail("a gate record the core refuses");
+	serve_getattr(&r, &answer);
+	if (late != 0) {
+		struct late_reply *const later = malloc(sizeof(*later));
+		pthread_t thread;
+
+		if (later == NULL)
+			fail("no memory for a late reply");
+		*later = (struct late_reply){ .delay = late, .slot = w.slot, .number = w.sequence, .head = answer };
+		late = 0;
+		if (pthread_create(&thread, NULL, late_main, later) != 0 || pthread_detach(thread) != 0)
+			fail("no thread for a late reply");
+	} else {
+		publish(w.slot, w.sequence, &answer, sizeof(answer));
+	}
+	pthread_mutex_unlock(&handler_lock);
+	(void)erx_utcb_mr_store(&utcb, 0, (uint32_t)status);
+	reply->raw = 0;
+	(void)erx_msgtag_raw_words_set(&reply->raw, 1);
+	return (ERX_OK);
 }
 
 /* A path call's answer: ok, or after a fail its errno. */
@@ -648,9 +743,6 @@ serve(const erx_prog_request_t *q, erx_prog_reply_t *reply)
 		break;
 	case ERX_PROG_REQUEST_LOCAL_SEEK:
 		serve_seek(q, &reply->u.local_seek);
-		break;
-	case ERX_PROG_REQUEST_FILE_GETATTR:
-		serve_getattr(q, &reply->u.file_getattr);
 		break;
 	case ERX_PROG_REQUEST_FILE_MKDIR:
 		snprintf(line, sizeof(line), "mkdir:%.*s:%#o", (int)q->u.file_mkdir.file_path.len,
@@ -1302,6 +1394,9 @@ main(int argc, char **argv)
 			printf("ok\n");
 		} else if (strcmp(word, "closing") == 0 && sscanf(line, "%*s %d", &fd) == 1) {
 			closing = fd;
+			printf("ok\n");
+		} else if (strcmp(word, "late") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
+			late = (uint32_t)a;
 			printf("ok\n");
 		} else if (strcmp(word, "slow") == 0 && sscanf(line, "%*s %llu", &a) == 1) {
 			slow = (uint32_t)a;

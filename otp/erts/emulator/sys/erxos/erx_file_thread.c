@@ -261,7 +261,7 @@ erx_file_thread_image_end(uint64_t label)
 }
 
 bool
-erx_file_thread_reply(uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
+erx_file_thread_reply(uint64_t label, uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
     uint64_t *ring)
 {
 	bool taken = false;
@@ -269,7 +269,7 @@ erx_file_thread_reply(uint32_t entry, uint64_t generation, uint16_t op, const vo
 	*ring = 0;
 	erts_mtx_lock(&file_lock);
 	if (core != NULL)
-		taken = erx_file_reply_bytes(core, ERX_FILE_OWNER_SESSION, (erx_file_tag_t){ entry, generation }, op,
+		taken = erx_file_reply_bytes(core, ERX_FILE_OWNER_SESSION, label, (erx_file_tag_t){ entry, generation }, op,
 		    bytes, len, &replied, replied_copy, ring);
 	erts_mtx_unlock(&file_lock);
 	return (taken);

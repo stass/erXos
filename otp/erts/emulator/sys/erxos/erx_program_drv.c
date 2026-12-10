@@ -1623,9 +1623,9 @@ data_slot(program_t *program, uint64_t slot, uint64_t count, uint8_t **at)
 
 /*
  * The owner's reply, len bytes at buf after FILE_REPLY_WORDS, to a record the file thread
- * carried to it: ERX_OK when the core took it, ringing the program's doorbell when the reply
+ * carried to it, held to the port's own image: ERX_OK when the core took it, ringing the program's doorbell when the reply
  * was published into its cell; ERX_EINVAL when the core dropped it (no record in flight of that
- * tag and operation, as after the image's end, or a reply its record refuses). A record is
+ * tag and operation from this image, as after the image's end, or a reply its record refuses). A record is
  * carried only while its image is live in the core, and the image ends there before the
  * doorbell is destroyed, so a reply that rings finds the bell.
  */
@@ -1637,7 +1637,7 @@ file_reply(program_t *program, const uint8_t *buf, size_t len)
 	const uint16_t op = (uint16_t)word_at(buf + sizeof(uint32_t) + sizeof(uint64_t), sizeof(uint16_t));
 	uint64_t ring;
 
-	if (!erx_file_thread_reply(entry, generation, op, buf + FILE_REPLY_WORDS, len - FILE_REPLY_WORDS, &ring))
+	if (!erx_file_thread_reply(program->file_label, entry, generation, op, buf + FILE_REPLY_WORDS, len - FILE_REPLY_WORDS, &ring))
 		return (ERX_EINVAL);
 	if (ring != 0)
 		(void)erx_irq_trigger(program->entries.bell);

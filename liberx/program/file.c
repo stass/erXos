@@ -27,6 +27,7 @@
 
 #include "erx/abi.h"
 #include "erx/etf.h"
+#include "erx/file_record.h"
 #include "erx/prog_profile.h"
 #include "liberx/backend/api.h"
 #include "liberx/program/channel.h"
@@ -728,19 +729,72 @@ stat_of(const erx_prog_getattr_reply_t *answer, struct stat *st)
 	return (0);
 }
 
+/* A time of a getattr record's attributes, or 0 and 0 when valid does not hold it. */
+static struct timespec
+attr_time(uint64_t valid, uint64_t bit, uint64_t seconds, uint32_t nsec)
+{
+
+	return ((struct timespec){ .tv_sec = (valid & bit) != 0 ? (time_t)seconds : 0,
+	    .tv_nsec = (valid & bit) != 0 ? nsec : 0 });
+}
+
+/*
+ * A getattr record's reply as a struct stat, as stat_of reads a request's: 0, its negative
+ * errno, or -EOVERFLOW for a link count or size struct stat cannot hold.  Each field
+ * valid does not hold is 0.
+ */
+static int
+stat_of_record(const erx_file_getattr_reply_t *r, struct stat *st)
+{
+	const uint64_t valid = r->attr.valid;
+	const bool mode = (valid & ERX_P9_GETATTR_MASK_MODE) != 0;
+
+	if (r->status != 0)
+		return (-r->status);
+	if ((valid & ERX_P9_GETATTR_MASK_NLINK) != 0 && r->attr.nlink != (nlink_t)r->attr.nlink)
+		return (-EOVERFLOW);
+	if ((valid & ERX_P9_GETATTR_MASK_SIZE) != 0 && r->attr.size > (uint64_t)INT64_MAX)
+		return (-EOVERFLOW);
+	*st = (struct stat){
+		.st_mode = mode ? r->attr.mode : 0,
+		.st_nlink = (valid & ERX_P9_GETATTR_MASK_NLINK) != 0 ? (nlink_t)r->attr.nlink : 0,
+		.st_uid = (valid & ERX_P9_GETATTR_MASK_UID) != 0 ? r->attr.uid : 0,
+		.st_gid = (valid & ERX_P9_GETATTR_MASK_GID) != 0 ? r->attr.gid : 0,
+		.st_size = (valid & ERX_P9_GETATTR_MASK_SIZE) != 0 ? (off_t)r->attr.size : 0,
+		.st_atim = attr_time(valid, ERX_P9_GETATTR_MASK_ATIME, r->attr.atime.e0, r->attr.atime.e1),
+		.st_mtim = attr_time(valid, ERX_P9_GETATTR_MASK_MTIME, r->attr.mtime.e0, r->attr.mtime.e1),
+		.st_ctim = attr_time(valid, ERX_P9_GETATTR_MASK_CTIME, r->attr.ctime.e0, r->attr.ctime.e1),
+		.st_ino = (valid & ERX_P9_GETATTR_MASK_INO) != 0 ? r->attr.qid.e2 : 0,
+		.st_dev = r->dev,
+		.st_rdev = (valid & ERX_P9_GETATTR_MASK_RDEV) != 0 ? r->attr.rdev : 0,
+		.st_blksize = mode && S_ISREG(r->attr.mode) ? ERX_PROG_DATA_SLOT_BYTES : 0,
+	};
+	return (0);
+}
+
+/*
+ * A getattr record of the open with an empty path, through the image's file gate on a data
+ * slot of its own (docs/design-file-requests.md, "The file gate and the file thread").
+ */
 int
 erx_prog_file_getattr(erx_prog_file_t *file, struct stat *st)
 {
-	uint8_t value[VALUE_MAX];
-	erx_prog_reply_t reply;
-	erx_etf_writer_t w;
+	erx_file_getattr_reply_t reply = { 0 };
+	erx_file_getattr_head_t head;
+	uint32_t slot;
 	int status;
 
-	value_start(&w, value, 3, "file", "getattr");
-	erx_etf_put_integer(&w, file->open);
-	if ((status = request(ERX_PROG_REQUEST_FILE_GETATTR, &w, value, &reply)) != 0)
-		return (status);
-	return (stat_of(&reply.u.file_getattr, st));
+	/* The core refuses a head whose padding is not zero, so every byte is set first. */
+	memset(&head, 0, sizeof(head));
+	head.op = ERX_FILE_OP_GETATTR;
+	head.version = ERX_FILE_RECORD_VERSION;
+	head.place.number = ERX_FILE_PLACE_AT;
+	head.place.u.at.f0 = file->open;	/* the open; f1, the path's bytes, stays 0 */
+	head.place.u.at.f2 = ERX_FILE_LINK_FOLLOW;
+	slot = erx_prog_data_take();
+	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
+	erx_prog_data_give(slot);
+	return (status != 0 ? status : stat_of_record(&reply, st));
 }
 
 /* Puts a path call's link: follow, or with AT_SYMLINK_NOFOLLOW nofollow. */

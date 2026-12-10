@@ -658,7 +658,7 @@ unknown_open_is_ebadf_test_() ->
                    erx_prog_handler_core:step(opened(running(), 7, desc), ?ASK(3, Request)))
      || Request <- [{file, read, 1, 4, 0}, {file, write, 1, 4, 0}, {file, clunk, 1},
                     {file, pread, 1, 0, 4, 0}, {file, pwrite, 1, 0, 4, 0}, {local, seek, 1, 0, bof},
-                    {file, getattr, 1}, {file, fsync, 1}, {file, ftruncate, 1, 0}, {file, fchmod, 1, 8#644},
+                    {file, fsync, 1}, {file, ftruncate, 1, 0}, {file, fchmod, 1, 8#644},
                     {file, futimens, 1, now, now}]].
 
 %% A pread goes to the description at its own offset, and its bytes are copied as a
@@ -685,31 +685,6 @@ pwrite_answers_its_count_test() ->
     ?assertEqual({ok, 9}, answer(erx_prog_handler_core:step(C1, {file_done, 3, ok}))),
     {C2, _} = erx_prog_handler_core:step(opened(running(), 7, desc), ?ASK(3, {file, pwrite, 0, 7, 9, 1})),
     ?assertEqual({error, enospc}, answer(erx_prog_handler_core:step(C2, {file_done, 3, {error, enospc}}))).
-
-%% A getattr goes to the description, and its reply holds each attribute the record
-%% gives and no key for one it does not: no uid, no atime and no nanoseconds here.
-getattr_answers_the_attributes_given_test_() ->
-    {C1, Relayed} = erx_prog_handler_core:step(opened(running(), 7, desc), ?ASK(3, {file, getattr, 0})),
-    Info = #file_info{size = 5, mode = 8#100600, links = 1, gid = 20, mtime = -1, ctime = 1 bsl 40,
-                      inode = (1 bsl 64) - 1, major_device = 7, minor_device = 9},
-    [?_assertEqual([{getattr, desc, 3}], Relayed),
-     ?_assertEqual({ok, #{size => 5, mode => 8#100600, nlink => 1, gid => 20, mtime => -1, ctime => 1 bsl 40,
-                         ino => (1 bsl 64) - 1, dev => 7, rdev => 9}},
-                   answer(erx_prog_handler_core:step(C1, {file_done, 3, {ok, Info}}))),
-     ?_assertEqual({error, eio}, answer(erx_prog_handler_core:step(C1, {file_done, 3, {error, eio}})))].
-
-%% An attribute past its field is eoverflow, as FreeBSD's freebsd11_stat answers an
-%% nlink past its old nlink_t; the largest of each is sent.
-getattr_past_a_field_is_eoverflow_test_() ->
-    {C1, _} = erx_prog_handler_core:step(opened(running(), 7, desc), ?ASK(3, {file, getattr, 0})),
-    Done = fun(Info) -> answer(erx_prog_handler_core:step(C1, {file_done, 3, {ok, Info}})) end,
-    Max = #file_info{links = 16#ffffffff, size = ?ERX_OFF_MAX, mode = 16#ffff, uid = 16#ffffffff,
-                     atime = -(1 bsl 63), mtime = (1 bsl 63) - 1},
-    [?_assertMatch({ok, #{nlink := 16#ffffffff, size := ?ERX_OFF_MAX}}, Done(Max)),
-     ?_assertEqual({error, eoverflow}, Done(Max#file_info{links = 1 bsl 32})),
-     ?_assertEqual({error, eoverflow}, Done(Max#file_info{size = ?ERX_OFF_MAX + 1})),
-     ?_assertEqual({error, eoverflow}, Done(Max#file_info{mode = 16#10000})),
-     ?_assertEqual({error, eoverflow}, Done(Max#file_info{mtime = 1 bsl 63}))].
 
 %% A path call goes to the effect side over the program's table from its working
 %% directory, holding no open, and its answer is its reply: ok, an error, or a stat's
@@ -1570,6 +1545,7 @@ carried_record_is_answered_test_() ->
     {_, Other} = erx_prog_handler_core:step(opened(running(), 7, desc), Carried({getattr, make_ref(), {cwd, <<"a">>, follow}})),
     {_, Garbage} = erx_prog_handler_core:step(running(), {file_record, Tag, <<5:16/little, 0:16>>}),
     {_, Failed} = erx_prog_handler_core:step(C1, {file_done, {record, Tag}, {error, eacces}}),
+    {_, Past} = erx_prog_handler_core:step(C1, {file_done, {record, Tag}, {ok, Info#file_info{links = 1 bsl 64}}}),
     [?_assertEqual([{getattr, desc, {record, Tag}}], Relayed),
      ?_assertMatch({file_record_reply, Tag, 5, _}, Answered),
      ?_assertEqual({7, 5, 8#100600, {0, 0, 77}, 9}, {Dev, maps:get(size, Attr), maps:get(mode, Attr), maps:get(qid, Attr),
@@ -1578,4 +1554,12 @@ carried_record_is_answered_test_() ->
      ?_assertEqual([Reply(Getattr, {error, ebadf})], Unheld),
      ?_assertEqual([Reply(Getattr, {error, enotsup})], Other),
      ?_assertEqual([Reply(Getattr, {error, einval})], Garbage),
-     ?_assertEqual([Reply(Getattr, {error, eacces})], Failed)].
+     ?_assertEqual([Reply(Getattr, {error, eacces})], Failed),
+     ?_assertEqual([Reply(Getattr, {error, eoverflow})], Past),
+     %% The core's tag is the carried record's own: the grammar holds it, an entry a u32
+     %% and a generation a u64, and nothing else of that shape.
+     ?_assertMatch({ok, {getattr, Tag, {at, 0, <<>>, follow}}},
+                   erx_file_record:decode(caller, Tag, erx_file_record:encode(caller, Getattr))),
+     ?_assertEqual({error, einval}, erx_file_record:decode(caller, {1 bsl 32, 0}, erx_file_record:encode(caller, Getattr))),
+     ?_assertEqual({error, einval}, erx_file_record:decode(caller, {0, 1 bsl 64}, erx_file_record:encode(caller, Getattr))),
+     ?_assertEqual({error, einval}, erx_file_record:decode(caller, {0, 0, 0}, erx_file_record:encode(caller, Getattr)))].

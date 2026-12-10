@@ -137,14 +137,14 @@ class ErxProgHandlerTest < Minitest::Test
       Mutant.new(file: CORE, original: 'create_mode(Flags, _Mode) when Flags band ?ERX_P9_O_DIRECTORY =/= 0 -> none;',
                  replacement: 'create_mode(Flags, _Mode) when Flags band ?ERX_P9_O_DIRECTORY =:= -1 -> none;',
                  caught_by: 'directory_and_nofollow_are_relayed_test_'),
-    'a getattr field the server did not give sent as known' =>
-      Mutant.new(file: CORE, original: 'maps:filter(fun(_, Value) -> is_integer(Value) end,',
-                 replacement: 'maps:map(fun(_, Value) -> if is_integer(Value) -> Value; true -> 0 end end,',
-                 caught_by: 'getattr_answers_the_attributes_given'),
-    'a getattr nlink past its field sent' =>
-      Mutant.new(file: CORE, original: "    checked_reply(C, Case, Slot, {ok, stat(Info)}, {error, eoverflow});\n",
-                 replacement: "    checked_reply(C, Case, Slot, {ok, stat(Info)}, {ok, \#{}});\n",
-                 caught_by: 'getattr_past_a_field_is_eoverflow'),
+    'a carried getattr field the server did not give sent as known' =>
+      Mutant.new(file: CORE, original: '#{valid => [Name || {Name, Value} <- Fields, is_integer(Value)],',
+                 replacement: '#{valid => [Name || {Name, _Value} <- Fields],',
+                 caught_by: 'carried_record_is_answered'),
+    'a carried getattr past its field sent' =>
+      Mutant.new(file: CORE, original: "               {error, eio} when element(1, Reply) =:= ok -> {error, eoverflow};\n",
+                 replacement: "               {error, eio} when element(1, Reply) =:= ok -> Reply;\n",
+                 caught_by: 'carried_record_is_answered'),
     'a data slot past the program slots admitted' =>
       Mutant.new(file: CORE, original: 'true when Data >= Slots ->', replacement: 'true when Data > Slots ->',
                  caught_by: 'data_slot_past_the_program_slots_is_einval'),
@@ -330,8 +330,7 @@ class ErxProgHandlerTest < Minitest::Test
     'a_refused_windowed_start_ends_what_it_made' => 'handler_test_',
     'a_first_draw_the_connection_refuses_ends_the_program' => 'handler_test_',
     'read_longer_than_its_count_is_eio' => 'read_longer_than_its_count_is_eio_test',
-    'getattr_answers_the_attributes_given' => 'getattr_answers_the_attributes_given_test_',
-    'getattr_past_a_field_is_eoverflow' => 'getattr_past_a_field_is_eoverflow_test_',
+    'carried_record_is_answered' => 'carried_record_is_answered_test_',
     'data_slot_past_the_program_slots_is_einval' => 'data_slot_past_the_program_slots_is_einval_test_',
     'refused_start_undoes_everything' => 'refused_start_undoes_everything_test',
     'owed_report_waits_for_room' => 'handler_test_',

@@ -121,10 +121,11 @@ module Erx
       def reply_fields(record, form) = record.fetch(:reply).select { |field, _| in_form?(record.fetch(:reply_marks)[field], form) }
       def in_form?(mark, form) = mark.nil? || mark == form
 
-      # A caller's record carries the reference its core or its Erlang caller
-      # made for it; an owner's, the tag of the route it came by.
+      # A caller's record carries the reference its Erlang caller made for it,
+      # or the core's tag of the record a file gate carried; an owner's, the tag
+      # of the route it came by.
       def tag_test(record, form)
-        return 'is_reference(Tag)' if form == 'caller'
+        return 'is_caller_tag(Tag)' if form == 'caller'
 
         owner_tag_test(record)
       end
@@ -150,6 +151,15 @@ module Erx
               true;
           is_tag(_, _) ->
               false.
+
+          %% A caller's tag: a reference its Erlang caller made, or {Entry, Generation}, the
+          %% core's tag of a record a program's file gate carried, its entry among the
+          %% records in flight and the generation the entry had when the record took it
+          %% (docs/design-file-requests.md#waiting).
+          is_caller_tag({Entry, Generation}) ->
+              is_u32(Entry) andalso is_u64(Generation);
+          is_caller_tag(Tag) ->
+              is_reference(Tag).
         ERLANG
       end
 

@@ -435,8 +435,6 @@ protocol erx_prog
     reply io_reply
     case file =pwrite open file_offset io_count data_slot
     reply io_reply
-    case file =getattr open
-    reply getattr_reply
     case file =clunk open
     reply clunk_reply
     # 9P2000.L's readdir of a directory's open at its description's

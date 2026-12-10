@@ -145,7 +145,7 @@ pending included, is `emfile`; otherwise it is resolved and opened over
 the narrowed namespace alone, and its answer is a new open. An `lcreate`
 with `O_DIRECTORY` creates nothing: it is resolved as an `lopen`, as
 FreeBSD's `vn_open_cred` looks up `O_CREAT | O_DIRECTORY`.
-A `read`, `pread`, `write`, `pwrite`, `seek`, `getattr`, `fsync`, `ftruncate`, `fchmod`,
+A `read`, `pread`, `write`, `pwrite`, `seek`, `fsync`, `ftruncate`, `fchmod`,
 `futimens` or `clunk` of an open not in
 the table is `ebadf`, and a data slot past the program's slots is `einval`.
 A `readdir` is a read of the directory's listing at the description's
@@ -155,15 +155,15 @@ empty is the directory's end.
 A `pread` or `pwrite` names its own offset and a `seek` moves the
 description's, which the description does through file:position/2. A
 read's answer longer than the request's count is `eio` and is never copied; otherwise its
-bytes are copied into the slot, and the copy's answer is the reply's. A `getattr`'s
-reply holds the attributes the file's server gave and no other (stat/1),
-and is `eoverflow` when one lies past what the protocol carries. A `clunk` takes the open
+bytes are copied into the slot, and the copy's answer is the reply's. A `clunk` takes the open
 out of the table at once, and its description closes after the requests
 it holds. An `fsync`, an `ftruncate`, an `fchmod` or a `futimens` is relayed to the open's
 description and answered with its answer. A path call, `mkdir`, `unlinkat`,
 `renameat`, `stat`, `access`, `chmod`, `truncate`, `utimens` or `readlink`, holds no open: it is resolved
 over the narrowed namespace from the working directory, as an open is, and answered
-with the server's answer, a `stat` with the attributes a `getattr` gives. An error
+with the server's answer, a `stat` with the attributes the file's server gave and no
+other (stat/1), `eoverflow` when one lies past what the protocol carries. A program's
+`fstat` is a getattr record its image's file gate carries (file_record). An error
 the protocol has no name for is `eio`.
 Every path request names where its path starts: `cwd`, the working
 directory, or `{dir, Open}`, a directory's open, whose place the open's answer
@@ -325,7 +325,7 @@ session code and the program's own driver.
 %% write its count, and for a read the data slot its bytes go to.
 %% A read's answer is copied into its data slot (copy), then answered with
 %% the count copied (copied); a write's is answered with its count (count).
--type pending() :: {open_reply, file_lopen | file_lcreate, access()} | file_clunk | file_getattr | local_seek | path_call()
+-type pending() :: {open_reply, file_lopen | file_lcreate, access()} | file_clunk | local_seek | path_call()
                  | {record, record_tag(), tuple(), non_neg_integer()}
                  | open_call()
                  | {copy, file_read | file_pread | file_readdir, pos_integer(), slot()}
@@ -952,10 +952,8 @@ step(#core{phase = running} = C, stop) ->
 %% open, as fstat sends it, by the open's description; any other record enotsup, and
 %% bytes that are none einval.
 step(#core{phase = running} = C, {file_record, Tag, Bytes}) ->
-    %% The grammar holds a caller's tag to be a reference, as an Erlang caller's is; a
-    %% carried record's is the core's, kept beside it, and a reference stands in for it.
-    case erx_file_record:decode(caller, make_ref(), Bytes) of
-        {ok, {getattr, _, {at, Open, <<>>, follow}} = R} -> record_getattr(C, Tag, R, op_of(Bytes), Open);
+    case erx_file_record:decode(caller, Tag, Bytes) of
+        {ok, {getattr, Tag, {at, Open, <<>>, follow}} = R} -> record_getattr(C, Tag, R, op_of(Bytes), Open);
         {ok, R} -> {C, [record_reply(Tag, R, op_of(Bytes), {error, enotsup})]};
         {error, einval} -> {C, [record_reply(Tag, none, op_of(Bytes), {error, einval})]}
     end;
@@ -1001,7 +999,7 @@ step(#core{phase = running, pending = Pending} = C, {file_done, Slot, Result}) -
     case maps:take(Slot, Pending) of
         {{copy, _, _, _} = Waiting, Rest} -> done(C#core{pending = Rest}, Slot, Waiting, Result);
         {{count, _, _} = Waiting, Rest} -> done(C#core{pending = Rest}, Slot, Waiting, Result);
-        {Case, Rest} when Case =:= file_clunk; Case =:= file_getattr; Case =:= local_seek; ?PATH_CALL(Case);
+        {Case, Rest} when Case =:= file_clunk; Case =:= local_seek; ?PATH_CALL(Case);
                   ?OPEN_CALL(Case) ->
             done(C#core{pending = Rest}, Slot, Case, Result);
         {{record, Tag, R, Op}, Rest} -> {C#core{pending = Rest}, [record_done(Tag, R, Op, Result)]};
@@ -1107,8 +1105,6 @@ from_program(#core{children = Children} = C, {erx_prog, _, Slot, {waited, Pid, N
     end;
 from_program(C, {erx_prog, _, Slot, {file, readdir, _Open, Count, _Data}}) when Count < ?LISTING_PAGE_MIN ->
     reply(C, file_readdir, Slot, {error, einval});
-from_program(C, {erx_prog, _, Slot, {file, getattr, Open}}) ->
-    on_open(C, Slot, file_getattr, Open, fun(Desc) -> {file_getattr, {getattr, Desc, Slot}} end);
 from_program(C, {erx_prog, _, Slot, {file, readdir, Open, Count, Data}}) ->
     on_open(C, Slot, file_readdir, Open, Data,
             fun(Desc) -> {{copy, file_readdir, Count, Data}, {readdir, Desc, Slot, Count}} end);
@@ -1302,8 +1298,8 @@ done(C, Slot, local_seek, {ok, Offset}) when Offset >= 0, Offset =< ?ERX_OFF_MAX
     file_reply(C, local_seek, Slot, {ok, Offset});
 done(C, Slot, local_seek, {ok, _Past}) ->
     file_reply(C, local_seek, Slot, {error, eio});
-done(C, Slot, Case, {ok, #file_info{} = Info}) when Case =:= file_getattr; Case =:= file_stat ->
-    checked_reply(C, Case, Slot, {ok, stat(Info)}, {error, eoverflow});
+done(C, Slot, file_stat, {ok, #file_info{} = Info}) ->
+    checked_reply(C, file_stat, Slot, {ok, stat(Info)}, {error, eoverflow});
 done(C, Slot, file_readlink, {ok, Text}) ->
     checked_reply(C, file_readlink, Slot, {ok, Text}, {error, eio});
 done(C, Slot, local_chdir, {cwd, Text}) ->

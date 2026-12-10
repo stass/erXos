@@ -155,8 +155,9 @@ seek(Description, Slot, Offset, Whence) ->
     Description ! {request, self(), Slot, {seek, Offset, Whence}},
     ok.
 
--doc "The file's attributes, its times in whole POSIX seconds, for reply slot `Slot`.".
--spec getattr(pid(), non_neg_integer()) -> ok.
+-doc "The file's attributes, its times in whole POSIX seconds, answered as `Slot`: a reply slot, or
+`{record, Tag}` for a record a program's file gate carried.".
+-spec getattr(pid(), non_neg_integer() | {record, {non_neg_integer(), non_neg_integer()}}) -> ok.
 getattr(Description, Slot) ->
     Description ! {request, self(), Slot, getattr},
     ok.

@@ -447,4 +447,46 @@ item(id: :file_reply_image_bound, title: "files, a session's reply to a carried 
     `nofollow` empty-path getattr answers enotsup.
     """).
   see(target: "docs/design-file-requests.md#waiting").
+  closed(as: :done, note: "erx_file_reply and erx_file_reply_bytes take the label of the image whose port carried the reply, and the core takes it only for a record of that image (in_flight), so a FILE_REPLY on one port cannot reach another image's cell or bell (erx_file_core_test replies, with a seeded fault that does not compare the image); the grammar takes a carried record's {Entry, Generation} as a caller's tag, so the handler decodes with the record's own tag; the file core fuzz target reaches erx_file_image_owner_end. The other Lows stay open as file_carried_lows").
+}
+
+item(id: :file_carried_lows, title: "files, the carried getattr's remaining Lows", severity: :low) {
+  body(text: """
+    A late reply after an image's end counts in `erx_file_dropped` like a faulty one; `attr/1` in
+    erx_prog_handler_core.erl is a second #file_info-to-attributes converter beside the path stat's
+    `stat/1`, with qid type, blksize, blocks and nanoseconds 0 and a time before 1970 answered
+    EOVERFLOW; a `nofollow`
+    empty-path getattr answers enotsup. The path stat's `stat/1` lost its seeded faults with the
+    slot getattr's tests.
+    """).
+  see(target: "docs/design-file-requests.md#waiting").
+}
+
+item(id: :file_gate_slot_numbers, title: "files, a gate call that fails or is refused leaves its request slot refused for good", severity: :high) {
+  body(text: """
+    `erx_prog_data_call` (liberx/program/data.c) raises its slot's number for every gate call,
+    while the core's slot states take only the same number or the next one. A call the kernel
+    cancels at a pause (Fiasco's `erx_ipc_call` answers `ERX_EDEAD` and does not retry, against
+    design-fiasco.md's "The pause") or a record the core refuses `EINVAL` in its run path leaves
+    liberx's number past the core's, and every later record on that slot is `EINVAL`. Fix by
+    construction: the core keeps every answer it gives to a next-number record, refusals
+    included, so a resend replays it, and the call stub resends a cancelled call with the same
+    number. A fork's child must also start its numbers where its new core image does.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-file-requests.md#waiting").
+}
+
+item(id: :file_gate_closed_wait_hold, title: "files, a gate record's closed wait records no obligation", severity: :medium) {
+  body(text: """
+    The design has the file call's send record its request as the thread's obligation
+    (`erx_op_hold`) before the gate call and release it at the reply, so no handler runs and
+    exec's quiesce waits for it; `erx_op_hold` does not exist, and `erx_prog_data_call`, like the
+    channel's `reply_wait`, waits without it. Nothing breaks while `erx_prog_wake_sleep` runs no
+    handlers. Also open: file.h's comment on fstat still names the deleted `{file, getattr,
+    Open}`, design-bench.md cites it, the late-reply case runs under ASan and UBSan but not TSan,
+    the gate's direct (non-wait) answer is not exercised on the host, and a reply status outside
+    0 or a positive errno reads as success.
+    """).
+  see(target: "docs/design-file-requests.md#waiting").
 }

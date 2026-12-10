@@ -54,11 +54,12 @@ int	erx_file_thread_image_start(ErlDrvTermData port, void *area, uint64_t bytes,
 void	erx_file_thread_image_end(uint64_t label);
 
 /*
- * The owner's reply, bytes of len, to the record entry and generation name, of operation op.
+ * The owner's reply, bytes of len, to the record entry and generation name, of operation op, through
+ * the port of the image with label, whose records alone it may answer.
  * True when the core took it, *ring then the label of the image whose doorbell to ring, or 0
  * when its image has ended; false when the core dropped it.
  */
-bool	erx_file_thread_reply(uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
+bool	erx_file_thread_reply(uint64_t label, uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
 	    uint64_t *ring);
 
 #endif /* !ERX_FILE_THREAD_H */
