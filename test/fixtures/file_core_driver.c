@@ -176,8 +176,8 @@ snap(const world_t *wd, snapshot_t *s)
 	CHECK(s->core != NULL, "no memory");
 	memcpy(s->core, wd->core, wd->size);
 	for (int i = 0; i < IMAGES; i++) {
-		s->area[i] = malloc(sizeof(area_t));
-		CHECK(s->area[i] != NULL, "no memory");
+		CHECK(posix_memalign((void **)&s->area[i], 4096, sizeof(area_t)) == 0,
+		    "no memory");
 		memcpy(s->area[i], wd->area[i], sizeof(area_t));
 	}
 }
