@@ -520,11 +520,11 @@ test_replies(void)
 
 	/* A detached record's reply is finished with nothing written, and frees the index. */
 	snap(&wd, &s);
-	CHECK(erx_file_image_end(wd.core, wd.label[1]) && wd.core->image[1].state == IMAGE_ENDED, "not detached");
+	CHECK(erx_file_image_end(wd.core, wd.label[1]) && wd.core->image[1].caller.state == CALLER_ENDED, "not detached");
 	CHECK(answer_read(&wd, ERX_FILE_OWNER_SESSION, a.tag, ERX_FILE_OP_READ, 2, 9, &ring) && ring == 0,
 	    "a detached reply not finished");
 	CHECK(memcmp(wd.area[1], s.area[1], sizeof(area_t)) == 0, "a detached reply wrote into the area");
-	CHECK(wd.core->image[1].state == IMAGE_FREE, "the index not freed");
+	CHECK(wd.core->image[1].caller.state == CALLER_FREE, "the index not freed");
 	unsnap(&s);
 	world_free(&wd);
 	printf("ok replies\n");

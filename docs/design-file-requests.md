@@ -3009,12 +3009,17 @@ opens: an open past them answers `EMFILE`, never a number given
 before. A 32-bit number could not say this: any split of it runs out
 after 2^32 opens, about 70 minutes at that rate.
 
-**What the tables cost.** An open row is about 40 bytes: its
-generation and state, the qid, the access mode, append and walked mark
-its owner's answer set, its word, and one link, which holds it in its
-table's free rows or in the queue of end records. A grant row's table
-is then 160 KiB, and a server's tables 160 KiB for each grant row of
-its shape, laid out once when the core starts. An end record carries
+**What the tables cost.** An open row is 48 bytes: its generation and
+state, the qid, the access mode, append and walked mark its owner's
+answer set, its word, and one link, which holds it in its table's free
+rows or in the queue of end records. A grant row's table is then
+192 KiB of address space, and a server's tables 192 KiB for each grant
+row of its shape, laid out once when the core starts. The core writes a
+table's row only when an open first reaches it, since a table gives out
+the rows it has never written first, the longest free; so where the
+core's block is memory a page of which is given only when first
+written, a table costs a page for each 85 opens made through its grant
+row, and reaches its 192 KiB only once 4,096 have been made. An end record carries
 no record, only its row's words, so its room is its row: the queue of
 end records links rows, grant rows and open rows alike, and an end
 record's tag names its row as a record's tag names its entry among the
@@ -4079,7 +4084,7 @@ full, and opens through the owner whose answers cross the close of their node's 
 | A grant's opens are its own table (host, the serving core with one client domain holding two grants, and a stand-in owner) | 4,096 opens through one grant are made and the next answers `EMFILE` at the core, while the other grant still makes 4,096; after a `close` the full grant opens once more | one table for the lane shared by its grants: the second grant's open answers `EMFILE` before its 4,096 |
 | A grant needs a live lane (host, the serving core with a stand-in owner, and the serving core's fuzz target, whose sequences make grants before a lane comes up and after it ends) | `grant/5` for a domain whose lane is not up, and for one whose lane has ended, answers `enotconn` and makes no row; after a lane comes up for the domain the grant is made, and the lane's end brings its end record; every word comes back | the lane check removed: the grant made after the lane's end never sends its end record, and its word never comes back |
 | A later place passes its own check first (host, the serving core with one client domain holding two grants, and a stand-in owner) | a `rename` whose `to` is a closed open of the record's grant answers `EBADF`, one whose `to` is a revoked grant's number `EACCES`, and one whose `to` is a live open of the other grant `EXDEV`; none reaches the owner | a later place looked up only among the first grant's rows: the closed open answers `EXDEV` |
-| One label space (host, a core with images and lanes) | an image and a lane given the same index of the caller table have different labels, a lane's step refuses an image's label and an image's step a lane's, and a reply's ring names the caller its record came from | images and lanes in two tables: the first image and the first lane share a label, and a lane's reply rings the image |
+| One label space (host, a core with images and lanes) | the first image and the first lane, each the first entry of its kind in the caller table, have different labels, a lane's step refuses an image's label and an image's step a lane's, and a reply's ring names the caller its record came from | images and lanes in two tables: the first image and the first lane share a label, and a lane's reply rings the image |
 | An open keeps the qid of what it opened (host, the serving core with a stand-in owner) | an `open` of a file by two names through a directory, then a `readdir` through it, answers `ENOTDIR` at the core; an `open` with no names of a directory, then a `readdir`, reaches the owner; a `mkdir` with `hold` keeps the made directory's qid; an `ok` answer to an `open` with no qid is dropped and counted | the first qid of the reply's list kept: the `readdir` through the file's open reaches the owner |
 | A writable handle only on a window tree (host, `erx_facets` over a registry holding an `rw` grant of the `windows` interface, an `ro` one, and an `rw` grant of `files`) | `file_grant(Name, rw)` answers `{Owner, No, rw}` for the `rw` windows grant, and `eacces` for the `ro` windows grant and for the `rw` files grant; `ro` and `rx` answer as before | `rw` given for any `rw` grant: the files grant's handle writes outside every namespace entry |
 | A stopped reader stops no owner (host, two client domains at one owner over stand-in connections, the first of which refuses every send) | the second client's 100 `stat`s are answered while the first holds 16 answered records; once the first connection takes sends, its 16 replies arrive once each, in order, and the owner holds no row | the owner's plain send: the owner suspends and the second client's `stat` never returns |

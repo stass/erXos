@@ -7,23 +7,24 @@
  * The serving core's rows (include/erx/file_core.h; docs/design-file-requests.md,
  * "The serving core", "Grants and opens are rows of the core" to "What the
  * core compares"): client domains' record lanes as callers of the core, the
- * owners' grant rows, each lane's table of owner opens, the checks a record
- * passes before it reaches an owner, and the end records by which each row's
- * word comes back.
+ * owners' grant rows, each made on a live lane, each grant's own table of
+ * owner opens, the checks a record passes before it reaches an owner, and the
+ * one path by which each row's word comes back.
  *
  * Every row that carries a word ends in two moves.  The event that ends it
  * makes it ending, which no record finds; a later such event finds it ending
- * and does nothing.  Its word then comes back by one path: an open's end
- * record is queued in that step (a client's close is its own), and a grant's
- * once its count of open rows reaches zero (grant_settle), so it reaches the
- * owner behind every record handed on through the grant.  The owner's answer
- * to the end record frees the row.  An open answered after its grant or its
- * domain ended makes no row, and its word comes back in the reply's answer.
+ * and does nothing.  Its word then comes back once, with its kind: an open's
+ * end record is queued in that step (a client's close carries its word
+ * itself), and a grant's once its table has no row in use (grant_settle), so
+ * it reaches the owner behind every record handed on through the grant.  A
+ * row hands its word back when the word leaves the core and keeps none after
+ * (row_t's holds), so no later event can hand it back again.  At an owner's
+ * end every row of it that still holds its word queues it free.
  *
- * The records in flight hold one entry for each lane position and one for
- * each row's end record, so taking an entry never fails: a lane's index is
- * given out again only once no record from it is in flight and no row of its
- * open table is in use, and a grant row once its end record is answered.
+ * An end record is its row: the queue links rows, and an end record's tag
+ * names its row's id past the records in flight, so queuing one never needs
+ * room.  A lane's index is given out again once no record from it is in
+ * flight; a grant row names its lane by label, so it outlives the index.
  */
 
 #include <errno.h>
@@ -38,12 +39,13 @@
 
 #include "erx_file_core_impl.h"
 
-#define	INDEX_BITS	16
-#define	INDEX_MASK	(ERX_FILE_IMAGES_MAX - 1)
+#define	OPENS			ERX_FILE_GRANT_OPENS
 /* An open row's last generation: the row retires when that open ends. */
 #define	OPEN_GENERATION_LAST	UINT32_MAX
+/* A close of an ended owner's open, which the core answers itself. */
+#define	CLOSED_HERE		(-1)
 
-/* The places a record reached: its grant row, and the open row of each place that names an open. */
+/* The places a record reached: its grant row, and the open row of its grant's table each open place names. */
 typedef struct reached {
 	uint32_t		grant;
 	uint32_t		nplaces;
@@ -51,40 +53,55 @@ typedef struct reached {
 	uint32_t		open[ERX_FILE_PLACES_MAX];
 } reached_t;
 
-static uint64_t
-lane_label(const erx_file_core_t *c, uint32_t index)
+static open_row_t *
+open_at(erx_file_core_t *c, uint32_t g, uint32_t place)
 {
-	return (c->lane[index].generation << INDEX_BITS | index);
+	return (&c->open[(size_t)g * OPENS + place]);
+}
+
+/* The row an end record's id names: a grant row's index, or past them an open row's place among the tables. */
+static row_t *
+row_at(erx_file_core_t *c, uint32_t id)
+{
+	return (id < c->grants ? &c->grant[id].row : &c->open[id - c->grants].row);
+}
+
+static uint32_t
+open_id(const erx_file_core_t *c, uint32_t g, uint32_t place)
+{
+	return (c->grants + g * OPENS + place);
 }
 
 /* The live lane label names, or NULL. */
 static lane_t *
 live_lane(erx_file_core_t *c, uint64_t label)
 {
-	uint64_t index = label & INDEX_MASK;
-	lane_t *l;
+	uint32_t index = caller_live(c, label);
 
-	if (index >= c->lanes)
-		return (NULL);
-	l = &c->lane[index];
-	return (l->state == LANE_LIVE && l->generation == label >> INDEX_BITS ? l : NULL);
+	return (index != CALLER_NONE && index >= c->images ? &c->lane[index - c->images] : NULL);
 }
 
-/* An ended lane's index is free once nothing rests on it: no record in flight and no open row in use. */
+static uint64_t
+label_of_lane(erx_file_core_t *c, const lane_t *l)
+{
+	return (caller_label(c, c->images + (uint32_t)(l - c->lane)));
+}
+
+/* An ended lane's index is free once no record from it is in flight. */
 static void
 lane_settle(lane_t *l)
 {
-	if (l->state == LANE_ENDED && l->detached == 0 && l->used == 0)
-		l->state = LANE_FREE;
+	if (l->caller.state == CALLER_ENDED && l->caller.detached == 0)
+		l->caller.state = CALLER_FREE;
 }
 
-/* Answers the record held at the lane's tag with errno alone. */
+/* Answers the record held at the lane's tag with a status alone. */
 static void
-lane_refuse(lane_t *l, erx_file_tag_t tag, int32_t error)
+lane_status(lane_t *l, erx_file_tag_t tag, int32_t status)
 {
-	erx_file_reply_t rep = { .status = error, .size = ERX_FILE_STATUS_BYTES };
+	erx_file_reply_t rep = { .status = status, .size = ERX_FILE_STATUS_BYTES };
 
-	memcpy(rep.head, &error, sizeof(error));
+	memcpy(rep.head, &status, sizeof(status));
 	(void)erx_file_lane_answer(l->end, tag, &rep, NULL);
 }
 
@@ -102,169 +119,167 @@ static uint32_t
 live_grant(const erx_file_core_t *c, uint64_t number)
 {
 	for (uint32_t i = 0; i < c->grants; i++)
-		if (c->grant[i].state == ROW_LIVE && c->grant[i].number == number)
+		if (c->grant[i].row.state == ROW_LIVE && c->grant[i].number == number)
 			return (i);
 	return (ROW_NONE);
 }
 
 static uint64_t
-open_number(const lane_t *l, uint32_t index)
+open_number(erx_file_core_t *c, uint32_t g, uint32_t place)
 {
-	return ((uint64_t)l->row[index].generation << 32 | index);
+	return ((uint64_t)open_at(c, g, place)->row.generation << 32 | (g * OPENS + place));
 }
 
-/* The index of the live open row of l that number names by index and generation, or ROW_NONE. */
-static uint32_t
-live_open(const erx_file_core_t *c, const lane_t *l, uint64_t number)
+/* The open row of a grant made on lane label that number names by place and generation, or NULL. */
+static open_row_t *
+named_open(erx_file_core_t *c, uint64_t label, uint64_t number, uint32_t *g, uint32_t *place)
 {
 	uint32_t index = (uint32_t)number;
+	open_row_t *o;
 
-	if (index >= c->opens || l->row[index].state != ROW_LIVE || l->row[index].generation != number >> 32)
-		return (ROW_NONE);
-	return (index);
+	*g = index / OPENS;
+	*place = index % OPENS;
+	if (*g >= c->grants || c->grant[*g].row.state == ROW_FREE || c->grant[*g].lane != label ||
+	    *place >= c->grant[*g].fresh)
+		return (NULL);
+	o = open_at(c, *g, *place);
+	return (o->row.generation == number >> 32 ? o : NULL);
 }
 
-/* Queues entry f, an end record, behind every record handed on before it. */
+/* Queues row id behind everything queued before it, its word to come back as kind. */
 static void
-queue(erx_file_core_t *c, flight_t *f)
+queue(erx_file_core_t *c, uint32_t id, erx_file_back_kind_t kind)
 {
-	uint32_t e = (uint32_t)(f - c->flight);
+	row_t *r = row_at(c, id);
 
-	f->queued = true;
-	f->next = FLIGHT_NONE;
-	if (c->queue_tail == FLIGHT_NONE)
-		c->queue_head = e;
+	r->queued = true;
+	r->kind = (uint8_t)kind;
+	r->next = ROW_NONE;
+	if (c->queue_tail == ROW_NONE)
+		c->queue_head = id;
 	else
-		c->flight[c->queue_tail].next = e;
-	c->queue_tail = e;
+		row_at(c, c->queue_tail)->next = id;
+	c->queue_tail = id;
 }
 
-/* Queues the end record of grant row g, or, with lane and open, of that open row. */
 static void
-end_record(erx_file_core_t *c, uint32_t g, uint32_t lane, uint32_t open)
+grant_free(erx_file_core_t *c, uint32_t g)
 {
-	flight_t *f = flight_take(c, FLIGHT_END);
-
-	f->owner = c->grant[g].owner;
-	f->grant = g;
-	f->lane = lane;
-	f->open = open;
-	f->record = (erx_file_record_t){ .form = ERX_FILE_OWNER, .op = &erx_file_ops[ERX_FILE_OP_CLOSE] };
-	queue(c, f);
+	c->grant[g].row.state = ROW_FREE;
+	c->grant[g].row.word = 0;
 }
 
-/* An ending grant with no open left sends its end record, once. */
+/*
+ * An ending grant whose table has no row in use queues its end record, once:
+ * it holds its word until the record is taken.  An ended owner's grant goes
+ * once its table is empty and its word has been taken.
+ */
 static void
 grant_settle(erx_file_core_t *c, uint32_t g)
 {
 	grant_t *gr = &c->grant[g];
 
-	if (gr->state != ROW_ENDING || gr->count != 0 || gr->sent)
+	if (gr->used != 0 || gr->row.queued)
 		return;
-	gr->sent = true;
-	end_record(c, g, ROW_NONE, ROW_NONE);
+	if (gr->row.state == ROW_ENDING && gr->row.holds)
+		queue(c, g, ERX_FILE_BACK_CLUNK);
+	else if (gr->row.state == ROW_ORPHAN)
+		grant_free(c, g);
 }
 
-/* Makes live open row index of lane ending, and queues its end record. */
+/* Makes live open row place of grant g ending, and queues its end record. */
 static void
-open_end(erx_file_core_t *c, uint32_t lane, uint32_t index)
+open_end(erx_file_core_t *c, uint32_t g, uint32_t place)
 {
-	c->lane[lane].row[index].state = ROW_ENDING;
-	end_record(c, c->lane[lane].row[index].grant, lane, index);
+	open_at(c, g, place)->row.state = ROW_ENDING;
+	queue(c, open_id(c, g, place), ERX_FILE_BACK_CLUNK);
 }
 
-/* Takes an open row of l for grant g, counted against it; ROW_NONE when the table is full. */
+/* Takes a row of grant g's table, the longest free first; ROW_NONE when all 4,096 are taken. */
 static uint32_t
-open_take(erx_file_core_t *c, lane_t *l, uint32_t g)
+open_take(erx_file_core_t *c, uint32_t g)
 {
-	uint32_t index;
-	open_row_t *o;
+	grant_t *gr = &c->grant[g];
+	uint32_t place, generation;
 
-	if (l->free != ROW_NONE) {
-		index = l->free;
-		l->free = l->row[index].next;
-	} else if (l->fresh < c->opens) {
-		index = l->fresh++;
+	if (gr->fresh < OPENS) {
+		/* A row never written, free since the core began: its first open has generation 1. */
+		place = gr->fresh++;
+		generation = 1;
+	} else if (gr->free_head != ROW_NONE) {
+		place = gr->free_head;
+		generation = open_at(c, g, place)->row.generation + 1;
+		gr->free_head = open_at(c, g, place)->row.next;
+		if (gr->free_head == ROW_NONE)
+			gr->free_tail = ROW_NONE;
 	} else {
 		return (ROW_NONE);
 	}
-	o = &l->row[index];
-	o->generation++;
-	o->state = ROW_MAKING;
-	o->grant = g;
-	o->word = 0;
-	o->qid = (erx_file_qid_t){ 0 };
-	o->access = ERX_FILE_ACCESS_NONE;
-	o->append = false;
-	o->walked = false;
-	c->grant[g].count++;
-	l->used++;
-	return (index);
+	*open_at(c, g, place) = (open_row_t){ .row = { .generation = generation, .state = ROW_MAKING } };
+	gr->used++;
+	return (place);
 }
 
-/* Frees open row index of l, or retires it after its last generation, and settles its grant and lane. */
+/* Frees open row place of grant g at the tail of its free rows, or retires it after its last generation. */
 static void
-open_free(erx_file_core_t *c, lane_t *l, uint32_t index)
+open_free(erx_file_core_t *c, uint32_t g, uint32_t place)
 {
-	open_row_t *o = &l->row[index];
-	uint32_t g = o->grant;
+	grant_t *gr = &c->grant[g];
+	open_row_t *o = open_at(c, g, place);
 
-	c->grant[g].count--;
-	l->used--;
-	o->word = 0;
-	if (o->generation == OPEN_GENERATION_LAST) {
-		o->state = ROW_RETIRED;
+	gr->used--;
+	o->row.word = 0;
+	o->row.holds = false;
+	if (o->row.generation == OPEN_GENERATION_LAST) {
+		o->row.state = ROW_RETIRED;
 	} else {
-		o->state = ROW_FREE;
-		o->next = l->free;
-		l->free = index;
+		o->row.state = ROW_FREE;
+		o->row.next = ROW_NONE;
+		if (gr->free_tail == ROW_NONE)
+			gr->free_head = place;
+		else
+			open_at(c, g, gr->free_tail)->row.next = place;
+		gr->free_tail = place;
 	}
 	grant_settle(c, g);
-	lane_settle(l);
+}
+
+/* An open nothing finds goes once its word, queued free, has been taken. */
+static void
+open_settle(erx_file_core_t *c, uint32_t g, uint32_t place)
+{
+	open_row_t *o = open_at(c, g, place);
+
+	if (o->row.state == ROW_DEAD && !o->row.queued)
+		open_free(c, g, place);
 }
 
 /* Makes grant row g ending: each of its live owner opens ends, and it sends its own end record once none is left. */
 static void
 grant_end(erx_file_core_t *c, uint32_t g)
 {
-	c->grant[g].state = ROW_ENDING;
-	for (uint32_t li = 0; li < c->lanes; li++) {
-		lane_t *l = &c->lane[li];
-
-		if ((l->state != LANE_LIVE && l->state != LANE_ENDED) || l->domain != c->grant[g].domain)
-			continue;
-		for (uint32_t i = 0; i < l->fresh; i++)
-			if (l->row[i].state == ROW_LIVE && l->row[i].grant == g)
-				open_end(c, li, i);
-	}
+	c->grant[g].row.state = ROW_ENDING;
+	for (uint32_t i = 0; i < c->grant[g].fresh; i++)
+		if (open_at(c, g, i)->row.state == ROW_LIVE)
+			open_end(c, g, i);
 	grant_settle(c, g);
 }
 
 bool
 erx_file_lane_up(erx_file_core_t *c, erx_file_lane_server_t *end, uint64_t domain, uint64_t *label)
 {
+	for (uint32_t i = 0; i < c->lanes; i++)
+		if (c->lane[i].caller.state == CALLER_LIVE && c->lane[i].domain == domain)
+			return (false);
 	for (uint32_t i = 0; i < c->lanes; i++) {
 		lane_t *l = &c->lane[i];
 
-		if (l->state != LANE_FREE)
+		if (!caller_give(c, c->images + i, label))
 			continue;
-		if (l->generation + 1 >= c->generation_end) {
-			l->state = LANE_RETIRED;
-			continue;
-		}
-		l->generation++;
-		l->state = LANE_LIVE;
 		l->domain = domain;
 		l->end = end;
-		l->detached = 0;
 		for (uint32_t p = 0; p < ERX_FILE_LANE_POSITIONS; p++)
 			l->entry[p] = FLIGHT_NONE;
-		/* A new connection numbers its opens afresh: no number of the last one reaches it. */
-		memset(l->row, 0, (size_t)c->opens * sizeof(open_row_t));
-		l->used = 0;
-		l->free = ROW_NONE;
-		l->fresh = 0;
-		*label = lane_label(c, i);
 		return (true);
 	}
 	return (false);
@@ -281,14 +296,31 @@ erx_file_lane_down(erx_file_core_t *c, uint64_t label)
 		if (l->entry[p] == FLIGHT_NONE)
 			continue;
 		c->flight[l->entry[p]].attached = false;
-		l->detached++;
+		l->caller.detached++;
 		l->entry[p] = FLIGHT_NONE;
 	}
-	l->state = LANE_ENDED;
+	l->caller.state = CALLER_ENDED;
 	l->end = NULL;
-	for (uint32_t g = 0; g < c->grants; g++)
-		if (c->grant[g].state == ROW_LIVE && c->grant[g].domain == l->domain)
+	for (uint32_t g = 0; g < c->grants; g++) {
+		grant_t *gr = &c->grant[g];
+
+		if (gr->lane != label)
+			continue;
+		if (gr->row.state == ROW_LIVE) {
 			grant_end(c, g);
+			continue;
+		}
+		if (gr->row.state != ROW_ORPHAN)
+			continue;
+		/* The opens an ended owner left go with their client's lane. */
+		for (uint32_t i = 0; i < gr->fresh; i++) {
+			if (open_at(c, g, i)->row.state != ROW_ORPHAN)
+				continue;
+			open_at(c, g, i)->row.state = ROW_DEAD;
+			open_settle(c, g, i);
+		}
+		grant_settle(c, g);
+	}
 	lane_settle(l);
 	return (true);
 }
@@ -307,18 +339,14 @@ writable(const open_row_t *o)
 
 /*
  * Checks 6 and 7 of "What the core compares", in the rung-3 owner's order
- * (admit/3 in erx_fs_owner.erl): an open's or a held mkdir's count, then
- * what an operation on an open needs of its access and kind.  o is the
- * record's open row when its first place is an open field.
+ * (admit/3 in erx_fs_owner.erl): an open's or a held mkdir's room in its
+ * grant's table, then what an operation on an open needs of its access and
+ * kind.  o is the record's open row when its first place is an open field.
  */
 static int
-admit_op(const erx_file_core_t *c, const lane_t *l, const erx_file_record_t *r, const grant_t *g,
-    const open_row_t *o)
+admit_op(const erx_file_record_t *r, const grant_t *g, const open_row_t *o)
 {
-	/* A grant's count, and the room in its domain's table, bound the opens a record may make. */
-	bool spent = g->count >= ERX_FILE_GRANT_OPENS;
-
-	spent = spent || (l->free == ROW_NONE && l->fresh == c->opens);
+	bool spent = g->fresh == OPENS && g->free_head == ROW_NONE;
 
 	switch (r->op->number) {
 	case ERX_FILE_OP_OPEN: {
@@ -369,49 +397,66 @@ admit_op(const erx_file_core_t *c, const lane_t *l, const erx_file_record_t *r, 
 }
 
 /*
- * "What the core compares", checks 1 to 7, of record r from lane l, whose
- * peer is the sending domain (check 1; the decoder made check 8): its first
- * place gives its one grant, a live grant row of l's domain or the grant of
- * a live open of l's table; every later place is looked up among that
- * grant's rows alone.  0 with what it reached, or the errno to answer.
+ * Checks 2 and 3 of "What the core compares" for place p of a record from
+ * the lane with label: a grant place names a live grant made on the lane
+ * (EACCES), an open place a live open of a grant made on it (EBADF), or an
+ * open an ended owner left (EIO).  0 with its grant row and its open's place.
  */
 static int
-admit(const erx_file_core_t *c, const lane_t *l, const erx_file_record_t *r, reached_t *at)
+place_check(erx_file_core_t *c, uint64_t label, const erx_file_place_t *p, uint32_t *g, uint32_t *open)
 {
+	open_row_t *o;
+
+	*open = ROW_NONE;
+	if (p->kind == ERX_FILE_PLACE_GRANT) {
+		*g = live_grant(c, p->number);
+		return (*g == ROW_NONE || c->grant[*g].lane != label ? EACCES : 0);
+	}
+	if ((o = named_open(c, label, p->number, g, open)) == NULL)
+		return (EBADF);
+	if (o->row.state == ROW_ORPHAN)
+		return (EIO);
+	return (o->row.state == ROW_LIVE ? 0 : EBADF);
+}
+
+/*
+ * "What the core compares", checks 1 to 7, of record r from lane l, whose
+ * peer is the sending domain (check 1; the decoder made check 8): every
+ * place passes check 2 or 3 first; the first gives the record's one grant,
+ * and every later place must be that grant or an open of its table (check
+ * 4).  0 with what it reached, CLOSED_HERE for a close of an open an ended
+ * owner left, or the errno to answer.
+ */
+static int
+admit(erx_file_core_t *c, const lane_t *l, const erx_file_record_t *r, reached_t *at)
+{
+	uint64_t label = label_of_lane(c, l);
 	const open_row_t *first = NULL;
-	const grant_t *g;
+	int error;
 
 	at->nplaces = erx_file_record_places(r, at->place);
 	for (uint32_t k = 0; k < at->nplaces; k++) {
-		const erx_file_place_t *p = &at->place[k];
+		uint32_t g;
 
-		at->open[k] = ROW_NONE;
-		if (p->kind == ERX_FILE_PLACE_GRANT) {
-			if (k == 0) {
-				at->grant = live_grant(c, p->number);
-				if (at->grant == ROW_NONE || c->grant[at->grant].domain != l->domain)
-					return (EACCES);
-			} else if (p->number != c->grant[at->grant].number) {
-				return (EXDEV);
-			}
-			continue;
+		error = place_check(c, label, &at->place[k], &g, &at->open[k]);
+		if (error == EIO && k == 0 && r->op->number == ERX_FILE_OP_CLOSE) {
+			at->grant = g;
+			return (CLOSED_HERE);
 		}
-		at->open[k] = live_open(c, l, p->number);
-		if (k == 0) {
-			if (at->open[k] == ROW_NONE)
-				return (EBADF);
-			at->grant = l->row[at->open[k]].grant;
-			/* An open field, not a walk from an open: the operation acts on the open itself. */
-			if (!(erx_file_nodes[r->op->fields].rules & ERX_FILE_RULE_PLACE))
-				first = &l->row[at->open[k]];
-		} else if (at->open[k] == ROW_NONE || l->row[at->open[k]].grant != at->grant) {
+		if (error != 0)
+			return (error);
+		if (k == 0)
+			at->grant = g;
+		else if (g != at->grant)
 			return (EXDEV);
-		}
 	}
-	g = &c->grant[at->grant];
-	if (erx_file_record_writes(r) && g->rights != ERX_FILE_RW)
+	/* An open field, not a walk from an open: the operation acts on the open itself. */
+	if (at->nplaces > 0 && at->place[0].kind == ERX_FILE_PLACE_OPEN &&
+	    !(erx_file_nodes[r->op->fields].rules & ERX_FILE_RULE_PLACE))
+		first = open_at(c, at->grant, at->open[0]);
+	if (erx_file_record_writes(r) && c->grant[at->grant].rights != ERX_FILE_RW)
 		return (EROFS);
-	return (admit_op(c, l, r, g, first));
+	return (admit_op(r, &c->grant[at->grant], first));
 }
 
 /* Whether r makes an owner open when its owner answers it ok: an open, or a mkdir with hold. */
@@ -434,6 +479,7 @@ erx_file_lane_step(erx_file_core_t *c, uint64_t label, uint32_t position, uint8_
 {
 	lane_t *l = live_lane(c, label);
 	erx_file_tag_t ltag;
+	open_row_t *o;
 	reached_t at;
 	flight_t *f;
 	uint32_t e;
@@ -457,8 +503,16 @@ erx_file_lane_step(erx_file_core_t *c, uint64_t label, uint32_t position, uint8_
 	default:
 		return (ERX_FILE_LANE_THEN_NOTHING);
 	}
-	if ((error = admit(c, l, r, &at)) != 0) {
-		lane_refuse(l, ltag, error);
+	error = admit(c, l, r, &at);
+	if (error == CLOSED_HERE) {
+		/* Its owner ended: no owner is left to answer the close, and the open goes. */
+		open_at(c, at.grant, at.open[0])->row.state = ROW_DEAD;
+		open_settle(c, at.grant, at.open[0]);
+		lane_status(l, ltag, 0);
+		return (ERX_FILE_LANE_THEN_NOTHING);
+	}
+	if (error != 0) {
+		lane_status(l, ltag, error);
 		return (ERX_FILE_LANE_THEN_NOTHING);
 	}
 	f = flight_take(c, FLIGHT_LANE);
@@ -471,20 +525,25 @@ erx_file_lane_step(erx_file_core_t *c, uint64_t label, uint32_t position, uint8_
 	f->record.tail.copy = NULL;
 	l->entry[position] = e;
 	if (makes_open(r))
-		f->open = open_take(c, l, at.grant);
+		f->open = open_take(c, at.grant);
 	else if (at.nplaces > 0 && at.place[0].kind == ERX_FILE_PLACE_OPEN)
 		f->open = at.open[0];
 	if (f->open != ROW_NONE)
-		f->open_generation = l->row[f->open].generation;
-	/* A client's close is its open's end record. */
-	if (r->op->number == ERX_FILE_OP_CLOSE)
-		l->row[f->open].state = ROW_ENDING;
+		f->open_generation = open_at(c, at.grant, f->open)->row.generation;
 	*out = (erx_file_carry_t){ .owner = f->owner, .tag = { .entry = e, .generation = f->generation },
 	    .op = r->op->number, .end = ERX_FILE_END_NONE, .record = r, .nwords = 1 };
-	out->word[0] = c->grant[at.grant].word;
+	out->word[0] = c->grant[at.grant].row.word;
 	for (uint32_t k = 0; k < at.nplaces; k++)
 		if (at.place[k].kind == ERX_FILE_PLACE_OPEN)
-			out->word[out->nwords++] = l->row[at.open[k]].word;
+			out->word[out->nwords++] = open_at(c, at.grant, at.open[k])->row.word;
+	/* A client's close is its open's end record: the word leaves the row with it. */
+	if (r->op->number == ERX_FILE_OP_CLOSE) {
+		o = open_at(c, at.grant, f->open);
+		out->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = o->row.word };
+		o->row.state = ROW_CLOSING;
+		o->row.holds = false;
+		o->row.word = 0;
+	}
 	return (ERX_FILE_LANE_THEN_CARRY);
 }
 
@@ -504,80 +563,127 @@ erx_file_owner_start(erx_file_core_t *c, uint32_t *owner)
 	return (false);
 }
 
+/* The owner whose row id is: its grant's. */
+static uint32_t
+row_owner(const erx_file_core_t *c, uint32_t id)
+{
+	return (c->grant[id < c->grants ? id : (id - c->grants) / OPENS].owner);
+}
+
+/* An ended owner's open row: one a client holds stays as an ended open, and its word, if it holds one, is queued free. */
+static void
+open_orphan(erx_file_core_t *c, uint32_t g, uint32_t place)
+{
+	row_t *r = &open_at(c, g, place)->row;
+
+	switch (r->state) {
+	case ROW_LIVE:
+		r->state = ROW_ORPHAN;
+		break;
+	case ROW_ENDING:
+		r->state = ROW_DEAD;
+		break;
+	case ROW_MAKING:
+	case ROW_CLOSING:
+		/* Its record in flight was answered EIO; it holds no word. */
+		r->state = ROW_DEAD;
+		break;
+	default:
+		return;
+	}
+	if (r->holds)
+		queue(c, open_id(c, g, place), ERX_FILE_BACK_FREE);
+	open_settle(c, g, place);
+}
+
 bool
 erx_file_owner_end(erx_file_core_t *c, uint32_t owner)
 {
 	owner_t *o = live_owner(c, owner);
-	uint32_t head = FLIGHT_NONE, tail = FLIGHT_NONE;
+	uint32_t head = ROW_NONE, tail = ROW_NONE;
 
 	if (o == NULL)
 		return (false);
 	/* Its end records leave the queue; the queue keeps the others in their order. */
-	for (uint32_t e = c->queue_head, next; e != FLIGHT_NONE; e = next) {
-		next = c->flight[e].next;
-		if (c->flight[e].owner == owner) {
-			c->flight[e].queued = false;
+	for (uint32_t id = c->queue_head, next; id != ROW_NONE; id = next) {
+		row_t *r = row_at(c, id);
+
+		next = r->next;
+		if (row_owner(c, id) == owner) {
+			r->queued = false;
 			continue;
 		}
-		c->flight[e].next = FLIGHT_NONE;
-		if (tail == FLIGHT_NONE)
-			head = e;
+		r->next = ROW_NONE;
+		if (tail == ROW_NONE)
+			head = id;
 		else
-			c->flight[tail].next = e;
-		tail = e;
+			row_at(c, tail)->next = id;
+		tail = id;
 	}
 	c->queue_head = head;
 	c->queue_tail = tail;
 	for (uint32_t e = 0; e < c->flights; e++) {
 		flight_t *f = &c->flight[e];
 
-		if (!f->live || f->kind == FLIGHT_IMAGE || f->owner != owner)
+		if (!f->live || f->kind != FLIGHT_LANE || f->owner != owner)
 			continue;
-		if (f->kind == FLIGHT_LANE && f->attached) {
+		if (f->attached) {
 			lane_t *l = &c->lane[f->lane];
 
-			lane_refuse(l, f->lane_tag, EIO);
+			lane_status(l, f->lane_tag, EIO);
 			l->entry[f->lane_tag.entry] = FLIGHT_NONE;
-		} else if (f->kind == FLIGHT_LANE) {
-			c->lane[f->lane].detached--;
+		} else {
+			c->lane[f->lane].caller.detached--;
+			lane_settle(&c->lane[f->lane]);
 		}
 		flight_finish(c, e);
 	}
-	/* Its grants go first, so freeing their opens sends no end record. */
-	for (uint32_t g = 0; g < c->grants; g++)
-		if (c->grant[g].state != ROW_FREE && c->grant[g].owner == owner)
-			c->grant[g] = (grant_t){ .state = ROW_FREE };
-	for (uint32_t li = 0; li < c->lanes; li++) {
-		lane_t *l = &c->lane[li];
+	/* Its grants first, so that ending their opens queues no end record; then each row's word, free. */
+	for (uint32_t g = 0; g < c->grants; g++) {
+		grant_t *gr = &c->grant[g];
 
-		for (uint32_t i = 0; i < l->fresh; i++) {
-			open_row_t *row = &l->row[i];
-
-			if ((row->state == ROW_MAKING || row->state == ROW_LIVE || row->state == ROW_ENDING) &&
-			    c->grant[row->grant].state == ROW_FREE)
-				open_free(c, l, i);
-		}
-		lane_settle(l);
+		if (gr->row.state == ROW_FREE || gr->owner != owner)
+			continue;
+		gr->row.state = ROW_ORPHAN;
+		if (gr->row.holds)
+			queue(c, g, ERX_FILE_BACK_FREE);
+		for (uint32_t i = 0; i < gr->fresh; i++)
+			open_orphan(c, g, i);
+		grant_settle(c, g);
 	}
 	o->live = false;
 	return (true);
 }
 
-bool
+int
 erx_file_grant(erx_file_core_t *c, uint32_t owner, uint64_t domain, erx_file_rights_t rights, uint64_t root,
     uint64_t word, uint64_t *number)
 {
+	uint32_t li;
+
 	if (live_owner(c, owner) == NULL || rights < ERX_FILE_RO || rights > ERX_FILE_RX)
-		return (false);
+		return (EINVAL);
+	for (li = 0; li < c->lanes; li++)
+		if (c->lane[li].caller.state == CALLER_LIVE && c->lane[li].domain == domain)
+			break;
+	if (li == c->lanes)
+		return (ENOTCONN);
 	for (uint32_t g = 0; g < c->grants; g++) {
-		if (c->grant[g].state != ROW_FREE)
+		grant_t *gr = &c->grant[g];
+
+		if (gr->row.state != ROW_FREE)
 			continue;
-		c->grant[g] = (grant_t){ .state = ROW_LIVE, .rights = (uint8_t)rights, .owner = owner,
-		    .number = c->grant_next++, .domain = domain, .root = root, .word = word };
-		*number = c->grant[g].number;
-		return (true);
+		/* The row's generation and its table's rows go on from the grant made on it before. */
+		gr->row = (row_t){ .word = word, .generation = gr->row.generation + 1, .state = ROW_LIVE, .holds = true };
+		gr->rights = (uint8_t)rights;
+		gr->owner = owner;
+		gr->number = c->grant_next++;
+		gr->lane = label_of_lane(c, &c->lane[li]);
+		gr->root = root;
+		*number = gr->number;
+		return (0);
 	}
-	return (false);
+	return (ENFILE);
 }
 
 int
@@ -594,69 +700,98 @@ erx_file_revoke(erx_file_core_t *c, uint32_t owner, uint64_t number)
 bool
 erx_file_next(erx_file_core_t *c, erx_file_carry_t *out)
 {
-	uint32_t e = c->queue_head;
-	flight_t *f;
+	uint32_t id = c->queue_head, g;
+	row_t *r;
 
-	if (e == FLIGHT_NONE)
+	if (id == ROW_NONE)
 		return (false);
-	f = &c->flight[e];
-	c->queue_head = f->next;
-	if (c->queue_head == FLIGHT_NONE)
-		c->queue_tail = FLIGHT_NONE;
-	f->queued = false;
-	f->next = FLIGHT_NONE;
-	*out = (erx_file_carry_t){ .owner = f->owner, .tag = { .entry = e, .generation = f->generation },
-	    .op = ERX_FILE_OP_CLOSE, .end = f->open == ROW_NONE ? ERX_FILE_END_GRANT : ERX_FILE_END_OPEN, .nwords = 1 };
-	out->word[0] = c->grant[f->grant].word;
-	if (f->open != ROW_NONE)
-		out->word[out->nwords++] = c->lane[f->lane].row[f->open].word;
+	r = row_at(c, id);
+	c->queue_head = r->next;
+	if (c->queue_head == ROW_NONE)
+		c->queue_tail = ROW_NONE;
+	r->queued = false;
+	r->next = ROW_NONE;
+	g = id < c->grants ? id : (id - c->grants) / OPENS;
+	*out = (erx_file_carry_t){ .owner = c->grant[g].owner, .back = { .kind = r->kind, .word = r->word } };
+	r->holds = false;
+	r->word = 0;
+	if (out->back.kind == ERX_FILE_BACK_FREE) {
+		if (id < c->grants)
+			grant_settle(c, g);
+		else
+			open_settle(c, g, (id - c->grants) % OPENS);
+		return (true);
+	}
+	out->tag = (erx_file_tag_t){ .entry = c->flights + id, .generation = r->generation };
+	out->op = ERX_FILE_OP_CLOSE;
+	out->end = id < c->grants ? ERX_FILE_END_GRANT : ERX_FILE_END_OPEN;
+	out->nwords = 1;
+	out->word[0] = id < c->grants ? out->back.word : c->grant[g].row.word;
+	if (id >= c->grants)
+		out->word[out->nwords++] = out->back.word;
 	return (true);
 }
 
-/* The owner answered end record f: its row ends. */
-static void
-end_answered(erx_file_core_t *c, const flight_t *f)
+/*
+ * The owner answered the end record tag names: the row ends.  False when tag
+ * names no row whose end record owner holds, with nothing changed.
+ */
+static bool
+end_answered(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op)
 {
-	if (f->open != ROW_NONE)
-		open_free(c, &c->lane[f->lane], f->open);
+	uint32_t id = tag.entry - c->flights, g, place;
+	row_t *r;
+
+	if (op != ERX_FILE_OP_CLOSE || id >= c->grants + c->grants * OPENS)
+		return (false);
+	g = id < c->grants ? id : (id - c->grants) / OPENS;
+	place = id < c->grants ? ROW_NONE : (id - c->grants) % OPENS;
+	/* An open row past its table's fresh rows was never written. */
+	if (place != ROW_NONE && place >= c->grant[g].fresh)
+		return (false);
+	r = row_at(c, id);
+	if (r->state != ROW_ENDING || r->queued || r->holds || r->generation != tag.generation ||
+	    c->grant[g].owner != owner)
+		return (false);
+	if (place == ROW_NONE)
+		grant_free(c, g);
 	else
-		c->grant[f->grant] = (grant_t){ .state = ROW_FREE };
+		open_free(c, g, place);
+	return (true);
 }
 
 /*
  * What the owner's answer to f does to the rows it names, before anything is
- * published: made says the answer made an owner open or moved one, with
- * word.  Answers whether a client that lives is answered EIO instead: an
- * open made after its grant or its domain ended, whose word comes back.
+ * published: word is the open's when the answer made an owner open or moved
+ * one.  Answers whether a client that lives is answered EIO instead: an open
+ * made after its grant or its lane ended, which is made ending at once.
  */
 static bool
 rows_answered(erx_file_core_t *c, const flight_t *f, bool ok, const uint64_t *word, erx_file_reply_t *out,
     erx_file_served_t *done)
 {
-	lane_t *l = &c->lane[f->lane];
-	open_row_t *o = f->open != ROW_NONE ? &l->row[f->open] : NULL;
+	open_row_t *o = f->open != ROW_NONE ? open_at(c, f->grant, f->open) : NULL;
 	/* The open a remove or a rename_open acts on, while it lives: it may have ended and its row gone since. */
-	bool same = o != NULL && o->state == ROW_LIVE && o->generation == f->open_generation;
+	bool same = o != NULL && o->row.state == ROW_LIVE && o->row.generation == f->open_generation;
 	erx_file_place_t places[ERX_FILE_PLACES_MAX];
 
 	switch (f->record.op->number) {
 	case ERX_FILE_OP_CLOSE:
-		open_free(c, l, f->open);
+		open_free(c, f->grant, f->open);
 		return (false);
 	case ERX_FILE_OP_REMOVE:
 		/* A remove that crossed its open's end finds it ending and sends nothing more. */
 		if (ok && same)
-			open_end(c, f->lane, f->open);
+			open_end(c, f->grant, f->open);
 		return (false);
 	case ERX_FILE_OP_RENAME_OPEN:
 		if (word == NULL)
 			return (false);
-		done->back = true;
-		if (!same) {
-			done->word = *word;
-		} else {
-			done->word = o->word;
-			o->word = *word;
+		/* The two words share the open's handle: the one the row does not keep comes back free. */
+		done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_FREE, .word = *word };
+		if (same) {
+			done->back.word = o->row.word;
+			o->row.word = *word;
 		}
 		return (false);
 	default:
@@ -665,21 +800,18 @@ rows_answered(erx_file_core_t *c, const flight_t *f, bool ok, const uint64_t *wo
 	if (!makes_open(&f->record))
 		return (false);
 	if (word == NULL) {
-		open_free(c, l, f->open);
+		open_free(c, f->grant, f->open);
 		return (false);
 	}
-	if (!f->attached || c->grant[f->grant].state != ROW_LIVE) {
-		done->back = true;
-		done->word = *word;
-		open_free(c, l, f->open);
+	o->row.word = *word;
+	o->row.holds = true;
+	if (!f->attached || c->grant[f->grant].row.state != ROW_LIVE) {
+		open_end(c, f->grant, f->open);
 		return (true);
 	}
 	(void)erx_file_record_places(&f->record, places);
-	o->state = ROW_LIVE;
-	o->word = *word;
+	o->row.state = ROW_LIVE;
 	o->walked = places[0].names > 0;
-	o->access = ERX_FILE_ACCESS_NONE;
-	o->append = false;
 	if (f->record.op->number == ERX_FILE_OP_OPEN) {
 		erx_file_open_head_t h;
 
@@ -690,7 +822,7 @@ rows_answered(erx_file_core_t *c, const flight_t *f, bool ok, const uint64_t *wo
 		o->walked = true;
 	}
 	(void)erx_file_reply_qid(&f->record, out, &o->qid);
-	erx_file_reply_set_open(&f->record, out, open_number(l, f->open));
+	erx_file_reply_set_open(&f->record, out, open_number(c, f->grant, f->open));
 	return (false);
 }
 
@@ -699,20 +831,20 @@ erx_file_serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uin
     size_t head_len, const void *slot, size_t slot_len, const uint64_t *word, erx_file_reply_t *out, uint8_t *copy,
     erx_file_served_t *done)
 {
-	flight_t *f = flight_named(c, owner, tag, op, FLIGHT_LANE);
+	flight_t *f;
 	/* A reply's tail lands in the record's lane slot, so it is held to a slot's bytes. */
 	size_t bound = slot_len < ERX_PROG_DATA_SLOT_BYTES ? slot_len : ERX_PROG_DATA_SLOT_BYTES;
 	bool moves, ok = false;
 	lane_t *l;
 
 	*done = (erx_file_served_t){ 0 };
-	if (f == NULL || (f->kind == FLIGHT_END && word != NULL))
-		goto drop;
-	if (f->kind == FLIGHT_END) {
-		end_answered(c, f);
-		flight_finish(c, tag.entry);
+	if (tag.entry >= c->flights) {
+		if (word != NULL || !end_answered(c, owner, tag, op))
+			goto drop;
 		return (true);
 	}
+	if ((f = flight_named(c, owner, tag, op, FLIGHT_LANE)) == NULL)
+		goto drop;
 	l = &c->lane[f->lane];
 	moves = makes_open(&f->record) || f->record.op->number == ERX_FILE_OP_RENAME_OPEN;
 	if (f->attached) {
@@ -730,9 +862,9 @@ erx_file_serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uin
 	if (f->attached) {
 		(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);
 		l->entry[f->lane_tag.entry] = FLIGHT_NONE;
-		done->ring = lane_label(c, f->lane);
+		done->ring = label_of_lane(c, l);
 	} else {
-		l->detached--;
+		l->caller.detached--;
 	}
 	flight_finish(c, tag.entry);
 	lane_settle(l);

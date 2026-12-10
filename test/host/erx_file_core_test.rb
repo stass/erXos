@@ -39,7 +39,7 @@ class ErxFileCoreTest < Minitest::Test
     'a refused record moves its slot' =>
       ["\ts = &im->slot[w.slot];\n", "\ts = &im->slot[w.slot];\n\ts->number = w.sequence;\n", 'quiet'],
     'the label without its generation' =>
-      ['im->state == IMAGE_LIVE && im->generation == label >> INDEX_BITS', 'im->state == IMAGE_LIVE', 'held'],
+      ['k->state == CALLER_LIVE && k->generation == label >> INDEX_BITS', 'k->state == CALLER_LIVE', 'held'],
     'the owner not compared' => [' f->owner != owner ||', ' (owner & 0) != 0 ||', 'replies'],
     'the generation not compared' => [' f->generation != tag.generation ||', '', 'replies'],
     'the sequence word stored before the reply' =>

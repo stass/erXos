@@ -8,12 +8,14 @@
  * input"): the serving core's grant and open rows under sequences of records
  * from three client domains, domain 1 holding two grants on the tree with
  * different roots and rights, with grants made, taken back and made again,
- * numbers sent by the wrong domain, replies and refusals in any order, and
- * lanes ending between them.  Each input byte pair is an event.  A flat model
- * of every word checks what the core hands an owner: a record's grant word is
- * a live grant of the sending domain, every open word one made through that
- * grant, a record that writes comes only through a read-write grant, and no
- * word comes back twice or while its row lives.
+ * grants asked for a domain whose lane is down, numbers sent by the wrong
+ * domain, replies and refusals in any order, lanes ending between them, and
+ * the owner ending and starting again.  Each four input bytes are an event.
+ * A flat model of every word checks what the core hands an owner: a record's
+ * grant word is a live grant of the sending domain, every open word one made
+ * through that grant, a record that writes comes only through a read-write
+ * grant, and every word comes back exactly once, clunk or free, none while
+ * its row lives.
  */
 
 #include <errno.h>
@@ -25,6 +27,7 @@
 #include <erx/file_core.h>
 #include <erx/file_lane.h>
 
+#include "erx_file_core_impl.h"
 #include "file_serve_msgs.h"
 
 int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
@@ -97,12 +100,17 @@ lane_new(uint32_t i, uint64_t domain)
 	return (erx_file_lane_up(core, erx_file_lane_server_init(l->smem, &s, &c), domain, &l->label));
 }
 
-/* What the core hands an owner holds to the model. */
+/* What the core hands an owner holds to the model; a word handed back free reaches no owner. */
 static void
 carried(const lane_mem_t *l, const erx_file_carry_t *c)
 {
 	const model_t *g = &model[c->word[0]];
 
+	if (c->back.kind == ERX_FILE_BACK_FREE) {
+		REQUIRE(l == NULL && c->nwords == 0);
+		word_back(c->back.word);
+		return;
+	}
 	REQUIRE(c->owner == owner && c->nwords >= 1 && c->word[0] <= nwords && !g->open && g->state == 1);
 	if (c->end == ERX_FILE_END_NONE) {
 		REQUIRE(l != NULL && g->domain == l->domain);
@@ -111,10 +119,12 @@ carried(const lane_mem_t *l, const erx_file_carry_t *c)
 	for (uint32_t k = 1; k < c->nwords; k++)
 		REQUIRE(c->word[k] <= nwords && model[c->word[k]].open && model[c->word[k]].grant == c->word[0] &&
 		    model[c->word[k]].state == 1);
-	if (c->op == ERX_FILE_OP_CLOSE && c->end != ERX_FILE_END_GRANT)
-		word_back(c->word[1]);
-	else if (c->end == ERX_FILE_END_GRANT)
-		word_back(c->word[0]);
+	/* A close, the client's or the core's, hands back the word the owner lets go of, and nothing else does. */
+	REQUIRE((c->op == ERX_FILE_OP_CLOSE) == (c->back.kind == ERX_FILE_BACK_CLUNK));
+	if (c->back.kind == ERX_FILE_BACK_CLUNK) {
+		REQUIRE(c->back.word == (c->end == ERX_FILE_END_GRANT ? c->word[0] : c->word[1]));
+		word_back(c->back.word);
+	}
 	REQUIRE(npending < PENDING);
 	pending[npending++] = *c;
 }
@@ -196,8 +206,10 @@ answer(uint32_t i, bool ok)
 		memcpy(h, &status, 4);
 		REQUIRE(erx_file_serve_reply(core, owner, c.tag, c.op, h, 8, slot, 0, NULL, &out, copy, &done));
 	}
-	if (done.back)
-		word_back(done.word);
+	if (done.back.kind != ERX_FILE_BACK_NONE) {
+		REQUIRE(done.back.kind == ERX_FILE_BACK_FREE && c.op == ERX_FILE_OP_RENAME_OPEN);
+		word_back(done.back.word);
+	}
 	if (w != 0 && out.status == 0 && c.op == ERX_FILE_OP_OPEN)
 		memcpy(&model[w].number, (const uint8_t *)out.head + offsetof(erx_file_open_reply_t, open), 8);
 }
@@ -214,12 +226,13 @@ drain(void)
 int
 LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
-	erx_file_shape_t sh = { .lanes = DOMAINS * 2, .owners = 2, .grants = 8, .opens = 64, .label_end = UINT64_C(1) << 40 };
+	erx_file_shape_t sh = { .lanes = DOMAINS * 2, .owners = 2, .grants = 8, .label_end = UINT64_C(1) << 40 };
 	uint64_t next_domain = 1;
 	void *mem;
 
 	if (posix_memalign(&mem, 64, erx_file_core_size(&sh)) != 0)
 		abort();
+	memset(mem, 0, erx_file_core_size(&sh));
 	core = erx_file_core_init(mem, &sh);
 	REQUIRE(core != NULL && erx_file_owner_start(core, &owner));
 	nwords = npending = 0;
@@ -236,7 +249,12 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			model_t g = { .rights = (uint8_t)(1 + data[2] % 3), .domain = lanes[i].domain };
 			uint64_t w = word_new(g);
 
-			if (!erx_file_grant(core, owner, g.domain, g.rights, data[3], w, &model[w].number))
+			int error = erx_file_grant(core, owner, g.domain, g.rights, data[3], w, &model[w].number);
+
+			/* A grant is made only on a live lane, so its lane's end will hand its word back. */
+			REQUIRE(error == 0 || error == ENFILE || (error == ENOTCONN && lanes[i].label == 0));
+			REQUIRE(lanes[i].label != 0 || error == ENOTCONN);
+			if (error != 0)
 				model[w].state = 2;
 			break;
 		}
@@ -259,6 +277,9 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 				lanes[i].label = 0;
 			break;
 		default:
+			/* The owner ends: its records in flight are answered EIO, and its words come back free. */
+			REQUIRE(erx_file_owner_end(core, owner) && erx_file_owner_start(core, &owner));
+			npending = 0;
 			break;
 		}
 		drain();
@@ -274,6 +295,10 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	}
 	for (uint64_t w = 1; w <= nwords; w++)
 		REQUIRE(model[w].state == 2);
+	/* And the core holds no row: an ended owner's opens went with their lanes. */
+	for (uint32_t g = 0; g < sh.grants; g++)
+		REQUIRE(core->grant[g].row.state == ROW_FREE && core->grant[g].used == 0);
+	REQUIRE(core->queue_head == ROW_NONE);
 	free(mem);
 	return (0);
 }
