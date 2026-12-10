@@ -599,7 +599,7 @@ item(id: :prim_file_core_kind_gaps, title: "files, prim_file's core provider kin
     suite's /tmp cases (stdio, fileio, pathcalls, dirio), which reach it through the handler; no
     seeded fault pins a wrong errno, a second close or a path past ERX_PATH_MAX; and no fuzz target
     steps the by-names steps with decoded names and arguments (the names' check itself is
-    `release_names`'s target). The walk takes one core step per name. A test needs ERTS with the
+    `release_names`'s target). The walk takes one core step per name, each from the root. Open from review: a directory opened without `directory` opens where stock answers eisdir; chmod and utimens by path open the file to read, so a mode without the owner read bit answers eacces where POSIX lets the owner change it (a by-names setattr step of the core would fix both that and the three opens of a write_file_info); an append write takes its offset from an fstat before the write; read of 0 bytes on a write-only open answers ok, not ebadf; O_NOFOLLOW on a link answers eloop, not emlink; a time before the epoch is einval; `erx_identity/1` has no core entry; and listing and dirents repeat one pagination loop. A test needs ERTS with the
     file core: a guest Erlang case, or hosted mode once its core is reachable from a test.
     """).
   see(target: "docs/design-tmp.md#starting-and-mounting").

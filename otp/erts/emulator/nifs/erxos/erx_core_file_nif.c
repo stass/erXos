@@ -71,6 +71,7 @@ typedef struct core_call {
 	void			*out;
 	const void		*data;
 	uint64_t		 count;
+	erx_file_rights_t	 rights;
 	erx_file_tmp_answer_t	 answer;
 } core_call_t;
 
@@ -79,14 +80,14 @@ typedef struct core_call {
 
 static ErlNifResourceType *open_type;
 
-/* The one step function: the call's step of the core, as the Erlang's image, through /tmp's rw entry. */
+/* The one step function: the call's step of the core, as the Erlang's image, held to the entry's rights. */
 static erx_file_effects_t
 core_step(erx_file_core_t *c, void *arg)
 {
 	core_call_t *k = arg;
 	const uint64_t label = erx_file_thread_erlang();
 	const int64_t now = erts_os_system_time();
-	const erx_file_entry_t entry = { .rights = ERX_FILE_RW, .dev = 0 };
+	const erx_file_entry_t entry = { .rights = k->rights, .dev = 0 };
 	erx_file_tmp_answer_t *a = &k->answer;
 
 	switch (k->op) {
@@ -107,11 +108,11 @@ core_step(erx_file_core_t *c, void *arg)
 	case OP_READDIR:
 		return (erx_file_open_readdir(c, label, k->open, k->offset, k->out, k->count, now, a));
 	case OP_MKDIR:
-		return (erx_file_tmp_mkdir(c, label, k->names, k->mode, ERX_FILE_RW, now, a));
+		return (erx_file_tmp_mkdir(c, label, k->names, k->mode, k->rights, now, a));
 	case OP_UNLINK:
-		return (erx_file_tmp_unlink(c, label, k->names, k->unlink, ERX_FILE_RW, now, a));
+		return (erx_file_tmp_unlink(c, label, k->names, k->unlink, k->rights, now, a));
 	case OP_RENAME:
-		return (erx_file_tmp_rename(c, label, k->names, k->to, ERX_FILE_RW, now, a));
+		return (erx_file_tmp_rename(c, label, k->names, k->to, k->rights, now, a));
 	case OP_READLINK:
 		return (erx_file_tmp_readlink(c, label, k->names, k->out, now, a));
 	}
@@ -282,6 +283,21 @@ get_access(ErlNifEnv *env, ERL_NIF_TERM term, enum erx_tmp_access *access)
 	return (true);
 }
 
+/* The rights of the entry a path resolved through: ro, rw or rx. */
+static bool
+get_rights(ErlNifEnv *env, ERL_NIF_TERM term, erx_file_rights_t *rights)
+{
+	if (enif_is_identical(term, enif_make_atom(env, "ro")))
+		*rights = ERX_FILE_RO;
+	else if (enif_is_identical(term, enif_make_atom(env, "rw")))
+		*rights = ERX_FILE_RW;
+	else if (enif_is_identical(term, enif_make_atom(env, "rx")))
+		*rights = ERX_FILE_RX;
+	else
+		return (false);
+	return (true);
+}
+
 /* Closes the open once, under its lock: 0, or the close's errno; a second close is EBADF. */
 static int
 close_once(core_open_t *o)
@@ -323,8 +339,9 @@ open_down(ErlNifEnv *env, void *obj, ErlNifPid *pid, ErlNifMonitor *mon)
 }
 
 /*
- * open_nif(Names, Access, Options, Mode): an open of Names, read, write or read_write, with
- * Options (get_options) and Mode, the permission bits of a file it makes.
+ * open_nif(Names, Access, Options, Mode, Rights): an open of Names, read, write or read_write,
+ * with Options (get_options) and Mode, the permission bits of a file it makes, through an
+ * entry of Rights (get_rights), which the open's description keeps as its authority.
  */
 static ERL_NIF_TERM
 open_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
@@ -339,7 +356,7 @@ open_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	(void)argc;
 	if (!get_names(env, argv[0], &room, &k.names) || !get_access(env, argv[1], &k.access) ||
 	    !get_options(env, argv[2], &k.options) || !enif_get_uint(env, argv[3], &k.mode) || k.mode > 07777 ||
-	    enif_self(env, &self) == NULL)
+	    !get_rights(env, argv[4], &k.rights) || enif_self(env, &self) == NULL)
 		return (posix_error(env, EINVAL));
 	o = enif_alloc_resource(open_type, sizeof(*o));
 	o->closed = true;
@@ -548,7 +565,7 @@ readdir_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	return (ok(env, list));
 }
 
-/* make_dir_nif(Names, Mode): ok, or the mkdir's error. */
+/* make_dir_nif(Names, Mode, Rights): ok, or the mkdir's error; EROFS through an entry that is not rw. */
 static ERL_NIF_TERM
 make_dir_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
@@ -557,14 +574,15 @@ make_dir_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	int error;
 
 	(void)argc;
-	if (!get_names(env, argv[0], &room, &k.names) || !enif_get_uint(env, argv[1], &k.mode) || k.mode > 07777)
+	if (!get_names(env, argv[0], &room, &k.names) || !enif_get_uint(env, argv[1], &k.mode) || k.mode > 07777 ||
+	    !get_rights(env, argv[2], &k.rights))
 		return (posix_error(env, EINVAL));
 	if ((error = run(&k)) != 0)
 		return (posix_error(env, error));
 	return (enif_make_atom(env, "ok"));
 }
 
-/* delete_nif(Names, What): the file or link (file), or the empty directory (directory), Names leads to. */
+/* delete_nif(Names, What, Rights): the file or link (file), or the empty directory (directory), Names leads to. */
 static ERL_NIF_TERM
 delete_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
@@ -573,7 +591,7 @@ delete_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	int error;
 
 	(void)argc;
-	if (!get_names(env, argv[0], &room, &k.names))
+	if (!get_names(env, argv[0], &room, &k.names) || !get_rights(env, argv[2], &k.rights))
 		return (posix_error(env, EINVAL));
 	if (enif_is_identical(argv[1], enif_make_atom(env, "file")))
 		k.unlink = ERX_TMP_UNLINK_FILE;
@@ -586,7 +604,7 @@ delete_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	return (enif_make_atom(env, "ok"));
 }
 
-/* rename_nif(From, To): moves the name From to To, within /tmp. */
+/* rename_nif(From, To, Rights): moves the name From to To, within /tmp. */
 static ERL_NIF_TERM
 rename_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
@@ -595,7 +613,8 @@ rename_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	int error;
 
 	(void)argc;
-	if (!get_names(env, argv[0], &from, &k.names) || !get_names(env, argv[1], &to, &k.to))
+	if (!get_names(env, argv[0], &from, &k.names) || !get_names(env, argv[1], &to, &k.to) ||
+	    !get_rights(env, argv[2], &k.rights))
 		return (posix_error(env, EINVAL));
 	if ((error = run(&k)) != 0)
 		return (posix_error(env, error));
@@ -641,16 +660,16 @@ load(ErlNifEnv *env, void **priv, ERL_NIF_TERM info)
 static ErlNifFunc nif_funcs[] = {
 	{ "walk_nif", 1, walk_nif, IO },
 	{ "info_nif", 1, info_nif, IO },
-	{ "open_nif", 4, open_nif, IO },
+	{ "open_nif", 5, open_nif, IO },
 	{ "close_nif", 1, close_nif, IO },
 	{ "fstat_nif", 1, fstat_nif, IO },
 	{ "setattr_nif", 2, setattr_nif, IO },
 	{ "pread_nif", 3, pread_nif, IO },
 	{ "pwrite_nif", 3, pwrite_nif, IO },
 	{ "readdir_nif", 2, readdir_nif, IO },
-	{ "make_dir_nif", 2, make_dir_nif, IO },
-	{ "delete_nif", 2, delete_nif, IO },
-	{ "rename_nif", 2, rename_nif, IO },
+	{ "make_dir_nif", 3, make_dir_nif, IO },
+	{ "delete_nif", 3, delete_nif, IO },
+	{ "rename_nif", 3, rename_nif, IO },
 	{ "read_link_nif", 1, read_link_nif, IO },
 };
 

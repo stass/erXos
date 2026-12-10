@@ -11,9 +11,12 @@ image of that core. Programs and Erlang see one /tmp.
 
 prim_file resolves a path through erx_path, walking /tmp with walk/1 and
 reading its links with link_text/1, and hands the operation the names it
-reached from /tmp's root: `{target, Names}`, or `{parent, Dir, Name}` for one
-that creates, deletes or renames. The NIFs check every name again, since any
-process can call them with any term.
+reached from /tmp's root with the rights of the entry it resolved through:
+`{target, Names, Rights}`, or `{parent, Dir, Name, Rights}` for one that
+creates, deletes or renames. The core holds every open, make, unlink and
+rename to those rights, so a read-only view of /tmp writes nothing. The NIFs
+check every name and right again, since any process can call them with any
+term.
 
 An open file is OTP's `#file_descriptor{}` with this module as its module,
 so `file` dispatches the open file's operations here. Its data holds the
@@ -45,7 +48,8 @@ whatever process reads a path, the code server included.
 -define(LISTING_MAX, 1048576).
 
 -type names() :: [binary()].
--type where() :: {target, names()} | {parent, names(), binary()}.
+-type rights() :: ro | rw | rx.
+-type where() :: {target, names(), rights()} | {parent, names(), binary(), rights()}.
 -type posix() :: atom().
 
 on_load() ->
@@ -55,16 +59,16 @@ on_load() ->
 
 walk_nif(_Names) -> erlang:nif_error(undef).
 info_nif(_Names) -> erlang:nif_error(undef).
-open_nif(_Names, _Access, _Options, _Mode) -> erlang:nif_error(undef).
+open_nif(_Names, _Access, _Options, _Mode, _Rights) -> erlang:nif_error(undef).
 close_nif(_Open) -> erlang:nif_error(undef).
 fstat_nif(_Open) -> erlang:nif_error(undef).
 setattr_nif(_Open, _Change) -> erlang:nif_error(undef).
 pread_nif(_Open, _Offset, _Size) -> erlang:nif_error(undef).
 pwrite_nif(_Open, _Offset, _Bytes) -> erlang:nif_error(undef).
 readdir_nif(_Open, _Cookie) -> erlang:nif_error(undef).
-make_dir_nif(_Names, _Mode) -> erlang:nif_error(undef).
-delete_nif(_Names, _What) -> erlang:nif_error(undef).
-rename_nif(_From, _To) -> erlang:nif_error(undef).
+make_dir_nif(_Names, _Mode, _Rights) -> erlang:nif_error(undef).
+delete_nif(_Names, _What, _Rights) -> erlang:nif_error(undef).
+rename_nif(_From, _To, _Rights) -> erlang:nif_error(undef).
 read_link_nif(_Names) -> erlang:nif_error(undef).
 
 %% By names ------------------------------------------------------------------
@@ -75,34 +79,43 @@ walk(Names) -> walk_nif(Names).
 
 link_text(Names) -> read_link_nif(Names).
 
--spec read_file_info(where()) -> {ok, #file_info{}} | {error, posix()}.
-read_file_info({target, Names}) -> info(info_nif(Names)).
+%% The node's #file_info{}, bare, as every provider's info call answers it.
+-spec read_file_info(where()) -> #file_info{} | {error, posix()}.
+read_file_info({target, Names, _Rights}) ->
+    case info(info_nif(Names)) of
+        {ok, Info} -> Info;
+        Error -> Error
+    end.
 
-read_link({target, Names}) -> read_link_nif(Names).
+read_link({target, Names, _Rights}) -> read_link_nif(Names).
 
-list_dir({target, Names}) ->
-    with_open(Names, read, [directory], fun(Open) -> listing(Open, 0, 0, []) end).
+list_dir({target, Names, Rights}) ->
+    with_open(Names, Rights, read, [directory], fun(Open) -> listing(Open, 0, 0, []) end).
 
 %% A directory, made with stock's mode less the umask, or with a native program's Mode.
 make_dir(Where) -> make_dir(Where, 8#755).
 
-make_dir({parent, Dir, Name}, Mode) -> make_dir_nif(Dir ++ [Name], Mode band 8#7777).
+make_dir({parent, Dir, Name, Rights}, Mode) -> make_dir_nif(Dir ++ [Name], Mode band 8#7777, Rights).
 
-delete({parent, Dir, Name}) -> delete_nif(Dir ++ [Name], file).
+delete({parent, Dir, Name, Rights}) -> delete_nif(Dir ++ [Name], file, Rights).
 
-del_dir({parent, Dir, Name}) -> delete_nif(Dir ++ [Name], directory).
+del_dir({parent, Dir, Name, Rights}) -> delete_nif(Dir ++ [Name], directory, Rights).
 
-rename({parent, FromDir, FromName}, {parent, ToDir, ToName}) ->
-    rename_nif(FromDir ++ [FromName], ToDir ++ [ToName]).
+%% A rename writes both directories, so it is rw only when both entries are.
+rename({parent, FromDir, FromName, FromRights}, {parent, ToDir, ToName, ToRights}) ->
+    rename_nif(FromDir ++ [FromName], ToDir ++ [ToName], both_rights(FromRights, ToRights)).
+
+both_rights(rw, rw) -> rw;
+both_rights(_, _) -> ro.
 
 %% A chmod's, a truncate's or a utimens's Change, {mode, Mode}, {size, Size} or {times,
 %% Atime, Mtime} (erx_file_remote:time_set()), through an open of the file. A size on a
 %% directory is eisdir, as kern_truncate answers.
-set_attr({target, Names}, Change) ->
+set_attr({target, Names, Rights}, Change) ->
     case {info_nif(Names), Change} of
         {{ok, {directory, _, _, _, _, _, _, _}}, {size, _}} -> {error, eisdir};
         {{ok, {Kind, _, _, _, _, _, _, _}}, _} ->
-            with_open(Names, setattr_access(Kind, Change), [], fun(Open) -> setattr(Open, Change) end);
+            with_open(Names, Rights, setattr_access(Kind, Change), [], fun(Open) -> setattr(Open, Change) end);
         {Error, _} -> Error
     end.
 
@@ -114,7 +127,7 @@ setattr_access(_, _) -> read.
 
 %% Stock's write_file_info_1 in its order, the mode then the times, which prim_file has
 %% worked out as POSIX seconds. /tmp keeps one owner, so an owner other than 0 is eperm.
-write_file_info({target, _} = Where, #file_info{uid = Uid, gid = Gid, mode = Mode, atime = Atime, mtime = Mtime}) ->
+write_file_info({target, _, _} = Where, #file_info{uid = Uid, gid = Gid, mode = Mode, atime = Atime, mtime = Mtime}) ->
     Steps = [{owner, Id} || Id <- [Uid, Gid], is_integer(Id)]
         ++ [{mode, Mode band 8#7777} || is_integer(Mode)]
         ++ [{times, seconds(Atime), seconds(Mtime)} || is_integer(Atime) orelse is_integer(Mtime)],
@@ -132,15 +145,15 @@ steps(Where, [Change | Steps]) ->
 seconds(Seconds) when is_integer(Seconds) -> {set, Seconds, 0};
 seconds(_) -> omit.
 
-set_cwd({target, Names}) ->
+set_cwd({target, Names, _Rights}) ->
     case info_nif(Names) of
         {ok, {directory, _, _, _, _, _, _, _}} -> ok;
         {ok, _} -> {error, enotdir};
         Error -> Error
     end.
 
-read_file({target, Names}) ->
-    with_open(Names, read, [], fun(Open) -> read_all(Open, 0, []) end).
+read_file({target, Names, Rights}) ->
+    with_open(Names, Rights, read, [], fun(Open) -> read_all(Open, 0, []) end).
 
 read_all(Open, Offset, Read) ->
     case pread_nif(Open, Offset, ?UNIT) of
@@ -150,10 +163,10 @@ read_all(Open, Offset, Read) ->
     end.
 
 %% Runs Act on an open of Names, which closes after it whatever Act answered.
-with_open(_Names, none, _Options, _Act) ->
+with_open(_Names, _Rights, none, _Options, _Act) ->
     {error, enotsup};
-with_open(Names, Access, Options, Act) ->
-    case open_nif(Names, Access, Options, 0) of
+with_open(Names, Rights, Access, Options, Act) ->
+    case open_nif(Names, Access, Options, 0, Rights) of
         {ok, Open} ->
             try Act(Open) after close_nif(Open) end;
         Error ->
@@ -183,22 +196,22 @@ open(Where, Modes) ->
     opened(Where, erx_file_remote:open_mode(Modes)).
 
 %% A native program's open, its flags read as erx_file_remote:flags_mode/2 reads them.
-open_flags({target, _} = Where, Flags, none) ->
+open_flags({target, _, _} = Where, Flags, none) ->
     opened(Where, erx_file_remote:flags_mode(Flags, none));
-open_flags({parent, _, _} = Where, Flags, Mode) when is_integer(Mode) ->
+open_flags({parent, _, _, _} = Where, Flags, Mode) when is_integer(Mode) ->
     opened(Where, erx_file_remote:flags_mode(Flags, Mode)).
 
 opened(Where, #{access := Access, flags := Flags, append := Append, mode := Mode}) ->
-    {Names, Create} = case Where of
-                          {target, Target} -> {Target, []};
-                          {parent, Dir, Name} -> {Dir ++ [Name], [create || is_integer(Mode)]}
-                      end,
+    {Names, Create, Rights} = case Where of
+                                  {target, Target, R} -> {Target, [], R};
+                                  {parent, Dir, Name, R} -> {Dir ++ [Name], [create || is_integer(Mode)], R}
+                              end,
     Options = Create
         ++ [exclusive || Flags band ?ERX_P9_O_EXCL =/= 0]
         ++ [truncate || Flags band ?ERX_P9_O_TRUNC =/= 0]
         ++ [append || Append]
         ++ [directory || Flags band ?ERX_P9_O_DIRECTORY =/= 0],
-    case open_nif(Names, Access, Options, made_mode(Mode)) of
+    case open_nif(Names, Access, Options, made_mode(Mode), Rights) of
         {ok, Open} -> described(Open, Append, type_of(fstat_nif(Open)));
         Error -> Error
     end.

@@ -1032,18 +1032,22 @@ erx_image(Entry, {parent, Names, _Last}, _Mode, _Ops) ->
 erx_core(Entry, {target, Names} = Where, Mode, Ops) ->
     case erx_walked(Entry, Names, Mode) of
         {stopped, Reply} -> {resume, 1, Reply};
-        {passed, _} -> (erx_core_op(Ops))(Where)
+        {passed, _} -> (erx_core_op(Ops))(erx_core_where(Entry, Where))
     end;
 erx_core(Entry, {parent, Names, Last} = Where, Mode, Ops) ->
     Directories = length(Names),
     case erx_walked(Entry, Names ++ [Last], Mode) of
-        {passed, _} -> (erx_core_op(Ops))(Where);
-        {stopped, {Kinds, {error, enoent}}} when length(Kinds) =:= Directories -> (erx_core_op(Ops))(Where);
+        {passed, _} -> (erx_core_op(Ops))(erx_core_where(Entry, Where));
+        {stopped, {Kinds, {error, enoent}}} when length(Kinds) =:= Directories -> (erx_core_op(Ops))(erx_core_where(Entry, Where));
         {stopped, Reply} -> {resume, 1, Reply}
     end.
 
 erx_core_op(#{core := Core}) -> Core;
 erx_core_op(#{}) -> fun(_Where) -> {error, enotsup} end.
+
+%% The names with the rights of the entry they lie on, which the core holds each write to.
+erx_core_where(#{rights := Rights}, {target, Names}) -> {target, Names, Rights};
+erx_core_where(#{rights := Rights}, {parent, Names, Last}) -> {parent, Names, Last, Rights}.
 
 %% What an open that writes answers at an existing name on an EROFS image, in the order
 %% of open(2) with O_CREAT, as the release's NIF answers: eexist when exclusive, emlink
@@ -1083,10 +1087,12 @@ erx_two(First, Second, #{release := Local, remote := Remote} = Ops) ->
             erx_top(Ops);
         {{release, Names}, {release, OtherNames}} ->
             Local(Names, OtherNames);
-        {{core, _, Where}, {core, _, OtherWhere}} ->
+        {{core, Entry, Where}, {core, OtherEntry, OtherWhere}} ->
             %% Both names walked as erx_settle/2 walks them, each link on the way followed.
             case {erx_settle(First, nofollow), erx_settle(Second, directory)} of
-                {{First, _}, {Second, _}} -> (maps:get(core, Ops))(Where, OtherWhere);
+                {{First, _}, {Second, _}} ->
+                    Core = maps:get(core, Ops, fun(_, _) -> {error, enotsup} end),
+                    Core(erx_core_where(Entry, Where), erx_core_where(OtherEntry, OtherWhere));
                 {{First, _}, {Moved, _}} -> erx_two(First, Moved, Ops);
                 {{Moved, _}, _} -> erx_two(Moved, Second, Ops)
             end;
