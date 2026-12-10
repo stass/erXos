@@ -103,10 +103,11 @@ handle(struct cursor *c)
 static erx_tmp_request_t
 request(struct cursor *c)
 {
-	erx_tmp_request_t q = { .op = (enum erx_tmp_op)(next(c) % 16) };
+	erx_tmp_request_t q = { .op = (enum erx_tmp_op)(next(c) % (ERX_TMP_LOOKUP + 2)) };
 
 	switch (q.op) {
 	case ERX_TMP_WALK:
+	case ERX_TMP_LOOKUP:
 		q.u.walk.dir = ino(c);
 		q.u.walk.name = PICK(c, names);
 		break;

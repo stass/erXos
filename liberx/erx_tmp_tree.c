@@ -638,8 +638,9 @@ qid(const struct node *n)
  * Operations: each answers 0, an errno or SHORT, in the oracle's order
  * --------------------------------------------------------------------- */
 
+/* A walk sets the node's walked mark; a lookup, the core's own, sets none. */
 static int
-op_walk(erx_tmp_tree_t *t, uint64_t dir, erx_tmp_bytes_t name,
+op_walk(erx_tmp_tree_t *t, uint64_t dir, erx_tmp_bytes_t name, bool mark,
     erx_tmp_reply_t *r)
 {
 	struct node *d;
@@ -651,7 +652,8 @@ op_walk(erx_tmp_tree_t *t, uint64_t dir, erx_tmp_bytes_t name,
 		return error;
 	if (removed(d) || (e = entry_find(d, name)) == NULL)
 		return ENOENT;
-	e->node->walked = true;
+	if (mark)
+		e->node->walked = true;
 	r->ino = e->node->ino;
 	r->qid = qid(e->node);
 	return 0;
@@ -1170,7 +1172,9 @@ decide(erx_tmp_tree_t *t, erx_file_reserve_t *reserve,
 
 	switch (q->op) {
 	case ERX_TMP_WALK:
-		return op_walk(t, q->u.walk.dir, q->u.walk.name, r);
+		return op_walk(t, q->u.walk.dir, q->u.walk.name, true, r);
+	case ERX_TMP_LOOKUP:
+		return op_walk(t, q->u.walk.dir, q->u.walk.name, false, r);
 	case ERX_TMP_FORGET:
 		if ((n = node_find(t, q->u.node.ino)) != NULL && n->walked) {
 			n->walked = false;

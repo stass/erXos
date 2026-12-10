@@ -24,7 +24,9 @@ class ErxFileCoreTest < Minitest::Test
   CORE = File.join(ROOT, 'liberx/erx_file_core.c')
   IMPL = File.join(ROOT, 'liberx/erx_file_core_impl.h')
   SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
+  DESC = File.join(ROOT, 'liberx/erx_file_desc.c')
   SOURCES = [SERVE, File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
+             DESC, File.join(ROOT, 'liberx/erx_tmp_tree.c'),
              File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
              File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_core_driver.c')].freeze
@@ -34,7 +36,9 @@ class ErxFileCoreTest < Minitest::Test
                  thread: ['-fsanitize=thread'] }.freeze
   MODES = { 'states' => :address, 'quiet' => :address, 'held' => :address, 'replies' => :address, 'area' => :address, 'whole' => :address,
             'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address,
-            'endcancels' => :address, 'detached' => :address, 'receiver' => :address }.freeze
+            'endcancels' => :address, 'detached' => :address, 'receiver' => :address,
+            'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
+            'short' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -86,7 +90,24 @@ class ErxFileCoreTest < Minitest::Test
       ["\t\tif (!f->live || f->owner != owner)\n", "\t\tif (!f->live || f->owner != owner || f->kind == FLIGHT_IMAGE)\n",
        'receiver', SERVE],
     "a record of an image whose owner ended queued for it" =>
-      ["\tif (!erx_file_owner_live(c, im->owner) && op", "\tif (im->owner == UINT32_MAX && op", 'receiver']
+      ["\tif (!erx_file_owner_live(c, im->owner) && op", "\tif (im->owner == UINT32_MAX && op", 'receiver'],
+    'the authority check made against the access mode' =>
+      ['== 0 && d->authority != ERX_FILE_RW) {', '== 0 && (d->access & ERX_TMP_WRITE) == 0) {', 'authority', DESC],
+    'the share made as a copy of the description' =>
+      ["\t\ta->open = open_take(c, to_label, from->description);\n",
+       "\t{ const description_t *src = &c->description[from->description];\n" \
+       "\tconst uint32_t copy = description_take(c, (description_kind_t)src->kind, (enum erx_tmp_access)src->access,\n" \
+       "\t    (erx_file_rights_t)src->authority);\n\tc->description[copy].file = src->file;\n" \
+       "\ta->open = open_take(c, to_label, copy); }\n", 'shared', DESC],
+    'an open that holds no open of the tree: the node freed at the unlink' =>
+      ['q = (erx_tmp_request_t){ .op = ERX_TMP_OPEN,', 'q = (erx_tmp_request_t){ .op = ERX_TMP_GETATTR,', 'unlinked', DESC],
+    "an open's image not compared" =>
+      ['o->label != 0 && o->label == label && o->generation', 'o->label != 0 && (label | 1) != 0 && o->generation', 'tables', DESC],
+    "an open's generation not compared: a closed number names a later open" =>
+      ['o->label == label && o->generation == number >> 32 ?', 'o->label == label ?', 'tables', DESC],
+    "an ended image's opens left open" => ["\terx_file_image_opens_end(c, label);\n", '', 'tables'],
+    'the pages past the keep left in the reserve' =>
+      ['.spare = erx_file_reserve_spare(&c->reserve) };', '.spare = { 0 } };', 'short', SERVE]
   }.freeze
 
   MODES.each_key do |mode|

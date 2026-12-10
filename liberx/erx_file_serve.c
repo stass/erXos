@@ -271,19 +271,51 @@ open_number(erx_file_core_t *c, uint32_t g, uint32_t place)
 	return ((uint64_t)open_at(c, g, place)->row.generation << 32 | (g * OPENS + place));
 }
 
-/* The live open row of a grant made on lane label that number names by place and generation, or NULL. */
+/* The live open row number names by place and generation, of any grant, or NULL. */
 static open_row_t *
-named_open(erx_file_core_t *c, uint64_t label, uint64_t number, uint32_t *g, uint32_t *place)
+numbered_open(const erx_file_core_t *c, uint64_t number, uint32_t *g, uint32_t *place)
 {
 	uint32_t index = (uint32_t)number;
 	open_row_t *o;
 
 	*g = index / OPENS;
 	*place = index % OPENS;
-	if (*g >= c->grants || c->grant[*g].lane != label || *place >= c->grant[*g].fresh)
+	if (*g >= c->grants || *place >= c->grant[*g].fresh)
 		return (NULL);
-	o = open_at(c, *g, *place);
+	o = &c->open[(size_t)*g * OPENS + *place];
 	return (o->row.state == ROW_LIVE && o->row.generation == number >> 32 ? o : NULL);
+}
+
+/* The live open row of a grant made on lane label that number names, or NULL. */
+static open_row_t *
+named_open(erx_file_core_t *c, uint64_t label, uint64_t number, uint32_t *g, uint32_t *place)
+{
+	open_row_t *o = numbered_open(c, number, g, place);
+
+	return (o != NULL && c->grant[*g].lane == label ? o : NULL);
+}
+
+uint32_t
+erx_file_open_owner(const erx_file_core_t *c, uint64_t number, erx_file_rights_t *rights)
+{
+	uint32_t g, place;
+
+	if (numbered_open(c, number, &g, &place) == NULL)
+		return (ROW_NONE);
+	*rights = (erx_file_rights_t)c->grant[g].rights;
+	return (c->grant[g].owner);
+}
+
+static void	row_step(erx_file_core_t *, uint32_t id, row_event_t);
+
+/* A description's last share is gone: its owner open ends as a client's close would end it, by its end record. */
+void
+erx_file_open_end(erx_file_core_t *c, uint64_t number)
+{
+	uint32_t g, place;
+
+	if (numbered_open(c, number, &g, &place) != NULL)
+		row_step(c, open_id(c, g, place), ROW_END);
 }
 
 /* The rows' ids end here. */
@@ -442,8 +474,6 @@ open_take(erx_file_core_t *c, uint32_t g)
 	gr->used++;
 	return (place);
 }
-
-static void	row_step(erx_file_core_t *, uint32_t id, row_event_t);
 
 /* A grant whose table has no row in use: its end record is queued, or an ended owner's grant goes. */
 static void
@@ -1171,7 +1201,7 @@ erx_file_grant(erx_file_core_t *c, uint32_t owner, uint64_t domain, erx_file_rig
 		gr->row = (row_t){ .word = word, .generation = gr->row.generation + 1, .state = ROW_LIVE };
 		gr->rights = (uint8_t)rights;
 		gr->owner = owner;
-		gr->number = c->grant_next++;
+		gr->number = c->counter++;
 		gr->lane = label_of_lane(c, &c->lane[li]);
 		gr->root = root;
 		*number = gr->number;

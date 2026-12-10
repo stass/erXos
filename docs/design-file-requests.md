@@ -1525,6 +1525,7 @@ F2FS ([design-f2fs.md](design-f2fs.md#the-interface)), the FAT volume
 
 `/tmp`'s tree keeps it by its stamps. Its handle is the stamp of the
 step that made the open, a value of the domain's file version counter,
+the core's one counter, from which it also draws grant numbers,
 which never comes twice, as a node's inode number is the stamp of the
 step that made the node; the tree keeps one **open record** under each
 handle, naming the node, the access and whether it appends, and a
@@ -2427,7 +2428,7 @@ the one home of an open file's state, for a file of any tree:
 
 | Field | What it is |
 | --- | --- |
-| the file | a node of a tree this core holds, or an owner and the open number that owner gave |
+| the file | a node of a tree this core holds, by the handle of the open record the tree keeps for it, or an owner open, a row of a grant's open table, by the number the core gave it ([The serving core](#the-serving-core), "The core numbers opens") |
 | the offset | one for every open that shares the description |
 | the status flags | `O_APPEND` and `O_NONBLOCK` |
 | the access mode | fixed at the open, checked at every read and write |
@@ -2470,6 +2471,28 @@ it, so a `close` sent while another thread's record waits removes the
 open at once and frees nothing the waiting record uses; the
 description ends, and its owner's open is closed, when the last
 waiting record completes.
+
+An image names a description only through its **open table**, the
+rows of which each name one description and carry the image's
+incarnation. An image's open is numbered as a grant's open is: the
+row's index in the low 32 bits and its generation, which never starts
+again, in the high 32, so a closed number names no later open and
+another image's number names nothing. A description is the only row
+that names its file: an owner open is named by one description, made
+when the owner's answer makes the open, and there is no second table
+of opens beside the grants' open tables. A share is an open of the
+table, so a description's shares are the opens that name it. When the
+last share goes, by a `close` or its image's end, the description
+ends with it: a node's open record is clunked, which frees a node
+already unlinked, and an owner open ends as a client's `close` ends
+it, by its end record, which carries the owner's word back once
+("Every row ends once, and its word comes back once"). An owner open
+that ended under its description, by its grant's revoke or its
+owner's end, answers `EIO` to every record on the description but its
+`close`, as an open the server ended does. `fstat` and every other
+record on a node of a tree the core holds is answered from the tree in
+the step; on an owner open it goes to the open's owner with the
+open's number, and the description keeps no attribute of its file.
 
 ### One resolver
 

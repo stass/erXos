@@ -160,7 +160,11 @@ enum erx_tmp_op {
 	ERX_TMP_RENAME,
 	ERX_TMP_FSYNC,
 	ERX_TMP_CLUNK,
-	ERX_TMP_STATFS
+	ERX_TMP_STATFS,
+	/* A walk that sets no walked mark: the file core looks a record's names
+	 * up in the step that runs it, so it holds nothing by walk
+	 * (docs/design-file-requests.md, "Trees"). */
+	ERX_TMP_LOOKUP
 };
 
 enum erx_tmp_make {
@@ -186,7 +190,7 @@ enum erx_tmp_unlink {
 typedef struct erx_tmp_request {
 	enum erx_tmp_op	op;
 	union {
-		struct { uint64_t dir; erx_tmp_bytes_t name; } walk;
+		struct { uint64_t dir; erx_tmp_bytes_t name; } walk;	/* walk, lookup */
 		struct { uint64_t ino; } node;	/* forget, getattr, hold, readlink */
 		struct {
 			uint64_t ino;

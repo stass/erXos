@@ -22,13 +22,14 @@ class ErxFileServeTest < Minitest::Test
   SOURCES = [File.join(ROOT, 'liberx/erx_file_core.c'), File.join(ROOT, 'liberx/erx_file_lane.c'),
              File.join(ROOT, 'liberx/erx_file_record.c'), File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
+             File.join(ROOT, 'liberx/erx_file_desc.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_serve_driver.c')].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
            ending table triggers release nodewords names lanecancel takes
-           lanedown ownerlane fills meets].freeze
+           lanedown ownerlane fills meets descriptions].freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -36,9 +37,9 @@ MUTANTS = {
   'the grant row looked up without its lane' =>
     ['return (*g == ROW_NONE || c->grant[*g].lane != label ? EACCES : 0);', 'return (*g == ROW_NONE ? EACCES : 0);',
      'grants'],
-  'a grant number reused' => ["\t\tgr->number = c->grant_next++;\n", "\t\tgr->number = g + 1;\n", 'grants'],
+  'a grant number reused' => ["\t\tgr->number = c->counter++;\n", "\t\tgr->number = g + 1;\n", 'grants'],
   'a number drawn from a counter of each owner' =>
-    ["\t\tgr->number = c->grant_next++;\n", "\t\tgr->number = (c->grant_next++, 1u);\n", 'owners'],
+    ["\t\tgr->number = c->counter++;\n", "\t\tgr->number = (c->counter++, 1u);\n", 'owners'],
   'a close of an open the core does not have answered EIO' =>
     ['error == EIO && r.op->number == ERX_FILE_OP_CLOSE ? 0 : error', 'error', 'owners'],
   'one table for the lane shared by its grants' =>
@@ -156,8 +157,15 @@ MUTANTS = {
   'each fill checked against the share alone' =>
     ['if (cost > o->share - charged)', 'if (cost > o->share + 0 * charged)', 'meets'],
   'an owner\'s end leaving the records of an ended lane in flight' =>
-    ["\t\tif (!f->live || f->kind != FLIGHT_LANE || f->owner != owner)\n\t\t\tcontinue;\n\t\terx_file_flight_finish",
-     "\t\tif (f->live || true)\n\t\t\tcontinue;\n\t\terx_file_flight_finish", 'ownerlane']
+    ["\t\tif (f->kind != FLIGHT_IMAGE || !f->attached) {\n\t\t\terx_file_flight_finish(c, e);\n",
+     "\t\tif (f->kind != FLIGHT_IMAGE || !f->attached) {\n\t\t\tif (f->kind == FLIGHT_LANE)\n\t\t\t\tcontinue;\n\t\t\terx_file_flight_finish(c, e);\n", 'ownerlane'],
+  "a description's last share leaving its owner open open" =>
+    ["\t\terx_file_open_end(c, d->file.open);\n", "\t\t(void)d;\n", 'descriptions', 'liberx/erx_file_desc.c'],
+  "a description's owner open ended at a share's close" =>
+    ['if (--d->shares > 0)', 'if (--d->shares > 0 && d->kind == DESCRIPTION_TMP)', 'descriptions', 'liberx/erx_file_desc.c'],
+  "an owner open a description names found by its generation alone" =>
+    ['return (o->row.state == ROW_LIVE && o->row.generation == number >> 32 ? o : NULL);',
+     'return (o->row.generation == number >> 32 ? o : NULL);', 'descriptions']
 }.freeze
 
   MODES.each do |mode|

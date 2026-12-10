@@ -15,6 +15,8 @@
 
 #include <erx/file_core.h>
 #include <erx/file_lane.h>
+#include <erx/resolve.h>
+#include <erx/tmp_tree.h>
 
 /*
  * A request slot's state (docs/design-file-requests.md, "A request slot's
@@ -302,6 +304,52 @@ void		erx_file_node_empty(erx_file_core_t *, node_name_t);
 bool		erx_file_node_close_idle(erx_file_core_t *, uint32_t owner);
 
 /*
+ * A description (docs/design-file-requests.md, "Descriptions"), the one row
+ * of an open file's state for its images: its file, a node of /tmp's tree,
+ * held by the tree's open record under handle, or an owner open, the row of
+ * a grant's open table that number names, whose end record carries the
+ * owner's word back; its offset; its access mode (enum erx_tmp_access); its
+ * authority, the rights of the entry and grant its open resolved through,
+ * fixed at the open and apart from the access mode; and shares, the image
+ * opens that name it.  It keeps no attribute of its file.  A free one is on
+ * the free list through next.
+ */
+typedef enum description_kind {
+	DESCRIPTION_FREE,
+	DESCRIPTION_TMP,
+	DESCRIPTION_OWNER
+} description_kind_t;
+
+typedef struct description {
+	uint8_t		kind;
+	uint8_t		access;
+	uint8_t		authority;
+	uint32_t	shares;
+	uint32_t	next;
+	uint64_t	offset;
+	union {
+		struct { erx_tmp_handle_t handle; uint64_t ino; } tmp;
+		uint64_t	open;
+	} file;
+} description_t;
+
+/*
+ * An image's open, a row of the core's image open table
+ * (docs/design-file-requests.md, "The file core", an image's open table):
+ * the label of the image whose open it is and the description it names.
+ * Its number is its generation in the high 32 bits and its index in the
+ * low, as an owner open's is, so a closed number names no later open.  A
+ * free row is on the free list through next, the longest free first; a row
+ * whose generation reached its last is retired.
+ */
+typedef struct image_open {
+	uint64_t	label;
+	uint32_t	generation;
+	uint32_t	description;
+	uint32_t	next;
+} image_open_t;
+
+/*
  * A client domain's record lane, a caller of the core: its peer domain, its
  * server end, and the entry each of its positions' records took.
  */
@@ -366,7 +414,13 @@ struct erx_file_core {
 	uint32_t	node_fresh;
 	uint32_t	node_free;
 	uint32_t	owner_next;
-	uint64_t	grant_next;
+	uint64_t	counter;		/* the core's one counter: grant numbers and /tmp's stamps */
+	uint32_t	opens;
+	uint32_t	open_free_head;
+	uint32_t	open_free_tail;
+	uint32_t	open_fresh;
+	uint32_t	description_fresh;
+	uint32_t	description_free;
 	image_t		*image;
 	flight_t	*flight;
 	lane_t		*lane;
@@ -376,6 +430,9 @@ struct erx_file_core {
 	node_row_t	*node;
 	cancel_cell_t	*cell;
 	erx_file_room_t	*room;
+	image_open_t	*image_open;
+	description_t	*description;
+	erx_tmp_tree_t	*tmp;
 	erx_file_reserve_t reserve;
 };
 
@@ -441,6 +498,67 @@ uint64_t	erx_file_image_status(erx_file_core_t *, uint32_t entry, int32_t status
 flight_t	*erx_file_flight_take(erx_file_core_t *, flight_kind_t, uint32_t place);
 flight_t	*erx_file_flight_named(erx_file_core_t *, uint32_t owner, erx_file_tag_t, uint16_t op, flight_kind_t);
 void		 erx_file_flight_finish(erx_file_core_t *, uint32_t entry);
+
+/*
+ * An owner open as a description names it (erx_file_serve.c): the owner of
+ * the live open number names, of any grant, with its grant's rights, or
+ * ROW_NONE when it names none;
+ * and its end, its end record queued with its word, which a number that
+ * names no live open leaves as it is.
+ */
+uint32_t	erx_file_open_owner(const erx_file_core_t *, uint64_t number, erx_file_rights_t *rights);
+void		erx_file_open_end(erx_file_core_t *, uint64_t number);
+
+/* An image's opens end at its end (erx_file_desc.c). */
+void		erx_file_image_opens_end(erx_file_core_t *, uint64_t label);
+
+/*
+ * What a description or /tmp step answers beside its effects: error, 0 or
+ * an errno, and 0 too when the step was short of pages (the effects' lack);
+ * an open's number in the image's table; a getattr's attributes; or carry,
+ * the record goes to owner naming its owner open owner_open.
+ */
+typedef struct desc_answer {
+	int		error;
+	uint64_t	open;
+	erx_tmp_attr_t	attr;
+	bool		carry;
+	uint32_t	owner;
+	uint64_t	owner_open;
+} desc_answer_t;
+
+/*
+ * The core's steps on descriptions and /tmp's tree (erx_file_desc.c), which
+ * erx_file_step runs once the resolver has placed a record: names are names
+ * in /tmp's tree from its root, as the resolver hands them, looked up with
+ * no link followed; label is the image that sends the record, and an open a
+ * number of the core's image open table, which names nothing for another
+ * image; rights is the authority the record's path resolved through.  now
+ * is the time in nanoseconds.  erx_file_desc_owner makes the description of
+ * an owner open the owner's answer made, which no other description names.
+ */
+/* An open of erx_file_tmp_open that makes its file when no name leads to one, beside the tree's ERX_TMP_O_ options. */
+#define	DESC_O_CREAT	0x100u
+_Static_assert((DESC_O_CREAT & ERX_TMP_O_ALL) == 0, "the create option is none of the tree's");
+
+ERX_FILE_EFFECTS	erx_file_tmp_start(erx_file_core_t *, uint64_t cap, int64_t now);
+ERX_FILE_EFFECTS	erx_file_tmp_open(erx_file_core_t *, uint64_t label, erx_ns_names_t names,
+			    enum erx_tmp_access access, unsigned int options, uint32_t mode, erx_file_rights_t rights,
+			    int64_t now, desc_answer_t *);
+ERX_FILE_EFFECTS	erx_file_desc_owner(erx_file_core_t *, uint64_t label, uint64_t owner_open,
+			    enum erx_tmp_access access, erx_file_rights_t rights, desc_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_share(erx_file_core_t *, uint64_t label, uint64_t open, uint64_t to_label,
+			    desc_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_close(erx_file_core_t *, uint64_t label, uint64_t open, int64_t now,
+			    desc_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_getattr(erx_file_core_t *, uint64_t label, uint64_t open, int64_t now,
+			    desc_answer_t *);
+ERX_FILE_EFFECTS	erx_file_open_setattr(erx_file_core_t *, uint64_t label, uint64_t open,
+			    const erx_tmp_changes_t *, int64_t now, desc_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_getattr(erx_file_core_t *, uint64_t label, erx_ns_names_t names, int64_t now,
+			    desc_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_unlink(erx_file_core_t *, uint64_t label, erx_ns_names_t names,
+			    enum erx_tmp_unlink kind, erx_file_rights_t rights, int64_t now, desc_answer_t *);
 
 #endif /* !ERX_FILE_CORE_IMPL_H */
 

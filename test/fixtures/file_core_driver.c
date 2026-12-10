@@ -35,10 +35,14 @@
 #include <unistd.h>
 
 #include <erx/file_core.h>
+#include <erx/resolve.h>
+#include <erx/tmp_tree.h>
 
 #include "erx_file_core_impl.h"
 
 #define	IMAGES		2
+#define	OPENS		8
+#define	TMP_CAP		(UINT64_C(1) << 22)
 #define	LABEL_END	(UINT64_C(1) << 61)
 #define	READ_COUNT	64
 
@@ -179,9 +183,9 @@ world_new(world_t *wd)
 {
 	void *mem;
 
-	wd->size = erx_file_core_size(&(erx_file_shape_t){ .images = IMAGES, .label_end = LABEL_END });
+	wd->size = erx_file_core_size(&(erx_file_shape_t){ .images = IMAGES, .opens = OPENS, .label_end = LABEL_END });
 	CHECK(posix_memalign(&mem, 64, wd->size) == 0, "no memory");
-	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .label_end = LABEL_END });
+	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .opens = OPENS, .label_end = LABEL_END });
 	CHECK(wd->core != NULL, "init refused");
 	wd->size = (size_t)((uint8_t *)wd->core->room - (uint8_t *)wd->core);
 	for (int i = 0; i < IMAGES; i++) {
@@ -195,9 +199,26 @@ world_new(world_t *wd)
 	}
 }
 
+/* Frees each page of a list a step or the reserve's end handed out: their count. */
+static uint32_t
+pages_free(erx_file_spare_t spare)
+{
+	uint32_t n = 0;
+	void *page;
+
+	while ((page = erx_file_reserve_next(&spare)) != NULL) {
+		free(page);
+		n++;
+	}
+	return (n);
+}
+
 static void
 world_free(world_t *wd)
 {
+	if (wd->core->tmp != NULL)
+		erx_tmp_tree_end(wd->core->tmp, &wd->core->reserve);
+	(void)pages_free(erx_file_reserve_end(&wd->core->reserve));
 	for (int i = 0; i < IMAGES; i++)
 		free(wd->area[i]);
 	free(wd->core);
@@ -1263,6 +1284,347 @@ test_receiver(void)
 	printf("ok receiver\n");
 }
 
+/*
+ * Descriptions and /tmp's tree in the core (docs/design-file-requests.md,
+ * "Descriptions" and "Trees"), driven as the step drives them once the
+ * resolver has placed a record: names in /tmp's tree, opens of the image
+ * open table.  A step short of pages is given them and run again, and each
+ * step's spare pages go back to the domain.
+ */
+#define	NOW	INT64_C(1700000000000000000)
+
+static erx_ns_names_t
+names(const char *text)
+{
+	return ((erx_ns_names_t){ .text = text, .len = strlen(text) });
+}
+
+/* Hands the core n pages for its reserve. */
+static void
+give(world_t *wd, uint32_t n)
+{
+	for (uint32_t i = 0; i < n; i++) {
+		void *page;
+
+		CHECK(posix_memalign(&page, ERX_TMP_PAGE, ERX_TMP_PAGE) == 0, "no memory");
+		memset(page, 0, ERX_TMP_PAGE);
+		erx_file_give(wd->core, page);
+	}
+}
+
+/* A step's effects acted on: its spare pages freed, their count; a short step's lack given, *lack its count. */
+static uint32_t
+acted(world_t *wd, erx_file_effects_t fx, uint32_t *lack)
+{
+	*lack = fx.lack;
+	give(wd, fx.lack);
+	return (pages_free(fx.spare));
+}
+
+/* The world with /tmp's tree started in the core. */
+static void
+tmp_world(world_t *wd)
+{
+	uint32_t lack;
+
+	world_new(wd);
+	(void)acted(wd, erx_file_tmp_start(wd->core, TMP_CAP, NOW), &lack);
+	CHECK(lack == 1, "a tree started in an empty reserve");
+	(void)acted(wd, erx_file_tmp_start(wd->core, TMP_CAP, NOW), &lack);
+	CHECK(lack == 0 && wd->core->tmp != NULL, "the tree not started");
+}
+
+/* An open of path in /tmp by image, run again with the pages a short step lacks: its answer. */
+static desc_answer_t
+tmp_open(world_t *wd, int image, const char *path, enum erx_tmp_access access, unsigned int options,
+    erx_file_rights_t rights)
+{
+	desc_answer_t a;
+	uint32_t lack;
+
+	do {
+		(void)acted(wd, erx_file_tmp_open(wd->core, wd->label[image], names(path), access, options, 0644, rights,
+		    NOW, &a), &lack);
+		CHECK(lack == 0 || a.error == 0, "a short step answered an error");
+	} while (lack > 0);
+	return (a);
+}
+
+static uint64_t
+opened(world_t *wd, int image, const char *path, enum erx_tmp_access access, unsigned int options,
+    erx_file_rights_t rights)
+{
+	desc_answer_t a = tmp_open(wd, image, path, access, options, rights);
+
+	CHECK(a.error == 0 && !a.carry, "open of %s answered %d", path, a.error);
+	return (a.open);
+}
+
+static desc_answer_t
+fstat_of(world_t *wd, int image, uint64_t open)
+{
+	desc_answer_t a;
+	uint32_t lack;
+
+	(void)acted(wd, erx_file_open_getattr(wd->core, wd->label[image], open, NOW, &a), &lack);
+	CHECK(lack == 0, "an fstat was short");
+	return (a);
+}
+
+static int
+fchmod_of(world_t *wd, int image, uint64_t open, uint32_t mode)
+{
+	erx_tmp_changes_t ch = { .set = ERX_TMP_SET_MODE, .mode = mode };
+	desc_answer_t a;
+	uint32_t lack;
+
+	(void)acted(wd, erx_file_open_setattr(wd->core, wd->label[image], open, &ch, NOW, &a), &lack);
+	CHECK(!a.carry && lack == 0, "a /tmp setattr carried or was short");
+	return (a.error);
+}
+
+static int
+close_of(world_t *wd, int image, uint64_t open)
+{
+	desc_answer_t a;
+	uint32_t lack;
+
+	(void)acted(wd, erx_file_open_close(wd->core, wd->label[image], open, NOW, &a), &lack);
+	return (a.error);
+}
+
+static uint64_t
+shared(world_t *wd, int image, uint64_t open, int to)
+{
+	desc_answer_t a;
+	uint32_t lack;
+
+	(void)acted(wd, erx_file_open_share(wd->core, wd->label[image], open, wd->label[to], &a), &lack);
+	CHECK(a.error == 0, "share of %llx answered %d", (unsigned long long)open, a.error);
+	return (a.open);
+}
+
+static int
+unlink_of(world_t *wd, int image, const char *path, erx_file_rights_t rights)
+{
+	desc_answer_t a;
+	uint32_t lack;
+
+	(void)acted(wd, erx_file_tmp_unlink(wd->core, wd->label[image], names(path), ERX_TMP_UNLINK_FILE, rights, NOW,
+	    &a), &lack);
+	return (a.error);
+}
+
+static desc_answer_t
+stat_of(world_t *wd, int image, const char *path)
+{
+	desc_answer_t a;
+	uint32_t lack;
+
+	(void)acted(wd, erx_file_tmp_getattr(wd->core, wd->label[image], names(path), NOW, &a), &lack);
+	return (a);
+}
+
+/* The free file nodes /tmp's tree counts, read by its statfs. */
+static uint64_t
+ffree(world_t *wd)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_STATFS };
+	erx_tmp_reply_t r;
+	uint32_t lack;
+
+	CHECK(erx_tmp_step(wd->core->tmp, &wd->core->reserve, &q, UINT64_MAX, NOW, &r, &lack) == ERX_TMP_REPLY &&
+	    r.error == 0, "statfs refused");
+	return (r.statfs.ffree);
+}
+
+/* Makes path a file of /tmp, closed again. */
+static void
+made(world_t *wd, const char *path)
+{
+	CHECK(close_of(wd, 0, opened(wd, 0, path, ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW)) == 0, "close refused");
+}
+
+static void
+tree_whole(world_t *wd)
+{
+	const char *broken = erx_tmp_tree_check(wd->core->tmp);
+
+	CHECK(broken == NULL, "the tree broken: %s", broken);
+}
+
+/* "A description keeps its authority": fchmod checks the entry's rights, not the access mode. */
+static void
+test_authority(void)
+{
+	world_t wd;
+	uint64_t rw, ro, child_rw, child_ro;
+
+	tmp_world(&wd);
+	made(&wd, "f");
+	rw = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
+	ro = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RO);
+	CHECK(fchmod_of(&wd, 0, rw, 0600) == 0, "fchmod through a read-only open of an rw entry refused");
+	CHECK((fstat_of(&wd, 0, ro).attr.mode & 07777) == 0600, "the mode not changed");
+	CHECK(fchmod_of(&wd, 0, ro, 0644) == EROFS, "fchmod through an ro entry not EROFS");
+	CHECK((fstat_of(&wd, 0, rw).attr.mode & 07777) == 0600, "a refused fchmod changed the mode");
+	/* The authority travels with the description to a child. */
+	child_rw = shared(&wd, 0, rw, 1);
+	child_ro = shared(&wd, 0, ro, 1);
+	CHECK(fchmod_of(&wd, 1, child_rw, 0640) == 0, "an inherited rw entry's fchmod refused");
+	CHECK(fchmod_of(&wd, 1, child_ro, 0644) == EROFS, "an inherited ro entry's fchmod not EROFS");
+	CHECK((fstat_of(&wd, 1, child_ro).attr.mode & 07777) == 0640, "the inherited fchmod not seen");
+	/* Writing, truncating and making need rw too; rx is no rw. */
+	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_WRITE, 0, ERX_FILE_RO).error == EROFS, "a write open through ro");
+	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ_WRITE, 0, ERX_FILE_RX).error == EROFS, "a write open through rx");
+	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ, ERX_TMP_O_TRUNC, ERX_FILE_RO).error == EROFS, "a truncating open through ro");
+	CHECK(tmp_open(&wd, 0, "g", ERX_TMP_READ, DESC_O_CREAT, ERX_FILE_RO).error == EROFS, "a create through ro");
+	CHECK(stat_of(&wd, 0, "g").error == ENOENT, "a refused create made its file");
+	CHECK(unlink_of(&wd, 0, "f", ERX_FILE_RO) == EROFS, "an unlink through ro");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok authority\n");
+}
+
+/* "A shared open": a child's inherited open names the parent's description. */
+static void
+test_shared(void)
+{
+	world_t wd;
+	uint64_t parent, child;
+	desc_answer_t a;
+	const description_t *dp, *dc;
+
+	tmp_world(&wd);
+	parent = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW);
+	child = shared(&wd, 0, parent, 1);
+	CHECK(child != parent, "the child's open took the parent's number");
+	dp = &wd.core->description[wd.core->image_open[(uint32_t)parent].description];
+	dc = &wd.core->description[wd.core->image_open[(uint32_t)child].description];
+	CHECK(dp == dc && dp->shares == 2, "the share is a copy");
+	wd.core->description[wd.core->image_open[(uint32_t)parent].description].offset = 1234;
+	CHECK(dc->offset == 1234, "the offset is not one");
+	/* The parent's close leaves the child's open whole, even once the name is gone. */
+	CHECK(unlink_of(&wd, 0, "f", ERX_FILE_RW) == 0, "unlink refused");
+	CHECK(close_of(&wd, 0, parent) == 0, "the parent's close refused");
+	a = fstat_of(&wd, 1, child);
+	CHECK(a.error == 0 && a.attr.nlink == 0, "the child's open lost its file at the parent's close: %d", a.error);
+	CHECK(fstat_of(&wd, 0, parent).error == EBADF, "a closed open still answers");
+	CHECK(close_of(&wd, 1, child) == 0, "the child's close refused");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok shared\n");
+}
+
+/* "Unlink while open", on /tmp: the open goes on, and the node is freed at the last close. */
+static void
+test_unlinked(void)
+{
+	world_t wd;
+	uint64_t before, held, a, b;
+	desc_answer_t out;
+
+	tmp_world(&wd);
+	before = ffree(&wd);
+	a = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW);
+	b = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
+	held = ffree(&wd);
+	CHECK(stat_of(&wd, 0, "f").error == 0 && held < before, "the file not made");
+	CHECK(unlink_of(&wd, 0, "f", ERX_FILE_RW) == 0, "unlink refused");
+	CHECK(stat_of(&wd, 0, "f").error == ENOENT, "the name outlived its unlink");
+	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == ENOENT, "an unlinked name opened");
+	out = fstat_of(&wd, 0, a);
+	CHECK(out.error == 0 && out.attr.nlink == 0 && out.attr.kind == ERX_TMP_FILE, "fstat after the unlink: %d",
+	    out.error);
+	CHECK(close_of(&wd, 0, a) == 0 && ffree(&wd) < before, "the node freed before its last close");
+	CHECK(fstat_of(&wd, 0, b).error == 0, "the second open lost its file");
+	CHECK(close_of(&wd, 0, b) == 0 && ffree(&wd) == before, "the node not freed at its last close");
+	CHECK(close_of(&wd, 0, b) == EBADF, "a second close found its open");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok unlinked\n");
+}
+
+/* An image reaches only the opens of its own table, a closed number names no later open, and an image's end closes its opens. */
+static void
+test_tables(void)
+{
+	world_t wd;
+	uint64_t before, mine, again, all[OPENS];
+	desc_answer_t a;
+	erx_file_area_t area;
+	uint32_t lack;
+
+	tmp_world(&wd);
+	before = ffree(&wd);
+	mine = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW);
+	/* Another image's open number names nothing for it. */
+	CHECK(fstat_of(&wd, 1, mine).error == EBADF, "an image read another's description");
+	CHECK(fchmod_of(&wd, 1, mine, 0600) == EBADF, "an image changed another's file");
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[1], mine, wd.label[1], &a), &lack);
+	CHECK(a.error == EBADF, "an image shared another's open");
+	CHECK(close_of(&wd, 1, mine) == EBADF, "an image closed another's open");
+	CHECK(fstat_of(&wd, 0, mine).error == 0, "the image's open lost");
+	CHECK(fstat_of(&wd, 0, OPENS).error == EBADF && fstat_of(&wd, 0, UINT64_MAX).error == EBADF,
+	    "a number past the table");
+	CHECK(fstat_of(&wd, 0, (uint32_t)mine | UINT64_C(7) << 32).error == EBADF, "a number of another generation");
+	/* A closed number names no later open on its row. */
+	CHECK(close_of(&wd, 0, mine) == 0, "close refused");
+	for (uint32_t i = 0; i < OPENS; i++)
+		all[i] = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
+	CHECK(fstat_of(&wd, 0, mine).error == EBADF, "a closed number named a later open");
+	/* A full table refuses, and the refused open leaves nothing in the tree. */
+	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == EMFILE, "a full table took an open");
+	CHECK(tmp_open(&wd, 0, "h", ERX_TMP_READ, DESC_O_CREAT, ERX_FILE_RW).error == EMFILE, "a full table took a create");
+	CHECK(stat_of(&wd, 0, "h").error == ENOENT, "a refused create made its file");
+	for (uint32_t i = 1; i < OPENS; i++)
+		CHECK(close_of(&wd, 0, all[i]) == 0, "close refused");
+	/* Names are checked by the tree: no dot-dot past a name, no file walked as a directory. */
+	CHECK(tmp_open(&wd, 0, "f/..", ERX_TMP_READ, 0, ERX_FILE_RW).error != 0, "a dot-dot name walked");
+	CHECK(stat_of(&wd, 0, "f/g").error == ENOTDIR, "a file walked as a directory");
+	/* An image's end closes its opens, and a new image at its index reaches none of them. */
+	again = shared(&wd, 0, all[0], 1);
+	CHECK(unlink_of(&wd, 0, "f", ERX_FILE_RW) == 0, "unlink refused");
+	CHECK(image_ended(wd.core, wd.label[0]), "end refused");
+	CHECK(ffree(&wd) < before, "an image's end closed another image's share");
+	CHECK(fstat_of(&wd, 1, again).error == 0, "the other image's share lost its file");
+	CHECK(erx_file_area_of(wd.area[0], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX, &area) == ERX_OK &&
+	    erx_file_image_start(wd.core, &area, ERX_FILE_OWNER_SESSION, &wd.label[0]), "restart refused");
+	CHECK(fstat_of(&wd, 0, all[0]).error == EBADF, "a new image reached its index's old open");
+	CHECK(image_ended(wd.core, wd.label[1]), "end refused");
+	CHECK(ffree(&wd) == before, "an ended image's open kept its node");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok tables\n");
+}
+
+/* A step short of pages changes nothing; the pages past the keep come back in the effects. */
+static void
+test_short(void)
+{
+	world_t wd;
+	desc_answer_t a;
+	erx_file_effects_t fx;
+	uint32_t fresh, lack;
+
+	tmp_world(&wd);
+	fresh = wd.core->open_fresh;
+	fx = erx_file_tmp_open(wd.core, wd.label[0], names("f"), ERX_TMP_READ_WRITE, DESC_O_CREAT, 0644, ERX_FILE_RW,
+	    NOW, &a);
+	CHECK(fx.lack > 0 && a.error == 0 && !fx.ok, "a create in an empty reserve not short");
+	CHECK(wd.core->open_fresh == fresh && stat_of(&wd, 0, "f").error == ENOENT, "a short step changed something");
+	(void)acted(&wd, fx, &lack);
+	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ_WRITE, DESC_O_CREAT, ERX_FILE_RW).error == 0, "the step run again refused");
+	give(&wd, ERX_FILE_KEEP + 5);
+	fx = erx_file_tmp_getattr(wd.core, wd.label[0], names(""), NOW, &a);
+	CHECK(a.error == 0 && a.attr.kind == ERX_TMP_DIRECTORY, "the root's stat");
+	CHECK(acted(&wd, fx, &lack) >= 5, "the pages past the keep not handed back");
+	CHECK(acted(&wd, erx_file_tmp_getattr(wd.core, wd.label[0], names(""), NOW, &a), &lack) == 0,
+	    "the reserve kept pages past its keep after a step");
+	world_free(&wd);
+	printf("ok short\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1277,6 +1639,11 @@ main(int argc, char **argv)
 		{ "area", test_area },
 		{ "whole", test_whole },
 		{ "publish", test_publish },
+		{ "authority", test_authority },
+		{ "shared", test_shared },
+		{ "unlinked", test_unlinked },
+		{ "tables", test_tables },
+		{ "short", test_short },
 		{ "trigger", test_trigger },
 		{ "cancels", test_cancels },
 		{ "ended", test_ended },
@@ -1291,6 +1658,6 @@ main(int argc, char **argv)
 			return (0);
 		}
 	}
-	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|receiver\n");
+	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|receiver|authority|shared|unlinked|tables|short\n");
 	return (2);
 }

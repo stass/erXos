@@ -106,7 +106,7 @@ size_t
 erx_file_core_size(const erx_file_shape_t *sh)
 {
 	return (head_size(sh) + opens_of(sh) * sizeof(open_row_t) + (size_t)sh->nodes * sizeof(node_row_t) +
-	    flights_of(sh) * sizeof(erx_file_room_t));
+	    flights_of(sh) * sizeof(erx_file_room_t) + (size_t)sh->opens * (sizeof(image_open_t) + sizeof(description_t)));
 }
 
 erx_file_core_t *
@@ -118,7 +118,8 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	    sizeof(flight_t) % alignof(lane_t) == 0 && sizeof(lane_t) % alignof(owner_t) == 0 &&
 	    sizeof(owner_t) % alignof(grant_t) == 0 && sizeof(grant_t) % alignof(cancel_cell_t) == 0 &&
 	    sizeof(cancel_cell_t) % alignof(open_row_t) == 0 && sizeof(open_row_t) % alignof(node_row_t) == 0 &&
-	    sizeof(node_row_t) % alignof(erx_file_room_t) == 0,
+	    sizeof(node_row_t) % alignof(image_open_t) == 0 && sizeof(image_open_t) % alignof(description_t) == 0 &&
+	    sizeof(description_t) % alignof(erx_file_room_t) == 0,
 	    "the core's arrays follow it aligned");
 	/*
 	 * An end record's tag names a row past the flights: every caller's records
@@ -139,7 +140,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	if ((size_t)sh->images + sh->lanes > ERX_FILE_IMAGES_MAX || sh->images + sh->lanes == 0 ||
 	    (sh->lanes > 0 && (sh->owners == 0 || sh->grants == 0)) || sh->grants > ERX_FILE_GRANT_ROWS_MAX ||
 	    sh->nodes > ERX_FILE_NODE_ROWS_MAX || (sh->lanes == 0 && sh->nodes > 0) ||
-	    (sh->label_end >> INDEX_BITS) < 2)
+	    sh->opens > ERX_FILE_IMAGE_OPENS_MAX || (sh->images == 0 && sh->opens > 0) || (sh->label_end >> INDEX_BITS) < 2)
 		return (NULL);
 	memset(mem, 0, head_size(sh));
 	c->images = sh->images;
@@ -151,7 +152,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->node_free = ROW_NONE;
 	c->generation_end = sh->label_end >> INDEX_BITS;
 	c->owner_next = ERX_FILE_OWNER_SESSION + 1;
-	c->grant_next = 1;
+	c->counter = 1;
 	c->queue_head = c->queue_tail = QUEUE_NONE;
 	erx_file_reserve_init(&c->reserve, ERX_FILE_KEEP);
 	c->image = (image_t *)(c + 1);
@@ -162,7 +163,11 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->cell = (cancel_cell_t *)(c->grant + sh->grants);
 	c->open = (open_row_t *)(c->cell + (size_t)c->flights * CELLS_A_PLACE);
 	c->node = (node_row_t *)(c->open + opens_of(sh));
-	c->room = (erx_file_room_t *)(c->node + sh->nodes);
+	c->image_open = (image_open_t *)(c->node + sh->nodes);
+	c->description = (description_t *)(c->image_open + sh->opens);
+	c->room = (erx_file_room_t *)(c->description + sh->opens);
+	c->opens = sh->opens;
+	c->open_free_head = c->open_free_tail = c->description_free = ROW_NONE;
 	for (uint32_t i = 0; i < c->flights; i++)
 		c->flight[i].next = i + 1 < c->flights ? i + 1 : FLIGHT_NONE;
 	c->free_flight = 0;
@@ -271,9 +276,9 @@ erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint32_t o
 }
 
 /*
- * Each record in flight from the image is detached and cancelled, and the
- * image's end queued behind them, which keeps its area for the records
- * still queued and its index until both are gone.
+ * The image's opens end, each record in flight from it is detached and
+ * cancelled, and the image's end queued behind them, which keeps its area
+ * for the records still queued and its index until both are gone.
  */
 static done_t
 image_end(erx_file_core_t *c, uint64_t label)
@@ -282,6 +287,7 @@ image_end(erx_file_core_t *c, uint64_t label)
 
 	if (im == NULL)
 		return ((done_t){ .ok = false });
+	erx_file_image_opens_end(c, label);
 	for (uint32_t i = 0; i < ERX_PROG_DATA_SLOTS_MAX; i++) {
 		if (im->slot[i].state != SLOT_WAITING)
 			continue;

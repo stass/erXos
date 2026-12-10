@@ -11,7 +11,7 @@ module Erx
             'decoder alone, and no design names a rule of the form only the core may do something; ' \
             "its reserve and cell sets (include/erx/file_reserve.h) and its balanced tree (liberx/erx_avl.h), " \
             "which /tmp's tree shares, are pure functions of their arguments and the pages handed to them",
-      unchecked_objects: %w[liberx/erx_file_core.c liberx/erx_file_core_impl.h liberx/erx_file_serve.c
+      unchecked_objects: %w[liberx/erx_file_core.c liberx/erx_file_core_impl.h liberx/erx_file_serve.c liberx/erx_file_desc.c
                             liberx/erx_file_reserve.c liberx/erx_avl.c liberx/erx_avl.h]
     )
   end

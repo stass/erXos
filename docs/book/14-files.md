@@ -577,7 +577,12 @@ design that replaces this path: a program's request is one record, sent
 by one kernel call through a file gate to a file core in its session,
 which answers it for the trees it holds or hands it to the tree's
 owner, and records between domains travel core to core over record
-lanes. At a server, the core answers from memory what the tree's
+lanes. Each of a program's opens names a **description** in that
+core, the one row of an open file's state: a node of `/tmp`'s tree, or
+an open at the file's owner. A spawn, a fork or a passed descriptor
+adds an open naming the same description, so they share one offset
+and one authority, and the owner's open is closed once, by the core,
+when the last of them goes. At a server, the core answers from memory what the tree's
 owner has filled into it, a file's attributes, a directory's names
 when it has all of them and a file's pages. It holds each file it
 keeps values of at the owner by one open of its own, so the file

@@ -2023,6 +2023,113 @@ meets(void)
 	printf("ok meets\n");
 }
 
+/*
+ * An image's description of an owner open (docs/design-file-requests.md,
+ * "Descriptions"): it names the owner open the owner's answer made, by its
+ * number; a record on it carries to the open's owner with that number; a
+ * share names the same description, so the open ends once, by its end
+ * record, at the last share's close or its image's end; and an open that
+ * ended under the description, at its grant's revoke, answers EIO.
+ */
+static uint64_t
+image_up(uint32_t n)
+{
+	static _Alignas(4096) uint8_t areas[2][1u << 20];
+	erx_file_area_t a;
+	uint64_t label;
+
+	CHECK(n < 2 && erx_file_area_bytes(1) <= sizeof(areas[0]), "no area");
+	CHECK(erx_file_area_of(areas[n], erx_file_area_bytes(1), 1, &a) == ERX_OK, "the area refused");
+	CHECK(erx_file_image_start(core, &a, ERX_FILE_OWNER_SESSION, &label), "no image");
+	return (label);
+}
+
+static desc_answer_t
+described(uint64_t label, uint64_t open, erx_file_rights_t rights)
+{
+	desc_answer_t a;
+	erx_file_effects_t fx = erx_file_desc_owner(core, label, open, ERX_TMP_READ, rights, &a);
+
+	CHECK(fx.ok == (a.error == 0) && fx.lack == 0, "a description's effects disagree with its answer");
+	return (a);
+}
+
+static desc_answer_t
+fstat_of(uint64_t label, uint64_t open)
+{
+	desc_answer_t a;
+
+	(void)erx_file_open_getattr(core, label, open, 0, &a);
+	return (a);
+}
+
+static int
+closed(uint64_t label, uint64_t open)
+{
+	desc_answer_t a;
+
+	(void)erx_file_open_close(core, label, open, 0, &a);
+	return (a.error);
+}
+
+static void
+descriptions(void)
+{
+	static dom_t d;
+	uint32_t o;
+	uint64_t g, l0, l1, n, mine, theirs;
+	erx_tmp_changes_t ch = { .set = ERX_TMP_SET_MODE, .mode = 0600 };
+	desc_answer_t a;
+	int32_t s;
+	bool p;
+
+	core_shaped(&(erx_file_shape_t){ .images = 2, .lanes = 2, .owners = 2, .grants = 2, .opens = 8,
+	    .label_end = UINT64_C(1) << 40 });
+	o = owner_new();
+	dom_up(&d, 1);
+	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
+	l0 = image_up(0);
+	l1 = image_up(1);
+	/* A description of an owner open: its records carry to the owner with the open's number. */
+	n = open_now(&d, GRANT(g, "f"), ERX_FILE_ACCESS_READ, &s);
+	CHECK(s == 0, "the owner's open: %d", s);
+	CHECK(described(l0, n + (UINT64_C(1) << 32), ERX_FILE_RO).error == EBADF, "a description of an open never made");
+	a = described(l0, n, ERX_FILE_RO);
+	CHECK(a.error == 0, "the description refused: %d", a.error);
+	mine = a.open;
+	a = fstat_of(l0, mine);
+	CHECK(a.error == 0 && a.carry && a.owner == o && a.owner_open == n, "an owner's fstat not carried");
+	CHECK(fstat_of(l1, mine).error == EBADF, "another image reached an owner's description");
+	(void)erx_file_open_setattr(core, l0, mine, &ch, 0, &a);
+	CHECK(a.error == EROFS && !a.carry, "an ro description's setattr carried");
+	/* A share names the description: the open ends once, at the last share's close. */
+	(void)erx_file_open_share(core, l0, mine, l1, &a);
+	theirs = a.open;
+	CHECK(a.error == 0, "the share refused");
+	CHECK(closed(l0, mine) == 0 && drain() == 0, "a share's close ended the owner's open");
+	CHECK(fstat_of(l1, theirs).owner_open == n, "the share lost its owner open");
+	CHECK(closed(l1, theirs) == 0 && drain() == 1, "the last share's close did not end the owner's open once");
+	CHECK(fstat_of(l1, theirs).error == EBADF && closed(l1, theirs) == EBADF, "a closed open still answers");
+	/* An image's end ends its shares: the open ends once, at the last image's end. */
+	n = open_now(&d, GRANT(g, "f"), ERX_FILE_ACCESS_READ, &s);
+	mine = described(l0, n, ERX_FILE_RW).open;
+	(void)erx_file_open_share(core, l0, mine, l1, &a);
+	CHECK(erx_file_image_end(core, l1).ok && drain() == 0 && caller_ends == 1, "an image's end ended a shared owner open");
+	CHECK(erx_file_image_end(core, l0).ok && drain() == 1 && caller_ends == 2,
+	    "the last image's end did not end the owner's open once");
+	/* An open that ended under its description, at its grant's revoke, is one the server ended. */
+	l0 = image_up(0);
+	n = open_now(&d, GRANT(g, "f"), ERX_FILE_ACCESS_READ, &s);
+	mine = described(l0, n, ERX_FILE_RW).open;
+	CHECK(revoke(core, o, g, &p) == 0 && drain() == 2, "the revoke's end records");
+	a = fstat_of(l0, mine);
+	CHECK(a.error == EIO && !a.carry, "a record on an ended owner open: %d", a.error);
+	CHECK(closed(l0, mine) == 0 && drain() == 0, "an ended owner open ended again");
+	holds_nothing();
+	all_back();
+	printf("ok descriptions\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -2036,7 +2143,8 @@ main(int argc, char **argv)
 	    { "triggers", triggers }, { "release", release }, { "nodewords", nodewords },
 	    { "names", names }, { "lanecancel", lanecancel },
 	    { "takes", takes }, { "lanedown", lanedown },
-	    { "ownerlane", ownerlane }, { "fills", fills }, { "meets", meets } };
+	    { "ownerlane", ownerlane }, { "fills", fills }, { "meets", meets },
+	    { "descriptions", descriptions } };
 
 	CHECK(argc == 2, "usage: %s MODE", argv[0]);
 	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

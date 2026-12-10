@@ -26,8 +26,12 @@
  * owner that record went to and for that operation, and only as
  * erx_file_reply_decode holds it to that record.
  *
-* Every record a program sends goes to its session's Erlang, the owner
-* ERX_FILE_OWNER_SESSION; the core answers none from a tree of its own.
+* The core holds its images' descriptions and /tmp's tree, whose pages come
+* from its one reserve (docs/design-file-requests.md, "Descriptions" and
+* "Trees"): an image's open names a description, which names a node of the
+* tree or an owner open, a row of a grant's open table.  Until the resolver
+* places a record's path for the step, every record a program sends goes to
+* its session's Erlang, the owner ERX_FILE_OWNER_SESSION.
 *
 * At a server the core also serves its runtime's owners
 * (docs/design-file-requests.md, "The serving core"): each client domain's
@@ -132,8 +136,10 @@ typedef struct erx_file_answer {
  * record lanes, the entries of one caller table whose labels are below
  * label_end; owners owner rows; grants grant rows of every owner, each
  * with its own table of ERX_FILE_GRANT_OPENS open rows; and nodes the rows of
- * the node table, which every owner's fills share.  A session's core has no
- * lanes, owners, grants or nodes, and a server's with no programs no images.
+ * the node table, which every owner's fills share; and opens the rows of the
+ * image open table, which every image's opens share, and as many
+ * descriptions.  A session's core has no lanes or nodes, and a server's
+ * with no programs no images or opens.
  */
 typedef struct erx_file_shape {
 	uint32_t	images;
@@ -141,8 +147,12 @@ typedef struct erx_file_shape {
 	uint32_t	owners;
 	uint32_t	grants;
 	uint32_t	nodes;
+	uint32_t	opens;
 	uint64_t	label_end;
 } erx_file_shape_t;
+
+/* The most image opens a core is laid out with: an image open's number holds its index in its low 32 bits. */
+#define ERX_FILE_IMAGE_OPENS_MAX	(UINT32_C(1) << 24)
 
 /* A grant's rights (F5): read-only, read-write, or read and run. */
 typedef enum erx_file_rights {
@@ -364,11 +374,12 @@ size_t	erx_file_core_size(const erx_file_shape_t *);
  * label_end: an index whose next generation would reach label_end >> 16 is
  * retired and never given out again; a lane's label likewise, from the same
  * table.  Past its head mem is zero-filled, as fresh anonymous memory is; init writes
- * the block but the open rows, the node rows and the rooms, which are written only as
+ * the block but the open rows, the node rows, the rooms, the image opens and the descriptions, which are written only as
  * they are reached, so a row never written reads as free.  NULL when images and lanes together are
  * past ERX_FILE_IMAGES_MAX, the core has no caller, it has lanes but no
  * owner or grant row, grants is past ERX_FILE_GRANT_ROWS_MAX, nodes past
- * ERX_FILE_NODE_ROWS_MAX or a session's core has nodes, or label_end
+ * ERX_FILE_NODE_ROWS_MAX or a session's core has nodes, opens is past
+ * ERX_FILE_IMAGE_OPENS_MAX or the core has opens but no image, or label_end
  * leaves no generation.
  */
 erx_file_core_t	*erx_file_core_init(void *mem, const erx_file_shape_t *);

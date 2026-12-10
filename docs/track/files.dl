@@ -506,7 +506,7 @@ item(id: :file_gate_closed_wait_hold, title: "files, a gate record's closed wait
   see(target: "docs/design-file-requests.md#waiting").
 }
 
-item(id: :file_core_port_wiring, title: "files, the image's descriptions are unported, and the core's port is told apart in each driver callback", severity: :high) {
+item(id: :file_core_port_wiring, title: "files, the core's port is told apart in each driver callback", severity: :high) {
   body(text: """
     The core's port is built: a dedicated port of the program driver, opened at the first
     image's start, is the hand-on queue's one taker and sender, and lets an image's data area
@@ -517,10 +517,6 @@ item(id: :file_core_port_wiring, title: "files, the image's descriptions are unp
     and a reply rings the doorbell of its own record's image, under the core's lock. The core's port is told
     apart from a program's port by its data in each driver callback, which a callback added
     later must repeat; one dispatch on a kind tag would make that hold by construction.
-    Also unported: the image's descriptions and /tmp's tree in the core, kept on branch
-    `p4-descriptions-unported` (commit 0d843bc49), whose open and description rows must be
-    joined with the serving core's open and node rows and whose tree must step on the core's
-    reserve.
     The join's review left these Mediums: Fiasco's call stub retries after both `Canceled` and
     `R_canceled` for every gate, delivering a taken call twice and keeping an `Exr_cancel` from
     interrupting `erx_ipc_call`, with no guest test (`liberx/backend/fiasco/service_stubs.c`);
@@ -532,6 +528,45 @@ item(id: :file_core_port_wiring, title: "files, the image's descriptions are unp
   tag(name: :bug).
   see(target: "docs/design-file-requests.md#the-serving-core").
   see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+}
+
+item(id: :file_core_descriptions_wiring, title: "files, the file core's descriptions and /tmp steps are not yet reached from a record", severity: :high) {
+  body(text: """
+    `liberx/erx_file_desc.c` holds the images' open table and descriptions (a node of /tmp's
+    tree by its handle, or an owner open of a grant's table by its number, with offset, access
+    mode, authority and shares) and /tmp's tree, started on the core's reserve by
+    `erx_file_tmp_start`, and steps open (with create), close, fstat, a change of attributes
+    through a description, stat and unlink on it, each returning the effects value; the host
+    tests drive those steps directly (test/host/erx_file_core_test.rb, modes `authority`,
+    `shared`, `unlinked`, `tables` and `short`; test/host/erx_file_serve_test.rb, mode
+    `descriptions`). `erx_file_step` does not run them yet: a gate record's path needs the C
+    resolver to place it on /tmp or on a grant of the session's core, an image's record that
+    makes an owner open must take a row of that grant's table and make its description at the
+    owner's answer, the core encodes no getattr reply head from the tree's attributes, and the
+    session's file thread makes no tree. The offset's turn, the status flags and `openat` over
+    the receiver's table come with reads and writes. The core fuzz target's owner-open steps
+    only ever meet numbers that name nothing, since its core has no lane to make a grant on.
+    """).
+  see(target: "docs/design-file-requests.md#descriptions").
+  see(target: "docs/design-file-requests.md#trees").
+  see(target: "docs/design-file-requests.md#one-resolver").
+}
+
+item(id: :file_core_descriptions_in_pages, title: "files, the core's descriptions and image opens are arrays of its block, not cut from pages", severity: :low) {
+  body(text: """
+    "The file core" cuts a description from the reserve's pages, as it cuts /tmp's nodes. The
+    core lays its image open table and as many descriptions out in its block, sized by the
+    shape's `opens`, and writes a row only when it is first given out, so an unused row costs
+    address space alone. Cutting them from pages needs a description named by an image's open
+    through a cell rather than an index, and an image's end that walks the image's own opens
+    instead of the table. One pool of opens for every image answers `EMFILE` for all of them;
+    a bound per image and `ENFILE` for the pool come with that change. The names say "open" for
+    three things: the grants' open rows (`c->open`, `erx_file_open_owner`, `erx_file_open_end`),
+    the image open table (`image_open`, `shape.opens`) and the steps on it (`erx_file_open_close`
+    and its siblings), and `open_take` is a static of both erx_file_desc.c and erx_file_serve.c;
+    the rewrite names each by its table (`owner_open_*`, `image_open_*`, `shape.image_opens`).
+    """).
+  see(target: "docs/design-file-requests.md#the-file-core").
 }
 
 item(id: :file_handler_exit_window, title: "files, a record handed to a program's handler that has ended is never answered", severity: :high) {

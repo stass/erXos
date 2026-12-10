@@ -15,7 +15,7 @@ lane_end = event.call(4, 0, 0, 0)
 open = event.call(2, 0 * 3 + 0 + 3, 1, 1)
 Erx::PackFuzz.declare_target(
   sources: ['liberx/erx_file_serve.c', 'liberx/erx_file_core.c', 'liberx/erx_file_lane.c', 'liberx/erx_file_reserve.c',
-            'liberx/erx_avl.c', 'liberx/erx_file_record.c',
+            'liberx/erx_avl.c', 'liberx/erx_file_desc.c', 'liberx/erx_tmp_tree.c', 'liberx/erx_file_record.c',
             'liberx/erx_utf8.c', 'build/gen/liberx/generated/file_record.c'],
   includes: %w[include liberx test/fixtures],
   seeds: {
