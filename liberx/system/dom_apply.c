@@ -1516,8 +1516,7 @@ erx_dom_lib_take(uint64_t wait_by, uint64_t *label, erx_fault_t *record)
 	status = erx_ipc_wait(wait_by, &tag, label);
 	if (status != ERX_OK)
 		return (status);
-	if (erx_msgtag_raw_words_get(tag.raw) != sizeof(words) / sizeof(words[0]) ||
-	    erx_msgtag_raw_items_get(tag.raw) != 0)
+	if (erx_msgtag_raw_kind_get(tag.raw) != ERX_MSG_RECORD)
 		return (ERX_EINVAL);
 	for (size_t word = 0; word < sizeof(words) / sizeof(words[0]); word++)
 		words[word] = atomic_load_explicit(&utcb->mr[word], memory_order_relaxed);

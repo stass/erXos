@@ -816,11 +816,11 @@ mode_ringer(uint64_t doorbell)
 	return (erx_irq_trigger(doorbell) == ERX_OK ? 0 : 141);
 }
 
-/* The Fiasco slot of a gate or IRQ handle's entry, where the root placed its capability. */
+/* The Fiasco slot of a gate handle's entry, where the root placed its capability. */
 static l4_cap_idx_t
 entry_slot(uint64_t handle)
 {
-	return ((l4_cap_idx_t)erx_fiasco_irq_slot_cap((uint32_t)(ERX_BACKEND_HANDLE_NUMBER(handle) - 1)));
+	return ((l4_cap_idx_t)erx_fiasco_gate_slot_cap((uint32_t)(ERX_BACKEND_HANDLE_NUMBER(handle) - 1)));
 }
 
 /* Whether slot is empty: a send to it, which waits for nothing, finds no object. */
@@ -898,8 +898,10 @@ gate_refusals(uint64_t budget, uint64_t faults, uint64_t calls, uint64_t child)
  * Serves the child's calls until its exit record: two words answered with their sum, any
  * other count with none, a send's reply finding no caller and the wait not going on. Each
  * wait starts with a window open at the window entry's slot, which the wait closes, so the
- * slot stays empty through every call. Returns GATE_ENDED with the item
- * call's status the last call carried.
+ * slot stays empty through every call. The tag's kind tells the one delivery of bell, bound
+ * under the gate's label, from the child's call of no words, and the record from both. The
+ * first message is the child's first call, so its trigger and ack through the gate's handle
+ * delivered nothing. Returns GATE_ENDED with the item call's status the last call carried.
  */
 static int64_t
 gate_serve(void)
@@ -907,7 +909,7 @@ gate_serve(void)
 	const uint64_t deadline = erx_fiasco_clock_ns() + CREATOR_WAIT_NS;
 	const l4_cap_idx_t window = (l4_cap_idx_t)erx_fiasco_irq_slot_cap(GATE_WINDOW_ENTRY);
 	uint64_t label, first = 0, second = 0, item_status = UINT64_MAX;
-	unsigned sends = 0;
+	unsigned sends = 0, deliveries = 0, calls = 0;
 	erx_msgtag_t got, answer;
 	erx_fault_t record;
 	uint64_t words[sizeof(record) / sizeof(uint64_t)];
@@ -928,6 +930,18 @@ gate_serve(void)
 			break;
 		if (label != GATE_LABEL || !slot_empty(window))
 			return (161);
+		if (erx_msgtag_raw_kind_get(got.raw) == ERX_MSG_DELIVERY) {
+			if (erx_msgtag_raw_words_get(got.raw) != 0)
+				return (164);
+			deliveries++;
+			window_open(window);
+			status = erx_ipc_wait(deadline, &got, &label);
+			continue;
+		}
+		if (erx_msgtag_raw_kind_get(got.raw) != ERX_MSG_MESSAGE || (calls++ == 0 &&
+		    (erx_msgtag_raw_words_get(got.raw) != 2 || !erx_utcb_mr_load(erx_utcb_self(), 0, &first) ||
+		    first != (GATE_WORD | 1))))
+			return (165);
 		answer = words_tag(0);
 		if (erx_msgtag_raw_words_get(got.raw) == 2 && erx_utcb_mr_load(erx_utcb_self(), 0, &first) &&
 		    erx_utcb_mr_load(erx_utcb_self(), 1, &second)) {
@@ -942,8 +956,13 @@ gate_serve(void)
 	for (size_t word = 0; word < sizeof(words) / sizeof(words[0]); word++)
 		words[word] = atomic_load_explicit(&erx_utcb_self()->mr[word], memory_order_relaxed);
 	__builtin_memcpy(&record, words, sizeof(words));
-	if (record.kind != ERX_FAULT_EXIT || record.status != 0 || sends != 1)
+	if (erx_msgtag_raw_kind_get(got.raw) != ERX_MSG_RECORD || record.kind != ERX_FAULT_EXIT)
 		return (162);
+	/* The child's own step, its status, from 170 on. */
+	if (record.status != 0)
+		return (record.status > 0 && record.status < 1000 ? record.status : 166);
+	if (sends != 1 || deliveries != 1)
+		return (167);
 	return (item_status <= 0xffff ? GATE_ENDED | (int64_t)item_status : 163);
 }
 
@@ -951,14 +970,15 @@ gate_serve(void)
  * A session's file gate, made from this task's own authority (MODE_GATE): a gate the
  * child's space names as its fault gate, and a message gate bound to this thread with
  * GATE_LABEL and passed into the child at CALL alone, after the pass refusals
- * (gate_refusals). The child (MODE_CALLER) calls through it; this thread serves the calls
- * and takes the child's exit record on the same receive (gate_serve).
+ * (gate_refusals). A soft IRQ object bound to this thread under the same label is
+ * triggered once. The child (MODE_CALLER) calls through the gate; this thread serves the
+ * calls and takes the trigger and the child's exit record on the same receive (gate_serve).
  */
 static int64_t
 mode_gate(uint64_t argument, uint64_t held)
 {
 	const uint64_t slice = argument >> MAKER_SLICE_SHIFT & HANDLE_MASK;
-	uint64_t budget, faults, calls, child, pc, thread, value;
+	uint64_t budget, faults, calls, child, pc, thread, value, bell;
 	int64_t step;
 
 	if (erx_budget_create(held, ERX_BUDGET_WALL, MAKER_PAGES, MAKER_PAGES, &budget) != ERX_OK ||
@@ -970,6 +990,9 @@ mode_gate(uint64_t argument, uint64_t held)
 	if (step != ERX_OK)
 		return (step);
 	value = item_value(0);
+	if (erx_irq_create(budget, 0, ERX_IRQ_SOFT, 0, &bell, NULL) != ERX_OK ||
+	    erx_irq_bind(bell, ERX_CAP_SELF_THREAD, GATE_LABEL) != ERX_OK || erx_irq_trigger(bell) != ERX_OK)
+		return (158);
 	first_registers(pc, MODE_CALLER | value << SLOT_SHIFT);
 	if (erx_thread_create(ERX_CAP_SELF, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		return (156);
@@ -978,7 +1001,9 @@ mode_gate(uint64_t argument, uint64_t held)
 }
 
 /*
- * The program behind a session's file gate (MODE_CALLER): a call through the stub is
+ * The program behind a session's file gate (MODE_CALLER): a trigger and an ack through
+ * the gate's handle find its IRQ slot empty and deliver nothing (ERX_ESTALE, FD1); a call
+ * through the stub is
  * answered; a raw call with a typed item, the child's own gate, gains nothing, and its
  * status is kept; a raw call of no words is answered with none; a raw send is taken and
  * costs the server nothing; and the next call is answered, carrying the item call's status.
@@ -994,6 +1019,10 @@ mode_caller(uint64_t gate)
 	l4_umword_t item_status;
 	l4_msgtag_t empty;
 
+	if (erx_irq_trigger(gate) != ERX_ESTALE)
+		return (174);
+	if (erx_irq_ack(gate) != ERX_ESTALE)
+		return (175);
 	if (erx_ipc_call(gate, gate_message(1, 2).raw, ERX_WAIT_FOREVER, ERX_WAIT_FOREVER, &reply) != ERX_OK ||
 	    erx_msgtag_raw_words_get(reply.raw) != 1 || !erx_utcb_mr_load(erx_utcb_self(), 0, &sum) || sum != 2 * GATE_WORD + 3)
 		return (170);

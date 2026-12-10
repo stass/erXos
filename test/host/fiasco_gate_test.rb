@@ -45,7 +45,10 @@ class FiascoGateTest < Minitest::Test
                                                 "\tif (generation != 0)\n\t\tatomic_store_explicit(&page[ERX_BACKEND_GATE_GENERATION_BASE + entry], generation, memory_order_relaxed);\n",
                                                 'delivery', 'a gone bind'],
     'a message gate keeps the rights bits' => ["*label = (word & ~ERX_FIASCO_GATE_MARK) >> 2;", "*label = word & ~ERX_FIASCO_GATE_MARK;",
-                                           'delivery', 'a message gate']
+                                           'delivery', 'a message gate'],
+    # The core's half of the wait's kind; native_space's gate_calls checks the stub's mapping.
+    'a message read as a delivery' => ["\t\treturn (ERX_BACKEND_GATE_GOT_MESSAGE);\n", "\t\treturn (ERX_BACKEND_GATE_GOT_DELIVERY);\n",
+                                     'delivery', 'a message gate']
   }.freeze
 
   def setup

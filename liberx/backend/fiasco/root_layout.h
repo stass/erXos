@@ -47,15 +47,21 @@ _Static_assert(ERX_FIASCO_BASE_CAPS == (L4_BASE_CAPS_LAST >> L4_CAP_SHIFT) + 1u,
 #define ERX_FIASCO_TASK_LOCK_SLOT_BASE	(ERX_FIASCO_SLOT_FIRST + 2u * ERX_FIASCO_TASK_THREADS)
 #define ERX_FIASCO_TASK_LOCK_CAP(lock)	((uint64_t)(ERX_FIASCO_TASK_LOCK_SLOT_BASE + (lock)) << L4_CAP_SHIFT)
 /*
- * The IRQ slot of a handle table's entry 0, the same in every task: the first slot past
- * the task's locks. Entry i's is the base plus i, which erx_fiasco_irq_slot_cap gives.
+ * A task's two windows, the same in every task: the IRQ window, whose slot for entry i
+ * holds the capability of an IRQ entry, and after it the gate window, whose slot for entry
+ * i holds a message gate's. Each holds ERX_FIASCO_WINDOW_ENTRIES slots, half the object
+ * space's past the task's locks, so a holder's capability at an entry's slot in one window
+ * is always of that window's kind. Entry i's slots are the bases plus i, which
+ * erx_fiasco_irq_slot_cap and erx_fiasco_gate_slot_cap give.
  */
 #define ERX_FIASCO_IRQ_SLOT_BASE	(ERX_FIASCO_TASK_LOCK_SLOT_BASE + ERX_FIASCO_TASK_LOCKS)
+#define ERX_FIASCO_WINDOW_ENTRIES	((ERX_FIASCO_OBJ_SPACE_SLOTS - ERX_FIASCO_IRQ_SLOT_BASE) / 2u)
+#define ERX_FIASCO_GATE_SLOT_BASE	(ERX_FIASCO_IRQ_SLOT_BASE + ERX_FIASCO_WINDOW_ENTRIES)
 /*
  * The most cap_limit erx_space_create takes: it counts ERX_CAP_NULL, which has no slot,
- * so the last entry's IRQ slot is the object space's last.
+ * so the last entry's slots are each window's last.
  */
-#define ERX_FIASCO_CAP_LIMIT_MAX	(ERX_FIASCO_OBJ_SPACE_SLOTS - ERX_FIASCO_IRQ_SLOT_BASE + 1u)
+#define ERX_FIASCO_CAP_LIMIT_MAX	(ERX_FIASCO_WINDOW_ENTRIES + 1u)
 
 /*
  * The root's layout past both per-thread runs, as erx_fiasco_root_slot_cap numbers its
@@ -106,11 +112,35 @@ _Static_assert(ERX_FIASCO_ROOT_SLOT_CAP(ERX_FIASCO_SLOT_TASK_LOCKS) == ERX_FIASC
     "the root's numbering of its slots continues the thread capabilities' into its task locks");
 _Static_assert(ERX_FIASCO_ROOT_SLOT_CAP(ERX_FIASCO_SLOT_ROOT_WINDOW) == (uint64_t)ERX_FIASCO_IRQ_SLOT_BASE << L4_CAP_SHIFT,
     "the root's window starts at the IRQ slot base");
+_Static_assert(ERX_FIASCO_GATE_SLOT_BASE + ERX_FIASCO_WINDOW_ENTRIES <= ERX_FIASCO_OBJ_SPACE_SLOTS,
+    "a task's gate window ends within the object space");
 /*
- * The IRQ slot of a handle table's entry, in every task's object space alike: the
- * capability the root places there for an IRQ entry is what the holder triggers and acks.
+ * The IRQ slot and the gate slot of a handle table's entry index, in every task's object
+ * space alike: the capability the root places at the first for an IRQ entry is what the
+ * holder triggers and acks, and the one at the second for a gate entry what it calls. The
+ * root has no gate window: its other slots lie past its IRQ window, so no gate is placed
+ * in the root (erx_fiasco_gate_place).
  */
 uint64_t	erx_fiasco_irq_slot_cap(uint32_t index);
+uint64_t	erx_fiasco_gate_slot_cap(uint32_t index);
+
+/* A window of the calling task's, for its stubs. */
+typedef enum erx_fiasco_window {
+	ERX_FIASCO_WINDOW_IRQ,
+	ERX_FIASCO_WINDOW_GATE,
+	ERX_FIASCO_WINDOWS
+} erx_fiasco_window_t;
+
+/*
+ * The calling task's slot of handle's entry in window: a task's windows hold
+ * ERX_FIASCO_WINDOW_ENTRIES each, and the root's IRQ window its ERX_FIASCO_ROOT_HANDLES,
+ * beside no gate window. A number of 0, or past the window, is L4_INVALID_CAP, so a
+ * handle reaches no slot of the other window, and in the root none of its own past its
+ * window.
+ */
+uint64_t	erx_fiasco_window_slot(erx_fiasco_window_t window, uint64_t handle);
+/* Says that the caller is a task, not the root, before its first thread starts another. */
+void		erx_fiasco_windows_task(void);
 /* The root's slot of the machine's IRQ object irq; a number past ERX_FIASCO_IRQS_MAX ends the machine. */
 uint64_t	erx_fiasco_irq_object_cap(uint32_t irq);
 

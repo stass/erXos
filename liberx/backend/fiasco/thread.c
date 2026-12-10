@@ -151,6 +151,12 @@ erx_fiasco_irq_slot_cap(uint32_t index)
 }
 
 uint64_t
+erx_fiasco_gate_slot_cap(uint32_t index)
+{
+	return ((ERX_FIASCO_GATE_SLOT_BASE + (uint64_t)index) << L4_CAP_SHIFT);
+}
+
+uint64_t
 erx_fiasco_irq_object_cap(uint32_t irq)
 {
 	/* Past the IRQ objects lies the slot pool, which holds task capabilities. */

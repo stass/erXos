@@ -136,7 +136,7 @@ erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry)
 int
 erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t entry)
 {
-	return (place(task, cap, L4_CAP_FPAGE_RO, erx_fiasco_irq_slot_cap(entry)));
+	return (place(task, cap, L4_CAP_FPAGE_RO, erx_fiasco_gate_slot_cap(entry)));
 }
 
 int

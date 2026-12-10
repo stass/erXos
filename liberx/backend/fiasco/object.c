@@ -657,15 +657,18 @@ object_close(uint32_t task, const erx_backend_admitted_t *argument)
 
 /*
  * The slot of task's entry numbered entry emptied, when record, the live one it named or
- * UINT32_MAX, is an IRQ object or a gate, the two types a holder's slot holds.
+ * UINT32_MAX, is an IRQ object or a gate, the two types a holder's slot holds, each in
+ * its own window.
  */
 static void
 object_entry_unplace(uint32_t task, uint32_t entry, uint32_t record)
 {
 	const erx_ktype_t type = record != UINT32_MAX ? erx_backend_object_at(&object_records, record)->type : 0;
 
-	if (type == ERX_K_IRQ || type == ERX_K_GATE)
+	if (type == ERX_K_IRQ)
 		erx_fiasco_irq_unplace(task, entry);
+	if (type == ERX_K_GATE)
+		erx_fiasco_gate_unplace(task, entry);
 }
 
 static erx_backend_handles_t *

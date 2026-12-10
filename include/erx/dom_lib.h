@@ -317,9 +317,9 @@ erx_status_t	erx_dom_lib_info(erx_dom_lib_t *, uint32_t id, uint32_t topic,
 
 /*
  * The fault thread's wait, outside the lock: the next record at the gates bound
- * to the calling thread, with its label, or the backend's ERX_ETIMEDOUT. A
- * message whose tag is not a record from the kernel, an erx_fault_t of words
- * and no items, is ERX_EINVAL and is not read.
+ * to the calling thread, with its label, or the backend's ERX_ETIMEDOUT.
+ * Anything else the wait took, whose tag's kind is not ERX_MSG_RECORD (a
+ * wake bound to the thread), is ERX_EINVAL and is not read.
  */
 erx_status_t	erx_dom_lib_take(uint64_t wait_by, uint64_t *label,
 		    erx_fault_t *record) ERX_WARN_UNUSED_RESULT;

@@ -660,25 +660,61 @@ erx_irq_bind(uint64_t irq, uint64_t target, uint64_t label)
 }
 
 /*
- * A trigger and an ack are the holder's own, on the capability the root placed at the IRQ
- * slot the handle's number fixes, and make no request (docs/design-fiasco.md, "Handles").
- * Number 0 names no entry, and an empty slot is a closed, destroyed or never-placed entry's,
- * which Fiasco refuses: both are ERX_ESTALE. The generation is not checked here, so a value
- * whose entry was closed, or freed by its object's destroy, and taken again reaches the new
- * entry's object (FD1).
+ * The entries of each of the calling task's windows: the root's, the narrower, until a
+ * task's start says it is a task (root_layout.h), so a missed start fails closed.
  */
-static l4_cap_idx_t
-irq_slot(uint64_t irq)
-{
-	const uint32_t number = ERX_BACKEND_HANDLE_NUMBER(irq);
+static uint32_t window_entries[ERX_FIASCO_WINDOWS] = {
+	[ERX_FIASCO_WINDOW_IRQ] = ERX_FIASCO_ROOT_HANDLES,
+	[ERX_FIASCO_WINDOW_GATE] = 0,
+};
 
-	return (number != 0 ? (l4_cap_idx_t)erx_fiasco_irq_slot_cap(number - 1) : L4_INVALID_CAP);
+void
+erx_fiasco_windows_task(void)
+{
+	window_entries[ERX_FIASCO_WINDOW_IRQ] = ERX_FIASCO_WINDOW_ENTRIES;
+	window_entries[ERX_FIASCO_WINDOW_GATE] = ERX_FIASCO_WINDOW_ENTRIES;
+}
+
+uint64_t
+erx_fiasco_window_slot(erx_fiasco_window_t window, uint64_t handle)
+{
+	const uint32_t number = ERX_BACKEND_HANDLE_NUMBER(handle);
+
+	if (number == 0 || number > window_entries[window])
+		return (L4_INVALID_CAP);
+	return (window == ERX_FIASCO_WINDOW_IRQ ? erx_fiasco_irq_slot_cap(number - 1) : erx_fiasco_gate_slot_cap(number - 1));
+}
+
+/*
+ * A trigger, an ack and a call are the holder's own, on the capability the root placed at
+ * the slot of the handle's entry in the window of the use's kind, and make no request
+ * (docs/design-fiasco.md, "Handles"). A slot Fiasco finds empty there is a closed,
+ * destroyed, never-placed or absent entry's, ERX_ESTALE, or an entry's of another kind. A
+ * task holds no capability to its own task, so it cannot ask Fiasco whether a slot is
+ * full: the call asks the IRQ object at the entry's IRQ slot, which answers a call of
+ * protocol 0 and no words with a negative label and fires nothing (Irq_sender::kinvoke,
+ * kern/irq.cpp), so a full IRQ slot is ERX_ETYPE; a trigger or an ack through a gate's
+ * handle stays ERX_ESTALE, since a probe of a gate would reach its thread (FD1). The
+ * generation is not checked here, so a value whose entry was closed, or freed by its
+ * object's destroy, and taken again reaches the new entry's object (FD1).
+ */
+static int
+stub_call_refused(uint64_t gate)
+{
+	const l4_cap_idx_t slot = (l4_cap_idx_t)erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, gate);
+	l4_utcb_t *const utcb = l4_utcb();
+
+	if (!l4_is_valid_cap(slot))
+		return (ERX_ESTALE);
+	erx_fiasco_window_close(utcb);
+	return (l4_ipc_error(l4_ipc_call(slot, utcb, l4_msgtag(0, 0, 0, 0), L4_IPC_BOTH_TIMEOUT_0), utcb) ==
+	    L4_IPC_ENOT_EXISTENT ? ERX_ESTALE : ERX_ETYPE);
 }
 
 int
 erx_irq_trigger(uint64_t irq)
 {
-	const l4_cap_idx_t slot = irq_slot(irq);
+	const l4_cap_idx_t slot = (l4_cap_idx_t)erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, irq);
 
 	return (l4_is_valid_cap(slot) && !l4_msgtag_has_error(l4_irq_trigger(slot)) ? ERX_OK : ERX_ESTALE);
 }
@@ -686,7 +722,7 @@ erx_irq_trigger(uint64_t irq)
 int
 erx_irq_ack(uint64_t irq)
 {
-	const l4_cap_idx_t slot = irq_slot(irq);
+	const l4_cap_idx_t slot = (l4_cap_idx_t)erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, irq);
 
 	return (l4_is_valid_cap(slot) && !l4_msgtag_has_error(l4_irq_unmask(slot)) ? ERX_OK : ERX_ESTALE);
 }
@@ -769,16 +805,14 @@ stub_timeout(uint64_t deadline)
 
 /*
  * A call through a message gate (docs/design-fiasco.md, "Message gates"): l4_ipc_call on the
- * capability at the slot of gate's entry, which a closed entry leaves empty. The caller's
- * window is closed too, so its reply maps nothing whatever its tag says. A message gate's
- * thread answers with label 0 (erx_ipc_reply_wait); an IRQ object at the same slot answers
- * a call of protocol 0 with a negative label (Irq_sender::kinvoke, kern/irq.cpp), so a
- * labelled answer is ERX_ETYPE: the handle names no message gate.
+ * capability at gate's entry's slot in the gate window, which holds nothing else, and which
+ * a closed entry leaves empty (stub_call_refused). The caller's window is closed too, so its
+ * reply maps nothing whatever its tag says.
  */
 int
 erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, erx_msgtag_t *reply)
 {
-	const l4_cap_idx_t slot = irq_slot(gate);
+	const l4_cap_idx_t slot = (l4_cap_idx_t)erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, gate);
 	l4_utcb_t *const utcb = l4_utcb();
 	l4_msgtag_t answer;
 	unsigned words;
@@ -786,7 +820,7 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 	if (stub_message_words(tag, &words) != ERX_OK)
 		return (ERX_EINVAL);
 	if (!l4_is_valid_cap(slot))
-		return (ERX_ESTALE);
+		return (stub_call_refused(gate));
 	stub_words_send(utcb, words);
 	erx_fiasco_window_close(utcb);
 	answer = l4_ipc_call(slot, utcb, l4_msgtag(0, words, 0, 0), l4_timeout(stub_timeout(send_by), stub_timeout(reply_by)));
@@ -794,7 +828,7 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 	case 0:
 		break;
 	case L4_IPC_ENOT_EXISTENT:
-		return (ERX_ESTALE);
+		return (stub_call_refused(gate));
 	case L4_IPC_SETIMEOUT:
 	case L4_IPC_RETIMEOUT:
 		return (ERX_ETIMEDOUT);
@@ -802,8 +836,6 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 		/* Cancelled or aborted: the gate's thread dropped the call. */
 		return (ERX_EDEAD);
 	}
-	if (l4_msgtag_label(answer) != 0)
-		return (ERX_ETYPE);
 	reply->raw = 0;
 	(void)erx_msgtag_raw_words_set(&reply->raw, stub_words_receive(utcb, answer));
 	return (ERX_OK);
@@ -889,8 +921,10 @@ static const erx_backend_gate_wait_effects_t stub_wait_effects = { .receive = st
     .take = stub_wait_take, .clock_ns = stub_wait_clock };
 
 /*
- * A record is a message of an erx_fault_t's words, from the kernel; a message gate's call, a
- * message of its words and never an item; any other delivery, of none.
+ * The tag says what the receive took, by its kind: a record, of an erx_fault_t's words, from
+ * the kernel; a message gate's call, a message of its words and never an item; any other
+ * delivery, of none. The label alone does not say it, since a binder may give an object
+ * and a gate the same label.
  */
 static int
 stub_wait_run(stub_wait_t *wait, uint64_t wait_by, erx_msgtag_t *tag)
@@ -901,11 +935,23 @@ stub_wait_run(stub_wait_t *wait, uint64_t wait_by, erx_msgtag_t *tag)
 	tag->raw = 0;
 	if (wait->no_caller)
 		return (ERX_ENOCALLER);
-	if (status == ERX_OK && got == ERX_BACKEND_GATE_GOT_NOTICE)
+	if (status != ERX_OK)
+		return (status);
+	switch (got) {
+	case ERX_BACKEND_GATE_GOT_NOTICE:
+		(void)erx_msgtag_raw_kind_set(&tag->raw, ERX_MSG_RECORD);
 		(void)erx_msgtag_raw_words_set(&tag->raw, sizeof(erx_fault_t) / sizeof(uint64_t));
-	if (status == ERX_OK && got == ERX_BACKEND_GATE_GOT_MESSAGE)
+		break;
+	case ERX_BACKEND_GATE_GOT_MESSAGE:
+		(void)erx_msgtag_raw_kind_set(&tag->raw, ERX_MSG_MESSAGE);
 		(void)erx_msgtag_raw_words_set(&tag->raw, wait->words);
-	return (status);
+		break;
+	default:
+		/* A delivery: the wait's ERX_OK comes with a notice, a message or a delivery alone. */
+		(void)erx_msgtag_raw_kind_set(&tag->raw, ERX_MSG_DELIVERY);
+		break;
+	}
+	return (ERX_OK);
 }
 
 int

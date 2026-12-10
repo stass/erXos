@@ -56,5 +56,7 @@ void	erx_fiasco_gate_free(uint32_t index);
 int	erx_fiasco_gate_passes(uint32_t task, uint32_t index) ERX_WARN_UNUSED_RESULT;
 /* The one placement of gate index's capability, at the slot of task's entry handle, when rights hold CALL. */
 int	erx_fiasco_gate_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t rights) ERX_WARN_UNUSED_RESULT;
+/* Empties the gate slot of task's entry numbered entry (a handle's number), at its close. */
+void	erx_fiasco_gate_unplace(uint32_t task, uint32_t entry);
 
 #endif /* ERX_FIASCO_FAULT_GATE_IMPL_H */

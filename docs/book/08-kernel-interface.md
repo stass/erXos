@@ -659,9 +659,13 @@ index. The
 ring and the ack (`erx_irq_trigger` and `erx_irq_ack` in
 `service_stubs.c`) compute the slot from the handle's number and
 invoke it, with no request to the root, and an empty slot answers
-`ERX_ESTALE`. In the root the same window of slots comes first, and
-its gate, its interrupt objects and each task's run lie past it, in
-one layout derived at build time (`root_layout.h`). Only a direct use after
+`ERX_ESTALE`. A message gate a session passes to a program takes the
+same index in a second window of slots, the gate window, so a ring
+through a gate's handle finds its own window empty and delivers
+nothing, and a call through an interrupt's answers `ERX_ETYPE`. In the root
+the interrupt window comes first, and its gate, its interrupt objects
+and each task's run lie past it, in one layout derived at build time
+(`root_layout.h`); the root has no gate window. Only a direct use after
 a close or a destroy is unchecked, because Fiasco checks the slot alone.
 
 ### 8.4.5 Why handles flow only down

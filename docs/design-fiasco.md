@@ -157,7 +157,7 @@ and the request gate are placed at fixed slots, and no handle names them.
 | a doorbell, a device line | an IRQ object (`Irq_sender`) | the owning domain's factory | `L4_CAP_FPAGE_RO`, at the IRQ slot of the holder's entry ([Handles](#handles)): trigger and acknowledgement only, with no special right, so `sys_bind` and `sys_detach` refuse (`irq.cpp:1104-1137`) and the root alone binds | `l4_irq_trigger`; the line's `l4_irq_unmask` |
 | a thread's wait object | a semaphore | the thread's domain's factory | the rights `l4_semaphore_up` and `_down` take | umtx, park and the reaper |
 | a task's request gate | an IPC gate bound to the root service | the task's domain's factory | the send right, at `L4_BASE_PAGER_CAP` | every service call and fault |
-| a message gate, which only a session's file gate is ([Message gates](#message-gates)) | an IPC gate bound to the binder's thread | the creating domain's factory | the send right, at the slot of the holder's entry, when the entry's rights hold `CALL` | `l4_ipc_call` with a file record's words |
+| a message gate, which only a session's file gate is ([Message gates](#message-gates)) | an IPC gate bound to the binder's thread | the creating domain's factory | the send right, at the gate slot of the holder's entry, when the entry's rights hold `CALL` | `l4_ipc_call` with a file record's words |
 | a thread | a thread | the domain's factory, started by the root through the scheduler with its task's band and its domain's CPU set | nothing: no task holds a thread capability | none |
 | a space (a domain's task, a sub-space) | a task | the domain's factory | nothing | none |
 | a budget | a factory for the domain's kernel memory, and the root's page record for its user pages | the parent budget's factory | nothing | none |
@@ -546,17 +546,21 @@ that places an IRQ capability in a holder: given the new entry, it places the ob
 the holder's object space at the entry's IRQ slot when the entry's rights hold `TRIGGER` or `ACK`,
 with the Fiasco rights [Rights](#rights) names, and places nothing otherwise. No call places an IRQ
 capability by another path, so an entry whose rights hold neither leaves its holder's slot empty
-whichever call made it. The IRQ slot is one constant base, the same in every task, plus the entry's
-index. The base is the first slot past the per-thread runs the root keeps in its own space, its
+whichever call made it. Each task has two windows of slots, one constant base each, the same in
+every task: the entry's IRQ slot is the IRQ window's base plus the entry's index, and its gate slot
+the gate window's base plus the index. The two windows split the object space past the IRQ
+window's base in halves, so a capability at an entry's slot in one window is always of that
+window's kind. The IRQ window's base is the first slot past the per-thread runs the root keeps in its own space, its
 semaphores and its threads, and past the task's three lock semaphores, at fixed slots in every
 object space ([Locks](#locks)); a task uses only the first of the runs. The stub of `erx_irq_trigger`
-and `erx_irq_ack` computes the slot from the value's number alone and invokes it, so a ring or an
-acknowledgement makes no request to the root. In the root, the window of IRQ slots starts at the
+and `erx_irq_ack` computes the IRQ slot from the value's number alone and invokes it, so a ring or an
+acknowledgement makes no request to the root; a number past the window reaches no slot. A slot Fiasco
+finds empty is `ERX_ESTALE`, a gate's handle's included, since a task holds no capability to its own task to ask
+Fiasco what another slot holds and a probe of a gate would reach its thread (FD1). In the root, the window of IRQ slots starts at the
 same base, and the root's other slots lie past the end of its window: its service gate and
 thread, the watchdog's slot, the semaphores of its trace and mailbox locks, its slot for each IRQ
-object, and the slot pool. A message gate's
-capability takes the same slot of its entry, since an entry names one object
-([Message gates](#message-gates)). Every other kind of object is the entry alone, with no
+object, and the slot pool. So the root has no gate window: its stubs read no gate slot, and no gate is placed in
+the root. A message gate's capability takes its entry's gate slot ([Message gates](#message-gates)). Every other kind of object is the entry alone, with no
 capability in the holder.
 
 A window ends at its base plus the space's `cap_limit`, and it must lie within Fiasco's object
@@ -639,10 +643,10 @@ aliased selector names only its own slots. The figures are read from the in-tree
 `3b619e13...` for `obj_space_phys_util.cpp`, `3e87dbd1...` for `obj_space_types.cpp`), and a
 boot probe checks them on a running kernel: the `native_irq` suite places a capability at slot
 65,535 and is refused at 65,536, and checks that a selector 2^39 above an empty slot does not reach
-it (`erx_fiasco_test_object_space_probe`, `irq.c`). `erx_space_create` refuses with `ERX_EINVAL` a `cap_limit` whose window would pass
+it (`erx_fiasco_test_object_space_probe`, `irq.c`). `erx_space_create` refuses with `ERX_EINVAL` a `cap_limit` whose windows would pass
 the object space, where erXos's kernel takes any value up to `caps_max` (FD1). A caller that
 wants the largest table asks `erx_space_cap_limit_max()`, which answers the largest `cap_limit`
-whose window fits, so no code above `liberx` names Fiasco's figure; a session's port driver
+whose windows fit, so no code above `liberx` names Fiasco's figure; a session's port driver
 makes each program's image with it.
 
 **Verification.** Five parts carry the design, each with the test that proves it and a seeded
@@ -1117,7 +1121,7 @@ that kernel, and otherwise stays a published downside.
 
 | Row | Weakens | erXos's kernel | On Fiasco instead | What it means | Closed by |
 | --- | --- | --- | --- | --- | --- |
-| FD1 | K1, K26 | a stale capability never names another object, whatever the use (K1); a table holds up to `caps_max` capabilities; a deleted object's queued threads wake with `ERX_ESTALE` or `ERX_EDEAD` (K26) | every service use of a handle checks the entry's generation, so a closed or stale handle answers `ERX_ESTALE`, and the root frees every entry naming a destroyed object before the destroy answers ([Handles](#handles)); but a ring or an acknowledgement of an IRQ object is the holder's own Fiasco invocation of the slot its handle's number fixes, and Fiasco checks no generation; a space's `cap_limit` is bounded by the IRQ slots Fiasco's object space holds; no queued thread is woken | a ring or an acknowledgement through an IRQ handle its holder has closed, or whose object was destroyed, reaches whatever IRQ object the holder's entry holds next, and entries are taken first in, first out. That can be a spurious ring of another doorbell the holder holds (for a server, another client's), which costs that object's owner one wake, as any ring does. It can be an early unmask of a line the holder holds. Nothing is mapped, passed, bound or destroyed through such a handle. A space asks for at most the `cap_limit` that fits, which `erx_space_cap_limit_max()` answers | stage F1 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision), or erXos's kernel |
+| FD1 | K1, K26 | a stale capability never names another object, whatever the use (K1); a table holds up to `caps_max` capabilities; a deleted object's queued threads wake with `ERX_ESTALE` or `ERX_EDEAD` (K26) | every service use of a handle checks the entry's generation, so a closed or stale handle answers `ERX_ESTALE`, and the root frees every entry naming a destroyed object before the destroy answers ([Handles](#handles)); but a ring or an acknowledgement of an IRQ object is the holder's own Fiasco invocation of the slot its handle's number fixes, and Fiasco checks no generation; a space's `cap_limit` is bounded by half the slots Fiasco's object space holds past the task's locks, since each entry has an IRQ slot and a gate slot; no queued thread is woken | a ring or an acknowledgement through an IRQ handle its holder has closed, or whose object was destroyed, reaches whatever IRQ object the holder's entry holds next, and entries are taken first in, first out. That can be a spurious ring of another doorbell the holder holds (for a server, another client's), which costs that object's owner one wake, as any ring does. It can be an early unmask of a line the holder holds. Nothing is mapped, passed, bound or destroyed through such a handle. A ring, an acknowledgement or a call through the handle of an object with no slot, a budget's or a memory object's, and a ring or an acknowledgement through a message gate's handle, answer `ERX_ESTALE` where erXos's kernel answers `ERX_ETYPE`, since a task holds no capability to its own task to ask Fiasco what a slot holds, and the stub sees only the two windows. A space asks for at most the `cap_limit` that fits, which `erx_space_cap_limit_max()` answers | stage F1 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision), or erXos's kernel |
 | FD2 | K1 | every thread and space has an object id of its own, and a thread's handle names it until it is reaped | a thread is an index of its task's table, carried with no generation by its own task's handles and by a creator's entry for a space's first thread while the space lives, by `erx_object_info`'s thread ids, by the trace ring's `thread`, `space` and `target` and by an exit or fault record's `space`, and kept past its space's deletion (by a join, a release or the deletion of a space above it) an id or a record's `space` can name a thread of a space that reuses the index, while a creator's entry is `ERX_ESTALE` from its space's end; a fault record's thread is `unknown` | a thread handle, a listed id or a record's `space` is good only while what it names lives; a receiver tells which space a record is for by its label | stage F1 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision), or erXos's kernel (thread handles in the capability table) |
 | FD3 | K17, K24 | gates carry messages and capabilities, with `ERX_EDEAD`, labels and deadlines, and capabilities pass at a rendezvous (K17, K24) | gates carry fault and exit records and, through a session's file gates, a program's file records as words ([Message gates](#message-gates)); no gate carries a capability, and capabilities move only by the root's `erx_cap_pass` | native servers in other domains are reached through connections only | erXos's kernel |
 | FD4 | SH1, P2, CLAUDE.md "Functional core, effects at the edge" | a pass is planned whole, so a refused pass moves nothing | a pass moves its items in order and stops at its first refused one | the caller undoes a partial pass, the domain library by its budget's destroy | stage F1 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision), or erXos's kernel |
@@ -3803,12 +3807,19 @@ faults again can run its own pool out and lose its own records, and only that ta
   ([Message gates](#message-gates), "The wait and the reply"), whatever is bound to the thread. By the label it took:
   * **the notice label:** the stub asks the service, with `gate_take`, for the oldest record of any gate bound to the
     calling thread. With one, the service copies it into the caller's public UTCB and removes it, and the stub returns
-    its space's label and the tag of a message from the kernel, an `erx_fault_t`'s words and no items. With none, since
+    its space's label and the tag of a record, kind `ERX_MSG_RECORD`, an `erx_fault_t`'s words and no items. With none, since
     the record was withdrawn or an earlier take had it, the stub reads the clock: before the deadline it receives
     again, and at or after it the wait returns `ERX_ETIMEDOUT`;
-  * **an entry of the label page:** the label stored there, a message of no words ([Urgency](#urgency), "A bind to a
-    thread");
-  * **a message gate's label:** the binder's label and the call's words ([Message gates](#message-gates)).
+  * **an entry of the label page:** the label stored there, a delivery of no words, kind `ERX_MSG_DELIVERY`
+    ([Urgency](#urgency), "A bind to a thread");
+  * **a message gate's label:** the binder's label and the call's words, kind `ERX_MSG_MESSAGE` ([Message
+    gates](#message-gates)).
+
+  The kind is the stub's reading of the Fiasco label word, which only the root writes into a bind or a gate, so no
+  other task can make a receiver take one kind for another. A thread of the receiver's own task can: it can send the
+  receiver any label word with Fiasco's own calls, as it can the notice's (below), and so forge any kind and label.
+  That is a limit of Fiasco against erXos's kernel, whose kernel writes the kind; it costs nothing across tasks, and
+  a task's threads trust each other.
 
   A timeout returns `ERX_ETIMEDOUT`. The deadline is absolute, and each receive takes its timeout from it afresh, as
   [Deadlines](#deadlines) states, with receives of timeout zero where that section has downs that do not block; so the
@@ -3903,20 +3914,24 @@ patch to Fiasco and no request to the root on a call's path.
   right a holder can neither bind the gate nor pass a strong capability through it (`kern/ipc_gate.cpp`,
   `abi/l4_fpage.cpp`). The map drops the gate's object-specific right, so the holder's capability is Fiasco's plain IPC gate
   (`Ipc_gate_ctl::downgrade`, `kern/ipc_gate.cpp`; `kern/map_util.cpp`'s attributes), which carries every message to the
-  bound thread and never reaches the kernel-object protocol's bind, information or reference-count operations. The slot is the one the entry's index names, an IRQ entry's slot
-  ([Handles](#handles)), since an entry names one object. A later bind of the gate runs `l4_rcv_ep_bind_thread` on the
+  bound thread and never reaches the kernel-object protocol's bind, information or reference-count operations. The slot is the entry's in the task's gate window
+  ([Handles](#handles)), which holds message gates' capabilities alone. The root has no gate window, so a placement
+  into the root is `ERX_ENOTSUP`. A later bind of the gate runs `l4_rcv_ep_bind_thread` on the
   Fiasco gate; an unbind of a message gate is `ERX_ENOTSUP`, since a Fiasco IPC gate has no unbind and a message gate
   always has a receiver.
 * **The label.** The Fiasco label is the binder's label shifted left by two, clear of the two bits in which Fiasco
   reports the rights of the sender's capability, with a mark that no entry of the task's label page carries
   ([Interrupts and readiness](#interrupts-and-readiness)). So a wait tells a gate's caller from the delivery of an object
-  bound to the same thread, and returns the binder's label without a table. The mark and the widest label it leaves are
+  bound to the same thread, which it reports as the tag's kind, and returns the binder's label without a table. The mark and the widest label it leaves are
   limits of `abi/erx_abi.txt`, and a bind with a wider label is `ERX_EINVAL`.
 * **The call.** `erx_ipc_call(gate, tag, send_by, reply_by)` is `l4_ipc_call` on the capability at the entry's slot. The
   stub copies the tag's words from the caller's public UTCB into the native message registers and the reply's back; a
-  tag that names an item, or more words than the registers hold, is `ERX_EINVAL`. A handle whose entry was closed finds its
-  slot empty, which the stub maps to `ERX_ESTALE`, as a ring through a closed IRQ handle does (FD1); an IRQ object's
-  handle names the same slot, and the object answers a call with a label, which the stub maps to `ERX_ETYPE`.
+  tag that names an item, or more words than the registers hold, is `ERX_EINVAL`. The call reads the gate window alone. A handle whose entry was
+  closed finds its slot empty, which the stub maps to `ERX_ESTALE`, as a ring through a closed IRQ handle does (FD1);
+  an IRQ object's handle finds its gate slot empty, and the IRQ object at its IRQ slot answers the stub's probe, a
+  call of protocol 0 and no words, with a negative label and fires nothing (`Irq_sender::kinvoke`, `kern/irq.cpp`), which
+  the stub maps to `ERX_ETYPE`; a ring or an acknowledgement through a gate's handle finds its IRQ slot empty and is
+  `ERX_ESTALE` (FD1).
 * **The wait and the reply.** A thread that a message gate or an IRQ object is bound to waits locally: `erx_ipc_wait` and
   `erx_ipc_reply_wait` are forms of `erx_fiasco_wait`, `liberx`'s one receive, which closes the receive window before
   every wait (`liberx/backend/fiasco/receive.h`; the `fiasco-service-receive` chokepoint). So Fiasco maps no typed item
@@ -3935,9 +3950,9 @@ patch to Fiasco and no request to the root on a call's path.
   the base by calling. In a task of the root or driver band, where a thread can be above the base, the pass of a gate is
   `ERX_ENOTSUP`.
 * **Threads.** A thread's one receive takes its message gates' calls, its bound objects' deliveries and its fault gates'
-  notices alike, and the label says which ([Fault gates](#fault-gates)), so a thread may serve any mix of them, and its
-  binder gives each a label of its own: a message of no words is otherwise a delivery, and one of a record's words a
-  record.
+  notices alike, and the tag's kind says which ([Fault gates](#fault-gates)), so a thread may serve any mix of them, under
+  any labels its binder chooses: a call of no words is never taken for a delivery, nor a call of a record's words
+  for a record.
 * **Ends.** A close of the holder's entry, and the gate's destroy, unmap the capability from the holder's slot before
   the call answers, as for an IRQ object, so a later call finds the slot empty. A program's task ends with its threads
   deleted, so no caller of an image's gate outlives the image's exit record. A record the file thread received before the
@@ -3966,7 +3981,7 @@ object, one of the two kinds placed with a capability ([Who holds what](#who-hol
 placement function of [Handles](#handles) on the new entry, which maps the root's capability into the entry's IRQ slot
 in `to`, with `L4_CAP_FPAGE_RO`, only when the entry's rights hold `TRIGGER` or `ACK`, and maps nothing otherwise.
 For a gate, the other, the pass keeps `CALL` alone of the rights, whatever the mask, and places the gate's capability
-at the new entry's slot ([Message gates](#message-gates)).
+at the new entry's gate slot ([Message gates](#message-gates)).
 Every other kind is the entry alone. No
 pass set applies: as on
 erXos's kernel, a type's pass set binds a pass between peers and a fork's copy, not a creator's pass into a space it

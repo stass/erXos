@@ -44,7 +44,7 @@ int	erx_fiasco_charge_place_semaphore(uint32_t task, uint32_t index) ERX_WARN_UN
 int	erx_fiasco_charge_place_lock(uint32_t task, uint32_t lock) ERX_WARN_UNUSED_RESULT;
 /* The root's IRQ object irq, read-only, in the IRQ slot of task's handle entry entry. */
 int	erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry) ERX_WARN_UNUSED_RESULT;
-/* The root's IPC gate at cap, read-only, which a holder can call, in the slot of task's handle entry entry. */
+/* The root's IPC gate at cap, read-only, which a holder can call, in the gate slot of task's handle entry entry. */
 int	erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t entry) ERX_WARN_UNUSED_RESULT;
 /* Makes a task at cap, with its first kernel-user area. */
 int	erx_fiasco_charge_task(uint64_t cap, l4_fpage_t area) ERX_WARN_UNUSED_RESULT;

@@ -681,8 +681,8 @@ irq_probe_place(l4_cap_idx_t from, l4_cap_idx_t to)
 
 /*
  * The boot probe of docs/design-fiasco.md, "Handles": in the root's own space, a capability
- * placed at slot 65,535, the last slot of the last window erx_space_create admits, holds,
- * one at 65,536 is refused, and the slot before them stays empty; a selector 2^39 above
+ * placed at slot 65,535, the object space's last, holds, one at 65,536 is refused, and the
+ * slot before them stays empty; a selector 2^39 above
  * that empty slot does not reach it either. The root's slot 65,535 is at the end of its
  * slot pool, which hands out pairs lowest first and which a test machine never fills.
  * The capability is the one placed for the root's handle irq; the result is NULL, or the
@@ -697,8 +697,6 @@ erx_fiasco_test_object_space_probe(uint64_t irq)
 	const l4_cap_idx_t alias = before + ((l4_cap_idx_t)1 << (39 + L4_CAP_SHIFT));
 	const char *reason = NULL;
 
-	_Static_assert(ERX_FIASCO_IRQ_SLOT_BASE + ERX_FIASCO_CAP_LIMIT_MAX - 2 == ERX_FIASCO_OBJ_SPACE_SLOTS - 1,
-	    "the last window's last slot is the object space's");
 	if (irq_slot_empty(placed) || !irq_slot_empty(before) || !irq_slot_empty(last))
 		return ("erx: irq: the probe's slots are not as the layout says FAILED\n");
 	irq_probe_place(placed, last);

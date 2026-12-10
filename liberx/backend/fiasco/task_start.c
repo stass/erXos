@@ -21,6 +21,7 @@
 #include "liberx/backend/api.h"
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/park.h"
+#include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/task_start.h"
 #include "liberx/backend/fiasco/thread.h"
@@ -84,6 +85,7 @@ erx_fiasco_task_main(uint64_t arg0, uint64_t arg1, uint64_t arg2, uint64_t arg3,
 	int64_t status = ERX_FIASCO_TASK_STATUS_UP;
 	uint64_t dispatcher;
 
+	erx_fiasco_windows_task();
 	erx_fiasco_thread_first_init();
 	if (erx_fiasco_reaper_start() == NULL && erx_fiasco_dispatcher_start(ERX_CAP_NULL, &dispatcher) == ERX_OK)
 		status = erx_task_main(args);

@@ -54,8 +54,9 @@ status_text(int status, char buffer[static 16])
 }
 
 /*
- * Waits for the oldest record at the gate: the wait's own status, with *whole false for a
- * message that is not one fault record, which only a broken backend could post.
+ * Waits for the oldest record at the gate: the wait's own status, with *whole false for
+ * anything else the wait took, which only a bind of something else to the worker could
+ * bring, since the tag's kind says which.
  */
 static int
 take_record(uint64_t *label, erx_fault_t *record, bool *whole)
@@ -68,8 +69,7 @@ take_record(uint64_t *label, erx_fault_t *record, bool *whole)
 	status = erx_ipc_wait(ERX_WAIT_FOREVER, &tag, label);
 	if (status != ERX_OK)
 		return (status);
-	if (erx_msgtag_raw_words_get(tag.raw) != sizeof(words) / sizeof(words[0]) ||
-	    erx_msgtag_raw_items_get(tag.raw) != 0)
+	if (erx_msgtag_raw_kind_get(tag.raw) != ERX_MSG_RECORD)
 		return (ERX_OK);
 	for (size_t word = 0; word < sizeof(words) / sizeof(words[0]); word++) {
 		if (!erx_utcb_mr_load(erx_utcb_self(), word, &words[word]))
