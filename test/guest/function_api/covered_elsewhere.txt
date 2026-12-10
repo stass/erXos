@@ -11,8 +11,8 @@ erx_debug_log test/guest/debug_log_probe/probe.c
 erx_dma_* docs/track/liberx.dl
 erx_firmware_request docs/track/liberx.dl
 erx_gate_bind test/guest/native_space/guest.c
-erx_ipc_call docs/track/liberx.dl
-erx_ipc_reply_wait docs/track/liberx.dl
+erx_ipc_call test/guest/native_space/program.c
+erx_ipc_reply_wait test/guest/native_space/program.c
 erx_log_read test/fixtures/log_hosted_probe.c
 erx_log_take test/fixtures/log_hosted_probe.c
 erx_mem_copy test/guest/native_space/guest.c
