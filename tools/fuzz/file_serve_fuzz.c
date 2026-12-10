@@ -121,11 +121,17 @@ carried(const lane_mem_t *l, const erx_file_carry_t *c)
 		word_back(c->back.word);
 		return;
 	}
+	/* A cancel follows its record, which is pending or was answered meanwhile, and carries no word. */
+	if (c->op == ERX_FILE_OP_CANCEL) {
+		REQUIRE(c->owner == owner && c->nwords == 0 && c->back.kind == ERX_FILE_BACK_NONE &&
+		    c->tag.entry < core->flights);
+		return;
+	}
 	REQUIRE(c->owner == owner && c->nwords >= 1 && c->word[0] <= nwords && !g->open && g->state == 1);
 	/* A node row's close carries its row's open alone. */
 	REQUIRE(g->node == (c->end == ERX_FILE_END_NODE) && (!g->node || c->nwords == 1));
 	if (c->end == ERX_FILE_END_NONE) {
-		REQUIRE(l != NULL && g->domain == l->domain);
+		REQUIRE(g->domain == core->lane[core->flight[c->tag.entry].lane].domain);
 		REQUIRE(!erx_file_record_writes(c->record) || g->rights == ERX_FILE_RW);
 	}
 	for (uint32_t k = 1; k < c->nwords; k++)
@@ -153,7 +159,6 @@ send(uint32_t i, uint8_t kind, uint8_t a, uint8_t b)
 {
 	static _Alignas(8) uint8_t slot[SLOT];
 	lane_mem_t *l = &lanes[i];
-	erx_file_carry_t c;
 	msg_t m;
 	uint16_t op;
 	uint32_t e = 0;
@@ -168,6 +173,9 @@ send(uint32_t i, uint8_t kind, uint8_t a, uint8_t b)
 	default: m = mkdir_msg(AT(pick(a), NULL), "d", b & 1); break;
 	}
 	memcpy(&op, m.head, 2);
+	/* Now and then a wait entry, its record cancelled before the core takes it or after. */
+	if (b & 16)
+		e = ERX_FILE_RECORDS;
 	while (e < POS && !erx_file_lane_free(l->client, e))
 		e++;
 	if (e == POS)
@@ -176,8 +184,11 @@ send(uint32_t i, uint8_t kind, uint8_t a, uint8_t b)
 	memcpy(slot, m.tail, m.len);
 	REQUIRE(erx_file_record_decode(ERX_FILE_OWNER, m.head, erx_file_ops[op].size, slot, m.len, rcopy, &l->rec[e]));
 	REQUIRE(erx_file_lane_send(l->client, e, &l->rec[e], slot));
-	if (erx_file_lane_step(core, l->label, e, l->sbytes[e], copy, &l->srec[e], &c) == ERX_FILE_LANE_THEN_CARRY)
-		carried(l, &c);
+	if ((b & 48) == 48)
+		(void)erx_file_lane_cancel(l->client, e);
+	triggered |= erx_file_lane_step(core, l->label, e).port;
+	if ((b & 48) == 16 && erx_file_lane_cancel(l->client, e))
+		triggered |= erx_file_lane_step(core, l->label, e).port;
 }
 
 /* The owner answers pending carry i: ok, making an open with a new word where it makes one, or an errno. */
@@ -187,7 +198,7 @@ answer(uint32_t i, bool ok)
 	static _Alignas(8) uint8_t h[64], slot[64];
 	erx_file_carry_t c = pending[i];
 	erx_file_reply_t out;
-	erx_file_served_t done;
+	erx_file_effects_t done;
 	uint64_t w = 0;
 	size_t len = 8;
 	int32_t status = ok ? 0 : ENOENT;
@@ -208,7 +219,7 @@ answer(uint32_t i, bool ok)
 			len = sizeof(erx_file_mkdir_reply_t);
 		}
 	}
-	if (!erx_file_serve_reply(core, owner, c.tag, c.op, h, len, slot, 13, w != 0 ? &w : NULL, &out, copy, &done)) {
+	if (!(done = erx_file_serve_reply(core, owner, c.tag, c.op, h, len, slot, 13, w != 0 ? &w : NULL, &out, copy)).ok) {
 		/* An answer the record refuses leaves it waiting: the owner answers it an errno instead. */
 		if (w != 0)
 			model[w].state = 2;
@@ -216,7 +227,7 @@ answer(uint32_t i, bool ok)
 		status = ENOENT;
 		memset(h, 0, sizeof(h));
 		memcpy(h, &status, 4);
-		REQUIRE(erx_file_serve_reply(core, owner, c.tag, c.op, h, 8, slot, 0, NULL, &out, copy, &done));
+		REQUIRE((done = erx_file_serve_reply(core, owner, c.tag, c.op, h, 8, slot, 0, NULL, &out, copy)).ok);
 	}
 	triggered |= done.port;
 	if (done.back.kind != ERX_FILE_BACK_NONE) {
@@ -231,13 +242,13 @@ answer(uint32_t i, bool ok)
 static void
 drain(void)
 {
-	erx_file_carry_t c;
+	static erx_file_message_t m;
 
 	if (triggered)
-		while (erx_file_next(core, &c))
-			carried(NULL, &c);
+		while (erx_file_next(core, &m))
+			carried(NULL, &m.carry);
 	triggered = false;
-	REQUIRE(core->queue_head == ROW_NONE);
+	REQUIRE(core->queue_head == QUEUE_NONE);
 }
 
 /*
@@ -249,7 +260,7 @@ static void
 node_event(uint8_t a, uint8_t b)
 {
 	uint32_t k = a % NODES, rest = b & 1;
-	erx_file_served_t done;
+	erx_file_effects_t done;
 	node_row_t *n = &core->node[nodes[k].index];
 	bool same = nodes[k].made && n->row.generation == nodes[k].generation;
 
@@ -258,47 +269,46 @@ node_event(uint8_t a, uint8_t b)
 		if (nodes[k].rests[0] + nodes[k].rests[1] > 0 || nwords + 1 >= WORDS)
 			break;
 		uint64_t w = word_new((model_t){ .node = true });
-		uint32_t index = erx_file_node_make(core, owner, b, w);
+		node_name_t name = erx_file_node_make(core, owner, b, w);
 
-		if (index == ROW_NONE) {
+		if (name.index == ROW_NONE) {
 			model[w].state = 2;
 			nodes[k].made = false;
 			break;
 		}
-		nodes[k].index = index;
-		nodes[k].generation = core->node[index].row.generation;
+		nodes[k].index = name.index;
+		nodes[k].generation = name.generation;
 		nodes[k].made = true;
 		break;
 	case 1:
 		if (same && n->row.state == ROW_LIVE) {
-			erx_file_node_hold(core, nodes[k].index, (node_rest_t)rest);
+			erx_file_node_hold(core, (node_name_t){ nodes[k].index, nodes[k].generation }, (node_rest_t)rest);
 			nodes[k].rests[rest]++;
 		}
 		break;
 	case 2:
 		if (nodes[k].rests[rest] > 0) {
-			erx_file_node_let(core, nodes[k].index, (node_rest_t)rest);
+			erx_file_node_let(core, (node_name_t){ nodes[k].index, nodes[k].generation }, (node_rest_t)rest);
 			nodes[k].rests[rest]--;
 		}
 		break;
 	case 3:
 		if (same)
-			erx_file_node_empty(core, nodes[k].index);
+			erx_file_node_empty(core, (node_name_t){ nodes[k].index, nodes[k].generation });
 		break;
 	case 4:
 		(void)erx_file_node_close_idle(core, owner);
 		break;
 	default:
-		if (erx_file_release(core, owner, &done)) {
+		if ((done = erx_file_release(core, owner)).ok) {
 			REQUIRE(done.back.kind == ERX_FILE_BACK_CLUNK && model[done.back.word].node);
 			word_back(done.back.word);
 		}
 		triggered |= done.port;
 		break;
 	}
-	/* The node table's calls run within an owner's step, whose answer carries the core's mark. */
-	triggered |= core->port;
-	core->port = false;
+	/* The node table's calls run within an owner's step, which leaves by the core's one exit. */
+	triggered |= erx_file_leave(core, (done_t){ .ok = true }).port;
 }
 
 /* An owner's end rings only live lanes, each once. */
@@ -324,12 +334,13 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	erx_file_shape_t sh = { .lanes = DOMAINS * 2, .owners = 2, .grants = 8, .nodes = 6, .label_end = UINT64_C(1) << 40 };
 	uint64_t next_domain = 1, ring[DOMAINS * 2];
+	erx_file_effects_t fx;
 	uint32_t nring;
 	void *mem;
 
-	if (posix_memalign(&mem, 64, erx_file_core_size(&sh)) != 0)
+	/* Zero-filled as fresh anonymous memory is: the rooms are touched only as records reach them. */
+	if ((mem = calloc(1, erx_file_core_size(&sh))) == NULL)
 		abort();
-	memset(mem, 0, erx_file_core_size(&sh));
 	core = erx_file_core_init(mem, &sh);
 	REQUIRE(core != NULL && erx_file_owner_start(core, &owner));
 	nwords = npending = 0;
@@ -358,7 +369,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			break;
 		}
 		case 1:
-			(void)erx_file_revoke(core, owner, pick(data[2]), &port);
+			port = erx_file_revoke(core, owner, pick(data[2])).port;
 			triggered |= port;
 			break;
 		case 2:
@@ -372,7 +383,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		case 4:
 			if (lanes[i].label == 0)
 				break;
-			REQUIRE(erx_file_lane_down(core, lanes[i].label, &port));
+			REQUIRE((fx = erx_file_lane_down(core, lanes[i].label)).ok);
+			port = fx.port;
 			triggered |= port;
 			if (!lane_new(i, next_domain++))
 				lanes[i].label = 0;
@@ -382,7 +394,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			break;
 		default:
 			/* The owner ends: its records in flight are answered EIO, and its words come back free. */
-			REQUIRE(erx_file_owner_end(core, owner, ring, &nring, &port) && rings_once(ring, nring) &&
+			REQUIRE((fx = erx_file_owner_end(core, owner, ring, &nring)).ok && (port = fx.port, rings_once(ring, nring)) &&
 			    erx_file_owner_start(core, &owner));
 			triggered |= port;
 			npending = 0;
@@ -394,18 +406,18 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	/* Everything ends: every lane and node row, then every answer; every word comes back once. */
 	for (uint32_t i = 0; i < DOMAINS; i++)
 		if (lanes[i].label != 0) {
-			REQUIRE(erx_file_lane_down(core, lanes[i].label, &port));
+			REQUIRE((fx = erx_file_lane_down(core, lanes[i].label)).ok);
+			port = fx.port;
 			triggered |= port;
 		}
 	for (uint32_t k = 0; k < NODES; k++)
 		for (uint32_t rest = 0; rest < 2; rest++)
 			for (; nodes[k].rests[rest] > 0; nodes[k].rests[rest]--)
-				erx_file_node_let(core, nodes[k].index, (node_rest_t)rest);
+				erx_file_node_let(core, (node_name_t){ nodes[k].index, nodes[k].generation }, (node_rest_t)rest);
 	for (uint32_t n = 0; n < core->node_fresh; n++)
 		if (core->node[n].row.state == ROW_LIVE)
-			erx_file_node_empty(core, n);
-	triggered |= core->port;
-	core->port = false;
+			erx_file_node_empty(core, (node_name_t){ n, core->node[n].row.generation });
+	triggered |= erx_file_leave(core, (done_t){ .ok = true }).port;
 	drain();
 	while (npending > 0) {
 		answer(npending - 1, false);

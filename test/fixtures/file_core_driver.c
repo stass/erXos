@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <erx/file_core.h>
@@ -53,6 +54,7 @@ typedef struct area {
 	uint8_t		slots[ERX_PROG_DATA_SLOTS_MAX * ERX_PROG_DATA_SLOT_BYTES];
 } area_t;
 
+/* size is the bytes a step may write but the rooms, which only a record's decode writes. */
 typedef struct world {
 	erx_file_core_t	*core;
 	size_t		 size;
@@ -60,10 +62,62 @@ typedef struct world {
 	uint64_t	 label[IMAGES];
 } world_t;
 
-/* Scratch the core decodes into: a record of up to 64 KiB of copies, and a reply. */
-static erx_file_record_t record;
+/* Scratch the core decodes a reply into, and the stand-in input task's message. */
 static erx_file_reply_t reply;
-static uint8_t record_copy[ERX_FILE_COPY_MAX], reply_copy[ERX_FILE_COPY_MAX];
+static uint8_t reply_copy[ERX_FILE_COPY_MAX];
+static erx_file_message_t taken;
+
+/* What a step's caller saw: the gate's answer and what the input task then took, a record or a cancel. */
+typedef enum then { THEN_ANSWER, THEN_CARRY, THEN_CANCEL } then_t;
+
+typedef struct seen {
+	uint64_t	head[ERX_FILE_REPLY_HEAD_MAX / 8];
+	uint16_t	size;
+	then_t		then;
+	uint32_t	owner;
+	erx_file_tag_t	tag;
+} seen_t;
+
+/*
+ * Steps msg, and runs the input task until the queue is empty: a step queues
+ * at most one record or cancel, and its effects trigger the port exactly when
+ * it queued, since the queue was empty before it.
+ */
+static void
+seen_step(erx_file_core_t *c, uint64_t label, const void *msg, size_t len, seen_t *a)
+{
+	erx_file_answer_t ga;
+	erx_file_effects_t fx = erx_file_step(c, label, msg, len, &ga);
+
+	memset(a, 0, sizeof(*a));
+	memcpy(a->head, ga.head, sizeof(a->head));
+	a->size = ga.size;
+	a->then = THEN_ANSWER;
+	if (erx_file_next(c, &taken)) {
+		a->then = taken.carry.op == ERX_FILE_OP_CANCEL ? THEN_CANCEL : THEN_CARRY;
+		a->owner = taken.carry.owner;
+		a->tag = taken.carry.tag;
+		CHECK(!erx_file_next(c, &taken), "a step queued twice");
+	}
+	CHECK(fx.port == (a->then != THEN_ANSWER), "a step's trigger disagrees with its queue");
+}
+
+/* erx_file_reply's ok, its ring into *ring. */
+static bool
+reply_ring(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head, size_t head_len,
+    const void *slot, size_t slot_len, erx_file_reply_t *out, uint8_t *copy, uint64_t *ring)
+{
+	erx_file_effects_t fx = erx_file_reply(c, owner, tag, op, head, head_len, slot, slot_len, out, copy);
+
+	*ring = fx.ring;
+	return (fx.ok);
+}
+
+static bool
+image_ended(erx_file_core_t *c, uint64_t label)
+{
+	return (erx_file_image_end(c, label).ok);
+}
 
 enum kind { KIND_READ, KIND_CLOSE, KIND_CANCEL, KIND_REFUSED, KINDS };
 
@@ -114,6 +168,7 @@ world_new(world_t *wd)
 	CHECK(posix_memalign(&mem, 64, wd->size) == 0, "no memory");
 	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .label_end = LABEL_END });
 	CHECK(wd->core != NULL, "init refused");
+	wd->size = (size_t)((uint8_t *)wd->core->room - (uint8_t *)wd->core);
 	for (int i = 0; i < IMAGES; i++) {
 		erx_file_area_t a;
 
@@ -134,16 +189,16 @@ world_free(world_t *wd)
 }
 
 static void
-step(world_t *wd, int image, enum kind kind, uint32_t number, uint8_t slot, erx_file_answer_t *a)
+step(world_t *wd, int image, enum kind kind, uint32_t number, uint8_t slot, seen_t *a)
 {
 	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX];
 	size_t len = message(msg, kind, number, slot);
 
-	erx_file_step(wd->core, wd->label[image], msg, len, &record, record_copy, a);
+	seen_step(wd->core, wd->label[image], msg, len, a);
 }
 
 static int32_t
-status_of(const erx_file_answer_t *a)
+status_of(const seen_t *a)
 {
 	int32_t status;
 
@@ -160,7 +215,7 @@ answer_read(world_t *wd, uint32_t owner, erx_file_tag_t tag, uint16_t op, uint32
 	erx_file_read_reply_t h = { .status = 0, .data = count };
 
 	memset(slot, fill, count);
-	return (erx_file_reply(wd->core, owner, tag, op, &h, sizeof(h), slot, sizeof(slot), &reply, reply_copy, ring));
+	return (reply_ring(wd->core, owner, tag, op, &h, sizeof(h), slot, sizeof(slot), &reply, reply_copy, ring));
 }
 
 /* A byte snapshot of everything a step may write: the core and each image's area. */
@@ -197,7 +252,7 @@ unsnap(snapshot_t *s)
 /*
  * Whether the core and areas equal the snapshot, but for image's request
  * slot and the record entry it took, with the free list's head, when image
- * is not -1.
+ * is not -1, and the marks of records whose cancel was queued.
  */
 static bool
 same_but(const world_t *wd, const snapshot_t *s, int image, int slot)
@@ -214,6 +269,8 @@ same_but(const world_t *wd, const snapshot_t *s, int image, int slot)
 		RESTORE(copy, s, wd, wd->core->flight[sl->entry]);
 		RESTORE(copy, s, wd, wd->core->free_flight);
 	}
+	for (uint32_t e = 0; e < wd->core->flights; e++)
+		RESTORE(copy, s, wd, wd->core->flight[e].cancelled);
 	same = memcmp(copy, s->core, wd->size) == 0;
 	for (int i = 0; i < IMAGES; i++)
 		same = same && memcmp(wd->area[i], s->area[i], sizeof(area_t)) == 0;
@@ -226,7 +283,7 @@ static erx_file_tag_t
 slot_to(world_t *wd, slot_state_t state, uint32_t last)
 {
 	slot_t *sl = &wd->core->image[0].slot[0];
-	erx_file_answer_t a;
+	seen_t a;
 	uint64_t ring;
 
 	if (state == SLOT_NONE)
@@ -235,7 +292,7 @@ slot_to(world_t *wd, slot_state_t state, uint32_t last)
 	sl->state = SLOT_KEPT;
 	sl->number = last - 1;
 	step(wd, 0, KIND_READ, last, 0, &a);
-	CHECK(a.then == ERX_FILE_THEN_CARRY && sl->state == SLOT_WAITING && sl->number == last, "slot not waiting");
+	CHECK(a.then == THEN_CARRY && sl->state == SLOT_WAITING && sl->number == last, "slot not waiting");
 	if (state == SLOT_KEPT) {
 		CHECK(answer_read(wd, ERX_FILE_OWNER_SESSION, a.tag, ERX_FILE_OP_READ, 5, 0xab, &ring), "not taken");
 		CHECK(sl->state == SLOT_KEPT, "slot not kept");
@@ -261,7 +318,7 @@ test_states(void)
 		uint32_t last = state == SLOT_NONE ? 0 : lasts[li], number = last + (uint32_t)deltas[di];
 		world_t wd;
 		snapshot_t s;
-		erx_file_answer_t a;
+		seen_t a;
 		erx_file_tag_t tag;
 		bool runs, replays, pending;
 
@@ -275,7 +332,7 @@ test_states(void)
 		replays = kind != KIND_CANCEL && deltas[di] == 0 && state == SLOT_KEPT;
 		pending = kind != KIND_CANCEL && deltas[di] == 0 && state == SLOT_WAITING;
 		if (runs) {
-			CHECK(a.then == ERX_FILE_THEN_CARRY && status_of(&a) == ERX_FILE_STATUS_WAIT &&
+			CHECK(a.then == THEN_CARRY && status_of(&a) == ERX_FILE_STATUS_WAIT &&
 			    wd.core->image[0].slot[0].state == SLOT_WAITING && wd.core->image[0].slot[0].number == number,
 			    "state %d last %u number %u kind %d: does not run", state, last, number, kind);
 			CHECK(same_but(&wd, &s, 0, 0), "a run changed more than its slot and entry");
@@ -283,19 +340,19 @@ test_states(void)
 			CHECK(same_but(&wd, &s, -1, 0), "state %d last %u number %u kind %d: changed the core",
 			    state, last, number, kind);
 			if (replays)
-				CHECK(a.then == ERX_FILE_THEN_ANSWER && status_of(&a) == 0 && a.size == 16 &&
+				CHECK(a.then == THEN_ANSWER && status_of(&a) == 0 && a.size == 16 &&
 				    memcmp(a.head, s.core + ((uint8_t *)wd.core->image[0].slot[0].head -
 				    (uint8_t *)wd.core), a.size) == 0, "the kept reply not answered");
 			else if (pending)
-				CHECK(a.then == ERX_FILE_THEN_ANSWER && status_of(&a) == ERX_FILE_STATUS_WAIT,
+				CHECK(a.then == THEN_ANSWER && status_of(&a) == ERX_FILE_STATUS_WAIT,
 				    "a waiting record not answered wait");
 			else if (kind == KIND_CANCEL)
 				CHECK(status_of(&a) == 0 && a.size == ERX_FILE_STATUS_BYTES &&
-				    (a.then == ERX_FILE_THEN_CANCEL) == (state == SLOT_WAITING && deltas[di] == 0) &&
-				    (a.then != ERX_FILE_THEN_CANCEL || (a.tag.entry == tag.entry &&
+				    (a.then == THEN_CANCEL) == (state == SLOT_WAITING && deltas[di] == 0) &&
+				    (a.then != THEN_CANCEL || (a.tag.entry == tag.entry &&
 				    a.tag.generation == tag.generation)), "a cancel answered wrongly");
 			else
-				CHECK(a.then == ERX_FILE_THEN_ANSWER && status_of(&a) == EINVAL,
+				CHECK(a.then == THEN_ANSWER && status_of(&a) == EINVAL,
 				    "state %d last %u number %u kind %d: not refused", state, last, number, kind);
 		}
 		unsnap(&s);
@@ -318,7 +375,7 @@ test_states(void)
 	/* A paused call made again before, while and after its record waits: one record carried. */
 	{
 		world_t wd;
-		erx_file_answer_t a;
+		seen_t a;
 		erx_file_tag_t tag;
 		uint64_t ring;
 		int carried = 0;
@@ -326,13 +383,13 @@ test_states(void)
 		world_new(&wd);
 		for (int again = 0; again < 3; again++) {
 			step(&wd, 0, KIND_READ, 1, 2, &a);
-			carried += a.then == ERX_FILE_THEN_CARRY;
-			if (a.then == ERX_FILE_THEN_CARRY)
+			carried += a.then == THEN_CARRY;
+			if (a.then == THEN_CARRY)
 				tag = a.tag;
 		}
 		CHECK(answer_read(&wd, ERX_FILE_OWNER_SESSION, tag, ERX_FILE_OP_READ, 4, 1, &ring), "not taken");
 		step(&wd, 0, KIND_READ, 1, 2, &a);
-		CHECK(carried == 1 && a.then == ERX_FILE_THEN_ANSWER && status_of(&a) == 0, "a call ran twice");
+		CHECK(carried == 1 && a.then == THEN_ANSWER && status_of(&a) == 0, "a call ran twice");
 		world_free(&wd);
 	}
 	printf("ok states\n");
@@ -382,7 +439,7 @@ test_quiet(void)
 		size_t len = message(msg, (enum kind)rnd(KINDS), number, (uint8_t)slot);
 		uint64_t label = wd.label[image], ring;
 		snapshot_t s;
-		erx_file_answer_t a;
+		seen_t a;
 
 		switch (rnd(8)) {
 		case 0:
@@ -396,8 +453,8 @@ test_quiet(void)
 			break;
 		}
 		snap(&wd, &s);
-		erx_file_step(wd.core, label, msg, len, &record, record_copy, &a);
-		if (a.then == ERX_FILE_THEN_CARRY) {
+		seen_step(wd.core, label, msg, len, &a);
+		if (a.then == THEN_CARRY) {
 			/* A flipped bit may have moved the record to another slot: the call word says which. */
 			slot = msg[offsetof(erx_file_call_word_t, slot)];
 			sl = &wd.core->image[image].slot[slot];
@@ -417,7 +474,7 @@ test_quiet(void)
 		    wd.core->flight[sl->entry].record.op->number == ERX_FILE_OP_CLOSE) {
 			erx_file_close_reply_t h = { 0 };
 
-			CHECK(erx_file_reply(wd.core, ERX_FILE_OWNER_SESSION, tags[image][slot], ERX_FILE_OP_CLOSE, &h,
+			CHECK(reply_ring(wd.core, ERX_FILE_OWNER_SESSION, tags[image][slot], ERX_FILE_OP_CLOSE, &h,
 			    sizeof(h), NULL, 0, &reply, reply_copy, &ring), "a close's reply not taken");
 		}
 	}
@@ -437,25 +494,25 @@ test_held(void)
 	size_t len = message(msg, KIND_READ, 1, 0);
 	uint64_t old, fresh;
 	erx_file_area_t a;
-	erx_file_answer_t ans;
+	seen_t ans;
 	snapshot_t s;
 	world_t wd;
 
 	world_new(&wd);
 	old = wd.label[0];
-	CHECK(erx_file_image_end(wd.core, old), "image not ended");
+	CHECK(image_ended(wd.core, old), "image not ended");
 	a = (erx_file_area_t){ .cells = wd.area[0]->cells, .slots = wd.area[0]->slots, .nslots = 4 };
 	CHECK(erx_file_image_start(wd.core, &a, &fresh), "no image");
 	CHECK((fresh & 0xffff) == (old & 0xffff) && fresh != old, "the new image did not take the index");
 	snap(&wd, &s);
-	erx_file_step(wd.core, old, msg, len, &record, record_copy, &ans);
-	CHECK(ans.then == ERX_FILE_THEN_ANSWER && status_of(&ans) == EINVAL, "a held record not refused");
+	seen_step(wd.core, old, msg, len, &ans);
+	CHECK(ans.then == THEN_ANSWER && status_of(&ans) == EINVAL, "a held record not refused");
 	CHECK(same_but(&wd, &s, -1, 0), "a held record changed an image");
 	unsnap(&s);
 	/* The new image's own record runs. */
-	erx_file_step(wd.core, fresh, msg, len, &record, record_copy, &ans);
-	CHECK(ans.then == ERX_FILE_THEN_CARRY, "the new image's record does not run");
-	CHECK(!erx_file_image_end(wd.core, old), "an ended label ended twice");
+	seen_step(wd.core, fresh, msg, len, &ans);
+	CHECK(ans.then == THEN_CARRY, "the new image's record does not run");
+	CHECK(!image_ended(wd.core, old), "an ended label ended twice");
 	world_free(&wd);
 
 	/* An index whose generation reaches the label's end is retired. */
@@ -468,7 +525,7 @@ test_held(void)
 		CHECK(posix_memalign(&mem, 64, erx_file_core_size(&(erx_file_shape_t){ .images = 1 })) == 0, "no memory");
 		c = erx_file_core_init(mem, &(erx_file_shape_t){ .images = 1, .label_end = UINT64_C(4) << 16 });
 		for (int i = 0; i < 6 && erx_file_image_start(c, &a, &label); i++, started++)
-			CHECK(label >> 16 == (uint64_t)i + 1 && erx_file_image_end(c, label), "a generation repeated");
+			CHECK(label >> 16 == (uint64_t)i + 1 && image_ended(c, label), "a generation repeated");
 		CHECK(started == 3, "an index gave %d generations below the end", started);
 		free(mem);
 	}
@@ -484,7 +541,7 @@ static void
 test_replies(void)
 {
 	world_t wd;
-	erx_file_answer_t a;
+	seen_t a;
 	erx_file_tag_t tag, stale;
 	snapshot_t s;
 	uint64_t ring;
@@ -520,7 +577,7 @@ test_replies(void)
 
 	/* A detached record's reply is finished with nothing written, and frees the index. */
 	snap(&wd, &s);
-	CHECK(erx_file_image_end(wd.core, wd.label[1]) && wd.core->image[1].caller.state == CALLER_ENDED, "not detached");
+	CHECK(image_ended(wd.core, wd.label[1]) && wd.core->image[1].caller.state == CALLER_ENDED, "not detached");
 	CHECK(answer_read(&wd, ERX_FILE_OWNER_SESSION, a.tag, ERX_FILE_OP_READ, 2, 9, &ring) && ring == 0,
 	    "a detached reply not finished");
 	CHECK(memcmp(wd.area[1], s.area[1], sizeof(area_t)) == 0, "a detached reply wrote into the area");
@@ -577,7 +634,7 @@ completer(void *arg)
 		h.data = 1 + number % READ_COUNT;
 		memset(slots[me], (uint8_t)number, h.data);
 		pthread_mutex_lock(&core_lock);
-		CHECK(erx_file_reply(pub.core, ERX_FILE_OWNER_SESSION, tag, ERX_FILE_OP_READ, &h, sizeof(h), slots[me],
+		CHECK(reply_ring(pub.core, ERX_FILE_OWNER_SESSION, tag, ERX_FILE_OP_READ, &h, sizeof(h), slots[me],
 		    READ_COUNT, &replies[me], copies[me], &ring), "record %u's reply not taken", number);
 		pthread_mutex_unlock(&core_lock);
 	}
@@ -606,12 +663,12 @@ test_publish(void)
 		CHECK(pthread_create(&threads[i], NULL, completer, &boxes[i]) == 0, "no thread");
 	for (uint32_t n = 1; n <= PUBLISHES; n++) {
 		erx_file_read_reply_t got;
-		erx_file_answer_t a;
+		seen_t a;
 
 		pthread_mutex_lock(&core_lock);
 		step(&pub, 0, KIND_READ, n, 5, &a);
 		pthread_mutex_unlock(&core_lock);
-		CHECK(a.then == ERX_FILE_THEN_CARRY, "record %u not carried", n);
+		CHECK(a.then == THEN_CARRY, "record %u not carried", n);
 		post(&boxes[n % 2], a.tag, n);
 		/* Pairs with the core's release store of the sequence word. */
 		while (atomic_load_explicit(&cell->sequence, memory_order_acquire) != n)
@@ -630,6 +687,240 @@ test_publish(void)
 	printf("ok publish\n");
 }
 
+/*
+ * A small world of one image for the queue's modes: a core in zero-filled
+ * memory, as fresh anonymous memory is, and an area the test may unmap.
+ */
+typedef struct small {
+	erx_file_core_t	*core;
+	area_t		*area;
+	uint64_t	 label;
+} small_t;
+
+static void
+small_new(small_t *w)
+{
+	const erx_file_shape_t sh = { .images = 1, .label_end = LABEL_END };
+	erx_file_area_t a;
+
+	w->core = erx_file_core_init(calloc(1, erx_file_core_size(&sh)), &sh);
+	w->area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(w->core != NULL && w->area != MAP_FAILED, "no memory");
+	a = (erx_file_area_t){ .cells = w->area->cells, .slots = w->area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
+	CHECK(erx_file_image_start(w->core, &a, &w->label), "no image");
+}
+
+static void
+small_free(small_t *w)
+{
+	if (w->area != NULL)
+		munmap(w->area, sizeof(area_t));
+	free(w->core);
+}
+
+/* Sends a record of kind with number on slot of w's image: the step's effects. */
+static erx_file_effects_t
+small_send(small_t *w, enum kind kind, uint32_t number, uint8_t slot)
+{
+	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX];
+	size_t len = message(msg, kind, number, slot);
+	erx_file_answer_t a;
+
+	return (erx_file_step(w->core, w->label, msg, len, &a));
+}
+
+/* The owner answers a read with status alone. */
+static bool
+small_answer(small_t *w, erx_file_tag_t tag, int32_t status)
+{
+	erx_file_read_reply_t h = { .status = status };
+
+	return (erx_file_reply(w->core, ERX_FILE_OWNER_SESSION, tag, ERX_FILE_OP_READ, &h, status == 0 ? sizeof(h) : 8,
+	    NULL, 0, &reply, reply_copy).ok);
+}
+
+/*
+ * "Whatever queues triggers the port": the port is triggered once each time
+ * the queue fills from empty.  A thousand records are queued while the
+ * input task takes only the one before each, so the queue never empties:
+ * one trigger.  Once it finds the queue empty, the next record triggers
+ * again.
+ */
+static void
+test_trigger(void)
+{
+	erx_file_tag_t held = { 0 };
+	uint32_t triggers = 0, number[2] = { 0 };
+	small_t w;
+
+	small_new(&w);
+	for (uint32_t n = 0; n < 1000; n++) {
+		uint8_t slot = (uint8_t)(n % 2);
+
+		triggers += small_send(&w, KIND_READ, ++number[slot], slot).port;
+		if (n > 0)
+			CHECK(small_answer(&w, held, 0), "record %u not answered", n - 1);
+		CHECK(erx_file_next(w.core, &taken) && taken.carry.record != NULL, "record %u not queued", n);
+		held = taken.carry.tag;
+	}
+	CHECK(triggers == 1, "a thousand steps behind a told port answered %u triggers", triggers);
+	CHECK(small_answer(&w, held, 0) && !erx_file_next(w.core, &taken), "the queue did not empty");
+	CHECK(small_send(&w, KIND_READ, ++number[0], 0).port, "a fill from empty did not trigger");
+	small_free(&w);
+	printf("ok trigger\n");
+}
+
+/*
+ * "A cancel never overtakes its record", over every sequence of up to
+ * CANCEL_EVENTS events on one slot: the program sends its next record or
+ * cancels the one waiting, the input task takes one entry and hands it to a
+ * stand-in owner, or the owner answers the record it holds.  The stand-in
+ * holds each record it gets waiting, answers a held record EINTR at its
+ * cancel and ignores a cancel of a tag it got and answered; a cancel of a
+ * tag it never got overtook its record.  The queue is walked after each
+ * event: no entry is on it twice.  At the end the queue is drained, and no
+ * record the program cancelled while it waited is still held.
+ */
+#define	CANCEL_EVENTS	8
+
+enum event { EV_SEND, EV_CANCEL, EV_TAKE, EV_GRANT, EVENTS };
+
+typedef struct owner_stand {
+	bool		holds;
+	erx_file_tag_t	held;
+	uint32_t	held_number;
+	uint64_t	got[CANCEL_EVENTS + 1];	/* generations of the tags it got, by record */
+	uint32_t	ngot;
+} owner_stand_t;
+
+/* The queue's entries, walked through their links: each at most once, and the walk ends. */
+static void
+queue_walk(const erx_file_core_t *c)
+{
+	uint32_t n = 0, seen[4 * ERX_PROG_DATA_SLOTS_MAX];
+
+	for (uint32_t id = c->queue_head; id != QUEUE_NONE; id = id < c->flights ? c->flight[id].next :
+	    c->cell[id - c->flights].next) {
+		for (uint32_t k = 0; k < n; k++)
+			CHECK(seen[k] != id, "queue entry %u linked twice", id);
+		CHECK(n < sizeof(seen) / sizeof(seen[0]), "the queue does not end");
+		seen[n++] = id;
+	}
+}
+
+static bool
+owner_got(const owner_stand_t *o, erx_file_tag_t tag)
+{
+	for (uint32_t k = 0; k < o->ngot; k++)
+		if (o->got[k] == tag.generation)
+			return (true);
+	return (false);
+}
+
+/* The input task takes one entry and the stand-in owner acts on it: false when the queue is empty. */
+static bool
+owner_take(small_t *w, owner_stand_t *o, uint32_t number)
+{
+	if (!erx_file_next(w->core, &taken))
+		return (false);
+	if (taken.carry.op != ERX_FILE_OP_CANCEL) {
+		CHECK(!o->holds, "a slot carried two records at once");
+		o->holds = true;
+		o->held = taken.carry.tag;
+		o->held_number = number;
+		o->got[o->ngot++] = taken.carry.tag.generation;
+		return (true);
+	}
+	CHECK(owner_got(o, taken.carry.tag), "a cancel overtook its record");
+	if (o->holds && o->held.generation == taken.carry.tag.generation) {
+		CHECK(small_answer(w, o->held, EINTR), "the cancelled record's EINTR not taken");
+		o->holds = false;
+	}
+	return (true);
+}
+
+static void
+test_cancels(void)
+{
+	uint32_t sequences = 1;
+
+	for (int i = 0; i < CANCEL_EVENTS; i++)
+		sequences *= EVENTS;
+	for (uint32_t q = 0; q < sequences; q++) {
+		owner_stand_t o = { 0 };
+		bool cancelled[CANCEL_EVENTS + 1] = { false };
+		uint32_t number = 0, code = q;
+		small_t w;
+
+		small_new(&w);
+		for (int i = 0; i < CANCEL_EVENTS; i++, code /= EVENTS) {
+			const slot_t *sl = &w.core->image[0].slot[0];
+
+			switch ((enum event)(code % EVENTS)) {
+			case EV_SEND:
+				if (sl->state != SLOT_WAITING)
+					(void)small_send(&w, KIND_READ, ++number, 0);
+				break;
+			case EV_CANCEL:
+				if (sl->state == SLOT_WAITING)
+					cancelled[number] = true;
+				(void)small_send(&w, KIND_CANCEL, number, 0);
+				break;
+			case EV_TAKE:
+				(void)owner_take(&w, &o, number);
+				break;
+			default:
+				if (o.holds && small_answer(&w, o.held, 0))
+					o.holds = false;
+				break;
+			}
+			queue_walk(w.core);
+		}
+		while (owner_take(&w, &o, number))
+			queue_walk(w.core);
+		CHECK(!o.holds || !cancelled[o.held_number], "sequence %u: a cancelled record waits for ever", q);
+		small_free(&w);
+	}
+	printf("ok cancels\n");
+}
+
+/*
+ * A queued write survives its image's end: its bytes reach the owner whole
+ * from its slot's room, although the image's area is unmapped before the
+ * take, and its reply is finished with nothing written.
+ */
+static void
+test_ended(void)
+{
+	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX], out[ERX_PROG_DATA_SLOT_BYTES];
+	erx_file_call_word_t cw = { .sequence = 1, .slot = 2 };
+	erx_file_write_head_t h = { .op = ERX_FILE_OP_WRITE, .version = ERX_FILE_RECORD_VERSION, .open = 3,
+	    .data = 3000 };
+	erx_file_write_reply_t r = { .status = 0, .count = 3000 };
+	erx_file_answer_t a;
+	small_t w;
+
+	small_new(&w);
+	for (uint32_t i = 0; i < h.data; i++)
+		w.area->slots[2 * ERX_PROG_DATA_SLOT_BYTES + i] = (uint8_t)(i * 7 + 1);
+	memcpy(msg, &cw, sizeof(cw));
+	memcpy(msg + sizeof(cw), &h, sizeof(h));
+	CHECK(erx_file_step(w.core, w.label, msg, sizeof(cw) + sizeof(h), &a).port, "the write not queued");
+	CHECK(erx_file_image_end(w.core, w.label).ok, "the image not ended");
+	munmap(w.area, sizeof(area_t));
+	w.area = NULL;
+	CHECK(erx_file_next(w.core, &taken) && taken.carry.record != NULL && taken.carry.op == ERX_FILE_OP_WRITE,
+	    "the ended image's write not handed on");
+	CHECK(erx_file_record_write(taken.carry.record, taken.room.bytes, msg, out, sizeof(out)), "the write not whole");
+	for (uint32_t i = 0; i < h.data; i++)
+		CHECK(out[i] == (uint8_t)(i * 7 + 1), "byte %u of the write lost", i);
+	CHECK(erx_file_reply(w.core, ERX_FILE_OWNER_SESSION, taken.carry.tag, ERX_FILE_OP_WRITE, &r, sizeof(r), NULL, 0,
+	    &reply, reply_copy).ring == 0 && w.core->image[0].caller.state == CALLER_FREE,
+	    "the detached write's reply not finished");
+	small_free(&w);
+	printf("ok ended\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -642,6 +933,9 @@ main(int argc, char **argv)
 		{ "held", test_held },
 		{ "replies", test_replies },
 		{ "publish", test_publish },
+		{ "trigger", test_trigger },
+		{ "cancels", test_cancels },
+		{ "ended", test_ended },
 	};
 
 	for (size_t i = 0; argc == 2 && i < sizeof(modes) / sizeof(modes[0]); i++) {
@@ -650,6 +944,6 @@ main(int argc, char **argv)
 			return (0);
 		}
 	}
-	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|publish\n");
+	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|publish|trigger|cancels|ended\n");
 	return (2);
 }

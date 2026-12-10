@@ -14,24 +14,28 @@ require_relative '../../tools/lib/erx/sanitizer_environment'
 # design's host tests: "A call runs once" over the request slot's states exhaustively, "A
 # step that does not answer changes nothing else", "A record held between the receive and
 # the step" and "A reply is held to its request" under the address and undefined
-# sanitizers, and "A reply is published once" under ThreadSanitizer. Each seeded fault
-# must make its mode fail.
+# sanitizers, "A reply is published once" under ThreadSanitizer, and the hand-on queue's
+# "Whatever queues triggers the port", "A cancel never overtakes its record" and a queued
+# write that outlives its image. Each seeded fault must make its mode fail.
 class ErxFileCoreTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   Erx::Generated.ensure(root: ROOT)
   GEN = File.join(ROOT, Erx::Generated::OUTPUT)
   CORE = File.join(ROOT, 'liberx/erx_file_core.c')
   IMPL = File.join(ROOT, 'liberx/erx_file_core_impl.h')
-  SOURCES = [File.join(ROOT, 'liberx/erx_file_record.c'), File.join(ROOT, 'liberx/erx_utf8.c'),
+  SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
+  SOURCES = [SERVE, File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
+             File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_core_driver.c')].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g'].freeze
   SANITIZERS = { address: ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'],
                  thread: ['-fsanitize=thread'] }.freeze
   MODES = { 'states' => :address, 'quiet' => :address, 'held' => :address, 'replies' => :address,
-            'publish' => :thread }.freeze
+            'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address }.freeze
 
-  # A seeded fault, the edit that plants it, and the mode that must catch it.
+  # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
+  # when that is not liberx/erx_file_core.c.
   MUTANTS = {
     'the slot check removed: a record runs again' =>
       ['switch (slot_decide(s->state, s->number, w.sequence)) {', 'switch (slot_decide(s->state, s->number, w.sequence) | DECIDE_RUN) {',
@@ -45,7 +49,21 @@ class ErxFileCoreTest < Minitest::Test
     'the sequence word stored before the reply' =>
       ["\t(void)erx_file_tail_write(&out->tail, slot,",
        "\tatomic_store_explicit(&cell->sequence, s->number, memory_order_release);\n" \
-       "\t(void)erx_file_tail_write(&out->tail, slot,", 'publish']
+       "\t(void)erx_file_tail_write(&out->tail, slot,", 'publish'],
+    'the told mark cleared at each take' =>
+      ["\t\tuint32_t id = c->queue_head, *link;\n", "\t\tuint32_t id = c->queue_head, *link;\n\n\t\tc->told = false;\n",
+       'trigger', SERVE],
+    'the port not marked told' => ["\tif (fx.port)\n\t\tc->told = true;\n", '', 'trigger', SERVE],
+    'a cancel sent ahead of its record' =>
+      ["\t\terx_file_handon(c, c->flights + rows_end(c) + cell);\n",
+       "\t\tc->cell[cell].next = c->queue_head;\n\t\tc->queue_head = c->flights + rows_end(c) + cell;\n" \
+       "\t\tif (c->queue_tail == QUEUE_NONE)\n\t\t\tc->queue_tail = c->queue_head;\n", 'cancels', SERVE],
+    'one cancel cell a slot' => ['for (uint32_t k = 0; k < CELLS_A_PLACE; k++) {', 'for (uint32_t k = 0; k < 1; k++) {',
+                                 'cancels', SERVE],
+    'the message built from the image\'s data slot' =>
+      ["\terx_file_room_bytes(&m->room, room->bytes);\n",
+       "\terx_file_room_bytes(&m->room, f->kind == FLIGHT_IMAGE ? c->image[f->image].area.slots + " \
+       "(size_t)f->slot * ERX_PROG_DATA_SLOT_BYTES : room->bytes);\n", 'ended', SERVE]
   }.freeze
 
   MODES.each_key do |mode|
@@ -59,15 +77,16 @@ class ErxFileCoreTest < Minitest::Test
   end
 
   def test_seeded_faults_are_caught
-    source = File.read(CORE)
     Dir.mktmpdir('erx-file-core-mutant-') do |work|
       # A seeded copy includes the core's private header from beside it, as the core does.
       File.write(File.join(work, 'erx_file_core_impl.h'), File.read(IMPL))
-      MUTANTS.each do |name, (original, replacement, mode)|
+      MUTANTS.each do |name, (original, replacement, mode, file)|
+        edited = file || CORE
+        source = File.read(edited)
         assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
         mutant = File.join(work, "#{name.delete('^a-z')}.c")
         File.write(mutant, source.sub(original, replacement))
-        _, status = run_mode(build(work, mutant, MODES.fetch(mode)), mode)
+        _, status = run_mode(build(work, mutant, MODES.fetch(mode), replaces: edited), mode)
         refute status.success?, "seeded fault not caught by #{mode}: #{name}"
       end
     end
@@ -75,13 +94,15 @@ class ErxFileCoreTest < Minitest::Test
 
   private
 
-  def build(work, core, sanitizer)
-    program = File.join(work, "driver-#{File.basename(core, '.c')}-#{sanitizer}")
+  # Builds the driver with source in place of the file it replaces, the session core by default.
+  def build(work, source, sanitizer, replaces: CORE)
+    program = File.join(work, "driver-#{File.basename(source, '.c')}-#{sanitizer}")
     return program if File.exist?(program)
 
+    sources = [CORE, *SOURCES].map { |file| file == replaces ? source : file }
     output, status = Open3.capture2e(COMPILER, *FLAGS, *SANITIZERS.fetch(sanitizer), '-I', File.join(ROOT, 'include'),
-                                     '-I', File.join(GEN, 'include'), '-I', File.dirname(core), '-I',
-                                     File.join(ROOT, 'liberx'), core, *SOURCES, '-o', program, stdin_data: '')
+                                     '-I', File.join(GEN, 'include'), '-I', File.dirname(source), '-I',
+                                     File.join(ROOT, 'liberx'), *sources, '-o', program, stdin_data: '')
     assert status.success?, output
     program
   end

@@ -26,7 +26,7 @@ class ErxFileServeTest < Minitest::Test
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
-           ending table triggers release nodewords].freeze
+           ending table triggers release nodewords names lanecancel].freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -38,7 +38,7 @@ MUTANTS = {
   'a number drawn from a counter of each owner' =>
     ["\t\tgr->number = c->grant_next++;\n", "\t\tgr->number = (c->grant_next++, 1u);\n", 'owners'],
   'a close of an open the core does not have answered EIO' =>
-    ['error == EIO && r->op->number == ERX_FILE_OP_CLOSE ? 0 : error', 'error', 'owners'],
+    ['error == EIO && room->record.op->number == ERX_FILE_OP_CLOSE ? 0 : error', 'error', 'owners'],
   'one table for the lane shared by its grants' =>
     ['f->open = open_take(c, at.grant);', 'f->open = open_take(c, 0);', 'bounded'],
   'a closed row not given out again' => ["\tif (r->state == ROW_RETIRED)\n\t\treturn;\n", "\tif (true)\n\t\treturn;\n",
@@ -95,7 +95,7 @@ MUTANTS = {
   'an owner\'s end ringing a lane for each record' =>
     ["\t\t\twrote = true;\n", "\t\t\tring[(*nring)++] = label_of_lane(c, l);\n", 'rings'],
   'an open being made kept at its owner\'s end' =>
-    ['if (s == ROW_MAKING || s == ROW_SENT || s == ROW_CLOSING)', 'if (s == ROW_SENT || s == ROW_CLOSING)', 'ending'],
+    ['if (s == ROW_MAKING || s == ROW_SENT || s == ROW_CLOSE_SENT)', 'if (s == ROW_SENT || s == ROW_CLOSE_SENT)', 'ending'],
   'an end record answered as any operation' =>
     ['if (op != ERX_FILE_OP_CLOSE || id >= nodes_from(c) + c->node_fresh)', 'if ((void)op, id >= nodes_from(c) + c->node_fresh)',
      'ending'],
@@ -112,9 +112,17 @@ MUTANTS = {
      'return (kind != ROW_GRANT ? TO(ROW_QUEUED, ROW_QUEUE) : TO(ROW_ENDING, ROW_STAY));', 'rows'],
   'the node table giving out its never-written rows first' =>
     ["\tif (c->node_free != ROW_NONE) {\n", "\tif (c->node_free != ROW_NONE && c->node_fresh == c->nodes) {\n", 'table'],
-  'a queue entry linked with no trigger of the port' => ["\tc->queue_tail = id;\n\tc->port = true;\n", "\tc->queue_tail = id;\n", 'triggers'],
-  'connection_down not answering its trigger' =>
-    ["\tlane_settle(l);\n\t*port = port_mark(c);\n", "\tlane_settle(l);\n\t*port = false;\n", 'triggers'],
+  'the told mark never cleared' => ["\t\t\tc->told = false;\n\t\t\treturn (false);\n", "\t\t\treturn (false);\n", 'triggers'],
+  'connection_down leaving by a way of its own' =>
+    ['return (erx_file_leave(c, lane_down(c, label)));', 'return ((erx_file_effects_t){ .ok = lane_down(c, label).ok });',
+     'triggers'],
+  'a node row looked up by its index alone' =>
+    ['if (nr->row.generation != name.generation || nr->row.state == ROW_FREE', 'if (nr->row.state == ROW_FREE', 'names'],
+  'a record taken with its cancel handed on without it' =>
+    ["\tif (took == ERX_FILE_LANE_RECORD_CANCELLED)\n\t\terx_file_cancel_queue(c, e);\n", '', 'lanecancel'],
+  'a lane\'s cancel of a queued record dropped' =>
+    ["\t\terx_file_cancel_queue(c, e);\n\t\treturn ((done_t){ .ok = true });\n", "\t\treturn ((done_t){ .ok = true });\n",
+     'lanecancel'],
   'a node row closing while a record on its row\'s open is with the owner' =>
     ['nr->cores == 0 && nr->with == 0', 'nr->cores == 0', 'triggers'],
   'release/1\'s choice ignoring records on a row\'s open with the owner' =>

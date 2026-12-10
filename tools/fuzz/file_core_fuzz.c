@@ -28,9 +28,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *, size_t);
 
 static erx_file_cell_t cells[2][ERX_PROG_DATA_SLOTS_MAX];
 static _Alignas(8) uint8_t slots[2][ERX_PROG_DATA_SLOTS_MAX * ERX_PROG_DATA_SLOT_BYTES];
-static erx_file_record_t record;
 static erx_file_reply_t reply;
-static uint8_t record_copy[ERX_FILE_COPY_MAX], reply_copy[ERX_FILE_COPY_MAX];
+static uint8_t reply_copy[ERX_FILE_COPY_MAX];
+static erx_file_message_t taken;
 /* A reply's slot, 8-byte aligned and read in whole words as erx_file_reply reads it; a part's 16-bit length fits it. */
 static _Alignas(8) uint8_t reply_slot[ERX_PROG_DATA_SLOT_BYTES];
 
@@ -41,7 +41,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	erx_file_area_t area1 = { .cells = cells[1], .slots = slots[1], .nslots = ERX_PROG_DATA_SLOTS_MAX };
 	erx_file_tag_t tag = { .entry = 0, .generation = 0 };
 	const erx_file_shape_t shape = { .images = IMAGES, .label_end = UINT64_C(1) << 20 };
-	uint64_t label, other, ring;
+	uint64_t label, other;
+	uint16_t op = 0;
 	erx_file_core_t *core;
 	void *mem;
 
@@ -63,12 +64,19 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		switch (kind % 5) {
 		case 0:
 		case 4:
-			erx_file_step(core, kind % 5 == 0 ? label : other, b, len, &record, record_copy, &a);
-			if (a.size > ERX_FILE_REPLY_HEAD_MAX ||
-			    (a.then != ERX_FILE_THEN_ANSWER && a.tag.entry >= IMAGES * ERX_PROG_DATA_SLOTS_MAX))
+			/* The first image's records may wait on the queue across its end; the input task takes at the second's. */
+			(void)erx_file_step(core, kind % 5 == 0 ? label : other, b, len, &a);
+			if (a.size > ERX_FILE_REPLY_HEAD_MAX)
 				abort();
-			if (a.then == ERX_FILE_THEN_CARRY)
-				tag = a.tag;
+			while (kind % 5 == 4 && erx_file_next(core, &taken)) {
+				if (taken.carry.tag.entry >= IMAGES * ERX_PROG_DATA_SLOTS_MAX ||
+				    (taken.carry.record != NULL && taken.carry.record->tail.copy != taken.room.copy))
+					abort();
+				if (taken.carry.record != NULL) {
+					tag = taken.carry.tag;
+					op = taken.carry.op;
+				}
+			}
 			break;
 		case 1:
 			memcpy(slots[0], b, len < ERX_PROG_DATA_SLOT_BYTES ? len : ERX_PROG_DATA_SLOT_BYTES);
@@ -80,11 +88,11 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			if (head_len > len - 2)
 				head_len = len - 2;
 			memcpy(reply_slot, b + 2 + head_len, len - 2 - head_len);
-			(void)erx_file_reply(core, ERX_FILE_OWNER_SESSION, tag, record.op != NULL ? record.op->number : 0,
-			    b + 2, head_len, reply_slot, len - 2 - head_len, &reply, reply_copy, &ring);
+			(void)erx_file_reply(core, ERX_FILE_OWNER_SESSION, tag, op, b + 2, head_len, reply_slot,
+			    len - 2 - head_len, &reply, reply_copy);
 			break;
 		case 3:
-			if (erx_file_image_end(core, label) && !erx_file_image_start(core, &area, &label))
+			if (erx_file_image_end(core, label).ok && !erx_file_image_start(core, &area, &label))
 				label = 0;
 			break;
 		}

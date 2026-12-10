@@ -18,7 +18,7 @@ read = event.call(0, call.call(1) + [3, version, 0, 3, 0, 64, 0].pack('vvVQ<Q<VV
 cancel = event.call(0, call.call(1) + [24, version, 0].pack('vvV'))
 answer = event.call(2, [16].pack('v') + [0, 0, 4, 0].pack('l<VVV') + 'abcd')
 Erx::PackFuzz.declare_target(
-  sources: ['liberx/erx_file_core.c', 'liberx/erx_file_record.c', 'liberx/erx_utf8.c',
+  sources: ['liberx/erx_file_core.c', 'liberx/erx_file_serve.c', 'liberx/erx_file_lane.c', 'liberx/erx_file_record.c', 'liberx/erx_utf8.c',
             'build/gen/liberx/generated/file_record.c'],
   seeds: {
     'read' => read + answer + read + event.call(0, call.call(2) + [3, version, 0, 3, 0, 64, 0].pack('vvVQ<Q<VV')),

@@ -73,9 +73,13 @@ typedef enum flight_kind {
  * reply to.  A program's record names an image's request slot; a client
  * domain's names a lane, its position and the lane's tag, its grant row and
  * the open row of that grant's table it makes, closes or acts on, with the
- * row's generation, since one a record acts on may end by another path.  A
- * free entry is on the free list through next.  End records are not
- * entries: each is its row ("What the tables cost").
+ * row's generation, since one a record acts on may end by another path.
+ * place is its request slot's or lane position's, whose room holds the
+ * record and whose cancel cells its cancel; queued says it waits on the
+ * hand-on queue, linked through next, where no answer reaches it; cancelled
+ * that its cancel was queued, which happens once.  A free entry is on the
+ * free list through next.  End records are not entries: each is its row
+ * ("What the tables cost").
  */
 typedef struct flight {
 	uint64_t		generation;
@@ -86,6 +90,9 @@ typedef struct flight {
 	uint32_t		image;
 	uint8_t			slot;
 	uint32_t		next;
+	uint32_t		place;
+	bool			queued;
+	bool			cancelled;
 	uint32_t		lane;
 	erx_file_tag_t		lane_tag;
 	uint32_t		grant;
@@ -124,7 +131,8 @@ typedef enum row_state {
 	ROW_ENDING,	/* no record finds it; it holds its word until nothing rests on it: a grant's opens, a node row's core opens and records */
 	ROW_QUEUED,	/* no record finds it; its end record, with its word, is queued */
 	ROW_SENT,	/* its end record, with its word, is with its owner: a node row's closing */
-	ROW_CLOSING,	/* an open whose client's close, with its word, is with its owner */
+	ROW_CLOSING,	/* an open whose client's close is queued; it holds its word, which leaves with the close */
+	ROW_CLOSE_SENT,	/* an open whose client's close, with its word, is with its owner */
 	ROW_DEAD_QUEUED,	/* its owner ended: its word is queued free */
 	ROW_DEAD,	/* a grant whose owner ended, holding no word until its table has no row in use */
 	ROW_RETIRED,	/* a row whose last generation ended: never given out again */
@@ -140,7 +148,7 @@ typedef enum row_event {
 	ROW_CLOSE,	/* an open's client's close carries its word to its owner */
 	ROW_CLOSED,	/* its owner answered the client's close */
 	ROW_EMPTY,	/* nothing rests on it any more: a grant's table has no row in use, a node row no core open or record */
-	ROW_TAKEN,	/* erx_file_next took its word off the queue */
+	ROW_TAKEN,	/* erx_file_next took its word off the queue, or its client's close */
 	ROW_ANSWERED,	/* its owner answered its end record */
 	ROW_OWNER_END,	/* its owner ended: what it holds is answered EIO or queued free */
 	ROW_RELEASE,	/* release/1 let an idle node row go in its own step, its word in the call's answer */
@@ -255,18 +263,31 @@ typedef enum node_rest {
 } node_rest_t;
 
 /*
- * The node table's calls for the fills and the core opens: a row made for
- * owner's node path, its row's open's word, ROW_NONE when no row is
- * free; its use; what rests on it taken and let go; its values emptied, which
- * closes it once nothing rests on it; and the share's close of the least
- * recently used idle row of owner, the row release/1 would let go, false
- * when it has none.  Each queues only through the hand-on queue.
+ * A node row's name (docs/design-file-requests.md, "Where filled values
+ * live"): its index and generation, as a fill, a core open and a page
+ * record keep it.  A name whose row has gone, by release/1 or its owner's
+ * end in another step, finds nothing, never the row given out next.
  */
-uint32_t	erx_file_node_make(erx_file_core_t *, uint32_t owner, uint64_t path, uint64_t word);
-void		erx_file_node_touch(erx_file_core_t *, uint32_t node);
-void		erx_file_node_hold(erx_file_core_t *, uint32_t node, node_rest_t);
-void		erx_file_node_let(erx_file_core_t *, uint32_t node, node_rest_t);
-void		erx_file_node_empty(erx_file_core_t *, uint32_t node);
+typedef struct node_name {
+	uint32_t	index;
+	uint32_t	generation;
+} node_name_t;
+
+/*
+ * The node table's calls for the fills and the core opens, each reaching
+ * its row through the one lookup of a name: a row made for owner's node
+ * path, its row's open's word, index ROW_NONE when no row is free; its use;
+ * what rests on it taken and let go; its values emptied, which closes it
+ * once nothing rests on it; and the share's close of the least recently
+ * used idle row of owner, the row release/1 would let go, false when it has
+ * none.  A name that finds no row changes nothing.  Each queues only
+ * through the hand-on queue.
+ */
+node_name_t	erx_file_node_make(erx_file_core_t *, uint32_t owner, uint64_t path, uint64_t word);
+void		erx_file_node_touch(erx_file_core_t *, node_name_t);
+void		erx_file_node_hold(erx_file_core_t *, node_name_t, node_rest_t);
+void		erx_file_node_let(erx_file_core_t *, node_name_t, node_rest_t);
+void		erx_file_node_empty(erx_file_core_t *, node_name_t);
 bool		erx_file_node_close_idle(erx_file_core_t *, uint32_t owner);
 
 /*
@@ -280,6 +301,29 @@ typedef struct lane {
 	uint32_t		entry[ERX_FILE_LANE_POSITIONS];
 } lane_t;
 
+/*
+ * A cancel cell (docs/design-file-requests.md, "A cancel goes behind its
+ * record"): the tag of the record whose cancel it holds on the hand-on
+ * queue, linked through next.  Two belong to each request slot and lane
+ * position; a cell is free while its generation is 0, which no record's is.
+ */
+typedef struct cancel_cell {
+	uint32_t	next;
+	uint32_t	entry;
+	uint64_t	generation;
+} cancel_cell_t;
+
+_Static_assert(sizeof(cancel_cell_t) == 16, "a cancel cell is 16 bytes");
+
+#define	CELLS_A_PLACE	2
+
+/*
+ * The core's one hand-on queue links entries by queue id: a record's entry
+ * among the records in flight, past those a row, by the id its end record's
+ * tag names past the records in flight, and past the rows a cancel cell.
+ */
+#define	QUEUE_NONE	UINT32_MAX
+
 struct erx_file_core {
 	uint32_t	images;
 	uint32_t	flights;
@@ -288,7 +332,7 @@ struct erx_file_core {
 	uint32_t	free_flight;
 	uint32_t	queue_head;
 	uint32_t	queue_tail;
-	bool		port;
+	bool		told;
 	uint32_t	lanes;
 	uint32_t	owners;
 	uint32_t	grants;
@@ -304,6 +348,8 @@ struct erx_file_core {
 	grant_t		*grant;
 	open_row_t	*open;
 	node_row_t	*node;
+	cancel_cell_t	*cell;
+	erx_file_room_t	*room;
 };
 
 /* The caller table (erx_file_core.c): an index's caller, its label, the live caller a label names, and giving one out. */
@@ -313,8 +359,41 @@ uint64_t	 erx_file_caller_label(erx_file_core_t *, uint32_t index);
 uint32_t	 erx_file_caller_live(erx_file_core_t *, uint64_t label);
 bool		 erx_file_caller_give(erx_file_core_t *, uint32_t index, uint64_t *label);
 
+/*
+ * A request slot's or lane position's place, which names its room and its
+ * cancel cells: image i's slot s is i * ERX_PROG_DATA_SLOTS_MAX + s, and
+ * lane l's position p follows every image's slots at l *
+ * ERX_FILE_LANE_POSITIONS + p.
+ */
+uint32_t	erx_file_image_place(const erx_file_core_t *, uint32_t image, uint32_t slot);
+uint32_t	erx_file_lane_place(const erx_file_core_t *, uint32_t lane, uint32_t position);
+
+/*
+ * What a step did, which it hands the one exit, erx_file_leave: it has no
+ * port, so no step can set or forget the trigger, which the exit derives
+ * from the queue.
+ */
+typedef struct done {
+	bool		ok;
+	uint64_t	ring;
+	erx_file_back_t	back;
+} done_t;
+
+/*
+ * The hand-on queue (erx_file_serve.c): the one exit of every step; the one
+ * function that links an entry, by queue id, behind everything queued; and
+ * the queuing of a cancel of the record in flight at entry behind it, once,
+ * through a free cancel cell of its place.
+ */
+erx_file_effects_t	erx_file_leave(erx_file_core_t *, done_t);
+void			erx_file_handon(erx_file_core_t *, uint32_t id);
+void			erx_file_cancel_queue(erx_file_core_t *, uint32_t entry);
+
+/* Copies the bytes of the fields room's record did not copy, at their places, from slot into room's bytes. */
+void		erx_file_room_bytes(erx_file_room_t *, const uint8_t *slot);
+
 /* The entries among the records in flight, shared by the session's steps and the serving core's (erx_file_core.c). */
-flight_t	*erx_file_flight_take(erx_file_core_t *, flight_kind_t);
+flight_t	*erx_file_flight_take(erx_file_core_t *, flight_kind_t, uint32_t place);
 flight_t	*erx_file_flight_named(erx_file_core_t *, uint32_t owner, erx_file_tag_t, uint16_t op, flight_kind_t);
 void		 erx_file_flight_finish(erx_file_core_t *, uint32_t entry);
 
