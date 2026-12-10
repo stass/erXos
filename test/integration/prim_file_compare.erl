@@ -685,7 +685,7 @@ hostile(Show) ->
     Listing = fun(Entry) ->
                       fun({getattr, _, _}) -> {ok, attr(8#40755, 0)};
                          ({open, _, _, _, _, _}) -> {ok, 1, [{16#80, 0, 2}]};
-                         ({readdir, _, _, 0, _}) -> {ok, [{3, 1, 0, Entry}]};
+                         ({readdir, _, _, 0, _}) -> {ok, [{{0, 0, 3}, 1, 0, Entry}]};
                          ({readdir, _, _, _, _}) -> {ok, []};
                          (_) -> ok
                       end
@@ -700,9 +700,11 @@ hostile(Show) ->
 link_attr() ->
     attr(8#120644, 0).
 
-%% A getattr reply of every field, for a node of Mode and Size.
+%% A getattr reply of every field, for a node of Mode and Size; valid lists the
+%% p9_getattr_mask flags such a reply sets.
 attr(Mode, Size) ->
-    #{valid => 16#7ff, qid => {0, 0, 2}, mode => Mode, uid => 0, gid => 0, nlink => 1, rdev => 0,
+    #{valid => [mode, nlink, uid, gid, rdev, atime, mtime, ctime, ino, size, blocks],
+      qid => {0, 0, 2}, mode => Mode, uid => 0, gid => 0, nlink => 1, rdev => 0,
       size => Size, blksize => 4096, blocks => 0, atime => {0, 0}, mtime => {0, 0},
       ctime => {0, 0}, btime => {0, 0}, gen => 0, data_version => 0}.
 
