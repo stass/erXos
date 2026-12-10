@@ -27,18 +27,30 @@
 
 #define	EDGE_POS	ERX_FILE_LANE_POSITIONS
 #define	EDGE_SLOT	ERX_PROG_DATA_SLOT_BYTES
+#define	EDGE_CELLS_BYTES ((size_t)EDGE_POS * sizeof(erx_file_cell_t))
+#define	EDGE_SLOTS_BYTES ((size_t)EDGE_POS * EDGE_SLOT)
+
+/* aligned_alloc takes a multiple of its alignment, and rounding up would leave slack ASan does not watch. */
+_Static_assert(EDGE_CELLS_BYTES % 4096 == 0 && EDGE_SLOTS_BYTES % 4096 == 0, "an end's areas are whole pages");
 
 #define	EDGE_REQUIRE(cond) do { if (!(cond)) abort(); } while (0)
 
 /*
- * A client domain's lane: both ends' cells and slots, the client's end, the
- * label the core gave the server's end, the domain, the label of the lane
- * while its end is not yet taken by the runtime, and each entry's record as
- * sent, with the record's checked copy, which its reply is read against.
+ * A client domain's lane: each end's cells and slots (index 0 the client's,
+ * 1 the server's), the client's end, the label the core gave the server's
+ * end, the domain, the label of the lane while its end is not yet taken by
+ * the runtime, and each entry's record as sent, with the record's checked
+ * copy, which its reply is read against.
+ *
+ * Each end's cells and each end's slots are an allocation of their own,
+ * page-aligned as a mapping is, made at the lane's first edge_lane_up and kept
+ * for the process (lanes are static), so that a step reading or writing past one end's area
+ * is a heap overflow AddressSanitizer reports rather than a touch of the
+ * other end's.
  */
 typedef struct edge_lane {
-	_Alignas(4096) erx_file_cell_t	cells[2][EDGE_POS];
-	_Alignas(4096) uint8_t		slots[2][EDGE_POS * EDGE_SLOT];
+	erx_file_cell_t			*cells[2];
+	uint8_t				*slots[2];
 	_Alignas(16) uint8_t		cmem[4096], smem[4096];
 	erx_file_lane_client_t		*client;
 	uint64_t			label, domain, ending;
@@ -54,10 +66,18 @@ typedef struct edge_lane {
 static inline bool
 edge_lane_up(erx_file_core_t *core, edge_lane_t *l, uint64_t domain)
 {
-	erx_file_area_t c = { .cells = l->cells[0], .slots = l->slots[0], .nslots = EDGE_POS };
-	erx_file_area_t s = { .cells = l->cells[1], .slots = l->slots[1], .nslots = EDGE_POS };
+	erx_file_area_t c, s;
 
-	memset(l->cells, 0, sizeof(l->cells));
+	for (int end = 0; end < 2; end++) {
+		if (l->cells[end] == NULL) {
+			l->cells[end] = aligned_alloc(4096, EDGE_CELLS_BYTES);
+			l->slots[end] = aligned_alloc(4096, EDGE_SLOTS_BYTES);
+			EDGE_REQUIRE(l->cells[end] != NULL && l->slots[end] != NULL);
+		}
+		memset(l->cells[end], 0, EDGE_CELLS_BYTES);
+	}
+	c = (erx_file_area_t){ .cells = l->cells[0], .slots = l->slots[0], .nslots = EDGE_POS };
+	s = (erx_file_area_t){ .cells = l->cells[1], .slots = l->slots[1], .nslots = EDGE_POS };
 	l->domain = domain;
 	l->client = erx_file_lane_client_init(l->cmem, &c, &s);
 	EDGE_REQUIRE(l->client != NULL);
