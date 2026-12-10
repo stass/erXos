@@ -120,8 +120,9 @@ dump(FILE *out, const erx_tmp_tree_t *t)
 	    (unsigned long long)t->node_count);
 	for (a = avl_first(t->nodes); a != NULL; a = avl_next(a)) {
 		n = CONTAINER(a, struct node, by_ino);
-		fprintf(out, "node %llu %u %u %u %u %lld %lld %lld %lld %llu %d\n",
-		    (unsigned long long)n->ino, n->kind, n->mode, n->links, n->opens,
+		fprintf(out, "node %llu %u %u %u %llu %lld %lld %lld %lld %llu %d\n",
+		    (unsigned long long)n->ino, n->kind, n->mode, n->links,
+		    (unsigned long long)n->opens,
 		    (long long)n->size, (long long)n->atime, (long long)n->mtime,
 		    (long long)n->ctime, (unsigned long long)n->version, n->walked);
 		switch (n->kind) {
@@ -504,6 +505,49 @@ make(uint64_t dir, const char *name, enum erx_tmp_make what)
 	    .access = ERX_TMP_READ_WRITE } };
 }
 
+/*
+ * Memory against the cap: names of name_len bytes and link texts of
+ * text_len, each symbolic link followed by a hard link to it, until the
+ * cap refuses.  Prints the pages the tree kept and the bytes it is
+ * charged for.
+ */
+static void
+memory_per_charge(int name_len, size_t text_len)
+{
+	static uint8_t text[ERX_TMP_LINK_MAX];
+	char name[ERX_TMP_NAME_MAX + 1];
+	void *page = page_new();
+	erx_tmp_tree_t *t = erx_tmp_tree_new(page, 1u << 20, 0, 1, 1);
+	erx_tmp_request_t q;
+	erx_tmp_reply_t r;
+	uint64_t stamp = 1, link = 0;
+	uint32_t lack;
+	int i;
+
+	memset(text, 'l', sizeof(text));
+	for (i = 0; ; i++) {
+		snprintf(name, sizeof(name), "%0*d", name_len, i);
+		q = make(1, name, i % 2 == 0 ? ERX_TMP_MAKE_SYMLINK : ERX_TMP_MAKE_LINK);
+		q.u.make.text = (erx_tmp_bytes_t){ text, text_len };
+		q.u.make.target = link;
+		stamp++;
+		while (erx_tmp_step(t, &q, stamp, 1, &r, &lack) == ERX_TMP_SHORT)
+			give(t, lack);
+		if (r.error == ENOSPC)
+			break;
+		if (r.error != 0)
+			die("a make for the memory row was refused");
+		link = i % 2 == 0 ? r.ino : link;
+	}
+	take_all(t);
+	printf("memory per charge, names %d, texts %zu: pages %llu held %llu\n", name_len, text_len,
+	    (unsigned long long)(t->counts.pages_given - t->counts.pages_taken),
+	    (unsigned long long)t->held);
+	erx_tmp_tree_end(t);
+	take_all(t);
+	free(page);
+}
+
 static void
 counts(void)
 {
@@ -589,6 +633,10 @@ counts(void)
 	erx_tmp_tree_end(t);
 	take_all(t);
 	free(page);
+	/* Short names and texts; and names one byte past a short entry's
+	 * with texts one byte past a text cell's, the worst. */
+	memory_per_charge(6, 1);
+	memory_per_charge(48, 1025);
 }
 
 int

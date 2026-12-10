@@ -71,3 +71,30 @@ item(id: :prog_setattr_empty_root_eio, title: "programs, chmod, truncate and uti
   see(target: "docs/design-programs.md#descriptors-and-files").
   tag(name: :bug).
 }
+
+item(id: :tmp_tree_cell_pages_kept, title: "/tmp's tree in C: cell pages kept until the tree ends, and its handles and holds", severity: :medium) {
+  body(text: """
+    `liberx/erx_tmp_tree.c` cuts nodes, directory entries and chunk records from reserve pages
+    as cells of three size classes, and a freed cell goes back to its class's free list, never
+    its page to the reserve: after many files are made and removed, the pages their nodes and
+    names took stay with the tree, ready for the next ones, until `erx_tmp_tree_end`. Chunks and
+    link texts, whole pages, do go back at once, as the counting row for an unlink of a 64 KiB
+    file asks. Returning a cell page once all its cells are free needs a count of the live
+    cells of each page and the page found from a cell, which the tree does not yet keep. The
+    reserve's keep level, which pages past it leave the tree, is a parameter of
+    `erx_tmp_tree_new` that the design does not fix; F2, which wires the tree into the file
+    core, chooses it.
+
+    Three of `erx_ramfs_core`'s rules, which the C tree keeps so that it answers as its
+    oracle, do not hold once the tree serves several callers, and F2 settles them before
+    the core relies on the tree: a handle is the value `{ino, access, append}` and a clunk
+    lowers a count of opens, where the "Trees" section has a handle the tree answers once
+    and never again, so a repeated clunk of one of two equal handles ends the other's open
+    (it then answers `EBADF`; nothing is freed while reached, as every lookup is by inode
+    number); `walked` is one mark for the tree's one grant, so one caller's `forget` lets go
+    of a node another caller's walk holds; and a step returns no list of pages to give back,
+    so its caller asks `erx_tmp_tree_take` after each step.
+    """).
+  see(target: "docs/design-file-requests.md#the-file-core").
+  see(target: "docs/design-tmp.md#data-model").
+}

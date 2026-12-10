@@ -39,8 +39,10 @@
 #define ERX_TMP_NAME_MAX	255u
 #define ERX_TMP_LINK_MAX	4095u
 #define ERX_TMP_SIZE_MAX	INT64_MAX
-/* The most one read returns: the protocol's bound. */
+/* The most one read returns, and one write takes: the protocol's bound.
+ * A longer read is cut there; a longer write is EINVAL. */
 #define ERX_TMP_READ_MAX	65536u
+#define ERX_TMP_WRITE_MAX	65536u
 
 /* The charges the cap bounds (docs/design-tmp.md, "Charges"). */
 #define ERX_TMP_NODE_CHARGE	256u
@@ -109,7 +111,8 @@ typedef struct erx_tmp_statfs {
 	uint64_t	bsize, blocks, bfree, bavail, files, ffree, namelen;
 } erx_tmp_statfs_t;
 
-/* The fields a setattr changes; a time set to now takes the step's time. */
+/* The fields a setattr changes; a time set to now takes the step's time,
+ * and its _NOW bit without its field's is EINVAL. */
 #define ERX_TMP_SET_MODE	0x01u
 #define ERX_TMP_SET_UID		0x02u
 #define ERX_TMP_SET_GID		0x04u
@@ -265,7 +268,8 @@ erx_tmp_tree_t	*erx_tmp_tree_new(void *page, uint64_t cap, uint32_t keep,
 
 /*
  * One request decided whole, with stamp a fresh value of the domain's file
- * version counter and now the time in nanoseconds.  On ERX_TMP_SHORT,
+ * version counter, never 0 (EINVAL), and now the time in nanoseconds.
+ * On ERX_TMP_SHORT,
  * *pages is the count the reserve lacks.
  */
 enum erx_tmp_answer erx_tmp_step(erx_tmp_tree_t *, const erx_tmp_request_t *,
@@ -275,7 +279,7 @@ enum erx_tmp_answer erx_tmp_step(erx_tmp_tree_t *, const erx_tmp_request_t *,
 /* Hands the tree one page of ERX_TMP_PAGE bytes for its reserve. */
 void		 erx_tmp_tree_give(erx_tmp_tree_t *, void *page);
 
-/* Takes back one page past the reserve's keep, or NULL when none is. */
+/* Takes back one page past the reserve's keep, zeroed, or NULL when none is. */
 void		*erx_tmp_tree_take(erx_tmp_tree_t *);
 
 /*

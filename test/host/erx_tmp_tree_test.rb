@@ -27,6 +27,8 @@ class ErxTmpTreeTest < Minitest::Test
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g',
            '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'].freeze
   CASES = 400
+  # The most memory the tree takes per byte charged, at its worst (the counting row).
+  MEMORY_PER_CHARGE = 4
 
   # A seeded fault, the edit that plants it, and how it must be caught.
   MUTANTS = {
@@ -34,7 +36,7 @@ class ErxTmpTreeTest < Minitest::Test
       ['at = q->u.write.handle.append ? (uint64_t)n->size : (uint64_t)q->u.write.offset;',
        'at = (uint64_t)q->u.write.offset;', :differential],
     'the cap not checked on a make' =>
-      ["\tif (!fits(t, charge, 0))\n\t\treturn ENOSPC;\n", '', :differential],
+      ["\tif (!fits(t, cost, 0))\n\t\treturn ENOSPC;\n", '', :differential],
     'a rename that skips the ancestor check' =>
       ['if (moved->kind == ERX_TMP_DIRECTORY && ancestor(t, moved, nd))', 'if (false)', :differential],
     'a write that takes pages the reserve lacks' =>
@@ -54,7 +56,8 @@ class ErxTmpTreeTest < Minitest::Test
   # a write copy the bytes once each, the core's one copy of the row's two; every other row
   # is one step with no copy and no short answer; a write into a new page with the reserve
   # empty is answered short once and then fetches one page; an unlink of a closed 64 KiB file
-  # with the reserve full returns its 16 pages.
+  # with the reserve full returns its 16 pages. And the cap bounds memory: the worst names and link
+  # texts take at most MEMORY_PER_CHARGE times their charge.
   def test_counting_rows
     Dir.mktmpdir('erx-tmp-tree-') do |work|
       output, errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '60',
@@ -70,6 +73,12 @@ class ErxTmpTreeTest < Minitest::Test
       expect.call('unlink of an empty file', steps: 1, copies: 0)
       expect.call('a 4 KiB write into a new page, the reserve empty', steps: 2, shorts: 1, copies: 1, fetched: 1)
       expect.call('an unlink of a closed 64 KiB file, the reserve full', steps: 1, copies: 0, returned: 16)
+      memory = rows.select { |name, _| name.start_with?('memory per charge') }
+      assert_equal 2, memory.size
+      memory.each do |name, counted|
+        pages, held = counted.scan(/\d+/).map(&:to_i)
+        assert_operator pages * 4096, :<=, MEMORY_PER_CHARGE * held, "#{name}: too much memory for its charges"
+      end
     end
   end
 

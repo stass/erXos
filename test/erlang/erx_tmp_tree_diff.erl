@@ -208,7 +208,9 @@ offset() -> pick([0, 0, 0, 1, 100, 4095, 4096, 5000, 12288, 40000, -1,
                   9223372036854775800, 9223372036854775807]).
 
 changes() ->
-    Set = rand:uniform(256) - 1,
+    %% A time set to now always names its field, as erx_fs:setattr_changes/1 makes it.
+    Set0 = rand:uniform(256) - 1,
+    Set = Set0 band bnot ((bnot Set0 band 16#50) bsl 1),
     Mode = mode(),
     {Uid, Gid} = pick([{0, 0}, {0, 0}, {0, 0}, {5, 0}, {0, 5}]),
     Size = pick([0, 1, 100, 4096, 5000, 30000, -1]),
