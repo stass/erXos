@@ -2282,3 +2282,24 @@ item(id: :release_directory_open_twice, title: "prim_file, a read-only directory
     """).
   see(target: "docs/design-programs.md#descriptors-and-files").
 }
+
+item(id: :posix_readdir_create_unlink_run_100x_linux, title: "posix, `readdir` and `create-unlink` run about 100 times Linux's median", severity: :medium) {
+  body(text: """
+    **posix, `readdir` and `create-unlink` run about 100 times Linux's median.** QEMU `virt` under HVF, M3 Max, `tools/erx bench posix`, medians, erXos at `d1803bf6f` (`readdir`) and `b196e9b3e` (`create-unlink`), Linux at `5fbe18d46` (records under `qemu-hvf-Mac15,9-1cpu-erxos` and `-1cpu-linux`; ranking in `bench-investigations/2026-12-10-ratio-rank`). 1 CPU: `readdir` of 1,000 files 3,371 us against 22 us (x153), `create-unlink` 142 us against 1.5 us (x96). 4 CPUs: x145 and x85. `untar-legs` explains `untar` by about 33.5 file requests a member at about 36 us each, and a `create-unlink` is several such requests, so the same price probably explains it; that is unmeasured for these two rows. `readdir` is one directory read in pages: the number of file requests it takes and the per-entry cost of each page are not measured. Settled by counting the file requests of one `readdir` and one `create-unlink` with the `untar-legs` stamps and dividing the median by the count; if the count is small, the legs of one request (`2026-12-07-file-legs`) are the ones to read. Package 4 of design-file-requests.md owns the per-request cost, so this item closes with it or names what is left.
+    """).
+  see(target: "docs/design-file-requests.md").
+}
+
+item(id: :posix_sequential_file_rows_11_to_21x_linux, title: "posix, sequential file rows (`read-seq`, `write-seq`, `copy`, 64 KiB `read` and `write`) run 9 to 21 times Linux", severity: :medium) {
+  body(text: """
+    **posix, sequential file rows run 9 to 21 times Linux.** Medians. QEMU HVF 1 CPU (erXos `d1803bf6f`, Linux `5fbe18d46`): `write-seq` 16 MiB x19.5, `read-seq` x15.1, `copy` x11.6, 64 KiB `read` x11.7, 64 KiB `write` x9.2. 4 CPUs: x21.2, x17.8, x13.2, x12.7, x11.9. Pi 4 (erXos `cd76e60da`, Linux `d602ae50c`, so 2026-12-05 and 06 builds): `read-seq` x14.0, `copy` x10.8, `write-seq` x10.5, 64 KiB `write` x18.8, 64 KiB `read` x11.5. The ratio is steady across QEMU and the board, so it is a software cost, not a device one. Measured: `2026-12-05-data-legs` times `read-seq` at 8.5 ms for 16 MiB on `/tmp` against 101.7 ms on `/data`; `2026-12-05-blksize` varies the request size. Suspected: the second copy of every payload (the item `files_second_copy_every_payload`) bounds the ratio near 2, not 15, so the per-request cost times the number of requests per 16 MiB (request size) is the larger leg. Settled by dividing the 16 MiB median by the file requests it makes (count, from the program's own counter) and comparing the quotient with `2026-12-07-file-legs`' per-request figure; if the quotient matches, the request size is the fix, otherwise the copy.
+    """).
+  see(target: "docs/design-file-requests.md#what-each-call-costs").
+}
+
+item(id: :posix_thread_create_join_5x_linux, title: "posix, `thread-create-join` runs about 5 times Linux's median", severity: :low) {
+  body(text: """
+    **posix, `thread-create-join` runs about 5 times Linux's median.** QEMU HVF: 1 CPU 28.3 us against 6.0 us (x4.7, erXos `d1803bf6f`, Linux `5fbe18d46`), 4 CPUs 31.3 us against 6.1 us (x5.1); Pi 4 241.8 us against 87.7 us (x2.8, so under the threshold there). Nothing measured splits it. Suspected legs: the kernel object creation of a thread (one budget-charged object and its stack mapping), the start through the root, and the join's wake. Settled by a `bench-investigations` run that stamps the three points of one create and join under the counter clock and reads their differences, one change at a time.
+    """).
+  see(target: "docs/design-programs.md").
+}
