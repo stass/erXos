@@ -1,4 +1,5 @@
 // Modified by erXos: the kernel debugger's parts are deleted (docs/design-debugger.md).
+// Modified by erXos: each ready-queue entry names its Ready_place, and a DRQ wake goes through deblock (docs/design-fiasco.md, "Bands").
 // Modified by erXos: lazy FP switching is deleted; FP state is switched
 // eagerly (docs/design-fiasco.md, "Eager FP switching"). activate() can add
 // state bits with Thread_ready (docs/design-fiasco.md, "Thread creation").
@@ -994,7 +995,7 @@ Context::update_ready_list()
   assert (this == current());
 
   if ((state() & Thread_ready_mask) && sched()->left())
-    Sched_context::rq.current().ready_enqueue(sched());
+    Sched_context::rq.current().ready_enqueue(sched(), Ready_place::Put_back);
 }
 
 /**
@@ -1195,7 +1196,7 @@ Context::switch_exec_locked(Context *t, enum Helping_mode mode)
       // execute on its home CPU at the same time. Let the switch fail, and
       // retry when t gets scheduled again.
       if (!t->in_ready_list())
-        Sched_context::rq.current().ready_enqueue(t->sched());
+        Sched_context::rq.current().ready_enqueue(t->sched(), Ready_place::Put_back);
       return Switch::Failed;
     }
 
@@ -1865,10 +1866,7 @@ Context::enqueue_drq(Drq *rq, bool)
   Reschedule do_sched = _drq_q.execute_request(rq, true);
   if (   access_once(&_home_cpu) == current_cpu()
       && (state() & Thread_ready_mask) && !in_ready_list())
-    {
-      Sched_context::rq.current().ready_enqueue(sched());
-      return Reschedule::Yes;
-    }
+    return Sched_context::rq.current().deblock(sched(), current()->sched());
   return do_sched;
 }
 
@@ -2327,10 +2325,10 @@ Context::_execute_drq(Drq *rq, bool offline_cpu = false)
 
   if (!in_ready_list() && (state(false) & Thread_ready_mask))
     {
-      if (offline_cpu) [[unlikely]]
-        Sched_context::rq.cpu(home_cpu()).ready_enqueue(sched());
-      else
-        Sched_context::rq.current().ready_enqueue(sched());
+      if (!offline_cpu) [[likely]]
+        return Sched_context::rq.current().deblock(sched(), current()->sched());
+
+      Sched_context::rq.cpu(home_cpu()).ready_enqueue(sched(), Ready_place::Newly_ready);
       return Reschedule::Yes;
     }
 
@@ -2595,8 +2593,7 @@ Context::ready_queue_update_prio(unsigned short prio)
   auto &rq = Sched_context::rq.cpu(home_cpu());
   rq.ready_dequeue(sched);
   sched->set_prio(prio);
-  // NOTE: Always enqueues to the front.
-  rq.ready_enqueue(sched);
+  rq.ready_enqueue(sched, rq.place_of(sched));
 }
 
 /**

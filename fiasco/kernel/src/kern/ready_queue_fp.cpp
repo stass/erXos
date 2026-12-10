@@ -1,6 +1,9 @@
+// Modified by erXos: enqueue takes a Ready_place, not a bool
+// (docs/design-fiasco.md, "Bands").
 INTERFACE [sched_fixed_prio || sched_fp_wfq]:
 
 #include "config.h"
+#include <options.h>
 #include <cxx/dlist>
 #include "member_offs.h"
 #include "types.h"
@@ -82,7 +85,7 @@ public:
   void set_idle(E *sc)
   { sc->_prio = Config::Kernel_prio; }
 
-  void enqueue(E *, bool);
+  void enqueue(E *, Ready_place);
   void dequeue(E *);
   E *next_to_run() const;
 };
@@ -109,7 +112,7 @@ Ready_queue_fp<E>::next_to_run() const
 IMPLEMENT
 template<typename E>
 void
-Ready_queue_fp<E>::enqueue(E *i, bool is_current_sched)
+Ready_queue_fp<E>::enqueue(E *i, Ready_place place)
 {
   assert(cpu_lock.test());
 
@@ -122,7 +125,7 @@ Ready_queue_fp<E>::enqueue(E *i, bool is_current_sched)
   if (prio > prio_highest)
     prio_highest = prio;
 
-  prio_next[prio].push(i, is_current_sched ? List::Front : List::Back);
+  prio_next[prio].push(i, place == Ready_place::Put_back ? List::Front : List::Back);
   prio_bmap.set(prio);
 }
 
@@ -158,7 +161,7 @@ void
 Ready_queue_fp<E>::requeue(E *i)
 {
   if (!i->in_ready_list())
-    enqueue(i, false);
+    enqueue(i, Ready_place::Newly_ready);
   else
     prio_next[i->prio()].rotate_to(*++List::iter(i));
 }

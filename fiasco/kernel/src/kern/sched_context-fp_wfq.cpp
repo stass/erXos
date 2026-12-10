@@ -1,3 +1,5 @@
+// Modified by erXos: enqueue takes a Ready_place, not a bool
+// (docs/design-fiasco.md, "Bands").
 INTERFACE [sched_fp_wfq]:
 
 #include "ready_queue_fp.h"
@@ -86,7 +88,7 @@ public:
       _current_sched = s;
     }
 
-    void enqueue(Sched_context *sc, bool is_current);
+    void enqueue(Sched_context *sc, Ready_place place);
     void dequeue(Sched_context *);
     void requeue(Sched_context *sc);
 
@@ -287,12 +289,12 @@ Sched_context::Ready_queue_base::deblock_refill(Sched_context *sc)
  */
 IMPLEMENT
 void
-Sched_context::Ready_queue_base::enqueue(Sched_context *sc, bool is_current)
+Sched_context::Ready_queue_base::enqueue(Sched_context *sc, Ready_place place)
 {
   if (sc->_t == Fixed_prio)
-    fp_rq.enqueue(sc, is_current);
+    fp_rq.enqueue(sc, place);
   else
-    wfq_rq.enqueue(sc, is_current);
+    wfq_rq.enqueue(sc, place);
 }
 
 /**

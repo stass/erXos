@@ -2695,4 +2695,40 @@ item(id: :fiasco_ready_level_is_a_stack, title: "Fiasco scheduling: a level's re
   see(target: "docs/design-fiasco.md#bands").
   see(target: "docs/design-programs.md#overview").
   tag(name: :bug).
+  closed(as: :done, note: "Fiasco's ready-queue placement patch (design-fiasco.md, The release's Fiasco build, Ready-queue placement): a wake that cannot preempt goes behind its equals, a quantum spent in the kernel goes behind. spawnio checks 12-14 pass in the programs 1-CPU HVF cell; native task wake_order reads 123 (321 seeded) and wake_turn 0.2 ms median (1 ms seeded).").
+}
+
+item(id: :fiasco_equal_wake_behind_donated_slice, title: "Fiasco scheduling: a woken thread does not preempt its equal running on a higher level's timeslice", severity: :medium) {
+  body(text: """
+    Fiasco scheduling ([Bands](design-fiasco.md#bands)): `Sched_context::Ready_queue::deblock`
+    (`sched_context.cpp`) lets a wake preempt only when neither the current timeslice's context
+    nor the running context dominates the woken one. A thread running on a timeslice another
+    thread donated through an IPC direct switch runs under that donor's level, so a wake of the
+    running thread's equal does not preempt it when the donor's level is higher, and the woken
+    thread queues behind its level instead
+    ([The release's Fiasco build](design-fiasco.md#the-releases-fiasco-build), "Ready-queue
+    placement"). Unmeasured: the native task suite has no case that runs a thread on a donated
+    timeslice while its equal wakes. Settle it with such a case (the woken equal's wait against
+    the slice), then decide whether a wake compares levels with the running context alone.
+    """).
+  see(target: "docs/design-fiasco.md#bands").
+  tag(name: :bug).
+}
+
+item(id: :fiasco_quantum_counts_donated_time, title: "Fiasco scheduling: a caller's quantum also runs out while its server answers on the caller's timeslice", severity: :medium) {
+  body(text: """
+    Fiasco scheduling ([Bands](design-fiasco.md#bands)): a server that answers a call through
+    an IPC direct switch runs on the caller's timeslice, so the caller's quantum counts the
+    server's time as well as its own, and a thread that makes requests without pause holds its
+    turn for its servers' time too. With the ready-queue placement patch a thread of the
+    caller's level that wakes meanwhile runs once that quantum ends, or at once when its wake
+    lands in the caller's own code: the native task suite's `wake_turn` case, a thread calling
+    the root's service without pause while another of its level wakes, measures a median wait
+    of 0.2 ms on one HVF CPU, 1 ms when a quantum spent in the kernel keeps the front (Apple M3
+    Max, QEMU 11.1.3, 1 ms quantum; erxos-history
+    `bench-investigations/2026-12-10-spawn-reply/fix/`). Settle the rest by charging a quantum
+    to the thread's own time alone and measuring the same case against a slow server.
+    """).
+  see(target: "docs/design-fiasco.md#bands").
+  tag(name: :bug).
 }

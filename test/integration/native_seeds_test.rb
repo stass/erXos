@@ -75,6 +75,23 @@ class NativeSeedsTest < Minitest::Test
     assert_match(/unstarted_deleted FAILED/, error.message)
   end
 
+  # Seeds of the kernel's ready-queue placement: every wake queued at the front of its
+  # level runs the wake order case's threads last in, first out, and a quantum spent in
+  # the kernel that keeps the front makes the woken thread of the wake turn case wait it out.
+  def test_every_wake_to_the_front
+    error = assert_raises(Erx::Error) do
+      Erx::NativeTask::Run.new(root: ROOT, kernel_seed: 'ERX_TEST_WAKE_TO_FRONT').call(accels: %w[hvf], cpus: [1], build: true)
+    end
+    assert_match(/wake_order FAILED/, error.message)
+  end
+
+  def test_a_spent_quantum_keeps_the_front
+    error = assert_raises(Erx::Error) do
+      Erx::NativeTask::Run.new(root: ROOT, kernel_seed: 'ERX_TEST_SPENT_QUANTUM_KEEPS_FRONT').call(accels: %w[hvf], cpus: [1], build: true)
+    end
+    assert_match(/wake_turn FAILED/, error.message)
+  end
+
   # A seed of the kernel's own: a release-configuration kernel that loads from an
   # unmapped address in kernel mode must enter the machine stop, record the trap
   # in a brief record's fault field and end the machine through PSCI, which a

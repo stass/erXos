@@ -1,4 +1,5 @@
 // Modified by erXos: the kernel debugger's parts are deleted (docs/design-debugger.md).
+// Modified by erXos: each ready-queue entry names its Ready_place, and a DRQ wake goes through deblock (docs/design-fiasco.md, "Bands").
 // Modified by erXos: lazy FP switching is deleted, FP state is switched eagerly
 // (docs/design-fiasco.md, "Eager FP switching"); a test kernel's seed, ERX_TEST_KILL_UNMIGRATED.
 INTERFACE:
@@ -755,7 +756,7 @@ Thread::set_sched_params(L4_sched_param const *p)
     rq.set_current_sched(sc);
 
   if (state() & Thread_ready_mask) // maybe we could omit enqueueing current
-    rq.ready_enqueue(sched());
+    rq.ready_enqueue(sched(), rq.place_of(sched()));
 }
 
 PUBLIC
@@ -1263,7 +1264,7 @@ Thread::handle_remote_requests_irq()
       if (   (c->state() & Thread_ready_mask)
           && !c->in_ready_list()
           && on_current_cpu)
-        Sched_context::rq.current().ready_enqueue(c->sched());
+        Sched_context::rq.current().ready_enqueue(c->sched(), Ready_place::Put_back);
     }
   else if (resched == Reschedule::Yes)
     c->schedule();

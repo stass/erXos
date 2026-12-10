@@ -1,4 +1,6 @@
 // Modified by erXos: the kernel debugger's parts are deleted (docs/design-debugger.md).
+// Modified by erXos: a context entering its level goes behind its equals unless
+// it preempts or holds the current timeslice (docs/design-fiasco.md, "Bands").
 INTERFACE:
 #include "per_cpu_data.h"
 #include <options.h>
@@ -13,7 +15,7 @@ public:
     void invalidate_sched() { activate(nullptr); }
     Reschedule deblock(Sched_context *sc, Sched_context *crs,
                        bool lazy_q = false);
-    void ready_enqueue(Sched_context *sc)
+    void ready_enqueue(Sched_context *sc, Ready_place place)
     {
       assert(cpu_lock.test());
 
@@ -21,8 +23,13 @@ public:
       if (sc->in_ready_list()) [[unlikely]]
         return;
 
-      enqueue(sc, true);
+      enqueue(sc, place);
     }
+
+    /// Where sc goes unless it preempts: the front if it holds the current
+    /// timeslice, behind its equals otherwise.
+    Ready_place place_of(Sched_context const *sc)
+    { return sc == current_sched() ? Ready_place::Put_back : Ready_place::Newly_ready; }
 
     void ready_dequeue(Sched_context *sc)
     {
@@ -47,7 +54,7 @@ public:
       if (from->in_ready_list())
         dequeue(from);
 
-      enqueue(to, false);
+      enqueue(to, Ready_place::Newly_ready);
     }
 
     Context *schedule_in_progress;
@@ -84,7 +91,18 @@ Sched_context::Ready_queue::set_current_sched(Sched_context *sched)
       if (left > 0)
         s->set_left(left);
       else
-        s->replenish();
+        {
+          // Its quantum ran out while it was in the kernel: like
+          // Timeslice_timeout::expired, it goes behind its equals.
+          s->replenish();
+#ifndef ERX_TEST_SPENT_QUANTUM_KEEPS_FRONT // seed: the outgoing context keeps its place
+          if (s->in_ready_list())
+            {
+              dequeue(s);
+              enqueue(s, Ready_place::Newly_ready);
+            }
+#endif
+        }
 
       LOG_SCHED_SAVE(s);
     }
@@ -115,6 +133,9 @@ Sched_context::Ready_queue::set_current_sched(Sched_context *sched)
  * \param crs     Sched_context of the currently running context.
  * \param lazy_q  Queue lazily if applicable.
  *
+ * The deblocked context goes to the front of its level if it preempts or
+ * holds the current timeslice, and behind its equals otherwise.
+ *
  * \returns Whether a reschedule is necessary (deblocked scheduling context
  *          can preempt the currently running scheduling context).
  */
@@ -144,7 +165,13 @@ Sched_context::Ready_queue::deblock(Sched_context *sc, Sched_context *crs,
   if (reschedule == Reschedule::Yes && lazy_q)
     return Reschedule::Yes;
 
-  ready_enqueue(sc);
+  // A wake that preempts takes the CPU now; one that cannot waits behind
+  // its equals, unless it holds the current timeslice.
+#ifndef ERX_TEST_WAKE_TO_FRONT // seed: every wake to the front of its level
+  ready_enqueue(sc, reschedule == Reschedule::Yes ? Ready_place::Put_back : place_of(sc));
+#else
+  ready_enqueue(sc, Ready_place::Put_back);
+#endif
   return reschedule;
 }
 

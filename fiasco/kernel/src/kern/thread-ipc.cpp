@@ -1,4 +1,5 @@
 // Modified by erXos: the kernel debugger's parts are deleted (docs/design-debugger.md).
+// Modified by erXos: each ready-queue entry names its Ready_place, and a DRQ wake goes through deblock (docs/design-fiasco.md, "Bands").
 // Modified by erXos: a receive from the thread itself whose timeout hit
 // before it would wait yields the time slice (docs/design-fiasco.md, "Scheduling"),
 // and a test kernel's seeded warning at the marked one (ERX_TEST_KERNEL_WARN,
@@ -1492,7 +1493,7 @@ Thread::remote_ipc_send(Ipc_remote_request *rq)
   rq->result = success ? Check_sender::Done : Check_sender::Failed;
   rq->partner->state_change_dirty(~Thread_ipc_mask, Thread_ready);
   if (rq->partner->home_cpu() == current_cpu() && current() != rq->partner)
-    Sched_context::rq.current().ready_enqueue(rq->partner->sched());
+    (void)Sched_context::rq.current().deblock(rq->partner->sched(), current()->sched());
 
   return true;
 }

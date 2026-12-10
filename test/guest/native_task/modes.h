@@ -29,11 +29,14 @@
 #define MODE_SHARE	18	/* recording spinners on one CPU write each window through the task's write: ends with 0 */
 #define MODE_CYCLES	19	/* the cycle counter over one second of the system counter: ends with its cycles per tick in thousandths */
 #define MODE_CAP_SENT	20	/* a capability sent to the service right after a doorbell's create: refused, the doorbell kept: ends with 0 */
+#define MODE_WAKE_ORDER	21	/* two threads asleep until the root's spin while a third spins: ends with their order (WAKE_ORDER_ARGUMENT) */
+#define MODE_WAKE_TURN	22	/* one thread calls the root's service while another wakes: ends with the median wait, in us */
 
 /*
- * The argument names its mode in its low byte; only MODE_SHARE reads the rest, which
- * SHARE_ARGUMENT packs: its spinners, the one CPU they are pinned to, its windows, and each
- * window's length in milliseconds (docs/design-bench.md, "2. `sched`: how a CPU is shared").
+ * The argument names its mode in its low byte; only MODE_SHARE and MODE_WAKE_ORDER read the
+ * rest, which SHARE_ARGUMENT and WAKE_ORDER_ARGUMENT pack. SHARE_ARGUMENT packs its
+ * spinners, the one CPU they are pinned to, its windows, and each window's length in
+ * milliseconds (docs/design-bench.md, "2. `sched`: how a CPU is shared").
  */
 #define MODE_BITS	UINT64_C(0xff)
 #define SHARE_ARGUMENT(spinners, cpu, windows, window_ms)						\
@@ -54,6 +57,32 @@
 #define SHARE_STARVED		102
 #define SHARE_SPAWN		110
 #define SHARE_PATIENCE_MS	5000u
+
+/*
+ * MODE_WAKE_ORDER (docs/design-fiasco.md, "Bands"): the argument packs the time B's sleep
+ * ends, in microseconds of the system clock; C's ends WAKE_ORDER_GAP_US later, and the root
+ * spins at the base level from before B's end to WAKE_ORDER_SPIN_US after it, so both wake
+ * while the root runs. A, the task's first thread, spins at the app level throughout. Each of
+ * the three takes the next place, from 1, when it first runs after the root's spin, and the
+ * task ends with A's place, B's and C's as three digits: WAKE_ORDER_RAN in the order they
+ * became ready.
+ */
+#define WAKE_ORDER_ARGUMENT(at_us)	((uint64_t)MODE_WAKE_ORDER | (uint64_t)(at_us) << 8)
+#define WAKE_ORDER_GAP_US	1000u
+#define WAKE_ORDER_SPIN_US	5000u
+#define WAKE_ORDER_RAN		123
+/* The places the three never took before WAKE_ORDER_PATIENCE_MS passed: a stuck case. */
+#define WAKE_ORDER_STUCK	(-70)
+#define WAKE_ORDER_PATIENCE_MS	2000u
+/*
+ * MODE_WAKE_TURN: in each of WAKE_TURN_ROUNDS rounds the first thread calls the root's
+ * service without pause while another, asleep, wakes at WAKE_TURN_SLEEP_MS; the task ends with
+ * the median, in us, of how long the woken thread waited to run, WAKE_TURN_LIMIT_MS when it
+ * did not run while the calls went on.
+ */
+#define WAKE_TURN_ROUNDS	5u
+#define WAKE_TURN_SLEEP_MS	5u
+#define WAKE_TURN_LIMIT_MS	200u
 
 /* The threads MODE_WAIT starts before it sleeps, each asleep for good. */
 #define WAIT_THREADS	2u

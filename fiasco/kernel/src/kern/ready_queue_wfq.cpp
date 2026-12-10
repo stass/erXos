@@ -1,4 +1,7 @@
+// Modified by erXos: enqueue takes a Ready_place, not a bool
+// (docs/design-fiasco.md, "Bands").
 INTERFACE[sched_wfq || sched_fp_wfq]:
+#include <options.h>
 
 #include "member_offs.h"
 #include "types.h"
@@ -30,7 +33,7 @@ public:
     _e(sc)->_idle = 1;
   }
 
-  void enqueue(E *, bool is_current);
+  void enqueue(E *, Ready_place);
   void dequeue(E *);
   E *next_to_run() const;
 
@@ -143,7 +146,7 @@ Ready_queue_wfq<E>::heap_down(unsigned a)
 IMPLEMENT
 template<typename E>
 void
-Ready_queue_wfq<E>::enqueue(E *i, bool /*is_current_sched**/)
+Ready_queue_wfq<E>::enqueue(E *i, Ready_place /*place*/)
 {
   assert(cpu_lock.test());
 
@@ -199,7 +202,7 @@ void
 Ready_queue_wfq<E>::requeue(E *i)
 {
   if (!i->in_ready_list())
-    enqueue(i, false);
+    enqueue(i, Ready_place::Newly_ready);
 
   heap_down(_e(i)->_ready_link - _heap);
 }

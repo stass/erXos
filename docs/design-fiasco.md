@@ -1181,15 +1181,27 @@ priority can be used for:
 
 * **No quota.** A ready thread waits for every ready thread above its priority on its CPU, however
   long they run (`Ready_queue_fp::next_to_run`, `ready_queue_fp.cpp:100-104`).
-* **Round robin within a priority.** Threads of one priority take turns, a quantum each: a thread
-  whose quantum ends goes behind the others of its priority (`Timeslice_timeout::expired`,
-  `timeslice_timeout.cpp:36-48`; `Ready_queue_fp::requeue`, `ready_queue_fp.cpp:155-164`).
+* **Round robin within a priority.** Threads of one priority take turns, a quantum each, in the
+  order they became ready: a thread whose quantum ends goes behind the others of its priority,
+  whether the end finds it running (`Timeslice_timeout::expired`, `timeslice_timeout.cpp:36-48`;
+  `Ready_queue_fp::requeue`, `ready_queue_fp.cpp:158-167`) or in the kernel as it is switched away
+  from (`Sched_context::Ready_queue::set_current_sched`, `sched_context.cpp:85-105`), and a thread
+  that becomes ready without preempting goes behind them too (the next item). This is POSIX's
+  order for a priority's thread list (XSH 2.8.4: a thread that becomes runnable goes to the tail,
+  a preempted one to the head) and FreeBSD's (`runq_add`, `kern_switch.c:424-427`, at the head
+  only for a preempted thread). Fiasco queued every wake at the front of its level, so a level
+  ran its wakes last in, first out; the fork's ready-queue placement patch
+  ([The release's Fiasco build](#the-releases-fiasco-build), "Ready-queue placement") gives the order above.
 * **A wake preempts its equals.** A thread that leaves a wait takes its CPU at once from a running
   thread of its own priority or a lower one: the running thread keeps the CPU only if its priority
   is strictly higher (`Sched_context::Ready_queue::deblock`, `sched_context.cpp:120-148`;
   `Sched_context::dominates`, `sched_context-fixed_prio.cpp:261-264`; `Context::activate`,
   `context.cpp:1076-1083`; a semaphore's wake is `activate`, `semaphore.cpp:80-99`). So a thread
   that blocks hears of its work at once, and a thread that is ready but not running waits its turn.
+  A wake that preempts puts the woken thread at the front of its level, where the thread it
+  preempted also stays; a wake that cannot preempt, because a higher level runs, puts it behind
+  the others of its level, unless it holds the current timeslice, as a thread answered within its
+  own donated call does (`Sched_context::Ready_queue::deblock`; `Ready_place`, `options.h`).
 * **No migration.** A thread runs on the one CPU it was placed on ([Scheduling](#scheduling)), so
   a thread behind a busy CPU's work is not helped by an idle CPU.
 
@@ -1596,7 +1608,7 @@ garbage collection, on any CPU. Ahead of the driver's process there can still be
 * a lock the scheduler needs while a base-level thread holds it. A holder it preempted on its own
   CPU runs on to its unlock at once; a holder on another CPU that is itself off its CPU keeps the
   scheduler waiting for that holder's turn at the base, behind a slice of each base-level thread
-  ahead of it there and every wake that goes in front, with no bound but that CPU's base-level
+  ahead of it there, with no bound but that CPU's base-level
   load, since no holder is raised ([Scheduling](#scheduling), "Locks and priorities"). Run-queue
   locks, message-queue locks and the backend's locks are held for a few instructions; a process's
   main lock is held for its whole run, its garbage collection included (`erl_process.c:9458-9464`),
@@ -2844,13 +2856,13 @@ placed, which is why the root places each thread itself rather than leave a doma
 and after it moves the thread at once, through the same call; a mask whose intersection is empty is
 `ERX_EINVAL` and changes nothing. An affinity change keeps the thread's level, which the root passes
 again from the thread's row ([Urgency](#urgency)), and refills its quantum
-(`Thread::set_sched_params`, `thread.cpp:768`), so a thread that asks for one every slice keeps its
+(`Thread::set_sched_params`, `thread.cpp:753`), so a thread that asks for one every slice keeps its
 CPU from the others of its level; only an app is hostile, and it shares only the app level (FD15).
 
 **The quantum.** A thread's quantum is the `slice_us` of its domain's grant, 1 ms in the development manifests, in
 place of Fiasco's default of 10 ms (`CONFIG_SCHED_DEF_TIME_SLICE`, `src/Kconfig:361-367`). The quantum is what a
-ready thread waits for each thread ahead of it at its level ([Bands](#bands)), and for each thread that a wake puts
-ahead of it meanwhile, so it sets the step, not the bound, of what the base level's round robin costs a runtime whose
+ready thread waits for each thread ahead of it at its level ([Bands](#bands)), and for each thread whose wake preempts
+meanwhile, so it sets the step, not the bound, of what the base level's round robin costs a runtime whose
 executor is awake but not running ([Urgency](#urgency)). A slice ends at a timer interrupt programmed for its end:
 `config/fiasco/kernel.defconfig` runs the timer one-shot (`CONFIG_ONE_SHOT`, `src/Kconfig:268-281`), so the start of
 each slice sets a timeout at its end (`Sched_context::Ready_queue::set_current_sched`, `src/kern/sched_context.cpp:91-93`)
@@ -2949,8 +2961,8 @@ shares the root's locks with the system domain's threads at either, so a backend
 thread it preempted, runs on to its unlock, which wakes the waiter; a waiter on another CPU blocks until the unlock
 the same way. The holder is not raised to the waiter's priority, so a waiter at the ceiling waits for whatever runs
 ahead of a holder at the base: other urgent work, which it would wait for anyway, a slice of each base-level thread
-ahead of the holder on its CPU, and every base-level thread that wakes there before the holder's turn, since a wake
-goes in front ([Urgency](#urgency)); that wait has no bound but that CPU's base-level load. Fiasco's priority-inheritance mutex
+ahead of the holder on its CPU, and every base-level thread whose wake there preempts before the holder's turn
+([Urgency](#urgency)); that wait has no bound but that CPU's base-level load. Fiasco's priority-inheritance mutex
 (`pi_mutex.cpp`) would end that wait, and is not used: it is one more kernel object for every lock, and a lock that
 never takes its user-mode fast path, whose owner a contended waiter looks up by a thread capability no task holds
 (`pi_mutex.cpp:695-696`; [Who holds what](#who-holds-what)), is a kernel call on every take, even uncontended, since
@@ -5258,6 +5270,24 @@ no test can drive the change:
 * **The semaphore's wake.** A semaphore's down waits for the activation of the up that dequeued it
   (`semaphore.cpp`, [A semaphore's wake across CPUs](#thread-creation)). Its test is the case of
   that name in [The backend's cases](#the-backends-cases).
+* **Ready-queue placement.** Upstream queues every context that enters its level at the front, so
+  each level runs its wakes last in, first out: a thread woken while a higher level runs goes
+  ahead of every thread already waiting at its level, and a program whose requests its session
+  answers without pause keeps its own threads ahead of another program whose answer came first
+  (on one HVF CPU a spawn's reply reached the spawner only after the busy child had nearly
+  finished, 130 ms on average). The fork names each enqueue's place, `Ready_place::Put_back` (the
+  front) or `Ready_place::Newly_ready` (the back), so no call can queue a wake at the front without
+  saying so: a woken context goes behind its equals unless its wake preempts or it holds the
+  current timeslice (`Sched_context::Ready_queue::deblock`, which the wakes from a cross-CPU
+  request go through as well); a context put back as it is preempted or switched away from keeps
+  the front (`Context::update_ready_list`); one whose parameters or level change goes behind
+  unless it holds the current timeslice; and one whose quantum ran out while it was in the kernel
+  goes behind as a quantum's end does (`set_current_sched`). The direct switch of an IPC handoff
+  is unchanged. It is POSIX's order for a priority (XSH 2.8.4) and FreeBSD's (`runq_add`,
+  `kern_switch.c:424-427`; `sched_switch`, `sched_ule.c:2319-2346`). Its tests are the native task
+  suite's `wake_order` case, which the test kernel define `ERX_TEST_WAKE_TO_FRONT` (every wake to
+  the front) fails, its `wake_turn` case, which `ERX_TEST_SPENT_QUANTUM_KEEPS_FRONT` (a spent
+  quantum keeps the front) fails, and the programs suite's `spawn` case (`spawnio`'s checks 12-14).
 * **The timer's compare value.** The one-shot timer is programmed at the first count at which the
   kernel's clock reads the earliest timeout's wakeup (`Timer::us_to_ts`, `src/kern/arm/timer-arm.cpp`,
   through the glue `erx/erx_clock.cpp` onto `kernel/core/clock_inverse.c`), the inverse of the clock's
@@ -5631,8 +5661,8 @@ neither passes nor fails: it prices FD17's delay of urgent work.
 
 The measurement runs twice. Before urgency is built, on the levels, the pinned schedulers, the
 1 ms slice and the parks alone, the idle, system-load, neighbour-load and output-load cells pass
-or fail as above, the service-load cell is reported, and the wake-load cell is reported too: its wakes keep putting the session's executor in front of every thread that is awake
-at the base, a wait nothing bounds there, so it records, from the trace ring's park and wake
+or fail as above, the service-load cell is reported, and the wake-load cell is reported too: its wakes queue the session's executor behind every thread already awake
+at the base, a wait bounded only by the base level's load there, so it records, from the trace ring's park and wake
 records, whether each console receipt was taken by an executor its trigger woke or by one that was
 already awake, with the receipt's delay and the FIFO overruns. A byte lost in a loaded
 cell is what has urgency built ([Open decisions](#open-decisions)). With the urgent scheduler built, every cell but the service-load cell passes or fails, and the

@@ -416,6 +416,113 @@ mode_turns(void)
 }
 
 /*
+ * MODE_WAKE_ORDER's threads (modes.h): each place is the next count, from 1, taken when
+ * its thread first runs after the root's spin. A sleeper's wait is on a word nothing wakes,
+ * so it ends at its deadline, by the kernel's timeout, while the root spins.
+ */
+static _Atomic uint32_t wake_places, wake_place[3], wake_never;
+static uint64_t wake_at_ns;
+
+static uint32_t
+wake_take_place(uint32_t index)
+{
+	const uint32_t place = atomic_fetch_add_explicit(&wake_places, 1, memory_order_relaxed) + 1;
+
+	atomic_store_explicit(&wake_place[index], place, memory_order_release);
+	return (place);
+}
+
+static void
+wake_sleeper(uint64_t index)
+{
+	(void)erx_umtx_wait((uint64_t)(uintptr_t)&wake_never, 0,
+	    wake_at_ns + (index - 1) * WAKE_ORDER_GAP_US * UINT64_C(1000));
+	(void)wake_take_place((uint32_t)index);
+	erx_thread_exit();
+}
+
+static int64_t
+mode_wake_order(uint64_t argument)
+{
+	const uint64_t self = erx_fiasco_thread_handle(erx_fiasco_thread_self()->index);
+	uint64_t thread, spin_end, patience;
+
+	wake_at_ns = (argument >> 8) * UINT64_C(1000);
+	spin_end = wake_at_ns + WAKE_ORDER_SPIN_US * UINT64_C(1000);
+	if (erx_thread_set_affinity(self, UINT64_C(1)) != ERX_OK)
+		return (TURNS_PINNED);
+	for (uint64_t index = 1; index <= 2; index++) {
+		const int64_t step = thread_spawn(wake_sleeper, index, UINT64_C(1), NULL, &thread);
+
+		if (step != 0)
+			return (-step);
+	}
+	/* A: nothing but the root's spin keeps it from the CPU, so its first look past the spin is its first run after it. */
+	while (erx_fiasco_clock_ns() < spin_end)
+		;
+	(void)wake_take_place(0);
+	patience = erx_fiasco_clock_ns() + WAKE_ORDER_PATIENCE_MS * UINT64_C(1000000);
+	while (atomic_load_explicit(&wake_places, memory_order_relaxed) < 3 && erx_fiasco_clock_ns() < patience)
+		erx_yield();
+	if (atomic_load_explicit(&wake_places, memory_order_relaxed) < 3)
+		return (WAKE_ORDER_STUCK);
+	return ((int64_t)(atomic_load_explicit(&wake_place[0], memory_order_acquire) * 100 +
+	    atomic_load_explicit(&wake_place[1], memory_order_acquire) * 10 +
+	    atomic_load_explicit(&wake_place[2], memory_order_acquire)));
+}
+
+/* MODE_WAKE_TURN's sleeper: when it first ran after its deadline. */
+static _Atomic uint64_t turn_ran_at;
+
+static void
+turn_sleeper(uint64_t deadline)
+{
+	(void)erx_umtx_wait((uint64_t)(uintptr_t)&wake_never, 0, deadline);
+	atomic_store_explicit(&turn_ran_at, erx_fiasco_clock_ns(), memory_order_release);
+	erx_thread_exit();
+}
+
+/*
+ * MODE_WAKE_TURN (modes.h): the first thread's calls block it at once, and the root's
+ * service answers each at once, so the calling thread is woken again and again while the
+ * sleeper waits to run. Neither is pinned elsewhere than CPU 0.
+ */
+static int64_t
+mode_wake_turn(void)
+{
+	const uint64_t limit = WAKE_TURN_LIMIT_MS * UINT64_C(1000000);
+	uint64_t waits[WAKE_TURN_ROUNDS], thread;
+
+	if (erx_thread_set_affinity(erx_fiasco_thread_handle(erx_fiasco_thread_self()->index), UINT64_C(1)) != ERX_OK)
+		return (TURNS_PINNED);
+	for (uint32_t round = 0; round < WAKE_TURN_ROUNDS; round++) {
+		const uint64_t deadline = erx_fiasco_clock_ns() + WAKE_TURN_SLEEP_MS * UINT64_C(1000000);
+		uint64_t ran;
+		int64_t step;
+
+		atomic_store_explicit(&turn_ran_at, 0, memory_order_relaxed);
+		atomic_store_explicit(&clear_word, 1, memory_order_relaxed);
+		step = thread_spawn(turn_sleeper, deadline, UINT64_C(1), &clear_word, &thread);
+		if (step != 0)
+			return (-step);
+		while ((ran = atomic_load_explicit(&turn_ran_at, memory_order_acquire)) == 0 &&
+		    erx_fiasco_clock_ns() < deadline + limit)
+			(void)erx_machine_end(0, ERX_END_RESET);
+		waits[round] = ran == 0 ? limit : ran > deadline ? ran - deadline : 0;
+		thread_join_word();
+	}
+	/* An insertion sort: WAKE_TURN_ROUNDS is small. */
+	for (uint32_t at = 1; at < WAKE_TURN_ROUNDS; at++)
+		for (uint32_t before = at; before > 0 && waits[before - 1] > waits[before]; before--) {
+			const uint64_t swap = waits[before];
+
+			waits[before] = waits[before - 1];
+			waits[before - 1] = swap;
+		}
+	return ((int64_t)(waits[WAKE_TURN_ROUNDS / 2] / 1000));
+}
+
+/*
  * MODE_SHARE (docs/design-bench.md, "A sustained cell"). Each recording spinner reads the
  * counter in a loop on the one CPU it shares with the others. A gap is the ticks between two
  * of its reads, the first counted from the plan's start, before any spinner started, so a
@@ -786,8 +893,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 	const uint64_t argument = args[0];
 	int64_t step;
 
-	/* Only MODE_SHARE takes parameters above its mode byte. */
-	if ((argument & MODE_BITS) != MODE_SHARE && argument > MODE_BITS)
+	/* Only MODE_SHARE and MODE_WAKE_ORDER take parameters above their mode byte. */
+	if ((argument & MODE_BITS) != MODE_SHARE && (argument & MODE_BITS) != MODE_WAKE_ORDER && argument > MODE_BITS)
 		return (90);
 	switch (argument & MODE_BITS) {
 	case MODE_SHARE:
@@ -817,6 +924,10 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (mode_spin());
 	case MODE_TURNS:
 		return (mode_turns());
+	case MODE_WAKE_ORDER:
+		return (mode_wake_order(argument));
+	case MODE_WAKE_TURN:
+		return (mode_wake_turn());
 	case MODE_CYCLES:
 		return (mode_cycles());
 	case MODE_RACE:

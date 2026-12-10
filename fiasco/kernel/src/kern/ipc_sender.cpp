@@ -1,3 +1,4 @@
+// Modified by erXos: a wake on an offline CPU goes behind its equals (docs/design-fiasco.md, "Bands").
 INTERFACE:
 
 #include "sender.h"
@@ -177,7 +178,7 @@ Ipc_sender<Derived>::send_msg(Receiver *receiver, bool is_xcpu)
       // because we are still running with interrupts turned off
       receiver->state_add_dirty(Thread_ready);
       rq.deblock_refill(receiver->sched());
-      rq.ready_enqueue(receiver->sched());
+      rq.ready_enqueue(receiver->sched(), Ready_place::Newly_ready);
       return Reschedule::No;
     }
   else

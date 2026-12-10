@@ -483,6 +483,55 @@ case_band(void)
 }
 
 /*
+ * The wake order case (docs/design-fiasco.md, "Bands"): threads that become ready at one
+ * level while a higher level runs take their turns in the order they became ready. The
+ * root's thread, at the base level, spins while the kernel's timeouts wake a task's B and
+ * then its C, at the app level, beside the task's A, which was spinning there before them.
+ * Once the root stops, A runs first, then B, then C; were each wake queued at the front of
+ * its level, C would run first and A last. The root sleeps until WAKE_ORDER_LEAD_US before B
+ * wakes, so the task's threads are asleep or spinning by then.
+ */
+#define WAKE_ORDER_LEAD_US	10000u
+#define WAKE_ORDER_SETUP_US	30000u
+
+static void
+case_wake_order(void)
+{
+	const uint64_t at_us = erx_fiasco_clock_ns() / 1000 + WAKE_ORDER_SETUP_US + WAKE_ORDER_LEAD_US;
+	const uint64_t spin_end = (at_us + WAKE_ORDER_SPIN_US) * 1000;
+	int64_t status = INT64_MIN;
+	uint64_t space;
+	int result = erx_fiasco_launch(program_entry, 0, WAKE_ORDER_ARGUMENT(at_us), &space);
+
+	if (result == ERX_OK) {
+		erx_fiasco_test_ipc_sleep_us(WAKE_ORDER_SETUP_US);
+		while (erx_fiasco_clock_ns() < spin_end)
+			;
+		result = erx_fiasco_task_join(space, &status);
+	}
+	say_status(result == ERX_OK ? status : INT64_MIN);
+	say_case("wake_order", result == ERX_OK && status == WAKE_ORDER_RAN);
+}
+
+/*
+ * The wake turn case (docs/design-fiasco.md, "Bands"): a thread that makes requests of the
+ * root's service without pause does not keep another thread of its level from the CPU. The
+ * woken one runs within half a quantum, ERX_FIASCO_ROOT_SLICE_US / 2, in the median of the
+ * task's rounds (about 0.2 ms on one HVF CPU). Were a caller whose quantum ran out in the
+ * kernel to keep its place at the front, the woken one would wait out the caller's next
+ * quantum too (about 1 ms, the ERX_TEST_SPENT_QUANTUM_KEEPS_FRONT seed).
+ */
+static void
+case_wake_turn(void)
+{
+	uint64_t space;
+	const int64_t waited = task_run(0, MODE_WAKE_TURN, &space);
+
+	say_status(waited);
+	say_case("wake_turn", waited >= 0 && waited <= ERX_FIASCO_ROOT_SLICE_US / 2);
+}
+
+/*
  * The quantum case (docs/design-fiasco.md, "Bands"): a launched task's threads take their
  * domain row's slice as their quantum, here the root's ERX_FIASCO_ROOT_SLICE_US. The task's own
  * row is not a domain row and holds no slice, so a thread that read the slice there would
@@ -573,6 +622,8 @@ erx_fiasco_root_main(void)
 	case_band();
 	case_share();
 	case_quantum();
+	case_wake_order();
+	case_wake_turn();
 	case_root_stops();
 	case_race();
 	say("erx: task: done\n");

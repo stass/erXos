@@ -146,10 +146,13 @@ that scheduler decide what a priority can be used for
 * **No quota.** A ready thread waits for every ready thread above it on
   its processor, however long they run.
 * **Round robin within a priority.** Threads of one priority take
-  turns, a time slice each.
+  turns, a time slice each, in the order they became ready, as POSIX
+  orders a priority's threads: a thread whose slice ends, or that
+  becomes ready while a higher priority runs, goes behind the others.
 * **A wake preempts its equals.** A thread that leaves a wait takes its
   processor at once from a running thread of its own priority or a
-  lower one. A thread that is ready but not running waits its turn.
+  lower one, and the thread it preempted keeps its place at the front.
+  A thread that is ready but not running waits its turn.
 * **No migration.** Fiasco has no load balancer. A thread stays on the
   processor where it was placed until `erx_thread_set_affinity` moves
   it.
