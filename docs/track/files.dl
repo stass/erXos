@@ -150,3 +150,33 @@ item(id: :file_record_grammar_leftovers, title: "files, a held link's create ans
   see(target: "docs/design-file-requests.md#the-records-binary-form").
   tag(name: :bug).
 }
+
+item(id: :file_record_c_reply_decoder, title: "files, the C decoder of an owner's reply to a file record", severity: :high) {
+  body(text: """
+    Package 4's binary form has the C decoders of a record's caller's and owner's forms
+    (`liberx/erx_file_record.c`) but not the third the design names, of an owner's reply: the
+    reply's own fields, its `when` fields, its `check` lines and the stopped walk, held to the
+    same rules as `erx_file_grammar:decode_reply/3`, with its differential cases and fuzz target.
+    Until it lands only Erlang (`erx_file_record:decode_reply/3`) reads replies.
+    """).
+  see(target: "docs/design-file-requests.md#the-records-binary-form").
+  tag(name: :planned_feature).
+}
+
+item(id: :file_record_c_bounds_one_source, title: "files, the C record decoder's span and copy bounds repeat its copy rule in Ruby", severity: :medium) {
+  body(text: """
+    `ERX_FILE_SPANS_MAX` and `ERX_FILE_COPY_MAX` come from `varying` and `copied?` in
+    `tools/lib/erx/abi_emit_record_c.rb`, which repeat what `interpreted()` and the head walk of
+    `liberx/erx_file_record.c` decide. They agree today, but a change to one side alone lets a
+    hostile record write past `span[]` inside the record struct, which AddressSanitizer does not
+    see. Fix: emit the copy rule as a table bit the C reads, and refuse a span past the bound.
+    The same review's Low findings: `form` is not checked to be caller or owner; three UTF-8
+    validators in liberx (`erx_utf8.c`, `erx_profile.c`, `release_fs.c`); the signed rule bit is
+    unread; a named value inside its kind's bound would win over the bound; the no-alias rule of
+    decode and write is unstated; `walk_t.named` is a side channel and `take` hides that it marks
+    bytes covered; the version also hashes the errno numbers, which the design does not list; a
+    message carrier must check that its binary is exactly the record's bytes.
+    """).
+  see(target: "liberx/erx_file_record.c").
+  tag(name: :bug).
+}
