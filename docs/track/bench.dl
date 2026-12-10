@@ -48,9 +48,19 @@ erXos's 23.8 and 23.2 MiB/s and about 650 a second. Linux's erl walk did not run
 printed no naming line, so the kernel line (about 1,000 bytes of the client's term, the
 firmware's own words and the boot name) reached /init cut short; the wire line, about
 700 bytes, arrived whole. Where the cut falls (the firmware's cmdline.txt or the
-kernel's limit) is unverified. The fix is the board form's term in the initramfs, a file
-/init reads, with the line keeping only the boot name, and a layout check on the line's
-length. Review leftovers: WireChild.stop keeps its own
+kernel's limit) is unverified. Every Linux Erlang boot, QEMU's and the board's, now
+carries the term as the file /guests of its initramfs (the build's archive followed by
+one holding the term, LinuxErlangGuest.run_initramfs), which /init reads; the line keeps
+the console's words, ip=dhcp on the board, the scheduler count and the boot name, all
+fixed or short, so no layout check of its length is needed. Linux's erl walk then
+measured all three cells (record 20261210T000223Z-2e16b6f4d403-60d092b3221a):
+tar-extract 32.2 to 33.0 ms over 20 samples, compile 12.53 to 12.54 s over 20,
+kv-fsync 4.2 to 8.8 ms over 100; its wire walk measured again (record
+20261210T001127Z-2e16b6f4d403-dirty-5d41b69cef86, client `exited 0`): stream-in 2.28
+to 2.29 s for 256 MiB, stream-out 2.28 to 2.29 s, httpd score 11453. erl-start is a
+benchmark of its own that Linux's board form does not run (SystemBench::ERLANG holds
+erl and wire).
+Review leftovers: WireChild.stop keeps its own
 TERM, wait and KILL sequence beside ProcessGroup.terminate, which one terminate with a
 grace and the status returned would serve; each typed set carries one
 benchmark's plan, where the design has one set serve all; SystemBench::RUN_MODULES restates

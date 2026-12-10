@@ -53,13 +53,14 @@ class LinuxBoardTest < Minitest::Test
     assert Erx::LinuxBoard.runs?('wire')
   end
 
-# An Erlang run's line also asks the kernel for the wired address by DHCP, and hands
-# /init the client's term and the nodes' scheduler count.
-def test_an_erlang_runs_line_asks_for_the_wired_address_and_carries_the_clients_term
-  assert_equal 'console=ttyS0,115200 quiet cpufreq.default_governor=performance panic=-1 maxcpus=4 ip=dhcp -- [x] 4',
-               Erx::LinuxBoard.command_line('wire', guests: '[x]')
-  assert_raises(Erx::Error) { Erx::LinuxBoard.command_line('wire', guests: '[a b]') }
-end
+  # An Erlang run's line also asks the kernel for the wired address by DHCP and hands
+  # /init the nodes' scheduler count; the client's term is a file of the initramfs.
+  def test_an_erlang_runs_line_asks_for_the_wired_address_and_carries_no_term
+    %w[erl wire].each do |name|
+      assert_equal 'console=ttyS0,115200 quiet cpufreq.default_governor=performance panic=-1 maxcpus=4 ip=dhcp -- 4',
+                   Erx::LinuxBoard.command_line(name)
+    end
+  end
 
   def test_firmware_that_would_replace_a_file_of_the_set_is_refused
     error = assert_raises(Erx::Error) { plan(firmware: FIRMWARE.merge('config.txt' => '/f/config.txt')) }

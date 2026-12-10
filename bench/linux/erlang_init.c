@@ -28,11 +28,12 @@
  *
  * The console carries only the client's lines and init's own: epmd's and the echo node's
  * output go to /dev/null. The client's one argument, the benchmark's guest modules and
- * their arguments as an Erlang term (XdomainBench.guests), is what the kernel hands init
- * from after "--" on its command line, followed by the number of ERTS schedulers each
- * node runs (+S). Where the build puts the export's ERTS, the
- * bench modules' directory and, for the seeded fault, the echo node's other cookie, come
- * from tools/lib/erx/linux_erlang_guest.rb.
+ * their arguments as an Erlang term (XdomainBench.guests), is the file ERX_INIT_GUESTS of
+ * the initramfs, which the build appends to each run's archive; the kernel's command line
+ * carries, after "--", only the number of ERTS schedulers each node runs (+S), since the
+ * board's firmware and kernel cut a long line short. Where the build puts the export's
+ * ERTS, the term, the bench modules' directory and, for the seeded fault, the echo node's
+ * other cookie, come from tools/lib/erx/linux_erlang_guest.rb.
  */
 
 #define _DEFAULT_SOURCE
@@ -50,8 +51,8 @@
 #include "launch.h"
 
 #if !defined(ERX_INIT_ROOTDIR) || !defined(ERX_INIT_BINDIR) || !defined(ERX_INIT_BEAMS) || \
-    !defined(ERX_INIT_BOOT)
-#error "the build passes the export's directories, its boot's name and the bench modules' directory"
+    !defined(ERX_INIT_BOOT) || !defined(ERX_INIT_GUESTS) || !defined(ERX_INIT_TERM_MAX)
+#error "the build passes the export's directories, its boot's name, the bench modules' directory and the term's file and limit"
 #endif
 
 #define CLIENT		"bench_client"
@@ -60,7 +61,7 @@
 #define EPMD_WAIT_S	10
 #define DISK_WAIT_S	10
 #define EXEC_FAILED	127
-#define EVAL_MAX	1024
+#define CLIENT_EVAL	"erx_bench_hist:main(%s)"
 #define SCHEDULERS_MAX	3
 /*
  * The nodes listen on the loopback alone, also on the board, whose wired interface has an
@@ -222,13 +223,13 @@ epmd_ready(pid_t epmd)
 static pid_t
 start(char *guests, const char *count, const sigset_t *before)
 {
-	static char eval[EVAL_MAX], schedulers[2 * SCHEDULERS_MAX + 2];
+	/* The -eval has room for the longest term read_guests takes. */
+	static char eval[sizeof(CLIENT_EVAL) + ERX_INIT_TERM_MAX], schedulers[2 * SCHEDULERS_MAX + 2];
 	char *const epmd[] = { ERX_INIT_BINDIR "/epmd", "-address", "127.0.0.1", NULL };
 #ifdef ERX_INIT_ECHO
 	char *const echo[] = NODE("bench_echo", ECHO_COOKIE, "erx_xdomain_bench:serve(erx_xdomain_echo)");
 #endif
 	char *const client[] = NODE(CLIENT, COOKIE, eval);
-	const int length = snprintf(eval, sizeof(eval), "erx_bench_hist:main(%s)", guests);
 	const size_t digits = strspn(count, "0123456789");
 	pid_t listener;
 
@@ -237,10 +238,7 @@ start(char *guests, const char *count, const sigset_t *before)
 		return (-1);
 	}
 	snprintf(schedulers, sizeof(schedulers), "%s:%s", count, count);
-	if (length < 0 || (size_t)length >= sizeof(eval)) {
-		printf("erx: init: the guests' term does not fit the client's %d-byte -eval\n", EVAL_MAX);
-		return (-1);
-	}
+	snprintf(eval, sizeof(eval), CLIENT_EVAL, guests);
 	if ((listener = spawn(epmd, true, before)) < 0) {
 		printf("erx: init: epmd could not be started\n");
 		return (-1);
@@ -256,6 +254,39 @@ start(char *guests, const char *count, const sigset_t *before)
 	}
 #endif
 	return (spawn(client, false, before));
+}
+
+/*
+ * Reads the client's term from ERX_INIT_GUESTS; answers it, or says why not and answers
+ * NULL when the file does not open, does not read, is empty or is longer than
+ * ERX_INIT_TERM_MAX bytes.
+ */
+static char *
+read_guests(void)
+{
+	static char term[ERX_INIT_TERM_MAX + 1];
+	const int fd = open(ERX_INIT_GUESTS, O_RDONLY | O_CLOEXEC);
+	size_t length = 0;
+	ssize_t got = 0;
+	bool whole;
+
+	if (fd < 0) {
+		printf("erx: init: %s did not open: %s\n", ERX_INIT_GUESTS, strerror(errno));
+		return (NULL);
+	}
+	while (length < sizeof(term) && (got = read(fd, term + length, sizeof(term) - length)) > 0)
+		length += (size_t)got;
+	/* An end of file before the buffer filled leaves room for the term's NUL. */
+	whole = got == 0 && length > 0;
+	if (got < 0)
+		printf("erx: init: %s did not read: %s\n", ERX_INIT_GUESTS, strerror(errno));
+	else if (!whole)
+		printf("erx: init: %s is empty or longer than %d bytes\n", ERX_INIT_GUESTS, ERX_INIT_TERM_MAX);
+	close(fd);
+	if (!whole)
+		return (NULL);
+	term[length] = '\0';
+	return (term);
 }
 
 /*
@@ -297,6 +328,7 @@ int
 main(int argc, char **argv)
 {
 	bool late = false;
+	char *guests;
 #ifdef ERX_INIT_BOARD
 	const char *name = boot_name(&argc, argv);
 
@@ -304,14 +336,14 @@ main(int argc, char **argv)
 		printf("erx: bench: boot %s\n", name);
 #endif
 
-	if (argc != 3)
-		printf("erx: init: expected the guests' term and the scheduler count, got %d arguments\n", argc - 1);
+	if (argc != 2)
+		printf("erx: init: expected the scheduler count, got %d arguments\n", argc - 1);
 	else if (mount("proc", "/proc", "proc", 0, NULL) != 0 || mount("sysfs", "/sys", "sysfs", 0, NULL) != 0)
 		printf("erx: init: /proc or /sys did not mount: %s\n", strerror(errno));
 	else if (!loopback_up())
 		printf("erx: init: the loopback interface did not come up: %s\n", strerror(errno));
-	else
-		late = run(argv[1], argv[2]);
+	else if ((guests = read_guests()) != NULL)
+		late = run(guests, argv[1]);
 	printf("erx: bench: done\n");
 #ifdef ERX_INIT_BOARD
 	/* The end line's deadline form marks the cells the run did not report timed out. */

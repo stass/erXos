@@ -35,8 +35,9 @@ module Erx
   #
   # erXos's typed Erlang runs (SystemBench::ERLANG) run in the board form of Linux's
   # Erlang guest instead (LinuxErlangGuest, docs/design-bench.md, "Workloads: real work and
-  # the wire"): its initramfs and /init built for the board, and a line that also asks the
-  # kernel for the wired interface's address by DHCP and hands /init the client's term.
+  # the wire"): its initramfs and /init built for the board, the client's term a file of
+  # the initramfs, and a line that also asks the kernel for the wired interface's address
+  # by DHCP.
   module LinuxBoard
     ENVIRONMENT = BenchRecord::Environment.new(kind: 'pi4', model: nil, cpus: BoardRecord::CPUS, system: 'linux',
                                                details: {}).name
@@ -77,10 +78,10 @@ module Erx
     def erlang?(name) = !LinuxErlangGuest.board_boot(name).nil?
 
     # The kernel command line of a run of benchmark name on the board's CPUs: the
-    # program's arguments, or for an Erlang run, given guests, the client's term, the
-    # address by DHCP and the nodes' scheduler count.
-    def command_line(name, guests: nil)
-      run = if guests then [DHCP, LinuxErlangGuest.arguments(guests, cpus: BoardRecord::CPUS)]
+    # program's arguments, or for an Erlang run the address by DHCP and the nodes'
+    # scheduler count, the client's term being a file of its initramfs.
+    def command_line(name)
+      run = if erlang?(name) then [DHCP, LinuxErlangGuest.arguments(cpus: BoardRecord::CPUS)]
             else ['--', *PeerBench.arguments(name, cpus: BoardRecord::CPUS)]
             end
       [COMMAND_LINE, "maxcpus=#{BoardRecord::CPUS}", *run].join(' ')
@@ -157,14 +158,17 @@ module Erx
     end
 
     # The Guest of the Erlang guest's board form for an Erlang run of benchmark name, built
-    # in directory, which the set's layout no longer needs once it is written.
+    # in directory, which the set's layout no longer needs once it is written: the build's
+    # initramfs with the client's term, whose facts the record keeps (run_subject).
     def erlang_guest(root:, runner:, name:, directory:)
       export = LinuxErlangGuest.find_export(root: root) or
         raise Error, "linux board: #{name} needs the oracle's install export: run `#{LinuxErlangGuest::INSTALL_COMMAND}`"
       boot = LinuxErlangGuest.board_boot(name)
       built = LinuxErlangGuest.build(root: root, runner: runner, export: export, directory: directory, boot: boot, board: true)
       guests = LinuxErlangGuest.guests(LinuxErlangGuest.board_asked(name), boot: boot, bindir: built.fetch(:bindir))
-      Guest.new(initramfs: built.fetch(:initrd), subject: built.fetch(:subject), command_line: command_line(name, guests: guests),
+      initramfs = LinuxErlangGuest.run_initramfs(built.fetch(:initrd), guests: guests, path: File.join(directory, "run-#{INITRAMFS}"))
+      Guest.new(initramfs: initramfs, subject: LinuxErlangGuest.run_subject(built.fetch(:subject), initramfs: initramfs, guests: guests),
+                command_line: command_line(name),
                 deadline_seconds: built.fetch(:deadline))
     end
   end

@@ -62,6 +62,11 @@ module Erx
     # The seeded fault of /init: the echo node runs with another cookie.
     SEED = '-DERX_INIT_SEED_ECHO_COOKIE'
     BEAMS = 'bench/ebin'
+    # The client's term, a file of each run's initramfs that /init reads: the kernel's line
+    # would carry it only as long as the firmware and the kernel keep the whole line.
+    GUESTS = 'guests'
+    # The longest client's term /init reads, in bytes; its -eval has room for it.
+    TERM_MAX = 4096
     INIT = 'bench/linux/erlang_init.c'
     OUTPUT = 'build/linux-erlang-guest'
     HOSTS = "127.0.0.1\tlocalhost\n"
@@ -254,16 +259,31 @@ module Erx
     # passed so the record states what ran.
     def schedulers(cpus) = "#{cpus}:#{cpus}"
 
-    # The kernel's command line: init's two arguments, the client's term and the nodes'
-    # scheduler count.
-    def command_line(guests, cpus:) = "#{LinuxGuest::COMMAND_LINE} #{arguments(guests, cpus: cpus)}"
+    # The kernel's command line: the console's and panic's words, and init's one argument.
+    def command_line(cpus:) = "#{LinuxGuest::COMMAND_LINE} #{arguments(cpus: cpus)}"
 
-    # What the kernel hands init from its command line: "--", the client's term and the
-    # nodes' scheduler count, each one word.
-    def arguments(guests, cpus:)
-      raise Error, "linux's Erlang guest: the client's term holds a space or a double quote" if guests.match?(/[\s"]/)
+    # What the kernel hands init from its command line: "--" and the nodes' scheduler count.
+    def arguments(cpus:) = "-- #{cpus}"
 
-      "-- #{guests} #{cpus}"
+    # Writes the initramfs of one run to path and answers path: the build's archive, initrd,
+    # followed by an archive of the client's term, guests, at GUESTS, which the kernel
+    # unpacks after the first into the same root.
+    def run_initramfs(initrd, guests:, path:)
+      raise Error, "linux's Erlang guest: the client's term is longer than #{TERM_MAX} bytes" if guests.bytesize > TERM_MAX
+
+      term = NewcArchive.write([NewcArchive::Entry.file(GUESTS, guests.b, mode: 0o644)])
+      File.open(path, 'wb') do |file|
+        IO.copy_stream(initrd, file)
+        file.write(term)
+      end
+      path
+    end
+
+    # The subject of a run whose initramfs is the build's with guests (run_initramfs): the
+    # build's subject, with the archive the run booted and the term it carried.
+    def run_subject(subject, initramfs:, guests:)
+      subject.merge('initramfs_sha256' => Digest::SHA256.file(initramfs).hexdigest,
+                    'initramfs_bytes' => File.size(initramfs), 'guests' => guests)
     end
 
     # The boot of the board form that runs benchmark name, or nil: erXos's typed Erlang
@@ -313,7 +333,7 @@ module Erx
     def init_flags(workload, bindir:, modules:, board: false)
       loaded = modules.map { |path| %("/#{MODULE_DIRECTORY}/#{File.basename(path)}") }
       ["-DERX_INIT_DEADLINE_S=#{workload.deadline}u", %(-DERX_INIT_ROOTDIR="/#{PREFIX}/#{ROOTDIR}"),
-       %(-DERX_INIT_BINDIR="#{bindir}"), %(-DERX_INIT_BEAMS="/#{BEAMS}"), %(-DERX_INIT_BOOT="#{BOOT_NAME}"),
+       %(-DERX_INIT_BINDIR="#{bindir}"), %(-DERX_INIT_BEAMS="/#{BEAMS}"), %(-DERX_INIT_GUESTS="/#{GUESTS}"), "-DERX_INIT_TERM_MAX=#{TERM_MAX}", %(-DERX_INIT_BOOT="#{BOOT_NAME}"),
        *(workload.echo? ? ['-DERX_INIT_ECHO'] : []), *(board ? ['-DERX_INIT_BOARD'] : []),
        *(workload.data ? [%(-DERX_INIT_DISK="#{board ? BOARD_DISK : DISK}")] : []),
        *(loaded.empty? ? [] : ["-DERX_INIT_MODULES=#{loaded.join(',')}"])]
@@ -496,23 +516,29 @@ module Erx
       modules.to_h { |name| [name, File.binread(File.join(directory, "#{name}.beam"))] }
     end
 
-    # One boot of the guest at cpus CPUs for asked, its serial log in directory. A boot
-    # with a data disk gets a fresh one, written beside the build and removed after it.
+    # One boot of the guest at cpus CPUs for asked, its serial log in directory; answers
+    # QEMU's report with the run's subject (run_subject). Its initramfs, the build's with
+    # the client's term, guests, and a boot with a data disk's fresh disk are written
+    # beside the build and removed after it.
     def boot(root:, runner:, built:, guests:, cpus:, accel:, directory:)
-      volume = built[:data]
-      disk = volume && write_data_disk(volume, File.join(File.dirname(built.fetch(:initrd)), "data-#{File.basename(directory)}.img"))
+      run_path = File.join(File.dirname(built.fetch(:initrd)), File.basename(directory))
+      initrd = "#{run_path}.cpio"
+      disk = built[:data] && "#{run_path}-data.img"
+      run_initramfs(built.fetch(:initrd), guests: guests, path: initrd)
+      write_data_disk(built[:data], disk) if disk
+      subject = run_subject(built.fetch(:subject), initramfs: initrd, guests: guests)
       checkpoints = [{ name: 'oracle-identity', pattern: IDENTITY, seconds: 60 },
                      { name: 'bench-done', pattern: /\Aerx: bench: done/n,
                        seconds: built.fetch(:deadline) + NativeBench::DEADLINE_MARGIN_SECONDS }]
       Qemu.new(root: root, runner: runner).run(
         platform: Platform.development(root), accel: accel, cpus: cpus, memory_mib: NativeBench::MEMORY_MIB,
-        image: built.fetch(:kernel), initrd: built.fetch(:initrd), hostlink: QemuPlan::NO_HOSTLINK,
+        image: built.fetch(:kernel), initrd: initrd, hostlink: QemuPlan::NO_HOSTLINK,
         disks: disk ? [QemuPlan::Disk.new(path: disk)] : [],
-        command_line: command_line(guests, cpus: cpus), checkpoints: checkpoints, machine_end: true,
+        command_line: command_line(cpus: cpus), checkpoints: checkpoints, machine_end: true,
         directory: directory
-      )
+      ).merge('subject' => subject)
     ensure
-      FileUtils.rm_f(disk) if disk
+      FileUtils.rm_f([initrd, disk].compact)
     end
     private_class_method :ancestors, :subject, :compile_beams, :boot_script, :text
 
@@ -562,7 +588,7 @@ module Erx
           clock: answer.fetch(:clock) || {}, cells: answer.fetch(:cells), refused: answer.fetch(:refused),
           environment: { 'memory_mib' => NativeBench::MEMORY_MIB, 'machine' => 'virt', 'qemu' => report['qemu_version'],
                          'erts_schedulers' => LinuxErlangGuest.schedulers(cpus) }.compact,
-          subject: built.fetch(:subject), logs: [{ serial: BenchRecord.boot_log(serial) }], reused_from: report['reused_from'],
+          subject: report.fetch('subject'), logs: [{ serial: BenchRecord.boot_log(serial) }], reused_from: report['reused_from'],
           # Stock OTP's schedulers as erl starts them; the guest binds none to a CPU.
           pinned: false
         )

@@ -2453,9 +2453,12 @@ on the other node, one request outstanding at a time, the same 64-byte
 `{echo, B}` as on erXos. Its standard output is process 1's console. Its
 one argument, the benchmark's guest modules and their arguments as an
 Erlang term (`XdomainBench.guests`, the echo `{erx_xdomain_echo,
-'bench_echo@127.0.0.1'}`), is what the kernel hands `/init` from after
-`--` on its command line, a single word without spaces or double quotes,
-so the initramfs does not depend on the cells a boot asks.
+'bench_echo@127.0.0.1'}`), is the file `/guests`, which each boot's
+initramfs carries as a second archive after the build's, so the build
+does not depend on the cells a boot asks. The kernel hands `/init` only
+the nodes' scheduler count from after `--` on its command line: a line
+long enough to hold the term arrived cut short on the board, and a
+file has no such limit and no word splitting.
 
 **The same modules.** `bench/erx_xdomain_bench.erl`, `bench/erx_bench_hist.erl`
 and the Erlang line writer are the ones erXos's image runs, compiled for
@@ -3091,8 +3094,9 @@ entry appends its boot name as the last two words,
 ([The boot name](#the-bench-images-boot-set)). An Erlang run's set,
 `erl`'s or `wire`'s, holds the board form of
 [Linux's Erlang guest](#linuxs-erlang-guest) instead, whose line has
-`ip=dhcp` before `--` and the client's term and scheduler count after
-it ([Workloads: real work and the wire](#workloads-real-work-and-the-wire)).
+`ip=dhcp` before `--` and the scheduler count after it, the client's
+term being a file of its initramfs
+([Workloads: real work and the wire](#workloads-real-work-and-the-wire)).
 
 The board's `/init` takes those two words off the program's arguments and
 prints the naming line before the run and its end line after it, in

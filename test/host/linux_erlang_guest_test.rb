@@ -176,15 +176,36 @@ class LinuxErlangGuestTest < Minitest::Test
                                                                     history: '/nonexistent'))
   end
 
-  # The client's argument reaches it through the kernel's command line, which splits on
-  # spaces and treats double quotes as its own.
-  def test_the_clients_argument_is_one_command_line_word
+  # The xdomain boot's client measures both nodes, the echo node named on the loopback.
+  def test_the_xdomain_boots_argument_names_the_echo_node
     benchmark = Erx::BenchSuite.benchmark('xdomain')
     asked = Erx::LinuxErlangGuest.asked(benchmark, boot: 'xdomain')
     guests = Erx::LinuxErlangGuest.guests(asked, boot: 'xdomain', bindir: '/otp/bin')
     assert_match(/\A\[\{erx_xdomain_bench,.*echo=>\{erx_xdomain_echo,'bench_echo@127\.0\.0\.1'\}/, guests)
-    refute_match(/[\s"]/, guests)
     assert_equal 'monotonic', asked.clock
+  end
+
+  # The client's term travels in the initramfs, as a file /init reads, so the kernel's line,
+  # which the board's firmware or kernel cut short, carries only the nodes' scheduler count.
+  def test_the_term_is_a_file_of_the_runs_initramfs_and_not_on_the_line
+    assert_equal "#{Erx::LinuxGuest::COMMAND_LINE} -- 4", Erx::LinuxErlangGuest.command_line(cpus: 4)
+    assert_includes Erx::LinuxErlangGuest.init_flags(Erx::LinuxErlangGuest::WORKLOADS.fetch('erl'), bindir: '/b', modules: []),
+                    %(-DERX_INIT_GUESTS="/#{Erx::LinuxErlangGuest::GUESTS}")
+    Dir.mktmpdir('erx-linux-term-') do |directory|
+      built = File.join(directory, 'initramfs.cpio')
+      File.binwrite(built, Erx::NewcArchive.write([Erx::NewcArchive::Entry.file('init', 'i'.b, mode: 0o755)]))
+      term = %([{erx_bench_start,#{'x' * 2000},"a b"}])
+      run = Erx::LinuxErlangGuest.run_initramfs(built, guests: term, path: File.join(directory, 'run.cpio'))
+      # The build's archive, then one of the term alone, which the kernel unpacks after it.
+      appended = Erx::NewcArchive.write([Erx::NewcArchive::Entry.file(Erx::LinuxErlangGuest::GUESTS, term.b, mode: 0o644)])
+      assert_equal File.binread(built) + appended, File.binread(run)
+      # The record states the archive the run booted and the term it carried.
+      subject = Erx::LinuxErlangGuest.run_subject({ 'initramfs_sha256' => 'build' }, initramfs: run, guests: term)
+      assert_equal [Digest::SHA256.file(run).hexdigest, File.size(run), term], subject.values_at('initramfs_sha256', 'initramfs_bytes', 'guests')
+      # A term longer than /init reads is refused when the archive is made, not after a boot.
+      long = 'x' * (Erx::LinuxErlangGuest::TERM_MAX + 1)
+      assert_raises(Erx::Error) { Erx::LinuxErlangGuest.run_initramfs(built, guests: long, path: run) }
+    end
   end
 
   # The erl boot's client names erlexec as the stock node's erl and the inputs under bench/erl.
@@ -193,7 +214,6 @@ class LinuxErlangGuestTest < Minitest::Test
     guests = Erx::LinuxErlangGuest.guests(asked, boot: 'erl', bindir: '/otp/bin')
     assert_includes guests, "erl=>atom_to_binary('/otp/bin/erlexec')"
     assert_includes guests, "rel=>atom_to_binary('/bench/erl/erx_bench_start.rel')"
-    refute_match(/[\s"]/, guests)
   end
 
   # Only the xdomain boot carries the echo node's module, so only its /init starts the node.
@@ -269,17 +289,15 @@ class LinuxErlangGuestBoardTest < Minitest::Test
     assert_includes guests, "interface=>atom_to_list('eth0')"
     assert_includes guests, "block=>atom_to_binary('/bench/erl/wire.block')"
     assert_includes guests, "body=>atom_to_binary('/bench/erl/wire.body')"
-    refute_match(/[\s"]/, guests)
     assert_includes Guest::WORKLOADS.fetch('wire').applications, 'inets'
     assert_equal Erx::WireBench.inputs.keys, Guest::WORKLOADS.fetch('wire').inputs.inputs(nil).keys
   end
 
-  # The client's -eval holds erx_bench_hist:main/1 around the term, within /init's EVAL_MAX.
-  def test_each_board_boots_term_fits_the_clients_eval
-    eval_max = File.read(File.expand_path('../../bench/linux/erlang_init.c', __dir__))[/#define EVAL_MAX\s+(\d+)/, 1].to_i
+  # Each board boot's term is within the longest /init reads.
+  def test_each_board_boots_term_fits_what_init_reads
     %w[erl wire].each do |name|
       term = Guest.guests(Guest.board_asked(name), boot: Guest.board_boot(name), bindir: '/install/lib/erlang/erts-17.1.2/bin')
-      assert_operator "erx_bench_hist:main(#{term})".bytesize, :<, eval_max, name
+      assert_operator term.bytesize, :<=, Guest::TERM_MAX, name
     end
   end
 end
