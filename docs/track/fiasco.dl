@@ -2656,3 +2656,43 @@ item(id: :fiasco_backend_native_lock_in_no_landing_gate_suite, title: "Fiasco ba
   see(target: "docs/design-fiasco.md#verification").
   tag(name: :bug).
 }
+
+item(id: :fiasco_ready_level_is_a_stack, title: "Fiasco scheduling: a level's ready queue is a stack, so a spawn's reply waits for the child", severity: :high) {
+  body(text: """
+    Fiasco scheduling ([Bands](design-fiasco.md#bands)): every thread queued on a level goes to
+    its front, a thread woken while a higher level runs and a thread a wake of its equal preempts
+    alike (`Sched_context::Ready_queue::ready_enqueue`, `sched_context.cpp:16-25`, calls
+    `Ready_queue_fp::enqueue` with `true`, `ready_queue_fp.cpp:112-126`, which pushes to the
+    front; `deblock`, `sched_context.cpp:120-148`; `Context::update_ready_list`,
+    `context.cpp:992-998`), and only a quantum's end sends one to the back
+    (`Ready_queue_fp::requeue`). So within a level the thread queued last runs first. A
+    program's wake path is three hops at the app band (the task's dispatcher, the executor's
+    semaphore, the requester's umtx), each preempting the last, so a program that makes
+    requests of its session without pause keeps queuing its threads ahead of another program
+    whose session answered it, which waits until the busy program's quanta run out. The Bands
+    section states round robin within a level and a quantum's end behind the others, but not
+    this order for wakes and preemptions.
+
+    A spawn's reply is the visible case: on one CPU the spawner resumes only after its child has
+    nearly finished (the bench's `spawn` requests average 130 ms, at most 1.35 s;
+    erxos-history `bench-investigations/2026-12-10-untar-legs/`), which can serialize
+    `posix.pipeline`'s stages. Measured on one HVF CPU (Apple M3 Max, QEMU 11.1.3, master
+    b196e9b3e, throwaway stamps in `erx_prog_handler.erl`; erxos-history
+    `bench-investigations/2026-12-10-spawn-reply/`): the child's handler answers 0.26 ms after
+    its start and the spawner's handler writes the reply 13 us later, yet a child making 1,000
+    stats of `/bin` with a byte to a pipe after each ran to its end before the spawner read
+    the pipe; with `sched_yield` after each byte the spawner read it before the child's first
+    tenth. `spawnio`'s checks 12-14 (`test/guest/programs/spawnio.c`, `spawn_busy`) fail with
+    13 on it and are the fix's regression test; they join the programs suite with the fix.
+
+    Fixes on the table, each a change to the Bands section and a Fiasco patch it lists: queue a
+    thread woken while it cannot preempt at the back of its level, so threads ready at one
+    level take turns in the order they became ready; or queue a preempted thread at the back
+    as well; or bind a program's doorbell to its executor, which removes one hop but not the
+    order. Which one, and what it does to the urgent scheduler's and the root service's wakes,
+    is the design's question.
+    """).
+  see(target: "docs/design-fiasco.md#bands").
+  see(target: "docs/design-programs.md#overview").
+  tag(name: :bug).
+}
