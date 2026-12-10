@@ -26,7 +26,8 @@ class ErxFileServeTest < Minitest::Test
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
-           ending table triggers release nodewords names lanecancel].freeze
+           ending table triggers release nodewords names lanecancel takes
+           lanedown].freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -136,7 +137,14 @@ MUTANTS = {
   'a change report emptying node rows with no close' =>
     ['return (ev == ROW_EMPTY && !open ? TO(ROW_QUEUED, ROW_QUEUE) : stay);', 'return (ev == ROW_EMPTY && kind == ROW_GRANT ? TO(ROW_QUEUED, ROW_QUEUE) : stay);', 'nodewords'],
   'an ended owner\'s node rows left live' =>
-    ["\t\tif (c->node[n].owner == owner)\n", "\t\tif (c->node[n].owner == owner && false)\n", 'nodewords']
+    ["\t\tif (c->node[n].owner == owner)\n", "\t\tif (c->node[n].owner == owner && false)\n", 'nodewords'],
+  'an open\'s word handed at the take with no generation check' =>
+    ['return (o->row.generation == number >> 32 && erx_file_row_holds(', 'return (erx_file_row_holds(', 'takes'],
+  'a longer message\'s bytes left past a shorter record' =>
+    ["\tif (m->extent > t->len)\n", "\tif (false && m->extent > t->len)\n", 'takes'],
+  'a lane\'s index freed at its taken end with a record still in flight' =>
+    ["\tif (--k->detached == 0)\n", "\tif (--k->detached == 0 || k->next == QUEUE_NONE)\n", 'lanedown',
+     'liberx/erx_file_core.c']
 }.freeze
 
   MODES.each do |mode|

@@ -493,17 +493,26 @@ erx_file_flight_named(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, ui
 }
 
 /*
- * Frees entry e.  The last detached record of an ended image, once its end
- * is taken, frees its
- * index; a lane's is the serving core's to settle (lane_settle).
+ * One detached record of the ended caller at index, or its end once taken,
+ * is gone: the one place a caller's index is freed, once neither is left.
  */
+void
+erx_file_caller_let(erx_file_core_t *c, uint32_t index)
+{
+	caller_t *k = erx_file_caller_at(c, index);
+
+	if (--k->detached == 0)
+		k->state = CALLER_FREE;
+}
+
+/* Frees entry e, and lets its caller go by one when it is detached. */
 void
 erx_file_flight_finish(erx_file_core_t *c, uint32_t e)
 {
 	flight_t *f = &c->flight[e];
 
-	if (f->kind == FLIGHT_IMAGE && !f->attached && --c->image[f->image].caller.detached == 0)
-		c->image[f->image].caller.state = CALLER_FREE;
+	if (!f->attached)
+		erx_file_caller_let(c, f->kind == FLIGHT_IMAGE ? f->image : c->images + f->lane);
 	f->live = false;
 	f->attached = false;
 	f->next = c->free_flight;

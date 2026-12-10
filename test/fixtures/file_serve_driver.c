@@ -1591,6 +1591,117 @@ lanecancel(void)
 	printf("ok lanecancel\n");
 }
 
+/* Whether bytes[from, to) of a message are all b. */
+static bool
+bytes_are(const erx_file_message_t *m, size_t from, size_t to, uint8_t b)
+{
+	for (size_t i = from; i < to; i++)
+		if (m->bytes[i] != b)
+			return (false);
+	return (true);
+}
+
+/*
+ * What erx_file_next reads at the take: an open's word only at its number's
+ * generation; a grant's word as its record found it, since the grant's end
+ * record is queued behind every record on it, so its row cannot be given to
+ * another grant before the record is taken; and a message's bytes past a
+ * shorter record's zeroed.
+ */
+static void
+takes(void)
+{
+	static dom_t a;
+	static erx_file_message_t m;
+	uint32_t o = owner_new();
+	uint64_t gw = give(), g, open, ow;
+	erx_file_tag_t tag;
+	served_t done;
+	int32_t s;
+	msg_t w;
+
+	dom_up(&a, 1);
+	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, gw);
+	open = open_now(&a, GRANT(g, "f"), ERX_FILE_ACCESS_WRITE, &s);
+	CHECK(open != 0, "no open: %d", s);
+	ow = core->open[(uint32_t)open].row.word;
+	/* A row given out again between the queuing and the take hands no word. */
+	w = write_msg(open, 0xab, 1000);
+	lane_put(&a, &w, 0);
+	CHECK(erx_file_lane_step(core, a.label, 0).ok, "the write not queued");
+	core->open[(uint32_t)open].row.generation++;
+	CHECK(erx_file_next(core, &m) && m.carry.op == ERX_FILE_OP_WRITE && m.carry.nwords == 2 &&
+	    m.carry.word[1] == 0, "a word handed for an open its number no longer names");
+	core->open[(uint32_t)open].row.generation--;
+	CHECK(m.extent == 1000 && bytes_are(&m, 0, 1000, 0xab), "the write's bytes not copied");
+	CHECK(answer_status(&m.carry, EIO, &done), "the write's answer was dropped");
+	(void)erx_file_lane_reply(a.client, 0, &a.rec[0], a.sbytes, a.scopy, &(erx_file_reply_t){ 0 });
+	/* A shorter record into the same message leaves nothing of the longer one. */
+	w = getattr_msg(GRANT(g, "f"));
+	lane_put(&a, &w, 1);
+	CHECK(erx_file_lane_step(core, a.label, 1).ok && erx_file_next(core, &m) &&
+	    m.carry.op == ERX_FILE_OP_GETATTR, "the getattr not taken");
+	CHECK(m.extent == 3 && bytes_are(&m, 0, sizeof(m.bytes), 0), "a longer message's bytes stayed");
+	CHECK(answer_status(&m.carry, EIO, &done), "the getattr's answer was dropped");
+	(void)erx_file_lane_reply(a.client, 1, &a.rec[1], a.sbytes, a.scopy, &(erx_file_reply_t){ 0 });
+	/* A record queued before its grant is taken back is taken first, with the grant's word and the open's. */
+	w = write_msg(open, 0x11, 8);
+	lane_put(&a, &w, 2);
+	CHECK(erx_file_lane_step(core, a.label, 2).ok, "the write not queued");
+	CHECK(revoke(core, o, g, &port) == 0, "the revoke refused");
+	CHECK(erx_file_next(core, &m) && m.carry.end == ERX_FILE_END_NONE && m.carry.word[0] == gw &&
+	    m.carry.word[1] == ow, "the record not taken first with its rows' words");
+	tag = m.carry.tag;
+	CHECK(answer_status(&m.carry, EIO, &done), "the write's answer was dropped");
+	(void)tag;
+	drain();
+	CHECK(ledger[gw] == 2 && ledger[ow] == 2, "the grant's and the open's words not back");
+	holds_nothing();
+	all_back();
+	printf("ok takes\n");
+}
+
+/*
+ * A record still queued at its lane's end (connection_down): taken with its
+ * bytes from the lane's slot, its cancel behind it, and the lane's end behind
+ * both; the lane's index is free only once its end is taken and the record
+ * answered, whichever comes last.
+ */
+static void
+lanedown(void)
+{
+	static dom_t a;
+	static erx_file_message_t m;
+	uint32_t o = owner_new();
+	erx_file_message_t rec;
+	served_t done;
+	uint64_t g, open;
+	int32_t s;
+	msg_t w;
+
+	dom_up(&a, 1);
+	g = grant_new(o, 1, ERX_FILE_RW, ROOT_TOP, give());
+	open = open_now(&a, GRANT(g, "f"), ERX_FILE_ACCESS_WRITE, &s);
+	CHECK(open != 0, "no open: %d", s);
+	w = write_msg(open, 0x5a, 512);
+	lane_put(&a, &w, 0);
+	CHECK(erx_file_lane_step(core, a.label, 0).ok, "the write not queued");
+	CHECK(lane_down(core, a.label, &port), "connection_down refused");
+	CHECK(erx_file_next(core, &rec) && rec.carry.op == ERX_FILE_OP_WRITE && rec.extent == 512 &&
+	    bytes_are(&rec, 0, 512, 0x5a), "the queued write not taken first with its slot's bytes");
+	CHECK(erx_file_next(core, &m) && m.carry.op == ERX_FILE_OP_CANCEL && m.carry.tag.entry == rec.carry.tag.entry &&
+	    m.carry.tag.generation == rec.carry.tag.generation, "no cancel behind the queued record");
+	caller_ends = 0;
+	drain();
+	CHECK(caller_ends == 1, "the lane's end not handed to the runtime once");
+	CHECK(core->lane[0].caller.state == CALLER_ENDED, "the lane's index free while its record is in flight");
+	CHECK(answer_status(&rec.carry, EIO, &done) && done.ring == 0, "the detached record's answer");
+	CHECK(core->lane[0].caller.state == CALLER_FREE, "the lane's index not free once its record is answered");
+	holds_nothing();
+	all_back();
+	printf("ok lanedown\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1602,7 +1713,8 @@ main(int argc, char **argv)
 	    { "generations", generations }, { "lanes", lanes }, { "labels", labels }, { "qids", qids },
 	    { "rows", rows }, { "orphans", orphans }, { "rings", rings }, { "ending", ending }, { "table", table },
 	    { "triggers", triggers }, { "release", release }, { "nodewords", nodewords },
-	    { "names", names }, { "lanecancel", lanecancel } };
+	    { "names", names }, { "lanecancel", lanecancel },
+	    { "takes", takes }, { "lanedown", lanedown } };
 
 	CHECK(argc == 2, "usage: %s MODE", argv[0]);
 	for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {

@@ -101,6 +101,19 @@ on_open(uint16_t op, uint64_t open)
 	return (m);
 }
 
+/* A write on open of len bytes, each fill, its data the whole tail. */
+static inline msg_t
+write_msg(uint64_t open, uint8_t fill, uint32_t len)
+{
+	msg_t m = head_of(ERX_FILE_OP_WRITE);
+
+	memcpy(m.head + OFF(write, open), &open, 8);
+	memcpy(m.head + OFF(write, data), &len, 4);
+	memset(m.tail, fill, len);
+	m.len = len;
+	return (m);
+}
+
 static inline msg_t
 getattr_msg(place_t p)
 {

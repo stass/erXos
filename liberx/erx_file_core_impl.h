@@ -378,6 +378,7 @@ caller_t	*erx_file_caller_at(erx_file_core_t *, uint32_t index);
 uint64_t	 erx_file_caller_label(erx_file_core_t *, uint32_t index);
 uint32_t	 erx_file_caller_live(erx_file_core_t *, uint64_t label);
 bool		 erx_file_caller_give(erx_file_core_t *, uint32_t index, uint64_t *label);
+void		 erx_file_caller_let(erx_file_core_t *, uint32_t index);
 
 /*
  * A request slot's or lane position's place, which names its room and its

@@ -220,14 +220,6 @@ label_of_lane(erx_file_core_t *c, const lane_t *l)
 	return (erx_file_caller_label(c, c->images + (uint32_t)(l - c->lane)));
 }
 
-/* An ended lane's index is free once its end is taken and no record from it is in flight. */
-static void
-lane_settle(lane_t *l)
-{
-	if (l->caller.state == CALLER_ENDED && l->caller.detached == 0)
-		l->caller.state = CALLER_FREE;
-}
-
 /* A reply of a status alone. */
 static erx_file_reply_t
 status_reply(int32_t status)
@@ -1099,8 +1091,6 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 
 		if (!f->live || f->kind != FLIGHT_LANE || f->owner != owner)
 			continue;
-		c->lane[f->lane].caller.detached--;
-		lane_settle(&c->lane[f->lane]);
 		erx_file_flight_finish(c, e);
 	}
 	/* Every row of it ends: each word it holds is queued free, behind the end records of other owners. */
@@ -1250,6 +1240,11 @@ record_handed(erx_file_core_t *c, uint32_t e, erx_file_message_t *m)
 	message_write(c, f, m);
 	if (f->kind != FLIGHT_LANE)
 		return;
+	/*
+	 * The grant's row needs no generation check: no record is admitted once
+	 * the grant ends, and its end record is queued behind every record
+	 * admitted before, so the row holds this grant's word at every take.
+	 */
 	out->word[out->nwords++] = c->grant[f->grant].row.word;
 	nplaces = erx_file_record_places(&m->record, places);
 	for (uint32_t k = 0; k < nplaces; k++)
@@ -1313,16 +1308,13 @@ row_handed(erx_file_core_t *c, uint32_t id, erx_file_message_t *m)
 static void
 caller_handed(erx_file_core_t *c, uint32_t index, erx_file_message_t *m)
 {
-	caller_t *k = erx_file_caller_at(c, index);
-
 	m->carry = (erx_file_carry_t){ .owner = ERX_FILE_OWNER_NONE, .end = ERX_FILE_END_CALLER,
 	    .caller = erx_file_caller_label(c, index) };
 	if (index < c->images)
 		c->image[index].area = (erx_file_area_t){ 0 };
 	else
 		c->lane[index - c->images].end = NULL;
-	if (--k->detached == 0)
-		k->state = CALLER_FREE;
+	erx_file_caller_let(c, index);
 }
 
 bool
@@ -1352,7 +1344,7 @@ erx_file_next(erx_file_core_t *c, erx_file_message_t *m)
 			if (cancel_handed(c, it.index, m))
 				return (true);
 			break;
-		default:
+		case QUEUE_CALLER:
 			caller_handed(c, it.index, m);
 			return (true);
 		}
@@ -1489,11 +1481,8 @@ serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op,
 		(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);
 		l->entry[f->lane_tag.entry] = FLIGHT_NONE;
 		done.ring = label_of_lane(c, l);
-	} else {
-		l->caller.detached--;
 	}
 	erx_file_flight_finish(c, tag.entry);
-	lane_settle(l);
 	return (done);
 drop:
 	c->dropped++;
