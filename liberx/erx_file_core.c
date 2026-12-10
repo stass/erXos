@@ -560,6 +560,24 @@ erx_file_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t 
 	return (erx_file_leave(c, reply(c, owner, tag, op, head, head_len, slot, slot_len, out, copy)));
 }
 
+erx_file_effects_t
+erx_file_reply_bytes(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *bytes,
+    size_t len, erx_file_reply_t *out, uint8_t *copy)
+{
+	const flight_t *const f = erx_file_flight_named(c, owner, tag, op, FLIGHT_IMAGE);
+	size_t head = len;
+	int32_t status;
+
+	/* The head's size is the record's reply's for its status; erx_file_reply refuses a short one. */
+	if (f != NULL && len >= sizeof(status)) {
+		memcpy(&status, bytes, sizeof(status));
+		head = erx_file_reply_head_size(&f->record, status);
+		if (head > len)
+			head = len;
+	}
+	return (erx_file_reply(c, owner, tag, op, bytes, head, (const uint8_t *)bytes + head, len - head, out, copy));
+}
+
 uint64_t
 erx_file_dropped(const erx_file_core_t *c)
 {

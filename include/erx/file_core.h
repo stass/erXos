@@ -395,6 +395,15 @@ ERX_FILE_EFFECTS	erx_file_reply(erx_file_core_t *, uint32_t owner, erx_file_tag_
     const void *head, size_t head_len, const void *slot, size_t slot_len, erx_file_reply_t *out, uint8_t *copy);
 
 /*
+ * erx_file_reply for a reply in one piece, len bytes of bytes: its head and
+ * then its tail, as the session's Erlang encodes it.  The record in flight
+ * tag names says where the head ends, from the reply's status word, so a
+ * reply cut short anywhere is refused as erx_file_reply refuses it.
+ */
+ERX_FILE_EFFECTS	erx_file_reply_bytes(erx_file_core_t *, uint32_t owner, erx_file_tag_t tag, uint16_t op,
+    const void *bytes, size_t len, erx_file_reply_t *out, uint8_t *copy);
+
+/*
  * Gives a client domain's record lane, whose server end is end and whose
  * peer is domain, a caller's entry, and writes its label.  False when no
  * index is free, or domain already has a live lane: two domains have one

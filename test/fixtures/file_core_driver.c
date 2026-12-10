@@ -13,6 +13,8 @@
  *		messages against a core snapshot.
  *   held	"A record held between the receive and the step".
  *   replies	"A reply is held to its request", with two stand-in owners.
+ *   whole	A reply in one piece, its head and tail together as the
+ *		session's Erlang encodes it, split by the record in flight.
  *   publish	"A reply is published once": a requester and two completing
  *		threads, the first delayed, under ThreadSanitizer.
  *
@@ -599,6 +601,49 @@ test_replies(void)
 	printf("ok replies\n");
 }
 
+/* A read's reply in one piece, len bytes of it: its head, then count bytes of value fill. */
+static bool
+answer_whole(world_t *wd, erx_file_tag_t tag, int32_t status, uint32_t count, uint8_t fill, size_t len,
+    uint64_t *ring)
+{
+	static uint8_t bytes[sizeof(erx_file_read_reply_t) + ERX_PROG_DATA_SLOT_BYTES];
+	const erx_file_read_reply_t h = { .status = status, .data = count };
+
+	memcpy(bytes, &h, sizeof(h));
+	memset(bytes + sizeof(h), fill, count);
+	erx_file_effects_t fx = erx_file_reply_bytes(wd->core, ERX_FILE_OWNER_SESSION, tag, ERX_FILE_OP_READ, bytes, len,
+	    &reply, reply_copy);
+
+	*ring = fx.ring;
+	return (fx.ok);
+}
+
+static void
+test_whole(void)
+{
+	const size_t head = sizeof(erx_file_read_reply_t);
+	world_t wd;
+	seen_t a;
+	uint64_t ring;
+
+	world_new(&wd);
+	step(&wd, 0, KIND_READ, 1, 2, &a);
+	CHECK(!answer_whole(&wd, a.tag, 0, READ_COUNT, 5, 3, &ring), "a reply shorter than its status word");
+	CHECK(!answer_whole(&wd, a.tag, 0, READ_COUNT, 5, head - 1, &ring), "a reply cut inside its head");
+	CHECK(!answer_whole(&wd, a.tag, 0, READ_COUNT, 5, head + READ_COUNT - 1, &ring), "a reply cut inside its tail");
+	CHECK(answer_whole(&wd, a.tag, 0, READ_COUNT, 5, head + READ_COUNT, &ring) && ring == wd.label[0],
+	    "the whole reply not taken");
+	CHECK(reply.tail.len == READ_COUNT && wd.area[0]->slots[2 * ERX_PROG_DATA_SLOT_BYTES] == 5 &&
+	    wd.area[0]->slots[2 * ERX_PROG_DATA_SLOT_BYTES + READ_COUNT - 1] == 5,
+	    "the tail not published into the record's slot");
+	/* An error's head is its status word alone, whatever the operation's ok head is. */
+	step(&wd, 0, KIND_READ, 2, 2, &a);
+	CHECK(answer_whole(&wd, a.tag, EIO, 0, 0, ERX_FILE_STATUS_BYTES, &ring) && reply.status == EIO,
+	    "an error reply of its status word alone not taken");
+	world_free(&wd);
+	printf("ok whole\n");
+}
+
 /* "A reply is published once": the completing threads and their one-record mailboxes. */
 typedef struct mailbox {
 	pthread_mutex_t	lock;
@@ -1049,6 +1094,7 @@ main(int argc, char **argv)
 		{ "quiet", test_quiet },
 		{ "held", test_held },
 		{ "replies", test_replies },
+		{ "whole", test_whole },
 		{ "publish", test_publish },
 		{ "trigger", test_trigger },
 		{ "cancels", test_cancels },
@@ -1062,6 +1108,6 @@ main(int argc, char **argv)
 			return (0);
 		}
 	}
-	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|publish|trigger|cancels|ended|endcancels\n");
+	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|whole|publish|trigger|cancels|ended|endcancels\n");
 	return (2);
 }

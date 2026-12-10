@@ -32,7 +32,7 @@ class ErxFileCoreTest < Minitest::Test
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g'].freeze
   SANITIZERS = { address: ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'],
                  thread: ['-fsanitize=thread'] }.freeze
-  MODES = { 'states' => :address, 'quiet' => :address, 'held' => :address, 'replies' => :address,
+  MODES = { 'states' => :address, 'quiet' => :address, 'held' => :address, 'replies' => :address, 'whole' => :address,
             'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address,
             'endcancels' => :address }.freeze
 
@@ -47,6 +47,8 @@ class ErxFileCoreTest < Minitest::Test
     'the label without its generation' =>
       ['k->state == CALLER_LIVE && k->generation == label >> INDEX_BITS', 'k->state == CALLER_LIVE', 'held'],
     'the owner not compared' => [' f->owner != owner ||', ' (owner & 0) != 0 ||', 'replies'],
+    'a whole reply not split at its head' =>
+      ["head = erx_file_reply_head_size(&f->record, status);", "head = len + (status & 0);", 'whole'],
     'the generation not compared' => [' f->generation != tag.generation ||', '', 'replies'],
     'the sequence word stored before the reply' =>
       ["\t(void)erx_file_tail_write(&out->tail, slot,",
