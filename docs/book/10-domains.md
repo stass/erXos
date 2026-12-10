@@ -167,6 +167,9 @@ records and replies without an Erlang process carrying them
 A record lane is not a ring: its records finish out of order, so it
 has one position for each of the client's entries at that server,
 and a sequence word its writer writes last says what is new there.
+The server takes a new record at a position only after replying to
+the last one there, but keeps looking at the word meanwhile, since a
+waiting record ends by its client's cancel.
 A connection is all two domains share
 ([design-domains.md, Connections](../design-domains.md#connections)).
 

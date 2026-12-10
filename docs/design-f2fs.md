@@ -418,29 +418,56 @@ from memory what the volume fills into it
 With each reply the volume hands the core the step's **change
 report**, the files whose attributes, names or bytes the step changed,
 which the core drops before the reply leaves. The report is derived
-from the plan, never listed for each operation: F2FS writes out of
-place, so a change of a file's bytes, of a directory's entries or of
-an inode's fields writes a node block of that file, its inode or a
-direct or indirect node whose addresses moved, and every node block's
-footer names the inode it belongs to ([Inodes](#inodes)). The report
-is the set of those inodes over the node blocks the plan's writes
-carry, as the nodes their qids name, computed by one function of the
-volume's module from a plan. A node written with nothing of its file
-changed, an `fsync` record's or a cleaner's move, names its file too
-and costs the core a fill; a step the cleaner runs outside any record
-changes nothing a fill holds, so its report goes nowhere. A read-only
-volume's plans write nothing, so its reports are empty.
+from the step's changes to the volume state, never listed for each
+operation and never read off the blocks the step writes: a namespace
+change, a setattr and a write's new size and times make inodes and
+dentry blocks dirty in memory and leave them for the next checkpoint
+to write ([Checkpoints](#checkpoints)), so the blocks a step writes
+can be none after a change that succeeded. Every change of the state
+goes through `put_node/3` or `put_dentries/3` of `erx_f2fs_core`,
+which already collect, for the step under way, the files whose data,
+size or entries it alters, from which the volume draws their versions
+([Nodes and identity](#the-interface)). The same two functions collect
+the report beside that set: `put_node/3` adds the node's file whenever
+the node's new value differs from its dirty value in any field, an
+inode's mode, times and link count among them, and
+`put_dentries/3` adds the directory whose block it changes. So the
+report holds every file whose version the step draws and every file
+whose other attributes it changes, the file a link or an unlink
+changes the link count of and the file a rename replaces among them,
+and a renamed file exactly when the rename changes its inode; one
+function of the volume's module hands both sets on when the step is
+adopted. A step that would keep more versions than
+`f2fs_versions_max` changes every file's version, and its report is
+the whole tree. A file is freed only once no hold names it, the
+core's among them, so the core holds no row of a freed file and its
+freeing needs no report. A checkpoint, the cleaner and an `fsync`
+record move and write blocks without changing any value a fill holds,
+and run outside any record, so they report nothing; a read-only
+volume's steps change nothing, so its reports are empty.
 
 The volume **fills** what its step read: the attributes of an inode
-it decoded, the names of a directory whose every dentry block the step
-read, as a `readdir` to its end or an inline directory does, and each
-data block a read answered, as the block cache's bytes held by
-reference ([design-storage.md](design-storage.md#the-metadata-cache)).
-What to fill is the volume's choice and changes no answer, only which
-records reach it. An `open` and a `close` always reach the volume,
-whose opens keep an unlinked file until its last close
-([Orphan cleanup](#orphan-cleanup)). The volume passes its fill share
-to the core when it starts serving.
+it decoded, the complete names of a directory one request read whole,
+as a `readdir` that reaches the directory's end in one call or a
+lookup in an inline directory does, and each data block a read
+answered, as the block cache's bytes held by reference
+([design-storage.md](design-storage.md#the-metadata-cache)). A
+directory read over several calls is never complete, since a change
+may come between two of them. It fills nothing of an orphan, and the
+names only of a directory its owner's `x` bit lets a walk pass
+through (`erx_fs:search_permitted/1`). The core installs a reply's
+fills before its report's drops, so a value the step read before its
+change, an inode's old attributes or the old bytes a partial write
+merges, never outlives the reply. What to fill is the volume's choice
+and changes no answer, only which records reach it. The core holds
+each node it keeps a row of by the volume's `hold`, one handle for the
+node however often it is filled, so an unlinked file the core still
+has open stays readable through it, and the core's close of that
+handle at the row's end is the last close that starts the file's
+freeing ([Orphan cleanup](#orphan-cleanup)). An open for reading of a
+node the core holds never reaches the volume. The volume passes its
+fill share and the price of its hold to the core when it starts
+serving.
 
 ### A chain never spans a mount
 

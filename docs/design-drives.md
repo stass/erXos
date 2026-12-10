@@ -1657,19 +1657,33 @@ serving core of
 [design-file-requests.md](design-file-requests.md#the-serving-core)
 does for every tree:
 
-* **FAT** fills the attributes of each file whose entry it decoded,
-  the names of a directory it read whole, and the data clusters' pages
-  a read answered, as the block cache's bytes held by reference, within
-  its fill share. Its change report is derived from its writes, never
-  listed for each operation: a change of a file's bytes, size, times or
-  name writes its directory entry, so the report is every directory
-  whose sectors the step's writes change and every file whose entry
-  lies in them, by the volume's own table from an entry's place to its
-  node ([Identity](#identity)). Every `open` and `close` reaches the
-  volume, which keeps its opens by its own rules.
-* **EROFS** fills attributes, names and pages, and its report is
-  always empty, since nothing changes a mounted image; the core answers
-  an open of a resident node itself.
+* **FAT** fills the attributes of each file and directory whose entry
+  it decoded and the data clusters' pages a read answered, as the
+  block cache's bytes held by reference, within its fill share, and no
+  names: a FAT lookup takes the name with the same bytes first and
+  otherwise the first whose uppercase form is equal
+  (`erx_fat_name.erl:97-120`), which names compared as bytes cannot
+  answer, so every lookup and listing reaches the volume. The core
+  holds each node it keeps a row of by the volume's `hold`, so the
+  node stays in the volume's table, keeping its path and its place's
+  key, for as long as the core keeps its row ([Identity](#identity));
+  that is what lets the report find it. Its change report is derived
+  from its changes, never listed for each operation and never read
+  off the sectors it writes, which the batch may keep until a later
+  commit: it is every node of the table whose value the step changes,
+  a named file's and a removed file's alike, since a write, a
+  truncate or a setattr of an unlinked open file changes its node and
+  publishes no entry, and every directory whose entries the step
+  places, removes or rewrites in the batch, which the directory
+  module names as it changes them. A node no hold names is in no row,
+  so it needs no report, and the volume fills nothing of a removed
+  file, so its row lives only while its opens do. The core answers an
+  open for reading of a node it holds; every other open reaches the
+  volume, and a node's last close reaches it as the core's close of
+  its hold.
+* **EROFS** fills attributes, complete names and pages, takes no hold,
+  and its report is always empty, since nothing changes a mounted
+  image.
 * **F2FS** on a drive fills and reports as on `/data`
   ([design-f2fs.md](design-f2fs.md#fills-and-change-reports)).
 * **The media tree and a medium's raw tree** fill nothing. The media

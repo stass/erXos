@@ -2954,7 +2954,11 @@ tree beneath an entry"). The path depends on what the format offers:
   a holder's place in a file the table already holds, and is counted at
   that price all the same. When it is full, a walk, the one into the
   volume's root included, an open, a `hold` or a create that would add
-  a hold fails with `enfile`. A file that no hold names leaves the table, so a file closed
+  a hold fails with `enfile`. The file core's row of a node is one
+  such hold, an open with no access of the core's, kept while the core
+  keeps the row, and its share bounds how many it keeps
+  ([design-file-requests.md](design-file-requests.md#the-serving-core)).
+  A file that no hold names leaves the table, so a file closed
   and opened again may get a new path, which costs a client's cache a
   miss: a documented limitation of these formats, which store no file
   numbers.
@@ -3047,7 +3051,8 @@ Each requirement follows from that:
   answers from memory to its clients without a step, attributes, a
   directory's names and pages, is its runtime's file core's, which the
   volume fills and keeps right by change reports derived from its
-  writes ([design-file-requests.md](design-file-requests.md#the-serving-core)).
+  changes to its own state, not from the blocks it writes
+  ([design-file-requests.md](design-file-requests.md#the-serving-core)).
   A filled page is the bytes of this cache's entry, held by reference,
   so it is in memory once while both hold it. Each counts only its own:
   a trim of a block a filled page still refers to frees the cache's

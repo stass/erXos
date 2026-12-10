@@ -578,9 +578,14 @@ which answers it for the trees it holds or hands it to the tree's
 owner, and records between domains travel core to core over record
 lanes. At a server, the core answers from memory what the tree's
 owner has filled into it, a file's attributes, a directory's names
-whole and a file's pages, and the owner hands it, with each reply,
-the files its step changed, which the core drops before the reply
-leaves, so it never answers a state the owner did not have. That
+when it has all of them and a file's pages, and makes the opens for
+reading of what it holds. It holds each such file at the owner by
+one open of its own, so the file keeps its identity and an unlinked
+file its storage while the core needs them. With each reply the
+owner hands it the files its step changed, read off the owner's own
+state rather than the blocks it writes, and the core drops them after
+taking the reply's fills and before the reply leaves, so it never
+answers a state the owner did not have. That
 core, the gate and the lanes are designed, not built
 ([design-file-requests.md, The ladder](../design-file-requests.md#the-ladder)).
 The resolver of this chapter is one C function in that design, which
@@ -947,8 +952,11 @@ What does the user see when a part dies?
 * **A file server's domain ends.** Its owners and their grants end, and every open
   descriptor on them answers `eio`. In the design's serving core, a
   memory error in its C ends the whole domain this way, every tree it
-  serves at once, where a fault in an owner's Erlang ends that owner
-  alone
+  serves at once, where a fault in an owner's Erlang ends what that
+  owner's supervisor ends, `/data`'s domain or one drive's medium,
+  and the error may damage the domain's memory before the domain
+  ends, so a clean `eio` is the outcome of a fault it stops at, not a
+  promise for every memory error
   ([design-file-requests.md, Security](../design-file-requests.md#security)). A facet's entry finds the new grant
   at the next `open` once the server restarts; an entry mounted by pid
   becomes `ended` until it is unmounted.
