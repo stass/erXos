@@ -75,24 +75,27 @@ class ErxFileGrammarTest < Minitest::Test
 
   def test_malformed_record_declarations_are_refused
     {
-      "  record odd\n    field name name" => /first field is of kind open or place/,
-      "  record odd\n    field open open\n    field tag u32" => /cannot be named tag/,
-      "  record odd\n    field open open\n    field e errno" => /cannot be of kind errno/,
-      "  record odd\n    field open open\n    changes colour" => /changes one of bytes, size, names, attrs/,
-      "  record odd\n    field open open\n    changes bytes\n    changes bytes" => /duplicate changes/,
-      "  record odd\n    field open open\n    changes bytes when open" => /open is no boolean field above/,
-      "  record odd\n    field place place\n    field access access\n    changes bytes when access is all" =>
+      "  record odd 90\n    field name name" => /first field is of kind open or place/,
+      "  record odd 90\n    field open open\n    field tag u32" => /cannot be named tag/,
+      "  record odd 90\n    field open open\n    field e errno" => /cannot be of kind errno/,
+      "  record odd 90\n    field open open\n    changes colour" => /changes one of bytes, size, names, attrs/,
+      "  record odd 90\n    field open open\n    changes bytes\n    changes bytes" => /duplicate changes/,
+      "  record odd 90\n    field open open\n    changes bytes when open" => /open is no boolean field above/,
+      "  record odd 90\n    field place place\n    field access access\n    changes bytes when access is all" =>
         /access cannot hold all/,
-      "  record odd\n    field open open\n    waits when wait\n    field wait boolean" => /wait is no boolean field above/,
-      "  record odd\n    field open open\n    changes nothing\n    reply qid qid when open" => /open is no boolean field above/,
-      "  record odd\n    cancels" => /one cancels record/,
-      "  record ok\n    field open open" => /cannot be named ok/,
-      "  record close\n    field open open\n    changes nothing" => /duplicate record/,
-      "  record odd\n    field open open" => /changes WHAT... or changes nothing, not both/,
-      "  record odd\n    field open open\n    changes nothing\n    changes bytes" => /not both/,
-      "  record odd\n    field open open\n    changes nothing\n    check x.value le_nonempty open.value" =>
+      "  record odd 90\n    field open open\n    waits when wait\n    field wait boolean" => /wait is no boolean field above/,
+      "  record odd 90\n    field open open\n    changes nothing\n    reply qid qid when open" => /open is no boolean field above/,
+      "  record odd 90\n    cancels" => /one cancels record/,
+      "  record odd 1\n    field open open\n    changes nothing" => /duplicate record number/,
+      "  record odd\n    field open open\n    changes nothing" => /expected record NAME NUMBER/,
+      "  status held -9" => /declares the statuses wait held walked once each/,
+      "  record ok 91\n    field open open" => /cannot be named ok/,
+      "  record close 92\n    field open open\n    changes nothing" => /duplicate record/,
+      "  record odd 90\n    field open open" => /changes WHAT... or changes nothing, not both/,
+      "  record odd 90\n    field open open\n    changes nothing\n    changes bytes" => /not both/,
+      "  record odd 90\n    field open open\n    changes nothing\n    check x.value le_nonempty open.value" =>
         /unknown record member/,
-      "  record odd\n    field open open\n    colour" => /unknown record member/,
+      "  record odd 90\n    field open open\n    colour" => /unknown record member/,
       "  message odd erx_file" => /expected message NAME ATOM FIELD/,
       "  message odd erx_file a a" => /duplicate message field/,
       "  message odd erx_file x_1 x1" => /duplicate message field/,
@@ -111,10 +114,10 @@ class ErxFileGrammarTest < Minitest::Test
     {
       '  list names name max @file_names_max' => ['  list names name max @file_names_max ascending',
                                                     /list is ELEMENT max N/],
-      '    case open open names link owner' => ['    case open open link owner', /place is a union of cases ATOM INTEGER NAMES/],
-      '    case cwd path link caller' => ['    case cwd path caller', /or of cases marked caller ending in link/],
-      '    case nofollow' => ['    case nofollow caller', /link is a union of the bare cases follow and nofollow, in both forms/],
-      '  union lock_type' => ["  union lock_type\n    case set =a", /union case is ATOM \[KIND...\]/],
+      '    case open 2 open names link owner' => ['    case open 2 open link owner', /place is a union of cases ATOM INTEGER NAMES/],
+      '    case cwd 3 path link caller' => ['    case cwd 3 path caller', /or of cases marked caller ending in link/],
+      '    case nofollow 2' => ['    case nofollow 2 caller', /link is a union of the bare cases follow and nofollow, in both forms/],
+      '  union lock_type' => ["  union lock_type\n    case set 4 =a", /union case is ATOM \[KIND...\]/],
       'limit file_records u32 16' => ['limit file_slots u32 16', /undefined numeric reference @file_records/]
     }.each do |from, (to, message)|
       text = File.binread(table_path(ROOT))
