@@ -23,6 +23,11 @@
 #include "erl_driver.h"
 #include "liberx/backend/api.h"
 #include "erx_file_thread.h"
+#include "erx/file_core.h"
+
+_Static_assert(ERX_PROG_DATA_CELLS_BYTES % ERX_PAGE_SIZE == 0 &&
+    ERX_PROG_DATA_SLOTS_MAX * sizeof(erx_file_cell_t) <= ERX_PROG_DATA_CELLS_BYTES,
+    "a data area's cells are whole pages before its slots, and hold a cell for each slot");
 
 /*
  * The images one runtime's core holds at once: a session's live programs, each an image, and
@@ -31,21 +36,19 @@
  */
 #define	FILE_IMAGES	256u
 
-/* What this module keeps of a live image, beside its core entry: its port and its data area. */
-typedef struct image {
-	ErlDrvTermData	port;
-	erx_file_area_t	area;
-} image_t;
-
 /*
- * file_lock is the core's one lock (include/erx/file_core.h); it covers the core, images[]
- * and the start's handshake. No other lock is taken under it, and no kernel call is made
- * under it: the gate's bind and the carry are made after it is let go.
+ * file_lock is the core's one lock (include/erx/file_core.h); it covers the core and the
+ * start's handshake. No lock but the allocator's is taken under it, and no kernel call is made
+ * under it but the allocator's, once, when the first image's start lays the core out: the
+ * gate's bind and the carry are made after it is let go.
  */
 static erts_mtx_t file_lock;
 static erts_cnd_t file_started;
+/*
+ * The core, NULL until the first image's start lays it out: a runtime that runs no program
+ * never spends its bytes. Set under file_lock and never changed after.
+ */
 static erx_file_core_t *core;
-static image_t images[FILE_IMAGES];
 /*
  * The file thread's own handle (erx_thread_self), set under file_lock before the start's
  * handshake ends and never changed after: the thread lives as long as the runtime, so the
@@ -55,20 +58,11 @@ static uint64_t self = ERX_CAP_NULL;
 static bool starting;
 static int start_status;
 
-/* The file thread's room for a step's decoded record and a carried record's bytes. */
-static erx_file_record_t carried;
-static uint8_t carried_copy[ERX_FILE_COPY_MAX];
-static uint8_t carried_bytes[ERX_FILE_HEAD_MAX + ERX_PROG_DATA_SLOT_BYTES];
+/* The file thread's room for a step's record and a carried record's bytes. */
+static erx_file_room_t room;
 /* erx_file_thread_reply's room for a reply's decoding, under file_lock. */
 static erx_file_reply_t replied;
 static uint8_t replied_copy[ERX_FILE_COPY_MAX];
-
-/* A label's image index: its low bits, as erx_file_core_init lays labels out. */
-static uint32_t
-index_of(uint64_t label)
-{
-	return ((uint32_t)(label & (ERX_FILE_IMAGES_MAX - 1)));
-}
 
 /* A status's ABI name, or its number for one the ABI does not list. */
 static const char *
@@ -83,37 +77,23 @@ status_text(int status, char buffer[static 16])
 }
 
 /*
- * Writes the record the step decoded into carried back as bytes, under file_lock, since its
- * uncovered tail is read from data slot slot of area, which the image's end unmaps once the
- * lock is let go: its head, then its tail. 0 for a tail that does not fit, whose record is
- * not carried and waits for its image's end, as one whose owner never answers.
+ * Sends the record's bytes the step wrote into the room to the owner of port, its image's
+ * cookie, with tag. False when the port refuses it: its owner never sees the record.
  */
-static size_t
-carried_write(const erx_file_area_t *area, uint8_t slot)
-{
-	const size_t head = carried.op->size;
-
-	if (!erx_file_record_write(&carried, area->slots + (size_t)slot * ERX_PROG_DATA_SLOT_BYTES, carried_bytes,
-	    carried_bytes + head, sizeof(carried_bytes) - head))
-		return (0);
-	return (head + carried.tail.len);
-}
-
-/* Sends the record's len bytes in carried_bytes to port's owner, with tag. */
-static void
+static bool
 carry(ErlDrvTermData port, erx_file_tag_t tag, size_t len)
 {
 	ErlDrvUInt64 generation = tag.generation;
 	ErlDrvTermData message[] = {
-		ERL_DRV_ATOM, AM_erx_file_record,
+		ERL_DRV_ATOM, am_erx_file_record,
 		ERL_DRV_PORT, port,
 		ERL_DRV_UINT, (ErlDrvTermData)tag.entry,
 		ERL_DRV_UINT64, (ErlDrvTermData)&generation,
-		ERL_DRV_BUF2BINARY, (ErlDrvTermData)carried_bytes, (ErlDrvTermData)len,
+		ERL_DRV_BUF2BINARY, (ErlDrvTermData)room.carry, (ErlDrvTermData)len,
 		ERL_DRV_TUPLE, 5,
 	};
 
-	(void)erl_drv_output_term(port, message, (int)(sizeof(message) / sizeof(message[0])));
+	return (erl_drv_output_term(port, message, (int)(sizeof(message) / sizeof(message[0]))) > 0);
 }
 
 /* Tells port's owner that the record tag names is cancelled, as the core decided. */
@@ -122,7 +102,7 @@ cancel(ErlDrvTermData port, erx_file_tag_t tag)
 {
 	ErlDrvUInt64 generation = tag.generation;
 	ErlDrvTermData message[] = {
-		ERL_DRV_ATOM, AM_erx_file_cancel,
+		ERL_DRV_ATOM, am_erx_file_cancel,
 		ERL_DRV_PORT, port,
 		ERL_DRV_UINT, (ErlDrvTermData)tag.entry,
 		ERL_DRV_UINT64, (ErlDrvTermData)&generation,
@@ -133,41 +113,33 @@ cancel(ErlDrvTermData port, erx_file_tag_t tag)
 }
 
 /*
- * Steps the message the wait took with label, words words in the thread's public UTCB, and
- * writes the gate's answer back there: the reply's tag. A record the core carries goes to its
- * image's port's owner before the answer, so the owner may answer it before the caller wakes.
+ * Steps the message the wait took with label under the message tag got, its words in the
+ * thread's public UTCB, and writes the gate's answer back there: the reply's tag. A record the
+ * core carries goes to its image's port's owner before the answer, so the owner may answer
+ * it before the caller wakes; one the port refuses is answered EIO, as the core decides.
  */
 static uint64_t
-serve(uint64_t label, size_t words)
+serve(uint64_t label, uint64_t got)
 {
+	const size_t words = erx_msgtag_raw_words_get(got) < ERX_MSG_WORDS ? erx_msgtag_raw_words_get(got) :
+	    ERX_MSG_WORDS;
 	uint64_t msg[ERX_MSG_WORDS];
 	erx_file_answer_t answer;
-	ErlDrvTermData port = 0;
 	uint64_t tag = 0;
-	size_t answered, len = 0;
+	size_t answered;
 
-	if (words > ERX_MSG_WORDS)
-		words = ERX_MSG_WORDS;
 	for (size_t word = 0; word < words; word++)
 		(void)erx_utcb_mr_load(erx_utcb_self(), word, &msg[word]);
 	erts_mtx_lock(&file_lock);
-	erx_file_step(core, label, msg, words * sizeof(uint64_t), &carried, carried_copy, &answer);
-	if (answer.then == ERX_FILE_THEN_CARRY) {
-		const image_t *const image = &images[index_of(label)];
-		erx_file_call_word_t call;
-
-		/* The core took the call word from msg, the thread's own copy, so it holds a slot of the image. */
-		memcpy(&call, msg, sizeof(call));
-		port = image->port;
-		len = carried_write(&image->area, call.slot);
-	} else if (answer.then == ERX_FILE_THEN_CANCEL) {
-		port = images[index_of(label)].port;
-	}
+	erx_file_step(core, label, got, msg, words * sizeof(uint64_t), &room, &answer);
 	erts_mtx_unlock(&file_lock);
-	if (len != 0)
-		carry(port, answer.tag, len);
-	else if (answer.then == ERX_FILE_THEN_CANCEL)
-		cancel(port, answer.tag);
+	if (answer.then == ERX_FILE_THEN_CARRY && !carry((ErlDrvTermData)answer.cookie, answer.tag, answer.carried)) {
+		erts_mtx_lock(&file_lock);
+		erx_file_uncarried(core, answer.tag, &answer);
+		erts_mtx_unlock(&file_lock);
+	} else if (answer.then == ERX_FILE_THEN_CANCEL) {
+		cancel((ErlDrvTermData)answer.cookie, answer.tag);
+	}
 	answered = (answer.size + sizeof(uint64_t) - 1) / sizeof(uint64_t);
 	for (size_t word = 0; word < answered; word++)
 		(void)erx_utcb_mr_store(erx_utcb_self(), word, answer.head[word]);
@@ -207,8 +179,7 @@ file_main(void *arg)
 			status = erx_ipc_wait(ERX_WAIT_FOREVER, &got, &label);
 		if (status != ERX_OK)
 			break;
-		status = erx_ipc_reply_wait(serve(label, erx_msgtag_raw_words_get(got.raw)), ERX_WAIT_FOREVER, &got,
-		    &label);
+		status = erx_ipc_reply_wait(serve(label, got.raw), ERX_WAIT_FOREVER, &got, &label);
 	}
 	erts_exit(ERTS_ABORT_EXIT, "erx: the file thread's wait was refused: %s\n", status_text(status, buffer));
 	return (NULL);
@@ -224,10 +195,6 @@ erx_file_thread_init(void)
 
 	erts_mtx_init(&file_lock, "erx_file", NIL, ERTS_LOCK_FLAGS_PROPERTY_STATIC | ERTS_LOCK_FLAGS_CATEGORY_IO);
 	erts_cnd_init(&file_started);
-	core = erx_file_core_init(erts_alloc_permanent_cache_aligned(ERTS_ALC_T_PREF_TAB, erx_file_core_size(FILE_IMAGES)),
-	    FILE_IMAGES, ERX_GATE_LABEL_END);
-	if (core == NULL)
-		erts_exit(ERTS_ABORT_EXIT, "erx: the file core cannot be laid out\n");
 	opts.detached = 1;
 	opts.name = "erx_file";
 	starting = true;
@@ -241,18 +208,40 @@ erx_file_thread_init(void)
 		erts_exit(ERTS_ABORT_EXIT, "erx: the file thread has no handle: %s\n", status_text(status, buffer));
 }
 
-int
-erx_file_thread_image_start(ErlDrvTermData port, const erx_file_area_t *area, uint64_t gate, uint64_t *label)
+/*
+ * The core, laid out at the first image's start under file_lock, or NULL when its memory is
+ * refused, which refuses that start alone. It is never freed, so its block is aligned by hand.
+ */
+static erx_file_core_t *
+core_made(void)
 {
+	char *mem;
+
+	if (core != NULL)
+		return (core);
+	mem = erts_alloc_fnf(ERTS_ALC_T_ERX_FILE_CORE, erx_file_core_size(FILE_IMAGES) + ERTS_CACHE_LINE_SIZE);
+	if (mem == NULL)
+		return (NULL);
+	core = erx_file_core_init((void *)(((UWord)mem + ERTS_CACHE_LINE_MASK) & ~(UWord)ERTS_CACHE_LINE_MASK), FILE_IMAGES,
+	    ERX_GATE_LABEL_END);
+	if (core == NULL)
+		erts_exit(ERTS_ABORT_EXIT, "erx: the file core cannot be laid out\n");
+	return (core);
+}
+
+int
+erx_file_thread_image_start(ErlDrvTermData port, void *area, uint32_t slots, uint64_t gate, uint64_t *label)
+{
+	const erx_file_area_t mapped = { .cells = area, .slots = (uint8_t *)area + ERX_PROG_DATA_CELLS_BYTES, .nslots = slots };
+	erx_file_core_t *made;
 	bool started;
 	int status;
 
 	if (self == ERX_CAP_NULL)
 		return (ERX_ENOTSUP);
 	erts_mtx_lock(&file_lock);
-	started = erx_file_image_start(core, area, label);
-	if (started)
-		images[index_of(*label)] = (image_t){ .port = port, .area = *area };
+	made = core_made();
+	started = made != NULL && erx_file_image_start(made, &mapped, (uint64_t)port, label);
 	erts_mtx_unlock(&file_lock);
 	if (!started)
 		return (ERX_ENOMEM);
@@ -266,8 +255,8 @@ void
 erx_file_thread_image_end(uint64_t label)
 {
 	erts_mtx_lock(&file_lock);
-	if (erx_file_image_end(core, label))
-		images[index_of(label)] = (image_t){ 0 };
+	if (core != NULL)
+		(void)erx_file_image_end(core, label);
 	erts_mtx_unlock(&file_lock);
 }
 
@@ -275,14 +264,13 @@ bool
 erx_file_thread_reply(uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
     uint64_t *ring)
 {
-	bool taken;
+	bool taken = false;
 
 	*ring = 0;
-	if (core == NULL)
-		return (false);
 	erts_mtx_lock(&file_lock);
-	taken = erx_file_reply_bytes(core, ERX_FILE_OWNER_SESSION, (erx_file_tag_t){ entry, generation }, op, bytes,
-	    len, &replied, replied_copy, ring);
+	if (core != NULL)
+		taken = erx_file_reply_bytes(core, ERX_FILE_OWNER_SESSION, (erx_file_tag_t){ entry, generation }, op,
+		    bytes, len, &replied, replied_copy, ring);
 	erts_mtx_unlock(&file_lock);
 	return (taken);
 }

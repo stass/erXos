@@ -1,4 +1,4 @@
-# Modified by erXos: builds erXos sources, ctaes (from $(ERX_TREE)/ctaes) and libmemdraw (from $(ERX_TREE)/display) into the emulator, with the headers erXos generates (in $(ERX_GEN)) ahead of the tree's, and preloads erXos's own modules, embedding the beams erts/preloaded/src's make compiles into erts/ebin rather than prebuilt ones; PRELOAD_BEAM is derived from erts/preloaded/src/preloaded.mk, the one preload list, so the modules are embedded, and erlang:pre_loaded() lists them, in that list's order rather than stock's; the emulator stages them all before it commits any, so start-up does not depend on the order. Builds sys/erxos/erx_alias.c (edit 17), and the erx_program driver beside erx_lane's. Generates driver_tab_crypto.c, the static NIF table of the interpreter and BeamAsm images, with the static NIF archives erXos's build names in ERX_CRYPTO_NIF_LIBS, and leaves driver_tab.o out of libbeam.a, so each image links its table by name.
+# Modified by erXos: builds erXos sources, ctaes (from $(ERX_TREE)/ctaes) and libmemdraw (from $(ERX_TREE)/display) into the emulator, with the headers erXos generates (in $(ERX_GEN)) ahead of the tree's, and preloads erXos's own modules, embedding the beams erts/preloaded/src's make compiles into erts/ebin rather than prebuilt ones; PRELOAD_BEAM is derived from erts/preloaded/src/preloaded.mk, the one preload list, so the modules are embedded, and erlang:pre_loaded() lists them, in that list's order rather than stock's; the emulator stages them all before it commits any, so start-up does not depend on the order. Builds sys/erxos/erx_alias.c (edit 17), sys/erxos/erx_file_thread.c with the tree's include directory, and the erx_program driver beside erx_lane's. Generates driver_tab_crypto.c, the static NIF table of the interpreter and BeamAsm images, with the static NIF archives erXos's build names in ERX_CRYPTO_NIF_LIBS, and leaves driver_tab.o out of libbeam.a, so each image links its table by name.
 #
 # %CopyrightBegin%
 #
@@ -1317,6 +1317,7 @@ OS_OBJS = \
 	$(OBJDIR)/erx_gate.o \
 	$(OBJDIR)/erx_gate_core.o \
 	$(OBJDIR)/erx_program_core.o \
+	$(OBJDIR)/erx_file_thread.o \
 	$(OBJDIR)/erx_alias.o \
 	$(OBJDIR)/erx_exports.o \
 	$(OBJDIR)/erx_ref.o \
@@ -1345,6 +1346,10 @@ DRV_OBJS = \
 	$(OBJDIR)/ram_file_drv.o \
 	$(OBJDIR)/erx_lane_drv.o \
 	$(OBJDIR)/erx_program_drv.o
+
+# The file thread steps the file core, whose header is the tree's (include/erx/file_core.h);
+# sys.depend.mk searches the same directories.
+$(OBJDIR)/erx_file_thread.o: CFLAGS += -I$(ERX_GEN)/include -I$(ERX_TREE)/include
 
 # The program driver takes, maps and returns a window's buffer's lease (nifs/erxos/erx_area.h).
 $(OBJDIR)/erx_program_drv.o: INCLUDES += -Inifs/erxos
@@ -1588,7 +1593,7 @@ $(TTF_DIR)/nif.depend.mk: $(TTF_DIR)/GENERATED $(PRELOAD_SRC)
 	$(V_at)$(SED_DEPEND) $@.tmp > $@
 $(TTF_DIR)/sys.depend.mk: $(TTF_DIR)/GENERATED $(PRELOAD_SRC)
 	$(gen_verbose)
-	$(V_at)$(DEP_CC) $(DEP_FLAGS) -Inifs/erxos $(SYS_SRC) > $@.tmp
+	$(V_at)$(DEP_CC) $(DEP_FLAGS) -Inifs/erxos -I$(ERX_GEN)/include -I$(ERX_TREE)/include $(SYS_SRC) > $@.tmp
 	$(V_at)$(SED_DEPEND) $@.tmp > $@
 $(TTF_DIR)/target.depend.mk: $(TTF_DIR)/GENERATED $(PRELOAD_SRC)
 	$(gen_verbose)

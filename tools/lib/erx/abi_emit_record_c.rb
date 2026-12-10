@@ -357,6 +357,8 @@ module Erx
          "#define\t#{upper}_PLACES_MAX\t#{places_max}",
          *%w[access lock_type].flat_map { |kind| owner_cases(kind).map { |number, atom| "#define\t#{upper}_#{kind.upcase}_#{atom.upcase}\t#{number}" } },
          "#define\t#{upper}_ERRNOS\t#{@protocol.fetch(:errnos).size}",
+         '', '/* Each errno of abi/errno.txt by name, for a core built without the C library. */', 'enum {',
+         *@protocol.fetch(:errnos).sort_by(&:last).map { |name, number| "\t#{upper}_#{name.upcase} = #{number}," }, '};',
          '', 'enum {', *operations.map { |op| "\t#{upper}_OP_#{op.name.upcase} = #{op.number}," }, '};', ''].join("\n")
       end
 

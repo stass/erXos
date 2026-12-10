@@ -18,7 +18,8 @@
 # limitations under the License.
 #
 # Modified by erXos: the allocator types of the poll set and of select are removed.
-# Adds HELD_MSGS, the messages prim_eval's receives are matching (edit 78).
+# Adds HELD_MSGS, the messages prim_eval's receives are matching (edit 78), and ERX_FILE_CORE,
+# the file core a runtime lays out at its first program's start (sys/erxos/erx_file_thread.c).
 #
 # %CopyrightEnd%
 #
@@ -257,6 +258,7 @@ type    PREF_NSCHED_ENT	FIXED_SIZE	SYSTEM		nsched_pid_ref_entry
 type    PREF_ENT	STANDARD	SYSTEM		pid_ref_entry
 type	PREF_TAB_BKTS	STANDARD	SYSTEM		pid_ref_table_buckets
 type	PREF_TAB	LONG_LIVED	SYSTEM		pid_ref_table
+type	ERX_FILE_CORE	LONG_LIVED	SYSTEM		erx_file_core
 type	MINDIRECTION	FIXED_SIZE	SYSTEM		magic_indirection
 type	BINARY_FIND	SHORT_LIVED	PROCESSES	binary_find
 type	CRASH_DUMP	STANDARD	SYSTEM		crash_dump

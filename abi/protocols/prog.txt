@@ -150,8 +150,10 @@ limit prog_fds_max u32 1024
 limit prog_children_max u32 64
 limit prog_data_slots_max u32 16
 # Each slot of a program's data area, in bytes: the session sizes the area
-# and the program maps it as data_slots of these.
+# and the program maps it as its page of reply cells, prog_data_cells_bytes,
+# then data_slots of these (docs/design-file-requests.md, "Waiting").
 limit prog_data_slot_bytes u32 65536
+limit prog_data_cells_bytes u32 4096
 # The labels of the doorbells bound into a program's group. The channel's
 # bell takes prog_channel_label. A pipe end's takes
 # (Pipe << pipe_label_shift) | End, computed in 64 bits, which is at least

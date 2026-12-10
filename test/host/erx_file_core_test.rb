@@ -49,6 +49,8 @@ class ErxFileCoreTest < Minitest::Test
     'the owner not compared' => [' f->owner != owner ||', ' (owner & 0) != 0 ||', 'replies'],
     'a whole reply not split at its head' =>
       ["head = erx_file_reply_head_size(&f->record, status);", "head = len + (status & 0);", 'whole'],
+    'a byte past a whole reply\'s tail taken' =>
+      ['(fit == TAIL_EXACT && out->tail.len != slot_len)', '(fit == TAIL_EXACT && out->tail.len > slot_len)', 'whole'],
     'the generation not compared' => [' f->generation != tag.generation ||', '', 'replies'],
     'the sequence word stored before the reply' =>
       ["\t(void)erx_file_tail_write(&out->tail, slot,",

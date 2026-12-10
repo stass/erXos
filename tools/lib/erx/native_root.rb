@@ -194,7 +194,7 @@ module Erx
                       test/guest/programs/pathcalls.c test/guest/programs/dirio.c
                       test/guest/programs/rcio.c test/guest/programs/spawnio.c
                       test/guest/programs/frontfill.c bench/peer/erx_peer_bench.c
-                      display/lvgl/erx_lvgl.c build/gen/display/generated/erx_ui_wire.c].freeze
+                      display/lvgl/erx_lvgl.c build/gen/display/generated/erx_ui_wire.c].concat(FILE).freeze
     # The native runtime's sysroot (NativeRuntime), whose header tree LIBC_SOURCES compile with.
     LIBC_SYSROOT = 'build/runtime/native/sysroot'
     # The sources that use the FP registers, which a task may (only the kernel runs no FP

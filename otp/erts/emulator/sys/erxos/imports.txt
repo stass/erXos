@@ -124,6 +124,14 @@ erx_pcie_bridge_encode erx_pcie_setting_encode
 [only_erx_gate]
 erx_gate_create erx_gate_bind erx_ipc_wait
 
+# erx_file_thread.c alone, the file thread (docs/design-file-requests.md, "The file gate and the
+# file thread"): its own handle, the binds of the file gates to it, its waits and replies there,
+# and the file core, which only it steps.
+[only_erx_file_thread]
+erx_thread_self erx_gate_bind erx_ipc_wait erx_ipc_reply_wait
+erx_file_core_size erx_file_core_init erx_file_image_start erx_file_image_end erx_file_step
+erx_file_uncarried erx_file_reply_bytes
+
 # erx_crash_area.c alone: only the crash path stops the runtime's own space.
 [only_erx_crash_area]
 erx_space_stop

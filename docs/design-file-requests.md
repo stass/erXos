@@ -2199,10 +2199,12 @@ step cannot answer gets the reply `wait`, and the thread goes on.
 
 **A runtime that runs no programs**, as the storage and media domains
 are, has its file thread all the same, made in the same place: ERTS's
-erXos layer starts it with the file core when the runtime starts,
-before any connection is up, so it already waits in the kernel when
-the first `connection_up` binds a record bell to it, and there it
-takes only bells, since no image has a gate. It sits at seat 0 of the
+erXos layer starts it when the runtime starts, before any connection
+is up, so it already waits in the kernel when the first
+`connection_up` binds a record bell to it, and there it takes only
+bells, since no image has a gate. Its file core is laid out at the
+first image's start or the first bell's bind, so a runtime that holds
+neither never spends the core's bytes. It sits at seat 0 of the
 run and, on Fiasco, at its band's base, as in a session. **Hosted
 mode** has no record lanes: it runs one runtime, whose owners its core
 reaches through its port, and it refuses gates; two cores over one

@@ -103,11 +103,15 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
     processes. The core's skeleton is built and tested on the host alone (`liberx/erx_file_core.c`,
     `test/host/erx_file_core_test.rb`): the image table with each image's incarnation, the request
     slots' states, the records in flight and a reply published into its cell, every record carried
-    to the session's Erlang, and a reply taken in one piece. ERTS's file thread
-    (`otp/erts/emulator/sys/erxos/erx_file_thread.c`) is written but not yet in ERTS's build,
-    whose `sys/erxos` rule does not search `include/` for the core's headers: it reads its own handle with
-    `erx_thread_self`, steps the core at the file gates and carries a record to its image's port
-    owner. Not built: the port driver's gate per image and the data area's page of reply cells,
+    to the session's Erlang, a reply taken in one piece and exact, and a record its carrier
+    could not deliver finished as `EIO`. ERTS's file thread
+    (`otp/erts/emulator/sys/erxos/erx_file_thread.c`) is in ERTS's build and starts with the
+    runtime: it reads its own handle with `erx_thread_self`, lays the core out at the first
+    image's start, steps the core at the file gates and carries a record to its image's port
+    owner, the image's cookie in the core. `abi/protocols/prog.txt` states the data area's page
+    of reply cells before its slots, which the port driver, `erx_program_data_span` and `liberx`'s
+    data slots do not yet lay out; they move together with the driver's first image start, and the
+    host test of a carried record's tail from a slot other than 0 lands with them. Not built: the port driver's gate per image and the data area's page of reply cells,
     the handler's answer through the port, `liberx`'s file call and cell wait, the startup
     message's gate, and every file call on the gate, `fstat` first; until they are, every file
     call stays on the channel. An extended

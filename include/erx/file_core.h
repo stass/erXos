@@ -397,8 +397,9 @@ ERX_FILE_EFFECTS	erx_file_reply(erx_file_core_t *, uint32_t owner, erx_file_tag_
 /*
  * erx_file_reply for a reply in one piece, len bytes of bytes: its head and
  * then its tail, as the session's Erlang encodes it.  The record in flight
- * tag names says where the head ends, from the reply's status word, so a
- * reply cut short anywhere is refused as erx_file_reply refuses it.
+ * tag names says where the head ends, from the reply's status word, and its
+ * tail ends the bytes, so a reply cut short anywhere, or one with bytes past
+ * its tail, is refused as erx_file_reply refuses a reply it cannot hold.
  */
 ERX_FILE_EFFECTS	erx_file_reply_bytes(erx_file_core_t *, uint32_t owner, erx_file_tag_t tag, uint16_t op,
     const void *bytes, size_t len, erx_file_reply_t *out, uint8_t *copy);

@@ -30,7 +30,6 @@
  * for each slot of each index, the table's size.
  */
 
-#include <errno.h>
 #include <stdalign.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -50,7 +49,7 @@ _Static_assert(ERX_FILE_REPLY_HEAD_MAX <= sizeof(((erx_file_cell_t *)0)->head), 
 
 /* What a record does to its request slot, by the slot's state and the record's number. */
 typedef enum slot_decision {
-	DECIDE_REFUSE,	/* EINVAL; nothing runs */
+	DECIDE_REFUSE,	/* ERX_FILE_EINVAL; nothing runs */
 	DECIDE_REPLAY,	/* the kept reply; nothing runs */
 	DECIDE_PENDING,	/* wait; nothing runs */
 	DECIDE_RUN	/* the record runs */
@@ -320,7 +319,7 @@ run(erx_file_core_t *c, uint32_t image, uint8_t index, uint32_t number, const er
 
 	/* Never empty: a slot has one record in flight, an ended index none past its detached ones. */
 	if (e == FLIGHT_NONE) {
-		answer_status(a, EINVAL);
+		answer_status(a, ERX_FILE_EINVAL);
 		return;
 	}
 	f = erx_file_flight_take(c, FLIGHT_IMAGE, place);
@@ -386,13 +385,13 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 	slot_t *s;
 
 	if (im == NULL || msg_len < sizeof(w) + sizeof(op)) {
-		answer_status(a, EINVAL);
+		answer_status(a, ERX_FILE_EINVAL);
 		return;
 	}
 	memcpy(&w, msg, sizeof(w));
 	memcpy(&op, (const uint8_t *)msg + sizeof(w), sizeof(op));
 	if (w.slot >= im->area.nslots || (w.zero[0] | w.zero[1] | w.zero[2]) != 0) {
-		answer_status(a, EINVAL);
+		answer_status(a, ERX_FILE_EINVAL);
 		return;
 	}
 	s = &im->slot[w.slot];
@@ -401,7 +400,7 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 		if (cancel_valid(msg, msg_len))
 			cancel(c, s, w.sequence, a);
 		else
-			answer_status(a, EINVAL);
+			answer_status(a, ERX_FILE_EINVAL);
 		return;
 	}
 	switch (slot_decide(s->state, s->number, w.sequence)) {
@@ -418,10 +417,10 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 		if (decode(im, w.slot, msg, msg_len, &c->room[erx_file_image_place(c, image, w.slot)], &r))
 			run(c, image, w.slot, w.sequence, &r, a);
 		else
-			answer_status(a, EINVAL);
+			answer_status(a, ERX_FILE_EINVAL);
 		return;
 	default:
-		answer_status(a, EINVAL);
+		answer_status(a, ERX_FILE_EINVAL);
 		return;
 	}
 }
@@ -525,9 +524,16 @@ erx_file_flight_finish(erx_file_core_t *c, uint32_t e)
 	c->free_flight = e;
 }
 
+/* What a reply's tail may leave of the bytes it lies in. */
+typedef enum tail_fit {
+	TAIL_WITHIN,	/* an owner's slot, whose bytes past the tail are no part of the reply */
+	TAIL_EXACT	/* a reply in one piece, which ends where its tail ends */
+} tail_fit_t;
+
+/* erx_file_reply, with a reply's tail held to its bytes as fit says. */
 static done_t
 reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head, size_t head_len,
-    const void *slot, size_t slot_len, erx_file_reply_t *out, uint8_t *copy)
+    const void *slot, size_t slot_len, tail_fit_t fit, erx_file_reply_t *out, uint8_t *copy)
 {
 	flight_t *f = erx_file_flight_named(c, owner, tag, op, FLIGHT_IMAGE);
 	/* A reply's tail lands in the record's data slot, so it is held to that slot's bytes. */
@@ -543,7 +549,8 @@ reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const
 		erx_file_flight_finish(c, tag.entry);
 		return ((done_t){ .ok = true });
 	}
-	if (!erx_file_reply_decode(&f->record, head, head_len, slot, bound, copy, out)) {
+	if (!erx_file_reply_decode(&f->record, head, head_len, slot, bound, copy, out) ||
+	    (fit == TAIL_EXACT && out->tail.len != slot_len)) {
 		c->dropped++;
 		return ((done_t){ .ok = false });
 	}
@@ -557,7 +564,7 @@ erx_file_effects_t
 erx_file_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, const void *head,
     size_t head_len, const void *slot, size_t slot_len, erx_file_reply_t *out, uint8_t *copy)
 {
-	return (erx_file_leave(c, reply(c, owner, tag, op, head, head_len, slot, slot_len, out, copy)));
+	return (erx_file_leave(c, reply(c, owner, tag, op, head, head_len, slot, slot_len, TAIL_WITHIN, out, copy)));
 }
 
 erx_file_effects_t
@@ -568,14 +575,15 @@ erx_file_reply_bytes(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uin
 	size_t head = len;
 	int32_t status;
 
-	/* The head's size is the record's reply's for its status; erx_file_reply refuses a short one. */
+	/* The head's size is the record's reply's for its status; reply refuses a short one. */
 	if (f != NULL && len >= sizeof(status)) {
 		memcpy(&status, bytes, sizeof(status));
 		head = erx_file_reply_head_size(&f->record, status);
 		if (head > len)
 			head = len;
 	}
-	return (erx_file_reply(c, owner, tag, op, bytes, head, (const uint8_t *)bytes + head, len - head, out, copy));
+	return (erx_file_leave(c, reply(c, owner, tag, op, bytes, head, (const uint8_t *)bytes + head, len - head,
+	    TAIL_EXACT, out, copy)));
 }
 
 uint64_t

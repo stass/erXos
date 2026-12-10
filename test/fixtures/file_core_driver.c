@@ -631,6 +631,7 @@ test_whole(void)
 	CHECK(!answer_whole(&wd, a.tag, 0, READ_COUNT, 5, 3, &ring), "a reply shorter than its status word");
 	CHECK(!answer_whole(&wd, a.tag, 0, READ_COUNT, 5, head - 1, &ring), "a reply cut inside its head");
 	CHECK(!answer_whole(&wd, a.tag, 0, READ_COUNT, 5, head + READ_COUNT - 1, &ring), "a reply cut inside its tail");
+	CHECK(!answer_whole(&wd, a.tag, 0, READ_COUNT, 5, head + READ_COUNT + 1, &ring), "a reply with a byte past its tail");
 	CHECK(answer_whole(&wd, a.tag, 0, READ_COUNT, 5, head + READ_COUNT, &ring) && ring == wd.label[0],
 	    "the whole reply not taken");
 	CHECK(reply.tail.len == READ_COUNT && wd.area[0]->slots[2 * ERX_PROG_DATA_SLOT_BYTES] == 5 &&
