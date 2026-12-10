@@ -85,7 +85,7 @@ opens_of(const erx_file_shape_t *sh)
 	return ((size_t)sh->grants * ERX_FILE_GRANT_OPENS);
 }
 
-/* The bytes before the open rows, which init writes; the open rows are written as their opens reach them. */
+/* The bytes before the open rows, which init writes; the open and node rows are written as their tables reach them. */
 static size_t
 head_size(const erx_file_shape_t *sh)
 {
@@ -97,7 +97,7 @@ head_size(const erx_file_shape_t *sh)
 size_t
 erx_file_core_size(const erx_file_shape_t *sh)
 {
-	return (head_size(sh) + opens_of(sh) * sizeof(open_row_t));
+	return (head_size(sh) + opens_of(sh) * sizeof(open_row_t) + (size_t)sh->nodes * sizeof(node_row_t));
 }
 
 erx_file_core_t *
@@ -107,19 +107,24 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 
 	_Static_assert(sizeof(erx_file_core_t) % alignof(max_align_t) == 0 && sizeof(image_t) % alignof(flight_t) == 0 &&
 	    sizeof(flight_t) % alignof(lane_t) == 0 && sizeof(lane_t) % alignof(owner_t) == 0 &&
-	    sizeof(owner_t) % alignof(grant_t) == 0 && sizeof(grant_t) % alignof(open_row_t) == 0,
+	    sizeof(owner_t) % alignof(grant_t) == 0 && sizeof(grant_t) % alignof(open_row_t) == 0 &&
+	    sizeof(open_row_t) % alignof(node_row_t) == 0,
 	    "the core's arrays follow it aligned");
 	/*
 	 * An end record's tag names a row past the flights: every caller's records
-	 * in flight, every grant row and every open row fit its 32-bit entry, for
-	 * every shape init takes (docs/design-file-requests.md, "What the tables cost").
+	 * in flight, every grant row, every open row and every node row fit its
+	 * 32-bit entry, for every shape init takes (docs/design-file-requests.md, "What the tables cost").
 	 */
 	_Static_assert((uint64_t)ERX_FILE_IMAGES_MAX * (ERX_PROG_DATA_SLOTS_MAX + ERX_FILE_LANE_POSITIONS) +
-	    ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS < FLIGHT_NONE,
-	    "an end record's tag names every row");
+	    ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS + ERX_FILE_NODE_ROWS_MAX <
+	    FLIGHT_NONE, "an end record's tag names every row");
+	_Static_assert(ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS +
+	    ERX_FILE_NODE_ROWS_MAX < ROW_NONE, "a row's id on the hand-on queue is never ROW_NONE");
+	_Static_assert(sizeof(node_row_t) <= 384, "a node row is at most 384 bytes");
 	/* One caller table holds images and lanes. */
 	if ((size_t)sh->images + sh->lanes > ERX_FILE_IMAGES_MAX || sh->images + sh->lanes == 0 ||
 	    (sh->lanes > 0 && (sh->owners == 0 || sh->grants == 0)) || sh->grants > ERX_FILE_GRANT_ROWS_MAX ||
+	    sh->nodes > ERX_FILE_NODE_ROWS_MAX || (sh->lanes == 0 && sh->nodes > 0) ||
 	    (sh->label_end >> INDEX_BITS) < 2)
 		return (NULL);
 	memset(mem, 0, head_size(sh));
@@ -128,6 +133,8 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->lanes = sh->lanes;
 	c->owners = sh->owners;
 	c->grants = sh->grants;
+	c->nodes = sh->nodes;
+	c->node_free = ROW_NONE;
 	c->generation_end = sh->label_end >> INDEX_BITS;
 	c->owner_next = ERX_FILE_OWNER_SESSION + 1;
 	c->grant_next = 1;
@@ -138,6 +145,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->owner = (owner_t *)(c->lane + sh->lanes);
 	c->grant = (grant_t *)(c->owner + sh->owners);
 	c->open = (open_row_t *)(c->grant + sh->grants);
+	c->node = (node_row_t *)(c->open + opens_of(sh));
 	for (uint32_t i = 0; i < c->flights; i++)
 		c->flight[i].next = i + 1 < c->flights ? i + 1 : FLIGHT_NONE;
 	c->free_flight = 0;

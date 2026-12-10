@@ -15,8 +15,8 @@
  * is queued, and erx_file_row_next, a pure function, is the one place a made
  * row's state changes: row_step applies it and does what it says, queuing
  * the row or freeing its index.  Every row that carries a word ends in two
- * moves.  The event that ends it makes it queued, or a grant ending until its
- * table has no row in use, so it reaches the owner behind every record handed
+ * moves.  The event that ends it makes it queued, or a grant or a node row
+ * ending until nothing rests on it, so it reaches the owner behind every record handed
  * on through the grant; a later such event finds it so and does nothing.  Its
  * word then comes back once: it leaves the row with its end record or its
  * client's close, and no state that has let it go holds it again.  An
@@ -24,10 +24,23 @@
  * is queued free, and each row goes once its word is taken, a grant once its
  * table is empty too, so no row outlives its owner.
  *
- * An end record is its row: the queue links rows, and an end record's tag
- * names its row's id past the records in flight, so queuing one never needs
- * room.  A lane's index is given out again once no record from it is in
- * flight; a grant row names its lane by label, so it outlives the index.
+ * An end record is its row: the hand-on queue links rows, and an end
+ * record's tag names its row's id past the records in flight, so queuing one
+ * never needs room.  One function, handon, links an entry onto that queue,
+ * and it marks the step's answer to trigger the core's port, so no step
+ * queues without its caller triggering the port: each public step answers
+ * the mark, and the port's input task takes the queue by erx_file_next.  A
+ * lane's index is given out again once no record from it is in flight; a
+ * grant row names its lane by label, so it outlives the index.
+ *
+ * A node row is a row of the core's node table, made at a fill with its
+ * row's open as its word, and ends as a grant does: its values emptied, or
+ * the share's close, make it ending, and its close is queued once no core
+ * open and no record on its row's open with the owner rests on it.
+ * release/1 instead lets an idle row go in its own step, its word in the
+ * call's answer.  The table gives out the row it freed last, and a row never
+ * written only when no written row is free, so the rows it has written are at
+ * most the most in use at once.
  */
 
 #include <errno.h>
@@ -68,17 +81,21 @@ erx_file_row_queued(row_state_t s)
 
 /*
  * The row state machine (docs/design-file-requests.md, "Every row ends
- * once"), for a grant row or an open row.  A row made is ROW_LIVE, a grant,
- * or ROW_MAKING, an open; ROW_GO frees its index, which retires at its last
- * generation.  An owner's end leaves every row a state that needs only its
- * word taken and, for a grant, its table emptied: the owner's queued rows
- * have left the queue first, so a row that holds a word is queued again.
+ * once"), for a grant row, an open row or a node row.  A row made is
+ * ROW_LIVE, a grant or a node row, or ROW_MAKING, an open; ROW_GO frees its
+ * index, which retires at its last generation.  A grant and a node row rest
+ * on what is made through them, so they end ROW_ENDING until nothing rests on
+ * them; an open rests on nothing and is queued at once.  An owner's end
+ * leaves every row a state that needs only its word taken and, for a grant,
+ * its table emptied: the owner's queued rows have left the queue first, so a
+ * row that holds a word is queued again.
  */
 row_next_t
-erx_file_row_next(bool grant, row_state_t s, row_event_t ev)
+erx_file_row_next(row_kind_t kind, row_state_t s, row_event_t ev)
 {
 #define	TO(state, act)	((row_next_t){ (uint8_t)(state), (uint8_t)(act) })
 	const row_next_t stay = TO(s, ROW_STAY), go = TO(ROW_FREE, ROW_GO);
+	const bool grant = kind == ROW_GRANT, open = kind == ROW_OPEN;
 
 	if (ev == ROW_OWNER_END) {
 		if (erx_file_row_holds(s))
@@ -90,22 +107,25 @@ erx_file_row_next(bool grant, row_state_t s, row_event_t ev)
 	}
 	switch (s) {
 	case ROW_MAKING:
-		if (grant)
+		if (!open)
 			return (stay);
 		return (ev == ROW_MADE ? TO(ROW_LIVE, ROW_STAY) : ev == ROW_MADE_LATE ? TO(ROW_QUEUED, ROW_QUEUE) :
 		    ev == ROW_UNMADE ? go : stay);
 	case ROW_LIVE:
 		if (ev == ROW_END)
-			return (grant ? TO(ROW_ENDING, ROW_STAY) : TO(ROW_QUEUED, ROW_QUEUE));
-		return (ev == ROW_CLOSE && !grant ? TO(ROW_CLOSING, ROW_STAY) : stay);
+			return (open ? TO(ROW_QUEUED, ROW_QUEUE) : TO(ROW_ENDING, ROW_STAY));
+		/* release/1: an idle node row goes in its own step, its word in the call's answer, with no closing. */
+		if (ev == ROW_RELEASE)
+			return (kind == ROW_NODE ? go : stay);
+		return (ev == ROW_CLOSE && open ? TO(ROW_CLOSING, ROW_STAY) : stay);
 	case ROW_ENDING:
-		return (ev == ROW_EMPTY && grant ? TO(ROW_QUEUED, ROW_QUEUE) : stay);
+		return (ev == ROW_EMPTY && !open ? TO(ROW_QUEUED, ROW_QUEUE) : stay);
 	case ROW_QUEUED:
 		return (ev == ROW_TAKEN ? TO(ROW_SENT, ROW_STAY) : stay);
 	case ROW_SENT:
 		return (ev == ROW_ANSWERED ? go : stay);
 	case ROW_CLOSING:
-		return (ev == ROW_CLOSED && !grant ? go : stay);
+		return (ev == ROW_CLOSED && open ? go : stay);
 	case ROW_DEAD_QUEUED:
 		if (ev != ROW_TAKEN)
 			return (stay);
@@ -124,11 +144,37 @@ open_at(erx_file_core_t *c, uint32_t g, uint32_t place)
 	return (&c->open[(size_t)g * OPENS + place]);
 }
 
-/* The row an end record's id names: a grant row's index, or past them an open row's place among the tables. */
+/* The first node row's id: the grant rows' and the open rows' come before. */
+static uint32_t
+nodes_from(const erx_file_core_t *c)
+{
+	return (c->grants + c->grants * OPENS);
+}
+
+static row_kind_t
+row_kind(const erx_file_core_t *c, uint32_t id)
+{
+	return (id < c->grants ? ROW_GRANT : id < nodes_from(c) ? ROW_OPEN : ROW_NODE);
+}
+
+/* The row an end record's id names: a grant row's index, past them an open row's place among the tables, then a node row's. */
 static row_t *
 row_at(erx_file_core_t *c, uint32_t id)
 {
-	return (id < c->grants ? &c->grant[id].row : &c->open[id - c->grants].row);
+	switch (row_kind(c, id)) {
+	case ROW_GRANT:
+		return (&c->grant[id].row);
+	case ROW_OPEN:
+		return (&c->open[id - c->grants].row);
+	default:
+		return (&c->node[id - nodes_from(c)].row);
+	}
+}
+
+static uint32_t
+node_id(const erx_file_core_t *c, uint32_t n)
+{
+	return (nodes_from(c) + n);
 }
 
 static uint32_t
@@ -227,9 +273,13 @@ named_open(erx_file_core_t *c, uint64_t label, uint64_t number, uint32_t *g, uin
 	return (o->row.state == ROW_LIVE && o->row.generation == number >> 32 ? o : NULL);
 }
 
-/* Queues row id behind everything queued before it. */
+/*
+ * The one function that links an entry onto the hand-on queue, behind
+ * everything queued before it: it marks the step's answer to trigger the
+ * core's port, so queuing and the trigger are one act.
+ */
 static void
-queue(erx_file_core_t *c, uint32_t id)
+handon(erx_file_core_t *c, uint32_t id)
 {
 	row_at(c, id)->next = ROW_NONE;
 	if (c->queue_tail == ROW_NONE)
@@ -237,6 +287,17 @@ queue(erx_file_core_t *c, uint32_t id)
 	else
 		row_at(c, c->queue_tail)->next = id;
 	c->queue_tail = id;
+	c->port = true;
+}
+
+/* The step's mark, for its answer: whether it queued; the next step starts unmarked. */
+static bool
+port_mark(erx_file_core_t *c)
+{
+	bool port = c->port;
+
+	c->port = false;
+	return (port);
 }
 
 /* Whether grant g's table is full: no row never written and none free. */
@@ -279,15 +340,70 @@ grant_settle(erx_file_core_t *c, uint32_t g)
 		row_step(c, g, ROW_EMPTY);
 }
 
-/* Frees row id's index, or retires it after its last generation; an open row leaves its table's rows in use. */
+/* A node row ending with nothing resting on it: its close is queued. */
+static void
+node_settle(erx_file_core_t *c, uint32_t n)
+{
+	const node_row_t *nr = &c->node[n];
+
+	if (nr->row.state == ROW_ENDING && nr->cores == 0 && nr->with == 0)
+		row_step(c, node_id(c, n), ROW_EMPTY);
+}
+
+/* Links live node row n at the most recently used end of its owner's list. */
+static void
+use_link(erx_file_core_t *c, uint32_t n)
+{
+	node_row_t *nr = &c->node[n];
+	owner_t *o = live_owner(c, nr->owner);
+
+	nr->use_prev = o->use_tail;
+	nr->use_next = ROW_NONE;
+	if (o->use_tail == ROW_NONE)
+		o->use_head = n;
+	else
+		c->node[o->use_tail].use_next = n;
+	o->use_tail = n;
+}
+
+static void
+use_unlink(erx_file_core_t *c, uint32_t n)
+{
+	node_row_t *nr = &c->node[n];
+	owner_t *o = live_owner(c, nr->owner);
+
+	if (nr->use_prev == ROW_NONE)
+		o->use_head = nr->use_next;
+	else
+		c->node[nr->use_prev].use_next = nr->use_next;
+	if (nr->use_next == ROW_NONE)
+		o->use_tail = nr->use_prev;
+	else
+		c->node[nr->use_next].use_prev = nr->use_prev;
+}
+
+/*
+ * Frees row id's index, or retires it after its last generation: an open row
+ * leaves its table's rows in use, and a free node row is the next its table
+ * gives out.
+ */
 static void
 row_free(erx_file_core_t *c, uint32_t id)
 {
-	uint32_t place, g = row_grant(c, id, &place);
 	row_t *r = row_at(c, id);
-	grant_t *gr = &c->grant[g];
+	uint32_t place, g;
+	grant_t *gr;
 
 	r->state = r->generation == GENERATION_LAST ? ROW_RETIRED : ROW_FREE;
+	if (row_kind(c, id) == ROW_NODE) {
+		if (r->state == ROW_FREE) {
+			r->next = c->node_free;
+			c->node_free = id - nodes_from(c);
+		}
+		return;
+	}
+	g = row_grant(c, id, &place);
+	gr = &c->grant[g];
 	if (place == ROW_NONE)
 		return;
 	gr->used--;
@@ -303,33 +419,148 @@ row_free(erx_file_core_t *c, uint32_t id)
 
 /*
  * Steps row id by ev as erx_file_row_next says: the row keeps no word in a
- * state that holds none, and is queued or freed, and a grant whose step may
- * have left its table settles, as does the grant of an open that goes.
+ * state that holds none, a node row that stops being live leaves its owner's
+ * list by use, and the row is queued or freed; a grant or a node row whose
+ * step may have left nothing resting on it settles, as does the grant of an
+ * open that goes.
  */
 static void
 row_step(erx_file_core_t *c, uint32_t id, row_event_t ev)
 {
-	uint32_t place, g = row_grant(c, id, &place);
+	row_kind_t kind = row_kind(c, id);
+	uint32_t place, g = kind == ROW_NODE ? ROW_NONE : row_grant(c, id, &place);
 	row_t *r = row_at(c, id);
-	row_next_t n = erx_file_row_next(place == ROW_NONE, (row_state_t)r->state, ev);
+	row_next_t n = erx_file_row_next(kind, (row_state_t)r->state, ev);
 
+	if (kind == ROW_NODE && r->state == ROW_LIVE && n.state != ROW_LIVE)
+		use_unlink(c, id - nodes_from(c));
 	r->state = n.state;
 	if (!erx_file_row_holds((row_state_t)r->state))
 		r->word = 0;
 	switch (n.act) {
 	case ROW_QUEUE:
-		queue(c, id);
+		handon(c, id);
 		break;
 	case ROW_GO:
 		row_free(c, id);
-		if (place != ROW_NONE)
+		if (kind == ROW_OPEN)
 			grant_settle(c, g);
 		break;
 	default:
-		if (place == ROW_NONE && ev != ROW_EMPTY)
+		if (kind == ROW_GRANT && ev != ROW_EMPTY)
 			grant_settle(c, g);
+		else if (kind == ROW_NODE && ev != ROW_EMPTY)
+			node_settle(c, id - nodes_from(c));
 		break;
 	}
+}
+
+/* The node table gives out the row it freed last, and a row never written only when no written row is free. */
+static uint32_t
+node_take(erx_file_core_t *c, uint32_t *generation)
+{
+	uint32_t n;
+
+	if (c->node_free != ROW_NONE) {
+		n = c->node_free;
+		c->node_free = c->node[n].row.next;
+		*generation = c->node[n].row.generation + 1;
+		return (n);
+	}
+	if (c->node_fresh == c->nodes)
+		return (ROW_NONE);
+	/* A row never written, free since the core began: its first row has generation 1. */
+	*generation = 1;
+	return (c->node_fresh++);
+}
+
+uint32_t
+erx_file_node_make(erx_file_core_t *c, uint32_t owner, uint64_t path, uint64_t word)
+{
+	uint32_t n, generation;
+
+	if (live_owner(c, owner) == NULL || (n = node_take(c, &generation)) == ROW_NONE)
+		return (ROW_NONE);
+	c->node[n] = (node_row_t){ .row = { .word = word, .generation = generation, .state = ROW_LIVE }, .owner = owner,
+	    .path = path };
+	use_link(c, n);
+	return (n);
+}
+
+void
+erx_file_node_touch(erx_file_core_t *c, uint32_t n)
+{
+	if (c->node[n].row.state != ROW_LIVE)
+		return;
+	use_unlink(c, n);
+	use_link(c, n);
+}
+
+static uint32_t *
+node_rest(erx_file_core_t *c, uint32_t n, node_rest_t rest)
+{
+	return (rest == NODE_CORE_OPEN ? &c->node[n].cores : &c->node[n].with);
+}
+
+void
+erx_file_node_hold(erx_file_core_t *c, uint32_t n, node_rest_t rest)
+{
+	(*node_rest(c, n, rest))++;
+}
+
+void
+erx_file_node_let(erx_file_core_t *c, uint32_t n, node_rest_t rest)
+{
+	(*node_rest(c, n, rest))--;
+	node_settle(c, n);
+}
+
+void
+erx_file_node_empty(erx_file_core_t *c, uint32_t n)
+{
+	row_step(c, node_id(c, n), ROW_END);
+}
+
+/*
+ * The least recently used idle node row of owner, the rule by which release/1
+ * lets a row go and the share closes one: no core open on it and no record on
+ * its row's open with the owner, so a row in use and a read in flight on a
+ * row's open are never let go.  ROW_NONE when it has none.
+ */
+static uint32_t
+node_idle(const erx_file_core_t *c, const owner_t *o)
+{
+	for (uint32_t n = o->use_head; n != ROW_NONE; n = c->node[n].use_next)
+		if (c->node[n].cores == 0 && c->node[n].with == 0)
+			return (n);
+	return (ROW_NONE);
+}
+
+bool
+erx_file_node_close_idle(erx_file_core_t *c, uint32_t owner)
+{
+	owner_t *o = live_owner(c, owner);
+	uint32_t n = o == NULL ? ROW_NONE : node_idle(c, o);
+
+	if (n == ROW_NONE)
+		return (false);
+	row_step(c, node_id(c, n), ROW_END);
+	return (true);
+}
+
+bool
+erx_file_release(erx_file_core_t *c, uint32_t owner, erx_file_served_t *done)
+{
+	owner_t *o = live_owner(c, owner);
+	uint32_t n = o == NULL ? ROW_NONE : node_idle(c, o);
+
+	*done = (erx_file_served_t){ 0 };
+	if (n == ROW_NONE)
+		return (false);
+	done->back = (erx_file_back_t){ .kind = ERX_FILE_BACK_CLUNK, .word = c->node[n].row.word };
+	row_step(c, node_id(c, n), ROW_RELEASE);
+	done->port = port_mark(c);
+	return (true);
 }
 
 /* Grant row g ends: no record finds it, each of its live owner opens ends, and its end record follows its last open. */
@@ -362,10 +593,11 @@ erx_file_lane_up(erx_file_core_t *c, erx_file_lane_server_t *end, uint64_t domai
 }
 
 bool
-erx_file_lane_down(erx_file_core_t *c, uint64_t label)
+erx_file_lane_down(erx_file_core_t *c, uint64_t label, bool *port)
 {
 	lane_t *l = live_lane(c, label);
 
+	*port = false;
 	if (l == NULL)
 		return (false);
 	for (uint32_t p = 0; p < ERX_FILE_LANE_POSITIONS; p++) {
@@ -381,6 +613,7 @@ erx_file_lane_down(erx_file_core_t *c, uint64_t label)
 		if (c->grant[g].row.state == ROW_LIVE && c->grant[g].lane == label)
 			grant_end(c, g);
 	lane_settle(l);
+	*port = port_mark(c);
 	return (true);
 }
 
@@ -594,19 +827,21 @@ erx_file_owner_start(erx_file_core_t *c, uint32_t *owner)
 		/* Owner numbers are never given twice: once the counter wraps no owner starts. */
 		if (c->owner_next == ERX_FILE_OWNER_SESSION)
 			return (false);
-		c->owner[i] = (owner_t){ .live = true, .id = c->owner_next++ };
+		c->owner[i] = (owner_t){ .live = true, .id = c->owner_next++, .use_head = ROW_NONE, .use_tail = ROW_NONE };
 		*owner = c->owner[i].id;
 		return (true);
 	}
 	return (false);
 }
 
-/* The owner whose row id is: its grant's. */
+/* The owner whose row id is: a node row's own, or its grant's. */
 static uint32_t
 row_owner(const erx_file_core_t *c, uint32_t id)
 {
 	uint32_t place;
 
+	if (row_kind(c, id) == ROW_NODE)
+		return (c->node[id - nodes_from(c)].owner);
 	return (c->grant[row_grant(c, id, &place)].owner);
 }
 
@@ -632,10 +867,11 @@ unqueue_owner(erx_file_core_t *c, uint32_t owner)
 }
 
 bool
-erx_file_owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
+erx_file_owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring, bool *port)
 {
 	owner_t *o = live_owner(c, owner);
 
+	*port = false;
 	if (o == NULL)
 		return (false);
 	*nring = 0;
@@ -678,7 +914,11 @@ erx_file_owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t 
 		for (uint32_t i = 0; i < c->grant[g].fresh; i++)
 			row_step(c, open_id(c, g, i), ROW_OWNER_END);
 	}
+	for (uint32_t n = 0; n < c->node_fresh; n++)
+		if (c->node[n].owner == owner)
+			row_step(c, node_id(c, n), ROW_OWNER_END);
 	o->live = false;
+	*port = port_mark(c);
 	return (true);
 }
 
@@ -715,20 +955,23 @@ erx_file_grant(erx_file_core_t *c, uint32_t owner, uint64_t domain, erx_file_rig
 }
 
 int
-erx_file_revoke(erx_file_core_t *c, uint32_t owner, uint64_t number)
+erx_file_revoke(erx_file_core_t *c, uint32_t owner, uint64_t number, bool *port)
 {
 	uint32_t g = live_grant(c, number);
 
+	*port = false;
 	if (g == ROW_NONE || c->grant[g].owner != owner)
 		return (EACCES);
 	grant_end(c, g);
+	*port = port_mark(c);
 	return (0);
 }
 
 bool
 erx_file_next(erx_file_core_t *c, erx_file_carry_t *out)
 {
-	uint32_t id = c->queue_head, place, g;
+	uint32_t id = c->queue_head, place;
+	row_kind_t kind;
 	row_t *r;
 
 	if (id == ROW_NONE)
@@ -738,16 +981,20 @@ erx_file_next(erx_file_core_t *c, erx_file_carry_t *out)
 	if (c->queue_head == ROW_NONE)
 		c->queue_tail = ROW_NONE;
 	r->next = ROW_NONE;
-	g = row_grant(c, id, &place);
-	*out = (erx_file_carry_t){ .owner = c->grant[g].owner, .back = { .kind = r->state == ROW_QUEUED ?
+	kind = row_kind(c, id);
+	*out = (erx_file_carry_t){ .owner = row_owner(c, id), .back = { .kind = r->state == ROW_QUEUED ?
 	    ERX_FILE_BACK_CLUNK : ERX_FILE_BACK_FREE, .word = r->word } };
 	if (out->back.kind == ERX_FILE_BACK_CLUNK) {
+		static const uint8_t ends[ROW_KINDS] = { [ROW_GRANT] = ERX_FILE_END_GRANT, [ROW_OPEN] = ERX_FILE_END_OPEN,
+		    [ROW_NODE] = ERX_FILE_END_NODE };
+
 		out->tag = (erx_file_tag_t){ .entry = c->flights + id, .generation = r->generation };
 		out->op = ERX_FILE_OP_CLOSE;
-		out->end = place == ROW_NONE ? ERX_FILE_END_GRANT : ERX_FILE_END_OPEN;
+		out->end = ends[kind];
 		out->nwords = 1;
-		out->word[0] = place == ROW_NONE ? out->back.word : c->grant[g].row.word;
-		if (place != ROW_NONE)
+		/* An open's close carries its grant's word, then its own; a grant's or a node row's its own alone. */
+		out->word[0] = kind == ROW_OPEN ? c->grant[row_grant(c, id, &place)].row.word : out->back.word;
+		if (kind == ROW_OPEN)
 			out->word[out->nwords++] = out->back.word;
 	}
 	row_step(c, id, ROW_TAKEN);
@@ -764,14 +1011,16 @@ end_answered(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op
 	uint32_t id = tag.entry - c->flights, g, place;
 	row_t *r;
 
-	if (op != ERX_FILE_OP_CLOSE || id >= c->grants + c->grants * OPENS)
+	if (op != ERX_FILE_OP_CLOSE || id >= nodes_from(c) + c->node_fresh)
 		return (false);
-	g = row_grant(c, id, &place);
 	/* An open row past its table's fresh rows was never written, and is not read. */
-	if (place != ROW_NONE && place >= c->grant[g].fresh)
-		return (false);
+	if (row_kind(c, id) == ROW_OPEN) {
+		g = row_grant(c, id, &place);
+		if (place >= c->grant[g].fresh)
+			return (false);
+	}
 	r = row_at(c, id);
-	if (r->state != ROW_SENT || r->generation != tag.generation || c->grant[g].owner != owner)
+	if (r->state != ROW_SENT || r->generation != tag.generation || row_owner(c, id) != owner)
 		return (false);
 	row_step(c, id, ROW_ANSWERED);
 	return (true);
@@ -859,6 +1108,7 @@ erx_file_serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uin
 	if (tag.entry >= c->flights) {
 		if (word != NULL || !end_answered(c, owner, tag, op))
 			goto drop;
+		done->port = port_mark(c);
 		return (true);
 	}
 	if ((f = erx_file_flight_named(c, owner, tag, op, FLIGHT_LANE)) == NULL)
@@ -887,6 +1137,7 @@ erx_file_serve_reply(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uin
 	}
 	erx_file_flight_finish(c, tag.entry);
 	lane_settle(l);
+	done->port = port_mark(c);
 	return (true);
 drop:
 	c->dropped++;

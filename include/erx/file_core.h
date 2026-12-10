@@ -34,12 +34,15 @@
 * record lane is a caller, as an image is; the owners write grant rows into
 * the core and take them back; the core numbers each client domain's opens
 * and makes the checks of "What the core compares" before a record reaches
-* an owner.  Each grant and open row keeps an owner word the core never
+* an owner.  Each grant, open and node row keeps an owner word the core never
 * reads, handed to the owner with each record that reaches the row and
 * handed back once, at the row's end: by an end record, a close the core
-* queues of its own, or in erx_file_serve_reply's answer.  After every call
-* its caller hands on the end records erx_file_next gives, in order, before
-* anything a later call returns.
+* queues of its own, or in the answer of erx_file_serve_reply or
+* erx_file_release.  Whatever a step gives its runtime goes through the
+* core's one hand-on queue, and the step that queues answers port: its
+* caller triggers the core's port after letting go of the lock, and the
+* port's input task takes the queue by erx_file_next, in order, until it is
+* empty.
 */
 
 #include <stdbool.h>
@@ -96,15 +99,17 @@ typedef struct erx_file_answer {
 /*
  * A core's tables: images programs' images and lanes client domains'
  * record lanes, the entries of one caller table whose labels are below
- * label_end; owners owner rows; and grants grant rows of every owner, each
- * with its own table of ERX_FILE_GRANT_OPENS open rows.  A session's core
- * has no lanes, owners or grants, and a server's with no programs no images.
+ * label_end; owners owner rows; grants grant rows of every owner, each
+ * with its own table of ERX_FILE_GRANT_OPENS open rows; and nodes the rows of
+ * the node table, which every owner's fills share.  A session's core has no
+ * lanes, owners, grants or nodes, and a server's with no programs no images.
  */
 typedef struct erx_file_shape {
 	uint32_t	images;
 	uint32_t	lanes;
 	uint32_t	owners;
 	uint32_t	grants;
+	uint32_t	nodes;
 	uint64_t	label_end;
 } erx_file_shape_t;
 
@@ -124,6 +129,13 @@ typedef enum erx_file_rights {
  * and open row past the records in flight in its 32-bit entry.
  */
 #define ERX_FILE_GRANT_ROWS_MAX	(1u << 16)
+
+/*
+ * The most node rows a core is laid out with (docs/design-file-requests.md,
+ * "Where filled values live"), a server's node table: an end record's tag
+ * names each past the open rows.
+ */
+#define ERX_FILE_NODE_ROWS_MAX	(1u << 20)
 
 /*
  * A word the core hands back, with its kind, which only the core knows
@@ -147,7 +159,8 @@ typedef struct erx_file_back {
 typedef enum erx_file_end {
 	ERX_FILE_END_NONE,	/* a client's record, not an end record */
 	ERX_FILE_END_OPEN,	/* an owner open: a close of its own, or the client's close */
-	ERX_FILE_END_GRANT	/* a grant, once its last open has ended */
+	ERX_FILE_END_GRANT,	/* a grant, once its last open has ended */
+	ERX_FILE_END_NODE	/* a node row: the close of its row's open, once nothing rests on the row */
 } erx_file_end_t;
 
 /*
@@ -156,7 +169,8 @@ typedef enum erx_file_end {
  * as decoded for a client's record and NULL for an end record, and the
  * owner words of the places it reached, its grant's first and then each
  * open's.  An end record of an open carries its grant's word and the
- * open's, of a grant the grant's.  back is the word the step hands back:
+ * open's, of a grant the grant's, of a node row its row's open's.  back is
+ * the word the step hands back:
  * an end record's row's and a client's close's open's, as clunk; or, from
  * erx_file_next alone, an ended owner's word, as free.
  */
@@ -178,10 +192,15 @@ typedef enum erx_file_lane_then {
 	ERX_FILE_LANE_THEN_CANCEL
 } erx_file_lane_then_t;
 
-/* What erx_file_serve_reply did besides: the lane whose bell to ring, 0 for none, and the word it hands back. */
+/*
+ * What erx_file_serve_reply or erx_file_release did besides: the lane whose
+ * bell to ring, 0 for none, the word it hands back, and whether it queued, so
+ * its caller triggers the core's port.
+ */
 typedef struct erx_file_served {
 	uint64_t	ring;
 	erx_file_back_t	back;
+	bool		port;
 } erx_file_served_t;
 
 /* The bytes of a core of that shape, which erx_file_core_init lays out. */
@@ -197,7 +216,8 @@ size_t	erx_file_core_size(const erx_file_shape_t *);
  * the block but the open rows, which are written only as each table's
  * opens reach them, so a row never written reads as free.  NULL when images and lanes together are
  * past ERX_FILE_IMAGES_MAX, the core has no caller, it has lanes but no
- * owner or grant row, grants is past ERX_FILE_GRANT_ROWS_MAX, or label_end
+ * owner or grant row, grants is past ERX_FILE_GRANT_ROWS_MAX, nodes past
+ * ERX_FILE_NODE_ROWS_MAX or a session's core has nodes, or label_end
  * leaves no generation.
  */
 erx_file_core_t	*erx_file_core_init(void *mem, const erx_file_shape_t *);
@@ -260,10 +280,10 @@ bool	erx_file_lane_up(erx_file_core_t *, erx_file_lane_server_t *end, uint64_t d
  * Ends the lane with label (connection_down): its records in flight lose
  * their destination, every grant row made on it becomes ending, as at
  * erx_file_revoke, queuing end records, and the opens an ended owner left on
- * it go.  After it returns the core writes nothing into the lane.  False
- * when label names no live lane.
+ * it go.  After it returns the core writes nothing into the lane.  *port
+ * says whether it queued.  False when label names no live lane.
  */
-bool	erx_file_lane_down(erx_file_core_t *, uint64_t label);
+bool	erx_file_lane_down(erx_file_core_t *, uint64_t label, bool *port);
 
 /*
  * Looks at position of the lane with label and steps what it finds: a record
@@ -289,10 +309,11 @@ bool	erx_file_owner_start(erx_file_core_t *, uint32_t *owner);
  * too.  Its grants' numbers name nothing from then (EACCES) and its opens'
  * numbers no open (EIO, a close ok).  ring, with room for a label of each
  * lane of the core's shape, gets the label of each lane it wrote an EIO
- * into, once, *nring of them, whose bells the caller rings.  False when
- * owner names no live owner, with nothing changed.
+ * into, once, *nring of them, whose bells the caller rings, and *port says
+ * whether it queued.  False when owner names no live owner, with nothing
+ * changed.
  */
-bool	erx_file_owner_end(erx_file_core_t *, uint32_t owner, uint64_t *ring, uint32_t *nring);
+bool	erx_file_owner_end(erx_file_core_t *, uint32_t owner, uint64_t *ring, uint32_t *nring, bool *port);
 
 /*
  * erx_file:grant/5: makes a grant row of owner on the live lane of client
@@ -307,12 +328,23 @@ int	erx_file_grant(erx_file_core_t *, uint32_t owner, uint64_t domain, erx_file_
 /*
  * erx_file:revoke/2: makes owner's grant number ending, queuing an end
  * record for each of its live owner opens, and its own once it has no open.
- * 0, or EACCES when number names no live grant of owner.
+ * 0, or EACCES when number names no live grant of owner.  *port says
+ * whether it queued.
  */
-int	erx_file_revoke(erx_file_core_t *, uint32_t owner, uint64_t number);
+int	erx_file_revoke(erx_file_core_t *, uint32_t owner, uint64_t number, bool *port);
 
 /*
- * Takes the next queued, oldest first, into out: an end record, its row's
+ * erx_file:release/1 (docs/design-file-requests.md, "Idle rows give way to a
+ * client's hold"): lets owner's least recently used idle node row go in this
+ * step, one with no core open and no record on its row's open with the
+ * owner, with no closing: done->back is its row's open's word, clunk, which
+ * the owner clunks before it calls its core again.  False, with done->back
+ * none, when owner has no idle row or is not live.
+ */
+bool	erx_file_release(erx_file_core_t *, uint32_t owner, erx_file_served_t *done);
+
+/*
+ * The port's input task: takes the next queued, oldest first, into out: an end record, its row's
  * word in out->back as clunk; or an ended owner's word alone, out->back
  * free and out->nwords 0, which the edge frees and hands no owner.  False
  * when nothing is queued.

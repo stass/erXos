@@ -26,7 +26,7 @@ class ErxFileServeTest < Minitest::Test
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
-           ending].freeze
+           ending table triggers release nodewords].freeze
 
 # Each seeded fault: the text it replaces, its replacement, the mode that must fail on it, and the
 # file it edits when that is not liberx/erx_file_serve.c.
@@ -80,7 +80,7 @@ MUTANTS = {
   'an owner\'s end leaving a live row without its word' =>
     ['return (TO(ROW_DEAD_QUEUED, ROW_QUEUE));', 'return (TO(ROW_DEAD, ROW_STAY));', 'rows'],
   'a grant\'s end record not queued when its table empties' =>
-    ['ev == ROW_EMPTY && grant ? TO(ROW_QUEUED, ROW_QUEUE) : stay', 'ev == ROW_EMPTY && grant ? TO(ROW_QUEUED, ROW_STAY) : stay',
+    ['ev == ROW_EMPTY && !open ? TO(ROW_QUEUED, ROW_QUEUE) : stay', 'ev == ROW_EMPTY && !open ? TO(ROW_QUEUED, ROW_STAY) : stay',
      'rows'],
   'an ending open sent a second close' =>
     ['return (ev == ROW_ANSWERED ? go : stay);', 'return (ev == ROW_ANSWERED ? go : ev == ROW_END ? TO(ROW_QUEUED, ROW_QUEUE) : stay);',
@@ -97,16 +97,36 @@ MUTANTS = {
   'an open being made kept at its owner\'s end' =>
     ['if (s == ROW_MAKING || s == ROW_SENT || s == ROW_CLOSING)', 'if (s == ROW_SENT || s == ROW_CLOSING)', 'ending'],
   'an end record answered as any operation' =>
-    ['if (op != ERX_FILE_OP_CLOSE || id >= c->grants + c->grants * OPENS)', 'if ((void)op, id >= c->grants + c->grants * OPENS)',
+    ['if (op != ERX_FILE_OP_CLOSE || id >= nodes_from(c) + c->node_fresh)', 'if ((void)op, id >= nodes_from(c) + c->node_fresh)',
      'ending'],
   'an end record answered past every row' =>
-    ['if (op != ERX_FILE_OP_CLOSE || id >= c->grants + c->grants * OPENS)', 'if (op != ERX_FILE_OP_CLOSE)', 'ending'],
+    ['if (op != ERX_FILE_OP_CLOSE || id >= nodes_from(c) + c->node_fresh)', 'if (op != ERX_FILE_OP_CLOSE)', 'ending'],
   'an end record answered before it was taken' =>
     ['if (r->state != ROW_SENT || r->generation', 'if (r->state == ROW_FREE || r->generation', 'ending'],
   'an end record answered with another generation' =>
     [' || r->generation != tag.generation || ', ' || ', 'ending'],
   'an end record answered by another owner' =>
-    ['r->generation != tag.generation || c->grant[g].owner != owner)', 'r->generation != tag.generation || ((void)owner, c->grant[g].owner == UINT32_MAX))', 'ending']
+    ['r->generation != tag.generation || row_owner(c, id) != owner)', 'r->generation != tag.generation || ((void)owner, row_owner(c, id) == UINT32_MAX))', 'ending'],
+  'a node row ending queued at once' =>
+    ['return (open ? TO(ROW_QUEUED, ROW_QUEUE) : TO(ROW_ENDING, ROW_STAY));',
+     'return (kind != ROW_GRANT ? TO(ROW_QUEUED, ROW_QUEUE) : TO(ROW_ENDING, ROW_STAY));', 'rows'],
+  'the node table giving out its never-written rows first' =>
+    ["\tif (c->node_free != ROW_NONE) {\n", "\tif (c->node_free != ROW_NONE && c->node_fresh == c->nodes) {\n", 'table'],
+  'a queue entry linked with no trigger of the port' => ["\tc->queue_tail = id;\n\tc->port = true;\n", "\tc->queue_tail = id;\n", 'triggers'],
+  'connection_down not answering its trigger' =>
+    ["\tlane_settle(l);\n\t*port = port_mark(c);\n", "\tlane_settle(l);\n\t*port = false;\n", 'triggers'],
+  'a node row closing while a record on its row\'s open is with the owner' =>
+    ['nr->cores == 0 && nr->with == 0', 'nr->cores == 0', 'triggers'],
+  'release/1\'s choice ignoring records on a row\'s open with the owner' =>
+    ['c->node[n].cores == 0 && c->node[n].with == 0', 'c->node[n].cores == 0', 'release'],
+  'a released row also sent a close' =>
+    ['return (kind == ROW_NODE ? go : stay);', 'return (kind == ROW_NODE ? TO(ROW_QUEUED, ROW_QUEUE) : stay);', 'release'],
+  'a released row left closing' =>
+    ['return (kind == ROW_NODE ? go : stay);', 'return (kind == ROW_NODE ? TO(ROW_SENT, ROW_STAY) : stay);', 'release'],
+  'a change report emptying node rows with no close' =>
+    ['return (ev == ROW_EMPTY && !open ? TO(ROW_QUEUED, ROW_QUEUE) : stay);', 'return (ev == ROW_EMPTY && kind == ROW_GRANT ? TO(ROW_QUEUED, ROW_QUEUE) : stay);', 'nodewords'],
+  'an ended owner\'s node rows left live' =>
+    ["\t\tif (c->node[n].owner == owner)\n", "\t\tif (c->node[n].owner == owner && false)\n", 'nodewords']
 }.freeze
 
   MODES.each do |mode|

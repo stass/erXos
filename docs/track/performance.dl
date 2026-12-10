@@ -2303,3 +2303,21 @@ item(id: :posix_thread_create_join_5x_linux, title: "posix, `thread-create-join`
     """).
   see(target: "docs/design-programs.md").
 }
+
+item(id: :serving_core_fill_past_share_not_taken, title: "serving core, a fill past what the share has free costs a later read a trip", severity: :low) {
+  body(text: """
+    **serving core, a fill past what the share has free costs a later read a trip.** A fill
+    that finds no free room in its owner's share makes room, dropping pages and closing idle
+    node rows, but is not taken in that step, since what it freed still counts until the
+    port's input task takes the dropped pages' words and the owner answers the closes; so a
+    later read of that data makes one trip to the owner, whose fill then finds the room
+    ([design-file-requests.md](design-file-requests.md), "The owner's share"). A stream of
+    reads past the share pays this on some of its fills. Measure with the serving core's
+    host test of a share of eight pages and a stream of reads over forty files: count the
+    records handed to the owner against the reads, and on QEMU `virt` (HVF) time a sequential
+    read of a file twice the share on `/data` beside one within it. Fixes: take the fill in
+    the same step once the drop leaves room counted, or charge a dropped page's bytes off at
+    its drop and bound what the hand-on queue holds instead.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+}
