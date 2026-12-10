@@ -93,6 +93,8 @@ class ErxTmpTreeTest < Minitest::Test
     source = File.read(TREE)
     Dir.mktmpdir('erx-tmp-tree-mutant-') do |work|
       cases, expected = erlang_cases(work)
+      # A seeded copy includes the tree's private header from beside it, as the tree does.
+      File.write(File.join(work, 'erx_tmp_tree_impl.h'), File.read(File.join(ROOT, 'liberx/erx_tmp_tree_impl.h')))
       MUTANTS.each do |name, (original, replacement, catcher)|
         assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
         mutant = File.join(work, "#{name.delete('^a-z')}.c")
@@ -127,13 +129,11 @@ class ErxTmpTreeTest < Minitest::Test
     [cases, expected]
   end
 
-  # Builds the driver over tree, a path to erx_tmp_tree.c or a seeded copy, which it includes.
+  # Builds the driver over tree, a path to erx_tmp_tree.c or a seeded copy.
   def driver(work, tree)
     program = File.join(work, "driver-#{File.basename(tree, '.c')}")
-    fixture = File.join(work, "#{File.basename(program)}.c")
-    File.write(fixture, File.read(File.join(ROOT, 'test/fixtures/tmp_tree_driver.c'))
-                            .sub('#include "../../liberx/erx_tmp_tree.c"', "#include \"#{tree}\""))
-    output, status = Open3.capture2e(COMPILER, *FLAGS, '-I', File.join(ROOT, 'include'), fixture, '-o', program,
+    output, status = Open3.capture2e(COMPILER, *FLAGS, '-I', File.join(ROOT, 'include'), '-I', File.join(ROOT, 'liberx'),
+                                     File.join(ROOT, 'test/fixtures/tmp_tree_driver.c'), tree, '-o', program,
                                      stdin_data: '')
     assert status.success?, output
     program

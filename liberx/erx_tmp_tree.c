@@ -30,6 +30,7 @@
 #include <strings.h>
 
 #include "erx/tmp_tree.h"
+#include "erx_tmp_tree_impl.h"
 
 #define MODE_BITS	07777u
 #define ROOT_MODE	01777u
@@ -37,64 +38,6 @@
 #define OWNER_READ	0400u
 #define OWNER_WRITE	0200u
 #define OWNER_SEARCH	0100u
-
-#define CONTAINER(p, type, member) \
-	((type *)(void *)((char *)(p) - offsetof(type, member)))
-
-/* An AVL tree's link; balance is the right height less the left. */
-struct avl {
-	struct avl	*left, *right, *parent;
-	int		 balance;
-};
-
-struct chunk {
-	struct avl	 link;
-	uint64_t	 index;
-	uint8_t		*page;
-};
-
-struct node;
-
-struct entry {
-	struct avl	 by_name;
-	struct avl	 by_seq;
-	uint64_t	 seq;
-	struct node	*node;
-	uint8_t		 len;
-	uint8_t		 name[];	/* as long as the entry's class allows */
-};
-
-struct node {
-	struct avl	 by_ino;
-	uint64_t	 ino, version;
-	int64_t		 size, atime, mtime, ctime;
-	uint32_t	 links;
-	uint64_t	 opens;
-	uint16_t	 mode;
-	uint8_t		 kind;		/* enum erx_tmp_kind */
-	bool		 walked;	/* a fid of the tree's grant names it */
-	union {
-		struct {
-			struct avl	*chunks;
-			uint64_t	 count;
-		} file;
-		struct {
-			struct node	*parent;	/* NULL once its name is gone */
-			struct avl	*names, *order;
-			uint64_t	 next_seq, count;
-		} dir;
-		struct {
-			uint8_t		*text;
-		} link;
-	} u;
-};
-
-/* A size class of cells: its free cells and how many fit a page. */
-struct cells {
-	void		*free;
-	uint64_t	 nfree;
-	uint32_t	 size, per_page;
-};
 
 /* A page cut into cells starts with this link; its cells follow. */
 #define CELL_PAGE_HEAD	16u
@@ -104,34 +47,6 @@ struct cells {
 #define ENTRY_SHORT_NAME 47u
 /* The longest text a text cell holds; a longer one takes a page. */
 #define TEXT_CELL_MAX	1024u
-
-/*
- * The size classes.  Entries and link texts come in classes by length, so
- * the memory a name or a text takes stays within a few times its charge
- * (the counting test "memory per charge" bounds it).
- */
-enum cell_class {
-	CELL_NODE,
-	CELL_CHUNK,
-	CELL_ENTRY_SHORT,
-	CELL_ENTRY_LONG,
-	CELL_TEXT_64,
-	CELL_TEXT_256,
-	CELL_TEXT_1024,
-	CELL_CLASSES
-};
-
-struct erx_tmp_tree {
-	struct avl	*nodes;
-	uint64_t	 node_count;
-	struct node	 root;
-	uint64_t	 held, cap;
-	void		*reserve;	/* free pages, linked through their first word */
-	uint32_t	 reserved, keep;
-	void		*cell_pages;	/* pages cut into cells, linked the same way */
-	struct cells	 cells[CELL_CLASSES];
-	erx_tmp_counts_t counts;
-};
 
 _Static_assert(sizeof(struct erx_tmp_tree) <= ERX_TMP_PAGE, "the tree fits its page");
 _Static_assert(ENTRY_SIZE(ENTRY_SHORT_NAME) == 128, "a short entry is 128 bytes");
@@ -159,8 +74,6 @@ struct demand {
 
 static void	avl_link(struct avl **, struct avl *, struct avl **, struct avl *);
 static void	avl_unlink(struct avl **, struct avl *);
-static struct avl *avl_first(const struct avl *);
-static struct avl *avl_next(const struct avl *);
 
 /* ------------------------------------------------------------------------
  * Balanced trees
@@ -325,29 +238,6 @@ avl_unlink(struct avl **root, struct avl *n)
 		parent = up;
 		left = up_left;
 	}
-}
-
-/* The first link in order; like strchr, it hands back what it was
- * given without its const. */
-static struct avl *
-avl_first(const struct avl *n)
-{
-	if (n != NULL)
-		while (n->left != NULL)
-			n = n->left;
-	return (struct avl *)(uintptr_t)n;
-}
-
-static struct avl *
-avl_next(const struct avl *n)
-{
-	const struct avl *p;
-
-	if (n->right != NULL)
-		return avl_first(n->right);
-	for (p = n->parent; p != NULL && n == p->right; n = p, p = p->parent)
-		;
-	return (struct avl *)(uintptr_t)p;
 }
 
 /* ------------------------------------------------------------------------

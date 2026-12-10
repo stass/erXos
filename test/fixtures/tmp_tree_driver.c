@@ -17,14 +17,18 @@
  * With "counts" it runs the counting rows of docs/design-file-requests.md,
  * "Counting tests", that concern the tree, and prints what each counted.
  *
- * It includes the tree's source to read its nodes for the dump; nothing
- * else here reaches past include/erx/tmp_tree.h.
+ * Through the tree's private header, liberx/erx_tmp_tree_impl.h, it reads
+ * the tree's records for the dump, and "counts" lowers the tree's keep to
+ * empty its reserve; nothing else here reaches past include/erx/tmp_tree.h.
  */
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-#include "../../liberx/erx_tmp_tree.c"
+#include "erx/tmp_tree.h"
+#include "erx_tmp_tree_impl.h"
 
 #define WORDS_MAX	16
 #define LINE_MAX_	20000
@@ -558,7 +562,7 @@ counts(void)
 	erx_tmp_request_t q;
 	erx_tmp_handle_t h;
 	uint64_t stamp = 1, file, dir;
-	uint32_t lack;
+	uint32_t lack, keep;
 	size_t i;
 
 	give(t, 64);
@@ -597,10 +601,12 @@ counts(void)
 	    .name = { (const uint8_t *)"e", 1 } } }, &stamp);
 	row("unlink of an empty file", since(t, before), 0);
 
-	/* A 4 KiB write into a new page with the reserve empty. */
+	/* A 4 KiB write into a new page with the reserve empty: with nothing
+	 * kept, the tree hands back every page it holds. */
+	keep = t->keep;
+	t->keep = 0;
 	take_all(t);
-	while (t->reserved > 0)
-		free(take_page(t));
+	t->keep = keep;
 	before = erx_tmp_tree_counts(t);
 	q = (erx_tmp_request_t){ .op = ERX_TMP_WRITE_OP,
 	    .u.write = { .handle = h, .offset = 4096, .data = { data, 4096 } } };
