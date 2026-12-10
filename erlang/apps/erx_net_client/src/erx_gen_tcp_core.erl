@@ -19,7 +19,7 @@ answered after the last piece's reply, or with the first error. A `send` waits f
 once, is answered `ok`, and ends the socket process.
 
 **A send's deadline.** Under a `send_timeout` a send's timer starts when it is taken
-(design-network-stack.md, "What a waiting send meets"). When it passes, the send is
+(design-network-stack.md, "The socket process"). When it passes, the send is
 answered `{error, {timeout, Rest}}`, `Rest` the bytes it has not issued, and the next
 send goes; under `send_timeout_close` it is answered `{error, timeout}` and the socket
 closes behind the bytes already sent. A piece in flight when the deadline passes counts
