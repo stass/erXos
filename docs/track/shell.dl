@@ -307,7 +307,24 @@ item(id: :programs_in_program_or_prot_exec_mmap, title: "programs, `PROT_EXEC` i
   tag(name: :bug).
 }
 
-item(id: :programs_bit_layout_is_written_out_by, title: "programs, the bit layout of `erx_prog_sigset_t` is written out by hand at each use", severity: :low) {
+item(id: :programs_mmap_of_a_file_has_no_data_object, title: "programs, `mmap` of a file has no data object, so musl's `__map_file` cannot map privately yet", severity: :high) {
+  body(text: """
+    programs, `mmap` of a file has no data object: `erx_prog_fd_mmap` (`liberx/program/fd.c`) answers `ENODEV` for
+    every file descriptor, `MAP_PRIVATE` included, since no session fills a data object
+    ([design-programs.md](design-programs.md#file-objects)) for a program. design-file-requests.md's rung 1 gives
+    musl's `__map_file` (`musl/src/time/__map_file.c`) `MAP_PRIVATE` as one flag with its test, "musl reads its
+    files from any tree", but the flag alone changes nothing a program sees: a time zone under `/tmp` gives UTC and a
+    catalog or translation its untranslated text with either flag. The flag lands with the test once a private
+    mapping of a file maps its data object ("Mapped files"). The test's `/data` half also needs a disk, which the
+    programs suite boots without (`tools/lib/erx/programs.rb`), and zone, catalog and translation fixtures, of which
+    the tree has none.
+    """).
+  see(target: "docs/design-file-requests.md#mapped-files").
+  see(target: "docs/design-programs.md#file-objects").
+  tag(name: :planned_feature).
+}
+
+item(id: :programs_bit_layout_is_written_out_by,title: "programs, the bit layout of `erx_prog_sigset_t` is written out by hand at each use", severity: :low) {
   body(text: """
     programs, the bit layout of `erx_prog_sigset_t` (`liberx/program/startup.h`) is written out by hand at
     each use: `liberx/program/spawn_plan.c`, `signal.c`, `spawn.c`, `startup.c`, and the spawn planner's fuzz harness
