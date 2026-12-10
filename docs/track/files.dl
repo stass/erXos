@@ -544,7 +544,13 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     /tmp description itself, encoding getattr's reply head from the tree. Host tests:
     test/host/erx_file_core_test.rb, modes `authority`, `shared`, `unlinked`, `tables`, `short`,
     `owners`, `namespaces` and `gate`. What is left: `prim_file`'s `core` provider kind,
-    whose NIFs step the tree by names, laid out at every runtime's start, hosted mode included,
+    whose NIFs step the tree by names, each NIF call one step through the file thread's one
+    accessor, `int erx_file_thread_core_step(erx_file_effects_t (*step)(erx_file_core_t *, void
+    *), void *arg)` (`otp/erts/emulator/sys/erxos/erx_file_thread.h`): it runs `step` under the
+    core's lock, applies its effects once the lock is let go (the port's trigger, spare pages
+    back to the domain) and, when the step answered short, gives the core the pages it lacked
+    and runs it again; `ERX_OK`, or `ERX_ENOMEM`, with nothing changed, when those pages are
+    refused. The core and its /tmp tree are laid out at every runtime's start, hosted mode included,
     with the session's Erlang off erx_ramfs for its own /tmp in the same change, since a program
     and the Erlang must see one tree; the resolver's wiring into the step, over the table each
     image starts with, placing a path on /tmp or handing it to an owner; the program driver
