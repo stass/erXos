@@ -372,7 +372,7 @@ erx_fiasco_gate_unplace(uint32_t task, uint32_t entry)
 {
 	if (gate_window(task))
 		(void)l4_task_unmap(erx_fiasco_task_cap(task),
-		    l4_obj_fpage(erx_fiasco_gate_slot_cap(entry - 1), 0, L4_CAP_FPAGE_RWSD), L4_FP_ALL_SPACES);
+		    l4_obj_fpage(erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, entry - 1), 0, L4_CAP_FPAGE_RWSD), L4_FP_ALL_SPACES);
 }
 
 int

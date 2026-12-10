@@ -130,13 +130,14 @@ erx_fiasco_charge_place_lock(uint32_t task, uint32_t lock)
 int
 erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry)
 {
-	return (place(task, erx_fiasco_irq_object_cap(irq), L4_CAP_FPAGE_RO, erx_fiasco_irq_slot_cap(entry)));
+	return (place(task, erx_fiasco_irq_object_cap(irq), L4_CAP_FPAGE_RO,
+	    erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, entry)));
 }
 
 int
 erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t entry)
 {
-	return (place(task, cap, L4_CAP_FPAGE_RO, erx_fiasco_gate_slot_cap(entry)));
+	return (place(task, cap, L4_CAP_FPAGE_RO, erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, entry)));
 }
 
 int

@@ -144,16 +144,17 @@ erx_fiasco_root_slot_cap(uint32_t slot)
 	return (ERX_FIASCO_ROOT_SLOT_CAP(slot));
 }
 
-uint64_t
-erx_fiasco_irq_slot_cap(uint32_t index)
-{
-	return ((ERX_FIASCO_IRQ_SLOT_BASE + (uint64_t)index) << L4_CAP_SHIFT);
-}
+/* The first slot of each window (root_layout.h). */
+static const uint32_t window_bases[ERX_FIASCO_WINDOWS] = {
+	[ERX_FIASCO_WINDOW_IRQ] = ERX_FIASCO_IRQ_SLOT_BASE,
+	[ERX_FIASCO_WINDOW_GATE] = ERX_FIASCO_GATE_SLOT_BASE,
+};
+_Static_assert(ERX_FIASCO_WINDOWS == 2, "each window has its base above");
 
 uint64_t
-erx_fiasco_gate_slot_cap(uint32_t index)
+erx_fiasco_window_slot_cap(erx_fiasco_window_t window, uint32_t index)
 {
-	return ((ERX_FIASCO_GATE_SLOT_BASE + (uint64_t)index) << L4_CAP_SHIFT);
+	return ((window_bases[window] + (uint64_t)index) << L4_CAP_SHIFT);
 }
 
 uint64_t

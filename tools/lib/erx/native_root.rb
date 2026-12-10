@@ -76,9 +76,10 @@ module Erx
                         liberx/system/dom_args.c liberx/system/dom_boot.c liberx/system/dom_boot_view.c liberx/system/dom_install.c
                         liberx/system/dom_dump.c].freeze
     # The domain library as a native root test brings it up (test/guest/native_domain/library.h),
-    # with what the library reads and sizes, and the one-file release its test domains are
-    # given, at its path in the boot image.
+    # with what the library reads, sizes and calls (erx_clock_ns, api_names.c), and the one-file
+    # release its test domains are given, at its path in the boot image.
     DOMAIN_LIBRARY_GUEST = [*DOMAIN_LIBRARY, 'liberx/backend/core/boot_info.c', 'liberx/backend/core/boot_manifest.c',
+                            "#{BACKEND}/api_names.c",
                             'liberx/erx_lane.c', 'liberx/erx_etf.c', 'test/guest/native_domain/string.c',
                             'test/guest/native_domain/library.c'].freeze
     DOMAIN_TEST_RELEASE = { 'domains/native/release' => 'test/guest/native_domain/release.txt' }.freeze

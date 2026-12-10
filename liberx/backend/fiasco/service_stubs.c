@@ -682,7 +682,7 @@ erx_fiasco_window_slot(erx_fiasco_window_t window, uint64_t handle)
 
 	if (number == 0 || number > window_entries[window])
 		return (L4_INVALID_CAP);
-	return (window == ERX_FIASCO_WINDOW_IRQ ? erx_fiasco_irq_slot_cap(number - 1) : erx_fiasco_gate_slot_cap(number - 1));
+	return (erx_fiasco_window_slot_cap(window, number - 1));
 }
 
 /*
@@ -946,9 +946,12 @@ stub_wait_run(stub_wait_t *wait, uint64_t wait_by, erx_msgtag_t *tag)
 		(void)erx_msgtag_raw_kind_set(&tag->raw, ERX_MSG_MESSAGE);
 		(void)erx_msgtag_raw_words_set(&tag->raw, wait->words);
 		break;
-	default:
-		/* A delivery: the wait's ERX_OK comes with a notice, a message or a delivery alone. */
+	case ERX_BACKEND_GATE_GOT_DELIVERY:
 		(void)erx_msgtag_raw_kind_set(&tag->raw, ERX_MSG_DELIVERY);
+		break;
+	case ERX_BACKEND_GATE_GOT_NOTHING:
+	case ERX_BACKEND_GATE_GOT_TIMEOUT:
+		/* Never with ERX_OK, which comes with a notice, a message or a delivery alone. */
 		break;
 	}
 	return (ERX_OK);

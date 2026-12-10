@@ -22,15 +22,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <l4/sys/task.h>
+
 #include "erx/abi.h"
 #include "liberx/backend/api.h"
 #include "liberx/backend/core/group_report.h"
+#include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/launcher.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/park.h"
+#include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/root_open.h"
 #include "liberx/backend/fiasco/service.h"
 #include "erx/pack.h"
@@ -457,6 +461,81 @@ case_gate_queue(void)
 	passed = passed && handle_close(other) == ERX_ESTALE && handle_close(gate) == ERX_OK &&
 	    erx_fiasco_vm_free_pages() == before;
 	say_case("gate_queue", passed);
+}
+
+/*
+ * The root's windows, the ones every task's stubs start with until its start widens them
+ * (root_layout.h), so they are what a task whose start was missed has: the IRQ window's
+ * last entry reaches its slot and the next none, and there is no gate window. Neither
+ * reaches the root's own slots past its IRQ window, its pool's among them.
+ */
+static void
+case_windows_root(void)
+{
+	const uint64_t last = ERX_FIASCO_ROOT_HANDLES;
+
+	say_case("windows_root",
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last) == erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, last - 1) &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last + 1) == L4_INVALID_CAP &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, 0) == L4_INVALID_CAP &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, 1) == L4_INVALID_CAP);
+}
+
+/* Whether the root's own slot cap holds a capability. */
+static bool
+root_slot_full(uint64_t cap)
+{
+	return (l4_msgtag_label(l4_task_cap_valid(L4_BASE_TASK_CAP, (l4_cap_idx_t)cap)) != 0);
+}
+
+/*
+ * The gates case_gate_root_close makes: past the pool's task pairs, a pair for each two
+ * slots up to the gate slot of the root's entry 2,048.
+ */
+#define FILL_GATES_MAX	((ERX_FIASCO_GATE_SLOT_BASE + 2048u - ERX_FIASCO_POOL_SLOT) / 2u - ERX_FIASCO_POOL_TASK_PAIRS)
+
+static uint64_t fill_gates[FILL_GATES_MAX];
+
+/* The root's slot at the gate slot of gate's entry, where the root's pool lies. */
+static uint64_t
+gate_slot_of(uint64_t gate)
+{
+	return (erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, ERX_BACKEND_HANDLE_NUMBER(gate) - 1));
+}
+
+/*
+ * A gate's close in the root unmaps nothing, since the root's slot at a gate slot's index
+ * is its pool's (root_layout.h). The root makes gates, each with its notice in the first
+ * slot of a pool pair, so the victim is the first gate whose gate slot is a pair's first
+ * slot; then gates until a notice fills that slot. A call through the victim is refused,
+ * as the root has no gate window, and its close leaves the notice in the slot. The
+ * transcript shows the victim's entry and the gates made.
+ */
+static void
+case_gate_root_close(void)
+{
+	uint32_t made = 0, victim = FILL_GATES_MAX;
+	uint64_t slot = 0;
+	erx_msgtag_t reply;
+	bool passed = true, closed = false;
+
+	while (passed && made < FILL_GATES_MAX && (victim == FILL_GATES_MAX || !root_slot_full(slot))) {
+		passed = erx_gate_create(ERX_CAP_SELF, &fill_gates[made]) == ERX_OK;
+		if (passed && victim == FILL_GATES_MAX && ((gate_slot_of(fill_gates[made]) >> L4_CAP_SHIFT) - ERX_FIASCO_POOL_SLOT) % 2u == 0) {
+			victim = made;
+			slot = gate_slot_of(fill_gates[made]);
+		}
+		made += passed ? 1u : 0u;
+	}
+	say_count("gate_root_close_entry", victim < made ? ERX_BACKEND_HANDLE_NUMBER(fill_gates[victim]) : 0);
+	say_count("gate_root_close_fill", made);
+	passed = passed && victim < made && root_slot_full(slot) && erx_ipc_call(fill_gates[victim], 0, 0, 0, &reply) == ERX_ESTALE;
+	closed = victim < made && handle_close(fill_gates[victim]) == ERX_OK;
+	passed = passed && closed && root_slot_full(slot);
+	while (made > 0)
+		if (--made != victim || !closed)
+			passed = handle_close(fill_gates[made]) == ERX_OK && passed;
+	say_case("gate_root_close", passed);
 }
 
 /*
@@ -1923,6 +2002,8 @@ erx_fiasco_root_main(void)
 	case_revoke();
 	case_gate_refusals();
 	case_gate_queue();
+	case_windows_root();
+	case_gate_root_close();
 	case_gate_notice();
 	case_created();
 	case_space_refusals();

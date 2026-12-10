@@ -52,7 +52,7 @@ _Static_assert(ERX_FIASCO_BASE_CAPS == (L4_BASE_CAPS_LAST >> L4_CAP_SHIFT) + 1u,
  * i holds a message gate's. Each holds ERX_FIASCO_WINDOW_ENTRIES slots, half the object
  * space's past the task's locks, so a holder's capability at an entry's slot in one window
  * is always of that window's kind. Entry i's slots are the bases plus i, which
- * erx_fiasco_irq_slot_cap and erx_fiasco_gate_slot_cap give.
+ * erx_fiasco_window_slot_cap gives.
  */
 #define ERX_FIASCO_IRQ_SLOT_BASE	(ERX_FIASCO_TASK_LOCK_SLOT_BASE + ERX_FIASCO_TASK_LOCKS)
 #define ERX_FIASCO_WINDOW_ENTRIES	((ERX_FIASCO_OBJ_SPACE_SLOTS - ERX_FIASCO_IRQ_SLOT_BASE) / 2u)
@@ -114,22 +114,21 @@ _Static_assert(ERX_FIASCO_ROOT_SLOT_CAP(ERX_FIASCO_SLOT_ROOT_WINDOW) == (uint64_
     "the root's window starts at the IRQ slot base");
 _Static_assert(ERX_FIASCO_GATE_SLOT_BASE + ERX_FIASCO_WINDOW_ENTRIES <= ERX_FIASCO_OBJ_SPACE_SLOTS,
     "a task's gate window ends within the object space");
-/*
- * The IRQ slot and the gate slot of a handle table's entry index, in every task's object
- * space alike: the capability the root places at the first for an IRQ entry is what the
- * holder triggers and acks, and the one at the second for a gate entry what it calls. The
- * root has no gate window: its other slots lie past its IRQ window, so no gate is placed
- * in the root (erx_fiasco_gate_place).
- */
-uint64_t	erx_fiasco_irq_slot_cap(uint32_t index);
-uint64_t	erx_fiasco_gate_slot_cap(uint32_t index);
-
-/* A window of the calling task's, for its stubs. */
+/* A task's windows, each holding one type's capabilities, which the root places. */
 typedef enum erx_fiasco_window {
 	ERX_FIASCO_WINDOW_IRQ,
 	ERX_FIASCO_WINDOW_GATE,
 	ERX_FIASCO_WINDOWS
 } erx_fiasco_window_t;
+
+/*
+ * The slot of a handle table's entry index in window, in every task's object space alike:
+ * the capability the root places in the IRQ window for an IRQ entry is what the holder
+ * triggers and acks, and the one in the gate window for a gate entry what it calls. The
+ * root has no gate window: its other slots lie past its IRQ window, so no gate is placed
+ * in the root (erx_fiasco_gate_place).
+ */
+uint64_t	erx_fiasco_window_slot_cap(erx_fiasco_window_t window, uint32_t index);
 
 /*
  * The calling task's slot of handle's entry in window: a task's windows hold

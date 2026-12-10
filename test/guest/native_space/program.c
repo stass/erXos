@@ -820,7 +820,7 @@ mode_ringer(uint64_t doorbell)
 static l4_cap_idx_t
 entry_slot(uint64_t handle)
 {
-	return ((l4_cap_idx_t)erx_fiasco_gate_slot_cap((uint32_t)(ERX_BACKEND_HANDLE_NUMBER(handle) - 1)));
+	return ((l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, (uint32_t)(ERX_BACKEND_HANDLE_NUMBER(handle) - 1)));
 }
 
 /* Whether slot is empty: a send to it, which waits for nothing, finds no object. */
@@ -907,7 +907,7 @@ static int64_t
 gate_serve(void)
 {
 	const uint64_t deadline = erx_fiasco_clock_ns() + CREATOR_WAIT_NS;
-	const l4_cap_idx_t window = (l4_cap_idx_t)erx_fiasco_irq_slot_cap(GATE_WINDOW_ENTRY);
+	const l4_cap_idx_t window = (l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, GATE_WINDOW_ENTRY);
 	uint64_t label, first = 0, second = 0, item_status = UINT64_MAX;
 	unsigned sends = 0, deliveries = 0, calls = 0;
 	erx_msgtag_t got, answer;
@@ -1001,7 +1001,24 @@ mode_gate(uint64_t argument, uint64_t held)
 }
 
 /*
- * The program behind a session's file gate (MODE_CALLER): a trigger and an ack through
+ * Whether the calling task's windows are a task's, which its start widened from the root's
+ * (root_layout.h): in each, the last entry reaches its slot, and the next and 0 none.
+ */
+static bool
+windows_widened(void)
+{
+	const uint64_t last = ERX_FIASCO_WINDOW_ENTRIES;
+
+	return (erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last) == erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, last - 1) &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, last + 1) == L4_INVALID_CAP &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, last) == erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_GATE, last - 1) &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, last + 1) == L4_INVALID_CAP &&
+	    erx_fiasco_window_slot(ERX_FIASCO_WINDOW_GATE, 0) == L4_INVALID_CAP);
+}
+
+/*
+ * The program behind a session's file gate (MODE_CALLER): its windows are a task's
+ * (windows_widened, status 176); a trigger and an ack through
  * the gate's handle find its IRQ slot empty and deliver nothing (ERX_ESTALE, FD1); a call
  * through the stub is
  * answered; a raw call with a typed item, the child's own gate, gains nothing, and its
@@ -1019,6 +1036,8 @@ mode_caller(uint64_t gate)
 	l4_umword_t item_status;
 	l4_msgtag_t empty;
 
+	if (!windows_widened())
+		return (176);
 	if (erx_irq_trigger(gate) != ERX_ESTALE)
 		return (174);
 	if (erx_irq_ack(gate) != ERX_ESTALE)

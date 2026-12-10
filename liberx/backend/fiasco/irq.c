@@ -592,8 +592,8 @@ erx_fiasco_irq_unplace(uint32_t task, uint32_t entry)
 {
 	const uint32_t index = entry - 1;
 
-	(void)l4_task_unmap(erx_fiasco_task_cap(task), l4_obj_fpage(erx_fiasco_irq_slot_cap(index), 0, L4_CAP_FPAGE_RWSD),
-	    L4_FP_ALL_SPACES);
+	(void)l4_task_unmap(erx_fiasco_task_cap(task),
+	    l4_obj_fpage(erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, index), 0, L4_CAP_FPAGE_RWSD), L4_FP_ALL_SPACES);
 }
 
 void
@@ -691,7 +691,7 @@ irq_probe_place(l4_cap_idx_t from, l4_cap_idx_t to)
 const char *
 erx_fiasco_test_object_space_probe(uint64_t irq)
 {
-	const l4_cap_idx_t placed = (l4_cap_idx_t)erx_fiasco_irq_slot_cap(ERX_BACKEND_HANDLE_NUMBER(irq) - 1);
+	const l4_cap_idx_t placed = (l4_cap_idx_t)erx_fiasco_window_slot_cap(ERX_FIASCO_WINDOW_IRQ, ERX_BACKEND_HANDLE_NUMBER(irq) - 1);
 	const l4_cap_idx_t last = (l4_cap_idx_t)(ERX_FIASCO_OBJ_SPACE_SLOTS - 1) << L4_CAP_SHIFT;
 	const l4_cap_idx_t before = last - L4_CAP_OFFSET, past = last + L4_CAP_OFFSET;
 	const l4_cap_idx_t alias = before + ((l4_cap_idx_t)1 << (39 + L4_CAP_SHIFT));
