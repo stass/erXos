@@ -43,8 +43,11 @@
 * Whatever a step gives its runtime, a program's or a lane's record, a
 * cancel of one, an end record or a word, goes through the core's one
 * hand-on queue, and the port's input task takes it by erx_file_next, in
-* order, until it is empty.  A record waits there in its request slot's or
-* lane position's room, so nothing handed on reads a caller's area.  Every
+* order, until it is empty.  A record waits there with the fields the
+* decoder checked in its request slot's or lane position's room, and the
+* bytes nothing checks in its caller's slot, which erx_file_next copies once
+* into the message; a caller's end is queued behind its records, so the
+* runtime lets the caller's memory go only after every one is taken.  Every
 * step returns its effects (docs/design-file-requests.md, "A step's effects
 * are its return value"), which its caller acts on after letting go of the
 * lock; their port follows from the queue: it is set once each time the
@@ -65,6 +68,8 @@ typedef struct erx_file_lane_server erx_file_lane_server_t;
 
 /* The owner every record goes to: the session's own Erlang. */
 #define ERX_FILE_OWNER_SESSION	0u
+/* The owner of a caller's end, which goes to the runtime and names no owner. */
+#define ERX_FILE_OWNER_NONE	UINT32_MAX
 /* The most images a core holds: an image's index is the label's low 16 bits. */
 #define ERX_FILE_IMAGES_MAX	65536u
 
@@ -157,7 +162,8 @@ typedef enum erx_file_end {
 	ERX_FILE_END_NONE,	/* a client's record, not an end record */
 	ERX_FILE_END_OPEN,	/* an owner open: a close of its own, or the client's close */
 	ERX_FILE_END_GRANT,	/* a grant, once its last open has ended */
-	ERX_FILE_END_NODE	/* a node row: the close of its row's open, once nothing rests on the row */
+	ERX_FILE_END_NODE,	/* a node row: the close of its row's open, once nothing rests on the row */
+	ERX_FILE_END_CALLER	/* a caller's end, for the runtime and no owner: it lets the caller's memory go */
 } erx_file_end_t;
 
 /*
@@ -169,7 +175,9 @@ typedef enum erx_file_end {
  * and then each open's.  An end record of an open carries its grant's word
  * and the open's, of a grant the grant's, of a node row its row's open's.
  * back is the word handed back: an end record's row's and a client's
- * close's open's, as clunk; or an ended owner's word, as free.
+ * close's open's, as clunk; or an ended owner's word, as free.  A caller's
+ * end names its caller's label in caller, and nothing else: the port driver
+ * unmaps that image's data area, or the runtime lets that lane go, only then.
  */
 typedef struct erx_file_carry {
 	uint32_t			owner;
@@ -180,25 +188,32 @@ typedef struct erx_file_carry {
 	uint32_t			nwords;
 	uint64_t			word[1 + ERX_FILE_PLACES_MAX];
 	erx_file_back_t			back;
+	uint64_t			caller;
 } erx_file_carry_t;
 
 /*
- * A record as its owner gets it (docs/design-file-requests.md, "A record's
- * room is its slot's"): decoded, its copies in copy, and the bytes of the
- * fields the decoder did not copy, a write's, at their places in bytes, as
- * in the slot it came from.  The core keeps one for each request slot and
- * lane position; erx_file_next writes one into its caller's message.
+ * A request slot's or lane position's room (docs/design-file-requests.md, "A
+ * record keeps what was checked; its bytes stay in its slot"): the fields
+ * the decoder copied and checked of the record in flight there, whose head
+ * and spans its entry among the records in flight keeps.
  */
 typedef struct erx_file_room {
-	erx_file_record_t	record;
-	uint8_t			copy[ERX_FILE_COPY_MAX];
-	uint8_t			bytes[ERX_PROG_DATA_SLOT_BYTES];
+	uint8_t			copy[ERX_FILE_RECORD_COPY_MAX];
 } erx_file_room_t;
 
-/* The input task's message: what it hands on, and the record carry.record points to in room. */
+/*
+ * The input task's message, which erx_file_next writes: what it hands on,
+ * and for a record, which carry.record points to, the record with its copies
+ * in copy and the bytes of the fields nothing checks, a write's, at their
+ * places in bytes, copied once from its caller's slot.  The rest of bytes is
+ * zero: extent is how far bytes was written, and a message starts zero-filled.
+ */
 typedef struct erx_file_message {
 	erx_file_carry_t	carry;
-	erx_file_room_t		room;
+	erx_file_record_t	record;
+	uint8_t			copy[ERX_FILE_RECORD_COPY_MAX];
+	uint8_t			bytes[ERX_PROG_DATA_SLOT_BYTES];
+	uint32_t		extent;
 } erx_file_message_t;
 
 /*
@@ -250,10 +265,12 @@ bool	erx_file_image_start(erx_file_core_t *, const erx_file_area_t *, uint64_t *
 
 /*
  * Ends the image with label: its records in flight lose their destination,
- * and their replies, when they come, are finished with nothing written; a
- * record still queued is handed on from its room.  After it returns the
- * core writes nothing into the image's area and reads nothing from it.  ok
- * false when label names no live image.
+ * and their replies, when they come, are finished with nothing written; each
+ * that has no cancel yet gets one, queued behind it, and the image's end is
+ * queued behind them all.  After it returns the core writes nothing into the
+ * image's area, and reads from it only the bytes of its records still
+ * queued, until erx_file_next hands on its end.  ok false when label names
+ * no live image.
  */
 ERX_FILE_EFFECTS	erx_file_image_end(erx_file_core_t *, uint64_t label);
 
@@ -261,7 +278,7 @@ ERX_FILE_EFFECTS	erx_file_image_end(erx_file_core_t *, uint64_t label);
  * Steps a program's message, msg_len bytes received through the gate with
  * label, answering the gate in a: its call word, then its record's head,
  * whose tail lies in the request slot's data slot.  A record that runs is
- * decoded into its slot's room and queued for its owner, answered wait; a
+ * decoded, its checked copies into its slot's room, and queued for its owner, answered wait; a
  * cancel of a record waiting is queued behind it, answered 0.  A step that
  * answers wait changes only the slot, its room and the record's entry; a
  * step that answers anything else changes nothing but a cancel's queuing.
@@ -299,8 +316,11 @@ bool	erx_file_lane_up(erx_file_core_t *, erx_file_lane_server_t *end, uint64_t d
  * Ends the lane with label (connection_down): its records in flight lose
  * their destination, every grant row made on it becomes ending, as at
  * erx_file_revoke, queuing end records, and the opens an ended owner left on
- * it go.  After it returns the core writes nothing into the lane.  ok false
- * when label names no live lane.
+ * it go; each record in flight with no cancel yet gets one, and the lane's
+ * end is queued behind them all.  After it returns the core writes nothing
+ * into the lane, and reads from it only the bytes of its records still
+ * queued, until erx_file_next hands on its end, at which the runtime lets
+ * the lane go.  ok false when label names no live lane.
  */
 ERX_FILE_EFFECTS	erx_file_lane_down(erx_file_core_t *, uint64_t label);
 
@@ -308,8 +328,8 @@ ERX_FILE_EFFECTS	erx_file_lane_down(erx_file_core_t *, uint64_t label);
  * Looks at position of the lane with label and steps what it finds: a record
  * that fails a check of "What the core compares" is answered its errno on
  * the lane at once, ring the lane's label; one that passes takes an entry
- * among the records in flight, from the position's room, into which
- * erx_file_lane_take copied it, and is queued for its owner; the cancel of
+ * among the records in flight, its checked copies in the position's room,
+ * into which erx_file_lane_take copied them, and is queued for its owner; the cancel of
  * a record queued or handed on is queued behind it, as is a record's that
  * came with its record.  ok says whether it queued a record or a cancel.
  */
@@ -361,10 +381,12 @@ ERX_FILE_EFFECTS	erx_file_release(erx_file_core_t *, uint32_t owner);
 
 /*
  * The port's input task: writes the next queued, oldest first, into m,
- * under the core's lock: a record from its room, m->carry.record pointing
- * at m->room; a cancel; an end record, its row's word in back as clunk; or
+ * under the core's lock: a record, m->carry.record pointing at m->record,
+ * its copies from its room and its unchecked bytes copied once from its
+ * caller's slot; a cancel; an end record, its row's word in back as clunk;
  * an ended owner's word alone, back free and nwords 0, which the edge frees
- * and hands no owner.  A cancel whose record was answered meanwhile is
+ * and hands no owner; or a caller's end, which the edge hands its runtime.
+ * m starts zero-filled and is written only here.  A cancel whose record was answered meanwhile is
  * freed and passed over.  False when nothing is queued, which clears the
  * port's told mark, so the next step that queues triggers it again.
  */

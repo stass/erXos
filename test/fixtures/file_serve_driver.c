@@ -123,20 +123,30 @@ release_row(erx_file_core_t *c, uint32_t owner, served_t *done)
 static erx_file_message_t backlog[BACKLOG];
 static uint32_t backlog_head, backlog_tail;
 
-/* The input task's next take, the backlog's first, its carry into out. */
+/*
+ * The lanes' ends the stand-in runtime has taken: a caller's end goes to the
+ * runtime, which lets the lane go, and never to an owner.
+ */
+static uint32_t caller_ends;
+
+/* The input task's next take for an owner, the backlog's first, its carry into out. */
 static bool
 take_next(erx_file_core_t *c, erx_file_carry_t *out)
 {
 	static erx_file_message_t m;
 
-	if (backlog_head < backlog_tail) {
-		*out = backlog[backlog_head++ % BACKLOG].carry;
-		return (true);
+	for (;;) {
+		if (backlog_head < backlog_tail) {
+			*out = backlog[backlog_head++ % BACKLOG].carry;
+		} else {
+			if (!erx_file_next(c, &m))
+				return (false);
+			*out = m.carry;
+		}
+		if (out->end != ERX_FILE_END_CALLER)
+			return (true);
+		caller_ends++;
 	}
-	if (!erx_file_next(c, &m))
-		return (false);
-	*out = m.carry;
-	return (true);
 }
 
 /* A node row's name as it stands, for the tests that name a live row by its index. */
@@ -167,8 +177,8 @@ lane_stepped(uint64_t label, uint32_t position, erx_file_carry_t *carry)
 	while (erx_file_next(core, &m)) {
 		if (fx.ok && !found && m.carry.end == ERX_FILE_END_NONE) {
 			own = m;
-			own.carry.record = m.carry.record == NULL ? NULL : &own.room.record;
-			own.room.record.tail.copy = own.room.copy;
+			own.carry.record = m.carry.record == NULL ? NULL : &own.record;
+			own.record.tail.copy = own.copy;
 			found = true;
 			continue;
 		}
@@ -657,6 +667,7 @@ words(void)
 	static dom_t a, b;
 	uint32_t o = owner_new();
 	uint64_t g, gb, g2, o1, o2, o3, o5, o6, o7, w, wold, ring[4];
+	uint32_t ends;
 	erx_file_carry_t c, cr, cl, crn, cl5, taken;
 	served_t done;
 	erx_file_reply_t out;
@@ -728,8 +739,10 @@ words(void)
 	(void)open_now(&b, GRANT(gb, "f"), ERX_FILE_ACCESS_READ, &s);
 	m = open_msg(GRANT(gb, "h"), ERX_FILE_ACCESS_READ, 0);
 	CHECK(send(&b, &m, &c, &e) == 0, "an open did not reach the owner");
+	ends = caller_ends;
 	CHECK(lane_down(core, b.label, &port), "the lane did not end");
-	CHECK(drain() == 1, "the lane's end did not end its domain's open");
+	/* The open in flight is cancelled behind it, and the lane's end goes to the runtime behind them both. */
+	CHECK(drain() == 2 && caller_ends == ends + 1, "the lane's end did not end its domain's open");
 	CHECK(answer_made(&c, 1, false, w = give(), &done) && done.back.kind == ERX_FILE_BACK_NONE && done.ring == 0,
 	    "an open answered after its domain's end handed its word back in the reply or rang");
 	CHECK(drain() == 2 && ledger[w] == 2, "the open and then the grant did not end by end records");
@@ -1253,7 +1266,7 @@ ending(void)
 	bad.tag.entry = UINT32_MAX;
 	CHECK(!answer_status(&bad, 0, &done), "an end record past every row answered");
 	queued = end;
-	queued.tag = (erx_file_tag_t){ .entry = core->flights + core->grants + (uint32_t)open,
+	queued.tag = (erx_file_tag_t){ .entry = erx_file_queue_id(core, QUEUE_ROW, core->grants + (uint32_t)open),
 	    .generation = (uint32_t)(open >> 32) };
 	CHECK(!answer_status(&queued, 0, &done), "an end record still queued answered");
 	CHECK(answer_status(&end, 0, &done), "the end record's answer was dropped");

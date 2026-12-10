@@ -11,7 +11,8 @@
  * A program's record is stepped only under the label's live incarnation;
  * its call word is read once and its record decoded once, and the slot's
  * state then decides it (slot_decide, the table of "A request slot's
- * states").  A record that runs is decoded into its slot's room, takes an
+ * states").  A record that runs is decoded, the fields it checks copied into
+ * its slot's room and the rest left in its data slot, takes an
  * entry among the records in flight and is queued for its owner on the
  * hand-on queue; a cancel is queued behind its record; everything else
  * answers the gate and changes nothing.  An owner's reply is held to its
@@ -22,9 +23,11 @@
  *
  * Every write into an image's area is made here, under the caller's lock,
  * and an image's end detaches its records before the area goes, so no
- * write lands in an area that is gone.  An index is given out again only
- * once its detached records are finished, which bounds the records in
- * flight at one for each slot of each index, the table's size.
+ * write lands in an area that is gone.  The end is queued behind the
+ * image's records, so the area goes only once each has been handed on.  An
+ * index is given out again only once its end has been handed on and its
+ * detached records are finished, which bounds the records in flight at one
+ * for each slot of each index, the table's size.
  */
 
 #include <errno.h>
@@ -38,6 +41,7 @@
 #include <erx/file_core.h>
 
 #include "erx_file_core_impl.h"
+#include "erx_file_record_passes.h"
 
 #define	INDEX_BITS	16
 #define	INDEX_MASK	(ERX_FILE_IMAGES_MAX - 1)
@@ -126,10 +130,10 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	_Static_assert((uint64_t)ERX_FILE_IMAGES_MAX * (ERX_PROG_DATA_SLOTS_MAX + ERX_FILE_LANE_POSITIONS) +
 	    ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS + ERX_FILE_NODE_ROWS_MAX <
 	    FLIGHT_NONE, "an end record's tag names every row");
-	/* The hand-on queue's ids: the records in flight, the rows, then each slot's and position's cancel cells. */
+	/* The hand-on queue's ids: the records in flight, the rows, each slot's and position's cancel cells, then the callers. */
 	_Static_assert((uint64_t)ERX_FILE_IMAGES_MAX * (ERX_PROG_DATA_SLOTS_MAX + ERX_FILE_LANE_POSITIONS) * (1 + CELLS_A_PLACE) +
-	    ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS + ERX_FILE_NODE_ROWS_MAX <
-	    QUEUE_NONE, "a queue id names every entry, row and cell");
+	    ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS + ERX_FILE_NODE_ROWS_MAX +
+	    ERX_FILE_IMAGES_MAX < QUEUE_NONE, "a queue id names every entry, row, cell and caller");
 	_Static_assert(ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS +
 	    ERX_FILE_NODE_ROWS_MAX < ROW_NONE, "a row's id on the hand-on queue is never ROW_NONE");
 	_Static_assert(sizeof(node_row_t) <= 384, "a node row is at most 384 bytes");
@@ -249,7 +253,11 @@ erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint64_t *
 	return (false);
 }
 
-/* A record queued from an ended image waits in its slot's room, which the index keeps until the record is finished. */
+/*
+ * Each record in flight from the image is detached and cancelled, and the
+ * image's end queued behind them, which keeps its area for the records
+ * still queued and its index until both are gone.
+ */
 static done_t
 image_end(erx_file_core_t *c, uint64_t label)
 {
@@ -262,10 +270,11 @@ image_end(erx_file_core_t *c, uint64_t label)
 			continue;
 		c->flight[im->slot[i].entry].attached = false;
 		im->caller.detached++;
+		erx_file_cancel_queue(c, im->slot[i].entry);
 	}
 	memset(im->slot, 0, sizeof(im->slot));
-	im->area = (erx_file_area_t){ 0 };
-	im->caller.state = im->caller.detached > 0 ? CALLER_ENDED : CALLER_FREE;
+	im->caller.state = CALLER_ENDED;
+	erx_file_caller_end(c, (uint32_t)(im - c->image));
 	return ((done_t){ .ok = true });
 }
 
@@ -293,9 +302,10 @@ cancel(erx_file_core_t *c, const slot_t *s, uint32_t number, erx_file_answer_t *
 		erx_file_cancel_queue(c, s->entry);
 }
 
-/* Gives the record in the room of slot index of image an entry, queues it, and gives the slot the record's number. */
+/* Gives record r, its copies in the room of slot index of image, an entry, queues it, and gives the slot the record's number. */
 static void
-run(erx_file_core_t *c, uint32_t image, uint8_t index, uint32_t number, erx_file_answer_t *a)
+run(erx_file_core_t *c, uint32_t image, uint8_t index, uint32_t number, const erx_file_record_t *r,
+    erx_file_answer_t *a)
 {
 	uint32_t place = erx_file_image_place(c, image, index);
 	slot_t *s = &c->image[image].slot[index];
@@ -311,44 +321,32 @@ run(erx_file_core_t *c, uint32_t image, uint8_t index, uint32_t number, erx_file
 	f->owner = ERX_FILE_OWNER_SESSION;
 	f->image = image;
 	f->slot = index;
-	f->record = c->room[place].record;
+	f->record = *r;
 	f->record.tail.copy = NULL;
 	s->state = SLOT_WAITING;
 	s->number = number;
 	s->size = 0;
 	s->entry = e;
 	memset(s->head, 0, sizeof(s->head));
-	erx_file_handon(c, e);
+	erx_file_handon(c, QUEUE_RECORD, e);
 	answer_status(a, ERX_FILE_STATUS_WAIT);
-}
-
-/* The bytes of the fields the decoder did not copy, a write's, from slot into room's bytes at their places. */
-void
-erx_file_room_bytes(erx_file_room_t *room, const uint8_t *slot)
-{
-	const erx_file_tail_t *t = &room->record.tail;
-
-	for (uint16_t i = 0; i < t->nspans; i++)
-		if (t->span[i].copy == ERX_FILE_NOT_COPIED)
-			memcpy(room->bytes + t->span[i].at, slot + t->span[i].at, t->span[i].len);
 }
 
 /*
  * Decodes the record whose head follows the call word in msg, its tail in
- * the data slot index of im, into room, with the bytes it did not copy, so
- * nothing that hands the record on reads the image's area.
+ * the data slot index of im, into r, copying the fields it checks into room
+ * once each; the bytes nothing checks stay in the slot, which the program may
+ * rewrite meanwhile, for erx_file_next to copy once.
  */
 static bool
-decode(const image_t *im, uint8_t index, const void *msg, size_t msg_len, erx_file_room_t *room)
+decode(const image_t *im, uint8_t index, const void *msg, size_t msg_len, erx_file_room_t *room,
+    erx_file_record_t *r)
 {
 	const uint8_t *head = (const uint8_t *)msg + sizeof(erx_file_call_word_t);
-	const uint8_t *slot = im->area.slots + (size_t)index * ERX_PROG_DATA_SLOT_BYTES;
 
-	if (!erx_file_record_decode(ERX_FILE_CALLER, head, msg_len - sizeof(erx_file_call_word_t), slot,
-	    ERX_PROG_DATA_SLOT_BYTES, room->copy, &room->record))
-		return (false);
-	erx_file_room_bytes(room, slot);
-	return (true);
+	return (erx_file_record_head_decode(ERX_FILE_CALLER, head, msg_len - sizeof(erx_file_call_word_t), room->copy,
+	    r) && erx_file_record_tail_decode(r, im->area.slots + (size_t)index * ERX_PROG_DATA_SLOT_BYTES,
+	    ERX_PROG_DATA_SLOT_BYTES));
 }
 
 /*
@@ -377,6 +375,7 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 {
 	image_t *im = live_image(c, label);
 	erx_file_call_word_t w;
+	erx_file_record_t r;
 	uint32_t image;
 	uint16_t op;
 	slot_t *s;
@@ -411,8 +410,8 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 		return;
 	case DECIDE_RUN:
 		/* The slot is kept or has no record: its room holds none, so a record that fails to decode harms nothing. */
-		if (decode(im, w.slot, msg, msg_len, &c->room[erx_file_image_place(c, image, w.slot)]))
-			run(c, image, w.slot, w.sequence, a);
+		if (decode(im, w.slot, msg, msg_len, &c->room[erx_file_image_place(c, image, w.slot)], &r))
+			run(c, image, w.slot, w.sequence, &r, a);
 		else
 			answer_status(a, EINVAL);
 		return;
@@ -494,7 +493,8 @@ erx_file_flight_named(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, ui
 }
 
 /*
- * Frees entry e.  The last detached record of an ended image frees its
+ * Frees entry e.  The last detached record of an ended image, once its end
+ * is taken, frees its
  * index; a lane's is the serving core's to settle (lane_settle).
  */
 void

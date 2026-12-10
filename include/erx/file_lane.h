@@ -126,17 +126,26 @@ uint64_t	erx_file_lane_dropped(const erx_file_lane_client_t *);
 
 /*
  * Looks at the client's word for position.  Idle there, at a generation
- * above the last it took, it decodes the record in the owner's form into r,
- * with slot and copy as erx_file_lane_reply's, and holds the
+ * above the last it took, it copies the record's head and the fields the
+ * decoder checks, into copy, ERX_FILE_RECORD_COPY_MAX bytes, decodes it in
+ * the owner's form into r against the position's payload slot, where the
+ * bytes nothing checks stay (erx_file_lane_slot), and holds the
  * position, or answers a record the decoder refuses EINVAL at once; a
  * cancel record is refused, since a cancel on a lane is its record's odd
  * word.  Holding a record, it acts on its cancel's word alone, once.  tag
  * is the record's, its position and generation, for a record, a refusal
- * and a cancel.  r's tail lies in slot, the client's, and copy, which its
- * caller keeps until it answers the record.
+ * and a cancel.  r's tail points into copy, which its caller keeps until
+ * it answers the record.
  */
-erx_file_lane_take_t	erx_file_lane_take(erx_file_lane_server_t *, uint32_t position, const void **slot, uint8_t *copy,
+erx_file_lane_take_t	erx_file_lane_take(erx_file_lane_server_t *, uint32_t position, uint8_t *copy,
     erx_file_record_t *r, erx_file_tag_t *tag);
+
+/*
+ * The payload slot of position, ERX_PROG_DATA_SLOT_BYTES, which the client
+ * writes: a record's bytes nothing checks are copied from it once, through
+ * erx_shm_copy, while the record is held.
+ */
+const uint8_t	*erx_file_lane_slot(const erx_file_lane_server_t *, uint32_t position);
 
 /*
  * Answers the record tag names, held at its position at its generation, with reply, as erx_file_reply_decode

@@ -56,7 +56,7 @@ typedef struct lane_mem {
 	_Alignas(4096) uint8_t		slots[2][POS * SLOT];
 	_Alignas(16) uint8_t		cmem[4096], smem[4096];
 	erx_file_lane_client_t		*client;
-	uint64_t			label, domain;
+	uint64_t			label, domain, ending;
 	erx_file_record_t		rec[POS], srec[POS];
 	uint8_t				sbytes[POS][SLOT];
 } lane_mem_t;
@@ -238,6 +238,21 @@ answer(uint32_t i, bool ok)
 		memcpy(&model[w].number, (const uint8_t *)out.head + offsetof(erx_file_open_reply_t, open), 8);
 }
 
+/*
+ * A lane's end, the runtime's: it names a lane that went down, for no owner,
+ * and only now may the harness reuse that lane's memory.
+ */
+static void
+lane_gone(const erx_file_carry_t *c)
+{
+	uint32_t i;
+
+	for (i = 0; i < DOMAINS && (lanes[i].ending == 0 || lanes[i].ending != c->caller); i++)
+		;
+	REQUIRE(i < DOMAINS && c->owner == ERX_FILE_OWNER_NONE && c->nwords == 0);
+	lanes[i].ending = 0;
+}
+
 /* The port's input task, run only at a trigger: whatever a step queued it triggered, so nothing is left queued. */
 static void
 drain(void)
@@ -246,7 +261,10 @@ drain(void)
 
 	if (triggered)
 		while (erx_file_next(core, &m))
-			carried(NULL, &m.carry);
+			if (m.carry.end == ERX_FILE_END_CALLER)
+				lane_gone(&m.carry);
+			else
+				carried(NULL, &m.carry);
 	triggered = false;
 	REQUIRE(core->queue_head == QUEUE_NONE);
 }
@@ -384,8 +402,12 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			if (lanes[i].label == 0)
 				break;
 			REQUIRE((fx = erx_file_lane_down(core, lanes[i].label)).ok);
+			lanes[i].ending = lanes[i].label;
 			port = fx.port;
 			triggered |= port;
+			/* The lane's memory is reused only once the runtime has taken its end. */
+			drain();
+			REQUIRE(lanes[i].ending == 0);
 			if (!lane_new(i, next_domain++))
 				lanes[i].label = 0;
 			break;
@@ -407,6 +429,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	for (uint32_t i = 0; i < DOMAINS; i++)
 		if (lanes[i].label != 0) {
 			REQUIRE((fx = erx_file_lane_down(core, lanes[i].label)).ok);
+			lanes[i].ending = lanes[i].label;
 			port = fx.port;
 			triggered |= port;
 		}

@@ -296,7 +296,24 @@ module Erx
       def spans_max = tails.map { |first, count| varying(@nodes[first, count]).size }.max
       def copy_max = [tails.map { |first, count| varying(@nodes[first, count]).select { |n| copied?(n) }.sum(&:bytes) }.max, @slot_bytes].min
 
+      # A room's bound (docs/design-file-requests.md, "What the rooms cost"):
+      # the most a record's checked copies take, over record tails alone, the
+      # reply bound above staying separate.
+      def record_copy_max = [@ops.map { |item| copied_bytes(@nodes[*item[:fields]]) }.max, @slot_bytes].min
+
       def copied?(row) = row.rules.anybits?(RULES['copied'])
+
+      # The bytes a decoder copies from rows: a copied text or list at its
+      # bound, and a union at its largest case, since a record holds one.
+      def copied_bytes(rows)
+        rows.sum do |item|
+          case item.kind
+          when 'TEXT', 'LIST' then copied?(item) ? item.bytes : 0
+          when 'UNION' then @nodes[item.first, item.count].map { |c| copied_bytes([c]) }.max || 0
+          else copied_bytes(@nodes[item.first, item.count])
+          end
+        end
+      end
 
       def varying(rows)
         rows.flat_map do |item|
@@ -316,6 +333,8 @@ module Erx
          "#define\t#{upper}_REPLY_HEAD_MAX\t#{[operations.map(&:reply_size).max, @layout.fetch(:walked_size)].max}",
          "#define\t#{upper}_SPANS_MAX\t#{spans_max}",
          "#define\t#{upper}_COPY_MAX\t#{copy_max}",
+         "/* A room's bound: the most one record's checked copies take. */",
+         "#define\t#{upper}_RECORD_COPY_MAX\t#{record_copy_max}",
          "#define\t#{upper}_CELL_BYTES\t#{L::CELL}",
          "/* A record lane's memory object: its positions' cells, then a slot for each at the next page (RecordLayout.lane). */",
          "#define\t#{upper}_LANE_POSITIONS\t#{@lane.positions}u",
@@ -508,8 +527,8 @@ module Erx
           /*
            * A decoded tail: every varying field's span of the slot, a list's count
            * of elements, and the bytes of those a reader interprets copied once into
-           * copy, the decoder's caller's buffer of #{upper}_COPY_MAX bytes, and checked
-           * there (liberx/erx_file_record.c). A record kept past its copies, as the
+           * copy, the decoder's caller's buffer of #{upper}_RECORD_COPY_MAX bytes for a
+           * record and #{upper}_COPY_MAX for a reply, and checked there (liberx/erx_file_record.c). A record kept past its copies, as the
            * file core keeps one in flight, keeps its spans and a null copy.
            */
           typedef struct #{prefix}_span {

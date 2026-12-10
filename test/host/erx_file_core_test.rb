@@ -15,8 +15,8 @@ require_relative '../../tools/lib/erx/sanitizer_environment'
 # step that does not answer changes nothing else", "A record held between the receive and
 # the step" and "A reply is held to its request" under the address and undefined
 # sanitizers, "A reply is published once" under ThreadSanitizer, and the hand-on queue's
-# "Whatever queues triggers the port", "A cancel never overtakes its record" and a queued
-# write that outlives its image. Each seeded fault must make its mode fail.
+# "Whatever queues triggers the port", "A cancel never overtakes its record", at a slot and at
+# an image's end, and a queued write that outlives its image and is copied once, at the take. Each seeded fault must make its mode fail.
 class ErxFileCoreTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   Erx::Generated.ensure(root: ROOT)
@@ -32,7 +32,8 @@ class ErxFileCoreTest < Minitest::Test
   SANITIZERS = { address: ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'],
                  thread: ['-fsanitize=thread'] }.freeze
   MODES = { 'states' => :address, 'quiet' => :address, 'held' => :address, 'replies' => :address,
-            'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address }.freeze
+            'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address,
+            'endcancels' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -55,15 +56,21 @@ class ErxFileCoreTest < Minitest::Test
        'trigger', SERVE],
     'the port not marked told' => ["\tif (fx.port)\n\t\tc->told = true;\n", '', 'trigger', SERVE],
     'a cancel sent ahead of its record' =>
-      ["\t\terx_file_handon(c, c->flights + rows_end(c) + cell);\n",
-       "\t\tc->cell[cell].next = c->queue_head;\n\t\tc->queue_head = c->flights + rows_end(c) + cell;\n" \
+      ["\t\terx_file_handon(c, QUEUE_CELL, cell);\n",
+       "\t\tc->cell[cell].next = c->queue_head;\n\t\tc->queue_head = erx_file_queue_id(c, QUEUE_CELL, cell);\n" \
        "\t\tif (c->queue_tail == QUEUE_NONE)\n\t\t\tc->queue_tail = c->queue_head;\n", 'cancels', SERVE],
     'one cancel cell a slot' => ['for (uint32_t k = 0; k < CELLS_A_PLACE; k++) {', 'for (uint32_t k = 0; k < 1; k++) {',
                                  'cancels', SERVE],
-    'the message built from the image\'s data slot' =>
-      ["\terx_file_room_bytes(&m->room, room->bytes);\n",
-       "\terx_file_room_bytes(&m->room, f->kind == FLIGHT_IMAGE ? c->image[f->image].area.slots + " \
-       "(size_t)f->slot * ERX_PROG_DATA_SLOT_BYTES : room->bytes);\n", 'ended', SERVE]
+    'the caller\'s end linked at the queue\'s head' =>
+      ["\terx_file_handon(c, QUEUE_CALLER, index);\n",
+       "\terx_file_caller_at(c, index)->next = c->queue_head;\n" \
+       "\tc->queue_head = erx_file_queue_id(c, QUEUE_CALLER, index);\n" \
+       "\tif (c->queue_tail == QUEUE_NONE)\n\t\tc->queue_tail = c->queue_head;\n", 'ended', SERVE],
+    'the image\'s area let go at its exit record' =>
+      ["\tmemset(im->slot, 0, sizeof(im->slot));\n", "\tmemset(im->slot, 0, sizeof(im->slot));\n" \
+       "\tim->area = (erx_file_area_t){ 0 };\n", 'ended'],
+    'an image\'s end cancelling only records the core marks waiting' =>
+      ["\t\terx_file_cancel_queue(c, im->slot[i].entry);\n", '', 'endcancels']
   }.freeze
 
   MODES.each_key do |mode|

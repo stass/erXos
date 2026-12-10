@@ -33,8 +33,8 @@
  *
  * The decoder keeps no state between calls: everything it reads and decides
  * is in its arguments and the record or reply it fills. The table's bounds,
- * ERX_FILE_SPANS_MAX and ERX_FILE_COPY_MAX, come from the same copied rule
- * bit it reads, and it refuses a span or a copy past them all the same.
+ * ERX_FILE_SPANS_MAX, ERX_FILE_COPY_MAX and a record's ERX_FILE_RECORD_COPY_MAX,
+ * come from the same copied rule bit it reads, and it refuses a span or a copy past them all the same.
  */
 
 #include <stdbool.h>
@@ -42,6 +42,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <erx/abi.h>
 #include <erx/file_record.h>
 #include <erx/shm.h>
 #include <erx/utf8.h>
@@ -275,9 +276,12 @@ slot_copy(void *dst, const void *slot, uint32_t at, uint32_t len)
 	erx_shm_copy((const _Atomic uint64_t *)slot, UINT64_C(1) << 32, at, dst, len);
 }
 
-/* Copies each field the copied rule marks from the slot once and checks the copy. */
+/*
+ * Copies each field the copied rule marks from the slot once, at most max
+ * bytes in all, and checks the copy.
+ */
 static bool
-tail_pass(erx_file_tail_t *t, const void *slot)
+tail_pass(erx_file_tail_t *t, const void *slot, uint32_t max)
 {
 	for (uint16_t i = 0; i < t->nspans; i++) {
 		erx_file_span_t *s = &t->span[i];
@@ -285,7 +289,7 @@ tail_pass(erx_file_tail_t *t, const void *slot)
 
 		if (!(s->node->rules & ERX_FILE_RULE_COPIED))
 			continue;
-		if (s->len > ERX_FILE_COPY_MAX - t->copied)
+		if (s->len > max - t->copied)
 			return (false);
 		slot_copy(copy, slot, s->at, s->len);
 		s->copy = t->copied;
@@ -343,13 +347,13 @@ erx_file_record_head_decode(erx_file_form_t form, const void *head, size_t head_
 bool
 erx_file_record_tail_decode(erx_file_record_t *r, const void *slot, size_t slot_len)
 {
-	return (r->tail.len <= slot_len && tail_pass(&r->tail, slot));
+	return (r->tail.len <= slot_len && tail_pass(&r->tail, slot, ERX_FILE_RECORD_COPY_MAX));
 }
 
 /*
  * Decodes a record of form from its head, head_len bytes, and the slot of
  * slot_len bytes its tail lies in, copying the fields it interprets into copy,
- * ERX_FILE_COPY_MAX bytes, which r's tail then points at. The slot is 8-byte
+ * ERX_FILE_RECORD_COPY_MAX bytes, which r's tail then points at. The slot is 8-byte
  * aligned and readable in whole words (slot_copy), and another party may
  * write it meanwhile. True when r holds it; false refuses it (EINVAL), with
  * r's contents meaningless.
@@ -611,7 +615,7 @@ erx_file_reply_head_decode(const erx_file_record_t *r, const void *head, size_t 
 bool
 erx_file_reply_tail_decode(const erx_file_record_t *r, erx_file_reply_t *out, const void *slot, size_t slot_len)
 {
-	return (out->tail.len <= slot_len && tail_pass(&out->tail, slot) &&
+	return (out->tail.len <= slot_len && tail_pass(&out->tail, slot, ERX_FILE_COPY_MAX) &&
 	    (out->status != 0 || answers(r, out)) &&
 	    (out->status != ERX_FILE_STATUS_WALKED || stopped(r, out)));
 }

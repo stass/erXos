@@ -70,7 +70,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 				abort();
 			while (kind % 5 == 4 && erx_file_next(core, &taken)) {
 				if (taken.carry.tag.entry >= IMAGES * ERX_PROG_DATA_SLOTS_MAX ||
-				    (taken.carry.record != NULL && taken.carry.record->tail.copy != taken.room.copy))
+				    (taken.carry.record != NULL && taken.carry.record->tail.copy != taken.copy))
 					abort();
 				if (taken.carry.record != NULL) {
 					tag = taken.carry.tag;
@@ -92,8 +92,13 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			    len - 2 - head_len, &reply, reply_copy);
 			break;
 		case 3:
-			if (erx_file_image_end(core, label).ok && !erx_file_image_start(core, &area, &label))
-				label = 0;
+			/* The image's index is given out again only once the input task has taken its end. */
+			if (erx_file_image_end(core, label).ok) {
+				while (erx_file_next(core, &taken) && taken.carry.end != ERX_FILE_END_CALLER)
+					;
+				if (!erx_file_image_start(core, &area, &label))
+					label = 0;
+			}
 			break;
 		}
 	}

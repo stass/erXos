@@ -40,7 +40,10 @@ typedef struct slot {
  * entry of the one caller table, whose first entries are images and the rest
  * client domains' record lanes, so a label, an entry's index and generation,
  * names one caller of one kind.  detached counts its records in flight that
- * lost their destination at its end.
+ * lost their destination at its end, and its end while queued, which next
+ * links on the hand-on queue: the index is given out again only once both
+ * are gone (docs/design-file-requests.md, "A caller's area outlives its
+ * queued records because its end is queued behind them").
  */
 typedef enum caller_state {
 	CALLER_FREE,	/* the index may be given out */
@@ -53,6 +56,7 @@ typedef struct caller {
 	uint64_t	generation;
 	uint8_t		state;
 	uint32_t	detached;
+	uint32_t	next;
 } caller_t;
 
 typedef struct image {
@@ -75,7 +79,8 @@ typedef enum flight_kind {
  * the open row of that grant's table it makes, closes or acts on, with the
  * row's generation, since one a record acts on may end by another path.
  * place is its request slot's or lane position's, whose room holds the
- * record and whose cancel cells its cancel; queued says it waits on the
+ * record's checked copies and whose cancel cells its cancel; record keeps
+ * its head and spans, its copies left in the room; queued says it waits on the
  * hand-on queue, linked through next, where no answer reaches it; cancelled
  * that its cancel was queued, which happens once.  A free entry is on the
  * free list through next.  End records are not entries: each is its row
@@ -318,11 +323,26 @@ _Static_assert(sizeof(cancel_cell_t) == 16, "a cancel cell is 16 bytes");
 #define	CELLS_A_PLACE	2
 
 /*
- * The core's one hand-on queue links entries by queue id: a record's entry
- * among the records in flight, past those a row, by the id its end record's
- * tag names past the records in flight, and past the rows a cancel cell.
+ * The core's one hand-on queue links entries by queue id
+ * (docs/design-file-requests.md, "What the tables cost"): the tags' space,
+ * a record's entry among the records in flight and past those a row, which
+ * its end record's tag names; then the cancel cells; then the callers, whose
+ * link carries a caller's end.  erx_file_queue_id encodes a kind and its
+ * index and erx_file_queue_item decodes an id, so the layout is written once.
  */
 #define	QUEUE_NONE	UINT32_MAX
+
+typedef enum queue_kind {
+	QUEUE_RECORD,
+	QUEUE_ROW,
+	QUEUE_CELL,
+	QUEUE_CALLER
+} queue_kind_t;
+
+typedef struct queue_item {
+	queue_kind_t	kind;
+	uint32_t	index;
+} queue_item_t;
 
 struct erx_file_core {
 	uint32_t	images;
@@ -380,17 +400,20 @@ typedef struct done {
 } done_t;
 
 /*
- * The hand-on queue (erx_file_serve.c): the one exit of every step; the one
- * function that links an entry, by queue id, behind everything queued; and
- * the queuing of a cancel of the record in flight at entry behind it, once,
- * through a free cancel cell of its place.
+ * The hand-on queue (erx_file_serve.c): the one exit of every step; the
+ * queue id's encoder and decoder; the one function that links an entry,
+ * of a kind and index, behind everything queued; the queuing of a cancel of
+ * the record in flight at entry behind it, once, through a free cancel cell
+ * of its place; and a caller's end, at index of the caller table, which
+ * cancels each of its records in flight that has no cancel yet and queues
+ * the end behind them all, counted with its detached records.
  */
 erx_file_effects_t	erx_file_leave(erx_file_core_t *, done_t);
-void			erx_file_handon(erx_file_core_t *, uint32_t id);
+uint32_t		erx_file_queue_id(const erx_file_core_t *, queue_kind_t, uint32_t index);
+queue_item_t		erx_file_queue_item(const erx_file_core_t *, uint32_t id);
+void			erx_file_handon(erx_file_core_t *, queue_kind_t, uint32_t index);
 void			erx_file_cancel_queue(erx_file_core_t *, uint32_t entry);
-
-/* Copies the bytes of the fields room's record did not copy, at their places, from slot into room's bytes. */
-void		erx_file_room_bytes(erx_file_room_t *, const uint8_t *slot);
+void			erx_file_caller_end(erx_file_core_t *, uint32_t index);
 
 /* The entries among the records in flight, shared by the session's steps and the serving core's (erx_file_core.c). */
 flight_t	*erx_file_flight_take(erx_file_core_t *, flight_kind_t, uint32_t place);

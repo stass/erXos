@@ -218,7 +218,7 @@ erx_file_lane_dropped(const erx_file_lane_client_t *c)
 }
 
 erx_file_lane_take_t
-erx_file_lane_take(erx_file_lane_server_t *s, uint32_t i, const void **slot, uint8_t *copy, erx_file_record_t *r,
+erx_file_lane_take(erx_file_lane_server_t *s, uint32_t i, uint8_t *copy, erx_file_record_t *r,
     erx_file_tag_t *tag)
 {
 	static const int32_t refused[2] = { EINVAL, 0 };
@@ -239,7 +239,6 @@ erx_file_lane_take(erx_file_lane_server_t *s, uint32_t i, const void **slot, uin
 			publish(&s->lanes.out, i, refused, sizeof(refused), 2 * t->generation);
 			return (ERX_FILE_LANE_REFUSED);
 		}
-		*slot = slot_of(&s->lanes.in, i);
 		if (w & 1) {
 			t->state = TAKEN_HELD_CANCELLED;
 			return (ERX_FILE_LANE_RECORD_CANCELLED);
@@ -271,4 +270,10 @@ erx_file_lane_answer(erx_file_lane_server_t *s, erx_file_tag_t tag, const erx_fi
 	t->state = TAKEN_IDLE;
 	publish(out, tag.entry, reply->head, reply->size, 2 * t->generation);
 	return (true);
+}
+
+const uint8_t *
+erx_file_lane_slot(const erx_file_lane_server_t *s, uint32_t position)
+{
+	return (slot_of(&s->lanes.in, position));
 }

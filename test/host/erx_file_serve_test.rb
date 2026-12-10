@@ -38,7 +38,7 @@ MUTANTS = {
   'a number drawn from a counter of each owner' =>
     ["\t\tgr->number = c->grant_next++;\n", "\t\tgr->number = (c->grant_next++, 1u);\n", 'owners'],
   'a close of an open the core does not have answered EIO' =>
-    ['error == EIO && room->record.op->number == ERX_FILE_OP_CLOSE ? 0 : error', 'error', 'owners'],
+    ['error == EIO && r.op->number == ERX_FILE_OP_CLOSE ? 0 : error', 'error', 'owners'],
   'one table for the lane shared by its grants' =>
     ['f->open = open_take(c, at.grant);', 'f->open = open_take(c, 0);', 'bounded'],
   'a closed row not given out again' => ["\tif (r->state == ROW_RETIRED)\n\t\treturn;\n", "\tif (true)\n\t\treturn;\n",
@@ -51,7 +51,9 @@ MUTANTS = {
   'the owner\'s end queuing nothing' =>
     ['return (TO(ROW_DEAD_QUEUED, ROW_QUEUE));', 'return (TO(ROW_DEAD_QUEUED, ROW_STAY));', 'words'],
   'the lane\'s end leaving its grants live' =>
-    ["\t\t\tgrant_end(c, g);\n\tlane_settle(l);\n", "\t\t\tcontinue;\n\tlane_settle(l);\n", 'words'],
+    ["\t\t\tgrant_end(c, g);\n\t/* Its end goes", "\t\t\tcontinue;\n\t/* Its end goes", 'words'],
+  "a lane's end cancelling none of its records" =>
+    ["\t\terx_file_cancel_queue(c, l->entry[p]);\n", '', 'words'],
   'a grant\'s end record sent with opens left' => ["\tif (c->grant[g].used == 0)\n", "\tif (true)\n", 'outlives'],
   'a later place looked up beyond the first place\'s grant' =>
     ["\t\telse if (g != at->grant)\n", "\t\telse if (false)\n", 'exdev'],
@@ -97,10 +99,10 @@ MUTANTS = {
   'an open being made kept at its owner\'s end' =>
     ['if (s == ROW_MAKING || s == ROW_SENT || s == ROW_CLOSE_SENT)', 'if (s == ROW_SENT || s == ROW_CLOSE_SENT)', 'ending'],
   'an end record answered as any operation' =>
-    ['if (op != ERX_FILE_OP_CLOSE || id >= nodes_from(c) + c->node_fresh)', 'if ((void)op, id >= nodes_from(c) + c->node_fresh)',
+    ['if (op != ERX_FILE_OP_CLOSE || it.kind != QUEUE_ROW || id >= nodes_from(c) + c->node_fresh)', 'if ((void)op, it.kind != QUEUE_ROW || id >= nodes_from(c) + c->node_fresh)',
      'ending'],
   'an end record answered past every row' =>
-    ['if (op != ERX_FILE_OP_CLOSE || id >= nodes_from(c) + c->node_fresh)', 'if (op != ERX_FILE_OP_CLOSE)', 'ending'],
+    ['if (op != ERX_FILE_OP_CLOSE || it.kind != QUEUE_ROW || id >= nodes_from(c) + c->node_fresh)', 'if (op != ERX_FILE_OP_CLOSE || (id = tag.entry - c->flights, false))', 'ending'],
   'an end record answered before it was taken' =>
     ['if (r->state != ROW_SENT || r->generation', 'if (r->state == ROW_FREE || r->generation', 'ending'],
   'an end record answered with another generation' =>
