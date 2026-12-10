@@ -2339,3 +2339,21 @@ item(id: :serving_core_same_runtime_write_extra_copy, title: "file core, a write
   closed(as: :done, note: "a room keeps only the decoder's checked copies, ERX_FILE_RECORD_COPY_MAX, 8,734 bytes; erx_file_next copies a write's bytes once, from the caller's slot into the message, and the caller's end is queued behind its records; the session core's host test counts no copy at the step and the bytes the program wrote after the step at the take (test/host/erx_file_core_test.rb, mode ended)").
   see(target: "docs/design-file-requests.md#the-serving-core").
 }
+
+item(id: :fstat_gate_legs, title: "files, fstat through the file gate is about 10 us slower than on the channel", severity: :high) {
+  body(text: """
+    **files, fstat through the file gate is about 10 us slower than on the channel.** On HVF,
+    1 CPU, a program's `fstat` through its image's file gate, carried by the core to the
+    session's handler, is 26.3 us p50 over three boots against 16.1 us when it was an ETF
+    request on the channel; `stat`, still on the channel, did not move (35.6 us). Split it into
+    legs before changing anything: the gate call to the file thread's receive, the core's step
+    and carry, the handler's `erx_file_record` decode (which encodes again to compare the
+    bytes), the description's answer, the reply through the core into the cell, and the
+    doorbell's wake of the requester through the event executor. The design's target answers
+    fstat in the core with no handler and one kernel call; the counting row "a record that
+    waits, from a program" (4; 1; 2) counts this path's calls. Settled by the legs' numbers and
+    the row's counts.
+    """).
+  see(target: "docs/design-file-requests.md#waiting").
+  see(target: "docs/design-file-requests.md#what-each-call-costs").
+}
