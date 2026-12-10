@@ -113,11 +113,11 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
     forms' marks, the caller's paths and own records, `here` and `now` in kinds of their own, a
     `link` in every place, `dev`, the 9P2000.L directory entry and the attributes' sizes; and
     `erx_fs_owner` runs `getattr` and `setattr` on a place's last name even when it is a link,
-    since no place yet says whether the operation follows that link.
+    since no place yet says whether the operation follows that link, and answers `eloop`, not
+    `emlink`, to an `open` with an access mode under `nofollow` at a link. An extended
+    attribute's value is bounded by what its record's slot leaves (decision 20), and no writer
+    of a `setxattr` answers `e2big` yet.
     """).
-  asks(question: "Choose the largest extended attribute a record sets: what a 64 KiB slot leaves "
-                 "beside the path and the name (at least 61,169 bytes, recommended), or a second "
-                 "data slot for the value (design-file-requests.md, Open decisions).").
   see(target: "docs/design-file-requests.md#the-file-record").
   see(target: "docs/design-file-requests.md#the-records-binary-form").
   see(target: "docs/design-file-requests.md#open-decisions").

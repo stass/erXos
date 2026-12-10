@@ -461,7 +461,7 @@ and back ([Errors](#errors)).
 | getattr | `{getattr, Fid, RequestMask}` | `{ok, Attr}` | `Attr` a map whose keys are 9P2000.L's field names, `valid` to `data_version`; erXos's servers set `valid` to the basic fields and the `data_version` bit ([Identity](#identity-and-version)) |
 | setattr | `{setattr, Fid, Attr}` | `ok` | `Attr` a map of 9P2000.L's fields, `valid` naming those set; a `uid` or `gid` other than the file's own fails with `eperm`, and the file's own changes nothing but `ctime`, as a `chown` to its own owner does; a size set through an opened fid needs that fid opened for writing, whatever the file's mode, and fails with `einval` otherwise, as FreeBSD's `kern_ftruncate` does; a size set through an unopened fid needs the file's write permission, as `truncate` does; a size set on a directory fails with `eisdir`, as `truncate` and `ftruncate` answer one, and every setattr through a grant that takes no write fails with `erofs`, the grant's refusal before its tree sees the request |
 | xattrwalk | `{xattrwalk, Fid, NewFid, Name}` | `{ok, Size}` | `NewFid` then reads the value, or the list of names for an empty `Name` |
-| xattrcreate | `{xattrcreate, Fid, Name, Size, Flags}` | `ok` | `Fid` then takes writes of `Size` bytes, at most 65,536, committed at its clunk; `enotsup` where the format keeps none |
+| xattrcreate | `{xattrcreate, Fid, Name, Size, Flags}` | `ok` | `Fid` then takes writes of `Size` bytes, at most what [Bounds](#bounds) gives a value and `e2big` past it, committed at its clunk; `enotsup` where the format keeps none |
 | readdir | `{readdir, Fid, Offset, Count}` | `{ok, Entries}` | `Fid` an open directory; each entry `{Qid, Offset, Type, Name}`, `Type` Linux's `d_type`, not the qid's type, the entries fitting in `Count` bytes as 9P2000.L packs them; an empty list at the end of the directory |
 | fsync | `{fsync, Fid, Datasync}` | `ok` | once the server's medium holds the file's data, and on a directory its entries |
 | lock | `{lock, Fid, Type, Flags, Start, Length, ProcId, ClientId}` | `{ok, Status}` | POSIX record locks ([Locks](#locks)) |
@@ -1229,7 +1229,10 @@ never at the server. A name is valid
 UTF-8 without NUL or `/` and at most 255 bytes, and a walk's name is
 neither empty nor `.` nor `..`; a walk holds at most 16
 names, a symbolic link's text at most 4,095 bytes, an extended attribute's
-value at most 65,536 bytes. No bound limits a fid's depth, because
+value at most what its record's slot of 65,536 bytes leaves beside its
+path or names and its name, at least 61,169 bytes, and `e2big` past it
+([design-file-requests.md](design-file-requests.md#decisions-taken),
+decision 20). No bound limits a fid's depth, because
 nothing the grant keeps for a fid grows with it ([Serving](#serving-the-erx_fs-behaviour),
 "What a fid denotes"): what a grant keeps for its fids is its pool times
 one fid at its largest, its record with a name of at most 255 bytes that

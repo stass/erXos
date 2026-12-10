@@ -676,9 +676,15 @@ follows a link. The open holds the link as it holds any node: a
 `readlink` from it answers its text, and a `getattr` whose place does
 not follow its attributes and its qid, whose type marks a link, and
 `remove` and `rename_open` act on it. An `open` with an access mode
-whose place does not follow answers `ELOOP` at a link, whether its
-last name or, with no names, its start, so nothing opens a link's node
-for reading or writing. So a 9P2000.L walk to a link, which the bridge
+whose place does not follow answers `EMLINK` at a link, whether its
+last name or, with no names, its start, as `vn_open_vnode` answers an
+open of a link without `O_PATH`, so nothing opens a link's node for
+reading or writing. FreeBSD answers `EMLINK` where POSIX says `ELOOP`,
+to tell a refused last link from a walk through too many links
+(`open.2` of FreeBSD 15.1.0, its STANDARDS section); erXos follows
+FreeBSD, as
+[design-files.md](design-files.md#compatibility-and-migration) does
+for `O_NOFOLLOW`. So a 9P2000.L walk to a link, which the bridge
 sends with places that do not follow, makes a fid that names the link,
 as the protocol's clients expect, and `readlink` on that fid reads it.
 
@@ -2842,7 +2848,7 @@ step. An owner is one process and runs one record at a time.
 | A `remove` or a `rename_open` whose walked name no longer names the open's node | `ENOENT`, nothing changed |
 | A `remove` or a `rename_open` from an open with an access mode | `EBADF` |
 | A `remove`; a `rename_open`, from an open with no access made at a grant's root | `EBUSY`; `EXDEV` |
-| An `open` with an access mode and no names from an open with no access that holds a link | `ELOOP` ([The file record](#the-file-record)) |
+| An `open` with an access mode whose place does not follow, at a link: its last name, or with no names an open with no access that holds a link | `EMLINK` ([The file record](#the-file-record)) |
 | A record that names a grant number the sending domain holds no row for, or an open that is not that domain's | `EACCES`; `EBADF` |
 | A record from another domain that already has `file_records` records at the owner on the record's pool, work entries or wait entries | `EAGAIN` at once, with no row, and counted; erXos's runtime never sends it, and a record from the owner's own domain is never refused for a count ([Admission](#admission)) |
 | A record handed to the sender for an owner of the sender's own domain | `EINVAL` at once, in `erx_file_answer`; nothing is sent, since that owner's reply would carry no envelope ([Crossings](#crossings)) |
@@ -3164,7 +3170,7 @@ waiting one land with package 3b ([Order of work](#order-of-work)).
 | Erlang behaves like stock OTP (the oracle suites) | OTP's `file_SUITE` and `prim_file_SUITE` give on the core what they give on stock OTP | a `read_file_info` whose reply leaves out `mtime`: the comparison with stock OTP differs |
 | The bridge's fids (host, property over a stand-in owner, against a model of 9P2000.L's fid and tag rules) | random sequences of `walk`, clones, `lopen`, `lcreate`, I/O, `rename`, `remove`, `clunk`, `flush`, `version` and the edge's end, with renames and unlinks of walked files between them, give the model's replies; a walk, a rename of the walked file, then a `getattr` on the fid answers the file's attributes; a `rename` of a fid then a `remove` of it removes the file under its new name; nothing is held after `version` or the edge's end | a walked fid kept as its path and walked again at its next use: after the rename the `getattr` answers `ENOENT`; or a `remove` or a `rename_open` by the walked name without its check: after a rename and a new file under the old name, the new file is removed or moved; or a `rename_open` that leaves its open's name as it was: the `remove` after it answers `ENOENT` |
 | Qids in replies (host, an owner over a stand-in tree whose qids differ in type, version and path, and the bridge over it against the model) | an `open` with three names answers the three nodes' qids in order and one with no names its start node's; a walk stopped at a missing third name answers two qids, and one stopped at a link second of three answers the first name's qid and the link's; `mkdir` and `symlink` answer the made node's qid; `getattr` answers the node's qid, the inode number its path, and `data_version` with its bit; the bridge's `Rattach`, `Rwalk`, `Rlopen`, `Rlcreate`, `Rmkdir`, `Rsymlink` and `Rgetattr` carry the tree's qids, each from one record | the walk's list built from the start node's qid at every step: `Rwalk`'s qids differ from the tree's; or `attr` dropping the qid as the inode number: `Rgetattr`'s qid has no type or version |
-| A walk to a link (host, the bridge over an owner over `erx_ramfs`) | a `walk` whose last name is a symbolic link makes a fid; `readlink` on it answers the link's target, `getattr` a qid whose type marks a link, and `remove` of it removes the link and not its target; `lopen` on it answers `ELOOP`; a walk through the link to a name beyond it answers the qids up to the link's and makes no fid | an open with no access that stops at a final link as an open with an access mode does: the `walk` makes no fid and the `readlink` has none to read |
+| A walk to a link (host, the bridge over an owner over `erx_ramfs`) | a `walk` whose last name is a symbolic link makes a fid; `readlink` on it answers the link's target, `getattr` a qid whose type marks a link, and `remove` of it removes the link and not its target; `lopen` on it answers `EMLINK`; a walk through the link to a name beyond it answers the qids up to the link's and makes no fid | an open with no access that stops at a final link as an open with an access mode does: the `walk` makes no fid and the `readlink` has none to read |
 | A full edge gives fids back (host, the bridge over a stand-in owner that holds every read until told) | with 64 reads in flight, a `remove` and a `clunk` of two other fids and a `flush` of one read are each answered, and a 65th `read` answers `EMFILE` | the `remove` not admitted beyond the 64: it answers `EMFILE` and its fid stays held |
 | A flush (host, a stand-in owner that answers late, and a stand-in keeper of a stream file) | a flushed `read` of a stored file gets its `Rflush` after the read's own reply, never before; a flushed read the keeper holds is answered `EINTR` at once, and then `Rflush`, and the wait entry it held is free after that reply and not before; a flush of a held read whose record the keeper had taken first answers the record, then `Rflush`; a flushed waiting lock gets its `Rflush` after the lock's `EINTR`; a flush that reaches a read while its owner answers it `held` gets `EINTR` from the sender and the read is not sent again; a later request with the same tag gets its own reply | `Rflush` sent at the `flush`: the old read's reply reaches the reused tag; or a cancel that acts only on a waiting lock: the held read's `Rflush` has no answer at the test's deadline; or the entry freed at the cancel: the owner meets a record past its limit and answers it `EAGAIN`; or the sender's cancel mark dropped: the read sent again is held and its `Rflush` has no answer at the deadline |
 | Shared mappings (programs suite) | `mmap` with `MAP_SHARED` of a `/tmp` file opened `O_RDWR` answers `ENODEV` with `PROT_READ` alone and with `PROT_WRITE`; a shared mapping of a file of the release slice reads its bytes, and `mprotect` to `PROT_WRITE` on it answers `EACCES`; a private mapping of a `/tmp` file is a copy as today, writable, and the file is unchanged after a store through it | the refusal keyed on `PROT_WRITE` rather than on the entry's provider: the read-only `/tmp` mapping is made; the shared mapping's capability made with `WRITE`: `mprotect` succeeds |
@@ -3510,32 +3516,32 @@ device's write is most of a write.
 19. **The bridge admits a `remove` beyond its 64 requests in flight**,
    as it admits a `clunk` and a `flush`, within 128 tags, because a
    9P2000.L `remove` also clunks its fid ([The bridge](#the-bridge)).
+20. **An extended attribute's value is at most what its record's slot
+   leaves**, beside the path or the place's names and the attribute's
+   name, at least 61,169 bytes whoever sends it, and a longer value
+   answers `E2BIG`. A `setxattr` carries its path or place, its name
+   and its value in one slot of 64 KiB
+   ([The record's binary form](#the-records-binary-form)); the other
+   fields take at most 4,351 bytes from a program, a path of
+   `prog_path_max` and a name of 255, and 4,367 from the bridge, 16
+   names of 255 with their lengths and the name. Every writer of a
+   `setxattr` record refuses a longer value with `E2BIG` before it
+   writes a byte of it: `liberx`, `prim_file`'s NIF, and the bridge at
+   an `xattrcreate` whose size passes it; the decoder refuses a tail
+   past the slot `EINVAL`, as it does for every record. What it gains: the
+   record has one slot like every other, a call that sets an
+   attribute takes one of the program's 16 slots, and no record has a
+   rule of its own. What it breaks: a value that 9P2000.L's `p9_xattr_max` admits at
+   the edge, up to 65,536 bytes, is refused when it and the record's
+   other fields pass 64 KiB, which a value of 61,170 bytes or more can,
+   for a program and for a 9P2000.L client through the bridge. The
+   second data slot it was weighed against kept 65,536 at the cost of two slots for every
+   such call and a rule no other record has.
 
 ## Open decisions
 
-Every other decision this design needed is taken
+Every decision this design needed is taken
 ([Decisions taken](#decisions-taken)).
-
-**The largest extended attribute a record sets.** A `setxattr` carries
-its path or place, the attribute's name and the value in one slot of
-64 KiB ([The record's binary form](#the-records-binary-form)), so a
-value of 65,536 bytes, which [design-files.md](design-files.md#bounds)
-admits and 9P2000.L's `p9_xattr_max` allows at the edge, does not fit
-beside them. The record's other fields take at most 4,351 bytes from a
-program, a path of `prog_path_max` and a name of 255, and 4,367 from
-the bridge, 16 names of 255 with their lengths and the name.
-
-* (a) A value takes what the record's other fields leave of the slot,
-  at least 61,169 bytes whoever sends it; `design-files.md`'s bound
-  becomes that, and a longer value is refused `EINVAL` before it is
-  written, as a tail past the slot is.
-* (b) A `setxattr` names a second data slot for its value alone, so
-  the bound stays 65,536: every call that sets an attribute takes two
-  of the program's 16 slots, and the record gains a rule no other
-  record has.
-
-Recommendation: (a). It adds nothing to the record; it narrows a bound
-another document states, so it is listed here rather than taken.
 
 ## What changes in the owning documents
 
@@ -3593,11 +3599,13 @@ its place.
 * FreeBSD 15.1.0, the manual page `open(2)`, SHA-256
   `765da71f81879a7ddc1d74078aedf7ac43c4aee43d108f2ce6f565572a70e8c2`,
   kept in `~/erxos-ref/sources/freebsd-15.1.0-open/`: `O_PATH` and
-  `O_EMPTY_PATH`; and `sys/kern/vfs_vnops.c`, SHA-256
+  `O_EMPTY_PATH`, and `EMLINK` for `O_NOFOLLOW` at a link where POSIX
+  says `ELOOP` (lines 663-669 and 845-856); and `sys/kern/vfs_vnops.c`,
+  SHA-256
   `32591bf0386a9b9176889c64e28a11759238e0f71c87620dd15c52f6d246f931`,
   kept beside it: `open2nameif` takes `FOLLOW` off for `O_NOFOLLOW`
   (lines 211-212), and `vn_open_vnode` opens a link only with `O_PATH`
-  (lines 444-446).
+  and answers `EMLINK` otherwise (lines 444-446).
 * FreeBSD 15.1, `sys/kern/vfs_syscalls.c`, SHA-256
   `3d9650e62f9da3d066ab6f5217c3a77562d66ab84854670e148c3aa852241a29`,
   kept in `~/erxos-ref/sources/freebsd-15.1-vfs/`: `kern_funlinkat_ex`
