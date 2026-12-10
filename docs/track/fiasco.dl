@@ -2732,3 +2732,42 @@ item(id: :fiasco_quantum_counts_donated_time, title: "Fiasco scheduling: a calle
   see(target: "docs/design-fiasco.md#bands").
   tag(name: :bug).
 }
+
+item(id: :native_task_wake_turn_fails_under_tcg, title: "Native task suite: wake_turn's half-quantum bound fails in every TCG cell, with either ready-queue order", severity: :high) {
+  body(text: """
+    The native task suite's `wake_turn` case (`test/guest/native_task/guest.c`) bounds the
+    median wait of a woken thread, behind a thread calling the root's service without pause,
+    at half the root's 1 ms quantum. It reads 0.1 to 0.2 ms under HVF at one CPU and at four,
+    but the wait grows with the emulator's speed: under TCG it read 686 to 1,567 us in all nine
+    runs (four CPUs, here and on the gate's second host; one CPU, 1,076 us), and 326 to 1,406
+    us with master's Fiasco, whose wakes go to the front of their level. So under TCG the case
+    fails every time and cannot tell the ready-queue placement from its seeds, and a landing
+    gate that moves the suite's multi-CPU cells to TCG fails on it. Settle it before the
+    ready-queue placement patch lands: either measure the wait against the same boot's plain
+    wake (the same thread woken with no caller running) so the bound is the caller's cost
+    alone, or drop the case and keep `wake_order` and spawnio's checks 12-14 as the patch's
+    tests, which loses the check of a quantum spent in the kernel
+    (`ERX_TEST_SPENT_QUANTUM_KEEPS_FRONT`). Runs: Apple M3 Max, QEMU 11.1.3, HVF and TCG
+    (cortex-a76), branch spawn-reply-latency.
+    """).
+  see(target: "docs/design-fiasco.md#bands").
+  tag(name: :bug).
+}
+
+item(id: :native_task_band_noisy_on_shared_tcg, title: "Native task suite: the band case's two timed windows differ by a fifth on a loaded TCG host", severity: :medium) {
+  body(text: """
+    The native task suite's `band` case (design-fiasco.md, "Verification", band) compares
+    the root's best of three 50 ms windows of work before and while a task spins at the app
+    level on its CPU, and fails if the second is a tenth short. On a loaded second host under
+    TCG the two read 126,033 and 150,795 in one passing run, a fifth apart in the direction
+    that cannot fail, and the gate's first offloaded run failed the case; on this host under
+    TCG, ten runs with the ready-queue placement patch and master's Fiasco alike stayed within
+    3 percent, and under HVF within 1.1 percent. The patch does not change the case: the spinners
+    never run while the root works, whichever order their level keeps. The seeded fault, the
+    task at the base level, costs several times the work, so a bound between a tenth and a
+    half would keep the seed failing
+    and stop the host's load failing the gate.
+    """).
+  see(target: "docs/design-fiasco.md#bands").
+  tag(name: :bug).
+}
