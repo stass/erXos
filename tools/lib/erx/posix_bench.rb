@@ -133,16 +133,16 @@ module Erx
          seconds: PeerBench.run_deadline(accel, benchmark: benchmark) + NativeBench::DEADLINE_MARGIN_SECONDS }].freeze
     end
 
-    # Builds the image under OUTPUT on platform for runs of benchmark under accel, with Fiasco as last
+    # Builds the image under OUTPUT on platform for runs of benchmark under accel, on fiasco as last
     # built, holding the bench's toybox and corpus (bench_parts) and added, the caller's
     # parts. Answers the built image, its machine and manifest, and the program's flags,
     # SHA-256 and compiler (PeerBench.compiler_version, as Linux's record names it), and the
     # toybox's SHA-256.
-    def build(root:, runner:, compiler:, linker:, platform:, accel:, benchmark:, seeded: [], added: nil)
+    def build(root:, runner:, compiler:, linker:, platform:, accel:, benchmark:, seeded: [], added: nil,
+              fiasco: Fiasco.new(root: root, runner: runner, compiler: compiler))
       named = PeerBench.compiler_version(runner, compiler)
       on = machine(platform)
       source = manifest(platform.manifest_source(root))
-      fiasco = Fiasco.new(root: root, runner: runner, compiler: compiler)
       directory = File.join(root, OUTPUT, benchmark)
       bench = bench_parts(root: root, runner: runner, compiler: compiler, linker: linker, platform: on.platform, fiasco: fiasco,
                           directory: File.join(directory, 'bench'))

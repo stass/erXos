@@ -42,6 +42,17 @@ class SystemBenchTest < Minitest::Test
     module_.singleton_class.send(:define_method, name, original)
   end
 
+  # Runs the block with Fiasco#build_for appending [:build_for, its platform's name] to
+  # order, a log the caller's other stand-ins may also write, so no kernel build runs;
+  # puts the method back after.
+  def fiasco_builds(order)
+    original = Erx::Fiasco.instance_method(:build_for)
+    Erx::Fiasco.send(:define_method, :build_for) { |platform, **| order << [:build_for, platform.name] }
+    yield
+  ensure
+    Erx::Fiasco.send(:define_method, :build_for, original)
+  end
+
   def set_directory
     directory = File.join(@scratch, 'blk')
     FileUtils.mkdir_p(File.join(directory, 'boot'))
@@ -199,13 +210,34 @@ class SystemBenchTest < Minitest::Test
       flags[accel] = Erx::PosixBench.flags(accel: accel, benchmark: 'posix') if added == :added
       { built: Struct.new(:single).new('bootable') }
     end
-    laid = replaced(Erx::PosixBench, :build, build) do
-      replaced(Erx::BootPartition, :lay_out_set, ->(**) { :set }) do
-        %w[native tcg].to_h { |accel| [accel, typed_set(platform).call('posix', accel: accel)] }
+    laid = fiasco_builds([]) do
+      replaced(Erx::PosixBench, :build, build) do
+        replaced(Erx::BootPartition, :lay_out_set, ->(**) { :set }) do
+          %w[native tcg].to_h { |accel| [accel, typed_set(platform).call('posix', accel: accel)] }
+        end
       end
     end
     assert_equal [300, 900], laid.values_at('native', 'tcg').map(&:deadline_seconds)
     laid.each { |accel, set| assert_includes flags.fetch(accel), "-DERX_PEER_RUN_DEADLINE_S=#{set.deadline_seconds}u" }
+  end
+
+  # A typed set's image boots the board's own first stage (Fiasco#first_stage_path), so
+  # the set builds the kernel for its platform (Fiasco#build_for) before it builds the
+  # image, as every system set does: on a fresh tree the raspi4b bootstrap exists only
+  # after that build.
+  def test_a_typed_set_builds_its_platforms_first_stage_before_its_image
+    platform = Erx::Platform.load(root: File.expand_path('../..', __dir__), name: 'raspi4b')
+    order = []
+    build = lambda do |**|
+      order << [:image]
+      { built: Struct.new(:single).new('bootable') }
+    end
+    fiasco_builds(order) do
+      replaced(Erx::PosixBench, :build, build) do
+        replaced(Erx::BootPartition, :lay_out_set, ->(**) { :set }) { typed_set(platform).call('posix', accel: 'native') }
+      end
+    end
+    assert_equal [[:build_for, 'raspi4b'], [:image]], order
   end
 
   # TypedSets under the scratch root whose added entry is a stand-in beam, so no compiler runs.

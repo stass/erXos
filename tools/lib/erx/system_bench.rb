@@ -202,9 +202,20 @@ module Erx
         @words = [*KernelWords.bench(kernel_words), *start_words].freeze
       end
 
-      def call(name, jobs: 4)
+      # Builds the kernel and the platform's first stage (Fiasco#build_for), then lays out
+      # benchmark name's set (laid_out, which takes options). Every set's image boots that
+      # first stage, and on a fresh tree a board's own bootstrap exists only after this
+      # build; subclasses override only laid_out, so none skips it.
+      def call(name, jobs: 4, **options)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build_for(@platform, jobs: jobs)
+        laid_out(fiasco, name, **options)
+      end
+
+      private
+
+      # Benchmark name's set on fiasco as built.
+      def laid_out(fiasco, name)
         build = File.join(@root, 'build', "system-bench-#{@platform.name}-#{name}")
         image = image(fiasco, name, build)
         directory = OutputDirectory.fresh(root: @root, path: File.join(@root, NativeBench::BoardSets::DIRECTORY, name))
@@ -215,8 +226,6 @@ module Erx
                  image_beams: Dir.glob(File.join(build, 'code', '*.beam')).sort
                                  .to_h { |beam| [File.basename(beam, '.beam'), Digest::SHA256.file(beam).hexdigest] })
       end
-
-      private
 
       # The development test image with the starter, the plan and the guests added to the
       # system release under GUEST_PATH, each a system file with a compiled receipt.
@@ -274,13 +283,16 @@ module Erx
     class TypedSets < Sets
       def initialize(**options) = super(**options, start_words: SystemBench.start_words(TYPED_START_WORDS))
 
-      def call(name, accel:)
+      private
+
+      # Benchmark name's typed set for accel, its image built on fiasco.
+      def laid_out(fiasco, name, accel:)
         raise Error, "bench: #{name} is not a typed benchmark" unless SystemBench.typed?(name)
 
         build = File.join(@root, 'build', "typed-bench-#{@platform.name}")
         code = OutputDirectory.prepare(root: @root, path: ProductionImage.clear_directory(root: @root, path: File.join(build, 'code')))
         built = PosixBench.build(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
-                                 accel: accel, benchmark: name, added: added_entries(code, name))
+                                 accel: accel, benchmark: name, added: added_entries(code, name), fiasco: fiasco)
         directory = OutputDirectory.fresh(root: @root, path: File.join(@root, NativeBench::BoardSets::DIRECTORY, 'typed'))
         set = BootPartition.lay_out_set(root: @root, runner: @runner, platform: @platform, build_kind: BuildKind::DEVELOPMENT,
                                         bootable: built.fetch(:built).single, directory: directory, compiler: @compiler,
@@ -289,8 +301,6 @@ module Erx
                  image_beams: Dir.glob(File.join(code, '*.beam')).sort
                                  .to_h { |beam| [File.basename(beam, '.beam'), Digest::SHA256.file(beam).hexdigest] })
       end
-
-      private
 
       # The image's added entries, all under GUEST_PATH: STARTER compiled into code in the
       # system release, whose domain runs it, and for an Erlang run its guests, its plan
