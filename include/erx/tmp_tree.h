@@ -1,0 +1,299 @@
+/*
+ * Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#ifndef ERX_TMP_TREE_H
+#define ERX_TMP_TREE_H
+
+/*
+ * /tmp's tree in C (docs/design-file-requests.md, "Trees"; the data model,
+ * charges and work per step of docs/design-tmp.md): a memory tree the
+ * file core holds, with erlang/apps/erx_files/src/erx_ramfs_core.erl, the
+ * same tree in Erlang, as its oracle.  erx_tmp_step takes one request,
+ * decides it whole and answers it, or answers short and changes nothing.
+ *
+ * The tree makes no kernel call, reads no global state and allocates
+ * nothing: its memory is pages its caller hands it.  It keeps a reserve
+ * of them; a step that needs more pages than the reserve holds answers
+ * ERX_TMP_SHORT with the count, its caller hands that many pages over with
+ * erx_tmp_tree_give outside the lock and runs the step again.  A file's
+ * chunk and a link's text are one page each; nodes, names and chunks'
+ * index records are cells cut from pages.  Whole pages a step frees go to
+ * the reserve, and erx_tmp_tree_take hands back each page past the
+ * reserve's keep.
+ *
+ * Every argument is untrusted: names, link texts, offsets, counts, modes
+ * and the inode numbers and handles a request names are checked as the
+ * oracle checks them, and a refused request changes nothing.  Errors are
+ * <errno.h> values, the ones the oracle's file:posix() atoms name.
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* The size of a page the caller hands over, and of a file's chunk. */
+#define ERX_TMP_PAGE		4096u
+/* Linux's NAME_MAX, PATH_MAX less its NUL, and tmpfs's largest file. */
+#define ERX_TMP_NAME_MAX	255u
+#define ERX_TMP_LINK_MAX	4095u
+#define ERX_TMP_SIZE_MAX	INT64_MAX
+/* The most one read returns: the protocol's bound. */
+#define ERX_TMP_READ_MAX	65536u
+
+/* The charges the cap bounds (docs/design-tmp.md, "Charges"). */
+#define ERX_TMP_NODE_CHARGE	256u
+#define ERX_TMP_ENTRY_CHARGE	64u
+
+typedef struct erx_tmp_tree erx_tmp_tree_t;
+
+enum erx_tmp_kind {
+	ERX_TMP_FILE = 1,
+	ERX_TMP_DIRECTORY,
+	ERX_TMP_SYMLINK
+};
+
+/* A handle's access; a hold's handle has none. */
+enum erx_tmp_access {
+	ERX_TMP_NONE = 0,
+	ERX_TMP_READ = 1,
+	ERX_TMP_WRITE = 2,
+	ERX_TMP_READ_WRITE = 3
+};
+
+/* An open's options. */
+#define ERX_TMP_O_TRUNC		0x1u
+#define ERX_TMP_O_APPEND	0x2u
+#define ERX_TMP_O_EXCL		0x4u
+#define ERX_TMP_O_DIRECTORY	0x8u
+#define ERX_TMP_O_ALL		0xfu
+
+typedef struct erx_tmp_bytes {
+	const uint8_t	*p;
+	size_t		 len;
+} erx_tmp_bytes_t;
+
+typedef struct erx_tmp_qid {
+	enum erx_tmp_kind kind;
+	uint64_t	version;
+	uint64_t	ino;
+} erx_tmp_qid_t;
+
+/* What open, hold and a file's make answer, and what read, write,
+ * readdir, setattr and clunk name. */
+typedef struct erx_tmp_handle {
+	uint64_t	ino;
+	enum erx_tmp_access access;
+	bool		append;
+} erx_tmp_handle_t;
+
+typedef struct erx_tmp_attr {
+	enum erx_tmp_kind kind;
+	uint32_t	mode;
+	uint32_t	nlink;
+	int64_t		size;
+	uint64_t	blocks;		/* 512-byte blocks of the chunks */
+	int64_t		atime, mtime, ctime;
+	uint64_t	ino;
+	uint64_t	data_version;
+} erx_tmp_attr_t;
+
+typedef struct erx_tmp_dirent {
+	erx_tmp_qid_t	qid;
+	uint64_t	seq;		/* the cookie the next page starts after */
+	erx_tmp_bytes_t	name;		/* the tree's own bytes, until the next step */
+} erx_tmp_dirent_t;
+
+typedef struct erx_tmp_statfs {
+	uint64_t	bsize, blocks, bfree, bavail, files, ffree, namelen;
+} erx_tmp_statfs_t;
+
+/* The fields a setattr changes; a time set to now takes the step's time. */
+#define ERX_TMP_SET_MODE	0x01u
+#define ERX_TMP_SET_UID		0x02u
+#define ERX_TMP_SET_GID		0x04u
+#define ERX_TMP_SET_SIZE	0x08u
+#define ERX_TMP_SET_ATIME	0x10u
+#define ERX_TMP_SET_ATIME_NOW	0x20u
+#define ERX_TMP_SET_MTIME	0x40u
+#define ERX_TMP_SET_MTIME_NOW	0x80u
+
+typedef struct erx_tmp_changes {
+	unsigned int	set;
+	uint32_t	mode;
+	int64_t		uid, gid, size;
+	int64_t		atime, mtime;
+} erx_tmp_changes_t;
+
+enum erx_tmp_op {
+	ERX_TMP_WALK,
+	ERX_TMP_FORGET,
+	ERX_TMP_GETATTR,
+	ERX_TMP_OPEN,
+	ERX_TMP_HOLD,
+	ERX_TMP_MAKE,
+	ERX_TMP_READ_OP,
+	ERX_TMP_WRITE_OP,
+	ERX_TMP_READDIR,
+	ERX_TMP_READLINK,
+	ERX_TMP_SETATTR,
+	ERX_TMP_UNLINK,
+	ERX_TMP_RENAME,
+	ERX_TMP_FSYNC,
+	ERX_TMP_CLUNK,
+	ERX_TMP_STATFS
+};
+
+enum erx_tmp_make {
+	ERX_TMP_MAKE_FILE,
+	ERX_TMP_MAKE_DIRECTORY,
+	ERX_TMP_MAKE_SYMLINK,
+	ERX_TMP_MAKE_LINK,
+	ERX_TMP_MAKE_DEVICE		/* refused: the tree keeps none */
+};
+
+/* What an unlink removes: a file or link, a directory, or the name only
+ * while it still names the node given. */
+enum erx_tmp_unlink {
+	ERX_TMP_UNLINK_FILE,
+	ERX_TMP_UNLINK_DIRECTORY,
+	ERX_TMP_UNLINK_NODE
+};
+
+/*
+ * One request.  Every node is named by its inode number; a request naming
+ * a node that is gone answers ENOENT, or EBADF through a handle.
+ */
+typedef struct erx_tmp_request {
+	enum erx_tmp_op	op;
+	union {
+		struct { uint64_t dir; erx_tmp_bytes_t name; } walk;
+		struct { uint64_t ino; } node;	/* forget, getattr, hold, readlink */
+		struct {
+			uint64_t ino;
+			enum erx_tmp_access access;
+			unsigned int options;
+		} open;
+		struct {
+			uint64_t dir;
+			erx_tmp_bytes_t name;
+			enum erx_tmp_make what;
+			uint32_t mode;			/* file, directory */
+			enum erx_tmp_access access;	/* file */
+			unsigned int options;		/* file */
+			erx_tmp_bytes_t text;		/* symlink */
+			uint64_t target;		/* link */
+		} make;
+		struct {
+			erx_tmp_handle_t handle;
+			int64_t offset, count;
+			uint8_t *out;	/* room for min(count, ERX_TMP_READ_MAX) */
+		} read;
+		struct {
+			erx_tmp_handle_t handle;
+			int64_t offset;
+			erx_tmp_bytes_t data;
+		} write;
+		struct {
+			erx_tmp_handle_t handle;
+			int64_t offset, max;
+			erx_tmp_dirent_t *out;	/* room for max */
+		} readdir;
+		struct {
+			bool via_handle;
+			erx_tmp_handle_t handle;
+			uint64_t ino;
+			erx_tmp_changes_t changes;
+		} setattr;
+		struct {
+			uint64_t dir;
+			erx_tmp_bytes_t name;
+			enum erx_tmp_unlink kind;
+			uint64_t ino;			/* ERX_TMP_UNLINK_NODE */
+		} unlink;
+		struct {
+			uint64_t dir;
+			erx_tmp_bytes_t name;
+			uint64_t new_dir;
+			erx_tmp_bytes_t new_name;
+		} rename;
+		struct { erx_tmp_handle_t handle; } clunk;	/* clunk, fsync */
+	} u;
+} erx_tmp_request_t;
+
+/*
+ * A reply: error is 0 or the refusal's errno; the other fields are those
+ * the operation answers.  read's bytes are in the request's out, count of
+ * them; readdir's entries likewise, count of them; readlink's text is the
+ * tree's own bytes, until the next step.
+ */
+typedef struct erx_tmp_reply {
+	int		error;
+	uint64_t	ino;
+	erx_tmp_qid_t	qid;
+	erx_tmp_handle_t handle;
+	erx_tmp_attr_t	attr;
+	uint64_t	count;
+	uint64_t	at;
+	erx_tmp_bytes_t	text;
+	erx_tmp_statfs_t statfs;
+} erx_tmp_reply_t;
+
+enum erx_tmp_answer {
+	ERX_TMP_REPLY,		/* the request is answered in the reply */
+	ERX_TMP_SHORT		/* the reserve lacks pages; nothing changed */
+};
+
+/* What the tree has done, for the counting tests of
+ * docs/design-file-requests.md, "Counting tests". */
+typedef struct erx_tmp_counts {
+	uint64_t	steps;
+	uint64_t	shorts;
+	uint64_t	bytes_copied;	/* file bytes copied in by writes, out by reads */
+	uint64_t	pages_given;
+	uint64_t	pages_taken;
+} erx_tmp_counts_t;
+
+/*
+ * An empty tree in page, one page of ERX_TMP_PAGE bytes the caller keeps
+ * until the tree ends: its root takes stamp as its inode number, under a
+ * cap of cap bytes of charges, and its reserve keeps up to keep pages.
+ */
+erx_tmp_tree_t	*erx_tmp_tree_new(void *page, uint64_t cap, uint32_t keep,
+		    uint64_t stamp, int64_t now);
+
+/*
+ * One request decided whole, with stamp a fresh value of the domain's file
+ * version counter and now the time in nanoseconds.  On ERX_TMP_SHORT,
+ * *pages is the count the reserve lacks.
+ */
+enum erx_tmp_answer erx_tmp_step(erx_tmp_tree_t *, const erx_tmp_request_t *,
+		    uint64_t stamp, int64_t now, erx_tmp_reply_t *,
+		    uint32_t *pages);
+
+/* Hands the tree one page of ERX_TMP_PAGE bytes for its reserve. */
+void		 erx_tmp_tree_give(erx_tmp_tree_t *, void *page);
+
+/* Takes back one page past the reserve's keep, or NULL when none is. */
+void		*erx_tmp_tree_take(erx_tmp_tree_t *);
+
+/*
+ * Ends the tree: every page it holds moves to the reserve and the keep
+ * drops to 0, so erx_tmp_tree_take hands all of them back.  The tree's
+ * own page is the caller's again once take answers NULL.
+ */
+void		 erx_tmp_tree_end(erx_tmp_tree_t *);
+
+uint64_t	 erx_tmp_tree_held(const erx_tmp_tree_t *);
+uint64_t	 erx_tmp_tree_root(const erx_tmp_tree_t *);
+erx_tmp_counts_t erx_tmp_tree_counts(const erx_tmp_tree_t *);
+
+/*
+ * Recomputes the tree's invariants (docs/design-tmp.md, T2-T4) and the
+ * shape of its indexes: NULL, or the first violation found.  It grows
+ * with the tree, so it runs in tests only.
+ */
+const char	*erx_tmp_tree_check(const erx_tmp_tree_t *);
+
+#endif /* ERX_TMP_TREE_H */

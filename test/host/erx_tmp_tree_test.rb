@@ -1,0 +1,164 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+# erx-gate: sanitizers
+
+require 'minitest/autorun'
+require 'open3'
+require 'tmpdir'
+require_relative '../fixtures/erlang_build'
+require_relative '../../tools/fuzz/run_pack'
+require_relative '../../tools/lib/erx/sanitizer_environment'
+
+# /tmp's tree in C (liberx/erx_tmp_tree.c, docs/design-file-requests.md, "Trees") against
+# erx_ramfs_core, the same tree in Erlang, which stays in the tree as its oracle
+# ("The step against the oracle"): test/erlang/erx_tmp_tree_diff.erl steps random request
+# sequences through erx_ramfs_core and writes down each reply and each sequence's final tree,
+# and test/fixtures/tmp_tree_driver.c, under the address and undefined sanitizers, replays them
+# through the C tree, meeting each short answer with pages, which must give the same replies
+# and the same trees. The driver's counting mode runs the rows of "Counting tests" that concern
+# the tree. Seeded faults: an append that writes at the handle's offset, a cap that is not
+# checked and a rename that skips the ancestor check must each make the trees differ, and a
+# write that takes pages the reserve lacks must make the fuzz target fail.
+class ErxTmpTreeTest < Minitest::Test
+  ROOT = File.expand_path('../..', __dir__)
+  COMPILER = ENV.fetch('ERX_CLANG', 'clang')
+  TREE = File.join(ROOT, 'liberx/erx_tmp_tree.c')
+  FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g',
+           '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'].freeze
+  CASES = 400
+
+  # A seeded fault, the edit that plants it, and how it must be caught.
+  MUTANTS = {
+    'an append that writes at the offset' =>
+      ['at = q->u.write.handle.append ? (uint64_t)n->size : (uint64_t)q->u.write.offset;',
+       'at = (uint64_t)q->u.write.offset;', :differential],
+    'the cap not checked on a make' =>
+      ["\tif (!fits(t, charge, 0))\n\t\treturn ENOSPC;\n", '', :differential],
+    'a rename that skips the ancestor check' =>
+      ['if (moved->kind == ERX_TMP_DIRECTORY && ancestor(t, moved, nd))', 'if (false)', :differential],
+    'a write that takes pages the reserve lacks' =>
+      ["\tif (!covered(t, &need, lack))\n\t\treturn SHORT;\n\tfor (done = 0;",
+       "\tif (!covered(t, &need, lack) && false)\n\t\treturn SHORT;\n\tfor (done = 0;", :fuzz]
+  }.freeze
+
+  def test_c_tree_answers_as_erx_ramfs_core
+    Dir.mktmpdir('erx-tmp-tree-') do |work|
+      cases, expected = erlang_cases(work)
+      mismatch = differ(driver(work, TREE), cases, expected)
+      assert_nil mismatch, mismatch
+    end
+  end
+
+  # docs/design-file-requests.md, "Counting tests": the tree's share of each row. A read and
+  # a write copy the bytes once each, the core's one copy of the row's two; every other row
+  # is one step with no copy and no short answer; a write into a new page with the reserve
+  # empty is answered short once and then fetches one page; an unlink of a closed 64 KiB file
+  # with the reserve full returns its 16 pages.
+  def test_counting_rows
+    Dir.mktmpdir('erx-tmp-tree-') do |work|
+      output, errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '60',
+                                              driver(work, TREE), 'counts', stdin_data: '')
+      assert status.success?, errors
+      rows = output.lines.to_h { |line| line.chomp.split(': ', 2) }
+      expect = lambda do |name, steps:, copies:, shorts: 0, fetched: 0, returned: 0|
+        assert_equal "steps #{steps} shorts #{shorts} copies #{copies} fetched #{fetched} returned #{returned}",
+                     rows.fetch(name), name
+      end
+      expect.call('a 4 KiB read', steps: 1, copies: 1)
+      %w[getattr open mkdir rename].each { |name| expect.call(name, steps: 1, copies: 0) }
+      expect.call('unlink of an empty file', steps: 1, copies: 0)
+      expect.call('a 4 KiB write into a new page, the reserve empty', steps: 2, shorts: 1, copies: 1, fetched: 1)
+      expect.call('an unlink of a closed 64 KiB file, the reserve full', steps: 1, copies: 0, returned: 16)
+    end
+  end
+
+  def test_fuzz_seeds_pass
+    Dir.mktmpdir('erx-tmp-tree-fuzz-') do |work|
+      output, status = run_fuzz(work, TREE, fuzz_target.seeds.keys)
+      assert status.success?, output
+    end
+  end
+
+  def test_seeded_faults_are_caught
+    source = File.read(TREE)
+    Dir.mktmpdir('erx-tmp-tree-mutant-') do |work|
+      cases, expected = erlang_cases(work)
+      MUTANTS.each do |name, (original, replacement, catcher)|
+        assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
+        mutant = File.join(work, "#{name.delete('^a-z')}.c")
+        File.write(mutant, source.sub(original, replacement))
+        caught = case catcher
+                 when :differential then !differ(driver(work, mutant), cases, expected).nil?
+                 when :fuzz then !run_fuzz(work, mutant, fuzz_target.seeds.keys).last.success?
+                 end
+        assert caught, "seeded fault not caught: #{name}"
+      end
+    end
+  end
+
+  private
+
+  def sanitizer_env = Erx::SanitizerEnvironment.call(compiler: COMPILER)
+
+  def fuzz_target = Erx::PackFuzz.targets.find { |target| target.kind == 'tmp_tree' }
+
+  # Compiles erx_files and the generator, then writes the cases and erx_ramfs_core's replies
+  # and trees; their paths.
+  def erlang_cases(work)
+    beams = File.join(work, 'beams')
+    Dir.mkdir(beams)
+    ErlangBuild.compile(beams, applications: %w[erx_files], tests: %w[test/erlang/erx_tmp_tree_diff.erl])
+    cases = File.join(work, 'tree.cases')
+    expected = File.join(work, 'tree.expected')
+    output, status = Open3.capture2e('gtimeout', '-k', '10', '300', ENV.fetch('ERX_ERL'), '-noshell', '-pa', beams,
+                                     '-run', 'erx_tmp_tree_diff', 'write', '1', CASES.to_s, cases, expected,
+                                     '-s', 'init', 'stop', stdin_data: '')
+    assert status.success? && File.exist?(expected), output
+    [cases, expected]
+  end
+
+  # Builds the driver over tree, a path to erx_tmp_tree.c or a seeded copy, which it includes.
+  def driver(work, tree)
+    program = File.join(work, "driver-#{File.basename(tree, '.c')}")
+    fixture = File.join(work, "#{File.basename(program)}.c")
+    File.write(fixture, File.read(File.join(ROOT, 'test/fixtures/tmp_tree_driver.c'))
+                            .sub('#include "../../liberx/erx_tmp_tree.c"', "#include \"#{tree}\""))
+    output, status = Open3.capture2e(COMPILER, *FLAGS, '-I', File.join(ROOT, 'include'), fixture, '-o', program,
+                                     stdin_data: '')
+    assert status.success?, output
+    program
+  end
+
+  # The first case whose C replies or tree differ from erx_ramfs_core's, or nil.
+  def differ(program, cases, expected)
+    output, errors, status = Open3.capture3(sanitizer_env, 'gtimeout', '-k', '10', '300', program,
+                                            stdin_data: File.binread(cases))
+    return "driver failed: #{errors}" unless status.success?
+
+    got = blocks(output)
+    want = blocks(File.read(expected))
+    return "#{got.size} cases replayed, #{want.size} expected" unless got.size == want.size
+
+    index = want.zip(got).index { |w, g| w != g }
+    return nil unless index
+
+    line = want[index].zip(got[index]).index { |w, g| w != g }
+    "case #{index + 1}, line #{line}:\nerx_ramfs_core: #{want[index][line]}C: #{got[index][line]}\n" \
+      "requests:\n#{blocks(File.read(cases))[index].first(line).join}"
+  end
+
+  def blocks(text) = text.lines.slice_before(/^case /).to_a
+
+  # Builds the fuzz target over tree and runs it once over the named seeds.
+  def run_fuzz(work, tree, names)
+    program = File.join(work, "fuzz-#{File.basename(tree, '.c')}")
+    command = Erx::PackFuzz.compile_command(fuzz_target, root: ROOT, compiler: COMPILER, program: program)
+    output, status = Open3.capture2e(*command.map { |arg| arg == TREE ? tree : arg }, stdin_data: '')
+    assert status.success?, output
+    seeds = names.map do |name|
+      File.join(work, "seed-#{name}").tap { |path| File.binwrite(path, fuzz_target.seeds.fetch(name)) }
+    end
+    Open3.capture2e(sanitizer_env, program, *seeds, stdin_data: '', chdir: work)
+  end
+end
