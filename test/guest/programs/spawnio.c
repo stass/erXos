@@ -24,7 +24,12 @@
  *   allows execution: EACCES;
  * - big, with one argument of BIG bytes, a request larger than the
  *   channel's ring, which liberx streams: the child finds the argument
- *   whole and exits 0.
+ *   whole and exits 0;
+ * - busy, which makes BUSY requests of its handler, a stat each, and writes
+ *   one byte to its output, a pipe, after each: by the time the parent first
+ *   finds the pipe empty after posix_spawn returns, it has read fewer than
+ *   half of them, so the spawn's reply does not wait for the child's work,
+ *   even on one CPU, where the child runs first.
  *
  * Every pipe is close-on-exec, so a child holds only the ends its file
  * actions dup2 onto its descriptors, and a reader sees its end of file.
@@ -40,6 +45,7 @@
 #include <signal.h>
 #include <spawn.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -52,6 +58,13 @@
 #define	LINE_LEN	(sizeof(LINE) - 1)
 /* big's argument: 100 KiB, past the 16 KiB lane and within ARG_MAX. */
 #define	BIG		(100 * 1024)
+/*
+ * busy's requests, a stat each, about 40 us on one HVF CPU. Its bytes fit
+ * its end's lane, which holds 512 one-byte writes (a 16 KiB lane of 32-byte
+ * records), so busy never blocks on the pipe and the parent runs early only
+ * when the spawn's reply reached it.
+ */
+#define	BUSY		400
 
 extern char **environ;
 
@@ -178,6 +191,74 @@ is_big(const char *arg)
 		;
 	return (n == BIG && arg[n] == '\0');
 }
+
+/*
+ * Reads fd until a read fails or finds its end, adding what it read to
+ * *count: the read's answer, 0 at the end, -1 with errno set otherwise.
+ */
+static ssize_t
+drained(int fd, size_t *count)
+{
+	char buf[256];
+	ssize_t n;
+
+	while ((n = read(fd, buf, sizeof(buf))) > 0)
+		*count += (size_t)n;
+	return (n);
+}
+
+/*
+ * Starts self in mode busy with its output on a pipe whose read end alone
+ * is non-blocking, and reads it as soon as posix_spawn returns: 0 when that
+ * read takes fewer than half of busy's bytes before it finds the pipe empty,
+ * or at its end when busy finished first, and busy then writes the rest and
+ * exits 0; 12 when the set-up fails, 13
+ * when the spawn's reply came after half of busy's work, 14 when busy's
+ * bytes or its exit are wrong.
+ */
+static int
+spawn_busy(void)
+{
+	size_t early, total;
+	ssize_t n;
+	pid_t pid;
+	int p[2];
+
+	if (pipe2(p, O_CLOEXEC) != 0 || fcntl(p[0], F_SETFL, O_NONBLOCK) != 0 ||
+	    (pid = start("busy", -1, p[1])) < 0)
+		return (12);
+	close(p[1]);
+	/* The pipe found empty, or at its end when busy finished first. */
+	early = 0;
+	if ((n = drained(p[0], &early)) == -1 && errno != EAGAIN)
+		return (12);
+	if (early >= BUSY / 2)
+		return (13);
+	total = early;
+	if (n == -1) {
+		if (fcntl(p[0], F_SETFL, 0) != 0)
+			return (12);
+		n = drained(p[0], &total);
+	}
+	if (n != 0 || total != BUSY || !waited(pid, exited_zero))
+		return (14);
+	close(p[0]);
+	return (0);
+}
+
+/* busy's work: BUSY stats of /bin, each followed by one byte on stdout. */
+static int
+busy(void)
+{
+	struct stat st;
+	int i;
+
+	for (i = 0; i < BUSY; i++)
+		if (stat("/bin", &st) != 0 || write(1, "b", 1) != 1)
+			return (106);
+	return (0);
+}
+
 static int killed(int s) { return (WIFSIGNALED(s) && WTERMSIG(s) == SIGKILL); }
 
 static int
@@ -232,7 +313,9 @@ parent(void)
 	/* 11: a request past the ring, streamed. */
 	if (!spawn_big())
 		return (11);
-	return (0);
+
+	/* 12-14: the spawn's reply comes before the child's work. */
+	return (spawn_busy());
 }
 
 int
@@ -256,6 +339,8 @@ main(int argc, char **argv)
 				return (102);
 		return (n == 0 ? 0 : 103);
 	}
+	if (strcmp(argv[1], "busy") == 0)
+		return (busy());
 	if (strcmp(argv[1], "hold") == 0) {
 		while (read(0, buf, sizeof(buf)) > 0)
 			;
