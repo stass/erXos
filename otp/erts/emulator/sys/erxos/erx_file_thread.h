@@ -47,7 +47,9 @@ int	erx_file_thread_image_start(ErlDrvTermData port, void *area, uint64_t bytes,
 
 /*
  * Ends the image with label: after it returns the core writes nothing into its data area, so
- * its port unmaps the area only after this, and no record of it is carried any more.
+ * its port unmaps the area only after this, and no record of it is carried any more. Its
+ * records in flight are finished with nothing written: their owner answers only through
+ * the image's port, which closes with the image, so no reply to them can come.
  */
 void	erx_file_thread_image_end(uint64_t label);
 

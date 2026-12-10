@@ -256,7 +256,7 @@ erx_file_thread_image_end(uint64_t label)
 {
 	erts_mtx_lock(&file_lock);
 	if (core != NULL)
-		(void)erx_file_image_end(core, label);
+		(void)erx_file_image_owner_end(core, label, ERX_FILE_OWNER_SESSION);
 	erts_mtx_unlock(&file_lock);
 }
 
