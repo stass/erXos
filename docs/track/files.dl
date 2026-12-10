@@ -522,6 +522,13 @@ item(id: :file_core_port_wiring, title: "files, the runtime's file thread still 
     `p4-descriptions-unported` (commit 0d843bc49), whose open and description rows must be
     joined with the serving core's open and node rows and whose tree must step on the core's
     reserve.
+    The join's review left these Mediums: Fiasco's call stub retries after both `Canceled` and
+    `R_canceled` for every gate, delivering a taken call twice and keeping an `Exr_cancel` from
+    interrupting `erx_ipc_call`, with no guest test (`liberx/backend/fiasco/service_stubs.c`);
+    the data area's layout (`ERX_PROG_DATA_CELLS_BYTES`, the slot offset) is hand-written in
+    `include/erx/file_core.h`, not generated from the ABI; and `erx_file_image_start` still
+    takes a hand-built area, so `erx_file_area_of`'s size check is optional rather than the one
+    way in.
     """).
   tag(name: :bug).
   see(target: "docs/design-file-requests.md#the-serving-core").
