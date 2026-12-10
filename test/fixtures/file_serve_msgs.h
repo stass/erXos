@@ -40,6 +40,16 @@ text(msg_t *m, const char *s)
 	m->len += strlen(s);
 }
 
+/* The operation m's head names. */
+static inline uint16_t
+msg_op(const msg_t *m)
+{
+	uint16_t op;
+
+	memcpy(&op, m->head, 2);
+	return (op);
+}
+
 /* A place's union in the head at off, its names packed into the tail. */
 static inline void
 put_place(msg_t *m, size_t off, place_t p)

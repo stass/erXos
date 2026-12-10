@@ -5,7 +5,7 @@
 # The serving core's rows (liberx/erx_file_serve.c, docs/design-file-requests.md,
 # "The serving core"): grants, owner opens, the checks a lane's record passes and
 # the end records that hand each row's word back, driven over real record lanes
-# with stand-in owners by test/fixtures/file_serve_driver.c, one mode per case of
+# with stand-in owners by the driver of test/fixtures/file_serve_driver.h, one mode per case of
 # the design's tests, each with the seeded faults the case must fail on.
 
 require 'minitest/autorun'
@@ -19,11 +19,14 @@ class ErxFileServeTest < Minitest::Test
   Erx::Generated.ensure(root: ROOT)
   GEN = File.join(ROOT, Erx::Generated::OUTPUT)
   SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
+  # The driver (test/fixtures/file_serve_driver.h): its world, its offers, and its modes by concern.
+  DRIVER = %w[driver offers grants lanes rows owner_end fills answers model].freeze
   SOURCES = [File.join(ROOT, 'liberx/erx_file_core.c'), File.join(ROOT, 'liberx/erx_file_lane.c'),
              File.join(ROOT, 'liberx/erx_file_record.c'), File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
              File.join(ROOT, 'liberx/erx_file_desc.c'), File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
-             File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_serve_driver.c')].freeze
+             File.join(GEN, 'liberx/generated/file_record.c'),
+             *DRIVER.map { |part| File.join(ROOT, "test/fixtures/file_serve_#{part}.c") }].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
            '-fno-sanitize-recover=undefined'].freeze

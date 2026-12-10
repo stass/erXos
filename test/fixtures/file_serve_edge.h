@@ -64,16 +64,30 @@ edge_lane_up(erx_file_core_t *core, edge_lane_t *l, uint64_t domain)
 	return (erx_file_lane_up(core, erx_file_lane_server_init(l->smem, &s, &c), domain, &l->label));
 }
 
-/* Every page of a spare list back to the domain, each wholly zero. */
-static inline void
+/* Every page of a spare list back to the domain, each wholly zero: how many. */
+static inline uint32_t
 edge_spare_back(erx_file_spare_t spare)
 {
 	static const uint8_t zero[ERX_FILE_RESERVE_PAGE];
+	uint32_t n = 0;
 	void *page;
 
-	while ((page = erx_file_reserve_next(&spare)) != NULL) {
+	for (; (page = erx_file_reserve_next(&spare)) != NULL; n++) {
 		EDGE_REQUIRE(memcmp(page, zero, sizeof(zero)) == 0);
 		free(page);
+	}
+	return (n);
+}
+
+/* n pages from the domain into the core's reserve, as the edge gives them after a short answer. */
+static inline void
+edge_reserve_give(erx_file_core_t *core, uint32_t n)
+{
+	for (uint32_t k = 0; k < n; k++) {
+		void *page = aligned_alloc(ERX_FILE_RESERVE_PAGE, ERX_FILE_RESERVE_PAGE);
+
+		EDGE_REQUIRE(page != NULL);
+		erx_file_give(core, page);
 	}
 }
 
@@ -99,16 +113,11 @@ edge_reply(erx_file_core_t *core, uint32_t owner, uint64_t share, const erx_file
 		EDGE_REQUIRE(!done.ok && done.lack <= (share / ERX_FILE_FILL_CELL + 9) / 10);
 		EDGE_REQUIRE(word == NULL || word->back.kind == ERX_FILE_BACK_NONE);
 		answered(of, true, false);
-		for (uint32_t k = 0; k < done.lack; k++) {
-			void *page = aligned_alloc(ERX_FILE_RESERVE_PAGE, ERX_FILE_RESERVE_PAGE);
-
-			EDGE_REQUIRE(page != NULL);
-			erx_file_give(core, page);
-		}
+		edge_reserve_give(core, done.lack);
 		done = erx_file_serve_reply(core, owner, c->tag, c->op, h, len, slot, slot_len, word, of, out, copy);
 		EDGE_REQUIRE(done.lack == 0);
 	}
-	edge_spare_back(done.spare);
+	(void)edge_spare_back(done.spare);
 	answered(of, false, done.ok);
 	return (done);
 }
@@ -220,24 +229,31 @@ edge_rows_empty(erx_file_core_t *core)
 	return (erx_file_leave(core, (done_t){ .ok = true }).port);
 }
 
+/* Whether the core holds no grant or node row and queues nothing. */
+static inline bool
+edge_holds_nothing(const erx_file_core_t *core)
+{
+	for (uint32_t g = 0; g < core->grants; g++)
+		if (core->grant[g].row.state != ROW_FREE || core->grant[g].used != 0)
+			return (false);
+	for (uint32_t n = 0; n < core->node_fresh; n++)
+		if (core->node[n].row.state != ROW_FREE && core->node[n].row.state != ROW_RETIRED)
+			return (false);
+	return (core->queue_head == ROW_NONE);
+}
+
 /*
  * The end of a run, once everything has ended: every word came back once,
- * the core holds no grant or node row and queues nothing, and the reserve's
- * pages go back to the domain with the core's memory.
+ * the core holds nothing, and the reserve's pages go back to the domain with
+ * the core's memory.
  */
 static inline void
 edge_end(erx_file_core_t *core, const edge_ledger_t *l, void *mem)
 {
 	for (uint64_t w = 1; w <= l->n; w++)
 		EDGE_REQUIRE(l->state[w] == EDGE_WORD_BACK);
-	for (uint32_t g = 0; g < core->grants; g++)
-		EDGE_REQUIRE(core->grant[g].row.state == ROW_FREE &&
-		    core->grant[g].used == 0);
-	for (uint32_t n = 0; n < core->node_fresh; n++)
-		EDGE_REQUIRE(core->node[n].row.state == ROW_FREE ||
-		    core->node[n].row.state == ROW_RETIRED);
-	EDGE_REQUIRE(core->queue_head == ROW_NONE);
-	edge_spare_back(erx_file_reserve_end(&core->reserve));
+	EDGE_REQUIRE(edge_holds_nothing(core));
+	(void)edge_spare_back(erx_file_reserve_end(&core->reserve));
 	free(mem);
 }
 
