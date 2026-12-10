@@ -54,7 +54,8 @@ class ErxFileRecordCTest < Minitest::Test
   # A seeded fault of the decoder and the edit that plants it.
   MUTANTS = {
     'the sum of the tail sizes left unchecked against the slot' =>
-      ['return (r->tail.len <= slot_len && tail_pass(&r->tail, slot));', 'return (tail_pass(&r->tail, slot));'],
+      ['return (r->tail.len <= slot_len && tail_pass(&r->tail, slot,',
+       'return (tail_pass(&r->tail, slot,'],
     'a padding byte left unchecked' =>
       ['if (!w->covered[i] && w->head[i] != 0)', 'if (false && w->head[i] != 0)'],
     'the version left unchecked' =>
@@ -70,7 +71,8 @@ class ErxFileRecordCTest < Minitest::Test
     "a walked stop at a nofollow place's last name taken" =>
       ['(!stop->last_follows || link == ERX_FILE_LINK_FOLLOW ||', '(true ||'],
     "a reply's tail sizes left unchecked against the slot" =>
-      ['return (out->tail.len <= slot_len && tail_pass(&out->tail, slot)', 'return (tail_pass(&out->tail, slot)'],
+      ['return (out->tail.len <= slot_len && tail_pass(&out->tail, slot,',
+       'return (tail_pass(&out->tail, slot,'],
     "a check line's bound left unread" =>
       ['if (measure(r->head, &r->tail, request, c->request_measure) <', 'if (false &&']
   }.freeze

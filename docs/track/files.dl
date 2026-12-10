@@ -447,7 +447,7 @@ item(id: :file_reply_image_bound, title: "files, a session's reply to a carried 
     `nofollow` empty-path getattr answers enotsup.
     """).
   see(target: "docs/design-file-requests.md#waiting").
-  closed(as: :done, note: "erx_file_reply and erx_file_reply_bytes take the label of the image whose port carried the reply, and the core takes it only for a record of that image (in_flight), so a FILE_REPLY on one port cannot reach another image's cell or bell (erx_file_core_test replies, with a seeded fault that does not compare the image); the grammar takes a carried record's {Entry, Generation} as a caller's tag, so the handler decodes with the record's own tag; the file core fuzz target reaches erx_file_image_owner_end. The other Lows stay open as file_carried_lows").
+closed(as: :dropped, note: "superseded by the serving core's model: a reply reaches the core through the owner's erx_file:reply/2, held to its record by owner, entry, generation and operation, and no image's port carries one, so the image-bound erx_file_reply of the package-4 branch is not kept; until the file thread and port driver move to that route (file_core_port_wiring), FILE_REPLY on an image's port still reaches any of the session's records").
 }
 
 item(id: :file_carried_lows, title: "files, the carried getattr's remaining Lows", severity: :low) {
@@ -504,4 +504,26 @@ item(id: :file_gate_closed_wait_hold, title: "files, a gate record's closed wait
     0 or a positive errno reads as success.
     """).
   see(target: "docs/design-file-requests.md#waiting").
+}
+
+item(id: :file_core_port_wiring, title: "files, the runtime's file thread still carries records itself; the core's port is not built", severity: :high) {
+  body(text: """
+    The session's file core follows the serving core's model: one hand-on queue, and the
+    core's port the one taker and the one sender ("The port hands on what the core queues").
+    ERTS's file thread (`otp/erts/emulator/sys/erxos/erx_file_thread.c`) and the program
+    driver still follow the earlier model: the thread sends each record and cancel itself with
+    `erl_drv_output_term` to its image's port owner, names an image by a cookie, finishes a
+    refused carry as `EIO` and answers a reply through the image's port, so they do not build
+    against the core and a cancel sent by the thread is not ordered behind its record by the
+    one-sender rule. Open: which port is the core's port at run time (the design names "its
+    one port" but not who opens it or when), and the check that a gate message is a call with
+    no item, which the core no longer takes a message tag for, belongs at the thread's receive.
+    Also unported: the image's descriptions and /tmp's tree in the core, kept on branch
+    `p4-descriptions-unported` (commit 0d843bc49), whose open and description rows must be
+    joined with the serving core's open and node rows and whose tree must step on the core's
+    reserve.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
 }

@@ -353,6 +353,9 @@ module Erx
          "#define\t#{upper}_LINK_FOLLOW\t#{link_follow}",
          "/* A place's owner cases, an open's access modes and a lock's types, by number. */",
          *owner_cases('place').map { |number, atom| "#define\t#{upper}_PLACE_#{atom.upcase}\t#{number}" },
+         "/* A place's caller cases, as a program writes them. */",
+         *@kinds.dig('place', :cases).select { |item| item[:mark] == 'caller' }
+                .map { |item| "#define\t#{upper}_PLACE_#{item.fetch(:atoms).first.upcase}\t#{item.fetch(:number)}" },
          "/* The most places, place fields and open fields, an operation has. */",
          "#define\t#{upper}_PLACES_MAX\t#{places_max}",
          *%w[access lock_type].flat_map { |kind| owner_cases(kind).map { |number, atom| "#define\t#{upper}_#{kind.upcase}_#{atom.upcase}\t#{number}" } },

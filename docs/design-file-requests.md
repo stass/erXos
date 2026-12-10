@@ -3093,6 +3093,25 @@ every record queued before it and a `cancel` behind its record.
 Nothing queued waits for a client's next record, and nothing a client
 does delays it.
 
+The input task sends everything it takes through one primitive,
+`enif_send(NULL, ...)`, since the words it sends are terms of an
+environment of its own. Erlang keeps the order of two signals only
+when they share a sender: a receiver's incoming queue is split into
+buffers, and the buffer a signal enters is picked by hashing its
+`from` (`erl_proc_sig_queue.c`, lines 10342 to 10347 of OTP 29.1.2),
+and `enif_send` with no environment sends as `from` the atom
+`undefined` (`erl_nif.c`, line 1002). So every message the input task
+sends to one owner enters the same buffer, in the order sent. A port
+is never in its run queue twice, nor queued while it runs: scheduling
+a task sets its in-run-queue flag only when neither that flag nor the
+executing flag is set (`erl_port_task.c`, lines 1504 to 1510), so two
+runs of its input task never overlap, and the sends of one run come
+before those of the next. A second sender, a second primitive, or a
+send from the file thread would each break that order, which is why
+the file thread only triggers the port and never sends: a `cancel`
+never overtakes its record, and an end record never overtakes a record
+queued before it.
+
 **A step's effects are its return value.** Every public call of the
 core returns one value, its **effects**, of fixed size: `ok`, whether
 the call did what it names; `ring`, the label whose doorbell to ring;

@@ -500,7 +500,7 @@ serve_getattr(const erx_file_record_t *r, erx_file_getattr_reply_t *reply)
 	if (h.place.number != ERX_FILE_PLACE_AT || h.place.u.at.f1 != 0 || h.place.u.at.f2 != ERX_FILE_LINK_FOLLOW)
 		fail("an fstat that is no getattr of an open with an empty path");
 	o = open_find((uint16_t)h.place.u.at.f0);
-	snprintf(line, sizeof(line), "getattr:%u", h.place.u.at.f0);
+	snprintf(line, sizeof(line), "getattr:%" PRIu64, (uint64_t)h.place.u.at.f0);
 	log_line(line);
 	*reply = (erx_file_getattr_reply_t){ .attr = { .valid = ERX_P9_GETATTR_MASK_MODE | ERX_P9_GETATTR_MASK_NLINK |
 	    ERX_P9_GETATTR_MASK_SIZE | ERX_P9_GETATTR_MASK_MTIME, .mode = S_IFREG | 0640, .nlink = 2,
