@@ -210,11 +210,13 @@ MUTANTS = {
   'a dropped page\'s charge leaving at its drop, seen by the model' =>
     ["\to->drop_tail = p;\n}", "\to->drop_tail = p;\n\to->charged -= ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE;\n}", 'model'],
   'a held row taken as idle, so the share evicts it' =>
-    ['c->node[n].cores == 0 && c->node[n].with == 0', 'c->node[n].with == 0', 'model'],
+    ['return (nr->cores == 0 && nr->with == 0);', 'return (nr->with == 0);', 'model'],
   'a read that leaves its page\'s place by use as it was' =>
     ["\t\tused(c, n, p);\n\t\tmemcpy(", "\t\tmemcpy(", 'model'],
   'what is leaving left out of the room eviction makes' =>
     ['while (o->charged - o->leaving + cost > o->share) {', 'while (o->charged + cost > o->share) {', 'model'],
+  'eviction that drops before it plans, so a fill no eviction can make room for still drops every page' =>
+    ["\tif (o->charged - o->leaving - room_could(c, o) + cost > o->share)\n\t\treturn;\n", '', 'model'],
   'a report applied after the reply is published' =>
     ["\toffer_settle(c, o, offer, true);\n\tif (f->attached) {\n\t\tif (instead != 0)\n\t\t\t*out = status_reply(instead);\n\t\t(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);\n",
      "\tif (f->attached) {\n\t\tif (instead != 0)\n\t\t\t*out = status_reply(instead);\n\t\t(void)erx_file_lane_answer(l->end, f->lane_tag, out, slot);\n\t\toffer_settle(c, o, offer, true);\n", 'reportfirst'],

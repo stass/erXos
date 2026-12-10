@@ -839,16 +839,23 @@ erx_file_node_empty(erx_file_core_t *c, node_name_t name)
 }
 
 /*
- * The least recently used idle node row of owner, the rule by which release/1
- * lets a row go and the share closes one: no core open on it and no record on
- * its row's open with the owner, so a row in use and a read in flight on a
- * row's open are never let go.  ROW_NONE when it has none.
+ * Whether live node row nr is idle, the rule by which release/1 lets a row go
+ * and the share closes one: no core open on it and no record on its row's
+ * open with the owner, so a row in use and a read in flight on a row's open
+ * are never let go.
  */
+static bool
+node_is_idle(const node_row_t *nr)
+{
+	return (nr->cores == 0 && nr->with == 0);
+}
+
+/* The least recently used idle node row of owner, or ROW_NONE when it has none. */
 static uint32_t
 node_idle(const erx_file_core_t *c, const owner_t *o)
 {
 	for (uint32_t n = o->use_head; n != ROW_NONE; n = c->node[n].use_next)
-		if (c->node[n].cores == 0 && c->node[n].with == 0)
+		if (node_is_idle(&c->node[n]))
 			return (n);
 	return (ROW_NONE);
 }
@@ -2155,21 +2162,49 @@ pages_take(erx_file_core_t *c, owner_t *o, uint32_t n, erx_file_fill_t *f)
 }
 
 /*
+ * What room_make could give back of o's share, at most what o keeps (its
+ * charge less what is leaving): each page o holds, a cell and its bytes, and
+ * each idle row, a cell, its open's price and a cell for each name it holds
+ * (its pages are counted with the others).
+ */
+static uint64_t
+room_could(const erx_file_core_t *c, const owner_t *o)
+{
+	uint64_t could = 0;
+
+	for (const page_record_t *p = o->pages_head; p != NULL; p = p->next)
+		could += ERX_FILE_FILL_CELL + ERX_FILE_FILL_PAGE;
+	for (uint32_t n = o->use_head; n != ROW_NONE; n = c->node[n].use_next) {
+		if (!node_is_idle(&c->node[n]))
+			continue;
+		could += ERX_FILE_FILL_CELL + o->price;
+		for (const erx_avl_t *a = erx_avl_first(c->node[n].names); a != NULL; a = erx_avl_next(a))
+			could += ERX_FILE_FILL_CELL;
+	}
+	return (could);
+}
+
+/*
  * A fill of cost that o's share has no room for now makes room for a later
- * one ("The owner's share"): its least recently used pages are dropped, then,
- * when no page is left, its least recently used idle rows close, by
- * release/1's rule (node_idle), until what is neither dropped nor closing
- * leaves room for cost.  What it frees still counts, as leaving, until the
- * port takes the dropped words and the owner answers the closes, so the
- * share is never passed, and a page or row a client holds or reads is never
- * freed here: a dropped page's bytes go only when its word is taken, and a
- * row with a core open or a record with the owner is not idle.
+ * one ("The owner's share"), planned whole before anything goes: when
+ * dropping every page and closing every idle row would still not leave room
+ * for cost, nothing is dropped.  Otherwise its least recently used pages are
+ * dropped, then, when no page is left, its least recently used idle rows
+ * close, by release/1's rule (node_idle), until what is neither dropped nor
+ * closing leaves room for cost, which the plan says they do.  What it frees
+ * still counts, as leaving, until the port takes the dropped words and the
+ * owner answers the closes, so the share is never passed, and a page or row
+ * a client holds or reads is never freed here: a dropped page's bytes go
+ * only when its word is taken, and a row with a core open or a record with
+ * the owner is not idle.
  */
 static void
 room_make(erx_file_core_t *c, owner_t *o, uint64_t cost)
 {
 	uint32_t n;
 
+	if (o->charged - o->leaving - room_could(c, o) + cost > o->share)
+		return;
 	while (o->charged - o->leaving + cost > o->share) {
 		if (o->pages_head != NULL)
 			page_drop(c, o, &c->node[o->pages_head->node], o->pages_head);

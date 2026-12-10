@@ -2640,6 +2640,9 @@ typedef struct model {
 	uint32_t	dropped;		/* dropped pages whose words the port has not taken */
 } model_t;
 
+/* The sequence of steps being checked, a letter a step, for the diagnostics. */
+static char mseq[MODEL_LENGTH + 1];
+
 static void
 list_out(uint8_t *l, uint32_t *n, uint8_t x)
 {
@@ -2708,33 +2711,51 @@ model_idle(const model_t *m)
 }
 
 /*
+ * Room for a fill of cost, planned whole first: when dropping every page and
+ * closing every idle row would not leave room for it, nothing goes; else
+ * pages go, least recently used first, then idle rows, until what is neither
+ * dropped nor closing leaves room for it.
+ */
+static void
+model_room(model_t *m, uint64_t cost)
+{
+	uint64_t could = (uint64_t)m->npage_use * MODEL_PAGE;
+	int idle;
+
+	for (uint32_t k = 0; k < m->nuse; k++)
+		if (m->holds[m->use[k]] == 0)
+			could += MODEL_ROW;
+	if (model_charge(m, false) - model_charge(m, true) - could + cost > MODEL_SHARE)
+		return;
+	while (model_charge(m, false) - model_charge(m, true) + cost > MODEL_SHARE) {
+		if (m->npage_use > 0) {
+			uint8_t p = m->page_use[0];
+
+			list_out(m->page_use, &m->npage_use, p);
+			m->pages[p >> 4] &= (uint8_t)~(1u << (p & 15));
+			m->dropped++;
+		} else {
+			idle = model_idle(m);
+			CHECK(idle >= 0, "%s: the model's plan made no room", mseq);
+			model_close(m, (uint32_t)idle);
+		}
+	}
+}
+
+/*
  * A fill of file i: one that meets a closing row is not taken; one the share
  * has room for is taken, replacing a live row's values; any other makes room
- * by dropping pages, then closing idle rows, until what is neither dropped
- * nor closing leaves room for it, and is not taken.
+ * (model_room) and is not taken.
  */
 static void
 model_fill(model_t *m, uint32_t i)
 {
 	uint64_t cost = (m->row[i] == M_LIVE ? 0 : MODEL_ROW) + model_pages[i] * MODEL_PAGE;
-	int idle;
 
 	if (m->row[i] == M_CLOSING)
 		return;
 	if (model_charge(m, false) + cost > MODEL_SHARE) {
-		while (model_charge(m, false) - model_charge(m, true) + cost > MODEL_SHARE) {
-			if (m->npage_use > 0) {
-				uint8_t p = m->page_use[0];
-
-				list_out(m->page_use, &m->npage_use, p);
-				m->pages[p >> 4] &= (uint8_t)~(1u << (p & 15));
-				m->dropped++;
-			} else if ((idle = model_idle(m)) >= 0) {
-				model_close(m, (uint32_t)idle);
-			} else {
-				break;
-			}
-		}
+		model_room(m, cost);
 		return;
 	}
 	if (m->row[i] == M_LIVE)
@@ -2766,7 +2787,6 @@ static model_t mstate;
 static dom_t mdom;
 static uint32_t mowner;
 static uint64_t mgrant[2], mopen[2];
-static char mseq[MODEL_LENGTH + 1];
 
 /* The core's row of file i's path, not free, or NULL. */
 static const node_row_t *
