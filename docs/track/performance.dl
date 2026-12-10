@@ -2382,7 +2382,10 @@ item(id: :file_core_port_hand_on_leg, title: "files, a carried record's hand-on 
     stamps at the trigger, at the input task's first `erx_file_next`, and after the send, as
     medians of 4000 `fstat` calls on HVF, 1 CPU, against the carry's 0.8 us. If the three
     together pass 2 us, the cheap hack to measure first is the input task taking the queue
-    whole under one lock hold.
+    whole under one lock hold. The whole is measured, not its legs: `posix.fstat` through the
+    core's port is 26.6 us at p50 (median of three boots, HVF, 1 CPU) against 26.3 us when
+    the file thread carried the record itself, so the three legs together add about 0.3 us
+    (bench-investigations/2026-12-10-d2a in the history repository).
     """).
   see(target: "docs/design-file-requests.md#the-serving-core").
   see(target: "docs/track/performance.dl").

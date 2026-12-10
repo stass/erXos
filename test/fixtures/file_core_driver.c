@@ -1017,6 +1017,8 @@ test_ended(void)
 	taken.extent = sizeof(taken.bytes);
 	CHECK(erx_file_next(w.core, &taken) && taken.carry.record != NULL && taken.carry.op == ERX_FILE_OP_WRITE,
 	    "the ended image's write not handed on");
+	/* The core's port hands a record and its cancel to the owner of the image its caller label names. */
+	CHECK(taken.carry.caller == w.label, "the write does not name its image");
 	tag = taken.carry.tag;
 	CHECK(erx_file_record_write(taken.carry.record, taken.bytes, msg, out, sizeof(out)), "the write not whole");
 	for (uint32_t i = 0; i < WRITE_BYTES; i++)
@@ -1025,6 +1027,7 @@ test_ended(void)
 		CHECK(taken.bytes[i] == 0, "byte %u of an earlier message stayed", i);
 	CHECK(erx_file_next(w.core, &taken) && taken.carry.op == ERX_FILE_OP_CANCEL && taken.carry.tag.generation ==
 	    tag.generation, "the write's cancel not behind it");
+	CHECK(taken.carry.caller == w.label, "the write's cancel does not name its image");
 	CHECK(erx_file_next(w.core, &taken) && taken.carry.end == ERX_FILE_END_CALLER && taken.carry.caller == w.label,
 	    "the image's end not behind its records");
 	munmap(w.area, sizeof(area_t));

@@ -3112,6 +3112,21 @@ the file thread only triggers the port and never sends: a `cancel`
 never overtakes its record, and an end record never overtakes a record
 queued before it.
 
+**The core's port is one port of the program driver.** In a session
+the core's port is a dedicated port of the program driver, opened
+with `init` as its owner when the core is laid out at the first
+image's start, and kept as long as the runtime; it takes no command,
+and its IRQ object is the one the file thread triggers. An image's
+own port is never a sender, since two senders would break the order
+above. A record and its `cancel` name the label of the image they
+came from, and the port hands them to the owner of that image's port,
+the program's handler, which the file thread's module records with
+the label at the image's start. At an image's end its port hands the
+core's port the session's mapping of the image's data area and the
+area's memory object, and the core's port lets both go when it takes
+the image's end, behind every record the image queued, so nothing it
+takes reads an area that is gone.
+
 **A step's effects are its return value.** Every public call of the
 core returns one value, its **effects**, of fixed size: `ok`, whether
 the call did what it names; `ring`, the label whose doorbell to ring;

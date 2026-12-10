@@ -74,7 +74,8 @@ module Erx
     # The file core a runtime's file thread steps, and the record's generated codec, which a
     # program's file calls write their records with (docs/design-file-requests.md, "The file core").
     FILE_RECORD = %w[liberx/erx_file_record.c build/gen/liberx/generated/file_record.c liberx/erx_utf8.c].freeze
-    FILE = ['liberx/erx_file_core.c', *FILE_RECORD].freeze
+    FILE = ['liberx/erx_file_core.c', 'liberx/erx_file_serve.c', 'liberx/erx_file_reserve.c', 'liberx/erx_avl.c',
+            'liberx/erx_file_lane.c', *FILE_RECORD].freeze
     # The domain library: its pure core, its apply phase and install funnel, and the lanes it sizes.
     DOMAIN_LIBRARY = %w[liberx/system/dom_core.c liberx/system/dom_life.c liberx/system/dom_apply.c
                         liberx/system/dom_args.c liberx/system/dom_boot.c liberx/system/dom_boot_view.c liberx/system/dom_install.c

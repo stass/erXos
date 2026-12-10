@@ -24,4 +24,16 @@ class ChokepointsGateTest < Minitest::Test
       refute_empty evaluate(gate, { path => WAIT }, imported: [path]), "#{path} may wait in IPC"
     end
   end
+
+  SEND = "\tmsg = enif_make_tuple4(env, am_erx_file_cancel, port, entry, generation);\n"
+
+  # Only the core's port, in the program driver, builds a record's or a cancel's message; the
+  # file thread, which steps the core, and any other ERTS source are refused.
+  def test_only_the_core_port_sends_file_records
+    sender = [rule('file-hand-on-sender')]
+    assert_empty evaluate(sender, { Rules::PROGRAM_DRIVER => SEND }, imported: [])
+    [Rules::FILE_THREAD, 'otp/erts/emulator/nifs/erxos/erx_prim_file.c'].each do |path|
+      refute_empty evaluate(sender, { path => SEND }, imported: [path]), "#{path} may send a file record"
+    end
+  end
 end

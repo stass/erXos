@@ -796,6 +796,131 @@ room(program_t *program)
 }
 
 /*
+ * The core's port (docs/design-file-requests.md, "The port hands on what the core queues"):
+ * one dedicated port of this driver, the hand-on queue's one taker and the one sender of what
+ * it takes. It is opened at the first image's start, when the file core is laid out, with
+ * init as its owner, and lives as long as the runtime; its data is core_port's address, which
+ * no program's port has, and it takes no command. Its IRQ object is bound to its sink, and
+ * the file thread triggers it when a step queues for it. Each piece is made once, under
+ * core_port_lock, and kept: a start refused on the way keeps what it made for the next.
+ */
+static struct {
+	ErlDrvPort	port;
+	uint64_t	irq;
+	uint32_t	sink;
+	bool		registered;
+	bool		ready;		/* bound and given to the file thread */
+	ErlNifEnv	*env;		/* the input task's environment for the terms it sends */
+} core_port = { .port = ERTS_INVALID_ERL_DRV_PORT, .irq = ERX_CAP_NULL };
+static ErlDrvMutex	*core_port_lock;
+
+#define	CORE_PORT_DATA	((ErlDrvData)&core_port)
+
+/* Opens the core's port, from the start of program's image, unless it is open: ERX_OK, or the refusing step's status. */
+static int
+core_port_open(program_t *program)
+{
+	const erx_boot_info_t *const boot = erx_runtime_boot();
+	int status = ERX_OK;
+
+	erl_drv_mutex_lock(core_port_lock);
+	if (core_port.ready)
+		goto done;
+	if (core_port.env == NULL && (core_port.env = enif_alloc_env()) == NULL)
+		status = ERX_ENOMEM;
+	if (status == ERX_OK && core_port.irq == ERX_CAP_NULL)
+		status = erx_irq_create(boot->budget.raw, 0, ERX_IRQ_SOFT, 0, &core_port.irq, NULL);
+	if (status == ERX_OK && core_port.port == ERTS_INVALID_ERL_DRV_PORT) {
+		core_port.port = driver_create_port(program->port, (ErlDrvTermData)erts_init_process_id, "erx_file_core",
+		    CORE_PORT_DATA);
+		if (core_port.port == ERTS_INVALID_ERL_DRV_PORT)
+			status = ERX_ENOMEM;
+	}
+	if (status == ERX_OK && !core_port.registered) {
+		status = erx_event_register_port(driver_mk_port(core_port.port), 0, &core_port.sink);
+		core_port.registered = status == ERX_OK;
+	}
+	if (status == ERX_OK)
+		status = erx_irq_bind(core_port.irq, ERX_CAP_SELF, core_port.sink);
+	/* A trigger the closed port missed is answered at once: the queue may hold what it never took. */
+	if (status == ERX_OK) {
+		erx_file_thread_port(core_port.irq);
+		core_port.ready = true;
+		(void)erx_irq_trigger(core_port.irq);
+	}
+done:
+	erl_drv_mutex_unlock(core_port_lock);
+	return (status);
+}
+
+/*
+ * Hands an image's record or cancel to the owner of the image's port, as one message sent
+ * with enif_send(NULL, ...), the input task's one primitive: a record as
+ * {erx_file_record, Port, Entry, Generation, Bytes}, Bytes written once, by
+ * erx_file_record_write, from m into the binary, a cancel as
+ * {erx_file_cancel, Port, Entry, Generation}. A session's core queues nothing else for an
+ * owner: it has no rows to end and no owner's words.
+ */
+static void
+core_port_send(const erx_file_message_t *m, const erx_file_route_t *route)
+{
+	ErlNifEnv *const env = core_port.env;
+	const ErlNifPid to = { .pid = (ERL_NIF_TERM)route->owner };
+	const erx_file_record_t *const r = m->carry.record;
+	ERL_NIF_TERM entry = enif_make_uint(env, m->carry.tag.entry);
+	ERL_NIF_TERM generation = enif_make_uint64(env, m->carry.tag.generation);
+	ERL_NIF_TERM msg, bytes;
+	uint8_t *at;
+
+	if (m->carry.op == ERX_FILE_OP_CANCEL) {
+		msg = enif_make_tuple4(env, am_erx_file_cancel, (ERL_NIF_TERM)route->port, entry, generation);
+	} else if (r != NULL) {
+		/* The binary is exactly the record's size, so the write always fits. */
+		at = enif_make_new_binary(env, r->op->size + r->tail.len, &bytes);
+		(void)erx_file_record_write(r, m->bytes, at, at + r->op->size, r->tail.len);
+		msg = enif_make_tuple5(env, am_erx_file_record, (ERL_NIF_TERM)route->port, entry, generation, bytes);
+	} else {
+		return;
+	}
+	(void)enif_send(NULL, &to, env, msg);
+	enif_clear_env(env);
+}
+
+/*
+ * The image's end, behind every record it queued: lets go of the session's mapping of its
+ * data area and of the area's memory object, which erx_file_thread_image_end handed over.
+ * An image whose gate was never bound handed nothing, and its port lets its area go itself.
+ */
+static void
+core_port_let_go(erx_file_route_t *route)
+{
+	if (route->area != 0)
+		(void)erx_vm_release(ERX_CAP_SELF, route->area, route->bytes);
+	(void)destroy(&route->data);
+}
+
+/*
+ * The core's port's input task: takes the queue to empty, in its order, and acts on each
+ * entry. One run of a port's input task never overlaps another, and every send has one
+ * sender, so a cancel never overtakes its record, nor an image's end its records
+ * (docs/design-file-requests.md, "The port hands on what the core queues"). The message is
+ * as large as a slot, so it is static: only this task uses it.
+ */
+static void
+core_port_input(void)
+{
+	static erx_file_message_t m;
+	erx_file_route_t route;
+
+	while (erx_file_thread_next(&m, &route)) {
+		if (m.carry.end == ERX_FILE_END_CALLER)
+			core_port_let_go(&route);
+		else
+			core_port_send(&m, &route);
+	}
+}
+
+/*
  * Applies one of the core's actions, other than ERX_PROGRAM_DONE and ERX_PROGRAM_CLOSE_PORT,
  * which the callers act on themselves: the kernel's answer for a start step, which the
  * core reads, the answer to the owner's command for THREAD_START and WRITE, and any status
@@ -828,8 +953,12 @@ apply(program_t *program, erx_program_action_t action)
 	case ERX_PROGRAM_FILE_GATE_CREATE:
 		return (erx_gate_create(boot->budget.raw, &program->entries.file_gate));
 	case ERX_PROGRAM_FILE_IMAGE_START:
-		return (erx_file_thread_image_start(driver_mk_port(program->port), (void *)(uintptr_t)program->data_addr,
-		    data_bytes(program), (uint32_t)program->spec.slots, program->entries.file_gate, &program->file_label));
+		status = core_port_open(program);
+		if (status != ERX_OK)
+			return (status);
+		return (erx_file_thread_image_start(owner(program), driver_mk_port(program->port),
+		    (void *)(uintptr_t)program->data_addr, data_bytes(program), (uint32_t)program->spec.slots,
+		    program->entries.file_gate, &program->file_label));
 	case ERX_PROGRAM_BUDGET_CREATE:
 		return (erx_budget_create(boot->budget.raw, ERX_BUDGET_ELASTIC, program->spec.guarantee,
 		    program->spec.cap, &program->entries.budget));
@@ -912,7 +1041,15 @@ apply(program_t *program, erx_program_action_t action)
 		return (destroy(&program->entries.budget));
 	/* What the session made from its own budget, deleted only after the program's. */
 	case ERX_PROGRAM_FILE_IMAGE_END:
-		erx_file_thread_image_end(program->file_label);
+		/*
+		 * The data area goes to the core's port, which lets it go behind the image's records
+		 * still queued: DATA_UNMAP and DATA_DESTROY then find nothing.
+		 */
+		if (erx_file_thread_image_end(program->file_label, program->data_addr, data_bytes(program),
+		    program->entries.data)) {
+			program->data_addr = 0;
+			program->entries.data = ERX_CAP_NULL;
+		}
 		return (ERX_OK);
 	case ERX_PROGRAM_FILE_GATE_DESTROY:
 		return (destroy(&program->entries.file_gate));
@@ -1257,6 +1394,21 @@ program_stop(ErlDrvData data)
 {
 	program_t *const program = (program_t *)data;
 
+	/*
+	 * The core's port closes as the runtime stops, when init kills every port, or when a
+	 * process of the session kills it: its object is unbound and its sink let go, and the next
+	 * image's start opens a new one, which takes what was queued meanwhile.
+	 */
+	if (data == CORE_PORT_DATA) {
+		erl_drv_mutex_lock(core_port_lock);
+		(void)erx_irq_bind(core_port.irq, ERX_CAP_NULL, 0);
+		erx_event_unregister(core_port.sink);
+		core_port.port = ERTS_INVALID_ERL_DRV_PORT;
+		core_port.registered = false;
+		core_port.ready = false;
+		erl_drv_mutex_unlock(core_port_lock);
+		return;
+	}
 	if (program->start_error == ERX_OK)
 		(void)end_feed(program, (erx_program_input_t){ .kind = ERX_PROGRAM_CLOSE }, NULL);
 	if (program->hand_values != NULL)
@@ -1299,6 +1451,10 @@ program_ready_input(ErlDrvData data, ErlDrvEvent event)
 	bool records;
 
 	(void)event;
+	if (data == CORE_PORT_DATA) {
+		core_port_input();
+		return;
+	}
 	if (program->start_error != ERX_OK || frame_write(program))
 		return;
 	image_count = erx_gate_worker_take(program->image_label, image, &image_lost);
@@ -1622,12 +1778,14 @@ data_slot(program_t *program, uint64_t slot, uint64_t count, uint8_t **at)
 #define FILE_REPLY_WORDS	(sizeof(uint32_t) + sizeof(uint64_t) + sizeof(uint16_t))
 
 /*
- * The owner's reply, len bytes at buf after FILE_REPLY_WORDS, to a record the file thread
- * carried to it, held to the port's own image: ERX_OK when the core took it, ringing the program's doorbell when the reply
- * was published into its cell; ERX_EINVAL when the core dropped it (no record in flight of that
- * tag and operation from this image, as after the image's end, or a reply its record refuses). A record is
- * carried only while its image is live in the core, and the image ends there before the
- * doorbell is destroyed, so a reply that rings finds the bell.
+ * The owner's reply, len bytes at buf after FILE_REPLY_WORDS, to a record the core's port
+ * handed it as this port's image's: ERX_OK when the core took it, ringing the program's
+ * doorbell when the reply was published into its cell; ERX_EINVAL when the core dropped it (no
+ * record in flight of that tag and operation, as after the image's end, or a reply its record
+ * refuses). The core holds a reply to its record by tag, not to this port's image, so the
+ * owner answers a record only through the port of the image it came from, whose doorbell
+ * this rings (docs/track/files.dl, file_core_port_wiring). The image ends in the core before
+ * the doorbell is destroyed, so a reply that rings finds the bell.
  */
 static int
 file_reply(program_t *program, const uint8_t *buf, size_t len)
@@ -1637,7 +1795,7 @@ file_reply(program_t *program, const uint8_t *buf, size_t len)
 	const uint16_t op = (uint16_t)word_at(buf + sizeof(uint32_t) + sizeof(uint64_t), sizeof(uint16_t));
 	uint64_t ring;
 
-	if (!erx_file_thread_reply(program->file_label, entry, generation, op, buf + FILE_REPLY_WORDS, len - FILE_REPLY_WORDS, &ring))
+	if (!erx_file_thread_reply(entry, generation, op, buf + FILE_REPLY_WORDS, len - FILE_REPLY_WORDS, &ring))
 		return (ERX_EINVAL);
 	if (ring != 0)
 		(void)erx_irq_trigger(program->entries.bell);
@@ -1670,6 +1828,8 @@ program_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT le
 	int status;
 
 	(void)rlen;
+	if (data == CORE_PORT_DATA)
+		return (answer(ERX_EINVAL, NULL, 0, rbuf));
 	caller = driver_caller(program->port);
 	if (caller == (ErlDrvTermData)NIL || caller != owner(program))
 		return (answer(ERX_EINVAL, NULL, 0, rbuf));
@@ -1745,7 +1905,8 @@ static int
 program_init(void)
 {
 	scratch_lock = erl_drv_mutex_create("erx_program_scratch");
-	return (scratch_lock == NULL ? -1 : 0);
+	core_port_lock = erl_drv_mutex_create("erx_program_core_port");
+	return (scratch_lock == NULL || core_port_lock == NULL ? -1 : 0);
 }
 
 ErlDrvEntry erx_program_driver_entry = {

@@ -506,18 +506,24 @@ item(id: :file_gate_closed_wait_hold, title: "files, a gate record's closed wait
   see(target: "docs/design-file-requests.md#waiting").
 }
 
-item(id: :file_core_port_wiring, title: "files, the runtime's file thread still carries records itself; the core's port is not built", severity: :high) {
+item(id: :file_core_port_wiring, title: "files, a session's reply still comes through the image's port, and the descriptions are unported", severity: :high) {
   body(text: """
-    The session's file core follows the serving core's model: one hand-on queue, and the
-    core's port the one taker and the one sender ("The port hands on what the core queues").
-    ERTS's file thread (`otp/erts/emulator/sys/erxos/erx_file_thread.c`) and the program
-    driver still follow the earlier model: the thread sends each record and cancel itself with
-    `erl_drv_output_term` to its image's port owner, names an image by a cookie, finishes a
-    refused carry as `EIO` and answers a reply through the image's port, so they do not build
-    against the core and a cancel sent by the thread is not ordered behind its record by the
-    one-sender rule. Open: which port is the core's port at run time (the design names "its
-    one port" but not who opens it or when), and the check that a gate message is a call with
-    no item, which the core no longer takes a message tag for, belongs at the thread's receive.
+    The core's port is built: a dedicated port of the program driver, opened at the first
+    image's start, is the hand-on queue's one taker and sender, and lets an image's data area
+    go at its end; the file thread only steps and triggers it, and refuses a gate message that
+    is not a plain message with no item ("The core's port is one port of the program driver").
+    What is left: the owner's reply still comes back through the image's port
+    (`erx_program:file_reply/4`, port_control FILE_REPLY) rather than `erx_file:reply/2`, and
+    the core holds it to its record by tag, not to that port's image, so a handler could
+    answer another image's record of the same session and ring its own doorbell. Worse, an
+    image's end detaches its records, and a detached record is finished only by its reply,
+    which the handler can send only through the image's port, closed with the image, so a
+    record still unanswered when its program ends (a lock it waits on, a call in flight when
+    it faults) is never finished and its image's index never comes free: after 256 such ends
+    every program start of the session is refused ERX_ENOMEM until the runtime restarts.
+    `erx_file:reply/2`, which needs no image's port, removes both. The core's port is told
+    apart from a program's port by its data in each driver callback, which a callback added
+    later must repeat; one dispatch on a kind tag would make that hold by construction.
     Also unported: the image's descriptions and /tmp's tree in the core, kept on branch
     `p4-descriptions-unported` (commit 0d843bc49), whose open and description rows must be
     joined with the serving core's open and node rows and whose tree must step on the core's

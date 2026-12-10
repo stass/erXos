@@ -93,6 +93,21 @@ module Erx
           sites: [PROGRAM_HANDLER, PROGRAM_MODULE],
           strings: :blanked,
           seed: { 'erlang/apps/erx_shell/src/seeded.erl' => "f(S) -> M = erx_program, M:start(S).\n" }
+        ),
+        # A file record or its cancel reaches an owner only from the core's port, a port of the
+        # program driver: its input task is the one sender of what the core queues, so a cancel
+        # never overtakes its record. A send from the file thread or an image's port would be a
+        # second sender, whose messages enter another buffer of the owner's queue.
+        Chokepoints::Forbidden.new(
+          name: 'file-hand-on-sender',
+          rule: "only #{PROGRAM_DRIVER}, whose core's port is the hand-on queue's one sender, builds a " \
+                'file record or cancel message',
+          design: 'docs/design-file-requests.md#the-serving-core',
+          scope: Chokepoints::Scope.new(own: false, extra: %w[otp/erts/**/*],
+                                        except: ['otp/erts/emulator/asmjit/**/*']),
+          pattern: /\bam_erx_file_(?:record|cancel)\b/,
+          sites: [Chokepoints::Site.new(glob: PROGRAM_DRIVER)],
+          seed: { FILE_THREAD => "\t\tERL_DRV_ATOM, am_erx_file_cancel,\n" }
         )
       ]
     )

@@ -286,9 +286,11 @@ typedef enum erx_file_end {
  * and then each open's.  An end record of an open carries its grant's word
  * and the open's, of a grant the grant's, of a node row its row's open's.
  * back is the word handed back: an end record's row's and a client's
- * close's open's, as clunk; or an ended owner's word, as free.  A caller's
- * end names its caller's label in caller, and nothing else: the port driver
- * unmaps that image's data area, or the runtime lets that lane go, only then.
+ * close's open's, as clunk; or an ended owner's word, as free.  caller is
+ * the label of the image or lane a record or a cancel came from, whose
+ * owner a session's port hands it to.  A caller's end names its caller's
+ * label in caller, and nothing else: the core's port unmaps that image's
+ * data area, or the runtime lets that lane go, only then.
  */
 typedef struct erx_file_carry {
 	uint32_t			owner;

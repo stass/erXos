@@ -73,6 +73,8 @@ class ErxFileCoreTest < Minitest::Test
        "\terx_file_caller_at(c, index)->next = c->queue_head;\n" \
        "\tc->queue_head = erx_file_queue_id(c, QUEUE_CALLER, index);\n" \
        "\tif (c->queue_tail == QUEUE_NONE)\n\t\tc->queue_tail = c->queue_head;\n", 'ended', SERVE],
+    'a cancel that names no caller, which the core\'s port cannot hand on' =>
+      ["\t    .caller = flight_caller(c, f) };\n\treturn (true);", "\t};\n\treturn (true);", 'ended', SERVE],
     'the image\'s area let go at its exit record' =>
       ["\tmemset(im->slot, 0, sizeof(im->slot));\n", "\tmemset(im->slot, 0, sizeof(im->slot));\n" \
        "\tim->area = (erx_file_area_t){ 0 };\n", 'ended'],

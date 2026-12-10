@@ -5,14 +5,17 @@
  * The file thread (docs/design-file-requests.md, "The file gate and the file thread"): the
  * runtime's one worker that takes file records at its programs' file gates, steps the file
  * core (liberx/erx_file_core.c) under the core's one lock, answers each gate call, and
- * carries a record the step cannot answer to the owner of its image's port. Its own thread
- * handle never leaves this module: a port binds an image's gate to the thread through
- * erx_file_thread_image_start, with the label the core gives the image, so this module
- * alone gives labels to binds to the thread. The image's cookie in the core is its port.
+ * triggers the core's port when a step queues something for it. It never sends: the core's
+ * port, a dedicated port of the program driver, is the hand-on queue's one taker and the one
+ * sender of what it takes (docs/design-file-requests.md, "The port hands on what the core
+ * queues"). Its own thread handle never leaves this module: a port binds an image's gate to
+ * the thread through erx_file_thread_image_start, with the label the core gives the image, so
+ * this module alone gives labels to binds to the thread.
  *
- * A carried record reaches the port's owner as
+ * An image's record reaches the owner of the image's port as
  * {erx_file_record, Port, Entry, Generation, Bytes}, Bytes the record in the caller's form,
- * its head then its tail; the owner answers through the port with erx_file_thread_reply.
+ * its head then its tail, and a cancel of it as {erx_file_cancel, Port, Entry, Generation};
+ * the owner answers through the port with erx_file_thread_reply.
  */
 
 #ifndef ERX_FILE_THREAD_H
@@ -22,6 +25,22 @@
 #include <stdint.h>
 
 #include "erl_driver.h"
+
+/* include/erx/file_core.h's, which sys.c, built without the tree's include directory, never reads. */
+struct erx_file_message;
+
+/*
+ * Where the core's port hands an image's records, and what it lets go at the image's end:
+ * the image's port and that port's owner, and, from erx_file_thread_image_end on, the
+ * session's mapping of its data area, area of bytes, and the area's memory object data.
+ */
+typedef struct erx_file_route {
+	ErlDrvTermData	owner;
+	ErlDrvTermData	port;
+	uint64_t	area;
+	uint64_t	bytes;
+	uint64_t	data;
+} erx_file_route_t;
 
 /*
  * At start-up, from erl_sys_init: starts the file thread, which reads its own handle
@@ -34,32 +53,46 @@
 void	erx_file_thread_init(void);
 
 /*
+ * The core's port's IRQ object, which every step that queues for the port triggers. The
+ * program driver opens the core's port and gives its object here once, before the first
+ * image's start; both live as long as the runtime.
+ */
+void	erx_file_thread_port(uint64_t irq);
+
+/*
  * Gives an image an entry in the core with its data area of slots slots, as the session
  * maps it at area, bytes long, laid out as include/erx/file_core.h states. Binds gate to the
- * file thread with the image's label, and records port as the port whose owner its records
- * are carried to. *label is the image's, for erx_file_thread_image_end. ERX_ENOTSUP with no
- * file thread, ERX_EINVAL for slots out of range or bytes not that area's
- * (erx_file_area_of), ERX_ENOMEM when the core has no free index or its memory is refused, or
- * the bind's status, with nothing kept.
+ * file thread with the image's label, and routes the image's records to port's owner, owner.
+ * *label is the image's, for erx_file_thread_image_end. ERX_ENOTSUP with no file thread or no
+ * core's port, ERX_EINVAL for slots out of range or bytes not that area's (erx_file_area_of),
+ * ERX_ENOMEM when the core has no free index or its memory is refused, or the bind's status,
+ * with nothing kept.
  */
-int	erx_file_thread_image_start(ErlDrvTermData port, void *area, uint64_t bytes, uint32_t slots, uint64_t gate,
-	    uint64_t *label);
+int	erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, void *area, uint64_t bytes,
+	    uint32_t slots, uint64_t gate, uint64_t *label);
 
 /*
- * Ends the image with label: after it returns the core writes nothing into its data area, so
- * its port unmaps the area only after this, and no record of it is carried any more. Its
- * records in flight are finished with nothing written: their owner answers only through
- * the image's port, which closes with the image, so no reply to them can come.
+ * Ends the image with label and hands its data area, the session's mapping at area of bytes
+ * and the memory object data, to the core's port, which lets them go when it takes the
+ * image's end, behind every record of the image still queued. After it returns the core
+ * writes nothing into the area. True when the port took the area; false, with nothing
+ * taken, when label names no live image, and the caller lets the area go itself.
  */
-void	erx_file_thread_image_end(uint64_t label);
+bool	erx_file_thread_image_end(uint64_t label, uint64_t area, uint64_t bytes, uint64_t data);
 
 /*
- * The owner's reply, bytes of len, to the record entry and generation name, of operation op, through
- * the port of the image with label, whose records alone it may answer.
+ * The owner's reply, bytes of len, to the record entry and generation name, of operation op.
  * True when the core took it, *ring then the label of the image whose doorbell to ring, or 0
  * when its image has ended; false when the core dropped it.
  */
-bool	erx_file_thread_reply(uint64_t label, uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
+bool	erx_file_thread_reply(uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
 	    uint64_t *ring);
+
+/*
+ * The core's port's take, under the core's lock: the next queued into m, by erx_file_next,
+ * and in *route where an image's record or cancel goes, or, for an image's end, the area it
+ * lets go. False when nothing is queued. Only the core's port's input task calls it.
+ */
+bool	erx_file_thread_next(struct erx_file_message *m, erx_file_route_t *route);
 
 #endif /* !ERX_FILE_THREAD_H */

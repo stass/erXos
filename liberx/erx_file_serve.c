@@ -1198,6 +1198,16 @@ open_word(erx_file_core_t *c, uint32_t g, uint64_t number)
 }
 
 /*
+ * The label of f's caller, an image or a lane: its index is not given out
+ * again while f is in flight, so the label is still the one it came from.
+ */
+static uint64_t
+flight_caller(erx_file_core_t *c, const flight_t *f)
+{
+	return (erx_file_caller_label(c, f->kind == FLIGHT_LANE ? c->images + f->lane : f->image));
+}
+
+/*
  * Writes f's record into m: its entry's head and spans, its checked copies
  * from its room, and the bytes nothing checks copied once from its caller's
  * slot (erx_shm_copy, which the caller may rewrite meanwhile).  The spans
@@ -1244,7 +1254,7 @@ record_handed(erx_file_core_t *c, uint32_t e, erx_file_message_t *m)
 
 	f->queued = false;
 	*out = (erx_file_carry_t){ .owner = f->owner, .tag = { .entry = e, .generation = f->generation },
-	    .op = f->record.op->number, .end = ERX_FILE_END_NONE, .record = &m->record };
+	    .op = f->record.op->number, .end = ERX_FILE_END_NONE, .record = &m->record, .caller = flight_caller(c, f) };
 	message_write(c, f, m);
 	if (f->kind != FLIGHT_LANE)
 		return;
@@ -1277,7 +1287,8 @@ cancel_handed(erx_file_core_t *c, uint32_t cell, erx_file_message_t *m)
 	c->cell[cell] = (cancel_cell_t){ 0 };
 	if (!f->live || f->queued || f->generation != tag.generation)
 		return (false);
-	m->carry = (erx_file_carry_t){ .owner = f->owner, .tag = tag, .op = ERX_FILE_OP_CANCEL };
+	m->carry = (erx_file_carry_t){ .owner = f->owner, .tag = tag, .op = ERX_FILE_OP_CANCEL,
+	    .caller = flight_caller(c, f) };
 	return (true);
 }
 

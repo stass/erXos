@@ -609,7 +609,12 @@ records the core hands its owners,
 the cancels of those records and the closes it sends of its own, and
 the port, the one sender of all of them, takes it whenever it has
 filled from empty, so a close never overtakes a record handed on
-before it, nor a cancel its record. Whether to wake the port is part
+before it, nor a cancel its record. In a session that port is one
+port of the program driver, opened when the core is laid out at the
+first program's start and kept as long as the runtime; it hands each
+program's records to that program's handler, and when it takes a
+program's end it lets go of the program's data area, which nothing
+queued reads any more. Whether to wake the port is part
 of what every call of the core returns, worked out from the queue
 itself, so no step can queue and forget to wake it. A queued record
 keeps only its checked fields, in its request slot's own small room in

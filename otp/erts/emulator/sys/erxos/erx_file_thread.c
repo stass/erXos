@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  *
  * The file thread's effects (erx_file_thread.h): the core's lock, the thread that waits at
- * the file gates, the binds to it and the carrying of records to their ports' owners. What a
- * record does is the core's decision (liberx/erx_file_core.c). The thread is an ERTS thread
- * that is not a scheduler, so the adapter makes it a worker, which may wait in IPC
- * (docs/design-runtime.md, R3); it touches no process or term but the message
- * erl_drv_output_term builds, which ERTS allows from any thread.
+ * the file gates, the binds to it, the trigger of the core's port and the routes the port
+ * hands an image's records by. What a record does is the core's decision
+ * (liberx/erx_file_core.c). The thread is an ERTS thread that is not a scheduler, so the
+ * adapter makes it a worker, which may wait in IPC (docs/design-runtime.md, R3); it touches no
+ * process, port or term, and sends nothing: a step that queues for the core's port triggers
+ * the port's IRQ object, and the port's input task takes and sends.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -31,12 +32,20 @@
  * which the program's start reports as any refused start step.
  */
 #define	FILE_IMAGES	256u
+_Static_assert((FILE_IMAGES & (FILE_IMAGES - 1)) == 0 && FILE_IMAGES <= ERX_FILE_IMAGES_MAX,
+    "an image's route is its label's index, below FILE_IMAGES");
 
 /*
- * file_lock is the core's one lock (include/erx/file_core.h); it covers the core and the
- * start's handshake. No lock but the allocator's is taken under it, and no kernel call is made
- * under it but the allocator's, once, when the first image's start lays the core out: the
- * gate's bind and the carry are made after it is let go.
+ * A session's core: images only. It has no lanes, owners, grants or nodes, so it holds no
+ * tree and takes no fill, and its steps never answer short nor give pages back.
+ */
+static const erx_file_shape_t shape = { .images = FILE_IMAGES, .label_end = ERX_GATE_LABEL_END };
+
+/*
+ * file_lock is the core's one lock (include/erx/file_core.h); it covers the core, the routes
+ * and the start's handshake. No lock but the allocator's is taken under it, and no kernel
+ * call is made under it but the allocator's, once, when the first image's start lays the
+ * core out: the gate's bind and the port's trigger are made after it is let go.
  */
 static erts_mtx_t file_lock;
 static erts_cnd_t file_started;
@@ -46,6 +55,14 @@ static erts_cnd_t file_started;
  */
 static erx_file_core_t *core;
 /*
+ * Each image's route, by its index, written at its start and at its end and cleared when the
+ * core's port takes its end: the core gives an index out again only after that take, so a
+ * record or a cancel always finds its own image's route.
+ */
+static erx_file_route_t routes[FILE_IMAGES];
+/* The core's port's IRQ object, ERX_CAP_NULL until erx_file_thread_port; set once, under file_lock. */
+static uint64_t port_irq = ERX_CAP_NULL;
+/*
  * The file thread's own handle (erx_thread_self), set under file_lock before the start's
  * handshake ends and never changed after: the thread lives as long as the runtime, so the
  * handle, which has no generation, names it for as long as anyone binds to it.
@@ -54,8 +71,6 @@ static uint64_t self = ERX_CAP_NULL;
 static bool starting;
 static int start_status;
 
-/* The file thread's room for a step's record and a carried record's bytes. */
-static erx_file_room_t room;
 /* erx_file_thread_reply's room for a reply's decoding, under file_lock. */
 static erx_file_reply_t replied;
 static uint8_t replied_copy[ERX_FILE_COPY_MAX];
@@ -73,69 +88,55 @@ status_text(int status, char buffer[static 16])
 }
 
 /*
- * Sends the record's bytes the step wrote into the room to the owner of port, its image's
- * cookie, with tag. False when the port refuses it: its owner never sees the record.
+ * Every step's one exit, under file_lock: what the caller does once the lock is let go. A
+ * session's core has no reserve to answer short or to give pages back (shape), so of the
+ * effects only the port's trigger is left here; ring is the caller's own.
  */
-static bool
-carry(ErlDrvTermData port, erx_file_tag_t tag, size_t len)
+static uint64_t
+trigger_of(erx_file_effects_t fx)
 {
-	ErlDrvUInt64 generation = tag.generation;
-	ErlDrvTermData message[] = {
-		ERL_DRV_ATOM, am_erx_file_record,
-		ERL_DRV_PORT, port,
-		ERL_DRV_UINT, (ErlDrvTermData)tag.entry,
-		ERL_DRV_UINT64, (ErlDrvTermData)&generation,
-		ERL_DRV_BUF2BINARY, (ErlDrvTermData)room.carry, (ErlDrvTermData)len,
-		ERL_DRV_TUPLE, 5,
-	};
-
-	return (erl_drv_output_term(port, message, (int)(sizeof(message) / sizeof(message[0]))) > 0);
+	return (fx.port ? port_irq : ERX_CAP_NULL);
 }
 
-/* Tells port's owner that the record tag names is cancelled, as the core decided. */
+/* After the lock is let go: wakes the core's port's input task, when the step queued for it. */
 static void
-cancel(ErlDrvTermData port, erx_file_tag_t tag)
+trigger(uint64_t irq)
 {
-	ErlDrvUInt64 generation = tag.generation;
-	ErlDrvTermData message[] = {
-		ERL_DRV_ATOM, am_erx_file_cancel,
-		ERL_DRV_PORT, port,
-		ERL_DRV_UINT, (ErlDrvTermData)tag.entry,
-		ERL_DRV_UINT64, (ErlDrvTermData)&generation,
-		ERL_DRV_TUPLE, 4,
-	};
+	if (irq != ERX_CAP_NULL)
+		(void)erx_irq_trigger(irq);
+}
 
-	(void)erl_drv_output_term(port, message, (int)(sizeof(message) / sizeof(message[0])));
+/* The route of the image whose label is label, by its index, which this core keeps below FILE_IMAGES. */
+static erx_file_route_t *
+route_of(uint64_t label)
+{
+	return (&routes[label & (FILE_IMAGES - 1)]);
 }
 
 /*
  * Steps the message the wait took with label under the message tag got, its words in the
- * thread's public UTCB, and writes the gate's answer back there: the reply's tag. A record the
- * core carries goes to its image's port's owner before the answer, so the owner may answer
- * it before the caller wakes; one the port refuses is answered EIO, as the core decides.
+ * thread's public UTCB, and writes the gate's answer back there: the reply's tag. A file call
+ * is a plain message with no item (docs/design-file-requests.md, "The file gate and the file
+ * thread"); anything else is stepped as an empty message, which the core answers EINVAL
+ * without reading the UTCB. A record the core queues for its owner is answered wait, and the
+ * core's port, triggered after the lock is let go, hands it on.
  */
 static uint64_t
 serve(uint64_t label, uint64_t got)
 {
-	const size_t words = erx_msgtag_raw_words_get(got) < ERX_MSG_WORDS ? erx_msgtag_raw_words_get(got) :
-	    ERX_MSG_WORDS;
-	uint64_t msg[ERX_MSG_WORDS];
+	const bool plain = erx_msgtag_raw_kind_get(got) == ERX_MSG_MESSAGE && erx_msgtag_raw_items_get(got) == 0;
+	const size_t sent = erx_msgtag_raw_words_get(got);
+	const size_t words = !plain ? 0 : sent < ERX_MSG_WORDS ? sent : ERX_MSG_WORDS;
+	uint64_t msg[ERX_MSG_WORDS], irq, tag = 0;
 	erx_file_answer_t answer;
-	uint64_t tag = 0;
 	size_t answered;
 
 	for (size_t word = 0; word < words; word++)
 		(void)erx_utcb_mr_load(erx_utcb_self(), word, &msg[word]);
 	erts_mtx_lock(&file_lock);
-	erx_file_step(core, label, got, msg, words * sizeof(uint64_t), &room, &answer);
+	irq = trigger_of(erx_file_step(core, label, msg, words * sizeof(uint64_t), &answer));
 	erts_mtx_unlock(&file_lock);
-	if (answer.then == ERX_FILE_THEN_CARRY && !carry((ErlDrvTermData)answer.cookie, answer.tag, answer.carried)) {
-		erts_mtx_lock(&file_lock);
-		erx_file_uncarried(core, answer.tag, &answer);
-		erts_mtx_unlock(&file_lock);
-	} else if (answer.then == ERX_FILE_THEN_CANCEL) {
-		cancel((ErlDrvTermData)answer.cookie, answer.tag);
-	}
+	trigger(irq);
 	answered = (answer.size + sizeof(uint64_t) - 1) / sizeof(uint64_t);
 	for (size_t word = 0; word < answered; word++)
 		(void)erx_utcb_mr_store(erx_utcb_self(), word, answer.head[word]);
@@ -204,6 +205,14 @@ erx_file_thread_init(void)
 		erts_exit(ERTS_ABORT_EXIT, "erx: the file thread has no handle: %s\n", status_text(status, buffer));
 }
 
+void
+erx_file_thread_port(uint64_t irq)
+{
+	erts_mtx_lock(&file_lock);
+	port_irq = irq;
+	erts_mtx_unlock(&file_lock);
+}
+
 /*
  * The core, laid out at the first image's start under file_lock, or NULL when its memory is
  * refused, which refuses that start alone. It is never freed, so its block is aligned by hand.
@@ -215,23 +224,22 @@ core_made(void)
 
 	if (core != NULL)
 		return (core);
-	mem = erts_alloc_fnf(ERTS_ALC_T_ERX_FILE_CORE, erx_file_core_size(FILE_IMAGES) + ERTS_CACHE_LINE_SIZE);
+	mem = erts_alloc_fnf(ERTS_ALC_T_ERX_FILE_CORE, erx_file_core_size(&shape) + ERTS_CACHE_LINE_SIZE);
 	if (mem == NULL)
 		return (NULL);
-	core = erx_file_core_init((void *)(((UWord)mem + ERTS_CACHE_LINE_MASK) & ~(UWord)ERTS_CACHE_LINE_MASK), FILE_IMAGES,
-	    ERX_GATE_LABEL_END);
+	core = erx_file_core_init((void *)(((UWord)mem + ERTS_CACHE_LINE_MASK) & ~(UWord)ERTS_CACHE_LINE_MASK), &shape);
 	if (core == NULL)
 		erts_exit(ERTS_ABORT_EXIT, "erx: the file core cannot be laid out\n");
 	return (core);
 }
 
 int
-erx_file_thread_image_start(ErlDrvTermData port, void *area, uint64_t bytes, uint32_t slots, uint64_t gate,
-    uint64_t *label)
+erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, void *area, uint64_t bytes,
+    uint32_t slots, uint64_t gate, uint64_t *label)
 {
 	erx_file_area_t mapped;
 	erx_file_core_t *made;
-	bool started;
+	bool started = false;
 	int status;
 
 	if (self == ERX_CAP_NULL)
@@ -240,37 +248,81 @@ erx_file_thread_image_start(ErlDrvTermData port, void *area, uint64_t bytes, uin
 	if (status != ERX_OK)
 		return (status);
 	erts_mtx_lock(&file_lock);
+	if (port_irq == ERX_CAP_NULL) {
+		erts_mtx_unlock(&file_lock);
+		return (ERX_ENOTSUP);
+	}
 	made = core_made();
-	started = made != NULL && erx_file_image_start(made, &mapped, (uint64_t)port, label);
+	if (made != NULL && erx_file_image_start(made, &mapped, label)) {
+		*route_of(*label) = (erx_file_route_t){ .owner = owner, .port = port };
+		started = true;
+	}
 	erts_mtx_unlock(&file_lock);
 	if (!started)
 		return (ERX_ENOMEM);
 	status = erx_gate_bind(gate, self, *label);
+	/* No record came, since the gate is not bound: the end queues alone, and the area stays the caller's. */
 	if (status != ERX_OK)
-		erx_file_thread_image_end(*label);
+		(void)erx_file_thread_image_end(*label, 0, 0, ERX_CAP_NULL);
 	return (status);
 }
 
-void
-erx_file_thread_image_end(uint64_t label)
+bool
+erx_file_thread_image_end(uint64_t label, uint64_t area, uint64_t bytes, uint64_t data)
 {
+	erx_file_effects_t fx = { 0 };
+	uint64_t irq = ERX_CAP_NULL;
+	erx_file_route_t *r;
+
 	erts_mtx_lock(&file_lock);
-	if (core != NULL)
-		(void)erx_file_image_owner_end(core, label, ERX_FILE_OWNER_SESSION);
+	if (core != NULL) {
+		fx = erx_file_image_end(core, label);
+		irq = trigger_of(fx);
+	}
+	if (fx.ok) {
+		r = route_of(label);
+		r->area = area;
+		r->bytes = bytes;
+		r->data = data;
+	}
 	erts_mtx_unlock(&file_lock);
+	trigger(irq);
+	return (fx.ok);
 }
 
 bool
-erx_file_thread_reply(uint64_t label, uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
+erx_file_thread_reply(uint32_t entry, uint64_t generation, uint16_t op, const void *bytes, size_t len,
     uint64_t *ring)
 {
-	bool taken = false;
+	erx_file_effects_t fx = { 0 };
+	uint64_t irq = ERX_CAP_NULL;
 
-	*ring = 0;
 	erts_mtx_lock(&file_lock);
-	if (core != NULL)
-		taken = erx_file_reply_bytes(core, ERX_FILE_OWNER_SESSION, label, (erx_file_tag_t){ entry, generation }, op,
-		    bytes, len, &replied, replied_copy, ring);
+	if (core != NULL) {
+		fx = erx_file_reply_bytes(core, ERX_FILE_OWNER_SESSION, (erx_file_tag_t){ entry, generation }, op,
+		    bytes, len, &replied, replied_copy);
+		irq = trigger_of(fx);
+	}
+	erts_mtx_unlock(&file_lock);
+	trigger(irq);
+	*ring = fx.ring;
+	return (fx.ok);
+}
+
+bool
+erx_file_thread_next(erx_file_message_t *m, erx_file_route_t *route)
+{
+	erx_file_route_t *r;
+	bool taken;
+
+	erts_mtx_lock(&file_lock);
+	taken = core != NULL && erx_file_next(core, m);
+	if (taken) {
+		r = route_of(m->carry.caller);
+		*route = *r;
+		if (m->carry.end == ERX_FILE_END_CALLER)
+			*r = (erx_file_route_t){ 0 };
+	}
 	erts_mtx_unlock(&file_lock);
 	return (taken);
 }
