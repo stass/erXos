@@ -755,11 +755,11 @@ a_file_call_is_records_on_places_and_opens_test() ->
 %% The owner alone checks a record against the grammar: a record of a negative count
 %% reaches it and comes back as its einval.
 the_owner_alone_checks_a_record_against_the_grammar_test() ->
-    {Grant, {Owner, No, rw}} = traced_grant([]),
+    {Grant, {Owner, _No, rw}} = traced_grant([]),
     Tag = make_ref(),
-    Owner ! ?ERX_FILE_MSG_RECORD(self(), {read, Tag, {grant, No, []}, 0, -1}),
+    Owner ! ?ERX_FILE_MSG_RECORD(self(), {read, Tag, 1, 0, -1}),
     receive ?ERX_FILE_MSG_REPLY(Tag, Reply) -> ?assertEqual({error, einval}, Reply) end,
-    ?assertMatch([{read, Tag, _, 0, -1}], received(Grant)),
+    ?assertMatch([{read, Tag, 1, 0, -1}], received(Grant)),
     stop_grant(Grant).
 
 %% A grant that has ended answers the image's open eio, never a missing file.

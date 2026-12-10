@@ -259,7 +259,7 @@ names(Grant, Path) ->
     {ok, Dir, _} = call(Grant, {open, place(Grant, Path), read, [directory], 0}),
     {ok, Entries} = call(Grant, {readdir, Dir, 0, 4096}),
     ok = call(Grant, {close, Dir}),
-    [Name || {_Ino, _Offset, _Type, Name} <- Entries].
+    [Name || {_Qid, _Offset, _Type, Name} <- Entries].
 
 %% Volume N's process as drive 0 holds its medium: a pid, raw, or the table, raw or
 %% failed. It asks only while the drive holds no medium yet, so a discard shows rather

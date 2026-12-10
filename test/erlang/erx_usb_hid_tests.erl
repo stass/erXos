@@ -88,7 +88,7 @@ places() ->
     unlink(Places),
     Grant = erx_usb_places_prop:own_grant(Places),
     Opens = [begin
-                 Place = {grant, element(2, Grant), [<<"hid", (integer_to_binary(N))/binary>>]},
+                 Place = {grant, element(2, Grant), [<<"hid", (integer_to_binary(N))/binary>>], follow},
                  {ok, Open, _} = call(Grant, {open, Place, read, [], 0}),
                  Open
              end || N <- lists:seq(0, ?ERX_USB_INPUT_MAX - 1)],

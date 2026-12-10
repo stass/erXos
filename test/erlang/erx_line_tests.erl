@@ -43,7 +43,7 @@ open(Grant, Names, Access) ->
     Open.
 
 open_record({_Owner, No, _Opens}, Names, Access) ->
-    {open, {grant, No, Names}, Access, [], 0}.
+    {open, {grant, No, Names, follow}, Access, [], 0}.
 
 %% A start function whose starts answer Answers in turn, each a refusal or ok, which
 %% starts the model driver.

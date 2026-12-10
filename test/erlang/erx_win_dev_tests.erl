@@ -127,7 +127,7 @@ send_reads(Grant, Count) ->
 listing(Grant, Path) ->
     {ok, N} = open(Grant, Path, 0),
     {ok, Entries} = call(Grant, {readdir, tag, N, 0, 8192}),
-    [Name || {_Ino, _Offset, _Type, Name} <- Entries].
+    [Name || {_Qid, _Offset, _Type, Name} <- Entries].
 
 %% The rectangle the tree's ctl shows: its fifth to eighth fields.
 ctl_rect(Tree) ->

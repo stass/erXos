@@ -134,7 +134,7 @@ mint(Grantee, Limits) ->
 
 %% Path from Grant's root, as a record names a place.
 place({_Owner, No}, Path) ->
-    {grant, No, Path}.
+    {grant, No, Path, follow}.
 
 %% One record and its reply.
 call(Grant, Record) ->
@@ -882,7 +882,7 @@ made_tree() ->
     ?assertMatch(#{nlink := 1}, File),
     ?assertEqual(?ERX_P9_S_IFREG bor 8#400, maps:get(mode, File)),
     ?assertEqual(maps:get(valid, File), maps:get(valid, Dir)),
-    ?assertNotEqual(0, maps:get(valid, Dir) band ?ERX_P9_GETATTR_MASK_UID),
+    ?assert(lists:member(uid, maps:get(valid, Dir))),
     ?assertMatch({ok, #{type := ?ERX_P9_MAGIC_RAMFS, bsize := ?ERX_PAGE_SIZE}}, call(Session, {statfs, tag, place(Session, [])})),
     stop(World).
 

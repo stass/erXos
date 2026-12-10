@@ -102,7 +102,7 @@ held(Grant, Path) ->
 
 %% The names of the directory at Path.
 names(Grant, Path) ->
-    [Name || {_Ino, _Offset, _Type, Name} <- entries(Grant, Path)].
+    [Name || {_Qid, _Offset, _Type, Name} <- entries(Grant, Path)].
 
 entries(Grant, Path) ->
     {ok, Dir} = opened(Grant, Path, read, [directory]),
@@ -115,7 +115,7 @@ entries(Grant, Path) ->
 pages(Grant, Dir, Offset) ->
     case call(Grant, {readdir, Dir, Offset, 65536}) of
         {ok, []} -> [];
-        {ok, Page} -> {_Ino, Next, _Type, _Name} = lists:last(Page), [Page | pages(Grant, Dir, Next)]
+        {ok, Page} -> {_Qid, Next, _Type, _Name} = lists:last(Page), [Page | pages(Grant, Dir, Next)]
     end.
 
 %% The file at Path's first 64 KiB.
@@ -309,7 +309,7 @@ a_directory_of_2000_long_names_is_listed_a_page_at_a_time_test_() ->
                  Pages = pages(Grant, Dir, 0),
                  ?assertEqual([], [length(Page) || Page <- Pages, length(Page) > ?ERX_MEDIA_LIST_ENTRIES]),
                  ?assertEqual([long_name(N) || N <- lists:seq(0, 1_999)],
-                              [Name || {_Ino, _Offset, _Type, Name} <- lists:append(Pages)]),
+                              [Name || {_Qid, _Offset, _Type, Name} <- lists:append(Pages)]),
                  ?assertMatch({ok, _}, getattr(Grant, [<<"disk0">>, <<"s1">>, long_name(1_999)]))
              after
                  stop(Tree)
@@ -326,7 +326,7 @@ a_rewound_listing_sees_a_name_made_after_its_end_was_found_test() ->
     try
         {ok, Dir} = opened(Grant, S1, read, [directory]),
         Before = lists:append(pages(Grant, Dir, 0)),
-        {_Ino, End, _Type, _Name} = lists:last(Before),
+        {_Qid, End, _Type, _Name} = lists:last(Before),
         {ok, Made} = opened(Grant, S1 ++ [<<"made later">>], write, [create]),
         ok = call(Grant, {close, Made}),
         ?assertEqual({ok, []}, call(Grant, {readdir, Dir, End, 65536})),

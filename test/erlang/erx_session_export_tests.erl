@@ -358,14 +358,14 @@ call({Owner, _No}, Record) ->
     end.
 
 %% Where Path leads from the grant's root, as a record's place field names it.
-place({_Owner, No}, Path) -> {grant, No, Path}.
+place({_Owner, No}, Path) -> {grant, No, Path, follow}.
 
 %% The directory at Path listed whole: each entry's name and type.
 listing(Grant, Path) ->
     {ok, Dir, _} = call(Grant, {open, place(Grant, Path), read, [directory], 0}),
     {ok, Entries} = call(Grant, {readdir, Dir, 0, 8192}),
     ok = call(Grant, {close, Dir}),
-    [{Name, Type} || {_Ino, _Offset, Type, Name} <- Entries].
+    [{Name, Type} || {_Qid, _Offset, Type, Name} <- Entries].
 
 the_rw_grant_reads_etc_and_lists_dev_as_character_devices_test() ->
     Grant = grant(rw),

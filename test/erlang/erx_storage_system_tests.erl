@@ -48,7 +48,7 @@ grant(Tree, Rights) ->
     Grant.
 
 %% Where Names lead from Grant's root, as a record's place field names it.
-place({_Owner, No}, Names) -> {grant, No, Names}.
+place({_Owner, No}, Names) -> {grant, No, Names, follow}.
 
 %% Record's reply from Grant's owner, sent as a caller of the owner's own domain sends
 %% it: bare and tagged with a reference of its own (abi/protocols/file.txt).
@@ -89,7 +89,7 @@ names(Grant, Open, Offset, Names) ->
         {ok, []} -> {ok, lists:sort(Names)};
         {ok, Entries} ->
             {_, Next, _, _} = lists:last(Entries),
-            names(Grant, Open, Next, Names ++ [Name || {_Ino, _Offset, _Type, Name} <- Entries]);
+            names(Grant, Open, Next, Names ++ [Name || {_Qid, _Offset, _Type, Name} <- Entries]);
         {error, _} = Error -> Error
     end.
 

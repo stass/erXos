@@ -410,4 +410,4 @@ drain_number(P, N, #model{numbers = Numbers} = M) ->
 %% Grants ----------------------------------------------------------------
 
 %% Where Names lead from the grant's root, as a record's place field names it.
-place({_Owner, No}, Names) -> {grant, No, Names}.
+place({_Owner, No}, Names) -> {grant, No, Names, follow}.
