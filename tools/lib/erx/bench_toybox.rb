@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'open3'
 require_relative 'error'
 
 module Erx
@@ -34,6 +35,10 @@ module Erx
                -funsigned-char -Os -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables
                -fno-strict-aliasing -Wno-string-plus-int -Wno-invalid-source-encoding
                -Wno-incompatible-pointer-types-discards-qualifiers].freeze
+    # toybox's scripts need GNU sed: their programs use GNU's T command and options after
+    # file names. scripts/portability.sh takes it from SED. Homebrew and FreeBSD's package
+    # name it gsed; a GNU system's own sed is GNU's.
+    SEDS = %w[gsed sed].freeze
     # A generated tree: its root (the include directory) and the C files to compile, relative to it.
     Tree = Data.define(:root, :sources)
 
@@ -43,10 +48,22 @@ module Erx
     # program and APPLETS, every other symbol off.
     def miniconfig = ['CONFIG_TOYBOX=y', *APPLETS.map { |applet| "CONFIG_#{applet.upcase}=y" }].join("\n") + "\n"
 
+    # The first of SEDS on the path that is GNU sed, or nil.
+    def find_gnu_sed
+      SEDS.find do |name|
+        output, status = Open3.capture2e('gtimeout', '-k', '5', '10', name, '--version', stdin_data: '')
+        status.success? && output.lines.first.to_s.include?('(GNU sed)')
+      end
+    end
+
+    def fetch_gnu_sed = find_gnu_sed || raise(Error, "the bench's toybox needs GNU sed on the path, as gsed or sed " \
+                                                       '(pkg install gsed; brew install gnu-sed)')
+
     # Copies the tree's toybox into directory/src and generates its headers there with
-    # toybox's genconfig.sh and make.sh under bash, the host's cc building their helpers.
+    # toybox's genconfig.sh and make.sh under bash and GNU sed, the host's cc building their helpers.
     # Answers the Tree the builders compile.
     def generate(root:, runner:, directory:)
+      sed = fetch_gnu_sed
       source = File.join(directory, 'src')
       FileUtils.rm_rf(source)
       FileUtils.mkdir_p(directory)
@@ -57,7 +74,7 @@ module Erx
       # it, and make.sh removes UNSTRIPPED, so nothing of the developer's shell reaches them.
       environment = { 'PATH' => ENV.fetch('PATH'), 'KCONFIG_ALLCONFIG' => config, 'KCONFIG_CONFIG' => '.config',
                       'GENDIR' => 'generated', 'UNSTRIPPED' => 'generated/unstripped', 'NOBUILD' => '1',
-                      'CC' => 'cc', 'HOSTCC' => 'cc' }
+                      'CC' => 'cc', 'HOSTCC' => 'cc', 'SED' => sed }
       runner.run(['bash', 'scripts/genconfig.sh', '-n'], name: 'bench-toybox-config', deadline: 120,
                                                           chdir: source, env: environment, clear_env: true)
       runner.run(['bash', 'scripts/make.sh'], name: 'bench-toybox-generate', deadline: 300,
