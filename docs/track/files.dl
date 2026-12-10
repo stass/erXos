@@ -72,31 +72,27 @@ item(id: :prog_setattr_empty_root_eio, title: "programs, chmod, truncate and uti
   tag(name: :bug).
 }
 
-item(id: :tmp_tree_cell_pages_kept, title: "/tmp's tree in C: cell pages kept until the tree ends, and its handles and holds", severity: :medium) {
+item(id: :tmp_tree_cell_pages_kept, title: "/tmp's tree in C and its oracle: one cell size charged at its size, open records, the keep", severity: :medium) {
   body(text: """
-    `liberx/erx_tmp_tree.c` cuts nodes, directory entries and chunk records from reserve pages
-    as cells of three size classes, and a freed cell goes back to its class's free list, never
-    its page to the reserve: after many files are made and removed, the pages their nodes and
-    names took stay with the tree, ready for the next ones, until `erx_tmp_tree_end`. Chunks and
-    link texts, whole pages, do go back at once, as the counting row for an unlink of a 64 KiB
-    file asks. Returning a cell page once all its cells are free needs a count of the live
-    cells of each page and the page found from a cell, which the tree does not yet keep. The
-    reserve's keep level, which pages past it leave the tree, is a parameter of
-    `erx_tmp_tree_new` that the design does not fix; F2, which wires the tree into the file
-    core, chooses it.
-
-    Three of `erx_ramfs_core`'s rules, which the C tree keeps so that it answers as its
-    oracle, do not hold once the tree serves several callers, and F2 settles them before
-    the core relies on the tree: a handle is the value `{ino, access, append}` and a clunk
-    lowers a count of opens, where the "Trees" section has a handle the tree answers once
-    and never again, so a repeated clunk of one of two equal handles ends the other's open
-    (it then answers `EBADF`; nothing is freed while reached, as every lookup is by inode
-    number); `walked` is one mark for the tree's one grant, so one caller's `forget` lets go
-    of a node another caller's walk holds; and a step returns no list of pages to give back,
-    so its caller asks `erx_tmp_tree_take` after each step.
+    The design settles what F1 left open (design-tmp.md, "The tree's memory" and "Stamps and
+    time"; design-file-requests.md, "The file core" and "Trees"), and `liberx/erx_tmp_tree.c`
+    and `erx_ramfs_core` follow it in F2, before the core relies on the tree. Every node,
+    directory entry and short link text takes one 384-byte cell and is charged 384, a longer
+    text a page charged 4,096, and chunk and open records 64-byte index cells charged nothing,
+    in place of seven size classes under charges of 256, 64 plus the name's length and the
+    text's length, with which a probe held 9.5 times the cap; cell pages stay with the tree,
+    which the one cell size bounds to about 2.1 times the cap. A handle is the stamp of the step
+    that made the open and names one open record, where the tree takes `{ino, access, append}`
+    and lowers a count. The reserve's keep is 18 pages, a constant of the tree, not a parameter
+    of `erx_tmp_tree_new`, and the core's step takes the pages past it after each step. The
+    walked mark is `erx_ramfs`'s alone: the core's own steps look names up and mark nothing,
+    and `erx_ramfs` clears every mark when it starts. Tests: design-file-requests.md's rows
+    "A handle is answered once", "A walk's hold has one holder", "The reserve keeps its keep"
+    and "The tree's memory per cap".
     """).
+  see(target: "docs/design-tmp.md#the-trees-memory").
+  see(target: "docs/design-file-requests.md#trees").
   see(target: "docs/design-file-requests.md#the-file-core").
-  see(target: "docs/design-tmp.md#data-model").
 }
 
 item(id: :file_requests_package_4_session_core, title: "files, file requests package 4: the session's file core in C, for 0.2", severity: :high) {

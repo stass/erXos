@@ -735,7 +735,10 @@ in C inside the session. In the design the tree is therefore held by
 a core in C inside the runtime, which programs and Erlang both call,
 with the same nodes, pages, cap and answers, and with the Erlang step
 of this section kept as the oracle the core is tested against
-([design-tmp.md](../design-tmp.md#where-tmp-runs)).
+([design-tmp.md](../design-tmp.md#where-tmp-runs)). There every charge
+is the memory its thing takes, a cell of 384 bytes or a page, so the
+cap bounds the tree's memory as well as its files, to about twice the
+cap at worst ([design-tmp.md](../design-tmp.md#the-trees-memory)).
 
 ## 14.5 State is a file to read, control is a file to write
 

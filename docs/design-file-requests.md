@@ -1278,12 +1278,23 @@ there. Every runtime has one, under one lock. It holds:
 * **the resolver**, one C17 function ([One resolver](#one-resolver)).
 
 A node, an entry and a description are cut from pages, and a file's
-chunk is one page. The core keeps a reserve of pages. A step that needs
-more than the reserve holds returns `short` with the count and has
-changed nothing; its caller takes the pages from the domain's private
-memory outside the lock, hands them to the core and runs the step
-again, and whole pages a step frees leave the same way. So a step never
-calls the kernel and never stops half-way for want of memory.
+chunk is one page ([design-tmp.md](design-tmp.md#the-trees-memory)).
+The core keeps a reserve of pages. A step that needs more than the
+reserve holds returns `short` with the count and has changed nothing;
+its caller takes the pages from the domain's private memory outside the
+lock, hands them to the core and runs the step again. Whole pages a
+step frees go into the reserve, and the reserve keeps at most its
+**keep**, the most pages one step can take: 18, the 17 chunks a write
+of 64 KiB touches when it starts inside a page and one page of their
+index cells. Before the step returns it takes every page past the keep
+out of the reserve and lists them, and its caller gives them back to
+the domain after the lock is let go. So a step never calls the kernel
+and never stops half-way for want of memory, a file made and removed
+again and again takes no page from the domain after its first, and
+the core holds at most the keep in pages it does not use.
+The tree's own step lists no pages: what lies past the keep is a count
+the reserve knows, and the core's step, the only caller of the tree's,
+is the one place that empties it.
 
 `erx_file_step(core, caller, record, now)` decodes a record, runs it
 and returns one of three answers:
@@ -1326,7 +1337,9 @@ by the step, and the runtime's Erlang by `prim_file`'s NIF, whose call
 is a step. A domain that holds a grant on another domain's `/tmp`
 reaches that domain's `erx_ramfs`, an owner process whose every
 callback is a NIF call into the same core, so the tree has one home
-and one lock for all three.
+and one lock for all three. Every call into the tree is a step of the
+core, so the tree's step has one caller, which drains the reserve past
+its keep ([The file core](#the-file-core)).
 
 **An owner is one process, and it is where a tree's state already
 lives.** F2FS's volume is its tree's owner
@@ -1460,6 +1473,23 @@ F2FS ([design-f2fs.md](design-f2fs.md#the-interface)), the FAT volume
 ([design-storage.md](design-storage.md#read-write-storage)) and `/tmp`
 ([design-tmp.md](design-tmp.md#fids-and-nodes)) keep it.
 
+`/tmp`'s tree keeps it by its stamps. Its handle is the stamp of the
+step that made the open, a value of the domain's file version counter,
+which never comes twice, as a node's inode number is the stamp of the
+step that made the node; the tree keeps one **open record** under each
+handle, naming the node, the access and whether it appends, and a
+node's count of opens is the number of records that name it. A read, a
+write, a listing or a `setattr` names only the handle and takes the
+access from the record. `clunk` frees the record, and a handle that
+names no record answers `EBADF` to a read or a write and changes
+nothing at a `clunk`. So the tree holds the rule itself, whoever its
+callers are: a description of the core, an Erlang process's open
+through `prim_file`'s NIF, and a row of `erx_ramfs`. Each of the last
+two holds its handle in a NIF resource whose destructor clunks it, so
+an open of a process that ends, `erx_ramfs` included, is let go when
+ERTS frees the process's resources, and a destructor that runs after
+the open's own `clunk` finds no record.
+
 A walk's hold lasts one record. A tree holds each node its `walk` or
 `make` answers for the caller, so a record's walk and its operation see
 the nodes as the walk answered them, and the owner forgets every node
@@ -1478,6 +1508,20 @@ volume's by its first cluster
 step of its walk; for a tree kept in a process of its own it is one
 message each way, which a bridge's `walk` pays and no program's call
 does.
+
+In `/tmp`'s tree a walk's hold has one holder. A record of a program
+or of the runtime's Erlang walks its names and runs its operation in
+one step of the core, under one hold of the lock, so nothing runs
+between the walk and the operation and the step holds nothing by
+walk: it looks its names up. Only `erx_ramfs`'s records span steps,
+one callback each, and `erx_ramfs` is one process that runs one record
+at a time. So the tree's one **walked** mark on a node is the hold of
+`erx_ramfs`'s current record: a lookup sets no mark, the `walk`
+callback sets it, and the `forget`s at the record's end clear every
+mark. When `erx_ramfs` starts, it clears every mark left on the tree,
+which can only be those of the process it replaces, and frees each
+node then held by nothing; that pass grows with the nodes and runs
+only at an owner's start.
 
 **An open outlives the records a keeper holds on it.** A read or a
 write its tree hands to a keeper ([Admission](#admission)) may have
@@ -3211,6 +3255,10 @@ waiting one land with package 3b ([Order of work](#order-of-work)).
 | A program of other layouts (host, the step) | a call whose head holds another version answers `EINVAL` and runs nothing, and an owner's decoder refuses a record of another version the same way | the version unchecked: the record runs |
 | An extended attribute's size (host, an owner over `erx_ramfs`) | a `getxattr` with a count of 0 answers the value's size and no bytes, and one with a count below the value's size answers that many bytes and the whole size | the size taken from the bytes answered: the first answers 0 |
 | The step against the oracle (host, property) | random sequences of records give the replies and the tree that `erx_ramfs_core` and the description's rules give | an append that writes at the description's offset: the tree differs |
+| A handle is answered once (host, `/tmp`'s tree) | two opens of one file, the first clunked twice: the second still reads, and the node is freed only at the second's clunk after an unlink | an open's handle made of its node's inode number, with a count of opens on the node: the second clunk ends the other open, whose read answers `EBADF` |
+| A walk's hold has one holder (host, the core with `erx_ramfs` over a stand-in client domain) | between `erx_ramfs`'s walk of `/tmp/a` and its `getattr`, a program's step walks to `a`, opens it, unlinks it and closes it: the `getattr` answers the node with `nlink` 0, and the node is freed at the record's end | the core's step setting and clearing the walked mark as it walks: the `getattr` answers `ENOENT` |
+| The reserve keeps its keep (host, the core over `/tmp`'s tree, property) | after every step of the oracle's random sequences the reserve holds at most 18 pages, and the pages the core took from the domain less those it gave back equal the pages the tree holds | the core's step not taking the pages past the keep: an unlink of a 64 KiB file leaves 34 in the reserve |
+| The tree's memory per cap (host, `/tmp`'s tree) | with a cap of 4 MiB, hard links with names of 48 bytes and then of 11, symbolic links with texts of 257, 65 and 1 byte, each made until the cap refuses and then removed, and last one file written until the cap refuses: the pages the tree holds are at most the bound of [design-tmp.md](design-tmp.md#the-trees-memory) | an entry charged 64 bytes plus its name's length, though it takes a cell: the pages pass the bound |
 | One offset (host threads, under ThreadSanitizer) | two threads read one description of a 2,000-byte file one byte at a time; every byte is read once | the offset read outside the lock: a byte is read twice, and the sanitizer reports the race |
 | One offset at an owner (host, a stand-in owner that answers in any order) | the same two threads on a file of another owner; every byte is read once | a read that takes no turn: a byte is read twice |
 | A shared open (programs suite) | a child started with an inherited descriptor reads from where its parent stopped; `{ a; b; } > f` holds both outputs | the share made as a copy of the description: the child reads from 0 |
