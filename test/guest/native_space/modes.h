@@ -181,7 +181,7 @@ enum { RIGHTS_SLICE_READ, RIGHTS_SLICE_MAP, RIGHTS_PARENT_NO_CHILD, RIGHTS_PAREN
 #define RIGHTS_LABEL	UINT64_C(10)
 
 /*
- * The raw calls at a message gate (MODE_GATE, docs/design-file-requests.md, "Raw calls at
+ * The raw calls at a message gate (MODE_GATE, docs/design-file-requests.md, "Tests", the row "Raw calls at
  * the gate"): its argument is the slice handle at MAKER_SLICE_SHIFT; its child, MODE_CALLER,
  * reports under GATE_CHILD_LABEL and calls under GATE_LABEL, two words GATE_WORD with an
  * index, which the server answers with their sum, and any other count with no word. The
