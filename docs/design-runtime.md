@@ -897,7 +897,16 @@ query IDs and the backend's random ports come from the kernel's generator in
 a domain without `crypto`, as the network domain is, and not from a counter
 an off-path host could guess (RFC 5452). Where `erx_bytes` is not loaded, as
 on stock OTP, the counter stays; a failed read raises in the resolver's
-caller rather than fall back to it.
+caller rather than fall back to it. 88. `inets`' `httpd` sends an answer's
+head and its body in one send when a module gives the body as an iolist
+(`httpd_response:send_response/3`); stock sends the head and then the
+body. It saves each such answer one send request to the network stack,
+one TCP output step and, for an answer that fits a segment, one segment.
+A client sees the same bytes, only fewer segments, for every body that
+is iodata; a list body that is not iodata fails the whole send, so the
+client sees the connection close without the head that stock would have
+sent first. A body given as a function or `nobody` is sent as stock
+sends it.
 
 **Logs and reports** ([design-log.md](design-log.md#reports-carry-no-term)).
 57\. `erx_log_h` is the `default` handler where nothing configures one and the

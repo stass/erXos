@@ -277,7 +277,8 @@ hex(Crc) -> binary:encode_hex(<<Crc:32>>, lowercase).
 
 %% httpd: inets' httpd bound to the link's address with this module alone, its roots an
 %% empty directory; the answers' table holds the link, the body and the plan's counts.
-%% Its sockets are nodelay: httpd writes an answer's header and its body in two sends,
+%% Its sockets are nodelay: stock httpd writes an answer's header and its body in two
+%% sends (erXos's in one, edit 88 of docs/design-runtime.md),
 %% and under Nagle's algorithm the body waits for the client's delayed ACK of the
 %% header, which holds each connection to one answer per delayed-ACK interval.
 httpd_started({Address, Mask}, #{body := Body}, #{http_port := Port, tmp := Tmp}) ->

@@ -17,6 +17,9 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
+%% Modified by erXos: an answer whose body is an iolist goes out in one send with its
+%% head (edit 88).
+%%
 %% %CopyrightEnd%
 %%
 %%
@@ -159,6 +162,11 @@ send_response(ModData, Header, Body) ->
 	    %% Ooops this must be very bad:
 	    %% generate a 404 content not available
 	    send_status(ModData, 404, "The file is not available");
+	StatusCode when is_list(Body); is_binary(Body) ->
+	    %% erXos: the head and the body in one send, so the answer costs the
+	    %% connection one write, not two (docs/design-runtime.md, edit 88).
+	    send_body(ModData, StatusCode,
+		      [head(ModData, StatusCode, lists:keydelete(code, 1, Header)), Body]);
 	StatusCode ->
 	    case send_header(ModData, StatusCode, lists:keydelete(code, 1,
 								  Header)) of
@@ -169,12 +177,16 @@ send_response(ModData, Header, Body) ->
 	    end
     end.
 
-send_header(#mod{socket_type  = Type, 
-		 socket       = Sock, 
-		 http_version = Ver, 
-		 connection   = Conn,
-		 config_db    = ConfigDb} = _ModData, 
+send_header(#mod{socket_type = Type, socket = Sock} = ModData,
 	    StatusCode, KeyValueTupleHeaders) ->
+    httpd_socket:deliver(Type, Sock, head(ModData, StatusCode, KeyValueTupleHeaders)).
+
+%% erXos: an answer's head, its status line, headers and the blank line that ends
+%% it, which send_header/3 sends alone and send_response/3 with its body (edit 88).
+head(#mod{http_version = Ver,
+	  connection   = Conn,
+	  config_db    = ConfigDb},
+     StatusCode, KeyValueTupleHeaders) ->
     Headers = create_header(ConfigDb, 
 			    lists:map(fun transform/1, KeyValueTupleHeaders)),
     NewVer = case {Ver, StatusCode} of
@@ -195,8 +207,7 @@ send_header(#mod{socket_type  = Type,
     StatusLine = [NewVer, " ", io_lib:write(NewStatusCode), " ",
 		  httpd_util:reason_phrase(NewStatusCode), ?CRLF],
     ConnectionHeader = get_connection(Conn, NewVer),
-    Head = [StatusLine, Headers, ConnectionHeader , ?CRLF],
-    httpd_socket:deliver(Type, Sock, Head).
+    [StatusLine, Headers, ConnectionHeader , ?CRLF].
 
 map_status_code("HTTP/1.0", Code) 
   when ((Code div 100) =:= 2) andalso (Code > 204) ->
