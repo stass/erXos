@@ -387,15 +387,16 @@ state_checks(Request, Opened, Medium, Options, Number, Mask, Fail) ->
     ok.
 
 %% The trees the crash rule allows a state of Request's cut whose mount
-%% reports Version: D's for the version before the request, else the next
-%% base's, which is the request's states of progress. A version below the
+%% reports Version: for the version before the request D's, or the record
+%% an fsync under way makes over them once its commit block lands, else the
+%% next base's, which is the request's states of progress. A version below the
 %% phase's opening one loses a commit, and one past the next checkpoint's
 %% or the request's last commit is no checkpoint the request made.
 trees(#{model := Model, op := Op, before := Before, 'after' := After}, Opened, Version, Fail) ->
     Version >= Opened andalso Version =< min(Opened + 1, After)
         orelse Fail({version, Version, {opened, Opened}, {committed, After}}),
     case Version =:= Before of
-        true -> erx_f2fs_model:acceptable(Model, durable);
+        true -> erx_f2fs_model:acceptable(Model, durable) ++ erx_f2fs_model:acceptable(Model, {record, Op});
         false when Op =:= none -> erx_f2fs_model:acceptable(Model, {next, none});
         false -> erx_f2fs_model:acceptable(Model, {next, Op})
     end.

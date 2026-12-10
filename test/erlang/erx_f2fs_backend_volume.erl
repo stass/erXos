@@ -16,7 +16,8 @@ so no clause can leave one behind, only a workload's open handles hold its
 files, and an unlinked file none holds is freed. sync is an fsync of
 the root, remount an unmount and a fresh mount of what the device holds.
 The committed version is the checkpoint version a mount of the device's
-medium reads, and the durable listing a read-only volume's of it.
+medium reads, and the durable listing a read-only volume's of it, or
+{unmountable, Why} when that volume refuses the medium.
 journal/1 answers the medium the backend started on and every write and
 flush its devices served since, across remounts, for the power-cut
 harness (erx_f2fs_harness).
@@ -60,12 +61,16 @@ current(#{volume := Volume}) -> listing(Volume).
 
 durable(#{device := Device}) ->
     {Medium, _Journal} = gen_server:call(Device, journal),
-    {Volume, Reader} = erx_f2fs_volume_tests:start_on(Medium, read_only),
-    Listing = listing(Volume),
-    erx_f2fs_volume_tests:stop(Volume),
-    unlink(Reader),
-    exit(Reader, kill),
-    Listing.
+    case erx_f2fs_volume_tests:start_on(Medium, read_only, #{}) of
+        {ok, Volume, Reader} ->
+            Listing = listing(Volume),
+            erx_f2fs_volume_tests:stop(Volume),
+            unlink(Reader),
+            exit(Reader, kill),
+            Listing;
+        {error, Why} ->
+            {unmountable, Why}
+    end.
 
 stop(#{volume := Volume, device := Device}) ->
     erx_f2fs_volume_tests:stop(Volume),

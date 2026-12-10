@@ -47,11 +47,11 @@ class ErxF2fsHarnessTest < Minitest::Test
     Edit.new(anchor: "    case written(Writes, kinds(Core, data), State) of\n        {ok, State1} -> {Reply, State1\#{core := Core}};",
              replacement: "    put(seeded_held, case get(seeded_held) of undefined -> Writes; H -> H ++ Writes end),\n" \
                           "    case {ok, State} of\n        {ok, State1} -> {Reply, State1\#{core := Core}};"),
-    Edit.new(anchor: "                             end, {ok, State}, Plan) of",
-             replacement: "                             end, {ok, State}, case erase(seeded_held) of\n" \
-                          "                                 undefined -> Plan;\n" \
-                          "                                 Held -> lists:droplast(Plan) ++ [Held ++ lists:last(Plan)]\n" \
-                          "                             end) of")
+    Edit.new(anchor: "                     end, {ok, State}, Plan) of",
+             replacement: "                     end, {ok, State}, case erase(seeded_held) of\n" \
+                          "                         undefined -> Plan;\n" \
+                          "                         Held -> lists:droplast(Plan) ++ [Held ++ lists:last(Plan)]\n" \
+                          "                     end) of")
   ].freeze
   SEEDS = [
     Seed.new(fault: 'an address installed before its write is answered',

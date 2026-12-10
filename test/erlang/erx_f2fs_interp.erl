@@ -25,9 +25,11 @@ its seed, geometry, profile and backend, and the SHA-256 of the image the
 backend started on. check/1 replays the trace on the model: every reply
 must be one the model answers, every current listing the model's tree T,
 and every durable listing one of its durable trees D. A version that moves
-on a request the model does not commit at is a checkpoint the backend
-took of its own, during or at the end of that request, so D becomes the
-request's states of progress (erx_f2fs_model:committed/2). The first
+on a request is a checkpoint: the one a sync, a remount or an fsync no
+record serves takes, or one the backend took of its own during or at the
+end of the request, so D becomes the request's states of progress
+(erx_f2fs_model:committed/2) before the request is stepped. A version that
+stays where it was keeps D, or the record an fsync makes over it. The first
 disagreement is the run's failure, with the trace's index of the event.
 """.
 
@@ -68,9 +70,10 @@ of the image it starts on.
 -doc """
 The listing of what the backend's medium holds durably, or none for a
 backend that reads its medium only through its mount (a mounted
-directory), whose trace then holds no durable listing.
+directory), whose trace then holds no durable listing; {unmountable, Why}
+when the medium does not mount, which fails the run at that request.
 """.
--callback durable(State :: term()) -> erx_f2fs_listing:listing() | none.
+-callback durable(State :: term()) -> erx_f2fs_listing:listing() | {unmountable, term()} | none.
 -callback stop(State :: term()) -> ok.
 
 %%% Running
@@ -173,25 +176,26 @@ judged(#{index := Index, op := Op} = Event, {Model, Version}, View) ->
 
 -doc """
 The model after Event, from the model and the committed version before
-it: Op stepped, its reply one the model answers, and a version that moved
-where the model did not commit taken as a checkpoint of the backend's own
-during Op or at its end. A reply the model does not answer throws
-{failed, Failure}.
+it: Op stepped, its reply one the model answers, on the model with a
+checkpoint during Op or at its end when the version moved, which is the
+request's own or one of the backend's. A reply the model does not answer
+throws {failed, Failure}.
 """.
 -spec advance(event(), {erx_f2fs_model:model(), non_neg_integer()}) ->
           {erx_f2fs_model:model(), non_neg_integer()}.
 advance(#{index := Index, op := Op, reply := Reply, committed := Committed}, {Model, Version}) ->
     {Model1, Replies} = erx_f2fs_model:step(Op, Model),
     lists:member(Reply, Replies) orelse throw({failed, {Index, Op, {reply, Reply, model, Replies}}}),
-    Model2 = case Committed =/= Version andalso
-                 erx_f2fs_model:durable(Model1) =:= erx_f2fs_model:durable(Model) of
+    Model2 = case Committed =/= Version of
                  true -> element(1, erx_f2fs_model:step(Op, erx_f2fs_model:committed(Model, Op)));
                  false -> Model1
              end,
     {Model2, Committed}.
 
 %% Listing is one of Trees', or the run fails with its difference from the
-%% first of them.
+%% first of them, or with the reason a medium that held none did not mount.
+listed(Index, Op, Which, _Trees, {unmountable, _} = Unmountable, _View) ->
+    throw({failed, {Index, Op, {Which, Unmountable}}});
 listed(Index, Op, Which, [First | _] = Trees, Listing, View) ->
     Diffs = [erx_f2fs_listing:diff(View(erx_f2fs_model:listing(T)), View(Listing)) || T <- Trees],
     case lists:member([], Diffs) of

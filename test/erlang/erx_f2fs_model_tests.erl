@@ -119,7 +119,8 @@ durable_trees_change_only_at_a_commit_test() ->
     ?assertEqual([Empty], erx_f2fs_model:acceptable(M, durable)),
     ?assertEqual([erx_f2fs_model:tree(M)], erx_f2fs_model:acceptable(M, {next, none})),
     Fsynced = run([{{fsync, h}, [ok]}], M),
-    ?assertEqual([erx_f2fs_model:tree(M)], erx_f2fs_model:acceptable(Fsynced, durable)),
+    ?assertEqual([erx_f2fs_model:listing(erx_f2fs_model:tree(M))],
+                 [erx_f2fs_model:listing(T) || T <- erx_f2fs_model:acceptable(Fsynced, durable)]),
     %% A remount closes every handle and commits.
     Remounted = run([{{mkdir, [<<"d">>], 8#755}, [ok]}, {remount, [ok]}, {{read, h, 0, 1}, [{error, ebadf}]}],
                     Fsynced),
@@ -131,6 +132,43 @@ durable_trees_change_only_at_a_commit_test() ->
     ?assertEqual([[[], [<<"f">>]], [[], [<<"g">>]]], lists:sort([paths(T) || T <- erx_f2fs_model:durable(During)])),
     ?assertEqual([erx_f2fs_model:tree(M)],
                  erx_f2fs_model:acceptable(M, {next, {rename, [<<"nope">>], [<<"g">>]}})).
+
+%% An fsync a record can express makes durable the file's bytes, mode and
+%% name over D and nothing else; one it cannot, of a file renamed since D or
+%% of two links, of a file new in a directory new since D or under a name D
+%% gives another file, or of a directory, takes a checkpoint, D becoming T.
+an_fsync_records_only_its_file_where_a_record_can_express_it_test() ->
+    Listed = fun(Model) -> [erx_f2fs_model:listing(T) || T <- erx_f2fs_model:acceptable(Model, durable)] end,
+    M = run([{{create, h, [<<"f">>], 8#644}, [ok]}, {{write, h, 0, <<"x">>}, [{ok, 1}]},
+             {{mkdir, [<<"d">>], 8#755}, [ok]}, {{create, g, [<<"g">>], 8#644}, [ok]}]),
+    Recorded = run([{{fsync, h}, [ok]}], M),
+    ?assertEqual([[[], [<<"f">>]]], [paths(T) || T <- erx_f2fs_model:acceptable(Recorded, durable)]),
+    ?assertEqual(erx_f2fs_model:acceptable(Recorded, durable), erx_f2fs_model:acceptable(M, {record, {fsync, h}})),
+    ?assertEqual([], erx_f2fs_model:acceptable(M, {record, {write, h, 0, <<"y">>}})),
+    %% A second record of the same file replaces its first; one of another
+    %% file adds to it.
+    Again = run([{{write, h, 1, <<"y">>}, [{ok, 1}]}, {{chmod, [<<"f">>], 8#600}, [ok]}, {{fsync, h}, [ok]},
+                 {{fsync, g}, [ok]}], Recorded),
+    ?assertMatch([[{[], _}, {[<<"f">>], #{size := 2, mode := 8#600}}, {[<<"g">>], #{size := 0}}]], Listed(Again)),
+    %% A name only an earlier record made durable, which the checkpoint
+    %% lacks, is free for a record of another file, which takes it over.
+    Taken = run([{{close, g}, [ok]}, {{unlink, [<<"g">>]}, [ok]}, {{create, n, [<<"g">>], 8#600}, [ok]},
+                 {{write, n, 0, <<"new">>}, [{ok, 3}]}, {{fsync, n}, [ok]}], Again),
+    ?assertMatch([[{[], _}, {[<<"f">>], #{size := 2}}, {[<<"g">>], #{size := 3, mode := 8#600}}]], Listed(Taken)),
+    Synced = run([{sync, [ok]}], Again),
+    Checkpointed = fun(Ops) ->
+                           Model = run(Ops, Synced),
+                           {Last, _} = lists:last(Ops),
+                           ?assertEqual({Last, [erx_f2fs_model:listing(erx_f2fs_model:tree(Model))]}, {Last, Listed(Model)}),
+                           ?assertEqual([], erx_f2fs_model:acceptable(run(lists:droplast(Ops), Synced), {record, Last}))
+                   end,
+    Checkpointed([{{rename, [<<"f">>], [<<"e">>]}, [ok]}, {{mkdir, [<<"k">>], 8#755}, [ok]}, {{fsync, h}, [ok]}]),
+    Checkpointed([{{link, [<<"f">>], [<<"e">>]}, [ok]}, {{mkdir, [<<"k">>], 8#755}, [ok]}, {{fsync, h}, [ok]}]),
+    Checkpointed([{{link, [<<"f">>], [<<"e">>]}, [ok]}, {sync, [ok]}, {{unlink, [<<"e">>]}, [ok]},
+                  {{mkdir, [<<"k">>], 8#755}, [ok]}, {{fsync, h}, [ok]}]),
+    Checkpointed([{{mkdir, [<<"n">>], 8#755}, [ok]}, {{create, n, [<<"n">>, <<"f">>], 8#644}, [ok]}, {{fsync, n}, [ok]}]),
+    Checkpointed([{{unlink, [<<"g">>]}, [ok]}, {{create, n, [<<"g">>], 8#644}, [ok]}, {{fsync, n}, [ok]}]),
+    Checkpointed([{{open, r, [<<"d">>], read}, [ok]}, {{mkdir, [<<"d">>, <<"e">>], 8#755}, [ok]}, {{fsync, r}, [ok]}]).
 
 a_commit_during_a_long_write_holds_each_block_prefix_test() ->
     M = run([{{create, h, [<<"f">>], 8#644}, [ok]}, {{write, h, 0, <<"old">>}, [{ok, 3}]}]),

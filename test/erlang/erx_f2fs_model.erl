@@ -29,14 +29,25 @@ symlink's target by the target's own path. A size set on a symlink, which
 POSIX makes only through the link, answers any of the errors a server that
 never follows one may give: einval, eloop or enotsup.
 
-Durability follows the design while every fsync takes a checkpoint and the
-volume keeps no fsync records: every fsync and sync is a checkpoint, as is a remount's unmount, so an answered one makes the durable
-trees D the current tree T, and no fsync states are kept. The volume also
-commits checkpoints of its own, which the caller notes with committed/1
-between requests and committed/2 during one, given the model as it stood
-before the request, as acceptable/2 is for a cut during one. A cut leaves D's trees, when
-the mount reports D's version, or the next base's: T, or the trees of the
-request under way.
+Durability follows the design's "fsync" and "What is durable when": a sync
+is a checkpoint, as is a remount's unmount, so an answered one makes the
+durable trees D the current tree T. Each tree of D is a checkpoint's tree
+with the records made over it since. An fsync is a record where a record
+can express the file over the checkpoint's tree: a regular file of one name
+in T, whose names in the checkpoint's tree are the same, or which that tree
+lacks while it holds the file's parent and no entry of its name there. The
+record makes durable, over D's tree, the file's bytes and mode and its
+name, taking the name from a file an earlier record gave it, and nothing
+else (recorded/2); D becomes those trees, committed at the next checkpoint
+and, after a cut, by replay at the version D's checkpoint has. An fsync no
+tree of D can record takes a checkpoint. The volume also takes a checkpoint
+where a record could serve, for facts the model does not keep (a freed
+node, the room a replay needs), and commits checkpoints of its own: the
+caller notes each with committed/1 between requests and committed/2 during
+one, given the model as it stood before the request, as acceptable/2 is
+for a cut during one. A cut leaves D's trees, or a record of the request
+under way over them, when the mount reports D's version, or the next
+base's: T, or the trees of the request under way.
 
 For space the model keeps a lower bound on the blocks its tree occupies,
 space/1: one for each inode, and one for each block of a regular file's
@@ -67,7 +78,11 @@ compared.
                | #{kind := regular, mode := 0..8#7777, bytes := binary()}
                | #{kind := symlink, mode := 0..8#7777, target := binary()}.
 -opaque tree() :: #{inodes := #{ino() => inode()}, next := ino()}.
--opaque model() :: #{tree := tree(), durable := [tree()],
+-doc """
+The model: the current tree T, the durable trees D, each a checkpoint's
+tree and the tree its records since leave, and the open handles.
+""".
+-opaque model() :: #{tree := tree(), durable := [{Checkpoint :: tree(), Recorded :: tree()}],
                      handles := #{handle() => {ino(), access()}}}.
 -doc """
 A workload's operation: the erx_fs requests by path and by handle, and
@@ -102,7 +117,7 @@ the replies an operation may give: one success, or the errors POSIX allows.
 new() ->
     Tree = #{inodes => #{?ROOT => #{kind => directory, mode => 8#755, entries => #{}}},
              next => ?ROOT + 1},
-    #{tree => Tree, durable => [Tree], handles => #{}}.
+    #{tree => Tree, durable => [{Tree, Tree}], handles => #{}}.
 
 -doc """
 Op run on Model: the next model and the replies Op may give. An operation
@@ -119,7 +134,7 @@ step(Op, Model) ->
 -doc "Model after a checkpoint the volume committed between two requests.".
 -spec committed(model()) -> model().
 committed(#{tree := Tree} = Model) ->
-    Model#{durable := [Tree]}.
+    Model#{durable := [{Tree, Tree}]}.
 
 -doc """
 Model after a checkpoint the volume committed while Op was under way: D is
@@ -127,7 +142,7 @@ each state of progress Op may have reached (progress/2).
 """.
 -spec committed(model(), op()) -> model().
 committed(Model, Op) ->
-    Model#{durable := progress(Model, Op)}.
+    Model#{durable := [{T, T} || T <- progress(Model, Op)]}.
 
 -doc "The current tree T.".
 -spec tree(model()) -> tree().
@@ -135,16 +150,20 @@ tree(#{tree := Tree}) -> Tree.
 
 -doc "The durable trees D: what the last committed checkpoint may hold.".
 -spec durable(model()) -> [tree()].
-durable(#{durable := Durable}) -> Durable.
+durable(#{durable := Durable}) -> lists:usort([T || {_, T} <- Durable]).
 
 -doc """
 The trees a cut may leave by the checkpoint the mount reports: durable for
-D's version; {next, none} for the next version caught after its last block
+D's version; {record, Op} for D's version too, when Op is under way and its
+record's commit block may have landed, which is the trees an fsync's record
+makes over D and none for any other operation, or for an fsync no record
+can express; {next, none} for the next version caught after its last block
 between two requests, which is T; {next, Op} for one that started while Op
 was under way, which is each state of progress Op may have reached.
 """.
--spec acceptable(model(), durable | {next, none | op()}) -> [tree()].
-acceptable(#{durable := Durable}, durable) -> Durable;
+-spec acceptable(model(), durable | {record | next, none | op()}) -> [tree()].
+acceptable(Model, durable) -> durable(Model);
+acceptable(Model, {record, Op}) -> lists:usort([T || {_, T} <- records(Model, Op)]);
 acceptable(#{tree := Tree}, {next, none}) -> [Tree];
 acceptable(Model, {next, Op}) -> progress(Model, Op).
 
@@ -163,6 +182,50 @@ progress(#{tree := Tree, handles := Handles}, {write, Handle, Offset, Bytes}) ->
     end;
 progress(#{tree := Tree} = Model, Op) ->
     lists:usort([Tree, tree(element(1, step(Op, Model)))]).
+
+%%% fsync records
+
+%% The durable pairs an fsync record of Op's file leaves, one for each pair
+%% of D whose checkpoint a record can express the file over; none for an
+%% operation other than an fsync, or for an fsync of a handle the model
+%% does not hold.
+records(#{tree := Tree, durable := Durable, handles := Handles}, {fsync, Handle}) ->
+    case maps:find(Handle, Handles) of
+        {ok, {Ino, _Access}} -> lists:usort([R || Pair <- Durable, {ok, R} <- [recorded(Pair, Tree, Ino)]]);
+        error -> []
+    end;
+records(_Model, _Op) ->
+    [].
+
+%% The durable pair {Checkpoint, Recorded} with a record of file Ino as Tree
+%% holds it, or none where a record cannot express the file over Checkpoint
+%% (docs/design-f2fs.md, "fsync"): the file must be regular with one name in
+%% Tree, which Checkpoint holds as its only name, or Checkpoint lacks the file
+%% while holding the name's directory and no entry of the name there. The
+%% record carries the file's bytes and mode and makes its name durable in
+%% Recorded, from whichever file an earlier record gave the name; every other
+%% inode stays as Recorded has it.
+recorded({#{inodes := Committed} = Checkpoint, Recorded}, Tree, Ino) ->
+    case {inode(Tree, Ino), names(Tree, Ino)} of
+        {#{kind := regular} = Inode, [{Parent, Name}] = Names} ->
+            CommittedNames = names(Checkpoint, Ino),
+            case {is_map_key(Ino, Committed), maps:get(Parent, Committed, none)} of
+                {true, _} when CommittedNames =:= Names ->
+                    {ok, {Checkpoint, put(Recorded, Ino, Inode)}};
+                {false, #{kind := directory, entries := Entries}} when not is_map_key(Name, Entries) ->
+                    #{inodes := Inodes} = Recorded,
+                    {ok, {Checkpoint, entered(Recorded#{inodes := Inodes#{Ino => Inode}}, Parent, Name, Ino)}};
+                _ ->
+                    none
+            end;
+        _ ->
+            none
+    end.
+
+%% Every entry naming Ino in Tree, as {Directory, Name}, sorted.
+names(#{inodes := Inodes}, Ino) ->
+    lists:sort([{Dir, Name} || {Dir, #{kind := directory, entries := Entries}} <- maps:to_list(Inodes),
+                               {Name, I} <- maps:to_list(Entries), I =:= Ino]).
 
 %%% Space
 
@@ -302,7 +365,10 @@ run({write, Handle, Offset, Bytes}, #{tree := Tree} = Model) ->
     end;
 run({fsync, Handle}, Model) ->
     _ = handle(Model, Handle),
-    {committed(Model), ok};
+    case records(Model, {fsync, Handle}) of
+        [] -> {committed(Model), ok};
+        Records -> {Model#{durable := Records}, ok}
+    end;
 run({truncate, Path, Size}, #{tree := Tree} = Model) ->
     Ino = resolve(Tree, Path),
     case inode(Tree, Ino) of

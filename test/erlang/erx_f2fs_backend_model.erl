@@ -5,7 +5,10 @@
 -moduledoc """
 The reference model as an erx_f2fs_interp backend: each request answers
 the first reply the model gives, and its committed version counts the
-times the model's durable trees changed. A trace of the model must check
+model's checkpoints: the times its durable trees changed to its tree
+alone. A record whose tree is that tree, every change since D its own,
+counts as one, since a checkpoint would leave the same tree. A
+trace of the model must check
 against the model, which tests the interpreter and the generator apart
 from any file system.
 """.
@@ -18,9 +21,10 @@ start(_Geometry) ->
 
 request(Op, {Model, Version}) ->
     {Model1, [Reply | _]} = erx_f2fs_model:step(Op, Model),
-    case erx_f2fs_model:durable(Model1) =:= erx_f2fs_model:durable(Model) of
-        true -> {Reply, {Model1, Version}};
-        false -> {Reply, {Model1, Version + 1}}
+    Durable = erx_f2fs_model:durable(Model1),
+    case Durable =/= erx_f2fs_model:durable(Model) andalso Durable =:= [erx_f2fs_model:tree(Model1)] of
+        true -> {Reply, {Model1, Version + 1}};
+        false -> {Reply, {Model1, Version}}
     end.
 
 committed({_Model, Version}) -> Version.

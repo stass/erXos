@@ -2750,22 +2750,29 @@ sizes out. For durability it keeps:
   after it. The model computes these from the request alone, never from
   what erXos's mount of an image shows;
 * **the current tree** T, every answered operation applied;
-* **the `fsync` states**: for each `fsync` of a file since D, requested
-  or answered, the file as it was then, its bytes, size, mode and each of
-  its names, and whether it was answered.
+* **the `fsync` records**, folded into D: an answered `fsync` that a
+  record can express over a tree of D ([fsync](#fsync)), its file
+  regular with one name, which the checkpoint under that tree holds as
+  the file's only name or lacks while holding its directory and no entry
+  of that name, makes D the trees with the file as it was then, its
+  bytes, size, mode and name, over each tree that can express it, every
+  other file as D held it but one an earlier record gave that name; an `fsync` no tree of D can express takes a checkpoint, which
+  makes D the tree T. The volume also checkpoints where a record could
+  serve, for facts the model does not keep (a freed node, the room a
+  replay needs), so a checkpoint is accepted wherever a record is.
 
-**The crash rule.** A state after a cut must equal a base, with each
-file that has `fsync` states since D either as the base holds it or as
-one of those states, and with the latest answered one or a later one
-for every file whose `fsync` was answered. The checkpoint erXos's mount
+**The crash rule.** A state after a cut must equal a base, which for an
+`fsync` under way at the cut may also carry that `fsync`'s record, since
+its commit block may have landed. The checkpoint erXos's mount
 reports chooses the base: D's version means one of D's trees; the next
 version, a checkpoint the cut caught after its last block (C5 and C6),
 means the tree when that checkpoint started, which is T, or, when it
 started between two steps of a request, one of that request's trees as
-for D; any other version fails. On the next version's base no `fsync`
-state applies, since an `fsync` that arrives during a checkpoint is
-planned after it. The `fsync` states carry names, so
-`sync; rename(a, b); fsync(b); cut` must leave `b`.
+for D; any other version fails. On the next version's base no record
+applies, since an `fsync` that arrives during a checkpoint is planned
+after it and is then of the tree that checkpoint commits. A record
+carries the file's name, and an `fsync` of a file renamed since D takes
+a checkpoint, so `sync; rename(a, b); fsync(b); cut` must leave `b`.
 
 For space the model keeps a lower bound on the blocks its tree occupies;
 `enospc` passes only within the profile's stated margin of the volume's
@@ -2911,7 +2918,7 @@ chosen on its own, so that every state the model holds can be drawn. Each run re
 enumerated and how many it sampled, and two partly written blocks among
 more than 16 unflushed sectors are covered by sampling alone. Each state is mounted
 read-only and then read-write and checked against the crash rule: the
-tree is a base with `fsync` states, so every block of every file holds
+tree is a base, or the record of an `fsync` under way over it, so every block of every file holds
 bytes some write put there or zeros (F2-R4); the counters equal a
 recount; a second mount after the read-write mount's checkpoint gives
 the same tree; and a cut during that mount checkpoint gives the same

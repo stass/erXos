@@ -2212,6 +2212,7 @@ item(id: :f2fs_model_harness_assume_fsync_checkpoints, title: "F2FS model, cut h
     """).
   see(target: "docs/design-f2fs.md#fsync").
   tag(name: :bug).
+  closed(as: :done, note: "erx_f2fs_model makes an fsync a record over each durable tree that can express the file, its bytes, mode and one name, and a checkpoint otherwise (erx_f2fs_model_tests:an_fsync_records_only_its_file_where_a_record_can_express_it_test); erx_f2fs_interp steps a request after the checkpoint a moved version shows, erx_f2fs_harness accepts the record of an fsync under way at the version before it, and the model backend counts only checkpoints; the seeds of an fsync answered without its checkpoint and without its record, and of an address installed before its write is answered, follow erx_f2fs_volume").
 }
 
 item(id: :f2fs_need_warm_data_log_at_mount, title: "F2FS room rule: need/1 counts the mount checkpoint's dentry blocks in the warm node log", severity: :medium) {

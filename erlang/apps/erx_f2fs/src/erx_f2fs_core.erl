@@ -2751,7 +2751,8 @@ replayed(State0, #{ino := Ino, address := Address, value := {inode, Inode}}, Pla
 replayed(State0, #{ino := Ino, value := {direct, Offset, Addresses}}, Placed, Blocks) ->
     State1 = dirty_inode(State0, Ino, Blocks),
     #{addresses := Held} = regular(inode_of(State1, Ino)),
-    {State2, Owner, 0, _First} = held_slot(State1, Ino, byte_size(Held) div 4 + dnode_block(Offset), Blocks),
+    {State2, Owner, Index, _First} = held_slot(State1, Ino, byte_size(Held) div 4 + dnode_block(Offset), Blocks),
+    require(Index =:= 0, {replay, layout}),
     slots(State2, Owner, Addresses, Placed, Blocks).
 
 %% State with Inode's name, from the chain's block, linked into its parent
