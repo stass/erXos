@@ -49,6 +49,7 @@ module Erx
     def build(entries:, root_path:, build_kind:, platform:, artifacts:,
               manifest_source:, output:, budget: DEFAULT_BUDGET, test_code: false, partition: [])
       require_relative 'manifest'
+      require_relative 'manifest_context'
       require_relative 'root_startup'
       unless budget.is_a?(Integer) && budget.between?(1, 512 * 1024 * 1024)
         raise Error, 'invalid pack host budget'

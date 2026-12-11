@@ -6,6 +6,8 @@ require_relative 'domain_startup'
 require_relative 'manifest_frontend'
 
 module Erx
+  # What the build reads from a manifest source before the check (the releases its rows
+  # name, their argument words) and the words it derives into a domain's arguments.
   module Manifest
     # The artifact names the source's domain rows and session templates give as
     # releases, and the app template's (DomainStartup::APP_TEMPLATE) when the source has

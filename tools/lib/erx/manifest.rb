@@ -2,13 +2,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-require 'digest'
 require_relative 'abi_binary'
 require_relative 'abi_record_layout'
 require_relative 'build_kind'
 require_relative 'device_kinds'
 require_relative 'ram_ranges'
-require_relative 'gatt_decl'
 require_relative 'pin_table'
 require_relative 'generated_abi'
 require_relative 'manifest_frontend'
@@ -16,162 +14,15 @@ require_relative 'package_key'
 require_relative 'domain_startup'
 require_relative 'root_startup'
 require_relative 'manifest_args'
+require_relative 'manifest_context'
+require_relative 'manifest_encoder'
 
 module Erx
   module Manifest
-    # A deep, frozen copy of the build's context, string keys in sorted order, so nothing
-    # the build changes after making the context changes what was checked.
-    module Snapshot
-      module_function
-
-      def copy(value, depth: 0)
-        raise Invalid.new('context nesting exceeds 64', field: 'context.input') if depth > 64
-        case value
-        when Hash
-          unless value.keys.all? { |key| key.is_a?(String) }
-            raise Invalid.new('context keys must be strings', field: 'context.input')
-          end
-          value.sort_by { |key, _item| key.b }.to_h do |key, item|
-            [key.dup.freeze, copy(item, depth: depth + 1)]
-          end.freeze
-        when Array
-          value.map { |item| copy(item, depth: depth + 1) }.freeze
-        when String
-          value.dup.freeze
-        when Integer, TrueClass, FalseClass, NilClass
-          value
-        when GattDecl::Service, GattDecl::Characteristic, GattDecl::Uuid
-          value.class.new(**value.to_h.transform_values { |item| copy(item, depth: depth + 1) })
-        else
-          raise Invalid.new('context contains an unsupported value', field: 'context.input')
-        end
-      end
-    end
-
-    # Context is supplied by the build's checked artifact/platform boundaries,
-    # never read from configuration text. Its catalog includes the reserved
-    # manifest and NOTICES rows before any numeric entry index is assigned. Its
-    # device_kinds are the rows of erx/device_kinds.h's two tables, each a hash of role,
-    # compatible, role_word, peripheral and clocked (DeviceKinds.context_rows). Its
-    # development_key is the public half of the builder's development package key, or
-    # nil: never a manifest row, so no board source can name it, and the check accepts it
-    # only in a development build (docs/design-packaging.md, "The SDK"). Its gatt_services
-    # are the services abi/gatt declares (GattDecl.services), whose names a ble
-    # grant's services are drawn from (check_ble_grants).
-    class Context
-      attr_reader :build_kind, :platform, :catalog, :root_entry, :artifacts,
-                  :provenance, :device_kinds, :gatt_services, :development_key
-
-      def initialize(build_kind:, platform:, catalog:, root_entry:, artifacts:,
-                     provenance:, device_kinds:, gatt_services:, development_key: nil)
-        build_kind = BuildKind.fetch(build_kind)
-        unless platform.is_a?(Hash) && catalog.is_a?(Array) && artifacts.is_a?(Hash) &&
-               provenance.is_a?(Array) && root_entry.is_a?(Integer) && root_entry.between?(0, catalog.size - 1) &&
-               device_kinds.is_a?(Array) && !device_kinds.empty? && device_kinds.all? { |kind| device_kind?(kind) } &&
-               gatt_services.is_a?(Array) && gatt_services.all?(GattDecl::Service) &&
-               artifacts.values.all? { |artifact| started_recorded?(artifact) }
-          raise Invalid.new('incomplete checked context', field: 'context.input')
-        end
-        unless development_key.nil? || (development_key.is_a?(String) && BuildKind.development?(build_kind))
-          raise Invalid.new('only a development build trusts a development package key', field: 'context.development_key')
-        end
-        notices = provenance.map do |record|
-          unless record.is_a?(Hash)
-            raise Invalid.new('invalid provenance record', field: 'context.provenance')
-          end
-          normalized = record.reject { |key, _value| key == 'notice' }
-          if record.key?('notice')
-            notice = record.fetch('notice')
-            unless notice.is_a?(String)
-              raise Invalid.new('notice must be bytes', field: 'context.provenance')
-            end
-            normalized = normalized.merge('notice_sha256' => Digest::SHA256.hexdigest(notice))
-          end
-          normalized
-        end
-        @build_kind = build_kind
-        @platform = Snapshot.copy(platform)
-        @catalog = Snapshot.copy(catalog)
-        @root_entry = root_entry
-        @artifacts = Snapshot.copy(artifacts)
-        @provenance = Snapshot.copy(notices)
-        @device_kinds = Snapshot.copy(device_kinds)
-        @gatt_services = Snapshot.copy(gatt_services)
-        @development_key = development_key&.b&.freeze
-        validate_catalog_shape
-        freeze
-      end
-
-      private
-
-      # A kind row's fields, DeviceKinds::Kind's members by name (DeviceKinds.context_rows).
-      DEVICE_KIND_FIELDS = DeviceKinds::Kind.members.map(&:to_s).sort.freeze
-
-      def device_kind?(kind)
-        kind.is_a?(Hash) && kind.keys.sort == DEVICE_KIND_FIELDS && [true, false].include?(kind['clocked']) &&
-          kind.values_at('compatible', 'peripheral', 'role', 'role_word').all?(String)
-      end
-
-      # Whether an artifact that is a domain release's boot script records the
-      # applications the script starts (ReleaseFiles.domain_artifacts), which property 18
-      # reads; an artifact of another kind records none.
-      def started_recorded?(artifact)
-        !(artifact.is_a?(Hash) && artifact['kind'] == 'release') ||
-          (artifact['started'].is_a?(Array) && artifact['started'].all?(String))
-      end
-
-      def validate_catalog_shape
-        previous = nil
-        @catalog.each do |row|
-          unless row.is_a?(Hash) && (row.keys - %w[path kind flags source image]).empty? &&
-                 row['path'].is_a?(String) && row['kind'].is_a?(Integer) &&
-                 row['flags'].is_a?(Integer) && row['source'].is_a?(Hash)
-            raise Invalid.new('invalid catalog row', field: 'context.catalog')
-          end
-          path = row.fetch('path').b
-          if previous && previous >= path
-            raise Invalid.new('catalog paths must ascend strictly', field: 'context.catalog')
-          end
-          previous = path
-          source = row.fetch('source')
-          case source['kind']
-          when 'artifact'
-            unless source.keys.sort == %w[id kind sha256] && source['id'].is_a?(String) &&
-                   source['sha256'].is_a?(String) && source['sha256'].match?(/\A[0-9a-f]{64}\z/)
-              raise Invalid.new('invalid artifact identity', field: 'context.catalog.source')
-            end
-          when 'generated'
-            unless source.keys.sort == %w[kind producer] && %w[manifest notices].include?(source['producer'])
-              raise Invalid.new('unknown generated artifact', field: 'context.catalog.source')
-            end
-          when 'directory'
-            unless source.keys == %w[kind]
-              raise Invalid.new('invalid empty directory', field: 'context.catalog.source')
-            end
-          else
-            raise Invalid.new('unknown catalog origin', field: 'context.catalog.source')
-          end
-        end
-      end
-    end
-
-    # Phase 1's manifest check: Check over a manifest with the system domain and
-    # its configured domains, and the declared root startup rule. Its constructor is private,
-    # so only this factory makes one.
+    # A manifest the check admitted: its encoded bytes and the check's report. Its
+    # constructor is private, so only Manifest.admit makes one.
     class Admitted
       attr_reader :bytes, :report
-
-      def self.admit(source:, codec:, context:, planner: nil)
-        raise Invalid.new('checked context required', field: 'context.input') unless context.is_a?(Context)
-        RootStartup.declared(context.platform)
-        parsed = Frontend.parse(source)
-        checker = Check.new(parsed, codec: codec, context: context, planner: planner)
-        normalized, report = checker.check
-        bytes = Encoder.new(codec).encode(normalized)
-        codec.open('manifest', bytes)
-        checker.check_plans(bytes, normalized)
-        new(bytes: bytes, report: report)
-      end
 
       def initialize(bytes:, report:)
         @bytes = bytes.freeze
@@ -181,8 +32,19 @@ module Erx
       private_class_method :new
     end
 
+    # Phase 1's manifest check: Check over a manifest with the system domain and
+    # its configured domains, and the declared root startup rule.
     def self.admit(source:, codec:, context:, planner: nil)
-      Admitted.admit(source: source, codec: codec, context: context, planner: planner)
+      raise Invalid.new('checked context required', field: 'context.input') unless context.is_a?(Context)
+      RootStartup.declared(context.platform)
+      parsed = Frontend.parse(source)
+      checker = Check.new(parsed, codec: codec, context: context, planner: planner)
+      normalized, report = checker.check
+      bytes = Encoder.new(codec).encode(normalized)
+      codec.open('manifest', bytes)
+      checker.check_plans(bytes, normalized)
+      # The one place an Admitted is made: its constructor is private to everyone else.
+      Admitted.send(:new, bytes: bytes, report: report)
     end
 
     # The refusal of a root_memory short of what it holds (Check#apps_remainder), with
@@ -4621,87 +4483,6 @@ module Erx
             invalid('image extents are sorted, disjoint whole sectors inside a slot', field)
           end
           placed << { 'slot_offset' => offset, 'length' => length }
-        end
-      end
-    end
-
-    # Physical positions are derived once from the final table plan. String
-    # references are assigned in field traversal order, with no interning or
-    # data-dependent map ordering. No bytes escape before the reader pass.
-    class Encoder
-      def initialize(codec)
-        @codec = codec
-        @reader = codec.schema.readers.find { |item| item.name == 'manifest' }
-      end
-
-      def encode(configuration)
-        rows = configuration.fetch('tables')
-        cursor = @reader.root.size
-        positions = {}
-        @reader.order.each do |name|
-          next unless @reader.tables.key?(name)
-          table = @reader.tables.fetch(name)
-          count = rows.fetch(name).size
-          raise Invalid.new('table exceeds bound', field: name) if count > table.fetch(:maximum)
-          cursor += (table.fetch(:alignment) - cursor % table.fetch(:alignment)) % table.fetch(:alignment)
-          positions[name] = { 'offset' => cursor, 'count' => count }
-          cursor += count * table.fetch(:type).size
-        end
-        raise Invalid.new('tables exceed manifest byte bound', field: 'length') if cursor > @reader.maximum
-        strings = +''.b
-        string_budget = [@codec.constant('manifest_strings_max'), @reader.maximum - cursor].min
-        header = configuration.fetch('header').merge('length' => 0, 'header_size' => @reader.root.size,
-                                                    'strings' => { 'offset' => cursor, 'count' => 0 }).merge(positions)
-        header = materialize(@reader.root, header, positions, strings, string_budget)
-        encoded = {}
-        @reader.tables.each do |name, table|
-          encoded[name] = rows.fetch(name).map do |row|
-            values = materialize(table.fetch(:type), row, positions, strings, string_budget)
-            @codec.encode_layout(table.fetch(:type).name, values)
-          end
-        end
-        header['strings'] = { 'offset' => cursor, 'count' => strings.bytesize }
-        header['length'] = cursor + strings.bytesize
-        result = "\0".b * cursor
-        result[0, @reader.root.size] = @codec.encode_layout(@reader.root.name, header)
-        encoded.each do |name, records|
-          offset = positions.fetch(name).fetch('offset')
-          records.each do |record|
-            result[offset, record.bytesize] = record
-            offset += record.bytesize
-          end
-        end
-        (result << strings).freeze
-      end
-
-      private
-
-      def materialize(type, values, positions, strings, budget)
-        unless (values.keys - type.fields.map(&:name)).empty?
-          raise Invalid.new('unknown normalized field', field: type.name)
-        end
-        type.fields.each_with_object({}) do |field, result|
-          key = field.name
-          next unless values.key?(key)
-          value = values.fetch(key)
-          if field.type.name == 'erx_mf_str'
-            unless value.is_a?(String) && value.bytesize <= budget - strings.bytesize
-              raise Invalid.new('string table exceeds bound', field: key)
-            end
-            result[key] = { 'offset' => value.empty? ? 0 : strings.bytesize, 'length' => value.bytesize }
-            strings << value.b
-          elsif field.type.name == 'erx_mf_span' && value.key?('table')
-            table = @reader.tables.fetch(value.fetch('table'))
-            extent = positions.fetch(value.fetch('table'))
-            first = value.fetch('first')
-            count = value.fetch('count')
-            unless first.between?(0, extent.fetch('count')) && count.between?(0, extent.fetch('count') - first)
-              raise Invalid.new('normalized slice is outside its table', field: key)
-            end
-            result[key] = { 'offset' => extent.fetch('offset') + first * table.fetch(:type).size, 'count' => count }
-          else
-            result[key] = value
-          end
         end
       end
     end
