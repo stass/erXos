@@ -57,7 +57,7 @@ typedef struct dom {
 	erx_file_lane_client_t	*client;
 	erx_file_lane_server_t	*server;
 	erx_file_record_t	rec[POS], srec[POS];
-	uint8_t			*rcopy, *sbytes, *scopy;
+	uint8_t			*rcopy, *scopy;
 } dom_t;
 
 static erx_file_core_t *core;
@@ -255,9 +255,8 @@ dom_up(dom_t *d, uint64_t domain)
 	d->cslots = aligned_alloc(4096, (size_t)POS * SLOT);
 	d->sslots = aligned_alloc(4096, (size_t)POS * SLOT);
 	d->rcopy = malloc((size_t)POS * ERX_FILE_COPY_MAX);
-	d->sbytes = malloc((size_t)POS * SLOT);
 	d->scopy = malloc((size_t)POS * ERX_FILE_COPY_MAX);
-	CHECK(d->ccells && d->scells && d->cslots && d->sslots && d->rcopy && d->sbytes && d->scopy, "no memory");
+	CHECK(d->ccells && d->scells && d->cslots && d->sslots && d->rcopy && d->scopy, "no memory");
 	memset(d->ccells, 0, POS * sizeof(erx_file_cell_t));
 	memset(d->scells, 0, POS * sizeof(erx_file_cell_t));
 	d->cl = (erx_file_area_t){ .cells = d->ccells, .slots = d->cslots, .nslots = POS };
@@ -316,9 +315,10 @@ send(dom_t *d, const msg_t *m, erx_file_carry_t *carry, uint32_t *entry)
 static int32_t
 client_status(dom_t *d, uint32_t e, erx_file_reply_t *out)
 {
-	static uint8_t bytes[SLOT], copy[ERX_FILE_COPY_MAX];
+	static uint8_t copy[ERX_FILE_COPY_MAX];
+	const void *slot;
 
-	CHECK(erx_file_lane_reply(d->client, e, &d->rec[e], bytes, copy, out) == ERX_FILE_LANE_REPLIED,
+	CHECK(erx_file_lane_reply(d->client, e, &d->rec[e], &slot, copy, out) == ERX_FILE_LANE_REPLIED,
 	    "no reply on entry %u", e);
 	return (out->status);
 }
@@ -1644,7 +1644,7 @@ takes(void)
 	core->open[(uint32_t)open].row.generation--;
 	CHECK(m.extent == 1000 && bytes_are(&m, 0, 1000, 0xab), "the write's bytes not copied");
 	CHECK(answer_status(&m.carry, EIO, &done), "the write's answer was dropped");
-	(void)erx_file_lane_reply(a.client, 0, &a.rec[0], a.sbytes, a.scopy, &(erx_file_reply_t){ 0 });
+	(void)erx_file_lane_reply(a.client, 0, &a.rec[0], &(const void *){ NULL }, a.scopy, &(erx_file_reply_t){ 0 });
 	/* A shorter record into the same message leaves nothing of the longer one. */
 	w = getattr_msg(GRANT(g, "f"));
 	lane_put(&a, &w, 1);
@@ -1652,7 +1652,7 @@ takes(void)
 	    m.carry.op == ERX_FILE_OP_GETATTR, "the getattr not taken");
 	CHECK(m.extent == 3 && bytes_are(&m, 0, sizeof(m.bytes), 0), "a longer message's bytes stayed");
 	CHECK(answer_status(&m.carry, EIO, &done), "the getattr's answer was dropped");
-	(void)erx_file_lane_reply(a.client, 1, &a.rec[1], a.sbytes, a.scopy, &(erx_file_reply_t){ 0 });
+	(void)erx_file_lane_reply(a.client, 1, &a.rec[1], &(const void *){ NULL }, a.scopy, &(erx_file_reply_t){ 0 });
 	/* A record queued before its grant is taken back is taken first, with the grant's word and the open's. */
 	w = write_msg(open, 0x11, 8);
 	lane_put(&a, &w, 2);
