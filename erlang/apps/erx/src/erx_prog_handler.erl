@@ -464,8 +464,8 @@ act({copy_in, Slot, Data, Bytes}, #h{port = Port} = H) ->
 act({clunk, Description, Slot}, H) ->
     ok = erx_file_description:clunk(Description, Slot),
     H;
-%% A path call that lands wholly on the core runs here, since it waits on no server;
-%% any other goes to a path call's process (erx_file_description:core_path_call/3).
+%% A path call that lands wholly on the core runs here, since it waits on no server
+%% (erx_file_description:core_path_call/3); any other goes to a path call's process.
 act({path_call, Slot, Call, Program, Cwd}, H) ->
     Table = walked(Program),
     case erx_file_description:core_path_call(Call, Table, Cwd) of

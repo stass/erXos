@@ -191,7 +191,8 @@ Runs `Call` in the calling process over `Table` from `Cwd` if it lands wholly
 on the core, or answers `elsewhere`, having changed nothing
 (prim_file:erx_core_call_at/3).
 """.
--spec core_path_call(path_call(), erx_path:table(), erx_path:place()) -> term() | elsewhere.
+-spec core_path_call(path_call(), erx_path:table(), erx_path:place()) ->
+          ok | {ok, term()} | {cwd, binary()} | {error, atom()} | elsewhere.
 core_path_call(Call, Table, Cwd) ->
     prim_file:erx_core_call_at(Call, Table, Cwd).
 

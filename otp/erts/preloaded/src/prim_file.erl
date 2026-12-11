@@ -833,7 +833,10 @@ erx_release_dirent(Names, Name) ->
 %% entry answers `elsewhere` before that entry's provider is asked anything, and it has
 %% then changed nothing, since an operation runs only once each of its paths has reached
 %% its place. The table's root and its empty root have no provider and answer as
-%% erx_call_at/3 answers them.
+%% erx_call_at/3 answers them. Two rules keep it so: each dispatch on an entry's provider
+%% (erx_on/2, erx_walk/2, and erx_link_text/2, whose clause is a guard, since a walk there
+%% throws first) throws on `elsewhere`, and each operation of erx_call_at/3 places every
+%% path it names (erx_where/1) before it runs anything.
 erx_core_call_at(Call, Table, Cwd) ->
     try erx_call_at(Call, [erx_core_only(Entry) || Entry <- Table], Cwd)
     catch throw:erx_elsewhere -> elsewhere

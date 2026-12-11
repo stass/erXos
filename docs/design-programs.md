@@ -4357,10 +4357,13 @@ servers"), which experiment E-P2 below weighs for file-heavy programs.
 The same read costs an Erlang process of the session one round trip, 3
 to 10 us, and three copies.
 
-A path call on `/tmp` costs the handler no message and no process: it
-runs in the handler (`a_path_call_on_the_core_runs_in_the_handler`).
-Any other path call, a `stat` of a path among them, costs the handler two
-messages to and from its kept path call's process and no process start
+A path call that lands wholly on `/tmp` costs the handler no message
+and no process: it runs in the handler, one resolution over the
+program's table with the core's steps
+(`a_path_call_on_the_core_runs_in_the_handler`). Any other path call, a
+`stat` of a path among them, costs the handler that resolution up to
+its first entry off the core, then two messages to and from its kept
+path call's process and no process start
 ([The handler](#the-handler)): a handler starts one such process for the
 path calls its program makes one at a time, counted by
 `erx_prog_handler_tests`' `one_process_takes_a_programs_path_calls_in_turn`.
