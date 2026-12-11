@@ -133,11 +133,10 @@ module Erx
     TIME_LINE = "cat /proc/time/status\r".freeze
     # ntpd's session (docs/design-time.md, "The client"), with the harness as its one
     # server, as raspi4b-development.txt declares it with pool.ntp.org: its principal,
-    # holding one session of the common part's session limits, its memory and its outer
-    # budget, on the users share; its template, whose environment names the server; its
+    # holding one session of the common part's session limits, on the users share; its
+    # template, whose environment names the server; its
     # grants of the network stack and of the clock's sample operation; and its start row.
-    NTPD_MEMORY = (36 << 20) + MediumBoot::DOMAIN_OUTER
-    NTPD = "principal ntpd\n  memory #{NTPD_MEMORY}\n  grant @share.users\n  domains 1\n  names 1\n" \
+    NTPD = "principal ntpd\n  grant @share.users\n  domains 1\n  names 1\n" \
            "  default_limits @limits.native\n  ceiling_limits @limits.native\n" \
            "session ntpd\n  limits @limits.session\n  runtime @artifact.emu\n  release @artifact.ntpd\n" \
            "  args \"-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx " \
@@ -275,13 +274,8 @@ module Erx
       { name: 'nic-device-tree', pattern: /\A#{Regexp.escape(line)}\r*\n\z/n, seconds: SHELL_SECONDS }.freeze
     end
 
-    # The machine the suite boots: the medium boot's (MediumBoot.machine), whose RAM holds
-    # root_memory grown by ntpd's principal (manifest) beside the image's archive, which
-    # the development machine's does not.
-    def machine(platform) = MediumBoot.machine(platform)
-
     # The development manifest source with ntpd's session (NTPD), for which root_memory
-    # grows by its principal's memory and max_domains by its session, the storage and
+    # grows by its principal's memory (Manifest::Edit.rooted) and max_domains by its session, the storage and
     # network domains' connections quotas each by ntpd's session's home and net
     # connections (property 20 of docs/design-system.md), and with one edit: the network
     # row runs BeamAsm, as
@@ -290,8 +284,9 @@ module Erx
     # manifest runs it on the interpreter for a faster boot.
     def manifest(source)
       jit = Manifest::Edit.repoint(source, record: 'domain network', field: 'runtime', from: '@artifact.emu', to: '@artifact.jit')
-      Manifest::Edit.grow(jit, { %w[machine root_memory] => NTPD_MEMORY, %w[machine max_domains] => 1,
-                                 ['limits storage', 'connections'] => 1, ['limits network', 'connections'] => 1 }) + NTPD
+      grown = Manifest::Edit.grow(jit, { %w[machine max_domains] => 1, ['limits storage', 'connections'] => 1,
+                                         ['limits network', 'connections'] => 1 })
+      Manifest::Edit.rooted(jit, grown, rows: NTPD)
     end
 
     # What the shell shows after the exchange, whose result mac reads the guest's
@@ -617,6 +612,8 @@ module Erx
         @linker = linker
         @notes = []
         @measurements = []
+        @manifest = NetDevice.manifest(platform.manifest_source(@root))
+        @machine = MediumBoot.machine(platform, manifests: [@manifest])
       end
 
       # Boots the development image, its network row on BeamAsm (manifest), with a network
@@ -630,10 +627,9 @@ module Erx
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
         directory = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/net-device/image'))
-        manifest = NetDevice.manifest(@platform.manifest_source(@root))
         image = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker,
-                                    machine: NetDevice.machine(@platform), fiasco: fiasco)
-                               .build(directory: directory, manifest_source: manifest).single
+                                    machine: @machine, fiasco: fiasco)
+                               .build(directory: directory, manifest_source: @manifest).single
         accels.product(trees).to_h { |accel, tree| [NetDevice.cell(accel, tree), boot(accel, image, TREES.fetch(tree))] }
       end
 
@@ -666,13 +662,13 @@ module Erx
           server.start
         end
         session = ProductionImage::Run::RELEASE_SHELL.merge(type: IFCONFIG_LINE, verify: exchange).freeze
-        checkpoints = [*Qemu.boot_transcript(memory_mib: NetDevice.machine(@platform).memory_mib), NetDevice.tree_checkpoint(node, coherent: tree.coherent),
+        checkpoints = [*Qemu.boot_transcript(memory_mib: @machine.memory_mib), NetDevice.tree_checkpoint(node, coherent: tree.coherent),
                        ProductionImage::Run::SLOGAN,
                        session,
                        *NetDevice.shell_checkpoints(-> { answered.fetch(:mac) }, fix_ntp_time: -> { server.fix_ntp_time }),
                        *NetDevice.tcp_checkpoints(refused_port: echo.port, verify_digest: verify_digest, forward_port: forward_port),
                        *NetDevice.system_checkpoints(coherent: tree.coherent)]
-        Qemu.new(root: @root, runner: @runner).run(platform: @platform, accel: accel, image: image, memory_mib: NetDevice.machine(@platform).memory_mib,
+        Qemu.new(root: @root, runner: @runner).run(platform: @platform, accel: accel, image: image, memory_mib: @machine.memory_mib,
                                                    directory: directory, checkpoints: checkpoints, nic: nic, dtb: dtb,
                                                    command_line: command_line)
         failed = server.stop || echo.stop
@@ -703,7 +699,7 @@ module Erx
       # since QEMU's tree lists every virtio-mmio transport whether a device sits on it or not.
       def noncoherent_tree(accel:, image:, node:, command_line:, directory:)
         argv = QemuPlan.argv(platform: @platform, accel: accel, image: File.expand_path(image), serial: '/dev/null',
-                             memory_mib: NetDevice.machine(@platform).memory_mib, command_line: command_line)
+                             memory_mib: @machine.memory_mib, command_line: command_line)
         ProductionImage.seeded_tree(runner: @runner, argv: argv, path: File.join(directory, 'noncoherent.dtb')) do |listing|
           ProductionImage.seed_noncoherent(listing, node: node)
         end

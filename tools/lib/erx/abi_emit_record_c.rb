@@ -23,20 +23,20 @@ module Erx
       MEASURES = %w[value bytes length packed].freeze
       MARKS = { nil => 'ERX_FILE_BOTH', 'caller' => 'ERX_FILE_CALLER', 'owner' => 'ERX_FILE_OWNER' }.freeze
       TYPES = { 1 => 'uint8_t', 2 => 'uint16_t', 4 => 'uint32_t', 8 => 'uint64_t' }.freeze
-      # The cell a program's reply lands in: 16 to a page, the sequence word in its last 8 bytes.
-      CELL = 256
 
       def self.outputs(schema)
         schema.protocols.select { |protocol| protocol.key?(:records) }.each_with_object({}) do |protocol, files|
-          emitter = new(protocol, msg_words: schema.constants.fetch('msg_words').value,
-                                  slot_bytes: schema.constants.fetch('prog_data_slot_bytes').value)
+          slot_bytes = schema.constants.fetch('prog_data_slot_bytes').value
+          emitter = new(protocol, msg_words: schema.constants.fetch('msg_words').value, slot_bytes: slot_bytes,
+                                  lane: L.lane(schema, protocol.fetch(:name).delete_prefix('erx_')))
           files["include/erx/#{emitter.short}_record.h"] = emitter.header
           files["liberx/generated/#{emitter.short}_record.c"] = emitter.source
         end.freeze
       end
 
-      def initialize(protocol, msg_words:, slot_bytes:)
+      def initialize(protocol, msg_words:, slot_bytes:, lane:)
         @msg_words = msg_words
+        @lane = lane
         @slot_bytes = slot_bytes
         @protocol = protocol
         @layout = L.of(protocol)
@@ -248,9 +248,9 @@ module Erx
         words = @msg_words
         operations.each do |op|
           raise ArgumentError, "#{op.name}: head of #{op.size} bytes passes #{words - 1} words" if op.size / 8 + 1 > words
-          raise ArgumentError, "#{op.name}: reply head of #{op.reply_size} bytes passes #{CELL - 8}" if op.reply_size > CELL - 8
+          raise ArgumentError, "#{op.name}: reply head of #{op.reply_size} bytes passes #{L::CELL - 8}" if op.reply_size > L::CELL - 8
           # A record lane's position is a reply cell, so an owner's-form record head fits one too.
-          raise ArgumentError, "#{op.name}: record head of #{op.size} bytes passes a position's #{CELL - 8}" if op.mark != 'caller' && op.size > CELL - 8
+          raise ArgumentError, "#{op.name}: record head of #{op.size} bytes passes a position's #{L::CELL - 8}" if op.mark != 'caller' && op.size > L::CELL - 8
         end
       end
 
@@ -283,7 +283,11 @@ module Erx
          "#define\t#{upper}_REPLY_HEAD_MAX\t#{[operations.map(&:reply_size).max, @layout.fetch(:walked_size)].max}",
          "#define\t#{upper}_SPANS_MAX\t#{spans_max}",
          "#define\t#{upper}_COPY_MAX\t#{copy_max}",
-         "#define\t#{upper}_CELL_BYTES\t#{CELL}",
+         "#define\t#{upper}_CELL_BYTES\t#{L::CELL}",
+         "/* A record lane's memory object: its positions' cells, then a slot for each at the next page (RecordLayout.lane). */",
+         "#define\t#{upper}_LANE_POSITIONS\t#{@lane.positions}u",
+         "#define\t#{upper}_LANE_CELLS_BYTES\t#{@lane.cells_bytes}u",
+         "#define\t#{upper}_LANE_BYTES\tUINT64_C(#{@lane.bytes})",
          "/* A reply head's status word: an i32 and four zero bytes. */",
          "#define\t#{upper}_STATUS_BYTES\t#{L::REPLY_FIELDS}",
          "/* A stopped walk's body: its offsets, its size and the node of its qids. */",
@@ -403,11 +407,11 @@ module Erx
                  "typedef struct #{prefix}_call_word {", "\tuint32_t\tsequence;", "\tuint8_t\t\tslot;", "\tuint8_t\t\tzero[3];",
                  "} #{prefix}_call_word_t;", '',
                  '/* A reply cell: the reply head, then the sequence word in its last 8 bytes, published by a release store. */',
-                 "typedef struct #{prefix}_cell {", "\tuint8_t\t\thead[#{CELL - 8}];", "\t_Atomic uint64_t\tsequence;",
+                 "typedef struct #{prefix}_cell {", "\tuint8_t\t\thead[#{L::CELL - 8}];", "\t_Atomic uint64_t\tsequence;",
 "} #{prefix}_cell_t;", '',
 '/* A program reads its cells: their size, the sequence word last and lock-free are their ABI. */',
-"_Static_assert(sizeof(#{prefix}_cell_t) == #{CELL}, \"a cell's bytes\");",
-"_Static_assert(offsetof(#{prefix}_cell_t, sequence) == #{CELL - 8}, \"the sequence word is last\");",
+"_Static_assert(sizeof(#{prefix}_cell_t) == #{L::CELL}, \"a cell's bytes\");",
+"_Static_assert(offsetof(#{prefix}_cell_t, sequence) == #{L::CELL - 8}, \"the sequence word is last\");",
 '_Static_assert(ATOMIC_LLONG_LOCK_FREE == 2, "the sequence word is lock-free");', '']
         operations.each do |op|
           lines << "typedef struct #{prefix}_#{op.name}_head {"

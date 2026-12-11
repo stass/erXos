@@ -85,10 +85,11 @@ module Erx
     module_function
 
     # The manifest: MediumBoot's, with DOMAIN_ROW for its row and the display unit placed on
-    # it with the root_memory it costs (Manifest::Edit.with_unit). units is the platform
-    # record's.
+    # it (Manifest::Edit.with_unit), its root_memory reckoned from source, since the unit
+    # names a domain only the row defines. units is the platform record's.
     def manifest(source, units:)
-      MediumBoot.manifest(Manifest::Edit.with_unit(source, UNIT_KEY, holder: HOLDER, units: units), row: DOMAIN_ROW)
+      MediumBoot.manifest(Manifest::Edit.with_unit(source, UNIT_KEY, holder: HOLDER, units: units), row: DOMAIN_ROW,
+                                                                                                before: source)
     end
 
     # The production checkpoints on to the system domain's Erlang shell

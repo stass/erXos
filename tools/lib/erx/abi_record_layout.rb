@@ -62,10 +62,27 @@ module Erx
       # A stopped walk's body: the place field, a u8; the count walked, a u8; what
       # it met, an i32; the qids' bytes, a u32 (docs/design-file-requests.md#the-records-binary-form).
       WALKED = [[:field, 1], [:count, 1], [:met, 4], [:qids, 4]].freeze
+      # The cell a program's reply lands in: 16 to a page, the sequence word in its last 8 bytes.
+      CELL = 256
+      # A record lane's memory object (docs/design-domains.md, "Record lanes"): one
+      # position for each work entry and one for each wait entry, records of each, its
+      # positions' cells filling its first pages and its slots, slot_bytes each, following
+      # at the next page boundary. The C header and the manifest's outer budgets
+      # (Manifest#record_lane_shares) both take it from here.
+      Lane = Data.define(:positions, :cells_bytes, :bytes)
 
       module_function
 
       def align(value, alignment) = (value + alignment - 1) / alignment * alignment
+
+      # The lane of the record protocol erx_SHORT, whose pools hold SHORT_records entries each.
+      def lane(schema, short)
+        value = ->(name) { schema.constants.fetch(name).value }
+        positions = 2 * value.call("#{short}_records")
+        cells_bytes = align(positions * CELL, value.call('page_size'))
+        Lane.new(positions: positions, cells_bytes: cells_bytes,
+                 bytes: cells_bytes + positions * value.call('prog_data_slot_bytes'))
+      end
 
       # The layout of one record protocol: { operations:, walked:, version:, by_number: }.
       def of(protocol)

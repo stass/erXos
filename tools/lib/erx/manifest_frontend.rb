@@ -60,7 +60,7 @@ module Erx
       FIELDS = {
         'machine' => %w[flags host console hostlink platform root_memory system_baseline system_share users_share system_principal max_domains system_lane system_queue peer_held system_reserve sealing system_runtime_limits native_limits system_args boot_timeout_s],
         'share' => %w[quota_ns period_ns cpuset capacity_mcpu capacity_first slice_us grace_us base ceiling flags],
-        'principal' => %w[memory grant domains names default_limits ceiling_limits],
+        'principal' => %w[grant domains names default_limits ceiling_limits],
         'runtime_limits' => %w[max_frame max_message_heap funnel_depth exports tmp overlay atoms foreign_atoms processes],
         'limits' => %w[memory outer grant spaces lane connections crash flags runtime_limits band peer_held peer_held_total],
         'lane_class' => %w[lane],
@@ -74,7 +74,7 @@ module Erx
         'partial_boot' => %w[image],
         'start' => %w[enable published_enable display restarts restart_period_s],
         'display' => %w[policy idle_dim_s idle_off_s palette],
-        'apps' => %w[memory services max gatt],
+        'apps' => %w[services max gatt],
         'package' => %w[input enable],
         'signer' => %w[key],
         'system_image' => %w[input]

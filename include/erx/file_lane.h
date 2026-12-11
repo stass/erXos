@@ -46,17 +46,15 @@
 #include <erx/file_core.h>
 #include <erx/file_record.h>
 
-/* A lane's positions: one for each work entry and one for each wait entry. */
-#define ERX_FILE_LANE_POSITIONS	(2 * ERX_FILE_RECORDS)
 /*
  * A lane's memory object, which the system domain makes with the connection
- * (docs/design-domains.md, "Record lanes"): its positions fill its first
- * pages, and its slots follow at the next page boundary.
+ * (docs/design-domains.md, "Record lanes"), is generated into
+ * erx/file_record.h from its one derivation (RecordLayout.lane in
+ * tools/lib/erx/abi_record_layout.rb), which the manifest's outer budgets
+ * take too: ERX_FILE_LANE_POSITIONS positions, one for each work entry and
+ * one for each wait entry, whose cells fill its first ERX_FILE_LANE_CELLS_BYTES,
+ * and their slots following at that page boundary, ERX_FILE_LANE_BYTES in all.
  */
-#define ERX_FILE_LANE_CELLS_BYTES	\
-	((ERX_FILE_LANE_POSITIONS * ERX_FILE_CELL_BYTES + ERX_PAGE_SIZE - 1) / ERX_PAGE_SIZE * ERX_PAGE_SIZE)
-#define ERX_FILE_LANE_BYTES	\
-	(ERX_FILE_LANE_CELLS_BYTES + (uint64_t)ERX_FILE_LANE_POSITIONS * ERX_PROG_DATA_SLOT_BYTES)
 /* An entry's last generation: once its record's reply is taken, the entry retires. */
 #define ERX_FILE_LANE_GENERATION_LAST	(UINT64_MAX >> 1)
 

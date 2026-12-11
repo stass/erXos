@@ -201,11 +201,12 @@ module Erx
 
     # The suite's manifest from the development manifest's text, source, on platform: the
     # cells' medium manifest (medium) with the echo domain's rows (ECHO_ROWS), and room
-    # for the echo domain: one more domain of MEMORY in the principal's memory and
-    # max_domains, a configured one, which takes no place in the principal's quota.
+    # for the echo domain: one more domain in max_domains, a configured one, which takes no
+    # place in the principal's quota, and root_memory grown by what it adds to the
+    # principal's memory (Manifest::Edit.rooted).
     def self.manifest(source, platform:)
-      MediumBoot.grown(medium(source, platform: platform) + ECHO_ROWS, memory: MEMORY + MediumBoot::DOMAIN_OUTER,
-                                                                       domains: 1, configured: 1)
+      before = medium(source, platform: platform)
+      Manifest::Edit.rooted(before, MediumBoot.grown(before + ECHO_ROWS, domains: 1, configured: 1))
     end
 
     # The medium manifest both cells start from, from the development manifest's text,
@@ -222,9 +223,9 @@ module Erx
     # stays ended, unless a cell sets them (pair_manifest).
     def self.medium(source, platform:)
       units = platform.record.fetch('units')
-      lined = Manifest::Edit.with_unit(Manifest::Edit.without_domain(source, 'media', units: units), LINE_UNIT,
-                                       holder: 'system', units: units)
-      MediumBoot.manifest(lined, row: ROWS + line_grant(line_device(platform)), domains: 1, domain_memory: MEMORY)
+      base = Manifest::Edit.without_domain(source, 'media', units: units)
+      lined = Manifest::Edit.with_unit(base, LINE_UNIT, holder: 'system', units: units)
+      MediumBoot.manifest(lined, row: ROWS + line_grant(line_device(platform)), domains: 1, domain_memory: MEMORY, before: base)
     end
     private_class_method :medium
     # The app cell (docs/design-bluetooth.md, "On QEMU against Bumble", and "Decisions", 7):
@@ -281,8 +282,9 @@ module Erx
     # The bleuart cell's manifest from the development manifest's text, source, on platform,
     # and the Pi 4's, board: the cells' medium manifest (medium) with the system principal's
     # session templates back, which MediumBoot drops, so the console logs root in and
-    # root_line has root's session to answer; and bleuart's records, with room for its
-    # principal's memory and its domain. Root's session gets back its
+    # root_line has root's session to answer, with a place in the principal's quota; and
+    # bleuart's records, with room for its domain, and root_memory grown by what all add
+    # to the principals' memory (Manifest::Edit.rooted). Root's session gets back its
     # grants of ROOT_SESSION_RECORDS from source, which MediumBoot drops with the template,
     # and its grant of the control tree (BLEUART_ROOT_RECORDS) from board.
     def self.bleuart_manifest(source, platform:, board:)
@@ -290,8 +292,9 @@ module Erx
       text = medium(source, platform: platform) + ProductionImage.sessions(source) +
              Manifest::Frontend.records_text(named_records(source, ROOT_SESSION_RECORDS) + rows +
                                              named_records(board, BLEUART_ROOT_RECORDS))
-      Manifest::Edit.grow(text, { %w[machine root_memory] => rows.first.decimal('memory'), %w[machine max_domains] => 1,
-                                  ['limits storage', 'connections'] => STORAGE_CONNECTIONS })
+      Manifest::Edit.rooted(medium(source, platform: platform),
+                            Manifest::Edit.grow(text, { %w[machine max_domains] => 1, ['principal system', 'domains'] => 1,
+                                                        ['limits storage', 'connections'] => STORAGE_CONNECTIONS }))
     end
 
     # The records of the manifest text source that names lists as [kind, name] pairs, in
@@ -429,7 +432,7 @@ module Erx
       text = restarted + ProductionImage.sessions(source) +
              Manifest::Frontend.records_text(named_records(board, BLEUART_ROOT_RECORDS))
       offered = Manifest::Edit.offering(text, service: 'ble', gatt: PAIR_GATT)
-      grown = MediumBoot.grown(offered, memory: MEMORY + MediumBoot::DOMAIN_OUTER, domains: 1, configured: 1)
+      grown = Manifest::Edit.rooted(restarted, MediumBoot.grown(offered, domains: 1, configured: 1))
       Manifest::Edit.grow(grown, { ["limits #{DOMAIN}", 'connections'] => PAIR_CONNECTIONS,
                                    ['limits storage', 'connections'] => PAIR_CONNECTIONS })
     end
@@ -829,12 +832,12 @@ module Erx
         @compiler = compiler
         @linker = linker
         @qemu = qemu
-        @machine = MediumBoot.machine(platform)
         @manifest = BtDomain.manifest(platform.manifest_source(@root), platform: platform)
         @app_manifest = BtDomain.app_manifest(platform.manifest_source(@root), platform: platform)
         board = Platform.load(root: @root, name: BLEUART_PLATFORM).manifest_source(@root)
         @bleuart_manifest = BtDomain.bleuart_manifest(platform.manifest_source(@root), platform: platform, board: board)
         @pair_manifest = BtDomain.pair_manifest(platform.manifest_source(@root), platform: platform, board: board)
+        @machine = MediumBoot.machine(platform, manifests: [@manifest, @app_manifest, @bleuart_manifest, @pair_manifest])
       end
 
       # The cells' names: the echo domain's, the app cell's, the bleuart cell's, then the

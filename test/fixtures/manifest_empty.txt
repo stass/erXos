@@ -47,7 +47,6 @@ limits native
   peer_held 4096
   peer_held_total 4096
 principal root
-  memory 268435456
   grant @share.users
   domains 4
   names 4

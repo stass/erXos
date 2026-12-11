@@ -2,15 +2,18 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require_relative 'abi'
 require_relative 'error'
 require_relative 'manifest'
+require_relative 'platform'
+require_relative 'structural_pack'
 
 module Erx
   module Manifest
     # How a harness changes a manifest: a number of a named record read, grown or set, the
     # record a reference names read (referenced), a reference pointed elsewhere, a named record copied under another
     # name (copy), named records taken out (without), a facet's parameter
-    # taken out (without_parameter) or added (with_parameter), the session templates taken out (without_sessions), the apps row taken out with the room it took
+    # taken out (without_parameter) or added (with_parameter), root_memory grown by what an edit adds to the principals' memory (rooted), the session templates taken out (without_sessions), the apps row taken out with the room it took
     # (without_apps), or a configured domain taken out with the records only it uses
     # (without_domain). Each reads the text with the manifest's own
     # reader (Frontend.read), changes the records it read, and writes them with its one
@@ -49,6 +52,32 @@ module Erx
 
       # The number of field in the record named record.
       def value(text, record:, field:) = named(Frontend.read(text), record).decimal(field)
+
+      # after, an edit of before, followed by rows as written, with root_memory before's
+      # grown by what the edit and rows add to what root_memory holds before the apps
+      # row, as the packer derives it (held_memory): the principals' memory with the
+      # record lanes and whole pages the packer adds, and the devices' memory; a negative
+      # sum shrinks it. So a harness that adds a principal, a domain, a connection, a
+      # device or room in a quota, or changes the limits they take, never states their
+      # memory, and the apps row's remainder stays what before's was. Each of before and
+      # after + rows is a manifest the check admits but for a short root_memory.
+      def rooted(before, after, rows: '')
+        root = value(before, record: 'machine', field: 'root_memory') + held_memory(after + rows) - held_memory(before)
+        set(after, { %w[machine root_memory] => root }) + rows
+      end
+
+      # What text's root_memory holds before the apps row, by the packer's own check
+      # (Manifest.held_memory), admitted for the platform its machine record names over a
+      # structural archive of the releases text names (StructuralPack.archive_arguments):
+      # no figure the check derives memory from is the archive's, and the image's own
+      # pack checks the real archive.
+      def held_memory(text)
+        root = File.expand_path('../../..', __dir__)
+        codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
+        platform = Platform.load(root: root, name: Frontend.read(text).machine.string('platform')).record
+        arguments = StructuralPack.archive_arguments(codec, root: root, boots: Manifest.release_names(source: text, codec: codec))
+        Manifest.held_memory(source: text, codec: codec, context: Context.new(**arguments, platform: platform))
+      end
 
       # The record that field of the record named record refers to, such as the share
       # that "principal system"'s grant names.
@@ -149,8 +178,8 @@ module Erx
       # left in still names it (limits first, so limits another domain keeps keep their
       # share too). A window takes no budget, so it gives back no room.
       #
-      # Given back, where the manifest reckons the room: the domain's principal loses its
-      # limits' memory and outer budget; the machine loses the same budgets and its units'
+      # Given back, where the manifest reckons the room: the machine loses the domain's
+      # limits' memory and outer budget, which its principal's derived memory held, and its units'
       # DMA memory from root_memory (each a device's dma_memory in units, the platform
       # record's units, which the domain library charges to the system's budget) and one
       # domain from max_domains. A configured domain takes no place in its principal's
@@ -165,7 +194,6 @@ module Erx
         source = Frontend.read(text)
         all = source.records.values.flatten
         domain = defined_by(all, "@domain.#{name}")
-        principal = defined_by(all, domain.reference('principal'))
         limits = defined_by(all, domain.reference('limits'))
         held = all.select { |record| %w[unit window service].include?(record.kind) && names?(record, reference_of(domain)) }
         on_units = windows_on(all, held.select { |record| record.kind == 'unit' }, units)
@@ -184,7 +212,7 @@ module Erx
 
         budget = %w[memory outer].sum { |field| limits.decimal(field) }
         dma = held.select { |record| record.kind == 'unit' }.sum { |unit| unit_dma(unit, units) }
-        changes = { [principal.header, 'memory'] => -budget, %w[machine root_memory] => -(budget + dma),
+        changes = { %w[machine root_memory] => -(budget + dma),
                     %w[machine max_domains] => -1 }
         Frontend.render(grown(remaining, changes))
       end
@@ -258,9 +286,13 @@ module Erx
       def pci_function?(platform_unit) = platform_unit.fetch('devices').all? { |device| device.is_a?(Hash) && device['selector'] == 'pci' }
 
       # text without its apps row, as if it had never been written in, or text itself when
-      # it has none (docs/design-packaging.md, "The apps row"). Given back: the row's
-      # memory from root_memory, its max apps from max_domains, each app a principal with
-      # a domains quota of one.
+      # it has none (docs/design-packaging.md, "The apps row"). Given back: its max apps
+      # from max_domains, each app a principal with a domains quota of one, and from
+      # root_memory the least the packer holds for the row (Check#apps_floor), as the
+      # app template's limits session record states it: APPS_HELD sessions' memory and
+      # outer budget and one ended's outer budget. The packer adds the record lanes to an
+      # outer budget, so this gives back no more than the row's remainder, and what the
+      # remainder held beyond it stays in root_memory unpromised.
       # The row must state max: what it takes is reckoned from the number written. What
       # the row's services took of their servers stays: a server's limits are shared
       # records, and a site that leaves the server out gives its room back with it.
@@ -270,7 +302,9 @@ module Erx
         return text unless apps
 
         max = apps.decimal('max')
-        changes = { %w[machine root_memory] => -apps.decimal('memory'), %w[machine max_domains] => -max }
+        memory, outer = %w[memory outer].map { |field| named(source, 'limits session').decimal(field) }
+        held = (Manifest::Check::APPS_HELD * (memory + outer)) + outer
+        changes = { %w[machine root_memory] => -held, %w[machine max_domains] => -max }
         Frontend.render(grown(removed(source, [apps]), changes))
       end
 
@@ -412,7 +446,7 @@ module Erx
       end
       private_class_method :changed, :with_field, :replaced, :removed, :named, :defined_by, :with_unused_definitions,
                            :reference_of, :names?, :unit_dma, :platform_dma, :platform_unit, :placed_unit?, :windows_on,
-                           :device_names, :with_pci_device, :pci_function?
+                           :device_names, :with_pci_device, :pci_function?, :held_memory
     end
   end
 end

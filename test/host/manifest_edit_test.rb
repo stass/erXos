@@ -48,9 +48,9 @@ class ManifestEditTest < Minitest::Test
   # A field is reached through its record: the other records keep every field, and the
   # edited records every other one.
   def test_grow_and_set_edit_only_the_named_records_field
-    grown = Edit.grow(SOURCE, { ['principal system', 'memory'] => 5, %w[machine root_memory] => -1 })
+    grown = Edit.grow(SOURCE, { ['principal system', 'domains'] => 5, %w[machine root_memory] => -1 })
     set = Edit.set(grown, { %w[machine max_domains] => 7 })
-    assert_equal value(SOURCE, 'principal system', 'memory') + 5, value(set, 'principal system', 'memory')
+    assert_equal value(SOURCE, 'principal system', 'domains') + 5, value(set, 'principal system', 'domains')
     assert_equal value(SOURCE, 'machine', 'root_memory') - 1, value(set, 'machine', 'root_memory')
     assert_equal 7, value(set, 'machine', 'max_domains')
     changed = records(SOURCE).reject { |key, held| records(set)[key] == held }.keys
@@ -183,7 +183,7 @@ class ManifestEditTest < Minitest::Test
 
   # Taking the display domain out takes its records and those only it named, keeps the
   # share and runtime limits other records still name, and gives back its room: its
-  # budgets from the principal and root_memory, its unit's DMA memory (4 and 3) from
+  # budgets from root_memory, which its principal's derived memory held, its unit's DMA memory (4 and 3) from
   # root_memory, and one domain of max_domains. A configured domain takes no place in its
   # principal's domains quota, and the connections it made stay room in the quotas that
   # held them, which the build counts (property 20), so neither changes.
@@ -193,7 +193,7 @@ class ManifestEditTest < Minitest::Test
     assert_equal [%w[display display], %w[domain display], %w[facet display_root], %w[facet usb_input], %w[limits display], %w[runtime_limits display],
                   %w[service display], %w[share display], %w[unit display]], taken.sort
     budget = value(SOURCE, 'limits display', 'memory') + value(SOURCE, 'limits display', 'outer')
-    { ['principal system', 'memory'] => -budget, ['principal system', 'domains'] => 0,
+    { ['principal system', 'domains'] => 0,
       %w[machine root_memory] => -budget - 7, %w[machine max_domains] => -1, ['limits usb', 'connections'] => 0 }
       .each do |(record, field), change|
         assert_equal value(SOURCE, record, field) + change, value(gone, record, field), "#{record} #{field}"
@@ -255,15 +255,18 @@ class ManifestEditTest < Minitest::Test
     assert_raises(Erx::Error) { Edit.with_unit(gone, 'absent', holder: 'system', units: UNITS) }
   end
 
-  # The apps row taken out gives back its memory in root_memory and its max apps in
-  # max_domains, and nothing else changes; a
+  # The apps row taken out gives back in root_memory the least the packer holds for it,
+  # APPS_HELD sessions of the limits session record and one ended's outer budget, and
+  # its max apps in max_domains, and nothing else changes; a
   # manifest with no apps row is returned as it is, and the site manifest carries none.
   def test_without_apps_takes_the_row_and_gives_back_its_room
     gone = Edit.without_apps(SOURCE)
     assert_equal [%w[apps]], records(SOURCE).keys.map(&:compact) - records(gone).keys.map(&:compact)
     apps = Frontend.read(SOURCE).records.fetch('apps').first
     max = apps.decimal('max')
-    { 'root_memory' => -apps.decimal('memory'), 'max_domains' => -max }.each do |field, change|
+    session = %w[memory outer].map { |field| value(SOURCE, 'limits session', field) }
+    floor = (Erx::Manifest::Check::APPS_HELD * session.sum) + session.last
+    { 'root_memory' => -floor, 'max_domains' => -max }.each do |field, change|
       assert_equal value(SOURCE, 'machine', field) + change, value(gone, 'machine', field), field
     end
     kept = records(gone).reject { |key, _held| key.compact == %w[machine] }

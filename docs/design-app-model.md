@@ -764,7 +764,8 @@ pixel areas fall short.
 
 | The manifest does not state | The build derives it from |
 | --- | --- |
-| `root_memory` | the system's sum and the least size of `users` ([Memory](#memory)) |
+| a principal's memory | its configured domains' budgets and outer budgets, record lanes included, its quota of domains at the largest wall its templates and its `ceiling_limits` allow, and one ended domain's outer budget held as remains ([design-system.md](design-system.md#the-manifest), property 4) |
+| the apps row's memory | what `root_memory` leaves beside the system's sum ([Memory](#memory)) |
 | `max_domains`, `max_connections`, and the floor and default of each server's connections ([design-grants.md](design-grants.md#what-reads-the-relation)) | the domains, the templates' quotas, `max`, and each grant's grantee and server |
 | the display domain's outer budget | the pixel areas and lanes property 18 sums |
 | a grant's quantities | its interface's, unless the line states another ([design-grants.md](design-grants.md#limits)) |
@@ -775,6 +776,8 @@ A manifest that states a value the build derives is refused, so no
 number is written by hand and then checked for agreement. No principal
 states `memory`: a principal is an identity with quotas, and
 the memory its domains hold is their slices ([Memory](#memory)).
+The one memory figure a board states is `root_memory`, which the
+build checks rather than derives ([Memory](#memory)).
 
 ## Memory
 
@@ -788,11 +791,14 @@ The root budget has two children, as the root group has `system` and
   memory;
 * **`users`**, the remainder of the machine, sized at boot.
 
-Both are walls. The build derives `root_memory`, the least root budget
-the image boots on, as the system's sum and the least `users` may be:
-each reserved login's wall, the slices of the image's enabled packages
-and one ended slice not yet retired, or the machine record's
-`users_min` if that is more. A machine with less ends at boot with a
+Both are walls. The board states `root_memory`, the least root budget
+the image boots on, and the build checks that it holds the system's sum
+and the least `users` may be: each reserved login's wall, the slices of
+the image's enabled packages and one ended slice not yet retired, or the
+machine record's `users_min` if that is more. What `root_memory` leaves
+beside the system's sum is the apps row's budget, never a figure written
+beside it, and a `root_memory` short of the sum is refused with each part
+named. A machine with less ends at boot with a
 crash record, as it does for a `root_memory` it cannot meet
 ([design-system.md](design-system.md#the-root-task)); a machine with
 more gives all of it to `users`.

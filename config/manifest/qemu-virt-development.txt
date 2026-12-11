@@ -53,8 +53,8 @@
 # in takes, and nothing else, and serves media, the files of the drives it holds
 # (docs/design-drives.md, "Manifest rows"); it runs nothing yet. Fixed
 # medium roles carry partition 0, as docs/design-abi.md says.
-# root_memory holds what the budgets below promise and an 8 MiB margin no one is
-# promised; what RAM less fiasco_reserve leaves beside it is bootstrap's and the boot
+# root_memory holds what the budgets below promise, and the apps row takes what remains
+# of it; what RAM less fiasco_reserve leaves beside it is bootstrap's and the boot
 # archive's, and the packer prints both figures for each image it builds. The system
 # baseline, 46 MiB, holds ERTS at the shell and /tmp, whose cap is 4 MiB. ERTS
 # sizes its tables and schedulers from runtime_limits and the system share
@@ -83,7 +83,7 @@
 # does not hold (docs/track/domains.dl, "a display domain's end keeps its outer budget"). With it
 # the baseline leaves root_memory the block device's 1 MiB, the network
 # device's 256 KiB, the gpu's 9 MiB, the keyboard's and the tablet's 64 KiB each, the
-# xhci function's 1 MiB of DMA memory and the 8 MiB margin no one is promised: the domain
+# xhci function's 1 MiB of DMA memory and room the apps row would take: the domain
 # library charges a device's memory to the system's budget, not its holder's (dom_life.c,
 # ERX_DOM_STEP_CONTIGUOUS).
 # The web domain's 24 MiB is not measured yet: the bare release, loaded, on the
@@ -177,8 +177,9 @@
 # domain, 24 MiB and outer 1 MiB, the display domain, 24 MiB and outer 97 MiB and 48 KiB, the PCIe
 # domain, 25 MiB and outer 1 MiB, the USB domain, 32 MiB and outer 1 MiB, the media domain,
 # 25 MiB and outer 1 MiB, and an ended domain's
-# outer 1 MiB), the apps row's 123 MiB and the devices' 11.375 MiB
-# promise all of root_memory but its 8 MiB margin. The network
+# outer 1 MiB), each figure as its limits row states it, before the build adds record lanes
+# and derives the system principal's memory from them (docs/design-system.md, property 4),
+# and the devices' 11.375 MiB; the apps row takes what remains of root_memory. The network
 # domain's 36 MiB is its use rounded up to a whole MiB, 34 MiB, and 2 MiB of headroom:
 # 8,603 pool pages, 33.6 MiB, with BeamAsm (more than the interpreter the row runs) and
 # the users share's four schedulers, after
@@ -266,21 +267,19 @@ limits display
   peer_held 4096
   peer_held_total 4096
 principal system
-  memory 361807872
   grant @share.users
   domains 1
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): 123 MiB, two apps of
-# 60 MiB with their sessions' outer 1 MiB and the outer budget of one that has ended, so
+# The apps row (docs/design-packaging.md, "The apps row"): what root_memory leaves, 150 MiB,
+# at least three sessions with their outer budgets and the outer budget of one that has ended, so
 # the kiosk suite's two-app fixtures declare 60 MiB and one app at the default 64 MiB
 # runs at a time; max 4, which the archive's room beside root_memory bounds; and data, the display and
 # net, which the build grants the app template. Each app is a principal with a domains
 # quota of one, so max_domains is the seven configured domains, the system principal's one session
 # and the four apps.
 apps
-  memory 128974848
   max 4
   services data display net
 machine
@@ -289,7 +288,7 @@ machine
   console "/pl011@9000000"
   hostlink "/pl011@9040000"
   platform "qemu-virt"
-  root_memory 559333376
+  root_memory 615116800
   system_baseline 48234496
   system_share @share.system
   users_share @share.users

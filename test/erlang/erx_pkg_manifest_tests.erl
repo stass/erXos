@@ -67,8 +67,11 @@ refused_test() ->
 %% The host's check packs QEMU virt's apps row with the app template's rows it
 %% derives: the template's packages and system rows and one row for each of the
 %% row's services, data, the display and the network, each a row of its own.
+%% The row's memory is the one the check derived from root_memory, which the
+%% host test writes beside the manifest (admitted_apps_memory).
 packed_manifest_test() ->
-    {ok, #{apps := #{memory := 128974848, max := 4, packages_row := Packages, system_row := System,
+    Memory = binary_to_integer(manifest("admitted_apps_memory")),
+    {ok, #{apps := #{memory := Memory, max := 4, packages_row := Packages, system_row := System,
                      services := [#{name := <<"data">>, windows := false, row := Data},
                                   #{name := <<"display">>, windows := true, row := Display},
                                   #{name := <<"net">>, windows := false, row := Net}],

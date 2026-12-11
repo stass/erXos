@@ -86,10 +86,13 @@ class ManifestTest < Minitest::Test
     assert_equal 1, result.report.fetch('effective_users_cpuset')
   end
 
+  # A root_memory a page short of what it holds (the report's held_memory) is refused.
   def test_root_budget_overcommit_is_refused
-    source = @source.sub('root_memory 402653184', 'root_memory 33554432')
-    error = assert_raises(Erx::Manifest::Invalid) { fixture(source) }
-    assert_equal 'principals.memory', error.field
+    held = fixture(@source).report.fetch('held_memory')
+    source = @source.sub('root_memory 402653184', "root_memory #{held - 4096}")
+    error = assert_raises(Erx::Manifest::RootMemoryShort) { fixture(source) }
+    assert_equal 'machine.root_memory', error.field
+    assert_equal held, error.held
   end
 
   def test_raw_admitted_constructor_is_private

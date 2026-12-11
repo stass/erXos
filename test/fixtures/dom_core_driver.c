@@ -125,7 +125,8 @@ reset_view(void)
 	memset(remains, 0, sizeof(remains));
 	principal = (erx_dom_principal_t){ .number = 1, .memory = 64 * MIB,
 	    .domains_max = 3, .share = grant(UINT64_C(20000000), 0xf, 40),
-	    .default_limits = limits(1), .ceiling_limits = limits(2) };
+	    .default_limits = limits(1), .ceiling_limits = limits(2),
+	    .ceiling_wall = 64 * MIB };
 	configured = (erx_dom_configured_t){ .principal = 1,
 	    .flags = ERX_DOM_SPACES, .release = 2, .release_files = 3,
 	    .runtime = 1, .memory = 4 * MIB, .outer = MIB,
@@ -1042,6 +1043,35 @@ reserve_retire(uint32_t id)
 }
 
 /*
+ * A principal's memory as the build derives it (docs/design-system.md,
+ * "The manifest", property 4): its configured row's 5 MiB, its quota of
+ * three at its 10 MiB ceiling wall, and one outer budget held as remains,
+ * 36 MiB. A request past the ceiling wall is refused as past its ceiling;
+ * one that passes it would take what the build holds for the quota, so the
+ * quota's last request would find no memory. Then the quota's three at the
+ * ceiling are each admitted beside the living configured domain.
+ */
+static void
+ceilings(void)
+{
+	erx_dom_plan_t plan;
+	erx_status_t quota[3];
+
+	reset_view();
+	principal.memory = 36 * MIB;
+	principal.ceiling_wall = 10 * MIB;
+	if (erx_dom_plan_configured(&view, 6, 0, ERX_DOM_PID_NONE, &plan) != ERX_OK ||
+	    erx_dom_plan_record(&view, &plan) != ERX_OK) {
+		failures++;
+		return;
+	}
+	printf("record ceiling_past %d\n", (int)reserve_request(5, 10));
+	for (uint32_t index = 0; index < 3; index++)
+		quota[index] = reserve_request(7 + index, 9);
+	printf("record ceiling_quota %d,%d,%d\n", (int)quota[0], (int)quota[1], (int)quota[2]);
+}
+
+/*
  * The principal's reserve, its configured row's 5 MiB of 64, which no
  * request or session takes. Beside the living configured domain and a
  * 50 MiB request, a 9 MiB request fits exactly, the configured record
@@ -1193,6 +1223,7 @@ records(void)
 	print_record("carve_overflow", erx_dom_plan_record(&view, &plan), &plan);
 	restarts();
 	reserves();
+	ceilings();
 	reserves_apart();
 	return (failures == 0 ? 0 : 1);
 }
@@ -1207,7 +1238,8 @@ principal_case(const char *name, void (*breaks)(erx_dom_principal_t *))
 	erx_dom_principal_t config = { .number = 2, .memory = 16 * MIB,
 	    .carved = 7, .domains_max = 4, .domains = 3,
 	    .share = grant(UINT64_C(5000000), 0x3, 40),
-	    .default_limits = limits(1), .ceiling_limits = limits(2) };
+	    .default_limits = limits(1), .ceiling_limits = limits(2),
+	    .ceiling_wall = 16 * MIB };
 	erx_dom_principal_t record;
 	erx_status_t status;
 

@@ -102,7 +102,8 @@ library_up(const erx_pack_view_t *pack, uint32_t program)
 		return ("erx: domain: no release\n");
 	files_from(pack, program);
 	principals[0] = (erx_dom_principal_t){ .number = PRINCIPAL, .memory = LIBRARY_MEMORY, .domains_max = DOMAINS,
-	    .share = share, .default_limits = limits_default(), .ceiling_limits = limits_default() };
+	    .share = share, .default_limits = limits_default(), .ceiling_limits = limits_default(),
+	    .ceiling_wall = LIBRARY_MEMORY };
 	lib.view = (erx_dom_view_t){ .domains = domains, .max_domains = DOMAINS, .connections = connections,
 	    .max_connections = CONNECTIONS, .remains = remains, .max_remains = 2 * CONNECTIONS,
 	    .principals = principals, .nprincipals = 1, .files = files,

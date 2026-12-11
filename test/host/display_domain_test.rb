@@ -36,11 +36,11 @@ class DisplayDomainTest < Minitest::Test
     before = Erx::ProductionImage.without_sessions(KEPT)
     assert_equal field(before, 'limits display', 'outer') + Suite::CLIENT_AREAS, field(ours, 'limits display', 'outer')
     assert_equal 0, field(ours, 'domain display', 'restarts')
-    assert_equal field(before, 'principal system', 'memory') + Suite::CLIENT_AREAS, field(ours, 'principal system', 'memory')
-    assert_equal figure(before, 'root_memory') + Suite::CLIENT_AREAS + Suite::CLIENT_MEMORY, figure(ours, 'root_memory')
+    # The display's wall and the client's principal, which Manifest::Edit.rooted derives.
+    assert_operator figure(ours, 'root_memory') - figure(before, 'root_memory'), :>, Suite::CLIENT_AREAS
     assert_equal figure(before, 'max_domains') + Suite::CLIENT_SESSIONS, figure(ours, 'max_domains')
     changed = before.lines.zip(ours.lines).reject { |left, right| left == right }.map { |left, _right| left[/\A {2}([a-z_]+) /, 1] }
-    assert_equal %w[max_domains memory outer restarts root_memory], changed.sort
+    assert_equal %w[max_domains outer restarts root_memory], changed.sort
     assert_equal before.lines.size + Suite::CLIENT.lines.size, ours.lines.size
   end
 

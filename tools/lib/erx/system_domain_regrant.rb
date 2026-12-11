@@ -133,13 +133,13 @@ module Erx
 
       # The manifest: MediumBoot's with ROWS, the source's session templates and
       # SESSION_FACET, and room for erts and peer, configured domains, which take no place
-      # in the principal's quota; root_1 takes the room the development manifest keeps for
-      # a session. erts's next incarnation starts once its predecessor has retired.
+      # in the principal's quota, and for root_1, the console's session, which takes the
+      # quota's one place. erts's next incarnation starts once its predecessor has retired.
       def manifest(source)
         sessions = ProductionImage.sessions(source)
         raise Error, 'the manifest has no session template of the system principal' unless sessions.start_with?("session system\n")
 
-        MediumBoot.manifest(source, row: ROWS + sessions + SESSION_FACET, domains: 2)
+        MediumBoot.manifest(source, row: ROWS + sessions + SESSION_FACET, domains: 3)
       end
 
       # The production checkpoints to root's session's command shell, the Ctrl-G menu and

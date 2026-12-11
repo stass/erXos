@@ -52,13 +52,26 @@ module Erx
     # test/host/medium_boot_test.rb.
     CRC32C_ANSWER = '{crc32c,"E3069283","2D78517F",badarg}'
     CRC32C_START = /\A(?:(?:\([a-z0-9_]+@[a-z0-9_.-]+\))?[0-9]+> )?\{crc32c,/n
-    # The machine of a medium boot on platform's board: a machine with room
-    # for the medium manifest's two domains (manifest). RAM is 768 MiB, QEMU virt's own, of which
-    # Fiasco keeps 48 MiB (Platform.fiasco_reserve), and the root sits 192 MiB into RAM, as on the QEMU oracle's machine, so the
-    # archive, which carries the domain runtime images and the domain release, stays below it
-    # where QEMU loads it and bootstrap need not move it; QEMU puts the device tree 128 MiB
-    # into a machine this large (docs/design-platforms.md).
-    def self.machine(platform) = ProductionImage::Machine.development(platform).with(memory_mib: 768, root_mib: 192)
+    # What a medium boot's RAM holds beside root_memory and fiasco_reserve: the archive
+    # and what the boot keeps besides it (Manifest::RootStartup.boot_kept), with about
+    # 20 MiB to spare on the net_device suite's image. An estimate: Pack's root startup
+    # check proves the real figures (Manifest::RootStartup.check_archive).
+    BOOT_ROOM = 128 << 20
+    # The machine of a medium boot on platform's board: a machine with room for the medium
+    # manifest's two domains (manifest). RAM is 768 MiB, QEMU virt's own, or, where one of
+    # manifests (the sources the suite packs) needs more, the least that holds its
+    # root_memory and BOOT_ROOM beside Fiasco's part (Machine#holding), so the rows a
+    # suite adds, which grow root_memory (Manifest::Edit.rooted), grow the RAM with it.
+    # Fiasco keeps 48 MiB of 768, more of a larger RAM (Platform.fiasco_reserve), and the root sits 192 MiB into
+    # RAM, as on the QEMU oracle's machine, so the archive, which carries the domain runtime
+    # images and the domain release, stays below it where QEMU loads it and bootstrap need
+    # not move it; QEMU puts the device tree 128 MiB into a machine this large
+    # (docs/design-platforms.md).
+    def self.machine(platform, manifests: [])
+      medium = ProductionImage::Machine.development(platform).with(memory_mib: 768, root_mib: 192)
+      root = manifests.map { |text| Manifest::Edit.value(text, record: 'machine', field: 'root_memory') }.max
+      root ? medium.holding(root + BOOT_ROOM) : medium
+    end
     # The domain's own budget and its outer one: what native_domain's ERTS domain runs in.
     DOMAIN_MEMORY = 160 << 20
     DOMAIN_OUTER = 1 << 20
@@ -324,8 +337,8 @@ module Erx
     # the build's planner plans against the principal and which runs while the shell starts,
     # and one domain of the shell's, or two at once after a kill, whose domain the service
     # stops behind its pid while the next create runs, once the configured one has ended. So
-    # max_domains grows by domains (2), the system principal's memory and root_memory each
-    # by that many domains' budgets, and its domains quota by those of them the row does not
+    # max_domains grows by domains (2), root_memory by what that adds to the principals'
+    # memory (Manifest::Edit.rooted), and its domains quota by those of them the row does not
     # configure, since a configured domain takes no place in it (docs/design-system.md,
     # "Domains per principal"). ProductionImage.without_sessions drops the system
     # principal's session template, so the console's login at boot starts no session. The
@@ -335,20 +348,35 @@ module Erx
     # (HostlinkGuest, the production image's host link check, boots the web domain). The production
     # image's own manifest is not grown. row replaces DOMAIN_ROW for a harness whose configured domain runs another
     # way (SystemDomain); domains is how many of domain_memory's domains the principal
-    # gains room for.
-    def manifest(source, row: DOMAIN_ROW, domains: 2, domain_memory: DOMAIN_MEMORY)
+    # gains room for. root_memory is reckoned from before, by default source: a manifest the
+    # check admits, so a harness whose source places a unit only row names or grants passes
+    # the text it placed the unit on (BtDomain, DeviceGive).
+    def manifest(source, row: DOMAIN_ROW, domains: 2, domain_memory: DOMAIN_MEMORY, before: source)
       sessionless = ProductionImage.without_sessions(source)
       configured = Manifest::Frontend.read(sessionless + row).records.fetch('domain').size -
                    Manifest::Frontend.read(sessionless).records.fetch('domain').size
-      grown(sessionless, memory: domains * (domain_memory + DOMAIN_OUTER), domains: domains, configured: configured) + row
+      ceilinged = Manifest::Edit.set(with_ceiling(sessionless, memory: domain_memory), { ['principal system', 'domains'] => 0 })
+      Manifest::Edit.rooted(ProductionImage.without_sessions(before), grown(ceilinged, domains: domains, configured: configured), rows: row)
     end
 
-    # source with the system principal's memory and root_memory each grown by memory,
-    # max_domains by domains, and the principal's domains quota by those domains less the
-    # configured ones among them, which take no place in it; a negative figure shrinks them.
-    def grown(source, memory:, domains:, configured:)
-      Manifest::Edit.grow(source, { ['principal system', 'memory'] => memory, %w[machine root_memory] => memory,
-                                  ['principal system', 'domains'] => domains - configured,
+    # The system principal's ceiling record, CEILING, a copy of its own with a budget of
+    # memory and DOMAIN_OUTER, so a domain of that wall the shell creates is within its
+    # ceiling (dom_plan_in, liberx/system/dom_core.c) and the packer holds its quota at
+    # that wall (Manifest::Check#with_principal_memory).
+    CEILING = 'medium_ceiling'
+    def with_ceiling(source, memory:)
+      own = Manifest::Edit.referenced(source, record: 'principal system', field: 'ceiling_limits').name
+      copied = Manifest::Edit.copy(source, record: "limits #{own}", name: CEILING)
+      pointed = Manifest::Edit.repoint(copied, record: 'principal system', field: 'ceiling_limits',
+                                               from: "@limits.#{own}", to: "@limits.#{CEILING}")
+      Manifest::Edit.set(pointed, { ["limits #{CEILING}", 'memory'] => memory, ["limits #{CEILING}", 'outer'] => DOMAIN_OUTER })
+    end
+
+    # source with max_domains grown by domains, and the system principal's domains quota by
+    # those domains less the configured ones among them, which take no place in it; a
+    # negative figure shrinks them. Manifest::Edit.rooted grows root_memory to match.
+    def grown(source, domains:, configured:)
+      Manifest::Edit.grow(source, { ['principal system', 'domains'] => domains - configured,
                                   %w[machine max_domains] => domains })
     end
 

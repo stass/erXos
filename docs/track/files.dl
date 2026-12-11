@@ -184,6 +184,7 @@ item(id: :record_lanes_outer_budgets, title: "files, outer budgets do not cover 
   see(target: "docs/design-domains.md#record-lanes").
   see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
   tag(name: :bug).
+  closed(as: :done, note: "the manifest's packer adds each party's record lanes to its limits record's outer budget, derived from RecordLayout.lane, which also generates ERX_FILE_LANE_BYTES (docs/design-system.md, the manifest)").
 }
 
 item(id: :file_core_skeleton_leftovers, title: "files, what the file core's skeleton leaves to the core's later steps", severity: :medium) {
@@ -301,5 +302,20 @@ item(id: :file_record_c_decoder_lows, title: "files, the C record decoder's rema
     appending its checks in a `tap`.
     """).
   see(target: "liberx/erx_file_record.c").
+  tag(name: :bug).
+}
+
+item(id: :record_lane_pair_key, title: "files, the packer and the domain service decide a record-lane pair by different keys", severity: :medium) {
+  body(text: """
+    The packer's file_pairs (tools/lib/erx/manifest.rb) counts a pair for a facet row whose
+    service's interface `files_grant` checks, while erx_domain_mints:pair_files/3 makes lanes
+    for a pair whose server row serves a service whose name is in ?ERX_FILES_GRANT_SERVICES.
+    ?ERX_FILES_GRANT_SERVICES is a flat list of names over every server, the system domain's svc
+    trees included, so a configured server's service of another interface named like any files
+    service gets lanes the packer did not count, and its outer budget falls short by about 2 MiB
+    a lane: the connection's carve, or a later one, fails. One owner of the
+    key, a generated list or the interface's grant checker on both sides, closes it.
+    """).
+  see(target: "docs/design-domains.md#record-lanes").
   tag(name: :bug).
 }

@@ -168,12 +168,13 @@ Raspberry Pi's reads:
 
 ```text
 apps
-  memory 3063939072
   max 4
 ```
 
-It says that all apps together share 2922 MiB, room for two apps of
-about 1.42 GiB each, and that one boot holds at most four apps
+It says that one boot holds at most four apps. It states no memory:
+all apps together share what the board's `root_memory` leaves beside
+the memory the build derives for the board's own domains, on the
+Raspberry Pi about 2.7 GiB, room for two apps of about 1.36 GiB each
 ([design-packaging.md, The `apps` row](../design-packaging.md#the-apps-row)).
 What an app may ask for is said where each service is declared, by an
 `offer` line of the service's row
@@ -447,7 +448,7 @@ Follow the dashboard through it on the Raspberry Pi. Its header was
 built against the image's ABI for the same architecture. Its name,
 `dashboard`, names nothing in the manifest. The registry is empty, so
 it takes the one entry. It declares no memory, so it takes 64 MiB,
-which fits within the row's 2922 MiB. It needs `display` and `net`, both
+which fits within the row's 2779 MiB. It needs `display` and `net`, both
 of the row. Admission keeps the `packages` and `system` rows and the
 two it needs, and records the signer, `image`.
 

@@ -399,9 +399,37 @@ violation fails the build with the property, the record and the field:
    the system domain's baseline and its reservation for `max_domains`
    admitted domains ([Resource policy](#resource-policy)), the unconfined
    devices' memory and the domain library's tables fit within
-   `root_memory`; each principal's configured domains' budgets together
-   fit within its budget, as its reserve
-   ([Resource policy](#resource-policy), "Domains per principal"); the
+   `root_memory`, and the apps row's budget is what remains of it.
+   `root_memory` is the one memory figure a board states; no principal
+   and no apps row states one
+   ([design-app-model.md](design-app-model.md#what-the-build-derives)).
+   The build derives each principal's budget: each of its configured
+   domains' budget and outer budget, record lanes included; its quota of
+   domains times the largest wall its session templates and its
+   `ceiling_limits` allow; and once the largest outer budget of the
+   domains it may have, its configured domains and, with a quota, its
+   templates and its `ceiling_limits`, any of which may hold a
+   connection, for one ended domain
+   whose outer budget stays as remains until its survivor answers
+   (`erx_dom_retire_record`) while its successor starts beside them. A
+   display domain's outer budget is not in that last term, though it
+   too stays as remains when the display domain ends with connections
+   open: that whole outer budget held for one ended domain is the open
+   residual `domain_service_display_domain_end_keeps`
+   ([docs/track/domains.dl](track/domains.dl)), and the term takes it once the residual is
+   fixed. A principal's budget is carved in whole pages, at least one,
+   as the domain library takes it. The apps row's remainder holds at least three sessions of the
+   app template, each its budget and outer budget, and the outer budget
+   of one that has ended; a `root_memory` short of that sum is refused,
+   naming each part. So no edit of a domain's limits leaves its
+   principal short while one of its domains at a time ends: the
+   principal grows with it, and a `root_memory` that cannot hold the
+   growth fails the build. Two connected domains of one principal
+   ending together leave two outer budgets as remains, and the second
+   start waits on `ERX_ENOMEM` until a survivor answers, as the
+   connections quota's one predecessor assumes. Each principal's
+   configured domains' budgets together fit within its budget, as its
+   reserve ([Resource policy](#resource-policy), "Domains per principal"); the
    shares of `system` and `users` sum within the root group, the
    configured domains' grants within `system`, each principal's share
    within `users`, and each sub-space grant within its domain's;
@@ -842,6 +870,23 @@ every installed app present, is the packaging design's
     once, which admits a server whose quota a template's second session
     fills; image packages not counted once more; and a count without the
     predecessor's one more.
+
+**Record lanes are derived into outer budgets.** A connection whose one
+party is a configured domain serving a service whose grants `files_grant`
+checks, and whose other holds a grant of it, carries a record lane and
+its bell on each party's child for the connection
+([design-domains.md](design-domains.md#record-lanes)): 2,109,440 bytes
+on each side, the lane's 32 positions of 256-byte cells in two pages and
+its 32 slots of `prog_data_slot_bytes`, and `dom_bell_pages` pages for
+the bell. The build derives a lane's bytes once (`RecordLayout.lane`, which
+also generates `ERX_FILE_LANE_BYTES`) and adds to the `outer` a limits
+record states, which holds everything else its outer budget pays for and
+which property 18 reads, one lane and bell for each instance of each
+partner of a party's file pairs, counted as property 20 counts a pair,
+and, with any pair, one more for a predecessor still closing, at the
+costliest domain or template that takes the record. So no manifest
+states a record lane's figure, and no outer budget falls short of its
+lanes whatever `outer` it states.
 
 Each property has a test that seeds one violation into a manifest and
 expects the build to fail with that property's diagnostic.
@@ -1537,7 +1582,9 @@ caller ever hands the planner a specification or an origin:
   start of a session (`erx_domain:start_session/2`) calls it.
 
 Every resolved limit is checked against the independent
-`ceiling_limits`, and the specification holds the complete runtime-limit
+`ceiling_limits`, and a request's budget and outer budget together
+against that record's, the wall at which the build holds the
+principal's quota (property 4), and the specification holds the complete runtime-limit
 projection defined by the ABI, not references into the system manifest.
 The specification is never copied in from outside: a copied one would
 carry an origin its sender chose, and comparing it with its manifest row

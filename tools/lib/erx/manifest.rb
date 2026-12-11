@@ -4,6 +4,7 @@
 
 require 'digest'
 require_relative 'abi_binary'
+require_relative 'abi_record_layout'
 require_relative 'build_kind'
 require_relative 'device_kinds'
 require_relative 'ram_ranges'
@@ -367,6 +368,55 @@ module Erx
       Admitted.admit(source: source, codec: codec, context: context, planner: planner)
     end
 
+    # The refusal of a root_memory short of what it holds (Check#apps_remainder), with
+    # held, what it holds before the apps row (Check#held_parts), so Manifest.held_memory
+    # reads the figure from a manifest whose root_memory does not hold it yet.
+    class RootMemoryShort < Invalid
+      attr_reader :held
+
+      def initialize(message, held:)
+        @held = held
+        super(message, field: 'machine.root_memory')
+      end
+    end
+
+    # What source's root_memory holds before the apps row, as the packer derives it
+    # (Check#held_parts): the system baseline, the devices' memory and each principal's
+    # memory, with the record lanes the packer adds to outer budgets
+    # (Check#with_record_lanes). Every check before the apps remainder runs as it does in
+    # admit, and any refusal of theirs is raised; a short root_memory ends the check there,
+    # its refusal carrying the figure (RootMemoryShort), and the library's plans are not run.
+    def self.held_memory(source:, codec:, context:)
+      Check.new(Frontend.parse(source), codec: codec, context: context, planner: nil).check.last.fetch('held_memory')
+    rescue RootMemoryShort => e
+      e.held
+    end
+
+    # A principal's memory, which the build derives and no manifest states
+    # (docs/design-app-model.md, "What the build derives"), from the limits records,
+    # each a hash with its memory and outer budget, of its configured domains, those
+    # that serve a display (displays) apart; of its session templates; and of its
+    # ceiling_limits; and from its domains quota. A configured domain holds its
+    # limits' memory and outer budget. The quota holds that many of the largest of
+    # its templates' walls and its ceiling's, which no domain in the quota passes,
+    # since the library refuses a request past the ceiling's wall (dom_plan_in,
+    # liberx/system/dom_core.c). A domain that ends while another still holds a
+    # connection to it leaves its outer budget as remains until the survivor answers
+    # (erx_dom_retire_record, liberx/system/dom_life.c), and its successor starts
+    # beside them (dom_keeps_principal_reserve), so the principal holds once the
+    # largest outer budget of the domains it may have: its configured domains and,
+    # with a quota, its templates and its ceiling, since the system domain introduces
+    # domains the manifest does not pair (erx_domain:introduce/2). A display server's
+    # is not held: its whole outer budget as remains is the residual
+    # domain_service_display_domain_end_keeps. The packer derives it here
+    # (Check#with_principal_memory).
+    def self.principal_memory(domains:, displays:, templates:, ceiling:, quota:)
+      wall = ->(limits) { limits.fetch('memory') + limits.fetch('outer') }
+      quota_wall = [*templates, ceiling].map(&wall).max
+      held = [*domains, *([*templates, ceiling] if quota.positive?)]
+      [*domains, *displays].sum(&wall) + (quota * quota_wall) + (held.map { |limits| limits.fetch('outer') }.max || 0)
+    end
+
     # The artifact names the source's domain rows and session templates give as
     # releases, and the app template's (DomainStartup::APP_TEMPLATE) when the source has
     # an apps row, from which the check derives it, sorted and once each, read before any check so a build can make what
@@ -497,8 +547,8 @@ module Erx
       # and adds memory once (property 19's second clause). A manifest without the row
       # has NO_APPS, which takes no packages and adds nothing to any sum, so each sum
       # counts the row the same way whether or not the manifest has one.
-      AppsRow = Data.define(:memory, :services, :max, :gatt)
-      NO_APPS = AppsRow.new(memory: 0, services: [].freeze, max: 0, gatt: [].freeze)
+      AppsRow = Data.define(:services, :max, :gatt)
+      NO_APPS = AppsRow.new(services: [].freeze, max: 0, gatt: [].freeze)
       # The start rows a boot may start together, each a bit of mf_start_flags and how a
       # refusal names its rows: those enabled, which a read of the settings file
       # starts with no settings, and those the published default enables, which a boot
@@ -753,11 +803,6 @@ module Erx
         if device_memory > RootStartup::CONTIGUOUS_POOL_MAX_BYTES
           invalid("device memory exceeds the #{RootStartup::CONTIGUOUS_POOL_MAX_BYTES >> 20} MiB contiguous pool", 'devices.dma_memory')
         end
-        # The apps budget is carved from root_memory as a principal's is (property 19).
-        promised = principals.sum { |row| row.fetch('memory') } + @apps.memory + baseline + device_memory
-        if promised > root_memory
-          invalid('principal budgets, the apps budget, system baseline and device memory exceed root memory', 'principals.memory')
-        end
         console = text(machine, 'console')
         hostlink = text(machine, 'hostlink')
         check_uarts(rows, console, hostlink)
@@ -770,6 +815,12 @@ module Erx
         invalid('duplicate shell principal', 'shell_principals') unless shell.map { |row| row.fetch('principal') }.uniq.size == shell.size
         rows['shell_principals'] = shell.sort_by { |row| row.fetch('principal') }
         check_and_place(rows, root_memory: root_memory, baseline: baseline)
+        rows['principals'] = with_principal_memory(rows)
+        held = held_parts(rows, baseline: baseline, device_memory: device_memory)
+        apps_memory = apps_remainder(rows, held, root_memory: root_memory)
+        rows['apps'] = rows.fetch('apps').map { |row| row.merge('memory' => apps_memory) }
+        check_enabled_packages(apps_memory)
+        promised = @apps == NO_APPS ? root_memory - apps_memory : root_memory
         check_pin_controller(rows)
         system_principal = reference(machine, 'system_principal', 'principal')
         # The system principal's sessions are root_N (erx_domain_core:session_prefix/3),
@@ -798,7 +849,8 @@ module Erx
           invalid('limit must be positive', "machine.#{key}") unless header.fetch(key).positive?
         end
         report = { 'root_image_private_bytes' => root_private_bytes, 'root_memory' => root_memory,
-                   'dma_memory' => device_memory, 'promised_memory' => promised,
+                   'dma_memory' => device_memory, 'promised_memory' => promised, 'apps_memory' => apps_memory,
+                   'held_memory' => held.values.sum,
                    'effective_system_cpuset' => system_cpus,
                    'effective_users_cpuset' => users_cpus, 'boot_pin_rows' => boot_pin_rows(rows),
                    # Whether the console logs root in at boot (root_party), so that a boot's
@@ -918,6 +970,7 @@ module Erx
         check_state_servers(rows)
         check_bluetooth_domains(rows)
         check_connections(rows)
+        rows['limits'] = with_record_lanes(rows)
         RootStartup.check(loadable: root_loadable_bytes, baseline: baseline,
                           root_memory: root_memory, platform: @context.platform)
       end
@@ -952,9 +1005,6 @@ module Erx
         record = records('apps').first
         return NO_APPS unless record
 
-        memory = number(record, 'memory')
-        invalid('the apps budget must be positive and page-aligned', 'apps.memory') unless
-          memory.positive? && (memory % @codec.constant('page_size')).zero?
         max = record.properties.key?('max') ? number(record, 'max') : @codec.constant('apps_max_default')
         limit = @codec.constant('apps_max_limit')
         invalid("max is outside 1 to #{limit}", 'apps.max') unless max.between?(1, limit)
@@ -966,7 +1016,7 @@ module Erx
           invalid("#{key} names a service twice", "apps.#{key}") unless names.uniq.size == names.size
           names.freeze
         end
-        AppsRow.new(memory: memory, services: services, max: max, gatt: gatt)
+        AppsRow.new(services: services, max: max, gatt: gatt)
       end
 
       def one(record, key)
@@ -1151,7 +1201,7 @@ module Erx
           grant = share(record, 'grant')
           cpus, rate = effective_share(grant, parent_cpus)
           invalid('principal grant exceeds users', 'principal.grant') if rate > parent_rate
-          values = { 'name' => record.name, 'memory' => number(record, 'memory'), 'grant' => grant,
+          values = { 'name' => record.name, 'memory' => 0, 'grant' => grant,
                      'domains' => number(record, 'domains'), 'names' => number(record, 'names'),
                      'default_limits' => reference(record, 'default_limits', 'limits'),
                      'ceiling_limits' => reference(record, 'ceiling_limits', 'limits') }
@@ -2602,7 +2652,7 @@ module Erx
         end
         services = service_indices.sort.map { |index| { 'service' => index, 'facet' => granted.call(index) } }
         jit_runtime = named_artifact(DomainStartup::APP_TEMPLATE.jit_runtime, 'executable', field: 'apps')
-        [[{ 'memory' => @apps.memory, 'max' => @apps.max, 'app_template' => template,
+        [[{ 'max' => @apps.max, 'app_template' => template,
             'jit_runtime' => jit_runtime.fetch('entry'),
             'packages_facet' => granted.call(tree.call('packages_service')),
             'system_facet' => granted.call(tree.call('system_service')),
@@ -2705,9 +2755,6 @@ module Erx
           enabled = record.properties.key?('enable') && yes?(record, 'enable')
           Package.new(name: record.name, sha256: package.fetch('sha256'), enabled: enabled, memory: package.fetch('memory'))
         end
-        memory = rows.select(&:enabled).sum(&:memory)
-        invalid("the enabled packages declare #{memory} bytes, past the apps budget of #{@apps.memory}", 'package.enable') if
-          memory > @apps.memory
         rows.freeze
       end
 
@@ -3591,12 +3638,17 @@ module Erx
       # serves"): a drive window's, an app tree's and a session's lines. A pair with the
       # system domain on either side is none.
       def connection_pairs(tables)
-        services = tables.fetch('services')
-        pairs = tables.fetch('facets').map { |row| [domain_party(services.fetch(row.fetch('service')).fetch('server')), grantee_party(row)] } +
-                tables.fetch('introductions').map { |row| [domain_party(row.fetch('from')), domain_party(row.fetch('to'))] } +
-                unrowed_pairs(tables) + app_tree_pairs(tables)
-        pairs.reject { |pair| pair.include?(nil) }.map(&:sort).uniq
+        joined(tables.fetch('facets').map { |row| facet_pair(row, tables) } +
+               tables.fetch('introductions').map { |row| [domain_party(row.fetch('from')), domain_party(row.fetch('to'))] } +
+               unrowed_pairs(tables) + app_tree_pairs(tables))
       end
+
+      # A facet row's pair: its service's server and its grantee.
+      def facet_pair(row, tables) = [domain_party(tables.fetch('services').fetch(row.fetch('service')).fetch('server')), grantee_party(row)]
+
+      # The distinct unordered pairs among pairs, less those with the system domain on
+      # either side.
+      def joined(pairs) = pairs.reject { |pair| pair.include?(nil) }.map(&:sort).uniq
 
       # The pairs of the grants of interfaces no manifest row grants
       # (check_no_line_services): one case for each such interface abi/services declares,
@@ -3667,9 +3719,122 @@ module Erx
       def party_instances((kind, index), tables) = kind == :domain ? 1 : template_instances(index, tables)
 
       # The limits record a party takes.
-      def party_limits((kind, index), tables)
-        row = tables.fetch(kind == :domain ? 'domains' : 'sessions').fetch(index)
-        tables.fetch('limits').fetch(row.fetch('limits'))
+      def party_limits(party, tables) = tables.fetch('limits').fetch(party_limits_index(party, tables))
+
+      # The index of the limits record a party takes.
+      def party_limits_index((kind, index), tables) = tables.fetch(kind == :domain ? 'domains' : 'sessions').fetch(index).fetch('limits')
+
+      # The limits records with their record lanes (docs/design-domains.md, "Record
+      # lanes"): a connection between a configured domain that serves a files grant and
+      # a party that holds a grant of it (erx_domain_mints:pair_files/3) makes a record
+      # lane and its bell on each party's child for the connection, so each limits
+      # record's outer budget is the one its manifest states, which holds everything else
+      # the budget pays for and which the other checks of outer budgets read, and the
+      # record lanes of the costliest party that takes the record (record_lane_shares).
+      def with_record_lanes(tables)
+        shares = record_lane_shares(tables)
+        tables.fetch('limits').each_with_index.map do |limits, index|
+          lanes = shares.filter_map { |party, bytes| bytes if party_limits_index(party, tables) == index }.max || 0
+          limits.merge('outer' => limits.fetch('outer') + lanes)
+        end
+      end
+
+      # Each party's record lanes, in bytes, by party: a lane, RecordLayout.lane's bytes,
+      # and a bell, dom_bell_pages of page_size, for each instance of each partner of its file pairs, as
+      # connection_counts counts a pair, and, with any pair, one more for a predecessor's
+      # still closing (property 20).
+      def record_lane_shares(tables)
+        lane = ABI::RecordLayout.lane(@codec.schema, 'file').bytes + (@codec.constant('dom_bell_pages') * @codec.constant('page_size'))
+        counts = Hash.new(0)
+        file_pairs(tables).each do |a, b|
+          counts[a] += party_instances(b, tables)
+          counts[b] += party_instances(a, tables)
+        end
+        counts.transform_values { |count| (count + 1) * lane }
+      end
+
+      # The distinct unordered pairs a files grant joins: a facet row of a service whose
+      # grants files_grant checks (files, media) and whose server is a configured domain,
+      # with its grantee, the system domain on neither side and not the server itself, as
+      # the domain service lists them (?ERX_FILES_GRANT_SERVICES).
+      def file_pairs(tables)
+        files = tables.fetch('facets').select do |row|
+          grant_checker(tables.fetch('services').fetch(row.fetch('service')).fetch('interface')) == 'files_grant'
+        end
+        joined(files.map { |row| facet_pair(row, tables) }).reject { |a, b| a == b }
+      end
+
+      # How many sessions of the app template the apps row holds at once, beside the
+      # outer budget of one that has ended (apps_floor).
+      APPS_HELD = 3
+
+      # Each principal with its memory (Manifest.principal_memory), so no edit of a
+      # domain's limits can leave its principal short. Its limits records are read with
+      # their record lanes (with_record_lanes). The memory is carved in whole pages, at
+      # least one, as the library takes a principal's (erx_dom_principal_check), so a
+      # principal that can make nothing still holds a page.
+      def with_principal_memory(tables)
+        displays = servers_of(tables, 'windows').map { |server| domain_party(server) }
+        tables.fetch('principals').each_with_index.map do |principal, number|
+          parties = %w[domains sessions].to_h do |table|
+            kind = table == 'domains' ? :domain : :session
+            [table, tables.fetch(table).each_index.select { |index| tables.fetch(table).fetch(index).fetch('principal') == number }
+                                       .map { |index| [kind, index] }]
+          end
+          served, plain = parties.fetch('domains').partition { |party| displays.include?(party) }
+          limits = ->(list) { list.map { |party| party_limits(party, tables) } }
+          memory = Manifest.principal_memory(domains: limits.call(plain), displays: limits.call(served),
+                                             templates: limits.call(parties.fetch('sessions')),
+                                             ceiling: tables.fetch('limits').fetch(principal.fetch('ceiling_limits')),
+                                             quota: principal.fetch('domains'))
+          page = @codec.constant('page_size')
+          principal.merge('memory' => [(memory + page - 1) / page * page, page].max)
+        end
+      end
+
+      # What root_memory holds before the apps row, each part by its name: the system
+      # baseline, the devices' memory and each principal's derived memory. Their sum is
+      # the report's held_memory, which a harness's edit grows root_memory by
+      # (Manifest.held_memory, Edit.rooted).
+      def held_parts(tables, baseline:, device_memory:)
+        parts = { 'the system baseline' => baseline, "the devices' memory" => device_memory }
+        tables.fetch('principals').each { |row| parts["principal #{row.fetch('name')}"] = row.fetch('memory') }
+        parts
+      end
+
+      # Property 4 of docs/design-system.md ("The manifest"): root_memory, the one figure
+      # a board states for its memory, holds the parts of held (held_parts), and what
+      # remains is the apps row's memory (docs/design-app-model.md, "What the build
+      # derives"), which holds APPS_HELD sessions of the app template beside the outer
+      # budget of one that has ended. A manifest without the row keeps the remainder
+      # unpromised. Answers the remainder in whole pages, as every budget is carved; a
+      # short root_memory is refused naming each part (RootMemoryShort).
+      def apps_remainder(tables, held, root_memory:)
+        page = @codec.constant('page_size')
+        remainder = (root_memory - held.values.sum).clamp(0, nil) / page * page
+        floor = @apps == NO_APPS ? 0 : apps_floor(tables)
+        apps = "the apps row, #{APPS_HELD} sessions of the app template and one ended's outer budget"
+        parts = floor.zero? ? held : held.merge(apps => floor)
+        promised = parts.values.sum
+        return remainder if promised <= root_memory && remainder >= floor
+
+        raise RootMemoryShort.new("root_memory #{root_memory} is #{promised - root_memory} bytes short of the #{promised} it holds: " +
+                                  parts.map { |name, bytes| "#{name} #{bytes}" }.join(', '), held: held.values.sum)
+      end
+
+      # The least the apps row holds: APPS_HELD sessions of the app template, each its
+      # limits' memory and outer budget, and the outer budget of one that has ended.
+      def apps_floor(tables)
+        limits = party_limits([:session, app_template_index(tables)], tables)
+        (APPS_HELD * (limits.fetch('memory') + limits.fetch('outer'))) + limits.fetch('outer')
+      end
+
+      # Property 19's fifth clause on memory: the declared memory of the enabled packages
+      # (check_packages) sums within the apps row's, apps_memory.
+      def check_enabled_packages(apps_memory)
+        memory = @packages.select(&:enabled).sum(&:memory)
+        invalid("the enabled packages declare #{memory} bytes, past the apps budget of #{apps_memory}", 'package.enable') if
+          memory > apps_memory
       end
 
       # A party as a refusal names it.

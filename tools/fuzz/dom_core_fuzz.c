@@ -703,7 +703,8 @@ LLVMFuzzerTestOneInput(const uint8_t *bytes, size_t length)
 {
 	erx_dom_principal_t principal = { .number = 1, .memory = 64 * FUZZ_MIB,
 	    .domains_max = 4, .share = fuzz_grant(UINT64_C(20000000), 0xf),
-	    .default_limits = fuzz_limits(1), .ceiling_limits = fuzz_limits(2) };
+	    .default_limits = fuzz_limits(1), .ceiling_limits = fuzz_limits(2),
+	    .ceiling_wall = 64 * FUZZ_MIB };
 	fuzz_input_t in = {
 		.req = { .id = 5, .principal = 1, .release = 2,
 		    .release_files = 2, .memory = 4 * FUZZ_MIB, .outer = FUZZ_MIB,
@@ -744,7 +745,8 @@ LLVMFuzzerTestOneInput(const uint8_t *bytes, size_t length)
 		.dev_records = { { .index = 0 }, { .index = 1, .holder = 6 } },
 		.principal = { .number = 2, .memory = 16 * FUZZ_MIB, .domains_max = 2,
 		    .share = fuzz_grant(UINT64_C(5000000), 0x3),
-		    .default_limits = fuzz_limits(1), .ceiling_limits = fuzz_limits(2) },
+		    .default_limits = fuzz_limits(1), .ceiling_limits = fuzz_limits(2),
+		    .ceiling_wall = 16 * FUZZ_MIB },
 		.template = { .principal = 1, .flags = ERX_DOM_SPACES,
 		    .release = 2, .release_files = 2, .runtime = 1,
 		    .memory = 4 * FUZZ_MIB, .outer = FUZZ_MIB,

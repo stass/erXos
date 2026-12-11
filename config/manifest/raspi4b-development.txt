@@ -97,15 +97,14 @@ limits display
 # model has less of the record's RAM, so its suite packs this manifest with the apps
 # row and root_memory shrunk by the room the model lacks (ProductionImage::Machine.qemu_model).
 principal system
-  memory 429969408
   grant @share.users
   domains 1
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): 2880 MiB, what the 4 GB board
-# leaves beside the system's budgets and the archive's room (root_memory's comment): two
-# apps of 1438 MiB, about 1.40 GiB, each, room for an unkernel machine apiece as separate
+# The apps row (docs/design-packaging.md, "The apps row"): 2779 MiB, what root_memory
+# leaves beside the system's budgets, which the build derives (root_memory's comment): two
+# apps of about 1.36 GiB each, room for an unkernel machine apiece as separate
 # apps, with each session's outer 1 MiB, the outer budget of one that has ended and 1 MiB
 # to spare, or more apps that declare less between them; max 4, the card's dashboard and three more
 # apps a user installs, so the display domain's outer budget pays for four pixel areas,
@@ -114,7 +113,6 @@ principal system
 # quota of one, so max_domains is the eight configured domains, the system principal's one
 # session, the four apps, ntpd and bleuart.
 apps
-  memory 3019898880
   max 4
   services data display net
 machine
@@ -236,7 +234,6 @@ domain network
 # connection's; and two requests in flight; ntpd_clock grants the clock interface's
 # sample operation alone, so ntpd measures and the clock service decides.
 principal ntpd
-  memory 38797312
   grant @share.users
   domains 1
   names 1
@@ -285,7 +282,6 @@ start ntpd
 # service's table, at the login interface's own limits; the manifest check refuses root_line in a release manifest. The start row runs it at boot on a builder's own card
 # and packs it off on the published card (published_enable NO).
 principal bleuart
-  memory 39845888
   grant @share.users
   domains 1
   names 1

@@ -46,6 +46,64 @@ module Erx
         ] }] }
     end
 
+    # The image row of each executable of archive_arguments' archive: one fixed rx
+    # segment.
+    def image(codec)
+      { 'magic' => codec.constant('image_magic'), 'version' => codec.constant('image_version'),
+        'abi_version' => codec.abi_version, 'flags' => codec.member('image_flags', 'fixed'),
+        'span' => 4096, 'fixed_base' => 65536, 'entry' => 0, 'phdr_offset' => 0,
+        'phnum' => 1, 'base_alignment' => 4096,
+        'segments' => [{ 'file_offset' => 4096, 'mem_offset' => 0, 'file_size' => 64,
+                         'mem_size' => 64, 'prot' => codec.member('prot', 'rx'), 'flags' => 0 }] }
+    end
+
+    # The arguments of a Manifest::Context over a structural archive of the domain
+    # release, with a boot script for each of boots and one library file, then
+    # runtimes/emu and runtimes/jit, then system/, the order the archive's sorted paths
+    # take, with its artifacts named as ProductionImage.artifacts names them, and the
+    # device kinds and GATT services of the tree at root. Each boot script names the
+    # release's whole run and starts the client side of the display, which property 18
+    # asks of every script a display's grant holder boots. No file of it is built: it is
+    # what the manifest check reads of an archive, for a unit test, and for a harness's
+    # edit that asks the check what a manifest holds before its image is built
+    # (Manifest::Edit.rooted); the image's own pack then checks the real archive.
+    def archive_arguments(codec, root:, boots:)
+      system = codec.member('entry_flags', 'system')
+      ordinary = codec.member('entry_kind', 'file')
+      executable = codec.member('entry_kind', 'image')
+      domains = [*boots.sort.map { |name| "bin/#{name}.boot" }, 'lib/kernel.beam'].map do |file|
+        path = "domains/erxos/#{file}"
+        { 'path' => path, 'kind' => ordinary, 'flags' => 0,
+          'source' => { 'kind' => 'artifact', 'id' => path, 'sha256' => Digest::SHA256.hexdigest(path) } }
+      end
+      catalog = [
+        *domains,
+        { 'path' => 'runtimes/emu', 'kind' => executable, 'flags' => 0,
+          'source' => { 'kind' => 'artifact', 'id' => 'domain-runtime', 'sha256' => 'd' * 64 }, 'image' => image(codec) },
+        { 'path' => 'runtimes/jit', 'kind' => executable, 'flags' => 0,
+          'source' => { 'kind' => 'artifact', 'id' => 'jit-runtime', 'sha256' => 'e' * 64 }, 'image' => image(codec) },
+        { 'path' => 'system/NOTICES', 'kind' => ordinary, 'flags' => system,
+          'source' => { 'kind' => 'generated', 'producer' => 'notices' } },
+        { 'path' => 'system/manifest', 'kind' => ordinary, 'flags' => system,
+          'source' => { 'kind' => 'generated', 'producer' => 'manifest' } },
+        { 'path' => 'system/root', 'kind' => executable, 'flags' => system,
+          'source' => { 'kind' => 'artifact', 'id' => 'root', 'sha256' => 'a' * 64 }, 'image' => image(codec) }
+      ]
+      paths = catalog.map { |row| row.fetch('path') }
+      runs = boots.to_h do |name|
+        [name, { 'kind' => 'release', 'entry' => 0, 'files' => domains.size, 'started' => DomainStartup::DISPLAY_CLIENT }]
+      end
+      entry = paths.index('system/root')
+      { build_kind: 'development', platform: platform, root_entry: entry,
+        artifacts: { 'root' => { 'kind' => 'executable', 'entry' => entry },
+                     'emu' => { 'kind' => 'executable', 'entry' => paths.index('runtimes/emu') },
+                     'jit' => { 'kind' => 'executable', 'entry' => paths.index('runtimes/jit') } }.merge(runs, images),
+        catalog: catalog,
+        provenance: [{ 'path' => 'fixture/root.c', 'sha256' => 'a' * 64, 'license' => 'BSD-2-Clause', 'evidence' => 'fixture',
+                       'status' => 'permanent', 'notice' => "original\xffnotice".b }],
+        device_kinds: DeviceKinds.context_rows(root), gatt_services: GattDecl.services(root: root, schema: codec.schema) }
+    end
+
     # extra_files are further entries, { path:, snapshot: }, which the wire format
     # carries and the manifest's catalog binds like any other: file entries, or
     # image entries planned as the root's is when the file says image: true, or

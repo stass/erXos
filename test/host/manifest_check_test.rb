@@ -149,14 +149,13 @@ class ManifestCheckTest < Minitest::Test
   end
 
   # The pcie suite's base manifest, the development manifest without the web domain
-  # (PcieDomain), passes the check and keeps the root's margin, since the web domain
-  # gives back the room it took.
+  # (PcieDomain), passes the check, and its apps row takes all root_memory leaves.
   def test_the_pcie_domain_s_manifest_is_accepted
     platform = Erx::Platform.load(root: ROOT, name: 'qemu-virt')
     result = admit(Erx::PcieDomain.manifest_source(ROOT, platform: platform))
     view = @codec.open('manifest', result.bytes)
     assert_equal 4, view.count('domains')
-    assert_equal 8 << 20, result.report.fetch('root_memory') - result.report.fetch('promised_memory')
+    assert_equal result.report.fetch('root_memory'), result.report.fetch('promised_memory')
   end
 
   # The pcie QEMU suite's manifest (PcieDomain.manifest), on MediumBoot's machine, passes
@@ -197,15 +196,17 @@ class ManifestCheckTest < Minitest::Test
     assert_equal 1, view.count('images')
   end
 
-  # Each manifest's root_memory is what its budgets promise and an 8 MiB margin no one
-  # is promised: the site manifest's, made from the development one, keeps the margin,
-  # since each domain it leaves out gives back the room it took
-  # (Manifest::Edit.without_domain), the display unit's DMA memory included.
-  def test_root_memory_is_the_promise_and_the_margin_in_both_manifests
-    [@source, site_manifest].each do |source|
-      report = admit(source).report
-      assert_equal 8 << 20, report.fetch('root_memory') - report.fetch('promised_memory')
-    end
+  # The development manifest promises all of root_memory, the apps row taking what the
+  # principals leave, and the packer reports that remainder. The site manifest, made
+  # from it without the apps row (Manifest::Edit.without_apps) and the domains it leaves
+  # out, promises less than its root_memory by a remainder no one takes, which is less
+  # than the development manifest's apps row.
+  def test_the_apps_row_takes_what_root_memory_leaves
+    development, site = [@source, site_manifest].map { |source| admit(source).report }
+    assert_equal development.fetch('root_memory'), development.fetch('promised_memory')
+    assert_operator development.fetch('apps_memory'), :>, 0
+    assert_equal site.fetch('root_memory') - site.fetch('promised_memory'), site.fetch('apps_memory')
+    assert_operator site.fetch('apps_memory'), :<, development.fetch('apps_memory')
   end
 
   # The website's manifest, made from the development one.
@@ -761,7 +762,7 @@ class ManifestCheckTest < Minitest::Test
   # places the device: block, which path names.
   def block_drive_source(holder: '@domain.disk', holders: USB_HOLDERS, block: extra_block_row, path: '/extra@0')
     disk = @source[/^domain usb\n(?:  .*\n)*/].sub("domain usb\n", "domain disk\n")
-    room = Erx::Manifest::Edit.grow(media_source(holders), { %w[machine max_domains] => 1 })
+    room = Erx::Manifest::Edit.grow(media_source(holders), { %w[machine max_domains] => 1, %w[machine root_memory] => 64 << 20 })
     [room + SPARE_UNIT + disk + "unit extra\n  placement \"extra\"\n  holder #{holder}\n" + drive_window('disk0', device: path),
      context(platform: usb_platform(extra: [block], spare: [spare_block_row]))]
   end
@@ -1022,9 +1023,9 @@ class ManifestCheckTest < Minitest::Test
   # outside the enum's declared members is (abi/services/svc.txt).
   def test_an_svc_facet_granting_rx_is_refused
     tree = "service ntp_tree\n  server @domain.web\n  interface svc\n"
-    %w[ro rw].each { |rights| admit(@source + tree + files_facet('ntp_tree', '@session.system', rights: rights)) }
+    %w[ro rw].each { |rights| admit(roomy + tree + files_facet('ntp_tree', '@session.system', rights: rights)) }
     error = assert_raises(Erx::ABI::SchemaError) do
-      admit(@source + tree + files_facet('ntp_tree', '@session.system', rights: 'rx'))
+      admit(roomy + tree + files_facet('ntp_tree', '@session.system', rights: 'rx'))
     end
     assert_match(/parameter rights is one of ro, rw/, error.message)
   end
@@ -1059,24 +1060,28 @@ class ManifestCheckTest < Minitest::Test
     "service #{as}\n  name \"#{name}\"\n  server #{server}\n  interface svc\n"
   end
 
+  # The development manifest with root_memory grown by 64 MiB, room for the record lanes
+  # and the principals' derived memory a test's added rows take, so it judges its rows alone.
+  def roomy = Erx::Manifest::Edit.grow(@source, { %w[machine root_memory] => 64 << 20 })
+
   # No two service trees share a name (docs/design-app-trees.md, AT9): two services of
   # interface svc named wifi on two servers are refused, as one beside a files service of
   # that name is not, since only svc services are trees at /svc.
   def test_two_svc_services_of_one_name_are_refused
-    admit(@source + svc_tree('wifi') + "service wifi_files\n  name \"wifi\"\n  server @domain.network\n  interface files\n")
+    admit(roomy + svc_tree('wifi') + "service wifi_files\n  name \"wifi\"\n  server @domain.network\n  interface files\n")
     refused(Erx::Manifest::Invalid, 'service.name',
-            @source + svc_tree('wifi') + svc_tree('wifi', server: '@domain.network', as: 'wifi_network'),
+            roomy + svc_tree('wifi') + svc_tree('wifi', server: '@domain.network', as: 'wifi_network'),
             message: /two services of interface svc share the name wifi/)
   end
 
   # Every start row's name is a principal's, so no svc service is named like a principal
-  # (AT9): beside a principal wifi, which takes one more of max_domains and 36 MiB of the
-  # system principal's memory, a service tree named wifi is refused, and one named
+  # (AT9): beside a principal wifi, which takes one more of max_domains and its derived
+  # memory of root_memory, a service tree named wifi is refused, and one named
   # otherwise is admitted.
   def test_an_svc_service_named_like_a_principal_is_refused
-    wifi = "principal wifi\n  memory 37748736\n  grant @share.users\n  domains 1\n  names 1\n" \
+    wifi = "principal wifi\n  grant @share.users\n  domains 1\n  names 1\n" \
            "  default_limits @limits.native\n  ceiling_limits @limits.native\n"
-    source = Erx::Manifest::Edit.grow(@source, { ['principal system', 'memory'] => -37_748_736, %w[machine max_domains] => 1 }) + wifi
+    source = Erx::Manifest::Edit.grow(roomy, { %w[machine max_domains] => 1 }) + wifi
     admit(source + svc_tree('bluetooth'))
     refused(Erx::Manifest::Invalid, 'service.name', source + svc_tree('wifi'),
             message: /service wifi of interface svc is named like principal wifi/)
@@ -1086,8 +1091,8 @@ class ManifestCheckTest < Minitest::Test
   # configured domain to the system domain is refused, and one granting it to root's
   # session template is admitted.
   def test_an_svc_facet_granted_to_the_system_domain_is_refused
-    admit(@source + svc_tree('bluetooth') + files_facet('bluetooth', '@session.system'))
-    refused(Erx::Manifest::Invalid, 'facet.grantee', @source + svc_tree('bluetooth') + files_facet('bluetooth', 'system'),
+    admit(roomy + svc_tree('bluetooth') + files_facet('bluetooth', '@session.system'))
+    refused(Erx::Manifest::Invalid, 'facet.grantee', roomy + svc_tree('bluetooth') + files_facet('bluetooth', 'system'),
             message: /the system domain holds no facet of interface svc: bluetooth/)
   end
 
@@ -1095,15 +1100,8 @@ class ManifestCheckTest < Minitest::Test
   # The development manifest's system_baseline, which the sums below fit against.
   def baseline = Integer(@source[/^  system_baseline (\d+)$/, 1])
   def root_memory = Integer(@source[/^  root_memory (\d+)$/, 1])
-  # The apps row's budget, which property 4 counts within root_memory.
-  def apps_memory = Integer(@source[/^apps\n  memory (\d+)$/, 1])
-  # The development manifest with the system principal's budget set to bytes.
-  def with_system_memory(bytes) = changed(@source.sub(/^(principal system\n  memory )\d+$/) { "#{Regexp.last_match(1)}#{bytes}" })
-
-  def test_budgets_over_root_memory_are_refused
-    refused(Erx::Manifest::Invalid, 'principals.memory', with_system_memory(root_memory - baseline + 4096),
-            message: /principal budgets, the apps budget, system baseline and device/)
-  end
+  # The development manifest with root_memory set to bytes.
+  def with_root_memory(bytes) = Erx::Manifest::Edit.set(@source, { %w[machine root_memory] => bytes })
 
   # The platform's DMA reservations, which property 4 counts beside the budgets.
   # The memory of the devices of the units the development manifest places: an unplaced
@@ -1114,12 +1112,19 @@ class ManifestCheckTest < Minitest::Test
              .sum { |unit| unit.fetch('devices').sum { |device| device.fetch('dma_memory') } }
   end
 
-  # Principal and baseline fit with the devices' reservations exactly, and one page
-  # more does not.
-  def test_device_memory_counts_against_root_memory
-    assert admit(with_system_memory(root_memory - baseline - device_memory - apps_memory))
-    refused(Erx::Manifest::Invalid, 'principals.memory',
-            with_system_memory(root_memory - baseline - device_memory - apps_memory + 4096), message: /principal budgets, the apps budget, system baseline and device/)
+  # Seeded (property 4): root_memory holds the system baseline, the devices' memory, each
+  # principal's derived memory and the apps row's least, and the apps row is what
+  # remains. A root_memory of the baseline alone is refused with the sum it holds, the
+  # devices' memory among its parts; that sum, in whole pages, packs; and 1 MiB less is
+  # refused, so the check, not the remainder's arithmetic, stops a short root_memory.
+  def test_root_memory_short_of_what_it_holds_is_refused
+    error = assert_raises(Erx::Manifest::Invalid) { admit(with_root_memory(baseline + (64 << 20))) }
+    assert_match(/the system baseline #{baseline}, the devices' memory #{device_memory}, principal /, error.message)
+    held = Integer(error.message[/short of the (\d+) it holds/, 1])
+    least = (held + 4095) / 4096 * 4096
+    assert admit(with_root_memory(least))
+    refused(Erx::Manifest::Invalid, 'machine.root_memory', with_root_memory(least - 1_048_576),
+            message: /\Amanifest machine.root_memory: root_memory #{least - 1_048_576} is \d+ bytes short of the #{held} it holds/)
   end
 
   def test_a_principal_domain_quota_is_refused
@@ -1153,6 +1158,27 @@ class ManifestCheckTest < Minitest::Test
       end
   end
 
+  # A connection a files grant joins makes a record lane and its bell on each party's
+  # child, 2,109,440 bytes: 32 positions of 256-byte cells, two pages, 32 slots of 64 KiB
+  # and a page for the bell. To the outer budget each QEMU virt record states the packer
+  # adds each record's record lanes, a lane for each instance of each partner
+  # and one for a predecessor still closing, at the costliest party that takes the record:
+  # the storage domain serves root's session and the app template's 4 sessions, the media
+  # domain root's session, and limits session, which root's template and the app template
+  # share, is judged by root's, a client of both. A manifest stating less still packs them.
+  def test_an_outer_budget_holds_its_record_lanes
+    pair = 2_109_440
+    lanes = { 'storage' => (1 + 4 + 1) * pair, 'media' => (1 + 1) * pair, 'session' => (2 + 1) * pair }
+    packed = lambda do |source|
+      view = @codec.open('manifest', admit(source).bytes)
+      view.each('limits').to_h { |row| [view.string(row.fetch('name')), row.fetch('outer')] }
+    end
+    stated = Erx::Manifest::Frontend.read(@source).records.fetch('limits').to_h { |row| [row.name, row.decimal('outer')] }
+    packed.call(@source).each { |name, outer| assert_equal stated.fetch(name) + lanes.fetch(name, 0), outer, name }
+    stated_zero = Erx::Manifest::Edit.set(@source, { ['limits storage', 'outer'] => 0 })
+    assert_equal lanes.fetch('storage'), packed.call(stated_zero).fetch('storage')
+  end
+
   # The storage domain's memory holds its use at rest and both of its volume's cache
   # shares: a page less than the sum is refused, the sum itself admitted.
   def test_a_storage_memory_short_of_its_cache_shares_is_refused
@@ -1183,7 +1209,7 @@ class ManifestCheckTest < Minitest::Test
   # A principal row of the given name granted the share named share, small enough that
   # the development manifest's budgets still fit.
   def principal_row(name, share)
-    "principal #{name}\n  memory 1048576\n  grant @share.#{share}\n  domains 0\n  names 1\n" \
+    "principal #{name}\n  grant @share.#{share}\n  domains 0\n  names 1\n" \
       "  default_limits @limits.native\n  ceiling_limits @limits.native\n"
   end
 
@@ -1214,9 +1240,9 @@ class ManifestCheckTest < Minitest::Test
   def test_loadable_segments_and_baseline_over_root_memory_are_refused
     against = context do |arguments|
       image = arguments.fetch(:catalog).last.fetch('image')
-      image['span'] = 536_870_912 + 4096
+      image['span'] = 671_088_640 + 4096
       image.fetch('segments') << { 'file_offset' => 8192, 'mem_offset' => 4096, 'file_size' => 0,
-                                   'mem_size' => 536_870_912, 'prot' => @codec.member('prot', 'r'), 'flags' => 0 }
+                                   'mem_size' => 671_088_640, 'prot' => @codec.member('prot', 'r'), 'flags' => 0 }
     end
     refused(Erx::Manifest::Invalid, 'root_startup', @source, against, message: /loadable/)
   end

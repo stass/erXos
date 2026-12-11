@@ -258,7 +258,7 @@ class DomPlannerTest < Minitest::Test
     assert_equal '@artifact.jit', runtimes.fetch('network')
     assert_equal '@artifact.emu', runtimes.fetch('storage')
     context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec)
-                                                                .merge(platform: Erx::NetDevice.machine(PLATFORM).record))
+                                                                .merge(platform: Erx::MediumBoot.machine(PLATFORM, manifests: [edited]).record))
     admitted = Erx::Manifest.admit(source: edited, codec: @codec, context: context, planner: @planner)
     assert_equal ManifestContextFixture.rows(edited, 'domain'), admitted.report.fetch('child_plan_instances')
   end
@@ -277,13 +277,13 @@ class DomPlannerTest < Minitest::Test
   end
 
   # Two principals' session templates (property 14), each its principal's, of the
-  # profile split; system and guest split users between them, and guest takes a page
-  # of system's memory. System's quota holds alpha and root's console session, which
+  # profile split; system and guest split users between them. System's quota holds
+  # alpha and root's console session, which
   # the console logs in from system's template (property 17).
   SESSIONS = NARROW +
              LIMITS.sub('limits app', 'limits split').sub('grant @share.users', 'grant @share.narrow')
                    .sub('  spaces none', '  spaces @share.narrow').sub("  flags none\n", "  flags spaces\n") +
-             "principal guest\n  memory 4096\n  grant @share.narrow\n  domains 0\n  names 0\n" \
+             "principal guest\n  grant @share.narrow\n  domains 0\n  names 0\n" \
              "  default_limits @limits.native\n  ceiling_limits @limits.native\n" +
              %w[guest system].map do |principal|
                "session #{principal}\n  limits @limits.split\n  runtime @artifact.emu\n  release @artifact.app\n"
@@ -291,10 +291,8 @@ class DomPlannerTest < Minitest::Test
 
   def with_sessions
     source = with_domains('alpha', quota: 1, share: 'narrow')
-    system = source.sub(/^(principal system\n  memory )(\d+)\n  grant @share\.users$/) do
-      "#{Regexp.last_match(1)}#{Integer(Regexp.last_match(2)) - 4096}\n  grant @share.narrow"
-    end
-    refute_equal source, system, "the system principal's memory and grant"
+    system = source.sub("principal system\n  grant @share.users\n", "principal system\n  grant @share.narrow\n")
+    refute_equal source, system, "the system principal's grant"
     system.sub(/(limits native\n(?:  .*\n)*?  grant )@share\.users/, '\1@share.narrow') + SESSIONS
   end
 
@@ -357,8 +355,9 @@ class DomPlannerTest < Minitest::Test
       row.byteslice(12, 4) == facets.fetch(packages).byteslice(12, 4) &&
         row.byteslice(72, 4).unpack1('V') == @codec.member('mf_grantee', 'system')
     end
-    jit = @codec.decode_layout('erx_mf_apps', bytes, offset: apps, prefix: true).fetch('jit_runtime')
-    assert_equal ["apps template=#{template} first=2 max=4 memory=128974848 principals=5 jit_runtime=#{jit}"],
+    row = @codec.decode_layout('erx_mf_apps', bytes, offset: apps, prefix: true)
+    jit, memory = row.values_at('jit_runtime', 'memory')
+    assert_equal ["apps template=#{template} first=2 max=4 memory=#{memory} principals=5 jit_runtime=#{jit}"],
                  view_lines(bytes, 'apps').grep(/^apps /)
     { 'app-template' => [apps + 12, template - 1,
                          'an apps row whose app_template is not the session template naming no principal'],
@@ -442,47 +441,41 @@ class DomPlannerTest < Minitest::Test
   # erx_dom_plan_session after the configured domains and introductions, as the boot
   # starts it, and recorded before the next. Each principal's quota takes its session
   # here, system's beside root's console session; alpha, configured, takes none. Guest
-  # has a page of memory,
-  # which holds no session of the split profile, so its enabled row fails the build;
-  # left off, it is not planned.
+  # has no room in its domains quota, so its enabled row fails the build; left off, it
+  # is not planned.
   def test_an_enabled_start_row_whose_session_cannot_be_planned_fails_the_build
     fixture = ManifestContextFixture
     source = fixture.substitute(fixture.substitute(with_sessions, fixture::SYSTEM_QUOTA, '\12'), fixture::MAX_DOMAINS, '\14')
-    source = fixture.substitute(source, /^(principal guest\n(?:  .*\n)*?  domains )0$/, '\11')
     admit(source + "start system\n")
     admit(source + "start guest\n  enable NO\n")
     error = assert_raises(Erx::Manifest::Invalid) { admit(source + "start system\nstart guest\n") }
     assert_equal 'start', error.field, error.message
-    assert_match(/session of enabled start row guest with nomem\b/i, error.message)
+    assert_match(/session of enabled start row guest with limit\b/i, error.message)
     # A boot that cannot read the settings file starts the published defaults' rows.
     error = assert_raises(Erx::Manifest::Invalid) do
       admit(source + "start system\nstart guest\n  enable NO\n  published_enable YES\n")
     end
-    assert_match(/session of published-default enabled start row guest with nomem\b/i, error.message)
+    assert_match(/session of published-default enabled start row guest with limit\b/i, error.message)
   end
 
   # Property 17 counts the console's login: the console logs root in from the system
   # principal's template, so that session is planned after the configured domains and
-  # before the start rows, as the boot starts the console before the start table. Alpha
-  # and each session of the split profile take 5 MiB of their principal's memory, their
-  # memory and outer budget. With 10 MiB, system holds alpha and root's console session,
-  # so its start row, which fits beside alpha alone, fails the build. With 5 MiB it holds
-  # alpha alone, so the console's session fails the build with no start row, and a
-  # system principal with no template plans no console session and fits.
+  # before the start rows, as the boot starts the console before the start table. Alpha,
+  # configured, takes no place in system's domains quota. With a quota of one, system
+  # holds root's console session, so its start row fails the build. With none, the
+  # console's session fails the build with no start row, and a system principal with no
+  # template plans no console session and fits.
   def test_the_console_s_session_counts_beside_the_start_rows
     fixture = ManifestContextFixture
-    domain = 4_194_304 + 1_048_576
-    memory = /^(principal system\n  memory )\d+$/
-    source = fixture.substitute(fixture.substitute(with_sessions, fixture::SYSTEM_QUOTA, '\12'), fixture::MAX_DOMAINS, '\13')
-    source = fixture.substitute(source, memory, "\\1#{2 * domain}")
+    source = fixture.substitute(fixture.substitute(with_sessions, fixture::SYSTEM_QUOTA, '\11'), fixture::MAX_DOMAINS, '\13')
     admit(source)
     error = assert_raises(Erx::Manifest::Invalid) { admit(source + "start system\n") }
     assert_equal 'start', error.field, error.message
-    assert_match(/session of enabled start row system with nomem\b/i, error.message)
-    alone = fixture.substitute(source, memory, "\\1#{domain}")
+    assert_match(/session of enabled start row system with limit\b/i, error.message)
+    alone = fixture.substitute(source, fixture::SYSTEM_QUOTA, '\10')
     error = assert_raises(Erx::Manifest::Invalid) { admit(alone) }
     assert_equal 'machine.console', error.field, error.message
-    assert_match(/console's session of root with nomem\b/i, error.message)
+    assert_match(/console's session of root with limit\b/i, error.message)
     admit(fixture.substitute(alone, fixture::SESSION_TEMPLATE, ''))
   end
 
@@ -565,12 +558,12 @@ class DomPlannerTest < Minitest::Test
   end
 
   # The boot sums a principal's configured rows into its reserve, which only a configured
-  # domain takes: two rows of 2^63 bytes each wrap the sum, and the view refuses it.
+  # domain takes: two rows of 2^63 bytes each would wrap the sum, but the principal's
+  # memory, which the build derives from them, passes root_memory first, so the build
+  # refuses it there.
   def test_a_reserve_past_two_to_the_64_fails_the_build
     source = with_domains('alpha', 'beta').sub("limits app\n  memory 4194304", "limits app\n  memory 9223372036854775808")
-    error = assert_raises(Erx::Manifest::Invalid) { admit(source) }
-    assert_equal 'view', error.field, error.message
-    assert_match(/refuses the manifest's view: a principal's configured domains' budgets sum past 2\^64 bytes/, error.message)
+    refused(source, 'machine.root_memory', /short of .*principal system 1844674407\d+/)
   end
 
   # Two grants whose exact rates sum to 2.325 CPUs, what system's 3.1 CPUs keep past the
@@ -594,11 +587,10 @@ class DomPlannerTest < Minitest::Test
     refused(with_domains('alpha', 'beta', 'gamma'), 'domain', /configured domain gamma with inval/)
   end
 
-  # Two domains of 8 MiB each past a principal of 16 MiB.
-  def test_budgets_past_their_principal_fail_at_the_domain_that_overflows
-    source = ManifestContextFixture.substitute(with_domains('alpha', 'beta'), /^(?<head>principal system\n  memory )\d+$/,
-                                               '\k<head>16777216')
-    refused(source.sub("limits app\n  memory 4194304", "limits app\n  memory 8388608"), 'domain', /configured domain beta with nomem/)
+  # No manifest leaves a principal short of its configured domains: its memory is derived
+  # from them, so two domains of 8 MiB each plan whatever the principal held before.
+  def test_a_principal_s_memory_holds_its_configured_domains
+    admit(with_domains('alpha', 'beta').sub("limits app\n  memory 4194304", "limits app\n  memory 8388608"))
   end
 
   # Configured domains take no place in their principal's domains quota: three of them
@@ -642,17 +634,17 @@ class DomPlannerTest < Minitest::Test
     assert_match(/the domain library refuses configured domain alpha/, error.message)
   end
 
-  # The seed the shared builder exists for: a principal the Ruby check accepts but
-  # erx_dom_principal_check refuses (memory not a whole number of pages), which ended
-  # the machine at boot while the check planned from a view of its own. Without
-  # configured domains too, since a build always plans.
-  def test_a_principal_the_library_refuses_fails_the_build
+  # A principal's derived memory is whole pages, at least one, which
+  # erx_dom_principal_check takes (memory not a whole number of pages ended the machine
+  # at boot): a limits record of a page and a byte leaves the refusal to the domain that
+  # takes it (test_a_budget_the_library_refuses_fails_the_build), and a principal with
+  # neither domains nor room holds a page. Without configured domains too, since a build
+  # always plans.
+  def test_a_principal_s_derived_memory_is_whole_pages
+    page = @codec.constant('page_size')
     [@plain, @source].each do |source|
-      principal = source.sub(/^(principal system\n(?:  .*\n)*?  memory )(\d+)$/) { "#{Regexp.last_match(1)}#{Integer(Regexp.last_match(2)) - 1}" }
-      refute_equal source, principal
-      error = assert_raises(Erx::Manifest::Invalid) { admit(principal) }
-      assert_equal 'view', error.field, error.message
-      assert_match(/refuses a principal/, error.message)
+      memory = @codec.open('manifest', admit(source).bytes).each('principals').map { |row| row.fetch('memory') }
+      assert(memory.all? { |bytes| bytes.positive? && (bytes % page).zero? }, memory.inspect)
     end
   end
 

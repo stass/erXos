@@ -277,7 +277,7 @@ module Erx
     #   archive;
     # * tmp_growth_mib, added to /tmp's cap, and part of the system growth, since /tmp lives
     #   in the baseline;
-    # * apps_growth_mib, added to both the apps row's memory and root_memory: derived from
+    # * apps_growth_mib, added to root_memory, whose remainder is the apps row's: derived from
     #   memory_mib (Machine.of_ram), and negative on a QEMU model with less RAM than its
     #   board (Machine.qemu_model);
     # * root_mib, the root task's place in MiB from the start of RAM (root_address), counted
@@ -351,6 +351,13 @@ module Erx
       # RAM less fiasco_reserve, which holds root_memory, the archive and what the boot
       # keeps beside them (Manifest::RootStartup.check_archive).
       def root_room_mib = memory_mib - fiasco_reserve_mib
+
+      # This machine with the least RAM, in whole MiB and no less than its own, whose
+      # root_room_mib holds bytes; fiasco_reserve grows with the RAM, so each MiB is tried.
+      def holding(bytes)
+        room_mib = (bytes + (1 << 20) - 1) >> 20
+        with(memory_mib: (memory_mib..).find { |mib| with(memory_mib: mib).root_room_mib >= room_mib })
+      end
 
       # The machine's RAM ranges: the record's, cut to memory_mib from the top
       # (RamRanges.cut), or with the last grown to it (RamRanges.grown) where QEMU's -m sets
@@ -430,13 +437,13 @@ module Erx
         [ram_end, 'the end of RAM']
       end
 
-      # source with the apps row's memory and root_memory each grown by apps_growth_mib, or
-      # source itself on a machine that keeps its manifest's apps row (Manifest::Edit).
+      # source with root_memory grown by apps_growth_mib, which the apps row, its
+      # remainder, takes, or source itself on a machine that keeps its manifest's apps
+      # row (Manifest::Edit).
       def with_apps_growth(source)
         return source if apps_growth_mib.zero?
 
-        Manifest::Edit.grow(source, { %w[apps memory] => apps_growth_mib << 20,
-                                      %w[machine root_memory] => apps_growth_mib << 20 })
+        Manifest::Edit.grow(source, { %w[machine root_memory] => apps_growth_mib << 20 })
       end
 
       # source with this machine's boot timeout stated in its machine record, or source

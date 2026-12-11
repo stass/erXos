@@ -270,7 +270,9 @@ class DomCoreTest < Minitest::Test
     'reserve_session_taken' => ENOMEM.to_s,
     'reserve_overflow' => ENOMEM.to_s,
     'reserve_apart_over' => ENOMEM.to_s,
-    'reserve_apart' => '0'
+    'reserve_apart' => '0',
+    'ceiling_past' => EINVAL.to_s,
+    'ceiling_quota' => '0,0,0'
   }.freeze
 
   def test_each_record_moves_the_view_as_the_domain_then_lives

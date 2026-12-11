@@ -31,10 +31,11 @@ class PosixBenchTest < Minitest::Test
     assert_equal 64 * MIB, value(edited, 'runtime_limits root_session', 'tmp')
     assert_equal value(@source, 'runtime_limits session', 'tmp'), value(edited, 'runtime_limits session', 'tmp')
     assert_equal value(@source, 'limits session', 'memory'), value(edited, 'limits session', 'memory')
-    [['limits root_session', 'limits session', 'memory'], ['principal system', 'principal system', 'memory'],
-     %w[machine machine root_memory]].each do |record, original, field|
-      assert_equal value(@source, original, field) + (128 * MIB), value(edited, record, field), "#{record} #{field}"
-    end
+    assert_equal value(@source, 'limits session', 'memory') + (128 * MIB), value(edited, 'limits root_session', 'memory')
+    # root_memory grows by what the session's growth adds to what it holds, so the apps
+    # row's remainder stays the board's.
+    left = ->(text) { value(text, 'machine', 'root_memory') - Erx::Manifest::Edit.send(:held_memory, text) }
+    assert_equal left.call(@source), left.call(edited)
     # The system principal's ceiling, the system domain's runtime limits, admits that cap.
     assert_equal 64 * MIB, value(edited, 'runtime_limits system', 'tmp')
     assert_equal @platform.memory_mib + 128, Erx::PosixBench.machine(@platform).memory_mib

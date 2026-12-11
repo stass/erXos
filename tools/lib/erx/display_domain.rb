@@ -116,13 +116,10 @@ module Erx
     # sum (docs/design-system.md, "The manifest", property 18): for each session, its
     # pixel area and the side the display reads for it, its own lane.
     CLIENT_AREAS = CLIENT_SESSIONS * (PIXELS + LANE)
-    # The client's principal holds one session of the site manifest's session limits,
-    # its memory and its outer budget, on the users share.
-    CLIENT_MEMORY = (36 << 20) + MediumBoot::DOMAIN_OUTER
     # The client: its principal and session template, whose release is BOOT's, the
     # session's grant of the display, and its start row, enabled, which names the display
     # as the session's, so the session the row keeps is the display's.
-    CLIENT = "principal client\n  memory #{CLIENT_MEMORY}\n  grant @share.users\n  domains #{CLIENT_SESSIONS}\n" \
+    CLIENT = "principal client\n  grant @share.users\n  domains #{CLIENT_SESSIONS}\n" \
              "  names 1\n  default_limits @limits.native\n  ceiling_limits @limits.native\n" \
              "session client\n  limits @limits.session\n  runtime @artifact.emu\n  release @artifact.#{BOOT.name}\n" \
              "  args \"-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx " \
@@ -140,16 +137,14 @@ module Erx
     # outer budget grown by CLIENT_AREAS, whose connections quota already holds the
     # client's (property 20), with no restart, so a failing display fails the cell, and
     # with CLIENT; the
-    # system principal's memory grows by CLIENT_AREAS, root_memory by that and by the
-    # client principal's memory, and max_domains by the client's sessions: the principals'
+    # root_memory grows by what that adds to the principals' memory (Manifest::Edit.rooted),
+    # and max_domains by the client's sessions: the principals'
     # domains quotas sum within max_domains.
     def manifest(source)
-      grown = Manifest::Edit.grow(ProductionImage.without_sessions(source),
-                                { ["limits #{DOMAIN}", 'outer'] => CLIENT_AREAS,
-                                  ['principal system', 'memory'] => CLIENT_AREAS,
-                                  %w[machine root_memory] => CLIENT_AREAS + CLIENT_MEMORY,
-                                  %w[machine max_domains] => CLIENT_SESSIONS })
-      Manifest::Edit.set(grown, { ["domain #{DOMAIN}", 'restarts'] => 0 }) + CLIENT
+      sessionless = ProductionImage.without_sessions(source)
+      grown = Manifest::Edit.grow(sessionless, { ["limits #{DOMAIN}", 'outer'] => CLIENT_AREAS,
+                                                 %w[machine max_domains] => CLIENT_SESSIONS })
+      Manifest::Edit.rooted(sessionless, Manifest::Edit.set(grown, { ["domain #{DOMAIN}", 'restarts'] => 0 }), rows: CLIENT)
     end
 
     # The name of the reference await_screen keeps of a screen that equals none.

@@ -38,7 +38,6 @@ class ErxBuildPrincipalsTest < Minitest::Test
   TEXT
   ALPHA = <<~TEXT
     principal alpha
-      memory 1048576
       grant @share.half
       domains 1
       names 1

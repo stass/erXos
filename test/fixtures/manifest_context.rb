@@ -26,14 +26,7 @@ module ManifestContextFixture
 
   def platform = Erx::StructuralPack.platform
 
-  def image(codec)
-    { 'magic' => codec.constant('image_magic'), 'version' => codec.constant('image_version'),
-      'abi_version' => codec.abi_version, 'flags' => codec.member('image_flags', 'fixed'),
-      'span' => 4096, 'fixed_base' => 65536, 'entry' => 0, 'phdr_offset' => 0,
-      'phnum' => 1, 'base_alignment' => 4096,
-      'segments' => [{ 'file_offset' => 4096, 'mem_offset' => 0, 'file_size' => 64,
-                       'mem_size' => 64, 'prot' => codec.member('prot', 'rx'), 'flags' => 0 }] }
-  end
+  def image(codec) = Erx::StructuralPack.image(codec)
 
   # The archive the development manifest names, as both packs carry it: the domain
   # release under domains/erxos/ with the session boot script its session template
@@ -67,44 +60,7 @@ module ManifestContextFixture
   # here starts it, the display's own among them, unlike the real scripts, so only a
   # test that records what real scripts start (production_image_test) sees that clause
   # refuse.
-  def archive_arguments(codec, boots:)
-    system = codec.member('entry_flags', 'system')
-    ordinary = codec.member('entry_kind', 'file')
-    executable = codec.member('entry_kind', 'image')
-    domains = [*boots.sort.map { |name| "bin/#{name}.boot" }, 'lib/kernel.beam'].map do |file|
-      path = "domains/erxos/#{file}"
-      { 'path' => path, 'kind' => ordinary, 'flags' => 0,
-        'source' => { 'kind' => 'artifact', 'id' => path, 'sha256' => Digest::SHA256.hexdigest(path) } }
-    end
-    catalog = [
-      *domains,
-      { 'path' => 'runtimes/emu', 'kind' => executable, 'flags' => 0,
-        'source' => { 'kind' => 'artifact', 'id' => 'domain-runtime', 'sha256' => 'd' * 64 }, 'image' => image(codec) },
-      { 'path' => 'runtimes/jit', 'kind' => executable, 'flags' => 0,
-        'source' => { 'kind' => 'artifact', 'id' => 'jit-runtime', 'sha256' => 'e' * 64 }, 'image' => image(codec) },
-      { 'path' => 'system/NOTICES', 'kind' => ordinary, 'flags' => system,
-        'source' => { 'kind' => 'generated', 'producer' => 'notices' } },
-      { 'path' => 'system/manifest', 'kind' => ordinary, 'flags' => system,
-        'source' => { 'kind' => 'generated', 'producer' => 'manifest' } },
-      { 'path' => 'system/root', 'kind' => executable, 'flags' => system,
-        'source' => { 'kind' => 'artifact', 'id' => 'root', 'sha256' => 'a' * 64 },
-        'image' => image(codec) }
-    ]
-    paths = catalog.map { |row| row.fetch('path') }
-    runs = boots.to_h do |name|
-      [name, { 'kind' => 'release', 'entry' => 0, 'files' => domains.size, 'started' => Erx::DomainStartup::DISPLAY_CLIENT }]
-    end
-    root = paths.index('system/root')
-    { build_kind: 'development', platform: platform, root_entry: root,
-      artifacts: { 'root' => { 'kind' => 'executable', 'entry' => root },
-                   'emu' => { 'kind' => 'executable', 'entry' => paths.index('runtimes/emu') },
-                   'jit' => { 'kind' => 'executable', 'entry' => paths.index('runtimes/jit') } }.merge(runs, images),
-      catalog: catalog,
-      provenance: [{ 'path' => 'fixture/root.c', 'sha256' => 'a' * 64,
-                     'license' => 'BSD-2-Clause', 'evidence' => 'fixture',
-                     'status' => 'permanent', 'notice' => "original\xffnotice".b }],
-      device_kinds: device_kinds, gatt_services: gatt_services(codec) }
-  end
+  def archive_arguments(codec, boots:) = Erx::StructuralPack.archive_arguments(codec, root: File.expand_path('../..', __dir__), boots: boots)
 
   # The development manifest's text with two configured domains of the domain
   # release app and the runtime emu (arguments), alpha and beta, beta started

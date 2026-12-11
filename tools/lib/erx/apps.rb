@@ -78,15 +78,13 @@ module Erx
                                                test: true)
     # A session of clock's profile, limits app, takes the development manifest's session
     # profile's memory and outer budget; clock's principal holds two at once, so a kept session's
-    # successor is admitted while its predecessor's domain is still being taken down,
-    # and 1 MiB of slack, as the system principal keeps. The machine's root_memory grows
-    # by the principal's memory and max_domains by its two domains, and the storage
+    # successor is admitted while its predecessor's domain is still being taken down.
+    # The machine's root_memory grows by the principal's memory (Manifest::Edit.rooted)
+    # and max_domains by its two domains, and the storage
     # domain's connections quota by the home grants of the two (property 20 of
     # docs/design-system.md).
     LIMITS_MEMORY = 37_748_736
     LIMITS_OUTER = 1_048_576
-    SESSION_MEMORY = LIMITS_MEMORY + LIMITS_OUTER
-    MEMORY = (2 * SESSION_MEMORY) + 1_048_576
     DOMAINS = 2
     TEMPLATE_ARGS = '-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx ' \
                     '-eval ok=application:start(erx_session)'
@@ -105,7 +103,6 @@ module Erx
         peer_held 4096
         peer_held_total 4096
       principal #{PRINCIPAL}
-        memory #{MEMORY}
         grant @share.users
         domains #{DOMAINS}
         names 4
@@ -122,7 +119,7 @@ module Erx
     START = { kept: "start #{PRINCIPAL}\n  enable YES\n  restarts 1\n  restart_period_s 600\n",
               disabled: "start #{PRINCIPAL}\n  enable NO\n  restarts 1\n  restart_period_s 600\n",
               unlisted: '' }.freeze
-    GROWTH = { %w[machine root_memory] => MEMORY, %w[machine max_domains] => DOMAINS,
+    GROWTH = { %w[machine max_domains] => DOMAINS,
                ['limits storage', 'connections'] => DOMAINS }.freeze
 
     PROMPT = SessionDomain::PROMPT
@@ -267,7 +264,7 @@ module Erx
     # The development manifest source with clock's principal and template, whose home grant
     # the build derives, the start row of boot (START), and the machine grown to hold clock's sessions.
     def manifest(source, boot:)
-      Manifest::Edit.grow(source, GROWTH) + APP + START.fetch(boot)
+      Manifest::Edit.rooted(source, Manifest::Edit.grow(source, GROWTH), rows: APP + START.fetch(boot))
     end
 
     # The production checkpoints to the system's command shell, then, in every boot,
@@ -409,9 +406,9 @@ module Erx
         @compiler = compiler
         @linker = linker
         @qemu = qemu
-        @machine = MediumBoot.machine(platform)
         source = platform.manifest_source(@root)
         @manifests = BOOTS.to_h { |boot| [boot, Apps.manifest(source, boot: boot)] }
+        @machine = MediumBoot.machine(platform, manifests: @manifests.values)
       end
 
       def call(cpus:, jobs: 4, build: true, placement: QemuCells::HERE)

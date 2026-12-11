@@ -145,22 +145,32 @@ class MediumBootTest < Minitest::Test
     end
   end
 
-  # The medium manifest gives the system principal room for two more domains, drops its
-  # session template, appends the configured one, which takes a place of max_domains but
-  # none of the principal's domains quota, and leaves every other field of the site
-  # manifest as it was.
+  # The medium manifest gives the system principal room for two more domains, one in its
+  # domains quota, which is the cell's own room, and the configured one, which takes a
+  # place of max_domains but none of the quota, each within its ceiling copy (CEILING) at
+  # the cell's domain wall; drops its session template; grows root_memory by what that
+  # adds to what it holds, so the room root_memory leaves beside it stays the site's
+  # (Manifest::Edit.rooted); and leaves every other record of the site manifest as it was.
   def test_the_medium_manifest_has_room_for_two_domains_and_changes_nothing_else
     site = site_manifest
     grown = Boot.manifest(site)
-    growth = 2 * (Boot::DOMAIN_MEMORY + Boot::DOMAIN_OUTER)
-    memory, root_memory, domains = [/^principal system\n  memory ([0-9]+)$/, /^  root_memory ([0-9]+)$/, /^  max_domains ([0-9]+)$/]
-                                   .map { |pattern| Integer(site[pattern, 1], 10) }
-    quota = Integer(site[/^principal system\n(?:  .*\n)*?  domains ([0-9]+)$/, 1], 10)
-    assert_equal ["principal system\n  memory #{memory + growth}", "  root_memory #{root_memory + growth}",
-                  "  domains #{quota + 1}", "  max_domains #{domains + 2}"],
-                 [grown[/^principal system\n  memory [0-9]+$/], grown[/^  root_memory [0-9]+$/],
-                  grown[/^principal system\n(?:  .*\n)*?(  domains [0-9]+)$/, 1], grown[/^  max_domains [0-9]+$/]]
     sessionless = Erx::ProductionImage.without_sessions(site)
+    root = ->(text) { Erx::Manifest::Edit.value(text, record: 'machine', field: 'root_memory') }
+    left = ->(text) { root.call(text) - Erx::Manifest::Edit.send(:held_memory, text) }
+    assert_equal left.call(sessionless), left.call(grown)
+    assert_operator root.call(grown), :>, root.call(sessionless)
+    assert_equal 1, Erx::Manifest::Edit.value(grown, record: 'principal system', field: 'domains')
+    assert_equal Erx::Manifest::Edit.value(site, record: 'machine', field: 'max_domains') + 2,
+                 Erx::Manifest::Edit.value(grown, record: 'machine', field: 'max_domains')
+    assert_equal Boot::DOMAIN_MEMORY, Erx::Manifest::Edit.value(grown, record: "limits #{Boot::CEILING}", field: 'memory')
+    read = lambda do |text|
+      parsed = Erx::Manifest::Frontend.read(text)
+      [parsed.machine, *parsed.records.values.flatten].to_h { |record| [record.header, record.to_h.except(:line)] }
+    end
+    before, after = read.call(sessionless), read.call(grown)
+    assert_equal ['machine', 'principal system'], before.keys.reject { |header| before[header] == after[header] }
+    added = read.call(sessionless + Boot::DOMAIN_ROW).keys - before.keys
+    assert_equal [*added, "limits #{Boot::CEILING}"].sort, (after.keys - before.keys).sort
     refute_match(/^session /, sessionless)
     refute_match(/^  grantee @session\./, sessionless)
     # Exactly the session template's row and the facet rows granted to it go.
@@ -169,8 +179,6 @@ class MediumBootTest < Minitest::Test
     end
     refute_empty session_rows
     assert_equal session_rows.sum { |row| row.lines.size }, site.lines.size - sessionless.lines.size
-    assert_equal 4, sessionless.lines.zip(grown.lines).count { |left, right| left != right }
-    assert_equal sessionless.lines.size, grown.lines.size - Boot::DOMAIN_ROW.lines.size
     assert grown.end_with?(Boot::DOMAIN_ROW)
     assert_raises(Erx::Error) { Boot.manifest(site.sub(/^  max_domains [0-9]+\n/, '')) }
   end
@@ -187,10 +195,9 @@ class MediumBootTest < Minitest::Test
     figure = ->(text, pattern) { text[pattern, 1].to_i }
     # The figures grow from the site manifest's.
     assert_equal figure.(site, /^  max_domains ([0-9]+)$/) + 3, figure.(grown, /^  max_domains ([0-9]+)$/)
-    growth = 3 * (cell::MEMORY + Boot::DOMAIN_OUTER)
-    assert_equal figure.(site, /^  root_memory ([0-9]+)$/) + growth, figure.(grown, /^  root_memory ([0-9]+)$/)
-    assert_equal figure.(site, /^principal system\n  memory ([0-9]+)$/) + growth,
-                 figure.(grown, /^principal system\n  memory ([0-9]+)$/)
+    left = ->(text) { figure.(text, /^  root_memory ([0-9]+)$/) - Erx::Manifest::Edit.send(:held_memory, text) }
+    assert_equal left.call(Erx::ProductionImage.without_sessions(site)), left.call(grown)
+    assert_equal cell::MEMORY, Erx::Manifest::Edit.value(grown, record: "limits #{Boot::CEILING}", field: 'memory')
     assert_equal %w[storage network bare blk net], grown.scan(/^domain ([a-z]+)$/).flatten
     without_tmp = site.sub(/^(runtime_limits system\n(?:  .*\n)*?)  tmp [0-9]+\n/, '\1')
     assert_raises(Erx::Error) { cell.manifest(without_tmp, system_tmp: 0) }

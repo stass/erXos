@@ -70,9 +70,9 @@ module Erx
     # template is pointed at copies of the session limits and their runtime limits, called
     # ROOT_SESSION, and only the copies change, so every other template of the session
     # limits (a board's ntpd and bleuart, whose principals hold one such session each)
-    # keeps them. Root's session's memory grows by GROWTH_MIB, and so do the system
-    # principal's memory, which admits the session, and the machine's root_memory, which
-    # holds the principal's. A session's runtime limits stay within its principal's
+    # keeps them. Root's session's memory grows by GROWTH_MIB, and the machine's
+    # root_memory by what that adds to the system principal's derived memory, which admits
+    # the session (Manifest::Edit.rooted). A session's runtime limits stay within its principal's
     # ceiling (dom_limits_within, liberx/system/dom_core.c), the system principal's native
     # limits, whose runtime limits are the system domain's own, so their /tmp cap is
     # raised to TMP_MIB too: a cap, charged only as the system domain's /tmp is used,
@@ -85,11 +85,9 @@ module Erx
                                         .then { |text| Manifest::Edit.copy(text, record: 'limits session', name: ROOT_SESSION) }
                                         .then { |text| repointed(text, record: "limits #{ROOT_SESSION}", field: 'runtime_limits') }
                                         .then { |text| repointed(text, record: 'session system', field: 'limits') }
-      grown = Manifest::Edit.grow(with_root_session, { ["limits #{ROOT_SESSION}", 'memory'] => growth,
-                                                       ['principal system', 'memory'] => growth,
-                                                       %w[machine root_memory] => growth })
+      grown = Manifest::Edit.grow(with_root_session, { ["limits #{ROOT_SESSION}", 'memory'] => growth })
       capped = Manifest::Edit.set(grown, { ["runtime_limits #{ROOT_SESSION}", 'tmp'] => tmp, ['runtime_limits system', 'tmp'] => tmp })
-      Manifest::Edit.with_args(capped, record: 'session system', words: ['-pa', GUEST_PATH])
+      Manifest::Edit.rooted(source, Manifest::Edit.with_args(capped, record: 'session system', words: ['-pa', GUEST_PATH]))
     end
 
     # text with field of record, which names the session's record of the field's own kind

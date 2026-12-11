@@ -1262,11 +1262,13 @@ item(id: :host_test_runners_each_runner_lists_by, title: "host-test runners, `te
 
 item(id: :test_machines_sized_by_hand_tools_lib, title: "Test machines sized by hand, `tools/lib/erx/medium_boot.rb` and...", severity: :low) {
   body(text: """
-    Test machines sized by hand, `tools/lib/erx/medium_boot.rb` (`MediumBoot.machine`, 768 MiB) and
-    `tools/lib/erx/system_domain.rb` (`SystemDomain.machine`, 896 MiB): each RAM is a fixed number, not the development
-    machine's RAM plus the room its manifest needs (as `PosixBench.machine` derives its own), so a growth of QEMU virt's
-    record can make a "larger" machine equal or smaller than the development one; on 768 MiB the medium machine equals it.
-    Derive each from `Machine.development(platform)` and the medium manifest's need, checking the raspi4b callers.
+    Test machines sized by hand: `MediumBoot.machine` grows its 768 MiB to hold the root_memory of the manifests a
+    caller passes and `BOOT_ROOM` (`Machine#holding`), but only net_device, apps and bt_domain pass theirs; device_give,
+    display_domain, network_domain, pcie_domain, usb_boot, erl_bench, bench_g5 and medium_boot's own runs take the fixed
+    768 MiB, and `tools/lib/erx/system_domain.rb` (`SystemDomain.machine`) a fixed 896 MiB, so a row such a suite adds can
+    bring back the pack's root_startup refusal. `BOOT_ROOM` itself is an estimate of the archive and what the boot keeps.
+    Derive the machine in the packer from the admitted manifest and the real archive (`Manifest::RootStartup.boot_kept`),
+    so no caller states or forgets it, checking the raspi4b callers.
     """).
   tag(name: :bug).
 }
@@ -1280,6 +1282,7 @@ item(id: :board_principals_sized_by_hand_config, title: "Board principals sized 
     check catches it at build time. Derive those principals' memory from the limits their template names.
     """).
   tag(name: :bug).
+  closed(as: :done, note: "the packer derives each principal's memory from its domains (docs/design-system.md, property 4); no principal states memory").
 }
 
 item(id: :side_locks_stale_tree_refusal, title: "Side locks' stale-tree refusal, `Dependencies#stale`", severity: :low) {
@@ -3327,5 +3330,26 @@ item(id: :tools_erx_mounting_erxos_server_on_mac, title: "tools/erx, mounting an
     machine's files ([design-live.md](design-live.md#the-host-link)).
     """).
   see(target: "docs/design-live.md#the-host-link").
+  tag(name: :planned_feature).
+}
+
+item(id: :packer_reports_least_root_memory, title: "manifest packer: report the least root_memory, and derive the site manifest's and the test cells' figures from it", severity: :medium) {
+  body(text: """
+    The packer derives each principal's memory and the apps row's
+    remainder, and the test cells grow root_memory by what the packer's
+    own check says an edit adds (Manifest::Edit.rooted, held_memory).
+    Three edits still reckon root_memory by hand: without_apps gives back
+    the apps floor from the limits session record by name, without its
+    record lanes, so the site manifest keeps the rest unpromised;
+    without_domain gives back a domain's stated limits and DMA, not its
+    lanes or a principal's one-page floor; and with_unit and moved_unit
+    grow it by DMA, which rooted then reckons again. held_memory reads
+    the figure from the RootMemoryShort refusal and runs a full check
+    per call. The packer should report the least root_memory and the
+    apps floor, and every edit derive from that report. The apps floor's
+    count (APPS_HELD, three sessions) also needs one statement that
+    design-app-model.md, design-system.md and design-packaging.md agree on.
+    """).
+  see(target: "docs/design-system.md#the-manifest").
   tag(name: :planned_feature).
 }

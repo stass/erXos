@@ -37,7 +37,7 @@ module Erx
     # of appnet.
     PACKAGE_ROWS = "service packages\n  server @domain.beta\n  interface files\n" \
                    "service appnet\n  server @domain.alpha\n  interface net\n" \
-                   "apps\n  memory 1048576\n  max 2\n  services appnet\npackage clock\n  input @artifact.package-clock\n  enable YES\n" \
+                   "apps\n  max 2\n  services appnet\npackage clock\n  input @artifact.package-clock\n  enable YES\n" \
                    "package quotes\n  input @artifact.package-quotes\nsigner ops\n  key hex:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\n"
     WINDOWS_PARAMETERS = "  parameter pixels 4194304\n  parameter windows 2\n  parameter clipboard yes\n"
     # The operations operations_grant's grant of inspect names.

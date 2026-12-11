@@ -69,7 +69,7 @@ machine refuses a walk that names `..` with `EINVAL`, as it does for
 its own clients, which resolve `..` themselves, so a host client that
 sends `..` instead sees that error.
 
-The development image boots on 768 MiB, and its apps share about 123 MiB, so
+The development image boots on 768 MiB, and its apps share about 150 MiB, so
 one app of the default 64 MiB runs at a time.
 An app that declares more `memory` than that is refused at install. To run
 one, give the machine more RAM:

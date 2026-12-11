@@ -183,7 +183,7 @@ class ProductionImageTest < Minitest::Test
   # card's manifest keeps the board's apps row, as QEMU's medium's does.
   def test_a_medium_refuses_what_its_kind_does_not_carry
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
-    assert_match(/^apps\n  memory [0-9]+\n  max 4\n  services data display net\n/, pi.manifest_source(ROOT))
+    assert_match(/^apps\n  max 4\n  services data display net\n/, pi.manifest_source(ROOT))
     local = Erx::ImageApps.plan([], enable: [], local: true)
     builders = Erx::ImageApps.plan([CLOCK], enable: [])
     card = 'the raspi4b card is the one the website offers: it carries the kiosk alone and takes no app, signer or --local'
@@ -1147,11 +1147,9 @@ end
     shrunk = model.with_apps_growth(source)
     lacks = (board.memory_mib - board.fiasco_reserve_mib - model.memory_mib + model.fiasco_reserve_mib) << 20
     value = ->(text, record, field) { Erx::Manifest::Edit.value(text, record: record, field: field) }
-    [%w[machine root_memory], %w[apps memory]].each do |record, field|
-      assert_equal value.(source, record, field) - lacks, value.(shrunk, record, field)
-    end
+    assert_equal value.(source, 'machine', 'root_memory') - lacks, value.(shrunk, 'machine', 'root_memory')
     frontend = Erx::Manifest::Frontend
-    assert_equal %w[memory root_memory], changed_fields(frontend.render(frontend.read(source)), shrunk)
+    assert_equal %w[root_memory], changed_fields(frontend.render(frontend.read(source)), shrunk)
 
     codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
     admit = lambda do |text, machine|
@@ -1167,6 +1165,8 @@ end
                                 .archive_max_bytes
     end
     assert_operator room.(shrunk, model), :>=, room.(source, board)
+    apps = ->(text, machine) { admit.(text, machine).report.fetch('apps_memory') }
+    assert_equal apps.(source, board) - lacks, apps.(shrunk, model)
     error = assert_raises(Erx::Manifest::Invalid) { admit.(source, model) }
     assert_equal 'root_startup', error.field, error.message
 
@@ -1190,18 +1190,20 @@ end
     grown = large.board_manifest(ROOT)
     value = ->(text, record, field) { Erx::Manifest::Edit.value(text, record: record, field: field) }
     added = ((3072 - 186) - (PLATFORM.memory_mib - DEVELOPMENT.fiasco_reserve_mib)) << 20
-    [%w[machine root_memory], %w[apps memory]].each do |record, field|
-      assert_equal value.(source, record, field) + added, value.(grown, record, field)
-    end
-    assert_operator value.(grown, 'apps', 'memory'), :>=, 2 << 30
+    assert_equal value.(source, 'machine', 'root_memory') + added, value.(grown, 'machine', 'root_memory')
     frontend = Erx::Manifest::Frontend
-    assert_equal %w[memory root_memory], changed_fields(frontend.render(frontend.read(source)), grown)
+    assert_equal %w[root_memory], changed_fields(frontend.render(frontend.read(source)), grown)
 
     assert_equal [[PLATFORM.ram_first, 3072 << 20]], large.record.fetch('ram')
     codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
     arguments = ManifestContextFixture.arguments(codec).merge(platform: large.record, build_kind: 'development')
-    Erx::Manifest.admit(source: grown, codec: codec, context: Erx::Manifest::Context.new(**arguments),
-                        planner: ManifestContextFixture.accepting_planner)
+    admit = lambda do |text, record|
+      Erx::Manifest.admit(source: text, codec: codec, context: Erx::Manifest::Context.new(**arguments.merge(platform: record)),
+                          planner: ManifestContextFixture.accepting_planner).report.fetch('apps_memory')
+    end
+    apps = admit.(grown, large.record)
+    assert_equal admit.(source, DEVELOPMENT.record) + added, apps
+    assert_operator apps, :>=, 2 << 30
   end
 
   # The room line prints the room root_memory leaves the archive.

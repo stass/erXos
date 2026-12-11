@@ -90,8 +90,9 @@
 #define ERX_DOM_SPACES		0x2u	/* holds SPACES, with a sub-space group */
 #define ERX_DOM_FLAGS_KNOWN	(ERX_DOM_SECRET | ERX_DOM_SPACES)
 
-/* What a plan reserves on a budget for one bell, an IRQ object, a record bell too. */
-#define ERX_DOM_BELL_BYTES	ERX_PAGE_SIZE
+/* What a plan reserves on a budget for one bell, abi/erx_abi.txt's dom_bell_pages. */
+#define ERX_DOM_BELL_BYTES	((uint64_t)ERX_DOM_BELL_PAGES * ERX_PAGE_SIZE)
+
 /* The most devices one configured domain holds, in all its units. */
 #define ERX_DOM_DEVICES_MAX	8u
 /*
@@ -589,6 +590,7 @@ typedef struct erx_dom_principal {
 	erx_grant_t	share;		/* its group's grant under users */
 	erx_runtime_limits_t default_limits;
 	erx_runtime_limits_t ceiling_limits;
+	uint64_t	ceiling_wall;	/* a request's most budget and outer budget */
 } erx_dom_principal_t;
 
 /*

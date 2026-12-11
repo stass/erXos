@@ -6,7 +6,7 @@
 # storage, display and PCIe domains, and the services and facets of the system,
 # storage, network, display and PCIe domains. A board's development manifest is this text followed by
 # the board's own part, config/manifest/BOARD-development.txt, which holds what differs:
-# its machine record, its system principal's memory, its apps row, the display domain's
+# its machine record and root_memory, its apps row, the display domain's
 # limits, which follow from the board's screen and its apps row's pixel areas, the units
 # and windows of its own devices and the domains whose rows name them
 # (Platform#manifest_source). Neither part

@@ -83,19 +83,22 @@ class ErxPkgManifestTest < Minitest::Test
   private
 
   def manifests
+    packed = admitted
     { 'packages' => AbiManifestFixture.packages,
       'release' => AbiManifestFixture.packages(flags: 0, development: false),
       'none' => AbiManifestFixture.valid,
       'release_development' => AbiManifestFixture.packages(flags: 0),
       'two_apps' => AbiManifestFixture.packages(apps: 2),
-      'admitted' => admitted, 'ble' => admitted(ble: true) }
+      'admitted' => packed.bytes, 'admitted_apps_memory' => packed.report.fetch('apps_memory').to_s,
+      'ble' => admitted(ble: true).bytes }
   end
 
   # QEMU virt's development manifest, whose apps row offers the display and the network,
   # with the package quotes and the enabled package clock, the signer ops and a
   # development key of 7s; with ble, the Bluetooth suite's app-cell manifest
   # (BtDomain.app_manifest), whose apps row offers the ble service too, served by the
-  # Bluetooth domain, with gatt nus.
+  # Bluetooth domain, with gatt nus. Answers the admission, whose report's apps_memory is
+  # the apps row's memory as the packer derives it from root_memory.
   def admitted(ble: false)
     codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
     arguments = ManifestContextFixture.arguments(codec)
@@ -111,7 +114,7 @@ class ErxPkgManifestTest < Minitest::Test
     rows = "package quotes\n  input @artifact.package-quotes\n" \
            "package clock\n  input @artifact.package-clock\n  enable YES\n" \
            "signer ops\n  key hex:#{'cd' * 32}\n"
-    Erx::Manifest.admit(source: board + rows, codec: codec, context: context, planner: PLANS_EVERYTHING).bytes
+    Erx::Manifest.admit(source: board + rows, codec: codec, context: context, planner: PLANS_EVERYTHING)
   end
 
   # Compiles SOURCES, with fault's file replaced by its faulted copy, and runs the cases

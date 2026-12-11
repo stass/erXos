@@ -1231,17 +1231,19 @@ erx_dom_apps_place(erx_dom_view_t *view, uint32_t template, uint32_t jit_runtime
 	const uint32_t first = view->nprincipals + 1;
 	const erx_dom_template_t *source;
 	erx_dom_principal_t config;
+	uint64_t wall;
 
 	if (view->apps.max != 0 || max == 0 || max > ERX_APPS_MAX_LIMIT ||
 	    template >= view->ntemplates || view->templates[template].principal != 0 ||
-	    memory == 0 || !dom_page_aligned(memory))
+	    memory == 0 || !dom_page_aligned(memory) ||
+	    !dom_add(view->templates[template].memory, view->templates[template].outer, &wall))
 		return (ERX_EINVAL);
 	source = &view->templates[template];
 	for (uint32_t entry = 0; entry < max; entry++) {
 		config = (erx_dom_principal_t){ .number = first + entry, .memory = memory,
 		    .domains_max = 1, .share = source->grant,
 		    .default_limits = source->runtime_limits,
-		    .ceiling_limits = source->runtime_limits };
+		    .ceiling_limits = source->runtime_limits, .ceiling_wall = wall };
 		if (erx_dom_principal_check(view, &config, &view->principals[first - 1 + entry]) != ERX_OK) {
 			view->nprincipals = first - 1;
 			return (ERX_EINVAL);
@@ -1316,6 +1318,7 @@ dom_plan_in(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 {
 	const erx_dom_principal_t *principal;
 	erx_status_t status;
+	uint64_t wall;
 
 	if (view->ending.how != 0)
 		return (ERX_EBUSY);
@@ -1336,6 +1339,10 @@ dom_plan_in(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 	if (spec->origin.kind != ERX_DOM_PARTIAL_BOOT &&
 	    !dom_limits_within(&spec->runtime_limits,
 	    &principal->ceiling_limits))
+		return (ERX_EINVAL);
+	/* The build holds a principal's quota at its ceiling's wall (property 4). */
+	if (spec->origin.kind == ERX_DOM_REQUEST &&
+	    (!dom_add(spec->memory, spec->outer, &wall) || wall > principal->ceiling_wall))
 		return (ERX_EINVAL);
 	if ((status = dom_check_grants(spec, view, principal)) != ERX_OK)
 		return (status);

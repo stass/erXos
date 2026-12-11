@@ -260,6 +260,7 @@ boot_principals(erx_dom_lib_t *lib, const erx_manifest_view_t *manifest, const e
 {
 	erx_dom_principal_t config;
 	erx_mf_principal_t row;
+	erx_mf_limits_t ceiling;
 
 	lib->view.principals = tables->principals;
 	lib->view.nprincipals = 0;
@@ -268,9 +269,13 @@ boot_principals(erx_dom_lib_t *lib, const erx_manifest_view_t *manifest, const e
 			return ("manifest: a principal row the reader cannot read");
 		config = (erx_dom_principal_t){ .number = index + 1, .memory = row.memory,
 		    .domains_max = row.domains, .share = row.grant };
+		/* A request's wall is its ceiling record's, as the build derives its memory. */
 		if (!boot_limits(manifest, row.default_limits, &config.default_limits) ||
-		    !boot_limits(manifest, row.ceiling_limits, &config.ceiling_limits))
+		    !boot_limits(manifest, row.ceiling_limits, &config.ceiling_limits) ||
+		    !erx_manifest_limits_at(manifest, row.ceiling_limits, &ceiling))
 			return ("manifest: a principal's limits name no limits record");
+		if (__builtin_add_overflow(ceiling.memory, ceiling.outer, &config.ceiling_wall))
+			return ("manifest: a principal's ceiling wall passes 2^64");
 		if (erx_dom_principal_check(&lib->view, &config, &tables->principals[index]) != ERX_OK)
 			return ("manifest: the domain library refuses a principal");
 		/* No handle yet, and not ERX_CAP_NULL, which a budget argument still reads as the caller's own. */

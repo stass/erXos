@@ -88,7 +88,11 @@ Who carves which shape:
   ([section 5.1.7](05-overview.md#517-principal)). The domain library
   carves each principal's budget at boot (`liberx/system/dom_boot.c`).
   A principal the system manifest names gets one from the root, with a
-  guarantee equal to its cap. Every app's principal hangs below one
+  guarantee equal to its cap. The manifest states no principal's
+  memory: the build derives it from the walls of the domains the
+  principal may have, and the board states only `root_memory`
+  ([design-system.md](../design-system.md#the-manifest), property 4).
+  Every app's principal hangs below one
   **apps budget**, whose guarantee equals its cap too; an app's
   principal has no guarantee, and its memory as its cap.
 * A session carves each program's budget elastic (`erx_program_drv.c`
@@ -137,6 +141,15 @@ carved side by side from its principal's.
   to the outer budget directly, so the record of a crash outlives the
   crash
   ([section 8.3.4](08-kernel-interface.md#834-one-request-end-to-end-a-domains-crash-area)).
+A connection between a file server and a domain that holds one of
+its trees also carries two record lanes, about 2 MiB each with
+their bells, one on each side's child budget
+([chapter 14](14-files.md)). The manifest does not state that
+figure: the build derives a lane's size once from the lane's
+layout, the same derivation that sizes it in C, and adds a lane for
+each file-server pair a domain can join, and one more for a
+predecessor still closing, to the outer budget the manifest states
+([design-system.md](../design-system.md#the-manifest)).
 
 Figure 12.1 shows two connected domains.
 
@@ -226,7 +239,10 @@ domain is refused with `ERX_ENOMEM`. A principal with 1 GiB whose
 domains have carved 600 MiB cannot start a domain that asks for 500
 MiB. A session or a requested domain must also leave whole the
 principal's reserve, the memory of its configured domains, so a
-configured domain that ends finds its share again on restart. An
+configured domain that ends finds its share again on restart, and a
+request past the wall of the principal's `ceiling_limits` is refused
+with `ERX_EINVAL` (`dom_plan_in`), since the build sizes the
+principal's quota at that wall. An
 app's domain must also fit the apps budget beside what every
 other app's domains have carved. This arithmetic is built.
 

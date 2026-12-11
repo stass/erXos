@@ -20,11 +20,12 @@ its own, and its code is the OTP application `erx_dashboard`. Everything
 else has a default: 64 MiB of memory, version 1, no license named.
 
 **What a machine's builder writes.** One row of the board's manifest
-says how much memory apps share and which services an app may ask for:
+says which services an app may ask for; the memory apps share is what
+the board's `root_memory` leaves beside its own domains, which the build
+derives:
 
 ```text
 apps
-  memory 268435456
   services display data
 ```
 
@@ -491,8 +492,8 @@ The row's size follows from how the build counts it:
   hold. On QEMU `virt` that is two apps of 60 MiB, each with its
   session's outer budget of 1 MiB, which the two-app tests of
   [Verification and testing](#verification-and-testing) need, and 1 MiB
-  for the outer budget of one that has ended (clause 4): the row's
-  123 MiB (128,974,848 bytes). The two-app fixtures declare 60 MiB, and
+  for the outer budget of one that has ended (clause 4), which the
+  remainder of `root_memory`, 150 MiB, holds. The two-app fixtures declare 60 MiB, and
   an app at the default 64 MiB runs alone there, beside the storage
   domain's 8 MiB for the block cache's shares
   ([design-storage.md](design-storage.md#the-metadata-cache)).

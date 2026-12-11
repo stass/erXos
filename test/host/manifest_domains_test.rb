@@ -941,17 +941,21 @@ class ManifestDomainsTest < Minitest::Test
   # check reads it, so it needs no domain quota.
   OTHER = "share half\n  quota_ns 5000000\n  period_ns 10000000\n  cpuset 15\n  capacity_mcpu 500\n  capacity_first 0\n" \
           "  slice_us 1000\n  grace_us 5\n  base 16\n  ceiling 31\n  flags none\n" \
-          "principal other\n  memory 1048576\n  grant @share.half\n  domains 0\n  names 1\n" \
+          "principal other\n  grant @share.half\n  domains 0\n  names 1\n" \
           "  default_limits @limits.native\n  ceiling_limits @limits.native\n"
 
   # Both templates, service b and its grants to them, and starts. The system
   # principal's domains quota is 2 (with_domains), other's 0.
   def with_display(*starts, served: service('b', '@domain.beta'),
                    grants: [facet('sb', '@session.system', '@service.b'), facet('ob', '@session.other', '@service.b')])
-    halved = with_session(self.class.session, self.class.session('other'))
-             .sub(/^(principal system\n(?:  .*\n)*?  grant )@share.users/, '\1@share.half')
-             .sub(/^(limits native\n(?:  .*\n)*?  grant )@share.users/, '\1@share.half')
-    halved + OTHER + served + grants.join + starts.join
+    halved(with_session(self.class.session, self.class.session('other'))) + OTHER + served + grants.join + starts.join
+  end
+
+  # source with the system principal and the native limits on the half share, so
+  # OTHER's principal, which takes the native limits, holds a grant within its ceiling.
+  def halved(source)
+    source.sub(/^(principal system\n(?:  .*\n)*?  grant )@share.users/, '\1@share.half')
+          .sub(/^(limits native\n(?:  .*\n)*?  grant )@share.users/, '\1@share.half')
   end
 
   # Property 18's display: service b of the windows interface, served by server, with
@@ -1215,8 +1219,8 @@ class ManifestDomainsTest < Minitest::Test
   # grants the system domain and the app template; packages false leaves it out, for a
   # second row.
   PACKAGES = "service packages\n  server @domain.beta\n  interface files\n"
-  def self.apps(memory: 65_536, services: nil, max: nil, packages: true, gatt: nil)
-    "#{PACKAGES if packages}apps\n  memory #{memory}\n#{"  services #{services}\n" if services}#{"  max #{max}\n" if max}" \
+  def self.apps(services: nil, max: nil, packages: true, gatt: nil)
+    "#{PACKAGES if packages}apps\n#{"  services #{services}\n" if services}#{"  max #{max}\n" if max}" \
       "#{"  gatt #{gatt}\n" if gatt}"
   end
 
@@ -1258,20 +1262,34 @@ class ManifestDomainsTest < Minitest::Test
     refused(Erx::Manifest::Invalid, 'principals.domains', for_apps(@source + self.class.apps, 7), message: /apps row's max/)
   end
 
-  def test_an_apps_row_s_max_and_memory_are_bounded
+  def test_an_apps_row_s_max_is_bounded
     refused(Erx::Manifest::Invalid, 'apps.max', for_apps(@source + self.class.apps(max: 0), 8), message: /max is outside 1 to 64/)
     refused(Erx::Manifest::Invalid, 'apps.max', for_apps(@source + self.class.apps(max: 65), 65), message: /max is outside 1 to 64/)
-    refused(Erx::Manifest::Invalid, 'apps.memory', for_apps(@source + self.class.apps(memory: 4097), 8),
-            message: /the apps budget must be positive and page-aligned/)
-    refused(Erx::Manifest::Invalid, 'apps.memory', for_apps(@source + self.class.apps(memory: 0), 8),
-            message: /the apps budget must be positive and page-aligned/)
+    error = assert_raises(Erx::Error) { admit(for_apps(@source + self.class.apps.sub("apps\n", "apps\n  memory 65536\n"), 8)) }
+    assert_match(/unknown or duplicate manifest property/, error.message)
   end
 
-  # Seed: the apps budget left out of property 4's sum within root_memory.
-  def test_the_apps_budget_counts_within_root_memory
-    root_memory = Integer(@source[/^  root_memory (\d+)$/, 1])
-    refused(Erx::Manifest::Invalid, 'principals.memory', for_apps(@source + self.class.apps(memory: root_memory), 8),
-            message: /apps budget/)
+  # The apps row's memory is root_memory's remainder (property 4), which must hold the
+  # row's floor (Check#apps_floor). Seed: the floor left out, so a remainder of one page
+  # passes.
+  def test_the_apps_remainder_holds_the_apps_floor
+    source = for_apps(@source + self.class.apps, 8)
+    remainder = admit(source).report.fetch('apps_memory')
+    short = source.sub(/^(  root_memory )(\d+)$/) { "#{Regexp.last_match(1)}#{Regexp.last_match(2).to_i - remainder + 4096}" }
+    refused(Erx::Manifest::Invalid, 'machine.root_memory', short, message: /short of .*the apps row, 3 sessions/)
+  end
+
+  # Manifest::Edit.rooted grows root_memory by what an edit adds to the principals'
+  # memory as the packer derives it: here room for two more domains in the system
+  # principal's quota and a principal of its own with room for one.
+  def test_rooted_grows_root_memory_by_the_packed_principals_memory
+    memory = ->(source) { @codec.open('manifest', admit(source).bytes).each('principals').sum { |row| row.fetch('memory') } }
+    root = ->(source) { Integer(source[/^  root_memory (\d+)$/, 1]) }
+    grown = halved(Erx::Manifest::Edit.grow(@source, { ['principal system', 'domains'] => 2, %w[machine max_domains] => 3 })) +
+            OTHER.sub("  domains 0\n", "  domains 1\n")
+    rooted = Erx::Manifest::Edit.rooted(@source, grown)
+    assert_operator root.call(rooted), :>, root.call(@source)
+    assert_equal memory.call(rooted) - memory.call(@source), root.call(rooted) - root.call(@source)
   end
 
   def test_a_manifest_holds_at_most_one_apps_row
@@ -1561,16 +1579,17 @@ class ManifestDomainsTest < Minitest::Test
   end
 
   # Seed: an apps row whose max and the manifest's start rows pass start_rows_max.
-  # Each start row is a disabled row of a principal of its own, with a template.
+  # Each start row is a disabled row of a principal of its own, with a template;
+  # root_memory grows by what they hold (Manifest::Edit.rooted).
   def test_the_start_rows_and_every_app_s_row_fit_the_start_table
     rows_max = @codec.constant('start_rows_max')
     max = @codec.constant('apps_max_limit')
     starts = (rows_max - max + 1).times.map do |index|
-      "principal p#{index}\n  memory 4096\n  grant @share.half\n  domains 0\n  names 1\n" \
+      "principal p#{index}\n  grant @share.half\n  domains 0\n  names 1\n" \
         "  default_limits @limits.native\n  ceiling_limits @limits.native\n" \
         "#{self.class.session("p#{index}")}#{self.class.start("p#{index}", "  enable NO\n")}"
     end
-    base = with_display(grants: []) + starts.join
+    base = Erx::Manifest::Edit.rooted(@source, with_display(grants: []) + starts.join)
     admit(for_apps(base + self.class.apps(max: max - 1), max - 1))
     refused(Erx::Manifest::Invalid, 'apps.max', for_apps(base + self.class.apps(max: max), max), message: /start_rows_max/)
   end
@@ -1628,12 +1647,12 @@ class ManifestDomainsTest < Minitest::Test
     arguments = ManifestContextFixture.arguments(@codec)
     @context = Erx::Manifest::Context.new(**arguments.merge(platform: @platform, artifacts: @context.artifacts,
                                                             development_key: "\x07".b * 32))
-    source = for_apps(@source + self.class.apps(memory: 1 << 20, max: 2) + self.class.package('quotes') +
+    source = for_apps(@source + self.class.apps(max: 2) + self.class.package('quotes') +
                        self.class.package('clock', enable: 'YES') + "signer ops\n  key hex:#{'cd' * 32}\n", 2)
     admitted = admit(source)
     assert_equal true, admitted.report.fetch('development_key')
     view = @codec.open('manifest', admitted.bytes)
-    assert_equal [{ 'memory' => 1 << 20, 'max' => 2 }],
+    assert_equal [{ 'memory' => admitted.report.fetch('apps_memory'), 'max' => 2 }],
                  view.each('apps').map { |row| row.except('services', 'app_template', 'packages_facet', 'system_facet', 'jit_runtime') }
     assert_equal 0, view.header.fetch('app_services').fetch('count')
     assert_equal [['clock', 1, "\xab".b * 32], ['quotes', 0, "\xab".b * 32]],
@@ -1684,11 +1703,13 @@ class ManifestDomainsTest < Minitest::Test
     refused(Erx::Manifest::Invalid, 'package', apps + self.class.package('clock') + self.class.package('quotes'),
             message: /pass the apps row's max, 1/)
     refused(Erx::Manifest::Invalid, 'package', @source + self.class.package('clock'), message: /max, 0/)
-    roomy = for_apps(@source + self.class.apps(memory: 65_536, max: 2), 2)
+    roomy = for_apps(@source + self.class.apps(max: 2), 2)
+    budget = admit(roomy).report.fetch('apps_memory')
+    with_packages('clock' => budget - 4096, 'quotes' => 8192)
     admit(roomy + self.class.package('clock', enable: 'YES') + self.class.package('quotes'))
     refused(Erx::Manifest::Invalid, 'package.enable',
             roomy + self.class.package('clock', enable: 'YES') + self.class.package('quotes', enable: 'YES'),
-            message: /declare 69632 bytes, past the apps budget of 65536/)
+            message: /declare #{budget + 4096} bytes, past the apps budget of #{budget}/)
   end
 
   # Admission's steps 7 and 8 in the build's run over the package rows
@@ -1999,15 +2020,15 @@ class ManifestDomainsTest < Minitest::Test
   def test_a_start_rows_template_with_one_domain_holds_ble
     source = lambda do |start: self.class.start('other'), domains: 1|
       with_display(start, served: '', grants: [ble_grant(%w[nus], grantee: '@session.other')])
-        .sub("principal other\n  memory 1048576\n  grant @share.half\n  domains 0\n",
-             "principal other\n  memory 1048576\n  grant @share.half\n  domains #{domains}\n")
+        .sub("principal other\n  grant @share.half\n  domains 0\n",
+             "principal other\n  grant @share.half\n  domains #{domains}\n")
         .sub(ManifestContextFixture::MAX_DOMAINS) { |line| line.sub(/\d+$/) { |count| (count.to_i + domains).to_s } }
     end
     admit(source.call)
     roots = with_display(self.class.start, served: '', grants: [ble_grant(%w[nus], grantee: '@session.system')])
             .gsub("  principal @principal.system\n  limits @limits.app\n", "  principal @principal.other\n  limits @limits.app\n")
-            .sub("principal other\n  memory 1048576\n  grant @share.half\n  domains 0\n",
-                 "principal other\n  memory 1048576\n  grant @share.half\n  domains 2\n")
+            .sub("principal other\n  grant @share.half\n  domains 0\n",
+                 "principal other\n  grant @share.half\n  domains 2\n")
             .sub(ManifestContextFixture::SYSTEM_QUOTA) { "#{Regexp.last_match(1)}1" }
             .sub(ManifestContextFixture::MAX_DOMAINS) { |line| line.sub(/\d+$/) { |count| (count.to_i + 3).to_s } }
     [source.call(start: ''), source.call(domains: 2), source.call(start: self.class.start)].each do |seeded|
@@ -2098,7 +2119,7 @@ class ManifestDomainsTest < Minitest::Test
   LOGIN_DOMAINS = %w[ssh web bluetooth alpha].freeze
   # bleuart's principal, whose session template is the login front end. Only the build
   # check reads it, so it needs no domain quota.
-  BLEUART = "principal bleuart\n  memory 1048576\n  grant @share.users\n  domains 0\n  names 1\n" \
+  BLEUART = "principal bleuart\n  grant @share.users\n  domains 0\n  names 1\n" \
             "  default_limits @limits.native\n  ceiling_limits @limits.native\n"
 
   # The login service, served by server, the domains LOGIN_DOMAINS names, root's
