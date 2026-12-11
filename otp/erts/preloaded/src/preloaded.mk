@@ -20,6 +20,7 @@ PRE_LOADED_ERL_MODULES = \
 	erx_verity_tree \
 	erx_erofs \
 	erx_erofs_file \
+	erx_core_file \
 	erx_prog \
 	erx_prog_grammar \
 	erx_program \

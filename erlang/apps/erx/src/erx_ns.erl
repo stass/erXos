@@ -82,7 +82,7 @@
 
 -type name() :: binary().
 -type rights() :: erx_abi_enums:files_rights().
--type provider() :: release | {erofs, erx_erofs:fs()} | {grant, erx_fs_grants:address(), Tree :: name()}
+-type provider() :: release | core | {erofs, erx_erofs:fs()} | {grant, erx_fs_grants:address(), Tree :: name()}
                   | {facet, Name :: atom()} | {facets, svc}
                   | {own, Name :: atom(), erx_facets:interface(), erx_fs_grants:address(), Tree :: name()}
                   | ended.

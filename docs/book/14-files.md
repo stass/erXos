@@ -138,7 +138,7 @@ pids and numbers are illustrative):
 ```text
 /          release            ro
 /data      facet data         rw
-/tmp       grant <0.212.0>,1  rw   its own erx_ramfs, section 14.4
+/tmp       core               rw   its runtime's file core, section 14.4
 /proc      grant <0.215.0>,1  ro   its own erx_procfs, section 14.5
 ```
 
@@ -175,8 +175,8 @@ flowchart LR
   end
   RD --> G1
   AP --> G2
-  RT --> RF[root's own erx_ramfs]
-  AT --> AF[the app's own erx_ramfs]
+  RT --> RF[root's own file core]
+  AT --> AF[the app's own file core]
 ```
 
 *Figure 14.1. Two domains' namespaces over one storage domain. Each
@@ -797,12 +797,13 @@ smallest one erXos has, and it is built
 > they vanish when their owner stops. It needs no journal, since its
 > files are not meant to outlive a crash.
 
-Every domain that runs ERTS has its own `/tmp`, served by `erx_ramfs`
-in that domain, charged to the domain's budget and lost when the domain
-ends. It is a file server like any other: the runtime mounts its
-grant at `/tmp`, and
-`prim_file` reaches it through `erx_file_remote`, as it reaches the
-storage domain.
+Every domain that runs ERTS has its own `/tmp`, a tree in its
+runtime's file core, charged to the domain's budget and lost when the
+domain ends. Its programs reach it through the file gate, and the
+runtime's own Erlang through `prim_file`'s `core` provider kind, whose
+NIFs step the same tree by names, so both see one `/tmp`. The
+server described below, `erx_ramfs`, is the tree's Erlang form, kept
+as the oracle the core is checked against.
 
 The owner holds the tree. The tree is one Erlang value kept by `/tmp`'s
 owner, the domain's own, as an **own tree**: every callback the

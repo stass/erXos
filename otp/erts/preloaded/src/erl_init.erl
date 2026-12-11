@@ -18,7 +18,8 @@
 %% limitations under the License.
 %%
 %% Modified by erXos: prim_socket and prim_net are not preloaded, so their on_load and
-%% init calls, and the if_loaded/2 guard that skipped them, are removed.
+%% init calls, and the if_loaded/2 guard that skipped them, are removed; erx_core_file's
+%% static NIFs, prim_file's core provider kind, load beside prim_file's.
 %%
 %% %CopyrightEnd%
 %%
@@ -41,6 +42,7 @@ start(Mod, BootArgs) ->
     erl_tracer:on_load(),
     prim_buffer:on_load(),
     prim_file:on_load(),
+    erx_core_file:on_load(),
     %% Proceed to the specified boot module
     run(Mod, boot, BootArgs).
 

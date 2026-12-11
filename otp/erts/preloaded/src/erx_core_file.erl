@@ -1,0 +1,508 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+-module(erx_core_file).
+-moduledoc """
+prim_file's `core` provider kind (docs/design-tmp.md, "Erlang on /tmp"): the
+session's /tmp is the tree of the runtime's file core, which its programs
+reach through the file gate, and the runtime's own Erlang reaches it here,
+through the NIFs of otp/erts/emulator/nifs/erxos/erx_core_file_nif.c, as one
+image of that core. Programs and Erlang see one /tmp.
+
+prim_file resolves a path through erx_path, walking /tmp with walk/1 and
+reading its links with link_text/1, and hands the operation the names it
+reached from /tmp's root: `{target, Names}`, or `{parent, Dir, Name}` for one
+that creates, deletes or renames. The NIFs check every name again, since any
+process can call them with any term.
+
+An open file is OTP's `#file_descriptor{}` with this module as its module,
+so `file` dispatches the open file's operations here. Its data holds the
+core's open, a NIF resource that closes once: at close/1, at its opener's
+exit, or when it is collected; the opening process, which alone may use it,
+as stock's raw files are used; and an atomics array of its offset. Each read
+or write is one step of the core of at most 64 KiB; a longer one is a run of
+them.
+
+A call the core does not offer, a hard or symbolic link's making and statfs,
+answers enotsup. It calls only BIFs and preloaded modules, since it runs in
+whatever process reads a path, the code server included.
+""".
+
+-export([walk/1, link_text/1, read_file_info/1, read_link/1, list_dir/1, make_dir/1, make_dir/2, delete/1,
+         del_dir/1, rename/2, set_attr/2, write_file_info/2, set_cwd/1, read_file/1]).
+-export([open/2, open_flags/3, opened_type/1, dirents/1, set_open/2]).
+-export([close/1, read/2, read_line/1, pread/2, pread/3, write/2, pwrite/2, pwrite/3, position/2,
+         truncate/1, sync/1, datasync/1, advise/4, allocate/3, read_handle_info/2, sendfile/8,
+         ipread_s32bu_p32bu/3]).
+-export([on_load/0]).
+
+-include("file.hrl").
+-include("generated/erx_abi.hrl").
+
+-define(OFFSET, 1).
+-define(UNIT, 65536).
+-define(LINE_READ, 256).
+-define(LISTING_MAX, 1048576).
+
+-type names() :: [binary()].
+-type where() :: {target, names()} | {parent, names(), binary()}.
+-type posix() :: atom().
+
+on_load() ->
+    ok = erlang:load_nif(atom_to_list(?MODULE), 0).
+
+%% The NIFs (erx_core_file_nif.c) --------------------------------------------
+
+walk_nif(_Names) -> erlang:nif_error(undef).
+info_nif(_Names) -> erlang:nif_error(undef).
+open_nif(_Names, _Access, _Options, _Mode) -> erlang:nif_error(undef).
+close_nif(_Open) -> erlang:nif_error(undef).
+fstat_nif(_Open) -> erlang:nif_error(undef).
+setattr_nif(_Open, _Change) -> erlang:nif_error(undef).
+pread_nif(_Open, _Offset, _Size) -> erlang:nif_error(undef).
+pwrite_nif(_Open, _Offset, _Bytes) -> erlang:nif_error(undef).
+readdir_nif(_Open, _Cookie) -> erlang:nif_error(undef).
+make_dir_nif(_Names, _Mode) -> erlang:nif_error(undef).
+delete_nif(_Names, _What) -> erlang:nif_error(undef).
+rename_nif(_From, _To) -> erlang:nif_error(undef).
+read_link_nif(_Names) -> erlang:nif_error(undef).
+
+%% By names ------------------------------------------------------------------
+
+%% erx_path's walk callback: the kind of each name passed, and how the walk ended.
+-spec walk(names()) -> {[directory | link | other], ok | {error, posix()}}.
+walk(Names) -> walk_nif(Names).
+
+link_text(Names) -> read_link_nif(Names).
+
+-spec read_file_info(where()) -> {ok, #file_info{}} | {error, posix()}.
+read_file_info({target, Names}) -> info(info_nif(Names)).
+
+read_link({target, Names}) -> read_link_nif(Names).
+
+list_dir({target, Names}) ->
+    with_open(Names, read, [directory], fun(Open) -> listing(Open, 0, 0, []) end).
+
+%% A directory, made with stock's mode less the umask, or with a native program's Mode.
+make_dir(Where) -> make_dir(Where, 8#755).
+
+make_dir({parent, Dir, Name}, Mode) -> make_dir_nif(Dir ++ [Name], Mode band 8#7777).
+
+delete({parent, Dir, Name}) -> delete_nif(Dir ++ [Name], file).
+
+del_dir({parent, Dir, Name}) -> delete_nif(Dir ++ [Name], directory).
+
+rename({parent, FromDir, FromName}, {parent, ToDir, ToName}) ->
+    rename_nif(FromDir ++ [FromName], ToDir ++ [ToName]).
+
+%% A chmod's, a truncate's or a utimens's Change, {mode, Mode}, {size, Size} or {times,
+%% Atime, Mtime} (erx_file_remote:time_set()), through an open of the file. A size on a
+%% directory is eisdir, as kern_truncate answers.
+set_attr({target, Names}, Change) ->
+    case {info_nif(Names), Change} of
+        {{ok, {directory, _, _, _, _, _, _, _}}, {size, _}} -> {error, eisdir};
+        {{ok, {Kind, _, _, _, _, _, _, _}}, _} ->
+            with_open(Names, setattr_access(Kind, Change), [], fun(Open) -> setattr(Open, Change) end);
+        {Error, _} -> Error
+    end.
+
+%% A size is set through an open that writes; anything else through one that reads, which a
+%% symbolic link has none of: a link's own attributes are not set here (enotsup).
+setattr_access(symlink, _) -> none;
+setattr_access(_, {size, _}) -> write;
+setattr_access(_, _) -> read.
+
+%% Stock's write_file_info_1 in its order, the mode then the times, which prim_file has
+%% worked out as POSIX seconds. /tmp keeps one owner, so an owner other than 0 is eperm.
+write_file_info({target, _} = Where, #file_info{uid = Uid, gid = Gid, mode = Mode, atime = Atime, mtime = Mtime}) ->
+    Steps = [{owner, Id} || Id <- [Uid, Gid], is_integer(Id)]
+        ++ [{mode, Mode band 8#7777} || is_integer(Mode)]
+        ++ [{times, seconds(Atime), seconds(Mtime)} || is_integer(Atime) orelse is_integer(Mtime)],
+    steps(Where, Steps).
+
+steps(_Where, []) -> ok;
+steps(Where, [{owner, 0} | Steps]) -> steps(Where, Steps);
+steps(_Where, [{owner, _} | _]) -> {error, eperm};
+steps(Where, [Change | Steps]) ->
+    case set_attr(Where, Change) of
+        ok -> steps(Where, Steps);
+        Error -> Error
+    end.
+
+seconds(Seconds) when is_integer(Seconds) -> {set, Seconds, 0};
+seconds(_) -> omit.
+
+set_cwd({target, Names}) ->
+    case info_nif(Names) of
+        {ok, {directory, _, _, _, _, _, _, _}} -> ok;
+        {ok, _} -> {error, enotdir};
+        Error -> Error
+    end.
+
+read_file({target, Names}) ->
+    with_open(Names, read, [], fun(Open) -> read_all(Open, 0, []) end).
+
+read_all(Open, Offset, Read) ->
+    case pread_nif(Open, Offset, ?UNIT) of
+        {ok, <<>>} -> {ok, iolist_to_binary(lists:reverse(Read, []))};
+        {ok, Data} -> read_all(Open, Offset + byte_size(Data), [Data | Read]);
+        Error -> Error
+    end.
+
+%% Runs Act on an open of Names, which closes after it whatever Act answered.
+with_open(_Names, none, _Options, _Act) ->
+    {error, enotsup};
+with_open(Names, Access, Options, Act) ->
+    case open_nif(Names, Access, Options, 0) of
+        {ok, Open} ->
+            try Act(Open) after close_nif(Open) end;
+        Error ->
+            Error
+    end.
+
+%% A page at a time from the cookie the last row gave, until an empty page.
+listing(_Open, _Cookie, Taken, _Pages) when Taken > ?LISTING_MAX ->
+    {error, eio};
+listing(Open, Cookie, Taken, Pages) ->
+    case readdir_nif(Open, Cookie) of
+        {ok, []} ->
+            {ok, [Name || Page <- lists:reverse(Pages, []), Name <- Page]};
+        {ok, Rows} ->
+            {_, _, _, Next} = last(Rows),
+            Page = [Name || {Name, _, _, _} <- Rows, Name =/= <<".">>, Name =/= <<"..">>],
+            listing(Open, Next, Taken + length(Rows), [Page | Pages]);
+        Error ->
+            Error
+    end.
+
+%% Opening -------------------------------------------------------------------
+
+%% prim_file:open/2's open, its Modes read as stock's are (erx_file_remote:open_mode/1).
+-spec open(where(), list()) -> {ok, #file_descriptor{}} | {error, posix()}.
+open(Where, Modes) ->
+    opened(Where, erx_file_remote:open_mode(Modes)).
+
+%% A native program's open, its flags read as erx_file_remote:flags_mode/2 reads them.
+open_flags({target, _} = Where, Flags, none) ->
+    opened(Where, erx_file_remote:flags_mode(Flags, none));
+open_flags({parent, _, _} = Where, Flags, Mode) when is_integer(Mode) ->
+    opened(Where, erx_file_remote:flags_mode(Flags, Mode)).
+
+opened(Where, #{access := Access, flags := Flags, append := Append, mode := Mode}) ->
+    {Names, Create} = case Where of
+                          {target, Target} -> {Target, []};
+                          {parent, Dir, Name} -> {Dir ++ [Name], [create || is_integer(Mode)]}
+                      end,
+    Options = Create
+        ++ [exclusive || Flags band ?ERX_P9_O_EXCL =/= 0]
+        ++ [truncate || Flags band ?ERX_P9_O_TRUNC =/= 0]
+        ++ [append || Append]
+        ++ [directory || Flags band ?ERX_P9_O_DIRECTORY =/= 0],
+    case open_nif(Names, Access, Options, made_mode(Mode)) of
+        {ok, Open} -> described(Open, Append, type_of(fstat_nif(Open)));
+        Error -> Error
+    end.
+
+described(Open, Append, {ok, Type}) ->
+    {ok, #file_descriptor{module = ?MODULE,
+                          data = #{open => Open, owner => self(), cells => atomics:new(1, []),
+                                   append => Append, type => Type}}};
+described(Open, _Append, Error) ->
+    _ = close_nif(Open),
+    Error.
+
+made_mode(Mode) when is_integer(Mode) -> Mode band 8#7777;
+made_mode(_) -> 0.
+
+type_of({ok, {directory, _, _, _, _, _, _, _}}) -> {ok, directory};
+type_of({ok, _}) -> {ok, regular};
+type_of(Error) -> Error.
+
+opened_type(Fd) -> on_open(Fd, fun(#{type := Type}) -> Type end).
+
+%% The entries of the directory Fd holds open, for a native program's listing
+%% (prim_file:erx_dirents/1), as erx_erofs:dirents/2 answers them.
+dirents(Fd) ->
+    on_open(Fd, fun(#{open := Open}) -> dirent_pages(Open, 0, 0, []) end).
+
+dirent_pages(_Open, _Cookie, Taken, _Pages) when Taken > ?LISTING_MAX ->
+    {error, eio};
+dirent_pages(Open, Cookie, Taken, Pages) ->
+    case readdir_nif(Open, Cookie) of
+        {ok, []} ->
+            {ok, [Entry || Page <- lists:reverse(Pages, []), Entry <- Page]};
+        {ok, Rows} ->
+            {_, _, _, Next} = last(Rows),
+            Page = [{{erx_erofs:qid_type(Kind), 0, Ino}, erx_erofs:dirent_type(Kind), Name}
+                    || {Name, Kind, Ino, _} <- Rows, Name =/= <<".">>, Name =/= <<"..">>],
+            dirent_pages(Open, Next, Taken + length(Rows), [Page | Pages]);
+        Error ->
+            Error
+    end.
+
+%% A native program's fsync, ftruncate, fchmod or futimens on its open
+%% (prim_file:erx_open_call/2): /tmp keeps nothing to write back.
+set_open(Fd, Change) -> on_open(Fd, fun(#{open := Open}) -> setattr(Open, Change) end).
+
+setattr(Open, {times, Atime, Mtime}) ->
+    case {time_ns(Atime), time_ns(Mtime)} of
+        {{error, _} = Error, _} -> Error;
+        {_, {error, _} = Error} -> Error;
+        {A, M} -> setattr_nif(Open, {times, A, M})
+    end;
+setattr(Open, Change) ->
+    setattr_nif(Open, Change).
+
+time_ns(omit) -> omit;
+time_ns(now) -> now;
+time_ns({set, Seconds, _}) when Seconds < 0 -> {error, einval};
+time_ns({set, Seconds, Nanoseconds}) -> Seconds * 1000000000 + Nanoseconds.
+
+%% An open file ---------------------------------------------------------------
+
+on_open(#file_descriptor{module = ?MODULE, data = #{owner := Owner} = File}, Act) when Owner =:= self() ->
+    Act(File);
+on_open(#file_descriptor{module = ?MODULE}, _Act) ->
+    error(not_on_controlling_process).
+
+%% A second close answers einval, as stock's does.
+close(Fd) ->
+    on_open(Fd, fun(#{open := Open}) ->
+                        case close_nif(Open) of
+                            {error, ebadf} -> {error, einval};
+                            Answer -> Answer
+                        end
+                end).
+
+read(Fd, Size) when is_integer(Size), Size >= 0 ->
+    on_open(Fd, fun(#{cells := Cells} = File) ->
+                        Offset = atomics:get(Cells, ?OFFSET),
+                        case read_at(File, Offset, Size) of
+                            {ok, Data} = Read ->
+                                atomics:put(Cells, ?OFFSET, Offset + byte_size(Data)),
+                                Read;
+                            Other ->
+                                Other
+                        end
+                end);
+read(_, _) ->
+    {error, badarg}.
+
+%% Size bytes from Offset, a step of the core at a time, short only at the end; eof there.
+read_at(#{open := Open}, Offset, Size) ->
+    case read_run(Open, Offset, Size, []) of
+        {ok, <<>>} when Size > 0 -> eof;
+        Answer -> Answer
+    end.
+
+read_run(_Open, _Offset, 0, Read) ->
+    {ok, iolist_to_binary(lists:reverse(Read, []))};
+read_run(Open, Offset, Size, Read) ->
+    case pread_nif(Open, Offset, min(Size, ?UNIT)) of
+        {ok, <<>>} -> {ok, iolist_to_binary(lists:reverse(Read, []))};
+        {ok, Data} -> read_run(Open, Offset + byte_size(Data), Size - byte_size(Data), [Data | Read]);
+        Error -> Error
+    end.
+
+pread(Fd, Offset, Size) when is_integer(Offset), is_integer(Size) ->
+    on_open(Fd, fun(_) when Offset < 0; Size < 0 -> {error, einval};
+                   (File) -> read_at(File, Offset, Size)
+                end);
+pread(_, _, _) ->
+    {error, badarg}.
+
+pread(Fd, Positions) ->
+    on_open(Fd, fun(File) -> read_each(File, Positions, []) end).
+
+read_each(_File, [], Results) ->
+    {ok, lists:reverse(Results, [])};
+read_each(File, [{Offset, Size} | Positions], Results)
+  when is_integer(Offset), Offset >= 0, is_integer(Size), Size >= 0 ->
+    case read_at(File, Offset, Size) of
+        {ok, Data} -> read_each(File, Positions, [Data | Results]);
+        eof -> read_each(File, Positions, [eof | Results]);
+        Error -> Error
+    end;
+read_each(_, _, _) ->
+    {error, badarg}.
+
+read_line(Fd) ->
+    on_open(Fd, fun(#{cells := Cells} = File) ->
+                        Offset = atomics:get(Cells, ?OFFSET),
+                        case line(File, Offset, <<>>) of
+                            {ok, Line} ->
+                                atomics:put(Cells, ?OFFSET, Offset + byte_size(Line)),
+                                {ok, without_cr(Line)};
+                            Other ->
+                                Other
+                        end
+                end).
+
+line(File, Offset, Held) ->
+    case read_at(File, Offset + byte_size(Held), ?LINE_READ) of
+        {ok, Data} ->
+            case binary:match(Data, <<"\n">>) of
+                {At, 1} -> {ok, <<Held/binary, (binary:part(Data, 0, At + 1))/binary>>};
+                nomatch -> line(File, Offset, <<Held/binary, Data/binary>>)
+            end;
+        eof when Held =:= <<>> -> eof;
+        eof -> {ok, Held};
+        Error -> Error
+    end.
+
+without_cr(Line) when byte_size(Line) >= 2 ->
+    case binary:part(Line, byte_size(Line) - 2, 2) of
+        <<"\r\n">> -> <<(binary:part(Line, 0, byte_size(Line) - 2))/binary, "\n">>;
+        _ -> Line
+    end;
+without_cr(Line) ->
+    Line.
+
+%% Writes at the offset, or at the end when the open appends, and moves the offset past it.
+write(Fd, IOData) ->
+    on_open(Fd, fun(#{cells := Cells} = File) ->
+                        maybe
+                            {ok, Bytes} ?= bytes(IOData),
+                            {ok, At} ?= write_place(File, atomics:get(Cells, ?OFFSET)),
+                            ok ?= write_run(File, At, Bytes),
+                            atomics:put(Cells, ?OFFSET, At + byte_size(Bytes))
+                        end
+                end).
+
+write_place(#{append := true, open := Open}, _Offset) ->
+    case fstat_nif(Open) of
+        {ok, {_, _, _, Size, _, _, _, _}} -> {ok, Size};
+        Error -> Error
+    end;
+write_place(#{}, Offset) ->
+    {ok, Offset}.
+
+write_run(_File, _At, <<>>) ->
+    ok;
+write_run(#{open := Open} = File, At, Bytes) ->
+    Unit = binary:part(Bytes, 0, min(byte_size(Bytes), ?UNIT)),
+    case pwrite_nif(Open, At, Unit) of
+        {ok, Written} when Written > 0 ->
+            write_run(File, At + Written, binary:part(Bytes, Written, byte_size(Bytes) - Written));
+        {ok, _} -> {error, eio};
+        Error -> Error
+    end.
+
+bytes(IOData) ->
+    try {ok, iolist_to_binary(IOData)} catch error:badarg -> {error, badarg} end.
+
+pwrite(Fd, Offset, IOData) when is_integer(Offset), Offset >= 0 ->
+    on_open(Fd, fun(File) ->
+                        maybe
+                            {ok, Bytes} ?= bytes(IOData),
+                            write_run(File, Offset, Bytes)
+                        end
+                end);
+pwrite(_, _, _) ->
+    {error, einval}.
+
+pwrite(Fd, LocBytes) ->
+    pwrite_each(Fd, LocBytes, 0).
+
+pwrite_each(_Fd, [], _Done) ->
+    ok;
+pwrite_each(Fd, [{Offset, IOData} | LocBytes], Done) ->
+    case pwrite(Fd, Offset, IOData) of
+        ok -> pwrite_each(Fd, LocBytes, Done + 1);
+        {error, Reason} -> {error, {Done, Reason}}
+    end;
+pwrite_each(_, _, _) ->
+    {error, badarg}.
+
+position(Fd, At) ->
+    on_open(Fd, fun(File) -> moved(File, At) end).
+
+moved(File, Mark) when Mark =:= bof; Mark =:= cur; Mark =:= eof ->
+    moved(File, {Mark, 0});
+moved(File, Offset) when is_integer(Offset) ->
+    moved(File, {bof, Offset});
+moved(#{cells := Cells} = File, {Mark, Offset})
+  when is_integer(Offset), Offset >= -?ERX_OFF_MAX - 1, Offset =< ?ERX_OFF_MAX ->
+    maybe
+        {ok, Base} ?= base(File, Mark),
+        {ok, To} ?= erx_file_remote:seek_to(Base, Offset),
+        atomics:put(Cells, ?OFFSET, To),
+        {ok, To}
+    end;
+moved(_, _) ->
+    {error, badarg}.
+
+base(_, bof) -> {ok, 0};
+base(#{cells := Cells}, cur) -> {ok, atomics:get(Cells, ?OFFSET)};
+base(File, eof) -> write_place(File#{append => true}, 0);
+base(_, _) -> {error, badarg}.
+
+truncate(Fd) ->
+    on_open(Fd, fun(#{open := Open, cells := Cells}) -> setattr_nif(Open, {size, atomics:get(Cells, ?OFFSET)}) end).
+
+sync(Fd) -> on_open(Fd, fun(_) -> ok end).
+
+datasync(Fd) -> on_open(Fd, fun(_) -> ok end).
+
+advise(Fd, _Offset, _Length, _Advise) -> on_open(Fd, fun(_) -> ok end).
+
+allocate(Fd, _Offset, _Length) -> on_open(Fd, fun(_) -> {error, enotsup} end).
+
+sendfile(_Fd, _Socket, _Offset, _Bytes, _ChunkSize, _Headers, _Trailers, _Flags) ->
+    {error, enotsup}.
+
+%% As stock's: the 32-bit size and offset at Offset, then the bytes they name.
+ipread_s32bu_p32bu(Fd, Offset, MaxSize) ->
+    maybe
+        {ok, <<Size:32, Pointer:32>>} ?= pread(Fd, Offset, 8),
+        true ?= is_integer(MaxSize) andalso Size =< MaxSize orelse MaxSize =:= infinity orelse {error, einval},
+        {ok, Data} ?= pread(Fd, Pointer, Size),
+        {ok, {Size, Data}}
+    else
+        eof -> eof;
+        {ok, _} -> eof;
+        Error -> Error
+    end.
+
+read_handle_info(Fd, Options) ->
+    try
+        on_open(Fd, fun(#{open := Open}) ->
+                            case {time_type(Options), info(fstat_nif(Open))} of
+                                {badarg, _} -> {error, badarg};
+                                {_, {error, _} = Error} -> Error;
+                                {Type, {ok, Info}} -> {ok, times(Info, Type)}
+                            end
+                    end)
+    catch
+        error:_ -> {error, badarg}
+    end.
+
+time_type([{time, Type} | _]) when Type =:= posix; Type =:= universal; Type =:= local -> Type;
+time_type([{time, _} | _]) -> badarg;
+time_type([_ | Options]) -> time_type(Options);
+time_type(_) -> local.
+
+times(Info, posix) ->
+    Info;
+times(#file_info{atime = ATime, mtime = MTime, ctime = CTime} = Info, Type) ->
+    Info#file_info{atime = datetime(ATime, Type), mtime = datetime(MTime, Type), ctime = datetime(CTime, Type)}.
+
+datetime(Seconds, universal) -> erlang:posixtime_to_universaltime(Seconds);
+datetime(Seconds, local) -> erlang:universaltime_to_localtime(erlang:posixtime_to_universaltime(Seconds)).
+
+%% A node's attributes as a #file_info{}, its times in POSIX seconds: /tmp's one owner, 0,
+%% and the domain's one user may read and write every node.
+info({ok, {Kind, Mode, Links, Size, Atime, Mtime, Ctime, Ino}}) ->
+    {ok, #file_info{size = Size, type = Kind, access = read_write,
+                    atime = Atime div 1000000000, mtime = Mtime div 1000000000, ctime = Ctime div 1000000000,
+                    mode = (Mode band 8#7777) bor type_bits(Kind), links = Links, major_device = 0, minor_device = 0,
+                    inode = Ino, uid = 0, gid = 0}};
+info({error, _} = Error) ->
+    Error.
+
+type_bits(directory) -> ?ERX_P9_S_IFDIR;
+type_bits(symlink) -> ?ERX_P9_S_IFLNK;
+type_bits(regular) -> ?ERX_P9_S_IFREG.
+
+last([Row]) -> Row;
+last([_ | Rows]) -> last(Rows).

@@ -1278,6 +1278,7 @@ NIF_OBJS = \
 	$(if $(findstring hosted,$(TARGET)),$(OBJDIR)/erx_stdio_nif.o) \
 	$(OBJDIR)/erx_watchdog_nif.o \
 	$(OBJDIR)/erx_file_nif.o \
+	$(OBJDIR)/erx_core_file_nif.o \
 	$(OBJDIR)/erx_device_nif.o \
 	$(OBJDIR)/erx_pipe_nif.o \
 	$(OBJDIR)/erx_area_nif.o \

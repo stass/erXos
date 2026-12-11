@@ -72,6 +72,8 @@
          read_handle_info/2, copy/3, sendfile/8, ipread_s32bu_p32bu/3]).
 %% FreeBSD's seek rule, which every open file of erXos's own backends follows.
 -export([seek_to/2]).
+%% How stock's modes and a program's open flags read, which every writable backend follows.
+-export([open_mode/1, flags_mode/2]).
 %% The EROFS file mount's image, an open erx_ns keeps and erx_verity reads.
 -export([open_image/2, image/3, close_image/2]).
 %% Records to a grant's owner and their answers: records/2 for a round; for a record

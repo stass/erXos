@@ -1,5 +1,6 @@
 %% Modified by erXos: a path on the release reaches the NIF as its names, a path on an
-%% EROFS image the EROFS reader, and a path on a file server's grant erx_file_remote.
+%% EROFS image the EROFS reader, a path on a file server's grant erx_file_remote, and a
+%% path on the session's /tmp the runtime's file core, through erx_core_file.
 %%
 %% %CopyrightBegin%
 %%
@@ -74,7 +75,7 @@
 %% image (erx_erofs_file) with a descriptor naming that module. Each operation on an
 %% open file forwards such a descriptor to its module, as file does, so prim_file
 %% takes every descriptor its own open returns.
--define(ERX_FILE(Module), (Module =:= erx_file_remote orelse Module =:= erx_erofs_file)).
+-define(ERX_FILE(Module), (Module =:= erx_file_remote orelse Module =:= erx_erofs_file orelse Module =:= erx_core_file)).
 
 -export([copy/3, start/0]).
 
@@ -161,6 +162,7 @@ open(Name, Modes) ->
         Encoded = encode_path(Name),
         Ops = #{release => fun(Names) -> opened(open_nif(Names, Modes), Modes) end,
                 remote => fun(Grant, Where) -> erx_file_remote:open(Grant, Where, Modes) end,
+                core => fun(Where) -> erx_core_file:open(Where, Modes) end,
                 image => fun(Fs, Names) -> erx_erofs_file:open(Fs, Names, Modes) end,
                 image_exists => erx_open_exists(Modes),
                 top => erx_open_top(Modes)},
@@ -650,7 +652,7 @@ read_file(Filename) ->
         Encoded = encode_path(Filename),
         erx_do(Encoded, lookup, ?ERX_FOLLOW,
                #{release => fun read_file_nif/1, remote => fun erx_file_remote:read_file/2,
-                 image => fun erx_erofs:read_file/2})
+                 core => fun erx_core_file:read_file/1, image => fun erx_erofs:read_file/2})
     catch
         error:badarg -> {error, badarg}
     end.
@@ -730,6 +732,7 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
             end,
     Ops = #{release => fun(Names) -> Local(fun(Modes) -> erx_named(opened(open_nif(Names, Modes), Modes), Names) end) end,
             remote => fun(Grant, Where) -> erx_remote_reached(erx_file_remote:open_flags(Grant, Where, Flags, Mode)) end,
+            core => fun(Where) -> erx_core_reached(erx_core_file:open_flags(Where, Flags, Mode)) end,
             image => fun(Fs, Names) -> Local(fun(Modes) -> erx_erofs_file:open(Fs, Names, Modes) end) end,
             image_exists => erx_open_exists([exclusive || Exclusive]),
             top => erx_open_top([exclusive || Exclusive]),
@@ -768,6 +771,9 @@ erx_reached(Error, _Type) -> Error.
 erx_remote_reached({ok, Fd}) -> {ok, Fd, erx_file_remote:opened_type(Fd)};
 erx_remote_reached(Answer) -> Answer.
 
+erx_core_reached({ok, Fd}) -> {ok, Fd, erx_core_file:opened_type(Fd)};
+erx_core_reached(Answer) -> Answer.
+
 %% The place of the directory an open reached and the mount points its listing shows
 %% after its provider's entries. A create's parent action opens no directory (an open
 %% at one answers eisdir, above), so its file has no place; a top never opens.
@@ -786,6 +792,8 @@ erx_named(Error, _Names) -> Error.
 %% answers as its qid path (design-runtime.md, the release file system).
 erx_dirents(#file_descriptor{module = erx_erofs_file} = Fd) ->
     erx_erofs_file:dirents(Fd);
+erx_dirents(#file_descriptor{module = erx_core_file} = Fd) ->
+    erx_core_file:dirents(Fd);
 erx_dirents(#file_descriptor{module = ?MODULE} = Fd) ->
     #{names := Names} = get_fd_data(Fd),
     case list_dir_nif(Names) of
@@ -821,11 +829,13 @@ erx_call_at({mkdir, Path, Mode}, Table, Cwd) ->
     erx_at(Path, create, #{follow => false, willbedir => true},
            #{release => fun make_dir_nif/1,
              remote => fun(Grant, Where) -> erx_file_remote:make_dir(Grant, Where, Mode band 8#777) end,
+             core => fun(Where) -> erx_core_file:make_dir(Where, Mode band 8#777) end,
              image_exists => fun erx_eexist/1, top => {error, eexist}}, Table, Cwd);
 erx_call_at({unlinkat, Path, 0}, Table, Cwd) ->
     case erx_at(Path, delete, ?ERX_NOFOLLOW,
                 #{release => fun(Names) -> erx_unlinked(del_file_nif(Names)) end,
                   remote => fun(Grant, Where) -> erx_unlinked(erx_file_remote:delete(Grant, Where)) end,
+                  core => fun(Where) -> erx_unlinked(erx_core_file:delete(Where)) end,
                   top => {error, eperm}}, Table, Cwd) of
         {error, einval} -> {error, eperm};
         Answer -> Answer
@@ -833,13 +843,13 @@ erx_call_at({unlinkat, Path, 0}, Table, Cwd) ->
 erx_call_at({unlinkat, Path, ?ERX_P9_AT_REMOVEDIR}, Table, Cwd) ->
     erx_at(Path, delete, ?ERX_NOFOLLOW,
            #{release => fun del_dir_nif/1, remote => fun erx_file_remote:del_dir/2,
-             top => {error, ebusy}}, Table, Cwd);
+             core => fun erx_core_file:del_dir/1, top => {error, ebusy}}, Table, Cwd);
 erx_call_at({renameat, From, ToCwd, To}, Table, Cwd) ->
     erx_rename(erx_resolver(Table, Cwd), From, erx_resolver(Table, ToCwd), To);
 erx_call_at({readlink, Path}, Table, Cwd) ->
     erx_at(Path, lookup, ?ERX_NOFOLLOW,
            #{release => fun read_link_nif/1, remote => fun erx_file_remote:read_link/2,
-             image => fun erx_erofs:read_link/2, empty_root => {error, einval}}, Table, Cwd);
+             core => fun erx_core_file:read_link/1, image => fun erx_erofs:read_link/2, empty_root => {error, einval}}, Table, Cwd);
 erx_call_at({access, Path, Amode, Link}, Table, Cwd) ->
     Flags = erx_info_flags(erx_follow_links(Link)),
     case erx_run_at((erx_resolver(Table, Cwd))(Path, lookup, Flags), erx_mode(Flags),
@@ -913,6 +923,7 @@ erx_set_at(Path, Link, Change, Table, Cwd) ->
     erx_at(Path, lookup, Flags,
            #{release => fun(Names) -> erx_unwritten(Info(Names), Change) end,
              remote => fun(Grant, Where) -> erx_file_remote:set_attr(Grant, Where, erx_mode(Flags), Change) end,
+             core => fun(Where) -> erx_core_file:set_attr(Where, Change) end,
              image => fun(Fs, Names) -> erx_unwritten(ImageInfo(Fs, Names), Change) end},
            Table, Cwd).
 
@@ -934,6 +945,14 @@ erx_open_call(#file_descriptor{module = erx_file_remote} = Fd, {fchmod, Mode}) -
     erx_file_remote:set_open(Fd, {mode, Mode});
 erx_open_call(#file_descriptor{module = erx_file_remote} = Fd, {futimens, Atime, Mtime}) ->
     erx_file_remote:set_open(Fd, {times, Atime, Mtime});
+erx_open_call(#file_descriptor{module = erx_core_file} = Fd, fsync) ->
+    erx_core_file:sync(Fd);
+erx_open_call(#file_descriptor{module = erx_core_file} = Fd, {ftruncate, Size}) ->
+    erx_core_file:set_open(Fd, {size, Size});
+erx_open_call(#file_descriptor{module = erx_core_file} = Fd, {fchmod, Mode}) ->
+    erx_core_file:set_open(Fd, {mode, Mode});
+erx_open_call(#file_descriptor{module = erx_core_file} = Fd, {futimens, Atime, Mtime}) ->
+    erx_core_file:set_open(Fd, {times, Atime, Mtime});
 erx_open_call(#file_descriptor{}, fsync) -> ok;
 erx_open_call(#file_descriptor{}, {ftruncate, _}) -> {error, einval};
 erx_open_call(#file_descriptor{}, {fchmod, _}) -> {error, erofs};
@@ -963,6 +982,7 @@ erx_run_at(Action, Mode, #{release := Local, remote := Remote} = Ops) ->
         top -> {Action, erx_top(Ops)};
         {release, Names} -> {Action, Local(Names)};
         {grant, Grant, Where} -> erx_ran(Action, Remote(Grant, Where), Mode, Ops);
+        {core, Entry, Where} -> erx_ran(Action, erx_core(Entry, Where, Mode, Ops), Mode, Ops);
         {image, Entry, Where} -> erx_ran(Action, erx_image(Entry, Where, Mode, Ops), Mode, Ops);
         ended -> {Action, {error, eio}}
     end.
@@ -1005,6 +1025,26 @@ erx_image(Entry, {parent, Names, _Last}, _Mode, _Ops) ->
         {passed, _} -> {error, erofs}
     end.
 
+%% erXos: an operation on /tmp in the runtime's file core (erx_core_file), walked first
+%% as an image's is: a walk that did not pass as the operation asks goes back as
+%% {resume, 1, Reply}, and a parent's last name, walked with its directory, may be missing.
+%% An operation the core does not offer answers enotsup.
+erx_core(Entry, {target, Names} = Where, Mode, Ops) ->
+    case erx_walked(Entry, Names, Mode) of
+        {stopped, Reply} -> {resume, 1, Reply};
+        {passed, _} -> (erx_core_op(Ops))(Where)
+    end;
+erx_core(Entry, {parent, Names, Last} = Where, Mode, Ops) ->
+    Directories = length(Names),
+    case erx_walked(Entry, Names ++ [Last], Mode) of
+        {passed, _} -> (erx_core_op(Ops))(Where);
+        {stopped, {Kinds, {error, enoent}}} when length(Kinds) =:= Directories -> (erx_core_op(Ops))(Where);
+        {stopped, Reply} -> {resume, 1, Reply}
+    end.
+
+erx_core_op(#{core := Core}) -> Core;
+erx_core_op(#{}) -> fun(_Where) -> {error, enotsup} end.
+
 %% What an open that writes answers at an existing name on an EROFS image, in the order
 %% of open(2) with O_CREAT, as the release's NIF answers: eexist when exclusive, emlink
 %% for a link, which reaches here only under a program's O_NOFOLLOW, as vn_open_vnode
@@ -1043,6 +1083,13 @@ erx_two(First, Second, #{release := Local, remote := Remote} = Ops) ->
             erx_top(Ops);
         {{release, Names}, {release, OtherNames}} ->
             Local(Names, OtherNames);
+        {{core, _, Where}, {core, _, OtherWhere}} ->
+            %% Both names walked as erx_settle/2 walks them, each link on the way followed.
+            case {erx_settle(First, nofollow), erx_settle(Second, directory)} of
+                {{First, _}, {Second, _}} -> (maps:get(core, Ops))(Where, OtherWhere);
+                {{First, _}, {Moved, _}} -> erx_two(First, Moved, Ops);
+                {{Moved, _}, _} -> erx_two(Moved, Second, Ops)
+            end;
         {{grant, Grant, Where}, {grant, Grant, OtherWhere}} ->
             case Remote(Grant, Where, OtherWhere) of
                 {resume, 1, Reply} -> erx_two(erx_resume(First, Reply), Second, Ops);
@@ -1078,6 +1125,7 @@ erx_top(_Ops) -> {error, eio}.
 erx_on(#{provider := release}, {target, Names}) -> {release, Names};
 erx_on(#{provider := release}, {parent, Names, Last}) -> {release, Names ++ [Last]};
 erx_on(#{provider := {grant, _, _}} = Entry, Where) -> {grant, erx_grant(Entry), Where};
+erx_on(#{provider := core} = Entry, Where) -> {core, Entry, Where};
 erx_on(#{provider := {erofs, _}} = Entry, Where) -> {image, Entry, Where};
 erx_on(#{provider := ended}, _) -> ended.
 
@@ -1127,6 +1175,7 @@ erx_last([_ | Kinds]) -> erx_last(Kinds).
 erx_walk(#{provider := release}, Names) -> release_walk_nif(Names);
 erx_walk(#{provider := {grant, _, _}} = Entry, Names) -> erx_file_remote:walk(erx_grant(Entry), Names);
 erx_walk(#{provider := {erofs, Fs}}, Names) -> erx_erofs:walk(Fs, Names);
+erx_walk(#{provider := core}, Names) -> erx_core_file:walk(Names);
 erx_walk(#{provider := ended}, _Names) -> {[], {error, eio}}.
 
 %% The #file_info{} of the file at Names on Entry, which a walk has already passed, read
@@ -1140,6 +1189,8 @@ erx_link_text(#{provider := {grant, _, _}} = Entry, Names) ->
     erx_file_remote:link_text(erx_grant(Entry), Names);
 erx_link_text(#{provider := {erofs, Fs}}, Names) ->
     erx_erofs:read_link(Fs, Names);
+erx_link_text(#{provider := core}, Names) ->
+    erx_core_file:link_text(Names);
 erx_link_text(_Entry, _Names) ->
     {error, eio}.
 
@@ -1152,6 +1203,7 @@ erx_cwd({target, _, Names, _} = Action) ->
     Found = case erx_where(Action) of
                 {release, _} -> erx_cwd_on_release(release_walk_nif(Names));
                 {grant, Grant, Where} -> erx_file_remote:set_cwd(Grant, Where);
+                {core, Entry, _} -> erx_image_cwd(erx_walked(Entry, Names, follow));
                 {image, Entry, _} -> erx_image_cwd(erx_walked(Entry, Names, follow));
                 ended -> {error, eio}
             end,
@@ -1211,11 +1263,12 @@ erx_table() ->
 
 %% erXos: the mounts as erx_ns keeps them: the persistent term erx_ns's process alone
 %% writes, or until it writes one the boot table, the domain's local entries. These are
-%% the release slice at /, and each EROFS image where its release names it, of which
+%% the release slice at /, /tmp in the runtime's file core (erx_core_file), and each EROFS image where its release names it, of which
 %% the boot information names none yet; erx_ns:mount/3 mounts the session's package
 %% as {erofs, app}, which erx_ns's process opens with erx_verity:open_file/3.
 erx_mounts() ->
-    persistent_term:get(erx_ns, [#{point => [], provider => release, root => [], rights => ro}]).
+    persistent_term:get(erx_ns, [#{point => [], provider => release, root => [], rights => ro},
+                                 #{point => [<<"tmp">>], provider => core, root => [], rights => rw}]).
 
 
 release_walk_nif(_Names) ->
@@ -1248,7 +1301,7 @@ read_link_all(Name) -> read_link_1(Name, true).
 read_link_1(Name, AcceptRawNames) ->
     try erx_do(encode_path(Name), lookup, ?ERX_NOFOLLOW,
                #{release => fun read_link_nif/1, remote => fun erx_file_remote:read_link/2,
-                 image => fun erx_erofs:read_link/2}) of
+                 core => fun erx_core_file:read_link/1, image => fun erx_erofs:read_link/2}) of
         {ok, RawName} -> translate_raw_name(RawName, AcceptRawNames);
         {error, Reason} -> {error, Reason}
     catch
@@ -1271,6 +1324,7 @@ list_dir_1(Name, SkipInvalid) ->
     Table = erx_table(),
     try erx_do_at(encode_path(Name), lookup, ?ERX_FOLLOW, Table,
                   #{release => fun list_dir_nif/1, remote => fun erx_file_remote:list_dir/2,
+                    core => fun erx_core_file:list_dir/1,
                     image => fun erx_erofs:list_dir/2}) of
         {Action, {ok, RawNames}} ->
             list_dir_convert(erx_path:listing(Action, RawNames, Table), SkipInvalid, []);
@@ -1340,6 +1394,7 @@ erx_info_flags(FollowLinks) -> #{follow => FollowLinks =:= 1, willbedir => false
 erx_info_ops(FollowLinks) ->
     #{release => fun(Names) -> read_info_nif(Names, FollowLinks) end,
       remote => fun(Grant, Where) -> erx_file_remote:read_file_info(Grant, Where, FollowLinks =:= 1) end,
+      core => fun erx_core_file:read_file_info/1,
       image => fun erx_erofs:file_info/2}.
 
 %% erXos: a link's own record takes the access of the file it leads to, as stock's
@@ -1407,8 +1462,9 @@ write_file_info_1(Filename, Info, TimeType) ->
         Remote = fun(Grant, Where) ->
                          erx_file_remote:write_file_info(Grant, Where, Info#file_info{atime = ATime, mtime = MTime})
                  end,
+        Core = fun(Where) -> erx_core_file:write_file_info(Where, Info#file_info{atime = ATime, mtime = MTime}) end,
         case erx_do(EncodedName, lookup, ?ERX_FOLLOW, #{release => fun(Names) -> {release, Names} end,
-                                                         remote => Remote}) of
+                                                         remote => Remote, core => Core}) of
             {release, Names} ->
                 throw_on_error(set_owner(Names, Uid, Gid)),
                 throw_on_error(set_permissions(Names, Modes)),
@@ -1519,6 +1575,7 @@ delete(Path) ->
         %% eperm, as kern_funlinkat and stock's efile_del_file turn them, and so is a top.
         case erx_do(encode_path(Path), delete, ?ERX_NOFOLLOW,
                     #{release => fun del_file_nif/1, remote => fun erx_file_remote:delete/2,
+                      core => fun erx_core_file:delete/1,
                       top => {error, eperm}}) of
             {error, Reason} when Reason =:= einval; Reason =:= eisdir -> {error, eperm};
             Answer -> Answer
@@ -1574,6 +1631,7 @@ erx_rename(Resolve, Source0, ResolveTo, Destination) ->
                  end,
             case erx_read_only(To) orelse erx_two(From, To, #{release => fun rename_nif/2,
                                                               remote => fun erx_file_remote:rename/3,
+                                                              core => fun erx_core_file:rename/2,
                                                               top => {error, ebusy}}) of
                 true -> erx_refused(To);
                 Answer -> Answer
@@ -1596,6 +1654,7 @@ make_dir(Path) ->
     try
         erx_do(encode_path(Path), create, #{follow => false, willbedir => true},
                #{release => fun make_dir_nif/1, remote => fun erx_file_remote:make_dir/2,
+                 core => fun erx_core_file:make_dir/1,
                  image_exists => fun erx_eexist/1,
                  top => {error, eexist}})
     catch
@@ -1606,7 +1665,7 @@ del_dir(Path) ->
         Encoded = encode_path(Path),
         case erx_do(Encoded, delete, ?ERX_NOFOLLOW,
                     #{release => fun del_dir_nif/1, remote => fun erx_file_remote:del_dir/2,
-                      top => {error, ebusy}}) of
+                      core => fun erx_core_file:del_dir/1, top => {error, ebusy}}) of
             {error, Full} when Full =:= enotempty; Full =:= eexist -> erx_working_directory(Encoded);
             Answer -> Answer
         end

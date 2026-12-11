@@ -142,6 +142,7 @@ refuse(Subject, Ctx) ->
 -spec fs_type(map()) -> fs_type().
 fs_type(#{provider := release}) -> release;
 fs_type(#{provider := {erofs, _}}) -> erofs;
+fs_type(#{provider := core}) -> {magic, element(2, lists:keyfind(tmpfs, 1, ?ERX_P9_MAGIC_MEMBERS))};
 fs_type(#{provider := {grant, {Owner, No}, _Tree}, rights := Rights, root := Root}) ->
     case erx_file_remote:statfs({Owner, No, Rights}, {target, Root}) of
         {ok, #{type := Magic}} when is_integer(Magic), Magic >= 0, Magic =< 16#ffffffff ->
@@ -179,6 +180,7 @@ type_name(unknown) -> <<"-">>.
 %% mount, has no word, its PID:/TREE source shows another process serves it.
 locality(release) -> [<<"local">>];
 locality({erofs, _}) -> [<<"local">>];
+locality(core) -> [<<"local">>];
 locality({grant, _, _}) -> [];
 locality(ended) -> [].
 

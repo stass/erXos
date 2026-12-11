@@ -574,6 +574,12 @@ The runtime's Erlang reaches the tree through `prim_file`'s `core`
 provider kind, whose NIFs step the tree by names, and a program
 through the core's resolver over the table its image started with
 ([design-file-requests.md](design-file-requests.md#one-resolver)).
+`/tmp`'s entry, `provider => core` with rights `rw`, is in
+`prim_file`'s table from the runtime's start (`erx_mounts/0`), so
+nothing mounts it and no process serves it: `erx_core_file`, a
+preloaded module, is the provider kind's walk and its open file's
+module, and its NIFs (`erx_core_file_nif.c`) check every name once
+and run each call as one step of the core.
 `erx_ramfs_sup`, a child of `kernel_safe_sup`, starts the tree's lock
 table, which raises the tree's lock generation as it starts
 ([design-file-requests.md](design-file-requests.md#record-locks)), and
@@ -746,6 +752,16 @@ where macOS writes at the offset, and `file:allocate/3` answering
   fid keeps it; Linux keeps such a directory readable and empty.
 * `file:sendfile/5` takes `file`'s fallback of reads and sends, since a
   remote file has no descriptor to hand to the host's call.
+* The runtime's own Erlang cannot make a symbolic or hard link in
+  `/tmp`, nor ask its `statfs`: `file:make_symlink/2`,
+  `file:make_link/2` and a `statfs` there answer `enotsup`, since the
+  core offers no step for them. What it gains: Erlang and programs
+  share one tree, with no server process between them. What it
+  breaks: Erlang code that makes links in `/tmp`, which none of
+  erXos's own does; a program's links are unaffected.
+* An open file of `/tmp` is used only by the process that opened it,
+  as stock's raw files are, and closes when that process exits or the
+  descriptor is collected, whichever comes first.
 
 ## Verification
 

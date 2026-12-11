@@ -24,7 +24,7 @@
 %% kernel_sup starts erx_watchdog right after on_load and the
 %% system log's erx_syslog_sup right after it, before user, and
 %% kernel_safe_sup makes the domain's file version counter and starts the namespace
-%% table's writer, /tmp, /proc, the domain's inspection agent and the process behind
+%% table's writer, /proc, the domain's inspection agent and the process behind
 %% the inspect facets and the clock service's erx_clock_sup (an erx_service_sup, as
 %% erx_syslog_sup is);
 %% start_distribution false starts the local part of distribution alone; and start/2
@@ -303,7 +303,8 @@ init(safe) ->
 
     %% erXos: the domain's file version counter, once, before any file server
     %% starts; the namespace table's one writer, before anything mounts
-    %% (design-files.md, Building, binding and mounting); then the domain's /tmp
+    %% (design-files.md, Building, binding and mounting). The domain's /tmp is
+    %% the runtime's file core's, in prim_file's table from the start
     %% (design-tmp.md, Starting and mounting).
     ok = erx_fs_version:init(),
     Ns = #{id => erx_ns,
@@ -312,12 +313,6 @@ init(safe) ->
            shutdown => 2000,
            type => worker,
            modules => [erx_ns]},
-    Tmp = #{id => erx_ramfs_sup,
-            start => {erx_ramfs_sup, start_link, []},
-            restart => permanent,
-            shutdown => infinity,
-            type => supervisor,
-            modules => [erx_ramfs_sup]},
     %% erXos: the domain's /proc, the inspector's tree (design-live.md, The
     %% /proc tree): in every other domain over that domain's inspect facet;
     %% in the system domain over a local query worker at scope all, standing
@@ -371,7 +366,7 @@ init(safe) ->
             type => worker,
             modules => [erx_svc]},
 
-    {ok, {SupFlags, Boot ++ DiskLog ++ Pg ++ [Ns, Tmp, Proc, Agent, Inspect, Clock, Svc]}}.
+    {ok, {SupFlags, Boot ++ DiskLog ++ Pg ++ [Ns, Proc, Agent, Inspect, Clock, Svc]}}.
 
 start_distribution(Part) ->
     Rpc = #{id => rex,
