@@ -519,8 +519,21 @@ module Erx
           lines << "typedef struct #{prefix}_#{op.name}_reply {" << "\t_Alignas(8) int32_t\tstatus;" << "\tuint32_t\tzero;"
           lines.concat(op.reply.map { |m| "\t#{c_type(m.node)}\t#{m.name};" })
           lines << "} #{prefix}_#{op.name}_reply_t;" << ''
+          lines.concat(present_bits(op))
         end
         lines.join("\n")
+      end
+
+      # The bit of each optional field in the present mask of a head's map,
+      # named for the operation, the map's field and the key: a sender sets
+      # and the core tests the mask by these names, never by a bit number.
+      def present_bits(op)
+        bits = op.fields.select { |m| m.node in L::Map[mask_offset: Integer] }.flat_map do |m|
+          m.node.fields.reject { |_, bit, _| bit.nil? }.map do |key, bit, _|
+            "#define\t#{upper}_#{op.name.upcase}_#{m.name.upcase}_#{key.upcase}\tUINT32_C(0x#{(1 << bit).to_s(16)})"
+          end
+        end
+        bits.empty? ? [] : bits << ''
       end
 
       def c_type(node)

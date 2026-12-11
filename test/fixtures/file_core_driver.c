@@ -2333,11 +2333,56 @@ gate_seek(world_t *wd, int image, uint64_t open, int64_t offset, uint8_t whence,
 }
 
 /*
+ * A setattr of open through the gate, the place the open with no path,
+ * changing the fields present names to mode, size and both times {sec, 5}:
+ * minus the status.
+ */
+static int64_t
+gate_setattr(world_t *wd, int image, uint64_t open, uint32_t present, uint32_t mode, uint64_t size, uint64_t sec,
+    uint32_t number)
+{
+	erx_file_setattr_head_t h;
+	erx_file_answer_t ans;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_SETATTR;
+	h.version = ERX_FILE_RECORD_VERSION;
+	h.place.number = ERX_FILE_PLACE_AT;
+	h.place.u.at.f0 = open;
+	h.place.u.at.f2 = ERX_FILE_LINK_FOLLOW;
+	h.set.present = present;
+	/* An absent field is zero, as a sender leaves it. */
+	h.set.mode = (present & ERX_FILE_SETATTR_SET_MODE) != 0 ? mode : 0;
+	h.set.size = (present & ERX_FILE_SETATTR_SET_SIZE) != 0 ? size : 0;
+	if ((present & ERX_FILE_SETATTR_SET_ATIME) != 0)
+		h.set.atime = (__typeof__(h.set.atime)){ sec, 5 };
+	if ((present & ERX_FILE_SETATTR_SET_MTIME) != 0)
+		h.set.mtime = (__typeof__(h.set.mtime)){ sec, 5 };
+	ans = gate_head(wd, image, &h, sizeof(h), number);
+	return (-(int64_t)gate_status(&ans));
+}
+
+/* An fsync of open through the gate: minus the status. */
+static int64_t
+gate_fsync(world_t *wd, int image, uint64_t open, uint32_t number)
+{
+	erx_file_fsync_head_t h;
+	erx_file_answer_t ans;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_FSYNC;
+	h.version = ERX_FILE_RECORD_VERSION;
+	h.open = open;
+	ans = gate_head(wd, image, &h, sizeof(h), number);
+	return (-(int64_t)gate_status(&ans));
+}
+
+/*
  * A program's opens on /tmp through the gate, and the calls on them
  * (docs/design-file-requests.md, "The handler's places"): an open by an
  * absolute path is a core open, its rights the entry's in the core's copy of
- * the image's table; read, write, lseek, fstat and close are answered in the
- * step, the bytes in the record's slot, at the description's offset or the
+ * the image's table; read, write, lseek, fstat, fsync, setattr and close are
+ * answered in the step, the bytes in the record's slot, at the description's offset or the
  * record's; a number closed, stale or another image's answers EBADF; and
  * what leaves /tmp's tree, a directory, a relative path and a create in the
  * empty root go elsewhere.
@@ -2353,7 +2398,7 @@ test_gateopen(void)
 	erx_file_ns_t *ns;
 	erx_file_answer_t ans;
 	uint32_t n = 0;
-	int64_t f, g;
+	int64_t f, g, h;
 	world_t wd;
 
 	tmp_world(&wd);
@@ -2385,6 +2430,23 @@ test_gateopen(void)
 	CHECK(gate_seek(&wd, 0, (uint64_t)f, INT64_MAX, ERX_FILE_WHENCE_CUR, ++n) == -EOVERFLOW, "lseek past OFF_MAX");
 	CHECK(gate_send(&wd, 0, ERX_FILE_OP_GETATTR, (uint64_t)f, ++n).size == sizeof(erx_file_getattr_reply_t) &&
 	    fstat_of(&wd, 0, (uint64_t)f).attr.size == 6, "the fstat");
+	/* fsync, ftruncate, fchmod and futimens of a core open are answered in the step. */
+	CHECK(gate_fsync(&wd, 0, (uint64_t)f, ++n) == 0, "the fsync");
+	CHECK(gate_setattr(&wd, 0, (uint64_t)f, ERX_FILE_SETATTR_SET_SIZE, 0, 3, 0, ++n) == 0 &&
+	    fstat_of(&wd, 0, (uint64_t)f).attr.size == 3, "the ftruncate");
+	CHECK(gate_setattr(&wd, 0, (uint64_t)f, ERX_FILE_SETATTR_SET_MODE, 0600, 0, 0, ++n) == 0 &&
+	    (fstat_of(&wd, 0, (uint64_t)f).attr.mode & 07777) == 0600, "the fchmod");
+	CHECK(gate_setattr(&wd, 0, (uint64_t)f, ERX_FILE_SETATTR_SET_ATIME | ERX_FILE_SETATTR_SET_MTIME, 0, 0, 7, ++n) == 0 &&
+	    fstat_of(&wd, 0, (uint64_t)f).attr.mtime == 7000000005 && fstat_of(&wd, 0, (uint64_t)f).attr.atime == 7000000005,
+	    "the futimens");
+	CHECK(gate_setattr(&wd, 0, (uint64_t)f, ERX_FILE_SETATTR_SET_MTIME, 0, 0, UINT64_MAX / 2, ++n) == -EINVAL,
+	    "a time past the tree's nanoseconds");
+	CHECK(gate_setattr(&wd, 0, (uint64_t)f, ERX_FILE_SETATTR_SET_SIZE, 0, (uint64_t)INT64_MAX + 1, 0, n + 1) == -EINVAL,
+	    "a size past OFF_MAX, refused with its number untaken");
+	/* The owner, the domain's one user, is the only owner a record may set (the tree answers EPERM for another). */
+	CHECK(gate_setattr(&wd, 0, (uint64_t)f, ERX_FILE_SETATTR_SET_UID, 0, 0, 0, ++n) == 0 &&
+	    gate_setattr(&wd, 0, (uint64_t)f, ERX_FILE_SETATTR_SET_GID, 0, 0, 0, ++n) == 0, "a chown to the owner");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, 0, "hello!", 0, ++n) == 6, "the write back");
 	/* Another image's number, a forged generation, and a closed number name nothing. */
 	CHECK(gate_io(&wd, 1, (uint64_t)f, 0, NULL, 1, 1) == -EBADF, "another image's number read");
 	CHECK(gate_io(&wd, 0, (uint64_t)f + (1ull << 32), 0, NULL, 1, ++n) == -EBADF, "a forged generation read");
@@ -2400,7 +2462,15 @@ test_gateopen(void)
 	CHECK(gate_open(&wd, 1, "/tmp/f", wo, 0, true, 3) == -EROFS, "a write open through a read-only entry");
 	CHECK(gate_open(&wd, 1, "/tmp/h", wo, creat, true, 4) == -EROFS, "a create through a read-only entry");
 	CHECK(gate_open(&wd, 1, "/tmp/f", ro, ERX_FILE_OPEN_TRUNC, true, 5) == -EROFS, "a truncate through a read-only entry");
-	CHECK(gate_open(&wd, 1, "/tmp/f", ro, 0, true, 6) > 0, "a read open through a read-only entry");
+	CHECK((h = gate_open(&wd, 1, "/tmp/f", ro, 0, true, 6)) > 0, "a read open through a read-only entry");
+	CHECK(gate_setattr(&wd, 1, (uint64_t)h, ERX_FILE_SETATTR_SET_MODE, 0777, 0, 0, 7) == -EROFS,
+	    "an fchmod through a read-only entry");
+	CHECK(gate_fsync(&wd, 1, (uint64_t)h, 8) == 0, "an fsync through a read-only entry");
+	CHECK(gate_setattr(&wd, 1, (uint64_t)g, ERX_FILE_SETATTR_SET_MODE, 0777, 0, 0, 9) == -EBADF,
+	    "another image's fchmod");
+	CHECK(gate_fsync(&wd, 1, (uint64_t)g, 10) == -EBADF, "another image's fsync");
+	CHECK(gate_setattr(&wd, 0, (uint64_t)g, ERX_FILE_SETATTR_SET_SIZE, 0, 0, 0, ++n) == -EINVAL,
+	    "an ftruncate through a read-only open");
 	/* A create follows a link to a missing name within /tmp, but not with O_EXCL. */
 	CHECK(gate_open(&wd, 0, "/tmp/n", wo, creat | ERX_FILE_OPEN_EXCL, true, ++n) == -EEXIST, "O_EXCL followed a link");
 	CHECK(gate_open(&wd, 0, "/tmp/n", wo, creat, true, ++n) > 0 && stat_mode(&wd, "/tmp/f2", true, ++n) == S_IFREG,
@@ -2414,7 +2484,7 @@ test_gateopen(void)
 	CHECK(gate_open(&wd, 0, "f", ro, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a relative path resolved");
 	CHECK(gate_open(&wd, 0, "/tmp/g/", wo, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a create of a directory");
 	/* A handler's number, of generation 0, goes on to the handler. */
-	ans = gate_send(&wd, 1, ERX_FILE_OP_GETATTR, 5, 7);
+	ans = gate_send(&wd, 1, ERX_FILE_OP_GETATTR, 5, 11);
 	CHECK(gate_status(&ans) == ERX_FILE_STATUS_WAIT && erx_file_next(wd.core, &taken),
 	    "a handler's fstat not handed on");
 	tree_whole(&wd);

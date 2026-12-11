@@ -104,6 +104,7 @@ class ProgFileTest < Minitest::Test
     # reference keeps the open, which is clunked only after the reply, so no new
     # open can take its number before the handler resolves from it.
     DIRFD_CLOSE_CASE => [
+      ['slots 1', 'ok'],
       ['open cwd /d rdonly|creat 0700', '0'],
       ['open cwd /d rdonly|directory 0', '1'],
       ['closing 1', 'ok'],

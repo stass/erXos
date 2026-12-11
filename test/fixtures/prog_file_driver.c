@@ -535,16 +535,20 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 	erx_file_getattr_reply_t answer;
 	erx_file_record_t r;
 	int32_t status = ERX_FILE_STATUS_WAIT;
+	size_t head;
+	uint16_t op;
 
 	if (gate != FILE_GATE || send_by != ERX_WAIT_FOREVER || reply_by != ERX_WAIT_FOREVER || words > ERX_MSG_WORDS)
 		fail("a gate call not as a file record makes it");
 	for (size_t word = 0; word < words; word++)
 		(void)erx_utcb_mr_load(&utcb, word, &msg[word]);
 	memcpy(&w, msg, sizeof(w));
+	memcpy(&op, (uint8_t *)msg + sizeof(w), sizeof(op));
+	head = op == ERX_FILE_OP_OPEN ? sizeof(erx_file_open_head_t) : sizeof(erx_file_getattr_head_t);
 	pthread_mutex_lock(&handler_lock);
 	if (w.slot >= self.data_slots || !erx_file_record_decode(ERX_FILE_CALLER, (uint8_t *)msg + sizeof(w),
-	    sizeof(erx_file_getattr_head_t), erx_prog_data_bytes(w.slot), ERX_PROG_DATA_SLOT_BYTES, copy, &r) ||
-	    r.op->number != ERX_FILE_OP_GETATTR)
+	    head, erx_prog_data_bytes(w.slot), ERX_PROG_DATA_SLOT_BYTES, copy, &r) ||
+	    (r.op->number != ERX_FILE_OP_GETATTR && r.op->number != ERX_FILE_OP_OPEN))
 		fail("a gate record the core refuses");
 	if (refuse || w.sequence != last[w.slot] + 1) {
 		refuse = false;
@@ -552,7 +556,11 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 		goto answered;
 	}
 	last[w.slot] = w.sequence;
-	serve_getattr(&r, &answer);
+	/* An open by path, gate first: the stand-in places no path, so the client resends it on the channel. */
+	if (r.op->number == ERX_FILE_OP_OPEN)
+		answer = (erx_file_getattr_reply_t){ .status = ERX_FILE_STATUS_ELSEWHERE };
+	else
+		serve_getattr(&r, &answer);
 	if (late != 0) {
 		struct late_reply *const later = malloc(sizeof(*later));
 		pthread_t thread;

@@ -1345,17 +1345,91 @@ seek_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, int6
 	return (0);
 }
 
-/* The image open a record on an open names, an fstat's place being the open with no path; 0 for any other record. */
+/*
+ * A record's time to set as the tree takes one: now, or nanoseconds since
+ * the epoch, which sets bit and with now now_bit as well.  EINVAL for a
+ * time past the tree's int64_t nanoseconds.
+ */
+static int
+change_time(uint64_t sec, uint32_t nsec, unsigned int bit, unsigned int now_bit, int64_t *at, unsigned int *set)
+{
+	int64_t ns;
+
+	if (nsec == ERX_FILE_SET_NSEC_NOW) {
+		*set |= bit | now_bit;
+		return (0);
+	}
+	if (sec > INT64_MAX || __builtin_mul_overflow((int64_t)sec, INT64_C(1000000000), &ns) ||
+	    __builtin_add_overflow(ns, (int64_t)nsec, at))
+		return (EINVAL);
+	*set |= bit;
+	return (0);
+}
+
+/*
+ * An fchmod, an ftruncate or a futimens of a /tmp description d: the
+ * record's set as the tree's changes, through the description's handle.
+ * As erx_file_open_setattr, a description whose authority is not rw answers
+ * EROFS whatever its access mode; the tree refuses a size through a
+ * read-only open and an owner other than the domain's user.  0, an errno, or
+ * SHORT.
+ */
+static int
+setattr_open(erx_file_core_t *c, const description_t *d, const erx_file_record_t *r, int64_t now, uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_SETATTR, .u.setattr = { .via_handle = true, .handle = d->file.tmp.handle } };
+	erx_tmp_changes_t *ch = &q.u.setattr.changes;
+	erx_file_setattr_head_t h;
+	erx_tmp_reply_t t;
+	int error = 0;
+
+	if (d->authority != ERX_FILE_RW)
+		return (EROFS);
+	memcpy(&h, r->head, sizeof(h));
+	if ((h.set.present & ERX_FILE_SETATTR_SET_MODE) != 0)
+		*ch = (erx_tmp_changes_t){ .set = ERX_TMP_SET_MODE, .mode = h.set.mode };
+	if ((h.set.present & ERX_FILE_SETATTR_SET_UID) != 0) {
+		ch->set |= ERX_TMP_SET_UID;
+		ch->uid = h.set.uid;
+	}
+	if ((h.set.present & ERX_FILE_SETATTR_SET_GID) != 0) {
+		ch->set |= ERX_TMP_SET_GID;
+		ch->gid = h.set.gid;
+	}
+	if ((h.set.present & ERX_FILE_SETATTR_SET_SIZE) != 0) {
+		/* The decoder holds a size to off_max, INT64_MAX. */
+		ch->set |= ERX_TMP_SET_SIZE;
+		ch->size = (int64_t)h.set.size;
+	}
+	if ((h.set.present & ERX_FILE_SETATTR_SET_ATIME) != 0)
+		error = change_time(h.set.atime.e0, h.set.atime.e1, ERX_TMP_SET_ATIME, ERX_TMP_SET_ATIME_NOW, &ch->atime,
+		    &ch->set);
+	if (error == 0 && (h.set.present & ERX_FILE_SETATTR_SET_MTIME) != 0)
+		error = change_time(h.set.mtime.e0, h.set.mtime.e1, ERX_TMP_SET_MTIME, ERX_TMP_SET_MTIME_NOW, &ch->mtime,
+		    &ch->set);
+	return (error != 0 ? error : tree_step(c, &q, now, &t, lack));
+}
+
+/*
+ * The image open a record on an open names, an fstat's, an fchmod's, an
+ * ftruncate's and a futimens's place being the open with no path; 0 for any
+ * other record.
+ */
 static uint64_t
 open_named(const erx_file_record_t *r)
 {
 	erx_file_getattr_head_t g;
+	erx_file_setattr_head_t s;
 	uint64_t open;
 
 	switch (r->op->number) {
 	case ERX_FILE_OP_GETATTR:
 		memcpy(&g, r->head, sizeof(g));
 		return (g.place.number == ERX_FILE_PLACE_AT && g.place.u.at.f1 == 0 ? g.place.u.at.f0 : 0);
+	case ERX_FILE_OP_SETATTR:
+		memcpy(&s, r->head, sizeof(s));
+		return (s.place.number == ERX_FILE_PLACE_AT && s.place.u.at.f1 == 0 ? s.place.u.at.f0 : 0);
+	case ERX_FILE_OP_FSYNC:
 	case ERX_FILE_OP_CLOSE:
 	case ERX_FILE_OP_READ:
 	case ERX_FILE_OP_WRITE:
@@ -1370,7 +1444,8 @@ open_named(const erx_file_record_t *r)
 
 _Static_assert(offsetof(erx_file_read_head_t, open) == offsetof(erx_file_close_head_t, open) &&
     offsetof(erx_file_write_head_t, open) == offsetof(erx_file_close_head_t, open) &&
-    offsetof(erx_file_seek_head_t, open) == offsetof(erx_file_close_head_t, open), "an open's place in its head");
+    offsetof(erx_file_seek_head_t, open) == offsetof(erx_file_close_head_t, open) &&
+    offsetof(erx_file_fsync_head_t, open) == offsetof(erx_file_close_head_t, open), "an open's place in its head");
 
 /* Writes len bytes of field at offset of a's head, which the step zeroed whole, status and padding too. */
 static void
@@ -1394,7 +1469,8 @@ by_path(const erx_file_record_t *r)
 /*
  * The step's answer to a program's record, in a: a stat and an open by path
  * resolved over the image's table, answered or elsewhere; an fstat, a read, a
- * write, an lseek and a close of an open of the image's table on /tmp's tree,
+ * write, an lseek, an fsync, a setattr (fchmod, ftruncate, futimens) and a
+ * close of an open of the image's table on /tmp's tree,
  * the bytes in slot, the record's data slot.  A number the image's table does
  * not hold answers EBADF, but a number of generation 0, which no open of
  * the core has, is a handler's, which liberx sends only in fstat's record:
@@ -1438,6 +1514,11 @@ erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t
 		status = io_open(c, d, r, slot, now, &count, &at, lack);
 	} else if (r->op->number == ERX_FILE_OP_SEEK) {
 		status = seek_open(c, d, r, now, &at, lack);
+	} else if (r->op->number == ERX_FILE_OP_SETATTR) {
+		status = setattr_open(c, d, r, now, lack);
+	} else if (r->op->number == ERX_FILE_OP_FSYNC) {
+		/* /tmp's tree is memory: its bytes are as durable as they will be once written. */
+		status = 0;
 	} else {
 		q.u.node.ino = d->file.tmp.ino;
 		status = tree_step(c, &q, now, &t, lack);

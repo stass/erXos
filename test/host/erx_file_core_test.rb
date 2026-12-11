@@ -169,6 +169,12 @@ class ErxFileCoreTest < Minitest::Test
        'gateopen', DESC],
     "a create's empty-root EROFS answered" => ['return (action.error == EROFS ? ELSEWHERE : action.error);', 'return (action.error);',
                                                'gateopen', DESC],
+    "a gate's setattr wider than its entry's rights" =>
+      ["\tif (d->authority != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tmemcpy(&h, r->head, sizeof(h));",
+       "\tmemcpy(&h, r->head, sizeof(h));", 'gateopen', DESC],
+    "a gate's time past the tree's nanoseconds wrapped" =>
+      ['__builtin_mul_overflow((int64_t)sec, INT64_C(1000000000), &ns) ||', '((ns = (int64_t)(sec * 1000000000u)) & 0) ||',
+       'gateopen', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 

@@ -792,48 +792,48 @@ item(id: :file_core_session_over_budget, title: "files, a session's file core is
   closed(as: :done, note: "session_file_images is derived as twice programs_quota (tools/lib/erx/abi_model.rb), 64 images, and a session's core, erx_file_session_shape in include/erx/file_core.h, is 10,127,504 bytes, down from 39,824,528 (file_core_driver's session mode, which also shows the start past the 64 programs' images refused; abi_limits_test). Rooms stay one for each slot a data area may have, 16, since erx_program:start/1 may give a program 16 slots").
 }
 
-item(id: :file_gate_first_program_calls, title: "files, a program's path calls other than an absolute stat and its core opens still take the channel", severity: :high) {
+item(id: :file_gate_first_program_calls, title: "files, a program's path calls other than an absolute stat and open still take the channel", severity: :high) {
   body(text: """
-    The gate first, else the handler, is built for one call: a program's `stat`, `lstat`
-    and `fstatat` of an absolute path go through the gate, the core answers those that land
-    wholly on `/tmp` and answers every other one `elsewhere`, and `liberx` resends it on the
-    channel. Still on the channel alone: a relative path (the core's working directory is
-    not kept current until the handler's `cwd` control exists), a path from a directory
-    open, `open` with or without create, `unlink`, `mkdir`, `rmdir`, `rename`, `link`,
-    `readlink`, `access` and `chmod` by name; and no open is a core open yet, so `read`,
-    `write`, `pread`, `pwrite`, `lseek`, `fstat`, `fchmod` and `close` of a `/tmp` file
-    still cross to the handler. Core opens need `liberx`'s file object to carry its way and
-    the core's 64-bit number, the step to answer read, write, seek and setattr on an open
-    with the bytes in the record's slot, and a spawn's, an exec's and a fork's start to
-    pass `{core, Index, Generation}`; directory opens on `/tmp` also need the place their
-    description holds, for `openat` and `fchdir` from them. Before the gate takes a create
-    or a delete, the resolver must end the empty root's `EROFS` as it ends a name no entry
-    places, so the core sends it elsewhere: the handler's table places `/dev` and `/bin`.
-
+    The gate first, else the handler, is built for a program's `stat`, `lstat` and `fstatat`
+    of an absolute path and for its `open` of one: each goes through the gate, the core
+    answers those that land wholly on `/tmp` and answers every other one `elsewhere`, and
+    `liberx` resends it on the channel. An open the core answers is a core open: `read`,
+    `write`, `pread`, `pwrite`, `lseek`, `fstat`, `fsync`, `fdatasync`, `ftruncate`, `fchmod`,
+    `futimens` and `close` of it are gate records the step answers (`fchown` is a `fstat`;
+    a `futimens` of a time before the epoch is `EINVAL` on a core open, since the record's
+    seconds are unsigned), and a spawn hands it on as `{core, Index, Generation}`. Still on
+    the channel alone: a relative path (the core's working directory is not kept current
+    until the handler's `cwd` control exists), a path from a directory open, `unlink`,
+    `mkdir`, `rmdir`, `rename`, `link`, `readlink`, `access` and `chmod` by name. An open the
+    handler makes, of a relative path or a path from an open, stays a handler's open even
+    where it lands on `/tmp`, against the design's "every open that lands on `/tmp` is a
+    core open". Directory opens on `/tmp` need the place their description holds, for
+    `openat` and `fchdir` from them. Before the gate takes a create or a delete by name, the
+    resolver must end the empty root's `EROFS` as it ends a name no entry places, so the core
+    sends it elsewhere: the handler's table places `/dev` and `/bin`. liberx has no exec or
+    fork; when it has, they pass a core open as a spawn does.
+    
     Meanwhile a path call that reaches the handler and lands wholly on `/tmp` runs in the
     handler (`prim_file:erx_core_call_at/3`), a second decision of "lands wholly on the
     core" beside the gate's, counting `core` entries only; once the gate takes path calls,
     the handler sees only calls the gate answered `elsewhere`, and that run, a third
     resolution for a `/tmp` link that leads off `/tmp`, is deleted. No host test runs it on
     a real core (the host has no core NIF): the programs cell covers it.
-
-    Core opens: the step answers the `open` record by an absolute path (`open_path`,
-    liberx/erx_file_desc.c), creating through the resolver's parent action, its rights the
-    entry's in the core's copy of the image's table; and `read`, `write`, `lseek`, `fstat`
-    and `close` of an open of the image's table, the bytes in the record's slot, at the
-    description's offset or the record's. A number the image's table does not hold answers
-    `EBADF`, but a number of generation 0, a handler's, goes on to the handler, since
-    `fstat` of a handler's open still takes the gate (the channel's `{file, getattr, Open}`
-    was deleted for it). `erx_prog_file_t` carries its way and a 64-bit number, and every
-    call goes its way. The core leaves to the handler a relative path, a path from an open,
-    a create ending in `/`, and a directory, whose description would need its place.
     
-    Still to build, in this order, each landing before liberx makes its first core open:
-    `fsync`, `ftruncate`, `fchmod` and `futimens` of a core open as gate records (liberx
-    answers `ENOTSUP` for them, unreachable while liberx makes no core open); exec and fork
-    passing a core open as a spawn does, whose start shares each from the starter's image
-    (docs/design-programs.md, "The startup message"); then liberx's `openat` of
-    an absolute path through the gate first, `elsewhere` resending it on the channel.
+    The step answers the `open` record by an absolute path (`open_path`,
+    liberx/erx_file_desc.c), creating through the resolver's parent action, its rights the
+    entry's in the core's copy of the image's table, and the records on an open of the
+    image's table, the bytes in the record's slot, at the description's offset or the
+    record's; a setattr needs `rw` in the description's authority, as
+    `erx_file_open_setattr` does. A number the image's table does not hold answers `EBADF`,
+    but a number of generation 0, a handler's, goes on to the handler, since `fstat` of a
+    handler's open still takes the gate (the channel's `{file, getattr, Open}` was deleted
+    for it). The core leaves to the handler a relative path, a path from an open, a create
+    ending in `/`, and a directory, whose description would need its place. The programs
+    suite's `stdio` case counts the file requests the handler takes for a copy between two
+    `/tmp` files, 0; the core's steps and the program's kernel calls of the counting rows
+    are not counted on QEMU, since nothing reports a core's steps.
+    
     Before that too: fstat of a handler open back on the channel, so the gate never carries a
     handler's number. A program's image holds at most `prog_fds_max` core opens (the core
     shape's `image_opens`), past them `EMFILE`, and the programs together at most the table

@@ -94,11 +94,12 @@ module Erx
 #   names is a record carried to its port's owner, under a stand-in owner that takes it
 #   and exits without an answer; the comment at the case says what it proves.
 # * stdio runs fileio with two paths: it copies 768 KiB of a file the shell wrote to another
-#   through musl's stdio in parts of 4 KiB, and the shell counts the read and write
-#   requests the handler takes, by a call trace of erx_prog_handler_core:from_program/2
-#   read after erlang:trace_delivered/1:
-#   a stream buffers st_blksize bytes, so the copy is 12 reads and 12 writes of one data
-#   slot each (docs/design-programs.md, "Request size"), and the copy reads back the same.
+#   through musl's stdio in parts of 4 KiB, and the shell counts the file requests the
+#   handler takes, by a call trace of erx_prog_handler_core:from_program/2 read after
+#   erlang:trace_delivered/1: each open is an absolute path in /tmp, which the file core
+#   answers through the gate, so the opens, the reads, the writes, the fstats and the
+#   closes reach the session's Erlang 0 times (docs/design-file-requests.md, "Counting
+#   tests"), and the copy reads back the same.
 # * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp: its mkdir,
 #   stat, lstat, rename, unlink, rmdir, remove, access, chmod and truncate are path
 #   requests the handler resolves over the program's namespace, and its fsync, fdatasync,
@@ -568,7 +569,7 @@ Case.new(name: 'mapfile', seconds: 120, answer: '{mapfile,{exited,0}}', expressi
      {mapfile, Status}
    end)().
 ERLANG
-Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,{12,12}}', expression: line(<<~ERLANG)),
+Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0}', expression: line(<<~ERLANG)),
   (fun() ->
      Bytes = binary:copy(<<"0123456789abcdef">>, 49152),
      ok = file:write_file("/tmp/stdio.from", Bytes),
@@ -584,18 +585,17 @@ Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,{12,12}}',
               end,
      Delivered = erlang:trace_delivered(all),
      receive {trace_delivered, all, Delivered} -> ok after #{WAIT_MS} -> ok end,
-     Count = fun Count(R, W) ->
+     Count = fun Count(N) ->
                  receive
-                   {trace, _, call, {_, _, [_, {erx_prog, _, _, {file, read, _, _, _}}]}} -> Count(R + 1, W);
-                   {trace, _, call, {_, _, [_, {erx_prog, _, _, {file, write, _, _, _}}]}} -> Count(R, W + 1);
-                   {trace, _, call, _} -> Count(R, W)
-                 after 0 -> {R, W}
+                   {trace, _, call, {_, _, [_, {erx_prog, _, _, Request}]}} when element(1, Request) =:= file -> Count(N + 1);
+                   {trace, _, call, _} -> Count(N)
+                 after 0 -> N
                  end
              end,
      Same = case file:read_file("/tmp/stdio.to") of {ok, Bytes} -> same; Other -> {differs, Other} end,
      _ = file:delete("/tmp/stdio.from"),
      _ = file:delete("/tmp/stdio.to"),
-     {stdio, Status, Same, Count(0, 0)}
+     {stdio, Status, Same, Count(0)}
    end)().
 ERLANG
 Case.new(name: 'spawn', seconds: 120, answer: '{spawn,{exited,0}}', expression: line(<<~ERLANG)),
