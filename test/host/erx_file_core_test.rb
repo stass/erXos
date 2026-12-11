@@ -26,7 +26,7 @@ class ErxFileCoreTest < Minitest::Test
   SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
   DESC = File.join(ROOT, 'liberx/erx_file_desc.c')
   SOURCES = [SERVE, File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
-             DESC, File.join(ROOT, 'liberx/erx_tmp_tree.c'),
+             DESC, File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
              File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
              File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_core_driver.c')].freeze
@@ -39,7 +39,7 @@ class ErxFileCoreTest < Minitest::Test
             'endcancels' => :address, 'detached' => :address, 'session' => :address, 'receiver' => :address,
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
             'short' => :address, 'owners' => :address, 'namespaces' => :address, 'starts' => :address,
-            'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address }.freeze
+            'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address, 'paths' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -135,6 +135,10 @@ class ErxFileCoreTest < Minitest::Test
       ["\telse if (rights != ERX_FILE_RW)\n\t\terror = EROFS;\n\telse if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino",
        "\telse if ((rights & 0) != 0)\n\t\terror = EROFS;\n\telse if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino", 'setattr', DESC],
     'a hard link to the wrong node' => ["&q.u.make.target, &lack)) == 0) {", "&q.u.make.dir, &lack)) == 0) {", 'links', DESC],
+    "a name no entry places answered ENOENT" =>
+      ["action.error : ELSEWHERE);", "action.error : action.error);", 'paths', DESC],
+    "an owner's entry walked on /tmp's tree" =>
+      ["kind != ERX_FILE_PROVIDER_TREE ||", "kind == 0 ||", 'paths', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 

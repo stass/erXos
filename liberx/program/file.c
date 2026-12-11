@@ -797,6 +797,37 @@ erx_prog_file_getattr(erx_prog_file_t *file, struct stat *st)
 	return (status != 0 ? status : stat_of_record(&reply, st));
 }
 
+/*
+ * A stat of an absolute path through the image's file gate first
+ * (docs/design-file-requests.md, "The handler's places"): 0 or a negative
+ * errno the core answered, or 1 when it answered elsewhere, and the caller
+ * sends the same call to the handler on the channel.  Its path goes in the
+ * record's slot, len bytes, at most ERX_PROG_PATH_MAX, which a slot holds.
+ */
+static int
+gate_stat(const char *path, size_t len, int flags, struct stat *st)
+{
+	erx_file_getattr_reply_t reply = { 0 };
+	erx_file_getattr_head_t head;
+	uint32_t slot;
+	int status;
+
+	/* The core refuses a head whose padding is not zero, so every byte is set first. */
+	memset(&head, 0, sizeof(head));
+	head.op = ERX_FILE_OP_GETATTR;
+	head.version = ERX_FILE_RECORD_VERSION;
+	head.place.number = ERX_FILE_PLACE_CWD;
+	head.place.u.cwd.f0 = (uint32_t)len;
+	head.place.u.cwd.f1 = (flags & AT_SYMLINK_NOFOLLOW) != 0 ? ERX_FILE_LINK_NOFOLLOW : ERX_FILE_LINK_FOLLOW;
+	slot = erx_prog_data_take();
+	memcpy(erx_prog_data_bytes(slot), path, len);
+	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
+	erx_prog_data_give(slot);
+	if (status != 0)
+		return (status);
+	return (reply.status == ERX_FILE_STATUS_ELSEWHERE ? 1 : stat_of_record(&reply, st));
+}
+
 /* Puts a path call's link: follow, or with AT_SYMLINK_NOFOLLOW nofollow. */
 static void
 put_link(erx_etf_writer_t *w, int flags)
@@ -923,6 +954,11 @@ erx_prog_file_fstatat(int dirfd, const char *path, struct stat *st, int flags)
 		return (erx_prog_fd_fstat(dirfd, st));
 	if ((status = path_take(dirfd, path, &p)) != 0)
 		return (status);
+	/* An absolute path goes through the gate first; a relative one starts where the handler keeps it. */
+	if (path[0] == '/' && (status = gate_stat(path, p.len, flags, st)) != 1) {
+		path_put(&p);
+		return (status);
+	}
 	value_start(&w, value, 5, "file", "stat");
 	put_path(&w, &p);
 	put_link(&w, flags);

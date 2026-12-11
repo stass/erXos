@@ -347,10 +347,11 @@ module Erx
          "#define\t#{upper}_WALKED_SIZE\t#{@layout.fetch(:walked_size)}",
          "#define\t#{upper}_WALKED_QIDS_NODE\t#{@walked_qids}",
          "#define\t#{upper}_WALKED_STOPS\t#{Records::WALKED_STOPS.size}",
-         "/* A place's owner case: its names' and its link's index among its fields, and follow's number. */",
+         "/* A place's owner case: its names' and its link's index among its fields, and follow's and nofollow's numbers. */",
          "#define\t#{upper}_PLACE_NAMES\t#{place_child(:list)}",
          "#define\t#{upper}_PLACE_LINK\t#{place_child(:link)}",
-         "#define\t#{upper}_LINK_FOLLOW\t#{link_follow}",
+         "#define\t#{upper}_LINK_FOLLOW\t#{link_case(0)}",
+         "#define\t#{upper}_LINK_NOFOLLOW\t#{link_case(1)}",
          "/* A place's owner cases, an open's access modes and a lock's types, by number. */",
          *owner_cases('place').map { |number, atom| "#define\t#{upper}_PLACE_#{atom.upcase}\t#{number}" },
          "/* A place's caller cases, as a program writes them. */",
@@ -371,8 +372,9 @@ module Erx
         @kinds.dig(kind, :cases).reject { |item| item[:mark] == 'caller' }.map { |item| [item.fetch(:number), item.fetch(:atoms).first] }
       end
 
-      def link_follow
-        @kinds.dig(Records::LINK_KIND, :cases).find { |item| item.fetch(:atoms) == [Records::LINK_CASES.first] }.fetch(:number)
+      # The number of the link case LINK_CASES names at index: follow, then nofollow.
+      def link_case(index)
+        @kinds.dig(Records::LINK_KIND, :cases).find { |item| item.fetch(:atoms) == [Records::LINK_CASES.fetch(index)] }.fetch(:number)
       end
 
       def types

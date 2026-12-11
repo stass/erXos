@@ -167,6 +167,9 @@ protocol erx_file
   status wait -1
   status held -2
   status walked -3
+  # A program's path call the core does not answer in its step: the program
+  # sends the same call to its handler (docs/design-file-requests.md#the-handlers-places).
+  status elsewhere -4
   integer open u64
   integer grant u64
   integer count u32 max @prog_data_slot_bytes

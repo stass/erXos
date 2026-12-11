@@ -2644,7 +2644,9 @@ and `dev` from there, never from Erlang; it refuses an entry of
 another kind, checks the access mode against the rights as every open
 does, `EROFS` for a write through a read-only entry, looks the names
 up from the entry's root with no link followed, so that a name made a
-link since the handler's walk answers an error and leads nowhere, and
+link since the handler's walk answers `EMLINK`, as FreeBSD answers an
+`O_NOFOLLOW` open of a link (`vn_open_vnode`, FreeBSD 15.1's
+`sys/kern/vfs_vnops.c`), and leads nowhere, and
 installs the open's number in that image's table alone (the steps of
 `include/erx/file_core.h`, whose opens name nothing for another
 image). The handler answers the channel's `open` with that number,

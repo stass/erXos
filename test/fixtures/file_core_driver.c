@@ -1987,6 +1987,99 @@ test_gate(void)
 	while (lack_ > 0);							\
 } while (0)
 
+/* A program's stat of path through the gate on slot 0, record number, following its last link when follow: the gate's answer. */
+static erx_file_answer_t
+gate_stat(world_t *wd, const char *path, bool follow, uint32_t number)
+{
+	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX] = { 0 };
+	const erx_file_call_word_t w = { .sequence = number, .slot = 0 };
+	erx_file_getattr_head_t h;
+	erx_file_answer_t answer;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_GETATTR;
+	h.version = ERX_FILE_RECORD_VERSION;
+	h.place.number = ERX_FILE_PLACE_CWD;
+	h.place.u.cwd.f0 = (uint32_t)strlen(path);
+	h.place.u.cwd.f1 = follow ? ERX_FILE_LINK_FOLLOW : ERX_FILE_LINK_NOFOLLOW;
+	memcpy(msg, &w, sizeof(w));
+	memcpy(msg + sizeof(w), &h, sizeof(h));
+	memcpy(wd->area[0]->slots, path, strlen(path));
+	(void)erx_file_step(wd->core, wd->label[0], msg, sizeof(w) + sizeof(h), &answer);
+	return (answer);
+}
+
+/* The mode a stat through the gate answered, or its status when it answered none. */
+static int64_t
+stat_mode(world_t *wd, const char *path, bool follow, uint32_t number)
+{
+	const erx_file_answer_t ans = gate_stat(wd, path, follow, number);
+	erx_file_getattr_reply_t r;
+
+	CHECK(!erx_file_next(wd->core, &taken), "the stat of %s handed to an owner", path);
+	if (gate_status(&ans) != 0)
+		return (gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	CHECK(r.dev == TMP_DEV, "the stat of %s not on the entry's dev", path);
+	return (r.attr.mode & S_IFMT);
+}
+
+/*
+ * A stat by path, gate first (docs/design-file-requests.md, "The handler's
+ * places"): the core answers a path that lands wholly on its tree, and
+ * every other one elsewhere, bare, never ENOENT for a name only the
+ * handler's table places; links within /tmp are followed in the step, and a
+ * link out of it goes elsewhere.  Each answer takes one step and hands
+ * nothing to an owner.
+ */
+static void
+test_paths(void)
+{
+	static _Alignas(8) char mem[1 << 12];
+	char text[128];
+	erx_file_tmp_answer_t a;
+	erx_file_answer_t ans;
+	erx_file_ns_t *ns;
+	uint32_t n = 0;
+	world_t wd;
+
+	tmp_world(&wd);
+	(void)snprintf(text, sizeof(text), "3 1 2 %llu 3 tmp 0  2 2 0 4 data 0  2 2 0 3 dev 0  ",
+	    (unsigned long long)TMP_DEV);
+	CHECK((ns = table_of(text, mem)) != NULL, "the table refused");
+	CHECK(erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table not set");
+	(void)opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("m"), (erx_tmp_bytes_t){ (const uint8_t *)"f", 1 },
+	    ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("k"),
+	    (erx_tmp_bytes_t){ (const uint8_t *)"/tmp/d", 6 }, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("l"),
+	    (erx_tmp_bytes_t){ (const uint8_t *)"/data/f/", 8 }, ERX_FILE_RW, NOW, &a));
+	CHECK(stat_mode(&wd, "/tmp/f", true, ++n) == S_IFREG, "a file on /tmp not answered in the step");
+	CHECK(stat_mode(&wd, "/tmp/m", true, ++n) == S_IFREG, "a link within /tmp not followed");
+	CHECK(stat_mode(&wd, "/tmp/m", false, ++n) == S_IFLNK, "an lstat followed the link");
+	CHECK(stat_mode(&wd, "/tmp/k/", true, ++n) == S_IFDIR, "an absolute link back into /tmp not followed");
+	CHECK(stat_mode(&wd, "/tmp", true, ++n) == S_IFDIR, "the top of /tmp's entry not answered");
+	CHECK(stat_mode(&wd, "/tmp/nope", true, ++n) == ENOENT, "a name missing on /tmp not ENOENT");
+	CHECK(stat_mode(&wd, "/tmp/f/", true, ++n) == ENOTDIR, "a trailing slash after a file not ENOTDIR");
+	/* What leaves /tmp's entry: a link out of it, an owner's entry, a name no entry places, the empty root. */
+	CHECK(stat_mode(&wd, "/tmp/l", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a link out of /tmp answered");
+	CHECK(stat_mode(&wd, "/tmp/l", false, ++n) == S_IFLNK, "an lstat of a link out of /tmp not answered");
+	CHECK(stat_mode(&wd, "/dev/null", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "an owner's entry answered");
+	CHECK(stat_mode(&wd, "/bin/ls", true, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	    "a name no entry places answered: the handler's table may place it");
+	CHECK(stat_mode(&wd, "/", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "the empty root answered");
+	CHECK(stat_mode(&wd, "/tmp/../bin", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a walk up out of /tmp answered");
+	/* A retry replays the kept answer. */
+	ans = gate_stat(&wd, "/tmp/f", true, n);
+	CHECK(gate_status(&ans) == ERX_FILE_STATUS_ELSEWHERE &&
+	    !erx_file_next(wd.core, &taken), "a retry of an elsewhere answer not replayed");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok paths\n");
+}
+
 /*
  * The runtime's own Erlang's steps on /tmp by names and on its opens
  * (erx_file_thread_erlang): mkdir, rename and readlink by names, and read,
@@ -2194,6 +2287,7 @@ main(int argc, char **argv)
 		{ "namespaces", test_namespaces },
 		{ "starts", test_starts },
 		{ "gate", test_gate },
+		{ "paths", test_paths },
 		{ "erlang", test_erlang },
 		{ "links", test_links },
 		{ "setattr", test_setattr },

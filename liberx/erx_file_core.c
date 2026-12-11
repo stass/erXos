@@ -617,11 +617,13 @@ cancel_valid(const void *msg, size_t msg_len)
  * anything of the record is read but its operation's number: a record sent
  * again finds its slot kept or waiting whatever its data slot holds now,
  * which the reply's bytes may have overwritten.  Only a record that runs,
- * and a cancel, is decoded.
+ * and a cancel, is decoded.  It returns the pages /tmp's tree lacks for a
+ * record it answers, with nothing changed and the slot as it was, else 0.
  */
-static void
+static uint32_t
 step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_file_answer_t *a)
 {
+	uint32_t lack = 0;
 	image_t *im = live_image(c, label);
 	erx_file_call_word_t w;
 	erx_file_record_t r;
@@ -631,13 +633,13 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 
 	if (im == NULL || msg_len < sizeof(w) + sizeof(op)) {
 		answer_status(a, ERX_FILE_EINVAL);
-		return;
+		return (0);
 	}
 	memcpy(&w, msg, sizeof(w));
 	memcpy(&op, (const uint8_t *)msg + sizeof(w), sizeof(op));
 	if (w.slot >= im->area.nslots || (w.zero[0] | w.zero[1] | w.zero[2]) != 0) {
 		answer_status(a, ERX_FILE_EINVAL);
-		return;
+		return (0);
 	}
 	s = &im->slot[w.slot];
 	image = (uint32_t)(im - c->image);
@@ -645,44 +647,46 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 	if (!erx_file_owner_live(c, im->owner) && op != ERX_FILE_OP_CANCEL &&
 	    slot_decide(s->state, s->number, w.sequence) == DECIDE_RUN) {
 		answer_status(a, ERX_FILE_EIO);
-		return;
+		return (0);
 	}
 	if (op == ERX_FILE_OP_CANCEL) {
 		if (cancel_valid(msg, msg_len))
 			cancel(c, s, w.sequence, a);
 		else
 			answer_status(a, ERX_FILE_EINVAL);
-		return;
+		return (0);
 	}
 	switch (slot_decide(s->state, s->number, w.sequence)) {
 	case DECIDE_REPLAY:
 		memset(a, 0, sizeof(*a));
 		memcpy(a->head, s->head, s->size);
 		a->size = s->size;
-		return;
+		return (0);
 	case DECIDE_PENDING:
 		answer_status(a, ERX_FILE_STATUS_WAIT);
-		return;
+		return (0);
 	case DECIDE_RUN:
 		/* The slot is kept or has no record: its room holds none, so a record that fails to decode harms nothing. */
 		if (!decode(im, w.slot, msg, msg_len, &c->room[erx_file_image_place(c, image, w.slot)], &r))
 			answer_status(a, ERX_FILE_EINVAL);
-		else if (erx_file_desc_answer(c, image, &r, a))
+		else if (erx_file_desc_answer(c, image, &r, a, &lack))
 			keep(im, w.slot, w.sequence, a);
-		else
+		else if (lack == 0)
 			run(c, image, w.slot, w.sequence, &r, a);
-		return;
+		return (lack);
 	default:
 		answer_status(a, ERX_FILE_EINVAL);
-		return;
+		return (0);
 	}
 }
 
 erx_file_effects_t
 erx_file_step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_file_answer_t *a)
 {
-	step(c, label, msg, msg_len, a);
-	return (erx_file_leave(c, (done_t){ .ok = true }));
+	const uint32_t lack = step(c, label, msg, msg_len, a);
+
+	/* A short step changed nothing, and its runtime steps the record again once it has given the pages. */
+	return (erx_file_leave(c, (done_t){ .ok = lack == 0, .lack = lack }));
 }
 
 /*

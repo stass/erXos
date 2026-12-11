@@ -886,6 +886,199 @@ attr_reply(const erx_tmp_attr_t *t, uint64_t dev, void *head)
 _Static_assert(sizeof(erx_file_getattr_reply_t) <= sizeof(((erx_file_answer_t *)0)->head),
     "a getattr reply fits the gate's answer");
 
+/* ------------------------------------------------------------------------
+ * A program's path, resolved over its image's table
+ * --------------------------------------------------------------------- */
+
+/*
+ * What a resolution answers beside 0 and an errno: the path leaves the
+ * core's trees, and the handler resolves the whole call again
+ * (docs/design-file-requests.md, "The handler's places").
+ */
+#define	ELSEWHERE	(-2)
+_Static_assert(ELSEWHERE != SHORT, "elsewhere is no short step");
+
+/* The most names a walk of an entry's root and a place's names passes. */
+#define	WALK_NAMES_MAX	(2u * ERX_NS_NAMES_MAX)
+
+/* Joins an entry's root and names below it, each plain names, in c->names: the names on the tree, or none when they do not fit. */
+static bool
+joined(erx_file_core_t *c, erx_ns_names_t root, erx_ns_names_t names, erx_ns_names_t *out)
+{
+	const size_t sep = root.len > 0 && names.len > 0 ? 1 : 0;
+
+	if (root.len + sep + names.len > sizeof(c->names))
+		return (false);
+	memcpy(c->names, root.text, root.len);
+	memcpy(c->names + root.len, "/", sep);
+	memcpy(c->names + root.len + sep, names.text, names.len);
+	*out = (erx_ns_names_t){ c->names, root.len + sep + names.len };
+	return (true);
+}
+
+/*
+ * Walks names from the tree's root as the resolver asks a walk: the kind of
+ * each name until the first that is no directory, and in reply->end the
+ * errno the walk stopped with.  0, or SHORT should the tree want a page.
+ */
+static int
+walk(erx_file_core_t *c, erx_ns_names_t names, uint8_t kinds[WALK_NAMES_MAX], erx_resolve_reply_t *reply,
+    uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_LOOKUP };
+	erx_tmp_reply_t r;
+	size_t at = 0;
+	int error;
+
+	*reply = (erx_resolve_reply_t){ .kinds = kinds };
+	q.u.walk.dir = erx_tmp_tree_root(c->tmp);
+	while (at < names.len && reply->count < WALK_NAMES_MAX) {
+		const char *slash = memchr(names.text + at, '/', names.len - at);
+		const size_t n = slash != NULL ? (size_t)(slash - (names.text + at)) : names.len - at;
+
+		q.u.walk.name = (erx_tmp_bytes_t){ (const uint8_t *)names.text + at, n };
+		if ((error = tree_step(c, &q, 0, &r, lack)) != 0) {
+			if (error == SHORT)
+				return (SHORT);
+			reply->end = error;
+			return (0);
+		}
+		kinds[reply->count++] = r.qid.kind == ERX_TMP_DIRECTORY ? ERX_RESOLVE_DIRECTORY :
+		    r.qid.kind == ERX_TMP_SYMLINK ? ERX_RESOLVE_LINK : ERX_RESOLVE_OTHER;
+		if (r.qid.kind != ERX_TMP_DIRECTORY)
+			return (0);
+		q.u.walk.dir = r.ino;
+		at += n + 1;
+	}
+	return (0);
+}
+
+/* The count of plain names in names. */
+static size_t
+names_in(erx_ns_names_t names)
+{
+	size_t n = names.len > 0 ? 1 : 0;
+
+	for (size_t i = 0; i < names.len; i++)
+		n += names.text[i] == '/' ? 1 : 0;
+	return (n);
+}
+
+/* Reads the link at names on the tree for the resolution: its text, or the errno of the look-up, handed on. */
+static int
+read_link(erx_file_core_t *c, erx_ns_names_t names, erx_resolve_action_t *action, uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_READLINK };
+	erx_tmp_reply_t r;
+	int error;
+
+	if ((error = look_up(c, names.text, names.len, 0, &q.u.node.ino, lack)) == 0)
+		error = tree_step(c, &q, 0, &r, lack);
+	if (error == SHORT)
+		return (SHORT);
+	erx_resolve_read(&c->resolve, error, error == 0 ? (const char *)r.text.p : NULL, error == 0 ? r.text.len : 0,
+	    action);
+	return (error);
+}
+
+/*
+ * Resolves len bytes of path from the image's working directory over its
+ * table, for a look-up that follows the last link when follow, performing
+ * each walk and link read on /tmp's tree: 0 with the target's names on the
+ * tree in *target and its entry in *entry; an errno the core answers; SHORT;
+ * or ELSEWHERE.  The core answers only a resolution that stands on entries
+ * of its own tree throughout: any other entry, the empty root, and an error
+ * no walk or link read of the core's tree gave, a name no entry places among
+ * them, is ELSEWHERE, so the core never answers ENOENT for a name the
+ * handler's table may place (docs/design-file-requests.md, "The handler's
+ * places").
+ */
+static int
+resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, bool follow, erx_ns_names_t *target,
+    size_t *entry, uint32_t *lack)
+{
+	const erx_file_ns_t *ns = im->ns;
+	uint8_t kinds[WALK_NAMES_MAX];
+	erx_resolve_action_t action;
+	erx_resolve_reply_t reply;
+	erx_ns_names_t names;
+	int given = 0;	/* the errno the last walk or link read of the tree ended with */
+
+	erx_resolve_start(&c->resolve, &ns->table, (erx_ns_names_t){ im->cwd, im->cwd_len }, path, len,
+	    ERX_RESOLVE_LOOKUP, follow ? ERX_RESOLVE_FOLLOW : 0, &action);
+	for (;;) {
+		switch (action.step) {
+		case ERX_RESOLVE_ERROR:
+			return (action.error == given || (action.error != ENOENT && action.error != EROFS) ?
+			    action.error : ELSEWHERE);
+		case ERX_RESOLVE_WALK:
+		case ERX_RESOLVE_READ_LINK:
+		case ERX_RESOLVE_TARGET:
+			break;
+		case ERX_RESOLVE_PARENT:
+		case ERX_RESOLVE_TOP:
+		case ERX_RESOLVE_EMPTY_ROOT:
+			return (ELSEWHERE);
+		}
+		if (ns->providers[action.entry].kind != ERX_FILE_PROVIDER_TREE || c->tmp == NULL)
+			return (ELSEWHERE);
+		if (!joined(c, action.root, action.names, &names))
+			return (ENAMETOOLONG);
+		if (action.step == ERX_RESOLVE_READ_LINK) {
+			if ((given = read_link(c, names, &action, lack)) == SHORT)
+				return (SHORT);
+			continue;
+		}
+		if (walk(c, names, kinds, &reply, lack) == SHORT)
+			return (SHORT);
+		/* A target the walk reached whole, and not at a link the look-up follows, is the place. */
+		if (action.step == ERX_RESOLVE_TARGET && reply.end == 0 && reply.count == names_in(names) &&
+		    (reply.count == 0 || kinds[reply.count - 1] != ERX_RESOLVE_LINK || !follow)) {
+			*target = names;
+			*entry = action.entry;
+			return (0);
+		}
+		given = reply.end;
+		erx_resolve_walked(&c->resolve, &reply, &action);
+	}
+}
+
+/*
+ * A stat by path, from the image's working directory or from "/", resolved
+ * over its table: 0 with the node's attributes and the entry's dev, an
+ * errno, SHORT or ELSEWHERE.  A place from an open, or a path from one,
+ * the core does not resolve in its step: ELSEWHERE.
+ */
+static int
+stat_path(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, erx_tmp_attr_t *attr, uint64_t *dev,
+    uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	erx_file_getattr_head_t g;
+	erx_ns_names_t target;
+	erx_tmp_reply_t t;
+	const erx_file_span_t *path;
+	size_t entry;
+	int error;
+
+	memcpy(&g, r->head, sizeof(g));
+	if (g.place.number != ERX_FILE_PLACE_CWD || r->tail.nspans < 1 || r->tail.copy == NULL)
+		return (ELSEWHERE);
+	path = &r->tail.span[0];
+	if (path->copy == ERX_FILE_NOT_COPIED)
+		return (ELSEWHERE);
+	error = resolve(c, im, (const char *)r->tail.copy + path->copy, path->len,
+	    g.place.u.cwd.f1 == ERX_FILE_LINK_FOLLOW, &target, &entry, lack);
+	if (error != 0)
+		return (error);
+	if ((error = look_up(c, target.text, target.len, 0, &q.u.node.ino, lack)) != 0 ||
+	    (error = tree_step(c, &q, 0, &t, lack)) != 0)
+		return (error);
+	*attr = t.attr;
+	*dev = im->ns->providers[entry].entry.dev;
+	return (0);
+}
+
 /* The image open a program's fstat or close names, an fstat's place being the open with no path; 0 for any other record. */
 static uint64_t
 open_named(const erx_file_record_t *r)
@@ -905,31 +1098,52 @@ open_named(const erx_file_record_t *r)
 	}
 }
 
+/* Whether r is a program's stat by path: a getattr whose place is a path. */
+static bool
+by_path(const erx_file_record_t *r)
+{
+	erx_file_getattr_head_t g;
+
+	if (r->op->number != ERX_FILE_OP_GETATTR)
+		return (false);
+	memcpy(&g, r->head, sizeof(g));
+	return (g.place.number == ERX_FILE_PLACE_CWD || (g.place.number == ERX_FILE_PLACE_AT && g.place.u.at.f1 != 0));
+}
+
 bool
-erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, erx_file_answer_t *a)
+erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, erx_file_answer_t *a,
+    uint32_t *lack)
 {
 	const uint64_t label = erx_file_caller_label(c, image);
-	const image_open_t *o = open_of(c, label, open_named(r));
-	const description_t *d;
+	const image_open_t *o = open_named(r) != 0 ? open_of(c, label, open_named(r)) : NULL;
+	const description_t *d = NULL;
 	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_tmp_reply_t t;
-	uint32_t lack;
+	uint64_t dev = 0;
 	int32_t status = 0;
 
-	if (o == NULL || (d = description_of(c, o))->kind != DESCRIPTION_TMP)
+	*lack = 0;
+	if (by_path(r)) {
+		status = stat_path(c, &c->image[image], r, &t.attr, &dev, lack);
+		if (status == SHORT)
+			return (false);
+		status = status == ELSEWHERE ? ERX_FILE_STATUS_ELSEWHERE : status;
+	} else if (o == NULL || (d = description_of(c, o))->kind != DESCRIPTION_TMP) {
 		return (false);
-	memset(a, 0, sizeof(*a));
-	if (r->op->number == ERX_FILE_OP_CLOSE) {
+	} else if (r->op->number == ERX_FILE_OP_CLOSE) {
 		open_end(c, (uint32_t)(o - c->image_open), 0);
 	} else {
 		/* A getattr takes no page of the reserve: a short answer would be the tree's fault, and fails. */
 		q.u.node.ino = d->file.tmp.ino;
-		status = tree_step(c, &q, 0, &t, &lack);
+		status = tree_step(c, &q, 0, &t, lack);
 		status = status == SHORT ? EIO : status;
+		*lack = 0;
+		dev = d->dev;
 	}
+	memset(a, 0, sizeof(*a));
 	a->size = (uint16_t)erx_file_reply_head_size(r, status);
 	if (status == 0 && r->op->number == ERX_FILE_OP_GETATTR)
-		attr_reply(&t.attr, d->dev, a->head);
+		attr_reply(&t.attr, dev, a->head);
 	else
 		memcpy(a->head, &status, sizeof(status));
 	return (true);

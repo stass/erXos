@@ -775,3 +775,24 @@ item(id: :file_core_session_over_budget, title: "files, a session's file core is
   see(target: "docs/design-file-requests.md#the-file-core").
   closed(as: :done, note: "session_file_images is derived as twice programs_quota (tools/lib/erx/abi_model.rb), 64 images, and a session's core, erx_file_session_shape in include/erx/file_core.h, is 10,127,504 bytes, down from 39,824,528 (file_core_driver's session mode, which also shows the start past the 64 programs' images refused; abi_limits_test). Rooms stay one for each slot a data area may have, 16, since erx_program:start/1 may give a program 16 slots").
 }
+
+item(id: :file_gate_first_program_calls, title: "files, a program's path calls other than an absolute stat and its core opens still take the channel", severity: :high) {
+  body(text: """
+    The gate first, else the handler, is built for one call: a program's `stat`, `lstat`
+    and `fstatat` of an absolute path go through the gate, the core answers those that land
+    wholly on `/tmp` and answers every other one `elsewhere`, and `liberx` resends it on the
+    channel. Still on the channel alone: a relative path (the core's working directory is
+    not kept current until the handler's `cwd` control exists), a path from a directory
+    open, `open` with or without create, `unlink`, `mkdir`, `rmdir`, `rename`, `link`,
+    `readlink`, `access` and `chmod` by name; and no open is a core open yet, so `read`,
+    `write`, `pread`, `pwrite`, `lseek`, `fstat`, `fchmod` and `close` of a `/tmp` file
+    still cross to the handler. Core opens need `liberx`'s file object to carry its way and
+    the core's 64-bit number, the step to answer read, write, seek and setattr on an open
+    with the bytes in the record's slot, and a spawn's, an exec's and a fork's start to
+    pass `{core, Index, Generation}`; directory opens on `/tmp` also need the place their
+    description holds, for `openat` and `fchdir` from them.
+    """).
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+  see(target: "docs/design-programs.md").
+  tag(name: :planned_feature).
+}

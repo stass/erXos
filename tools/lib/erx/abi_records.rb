@@ -54,7 +54,7 @@ module Erx
       OPTIONAL_BITS = 32
       # The statuses of a reply that are no errno, each below 0 so no errno
       # takes one; ok is 0.
-      STATUSES = %w[wait held walked].freeze
+      STATUSES = %w[wait held walked elsewhere].freeze
       STATUS_MIN = -(1 << 31)
 
       module_function
