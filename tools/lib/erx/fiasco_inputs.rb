@@ -9,6 +9,7 @@ require 'tmpdir'
 require 'set'
 require_relative 'bounded_file'
 require_relative 'core_archive'
+require_relative 'generated'
 require_relative 'json_input'
 require_relative 'output_directory'
 require_relative 'stack_proof_run'
@@ -47,16 +48,20 @@ module Erx
 
     # Whether the recorded build inputs still match the repository: the one rule
     # the packer's audit (verify) enforces and setup consults, so a build the
-    # packer would refuse is a build setup runs again.
-    def self.current?(root:)
-      new(root: root).verify
+    # packer would refuse is a build setup runs again. verify brings the
+    # generated tree up to date first, so no caller has to.
+    def self.current?(root:, generators: Generated::GENERATORS)
+      new(root: root, generators: generators).verify
       true
     rescue Error
       false
     end
 
-    def initialize(root:)
+    # generators: the generated tree's generators, whose output the record holds
+    # (build/gen is one of the roots); only a test gives other than all of them.
+    def initialize(root:, generators: Generated::GENERATORS)
       @project = File.realpath(root)
+      @generators = generators
       @build = File.join(@project, 'build/fiasco')
       @directory = File.join(@build, 'inputs')
     end
@@ -95,6 +100,7 @@ module Erx
 
     def verify
       @verified = false
+      Generated.ensure(root: @project, generators: @generators)
       record = checked_record
       verify_copy(record)
       unless inventory(@project) == record.fetch('files')

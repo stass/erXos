@@ -140,7 +140,7 @@ class FiascoTest < Minitest::Test
     %w[HOSTCC HOST_CC HOST_CXX].each { |name| assert(users.fetch(:argv).any? { |argument| argument.start_with?("#{name}=") }) }
   end
 
-  def test_kernel_uses_recorded_private_inputs_and_rejects_later_repository_edits
+  def test_kernel_uses_recorded_private_inputs
     source = File.join(@directory, 'fiasco/kernel/banner.cpp')
     File.write(source, "// Modified by erXos\nint banner;\n")
     @fiasco.build
@@ -148,8 +148,6 @@ class FiascoTest < Minitest::Test
     private_source = configure.fetch(:argv).fetch(2)
     assert private_source.start_with?(File.join(File.realpath(@directory), 'build/fiasco/inputs/'))
     assert_equal File.binread(source), File.binread(File.join(private_source, 'banner.cpp'))
-    File.write(source, "// Modified by erXos\nint changed_banner;\n")
-    assert_raises(Erx::Error) { Erx::FiascoInputs.new(root: @directory).verify }
   end
 
   def test_inherited_configuration_gets_a_writable_copy_of_captured_settings

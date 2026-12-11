@@ -146,7 +146,7 @@ class BenchRecordTest < Minitest::Test
     inside = File.join(@history, 'bench')
     FileUtils.mkdir_p(inside)
     error = assert_raises(Erx::Error) { write(inside, logs: [{ serial: "serial bytes\n" }]) }
-    assert_includes error.message, "pass the top of the history repository, #{@history}"
+    assert_includes error.message, "the top of that work tree is #{@history}"
   end
 
   def test_a_refused_destination_leaves_the_runs_files_and_says_where
@@ -158,6 +158,38 @@ class BenchRecordTest < Minitest::Test
     assert left.start_with?(File.join(@erxos, 'build/bench-unrecorded/')), left
     assert_equal Record::FORMAT, JSON.parse(File.read(File.join(left, 'run.json'))).fetch('format')
     assert_equal "serial bytes\n", File.read(File.join(left, 'boot-1.serial.log'))
+  end
+
+  # Makes Record.create fail for run directories under prefix, as a full disk would,
+  # and puts it back.
+  def failing_create(prefix)
+    original = Record.method(:create)
+    Record.define_singleton_method(:create) do |run, name, bytes|
+      raise Erx::Error, "bench record: cannot write #{name}: Errno::ENOSPC" if run.start_with?(prefix)
+      original.call(run, name, bytes)
+    end
+    yield
+  ensure
+    Record.define_singleton_method(:create, original)
+    Record.singleton_class.send(:private, :create)
+  end
+
+  def test_a_write_that_fails_after_the_destination_is_accepted_leaves_the_runs_files_too
+    error = failing_create(@history) { assert_raises(Erx::Error) { write(@history, logs: [{ serial: "serial bytes\n" }]) } }
+    assert_includes error.message, 'cannot write'
+    left = error.message[/left in (\S+)/, 1]
+    refute_nil left, error.message
+    assert_equal "serial bytes\n", File.read(File.join(left, 'boot-1.serial.log'))
+  end
+
+  # Keeping the run is a courtesy: where it fails too, the refusal still reaches the
+  # caller, and says the files are lost.
+  def test_a_run_that_cannot_be_kept_still_reports_the_refusal
+    plain = File.join(@scratch, 'plain')
+    FileUtils.mkdir_p(plain)
+    error = failing_create(@erxos) { assert_raises(Erx::Error) { write(plain) } }
+    assert_includes error.message, 'is not the top of a git work tree'
+    assert_includes error.message, 'could not be kept either and are lost'
   end
 
   def test_a_plain_directory_is_refused

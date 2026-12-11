@@ -3,10 +3,29 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
+require 'digest'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/fiasco_inputs'
+require_relative '../../tools/lib/erx/generated'
 
 class FiascoInputsTest < Minitest::Test
+  # A generated tree of a header and a source the roots name, made from the
+  # file abi/erx_abi.txt as the real ABI files are, so a change to that file
+  # alone changes build/gen.
+  TRAP_GENERATOR = Erx::Generated::Generator.new(
+    name: 'trap', code: {},
+    plan: lambda do |root|
+      bytes = File.binread(File.join(root, 'abi/erx_abi.txt'))
+      # One file in each directory root of build/gen, and the file root there.
+      files = Erx::CoreArchive::READ_DIRECTORIES.grep(%r{\A#{Erx::Generated::OUTPUT}/})
+                                                .to_h { |dir| ["#{dir.delete_prefix("#{Erx::Generated::OUTPUT}/")}/fixture.h", "/* #{bytes} */\n"] }
+      files['liberx/generated/abi_reader.c'] = "/* #{bytes} */\n"
+      files['include/erx/core/abi_trap.h'] = "#define ERX_TRAP #{bytes}"
+      Erx::GenerationPlan.new(files: files,
+                              reads: { 'abi/erx_abi.txt' => Digest::SHA256.hexdigest(bytes) })
+    end
+  ).freeze
+
   def test_linked_build_ancestor_is_refused_before_creating_any_directory
     Dir.mktmpdir do |temporary|
       project = File.join(temporary, 'project')
@@ -46,19 +65,23 @@ class FiascoInputsTest < Minitest::Test
       source = File.join(root, 'fiasco/kernel/src/banner.cpp')
       File.write(source, "// Modified by erXos\nint banner;\n")
       File.write(File.join(root, 'config/fiasco/kernel.defconfig'), 'CONFIG_ARM=y')
-      Erx::CoreArchive::READ_DIRECTORIES.each { |directory| FileUtils.mkdir_p(File.join(root, directory)) }
-      Erx::FiascoInputs::ERXOS_FILES.each do |file|
+      # build/gen is the generated tree's, made by TRAP_GENERATOR.
+      Erx::CoreArchive::READ_DIRECTORIES.grep_v(%r{\A#{Erx::Generated::OUTPUT}(/|\z)})
+                                        .each { |directory| FileUtils.mkdir_p(File.join(root, directory)) }
+      Erx::FiascoInputs::ERXOS_FILES.grep_v(%r{\A#{Erx::Generated::OUTPUT}/}).each do |file|
         FileUtils.mkdir_p(File.dirname(File.join(root, file)))
         File.write(File.join(root, file), "/* #{File.basename(file)} */\n")
       end
-      FileUtils.mkdir_p([File.join(root, 'include/erx/core'), File.join(root, 'build/gen/include/erx/core')])
+      FileUtils.mkdir_p([File.join(root, 'include/erx/core'), File.join(root, 'abi')])
       File.write(File.join(root, 'kernel/core/watchdog.c'), "int watchdog;\n")
       File.write(File.join(root, 'liberx/elf_plan.c'), "int erx_elf_plan;\n")
       File.write(File.join(root, 'liberx/image_plan.c'), "int erx_image_plan;\n")
       File.write(File.join(root, 'liberx/erx_funnel.c'), "int erx_funnel;\n")
       File.write(File.join(root, 'include/erx/core/watchdog.h'), "extern int watchdog;\n")
-      File.write(File.join(root, 'build/gen/include/erx/core/abi_trap.h'), "#define ERX_TRAP 1\n")
-      inputs = Erx::FiascoInputs.new(root: root)
+      File.write(File.join(root, 'abi/erx_abi.txt'), "1\n")
+      # The tools' entry brings the generated tree up to date before any build.
+      Erx::Generated.ensure(root: root, generators: [TRAP_GENERATOR])
+      inputs = Erx::FiascoInputs.new(root: root, generators: [TRAP_GENERATOR])
       record = inputs.prepare
       yield root, source, inputs, record
     end
@@ -66,9 +89,20 @@ class FiascoInputsTest < Minitest::Test
 
   def test_current_is_the_rule_setup_and_the_packer_share
     with_inputs do |root, source, inputs, _record|
-      assert Erx::FiascoInputs.current?(root: root)
+      assert Erx::FiascoInputs.current?(root: root, generators: [TRAP_GENERATOR])
       File.write(source, "// changed\nint banner;\n")
-      refute Erx::FiascoInputs.current?(root: root)
+      refute Erx::FiascoInputs.current?(root: root, generators: [TRAP_GENERATOR])
+      assert_raises(Erx::Error) { inputs.verify }
+    end
+  end
+
+  # build/gen is a build input, so a change only to the file it is generated
+  # from makes the recorded inputs stale even though no captured file changed
+  # yet: verify brings the generated tree up to date first, for every caller.
+  def test_a_change_to_a_generator_input_alone_makes_the_record_stale
+    with_inputs do |root, _source, inputs, _record|
+      File.write(File.join(root, 'abi/erx_abi.txt'), "2\n")
+      refute Erx::FiascoInputs.current?(root: root, generators: [TRAP_GENERATOR])
       assert_raises(Erx::Error) { inputs.verify }
     end
   end
@@ -135,7 +169,8 @@ class FiascoInputsTest < Minitest::Test
   # The cores compile against the generated tree, so its headers are kernel inputs.
   def test_a_changed_generated_header_invalidates_the_kernel_build_alone
     with_inputs do |root, _source, inputs, record|
-      File.write(File.join(root, 'build/gen/include/erx/core/abi_trap.h'), "#define ERX_TRAP 2\n")
+      File.write(File.join(root, 'abi/erx_abi.txt'), "2\n")
+      Erx::Generated.ensure(root: root, generators: [TRAP_GENERATOR])
       changed = inputs.prepare
       refute_equal inputs.component_id(record, component: 'kernel'), inputs.component_id(changed, component: 'kernel')
       assert_equal inputs.component_id(record, component: 'users'), inputs.component_id(changed, component: 'users')

@@ -515,17 +515,22 @@ module Erx
       oversized = files.find { |name, bytes| bytes.bytesize > (name.end_with?('.log') ? LOG_BYTES : FILE_BYTES) }
       check(oversized.nil?, "#{oversized&.first} exceeds its size bound")
       begin
-        destination = Destination.new(history: history, erxos_root: erxos_root)
-        run = destination.make_run_directory(['bench', record.environment.name, record.name])
-      rescue Error => refusal
-        raise Error, "#{refusal.message}; #{keep_unrecorded(files, record, erxos_root: erxos_root)}"
+        run = Destination.new(history: history, erxos_root: erxos_root).make_run_directory(['bench', record.environment.name, record.name])
+        store(run, files)
+        run
+      rescue Error, SystemCallError => failure
+        kept = keep_unrecorded(files, record, erxos_root: erxos_root)
+        raise Error, "#{failure.message}; " + (kept ? "the run's files were left in #{kept}" : "the run's files could not be kept either and are lost")
       end
-      manifest = files.delete(MANIFEST)
+    end
+
+    # Writes files, name => bytes, into the new run directory run, the manifest last and
+    # by rename.
+    def store(run, files)
       directories(files.keys).each { |directory| make_directory(run, directory) }
-      files.each { |name, bytes| create(run, name, bytes) }
-      create(run, "#{MANIFEST}.partial", manifest)
+      files.except(MANIFEST).each { |name, bytes| create(run, name, bytes) }
+      create(run, "#{MANIFEST}.partial", files.fetch(MANIFEST))
       File.rename(File.join(run, "#{MANIFEST}.partial"), File.join(run, MANIFEST))
-      run
     end
 
     # The record in the run directory run, refused whole if any file is missing, too
@@ -573,19 +578,20 @@ module Erx
       end.to_h
     end
 
-    # A run the destination refused is not lost: its files, as they would have been
-    # written, are left in a new directory of build/bench-unrecorded under the erXos
-    # tree (scratch, never history), which the refusal names, so the run's numbers can be
-    # copied to the right history by hand.
+    # A run that could not be recorded, its destination refused or a write failing, is
+    # not lost: its files, as they would have been written, are left in a new directory of build/bench-unrecorded under the erXos
+    # tree (scratch, never history), whose path it returns, so the run's numbers can be
+    # copied to the right history by hand; nil where it cannot be kept either, so keeping
+    # never replaces the failure being reported.
     def keep_unrecorded(files, record, erxos_root:)
       parent = File.join(erxos_root, 'build', 'bench-unrecorded')
       FileUtils.mkdir_p(parent)
       kept = Dir.mktmpdir("#{record.environment.name}-#{record.name}-", parent)
       directories(files.keys).each { |directory| make_directory(kept, directory) }
       files.each { |name, bytes| create(kept, name, bytes) }
-      "the run's files were left in #{kept}"
-    rescue SystemCallError => error
-      "the run's files could not be kept either (#{error.class}) and are lost"
+      kept
+    rescue Error, SystemCallError
+      nil
     end
 
     # Every directory names lie in, relative to the run directory, each after its parent.
@@ -666,7 +672,7 @@ module Erx
     # A manifest map without the fields drop names, as keyword arguments.
     def keywords(hash, *drop) = hash.except(*drop).transform_keys(&:to_sym)
 
-    private_class_method :parse, :serialized, :boot_logs, :keep_unrecorded, :directories, :make_directory, :create, :to_h, :from_h,
+    private_class_method :parse, :serialized, :boot_logs, :keep_unrecorded, :store, :directories, :make_directory, :create, :to_h, :from_h,
                          :cell_from_h, :keywords
 
     # The checks on where a record may be written (docs/design-bench.md, "Where records
@@ -695,7 +701,7 @@ module Erx
       # root lies inside a work tree (as a subdirectory of the history does), or that the
       # root is none.
       def not_the_top(top)
-        where = top ? "lies inside the git work tree #{top}; pass the top of the history repository, #{top}" :
+        where = top ? "lies inside the git work tree #{top}; the top of that work tree is #{top}" :
                       'is in no git work tree; the history root must be the top of a git repository'
         "is not the top of a git work tree: #{@root} #{where}"
       end
