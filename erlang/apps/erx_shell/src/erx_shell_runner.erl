@@ -67,6 +67,9 @@ that matches nothing stays as written.
                    fds := #{fd() => erx_cmd:stream()},
                    table := erx_shell_namespace:table(),
                    facets := fun(() -> #{atom() => term()}),
+                   %% The session's terminal, which the interactive shell's commands may
+                   %% open (erx_cmd:open_tty/1), whatever their standard input.
+                   tty => pid(),
                    %% The terminal's run_shell, which the interactive shell's commands get.
                    run_shell => fun((erx_console:shell()) -> ok | {error, term()}),
                    %% The interactive shell's job control, and whether this state
@@ -83,8 +86,9 @@ that matches nothing stays as written.
 
 -doc """
 The runner and its state for the interactive layer: from `/`, with
-standard input the terminal where a terminal relay serves it, else at
-its end, and standard output and error the terminal,
+standard input the terminal where a terminal relay serves it, which its
+commands also get in their context as `tty` to open (erx_cmd:open_tty/1),
+else at its end, and standard output and error the terminal,
 whose write function takes a command's bytes unchanged and whose
 run_shell its commands get in their context, the command
 namespace of the shell's release and the session's facets, read for
@@ -99,8 +103,13 @@ new(Terminal = #{write := Write}) ->
                      #{job_control := Shell} -> {Shell, line};
                      _ -> none
                  end,
-    WithShell = maps:merge(S, maps:with([run_shell, size], Terminal)),
+    WithShell = maps:merge(S, maps:merge(maps:with([run_shell, size], Terminal), tty(Terminal))),
     {runner(), WithShell#{job_control => JobControl}}.
+
+%% The session's terminal a command may open: the relay's where one serves
+%% the interactive layer, else none, as on the system shell's console.
+tty(#{relay := Relay}) -> #{tty => Relay};
+tty(#{}) -> #{}.
 
 %% Standard input at the interactive layer: the terminal where a relay
 %% serves it, else its end, as on the system shell's console.
@@ -353,7 +362,7 @@ command(#{name := Name, module := Module, usage := Usage, needs := Needs, absent
     Ctx0 = #{name => Name, cwd => Cwd, env => Vars,
             stdin => stream(0, S), stdout => stream(1, S), stderr => stream(2, S),
             facets => Facets},
-    Ctx = maps:merge(Ctx0, maps:merge(maps:with([run_shell, size], S), job_control(S))),
+    Ctx = maps:merge(Ctx0, maps:merge(maps:with([tty, run_shell, size], S), job_control(S))),
     %% The facets first: a session without them could run the command in no
     %% release, so their absence is the true reason, also in the system shell.
     Missing = [Need || Need <- Needs, not is_map_key(Need, Facets)],

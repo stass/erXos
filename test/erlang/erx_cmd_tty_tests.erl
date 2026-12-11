@@ -77,10 +77,13 @@ console(Relay, Group) ->
 %% the relay's terminal: it runs Body with its context and tells the test
 %% what Body returned.
 command(Relay, Leader, Body) ->
+    in_job(#{name => <<"secret">>, stdin => {terminal, Relay}}, Leader, Body).
+
+%% A command's process in the job tagged Leader with the context Ctx.
+in_job(Ctx, Leader, Body) ->
     Test = self(),
     Pid = spawn(fun() ->
                         receive go -> ok end,
-                        Ctx = #{name => <<"secret">>, stdin => {terminal, Relay}},
                         Result = try Body(Ctx) catch Class:Reason -> {Class, Reason} end,
                         Test ! {self(), Result}
                 end),
@@ -366,9 +369,88 @@ a_watched_read_test() ->
         [exit(P, kill) || P <- [Group, Leader]]
     end).
 
-%% A standard input that is not the terminal has none of its calls.
+%% A standard input that is not the terminal has none of its calls, though
+%% the context names the session's terminal: a command reaches that only
+%% by opening it (open_tty/1), never by a fall back.
 not_a_terminal_test() ->
-    [?assertEqual({error, enotty}, erx_cmd:tty(#{stdin => Stdin}, tcgetattr))
-     || Stdin <- [null, closed, {pipe, self()}]],
-    ?assertEqual({error, enotty}, erx_cmd:watch(#{stdin => null})),
+    [?assertEqual({error, enotty}, erx_cmd:tty(Ctx#{stdin => Stdin}, tcgetattr))
+     || Stdin <- [null, closed, {pipe, self()}], Ctx <- [#{}, #{tty => self()}]],
+    ?assertEqual({error, enotty}, erx_cmd:watch(#{stdin => null, tty => self()})),
     ?assert(erx_cmd:isatty(#{stdin => {terminal, self()}}, stdin)).
+
+%% Where the session has no terminal to give, as in a script run as a
+%% program, a command domain or the system shell, there is none to open.
+no_terminal_to_open_test() ->
+    ?assertEqual({error, enxio}, erx_cmd:open_tty(#{stdin => {pipe, self()}})).
+
+%% `ls | less`: a command whose standard input is a pipe opens the
+%% session's terminal and takes a key from it, as a program opens /dev/tty;
+%% the context it was given keeps its pipe.
+an_opened_terminal_test() ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        foreground(Relay, Leader, Group),
+        Pipe = {pipe, self()},
+        Cmd = in_job(#{name => <<"less">>, stdin => Pipe, tty => Relay}, Leader,
+                     fun(Ctx) ->
+                             {ok, Tty} = erx_cmd:open_tty(Ctx),
+                             true = erx_cmd:isatty(Tty, stdin),
+                             {ok, Cooked} = erx_cmd:tty(Tty, tcgetattr),
+                             #{lflag := Local, cc := Chars} = Cooked,
+                             ok = erx_cmd:tty(Tty, {tcsetattr, Cooked#{lflag := Local -- [icanon, echo],
+                                                                       cc := Chars#{vmin := 1, vtime := 0}}}),
+                             {ok, Open} = erx_cmd:watch(Tty),
+                             receive {ready, Open, _, _} = Report -> erx_cmd:read(Tty, Report) end
+                     end),
+        type(Relay, <<"q">>),
+        receive {Cmd, Read} -> ?assertEqual(<<"q">>, Read) after ?WAIT_MS -> error(no_key) end,
+        [exit(P, kill) || P <- [Group, Leader]]
+    end).
+
+%% `ls | less &`: the open is the job's, so a background job's first
+%% tcsetattr through it stops the job (the test stands for the shell that
+%% stop/1 asks), and is made once the job holds the terminal.
+a_background_open_stops_test() ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        console(Relay, Group),
+        Cmd = in_job(#{name => <<"less">>, stdin => null, tty => Relay, job_control => self()}, Leader,
+                     fun(Ctx) ->
+                             {ok, Tty} = erx_cmd:open_tty(Ctx),
+                             {ok, #{lflag := Local} = Cooked} = erx_cmd:tty(Tty, tcgetattr),
+                             ok = erx_cmd:tty(Tty, {tcsetattr, Cooked#{lflag := Local -- [echo]}}),
+                             {ok, #{lflag := Set}} = erx_cmd:tty(Tty, tcgetattr),
+                             lists:member(echo, Set)
+                     end),
+        {From, Ref} = receive {erx_shell, F, R, {stop}} -> {F, R} after ?WAIT_MS -> error(not_stopped) end,
+        ?assertEqual(Cmd, From),
+        foreground(Relay, Leader, Group),
+        From ! {Ref, ok},
+        receive {Cmd, Echo} -> ?assertEqual(false, Echo) after ?WAIT_MS -> error(not_set) end,
+        [exit(P, kill) || P <- [Group, Leader]]
+    end).
+
+%% `less < file`: less's standard input is not the terminal, so it opens
+%% the session's terminal, draws the file through its own output and quits
+%% at `q` typed there.
+less_pages_through_an_opened_terminal_test() ->
+    with_relay(fun(Relay) ->
+        Group = idle(),
+        Leader = idle(),
+        foreground(Relay, Leader, Group),
+        {ok, Cwd} = file:get_cwd(),
+        ok = file:write_file(filename:join(Cwd, "less-input"), <<"paged line\n">>),
+        Test = self(),
+        Out = {tty, fun(Bytes) -> Test ! {drawn, iolist_to_binary(Bytes)}, ok end},
+        Cmd = in_job(#{name => <<"less">>, cwd => list_to_binary(Cwd), env => #{}, facets => #{},
+                       stdin => null, stdout => Out, stderr => Out, tty => Relay}, Leader,
+                     fun(Ctx) -> erx_cmd_less:run([<<"less-input">>], Ctx) end),
+        receive {drawn, <<"\e[H\e[2J", _/binary>> = Screen} ->
+                ?assertNotEqual(nomatch, binary:match(Screen, <<"paged line">>))
+        after ?WAIT_MS -> error(not_drawn) end,
+        type(Relay, <<"q">>),
+        receive {Cmd, Result} -> ?assertEqual(ok, Result) after ?WAIT_MS -> error(not_quit) end,
+        [exit(P, kill) || P <- [Group, Leader]]
+    end).

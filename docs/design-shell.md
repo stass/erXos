@@ -787,8 +787,11 @@ displays, so it loads the session as one `ps` per `time` does.
 which is GNU less, read from its manual (`contrib/less/less.nro` at
 `release/15.1.0`, SHA-256
 `9036dd3fc61c7e8764a194266a60a35899f9731476fd5318aa1bf1c3d5181d1f`).
-Where standard output is the terminal and `erx_cmd:tty/2` answers for
-standard input, it sets the line discipline's non-canonical mode with
+Where standard output is the terminal, it reads its input, the file or
+standard input, and takes keys from the terminal: standard input when
+`erx_cmd:tty/2` answers for it, else the terminal it opens with
+`erx_cmd:open_tty/1` ([Interfaces](#interfaces)), as less reads
+commands from `/dev/tty`. It sets the line discipline's non-canonical mode with
 echo off, keeping `ISIG`, so `Ctrl-C` ends it as it ends any command,
 and sets the `termios` back when it quits; a job killed in raw mode
 leaves it to the terminal's holder rule, as any job does. It draws a
@@ -812,7 +815,8 @@ each line's bytes under `grep`'s match limit, case-sensitive, and
 `Pattern not found` takes the prompt's place until the next key. The
 prompt is less's default one: the file's name on the first prompt, with
 ` (END)` when the window shows the end, then `(END)` at the end and `:`
-elsewhere. Lines longer than the terminal is wide fold, each character
+elsewhere; standard input has no name, so its first prompt is `:` or
+`(END)`. Lines longer than the terminal is wide fold, each character
 taking one column, and a row past the end of the file shows `~`. A key
 folds only the rows it needs: a line of printable ASCII is counted by
 arithmetic, and only the rows on the screen are built.
@@ -830,10 +834,10 @@ the title or reach the clipboard.
 
 Where standard output is not the terminal, `less` writes its input as
 `cat` does, as FreeBSD's does. Where standard output is the terminal but
-standard input is not, as in `ls | less`, a command takes keys only from
-its standard input ([Interfaces](#interfaces)), so `less` cannot page:
-it writes its input whole, unpaged, in the same notation, so the bytes of
-a pipe reach the terminal no more raw than a file's. `less` holds its
+the session has no terminal to open, as at the system shell's console,
+`less` cannot take keys: it writes its input whole, unpaged, in the same
+notation, so the bytes of a pipe reach the terminal no more raw than a
+file's. `less` holds its
 input whole, at most 16 MiB, well inside the command's heap limit (SH2),
 and refuses a larger one with `less: file: file too large`. It takes one file and
 no options, does not highlight matches, treats backspace overstriking as
@@ -2638,7 +2642,46 @@ of one kind pending for it
 size](#window-size)).
 
 A command's terminal is its standard input when that is an open of the
-session's tty ([Pipelines](#pipelines)), and four calls reach it:
+session's tty ([Pipelines](#pipelines)). A command whose standard input
+is something else and that wants keys, as `less` at the end of
+`ls | less`, opens the session's terminal itself, as a program opens
+`/dev/tty`:
+
+```erlang
+-spec open_tty(ctx()) -> {ok, ctx()} | {error, enxio}.
+```
+
+`open_tty/1` answers the command's context with an open of the
+session's tty as its standard input, every other entry kept, so the
+command reads its data through the context it was given and its keys
+through the one `open_tty/1` returned. The session's terminal is the
+context's `tty` entry, which only an interactive shell's runner sets,
+from the terminal relay its own standard input came from; without it,
+in a script run as a program, an SSH job, a command domain and the
+system shell, whose console has no tty, `open_tty/1` answers `enxio`.
+The open is explicit: the four calls below reach only the terminal that
+is the context's standard input, so a command that has not opened the
+terminal never reaches it through a stream that is not it, and opening
+it gives a job nothing its standard input as the terminal would not.
+The open is made under the job's tag as every open of a command's
+terminal is, so only the foreground job reads the terminal or sets it:
+a background job's read through the open waits until `fg` brings the
+job back ([Reading in the background](#job-control)), and its
+`tcsetattr` stops the job, as below, so `ls | less &` stops at
+`less`'s first setting and pages once brought to the foreground, as
+FreeBSD's `less` in a background job stops with `SIGTTOU`
+(`sys/kern/tty.c:486-497`). The open reads only what the tty holds
+while its job holds the terminal: input typed with echo on stays for
+the next holder, as typing ahead does, and input typed unseen never
+passes to another holder
+([The terminal relay's protocol](#the-terminal-relays-protocol)); a
+session's relay serves only that session's tty, so no open reaches
+another session's keys. `rc -c` on an SSH channel's tty, as in
+`ssh -t host 'ls | less'`, has no `tty` entry, so `less` there writes
+its input unpaged where FreeBSD's pages it: the script runs with no job
+table to stop it, and a terminal for it waits on job control there.
+
+Four calls reach a command's terminal:
 
 ```erlang
 -spec tty(ctx(), tcgetattr | {tcsetattr, erx_tty:termios()} | {tcsaflush, erx_tty:termios()}
@@ -2807,7 +2850,8 @@ entry with one naming `echo eject > /media/diskN/ctl`.
   `io:setopts/1`, return `{error, enotsup}`, where stock OTP would read
   the terminal through the shell's group: a command reads its standard
   input with `erx_cmd:read/1` and `erx_cmd:read_line/1`, which follow its
-  pipe or redirection, and reaches the terminal with `erx_cmd:tty/2`
+  pipe or redirection, and reaches the terminal with `erx_cmd:tty/2`,
+  through its standard input or the terminal `erx_cmd:open_tty/1` opens
   ([Interfaces](#interfaces)). Code that prompts through its group leader
   works under `erl`, whose group is stock's.
 * **Two limitations at the terminal**: a key typed
@@ -3094,8 +3138,10 @@ seeded fault list none.
 * **A command at the terminal**, through `erx_cmd`. Seeded, each failing
   its case:
   * the editing setting not set at `{foreground, console, Signals}`, after
-    a raw `tty/2`; a `tty/2` that falls back to the session's tty for a
-    redirected stream;
+    a raw `tty/2`; a `tty/2` that falls back to the context's `tty`, the
+    session's terminal, for a redirected standard input the command has
+    not replaced with `open_tty/1`'s context; an `open_tty/1` whose open is not its job's, so
+    a background job's `tcsetattr` through it does not stop the job;
   * a raw read under `VMIN` 0 and `VTIME` 1 that returns `eof`; a
     `read/2` that waits for the next report when another reader took the
     bytes;

@@ -7,7 +7,7 @@ require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
 # Runs test/erlang/erx_cmd_tty_tests.erl, a command's terminal calls
-# (erx_cmd:tty/2, watch/1, read/2 and read/1 on the terminal) against a real
+# (erx_cmd:tty/2, watch/1, read/2 and read/1 on the terminal, and open_tty/1) against a real
 # terminal relay (docs/design-shell.md, "Interfaces"), compiled with warnings
 # as errors on stock's emulator (ERX_ERL and ERX_ERLC, which make check
 # supplies). Each seeded fault is a copy of one module with one rule broken,
@@ -33,7 +33,14 @@ class ErxCmdTtyTest < Minitest::Test
     open_not_the_jobs: Fault.new(source: 'erlang/apps/erx_shell/src/erx_cmd.erl',
                                  text: 'erx_session_relay:open_reader(Relay, group_leader())',
                                  broken: 'erx_session_relay:open_reader(Relay, console)',
-                                 case_names: %w[a_secret_read_that_returns_test]),
+                                 case_names: %w[a_secret_read_that_returns_test a_background_open_stops_test]),
+    # A terminal call that falls back to the session's terminal the context names,
+    # where standard input is redirected and the command did not open it.
+    falls_back_to_the_tty: Fault.new(source: 'erlang/apps/erx_shell/src/erx_cmd.erl',
+                                     text: "terminal(\#{}) ->\n    none.",
+                                     broken: "terminal(\#{tty := Relay} = Ctx) ->\n    terminal(Ctx\#{stdin := {terminal, Relay}});\n" \
+                                             "terminal(\#{}) ->\n    none.",
+                                     case_names: %w[not_a_terminal_test]),
     # The hand-over keeps the input a job left with echo off, so half a secret
     # typed for a read that still waits becomes the console line editor's keys.
     takeback_flush_removed: Fault.new(source: 'erlang/apps/erx_session/src/erx_session_relay_core.erl',

@@ -6,17 +6,17 @@
 `less [file]`: a pager, the common path of FreeBSD's less(1)
 (docs/design-shell.md, "Text commands").
 
-On a screen, where standard output is the terminal and standard input is
-the terminal too, `less` shows the file one window at a time, the
-terminal's height less the prompt's line, and takes keys in the line
-discipline's non-canonical mode: Space, `f` or Page Down a window
-forward, `b` or Page Up a window back, `j`, Return or the down arrow a
-row forward, `k` or the up arrow a row back, `g` the top, `G` the end,
-`/pattern` a search forward from the first line shown, `n` the next
-match after it and `N` the one before it, and `q` quits. Each other key
-does nothing. The prompt is less's default: the file's name on the first
-prompt, `(END)` once the window shows the end, else `:`. Long lines fold
-at the terminal's width; past the end of the file a row shows `~`.
+On a screen, where standard output is the terminal, `less` shows the
+file one window at a time, the terminal's height less the prompt's line,
+and takes keys in the line discipline's non-canonical mode: Space, `f`
+or Page Down a window forward, `b` or Page Up a window back, `j`, Return
+or the down arrow a row forward, `k` or the up arrow a row back, `g` the
+top, `G` the end, `/pattern` a search forward from the first line shown,
+`n` the next match after it and `N` the one before it, and `q` quits.
+Each other key does nothing. The prompt is less's default: the file's
+name on the first prompt, `(END)` once the window shows the end, else
+`:`. Long lines fold at the terminal's width; past the end of the file a
+row shows `~`.
 
 A file's bytes are shown in less's own notation, never raw: a C0 control
 and DEL in caret notation, `^[` for Escape, a tab as spaces to the next
@@ -29,11 +29,13 @@ regular expression, as `grep -E` reads it (erx_grep_re), matched against
 a line's bytes under `grep`'s match limit. A file of more than 16 MiB is
 refused.
 
-Where standard output is the terminal but standard input is not, as in
-`ls | less`, a command cannot take keys (docs/design-shell.md,
-"Interfaces"), so `less` writes its input whole in the same notation,
-unpaged. Where standard output is not the terminal, it writes its input
-as `cat` does, as FreeBSD's less does.
+Where standard input is not the terminal, as in `ls | less`, `less` reads
+its input there and opens the session's terminal for keys
+(erx_cmd:open_tty/1), as less reads them from /dev/tty; standard input
+has no name on the prompt. Where the session has no terminal to open,
+`less` writes its input whole in the same notation, unpaged. Where
+standard output is not the terminal, it writes its input as `cat` does,
+as FreeBSD's less does.
 
 The decisions are pure: lines/1 indexes a file's lines, new/3 makes a
 pager over them, input/2 takes the bytes typed and says whether to quit,
@@ -97,39 +99,64 @@ the input, sets and restores the terminal and moves bytes between them.
 run(Args, Ctx) ->
     case erx_cmd:getopt(Args, "") of
         {ok, [], Files} when length(Files) =< 1 ->
-            case {erx_cmd:isatty(Ctx, stdout), erx_cmd:tty(Ctx, tcgetattr)} of
-                {true, {ok, Cooked}} -> page(Files, Cooked, Ctx);
-                {true, {error, enotty}} -> show(Files, Ctx);
-                {false, _} -> erx_cmd_cat:run(Files, Ctx)
+            case erx_cmd:isatty(Ctx, stdout) of
+                true -> on_screen(Files, Ctx);
+                false -> erx_cmd_cat:run(Files, Ctx)
             end;
         _ ->
             {error, usage}
     end.
 
-%% Paging needs a file: the terminal that is standard input gives keys, not
-%% text.
-page([], _Cooked, _Ctx) ->
-    {error, usage};
-page([File], Cooked, Ctx) ->
-    case read_input(File, Ctx) of
+%% Keys come from the terminal that is standard input, else from the
+%% session's terminal less opens, as less reads them from /dev/tty, and the
+%% input from the file or standard input. With no terminal to open, there
+%% are no keys to page with.
+on_screen(Files, Ctx) ->
+    case {erx_cmd:tty(Ctx, tcgetattr), Files} of
+        %% The terminal that is standard input gives keys, not text.
+        {{ok, _}, []} -> {error, usage};
+        {{ok, Cooked}, [File]} -> page(File, Cooked, Ctx, Ctx);
+        {{error, enotty}, _} ->
+            case erx_cmd:open_tty(Ctx) of
+                {ok, Keys} ->
+                    %% The relay answers tcgetattr to every holder, a
+                    %% background job's too, as FreeBSD's terminal does.
+                    {ok, Cooked} = erx_cmd:tty(Keys, tcgetattr),
+                    page(input_name(Files), Cooked, Ctx, Keys);
+                {error, enxio} ->
+                    show(input_name(Files), Ctx)
+            end
+    end.
+
+%% The input's name: the file, or `-` for standard input.
+input_name([File]) -> File;
+input_name([]) -> <<"-">>.
+
+%% Pages Name's input, read through Ctx, taking keys and drawing through
+%% Keys, whose standard input is the terminal.
+page(Name, Cooked, Ctx, Keys) ->
+    case read_input(Name, Ctx) of
         {ok, Bytes} ->
-            Pager = new(lines(Bytes), File, screen_size(Ctx)),
-            ok = erx_cmd:tty(Ctx, {tcsetattr, raw(Cooked)}),
+            Pager = new(lines(Bytes), prompt_name(Name), screen_size(Keys)),
+            ok = erx_cmd:tty(Keys, {tcsetattr, raw(Cooked)}),
             ok = erx_cmd:catch_events([winch]),
             try
-                loop(Pager, <<>>, Ctx)
+                loop(Pager, <<>>, Keys)
             after
-                erx_cmd:write(Ctx, <<"\r\e[K">>),
-                erx_cmd:tty(Ctx, {tcsetattr, Cooked})
+                erx_cmd:write(Keys, <<"\r\e[K">>),
+                erx_cmd:tty(Keys, {tcsetattr, Cooked})
             end;
         {error, Reason} ->
-            erx_cmd:report(Ctx, File, Reason),
+            erx_cmd:report(Ctx, Name, Reason),
             {error, {reported, Reason}}
     end.
 
+%% Standard input has no name for the prompt, as less's has none.
+prompt_name(<<"-">>) -> none;
+prompt_name(File) -> File.
+
 %% No keys to take: the input whole, in less's notation.
-show(Files, Ctx) ->
-    Name = case Files of [File] -> File; [] -> <<"-">> end,
+show(Name, Ctx) ->
     case read_input(Name, Ctx) of
         {ok, Bytes} ->
             Lines = lines(Bytes),

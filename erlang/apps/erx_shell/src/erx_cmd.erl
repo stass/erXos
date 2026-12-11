@@ -50,7 +50,10 @@ isatty/2, and the terminal's width and height, columns/1 and rows/1.
 When standard input is the session's terminal, read/1 reads it through
 the terminal relay, and tty/2, watch/1 and read/2 read and set its
 `termios`, ask its size and take its keys inside a command's own
-`receive`; the terminal's one holder takes its `termios` with it, so a
+`receive`. A command whose standard input is something else, as `less` at
+the end of `ls | less`, opens the session's terminal with open_tty/1, as a
+program opens /dev/tty, and makes those calls on the context it
+returns; the terminal's one holder takes its `termios` with it, so a
 setting a job made, echo turned off among it, ends with the job unless
 the command sets it back itself, as it must in a `try ... after` for the
 rest of its line. A
@@ -70,7 +73,7 @@ as a program that reads `Ctrl-Z` as a key raises `SIGTSTP`.
 -export([write/2, diagnostic/2, report/3, read/1, read_line/1, isatty/2, columns/1, rows/1,
          facet/2, path/2, cwd/1, env/2, getopt/2, format_error/1]).
 -export([catch_events/1, requested/1, asked_for/2, stop/1]).
--export([tty/2, watch/1, read/2]).
+-export([open_tty/1, tty/2, watch/1, read/2]).
 
 -export_type([ctx/0, stream/0, event/0]).
 
@@ -93,6 +96,9 @@ as a program that reads `Ctrl-Z` as a key raises `SIGTSTP`.
                  facets := #{atom() => term()},
 %% The interactive shell's job table, which stop/1 asks.
 job_control => erx_shell:job_control(),
+                 %% The session's terminal, the relay that serves it, at an interactive
+                 %% shell only: open_tty/1 opens it, and nothing else reads it.
+                 tty => pid(),
                  %% The terminal's run_shell, at an interactive shell only.
                  run_shell => fun((erx_console:shell()) -> ok | {error, term()}),
                  %% The size the session's terminal holds, {Rows, Columns}, at an
@@ -313,6 +319,20 @@ control"). With no job table to ask, as in a script, it fails with
 -spec stop(ctx()) -> ok | {error, enotsup}.
 stop(#{job_control := Shell}) -> erx_shell:stop_own(Shell);
 stop(#{}) -> {error, enotsup}.
+
+-doc """
+The command's context with an open of the session's terminal as its
+standard input, every other entry kept, as a program opens /dev/tty: a
+command whose standard input is a pipe or a file takes keys through the
+context this returns (docs/design-shell.md, "Interfaces"). The open is the
+job's, made at its first terminal call as standard input's is, so a
+background job's read through it waits for `fg` and its `tcsetattr` stops
+the job. Where the session has no terminal to give, in a script run as a
+program, an SSH job, a command domain and the system shell, it is `enxio`.
+""".
+-spec open_tty(ctx()) -> {ok, ctx()} | {error, enxio}.
+open_tty(#{tty := Relay} = Ctx) -> {ok, Ctx#{stdin := {terminal, Relay}}};
+open_tty(#{}) -> {error, enxio}.
 
 -doc """
 `tcgetattr`, `{tcsetattr, Termios}`, `{tcsaflush, Termios}` (`tcsetattr`

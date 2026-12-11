@@ -555,6 +555,22 @@ with it, and half a passphrase never becomes keys at the shell's
 prompt. Input typed with echo on stays, so typing ahead of a busy
 command still works.
 
+A command reaches the terminal through its standard input, so at the
+end of `ls | less` the pager's standard input is the pipe. It opens the
+session's terminal for its keys with `erx_cmd:open_tty/1`, as a UNIX
+program opens `/dev/tty`: the call returns the command's context with an
+open of the session's tty as its standard input, and `less` reads
+the listing through the context it was given and its keys through the
+new one. The open is explicit, and a command that never makes it never
+reaches the terminal through a redirected stream. Only an interactive
+shell's runner puts the session's terminal in a command's context, so a
+script run as a program, an SSH job, a command domain and the system
+shell's console get `enxio`. The open belongs to the command's job like
+any other, so a background job's read through it waits for `fg` and its
+first `tcsetattr` stops the job: `ls | less &` stops, and pages once
+brought back
+([design-shell.md, Interfaces](../design-shell.md#interfaces)).
+
 ### 20.4.3 The console
 
 `erx_console` is the system domain's console service

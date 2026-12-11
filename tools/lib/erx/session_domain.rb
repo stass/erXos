@@ -222,13 +222,23 @@ module Erx
     # session's /proc tree, its uptime line first.
     PROC_STATUS = "cat /proc/status\r"
     PROC_UPTIME = /\Auptime\t[0-9]+\tkernel\r*\n\z/n
-    # `less /proc/status` at root_1's command shell (docs/design-shell.md, "Text commands"):
-    # the pager draws the record's uptime line, its tabs as spaces, first after the
-    # terminal's home and clear; `q` quits it, clearing its prompt's line, and the shell
-    # runs the line's next command.
-    LESS = "less /proc/status; echo less-quit\r"
+    # `cat /proc/status | less` at root_1's command shell (docs/design-shell.md, "Text
+    # commands"): the pager reads the pipe and takes keys from the session's terminal it
+    # opens (erx_cmd:open_tty/1, "Interfaces"), as less opens /dev/tty; it draws the
+    # record's uptime line, its tabs as spaces, first after the terminal's home and
+    # clear; `q` quits it, clearing its prompt's line, and the shell runs the line's next
+    # command.
+    LESS = "cat /proc/status | less; echo less-quit\r"
     LESS_UPTIME = /\A(?:\e\[H\e\[2J)?uptime {2}[0-9]+ +kernel\r*\n\z/n
     LESS_QUIT = /\e\[Kless-quit\r*\n\z/n
+    # The same pipeline in the background: the open is the job's, so less's first
+    # tcsetattr stops the job ("Interfaces"), which `jobs` then lists as Suspended; the
+    # line waits for that, then lists the jobs and ends the stopped one. A background
+    # less that took the terminal would draw and never be listed Suspended.
+    # The job's text is the whole line, so the pattern is spelled with a caret, which
+    # rc joins, and the line holds no word Suspended for jobs to match itself on.
+    LESS_BACKGROUND = "cat /proc/status | less & while(! ~ `{jobs} *Suspen^ded*) {}; jobs; kill %+\r"
+    LESS_STOPPED = %r{\A\[[0-9]+\] \+ Suspended +cat /proc/status \| less & while}n
     # /proc/cpufreq at root_1's command shell (docs/design-frequency.md, "Verification"):
     # QEMU virt's manifest lists no CPU clock, so the frequency service holds none and
     # the directory holds its status file alone: grep counts one name. A clock, or
@@ -446,7 +456,8 @@ module Erx
        { name: 'session-top-budget', pattern: top_budget(ids.boot_ids), seconds: 30, type: PROC_STATUS }.freeze,
        { name: 'session-proc-status', pattern: PROC_UPTIME, seconds: 60, type: LESS }.freeze,
        { name: 'session-less', pattern: LESS_UPTIME, seconds: 60, type: 'q' }.freeze,
-       { name: 'session-less-quit', pattern: LESS_QUIT, seconds: 60, type: CPUFREQ_NAMES }.freeze,
+       { name: 'session-less-quit', pattern: LESS_QUIT, seconds: 60, type: LESS_BACKGROUND }.freeze,
+       { name: 'session-less-stopped', pattern: LESS_STOPPED, seconds: 60, type: CPUFREQ_NAMES }.freeze,
        { name: 'session-cpufreq-status-alone', pattern: line('1'), seconds: 60, type: START_LISTED }.freeze,
        { name: 'session-start-listed', pattern: line('start-listed'), seconds: 60, type: START_CTL_REFUSED }.freeze,
        { name: 'session-start-ctl-refused', pattern: line('start-ctl-refused-invalid argument'), seconds: 60, type: DEV_MOUNTED }.freeze,

@@ -208,3 +208,19 @@ model_screen(#{t := T, mode := Mode, message := Message, first := First}, Rows) 
                  {paging, _, _, _} -> Message
              end,
     iolist_to_binary([<<"\e[H\e[2J">>, [[Text, $\n] || Text <- Shown ++ Filler], Prompt]).
+
+%%% The command
+
+%% Standard input is not the terminal and the session has no terminal to
+%% open, as at the system shell's console: less cannot take keys, so it
+%% writes the file whole and unpaged, in its notation, never paged.
+no_terminal_to_open_test() ->
+    Dir = erx_test_dir:new(),
+    ok = file:write_file(filename:join(Dir, "f"), <<"one\n\e]0;x", 7, "\n">>),
+    Test = self(),
+    Ctx = #{name => <<"less">>, cwd => list_to_binary(Dir), env => #{}, facets => #{},
+            stdin => null, stdout => {tty, fun(Bytes) -> Test ! {out, Bytes}, ok end}, stderr => closed},
+    ?assertEqual(ok, erx_cmd_less:run([<<"f">>], Ctx)),
+    Out = iolist_to_binary(receive {out, Bytes} -> Bytes after 1000 -> error(no_output) end),
+    ?assertEqual(nomatch, binary:match(Out, <<"\e[H">>)),
+    ?assertEqual(<<"one\n\e[7m^[\e[27m]0;x\e[7m^G\e[27m\n">>, Out).

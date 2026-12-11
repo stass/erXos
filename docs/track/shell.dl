@@ -2129,4 +2129,32 @@ item(id: :shell_less_pages_a_pipe, title: "shell, `less` on a pipe: `ls | less` 
     """).
   see(target: "docs/design-shell.md#interfaces").
   tag(name: :planned_feature).
+  closed(as: :done, note: "a command opens the session's terminal with erx_cmd:open_tty/1, as a program opens /dev/tty; less reads a pipe and takes keys from that open, and a background job stops at its first tcsetattr through it").
+}
+
+item(id: :shell_rc_c_on_a_tty_opens_no_terminal, title: "shell, `ssh -t host 'ls | less'`: `rc -c` on a tty gives its commands no terminal to open", severity: :low) {
+  body(text: """
+    shell, `rc -c` on an SSH channel's tty ([design-shell.md](design-shell.md#interfaces)): the script's
+    runner state has no `tty` entry, so `erx_cmd:open_tty/1` answers `enxio` there and `less` at the end of
+    a pipe, or with standard input redirected, writes its input unpaged where FreeBSD's pages it. Giving
+    the runner the relay as `tty` is small, but the script has no job table, so a `tcsetattr` from a job
+    that does not hold the terminal would fail with `enotsup` rather than stop: settle who holds that
+    terminal for `rc -c` first.
+    """).
+  see(target: "docs/design-shell.md#interfaces").
+  tag(name: :planned_feature).
+}
+
+item(id: :shell_relay_open_holder_by_construction, title: "shell, terminal relay: an open's holder is the caller's own tag by construction", severity: :low) {
+  body(text: """
+    shell, terminal relay ([design-shell.md](design-shell.md#the-terminal-relays-protocol)):
+    `erx_session_relay:open_reader(Relay, Holder)` takes the holder the caller names, `console` included,
+    and `holds/2` compares that tag; that a command's open is its own job's rests on `erx_cmd`'s
+    `terminal/1` passing `group_leader()`. Every interactive command's context now carries the relay
+    (`tty`, for `erx_cmd:open_tty/1`), so the relay should take the holder from the caller's group leader
+    and accept `console` only from the console it was started with. Within one session's domain only,
+    no domain is crossed.
+    """).
+  see(target: "docs/design-shell.md#interfaces").
+  tag(name: :security_residual).
 }
