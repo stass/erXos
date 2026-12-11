@@ -695,7 +695,9 @@ ERX_FILE_EFFECTS	erx_file_tmp_unlink(erx_file_core_t *, uint64_t label, erx_ns_n
 /*
  * The steps below on /tmp's tree and on opens, for the runtime's own Erlang,
  * beside those the gate's records run: mkdir makes a directory, rename moves
- * a name within the tree, readlink answers a link's text, read and write move
+ * a name within the tree, readlink answers a link's text, setattr changes a
+ * node's attributes with no open, symlink and link make a symbolic or a hard
+ * link, statfs answers the tree's cap and holdings, read and write move
  * bytes of an open at an offset, and readdir lists a directory's open from a
  * cookie.  Each takes the room it fills; a read's is min(count,
  * ERX_TMP_READ_MAX) bytes, a readlink's ERX_PATH_MAX, and a readdir copies
@@ -716,6 +718,14 @@ ERX_FILE_EFFECTS	erx_file_tmp_rename(erx_file_core_t *, uint64_t label, erx_ns_n
 			    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *);
 ERX_FILE_EFFECTS	erx_file_tmp_readlink(erx_file_core_t *, uint64_t label, erx_ns_names_t names, char *out,
 			    int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_setattr(erx_file_core_t *, uint64_t label, erx_ns_names_t names,
+			    const erx_tmp_changes_t *, erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_symlink(erx_file_core_t *, uint64_t label, erx_ns_names_t names, erx_tmp_bytes_t text,
+			    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_link(erx_file_core_t *, uint64_t label, erx_ns_names_t from, erx_ns_names_t to,
+			    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *);
+ERX_FILE_EFFECTS	erx_file_tmp_statfs(erx_file_core_t *, uint64_t label, erx_tmp_statfs_t *, int64_t now,
+			    erx_file_tmp_answer_t *);
 ERX_FILE_EFFECTS	erx_file_open_read(erx_file_core_t *, uint64_t label, uint64_t open, int64_t offset, void *out,
 			    uint64_t count, int64_t now, erx_file_tmp_answer_t *);
 ERX_FILE_EFFECTS	erx_file_open_write(erx_file_core_t *, uint64_t label, uint64_t open, int64_t offset,

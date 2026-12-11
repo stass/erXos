@@ -23,16 +23,18 @@ so `file` dispatches the open file's operations here. Its data holds the
 core's open, a NIF resource that closes once: at close/1, at its opener's
 exit, or when it is collected; the opening process, which alone may use it,
 as stock's raw files are used; and an atomics array of its offset. Each read
-or write is one step of the core of at most 64 KiB; a longer one is a run of
-them.
+or write is one step of the core of at most what the NIF moves in one, which
+answers how many bytes it moved; a longer one is a run of them. A whole
+file's read reads the size its fstat answers, as stock's read_file does, so
+a file another writer grows meanwhile cannot grow the reader's heap.
 
-A call the core does not offer, a hard or symbolic link's making and statfs,
-answers enotsup. It calls only BIFs and preloaded modules, since it runs in
-whatever process reads a path, the code server included.
+It calls only BIFs and preloaded modules, since it runs in whatever process
+reads a path, the code server included.
 """.
 
 -export([walk/1, link_text/1, read_file_info/1, read_link/1, list_dir/1, make_dir/1, make_dir/2, delete/1,
-         del_dir/1, rename/2, set_attr/2, write_file_info/2, set_cwd/1, read_file/1]).
+         del_dir/1, rename/2, make_symlink/2, make_link/2, set_attr/2, write_file_info/2, set_cwd/1,
+         identity/1, read_file/1]).
 -export([open/2, open_flags/3, opened_type/1, dirents/1, set_open/2]).
 -export([close/1, read/2, read_line/1, pread/2, pread/3, write/2, pwrite/2, pwrite/3, position/2,
          truncate/1, sync/1, datasync/1, advise/4, allocate/3, read_handle_info/2, sendfile/8,
@@ -43,7 +45,6 @@ whatever process reads a path, the code server included.
 -include("generated/erx_abi.hrl").
 
 -define(OFFSET, 1).
--define(UNIT, 65536).
 -define(LINE_READ, 256).
 -define(LISTING_MAX, 1048576).
 
@@ -70,6 +71,9 @@ make_dir_nif(_Names, _Mode, _Rights) -> erlang:nif_error(undef).
 delete_nif(_Names, _What, _Rights) -> erlang:nif_error(undef).
 rename_nif(_From, _To, _Rights) -> erlang:nif_error(undef).
 read_link_nif(_Names) -> erlang:nif_error(undef).
+set_attr_nif(_Names, _Change, _Rights) -> erlang:nif_error(undef).
+make_symlink_nif(_Names, _Text, _Rights) -> erlang:nif_error(undef).
+make_link_nif(_Existing, _New, _Rights) -> erlang:nif_error(undef).
 
 %% By names ------------------------------------------------------------------
 
@@ -90,7 +94,7 @@ read_file_info({target, Names, _Rights}) ->
 read_link({target, Names, _Rights}) -> read_link_nif(Names).
 
 list_dir({target, Names, Rights}) ->
-    with_open(Names, Rights, read, [directory], fun(Open) -> listing(Open, 0, 0, []) end).
+    with_open(Names, Rights, read, [directory], fun(Open) -> pages(Open, fun({Name, _, _, _}) -> Name end) end).
 
 %% A directory, made with stock's mode less the umask, or with a native program's Mode.
 make_dir(Where) -> make_dir(Where, 8#755).
@@ -108,22 +112,23 @@ rename({parent, FromDir, FromName, FromRights}, {parent, ToDir, ToName, ToRights
 both_rights(rw, rw) -> rw;
 both_rights(_, _) -> ro.
 
-%% A chmod's, a truncate's or a utimens's Change, {mode, Mode}, {size, Size} or {times,
-%% Atime, Mtime} (erx_file_remote:time_set()), through an open of the file. A size on a
-%% directory is eisdir, as kern_truncate answers.
-set_attr({target, Names, Rights}, Change) ->
-    case {info_nif(Names), Change} of
-        {{ok, {directory, _, _, _, _, _, _, _}}, {size, _}} -> {error, eisdir};
-        {{ok, {Kind, _, _, _, _, _, _, _}}, _} ->
-            with_open(Names, Rights, setattr_access(Kind, Change), [], fun(Open) -> setattr(Open, Change) end);
-        {Error, _} -> Error
-    end.
+%% A symbolic link holding Target, the encoded text prim_file hands, which the core checks.
+make_symlink({parent, Dir, Name, Rights}, Target) -> make_symlink_nif(Dir ++ [Name], Target, Rights).
 
-%% A size is set through an open that writes; anything else through one that reads, which a
-%% symbolic link has none of: a link's own attributes are not set here (enotsup).
-setattr_access(symlink, _) -> none;
-setattr_access(_, {size, _}) -> write;
-setattr_access(_, _) -> read.
+%% A hard link writes the existing node's link count and the new name's directory, so it
+%% is rw only when both entries are.
+make_link({target, Names, Rights}, {parent, Dir, Name, NewRights}) ->
+    make_link_nif(Names, Dir ++ [Name], both_rights(Rights, NewRights)).
+
+%% A chmod's, a truncate's or a utimens's Change, {mode, Mode}, {size, Size} or {times,
+%% Atime, Mtime} (erx_file_remote:time_set()), on the node by its names with no open, so the
+%% owner may change any mode, as chmod(2) lets the owner. The core answers eisdir for a
+%% directory's size, as kern_truncate does, and eacces for a size without the owner's write bit.
+set_attr({target, Names, Rights}, Change) ->
+    maybe
+        {ok, Set} ?= change_ns(Change),
+        set_attr_nif(Names, Set, Rights)
+    end.
 
 %% Stock's write_file_info_1 in its order, the mode then the times, which prim_file has
 %% worked out as POSIX seconds. /tmp keeps one owner, so an owner other than 0 is eperm.
@@ -145,6 +150,14 @@ steps(Where, [Change | Steps]) ->
 seconds(Seconds) when is_integer(Seconds) -> {set, Seconds, 0};
 seconds(_) -> omit.
 
+%% The node Names lead to, for error step 5's comparison of a directory with the
+%% working directory (prim_file:erx_identity/1): /tmp's tree and its inode number.
+identity({target, Names, _Rights}) ->
+    case info_nif(Names) of
+        {ok, {_, _, _, _, _, _, _, Ino}} -> {core, tmp, Ino};
+        Error -> Error
+    end.
+
 set_cwd({target, Names, _Rights}) ->
     case info_nif(Names) of
         {ok, {directory, _, _, _, _, _, _, _}} -> ok;
@@ -152,19 +165,18 @@ set_cwd({target, Names, _Rights}) ->
         Error -> Error
     end.
 
+%% The size its fstat answers, no more, so a writer growing the file meanwhile cannot grow
+%% the reader's heap past what /tmp's cap held at the open.
 read_file({target, Names, Rights}) ->
-    with_open(Names, Rights, read, [], fun(Open) -> read_all(Open, 0, []) end).
-
-read_all(Open, Offset, Read) ->
-    case pread_nif(Open, Offset, ?UNIT) of
-        {ok, <<>>} -> {ok, iolist_to_binary(lists:reverse(Read, []))};
-        {ok, Data} -> read_all(Open, Offset + byte_size(Data), [Data | Read]);
-        Error -> Error
-    end.
+    with_open(Names, Rights, read, [],
+              fun(Open) ->
+                      case fstat_nif(Open) of
+                          {ok, {_, _, _, Size, _, _, _, _}} -> read_run(Open, 0, Size, []);
+                          Error -> Error
+                      end
+              end).
 
 %% Runs Act on an open of Names, which closes after it whatever Act answered.
-with_open(_Names, _Rights, none, _Options, _Act) ->
-    {error, enotsup};
 with_open(Names, Rights, Access, Options, Act) ->
     case open_nif(Names, Access, Options, 0, Rights) of
         {ok, Open} ->
@@ -173,29 +185,40 @@ with_open(Names, Rights, Access, Options, Act) ->
             Error
     end.
 
-%% A page at a time from the cookie the last row gave, until an empty page.
-listing(_Open, _Cookie, Taken, _Pages) when Taken > ?LISTING_MAX ->
+%% A directory's rows, "." and ".." left out, each as Entry makes it: a page at a time from
+%% the cookie the last row gave, until an empty page, at most ?LISTING_MAX rows.
+pages(Open, Entry) -> pages(Open, Entry, 0, 0, []).
+
+pages(_Open, _Entry, _Cookie, Taken, _Pages) when Taken > ?LISTING_MAX ->
     {error, eio};
-listing(Open, Cookie, Taken, Pages) ->
+pages(Open, Entry, Cookie, Taken, Pages) ->
     case readdir_nif(Open, Cookie) of
         {ok, []} ->
-            {ok, [Name || Page <- lists:reverse(Pages, []), Name <- Page]};
+            {ok, [Row || Page <- lists:reverse(Pages, []), Row <- Page]};
         {ok, Rows} ->
             {_, _, _, Next} = last(Rows),
-            Page = [Name || {Name, _, _, _} <- Rows, Name =/= <<".">>, Name =/= <<"..">>],
-            listing(Open, Next, Taken + length(Rows), [Page | Pages]);
+            Page = [Entry(Row) || {Name, _, _, _} = Row <- Rows, Name =/= <<".">>, Name =/= <<"..">>],
+            pages(Open, Entry, Next, Taken + length(Rows), [Page | Pages]);
         Error ->
             Error
     end.
 
 %% Opening -------------------------------------------------------------------
 
-%% prim_file:open/2's open, its Modes read as stock's are (erx_file_remote:open_mode/1).
+%% prim_file:open/2's open, its Modes read as stock's are (erx_file_remote:open_mode/1): a
+%% directory answers eisdir, as stock's open does whatever its modes.
 -spec open(where(), list()) -> {ok, #file_descriptor{}} | {error, posix()}.
 open(Where, Modes) ->
-    opened(Where, erx_file_remote:open_mode(Modes)).
+    case opened(Where, erx_file_remote:open_mode(Modes)) of
+        {ok, #file_descriptor{data = #{type := directory}} = Fd} ->
+            _ = close(Fd),
+            {error, eisdir};
+        Answer ->
+            Answer
+    end.
 
-%% A native program's open, its flags read as erx_file_remote:flags_mode/2 reads them.
+%% A native program's open, its flags read as erx_file_remote:flags_mode/2 reads them; a
+%% directory opens, as open(2) opens one to read.
 open_flags({target, _, _} = Where, Flags, none) ->
     opened(Where, erx_file_remote:flags_mode(Flags, none));
 open_flags({parent, _, _, _} = Where, Flags, Mode) when is_integer(Mode) ->
@@ -236,35 +259,31 @@ opened_type(Fd) -> on_open(Fd, fun(#{type := Type}) -> Type end).
 %% The entries of the directory Fd holds open, for a native program's listing
 %% (prim_file:erx_dirents/1), as erx_erofs:dirents/2 answers them.
 dirents(Fd) ->
-    on_open(Fd, fun(#{open := Open}) -> dirent_pages(Open, 0, 0, []) end).
-
-dirent_pages(_Open, _Cookie, Taken, _Pages) when Taken > ?LISTING_MAX ->
-    {error, eio};
-dirent_pages(Open, Cookie, Taken, Pages) ->
-    case readdir_nif(Open, Cookie) of
-        {ok, []} ->
-            {ok, [Entry || Page <- lists:reverse(Pages, []), Entry <- Page]};
-        {ok, Rows} ->
-            {_, _, _, Next} = last(Rows),
-            Page = [{{erx_erofs:qid_type(Kind), 0, Ino}, erx_erofs:dirent_type(Kind), Name}
-                    || {Name, Kind, Ino, _} <- Rows, Name =/= <<".">>, Name =/= <<"..">>],
-            dirent_pages(Open, Next, Taken + length(Rows), [Page | Pages]);
-        Error ->
-            Error
-    end.
+    on_open(Fd, fun(#{open := Open}) ->
+                        pages(Open, fun({Name, Kind, Ino, _}) ->
+                                            {{erx_erofs:qid_type(Kind), 0, Ino}, erx_erofs:dirent_type(Kind), Name}
+                                    end)
+                end).
 
 %% A native program's fsync, ftruncate, fchmod or futimens on its open
 %% (prim_file:erx_open_call/2): /tmp keeps nothing to write back.
 set_open(Fd, Change) -> on_open(Fd, fun(#{open := Open}) -> setattr(Open, Change) end).
 
-setattr(Open, {times, Atime, Mtime}) ->
+setattr(Open, Change) ->
+    maybe
+        {ok, Set} ?= change_ns(Change),
+        setattr_nif(Open, Set)
+    end.
+
+%% A Change as the NIFs take it, its times in nanoseconds.
+change_ns({times, Atime, Mtime}) ->
     case {time_ns(Atime), time_ns(Mtime)} of
         {{error, _} = Error, _} -> Error;
         {_, {error, _} = Error} -> Error;
-        {A, M} -> setattr_nif(Open, {times, A, M})
+        {A, M} -> {ok, {times, A, M}}
     end;
-setattr(Open, Change) ->
-    setattr_nif(Open, Change).
+change_ns(Change) ->
+    {ok, Change}.
 
 time_ns(omit) -> omit;
 time_ns(now) -> now;
@@ -311,7 +330,7 @@ read_at(#{open := Open}, Offset, Size) ->
 read_run(_Open, _Offset, 0, Read) ->
     {ok, iolist_to_binary(lists:reverse(Read, []))};
 read_run(Open, Offset, Size, Read) ->
-    case pread_nif(Open, Offset, min(Size, ?UNIT)) of
+    case pread_nif(Open, Offset, Size) of
         {ok, <<>>} -> {ok, iolist_to_binary(lists:reverse(Read, []))};
         {ok, Data} -> read_run(Open, Offset + byte_size(Data), Size - byte_size(Data), [Data | Read]);
         Error -> Error
@@ -393,8 +412,7 @@ write_place(#{}, Offset) ->
 write_run(_File, _At, <<>>) ->
     ok;
 write_run(#{open := Open} = File, At, Bytes) ->
-    Unit = binary:part(Bytes, 0, min(byte_size(Bytes), ?UNIT)),
-    case pwrite_nif(Open, At, Unit) of
+    case pwrite_nif(Open, At, Bytes) of
         {ok, Written} when Written > 0 ->
             write_run(File, At + Written, binary:part(Bytes, Written, byte_size(Bytes) - Written));
         {ok, _} -> {error, eio};

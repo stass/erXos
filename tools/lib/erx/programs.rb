@@ -104,6 +104,9 @@ module Erx
 #   requests the handler resolves over the program's namespace, and its fsync, fdatasync,
 #   ftruncate and fchmod requests on an open, each answered as FreeBSD answers it, and it
 #   ends with 0.
+# * tmpcore runs no program: the shell's own Erlang stats, chmods, links, opens and
+#   closes in /tmp through prim_file's core kind and through a read-only bind of it, and
+#   answers the checks whose answer is not stock's or FreeBSD's.
 # * dirio runs test/guest/programs/dirio.c within /tmp and /tmp/dirio/m: it lists
 #   /tmp/dirio, whose m the mount point hides and lists after the server's entries, seeks
 #   back with telldir and seekdir, lists again after rewinddir, lists the empty root /,
@@ -601,6 +604,36 @@ Case.new(name: 'pathcalls', seconds: 120, answer: '{pathcalls,{exited,0}}', expr
      {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('pathcalls', argv: '[<<"pathcalls">>, <<"/tmp/pathcalls">>]')}),
      Status = receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end,
      {pathcalls, Status}
+   end)().
+ERLANG
+# The runtime's own Erlang on /tmp through prim_file's core kind, no program: each check's
+# answer is stock's or FreeBSD's, and the case answers the checks that differ, with what
+# each got. A wrong errno, a second close that succeeds and a path past ERX_PATH_MAX that
+# reaches the core each make one differ.
+Case.new(name: 'tmpcore', seconds: 60, answer: '{tmpcore,[]}', expression: line(<<~ERLANG)),
+  (fun() ->
+     D = <<"/tmp/tmpcore">>, F = <<"/tmp/tmpcore/f">>, R = <<"/tmp/tmpcore/ro">>,
+     ok = file:make_dir(D), ok = file:make_dir(R), ok = file:write_file(F, <<"abc">>),
+     Abc = fun(P) -> file:read_file(P) =:= {ok, <<"abc">>} end,
+     C1 = [{info, case file:read_file_info(F) of {ok, I} when element(1, I) =:= file_info -> element(2, I); O -> O end, 3},
+           {mode, {file:change_mode(F, 0), file:change_mode(F, 8#644), Abc(F)}, {ok, ok, true}},
+           {bind, erx_ns:bind(D, R, [ro]), ok}],
+     C2 = [{ro, {file:write_file(<<"/tmp/tmpcore/ro/g">>, <<"x">>), file:change_mode(<<"/tmp/tmpcore/ro/f">>, 0),
+                 Abc(<<"/tmp/tmpcore/ro/f">>)}, {{error, erofs}, {error, erofs}, true}},
+           {unbind, erx_ns:unmount(R), ok},
+           {dir, file:open(D, [read, raw, binary]), {error, eisdir}},
+           {links, {file:make_symlink(<<"f">>, <<"/tmp/tmpcore/s">>),
+                    case file:read_link(<<"/tmp/tmpcore/s">>) of {ok, T} -> iolist_to_binary(T); E -> E end,
+                    Abc(<<"/tmp/tmpcore/s">>), file:make_link(F, <<"/tmp/tmpcore/h">>),
+                    element(9, element(2, file:read_file_info(F)))}, {ok, <<"f">>, true, ok, 2}}],
+     {ok, Fd} = file:open(F, [read, raw, binary]),
+     C3 = [{close, {file:close(Fd), file:close(Fd)}, {ok, {error, einval}}},
+           {long, file:read_file(iolist_to_binary([<<"/tmp">> | lists:duplicate(600, <<"/a">>)])), {error, enametoolong}},
+           {cwd, {file:set_cwd(D), file:del_dir(D), file:set_cwd(<<"/">>)}, {ok, {error, einval}, ok}}],
+     _ = [file:delete(<<"/tmp/tmpcore/", N/binary>>) || N <- [<<"f">>, <<"s">>, <<"h">>]],
+     _ = [file:del_dir(X) || X <- [R, D]],
+     Checks = C1 ++ C2 ++ C3 ++ [{gone, file:read_file_info(D), {error, enoent}}],
+     {tmpcore, [{Name, Got} || {Name, Got, Want} <- Checks, Got =/= Want]}
    end)().
 ERLANG
 Case.new(name: 'dirio', seconds: 120, answer: '{dirio,{exited,0}}', expression: line(<<~ERLANG)),

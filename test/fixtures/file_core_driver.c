@@ -1936,6 +1936,129 @@ test_erlang(void)
 	printf("ok erlang\n");
 }
 
+/*
+ * The Erlang's links and statfs by names: a symbolic link made with its text,
+ * read back by readlink; a hard link naming the file another name names, one
+ * more link on it; a hard link to a directory refused; each refusing a write
+ * through an entry that is not rw; statfs answering the tree's cap and what
+ * it holds.
+ */
+static void
+test_links(void)
+{
+	static const char target[] = "d/f";
+	world_t wd;
+	erx_file_tmp_answer_t a;
+	erx_tmp_statfs_t fs, held;
+	char text[ERX_PATH_MAX];
+	const erx_tmp_bytes_t link_text = { (const uint8_t *)target, sizeof(target) - 1 };
+
+	tmp_world(&wd);
+	STEPPED(&wd, erx_file_tmp_statfs(wd.core, wd.label[0], &fs, NOW, &a));
+	CHECK(a.error == 0 && fs.bsize == 4096 && fs.blocks > 0 && fs.bfree == fs.blocks - 0 && fs.namelen == ERX_NAME_MAX,
+	    "statfs answered %d, bsize %llu, blocks %llu, free %llu", a.error, (unsigned long long)fs.bsize,
+	    (unsigned long long)fs.blocks, (unsigned long long)fs.bfree);
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
+	CHECK(close_of(&wd, 0, opened(&wd, 0, "d/f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW)) == 0,
+	    "d/f not made");
+
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("s"), link_text, ERX_FILE_RO, NOW, &a));
+	CHECK(a.error == EROFS, "a symlink through an ro entry answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("s"), link_text, ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == 0 && stat_of(&wd, 0, "s").attr.kind == ERX_TMP_SYMLINK &&
+	    stat_of(&wd, 0, "s").attr.size == (int64_t)link_text.len, "symlink answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_readlink(wd.core, wd.label[0], names("s"), text, NOW, &a));
+	CHECK(a.error == 0 && a.count == link_text.len && memcmp(text, target, link_text.len) == 0,
+	    "readlink of the symlink answered %d, %llu", a.error, (unsigned long long)a.count);
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("s"), link_text, ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == EEXIST, "a second symlink answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("none/s"), link_text, ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == ENOENT, "a symlink in no directory answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names(""), link_text, ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == EEXIST, "a symlink at the root answered %d", a.error);
+
+	STEPPED(&wd, erx_file_tmp_link(wd.core, wd.label[0], names("d/f"), names("h"), ERX_FILE_RO, NOW, &a));
+	CHECK(a.error == EROFS, "a link through an ro entry answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_link(wd.core, wd.label[0], names("d/f"), names("h"), ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == 0 && stat_of(&wd, 0, "h").attr.ino == stat_of(&wd, 0, "d/f").attr.ino &&
+	    stat_of(&wd, 0, "h").attr.nlink == 2, "link answered %d, nlink %llu", a.error,
+	    (unsigned long long)stat_of(&wd, 0, "h").attr.nlink);
+	STEPPED(&wd, erx_file_tmp_link(wd.core, wd.label[0], names("d/f"), names("h"), ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == EEXIST, "a second link answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_link(wd.core, wd.label[0], names("d"), names("e"), ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == EPERM, "a link to a directory answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_link(wd.core, wd.label[0], names(""), names("e"), ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == EPERM, "a link to the root answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_link(wd.core, wd.label[0], names("gone"), names("e"), ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == ENOENT, "a link to no file answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_link(wd.core, wd.label[0], names("d/f"), names(""), ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == EEXIST, "a link at the root answered %d", a.error);
+	STEPPED(&wd, erx_file_tmp_unlink(wd.core, wd.label[0], names("d/f"), ERX_TMP_UNLINK_FILE, ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == 0 && stat_of(&wd, 0, "h").attr.nlink == 1, "the link did not keep the file");
+
+	STEPPED(&wd, erx_file_tmp_statfs(wd.core, wd.label[0], &held, NOW, &a));
+	CHECK(a.error == 0 && held.blocks == fs.blocks && held.ffree < fs.ffree,
+	    "statfs after the makes answered %d, ffree %llu of %llu", a.error, (unsigned long long)held.ffree,
+	    (unsigned long long)fs.ffree);
+	STEPPED(&wd, erx_file_tmp_statfs(wd.core, wd.label[0] ^ (UINT64_C(1) << 63), &held, NOW, &a));
+	CHECK(a.error == EBADF, "a statfs of no image answered %d", a.error);
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok links\n");
+}
+
+/* A setattr of path by names through an entry of rights: its errno. */
+static int
+setattr_of(world_t *wd, const char *path, erx_tmp_changes_t ch, erx_file_rights_t rights)
+{
+	erx_file_tmp_answer_t a;
+
+	STEPPED(wd, erx_file_tmp_setattr(wd->core, wd->label[0], names(path), &ch, rights, NOW, &a));
+	return (a.error);
+}
+
+/*
+ * The Erlang's setattr by names, with no open: the owner gives a mode-0 file
+ * its bits back, a size needs the owner's write bit, a link's own attributes
+ * change, an ro entry refuses; and an open of a link answers EMLINK, as
+ * FreeBSD's open(2) does under O_NOFOLLOW.
+ */
+static void
+test_setattr(void)
+{
+	static const char target[] = "f";
+	const erx_tmp_bytes_t link_text = { (const uint8_t *)target, sizeof(target) - 1 };
+	const erx_tmp_changes_t none = { .set = ERX_TMP_SET_MODE, .mode = 0 };
+	const erx_tmp_changes_t back = { .set = ERX_TMP_SET_MODE, .mode = 0644 };
+	const erx_tmp_changes_t size = { .set = ERX_TMP_SET_SIZE, .size = 3 };
+	const erx_tmp_changes_t times = { .set = ERX_TMP_SET_MTIME, .mtime = 7 };
+	world_t wd;
+	erx_file_tmp_answer_t a;
+
+	tmp_world(&wd);
+	CHECK(close_of(&wd, 0, opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW)) == 0, "f not made");
+	CHECK(setattr_of(&wd, "f", none, ERX_FILE_RW) == 0 && (stat_of(&wd, 0, "f").attr.mode & 07777) == 0,
+	    "a chmod to 0 by names failed");
+	CHECK(setattr_of(&wd, "f", size, ERX_FILE_RW) == EACCES, "a size without the owner's write bit was set");
+	CHECK(setattr_of(&wd, "f", back, ERX_FILE_RW) == 0 && (stat_of(&wd, 0, "f").attr.mode & 07777) == 0644,
+	    "the owner could not give a mode-0 file its bits back");
+	CHECK(setattr_of(&wd, "f", size, ERX_FILE_RW) == 0 && stat_of(&wd, 0, "f").attr.size == 3, "a size by names failed");
+	CHECK(setattr_of(&wd, "f", back, ERX_FILE_RO) == EROFS, "a chmod through an ro entry answered otherwise");
+	CHECK(setattr_of(&wd, "gone", back, ERX_FILE_RW) == ENOENT, "a chmod of no file answered otherwise");
+
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("s"), link_text, ERX_FILE_RW, NOW, &a));
+	CHECK(a.error == 0, "symlink answered %d", a.error);
+	CHECK(setattr_of(&wd, "s", times, ERX_FILE_RW) == 0 && stat_of(&wd, 0, "s").attr.mtime == 7 &&
+	    stat_of(&wd, 0, "f").attr.mtime != 7, "a link's own times were not set");
+	a = tmp_open(&wd, 0, "s", ERX_TMP_READ, 0, ERX_FILE_RW);
+	CHECK(a.error == EMLINK, "an open of a link answered %d", a.error);
+	a = tmp_open(&wd, 0, "s", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
+	CHECK(a.error == EMLINK, "a creating open at a link answered %d", a.error);
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok setattr\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1959,6 +2082,8 @@ main(int argc, char **argv)
 		{ "namespaces", test_namespaces },
 		{ "gate", test_gate },
 		{ "erlang", test_erlang },
+		{ "links", test_links },
+		{ "setattr", test_setattr },
 		{ "trigger", test_trigger },
 		{ "cancels", test_cancels },
 		{ "ended", test_ended },
@@ -1973,6 +2098,6 @@ main(int argc, char **argv)
 			return (0);
 		}
 	}
-	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|receiver|authority|shared|unlinked|tables|short|owners|namespaces|gate\n");
+	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|receiver|authority|shared|unlinked|tables|short|owners|namespaces|gate|erlang|links|setattr\n");
 	return (2);
 }

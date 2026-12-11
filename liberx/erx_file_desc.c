@@ -334,8 +334,13 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 	} else {
 		return (error);
 	}
+	/*
+	 * The tree answers ELOOP at a link, its one ELOOP, since 9P's client follows
+	 * one; an open answers EMLINK there, as vn_open_vnode does
+	 * (design-file-requests.md, "The file record").
+	 */
 	if ((error = tree_step(c, &q, now, &r, lack)) != 0)
-		return (error);
+		return (error == ELOOP ? EMLINK : error);
 	{
 		const uint32_t d = description_take(c, DESCRIPTION_TMP, access, entry);
 
@@ -609,6 +614,116 @@ erx_file_tmp_readlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, 
 		memcpy(out, r.text.p, r.text.len);
 		a->count = r.text.len;
 	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/*
+ * chmod, truncate or a change of times by names, the node they lead to not
+ * followed, with no open: the owner changes a mode whatever bits it has, as
+ * chmod(2) lets the owner, and the tree holds a size to the owner's write bit.
+ */
+erx_file_effects_t
+erx_file_tmp_setattr(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, const erx_tmp_changes_t *changes,
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_SETATTR };
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	q.u.setattr.changes = *changes;
+	if (!image_live(c, label))
+		error = EBADF;
+	else if (rights != ERX_FILE_RW)
+		error = EROFS;
+	else if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino, &lack)) == 0)
+		error = tree_step(c, &q, now, &r, &lack);
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/*
+ * The mode of a symbolic link: ACCESSPERMS less the session's umask, 022, as
+ * kern_symlinkat makes one and as erx_core_file makes a directory.
+ */
+#define	SYMLINK_MODE	0755u
+
+/* symlink by names: the link's parent looked up, its last name made a link holding text, which the tree checks. */
+erx_file_effects_t
+erx_file_tmp_symlink(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, erx_tmp_bytes_t text,
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_MAKE };
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if (!image_live(c, label)) {
+		error = EBADF;
+	} else if (rights != ERX_FILE_RW) {
+		error = EROFS;
+	} else if (names.len == 0) {
+		error = EEXIST;
+	} else {
+		const size_t parent = split(names, &q.u.make.name);
+
+		q.u.make.what = ERX_TMP_MAKE_SYMLINK;
+		q.u.make.mode = SYMLINK_MODE;
+		q.u.make.text = text;
+		if ((error = look_up(c, names.text, parent, now, &q.u.make.dir, &lack)) == 0)
+			error = tree_step(c, &q, now, &r, &lack);
+	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/*
+ * link by names: the node from leads to, no link followed, named again at to;
+ * from is looked up first, as kern_linkat does, and the tree refuses a
+ * directory with EPERM.
+ */
+erx_file_effects_t
+erx_file_tmp_link(erx_file_core_t *c, uint64_t label, erx_ns_names_t from, erx_ns_names_t to,
+    erx_file_rights_t rights, int64_t now, erx_file_tmp_answer_t *a)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_MAKE };
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if (!image_live(c, label)) {
+		error = EBADF;
+	} else if (rights != ERX_FILE_RW) {
+		error = EROFS;
+	} else if ((error = look_up(c, from.text, from.len, now, &q.u.make.target, &lack)) == 0) {
+		const size_t parent = split(to, &q.u.make.name);
+
+		q.u.make.what = ERX_TMP_MAKE_LINK;
+		if (to.len == 0)
+			error = EEXIST;
+		else if ((error = look_up(c, to.text, parent, now, &q.u.make.dir, &lack)) == 0)
+			error = tree_step(c, &q, now, &r, &lack);
+	}
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/* statfs of /tmp's tree: its cap and what it holds. */
+erx_file_effects_t
+erx_file_tmp_statfs(erx_file_core_t *c, uint64_t label, erx_tmp_statfs_t *out, int64_t now, erx_file_tmp_answer_t *a)
+{
+	const erx_tmp_request_t q = { .op = ERX_TMP_STATFS };
+	erx_tmp_reply_t r;
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	if (!image_live(c, label))
+		error = EBADF;
+	else if (c->tmp == NULL)
+		error = ENOENT;
+	else if ((error = tree_step(c, &q, now, &r, &lack)) == 0)
+		*out = r.statfs;
 	return (erx_file_leave(c, answered(error, lack, a)));
 }
 

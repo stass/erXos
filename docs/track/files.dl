@@ -588,19 +588,20 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
   see(target: "docs/design-file-requests.md#one-resolver").
 }
 
-item(id: :prim_file_core_kind_gaps, title: "files, prim_file's core provider kind lacks links, statfs, seeds and a fuzz target", severity: :medium) {
+item(id: :prim_file_core_kind_gaps, title: "files, prim_file's core provider kind has no fuzz target and a quadratic walk", severity: :low) {
   tag(name: :bug).
   body(text: """
     `erx_core_file` (otp/erts/preloaded/src) and `erx_core_file_nif.c` give the runtime's own
-    Erlang /tmp in the file core. Open: the core has no step to make a symbolic or hard link by
-    names, nor a statfs, so `file:make_symlink/2`, `file:make_link/2` and statfs on /tmp answer
-    `enotsup` (design-tmp.md, "Differences from stock OTP"); a setattr of a link's own
-    attributes answers `enotsup` too. No test exercises the kind per operation but the programs
-    suite's /tmp cases (stdio, fileio, pathcalls, dirio), which reach it through the handler; no
-    seeded fault pins a wrong errno, a second close or a path past ERX_PATH_MAX; and no fuzz target
-    steps the by-names steps with decoded names and arguments (the names' check itself is
-    `release_names`'s target). The walk takes one core step per name, each from the root. Open from review: a directory opened without `directory` opens where stock answers eisdir; chmod and utimens by path open the file to read, so a mode without the owner read bit answers eacces where POSIX lets the owner change it (a by-names setattr step of the core would fix both that and the three opens of a write_file_info); an append write takes its offset from an fstat before the write; read of 0 bytes on a write-only open answers ok, not ebadf; O_NOFOLLOW on a link answers eloop, not emlink; a time before the epoch is einval; `erx_identity/1` has no core entry; and listing and dirents repeat one pagination loop. A test needs ERTS with the
-    file core: a guest Erlang case, or hosted mode once its core is reachable from a test.
+    Erlang /tmp in the file core. Open: no fuzz target steps the by-names steps of
+    erx_file_desc.c (`erx_file_tmp_*`) with decoded names and arguments, as the NIFs hand them
+    (the names' check itself is `release_names`'s target); the NIFs' own term decoding runs only
+    in ERTS, so a target needs it split from `enif_*` or a hosted core. The walk takes one core
+    step per name, each from the root, so a path of n names costs n(n+1)/2 lookups. A stat's
+    `access` is always read_write, whatever the mode. A time before the epoch is einval where
+    stock sets it. An open's destructor and its opener's exit take the open's lock and the
+    core's on a normal scheduler, where a close waiting on the domain's pages blocks it. The
+    programs suite's tmpcore case pins the answers by guest run only; the seeded faults it
+    names (a wrong errno, a second close that succeeds, a path past ERX_PATH_MAX) were not run.
     """).
   see(target: "docs/design-tmp.md#starting-and-mounting").
 }

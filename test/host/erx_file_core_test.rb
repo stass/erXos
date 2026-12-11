@@ -39,7 +39,7 @@ class ErxFileCoreTest < Minitest::Test
             'endcancels' => :address, 'detached' => :address, 'receiver' => :address,
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
             'short' => :address, 'owners' => :address, 'namespaces' => :address, 'gate' => :address,
-            'erlang' => :address }.freeze
+            'erlang' => :address, 'links' => :address, 'setattr' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -124,10 +124,16 @@ class ErxFileCoreTest < Minitest::Test
     "an image's end keeping its table" => ['let_go = erx_file_ns_let(im->ns);', 'let_go = NULL;', 'namespaces'],
     "an fstat's dev not the description's" => ["\tr.dev = dev;\n", "\tr.dev = dev & 0;\n", 'gate', DESC],
     "an fstat answering the asking image's user" => ["\tr.attr.uid = ERX_TMP_OWNER;", "\tr.attr.uid = 1001;", 'gate', DESC],
-    "a mkdir's rights not checked" => ["\t} else if (rights != ERX_FILE_RW) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {",
-                                       "\t} else if ((rights & 0) != 0) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {",
+    "a mkdir's rights not checked" => ["\t} else if (rights != ERX_FILE_RW) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {\n\t\terror = EEXIST;\n\t} else {\n\t\tconst size_t parent = split(names, &q.u.make.name);\n\n\t\tq.u.make.what = ERX_TMP_MAKE_DIRECTORY;",
+                                       "\t} else if ((rights & 0) != 0) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {\n\t\terror = EEXIST;\n\t} else {\n\t\tconst size_t parent = split(names, &q.u.make.name);\n\n\t\tq.u.make.what = ERX_TMP_MAKE_DIRECTORY;",
                                        'erlang', DESC],
     "a readdir's names not copied" => ["memcpy(out[i].name, rows[i].name.p, rows[i].name.len);", '', 'erlang', DESC],
+    "a link's open answering the tree's ELOOP" =>
+      ["\t\treturn (error == ELOOP ? EMLINK : error);\n", "\t\treturn (error);\n", 'setattr', DESC],
+    'a setattr by names not held to its entry' =>
+      ["\telse if (rights != ERX_FILE_RW)\n\t\terror = EROFS;\n\telse if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino",
+       "\telse if ((rights & 0) != 0)\n\t\terror = EROFS;\n\telse if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino", 'setattr', DESC],
+    'a hard link to the wrong node' => ["&q.u.make.target, &lack)) == 0) {", "&q.u.make.dir, &lack)) == 0) {", 'links', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 

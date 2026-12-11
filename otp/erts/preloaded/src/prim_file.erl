@@ -1249,6 +1249,7 @@ erx_text(Names) -> iolist_to_binary([[<<"/">>, Name] || Name <- Names]).
 erx_identity(Encoded) ->
     case erx_do(Encoded, lookup, ?ERX_FOLLOW, #{release => fun(_) -> none end,
                                                 remote => fun erx_file_remote:identity/2,
+                                                core => fun erx_core_file:identity/1,
                                                 image => fun(_, _) -> none end}) of
         {Pid, Tree, QidPath} -> {Pid, Tree, QidPath};
         _ -> none
@@ -1708,6 +1709,7 @@ make_link(Existing, New) ->
             {Linked, _} ->
                 erx_two(Linked, erx_resolve(EncodedNew, create, ?ERX_NOFOLLOW, Table),
                         #{release => fun make_hard_link_nif/2, remote => fun erx_file_remote:make_link/3,
+                          core => fun erx_core_file:make_link/2,
                           image_exists => fun erx_eexist/1,
                           top => {error, eexist}})
         end
@@ -1720,6 +1722,7 @@ make_symlink(Existing, New) ->
         erx_do(EncodedNew, create, ?ERX_NOFOLLOW,
                #{release => fun(Names) -> make_soft_link_nif(Target, Names) end,
                  remote => fun(Grant, Where) -> erx_file_remote:make_symlink(Grant, Where, Target) end,
+                 core => fun(Where) -> erx_core_file:make_symlink(Where, Target) end,
                  image_exists => fun erx_eexist/1,
                  top => {error, eexist}})
     catch

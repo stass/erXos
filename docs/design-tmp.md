@@ -580,17 +580,18 @@ nothing mounts it and no process serves it: `erx_core_file`, a
 preloaded module, is the provider kind's walk and its open file's
 module, and its NIFs (`erx_core_file_nif.c`) check every name once
 and run each call as one step of the core.
-`erx_ramfs_sup`, a child of `kernel_safe_sup`, starts the tree's lock
-table, which raises the tree's lock generation as it starts
-([design-file-requests.md](design-file-requests.md#record-locks)), and
-the grants on the tree, if the domain's policy gives any. The tree has
-no heap bound: its memory is the core's pages, and the cap and the
-domain's budget are what a request meets. The rest of this section, to
-the mount's place in the start order, is the oracle's form.
+No process starts for `/tmp`: `kernel.erl` starts no `erx_ramfs_sup`,
+and no `erx_ramfs` serves the domain's own `/tmp`. The tree's lock
+table raises the tree's lock generation as it starts
+([design-file-requests.md](design-file-requests.md#record-locks)). The
+tree has no heap bound: its memory is the core's pages, and the cap and
+the domain's budget are what a request meets. The rest of this section,
+to the mount's place in the start order, is the oracle's form, where
+`erx_ramfs` serves the tree.
 
-`erx_ramfs_sup`, a child of `kernel_safe_sup` added by an edit to
-`lib/kernel/src/kernel.erl`, starts in every domain that runs ERTS, the
-system domain included. It passes the cap, read by `erx_ns:tmp_limit/0` from the `tmp` field of the
+In the oracle's form `erx_ramfs_sup`, a child of `kernel_safe_sup`,
+starts in every domain that runs ERTS, the system domain included. It
+passes the cap, read by `erx_ns:tmp_limit/0` from the `tmp` field of the
 runtime's startup limits ([design-runtime.md](design-runtime.md#starting-a-runtime)),
 into the one `erx_fs` grant it starts for the domain itself, with rights
 `rw` and tree name `tmp`, mounted at `/tmp` with those rights, by
@@ -752,13 +753,6 @@ where macOS writes at the offset, and `file:allocate/3` answering
   fid keeps it; Linux keeps such a directory readable and empty.
 * `file:sendfile/5` takes `file`'s fallback of reads and sends, since a
   remote file has no descriptor to hand to the host's call.
-* The runtime's own Erlang cannot make a symbolic or hard link in
-  `/tmp`, nor ask its `statfs`: `file:make_symlink/2`,
-  `file:make_link/2` and a `statfs` there answer `enotsup`, since the
-  core offers no step for them. What it gains: Erlang and programs
-  share one tree, with no server process between them. What it
-  breaks: Erlang code that makes links in `/tmp`, which none of
-  erXos's own does; a program's links are unaffected.
 * An open file of `/tmp` is used only by the process that opened it,
   as stock's raw files are, and closes when that process exits or the
   descriptor is collected, whichever comes first.

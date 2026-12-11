@@ -55,7 +55,7 @@ typedef struct core_open {
 /* The step to run under the core's lock, and its arguments and answer. */
 typedef enum core_op {
 	OP_GETATTR, OP_OPEN, OP_CLOSE, OP_FSTAT, OP_SETATTR, OP_READ, OP_WRITE, OP_READDIR,
-	OP_MKDIR, OP_UNLINK, OP_RENAME, OP_READLINK
+	OP_MKDIR, OP_UNLINK, OP_RENAME, OP_READLINK, OP_SET_NAMES, OP_SYMLINK, OP_LINK
 } core_op_t;
 
 typedef struct core_call {
@@ -115,6 +115,13 @@ core_step(erx_file_core_t *c, void *arg)
 		return (erx_file_tmp_rename(c, label, k->names, k->to, k->rights, now, a));
 	case OP_READLINK:
 		return (erx_file_tmp_readlink(c, label, k->names, k->out, now, a));
+	case OP_SET_NAMES:
+		return (erx_file_tmp_setattr(c, label, k->names, &k->changes, k->rights, now, a));
+	case OP_SYMLINK:
+		return (erx_file_tmp_symlink(c, label, k->names, (erx_tmp_bytes_t){ k->data, k->count }, k->rights, now,
+		    a));
+	case OP_LINK:
+		return (erx_file_tmp_link(c, label, k->names, k->to, k->rights, now, a));
 	}
 	__builtin_unreachable();
 }
@@ -190,7 +197,7 @@ attr_term(ErlNifEnv *env, const erx_tmp_attr_t *attr)
 
 /*
  * walk_nif(Names): erx_path's walk (erx_path's kind()): the kind of each name passed, up to
- * and including the first that is not a directory,, and how the walk ended: each
+ * and including the first that is not a directory, and how the walk ended: each
  * leading run of the names is looked up, one step each, no link followed.
  */
 static ERL_NIF_TERM
@@ -298,7 +305,11 @@ get_rights(ErlNifEnv *env, ERL_NIF_TERM term, erx_file_rights_t *rights)
 	return (true);
 }
 
-/* Closes the open once, under its lock: 0, or the close's errno; a second close is EBADF. */
+/*
+ * Closes the open once, under its lock: 0, or the close's errno; a second close is EBADF. A
+ * close the domain's pages refused ran no step, so the open stays open for the next close
+ * (close/1 again, its opener's exit, or its collection) rather than leaving the core's row.
+ */
 static int
 close_once(core_open_t *o)
 {
@@ -307,9 +318,9 @@ close_once(core_open_t *o)
 
 	enif_mutex_lock(o->lock);
 	if (!o->closed) {
-		o->closed = true;
 		k.open = o->number;
 		error = run(&k);
+		o->closed = error != ENOMEM;
 	}
 	enif_mutex_unlock(o->lock);
 	return (error);
@@ -456,33 +467,62 @@ change_time(ErlNifEnv *env, ERL_NIF_TERM term, unsigned int bit, unsigned int no
 	return (true);
 }
 
-/* setattr_nif(Open, Change): {size, Bytes}, {mode, Bits} or {times, Atime, Mtime} (change_time). */
+/* A setattr's Change: {size, Bytes}, {mode, Bits} or {times, Atime, Mtime} (change_time). */
+static bool
+get_change(ErlNifEnv *env, ERL_NIF_TERM term, erx_tmp_changes_t *changes)
+{
+	const ERL_NIF_TERM *change;
+	ErlNifSInt64 size;
+	char what[8];
+	int arity;
+
+	if (!enif_get_tuple(env, term, &arity, &change) || arity < 2 ||
+	    enif_get_atom(env, change[0], what, sizeof(what), ERL_NIF_LATIN1) <= 0)
+		return (false);
+	if (arity == 2 && strcmp(what, "size") == 0 && enif_get_int64(env, change[1], &size)) {
+		changes->set = ERX_TMP_SET_SIZE;
+		changes->size = size;
+		return (true);
+	}
+	if (arity == 2 && strcmp(what, "mode") == 0 && enif_get_uint(env, change[1], &changes->mode))
+		return ((changes->set = ERX_TMP_SET_MODE, changes->mode <= 07777));
+	return (arity == 3 && strcmp(what, "times") == 0 &&
+	    change_time(env, change[1], ERX_TMP_SET_ATIME, ERX_TMP_SET_ATIME_NOW, &changes->atime, &changes->set) &&
+	    change_time(env, change[2], ERX_TMP_SET_MTIME, ERX_TMP_SET_MTIME_NOW, &changes->mtime, &changes->set));
+}
+
+/* setattr_nif(Open, Change): an fchmod, ftruncate or futimens of the open (get_change). */
 static ERL_NIF_TERM
 setattr_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
 	core_open_t *o = get_open(env, argv[0]);
 	core_call_t k = { .op = OP_SETATTR };
-	const ERL_NIF_TERM *change;
-	ErlNifSInt64 size;
-	char what[8];
-	int arity, error;
+	int error;
 
 	(void)argc;
-	if (o == NULL || !enif_get_tuple(env, argv[1], &arity, &change) || arity < 2 ||
-	    enif_get_atom(env, change[0], what, sizeof(what), ERL_NIF_LATIN1) <= 0)
+	if (o == NULL || !get_change(env, argv[1], &k.changes))
 		return (posix_error(env, EINVAL));
-	if (arity == 2 && strcmp(what, "size") == 0 && enif_get_int64(env, change[1], &size)) {
-		k.changes.set = ERX_TMP_SET_SIZE;
-		k.changes.size = size;
-	} else if (arity == 2 && strcmp(what, "mode") == 0 && enif_get_uint(env, change[1], &k.changes.mode) &&
-	    k.changes.mode <= 07777) {
-		k.changes.set = ERX_TMP_SET_MODE;
-	} else if (!(arity == 3 && strcmp(what, "times") == 0 &&
-	    change_time(env, change[1], ERX_TMP_SET_ATIME, ERX_TMP_SET_ATIME_NOW, &k.changes.atime, &k.changes.set) &&
-	    change_time(env, change[2], ERX_TMP_SET_MTIME, ERX_TMP_SET_MTIME_NOW, &k.changes.mtime, &k.changes.set))) {
-		return (posix_error(env, EINVAL));
-	}
 	if ((error = run_on(o, &k)) != 0)
+		return (posix_error(env, error));
+	return (enif_make_atom(env, "ok"));
+}
+
+/*
+ * set_attr_nif(Names, Change, Rights): a chmod, truncate or utimens of the node Names lead
+ * to, no link followed, with no open (get_change); EROFS through an entry that is not rw.
+ */
+static ERL_NIF_TERM
+set_attr_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+	erx_release_fs_names_t room;
+	core_call_t k = { .op = OP_SET_NAMES };
+	int error;
+
+	(void)argc;
+	if (!get_names(env, argv[0], &room, &k.names) || !get_change(env, argv[1], &k.changes) ||
+	    !get_rights(env, argv[2], &k.rights))
+		return (posix_error(env, EINVAL));
+	if ((error = run(&k)) != 0)
 		return (posix_error(env, error));
 	return (enif_make_atom(env, "ok"));
 }
@@ -506,15 +546,14 @@ pread_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	if (!enif_alloc_binary(k.count, &data))
 		return (posix_error(env, ENOMEM));
 	k.out = data.data;
-	if ((error = run_on(o, &k)) != 0) {
+	if ((error = run_on(o, &k)) != 0 || !enif_realloc_binary(&data, k.answer.count)) {
 		enif_release_binary(&data);
-		return (posix_error(env, error));
+		return (posix_error(env, error != 0 ? error : ENOMEM));
 	}
-	(void)enif_realloc_binary(&data, k.answer.count);
 	return (ok(env, enif_make_binary(env, &data)));
 }
 
-/* pwrite_nif(Open, Offset, Bytes): Bytes, at most ERX_TMP_WRITE_MAX, at Offset; the bytes written. */
+/* pwrite_nif(Open, Offset, Bytes): at most ERX_TMP_WRITE_MAX bytes of Bytes at Offset; the bytes written. */
 static ERL_NIF_TERM
 pwrite_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
@@ -526,11 +565,11 @@ pwrite_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 
 	(void)argc;
 	if (o == NULL || !enif_get_int64(env, argv[1], &offset) || offset < 0 ||
-	    !enif_inspect_binary(env, argv[2], &data) || data.size > ERX_TMP_WRITE_MAX)
+	    !enif_inspect_binary(env, argv[2], &data))
 		return (posix_error(env, EINVAL));
 	k.offset = offset;
 	k.data = data.data;
-	k.count = data.size;
+	k.count = data.size < ERX_TMP_WRITE_MAX ? data.size : ERX_TMP_WRITE_MAX;
 	if ((error = run_on(o, &k)) != 0)
 		return (posix_error(env, error));
 	return (ok(env, enif_make_uint64(env, k.answer.count)));
@@ -643,6 +682,43 @@ read_link_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	return (ok(env, bytes));
 }
 
+/* make_symlink_nif(Names, Text, Rights): a symbolic link at Names holding Text, which the tree checks. */
+static ERL_NIF_TERM
+make_symlink_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+	erx_release_fs_names_t room;
+	core_call_t k = { .op = OP_SYMLINK };
+	ErlNifBinary text;
+	int error;
+
+	(void)argc;
+	if (!get_names(env, argv[0], &room, &k.names) || !enif_inspect_binary(env, argv[1], &text) ||
+	    !get_rights(env, argv[2], &k.rights))
+		return (posix_error(env, EINVAL));
+	k.data = text.data;
+	k.count = text.size;
+	if ((error = run(&k)) != 0)
+		return (posix_error(env, error));
+	return (enif_make_atom(env, "ok"));
+}
+
+/* make_link_nif(Existing, New, Rights): the node Existing leads to, no link followed, named again at New. */
+static ERL_NIF_TERM
+make_link_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+	erx_release_fs_names_t from, to;
+	core_call_t k = { .op = OP_LINK };
+	int error;
+
+	(void)argc;
+	if (!get_names(env, argv[0], &from, &k.names) || !get_names(env, argv[1], &to, &k.to) ||
+	    !get_rights(env, argv[2], &k.rights))
+		return (posix_error(env, EINVAL));
+	if ((error = run(&k)) != 0)
+		return (posix_error(env, error));
+	return (enif_make_atom(env, "ok"));
+}
+
 static int
 load(ErlNifEnv *env, void **priv, ERL_NIF_TERM info)
 {
@@ -671,6 +747,9 @@ static ErlNifFunc nif_funcs[] = {
 	{ "delete_nif", 3, delete_nif, IO },
 	{ "rename_nif", 3, rename_nif, IO },
 	{ "read_link_nif", 1, read_link_nif, IO },
+	{ "set_attr_nif", 3, set_attr_nif, IO },
+	{ "make_symlink_nif", 3, make_symlink_nif, IO },
+	{ "make_link_nif", 3, make_link_nif, IO },
 };
 
 ERL_NIF_INIT(erx_core_file, nif_funcs, load, NULL, NULL, NULL)
