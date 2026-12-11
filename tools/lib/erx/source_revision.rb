@@ -39,14 +39,18 @@ module Erx
 
     # git's fsmonitor setting, which would run a hook program, is turned off,
     # and so is every GIT_ variable of the environment (read), any of which
-    # could redirect git to another tree or add configuration; the stat and
-    # mode settings are newvers.sh's, so a checkout's file times and modes
-    # alone do not mark it dirty, and paths are quoted, so a changed file's
-    # name is ASCII whatever the user's configuration says; a user's own
+    # could redirect git to another tree or add configuration; file modes are
+    # ignored, as newvers.sh does, and git's full stat check is kept: a
+    # stat that differs only sends git to compare the file's content, so a
+    # checkout's file times alone do not mark it dirty, while a looser stat
+    # check (core.checkStat=minimal ignores the change time) misses a
+    # same-size edit that keeps the modification time, at the price here of
+    # hashing the files whose stat differs, as no index is written. Paths are quoted, so a changed file's name is
+    # ASCII whatever the user's configuration says; a user's own
     # global ignore file is not read, so the untracked files that count are
     # those the checkout's ignore files leave (its .git/info/exclude is read).
-    GIT = %w[git --no-optional-locks --no-pager -c core.fsmonitor=false -c core.checkStat=minimal
-             -c core.fileMode=off -c core.quotePath=true -c core.excludesFile=/dev/null].freeze
+    GIT = %w[git --no-optional-locks --no-pager -c core.fsmonitor=false -c core.fileMode=off
+             -c core.quotePath=true -c core.excludesFile=/dev/null].freeze
     # The pathspecs that leave the examples (Submodules) out of the status, so
     # git never enters their checkouts, each its own repository under its own
     # configuration and attributes, and no filter of theirs runs here. The

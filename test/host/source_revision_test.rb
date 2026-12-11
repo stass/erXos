@@ -73,6 +73,22 @@ class SourceRevisionTest < Minitest::Test
     assert_match(/-dirty\z/, read.to_s)
   end
 
+  # An edit of the same size that leaves the file's modification time as it
+  # was (an editor or a copy that keeps times) is a change of content, which only a content comparison sees; a
+  # stat setting that ignores the change time would call the tree clean.
+  def test_a_same_size_edit_that_keeps_the_modification_time_marks_the_revision_dirty
+    checkout_of_two_commits
+    path = File.join(@tree, 'file')
+    old = Time.utc(2026, 1, 1)
+    File.utime(old, old, path)
+    git('update-index', '--refresh')
+    refute read.dirty, 'a checkout whose file only has an older time'
+    sleep 1.1 # git compares times to the second, so the edit is a clock second later
+    File.write(path, 'twp')
+    File.utime(old, old, path)
+    assert read.dirty, 'a same-size edit with the time kept'
+  end
+
   # The packer and the build glob directories, so an untracked source file is
   # built into the image or the card although no commit holds it.
   def test_an_untracked_file_that_git_does_not_ignore_marks_the_revision_dirty
