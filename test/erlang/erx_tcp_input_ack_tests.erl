@@ -310,9 +310,15 @@ header_prediction_takes_the_common_cases_test_() ->
          end,
     [?_assertEqual(done, Hp(wire(?RCV, ?ISS + 501, ?ACK), est(1000, 0))),
      ?_assertEqual(done, Hp(wire(?RCV, ?ISS + 1, ?ACK, <<"abc">>), est(1000, 0))),
-     %% A changed window, an ACK at snd_una without data, and data with a new ACK go the
+     %% A changed window is taken too, on both cases: each ends with step6's window update,
+     %% as the general stages do.
+     ?_assertEqual(done, Hp(wire(?RCV, ?ISS + 501, ?ACK, <<>>, #tcp_opts{}, 9000, 0),
+                            est(1000, 0))),
+     ?_assertEqual(done, Hp(wire(?RCV, ?ISS + 1, ?ACK, <<"abc">>, #tcp_opts{}, 9000, 0),
+                            est(1000, 0))),
+     %% A closed window, an ACK at snd_una without data, and data with a new ACK go the
      %% general way.
-     ?_assertEqual(continue, Hp(wire(?RCV, ?ISS + 501, ?ACK, <<>>, #tcp_opts{}, 9000, 0),
+     ?_assertEqual(continue, Hp(wire(?RCV, ?ISS + 501, ?ACK, <<>>, #tcp_opts{}, 0, 0),
                                 est(1000, 0))),
      ?_assertEqual(continue, Hp(wire(?RCV, ?ISS + 1, ?ACK), est(1000, 0))),
      ?_assertEqual(continue, Hp(wire(?RCV, ?ISS + 501, ?ACK, <<"abc">>), est(1000, 0)))].

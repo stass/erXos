@@ -1651,12 +1651,18 @@ FreeBSD's header prediction, the two common cases of an established
 connection (a pure ACK for new data and pure in-order data,
 `tcp_input.c:1731`), is a stage of its own between `timestamps` and
 `syn_sent`, where FreeBSD has it, with FreeBSD's preconditions (an
-established connection, the segment at `rcv_nxt` with only ACK set, the
-window unchanged, no retransmission in progress, an empty reassembly
-queue, the timestamp no older than the last), so it takes the branch
-FreeBSD takes. What it does with a segment it takes is what the checks
-it skips would set (the receive window, `ts_recent`, ECN) and the
-general stages' work from `ack` on, finished in one function for each
+established connection, the segment at `rcv_nxt` with only ACK set, no
+retransmission in progress, an empty reassembly queue, the timestamp no
+older than the last) but one: FreeBSD also requires the peer's window
+unchanged, and the stack only requires it open. Its fast path ends with
+`step6`'s window update, as the general stages do, so a changed window
+leaves the same state either way; and a request-and-answer peer changes
+its window on nearly every segment, because its stack advertises the
+room its reader has not yet taken (macOS's ACK of an answer of 1,148
+bytes says 2,031 units, its next request 2,048), so FreeBSD's
+precondition would send both of them the general way. What it does
+with a segment it takes is what the checks it skips would set (the
+receive window, `ts_recent`, ECN) and the general stages' work from `ack` on, finished in one function for each
 case so that the control block is built once
 ([The fast path](#header-prediction-finishes-its-cases)).
 FreeBSD's fast path leaves different state (`snd_wl1` and `rcv_up` after
@@ -4073,9 +4079,9 @@ nothing returns the record it was given.
 FreeBSD's header prediction (`tcp_input.c:1731-1950`) applies the effects
 of its two common cases itself: a pure ACK of new data, and in-order data
 that acknowledges nothing new. The stack takes the same two cases with
-FreeBSD's preconditions and finishes each in one function that builds the
-next control block once: for the pure ACK `snd_una`, the send buffer's
-drop, the send log, the round-trip sample, `cc_ack_received` with the
+FreeBSD's preconditions, less the unchanged window (see above), and
+finishes each in one function that builds the next control block once:
+for the pure ACK `snd_una`, the send buffer's drop, the send log, the round-trip sample, `cc_ack_received` with the
 segment's count, the retransmission timer, `snd_wl2` and the waiting
 writer; for in-order data `rcv_nxt`, the delivery, the ACK, `ts_recent`
 and the receive window. Each does what the general stages do from `ack`
