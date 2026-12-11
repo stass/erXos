@@ -3,9 +3,11 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'fileutils'
 require 'json'
 require 'open3'
 require 'time'
+require 'tmpdir'
 require_relative 'bounded_file'
 require_relative 'error'
 require_relative 'git_environment'
@@ -512,8 +514,12 @@ module Erx
       files = serialized(record).merge(boot_logs(record, logs))
       oversized = files.find { |name, bytes| bytes.bytesize > (name.end_with?('.log') ? LOG_BYTES : FILE_BYTES) }
       check(oversized.nil?, "#{oversized&.first} exceeds its size bound")
-      destination = Destination.new(history: history, erxos_root: erxos_root)
-      run = destination.make_run_directory(['bench', record.environment.name, record.name])
+      begin
+        destination = Destination.new(history: history, erxos_root: erxos_root)
+        run = destination.make_run_directory(['bench', record.environment.name, record.name])
+      rescue Error => refusal
+        raise Error, "#{refusal.message}; #{keep_unrecorded(files, record, erxos_root: erxos_root)}"
+      end
       manifest = files.delete(MANIFEST)
       directories(files.keys).each { |directory| make_directory(run, directory) }
       files.each { |name, bytes| create(run, name, bytes) }
@@ -565,6 +571,21 @@ module Erx
           ["#{boot.directory}.#{kind}.log", bytes.b]
         end
       end.to_h
+    end
+
+    # A run the destination refused is not lost: its files, as they would have been
+    # written, are left in a new directory of build/bench-unrecorded under the erXos
+    # tree (scratch, never history), which the refusal names, so the run's numbers can be
+    # copied to the right history by hand.
+    def keep_unrecorded(files, record, erxos_root:)
+      parent = File.join(erxos_root, 'build', 'bench-unrecorded')
+      FileUtils.mkdir_p(parent)
+      kept = Dir.mktmpdir("#{record.environment.name}-#{record.name}-", parent)
+      directories(files.keys).each { |directory| make_directory(kept, directory) }
+      files.each { |name, bytes| create(kept, name, bytes) }
+      "the run's files were left in #{kept}"
+    rescue SystemCallError => error
+      "the run's files could not be kept either (#{error.class}) and are lost"
     end
 
     # Every directory names lie in, relative to the run directory, each after its parent.
@@ -645,7 +666,7 @@ module Erx
     # A manifest map without the fields drop names, as keyword arguments.
     def keywords(hash, *drop) = hash.except(*drop).transform_keys(&:to_sym)
 
-    private_class_method :parse, :serialized, :boot_logs, :directories, :make_directory, :create, :to_h, :from_h,
+    private_class_method :parse, :serialized, :boot_logs, :keep_unrecorded, :directories, :make_directory, :create, :to_h, :from_h,
                          :cell_from_h, :keywords
 
     # The checks on where a record may be written (docs/design-bench.md, "Where records
@@ -658,7 +679,7 @@ module Erx
       def initialize(history:, erxos_root:)
         @root = real_path(history, 'history root')
         top = git(@root, 'rev-parse', '--show-toplevel')
-        refuse("is not the top of a git work tree: #{@root}") unless top && real_path(top, 'work tree') == @root
+        refuse(not_the_top(top)) unless top && real_path(top, 'work tree') == @root
         erxos_common = git(erxos_root, 'rev-parse', '--path-format=absolute', '--git-common-dir')
         refuse("cannot find the erXos repository at #{erxos_root}") unless erxos_common
         common = git(@root, 'rev-parse', '--path-format=absolute', '--git-common-dir')
@@ -668,6 +689,15 @@ module Erx
           (roots(@root, side: 'history destination') & roots(erxos_root, side: 'the erXos repository')).empty?
         @worktrees = worktrees(erxos_root)
         outside_worktrees(@root)
+      end
+
+      # The refusal of a root that is no work tree's top: the top to pass instead when the
+      # root lies inside a work tree (as a subdirectory of the history does), or that the
+      # root is none.
+      def not_the_top(top)
+        where = top ? "lies inside the git work tree #{top}; pass the top of the history repository, #{top}" :
+                      'is in no git work tree; the history root must be the top of a git repository'
+        "is not the top of a git work tree: #{@root} #{where}"
       end
 
       # Makes the run directory under the root from components, the last exclusively,

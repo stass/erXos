@@ -140,6 +140,26 @@ class BenchRecordTest < Minitest::Test
     assert_empty Dir.children(target)
   end
 
+  # An agent passed a directory inside the history repository; the refusal names the
+  # directory to pass, and the run's files are left where it says, never lost.
+  def test_a_subdirectory_of_the_history_repository_is_refused_naming_its_top
+    inside = File.join(@history, 'bench')
+    FileUtils.mkdir_p(inside)
+    error = assert_raises(Erx::Error) { write(inside, logs: [{ serial: "serial bytes\n" }]) }
+    assert_includes error.message, "pass the top of the history repository, #{@history}"
+  end
+
+  def test_a_refused_destination_leaves_the_runs_files_and_says_where
+    plain = File.join(@scratch, 'plain')
+    FileUtils.mkdir_p(plain)
+    error = assert_raises(Erx::Error) { write(plain, logs: [{ serial: "serial bytes\n" }]) }
+    left = error.message[/left in (\S+)/, 1]
+    refute_nil left, error.message
+    assert left.start_with?(File.join(@erxos, 'build/bench-unrecorded/')), left
+    assert_equal Record::FORMAT, JSON.parse(File.read(File.join(left, 'run.json'))).fetch('format')
+    assert_equal "serial bytes\n", File.read(File.join(left, 'boot-1.serial.log'))
+  end
+
   def test_a_plain_directory_is_refused
     plain = File.join(@scratch, 'plain')
     FileUtils.mkdir_p(plain)

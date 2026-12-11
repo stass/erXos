@@ -759,7 +759,10 @@ only the root: it walks from the root to the run directory one
 component at a time, refuses any component that is a symbolic link, and
 refuses unless the run directory's real path lies under the root's and
 outside every erXos worktree. A missing root is refused, never replaced
-by a fallback.
+by a fallback. A refusal says what to pass (the top of the work tree that holds a
+subdirectory given as the root) and where the run's files were left: the writer keeps
+them in a new directory of `build/bench-unrecorded` under the erXos tree, so a refused
+run's numbers are never lost.
 The separate repository is identified by these derived facts; no
 marker file declares it. Scratch work (images being
 built, the boot directories QEMU writes into) stays under `build/` and is
