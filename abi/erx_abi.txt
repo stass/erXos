@@ -369,7 +369,9 @@ limit program_cap_limit u32 16
 # into one slot of the program's data area
 # (docs/design-programs.md#descriptors-and-files), and the handler's reply
 # to a record the image's file gate carried
-# (docs/design-file-requests.md#the-file-gate-and-the-file-thread).
+# (docs/design-file-requests.md#the-file-gate-and-the-file-thread), and
+# the image's namespace table replaced whole
+# (docs/design-file-requests.md#one-resolver).
 enum program_control u8
   value started 1
   value send 2
@@ -378,6 +380,13 @@ enum program_control u8
   value install 5
   value data_read 6
   value data_write 7
+  value table 8
+# What serves an entry of a program's namespace table as the program
+# driver carries it to the session's file core: a tree of the core, or an
+# owner (docs/design-file-requests.md#one-resolver).
+enum file_provider_kind u8
+  value tree 1
+  value owner 2
 # The kind of each grant a send's payload carries: a {closed} or a
 # {drained} notice the frame makes due (docs/design-programs.md#the-program-protocol,
 # Credit). A send's reply slot is program_send_no_reply for a frame that

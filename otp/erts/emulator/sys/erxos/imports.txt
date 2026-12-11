@@ -128,12 +128,13 @@ erx_gate_create erx_gate_bind erx_ipc_wait
 # file thread"): its own handle, the binds of the file gates to it, its waits and replies there,
 # and the file core, which only it steps and takes from, for the core's port; the core's
 # block and its reserve's pages, page-aligned, which it gives the core and takes back, and
-# /tmp's start in the core at the runtime's start (docs/design-tmp.md, "Starting and mounting").
+# /tmp's start in the core at the runtime's start (docs/design-tmp.md, "Starting and mounting"),
+# and an image's table replaced whole at the handler's word.
 [only_erx_file_thread]
 erx_thread_self erx_gate_bind erx_ipc_wait erx_ipc_reply_wait
 erx_file_core_size erx_file_core_init erx_file_image_start erx_file_image_end erx_file_step
 erx_file_next erx_file_reply_bytes erx_file_area_of erx_file_owner_start erx_file_owner_end
-aligned_alloc erx_file_give erx_file_reserve_next erx_file_tmp_start
+aligned_alloc erx_file_give erx_file_reserve_next erx_file_tmp_start erx_file_ns_replace
 
 # erx_core_file_nif.c alone, prim_file's core kind: the runtime's own Erlang's steps on
 # /tmp in the file core, by names and on an open (docs/design-tmp.md, "Starting and mounting").
@@ -150,11 +151,12 @@ erx_space_stop
 # erx_program_drv.c alone, the erx_program port driver: a program's channel and data
 # area, its image's file gate, its budget, group, spaces, image and first thread, the install of its copies,
 # their release, and the stop of its anchor (tools/lib/erx/chokepoint_rules/program.rb); and the
-# core's port, which writes each record it hands on into the owner's binary.
+# core's port, which writes each record it hands on into the owner's binary; and the reading of
+# a start's file fields and of a replacing table from the handler's command.
 [only_erx_program_drv]
 erx_mem_create erx_budget_create erx_group_create erx_space_create erx_space_cap_limit_max erx_image_map
 erx_cap_pass erx_thread_create erx_thread_start erx_space_stop erx_object_destroy erx_cap_close
-erx_gate_create erx_file_record_write
+erx_gate_create erx_file_record_write erx_file_start_read erx_file_ns_read erx_file_ns_room
 
 # erx_pipe_nif.c alone, the session's pipe NIF: a pipe's lock page, lanes and doorbells,
 # made from the session's budget, and the close of its capabilities to them, never a delete;

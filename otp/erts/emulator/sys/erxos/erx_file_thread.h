@@ -30,6 +30,8 @@
 
 /* include/erx/file_core.h's, which sys.c, built without the tree's include directory, never reads. */
 struct erx_file_core;
+struct erx_file_ns;
+struct erx_file_start;
 struct erx_file_effects;
 struct erx_file_message;
 
@@ -91,13 +93,22 @@ void	erx_file_thread_port(uint64_t irq);
  * process owner, the image's receiver: its owner in the core, one for each process, made at
  * its first image's start and ended at its process's end (erx_file_thread_receiver_end). A
  * reply published into the image's cell rings bell, which lives until the image has ended.
+ * The image starts with start's table, working directory, user and group; the table, made
+ * with malloc, is the thread's from the call on, freed at its last hold or at a refusal.
  * *label is the image's, for erx_file_thread_image_end. ERX_ENOTSUP with no file thread or no
  * core's port, ERX_EINVAL for slots out of range or bytes not that area's (erx_file_area_of),
  * ERX_ENOMEM when the core has no free index or receiver row or its memory is refused, or the
  * bind's status, with nothing kept.
  */
 int	erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, uint64_t bell, void *area,
-	    uint64_t bytes, uint32_t slots, uint64_t gate, uint64_t *label);
+	    uint64_t bytes, uint32_t slots, const struct erx_file_start *start, uint64_t gate, uint64_t *label);
+
+/*
+ * Replaces the table of the image with label by ns, whole (docs/design-file-requests.md, "One
+ * resolver"), for the first open of /dev/draw: ns, made with malloc, is the thread's from the
+ * call on. ERX_OK, or ERX_EINVAL, with ns freed, when label names no live image.
+ */
+int	erx_file_thread_ns_replace(uint64_t label, struct erx_file_ns *ns);
 
 /*
  * Ends the image with label and hands its data area, the session's mapping at area of bytes

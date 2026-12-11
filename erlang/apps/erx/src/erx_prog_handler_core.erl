@@ -242,7 +242,8 @@ session code and the program's own driver.
 %% The least Count a readdir takes: one packed entry of the largest shape.
 -define(LISTING_PAGE_MIN, (?ERX_P9_DIRENT_FIXED + ?ERX_NAME_MAX)).
 
--export([new/3, step/2, add_child/4, phase/1, exported/0, exported/1, resolve_image/3, display/2, joined/3]).
+-export([new/3, step/2, add_child/4, phase/1, exported/0, exported/1, resolve_image/3, display/2, joined/3,
+         file_start/1]).
 -export_type([core/0, event/0, action/0, starter_fd/0, files/0, program/0, dev/0, export/0]).
 
 %% A descriptor as the starter names it: a pipe end the starter holds, or a
@@ -353,6 +354,7 @@ session code and the program's own driver.
                 | {window, atom()}
                 | {first_window, none | binary()}
                 | {start, [program_fd()]}
+                | {table, erx_ns:table()}
                 | {answer, {ok, [{0..1023, non_neg_integer()}]} | {error, atom()}}
                 | {hand_drop, pos_integer()}
                 | {unlend, pos_integer()}
@@ -750,6 +752,15 @@ without_dev(Table) -> [Entry || #{point := Point} = Entry <- Table, Point =/= [<
 %% The entries at exactly /dev.
 at_dev(Table) -> [Entry || #{point := [<<"dev">>]} = Entry <- Table].
 
+-doc """
+What the program's file calls start with (erx_program:start/1,
+docs/design-file-requests.md, One resolver): its narrowed table and its
+working directory as plain names.
+""".
+-spec file_start(core()) -> #{table := erx_ns:table(), place := erx_path:place()}.
+file_start(#core{table = Table, cwd = Cwd}) ->
+    #{table => Table, place => Cwd}.
+
 %% C with its window's /dev, the grant DevGrant, in its table (window_dev/2), from
 %% which the names of its /dev come from then on.
 windowed(#core{table = Table} = C, DevGrant) ->
@@ -1025,7 +1036,10 @@ first_window(C, Slot, Case, _Path, _Flags, _Mode, {error, enodev}) ->
     file_reply(C, Case, Slot, {error, enodev});
 first_window(C, Slot, Case, {Place, Path}, Flags, Mode, {ok, {Owner, No, _, _} = DevGrant})
   when is_pid(Owner), ?IS_POS(No) ->
-    relay_open((windowed(C, DevGrant))#core{first = never}, Slot, Case, Place, Path, Flags, Mode);
+    Windowed = (windowed(C, DevGrant))#core{first = never},
+    {Relayed, Actions} = relay_open(Windowed, Slot, Case, Place, Path, Flags, Mode),
+    %% The image's file calls resolve over the new table from here on ("One resolver").
+    {Relayed, [{table, Windowed#core.table} | Actions]};
 first_window(C, _Slot, _Case, _Path, _Flags, _Mode, {failed, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, {shutdown, {window, Errno}}}, queue = queue:new()}, []}.
 

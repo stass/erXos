@@ -173,14 +173,19 @@ receiver_made(erx_file_core_t *c, ErlDrvTermData pid)
 	return (NULL);
 }
 
-/* The reserve's pages the step listed past the keep, each wholly zero, back to the domain. */
+/*
+ * What a step leaves for after its lock: the reserve's pages it listed past the keep, each
+ * wholly zero, back to the domain, and the table whose last hold it let go, which the
+ * program driver made with malloc (erx_file_thread_image_start, erx_file_thread_ns_replace).
+ */
 static void
-pages_back(erx_file_spare_t spare)
+after_step(erx_file_effects_t fx)
 {
 	void *page;
 
-	while ((page = erx_file_reserve_next(&spare)) != NULL)
+	while ((page = erx_file_reserve_next(&fx.spare)) != NULL)
 		free(page);
+	free(fx.let_go);
 }
 
 /*
@@ -220,7 +225,7 @@ erx_file_thread_core_step(erx_file_effects_t (*step)(erx_file_core_t *, void *),
 		irq = trigger_of(fx);
 		erts_mtx_unlock(&file_lock);
 		trigger(irq);
-		pages_back(fx.spare);
+		after_step(fx);
 		/* A short step changed nothing; another may take the pages first, so it runs again until it is not short. */
 		if (fx.lack == 0)
 			return (ERX_OK);
@@ -324,18 +329,14 @@ file_main(void *arg)
 }
 
 /*
- * The table every program's image starts with.  The program driver carries no table to the
- * start, so an image's table holds no entry and reaches nothing, and the step resolves no path;
- * the core counts its holds under file_lock, and nothing frees it.
- */
-static erx_file_ns_t empty_ns;
-
-/*
  * The runtime's own Erlang's table: /tmp, a tree of this core, at its root.  Its steps name
- * the entry's rights, rw, themselves (docs/design-tmp.md, "Starting and mounting").
+ * the entry's rights, rw, themselves (docs/design-tmp.md, "Starting and mounting"); its image
+ * never ends, so the table is never let go.
  */
 static const erx_ns_entry_t erlang_entries[] = { { .point = { "tmp", 3 }, .root = { "", 0 } } };
-static erx_file_ns_t erlang_ns = { .table = { erlang_entries, 1 } };
+static const erx_file_provider_t erlang_providers[] = { { .kind = ERX_FILE_PROVIDER_TREE,
+    .entry = { .rights = ERX_FILE_RW } } };
+static erx_file_ns_t erlang_ns = { .table = { erlang_entries, 1 }, .providers = erlang_providers };
 
 /* /tmp's tree, with the cap of the runtime's startup limits, as one step. */
 static erx_file_effects_t
@@ -411,7 +412,7 @@ erx_file_thread_port(uint64_t irq)
 
 int
 erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, uint64_t bell, void *area,
-    uint64_t bytes, uint32_t slots, uint64_t gate, uint64_t *label)
+    uint64_t bytes, uint32_t slots, const erx_file_start_t *start, uint64_t gate, uint64_t *label)
 {
 	erx_file_area_t mapped;
 	receiver_t *r = NULL;
@@ -419,32 +420,70 @@ erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, uint64_t 
 	bool started = false;
 	int status;
 
-	if (self == ERX_CAP_NULL)
+	if (self == ERX_CAP_NULL) {
+		free(start->ns);
 		return (ERX_ENOTSUP);
+	}
 	status = erx_file_area_of(area, bytes, slots, &mapped);
-	if (status != ERX_OK)
+	if (status != ERX_OK) {
+		free(start->ns);
 		return (status);
+	}
 	erts_mtx_lock(&file_lock);
 	if (port_irq == ERX_CAP_NULL) {
 		erts_mtx_unlock(&file_lock);
+		free(start->ns);
 		return (ERX_ENOTSUP);
 	}
 	if ((r = receiver_of(owner)) == NULL && (r = receiver_made(core, owner)) != NULL)
 		irq = port_irq;
-	if (r != NULL && erx_file_image_start(core, &mapped, r->owner, &(const erx_file_start_t){ .ns = &empty_ns }, label)) {
+	if (r != NULL && erx_file_image_start(core, &mapped, r->owner, start, label)) {
 		*route_of(*label) = (erx_file_route_t){ .owner = owner, .port = port, .bell = bell };
 		started = true;
 	}
 	erts_mtx_unlock(&file_lock);
 	/* A new receiver: the core's port's input task watches it before it takes anything. */
 	trigger(irq);
-	if (!started)
+	/* A table the core did not take stays the maker's; one it took goes with the image's end. */
+	if (!started) {
+		free(start->ns);
 		return (ERX_ENOMEM);
+	}
 	status = erx_gate_bind(gate, self, *label);
 	/* No record came, since the gate is not bound: the end queues alone, and the area stays the caller's. */
 	if (status != ERX_OK)
 		(void)erx_file_thread_image_end(*label, 0, 0, ERX_CAP_NULL);
 	return (status);
+}
+
+/* A replace, as erx_file_thread_core_step steps it. */
+typedef struct replace_step {
+	uint64_t	label;
+	erx_file_ns_t	*ns;
+	bool		taken;
+} replace_step_t;
+
+static erx_file_effects_t
+replace_step(erx_file_core_t *c, void *arg)
+{
+	replace_step_t *r = arg;
+	erx_file_effects_t fx = erx_file_ns_replace(c, r->label, r->ns);
+
+	r->taken = fx.ok;
+	return (fx);
+}
+
+int
+erx_file_thread_ns_replace(uint64_t label, erx_file_ns_t *ns)
+{
+	replace_step_t r = { label, ns, false };
+
+	/* A replace takes no page, so its step is never short. */
+	(void)erx_file_thread_core_step(replace_step, &r);
+	if (r.taken)
+		return (ERX_OK);
+	free(ns);
+	return (ERX_EINVAL);
 }
 
 bool
@@ -465,7 +504,7 @@ erx_file_thread_image_end(uint64_t label, uint64_t area, uint64_t bytes, uint64_
 	}
 	erts_mtx_unlock(&file_lock);
 	trigger(irq);
-	pages_back(fx.spare);
+	after_step(fx);
 	return (fx.ok);
 }
 
@@ -489,7 +528,7 @@ erx_file_thread_reply(ErlDrvTermData from, uint32_t entry, uint64_t generation, 
 	}
 	erts_mtx_unlock(&file_lock);
 	trigger(irq);
-	pages_back(fx.spare);
+	after_step(fx);
 	return (fx.ok);
 }
 
@@ -564,5 +603,5 @@ erx_file_thread_receiver_end(ErlDrvTermData pid)
 	}
 	erts_mtx_unlock(&file_lock);
 	trigger(irq);
-	pages_back(fx.spare);
+	after_step(fx);
 }

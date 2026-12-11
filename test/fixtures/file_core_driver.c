@@ -1727,6 +1727,87 @@ test_owners(void)
  * replaced whole, held by a resolution past a replace and the image's end,
  * and handed back once, when its last hold goes.
  */
+/* Whether text, whole, reads as a table: the reader must leave nothing after it. */
+static erx_file_ns_t *
+table_of(const char *text, void *mem)
+{
+	const char *at = text;
+	erx_file_ns_t *ns = erx_file_ns_read(&at, text + strlen(text), mem, erx_file_ns_room(strlen(text)));
+
+	return (ns != NULL && *at == '\0' ? ns : NULL);
+}
+
+/* A table and a start in the session Erlang's text (erx_file_ns_read, erx_file_start_read). */
+static void
+test_starts(void)
+{
+	static _Alignas(8) char mem[1 << 16];
+	static char text[3 * ERX_PATH_MAX];
+	static const char *const refused[] = {
+		"1 1 2 0 3 tmp 0  0 ",		/* the second's: a count past the entries */
+		"1 3 2 0 3 tmp 0  ",		/* a provider kind out of range */
+		"1 1 4 0 3 tmp 0  ",		/* rights out of range */
+		"1 1 2 0 9 tmp 0  ",		/* a text past the bytes */
+		"1 1 2 0 5 a/../ 0  ",		/* a trailing slash */
+		"1 1 2 0 4 a/.. 0  ",		/* .. */
+		"1 1 2 0 3 a/. 0  ",		/* . */
+		"1 1 2 0 3 a// 0  ",		/* an empty name */
+		"1 1 2 0 3 /ab 0  ",		/* a leading slash */
+		"1 1 2 0 3tmp 0  ",		/* no space after a length */
+		"1 1 2 x 3 tmp 0  ",		/* a word that is no number */
+		"18446744073709551616 ",	/* a word past 64 bits */
+	};
+	erx_file_start_t start;
+	erx_file_ns_t *ns;
+	const char *at;
+	size_t n;
+
+	ns = table_of("2 1 2 7 3 tmp 0  2 1 0 4 data 5 a b/c ", mem);
+	CHECK(ns != NULL && ns->table.count == 2 && ns->holds == 0, "a table of two entries refused");
+	CHECK(ns->providers[0].kind == ERX_FILE_PROVIDER_TREE && ns->providers[0].entry.rights == ERX_FILE_RW &&
+	    ns->providers[0].entry.dev == 7, "the first entry's provider misread");
+	CHECK(ns->providers[1].kind == ERX_FILE_PROVIDER_OWNER && ns->providers[1].entry.rights == ERX_FILE_RO,
+	    "the second entry's provider misread");
+	CHECK(ns->table.entries[0].point.len == 3 && memcmp(ns->table.entries[0].point.text, "tmp", 3) == 0 &&
+	    ns->table.entries[0].root.len == 0, "the first entry's places misread");
+	CHECK(ns->table.entries[1].root.len == 5 && memcmp(ns->table.entries[1].root.text, "a b/c", 5) == 0,
+	    "a root with a space misread");
+	CHECK(table_of("0 ", mem) != NULL, "the empty table refused");
+	for (size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++)
+		CHECK(table_of(refused[i], mem) == NULL, "a table of another form accepted");
+	/* A name of ERX_NAME_MAX bytes is a place, and one byte more is not. */
+	n = (size_t)snprintf(text, sizeof(text), "1 1 2 0 %u ", ERX_NAME_MAX);
+	memset(text + n, 'n', ERX_NAME_MAX);
+	memcpy(text + n + ERX_NAME_MAX, " 0  ", 5);
+	CHECK(table_of(text, mem) != NULL, "a name of ERX_NAME_MAX bytes refused");
+	n = (size_t)snprintf(text, sizeof(text), "1 1 2 0 %u ", ERX_NAME_MAX + 1);
+	memset(text + n, 'n', ERX_NAME_MAX + 1);
+	memcpy(text + n + ERX_NAME_MAX + 1, " 0  ", 5);
+	CHECK(table_of(text, mem) == NULL, "a name past ERX_NAME_MAX accepted");
+	/* ERX_NS_NAMES_MAX names of one byte fit; one more does not. */
+	for (uint32_t names = ERX_NS_NAMES_MAX; names <= ERX_NS_NAMES_MAX + 1; names++) {
+		n = (size_t)snprintf(text, sizeof(text), "1 1 2 0 %u ", 2 * names - 1);
+		for (uint32_t i = 0; i < names; i++)
+			memcpy(text + n + 2 * i, i + 1 < names ? "a/" : "a", 2);
+		memcpy(text + n + 2 * names - 1, " 0  ", 5);
+		CHECK((table_of(text, mem) != NULL) == (names == ERX_NS_NAMES_MAX), "the names' bound misread");
+	}
+	at = "1000 2000 7 usr/bin 1 1 2 0 3 tmp 0  bin/ls";
+	CHECK(erx_file_start_read(&at, at + strlen(at), mem, erx_file_ns_room(strlen(at)), &start),
+	    "a start refused");
+	CHECK(start.uid == 1000 && start.gid == 2000 && start.cwd.len == 7 &&
+	    memcmp(start.cwd.text, "usr/bin", 7) == 0 && start.ns->table.count == 1 && strcmp(at, "bin/ls") == 0,
+	    "a start misread");
+	at = "4294967296 0 0  0 ";
+	CHECK(!erx_file_start_read(&at, at + strlen(at), mem, sizeof(mem), &start), "a user past 32 bits accepted");
+	at = "0 0 2 .. 0 ";
+	CHECK(!erx_file_start_read(&at, at + strlen(at), mem, sizeof(mem), &start), "a working directory of .. accepted");
+	at = "1 1 2 0 3 tmp 0  ";
+	CHECK(erx_file_ns_read(&at, at + strlen(at), mem, sizeof(erx_file_ns_t)) == NULL,
+	    "a table read into less than its room");
+	printf("ok starts\n");
+}
+
 static void
 test_namespaces(void)
 {
@@ -2080,6 +2161,7 @@ main(int argc, char **argv)
 		{ "short", test_short },
 		{ "owners", test_owners },
 		{ "namespaces", test_namespaces },
+		{ "starts", test_starts },
 		{ "gate", test_gate },
 		{ "erlang", test_erlang },
 		{ "links", test_links },

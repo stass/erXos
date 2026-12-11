@@ -348,9 +348,9 @@ act({window, Display}, H) ->
     {event, window(Display), H};
 act({first_window, Named}, H) ->
     {event, {first_window, first_window(Named)}, H};
-act({start, Fds}, #h{spec = Spec} = H) ->
+act({start, Fds}, #h{core = C, spec = Spec} = H) ->
     %% A spec of the wrong shape is the starter's, refused as einval.
-    Started = try erx_program:start(Spec#{fds => Fds})
+    Started = try erx_program:start(maps:merge(Spec#{fds => Fds}, erx_prog_handler_core:file_start(C)))
               catch error:badarg -> {error, einval}
               end,
     case Started of
@@ -360,6 +360,12 @@ act({start, Fds}, #h{spec = Spec} = H) ->
 act({answer, Answer}, #h{reply = To} = H) ->
     To ! {erx_prog_started, self(), Answer},
     H#h{reply = undefined};
+%% A table the driver refuses leaves the image on its old one: the program's
+%% next resolution over it reaches no window's /dev, which the handler still
+%% serves through the open it relays.
+act({table, Table}, #h{port = Port} = H) ->
+    _ = driver(Port, fun() -> erx_program:replace_table(Port, Table) end, {error, einval}),
+    H;
 act({hand_drop, Number}, H) ->
     ok = erx_pipe_nif:hand_drop(Number),
     H;

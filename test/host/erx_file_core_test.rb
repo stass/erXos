@@ -38,8 +38,8 @@ class ErxFileCoreTest < Minitest::Test
             'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address,
             'endcancels' => :address, 'detached' => :address, 'receiver' => :address,
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
-            'short' => :address, 'owners' => :address, 'namespaces' => :address, 'gate' => :address,
-            'erlang' => :address, 'links' => :address, 'setattr' => :address }.freeze
+            'short' => :address, 'owners' => :address, 'namespaces' => :address, 'starts' => :address,
+            'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -127,6 +127,7 @@ class ErxFileCoreTest < Minitest::Test
     "a mkdir's rights not checked" => ["\t} else if (rights != ERX_FILE_RW) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {\n\t\terror = EEXIST;\n\t} else {\n\t\tconst size_t parent = split(names, &q.u.make.name);\n\n\t\tq.u.make.what = ERX_TMP_MAKE_DIRECTORY;",
                                        "\t} else if ((rights & 0) != 0) {\n\t\terror = EROFS;\n\t} else if (names.len == 0) {\n\t\terror = EEXIST;\n\t} else {\n\t\tconst size_t parent = split(names, &q.u.make.name);\n\n\t\tq.u.make.what = ERX_TMP_MAKE_DIRECTORY;",
                                        'erlang', DESC],
+    'a place check that lets .. through' => ["(n == 2 && text[at] == '.' && text[at + 1] == '.')", 'false', 'starts'],
     "a readdir's names not copied" => ["memcpy(out[i].name, rows[i].name.p, rows[i].name.len);", '', 'erlang', DESC],
     "a link's open answering the tree's ELOOP" =>
       ["\t\treturn (error == ELOOP ? EMLINK : error);\n", "\t\treturn (error);\n", 'setattr', DESC],

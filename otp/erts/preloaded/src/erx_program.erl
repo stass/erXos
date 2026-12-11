@@ -28,7 +28,7 @@ the startup message with the program protocol's generated grammar
 frame it sends gives the program's credit, and reads how each step ended.
 """.
 
--export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3]).
+-export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, replace_table/2]).
 
 %% The driver's port_control commands (?ERX_PROGRAM_CONTROL_*), the reply slot
 %% of a send that answers no request (?ERX_PROGRAM_SEND_NO_REPLY) and each
@@ -78,7 +78,13 @@ to the caller, from 1 to 2^64-1, whose `Descriptor` writes each capability
 value as `{hand, I}`, the `I` running from 1 to their count, each once
 (docs/design-pipes.md, Hand-offs), and descriptors that name no capability,
 an open of the handler's table, `{N, {file, Open, Access}}` or `{N, {dir, Open}}`,
-`{N, {dup, M}}` and `{N, null}`, carried as given. The caller becomes the port's owner, so
+`{N, {dup, M}}` and `{N, null}`, carried as given. Its file calls start
+(docs/design-file-requests.md, One resolver) with `table`, its narrowed
+namespace table, `[]` by default, each entry `#{point, root, rights,
+provider}` and optionally `dev`, an entry of provider `core` a tree of the
+session's file core and any other an owner's; `place`, its working
+directory as plain names, `[]` by default; and the domain's one user
+and group, 0. The caller becomes the port's owner, so
 only a lease it holds is taken; a lease the start does not take stays held,
 for the caller to give back. The driver takes each hand-off and installs its
 copies, and the startup message carries the descriptor with each `{hand, I}`
@@ -135,7 +141,8 @@ start(Spec) ->
     erlang:error(badarg, [Spec]).
 
 %% The driver's command is
-%% "erx_program Pid Guarantee Cap Slots Lease Pages Hands Number... Image", Lease and
+%% "erx_program Pid Guarantee Cap Slots Lease Pages Hands Number... Start Image", Start
+%% what the image's file calls start with (file_start/1), Lease and
 %% Pages 0 with no buffer, Hands the count of the hand-offs' numbers that follow, the
 %% image last since it is the one field that may hold a space. A port whose start failed
 %% is open with nothing made, and is closed here. A data area's value of cap_null, which
@@ -151,7 +158,7 @@ open(Spec, Image, Pid, Guarantee, Cap, Slots, {Buffer, Hands}) ->
                                 integer_to_binary(Slots), $\s, integer_to_binary(Lease), $\s,
                                 integer_to_binary(Pages), $\s, integer_to_binary(length(Hands)), $\s,
                                 [[integer_to_binary(Number), $\s] || {_, Number, _, _} <- Hands],
-                                Image]),
+                                file_start(Spec), Image]),
     Port = open_port({spawn_driver, Command}, [binary]),
     case port_control(Port, ?ERX_PROGRAM_CONTROL_STARTED, []) of
         <<"ok", Data:64, Gate:64, Rest/binary>> ->
@@ -317,6 +324,53 @@ data_write(Port, Slot, Bytes) when is_port(Port), ?IS_WORD(Slot), is_binary(Byte
         <<"ok">> -> ok;
         <<$e, _/binary>> = Refused -> {error, binary_to_atom(Refused)}
     end.
+
+-doc """
+Replaces the namespace table of the program `Port` runs with `Table`, whole,
+in start/1's form (docs/design-file-requests.md, One resolver): its later
+file calls resolve over `Table`, and one already resolving keeps the table
+it started with. `{error, einval}` for a program not running or a table the
+driver refuses.
+""".
+-spec replace_table(port(), [map()]) -> ok | {error, atom()}.
+replace_table(Port, Table) when is_port(Port), is_list(Table) ->
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_TABLE, table_text(Table)) of
+        <<"ok">> -> ok;
+        <<$e, _/binary>> = Refused -> {error, binary_to_atom(Refused)}
+    end.
+
+%% A start's file fields as the driver reads them (include/erx/file_core.h,
+%% erx_file_start_read): the user, the group, the working directory, then the table.
+file_start(Spec) ->
+    %% The domain's one user and group, 0, whatever the spec holds (design-tmp.md, Operations).
+    [<<"0 0 ">>,
+     text(names(maps:get(place, Spec, []))), table_text(maps:get(table, Spec, []))].
+
+%% A table: its count, then each entry's provider kind, rights, dev, mount point and root.
+table_text(Table) ->
+    [integer_to_binary(length(Table)), $\s
+     | [entry_text(Entry) || Entry <- Table]].
+
+entry_text(#{point := Point, root := Root, rights := Rights, provider := Provider} = Entry) ->
+    [integer_to_binary(provider_kind(Provider)), $\s, integer_to_binary(rights(Rights)), $\s,
+     integer_to_binary(maps:get(dev, Entry, 0)), $\s, text(names(Point)), text(names(Root))].
+
+%% Plain names joined by single slashes; lists:join/2 is not preloaded.
+names([]) -> [];
+names([Name | Names]) -> [Name | [[$/, N] || N <- Names]].
+
+%% A text: its length, a space, its bytes and a space.
+text(IoData) ->
+    Bytes = iolist_to_binary(IoData),
+    [integer_to_binary(byte_size(Bytes)), $\s, Bytes, $\s].
+
+%% abi/erx_abi.txt's file_provider_kind: a tree of the session's file core, or an owner's.
+provider_kind(core) -> ?ERX_FILE_PROVIDER_TREE;
+provider_kind(_) -> ?ERX_FILE_PROVIDER_OWNER.
+
+rights(ro) -> ?ERX_FILES_RIGHTS_RO;
+rights(rw) -> ?ERX_FILES_RIGHTS_RW;
+rights(rx) -> ?ERX_FILES_RIGHTS_RX.
 
 %% What a frame gives the program's credit (docs/design-programs.md, Credit): the
 %% reply slot it answers, ?ERX_PROGRAM_SEND_NO_REPLY for none, and the notices it makes due, a

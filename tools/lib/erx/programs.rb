@@ -332,7 +332,7 @@ module Erx
        # that holds no request is a send the driver refuses whole, with einval.
        Case.new(name: 'startup', seconds: 60, answer: '{startup,{error,einval},ok,<<"ok">>,127}', expression: line(<<~ERLANG)),
          (fun() ->
-            P = open_port({spawn_driver, "erx_program 7 0 4096 4 0 0 0 bin/args"}, [binary]),
+            P = open_port({spawn_driver, "erx_program 7 0 4096 4 0 0 0 0 0 0 " ++ " 0 bin/args"}, [binary]),
             <<"ok", D:64, G:64>> = port_control(P, 1, []),
             F = {erx_start, 1, \#{pid => 7, ppid => 1, pgid => 7, argv => [<<"args">>], env => [],
                                  cwd => <<"home/u">>, spawn => false, sigmask => [], sigignore => [],
@@ -447,7 +447,7 @@ module Erx
        # so spin's liberx ends it with 127 at that later frame, which shows it arrived.
        Case.new(name: 'busy', seconds: 60, answer: '{busy,ok,busy,room,ok,127}', expression: line(<<~ERLANG)),
          (fun() ->
-            P = open_port({spawn_driver, "erx_program 12 0 4096 4 0 0 0 bin/spin"}, [binary]),
+            P = open_port({spawn_driver, "erx_program 12 0 4096 4 0 0 0 0 0 0 " ++ " 0 bin/spin"}, [binary]),
             <<"ok", D:64, G:64>> = port_control(P, 1, []),
             {ok, F} = erx_prog_grammar:build_start(\#{pid => 12, ppid => 1, pgid => 12,
                                                      argv => [<<"spin">>, binary:copy(<<"x">>, 40000)], env => [],

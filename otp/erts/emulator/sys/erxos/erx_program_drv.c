@@ -72,6 +72,7 @@
 
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "sys.h"
@@ -193,6 +194,8 @@ typedef struct {
 	uint64_t		data_addr;	/* and of the data area */
 	uint32_t		sink;		/* the event table's label for the port */
 	uint64_t		file_label;	/* the image's label in the file core, from its start to its end */
+	/* What the image starts with, its table made with malloc and the file thread's from the start on. */
+	erx_file_start_t	file_start;
 	erx_area_lease_t	*lease;		/* the window's buffer, from its take to its return */
 	uint64_t		pc;		/* the image's entry, from erx_image_map */
 	/* What the install made of each copy: its value in the image's table, by install index. */
@@ -284,11 +287,13 @@ open_word(const char **at, uint64_t *value)
 }
 
 /*
- * "erx_program Pid Guarantee Cap Slots Lease Pages Hands Number... Image", as
+ * "erx_program Pid Guarantee Cap Slots Lease Pages Hands Number... Start Image", as
  * erx_program:start/1 writes it: decimal words, Lease and Pages 0 for a program given no
  * window's buffer, Hands of them the numbers of the pipe hand-offs the program inherits, at
- * most ERX_PROG_FDS_MAX, one for each descriptor, then the image's path, the rest of the
- * command. Only the form is checked here; the core checks the spec's values whole.
+ * most ERX_PROG_FDS_MAX, one for each descriptor, then what its image's file calls start with
+ * (erx_file_start_read: its user, group, working directory and table, laid out in memory of
+ * its own), then the image's path, the rest of the command. Only the form is checked here;
+ * the core checks the spec's values whole.
  */
 static bool
 program_open_parse(const char *command, program_t *program)
@@ -296,7 +301,8 @@ program_open_parse(const char *command, program_t *program)
 	static const char name[] = "erx_program ";
 	const char *at = command;
 	uint64_t pid, hands;
-	size_t len;
+	size_t len, room;
+	void *mem;
 
 	if (strncmp(at, name, sizeof(name) - 1) != 0)
 		return (false);
@@ -312,8 +318,19 @@ program_open_parse(const char *command, program_t *program)
 			return (false);
 	}
 	len = strlen(at);
-	if (len > sizeof(program->image_path))
+	room = erx_file_ns_room(len);
+	if ((mem = malloc(room)) == NULL)
 		return (false);
+	if (!erx_file_start_read(&at, at + len, mem, room, &program->file_start)) {
+		free(mem);
+		return (false);
+	}
+	len = strlen(at);
+	if (len > sizeof(program->image_path)) {
+		free(mem);
+		program->file_start.ns = NULL;
+		return (false);
+	}
 	memcpy(program->image_path, at, len);
 	program->spec.image = program->image_path;
 	program->spec.image_len = len;
@@ -934,6 +951,7 @@ static int
 apply(program_t *program, erx_program_action_t action)
 {
 	const erx_boot_info_t *const boot = erx_runtime_boot();
+	erx_file_start_t start;
 	uint64_t index;
 	int status;
 
@@ -958,9 +976,12 @@ apply(program_t *program, erx_program_action_t action)
 		status = core_port_open(program);
 		if (status != ERX_OK)
 			return (status);
+		/* The table is the file thread's from here, whatever the start answers. */
+		start = program->file_start;
+		program->file_start.ns = NULL;
 		return (erx_file_thread_image_start(owner(program), driver_mk_port(program->port), program->entries.bell,
 		    (void *)(uintptr_t)program->data_addr, data_bytes(program), (uint32_t)program->spec.slots,
-		    program->entries.file_gate, &program->file_label));
+		    &start, program->entries.file_gate, &program->file_label));
 	case ERX_PROGRAM_BUDGET_CREATE:
 		return (erx_budget_create(boot->budget.raw, ERX_BUDGET_ELASTIC, program->spec.guarantee,
 		    program->spec.cap, &program->entries.budget));
@@ -1371,6 +1392,7 @@ program_start(ErlDrvPort port, char *command, SysDriverOpts *opts)
 	}
 	program->due = driver_alloc(sizeof(*program->due) * (CLOSED_MAX + ERX_PIPES_QUOTA));
 	if (program->due == NULL) {
+		free(program->file_start.ns);
 		driver_free(program);
 		return (ERL_DRV_ERROR_GENERAL);
 	}
@@ -1383,8 +1405,10 @@ program_start(ErlDrvPort port, char *command, SysDriverOpts *opts)
 	erx_program_start_begin(&run, &program->spec, &session);
 	while ((act = erx_program_start_next(&run, result)) != ERX_PROGRAM_DONE)
 		result = apply(program, (erx_program_action_t){ .act = act });
-	/* Installed and bound, or undone: the hand-offs go whatever the start answered. */
+	/* Installed and bound, or undone: the hand-offs go whatever the start answered, and a table no image took. */
 	hands_let_go(program);
+	free(program->file_start.ns);
+	program->file_start.ns = NULL;
 	program->start_error = run.error;
 	program->end = erx_program_end_begin();
 	return ((ErlDrvData)program);
@@ -1778,6 +1802,30 @@ data_slot(program_t *program, uint64_t slot, uint64_t count, uint8_t **at)
 }
 
 /*
+ * Replaces the running image's table with the one len bytes at buf give, in
+ * erx_file_ns_read's form and nothing after it: ERX_OK, ERX_EINVAL for another
+ * form or an image not started, ERX_ENOMEM when its memory is refused.
+ */
+static int
+table_replace(program_t *program, const char *buf, size_t len)
+{
+	const size_t room = erx_file_ns_room(len);
+	const char *at = buf;
+	erx_file_ns_t *ns;
+	void *mem;
+
+	if (program->start_error != ERX_OK || program->file_label == 0)
+		return (ERX_EINVAL);
+	if ((mem = malloc(room)) == NULL)
+		return (ERX_ENOMEM);
+	if ((ns = erx_file_ns_read(&at, buf + len, mem, room)) == NULL || at != buf + len) {
+		free(mem);
+		return (ERX_EINVAL);
+	}
+	return (erx_file_thread_ns_replace(program->file_label, ns));
+}
+
+/*
  * The owner's commands. ERTS lets any process of the runtime call port_control on a port it
  * names, so every caller but the owner, the process that opened the port, is refused einval
  * before the command is read, as is a caller ERTS cannot name (NIL, which driver_caller and
@@ -1865,6 +1913,8 @@ program_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT le
 		if (status == ERX_OK)
 			memcpy(at, buf + sizeof(uint64_t), (size_t)count);
 		return (answer(status, NULL, 0, rbuf));
+	case ERX_PROGRAM_CONTROL_TABLE:
+		return (answer(table_replace(program, buf, len), NULL, 0, rbuf));
 	default:
 		return (-1);
 	}

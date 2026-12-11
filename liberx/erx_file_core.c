@@ -259,6 +259,163 @@ erx_file_area_of(void *base, uint64_t bytes, uint32_t nslots, erx_file_area_t *a
 	return (ERX_OK);
 }
 
+/* ------------------------------------------------------------------------
+ * A table and a start in the session Erlang's text (erx_file_ns_read)
+ * --------------------------------------------------------------------- */
+
+/* The least text an entry takes: three one-digit words and two empty texts. */
+#define	ENTRY_TEXT_MIN	12u
+
+typedef struct text_cursor {
+	const char	*at;
+	const char	*end;
+	char		*out;		/* where the next text is copied */
+	const char	*out_end;
+	bool		 ok;
+} text_cursor_t;
+
+/* A decimal word and its space; 0 once the cursor has failed. */
+static uint64_t
+word(text_cursor_t *t)
+{
+	uint64_t v = 0;
+	const char *p = t->at;
+
+	if (!t->ok || p == t->end || *p < '0' || *p > '9') {
+		t->ok = false;
+		return (0);
+	}
+	for (; p < t->end && *p >= '0' && *p <= '9'; p++) {
+		if (v > (UINT64_MAX - (uint64_t)(*p - '0')) / 10) {
+			t->ok = false;
+			return (0);
+		}
+		v = v * 10 + (uint64_t)(*p - '0');
+	}
+	if (p == t->end || *p != ' ') {
+		t->ok = false;
+		return (0);
+	}
+	t->at = p + 1;
+	return (v);
+}
+
+/* Whether len bytes at text are a place: plain names joined by single '/', within the resolver's bounds. */
+static bool
+place_valid(const char *text, size_t len)
+{
+	size_t names = 0, at = 0;
+
+	if (len == 0)
+		return (true);
+	if (len >= ERX_PATH_MAX)
+		return (false);
+	while (at <= len) {
+		const char *slash = memchr(text + at, '/', len - at);
+		const size_t n = slash != NULL ? (size_t)(slash - (text + at)) : len - at;
+
+		if (n == 0 || n > ERX_NAME_MAX || memchr(text + at, '\0', n) != NULL ||
+		    (n == 1 && text[at] == '.') || (n == 2 && text[at] == '.' && text[at + 1] == '.'))
+			return (false);
+		names++;
+		at += n + 1;
+	}
+	return (names <= ERX_NS_NAMES_MAX);
+}
+
+/* A place's text, copied into the cursor's room. */
+static erx_ns_names_t
+place(text_cursor_t *t)
+{
+	const uint64_t len = word(t);
+	erx_ns_names_t names = { "", 0 };
+
+	if (!t->ok || len >= (uint64_t)(t->end - t->at) ||
+	    t->at[len] != ' ' || len > (uint64_t)(t->out_end - t->out) || !place_valid(t->at, (size_t)len)) {
+		t->ok = false;
+		return (names);
+	}
+	memcpy(t->out, t->at, (size_t)len);
+	names = (erx_ns_names_t){ t->out, (size_t)len };
+	t->out += len;
+	t->at += len + 1;
+	return (names);
+}
+
+size_t
+erx_file_ns_room(size_t len)
+{
+	return (sizeof(erx_file_ns_t) + (len / ENTRY_TEXT_MIN + 1) * (sizeof(erx_file_provider_t) +
+	    sizeof(erx_ns_entry_t)) + len);
+}
+
+/* The table at the cursor, laid out in mem; NULL once the cursor has failed. */
+static erx_file_ns_t *
+table_read(text_cursor_t *t, void *mem, size_t mem_len)
+{
+	erx_file_ns_t *ns = mem;
+	erx_file_provider_t *providers = (erx_file_provider_t *)(ns + 1);
+	erx_ns_entry_t *entries;
+	const uint64_t count = word(t);
+
+	if (!t->ok || count > (uint64_t)(t->end - t->at) / ENTRY_TEXT_MIN ||
+	    mem_len < erx_file_ns_room((size_t)(t->end - t->at))) {
+		t->ok = false;
+		return (NULL);
+	}
+	entries = (erx_ns_entry_t *)(providers + count);
+	t->out = (char *)(entries + count);
+	t->out_end = (const char *)mem + mem_len;
+	for (uint64_t i = 0; i < count; i++) {
+		const uint64_t kind = word(t), rights = word(t), dev = word(t);
+
+		if (kind < ERX_FILE_PROVIDER_TREE || kind > ERX_FILE_PROVIDER_OWNER || rights < ERX_FILE_RO ||
+		    rights > ERX_FILE_RX)
+			t->ok = false;
+		providers[i] = (erx_file_provider_t){ .kind = (erx_file_provider_kind_t)kind,
+		    .entry = { .rights = (erx_file_rights_t)rights, .dev = dev } };
+		entries[i].point = place(t);
+		entries[i].root = place(t);
+		entries[i].nofollow = false;
+	}
+	*ns = (erx_file_ns_t){ .table = { entries, (size_t)count }, .providers = providers };
+	return (t->ok ? ns : NULL);
+}
+
+erx_file_ns_t *
+erx_file_ns_read(const char **at, const char *end, void *mem, size_t mem_len)
+{
+	text_cursor_t t = { .at = *at, .end = end, .ok = true };
+	erx_file_ns_t *ns = table_read(&t, mem, mem_len);
+
+	if (ns != NULL)
+		*at = t.at;
+	return (ns);
+}
+
+bool
+erx_file_start_read(const char **at, const char *end, void *mem, size_t mem_len, erx_file_start_t *start)
+{
+	text_cursor_t t = { .at = *at, .end = end, .ok = true };
+	const uint64_t uid = word(&t), gid = word(&t);
+	char cwd[ERX_PATH_MAX];
+	erx_ns_names_t names;
+	erx_file_ns_t *ns;
+
+	/* The working directory is read into a room of its own first, and copied past the table. */
+	t.out = cwd;
+	t.out_end = cwd + sizeof(cwd);
+	names = place(&t);
+	if (!t.ok || uid > UINT32_MAX || gid > UINT32_MAX || (ns = table_read(&t, mem, mem_len)) == NULL ||
+	    (size_t)(t.out_end - t.out) < names.len)
+		return (false);
+	memcpy(t.out, cwd, names.len);
+	*start = (erx_file_start_t){ .ns = ns, .cwd = { t.out, names.len }, .uid = (uint32_t)uid,
+	    .gid = (uint32_t)gid };
+	*at = t.at;
+	return (true);
+}
+
 /* Whether one more hold of ns fits: a table held UINT32_MAX times is refused, never wrapped. */
 static bool
 ns_holdable(const erx_file_ns_t *ns)

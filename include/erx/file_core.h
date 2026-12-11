@@ -124,8 +124,9 @@ typedef struct erx_file_area {
  * after one refuses it, and once a step's effects hand it back as let_go.
  */
 typedef struct erx_file_ns {
-	erx_ns_table_t	table;
-	uint32_t	holds;
+	erx_ns_table_t			 table;
+	const struct erx_file_provider	*providers;	/* one for each of table's entries */
+	uint32_t			 holds;
 } erx_file_ns_t;
 
 /*
@@ -637,6 +638,40 @@ typedef struct erx_file_entry {
 	erx_file_rights_t	rights;
 	uint64_t		dev;
 } erx_file_entry_t;
+
+/*
+ * The core's half of a table's entry (docs/design-file-requests.md, "One
+ * resolver"): what serves it, ERX_FILE_PROVIDER_TREE, a tree of this core,
+ * whose actions the step performs, or ERX_FILE_PROVIDER_OWNER, an owner, to
+ * which a record on it goes; and its rights, narrowed, and the dev its files
+ * report, which an open's description takes as its authority.
+ */
+typedef struct erx_file_provider {
+	erx_file_provider_kind_t	kind;
+	erx_file_entry_t	entry;
+} erx_file_provider_t;
+
+/*
+ * A table and a start in the text the session's Erlang writes them in
+ * (erx_program:start/1 and erx_program:replace_table/2): decimal words and
+ * texts, each followed by one space, a text being its length in bytes, a
+ * space and that many bytes.  A table is its count of entries and, for
+ * each, its provider kind, rights, dev, mount point and root; a start is
+ * its user, group and working directory, then its table.  Every place is
+ * checked as the resolver trusts it: at most ERX_NS_NAMES_MAX plain names
+ * joined by single '/', within ERX_PATH_MAX.
+ *
+ * erx_file_ns_room is the bytes a table read from len bytes of text can
+ * need.  erx_file_ns_read lays the table out in mem, mem_len bytes of at
+ * least that and aligned for a pointer, its texts copied in, with holds 0,
+ * and moves *at past it; NULL, with *at unmoved, for text of any other form.
+ * erx_file_start_read does the same for a start, its table in mem and its
+ * working directory pointing into mem.
+ */
+size_t		 erx_file_ns_room(size_t len);
+erx_file_ns_t	*erx_file_ns_read(const char **at, const char *end, void *mem, size_t mem_len);
+bool		 erx_file_start_read(const char **at, const char *end, void *mem, size_t mem_len,
+		     erx_file_start_t *start);
 
 /*
  * What a description or /tmp step answers beside its effects: error, 0 or

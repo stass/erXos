@@ -563,11 +563,25 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     `erx_file_open_readdir` (`erx_file_dirent_t` rows, names copied), `erx_file_open_getattr`,
     `erx_file_open_setattr` and `erx_file_open_close`; each answers in an
     `erx_file_tmp_answer_t`. `prim_file`'s `core` provider kind (`erx_core_file` and its NIFs) is built and /tmp's entry
-    names it (`prim_file_core_kind_gaps`). What is left: the resolver's wiring into the step, over the table each
-    image starts with, placing a path on /tmp or handing it to an owner; the program driver
-    carrying the handler's narrowed table, working directory, user and group to the start
-    (`erx_file_thread.c` starts every image on an empty table) and the replace NIF for the
-    first open of /dev/draw; the facet map of "One resolver", which the `windows` rule and the
+    names it (`prim_file_core_kind_gaps`). What is left: the session's Erlang off erx_ramfs for
+    its own /tmp, since a program and the Erlang must see one tree; the resolver's wiring into
+    the step, over the table each image starts with, placing a path on /tmp or handing it to an
+    owner, and the program's opens, closes, `stat` and reads and writes on /tmp through the gate,
+    whose reads and writes must move with the opens, and every record on an owner's tree routed
+    to package 3's sender from the file thread, which has no way to send one today. The program driver
+    carries the handler's narrowed table, working directory, user and group to the start
+    (`erx_program:start/1`'s command, read by `erx_file_start_read` into one block the file
+    thread frees at its last hold), each entry's provider kind `tree` for an Erlang entry of
+    provider `core`, and
+    the handler replaces the table at the first open of /dev/draw (`program_control` `table`,
+    `erx_file_thread_ns_replace`); the user and group are 0, the domain's one user. Open from
+    its review: every entry but `core` crosses as an owner with dev 0 and no owner pid or grant
+    number, which the resolver's routing and the facet map need carried, each provider matched
+    explicitly; the C rights check reads `erx_file_rights_t`, which nothing ties to
+    `files_rights`; `place_valid` is a third copy of the plain-name check and skips UTF-8,
+    which the resolver trusts (one `erx_ns_names_valid` beside the resolver should serve all);
+    the `table` control may be sent any number of times; the block's alignment rests on its
+    structs' sizes with no assertion; the facet map of "One resolver", which the `windows` rule and the
     /dev and /etc join read; the session's image open table (`erx_file_thread.c` lays the core
     out with no opens) and the entry's dev for /tmp. While the image open numbers and the
     session Erlang's open numbers share a gate, a number the core gave names a description
