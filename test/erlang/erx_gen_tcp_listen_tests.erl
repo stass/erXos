@@ -106,6 +106,12 @@ scenario(#{listen := Listen, connect := Connect}) ->
     ListenTime =
         [{port_in_use, Listen(Port4, [])},
          {local_address, address(Listen(0, [{ip, ?LOOPBACK}]))},
+         %% The wildcard in each spelling stock takes; inets' httpd passes `{ip, any}`
+         %% when it has no bind_address.
+         {local_loopback_name, address(Listen(0, [{ip, loopback}]))},
+         {wildcard_any, address(Listen(0, [inet, {ip, any}]))},
+         {wildcard_ifaddr_any, address(Listen(0, [{ifaddr, any}]))},
+         {wildcard_zeros, address(Listen(0, [{ip, {0, 0, 0, 0}}]))},
          {bad_port, try Listen(70000, []) catch exit:Reason -> {exit, Reason} end},
          {unknown_option, raised(fun() -> Listen(0, [no_such_option]) end)},
          {unknown_pair_option, raised(fun() -> Listen(0, [{no_such_option, true}]) end)},

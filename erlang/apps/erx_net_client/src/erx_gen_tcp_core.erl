@@ -343,19 +343,42 @@ listener_option(_) -> false.
 
 -doc """
 Takes the family and the local address out of an open's options `Opts`: `inet`, and
-`{ip, Ip}` or `{ifaddr, Ip}` with an IPv4 address, the last one given; `any` when none
-names one. Another family is `{error, eafnosupport}`.
+`{ip, Addr}` or `{ifaddr, Addr}`, the last one given, which alone decides the family, as
+stock's inet:mod/6 does; `any` when none names one. `Addr` is spelled as stock's inet
+takes it (inet:translate_ip/2): `any` or `{0, 0, 0, 0}`, the wildcard, which this returns
+as `any`, its one spelling in a request to the grant; `loopback`, 127.0.0.1; or an IPv4
+address. Another family, named (`inet6`, `local`) or given by its address (an IPv6
+address, `{local, Path}`), is `{error, eafnosupport}`. An `Addr` of no family stays in
+the options, which refuse it.
 """.
 -spec local([term()]) -> {ok, any | inet:ip4_address(), [term()]} | {error, eafnosupport}.
 local(Opts) ->
-    local(Opts, any, []).
+    local(Opts, {ok, any}, []).
 
-local([], Local, Rest) -> {ok, Local, lists:reverse(Rest)};
+local([], {ok, Ip}, Rest) -> {ok, Ip, lists:reverse(Rest)};
+local([], eafnosupport, _Rest) -> {error, eafnosupport};
 local([inet | Opts], Local, Rest) -> local(Opts, Local, Rest);
 local([Family | _], _, _) when Family =:= inet6; Family =:= local -> {error, eafnosupport};
-local([{Key, {_, _, _, _} = Ip} | Opts], _, Rest) when Key =:= ip; Key =:= ifaddr ->
-    local(Opts, Ip, Rest);
+local([{Key, Addr} = Opt | Opts], Local, Rest) when Key =:= ip; Key =:= ifaddr ->
+    case address(Addr) of
+        none -> local(Opts, Local, [Opt | Rest]);
+        Class -> local(Opts, Class, Rest)
+    end;
 local([Opt | Opts], Local, Rest) -> local(Opts, Local, [Opt | Rest]).
+
+%% A local address as inet:translate_ip/2 reads it for `inet`, the wildcard as `any`;
+%% `eafnosupport` for another family's address; `none` for a value of no family, an
+%% IPv4 tuple with an element outside 0 to 255 among them.
+address(any) -> {ok, any};
+address({0, 0, 0, 0}) -> {ok, any};
+address(loopback) -> {ok, {127, 0, 0, 1}};
+address({local, _}) -> eafnosupport;
+address(Addr) ->
+    case {inet:is_ipv4_address(Addr), inet:is_ipv6_address(Addr)} of
+        {true, _} -> {ok, Addr};
+        {_, true} -> eafnosupport;
+        _ -> none
+    end.
 
 %% The option names the connection answers.
 -define(SOCKET_NAMES, [nodelay]).

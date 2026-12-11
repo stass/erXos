@@ -420,6 +420,27 @@ listen_options_test() ->
                  erx_gen_tcp_core:listen_options([{backlog, 8}, binary, {nodelay, true}, {reuseaddr, true}])),
     ?assertEqual({error, einval}, erx_gen_tcp_core:listen_options([{keepalive, true}])).
 
+%% The local address of a listen or an open, in every spelling stock's inet takes
+%% (inet:translate_ip/2): `any` and `{0, 0, 0, 0}` are the wildcard, `loopback` is
+%% 127.0.0.1, under `ip` or `ifaddr`, the last one given; inets' httpd passes `{ip, any}`
+%% when it has no bind_address. Another family, by name or by the last address given, is
+%% eafnosupport, never einval; a tuple that is no address stays for the options to refuse.
+local_test_() ->
+    Ip = {10, 0, 2, 15},
+    [?_assertEqual({ok, any, [binary]}, erx_gen_tcp_core:local([binary])),
+     ?_assertEqual({ok, any, [binary]}, erx_gen_tcp_core:local([inet, {ip, any}, binary])),
+     ?_assertEqual({ok, any, []}, erx_gen_tcp_core:local([{ifaddr, any}])),
+     ?_assertEqual({ok, any, []}, erx_gen_tcp_core:local([{ip, {0, 0, 0, 0}}])),
+     ?_assertEqual({ok, {127, 0, 0, 1}, []}, erx_gen_tcp_core:local([{ip, loopback}])),
+     ?_assertEqual({ok, Ip, []}, erx_gen_tcp_core:local([{ifaddr, Ip}])),
+     ?_assertEqual({ok, any, []}, erx_gen_tcp_core:local([{ip, Ip}, {ip, any}])),
+     ?_assertEqual({ok, Ip, []}, erx_gen_tcp_core:local([{ip, any}, {ip, Ip}])),
+     ?_assertEqual({ok, any, []}, erx_gen_tcp_core:local([{ip, {0, 0, 0, 0, 0, 0, 0, 0}}, {ip, any}])),
+     ?_assertEqual({ok, any, [{ip, {256, 0, 0, 0}}]}, erx_gen_tcp_core:local([{ip, {256, 0, 0, 0}}])),
+     ?_assertEqual({error, eafnosupport}, erx_gen_tcp_core:local([inet6, {ip, any}])),
+     ?_assertEqual({error, eafnosupport}, erx_gen_tcp_core:local([{ip, {0, 0, 0, 0, 0, 0, 0, 0}}])),
+     ?_assertEqual({error, eafnosupport}, erx_gen_tcp_core:local([{ifaddr, {local, "/tmp/s"}}]))].
+
 listener(Own) ->
     erx_gen_tcp_core:listener(?SOCK, maps:merge(own(), Own),
                               #{nodelay => false, node => node()}).

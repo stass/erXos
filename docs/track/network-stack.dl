@@ -2025,3 +2025,21 @@ item(id: :security_residual_network_domain_makes_code, title: "security residual
   see(target: "docs/guide/security-limits.md#the-network-stack").
   tag(name: :security_residual).
 }
+
+item(id: :network_backend_local_address_stock, title: "network, backend: a local address on connect, a bad one, and ICMP's 0.0.0.0 differ from stock", severity: :low) {
+  body(text: """
+    network, the backend's local address (review of the wildcard listen fix).
+    erx_gen_tcp_core:local/1 takes every spelling of a listen's or a datagram open's
+    local address that stock's inet:translate_ip/2 takes, but three neighbours still
+    differ from stock OTP: `gen_tcp:connect/4` with `{ip, any}` or `{ip, {0,0,0,0}}`,
+    which on stock binds the wildcard source and so changes nothing, is answered
+    `{error, einval}`, since connect_one/4 never runs local/1 (httpc adds `ip` only when
+    its own `ip` option is set); an `ip` value that is no address (`{ip, foo}`,
+    `{ip, {256,0,0,0}}`) is answered `{error, einval}` by listen and open where stock
+    exits `badarg`, against erx_gen_tcp's own documented rule; and erx_gen_icmp:open/1
+    takes `{0,0,0,0}` as an address of the machine, refused `eaddrnotavail`, where `any`
+    lets the path choose. Each fails safe with an error; none widens what a grant allows.
+    """).
+  see(target: "docs/design-network-stack.md#the-backend").
+  tag(name: :bug).
+}
