@@ -22,6 +22,11 @@ module Erx
       end
     end
 
+    # A manifest that asks for what the check does not support, which its message says.
+    class Unsupported < Invalid
+      def initialize(message, field:) = super("not supported: #{message}", field: field)
+    end
+
     # The form of a field Record#decimal reads: digits, no sign, no base prefix.
     DECIMAL = /\A[0-9]+\z/.freeze
     # One record of a manifest as Frontend reads it: its kind, its name (nil for NAMELESS
