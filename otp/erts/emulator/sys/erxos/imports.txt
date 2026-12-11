@@ -129,12 +129,14 @@ erx_gate_create erx_gate_bind erx_ipc_wait
 # and the file core, which only it steps and takes from, for the core's port; the core's
 # block and its reserve's pages, page-aligned, which it gives the core and takes back, and
 # /tmp's start in the core at the runtime's start (docs/design-tmp.md, "Starting and mounting"),
-# and an image's table replaced whole at the handler's word.
+# an image's table replaced whole at the handler's word, and a starter's core opens shared
+# with a new image at its start (docs/design-programs.md, "The startup message").
 [only_erx_file_thread]
 erx_thread_self erx_gate_bind erx_ipc_wait erx_ipc_reply_wait
 erx_file_core_size erx_file_core_init erx_file_image_start erx_file_image_end erx_file_step
 erx_file_next erx_file_reply_bytes erx_file_area_of erx_file_owner_start erx_file_owner_end
 aligned_alloc erx_file_give erx_file_reserve_next erx_file_tmp_start erx_file_ns_replace
+erx_file_open_share
 
 # erx_core_file_nif.c alone, prim_file's core kind: the runtime's own Erlang's steps on
 # /tmp in the file core, by names and on an open (docs/design-tmp.md, "Starting and mounting").

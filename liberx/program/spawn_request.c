@@ -97,6 +97,27 @@ put_open(erx_etf_writer_t *w, uint16_t open)
 }
 
 /*
+ * A held file's spawn_descriptor: {open, Open} for an open of the handler's,
+ * {core, Index, Generation} for a core open, the child's start sharing it from
+ * this image's (docs/design-programs.md#the-startup-message).
+ */
+static void
+put_file(erx_etf_writer_t *w, const erx_prog_file_t *file)
+{
+	switch (file->way) {
+	case ERX_PROG_FILE_HANDLER:
+		put_open(w, (uint16_t)file->open);
+		return;
+	case ERX_PROG_FILE_CORE:
+		erx_etf_put_tuple(w, 3);
+		erx_etf_put_atom(w, "core", strlen("core"));
+		erx_etf_put_integer(w, (int64_t)(uint32_t)file->open);
+		erx_etf_put_integer(w, (int64_t)(file->open >> 32));
+		return;
+	}
+}
+
+/*
  * A held object's spawn_descriptor.  None of the starter's kinds is left
  * out but a mem range, which exec_close took out of the plan, so a new kind
  * makes the compiler ask what it is to the handler.
@@ -115,7 +136,7 @@ put_held(erx_etf_writer_t *w, erx_prog_obj_t *obj)
 		put_pipe_end(w, obj);
 		return;
 	case ERX_PROG_OBJ_FILE:
-		put_open(w, erx_prog_file_of(obj)->open);
+		put_file(w, erx_prog_file_of(obj));
 		return;
 	}
 }
@@ -162,11 +183,6 @@ erx_spawn_request_encode(const erx_spawn_plan_t *plan, const erx_spawn_opens_t *
 {
 	erx_etf_writer_t w;
 
-	/* A core open passes to a child only as {core, Index, Generation}, which the start does not carry yet. */
-	for (size_t fd = 0; fd < ERX_PROG_FDS_MAX; fd++)
-		if (plan->fds[fd].kind == ERX_SPAWN_FD_HELD && plan->fds[fd].held->kind == ERX_PROG_OBJ_FILE &&
-		    erx_prog_file_of(plan->fds[fd].held)->way != ERX_PROG_FILE_HANDLER)
-			return (EBADF);
 	erx_etf_writer_init(&w, value, ERX_PROG_REQUEST_VALUE_MAX);
 	erx_etf_put_tuple(&w, 3);
 	erx_etf_put_atom(&w, "spawn", strlen("spawn"));

@@ -227,6 +227,27 @@ world_new(world_t *wd)
 	    .image_opens = IMAGE_OPENS, .label_end = LABEL_END }, 0);
 }
 
+/*
+ * The world with each image a program's, each with an owner of its own: a
+ * share's receiver is always a program's image, never the session's Erlang.
+ */
+static void
+program_world(world_t *wd)
+{
+	world_shaped(wd, &(erx_file_shape_t){ .images = IMAGES, .owners = IMAGES + 2, .opens = OPENS,
+	    .image_opens = IMAGE_OPENS, .label_end = LABEL_END }, IMAGES);
+}
+
+/* The world of programs with /tmp's tree started in the core. */
+static void tmp_started(world_t *wd);
+
+static void
+program_tmp_world(world_t *wd)
+{
+	program_world(wd);
+	tmp_started(wd);
+}
+
 /* Frees each page of a list a step or the reserve's end handed out: their count. */
 static uint32_t
 pages_free(erx_file_spare_t spare)
@@ -1529,9 +1550,11 @@ static void
 test_authority(void)
 {
 	world_t wd;
-	uint64_t rw, ro, child_rw, child_ro;
+	uint64_t rw, ro, child_rw, child_ro, wo, child_read;
+	erx_file_tmp_answer_t a;
+	uint32_t lack;
 
-	tmp_world(&wd);
+	program_tmp_world(&wd);
 	made(&wd, "f");
 	rw = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
 	ro = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RO);
@@ -1545,6 +1568,24 @@ test_authority(void)
 	CHECK(fchmod_of(&wd, 1, child_rw, 0640) == 0, "an inherited rw entry's fchmod refused");
 	CHECK(fchmod_of(&wd, 1, child_ro, 0644) == EROFS, "an inherited ro entry's fchmod not EROFS");
 	CHECK((fstat_of(&wd, 1, child_ro).attr.mode & 07777) == 0640, "the inherited fchmod not seen");
+	/* A share answers the description's access, which the child's open has and never more. */
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[0], ro, wd.label[1], &a), &lack);
+	CHECK(a.error == 0 && a.access == ERX_TMP_READ, "a read open shared as %d", (int)a.access);
+	/*
+	 * The share is the receiver's own open: its number names the file for it
+	 * and nothing for the starter, and the starter's number, as a forged
+	 * startup descriptor would name it, nothing for the receiver.  It writes
+	 * no more than the read open it shares.
+	 */
+	child_read = a.open;
+	CHECK(fstat_of(&wd, 1, child_read).error == 0, "the receiver's share names nothing for it");
+	CHECK(fstat_of(&wd, 0, child_read).error == EBADF, "the receiver's share names a row of the starter's");
+	CHECK(fstat_of(&wd, 1, ro).error == EBADF, "the starter's number names its open for the receiver");
+	(void)acted(&wd, erx_file_open_write(wd.core, wd.label[1], child_read, 0, "x", 1, NOW, &a), &lack);
+	CHECK(a.error == EBADF, "a write through a read open's share answered %d", a.error);
+	wo = opened(&wd, 0, "f", ERX_TMP_WRITE, 0, ERX_FILE_RW);
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[0], wo, wd.label[1], &a), &lack);
+	CHECK(a.error == 0 && a.access == ERX_TMP_WRITE, "a write open shared as %d", (int)a.access);
 	/* Writing, truncating and making need rw too; rx is no rw. */
 	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_WRITE, 0, ERX_FILE_RO).error == EROFS, "a write open through ro");
 	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ_WRITE, 0, ERX_FILE_RX).error == EROFS, "a write open through rx");
@@ -1566,7 +1607,7 @@ test_shared(void)
 	erx_file_tmp_answer_t a;
 	const description_t *dp, *dc;
 
-	tmp_world(&wd);
+	program_tmp_world(&wd);
 	parent = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 	child = shared(&wd, 0, parent, 1);
 	CHECK(child != parent, "the child's open took the parent's number");
@@ -1657,21 +1698,37 @@ pool(void)
 	for (int i = 0; i < POOL_RESERVE; i++)
 		CHECK(close_of(&wd, ERLANG, erlang[i]) == 0, "close refused");
 	/*
-	 * A program's description shared into the Erlang stays the programs' after
-	 * the program's close, so their pool holds descriptions as it holds rows.
+	 * The Erlang shares only out: a share into it would take a row outside
+	 * the programs' pool, so it is refused EINVAL and takes nothing.  At a
+	 * full pool the Erlang's own open still succeeds, from its reserve, and
+	 * its share into a program, as a start redirected through it makes,
+	 * answers ENFILE and takes nothing either; once three of the programs'
+	 * rows are free, the start's three shares succeed.
 	 */
-	for (int i = 0; i < 2; i++) {
+	a_open[0] = opened(&wd, A, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[A], a_open[0], wd.label[ERLANG], &a), &lack);
+	CHECK(a.error == EINVAL && wd.core->program_opens == 1, "a share into the Erlang answered %d", a.error);
+	for (int i = 1; i < POOL_IMAGE_OPENS; i++)
 		a_open[i] = opened(&wd, A, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
-		erlang[i] = shared(&wd, A, a_open[i], ERLANG);
-		CHECK(close_of(&wd, A, a_open[i]) == 0, "close refused");
-	}
-	for (int i = 0; i < 3; i++)
-		b_open[i] = opened(&wd, B, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
-	CHECK(tmp_open(&wd, A, "p", ERX_TMP_READ, 0, ERX_FILE_RW).error == ENFILE, "the programs passed their descriptions");
-	for (int i = 0; i < 3; i++)
-		CHECK(close_of(&wd, B, b_open[i]) == 0, "close refused");
 	for (int i = 0; i < 2; i++)
+		b_open[i] = opened(&wd, B, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	erlang[0] = opened(&wd, ERLANG, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[ERLANG], erlang[0], wd.label[B], &a), &lack);
+	CHECK(a.error == ENFILE, "a share from the Erlang past the programs' pool answered %d", a.error);
+	CHECK(wd.core->program_opens == POOL_OPENS - POOL_RESERVE, "a refused share took a programs' row");
+	for (int i = 1; i < POOL_RESERVE; i++)
+		erlang[i] = opened(&wd, ERLANG, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	for (int i = 1; i < POOL_RESERVE; i++)
 		CHECK(close_of(&wd, ERLANG, erlang[i]) == 0, "close refused");
+	for (int i = 0; i < POOL_IMAGE_OPENS; i++) {
+		CHECK(close_of(&wd, A, a_open[i]) == 0, "close refused");
+		a_open[i] = shared(&wd, ERLANG, erlang[0], A);
+	}
+	for (int i = 0; i < POOL_IMAGE_OPENS; i++)
+		CHECK(close_of(&wd, A, a_open[i]) == 0, "close refused");
+	for (int i = 0; i < 2; i++)
+		CHECK(close_of(&wd, B, b_open[i]) == 0, "close refused");
+	CHECK(close_of(&wd, ERLANG, erlang[0]) == 0, "close refused");
 	CHECK(wd.core->program_opens == 0 && wd.core->program_descriptions == 0, "the programs' counts kept a row");
 	tree_whole(&wd);
 	world_free(&wd);
@@ -1687,7 +1744,7 @@ test_tables(void)
 	erx_file_area_t area;
 	uint32_t lack;
 
-	tmp_world(&wd);
+	program_tmp_world(&wd);
 	before = ffree(&wd);
 	mine = opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 	/* Another image's open number names nothing for it. */
@@ -1808,7 +1865,7 @@ test_owners(void)
 	uint64_t n, mine, theirs, ring[1];
 	erx_file_tmp_answer_t a;
 
-	world_new(&wd);
+	program_world(&wd);
 	CHECK(erx_file_owner_start(wd.core, 0, 0, &o), "no owner");
 	a = described(&wd, 0, o, number, ERX_TMP_READ, ERX_FILE_RO);
 	CHECK(a.error == 0, "a session's core refused an owner open's description: %d", a.error);

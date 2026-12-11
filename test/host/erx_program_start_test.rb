@@ -82,7 +82,12 @@ class ErxProgramStartTest < Minitest::Test
     'slots past the data area' => ["Base#{'#'}{slots => 17}", '{error,einval}'],
     'a message at the frame bound' => ['AtBound(0)', 'driver'],
     'a message a byte past the frame bound' => ['AtBound(1)', '{error,e2big}'],
-    'the base spec' => ['Base', 'driver']
+    'the base spec' => ['Base', 'driver'],
+    # A core open handed on is {core_share, Label, Number}, Label never 0 and the pair
+    # 64-bit words; the label-less form is the handler's alone and never reaches here.
+    'a core share' => ["Base#{'#'}{fds => [{3, {core_share, 9, 1 bsl 32 bor 5}}]}", 'driver'],
+    'a core share of no label' => ["Base#{'#'}{fds => [{3, {core_share, 0, 1 bsl 32 bor 5}}]}", 'badarg'],
+    'a core share without its label' => ["Base#{'#'}{fds => [{3, {core_share, 1 bsl 32 bor 5}}]}", 'badarg']
   }.freeze
 
   BASE = '#{image => <<"bin/args">>, pid => 5, ppid => 1, pgid => 5, argv => [<<"args">>], env => [], ' \
@@ -97,7 +102,7 @@ class ErxProgramStartTest < Minitest::Test
     AtBound = fun(Over) ->
                   Argv = [<<"args">> | lists:duplicate(30000, <<>>)],
                   Filled = Base\#{argv => Argv},
-                  {ok, Frame} = erx_prog_grammar:build_start(erx_program:message(Filled, {16#ffffffffffffffff, 16#fffffffffffffffe}, 4, {none, []})),
+                  {ok, Frame} = erx_prog_grammar:build_start(erx_program:message(Filled, {16#ffffffffffffffff, 16#fffffffffffffffe}, 4, {none, [], []})),
                   Pad = #{FRAME_MAX} + Over - byte_size(term_to_binary(Frame)) - 5,
                   Filled\#{argv => Argv ++ [binary:copy(<<"a">>, Pad)]}
               end,
@@ -115,7 +120,56 @@ class ErxProgramStartTest < Minitest::Test
     end
   end
 
+  # The access bits of abi/protocols/file.txt's file_access_mode, as READ and WRITE.
+  ACCESS_BITS = File.read(File.join(ROOT, 'abi/protocols/file.txt'))[/^flags file_access_mode u32\n((?:  bit .*\n)+)/, 1]
+                    .scan(/bit (\w+) (\d+)/).to_h { |name, bit| [name.upcase, 1 << Integer(bit, 10)] }
+                    .slice('READ', 'WRITE').freeze
+
+  # STARTED's answer for each core share, the new open's generation and row and the
+  # description's access bits (erx_file_thread_share), read as {N, Index, Generation,
+  # Access}: each access as its bits say and no wider, and bits that name none, or a
+  # short or long answer, refused.
+  SHARED = <<~ERLANG
+    R = fun(Bits) -> erx_program:shared([{3, 9, 1}], <<7:32, 5:32, Bits:32>>) end,
+    io:format("~0p~n", [[R(READ), R(WRITE), R(READ bor WRITE), R(0), R(4),
+                         erx_program:shared([{3, 9, 1}], <<7:32, 5:32>>),
+                         erx_program:shared([], <<0:32>>)]]),
+    halt().
+  ERLANG
+  SHARED_WANT = '[{ok,[{3,5,7,read}]},{ok,[{3,5,7,write}]},{ok,[{3,5,7,read_write}]},error,error,error,error]'
+  # A seeded fault in the mapping SHARED checks: the text it replaces and its replacement.
+  SHARED_SEEDS = {
+    'a read share answered as read and write' =>
+      ['access(?ERX_FILE_ACCESS_MODE_READ) -> read;', 'access(?ERX_FILE_ACCESS_MODE_READ) -> read_write;']
+  }.freeze
+
+  def test_a_share_answers_its_access_and_no_more
+    assert_equal SHARED_WANT, shared_answer(File.read(MODULE))
+    SHARED_SEEDS.each do |name, (original, replacement)|
+      source = File.read(MODULE)
+      assert source.include?(original), "seed #{name}: its text is gone"
+      refute_equal SHARED_WANT, shared_answer(source.sub(original, replacement)), "seed #{name} not caught"
+    end
+  end
+
   private
+
+  # What SHARED prints with erx_program built from source.
+  def shared_answer(source)
+    Dir.mktmpdir('erx-program-shared-') do |dir|
+      File.write(File.join(dir, 'erx_program.erl'), source)
+      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '+export_all', '+nowarn_export_all',
+                                       '-I', File.join(ROOT, 'build/gen/erlang/apps/erx/include'), '-o', dir,
+                                       GRAMMAR, File.join(dir, 'erx_program.erl'), stdin_data: '')
+      assert status.success?, output
+      bits = ACCESS_BITS.map { |name, value| "#{name} = #{value}" }.join(', ')
+      erlang = "#{bits},\n#{SHARED}"
+      output, status = Open3.capture2e('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', dir,
+                                       '-eval', erlang, stdin_data: '')
+      assert status.success?, output
+      output.lines.last.to_s.chomp
+    end
+  end
 
   # What start/1 answers for the spec expression: its result, 'badarg' for a badarg of
   # start/1 itself, or 'driver' for open_port's badarg, past the builder.

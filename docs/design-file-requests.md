@@ -2731,8 +2731,9 @@ record sends it the object's way
 Where the program protocol carries a core open, in the startup
 message, in a spawn's, an exec's or a fork's request, in a `{dir,
 Open}` start and in the answer to a channel `open` that landed on
-`/tmp`, it is `{core, Index, Generation}`, two `u32`s, never one
-`u64`, since the protocol's profile takes every `u64` for a capability
+`/tmp`, it is `{core, Index, Generation}`, and the startup message's
+`core` descriptor adds the description's access to it; the row and the
+generation are two `u32`s, never one `u64`, since the protocol's profile takes every `u64` for a capability
 ([design-abi.md](design-abi.md#program-protocol)). It is an
 identifier, not a capability: it names an open only in the table of
 the image the core looks it up for, which the port or the gate the
@@ -2767,9 +2768,16 @@ Generation}`, and the handler passes those numbers into the next
 image's start. The start's step looks each up in the starter's open
 table, the starter being the image whose channel the request came on,
 adds a share of its description to the new image's table and answers
-the new numbers, which the startup message carries in its `file` and
-`dir` descriptors; a number the starter does not hold refuses the
-start. A spawn's own opens, `posix_spawn_file_actions_addopen`'s, are
+the new numbers, each with its description's access and never more,
+which the startup message carries in its `core` descriptors
+([design-programs.md](design-programs.md#the-startup-message)). A
+share refused refuses the start with its own error: `EBADF` for a
+number the starter does not hold, `ENFILE` past the programs' pool and
+`EMFILE` past the new image's opens. A share's receiver is always a
+program's image: the core refuses one into the session's Erlang, which
+would take a row outside the pool. The handler names
+the starter by the label it reads from the starter's own port, never
+by a field of the request. A spawn's own opens, `posix_spawn_file_actions_addopen`'s, are
 opened through the gate first, as any open is. The session's Erlang
 starts a program the same way, sharing opens of its own image, the
 descriptors of `prim_file`'s `core` provider, so `rc`'s `>/tmp/out`
@@ -5368,7 +5376,7 @@ core:
 | [design-files.md](design-files.md): the file protocol, fid owners, pipelined requests, operands by names, the codec, the bridge | inside the machine a request is a record ([The file record](#the-file-record)); the 9P2000.L sections describe the bridge and its codec at the edges; fids, their owners, pipelined requests and F10 go, and an open is a row; the bridge maps an edge's fids to descriptions of its core, and at rung 3 to owner opens it makes through its domain's sender, a walked fid to an open with no access, and keeps the bounds and orders of a grant for its edge ([The bridge](#the-bridge)) |
 | [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a lock that must wait, and a read or a write a keeper holds, is held on one of its client domain's wait entries, at most `file_records` for each client domain, in place of a grant's 64 held requests, and past them a lock that must wait answers `enolck` and a held read waits in its domain, while the share of 256 locks stays; a flush of a held read reaches its keeper as a `cancel`, and a close answers the reads held on its open `eio`; `file_records` is the one bound on records, so a grant's `in_flight` and `msize` and a tree service's facet quantities go, but for `files_max_frame_min`; a grant's opens are at most 4,096, past which an `open` answers `emfile`, in place of the pool of fids ([Admission](#admission)); `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
 | [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote), [design-files.md](design-files.md#native-clients-liberxs-file-client), [design-files.md](design-files.md#resolving-a-path) | both clients are callers of the runtime's core; a namespace entry names an owner's pid and a grant's number; the resolver is the core's |
-| [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)); the startup message, a spawn's, an exec's and a fork's request and a `{dir, Open}` start name a core open as `{core, Index, Generation}`, an identifier and no capability, beside a handler's 16-bit open ([The handler's places](#the-handlers-places)) |
+| [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)); the startup message, a spawn's, an exec's and a fork's request and a `{dir, Open}` start name a core open as `{core, Index, Generation}`, the startup message adding its access, an identifier and no capability, beside a handler's 16-bit open ([The handler's places](#the-handlers-places)) |
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; T1 and T6 go; T3's holds are an open's handle, let go only by its `clunk`, and a walk's for one record ([Trees](#trees)) |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; a block the cache trims while a filled page refers to it counted in the core's share alone; each tree's fill share in the open decision on shares; the FAT volume as an owner, its fills and its change reports, the core's row of a FAT node as one open of the server's table and every other open the volume's own, with its handle, EROFS's fills, and the media and raw trees filling nothing |

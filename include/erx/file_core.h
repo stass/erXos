@@ -734,6 +734,7 @@ typedef struct erx_file_tmp_answer {
 	bool		carry;
 	uint32_t	owner;
 	uint64_t	owner_open;
+	enum erx_tmp_access access;	/* a share's: the description's, which the new open keeps */
 } erx_file_tmp_answer_t;
 
 /*

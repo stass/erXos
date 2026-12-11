@@ -233,11 +233,12 @@ mem_open(const erx_prog_descriptor_t *descriptor, erx_prog_mem_t **out)
 
 /*
  * A file object for an open the handler made for the program before it
- * started, with the description's access mode.  The description's status
+ * started, or a core open its start shared from its starter's (way), with
+ * the description's access mode.  The description's status
  * flags stay at the handler, so F_GETFL reads none of them here.
  */
 static erx_prog_file_t *
-file_of_open(uint16_t open, uint16_t access)
+file_of_open(erx_prog_file_way_t way, uint64_t open, uint16_t access)
 {
 	static const int modes[] = {
 		[ERX_PROG_ACCESS_READ] = O_RDONLY,
@@ -252,7 +253,7 @@ file_of_open(uint16_t open, uint16_t access)
 		return (NULL);
 	*file = (erx_prog_file_t){
 		.obj = { .kind = ERX_PROG_OBJ_FILE },
-		.way = ERX_PROG_FILE_HANDLER,
+		.way = way,
 		.open = open,
 		.access = modes[access],
 	};
@@ -271,10 +272,17 @@ fd_setup_one(const erx_prog_fd_entry_t *entry)
 
 	switch (entry->descriptor.which) {
 	case ERX_PROG_DESCRIPTOR_FILE:
+	case ERX_PROG_DESCRIPTOR_CORE:
 	case ERX_PROG_DESCRIPTOR_DIR:
-		file = entry->descriptor.which == ERX_PROG_DESCRIPTOR_FILE ?
-		    file_of_open(entry->descriptor.u.file.open, entry->descriptor.u.file.access) :
-		    file_of_open(entry->descriptor.u.dir.open, ERX_PROG_ACCESS_READ);
+		if (entry->descriptor.which == ERX_PROG_DESCRIPTOR_FILE)
+			file = file_of_open(ERX_PROG_FILE_HANDLER, entry->descriptor.u.file.open,
+			    entry->descriptor.u.file.access);
+		else if (entry->descriptor.which == ERX_PROG_DESCRIPTOR_CORE)
+			/* The core's number: its generation in the high 32 bits, its row in the low. */
+			file = file_of_open(ERX_PROG_FILE_CORE, (uint64_t)entry->descriptor.u.core.core_generation << 32 |
+			    entry->descriptor.u.core.core_index, entry->descriptor.u.core.access);
+		else
+			file = file_of_open(ERX_PROG_FILE_HANDLER, entry->descriptor.u.dir.open, ERX_PROG_ACCESS_READ);
 		if (file == NULL)
 			return (ERX_ENOMEM);
 		if (fd_install(entry->fd, &file->obj))

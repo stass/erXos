@@ -66,6 +66,7 @@ fun an_end_behind_a_closed_port_keeps_its_status/1,
       fun a_port_closed_without_a_status_ends_the_handler/1,
       fun a_killed_handler_ends_its_program/1,
       fun starters_exit_stops_the_program/1,
+      fun a_start_naming_a_core_label_is_refused/1,
       fun pipe_server_loss_reaches_the_program/1,
       fun a_window_without_a_display_is_enodev/1,
       fun a_refused_windowed_start_ends_what_it_made/1,
@@ -417,6 +418,14 @@ starters_exit_stops_the_program(_) ->
     _ = Starter,
     Stopped = fake(stop),
     ?_assertEqual({stop, Port, 256 + 9}, Stopped).
+
+%% A core open's label is read from a program's own port by its handler
+%% (erx_prog_handler's start_child), never named by whoever asks for a
+%% start: a start that names one, with or without the label, is refused
+%% before any handler is asked for, so it cannot share another image's open.
+a_start_naming_a_core_label_is_refused(_) ->
+    [?_assertEqual({error, einval}, erx_prog_handler:start(spec([{0, {core_share, 3, 1 bsl 32 bor 5}}]))),
+     ?_assertEqual({error, einval}, erx_prog_handler:start(spec([{0, {core_share, 1 bsl 32 bor 5}}])))].
 
 pipe_server_loss_reaches_the_program([Srv, _Commands]) ->
     {_H, Port, []} = started([]),

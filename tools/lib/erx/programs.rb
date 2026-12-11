@@ -332,7 +332,7 @@ module Erx
        # that holds no request is a send the driver refuses whole, with einval.
        Case.new(name: 'startup', seconds: 60, answer: '{startup,{error,einval},ok,<<"ok">>,127}', expression: line(<<~ERLANG)),
          (fun() ->
-            P = open_port({spawn_driver, "erx_program 7 0 4096 4 0 0 0 0 0 0 " ++ " 0 bin/args"}, [binary]),
+            P = open_port({spawn_driver, "erx_program 7 0 4096 4 0 0 0 0 0 0 0 " ++ " 0 bin/args"}, [binary]),
             <<"ok", D:64, G:64>> = port_control(P, 1, []),
             F = {erx_start, 1, \#{pid => 7, ppid => 1, pgid => 7, argv => [<<"args">>], env => [],
                                  cwd => <<"home/u">>, spawn => false, sigmask => [], sigignore => [],
@@ -340,6 +340,12 @@ module Erx
             {startup, erx_program:send(P, {erx_prog, 1, 3, ok}), erx_program:send(P, F), port_control(P, 3, []),
              receive {P, {exit_status, S}} -> S after #{WAIT_MS} -> timeout end}
           end)().
+       ERLANG
+       # A core share the file core refuses fails the start with the core's own errno: an
+       # image label no image has holds no open, so the share answers ebadf, as a share past
+       # the programs' pool answers enfile, never einval.
+       Case.new(name: 'share_refused', seconds: 60, answer: '{share_refused,{error,ebadf}}', expression: line(<<~ERLANG)),
+         (fun() -> {share_refused, erx_program:start(#{spec('args', 13, fds: '[{0, {core_share, 1 bsl 63, 1 bsl 32}}]')})} end)().
        ERLANG
        Case.new(name: 'args', seconds: 60, answer: '{args,0}', expression: line(<<~ERLANG)),
          (fun() ->
@@ -447,7 +453,7 @@ module Erx
        # so spin's liberx ends it with 127 at that later frame, which shows it arrived.
        Case.new(name: 'busy', seconds: 60, answer: '{busy,ok,busy,room,ok,127}', expression: line(<<~ERLANG)),
          (fun() ->
-            P = open_port({spawn_driver, "erx_program 12 0 4096 4 0 0 0 0 0 0 " ++ " 0 bin/spin"}, [binary]),
+            P = open_port({spawn_driver, "erx_program 12 0 4096 4 0 0 0 0 0 0 0 " ++ " 0 bin/spin"}, [binary]),
             <<"ok", D:64, G:64>> = port_control(P, 1, []),
             {ok, F} = erx_prog_grammar:build_start(\#{pid => 12, ppid => 1, pgid => 12,
                                                      argv => [<<"spin">>, binary:copy(<<"x">>, 40000)], env => [],

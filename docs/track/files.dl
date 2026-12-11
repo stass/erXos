@@ -593,7 +593,7 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     names through the `core` provider and opening there with the control `open`, which takes
     the rights from the core's copy of the image's entry at that mount point and installs in
     that image alone; `chdir` and `fchdir` both ways under one lock, the handler's by the
-    control `cwd`; and the start's shares of core opens for a spawn, an exec and a fork. No
+    control `cwd`; and the start's shares of core opens for an exec and a fork, a spawn's being built. No
     record leaves the core for an owner before package 5, so nothing is routed to package 3's
     sender from the file thread. The program driver
     carries the handler's narrowed table, working directory, user and group to the start
@@ -830,11 +830,9 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     
     Still to build, in this order, each landing before liberx makes its first core open:
     `fsync`, `ftruncate`, `fchmod` and `futimens` of a core open as gate records (liberx
-    answers `ENOTSUP` for them, unreachable while liberx makes no core open); spawn, exec
-    and fork passing `{core, Index, Generation}` through the program protocol, the start's
-    step sharing each in the starter's table (`erx_file_open_share` exists, no port control
-    reaches it; liberx's spawn refuses a held core open with `EBADF` until then), and the
-    startup message's `file` descriptor making a core-way object; then liberx's `openat` of
+    answers `ENOTSUP` for them, unreachable while liberx makes no core open); exec and fork
+    passing a core open as a spawn does, whose start shares each from the starter's image
+    (docs/design-programs.md, "The startup message"); then liberx's `openat` of
     an absolute path through the gate first, `elsewhere` resending it on the channel.
     Before that too: fstat of a handler open back on the channel, so the gate never carries a
     handler's number. A program's image holds at most `prog_fds_max` core opens (the core
@@ -863,15 +861,35 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     live programs' opens and `program_descriptions` the descriptions marked a program's, with
     one image the Erlang's.
 
-    The hand-on's plan: a start's spec names each core open as {core_share, StarterLabel,
-    Number}, the label the session's Erlang reads from the starter's own port, never a field of
-    a request; the new image's driver shares each right after its image starts, as it takes a
-    pipe hand-off, and answers each new number and access with STARTED, which the startup
-    message's `file` descriptor carries as {core, Index, Generation}. A port control on the
-    starter's port cannot do it: a program port answers only its owner, and the child's start
-    runs in the child's handler.
     """).
   see(target: "docs/design-file-requests.md#the-handlers-places").
   see(target: "docs/design-programs.md").
+  tag(name: :planned_feature).
+}
+
+item(id: :file_core_share_driver_path, title: "files, a spawn's core share is tested in the file core and the grammar, not in the driver or the handler's labelling", severity: :medium) {
+  body(text: """
+    A spawn hands a core open on as {core, Index, Generation}; the requester's handler labels
+    it from the requester's port (erx_prog_handler's labelled/2) and the child's driver shares
+    it right after the image starts (erx_program_drv.c's shares_take, erx_file_thread_share,
+    STARTED's share answer). The file core's share, the spawn request's encoding, STARTED's
+    decoding in erx_program and start/1's refusal of a caller-named label have host tests and
+    seeds; labelled/2 and the driver's half do not, and no QEMU cell reaches them while liberx
+    makes no core open. Before core opens are on: a handler case whose spawn of a core open
+    reaches the child's start as {core_share, Label, Number} with the port's label, and a
+    programs-cell case that redirects to /tmp through a spawn. Also open from the review: the
+    share is folded into the FILE_IMAGE_START step with its own undo instead of being a plan
+    step of its own whose undo is FILE_IMAGE_END; STARTED answers access in access(2)'s
+    file_access_mode bits rather than the prog protocol's access enum, a third encoding of one
+    fact; the `core` startup descriptor has no form for a description of access `none` or a
+    directory, so passing one fails the start with EINVAL after the image is built; the
+    driver's share table is ERX_PROG_FDS_MAX entries in every program_t; and the session's
+    own Erlang, which the design lets share its opens (`rc`'s `>/tmp/out`), is refused every
+    core share by erx_prog_handler:start/1 until the driver resolves its label itself. An
+    exec is to move the old image's rows to the new one rather than share them
+    (docs/design-file-requests.md, "A core open passes to a child"); liberx has no exec yet.
+    """).
+  see(target: "docs/design-programs.md#the-startup-message").
+  see(target: "docs/design-file-requests.md").
   tag(name: :planned_feature).
 }

@@ -43,6 +43,9 @@
 static erx_prog_obj_t null_obj = { .kind = ERX_PROG_OBJ_NULL };
 static erx_pipe_end_t pipe_end = { .obj = { .kind = ERX_PROG_OBJ_PIPE }, .pipe = 7, .end = 2 };
 static erx_prog_file_t file = { .obj = { .kind = ERX_PROG_OBJ_FILE }, .open = 300 };
+/* A core open: generation 7, row 5 of the session core's image open table. */
+static erx_prog_file_t core_file = { .obj = { .kind = ERX_PROG_OBJ_FILE }, .way = ERX_PROG_FILE_CORE,
+    .open = UINT64_C(7) << 32 | 5 };
 static erx_prog_slot_t table[ERX_PROG_FDS_MAX];
 static erx_spawn_plan_t plan;
 static erx_spawn_opens_t opens;
@@ -304,12 +307,48 @@ case_answer(void)
 	puts("ok answer");
 }
 
+/*
+ * A held core open goes as {core, Index, Generation}, its row and its
+ * generation, beside an open of the handler's as {open, Open}; the child's
+ * start shares it from this image's.
+ */
+static void
+case_core(void)
+{
+	static uint8_t frame[ERX_PROG_REQUEST_VALUE_MAX + ERX_PROG_ENVELOPE_MAX];
+	char *const argv[] = { "prog", NULL };
+	const erx_spawn_starter_t s = starter();
+	erx_spawn_request_t req = { .path = "bin/prog", .argv = argv, .envp = no_strings };
+	erx_prog_spawn_fd_entry_t e;
+	erx_prog_request_t got;
+	size_t len, frame_len;
+	unsigned n = 0;
+
+	memset(table, 0, sizeof(table));
+	table[0] = (erx_prog_slot_t){ .obj = &core_file.obj };
+	table[1] = (erx_prog_slot_t){ .obj = &file.obj };
+	check(erx_spawn_plan(&req, &s, &plan) == 0);
+	check(erx_spawn_request_encode(&plan, NULL, value, &len) == 0);
+	check(judged(value, len, &got, &frame_len, frame));
+	while (erx_prog_spawn_fds_next(&got.u.spawn.spawn_start.fds, &e)) {
+		const erx_prog_spawn_descriptor_t *d = &e.spawn_descriptor;
+
+		check(n < 2 && e.fd == n);
+		check(n != 0 || (d->which == ERX_PROG_SPAWN_DESCRIPTOR_CORE && d->u.core.core_index == 5 &&
+		    d->u.core.core_generation == 7));
+		check(n != 1 || (d->which == ERX_PROG_SPAWN_DESCRIPTOR_OPEN && d->u.open.open == 300));
+		n++;
+	}
+	check(n == 2);
+	puts("ok core");
+}
+
 int
 main(int argc, char **argv)
 {
 	static const struct { const char *name; void (*run)(void); } cases[] = {
 		{ "encode", case_encode }, { "bound", case_bound }, { "opens", case_opens },
-		{ "undo", case_undo }, { "answer", case_answer },
+		{ "undo", case_undo }, { "answer", case_answer }, { "core", case_core },
 	};
 
 	if (argc != 2)

@@ -159,8 +159,10 @@ start(Spec, Timeout) when is_map(Spec), not is_map_key(pid, Spec), not is_map_ke
                           not is_map_key(holder, Spec),
                           Timeout =:= infinity orelse is_integer(Timeout) andalso Timeout >= 0 ->
     %% An open handed on names a description that only a program's handler
-    %% holds and shares with its child (erx_prog_handler_core:starter_fd/0).
-    case [Fd || {_, {open, {_, _, _}}} = Fd <- maps:get(fds, Spec, [])] of
+    %% holds and shares with its child (erx_prog_handler_core:starter_fd/0),
+    %% and a core open a label that only a program's handler reads, from its
+    %% program's port.
+    case [Fd || {_, Descriptor} = Fd <- maps:get(fds, Spec, []), starter_only(Descriptor)] of
         [] ->
             Key = make_ref(),
             case erx_command_srv:handler({process, group_leader()}, Key) of
@@ -172,6 +174,13 @@ start(Spec, Timeout) when is_map(Spec), not is_map_key(pid, Spec), not is_map_ke
     end;
 start(_Spec, _Timeout) ->
     {error, einval}.
+
+%% A descriptor only a program's handler names in its child's start: an open of
+%% its own, or a core open of its program's image, with or without the label.
+starter_only({open, {_, _, _}}) -> true;
+starter_only({core_share, _}) -> true;
+starter_only({core_share, _, _}) -> true;
+starter_only(_) -> false.
 
 %% The handler's answer to the start, which is sent only once the handler
 %% is monitored. The handler does nothing but wait for its start until it
@@ -412,10 +421,10 @@ act(reserve_child, #h{spec = #{pid := Pid}} = H) ->
 act({share, Description, Handler}, H) ->
     ok = erx_file_description:share(Description, Handler),
     H;
-act({start_child, Handler, Key, Spec}, H) ->
+act({start_child, Handler, Key, Spec}, #h{port = Port} = H) ->
     %% Monitored before its start, so its end, the child's, always comes.
     _ = monitor(process, Handler),
-    Handler ! {start, Key, Spec},
+    Handler ! {start, Key, labelled(Spec, Port)},
     H;
 act({signal_child, Child, Signal, Sender}, H) ->
     %% The child's handler carries the kill out, as the command server's.
@@ -490,6 +499,29 @@ kept(Caller, #h{path_caller = none} = H) ->
 kept(Caller, H) ->
     ok = erx_file_description:path_caller_end(Caller),
     H.
+
+%% A child's start with each core open the program hands on, {core_share, Number},
+%% made {core_share, Label, Number}: Label the program's image's in the session's
+%% file core, read from its own port and never from the request, so the child's
+%% share names an open of this program's image and of no other. A port that has
+%% closed gives no label, 0, which the child's start refuses einval; the program
+%% has ended and its spawn's reply is lost.
+labelled(#{fds := Fds} = Spec, Port) ->
+    case [Fd || {_, {core_share, _}} = Fd <- Fds] of
+        [] ->
+            Spec;
+        [_ | _] ->
+            Label = case driver(Port, fun() -> erx_program:file_label(Port) end, {error, einval}) of
+                        {ok, L} -> L;
+                        {error, _} -> 0
+                    end,
+            Spec#{fds := [labelled_fd(Fd, Label) || Fd <- Fds]}
+    end;
+labelled(Spec, _Port) ->
+    Spec.
+
+labelled_fd({N, {core_share, Number}}, Label) -> {N, {core_share, Label, Number}};
+labelled_fd(Fd, _Label) -> Fd.
 
 %% A write's bytes, Count of them taken from data slot Data before the write
 %% is queued by Write; a failed take answers the request's slot.

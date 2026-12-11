@@ -8,7 +8,8 @@ each call goes to erx_prog_handler_fakes, which reports it to the test
 and answers what the test set.
 """.
 
--export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, replace_table/2]).
+-export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, replace_table/2,
+         file_label/1]).
 
 start(Spec) -> erx_prog_handler_fakes:start(Spec).
 send(Port, Frame) -> erx_prog_handler_fakes:send(Port, Frame).
@@ -18,3 +19,5 @@ replace_table(Port, Table) -> erx_prog_handler_fakes:replace_table(Port, Table).
 slots(Spec) -> maps:get(slots, Spec, 4).
 data_read(_Port, _Slot, _Count) -> {error, enosys}.
 data_write(_Port, _Slot, _Bytes) -> ok.
+%% Every stand-in program's image has the one label 9 in the session's file core.
+file_label(_Port) -> {ok, 9}.

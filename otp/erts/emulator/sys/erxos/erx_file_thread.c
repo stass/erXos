@@ -461,6 +461,39 @@ erx_file_thread_ns_replace(uint64_t label, erx_file_ns_t *ns)
 	return (ERX_EINVAL);
 }
 
+/* A share, as erx_file_thread_core_step steps it. */
+typedef struct share_step {
+	uint64_t		from, number, to;
+	erx_file_tmp_answer_t	answer;
+} share_step_t;
+
+static erx_file_effects_t
+share_step(erx_file_core_t *c, void *arg)
+{
+	share_step_t *s = arg;
+
+	return (erx_file_open_share(c, s->from, s->number, s->to, &s->answer));
+}
+
+int
+erx_file_thread_share(uint64_t from, uint64_t number, uint64_t to, uint64_t *open, unsigned int *access,
+    int *refusal)
+{
+	share_step_t s = { .from = from, .number = number, .to = to };
+	const int status = erx_file_thread_core_step(share_step, &s);
+
+	if (status != ERX_OK)
+		return (status);
+	if (s.answer.error != 0) {
+		*refusal = s.answer.error;
+		return (ERX_EINVAL);
+	}
+	*open = s.answer.open;
+	*access = ((s.answer.access & ERX_TMP_READ) != 0 ? ERX_FILE_ACCESS_MODE_READ : 0) |
+	    ((s.answer.access & ERX_TMP_WRITE) != 0 ? ERX_FILE_ACCESS_MODE_WRITE : 0);
+	return (ERX_OK);
+}
+
 bool
 erx_file_thread_image_end(uint64_t label, uint64_t area, uint64_t bytes, uint64_t data)
 {

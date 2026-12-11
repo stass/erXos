@@ -220,6 +220,21 @@ typedef struct {
 	size_t			hand_copies;
 	bool			held;
 	/*
+	 * The core opens the open command names, in its order: each one the open number of the
+	 * image with label from, which the start shares as a new open of this image right after
+	 * the image starts, and, once shared, the new open's number and its access, ERX_FILE_ACCESS_MODE_READ,
+	 * ERX_FILE_ACCESS_MODE_WRITE or both, which STARTED answers.
+	 */
+	uint32_t		share_count;
+	/* The file core's errno for the share it refused, which STARTED answers; 0 for none. */
+	int			share_refusal;
+	struct {
+		uint64_t	from;
+		uint64_t	number;
+		uint64_t	open;
+		unsigned int	access;
+	}			share[ERX_PROG_FDS_MAX];
+	/*
 	 * The inbound lane's writer, ready once the channel is mapped, and the one frame it
 	 * writes, NULL but between a WRITE and the frame's WRITTEN or BROKEN; offered is
 	 * SEND's copy while the end decides on it.
@@ -287,10 +302,11 @@ open_word(const char **at, uint64_t *value)
 }
 
 /*
- * "erx_program Pid Guarantee Cap Slots Lease Pages Hands Number... Start Image", as
- * erx_program:start/1 writes it: decimal words, Lease and Pages 0 for a program given no
- * window's buffer, Hands of them the numbers of the pipe hand-offs the program inherits, at
- * most ERX_PROG_FDS_MAX, one for each descriptor, then what its image's file calls start with
+ * "erx_program Pid Guarantee Cap Slots Lease Pages Hands Number... Shares (From Open)... Start
+ * Image", as erx_program:start/1 writes it: decimal words, Lease and Pages 0 for a program given
+ * no window's buffer, Hands of them the numbers of the pipe hand-offs the program inherits, at
+ * most ERX_PROG_FDS_MAX, one for each descriptor, Shares of them the core opens it inherits,
+ * each the label of the image that holds it and its number there, at most ERX_PROG_FDS_MAX, then what its image's file calls start with
  * (erx_file_start_read: its user, group, working directory and table, laid out in memory of
  * its own), then the image's path, the rest of the command. Only the form is checked here;
  * the core checks the spec's values whole.
@@ -300,7 +316,7 @@ program_open_parse(const char *command, program_t *program)
 {
 	static const char name[] = "erx_program ";
 	const char *at = command;
-	uint64_t pid, hands;
+	uint64_t pid, hands, shares;
 	size_t len, room;
 	void *mem;
 
@@ -315,6 +331,14 @@ program_open_parse(const char *command, program_t *program)
 	program->hand_count = (uint32_t)hands;
 	for (uint32_t at_hand = 0; at_hand < program->hand_count; at_hand++) {
 		if (!open_word(&at, &program->hand[at_hand].number))
+			return (false);
+	}
+	if (!open_word(&at, &shares) || shares > ERX_PROG_FDS_MAX)
+		return (false);
+	program->share_count = (uint32_t)shares;
+	for (uint32_t at_share = 0; at_share < program->share_count; at_share++) {
+		if (!open_word(&at, &program->share[at_share].from) ||
+		    !open_word(&at, &program->share[at_share].number))
 			return (false);
 	}
 	len = strlen(at);
@@ -940,6 +964,30 @@ core_port_input(void)
 }
 
 /*
+ * The rest of FILE_IMAGE_START: shares each core open the open command names as a new open of
+ * the image, which has run nothing yet, so no record of it is queued. A share the core refuses
+ * ends the image as a refused gate bind does (erx_file_thread_image_start), its opens with it,
+ * and the step answers ERX_EINVAL, every open shared before it closing at that end; STARTED
+ * answers the core's own errno for the share, EBADF, ENFILE or EMFILE, which the starter's
+ * spawn reports as it is.
+ */
+static int
+shares_take(program_t *program)
+{
+	for (uint32_t at = 0; at < program->share_count; at++) {
+		const int status = erx_file_thread_share(program->share[at].from, program->share[at].number,
+		    program->file_label, &program->share[at].open, &program->share[at].access, &program->share_refusal);
+
+		if (status != ERX_OK) {
+			(void)erx_file_thread_image_end(program->file_label, 0, 0, ERX_CAP_NULL);
+			program->file_label = 0;
+			return (status);
+		}
+	}
+	return (ERX_OK);
+}
+
+/*
  * Applies one of the core's actions, other than ERX_PROGRAM_DONE and ERX_PROGRAM_CLOSE_PORT,
  * which the callers act on themselves: the kernel's answer for a start step, which the
  * core reads, the answer to the owner's command for THREAD_START and WRITE, and any status
@@ -979,9 +1027,10 @@ apply(program_t *program, erx_program_action_t action)
 		/* The table is the file thread's from here, whatever the start answers. */
 		start = program->file_start;
 		program->file_start.ns = NULL;
-		return (erx_file_thread_image_start(owner(program), driver_mk_port(program->port), program->entries.bell,
+		status = erx_file_thread_image_start(owner(program), driver_mk_port(program->port), program->entries.bell,
 		    (void *)(uintptr_t)program->data_addr, data_bytes(program), (uint32_t)program->spec.slots,
-		    &start, program->entries.file_gate, &program->file_label));
+		    &start, program->entries.file_gate, &program->file_label);
+		return (status == ERX_OK ? shares_take(program) : status);
 	case ERX_PROGRAM_BUDGET_CREATE:
 		return (erx_budget_create(boot->budget.raw, ERX_BUDGET_ELASTIC, program->spec.guarantee,
 		    program->spec.cap, &program->entries.budget));
@@ -1510,6 +1559,23 @@ program_ready_input(ErlDrvData data, ErlDrvEvent event)
  * ERX_OK, else "e" and the status's name, "eunknown" for a status with none. Its length,
  * or -1 when no binary could be made.
  */
+/*
+ * STARTED's answer for a start whose share the file core refused: the errno's own name,
+ * "enfile", which the starter's spawn reports as it is. Its length, or -1.
+ */
+static ErlDrvSSizeT
+refusal_answer(int error, char **rbuf)
+{
+	const char *name = erl_errno_id(error);
+	ErlDrvBinary *bin = driver_alloc_binary((ErlDrvSizeT)strlen(name));
+
+	if (bin == NULL)
+		return (-1);
+	memcpy(bin->orig_bytes, name, strlen(name));
+	*rbuf = (char *)bin;
+	return ((ErlDrvSSizeT)strlen(name));
+}
+
 static ErlDrvSSizeT
 answer(int status, const uint8_t *extra, size_t extra_len, char **rbuf)
 {
@@ -1671,7 +1737,7 @@ frame_send(program_t *program, const char *buf, size_t len)
 
 /*
  * STARTED's answer after "ok": the data area's value and the file gate's, then each hand-off's count of copies
- * and their values, into memory of its own, which the caller frees; NULL when there is none.
+ * and their values, then each share's new open number, 64 bits, and its access, 32, into memory of its own, which the caller frees; NULL when there is none.
  * A failed start answers no payload, so only a start that installed every copy answers
  * hand-offs, and the counts it walks are those hand_values was made for.
  */
@@ -1685,6 +1751,8 @@ started_values(const program_t *program, size_t *len)
 	*len = 2 * sizeof(uint64_t);
 	if (hands > 0)
 		*len += hands * sizeof(uint32_t) + program->hand_copies * sizeof(uint64_t);
+	if (program->start_error == ERX_OK)
+		*len += program->share_count * (sizeof(uint64_t) + sizeof(uint32_t));
 	if ((bytes = driver_alloc(*len)) == NULL)
 		return (NULL);
 	at = word_put(bytes, program->installed[ERX_PROGRAM_INSTALL_DATA], sizeof(uint64_t));
@@ -1695,6 +1763,10 @@ started_values(const program_t *program, size_t *len)
 		at = word_put(at, copies, sizeof(uint32_t));
 		for (uint32_t copy = 0; copy < copies; copy++)
 			at = word_put(at, *value++, sizeof(uint64_t));
+	}
+	for (uint32_t share = 0; program->start_error == ERX_OK && share < program->share_count; share++) {
+		at = word_put(at, program->share[share].open, sizeof(uint64_t));
+		at = word_put(at, program->share[share].access, sizeof(uint32_t));
 	}
 	return (bytes);
 }
@@ -1860,11 +1932,24 @@ program_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT le
 	case ERX_PROGRAM_CONTROL_STARTED:
 		if (len != 0 || (values = started_values(program, &values_len)) == NULL)
 			return (-1);
-		need = answer(program->start_error, values, values_len, rbuf);
+		need = program->share_refusal != 0 ? refusal_answer(program->share_refusal, rbuf) :
+		    answer(program->start_error, values, values_len, rbuf);
 		driver_free(values);
 		if (need >= 0 && program->start_error == ERX_OK)
 			(void)end_feed(program, (erx_program_input_t){ .kind = ERX_PROGRAM_ANSWERED }, NULL);
 		return (need);
+	case ERX_PROGRAM_CONTROL_FILE_LABEL:
+		/* The label a child's start shares this image's core opens from, the session's alone to read. */
+		if (len != 0)
+			return (-1);
+		if (program->start_error != ERX_OK || program->file_label == 0)
+			return (answer(ERX_EINVAL, NULL, 0, rbuf));
+		{
+			uint8_t label[sizeof(uint64_t)];
+
+			(void)word_put(label, program->file_label, sizeof(label));
+			return (answer(ERX_OK, label, sizeof(label), rbuf));
+		}
 	case ERX_PROGRAM_CONTROL_INSTALL:
 		if (len != 2 * sizeof(uint64_t))
 			return (-1);

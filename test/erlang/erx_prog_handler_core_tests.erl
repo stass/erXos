@@ -244,6 +244,31 @@ spawn_of_a_closed_open_is_ebadf_test() ->
     ?assertMatch({_, [?ANSWER(1, {error, ebadf})]},
                  erx_prog_handler_core:step(clunked(C, Open), ?ASK(1, {spawn, ?CAT, spawn_start([{0, {open, Open}}])}))).
 
+%% A core open handed on (docs/design-programs.md, "The startup message"):
+%% the request names it {core, Index, Generation}, which this handler cannot
+%% check, and the child's start names it by the requester's number alone,
+%% {core_share, Number}; the label it is shared from is the requester's
+%% image's, which erx_prog_handler reads from the requester's port, never a
+%% field of the request. One named twice is ebadf, a dup must name it instead.
+spawn_hands_a_core_open_by_its_number_test_() ->
+    H = handler(1),
+    Number = 7 bsl 32 bor 5,
+    {C1, [reserve_child]} = resolved(spawner(), {program, <<"cat">>}, [{0, {core, 5, 7}}, {1, {dup, 0}}]),
+    {_, Started} = erx_prog_handler_core:step(C1, {child_reserved, {ok, H, ?CHILD, key}}),
+    [?_assertMatch([{start_child, H, key, #{fds := [{0, {core_share, Number}}, {1, {dup, 0}}]}}], Started),
+     ?_assertMatch({_, [?ANSWER(1, {error, ebadf})]},
+                   erx_prog_handler_core:step(spawner(), ?ASK(1, {spawn, ?CAT, spawn_start([{0, {core, 5, 7}},
+                                                                                             {1, {core, 5, 7}}])})))].
+
+%% The child's handler passes a core share to its start as it is, reserving
+%% nothing; the share itself is the driver's, right after the image starts.
+core_share_goes_to_the_start_as_it_is_test_() ->
+    {ok, C0, [holder]} = new(?CHILD, [{0, {core_share, 3, 7 bsl 32 bor 5}}, {1, null}]),
+    {_, Start} = erx_prog_handler_core:step(C0, {holder, ok}),
+    [?_assertEqual([{start, [{0, {core_share, 3, 7 bsl 32 bor 5}}, {1, null}]}], Start),
+     ?_assertEqual({error, einval}, new(?CHILD, [{0, {core_share, 0, 1}}])),
+     ?_assertEqual({error, einval}, new(?CHILD, [{0, {core_share, 3, 0}}]))].
+
 %% A refused reservation or start is the reply, and the child leaves the
 %% record: a kill of it is esrch and its quota place is free again.
 spawn_refusals_after_the_reservation_test_() ->

@@ -466,18 +466,29 @@ erx_file_desc_owner(erx_file_core_t *c, uint64_t label, uint32_t owner, uint64_t
 	return (erx_file_leave(c, answered(error, 0, a)));
 }
 
-/* A spawn, a fork or a passed descriptor: to_label's new open shares the description, its offset and authority. */
+/*
+ * A spawn, a fork or a passed descriptor: to_label's new open shares the
+ * description, its offset and authority, and a->access is the description's,
+ * which the new open has, never more.  The receiver is a program's image:
+ * a share into the session's Erlang would take a row outside the programs'
+ * pool and its cap, so it is refused with EINVAL; the Erlang opens its own.
+ */
 erx_file_effects_t
 erx_file_open_share(erx_file_core_t *c, uint64_t label, uint64_t open, uint64_t to_label, erx_file_tmp_answer_t *a)
 {
 	const image_open_t *from = open_of(c, label, open);
+	const image_t *to;
 	int error = 0;
 
 	memset(a, 0, sizeof(*a));
-	if (from == NULL || !image_live(c, to_label))
+	if (from == NULL || (to = erx_file_live_image(c, to_label)) == NULL)
 		error = EBADF;
-	else if ((error = open_room(c, to_label)) == 0)
+	else if (erlang_image(to))
+		error = EINVAL;
+	else if ((error = open_room(c, to_label)) == 0) {
+		a->access = (enum erx_tmp_access)description_of(c, from)->access;
 		a->open = open_take(c, to_label, from->description);
+	}
 	return (erx_file_leave(c, answered(error, 0, a)));
 }
 

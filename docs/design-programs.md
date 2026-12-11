@@ -460,15 +460,15 @@ The message is `{erx_start, 1, Start}`. Its frame profile,
 
 A signal is named by its protocol name, `sig` and its name in the signal
 table, such as `sigint` ([Signal numbers](#signal-numbers)), and an open is an entry, from 0 to
-65535, of the program's open table in its handler, or, for an open on
-`/tmp`, `{core, Index, Generation}`, two `u32`s naming an entry of the
-image's open table in the session's file core
+65535, of the program's open table in its handler. An open on `/tmp` is
+instead a **core open**, `{core, Index, Generation}`, two `u32`s naming an
+entry of the image's open table in the session's file core
 ([design-file-requests.md](design-file-requests.md#the-handlers-places)). A
 core open is carried as two `u32`s, never one `u64`, because the
 profile takes every `u64` for a capability; it is an identifier and
 no capability, naming an open only in the table of the image whose
 channel or gate carries it. A descriptor is one of
-`pipe`, `socketpair`, `file`, `tty`, `dir`, `socket`, `dup`, `mem`,
+`pipe`, `socketpair`, `file`, `core`, `tty`, `dir`, `socket`, `dup`, `mem`,
 `relayed` or `null`.
 
 A `pipe` descriptor names an end, by its pipe's and its own number, and
@@ -481,6 +481,21 @@ names an **open**, with its description's access mode: of the core's
 open table, a description of the session's file core, or of the
 handler's, an open-file description at its server reached through a
 grant the handler holds ([Descriptors and files](#descriptors-and-files));
+a `core` descriptor, `{core, Index, Generation, Access}`, names a core open
+of the image with its description's access mode, which `liberx` makes a
+file object whose calls go through the image's file gate. The image holds
+it because its start shared it: a spawn request names a core open the
+starter holds as `{core, Index, Generation}`, which the starter's handler
+cannot check, and the handler passes it to the start as the starter's
+number alone. The label of the starter's image in the session's file core,
+which the share names it by, the starter's handler reads from the
+starter's own port when it sends the start, never from a request, so a
+starter shares only its own opens. Right after the image starts, the port
+driver shares each of them as a new open of the image on the same
+description (`erx_file_open_share`), with the description's access and
+never more; the file core refuses a number the starter's image does not
+hold, and the refusal fails the start with `EINVAL`. STARTED answers each
+new open's number and access, which the startup message carries;
 a `tty` descriptor names an open of a terminal's description, which the
 terminal relay serves ([The terminal](#the-terminal)), a `dir` an open directory,
 through which `openat` resolves, and a `socket` an open of a socket's
@@ -1750,7 +1765,7 @@ reserved:
 | --- | --- | --- | --- |
 | 1 | the starter | plans the spawn with `erx_spawn_plan`, a pure function from its descriptor table, its signal dispositions, the calling thread's mask and the spawn's file actions and attributes to a plan: the executable's path, `argv`, `env`, `cwd`, the signal mask, the ignored signals, the file mode creation mask and the descriptors, each named as the end or the open the starter holds. A plan that names a closed descriptor, or one number twice, is rejected | nothing happened; the spawn function returns the error |
 | 2 | the starter | sends `{spawn, Path, Start}` to its handler and waits for the reply, in a closed wait ([Signals in liberx](#signals-in-liberx)) | as the step that fails |
-| 3 | the starter's handler: **validate** | checks the frame against the protocol's grammar and bounds, the requester's right to start commands, its `children` quota and its principal's `programs` quota, and that every end and open the request names is in the requester's table | nothing to undo; `ENOTCAPABLE` without the right, `EAGAIN` at a quota, `EBADF` for an end or open the requester does not hold |
+| 3 | the starter's handler: **validate** | checks the frame against the protocol's grammar and bounds, the requester's right to start commands, its `children` quota and its principal's `programs` quota, and that every end and open the request names is in the requester's table; a core open the request names is checked at step 6, by its share from the starter's image ([The startup message](#the-startup-message)) | nothing to undo; `ENOTCAPABLE` without the right, `EAGAIN` at a quota, `EBADF` for an end or open the requester does not hold |
 | 4 | the starter's handler: **resolve** | resolves `Path` through the requester's namespace to an image ([What a program can start](#what-a-program-can-start)); for an executable file, the handler makes its image check and a filler opens it for reading, and the command server makes or finds its code object ([File objects](#file-objects)) | nothing to undo: the start's hold on a code object passes to the program's row at step 5 or ends with its refusal there ([File objects](#file-objects), "Holds and drops"); `ENOENT` for an unknown command, `EACCES` for a file without `rx` or without its owner's execute and read bits, or for anything but a regular file, `ETXTBSY` for a file that keeps changing while it is read, `EAGAIN` when the session already holds `code_objects_max` code objects and `ENOMEM` when its budget cannot cover one more |
 | 5 | the command server, the starter's handler, the program's handler, the pipe server: **reserve** | the starter's handler asks the command server for the program's handler, and the server assigns the next process id, records the program in the starter's job and spawns the handler outside every job ([The command server](#the-command-server)); the starter's handler monitors the new handler and sends it the start, and the handler then makes the program's holder entry in the pipe NIF ([design-pipes.md](design-pipes.md#hand-offs)) and builds the record: it builds the program's table from the requester's, narrowed as the request asks, which asks no server anything, and which resolves no facet of the `windows` interface whenever that facet arrives, and gives the program an open of its own naming the open-file description of each file, directory, terminal and socket open it hands on, which asks no server anything ([design-files.md](design-files.md#narrowing-for-a-program), [Descriptors and files](#descriptors-and-files)), copies the requester's rights beyond files and its right to start commands, and has the pipe server make an end of the same kind for each pipe end the request names, with the starter as the end's holder, each answered as a hand-off the handler owns, its doorbell not yet bound, since the program's group does not exist yet ([design-pipes.md](design-pipes.md#inherited-ends), [Hand-offs](design-pipes.md#hand-offs)) | the handler drops the opens it made, and drops the ends' hand-offs and its hold on the program's holder entry, so the pipe server reads the program's gone, and exits, which drops the command server's row, whose id is never given again, and ends the row's hold on a code object; a refusal of the reservation ends the start's hold; `EAGAIN` once every id is spent, `EMFILE` beyond a pipe's read ends, `EINVAL` for a table with an entry at or below a name the export takes at `/dev` or `/etc` |
 | 6 | the program's handler, through the port driver: **build** | hands the port driver one plan, which it validates whole and then applies. The plan first creates the channel and the data area from the session's own budget, since the session maps both and deletes them only after the program's budget. It then carves the program's budget from the session's pool for programs, with the floor as its guarantee and the cap the spec gives it, creates its group under the programs group, and creates the anchor, with the starter's anchor or the session's space as parent, the session's fault gate and a label of its own, and the image below it under another; the driver allocates both labels and never reuses them. For a program given a window's buffer, it then maps the buffer's pages, read-write, at the buffer place of the image, from the lease the spec names, which the plan takes first, so that its return is the last undo, and keeps it until the anchor is released ([design-display.md](design-display.md#the-pixel-area)). It then maps the image, a program command's slices from the boot image with `erx_image_map`, or the loader `erx_exec` from the boot image for an executable file; installs into the image's table the budget, the group, the channel's two sides and the session's doorbell, the data area, the copies of each pipe end's hand-off, which the plan takes by its number with the lease, and the code object for `erx_exec`, for which it also creates the exec record from the program's budget, writes it and maps it into the image at the ABI's `exec_record_page` ([What a program can start](#what-a-program-can-start), "The loader's bootstrap"); binds the program's doorbell to its group, and each pipe end's doorbell to it with the end's label; and creates the first thread, stopped, with the values of the budget, the group, the channel's two sides and the session's doorbell, then the session's CPU feature words, in its argument registers, with register 7, `program_arg`'s `exec`, 0 for `erx_exec` as for every image | the plan is undone, the anchor stopped and released, which releases the image and the buffer's mapping, the lease returned, the hand-offs let go and the port's hold on the program's holder entry with them, and then step 5's reservations as there; `EAGAIN` for a program nested deeper than the kernel's 64 levels of spaces allow, about 60 generations of programs, `ENOMEM` for the session's budget |

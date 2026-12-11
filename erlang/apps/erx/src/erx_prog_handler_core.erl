@@ -1498,7 +1498,8 @@ spawn_asked(#core{children = Children, opens = Opens} = C, Slot, Path, #{fds := 
 %% socketpair's ends are enotsup: the child's start carries one hand-off per
 %% descriptor (docs/track/session.dl, "a spawn's socketpairs").
 spawn_fds(Fds, Opens) ->
-    Named = [Named || {_, {Kind, _} = Named} <- Fds, Kind =:= pipe orelse Kind =:= open],
+    Named = [Named || {_, {Kind, _} = Named} <- Fds, Kind =:= pipe orelse Kind =:= open]
+        ++ [Core || {_, {core, _, _} = Core} <- Fds],
     Shared = length(lists:usort(Named)) =/= length(Named),
     Bad = [N || {N, {open, Open}} <- Fds, not is_map_key(Open, Opens)]
         ++ [N || {N, {dup, Target}} <- Fds, not names_something(lists:keyfind(Target, 1, Fds))],
@@ -1509,16 +1510,23 @@ spawn_fds(Fds, Opens) ->
         true -> {ok, [handed(Fd, Opens) || Fd <- Fds]}
     end.
 
-%% A spawn's descriptor as the child's start names it.
+%% A spawn's descriptor as the child's start names it. A core open is the
+%% requester's number in the session's file core, which this handler cannot
+%% check: its share at the child's start refuses one the requester's image
+%% does not hold, and the requester's label is read from its own port when
+%% the start is sent (erx_prog_handler's start_child), never from the request.
 handed({N, {open, Open}}, Opens) ->
     {Desc, Kind, Access} = maps:get(Open, Opens),
     {N, {open, {Desc, Kind, Access}}};
+handed({N, {core, Index, Generation}}, _Opens) ->
+    {N, {core_share, Generation bsl 32 bor Index}};
 handed(Fd, _Opens) ->
     Fd.
 
 %% Whether a dup's target names something to share: an end, a socketpair's
 %% ends or an open, and not none.
 names_something({_, {Kind, _}}) -> Kind =:= pipe orelse Kind =:= open;
+names_something({_, {core, _, _}}) -> true;
 names_something({_, {socketpair, _, _}}) -> true;
 names_something({_, null}) -> false.
 
@@ -1657,6 +1665,10 @@ reserve_next(#core{todo = [{N, {open, {Desc, Kind, Access}}} | Todo], made = Mad
     Open = lowest_free(0, Opens),
     reserve_next(C#core{todo = Todo, made = [{N, startup_open(Open, Kind, Access)} | Made],
                         opens = Opens#{Open => {Desc, Kind, Access}}});
+%% A core open its starter's image holds asks no server anything either: the
+%% start shares it in the session's file core, right after the image starts.
+reserve_next(#core{todo = [{N, {core_share, _From, _Number} = Share} | Todo], made = Made} = C) ->
+    reserve_next(C#core{todo = Todo, made = [{N, Share} | Made]});
 %% A dup and none reserve nothing; the start passes them on.
 reserve_next(#core{todo = [{N, Plain} | Todo], made = Made} = C) when Plain =:= null; element(1, Plain) =:= dup ->
     reserve_next(C#core{todo = Todo, made = [{N, Plain} | Made]});
@@ -1713,6 +1725,7 @@ valid_fd({N, {pipe, _End}}) when ?IS_FD(N) -> true;
 valid_fd({N, {buffer, Peer, Bytes}}) when ?IS_FD(N), ?IS_POS(Peer), ?IS_POS(Bytes) -> true;
 valid_fd({N, {open, {Desc, Kind, Access}}}) when ?IS_FD(N), is_pid(Desc) ->
     valid_kind(Kind) andalso lists:member(Access, [read, write, read_write]);
+valid_fd({N, {core_share, From, Number}}) when ?IS_FD(N), ?IS_POS(From), ?IS_POS(Number) -> true;
 valid_fd({N, {dup, M}}) when ?IS_FD(N), ?IS_FD(M) -> true;
 valid_fd({N, null}) when ?IS_FD(N) -> true;
 valid_fd(_) -> false.

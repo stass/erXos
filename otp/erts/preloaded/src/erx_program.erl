@@ -28,7 +28,8 @@ the startup message with the program protocol's generated grammar
 frame it sends gives the program's credit, and reads how each step ended.
 """.
 
--export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, replace_table/2]).
+-export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, replace_table/2,
+         file_label/1]).
 
 %% The driver's port_control commands (?ERX_PROGRAM_CONTROL_*), the reply slot
 %% of a send that answers no request (?ERX_PROGRAM_SEND_NO_REPLY) and each
@@ -76,7 +77,10 @@ place (docs/design-display.md, The pixel area), pipe ends, each
 `{N, {pipe_hand, Number, Descriptor}}`, the pipe server's hand-off `Number`
 to the caller, from 1 to 2^64-1, whose `Descriptor` writes each capability
 value as `{hand, I}`, the `I` running from 1 to their count, each once
-(docs/design-pipes.md, Hand-offs), and descriptors that name no capability,
+(docs/design-pipes.md, Hand-offs), core opens, each `{N, {core_share, Label,
+Number}}`, the open `Number` of the image whose label in the session's file
+core is `Label`, from 1 to 2^64-1, which the start shares as a new open of the
+program's image right after the image starts, and descriptors that name no capability,
 an open of the handler's table, `{N, {file, Open, Access}}` or `{N, {dir, Open}}`,
 `{N, {dup, M}}` and `{N, null}`, carried as given. Its file calls start
 (docs/design-file-requests.md, One resolver) with `table`, its narrowed
@@ -88,7 +92,9 @@ and group, 0. The caller becomes the port's owner, so
 only a lease it holds is taken; a lease the start does not take stays held,
 for the caller to give back. The driver takes each hand-off and installs its
 copies, and the startup message carries the descriptor with each `{hand, I}`
-replaced by the value the `I`-th copy took in the program's table. These make
+replaced by the value the `I`-th copy took in the program's table, and each
+core share as `{core, Index, Generation, Access}`, the new open's row, its
+generation and its description's access, never more than the shared open's. These make
 the startup message the program receives before `main`
 (docs/design-programs.md, The startup message).
 
@@ -99,13 +105,16 @@ is the kernel status, e-prefixed, of the step that refused the program:
 `einval` for an image the session's release does not hold or a `guarantee`
 above the `cap`, `enotsup` where the backend cannot run programs, and
 `einval` for a hand-off the pipe NIF does not answer to the caller for this
-program, or whose copies do not match its descriptor. A spec of the wrong
+program, or whose copies do not match its descriptor. A core share the file
+core refuses is its own errno: `ebadf` for a number the image `Label` does
+not hold, `enfile` past the programs' pool, `emfile` past the program's
+opens. A spec of the wrong
 shape is `badarg`, as is an image holding a 0 byte, a `guarantee`, `cap` or
 `slots` that is not a natural number, or `fds` other than a list of at most
 one `mem` entry, with `N` from 0 to 1023, `Lease` from 1 to 2^64-1 and
 `Pages` from 1 to the pages of `prog_mem_bytes`, and of hand-offs of that
 form; a lease the start cannot take, one not held by the caller or of other
-pages, is `einval`; a `slots` outside 1..16 is `einval`, as the message
+pages, is `einval`; a core share of `Label` 0 or past 64 bits is `badarg`; a `slots` outside 1..16 is `einval`, as the message
 refuses it.
 """.
 -spec start(#{image := binary(), pid := non_neg_integer(), ppid := pos_integer(),
@@ -115,6 +124,7 @@ refuses it.
               cap => non_neg_integer(), slots => pos_integer(),
               fds => [{non_neg_integer(), {mem, pos_integer(), pos_integer()} |
                                           {pipe_hand, pos_integer(), term()} |
+                                          {core_share, pos_integer(), non_neg_integer()} |
                                           {file, non_neg_integer(), read | write | read_write} |
                                           {dir, non_neg_integer()} | {dup, non_neg_integer()} | null}]}) ->
           port() | {error, atom()}.
@@ -131,9 +141,11 @@ start(#{image := Image, pid := Pid} = Spec) when is_binary(Image), is_integer(Pi
     end,
     %% The message is checked whole before anything is made, every capability value at its
     %% longest, each distinct, since the message refuses a value named twice.
-    {Buffer, Hands} = Fds,
+    {Buffer, Hands, Shares} = Fds,
     Longest = longest(Hands, ?LONGEST_CAP - 2),
-    case frame(Spec, {?LONGEST_CAP, ?LONGEST_CAP - 1}, Slots, {Buffer, Longest}) of
+    %% A share's stand-in is the longest core open the message takes, read and write.
+    Widest = [{N, 16#ffffffff, 16#ffffffff, read_write} || {N, _From, _Number} <- Shares],
+    case frame(Spec, {?LONGEST_CAP, ?LONGEST_CAP - 1}, Slots, {Buffer, Longest, Widest}) of
         {ok, _} -> open(Spec, Image, Pid, Guarantee, Cap, Slots, Fds);
         {error, _} = Refused -> Refused
     end;
@@ -141,14 +153,15 @@ start(Spec) ->
     erlang:error(badarg, [Spec]).
 
 %% The driver's command is
-%% "erx_program Pid Guarantee Cap Slots Lease Pages Hands Number... Start Image", Start
-%% what the image's file calls start with (file_start/1), Lease and
-%% Pages 0 with no buffer, Hands the count of the hand-offs' numbers that follow, the
+%% "erx_program Pid Guarantee Cap Slots Lease Pages Hands Number... Shares (From Open)...
+%% Start Image", Start what the image's file calls start with (file_start/1), Lease and
+%% Pages 0 with no buffer, Hands the count of the hand-offs' numbers that follow, Shares
+%% the count of the core opens' pairs that follow, each its holder's label and its number, the
 %% image last since it is the one field that may hold a space. A port whose start failed
 %% is open with nothing made, and is closed here. A data area's value of cap_null, which
 %% the grammar refuses, closes the port as a refusal of the driver's does, which kills the
 %% program, and so does an answer whose copies do not match the hand-offs' descriptors.
-open(Spec, Image, Pid, Guarantee, Cap, Slots, {Buffer, Hands}) ->
+open(Spec, Image, Pid, Guarantee, Cap, Slots, {Buffer, Hands, Shares}) ->
     {Lease, Pages} = case Buffer of
                          none -> {0, 0};
                          {_N, L, P} -> {L, P}
@@ -158,12 +171,19 @@ open(Spec, Image, Pid, Guarantee, Cap, Slots, {Buffer, Hands}) ->
                                 integer_to_binary(Slots), $\s, integer_to_binary(Lease), $\s,
                                 integer_to_binary(Pages), $\s, integer_to_binary(length(Hands)), $\s,
                                 [[integer_to_binary(Number), $\s] || {_, Number, _, _} <- Hands],
+                                integer_to_binary(length(Shares)), $\s,
+                                [[integer_to_binary(From), $\s, integer_to_binary(Number), $\s]
+                                 || {_, From, Number} <- Shares],
                                 file_start(Spec), Image]),
     Port = open_port({spawn_driver, Command}, [binary]),
     case port_control(Port, ?ERX_PROGRAM_CONTROL_STARTED, []) of
         <<"ok", Data:64, Gate:64, Rest/binary>> ->
             case started(Hands, Rest) of
-                {ok, Filled} -> built(Port, frame(Spec, {Data, Gate}, Slots, {Buffer, Filled}));
+                {ok, Filled, Tail} ->
+                    case shared(Shares, Tail) of
+                        {ok, Opens} -> built(Port, frame(Spec, {Data, Gate}, Slots, {Buffer, Filled, Opens}));
+                        error -> built(Port, {error, einval})
+                    end;
                 error -> built(Port, {error, einval})
             end;
         Refused ->
@@ -187,16 +207,35 @@ longest([], _) ->
 
 %% Each hand-off of STARTED's answer after the data area's and the file gate's values, in the spec's order: the
 %% count of its copies, 32 bits, and each copy's value, 64 bits. Each count must be the one
-%% its descriptor names, and nothing may follow the last.
+%% its descriptor names; the shares' part of the answer follows the last.
 started([{N, _, Count, Descriptor} | Hands], <<Count:32, Values:(8 * Count)/binary, Rest/binary>>) ->
     case started(Hands, Rest) of
-        {ok, Filled} -> {ok, [{N, Count, Descriptor, words(Values)} | Filled]};
+        {ok, Filled, Tail} -> {ok, [{N, Count, Descriptor, words(Values)} | Filled], Tail};
         error -> error
     end;
-started([], <<>>) ->
-    {ok, []};
+started([], Tail) ->
+    {ok, [], Tail};
 started(_, _) ->
     error.
+
+%% Each share of STARTED's answer after the hand-offs, in the spec's order: the child's new
+%% open, 64 bits, its generation in the high 32 and its row in the low, and the description's
+%% access, 32 bits, as {N, Index, Generation, Access}; nothing may follow the last.
+shared([{N, _From, _Number} | Shares], <<Generation:32, Index:32, Bits:32, Rest/binary>>) ->
+    case {access(Bits), shared(Shares, Rest)} of
+        {error, _} -> error;
+        {_, error} -> error;
+        {Access, {ok, Opens}} -> {ok, [{N, Index, Generation, Access} | Opens]}
+    end;
+shared([], <<>>) ->
+    {ok, []};
+shared(_, _) ->
+    error.
+
+access(?ERX_FILE_ACCESS_MODE_READ) -> read;
+access(?ERX_FILE_ACCESS_MODE_WRITE) -> write;
+access(?ERX_FILE_ACCESS_MODE_READ bor ?ERX_FILE_ACCESS_MODE_WRITE) -> read_write;
+access(_) -> error.
 
 %% Writes the startup message with the data area's and the file gate's values, then starts the first
 %% thread. The message is the channel's first frame, so the driver is never busy
@@ -459,9 +498,10 @@ refused(Port, <<$e, _/binary>> = Status) ->
 %% a mem range at the buffer place, each hand-off's descriptor with its copies' values in
 %% place, in descriptor order, and the pid as the spec gives it; every other key the
 %% message needs comes from the spec, and a missing one is the builder's refusal.
-message(#{pid := Pid} = Spec, {Data, Gate}, Slots, {Buffer, Hands}) ->
+message(#{pid := Pid} = Spec, {Data, Gate}, Slots, {Buffer, Hands, Opens}) ->
     Fds = buffer_fds(Buffer) ++ [Fd || Fd <- maps:get(fds, Spec, []), plain(Fd)] ++
-        [{N, fill(Descriptor, list_to_tuple(Values))} || {N, _Count, Descriptor, Values} <- Hands],
+        [{N, fill(Descriptor, list_to_tuple(Values))} || {N, _Count, Descriptor, Values} <- Hands] ++
+        [{N, {core, Index, Generation, Access}} || {N, Index, Generation, Access} <- Opens],
     maps:merge(maps:with(?MESSAGE_KEYS, Spec),
                #{pid => Pid, data_area => {Data, Slots}, file_gate => Gate, fds => lists:keysort(1, Fds)}).
 
@@ -500,11 +540,13 @@ natural(N) -> is_integer(N) andalso N >= 0.
 %% badarg for fds that are not a list of at most one mem entry, of hand-offs and of plain
 %% descriptors.
 fds(Fds) when is_list(Fds), length(Fds) =< ?ERX_PROG_FDS_MAX ->
-    {Mems, Pipes} = lists:partition(fun({_, {mem, _, _}}) -> true; (_) -> false end,
-                                    [Fd || Fd <- Fds, not plain(Fd)]),
-    case {buffer(Mems), hands(Pipes)} of
-        {badarg, _} -> badarg;
-        {_, badarg} -> badarg;
+    {Mems, Rest} = lists:partition(fun({_, {mem, _, _}}) -> true; (_) -> false end,
+                                   [Fd || Fd <- Fds, not plain(Fd)]),
+    {Cores, Pipes} = lists:partition(fun({_, {core_share, _, _}}) -> true; (_) -> false end, Rest),
+    case {buffer(Mems), hands(Pipes), shares(Cores)} of
+        {badarg, _, _} -> badarg;
+        {_, badarg, _} -> badarg;
+        {_, _, badarg} -> badarg;
         Parsed -> Parsed
     end;
 fds(_) ->
@@ -544,6 +586,16 @@ hand({N, {pipe_hand, Number, Descriptor}}) ->
     end;
 hand(_) ->
     badarg.
+
+%% The core opens a spec's fds name, in order, as {N, From, Number}: the open Number of the
+%% image whose file core label is From, each a 64-bit word and From never 0; badarg otherwise.
+shares(Fds) ->
+    Shares = [{N, From, Number} || {N, {core_share, From, Number}} <- Fds,
+                                   ?IS_WORD(From), From =/= 0, ?IS_WORD(Number)],
+    case length(Shares) =:= length(Fds) of
+        true -> Shares;
+        false -> badarg
+    end.
 
 %% The count of a hand-off's copies: its number lies in 1..2^64-1, and the {hand, I} of
 %% its term run from 1 to their count, each once; badarg otherwise.
@@ -596,3 +648,16 @@ words(Bytes) -> [Word || <<Word:64>> <= Bytes].
 has_nul(<<0, _/binary>>) -> true;
 has_nul(<<_, Rest/binary>>) -> has_nul(Rest);
 has_nul(<<>>) -> false.
+
+-doc """
+The label of the running program's image in the session's file core, from which
+a child's start shares the image's core opens as `{core_share, Label, Number}`
+fds: `{ok, Label}`, or `{error, einval}` for a program whose start failed. Only
+the port's owner, the program's handler, reads it; no program names a label.
+""".
+-spec file_label(port()) -> {ok, pos_integer()} | {error, atom()}.
+file_label(Port) when is_port(Port) ->
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_FILE_LABEL, []) of
+        <<"ok", Label:64>> -> {ok, Label};
+        <<$e, _/binary>> = Status -> {error, binary_to_atom(Status)}
+    end.

@@ -109,13 +109,19 @@ class ErxFileCoreTest < Minitest::Test
       ['o->label == label && o->generation == number >> 32 ?', 'o->label == label ?', 'tables', DESC],
     "an ended image's opens left open" => ["\terx_file_image_opens_end(c, label);\n", '', 'tables'],
     "an image's opens limit off by one" => ['im->opens >= c->image_opens', 'im->opens > c->image_opens', 'tables', DESC],
+    "a share that answers more access than its description's" =>
+      ["\t\ta->access = (enum erx_tmp_access)description_of(c, from)->access;\n", "\t\ta->access = ERX_TMP_READ_WRITE;\n",
+       'authority', DESC],
+    "a share made the starter's open, so the receiver's descriptor names another image's row" =>
+      ["\t\ta->open = open_take(c, to_label, from->description);\n", "\t\ta->open = open_take(c, label, from->description);\n",
+       'authority', DESC],
+    "a share into the session's Erlang, outside the programs' pool" =>
+      ["\telse if (erlang_image(to))\n\t\terror = EINVAL;\n", '', 'tables', DESC],
     "a share counted against the starter, not the receiver" =>
-      ["\telse if ((error = open_room(c, to_label)) == 0)\n", "\telse if ((error = open_room(c, label)) == 0)\n", 'tables', DESC],
+      ["\telse if ((error = open_room(c, to_label)) == 0) {\n", "\telse if ((error = open_room(c, label)) == 0) {\n", 'tables', DESC],
     "a close that gives an image's count nothing back" => ["\tim->opens--;\n", '', 'tables', DESC],
     "the programs' rows past the Erlang's reserve" =>
       ["\t    (!erlang_image(im) && c->program_opens >= programs_pool(c)))\n", "\t    false)\n", 'tables', DESC],
-    "the programs' descriptions past the Erlang's reserve" =>
-      ['|| c->program_descriptions < programs_pool(c));', '|| true);', 'tables', DESC],
     'the programs at their pool answered EMFILE' =>
       ["programs_pool(c)))\n\t\treturn (ENFILE);", "programs_pool(c)))\n\t\treturn (EMFILE);", 'tables', DESC],
     "a program's limit applied to the Erlang" =>

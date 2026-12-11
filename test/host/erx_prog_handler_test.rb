@@ -148,6 +148,9 @@ class ErxProgHandlerTest < Minitest::Test
     'a data slot past the program slots admitted' =>
       Mutant.new(file: CORE, original: 'true when Data >= Slots ->', replacement: 'true when Data > Slots ->',
                  caught_by: 'data_slot_past_the_program_slots_is_einval'),
+    "a start that takes a core open's label from its request" =>
+      Mutant.new(file: HANDLER, original: "starter_only({core_share, _, _}) -> true;\n", replacement: '',
+                 caught_by: 'a_start_naming_a_core_label_is_refused'),
     'a refused start that keeps its hand-offs' =>
       Mutant.new(file: CORE, original: '[{hand_drop, Number} || {_, {pipe_hand, Number, _}} <- Made] ++',
                  replacement: '[] ++', caught_by: 'refused_start_undoes_everything'),
@@ -361,7 +364,8 @@ class ErxProgHandlerTest < Minitest::Test
     'a_path_call_behind_a_held_one_takes_a_process_of_its_own' => 'handler_test_',
     'a_path_call_on_the_core_runs_in_the_handler' => 'handler_test_',
     'a_path_call_walks_no_display' => 'handler_test_',
-    'a_path_call_walks_the_export_as_it_stands' => 'handler_test_'
+    'a_path_call_walks_the_export_as_it_stands' => 'handler_test_',
+    'a_start_naming_a_core_label_is_refused' => 'handler_test_'
   }.freeze
 
   # The test function a seeded run of mutant runs: its catching case's own name when that is a

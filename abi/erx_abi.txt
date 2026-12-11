@@ -371,7 +371,9 @@ limit program_cap_limit u32 16
 # to a record the image's file gate carried
 # (docs/design-file-requests.md#the-file-gate-and-the-file-thread), and
 # the image's namespace table replaced whole
-# (docs/design-file-requests.md#one-resolver).
+# (docs/design-file-requests.md#one-resolver), and the image's label in
+# the session's file core, which a child's start shares the image's core
+# opens from (docs/design-programs.md#the-startup-message).
 enum program_control u8
   value started 1
   value send 2
@@ -381,6 +383,7 @@ enum program_control u8
   value data_read 6
   value data_write 7
   value table 8
+  value file_label 9
 # What serves an entry of a program's namespace table as the program
 # driver carries it to the session's file core: a tree of the core, or an
 # owner (docs/design-file-requests.md#one-resolver).

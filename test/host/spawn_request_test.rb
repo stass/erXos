@@ -31,7 +31,7 @@ class SpawnRequestTest < Minitest::Test
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g', '-pthread',
            '-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
-  CASES = %w[encode bound opens undo answer].freeze
+  CASES = %w[encode bound opens undo answer core].freeze
   ABORTED = Signal.list.fetch('ABRT')
 
   # A seeded fault, the case that catches it, and the edit that plants it.
@@ -50,6 +50,8 @@ class SpawnRequestTest < Minitest::Test
       [REQUEST, 'opens', "\t\twalk->opener->close(walk->opener->arg, open);\n\t\treturn (0);\n", "\t\treturn (0);\n"],
     'a failed open leaves the opens before it' =>
       [REQUEST, 'undo', "!= 0)\n\t\terx_spawn_opens_close(opener, opens);\n", "!= 0)\n\t\t(void)opener;\n"],
+    'a core open goes as its row alone' =>
+      [REQUEST, 'core', "\t\terx_etf_put_integer(w, (int64_t)(file->open >> 32));\n", "\t\terx_etf_put_integer(w, 1);\n"],
     'an error reply reads as a spawn' =>
       [REQUEST, 'answer', "\t\treturn (reply->u.error.errnum);\n", "\t\treturn (0);\n"]
   }.freeze

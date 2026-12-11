@@ -111,6 +111,18 @@ int	erx_file_thread_image_start(ErlDrvTermData owner, ErlDrvTermData port, uint6
 int	erx_file_thread_ns_replace(uint64_t label, struct erx_file_ns *ns);
 
 /*
+ * Shares the open number of the image with label from as a new open of the image with label
+ * to, on the same description (docs/design-programs.md, "The startup message"): ERX_OK with
+ * the new open's number in *open and the description's access, ERX_FILE_ACCESS_MODE_READ,
+ * ERX_FILE_ACCESS_MODE_WRITE or both, in *access, which the new open has and never more;
+ * ERX_EINVAL with the core's errno in *refusal when it refuses the share: EBADF when from
+ * holds no such open or to names no live image, EINVAL when to is the session's Erlang,
+ * ENFILE past the programs' pool and EMFILE past to's opens; ERX_ENOMEM.
+ */
+int	erx_file_thread_share(uint64_t from, uint64_t number, uint64_t to, uint64_t *open, unsigned int *access,
+	    int *refusal);
+
+/*
  * Ends the image with label and hands its data area, the session's mapping at area of bytes
  * and the memory object data, to the core's port, which lets them go when it takes the
  * image's end, behind every record of the image still queued. After it returns the core
