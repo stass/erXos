@@ -629,7 +629,12 @@ limit pipes_quota u32 1024
 # The most program ports a session keeps open at once: erx_program_drv.c
 # refuses a start past it with elimit while it checks the spec, before any
 # kernel call, and the gate's event table holds two labels for each
-# (erx_gate_core.h, ERX_GATE_SINKS).
+# (erx_gate_core.h, ERX_GATE_SINKS). The generator derives from it
+# session_file_images, the images a session's file core holds at once,
+# twice the quota, one pool its live programs and those that ended with
+# records in flight share; a start past it is refused with ENOMEM
+# (docs/design-file-requests.md, "An image's incarnation";
+# tools/lib/erx/abi_model.rb, session_file_images).
 limit programs_quota u32 32
 # A running program's entries: its channel's two sides, its doorbell, its
 # data area, its file gate, its budget, its group, the port's IRQ object,

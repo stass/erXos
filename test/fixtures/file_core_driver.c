@@ -1199,6 +1199,37 @@ test_detached(void)
 }
 
 /*
+ * A session runtime's core (erx_file_session_shape) holds its Erlang's image and
+ * ERX_SESSION_FILE_IMAGES programs' images, twice the programs quota, at once:
+ * the next start finds no index, which the file thread answers ENOMEM
+ * (docs/design-file-requests.md, "An image's incarnation").  The core's bytes
+ * are printed, the figure "What the rooms cost" states.
+ */
+static void
+test_session(void)
+{
+	const erx_file_shape_t sh = erx_file_session_shape(true);
+	void *mem = calloc(1, erx_file_core_size(&sh));
+	erx_file_area_t a;
+	small_t w;
+
+	CHECK(mem != NULL, "no memory");
+	w.core = erx_file_core_init(mem, &sh);
+	w.area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	CHECK(w.core != NULL && w.area != MAP_FAILED, "no memory");
+	a = (erx_file_area_t){ .cells = w.area->cells, .slots = w.area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
+	CHECK(erx_file_image_start(w.core, &a, ERX_FILE_OWNER_SESSION, START, &w.label), "the Erlang's image refused");
+	for (uint32_t i = 0; i < ERX_SESSION_FILE_IMAGES; i++)
+		CHECK(erx_file_image_start(w.core, &a, ERX_FILE_OWNER_SESSION, START, &w.label),
+		    "program image %u refused below %u", i + 1, ERX_SESSION_FILE_IMAGES);
+	CHECK(!erx_file_image_start(w.core, &a, ERX_FILE_OWNER_SESSION, START, &w.label), "program image %u started",
+	    ERX_SESSION_FILE_IMAGES + 1);
+	printf("a session core of %u program images: %zu bytes\n", ERX_SESSION_FILE_IMAGES, erx_file_core_size(&sh));
+	printf("ok session\n");
+	small_free(&w);
+}
+
+/*
  * A session's receiver is the owner of the records its port hands it
  * (docs/design-file-requests.md, "Waiting", "A waiting record ends once"):
  * at its end every record of it is answered once.  Image A's owner holds two
@@ -2171,6 +2202,7 @@ main(int argc, char **argv)
 		{ "ended", test_ended },
 		{ "endcancels", test_endcancels },
 		{ "detached", test_detached },
+		{ "session", test_session },
 		{ "receiver", test_receiver },
 	};
 
@@ -2180,6 +2212,6 @@ main(int argc, char **argv)
 			return (0);
 		}
 	}
-	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|receiver|authority|shared|unlinked|tables|short|owners|namespaces|gate|erlang|links|setattr\n");
+	fprintf(stderr, "usage: file_core_driver states|quiet|held|replies|area|whole|publish|trigger|cancels|ended|endcancels|detached|session|receiver|authority|shared|unlinked|tables|short|owners|namespaces|gate|erlang|links|setattr\n");
 	return (2);
 }

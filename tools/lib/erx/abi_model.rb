@@ -310,6 +310,7 @@ module Erx
         exec_window(all_constants, abi.line) if all_constants.key?('exec_window_base')
         fiasco_root_tables(all_constants, abi.line) if all_constants.key?('fiasco_obj_space_slots')
         session_table(all_constants, abi.line) if all_constants.key?('programs_quota')
+        session_file_images(all_constants, abi.line) if all_constants.key?('programs_quota')
         Names.validate(types: types, constants: all_constants, calls: calls,
                        readers: readers, marks: marks, architecture: architecture, line: abi.line)
         commands = validate_commands(by_kind)
@@ -1505,6 +1506,16 @@ module Erx
         line.fail!("a session's handle table of #{entries} entries is past caps_max (#{caps_max})") if entries > caps_max
         add_constant(constants, 'domain_cap_limit', entries, BASE_TYPES.fetch('u32'), line,
                      description: "each domain's handle table, sized for a session's")
+      end
+
+      # The images a session's file core holds at once (docs/design-file-requests.md,
+      # "An image's incarnation"), derived once from its programs quota
+      # (abi/erx_abi.txt, programs_quota): one pool its live programs and those that ended
+      # with records in flight share.
+      def session_file_images(constants, line)
+        add_constant(constants, 'session_file_images', 2 * constants.fetch('programs_quota').value,
+                     BASE_TYPES.fetch('u32'), line,
+                     description: "the images a session's file core holds at once, twice its programs quota")
       end
 
       # The Fiasco root's tables that its domains share (docs/design-fiasco.md, "Handles"

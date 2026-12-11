@@ -398,6 +398,42 @@ typedef struct erx_file_effects {
 
 #define	ERX_FILE_EFFECTS	ERX_WARN_UNUSED_RESULT erx_file_effects_t
 
+/*
+ * A session runtime's core (erx_file_thread.c): its programs' images and
+ * their receivers, each an owner, its own Erlang as one image more, the
+ * image open table every image's opens share, and /tmp's tree on the
+ * core's reserve (docs/design-file-requests.md, "Trees"). It has no lanes,
+ * grants or nodes, so it takes no fill. ERX_SESSION_FILE_IMAGES, twice the
+ * programs quota (abi/erx_abi.txt), is one pool that a session's live
+ * programs and those that ended with records in flight share, so a start
+ * past it finds no index and is refused with ENOMEM. A receiver is a process with an image,
+ * or one whose end the core's port has yet to report: its row outlives its
+ * last image until that report, while the image's index is free at once, so
+ * a start can find an index free and every row held by a handler still
+ * ending. Twice as many owners as images leave room for those.
+ *
+ * Only a runtime whose domain holds a sub-space group starts programs, so
+ * only its core has their images and receivers; every other runtime's core
+ * holds its Erlang's image alone. On Fiasco every page of the core's block
+ * is memory from its allocation, not from its first write, so the
+ * programs' images, each with its request slots' records in flight and
+ * their rooms, would cost a runtime that starts none nearly the whole of
+ * erx_file_core_size.
+ */
+#define ERX_FILE_SESSION_IMAGES	(ERX_SESSION_FILE_IMAGES + 1)
+#define ERX_FILE_SESSION_OWNERS	(2 * ERX_SESSION_FILE_IMAGES)
+
+/* An image's index is its label's low 16 bits, so a core holds at most ERX_FILE_IMAGES_MAX. */
+_Static_assert(ERX_FILE_SESSION_IMAGES <= ERX_FILE_IMAGES_MAX, "a session's images and its Erlang's past ERX_FILE_IMAGES_MAX");
+
+static inline erx_file_shape_t
+erx_file_session_shape(bool programs)
+{
+	return ((erx_file_shape_t){ .images = programs ? ERX_FILE_SESSION_IMAGES : 1,
+	    .owners = programs ? ERX_FILE_SESSION_OWNERS : 0, .opens = ERX_SESSION_FILE_OPENS,
+	    .label_end = ERX_GATE_LABEL_END });
+}
+
 /* The bytes of a core of that shape, which erx_file_core_init lays out. */
 size_t	erx_file_core_size(const erx_file_shape_t *);
 

@@ -36,7 +36,7 @@ class ErxFileCoreTest < Minitest::Test
                  thread: ['-fsanitize=thread'] }.freeze
   MODES = { 'states' => :address, 'quiet' => :address, 'held' => :address, 'replies' => :address, 'area' => :address, 'whole' => :address,
             'publish' => :thread, 'trigger' => :address, 'cancels' => :address, 'ended' => :address,
-            'endcancels' => :address, 'detached' => :address, 'receiver' => :address,
+            'endcancels' => :address, 'detached' => :address, 'session' => :address, 'receiver' => :address,
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
             'short' => :address, 'owners' => :address, 'namespaces' => :address, 'starts' => :address,
             'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address }.freeze

@@ -93,7 +93,7 @@ item(id: :tmp_tree_cell_pages_kept, title: "/tmp's tree in the core: the keep dr
 
 item(id: :file_requests_package_4_session_core, title: "files, file requests package 4: the session's file core in C, for 0.2", severity: :high) {
   body(text: """
-    files, package 4 of [design-file-requests.md](design-file-requests.md#order-of-work), the
+    files, package 4 of [plan.md](plan.md#order-of-work-file-requests), the
     session's file core in C with its file gate, which release 0.2 takes (decision 7): the record's
     C layouts generated from `abi/protocols/file.txt` with their decoder fuzz target, the message
     gates on Fiasco, the one C resolver, the core with its file thread, slots and reply cells, the
@@ -130,7 +130,7 @@ item(id: :file_requests_package_4_session_core, title: "files, file requests pac
 
 item(id: :file_requests_package_5_serving_cores, title: "files, file requests package 5: the serving cores and their record lanes, for 0.2", severity: :high) {
   body(text: """
-    files, package 5 of [design-file-requests.md](design-file-requests.md#order-of-work), the
+    files, package 5 of [plan.md](plan.md#order-of-work-file-requests), the
     serving cores and the record lanes between cores, which release 0.2 takes for every tree, with
     the mitigations of its security trade-off: lanes read once and bounds-checked, a fuzz target
     for each lane reader and exhaustive model tests. Built, on the host alone: a pair of record
@@ -564,7 +564,7 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     `erx_file_open_setattr` and `erx_file_open_close`; each answers in an
     `erx_file_tmp_answer_t`. `prim_file`'s `core` provider kind (`erx_core_file` and its NIFs) is built and /tmp's entry
     names it (`prim_file_core_kind_gaps`). What is left: the session's Erlang off erx_ramfs for
-    its own /tmp, since a program and the Erlang must see one tree; and the rest of "The /tmp step" of
+    its own /tmp, since a program and the Erlang must see one tree; and the rest of "The handler's places" of
     docs/design-file-requests.md: the resolver's wiring into the step over the table each
     image starts with, answering a path call only when every path lands on a `core` entry or
     fails while on one, and a bare `elsewhere` (status -4) otherwise, a `handler` entry, the
@@ -611,7 +611,7 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
   see(target: "docs/design-file-requests.md#descriptions").
   see(target: "docs/design-file-requests.md#trees").
   see(target: "docs/design-file-requests.md#one-resolver").
-  see(target: "docs/design-file-requests.md#the-tmp-step").
+  see(target: "docs/design-file-requests.md#the-handlers-places").
 }
 
 item(id: :prog_provider_kind_catch_all, title: "programs, erx_program:provider_kind/1 gives every provider but core the owner kind", severity: :medium) {
@@ -624,10 +624,10 @@ item(id: :prog_provider_kind_catch_all, title: "programs, erx_program:provider_k
     `handler` before it, `release`, `{erofs, _}` and `ended` to `handler`) and none for
     anything else; `abi/erx_abi.txt`'s `file_provider_kind` names its values `core`, `grant`
     and `handler` as Erlang does, where it has `tree` and `owner`. The case "A provider
-    crosses as its kind" of the /tmp step's tests, with the catch-all as its seeded fault.
+    crosses as its kind" of "The handler's places", with the catch-all as its seeded fault.
     """).
   see(target: "docs/design-file-requests.md#one-resolver").
-  see(target: "docs/design-file-requests.md#the-tmp-step").
+  see(target: "docs/design-file-requests.md#the-handlers-places").
   tag(name: :bug).
 }
 
@@ -638,12 +638,12 @@ item(id: :file_handler_kinds_after_package5, title: "files, the release slice, E
     call on them still pays the gate's step answered `elsewhere` before its channel request,
     and the handler's path call's and description's processes stay for them alone. Each
     needs a provider the core can answer: the release slice as a tree of the core (a later
-    design of "Order of work"), an EROFS image as an owner's tree, and an ended entry
+    design of plan.md's "Order of work: file requests"), an EROFS image as an owner's tree, and an ended entry
     answered by the step itself. Until then the cost is the `elsewhere` leg of
     `file_tmp_elsewhere_leg` on each such call.
     """).
-  see(target: "docs/design-file-requests.md#the-tmp-step").
-  see(target: "docs/design-file-requests.md#order-of-work").
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+  see(target: "docs/plan.md#order-of-work-file-requests").
   tag(name: :planned_feature).
 }
 
@@ -773,4 +773,5 @@ item(id: :file_core_session_over_budget, title: "files, a session's file core is
     """).
   tag(name: :bug).
   see(target: "docs/design-file-requests.md#the-file-core").
+  closed(as: :done, note: "session_file_images is derived as twice programs_quota (tools/lib/erx/abi_model.rb), 64 images, and a session's core, erx_file_session_shape in include/erx/file_core.h, is 10,127,504 bytes, down from 39,824,528 (file_core_driver's session mode, which also shows the start past the 64 programs' images refused; abi_limits_test). Rooms stay one for each slot a data area may have, 16, since erx_program:start/1 may give a program 16 slots").
 }

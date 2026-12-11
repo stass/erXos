@@ -2,7 +2,7 @@
 
 item(id: :programs_file_requests_on_raspberry_pi_4, title: "programs, file requests: on the Raspberry Pi 4 a program's small file calls on `/tmp`...", severity: :high) {
   body(text: """
-    programs, file requests ([design-file-requests.md](design-file-requests.md#order-of-work)): on the
+    programs, file requests ([plan.md](plan.md#order-of-work-file-requests)): on the
     Raspberry Pi 4 a program's small file calls on `/tmp` take 82 to 218 times Linux's on the same board and its
     64 KiB calls 10 to 19 times, and under HVF a call on `/data` costs 2.5 to 16 times the same call on `/tmp`
     ([the measurements](design-file-requests.md#the-measurements), with their hosts and builds). Built: package
@@ -19,7 +19,7 @@ item(id: :programs_file_requests_on_raspberry_pi_4, title: "programs, file reque
     [design-tmp.md](design-tmp.md) (the grant that holds the tree) that the design's table of changes names,
     each rewritten onto the design as the package that changes it lands.
     """).
-  see(target: "docs/design-file-requests.md#order-of-work").
+  see(target: "docs/plan.md#order-of-work-file-requests").
   see(target: "docs/design-file-requests.md#the-measurements").
   see(target: "docs/design-files.md").
   see(target: "docs/design-programs.md").

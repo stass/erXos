@@ -1749,7 +1749,7 @@ item(id: :fiasco_backend_message_gates, title: "Fiasco backend, message gates", 
     """).
   see(target: "docs/design-fiasco.md#message-gates").
   see(target: "docs/design-fiasco.md#the-call-table").
-  see(target: "docs/design-file-requests.md#order-of-work").
+  see(target: "docs/plan.md#order-of-work-file-requests").
   tag(name: :planned_feature).
 }
 

@@ -425,6 +425,196 @@ tests come first or with the ladder they test:
    triggers it, the layer that injects it and the seed that removes it.
    A row without all three does not land.
 
+## File request work
+
+[File requests](design-file-requests.md) makes a file call a fixed
+record answered by one file core in each domain and one owner for each
+tree, along [its ladder](design-file-requests.md#the-ladder) of rungs.
+Its work lands in the packages of
+[Order of work: file requests](#order-of-work-file-requests).
+
+### Order of work: file requests
+
+One change at a time toward the design, each measured alone against
+the rows of [the ladder](design-file-requests.md#the-ladder) it is
+expected to move before the next lands on it, in the ladder's order.
+Each estimate is restated from the package before it, never from the
+legs stamped before the work began.
+
+0. **Measure what is not yet measured.** The request by names, the
+   data cache and the lean path are measured
+   ([What the first steps measured](design-file-requests.md#what-the-first-steps-measured)).
+   Still to measure: the round trip from a session to the volume's
+   process, about 30 us, split into the connection, the volume's
+   process and its step; F2FS's step profiled for a lookup, a
+   `getattr` and a 4 KiB read with every block in memory; the cache's
+   insert and eviction on a miss; the lean path and the cache together
+   on the board, the `posix` file rows on `/data` on the board, and
+   Linux's own F2FS on the same card; a create, an unlink and a 4 KiB
+   write on `/data`, each split into the volume's step and the
+   device's write; and how many of a program's file calls in the
+   programs and shell suites land on the release slice.
+1. **Rung 1.** The request by names; `st_blksize` with stdio's buffer
+   is in the code; and musl's `__map_file` maps with `MAP_PRIVATE`
+   ([Mapped files](design-file-requests.md#mapped-files)), a change of
+   one flag in `musl/src/time/__map_file.c`, which lands with its
+   regression test, "musl reads its files from any tree" of
+   [Tests](design-file-requests.md#tests).
+2. **Rung 2, F2FS keeps the data it read.** The block cache's data
+   kind and its share. Erlang, the storage domain alone.
+3. **Rung 3, one owner,** in three changes measured apart. First the
+   hops alone: one owner for each tree, with grants, opens and records
+   as rows, and the owner's replies with `[nosuspend, notify]`; each
+   domain's one sender, through which every record for another domain
+   goes, running with `async_dist`, keeping the domain's two pools of
+   `file_records` and closing an ended caller's opens; and the record's
+   operations and `file_records`, declared once in
+   `abi/protocols/file.txt` and emitted as a term grammar
+   ([The file record](design-file-requests.md#the-file-record),
+   [Crossings](design-file-requests.md#crossings),
+   [Admission](design-file-requests.md#admission)). F2FS's volume is
+   built as its tree's owner first and measured against a caller of
+   its own; then every tree, the bridge among them
+   ([The bridge](design-file-requests.md#the-bridge)), cuts over in
+   one step with the volume already the owner, so no forwarding hop
+   from a grant to the volume and no client or server that speaks both
+   protocols ever ships. The grant processes, 9P2000.L's term profile
+   inside the machine, the fid owners and a tree service's facet
+   quantities go with this change. Second the binary form of the same
+   declaration in the messages in place of the terms, written and read
+   with the Erlang codec generated with the C layouts
+   ([The record's binary form](design-file-requests.md#the-records-binary-form)),
+   by whichever of this change and package 4 comes first. Third
+   F2FS's step, if package 0's profile says what it spends. The
+   session's path call's and description's processes stay until
+   package 4 for `/tmp` and until package 5 for every other tree.
+   Erlang, every domain. Package 3 serves no record lock: a lock call
+   is refused
+   ([Crossings](design-file-requests.md#crossings), "Cancels at
+   rung 3").
+
+   **3b. Record locks**, built once Fiasco has signal handlers
+   ([design-fiasco.md](design-fiasco.md#vcpu-upcalls-on-fiasco)) and
+   `exec` ([track Q](#track-q-the-second-tier)), so its place in this
+   order is set by those and not by the ladder: the lock table
+   `erx_fs_locks` beside each owner, `fcntl`'s `F_GETLK`, `F_SETLK`
+   and `F_SETLKW` and `lockf` in `liberx`, and the cancel of a waiting
+   lock by a caught signal and by an `exec`'s quiesce
+   ([Record locks](design-file-requests.md#record-locks),
+   [Waiting](design-file-requests.md#waiting)). The lock mark is a rule
+   of whatever holds the session's descriptions when 3b lands: the
+   session's description process before package 4, the core from
+   package 4 on. The design's cases that take a record lock, wait for
+   one or cancel a waiting one land with it. Erlang, `liberx`.
+4. **Rung 4, the session's core.** First the declaration's terms
+   alone: `file.txt` declares every term of both forms that
+   [The record's binary form](design-file-requests.md#the-records-binary-form)
+   gives it, which changes what owners, the bridge, the sender and the
+   clients exchange at rung 3: a `link` at the end of every place in
+   place of the open flag `nofollow`, and `EMLINK` answered at a last
+   link the place does not follow; a qid in each `readdir` entry;
+   `valid` a list of `@p9_getattr_mask`'s names; a `size` in
+   `getxattr`'s and `listxattr`'s replies; the marks `caller` and
+   `owner`, the caller's cases, named values and records, and
+   `erx_file_grammar` taking the form, so an owner refuses a caller's
+   record; and the generator's kind word `@NAME`. It lands with the
+   owners', the bridge's and the clients' suites and the term rows of
+   [Tests](design-file-requests.md#tests); it moves no row of the
+   ladder, so it is measured by nothing but those suites. Then the
+   binary form on the host alone: the numbers, the version, the C
+   layouts, decoders and writers, `erx_file_record`, the differential
+   test and the fuzz targets. It changes no term, so every difference
+   the differential test finds is in the new code, and it serves rung
+   3's second change as well, whichever lands first. Then the gate,
+   the file thread, request slots and cells, with every record handed
+   to the session's Erlang as its owner, and the throwaway `fstat`
+   step through the gate with the real decoder and the open table,
+   measured under HVF and on the board. Then the core's descriptions
+   and `/tmp`'s tree, and the start call that carries each image's
+   table: the `/tmp` step. `/tmp` moves into the core in one step with
+   both its other callers, since a program and the runtime's Erlang
+   must see one tree: `prim_file`'s `core` provider kind for the
+   runtime's Erlang, and for images the resolver's wiring over the
+   tables their starts carry, every path call and every call on a core
+   open through the gate, the bare `elsewhere`, the start's shares of
+   core opens and the image's controls `cwd`, `place` and `open`
+   ([The handler's places](design-file-requests.md#the-handlers-places)).
+   The handing of records to the handler and the gate's throwaway
+   `fstat` of a handler's open go in the same step, and so does the
+   handler's `file_record` step. The resolver's pure function, with
+   its differential test against `erx_path` and its fuzz target, is
+   built before the gate, since the core cannot answer a program's
+   path call without it; only its wiring into the core and `prim_file`
+   waits for this place.
+
+   Between the `/tmp` step and package 5 the core holds only `/tmp`,
+   and a grant crosses as `handler`: the core answers a call only when
+   it lands wholly on `/tmp`, any other is answered `elsewhere`, and
+   the handler resolves the whole call through its path call's and
+   description's processes and makes through the core every open that
+   lands on `/tmp`. So every call off `/tmp` pays the gate's step, and
+   no record leaves the core for an owner: an open off `/tmp` is the
+   handler's, held by its description's process, and every record on
+   it goes as before the step, the owner numbering its open as a row of
+   its grant, the description's process reaching it through
+   `erx_file_remote`, bare for an owner of the session's runtime and
+   through the sender for another domain's, a reply finding its record
+   by the reference it was sent under, an owner's end answering `EIO`
+   to what it held by the sender's monitor, and the sender's end ending
+   the runtime as a permanent child of `kernel_sup`. The C core never
+   holds a pid, never forms a term for the sender and needs no second
+   sender beside its port, and the step needs no facet map, since the
+   `windows` rule and the join of `/dev` and `/etc` decide only places
+   the core answers `elsewhere`. Its boundary's tests and counting rows
+   take `/data` as the place the handler serves. A release without
+   package 3 takes the same step unchanged: the handler serves every
+   other tree through whichever client the domain has.
+5. **Rungs 5 and 6, the serving core and its record lanes.** The
+   domain library's record lanes with the connection, each bell bound
+   by its reader to its file thread; the core of every runtime that
+   serves files taking their records on its file thread and handing
+   them to its owners, for every tree, with the grant and open rows
+   and their checks in the core, and `erx_fs_owner`'s copies of them
+   and their Erlang cases gone in the same package; then the owners'
+   fills, change reports and the opens of the core's node rows, F2FS's
+   volume first, then FAT's and EROFS's
+   ([The serving core](design-file-requests.md#the-serving-core), "Each
+   tree"). The core's entries become the domain's count once
+   `prim_file` is on the core, and the sender of package 3 goes. In the
+   session the core then makes owner opens' descriptions and hands each
+   record on a grant's place to its owner, over the record lane to
+   another domain's and through its port to its own runtime's, which
+   answers by `erx_file:reply/2`: a grant's entry crosses as `grant`,
+   and `liberx`'s handler opens of a grant's files and the `elsewhere`
+   answer for a grant's place go, with the facet map arriving in the
+   core, which then resolves the places the `windows` rule and the join
+   of `/dev` and `/etc` decide
+   ([One resolver](design-file-requests.md#one-resolver)). The
+   boundary's tests and counting rows move from `/data` to a place the
+   handler serves. The handler's path call's and description's
+   processes stay for the entries that stay `handler`, the release
+   slice, an EROFS image and an ended entry, a gap
+   ([The handler's places](design-file-requests.md#the-handlers-places))
+   that the tracker's `file_handler_kinds_after_package5` holds.
+
+Packages 1 to 3 and 3b are Erlang, `liberx` and musl, and need
+nothing of packages 4 and 5. Package 4 rests on nothing of erXos's
+kernel: it changes the backend's gate row, the root's making of a gate
+and the stubs of the calls, with no patch to Fiasco. Package 5 adds a
+lane kind to the domain library. Release 0.2 takes packages 1 and 2,
+package 3 without locks if it is complete, package 4, and package 5
+for every tree, with the downside the design's Security section
+publishes ([The serving core's trade-off](design-file-requests.md#security));
+package 3b follows 0.2
+([Decisions taken](design-file-requests.md#decisions-taken)).
+
+Later, each after its measurement and with a design of its own: the
+release slice as a tree of the core, a file thread for each CPU of the
+run, a read that makes one copy, a mapping of a file's own pages,
+coherent between sessions, and buffered writes in F2FS
+([design-f2fs.md](design-f2fs.md)), if package 0's write rows show the
+device's write is most of a write.
+
 ## Grant work
 
 [Grants](design-grants.md) owns who may reach which service: one
@@ -436,8 +626,8 @@ runs with Strata, carried in the tree at `tools/strata/`; each refusal
 is a constraint of it with one sample that breaks only it, and no step
 adds a grant rule in Ruby. Its eight steps follow
 package 3 of
-[design-file-requests.md](design-file-requests.md#order-of-work), one
-owner for each tree, which removes the per-grant file process, and run
+[the file-request work](#order-of-work-file-requests), one
+owner for each tree ([design-file-requests.md](design-file-requests.md#the-construction)), which removes the per-grant file process, and run
 in the order of
 [Order of work: grants](#order-of-work-grants), each one
 branch with its tests and seeded faults.
@@ -461,8 +651,8 @@ this order. A decision named D1 to D8 is that design's
 names are rows of its [Tests](design-grants.md#tests).
 
 The design starts once package 3 of
-[design-file-requests.md](design-file-requests.md#order-of-work), one
-owner for each tree, has landed, since that package removes the
+[the file-request work](#order-of-work-file-requests), one
+owner for each tree ([design-file-requests.md](design-file-requests.md#the-construction)), has landed, since that package removes the
 per-grant file process whose quantities step 1 deletes
 ([Grant work](#grant-work)). Each step is one branch, with its
 tests and seeds, and updates, in the same branch, the book's status
@@ -2183,13 +2373,17 @@ MSIs.
   and M13's installation, whose first boot formats erXos's F2FS on the
   data and vault partitions
   ([design-storage.md](design-storage.md#the-first-boot)); the first
-  packages of [design-file-requests.md](design-file-requests.md#order-of-work),
-  the request by names and F2FS keeping the data it read, and one
+  packages of [the file-request work](#order-of-work-file-requests),
+  the request by names
+  ([design-file-requests.md](design-file-requests.md#requests-by-names-and-stdios-buffer))
+  and F2FS keeping the data it read
+  ([design-file-requests.md](design-file-requests.md#what-a-server-keeps)), and one
   Erlang owner for each tree, without record locks, if it is complete,
-  the session's file core in C with its file gate (package 4),
+  the session's file core in C with its file gate (package 4,
+  [design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread)),
   and the serving cores and their record lanes for every tree, F2FS
   on `/data` and on drives, FAT, EROFS and the media trees (package
-  5), whose wider fault scope, a memory error in a serving runtime's
+  5, [design-file-requests.md](design-file-requests.md#the-serving-core)), whose wider fault scope, a memory error in a serving runtime's
   C ending every tree it serves, is a published downside of 0.2 with
   the mitigations its design requires
   ([design-file-requests.md](design-file-requests.md#security)),

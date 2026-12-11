@@ -345,7 +345,7 @@ What the records establish, and what they do not:
    trip from the session to the volume's process in the storage domain
    with the volume's step, and 1 to 2 us the reply. Those 30 us are
    not split into the connection, the volume's process and its step;
-   [package 0](#order-of-work) splits them.
+   [package 0](plan.md#order-of-work-file-requests) splits them.
 
 The lean path is a prototype and not rung 3: its handler answers,
 which no design has it do, and it leaves `open` and `close` on the old
@@ -431,59 +431,6 @@ survey. Three of its points shape this design.
   sizes a stream's buffer from `st_blksize` at its first read or write
   (`lib/libc/stdio/makebuf.c`, `__swhatbuf` and `__smakebuf`), so a
   pass over a file costs one read per block, not one per kilobyte.
-
-## What the code does today
-
-A `pread` of a file in `/tmp`, from the caller to the bytes and back:
-
-1. `liberx` writes a term in the external format, the request
-   `{file, pread, Open, Offset, Count, DataSlot}` in a frame
-   `{erx_prog, Version, Slot, Request}`, to the outbound lane and rings
-   the session's doorbell
-   (`liberx/program/channel.c`, `erx_prog_channel_request`;
-   `abi/protocols/prog.txt`, the `file` cases). The thread then waits
-   for its reply in its request slot.
-2. The session's event table schedules the port's input task
-   (`otp/erts/emulator/sys/erxos/erx_event.c`, `deliver`). The task
-   copies the frame out of the lane, checks it with the funnel's
-   channel mode, takes a credit and delivers
-   `{erx_channel, Port, Frame}` to the handler
-   (`erx_program_drv.c`, `input_run`, `record_check`,
-   `frame_deliver`).
-3. The handler steps its pure core, which finds the open in its
-   `opens` map and sends the request to the open-file description's
-   process (`erx_prog_handler_core`, `erx_file_description`).
-4. The description sends the record `{read, Tag, Open, Offset, Count}`
-   through `erx_file_remote` to `/tmp`'s owner, tagged with a fresh
-   reference, under a monitor (`erx_file_remote:put_record/2`). The
-   owner checks it, runs the tree's step and answers
-   (`erx_fs`, `erx_fs_owner:local_record/3`, `erx_ramfs`,
-   `erx_ramfs_core:step/4`).
-5. The bytes return to the description and to the handler, which
-   copies them into the data area's slot through the port and sends
-   the reply, a term on the inbound lane (`erx_program:data_write/3`,
-   `erx_program:send/2`).
-6. The program's event executor reads the frame and wakes the
-   requester, which decodes the term and copies the slot into the
-   caller's buffer (`liberx/program/channel.c`,
-   `erx_prog_channel_frame`).
-
-A 4 KiB `pread` or `pwrite` is five Erlang messages, one monitor and
-one alias made and dropped, two calls of the port and two or three
-copies of the payload. A path call adds the resolution, in Erlang over
-the program's narrowed table (`otp/erts/preloaded/src/erx_path.erl`,
-`prim_file:erx_call_at/3`), and a fid made and ended around its one
-request.
-
-A file on `/data` takes the same steps to the description or the path
-call's process. From there `erx_file_remote` sends each request as a
-distribution message on the session's connection to the storage
-domain, whose funnel hands it to the session's grant, an `erx_fs`
-process. The grant decodes it and calls the volume's process for each
-callback (`erlang/apps/erx_f2fs/src/erx_f2fs.erl`, `call/2`, a
-`gen_server` call to `erx_f2fs_volume`), which runs F2FS's step over
-its metadata cache and, for a file's data, asks the block window for
-the device's blocks. The replies return the same way.
 
 ## The construction
 
@@ -1082,7 +1029,7 @@ a body the status selects:
 | `wait` | -1 | a core, to a program at the gate | none |
 | `held` | -2 | an owner, to the record's sender | none |
 | `walked` | -3 | an owner, to a record that holds a place | the place field the walk stopped in, a `u8` counting the record's place fields from 0; the count of names walked, a `u8`; what it met, an `i32` that is 0 at a link and the errno otherwise; and the qids' bytes, with the qids in the tail |
-| `elsewhere` | -4 | a core, to a program's path call at the gate, and to nothing else: never to a call on an open, an Erlang caller or an owner's record | none: the call changed nothing and nothing is written back, and the program sends the same call to its handler ([The `/tmp` step](#the-tmp-step)) |
+| `elsewhere` | -4 | a core, to a program's path call at the gate, and to nothing else: never to a call on an open, an Erlang caller or an owner's record | none: the call changed nothing and nothing is written back, and the program sends the same call to its handler ([The handler's places](#the-handlers-places)) |
 
 The four statuses that are not errors are numbered below 0 in
 `file.txt`, so no errno takes one. A program sees `ok`, an errno,
@@ -1660,7 +1607,7 @@ NIF reads from the boot image's pages, and an EROFS image, which
 reaches both as it does today. For a program's record the session's
 `erx_fs` process over those providers is the owner. Whether the release
 slice becomes a tree of the core is decided by how many of a program's
-calls land on it, which [package 0](#order-of-work) counts.
+calls land on it, which [package 0](plan.md#order-of-work-file-requests) counts.
 
 ### Crossings
 
@@ -1922,9 +1869,9 @@ signal handler, since `sigaction` refuses one
 (`liberx/program/signal.h`), and no `exec`, so no program sends a
 cancel. Rung 3 serves no record lock: a lock's wait must end at a
 caught signal and at an `exec` ([Waiting](#waiting)), so locks are
-package 3b, built once Fiasco has both
-([Order of work](#order-of-work)). Until then a lock call answers as
-it does today: `fcntl`'s `F_GETLK`, `F_SETLK` and `F_SETLKW`, and so
+built once Fiasco has both
+([plan.md](plan.md#order-of-work-file-requests)). Until then a lock
+call is refused: `fcntl`'s `F_GETLK`, `F_SETLK` and `F_SETLKW`, and so
 `lockf` (`musl/src/misc/lockf.c`), answer `EINVAL`, as every command
 `erx_prog_fd_fcntl` does not serve does (`liberx/program/fd.h`), and
 an owner answers a `lock` or `getlock` record `ENOTSUP`
@@ -2239,9 +2186,10 @@ whose generation reaches the largest the label holds is retired and
 never given out again, as a capability slot retires before its
 generation wraps; the label's width is a limit of `abi/erx_abi.txt`
 ([design-fiasco.md](design-fiasco.md#message-gates)). A session's core
-holds at most `session_file_images` images at once, its live programs
-and those that ended with records in flight; a start past it is
-refused with `ENOMEM`.
+holds at most `session_file_images` images at once, one pool that its
+live programs and those that ended with records in flight share, which
+the generator derives as twice `programs_quota` (`abi/erx_abi.txt`),
+64; a start past them finds no index and is refused with `ENOMEM`.
 
 The file thread is a worker, so it sits at seat 0 of its runtime's run
 ([design-runtime.md](design-runtime.md#cpus-and-threads)). On Fiasco a
@@ -2514,10 +2462,9 @@ owner numbers its own opens, and the description keeps that number; a
 reply finds its record by the record's tag ([Waiting](#waiting)).
 Once that owner has ended, so has its open, and
 every record on the description but its `close` answers `EIO`, as an
-open the server ended does. A session's core makes an owner open's
-description from package 5 on; before it every open off the core's
-trees is the handler's, and no record leaves the core for an owner
-([The `/tmp` step](#the-tmp-step)). `fstat` and every other
+open the server ended does. An open the handler makes on a place it
+serves is the handler's, and no record on it reaches the core
+([The handler's places](#the-handlers-places)). `fstat` and every other
 record on a node of a tree the core holds is answered from the tree in
 the step, the core encoding `getattr`'s reply head from the tree's
 attributes, with `dev` from the description's entry and the user and
@@ -2550,17 +2497,15 @@ the step performs, the provider `prim_file` names `core` for `/tmp`;
 `grant`, an owner's grant, whose records the core hands to the owner;
 and `handler`, a place the program's handler serves, at which the
 step answers the whole call `elsewhere` and the handler resolves it
-again from its start ([The `/tmp` step](#the-tmp-step)).
+again from its start ([The handler's places](#the-handlers-places)).
 `erx_program:provider_kind/1` is the one place an Erlang provider
 becomes a kind: one clause for each provider `prim_file` has, `core`,
 `{grant, _, _}`, `release`, `{erofs, _}` and `ended`, and none for
 anything else, so a provider `prim_file` gains fails the start with a
 `function_clause` until it is given a kind, and never crosses as
 another. The release slice, an EROFS image and an ended entry are
-`handler`, after package 5 too, a gap the `/tmp` step states
-([The `/tmp` step](#the-tmp-step), "What stays `handler` after package
-5"); a grant is `grant` from package 5 and `handler` before it, when
-the handler serves every place off the core's trees.
+`handler`, a gap
+[The handler's places](#the-handlers-places) states.
 
 An image's table is set at its start: the start call carries it with
 the image's working directory, user and group, so no live image is
@@ -2600,6 +2545,250 @@ resolution, by the rule that keeps a program from a facet of the
 `erx_path`, the same contract in Erlang, stays in the tree as the
 oracle the C function is tested against, and ships in no image.
 
+### The handler's places
+
+A program's handler serves the places of the kind `handler`. Its own
+names, `/dev/tty` and a first `/dev/draw`, are the handler's by intent
+([Open decisions](#open-decisions)). The release slice, an EROFS image
+and an ended entry are `handler` too ([One resolver](#one-resolver)),
+and that is a gap, not an intended route: every path call on them pays
+the gate's step before the channel, and the handler's path call's and
+description's processes stay for them alone. The tracker's
+`file_handler_kinds_after_package5` holds it, and the release slice as
+a tree of the core is a later design
+([plan.md](plan.md#order-of-work-file-requests)).
+
+One construction joins the core and the handler: **gate first, else
+the handler, and each call has one resolver.** Every path call goes
+through the gate first. The core answers it only when it lands wholly
+on the core's entries: when the resolution of each of its paths over
+the image's table ends in an action on an entry of the kind `core` or
+`grant`, or fails while every entry it has stood on is of those kinds.
+Every other outcome, an entry of the kind `handler`, the table's empty
+root or a name that no entry of the image's table places, the core
+answers `elsewhere`, a bare status: it has changed nothing and writes
+nothing back. `liberx` then sends the original call, as the program
+made it, on the channel, and the handler resolves the whole call from
+its start over its own table, joined as it always is with the
+session's `/dev` and `/bin` (`erx_prog_handler_core:joined/3`). No
+half-made resolution ever passes from one side to the other, so a call
+has one resolver, one count of 32 links, one `TRAILINGSLASH`, one set
+of operation flags and one table, and the contract of
+[design-files.md](design-files.md#resolving-a-path) holds for it whole,
+whichever side resolves it. And whichever side resolves it, **every
+open that lands on `/tmp` is a core open**: its description is a row
+of the core, and every later call on it goes through the gate. The
+handler is no owner of the core, so the core hands it no record.
+
+**What follows from it.** In these cases `/h` stands for a place the
+handler serves.
+
+* A link across the boundary needs no rule of its own. With `/tmp/l` a
+  link to `/h/m/`, the core reads the link, reaches `/h`'s entry,
+  which is `handler`, and answers `elsewhere`; the handler reads
+  `/tmp/l` again on its own walk, so the link counts once in its one
+  count and the `/` its text ends with sets `TRAILINGSLASH` in its
+  resolution, as the contract requires. What the core walked is
+  dropped, and cost one step.
+* A name the core cannot place is not missing. `/dev` and `/bin` are
+  entries of the handler's joined table alone, and the empty root, `/`
+  with the names of its mount points, is no tree. The core answers
+  each `elsewhere`, never `ENOENT`, so `stat("/bin/ls")` and
+  `open("/dev/null")` answer as the handler's table makes them.
+* `EXDEV` is decided from where the two paths resolved, never from
+  which side serves them or from the way of a descriptor. The core
+  answers a `rename` or a `link` only when both its paths land on its
+  own entries, and then by the rule of
+  [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote): two paths on
+  one tree through entries of the same rights are performed, and two
+  of other rights answer `EXDEV`. When either path reaches anything
+  else the whole call is `elsewhere`, and the handler resolves both
+  paths and applies the same rule to where they ended: `/tmp/a`
+  renamed to `/h/b` answers `EXDEV`, and `/tmp/a` renamed to
+  `/h/back/b`, where `/h/back` is a link to `/tmp/d`, is performed
+  within `/tmp`, as a rename to `/tmp/d/b` is.
+* A call any of whose paths starts at a directory the handler opened
+  goes straight to the channel, since the core holds nothing to start
+  from. So a `renameat` or a `linkat` that names one directory of each
+  side has one route, the channel, and one resolver, the handler.
+
+**Which calls take the gate.**
+
+| The call | The way |
+| --- | --- |
+| A path call each of whose paths starts at `/`, at the working directory or at a directory open of the core: `open`, `stat`, `lstat`, `access`, `mkdir`, `unlink`, `rmdir`, `rename`, `link`, `symlink`, `readlink`, `chmod`, `chown`, `utimens`, `truncate`, `chdir` and the `at` forms of each | the gate; on `elsewhere`, the same call on the channel |
+| A path call any of whose paths starts at a directory open of the handler | the channel alone |
+| A call on an open of the core: `read`, `write`, `readv`, `writev`, `pread`, `pwrite`, `getdents`, `lseek`, `fstat`, `fsync`, `ftruncate`, `fchmod`, `fchown`, `futimens`, `fchdir`, `fcntl`'s `F_GETFL` and `F_SETFL`, and `close` | the gate, answered in the step |
+| A call on an open of the handler, `fchdir` among them | the channel; nothing on it goes through the gate |
+| A terminal's `ioctl`, a spawn, an exec, a signal, an exit and every other request of the program protocol | the channel, unchanged |
+
+**What the handler does on `/tmp`.** The handler's resolution walks a
+`core` entry as `prim_file` walks one: by names, through `prim_file`'s
+`core` provider, each walk and each link read a step of the core
+([Trees](#trees)), so a link it reads on `/tmp` counts in its one
+count. It keeps no starting place of its own: for a path from the
+working directory, or from a directory open of the core, it asks the
+image's port with the control `place`, which answers the image's
+working directory, or the place that directory's description holds
+([Descriptions](#descriptions)), and `EBADF` for a number the image's
+table does not hold. An action that ends on a `core` entry and is not
+an open, a `stat`, a `mkdir`, an `unlink`, a `rename` within `/tmp`,
+the handler performs by names through the same provider, under the
+rights of the program's entry, which it checks as it checks those of
+every place it serves. An open that ends there it hands to the core
+through the image's port with the control `open`: the entry, named by
+its mount point, the names below its root, the access mode, the open's
+options and the mode a create gives. The core finds the entry at that
+mount point in its own copy of the image's table and takes its rights
+and `dev` from there, never from Erlang; it refuses an entry of
+another kind, checks the access mode against the rights as every open
+does, `EROFS` for a write through a read-only entry, looks the names
+up from the entry's root with no link followed, so that a name made a
+link since the handler's walk answers an error and leads nowhere, and
+installs the open's number in that image's table alone (the steps of
+`include/erx/file_core.h`, whose opens name nothing for another
+image). The handler answers the channel's `open` with that number,
+and `liberx` makes the object a core open. Only the open takes its
+rights from the core's copy, because only an open keeps them: its
+description holds them as its authority and passes them with every
+share, while the handler's other actions end with their answer.
+
+**One table for each call.** The first open of `/dev/draw` replaces an
+image's table while its other threads may be calling
+([One resolver](#one-resolver)). A call still has one table. The
+core's look at it is one step under the core's lock, which holds one
+table throughout; an `elsewhere` carries nothing out of that step; and
+the handler resolves the call over the table it holds when it takes
+the request, an Erlang value that no replace changes. The replace
+changes only `handler` entries, the one at exactly `/dev`
+(`erx_prog_handler_core:window_dev/2`) and, should the open decision's
+recommendation be taken, the one at `/dev/draw`, so
+whether a call lands wholly on the core's entries is the same under
+the old table and the new, and the `open` control, which names its
+entry by mount point rather than by position, finds the same `core`
+entry, with the same rights, in either. A call the handler took before
+the replace resolves as it would have before it, and one taken after,
+as after it.
+
+**One number space for each way.** A file object of `liberx` names its
+open by its **way** and a number: a core open, the 64-bit number of
+the image's open table, its index in the low half and its generation
+in the high ([Descriptions](#descriptions)), which only the gate
+carries; or a handler open, the 16-bit number the handler gave, which
+only the channel carries. The way is fixed by the side that answered
+the open, and every call on the object goes its way, so no number is
+ever read in the other side's space: the gate never carries a
+handler's number and the core's open table answers only its own.
+`dup` and `FD_CLOEXEC` stay `liberx`'s own, and a `close` that sends a
+record sends it the object's way
+([design-programs.md](design-programs.md#descriptors-and-files)).
+
+Where the program protocol carries a core open, in the startup
+message, in a spawn's, an exec's or a fork's request, in a `{dir,
+Open}` start and in the answer to a channel `open` that landed on
+`/tmp`, it is `{core, Index, Generation}`, two `u32`s, never one
+`u64`, since the protocol's profile takes every `u64` for a capability
+([design-abi.md](design-abi.md#program-protocol)). It is an
+identifier, not a capability: it names an open only in the table of
+the image the core looks it up for, which the port or the gate the
+request arrived on selects and no field of the request names, and a
+number that image's table does not hold answers `EBADF`. Knowing
+another image's number reaches nothing.
+
+**The working directory has one keeper, the core.** An image's
+working directory is plain names in its row of the core
+([One resolver](#one-resolver)); the handler keeps none and reads it
+with `place` when a call starts there. `chdir` goes as any path call:
+through the gate, where the step sets the working directory when the
+path lands on a directory of the core's entries, and on `elsewhere` on
+the channel, where the handler resolves it, checks that it names a
+directory, sets it in the core through the image's port with the
+control `cwd`, as it replaces a table with `table`, and only then
+answers, so the program's next call resolves from it. `fchdir` goes
+its open's way: on a core open through the gate, where the step sets
+the working directory to the place the directory's description holds;
+on a handler's open on the channel, where the handler sets its open's
+place with `cwd`. Every answer to a `chdir` or an `fchdir` carries the
+new working directory as absolute text. `liberx` makes both calls
+under its one `chdir` lock and writes the text `getcwd` answers from
+that answer under the same lock, so the two routes are serialized and
+`getcwd` names the directory the core keeps. `liberx` names that text
+in a spawn's or an exec's request, so the next image's start carries
+its starter's working directory.
+
+**A core open passes to a child as a share in the core.** A spawn, an
+exec and a fork name each core open they hand on as `{core, Index,
+Generation}`, and the handler passes those numbers into the next
+image's start. The start's step looks each up in the starter's open
+table, the starter being the image whose channel the request came on,
+adds a share of its description to the new image's table and answers
+the new numbers, which the startup message carries in its `file` and
+`dir` descriptors; a number the starter does not hold refuses the
+start. A spawn's own opens, `posix_spawn_file_actions_addopen`'s, are
+opened through the gate first, as any open is. The session's Erlang
+starts a program the same way, sharing opens of its own image, the
+descriptors of `prim_file`'s `core` provider, so `rc`'s `>/tmp/out`
+hands the program a share of the shell's description. A handler's
+open passes to a child as a handler open, by its 16-bit number. So a
+starter hands on only what it holds, and a description outlives each
+image that holds it: an `exec` stops only the old image, whose end
+lets go of that image's shares alone, and the children it started live
+on ([design-programs.md](design-programs.md#invariants), P9).
+
+**What it costs.** A call that lands wholly on `core` entries costs
+what the counting rows give it: one kernel call, one step, no Erlang
+message; one that lands on a `grant` entry adds its record's hand-on
+to the owner and the owner's reply ([Waiting](#waiting)). A call that reaches a place the handler serves costs
+one gate call answered `elsewhere` before the channel request it then
+makes: the gate's transport and a step that resolves the path until it
+leaves the core's entries. Under HVF the transport and the step of an
+`fstat` take 1.4 us (`fstat_gate_legs` in
+[track/performance.dl](track/performance.dl)); an `elsewhere`'s step
+resolves a path where `fstat`'s looks up an open, and it is not
+measured, so its cost of about 1.4 us, under 5 percent of a `stat` on
+the channel, 35.6 us under HVF, is an estimate, which
+`file_tmp_elsewhere_leg` settles. The path is copied twice more than
+on the channel alone, by `liberx` into the gate's slot and by the core
+from the slot into its buffer, and the channel request then carries it
+as a channel request alone does; and a path that begins on the core's
+entries is resolved twice in part, by the core until it leaves them
+and by the handler whole. A path from the working directory adds the
+`place` control, a `chdir` the `cwd` control, and an open the handler
+resolves onto `/tmp` the `open` control: each a port control into the
+core, one step and no message. A call on a handler's open goes on the
+channel alone, 16.1 us for an `fstat` under HVF, where carrying it
+through the gate to the handler cost 26.6 us. The counting rows below
+fail above these figures.
+
+| Operation | Conditions | Counted | The figure |
+| --- | --- | --- | --- |
+| `stat` and `open` of an absolute path on `/h` | | the program's gate calls; the core's steps; channel requests; the handler's port controls; records the core hands on | 1; 1; 1; 0; 0 |
+| `stat` of a relative path | the working directory on `/h` | gate calls; channel requests; port controls | 1; 1; 1 |
+| `chdir` to an absolute path on `/h` | | gate calls; channel requests; port controls | 1; 1; 1 |
+| `open` of `/h/back/f`, `/h/back` a link to `/tmp/d`, then `fstat` and a 4 KiB `read` of the open | | the open: gate calls; channel requests; port controls. Each later call: gate calls; channel requests | 1; 1; 1. 1; 0 |
+| `fstat`, a 4 KiB `read` and `close` of a handler's open | | gate calls; channel requests | 0; 1 each |
+| `stat` of a path on `/tmp`, from a working directory on `/tmp` | | gate calls; channel requests | 1; 0 |
+
+**Tests of the boundary.** The cases name `/data` where they need a
+place the handler serves; where `/data` is a grant's place, which the
+core resolves, a case takes another place of the kind `handler` in its
+stead, since a case whose two sides the core both resolves no longer
+tests the boundary.
+
+| Test | Passing case | Seeded fault |
+| --- | --- | --- |
+| One count of links across the boundary (programs suite) | a chain of 32 links alternating between `/tmp` and `/data`, starting at `/tmp/l0`, ends at a file: `open("/tmp/l0", O_RDONLY)` reads it; a chain of 33 answers `ELOOP` | the handler's resolver starts its count again at each link it reads through the `core` provider: the chain of 33 opens |
+| A trailing `/` from a link's text (programs suite) | with `/tmp/l` a link to `/data/f/` and `/data/f` a file, `stat("/tmp/l")` answers `ENOTDIR`; with `/tmp/k` a link to `/data/d/` and `/data/d` a directory, `stat("/tmp/k")` answers the directory | the resolver lets the last link's text set no `TRAILINGSLASH`: `stat("/tmp/l")` answers the file |
+| Names the core cannot place (programs suite) | `stat("/bin/ls")`, `open("/dev/null", O_RDWR)` and `getdents` of `/` answer as the handler's joined table makes them | the core answers a name no entry of the image's table places `ENOENT`: `stat("/bin/ls")` answers `ENOENT` |
+| `EXDEV` from where the paths resolved (programs suite) | `rename("/tmp/a", "/data/b")` answers `EXDEV`; with `/data/back` a link to `/tmp/d`, `rename("/tmp/a", "/data/back/b")` moves it to `/tmp/d/b`; `renameat` from a core directory open on `/tmp/d` to a handler directory open on `/data/e`, `/data/e/back` a link to `/tmp/f`, of `x` to `back/y`, moves `/tmp/d/x` to `/tmp/f/y` | the core answers `EXDEV` when one path reaches a `handler` entry: the rename through `/data/back` answers `EXDEV` |
+| A `/tmp` open the handler resolved is a core open (programs suite) | `open("/data/back/f", O_RDWR)` with `/data/back` a link to `/tmp/d`: its `fstat` takes one gate call and no channel request; in a program whose table binds `/tmp` read-only, the same open answers `EROFS` and `O_RDONLY` succeeds | the `open` control opens with `rw` whatever the entry's rights: the read-write open succeeds |
+| An entry by its mount point (host, the core with a program driver's controls) | a table whose `/tmp` entry is last is replaced by one where `/dev` has moved behind it; an `open` control for `/tmp` opens with `/tmp`'s rights both before and after | the control names its entry by position: after the replace it finds `/dev`'s entry and the open is refused |
+| One keeper of the working directory (programs suite) | `chdir("/data/d")`, then `open("f", O_CREAT)` makes `/data/d/f`; `chdir("/tmp/e")`, then `open("g", O_CREAT)` makes `/tmp/e/g`; `fchdir` of a handler directory open on `/data/h`, then of a core directory open on `/tmp/i`, each then `open("j", O_CREAT)`; `getcwd` answers each directory in turn | the handler answers `chdir` without its `cwd` control: `f` is made in the old directory |
+| A description outlives the image that opened it (programs suite) | a program opens `/tmp/f` read-write, writes `abc`, spawns a child with that open as its standard output and execs a program that holds no descriptor of `/tmp/f`; the new image writes one byte to a pipe the child waits on, the child writes `xyz` and exits, the new image waits for it, and `/tmp/f` holds `abcxyz` | the old image's end lets go of every description its table names, whatever their shares: the child's write answers `EBADF` and `/tmp/f` holds `abc` |
+| A share is looked up in the starter's table (programs suite) | the spawn of the test above | the start looks a share up in the new image's table: the spawn fails with `EBADF` |
+| The ways never cross (programs suite) | a program holds a core open and a handler open whose numbers agree in their low 16 bits, and `fstat` of each answers its own file | `liberx` sends the handler's number through the gate: the core answers `EBADF` |
+| A provider crosses as its kind (Erlang, `erx_program`'s start text) | a table with an entry of each of `prim_file`'s providers crosses `core` for `/tmp`, `grant` for a grant and `handler` for every other; an entry of any other shape fails the start with `function_clause` | a catch-all clause: the unknown shape crosses as `handler` |
+
 ### What a server keeps
 
 **F2FS keeps the data it read.** A file's data blocks stay in the
@@ -2638,7 +2827,7 @@ across blocks, such as a name cache or a directory index, is kept,
 since one would need invalidating by operation"
 ([design-storage.md](design-storage.md#the-metadata-cache)). Whether
 those 22 us a step are the tables' copies, the decoding or the lookup
-itself is not known. [Package 0](#order-of-work) profiles the step, and
+itself is not known. [Package 0](plan.md#order-of-work-file-requests) profiles the step, and
 what it shows is fixed in F2FS, in Erlang, in
 [design-f2fs.md](design-f2fs.md): a cheaper form, or a table of names
 and attributes that the volume derives from what a step makes dirty, as
@@ -2653,7 +2842,7 @@ lock table, `fcntl`'s `F_GETLK`, `F_SETLK` and `F_SETLKW` and `lockf`
 in `liberx`, and the cancel of a waiting lock at a caught signal and
 at an `exec`. It is built once Fiasco has signal handlers and `exec`,
 since a lock whose wait neither can end is a lock a program cannot
-give up; until then a lock call answers as it does today
+give up; until then a lock call is refused with `EINVAL`
 ([Crossings](#crossings), "Cancels at rung 3").
 
 A tree's locks stay in its lock table, `erx_fs_locks`, an Erlang
@@ -2749,7 +2938,7 @@ mapping quota; and the write-back of stored pages, which Fiasco cannot
 support anyway, since the call that reports the pages stored to,
 `erx_mem_dirty`, answers `ERX_ENOTSUP` there (FD9). That is one process
 kind and one coordination rule fewer on a file call's path
-([What is added and what is removed](#what-is-added-and-what-is-removed)),
+([Owners and coordination rules](#owners-and-coordination-rules)),
 and no call's time, since only a mapped file's records would reach a
 mapper. `erx_mem_dirty` and `erx_mem_grow` lose their one consumer
 ([docs/track/kernel.dl](track/kernel.dl)).
@@ -2769,7 +2958,7 @@ give UTC with no error (`musl/src/time/__tz.c`, `do_tzset`), and a
 locale's or a domain's messages their untranslated text
 (`musl/src/locale/locale_map.c`, `musl/src/locale/dcngettext.c`),
 wrong answers that look right. So erXos's musl maps there with
-`MAP_PRIVATE`, a change of one flag, in [package 1](#order-of-work).
+`MAP_PRIVATE`, a change of one flag, in [package 1](plan.md#order-of-work-file-requests).
 Its callers only read the bytes, and those that unmap them do so with
 `munmap`, which a private mapping takes as a shared one does, so the
 file's sealed
@@ -2930,7 +3119,7 @@ therefore part of rung 6, and is built with it.
 **What each rung must beat.** p50 under HVF, 1 CPU, from the records
 of [What the first steps measured](#what-the-first-steps-measured);
 the gate's figures are estimates from the root's null call until
-[package 4](#order-of-work)'s probe, an `fstat` of an open through
+[package 4](plan.md#order-of-work-file-requests)'s probe, an `fstat` of an open through
 the gate with the real decoder and the open table, measures them on
 QEMU and on the board.
 
@@ -3224,8 +3413,7 @@ above. A record and its `cancel` name the owner row they go to, the
 one the record's place or its description names, and the port hands
 them to that row's process, an owner of a tree of this runtime; a
 program's handler is no owner, and the port hands it nothing
-([The `/tmp` step](#the-tmp-step), "No record leaves the core for an
-owner before package 5"). At an image's end its port hands the
+([The handler's places](#the-handlers-places)). At an image's end its port hands the
 core's port the session's mapping of the image's data area and the
 area's memory object, and the core's port lets both go when it takes
 the image's end, behind every record the image queued, so nothing it
@@ -3349,7 +3537,15 @@ record of short names touches one page. On Fiasco a memory object
 is not supplied page by page as it is first written
 ([design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel),
 FD9), so the core's whole block is memory from its allocation, and
-only a runtime that may start programs lays out their images. A write handed to an owner is
+only a runtime that may start programs lays out their images. Its
+core, `session_file_images` programs' images and its Erlang's, is
+10,127,504 bytes, about 9.7 MiB of a session's 36 MiB budget
+(`erx_file_core_size` of `erx_file_session_shape`, which
+`test/fixtures/file_core_driver.c`'s `session` mode prints); the rooms
+are about 8.7 MiB of it. An image holds a room for each slot a data area may
+have, `prog_data_slots_max`, not for the slots its own area has, since
+`erx_program:start/1` may give a program any count up to that bound and
+the core's places are fixed at its layout. A write handed to an owner is
 copied once, from its slot into the message, the least that hands it
 to another party's memory. A room that kept a write's bytes as well
 would add a data slot to every room, 64 KiB, so 2 MiB an image and
@@ -4202,7 +4398,7 @@ the owner's step gives, and which a faster crossing does not change.
 are measured ([The measurements](#the-measurements)); every target is
 an estimate from the parts, two of which are measured on the board,
 and the core's claim to meet a goal is a board measurement of
-[package 4](#order-of-work).
+[package 4](plan.md#order-of-work-file-requests).
 
 | Call | Today | Target with the core | The goal | Linux |
 | --- | --- | --- | --- | --- |
@@ -4349,7 +4545,7 @@ step. An owner is one process and runs one record at a time.
 | A reply whose tag names no live entry, an older generation, another owner's record or another operation, or that carries more bytes than asked | dropped and counted; nothing completes |
 | A shared mapping of a file of `/tmp` or of an owner's tree, whatever its protection | `ENODEV` |
 | A shared mapping with `PROT_WRITE` of a file of a local provider; `mprotect` to `PROT_WRITE` on a shared mapping of a file | `EACCES`; `EACCES` |
-| A program's path call that does not land wholly on `/tmp`: a path reaches an entry of the kind `handler`, the empty root or a name no entry of the image's table places | `elsewhere`, bare, nothing changed and nothing written; never `ENOENT` for a name the core cannot place ([The `/tmp` step](#the-tmp-step)) |
+| A program's path call that does not land wholly on the core's entries: a path reaches an entry of the kind `handler`, the empty root or a name no entry of the image's table places | `elsewhere`, bare, nothing changed and nothing written; never `ENOENT` for a name the core cannot place ([The handler's places](#the-handlers-places)) |
 | The `open` control for a mount point whose entry in the image's table is not `core`, or for an access mode its rights do not allow; the `place` control for a number the image's table does not hold | `EINVAL`, `EROFS`; `EBADF`; nothing changed |
 | An image's start that shares an open number the starter's table does not hold, or more opens than the new image's table holds | `EBADF`; `EMFILE`; the start refused and nothing made |
 | A tree's own refusals | its errnos, as its design lists them |
@@ -4569,93 +4765,79 @@ words. Attributes and bytes come only from nodes the caller's table
 reaches. An owner answers a domain only from the nodes below its
 grants' roots.
 
-## What is added and what is removed
+## Owners and coordination rules
 
-What a maintainer must understand to follow a file call, at one grain
-on both sides: the **owners** of state, each with what it holds and
-how long it lives, and the **coordination rules**, each one obligation
-that joins more than one party and that a change must keep.
+What a maintainer must understand to follow a file call: the
+**owners** of state, each with what it holds and how long it lives,
+and the **coordination rules**, each one obligation that joins more
+than one party and that a change must keep.
 
 **Owners of state.**
 
-| State | Today: its owner, and its life | In this design: its owner, and its life |
-| --- | --- | --- |
-| a program's opens and narrowed table | the image's handler, the program's life | the core's image entry, from the image's channel to its exit record |
-| a program's working directory | the image's handler, the program's life | the core's image entry, set by the step or by the handler's `cwd` control; `liberx` keeps the text `getcwd` answers, from its own `chdir`'s answer |
-| an open file's offset and flags | a description's process, while a share holds it | a description, a row of the core, while a share or a waiting record names it |
-| the handle of a path call | a path call's process and a fid, one call | none: the record names a place |
-| a request on its way | an alias and a monitor, one request | an entry of the core's records in flight, until its reply or its owner's end; for a program also a request slot's state and its reply cell |
-| a request that waits at a server | a keeper, until it is answered | the owner's record row, until the connection takes its reply |
-| a client's handles at a server | the grant's fid table, each fid until its clunk or its owner process's end | the owner's open rows, each until its `close`, its grant's end or its domain's end |
-| a client's authority at a server | a grant's process, the grant's life | the owner's grant row, by a number its runtime gives once, the grant's life |
-| the namespace table | a persistent term of the domain | a value the core holds |
-| `/tmp`'s tree | a grant's process in its own domain | the core |
-| records past a pool's entries | none: the sender suspends | the caller's core, until an entry frees; a reply never waits, since its position is its record's |
-| what a server answers from memory | none: the volume reads its block cache at every call | the serving core, written by the owner alone through fills and change reports |
-| pages for the core's steps | none: each process's heap | the core's reserve, refilled outside the lock after a `short` answer |
-| an image's identity at its file gate | none | the gate's label, the image's index and generation |
-| an edge's fids and tags | the bridge, mapping them to a grant's fids, the edge session's life | the bridge, mapping them to descriptions of its core, opens with no access among them, the edge session's life |
-| a mapped file's bytes | the mapper and the session's table of open files, while mapped, designed and not built | none: a mapping is of the file's sealed object, and only a file that cannot change maps shared |
-| the locks of a tree | its lock table | the same, and each process's lock mark in the core |
-| a tree's data | the tree's process; F2FS's block cache for metadata | the owner; the block cache for metadata and data |
+| State | Its owner, and its life |
+| --- | --- |
+| a program's opens and narrowed table | the core's image entry, from the image's channel to its exit record |
+| a program's working directory | the core's image entry, set by the step or by the handler's `cwd` control; `liberx` keeps the text `getcwd` answers, from its own `chdir`'s answer |
+| an open file's offset and flags | a description, a row of the core, while a share or a waiting record names it |
+| the handle of a path call | none: the record names a place |
+| a request on its way | an entry of the core's records in flight, until its reply or its owner's end; for a program also a request slot's state and its reply cell |
+| a request that waits at a server | the owner's record row, until the connection takes its reply |
+| a client's handles at a server | the owner's open rows, each until its `close`, its grant's end or its domain's end |
+| a client's authority at a server | the owner's grant row, by a number its runtime gives once, the grant's life |
+| the namespace table | a value the core holds |
+| `/tmp`'s tree | the core |
+| records past a pool's entries | the caller's core, until an entry frees; a reply never waits, since its position is its record's |
+| what a server answers from memory | the serving core, written by the owner alone through fills and change reports |
+| pages for the core's steps | the core's reserve, refilled outside the lock after a `short` answer |
+| an image's identity at its file gate | the gate's label, the image's index and generation |
+| an edge's fids and tags | the bridge, mapping them to descriptions of its core, opens with no access among them, the edge session's life |
+| a mapped file's bytes | none: a mapping is of the file's sealed object, and only a file that cannot change maps shared |
+| the locks of a tree | its lock table, and each process's lock mark in the core |
+| a tree's data | the owner; the block cache for metadata and data |
 
-Processes on a file call's path, of each kind: today the handler, a
-description's, a path call's, a grant's, a keeper, the mapper, a lock
-table, the tree's and the bridge, nine, the mapper designed and not
-built; in this design the owner, a lock table and the bridge, three,
-where a shared mapping of a changing file would add the mapper as a
-fourth, and none on a call answered from memory. Of those, today three live for one request or one open,
-and an alias and a monitor are made for each request; in this design
-none.
+The processes on a file call's path are the owner, a lock table and
+the bridge, three kinds, where a shared mapping of a changing file
+would add the mapper as a fourth, and none on a call answered from
+memory. None of them lives for one request or one open, and no alias
+or monitor is made for a request.
 
 **Coordination rules.**
 
-| Rule | Today | In this design |
-| --- | --- | --- |
-| A program's call runs once, though the kernel may end it and it is made again | the handler's slots | the core's slot states |
-| A reply reaches the program without waiting for room | an owed frame, kept by the handler (P3) | the reply cell, written by one step and published by a release store of its sequence word |
-| A reply reaches only its request | an alias and a monitor for each request, and the client's checks of its reply | the tag's generation, and the same checks on the tag |
-| A request that waits ends once | a keeper's completion | the entry ends at its reply or its owner's end; any other end detaches it |
-| A handle ends once, at its close or its holder's end | F10, with a monitor from the server to each fid owner of another domain | an open row ends at its `close`, its grant's end or its domain's end, which `monitor_node/2` reports at rung 3 and its lane's end at rung 6 |
-| An unlinked file lives while an open needs it, and one client's cleanup never frees another's | a hold for each grant's process, which the tree keys by its caller | an open's handle, which only its `clunk` lets go, and a walk's hold for one record ([Trees](#trees)); at a server an owner open's own handle, or for a core open, which makes nothing at the owner but a hold, its node row's open ([The serving core](#the-serving-core)) |
-| One request at a time uses a shared offset | the description's process | the description's turn |
-| A path call reaches the side that serves its place | the handler, which serves every place | the core's step when the call lands wholly on `/tmp`, and otherwise the handler, which resolves the whole call after a bare `elsewhere`; every open on `/tmp` is the core's, whichever side resolved it, and an open is carried only the way of the side that made it ([The `/tmp` step](#the-tmp-step)) |
-| A description outlives a close while a request uses it | the description process's life | the description lives while a waiting record names it, and its owner's open is closed after |
-| A clunk or a `remove` waits for its fid's requests, and flushes answer in order | at every grant | at the bridge, for its edge |
-| Requests on one alias keep their order | pipelined requests | none |
-| Both sides read one grammar | the term profile, checked by the funnel and the client | one generated record grammar |
-| Authority follows the sending domain | a grant's check of the envelope | a grant row found by its number among the sending domain's rows; numbers that its runtime gives once, across all its owners |
-| A mapped file's reads and writes go to its mapper | the handlers, by the session's table of open files, designed and not built | none: no mapping reaches a file that can change |
-| Locks end at every close of a descriptor | [design-files.md](design-files.md#locks) | the lock mark, and `/tmp`'s lock generation |
-| A walked file stays named across a rename or an unlink | a grant's walked fid | an open with no access, and the check of the walked name before a `remove` or a `rename_open` from it |
-| A step never stops half-way for want of memory | none: a process's heap grows | the reserve and the `short` retry |
-| A record reaches only the image its gate was made for | none: a frame arrives on the image's own channel | the label's generation, checked in the step |
-| A sender never waits for a stopped peer | none: a grant for each client absorbs the wait | two pools of `file_records` entries for each pair of domains, one for work and one for records that wait for another party, kept by the one point every record for another domain passes; a full lane holds a record in its core's entry or a reply in its row |
-| A server answers from memory only states its owner had | none | the owner writes every fill and change report, and a change's report enters the core in the call that publishes its reply |
+| Rule | How it is kept |
+| --- | --- |
+| A program's call runs once, though the kernel may end it and it is made again | the core's slot states |
+| A reply reaches the program without waiting for room | the reply cell, written by one step and published by a release store of its sequence word |
+| A reply reaches only its request | the tag's generation, and the client's checks of its reply on the tag |
+| A request that waits ends once | the entry ends at its reply or its owner's end; any other end detaches it |
+| A handle ends once, at its close or its holder's end | an open row ends at its `close`, its grant's end or its domain's end, which `monitor_node/2` reports at rung 3 and its lane's end at rung 6 |
+| An unlinked file lives while an open needs it, and one client's cleanup never frees another's | an open's handle, which only its `clunk` lets go, and a walk's hold for one record ([Trees](#trees)); at a server an owner open's own handle, or for a core open, which makes nothing at the owner but a hold, its node row's open ([The serving core](#the-serving-core)) |
+| One request at a time uses a shared offset | the description's turn |
+| A path call reaches the side that serves its place | the core's step when the call lands wholly on the core's entries, and otherwise the handler, which resolves the whole call after a bare `elsewhere`; every open on `/tmp` is the core's, whichever side resolved it, and an open is carried only the way of the side that made it ([The handler's places](#the-handlers-places)) |
+| A description outlives a close while a request uses it | the description lives while a waiting record names it, and its owner's open is closed after |
+| A clunk or a `remove` waits for its fid's requests, and flushes answer in order | at the bridge, for its edge |
+| Both sides read one grammar | one generated record grammar |
+| Authority follows the sending domain | a grant row found by its number among the sending domain's rows; numbers that its runtime gives once, across all its owners |
+| Locks end at every close of a descriptor ([design-files.md](design-files.md#locks)) | the lock mark, and `/tmp`'s lock generation |
+| A walked file stays named across a rename or an unlink | an open with no access, and the check of the walked name before a `remove` or a `rename_open` from it |
+| A step never stops half-way for want of memory | the reserve and the `short` retry |
+| A record reaches only the image its gate was made for | the label's generation, checked in the step |
+| A sender never waits for a stopped peer | two pools of `file_records` entries for each pair of domains, one for work and one for records that wait for another party, kept by the one point every record for another domain passes; a full lane holds a record in its core's entry or a reply in its row |
+| A server answers from memory only states its owner had | the owner writes every fill and change report, and a change's report enters the core in the call that publishes its reply |
 
-Fourteen rules today and sixteen in this design: pipelined order and
-the mapper's routing go, and four are new (the reserve, the label's
-generation, a full lane, the serving core's one writer). A shared
-mapping of a changing file would keep the mapper's routing, as the
-core's change of owner for every record on a mapped file, and make
-seventeen. The rest
-change form: an
-obligation a process kept by its mailbox and its life becomes a field
-of a row and a rule of the step.
+A shared mapping of a changing file would add one rule, the mapper's
+routing, as the core's change of owner for every record on a mapped
+file. Each rule is a field of a row and a rule of the step, never an
+obligation a process keeps by its mailbox and its life.
 
-So the result is this. The design removes every process whose life is
-one request or one open, the alias and the monitor of every request,
-the term grammar inside the machine and the monitors from a server
-into its clients' domains, and puts each state in one home: an open
-file's state in one row of its caller's core, a tree's grants, opens
-and records in its one owner. It does not reduce the coordination a
-maintainer must keep, which moves into the cores and the owner and
-grows by two rules; what it buys is
-the time the ladder
-measures, and a C thread that answers at a gate is where most of the
-new rules come from. The Erlang resolver and the Erlang tree stay in
-the source tree as the oracles the C is tested against, and ship in no
-image.
+So each state has one home: an open file's state in one row of its
+caller's core, a tree's grants, opens and records in its one owner. No
+process lives for one request or one open, no term grammar runs inside
+the machine and no server monitors into its clients' domains. The
+coordination a maintainer must keep lives in the cores and the owner,
+and a C thread that answers at a gate is where most of its rules come
+from; what it buys is the time the ladder measures. The Erlang
+resolver and the Erlang tree stay in the source tree as the oracles
+the C is tested against, and ship in no image.
 
 What a maintainer takes on is the core's C, about 4,000 lines by an
 estimate scaled from the 1,287 lines of `erx_ramfs_core.erl` and the
@@ -4668,7 +4850,8 @@ size, and no claim of simplicity rests on them.
 
 Each passing case is paired with a seeded fault that the case must
 fail on. The cases that take a record lock, wait for one or cancel a
-waiting one land with package 3b ([Order of work](#order-of-work)).
+waiting one land with record locks
+([plan.md](plan.md#order-of-work-file-requests)).
 
 The cases of grants and opens check those rows wherever they are kept.
 At rung 3 they run on `erx_fs_owner` ("Grants are their domain's", the
@@ -4787,456 +4970,6 @@ The measurements are `tools/erx bench posix` under HVF at one CPU and
 on the board, the rows of [What each call costs](#what-each-call-costs)
 on `/tmp` and on `/data`, before and after each package, with what a
 recorded number must state.
-
-## Order of work
-
-One change at a time toward the end state, each measured alone
-against the rows it is expected to move before the next lands on it,
-in the order of [The ladder](#the-ladder). Each estimate is restated
-from the package before it, never from today's stamped legs.
-
-0. **Measure what is not yet measured.** The request by names, the
-   data cache and the lean path are measured
-   ([What the first steps measured](#what-the-first-steps-measured)).
-   Still to measure: the round trip from a session to the volume's
-   process, about 30 us, split into the connection, the volume's
-   process and its step; F2FS's step profiled for a lookup, a
-   `getattr` and a 4 KiB read with every block in memory; the cache's
-   insert and eviction on a miss; the lean path and the cache together
-   on the board, the `posix` file rows on `/data` on the board, and
-   Linux's own F2FS on the same card; a create, an unlink and a 4 KiB
-   write on `/data`, each split into the volume's step and the
-   device's write; and how many of a program's file calls in the
-   programs and shell suites land on the release slice.
-1. **Rung 1.** The request by names; `st_blksize` with stdio's buffer
-   is in the code; and musl's `__map_file` maps with `MAP_PRIVATE`
-   ([Mapped files](#mapped-files)), a change of one flag in
-   `musl/src/time/__map_file.c`, which lands with its regression
-   test, "musl reads its files from any tree" of [Tests](#tests).
-2. **Rung 2, F2FS keeps the data it read.** The block cache's data
-   kind and its share. Erlang, the storage domain alone.
-3. **Rung 3, one owner,** in three changes measured apart. First the
-   hops alone: one owner for each tree, with grants, opens and records
-   as rows, and the owner's replies with `[nosuspend, notify]`; each
-   domain's one sender, through which every record for another domain
-   goes, running with `async_dist`, keeping the domain's two pools of
-   `file_records` and closing an ended caller's opens; and the record's
-   operations and `file_records`, declared once in
-   `abi/protocols/file.txt` and emitted as a term grammar
-   ([The file record](#the-file-record), [Crossings](#crossings),
-   [Admission](#admission)). F2FS's volume is built as its tree's
-   owner first and measured against a caller of its own; then every
-   tree, the bridge among them ([The bridge](#the-bridge)), cuts over
-   in one step with the volume already the owner, so no forwarding hop
-   from a grant to the volume and no client or server that speaks both
-   protocols ever ships. The grant processes, 9P2000.L's term profile
-   inside the machine, the fid owners and a tree service's facet
-   quantities go with this change. Second the binary form of the same
-   declaration in the messages in place of the terms, written and read
-   with the Erlang codec generated with the C layouts
-   ([The record's binary form](#the-records-binary-form)), by whichever
-   of this change and package 4 comes first.
-   Third F2FS's step, if package 0's profile says what it spends. The
-   session's path call's and description's processes stay until
-   package 4 for `/tmp` and until package 5 for every other tree.
-   Erlang, every domain. Package 3 serves no record lock: a
-   lock call answers as it does today
-   ([Crossings](#crossings), "Cancels at rung 3").
-
-   **3b. Record locks**, built once Fiasco has signal handlers
-   ([design-fiasco.md](design-fiasco.md#vcpu-upcalls-on-fiasco)) and
-   `exec` ([plan.md](plan.md#track-q-the-second-tier)), so its place
-   in this order is set by those and not by the ladder: the lock table
-   `erx_fs_locks` beside each owner, `fcntl`'s `F_GETLK`, `F_SETLK`
-   and `F_SETLKW` and `lockf` in `liberx`, and the cancel of a waiting
-   lock by a caught signal and by an `exec`'s quiesce
-   ([Record locks](#record-locks), [Waiting](#waiting)). The lock mark
-   is a rule of whatever holds the session's descriptions when 3b
-   lands: the session's description process before package 4, the
-   core from package 4 on. Erlang, `liberx`.
-4. **Rung 4, the session's core.** First the declaration's terms
-   alone: `file.txt` declares every term of both forms that
-   [The record's binary form](#the-records-binary-form) gives it,
-   which changes what owners, the bridge, the sender and the clients
-   exchange at rung 3: a `link` at the end of every place in place of
-   the open flag `nofollow`, and `EMLINK` answered at a last link the
-   place does not follow; a qid in each `readdir` entry; `valid` a
-   list of `@p9_getattr_mask`'s names; a `size` in `getxattr`'s and
-   `listxattr`'s replies; the marks `caller` and `owner`, the caller's
-   cases, named values and records, and `erx_file_grammar` taking the
-   form, so an owner refuses a caller's record; and the generator's
-   kind word `@NAME`. It lands with the owners', the bridge's and the
-   clients' suites and the term rows of [Tests](#tests); it moves no
-   row of the ladder, so it is measured by nothing but those suites.
-   Then the binary form on the host alone: the numbers, the version,
-   the C layouts, decoders and writers, `erx_file_record`, the
-   differential test and the fuzz targets. It changes no term, so
-   every difference the differential test finds is in the new code,
-   and it serves rung 3's second change as well, whichever lands
-   first. Then the gate, the file thread, request slots and
-   cells, with every
-   record handed to the session's Erlang as its owner, and the
-   throwaway `fstat` step through the gate with the real decoder and
-   the open table, measured under HVF and on the board. Then the
-   core's descriptions and `/tmp`'s tree, and the start call that
-   carries each image's table. `/tmp` moves into the core in one step
-   with both its other callers, since a program and the runtime's
-   Erlang must see one tree: `prim_file`'s `core` provider kind for
-   the runtime's Erlang, and for images the resolver's wiring over the
-   tables their starts carry, every path call and every call on a
-   core open through the gate, the bare `elsewhere`, the start's
-   shares of core opens and the image's controls `cwd`, `place` and
-   `open` ([The `/tmp` step](#the-tmp-step)). The core answers a call
-   only when it lands wholly on `/tmp`; any other is answered
-   `elsewhere`, and the handler resolves the whole call as before the
-   step, through its path call's and description's processes, which
-   stay until package 5, and makes through the core every open that
-   lands on `/tmp`, so no record leaves the core for an owner and the
-   step needs no route to one. The handing of records to the handler and the gate's throwaway
-   `fstat` of a handler's open go in the same step. A release without
-   package 3 takes the same step unchanged: the handler serves every
-   other tree through whichever client the domain has.
-   The resolver's pure function, with its differential test
-   against `erx_path` and its fuzz target, is built before the gate,
-   since the core cannot answer a program's path call without it; only
-   its wiring into the core and `prim_file` waits for this place.
-5. **Rungs 5 and 6, the serving core and its record lanes.** The
-   domain library's record lanes with the connection, each bell bound
-   by its reader to its file thread; the core of
-   every runtime that serves files taking their records on its file
-   thread and handing them to its owners, for every tree, with the
-   grant and open rows and their checks in the core, and
-   `erx_fs_owner`'s copies of them and their Erlang cases gone in the
-   same package; then the
-   owners' fills, change reports and the opens of the core's node rows,
-   F2FS's volume first, then FAT's
-   and EROFS's ([The serving core](#the-serving-core), "Each tree").
-   The core's entries become the domain's count once `prim_file` is
-   on the core, and the sender of package 3 goes. In the session the
-   core then makes owner opens' descriptions and hands each record on
-   a grant's place to its owner, over the record lane to another
-   domain's and through its port to its own runtime's, which answers
-   by `erx_file:reply/2`: a grant's entry crosses as `grant`, and
-   `liberx`'s handler opens of a grant's files and the `elsewhere`
-   answer for a grant's place go, with the facet map arriving in the
-   core, which then resolves the places the `windows` rule and the
-   join of `/dev` and `/etc` decide ([One resolver](#one-resolver)).
-   The handler's path call's and description's processes stay for the
-   entries that stay `handler`, the release slice, an EROFS image and
-   an ended entry, a gap the `/tmp` step states
-   ([The `/tmp` step](#the-tmp-step), "What stays `handler` after
-   package 5").
-
-Packages 1 to 3 and 3b are Erlang, `liberx` and musl, and need
-nothing of packages 4 and 5. Package 4 rests on nothing of erXos's
-kernel: it changes the backend's gate row, the root's making of a gate
-and the stubs of the calls, with no patch to Fiasco. Package 5 adds a
-lane kind to the domain library. Release 0.2 takes packages 1 and 2,
-package 3 without locks if it is complete, package 4, and package 5
-for every tree, with the downside its Security section publishes
-([The serving core's trade-off](#security)); package 3b follows 0.2
-([Decisions taken](#decisions-taken)).
-
-Later, each after its measurement and with a design of its own: the
-release slice as a tree of the core, a file thread for each CPU of the
-run, a read that makes one copy, a mapping of a file's own pages,
-coherent between sessions, and buffered writes in F2FS
-([design-f2fs.md](design-f2fs.md)), if package 0's write rows show the
-device's write is most of a write.
-
-### The `/tmp` step
-
-The `/tmp` step of package 4 puts `/tmp`'s tree, the descriptions on
-it and the resolver's wiring into the session's core, and leaves every
-other tree with the program's handler until package 5. Its one
-construction: **gate first, else the handler, and each call has one
-resolver.** Every path call goes through the gate first. The core
-answers it only when it lands wholly on `/tmp`: when the resolution of
-each of its paths over the image's table ends in an action on an entry
-of the kind `core`, or fails while every entry it has stood on is of
-that kind. Every other outcome, an entry of the kind `handler`, the
-table's empty root or a name that no entry of the image's table
-places, the core answers `elsewhere`, a bare status: it has changed
-nothing and writes nothing back. `liberx` then sends the original
-call, as the program made it, on the channel, and the handler
-resolves the whole call from its start over its own table, joined as
-it always is with the session's `/dev` and `/bin`
-(`erx_prog_handler_core:joined/3`). No half-made resolution ever
-passes from one side to the other, so a call has one resolver, one
-count of 32 links, one `TRAILINGSLASH`, one set of operation flags and
-one table, and the contract of
-[design-files.md](design-files.md#resolving-a-path) holds for it whole,
-whichever side resolves it. And whichever side resolves it, **every
-open that lands on `/tmp` is a core open**: its description is a row
-of the core, and every later call on it goes through the gate. No
-record leaves the core for an owner, so the step needs no route to
-one.
-
-**What follows from it.**
-
-* A link across the boundary needs no rule of its own. With `/tmp/l` a
-  link to `/data/m/`, the core reads the link, reaches `/data`'s
-  entry, which is `handler`, and answers `elsewhere`; the handler reads
-  `/tmp/l` again on its own walk, so the link counts once in its one
-  count and the `/` its text ends with sets `TRAILINGSLASH` in its
-  resolution, as the contract requires. What the core walked is
-  dropped, and cost one step.
-* A name the core cannot place is not missing. `/dev` and `/bin` are
-  entries of the handler's joined table alone, and the empty root, `/`
-  with the names of its mount points, is no tree. The core answers
-  each `elsewhere`, never `ENOENT`, so `stat("/bin/ls")` and
-  `open("/dev/null")` answer as the handler's table makes them.
-* `EXDEV` is decided from where the two paths resolved, never from
-  which side serves them or from the way of a descriptor. The core
-  answers a `rename` or a `link` only when both its paths land on
-  `core` entries, and then by the rule of
-  [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote): two paths on
-  one tree through entries of the same rights are performed, and two
-  of other rights answer `EXDEV`. When either path reaches anything
-  else the whole call is `elsewhere`, and the handler resolves both
-  paths and applies the same rule to where they ended: `/tmp/a`
-  renamed to `/data/b` answers `EXDEV`, and `/tmp/a` renamed to
-  `/data/back/b`, where `/data/back` is a link to `/tmp/d`, is
-  performed within `/tmp`, as a rename to `/tmp/d/b` is.
-* A call any of whose paths starts at a directory the handler opened
-  goes straight to the channel, since the core holds nothing to start
-  from. So a `renameat` or a `linkat` that names one directory of each
-  side has one route, the channel, and one resolver, the handler.
-
-**Which calls take the gate.**
-
-| The call | The way |
-| --- | --- |
-| A path call each of whose paths starts at `/`, at the working directory or at a directory open of the core: `open`, `stat`, `lstat`, `access`, `mkdir`, `unlink`, `rmdir`, `rename`, `link`, `symlink`, `readlink`, `chmod`, `chown`, `utimens`, `truncate`, `chdir` and the `at` forms of each | the gate; on `elsewhere`, the same call on the channel |
-| A path call any of whose paths starts at a directory open of the handler | the channel alone |
-| A call on an open of the core: `read`, `write`, `readv`, `writev`, `pread`, `pwrite`, `getdents`, `lseek`, `fstat`, `fsync`, `ftruncate`, `fchmod`, `fchown`, `futimens`, `fchdir`, `fcntl`'s `F_GETFL` and `F_SETFL`, and `close` | the gate, answered in the step |
-| A call on an open of the handler, `fchdir` among them | the channel; nothing on it goes through the gate |
-| A terminal's `ioctl`, a spawn, an exec, a signal, an exit and every other request of the program protocol | the channel, unchanged |
-
-**What the handler does on `/tmp`.** The handler's resolution walks a
-`core` entry as `prim_file` walks one: by names, through `prim_file`'s
-`core` provider, each walk and each link read a step of the core
-([Trees](#trees)), so a link it reads on `/tmp` counts in its one
-count. It keeps no starting place of its own: for a path from the
-working directory, or from a directory open of the core, it asks the
-image's port with the control `place`, which answers the image's
-working directory, or the place that directory's description holds
-([Descriptions](#descriptions)), and `EBADF` for a number the image's
-table does not hold. An action that ends on a `core` entry and is not
-an open, a `stat`, a `mkdir`, an `unlink`, a `rename` within `/tmp`,
-the handler performs by names through the same provider, under the
-rights of the program's entry, which it checks as it checks those of
-every place it serves. An open that ends there it hands to the core
-through the image's port with the control `open`: the entry, named by
-its mount point, the names below its root, the access mode, the open's
-options and the mode a create gives. The core finds the entry at that
-mount point in its own copy of the image's table and takes its rights
-and `dev` from there, never from Erlang; it refuses an entry of
-another kind, checks the access mode against the rights as every open
-does, `EROFS` for a write through a read-only entry, looks the names
-up from the entry's root with no link followed, so that a name made a
-link since the handler's walk answers an error and leads nowhere, and
-installs the open's number in that image's table alone (the steps of
-`include/erx/file_core.h`, whose opens name nothing for another
-image). The handler answers the channel's `open` with that number,
-and `liberx` makes the object a core open. Only the open takes its
-rights from the core's copy, because only an open keeps them: its
-description holds them as its authority and passes them with every
-share, while the handler's other actions end with their answer.
-
-**One table for each call.** The first open of `/dev/draw` replaces an
-image's table while its other threads may be calling
-([One resolver](#one-resolver)). A call still has one table. The
-core's look at it is one step under the core's lock, which holds one
-table throughout; an `elsewhere` carries nothing out of that step; and
-the handler resolves the call over the table it holds when it takes
-the request, an Erlang value that no replace changes. The replace
-changes only `handler` entries, the one at exactly `/dev`
-(`erx_prog_handler_core:window_dev/2`) and, should the open decision's
-recommendation be taken, the one at `/dev/draw`, so
-whether a call lands wholly on `/tmp` is the same under the old table
-and the new, and the `open` control, which names its entry by mount
-point rather than by position, finds the same `core` entry, with the
-same rights, in either. A call the handler took before the replace
-resolves as it would have before it, and one taken after, as after
-it.
-
-**One number space for each way.** A file object of `liberx` names its
-open by its **way** and a number: a core open, the 64-bit number of
-the image's open table, its index in the low half and its generation
-in the high ([Descriptions](#descriptions)), which only the gate
-carries; or a handler open, the 16-bit number the handler gave, which
-only the channel carries. The way is fixed by the side that answered
-the open, and every call on the object goes its way, so no number is
-ever read in the other side's space: the gate never carries a
-handler's number and the core's open table answers only its own.
-`dup` and `FD_CLOEXEC` stay `liberx`'s own, and a `close` that sends a
-record sends it the object's way
-([design-programs.md](design-programs.md#descriptors-and-files)).
-
-Where the program protocol carries a core open, in the startup
-message, in a spawn's, an exec's or a fork's request, in a `{dir,
-Open}` start and in the answer to a channel `open` that landed on
-`/tmp`, it is `{core, Index, Generation}`, two `u32`s, never one
-`u64`, since the protocol's profile takes every `u64` for a capability
-([design-abi.md](design-abi.md#program-protocol)). It is an
-identifier, not a capability: it names an open only in the table of
-the image the core looks it up for, which the port or the gate the
-request arrived on selects and no field of the request names, and a
-number that image's table does not hold answers `EBADF`. Knowing
-another image's number reaches nothing.
-
-**The working directory has one keeper, the core.** An image's
-working directory is plain names in its row of the core
-([One resolver](#one-resolver)); the handler keeps none and reads it
-with `place` when a call starts there. `chdir` goes as any path call:
-through the gate, where the step sets the working directory when the
-path lands on a directory of a `core` entry, and on `elsewhere` on the
-channel, where the handler resolves it, checks that it names a
-directory, sets it in the core through the image's port with the
-control `cwd`, as it replaces a table with `table`, and only then
-answers, so the program's next call resolves from it. `fchdir` goes
-its open's way: on a core open through the gate, where the step sets
-the working directory to the place the directory's description holds;
-on a handler's open on the channel, where the handler sets its open's
-place with `cwd`. Every answer to a `chdir` or an `fchdir` carries the
-new working directory as absolute text. `liberx` makes both calls
-under its one `chdir` lock and writes the text `getcwd` answers from
-that answer under the same lock, so the two routes are serialized and
-`getcwd` names the directory the core keeps. `liberx` names that text
-in a spawn's or an exec's request, so the next image's start carries
-its starter's working directory.
-
-**A core open passes to a child as a share in the core.** A spawn, an
-exec and a fork name each core open they hand on as `{core, Index,
-Generation}`, and the handler passes those numbers into the next
-image's start. The start's step looks each up in the starter's open
-table, the starter being the image whose channel the request came on,
-adds a share of its description to the new image's table and answers
-the new numbers, which the startup message carries in its `file` and
-`dir` descriptors; a number the starter does not hold refuses the
-start. A spawn's own opens, `posix_spawn_file_actions_addopen`'s, are
-opened through the gate first, as any open is. The session's Erlang
-starts a program the same way, sharing opens of its own image, the
-descriptors of `prim_file`'s `core` provider, so `rc`'s `>/tmp/out`
-hands the program a share of the shell's description. A handler's
-open passes to a child as a handler open, by its 16-bit number. So a
-starter hands on only what it holds, and a description outlives each
-image that holds it: an `exec` stops only the old image, whose end
-lets go of that image's shares alone, and the children it started live
-on ([design-programs.md](design-programs.md#invariants), P9).
-
-**No record leaves the core for an owner before package 5.** An open
-off the core's trees is the handler's, held by its description's
-process, and every record on it goes the way it did before the step:
-the owner numbers its open, as a row of its grant; the description's
-process reaches it through `erx_file_remote`, bare for an owner of the
-session's runtime and through the sender for another domain's, and a
-reply finds its record by the reference it was sent under; an owner's
-end answers `EIO` to what it held, by the sender's monitor for another
-domain's owner; and the sender's end ends the runtime, as it is a
-permanent child of `kernel_sup`. So the C core never holds a pid, never
-forms a term for the sender and needs no second sender beside its
-port. From package 5 the core makes owner opens' descriptions itself:
-the owner still numbers its open and the description keeps that
-number, a reply finds its record by the core's tag, over a record
-lane or through `erx_file:reply/2`, and an owner's end ends its row
-and answers `EIO` to every record on it ([Descriptions](#descriptions),
-[Waiting](#waiting)); the sender carries none of the core's records,
-at any time.
-
-**What stays `handler` after package 5.** From package 5 a grant's
-entry is `grant`, and the core resolves it. The handler's own names,
-`/dev/tty` and a first `/dev/draw`, stay the handler's by intent
-([Open decisions](#open-decisions)). The release slice, an EROFS image
-and an ended entry also stay `handler` ([One resolver](#one-resolver)),
-and that is a gap, not an intended route: every path call on them
-still pays the gate's step before the channel, and the handler's path
-call's and description's processes stay for them alone. The tracker's
-`file_handler_kinds_after_package5` holds it, and the release slice
-as a tree of the core is a later design ([Order of work](#order-of-work)).
-
-**What changes where.**
-
-* `liberx`: the file object's way and its 64-bit number; each file
-  operation chooses its way from the object; a path call takes the
-  gate first unless one of its paths starts at a handler's directory,
-  and sends the original call on the channel on `elsewhere`; `chdir`
-  and `fchdir` under one lock, with `getcwd`'s text from their
-  answers; a spawn, an exec and a fork name core opens as `{core,
-  Index, Generation}` and carry the working directory's text; the
-  startup message's descriptors carry their way.
-* The handler: it resolves every path call the channel brings whole,
-  over its joined table, reading its starting place from the core with
-  `place`; it performs actions on `/tmp` by names through `prim_file`'s
-  `core` provider and opens there with the control `open`; it sets the
-  working directory with `cwd` and keeps none. It is no owner of the
-  core, so the core hands it no record, and its `file_record` step and
-  the gate's `fstat` of a handler's open go. Its path call's and
-  description's processes stay until package 5 for every call that
-  does not land wholly on `/tmp`.
-* The core and the program driver: the resolver in the step over the
-  image's table; the bare `elsewhere`; the start's shares; and the
-  controls `cwd`, `place` and `open` beside `table`. The facet map is
-  not needed: the `windows` rule and the join of `/dev` and `/etc`
-  decide only places the core answers `elsewhere`. A place those rules
-  move onto `/tmp`, below a `windows` facet mounted there that the
-  rule leaves out, is one of them: the entry the core meets is the
-  facet's, and the handler serves the place on `/tmp` as above.
-* `erx_program:provider_kind/1` gives each of `prim_file`'s providers
-  its kind by a clause of its own and has no clause for anything else
-  ([One resolver](#one-resolver)), so a provider without a kind fails
-  the start rather than crossing as `handler` or `grant`.
-
-**What it costs.** A call that lands wholly on `/tmp` costs what the
-counting rows give it: one kernel call, one step, no Erlang message.
-Any other call costs one gate call answered `elsewhere` before the
-channel request it then makes: the gate's transport and a step that
-resolves the path until it leaves the core's entries. Under HVF the
-transport and the step of an `fstat` take 1.4 us (`fstat_gate_legs`
-in [track/performance.dl](track/performance.dl)); an `elsewhere`'s
-step resolves a path where `fstat`'s looks up an open, and it is not
-measured, so its cost of about 1.4 us, under 5 percent of a `stat` on
-the channel, 35.6 us under HVF, is an estimate, which
-`file_tmp_elsewhere_leg` settles. The path is copied twice more than
-on the channel alone, by `liberx` into the gate's slot and by the core
-from the slot into its buffer, and the channel request then carries it
-as it did before the step; and a path that begins on `/tmp` is
-resolved twice in part, by the core until it leaves the core's entries
-and by the handler whole. A path from the working directory adds the
-`place` control, a `chdir` the `cwd` control, and an open the handler
-resolves onto `/tmp` the `open` control: each a port control into the
-core, one step and no message. A call on a handler's open costs what
-it did before the step, 16.1 us for an `fstat` on the channel under
-HVF, where carrying it through the gate to the handler cost 26.6 us.
-Before package 5 every call that does not land wholly on `/tmp` pays
-the gate's step; from package 5 only the calls on entries that stay
-`handler` do. The counting rows below fail above these figures.
-
-| Operation | Conditions | Counted | The figure |
-| --- | --- | --- | --- |
-| `stat` and `open` of an absolute path on another domain's tree | before package 5 | the program's gate calls; the core's steps; channel requests; the handler's port controls; records the core hands on | 1; 1; 1; 0; 0 |
-| `stat` of a relative path | before package 5, the working directory on another domain's tree | gate calls; channel requests; port controls | 1; 1; 1 |
-| `chdir` to an absolute path on another domain's tree | before package 5 | gate calls; channel requests; port controls | 1; 1; 1 |
-| `open` of `/data/back/f`, `/data/back` a link to `/tmp/d`, then `fstat` and a 4 KiB `read` of the open | before package 5 | the open: gate calls; channel requests; port controls. Each later call: gate calls; channel requests | 1; 1; 1. 1; 0 |
-| `fstat`, a 4 KiB `read` and `close` of a handler's open | before package 5 | gate calls; channel requests | 0; 1 each |
-| `stat` of a path on `/tmp`, from a working directory on `/tmp` | | gate calls; channel requests | 1; 0 |
-
-**Tests of the step.**
-
-| Test | Passing case | Seeded fault |
-| --- | --- | --- |
-| One count of links across the boundary (programs suite) | a chain of 32 links alternating between `/tmp` and `/data`, starting at `/tmp/l0`, ends at a file: `open("/tmp/l0", O_RDONLY)` reads it; a chain of 33 answers `ELOOP` | the handler's resolver starts its count again at each link it reads through the `core` provider: the chain of 33 opens |
-| A trailing `/` from a link's text (programs suite) | with `/tmp/l` a link to `/data/f/` and `/data/f` a file, `stat("/tmp/l")` answers `ENOTDIR`; with `/tmp/k` a link to `/data/d/` and `/data/d` a directory, `stat("/tmp/k")` answers the directory | the resolver lets the last link's text set no `TRAILINGSLASH`: `stat("/tmp/l")` answers the file |
-| Names the core cannot place (programs suite) | `stat("/bin/ls")`, `open("/dev/null", O_RDWR)` and `getdents` of `/` answer as before the step | the core answers a name no entry of the image's table places `ENOENT`: `stat("/bin/ls")` answers `ENOENT` |
-| `EXDEV` from where the paths resolved (programs suite) | `rename("/tmp/a", "/data/b")` answers `EXDEV`; with `/data/back` a link to `/tmp/d`, `rename("/tmp/a", "/data/back/b")` moves it to `/tmp/d/b`; `renameat` from a core directory open on `/tmp/d` to a handler directory open on `/data/e`, `/data/e/back` a link to `/tmp/f`, of `x` to `back/y`, moves `/tmp/d/x` to `/tmp/f/y` | the core answers `EXDEV` when one path reaches a `handler` entry: the rename through `/data/back` answers `EXDEV` |
-| A `/tmp` open the handler resolved is a core open (programs suite) | `open("/data/back/f", O_RDWR)` with `/data/back` a link to `/tmp/d`: its `fstat` takes one gate call and no channel request; in a program whose table binds `/tmp` read-only, the same open answers `EROFS` and `O_RDONLY` succeeds | the `open` control opens with `rw` whatever the entry's rights: the read-write open succeeds |
-| An entry by its mount point (host, the core with a program driver's controls) | a table whose `/tmp` entry is last is replaced by one where `/dev` has moved behind it; an `open` control for `/tmp` opens with `/tmp`'s rights both before and after | the control names its entry by position: after the replace it finds `/dev`'s entry and the open is refused |
-| One keeper of the working directory (programs suite) | `chdir("/data/d")`, then `open("f", O_CREAT)` makes `/data/d/f`; `chdir("/tmp/e")`, then `open("g", O_CREAT)` makes `/tmp/e/g`; `fchdir` of a handler directory open on `/data/h`, then of a core directory open on `/tmp/i`, each then `open("j", O_CREAT)`; `getcwd` answers each directory in turn | the handler answers `chdir` without its `cwd` control: `f` is made in the old directory |
-| A description outlives the image that opened it (programs suite) | a program opens `/tmp/f` read-write, writes `abc`, spawns a child with that open as its standard output and execs a program that holds no descriptor of `/tmp/f`; the new image writes one byte to a pipe the child waits on, the child writes `xyz` and exits, the new image waits for it, and `/tmp/f` holds `abcxyz` | the old image's end lets go of every description its table names, whatever their shares: the child's write answers `EBADF` and `/tmp/f` holds `abc` |
-| A share is looked up in the starter's table (programs suite) | the spawn of the test above | the start looks a share up in the new image's table: the spawn fails with `EBADF` |
-| The ways never cross (programs suite) | a program holds a core open and a handler open whose numbers agree in their low 16 bits, and `fstat` of each answers its own file | `liberx` sends the handler's number through the gate: the core answers `EBADF` |
-| A provider crosses as its kind (Erlang, `erx_program`'s start text) | a table with an entry of each of `prim_file`'s providers crosses `core` for `/tmp` and `handler` for every other; an entry of any other shape fails the start with `function_clause` | a catch-all clause: the unknown shape crosses as `handler` |
 
 ## Alternatives considered
 
@@ -5370,8 +5103,8 @@ the gate's step; from package 5 only the calls on entries that stay
 * **A held read's work entry kept, and the limit stated.** A domain's
   draw writes to a display would wait for a key once eight windows'
   reads are held there.
-* **Every file call through the gate at the `/tmp` step, the sender
-  carrying the core's records to owners until package 5.** It would
+* **Every file call through the gate while `/tmp` alone is the core's,
+  the sender carrying the core's records to owners until package 5.** It would
   make every open the core's at once, but it needs what package 5
   then throws away: the core's port handing records to
   `erx_file_sender` as messages and the sender answering by
@@ -5406,12 +5139,12 @@ the gate's step; from package 5 only the calls on entries that stay
   have no one place to decide `EXDEV`. Resolving the whole call again
   costs only the core's partial resolution, inside the one step the
   gate call makes anyway.
-* **Path calls left on the channel at the `/tmp` step**, the core
+* **Path calls left on the channel**, the core
   making only `/tmp`'s opens and the gate carrying only calls on them.
   It needs no `elsewhere` and splits no call, and keeps the gate's
   measured gain on calls on an open, but every path call on `/tmp`,
   a `stat` or an `open` among them, would keep the channel's cost,
-  which is the cost the step exists to remove.
+  which is the cost the gate exists to remove.
 
 ## Decisions taken
 
@@ -5507,8 +5240,9 @@ the gate's step; from package 5 only the calls on entries that stay
    handlers and `exec`: the lock table `erx_fs_locks`, `fcntl`'s
    `F_GETLK`, `F_SETLK` and `F_SETLKW` and `lockf` in `liberx`, and
    the cancel of a waiting lock at a caught signal and at an `exec`.
-   Package 3 ships without locks, and a lock call answers as it does
-   today ([Order of work](#order-of-work), [Record locks](#record-locks)).
+   Package 3 ships without locks, and a lock call is refused
+   ([Crossings](#crossings), [Record locks](#record-locks),
+   [plan.md](plan.md#order-of-work-file-requests)).
 15. **The sender does not restart on its own.** `erx_file_sender` is a
    permanent child of `kernel_sup`, so its end ends the runtime: a
    restarted sender would start with empty pools while owners hold
@@ -5553,7 +5287,9 @@ the gate's step; from package 5 only the calls on entries that stay
 
 Every other decision this design needed is taken
 ([Decisions taken](#decisions-taken)). One is open, and blocks only
-package 5's session half, not the `/tmp` step:
+package 5's session half
+([plan.md](plan.md#order-of-work-file-requests)), not `/tmp` in the
+core:
 
 1. **How the names a program's handler serves reach it once grants
    are the core's.** From package 5 a place on a grant goes to its
@@ -5586,7 +5322,7 @@ package 5's session half, not the `/tmp` step:
 | [design-files.md](design-files.md): the file protocol, fid owners, pipelined requests, operands by names, the codec, the bridge | inside the machine a request is a record ([The file record](#the-file-record)); the 9P2000.L sections describe the bridge and its codec at the edges; fids, their owners, pipelined requests and F10 go, and an open is a row; the bridge maps an edge's fids to descriptions of its core, and at rung 3 to owner opens it makes through its domain's sender, a walked fid to an open with no access, and keeps the bounds and orders of a grant for its edge ([The bridge](#the-bridge)) |
 | [design-files.md](design-files.md#serving-the-erx_fs-behaviour): serving, who a grant is for, bounds, waiting requests, shared mappings | an owner is one process for a tree; a grant, an open and a record are rows, a grant by a number the owner never reuses, in the owner at rung 3 and in its runtime's core once records arrive over lanes, the grant rows written by the owner alone; F1 and F4 are stated on rows; a keeper is the owner answering later; a lock that must wait, and a read or a write a keeper holds, is held on one of its client domain's wait entries, at most `file_records` for each client domain, in place of a grant's 64 held requests, and past them a lock that must wait answers `enolck` and a held read waits in its domain, while the share of 256 locks stays; a flush of a held read reaches its keeper as a `cancel`, and a close answers the reads held on its open `eio`; `file_records` is the one bound on records, so a grant's `in_flight` and `msize` and a tree service's facet quantities go, but for `files_max_frame_min`; a grant's opens are at most 4,096, past which an `open` answers `emfile`, in place of the pool of fids ([Admission](#admission)); `MAP_SHARED` of a file that can change answers `ENODEV`, and the mapper, its object, its write-back and the session's table of open files go, with F7 and F8 restated ([Mapped files](#mapped-files)) |
 | [design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote), [design-files.md](design-files.md#native-clients-liberxs-file-client), [design-files.md](design-files.md#resolving-a-path) | both clients are callers of the runtime's core; a namespace entry names an owner's pid and a grant's number; the resolver is the core's |
-| [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)); the startup message, a spawn's, an exec's and a fork's request and a `{dir, Open}` start name a core open as `{core, Index, Generation}`, an identifier and no capability, beside a handler's 16-bit open ([The `/tmp` step](#the-tmp-step)) |
+| [design-programs.md](design-programs.md): the handler, the channel, the program protocol, descriptors and files, file objects, performance | the handler has no part in a file call; the `file` and `local` cases leave the channel; a description is a row of the core; `MAP_SHARED` of a file that can change answers `ENODEV`, no shared mapping of a file is made with `WRITE`, and the mapper, the mapping open and the mapping quota go, with P14 restated; "Interrupted calls" gains a blocking lock, `F_SETLKW` and `lockf`'s `F_LOCK`: `EINTR` after a handler without `SA_RESTART`, restarted after one with it, its wait woken as every wait is and its cancel sent by the waiting thread; an `exec`'s quiesce wakes every other worker at its start, so a lock's wait is cancelled and the worker waits at the region's entry ([Waiting](#waiting)); the startup message, a spawn's, an exec's and a fork's request and a `{dir, Open}` start name a core open as `{core, Index, Generation}`, an identifier and no capability, beside a handler's 16-bit open ([The handler's places](#the-handlers-places)) |
 | [design-tmp.md](design-tmp.md) | the tree is the core's; `erx_ramfs` is the owner process for a grant on it and calls the core; T1 and T6 go; T3's holds are an open's handle, let go only by its `clunk`, and a walk's for one record ([Trees](#trees)) |
 | [design-f2fs.md](design-f2fs.md#the-interface), [design-f2fs.md](design-f2fs.md#one-process-owns-a-volume) | the volume is its tree's owner and serves records, and fills its runtime's core and reports each change to it; `erx_f2fs`'s callback module and its call for each callback go |
 | [design-storage.md](design-storage.md#the-metadata-cache), [design-drives.md](design-drives.md) | the data share, stated there with this design; a block the cache trims while a filled page refers to it counted in the core's share alone; each tree's fill share in the open decision on shares; the FAT volume as an owner, its fills and its change reports, the core's row of a FAT node as one open of the server's table and every other open the volume's own, with its handle, EROFS's fills, and the media and raw trees filling nothing |

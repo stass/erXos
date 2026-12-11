@@ -587,12 +587,14 @@ and one authority, and the owner's open is closed once, by the core,
 when the last of them goes. The description names that open by its
 owner and the number the owner gave it, so a child's share outlives
 the parent that opened it. The core answers a call only when it lands
-wholly on a tree the core holds; for any other it answers a bare
-`elsewhere`, and the program sends the same call to its handler,
-which resolves the whole of it again over its own table. So a program
-never needs to know in advance which side serves a path, and each
-call has one resolver, one count of links and one table, even when a
-link leads from `/tmp` to a volume and back. Every open that lands on
+wholly on places the core resolves, a tree it holds or an owner's
+grant; for a call that reaches a place the handler serves, such as
+`/dev/tty` or the release slice, it answers a bare `elsewhere`, and
+the program sends the same call to its handler, which resolves the
+whole of it again over its own table. So a program never needs to
+know in advance which side serves a path, and each call has one
+resolver, one count of links and one table, even when a link leads
+from `/tmp` to a place the handler serves and back. Every open that lands on
 `/tmp` is the core's, whichever side resolved it; each open is
 carried only the way of the side that made it, and the working
 directory is kept by the core alone. A program's namespace table comes with its

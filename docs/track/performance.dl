@@ -1302,9 +1302,9 @@ item(id: :programs_session_scheduler_wind_down, title: "programs, a session sche
 
 item(id: :files_program_call_on_file_another, title: "files, a program's call on a file another domain serves", severity: :high) {
   body(text: """
-    **files, a program's call on a file another domain serves** (`erx_prog_handler`, `erx_file_description`, `erx_file_remote`, the server's `erx_fs_owner`; [design-file-requests.md](design-file-requests.md#order-of-work)): under HVF a call on a file of `/data`, F2FS in the storage domain, costs 2.5 to 16 times the same call on `/tmp`: a `stat` 170 us, a 4 KiB `read` 155 us, 16 MiB copied 511 ms (p50; one CPU, Apple M3 Max, QEMU 11.1.3, Homebrew clang 23.1.3, landing profile, `erx.trace=0`, master cd76e60da with a throwaway change that stamps the path; history `bench-investigations/2026-12-05-data-legs/`). Measured since, as throwaway changes on master 318133a24 (history commit 7bafdc2, `bench-investigations/2026-12-06-lean-erlang/` and `2026-12-06-f2fs-data-cache/`): the lean Erlang path and F2FS's data cache together take a `stat` from 153 to 72 us and a warm 4 KiB `read` from 110 to 39 us, and what is left is mostly the round trip from the session to the volume's process with its step, about 30 us, not split. Not measured: that split, the same rows on the Raspberry Pi 4, a create and an unlink on `/data`, and Linux on its own F2FS on the same card; package 0 of the design's order of work takes them. Fixes, in that order of work: a request by names for the path calls ([design-files.md](design-files.md#operands-by-names)); file data kept in F2FS's block cache; one owner process for a tree, which takes a record in one message; then the decided C file cores, the session's and the serving domain's, with record lanes between them ([design-file-requests.md](design-file-requests.md#the-ladder)).
+    **files, a program's call on a file another domain serves** (`erx_prog_handler`, `erx_file_description`, `erx_file_remote`, the server's `erx_fs_owner`; [plan.md](plan.md#order-of-work-file-requests)): under HVF a call on a file of `/data`, F2FS in the storage domain, costs 2.5 to 16 times the same call on `/tmp`: a `stat` 170 us, a 4 KiB `read` 155 us, 16 MiB copied 511 ms (p50; one CPU, Apple M3 Max, QEMU 11.1.3, Homebrew clang 23.1.3, landing profile, `erx.trace=0`, master cd76e60da with a throwaway change that stamps the path; history `bench-investigations/2026-12-05-data-legs/`). Measured since, as throwaway changes on master 318133a24 (history commit 7bafdc2, `bench-investigations/2026-12-06-lean-erlang/` and `2026-12-06-f2fs-data-cache/`): the lean Erlang path and F2FS's data cache together take a `stat` from 153 to 72 us and a warm 4 KiB `read` from 110 to 39 us, and what is left is mostly the round trip from the session to the volume's process with its step, about 30 us, not split. Not measured: that split, the same rows on the Raspberry Pi 4, a create and an unlink on `/data`, and Linux on its own F2FS on the same card; package 0 of the design's order of work takes them. Fixes, in that order of work: a request by names for the path calls ([design-files.md](design-files.md#operands-by-names)); file data kept in F2FS's block cache; one owner process for a tree, which takes a record in one message; then the decided C file cores, the session's and the serving domain's, with record lanes between them ([design-file-requests.md](design-file-requests.md#the-ladder)).
     """).
-  see(target: "docs/design-file-requests.md#order-of-work").
+  see(target: "docs/plan.md#order-of-work-file-requests").
   see(target: "docs/design-files.md#operands-by-names").
   see(target: "docs/design-file-requests.md#the-ladder").
 }
@@ -2366,13 +2366,13 @@ item(id: :fstat_gate_legs, title: "files, fstat through the file gate is about 1
     """).
   see(target: "docs/design-file-requests.md#waiting").
   see(target: "docs/design-file-requests.md#what-each-call-costs").
-  see(target: "docs/design-file-requests.md#order-of-work").
+  see(target: "docs/plan.md#order-of-work-file-requests").
 }
 
 item(id: :file_tmp_elsewhere_leg, title: "files, the gate step a path call off /tmp pays before the channel is unmeasured", severity: :medium) {
   body(text: """
     At the /tmp step every path call goes through the gate first, and one that does not land
-    wholly on /tmp is answered `elsewhere` before its channel request. "The /tmp step"
+    wholly on /tmp is answered `elsewhere` before its channel request. "The handler's places"
     estimates that leg at about 1.4 us under HVF, under 5 percent of a `stat` on the channel
     (35.6 us), from `fstat`'s transport and step (`fstat_gate_legs`); an `elsewhere`'s step
     resolves a path instead of looking up an open, and the port controls `place`, `cwd` and
@@ -2380,7 +2380,7 @@ item(id: :file_tmp_elsewhere_leg, title: "files, the gate step a path call off /
     and the step's answer, as medians of 4000 `stat` calls of an absolute and a relative path
     on `/data` and a `chdir` there, HVF, 1 CPU, against the same calls on the channel alone.
     """).
-  see(target: "docs/design-file-requests.md#the-tmp-step").
+  see(target: "docs/design-file-requests.md#the-handlers-places").
   see(target: "docs/track/performance.dl").
 }
 

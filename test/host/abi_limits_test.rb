@@ -73,6 +73,14 @@ class AbiLimitsTest < Minitest::Test
     assert_match(/a session's handle table needs the limits session_runtime_handles/, error.message)
   end
 
+  # A session's file images (abi/erx_abi.txt, programs_quota): twice its programs quota,
+  # derived, so an edit of the quota alone moves them.
+  def test_the_session_file_images_are_derived_from_the_programs_quota
+    assert_equal 64, generate.constants.fetch('session_file_images').value
+    seed('abi/erx_abi.txt', "limit programs_quota u32 32\n", "limit programs_quota u32 24\n")
+    assert_equal 48, generate.constants.fetch('session_file_images').value
+  end
+
   def test_a_handle_table_past_caps_max_fails_generation
     seed('abi/erx_abi.txt', 'limit pipes_quota u32 1024', 'limit pipes_quota u32 300000')
     error = assert_raises(Erx::ABI::SchemaError) { generate }

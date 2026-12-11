@@ -148,11 +148,6 @@ limit prog_fds_max u32 1024
 # children quota never passes it, and liberx's child table holds that many
 # (docs/design-programs.md, "The program protocol").
 limit prog_children_max u32 64
-# The images a session's file core holds at once, a power of two: its live
-# programs and those that ended with records in flight. A start past it is
-# refused with ENOMEM (docs/design-file-requests.md#the-file-gate-and-the-file-thread,
-# "An image's incarnation").
-limit session_file_images u32 256
 # The rows of the runtime file core's image open table, and as many descriptions,
 # which its programs' images and its own Erlang share: an open past them is
 # refused with EMFILE (docs/design-file-requests.md#descriptions).
