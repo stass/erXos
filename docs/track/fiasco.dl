@@ -2483,12 +2483,11 @@ item(id: :fiasco_release_builds_release_kernel_is, title: "Fiasco, release build
     `terminate.cpp` and `reset-arm-gen.cpp` and on the configuration check; no release kernel
     has panicked under QEMU. The test that settles it boots a release image whose kernel panics
     after `Psci::init` with `-no-reboot` and expects QEMU to exit after the panic line, and one
-    whose handoff fails, once the early reset is fixed. Still in a release kernel and each a
+    whose handoff fails, once the early reset is fixed. Still in a release kernel and a
     question for the release: `CONFIG_RT_DBG`, which
     [design-debugger.md](design-debugger.md#on-fiasco) keeps only for its list of every kernel
-    object, where the host debugger's walkers start; and
-    `CONFIG_PERF_CNT_USER`, user-mode access to the performance counters, which Fiasco's Kconfig
-    marks for debugging only.
+    object, where the host debugger's walkers start. `CONFIG_PERF_CNT_USER` stays in every
+    kernel as published downside FD37 of [design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel).
     """).
   see(target: "docs/design-debugger.md#on-fiasco").
   tag(name: :planned_feature).

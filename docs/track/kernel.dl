@@ -58,6 +58,7 @@ item(id: :kernel_performance_counters_on_fiasco, title: "kernel, performance cou
   see(target: "docs/design-kernel.md#security").
   see(target: "docs/design-bench.md#the-cycle-counter").
   tag(name: :stopgap_replacement).
+  closed(as: :dropped, note: "user-mode performance counters stay on in every Fiasco build, release builds included, for profiling on the board; recorded as published downside FD37 of docs/design-fiasco.md, which erXos's kernel closes").
 }
 
 item(id: :kernel_track_k_slot_list_insert, title: "kernel, Track K, the slot list's insert", severity: :medium) {
@@ -1269,8 +1270,9 @@ item(id: :kernel_profiling_with_hardware, title: "kernel, profiling with hardwar
     specification, generated like other system registers; what the
     inspector shows; the cost on the switch path, measured with
     `tools/erx bench`. Decide whether ERTS's `perf` support and
-    `erlang:statistics` use it. Replaces Fiasco's direct user access
-    (Stopgap replacements above).
+    `erlang:statistics` use it. On erXos's kernel it is the one way to
+    count; Fiasco keeps its direct user access (FD37 of
+    [design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel)).
     """).
   tag(name: :planned_feature).
 }

@@ -1103,7 +1103,7 @@ with the launcher left in.
 ## Downsides against erXos's kernel
 
 Each row is a property of erXos's kernel that Fiasco does not have, on a development build and a
-release alike, named `FD1` to `FD35` so that the call table, the hostile cases and other documents
+release alike, named `FD1` to `FD37` so that the call table, the hostile cases and other documents
 cite it. This is the one list of differences. A row's Weakens column names what it weakens: the K
 items of [design-kernel.md](design-kernel.md#invariants) and the rules of CLAUDE.md that erXos's
 kernel keeps and Fiasco does not, and the numbered properties of other designs (D of
@@ -1157,6 +1157,7 @@ that kernel, and otherwise stays a published downside.
 | FD34 | CLAUDE.md "Functional core, effects at the edge" | a range call that replaces a mapping is planned whole, its allocations made and its charge taken before anything changes, so the range is never unmapped between the old mapping and the new | the backend releases the old mapping, reserves the range again and maps the new object, with the range unmapped between the steps ([design-shared-code.md](design-shared-code.md#on-fiasco)) | a runtime that swaps a module's code ends its domain, with a diagnostic naming the module, when either of the last two steps is refused or when a thread that keeps running while thread progress is blocked, a dirty scheduler or an async thread, reads the code while the range is unmapped | stage F2 of [Track F](plan.md#track-f-fiasco-improved-to-the-decision) if Fiasco's overmap is atomic, or erXos's kernel |
 | FD35 | none; the kernel's part in power of [design-frequency.md](design-frequency.md#the-scheduler): its requirements 11, 12 and 14 | each CPU's background time beside its idle time, with a one-shot notice when a CPU's foreground work passes a rate (`erx_cpu_watch`); and an idle state chosen within a wake limit (`erx_idle_pick`, `erx_cpu_wake_limit`) | Fiasco's idle thread stops the CPU until its next interrupt and by default enters no deeper state (`fiasco/kernel/src/kern/kernel_thread.cpp:259-276`; whether a platform of the fork replaces the default was not searched for); no CPU reports idle time ([Reporting kernel objects](#reporting-kernel-objects)); a group's CPU time is `unsupported` (FD15) | every CPU clock stands at its sustained level whatever its board's record says its levels cost, an idle CPU sleeps no deeper than the plain wait, a manifest that states an energy allowance is refused, since no quota would enforce it (FD15), and the `pace` facet answers `{error, unsupported}`: no difference on a mains-powered board whose record states no cost, the Raspberry Pi 4 among them, and more power drawn on a battery-powered board | [Track F](plan.md#track-f-fiasco-improved-to-the-decision)'s stage F8 brings the kernel's part into the fork; erXos's kernel |
 | FD36 | K21 | a thread is released when its last capability goes, as every object but memory and groups is, so a started thread whose only capability is closed ends ([Closing and deleting](design-kernel.md#closing-and-deleting)) | a creator's entry for a space's first thread is an ordinary handle, whose close deletes the thread only if it was never started; a started one runs on until it exits or its task ends ([Thread creation](#thread-creation)) | none for erXos's code, which holds a program's first thread's entry until the program ends ([design-runtime.md](design-runtime.md#programs-as-ports)), as erXos's kernel needs; but code that closed it once the thread started would run on Fiasco and end the thread on erXos's kernel, so the entry is a fact of the session's handle table (`program_session_handles`), and a test on Fiasco cannot catch an early close | erXos's kernel |
+| FD37 | K15 | user mode reaches no performance counter: the kernel leaves every user-mode access to the performance monitors trapped ([design-arch-aarch64.md](design-arch-aarch64.md#hardware-configuration), [design-kernel.md](design-kernel.md#security)) | every kernel the fork builds, development and release alike, sets `CONFIG_PERF_CNT_USER` (`config/fiasco/kernel.defconfig:24`), which `FiascoConfig` requires (`tools/lib/erx/fiasco_config.rb:34`), a Kconfig option whose help says to enable it only "when debugging, experimenting or evaluating" (`fiasco/kernel/src/Kconfig:652-659`). On each CPU `Perf_cnt::init_cpu` (`fiasco/kernel/src/kern/arm/perf_cnt-arm.cpp:212-229`) starts the cycle counter, which counts in user and kernel mode (`Perf_cnt::ccnt_init`, `fiasco/kernel/src/kern/arm/64/perf_cnt-arm-64.cpp:82-98`), and every event counter. It then opens the performance monitors' user-mode registers to user mode, so a domain reads and writes them without a trap, unless a hypervisor or the firmware traps them; the overflow interrupt's enables stay kernel-only ([design-arch-aarch64.md](design-arch-aarch64.md#hardware-configuration) names the registers and the architecture's rule). The counters belong to the CPU: nothing saves, resets or filters them when Fiasco switches threads. the benchmarks' cycle probe reads the cycle counter this way ([design-bench.md](design-bench.md#the-cycle-counter)) | any domain has a clock that counts CPU cycles and can choose events to count, its CPU's cache and TLB refills among them, over every thread of that CPU and Fiasco itself: a finer timing source than the counter every domain reads, for cache side channels against Fiasco and other domains; a direct count of what another domain's code did on that CPU while the reader was switched away, its instructions, branch misses and cache refills among them; and a covert channel between domains that share a CPU; a domain can also stop, reset or reprogram the counters, so another program's count on that CPU, the cycle probe's among them, can be wrong, a trusted program's as much as a hostile one's; kept so that a domain can profile its code on the board by its cache and TLB refill counts | erXos's kernel |
 
 ## The scheduler on Fiasco
 
@@ -2012,7 +2013,7 @@ system reset, or the BCM2711 watchdog where the device tree has one and no PSCI 
 the handoff checks among them, does not reset. `FiascoConfig` checks the resolved configuration,
 `globalconfig.out`, after every configuration step, since a `select` can set what the defconfig
 leaves unset: every kernel needs `CONFIG_FPU`, `CONFIG_BENCHMARKING`, `CONFIG_PERF_CNT_USER` (with
-`CONFIG_PERF_CNT`, which the defconfig sets) and
+`CONFIG_PERF_CNT`, which the defconfig sets; FD37) and
 `CONFIG_SYNC_CLOCK`, and none has `CONFIG_LAZY_FPU`, `CONFIG_ARM_SVE`, `CONFIG_CPU_VIRT` or
 `CONFIG_INPUT`.
 
@@ -5975,6 +5976,16 @@ Decided, and applied above:
   where the row changes nothing. A battery-powered board on Fiasco needs the fork's part of the
   kernel's measurements and idle states, which stage F8 of
   [Track F](plan.md#track-f-fiasco-improved-to-the-decision) brings in.
+* **FD37: user-mode performance counters on Fiasco**: accepted as a published downside of every
+  build, development and release alike. erXos's kernel traps every user-mode access to the
+  performance monitors ([design-arch-aarch64.md](design-arch-aarch64.md#hardware-configuration));
+  Fiasco, built with `CONFIG_PERF_CNT_USER`, opens them to user mode, so any domain reads a cycle
+  counter and the CPU's event counters, which count every thread of the CPU and Fiasco itself,
+  and can reprogram them. That is a timing source for cache side channels between domains and
+  against Fiasco, which needs a hostile program on the machine, as FD32 does. The option stays on
+  so that a domain can profile its code on the board by cache and TLB refill counts, and the
+  benchmarks' cycle probe reads the cycle counter through it
+  ([design-bench.md](design-bench.md#the-cycle-counter)).
 * **Where a root-only call refuses a task**: every member of the wire declares `caller root` or
   `caller any`, and the dispatch answers a task's call of a `caller root` member `ERX_ENOTSUP`
   after decoding and before admission ([Handles](#handles), "Who may call"), so a task's misuse of

@@ -1068,8 +1068,13 @@ exit are context synchronising). `SPAN` stays clear, so on a CPU with
 it for nothing, since it makes no access through a user translation
 (AB3). `TCR_EL1.HA` and `HD` are set where the CPU manages dirty state
 (**Store tracking** in [Translation](#translation)). `CPACR_EL1` enables FP and SIMD at EL0
-and traps SVE and SME. `MDSCR_EL1` disables EL0 debug. `PMUSERENR_EL0` is
-zero, so EL0 cannot read performance counters. `CNTKCTL_EL1` allows only
+and traps SVE and SME. `MDSCR_EL1` disables EL0 debug. erXos's kernel writes
+`PMUSERENR_EL0` zero, so EL0 can neither read nor write the performance
+monitors; Fiasco, as erXos builds it, sets `PMUSERENR_EL0.EN`, which
+leaves EL0's reads and writes of `PMCR_EL0` and the other `_EL0` performance
+monitor registers untrapped at EL1, while `PMINTENSET_EL1` stays EL1's (their `MRS` and `MSR` accessors in
+Arm's register data, the `arm-registers` pin of `deps.lock`)
+([FD37](design-fiasco.md#downsides-against-erxoss-kernel)). `CNTKCTL_EL1` allows only
 the virtual counter at EL0. Every other feature with EL0 state found in
 the ID registers is left disabled, and the boot audit lists them (K15,
 AB2).

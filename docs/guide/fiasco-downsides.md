@@ -444,3 +444,23 @@ both. It needs a hostile program on the machine.
 if a measurement on the Raspberry Pi 4 shows it costs nothing measurable.
 
 <!-- row 9650dbb145f8 -->
+
+### FD37: Any program can read the CPU's performance counters
+
+erXos's kernel keeps the CPU's performance counters away from programs.
+Fiasco, as erXos builds it, opens them to every program, so that a domain
+can profile its code on the board by counting cache and TLB refills. Any
+program can read a counter of CPU cycles and choose events to count, and
+the counts cover every program on that CPU and Fiasco itself. That gives a
+hostile program a fine clock for cache timing attacks on other programs and
+on Fiasco, a count of how many instructions, branch misses and cache
+misses another program had while it ran on that CPU, and a way to signal
+to another program on the same CPU. Those need a hostile program on the
+machine. Trusted programs share the counters too: a program can stop or
+reset them, so two programs that count on the same CPU can spoil each
+other's counts, a benchmark's among them.
+
+0.2 has this downside, and so does every build on Fiasco, release builds
+included.
+
+<!-- row 33f357e31077 -->

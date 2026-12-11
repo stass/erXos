@@ -23,8 +23,8 @@ module Erx
     # A well-formed resolved configuration that breaks the rules.
     class Violation < Error; end
 
-    # The FP unit, the performance build, user-mode reads of the performance
-    # counters for profiling (a difference the design records), and the
+    # The FP unit, the performance build, user-mode access to the performance
+    # counters for profiling (published downside FD37 of design-fiasco.md), and the
     # synchronized clock: wait deadlines are times of the architecture's
     # counter, which Timer::system_clock() reads only with it, a tick
     # count in the information page without it (design-fiasco.md, "Boot handoff").
