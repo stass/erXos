@@ -580,7 +580,6 @@ read_request(const erx_prog_request_t *r)
 		if (r->u.local_seek.whence > ERX_PROG_WHENCE_EOF)
 			abort();
 		return;
-	case ERX_PROG_REQUEST_FILE_GETATTR:
 	case ERX_PROG_REQUEST_FILE_FSYNC:
 		return;
 	case ERX_PROG_REQUEST_FILE_MKDIR:
