@@ -7,6 +7,7 @@ require_relative 'error'
 require_relative 'manifest'
 require_relative 'platform'
 require_relative 'structural_pack'
+require_relative 'manifest_args'
 
 module Erx
   module Manifest
@@ -75,7 +76,7 @@ module Erx
         root = File.expand_path('../../..', __dir__)
         codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
         platform = Platform.load(root: root, name: Frontend.read(text).machine.string('platform')).record
-        arguments = StructuralPack.archive_arguments(codec, root: root, boots: Manifest.release_names(source: text, codec: codec))
+        arguments = StructuralPack.archive_arguments(codec, root: root, boots: Manifest.release_names(source: text))
         Manifest.held_memory(source: text, codec: codec, context: Context.new(**arguments, platform: platform))
       end
 

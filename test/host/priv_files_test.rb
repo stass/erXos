@@ -64,8 +64,6 @@ class PrivFilesTest < Minitest::Test
 
   def bt_row(*words) = [*words, *BT_ARGS]
 
-  def codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
-
   # A row naming the patch packs the fetched file itself, under the license and status
   # its pin records, with the license's pinned text as its notice.
   def test_a_row_naming_the_patch_places_the_fetched_file_with_its_license
@@ -170,9 +168,9 @@ end
   # browser demo carry no Cypress file.
   def test_the_pi_4_manifest_names_the_patch_and_wifi_files_and_qemu_virt_none
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
-    named = Erx::PrivFiles.named(Erx::Manifest.domain_args(source: pi, codec: codec))
+    named = Erx::PrivFiles.named(Erx::Manifest.domain_args(source: pi))
     assert_equal [Erx::PrivFiles::Named.new(kind: Erx::PrivFiles::BT_PATCH, name: 'BCM4345C0.hcd'), *WIFI_NAMED], named
     virt = Erx::Platform.development(ROOT).manifest_source(ROOT)
-    assert_empty Erx::PrivFiles.named(Erx::Manifest.domain_args(source: virt, codec: codec))
+    assert_empty Erx::PrivFiles.named(Erx::Manifest.domain_args(source: virt))
   end
 end

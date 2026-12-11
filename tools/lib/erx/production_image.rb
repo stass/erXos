@@ -40,6 +40,7 @@ require_relative 'json_input'
 require_relative 'kernel_words'
 require_relative 'lvgl'
 require_relative 'manifest'
+require_relative 'manifest_args'
 require_relative 'priv_files'
 require_relative 'manifest_edit'
 require_relative 'native_root'
@@ -2285,14 +2286,14 @@ module Erx
     # the manifest. Scripts given (a test image's own) stand in for the table's script of
     # the same name; two given of one name are refused. The hosted archive's domain
     # release (Release) takes its scripts from here too.
-    def self.domain_boots(manifest_source, codec:, given: [])
+    def self.domain_boots(manifest_source, given: [])
       raise Error, 'two given domain boot scripts share a name' unless given.map(&:name).uniq.size == given.size
 
-      names = Manifest.release_names(source: manifest_source, codec: codec) - given.map(&:name)
+      names = Manifest.release_names(source: manifest_source) - given.map(&:name)
       given + names.map { |name| domain_boot(name) }
     end
 
-    def domain_boots(manifest_source, given: []) = self.class.domain_boots(manifest_source, codec: @codec, given: given)
+    def domain_boots(manifest_source, given: []) = self.class.domain_boots(manifest_source, given: given)
 
     # The domain release's entries, each file once under domains/erxos/ without the
     # system mark, with a boot script for each of boots, and the two runtime images', the
@@ -2309,7 +2310,7 @@ module Erx
       return NOTHING_ADDED if boots.empty?
 
       release = ReleaseFiles.domain(boots)
-      priv_files = PrivFiles.place(PrivFiles.named(Manifest.domain_args(source: manifest_source, codec: @codec)),
+      priv_files = PrivFiles.place(PrivFiles.named(Manifest.domain_args(source: manifest_source)),
                                    dependencies: Dependencies.new(root: @root, runner: @runner))
       toolkit = self.class.toolkit_parts(release, codec: @codec) { lvgl_program(erts, directory: directory) }
       example = doom ? self.class.example_parts(doom_program(erts, directory: directory), codec: @codec) : NOTHING_ADDED

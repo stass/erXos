@@ -98,7 +98,7 @@ module Erx
         system_release = ReleaseFiles.new(root: @root, otp: @otp, directory: @directory, runner: @runner, codec: @codec, oracle: @oracle)
         files = system_release.entries
         manifest_source = @platform.manifest_source(@root)
-        boots = ProductionImage.domain_boots(manifest_source, codec: @codec)
+        boots = ProductionImage.domain_boots(manifest_source)
         domains = domain_entries(boots, root_task)
         entries = [root_entry(root_task), *files, *system_release.directories, *domains]
         _erofs, images = ReleaseMedium.image(entries: files, directory: @directory, runner: @runner)

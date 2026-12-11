@@ -3,7 +3,7 @@
 # frozen_string_literal: true
 
 require_relative 'error'
-require_relative 'manifest'
+require_relative 'manifest_args'
 
 module Erx
   # Third-party data files an application reads from its own priv/ directory, which an

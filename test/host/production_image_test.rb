@@ -887,7 +887,7 @@ end
   def test_a_release_holding_a_displays_grant_starts_the_client_side
     codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
     admit = lambda do |source, given = []|
-      boots = Erx::ProductionImage.domain_boots(source, codec: codec, given: given)
+      boots = Erx::ProductionImage.domain_boots(source, given: given)
       arguments = ManifestContextFixture.archive_arguments(codec, boots: boots.map(&:name))
       paths = arguments.fetch(:catalog).map { |row| row.fetch('path') }
       artifacts = Erx::ProductionImage.artifacts(paths, images: ManifestContextFixture.images, boots: boots)
@@ -925,18 +925,17 @@ end
   # without the template; a manifest with domain rows names each release once, and a reference of
   # another form names nothing, for the manifest check to refuse.
   def test_the_production_image_carries_the_releases_its_domain_rows_name
-    codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
     source = PLATFORM.manifest_source(ROOT)
-    assert_equal %w[app display media network pcie session storage usb web], Erx::Manifest.release_names(source: source, codec: codec)
+    assert_equal %w[app display media network pcie session storage usb web], Erx::Manifest.release_names(source: source)
     source = Erx::ProductionImage.without_sessions(source)
-    assert_equal %w[app display media network pcie storage usb web], Erx::Manifest.release_names(source: source, codec: codec)
+    assert_equal %w[app display media network pcie storage usb web], Erx::Manifest.release_names(source: source)
     rows = %w[zeta beta zeta].each_with_index.map do |release, index|
       "domain d#{index}\n  principal @principal.system\n  limits @limits.native\n  kind service\n  flags none\n" \
         "  runtime @artifact.emu\n  release @artifact.#{release}\n  restarts 0\n  restart_period_s 1\n"
     end
     quoted = "domain q\n  principal @principal.system\n  limits @limits.native\n  kind service\n  flags none\n" \
              "  runtime @artifact.emu\n  release \"other\"\n  restarts 0\n  restart_period_s 1\n"
-    assert_equal %w[app beta display media network pcie storage usb web zeta], Erx::Manifest.release_names(source: source + rows.join + quoted, codec: codec)
+    assert_equal %w[app beta display media network pcie storage usb web zeta], Erx::Manifest.release_names(source: source + rows.join + quoted)
   end
 
   # The widget toolkit's program ships with the toolkit (docs/design-packaging.md, "Where

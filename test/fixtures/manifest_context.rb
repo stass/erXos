@@ -45,7 +45,7 @@ module ManifestContextFixture
   # session templates and apps row name (Manifest.release_names, as the image carries
   # them), for a test that admits one suite's manifest.
   def manifest_arguments(codec, source)
-    archive_arguments(codec, boots: Erx::Manifest.release_names(source: source, codec: codec))
+    archive_arguments(codec, boots: Erx::Manifest.release_names(source: source))
   end
 
   # How many records of kind source holds: its configured domains for 'domain', which
