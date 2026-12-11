@@ -609,8 +609,9 @@ ERLANG
 # The runtime's own Erlang on /tmp through prim_file's core kind, no program: each check's
 # answer is stock's or FreeBSD's, and the case answers the checks that differ, with what
 # each got. A wrong errno, a second close that succeeds and a path past ERX_PATH_MAX that
-# reaches the core each make one differ. The long path is 18 names, each within
-# ERX_NAME_MAX, so only its length is past its bound.
+# reaches the core each make one differ. The long path is a relative path of 1,204 bytes
+# from a working directory of 3,024, so only the two joined are past ERX_PATH_MAX; names is
+# a path of 300 names, short in bytes, past ERX_NS_NAMES_MAX.
 Case.new(name: 'tmpcore', seconds: 60, answer: '{tmpcore,[]}', expression: line(<<~ERLANG)),
   (fun() ->
      D = <<"/tmp/tmpcore">>, F = <<"/tmp/tmpcore/f">>, R = <<"/tmp/tmpcore/ro">>,
@@ -628,8 +629,13 @@ Case.new(name: 'tmpcore', seconds: 60, answer: '{tmpcore,[]}', expression: line(
                     Abc(<<"/tmp/tmpcore/s">>), file:make_link(F, <<"/tmp/tmpcore/h">>),
                     element(9, element(2, file:read_file_info(F)))}, {ok, <<"f">>, true, ok, 2}}],
      {ok, Fd} = file:open(F, [read, raw, binary]),
+     Deep = tl(lists:reverse(lists:foldl(fun(_, [P | _] = Ps) -> [<<P/binary, $/, (binary:copy(<<$d>>, 250))/binary>> | Ps] end, [D], lists:seq(1, 12)))),
      C3 = [{close, {file:close(Fd), file:close(Fd)}, {ok, {error, einval}}},
-           {long, file:read_file(iolist_to_binary([<<"/tmp">> | lists:duplicate(17, [$/ | lists:duplicate(250, $a)])])), {error, enametoolong}},
+           {long, {[file:make_dir(P) || P <- Deep], file:set_cwd(lists:last(Deep)),
+                   file:read_file(iolist_to_binary(lists:join($/, lists:duplicate(5, lists:duplicate(240, $b))))),
+                   file:set_cwd(<<"/">>), [file:del_dir(P) || P <- lists:reverse(Deep)]},
+                  {lists:duplicate(12, ok), ok, {error, enametoolong}, ok, lists:duplicate(12, ok)}},
+           {names, file:read_file(iolist_to_binary([<<"/tmp">> | lists:duplicate(300, <<"/a">>)])), {error, enametoolong}},
            {zero, [case file:open(F, M ++ [raw, binary]) of {ok, W} -> WR = {file:read(W, 0), file:pread(W, 0, 0)}, _ = file:close(W), WR; WE -> WE end || M <- [[append], [write, append], [read]]], [{{ok, <<>>}, {error, ebadf}}, {{error, ebadf}, {error, ebadf}}, {{ok, <<>>}, eof}]},
            {cwd, {file:set_cwd(D), file:del_dir(D), file:set_cwd(<<"/">>)}, {ok, {error, einval}, ok}}],
      _ = [file:delete(<<"/tmp/tmpcore/", N/binary>>) || N <- [<<"f">>, <<"s">>, <<"h">>]],

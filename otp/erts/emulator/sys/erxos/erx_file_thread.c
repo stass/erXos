@@ -41,10 +41,10 @@ _Static_assert((ERX_SESSION_FILE_IMAGES & (ERX_SESSION_FILE_IMAGES - 1)) == 0 &&
  * handler still ending. Twice as many owners as images leave room for those.
  *
  * Only a runtime whose domain holds a sub-space group starts programs, so only its core has
- * their images and receivers; every other runtime's core holds its Erlang's image alone. An
- * image's rows, its request slots' records in flight and their rooms, are about 151 KiB, and
- * on Fiasco every page of the core's block is memory from its allocation, not from its first
- * write, so the programs' 256 images cost a runtime that starts none about 38 MiB.
+ * their images and receivers; every other runtime's core holds its Erlang's image alone. On
+ * Fiasco every page of the core's block is memory from its allocation, not from its first
+ * write, so the programs' images, each with its request slots' records in flight and their
+ * rooms, would cost a runtime that starts none nearly the whole of erx_file_core_size.
  */
 #define	FILE_IMAGES	(ERX_SESSION_FILE_IMAGES + 1)
 #define	FILE_OWNERS	(2 * ERX_SESSION_FILE_IMAGES)
@@ -355,7 +355,8 @@ tmp_step(erx_file_core_t *c, void *arg)
 static void
 core_start(void)
 {
-	const erx_file_shape_t shape = shape_of(erx_runtime_boot()->spaces_group.raw != ERX_CAP_NULL);
+	const bool programs = erx_runtime_boot()->spaces_group.raw != ERX_CAP_NULL;
+	const erx_file_shape_t shape = shape_of(programs);
 	const size_t area_bytes = (erx_file_area_bytes(1) + ERX_FILE_RESERVE_PAGE - 1) & ~(size_t)(ERX_FILE_RESERVE_PAGE - 1);
 	void *mem = erts_alloc_fnf(ERTS_ALC_T_ERX_FILE_CORE, erx_file_core_size(&shape) + ERTS_CACHE_LINE_SIZE);
 	void *area = aligned_alloc(ERX_FILE_RESERVE_PAGE, area_bytes);

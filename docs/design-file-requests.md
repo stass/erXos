@@ -1374,12 +1374,11 @@ domain's boundary and the owner.
 `/tmp` is a memory tree in its runtime's core, with the charges and the
 cap of [design-tmp.md](design-tmp.md#data-model). The core is laid out
 at the runtime's start, in every runtime and in hosted mode too, not
-at its first image's start. Its images are its programs', as many as
-`session_file_images`, only in a runtime whose domain may start programs
-(one that holds a sub-space group), and its Erlang's, one more, in
-every runtime: an image's rows and rooms are about 151 KiB, memory from
-the core's allocation on Fiasco, where no page is given at its first
-write, so a runtime that starts no program lays out none of them. A program reaches the tree by the step,
+at its first image's start. A runtime that may start programs, one
+that holds a sub-space group, lays out `session_file_images` images
+and twice as many owner rows for them; every runtime lays out one
+image more for its Erlang ("What the rooms cost", in
+[The serving core](#the-serving-core)). A program reaches the tree by the step,
 and the runtime's Erlang through a `core` provider kind of
 `prim_file`, beside `release` and `remote`, whose NIFs step the core's
 tree by names while `erx_path` resolves the Erlang caller's path; each
@@ -3312,7 +3311,11 @@ places of 16 names and its two names. The core lays the rooms out with
 itself, one for each request slot of each image and each position of
 each lane: 136.5 KiB of address space an image and 273 KiB a lane, of
 which a room is written only as far as its record's copies reach, so a
-record of short names touches one page. A write handed to an owner is
+record of short names touches one page. On Fiasco a memory object
+is not supplied page by page as it is first written
+([design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel),
+FD9), so the core's whole block is memory from its allocation, and
+only a runtime that may start programs lays out their images. A write handed to an owner is
 copied once, from its slot into the message, the least that hands it
 to another party's memory. A room that kept a write's bytes as well
 would add a data slot to every room, 64 KiB, so 2 MiB an image and

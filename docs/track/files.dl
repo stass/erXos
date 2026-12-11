@@ -707,9 +707,8 @@ item(id: :file_core_session_over_budget, title: "files, a session's file core is
     copies reach, but on Fiasco every page of the core's block is memory from its
     allocation, so a session, whose budget is 36 MiB (config/manifest/development.txt,
     `limits session`), holds a core larger than its budget, and lays it out only while
-    memory beyond its guarantee remains (FD25). The login session was refused its core
-    ("erx: the file core cannot be laid out") once the runtimes that start no program held
-    one of the same size each. Choices: a smaller `session_file_images` (64 images take
+    memory beyond its guarantee remains (FD25); without it the runtime stops at "erx: the
+    file core cannot be laid out". Choices: a smaller `session_file_images` (64 images take
     about 10 MB, 32 about 5 MB), images sized by the session's memory, or rooms not one to
     a request slot, which the design rejected for the wait or refusal it would add.
     """).
