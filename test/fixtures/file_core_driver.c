@@ -43,6 +43,8 @@
 
 #define	IMAGES		2
 #define	OPENS		8
+/* An image's share of OPENS, so two images fill the table. */
+#define	IMAGE_OPENS	(OPENS - 2)
 #define	TMP_CAP		(UINT64_C(1) << 22)
 #define	LABEL_END	(UINT64_C(1) << 61)
 #define	READ_COUNT	64
@@ -191,9 +193,11 @@ world_new(world_t *wd)
 {
 	void *mem;
 
-	wd->size = erx_file_core_size(&(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS, .label_end = LABEL_END });
+	wd->size = erx_file_core_size(&(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS,
+	    .image_opens = IMAGE_OPENS, .label_end = LABEL_END });
 	CHECK(posix_memalign(&mem, 64, wd->size) == 0, "no memory");
-	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS, .label_end = LABEL_END });
+	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS,
+	    .image_opens = IMAGE_OPENS, .label_end = LABEL_END });
 	CHECK(wd->core != NULL, "init refused");
 	wd->size = (size_t)((uint8_t *)wd->core->room - (uint8_t *)wd->core);
 	for (int i = 0; i < IMAGES; i++) {
@@ -1614,15 +1618,24 @@ test_tables(void)
 	CHECK(fstat_of(&wd, 0, (uint32_t)mine | UINT64_C(7) << 32).error == EBADF, "a number of another generation");
 	/* A closed number names no later open on its row. */
 	CHECK(close_of(&wd, 0, mine) == 0, "close refused");
-	for (uint32_t i = 0; i < OPENS; i++)
+	for (uint32_t i = 0; i < IMAGE_OPENS; i++)
 		all[i] = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
 	CHECK(fstat_of(&wd, 0, mine).error == EBADF, "a closed number named a later open");
+	/* An image holds at most its share of the table, by an open or a share alike; a close makes room again. */
+	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == EMFILE, "an image passed its opens");
+	all[IMAGE_OPENS] = opened(&wd, 1, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[1], all[IMAGE_OPENS], wd.label[0], &a), &lack);
+	CHECK(a.error == EMFILE, "a share passed an image's opens");
+	CHECK(close_of(&wd, 0, all[1]) == 0, "close refused");
+	all[1] = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
+	for (uint32_t i = IMAGE_OPENS + 1; i < OPENS; i++)
+		all[i] = opened(&wd, 1, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
 	/* A full table refuses, and the refused open leaves nothing in the tree. */
-	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == EMFILE, "a full table took an open");
-	CHECK(tmp_open(&wd, 0, "h", ERX_TMP_READ, ERX_FILE_O_CREAT, ERX_FILE_RW).error == EMFILE, "a full table took a create");
-	CHECK(stat_of(&wd, 0, "h").error == ENOENT, "a refused create made its file");
+	CHECK(tmp_open(&wd, 1, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == EMFILE, "a full table took an open");
+	CHECK(tmp_open(&wd, 1, "h", ERX_TMP_READ, ERX_FILE_O_CREAT, ERX_FILE_RW).error == EMFILE, "a full table took a create");
+	CHECK(stat_of(&wd, 1, "h").error == ENOENT, "a refused create made its file");
 	for (uint32_t i = 1; i < OPENS; i++)
-		CHECK(close_of(&wd, 0, all[i]) == 0, "close refused");
+		CHECK(close_of(&wd, i < IMAGE_OPENS ? 0 : 1, all[i]) == 0, "close refused");
 	/* Names are checked by the tree: no dot-dot past a name, no file walked as a directory. */
 	CHECK(tmp_open(&wd, 0, "f/..", ERX_TMP_READ, 0, ERX_FILE_RW).error != 0, "a dot-dot name walked");
 	CHECK(stat_of(&wd, 0, "f/g").error == ENOTDIR, "a file walked as a directory");

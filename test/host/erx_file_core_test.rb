@@ -108,6 +108,10 @@ class ErxFileCoreTest < Minitest::Test
     "an open's generation not compared: a closed number names a later open" =>
       ['o->label == label && o->generation == number >> 32 ?', 'o->label == label ?', 'tables', DESC],
     "an ended image's opens left open" => ["\terx_file_image_opens_end(c, label);\n", '', 'tables'],
+    "an image's opens limit off by one" => ['im->opens < c->image_opens', 'im->opens <= c->image_opens', 'tables', DESC],
+    "a share counted against the starter, not the receiver" =>
+      ["\telse if (!open_room(c, to_label))\n", "\telse if (!open_room(c, label))\n", 'tables', DESC],
+    "a close that gives an image's count nothing back" => ["\terx_file_live_image(c, o->label)->opens--;\n", '', 'tables', DESC],
     'the pages past the keep left in the reserve' =>
       ['.spare = erx_file_reserve_spare(&c->reserve), .let_go', '.spare = { 0 }, .let_go', 'short', SERVE],
     "an owner open's record answered after its owner's end" =>

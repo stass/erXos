@@ -2438,7 +2438,9 @@ rows of which each name one description and carry the image's
 incarnation. An image's open is numbered as a grant's open is: the
 row's index in the low 32 bits and its generation, which never starts
 again, in the high 32, so a closed number names no later open and
-another image's number names nothing. A description is the only row
+another image's number names nothing. An image holds at most `prog_fds_max`
+rows, as many as it has descriptors, and an open or a share that
+would take one more answers `EMFILE`. A description is the only row
 that names its file: an owner open is named by one description, made
 when the owner's answer makes the open, and there is no second table
 of opens beside the owners' own. An owner open's description holds

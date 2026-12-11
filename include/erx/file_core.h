@@ -168,7 +168,8 @@ typedef struct erx_file_answer {
  * with its own table of ERX_FILE_GRANT_OPENS open rows; and nodes the rows of
  * the node table, which every owner's fills share; and opens the rows of the
  * image open table, which every image's opens share, and as many
- * descriptions.  A session's core has no lanes or nodes, and a server's
+ * descriptions, of which one image holds at most image_opens, never 0 where
+ * opens is not.  A session's core has no lanes or nodes, and a server's
  * with no programs no images or opens.
  */
 typedef struct erx_file_shape {
@@ -178,6 +179,7 @@ typedef struct erx_file_shape {
 	uint32_t	grants;
 	uint32_t	nodes;
 	uint32_t	opens;
+	uint32_t	image_opens;
 	uint64_t	label_end;
 } erx_file_shape_t;
 
@@ -431,6 +433,8 @@ erx_file_session_shape(bool programs)
 {
 	return ((erx_file_shape_t){ .images = programs ? ERX_FILE_SESSION_IMAGES : 1,
 	    .owners = programs ? ERX_FILE_SESSION_OWNERS : 0, .opens = ERX_SESSION_FILE_OPENS,
+	    /* A program holds no more core opens than descriptors; past them, EMFILE. */
+	    .image_opens = ERX_PROG_FDS_MAX,
 	    .label_end = ERX_GATE_LABEL_END });
 }
 

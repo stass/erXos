@@ -55,7 +55,7 @@ answered(int error, uint32_t lack, erx_file_tmp_answer_t *a)
 static bool
 image_live(erx_file_core_t *c, uint64_t label)
 {
-	return (erx_file_caller_live(c, label) < c->images);
+	return (erx_file_live_image(c, label) != NULL);
 }
 
 /* One request of /tmp's tree under a fresh value of the core's counter: 0, its errno, or SHORT. */
@@ -113,11 +113,14 @@ split(erx_ns_names_t names, erx_tmp_bytes_t *last)
  * The image open table and the descriptions
  * --------------------------------------------------------------------- */
 
-/* Whether one more open fits. */
+/* Whether one more open of label's image fits: a row is free and the image holds fewer than image_opens. */
 static bool
-open_room(const erx_file_core_t *c)
+open_room(erx_file_core_t *c, uint64_t label)
 {
-	return (c->open_fresh < c->opens || c->open_free_head != ROW_NONE);
+	const image_t *im = erx_file_live_image(c, label);
+
+	return ((c->open_fresh < c->opens || c->open_free_head != ROW_NONE) && im != NULL &&
+	    im->opens < c->image_opens);
 }
 
 /*
@@ -153,7 +156,7 @@ description_of(erx_file_core_t *c, const image_open_t *o)
 	return (&c->description[o->description]);
 }
 
-/* A new open of label naming description d, open_room having seen a row: its number. */
+/* A new open of label naming description d, open_room having seen room for it: its number. */
 static uint64_t
 open_take(erx_file_core_t *c, uint64_t label, uint32_t d)
 {
@@ -173,6 +176,7 @@ open_take(erx_file_core_t *c, uint64_t label, uint32_t d)
 	c->image_open[i] = (image_open_t){ .label = label, .generation = generation, .description = d,
 	    .next = ROW_NONE };
 	c->description[d].shares++;
+	erx_file_live_image(c, label)->opens++;
 	return ((uint64_t)c->image_open[i].generation << 32 | i);
 }
 
@@ -182,6 +186,8 @@ open_free(erx_file_core_t *c, uint32_t i)
 {
 	image_open_t *o = &c->image_open[i];
 
+	/* An image's opens end while it lives (erx_file_image_opens_end), so its count meets each. */
+	erx_file_live_image(c, o->label)->opens--;
 	o->label = 0;
 	o->next = ROW_NONE;
 	if (o->generation == GENERATION_LAST)
@@ -313,7 +319,7 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 		return (EINVAL);
 	if (entry.rights != ERX_FILE_RW && ((access & ERX_TMP_WRITE) != 0 || (options & ERX_TMP_O_TRUNC) != 0))
 		return (EROFS);
-	if (!open_room(c) || !description_room(c))
+	if (!open_room(c, label) || !description_room(c))
 		return (EMFILE);
 	error = look_up(c, names.text, names.len, now, &ino, lack);
 	if (error == 0 && create && (options & ERX_TMP_O_EXCL) != 0)
@@ -389,7 +395,7 @@ erx_file_desc_owner(erx_file_core_t *c, uint64_t label, uint32_t owner, uint64_t
 		error = EBADF;
 	else if (entry.rights != ERX_FILE_RW && (access & ERX_TMP_WRITE) != 0)
 		error = EROFS;
-	else if (!open_room(c))
+	else if (!open_room(c, label))
 		error = EMFILE;
 	if (error == 0)
 		a->open = open_take(c, label, d);
@@ -408,7 +414,7 @@ erx_file_open_share(erx_file_core_t *c, uint64_t label, uint64_t open, uint64_t 
 	memset(a, 0, sizeof(*a));
 	if (from == NULL || !image_live(c, to_label))
 		error = EBADF;
-	else if (!open_room(c))
+	else if (!open_room(c, to_label))
 		error = EMFILE;
 	else
 		a->open = open_take(c, to_label, from->description);

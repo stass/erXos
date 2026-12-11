@@ -820,9 +820,21 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     reaches it; liberx's spawn refuses a held core open with `EBADF` until then), and the
     startup message's `file` descriptor making a core-way object; then liberx's `openat` of
     an absolute path through the gate first, `elsewhere` resending it on the channel.
-    Before that too: a limit of `prog_fds_max` core opens for each image, since one program
-    can take the whole table's rows; and fstat of a handler open back on the channel, so the
-    gate never carries a handler's number.
+    Before that too: fstat of a handler open back on the channel, so the gate never carries a
+    handler's number. Each image holds at most `prog_fds_max` core opens (the core shape's
+    `image_opens`), an open or a share past them answered `EMFILE`; but the session's table
+    has `session_file_opens` rows, the same 1,024, so one program can still take every row
+    and leave its session's other programs and its Erlang none. Before core opens are on,
+    either the table grows to a multiple of `prog_fds_max`, each row costing an open row and
+    a description, or an image's share becomes a fraction of the table.
+
+    The hand-on's plan: a start's spec names each core open as {core_share, StarterLabel,
+    Number}, the label the session's Erlang reads from the starter's own port, never a field of
+    a request; the new image's driver shares each right after its image starts, as it takes a
+    pipe hand-off, and answers each new number and access with STARTED, which the startup
+    message's `file` descriptor carries as {core, Index, Generation}. A port control on the
+    starter's port cannot do it: a program port answers only its owner, and the child's start
+    runs in the child's handler.
     """).
   see(target: "docs/design-file-requests.md#the-handlers-places").
   see(target: "docs/design-programs.md").

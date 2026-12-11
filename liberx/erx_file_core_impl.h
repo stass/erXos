@@ -70,6 +70,7 @@ typedef struct image {
 	erx_file_ns_t	*ns;
 	uint32_t	uid;
 	uint32_t	gid;
+	uint32_t	opens;		/* its rows of the image open table, at most the core's image_opens */
 	uint32_t	cwd_len;
 	char		cwd[ERX_PATH_MAX];
 	erx_file_area_t	area;
@@ -431,6 +432,7 @@ struct erx_file_core {
 	uint32_t	owner_next;
 	uint64_t	counter;		/* the core's one counter: grant numbers and /tmp's stamps */
 	uint32_t	opens;
+	uint32_t	image_opens;
 	uint32_t	open_free_head;
 	uint32_t	open_free_tail;
 	uint32_t	open_fresh;
@@ -526,6 +528,8 @@ void		 erx_file_flight_finish(erx_file_core_t *, uint32_t entry);
  * so no close goes to an owner that is gone.  Either way the row is free.
  */
 void		erx_file_image_opens_end(erx_file_core_t *, uint64_t label);
+/* The live image label names, or NULL. */
+image_t		*erx_file_live_image(erx_file_core_t *, uint64_t label);
 bool		erx_file_desc_handed(erx_file_core_t *, uint32_t index, erx_file_message_t *m);
 
 /*

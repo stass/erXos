@@ -140,7 +140,8 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	if ((size_t)sh->images + sh->lanes > ERX_FILE_IMAGES_MAX || sh->images + sh->lanes == 0 ||
 	    (sh->lanes > 0 && (sh->owners == 0 || sh->grants == 0)) || sh->grants > ERX_FILE_GRANT_ROWS_MAX ||
 	    sh->nodes > ERX_FILE_NODE_ROWS_MAX || (sh->lanes == 0 && sh->nodes > 0) ||
-	    sh->opens > ERX_FILE_IMAGE_OPENS_MAX || (sh->images == 0 && sh->opens > 0) || (sh->label_end >> INDEX_BITS) < 2)
+	    sh->opens > ERX_FILE_IMAGE_OPENS_MAX || (sh->images == 0 && sh->opens > 0) ||
+	    (sh->opens > 0 && sh->image_opens == 0) || (sh->label_end >> INDEX_BITS) < 2)
 		return (NULL);
 	memset(mem, 0, head_size(sh));
 	c->images = sh->images;
@@ -167,6 +168,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->description = (description_t *)(c->image_open + sh->opens);
 	c->room = (erx_file_room_t *)(c->description + sh->opens);
 	c->opens = sh->opens;
+	c->image_opens = sh->image_opens;
 	c->open_free_head = c->open_free_tail = c->description_free = ROW_NONE;
 	for (uint32_t i = 0; i < c->flights; i++)
 		c->flight[i].next = i + 1 < c->flights ? i + 1 : FLIGHT_NONE;
@@ -241,8 +243,8 @@ erx_file_lane_place(const erx_file_core_t *c, uint32_t lane, uint32_t position)
 }
 
 /* The live image label names, or NULL. */
-static image_t *
-live_image(erx_file_core_t *c, uint64_t label)
+image_t *
+erx_file_live_image(erx_file_core_t *c, uint64_t label)
 {
 	uint32_t index = erx_file_caller_live(c, label);
 
@@ -426,7 +428,7 @@ ns_holdable(const erx_file_ns_t *ns)
 erx_file_ns_t *
 erx_file_ns_hold(erx_file_core_t *c, uint64_t label)
 {
-	image_t *im = live_image(c, label);
+	image_t *im = erx_file_live_image(c, label);
 
 	if (im == NULL || !ns_holdable(im->ns))
 		return (NULL);
@@ -457,6 +459,7 @@ erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint32_t o
 		c->image[i].ns->holds++;
 		c->image[i].uid = start->uid;
 		c->image[i].gid = start->gid;
+		c->image[i].opens = 0;
 		c->image[i].cwd_len = (uint32_t)start->cwd.len;
 		if (start->cwd.len > 0)
 			memcpy(c->image[i].cwd, start->cwd.text, start->cwd.len);
@@ -473,7 +476,7 @@ erx_file_image_start(erx_file_core_t *c, const erx_file_area_t *area, uint32_t o
 static done_t
 image_end(erx_file_core_t *c, uint64_t label)
 {
-	image_t *im = live_image(c, label);
+	image_t *im = erx_file_live_image(c, label);
 	erx_file_ns_t *let_go;
 
 	if (im == NULL)
@@ -504,7 +507,7 @@ erx_file_image_end(erx_file_core_t *c, uint64_t label)
 erx_file_effects_t
 erx_file_ns_replace(erx_file_core_t *c, uint64_t label, erx_file_ns_t *ns)
 {
-	image_t *im = live_image(c, label);
+	image_t *im = erx_file_live_image(c, label);
 	erx_file_ns_t *old;
 
 	if (im == NULL || !ns_holdable(ns))
@@ -624,7 +627,7 @@ static uint32_t
 step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, int64_t now, erx_file_answer_t *a)
 {
 	uint32_t lack = 0;
-	image_t *im = live_image(c, label);
+	image_t *im = erx_file_live_image(c, label);
 	erx_file_call_word_t w;
 	erx_file_record_t r;
 	uint32_t image;
