@@ -288,7 +288,7 @@ def test_the_typed_erlang_runs_type_their_modules_main_and_carry_their_plan
   assert_equal [[:session, "erl\r"], [:erlang, "erx_wire_bench:main([\"wire\",\"#{name}\"]).\r"]], wire
   asked = Erx::SystemBench.typed_asked("wire", cpus: 4, boot_name: name)
   assert_equal ["wire", name], asked.arguments
-  assert_equal %w[stream-in stream-out httpd], asked.benchmarks.first.cells.map(&:operation)
+  assert_equal %w[stream-in stream-out httpd httpd], asked.benchmarks.first.cells.map(&:operation)
   assert_equal Erx::WireBench::RUN_SECONDS, Erx::SystemBench.typed_deadline("wire", accel: "native")
   assert_equal Erx::ErlBench::RUN_SECONDS, Erx::SystemBench.typed_deadline("erl", accel: "native")
   assert_equal 300, Erx::SystemBench.typed_deadline("posix", accel: "native")

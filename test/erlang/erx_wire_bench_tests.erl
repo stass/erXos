@@ -60,6 +60,37 @@ a_load_that_stops_early_is_partial_test_() ->
                      maps:with([status, reason], Http))
     end}.
 
+%% An httpd cell that names one scheduler serves with one online, as erl-start's node runs,
+%% and the node has its own count back after it; the cell without one serves at the
+%% node's own.
+httpd_serves_at_its_cells_schedulers_test_() ->
+    {timeout, ?SLOW, fun() ->
+        Own = erlang:system_info(schedulers_online),
+        ?assert(Own > 1),
+        Cells = [#{operation => <<"httpd">>, parameters => #{}},
+                 #{operation => <<"httpd">>, parameters => #{'schedulers-online' => 1}}],
+        ok = unseen_online(),
+        Measured = run([], #{windows => 2, cells => Cells}, #{}),
+        ?assertEqual([<<"measured">>, <<"measured">>], [maps:get(status, Cell) || Cell <- Measured]),
+        ?assertEqual([Own, 1], [receive {online, N} -> N after 0 -> none end || _ <- Cells]),
+        ?assertEqual(Own, erlang:system_info(schedulers_online))
+    end}.
+
+%% Drops what earlier cases' stand-ins said: the cases share this process's mailbox.
+unseen_online() ->
+    receive {online, _} -> unseen_online() after 0 -> ok end.
+
+%% A scheduler count above the node's fails its cell and leaves the node's own.
+more_schedulers_than_the_node_has_fail_httpd_test_() ->
+    {timeout, ?SLOW, fun() ->
+        Own = erlang:system_info(schedulers_online),
+        Over = erlang:system_info(schedulers) + 1,
+        [Http] = run([], #{cells => [#{operation => <<"httpd">>, parameters => #{'schedulers-online' => Over}}]}, #{}),
+        Reason = <<"the node has fewer than ", (integer_to_binary(Over))/binary, " schedulers">>,
+        ?assertEqual(#{status => <<"failed">>, reason => Reason}, maps:with([status, reason], Http)),
+        ?assertEqual(Own, erlang:system_info(schedulers_online))
+    end}.
+
 %% A peer outside the link's subnet: its stream connection is closed unread, its request
 %% is answered 403, and the cell is failed.
 a_peer_off_the_link_is_refused_test_() ->
@@ -123,7 +154,8 @@ free_port() ->
     ok = gen_tcp:close(Socket),
     Port.
 
-%% The stand-in Mac client: connects, reads the act's byte, does the act, again.
+%% The stand-in Mac client: connects, reads the act's byte, does the act, again; at
+%% each H it tells Test the schedulers online while the server serves.
 peer(#{stream_port := Port} = Arguments, Faults, Test) ->
     case gen_tcp:connect({127, 0, 0, 1}, Port, [binary, {active, false}, {exit_on_close, false}], 1000) of
         {ok, Socket} ->
@@ -147,6 +179,7 @@ act({ok, <<"O">>}, Socket, _Arguments, _Faults, _Test) ->
     gen_tcp:close(Socket);
 act({ok, <<"H">>}, Socket, Arguments, Faults, Test) ->
     {ok, <<Seconds>>} = gen_tcp:recv(Socket, 1, 10000),
+    Test ! {online, erlang:system_info(schedulers_online)},
     ok = gen_tcp:close(Socket),
     Ms = min(Seconds * 1000, maps:get(stop_ms, Faults, Seconds * 1000)),
     load(Arguments, Faults, Test, Ms);

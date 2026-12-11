@@ -264,7 +264,7 @@ class LinuxErlangGuestBoardTest < Minitest::Test
   def test_the_board_form_runs_erxoss_typed_erlang_runs_on_the_monotonic_clock
     assert_equal({ 'erl' => 'erl', 'wire' => 'wire' }, %w[erl wire xdomain posix].to_h { |name| [name, Guest.board_boot(name)] }.compact)
     asked = Guest.board_asked('wire')
-    assert_equal ['monotonic', %w[stream-in stream-out httpd]], [asked.clock, asked.benchmarks.fetch(0).cells.map(&:operation)]
+    assert_equal ['monotonic', %w[stream-in stream-out httpd httpd]], [asked.clock, asked.benchmarks.fetch(0).cells.map(&:operation)]
     assert_equal 'monotonic', Guest.board_asked('erl').clock
   end
 
@@ -291,6 +291,17 @@ class LinuxErlangGuestBoardTest < Minitest::Test
     assert_includes guests, "body=>atom_to_binary('/bench/erl/wire.body')"
     assert_includes Guest::WORKLOADS.fetch('wire').applications, 'inets'
     assert_equal Erx::WireBench.inputs.keys, Guest::WORKLOADS.fetch('wire').inputs.inputs(nil).keys
+  end
+
+  # httpd runs at the node's own schedulers, Linux's four, and again at one online, as
+  # erl-start's node runs, so erXos's session's figure has a like-for-like Linux one; the
+  # count reaches the server only as the cell's parameter.
+  def test_the_wire_boot_runs_httpd_at_the_nodes_schedulers_and_at_one
+    asked = Guest.board_asked('wire')
+    httpd = asked.benchmarks.fetch(0).cells.select { |cell| cell.operation == 'httpd' }
+    assert_equal [nil, 1], httpd.map { |cell| cell.parameters['schedulers-online'] }
+    guests = Guest.guests(asked, boot: 'wire', bindir: '/otp/bin')
+    assert_equal 1, guests.scan("'schedulers-online'=>1").size
   end
 
   # Each board boot's term is within the longest /init reads.

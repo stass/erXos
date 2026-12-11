@@ -26,7 +26,10 @@ this one (do/1): it answers a GET of /body with the body from memory as a 200, a
 peer off the wired link with 403 and anything else with 404, and counts each
 answer in the window of the rate plan the node's counter is in when it is made,
 so httpd is a rate cell of one copy, the server: its WINDOW lines precede its
-BENCH line.
+BENCH line. An httpd cell whose parameters name schedulers-online serves with
+that many of the node's schedulers online (erlang:system_flag/2), the others
+suspended, and puts back the count online before it; a count above the node's
+schedulers, or one that is not a count, fails the cell.
 
 What reaches the server (the section's "What reaches the wire run"): both
 listeners bind to the wired interface's own address and open just before the
@@ -178,12 +181,23 @@ outcome(#{operation := <<"stream-in">>}, Listen, Link, _Http, _Inputs, Arguments
     sampled(fun() -> stream_in(connected(Listen, Link), Arguments) end, Arguments);
 outcome(#{operation := <<"stream-out">>}, Listen, Link, _Http, #{block := Block}, Arguments) ->
     sampled(fun() -> stream_out(connected(Listen, Link), Block, Arguments) end, Arguments);
-outcome(#{operation := <<"httpd">>}, Listen, Link, Http, _Inputs, Arguments) ->
-    try loaded(Http, Listen, Link, Arguments)
+outcome(#{operation := <<"httpd">>, parameters := Parameters}, Listen, Link, Http, _Inputs, Arguments) ->
+    try online(maps:get('schedulers-online', Parameters, all), fun() -> loaded(Http, Listen, Link, Arguments) end)
     catch throw:{Status, Why} -> {Status, Why, []}
     end;
 outcome(#{operation := Operation}, _Listen, _Link, _Http, _Inputs, _Arguments) ->
     {failed, erx_bench_hist:reason("no such operation", Operation), []}.
+
+%% Run's result with Schedulers online, and the count online before it put back after
+%% it; all leaves the count as it is. A count the node does not have fails the cell.
+online(all, Run) -> Run();
+online(Schedulers, Run) when is_integer(Schedulers), Schedulers >= 1 ->
+    Schedulers =< erlang:system_info(schedulers)
+        orelse throw({failed, <<"the node has fewer than ", (integer_to_binary(Schedulers))/binary, " schedulers">>}),
+    Was = erlang:system_flag(schedulers_online, Schedulers),
+    try Run() after erlang:system_flag(schedulers_online, Was) end;
+online(Other, _Run) ->
+    throw({failed, erx_bench_hist:reason("not a scheduler count", Other)}).
 
 %% A stream cell's ticks, its Warmup acts untimed and dropped.
 sampled(Act, #{warmup := Warmup, samples := Samples}) ->

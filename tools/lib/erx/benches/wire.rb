@@ -8,7 +8,9 @@ require_relative '../bench_suite'
 # each way and an HTTP server under load, served by one Erlang server on the board
 # (bench/erx_wire_bench.erl) with the development Mac as the wire's far end. The streams
 # take the harness's sizes (Erx::WireBench::WORKLOAD); httpd is a rate cell of one copy,
-# the server, whose windows are the rate profile's.
+# the server, whose windows are the rate profile's. httpd runs twice: at the node's own
+# schedulers, Linux's four and erXos's session's one, and with one of them online on both
+# systems (schedulers-online), so each erXos figure has a Linux one at one scheduler.
 operation = Erx::BenchSuite::Operation
 cell = Erx::BenchSuite::LandingCell
 stock = 'stock OTP 29.1.2: the same module in Linux\'s Erlang guest on the same board'
@@ -28,7 +30,9 @@ Erx::BenchSuite.declare_benchmark(
     'wire' => [
       cell.new(operation: 'stream-in', load: 'idle', placement: 'runtime', parameters: {}),
       cell.new(operation: 'stream-out', load: 'idle', placement: 'runtime', parameters: {}),
-      cell.new(operation: 'httpd', load: 'idle', placement: 'runtime', parameters: { 'copies' => 1, 'window-ms' => 1000 })
+      cell.new(operation: 'httpd', load: 'idle', placement: 'runtime', parameters: { 'copies' => 1, 'window-ms' => 1000 }),
+      cell.new(operation: 'httpd', load: 'idle', placement: 'runtime',
+               parameters: { 'copies' => 1, 'window-ms' => 1000, 'schedulers-online' => 1 })
     ]
   }
 )
