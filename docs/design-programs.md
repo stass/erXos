@@ -2891,7 +2891,10 @@ over the inspector and `kill` over the `signal` right, so no Linux `/proc`
 is faked. Its awk is Ray Gardner's `wak`, which toybox keeps in its
 pending directory ([research](research-boards-storage.md#the-toolbox));
 erXos builds it from that file, and its `system()` and pipes to commands
-run `rc` as `system` does below. toybox's own test scripts run against the
+run `rc` as `system` does below. The tree holds only the applets a design
+document or the build names, with their tests, and `toybox/ORIGIN.md` lists them
+and what names each; another applet enters by copying its file from the pinned
+release. toybox's own test scripts run against the
 build ([Verification and testing](#verification-and-testing)), each
 failure a bug, a documented difference with a test, or an upstream bug
 recorded as such.

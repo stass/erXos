@@ -2100,3 +2100,16 @@ item(id: :console_interface_typed_ahead_input, title: "console interface, typed-
   see(target: "docs/design-live.md#paths").
   tag(name: :planned_feature).
 }
+
+item(id: :second_tier_pager_toybox_has_no_less, title: "second tier's pager: toybox 0.8.15 has no `less`", severity: :low) {
+  body(text: """
+    plan.md's track Q and design-programs.md's second tier name toybox's
+    `less`, which toybox 0.8.15 does not have: its pager is `more`
+    (`toys/pending/more.c`, kept in `toybox/`). Decide whether the second
+    tier's pager is `more`, or a `less` from elsewhere, and change the
+    plan and designs to say so.
+    """).
+  see(target: "docs/plan.md").
+  see(target: "docs/design-programs.md#toybox").
+  tag(name: :planned_feature).
+}

@@ -6,13 +6,6 @@
   "rules": [
     {
       "files": {
-        "toys/other/mix.c": "e98e95d8036f180ec611236f979dca277140a290d23a00fe198e9ade42bb5039"
-      },
-      "license": "LicenseRef-public-domain",
-      "evidence": "reviewed the file's header: copyright 2014 Brad Conroy, dedicated to the Public Domain"
-    },
-    {
-      "files": {
         "toys/pending/xzcat.c": "d8a8aadfee15fc4b3db394581f5c8730a427260aead667fb7783dfe71fe214fd"
       },
       "license": "LicenseRef-public-domain",
@@ -31,20 +24,6 @@
       },
       "license": "0BSD",
       "evidence": "reviewed README: its legal words are the title of a talk it links to; it carries no notice of its own and the release grant of LICENSE covers it"
-    },
-    {
-      "files": {
-        "toys/other/modinfo.c": "e0d45d01430f39f2f71f9d07ed7a5a4ef48b4856fd0f11f9536cf9442ec32212"
-      },
-      "license": "0BSD",
-      "evidence": "reviewed the file: copyright 2012 Andre Renaud, no other notice; \"license\" is a module field name it prints"
-    },
-    {
-      "files": {
-        "toys/pending/git.c": "8bf8284de93dd93cf6070d492ea88604e7c6250ae81843d98130614b9f8c0b0c"
-      },
-      "license": "0BSD",
-      "evidence": "reviewed the file: copyright 2022 Moritz C. Weber under the release grant; a comment cites an algorithm provided to the public domain"
     }
   ],
   "exclusions": [
@@ -59,6 +38,153 @@
     {
       "path": "mkroot",
       "reason": "toybox's root file system builder, which downloads and builds a Linux system; erXos builds its images itself"
+    },
+    {
+      "path": ".github",
+      "reason": "not read by the build or the tests of the applets kept"
+    },
+    {
+      "path": "Makefile",
+      "reason": "not read by the build or the tests of the applets kept"
+    },
+    {
+      "path": "scripts",
+      "keep": [
+        "genconfig.sh",
+        "install.c",
+        "install.sh",
+        "kconfig.c",
+        "make.sh",
+        "mkflags.c",
+        "portability.sh",
+        "runtest.sh",
+        "single.sh",
+        "test.sh"
+      ],
+      "reason": "not read by the build or the tests of the applets kept"
+    },
+    {
+      "path": "tests",
+      "keep": [
+        "README.txt",
+        "awk.test",
+        "bzcat.test",
+        "cat.test",
+        "chgrp.test",
+        "chown.test",
+        "dd.test",
+        "echo.test",
+        "env.test",
+        "files",
+        "find.test",
+        "grep.test",
+        "gunzip.test",
+        "gzip.test",
+        "head.test",
+        "md5sum.test",
+        "more.test",
+        "printf.test",
+        "pwd.test",
+        "rm.test",
+        "sed.test",
+        "sh.test",
+        "sha1sum.test",
+        "sha224sum.test",
+        "sha256sum.test",
+        "sha384sum.test",
+        "sha512sum.test",
+        "sort.test",
+        "tail.test",
+        "tar.test",
+        "test.test",
+        "timeout.test",
+        "wc.test",
+        "xargs.test",
+        "xzcat.test",
+        "zcat.test"
+      ],
+      "reason": "the test of an applet that is not kept, or its data"
+    },
+    {
+      "path": "tests/files",
+      "keep": [
+        "blkid",
+        "bzcat",
+        "tar",
+        "utf8"
+      ],
+      "reason": "the test of an applet that is not kept, or its data"
+    },
+    {
+      "path": "toys",
+      "keep": [
+        "lsb",
+        "other",
+        "pending",
+        "posix"
+      ],
+      "reason": "an applet no design document or build names; ORIGIN.md lists the applets kept"
+    },
+    {
+      "path": "toys/lsb",
+      "keep": [
+        "README",
+        "gzip.c",
+        "md5sum.c"
+      ],
+      "reason": "an applet no design document or build names; ORIGIN.md lists the applets kept"
+    },
+    {
+      "path": "toys/other",
+      "keep": [
+        "README",
+        "bzcat.c",
+        "help.c",
+        "hexedit.c",
+        "reset.c",
+        "setsid.c",
+        "timeout.c",
+        "watch.c"
+      ],
+      "reason": "an applet no design document or build names; ORIGIN.md lists the applets kept"
+    },
+    {
+      "path": "toys/pending",
+      "keep": [
+        "README",
+        "awk.c",
+        "more.c",
+        "sh.c",
+        "xzcat.c"
+      ],
+      "reason": "an applet no design document or build names; ORIGIN.md lists the applets kept"
+    },
+    {
+      "path": "toys/posix",
+      "keep": [
+        "README",
+        "cat.c",
+        "chgrp.c",
+        "dd.c",
+        "echo.c",
+        "env.c",
+        "false.c",
+        "find.c",
+        "grep.c",
+        "head.c",
+        "printf.c",
+        "pwd.c",
+        "rm.c",
+        "sed.c",
+        "sort.c",
+        "tail.c",
+        "tar.c",
+        "test.c",
+        "true.c",
+        "wc.c",
+        "xargs.c"
+      ],
+      "reason": "an applet no design document or build names; ORIGIN.md lists the applets kept"
     }
   ]
 }

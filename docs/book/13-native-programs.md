@@ -725,7 +725,9 @@ The familiar command-line tools are designed to come from toybox, a
 BSD-licensed multicall program of UNIX utilities built over the
 personality, with its process helpers rewritten over `posix_spawn`
 ([design-programs.md, toybox](../design-programs.md#toybox)). Its
-applets that read Linux's `/proc`, such as `ps`, are left out. toybox
+applets that read Linux's `/proc`, such as `ps`, are left out, and so is every
+applet that no design or benchmark names: the tree holds the named ones
+(`toybox/ORIGIN.md`). toybox
 is designed and not built.
 
 The file utilities `cat`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `echo` and
