@@ -114,7 +114,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 {
 	erx_file_core_t *c = mem;
 
-	_Static_assert(sizeof(erx_file_core_t) % alignof(max_align_t) == 0 && sizeof(image_t) % alignof(flight_t) == 0 &&
+	_Static_assert(sizeof(image_t) % alignof(flight_t) == 0 &&
 	    sizeof(flight_t) % alignof(lane_t) == 0 && sizeof(lane_t) % alignof(owner_t) == 0 &&
 	    sizeof(owner_t) % alignof(grant_t) == 0 && sizeof(grant_t) % alignof(cancel_cell_t) == 0 &&
 	    sizeof(cancel_cell_t) % alignof(open_row_t) == 0 && sizeof(open_row_t) % alignof(node_row_t) == 0 &&

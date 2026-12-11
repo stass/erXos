@@ -13,6 +13,9 @@
  * which its caller holds.
  */
 
+#include <stdalign.h>
+#include <stddef.h>
+
 #include <erx/file_core.h>
 #include <erx/file_lane.h>
 #include <erx/resolve.h>
@@ -410,7 +413,8 @@ typedef struct queue_item {
 } queue_item_t;
 
 struct erx_file_core {
-	uint32_t	images;
+	/* The core's arrays follow it in one block (erx_file_core_init), so its size is a multiple of the strictest alignment. */
+	alignas(max_align_t) uint32_t images;
 	uint32_t	flights;
 	uint64_t	generation_end;
 	uint64_t	dropped;
