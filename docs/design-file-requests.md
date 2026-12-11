@@ -1374,7 +1374,12 @@ domain's boundary and the owner.
 `/tmp` is a memory tree in its runtime's core, with the charges and the
 cap of [design-tmp.md](design-tmp.md#data-model). The core is laid out
 at the runtime's start, in every runtime and in hosted mode too, not
-at its first image's start. A program reaches the tree by the step,
+at its first image's start. Its images are its programs', as many as
+`session_file_images`, only in a runtime whose domain may start programs
+(one that holds a sub-space group), and its Erlang's, one more, in
+every runtime: an image's rows and rooms are about 151 KiB, memory from
+the core's allocation on Fiasco, where no page is given at its first
+write, so a runtime that starts no program lays out none of them. A program reaches the tree by the step,
 and the runtime's Erlang through a `core` provider kind of
 `prim_file`, beside `release` and `remote`, whose NIFs step the core's
 tree by names while `erx_path` resolves the Erlang caller's path; each

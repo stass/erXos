@@ -696,3 +696,23 @@ item(id: :file_receiver_killed_misses, title: "files, the programs suite's recei
   see(target: "docs/design-file-requests.md#waiting").
   closed(as: :done, note: "the case is receiver_ended: a stand-in for a handler starts heldio (test/guest/programs/heldio.c), whose one file call, an fstat, is a carried record, so it owns the port and receives the record, takes it from its mailbox and exits without an answer, so the record is held by construction, not by suspending a handler; 300 starts are never refused on the programs 1-CPU HVF cell, and with erx_file_thread_receiver_end seeded away the 257th is refused enomem").
 }
+
+item(id: :file_core_session_over_budget, title: "files, a session's file core is about 38 MiB, more than a session's 36 MiB budget", severity: :high) {
+  body(text: """
+    A runtime that may start programs lays out its file core with `session_file_images`
+    (256) program images, each with its request slots' records in flight and their rooms of
+    `ERX_FILE_RECORD_COPY_MAX` (8,734) bytes, about 151 KiB an image: 39,824,528 bytes in
+    all (host-measured with erx_file_core_size). docs/design-file-requests.md ("What the
+    rooms cost") counts the rooms as address space written only as far as a record's
+    copies reach, but on Fiasco every page of the core's block is memory from its
+    allocation, so a session, whose budget is 36 MiB (config/manifest/development.txt,
+    `limits session`), holds a core larger than its budget, and lays it out only while
+    memory beyond its guarantee remains (FD25). The login session was refused its core
+    ("erx: the file core cannot be laid out") once the runtimes that start no program held
+    one of the same size each. Choices: a smaller `session_file_images` (64 images take
+    about 10 MB, 32 about 5 MB), images sized by the session's memory, or rooms not one to
+    a request slot, which the design rejected for the wait or refusal it would add.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-file-requests.md#the-file-core").
+}
