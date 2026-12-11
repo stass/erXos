@@ -135,8 +135,9 @@ What the step is handed: segments from the interface, in order, as erx_tcp_wire 
 them; a request; a timer message, whose time is only a hint, since the context's time is
 the one the step uses; an ICMP or ICMPv6 error quoting one of the connection's segments
 (erx_tcp_icmp); or the grant's answer to a `reserve_buffer`: the size it reserved, or
-`refused`, which leaves the buffer as it is and, for the send buffer, turns autosizing off,
-as a failed `sbreserve` clears SB_AUTOSIZE (tcp_output.c:2173-2176). A refused rounding of
+`refused`, which leaves the buffer as it is and turns that buffer's autosizing off, as a
+failed `sbreserve` clears SB_AUTOSIZE (tcp_output.c:2173-2176, tcp_input.c:1934-1937;
+erx_tcp_autorcvbuf). A refused rounding of
 `tcp_mss` to whole segments turns autosizing off too, where FreeBSD ignores a failed
 `sbreserve` there and keeps autosizing (tcp_input.c:3903).
 """.
@@ -218,7 +219,7 @@ dispatch({buffer, rcv, Bytes}, Tcb, _) when is_integer(Bytes), Bytes >= 0 ->
 dispatch({buffer, snd, refused}, Tcb, _) ->
     {Tcb#tcb{snd_autosize = false}, []};
 dispatch({buffer, rcv, refused}, Tcb, _) ->
-    {Tcb, []}.
+    {erx_tcp_autorcvbuf:refused(Tcb), []}.
 
 settle(#tcb{ended = true} = Tcb0, Actions, Ctx) ->
     {Tcb, Out} = case Tcb0#tcb.reset_peer of

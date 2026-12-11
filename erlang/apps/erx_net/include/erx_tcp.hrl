@@ -10,6 +10,14 @@
 
 -include("erx_tcp_cc.hrl").
 
+%% SB_MAX (sys/sys/sockbuf.h), kern.ipc.maxsockbuf's default: the largest socket buffer, the
+%% bound on the window shift a SYN asks for, and on an urgent pointer's reach.
+-define(SB_MAX, (2 * 1024 * 1024)).
+%% sb_max_adj (uipc_sockbuf.c:66-69), the largest buffer sbreserve grants under the default
+%% sb_max: SB_MAX scaled by MCLBYTES / (MSIZE + MCLBYTES), the share of an mbuf cluster's
+%% memory that holds data. Autosizing never asks for a buffer past it.
+-define(SB_MAX_ADJ, (?SB_MAX * 2048 div (256 + 2048))).
+
 %% The timestamp option once negotiated (TF_RCVD_TSTMP): ts_recent, ts_recent_age (the
 %% monotonic time it was taken) and ts_offset, the per-connection offset of our clock.
 -record(ts, {recent = 0 :: erx_tcp_seq:wire(),
@@ -105,6 +113,9 @@
     snd_autosize = true :: boolean(),
     rcv_hiwat :: non_neg_integer(),             % so_rcv.sb_hiwat
     rcv_buffered = 0 :: non_neg_integer(),      % sbavail(&so->so_rcv)
+    %% SB_AUTOSIZE on so_rcv and the period it measures (rfbuf_ts, rfbuf_cnt): input may grow
+    %% the receive buffer (erx_tcp_autorcvbuf, which alone reads and writes this field).
+    rcv_auto :: erx_tcp_autorcvbuf:auto(),
     snd_closed = false :: boolean(),            % SBS_CANTSENDMORE
     rcv_closed = false :: boolean(),            % SBS_CANTRCVMORE
     reass :: erx_tcp_reass:reass(),

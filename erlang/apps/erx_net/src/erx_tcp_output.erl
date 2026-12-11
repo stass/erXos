@@ -146,9 +146,11 @@ Departures, each from erXos's model:
   frame, where FreeBSD sends the FIN after the burst in a segment of its own
   (tcp_output.c:965-969), and a partial last segment is always a pass of its own, where
   FreeBSD keeps it in a burst that empties the send buffer (tcp_output.c:940-948).
+* Send-buffer autosizing runs once per step, before output (sndbuf_autoscale/2), where
+  FreeBSD runs it on each round of `again`.
 * Not built, since erXos offers none of them: TCP Fast Open, IP
-  options, TCP-MD5 signatures, UDP tunnelling, `TF_NOOPT`, `TF_NOPUSH`, `TF_MORETOCOME`,
-  send-buffer autoscaling and `TCP_MAXUNACKTIME`.
+  options, TCP-MD5 signatures, UDP tunnelling, `TF_NOOPT`, `TF_NOPUSH`, `TF_MORETOCOME`
+  and `TCP_MAXUNACKTIME`.
 """.
 
 -include("erx_tcp.hrl").
@@ -161,13 +163,6 @@ Departures, each from erXos's model:
 %% TCP_MAXWIN and TCP_MAX_WINSHIFT (tcp.h).
 -define(TCP_MAXWIN, 16#ffff).
 -define(TCP_MAX_WINSHIFT, 14).
-%% SB_MAX (sys/sys/sockbuf.h), kern.ipc.maxsockbuf's default, from which tcp_connect picks
-%% the window scale it requests.
--define(SB_MAX, (2 * 1024 * 1024)).
-%% sb_max_adj (uipc_sockbuf.c:66-69), the largest buffer sbreserve grants under the default
-%% sb_max: SB_MAX scaled by MCLBYTES / (MSIZE + MCLBYTES), the share of an mbuf cluster's
-%% memory that holds data.
--define(SB_MAX_ADJ, (?SB_MAX * 2048 div (256 + 2048))).
 %% V_tcp_autosndbuf_inc and V_tcp_autosndbuf_max (tcp_output.c:120-126), FreeBSD's defaults:
 %% the step by which autosizing grows the send buffer, and the size past which it stops.
 -define(AUTOSNDBUF_INC, 8192).
@@ -606,8 +601,10 @@ commit(Seg, Payload, Opts, RcvSack, Df, Tcb0, #tcp_ctx{route = Route} = Ctx) ->
              false -> Tcb2#tcb.snd_una
          end,
     Tcb3 = after_send(Seg#out_seg{flags = Flags}, Tcb2, Ctx),
-    Tcb = Tcb3#tcb{snd_up = Up, rxwin0_sent = Header#tcp.win =:= 0,
-                   rexmt_prev = badrxtwin(Opts, Tcb3, Ctx)},
+    Tcb4 = Tcb3#tcb{snd_up = Up, rxwin0_sent = Header#tcp.win =:= 0,
+                    rexmt_prev = badrxtwin(Opts, Tcb3, Ctx)},
+    %% Each segment sent starts receive autosizing's period if none runs (tcp_output.c:852-855).
+    Tcb = erx_tcp_autorcvbuf:sent(Tcb4, Ctx),
     Marks = case Run of
                 true -> #{ecn => IpEcn, df => Df, seg => Size};
                 false -> #{ecn => IpEcn, df => Df}

@@ -1039,7 +1039,7 @@ header_prediction_agrees(#{input := {segment, In},
         false ->
             ok;
         true ->
-            Fast = erx_tcp_input:run(Stages, Segment, Pre, Ctx),
+            Fast = without_autosizing(erx_tcp_input:run(Stages, Segment, Pre, Ctx), Pre),
             Slow = erx_tcp_input:run(lists:keydelete(header_prediction, 1, Stages), Segment, Pre, Ctx),
             case Fast =:= Slow of
                 true -> hit;
@@ -1062,6 +1062,11 @@ fast_path_taken(Stages, Segment, Pre, Ctx) ->
              end,
     {_, Actions} = erx_tcp_input:run(Before ++ [{header_prediction, Marked}], Segment, Pre, Ctx),
     lists:member(fast_path, Actions).
+
+%% Receive autosizing is the fast path's alone, as FreeBSD calls tcp_autorcvbuf only there
+%% (tcp_input.c:1923): its state as before the segment, and no reservation asked.
+without_autosizing({Tcb, Actions}, #tcb{rcv_auto = Auto}) ->
+    {Tcb#tcb{rcv_auto = Auto}, [A || A <- Actions, not is_tuple(A) orelse element(1, A) =/= reserve_buffer]}.
 
 differing_fields(A, B) ->
     [Field || {Field, X, Y} <- lists:zip3(record_info(fields, tcb), tl(tuple_to_list(A)),

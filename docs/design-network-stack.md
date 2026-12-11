@@ -1497,8 +1497,8 @@ the socket process how it ended and returns `finish`. No stage has to
 remember any of this, since it follows from the state.
 
 A buffer grows only through the grant. When `tcp_mss` rounds the buffers
-up to whole segments at a SYN the step takes, or autosizing grows the
-send buffer, the step returns `{reserve_buffer, Kind, Bytes}` and
+up to whole segments at a SYN the step takes, or autosizing grows
+either buffer, the step returns `{reserve_buffer, Kind, Bytes}` and
 changes nothing (a connection made from the syncache starts at its
 rounded sizes, which its grant reserves when it adopts it:
 [The listener](#the-listener), "An accepted connection's start"); the
@@ -1516,7 +1516,7 @@ refuses (`uipc_sockbuf.c:659`), is not asked, and that or the grant's
 refusal turns autosizing off for the connection, as FreeBSD clears
 `SB_AUTOSIZE` when `sbreserve` fails, so the largest send buffer is
 FreeBSD's (about 1.78 MiB) and a connection whose grant is full asks no
-more. A refused rounding of `tcp_mss` turns send autosizing off too,
+more. A refused rounding of `tcp_mss` turns autosizing of that buffer off too,
 where FreeBSD ignores a failed `sbreserve` there and keeps autosizing
 (`tcp_input.c:3903`): so a connection that opens while its grant is full
 never autosizes, even once room frees. A growth the grant reserves is a
@@ -1524,6 +1524,44 @@ step of its own, whose output may grow the buffer again, as each round
 of `sosend` calls `tcp_output`; the chain ends, since no bytes join the
 buffer within it and the buffer stops growing once they are under 7/8
 of it.
+
+Receive autosizing is `tcp_autorcvbuf` (`tcp_input.c:1425-1487`), whose
+rule and state, the control block's `rcv_auto`, belong to
+`erx_tcp_autorcvbuf` alone. Each segment sent starts a period when
+none runs (`tcp_output.c:852-855`), and the bytes of in-order data
+the fast path takes count towards it ([Header prediction finishes
+its cases](#header-prediction-finishes-its-cases)); the first such
+segment more than half a smoothed RTT after the period started ends
+it. If more than 3/8 of the buffer arrived and the buffer is under
+`tcp_autorcvbuf_max`, 8 MiB, the step asks for half as much again,
+at most that maximum; either way the next segment sent starts the
+next period. So a bulk receiver grows its buffer at most twice an
+RTT, ahead of the sender's slow start, and a connection that trades
+small requests never grows it. FreeBSD's `net.inet.tcp.recvbuf_auto`
+and `recvbuf_max` are fixed at their defaults. A size past
+`sb_max_adj` is not asked, and that or the grant's refusal turns
+receive autosizing off, as FreeBSD clears `SB_AUTOSIZE` on `so_rcv`
+when `sbreserve` fails (`tcp_input.c:1934-1937`), so from the initial
+64 KiB the largest receive buffer is about 1.6 MiB (1,679,616 bytes,
+eight growths). The window this step advertises is the old buffer's,
+where FreeBSD's `sbreserve` takes effect before the ACK of the segment
+that asked; the grant's answer is a step of its own, after which a
+delayed ACK still pending carries the larger window, and otherwise the
+answer's output sends it as a window update, one extra segment per
+growth. Since the fast path here also takes in-order data whose
+segment moves the peer's window, which FreeBSD sends the slow way, a
+connection that sends as well counts bytes FreeBSD's does not. The growth is charged to the grant as
+send growth is: under the default `buffers` limit of 16 MiB, 64
+connections at their initial buffers (6 MiB) leave room for six to
+grow to the largest receive buffer, and the grant refuses the
+seventh's next growth, which ends that connection's autosizing and
+leaves the connections open. A grown buffer stays reserved until the
+connection ends, as FreeBSD keeps it, on the ground that an idle
+buffer holds no memory; here the reservation is what the grant
+counts, so a remote peer that sends fast on a few connections, or
+reads fast from a few with send autosizing, takes the grant's room
+from the domain's later connects and accepts, even once it goes idle
+(`docs/track`).
 
 `tcp_do_segment` is about 2,000 lines that mix state handling, ACK
 processing and data delivery. It is split by stage, not ported in order.

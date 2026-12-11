@@ -87,9 +87,6 @@ handed it before `lift`, a #seg{} after), the control block and the context.
 -define(TCPTV_DELACK, 40).
 %% tcp_seq.h: TCP_PAWS_IDLE, 24 days in milliseconds.
 -define(TCP_PAWS_IDLE, (24 * 24 * 60 * 60 * 1000)).
-%% sys/sockbuf.h: SB_MAX, the default sb_max, the largest socket buffer and the bound on the
-%% window shift a SYN asks for.
--define(SB_MAX, (2 * 1024 * 1024)).
 
 -doc "Runs each segment through the stages, in order (see the module documentation).".
 -spec segments([erx_tcp:segment()], #tcb{}, #tcp_ctx{}) -> {#tcb{}, [erx_tcp:action()]}.
@@ -317,12 +314,14 @@ pure_ack(#seg{ack = Ack, nsegs = NSegs} = Seg, Tcb0, Ctx) ->
 %% (`ack`), the window and rcv_up (`step6`), and `data`, which for a segment at rcv_nxt with
 %% nothing queued takes the delayed ACK or the ACK now, rcv_nxt, the delivery and the SACK
 %% blocks' record of what arrived, called directly. `fin` has nothing to do for a segment
-%% without FIN.
-in_order(Seg, Tcb0, Ctx) ->
+%% without FIN. Receive-buffer autosizing counts the segment here, where FreeBSD calls
+%% tcp_autorcvbuf (tcp_input.c:1923), and any growth is asked of the grant after it.
+in_order(#seg{len = Len} = Seg, Tcb0, Ctx) ->
     case sent_acknowledged(Seg, Tcb0, Ctx, []) of
         {goto, step6, Tcb1, _, []} ->
-            {continue, Tcb2, _, Actions} = data(Seg, window(Seg, Tcb1), Ctx),
-            {done, Tcb2, Actions};
+            {Tcb2, Grow} = erx_tcp_autorcvbuf:received(Len, window(Seg, Tcb1), Ctx),
+            {continue, Tcb3, _, Actions} = data(Seg, Tcb2, Ctx),
+            {done, Tcb3, Actions ++ Grow};
         Other ->
             Other
     end.

@@ -204,7 +204,7 @@ backoff count (`t_rxtshift`) belongs to the connection's timers, which persist a
 retransmission share, so it is an argument here, not state.
 """.
 
--export([new/0, sample/3, backoff/3, rto/1, rexmtval/1, srtt/1, persist/2]).
+-export([new/0, sample/3, backoff/3, rto/1, rexmtval/1, srtt/1, srtt_ms/1, persist/2]).
 
 -export_type([rtt/0]).
 
@@ -308,6 +308,13 @@ sample; what the loss and congestion modules read where FreeBSD reads `t_srtt`.
 """.
 -spec srtt(rtt()) -> non_neg_integer().
 srtt(#rtt{srtt = Srtt}) -> Srtt.
+
+-doc """
+`t_srtt >> TCP_RTT_SHIFT`: the smoothed RTT in whole milliseconds, 0 before the first
+sample.
+""".
+-spec srtt_ms(rtt()) -> non_neg_integer().
+srtt_ms(#rtt{srtt = Srtt}) -> Srtt bsr ?TCP_RTT_SHIFT.
 
 %% TCPT_RANGESET (tcp_timer.h): Value plus tcp_rexmit_slop, raised to Min and then lowered to
 %% Max, so the result never exceeds Max even when Min does.

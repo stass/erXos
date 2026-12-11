@@ -1979,3 +1979,26 @@ item(id: :network_tcp_send_credit_review_mediums, title: "network, TCP send cred
   see(target: "docs/design-network-stack.md#the-socket-process").
   tag(name: :bug).
 }
+
+item(id: :network_autosized_buffers_hold_grant_room, title: "network, autosizing: a few fast peers hold a grant's buffer room, idle or not, and its next connects get enobufs", severity: :high) {
+  body(text: """
+    network, buffer autosizing (`erx_tcp_autorcvbuf`, `erx_tcp_output:sndbuf_autoscale/2`,
+    `erx_net_grant_core:reserve/5`): each growth is charged to the grant for the connection's whole
+    life, since a buffer never shrinks and the grant takes it back only at exit or in TIME-WAIT. A
+    remote peer needs only to send fast (receive autosizing, to about 1.6 MiB a connection) or read
+    fast from large answers (send autosizing, to about 1.78 MiB): about ten such connections fill
+    the default 16 MiB `buffers` limit, where about 170 at the initial sizes did, and from then on
+    the grant answers `enobufs` to the domain's every connect and accept, even after those peers go
+    idle. FreeBSD keeps grown buffers because an idle buffer holds no memory; under the grant's
+    reservation accounting it holds room. An owner that does not read makes it worse (FreeBSD's own
+    TODO, tcp_input.c:1453-1454), and what its socket process has no credit for waits in the
+    network domain, within the grant's limit (the sum across grants is
+    `network_grant_limits_net_facet_row_are`). Fix by construction in the grant: growth past a
+    socket's initial reservation spends only room above a headroom kept for new sockets (for
+    example, growth together at most half the `buffers` limit), with a test that 64 connections
+    still open beside grown ones; or shrink a buffer back to its initial size when it is empty and
+    the connection idle. Either departs from FreeBSD and is recorded with its trade-off.
+    """).
+  see(target: "docs/design-network-stack.md#events-and-the-step").
+  tag(name: :security_residual).
+}

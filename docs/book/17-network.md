@@ -524,6 +524,24 @@ On the receiving side, `erx_tcp_reass` queues out-of-order segments,
 trimming overlaps, up to a cap of 100 segments, and `erx_tcp_sack`
 builds the SACK blocks from that queue.
 
+Both buffers start at FreeBSD's sizes, 32 KiB to send and 64 KiB to
+receive, and grow with the connection's bandwidth and delay, as
+FreeBSD's autosizing grows them. The send buffer grows by 8 KiB when
+it is nearly full and the peer's window covers it. The receive
+buffer grows by half when more than 3/8 of it arrived within half a
+smoothed round trip, so it stays ahead of the sender's slow start; a
+connection that trades small requests never grows. Each rule has one
+owner, `sndbuf_autoscale/2` in `erx_tcp_output` and the module
+`erx_tcp_autorcvbuf`, and neither changes a size itself: the step
+returns a reserve-buffer action, the connection process asks the
+domain's `net` facet (section 17.6.2), and the facet's answer is the
+next event. Every byte a buffer grows by is charged to the domain's
+`buffers` limit, and a refusal ends that buffer's autosizing, so a
+peer can make a connection's buffers grow only within the limit of
+the domain it talks to, and to at most about 1.8 MiB to send and
+1.6 MiB to receive
+([design-network-stack.md, Events and the step](../design-network-stack.md#events-and-the-step)).
+
 ### 17.4.4 Loss detection and congestion control
 
 > **Background: congestion control.** A sender that fills the

@@ -552,7 +552,7 @@ segments_by_hand_test() ->
 
 %% FreeBSD's sb_max_adj for the default sb_max (uipc_sockbuf.c:66-69): the largest buffer
 %% sbreserve grants, 2 MiB * MCLBYTES / (MSIZE + MCLBYTES).
--define(SB_MAX_ADJ, 1864135).
+-define(SB_MAX_ADJ_DEFAULT, 1864135).
 
 %% A connection whose buffer of `Hiwat` holds `Bytes` unsent, with the peer's window and the
 %% congestion window at `Wnd` and `Cwnd`.
@@ -606,9 +606,9 @@ autoscale_is_asked_of_the_grant_by_the_step_test() ->
 %% sbreserve refuses past sb_max_adj, and the refusal turns autosizing off (SB_AUTOSIZE
 %% cleared, tcp_output.c:2173-2176): the largest buffer is the last step at or under it.
 autoscale_stops_at_the_largest_buffer_test() ->
-    Last = ?SB_MAX_ADJ - 8192,
-    Big = 4 * ?SB_MAX_ADJ,
-    ?assertEqual(?SB_MAX_ADJ, grows(autosizing(Last, Last, Big, Big))),
+    Last = ?SB_MAX_ADJ_DEFAULT - 8192,
+    Big = 4 * ?SB_MAX_ADJ_DEFAULT,
+    ?assertEqual(?SB_MAX_ADJ_DEFAULT, grows(autosizing(Last, Last, Big, Big))),
     T = autosizing(Last + 1, Last + 1, Big, Big),
     ?assertMatch({#tcb{snd_autosize = false, snd_hiwat = H}, []} when H =:= Last + 1,
                  autoscale(T)).
@@ -633,7 +633,7 @@ autoscale_granted_raises_the_high_watermark_test() ->
 %% Growth only grows: every size asked is above the buffer and at most sb_max_adj, so the
 %% buffer never falls below what it holds.
 autoscale_never_shrinks_test() ->
-    Big = 4 * ?SB_MAX_ADJ,
+    Big = 4 * ?SB_MAX_ADJ_DEFAULT,
     Asked = [{H, grows(autosizing(H, H, Big, Big))}
-             || H <- [8, 1000, 33304, 65536, 1 bsl 20, ?SB_MAX_ADJ - 8192]],
-    ?assertEqual([], [{H, A} || {H, A} <- Asked, not (A > H andalso A =< ?SB_MAX_ADJ)]).
+             || H <- [8, 1000, 33304, 65536, 1 bsl 20, ?SB_MAX_ADJ_DEFAULT - 8192]],
+    ?assertEqual([], [{H, A} || {H, A} <- Asked, not (A > H andalso A =< ?SB_MAX_ADJ_DEFAULT)]).

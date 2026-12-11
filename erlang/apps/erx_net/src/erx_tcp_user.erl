@@ -222,7 +222,7 @@ new(#{family := Family, local := Local, remote := Remote, iss := Iss, ts_offset 
          loss = Loss, loss_state = Loss:init(#{sack => false}),
          sendlog = erx_tcp_sendlog:new(Iss),
          sndbuf = erx_tcp_sndbuf:new(), snd_hiwat = SndHiwat,
-         rcv_hiwat = RcvHiwat,
+         rcv_hiwat = RcvHiwat, rcv_auto = erx_tcp_autorcvbuf:new(),
          reass = erx_tcp_reass:new(), rcv_sack = erx_tcp_sack:new(),
          rcvtime = Now,
          keep_init = keep_opt(keep_init, Init, ?TCPTV_KEEP_INIT),

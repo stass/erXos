@@ -349,7 +349,10 @@ compare(Tcb, Wire) ->
             {continue, T2, S2} = Ts(S1, T1, Ctx),
             case Hp(S2, T2, Ctx) of
                 {done, T3, Actions} ->
-                    Fast = {T3, Actions},
+                    %% Receive autosizing is the fast path's alone, as FreeBSD calls
+                    %% tcp_autorcvbuf only there (tcp_input.c:1923).
+                    Fast = {T3#tcb{rcv_auto = T2#tcb.rcv_auto},
+                            [A || A <- Actions, not is_tuple(A) orelse element(1, A) =/= reserve_buffer]},
                     case erx_tcp_input:run(General, S2, T2, Ctx) of
                         Fast -> same;
                         Slow -> diff(Fast, Slow)
