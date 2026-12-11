@@ -106,6 +106,7 @@ enum erx_resolve_step {
 	ERX_RESOLVE_PARENT,	/* the directory root, then names; the operation's name last */
 	ERX_RESOLVE_TOP,	/* the top of the entry */
 	ERX_RESOLVE_EMPTY_ROOT,	/* a directory of the empty root: names, from "/" */
+	ERX_RESOLVE_NOWHERE,	/* no entry places the name: enoent, in the whole namespace */
 	ERX_RESOLVE_ERROR	/* the resolution's errno */
 };
 
@@ -154,6 +155,14 @@ void	erx_resolve_start(erx_resolve_t *, const erx_ns_table_t *,
 /* Goes on from the reply of a WALK, or of a TARGET's or PARENT's walk. */
 void	erx_resolve_walked(erx_resolve_t *, const erx_resolve_reply_t *,
 	    erx_resolve_action_t *);
+/*
+ * Whether the walk sent with a TARGET's operation reached its target: every
+ * name a directory up to the last, which is no link the resolution
+ * follows.  A walk that did not goes back to erx_resolve_walked.  Not for
+ * a PARENT's walk, whose reply holds no kind for a last name that is no
+ * link.
+ */
+bool	erx_resolve_reached(const erx_resolve_t *, const erx_resolve_reply_t *);
 /* Goes on from a READ_LINK: error 0 and the link's text, or its errno. */
 void	erx_resolve_read(erx_resolve_t *, int error, const char *text,
 	    size_t len, erx_resolve_action_t *);

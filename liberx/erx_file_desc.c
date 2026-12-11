@@ -953,17 +953,6 @@ walk(erx_file_core_t *c, erx_ns_names_t names, uint8_t kinds[WALK_NAMES_MAX], er
 	return (0);
 }
 
-/* The count of plain names in names. */
-static size_t
-names_in(erx_ns_names_t names)
-{
-	size_t n = names.len > 0 ? 1 : 0;
-
-	for (size_t i = 0; i < names.len; i++)
-		n += names.text[i] == '/' ? 1 : 0;
-	return (n);
-}
-
 /* Reads the link at names on the tree for the resolution: its text, or the errno of the look-up, handed on. */
 static int
 read_link(erx_file_core_t *c, erx_ns_names_t names, erx_resolve_action_t *action, uint32_t *lack)
@@ -987,11 +976,13 @@ read_link(erx_file_core_t *c, erx_ns_names_t names, erx_resolve_action_t *action
  * each walk and link read on /tmp's tree: 0 with the target's names on the
  * tree in *target and its entry in *entry; an errno the core answers; SHORT;
  * or ELSEWHERE.  The core answers only a resolution that stands on entries
- * of its own tree throughout: any other entry, the empty root, and an error
- * no walk or link read of the core's tree gave, a name no entry places among
- * them, is ELSEWHERE, so the core never answers ENOENT for a name the
- * handler's table may place (docs/design-file-requests.md, "The handler's
- * places").
+ * of its own tree throughout: any other entry, the empty root, and a name
+ * no entry places are ELSEWHERE, so the core never answers ENOENT for a
+ * name the handler's table may place (docs/design-file-requests.md, "The
+ * handler's places").  Every errno a look-up's resolution ends in comes
+ * from the path or a walk or link read of the core's tree, and is the
+ * core's answer; a create's or a delete's may also come from the empty
+ * root (EROFS), which this rule does not cover.
  */
 static int
 resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, bool follow, erx_ns_names_t *target,
@@ -1002,15 +993,13 @@ resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, boo
 	erx_resolve_action_t action;
 	erx_resolve_reply_t reply;
 	erx_ns_names_t names;
-	int given = 0;	/* the errno the last walk or link read of the tree ended with */
 
 	erx_resolve_start(&c->resolve, &ns->table, (erx_ns_names_t){ im->cwd, im->cwd_len }, path, len,
 	    ERX_RESOLVE_LOOKUP, follow ? ERX_RESOLVE_FOLLOW : 0, &action);
 	for (;;) {
 		switch (action.step) {
 		case ERX_RESOLVE_ERROR:
-			return (action.error == given || (action.error != ENOENT && action.error != EROFS) ?
-			    action.error : ELSEWHERE);
+			return (action.error);
 		case ERX_RESOLVE_WALK:
 		case ERX_RESOLVE_READ_LINK:
 		case ERX_RESOLVE_TARGET:
@@ -1019,26 +1008,26 @@ resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, boo
 		case ERX_RESOLVE_TOP:
 		case ERX_RESOLVE_EMPTY_ROOT:
 			return (ELSEWHERE);
+		case ERX_RESOLVE_NOWHERE:
+			return (ELSEWHERE);	/* the handler's table may place it */
 		}
 		if (ns->providers[action.entry].kind != ERX_FILE_PROVIDER_TREE || c->tmp == NULL)
 			return (ELSEWHERE);
 		if (!joined(c, action.root, action.names, &names))
 			return (ENAMETOOLONG);
 		if (action.step == ERX_RESOLVE_READ_LINK) {
-			if ((given = read_link(c, names, &action, lack)) == SHORT)
+			if (read_link(c, names, &action, lack) == SHORT)
 				return (SHORT);
 			continue;
 		}
 		if (walk(c, names, kinds, &reply, lack) == SHORT)
 			return (SHORT);
-		/* A target the walk reached whole, and not at a link the look-up follows, is the place. */
-		if (action.step == ERX_RESOLVE_TARGET && reply.end == 0 && reply.count == names_in(names) &&
-		    (reply.count == 0 || kinds[reply.count - 1] != ERX_RESOLVE_LINK || !follow)) {
+		/* A target the walk reached, as the resolver judges it, is the place. */
+		if (action.step == ERX_RESOLVE_TARGET && erx_resolve_reached(&c->resolve, &reply)) {
 			*target = names;
 			*entry = action.entry;
 			return (0);
 		}
-		given = reply.end;
 		erx_resolve_walked(&c->resolve, &reply, &action);
 	}
 }

@@ -23,7 +23,8 @@
  * Every step consumes a name, or follows one of at most
  * ERX_RESOLVE_LINKS_MAX links, so a resolution's work is bounded by its
  * path and its links' texts; the steps run in a loop, never by recursion.
- * Every refusal goes out through fail().
+ * Every refusal goes out through fail(), and a name no entry places
+ * through nowhere().
  */
 
 #include <errno.h>
@@ -85,11 +86,13 @@ static void	follow(erx_resolve_t *, size_t, erx_resolve_action_t *);
 static landing_t land(const erx_resolve_t *, const erx_resolve_reply_t *);
 static void	last(erx_resolve_t *, erx_resolve_action_t *);
 static void	next(erx_resolve_t *, erx_resolve_action_t *);
+static void	nowhere(erx_resolve_t *, erx_resolve_action_t *);
 static void	parent(erx_resolve_t *, placed_t, erx_resolve_action_t *);
 static size_t	place_len(const erx_resolve_t *, size_t);
 static erx_ns_names_t place_names(const erx_resolve_t *, size_t, size_t);
 static placed_t place_of(const erx_resolve_t *, size_t);
 static bool	place_push(erx_resolve_t *, const char *, size_t);
+static bool	reached(const erx_resolve_t *, landing_t);
 static void	read_text(erx_resolve_t *, const char *, size_t,
 		    erx_resolve_action_t *);
 static size_t	rest_dots(const erx_resolve_t *);
@@ -174,6 +177,18 @@ erx_resolve_read(erx_resolve_t *r, int error, const char *text, size_t len,
 	r->links++;
 	r->place_n--;
 	read_text(r, text, len, out);
+}
+
+/*
+ * The end of a resolution whose name no entry places: enoent to a caller
+ * whose table is the whole namespace, and to one that holds only part of
+ * it, a name another resolver's table may place.
+ */
+static void
+nowhere(erx_resolve_t *r, erx_resolve_action_t *out)
+{
+	r->awaits = AWAITS_NOTHING;
+	*out = (erx_resolve_action_t){ .step = ERX_RESOLVE_NOWHERE };
 }
 
 /* The one way a resolution ends in an errno. */
@@ -310,7 +325,7 @@ next(erx_resolve_t *r, erx_resolve_action_t *out)
 			if (rest_empty(r))
 				last(r, out);
 			else
-				fail(r, out, ENOENT);
+				nowhere(r, out);
 			return;
 		}
 
@@ -414,7 +429,7 @@ target(erx_resolve_t *r, erx_resolve_action_t *out)
 		    .names = place_names(r, 0, r->place_n) };
 		break;
 	case LIES_NOWHERE:
-		fail(r, out, ENOENT);
+		nowhere(r, out);
 		break;
 	}
 }
@@ -438,7 +453,7 @@ static void
 parent(erx_resolve_t *r, placed_t dir, erx_resolve_action_t *out)
 {
 	if (dir.lies != LIES_ON) {
-		fail(r, out, ENOENT);
+		nowhere(r, out);
 		return;
 	}
 	r->awaits = AWAITS_OPERATION;
@@ -506,18 +521,36 @@ resumed(erx_resolve_t *r, const erx_resolve_reply_t *reply,
     erx_resolve_action_t *out)
 {
 	landing_t landing = land(r, reply);
-	bool before_last = r->point + landing.at + 1 < r->place_n;
 
-	if (landing.landed == LANDED_LINK &&
-	    (before_last || (r->flags & ERX_RESOLVE_FOLLOW) != 0))
-		follow(r, landing.at, out);
-	else if (landing.landed == LANDED_OTHER && before_last)
-		fail(r, out, ENOTDIR);
-	else if (landing.landed == LANDED_STOPPED ||
-	    landing.landed == LANDED_ERROR)
-		fail(r, out, landing.error);
-	else
+	if (reached(r, landing))
 		fail(r, out, EIO);
+	else if (landing.landed == LANDED_LINK)
+		follow(r, landing.at, out);
+	else if (landing.landed == LANDED_OTHER)
+		fail(r, out, ENOTDIR);
+	else
+		fail(r, out, landing.error);
+}
+
+bool
+erx_resolve_reached(const erx_resolve_t *r, const erx_resolve_reply_t *reply)
+{
+	return (r->awaits == AWAITS_OPERATION && reached(r, land(r, reply)));
+}
+
+/*
+ * Whether an operation's walk, landed, reached its target: whole, or at
+ * the last name, which is no link the resolution follows.
+ */
+static bool
+reached(const erx_resolve_t *r, landing_t landing)
+{
+	bool at_last = r->point + landing.at + 1 == r->place_n;
+
+	return (landing.landed == LANDED_ALL ||
+	    (landing.landed == LANDED_OTHER && at_last) ||
+	    (landing.landed == LANDED_LINK && at_last &&
+	    (r->flags & ERX_RESOLVE_FOLLOW) == 0));
 }
 
 /*

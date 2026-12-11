@@ -790,7 +790,9 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     the core's 64-bit number, the step to answer read, write, seek and setattr on an open
     with the bytes in the record's slot, and a spawn's, an exec's and a fork's start to
     pass `{core, Index, Generation}`; directory opens on `/tmp` also need the place their
-    description holds, for `openat` and `fchdir` from them.
+    description holds, for `openat` and `fchdir` from them. Before the gate takes a create
+    or a delete, the resolver must end the empty root's `EROFS` as it ends a name no entry
+    places, so the core sends it elsewhere: the handler's table places `/dev` and `/bin`.
     """).
   see(target: "docs/design-file-requests.md#the-handlers-places").
   see(target: "docs/design-programs.md").

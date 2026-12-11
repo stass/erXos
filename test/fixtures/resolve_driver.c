@@ -142,6 +142,10 @@ print_action(const erx_resolve_action_t *action)
 		print_names(action->names);
 		printf("\n");
 		return (false);
+	case ERX_RESOLVE_NOWHERE:
+		/* erx_path's table is the whole namespace: its enoent. */
+		printf("error enoent\n");
+		return (false);
 	case ERX_RESOLVE_ERROR:
 		printf("error %s\n", errno_name(action->error));
 		return (false);

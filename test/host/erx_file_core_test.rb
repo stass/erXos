@@ -136,7 +136,9 @@ class ErxFileCoreTest < Minitest::Test
        "\telse if ((rights & 0) != 0)\n\t\terror = EROFS;\n\telse if ((error = look_up(c, names.text, names.len, now, &q.u.setattr.ino", 'setattr', DESC],
     'a hard link to the wrong node' => ["&q.u.make.target, &lack)) == 0) {", "&q.u.make.dir, &lack)) == 0) {", 'links', DESC],
     "a name no entry places answered ENOENT" =>
-      ["action.error : ELSEWHERE);", "action.error : action.error);", 'paths', DESC],
+      ['return (ELSEWHERE);	/* the handler', 'return (ENOENT);	/* the handler', 'paths', DESC],
+    'a target the core judges whole by its own walk' =>
+      ['erx_resolve_reached(&c->resolve, &reply)', 'reply.end == 0', 'paths', DESC],
     "an owner's entry walked on /tmp's tree" =>
       ["kind != ERX_FILE_PROVIDER_TREE ||", "kind == 0 ||", 'paths', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']

@@ -2479,8 +2479,10 @@ Resolution has one implementation: a C17 pure function of the core,
 with the contract of
 [design-files.md](design-files.md#resolving-a-path), that takes a
 table, a working directory, a path and where it stands and returns the
-next action: a run of names to walk on an entry, a link to read, or the
-place it reached. A namespace table is a value the core holds,
+next action: a run of names to walk on an entry, a link to read, the
+place it reached, or that no entry places the name, which is `ENOENT`
+only to a caller whose table is the whole namespace. A namespace table
+is a value the core holds,
 replaced whole at a mount, a bind or an unmount, and a program's
 narrowed table is another such value, which its handler sets. An entry
 names its provider: a tree of this core, or an owner's pid and the

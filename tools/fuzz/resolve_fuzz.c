@@ -107,6 +107,8 @@ check_action(const erx_resolve_action_t *action, const erx_ns_table_t *table)
 	case ERX_RESOLVE_EMPTY_ROOT:
 		check_names(action->names, &count);
 		break;
+	case ERX_RESOLVE_NOWHERE:
+		break;
 	case ERX_RESOLVE_ERROR:
 		if (action->error <= 0)
 			abort();
@@ -175,6 +177,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		} else if (action.step == ERX_RESOLVE_WALK ||
 		    action.step == ERX_RESOLVE_TARGET ||
 		    action.step == ERX_RESOLVE_PARENT) {
+			bool reached;
+
 			if (size == 0) {
 				size_t count = 0;
 
@@ -196,7 +200,11 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 				reply = (erx_resolve_reply_t){ kinds, count,
 				    errnos[take(&data, &size) % 6] };
 			}
+			reached = erx_resolve_reached(&resolution, &reply);
 			erx_resolve_walked(&resolution, &reply, &action);
+			/* A walk that reached its target is one the operation ended: handed back, eio. */
+			if (reached && (action.step != ERX_RESOLVE_ERROR || action.error != EIO))
+				abort();
 		} else {
 			break;
 		}
@@ -205,6 +213,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	/* A resolution that ended takes no reply: einval, nothing else. */
 	if (action.step == ERX_RESOLVE_TOP ||
 	    action.step == ERX_RESOLVE_EMPTY_ROOT ||
+	    action.step == ERX_RESOLVE_NOWHERE ||
 	    action.step == ERX_RESOLVE_ERROR) {
 		erx_resolve_read(&resolution, 0, self_link, 1, &action);
 		if (action.step != ERX_RESOLVE_ERROR || action.error != EINVAL)

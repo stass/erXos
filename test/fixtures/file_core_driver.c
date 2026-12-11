@@ -2044,11 +2044,13 @@ test_paths(void)
 	world_t wd;
 
 	tmp_world(&wd);
-	(void)snprintf(text, sizeof(text), "3 1 2 %llu 3 tmp 0  2 2 0 4 data 0  2 2 0 3 dev 0  ",
-	    (unsigned long long)TMP_DEV);
+	/* /w is an entry of /tmp's tree narrowed to its name x, which is made a file. */
+	(void)snprintf(text, sizeof(text), "4 1 2 %llu 3 tmp 0  1 2 %llu 1 w 1 x 2 2 0 4 data 0  2 2 0 3 dev 0  ",
+	    (unsigned long long)TMP_DEV, (unsigned long long)TMP_DEV);
 	CHECK((ns = table_of(text, mem)) != NULL, "the table refused");
 	CHECK(erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "the table not set");
 	(void)opened(&wd, 0, "f", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
+	(void)opened(&wd, 0, "x", ERX_TMP_READ_WRITE, ERX_FILE_O_CREAT, ERX_FILE_RW);
 	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
 	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("m"), (erx_tmp_bytes_t){ (const uint8_t *)"f", 1 },
 	    ERX_FILE_RW, NOW, &a));
@@ -2063,6 +2065,9 @@ test_paths(void)
 	CHECK(stat_mode(&wd, "/tmp", true, ++n) == S_IFDIR, "the top of /tmp's entry not answered");
 	CHECK(stat_mode(&wd, "/tmp/nope", true, ++n) == ENOENT, "a name missing on /tmp not ENOENT");
 	CHECK(stat_mode(&wd, "/tmp/f/", true, ++n) == ENOTDIR, "a trailing slash after a file not ENOTDIR");
+	/* An entry whose root is no directory has no place in the namespace: ENOENT, at its top and below it. */
+	CHECK(stat_mode(&wd, "/w", true, ++n) == ENOENT, "the top of an entry whose root is a file not ENOENT");
+	CHECK(stat_mode(&wd, "/w/y", true, ++n) == ENOENT, "a name below an entry whose root is a file not ENOENT");
 	/* What leaves /tmp's entry: a link out of it, an owner's entry, a name no entry places, the empty root. */
 	CHECK(stat_mode(&wd, "/tmp/l", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a link out of /tmp answered");
 	CHECK(stat_mode(&wd, "/tmp/l", false, ++n) == S_IFLNK, "an lstat of a link out of /tmp not answered");
@@ -2071,6 +2076,9 @@ test_paths(void)
 	    "a name no entry places answered: the handler's table may place it");
 	CHECK(stat_mode(&wd, "/", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "the empty root answered");
 	CHECK(stat_mode(&wd, "/tmp/../bin", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a walk up out of /tmp answered");
+	CHECK(stat_mode(&wd, "/bin/../tmp/f", true, ++n) == ERX_FILE_STATUS_ELSEWHERE,
+	    "a path through a name no entry places answered");
+	CHECK(stat_mode(&wd, "/nope/x", true, ++n) == ERX_FILE_STATUS_ELSEWHERE, "a name below a name no entry places answered");
 	/* A retry replays the kept answer. */
 	ans = gate_stat(&wd, "/tmp/f", true, n);
 	CHECK(gate_status(&ans) == ERX_FILE_STATUS_ELSEWHERE &&
