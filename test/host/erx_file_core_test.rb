@@ -98,7 +98,7 @@ class ErxFileCoreTest < Minitest::Test
     'the share made as a copy of the description' =>
       ["\t\ta->open = open_take(c, to_label, from->description);\n",
        "\t{ const description_t *src = &c->description[from->description];\n" \
-       "\tconst uint32_t copy = description_take(c, (description_kind_t)src->kind, (enum erx_tmp_access)src->access,\n" \
+       "\tconst uint32_t copy = description_take(c, to_label, (description_kind_t)src->kind, (enum erx_tmp_access)src->access,\n" \
        "\t    (erx_file_entry_t){ .rights = (erx_file_rights_t)src->authority, .dev = src->dev });\n\tc->description[copy].file = src->file;\n" \
        "\ta->open = open_take(c, to_label, copy); }\n", 'shared', DESC],
     'an open that holds no open of the tree: the node freed at the unlink' =>
@@ -108,10 +108,18 @@ class ErxFileCoreTest < Minitest::Test
     "an open's generation not compared: a closed number names a later open" =>
       ['o->label == label && o->generation == number >> 32 ?', 'o->label == label ?', 'tables', DESC],
     "an ended image's opens left open" => ["\terx_file_image_opens_end(c, label);\n", '', 'tables'],
-    "an image's opens limit off by one" => ['im->opens < c->image_opens', 'im->opens <= c->image_opens', 'tables', DESC],
+    "an image's opens limit off by one" => ['im->opens >= c->image_opens', 'im->opens > c->image_opens', 'tables', DESC],
     "a share counted against the starter, not the receiver" =>
-      ["\telse if (!open_room(c, to_label))\n", "\telse if (!open_room(c, label))\n", 'tables', DESC],
-    "a close that gives an image's count nothing back" => ["\terx_file_live_image(c, o->label)->opens--;\n", '', 'tables', DESC],
+      ["\telse if ((error = open_room(c, to_label)) == 0)\n", "\telse if ((error = open_room(c, label)) == 0)\n", 'tables', DESC],
+    "a close that gives an image's count nothing back" => ["\tim->opens--;\n", '', 'tables', DESC],
+    "the programs' rows past the Erlang's reserve" =>
+      ["\t    (!erlang_image(im) && c->program_opens >= programs_pool(c)))\n", "\t    false)\n", 'tables', DESC],
+    "the programs' descriptions past the Erlang's reserve" =>
+      ['|| c->program_descriptions < programs_pool(c));', '|| true);', 'tables', DESC],
+    'the programs at their pool answered EMFILE' =>
+      ["programs_pool(c)))\n\t\treturn (ENFILE);", "programs_pool(c)))\n\t\treturn (EMFILE);", 'tables', DESC],
+    "a program's limit applied to the Erlang" =>
+      ["\tif (!erlang_image(im) && im->opens >= c->image_opens)", "\tif (im->opens >= c->image_opens)", 'tables', DESC],
     'the pages past the keep left in the reserve' =>
       ['.spare = erx_file_reserve_spare(&c->reserve), .let_go', '.spare = { 0 }, .let_go', 'short', SERVE],
     "an owner open's record answered after its owner's end" =>

@@ -81,6 +81,18 @@ class AbiLimitsTest < Minitest::Test
     assert_equal 48, generate.constants.fetch('session_file_images').value
   end
 
+  # A session's file opens (docs/design-file-requests.md, "Descriptions"): twice a
+  # program's descriptors and the Erlang's reserve of three a program, derived, so an
+  # edit of either limit alone moves the table.
+  def test_the_session_file_opens_are_derived_from_the_descriptor_limit_and_quota
+    constants = generate.constants
+    assert_equal [96, 2144], %w[session_file_reserve session_file_opens].map { |name| constants.fetch(name).value }
+    seed('abi/protocols/prog.txt', "limit prog_fds_max u32 1024\n", "limit prog_fds_max u32 512\n")
+    seed('abi/erx_abi.txt', "limit programs_quota u32 32\n", "limit programs_quota u32 24\n")
+    constants = generate.constants
+    assert_equal [72, 1096], %w[session_file_reserve session_file_opens].map { |name| constants.fetch(name).value }
+  end
+
   def test_a_handle_table_past_caps_max_fails_generation
     seed('abi/erx_abi.txt', 'limit pipes_quota u32 1024', 'limit pipes_quota u32 300000')
     error = assert_raises(Erx::ABI::SchemaError) { generate }

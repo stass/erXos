@@ -143,7 +143,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	const erx_file_start_t start = { .ns = &ns };
 	erx_file_tag_t tag = { .entry = 0, .generation = 0 };
 	const erx_file_shape_t shape = { .images = IMAGES, .owners = OWNERS, .opens = OPENS,
-	    .image_opens = OPENS / 2, .label_end = UINT64_C(1) << 20 };
+	    .image_opens = OPENS / 2, .erlang_reserve = OPENS / 4, .label_end = UINT64_C(1) << 20 };
 	uint32_t owner[OWNERS], nrung;
 	uint64_t label, other, labels[2];
 	erx_file_effects_t fx;

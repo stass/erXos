@@ -311,6 +311,7 @@ module Erx
         fiasco_root_tables(all_constants, abi.line) if all_constants.key?('fiasco_obj_space_slots')
         session_table(all_constants, abi.line) if all_constants.key?('programs_quota')
         session_file_images(all_constants, abi.line) if all_constants.key?('programs_quota')
+        session_file_opens(all_constants, abi.line) if all_constants.key?('programs_quota')
         Names.validate(types: types, constants: all_constants, calls: calls,
                        readers: readers, marks: marks, architecture: architecture, line: abi.line)
         commands = validate_commands(by_kind)
@@ -1516,6 +1517,25 @@ module Erx
         add_constant(constants, 'session_file_images', 2 * constants.fetch('programs_quota').value,
                      BASE_TYPES.fetch('u32'), line,
                      description: "the images a session's file core holds at once, twice its programs quota")
+      end
+
+      # The rows of a session's file core's image open table, and as many descriptions
+      # (docs/design-file-requests.md, "Descriptions"), derived once from a program's
+      # descriptor limit and the programs quota (abi/protocols/prog.txt, prog_fds_max;
+      # abi/erx_abi.txt, programs_quota): its programs share twice one program's limit,
+      # and its own Erlang keeps a reserve of three for each program it may start, the
+      # standard descriptors rc redirects through it, which the programs never take.
+      def session_file_opens(constants, line)
+        missing = %w[prog_fds_max programs_quota].reject { |name| constants.key?(name) }
+        line.fail!("a session's file opens need the limits #{missing.join(', ')}") unless missing.empty?
+        reserve = 3 * constants.fetch('programs_quota').value
+        add_constant(constants, 'session_file_reserve', reserve, BASE_TYPES.fetch('u32'), line,
+                     description: "the rows of a session's file core that only its own Erlang takes, " \
+                                  'three for each program of its programs quota')
+        add_constant(constants, 'session_file_opens', 2 * constants.fetch('prog_fds_max').value + reserve,
+                     BASE_TYPES.fetch('u32'), line,
+                     description: "the rows of a session's file core's image open table, twice a program's " \
+                                  "descriptors and the Erlang's reserve")
       end
 
       # The Fiasco root's tables that its domains share (docs/design-fiasco.md, "Handles"

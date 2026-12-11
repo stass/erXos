@@ -141,7 +141,9 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	    (sh->lanes > 0 && (sh->owners == 0 || sh->grants == 0)) || sh->grants > ERX_FILE_GRANT_ROWS_MAX ||
 	    sh->nodes > ERX_FILE_NODE_ROWS_MAX || (sh->lanes == 0 && sh->nodes > 0) ||
 	    sh->opens > ERX_FILE_IMAGE_OPENS_MAX || (sh->images == 0 && sh->opens > 0) ||
-	    (sh->opens > 0 && sh->image_opens == 0) || (sh->label_end >> INDEX_BITS) < 2)
+	    (sh->opens > 0 && (sh->image_opens == 0 || sh->erlang_reserve >= sh->opens)) ||
+	    (sh->opens == 0 && sh->erlang_reserve > 0) ||
+	    (sh->label_end >> INDEX_BITS) < 2)
 		return (NULL);
 	memset(mem, 0, head_size(sh));
 	c->images = sh->images;
@@ -169,6 +171,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->room = (erx_file_room_t *)(c->description + sh->opens);
 	c->opens = sh->opens;
 	c->image_opens = sh->image_opens;
+	c->erlang_reserve = sh->erlang_reserve;
 	c->open_free_head = c->open_free_tail = c->description_free = ROW_NONE;
 	for (uint32_t i = 0; i < c->flights; i++)
 		c->flight[i].next = i + 1 < c->flights ? i + 1 : FLIGHT_NONE;

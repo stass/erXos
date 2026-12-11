@@ -113,25 +113,69 @@ split(erx_ns_names_t names, erx_tmp_bytes_t *last)
  * The image open table and the descriptions
  * --------------------------------------------------------------------- */
 
-/* Whether one more open of label's image fits: a row is free and the image holds fewer than image_opens. */
+/* The session's own Erlang, whose image starts for ERX_FILE_OWNER_SESSION; every other image is a program's. */
 static bool
+erlang_image(const image_t *im)
+{
+	return (im->owner == ERX_FILE_OWNER_SESSION);
+}
+
+/*
+ * The rows of the table, and the descriptions, that the programs together
+ * hold at most: the table less the Erlang's reserve, which keeps the rows
+ * of the standard descriptors rc redirects through the Erlang from any
+ * program.  The Erlang holds the rest of the table without a limit of its
+ * own.
+ */
+static uint32_t
+programs_pool(const erx_file_core_t *c)
+{
+	return (c->opens - c->erlang_reserve);
+}
+
+/*
+ * Whether one more open of label's image fits, 0, or what refuses it, in
+ * FreeBSD's order (falloc_noinstall, then fdalloc): ENFILE when no row is
+ * free or the programs together hold their pool, as past maxfiles, where
+ * the Erlang is the holder that PRIV_MAXFILES lets past the users' share;
+ * EMFILE when a program's image holds image_opens, as past getmaxfd.
+ */
+static int
 open_room(erx_file_core_t *c, uint64_t label)
 {
 	const image_t *im = erx_file_live_image(c, label);
 
-	return ((c->open_fresh < c->opens || c->open_free_head != ROW_NONE) && im != NULL &&
-	    im->opens < c->image_opens);
+	if (im == NULL)
+		return (EBADF);
+	if ((c->open_fresh == c->opens && c->open_free_head == ROW_NONE) ||
+	    (!erlang_image(im) && c->program_opens >= programs_pool(c)))
+		return (ENFILE);
+	if (!erlang_image(im) && im->opens >= c->image_opens)
+		return (EMFILE);
+	return (0);
 }
 
 /*
- * Whether one more description fits: a description in use has a share, or
+ * Whether a description row is free: a description in use has a share, or
  * waits on the hand-on queue with its owner open's close, so a free open
  * row does not promise a free description.
  */
 static bool
-description_room(const erx_file_core_t *c)
+description_row_free(const erx_file_core_t *c)
 {
 	return (c->description_fresh < c->opens || c->description_free != ROW_NONE);
+}
+
+/*
+ * Whether one more description of label's image fits its pool: the
+ * Erlang's always, a program's or an ended image's below the programs'.
+ */
+static bool
+description_pooled(erx_file_core_t *c, uint64_t label)
+{
+	const image_t *im = erx_file_live_image(c, label);
+
+	return ((im != NULL && erlang_image(im)) || c->program_descriptions < programs_pool(c));
 }
 
 /*
@@ -160,6 +204,7 @@ description_of(erx_file_core_t *c, const image_open_t *o)
 static uint64_t
 open_take(erx_file_core_t *c, uint64_t label, uint32_t d)
 {
+	image_t *im = erx_file_live_image(c, label);
 	uint32_t i, generation;
 
 	if (c->open_fresh < c->opens) {
@@ -176,7 +221,9 @@ open_take(erx_file_core_t *c, uint64_t label, uint32_t d)
 	c->image_open[i] = (image_open_t){ .label = label, .generation = generation, .description = d,
 	    .next = ROW_NONE };
 	c->description[d].shares++;
-	erx_file_live_image(c, label)->opens++;
+	im->opens++;
+	if (!erlang_image(im))
+		c->program_opens++;
 	return ((uint64_t)c->image_open[i].generation << 32 | i);
 }
 
@@ -185,9 +232,12 @@ static void
 open_free(erx_file_core_t *c, uint32_t i)
 {
 	image_open_t *o = &c->image_open[i];
+	image_t *im = erx_file_live_image(c, o->label);
 
-	/* An image's opens end while it lives (erx_file_image_opens_end), so its count meets each. */
-	erx_file_live_image(c, o->label)->opens--;
+	/* An image's opens end while it lives (erx_file_image_opens_end), so its counts meet each. */
+	im->opens--;
+	if (!erlang_image(im))
+		c->program_opens--;
 	o->label = 0;
 	o->next = ROW_NONE;
 	if (o->generation == GENERATION_LAST)
@@ -199,10 +249,13 @@ open_free(erx_file_core_t *c, uint32_t i)
 	c->open_free_tail = i;
 }
 
-/* A new description with no share, description_room having seen room for it. */
+/* A new description with no share for a request of label's image, a description row being free. */
 static uint32_t
-description_take(erx_file_core_t *c, description_kind_t kind, enum erx_tmp_access access, erx_file_entry_t entry)
+description_take(erx_file_core_t *c, uint64_t label, description_kind_t kind, enum erx_tmp_access access,
+    erx_file_entry_t entry)
 {
+	const image_t *im = erx_file_live_image(c, label);
+	const bool program = im == NULL || !erlang_image(im);
 	uint32_t d;
 
 	if (c->description_free != ROW_NONE) {
@@ -212,13 +265,15 @@ description_take(erx_file_core_t *c, description_kind_t kind, enum erx_tmp_acces
 		d = c->description_fresh++;
 	}
 	c->description[d] = (description_t){ .kind = (uint8_t)kind, .access = (uint8_t)access,
-	    .authority = (uint8_t)entry.rights, .dev = entry.dev, .next = ROW_NONE };
+	    .authority = (uint8_t)entry.rights, .program = program, .dev = entry.dev, .next = ROW_NONE };
+	c->program_descriptions += program;
 	return (d);
 }
 
 static void
 description_free(erx_file_core_t *c, uint32_t dn)
 {
+	c->program_descriptions -= c->description[dn].program;
 	c->description[dn] = (description_t){ .next = c->description_free };
 	c->description_free = dn;
 }
@@ -319,8 +374,10 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 		return (EINVAL);
 	if (entry.rights != ERX_FILE_RW && ((access & ERX_TMP_WRITE) != 0 || (options & ERX_TMP_O_TRUNC) != 0))
 		return (EROFS);
-	if (!open_room(c, label) || !description_room(c))
-		return (EMFILE);
+	if (!description_row_free(c) || !description_pooled(c, label))
+		return (ENFILE);
+	if ((error = open_room(c, label)) != 0)
+		return (error);
 	error = look_up(c, names.text, names.len, now, &ino, lack);
 	if (error == 0 && create && (options & ERX_TMP_O_EXCL) != 0)
 		return (EEXIST);
@@ -348,7 +405,7 @@ tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum erx_tmp_
 	if ((error = tree_step(c, &q, now, &r, lack)) != 0)
 		return (error == ELOOP ? EMLINK : error);
 	{
-		const uint32_t d = description_take(c, DESCRIPTION_TMP, access, entry);
+		const uint32_t d = description_take(c, label, DESCRIPTION_TMP, access, entry);
 
 		c->description[d].file.tmp.handle = r.handle;
 		c->description[d].file.tmp.ino = q.op == ERX_TMP_OPEN ? ino : r.ino;
@@ -372,7 +429,8 @@ erx_file_tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum
  * The description of the open number owner's answer made: its authority is
  * the entry's rights, narrowed, never a grant row of this core, which a
  * session's core has none of.  A description refused once its row is taken
- * (the image ended, a write through an entry that is not rw, no open row)
+ * (the image ended, a write through an entry that is not rw, the programs'
+ * descriptions at their pool, no open row)
  * queues the open's close as a last share's does; an owner that ended has
  * ended its open with it.
  */
@@ -381,22 +439,26 @@ erx_file_desc_owner(erx_file_core_t *c, uint64_t label, uint32_t owner, uint64_t
     erx_file_entry_t entry, erx_file_tmp_answer_t *a)
 {
 	uint32_t d;
+	bool pooled;
 	int error = 0;
 
 	memset(a, 0, sizeof(*a));
 	if (!erx_file_owner_live(c, owner))
 		return (erx_file_leave(c, answered(EIO, 0, a)));
-	if (!description_room(c))
-		return (erx_file_leave(c, answered(EMFILE, 0, a)));
-	d = description_take(c, DESCRIPTION_OWNER, access, entry);
+	if (!description_row_free(c))
+		return (erx_file_leave(c, answered(ENFILE, 0, a)));
+	pooled = description_pooled(c, label);
+	d = description_take(c, label, DESCRIPTION_OWNER, access, entry);
 	c->description[d].file.owner.owner = owner;
 	c->description[d].file.owner.number = number;
 	if (!image_live(c, label))
 		error = EBADF;
 	else if (entry.rights != ERX_FILE_RW && (access & ERX_TMP_WRITE) != 0)
 		error = EROFS;
-	else if (!open_room(c, label))
-		error = EMFILE;
+	else if (!pooled)
+		error = ENFILE;
+	else
+		error = open_room(c, label);
 	if (error == 0)
 		a->open = open_take(c, label, d);
 	else
@@ -414,9 +476,7 @@ erx_file_open_share(erx_file_core_t *c, uint64_t label, uint64_t open, uint64_t 
 	memset(a, 0, sizeof(*a));
 	if (from == NULL || !image_live(c, to_label))
 		error = EBADF;
-	else if (!open_room(c, to_label))
-		error = EMFILE;
-	else
+	else if ((error = open_room(c, to_label)) == 0)
 		a->open = open_take(c, to_label, from->description);
 	return (erx_file_leave(c, answered(error, 0, a)));
 }

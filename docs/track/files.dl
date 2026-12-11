@@ -25,6 +25,21 @@ item(id: :programs_dir_open_resolves_by_name, title: "programs, a path from a di
   tag(name: :security_residual).
 }
 
+item(id: :liberx_rlimit_nofile, title: "liberx, getrlimit(RLIMIT_NOFILE) does not answer a program's descriptor limit", severity: :low) {
+  body(text: """
+    A program holds at most `prog_fds_max` descriptors, 1,024, and its session's file core
+    answers `EMFILE` past them (docs/design-file-requests.md, "The table's rows"), as
+    FreeBSD's `fdalloc` does past `getmaxfd`, the smaller of `RLIMIT_NOFILE` and
+    `kern.maxfilesperproc`. A program that sizes a table from `getrlimit(RLIMIT_NOFILE)` or
+    `sysconf(_SC_OPEN_MAX)` should read the same figure: liberx answers both with
+    `prog_fds_max` as soft and hard limit, and `setrlimit` above it with `EPERM` (lowering
+    may be refused with `ENOTSUP`, a documented difference). What musl's `getrlimit` reaches
+    in a program today is not checked.
+    """).
+  see(target: "docs/design-file-requests.md#descriptions").
+  see(target: "docs/design-programs.md#descriptors-and-files").
+}
+
 item(id: :liberx_path_put_one_owner, title: "liberx, every path call's caller releases its directory reference", severity: :low) {
   body(text: """
     `liberx/program/file.c`: `path_request` lets go of a path call's directory reference after
@@ -546,7 +561,8 @@ item(id: :file_core_descriptions_wiring, title: "files, the file core's /tmp and
     `owners`, `namespaces`, `gate` and `erlang`. The file thread lays the core out at the
     runtime's start, every runtime and hosted mode included, with its reserve, /tmp's tree
     (`erx_file_tmp_start`, the cap of the startup limits) and the image open table
-    (`session_file_opens` rows), and the runtime's own Erlang as one image of it more, which no
+    (`session_file_opens` rows, derived with the Erlang's reserve), and the runtime's own
+    Erlang as one image of it more, which no
     gate is bound to. `otp/erts/emulator/sys/erxos/erx_file_thread.h` gives `prim_file`'s `core`
     provider kind its two calls: `int erx_file_thread_core_step(erx_file_effects_t
     (*step)(erx_file_core_t *, void *), void *arg)`, which runs `step` under the core's lock as
@@ -821,12 +837,31 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     startup message's `file` descriptor making a core-way object; then liberx's `openat` of
     an absolute path through the gate first, `elsewhere` resending it on the channel.
     Before that too: fstat of a handler open back on the channel, so the gate never carries a
-    handler's number. Each image holds at most `prog_fds_max` core opens (the core shape's
-    `image_opens`), an open or a share past them answered `EMFILE`; but the session's table
-    has `session_file_opens` rows, the same 1,024, so one program can still take every row
-    and leave its session's other programs and its Erlang none. Before core opens are on,
-    either the table grows to a multiple of `prog_fds_max`, each row costing an open row and
-    a description, or an image's share becomes a fraction of the table.
+    handler's number. A program's image holds at most `prog_fds_max` core opens (the core
+    shape's `image_opens`), past them `EMFILE`, and the programs together at most the table
+    less the Erlang's reserve (`session_file_reserve`), past it `ENFILE`; the session's
+    Erlang has no limit of its own (docs/design-file-requests.md, "The table's rows"). The
+    Erlang is told apart only by its owner, `ERX_FILE_OWNER_SESSION`, which holds while a
+    session's core serves only its own session; once `erx_ramfs` serves other domains' grants
+    from a core, those domains' opens must take grant rows, never the Erlang image's rows,
+    or another domain could spend the reserve. liberx should then answer
+    `getrlimit(RLIMIT_NOFILE)` with `prog_fds_max` (item `liberx_rlimit_nofile`).
+
+    Before core opens are on, three gaps of the pool close (review of the pool's change):
+    the start's shares of the standard descriptors into a new program are programs' rows, so
+    a start while the programs hold the whole pool answers `ENFILE`; whether those shares come
+    from the reserve instead, which would then be sized for them too (three a live program
+    beside the Erlang's own), is a decision of the design. `erx_file_desc_owner` takes a
+    description row before its pool check so that a refusal can queue the owner's close, so
+    refused owner answers in flight can spend the reserve until the hand-on drains them, and
+    at a full table the owner's open is never closed: the program's open should take its
+    description and row when the core admits the record, before it reaches the owner, as
+    FreeBSD's `falloc_noinstall` runs before `vn_open`. The Erlang is told apart by its start's
+    owner, which `erx_file_image_start` accepts for any image: the Erlang's image should be a
+    fact of the core, one start that only the runtime makes, with the owner left to routing.
+    And the fuzz target should check after each step that `program_opens` is the sum of the
+    live programs' opens and `program_descriptions` the descriptions marked a program's, with
+    one image the Erlang's.
 
     The hand-on's plan: a start's spec names each core open as {core_share, StarterLabel,
     Number}, the label the session's Erlang reads from the starter's own port, never a field of

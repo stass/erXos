@@ -43,8 +43,13 @@
 
 #define	IMAGES		2
 #define	OPENS		8
-/* An image's share of OPENS, so two images fill the table. */
+/* A program's share of OPENS; the world's images are the session Erlang's, which has none. */
 #define	IMAGE_OPENS	(OPENS - 2)
+/* The pool's world: two programs of POOL_IMAGE_OPENS each and the Erlang, which keeps POOL_RESERVE of POOL_OPENS. */
+#define	POOL_IMAGES	3
+#define	POOL_OPENS	9
+#define	POOL_IMAGE_OPENS 3
+#define	POOL_RESERVE	4
 #define	TMP_CAP		(UINT64_C(1) << 22)
 #define	LABEL_END	(UINT64_C(1) << 61)
 #define	READ_COUNT	64
@@ -75,8 +80,9 @@ typedef struct area {
 typedef struct world {
 	erx_file_core_t	*core;
 	size_t		 size;
-	area_t		*area[IMAGES];
-	uint64_t	 label[IMAGES];
+	int		 images;
+	area_t		*area[POOL_IMAGES];
+	uint64_t	 label[POOL_IMAGES];
 } world_t;
 
 /* Scratch the core decodes a reply into, and the stand-in input task's message. */
@@ -188,27 +194,37 @@ message(uint8_t *msg, enum kind kind, uint32_t number, uint8_t slot)
 	return (sizeof(w) + len);
 }
 
+/* A core of shape whose first programs images are programs', each of an owner of its own, and the rest the session Erlang's. */
 static void
-world_new(world_t *wd)
+world_shaped(world_t *wd, const erx_file_shape_t *shape, int programs)
 {
 	void *mem;
 
-	wd->size = erx_file_core_size(&(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS,
-	    .image_opens = IMAGE_OPENS, .label_end = LABEL_END });
+	CHECK(shape->images <= POOL_IMAGES, "a world of %u images", shape->images);
+	wd->size = erx_file_core_size(shape);
 	CHECK(posix_memalign(&mem, 64, wd->size) == 0, "no memory");
-	wd->core = erx_file_core_init(mem, &(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS,
-	    .image_opens = IMAGE_OPENS, .label_end = LABEL_END });
+	wd->core = erx_file_core_init(mem, shape);
 	CHECK(wd->core != NULL, "init refused");
 	wd->size = (size_t)((uint8_t *)wd->core->room - (uint8_t *)wd->core);
-	for (int i = 0; i < IMAGES; i++) {
+	wd->images = (int)shape->images;
+	for (int i = 0; i < wd->images; i++) {
 		erx_file_area_t a;
+		uint32_t owner = ERX_FILE_OWNER_SESSION;
 
 		CHECK(posix_memalign((void **)&wd->area[i], 4096, sizeof(area_t)) == 0, "no memory");
 		memset(wd->area[i], 0, sizeof(area_t));
 		CHECK(erx_file_area_of(wd->area[i], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX, &a) == ERX_OK &&
 		    a.cells == wd->area[i]->cells && a.slots == wd->area[i]->slots, "the area not laid out as its session maps it");
-		CHECK(erx_file_image_start(wd->core, &a, ERX_FILE_OWNER_SESSION, START, &wd->label[i]), "image %d not started", i);
+		CHECK(i >= programs || erx_file_owner_start(wd->core, 0, 0, &owner), "no owner for program %d", i);
+		CHECK(erx_file_image_start(wd->core, &a, owner, START, &wd->label[i]), "image %d not started", i);
 	}
+}
+
+static void
+world_new(world_t *wd)
+{
+	world_shaped(wd, &(erx_file_shape_t){ .images = IMAGES, .owners = 2, .opens = OPENS,
+	    .image_opens = IMAGE_OPENS, .label_end = LABEL_END }, 0);
 }
 
 /* Frees each page of a list a step or the reserve's end handed out: their count. */
@@ -231,7 +247,7 @@ world_free(world_t *wd)
 	if (wd->core->tmp != NULL)
 		erx_tmp_tree_end(wd->core->tmp, &wd->core->reserve);
 	(void)pages_free(erx_file_reserve_end(&wd->core->reserve));
-	for (int i = 0; i < IMAGES; i++)
+	for (int i = 0; i < wd->images; i++)
 		free(wd->area[i]);
 	free(wd->core);
 }
@@ -1369,17 +1385,24 @@ acted(world_t *wd, erx_file_effects_t fx, uint32_t *lack)
 	return (pages_free(fx.spare));
 }
 
-/* The world with /tmp's tree started in the core. */
+/* /tmp's tree started in the world's core. */
 static void
-tmp_world(world_t *wd)
+tmp_started(world_t *wd)
 {
 	uint32_t lack;
 
-	world_new(wd);
 	(void)acted(wd, erx_file_tmp_start(wd->core, TMP_CAP, NOW), &lack);
 	CHECK(lack == 1, "a tree started in an empty reserve");
 	(void)acted(wd, erx_file_tmp_start(wd->core, TMP_CAP, NOW), &lack);
 	CHECK(lack == 0 && wd->core->tmp != NULL, "the tree not started");
+}
+
+/* The world with /tmp's tree started in the core. */
+static void
+tmp_world(world_t *wd)
+{
+	world_new(wd);
+	tmp_started(wd);
 }
 
 /* An open of path in /tmp by image, run again with the pages a short step lacks: its answer. */
@@ -1593,6 +1616,67 @@ test_unlinked(void)
 	printf("ok unlinked\n");
 }
 
+/*
+ * A program holds at most POOL_IMAGE_OPENS opens, by an open or a share,
+ * and past them EMFILE; the programs together hold at most the table less
+ * the Erlang's reserve, and past it ENFILE; the Erlang holds the rest, and a
+ * program's close gives the programs a row again.
+ */
+static void
+pool(void)
+{
+	world_t wd;
+	uint64_t a_open[POOL_IMAGE_OPENS], b_open[3], erlang[POOL_RESERVE];
+	erx_file_tmp_answer_t a;
+	uint32_t lack;
+	enum { A, B, ERLANG };
+
+	world_shaped(&wd, &(erx_file_shape_t){ .images = POOL_IMAGES, .owners = 2, .opens = POOL_OPENS,
+	    .image_opens = POOL_IMAGE_OPENS, .erlang_reserve = POOL_RESERVE, .label_end = LABEL_END }, 2);
+	tmp_started(&wd);
+	for (int i = 0; i < POOL_IMAGE_OPENS; i++)
+		a_open[i] = opened(&wd, A, "p", ERX_TMP_READ, i == 0 ? ERX_FILE_O_CREAT : 0, ERX_FILE_RW);
+	CHECK(tmp_open(&wd, A, "p", ERX_TMP_READ, 0, ERX_FILE_RW).error == EMFILE, "a program passed its descriptors");
+	b_open[0] = opened(&wd, B, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[B], b_open[0], wd.label[A], &a), &lack);
+	CHECK(a.error == EMFILE, "a share passed a program's descriptors");
+	b_open[1] = opened(&wd, B, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	CHECK(tmp_open(&wd, B, "p", ERX_TMP_READ, 0, ERX_FILE_RW).error == ENFILE, "the programs took the Erlang's reserve");
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[A], a_open[1], wd.label[B], &a), &lack);
+	CHECK(a.error == ENFILE, "a share took the Erlang's reserve");
+	for (int i = 0; i < POOL_RESERVE; i++)
+		erlang[i] = opened(&wd, ERLANG, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	CHECK(tmp_open(&wd, ERLANG, "p", ERX_TMP_READ, 0, ERX_FILE_RW).error == ENFILE, "the Erlang passed a full table");
+	CHECK(close_of(&wd, A, a_open[0]) == 0, "close refused");
+	b_open[2] = opened(&wd, B, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	CHECK(tmp_open(&wd, B, "p", ERX_TMP_READ, 0, ERX_FILE_RW).error == ENFILE, "the programs passed their pool again");
+	for (int i = 1; i < POOL_IMAGE_OPENS; i++)
+		CHECK(close_of(&wd, A, a_open[i]) == 0, "close refused");
+	for (int i = 0; i < 3; i++)
+		CHECK(close_of(&wd, B, b_open[i]) == 0, "close refused");
+	for (int i = 0; i < POOL_RESERVE; i++)
+		CHECK(close_of(&wd, ERLANG, erlang[i]) == 0, "close refused");
+	/*
+	 * A program's description shared into the Erlang stays the programs' after
+	 * the program's close, so their pool holds descriptions as it holds rows.
+	 */
+	for (int i = 0; i < 2; i++) {
+		a_open[i] = opened(&wd, A, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+		erlang[i] = shared(&wd, A, a_open[i], ERLANG);
+		CHECK(close_of(&wd, A, a_open[i]) == 0, "close refused");
+	}
+	for (int i = 0; i < 3; i++)
+		b_open[i] = opened(&wd, B, "p", ERX_TMP_READ, 0, ERX_FILE_RW);
+	CHECK(tmp_open(&wd, A, "p", ERX_TMP_READ, 0, ERX_FILE_RW).error == ENFILE, "the programs passed their descriptions");
+	for (int i = 0; i < 3; i++)
+		CHECK(close_of(&wd, B, b_open[i]) == 0, "close refused");
+	for (int i = 0; i < 2; i++)
+		CHECK(close_of(&wd, ERLANG, erlang[i]) == 0, "close refused");
+	CHECK(wd.core->program_opens == 0 && wd.core->program_descriptions == 0, "the programs' counts kept a row");
+	tree_whole(&wd);
+	world_free(&wd);
+}
+
 /* An image reaches only the opens of its own table, a closed number names no later open, and an image's end closes its opens. */
 static void
 test_tables(void)
@@ -1618,24 +1702,17 @@ test_tables(void)
 	CHECK(fstat_of(&wd, 0, (uint32_t)mine | UINT64_C(7) << 32).error == EBADF, "a number of another generation");
 	/* A closed number names no later open on its row. */
 	CHECK(close_of(&wd, 0, mine) == 0, "close refused");
-	for (uint32_t i = 0; i < IMAGE_OPENS; i++)
-		all[i] = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
+	for (uint32_t i = 0; i < OPENS; i++)
+		all[i] = opened(&wd, i % 2, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
 	CHECK(fstat_of(&wd, 0, mine).error == EBADF, "a closed number named a later open");
-	/* An image holds at most its share of the table, by an open or a share alike; a close makes room again. */
-	CHECK(tmp_open(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == EMFILE, "an image passed its opens");
-	all[IMAGE_OPENS] = opened(&wd, 1, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
-	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[1], all[IMAGE_OPENS], wd.label[0], &a), &lack);
-	CHECK(a.error == EMFILE, "a share passed an image's opens");
-	CHECK(close_of(&wd, 0, all[1]) == 0, "close refused");
-	all[1] = opened(&wd, 0, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
-	for (uint32_t i = IMAGE_OPENS + 1; i < OPENS; i++)
-		all[i] = opened(&wd, 1, "f", ERX_TMP_READ, 0, ERX_FILE_RW);
-	/* A full table refuses, and the refused open leaves nothing in the tree. */
-	CHECK(tmp_open(&wd, 1, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == EMFILE, "a full table took an open");
-	CHECK(tmp_open(&wd, 1, "h", ERX_TMP_READ, ERX_FILE_O_CREAT, ERX_FILE_RW).error == EMFILE, "a full table took a create");
+	/* The session's Erlang has no limit of its own, but a full table refuses it, and the refused open leaves nothing in the tree. */
+	CHECK(tmp_open(&wd, 1, "f", ERX_TMP_READ, 0, ERX_FILE_RW).error == ENFILE, "a full table took an open");
+	CHECK(tmp_open(&wd, 1, "h", ERX_TMP_READ, ERX_FILE_O_CREAT, ERX_FILE_RW).error == ENFILE, "a full table took a create");
 	CHECK(stat_of(&wd, 1, "h").error == ENOENT, "a refused create made its file");
+	(void)acted(&wd, erx_file_open_share(wd.core, wd.label[0], all[0], wd.label[1], &a), &lack);
+	CHECK(a.error == ENFILE, "a full table took a share");
 	for (uint32_t i = 1; i < OPENS; i++)
-		CHECK(close_of(&wd, i < IMAGE_OPENS ? 0 : 1, all[i]) == 0, "close refused");
+		CHECK(close_of(&wd, i % 2, all[i]) == 0, "close refused");
 	/* Names are checked by the tree: no dot-dot past a name, no file walked as a directory. */
 	CHECK(tmp_open(&wd, 0, "f/..", ERX_TMP_READ, 0, ERX_FILE_RW).error != 0, "a dot-dot name walked");
 	CHECK(stat_of(&wd, 0, "f/g").error == ENOTDIR, "a file walked as a directory");
@@ -1652,6 +1729,7 @@ test_tables(void)
 	CHECK(ffree(&wd) == before, "an ended image's open kept its node");
 	tree_whole(&wd);
 	world_free(&wd);
+	pool();
 	printf("ok tables\n");
 }
 

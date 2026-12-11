@@ -2438,9 +2438,48 @@ rows of which each name one description and carry the image's
 incarnation. An image's open is numbered as a grant's open is: the
 row's index in the low 32 bits and its generation, which never starts
 again, in the high 32, so a closed number names no later open and
-another image's number names nothing. An image holds at most `prog_fds_max`
-rows, as many as it has descriptors, and an open or a share that
-would take one more answers `EMFILE`. A description is the only row
+another image's number names nothing.
+
+**The table's rows.** A session's core has `session_file_opens` rows
+and as many descriptions, which the generator derives as twice
+`prog_fds_max` and a reserve of three for each program of the programs
+quota, `session_file_reserve`: 2,144 rows, 96 of them the reserve. A
+program's image holds at most `prog_fds_max` rows, as many as it has
+descriptors, and an open or a share that would take one more answers
+`EMFILE`. The programs together hold at most the table less the
+reserve, in rows and in the descriptions their requests made, and an
+open or a share past that answers `ENFILE`, whichever program asks.
+The session's own Erlang has no limit of its own: it holds whatever
+the programs leave, the reserve at least, and a full table answers it
+`ENFILE` too. The reserve keeps room for the Erlang's own opens: the
+three standard descriptors of each program, which `rc` opens through
+it for a redirection, so a program that fills the pool never makes
+the session's own opens fail. The shares of those opens into a new
+program's image are that program's rows, counted in the programs'
+pool like any other, so a start while the programs hold the whole
+pool is refused with `ENFILE`, and the starter sees the reason.
+Two programs can fill the pool between them, which is the point of a
+pool: a program may hold up to its full limit while the others are
+small. This is FreeBSD's split
+([kern_descrip.c](https://cgit.freebsd.org/src/tree/sys/kern/kern_descrip.c?h=release/15.1.0),
+`fdalloc` and `_falloc_noinstall`): `EMFILE` at the per-process limit,
+`getmaxfd`'s smaller of `RLIMIT_NOFILE` and `kern.maxfilesperproc`, and
+`ENFILE` at the system's pool, `kern.maxfiles`, from which a process
+without `PRIV_MAXFILES` is held back by a twentieth. The Erlang is that
+privileged holder. Three things differ. FreeBSD counts the privileged
+holder's files in the users' share and erXos counts only the
+programs', so the Erlang's opens never lower the programs' count,
+though an Erlang that holds rows past its reserve leaves the programs
+fewer free rows than their pool. FreeBSD's pool counts open files,
+which are descriptions, while erXos's counts rows as well, so a share
+into a program at the pool, a descriptor passed or a start's, answers
+`ENFILE` where FreeBSD's `dup` and `fork` never do: what it gains is
+that the Erlang's reserve is a count of rows, the one thing a program
+could otherwise spend through shares that make no description; what
+it breaks is a program that passes a descriptor while the programs
+hold the whole pool, which gets an errno POSIX does not list for that
+call. And a refused request answers `ENFILE` before `EMFILE` when both
+apply, in FreeBSD's order. A description is the only row
 that names its file: an owner open is named by one description, made
 when the owner's answer makes the open, and there is no second table
 of opens beside the owners' own. An owner open's description holds
@@ -2455,7 +2494,7 @@ already unlinked, and for an owner open the core queues a `close` of
 the owner's number to that owner, which the hand-on gives it only
 while it lives. A description refused once the owner's answer made
 its open, for a write through an entry that is not `rw`, an image
-that ended or a full open table, queues that close the same way. A record on an owner's
+that ended, the programs' pool or a full open table, queues that close the same way. A record on an owner's
 tree goes to the owner the description names: over the record lane to
 the core of another domain's owner, or through the core's port to an
 owner of its own runtime, never to a program's handler, so a
@@ -3545,7 +3584,7 @@ is not supplied page by page as it is first written
 FD9), so the core's whole block is memory from its allocation, and
 only a runtime that may start programs lays out their images. Its
 core, `session_file_images` programs' images and its Erlang's, is
-10,127,504 bytes, about 9.7 MiB of a session's 36 MiB budget
+10,225,128 bytes, about 9.8 MiB of a session's 36 MiB budget
 (`erx_file_core_size` of `erx_file_session_shape`, which
 `test/fixtures/file_core_driver.c`'s `session` mode prints); the rooms
 are about 8.7 MiB of it. An image holds a room for each slot a data area may
@@ -4528,7 +4567,8 @@ step. An owner is one process and runs one record at a time.
 | An open number the caller does not hold | `EBADF` |
 | A read through an open made write-only, a write through one made read-only, and a read, a write or a `readdir` through an open with no access | `EBADF` |
 | A change through a description whose authority is not `rw`, or through an entry or a grant that takes no write | `EROFS` |
-| An open when the image's table holds `prog_fds_max` opens | `EMFILE` |
+| An open or a share when a program's image holds `prog_fds_max` opens | `EMFILE` |
+| An open or a share when the programs hold the table less the Erlang's reserve, in rows or descriptions, or the table is full | `ENFILE` |
 | An `open` at an owner whose grant already holds 4,096 opens of the sending domain | `EMFILE` ([Trees](#trees)) |
 | A write, a create or a truncation that would pass `/tmp`'s cap, or pages the domain cannot give | `ENOSPC`, nothing written |
 | A path through more than 32 links | `ELOOP` |
@@ -4731,7 +4771,7 @@ file records, as words", and capabilities still move only by
 
 **What a caller can spend.** A program: one step at a time for each of
 its threads, each bounded, on the session's CPU; pages of `/tmp` up to
-the cap; one gate, one image entry, its opens up to `prog_fds_max`,
+the cap; one gate, one image entry, its opens up to `prog_fds_max` within the programs' pool,
 and 16 request slots. A domain at an owner: 16 records, those its ended
 images left and those whose replies it has not read among them, and
 their replies, in the lane's payload slots that client's records

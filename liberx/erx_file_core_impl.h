@@ -70,7 +70,7 @@ typedef struct image {
 	erx_file_ns_t	*ns;
 	uint32_t	uid;
 	uint32_t	gid;
-	uint32_t	opens;		/* its rows of the image open table, at most the core's image_opens */
+	uint32_t	opens;		/* its rows of the image open table, a program's at most the core's image_opens */
 	uint32_t	cwd_len;
 	char		cwd[ERX_PATH_MAX];
 	erx_file_area_t	area;
@@ -336,6 +336,7 @@ typedef struct description {
 	uint8_t		kind;
 	uint8_t		access;
 	uint8_t		authority;
+	uint8_t		program;	/* made by a program's request, so counted in program_descriptions */
 	uint32_t	shares;
 	uint32_t	next;
 	uint64_t	offset;
@@ -433,6 +434,9 @@ struct erx_file_core {
 	uint64_t	counter;		/* the core's one counter: grant numbers and /tmp's stamps */
 	uint32_t	opens;
 	uint32_t	image_opens;
+	uint32_t	erlang_reserve;	/* the rows past opens less it are the session Erlang's alone */
+	uint32_t	program_opens;	/* the rows programs' images hold, at most opens less erlang_reserve */
+	uint32_t	program_descriptions;	/* the descriptions programs' requests made, at most opens less erlang_reserve */
 	uint32_t	open_free_head;
 	uint32_t	open_free_tail;
 	uint32_t	open_fresh;

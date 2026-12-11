@@ -586,7 +586,12 @@ adds an open naming the same description, so they share one offset
 and one authority, and the owner's open is closed once, by the core,
 when the last of them goes. The description names that open by its
 owner and the number the owner gave it, so a child's share outlives
-the parent that opened it. The core answers a call only when it lands
+the parent that opened it. The session's core has one table of these
+opens for all its programs and its own Erlang, as a UNIX kernel has
+one file table: a program past its descriptor limit is answered
+`EMFILE`, and the programs together past the table less a reserve kept
+for the Erlang `ENFILE`, so a program that fills the table never
+makes the session's own opens fail. The core answers a call only when it lands
 wholly on places the core resolves, a tree it holds or an owner's
 grant; for a call that reaches a place the handler serves, such as
 `/dev/tty` or the release slice, it answers a bare `elsewhere`, and
