@@ -246,16 +246,18 @@ timestamps(Seg, Tcb, _) ->
 %% segment at rcv_nxt with ACK the only one of SYN, FIN, RST, URG and ACK, nothing being
 %% resent (snd_nxt at snd_max), no SYN or FIN owed, an empty reassembly queue and a
 %% timestamp no older than ts_recent; and TF_CLOSED clear, which FreeBSD never sees in
-%% ESTABLISHED; and the peer's window open, where FreeBSD also wants it unchanged: both
-%% cases end with step6's window update, as the general stages do, and a request-and-answer
-%% peer moves its window on nearly every segment. Then a pure ACK of new data, not beyond
-%% snd_max, outside recovery, without SACK blocks or a scoreboard (:1771-1775), or data that
-%% acknowledges nothing new and fits the receive buffer (:1863-1864). Recovery is judged
-%% after the segment's ECN, which FreeBSD reads before the fast path. A segment taken here
-%% has what `syn_sent`, `trim` and `check_ack` would set (the receive window, ts_recent,
-%% ECN), and its case is finished here (see the module documentation). A pure ACK also
-%% acknowledges no more than the send buffer holds, which with no FIN sent is everything
-%% outstanding, so no FIN is acknowledged on the fast path.
+%% ESTABLISHED; and the peer's window open (:1751). FreeBSD also wants that window
+%% unchanged; the stack does not, because no stage the fast path skips reads the segment's
+%% window, the duplicate-ACK judgement is the shared sent_acknowledged/4, and both cases end
+%% with step6's window update, as the general stages do. A request-and-answer peer moves its
+%% window on nearly every segment. Then a pure ACK of new data, not beyond snd_max, outside
+%% recovery, without SACK blocks or a scoreboard (:1771-1775), or data that acknowledges
+%% nothing new and fits the receive buffer (:1863-1864). Recovery is judged after the
+%% segment's ECN, which FreeBSD reads before the fast path. A segment taken here has what
+%% `syn_sent`, `trim` and `check_ack` would set (the receive window, ts_recent, ECN), and
+%% its case is finished here (see the module documentation). A pure ACK also acknowledges no
+%% more than the send buffer holds, which with no FIN sent is everything outstanding, so no
+%% FIN is acknowledged on the fast path.
 header_prediction(#seg{seq = Seq, ack = Ack, flags = Flags, win = Win, len = Len,
                        ts = SegTs, sacks = Sacks} = Seg, Tcb0, Ctx) ->
     #tcb{state = State, rcv_nxt = RcvNxt, snd_una = Una, snd_nxt = SndNxt, snd_max = SndMax,

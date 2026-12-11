@@ -1662,8 +1662,8 @@ room its reader has not yet taken (macOS's ACK of an answer of 1,148
 bytes says 2,031 units, its next request 2,048), so FreeBSD's
 precondition would send both of them the general way. What it does
 with a segment it takes is what the checks it skips would set (the
-receive window, `ts_recent`, ECN) and the general stages' work from `ack` on, finished in one function for each
-case so that the control block is built once
+receive window, `ts_recent`, ECN) and the general stages' work from
+`ack` on, finished in one function for each case so that the control block is built once
 ([The fast path](#header-prediction-finishes-its-cases)).
 FreeBSD's fast path leaves different state (`snd_wl1` and `rcv_up` after
 a pure ACK, `t_dupacks`, the spurious-timeout rule); the stack's leaves
@@ -4081,7 +4081,8 @@ of its two common cases itself: a pure ACK of new data, and in-order data
 that acknowledges nothing new. The stack takes the same two cases with
 FreeBSD's preconditions, less the unchanged window (see above), and
 finishes each in one function that builds the next control block once:
-for the pure ACK `snd_una`, the send buffer's drop, the send log, the round-trip sample, `cc_ack_received` with the
+for the pure ACK `snd_una`, the send buffer's drop, the send log, the
+round-trip sample, `cc_ack_received` with the
 segment's count, the retransmission timer, `snd_wl2` and the waiting
 writer; for in-order data `rcv_nxt`, the delivery, the ACK, `ts_recent`
 and the receive window. Each does what the general stages do from `ack`
