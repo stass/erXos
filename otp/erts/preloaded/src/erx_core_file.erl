@@ -234,7 +234,7 @@ open_flags({target, _, _} = Where, Flags, none) ->
 open_flags({parent, _, _, _} = Where, Flags, Mode) when is_integer(Mode) ->
     opened(Where, erx_file_remote:flags_mode(Flags, Mode)).
 
-opened(Where, #{access := Access, flags := Flags, append := Append, mode := Mode}) ->
+opened(Where, #{access := Access, reads := Reads, flags := Flags, append := Append, mode := Mode}) ->
     {Names, Create, Rights} = case Where of
                                   {target, Target, R} -> {Target, [], R};
                                   {parent, Dir, Name, R} -> {Dir ++ [Name], [create || is_integer(Mode)], R}
@@ -245,15 +245,15 @@ opened(Where, #{access := Access, flags := Flags, append := Append, mode := Mode
         ++ [append || Append]
         ++ [directory || Flags band ?ERX_P9_O_DIRECTORY =/= 0],
     case open_nif(Names, Access, Options, made_mode(Mode), Rights) of
-        {ok, Open} -> described(Open, Append, type_of(fstat_nif(Open)));
+        {ok, Open} -> described(Open, Append, Reads, type_of(fstat_nif(Open)));
         Error -> Error
     end.
 
-described(Open, Append, {ok, Type}) ->
+described(Open, Append, Reads, {ok, Type}) ->
     {ok, #file_descriptor{module = ?MODULE,
                           data = #{open => Open, owner => self(), cells => atomics:new(1, []),
-                                   append => Append, type => Type}}};
-described(Open, _Append, Error) ->
+                                   append => Append, reads => Reads, type => Type}}};
+described(Open, _Append, _Reads, Error) ->
     _ = close_nif(Open),
     Error.
 
@@ -319,7 +319,7 @@ close(Fd) ->
 read(Fd, Size) when is_integer(Size), Size >= 0 ->
     on_open(Fd, fun(#{cells := Cells} = File) ->
                         Offset = atomics:get(Cells, ?OFFSET),
-                        case read_at(File, Offset, Size) of
+                        case read_from(File, Offset, Size) of
                             {ok, Data} = Read ->
                                 atomics:put(Cells, ?OFFSET, Offset + byte_size(Data)),
                                 Read;
@@ -330,7 +330,20 @@ read(Fd, Size) when is_integer(Size), Size >= 0 ->
 read(_, _) ->
     {error, badarg}.
 
+%% read/2 of no bytes answers from the modes alone, as stock's does: ebadf when they name
+%% write and not read (erx_file_remote:open_mode/1's `reads`), else {ok, <<>>}.
+read_from(#{reads := false}, _Offset, 0) -> {error, ebadf};
+read_from(_File, _Offset, 0) -> {ok, <<>>};
+read_from(File, Offset, Size) -> read_at(File, Offset, Size).
+
 %% Size bytes from Offset, a step of the core at a time, short only at the end; eof there.
+%% A pread of no bytes steps the core once, as stock's pread(2) does: ebadf on an open not
+%% for reading, eisdir on a directory, else eof.
+read_at(#{open := Open}, Offset, 0) ->
+    case pread_nif(Open, Offset, 0) of
+        {ok, <<>>} -> eof;
+        Error -> Error
+    end;
 read_at(#{open := Open}, Offset, Size) ->
     case read_run(Open, Offset, Size, []) of
         {ok, <<>>} when Size > 0 -> eof;

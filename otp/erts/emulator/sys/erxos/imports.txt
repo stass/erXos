@@ -126,11 +126,22 @@ erx_gate_create erx_gate_bind erx_ipc_wait
 
 # erx_file_thread.c alone, the file thread (docs/design-file-requests.md, "The file gate and the
 # file thread"): its own handle, the binds of the file gates to it, its waits and replies there,
-# and the file core, which only it steps and takes from, for the core's port.
+# and the file core, which only it steps and takes from, for the core's port; the core's
+# block and its reserve's pages, page-aligned, which it gives the core and takes back, and
+# /tmp's start in the core at the runtime's start (docs/design-tmp.md, "Starting and mounting").
 [only_erx_file_thread]
 erx_thread_self erx_gate_bind erx_ipc_wait erx_ipc_reply_wait
 erx_file_core_size erx_file_core_init erx_file_image_start erx_file_image_end erx_file_step
 erx_file_next erx_file_reply_bytes erx_file_area_of erx_file_owner_start erx_file_owner_end
+aligned_alloc erx_file_give erx_file_reserve_next erx_file_tmp_start
+
+# erx_core_file_nif.c alone, prim_file's core kind: the runtime's own Erlang's steps on
+# /tmp in the file core, by names and on an open (docs/design-tmp.md, "Starting and mounting").
+[only_erx_core_file_nif]
+erx_file_tmp_getattr erx_file_tmp_open erx_file_tmp_mkdir erx_file_tmp_unlink erx_file_tmp_rename
+erx_file_tmp_readlink erx_file_tmp_symlink erx_file_tmp_link erx_file_tmp_setattr
+erx_file_open_close erx_file_open_getattr erx_file_open_read erx_file_open_readdir
+erx_file_open_setattr erx_file_open_write
 
 # erx_crash_area.c alone: only the crash path stops the runtime's own space.
 [only_erx_crash_area]

@@ -599,9 +599,25 @@ item(id: :prim_file_core_kind_gaps, title: "files, prim_file's core provider kin
     step per name, each from the root, so a path of n names costs n(n+1)/2 lookups. A stat's
     `access` is always read_write, whatever the mode. A time before the epoch is einval where
     stock sets it. An open's destructor and its opener's exit take the open's lock and the
-    core's on a normal scheduler, where a close waiting on the domain's pages blocks it. The
-    programs suite's tmpcore case pins the answers by guest run only; the seeded faults it
-    names (a wrong errno, a second close that succeeds, a path past ERX_PATH_MAX) were not run.
+    core's on a normal scheduler, where a close waiting on the domain's pages blocks it.
+    `erx_file_tmp_statfs` has no Erlang consumer and stays: a program's statvfs(2) on /tmp
+    needs it once programs' calls reach the core. The programs suite's tmpcore case pins the
+    answers by guest run only; the seeded faults it names (a wrong errno, a second close that
+    succeeds, a path past ERX_PATH_MAX) were not run, and its `long` path is refused by
+    `erx_path`'s text bound before `fits/2`'s, so a seed removing either one alone passes.
+    """).
+  see(target: "docs/design-tmp.md#starting-and-mounting").
+}
+
+item(id: :prim_file_eisdir_three_copies, title: "files, prim_file's eisdir rule for an open of a directory has three copies", severity: :low) {
+  tag(name: :bug).
+  body(text: """
+    The rule that prim_file:open/2 of a directory answers eisdir unless its modes name
+    `directory` or `skip_type_check` has three copies, one per provider kind
+    (`erx_file_remote`'s `described/3`, `erx_erofs_file:open/3`, `erx_core_file:open/2`), each
+    refusing after its own lookup or open. One owner needs every provider's descriptor to
+    answer its type, so prim_file can refuse and close once; erofs then honors
+    `skip_type_check` as stock does, which its copy does not.
     """).
   see(target: "docs/design-tmp.md#starting-and-mounting").
 }

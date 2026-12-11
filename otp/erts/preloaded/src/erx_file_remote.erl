@@ -488,7 +488,7 @@ flags_mode(Flags, Mode) ->
                  ?ERX_P9_O_WRONLY -> write;
                  ?ERX_P9_O_RDWR -> read_write
              end,
-    #{access => Access, flags => Flags, append => Flags band ?ERX_P9_O_APPEND =/= 0,
+    #{access => Access, reads => Access =/= write, flags => Flags, append => Flags band ?ERX_P9_O_APPEND =/= 0,
       directory => Flags band ?ERX_P9_O_DIRECTORY =/= 0, type_check => false, ahead => 0, mode => Mode}.
 
 %% What the modes ask, as stock's efile_translate_modelist and get_flags read them:
@@ -508,7 +508,8 @@ open_mode(Modes) ->
         bor flag(has(exclusive, Modes), ?ERX_P9_O_EXCL)
         bor flag(has(sync, Modes), ?ERX_P9_O_SYNC)
         bor flag(has(directory, Modes), ?ERX_P9_O_DIRECTORY),
-    #{access => Access, flags => Flags, append => Append, directory => has(directory, Modes),
+    #{access => Access, reads => has(read, Modes) orelse not has(write, Modes),
+      flags => Flags, append => Append, directory => has(directory, Modes),
       type_check => not has(skip_type_check, Modes), ahead => ahead(Modes), mode => 8#666 band bnot ?UMASK}.
 
 %% How far a read reads ahead, as stock's build_fd_data reads the modes: the last
@@ -616,11 +617,11 @@ unless_directory(Grant, N, Qids, Opened) ->
     end.
 
 %% Type is what the open reached, as qid_kind/1 names it; opened_type/1 reads it.
-descriptor(N, Grant, #{access := Access, append := Append, ahead := Ahead}, Type) ->
+descriptor(N, Grant, #{access := Access, reads := Reads, append := Append, ahead := Ahead}, Type) ->
     Cells = atomics:new(?CELLS, [{signed, false}]),
     {ok, #file_descriptor{module = ?MODULE,
                           data = #{grant => Grant, open => N, owner => self(), cells => Cells,
-                                   access => Access, append => Append, unit => ?UNIT,
+                                   access => Access, reads => Reads, append => Append, unit => ?UNIT,
                                    ahead => Ahead, buffer => prim_buffer:new(),
                                    type => Type}}}.
 
@@ -677,9 +678,10 @@ read(Fd, Size) when is_integer(Size), Size >= 0 ->
 read(_, _) ->
     {error, badarg}.
 
-%% A write-only file answers ebadf before the buffer is looked at, a read of no bytes
-%% included, which read_at would not reach.
-buffered(#{access := write}, _, _) ->
+%% An open whose modes name write and not read answers ebadf before the buffer is looked
+%% at, a read of no bytes included, as stock's has no read buffer; [append] alone keeps one,
+%% so its read of no bytes is {ok, <<>>} and a longer read meets the server's ebadf.
+buffered(#{reads := false}, _, _) ->
     {error, ebadf};
 buffered(#{buffer := Buffer} = File, Offset, Size) ->
     case prim_buffer:size(Buffer) of

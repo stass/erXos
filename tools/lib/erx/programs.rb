@@ -609,7 +609,8 @@ ERLANG
 # The runtime's own Erlang on /tmp through prim_file's core kind, no program: each check's
 # answer is stock's or FreeBSD's, and the case answers the checks that differ, with what
 # each got. A wrong errno, a second close that succeeds and a path past ERX_PATH_MAX that
-# reaches the core each make one differ.
+# reaches the core each make one differ. The long path is 18 names, each within
+# ERX_NAME_MAX, so only its length is past its bound.
 Case.new(name: 'tmpcore', seconds: 60, answer: '{tmpcore,[]}', expression: line(<<~ERLANG)),
   (fun() ->
      D = <<"/tmp/tmpcore">>, F = <<"/tmp/tmpcore/f">>, R = <<"/tmp/tmpcore/ro">>,
@@ -628,7 +629,8 @@ Case.new(name: 'tmpcore', seconds: 60, answer: '{tmpcore,[]}', expression: line(
                     element(9, element(2, file:read_file_info(F)))}, {ok, <<"f">>, true, ok, 2}}],
      {ok, Fd} = file:open(F, [read, raw, binary]),
      C3 = [{close, {file:close(Fd), file:close(Fd)}, {ok, {error, einval}}},
-           {long, file:read_file(iolist_to_binary([<<"/tmp">> | lists:duplicate(600, <<"/a">>)])), {error, enametoolong}},
+           {long, file:read_file(iolist_to_binary([<<"/tmp">> | lists:duplicate(17, [$/ | lists:duplicate(250, $a)])])), {error, enametoolong}},
+           {zero, [case file:open(F, M ++ [raw, binary]) of {ok, W} -> WR = {file:read(W, 0), file:pread(W, 0, 0)}, _ = file:close(W), WR; WE -> WE end || M <- [[append], [write, append], [read]]], [{{ok, <<>>}, {error, ebadf}}, {{error, ebadf}, {error, ebadf}}, {{ok, <<>>}, eof}]},
            {cwd, {file:set_cwd(D), file:del_dir(D), file:set_cwd(<<"/">>)}, {ok, {error, einval}, ok}}],
      _ = [file:delete(<<"/tmp/tmpcore/", N/binary>>) || N <- [<<"f">>, <<"s">>, <<"h">>]],
      _ = [file:del_dir(X) || X <- [R, D]],
