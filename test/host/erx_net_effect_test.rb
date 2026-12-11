@@ -256,6 +256,26 @@ class ErxNetEffectTest < Minitest::Test
     end
   end
 
+  # The grant's growth half (erx_net_grant_core): each fault fails its own case.
+  GRANT_FAULTS = {
+    # No growth check: grown sockets take the room kept for opens.
+    growth_takes_at_most_half: ['Growth =< Limit div 2 of', 'Growth =< Limit of'],
+    # A socket below its opened sizes frees growth room for its neighbours.
+    grant_property_below_opened: ['-> max(0, held(Entry) - Opened).', '-> held(Entry) - Opened.'],
+    # Growth measured from the current sizes: a reservation moves the opened sizes with it,
+    # so growth never counts.
+    grant_property_from_current: ['charge(Socket, Before, {Token, Sizes#{Kind := Bytes}, Opened}, S)',
+                     'charge(Socket, Before, {Token, Sizes#{Kind := Bytes}, ' \
+                     'held(Before) - maps:get(Kind, Sizes) + Bytes + 0 * Opened}, S)']
+  }.freeze
+
+  GRANT_FAULTS.each do |name, fault|
+    define_method("test_seeded_fault_fails_#{name}") do
+      output = refute_erx_net_eunit(:erx_net_grant_core_tests, fault: { 'erx_net_grant_core' => fault })
+      assert_match(/#{name.to_s.sub(/_(below_opened|from_current)\z/, '')}/, output)
+    end
+  end
+
   # The interfaces supervisor at OTP's default intensity, below what a held link reaches.
   def test_seeded_fault_fails_far_end_never_there_at_the_default_intensity
     output = refute_erx_net_eunit(:erx_net_driver_tests, fault: {

@@ -129,6 +129,90 @@ bind_ports_malformed_limits_fail_closed_test() ->
     ?assertEqual({error, eacces}, erx_net_grant_core:bind_ports(udp, {10, 0, 2, 15}, #{addresses => none})),
     ?assertEqual({error, eacces}, erx_net_grant_core:bind_ports(udp, {10, 0, 2, 15}, #{addresses => [{10, 0, 2, 15} | x]})).
 
+%% Growth, what sockets hold beyond the sizes they opened with, takes at most half the
+%% `buffers` limit: a reservation past it is refused while room is left, and that room
+%% still opens a socket. Growth counts from each socket's opened sizes, so shrinking one
+%% buffer and growing it back costs nothing, and a socket's exit takes its growth with it.
+growth_takes_at_most_half_test() ->
+    T = make_ref(),
+    {ok, B0} = erx_net_grant_core:open(a, T, #{snd => 100, rcv => 100}, new(#{buffers => 1000})),
+    {ok, B1} = erx_net_grant_core:reserve(a, T, snd, 600, B0),
+    ?assertEqual(300, erx_net_grant_core:room(B1)),
+    ?assertEqual({error, enobufs}, erx_net_grant_core:reserve(a, T, rcv, 101, B1)),
+    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 150, rcv => 150}, B1),
+    ?assertEqual(0, erx_net_grant_core:room(B2)),
+    {ok, B3} = erx_net_grant_core:reserve(a, T, snd, 100, B1),
+    {ok, B4} = erx_net_grant_core:reserve(a, T, rcv, 600, B3),
+    ?assertEqual({error, enobufs}, erx_net_grant_core:reserve(a, T, snd, 101, B4)),
+    {ok, B5} = erx_net_grant_core:open(c, make_ref(), #{snd => 0, rcv => 0}, B4),
+    T6 = make_ref(),
+    {ok, B6} = erx_net_grant_core:open(d, T6, #{snd => 100, rcv => 100}, erx_net_grant_core:exited(a, B5)),
+    {ok, _} = erx_net_grant_core:reserve(d, T6, rcv, 600, B6).
+
+%% Over random opens, reservations, releases and exits: the total stays within the limit,
+%% the growth within half of it, and an open that fits beside what the sockets opened with
+%% in the half kept for opens is never refused for its buffers.
+grant_property_test_() ->
+    {timeout, 60, fun() -> [grant_property(Seed) || Seed <- lists:seq(1, 300)] end}.
+
+grant_property(Seed) ->
+    _ = rand:seed(exsss, {Seed, 16#51, 16#e7}),
+    Limit = lists:nth(rand:uniform(4), [0, 1, 999, 16384]),
+    grant_steps(400, Limit, new(#{buffers => Limit, sockets => 64}), #{}, Seed).
+
+%% Model: each open socket's token, current sizes and opened sum, as the case saw them
+%% granted.
+grant_steps(0, _, _, _, _) ->
+    ok;
+grant_steps(N, Limit, S0, Model, Seed) ->
+    Size = fun() -> rand:uniform(Limit div 4 + 2) - 1 end,
+    Socket = rand:uniform(80),
+    {S, Model1} =
+        case {rand:uniform(10), Model} of
+            {R, #{Socket := {Token, Sizes, Opened}}} when R =< 6 ->
+                Kind = lists:nth(rand:uniform(2), [snd, rcv]),
+                Bytes = Size(),
+                case erx_net_grant_core:reserve(Socket, Token, Kind, Bytes, S0) of
+                    {ok, S1} -> {S1, Model#{Socket := {Token, Sizes#{Kind := Bytes}, Opened}}};
+                    {error, enobufs} ->
+                        %% Refused only past the limit or past half of it in growth.
+                        After = Model#{Socket := {Token, Sizes#{Kind := Bytes}, Opened}},
+                        ?assertEqual({Seed, true}, {Seed, held(After) > Limit
+                                                              orelse growth(After) > Limit div 2}),
+                        {S0, Model}
+                end;
+            {R, #{Socket := _}} when R =< 8 ->
+                {erx_net_grant_core:exited(Socket, S0), maps:remove(Socket, Model)};
+            {_, #{Socket := {Token, _, _}}} ->
+                {ok, S1} = erx_net_grant_core:release(Socket, Token, S0),
+                {S1, maps:remove(Socket, Model)};
+            {_, _} ->
+                Sizes = #{snd => Size(), rcv => Size()},
+                Token = make_ref(),
+                New = maps:get(snd, Sizes) + maps:get(rcv, Sizes),
+                Opened = lists:sum([O || {_, _, O} <- maps:values(Model)]),
+                case erx_net_grant_core:open(Socket, Token, Sizes, S0) of
+                    {ok, S1} ->
+                        {S1, Model#{Socket => {Token, Sizes, New}}};
+                    {error, emfile} ->
+                        ?assertEqual({Seed, 64}, {Seed, map_size(Model)}),
+                        {S0, Model};
+                    {error, enobufs} ->
+                        ?assert({Seed, Opened + New} > {Seed, Limit - Limit div 2}),
+                        {S0, Model}
+                end
+        end,
+    Total = held(Model1),
+    Growth = growth(Model1),
+    ?assertEqual({Seed, Limit - Total}, {Seed, erx_net_grant_core:room(S)}),
+    ?assert({Seed, Total} =< {Seed, Limit}),
+    ?assert({Seed, Growth} =< {Seed, Limit div 2}),
+    grant_steps(N - 1, Limit, S, Model1, Seed).
+
+%% The model's bytes held, and its growth past each socket's opened sizes (0 below them).
+held(Model) -> lists:sum([Snd + Rcv || {_, #{snd := Snd, rcv := Rcv}, _} <- maps:values(Model)]).
+growth(Model) -> lists:sum([max(0, Snd + Rcv - O) || {_, #{snd := Snd, rcv := Rcv}, O} <- maps:values(Model)]).
+
 %% A core of Limits, which the case knows are well formed.
 new(Limits) ->
     {ok, Sockets} = erx_net_grant_core:new(Limits),

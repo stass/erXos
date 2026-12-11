@@ -16,7 +16,13 @@ is allocated before its buffers are reserved.
 A socket opens with both of its buffers reserved, none for a socket that holds no buffer
 (a listener, a datagram or an echo socket), under a token only the grant and the socket
 know, and each later reservation names that token and replaces what that socket held of
-the buffer it names, so growing charges only the difference and shrinking always fits. A
+the buffer it names, so growing charges only the difference and shrinking always fits.
+Growth, what each socket holds beyond the sizes it opened with (none for a socket below
+them, which frees nothing for its neighbours), takes at most half the
+`buffers` limit, so the other half always admits new sockets however their neighbours
+grew: a reservation that would take the growth past half is refused with `enobufs` while
+room is left, where FreeBSD's `chgsbsize` refuses only at the limit
+(docs/design-network-stack.md, "Sockets act for one domain"). A
 socket the grant did not open, or a call with another token, reserves nothing. A
 connection gives both of its buffers back in TIME-WAIT once its socket process is gone,
 and then is none of the grant's sockets (the design's "TIME-WAIT"): the grant forgets it,
@@ -43,8 +49,11 @@ The grant's other limits and its account are not built.
                   buffers_limit :: non_neg_integer(),  % the most bytes they hold together
                   %% The sum of every size in `open`.
                   total = 0 :: non_neg_integer(),
-                  %% Each open socket's token and what it holds of each buffer.
-                  open = #{} :: #{term() => {reference(), sizes()}}}).
+                  %% The sum of each open socket's growth/1, at most half buffers_limit.
+                  growth = 0 :: non_neg_integer(),
+                  %% Each open socket's token, what it holds of each buffer, and the sum of
+                  %% both at its open, from which its growth counts.
+                  open = #{} :: #{term() => {reference(), sizes(), non_neg_integer()}}}).
 
 -opaque sockets() :: #sockets{}.
 -type sizes() :: #{snd := non_neg_integer(), rcv := non_neg_integer()}.
@@ -92,21 +101,22 @@ open(Socket, Token, #{snd := Snd, rcv := Rcv} = Sizes, #sockets{open = Open} = S
   when is_reference(Token), is_integer(Snd), Snd >= 0, is_integer(Rcv), Rcv >= 0 ->
     case {is_map_key(Socket, Open), admits(Sizes, S)} of
         {true, _} -> {error, badarg};
-        {false, ok} -> charge(Socket, Token, Sizes, Snd + Rcv, S);
+        {false, ok} -> charge(Socket, none, {Token, Sizes, Snd + Rcv}, S);
         {false, {error, _} = Refused} -> Refused
     end.
 
 -doc """
 Sets what an open socket holds of one buffer to `Bytes`: refused with `enobufs` when the
-growth does not fit, and with `badarg` unless `Token` is the one the socket opened with.
+growth does not fit under the `buffers` limit or would take the grant's growth past half
+of it, and with `badarg` unless `Token` is the one the socket opened with.
 """.
 -spec reserve(term(), reference(), snd | rcv, non_neg_integer(), sockets()) ->
           {ok, sockets()} | {error, enobufs | badarg}.
 reserve(Socket, Token, Kind, Bytes, #sockets{open = Open} = S)
   when (Kind =:= snd orelse Kind =:= rcv), is_integer(Bytes), Bytes >= 0 ->
     case Open of
-        #{Socket := {Token, #{Kind := Old} = Sizes}} ->
-            charge(Socket, Token, Sizes#{Kind := Bytes}, Bytes - Old, S);
+        #{Socket := {Token, Sizes, Opened} = Before} ->
+            charge(Socket, Before, {Token, Sizes#{Kind := Bytes}, Opened}, S);
         #{} ->
             {error, badarg}
     end.
@@ -120,7 +130,7 @@ the one it opened with.
 -spec release(term(), reference(), sockets()) -> {ok, sockets()} | {error, badarg}.
 release(Socket, Token, #sockets{open = Open} = S) ->
     case Open of
-        #{Socket := {Token, _}} -> {ok, exited(Socket, S)};
+        #{Socket := {Token, _, _}} -> {ok, exited(Socket, S)};
         #{} -> {error, badarg}
     end.
 
@@ -129,10 +139,10 @@ Releases both buffers of a socket that ended, as its link reports it, and forget
 not open changes nothing.
 """.
 -spec exited(term(), sockets()) -> sockets().
-exited(Socket, #sockets{total = Total, open = Open0} = S) ->
+exited(Socket, #sockets{total = Total, growth = Growth, open = Open0} = S) ->
     case maps:take(Socket, Open0) of
-        {{_Token, #{snd := Snd, rcv := Rcv}}, Open} ->
-            S#sockets{total = Total - Snd - Rcv, open = Open};
+        {Entry, Open} ->
+            S#sockets{total = Total - held(Entry), growth = Growth - growth(Entry), open = Open};
         error -> S
     end.
 
@@ -201,9 +211,24 @@ proper(_) -> [].
 intersect(A, B) ->
     [{max(L1, L2), min(H1, H2)} || {L1, H1} <- A, {L2, H2} <- B, max(L1, L2) =< min(H1, H2)].
 
-%% A socket's new sizes, which change the total by Delta, within the `buffers` limit.
-charge(Socket, Token, Sizes, Delta, #sockets{buffers_limit = Limit, total = Total, open = Open} = S) ->
-    case Total + Delta =< Limit of
-        true -> {ok, S#sockets{total = Total + Delta, open = Open#{Socket => {Token, Sizes}}}};
+%% A socket's entry replaced by Entry, its old one Before (none at its open): the total
+%% within the `buffers` limit, and the growth within half of it. An open adds no growth and
+%% a shrink lowers it, so only a reservation that grows a buffer past its opened sizes can
+%% meet the half.
+charge(Socket, Before, Entry,
+       #sockets{buffers_limit = Limit, total = Total0, growth = Growth0, open = Open} = S) ->
+    Total = Total0 + held(Entry) - held(Before),
+    Growth = Growth0 + growth(Entry) - growth(Before),
+    case Total =< Limit andalso Growth =< Limit div 2 of
+        true -> {ok, S#sockets{total = Total, growth = Growth, open = Open#{Socket => Entry}}};
         false -> {error, enobufs}
     end.
+
+%% The bytes a socket's entry holds of both buffers.
+held(none) -> 0;
+held({_, #{snd := Snd, rcv := Rcv}, _}) -> Snd + Rcv.
+
+%% What a socket holds beyond the sizes it opened with, 0 for a socket below them, so a
+%% socket that shrank frees none of the half for its neighbours.
+growth(none) -> 0;
+growth({_, _, Opened} = Entry) -> max(0, held(Entry) - Opened).

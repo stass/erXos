@@ -170,12 +170,15 @@ grow(T0, Socket, Token, Sockets0, Sizes) ->
             end
     end.
 
-open_sockets(N, Sockets0) ->
+open_sockets(N, Sockets0) -> open_sockets(N, 1, Sockets0).
+
+%% N connections opened at the initial buffers, numbered from First.
+open_sockets(N, First, Sockets0) ->
     lists:foldl(fun(I, {Tokens, S0}) ->
                         Token = make_ref(),
                         {ok, S} = erx_net_grant_core:open(I, Token, #{snd => 32768, rcv => ?RECVSPACE}, S0),
                         {Tokens#{I => Token}, S}
-                end, {#{}, Sockets0}, lists:seq(1, N)).
+                end, {#{}, Sockets0}, lists:seq(First, First + N - 1)).
 
 %% A connection alone grows through every step to the largest buffer, each reserved.
 one_connection_reaches_the_largest_buffer_test() ->
@@ -186,9 +189,9 @@ one_connection_reaches_the_largest_buffer_test() ->
     ?assertEqual(?LARGEST, T#tcb.rcv_hiwat),
     ?assertEqual(16777216 - 32768 - ?LARGEST, erx_net_grant_core:room(S)).
 
-%% httpd's 64 connections at their initial buffers fit the default 16 MiB with room for six
-%% to grow to the largest buffer; the seventh is refused partway, stops asking, and the
-%% grant never holds past its limit.
+%% httpd's 64 connections at their initial buffers fit the default 16 MiB, and growth may
+%% take half of it: five grow to the largest buffer, the sixth is refused partway and stops
+%% asking, and the half kept for opens is still free.
 grant_limit_bounds_growth_across_connections_test() ->
     {ok, S0} = erx_net_grant_core:new(#{}),
     {Tokens, S1} = open_sockets(64, S0),
@@ -197,10 +200,45 @@ grant_limit_bounds_growth_across_connections_test() ->
                                        {T, _, Sk} = grow(tcb(?RECVSPACE), I, maps:get(I, Tokens), Sk0),
                                        {T#tcb.rcv_hiwat, Sk}
                                end, S1, lists:seq(1, 8)),
-    ?assertEqual(lists:duplicate(6, ?LARGEST), lists:sublist(Ends, 6)),
-    ?assert(lists:all(fun(H) -> H < ?LARGEST end, lists:nthtail(6, Ends))),
-    ?assert(erx_net_grant_core:room(S) >= 0),
-    ?assert(erx_net_grant_core:room(S) < ?LARGEST - ?RECVSPACE).
+    ?assertEqual(lists:duplicate(5, ?LARGEST), lists:sublist(Ends, 5)),
+    ?assert(lists:all(fun(H) -> H < ?LARGEST end, lists:nthtail(5, Ends))),
+    ?assert(erx_net_grant_core:room(S) >= 16777216 - 64 * (32768 + ?RECVSPACE) - 16777216 div 2).
+
+%% Connection I's send buffer grown by send autosizing, one step at a time while it asks,
+%% each size reserved at the grant first; a refusal is stepped and ends it.
+grow_send(Hiwat, I, Token, Sockets0) ->
+    Big = binary:copy(<<"x">>, ?SB_MAX_ADJ_DEFAULT),
+    T0 = tcb(?RECVSPACE),
+    #tcb{ccv = Ccv} = T0,
+    T = T0#tcb{state = established, snd_una = ?ISS + 1, snd_nxt = ?ISS + 1, snd_max = ?ISS + 1,
+               snd_wnd = 4 * ?SB_MAX_ADJ_DEFAULT, max_sndwnd = 4 * ?SB_MAX_ADJ_DEFAULT,
+               ccv = Ccv#ccv{cwnd = 4 * ?SB_MAX_ADJ_DEFAULT}, snd_hiwat = Hiwat,
+               sndbuf = erx_tcp_sndbuf:append(erx_tcp_sndbuf:new(), binary:part(Big, 0, Hiwat))},
+    case erx_tcp_output:sndbuf_autoscale(T, ctx(0)) of
+        {_, []} ->
+            {Hiwat, Sockets0};
+        {_, [{reserve_buffer, snd, Bytes}]} ->
+            case erx_net_grant_core:reserve(I, Token, snd, Bytes, Sockets0) of
+                {ok, Sockets} -> grow_send(Bytes, I, Token, Sockets);
+                {error, enobufs} -> {Hiwat, Sockets0}
+            end
+    end.
+
+%% Ten connections grown both ways by remote peers, as far as the grant lets them, leave
+%% the half of the default 16 MiB kept for opens: 75 more connections at the initial
+%% buffers still open, where without the half the grown ten would have filled the grant.
+grown_connections_leave_room_for_opens_test() ->
+    {ok, S0} = erx_net_grant_core:new(#{}),
+    {Tokens, S1} = open_sockets(10, S0),
+    S2 = lists:foldl(fun(I, Sk0) ->
+                             Token = maps:get(I, Tokens),
+                             {_, _, Sk1} = grow(tcb(?RECVSPACE), I, Token, Sk0),
+                             {_, Sk} = grow_send(32768, I, Token, Sk1),
+                             Sk
+                     end, S1, lists:seq(1, 10)),
+    ?assert(erx_net_grant_core:room(S2) < 16777216 - 10 * (32768 + ?RECVSPACE) - 16777216 div 2 + ?LARGEST),
+    {_, S3} = open_sockets(75, 100, S2),
+    ?assert(erx_net_grant_core:room(S3) >= 0).
 
 %% --- Property: the module against a literal model of FreeBSD's rule ---
 

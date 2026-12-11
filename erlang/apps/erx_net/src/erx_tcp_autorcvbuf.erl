@@ -65,7 +65,7 @@ reserves becomes the high watermark, and output in that step advertises the larg
 A size past `sb_max_adj`, which `sbreserve` would refuse, is not asked and turns autosizing
 off; so does the grant's refusal (refused/1), as FreeBSD clears SB_AUTOSIZE on `so_rcv` when
 `sbreserve` fails. The largest receive buffer is therefore the last step at or under
-`sb_max_adj`, about 1.6 MiB from the initial 64 KiB, and a connection whose grant is full
+`sb_max_adj`, about 1.6 MiB from the initial 64 KiB, and a connection whose grant refuses
 asks no more. A refused rounding of `tcp_mss` turns it off too, as it does send autosizing.
 
 The fast path takes in-order data whose segment moves the peer's window, which FreeBSD sends

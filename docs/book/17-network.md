@@ -536,9 +536,10 @@ owner, `sndbuf_autoscale/2` in `erx_tcp_output` and the module
 returns a reserve-buffer action, the connection process asks the
 domain's `net` facet (section 17.6.2), and the facet's answer is the
 next event. Every byte a buffer grows by is charged to the domain's
-`buffers` limit, and a refusal ends that buffer's autosizing, so a
-peer can make a connection's buffers grow only within the limit of
-the domain it talks to, and to at most about 1.8 MiB to send and
+`buffers` limit, of which growth may take only half, so the other
+half is kept for the sizes connections open with, and a refusal ends that buffer's
+autosizing. So a peer can make a connection's buffers grow only
+within half the limit of the domain it talks to, and to at most about 1.8 MiB to send and
 1.6 MiB to receive
 ([design-network-stack.md, Events and the step](../design-network-stack.md#events-and-the-step)).
 

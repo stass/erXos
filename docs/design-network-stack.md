@@ -1551,17 +1551,19 @@ answer's output sends it as a window update, one extra segment per
 growth. Since the fast path here also takes in-order data whose
 segment moves the peer's window, which FreeBSD sends the slow way, a
 connection that sends as well counts bytes FreeBSD's does not. The growth is charged to the grant as
-send growth is: under the default `buffers` limit of 16 MiB, 64
-connections at their initial buffers (6 MiB) leave room for six to
-grow to the largest receive buffer, and the grant refuses the
-seventh's next growth, which ends that connection's autosizing and
-leaves the connections open. A grown buffer stays reserved until the
-connection ends, as FreeBSD keeps it, on the ground that an idle
-buffer holds no memory; here the reservation is what the grant
-counts, so a remote peer that sends fast on a few connections, or
-reads fast from a few with send autosizing, takes the grant's room
-from the domain's later connects and accepts, even once it goes idle
-(`docs/track`).
+send growth is, and growth together takes at most half the grant's
+`buffers` ([Sockets act for one domain](#sockets-act-for-one-domain)):
+under the default 16 MiB, the 8 MiB of growth lets five connections
+grow to the largest receive buffer, however many are open (64 at
+their initial buffers take 6 MiB of the other half), and the grant
+refuses the sixth's next growth, which ends that
+connection's autosizing and leaves the connections open. A grown
+buffer stays reserved until the connection ends, as FreeBSD keeps it,
+on the ground that an idle buffer holds no memory; here the
+reservation is what the grant counts, and the half kept for opens is
+what stops a remote peer that sends or reads fast on a few
+connections from taking the room of the domain's later connects and
+accepts.
 
 `tcp_do_segment` is about 2,000 lines that mix state handling, ACK
 processing and data delivery. It is split by stage, not ported in order.
@@ -4737,7 +4739,7 @@ principal's policy:
 | Limit | Meaning | Default |
 | --- | --- | --- |
 | `sockets` | sockets open at once, listeners and accepted connections included | 1,024 |
-| `buffers` | bytes of send and receive buffer reserved across the grant's sockets; what a socket has pushed to its socket process is the client's own memory and does not count | 16 MiB |
+| `buffers` | bytes of send and receive buffer reserved across the grant's sockets; what a socket has pushed to its socket process is the client's own memory and does not count; growth past the sizes the sockets opened with takes at most half of it | 16 MiB |
 | `time_wait` | connections in TIME-WAIT | 4,096 |
 | `ports` | `[{Lo, Hi}]`, inclusive ranges of the local ports the grant may bind explicitly; ports below 1,024 only when listed, as FreeBSD requires privilege for them (`ipport_reservedhigh`, `in_pcb.c:132`). A facet row states it as a set of at most 16 ports, which replaces the default and which the mint takes as one-port ranges; a port below 1,024 is listed by one grant of a network domain alone (property 15 of [design-system.md](design-system.md#the-manifest)) | `[{1024, 65535}]` |
 | `listen` | `true`, `false` or `[{Lo, Hi}]`: whether the grant may listen, and on which of its `ports`; a listener's bind may claim the ports both hold. A facet row states it as a set of at most 16 of its `ports`, taken as one-port ranges, or leaves it out for `true`; no row states `false` | `true` |
@@ -4874,7 +4876,21 @@ domain's own grant for the interface processes and the drivers
 
 Buffer space is reserved at the grant: a socket asks its grant, with a
 local call, before it grows a buffer by autosizing or by a `sndbuf` or
-`recbuf` option, and the grant refuses past its `buffers` limit. Each
+`recbuf` option, and the grant refuses past its `buffers` limit. Growth,
+what the grant's sockets hold beyond the sizes they opened with, takes
+at most half of `buffers`, derived from it rather than stated: a
+reservation that would take it past half is refused while room is
+left, so the other half holds the sizes sockets open with, the open
+ones' and new ones', however their neighbours grew
+(`erx_net_grant_core`). This departs from FreeBSD,
+whose `chgsbsize` refuses only at the limit. It gains room kept for
+new sockets, which grown buffers would otherwise hold for their
+connections' lives, idle or not. It costs throughput when many bulk
+transfers run at once: past about five fully grown connections per
+grant under the default 16 MiB, a growth is refused while the grant
+still has room, that connection autosizes no more, and its window
+stays smaller than FreeBSD's would be; a `sndbuf` or `recbuf` option
+that raises a buffer meets the same refusal. Each
 call names a token the grant made for that socket alone and handed it
 at its start, or in the answer to its adoption, so a reservation is
 never charged to a socket on the word of a pid in a message. A
