@@ -162,6 +162,11 @@ erx_spawn_request_encode(const erx_spawn_plan_t *plan, const erx_spawn_opens_t *
 {
 	erx_etf_writer_t w;
 
+	/* A core open passes to a child only as {core, Index, Generation}, which the start does not carry yet. */
+	for (size_t fd = 0; fd < ERX_PROG_FDS_MAX; fd++)
+		if (plan->fds[fd].kind == ERX_SPAWN_FD_HELD && plan->fds[fd].held->kind == ERX_PROG_OBJ_FILE &&
+		    erx_prog_file_of(plan->fds[fd].held)->way != ERX_PROG_FILE_HANDLER)
+			return (EBADF);
 	erx_etf_writer_init(&w, value, ERX_PROG_REQUEST_VALUE_MAX);
 	erx_etf_put_tuple(&w, 3);
 	erx_etf_put_atom(&w, "spawn", strlen("spawn"));

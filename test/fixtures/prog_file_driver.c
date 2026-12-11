@@ -497,6 +497,11 @@ serve_getattr(const erx_file_record_t *r, erx_file_getattr_reply_t *reply)
 	char line[32];
 
 	memcpy(&h, r->head, sizeof(h));
+	/* A stat by path, gate first: the stand-in places no path, so the client resends it on the channel. */
+	if (h.place.number == ERX_FILE_PLACE_CWD) {
+		*reply = (erx_file_getattr_reply_t){ .status = ERX_FILE_STATUS_ELSEWHERE };
+		return;
+	}
 	if (h.place.number != ERX_FILE_PLACE_AT || h.place.u.at.f1 != 0 || h.place.u.at.f2 != ERX_FILE_LINK_FOLLOW)
 		fail("an fstat that is no getattr of an open with an empty path");
 	o = open_find((uint16_t)h.place.u.at.f0);

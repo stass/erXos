@@ -184,7 +184,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		case 0:
 		case 4:
 			/* The first image's records may wait on the queue across its end; the input task takes at the second's. */
-			(void)erx_file_step(core, kind % 7 == 0 ? label : other, b, len, &a);
+			(void)erx_file_step(core, kind % 7 == 0 ? label : other, b, len, 1, &a);
 			if (a.size > ERX_FILE_REPLY_HEAD_MAX)
 				abort();
 			while (kind % 7 == 4 && erx_file_next(core, &taken)) {

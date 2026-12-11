@@ -1037,7 +1037,7 @@ labels(void)
 	dom_up(&a, 1);
 	CHECK(image != a.label, "the first image and the first lane share a label");
 	CHECK(lane_stepped(image, 0, &c) == LANE_NOTHING, "a lane's step took an image's label");
-	CHECK(!erx_file_step(core, a.label, call_word, sizeof(call_word), &ans).port, "an image's step took a lane's label");
+	CHECK(!erx_file_step(core, a.label, call_word, sizeof(call_word), 0, &ans).port, "an image's step took a lane's label");
 	memcpy(&status, ans.head, sizeof(status));
 	CHECK(status == EINVAL, "an image's step took a lane's label");
 	o = owner_new();

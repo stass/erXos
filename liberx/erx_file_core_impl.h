@@ -529,19 +529,19 @@ void		erx_file_image_opens_end(erx_file_core_t *, uint64_t label);
 bool		erx_file_desc_handed(erx_file_core_t *, uint32_t index, erx_file_message_t *m);
 
 /*
- * The gate's answer, in the step, to a program's record (erx_file_desc.c):
- * on a description of a node of /tmp's tree, which never reaches an owner,
- * an fstat, its getattr reply head encoded from the tree's attributes, and
- * a close; and a stat by path, resolved over the image's table, answered
- * from the tree when it lands wholly on entries of the core's tree and
- * ERX_FILE_STATUS_ELSEWHERE, bare, otherwise
+ * The gate's answer, in the step at now, to a program's record
+ * (erx_file_desc.c): a stat and an open by an absolute path, resolved over
+ * the image's table, answered when they land wholly on entries of the
+ * core's tree and ERX_FILE_STATUS_ELSEWHERE, bare, otherwise; and an fstat,
+ * a read, a write, an lseek and a close of an open of the image's table,
+ * the bytes in slot, the record's data slot
  * (docs/design-file-requests.md, "The handler's places").  False, with a
  * untouched, when the record goes on to its owner, with *lack 0, or when
  * the tree lacks *lack pages, with nothing changed, for the step to run
  * again once its runtime has given them.
  */
-bool		erx_file_desc_answer(erx_file_core_t *, uint32_t image, const erx_file_record_t *, erx_file_answer_t *a,
-		    uint32_t *lack);
+bool		erx_file_desc_answer(erx_file_core_t *, uint32_t image, const erx_file_record_t *, uint8_t *slot,
+		    int64_t now, erx_file_answer_t *a, uint32_t *lack);
 
 /*
  * The image's namespace table held for a resolution, which keeps it alive

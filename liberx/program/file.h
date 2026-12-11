@@ -45,10 +45,25 @@
 #define AT_NO_AUTOMOUNT	0x20000
 #endif
 
-/* A file: the table's object head, first, and the handler's open. */
+/*
+ * A file: the table's object head, first, and its open, named by its way
+ * (docs/design-file-requests.md, "The handler's places"), which the side
+ * that answered the open fixes: an open of the core, the 64-bit number of
+ * the image's open table, its index in the low half and its generation,
+ * never 0, in the high, which only the gate carries; or an open of the
+ * handler, the 16-bit number the handler gave, which the channel carries,
+ * and fstat's getattr record through the gate, where a number of
+ * generation 0, which no open of the core has, goes on to the handler.
+ */
+typedef enum erx_prog_file_way {
+	ERX_PROG_FILE_HANDLER,
+	ERX_PROG_FILE_CORE
+} erx_prog_file_way_t;
+
 typedef struct erx_prog_file {
 	erx_prog_obj_t	 obj;
-	uint16_t	 open;
+	erx_prog_file_way_t way;
+	uint64_t	 open;
 	int		 access;	/* O_RDONLY, O_WRONLY or O_RDWR, which F_GETFL reads */
 } erx_prog_file_t;
 

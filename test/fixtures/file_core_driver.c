@@ -102,7 +102,7 @@ static void
 seen_step(erx_file_core_t *c, uint64_t label, const void *msg, size_t len, seen_t *a)
 {
 	erx_file_answer_t ga;
-	erx_file_effects_t fx = erx_file_step(c, label, msg, len, &ga);
+	erx_file_effects_t fx = erx_file_step(c, label, msg, len, 0, &ga);
 
 	memset(a, 0, sizeof(*a));
 	memcpy(a->head, ga.head, sizeof(a->head));
@@ -296,10 +296,11 @@ unsnap(snapshot_t *s)
 /*
  * Whether the core and areas equal the snapshot, but for image's request
  * slot and the record entry it took, with the free list's head, when image
- * is not -1, and the marks of records whose cancel was queued.
+ * is not -1, its image's cells and data slots too when kept, as a step's answer
+ * kept for a retry writes them, and the marks of records whose cancel was queued.
  */
 static bool
-same_but(const world_t *wd, const snapshot_t *s, int image, int slot)
+same_but(const world_t *wd, const snapshot_t *s, int image, int slot, bool kept)
 {
 	uint8_t *copy = malloc(wd->size);
 	bool same;
@@ -317,7 +318,7 @@ same_but(const world_t *wd, const snapshot_t *s, int image, int slot)
 		RESTORE(copy, s, wd, wd->core->flight[e].cancelled);
 	same = memcmp(copy, s->core, wd->size) == 0;
 	for (int i = 0; i < IMAGES; i++)
-		same = same && memcmp(wd->area[i], s->area[i], sizeof(area_t)) == 0;
+		same = same && ((kept && i == image) || memcmp(wd->area[i], s->area[i], sizeof(area_t)) == 0);
 	free(copy);
 	return (same);
 }
@@ -379,9 +380,9 @@ test_states(void)
 			CHECK(a.then == THEN_CARRY && status_of(&a) == ERX_FILE_STATUS_WAIT &&
 			    wd.core->image[0].slot[0].state == SLOT_WAITING && wd.core->image[0].slot[0].number == number,
 			    "state %d last %u number %u kind %d: does not run", state, last, number, kind);
-			CHECK(same_but(&wd, &s, 0, 0), "a run changed more than its slot and entry");
+			CHECK(same_but(&wd, &s, 0, 0, false), "a run changed more than its slot and entry");
 		} else {
-			CHECK(same_but(&wd, &s, -1, 0), "state %d last %u number %u kind %d: changed the core",
+			CHECK(same_but(&wd, &s, -1, 0, false), "state %d last %u number %u kind %d: changed the core",
 			    state, last, number, kind);
 			if (replays)
 				CHECK(a.then == THEN_ANSWER && status_of(&a) == 0 && a.size == 16 &&
@@ -503,10 +504,14 @@ test_quiet(void)
 			slot = msg[offsetof(erx_file_call_word_t, slot)];
 			sl = &wd.core->image[image].slot[slot];
 			CHECK(status_of(&a) == ERX_FILE_STATUS_WAIT, "a carry did not answer wait");
-			CHECK(same_but(&wd, &s, image, slot), "a waiting step changed more than its slot and entry");
+			CHECK(same_but(&wd, &s, image, slot, false), "a waiting step changed more than its slot and entry");
 			tags[image][slot] = a.tag;
 		} else {
-			CHECK(same_but(&wd, &s, -1, 0), "a step that answered %d changed the core", status_of(&a));
+			/* A number of a core open the image does not hold is answered EBADF, kept in its slot for a retry. */
+			const int kept = msg[offsetof(erx_file_call_word_t, slot)];
+
+			CHECK(same_but(&wd, &s, -1, 0, false) || (status_of(&a) == EBADF && same_but(&wd, &s, image, kept, true)),
+			    "a step that answered %d changed the core", status_of(&a));
 		}
 		unsnap(&s);
 		/* Owners answer now and then, so slots move on. */
@@ -551,7 +556,7 @@ test_held(void)
 	snap(&wd, &s);
 	seen_step(wd.core, old, msg, len, &ans);
 	CHECK(ans.then == THEN_ANSWER && status_of(&ans) == EINVAL, "a held record not refused");
-	CHECK(same_but(&wd, &s, -1, 0), "a held record changed an image");
+	CHECK(same_but(&wd, &s, -1, 0, false), "a held record changed an image");
 	unsnap(&s);
 	/* The new image's own record runs. */
 	seen_step(wd.core, fresh, msg, len, &ans);
@@ -607,7 +612,7 @@ test_replies(void)
 	    ERX_FILE_OP_READ, 1, 7, &ring), "a generation to come");
 	CHECK(erx_file_dropped(wd.core) == 6, "drops not counted");
 	memcpy(s.core + ((uint8_t *)&wd.core->dropped - (uint8_t *)wd.core), &wd.core->dropped, sizeof(uint64_t));
-	CHECK(same_but(&wd, &s, -1, 0), "a dropped reply changed the core");
+	CHECK(same_but(&wd, &s, -1, 0, false), "a dropped reply changed the core");
 	unsnap(&s);
 	CHECK(answer_read(&wd, ERX_FILE_OWNER_SESSION, tag, ERX_FILE_OP_READ, READ_COUNT, 7, &ring) &&
 	    ring == wd.label[1], "the reply not taken");
@@ -833,7 +838,7 @@ small_send(small_t *w, enum kind kind, uint32_t number, uint8_t slot)
 	size_t len = message(msg, kind, number, slot);
 	erx_file_answer_t a;
 
-	return (erx_file_step(w->core, w->label, msg, len, &a));
+	return (erx_file_step(w->core, w->label, msg, len, 0, &a));
 }
 
 /* The owner answers a read with status alone. */
@@ -1036,7 +1041,7 @@ test_ended(void)
 		slot[i] = (uint8_t)(i * 7 + 1);
 	memcpy(msg, &cw, sizeof(cw));
 	memcpy(msg + sizeof(cw), &h, sizeof(h));
-	CHECK(erx_file_step(w.core, w.label, msg, sizeof(cw) + sizeof(h), &a).port, "the write not queued");
+	CHECK(erx_file_step(w.core, w.label, msg, sizeof(cw) + sizeof(h), 0, &a).port, "the write not queued");
 	CHECK(w.core->flight[w.core->image[0].slot[2].entry].record.tail.copied == 0, "the step copied the write's bytes");
 	for (uint32_t i = 0; i < WRITE_BYTES; i++)
 		slot[i] = (uint8_t)(i * 5 + 3);
@@ -1304,7 +1309,7 @@ test_receiver(void)
 	}
 	CHECK(!erx_file_next(a.core, &taken), "a record of an ended owner handed on");
 	CHECK(!small_answer(&a, handed[0], 0) && !small_answer(&a, handed[1], 0), "a reply of an ended owner taken");
-	(void)erx_file_step(a.core, a.label, msg, message(msg, KIND_READ, 1, 3), &answer);
+	(void)erx_file_step(a.core, a.label, msg, message(msg, KIND_READ, 1, 3), 0, &answer);
 	memcpy(&status, answer.head, sizeof(status));
 	CHECK(status == ERX_FILE_EIO, "a read to an ended owner answered %d", status);
 	CHECK(!erx_file_next(a.core, &taken), "a read to an ended owner queued");
@@ -1921,7 +1926,7 @@ gate_send(world_t *wd, int image, uint16_t op, uint64_t open, uint32_t number)
 		memcpy(msg + sizeof(w), &h, sizeof(h));
 		len = sizeof(h);
 	}
-	(void)erx_file_step(wd->core, wd->label[image], msg, sizeof(w) + len, &answer);
+	(void)erx_file_step(wd->core, wd->label[image], msg, sizeof(w) + len, NOW, &answer);
 	return (answer);
 }
 
@@ -1938,8 +1943,8 @@ gate_status(const erx_file_answer_t *a)
  * The gate on a description of /tmp's tree (docs/design-file-requests.md,
  * "The file gate and the file thread"): an fstat is answered in the step,
  * its reply head encoded from the tree, and a retry replays it; a close
- * ends the open in the step; a number that names no such description of
- * the image goes on to the image's owner.
+ * ends the open in the step; a number that names no open of the image
+ * answers EBADF, since the gate carries only the core's numbers.
  */
 static void
 test_gate(void)
@@ -1966,8 +1971,8 @@ test_gate(void)
 	CHECK(atomic_load_explicit(&wd.area[0]->cells[0].sequence, memory_order_acquire) == 1,
 	    "the step's answer left the cell's number behind, so the program's next record would replay it");
 	ans = gate_send(&wd, 1, ERX_FILE_OP_GETATTR, open, 1);
-	CHECK(gate_status(&ans) == ERX_FILE_STATUS_WAIT && erx_file_next(wd.core, &taken) &&
-	    taken.carry.op == ERX_FILE_OP_GETATTR, "another image's number not sent on to its owner");
+	CHECK(gate_status(&ans) == EBADF && !erx_file_next(wd.core, &taken),
+	    "another image's number not answered EBADF in the step");
 	/* The close ends the open in the step; its retry replays the kept answer. */
 	ans = gate_send(&wd, 0, ERX_FILE_OP_CLOSE, open, 2);
 	CHECK(gate_status(&ans) == 0 && fstat_of(&wd, 0, open).error == EBADF, "the close not answered in the step");
@@ -2005,7 +2010,7 @@ gate_stat(world_t *wd, const char *path, bool follow, uint32_t number)
 	memcpy(msg, &w, sizeof(w));
 	memcpy(msg + sizeof(w), &h, sizeof(h));
 	memcpy(wd->area[0]->slots, path, strlen(path));
-	(void)erx_file_step(wd->core, wd->label[0], msg, sizeof(w) + sizeof(h), &answer);
+	(void)erx_file_step(wd->core, wd->label[0], msg, sizeof(w) + sizeof(h), NOW, &answer);
 	return (answer);
 }
 
@@ -2086,6 +2091,187 @@ test_paths(void)
 	tree_whole(&wd);
 	world_free(&wd);
 	printf("ok paths\n");
+}
+
+/* Sends head, len bytes, on slot 0 of image as record number, its tail already in the slot: the gate's answer. */
+static erx_file_answer_t
+gate_head(world_t *wd, int image, const void *head, size_t len, uint32_t number)
+{
+	uint8_t msg[sizeof(erx_file_call_word_t) + ERX_FILE_HEAD_MAX] = { 0 };
+	const erx_file_call_word_t w = { .sequence = number, .slot = 0 };
+	erx_file_answer_t answer;
+	uint32_t lack;
+
+	memcpy(msg, &w, sizeof(w));
+	memcpy(msg + sizeof(w), head, len);
+	/* A short step changed nothing; it runs again once given the pages it lacked. */
+	do
+		(void)acted(wd, erx_file_step(wd->core, wd->label[image], msg, sizeof(w) + len, NOW, &answer), &lack);
+	while (lack > 0);
+	CHECK(!erx_file_next(wd->core, &taken), "a record of image %d handed to an owner", image);
+	return (answer);
+}
+
+/* A program's open of path through the gate with the record's access and flags: the open, or minus the status. */
+static int64_t
+gate_open(world_t *wd, int image, const char *path, uint8_t access, uint32_t flags, bool follow, uint32_t number)
+{
+	erx_file_open_head_t h;
+	erx_file_open_reply_t r;
+	erx_file_answer_t ans;
+
+	memset(&h, 0, sizeof(h));
+	h.op = ERX_FILE_OP_OPEN;
+	h.version = ERX_FILE_RECORD_VERSION;
+	h.place.number = ERX_FILE_PLACE_CWD;
+	h.place.u.cwd.f0 = (uint32_t)strlen(path);
+	h.place.u.cwd.f1 = follow ? ERX_FILE_LINK_FOLLOW : ERX_FILE_LINK_NOFOLLOW;
+	h.access = access;
+	h.flags = flags;
+	h.mode = 0644;
+	memcpy(wd->area[image]->slots, path, strlen(path));
+	ans = gate_head(wd, image, &h, sizeof(h), number);
+	if (gate_status(&ans) != 0)
+		return (-(int64_t)gate_status(&ans));
+	memcpy(&r, ans.head, sizeof(r));
+	CHECK(r.open != 0, "an open of %s answered no number", path);
+	return ((int64_t)r.open);
+}
+
+/* A read of count bytes, or a write of text, of open at offset through the gate: the count, or minus the status. */
+static int64_t
+gate_io(world_t *wd, int image, uint64_t open, uint64_t offset, const char *text, uint32_t count, uint32_t number)
+{
+	erx_file_answer_t ans;
+
+	if (text == NULL) {
+		erx_file_read_head_t h;
+		erx_file_read_reply_t r;
+
+		memset(&h, 0, sizeof(h));
+		h = (erx_file_read_head_t){ .op = ERX_FILE_OP_READ, .version = ERX_FILE_RECORD_VERSION, .open = open,
+		    .offset = offset, .count = count };
+		ans = gate_head(wd, image, &h, sizeof(h), number);
+		memcpy(&r, ans.head, sizeof(r));
+		return (gate_status(&ans) != 0 ? -(int64_t)gate_status(&ans) : (int64_t)r.data);
+	} else {
+		erx_file_write_head_t h;
+		erx_file_write_reply_t r;
+
+		memset(&h, 0, sizeof(h));
+		h = (erx_file_write_head_t){ .op = ERX_FILE_OP_WRITE, .version = ERX_FILE_RECORD_VERSION, .open = open,
+		    .offset = offset, .data = (uint32_t)strlen(text) };
+		memcpy(wd->area[image]->slots, text, strlen(text));
+		ans = gate_head(wd, image, &h, sizeof(h), number);
+		memcpy(&r, ans.head, sizeof(r));
+		return (gate_status(&ans) != 0 ? -(int64_t)gate_status(&ans) : (int64_t)r.count);
+	}
+}
+
+/* An lseek of open through the gate: the offset reached, or minus the status. */
+static int64_t
+gate_seek(world_t *wd, int image, uint64_t open, int64_t offset, uint8_t whence, uint32_t number)
+{
+	erx_file_seek_head_t h;
+	erx_file_seek_reply_t r;
+	erx_file_answer_t ans;
+
+	memset(&h, 0, sizeof(h));
+	h = (erx_file_seek_head_t){ .op = ERX_FILE_OP_SEEK, .version = ERX_FILE_RECORD_VERSION, .open = open,
+	    .offset = offset, .whence = whence };
+	ans = gate_head(wd, image, &h, sizeof(h), number);
+	memcpy(&r, ans.head, sizeof(r));
+	return (gate_status(&ans) != 0 ? -(int64_t)gate_status(&ans) : (int64_t)r.offset);
+}
+
+/*
+ * A program's opens on /tmp through the gate, and the calls on them
+ * (docs/design-file-requests.md, "The handler's places"): an open by an
+ * absolute path is a core open, its rights the entry's in the core's copy of
+ * the image's table; read, write, lseek, fstat and close are answered in the
+ * step, the bytes in the record's slot, at the description's offset or the
+ * record's; a number closed, stale or another image's answers EBADF; and
+ * what leaves /tmp's tree, a directory, a relative path and a create in the
+ * empty root go elsewhere.
+ */
+static void
+test_gateopen(void)
+{
+	static _Alignas(8) char mem[2][1 << 12];
+	const uint8_t rw = ERX_FILE_ACCESS_RDWR, ro = ERX_FILE_ACCESS_READ, wo = ERX_FILE_ACCESS_WRITE;
+	const uint32_t creat = ERX_FILE_OPEN_CREATE;
+	char text[128];
+	erx_file_tmp_answer_t a;
+	erx_file_ns_t *ns;
+	erx_file_answer_t ans;
+	uint32_t n = 0;
+	int64_t f, g;
+	world_t wd;
+
+	tmp_world(&wd);
+	(void)snprintf(text, sizeof(text), "2 1 2 %llu 3 tmp 0  2 2 0 3 dev 0  ", (unsigned long long)TMP_DEV);
+	CHECK((ns = table_of(text, mem[0])) != NULL && erx_file_ns_replace(wd.core, wd.label[0], ns).ok, "rw table");
+	(void)snprintf(text, sizeof(text), "2 1 1 %llu 3 tmp 0  2 2 0 3 dev 0  ", (unsigned long long)TMP_DEV);
+	CHECK((ns = table_of(text, mem[1])) != NULL && erx_file_ns_replace(wd.core, wd.label[1], ns).ok, "ro table");
+	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("n"), (erx_tmp_bytes_t){ (const uint8_t *)"f2", 2 },
+	    ERX_FILE_RW, NOW, &a));
+	STEPPED(&wd, erx_file_tmp_symlink(wd.core, wd.label[0], names("l"),
+	    (erx_tmp_bytes_t){ (const uint8_t *)"/dev/x", 6 }, ERX_FILE_RW, NOW, &a));
+
+	CHECK(gate_open(&wd, 0, "/tmp/f", rw, 0, true, ++n) == -ENOENT, "a missing name opened without create");
+	CHECK((f = gate_open(&wd, 0, "/tmp/f", rw, creat, true, ++n)) > 0, "the create answered %lld", (long long)-f);
+	CHECK(gate_open(&wd, 0, "/tmp/f", rw, creat | ERX_FILE_OPEN_EXCL, true, ++n) == -EEXIST, "O_EXCL made it twice");
+	/* Offsets: the description's, moved by what it moves; a placed record's own. */
+	CHECK(gate_io(&wd, 0, (uint64_t)f, ERX_FILE_IO_OFFSET_HERE, "hello", 0, ++n) == 5, "the write");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, ERX_FILE_IO_OFFSET_HERE, "!", 0, ++n) == 1, "the second write");
+	CHECK(gate_seek(&wd, 0, (uint64_t)f, 1, ERX_FILE_WHENCE_BOF, ++n) == 1, "lseek from the start");
+	memset(wd.area[0]->slots, 0, 16);
+	CHECK(gate_io(&wd, 0, (uint64_t)f, ERX_FILE_IO_OFFSET_HERE, NULL, 16, ++n) == 5 &&
+	    memcmp(wd.area[0]->slots, "ello!", 5) == 0, "the read at the description's offset");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, 0, NULL, 2, ++n) == 2 && memcmp(wd.area[0]->slots, "he", 2) == 0,
+	    "the read at its own offset");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, ERX_FILE_IO_OFFSET_HERE, NULL, 16, ++n) == 0, "a placed read moved the offset");
+	CHECK(gate_seek(&wd, 0, (uint64_t)f, -1, ERX_FILE_WHENCE_EOF, ++n) == 5, "lseek from the end");
+	CHECK(gate_seek(&wd, 0, (uint64_t)f, -10, ERX_FILE_WHENCE_CUR, ++n) == -EINVAL, "lseek below 0");
+	CHECK(gate_seek(&wd, 0, (uint64_t)f, INT64_MAX, ERX_FILE_WHENCE_CUR, ++n) == -EOVERFLOW, "lseek past OFF_MAX");
+	CHECK(gate_send(&wd, 0, ERX_FILE_OP_GETATTR, (uint64_t)f, ++n).size == sizeof(erx_file_getattr_reply_t) &&
+	    fstat_of(&wd, 0, (uint64_t)f).attr.size == 6, "the fstat");
+	/* Another image's number, a forged generation, and a closed number name nothing. */
+	CHECK(gate_io(&wd, 1, (uint64_t)f, 0, NULL, 1, 1) == -EBADF, "another image's number read");
+	CHECK(gate_io(&wd, 0, (uint64_t)f + (1ull << 32), 0, NULL, 1, ++n) == -EBADF, "a forged generation read");
+	ans = gate_head(&wd, 0, &(erx_file_close_head_t){ .op = ERX_FILE_OP_CLOSE, .version = ERX_FILE_RECORD_VERSION,
+	    .open = (uint64_t)f }, sizeof(erx_file_close_head_t), ++n);
+	CHECK(gate_status(&ans) == 0, "the close");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, 0, NULL, 1, ++n) == -EBADF, "a read after the close");
+	CHECK((g = gate_open(&wd, 0, "/tmp/f", ro, 0, true, ++n)) > 0, "the read-only open");
+	CHECK(gate_io(&wd, 0, (uint64_t)f, 0, NULL, 1, ++n) == -EBADF, "a stale number reached the row's new open");
+	CHECK(gate_io(&wd, 0, (uint64_t)g, 0, "x", 0, ++n) == -EBADF, "a read-only open wrote");
+	/* Rights are the entry's in the core's copy of the table, never wider. */
+	CHECK(gate_open(&wd, 1, "/tmp/f", rw, 0, true, 2) == -EROFS, "a read-write open through a read-only entry");
+	CHECK(gate_open(&wd, 1, "/tmp/f", wo, 0, true, 3) == -EROFS, "a write open through a read-only entry");
+	CHECK(gate_open(&wd, 1, "/tmp/h", wo, creat, true, 4) == -EROFS, "a create through a read-only entry");
+	CHECK(gate_open(&wd, 1, "/tmp/f", ro, ERX_FILE_OPEN_TRUNC, true, 5) == -EROFS, "a truncate through a read-only entry");
+	CHECK(gate_open(&wd, 1, "/tmp/f", ro, 0, true, 6) > 0, "a read open through a read-only entry");
+	/* A create follows a link to a missing name within /tmp, but not with O_EXCL. */
+	CHECK(gate_open(&wd, 0, "/tmp/n", wo, creat | ERX_FILE_OPEN_EXCL, true, ++n) == -EEXIST, "O_EXCL followed a link");
+	CHECK(gate_open(&wd, 0, "/tmp/n", wo, creat, true, ++n) > 0 && stat_mode(&wd, "/tmp/f2", true, ++n) == S_IFREG,
+	    "a create through a link did not make its target");
+	/* What leaves /tmp's files goes elsewhere. */
+	CHECK(gate_open(&wd, 0, "/tmp/d", ro, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a directory opened in the step");
+	CHECK(gate_open(&wd, 0, "/dev/null", rw, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "an owner's entry opened");
+	CHECK(gate_open(&wd, 0, "/tmp/l", rw, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a link out of /tmp");
+	CHECK(gate_open(&wd, 0, "/newname", wo, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE,
+	    "a create in the empty root answered EROFS");
+	CHECK(gate_open(&wd, 0, "f", ro, 0, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a relative path resolved");
+	CHECK(gate_open(&wd, 0, "/tmp/g/", wo, creat, true, ++n) == -ERX_FILE_STATUS_ELSEWHERE, "a create of a directory");
+	/* A handler's number, of generation 0, goes on to the handler. */
+	ans = gate_send(&wd, 1, ERX_FILE_OP_GETATTR, 5, 7);
+	CHECK(gate_status(&ans) == ERX_FILE_STATUS_WAIT && erx_file_next(wd.core, &taken),
+	    "a handler's fstat not handed on");
+	tree_whole(&wd);
+	world_free(&wd);
+	printf("ok gateopen\n");
 }
 
 /*
@@ -2296,6 +2482,7 @@ main(int argc, char **argv)
 		{ "starts", test_starts },
 		{ "gate", test_gate },
 		{ "paths", test_paths },
+		{ "gateopen", test_gateopen },
 		{ "erlang", test_erlang },
 		{ "links", test_links },
 		{ "setattr", test_setattr },

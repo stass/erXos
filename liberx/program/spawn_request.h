@@ -56,8 +56,9 @@ typedef struct erx_spawn_opener {
 
 /*
  * The value the spawn plan asks for, {spawn, Path, Start}, into value:
- * 0 and its length in *len, or E2BIG when it passes
- * ERX_PROG_REQUEST_VALUE_MAX.  opens names the open of each
+ * 0 and its length in *len, E2BIG when it passes
+ * ERX_PROG_REQUEST_VALUE_MAX, or EBADF for a descriptor that holds an
+ * open of the core, which no start carries yet.  opens names the open of each
  * ERX_SPAWN_FD_OPEN descriptor; NULL counts each at its longest encoding,
  * which no open's value passes.  A NULL value only sizes: nothing is
  * written, and *len is the length the value would take.

@@ -970,6 +970,51 @@ read_link(erx_file_core_t *c, erx_ns_names_t names, erx_resolve_action_t *action
 	return (error);
 }
 
+/* The count of plain names in names. */
+static size_t
+names_count(erx_ns_names_t names)
+{
+	size_t n = names.len > 0 ? 1 : 0;
+
+	for (size_t i = 0; i < names.len; i++)
+		n += names.text[i] == '/';
+	return (n);
+}
+
+/*
+ * A parent's action, dir its names on the tree in c->names and last the
+ * operation's name: walks dir and then last.  0 with *target the names of
+ * last on the tree and reply->kinds NULL when the operation is performed
+ * there: every name of dir a directory, and last missing, no link, or a link
+ * the operation does not follow.  0 with *reply to hand back to the
+ * resolver when dir stops short, or last is a link it follows, reported as
+ * one more kind.  ENAMETOOLONG, or SHORT.
+ */
+static int
+parent(erx_file_core_t *c, erx_ns_names_t dir, erx_ns_names_t last, bool follow, uint8_t kinds[WALK_NAMES_MAX],
+    erx_resolve_reply_t *reply, erx_ns_names_t *target, uint32_t *lack)
+{
+	const size_t n = names_count(dir);
+	const size_t sep = dir.len > 0 ? 1 : 0;
+
+	if (dir.len + sep + last.len > sizeof(c->names))
+		return (ENAMETOOLONG);
+	/* dir already lies at the start of c->names (joined). */
+	memcpy(c->names + dir.len, "/", sep);
+	memcpy(c->names + dir.len + sep, last.text, last.len);
+	*target = (erx_ns_names_t){ c->names, dir.len + sep + last.len };
+	if (walk(c, *target, kinds, reply, lack) == SHORT)
+		return (SHORT);
+	if (reply->count < n || (n > 0 && kinds[n - 1] != ERX_RESOLVE_DIRECTORY))
+		return (0);
+	if (reply->count > n && kinds[n] == ERX_RESOLVE_LINK && follow) {
+		*reply = (erx_resolve_reply_t){ .kinds = kinds, .count = n + 1 };
+		return (0);
+	}
+	reply->kinds = NULL;
+	return (0);
+}
+
 /*
  * Resolves len bytes of path from the image's working directory over its
  * table, for a look-up that follows the last link when follow, performing
@@ -985,8 +1030,8 @@ read_link(erx_file_core_t *c, erx_ns_names_t names, erx_resolve_action_t *action
  * root (EROFS), which this rule does not cover.
  */
 static int
-resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, bool follow, erx_ns_names_t *target,
-    size_t *entry, uint32_t *lack)
+resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, enum erx_resolve_op op, bool follow,
+    erx_ns_names_t *target, size_t *entry, uint32_t *lack)
 {
 	const erx_file_ns_t *ns = im->ns;
 	uint8_t kinds[WALK_NAMES_MAX];
@@ -995,16 +1040,17 @@ resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, boo
 	erx_ns_names_t names;
 
 	erx_resolve_start(&c->resolve, &ns->table, (erx_ns_names_t){ im->cwd, im->cwd_len }, path, len,
-	    ERX_RESOLVE_LOOKUP, follow ? ERX_RESOLVE_FOLLOW : 0, &action);
+	    op, follow ? ERX_RESOLVE_FOLLOW : 0, &action);
 	for (;;) {
 		switch (action.step) {
 		case ERX_RESOLVE_ERROR:
-			return (action.error);
+			/* The resolver's one EROFS is a create's or a delete's in the empty root, which the handler's table may place. */
+			return (action.error == EROFS ? ELSEWHERE : action.error);
 		case ERX_RESOLVE_WALK:
 		case ERX_RESOLVE_READ_LINK:
 		case ERX_RESOLVE_TARGET:
-			break;
 		case ERX_RESOLVE_PARENT:
+			break;
 		case ERX_RESOLVE_TOP:
 		case ERX_RESOLVE_EMPTY_ROOT:
 			return (ELSEWHERE);
@@ -1018,6 +1064,18 @@ resolve(erx_file_core_t *c, const image_t *im, const char *path, size_t len, boo
 		if (action.step == ERX_RESOLVE_READ_LINK) {
 			if (read_link(c, names, &action, lack) == SHORT)
 				return (SHORT);
+			continue;
+		}
+		if (action.step == ERX_RESOLVE_PARENT) {
+			const int done = parent(c, names, action.last, follow, kinds, &reply, target, lack);
+
+			if (done != 0)
+				return (done);
+			if (reply.kinds == NULL) {
+				*entry = action.entry;
+				return (0);
+			}
+			erx_resolve_walked(&c->resolve, &reply, &action);
 			continue;
 		}
 		if (walk(c, names, kinds, &reply, lack) == SHORT)
@@ -1056,7 +1114,7 @@ stat_path(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, erx
 	path = &r->tail.span[0];
 	if (path->copy == ERX_FILE_NOT_COPIED)
 		return (ELSEWHERE);
-	error = resolve(c, im, (const char *)r->tail.copy + path->copy, path->len,
+	error = resolve(c, im, (const char *)r->tail.copy + path->copy, path->len, ERX_RESOLVE_LOOKUP,
 	    g.place.u.cwd.f1 == ERX_FILE_LINK_FOLLOW, &target, &entry, lack);
 	if (error != 0)
 		return (error);
@@ -1068,23 +1126,180 @@ stat_path(erx_file_core_t *c, const image_t *im, const erx_file_record_t *r, erx
 	return (0);
 }
 
-/* The image open a program's fstat or close names, an fstat's place being the open with no path; 0 for any other record. */
+/*
+ * An open by path from "/", resolved over the image's table: 0 with the new
+ * open's number in *open, an errno, SHORT or ELSEWHERE.  Its authority and
+ * dev are the entry's the path resolved through, in the core's copy of the
+ * image's table, never a field of the record.  The core leaves to the
+ * handler a relative path, since it keeps no working directory current until
+ * the handler's cwd control exists, a path from an open, a create whose path
+ * ends in '/', and a directory, whose description would need the place it
+ * holds for openat and fchdir from it.  O_CREAT with O_EXCL follows no last
+ * link, as FreeBSD's vn_open_cred clears FOLLOW for it.
+ */
+static int
+open_path(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, int64_t now, uint64_t *open,
+    uint32_t *lack)
+{
+	static const uint8_t access_of[] = { [ERX_FILE_ACCESS_READ] = ERX_TMP_READ,
+	    [ERX_FILE_ACCESS_WRITE] = ERX_TMP_WRITE, [ERX_FILE_ACCESS_RDWR] = ERX_TMP_READ_WRITE,
+	    [ERX_FILE_ACCESS_NONE] = ERX_TMP_NONE };
+	const image_t *im = &c->image[image];
+	erx_file_tmp_answer_t a = { 0 };
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	erx_file_open_head_t h;
+	erx_ns_names_t target;
+	erx_tmp_reply_t t;
+	const char *text;
+	size_t len, entry;
+	bool create, follow;
+	unsigned int options;
+	int error;
+
+	memcpy(&h, r->head, sizeof(h));
+	if (h.place.number != ERX_FILE_PLACE_CWD || r->tail.nspans < 1 || r->tail.copy == NULL ||
+	    r->tail.span[0].copy == ERX_FILE_NOT_COPIED || h.access >= sizeof(access_of))
+		return (ELSEWHERE);
+	text = (const char *)r->tail.copy + r->tail.span[0].copy;
+	len = r->tail.span[0].len;
+	create = (h.flags & ERX_FILE_OPEN_CREATE) != 0;
+	if (len == 0 || text[0] != '/' || (create && text[len - 1] == '/'))
+		return (ELSEWHERE);
+	follow = h.place.u.cwd.f1 == ERX_FILE_LINK_FOLLOW && !(create && (h.flags & ERX_FILE_OPEN_EXCL) != 0);
+	error = resolve(c, im, text, len, create ? ERX_RESOLVE_CREATE : ERX_RESOLVE_LOOKUP, follow, &target, &entry,
+	    lack);
+	if (error != 0)
+		return (error);
+	/* A directory stays the handler's; a name missing, or anything else the look-up answers, is the open's to answer. */
+	if (look_up(c, target.text, target.len, now, &q.u.node.ino, lack) == 0) {
+		if ((error = tree_step(c, &q, now, &t, lack)) != 0)
+			return (error);
+		if (t.attr.kind == ERX_TMP_DIRECTORY)
+			return (ELSEWHERE);
+	}
+	options = (create ? ERX_FILE_O_CREAT : 0) | ((h.flags & ERX_FILE_OPEN_EXCL) != 0 ? ERX_TMP_O_EXCL : 0) |
+	    ((h.flags & ERX_FILE_OPEN_TRUNC) != 0 ? ERX_TMP_O_TRUNC : 0) |
+	    ((h.flags & ERX_FILE_OPEN_APPEND) != 0 ? ERX_TMP_O_APPEND : 0) |
+	    ((h.flags & ERX_FILE_OPEN_DIRECTORY) != 0 ? ERX_TMP_O_DIRECTORY : 0);
+	error = tmp_open(c, erx_file_caller_label(c, image), target, (enum erx_tmp_access)access_of[h.access], options,
+	    h.mode, im->ns->providers[entry].entry, now, &a, lack);
+	*open = a.open;
+	return (error);
+}
+
+/*
+ * A read or a write of a /tmp description d: at the record's offset, or at
+ * the description's, which the bytes moved advance, the record's `here`.  A
+ * read's bytes land in the image's data slot, a write's are taken from it
+ * where the record's span lies; the program may rewrite the slot meanwhile,
+ * which changes only the bytes it moves.  0 with the count and where a write
+ * landed, an errno, or SHORT.
+ */
+static int
+io_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, uint8_t *slot, int64_t now,
+    uint64_t *count, uint64_t *at, uint32_t *lack)
+{
+	erx_tmp_request_t q;
+	erx_tmp_reply_t t;
+	uint64_t offset;
+	bool here;
+	int error;
+
+	if (r->op->number == ERX_FILE_OP_READ) {
+		erx_file_read_head_t h;
+
+		memcpy(&h, r->head, sizeof(h));
+		here = h.offset == ERX_FILE_IO_OFFSET_HERE;
+		offset = here ? d->offset : h.offset;
+		q = (erx_tmp_request_t){ .op = ERX_TMP_READ_OP, .u.read = { .handle = d->file.tmp.handle,
+		    .offset = (int64_t)offset, .count = h.count > ERX_TMP_READ_MAX ? ERX_TMP_READ_MAX : h.count,
+		    .out = slot } };
+	} else {
+		erx_file_write_head_t h;
+		const erx_file_span_t *data = &r->tail.span[0];
+
+		memcpy(&h, r->head, sizeof(h));
+		here = h.offset == ERX_FILE_IO_OFFSET_HERE;
+		offset = here ? d->offset : h.offset;
+		if (r->tail.nspans < 1 || data->len > ERX_TMP_WRITE_MAX)
+			return (EINVAL);
+		q = (erx_tmp_request_t){ .op = ERX_TMP_WRITE_OP, .u.write = { .handle = d->file.tmp.handle,
+		    .offset = (int64_t)offset, .data = { slot + data->at, data->len } } };
+	}
+	if ((error = tree_step(c, &q, now, &t, lack)) != 0)
+		return (error);
+	*count = t.count;
+	*at = r->op->number == ERX_FILE_OP_WRITE ? t.at : offset;
+	if (here)
+		d->offset = *at + t.count;
+	return (0);
+}
+
+/*
+ * lseek of a /tmp description d, as FreeBSD's vn_seek moves a regular
+ * file's offset: from the start, the offset, or the file's size, which the
+ * tree answers; EINVAL for a result below 0 and EOVERFLOW past OFF_MAX.
+ */
+static int
+seek_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, int64_t now, uint64_t *to,
+    uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	erx_file_seek_head_t h;
+	erx_tmp_reply_t t;
+	int64_t base = 0, moved;
+	int error;
+
+	memcpy(&h, r->head, sizeof(h));
+	if (h.whence == ERX_FILE_WHENCE_CUR) {
+		base = (int64_t)d->offset;
+	} else if (h.whence == ERX_FILE_WHENCE_EOF) {
+		q.u.node.ino = d->file.tmp.ino;
+		if ((error = tree_step(c, &q, now, &t, lack)) != 0)
+			return (error);
+		base = (int64_t)t.attr.size;
+	}
+	if (__builtin_add_overflow(base, h.offset, &moved))
+		return (h.offset > 0 ? EOVERFLOW : EINVAL);
+	if (moved < 0)
+		return (EINVAL);
+	d->offset = (uint64_t)moved;
+	*to = d->offset;
+	return (0);
+}
+
+/* The image open a record on an open names, an fstat's place being the open with no path; 0 for any other record. */
 static uint64_t
 open_named(const erx_file_record_t *r)
 {
 	erx_file_getattr_head_t g;
-	erx_file_close_head_t k;
+	uint64_t open;
 
 	switch (r->op->number) {
 	case ERX_FILE_OP_GETATTR:
 		memcpy(&g, r->head, sizeof(g));
 		return (g.place.number == ERX_FILE_PLACE_AT && g.place.u.at.f1 == 0 ? g.place.u.at.f0 : 0);
 	case ERX_FILE_OP_CLOSE:
-		memcpy(&k, r->head, sizeof(k));
-		return (k.open);
+	case ERX_FILE_OP_READ:
+	case ERX_FILE_OP_WRITE:
+	case ERX_FILE_OP_SEEK:
+		/* Each of these heads begins op, version and open, in that order. */
+		memcpy(&open, (const uint8_t *)r->head + offsetof(erx_file_close_head_t, open), sizeof(open));
+		return (open);
 	default:
 		return (0);
 	}
+}
+
+_Static_assert(offsetof(erx_file_read_head_t, open) == offsetof(erx_file_close_head_t, open) &&
+    offsetof(erx_file_write_head_t, open) == offsetof(erx_file_close_head_t, open) &&
+    offsetof(erx_file_seek_head_t, open) == offsetof(erx_file_close_head_t, open), "an open's place in its head");
+
+/* Writes len bytes of field at offset of a's head, which the step zeroed whole, status and padding too. */
+static void
+reply_set(erx_file_answer_t *a, size_t offset, const void *field, size_t len)
+{
+	memcpy((uint8_t *)a->head + offset, field, len);
 }
 
 /* Whether r is a program's stat by path: a getattr whose place is a path. */
@@ -1099,41 +1314,87 @@ by_path(const erx_file_record_t *r)
 	return (g.place.number == ERX_FILE_PLACE_CWD || (g.place.number == ERX_FILE_PLACE_AT && g.place.u.at.f1 != 0));
 }
 
+/*
+ * The step's answer to a program's record, in a: a stat and an open by path
+ * resolved over the image's table, answered or elsewhere; an fstat, a read, a
+ * write, an lseek and a close of an open of the image's table on /tmp's tree,
+ * the bytes in slot, the record's data slot.  A number the image's table does
+ * not hold answers EBADF, but a number of generation 0, which no open of
+ * the core has, is a handler's, which liberx sends only in fstat's record:
+ * it goes on to the image's owner, the handler
+ * (docs/design-file-requests.md, "The handler's places").  An owner's
+ * description answers ENOTSUP until the step carries records to its owner.
+ * False, the record handed on, for a handler's number and any other record;
+ * or false with *lack when the tree lacks pages, nothing changed.
+ */
 bool
-erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, erx_file_answer_t *a,
-    uint32_t *lack)
+erx_file_desc_answer(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, uint8_t *slot, int64_t now,
+    erx_file_answer_t *a, uint32_t *lack)
 {
 	const uint64_t label = erx_file_caller_label(c, image);
-	const image_open_t *o = open_named(r) != 0 ? open_of(c, label, open_named(r)) : NULL;
-	const description_t *d = NULL;
+	const uint64_t named = open_named(r);
+	const image_open_t *o = named != 0 ? open_of(c, label, named) : NULL;
+	description_t *d = NULL;
 	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
 	erx_tmp_reply_t t;
-	uint64_t dev = 0;
+	uint64_t dev = 0, open = 0, count = 0, at = 0;
 	int32_t status = 0;
 
 	*lack = 0;
 	if (by_path(r)) {
 		status = stat_path(c, &c->image[image], r, &t.attr, &dev, lack);
-		if (status == SHORT)
-			return (false);
-		status = status == ELSEWHERE ? ERX_FILE_STATUS_ELSEWHERE : status;
-	} else if (o == NULL || (d = description_of(c, o))->kind != DESCRIPTION_TMP) {
+	} else if (r->op->number == ERX_FILE_OP_OPEN) {
+		status = open_path(c, image, r, now, &open, lack);
+	} else if (named == 0) {
 		return (false);
+	} else if (o == NULL && named >> 32 == 0) {
+		/* A handler's 16-bit number has generation 0, which no open of the core has: fstat's, the handler's own. */
+		return (false);
+	} else if (o == NULL) {
+		status = EBADF;
+	} else if ((d = description_of(c, o))->kind != DESCRIPTION_TMP) {
+		/* An owner's open: its records go to the owner it names, which the step does not carry yet, never to the handler. */
+		status = ENOTSUP;
 	} else if (r->op->number == ERX_FILE_OP_CLOSE) {
-		open_end(c, (uint32_t)(o - c->image_open), 0);
+		open_end(c, (uint32_t)(o - c->image_open), now);
+	} else if (r->op->number == ERX_FILE_OP_READ || r->op->number == ERX_FILE_OP_WRITE) {
+		status = io_open(c, d, r, slot, now, &count, &at, lack);
+	} else if (r->op->number == ERX_FILE_OP_SEEK) {
+		status = seek_open(c, d, r, now, &at, lack);
 	} else {
-		/* A getattr takes no page of the reserve: a short answer would be the tree's fault, and fails. */
 		q.u.node.ino = d->file.tmp.ino;
-		status = tree_step(c, &q, 0, &t, lack);
-		status = status == SHORT ? EIO : status;
-		*lack = 0;
+		status = tree_step(c, &q, now, &t, lack);
 		dev = d->dev;
 	}
+	if (status == SHORT)
+		return (false);
+	*lack = 0;
+	status = status == ELSEWHERE ? ERX_FILE_STATUS_ELSEWHERE : status;
 	memset(a, 0, sizeof(*a));
 	a->size = (uint16_t)erx_file_reply_head_size(r, status);
-	if (status == 0 && r->op->number == ERX_FILE_OP_GETATTR)
-		attr_reply(&t.attr, dev, a->head);
-	else
+	if (status != 0) {
 		memcpy(a->head, &status, sizeof(status));
+		return (true);
+	}
+	switch (r->op->number) {
+	case ERX_FILE_OP_GETATTR:
+		attr_reply(&t.attr, dev, a->head);
+		break;
+	case ERX_FILE_OP_OPEN:
+		reply_set(a, offsetof(erx_file_open_reply_t, open), &open, sizeof(open));
+		break;
+	case ERX_FILE_OP_READ:
+		reply_set(a, offsetof(erx_file_read_reply_t, data), &(uint32_t){ (uint32_t)count }, sizeof(uint32_t));
+		break;
+	case ERX_FILE_OP_WRITE:
+		reply_set(a, offsetof(erx_file_write_reply_t, count), &(uint32_t){ (uint32_t)count }, sizeof(uint32_t));
+		reply_set(a, offsetof(erx_file_write_reply_t, at), &at, sizeof(at));
+		break;
+	case ERX_FILE_OP_SEEK:
+		reply_set(a, offsetof(erx_file_seek_reply_t, offset), &at, sizeof(at));
+		break;
+	default:
+		break;
+	}
 	return (true);
 }

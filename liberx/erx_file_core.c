@@ -621,7 +621,7 @@ cancel_valid(const void *msg, size_t msg_len)
  * record it answers, with nothing changed and the slot as it was, else 0.
  */
 static uint32_t
-step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_file_answer_t *a)
+step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, int64_t now, erx_file_answer_t *a)
 {
 	uint32_t lack = 0;
 	image_t *im = live_image(c, label);
@@ -669,7 +669,8 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 		/* The slot is kept or has no record: its room holds none, so a record that fails to decode harms nothing. */
 		if (!decode(im, w.slot, msg, msg_len, &c->room[erx_file_image_place(c, image, w.slot)], &r))
 			answer_status(a, ERX_FILE_EINVAL);
-		else if (erx_file_desc_answer(c, image, &r, a, &lack))
+		else if (erx_file_desc_answer(c, image, &r, im->area.slots + (size_t)w.slot * ERX_PROG_DATA_SLOT_BYTES, now, a,
+		    &lack))
 			keep(im, w.slot, w.sequence, a);
 		else if (lack == 0)
 			run(c, image, w.slot, w.sequence, &r, a);
@@ -681,9 +682,9 @@ step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_fi
 }
 
 erx_file_effects_t
-erx_file_step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, erx_file_answer_t *a)
+erx_file_step(erx_file_core_t *c, uint64_t label, const void *msg, size_t msg_len, int64_t now, erx_file_answer_t *a)
 {
-	const uint32_t lack = step(c, label, msg, msg_len, a);
+	const uint32_t lack = step(c, label, msg, msg_len, now, a);
 
 	/* A short step changed nothing, and its runtime steps the record again once it has given the pages. */
 	return (erx_file_leave(c, (done_t){ .ok = lack == 0, .lack = lack }));

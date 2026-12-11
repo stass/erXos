@@ -39,7 +39,8 @@ class ErxFileCoreTest < Minitest::Test
             'endcancels' => :address, 'detached' => :address, 'session' => :address, 'receiver' => :address,
             'authority' => :address, 'shared' => :address, 'unlinked' => :address, 'tables' => :address,
             'short' => :address, 'owners' => :address, 'namespaces' => :address, 'starts' => :address,
-            'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address, 'paths' => :address }.freeze
+            'gate' => :address, 'erlang' => :address, 'links' => :address, 'setattr' => :address, 'paths' => :address,
+            'gateopen' => :address }.freeze
 
   # A seeded fault, the edit that plants it, the mode that must catch it, and the file it edits
   # when that is not liberx/erx_file_core.c.
@@ -141,6 +142,15 @@ class ErxFileCoreTest < Minitest::Test
       ['erx_resolve_reached(&c->resolve, &reply)', 'reply.end == 0', 'paths', DESC],
     "an owner's entry walked on /tmp's tree" =>
       ["kind != ERX_FILE_PROVIDER_TREE ||", "kind == 0 ||", 'paths', DESC],
+    'a stale generation names the row' => ['o->generation == number >> 32 ?', 'true ?', 'gateopen', DESC],
+    "another image's number names its open" => ['o->label != 0 && o->label == label &&', 'o->label != 0 && label != 0 &&', 'gateopen', DESC],
+    "a gate's close leaves the open" => ["\t\topen_end(c, (uint32_t)(o - c->image_open), now);\n\t} else if (r->op->number == ERX_FILE_OP_READ",
+                                        "\t\t(void)o;\n\t} else if (r->op->number == ERX_FILE_OP_READ", 'gateopen', DESC],
+    "an open wider than its entry's rights" =>
+      ['if (entry.rights != ERX_FILE_RW && ((access & ERX_TMP_WRITE) != 0', 'if ((entry.rights & 0) != 0 && ((access & ERX_TMP_WRITE) != 0',
+       'gateopen', DESC],
+    "a create's empty-root EROFS answered" => ['return (action.error == EROFS ? ELSEWHERE : action.error);', 'return (action.error);',
+                                               'gateopen', DESC],
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 

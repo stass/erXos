@@ -801,17 +801,28 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     resolution for a `/tmp` link that leads off `/tmp`, is deleted. No host test runs it on
     a real core (the host has no core NIF): the programs cell covers it.
 
-    Core opens, still to build: the step answers the `open` record (place `cwd`, absolute
-    path, create with the program's umask applied by `liberx`) through `tmp_open`
-    (liberx/erx_file_desc.c), and `read`, `write` and `seek` on a core open, the bytes in
-    the record's slot; `erx_prog_file_t` (liberx/program/file.h) carries the way and the
-    64-bit number; and every call on the object goes its way. Today `fstat` of a handler
-    open sends the handler's 16-bit number through the gate (`erx_prog_file_getattr`,
-    liberx/program/file.c), which the core, holding no program opens, hands on WAIT; once
-    the core holds program opens that number would name a core open in the image's
-    table, so the way must land with the first core open, never after it. A native program
-    that passes a core open to a child (spawn, exec, fork) needs the `{core, Index,
-    Generation}` start, so core opens land with it or answer the child `EBADF`.
+    Core opens: the step answers the `open` record by an absolute path (`open_path`,
+    liberx/erx_file_desc.c), creating through the resolver's parent action, its rights the
+    entry's in the core's copy of the image's table; and `read`, `write`, `lseek`, `fstat`
+    and `close` of an open of the image's table, the bytes in the record's slot, at the
+    description's offset or the record's. A number the image's table does not hold answers
+    `EBADF`, but a number of generation 0, a handler's, goes on to the handler, since
+    `fstat` of a handler's open still takes the gate (the channel's `{file, getattr, Open}`
+    was deleted for it). `erx_prog_file_t` carries its way and a 64-bit number, and every
+    call goes its way. The core leaves to the handler a relative path, a path from an open,
+    a create ending in `/`, and a directory, whose description would need its place.
+    
+    Still to build, in this order, each landing before liberx makes its first core open:
+    `fsync`, `ftruncate`, `fchmod` and `futimens` of a core open as gate records (liberx
+    answers `ENOTSUP` for them, unreachable while liberx makes no core open); spawn, exec
+    and fork passing `{core, Index, Generation}` through the program protocol, the start's
+    step sharing each in the starter's table (`erx_file_open_share` exists, no port control
+    reaches it; liberx's spawn refuses a held core open with `EBADF` until then), and the
+    startup message's `file` descriptor making a core-way object; then liberx's `openat` of
+    an absolute path through the gate first, `elsewhere` resending it on the channel.
+    Before that too: a limit of `prog_fds_max` core opens for each image, since one program
+    can take the whole table's rows; and fstat of a handler open back on the channel, so the
+    gate never carries a handler's number.
     """).
   see(target: "docs/design-file-requests.md#the-handlers-places").
   see(target: "docs/design-programs.md").

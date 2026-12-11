@@ -172,7 +172,10 @@ path_take(int dirfd, const char *path, path_arg_t *p)
 		return (-EBADF);
 	switch (p->dir->kind) {
 	case ERX_PROG_OBJ_FILE:
-		return (0);
+		/* No open of the core is a directory: the core leaves a directory's open to the handler. */
+		if (erx_prog_file_of(p->dir)->way == ERX_PROG_FILE_HANDLER)
+			return (0);
+		break;
 	case ERX_PROG_OBJ_NULL:
 	case ERX_PROG_OBJ_PIPE:
 	case ERX_PROG_OBJ_MEM:
@@ -300,6 +303,7 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 	}
 	*file = (erx_prog_file_t){
 		.obj = { .kind = ERX_PROG_OBJ_FILE, .status = (uint32_t)(flags & (O_APPEND | O_NONBLOCK)) },
+		.way = ERX_PROG_FILE_HANDLER,
 		.open = open,
 		.access = flags & (O_WRONLY | O_RDWR),
 	};
@@ -392,6 +396,61 @@ io(const io_request_t *rq, uint16_t open, int64_t offset, uint32_t count, uint32
 	return (0);
 }
 
+/* A gate reply's status that is not 0 as a negative errno: an errno, or -EIO for a status no errno is. */
+static int
+gate_errno(int32_t status)
+{
+	return (status > 0 ? -status : -EIO);
+}
+
+/*
+ * One part of request rq on an open of the core, as io makes one on the
+ * channel: a read or a write record through the gate on slot, at offset
+ * when rq is placed and at the description's otherwise, its bytes at the
+ * slot's start.  0 and *done, at most count, or a negative errno.
+ */
+static int
+gate_io(const io_request_t *rq, uint64_t open, int64_t offset, uint32_t count, uint32_t slot, uint32_t *done)
+{
+	const uint64_t at = rq->placed ? (uint64_t)offset : ERX_FILE_IO_OFFSET_HERE;
+	int status;
+
+	if (rq->reading) {
+		erx_file_read_reply_t reply = { 0 };
+		erx_file_read_head_t head;
+
+		/* The core refuses a head whose padding is not zero, so every byte is set first. */
+		memset(&head, 0, sizeof(head));
+		head.op = ERX_FILE_OP_READ;
+		head.version = ERX_FILE_RECORD_VERSION;
+		head.open = open;
+		head.offset = at;
+		head.count = count;
+		if ((status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply))) != 0)
+			return (status);
+		status = reply.status;
+		*done = reply.data;
+	} else {
+		erx_file_write_reply_t reply = { 0 };
+		erx_file_write_head_t head;
+
+		memset(&head, 0, sizeof(head));
+		head.op = ERX_FILE_OP_WRITE;
+		head.version = ERX_FILE_RECORD_VERSION;
+		head.open = open;
+		head.offset = at;
+		head.data = count;
+		if ((status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply))) != 0)
+			return (status);
+		status = reply.status;
+		*done = reply.count;
+	}
+	if (status != 0)
+		return (gate_errno(status));
+	/* As io: a count past the one asked for, or a write that took nothing, breaks the protocol. */
+	return (*done > count || (!rq->reading && *done == 0) ? -EIO : 0);
+}
+
 /*
  * Whether the part of a placed request after total bytes would start past
  * OFF_MAX, where no byte lies; offset, the call's, is 0 to OFF_MAX, which
@@ -479,7 +538,9 @@ transfer(erx_prog_file_t *file, const io_request_t *rq, const struct iovec *iov,
 			if (part == 0)
 				break;
 		}
-		if ((status = io(rq, file->open, part_offset, part, slot, &done)) != 0) {
+		status = file->way == ERX_PROG_FILE_CORE ? gate_io(rq, file->open, part_offset, part, slot, &done) :
+		    io(rq, (uint16_t)file->open, part_offset, part, slot, &done);
+		if (status != 0) {
 			result = status;
 			break;
 		}
@@ -632,6 +693,9 @@ erx_prog_file_getdents(erx_prog_file_t *file, void *buf, size_t len)
 
 	if (count == 0)
 		return (-EINVAL);
+	/* The core leaves every directory's open to the handler. */
+	if (file->way != ERX_PROG_FILE_HANDLER)
+		return (-ENOTDIR);
 	slot = erx_prog_data_take();
 	value_start(&w, value, 5, "file", "readdir");
 	erx_etf_put_integer(&w, file->open);
@@ -665,6 +729,30 @@ whence_name(int whence)
 	return (NULL);
 }
 
+/* lseek of an open of the core: a seek record through the gate, on a data slot of its own. */
+static off_t
+gate_seek(uint64_t open, off_t offset, int whence)
+{
+	erx_file_seek_reply_t reply = { 0 };
+	erx_file_seek_head_t head;
+	uint32_t slot;
+	int status;
+
+	memset(&head, 0, sizeof(head));
+	head.op = ERX_FILE_OP_SEEK;
+	head.version = ERX_FILE_RECORD_VERSION;
+	head.open = open;
+	head.offset = offset;
+	head.whence = whence == SEEK_SET ? ERX_FILE_WHENCE_BOF : whence == SEEK_CUR ? ERX_FILE_WHENCE_CUR :
+	    ERX_FILE_WHENCE_EOF;
+	slot = erx_prog_data_take();
+	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
+	erx_prog_data_give(slot);
+	if (status != 0)
+		return (status);
+	return (reply.status != 0 ? gate_errno(reply.status) : (off_t)reply.offset);
+}
+
 off_t
 erx_prog_file_seek(erx_prog_file_t *file, off_t offset, int whence)
 {
@@ -677,6 +765,8 @@ erx_prog_file_seek(erx_prog_file_t *file, off_t offset, int whence)
 
 	if (name == NULL)
 		return (-EINVAL);
+	if (file->way == ERX_PROG_FILE_CORE)
+		return (gate_seek(file->open, offset, whence));
 	value_start(&w, value, 5, "local", "seek");
 	erx_etf_put_integer(&w, file->open);
 	erx_etf_put_integer(&w, offset);
@@ -1256,6 +1346,9 @@ erx_prog_file_fsync(erx_prog_file_t *file)
 	erx_etf_writer_t w;
 	int status;
 
+	/* Not yet a record of the gate: no program makes a core open until every call on one is. */
+	if (file->way != ERX_PROG_FILE_HANDLER)
+		return (-ENOTSUP);
 	value_start(&w, value, 3, "file", "fsync");
 	erx_etf_put_integer(&w, file->open);
 	if ((status = request(ERX_PROG_REQUEST_FILE_FSYNC, &w, value, &reply)) != 0)
@@ -1273,6 +1366,9 @@ erx_prog_file_ftruncate(erx_prog_file_t *file, off_t length)
 
 	if (file->access == O_RDONLY)
 		return (-EINVAL);
+	/* Not yet a record of the gate: no program makes a core open until every call on one is. */
+	if (file->way != ERX_PROG_FILE_HANDLER)
+		return (-ENOTSUP);
 	value_start(&w, value, 4, "file", "ftruncate");
 	erx_etf_put_integer(&w, file->open);
 	erx_etf_put_integer(&w, (int64_t)length);
@@ -1289,6 +1385,9 @@ erx_prog_file_fchmod(erx_prog_file_t *file, mode_t mode)
 	erx_etf_writer_t w;
 	int status;
 
+	/* Not yet a record of the gate: no program makes a core open until every call on one is. */
+	if (file->way != ERX_PROG_FILE_HANDLER)
+		return (-ENOTSUP);
 	value_start(&w, value, 4, "file", "fchmod");
 	erx_etf_put_integer(&w, file->open);
 	erx_etf_put_integer(&w, mode & 07777);
@@ -1305,6 +1404,9 @@ erx_prog_file_futimens(erx_prog_file_t *file, const struct timespec times[2])
 	erx_etf_writer_t w;
 	int status;
 
+	/* Not yet a record of the gate: no program makes a core open until every call on one is. */
+	if (file->way != ERX_PROG_FILE_HANDLER)
+		return (-ENOTSUP);
 	value_start(&w, value, 5, "file", "futimens");
 	erx_etf_put_integer(&w, file->open);
 	put_time(&w, times, 0);
@@ -1314,9 +1416,31 @@ erx_prog_file_futimens(erx_prog_file_t *file, const struct timespec times[2])
 	return (done(&reply.u.file_futimens));
 }
 
+/* The close of an open of the core: a close record through the gate, on a data slot of its own. */
+static int
+gate_close(uint64_t open)
+{
+	erx_file_close_reply_t reply = { 0 };
+	erx_file_close_head_t head;
+	uint32_t slot;
+	int status;
+
+	memset(&head, 0, sizeof(head));
+	head.op = ERX_FILE_OP_CLOSE;
+	head.version = ERX_FILE_RECORD_VERSION;
+	head.open = open;
+	slot = erx_prog_data_take();
+	status = erx_prog_data_call(slot, &head, sizeof(head), &reply, sizeof(reply));
+	erx_prog_data_give(slot);
+	return (status != 0 ? status : reply.status != 0 ? gate_errno(reply.status) : 0);
+}
+
 void
 erx_prog_file_release(erx_prog_file_t *file)
 {
-	(void)clunk(file->open);
+	if (file->way == ERX_PROG_FILE_CORE)
+		(void)gate_close(file->open);
+	else
+		(void)clunk((uint16_t)file->open);
 	erx_prog_pages_give(file, sizeof(*file));
 }

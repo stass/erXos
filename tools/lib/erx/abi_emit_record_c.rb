@@ -359,13 +359,25 @@ module Erx
                 .map { |item| "#define\t#{upper}_PLACE_#{item.fetch(:atoms).first.upcase}\t#{item.fetch(:number)}" },
          "/* The most places, place fields and open fields, an operation has. */",
          "#define\t#{upper}_PLACES_MAX\t#{places_max}",
-         *%w[access lock_type].flat_map { |kind| owner_cases(kind).map { |number, atom| "#define\t#{upper}_#{kind.upcase}_#{atom.upcase}\t#{number}" } },
+         *%w[access lock_type whence].flat_map { |kind| owner_cases(kind).map { |number, atom| "#define\t#{upper}_#{kind.upcase}_#{atom.upcase}\t#{number}" } },
+         "/* An integer kind's named values, as a program writes them: io_offset's here, the description's own offset. */",
+         *named_value_defines(upper),
          "#define\t#{upper}_ERRNOS\t#{@protocol.fetch(:errnos).size}",
          '', '/* Each errno of abi/errno.txt by name, for a core built without the C library. */', 'enum {',
          *@protocol.fetch(:errnos).sort_by(&:last).map { |name, number| "\t#{upper}_#{name.upcase} = #{number}," }, '};',
          '', 'enum {', *operations.map { |op| "\t#{upper}_OP_#{op.name.upcase} = #{op.number}," }, '};', ''].join("\n")
       end
 
+      # Each integer kind's named values: #define UPPER_KIND_NAME and its number.
+      def named_value_defines(upper)
+        @kinds.select { |_, kind| kind[:named] }.flat_map do |name, kind|
+          bits = Protocols::INTEGER_BITS.fetch(kind.fetch(:base))
+          kind.fetch(:named).map do |item|
+            "#define\t#{upper}_#{name.upcase}_#{item.fetch(:name).upcase}\tUINT#{bits}_C(#{item.dig(:value, :value)})"
+          end
+        end
+      end
+      
       def places_max = operations.map { |op| op.fields.count { |m| m.kind == 'place' || m.kind == OPEN_KIND } }.max
 
       def owner_cases(kind)

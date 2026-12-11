@@ -228,7 +228,7 @@ gate_step(erx_file_core_t *c, void *arg)
 {
 	const gate_step_t *g = arg;
 
-	return (erx_file_step(c, g->label, g->msg, g->len, g->answer));
+	return (erx_file_step(c, g->label, g->msg, g->len, erts_os_system_time(), g->answer));
 }
 
 /*

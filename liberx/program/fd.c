@@ -252,6 +252,7 @@ file_of_open(uint16_t open, uint16_t access)
 		return (NULL);
 	*file = (erx_prog_file_t){
 		.obj = { .kind = ERX_PROG_OBJ_FILE },
+		.way = ERX_PROG_FILE_HANDLER,
 		.open = open,
 		.access = modes[access],
 	};

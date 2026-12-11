@@ -500,10 +500,12 @@ ERX_FILE_EFFECTS	erx_file_image_end(erx_file_core_t *, uint64_t label);
  * decoded, its checked copies into its slot's room, and queued for its owner, answered wait; a
  * cancel of a record waiting is queued behind it, answered 0.  A step that
  * answers wait changes only the slot, its room and the record's entry; a
- * step that answers anything else changes nothing but a cancel's queuing.
+ * step that answers anything else changes nothing but a cancel's queuing,
+ * and the opens, offsets and /tmp files of the records it answers itself,
+ * at now, the runtime's clock in nanoseconds.
  */
 ERX_FILE_EFFECTS	erx_file_step(erx_file_core_t *, uint64_t label, const void *msg, size_t msg_len,
-    erx_file_answer_t *a);
+    int64_t now, erx_file_answer_t *a);
 
 /*
  * Takes owner's reply to the record in flight tag names, of operation op,
