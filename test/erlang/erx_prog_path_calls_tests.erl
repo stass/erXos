@@ -316,6 +316,21 @@ mkdir_answers_as_freebsd_test() ->
                         ?assertEqual({error, erofs}, at({mkdir, <<"/ro/n">>, 8#755}, T))
                 end).
 
+%% A path call off the core is elsewhere and changes nothing (erx_core_call_at/3): a mkdir,
+%% an unlink and a rename on a grant, absolute or from a working directory there, run
+%% nothing, and the table's root, no provider's, answers as the full call does.
+a_path_call_off_the_core_is_elsewhere_test() ->
+    with_tables(fun(T) ->
+                        Core = fun(Call, Cwd) -> ?PRIM:erx_core_call_at(Call, T, Cwd) end,
+                        ?assertEqual(elsewhere, Core({mkdir, <<"/data/n">>, 8#755}, [])),
+                        ?assertEqual(elsewhere, Core({mkdir, <<"n">>, 8#755}, [<<"data">>])),
+                        ?assertEqual(elsewhere, Core({unlinkat, <<"/data/f">>, 0}, [])),
+                        ?assertEqual(elsewhere, Core({renameat, <<"/data/f">>, [], <<"/data/g">>}, [])),
+                        ?assertEqual({error, enoent}, at({stat, <<"/data/n">>, follow}, T)),
+                        ?assertEqual(3, size_at(<<"/data/f">>, T)),
+                        ?assertEqual(at({mkdir, <<"/">>, 8#755}, T), Core({mkdir, <<"/">>, 8#755}, []))
+                end).
+
 %% access(2) answers as FreeBSD's kern_accessat: a name that is missing is enoent,
 %% W_OK through an entry that takes no write erofs, as ufs_access answers on a
 %% read-only mount, and X_OK of a file eacces unless its entry allows execution and

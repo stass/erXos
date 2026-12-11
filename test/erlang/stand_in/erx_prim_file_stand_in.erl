@@ -23,9 +23,12 @@ and the file read whole as a directory of the release, erx_dirents/1,
 answers the entries persistent_term holds under {erx_prim_file_stand_in,
 dirents} with the test's pid, `{Test, Entries}`, and tells the test
 `erx_dirents_read` each time.
+A path call lands on the core, and erx_core_call_at/3 answers it in the
+calling process, only while persistent_term holds its answer under
+{erx_prim_file_stand_in, core}; otherwise it answers `elsewhere`.
 """.
 
--export([erx_mounts/0, erx_open_at/5, erx_dirents/1, erx_call_at/3]).
+-export([erx_mounts/0, erx_open_at/5, erx_dirents/1, erx_call_at/3, erx_core_call_at/3]).
 
 erx_mounts() ->
     persistent_term:get({erx_file_description, table},
@@ -55,6 +58,12 @@ erx_call_at(Call, Table, _Cwd) ->
         undefined ->
             tell({path_call, Call, Table}),
             {error, enoent}
+    end.
+
+erx_core_call_at(Call, _Table, _Cwd) ->
+    case persistent_term:get({?MODULE, core}, elsewhere) of
+        elsewhere -> elsewhere;
+        Answer -> tell({core_path_call, Call, self()}), Answer
     end.
 
 tell(What) ->

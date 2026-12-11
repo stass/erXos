@@ -680,6 +680,11 @@ program's own table; its file calls are the session's file core's
   server; a process that answers while one is already kept ends. A
   program whose path calls come one at a time is served by one process
   for its life, and a hung server holds only the process waiting on it.
+  A path call that lands wholly on `/tmp`, every entry it stands on of
+  the provider `core`, waits on no server, and the handler runs it
+  itself through the core's NIF instead
+  (`erx_file_description:core_path_call/3`, which answers `elsewhere`
+  for any other, having changed nothing).
   With each call the handler gives the process the program's narrowed
   namespace, as the entries `erx_facets:program_table/1` makes of the
   program's table at that call, and the working directory; the process
@@ -4352,7 +4357,9 @@ servers"), which experiment E-P2 below weighs for file-heavy programs.
 The same read costs an Erlang process of the session one round trip, 3
 to 10 us, and three copies.
 
-A path call, a `stat` of a path among them, costs the handler two
+A path call on `/tmp` costs the handler no message and no process: it
+runs in the handler (`a_path_call_on_the_core_runs_in_the_handler`).
+Any other path call, a `stat` of a path among them, costs the handler two
 messages to and from its kept path call's process and no process start
 ([The handler](#the-handler)): a handler starts one such process for the
 path calls its program makes one at a time, counted by

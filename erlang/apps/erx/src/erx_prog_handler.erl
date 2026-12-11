@@ -464,12 +464,21 @@ act({copy_in, Slot, Data, Bytes}, #h{port = Port} = H) ->
 act({clunk, Description, Slot}, H) ->
     ok = erx_file_description:clunk(Description, Slot),
     H;
-act({path_call, Slot, Call, Program, Cwd}, #h{path_caller = Kept} = H) ->
+%% A path call that lands wholly on the core runs here, since it waits on no server;
+%% any other goes to a path call's process (erx_file_description:core_path_call/3).
+act({path_call, Slot, Call, Program, Cwd}, H) ->
+    Table = walked(Program),
+    case erx_file_description:core_path_call(Call, Table, Cwd) of
+        elsewhere -> path_call(Slot, Call, Table, Cwd, H);
+        Answer -> {event, {file_done, Slot, Answer}, H}
+    end.
+
+path_call(Slot, Call, Table, Cwd, #h{path_caller = Kept} = H) ->
     Caller = case Kept of
                  none -> erx_file_description:path_caller();
                  Kept -> Kept
              end,
-    ok = erx_file_description:path_call(Caller, Slot, Call, walked(Program), Cwd),
+    ok = erx_file_description:path_call(Caller, Slot, Call, Table, Cwd),
     H#h{path_caller = none}.
 
 %% A path call's process that has answered is kept for the next path call,

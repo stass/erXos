@@ -61,6 +61,20 @@ class ErxProgPathCallsTest < Minitest::Test
     CAUGHT_BY.each { |name| assert_match(/#{Regexp.escape(name)}[^\n]*\*failed\*\n(?:(?!\*failed\*).)*?\*\*error:\{assert/m, output, name) }
   end
 
+  # The core-only run's mark on every other entry (erx_core_call_at/3), and the fault that
+  # keeps an entry's provider, so a path call on a grant runs in the handler's process.
+  CORE_ONLY = 'erx_core_only(Entry) -> Entry#{provider := elsewhere}.'
+  ANY_ENTRY = 'erx_core_only(Entry) -> Entry.'
+  CORE_ONLY_CASE = 'a_path_call_off_the_core_is_elsewhere_test'
+
+  def test_a_path_call_off_the_core_run_by_the_core_is_caught
+    source = File.read(File.join(ROOT, PRIM_FILE))
+    assert_equal 1, source.scan(CORE_ONLY).size, 'the core-only mark not found once'
+    output, status = eunit(source.sub(CORE_ONLY) { ANY_ENTRY })
+    refute status.success?, "the cases passed\n#{output}"
+    assert_match(/#{CORE_ONLY_CASE}[^\n]*\*failed\*\n(?:(?!\*failed\*).)*?\*\*error:\{assert/m, output)
+  end
+
   def test_x_ok_through_an_entry_without_rx_is_caught
     remote = File.read(File.join(ROOT, ErlangBuild::FILE_REMOTE))
     assert_equal 1, remote.scan(RUNS).size, 'the X_OK rule not found once'

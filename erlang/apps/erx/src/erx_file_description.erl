@@ -44,6 +44,8 @@ with posix times, or `{error, Errno}`), so the handler goes on serving the
 program's other slots while the server answers. It holds nothing between
 calls, each call ending the fids it walked, and serves path calls until
 path_caller_end/1 or the handler's end.
+A path call that lands wholly on the core, which waits on no server, the
+handler runs itself instead (core_path_call/3).
 
 The opening handler starts it linked, and a share links it with the
 handler it counts, so a crash of the description, a fault of the session's
@@ -54,7 +56,7 @@ every open it held, and the last open's end closes the file.
 
 -export([table/0, open/6, share/2, read/3, write/3, pread/4, pwrite/4, seek/4, getattr/2, open_call/3,
          readdir/3, clunk/2,
-         path_caller/0, path_call/5, path_caller_end/1]).
+         core_path_call/3, path_caller/0, path_call/5, path_caller_end/1]).
 -export_type([path_call/0, open_call/0]).
 
 -type path_call() :: {mkdir, binary(), 0..8#7777} | {unlinkat, binary(), non_neg_integer()}
@@ -183,6 +185,15 @@ readdir(Description, Slot, Count) ->
 clunk(Description, Slot) ->
     Description ! {request, self(), Slot, clunk},
     ok.
+
+-doc """
+Runs `Call` in the calling process over `Table` from `Cwd` if it lands wholly
+on the core, or answers `elsewhere`, having changed nothing
+(prim_file:erx_core_call_at/3).
+""".
+-spec core_path_call(path_call(), erx_path:table(), erx_path:place()) -> term() | elsewhere.
+core_path_call(Call, Table, Cwd) ->
+    prim_file:erx_core_call_at(Call, Table, Cwd).
 
 -doc """
 Starts a path call's process for the calling handler, linked to it, which
