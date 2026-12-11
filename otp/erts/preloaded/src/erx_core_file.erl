@@ -112,8 +112,14 @@ rename({parent, FromDir, FromName, FromRights}, {parent, ToDir, ToName, ToRights
 both_rights(rw, rw) -> rw;
 both_rights(_, _) -> ro.
 
-%% A symbolic link holding Target, the encoded text prim_file hands, which the core checks.
-make_symlink({parent, Dir, Name, Rights}, Target) -> make_symlink_nif(Dir ++ [Name], Target, Rights).
+%% A symbolic link holding Target, the encoded path prim_file hands less the NUL its
+%% encoding ends in, which the core would refuse as a NUL in the text.
+make_symlink({parent, Dir, Name, Rights}, Target) ->
+    Text = case Target of
+               <<Bytes:(byte_size(Target) - 1)/binary, 0>> -> Bytes;
+               _ -> Target
+           end,
+    make_symlink_nif(Dir ++ [Name], Text, Rights).
 
 %% A hard link writes the existing node's link count and the new name's directory, so it
 %% is rw only when both entries are.
@@ -171,6 +177,7 @@ read_file({target, Names, Rights}) ->
     with_open(Names, Rights, read, [],
               fun(Open) ->
                       case fstat_nif(Open) of
+                          {ok, {directory, _, _, _, _, _, _, _}} -> {error, eisdir};
                           {ok, {_, _, _, Size, _, _, _, _}} -> read_run(Open, 0, Size, []);
                           Error -> Error
                       end
@@ -206,11 +213,14 @@ pages(Open, Entry, Cookie, Taken, Pages) ->
 %% Opening -------------------------------------------------------------------
 
 %% prim_file:open/2's open, its Modes read as stock's are (erx_file_remote:open_mode/1): a
-%% directory answers eisdir, as stock's open does whatever its modes.
+%% directory answers eisdir unless the modes name directory or skip_type_check, as stock's
+%% efile_open answers.
 -spec open(where(), list()) -> {ok, #file_descriptor{}} | {error, posix()}.
 open(Where, Modes) ->
-    case opened(Where, erx_file_remote:open_mode(Modes)) of
-        {ok, #file_descriptor{data = #{type := directory}} = Fd} ->
+    Mode = erx_file_remote:open_mode(Modes),
+    case opened(Where, Mode) of
+        {ok, #file_descriptor{data = #{type := directory}} = Fd}
+          when map_get(directory, Mode) =:= false, map_get(type_check, Mode) =:= true ->
             _ = close(Fd),
             {error, eisdir};
         Answer ->
