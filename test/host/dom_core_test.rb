@@ -90,6 +90,8 @@ class DomCoreTest < Minitest::Test
                                              "bool charged = dom_carved_budget(made, step->budget) ||\n\t    step->budget == ERX_DOM_OBJ_PRINCIPAL_BUDGET;"],
     'reserve predicate drops the reserve' => ['uint64_t keep = DOM_MILLI - view->system_reserve;',
                                               'uint64_t keep = DOM_MILLI;'],
+    'a reserve refusal says nothing of the reserve' =>
+      ['{ .what = ERX_DOM_REFUSED_RESERVE, .rates = rates,', '{ .what = ERX_DOM_REFUSED_NONE, .rates = rates,'],
     'quota off by one' => ['principal->domains >= principal->domains_max)',
                            'principal->domains > principal->domains_max)'],
     'configured grant not fitted to system' =>
@@ -237,6 +239,14 @@ class DomCoreTest < Minitest::Test
                        .merge(EINVAL_CASES.to_h { |name| [name, EINVAL] })
     assert_equal expected.keys.sort, results.keys.sort, 'the driver and the test name the same cases'
     expected.each { |name, status| assert_equal status, results.fetch(name), name }
+  end
+
+  # A configured grant past what system's reserve leaves is refused with the facts the
+  # manifest check reports (erx_dom_refusal_t): the configured grants' sum with it, the
+  # most the reserve leaves, and system's rate and reserve, each rate in thousandths of a CPU.
+  def test_a_reserve_refusal_names_the_sum_and_the_reserve
+    line = run_driver(driver, 'cases').find { |text| text.start_with?('case services_over ') }
+    assert_equal "case services_over #{EINVAL} reserve=3100,3000,4000,250", line
   end
 
   # erx_dom_plan_record: the record, the principal's domains and carved bytes, the

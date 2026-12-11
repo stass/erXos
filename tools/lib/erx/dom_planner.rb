@@ -16,6 +16,16 @@ module Erx
   # entry's head and the plan file the helper's header comment describes, and reads back
   # one status per domain, per introduction and per session.
   class DomainPlanner
+    # A domain refused because the configured domains' grants, in boot order through it,
+    # would take system's reserve (erx_dom_refusal_t's ERX_DOM_REFUSED_RESERVE facts, in
+    # the order tools/host/dom_plan.c prints them): their rates' sum, the most the
+    # reserve leaves them and system's rate, each in thousandths of a CPU, and system's
+    # reserve in thousandths of its rate.
+    Reserve = Data.define(:rates, :rates_max, :system_rate, :system_reserve)
+
+    # What may follow a line's status: on a domain's, its Reserve.
+    TAILS = { 'domain' => '( reserve [0-9]+ [0-9]+ [0-9]+ [0-9]+)?' }.freeze
+
     def initialize(helper:, runner:)
       unless helper.is_a?(PackTools::Helper) && helper.tool == 'domains'
         raise Error, 'domain planning requires a helper owned by PackTools.build'
@@ -31,8 +41,9 @@ module Erx
     # 'order') and 'sessions' (the session template of each session the boot starts, in
     # its order: root's console session, then each enabled start row's). Returns
     # 'domains', 'introductions' and 'sessions', each entry's erx_status_t in its list's
-    # order, 0 for one the library plans, or 'refused' alone, the library's reason, when
-    # it refuses the view itself.
+    # order, 0 for one the library plans, except a domain the library refuses because the
+    # configured grants would take system's reserve, whose entry is its Reserve; or
+    # 'refused' alone, the library's reason, when it refuses the view itself.
     def call(view)
       Dir.mktmpdir('erx-dom-plan-') do |directory|
         paths = %w[manifest.bin heads.bin plan.txt].map { |name| File.join(directory, name) }
@@ -55,8 +66,9 @@ module Erx
     end
 
     # The helper's reply: `refused REASON` alone, or `domain N STATUS` for each domain
-    # in order, then `introduce N STATUS` for each introduction, then `session N STATUS`
-    # for each session, and nothing else.
+    # in order, with `reserve RATES MOST SYSTEM_RATE SYSTEM_RESERVE` after it for one
+    # refused for taking system's reserve, then `introduce N STATUS` for each
+    # introduction, then `session N STATUS` for each session, and nothing else.
     def self.statuses(bytes, domains:, introductions:, sessions:)
       lines = bytes.b.lines
       if lines.size == 1 && (refusal = lines.first.match(/\Arefused ([ -~]+)\n\z/))
@@ -66,11 +78,16 @@ module Erx
       counts = { 'domain' => domains, 'introduce' => introductions, 'session' => sessions }
       expected = counts.flat_map { |kind, count| Array.new(count) { |index| [kind, index] } }
       unless lines.size == expected.size &&
-             lines.zip(expected).all? { |line, (kind, index)| line.match?(/\A#{kind} #{index} -?[0-9]+\n\z/) }
+             lines.zip(expected).all? { |line, (kind, index)| line.match?(/\A#{kind} #{index} -?[0-9]+#{TAILS[kind]}\n\z/) }
         raise Error, 'domain planner reply is not one status per domain, introduction and session'
       end
 
-      statuses = lines.map { |line| Integer(line.split.last, 10) }
+      statuses = lines.map do |line|
+        case line.split
+        in [_, _, status] then Integer(status, 10)
+        in [_, _, _, 'reserve', *facts] then Reserve.new(*facts.map { |fact| Integer(fact, 10) })
+        end
+      end
       { 'domains' => statuses.first(domains), 'introductions' => statuses.drop(domains).first(introductions),
         'sessions' => statuses.drop(domains + introductions) }
     end

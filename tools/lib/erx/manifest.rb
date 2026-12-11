@@ -358,7 +358,10 @@ module Erx
         system_cpus, system_rate = effective_share(system_share, parent_cpus)
         users_cpus, users_rate = effective_share(users_share, parent_cpus)
         invalid('system grant has no execution capacity', 'machine.system_share') unless system_rate.positive?
-        invalid('system and users exceed the root CPU rate', 'machine.shares') if system_rate + users_rate > population(parent_cpus)
+        if system_rate + users_rate > population(parent_cpus)
+          invalid("system and users shares' rates in CPUs (#{cpus(system_rate)} + #{cpus(users_rate)}) exceed " \
+                  "the root's (#{population(parent_cpus)})", 'machine.shares')
+        end
         root_memory = number(machine, 'root_memory')
         baseline = number(machine, 'system_baseline')
         page = @codec.constant('page_size')
@@ -703,6 +706,14 @@ module Erx
 
       def population(mask)
         mask.to_s(2).count('1')
+      end
+
+      # A rate of CPUs as a decimal where it is whole thousandths, 3.1 for 31/10, and
+      # else exactly, 30000001/10000000.
+      def cpus(rate)
+        return rate.to_s unless (rate * 1000).denominator == 1
+
+        format('%.3f', rate).sub(/\.?0+\z/, '')
       end
 
       def effective_share(share, parent)
@@ -3509,7 +3520,14 @@ module Erx
                                            templates: sessions.map { |session| session.fetch('template') }))
         invalid("the domain library refuses the manifest's view: #{statuses.fetch('refused').delete_prefix('manifest: ')}", 'view') if statuses.key?('refused')
         order.zip(statuses.fetch('domains')).each do |index, status|
-          refuse_plan(status, "configured domain #{domains.fetch(index).fetch('name')}", 'domain')
+          name = domains.fetch(index).fetch('name')
+          case status
+          in { rates:, rates_max:, system_rate:, system_reserve: }
+            invalid("configured domains' CPU grants in boot order through #{name} total #{grouped(rates)} mcpu, over " \
+                    "the #{grouped(rates_max)} mcpu the system share (#{grouped(system_rate)} mcpu) leaves after its " \
+                    "reserve (#{system_reserve} per mille)", 'domain')
+          in Integer then refuse_plan(status, "configured domain #{name}", 'domain')
+          end
         end
         rows.fetch('introductions').zip(statuses.fetch('introductions')).each do |row, status|
           names = row.values_at('from', 'to').map { |index| domains.fetch(index).fetch('name') }
@@ -3566,6 +3584,9 @@ module Erx
         name = (@codec.schema.statuses || {}).key(status) || status
         invalid("the domain library refuses #{what} with #{name}", field)
       end
+
+      # A count with its thousands grouped, 3,100 for 3100.
+      def grouped(count) = count.to_s.reverse.scan(/\d{1,3}/).join(',').reverse
 
       # The planner's view (DomainPlanner#call): the packed manifest, each archive entry
       # with the bytes it will start with, the configured rows in boot order, each

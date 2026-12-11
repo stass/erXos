@@ -581,11 +581,11 @@ class DomPlannerTest < Minitest::Test
     end
     source = shares.join + @source.delete_suffix(DOMAINS).sub("  domains 1\n", "  domains 2\n")
                                   .sub('max_domains 1', 'max_domains 4') + rows.join
-    refused(source, 'domain', /configured domain beta with inval/)
+    refused(source, 'domain', /configured domains' CPU grants in boot order through beta total 2,326 mcpu, over the 2,325 mcpu the system share \(3,100 mcpu\) leaves after its reserve \(250 per mille\)\z/)
   end
 
   def test_a_third_whole_cpu_past_the_reserve_fails_the_build
-    refused(with_domains('alpha', 'beta', 'gamma'), 'domain', /configured domain gamma with inval/)
+    refused(with_domains('alpha', 'beta', 'gamma'), 'domain', /configured domains' CPU grants in boot order through gamma total 2,700 mcpu, over the 2,325 mcpu the system share \(3,100 mcpu\) leaves after its reserve \(250 per mille\)\z/)
   end
 
   # No manifest leaves a principal short of its configured domains: its memory is derived
@@ -1300,6 +1300,9 @@ class DomPlannerTest < Minitest::Test
     assert_equal({ 'domains' => [0, -6], 'introductions' => [-7], 'sessions' => [-12] },
                  Erx::DomainPlanner.statuses("domain 0 0\ndomain 1 -6\nintroduce 0 -7\nsession 0 -12\n",
                                              domains: 2, introductions: 1, sessions: 1))
+    assert_equal({ 'domains' => [Erx::DomainPlanner::Reserve.new(rates: 2326, rates_max: 2325, system_rate: 3100, system_reserve: 250)],
+                   'introductions' => [], 'sessions' => [] },
+                 Erx::DomainPlanner.statuses("domain 0 -1 reserve 2326 2325 3100 250\n", domains: 1, introductions: 0, sessions: 0))
     ["domain 0 0\ndomain 1 0\nintroduce 0 0\n", "domain 1 0\ndomain 0 0\nintroduce 0 0\nsession 0 0\n",
      "domain 0 0\ndomain 1 x\nintroduce 0 0\nsession 0 0\n", "domain 0 0\nintroduce 0 0\ndomain 1 0\nsession 0 0\n",
      "domain 0 0\ndomain 1 0\nintroduce 1 0\nsession 0 0\n", "domain 0 0\ndomain 1 0\nsession 0 0\nintroduce 0 0\n",

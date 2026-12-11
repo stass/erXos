@@ -1232,26 +1232,38 @@ typedef struct erx_dom_unit_plan {
 	erx_dom_step_t	steps[ERX_DOM_UNIT_STEPS];
 } erx_dom_unit_plan_t;
 
-/* Which grant of a domain a plan found with no effective grant on this machine. */
+/*
+ * Which grant of a domain a plan refused for a reason its status alone would lose: one
+ * with no effective grant on this machine, or a configured domain's that would take
+ * system's reserve.
+ */
 typedef enum erx_dom_refused {
 	ERX_DOM_REFUSED_NONE = 0,	/* a plan made, or refused for another reason */
 	ERX_DOM_REFUSED_GRANT,		/* spec.grant, the domain's own */
-	ERX_DOM_REFUSED_SPACES		/* spec.spaces, its sub-space group's */
+	ERX_DOM_REFUSED_SPACES,		/* spec.spaces, its sub-space group's */
+	ERX_DOM_REFUSED_RESERVE		/* spec.grant, past what system's reserve leaves */
 } erx_dom_refused_t;
 
 /*
- * The facts of a refusal that its status alone would lose (docs/design-runtime.md,
- * "CPUs and threads"): a grant that has no effective grant on this machine, because its
- * CPU set names no online CPU, its quota is 0 or its period is out of range, which no
- * manifest check or request check fully sees, since only the booted machine decides its
- * CPUs. The plan finds them and
- * the caller that knows the domain's name reports them.
+ * The facts of a refusal that its status alone would lose. ERX_DOM_REFUSED_GRANT and
+ * ERX_DOM_REFUSED_SPACES (docs/design-runtime.md, "CPUs and threads"): a grant that has
+ * no effective grant on this machine, because its CPU set names no online CPU, its quota
+ * is 0 or its period is out of range, which no manifest check or request check fully
+ * sees, since only the booted machine decides its CPUs. ERX_DOM_REFUSED_RESERVE
+ * (docs/design-system.md, "The manifest", property 13): the configured domains' grants
+ * with this one's sum past what system's share leaves after its reserve. The plan finds
+ * them and the caller that knows the domain's name reports them.
  */
 typedef struct erx_dom_refusal {
 	erx_dom_refused_t what;
-	const char	*reason;	/* erx_grant_effective's, a static string */
+	const char	*reason;	/* erx_grant_effective's, a static string; NULL for RESERVE */
 	uint64_t	cpuset;		/* the grant's CPU set as declared */
 	uint64_t	cpus_online;	/* the machine's CPUs */
+	/* ERX_DOM_REFUSED_RESERVE's, each rate in thousandths of a CPU: */
+	uint64_t	rates;		/* the configured domains' grants with this one's */
+	uint64_t	rates_max;	/* the most system's reserve leaves them */
+	uint64_t	system_rate;	/* system's share */
+	uint32_t	system_reserve;	/* its reserve, in thousandths of it */
 } erx_dom_refusal_t;
 
 /*

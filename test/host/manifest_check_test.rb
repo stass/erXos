@@ -1241,7 +1241,7 @@ class ManifestCheckTest < Minitest::Test
 
   def test_shares_over_the_root_rate_are_refused
     refused(Erx::Manifest::Invalid, 'machine.shares', changed(@source.sub('quota_ns 31000000', 'quota_ns 40000000')),
-            message: /system and users exceed the root CPU rate/)
+            message: /system and users shares' rates in CPUs \(4 \+ 0\.9\) exceed the root's \(4\)/)
   end
 
   # The development manifest with root_memory set to bytes.

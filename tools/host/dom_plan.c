@@ -49,7 +49,10 @@
  * It prints `domain N STATUS` for each order line and then `introduce N
  * STATUS` for each introduce line and then `session N STATUS` for each
  * session line, N its place among its kind from 0 and
- * STATUS erx_status_t's value, and exits 0; a plan refused is not
+ * STATUS erx_status_t's value, and exits 0. A domain the library refuses
+ * because the configured grants would take system's reserve adds
+ * ` reserve RATES MOST SYSTEM_RATE SYSTEM_RESERVE`, its refusal's facts
+ * (erx_dom_refusal_t), so the check can say why. A plan refused is not
  * recorded, and the planning goes on. A view the library refuses prints
  * `refused REASON` alone and exits 0. A malformed input prints nothing and
  * exits 2.
@@ -316,7 +319,11 @@ main(int argc, char **argv)
 		status = erx_dom_plan_configured(&lib.view, ERX_SYSTEM_DOMAIN_ID + 1 + place, row, ERX_DOM_PID_NONE, &plan);
 		if (status == ERX_OK)
 			status = erx_dom_plan_record(&lib.view, &plan);
-		printf("domain %" PRIu32 " %d\n", place, (int)status);
+		printf("domain %" PRIu32 " %d", place, (int)status);
+		if (status != ERX_OK && plan.refusal.what == ERX_DOM_REFUSED_RESERVE)
+			printf(" reserve %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu32, plan.refusal.rates,
+			    plan.refusal.rates_max, plan.refusal.system_rate, plan.refusal.system_reserve);
+		printf("\n");
 	}
 	for (uint32_t index = 0; index < in.npairs; index++) {
 		a = in.pairs[index].a;

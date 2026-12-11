@@ -26,6 +26,7 @@
  * firmware resolves firmware request rows against the allow-list.
  */
 
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -504,7 +505,11 @@ run_case(const char *name, origin_pick_t pick,
 	default:
 		status = ERX_EINVAL;
 	}
-	printf("case %s %d\n", name, (int)status);
+	printf("case %s %d", name, (int)status);
+	if (status != ERX_OK && plan.refusal.what == ERX_DOM_REFUSED_RESERVE)
+		printf(" reserve=%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu32, plan.refusal.rates,
+		    plan.refusal.rates_max, plan.refusal.system_rate, plan.refusal.system_reserve);
+	printf("\n");
 	reset_view();
 }
 
@@ -1748,7 +1753,7 @@ static void
 effective_refusal(const char *name, erx_status_t status, const erx_dom_plan_t *plan)
 {
 	static const char *const what[] = { [ERX_DOM_REFUSED_NONE] = "none", [ERX_DOM_REFUSED_GRANT] = "grant",
-	    [ERX_DOM_REFUSED_SPACES] = "spaces" };
+	    [ERX_DOM_REFUSED_SPACES] = "spaces", [ERX_DOM_REFUSED_RESERVE] = "reserve" };
 	const erx_dom_refusal_t *const refusal = &plan->refusal;
 
 	if (refusal->what == ERX_DOM_REFUSED_NONE) {
@@ -1757,7 +1762,7 @@ effective_refusal(const char *name, erx_status_t status, const erx_dom_plan_t *p
 	}
 	printf("effective %s %d steps=%u refused=%s cpuset=%#llx online=%#llx: %s\n", name, (int)status,
 	    plan->nsteps, what[refusal->what], (unsigned long long)refusal->cpuset,
-	    (unsigned long long)refusal->cpus_online, refusal->reason);
+	    (unsigned long long)refusal->cpus_online, refusal->reason != NULL ? refusal->reason : "-");
 }
 
 /*

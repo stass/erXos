@@ -111,7 +111,8 @@ static erx_dom_principal_t *dom_principal(const erx_dom_view_t *, uint32_t);
 static bool	dom_grant_rate(const erx_grant_t *, uint64_t *);
 static bool	dom_grant_fits(const erx_grant_t *, const erx_grant_t *);
 static bool	dom_service_grant(const erx_dom_t *);
-static bool	dom_system_reserve(const erx_dom_view_t *, const erx_grant_t *);
+static bool	dom_system_reserve(const erx_dom_view_t *, const erx_grant_t *,
+		    erx_dom_refusal_t *);
 static bool	dom_limits_within(const erx_runtime_limits_t *,
 		    const erx_runtime_limits_t *);
 static bool	dom_strings(const erx_dom_spec_t *);
@@ -147,7 +148,8 @@ static erx_status_t dom_check_files(const erx_dom_spec_t *,
 static erx_status_t dom_check_sizes(const erx_dom_spec_t *,
 		    const erx_dom_view_t *, uint64_t *, uint64_t *);
 static erx_status_t dom_check_grants(const erx_dom_spec_t *,
-		    const erx_dom_view_t *, const erx_dom_principal_t *);
+		    const erx_dom_view_t *, const erx_dom_principal_t *,
+		    erx_dom_refusal_t *);
 static bool	dom_remains_hold(const erx_dom_view_t *, uint32_t);
 static bool	dom_keeps_principal_reserve(const erx_dom_view_t *,
 		    const erx_dom_principal_t *, uint64_t);
@@ -268,12 +270,15 @@ dom_service_grant(const erx_dom_t *dom)
  * grant added: their rates sum to at most system's rate less
  * system_reserve of it. A grant on system's CPUs takes at most its rate
  * there, and system's rate is at most its CPUs, so no separate per-CPU
- * clause is needed.
+ * clause is needed. A sum past it writes *refusal with the sum, the most
+ * the reserve leaves and the system share and reserve that set it; a
+ * rate that cannot be stated fails without one.
  */
 static bool
-dom_system_reserve(const erx_dom_view_t *view, const erx_grant_t *grant)
+dom_system_reserve(const erx_dom_view_t *view, const erx_grant_t *grant,
+    erx_dom_refusal_t *refusal)
 {
-	uint64_t system_rate, rate, rates;	/* rates starts at grant's */
+	uint64_t system_rate, rate, rates, most;	/* rates starts at grant's */
 	uint64_t keep = DOM_MILLI - view->system_reserve;
 
 	if (view->system_reserve > DOM_MILLI ||
@@ -288,10 +293,17 @@ dom_system_reserve(const erx_dom_view_t *view, const erx_grant_t *grant)
 			return (false);
 	}
 	/*
-	 * Each rate is at most 64,000, and there are at most 2^32 - 1 records
-	 * and grant, so rates is under 2^48 and rates * DOM_MILLI under 2^58.
+	 * system_rate is at most 64,000, so system_rate * keep is under 2^26.
+	 * rates is an integer, so rates <= floor(system_rate * keep / DOM_MILLI)
+	 * exactly when rates * DOM_MILLI <= system_rate * keep.
 	 */
-	return (rates * DOM_MILLI <= system_rate * keep);
+	most = system_rate * keep / DOM_MILLI;
+	if (rates <= most)
+		return (true);
+	*refusal = (erx_dom_refusal_t){ .what = ERX_DOM_REFUSED_RESERVE, .rates = rates,
+	    .rates_max = most, .system_rate = system_rate,
+	    .system_reserve = view->system_reserve };
+	return (false);
 }
 
 static bool
@@ -482,17 +494,17 @@ dom_check_sizes(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
  * The grants fit the CPU parent the origin selects (docs/design-system.md,
  * "The domain library"): system for a configured domain, which must also
  * leave system's reserve, else the principal's group; and the sub-space
- * group's grant fits the domain's.
+ * group's grant fits the domain's. A grant past the reserve writes *refusal.
  */
 static erx_status_t
 dom_check_grants(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
-    const erx_dom_principal_t *principal)
+    const erx_dom_principal_t *principal, erx_dom_refusal_t *refusal)
 {
 	static const erx_grant_t none;
 
 	if (spec->origin.kind == ERX_DOM_CONFIGURED) {
 		if (!dom_grant_fits(&spec->grant, &view->system_grant) ||
-		    !dom_system_reserve(view, &spec->grant))
+		    !dom_system_reserve(view, &spec->grant, refusal))
 			return (ERX_EINVAL);
 	} else if (!dom_grant_fits(&spec->grant, &principal->share)) {
 		return (ERX_EINVAL);
@@ -1344,7 +1356,7 @@ dom_plan_in(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 	if (spec->origin.kind == ERX_DOM_REQUEST &&
 	    (!dom_add(spec->memory, spec->outer, &wall) || wall > principal->ceiling_wall))
 		return (ERX_EINVAL);
-	if ((status = dom_check_grants(spec, view, principal)) != ERX_OK)
+	if ((status = dom_check_grants(spec, view, principal, &plan->refusal)) != ERX_OK)
 		return (status);
 
 	plan->spec = *spec;

@@ -795,7 +795,8 @@ item(id: :machine_grant_principal_erlang_apps_erx, title: "the machine grant's p
 item(id: :manifest_check_refusal_property_12_names, title: "manifest check, `tools/host/dom_plan.c`: a refusal of property 12 names the status...", severity: :low) {
   body(text: """
     manifest check, `tools/host/dom_plan.c`: a refusal of property 12 names the
-    status alone (`inval` covers a grant past `system`, the reserve, files and limits),
+    status alone (`inval` covers a grant past `system`, files and limits; a grant past
+    system's reserve names its sum and the reserve),
     so the operator cannot tell which sum failed; and the fuzz target's
     "a second plan of one id is refused" holds by the full table (`max_domains` 2 in
     `tools/fuzz/dom_core_fuzz.c`), not by the duplicate-id check. Have the planner print

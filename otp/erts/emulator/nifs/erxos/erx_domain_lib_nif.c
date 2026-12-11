@@ -108,8 +108,11 @@ status_term(ErlNifEnv *env, erx_status_t status)
  * A creating entry's refusal. Where the plan found a grant of the domain with no
  * effective grant on this machine, {error, {einval, Text}}, Text naming the grant, why,
  * its CPU set and the machine's (docs/design-runtime.md, "CPUs and threads"), which the
- * domain service's log line prints after the domain's name; else status_error's. Every
- * byte of Text is the library's own: a static reason and two numbers.
+ * domain service's log line prints after the domain's name; where it found the configured
+ * domains' grants past what system's reserve leaves, the same with Text naming their sum,
+ * that most and the system share and reserve it came from (docs/design-system.md, "The
+ * manifest", property 13); else status_error's. Every byte of Text is the library's own:
+ * a static reason and numbers.
  */
 static ERL_NIF_TERM
 refusal_error(ErlNifEnv *env, erx_status_t status, const erx_dom_refusal_t *refusal)
@@ -120,9 +123,15 @@ refusal_error(ErlNifEnv *env, erx_status_t status, const erx_dom_refusal_t *refu
 
 	if (refusal->what == ERX_DOM_REFUSED_NONE)
 		return (status_error(env, status));
-	length = enif_snprintf(text, sizeof(text), "%s%s (its CPU set %#llx, the machine's %#llx)",
-	    refusal->what == ERX_DOM_REFUSED_SPACES ? "the sub-space grant: " : "", refusal->reason,
-	    (unsigned long long)refusal->cpuset, (unsigned long long)refusal->cpus_online);
+	if (refusal->what == ERX_DOM_REFUSED_RESERVE)
+		length = enif_snprintf(text, sizeof(text), "configured domains' CPU grants total %llu mcpu, "
+		    "over the %llu mcpu the system share (%llu mcpu) leaves after its reserve (%u per mille)",
+		    (unsigned long long)refusal->rates, (unsigned long long)refusal->rates_max,
+		    (unsigned long long)refusal->system_rate, (unsigned)refusal->system_reserve);
+	else
+		length = enif_snprintf(text, sizeof(text), "%s%s (its CPU set %#llx, the machine's %#llx)",
+		    refusal->what == ERX_DOM_REFUSED_SPACES ? "the sub-space grant: " : "", refusal->reason,
+		    (unsigned long long)refusal->cpuset, (unsigned long long)refusal->cpus_online);
 	if (length < 0 || (size_t)length >= sizeof(text))
 		return (status_error(env, status));
 	memcpy(enif_make_new_binary(env, (size_t)length, &binary), text, (size_t)length);
