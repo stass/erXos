@@ -88,16 +88,16 @@ class ErxProgramStartTest < Minitest::Test
   BASE = '#{image => <<"bin/args">>, pid => 5, ppid => 1, pgid => 5, argv => [<<"args">>], env => [], ' \
          'cwd => <<"/">>, spawn => false, sigmask => [], sigignore => [], umask => 8#022}'
 
-  # AtBound(Over): Base with argv grown until its frame, with the data area's value at its
-  # longest encoding (the largest u64), is Over bytes past prog_frame_max. Empty arguments,
-  # five bytes of frame for one of the args total each, take it past the total's reach; the
-  # last argument pads it, adding its length and five bytes. The 4 slots stand for any slot
+  # AtBound(Over): Base with argv grown until its frame, with the data area's and the file
+  # gate's values at their longest encodings, as start/1 checks them, is Over bytes past
+  # prog_frame_max. Empty arguments, five bytes of frame for one of the args total each, take
+  # it past the total's reach; the last argument pads it, adding its length and five bytes. The 4 slots stand for any slot
   # count, which all encode alike, so the frame is the one start/1 checks.
   AT_BOUND = <<~ERLANG
     AtBound = fun(Over) ->
                   Argv = [<<"args">> | lists:duplicate(30000, <<>>)],
                   Filled = Base\#{argv => Argv},
-                  {ok, Frame} = erx_prog_grammar:build_start(erx_program:message(Filled, 16#ffffffffffffffff, 4, {none, []})),
+                  {ok, Frame} = erx_prog_grammar:build_start(erx_program:message(Filled, {16#ffffffffffffffff, 16#fffffffffffffffe}, 4, {none, []})),
                   Pad = #{FRAME_MAX} + Over - byte_size(term_to_binary(Frame)) - 5,
                   Filled\#{argv => Argv ++ [binary:copy(<<"a">>, Pad)]}
               end,
