@@ -219,7 +219,9 @@ from one counter, so a tag names one of them at most.
 -type key() :: {grantee(), installed()}.
 -type pair() :: {ServerId :: id(), GranteeId :: id()}.
 -type pending() :: introducing | minting | installing.
--type reason() :: {introduce, term()} | bad_reply | {deadline, pending()}.
+%% Why an operation failed: its introduction's answer, its server's refusal (refused),
+%% a reply that names no facet the server owns (bad_reply), or its deadline.
+-type reason() :: {introduce, term()} | refused | bad_reply | {deadline, pending()}.
 %% The service whose grant a session's ready report marks, the display its start named.
 -type marked() :: {display, name()} | none.
 %% A session's part in app trees, which the service decides: the app name it may
@@ -647,8 +649,8 @@ on_event({minted, Origin, Tag, Reply}, State) ->
                     {_, Installed} = Key,
                     {[{install, Tag, GranteeId, Installed, interface(Key, State), Facet}],
                      set_grant(Key, {installing, Pair, Tag, Facet}, State)};
-                refused ->
-                    fail_pending(Key, Pair, Tag, bad_reply, State)
+                {error, Reason} ->
+                    fail_pending(Key, Pair, Tag, Reason, State)
             end;
         {_Key, {minting, _Pair, Tag}} ->
             drop(wrong_domain, {minted, Origin}, State);
@@ -899,13 +901,17 @@ is_owned(Pid, {Id, Node}, #{owner := Owner}) ->
     %% erx-seed: domain-mints-owner-node
     node(Pid) =:= Node andalso Owner(Pid) =:= Id.
 
-%% The facet a mint's reply for the grant Key installs, or refused (docs/design-system.md,
-%% "the mint's reply"). The reply is untrusted. For a service of an interface
-%% abi/services declares served_as tree it is {ok, {Pid, GrantNo}, Tree}, Tree a plain name
-%% (the 9P grammar's is_name/1) and installed as {{Pid, GrantNo}, Tree, Rights} with the rights of the grant's
-%% limits (grant_limits/2), which the manifest states and no reply sets; for any other
-%% service it is {ok, Pid}, installed as the pid. Either way Pid is owned by the ready
-%% server ServerId, and any other reply is refused.
+%% The facet a mint's reply for the grant Key installs, or {error, Reason} for none
+%% (docs/design-system.md, "the mint's reply"). The reply is untrusted. The server's
+%% refusal crosses as the atom refused whatever its reason (erx_facet:minted/2), and
+%% fails as refused. For a service of an interface abi/services declares served_as
+%% tree the facet is {ok, {Pid, GrantNo}, Tree}, Tree a plain name (the 9P grammar's
+%% is_name/1), installed as {{Pid, GrantNo}, Tree, Rights} with the rights of the
+%% grant's limits (grant_limits/2), which the manifest states and no reply sets; for
+%% any other service it is {ok, Pid}, installed as the pid. Either way Pid is owned by
+%% the ready server ServerId. Any other reply fails as bad_reply.
+admitted(refused, _ServerId, _Key, _State) ->
+    {error, refused};
 admitted(Reply, ServerId, Key, State) ->
     case lists:member(interface(Key, State), ?ERX_TREE_SERVICES) of
         true -> admitted_tree(Reply, ServerId, Key, State);
@@ -917,19 +923,19 @@ admitted_tree({ok, {Pid, No} = Grant, Tree}, ServerId, Key, State) when is_pid(P
     %% erx-seed: domain-mints-tree-name
     case is_owned_by(Pid, ServerId, State) andalso erx_9p_grammar:is_name(Tree) of
         true -> {ok, erx_fs_grants:facet(Grant, Tree, grant_limits(Key, State))};
-        false -> refused
+        false -> {error, bad_reply}
     end;
 admitted_tree(_Reply, _ServerId, _Key, _State) ->
-    refused.
+    {error, bad_reply}.
 
 admitted_message({ok, Pid}, ServerId, State) when is_pid(Pid) ->
     case is_owned_by(Pid, ServerId, State) of
         %% erx-seed: domain-mints-refuse-own
         true -> {ok, Pid};
-        false -> refused
+        false -> {error, bad_reply}
     end;
 admitted_message(_Reply, _ServerId, _State) ->
-    refused.
+    {error, bad_reply}.
 
 %% Whether the ready server ServerId, a configured row's incarnation or an app tree's
 %% providing session, owns Pid.

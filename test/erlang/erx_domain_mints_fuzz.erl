@@ -189,7 +189,7 @@ minted(#shell{mints = Mints, ids = Ids} = Shell) ->
         end,
     Reply = case rand:uniform(6) of
                 1 -> random_term();
-                2 -> pick([{error, busy}, {ok, self()}, {ok, Facet, extra}, ok, {ok, fun() -> Facet end},
+                2 -> pick([refused, {error, busy}, {ok, self()}, {ok, Facet, extra}, ok, {ok, fun() -> Facet end},
                            {ok, {Facet, 1}, <<"../x">>}, {ok, {Facet, 1}, <<"a/b">>}, {ok, Facet},
                            {ok, {Facet, 1}, <<"t">>}, {ok, {Facet, 9}, <<"data">>}, {ok, Facet, <<"data">>},
                            {ok, {Facet, 0}, <<"data">>}, {ok, {Facet, -1}, <<"data">>},

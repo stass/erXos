@@ -47,7 +47,7 @@ module ErxDomainMintsFuzz
       Erx::FuzzSeed::Seed.new(name: 'domain-mints-refuse-own',
                               fault: "a reply check that refuses the server's own facet",
                               from: '{ok, Pid}',
-                              to: 'refused', verdict: 'check_failed'),
+                              to: '{error, bad_reply}', verdict: 'check_failed'),
       Erx::FuzzSeed::Seed.new(name: 'domain-mints-tree-name',
                               fault: 'a reply check that takes any tree',
                               from: 'erx_9p_grammar:is_name(Tree)',

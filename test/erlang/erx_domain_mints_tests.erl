@@ -396,9 +396,13 @@ malformed_tags_match_nothing_test() ->
                   [{dropped, unknown_tag, {minted, 5}}], [{dropped, unknown_tag, {installed, 6}}]], Actions),
     ?assertEqual({minting, {5, 6}, 1}, grant(State)).
 
+%% A server's refusal crosses as the atom refused (erx_facet:minted/2), and the
+%% operation fails for that reason, not as a malformed reply: a tree with nothing to
+%% serve on this boot refuses every later grant, which is no defect of the server.
 refused_mint_fails_and_stays_failed_test() ->
-    {_, State} = run([{minted, 5, 1, {error, enospc}}, ready(?T, 7, #{})], minting()),
-    ?assertEqual({failed, {5, 6}, bad_reply}, grant(State)).
+    {[Actions, _], State} = run([{minted, 5, 1, refused}, ready(?T, 7, #{})], minting()),
+    ?assertEqual([{disarm, 1}, {failed, {?G, data}, {5, 6}, refused}], Actions),
+    ?assertEqual({failed, {5, 6}, refused}, grant(State)).
 
 wrong_provider_claiming_data_is_refused_test() ->
     {Actions, State} = run([ready(?T, 7, #{data => mint(7)}), ready(?G, 6, #{})], new()),

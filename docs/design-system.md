@@ -3432,7 +3432,7 @@ restarts, the grantee finds the name absent or its facet dead, and
 treats both as the service being unavailable.
 
 **Failure.** A failed operation is logged, with the step it failed in: the
-introduction's error, a bad reply, or the deadline in `introducing`,
+introduction's error, the server's refusal, a bad reply, or the deadline in `introducing`,
 `minting` or `installing`, which names the party that was silent. It stays
 failed for its pair until either incarnation changes: the domain service
 retries nothing and ends neither domain over it. A service that cannot
