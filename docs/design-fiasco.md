@@ -2302,16 +2302,18 @@ to drive, and the PCIe domain, since nothing on the page uses a PCIe function;
 each would only cost boot time on the emulator's one core.
 `Manifest::Edit.without_domain` takes a domain out as if it had never been written
 in: its record, the units it holds, the services it serves with their display
-records and the system domain's facets of them, the facets that grant it a
-service the system domain serves, and the limits, share and
+records and the facets that grant them, to the system domain, to root's template
+or to another configured domain, the facets that grant it a service, whether the
+system domain or another domain serves it, and the limits, share and
 runtime limits only it names; it gives the room back where the manifest reckons
 it (the principal's memory, and the machine's `root_memory`, including the
-domain's units' DMA memory, and `max_domains`), so
+domain's units' DMA memory, and `max_domains`), and the connections those
+facets made leave room in the quotas that held them, which the build's count
+(property 20) admits, so
 the result keeps the development manifest's margin and gains no record, grant or
-authority it lacks. A domain whose service another domain or another principal's
-template is granted, that is granted a service another domain serves, or whose
-removal would leave a record naming one it took, is refused, since what such a
-grant takes is reckoned only in the manifest's comments. The room given up stays
+authority it lacks. A domain whose service another principal's template is
+granted, or whose removal would leave a record naming one it took, is refused,
+since what such a grant takes is reckoned only in the manifest's comments. The room given up stays
 outside the root's memory; no domain gains it, and the 300 mcpu the three shares
 took, with what the reserve leaves beside the configured domains' grants, is what
 the system share's reserve leaves free for the
