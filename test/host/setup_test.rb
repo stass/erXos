@@ -129,6 +129,20 @@ class SetupDecisionsTest < Minitest::Test
     File.join(root, 'build/third_party/musl').tap { |directory| FileUtils.mkdir_p(directory) }
   end
 
+  def test_a_built_fiasco_whose_inputs_changed_is_a_step_to_run
+    with_tree do |root, runner, _sample, _sha|
+      setup = setup_for(root, runner)
+      fiasco = Erx::Fiasco.new(root: root, runner: runner)
+      [fiasco.kernel_path, fiasco.image_path].each do |file|
+        FileUtils.mkdir_p(File.dirname(file))
+        File.write(file, 'built')
+      end
+      # Both outputs exist, but no capture of the current sources does: the
+      # packer would refuse, so setup must not call the build done.
+      refute setup.send(:fiasco_built?)
+    end
+  end
+
   def test_source_valid_accepts_only_its_own_marker
     with_tree do |root, runner, _sample, _sha|
       setup = setup_for(root, runner)

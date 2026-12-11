@@ -45,6 +45,16 @@ module Erx
     MAX_TOTAL = 1024 * 1024 * 1024
     MAX_FILES = 100_000
 
+    # Whether the recorded build inputs still match the repository: the one rule
+    # the packer's audit (verify) enforces and setup consults, so a build the
+    # packer would refuse is a build setup runs again.
+    def self.current?(root:)
+      new(root: root).verify
+      true
+    rescue Error
+      false
+    end
+
     def initialize(root:)
       @project = File.realpath(root)
       @build = File.join(@project, 'build/fiasco')

@@ -171,10 +171,12 @@ module Erx
       false
     end
 
-    # The kernel and the first stage a build reads, left by `build fiasco`.
+    # The kernel and the first stage a build reads, left by `build fiasco` from the
+    # sources as they are now: the packer refuses the image when FiascoInputs no
+    # longer matches them, so setup asks FiascoInputs the same question.
     def fiasco_built?
       fiasco = Fiasco.new(root: @root, runner: @runner)
-      [fiasco.kernel_path, fiasco.image_path].all? { |file| File.file?(file) }
+      [fiasco.kernel_path, fiasco.image_path].all? { |file| File.file?(file) } && FiascoInputs.current?(root: @root)
     end
 
     def source_valid?(id) = @dependencies.fetched?(id)

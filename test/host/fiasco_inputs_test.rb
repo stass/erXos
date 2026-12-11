@@ -64,6 +64,21 @@ class FiascoInputsTest < Minitest::Test
     end
   end
 
+  def test_current_is_the_rule_setup_and_the_packer_share
+    with_inputs do |root, source, inputs, _record|
+      assert Erx::FiascoInputs.current?(root: root)
+      File.write(source, "// changed\nint banner;\n")
+      refute Erx::FiascoInputs.current?(root: root)
+      assert_raises(Erx::Error) { inputs.verify }
+    end
+  end
+
+  def test_current_is_false_before_any_capture
+    Dir.mktmpdir do |root|
+      refute Erx::FiascoInputs.current?(root: File.realpath(root))
+    end
+  end
+
   def test_capture_is_read_only_and_records_the_bytes_that_were_copied
     with_inputs do |_root, source, inputs, record|
       captured = File.join(inputs.part('kernel'), 'src/banner.cpp')
