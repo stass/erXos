@@ -584,7 +584,12 @@ adds an open naming the same description, so they share one offset
 and one authority, and the owner's open is closed once, by the core,
 when the last of them goes. The description names that open by its
 owner and the number the owner gave it, so a child's share outlives
-the parent that opened it. A program's namespace table comes with its
+the parent that opened it. A place that its handler serves the core
+answers by handing the path back, whole and absolute, and the program
+sends the same call to its handler instead, so a program never needs
+to know in advance which side serves a path; each open is then
+carried only the way of the side that made it, and the working
+directory is kept by the core alone. A program's namespace table comes with its
 start, beside its working directory, user and group, and is replaced
 whole only when a window's `/dev` stands in at its first open of
 `/dev/draw`. At a server, the core answers from memory what the tree's
@@ -622,12 +627,13 @@ filled from empty, so a close never overtakes a record handed on
 before it, nor a cancel its record. In a session that port is one
 port of the program driver, opened when the core is laid out at the
 first program's start and kept as long as the runtime; it hands each
-program's records to that program's handler, and when it takes a
+record to the process that owns its tree in that runtime, never to a
+program's handler, and when it takes a
 program's end it lets go of the program's data area, which nothing
-queued reads any more. Each handler is an owner of the core, and the
+queued reads any more. Each such owner is a row of the core, and the
 only process whose replies its records take; the port monitors it
-before anything reaches it, and the handler's end, however it comes,
-is that owner's end, which answers `EIO` every record it still held,
+before anything reaches it, and the owner's end, however it comes,
+ends the row, which answers `EIO` every record it still held,
 so no record outlives the process it was handed to and no ended
 program's place in the core stays taken. Whether to wake the port is part
 of what every call of the core returns, worked out from the queue

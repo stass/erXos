@@ -1105,8 +1105,12 @@ a reference to an **object** and the descriptor flag `FD_CLOEXEC`, so
 `F_SETFD` changes one slot, as POSIX divides them. An object is one of a
 closed set of kinds: a pipe end
 ([design-pipes.md](design-pipes.md#ends-in-liberx)), which holds its own
-`O_NONBLOCK`; a file, an **open** of the handler's table, which names the
-file's open-file description in the session; a directory, an open;
+`O_NONBLOCK`; a file, an **open** of its image's open table in the
+session's file core, which names the file's description there, or,
+for a place the handler serves, an open of the handler's, each
+carried only its own way, the gate's or the channel's
+([design-file-requests.md](design-file-requests.md#the-tmp-step));
+a directory, an open;
 `null`; a terminal, an open on the session's `/dev/tty`
 or, in the second tier, on a pseudo-terminal; in the second tier, a
 socketpair end, the read end of one pipe and the write end of another
