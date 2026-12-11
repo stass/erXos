@@ -41,7 +41,6 @@
 #include <erx/file_core.h>
 
 #include "erx_file_core_impl.h"
-#include "erx_file_record_passes.h"
 
 #define	INDEX_BITS	16
 #define	INDEX_MASK	(ERX_FILE_IMAGES_MAX - 1)
@@ -344,9 +343,8 @@ decode(const image_t *im, uint8_t index, const void *msg, size_t msg_len, erx_fi
 {
 	const uint8_t *head = (const uint8_t *)msg + sizeof(erx_file_call_word_t);
 
-	return (erx_file_record_head_decode(ERX_FILE_CALLER, head, msg_len - sizeof(erx_file_call_word_t), room->copy,
-	    r) && erx_file_record_tail_decode(r, im->area.slots + (size_t)index * ERX_PROG_DATA_SLOT_BYTES,
-	    ERX_PROG_DATA_SLOT_BYTES));
+	return (erx_file_record_decode(ERX_FILE_CALLER, head, msg_len - sizeof(erx_file_call_word_t),
+	    im->area.slots + (size_t)index * ERX_PROG_DATA_SLOT_BYTES, ERX_PROG_DATA_SLOT_BYTES, room->copy, r));
 }
 
 /*
