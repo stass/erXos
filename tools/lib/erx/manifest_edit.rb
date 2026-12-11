@@ -173,8 +173,9 @@ module Erx
       #
       # Taken out: the domain's record; the units and windows it holds, and every drive
       # window that lies on a device of a unit it holds, another domain's too; the services it
-      # serves, each with its display record and the facets that grant it; the facets that
-      # grant it a service the system domain serves, which its system connection carries;
+      # serves, each with its display record and the facets that grant it, to the system
+      # domain, to root's template or to another configured domain; every facet that grants
+      # it a service, whether the system domain or another domain serves it;
       # and its limits, then the share and runtime limits they name, each unless a record
       # left in still names it (limits first, so limits another domain keeps keep their
       # share too). A window takes no budget, so it gives back no room.
