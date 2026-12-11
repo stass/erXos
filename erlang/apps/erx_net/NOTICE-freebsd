@@ -204,6 +204,9 @@ module erx_tcp_timer
 module erx_tcp_input
   sys/netinet/tcp_input.c tcp_do_segment tcp_dropwithreset cc_conn_init cc_ack_received cc_post_recovery tcp_xmit_timer
 
+module erx_tcp_autorcvbuf
+  sys/netinet/tcp_input.c tcp_autorcvbuf
+
 module erx_tcp_output
   sys/netinet/tcp_output.c tcp_output tcp_setpersist tcp_default_output cc_after_idle
   sys/netinet/tcp_fsm.h tcp_outflags
