@@ -579,7 +579,7 @@ statuses (S-R4). An option a command does not offer is a usage error;
 more options are later additions, each with its oracle test. Text
 compares as bytes, as FreeBSD's tools compare it under `LC_ALL=C`, the
 locale the oracle runs in. `ps`, `top` and `ls`, below, show the session's
-processes and files; `cat`,
+processes and files; `less` pages a file; `cat`,
 `echo` and the file utilities copy, print or change files as FreeBSD's
 do. The text filters:
 
@@ -767,7 +767,7 @@ FreeBSD's screen is (`usr.bin/top/screen.c`), and never inside a UTF-8
 sequence. `top` takes no keys, so `Ctrl-C` ends it as it ends any
 command. FreeBSD's interactive commands, `q` among them, read the keyboard
 in the line discipline's non-canonical mode, which an Erlang command sets
-through `erx_cmd:tty/2` as `vi` does
+through `erx_cmd:tty/2` as `less` and `vi` do
 ([design-vi.md](design-vi.md)); `top` does not offer them.
 
 With `-b` or `-n`, or when its output is not a terminal, `top` writes
@@ -782,6 +782,63 @@ and a negative `number` are each reported with FreeBSD's warning, such as
 ignored, and `top` runs on; any other option is a usage error. A display
 costs one read of the table, as `ps` does, and `top` sleeps between
 displays, so it loads the session as one `ps` per `time` does.
+
+**`less [file]`** pages a file, the common path of FreeBSD's `less`,
+which is GNU less, read from its manual (`contrib/less/less.nro` at
+`release/15.1.0`, SHA-256
+`9036dd3fc61c7e8764a194266a60a35899f9731476fd5318aa1bf1c3d5181d1f`).
+Where standard output is the terminal and `erx_cmd:tty/2` answers for
+standard input, it sets the line discipline's non-canonical mode with
+echo off, keeping `ISIG`, so `Ctrl-C` ends it as it ends any command,
+and sets the `termios` back when it quits; a job killed in raw mode
+leaves it to the terminal's holder rule, as any job does. It draws a
+window of the terminal's height less one line, from the size the
+terminal reports, else `LINES` and `COLUMNS`, else 24 by 80, as less
+takes the window system's size first, and redraws at a change of size
+(`{erx_cmd, winch}`, then `tty/2` with `winsize`). Space, `f`, `Ctrl-F`,
+`Ctrl-V` and Page Down move a window forward; `b`, `Ctrl-B` and Page Up
+a window back; `j`, Return, `e`, `Ctrl-E`, `Ctrl-N` and the down arrow a
+row forward; `k`, `y`, `Ctrl-Y`, `Ctrl-P`, `Ctrl-K` and the up arrow a
+row back; `g` and `<` go to the top, `G` and `>` to the end; `q` and `Q`
+quit; any other key does nothing. Forward movement stops where the
+window ends at the file's last row. `/pattern` then Return searches
+forward from the first line shown and puts the matching line first, `n`
+repeats the search from the line after the first one shown and `N`
+backward from the line before it, as less's repeated searches start,
+and an empty pattern repeats the last one; Escape or Backspace on an
+empty pattern leaves the prompt. A pattern is an extended regular
+expression as `grep -E` reads it, through `erx_grep_re`, matched against
+each line's bytes under `grep`'s match limit, case-sensitive, and
+`Pattern not found` takes the prompt's place until the next key. The
+prompt is less's default one: the file's name on the first prompt, with
+` (END)` when the window shows the end, then `(END)` at the end and `:`
+elsewhere. Lines longer than the terminal is wide fold, each character
+taking one column, and a row past the end of the file shows `~`. A key
+folds only the rows it needs: a line of printable ASCII is counted by
+arithmetic, and only the rows on the screen are built.
+
+No byte of the file reaches the terminal raw. A C0 control and DEL show
+in caret notation (`^[` for Escape, `^?` for DEL) and each byte that is
+not part of valid UTF-8 as `<9B>`, both in standout as less's
+`LESSBINFMT` default draws them; every other code point of the line
+escape's unsafe classes (`erx_text:unsafe/1`) shows as `<U+009B>`, as
+less's `LESSUTFBINFMT` default writes it; a tab shows as spaces to the
+next multiple of 8, and a carriage return before a newline is dropped.
+The file name and the pattern on the prompt show the same way. So a
+file's escape sequences show as text and never move the cursor, change
+the title or reach the clipboard.
+
+Where standard output is not the terminal, `less` writes its input as
+`cat` does, as FreeBSD's does. Where standard output is the terminal but
+standard input is not, as in `ls | less`, a command takes keys only from
+its standard input ([Interfaces](#interfaces)), so `less` cannot page:
+it writes its input whole, unpaged, in the same notation, so the bytes of
+a pipe reach the terminal no more raw than a file's. `less` holds its
+input whole, at most 16 MiB, well inside the command's heap limit (SH2),
+and refuses a larger one with `less: file: file too large`. It takes one file and
+no options, does not highlight matches, treats backspace overstriking as
+controls, and does not redraw after `fg`. Every other option or a second
+file is a usage error, and `less` with no file on a terminal is one too.
 
 **`ls [-1adl] [file ...]`** lists a file by the name given and a directory
 by the names it holds, sorted byte by byte, without those that start with

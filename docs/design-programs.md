@@ -69,7 +69,7 @@ erXos gives UNIX programs a POSIX-ish interface,
 so that they need not be ported to Erlang, without Linux binary
 compatibility or a Linux virtual machine, and grows it toward what QNX
 offers: shared libraries first static, then dynamic, `fork`, and terminals
-on which full-screen programs such as `less` and `hexedit` run. Users run
+on which full-screen programs such as `hexedit` run. Users run
 toybox's applets and their own tools from the command shell; ported
 programs run commands of their own, Erlang commands among them; and every
 one of them is code of unknown provenance relative to the session that runs
@@ -2878,8 +2878,9 @@ the missing `fork`: the first tier stays without `fork` at the cost of that
 `tar` case, which a first-tier user runs as two commands, the decompressor
 writing a file and `tar` reading it. Its applets that need a terminal,
 `fork` or process groups, such
-as `sh`, `less` and `setsid`, build in the second tier
-([The second tier](#the-second-tier)); those that report or change UNIX's
+as `sh` and `setsid`, build in the second tier
+([The second tier](#the-second-tier)); toybox has no `less`, and `less` is an
+Erlang command ([design-shell.md](design-shell.md#text-commands)); those that report or change UNIX's
 users, groups and logins, `login` among them, are not built, since erXos
 has a principal and a session in their place
 ([design-authority-ux.md](design-authority-ux.md#identity)); those that need priorities (`nice`)
@@ -3084,8 +3085,7 @@ makes and replies when the table gives the stop's answer, in the step
 that continues the job, whatever continues it. So the whole job
 stops, its other programs with it, `jobs` shows it stopped, and the call
 returns only once the job is continued: a full-screen program that calls
-`endwin` and then `kill(0, SIGTSTP)`, as `less` does, redraws only after
-`fg`. An Erlang command does the same with `erx_cmd:stop/1`
+`endwin` and then `kill(0, SIGTSTP)` redraws only after `fg`. An Erlang command does the same with `erx_cmd:stop/1`
 ([design-shell.md](design-shell.md#job-control)).
 
 **Status: `VSTATUS` and `SIGINFO`.** The tty's `VSTATUS` character, `^T`
@@ -3154,8 +3154,8 @@ processes do, so a ported shell runs job control in a pseudo-terminal:
   of those three in an orphaned group or one reported before a later
   `SIGCONT`, it answers at once. So a `kill` or a `raise` that stops the
   caller's own program returns only once the program is continued: a
-  full-screen program that calls `endwin` and then `kill(0, SIGTSTP)`, as
-  `less` does, redraws only after `fg`.
+  full-screen program that calls `endwin` and then `kill(0, SIGTSTP)`
+  redraws only after `fg`.
 * **Continuing.** A `SIGCONT` that the `kill` rules let through ([The
   program protocol](#the-program-protocol)) lifts the `signal` cause, and
   through the job table the `job` cause, before the program's report of
@@ -3181,7 +3181,7 @@ tier's rule: its job is one group and one session, a `SIGTSTP` it raises
 for itself and a background `tcsetattr` stop the whole job, and a
 `SIGTTIN` or `SIGTTOU` it raises is discarded, as above.
 
-**Full-screen programs.** A program such as `less` or `hexedit` goes raw
+**Full-screen programs.** A program such as `hexedit` goes raw
 and draws with control sequences, which reach the terminal as it wrote them.
 It needs nothing else from the console.
 

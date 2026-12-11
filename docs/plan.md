@@ -206,7 +206,7 @@ numbers are names; the table's order is the order.
 | Track P, the rest | a UNIX program recompiled unchanged pipes, polls, spawns children and takes `SIGINT` | in track P's figure | track P's first part; Fiasco's vCPU row | GP |
 | M8 Cooperation earns its place | the ladder from plain threads to full cooperation, measured on seven workloads, with each feature kept or dropped by its numbers | 4,000 lines of C17 and C | G6 | G8 |
 | M10 Users without a container runtime | two users, two domains, one runs out of memory or CPU alone | 4,000 lines of Erlang | M8, M9's kernel part | |
-| Track Q The second tier | toybox's `sh` runs a script with subshells and `less` pages a log in a terminal session, and a dynamically linked program loads a library with `dlopen` | the programs' estimate in [design-programs.md](design-programs.md#performance); the kernel's part is track K's, or on Fiasco the root's pager of track F's F7 | track P; its first consumer on Fiasco with F7; the rest M7, or the course gate GF sets | GQ |
+| Track Q The second tier | toybox's `sh` runs a script with subshells and its `hexedit` shows a file in a terminal session, and a dynamically linked program loads a library with `dlopen` | the programs' estimate in [design-programs.md](design-programs.md#performance); the kernel's part is track K's, or on Fiasco the root's pager of track F's F7 | track P; its first consumer on Fiasco with F7; the rest M7, or the course gate GF sets | GQ |
 | M11 Security closure | a release build without the development banner, on erXos's kernel, with an Erlang driver behind an IOMMU window; one flipped byte of an EROFS image reads `eio` | hardening | M10 | |
 | M12 Storage, networking, boards | a Raspberry Pi 4 boots erXos from its SD card, keeps its files through power cuts, and takes a system update whose trial survives a power cut | estimated in the subsystems' design documents | M11 | G12, GN-board |
 | Track D, parts 5 and 9 | a Raspberry Pi 4 kiosk; the web front end on the network | estimated per part before it starts | part 5: part 4 and M12; part 9: part 2, M10, M11 and 1b-G | GD, with part 5 |
@@ -3794,8 +3794,8 @@ full-screen programs run
 ([design-programs.md](design-programs.md#the-second-tier)).
 
 **Demo.** In a terminal session, toybox's `sh` runs a script with
-subshells, command substitution and a pipeline; `less` pages through a
-log, leaving the console as it found it; a
+subshells, command substitution and a pipeline; toybox's `hexedit` shows
+a file, leaving the console as it found it; a
 dynamically linked program loads a library with `dlopen`; a program
 maps a file of the release slice `MAP_SHARED` and a `/tmp` file
 `MAP_PRIVATE`.
@@ -3819,8 +3819,9 @@ maps a file of the release slice `MAP_SHARED` and a `/tmp` file
 * pseudo-terminals that a program holds, over the session's line
   discipline, process groups and sessions, and `SIGWINCH`
   ([design-programs.md](design-programs.md#the-terminal));
-* toybox's applets that need these: `sh`, `less`, `login`, `setsid`
-  (toybox's `vi` is not built, since the Erlang command `vi` takes the
+* toybox's applets that need these: `sh`, `hexedit`, `login`, `setsid`
+  (toybox has no `less`, which is an Erlang command,
+  [design-shell.md](design-shell.md#text-commands); toybox's `vi` is not built, since the Erlang command `vi` takes the
   name, [design-vi.md](design-vi.md));
 * descriptors passed with `SCM_RIGHTS` over `socketpair`.
 
@@ -3838,7 +3839,7 @@ library with text relocations being refused; `MAP_SHARED` of a `/tmp`
 file answers `ENODEV` whatever its protection, a shared mapping of a
 file of the release slice reads its bytes and cannot be made writable,
 and a store through a private mapping leaves its file unchanged, each a
-documented difference or a POSIX case with a test; `less` draws on a pseudo-terminal, and the
+documented difference or a POSIX case with a test; `hexedit` draws on a pseudo-terminal, and the
 shell's prompt works when it ends or stops.
 
 **Gate GQ.** Measures `fork` of 10, 100 and 1,000 MiB of committed memory

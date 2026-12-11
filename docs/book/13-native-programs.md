@@ -752,7 +752,7 @@ and is designed and not built.
   Signals the old image had not taken pass to the new one.
 * **Shared libraries and mapped files** are mapped from code no
   mapping can write, reached only through a file grant with `rx`.
-* **Terminals** give full-screen programs such as `less` a
+* **Terminals** give full-screen programs such as `hexedit` a
   pseudo-terminal and process groups of their own.
 
 Much of the program design's care goes to this tier, which is why the

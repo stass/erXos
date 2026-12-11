@@ -37,7 +37,7 @@ UTF-8 decoders are separate, and test/fixtures/line_escape_vectors.json
 holds what both must answer for each class.
 """.
 
--export([escape_line/1, escape_line/2, escape_field/1, unescape_field/1]).
+-export([escape_line/1, escape_line/2, escape_field/1, unescape_field/1, unsafe/1]).
 
 %% A token: the text before the hexadecimal digits, the fewest digits it
 %% is written with, and the text after them.
@@ -216,6 +216,14 @@ token(Value, {Prefix, Min, Suffix}) ->
     Pad = binary:copy(<<"0">>, max(0, Min - byte_size(Digits))),
     [Prefix, Pad, Digits, Suffix].
 
+-doc """
+Whether the code point Point is of an unsafe class, one the line escape
+renders as a token: a control, tab and newline among them, a format
+character, a line or paragraph separator, or an unassigned or
+default-ignorable code point. A pager that shows text in its own notation
+asks it which characters to show so.
+""".
+-spec unsafe(non_neg_integer()) -> boolean().
 unsafe(Point) ->
     Ranges = erx_text_tables:unicode_unsafe_ranges(),
     within(Point, Ranges, 1, tuple_size(Ranges)).

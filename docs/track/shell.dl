@@ -2111,5 +2111,22 @@ item(id: :second_tier_pager_toybox_has_no_less, title: "second tier's pager: toy
     """).
   see(target: "docs/plan.md").
   see(target: "docs/design-programs.md#toybox").
+  closed(as: :done, note: "the second tier's pager is `less`, an Erlang command (erx_cmd_less); the plan's toybox example is hexedit").
+  tag(name: :planned_feature).
+}
+item(id: :shell_less_pages_a_pipe, title: "shell, `less` on a pipe: `ls | less` writes the listing unpaged", severity: :medium) {
+  body(text: """
+    shell, `less` on a pipe ([design-shell.md](design-shell.md#text-commands)): `less` takes keys from
+    its standard input, the terminal, through `erx_cmd:tty/2`, `watch/1` and `read/2`, which answer only
+    for a standard input that is the terminal; a `tty/2` that falls back to the session's tty for a
+    redirected stream is a seeded fault of the design ([Verification](design-shell.md#verification-and-testing)).
+    So where standard input is a pipe or a file, as in `ls | less`, `less` writes its input whole and unpaged,
+    in its notation.
+    Paging a pipe needs a way for an Erlang command to reach the session's terminal apart from its
+    standard streams, as a program opens `/dev/tty`: for example a context entry for the job's terminal
+    that `tty/2`, `watch/1` and `read/2` take, given only to a foreground job of an interactive shell.
+    That is a change to the Interfaces section of design-shell.md, which needs a decision first.
+    """).
+  see(target: "docs/design-shell.md#interfaces").
   tag(name: :planned_feature).
 }

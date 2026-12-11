@@ -1,0 +1,8 @@
+# less writes its input as cat does when its output is not a terminal.
+echo one > f
+echo two >> f
+less f
+echo status $status
+echo three | less
+less < f
+less -- f
