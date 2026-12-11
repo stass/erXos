@@ -529,14 +529,18 @@ erx_prog_file_pwrite(erx_prog_file_t *file, const void *buf, size_t len, off_t o
 }
 
 /*
- * Linux's mapping type mask and its validating shared type, which musl
- * defines and a host build's own headers may lack: there, the same values.
+ * Linux's mapping type mask, its validating shared type and its no-reserve
+ * flag, which musl defines (musl/include/sys/mman.h) and a host build's own
+ * headers may lack (FreeBSD has no MAP_NORESERVE): there, the same values.
  */
 #ifndef MAP_TYPE
 #define MAP_TYPE		0x0f
 #endif
 #ifndef MAP_SHARED_VALIDATE
 #define MAP_SHARED_VALIDATE	0x03
+#endif
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE		0x4000
 #endif
 
 /* Whether a private copy of len bytes at offset may be made of file with flags, as file.h says. */
