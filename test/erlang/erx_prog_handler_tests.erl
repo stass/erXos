@@ -469,9 +469,13 @@ a_first_draw_without_a_display_is_enodev_and_retried(_) ->
                        H ! {erx_channel, Port, ?OPEN(5, <<"/dev/draw">>)},
                        Windows = told(opened),
                        Relayed = told(open),
+                       Replaced = fake(replace_table),
                        [?_assertEqual({send, Port, ?REPLY(4, {error, enodev})}, NoDisplay),
                         ?_assert(Alive),
                         ?_assertMatch([_], Windows),
+                        %% The image resolves over the window's /dev from then on.
+                        ?_assertMatch({replace_table, Port, [_, #{point := [<<"dev">>], provider := {grant, _, <<"export">>}}]},
+                                      Replaced),
                         ?_assertMatch([{<<"/dev/draw">>, [#{provider := {grant, _, <<"export">>}}]}], Relayed)]
                end).
 
@@ -531,7 +535,10 @@ opens_behind_the_first_draw_meet_its_tree(_) ->
                                             {7, <<"/dev/draw">>}]],
                        Relayed = [told_one(open) || _ <- lists:seq(1, 4)],
                        Windows = told(opened),
+                       Replaced = [Call || {fake, {replace_table, _, _} = Call} <- mailbox_all()],
                        [?_assertMatch([_], Windows),
+                        %% One window, so the image's table is replaced once.
+                        ?_assertMatch([{replace_table, Port, _}], Replaced),
                         ?_assertMatch([{<<"/dev/ctl">>, [_]}, {<<"/dev/draw">>, [_]}, {<<"/dev/draw">>, [_]},
                                        {<<"/dev/kbd">>, [_]}], lists:sort(Relayed)),
                         ?_assertEqual(1, length(lists:usort([Dev || {_, Dev} <- Relayed])))]

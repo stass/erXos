@@ -933,8 +933,10 @@ first_window_test_() ->
     {Catalogued, [{first_window, none}]} = erx_prog_handler_core:step(OnDev(DeviceDev), Draw),
     {_, CatalogueOpened} = erx_prog_handler_core:step(Catalogued, {first_window, {ok, {self(), 1, <<"dev-tree">>, rw}}}),
     [?_assertEqual([{first_window, none}], Asked),
-     %% The window's /dev stands at /dev, and the open goes there.
-     ?_assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}], Opened),
+     %% The window's /dev stands at /dev: the image's table is replaced with it
+     %% ("One resolver"), and the open goes there.
+     ?_assertEqual([{table, ?TABLE ++ [Dev]}, {open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}],
+                   Opened),
      %% One window: a later open of /dev/draw meets the program's own tree.
      ?_assertEqual([{open, 8, <<"/dev/draw">>, 0, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}],
                    Relayed(run(C2, [{file_opened, 7, {ok, d, file}}]), <<"/dev/draw">>)),
@@ -962,7 +964,8 @@ first_window_test_() ->
      ?_assertEqual([{first_window, <<"hdmi">>}], Relayed(run(Named, [{holder, ok}, started]), <<"/dev/draw">>)),
      %% A facet the session mounts at /dev gives /dev/draw up to the window: the
      %% window's /dev takes its place, and a read-only one refuses the open.
-     ?_assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}], CatalogueOpened),
+     ?_assertEqual([{table, ?TABLE ++ [Dev]}, {open, 7, <<"/dev/draw">>, 2, none, ?WINDOWED(?TABLE ++ [Dev]), [<<"data">>]}],
+                   CatalogueOpened),
      ?_assertEqual([?ANSWER(8, {error, eacces})], Relayed(OnDev(DeviceDev#{rights := ro}), <<"/dev/draw">>)),
      %% Any other entry at /dev takes /dev/draw, whatever its rights, so the open
      %% goes to that entry's draw and opens no window.
