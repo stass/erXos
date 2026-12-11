@@ -2003,7 +2003,7 @@ item(id: :network_autosized_buffers_hold_grant_room, title: "network, autosizing
   tag(name: :security_residual).
 }
 
-item(id: :security_residual_network_domain_makes_code, title: "security residual, network domain on BeamAsm: the packet-parsing domain holds the...", severity: :medium) {
+item(id: :security_residual_network_domain_makes_code, title: "security residual, network domain on BeamAsm: the packet-parsing domain may make code", severity: :medium) {
   body(text: """
     security residual, the network domain on BeamAsm (both boards' development manifests,
     [design-runtime.md](design-runtime.md#who-may-make-code)): the domain that parses every packet
@@ -2014,7 +2014,10 @@ item(id: :security_residual_network_domain_makes_code, title: "security residual
     runs in the device NIF or a NIF for a measured core function closes the gap. The Bluetooth
     domain of the Raspberry Pi's manifest also runs BeamAsm, with no trade-off recorded;
     design-bluetooth.md gives OpenSSL as the reason, which the interpreter image carries too, so it
-    is revisited with this one.
+    is revisited with this one. No check holds the list: the manifest check refuses only a root
+    image marked for JIT, so a configured domain's row moves to BeamAsm without a refusal; a rule
+    that refuses `@artifact.jit` on a configured domain the board does not mark for it would make
+    the list an allow-list, and needs the mark designed first.
     """).
   see(target: "docs/design-runtime.md#who-may-make-code").
   see(target: "docs/guide/security-limits.md#the-network-stack").

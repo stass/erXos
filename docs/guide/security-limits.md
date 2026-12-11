@@ -298,20 +298,24 @@ or read on it.
 
 ## The network stack
 
-* **The network domain can make machine code.** It runs the BeamAsm
-  image, OTP's JIT, because that moves a TCP stream 14 to 16 percent
+* **The network domain can make machine code.** On both boards and in
+  the website's image it runs the BeamAsm image, OTP's JIT, because that moves a TCP stream 14 to 16 percent
   faster on the Raspberry Pi 4 (36.1 against 31.7 MiB/s in, 32.9
   against 28.4 out). The domain parses every packet from the network,
   so a memory-safety bug in its native code that a packet reaches finds
-  the right to make code and run it there, where on the interpreter
-  image it could only corrupt the domain's own state. What still holds:
+  the right to make code and run it there; on the interpreter image it
+  could still run the domain's existing code against the domain's own
+  authority, but could not add machine code, which makes it harder to
+  exploit. Either way it reaches no more than the domain holds. What
+  still holds:
   no page is writable and executable at once, the JIT compiles only the
   Erlang modules the domain loads and never packet data, and the system
   domain and command domains still make no code. On 0.2's Fiasco the
-  difference is small, since any domain can run code it wrote
+  JIT only makes such a bug easier to exploit, since there any domain
+  can run code it wrote
   ([FD8](fiasco-downsides.md#fd8-any-domain-can-run-code-it-wrote)).
-  The domain's reach does not change: it holds only the network device
-  and the facets the manifest grants it
+  The domain holds only the network device and the facets the manifest
+  grants it
   ([design](../design-runtime.md#who-may-make-code);
   [TODO item](../track/network-stack.dl)).
 * **A datagram or echo socket keeps sending from an address the machine

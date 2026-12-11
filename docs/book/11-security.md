@@ -885,7 +885,7 @@ can. Of the configured domains, the development manifests put two on
 the BeamAsm image and the rest on the interpreter: the Bluetooth
 domain on the Pi 4, and the network domain, which parses every packet
 from the network, because BeamAsm moves a TCP stream 14 to 16 percent
-faster there. That domain trading the right to make code for speed is
+faster on the Pi 4. That domain trading the right to make code for speed is
 a published downside
 ([design-runtime.md, Who may make code](../design-runtime.md#who-may-make-code)).
 

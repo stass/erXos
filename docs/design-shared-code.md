@@ -65,7 +65,7 @@ Decisions every reader needs:
   declares `runtime jit`
   ([design-packaging.md](design-packaging.md#an-apps-runtime)); the
   system domain runs it but never adopts the image; every other ERTS
-  domain, the storage and network domains included, runs BeamAsm
+  domain runs BeamAsm by default
   ([design-runtime.md](design-runtime.md#beamasm)). The grant's runtime
   comparison keeps every BeamAsm domain out, an app's session among
   them, with no rule of its own.
@@ -945,8 +945,9 @@ the image about breaks even. The storage domain chooses the
 interpreter over BeamAsm, the default of
 [design-runtime.md](design-runtime.md#beamasm) for an ordinary domain,
 because BeamAsm compiles every module it loads, which slows a boot of
-several runtimes on one CPU. The price is bulk TCP, which the interpreter
-moves at less than half BeamAsm's rate; BeamAsm's memory cost at rest is
+several runtimes on one CPU. The network domain runs BeamAsm, for bulk
+TCP ([design-runtime.md](design-runtime.md#who-may-make-code)), so it
+does not adopt the image; BeamAsm's memory cost at rest is
 only about 0.4 MB (the medium boot cell's `DlJitExtra`). An app whose
 declaration says `runtime jit` gives up its share for BeamAsm's speed,
 so its session holds an estimated 5.5 to 7.5 MB more of its own budget, with the code it loads, than

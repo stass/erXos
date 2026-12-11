@@ -4519,17 +4519,20 @@ A domain on the BeamAsm image holds the right to make code: its space
 allows JIT objects, so a memory-safety bug in its native code, ERTS's
 own or a NIF's, reached by what the domain parses, can write machine
 code into a JIT object and run it through the object's executable view.
-A domain on the interpreter image holds no such right, so the same bug
-can corrupt the domain's state but makes no code. The system domain and
-every command domain never hold the right. Of the configured domains of
-the development manifests, two hold it, and every other runs the
-interpreter image:
+A domain on the interpreter image holds no such right: the same bug can
+still run the domain's existing code against the domain's own
+authority, but cannot add machine code, which makes it harder to
+exploit without widening what it reaches. The system domain and every
+command domain never hold the right. Of the configured domains of the
+development manifests, and of the website image built from QEMU's, two
+hold it, and every other runs the interpreter image:
 
 * **The network domain**, for the stack's throughput. On the Raspberry
   Pi 4, BeamAsm moves a TCP stream in at 36.1 MiB/s against the
   interpreter's 31.7 and out at 32.9 against 28.4, 14 and 16 percent
-  more, while the web server's answers per second stay within the
-  boots' spread (the median of three boots of each image;
+  more; the web server's answers per second are unchanged or up to
+  about 5 percent lower, which three boots do not settle (the median of
+  three boots of each image;
   `~/erxos-history/bench-investigations/2026-12-10-pi-net-hacks/`).
   The price is that the domain that parses every packet from the
   network holds the right to make code, a published downside
@@ -4540,11 +4543,12 @@ interpreter image:
 What holds in every domain holds there too: no mapping is ever writable
 and executable at once (K8), and BeamAsm compiles only the Erlang
 modules the domain loads, never the data it handles. On Fiasco the
-right does not yet follow from the image at all: the root lets any
-domain map a plain memory object read-write at one address and
-read-execute at another
+right does not follow from the image: the root lets any domain map a
+plain memory object read-write at one address and read-execute at
+another
 ([FD8](guide/fiasco-downsides.md#fd8-any-domain-can-run-code-it-wrote)),
-so there the interpreter image withholds nothing the root enforces.
+so there the interpreter image withholds nothing the root enforces, and
+BeamAsm's JIT objects only make a bug easier to exploit.
 
 ### Running Erlang code: the options
 

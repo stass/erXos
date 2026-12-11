@@ -243,7 +243,8 @@ class DomPlannerTest < Minitest::Test
   # network row runs BeamAsm and whose storage row runs the interpreter
   # (docs/design-runtime.md, "Who may make code"), with ntpd's session added
   # (NetDevice::NTPD) and the machine's limits grown for it: the library plans it on the
-  # development machine the suite boots, and only the machine's limits changed.
+  # development machine the suite boots, and only the machine's, the storage domain's and
+  # the network domain's limits changed.
   def test_the_library_plans_the_net_device_suites_beamasm_network_row
     source = Erx::Platform.load(root: ROOT, name: 'qemu-virt').manifest_source(ROOT)
     edited = Erx::NetDevice.manifest(source)
