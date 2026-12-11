@@ -797,6 +797,7 @@ item(id: :apps_tools_erx_pack_app, title: "apps, `tools/erx pack --app`", severi
 }
 
 item(id: :apps_package_notices_package_is, title: "apps, package notices: a package is registered with no notice document, so an image...", severity: :medium) {
+  serves(criterion: "licenses").
   body(text: """
     apps, package notices (`tools/lib/erx/production_image.rb`, `package_external`): a package is registered with no notice document, so an image carrying a third-party MIT or BSD package names its license in NOTICES but holds neither the license text nor its copyright line, which both licenses ask of a binary distribution. Fix: a declaration field naming the notice file in the package image, which the build cites.
     """).

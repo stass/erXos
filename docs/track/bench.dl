@@ -5,6 +5,7 @@ item(id: :redox_peer, title: "Redox as a QEMU peer of the program rows", severit
 }
 
 item(id: :wire_rows_on_the_board, title: "wire rows: the board run's harness and the walk's wiring", severity: :medium) {
+  serves(criterion: "bench").
   body(text: """
 The wire rows are built and tested on the host: the server (bench/erx_wire_bench.erl),
 the Mac client (tools/erx bench wire-peer, run with --wrk naming the wrk whose SHA-256 the

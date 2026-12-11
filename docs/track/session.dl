@@ -871,6 +871,8 @@ item(id: :sessions_shell_erx_session_erx_ssh_dev, title: "sessions, `erx_session
 }
 
 item(id: :ssh_stage_1_host_key_on_pi_4_first_boot, title: "SSH stage 1, the host key's `einval` on a Pi 4 first boot", severity: :low) {
+  serves(criterion: "first-boot").
+  serves(criterion: "ssh").
   body(text: """
     SSH stage 1, the host key's `einval` on a Pi 4 first boot
     (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `host_key_file/1`):

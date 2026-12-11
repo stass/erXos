@@ -145,6 +145,7 @@ item(id: :apps_installing_over_scp, title: "apps, installing over `scp`", severi
 }
 
 item(id: :storage_raspberry_pi_4_with_new_table, title: "storage, the Raspberry Pi 4 with the new table", severity: :medium) {
+  serves(criterion: "m13").
   body(text: """
     storage, the Raspberry Pi 4 with the new table: the
     bootloader's documentation (design-storage.md, References) says it boots

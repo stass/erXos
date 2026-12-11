@@ -2013,6 +2013,8 @@ item(id: :storage_f2fs_read_write_volume_review, title: "storage, F2FS read-writ
 }
 
 item(id: :storage_first_boot, title: "storage, the first boot", severity: :medium) {
+  serves(criterion: "m13").
+  serves(criterion: "first-boot").
   body(text: """
     storage, the first boot ([design-storage.md](design-storage.md#the-first-boot); `abi/medium.txt`,
     `erx_blk_table`, `erx_blk_service`, `erx_blk_window`, `erx_storage`, the boot information, the medium writers):

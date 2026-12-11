@@ -230,6 +230,7 @@ item(id: :docs_design_fiasco_md_device_records, title: "docs/design-fiasco.md, \
 }
 
 item(id: :docs_guide_getting_started_md_by_hand, title: "docs/guide/getting-started.md: the by-hand run of 0.2's exit criterion has not happened", severity: :medium) {
+  serves(criterion: "getting-started").
   body(text: """
     docs/guide/getting-started.md: the by-hand run of 0.2's exit criterion has not happened. Unchecked, to confirm or fix on the run: that `make fetch` needs no Docker context for these steps (README says a context fetches the oracle image too); that `tools/erx setup` on a clean clone with no LVGL copy in `.git/modules` finds LVGL after `git clone --recurse-submodules`; that `make pack PLATFORM=qemu-virt` followed by the key copy and `tools/erx boot --medium` reaches `rc`, the kiosk in QEMU's window and `ssh -p 2222 root@127.0.0.1` (only the macOS key copy onto the medium's ERXOS volume was run, on an existing medium); that `ifconfig genet0` names the leased address on the Pi 4 and the published card boots to `rc` and the kiosk.
     """).

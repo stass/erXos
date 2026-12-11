@@ -659,3 +659,29 @@ item(id: :bench_cycle_probe_on_pi_4, title: "bench, the cycle probe on the Pi 4"
     """).
   tag(name: :planned_feature).
 }
+
+item(id: :release_02_all_tests_run, title: "0.2: the milestone-gate run of all tests on the tree to be tagged", severity: :high) {
+  serves(criterion: "all-tests").
+  body(text: """
+    0.2's `all-tests` criterion asks that every test of Phase 1, Phase 1b and track A, and of each milestone 0.2 takes, passes, less the parts that follow 0.2. What is left is one run of the milestone gate on the tree that gets the tag: `make check`, `check-oracle`, `check-asan`, `check-ubsan`, `check-tsan`, `check-fuzz`, `check-reproducible`, `check-cbmc`, `check-tla`, `check-litmus`, `check-fat-interop`, `check-native-seeds`, `check-license-seed` and the full QEMU suite, with each failure fixed forward with a regression test or recorded as a difference with its test, and the run's logs kept in the history repository. The run follows the other 0.2 items, so it is run once, last.
+    """).
+  see(target: "docs/plan.md").
+}
+
+item(id: :release_02_security_limits_review, title: "0.2: every open security residual is on the security-limits page or named as left out", severity: :medium) {
+  serves(criterion: "security-limits").
+  body(text: """
+    `docs/guide/security-limits.md` exists and the release notes link it, but the criterion asks that every open security residual a user of a development build meets without running hostile code is on it, and that the page says which it leaves out and why. `tools/track --tag security_residual` lists about 180 open items. What is left is one pass over that list: each item either has its line on the page, pointing to its design section or its item, or is named on the page as left out with the reason (it needs hostile code, or it is not in 0.2's images). Run it after the other 0.2 work has settled the list, and again at the tag.
+    """).
+  see(target: "docs/guide/security-limits.md").
+  see(target: "docs/plan.md").
+}
+
+item(id: :release_02_images_build_record, title: "0.2: the published images' build records name the 0.2 commit with a clean tree", severity: :high) {
+  serves(criterion: "reproducible").
+  body(text: """
+    `make check-reproducible` builds the published QEMU medium and the Pi card twice and compares them. The criterion also asks that each image's build record names 0.2's commit with no changes in the tree, which the website's build checks. What is left is the release step itself: tag the commit, build both images from a clean checkout of it, run `check-reproducible`, and publish the images with their hashes and records so the website's check passes. This is the step that follows the card's build-record fix in `tooling_raspberry_pi_4_build_record`.
+    """).
+  needs(on: :tooling_raspberry_pi_4_build_record).
+  see(target: "docs/plan.md").
+}

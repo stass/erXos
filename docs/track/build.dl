@@ -365,6 +365,7 @@ item(id: :tooling_http_form_read_back, title: "tooling, the HTTP form's read-bac
 }
 
 item(id: :benchmarks_board_walk, title: "benchmarks, the board walk", severity: :medium) {
+  serves(criterion: "bench").
   body(text: """
     benchmarks, the board walk (`BoardWalk`, `BoardConsole`, `BoardRun`,
     [design-bench.md](design-bench.md#the-walk)): the walk, the console, the ssh calls and `tools/erx bench NAME
@@ -411,6 +412,7 @@ item(id: :benchmarks_re_run_cell_on_pi_4_over_tcp, title: "benchmarks, re-run `w
 }
 
 item(id: :benchmarks_other_systems_on_raspberry_pi, title: "benchmarks, the other systems on the Raspberry Pi 4", severity: :medium) {
+  serves(criterion: "bench").
   body(text: """
     benchmarks, the other systems on the Raspberry Pi 4
     ([design-bench.md](design-bench.md#other-systems-on-the-same-raspberry-pi-4)): `tools/erx bench import` for the
@@ -665,6 +667,7 @@ item(id: :erlang_four_modules_spell_gen_call, title: "erlang: four modules spell
 }
 
 item(id: :tests_tools_lib_erx_function_api_rb, title: "tests, `tools/lib/erx/function_api.rb`: `CASES`, `IRQ_CASES`, `HOSTED_IRQ_CASES`...", severity: :low) {
+  serves(criterion: "function-api").
   body(text: """
     tests, `tools/lib/erx/function_api.rb`: `CASES`, `IRQ_CASES`, `HOSTED_IRQ_CASES`,
     `DEVICE_CASES` and `HOSTED_DEVICE_CASES` copy by hand the case arrays of
@@ -899,6 +902,7 @@ item(id: :tooling_v64_makefile_runs_closure, title: "tooling, `tools/build_site.
 }
 
 item(id: :tooling_both_builds_otp_musl_run_at_one, title: "tooling, `make check-reproducible`: both builds of OTP and musl run at one path, so a...", severity: :low) {
+  serves(criterion: "reproducible").
   body(text: """
     tooling, `make check-reproducible`: both builds of OTP and musl run at one path, so a path
     of theirs that reached the image would not show.
@@ -1038,6 +1042,8 @@ item(id: :tooling_check_platform_record_against, title: "tooling, `tools/lib/erx
 }
 
 item(id: :tooling_raspberry_pi_4_build_record, title: "tooling, the Raspberry Pi 4's build record", severity: :medium) {
+  serves(criterion: "licenses").
+  serves(criterion: "reproducible").
   body(text: """
     tooling, the Raspberry Pi 4's build record (`ProductionImage#catalog`, `Fiasco#build_board_bootstrap`):
     every pack of the card runs the link audit over the board's own bootstrap and refuses it unless its closure is
@@ -1364,6 +1370,7 @@ item(id: :oracle_image_fetch_dependencies, title: "Oracle image fetch, `Dependen
 }
 
 item(id: :check_fuzz_seeded_faults_on_seeds_1_20, title: "check-fuzz, seeded faults: on seeds 1..20 a seeded fault is not caught on some seeds...", severity: :medium) {
+  serves(criterion: "fuzz").
   body(text: """
     check-fuzz, seeded faults (`tools/fuzz/erx_device_record.rb`, `erx_media_table.rb`): on seeds 1..20 a
     seeded fault is not caught on some seeds (`erx_device_record`: a hardware address read as 64 bits wide
@@ -1387,6 +1394,7 @@ item(id: :test_media_harnesses_tools_lib_erx, title: "Test media harnesses, `too
 }
 
 item(id: :check_fuzz_ruby_drivers_driver_can_leave, title: "check-fuzz, Ruby drivers: a driver can leave the gate by declaring itself...", severity: :medium) {
+  serves(criterion: "fuzz").
   body(text: """
     check-fuzz, Ruby drivers (`tools/lib/erx/fuzz_drivers.rb`): a driver can leave the gate by declaring
     itself `# erx-gate: fuzz helper`, and `make check` stays green unless the driver is one of the floor in
@@ -2135,6 +2143,7 @@ item(id: :line_unbind_rebind_come_before_first, title: "`test/guest/native_irq/g
 }
 
 item(id: :hosted_function_api_binary_exits_0_when, title: "`test/guest/function_api/cases.c`: the hosted function-API binary exits 0 when a case...", severity: :low) {
+  serves(criterion: "function-api").
   body(text: """
     `test/guest/function_api/cases.c`: the hosted function-API binary exits 0 when a case prints `FAILED`, so only
     `hosted_function_api_test.rb`'s comparison against the expected lines catches a failure. Exit nonzero when any case fails.
@@ -2928,6 +2937,7 @@ item(id: :host_tooling_pack_tool_recipe, title: "host tooling, the pack-tool rec
 }
 
 item(id: :build_gates_it_is_test_that_integration, title: "build gates, `test/integration/fiasco_reproducible_test.rb`: it is the test that...", severity: :medium) {
+  serves(criterion: "reproducible").
   body(text: """
     build gates, `test/integration/fiasco_reproducible_test.rb`: it is the
     test that builds the Fiasco kernel twice and compares the results, and
@@ -3156,6 +3166,7 @@ item(id: :build_link_input_list, title: "build, a link's input list", severity: 
 }
 
 item(id: :build_license_audit_fiasco_links, title: "build, the license audit of Fiasco's links", severity: :low) {
+  serves(criterion: "licenses").
   body(text: """
     build, the license audit of Fiasco's links (`FiascoProvenance#audit_executable`): LLD's
     `--trace` names no linker script (`-T`, `INCLUDE`), and a script can put bytes into the output.

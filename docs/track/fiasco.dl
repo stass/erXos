@@ -1,11 +1,13 @@
 # Work of docs/design-fiasco.md (docs/design-tracker.md).
 
 item(id: :fd15_ceiling_wording, title: "FD15's CPU-ceiling downside wording", severity: :medium) {
+  serves(criterion: "downsides").
   see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
   asks(question: "Accept the proposed rewording of FD15's CPU-ceiling downside row?").
 }
 
 item(id: :fd31_doorbell_bound, title: "a doorbell flood: measured or bounded", severity: :medium) {
+  serves(criterion: "fiasco-tests").
   body(text: """
     FD31 says a doorbell ringer's deliveries are measured and reported, not
     bounded, while the CPU-ceiling release case requires the work to finish
@@ -358,6 +360,7 @@ item(id: :first_release_build_on_fiasco_tools_lib, title: "first release build o
 }
 
 item(id: :n_0_2_on_fiasco_tools_lib_erx_native, title: "0.2 on Fiasco, `tools/lib/erx/native_syscall_fuzz.rb`", severity: :medium) {
+  serves(criterion: "fiasco-tests").
   body(text: """
     0.2 on Fiasco, `tools/lib/erx/native_syscall_fuzz.rb`: the fuzz campaign's minimizer has no entry point. No
     code but its tests wires `Minimizer` to `Run#replay` and `finding_kind`, so a record the `syscall_fuzz_full`
@@ -370,6 +373,8 @@ item(id: :n_0_2_on_fiasco_tools_lib_erx_native, title: "0.2 on Fiasco, `tools/li
 }
 
 item(id: :n_0_2_on_fiasco_system_call_fuzz, title: "0.2 on Fiasco, the system-call fuzz campaign and the assembler", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  serves(criterion: "fuzz").
   body(text: """
     0.2 on Fiasco, the system-call fuzz campaign and the assembler: the campaign's baselines, coverage
     and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
@@ -2634,6 +2639,7 @@ item(id: :fiasco_backend_lock_is_not_the_designs, title: "Fiasco backend, `liber
 }
 
 item(id: :system_call_fuzz_campaign_reaches_lock_semaphores, title: "System-call fuzz campaign, `test/guest/syscall_fuzz/program.c` (`range_any`): its operations reach the fuzz task's own lock semaphores", severity: :medium) {
+  serves(criterion: "fiasco-tests").
   body(text: """
     System-call fuzz campaign, `test/guest/syscall_fuzz/program.c` (`range_any`): its operations reach the
     fuzz task's own lock semaphores, slots 268-270, and a stray up or down there (a trigger through the IRQ protocol,
