@@ -768,7 +768,8 @@ domain's restart is granted a new one.
 ## The WiFi domain
 
 A configured service domain, `wifi`, of the Raspberry Pi's manifests, an
-interpreter domain like the storage and network domains, running the
+interpreter domain like the storage domain, so it holds no right to make
+code ([design-runtime.md](design-runtime.md#who-may-make-code)), running the
 `erx_wifi` application. Its facets:
 
 * `wifi_sdio` of the storage domain;

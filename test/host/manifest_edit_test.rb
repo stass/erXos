@@ -80,14 +80,14 @@ class ManifestEditTest < Minitest::Test
     assert_raises(Erx::Error) { Edit.grow("#{SOURCE}machine\n  root_memory 1\n", { %w[machine root_memory] => 1 }) }
   end
 
-  # A reference is pointed elsewhere only from the one it was: the network row's runtime,
+  # A reference is pointed elsewhere only from the one it was: the web row's runtime,
   # and nothing else, changes; a row that no longer reads from is refused.
   def test_repoint_moves_one_reference_from_the_one_it_was
-    jit = Edit.repoint(SOURCE, record: 'domain network', field: 'runtime', from: '@artifact.emu', to: '@artifact.jit')
+    jit = Edit.repoint(SOURCE, record: 'domain web', field: 'runtime', from: '@artifact.emu', to: '@artifact.jit')
     changed = records(SOURCE).reject { |key, held| records(jit)[key] == held }.keys
-    assert_equal [%w[domain network]], changed
-    assert_equal [['@artifact.jit', false]], records(jit).dig(%w[domain network], 0, 'runtime')
-    [['domain network', 'runtime', '@artifact.emu'], ['domain network', 'absent', '@artifact.emu'],
+    assert_equal [%w[domain web]], changed
+    assert_equal [['@artifact.jit', false]], records(jit).dig(%w[domain web], 0, 'runtime')
+    [['domain web', 'runtime', '@artifact.emu'], ['domain web', 'absent', '@artifact.emu'],
      ['domain absent', 'runtime', '@artifact.emu'], ['unit display', 'placement', '"display"']].each do |record, field, from|
       assert_raises(Erx::Error, "#{record} #{field}") { Edit.repoint(jit, record: record, field: field, from: from, to: '@x.y') }
     end

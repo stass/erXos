@@ -4513,6 +4513,39 @@ run time.
   inspector's source navigation uses ERTS's line tables, which BeamAsm
   keeps.
 
+#### Who may make code
+
+A domain on the BeamAsm image holds the right to make code: its space
+allows JIT objects, so a memory-safety bug in its native code, ERTS's
+own or a NIF's, reached by what the domain parses, can write machine
+code into a JIT object and run it through the object's executable view.
+A domain on the interpreter image holds no such right, so the same bug
+can corrupt the domain's state but makes no code. The system domain and
+every command domain never hold the right. Of the configured domains of
+the development manifests, two hold it, and every other runs the
+interpreter image:
+
+* **The network domain**, for the stack's throughput. On the Raspberry
+  Pi 4, BeamAsm moves a TCP stream in at 36.1 MiB/s against the
+  interpreter's 31.7 and out at 32.9 against 28.4, 14 and 16 percent
+  more, while the web server's answers per second stay within the
+  boots' spread (the median of three boots of each image;
+  `~/erxos-history/bench-investigations/2026-12-10-pi-net-hacks/`).
+  The price is that the domain that parses every packet from the
+  network holds the right to make code, a published downside
+  ([security limits](guide/security-limits.md#the-network-stack)).
+* **The Bluetooth domain** of the Raspberry Pi's manifest
+  ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)).
+
+What holds in every domain holds there too: no mapping is ever writable
+and executable at once (K8), and BeamAsm compiles only the Erlang
+modules the domain loads, never the data it handles. On Fiasco the
+right does not yet follow from the image at all: the root lets any
+domain map a plain memory object read-write at one address and
+read-execute at another
+([FD8](guide/fiasco-downsides.md#fd8-any-domain-can-run-code-it-wrote)),
+so there the interpreter image withholds nothing the root enforces.
+
 ### Running Erlang code: the options
 
 Four ways to run a domain's Erlang code, kept with their trade-offs so the

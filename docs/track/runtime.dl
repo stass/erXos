@@ -5,7 +5,7 @@ item(id: :runtime_build_shared_loaded_code_one, title: "runtime, `docs/design-sh
     runtime, `docs/design-shared-code.md`: build shared loaded code, one prepared copy of the
     preloaded modules and the applications every domain boots, mapped read-only into every domain that runs
     the interpreter. It is wanted long term. Its trigger, three adopting domains at once, is met: the
-    development manifest runs root's session and the storage, network, web and display domains on the interpreter. Each
+    development manifest runs root's session and the storage, web and display domains on the interpreter. Each
     domain loads its own `kernel` and `stdlib` at boot, and on one CPU an image that runs everything in the
     system domain still reaches root's shell about 3.2 times sooner under TCG (the measurement and the order
     of work are in [docs/track/performance.dl](docs/track/performance.dl), "every domain loads its own kernel and

@@ -661,8 +661,12 @@ are the lean step, which splits the control block into a small record
 that changes per segment and a cold one, and a faster host test
 transport over netmap, a framework for moving packets without
 a system call per packet. The development manifests run the network
-domain on the interpreter rather than the JIT, so the figures above
-say nothing about QEMU or the Pi 4.
+domain on BeamAsm, OTP's JIT, which moves a TCP stream 14 to 16
+percent faster on the Pi 4 than the interpreter does; the price is
+that the domain that parses every packet may make machine code
+([design-runtime.md, Who may make code](../design-runtime.md#who-may-make-code)).
+The figures above come from a development host and say nothing about
+QEMU or the Pi 4.
 
 ## 17.6 Sockets act for one domain
 

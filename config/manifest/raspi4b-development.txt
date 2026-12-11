@@ -192,7 +192,7 @@ window system
 system_image
   input @artifact.release
 # network: QEMU virt's network domain row for row (config/manifest/qemu-virt-development.txt,
-# whose comment explains its memory, connections and restarts), an interpreter service
+# whose comment explains its memory, connections, restarts and BeamAsm image), a service
 # domain that holds the net unit, the platform record's GENET (docs/design-platforms.md,
 # "The Ethernet controller's unit"), and runs the network stack
 # (docs/design-network-stack.md, "Who holds the network device") over erx_genet, whose
@@ -213,7 +213,7 @@ domain network
   limits @limits.network
   kind service
   flags none
-  runtime @artifact.emu
+  runtime @artifact.jit
   release @artifact.network
   restarts 5
   restart_period_s 600

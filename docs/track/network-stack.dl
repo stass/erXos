@@ -2002,3 +2002,21 @@ item(id: :network_autosized_buffers_hold_grant_room, title: "network, autosizing
   see(target: "docs/design-network-stack.md#events-and-the-step").
   tag(name: :security_residual).
 }
+
+item(id: :security_residual_network_domain_makes_code, title: "security residual, network domain on BeamAsm: the packet-parsing domain holds the...", severity: :medium) {
+  body(text: """
+    security residual, the network domain on BeamAsm (both boards' development manifests,
+    [design-runtime.md](design-runtime.md#who-may-make-code)): the domain that parses every packet
+    from the network runs the BeamAsm image for 14 to 16 percent more TCP stream throughput on the
+    Raspberry Pi 4, so its space allows JIT objects and a memory-safety bug in its native code finds
+    the right to make code. Revisit it once the right follows from the image (FD8) and the stack's
+    throughput is measured again: the interpreter image wins back the right if the lean step, cutting
+    runs in the device NIF or a NIF for a measured core function closes the gap. The Bluetooth
+    domain of the Raspberry Pi's manifest also runs BeamAsm, with no trade-off recorded;
+    design-bluetooth.md gives OpenSSL as the reason, which the interpreter image carries too, so it
+    is revisited with this one.
+    """).
+  see(target: "docs/design-runtime.md#who-may-make-code").
+  see(target: "docs/guide/security-limits.md#the-network-stack").
+  tag(name: :security_residual).
+}

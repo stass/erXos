@@ -873,10 +873,21 @@ another, and lets a protect move a mapping from read-write to
 read-execute (`liberx/backend/fiasco/vm_rules.c`). So any domain can
 run code it wrote into its own memory, whatever its image. That is a
 limit of the system: the right to make code does not follow from the
-image. The system domain runs the interpreter image, links neither
+image. The system domain runs the system image, links neither
 asmjit nor any C++, and makes no machine code at run time, but that
 rests on its own code, not on a refusal. For files the rule does
 hold: no file grant carries write and run together (section 11.7.1).
+
+On erXos's kernel the flag is the whole rule, so the choice of image
+decides which domains could turn a memory-safety bug into code of an
+attacker's choosing. The system domain and every command domain never
+can. Of the configured domains, the development manifests put two on
+the BeamAsm image and the rest on the interpreter: the Bluetooth
+domain on the Pi 4, and the network domain, which parses every packet
+from the network, because BeamAsm moves a TCP stream 14 to 16 percent
+faster there. That domain trading the right to make code for speed is
+a published downside
+([design-runtime.md, Who may make code](../design-runtime.md#who-may-make-code)).
 
 ## 11.11 Keys, the vault and cryptography
 

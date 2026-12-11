@@ -17,18 +17,17 @@
 # to the system domain alone (property 8; docs/design-system.md, "The holder's
 # driver-control facet"), and data, an erx_fs grant of /data's tree, to the system
 # domain and to root's session (property 16; docs/design-storage.md, "Read-write
-# storage"). The network domain is an interpreter service domain that holds the net
+# storage"). The network domain is a BeamAsm service domain that holds the net
 # unit and runs the network stack (docs/design-network-stack.md, "Who holds the network
 # device"). It serves net, a grant of the stack, to the system principal's sessions, since the
 # system domain may hold none (docs/design-system.md, property 15), and network_ctl,
-# its driver-control facet, to the system domain alone (property 8). The storage and
-# network rows choose the interpreter over BeamAsm, the default for a service domain
+# its driver-control facet, to the system domain alone (property 8). The storage row
+# chooses the interpreter over BeamAsm, the default for a service domain
 # (docs/design-runtime.md, "BeamAsm"), because BeamAsm compiles each module it loads,
 # which slows a boot that starts several runtimes on one CPU (docs/track/performance.dl,
-# "every domain loads its own kernel and stdlib"). Where network throughput is
-# measured, the network row runs BeamAsm: the net_device suite's exchange cell, whose
-# TCP line measures it, boots the row on BeamAsm (NetDevice.manifest), and
-# `tools/erx bench net-freebsd` runs the stack on stock OTP.
+# "every domain loads its own kernel and stdlib"). The network row runs BeamAsm for
+# the stack's throughput, so its space allows JIT objects: the narrowed commitment and
+# its trade-off are docs/design-runtime.md's "Who may make code".
 # The web domain is an
 # interpreter service domain that runs the connection core of each browser connection
 # the host tool carries (docs/design-web.md, "The host tool's front end"); it serves
@@ -181,7 +180,7 @@
 # and derives the system principal's memory from them (docs/design-system.md, property 4),
 # and the devices' 11.375 MiB; the apps row takes what remains of root_memory. The network
 # domain's 36 MiB is its use rounded up to a whole MiB, 34 MiB, and 2 MiB of headroom:
-# 8,603 pool pages, 33.6 MiB, with BeamAsm (more than the interpreter the row runs) and
+# 8,603 pool pages, 33.6 MiB, with BeamAsm, the image the row runs, and
 # the users share's four schedulers, after
 # root's session has run ping -c 3 and echoed 1 MiB over TCP through it, measured as
 # Footprint measures (docs/design-network-stack.md, the network domain's memory; the
@@ -387,7 +386,7 @@ domain network
   limits @limits.network
   kind service
   flags none
-  runtime @artifact.emu
+  runtime @artifact.jit
   release @artifact.network
   restarts 5
   restart_period_s 600

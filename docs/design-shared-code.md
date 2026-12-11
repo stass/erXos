@@ -938,10 +938,10 @@ them.
   instead of about 42 MB.
 
 **Who adopts.** The system domain never adopts the image. Root's session
-and the storage, network and web domains run the interpreter (the
+and the storage and web domains run the interpreter (the
 manifest of 1b-E in [plan.md](plan.md)), so they and the display domain can adopt it; a
 count of interpreter domains overstates the gain, since with two adopters
-the image about breaks even. The storage and network domains choose the
+the image about breaks even. The storage domain chooses the
 interpreter over BeamAsm, the default of
 [design-runtime.md](design-runtime.md#beamasm) for an ordinary domain,
 because BeamAsm compiles every module it loads, which slows a boot of

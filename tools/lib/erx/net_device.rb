@@ -277,16 +277,13 @@ module Erx
     # The development manifest source with ntpd's session (NTPD), for which root_memory
     # grows by its principal's memory (Manifest::Edit.rooted) and max_domains by its session, the storage and
     # network domains' connections quotas each by ntpd's session's home and net
-    # connections (property 20 of docs/design-system.md), and with one edit: the network
-    # row runs BeamAsm, as
-    # a service domain does by default (docs/design-runtime.md, "BeamAsm"), so the TCP
-    # line times the stack on the runtime a throughput figure assumes; the development
-    # manifest runs it on the interpreter for a faster boot.
+    # connections (property 20 of docs/design-system.md). The network row is the
+    # development manifest's, on BeamAsm (docs/design-runtime.md, "Who may make code"),
+    # so the TCP line times the stack on the runtime the boards run.
     def manifest(source)
-      jit = Manifest::Edit.repoint(source, record: 'domain network', field: 'runtime', from: '@artifact.emu', to: '@artifact.jit')
-      grown = Manifest::Edit.grow(jit, { %w[machine max_domains] => 1, ['limits storage', 'connections'] => 1,
-                                         ['limits network', 'connections'] => 1 })
-      Manifest::Edit.rooted(jit, grown, rows: NTPD)
+      grown = Manifest::Edit.grow(source, { %w[machine max_domains] => 1, ['limits storage', 'connections'] => 1,
+                                            ['limits network', 'connections'] => 1 })
+      Manifest::Edit.rooted(source, grown, rows: NTPD)
     end
 
     # What the shell shows after the exchange, whose result mac reads the guest's

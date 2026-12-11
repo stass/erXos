@@ -239,11 +239,11 @@ class DomPlannerTest < Minitest::Test
     assert_equal ManifestContextFixture.rows(network, 'domain'), admitted.report.fetch('child_plan_instances')
   end
 
-  # The net_device suite's manifest (NetDevice.manifest), the development manifest with
-  # the network row on BeamAsm and the storage row still on the interpreter, and ntpd's
-  # session added (NetDevice::NTPD) with the machine's limits grown for it: the library
-  # plans it on the development machine the suite boots, and only the network row and the
-  # machine changed.
+  # The net_device suite's manifest (NetDevice.manifest), the development manifest, whose
+  # network row runs BeamAsm and whose storage row runs the interpreter
+  # (docs/design-runtime.md, "Who may make code"), with ntpd's session added
+  # (NetDevice::NTPD) and the machine's limits grown for it: the library plans it on the
+  # development machine the suite boots, and only the machine's limits changed.
   def test_the_library_plans_the_net_device_suites_beamasm_network_row
     source = Erx::Platform.load(root: ROOT, name: 'qemu-virt').manifest_source(ROOT)
     edited = Erx::NetDevice.manifest(source)
@@ -251,11 +251,11 @@ class DomPlannerTest < Minitest::Test
       read = Erx::Manifest::Frontend.read(text)
       [read.machine, *read.records.values.flatten].to_h { |record| [record.header, record.to_h.except(:line)] }
     end
-    assert_equal ['machine', 'limits storage', 'limits network', 'domain network'], before.keys.reject { |header| before[header] == after[header] }
+    assert_equal ['machine', 'limits storage', 'limits network'], before.keys.reject { |header| before[header] == after[header] }
     assert_equal ['principal ntpd', 'session ntpd', 'facet ntpd_net', 'facet ntpd_clock', 'start ntpd'].sort,
                  (after.keys - before.keys).sort
     runtimes = Erx::Manifest::Frontend.read(edited).records.fetch('domain').to_h { |row| [row.name, row.reference('runtime')] }
-    assert_equal '@artifact.jit', runtimes.fetch('network')
+    assert_equal ['network'], runtimes.filter_map { |name, runtime| name if runtime == '@artifact.jit' }
     assert_equal '@artifact.emu', runtimes.fetch('storage')
     context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec)
                                                                 .merge(platform: Erx::MediumBoot.machine(PLATFORM, manifests: [edited]).record))
