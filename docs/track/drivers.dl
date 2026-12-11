@@ -944,7 +944,7 @@ item(id: :device_tree_reader_pci_host_bridge_in, title: "device-tree reader, a P
     function's `dma_limit`, its `ranges` and `bus-range` (`erx_dt_bridge`) and the line its `interrupt-map` routes for
     a closed place's pin; the give's window containment check needs the bridge's `ranges`. The
     reader takes a closed place (`erx_dt_intx`) as valid, device below 32, function below 8 and pin 1 to 4; the
-    platform record's reader of a bridge's places (`Manifest#bridge_places`) refuses any other.
+    platform record's reader of a bridge's places (`PlatformRecord`'s `bridge_places`) refuses any other.
     """).
   see(target: "docs/design-device-tree.md#the-reader").
   see(target: "docs/design-pcie.md#dma").

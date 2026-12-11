@@ -21,6 +21,9 @@ class ManifestCheckTest < Minitest::Test
   BLOCK = '/virtio_mmio@a003e00'
   SERVICE = "service probe\n  server system\n  interface 1\n"
 
+  # The units of qemu-virt's record, as Manifest::Edit takes them.
+  def platform_units = Erx::Platform.load(root: ROOT, name: 'qemu-virt').board.units
+
   def setup
     @codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
     @source = Erx::Platform.load(root: ROOT, name: 'qemu-virt').manifest_source(ROOT)
@@ -28,11 +31,21 @@ class ManifestCheckTest < Minitest::Test
     @context = context
   end
 
+  # A context whose platform record the context's read refuses (PlatformRecord) stands
+  # for that refusal, which admitting it raises, so a test asserts a rule of the record
+  # where it asserts one of the manifest against the record.
+  RefusedContext = Data.define(:error)
+
   def context(platform: @platform, build_kind: 'development')
     arguments = ManifestContextFixture.arguments(@codec).merge(platform: platform, build_kind: build_kind)
     yield arguments if block_given?
     Erx::Manifest::Context.new(**arguments)
+  rescue Erx::Manifest::Invalid => e
+    RefusedContext.new(error: e)
   end
+
+  # platform, a record, read as a context reads it.
+  def read_record(platform) = Erx::PlatformRecord.read(platform, device_kinds: Erx::Platform.device_kinds)
 
   # source, which a test made from the development manifest, after checking that it
   # differs from it, so a substitution that no longer matches fails rather than
@@ -43,6 +56,8 @@ class ManifestCheckTest < Minitest::Test
   end
 
   def admit(source = @source, against = @context)
+    raise against.error if against.is_a?(RefusedContext)
+
     Erx::Manifest.admit(source: source, codec: @codec, context: against, planner: ManifestContextFixture.accepting_planner)
   end
 
@@ -327,7 +342,7 @@ class ManifestCheckTest < Minitest::Test
   # bridge's and xhci's units, the pci facet of the function's holder when a configured domain
   # holds it, and the web service served by the PCIe domain when serving.
   def usb_source(holders = USB_HOLDERS, serving: false)
-    without_media = Erx::Manifest::Edit.without_domain(@source, 'media', units: @platform.fetch('units'))
+    without_media = Erx::Manifest::Edit.without_domain(@source, 'media', units: platform_units)
     bridgeless = changed(without_media.sub(/^unit pcie\n(?:  .*\n)*/, '').sub(/^unit xhci\n(?:  .*\n)*/, '').sub(/^facet pci\n(?:  .*\n)*/, ''))
     bridgeless = changed(bridgeless.sub("service web\n  server @domain.web\n", "service web\n  server @domain.pcie\n")) if serving
     holder = holders['xhci']
@@ -609,7 +624,7 @@ class ManifestCheckTest < Minitest::Test
   # (rule serial-device-granted); the function a configured domain holds; and the function
   # on the system domain, which property 3 as Phase 1 keeps it refuses.
   def line_on_pci(unit, to, device: nil, holder: nil)
-    units = @platform.fetch('units')
+    units = platform_units
     source = holder ? Erx::Manifest::Edit.with_unit(@source, unit, holder: holder, units: units) : @source
     grant = device ? ManifestContextFixture.line_grant('lw', '@domain.web', device, floor: @codec.constant('files_max_frame_min'), rate: nil, flow: nil) : ''
     Erx::Manifest::Edit.moved_unit(source, unit, to: to, units: units) + grant
@@ -1301,7 +1316,7 @@ class ManifestCheckTest < Minitest::Test
   # The record's root_withheld, on the boot's machine, with the boots' devices' memory.
   def machine(boot)
     platform = platform_with { |value| value.merge!('ram' => [[value.fetch('ram').first.first, boot.ram]], 'fiasco_reserve' => boot.reserve) }
-    Erx::Manifest::RootStartup.archive_machine(platform).merge(dma_memory: BOOT_DMA_MEMORY, loaded_bytes: BOOT_LOADED)
+    Erx::Manifest::RootStartup.archive_machine(read_record(platform)).merge(dma_memory: BOOT_DMA_MEMORY, loaded_bytes: BOOT_LOADED)
   end
 
   def check_archive(boot)
@@ -1421,7 +1436,7 @@ class ManifestCheckTest < Minitest::Test
 
   def test_a_platform_without_root_withheld_packs_nothing
     platform = platform_with { |value| value.delete('root_withheld') }
-    error = assert_raises(Erx::Manifest::Unsupported) { Erx::Manifest::RootStartup.archive_machine(platform) }
+    error = assert_raises(Erx::Manifest::Unsupported) { Erx::Manifest::RootStartup.archive_machine(read_record(platform)) }
     assert_match(/root_withheld/, error.message)
   end
 
@@ -1672,7 +1687,7 @@ class ManifestCheckTest < Minitest::Test
     admit(*with_extra_device(**FRAMEBUFFER))
   end
 
-  # Seeded faults for check_framebuffer_windows: a window over a placed device's registers,
+  # Seeded faults for PlatformRecord's check_framebuffer_windows: a window over a placed device's registers,
   # the console UART's page, and one over the registers of a device no unit of the manifest
   # places, which the firmware's tree could still hand the window's holder.
   def test_a_framebuffer_window_meeting_registers_is_refused

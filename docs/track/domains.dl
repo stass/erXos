@@ -13,9 +13,9 @@ item(id: :each_facet_goes_checker_tools_lib_erx, title: "`tools/lib/erx/manifest
   tag(name: :stopgap_replacement).
 }
 
-item(id: :framebuffer_window_is_tools_lib_erx, title: "`tools/lib/erx/manifest.rb`, `check_framebuffer_windows`: a framebuffer window is...", severity: :medium) {
+item(id: :framebuffer_window_is_tools_lib_erx, title: "`tools/lib/erx/platform_record.rb`, `check_framebuffer_windows`: a framebuffer window is...", severity: :medium) {
   body(text: """
-    `tools/lib/erx/manifest.rb`, `check_framebuffer_windows`: a framebuffer window is checked against the
+    `tools/lib/erx/platform_record.rb`, `check_framebuffer_windows`: a framebuffer window is checked against the
     platform record's register windows and RAM, not against the board tree's every `reg` and `ranges` (the GIC, the
     local peripherals, PCIe windows), which the record does not list; checking it against the board's own tree
     (`board_tree.rb`) would make the window's isolation hold by construction.
@@ -220,7 +220,7 @@ item(id: :host_tool_front_end_tools_lib_erx, title: "`tools/lib/erx/manifest.rb`
 
 item(id: :manifest_tools_lib_erx_manifest_rb, title: "manifest, `tools/lib/erx/manifest.rb`, `liberx/backend/core/boot_manifest.c`...", severity: :medium) {
   body(text: """
-    manifest, `tools/lib/erx/manifest.rb` (`device_clock`), `liberx/backend/core/boot_manifest.c`,
+    manifest, `tools/lib/erx/platform_record.rb` (`device_clock`), `liberx/backend/core/boot_manifest.c`,
     `liberx/system/dom_boot_view.c`: "only a PL011 row carries a clock" is a rule on one compatible string, checked
     only by the Ruby manifest check; the C readers pass any 32-bit clock through, so a PL011 row with clock 0 is
     refused only when `erx_pl011` starts, and a clock below what `erx_pl011:baud_divisors/1` accepts (about

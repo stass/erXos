@@ -17,8 +17,9 @@ class ManifestEditTest < Minitest::Test
   SOURCE = VIRT.manifest_source(ROOT)
   # The display unit's platform unit, of two device-tree devices with 4 and 3 bytes of DMA
   # memory.
-  UNITS = [{ 'key' => 'display', 'devices' => [{ 'selector' => 'dt', 'path' => '/gpu@0', 'dma_memory' => 4 },
-                                               { 'selector' => 'dt', 'path' => '/gpu@1', 'dma_memory' => 3 }] }].freeze
+  DT = Erx::ABI::Generated::CODEC.member('mf_selector', 'dt')
+  UNITS = [Erx::PlatformRecord::Unit.new(key: 'display', devices: [{ 'selector' => DT, 'path' => '/gpu@0', 'dma_memory' => 4 },
+                                                                   { 'selector' => DT, 'path' => '/gpu@1', 'dma_memory' => 3 }])].freeze
 
   # Each record of text by its first line, with what it holds: its properties and facet
   # parameters, each token as its value and whether it is quoted.
@@ -209,7 +210,7 @@ class ManifestEditTest < Minitest::Test
   # drive grant that joins the media domain to the USB domain, whose xhci unit the drive
   # lies on.
   def test_without_domain_takes_the_windows_it_holds
-    gone = Edit.without_domain(SOURCE, 'media', units: VIRT.record.fetch('units'))
+    gone = Edit.without_domain(SOURCE, 'media', units: VIRT.board.units)
     taken = records(SOURCE).keys - records(gone).keys
     assert_equal [%w[domain media], %w[facet durability], %w[facet media], %w[facet media_raw], %w[limits media],
                   %w[runtime_limits media], %w[service durability], %w[service media], %w[service media_raw],
@@ -220,25 +221,26 @@ class ManifestEditTest < Minitest::Test
   # out every window on it, another domain's too: the USB domain takes the media domain's
   # drive window disk0 on its xhci unit.
   def test_without_domain_takes_the_windows_on_its_units
-    units = VIRT.record.fetch('units')
+    units = VIRT.board.units
     gone = Edit.without_domain(SOURCE, 'usb', units: units)
     taken = records(SOURCE).keys - records(gone).keys
     assert_includes taken, %w[window disk0]
     assert_equal [%w[window disk0]], taken.select { |kind, _name| kind == 'window' }
   end
 
-  # A platform device the edit cannot name, a PCIe function without its bridge or an entry
-  # that is not a record, on a unit the domain taken holds (usb's xhci), whose drive
+  # A platform device the edit cannot name, a PCIe function without its bridge, on a unit
+  # the domain taken holds (usb's xhci), whose drive
   # windows the edit finds through the platform, is refused as the edit's error, not a
   # Ruby one. The edit reads no other unit, so a stray unit of such a device changes
   # nothing, whether the domain taken holds a unit (usb) or only drive windows (media).
   def test_without_domain_refuses_a_platform_device_it_cannot_name
-    units = VIRT.record.fetch('units')
-    [{ 'selector' => 'pci', 'bus' => 0, 'device' => 1, 'function' => 0 }, 'pci'].each do |device|
-      malformed = units.map { |unit| unit.fetch('key') == 'xhci' ? unit.merge('devices' => [device]) : unit }
+    units = VIRT.board.units
+    pci = Erx::ABI::Generated::CODEC.member('mf_selector', 'pci')
+    [{ 'selector' => pci, 'bus' => 0, 'device' => 1, 'function' => 0 }].each do |device|
+      malformed = units.map { |unit| unit.key == 'xhci' ? unit.with(devices: [device]) : unit }
       error = assert_raises(Erx::Error) { Edit.without_domain(SOURCE, 'usb', units: malformed) }
       assert_match(/platform unit xhci has a device with no name/, error.message)
-      stray = [{ 'key' => 'stray', 'devices' => [device] }, *units]
+      stray = [Erx::PlatformRecord::Unit.new(key: 'stray', devices: [device]), *units]
       %w[usb media].each do |name|
         assert_equal Edit.without_domain(SOURCE, name, units: units), Edit.without_domain(SOURCE, name, units: stray)
       end
@@ -313,7 +315,7 @@ class ManifestEditTest < Minitest::Test
   # domain's, goes with the domain; one granting it a service another domain serves goes
   # too.
   def test_without_domain_takes_the_system_services_granted_to_it
-    units = VIRT.record.fetch('units')
+    units = VIRT.board.units
     taken = Edit.without_domain(SOURCE, 'pcie', units: units)
     refute_match(/^facet pci_bus$/, taken)
     peer = "#{SOURCE}facet peer\n  grantee @domain.pcie\n  service @service.storage_ctl\n  operations none\n" \
@@ -327,7 +329,7 @@ class ManifestEditTest < Minitest::Test
   # virtio-mmio transport, and root_memory grows by the DMA memory the two differ by. A
   # platform unit of several devices is refused.
   def test_moved_unit_takes_the_windows_on_its_device_to_the_new_place
-    units = VIRT.record.fetch('units')
+    units = VIRT.board.units
     moved = Edit.moved_unit(SOURCE, 'block', to: 'block-pci', units: units)
     on = ->(text, device) { records(text).select { |_key, (fields, _)| fields['device'] == [[device, true]] }.keys }
     windows = on.(SOURCE, '/virtio_mmio@a003e00')
@@ -337,7 +339,7 @@ class ManifestEditTest < Minitest::Test
     assert_equal [['block-pci', true]], records(moved).fetch(['unit', 'block']).first.fetch('placement')
     assert_equal records(SOURCE).fetch(['unit', 'block']).first.fetch('holder'), records(moved).fetch(['unit', 'block']).first.fetch('holder')
     assert_equal value(SOURCE, 'machine', 'root_memory'), value(moved, 'machine', 'root_memory')
-    smaller = units.map { |unit| unit['key'] == 'block-pci' ? unit.merge('devices' => [unit['devices'].first.merge('dma_memory' => 4096)]) : unit }
+    smaller = units.map { |unit| unit.key == 'block-pci' ? unit.with(devices: [unit.devices.first.merge('dma_memory' => 4096)]) : unit }
     assert_equal value(SOURCE, 'machine', 'root_memory') - 1_044_480,
                  value(Edit.moved_unit(SOURCE, 'block', to: 'block-pci', units: smaller), 'machine', 'root_memory')
     assert_raises(Erx::Error) { Edit.moved_unit(SOURCE, 'block', to: 'display', units: units) }
@@ -350,7 +352,7 @@ class ManifestEditTest < Minitest::Test
   # in_flight grown by one instead; the system domain, which no pci facet is granted to,
   # takes none; and a manifest with no pci facet to make one like is refused.
   def test_moved_unit_gives_its_holder_a_pci_facet
-    units = VIRT.record.fetch('units')
+    units = VIRT.board.units
     pci = records(SOURCE).fetch(%w[facet pci]).first
     added = records(Edit.moved_unit(SOURCE, 'block', to: 'block-pci', units: units)).fetch(%w[facet storage_pci]).first
     assert_equal pci.merge('grantee' => [['@domain.storage', false]], 'name' => [['pci', true]]), added

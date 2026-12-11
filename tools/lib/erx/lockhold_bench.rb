@@ -78,7 +78,7 @@ module Erx
     # condition of the bench (docs/design-bench.md, section 7).
     def manifest(platform, root:)
       medium = Manifest::Edit.without_domain(MediumBoot.manifest(platform.site_manifest_source(root), domains: 3), DROPPED,
-                                             units: platform.record.fetch('units'))
+                                             units: platform.board.units)
       small = Manifest::Edit.referenced(medium, record: 'limits erts', field: 'grant')
       base = Manifest::Edit.repoint(medium, record: "limits #{MOVED}", field: 'grant', from: '@share.users', to: "@share.#{small.name}")
       system, users = %w[system users].map { |name| Manifest::Edit.referenced(base, record: 'machine', field: "#{name}_share") }

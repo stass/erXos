@@ -7,6 +7,7 @@ require_relative 'build_kind'
 require_relative 'device_kinds'
 require_relative 'gatt_decl'
 require_relative 'manifest_frontend'
+require_relative 'platform_record'
 
 module Erx
   module Manifest
@@ -40,8 +41,10 @@ module Erx
     end
 
     # Context is supplied by the build's checked artifact/platform boundaries,
-    # never read from configuration text. Its catalog includes the reserved
-    # manifest and NOTICES rows before any numeric entry index is assigned. Its
+    # never read from configuration text. Its platform is the record read once
+    # (PlatformRecord.read), so a record that breaks one of its own rules is refused here,
+    # before any manifest is checked against it, and the check takes its values. Its catalog includes the
+    # reserved manifest and NOTICES rows before any numeric entry index is assigned. Its
     # device_kinds are the rows of erx/device_kinds.h's two tables, each a hash of role,
     # compatible, role_word, peripheral and clocked (DeviceKinds.context_rows). Its
     # development_key is the public half of the builder's development package key, or
@@ -81,12 +84,12 @@ module Erx
           normalized
         end
         @build_kind = build_kind
-        @platform = Snapshot.copy(platform)
         @catalog = Snapshot.copy(catalog)
         @root_entry = root_entry
         @artifacts = Snapshot.copy(artifacts)
         @provenance = Snapshot.copy(notices)
         @device_kinds = Snapshot.copy(device_kinds)
+        @platform = PlatformRecord.read(Snapshot.copy(platform), device_kinds: @device_kinds)
         @gatt_services = Snapshot.copy(gatt_services)
         @development_key = development_key&.b&.freeze
         validate_catalog_shape

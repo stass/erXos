@@ -119,7 +119,7 @@ module Erx
         @linker = linker
         @qemu = qemu
         @machine = MediumBoot.machine(platform)
-        @manifest = DeviceGive.manifest(platform.site_manifest_source(@root), units: platform.record.fetch('units'))
+        @manifest = DeviceGive.manifest(platform.site_manifest_source(@root), units: platform.board.units)
       end
 
       # Packs the image once, then boots it at each CPU count.

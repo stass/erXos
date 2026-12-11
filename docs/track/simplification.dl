@@ -28,6 +28,22 @@ item(id: :inspection_causal_explanations, title: "inspection: causal explanation
   see(target: "docs/design-live.md#inspection").
 }
 
+item(id: :platform_record_raw_readers, title: "platform record: the remaining raw readers take PlatformRecord's values", severity: :low) {
+  body(text: """
+    **platform record: the remaining raw readers take PlatformRecord's values.**
+    `Erx::PlatformRecord` (`tools/lib/erx/platform_record.rb`) reads a board's record once,
+    and the manifest check, root startup, `Manifest::Edit` and `Platform` take its values.
+    Other host tools still read units and device rows from `Platform#record` in the
+    record's own spelling (`'selector' == 'dt'`): `board_tree.rb`, `boot_partition.rb`,
+    `bt_domain.rb` (`line_device`), `header_probe.rb`, `net_device.rb`, `pcie_domain.rb`,
+    `production_image.rb` (`held_record_words`, `device_path_problems`) and `qemu.rb`.
+    Moving them to `Platform#board` leaves one form of a device row. The reader also
+    numbers rows with the generated codec while `Manifest.admit` takes a codec of its
+    own; every caller reads the same `abi/erx_abi.txt` today, and passing one codec to
+    both would make that hold by construction.
+    """).
+}
+
 item(id: :request_lifetimes_reuse_small_pure, title: "request lifetimes: reuse a small pure protocol core", severity: :medium) {
   body(text: """
     **request lifetimes: reuse a small pure protocol core.**

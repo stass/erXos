@@ -1160,7 +1160,7 @@ end
       report = admit.(text, machine).report
       Erx::Manifest::RootStartup.check_archive(archive_bytes: 64 << 20, root_memory: report.fetch('root_memory'),
                                                dma_memory: report.fetch('dma_memory'), loaded_bytes: 3 << 20,
-                                               **Erx::Manifest::RootStartup.archive_machine(machine.record))
+                                               **Erx::Manifest::RootStartup.archive_machine(machine.board))
                                 .archive_max_bytes
     end
     assert_operator room.(shrunk, model), :>=, room.(source, board)

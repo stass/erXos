@@ -87,7 +87,7 @@ module Erx
     # The development manifest's text for platform, a Platform of QEMU virt, from root's
     # sources, without the web domain.
     def self.manifest_source(root, platform:) =
-      Manifest::Edit.without_domain(platform.manifest_source(root), LEFT_OUT, units: platform.record.fetch('units'))
+      Manifest::Edit.without_domain(platform.manifest_source(root), LEFT_OUT, units: platform.board.units)
 
     # The suite's manifest, from manifest_source's text: that text with the USB domain's
     # restarts, none but in the restart cell's boot. It keeps the session template and the

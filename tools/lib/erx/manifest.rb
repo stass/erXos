@@ -36,7 +36,6 @@ module Erx
     # its configured domains, and the declared root startup rule.
     def self.admit(source:, codec:, context:, planner: nil)
       raise Invalid.new('checked context required', field: 'context.input') unless context.is_a?(Context)
-      RootStartup.declared(context.platform)
       parsed = Frontend.parse(source)
       checker = Check.new(parsed, codec: codec, context: context, planner: planner)
       normalized, report = checker.check
@@ -127,14 +126,6 @@ module Erx
       # A limits record's plain counts, each required and each a principal's default at most
       # its ceiling.
       LIMIT_COUNTS = %w[memory outer lane connections crash peer_held peer_held_total].freeze
-      # What a framebuffer row names (docs/design-device-tree.md, "The framebuffer record"):
-      # the node whose children the root searches, and the compatible string the one child
-      # it takes must carry.
-      FRAMEBUFFER_PATH = '/chosen'
-      FRAMEBUFFER_COMPATIBLE = 'simple-framebuffer'
-      # A device-tree node path as erx_boot_node_path_valid (include/erx/core/boot_handoff.h)
-      # has it: '/' and the characters the specification allows in names.
-      NODE_PATH = %r{\A/[A-Za-z0-9,._+@/-]*\z}
       # The apps row (docs/design-packaging.md, "The apps row"), its defaults applied:
       # the budget all apps share, the names of the services an app may take, and max,
       # how many apps a boot holds, and gatt, the GATT services apps may handle, which the
@@ -360,11 +351,8 @@ module Erx
         @apps = apps_row
         root_private_bytes = check_catalog
         platform_name = text(machine, 'platform')
-        invalid('configuration names a different checked platform', 'machine.platform') unless platform_name == @context.platform['name']
-        parent_cpus = @context.platform['cpuset']
-        unless parent_cpus.is_a?(Integer) && parent_cpus.between?(1, (1 << 64) - 1)
-          invalid('checked platform requires a nonempty CPU set', 'context.platform.cpuset')
-        end
+        invalid('configuration names a different checked platform', 'machine.platform') unless platform_name == @context.platform.name
+        parent_cpus = @context.platform.cpuset
         system_share = share(machine, 'system_share')
         users_share = share(machine, 'users_share')
         system_cpus, system_rate = effective_share(system_share, parent_cpus)
@@ -439,7 +427,7 @@ module Erx
           'system_runtime_limits' => reference(machine, 'system_runtime_limits', 'runtime_limits'),
           'native_limits' => reference(machine, 'native_limits', 'limits'),
           'boot_timeout_s' => boot_timeout(machine),
-          'msi_frame' => msi_frame
+          'msi_frame' => @context.platform.msi_frame
         }
         check_lane(header.fetch('system_lane'), 'machine.system_lane')
         %w[system_queue peer_held].each do |key|
@@ -471,23 +459,6 @@ module Erx
         return seconds if seconds.between?(1, maximum)
 
         invalid("the machine's boot timeout of #{seconds} s is outside 1 to #{maximum} s", 'machine.boot_timeout_s')
-      end
-
-      # The platform record's MSI frame, copied whole, or zeros for a platform without
-      # one (abi/manifest.txt, erx_mf_msi_frame). Its lines lie below
-      # msi_frame_lines_max, the reader's bound.
-      def msi_frame
-        frame = @context.platform['msi_frame']
-        return { 'base' => 0, 'first' => 0, 'count' => 0 } if frame.nil?
-
-        maximum = @codec.constant('msi_frame_lines_max')
-        fields = frame.is_a?(Hash) && frame.keys.sort == %w[base count first] ? frame.slice('base', 'first', 'count') : {}
-        base, first, count = fields.values_at('base', 'first', 'count')
-        return fields if [base, first, count].all?(Integer) && base.between?(1, (1 << 64) - 1) &&
-                         !first.negative? && count.positive? && first + count <= maximum
-
-        invalid("the platform's msi_frame needs a base, and lines from first to first + count at most #{maximum}",
-                'context.platform.msi_frame')
       end
 
       def check_mode(development:, partial:)
@@ -835,175 +806,33 @@ module Erx
       end
 
       def normalize_units(rows)
-        units = @context.platform['units']
-        invalid('checked platform needs a unit roster', 'context.platform.units') unless units.is_a?(Array)
-        by_key = {}
-        units.each do |unit|
-          unless unit.is_a?(Hash) && unit['key'].is_a?(String) && unit['devices'].is_a?(Array) && !by_key.key?(unit['key'])
-            invalid('invalid checked platform unit', 'context.platform.units')
-          end
-          by_key[unit.fetch('key')] = unit
-        end
         placed = []
-        roster = by_key.values.flat_map { |unit| unit.fetch('devices') }.map { |device| platform_device(device) }
-        bridges = roster.select { |device| pcie_bridge?(device) }.group_by { |device| device.fetch('path') }.transform_values do |rows|
-          invalid("the platform record lists two PCIe bridges at #{rows.first.fetch('path')}", 'context.platform.devices') if rows.size > 1
-          rows.first
-        end
         records('unit').sort_by(&:name).each do |record|
           key = text(record, 'placement')
-          unit = by_key[key] || invalid('unit is absent from checked placement', 'unit.placement')
+          unit = @context.platform.unit(key) || invalid('unit is absent from checked placement', 'unit.placement')
           invalid('unit is assigned more than once', 'unit.placement') if placed.include?(key)
           placed << key
           holder = holder_index(one(record, 'holder'), field: 'unit.holder')
           first = rows.fetch('devices').size
-          invalid('platform unit has no devices', 'context.platform.units') if unit.fetch('devices').empty?
-          unit.fetch('devices').sort_by { |device| device.fetch('placement_key').b }.each do |device|
-            normalized = behind_bridge(platform_device(device), bridges)
-            normalized['clock'] = device_clock(normalized)
-            normalized['power_off_ms'], normalized['power_on_ms'] = device_power(normalized)
-            check_device(normalized)
-            places = normalized.fetch('places')
-            normalized['places'] = { 'table' => 'places', 'first' => rows.fetch('places').size, 'count' => places.size }
+          unit.devices.sort_by { |device| device.fetch('placement_key').b }.each do |device|
+            check_device(device)
+            places = device.fetch('places')
+            rows.fetch('devices') << device.merge('places' => { 'table' => 'places', 'first' => rows.fetch('places').size,
+                                                                'count' => places.size })
             rows.fetch('places').concat(places)
-            rows.fetch('devices') << normalized
           end
           rows.fetch('units') << { 'name' => record.name, 'holder' => holder,
                                    'devices' => { 'table' => 'devices', 'first' => first, 'count' => rows.fetch('devices').size - first } }
         end
-        check_framebuffer_windows(by_key.values.flat_map { |unit| unit.fetch('devices') })
       end
 
-      # A framebuffer row's shape (docs/design-device-tree.md, "The framebuffer record"): a
-      # device-tree row at FRAMEBUFFER_PATH for FRAMEBUFFER_COMPATIBLE's node, with no DMA, no
-      # line and no flags, whose base and size are its window, whole pages, since the root maps
-      # the framebuffer by the page and the tree chooses where in the window it lies.
-      def check_framebuffer(device)
-        return unless device.fetch('role') == @codec.member('mf_device_role', 'framebuffer')
-
-        unless device.fetch('selector') == @codec.member('mf_selector', 'dt') && device['path'] == FRAMEBUFFER_PATH &&
-               device['compatible'] == FRAMEBUFFER_COMPATIBLE
-          invalid("a framebuffer row names #{FRAMEBUFFER_PATH} and #{FRAMEBUFFER_COMPATIBLE}", 'context.platform.devices')
-        end
-        unless device.fetch('dma') == @codec.member('mf_dma', 'none') && device.fetch('line').zero? && device.fetch('flags').zero?
-          invalid('a framebuffer row has no DMA, line or flags', 'context.platform.devices')
-        end
-        page = @codec.constant('page_size')
-        return if (device.fetch('base') % page).zero? && (device.fetch('size') % page).zero?
-
-        invalid('a framebuffer window is whole pages', 'context.platform.devices')
-      end
-
-      # Property 1 for a framebuffer's window: the root maps for the window's holder whatever
-      # pages of it the firmware's tree names, so a window that meets another device-tree
-      # device's register window of the platform, placed or not, would let the tree hand that
-      # holder another device's registers, and one that meets the platform's RAM would let it
-      # hand over memory the root allocates. Every framebuffer row of roster, the platform
-      # record's every device, is checked, placed or not, so a wrong window fails before a
-      # manifest places it; each row is read as a placed one is (platform_device), so a field
-      # the record writes as the codec's number compares as its name does. Windows are
-      # half-open ranges, [base, limit).
-      def check_framebuffer_windows(roster)
-        devices = roster.map { |device| platform_device(device) }
-        framebuffer = @codec.member('mf_device_role', 'framebuffer')
-        device_tree = @codec.member('mf_selector', 'dt')
-        devices.select { |device| device.fetch('role') == framebuffer }.each do |row|
-          check_framebuffer(row)
-          base = row.fetch('base')
-          limit = base + row.fetch('size')
-          invalid('a framebuffer window meets the platform\'s RAM', 'devices.base') if meets_ram?(base, limit)
-          devices.each do |device|
-            next if device.fetch('role') == framebuffer || device.fetch('selector') != device_tree
-            next unless device.fetch('base') < limit && base < device.fetch('base') + device.fetch('size')
-
-            invalid("a framebuffer window meets #{device['path']}'s registers", 'devices.base')
-          end
-        end
-      end
-
-      # Whether [base, limit) meets any range of the RAM the platform record states.
-      def meets_ram?(base, limit)
-        ranges = begin
-          RamRanges.read(@context.platform['ram'])
-        rescue Error
-          invalid('checked platform needs its RAM ranges', 'context.platform.ram')
-        end
-        RamRanges.meets?(ranges, base, limit)
-      end
-
-      # A platform record's device row as the device table holds it: its selector, role and
-      # DMA kind as the codec's numbers, each flags field as its number whether the record
-      # writes it so or as a list of its bits' names, flags, DMA memory and DMA limit
-      # defaulted to 0, a closed bridge's places checked (bridge_places), and a device-tree
-      # row's window and line checked integers (device_window).
-      def platform_device(device)
-        invalid('invalid checked device row', 'context.platform.devices') unless device.is_a?(Hash)
-        normalized = device.dup
-        { 'selector' => 'mf_selector', 'role' => 'mf_device_role', 'dma' => 'mf_dma' }.each do |field, type|
-          normalized[field] = @codec.member(type, normalized.fetch(field)) if normalized[field].is_a?(String)
-        end
-        @codec.flags_fields('erx_mf_device').each do |field, type|
-          normalized[field] = @codec.flag_value(type, normalized.fetch(field)) if normalized[field].is_a?(Array)
-        end
-        normalized['flags'] = normalized.fetch('flags', 0)
-        normalized['dma_memory'] = normalized.fetch('dma_memory', 0)
-        normalized['dma_limit'] = bridge_dma_limit(normalized)
-        normalized['places'] = bridge_places(normalized)
-        normalized.merge(device_window(normalized))
-      end
-
-      def closed?(device) = (device.fetch('flags') & @codec.member('mf_device_flags', 'closed')) != 0
-
-      # A PCIe bridge's DMA limit (docs/design-pcie.md, "DMA"): a CPU address, exclusive,
-      # 0 for none, which only a bridge's row states; the packer copies it into each function
-      # behind the bridge (behind_bridge).
-      def bridge_dma_limit(device)
-        limit = device.fetch('dma_limit', 0)
-        invalid('a DMA limit is an unsigned 64-bit CPU address', 'context.platform.devices') unless
-          limit.is_a?(Integer) && limit.between?(0, (1 << 64) - 1)
-        invalid('only a PCIe bridge row states a DMA limit', 'context.platform.devices') unless limit.zero? || pcie_bridge?(device)
-        limit
-      end
-
-      # The platform record's firmware requests (docs/design-abi.md, "Devices and partition
-      # windows"; docs/design-bluetooth.md, "The power line"), in the record's order. A
-      # request row is a unique name, the node path of a device of the record's roster, a tag
-      # of vc_property.txt's closed set fw_tag and its arguments, as many words as the tag's
-      # request: a notify_xhci_reset row names a PCIe bridge, and its one word is one place's
-      # address, bus << 20 | device << 15 | function << 12; a set_gpio_state row is refused,
-      # since that tag's rows come only from a power row. A power row names a UART device of
-      # the roster, which no other row names, a power line of the closed set fw_power_line and
-      # its off and on times in milliseconds, which the line service waits; it becomes the
-      # device's rows, one per phase of the closed set fw_power_phase at the phase's value,
-      # each set_gpio_state with the line's pin and its state in that phase, named after the
-      # line (bt_power gives bt_off and bt_on). A clock row names a device of the roster of a
-      # clocked kind, which no other row names, and a firmware clock of the closed set
-      # fw_device_clock; it becomes the device's one row, get_clock_rate with the
-      # clock's id, named after the clock (emmc gives emmc_clock), which the root's start sends
-      # (docs/design-board-sensors.md, "Device clocks"). Every row carries vc_row_words argument words, 0 past the tag's request. A
-      # row is packed when the manifest places its device, with that device's row, so its
-      # index among its device's rows is the record's; a row of a device the manifest leaves
-      # out is not packed, since no request can name it.
-      FIRMWARE_REQUEST_FIELDS = %w[arguments device name tag].freeze
-      FIRMWARE_POWER_FIELDS = %w[device off_ms on_ms power_line].freeze
-      FIRMWARE_CLOCK_FIELDS = %w[device firmware_clock].freeze
-      FIRMWARE_FIELD = 'context.platform.firmware_requests'
-
+      # The platform's firmware request rows (PlatformRecord#firmware) of the devices the
+      # manifest places, each naming its device by its row and its tag by fw_tag's number,
+      # in the record's order, so a row's index among its device's rows is the record's; a
+      # row of a device the manifest leaves out is not packed, since no request can name it.
       def firmware_requests(devices)
-        rows = @context.platform.fetch('firmware_requests', [])
-        invalid('the platform\'s firmware_requests is not a list', FIRMWARE_FIELD) unless rows.is_a?(Array)
-        roster = @context.platform.fetch('units').flat_map { |unit| unit.fetch('devices') }.map { |device| platform_device(device) }
-                         .to_h { |device| [device.fetch('path'), device] }
-        expanded = rows.flat_map { |row| firmware_rows(row, roster) }
-        named = rows.map { |row| row.fetch('device') }
-        rows.select { |row| row.key?('power_line') || row.key?('firmware_clock') }.each do |row|
-          invalid("the power or clock row's device #{row.fetch('device')} is named by another firmware request", FIRMWARE_FIELD) unless
-            named.count(row.fetch('device')) == 1
-        end
-        names = expanded.map { |row| row.fetch('name') }
-        invalid('two firmware requests share a name', FIRMWARE_FIELD) unless names.uniq.size == names.size
         tags = @codec.schema.types.fetch('fw_tag').members
-        expanded.filter_map do |row|
+        @context.platform.firmware.filter_map do |row|
           device = devices.index { |placed| placed.fetch('path') == row.fetch('device') }
           next unless device
 
@@ -1011,140 +840,25 @@ module Erx
         end
       end
 
-      # One record row's rows, each a name, a device path, a tag and vc_row_words argument words.
-      def firmware_rows(row, roster)
-        invalid('a firmware request is not an object', FIRMWARE_FIELD) unless row.is_a?(Hash)
-        case row.keys.sort
-        when FIRMWARE_REQUEST_FIELDS then [firmware_request_row(row, roster)]
-        when FIRMWARE_POWER_FIELDS then firmware_power_rows(row, roster)
-        when FIRMWARE_CLOCK_FIELDS then [firmware_clock_row(row, roster)]
-        else invalid("a firmware request is neither a request row (#{FIRMWARE_REQUEST_FIELDS.join(', ')}), " \
-                     "a power row (#{FIRMWARE_POWER_FIELDS.join(', ')}) nor a clock row (#{FIRMWARE_CLOCK_FIELDS.join(', ')})", FIRMWARE_FIELD)
-        end
-      end
-
-      def firmware_request_row(row, roster)
-        name, path, tag, arguments = row.values_at('name', 'device', 'tag', 'arguments')
-        unless name.is_a?(String) && name.match?(Frontend::IDENTIFIER) && arguments.is_a?(Array) &&
-               firmware_record_row?(tag, roster[path], arguments)
-          invalid('a firmware request is not a name, a tag of fw_tag a record row may name (notify_xhci_reset), ' \
-                  "the PCIe bridge of the platform's roster it notifies and the address of one of the bridge's places", FIRMWARE_FIELD)
-        end
-        { 'name' => name, 'device' => path, 'tag' => tag, 'arguments' => firmware_words(tag, arguments) }
-      end
-
-      # Whether a record row may send tag to device with arguments: only notify_xhci_reset, to
-      # a PCIe bridge, for one of its places. set_gpio_state's rows come only from a power row,
-      # and any other word is no tag of fw_tag.
-      def firmware_record_row?(tag, device, arguments)
-        case tag
-        when 'notify_xhci_reset'
-          !device.nil? && pcie_bridge?(device) && arguments.size == firmware_request_words(tag) &&
-            place_addresses(device).include?(arguments.first)
-        else false
-        end
-      end
-
-      # A clock row's one row: a device of a clocked kind asks for its firmware clock's configured
-      # rate, so the root writes it into the device's record (device_clock refuses a rate beside it).
-      def firmware_clock_row(row, roster)
-        clock, path = row.values_at('firmware_clock', 'device')
-        clocks = @codec.schema.types.fetch('fw_device_clock').members
-        device = roster[path]
-        unless clocks.key?(clock) && device && device.fetch('selector') == @codec.member('mf_selector', 'dt') && clocked?(device)
-          invalid("a clock row is not a firmware clock of fw_device_clock (#{clocks.keys.join(', ')}) " \
-                  "and a device of the platform's roster whose kind is clocked", FIRMWARE_FIELD)
-        end
-        { 'name' => "#{clock}_clock", 'device' => path, 'tag' => 'get_clock_rate',
-          'arguments' => firmware_words('get_clock_rate', [clocks.fetch(clock)]) }
-      end
-
-      # A power line's two rows. Its pin word is never 0, so a buffer the firmware left
-      # untouched, which keeps the pin, is never read as performed (erx_vc_answer).
-      def firmware_power_rows(row, roster)
-        line, path, off_ms, on_ms = row.values_at('power_line', 'device', 'off_ms', 'on_ms')
-        lines = @codec.schema.types.fetch('fw_power_line').members
-        device = roster[path]
-        unless lines.key?(line) && device && device.fetch('selector') == @codec.member('mf_selector', 'dt') &&
-               device.fetch('role') == device_role('uart') && [off_ms, on_ms].all? { |ms| ms.is_a?(Integer) && ms.positive? }
-          invalid("a power row is not a power line of fw_power_line (#{lines.keys.join(', ')}), " \
-                  "a UART of the platform's roster and positive off and on times in milliseconds", FIRMWARE_FIELD)
-        end
-        pin = @codec.constant("vc_#{line}_pin")
-        invalid("the power line #{line} has pin word 0, which an untouched buffer would read as performed", FIRMWARE_FIELD) if pin.zero?
-        stem = line.delete_suffix('_power')
-        # Each phase's row at its value, the index the device service asks for it by.
-        phases = @codec.schema.types.fetch('fw_power_phase').members.sort_by { |_phase, value| value }
-        unless phases.each_with_index.all? { |(_phase, value), index| value == index }
-          invalid("fw_power_phase's values are not 0 and up, so a phase's row cannot sit at its value", FIRMWARE_FIELD)
-        end
-        phases.map do |state, _value|
-          { 'name' => "#{stem}_#{state}", 'device' => path, 'tag' => 'set_gpio_state',
-            'arguments' => firmware_words('set_gpio_state', [pin, @codec.constant("vc_#{line}_#{state}")]) }
-        end
-      end
-
-      # The platform record's CPU clocks (docs/design-frequency.md, "CPU clocks and levels"),
-      # in the record's order: each a name, the firmware clock of the closed set fw_cpu_clock
-      # that sets it, its levels in megahertz, its sustained level and, optionally, cpus, a
-      # mask of the CPUs it covers, the platform's cpuset when absent. It gives the manifest's
-      # cpu_clocks and cpu_levels rows, and one machine row per level, set_clock_rate with the
-      # clock's id, the level in hertz and vc_set_clock_rate_skip_turbo, named after the clock
-      # and the level, after the rows given, in clock and level order: a level's row is its
-      # clock's first_row plus the level's position. Each refusal names what it prevents.
-      CPU_CLOCK_FIELD = 'context.platform.cpu_clocks'
-      CPU_CLOCK_KEYS = %w[cpus firmware_clock levels name sustained].freeze
-      CPU_CLOCK_REQUIRED = (CPU_CLOCK_KEYS - %w[cpus]).freeze
-      MHZ = 1_000_000
+      # The platform's CPU clocks (PlatformRecord#cpu_clocks; docs/design-frequency.md, "CPU
+      # clocks and levels"), in the record's order, as the manifest's cpu_clocks and
+      # cpu_levels rows and one machine row per level, after the rows given, in clock and
+      # level order: a level's row is its clock's first_row plus the level's position.
+      MHZ = PlatformRecord::MHZ
 
       def cpu_clocks(given)
-        clocks = @context.platform.fetch('cpu_clocks', [])
-        invalid('the platform\'s cpu_clocks is not a list', CPU_CLOCK_FIELD) unless clocks.is_a?(Array)
+        tags = @codec.schema.types.fetch('fw_tag').members
         tables = { 'cpu_clocks' => [], 'cpu_levels' => [], 'machine_rows' => [] }
-        clocks.each_with_object(tables) { |clock, out| cpu_clock(clock, out, first_row: given.size + out.fetch('machine_rows').size) }.tap do |out|
-          names = (given + out.fetch('machine_rows')).map { |row| row.fetch('name') }
-          invalid('a CPU clock\'s level row shares a name with another firmware request', CPU_CLOCK_FIELD) unless names.uniq.size == names.size
-        end
-      end
-
-      # One clock's rows, added to out after the clocks before it.
-      def cpu_clock(clock, out, first_row:)
-        invalid("a CPU clock is not an object of #{CPU_CLOCK_REQUIRED.join(', ')} and optionally cpus", CPU_CLOCK_FIELD) unless
-          clock.is_a?(Hash) && (clock.keys - CPU_CLOCK_KEYS).empty? && (CPU_CLOCK_REQUIRED - clock.keys).empty?
-        name, control, levels, sustained = clock.values_at('name', 'firmware_clock', 'levels', 'sustained')
-        cpuset = @context.platform.fetch('cpuset')
-        cpus = clock.fetch('cpus', cpuset)
-        controls = @codec.schema.types.fetch('fw_cpu_clock').members
-        invalid('a CPU clock\'s name is not an identifier', CPU_CLOCK_FIELD) unless name.is_a?(String) && name.match?(Frontend::IDENTIFIER)
-        invalid("two CPU clocks are named #{name}", CPU_CLOCK_FIELD) if out.fetch('cpu_clocks').any? { |row| row.fetch('name') == name }
-        # "Lowest" and "highest" are the list's ends, and the service orders levels by it.
-        unless levels.is_a?(Array) && !levels.empty? && levels.all? { |level| level.is_a?(Integer) && level.positive? } &&
-               levels.each_cons(2).all? { |lower, higher| lower < higher }
-          invalid("the CPU clock #{name}'s levels are not an ascending list of distinct positive levels", CPU_CLOCK_FIELD)
-        end
-        # The service's floor names a level.
-        invalid("the CPU clock #{name}'s sustained level is not one of its levels", CPU_CLOCK_FIELD) unless levels.include?(sustained)
-        # Only a clock that no device divides is ever set.
-        invalid("the CPU clock #{name}'s firmware_clock is not a clock of fw_cpu_clock (#{controls.keys.join(', ')})", CPU_CLOCK_FIELD) unless
-          controls.key?(control)
-        # The request's rate is one word of hertz.
-        invalid("the CPU clock #{name}'s level #{levels.last} is past one word of hertz", CPU_CLOCK_FIELD) if levels.last * MHZ > 0xffff_ffff
-        # One level in force for each CPU.
-        unless cpus.is_a?(Integer) && cpus.positive? && (cpus & ~cpuset).zero? &&
-               out.fetch('cpu_clocks').none? { |row| (row.fetch('cpus') & cpus).nonzero? }
-          invalid("the CPU clock #{name}'s CPUs are not a nonempty part of the platform's cpuset that no other clock covers", CPU_CLOCK_FIELD)
-        end
-        id = controls.fetch(control)
-        out.fetch('cpu_clocks') << { 'name' => name, 'cpus' => cpus, 'control' => id,
-                                     'levels' => { 'table' => 'cpu_levels', 'first' => out.fetch('cpu_levels').size, 'count' => levels.size },
-                                     'sustained' => levels.index(sustained), 'first_row' => first_row }
-        levels.each do |level|
-          out.fetch('cpu_levels') << { 'level' => level, 'hz' => level * MHZ, 'busy_uw' => 0, 'idle_uw' => 0 }
-          out.fetch('machine_rows') << {
-            'name' => "#{name}_#{level}", 'device' => @codec.constant('mf_none'),
-            'tag' => @codec.schema.types.fetch('fw_tag').members.fetch('set_clock_rate'),
-            'arguments' => firmware_words('set_clock_rate', [id, level * MHZ, @codec.constant('vc_set_clock_rate_skip_turbo')])
-          }
+        @context.platform.cpu_clocks.each_with_object(tables) do |clock, out|
+          out.fetch('cpu_clocks') << { 'name' => clock.name, 'cpus' => clock.cpus, 'control' => clock.control,
+                                       'levels' => { 'table' => 'cpu_levels', 'first' => out.fetch('cpu_levels').size,
+                                                     'count' => clock.levels.size },
+                                       'sustained' => clock.levels.index(clock.sustained),
+                                       'first_row' => given.size + out.fetch('machine_rows').size }
+          out.fetch('cpu_levels').concat(clock.levels.map { |level| { 'level' => level, 'hz' => level * MHZ, 'busy_uw' => 0, 'idle_uw' => 0 } })
+          out.fetch('machine_rows').concat(clock.rows.map do |row|
+            row.merge('device' => @codec.constant('mf_none'), 'tag' => tags.fetch(row.fetch('tag')))
+          end)
         end
       end
 
@@ -1156,7 +870,7 @@ module Erx
       # An entry with rows to give needs its controller placed, since its holder applies
       # them. A record without a table has none.
       def pins(tables, facet_values)
-        table = PinTable.read(@context.platform)
+        table = @context.platform.pins
         return [] if table.nil?
 
         devices = tables.fetch('devices')
@@ -1231,153 +945,6 @@ module Erx
         end
       end
 
-      # The words of a tag's request (abi/formats/vc_property.txt).
-      def firmware_request_words(tag) = @codec.constant("vc_#{tag}_request") / 4
-
-      # A row's argument words as the manifest record carries them, vc_row_words of them, 0 past
-      # the tag's request; a tag whose request is longer than a row carries is refused.
-      def firmware_words(tag, arguments)
-        row_words = @codec.constant('vc_row_words')
-        invalid("the tag #{tag} has a longer request than a firmware request row carries", FIRMWARE_FIELD) if
-          firmware_request_words(tag) > row_words
-        Array.new(row_words) { |at| arguments.fetch(at, 0) }
-      end
-
-      # The addresses NOTIFY_XHCI_RESET names for a bridge's listed places; none for no bridge.
-      def place_addresses(bridge)
-        return [] unless bridge
-
-        bridge.fetch('places', []).map { |place| (place.fetch('bus') << 20) | (place.fetch('device') << 15) | (place.fetch('function') << 12) }
-      end
-
-      # A closed bridge's listed places (docs/design-pcie.md, "The closed bus"), each spelled
-      # in erx_pcie_place's fields: only a PCIe bridge row marked closed lists them, one to
-      # pcie_closed_max of them, none twice, each below its root port (bus 1 up), a device
-      # and function within the PCI ranges, and a pin INTA (1) to INTD (4). That they lie
-      # within the bridge's bus range is the tree's fact, which the boot reads.
-      def bridge_places(device)
-        places = device.fetch('places', [])
-        invalid('a closed bridge lists its places, and only a closed PCIe bridge', 'context.platform.devices') unless
-          places.is_a?(Array) && (closed?(device) ? pcie_bridge?(device) && places.size.between?(1, @codec.constant('pcie_closed_max')) : places.empty?)
-        places.each do |place|
-          unless place.is_a?(Hash) && place.keys.sort == PLACE_FIELDS.sort && place.values.all?(Integer) &&
-                 place.fetch('bus').between?(1, 255) && place.fetch('device').between?(0, @codec.constant('pcie_device_max')) &&
-                 place.fetch('function').between?(0, @codec.constant('pcie_function_max')) &&
-                 place.fetch('pin').between?(1, @codec.constant('pcie_pin_max'))
-            invalid("a closed bridge's place is not a bus from 1, a device, a function and a pin from 1 to 4", 'context.platform.devices')
-          end
-        end
-        positions = places.map { |place| place.values_at('bus', 'device', 'function') }
-        invalid('a closed bridge lists a place twice', 'context.platform.devices') unless positions.uniq.size == positions.size
-        places
-      end
-
-      PLACE_FIELDS = %w[bus device function pin].freeze
-
-      # A PCIe function's row as its bridge, a PCIe bridge row of the platform record at its
-      # bridge path, completes it (docs/design-pcie.md, "DMA" and "The closed bus"): it takes
-      # the bridge's DMA limit, and behind a closed bridge it lies at one of the bridge's
-      # listed places and names that place's line, the interrupt id the bridge's
-      # interrupt-map routes for its pin, while elsewhere it names no line. Every other row,
-      # and a function whose bridge the record lacks, which check_pcie refuses, is unchanged.
-      def behind_bridge(device, bridges)
-        bridge = bridges[device['bridge']]
-        return device if device.fetch('selector') != @codec.member('mf_selector', 'pci') || bridge.nil?
-
-        position = device.values_at('bus', 'device', 'function')
-        if closed?(bridge)
-          invalid("a PCIe function behind the closed bridge #{bridge.fetch('path')} is at none of its listed places", 'devices.place') unless
-            bridge.fetch('places').any? { |place| place.values_at('bus', 'device', 'function') == position }
-          invalid("a PCIe function at a closed bridge's place names its place's line", 'context.platform.devices') if device.fetch('line').zero?
-        elsif !device.fetch('line').zero?
-          invalid("a PCIe function names a line only at a closed bridge's place", 'context.platform.devices')
-        end
-        device.merge('dma_limit' => bridge.fetch('dma_limit'))
-      end
-
-      # A device-tree device's register window and interrupt line, which the platform record
-      # must carry (docs/design-abi.md, "Devices and partition windows"); a PCIe function's
-      # window comes from configuration space and is zero here, and its line is checked
-      # against its bridge (behind_bridge).
-      def device_window(device)
-        fields = %w[base size line]
-        unless device.fetch('selector') == @codec.member('mf_selector', 'dt')
-          invalid('a PCIe function carries a window', 'context.platform.devices') if %w[base size].any? { |field| device.fetch(field, 0) != 0 }
-          line = device.fetch('line', 0)
-          invalid('a PCIe function names its line as an integer', 'context.platform.devices') unless line.is_a?(Integer)
-          return { 'base' => 0, 'size' => 0, 'line' => line }
-        end
-
-        missing = fields.reject { |field| device[field].is_a?(Integer) }
-        invalid("device-tree device lacks #{missing.join(', ')}", 'context.platform.devices') unless missing.empty?
-        invalid('device-tree device has an empty window', 'context.platform.devices') if device.fetch('size').zero?
-        # Line 0 is no line (docs/design-abi.md, "Devices and partition windows"), so only a
-        # row no driver binds a line for carries it: of the ordinary role, which no device
-        # kind has, a framebuffer's, or a PCIe bridge's whose node raises none of its own, as
-        # QEMU virt's ECAM node does not; a bridge that raises lines, as the BCM2711's, carries
-        # its first, which joins its unit (docs/design-platforms.md, "PCIe bridges").
-        no_line = %w[ordinary framebuffer configuration].map { |role| device_role(role) }
-        if device.fetch('line').zero? && !no_line.include?(device.fetch('role'))
-          invalid('a driven device-tree device names no interrupt line', 'context.platform.devices')
-        end
-        unless device_path?(device['path'])
-          invalid("device-tree device's path is not a node path of at most #{@codec.constant('device_path_max')} bytes", 'context.platform.devices')
-        end
-        device.slice(*fields)
-      end
-
-      # A device-tree row's path, which its device record carries as PATH, the device's name
-      # to its driver (docs/design-fiasco.md, "Device records"): a node path of at most the
-      # ABI's device_path_max bytes, as erx_boot_device_path_valid accepts it.
-      def device_path?(path) = path.is_a?(String) && path.match?(NODE_PATH) && path.bytesize <= @codec.constant('device_path_max')
-
-      # The frequency in hertz of the clock a device's driver divides rates from, the first
-      # entry of its device-tree node's `clocks` (docs/design-abi.md, "Devices and partition
-      # windows"). Whether a driver reads one is a fact of its device's kind, the clocked
-      # column of erx/device_kinds.h, and only the board knows the rate, so a row of a clocked
-      # kind carries a positive integer and every other row's is 0, absent or written so. The
-      # codec holds the value to the row's 32 bits.
-      def device_clock(device)
-        clock = device.fetch('clock', 0)
-        named = "#{device['compatible']} device #{device['path'].inspect}"
-        if clocked?(device) && clock_row?(device)
-          invalid("#{named} carries a clock beside the clock row that asks the firmware for it", 'context.platform.devices') unless clock == 0
-        elsif clocked?(device)
-          invalid("#{named} lacks its clock in hertz or a clock row", 'context.platform.devices') unless clock.is_a?(Integer) && clock.positive?
-        else
-          invalid("#{named} carries a clock, which no driver of its kind reads", 'context.platform.devices') unless clock == 0
-        end
-        clock
-      end
-
-      # A device row's power line times (docs/design-bluetooth.md, "The power line"): the off
-      # and on milliseconds of the power row naming the device, 0 and 0 for a device no power row
-      # names. firmware_requests checks the row and refuses a time that is not positive;
-      # erx_mf_device's u16 fields bound it, so the codec refuses a time they cannot hold.
-      def device_power(device)
-        row = Array(@context.platform.fetch('firmware_requests', [])).find do |request|
-          request.is_a?(Hash) && request.key?('power_line') && request['device'] == device.fetch('path')
-        end
-        row ? row.values_at('off_ms', 'on_ms') : [0, 0]
-      end
-
-      # Whether a clock row of the platform's firmware requests names device, whose clock the
-      # root then asks the firmware for (docs/design-board-sensors.md, "Device clocks").
-      def clock_row?(device)
-        Array(@context.platform.fetch('firmware_requests', [])).any? do |request|
-          request.is_a?(Hash) && request.key?('firmware_clock') && request['device'] == device.fetch('path')
-        end
-      end
-
-      # Whether device, a normalized platform row, is of a kind whose row carries a clock: a
-      # kind of its role and compatible string, as the root and the domain library match them.
-      def clocked?(device)
-        @context.device_kinds.any? do |kind|
-          kind.fetch('clocked') && kind.fetch('compatible') == device['compatible'] &&
-            @codec.member('mf_device_role', kind.fetch('role')) == device['role']
-        end
-      end
-
       def check_uarts(rows, console, hostlink)
         invalid('console and host link must differ', 'machine.hostlink') if !hostlink.empty? && hostlink == console
         uart_row = lambda do |path, field|
@@ -1392,7 +959,7 @@ module Erx
           [index, field]
         end
         check_console_kind(rows, console)
-        unless @context.platform['console'] == console && (@context.platform.fetch('hostlink', '') == hostlink)
+        unless @context.platform.console == console && @context.platform.hostlink == hostlink
           invalid('UART paths disagree with checked platform', 'machine.console')
         end
         check_uart_lines(rows, console, held.reject { |_, field| field == 'machine.console' })
@@ -1411,7 +978,7 @@ module Erx
       # pin, and the clause is empty. It runs once every row is placed, so it sees each one that names the
       # holder.
       def check_pin_controller(rows)
-        PinTable.read(@context.platform)&.controllers&.each do |entry|
+        @context.platform.pins&.controllers&.each do |entry|
           entry.devices.each { |controller| check_pin_controller_unit(rows, controller) }
         end
       end
@@ -1419,9 +986,7 @@ module Erx
       # The clause for one device of a pin controller entry.
       def check_pin_controller_unit(rows, controller)
         device_tree = @codec.member('mf_selector', 'dt')
-        row = platform_device(record_device(controller))
-        invalid("pin controller #{controller.inspect} is no device-tree row", 'context.platform.pins') unless
-          row.fetch('selector') == device_tree
+        row = @context.platform.device(controller)
         page = register_pages(row)
         controlling = lambda do |unit|
           unit_devices(rows.fetch('devices'), unit).any? do |device|
@@ -1479,12 +1044,6 @@ module Erx
             row.dig(*path.fields) == index && (guard.nil? || row.dig(*guard.fetch(:tag).fields) == guard.fetch(:value))
           end.map { |row| [path.scope, row] }
         end
-      end
-
-      # The checked platform's device row at path, placed or not.
-      def record_device(path)
-        @context.platform.fetch('units').flat_map { |unit| unit.fetch('devices') }.find { |device| device['path'] == path } ||
-          invalid("pin controller #{path} is no device of the checked platform", 'context.platform.pins')
       end
 
       # The whole pages a normalized row's register window [base, base + size) lies in, as a
@@ -2758,8 +2317,8 @@ module Erx
                   'interface', 'service.name')
         end
         grants = facets.zip(values).select { |row, _| line.call(tables.fetch('services').fetch(row.fetch('service'))) }
-        console = @context.platform['console']
-        reserved = [console, @context.platform.fetch('hostlink', '')]
+        console = @context.platform.console
+        reserved = [console, @context.platform.hostlink]
         named_devices = grants.map do |row, given|
           named = "line grant #{row.fetch('name')}"
           invalid("#{named} is granted to no configured domain", 'facet.grantee') unless row.fetch('grantee_kind') == grantee_kind('domain')
@@ -3260,7 +2819,7 @@ module Erx
           case interface.fetch(:name)
           when 'drive'
             tables.fetch('windows').select { |row| row.fetch('role') == drive_role }.map do |row|
-              [domain_party(row.fetch('holder')), domain_party(device_holder(tables, row.fetch('device')))]
+              [domain_party(row.fetch('holder')), domain_party(unit_holder(tables, row.fetch('device')))]
             end
           when 'tty_line' then login_holders(tables).map { |holder| [holder, root_party(tables)] }
           when 'web_line' then servers_of(tables, 'web').map { |server| [domain_party(server), root_party(tables)] }
@@ -3727,7 +3286,7 @@ module Erx
       # (erx_blk_window), so both domains take frames of at least that many bytes under
       # their own runtime limits; the funnel drops a longer frame.
       def check_window_floor(name, window, tables)
-        server = device_holder(tables, window.fetch('device'))
+        server = unit_holder(tables, window.fetch('device'))
         return if window.fetch('holder') == server
 
         receivers = { 'holder' => window.fetch('holder'), 'server' => server }.transform_values do |domain|
@@ -3865,7 +3424,7 @@ module Erx
       def window_edges(rows)
         none = @codec.constant('mf_none')
         rows.fetch('windows')
-            .map { |window| [window.fetch('holder'), device_holder(rows, window.fetch('device'))] }
+            .map { |window| [window.fetch('holder'), unit_holder(rows, window.fetch('device'))] }
             .reject { |holder, server| holder == server || holder == none }
             .uniq
       end
@@ -4036,7 +3595,7 @@ module Erx
       # until it is allowed. A placed PCIe function is
       # unconfined, held by a configured domain and behind a bridge the manifest places,
       # which pcie then drives. A function names a line only at a closed bridge's place
-      # (behind_bridge), and the boot view keeps that line in its unit.
+      # (PlatformRecord's behind_bridge), and the boot view keeps that line in its unit.
       def check_pcie(tables)
         devices = tables.fetch('devices')
         pcie = @indices.fetch('domain')['pcie']
@@ -4205,7 +3764,7 @@ module Erx
           on_block.any? { |device| rows.count { |row| row.fetch('device') == device } > 1 }
         most = @codec.constant('usb_drives_max')
         invalid("a USB domain's controllers name more than #{most} drives", 'window.drive') if
-          on_usb.group_by { |device| device_holder(tables, device) }.any? { |_holder, devices| devices.size > most }
+          on_usb.group_by { |device| unit_holder(tables, device) }.any? { |_holder, devices| devices.size > most }
       end
 
       # The domains a drive reaches (docs/design-drives.md, "Manifest rows" and "A drive and
@@ -4266,7 +3825,7 @@ module Erx
         devices = tables.fetch('devices')
         device = devices.fetch(window.fetch('device'))
         label = "drive disk#{window.fetch('drive')}"
-        holder = device_holder(tables, window.fetch('device'))
+        holder = unit_holder(tables, window.fetch('device'))
         invalid("the device of #{label} is held by a configured domain", 'unit.holder') if holder == @codec.constant('mf_none')
         return unless device.fetch('role') == device_role('block')
 
@@ -4350,13 +3909,6 @@ module Erx
       end
 
       def domain_name(tables, index) = tables.fetch('domains').fetch(index).fetch('name')
-
-      # The holder of the unit that placed the device row at index.
-      def device_holder(tables, index)
-        device = tables.fetch('devices').fetch(index)
-        tables.fetch('units').find { |unit| unit_devices(tables.fetch('devices'), unit).any? { |row| row.equal?(device) } }
-              .fetch('holder')
-      end
 
       # design-abi.md: a drive window names no partition, packed as mf_none, since it
       # covers whatever medium its drive holds, whole; every other role is a fixed-medium

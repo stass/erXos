@@ -222,7 +222,7 @@ module Erx
     # fit in its outer budget. The restarts are 0, so a failed bring-up that ends a domain
     # stays ended, unless a cell sets them (pair_manifest).
     def self.medium(source, platform:)
-      units = platform.record.fetch('units')
+      units = platform.board.units
       base = Manifest::Edit.without_domain(source, 'media', units: units)
       lined = Manifest::Edit.with_unit(base, LINE_UNIT, holder: 'system', units: units)
       MediumBoot.manifest(lined, row: ROWS + line_grant(line_device(platform)), domains: 1, domain_memory: MEMORY, before: base)

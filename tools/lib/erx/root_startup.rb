@@ -4,7 +4,6 @@
 
 require_relative 'generated_abi'
 require_relative 'manifest_frontend'
-require_relative 'ram_ranges'
 
 module Erx
   module Manifest
@@ -14,23 +13,9 @@ module Erx
     module RootStartup
       module_function
 
-      # The platform's declared memory. Without it no rule can be stated, so
-      # nothing passes.
-      def declared(platform)
-        ram = begin
-          RamRanges.bytes(RamRanges.read(platform['ram']))
-        rescue Error => e
-          raise Unsupported.new('the platform record states no RAM size and fiasco_reserve to check root startup ' \
-                                "against: #{e.message}",
-                                field: 'root_startup')
-        end
-        reserve = platform['fiasco_reserve']
-        unless reserve.is_a?(Integer) && reserve.positive? && reserve < ram
-          raise Unsupported.new('the platform record states no RAM size and fiasco_reserve to check root startup against',
-                                field: 'root_startup')
-        end
-        { 'ram_bytes' => ram, 'fiasco_reserve' => reserve }.freeze
-      end
+      # The platform's declared memory, which PlatformRecord.read refuses a record without,
+      # since no rule can be stated without it.
+      def declared(platform) = { 'ram_bytes' => platform.ram_bytes, 'fiasco_reserve' => platform.fiasco_reserve }.freeze
 
       def check(loadable:, baseline:, root_memory:, platform:)
         if loadable + baseline > root_memory
@@ -124,22 +109,20 @@ module Erx
                      'or Fiasco or liberx keeps more than it was measured to'
       end
 
-      # The platform's figures check_archive and check_boot take, from the record as Pack
-      # receives it (Erx::Platform#record, or a ProductionImage::Machine's, which states
-      # that machine's RAM and fiasco_reserve): RAM, fiasco_reserve and root_withheld.
+      # The platform's figures check_archive and check_boot take, from the record the
+      # manifest's context read (PlatformRecord: Context#platform, Erx::Platform#board, or a
+      # ProductionImage::Machine's board, which states that machine's RAM and fiasco_reserve): RAM, fiasco_reserve and root_withheld.
       # Erx::Platform refuses a record without root_withheld when it loads it; a record
       # that reaches here some other way without one packs no image. The record's machine
       # is the one board the rules check an image against; a board with less RAM is
       # refused at boot by the root (docs/design-fiasco.md, "The root startup rule").
       def archive_machine(platform)
-        memory = declared(platform)
-        withheld = platform['root_withheld']
-        unless withheld.is_a?(Integer) && withheld.positive?
+        withheld = platform.root_withheld
+        if withheld.nil?
           raise Unsupported.new('the platform record states no root_withheld to check the archive against',
                                 field: 'root_startup')
         end
-        { ram_bytes: memory.fetch('ram_bytes'), fiasco_reserve: memory.fetch('fiasco_reserve'),
-          root_withheld: withheld }
+        { ram_bytes: platform.ram_bytes, fiasco_reserve: platform.fiasco_reserve, root_withheld: withheld }
       end
 
       # What a boot keeps from RAM less fiasco_reserve besides the archive: the extents

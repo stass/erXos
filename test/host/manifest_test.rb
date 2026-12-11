@@ -115,9 +115,10 @@ class ManifestTest < Minitest::Test
   end
 
   def test_a_platform_that_states_no_ram_is_not_supported
-    platform = @context.platform.except('ram', 'fiasco_reserve')
-    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec), platform: platform)
-    error = assert_raises(Erx::Manifest::Unsupported) { fixture(@source, context) }
+    platform = @context.platform.record.except('ram', 'fiasco_reserve')
+    error = assert_raises(Erx::Manifest::Unsupported) do
+      Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec), platform: platform)
+    end
     assert_equal 'root_startup', error.field
   end
 end

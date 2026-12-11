@@ -458,6 +458,8 @@ module Erx
 
       # The platform record as Pack's manifest check proves this machine's manifest against it.
       def record = platform.record.merge('ram' => ram_ranges, 'fiasco_reserve' => fiasco_reserve_mib << 20)
+      # That record read (PlatformRecord), as the check reads it.
+      def board = PlatformRecord.read(record, device_kinds: Platform.device_kinds)
 
       # qemu's argument vector that writes this machine's own device tree to tree and exits:
       # the -machine value a TCG boot of it gives (QemuPlan.machine_line), its memory, and two
@@ -1873,7 +1875,7 @@ module Erx
 
         page = Manifest::RootStartup::PAGE_BYTES
         archive_bytes = (File.size(built.archive) + page - 1) / page * page
-        figures = Manifest::RootStartup.archive_machine(machine.record)
+        figures = Manifest::RootStartup.archive_machine(machine.board)
                                        .merge(dma_memory: built.report.fetch('manifest').fetch('dma_memory'),
                                               loaded_bytes: built.report.fetch('archive_room').fetch('loaded_bytes'))
         points.map do |point|

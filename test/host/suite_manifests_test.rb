@@ -41,7 +41,7 @@ class SuiteManifestsTest < Minitest::Test
       'bt_domain bleuart' => [@virt, Erx::BtDomain.bleuart_manifest(virt, platform: @virt, board: pi)],
       'bt_domain pair' => [@virt, Erx::BtDomain.pair_manifest(virt, platform: @virt, board: pi)],
       'display_domain' => [@virt, Erx::DisplayDomain.manifest(@virt.site_manifest_source(ROOT, keep: %w[display]))],
-      'device_give' => [@virt, Erx::DeviceGive.manifest(site, units: @virt.record.fetch('units'))],
+      'device_give' => [@virt, Erx::DeviceGive.manifest(site, units: @virt.board.units)],
       'net_device' => [@virt, Erx::NetDevice.manifest(virt)],
       'network_domain' => [@virt, Erx::NetworkDomain.manifest(virt)],
       'pcie_domain' => [@virt, Erx::PcieDomain.manifest(Erx::PcieDomain.manifest_source(ROOT, platform: @virt))],

@@ -106,7 +106,7 @@ module Erx
                                                    root_memory: checked.report.fetch('root_memory'),
                                                    dma_memory: checked.report.fetch('dma_memory'),
                                                    loaded_bytes: loaded_bytes(rows),
-                                                   **Manifest::RootStartup.archive_machine(platform))
+                                                   **Manifest::RootStartup.archive_machine(context.platform))
         @checker.run([temporary], runner: @runner, name: 'pack-check', deadline: 300)
         hash = Digest::SHA256.file(temporary).hexdigest
         size = File.size(temporary)

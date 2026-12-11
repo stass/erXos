@@ -5,7 +5,7 @@
 require_relative 'abi'
 require_relative 'error'
 require_relative 'manifest'
-require_relative 'platform'
+require_relative 'platform_record'
 require_relative 'structural_pack'
 require_relative 'manifest_args'
 
@@ -75,7 +75,7 @@ module Erx
       def held_memory(text)
         root = File.expand_path('../../..', __dir__)
         codec = ABI::Codec.new(ABI::Generator.plan(root: root).schema)
-        platform = Platform.load(root: root, name: Frontend.read(text).machine.string('platform')).record
+        platform = PlatformRecord.file(root: root, name: Frontend.read(text).machine.string('platform'))
         arguments = StructuralPack.archive_arguments(codec, root: root, boots: Manifest.release_names(source: text))
         Manifest.held_memory(source: text, codec: codec, context: Context.new(**arguments, platform: platform))
       end
@@ -240,7 +240,7 @@ module Erx
       def moved_unit(text, unit, to:, units:)
         source = Frontend.read(text)
         record = named(source, "unit #{unit}")
-        target = units.find { |row| placed_unit?(row) && row['key'] == to } or raise Error, "the platform has no unit #{to.inspect}"
+        target = units.find { |row| row.key == to } or raise Error, "the platform has no unit #{to.inspect}"
         origin = platform_unit(record, units)
         from, onto = [origin, target].map(&method(:device_names))
         raise Error, "the manifest's unit #{unit} moves only from one device to one device" unless [from, onto].all?(&:one?)
@@ -285,7 +285,10 @@ module Erx
       end
 
       # Whether platform_unit, a unit of the platform's record, is a PCI function.
-      def pci_function?(platform_unit) = platform_unit.fetch('devices').all? { |device| device.is_a?(Hash) && device['selector'] == 'pci' }
+      def pci_function?(platform_unit) = platform_unit.devices.all? { |device| pci?(device) }
+
+      # Whether device, a row of a platform unit, is a PCIe function.
+      def pci?(device) = device.fetch('selector') == ABI::Generated::CODEC.member('mf_selector', 'pci')
 
       # text without its apps row, as if it had never been written in, or text itself when
       # it has none (docs/design-packaging.md, "The apps row"). Given back: its max apps
@@ -412,25 +415,16 @@ module Erx
       # The DMA memory of the platform unit unit is placed on, in bytes.
       def unit_dma(unit, units) = platform_dma(platform_unit(unit, units))
 
-      # The DMA memory of the devices of platform_unit, a unit of the platform's record.
-      def platform_dma(platform_unit)
-        platform_unit.fetch('devices').sum do |device|
-          bytes = device['dma_memory']
-          raise Error, "the platform unit #{platform_unit['key']}'s device has no whole dma_memory" unless bytes.is_a?(Integer) && !bytes.negative?
+      # The DMA memory of the devices of platform_unit, a PlatformRecord::Unit.
+      def platform_dma(platform_unit) = platform_unit.devices.sum { |device| device.fetch('dma_memory') }
 
-          bytes
-        end
-      end
-
-      # The record of units, the platform's, that the manifest's unit is placed on.
+      # The unit of units, the platform's, that the manifest's unit is placed on.
       # Refused: a placement units has no unit of.
       def platform_unit(unit, units)
         key = unit.string('placement')
-        units.find { |row| placed_unit?(row) && row['key'] == key } or
+        units.find { |row| row.key == key } or
           raise Error, "the manifest's unit #{unit.name} is placed on #{key.inspect}, which the platform has no unit of"
       end
-
-      def placed_unit?(row) = row.is_a?(Hash) && row['devices'].is_a?(Array)
 
       # The windows of records that lie on a device of one of the units taken.
       def windows_on(records, taken, units)
@@ -441,13 +435,13 @@ module Erx
       # The names windows give the devices of platform_unit (Manifest.device_name).
       # Refused: a device that is neither a device-tree node nor a whole PCIe place.
       def device_names(platform_unit)
-        platform_unit.fetch('devices').map do |device|
-          Manifest.device_name(device, pci: device.is_a?(Hash) && device['selector'] == 'pci') or
-            raise Error, "the platform unit #{platform_unit['key']} has a device with no name a window can give"
+        platform_unit.devices.map do |device|
+          Manifest.device_name(device, pci: pci?(device)) or
+            raise Error, "the platform unit #{platform_unit.key} has a device with no name a window can give"
         end
       end
       private_class_method :changed, :with_field, :replaced, :removed, :named, :defined_by, :with_unused_definitions,
-                           :reference_of, :names?, :unit_dma, :platform_dma, :platform_unit, :placed_unit?, :windows_on,
+                           :reference_of, :names?, :unit_dma, :platform_dma, :platform_unit, :windows_on, :pci?,
                            :device_names, :with_pci_device, :pci_function?, :held_memory
     end
   end

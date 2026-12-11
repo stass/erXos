@@ -126,7 +126,7 @@ class DomPlannerTest < Minitest::Test
   # the system domain's arguments start no stack.
   def test_the_library_plans_the_development_manifests_domains
     source = Erx::Platform.load(root: ROOT, name: 'qemu-virt').manifest_source(ROOT)
-    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @context.platform))
+    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @context.platform.record))
     assert_equal ManifestContextFixture.rows(source, 'domain'), Erx::Manifest.admit(source: source, codec: @codec, context: context, planner: @planner)
                                                        .report.fetch('child_plan_instances')
     refute_includes source[/^  system_args .*$/], '-erx_net'
@@ -140,7 +140,7 @@ class DomPlannerTest < Minitest::Test
   # plans them.
   def test_the_library_plans_the_narrow_images_domain
     source = Erx::ProductionImage::Run.narrow_manifest(ROOT, platform: PLATFORM)
-    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @context.platform))
+    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @context.platform.record))
     assert_equal ManifestContextFixture.rows(source, 'domain'), Erx::Manifest.admit(source: source, codec: @codec, context: context, planner: @planner)
                                                        .report.fetch('child_plan_instances')
   end
@@ -627,7 +627,7 @@ class DomPlannerTest < Minitest::Test
 
   def test_a_runtime_without_an_accepted_image_fails_the_build
     @context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).then do |arguments|
-      arguments.merge(platform: @context.platform,
+      arguments.merge(platform: @context.platform.record,
                       catalog: arguments.fetch(:catalog).map { |row| row.fetch('path') == 'runtimes/emu' ? row.except('image') : row })
     end)
     error = assert_raises(Erx::Manifest::Invalid) { admit(@source) }
@@ -682,7 +682,7 @@ class DomPlannerTest < Minitest::Test
   # console's UART, on the qemu-virt platform record (docs/design-usb.md, "The Phase 1 part",
   # "The VL805's firmware"; docs/design-bluetooth.md, "The power line").
   def vl805_manifest
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     row = { 'path' => '', 'bridge' => '', 'bus' => 0, 'device' => 0, 'function' => 0, 'clock' => 0, 'base' => 0, 'size' => 0,
             'line' => 0, 'dma' => 'none', 'dma_memory' => 0, 'flags' => 0 }
     bridge = row.merge('placement_key' => 'pcie', 'selector' => 'dt', 'role' => 'configuration', 'path' => '/scb/pcie@7d500000',
@@ -723,7 +723,7 @@ class DomPlannerTest < Minitest::Test
   # are a split unit, whether one holder takes both or two do. No view is built from such
   # a manifest, so no row is created from it and nothing is given.
   def test_units_that_share_a_register_page_fail_the_build
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     block = device_of(platform, 'block')
     device_of(platform, 'net')['base'] = block.fetch('base') - 0x200
     refute_equal block.fetch('line'), device_of(platform, 'net').fetch('line')
@@ -741,7 +741,7 @@ class DomPlannerTest < Minitest::Test
   # manifest). The kernel gives a line one IRQ object, so this too is a split unit,
   # whether one holder takes both or two do.
   def test_units_that_share_only_an_interrupt_line_fail_the_build
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     block = device_of(platform, 'block')
     device_of(platform, 'net')['line'] = block.fetch('line')
     @context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: platform))
@@ -759,7 +759,7 @@ class DomPlannerTest < Minitest::Test
   # the block transport's, apart from its function is a split unit (docs/design-usb.md,
   # "The Phase 1 part").
   def test_a_closed_place_s_line_given_apart_from_its_function_fails_the_build
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     row = { 'path' => '', 'bridge' => '', 'bus' => 0, 'device' => 0, 'function' => 0, 'clock' => 0, 'base' => 0, 'size' => 0,
             'line' => 0, 'dma' => 'none', 'dma_memory' => 0, 'flags' => 0 }
     bridge = row.merge('placement_key' => 'pcie', 'selector' => 'dt', 'role' => 'configuration', 'path' => '/scb/pcie@7d500000',
@@ -940,7 +940,7 @@ class DomPlannerTest < Minitest::Test
   # kind whose nodes raise no interrupt, as the Raspberry Pi 4's RNG200 does, share none, so
   # they may sit in two units, on pages of their own.
   def test_units_whose_devices_have_no_line_share_none
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     base = device_of(platform, 'block').fetch('base')
     { 'net' => 0x1000, 'line' => 0x2000 }.each do |key, offset|
       device_of(platform, key).merge!('base' => base + offset, 'line' => 0, 'role' => 'ordinary', 'dma' => 'none', 'flags' => 0,
@@ -956,7 +956,7 @@ class DomPlannerTest < Minitest::Test
   # device's give, and the second device's give names it (docs/design-shared-devices.md,
   # "The unit rule"). The view admits that placement, and so the build does.
   def test_a_configured_row_holding_a_unit_whose_devices_share_a_line_is_admitted
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     net = platform.fetch('units').find { |unit| unit.fetch('key') == 'net' }.fetch('devices')
     net << net.first.merge('path' => '/virtio_mmio@a000e00', 'base' => 0x0a000e00, 'placement_key' => 'net-second')
     @context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: platform))
@@ -971,7 +971,7 @@ class DomPlannerTest < Minitest::Test
   # kindless device is given its objects with its unit and gets no -erx_record given record
   # (docs/design-shared-devices.md, "The unit rule"). The view admits that placement.
   def test_a_configured_row_holding_a_device_of_no_kind_is_admitted
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     net = platform.fetch('units').find { |unit| unit.fetch('key') == 'net' }.fetch('devices')
     net << net.first.merge('path' => '/soc/mmc@a000e00', 'base' => 0x0a000e00, 'role' => 'ordinary',
                            'compatible' => 'brcm,bcm2835-sdhci', 'dma' => 'none', 'dma_memory' => 0,
@@ -988,7 +988,7 @@ class DomPlannerTest < Minitest::Test
   # domain is the domain's business (docs/design-shared-devices.md, "The unit rule").
   # A configured row holds it, and its creation plans.
   def test_a_configured_row_holds_a_driven_device_sharing_a_page_with_one_of_no_kind
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     net = platform.fetch('units').find { |unit| unit.fetch('key') == 'net' }.fetch('devices')
     net << net.first.merge('path' => '/soc/spi@a003080', 'base' => net.first.fetch('base') + 0x80, 'size' => 64,
                            'role' => 'ordinary', 'compatible' => 'brcm,bcm2835-aux-spi', 'dma' => 'none',
@@ -1002,7 +1002,7 @@ class DomPlannerTest < Minitest::Test
   # that asks for some would be memory the platform reserves and nothing uses. The view
   # refuses it on whichever domain holds it, the system domain included.
   def test_a_device_of_no_kind_with_dma_memory_fails_the_build
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     net = platform.fetch('units').find { |unit| unit.fetch('key') == 'net' }.fetch('devices')
     net << net.first.merge('path' => '/soc/mmc@a000e00', 'base' => 0x0a000e00, 'role' => 'ordinary',
                            'compatible' => 'brcm,bcm2835-sdhci', 'dma' => 'unconfined', 'dma_memory' => 0x10000,
@@ -1017,7 +1017,7 @@ class DomPlannerTest < Minitest::Test
   # and one IRQ object per line (docs/design-shared-devices.md, "The unit rule"), so a
   # configured row holds it as the system domain does, and its creation plans.
   def test_a_configured_row_holds_a_unit_whose_devices_share_a_page
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     net = platform.fetch('units').find { |unit| unit.fetch('key') == 'net' }.fetch('devices')
     net << net.first.merge('path' => '/virtio_mmio@a002c00', 'base' => net.first.fetch('base') - 0x200,
                            'line' => net.first.fetch('line') - 1, 'placement_key' => 'net-second')
@@ -1053,7 +1053,7 @@ class DomPlannerTest < Minitest::Test
   # The development manifest with the Raspberry Pi 4's framebuffer unit added to QEMU virt's
   # platform, at 4 MiB clear of its register windows, and held by alpha.
   def framebuffer_held
-    platform = JSON.parse(JSON.generate(@context.platform))
+    platform = JSON.parse(JSON.generate(@context.platform.record))
     pi = JSON.parse(File.read(File.join(ROOT, 'config/platforms/raspi4b.json')))
     framebuffer = pi.fetch('units').find { |unit| unit.fetch('key') == 'framebuffer' }
     framebuffer.fetch('devices').first.merge!('base' => 0x7e00_0000, 'size' => 0x40_0000)
@@ -1112,7 +1112,7 @@ class DomPlannerTest < Minitest::Test
     platform = Erx::Platform.load(root: ROOT, name: 'qemu-virt')
     source = edit.call(Erx::DisplayDomain.manifest(platform.site_manifest_source(ROOT, keep: [Erx::DisplayDomain::DOMAIN])))
     arguments = ManifestContextFixture.manifest_arguments(@codec, source)
-    context = Erx::Manifest::Context.new(**arguments.merge(platform: @context.platform))
+    context = Erx::Manifest::Context.new(**arguments.merge(platform: @context.platform.record))
     planner = ->(view) { %w[domains introductions sessions].to_h { |key| [key, view.fetch(key == 'domains' ? 'order' : key).map { 0 }] } }
     Erx::Manifest.admit(source: source, codec: @codec, context: context, planner: planner).bytes
   end
@@ -1178,7 +1178,7 @@ class DomPlannerTest < Minitest::Test
   end
 
   def admit_development(source)
-    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @context.platform))
+    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @context.platform.record))
     Erx::Manifest.admit(source: source, codec: @codec, context: context, planner: @planner).bytes
   end
 

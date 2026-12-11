@@ -118,7 +118,7 @@ module Erx
     # unbuilt cases). The units move first, while the usb domain's pci facet is there for
     # each new holder's to be made like it (Manifest::Edit.moved_unit).
     def self.manifest_source(root, platform:)
-      units = platform.record.fetch('units')
+      units = platform.board.units
       moved = PCI_UNITS.reduce(platform.manifest_source(root)) do |source, (unit, to)|
         Manifest::Edit.moved_unit(source, unit, to: to, units: units)
       end

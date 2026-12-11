@@ -54,7 +54,7 @@ class PlatformTest < Minitest::Test
   def test_the_site_manifest_is_made_from_the_development_manifest
     assert_match(/^apps$/, VIRT.manifest_source(ROOT))
     development = Erx::Manifest::Edit.without_apps(VIRT.manifest_source(ROOT))
-    without = ->(source, domain) { Erx::Manifest::Edit.without_domain(source, domain, units: VIRT.record.fetch('units')) }
+    without = ->(source, domain) { Erx::Manifest::Edit.without_domain(source, domain, units: VIRT.board.units) }
     assert_equal %w[web display usb pcie media].reduce(development, &without), VIRT.site_manifest_source(ROOT)
     assert_equal %w[web usb pcie media].reduce(development, &without), VIRT.site_manifest_source(ROOT, keep: %w[display])
     assert_raises(Erx::Error) { VIRT.site_manifest_source(ROOT, keep: %w[storage]) }
@@ -166,6 +166,18 @@ end
     Dir.mktmpdir { |root| assert_match(/no platform record/, assert_raises(Erx::Error) { Erx::Platform.load(root: root, name: 'qemu-virt') }.message) }
   end
 
+  # A unit's device that is no record, or whose DMA memory is no whole number of bytes, is
+  # refused as the record loads, so no reader of the units (Manifest::Edit's DMA sums
+  # among them) meets one.
+  def test_a_device_row_that_is_no_record_or_has_no_whole_dma_memory_is_refused
+    unit = VIRT.record.fetch('units').first
+    ['pci', unit.fetch('devices').first.merge('dma_memory' => -1)].each do |device|
+      units = [unit.merge('devices' => [device]), *VIRT.record.fetch('units').drop(1)]
+      error = assert_raises(Erx::Error) { Erx::Platform.new(name: 'qemu-virt', record: record(units: units)) }
+      assert_match(/invalid checked device row|dma_memory is not a whole number of bytes/, error.message)
+    end
+  end
+
   # The root's place counts from the record's ram_first: a board with RAM at 0, as the
   # Raspberry Pi 4's, places the development root 64 MiB from 0.
   def test_the_roots_place_counts_from_the_records_ram
@@ -224,12 +236,12 @@ end
   # is refused at boot, by the root (root_memory_fits in liberx/backend/fiasco/root.c).
   def test_root_startup_checks_the_records_board_alone
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
-    check = ->(mib) { Erx::Manifest::RootStartup.check(loadable: 0, baseline: 0, root_memory: mib << 20, platform: pi.record) }
+    check = ->(mib) { Erx::Manifest::RootStartup.check(loadable: 0, baseline: 0, root_memory: mib << 20, platform: pi.board) }
     check.(3718)
     assert_match(/on 3956.00 MiB of RAM/, assert_raises(Erx::Manifest::Invalid) { check.(3719) }.message)
     archive = ->(mib) do
       Erx::Manifest::RootStartup.check_archive(archive_bytes: 16 << 20, root_memory: mib << 20, dma_memory: 0,
-                                               loaded_bytes: 0, **Erx::Manifest::RootStartup.archive_machine(pi.record))
+                                               loaded_bytes: 0, **Erx::Manifest::RootStartup.archive_machine(pi.board))
     end
     room = archive.(2048).archive_max_bytes + (2048 << 20) - (16 << 20)
     archive.(room >> 20)

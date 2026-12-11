@@ -64,12 +64,12 @@ class PcieDomainTest < Minitest::Test
                  devices(argv)
     refute(argv.any? { |argument| argument.include?('virtio-mmio') })
     assert_match(/\Avirtio-blk-device,drive=disk0,bus=virtio-mmio-bus\.[0-9]+\z/, devices(virtio).first)
-    block_only = Erx::Manifest::Edit.moved_unit(PLATFORM.manifest_source(ROOT), 'block', to: 'block-pci', units: PLATFORM.record.fetch('units'))
+    block_only = Erx::Manifest::Edit.moved_unit(PLATFORM.manifest_source(ROOT), 'block', to: 'block-pci', units: PLATFORM.board.units)
     placed = devices(virtio(manifest: block_only))
     assert_equal 'virtio-blk-pci-non-transitional,drive=disk0,addr=03.0', placed.first
     assert_match(/\Avirtio-net-device,netdev=nic_user,bus=virtio-mmio-bus\.[0-9]+\z/, placed[1])
-    line_only = Erx::Manifest::Edit.with_unit(PLATFORM.manifest_source(ROOT), 'line', holder: 'system', units: PLATFORM.record.fetch('units'))
-    line_only = Erx::Manifest::Edit.moved_unit(line_only, 'line', to: 'line-pci', units: PLATFORM.record.fetch('units'))
+    line_only = Erx::Manifest::Edit.with_unit(PLATFORM.manifest_source(ROOT), 'line', holder: 'system', units: PLATFORM.board.units)
+    line_only = Erx::Manifest::Edit.moved_unit(line_only, 'line', to: 'line-pci', units: PLATFORM.board.units)
     assert_equal ['virtio-serial-pci-non-transitional,id=line_serial,addr=05.0', 'virtconsole,chardev=line,bus=line_serial.0,nr=0'],
                  devices(plan(manifest: line_only, line: Erx::QemuPlan::Line.new))
   end

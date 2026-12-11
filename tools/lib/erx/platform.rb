@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
 require_relative 'card_settings'
+require_relative 'device_kinds'
 require_relative 'device_reach'
 require_relative 'error'
-require_relative 'pin_table'
-require_relative 'ram_ranges'
-require_relative 'json_input'
 require_relative 'manifest_edit'
+require_relative 'platform_record'
+require_relative 'ram_ranges'
 
 module Erx
   # A board's platform record (config/platforms/NAME.json) and its development manifest, the
@@ -22,30 +22,25 @@ module Erx
   # domains its site manifest leaves out (site_leaves_out). A record without one of these
   # numbers, with a RAM number that is not a whole number of MiB, with a root_withheld that
   # is not a positive number of bytes, or with a site_leaves_out that is not a list of
-  # domain names, is refused when it is loaded, before any tool uses it. A board's header
-  # map, the record's pins, is checked as the record loads too (PinTable); pins is the
-  # checked map, nil for a board without one. A board's CPU clocks, cpu_clocks, are checked
-  # by the manifest generator, which turns them into rows (docs/design-frequency.md).
-  Platform = Data.define(:name, :record, :pins)
+  # domain names, is refused when it is loaded, before any tool uses it. board is the
+  # record read once (PlatformRecord), its every own rule checked as it loads: its units
+  # and device rows, firmware requests, CPU clocks (docs/design-frequency.md) and header
+  # map, pins (PinTable), nil for a board without one; every reader takes those values.
+  Platform = Data.define(:name, :record, :board)
   class Platform
     # The board the QEMU harnesses and `tools/erx` build for when no caller names another:
     # QEMU's virt machine, the development target.
     DEVELOPMENT_NAME = 'qemu-virt'
 
-    def self.load(root:, name:)
-      raise Error, "a platform name is lower-case letters, digits and dashes, not #{name.inspect}" unless
-        name.is_a?(String) && name.match?(/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/)
-
-      path = File.join(root, record_path(name))
-      record = JsonInput.parse(File.binread(path), max_bytes: 65_536, label: "platform record #{record_path(name)}")
-      new(name: name, record: record)
-    rescue Errno::ENOENT
-      raise Error, "no platform record #{record_path(name)}"
-    end
+    def self.load(root:, name:) = new(name: name, record: PlatformRecord.file(root: root, name: name))
 
     def self.development(root) = load(root: root, name: DEVELOPMENT_NAME)
 
-    def self.record_path(name) = "config/platforms/#{name}.json"
+    def self.record_path(name) = PlatformRecord.path(name)
+
+    # The rows of erx/device_kinds.h's two tables (DeviceKinds.context_rows), which say
+    # which of a record's devices carry a clock.
+    def self.device_kinds = @device_kinds ||= DeviceKinds.context_rows(DeviceReach::CODE_ROOT).freeze
 
     # The part of RAM Fiasco keeps as its kernel memory on erXos's build (64-bit,
     # CONFIG_KMEM_SIZE_AUTO, no -kmemsize option): 6% of the free memory it counts, at
@@ -72,41 +67,34 @@ module Erx
     def initialize(name:, record:)
       raise Error, "#{self.class.record_path(name)}: a platform record is a JSON object" unless record.is_a?(Hash)
       raise Error, "#{self.class.record_path(name)}: names #{record['name'].inspect}, not #{name}" unless record['name'] == name
-      raise Error, "#{self.class.record_path(name)}: units must be a list" unless record['units'].is_a?(Array)
       unknown = record.keys - KEYS
       raise Error, "#{self.class.record_path(name)}: unknown key #{unknown.first.inspect}" unless unknown.empty?
 
-      ranges = begin
-        RamRanges.read(record.fetch('ram') do
-          raise Error, "no ram, the board's RAM as [first, bytes] ranges as its firmware's memory node lists them"
-        end)
+      raise Error, "#{self.class.record_path(name)}: no ram, the board's RAM as [first, bytes] ranges as its firmware's " \
+                   'memory node lists them' unless record.key?('ram')
+      raise Error, "#{self.class.record_path(name)}: no fiasco_reserve" unless record.key?('fiasco_reserve')
+      board = begin
+        PlatformRecord.read(record, device_kinds: self.class.device_kinds)
       rescue Error => e
         raise Error, "#{self.class.record_path(name)}: #{e.message}"
       end
-      reserve = self.class.fiasco_reserve(RamRanges.bytes(ranges))
-      raise Error, "#{self.class.record_path(name)}: no fiasco_reserve" unless record.key?('fiasco_reserve')
+      reserve = self.class.fiasco_reserve(board.ram_bytes)
       raise Error, "#{self.class.record_path(name)}: fiasco_reserve must be Fiasco's kernel memory on its RAM, " \
-                   "#{reserve >> 20} MiB" unless record['fiasco_reserve'] == reserve
-      withheld = record.fetch('root_withheld') { raise Error, "#{self.class.record_path(name)}: no root_withheld" }
-      raise Error, "#{self.class.record_path(name)}: root_withheld must be a positive number of bytes" unless
-        withheld.is_a?(Integer) && withheld.positive?
-      leaves_out = record['site_leaves_out']
-      raise Error, "#{self.class.record_path(name)}: site_leaves_out must be a list of distinct domain names" unless
-        !record.key?('site_leaves_out') ||
-        (leaves_out.is_a?(Array) && !leaves_out.empty? && leaves_out.uniq.size == leaves_out.size &&
-         leaves_out.all? { |domain| domain.is_a?(String) && domain.match?(/\A[a-z0-9][a-z0-9_-]{0,62}\z/) })
+                   "#{reserve >> 20} MiB" unless board.fiasco_reserve == reserve
+      raise Error, "#{self.class.record_path(name)}: no root_withheld" if board.root_withheld.nil?
 
-      pins = begin
-        PinTable.read(record)
-      rescue Error => e
-        raise Error, "#{self.class.record_path(name)}: pins: #{e.message}"
-      end
       begin
         DeviceReach.check(record)
       rescue Error => e
         raise Error, "#{self.class.record_path(name)}: devices: #{e.message}"
       end
-      super(name: name, record: record, pins: pins)
+
+      leaves_out = record['site_leaves_out']
+      raise Error, "#{self.class.record_path(name)}: site_leaves_out must be a list of distinct domain names" unless
+        !record.key?('site_leaves_out') ||
+        (leaves_out.is_a?(Array) && !leaves_out.empty? && leaves_out.uniq.size == leaves_out.size &&
+         leaves_out.all? { |domain| domain.is_a?(String) && domain.match?(/\A[a-z0-9][a-z0-9_-]{0,62}\z/) })
+      super(name: name, record: record, board: board)
     end
 
     # The records every board's development manifest takes.
@@ -143,37 +131,27 @@ module Erx
       raise Error, "the site manifest leaves out no #{(keep - leaves_out).join(', ')} to keep" unless (keep - leaves_out).empty?
 
       (leaves_out - keep).reduce(Manifest::Edit.without_apps(manifest_source(root))) do |source, domain|
-        Manifest::Edit.without_domain(source, domain, units: record.fetch('units'))
+        Manifest::Edit.without_domain(source, domain, units: board.units)
       end
     end
 
     # The board's RAM ranges (RamRanges); RAM's first address, where the root's place is
     # counted from (ProductionImage::Machine); and its size, in bytes and in MiB.
-    def ram_ranges = RamRanges.read(record.fetch('ram'))
+    def ram_ranges = board.ram_ranges
     def ram_first = ram_ranges.first.first
-    def ram_bytes = RamRanges.bytes(ram_ranges)
+    def ram_bytes = board.ram_bytes
     def memory_mib = ram_bytes >> 20
     # The ranges below address limit, as a model with less RAM than the board has them.
     def ram_ranges_below(limit) = RamRanges.below(ram_ranges, limit)
     # What a boot keeps from RAM less fiasco_reserve besides the archive, the kernel's and
     # sigma0's extents, the contiguous pool and the pool's page index, in bytes
     # (Manifest::RootStartup.boot_kept).
-    def root_withheld = record.fetch('root_withheld')
+    def root_withheld = board.root_withheld
+    # The board's checked header map (PinTable), nil for a board without one.
+    def pins = board.pins
     # The ARM clock a bench set's config.txt holds, in hertz: the sustained level, in
     # megahertz, of the CPU clock the firmware's arm clock sets (docs/design-bench.md, "The
     # board's ARM clock"), so the board's rate is stated once; nil for a board that has none.
-    def arm_clock_hz
-      clocks = record.fetch('cpu_clocks', [])
-      raise Error, "#{self.class.record_path(name)}: cpu_clocks is not a list" unless clocks.is_a?(Array)
-
-      clock = clocks.find { |entry| entry.is_a?(Hash) && entry['firmware_clock'] == 'arm' }
-      return nil if clock.nil?
-
-      sustained = clock['sustained']
-      raise Error, "#{self.class.record_path(name)}: the arm clock's sustained level is not a positive whole number" unless
-        sustained.is_a?(Integer) && sustained.positive?
-
-      sustained * 1_000_000
-    end
+    def arm_clock_hz = board.cpu_clocks.find { |clock| clock.firmware_clock == 'arm' }&.then { |clock| clock.sustained * PlatformRecord::MHZ }
   end
 end
