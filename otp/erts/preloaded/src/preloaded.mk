@@ -13,6 +13,7 @@ PRE_LOADED_ERL_MODULES = \
 	erx_file_remote \
 	erx_9p_grammar \
 	erx_file_grammar \
+	erx_file_record \
 	erx_path \
 	erx_facets \
 	erx_verity \

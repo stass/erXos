@@ -45,6 +45,10 @@ module Erx
       # A program's start, which a session asks once the boot is done.
       'erx_program' => %w[lists:flatmap/2 lists:keysort/2 lists:partition/2 lists:seq/2 lists:seq/3 lists:sort/1
                           maps:map/2 maps:with/2],
+      # The file record's codec, which only a session's handler and its file thread's records
+      # call, once the domain's applications are started.
+      'erx_file_record' => %w[lists:append/1 lists:foldl/3 lists:keysort/2 lists:nthtail/2 lists:reverse/1
+                              lists:unzip/1 lists:zip/2 proplists:get_value/2],
       # The grammar's builders (sort_list/5), which only a program's start calls.
       'erx_prog_grammar' => %w[lists:sort/1]
     }.transform_values { |calls| calls.to_set.freeze }.freeze
