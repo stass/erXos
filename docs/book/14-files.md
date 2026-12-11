@@ -577,17 +577,23 @@ design that replaces this path: a program's request is one record, sent
 by one kernel call through a file gate to a file core in its session,
 which answers it for the trees it holds or hands it to the tree's
 owner, and records between domains travel core to core over record
-lanes. Each of a program's opens names a **description** in that
-core, the one row of an open file's state: a node of `/tmp`'s tree, or
-an open at the file's owner. A spawn, a fork or a passed descriptor
+lanes. Each open of a file that the core holds or an owner serves
+names a **description** in that core, the one row of an open file's
+state: a node of `/tmp`'s tree, or an open at the file's owner. The
+opens of places the handler itself serves, a terminal's among them,
+stay the handler's. A spawn, a fork or a passed descriptor
 adds an open naming the same description, so they share one offset
 and one authority, and the owner's open is closed once, by the core,
 when the last of them goes. The description names that open by its
 owner and the number the owner gave it, so a child's share outlives
-the parent that opened it. A place that its handler serves the core
-answers by handing the path back, whole and absolute, and the program
-sends the same call to its handler instead, so a program never needs
-to know in advance which side serves a path; each open is then
+the parent that opened it. The core answers a call only when it lands
+wholly on a tree the core holds; for any other it answers a bare
+`elsewhere`, and the program sends the same call to its handler,
+which resolves the whole of it again over its own table. So a program
+never needs to know in advance which side serves a path, and each
+call has one resolver, one count of links and one table, even when a
+link leads from `/tmp` to a volume and back. Every open that lands on
+`/tmp` is the core's, whichever side resolved it; each open is
 carried only the way of the side that made it, and the working
 directory is kept by the core alone. A program's namespace table comes with its
 start, beside its working directory, user and group, and is replaced
