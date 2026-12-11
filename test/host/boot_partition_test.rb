@@ -167,14 +167,19 @@ class BootPartitionTest < Minitest::Test
   # total_mem is the power of two that holds the record's RAM: 4096 MiB for the 4 GB
   # board's ranges, 1024 for the first range alone. The first range must end where
   # gpu_mem's memory starts, at the top of the first GiB, so a record of another layout
-  # is refused, not written into a card that disagrees.
+  # is refused, not written into a card that disagrees, whether it ends short of that
+  # start or past it. A first range past it meets the framebuffer's window, which the
+  # record's own read refuses, so the record that ends past it has no framebuffer unit.
   def test_the_memory_config_txt_sets_is_the_records
     assert_equal 4096, Erx::BootPartition.total_mem_mib(PI)
     assert_equal 1024, Erx::BootPartition.total_mem_mib(record(ram: [[0, 948 << 20]], fiasco_reserve: 58 << 20))
-    error = assert_raises(Erx::Error) do
-      config_txt(record(ram: [[0, 949 << 20], [1 << 30, 3008 << 20]]), overlays: [], build_kind: 'development')
+    no_framebuffer = PI.record.fetch('units').reject { |unit| unit.fetch('key') == 'framebuffer' }
+    { 947 => {}, 949 => { units: no_framebuffer } }.each do |first_mib, fields|
+      error = assert_raises(Erx::Error) do
+        config_txt(record(ram: [[0, first_mib << 20], [1 << 30, 3008 << 20]], **fields), overlays: [], build_kind: 'development')
+      end
+      assert_match(/first RAM range ends at #{first_mib} MiB, not at 948 MiB, where gpu_mem's 76 MiB start/, error.message)
     end
-    assert_match(/first RAM range ends at 949 MiB, not at 948 MiB, where gpu_mem's 76 MiB start/, error.message)
   end
 
   # config.txt takes core_freq in MHz, so a core clock of another grain is refused, and a

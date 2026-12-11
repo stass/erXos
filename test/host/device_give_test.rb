@@ -17,7 +17,7 @@ class DeviceGiveTest < Minitest::Test
   # display unit, which the site manifest leaves unplaced, with root_memory grown by the
   # unit's DMA memory.
   def test_the_row_stays_up_restarts_once_and_holds_the_display_unit
-    units = Erx::Platform.development(ROOT).record.fetch('units')
+    units = Erx::Platform.development(ROOT).board.units
     ours = Suite.manifest(SITE, units: units)
     assert ours.end_with?(Suite::DOMAIN_ROW)
     assert_includes ours, "unit display\n  placement \"display\"\n  holder @domain.erts\n"

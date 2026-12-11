@@ -1549,12 +1549,13 @@ class ManifestCheckTest < Minitest::Test
   end
 
   # A row of a clocked kind without its clock, here BSC1's, would give its driver no rate
-  # to divide.
+  # to divide. The record leaves out its pin table, whose own rule, one core clock for
+  # the table's I2C and SPI devices, the record's read applies first.
   def test_a_bus_row_must_carry_its_clock
     [nil, 0, -1, '500000000'].each do |clock|
       record = pi_record_with('i2c', '/soc/i2c@7e804000') do |bsc1|
         clock.nil? ? bsc1.delete('clock') : bsc1['clock'] = clock
-      end
+      end.except('pins')
       refused(Erx::Manifest::Invalid, 'context.platform.devices', pi_source + pi_unit('i2c', 'system'),
               pi_context(record), message: %r{brcm,bcm2835-i2c device "/soc/i2c@7e804000" lacks its clock})
     end

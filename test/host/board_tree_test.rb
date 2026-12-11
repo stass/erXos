@@ -219,16 +219,19 @@ class BoardTreeTest < Minitest::Test
   def path(missing) = ["path #{missing}", ->(device) { device.merge('path' => missing) }]
   def second_line = ['the second line', ->(device) { device.merge('line' => device.fetch('line') + 1) }]
 
-  # The Pi's record with the first device of the unit named key changed by the block.
+  # The Pi's record with the first device of the unit named key changed by the block, and
+  # the firmware requests that name that device naming it at its changed path, since the
+  # record's read refuses a request for a path the record lacks.
   def first_device_changed(key)
-    units = PI.record.fetch('units').map do |unit|
-      next unit unless unit.fetch('key') == key
-
-      first, *rest = unit.fetch('devices')
-      unit.merge('devices' => [yield(first), *rest])
+    target = PI.record.fetch('units').find { |unit| unit.fetch('key') == key }
+    first, *rest = target.fetch('devices')
+    changed = yield(first)
+    units = PI.record.fetch('units').map { |unit| unit.equal?(target) ? unit.merge('devices' => [changed, *rest]) : unit }
+    requests = PI.record.fetch('firmware_requests').map do |row|
+      row.fetch('device') == first.fetch('path') ? row.merge('device' => changed.fetch('path')) : row
     end
     # Without the header map, whose rows name devices by the paths these faults change.
-    Erx::Platform.new(name: 'raspi4b', record: PI.record.except('pins').merge('units' => units))
+    Erx::Platform.new(name: 'raspi4b', record: PI.record.except('pins').merge('units' => units, 'firmware_requests' => requests))
   end
 
   # The number a run of 32-bit cells holds, most significant first.
