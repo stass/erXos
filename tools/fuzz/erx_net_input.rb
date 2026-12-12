@@ -44,10 +44,10 @@ module ErxNetInputFuzz
     Fault.new(exact: 'src => erx_net_addr:zoned(Src, Zone), dst => erx_net_addr:zoned(Dst, Zone), zone => Zone}.',
               faulty: 'src => Src, dst => Dst, zone => Zone}.',
               fault: 'building keys from link-local addresses without their zone', caught: JUDGE),
-    Fault.new(exact: "    case dhcp(Packet) of\n        {ok, Ip, Upper} -> {local, {dhcp, Ip, Upper}};\n" \
-                     "        no -> ip4(Packet, Sum, LinkCast, View)\n    end;\n",
-              faulty: "    case {ip4(Packet, Sum, LinkCast, View), Packet} of\n" \
-                      "        {{drop, not_ours}, <<4:4, Hl:4, _:8/binary, 17, _/binary>>}\n" \
+    Fault.new(exact: "    case dhcp(Dhcp, Decoded) of\n        {ok, Ip, Upper} -> {local, {dhcp, Ip, Upper}};\n" \
+                     "        no -> ip_layer(Packet, Decoded, Sum, LinkCast, View)\n    end.\n",
+              faulty: "    case {ip_layer(Packet, Decoded, Sum, LinkCast, View), Packet, Dhcp} of\n" \
+                      "        {{drop, not_ours}, <<4:4, Hl:4, _:8/binary, 17, _/binary>>, true}\n" \
                       "          when Hl >= 5, byte_size(Packet) >= Hl * 4 + 8 ->\n" \
                       "            Upper = binary:part(Packet, Hl * 4, byte_size(Packet) - Hl * 4),\n" \
                       "            Ip = #ip4{p = 17, src = binary:part(Packet, 12, 4), dst = binary:part(Packet, 16, 4)},\n" \
@@ -55,7 +55,7 @@ module ErxNetInputFuzz
                       "                <<_:16, 68:16, _/binary>> -> {local, {dhcp, Ip, Upper}};\n" \
                       "                _ -> {drop, not_ours}\n" \
                       "            end;\n" \
-                      "        {Verdict, _} -> Verdict\n    end;\n",
+                      "        {Verdict, _, _} -> Verdict\n    end.\n",
               fault: 'taking port 68 for DHCP only after not_ours, by decoding again', caught: JUDGE),
     Fault.new(exact: "classify({looped, Zone, Bytes}, \#{link := none} = View) ->\n",
               faulty: "classify({looped, _, Bytes}, \#{link := none, ip6 := \#{zone := Zone}} = View) ->\n",

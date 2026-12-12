@@ -417,7 +417,7 @@ classify({frame, Bytes, Sum}, #{link := ethernet} = View) when is_binary(Bytes) 
 classify({looped, Zone, Bytes}, #{link := none} = View) ->
     loopback(Zone, Bytes, View);
 classify({reassembled, inet, none, LinkCast, Bytes}, View) ->
-    ip4(Bytes, none, LinkCast, View);
+    ip4(Bytes, none, LinkCast, false, View);
 classify({reassembled, inet6, Zone, LinkCast, Bytes}, View) ->
     ip6(Bytes, none, reassembled, LinkCast, Zone, View);
 classify({merged, N, {sum, FirstSum, First}, {sum, LastSum, Last}, Payload}, #{link := ethernet} = View)
@@ -466,13 +466,8 @@ link_cast(?ETHER_BROADCAST, _) -> broadcast;
 link_cast(<<_:7, 1:1, _:40>>, _) -> multicast;
 link_cast(_, _) -> other_host.
 
-ethertype(?ETHERTYPE_IP, Packet, Sum, LinkCast, _, #{dhcp := true} = View) ->
-    case dhcp(Packet) of
-        {ok, Ip, Upper} -> {local, {dhcp, Ip, Upper}};
-        no -> ip4(Packet, Sum, LinkCast, View)
-    end;
-ethertype(?ETHERTYPE_IP, Packet, Sum, LinkCast, _, View) ->
-    ip4(Packet, Sum, LinkCast, View);
+ethertype(?ETHERTYPE_IP, Packet, Sum, LinkCast, _, #{dhcp := Dhcp} = View) ->
+    ip4(Packet, Sum, LinkCast, Dhcp, View);
 ethertype(?ETHERTYPE_IPV6, Packet, Sum, LinkCast, Zone, View) ->
     ip6(Packet, Sum, received, LinkCast, Zone, View);
 ethertype(?ETHERTYPE_ARP, Packet, _, _, _, _) ->
@@ -482,24 +477,34 @@ ethertype(_, _, _, _, _, _) ->
 
 %% The loopback interface's frame is the IP packet itself, its family read from the version.
 loopback(Zone, <<6:4, _/bits>> = Packet, View) -> ip6(Packet, none, received, unicast, Zone, View);
-loopback(_, Packet, View) -> ip4(Packet, none, unicast, View).
+loopback(_, Packet, View) -> ip4(Packet, none, unicast, false, View).
 
 %% dhcp_bpf_filter: an IPv4 packet that is not a fragment, carrying UDP to the client's
 %% port, whatever its destination address, since the offer may be unicast to the address
 %% being offered, which is not yet the stack's. The header must be one erx_ip4_wire
 %% accepts, so its addresses and length are sound. The decision is made here, before the
-%% IP layer's, and never after it refused the packet.
-dhcp(Packet) ->
-    case erx_ip4_wire:decode(Packet) of
-        {ok, #ip4{p = ?PROTO_UDP, mf = 0, off = 0} = Ip,
-         <<_:16, ?DHCP_CLIENT_PORT:16, _/binary>> = Upper} when byte_size(Upper) >= ?UDP_HDR_LEN ->
-            {ok, Ip, Upper};
-        _ ->
-            no
+%% IP layer's, and never after it refused the packet. Only a frame on an interface
+%% configured for DHCP takes the filter, Dhcp true; a looped packet and a reassembled
+%% datagram never do.
+dhcp(true, {ok, #ip4{p = ?PROTO_UDP, mf = 0, off = 0} = Ip,
+            <<_:16, ?DHCP_CLIENT_PORT:16, _/binary>> = Upper})
+  when byte_size(Upper) >= ?UDP_HDR_LEN ->
+    {ok, Ip, Upper};
+dhcp(_Dhcp, _Decoded) ->
+    no.
+
+%% The one place an IPv4 packet's header is decoded (the design's "Packets become checked
+%% records once"): the DHCP filter and the IP layer read the same decoded header, and its
+%% fields are not parsed again above.
+ip4(Packet, Sum, LinkCast, Dhcp, View) ->
+    Decoded = erx_ip4_wire:decode(Packet),
+    case dhcp(Dhcp, Decoded) of
+        {ok, Ip, Upper} -> {local, {dhcp, Ip, Upper}};
+        no -> ip_layer(Packet, Decoded, Sum, LinkCast, View)
     end.
 
-ip4(Packet, Sum, LinkCast, #{ip4 := Ip4View} = View) ->
-    case erx_ip4:input(Packet, LinkCast, Ip4View) of
+ip_layer(Packet, Decoded, Sum, LinkCast, #{ip4 := Ip4View} = View) ->
+    case erx_ip4:input(Packet, Decoded, LinkCast, Ip4View) of
         {ours, Cast, Reply, #ip4{p = Proto, src = Src, dst = Dst, options = Options} = Ip, Upper} ->
             Head = head(inet, Ip, LinkCast, Cast, Reply, Src, Dst, none),
             From = after_checked_header(Packet, Sum, ?IP_HDR_LEN + byte_size(Options)),

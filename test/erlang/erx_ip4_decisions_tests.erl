@@ -36,56 +36,59 @@ set(rf, V, Ip) -> Ip#ip4{rf = V};
 set(off, V, Ip) -> Ip#ip4{off = V};
 set(options, V, Ip) -> Ip#ip4{options = V}.
 
-%% erx_ip4:input/3
+%% erx_ip4:input/4
+
+%% Packet through erx_ip4:input/4 with its header decoded, as the interface hands it over.
+input(Packet, LinkCast, View) -> erx_ip4:input(Packet, erx_ip4_wire:decode(Packet), LinkCast, View).
 
 delivers_unicast_to_an_own_address_test() ->
-    ?assertMatch({ours, unicast, true, #ip4{p = 17}, <<0:64>>}, erx_ip4:input(packet(#{}), unicast, ?VIEW)).
+    ?assertMatch({ours, unicast, true, #ip4{p = 17}, <<0:64>>}, input(packet(#{}), unicast, ?VIEW)).
 
 loopback_address_off_loopback_interface_dropped_test() ->
-    ?assertEqual({drop, bad_addr}, erx_ip4:input(packet(#{src => <<127, 0, 0, 1>>}), unicast, ?VIEW)),
-    ?assertMatch({ours, _, _, _, _}, erx_ip4:input(packet(#{src => <<127, 0, 0, 1>>, dst => <<127, 0, 0, 1>>}),
+    ?assertEqual({drop, bad_addr}, input(packet(#{src => <<127, 0, 0, 1>>}), unicast, ?VIEW)),
+    ?assertMatch({ours, _, _, _, _}, input(packet(#{src => <<127, 0, 0, 1>>, dst => <<127, 0, 0, 1>>}),
                                                 unicast, #{addrs => [<<127, 0, 0, 1>>], broadcasts => [],
                                                            loopback => true})).
 
 unspecified_destination_dropped_test() ->
-    ?assertEqual({drop, bad_addr}, erx_ip4:input(packet(#{dst => <<0:32>>}), unicast, ?VIEW)).
+    ?assertEqual({drop, bad_addr}, input(packet(#{dst => <<0:32>>}), unicast, ?VIEW)).
 
 source_claiming_an_own_address_dropped_test() ->
-    ?assertEqual({drop, bad_addr}, erx_ip4:input(packet(#{src => ?ME}), unicast, ?VIEW)).
+    ?assertEqual({drop, bad_addr}, input(packet(#{src => ?ME}), unicast, ?VIEW)).
 
 broadcast_and_multicast_are_ours_and_marked_test() ->
-    ?assertMatch({ours, broadcast, false, _, _}, erx_ip4:input(packet(#{dst => ?BCAST}), unicast, ?VIEW)),
+    ?assertMatch({ours, broadcast, false, _, _}, input(packet(#{dst => ?BCAST}), unicast, ?VIEW)),
     ?assertMatch({ours, broadcast, false, _, _},
-                 erx_ip4:input(packet(#{dst => <<255, 255, 255, 255>>}), unicast, ?VIEW)),
-    ?assertMatch({ours, multicast, false, _, _}, erx_ip4:input(packet(#{dst => <<224, 0, 0, 1>>}), unicast, ?VIEW)),
-    ?assertMatch({ours, unicast, false, _, _}, erx_ip4:input(packet(#{}), broadcast, ?VIEW)).
+                 input(packet(#{dst => <<255, 255, 255, 255>>}), unicast, ?VIEW)),
+    ?assertMatch({ours, multicast, false, _, _}, input(packet(#{dst => <<224, 0, 0, 1>>}), unicast, ?VIEW)),
+    ?assertMatch({ours, unicast, false, _, _}, input(packet(#{}), broadcast, ?VIEW)).
 
 %% Nothing answers a source that is a broadcast or multicast address, the limited broadcast
 %% or 0.0.0.0/8; a loopback source on the loopback interface is answered.
 reply_only_to_an_answerable_source_test() ->
-    [?assertMatch({ours, unicast, false, _, _}, erx_ip4:input(packet(#{src => Src}), unicast, ?VIEW))
+    [?assertMatch({ours, unicast, false, _, _}, input(packet(#{src => Src}), unicast, ?VIEW))
      || Src <- [?BCAST, <<255, 255, 255, 255>>, <<224, 0, 0, 1>>, <<240, 0, 0, 1>>, <<0, 1, 2, 3>>]],
     Lo = <<127, 0, 0, 1>>,
-    ?assertMatch({ours, unicast, true, _, _}, erx_ip4:input(packet(#{src => Lo, dst => Lo}), unicast,
+    ?assertMatch({ours, unicast, true, _, _}, input(packet(#{src => Lo, dst => Lo}), unicast,
                                                            #{addrs => [Lo], broadcasts => [], loopback => true})).
 
 not_ours_dropped_and_no_address_accepts_unicast_test() ->
-    ?assertEqual({drop, not_ours}, erx_ip4:input(packet(#{dst => <<10, 0, 0, 9>>}), unicast, ?VIEW)),
+    ?assertEqual({drop, not_ours}, input(packet(#{dst => <<10, 0, 0, 9>>}), unicast, ?VIEW)),
     Empty = #{addrs => [], broadcasts => [], loopback => false},
-    ?assertMatch({ours, unicast, false, _, _}, erx_ip4:input(packet(#{dst => <<10, 0, 0, 9>>}), unicast, Empty)),
-    ?assertEqual({drop, not_ours}, erx_ip4:input(packet(#{dst => <<10, 0, 0, 9>>}), broadcast, Empty)).
+    ?assertMatch({ours, unicast, false, _, _}, input(packet(#{dst => <<10, 0, 0, 9>>}), unicast, Empty)),
+    ?assertEqual({drop, not_ours}, input(packet(#{dst => <<10, 0, 0, 9>>}), broadcast, Empty)).
 
 fragment_goes_to_reassembly_test() ->
-    ?assertMatch({fragment, #ip4{mf = 1}, _}, erx_ip4:input(packet(#{mf => 1}), unicast, ?VIEW)),
-    ?assertMatch({fragment, #ip4{off = 3}, _}, erx_ip4:input(packet(#{off => 3}), unicast, ?VIEW)).
+    ?assertMatch({fragment, #ip4{mf = 1}, _}, input(packet(#{mf => 1}), unicast, ?VIEW)),
+    ?assertMatch({fragment, #ip4{off = 3}, _}, input(packet(#{off => 3}), unicast, ?VIEW)).
 
 tcp_from_unspecified_address_dropped_test() ->
-    ?assertEqual({drop, bad_addr}, erx_ip4:input(packet(#{p => 6, src => <<0:32>>}), unicast, ?VIEW)),
-    ?assertMatch({ours, _, _, _, _}, erx_ip4:input(packet(#{p => 17, src => <<0:32>>}), unicast, ?VIEW)).
+    ?assertEqual({drop, bad_addr}, input(packet(#{p => 6, src => <<0:32>>}), unicast, ?VIEW)),
+    ?assertMatch({ours, _, _, _, _}, input(packet(#{p => 17, src => <<0:32>>}), unicast, ?VIEW)).
 
 source_route_dropped_test() ->
     Lsrr = <<131, 7, 4, 1, 2, 3, 4, 1>>,
-    ?assertEqual({drop, source_route}, erx_ip4:input(packet(#{options => Lsrr}), unicast, ?VIEW)).
+    ?assertEqual({drop, source_route}, input(packet(#{options => Lsrr}), unicast, ?VIEW)).
 
 %% erx_ip4_wire:encode/1 refuses a malformed option, so the packet is built here: a record
 %% route option whose length byte, at offset 21, is 1.
@@ -96,10 +99,10 @@ bad_option(Fields) ->
     <<Head/binary, Sum:16, Addrs/binary, 7, 1, 0, 0, Payload/binary>>.
 
 malformed_option_answered_only_when_unicast_to_us_test() ->
-    ?assertEqual({param_problem, 21}, erx_ip4:input(bad_option(#{}), unicast, ?VIEW)),
-    ?assertEqual({drop, bad_options}, erx_ip4:input(bad_option(#{}), broadcast, ?VIEW)),
-    ?assertEqual({drop, bad_options}, erx_ip4:input(bad_option(#{dst => ?BCAST}), unicast, ?VIEW)),
-    ?assertEqual({drop, bad_addr}, erx_ip4:input(bad_option(#{src => <<127, 0, 0, 1>>}), unicast, ?VIEW)).
+    ?assertEqual({param_problem, 21}, input(bad_option(#{}), unicast, ?VIEW)),
+    ?assertEqual({drop, bad_options}, input(bad_option(#{}), broadcast, ?VIEW)),
+    ?assertEqual({drop, bad_options}, input(bad_option(#{dst => ?BCAST}), unicast, ?VIEW)),
+    ?assertEqual({drop, bad_addr}, input(bad_option(#{src => <<127, 0, 0, 1>>}), unicast, ?VIEW)).
 
 %% erx_ip4:output/4
 
@@ -138,7 +141,7 @@ refragment(Len, Mtu) ->
     ?assertMatch({ok, #ip4{mf = 0, off = 0}, Data}, erx_ip4_wire:decode(Whole)).
 
 reassemble([Bin | Rest], T) ->
-    {fragment, Ip, Payload} = erx_ip4:input(Bin, unicast, #{addrs => [?PEER], broadcasts => [], loopback => false}),
+    {fragment, Ip, Payload} = input(Bin, unicast, #{addrs => [?PEER], broadcasts => [], loopback => false}),
     case erx_ip4_reass:input(Ip, Payload, unicast, 0, T) of
         {held, T1} -> reassemble(Rest, T1);
         {done, none, unicast, Whole, _} when Rest =:= [] -> Whole

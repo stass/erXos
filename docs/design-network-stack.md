@@ -860,7 +860,7 @@ Classification runs in three steps:
    and classified like any other datagram, without the DHCP path. A
    unicast offer to the address being offered passes it although that
    address is not yet the stack's. Every other packet goes to
-   `erx_ip4:input/3` or `erx_ip6:input/4`, whose drop is the verdict; a
+   `erx_ip4:input/4` or `erx_ip6:input/4`, whose drop is the verdict; a
    fragment and a parameter problem are `local`. A datagram to an IPv6
    group the interface has not joined, or to any IPv4 group, is dropped
    as `not_member`: the core joins no IPv4 group, and `erx_mcast` adds

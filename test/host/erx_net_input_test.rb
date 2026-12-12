@@ -44,6 +44,10 @@ class ErxNetInputTest < Minitest::Test
       'erx_net_sum', 'at(Start + Length, piece(After))', 'at(Start + Length, 0 * byte_size(After))',
       'network_sum_behind_ip4_options_and_padding_test'
     ],
+    ip4_header_parsed_again_for_the_ip_layer: [
+      'erx_net_input', 'no -> ip_layer(Packet, Decoded, Sum, LinkCast, View)',
+      'no -> ip_layer(Packet, erx_ip4_wire:decode(Packet), Sum, LinkCast, View)', 'ip4_header_is_decoded_once_test'
+    ],
     ip4_sum_keeps_the_header: [
       'erx_net_input', 'binary_part(Packet, HdrLen, byte_size(Packet) - HdrLen)', 'binary_part(Packet, 0 * HdrLen, byte_size(Packet))',
       'network_sum_behind_ip4_options_and_padding_test'

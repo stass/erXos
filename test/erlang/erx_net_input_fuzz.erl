@@ -208,7 +208,7 @@ dhcp_first(Packet, Cast, View, Map) ->
     ip4(Packet, Cast, View, Map).
 
 ip4(Packet, Cast, #{ip4 := Ip4View, groups := Groups}, Map) ->
-    case erx_ip4:input(Packet, Cast, Ip4View) of
+    case erx_ip4:input(Packet, erx_ip4_wire:decode(Packet), Cast, Ip4View) of
         {ours, multicast, _, Ip, _} -> group(Groups, Ip#ip4.dst);
         {ours, IpCast, Reply, Ip, Upper} ->
             above(inet, Ip#ip4.p, Upper,

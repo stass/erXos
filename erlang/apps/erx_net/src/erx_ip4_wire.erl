@@ -84,7 +84,7 @@ design's decision (docs/design-network-stack.md, "IPv4 and ARP").
 
 -export([decode/1, encode/1, options/1, pseudo_sum/4]).
 
--export_type([error_reason/0, option/0]).
+-export_type([decoded/0, error_reason/0, option/0]).
 
 -define(IPVERSION, 4).
 %% sizeof(struct ip): the header without options.
@@ -105,6 +105,9 @@ header, Pointer being the offset in the header of that length byte, the code
 -type error_reason() :: too_short | bad_vers | bad_hlen | bad_sum | bad_len
                       | {bad_options, Pointer :: 21..60}.
 
+-doc "What `decode/1` makes of a packet: its header and payload, or why it is refused.".
+-type decoded() :: {ok, #ip4{}, Payload :: binary()} | {error, error_reason()}.
+
 -doc "An option other than NOP and EOL: its type and the bytes after its length byte.".
 -type option() :: {Type :: 0..255, Data :: binary()}.
 
@@ -115,7 +118,7 @@ length (see the module's departures): the fixed header present, the version, the
 length, the checksum, the total length against the header and then against the packet, and
 last the options. Total over binaries: it never raises.
 """.
--spec decode(binary()) -> {ok, #ip4{}, Payload :: binary()} | {error, error_reason()}.
+-spec decode(binary()) -> decoded().
 decode(Packet) when is_binary(Packet), byte_size(Packet) < ?IP_HDR_LEN ->
     {error, too_short};
 decode(<<?IPVERSION:4, Hl:4, _/binary>> = Packet) ->

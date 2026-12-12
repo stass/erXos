@@ -38,7 +38,7 @@ sys/netinet/ip_icmp.c at the commit NOTICE-freebsd records. Pure: the interface 
 decides to send about a received packet; both return actions the interface performs and
 its rate limits advanced (erx_net_bandlim).
 
-Whether a datagram may be answered at all is `erx_ip4:input/3`'s one decision, its
+Whether a datagram may be answered at all is `erx_ip4:input/4`'s one decision, its
 `reply()`: addressed to one of the stack's addresses, in a unicast frame, from a source
 `icmp_reflect` and `ip_output` would answer. So nothing here answers a broadcast or
 multicast (`icmpbmcastecho` 0) or a source that cannot be answered.
@@ -115,7 +115,7 @@ the route table to apply a redirect for Dst through Gateway, sent by Router.
 -doc """
 The decisions `icmp_input` makes on a verified message Icmp with Rest the bytes after its
 fixed fields, carried by datagram Ip which may be answered as Reply says
-(`erx_ip4:input/3`).
+(`erx_ip4:input/4`).
 """.
 -spec input(#ip4{}, erx_ip4:reply(), #icmp4{}, binary(), ctx(), erx_net_bandlim:lim()) ->
           {[action()], erx_net_bandlim:lim()}.
@@ -152,7 +152,7 @@ reflect(#ip4{src = Src, dst = Dst, tos = Tos}, Which, Reply, Rest, Now, Lim0) ->
 
 -doc """
 The ICMP error of kind Kind about Packet, the received bytes of a datagram that
-`erx_ip4:input/3` found may be answered, or nothing where `icmp_error` sends nothing or the
+`erx_ip4:input/4` found may be answered, or nothing where `icmp_error` sends nothing or the
 limit is reached. The error is sent from the datagram's destination to its source.
 """.
 -spec error(kind(), binary(), ctx(), erx_net_bandlim:lim()) -> {[action()], erx_net_bandlim:lim()}.

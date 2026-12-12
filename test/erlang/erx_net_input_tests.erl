@@ -214,9 +214,33 @@ dhcp_comes_first_test() ->
     %% Without DHCP configured it is one more packet to a stranger.
     ?assertMatch({drop, _}, classify(ip4_frame(Offer), view())).
 
+%% An IPv4 header is parsed once per packet (docs/design-network-stack.md, "Packets become
+%% checked records once"): the DHCP filter and the IP layer read the one decoded header, on
+%% an interface with DHCP and without, for a frame, a looped packet and a reassembled
+%% datagram alike. Counted by call counts on the codec's decode.
+ip4_header_is_decoded_once_test() ->
+    Udp = ip4(?PEER4, ?ME4, ?PROTO_UDP, udp(?PEER4, ?ME4, 1000, 53, <<"q">>)),
+    Offer = ip4(?PEER4, ?FOREIGN4, ?PROTO_UDP, udp(?PEER4, ?FOREIGN4, 67, 68, <<"offer">>)),
+    %% Straight to classify/2: this module's classify/2 classifies a frame twice.
+    Frame = fun(Packet) -> {frame, Bytes} = ip4_frame(Packet), {frame, Bytes, none} end,
+    Inputs = [{Frame(Udp), view(#{dhcp => true})}, {Frame(Udp), view()},
+              {Frame(Offer), view(#{dhcp => true})},
+              {{looped, em0, Udp}, loop_view(#{})},
+              {{reassembled, inet, none, unicast, Udp}, view(#{dhcp => true})}],
+    {module, _} = code:ensure_loaded(erx_ip4_wire),
+    Decode = {erx_ip4_wire, decode, 1},
+    Counts = [begin
+                  1 = erlang:trace_pattern(Decode, true, [call_count]),
+                  _ = erx_net_input:classify(Input, View),
+                  {call_count, N} = erlang:trace_info(Decode, call_count),
+                  1 = erlang:trace_pattern(Decode, false, [call_count]),
+                  N
+              end || {Input, View} <- Inputs],
+    ?assertEqual([1, 1, 1, 1, 1], Counts).
+
 ip_layer_drop_is_the_verdict_test() ->
     Packet = ip4(?PEER4, ?FOREIGN4, ?PROTO_UDP, udp(?PEER4, ?FOREIGN4, 1, 2, <<>>)),
-    {drop, _} = Expected = erx_ip4:input(Packet, unicast, maps:get(ip4, view())),
+    {drop, _} = Expected = erx_ip4:input(Packet, erx_ip4_wire:decode(Packet), unicast, maps:get(ip4, view())),
     ?assertEqual(Expected, classify(ip4_frame(Packet), view())).
 
 fragment_is_local_test() ->

@@ -117,10 +117,12 @@
 The IPv4 input and output decisions (docs/design-network-stack.md, "IPv4 and ARP"),
 translated from `ip_input`, `ip_dooptions`, `ip_output`, `ip_fragment` and `ip_fillid` in
 FreeBSD's sys/netinet at the commit NOTICE-freebsd records. Pure: the interface calls
-`input/3` for each IPv4 packet, received or reassembled, and `output/4` for each datagram
+`input/4` for each IPv4 packet, received or reassembled, and `output/4` for each datagram
 it or a socket sends.
 
-`input/3` decodes the packet with erx_ip4_wire and makes `ip_input`'s decisions with
+`input/4` takes the packet with its header as erx_ip4_wire decoded it, once, for the
+interface's classification (docs/design-network-stack.md, "Packets become checked records
+once"), and makes `ip_input`'s decisions with
 FreeBSD's defaults: no forwarding, the weak end-system model (`ip_strong_es` 0) and
 source address validation (`ip_sav` 1). It returns the datagram for the layer above, a
 fragment for erx_ip4_reass, the pointer of the parameter problem to answer a malformed
@@ -143,7 +145,7 @@ Departures, each changing only which packets draw an answer:
 
 -include("erx_ip4_wire.hrl").
 
--export([input/3, output/4, addr_class/1]).
+-export([input/4, output/4, addr_class/1]).
 
 -export_type([view/0, cast/0, reply/0, result/0, reason/0, out/0, class/0]).
 
@@ -155,7 +157,7 @@ Departures, each changing only which packets draw an answer:
 -define(INADDR_BROADCAST, <<255, 255, 255, 255>>).
 
 -doc """
-What `input/3` needs of the interface's published view: every IPv4 address of the stack
+What `input/4` needs of the interface's published view: every IPv4 address of the stack
 (the weak end-system model accepts a packet to any of them on any interface), the
 broadcast addresses of the receiving interface, and whether it is the loopback interface.
 """.
@@ -163,7 +165,7 @@ broadcast addresses of the receiving interface, and whether it is the loopback i
 
 -doc """
 How a packet was addressed: to one host, or to a broadcast or multicast address. Given to
-`input/3` as the frame's link-layer destination (FreeBSD's `M_BCAST` and `M_MCAST`), and
+`input/4` as the frame's link-layer destination (FreeBSD's `M_BCAST` and `M_MCAST`), and
 returned with a datagram as its IP destination's class, which chooses between delivering
 it to one socket and to every socket bound to it, as `udp_input` chooses.
 """.
@@ -181,7 +183,7 @@ answer goes from the datagram's destination to its source.
 -type reply() :: boolean().
 
 -doc """
-Why `input/3` dropped a packet: the codec's reason, or the `ipstat` counter `ip_input`
+Why `input/4` dropped a packet: the codec's reason, or the `ipstat` counter `ip_input`
 raises: `bad_addr` (`ips_badaddr`) for a loopback address off the loopback interface, a
 destination 0.0.0.0, a source that is one of the stack's own addresses, or a TCP segment
 from 0.0.0.0; `not_ours` (`ips_cantforward`) for a destination that is not the stack's;
@@ -193,7 +195,7 @@ answered (see the module's departures).
 -doc """
 A datagram for the protocol in its header, with its destination's class and whether it may
 be answered; a fragment for erx_ip4_reass, whose completed datagram comes back through
-`input/3`; a parameter problem to answer with `erx_icmp4:error/4` at the pointer given,
+`input/4`; a parameter problem to answer with `erx_icmp4:error/4` at the pointer given,
 returned only for a packet that may be answered; or a drop.
 """.
 -type result() :: {ours, cast(), reply(), #ip4{}, Payload :: binary()}
@@ -215,10 +217,14 @@ for 240.0.0.0/4 with 255.255.255.255 among them (`IN_EXPERIMENTAL`), `unicast` o
 """.
 -type class() :: zero | loopback | multicast | experimental | unicast.
 
--doc "The decisions `ip_input` makes on Packet, which arrived in a frame addressed as LinkCast.".
--spec input(binary(), cast(), view()) -> result().
-input(Packet, LinkCast, View) ->
-    case erx_ip4_wire:decode(Packet) of
+-doc """
+The decisions `ip_input` makes on Packet, which arrived in a frame addressed as LinkCast,
+Decoded being what `erx_ip4_wire:decode/1` returned for Packet: the header's fields are not
+decoded again here.
+""".
+-spec input(binary(), erx_ip4_wire:decoded(), cast(), view()) -> result().
+input(Packet, Decoded, LinkCast, View) ->
+    case Decoded of
         {ok, Ip, Payload} -> checks(Ip, Payload, LinkCast, View);
         {error, {bad_options, Pointer}} -> bad_options(Packet, Pointer, LinkCast, View);
         {error, Reason} -> {drop, Reason}
