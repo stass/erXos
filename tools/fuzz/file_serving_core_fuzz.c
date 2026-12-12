@@ -242,7 +242,9 @@ static pend_t pending[PENDING];
 static uint32_t npending;
 /* The word of each node's row open the owner handed in, or 0 once back. */
 static uint64_t held[TNODES];
-static uint8_t reply_bytes[SLOT], reply_copy[ERX_FILE_COPY_MAX];
+/* The server's slot the last reply a client read lies in, and the decoder's copy. */
+static const void *reply_slot;
+static uint8_t reply_copy[ERX_FILE_COPY_MAX];
 
 static uint8_t
 take(cursor_t *in)
@@ -474,7 +476,7 @@ reply_qid_path(const erx_file_reply_t *out, uint32_t k)
 	uint64_t path;
 
 	REQUIRE(out->tail.nspans >= 1 && out->tail.span[0].len >= QID * (k + 1));
-	memcpy(&path, reply_bytes + out->tail.span[0].at + QID * k + 5, 8);
+	memcpy(&path, (const uint8_t *)reply_slot + out->tail.span[0].at + QID * k + 5, 8);
 	return (path);
 }
 
@@ -529,7 +531,7 @@ core_read(const place_at_t *at, const sent_t *s, const erx_file_reply_t *out)
 	REQUIRE(at->open >= 0 && open_allows(opens[at->open].access, s->op));
 	REQUIRE(!is_dir(n) && !emptied[n] && out->tail.nspans >= 1 &&
 	    out->tail.span[0].len == want);
-	got = reply_bytes + out->tail.span[0].at;
+	got = (const uint8_t *)reply_slot + out->tail.span[0].at;
 	for (uint64_t k = 0; k < want; k++)
 		REQUIRE(got[k] == content(n, s->offset + k));
 }
@@ -599,7 +601,7 @@ reply_on(uint32_t i, uint32_t e)
 	erx_file_reply_t out;
 
 	REQUIRE(erx_file_lane_reply(lanes[i].client, e, &lanes[i].rec[e],
-	    reply_bytes, reply_copy, &out) == ERX_FILE_LANE_REPLIED);
+	    &reply_slot, reply_copy, &out) == ERX_FILE_LANE_REPLIED);
 	return (out);
 }
 
@@ -804,7 +806,7 @@ send(uint32_t i, cursor_t *in)
 	sents[i][e] = s;
 	triggered |= erx_file_lane_step(core, l->label, e).port;
 	/* A record the core answers is answered in its step. */
-	if (erx_file_lane_reply(l->client, e, &l->rec[e], reply_bytes,
+	if (erx_file_lane_reply(l->client, e, &l->rec[e], &reply_slot,
 	    reply_copy, &out) == ERX_FILE_LANE_REPLIED) {
 		core_answered(i, e, &s, &out);
 		return;
@@ -1288,7 +1290,7 @@ step_checks(void)
 		for (uint32_t e = 0; lanes[k].label != 0 && e < POS; e++)
 			REQUIRE(!at_owner[k][e] ||
 			    erx_file_lane_reply(lanes[k].client, e,
-			    &lanes[k].rec[e], reply_bytes, reply_copy,
+			    &lanes[k].rec[e], &reply_slot, reply_copy,
 			    &(erx_file_reply_t){ 0 }) ==
 			    ERX_FILE_LANE_NO_REPLY);
 	for (uint32_t k = 0; k < core->owners; k++)
