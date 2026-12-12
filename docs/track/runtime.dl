@@ -3388,3 +3388,21 @@ item(id: :musl_time_ignores_clock_failure, title: "musl, `musl/src/time/time.c`:
   tag(name: :bug).
   see(target: "docs/design-time.md").
 }
+
+item(id: :httpd_trailer_content_length_splits_requests, title: "`inets` httpd: a chunked body's trailer `Content-Length` splits the pipelined stream", severity: :high) {
+  body(text: """
+    `http_chunk:decode_trailer` puts `content-length:` with the decoded body's length first and the
+    client's trailer lines after it, and `http_chunk:handle_headers` applies them in order through
+    `http_request:headers/2`, so a trailer `Content-Length` wins. `httpd_request_handler:handle_response`
+    then splits the decoded body and the pipelined bytes after it at that number
+    (`httpd_request:body_data/2`): a POST with chunk data `GET /x H` and a trailer `Content-Length: 1`
+    leaves `ET /x H...` as the start of the next request on a keep-alive connection, request smuggling
+    behind a proxy that forwards trailers. Stock OTP 29.1.2 does the same (an upstream bug, checked
+    with a unit probe, not end to end). Fix: never merge framing fields (`content-length`,
+    `transfer-encoding`, `host`) from a trailer, with a regression test that pipelines such a POST and a
+    GET.
+    """).
+  tag(name: :bug).
+  tag(name: :security_residual).
+  see(target: "docs/design-runtime.md").
+}

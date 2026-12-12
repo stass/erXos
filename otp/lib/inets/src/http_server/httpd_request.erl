@@ -17,6 +17,9 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
+%% Modified by erXos: a request target that is already normal skips uri_string:normalize/1,
+%% and the method and the target, which hold no space, are not stripped (edit 90).
+%%
 %% %CopyrightEnd%
 %%
 
@@ -141,7 +144,8 @@ parse_method(<<>>, Method, Current, Max, Options, Result) ->
     {?MODULE, parse_method, [Method, Current, Max, Options, Result]};
 parse_method(<<?SP, Rest/binary>>, Method, _Current, _Max, Options, Result) ->
     parse_uri(Rest, [], 0,  proplists:get_value(max_uri, Options), Options,
-	      [string:strip(lists:reverse(Method)) | Result]);
+	      %% The method ends at the first SP, so it holds none to strip.
+	      [lists:reverse(Method) | Result]);
 parse_method(<<Octet, Rest/binary>>, Method, Current, Max, Options, Result) when Current =< Max ->
     parse_method(Rest, [Octet | Method], Current + 1, Max, Options, Result);
 parse_method(_, _, _, Max, _, _) ->
@@ -160,7 +164,8 @@ parse_uri(<<>>, URI, Current, Max, Options, Result) ->
     {?MODULE, parse_uri, [URI, Current, Max, Options, Result]};
 parse_uri(<<?SP, Rest/binary>>, URI, _, _, Options, Result) -> 
     parse_version(Rest, [], 0, proplists:get_value(max_version, Options), Options, 
-		  [string:strip(lists:reverse(URI)) | Result]);
+		  %% The target ends at the next SP, so it holds none to strip.
+		  [lists:reverse(URI) | Result]);
 %% Can happen if it is a simple HTTP/0.9 request e.i "GET /\r\n\r\n"
 parse_uri(<<?CR, _Rest/binary>>, _, _, _, _, _) ->
     {error, {version_error, 505, "HTTP Version not supported"}, default_version()};
@@ -360,8 +365,33 @@ whole_body(Body, Length) when is_binary(Body)->
 	end.
 
 %% Prevent people from trying to access directories/files
-%% relative to the ServerRoot.
+%% relative to the ServerRoot. A target normal_path/1 accepts is one
+%% normalization and collapse_slashes/1 both return unchanged, so it is taken as it is.
 validate_uri(RequestURI) ->
+    case normal_path(RequestURI) of
+        true -> {ok, RequestURI};
+        false -> normalized_uri(RequestURI)
+    end.
+
+%% Whether a target is "/" and segments of unreserved characters (RFC 3986 2.3), none
+%% empty but the last and none "." or "..": uri_string:normalize/1 then has no case,
+%% percent-encoding, scheme or port to change and remove_dot_segments no segment to
+%% remove, and collapse_slashes/1 no "//". The state is what the current segment holds
+%% so far: nothing, ".", ".." or a name; a third ".", like any other unreserved
+%% character, makes it a name.
+normal_path([$/ | Rest]) -> normal_path(Rest, empty);
+normal_path(_) -> false.
+
+normal_path([], Segment) -> Segment =:= empty orelse Segment =:= name;
+normal_path([$/ | Rest], name) -> normal_path(Rest, empty);
+normal_path([$. | Rest], empty) -> normal_path(Rest, dot);
+normal_path([$. | Rest], dot) -> normal_path(Rest, dotdot);
+normal_path([C | Rest], _) when C >= $a, C =< $z; C >= $A, C =< $Z; C >= $0, C =< $9;
+                               C =:= $-; C =:= $.; C =:= $_; C =:= $~ ->
+    normal_path(Rest, name);
+normal_path(_, _) -> false.
+
+normalized_uri(RequestURI) ->
     case uri_string:normalize(RequestURI) of
         {error, _, _} ->
             {error, {bad_request, {malformed_syntax, RequestURI}}};

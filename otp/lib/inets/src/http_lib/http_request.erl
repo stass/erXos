@@ -17,6 +17,9 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
+%% Modified by erXos: a field value is trimmed of SP and HTAB only (RFC 9110 OWS), and a
+%% field name of stock's white space byte by byte, without string:trim/2 (edit 90).
+%%
 %% %CopyrightEnd%
 %%
 
@@ -27,15 +30,20 @@
 
 -export([headers/2, http_headers/1, is_absolut_uri/1, key_value/1, normalize_host/3]).
 
+%% The bytes string:trim/1 takes for white space in a list of bytes: the Pattern_White_Space
+%% code points below 256. A field name is checked and trimmed with them, as stock does.
+-define(IS_WHITE_SPACE(C), (C =:= $\s orelse C =:= $\t orelse C =:= $\n orelse C =:= $\v
+                            orelse C =:= $\f orelse C =:= $\r orelse C =:= 16#85)).
 
 key_value(KeyValueStr) ->
     case lists:splitwith(fun($:) -> false; (_) -> true end, KeyValueStr) of
 	{Key, [$: | Value]} when Key =/= [] ->
             %% RFC 7230 - 3.2.4 ... No whitespace is allowed between the header field-name and colon.
-            case string:trim(Key, trailing) of
-                Key ->
-                    {http_util:to_lower(string:trim(Key, leading)),  string:trim(Value)};
-                _ ->
+            case ?IS_WHITE_SPACE(lists:last(Key)) of
+                false ->
+                    {http_util:to_lower(lists:dropwhile(fun(C) -> ?IS_WHITE_SPACE(C) end, Key)),
+                     trim_ows(Value)};
+                true ->
                     {error, whitespace_before_colon}
             end;
 	{_, []} ->
@@ -43,6 +51,25 @@ key_value(KeyValueStr) ->
         _ ->
             undefined
     end.
+
+%% A field value without the optional white space at its ends: RFC 9110 5.6.3's OWS, SP
+%% and HTAB. Stock's string:trim/1 also takes VT, FF, CR, LF (which only a chunked body's
+%% trailer line can hold) and 0x85 (edit 90). The last byte is looked at first, so a value
+%% that ends in neither is not reversed.
+trim_ows(Value) ->
+    case drop_ows(Value) of
+        [] ->
+            [];
+        Trimmed ->
+            case lists:last(Trimmed) of
+                C when C =:= $\s; C =:= $\t -> lists:reverse(drop_ows(lists:reverse(Trimmed)));
+                _ -> Trimmed
+            end
+    end.
+
+drop_ows([C | Rest]) when C =:= $\s; C =:= $\t -> drop_ows(Rest);
+drop_ows(Value) -> Value.
+
 %%-------------------------------------------------------------------------
 %% headers(HeaderList, #http_request_h{}) -> #http_request_h{} | {error, term()}
 %%   HeaderList - ["HeaderField:Value"]     	

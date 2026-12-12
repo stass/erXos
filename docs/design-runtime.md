@@ -934,6 +934,28 @@ a second and keeps it in the calling process's dictionary under
 every call. It saves each `httpd` answer about 3 us of formatting on
 HVF. The bytes are stock's for the same second; what differs is the one
 key a caller of `get/0` now sees in its dictionary.
+90. `inets`' request parsing skips three steps a
+plain request does not need. `httpd_request:validate/3` takes a request
+target that is "/" and segments of unreserved characters (RFC 3986 2.3),
+none empty but the last and none `.` or `..`, as it is, without
+`uri_string:normalize/1` and the slash collapse, which return such a target
+unchanged; the method and the target, which end at a space, are not
+stripped of spaces; and `http_request:key_value/1` checks and trims a field
+name of the bytes `string:trim/1` takes for white space, one by one. Each
+gives stock's answer, and a plain request costs no normalization, strip or
+trim but the version's strip. The one difference is a field value, of a
+header or of a chunked body's trailer: it is trimmed of RFC 9110's optional
+white space, SP and HTAB (5.6.3), where stock's `string:trim/1` also takes
+VT, FF, CR, LF (which only a trailer line can hold) and byte 0x85 at either
+end. A request whose field values hold only what RFC 9110 allows them
+parses as stock parses it. It breaks a client that pads a value with those
+bytes, and every such framing value fails closed: a `Content-Length` is
+refused (411, 413 or, beside an unpadded one, 400), a `Transfer-Encoding`
+answered 501, an `Expect` 417, each with the connection closed, and
+`Connection: keep-alive` closes the connection, where stock honors each;
+any other such value keeps those bytes. A value that starts or ends in
+byte 0x85, which RFC 9110 allows as obs-text, keeps it where stock drops
+it.
 
 **Logs and reports** ([design-log.md](design-log.md#reports-carry-no-term)).
 57\. `erx_log_h` is the `default` handler where nothing configures one and the
