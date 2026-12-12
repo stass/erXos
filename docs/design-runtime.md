@@ -955,7 +955,42 @@ answered 501, an `Expect` 417, each with the connection closed, and
 `Connection: keep-alive` closes the connection, where stock honors each;
 any other such value keeps those bytes. A value that starts or ends in
 byte 0x85, which RFC 9110 allows as obs-text, keeps it where stock drops
-it.
+it. 91. `inets`' request handler keeps a TCP socket at `{active, 16}` and
+re-arms it when the socket turns passive (`{tcp_passive, S}`), where
+stock sets `{active, once}` again each time it needs more bytes: after an
+answer whose request left nothing behind it, and for each further piece
+of a request or body. Stock already makes almost no `setopts` call for
+pipelined requests, because the bytes a read brought past one request
+are parsed as the next without one; the saving is for a client that
+waits for each answer before it sends the next request, which costs
+stock one `setopts` call an answer, a synchronous request to the
+socket's owner of about 4 us of CPU on HVF. The socket is set
+`{exit_on_close, false}`, so it keeps reading past a client's FIN while
+earlier requests are answered and `tcp_closed` comes after them; a
+client that half closes after its requests gets every answer, as from
+stock, whose passive socket read the FIN only after answering. An ssl
+socket is armed `{active, 1}` and re-armed at `{ssl_passive, S}`, one
+`setopts` a delivery as in stock, because ssl ends the connection when
+it reads the peer's `close_notify`, so the socket must stay passive
+while a request is answered. Every close of the connection's socket,
+through `httpd_socket:close/2`, posts the handler the socket's close
+tag, since a closed socket sends its owner nothing and stock learned of
+the close from its next `setopts`; an answer that closes the socket (a
+body of `nobody`, the end of an unchunked ESI answer, a failed send)
+then ends its handler at once rather than at the keep-alive timeout. A
+module that closes the socket some other way must post the tag itself.
+What it costs: the socket turns passive after its sixteenth delivery and
+is re-armed only once the handler has taken every delivery ahead of that
+notice, so a handler's mailbox holds at most 16 deliveries from its
+socket, each at most one read of the socket's receive buffer, where
+stock's held one; a connection that sends faster than it is answered
+keeps up to 16 times as many bytes in the handler as stock before TCP's
+window closes, and `max_clients` connections up to 16 times stock's
+total. A module's `do/1`, run in the handler, may find those deliveries
+in its mailbox, where stock's found none, and must not take them: a
+receive that matches any message drops request bytes. Deliveries are
+still taken one at a time and in order, so a client sees the same
+answers.
 
 **Logs and reports** ([design-log.md](design-log.md#reports-carry-no-term)).
 57\. `erx_log_h` is the `default` handler where nothing configures one and the

@@ -3406,3 +3406,25 @@ item(id: :httpd_trailer_content_length_splits_requests, title: "`inets` httpd: a
   tag(name: :security_residual).
   see(target: "docs/design-runtime.md").
 }
+
+item(id: :httpd_expect_continue_at_max_body_size, title: "`inets` httpd: `Expect: 100-continue` with a body of exactly `max_body_size` answers 500", severity: :low) {
+  body(text: """
+    `httpd_request_handler:handle_expect` compares the request's `Content-Length` with `max_body_size`
+    in a `case` with clauses for smaller and larger but none for equal, so such a request crashes the
+    handler with `case_clause` and the client gets 500 where it should get 100 Continue. Stock OTP
+    29.1.2 has the same code (an upstream bug, read in the source, not yet run). Fix: treat equal as
+    allowed, with a test that sends `Expect: 100-continue` and a body of exactly `max_body_size`.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-runtime.md").
+}
+
+item(id: :httpd_mailbox_bound_counting_test, title: "`inets` httpd: a counting test for the handler's mailbox bound", severity: :low) {
+  body(text: """
+    OTP edit 91 states that a request handler's mailbox holds at most 16 deliveries from its TCP socket.
+    No test counts it: a client that floods requests without reading answers, with the handler held in
+    `do/1`, should never see `message_queue_len` above 17 (16 deliveries and the passive notice).
+    """).
+  tag(name: :planned_feature).
+  see(target: "docs/design-runtime.md").
+}

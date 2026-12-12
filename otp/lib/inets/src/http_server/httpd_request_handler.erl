@@ -17,6 +17,9 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
+%% Modified by erXos: the socket stays at {active, N} and is re-armed at its passive
+%% notice, so an answer costs no setopts (edit 91).
+%%
 %% %CopyrightEnd%
 %%
 %%
@@ -38,6 +41,13 @@
 -include("httpd.hrl").
 -include("../http_lib/http_internal.hrl").
 -include_lib("kernel/include/logger.hrl").
+
+%% The deliveries a TCP socket makes before it turns passive and handle_info/2 re-arms it
+%% (edit 91), so the mailbox holds at most this many pushes from the socket, each at most
+%% what one read returned, where {active, once} held one. A test build may set it.
+-ifndef(HTTPD_ACTIVE_N).
+-define(HTTPD_ACTIVE_N, 16).
+-endif.
 
 -define(HANDSHAKE_TIMEOUT, 5000).
 
@@ -195,7 +205,7 @@ continue_init(Manager, ConfigDB, SocketType, Socket, Peername, Sockname,
                            max_keep_alive_request = NrOfRequest,
                            mfa                    = MFA,
                            chunk                  = chunk_start(MaxChunk)},
-            setopts(Socket, SocketType, [binary, {packet, 0}, {active, once}]),
+            setopts(Socket, SocketType, [binary, {packet, 0} | arming(SocketType)]),
             NewState =
                 data_receive_counter(activate_keepalive_timeout(State),
                                      httpd_util:lookup(ConfigDB, minimum_bytes_per_second, false)),
@@ -243,8 +253,7 @@ handle_cast(Msg, #state{mod = #mod{config_db = Db} = ModData} = State) ->
 handle_info({Proto, Socket, Data}, 
 	    #state{mfa = {Module, Function, Args},
                    chunk = {ChunkState, _},
-		   mod = #mod{socket_type = SockType, 
-			      socket = Socket} = ModData} = State) 
+		   mod = #mod{socket = Socket} = ModData} = State) 
   when (((Proto =:= tcp) orelse 
 	 (Proto =:= ssl) orelse 
 	 (Proto =:= dummy)) andalso is_binary(Data)) ->
@@ -276,13 +285,18 @@ handle_info({Proto, Socket, Data},
             {noreply, NewState};
 
         {_M, _F, _A} = NewMFA ->
-            setopts(Socket, SockType, [{active, once}]),
             NewState = update_data_size(RequestTimeoutState, Data),
             {noreply, NewState#state{mfa = NewMFA}}
 
         catch throw:{error, Error} when Module =:= http_chunk ->
             handle_chunk_size_error(Error, State)
     end;
+
+%% The socket made its N deliveries and turned passive (edit 91).
+handle_info({Passive, Socket}, #state{mod = #mod{socket_type = SockType, socket = Socket}} = State)
+  when Passive =:= tcp_passive; Passive =:= ssl_passive ->
+    setopts(Socket, SockType, [{active, active_n(SockType)}]),
+    {noreply, State};
 
 %% Error cases
 handle_info({tcp_closed, _}, State) ->
@@ -404,8 +418,7 @@ handle_msg(Body, State) when is_binary(Body) ->
 handle_msg({{continue, Chunk}, Module, Function, Args}, #state{chunk = {_, CbState}} = State) when is_binary(Chunk) ->
     handle_internal_chunk(State#state{chunk = {continue, CbState},
                                       body = Chunk}, Module, Function, Args);
-handle_msg({continue, Module, Function, Args}, 	#state{mod = ModData} = State) ->
-    setopts(ModData#mod.socket, ModData#mod.socket_type, [{active, once}]),
+handle_msg({continue, Module, Function, Args}, State) ->
     {noreply, State#state{mfa = {Module, Function, Args}}};
 handle_msg({last, Body}, #state{headers = Headers, chunk = {_, CbState}} = State) when is_binary(Body) ->
     NewHeaders = Headers#http_request_h{'content-length' = integer_to_list(byte_size(Body))},
@@ -515,7 +528,6 @@ handle_body(#state{headers = Headers, body = Body,
 	"chunked" ->
 	    try http_chunk:decode(Body, MaxBodySize, MaxHeaderSize) of
                 {Module, Function, Args} ->
-                    setopts(ModData#mod.socket, ModData#mod.socket_type, [{active, once}]),
 		    {noreply, State#state{mfa = 
                                               {Module, Function, Args},
                                           chunk = chunk_start(MaxChunk)}};
@@ -545,12 +557,10 @@ handle_body(#state{headers = Headers, body = Body,
                         %% This is the case that the we need more data to complete
                         %% the body but chunking to the mod_esi user is not enabled.
                         {Module, add_chunk = Function,  Args} ->
-                            setopts(ModData#mod.socket, ModData#mod.socket_type, [{active, once}]),
 			    {noreply, State#state{mfa = 
 						      {Module, Function, Args}}};
                         %% Chunking to mod_esi user is enabled
                         {ok, {continue, Module, Function, Args}} ->
-                            setopts(ModData#mod.socket, ModData#mod.socket_type, [{active, once}]),
                             {noreply, State#state{mfa = 
 						      {Module, Function, Args}}};
                         {ok, {{continue, Chunk}, Module, Function, Args}} when is_binary(Chunk) ->
@@ -634,35 +644,25 @@ expect(Headers, _, ConfigDB) ->
 
 handle_chunk(http_chunk = Module, decode_data = Function, 
              [ChunkSize, TotalChunk, {MaxBodySize, BodySoFar, _AccLength, MaxHeaderSize}],
-             #state{chunk = {_, CbState},
-                    mod = #mod{socket_type = SockType,
-                               socket = Socket} = ModData} = State) ->
+             #state{chunk = {_, CbState}, mod = ModData} = State) ->
     {continue, NewCbState} = httpd_response:handle_continuation(ModData#mod{entity_body = 
                                                                                 {continue, BodySoFar, CbState}}),
-    setopts(Socket, SockType, [{active, once}]),
     State#state{chunk = {continue, NewCbState}, mfa = {Module, Function, [ChunkSize, TotalChunk, {MaxBodySize, <<>>, 0, MaxHeaderSize}]}};
 
 handle_chunk(http_chunk = Module, decode_size = Function, 
              [Data, HexList, _AccSize, {MaxBodySize, BodySoFar, _AccLength, MaxHeaderSize}],
-             #state{chunk = {_, CbState},
-                    mod = #mod{socket_type = SockType,
-                               socket = Socket} = ModData} = State) ->
+             #state{chunk = {_, CbState}, mod = ModData} = State) ->
     {continue, NewCbState} = httpd_response:handle_continuation(ModData#mod{entity_body = {continue, BodySoFar, CbState}}),
-    setopts(Socket, SockType, [{active, once}]),
     State#state{chunk = {continue, NewCbState}, mfa = {Module, Function, [Data, HexList, 0, {MaxBodySize, <<>>, 0, MaxHeaderSize}]}};
-handle_chunk(Module, Function, Args, #state{mod = #mod{socket_type = SockType,
-                                                                      socket = Socket}} = State) ->
-    setopts(Socket, SockType, [{active, once}]),
+handle_chunk(Module, Function, Args, State) ->
     State#state{mfa = {Module, Function, Args}}.
 
 handle_internal_chunk(#state{chunk = {ChunkState, CbState}, body = Chunk, 
-                             mod = #mod{socket_type = SockType,
-                                        socket = Socket} = ModData} = State, Module, Function, Args)->
+                             mod = #mod{socket = Socket} = ModData} = State, Module, Function, Args)->
     Bodychunk = body_chunk(ChunkState, CbState, Chunk),
     {continue, NewCbState} = httpd_response:handle_continuation(ModData#mod{entity_body = Bodychunk}),
     case Args of
         [<<>> | _] ->
-            setopts(Socket, SockType, [{active, once}]),
             {noreply, State#state{chunk = {continue, NewCbState}, mfa = {Module, Function, Args}}};
         _ ->
             handle_info({dummy, Socket, <<>>}, State#state{chunk = {continue, NewCbState}, 
@@ -728,7 +728,6 @@ handle_next_request(#state{mod = #mod{connection = true} = ModData,
 
     case Data of
 	<<>> ->
-        setopts(ModData#mod.socket, ModData#mod.socket_type, [{active, once}]),
 	    {noreply, NewState};
 	_ ->
 	    handle_info({dummy, ModData#mod.socket, Data}, NewState)
@@ -827,6 +826,17 @@ body_chunk(first, _, Chunk) ->
     {first, Chunk};
 body_chunk(ChunkState, CbState, Chunk) ->
     {ChunkState, Chunk, CbState}.
+
+%% How the socket is armed (edit 91). A TCP socket makes N deliveries before it turns passive
+%% and keeps its read side past the peer's FIN, so the requests a client sent before it half
+%% closed are still answered and tcp_closed comes after them. ssl ends the connection when
+%% it reads the peer's close_notify, so an ssl socket makes one delivery and stays passive
+%% while it is answered, as stock's {active, once} did.
+arming({ssl, _} = SocketType) -> [{active, active_n(SocketType)}];
+arming(SocketType) -> [{exit_on_close, false}, {active, active_n(SocketType)}].
+
+active_n({ssl, _}) -> 1;
+active_n(_) -> ?HTTPD_ACTIVE_N.
 
 setopts(Socket, SocketType, Options) ->
     case http_transport:setopts(SocketType, Socket, Options) of

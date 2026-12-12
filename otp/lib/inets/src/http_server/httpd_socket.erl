@@ -17,6 +17,9 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
+%% Modified by erXos: close/2 posts the socket's close tag to the process that closes it,
+%% the request handler, which keeps its socket active (edit 91).
+%%
 %% %CopyrightEnd%
 %%
 %%
@@ -81,6 +84,12 @@ resolve() ->
    http_transport:resolve().
 
 -doc false.
+%% Every close of a connection's socket runs in its request handler (an answer that ends
+%% the connection, a failed delivery, the handler's own end), and nothing else tells the
+%% handler: a closed socket sends its owner no message. So the close posts the handler the
+%% socket's close tag, which ends it once the answer in hand is done, as the handler's
+%% next setopts did in stock. It is posted after the close, which flushes a close tag
+%% the socket itself sent (edit 91).
 close(SocketType, Socket) ->
     close_sleep(SocketType, 1000),
     Res = 
@@ -91,6 +100,7 @@ close(SocketType, Socket) ->
 	    {'EXIT',Reason} ->     {error,Reason};
 	    Otherwise ->           {error,Otherwise}
 	end,
+    self() ! {http_transport:close_tag(SocketType), Socket},
     Res.
 
 %% Workaround for ssl problem when ssl does not deliver the message
