@@ -2490,3 +2490,146 @@ item(id: :lane_copy_counts_cost, title: "lane driver, the counting test's counts
     """).
   see(target: "docs/design-runtime.md").
 }
+
+item(id: :httpd_four_cpus_network_domain_saturates, title: "httpd on four CPUs, the network domain saturates and Linux is three times as fast", severity: :medium) {
+  body(text: """
+    **httpd on four CPUs, the network domain saturates in every multi-scheduler configuration.** On the
+    Raspberry Pi 4 (4 GB, netboot, `force_turbo=1`, the fixed `arm_freq`), the bench's `wire` walk, `httpd`
+    cell (`wrk` 4.2.0, 4 threads, 64 connections, GET /body, 7 s windows, median of three boots), the best
+    erXos configuration answers 3,765 a second (root's session on `@artifact.jit` at three schedulers, the
+    network domain at two), against 12,129 for stock OTP on Linux at four schedulers and 4,234 at one
+    (`~/erxos-history/bench-investigations/2026-12-12-httpd-cpu`, `2026-12-11-httpd-matched`). Every probe
+    boot with more than one scheduler shows the network domain's schedulers at 100 % busy and the session
+    at about 60 %. On QEMU HVF at one CPU (Apple M3 Max, QEMU 11.1.3, session on the JIT) one answer costs
+    about 61 us of the machine's CPU: the session 23 to 28 us, the network domain 34 to 38 us
+    (`2026-12-12-httpd-profile`). Linux's CPU per answer is unmeasured: the matched record has throughput
+    only, and its bound of 236 us an answer is unverified. Settled by one more run of the matched Linux
+    walk on the same Pi with CPU time per answer recorded (the server's and the kernel's softirq time), and
+    by the probe's msacc split on the Pi, so erXos's and Linux's microseconds per answer are compared on
+    one board. The fixes follow the split: the network domain's cost is the item
+    `network_domain_cost_per_answer_is_spread`, the session's the inets items.
+    """).
+  see(target: "docs/design-network-stack.md").
+  see(target: "docs/design-root-session.md").
+}
+
+item(id: :httpd_session_on_interpreter_by_default, title: "httpd's session runs on the interpreter in root's session by default", severity: :low) {
+  body(text: """
+    **httpd's session runs on the interpreter.** Root's session runs on the emulator
+    (`@artifact.emu` in `config/manifest/development.txt`), and the bench's httpd runs inside it. On the
+    Raspberry Pi 4 the same walk with root's session on `@artifact.jit` answers 2,901 a second against
+    1,908 (+52 %, median of three boots, one scheduler each;
+    `~/erxos-history/bench-investigations/2026-12-12-httpd-cpu`, configs `base` and `jit`). A session on
+    the JIT makes machine code, so it holds the right to make code, which the design gives only to an
+    image its manifest marks for JIT (and not to the system domain's image). A decision is open on whether
+    root's session may hold that authority by default, or only a session or app whose manifest marks it.
+    Settled by the decision, then by the same walk with the session's image marked for JIT, on the board.
+    """).
+  see(target: "docs/design-root-session.md").
+  see(target: "docs/design-runtime.md").
+}
+
+item(id: :inets_handler_one_timer_per_connection, title: "inets handler timers, one timer a connection checking a deadline", severity: :low) {
+  body(text: """
+    **inets handler timers, a deadline checked by one timer a connection.** `httpd_request_handler` starts
+    and cancels two timers for each answer. The throwaway hack that keeps one timer for a connection and
+    compares a stored deadline when it fires measured +4.8 % answers a second (17,451 against 16,644, three
+    rounds of 10 s, one boot) and 2.8 us an answer, but its range overlaps the baseline's. The host prices
+    the timers it removes at about 0.3 us an answer (a `send_after` with a `cancel_timer` costs 0.16 us),
+    so the guest's price is nearly ten times the host's and the gap is unexplained (QEMU 11.1.3 HVF, one
+    CPU, Apple M3 Max; `~/erxos-history/bench-investigations/2026-12-12-inets-hacks`). Settled by a second
+    boot of the same image, and by timing a timer set and cancel in a guest loop to see whether the guest's
+    clock read on each set accounts for the gap. If the gap is real, the same change is worth carrying in
+    inets, as a documented OTP difference with a test; if it is noise, the item closes.
+    """).
+  see(target: "docs/design-runtime.md").
+}
+
+item(id: :tcp_conn_timer_rearmed_every_step, title: "network, a connection's timer re-armed on every TCP step", severity: :low) {
+  body(text: """
+    **network, `erx_net_clock:arm_by/2` re-arms a connection's timer on every TCP step.** An answer makes
+    2.06 steps and starts and cancels 2.06 timers. A hack that keeps the pending timer when the next
+    deadline is later or gone, and re-arms only when it moves earlier, starts 0.14 timers an answer and
+    saves 1.1 and 2.7 us an answer in two boots (about 3 to 8 % of the network domain's 32 us), at the
+    price of 0.09 more empty steps an answer (a kept timer fires as a stale hint) and a failing
+    `erx_net_effect_test:later_deadline_no_hint`, which states that a later deadline sends no hint
+    (QEMU 11.1.3 HVF, one CPU, Apple M3 Max, wrk -t4 -c64;
+    `~/erxos-history/bench-investigations/2026-12-12-tcp-hacks`, hack h2). Settled by a design review of
+    the deadline-hint semantics, whether a stale hint is part of `erx_net`'s contract (the app is usable
+    outside erXos) or only the test's choice, and then by the same two-boot measurement on the Pi 4.
+    """).
+  see(target: "docs/design-network-stack.md").
+}
+
+item(id: :network_domain_cost_per_answer_is_spread, title: "network domain, the cost of an answer is spread over many small legs", severity: :medium) {
+  body(text: """
+    **network domain, the cost of an httpd answer is spread over many small legs.** The network domain
+    spends 34 to 38 us an answer on QEMU HVF at one CPU, 74 % in the `erx_tcp_conn` processes, 17 % in the
+    interface process and 9 % in the driver: TCP output 19 %, the connection step's settle and hand-over
+    bookkeeping 18 %, TCP input 17 %, frame decode and IPv4 16 %, device calls 7 %, timers 5 %
+    (`~/erxos-history/bench-investigations/2026-12-12-httpd-profile`). Four one-change hacks measured alone
+    saved about 2 of 32 us together: only the one-pattern IPv4 decode (1.3 to 1.4 us, steady in two boots)
+    and the single timer (the item on re-arming) help, and the list bookkeeping and the batched pushes do
+    not (`2026-12-12-tcp-hacks`). What is left is structural: fewer process hops for a packet (driver,
+    interface, connection, socket process), or a C fast path for an established connection's TCP input and
+    output. Settled by counting the process hops, messages and copies a packet makes between the device
+    and the socket process (a counting test that fails above the figure), and by one throwaway fast path
+    for established connections measured against the 32 us on the same workload, before a design is
+    written.
+    """).
+  see(target: "docs/design-network-stack.md").
+}
+
+item(id: :runtime_mseg_cache_settings_gc_alloc, title: "runtime, ERTS's heap growth is 1.82 times macOS, and a wider mseg cache costs memory", severity: :medium) {
+  body(text: """
+    **runtime, heap growth under `-MMmcs 2`.** `gc_alloc` takes 57.4 ns an element on master, 1.82 times
+    stock OTP on macOS (31.6 ns), with the mseg cache at two slots
+    (`liberx/backend/core/boot_info.c`, `ALLOCATOR_WORDS`). `-MMmcs 10` gives 46.1 ns (1.46x) and
+    `-MMmcs 10 -MMrmcbf 100` 39.4 ns (1.25x), but the cache over every mseg instance reaches 309.5 MiB
+    (99 MiB with two slots), and the root pool's free memory falls from 232 to 56 MiB during the rows,
+    draining to zero cached by 10 s (QEMU 11.1.3 HVF, one CPU, 768 MiB, three boots each;
+    `~/erxos-history/bench-investigations/2026-12-11-heap-growth-5`). Neither setting bounds bytes, so a
+    burst can still exhaust the pool. The candidate: ten slots with `rmcbf 100` and a per-instance byte
+    allowance, the domain's memory divided by four and then by the instances, which `erl_mseg.c` enforces
+    by refusing admission beyond it; the boot page must then carry the memory as a byte count, not only
+    as a capability. The allowance gives no isolation, since live allocations still reach the pool.
+    Settled by tracing segment sizes, instance ids, reuse and eviction, then interleaved HVF boots of both
+    policies with `gc_prealloc`, concurrent domains and several schedulers, reading committed pages, pool
+    minimum and latency separately, first on HVF. Freeing segments earlier than stock OTP does is a
+    documented difference with a test.
+    """).
+  see(target: "docs/design-runtime.md").
+}
+
+item(id: :program_start_remaining_legs_after_index_and_share, title: "program start, the legs that remain after the release table and shared code", severity: :medium) {
+  body(text: """
+    **program start, the legs that remain.** With the release scan answered from one table, `posix.spawn-main`
+    is 0.645 ms on QEMU HVF at one CPU (Apple M3 Max, QEMU 11.1.3, clang 23.1.7,
+    `tools/erx bench posix --systems erxos`), against 19.6 us on Linux; program code shared from a kept
+    slice then takes about 80 us more off the image map. The legs that remain, in
+    `~/erxos-history/bench-investigations/2026-12-12-spawn-legs`: the child's handler, mostly three
+    `inherit` calls at the pipe server, about 75 us; `spawn_resolve` in the starter's handler about 53 us;
+    thread start to the child's first `liberx` code about 132 us (98 us after the table); committing the
+    bench's 329 zero `.bss` pages about 90 us; and the exit side, read to reaped, 737 us (543 us after the
+    table), as large as the start and not in `spawn-main`. Settled by splitting each leg again with
+    stamps (the pipe server's work and round trips per `inherit`, the resolve's reads, the thread's start
+    path in the root service and musl's start, the teardown's 24 root requests) and by a counting test of
+    a start's and an exit's root requests, before any change.
+    """).
+  see(target: "docs/design-programs.md").
+}
+
+item(id: :httpd_online_one_cell_below_own_with_three_seats, title: "httpd, the online=1 cell of a three-seat session is below half of its own cell", severity: :low) {
+  body(text: """
+    **httpd, `schedulers-online` forced to 1 on a node whose grant spans three seats.** In the
+    `jit_s3_net2` configuration (session at three schedulers, network domain at two) the bench's `own`
+    cell answers 3,765 a second and the `online=1` cell 1,691 (lowest boot 1,636, highest 1,789), below
+    the one-scheduler `jit` configuration's 2,899 on the same Pi 4
+    (`~/erxos-history/bench-investigations/2026-12-12-httpd-cpu`). The cause is not measured: the probe
+    does not cover that cell. Settled by a probe boot of the `online=1` cell that reads each seat's run
+    queue and busy share, and tells whether the forced scheduler shares a seat with the network domain's,
+    whether the other schedulers' wakeups stall, or whether the way the bench forces one online scheduler
+    is the cause.
+    """).
+  see(target: "docs/design-runtime.md#cpus-and-threads").
+}
