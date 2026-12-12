@@ -4736,8 +4736,8 @@ IPC calls without `liberx`, so the stub's refusals protect nothing and
 the file thread is written for a hostile caller
 ([design-fiasco.md](design-fiasco.md#message-gates)).
 
-* *Items.* Fiasco maps a message's typed items before the receiver's
-  code sees the message. The file thread's every wait goes through
+* *Items.* Upstream Fiasco maps a message's typed items before the
+  receiver's code sees the message. The file thread's every wait goes through
   the backend's one receive, `erx_fiasco_wait`
   (`liberx/backend/fiasco/receive.h`), which closes the receive window
   first, and the kernel refuses every item a domain sends
@@ -5011,7 +5011,7 @@ full, and opens through the owner whose answers cross the close of their node's 
 | Locks across `exec` (programs suite) | a program locks, execs with the descriptor kept, and a close in the new image releases the lock | the mark left with the old image's entry |
 | An `exec` cancels a waiting lock (programs suite) | one thread of a program waits with `F_SETLKW` on a lock another program holds, and a second thread `exec`s: the `exec` completes while the lock is still held, and the domain's wait entry is free afterwards; with an `exec` of a file that is not executable, the `exec` is refused and the first thread goes on waiting and answers the grant at the holder's unlock | no wake at the quiesce's start: the `exec` has no answer at the test's deadline; or the refused `exec` leaving the worker without its lock sent again: the first thread answers `EINTR` |
 | The image is the gate's (native suite) | a program cannot read another image's open, whatever number it sends | the image taken from a field of the record |
-| Raw calls at the gate (native suite on Fiasco) | a call with a typed item, with a wrong count of words, and a send gain nothing: the session's handle table is unchanged, the next caller is answered | the window left open at the file thread's wait: the item is mapped |
+| Raw calls at the gate (native suite on Fiasco) | a call with a typed item, with a wrong count of words, and a send gain nothing: the session's handle table is unchanged, the next caller is answered | a kernel without the sigma0 check of [design-fiasco.md](design-fiasco.md#the-releases-fiasco-build) and the window left open at the file thread's wait: the item is mapped |
 | A narrowed program (programs suite) | a path that climbs above its entry, or lies outside its table, is not found | the resolver climbing at an entry's root |
 | One resolver (host, differential, and its fuzz target) | the C resolver returns the Erlang resolver's actions over the path corpus | a link count that never ends: the fuzz target reports the loop |
 | Erlang behaves like stock OTP (the oracle suites) | OTP's `file_SUITE` and `prim_file_SUITE` give on the core what they give on stock OTP | a `read_file_info` whose reply leaves out `mtime`: the comparison with stock OTP differs |

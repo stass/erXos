@@ -25,6 +25,13 @@
 #include <l4/sys/task.h>
 #include <l4/sys/utcb.h>
 
+/*
+ * Fiasco's overflow, L4_error::Overflow, as the sender sees it, and as the receiver does with
+ * L4_error::Rcv set (abi/l4_error.cpp): what a refused item ends each side's IPC with.
+ */
+#define RAW_SEND_OVERFLOW	UINT64_C(8)
+#define RAW_RECEIVE_OVERFLOW	UINT64_C(9)
+
 /* Whether the root's own slot cap holds a capability. */
 static inline bool
 raw_root_slot_full(uint64_t cap)

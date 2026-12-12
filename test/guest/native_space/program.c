@@ -1021,10 +1021,10 @@ alias_word(uint64_t addr)
 static int64_t
 alias_moved(void)
 {
-	if (alias_word(ALIAS_TARGET_ADDR) != ALIAS_PATTERN)
-		return (184);
 	uint64_t kept;
 
+	if (alias_word(ALIAS_TARGET_ADDR) != ALIAS_PATTERN)
+		return (184);
 	if (erx_vm_decommit(ERX_CAP_SELF, ALIAS_ADDR, PAGE) != ERX_OK)
 		return (185);
 	/* A read, not a fault: the page is still mapped here, and the pool has it back. */
@@ -1042,6 +1042,10 @@ alias_moved(void)
  * A task's grant of its own page to a window of its own (MODE_ALIAS, modes.h): the gate
  * bound to this thread reaches this task's own slots once the gate has passed into a child
  * and this task copies its entry, so a second thread can send this thread a typed item.
+ * The status says the step that went wrong: 180 the private page, 181 the gate and the child,
+ * 182 the pass or the copy, 183 the second thread, 190 the item not refused with both
+ * overflows, 192 the page gone from ALIAS_ADDR, 191 the budget's destroy; alias_moved gives
+ * 184, 185 and 189 for its own steps and the outcomes modes.h names.
  */
 static int64_t
 mode_alias(uint64_t held)
@@ -1075,11 +1079,14 @@ mode_alias(uint64_t held)
 	if (send_error == 0 && wait_error == 0 && items == 1)
 		return (alias_moved());
 	/*
-	 * Fiasco ends the grant with the send phase's overflow, L4_error::Overflow, and the wait with the
-	 * receive phase's, the same error with L4_error::Rcv (abi/l4_error.cpp), so the window took nothing.
+	 * Fiasco ends the grant with the send phase's overflow and the wait with the receive phase's,
+	 * so the window took nothing.
 	 */
-	if (send_error != 8 || wait_error != 9)
+	if (send_error != RAW_SEND_OVERFLOW || wait_error != RAW_RECEIVE_OVERFLOW)
 		return (190);
+	/* A grant that went through and was then reported refused would leave this read to fault. */
+	if (alias_word(ALIAS_ADDR) != ALIAS_PATTERN)
+		return (192);
 	return (erx_object_destroy(budget) == ERX_OK ? 0 : 191);
 }
 

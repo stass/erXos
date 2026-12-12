@@ -1314,8 +1314,8 @@ case_gate_calls(void)
  * bound to its own first thread, to a receive window that thread opens elsewhere in the task
  * (MODE_ALIAS in program.c). Fiasco refuses the item, so the page stays at the one address
  * the root recorded, and the root's later unmap and return of it to the pool find it there.
- * The transcript shows the task's status: 0 for the refusal, ALIAS_MOVED or ALIAS_REUSED
- * when the page moved, which modes.h describes.
+ * The transcript shows the task's status: 0 for the refusal, ALIAS_MOVED, ALIAS_SCRUBBED or
+ * ALIAS_REUSED when the page moved, which modes.h describes.
  */
 static void
 case_typed_items(void)
