@@ -67,6 +67,8 @@ typedef enum erx_lane_count {
 	ERX_LANE_COUNT_RING_FAILED,	/* bell triggers that failed */
 	ERX_LANE_COUNT_CTL_TAKEN,	/* control-table records taken */
 	ERX_LANE_COUNT_CTL_REWRITTEN,	/* of those, slots whose seq moved by anything but one */
+	ERX_LANE_COUNT_OUT_COPIED,	/* bytes of frames the port copied before the lane gathered them */
+	ERX_LANE_COUNT_IN_COPIED,	/* payload bytes ERTS copied again, not keeping the record taken */
 	ERX_LANE_COUNTS
 } erx_lane_count_t;
 

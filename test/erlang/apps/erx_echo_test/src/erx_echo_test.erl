@@ -30,8 +30,15 @@ and sends To `{group_leader, AtStart, Now}`, each `true` when the leader is
 message naming one it lacks. A spawn request's child takes its own
 domain's `init` as its group leader, and `group_leader/2` from another domain
 changes nothing (docs/design-domains.md, D18).
+
+lane_copies/1, for the same suite, is the receiving half of the lane's counting
+test (docs/design-runtime.md, "The life of a message"): spawned here by the
+system domain, it sends To `lane_copies_ready`, takes `{big, Bin}` and
+`{small, IoList}`, and sends To `{lane_copies_in, Copied, Bytes, Pieces}`: the
+payload bytes this runtime copied again after its lane port took them from the
+ring, which is none, and the sizes it took.
 """.
--export([mint/0, foreign_atoms/1, group_leader_of/1]).
+-export([mint/0, foreign_atoms/1, group_leader_of/1, lane_copies/1]).
 %% erx_facet's callbacks; erx_facet is not on this application's compile path.
 -export([init/1, admit/3]).
 
@@ -67,6 +74,23 @@ group_leader_of(To) ->
     To ! {group_leader, AtStart, leader()}.
 
 leader() -> group_leader() =:= whereis(init).
+
+%% The word of port_control(Port, 0, []) that counts the payload bytes ERTS
+%% copied again (erx_lane_drv.h, ERX_LANE_COUNT_IN_COPIED).
+-define(IN_COPIED, 13).
+
+-spec lane_copies(pid()) -> {lane_copies_in, integer(), non_neg_integer(), non_neg_integer()}.
+lane_copies(To) ->
+    {_, Port} = lists:keyfind(node(To), 1, erlang:system_info(dist_ctrl)),
+    Before = in_copied(Port),
+    To ! lane_copies_ready,
+    Big = receive {erx_origin, _, {big, B}} -> B after 10000 -> <<>> end,
+    Small = receive {erx_origin, _, {small, S}} -> S after 10000 -> [] end,
+    To ! {lane_copies_in, in_copied(Port) - Before, byte_size(Big), iolist_size(Small)}.
+
+in_copied(Port) ->
+    <<_:(?IN_COPIED * 8)/binary, Copied:64, _/binary>> = iolist_to_binary(erlang:port_control(Port, 0, [])),
+    Copied.
 
 init(_Grant) ->
     {ok, none}.

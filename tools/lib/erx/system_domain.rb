@@ -242,7 +242,7 @@ module Erx
     SERVICE_KILL_TABLE = 'SdTid=' + CONFIGURED_ID.to_s + ',' \
                          'SdHold=fun()->receive {erx_origin,_,{sd_hold,SdHr,SdHn}}->ok end,SdHp=hd([SdHq||SdHq<-erlang:ports(),' \
                          'erlang:port_info(SdHq,name)=:={name,"erx_lane system"}]),' \
-                         'SdHc=fun()-><<_:80/binary,SdHt:64,SdHw:64>>=iolist_to_binary(erlang:port_control(SdHp,0,[])),{SdHt,SdHw} end,' \
+                         'SdHc=fun()-><<_:80/binary,SdHt:64,SdHw:64,_/binary>>=iolist_to_binary(erlang:port_control(SdHp,0,[])),{SdHt,SdHw} end,' \
                          '{SdHt0,_}=SdHc(),erlang:port_control(SdHp,4,<<1>>),SdHr!{sd_holding,self()},' \
                          'SdHwt=fun SdHwf(0)->timeout;SdHwf(SdHk)->case SdHc() of {SdHt1,_} when SdHt1>=SdHt0+SdHn->ok;' \
                          '_->timer:sleep(10),SdHwf(SdHk-1) end end,SdHg=SdHwt(3000),timer:sleep(500),{SdHt2,SdHw2}=SdHc(),' \
@@ -697,6 +697,23 @@ module Erx
                               'io:format("~0kp~n",[{group_leader_cross,SdGlS,SdGlT,SdGlU,SdGlR}])'
     GROUP_LEADER_ANSWER = '{group_leader_cross,badarg,badarg,true,{group_leader,true,true}}'
     GROUP_LEADER_START = /\A#{PROMPT}\{group_leader_cross,/n
+    # The lane's counting test (docs/design-runtime.md, "The life of a message"): the system
+    # domain spawns erx_echo_test:lane_copies/1 in erts and sends it a 64 KiB binary and an
+    # iolist of 4,096 four-byte binaries. Its lane port to erts copied no outgoing frame
+    # before the lane gathered it (port_control word 12, ERX_LANE_COUNT_OUT_COPIED), and
+    # erts copied no payload again after its port took the frames out of the ring (word 13),
+    # so each frame was copied once into the ring and once out of it.
+    LANE_COPIES_EXPRESSION = "SdLcP=element(2,lists:keyfind('erts@erxos',1,erlang:system_info(dist_ctrl)))," \
+                             'SdLcC=fun()->binary:decode_unsigned(binary:part(iolist_to_binary(' \
+                             'erlang:port_control(SdLcP,0,[])),96,8)) end,' \
+                             "SdLcO=SdLcC(),SdLcPid=spawn('erts@erxos',erx_echo_test,lane_copies,[self()])," \
+                             'receive {erx_origin,_,lane_copies_ready}->ok after 10000->ok end,' \
+                             'SdLcPid!{big,binary:copy(<<7>>,65536)},' \
+                             'SdLcPid!{small,[<<SdLcN:32>>||SdLcN<-lists:seq(1,4096)]},' \
+                             'SdLcIn=receive {erx_origin,_,{lane_copies_in,_,_,_}=SdLcR}->SdLcR after 20000->timeout end,' \
+                             'io:format("~0kp~n",[{lane_copies,SdLcC()-SdLcO,SdLcIn}])'
+    LANE_COPIES_ANSWER = '{lane_copies,0,{lane_copies_in,102429,65536,16384}}'
+    LANE_COPIES_START = /\A#{PROMPT}\{lane_copies,/n
     # peer stopped by its side's end while erts runs, its watcher told noconnection twice;
     # then erts halted with status 69, its watcher told {domain_down, Erts, {halt, 69}} by
     # the link, the monitor and the spawn's error reply, and the library calls given
@@ -774,7 +791,7 @@ module Erx
     # The first line typed at the Erlang shell: SdSpec bound to later_spec(domain), then
     # ECHO_EXPRESSION, FOREIGN_ATOM_EXPRESSION and GROUP_LEADER_EXPRESSION. SERVICE_KILL_STEPS
     # follow it.
-    def service_kill_setup(domain, grant:) = "SdSpec=#{later_spec(domain, grant: grant)},#{ECHO_EXPRESSION},#{FOREIGN_ATOM_EXPRESSION},#{GROUP_LEADER_EXPRESSION}"
+    def service_kill_setup(domain, grant:) = "SdSpec=#{later_spec(domain, grant: grant)},#{ECHO_EXPRESSION},#{FOREIGN_ATOM_EXPRESSION},#{GROUP_LEADER_EXPRESSION},#{LANE_COPIES_EXPRESSION}"
 
     # The production checkpoints to root's session's command shell and through the Ctrl-G
     # menu to the system's (ProductionImage::Run.system_shell), then the system's Erlang shell, the
@@ -787,6 +804,7 @@ module Erx
       echo = /\A#{PROMPT}#{Regexp.escape(ECHO_ANSWER)}\r*\n\z/n
       foreign = /\A#{PROMPT}#{Regexp.escape(FOREIGN_ATOM_ANSWER)}\r*\n\z/n
       leader = /\A#{PROMPT}#{Regexp.escape(GROUP_LEADER_ANSWER)}\r*\n\z/n
+      copies = /\A#{PROMPT}#{Regexp.escape(LANE_COPIES_ANSWER)}\r*\n\z/n
       answer = /\A#{PROMPT}#{Regexp.escape(SERVICE_KILL_ANSWER)}\r*\n\z/n
       ends = /\A#{PROMPT}#{Regexp.escape(DOMAIN_ENDS_ANSWER)}\r*\n\z/n
       table = /\A#{PROMPT}#{Regexp.escape(CONTROL_TABLE_ANSWER)}\r*\n\z/n
@@ -796,13 +814,15 @@ module Erx
       churn = /\A#{PROMPT}#{Regexp.escape(CONNECTION_CHURN_ANSWER)}\r*\n\z/n
       ignored = /\A#{PROMPT}#{Regexp.escape(IGNORED_DOWN_ANSWER)}\r*\n\z/n
       later = /\A#{PROMPT}#{Regexp.escape(LATER_DOMAIN_ANSWER)}\r*\n\z/n
-      echo_facet, foreign_atom, group_leader, *step_answers, ended = [
+      echo_facet, foreign_atom, group_leader, lane_copies, *step_answers, ended = [
         { name: 'echo-facet', pattern: ECHO_START, seconds: 180,
           verify: ->(text) { raise Error, "the echo facet gave #{text.inspect}" unless echo.match?(text) } }.freeze,
         { name: 'foreign-atom', pattern: FOREIGN_ATOM_START, seconds: 180,
           verify: ->(text) { raise Error, "the foreign atoms gave #{text.inspect}" unless foreign.match?(text) } }.freeze,
         { name: 'group-leader', pattern: GROUP_LEADER_START, seconds: 180,
           verify: ->(text) { raise Error, "the group leader across domains gave #{text.inspect}" unless leader.match?(text) } }.freeze,
+        { name: 'lane-copies', pattern: LANE_COPIES_START, seconds: 180,
+          verify: ->(text) { raise Error, "the lane copied #{text.inspect}" unless copies.match?(text) } }.freeze,
         { name: 'domain-running', pattern: SERVICE_KILL_START, seconds: 180,
           verify: ->(text) { raise Error, "the shell answered #{text.inspect} before the kill" unless answer.match?(text) } }.freeze,
         { name: 'control-table', pattern: CONTROL_TABLE_START, seconds: 180,
@@ -827,7 +847,7 @@ module Erx
       steps = SERVICE_KILL_STEPS.map do |name, expression|
         ProductionImage::Run::ShellPart.new(expression: expression, answers: [answer_of.fetch(name)])
       end
-      parts = [ProductionImage::Run::ShellPart.new(expression: service_kill_setup(domain, grant: grant), answers: [echo_facet, foreign_atom, group_leader]),
+      parts = [ProductionImage::Run::ShellPart.new(expression: service_kill_setup(domain, grant: grant), answers: [echo_facet, foreign_atom, group_leader, lane_copies]),
                *steps]
       [*ProductionImage::Run.system_shell(points),
        *ProductionImage::Run.shell_parts(ProductionImage::Run::ERLANG_SHELL, parts, name: 'service-kill'), ended].freeze

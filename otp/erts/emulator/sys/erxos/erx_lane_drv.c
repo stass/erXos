@@ -121,9 +121,18 @@ typedef struct lane_conn {
 	char			 own_node[NODE_MAX + 1];
 	char			 host[NODE_MAX + 1];
 
-	/* Output: a frame the lane has not taken whole; the port is busy while there is one. */
-	uint8_t			*out;
-	erx_lane_iov_t		 out_iov;
+	/*
+	 * Output: the frame being written, which the lane gathers from ERTS's own vector behind
+	 * its header. One the lane has not taken whole is kept, its pieces held by references
+	 * to ERTS's binaries (output_keep); the port is busy while there is one.
+	 */
+	uint8_t			 out_header[ERX_FRAME_HEADER_SIZE];
+	erx_lane_iov_t		*out_iov;	/* the header, then the frame's pieces */
+	ErlDrvBinary		**out_bins;	/* each piece's binary; a kept frame's first out_held */
+	size_t			 out_cap;	/* entries of out_iov and out_bins */
+	size_t			 out_held;
+	uint8_t			*out_copy;	/* a kept frame's pieces no binary holds */
+	bool			 out_kept;
 	erx_lane_item_t		 out_item;
 
 	/* Input: the record being assembled. */
@@ -158,6 +167,12 @@ static void
 count(lane_conn_t *conn, erx_lane_count_t which)
 {
 	conn->counts[which]++;
+}
+
+static void
+count_bytes(lane_conn_t *conn, erx_lane_count_t which, uint64_t bytes)
+{
+	conn->counts[which] += bytes;
 }
 
 /*
@@ -269,27 +284,125 @@ output_kept(lane_conn_t *conn)
 }
 
 static void
+output_release(lane_conn_t *conn)
+{
+	for (size_t i = 0; i < conn->out_held; i++)
+		driver_free_binary(conn->out_bins[i]);
+	conn->out_held = 0;
+	driver_free(conn->out_copy);
+	conn->out_copy = NULL;
+	conn->out_kept = false;
+}
+
+static void
 output_done(lane_conn_t *conn)
 {
-	driver_free(conn->out);
-	conn->out = NULL;
+	output_release(conn);
 	count(conn, ERX_LANE_COUNT_SENT);
 }
 
+/* Room for n pieces in the port's vector, grown as a frame needs it and never shrunk. */
+static bool
+output_room(lane_conn_t *conn, size_t n)
+{
+	erx_lane_iov_t *iov;
+	ErlDrvBinary **bins;
+
+	if (n <= conn->out_cap)
+		return (true);
+	iov = driver_realloc(conn->out_iov, n * sizeof(*iov));
+	if (iov == NULL)
+		return (false);
+	conn->out_iov = iov;
+	bins = driver_realloc(conn->out_bins, n * sizeof(*bins));
+	if (bins == NULL)
+		return (false);
+	conn->out_bins = bins;
+	conn->out_cap = n;
+	return (true);
+}
+
 /*
- * One frame from the entry's queue, copied once behind its header, so a frame the lane
- * cannot take whole waits here unchanged while the port is busy. NULL, or the reason the
- * port must end, for the callback to end it with.
+ * The item of the frame in ev: its header, then ev's bytes after the pass-through byte,
+ * each piece where ERTS holds it, which the lane gathers into the ring, the frame's one
+ * copy. out_bins[i] is the binary that holds piece i, or NULL, for output_keep.
+ */
+static void
+output_gather(lane_conn_t *conn, const ErlIOVec *ev, uint32_t ctl_len, uint32_t payload)
+{
+	size_t n = 1, skip = 1;
+
+	conn->out_header[0] = (uint8_t)ctl_len;
+	conn->out_header[1] = (uint8_t)(ctl_len >> 8);
+	conn->out_header[2] = (uint8_t)(ctl_len >> 16);
+	conn->out_header[3] = (uint8_t)(ctl_len >> 24);
+	conn->out_header[4] = (uint8_t)payload;
+	conn->out_header[5] = (uint8_t)(payload >> 8);
+	conn->out_header[6] = (uint8_t)(payload >> 16);
+	conn->out_header[7] = (uint8_t)(payload >> 24);
+	conn->out_iov[0] = (erx_lane_iov_t){ .base = conn->out_header, .len = ERX_FRAME_HEADER_SIZE };
+	conn->out_bins[0] = NULL;
+	for (int i = 0; i < ev->vsize; i++) {
+		const size_t len = ev->iov[i].iov_len, drop = skip < len ? skip : len;
+
+		skip -= drop;
+		if (len == drop)
+			continue;
+		conn->out_iov[n] = (erx_lane_iov_t){ .base = (const uint8_t *)ev->iov[i].iov_base + drop,
+		    .len = len - drop };
+		conn->out_bins[n++] = ev->binv[i];
+	}
+	conn->out_item = (erx_lane_item_t){ .iov = conn->out_iov, .iovcnt = n, .kind = ERX_REC_FRAME };
+}
+
+/*
+ * Keeps the frame the lane could not take whole past lane_outputv's return, when ERTS
+ * releases its vector: a reference to each binary that holds a piece, and one copy of the
+ * pieces no binary holds, counted (ERTS's distribution writes every piece from a binary).
+ * The pieces' bytes are what the lane has begun to gather, unchanged.
+ */
+static bool
+output_keep(lane_conn_t *conn)
+{
+	size_t loose = 0, at = 0;
+
+	for (size_t i = 1; i < conn->out_item.iovcnt; i++) {
+		if (conn->out_bins[i] == NULL)
+			loose += conn->out_iov[i].len;
+	}
+	if (loose > 0) {
+		conn->out_copy = driver_alloc(loose);
+		if (conn->out_copy == NULL)
+			return (false);
+	}
+	for (size_t i = 1; i < conn->out_item.iovcnt; i++) {
+		if (conn->out_bins[i] != NULL) {
+			driver_binary_inc_refc(conn->out_bins[i]);
+			conn->out_bins[conn->out_held++] = conn->out_bins[i];
+			continue;
+		}
+		memcpy(conn->out_copy + at, conn->out_iov[i].base, conn->out_iov[i].len);
+		conn->out_iov[i].base = conn->out_copy + at;
+		at += conn->out_iov[i].len;
+	}
+	count_bytes(conn, ERX_LANE_COUNT_OUT_COPIED, loose);
+	conn->out_kept = true;
+	return (true);
+}
+
+/*
+ * One frame from the entry's queue, which the lane gathers into the ring from ERTS's
+ * vector, its one copy; a frame the lane cannot take whole is kept until the bell lets it
+ * go on, the port busy meanwhile. NULL, or the reason the port must end, for the callback
+ * to end it with.
  */
 static const char *
 output_frame(lane_conn_t *conn, ErlIOVec *ev)
 {
 	uint8_t first[1 + ERX_CTL_MAX];
 	size_t first_len, ctl_len, body;
-	uint32_t payload;
-	uint8_t *frame;
 
-	if (conn->out != NULL || ev->size < 3) {
+	if (conn->out_kept || ev->size < 3) {
 		/* ERTS writes no frame while the port is busy, and none this short. */
 		count(conn, ERX_LANE_COUNT_OUT_REFUSED);
 		return ("erx_lane_refused");
@@ -303,28 +416,16 @@ output_frame(lane_conn_t *conn, ErlIOVec *ev)
 		count(conn, ERX_LANE_COUNT_OUT_DROPPED);
 		return (NULL);
 	}
-	frame = driver_alloc(ERX_FRAME_HEADER_SIZE + body);
-	if (frame == NULL)
+	if (!output_room(conn, (size_t)ev->vsize + 1))
 		return ("erx_lane_no_memory");
-	/* The pass-through byte is copied too, then overwritten by the header's last byte. */
-	(void)driver_vec_to_buf(ev, (char *)frame + ERX_FRAME_HEADER_SIZE - 1, (size_t)ev->size);
-	payload = (uint32_t)(body - ctl_len);
-	frame[0] = (uint8_t)ctl_len;
-	frame[1] = (uint8_t)(ctl_len >> 8);
-	frame[2] = (uint8_t)(ctl_len >> 16);
-	frame[3] = (uint8_t)(ctl_len >> 24);
-	frame[4] = (uint8_t)payload;
-	frame[5] = (uint8_t)(payload >> 8);
-	frame[6] = (uint8_t)(payload >> 16);
-	frame[7] = (uint8_t)(payload >> 24);
-	conn->out = frame;
-	conn->out_iov = (erx_lane_iov_t){ .base = frame, .len = ERX_FRAME_HEADER_SIZE + body };
-	conn->out_item = (erx_lane_item_t){ .iov = &conn->out_iov, .iovcnt = 1, .kind = ERX_REC_FRAME };
+	output_gather(conn, ev, (uint32_t)ctl_len, (uint32_t)(body - ctl_len));
 	switch (output_kept(conn)) {
 	case OUT_DONE:
 		output_done(conn);
 		return (NULL);
 	case OUT_WAIT:
+		if (!output_keep(conn))
+			return ("erx_lane_no_memory");
 		count(conn, ERX_LANE_COUNT_PAUSED);
 		set_busy_port(conn->port, 1);
 		return (NULL);
@@ -360,7 +461,7 @@ lane_outputv(ErlDrvData data, ErlIOVec *ev)
 static const char *
 output_resume(lane_conn_t *conn)
 {
-	if (conn->out == NULL)
+	if (!conn->out_kept)
 		return (NULL);
 	if (port_decide(conn, &(erx_lane_port_input_t){ .event = ERX_LANE_PORT_KEPT },
 	    ERX_LANE_COUNT_OUT_DROPPED) != ERX_LANE_DO_RESUME)
@@ -470,6 +571,7 @@ input_act(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id, const lane_frame_t 
 	switch (verdict->action) {
 	case ERX_FUNNEL_DELIVER:
 		input_deliver(dep, conn_id, frame->buf, frame->len, ERX_NET_DELIVER);
+		count_bytes(conn, ERX_LANE_COUNT_IN_COPIED, frame->len - control);
 		count(conn, ERX_LANE_COUNT_DELIVERED);
 		return (true);
 	case ERX_FUNNEL_DELIVER_IF_LINKED:
@@ -781,8 +883,9 @@ conn_free(lane_conn_t *conn)
 		(void)erx_vm_release(ERX_CAP_SELF, (uint64_t)(uintptr_t)conn->peer_side, conn->peer_bytes);
 	if (conn->owns_caps)
 		caps_close(&conn->caps);
-	if (conn->out != NULL)
-		driver_free(conn->out);
+	output_release(conn);
+	driver_free(conn->out_iov);
+	driver_free(conn->out_bins);
 	if (conn->in != NULL)
 		erts_free(ERTS_ALC_T_DRV, conn->in);
 	if (conn->scratch.block != NULL)
