@@ -71,8 +71,7 @@ class ErxFileRecordCTest < Minitest::Test
     "a walked stop at a nofollow place's last name taken" =>
       ['(!stop->last_follows || link == ERX_FILE_LINK_FOLLOW ||', '(true ||'],
     "a reply's tail sizes left unchecked against the slot" =>
-      ['return (out->tail.len <= slot_len && tail_pass(&out->tail, slot,',
-       'return (tail_pass(&out->tail, slot,'],
+      ['copy, out) && out->tail.len <= slot_len &&', 'copy, out) &&'],
     "a check line's bound left unread" =>
       ['if (measure(r->head, &r->tail, request, c->request_measure) <', 'if (false &&']
   }.freeze

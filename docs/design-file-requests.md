@@ -1054,7 +1054,10 @@ reader copies a slot whole before the decoder reads it:
   the core's memory before a byte of it is decoded, and each sequence
   word is read once for each decision;
 * it checks the sum of the head's sizes against the slot, with checked
-  arithmetic, before it reads a byte of the tail;
+  arithmetic, before it reads a byte of the tail; a reply in a whole
+  slot, as a record lane's, needs no such check, since every reply's
+  tail fits a slot by its fields' bounds and the copy room, a fact the
+  build checks (`ERX_FILE_REPLY_TAIL_MAX`);
 * it copies each field it interprets, a path, a place's names, a name,
   a link's target, an attribute's name, into the core's buffer in one
   pass, and checks the copy, never the slot again; a list element's

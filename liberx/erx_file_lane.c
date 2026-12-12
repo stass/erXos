@@ -106,7 +106,7 @@ read_reply(const erx_file_area_t *in, uint32_t i, const erx_file_record_t *r, ui
 
 	read_head(in, i, head);
 	return (erx_file_reply_head_decode(r, head, sizeof(head), copy, out) &&
-	    erx_file_reply_tail_decode(r, out, slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES));
+	    erx_file_reply_tail_decode(r, out, slot_of(in, i)));
 }
 
 size_t

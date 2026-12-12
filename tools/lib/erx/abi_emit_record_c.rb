@@ -301,6 +301,17 @@ module Erx
       # reply bound above staying separate.
       def record_copy_max = [@ops.map { |item| copied_bytes(@nodes[*item[:fields]]) }.max, @slot_bytes].min
 
+      # The most bytes an accepted reply's tail takes, over every reply and
+      # the stopped walk: its uncopied fields at their bounds and its copied
+      # ones at most the copy room, which the tail pass holds them to before
+      # it reads them. A reply's tail pass reads a whole slot on this bound.
+      def reply_tail_max
+        (@ops.map { |item| item[:reply] } + [[@walked_qids, 1]]).map do |first, count|
+          copied, uncopied = varying(@nodes[first, count]).partition { |n| copied?(n) }
+          uncopied.sum(&:bytes) + [copied.sum(&:bytes), copy_max].min
+        end.max
+      end
+
       def copied?(row) = row.rules.anybits?(RULES['copied'])
 
       # The bytes a decoder copies from rows: a copied text or list at its
@@ -335,6 +346,8 @@ module Erx
          "#define\t#{upper}_COPY_MAX\t#{copy_max}",
          "/* A room's bound: the most one record's checked copies take. */",
          "#define\t#{upper}_RECORD_COPY_MAX\t#{record_copy_max}",
+         "/* The most bytes an accepted reply's tail takes in its slot. */",
+         "#define\t#{upper}_REPLY_TAIL_MAX\t#{reply_tail_max}",
          "#define\t#{upper}_CELL_BYTES\t#{L::CELL}",
          "/* A record lane's memory object: its positions' cells, then a slot for each at the next page (RecordLayout.lane). */",
          "#define\t#{upper}_LANE_POSITIONS\t#{@lane.positions}u",

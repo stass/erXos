@@ -12,7 +12,9 @@
  * may write while the decoder runs. The decoder reads each byte once: it
  * copies the head into the record and checks only the copy (the head pass);
  * it sums the varying fields' sizes with checked arithmetic and holds the
- * sum to the slot before it reads a byte of the tail; then it copies each
+ * sum to the slot before it reads a byte of the tail, or, for a reply in a
+ * whole slot, which every reply's tail fits, holds each copied field to the
+ * copy room before it reads it; then it copies each
  * field a reader interprets, a text with a rule over its bytes or a list,
  * into the record's buffer and checks the copy (the tail pass). A field no
  * reader interprets, a write's bytes or an attribute's value, it does not
@@ -104,7 +106,7 @@ add_span(walk_t *w, const erx_file_node_t *n, uint64_t len)
 	erx_file_tail_t *t = w->tail;
 	uint32_t end;
 
-	if (len > (n->kind == ERX_FILE_NODE_TEXT ? n->value : n->bytes) || t->nspans == ERX_FILE_SPANS_MAX)
+	if (len > n->bytes || t->nspans == ERX_FILE_SPANS_MAX)
 		return (false);
 	if (__builtin_add_overflow(t->len, (uint32_t)len, &end))
 		return (false);
@@ -582,8 +584,8 @@ bool
 erx_file_reply_decode(const erx_file_record_t *r, const void *head, size_t head_len, const void *slot,
     size_t slot_len, uint8_t *copy, erx_file_reply_t *out)
 {
-	return (erx_file_reply_head_decode(r, head, head_len, copy, out) &&
-	    erx_file_reply_tail_decode(r, out, slot, slot_len));
+	return (erx_file_reply_head_decode(r, head, head_len, copy, out) && out->tail.len <= slot_len &&
+	    erx_file_reply_tail_decode(r, out, slot));
 }
 
 /* The head pass of erx_file_reply_decode, as erx_file_record_head_decode is of a record's. */
@@ -611,11 +613,19 @@ erx_file_reply_head_decode(const erx_file_record_t *r, const void *head, size_t 
 	return (reply_head(&w, r, out->status) && uncovered_zero(&w, size));
 }
 
-/* The tail pass of a reply, then the checks that hold it to r. */
+/*
+ * The tail pass of a reply, then the checks that hold it to r.  It reads the
+ * reply's tail in a whole slot without a bound of its own: the tail pass
+ * holds its copied fields to the copy room before it reads them, and its
+ * uncopied fields are within their bounds, so what it reads, and what an
+ * accepted reply's tail takes, is at most ERX_FILE_REPLY_TAIL_MAX bytes.
+ */
+_Static_assert(ERX_FILE_REPLY_TAIL_MAX <= ERX_PROG_DATA_SLOT_BYTES, "every reply's tail fits a slot");
+
 bool
-erx_file_reply_tail_decode(const erx_file_record_t *r, erx_file_reply_t *out, const void *slot, size_t slot_len)
+erx_file_reply_tail_decode(const erx_file_record_t *r, erx_file_reply_t *out, const void *slot)
 {
-	return (out->tail.len <= slot_len && tail_pass(&out->tail, slot, ERX_FILE_COPY_MAX) &&
+	return (tail_pass(&out->tail, slot, ERX_FILE_COPY_MAX) &&
 	    (out->status != 0 || answers(r, out)) &&
 	    (out->status != ERX_FILE_STATUS_WALKED || stopped(r, out)));
 }
