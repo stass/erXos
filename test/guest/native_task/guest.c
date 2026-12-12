@@ -166,6 +166,28 @@ case_ends(const char *name, uint32_t flags, uint64_t mode, int64_t expected)
 }
 
 /*
+ * The program entry's first map makes the entry's kept slice, which the service keeps for
+ * good (docs/design-fiasco.md, "The call table", erx_image_map). The slice holds no pool
+ * page, but its row in the service's table of entry slices and its object record do, so
+ * the first task's end leaves the pool short of them, and a second task's end leaves it,
+ * and the slot pool, where the first left them. Every later case counts from there.
+ */
+static void
+case_kept_slice(void)
+{
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	uint64_t space = 0, kept;
+	uint32_t pairs;
+	bool passed = task_run(0, MODE_MACHINE_END, &space) == 0;
+
+	kept = erx_fiasco_vm_free_pages();
+	pairs = erx_fiasco_test_pool_free();
+	passed = passed && kept < before && task_run(0, MODE_MACHINE_END, &space) == 0 &&
+	    erx_fiasco_test_pool_slots_gone() && erx_fiasco_vm_free_pages() == kept && erx_fiasco_test_pool_free() == pairs;
+	say_case("kept_slice", passed);
+}
+
+/*
  * A task the root makes with erx_space_create, as the domain library makes a domain's,
  * not through the launcher: it is no test task, so its raw write is refused. Its fault
  * gate, which every such create names, is made before the counts are read and goes
@@ -674,6 +696,7 @@ erx_fiasco_root_main(void)
 	say_number(erx_fiasco_test_cpu_count());
 	say("\n");
 
+	case_kept_slice();
 	case_ends("yield", 0, MODE_YIELD, 0);
 	case_ends("service", ERX_SPACE_JIT, MODE_SERVICE, 0);
 	say_address(ALIAS_RX);

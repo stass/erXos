@@ -2829,3 +2829,21 @@ item(id: :native_task_band_noisy_on_shared_tcg, title: "Native task suite: the b
   tag(name: :bug).
   closed(as: :done, note: "The band case bounds the work beside the spinners at half the work alone and says both numbers. Seeded by hand with the app band at the base level (band.c's table) it reads 223,053 of 1,110,753 (one HVF CPU) and 91,043 of 467,606 (four TCG CPUs), a fifth, so it fails by 2.5 times.").
 }
+
+item(id: :libc_test_pool_counts_kept_slices, title: "libc-test's pool line counts each program entry's kept slice as a leak", severity: :high) {
+  body(text: """
+    A program entry's first map makes the entry's kept slice (design-fiasco.md, "The call
+    table", erx_image_map), whose row in the service's table of entry slices and whose object
+    record take root pool pages for good. test/guest/native_libc_test/guest.c reads the pool
+    once before it launches every `boot/libc-test/*` program entry for the first time and
+    prints it again at the end, and tools/lib/erx/libc_test.rb takes any difference as a pool
+    leak, so check-libc-test reports one in every boot (found by reading the code; no libc-test
+    boot has run on it). The native task suite takes the charge once, in its kept_slice case,
+    before it counts. Two ways out: the guest maps each test entry once into a space it never
+    starts before it reads the pool; or, by construction, the root reserves the table rows and
+    object records for every program and image entry of the archive at erx_fiasco_root_up, so
+    no first map takes a pool page and no suite that counts the pool needs a warm-up.
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  tag(name: :bug).
+}
