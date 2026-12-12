@@ -1457,8 +1457,10 @@ a pair's two items, so at most 16 bytes a byte, the one pair still waiting
 for its value charged to the version byte. The scratch starts at what the
 longest control term needs, 65 KiB, so a control term is always judged
 whole, and grows to what each record judged needs, 2 bytes a byte and up to
-`funnel_depth` frames; like the record buffer, it keeps its largest size
-for the connection's life. A growth the receiver cannot allocate
+`funnel_depth` frames, and keeps its largest size for the connection's
+life; a record buffer does too until it is lent to ERTS with a frame that
+fills at least half of it, and the next record then starts in a fresh one
+the size of that frame ([design-runtime.md](design-runtime.md)). A growth the receiver cannot allocate
 ends the connection with `no_memory`, as a record buffer that cannot grow
 does: the shortage is the receiver's, so the frame is neither judged against
 a scratch too small for it nor blamed on the peer as over a limit.

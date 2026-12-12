@@ -358,6 +358,18 @@ It reads the peer's `wpos` once and checks it: a multiple of 16, not
 behind `rpos`, not further ahead than the ring is long. A peer writing
 concurrently can change what is copied, but not what has been checked.
 
+For a large frame that copy is also the last copy of its bytes before
+the decode. It lands in a reference-counted binary the receiving runtime
+owns, and ERTS keeps the message by a reference to that binary, so a
+large binary in the message is a sub-binary of the copy the funnel
+checked. The driver never writes a binary it has lent to ERTS; the next
+record goes into a fresh one. A frame that fills less than half of the
+binary is copied once more at its own size, so no small message pins a
+large buffer. The sending side copies
+nothing of its own either: the lane gathers the frame into the ring
+straight from the pieces ERTS encoded it in
+([design-runtime.md, The life of a message](../design-runtime.md)).
+
 `erx_lane.c` is the only file that reads a lane's pages, and on the
 receiving side `erx_lane_take` does all the reading. A chokepoint build
 check enforces it

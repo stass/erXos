@@ -182,16 +182,26 @@ parked, the adapter wakes it with `erx_executor_wake`. No kernel call is
 made unless a scheduler must be woken. A process sends to a process of
 another domain: ERTS's distribution layer encodes a frame onto the connection's
 distribution entry, whose controller is the lane port; the lane driver
-copies the frame into the connection's outbound lane and, if its store of
+gathers the frame into the connection's outbound lane straight from ERTS's
+own vector, behind the frame's 8-byte header, with no copy of its own (a
+frame the lane cannot take whole waits as that vector, each piece held by a
+reference to the binary ERTS wrote it in), and, if its store of
 the write position crosses the position the peer published in its reader
 page, rings the peer's bell. In the peer, the
 bell lists itself on the group's ready list and wakes a parked
 executor; at the next safe point an executor takes the ready list, finds the
 connection's label, and schedules the lane port's input task; the
-scheduler that runs it copies each frame out of the ring once, runs the funnel against the export
-table, and hands each accepted frame to `erts_net_message`, which queues
-the still-encoded message to its receiver, where it is decoded when
-received ([design-domains.md](design-domains.md#the-peer)).
+scheduler that runs it copies each frame out of the ring once, into a
+reference-counted binary the domain owns, runs the funnel against the export
+table over that copy, and hands each accepted frame to `erts_net_message`,
+which queues the still-encoded message to its receiver, where it is decoded
+when received. A frame that fills at least half of that binary is handed with
+it: ERTS keeps the message by a reference to the copy the funnel judged, and
+decodes a binary of the message larger than a quarter of it as a sub-binary,
+so a message pins at most twice the bytes its sender wrote; the driver drops
+its own reference and the next record starts in a fresh binary the size of
+that frame, so nothing writes a binary ERTS may still hold. A smaller frame
+ERTS copies at its own size, as it does a control slot's copy ([design-domains.md](design-domains.md#the-peer)).
 
 **What changes in ERTS.** The adapter's edits to ERTS's own files are
 confined to seams, listed by purpose in
@@ -5727,7 +5737,7 @@ measures it per device class.
 | Quantity | Target | How it is checked |
 | --- | --- | --- |
 | ordinary-domain messaging, spawn and switch | within 1.2 times stock OTP 29.1.2 in the same flavour | `erts-local` under HVF against the host's stock OTP |
-| a cross-domain message, sender's encode to receiver's receive | one copy in, one copy out, one decode; at most one kernel call per batch at each end | E-D1 on both lane sizes in hosted mode and under HVF |
+| a cross-domain message, sender's encode to receiver's receive | one copy in, one copy out, one decode; at most one kernel call per batch at each end | E-D1 on both lane sizes in hosted mode and under HVF; the counting test of the system domain suite: a 64 KiB binary and an iolist of 4,096 small binaries, sent from the system domain to erts, are copied by neither lane port outside the ring's put and take (`port_control(Port, 0, [])`, `ERX_LANE_COUNT_OUT_COPIED` and `ERX_LANE_COUNT_IN_COPIED` 0) |
 | idle domain | 0% CPU | by construction: no spinning, parks with a deadline |
 | minimal ERTS domain | the budget [plan.md](plan.md) sets from the host baseline | measured in a domain under HVF |
 | BeamAsm over the interpreter | 1x to 4x | cited: OTP 29.1.2's `erts/emulator/internal_doc/BeamAsm.md` |

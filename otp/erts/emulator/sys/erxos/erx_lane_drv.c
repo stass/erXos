@@ -53,6 +53,7 @@
 #include "erl_port_task.h"
 #include "erl_driver.h"
 #include "bif.h"
+#include "erl_binary.h"
 
 #include "erx/abi.h"
 #include "erx/etf.h"
@@ -137,8 +138,8 @@ typedef struct lane_conn {
 
 	/* Input: the record being assembled. */
 	erx_funnel_asm_t	 assembly;
-	uint8_t			*in;
-	size_t			 in_cap;
+	Binary			*in;		/* NULL once ERTS kept the last; then in_next bytes */
+	size_t			 in_cap, in_next;
 	erx_lane_scratch_t	 scratch;
 
 	/* Where the port is in its finish, and the process that asked for it, told when done. */
@@ -496,7 +497,7 @@ conn_entry(lane_conn_t *conn, Uint32 *conn_id)
 static bool
 input_grow(lane_conn_t *conn, size_t want)
 {
-	uint8_t *const grown = erts_realloc_fnf(ERTS_ALC_T_DRV, conn->in, want);
+	Binary *const grown = erts_bin_realloc_fnf(conn->in, want);
 
 	if (grown == NULL)
 		return (false);
@@ -506,12 +507,52 @@ input_grow(lane_conn_t *conn, size_t want)
 }
 
 /*
+ * A fresh record buffer of in_next bytes, after the last was handed to ERTS: the size of
+ * the frame handed, so frames of one size need no growing.
+ */
+static bool
+input_fresh(lane_conn_t *conn)
+{
+	conn->in = erts_bin_nrml_alloc_fnf(conn->in_next);
+	if (conn->in == NULL)
+		return (false);
+	conn->in_cap = conn->in_next;
+	return (true);
+}
+
+/*
+ * Whether ERTS gets the record buffer with the frame, to keep a message by a reference
+ * to it: only when the frame fills at least half of it, so a message never pins more
+ * than twice the bytes its sender wrote; a smaller frame ERTS copies at its own size.
+ */
+static bool
+input_lends(const lane_conn_t *conn)
+{
+	return (conn->assembly.held >= conn->in_cap / 2);
+}
+
+/*
+ * After a record handed with the buffer is acted on, the buffer is ERTS's from then on
+ * and never written again: the driver drops its reference, whether or not ERTS kept
+ * one, and the next record goes into a fresh buffer.
+ */
+static void
+input_handed(lane_conn_t *conn)
+{
+	conn->in_next = conn->assembly.held > ERX_FUNNEL_ASM_FIRST ? conn->assembly.held :
+	    ERX_FUNNEL_ASM_FIRST;
+	erts_bin_release(conn->in);
+	conn->in = NULL;
+}
+
+/*
  * A frame to judge and act on: the ring's open record, in the record buffer, or a control
  * slot's copy, in ctl_in. len is the record's len, held the bytes of it in buf (fewer only
  * for a ring record in discard mode), cap the bytes buf holds.
  */
 typedef struct lane_frame {
 	uint8_t		*buf;
+	Binary		*bin;	/* the ring record's binary that holds buf, NULL for a slot's copy */
 	uint32_t	 len;
 	size_t		 held;
 	size_t		 cap;
@@ -519,15 +560,18 @@ typedef struct lane_frame {
 
 /*
  * The frame ERTS reads: the control term behind a pass-through byte, which overwrites
- * the frame header's last byte once the funnel has judged it, and then the payload.
+ * the frame header's last byte once the funnel has judged it, and then the payload. With
+ * the record's binary ERTS keeps a message by a reference to it, the bytes the funnel
+ * judged, and decodes a large binary of it as a sub-binary; a slot's copy it copies.
  */
 static void
-input_deliver(DistEntry *dep, Uint32 conn_id, uint8_t *buf, size_t len, erx_net_answer_t answer)
+input_deliver(DistEntry *dep, Uint32 conn_id, const lane_frame_t *frame, size_t len,
+    erx_net_answer_t answer)
 {
-	buf[ERX_FRAME_HEADER_SIZE - 1] = PASS_THROUGH;
+	frame->buf[ERX_FRAME_HEADER_SIZE - 1] = PASS_THROUGH;
 	erts_atomic64_inc_nob(&dep->in);	/* erlang:dist_get_stat/1's count of frames in */
-	(void)erts_net_message(NULL, dep, conn_id, NULL, 0, NULL, buf + ERX_FRAME_HEADER_SIZE - 1,
-	    len - (ERX_FRAME_HEADER_SIZE - 1), answer);
+	(void)erts_net_message(NULL, dep, conn_id, NULL, 0, frame->bin,
+	    frame->buf + ERX_FRAME_HEADER_SIZE - 1, len - (ERX_FRAME_HEADER_SIZE - 1), answer);
 }
 
 /*
@@ -557,7 +601,7 @@ input_too_large(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id, const lane_fr
 		return;
 	}
 	memcpy(frame->buf + at, reason, reason_len);
-	input_deliver(dep, conn_id, frame->buf, at + reason_len, ERX_NET_DELIVER);
+	input_deliver(dep, conn_id, frame, at + reason_len, ERX_NET_DELIVER);
 	count(conn, ERX_LANE_COUNT_DELIVERED);
 }
 
@@ -570,8 +614,9 @@ input_act(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id, const lane_frame_t 
 
 	switch (verdict->action) {
 	case ERX_FUNNEL_DELIVER:
-		input_deliver(dep, conn_id, frame->buf, frame->len, ERX_NET_DELIVER);
-		count_bytes(conn, ERX_LANE_COUNT_IN_COPIED, frame->len - control);
+		input_deliver(dep, conn_id, frame, frame->len, ERX_NET_DELIVER);
+		if (frame->bin == NULL)
+			count_bytes(conn, ERX_LANE_COUNT_IN_COPIED, frame->len - control);
 		count(conn, ERX_LANE_COUNT_DELIVERED);
 		return (true);
 	case ERX_FUNNEL_DELIVER_IF_LINKED:
@@ -583,11 +628,11 @@ input_act(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id, const lane_frame_t 
 		 * wrong only when such a link exists: the peer's process then gets an exit of noproc.
 		 */
 	case ERX_FUNNEL_ANSWER_NOPROC:
-		input_deliver(dep, conn_id, frame->buf, control, ERX_NET_NOPROC);
+		input_deliver(dep, conn_id, frame, control, ERX_NET_NOPROC);
 		count(conn, ERX_LANE_COUNT_ANSWERED);
 		return (true);
 	case ERX_FUNNEL_ANSWER_SPAWN:
-		input_deliver(dep, conn_id, frame->buf, control, verdict->cause == ERX_FUNNEL_CAUSE_OVER_LIMIT ?
+		input_deliver(dep, conn_id, frame, control, verdict->cause == ERX_FUNNEL_CAUSE_OVER_LIMIT ?
 		    ERX_NET_SPAWN_LIMIT : ERX_NET_SPAWN_UNAUTHORISED);
 		count(conn, ERX_LANE_COUNT_ANSWERED);
 		return (true);
@@ -638,7 +683,7 @@ static erx_lane_status_t
 input_take(lane_conn_t *conn, const erx_funnel_asm_plan_t *plan, erx_lane_part_t *part)
 {
 	uint8_t skip[256];
-	uint8_t *const into = plan->where == ERX_FUNNEL_ASM_COPY ? conn->in + plan->at : skip;
+	uint8_t *const into = plan->where == ERX_FUNNEL_ASM_COPY ? (uint8_t *)conn->in->orig_bytes + plan->at : skip;
 	const size_t room = plan->where == ERX_FUNNEL_ASM_COPY ? plan->room : sizeof(skip);
 	erx_lane_status_t status;
 
@@ -735,7 +780,10 @@ input_step(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id)
 	erx_funnel_asm_plan_t plan;
 	erx_lane_part_t part;
 	step_t step;
+	bool lent;
 
+	if (conn->in == NULL && !input_fresh(conn))
+		return (STEP_NO_MEMORY);
 	for (;;) {
 		erx_funnel_asm_plan(&conn->assembly, conn->in_cap, &plan);
 		if (plan.where == ERX_FUNNEL_ASM_GROW) {
@@ -752,7 +800,8 @@ input_step(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id)
 		case ERX_LANE_MALFORMED:
 			return (STEP_BROKEN);
 		}
-		switch (erx_funnel_asm_took(&conn->assembly, &plan, &part, conn->in)) {
+		switch (erx_funnel_asm_took(&conn->assembly, &plan, &part,
+		    (const uint8_t *)conn->in->orig_bytes)) {
 		case ERX_FUNNEL_ASM_MORE:
 			continue;
 		case ERX_FUNNEL_ASM_MALFORMED:
@@ -762,10 +811,14 @@ input_step(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id)
 		}
 		break;
 	}
-	step = frame_judge(conn, dep, conn_id, &(lane_frame_t){ .buf = conn->in, .len = conn->assembly.frame,
-	    .held = conn->assembly.held, .cap = conn->in_cap });
-	if (step == STEP_TOOK)
+	lent = input_lends(conn);
+	step = frame_judge(conn, dep, conn_id, &(lane_frame_t){ .buf = (uint8_t *)conn->in->orig_bytes,
+	    .bin = lent ? conn->in : NULL, .len = conn->assembly.frame, .held = conn->assembly.held, .cap = conn->in_cap });
+	if (step == STEP_TOOK) {
+		if (lent)
+			input_handed(conn);
 		erx_funnel_asm_next(&conn->assembly);
+	}
 	return (step);
 }
 
@@ -887,7 +940,7 @@ conn_free(lane_conn_t *conn)
 	driver_free(conn->out_iov);
 	driver_free(conn->out_bins);
 	if (conn->in != NULL)
-		erts_free(ERTS_ALC_T_DRV, conn->in);
+		erts_bin_release(conn->in);
 	if (conn->scratch.block != NULL)
 		driver_free(conn->scratch.block);
 	if (conn->ctl_seq != NULL)
@@ -1092,9 +1145,10 @@ memset(conn, 0, sizeof(*conn));
 	conn->system = open.system;
 	conn->scratch.len = ERX_FUNNEL_CTL_SCRATCH;
 	conn->scratch.block = driver_alloc(conn->scratch.len);
-	conn->in_cap = ERX_FUNNEL_ASM_FIRST;
-	conn->in = erts_alloc_fnf(ERTS_ALC_T_DRV, conn->in_cap);
-	if (conn->own_bytes == 0 || conn->peer_bytes == 0 || conn->scratch.block == NULL || conn->in == NULL)
+	conn->in_next = ERX_FUNNEL_ASM_FIRST;
+	if (!input_fresh(conn))
+		goto fail;
+	if (conn->own_bytes == 0 || conn->peer_bytes == 0 || conn->scratch.block == NULL)
 		goto fail;
 	conn->own_side = (void *)(uintptr_t)side_map(open.caps.side, conn->own_bytes, ERX_PROT_RW);
 	conn->peer_side = (const void *)(uintptr_t)side_map(open.caps.peer_side, conn->peer_bytes, ERX_PROT_R);

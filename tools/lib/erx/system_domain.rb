@@ -712,7 +712,7 @@ module Erx
                              'SdLcPid!{small,[<<SdLcN:32>>||SdLcN<-lists:seq(1,4096)]},' \
                              'SdLcIn=receive {erx_origin,_,{lane_copies_in,_,_,_}=SdLcR}->SdLcR after 20000->timeout end,' \
                              'io:format("~0kp~n",[{lane_copies,SdLcC()-SdLcO,SdLcIn}])'
-    LANE_COPIES_ANSWER = '{lane_copies,0,{lane_copies_in,102429,65536,16384}}'
+    LANE_COPIES_ANSWER = '{lane_copies,0,{lane_copies_in,0,65536,16384}}'
     LANE_COPIES_START = /\A#{PROMPT}\{lane_copies,/n
     # peer stopped by its side's end while erts runs, its watcher told noconnection twice;
     # then erts halted with status 69, its watcher told {domain_down, Erts, {halt, 69}} by
