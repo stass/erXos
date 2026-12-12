@@ -2212,7 +2212,8 @@ release on / (release, local, read-only)
 data:/ on /data (f2fs)
 ```
 
-The source is `release` or `erofs` for a local provider; for a grant,
+The source is `release`, `erofs` or `core`, the session's file core
+that holds `/tmp`, for a local provider; for a grant,
 the facet's name and its root, `NAME:/TREE`, as NFS writes
 `host:/export`, where the grant is a facet's, and otherwise the
 server's pid and the grant's tree, `PID:/TREE`; or `ended:NAME` for an

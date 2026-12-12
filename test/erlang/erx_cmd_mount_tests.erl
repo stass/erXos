@@ -36,6 +36,11 @@ erofs_line_test() ->
     ?assertEqual(<<"erofs on /usr/share (erofs, local, read-only)\n">>,
                  line(entry({erofs, image}, [<<"usr">>, <<"share">>], [], ro), erofs)).
 
+%% /tmp, the session's file core's tree, a provider the domain reads itself.
+core_line_test() ->
+    ?assertEqual(<<"core on /tmp (tmpfs, local)\n">>,
+                 line(entry(core, [<<"tmp">>], [], rw), {magic, ?ERX_P9_MAGIC_TMPFS})).
+
 %% /media, the media tree, answers its own type whatever its drives hold
 %% (docs/design-drives.md, "Mounting it").
 media_grant_line_test() ->

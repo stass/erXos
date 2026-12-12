@@ -9,13 +9,14 @@ mounting"), in FreeBSD's layout (sbin/mount/mount.c, prmount):
 `SOURCE on POINT (TYPE, OPTIONS)`; with `[-r] SOURCE DIR`, the tree
 SOURCE reaches placed at DIR too.
 
-* **Source.** What provides the entry: `release` or `erofs` for a local
-  provider, `PID:/TREE` for a grant, the server's pid and the tree it
-  roots in, as NFS writes `host:/export`, and `ended` for a grant whose
-  server ended. A bind's root within the provider follows as a path:
+* **Source.** What provides the entry: `release`, `erofs` or `core`, the
+  session's file core that holds /tmp, for a local provider, `PID:/TREE`
+  for a grant, the server's pid and the tree it roots in, as NFS writes
+  `host:/export`, and `ended` for a grant whose server ended. A bind's root within the provider follows as a path:
   `release:/lib`, `PID:/data/a`.
 * **Type.** The file system behind the entry, FreeBSD's `f_fstypename`:
-  a local provider's own (`release`, `erofs`), and a grant's as its
+  a local provider's own (`release`, `erofs`), `tmpfs` for the file
+  core, and a grant's as its
   server answers statfs at the entry's root. 9P2000.L's statfs carries
   the type as a number, a member of the `p9_magic` enum of
   abi/protocols/9p.txt, which type_name/1 prints by its member name; a
@@ -191,6 +192,7 @@ escape(Text) -> erx_text:escape_field(Text).
 
 source(release, Root) -> named_source(<<"release">>, Root);
 source({erofs, _Fs}, Root) -> named_source(<<"erofs">>, Root);
+source(core, Root) -> named_source(<<"core">>, Root);
 source({grant, {Owner, _No}, Tree}, Root) ->
     iolist_to_binary([pid_to_list(Owner), $:, path([Tree | Root])]);
 source(ended, Root) -> named_source(<<"ended">>, Root).
