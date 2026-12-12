@@ -3611,6 +3611,18 @@ domain is the trusted base, as the kernel is.
   a server's replies to it included, as a busy distribution connection does
   in stock ERTS. Only the lane to that receiver is affected; a service
   shared by distrusting domains replies through facets or with `nosuspend`.
+  Meanwhile the sender holds the frames ERTS has queued on that
+  connection, up to its busy limit of encoded bytes, and the one frame the
+  lane port waits to write, and each of them holds every binary it carries
+  a part of whole: ERTS references a byte-aligned slice of more than 64
+  bytes rather than copying it, so such a slice of a large binary keeps
+  all of it alive, while the queue's busy limit counts only the slice.
+  That memory is the sender's own, charged within its own budget, whose
+  end ends the sender as any allocation failure of its runtime does, and
+  goes when the frames are sent or the connection ends (ERTS's
+  `free_dist_obuf` and `size_obuf` in `dist.c`, `copy_payload` in
+  `external.c`; the lane driver's release at the frame's send and at the
+  port's stop, [design-runtime.md, "The life of a message"](design-runtime.md#overview)).
 * **A peer can fill a process's queue** until the process's own
   `max_heap_size` ends it, if the process never takes its messages and has
   no queue quota; a domain that admits distrusting peers sets

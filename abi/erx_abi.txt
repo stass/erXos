@@ -404,9 +404,10 @@ limit program_send_no_reply u8 255
 # The counts a lane port reports (erx_lane_drv.c), each value the index of
 # its 64-bit big-endian word in port_control(Port, 0, []), so the driver
 # and the tests that read the counts share one order. out_copied counts
-# the bytes the ring's put gathered from memory outside ERTS's own
-# output vector, each frame's header aside: a copy the port made before the
-# lane's. in_copied is ERTS's own count, at its one copy of a frame no
+# the bytes of ERTS's frames the port copied: those the ring's put
+# gathered from memory outside ERTS's own output vector, each frame's
+# header aside, and those it copied to read a control term it could not
+# read in place. in_copied is ERTS's own count, at its one copy of a frame no
 # binary backs (erts_dist_ext_frag, edit 88), of the bytes it copied of
 # the frames its connection entry was handed since the entry was made, read
 # as a difference (docs/design-runtime.md, "The life of a message").

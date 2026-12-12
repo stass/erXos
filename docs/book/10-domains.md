@@ -367,7 +367,11 @@ record goes into a fresh one. A frame that fills less than half of the
 binary is copied once more at its own size, so no small message pins a
 large buffer. The sending side copies
 nothing of its own either: the lane gathers the frame into the ring
-straight from the pieces ERTS encoded it in
+straight from the pieces ERTS encoded it in. A frame that must wait for
+room keeps those pieces by reference, as ERTS keeps the frames queued
+behind it, so a slice of a large binary holds all of it until the frame
+is sent or the connection ends: memory of the sender's own, within its
+own budget
 ([design-runtime.md, The life of a message](../design-runtime.md)).
 
 `erx_lane.c` is the only file that reads a lane's pages, and on the

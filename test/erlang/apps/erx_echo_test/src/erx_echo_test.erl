@@ -32,11 +32,16 @@ domain's `init` as its group leader, and `group_leader/2` from another domain
 changes nothing (docs/design-domains.md, D18).
 
 lane_copies/1, for the same suite, is the receiving half of the lane's counting
-test (docs/design-runtime.md, "The life of a message"): spawned here by the
-system domain, it sends To `lane_copies_ready`, takes `{big, Bin}` and
-`{small, IoList}`, and sends To `{lane_copies_in, Copied, Bytes, Pieces}`: the
-bytes ERTS here copied again, by its own count, of frames its lane port took from
-the ring, which is none, and the sizes it took.
+test (docs/design-runtime.md, "The life of a message"), spawned here by the system
+domain. It holds its lane port's ring for a second from before it sends To
+`lane_copies_ready`, so the first frame the system domain sends waits for room.
+It then waits until its lane port has delivered the five messages the system
+domain sends, without looking at its queue, so ERTS here decodes each of the
+first four only after later input has arrived, and takes them in the order they
+came. It sends To `{lane_copies_in, Copied, Hashes}`: the bytes ERTS here copied
+again, by its own count, of frames its lane port took from the ring, and the
+erlang:phash2/1 of each message, in that order, which the sender compares with
+its own.
 """.
 -export([mint/0, foreign_atoms/1, group_leader_of/1, lane_copies/1]).
 %% erx_facet's callbacks; erx_facet is not on this application's compile path.
@@ -75,18 +80,33 @@ group_leader_of(To) ->
 
 leader() -> group_leader() =:= whereis(init).
 
--spec lane_copies(pid()) -> {lane_copies_in, integer(), non_neg_integer(), non_neg_integer()}.
+-spec lane_copies(pid()) -> {lane_copies_in, integer(), [non_neg_integer() | timeout]}.
 lane_copies(To) ->
     {_, Port} = lists:keyfind(node(To), 1, erlang:system_info(dist_ctrl)),
-    Before = in_copied(Port),
+    Before = lane_count(Port, ?ERX_LANE_COUNT_IN_COPIED),
+    Delivered = lane_count(Port, ?ERX_LANE_COUNT_DELIVERED),
+    %% Holds the ring (-erx test_lane_hold) for a second, so the first frame waits.
+    erlang:port_control(Port, 4, <<1>>),
     To ! lane_copies_ready,
-    Big = receive {erx_origin, _, {big, B}} -> B after 10000 -> <<>> end,
-    Small = receive {erx_origin, _, {small, S}} -> S after 10000 -> [] end,
-    To ! {lane_copies_in, in_copied(Port) - Before, byte_size(Big), iolist_size(Small)}.
+    timer:sleep(1000),
+    erlang:port_control(Port, 4, <<0>>),
+    delivered(Port, Delivered + 5, erlang:monotonic_time(millisecond) + 20000),
+    Hashes = [receive {erx_origin, _, Msg} -> erlang:phash2(Msg) after 10000 -> timeout end
+              || _ <- lists:seq(1, 5)],
+    To ! {lane_copies_in, lane_count(Port, ?ERX_LANE_COUNT_IN_COPIED) - Before, Hashes}.
 
-in_copied(Port) ->
-    <<_:(?ERX_LANE_COUNT_IN_COPIED * 8)/binary, Copied:64, _/binary>> = iolist_to_binary(erlang:port_control(Port, 0, [])),
-    Copied.
+%% Waits, in steps of a millisecond until Deadline, until Port has delivered N frames since
+%% it started.
+delivered(Port, N, Deadline) ->
+    case lane_count(Port, ?ERX_LANE_COUNT_DELIVERED) >= N orelse
+         erlang:monotonic_time(millisecond) > Deadline of
+        true -> ok;
+        false -> timer:sleep(1), delivered(Port, N, Deadline)
+    end.
+
+lane_count(Port, At) ->
+    <<_:(At * 8)/binary, Count:64, _/binary>> = iolist_to_binary(erlang:port_control(Port, 0, [])),
+    Count.
 
 init(_Grant) ->
     {ok, none}.

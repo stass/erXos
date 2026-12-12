@@ -436,10 +436,32 @@ module Erx
     # keeps the case short and means nothing more. SdChurn lists each cycle that did not
     # answer {true,none,ok}, with its number.
     CHURN_CYCLES = 129
-    SERVICE_KILL_CHURN = "SdChurn=[{SdCi,SdCv}||SdCi<-lists:seq(1,#{CHURN_CYCLES})," \
+    # Before the churn, a frame that waits as its port ends: peer holds its port's ring
+    # from erts (port_control 4), so nothing erts writes is read; SdWb runs in erts, sends a
+    # 448 KiB binary, larger than the lane and within peer's 512 KiB max_frame, to SdSt (a
+    # pid: erts drops a send to another domain's registered name before its port), waits
+    # until its port counts the frame paused and not resumed, or answers {timeout, Deltas}
+    # of its sent, out_dropped and out_refused counts, and disconnects peer, answering
+    # waiting; once the pair is introduced again erts holds no more binary memory than
+    # before by 256 KiB, so the stopped port let the frame's binary go.
+    SERVICE_KILL_CHURN = "SdWm0=erpc:call(erts@erxos,erlang,memory,[binary],10000)," \
+                         'erpc:call(peer@erxos,fun()->erlang:port_control(SdLanePort(" erts@erxos"),4,<<1>>) end,10000),' \
+                         "SdWb=fun()->SdWq=SdLanePort(\" peer@erxos\"),SdWk=fun(SdWn)->binary:decode_unsigned(" \
+                         'binary:part(iolist_to_binary(erlang:port_control(SdWq,0,[])),SdWn,8)) end,' \
+                         "SdWp0=SdWk(#{LANE_COUNT_AT.call('paused')}),SdWr0=SdWk(#{LANE_COUNT_AT.call('resumed')})," \
+                         "SdWc=fun()->[SdWk(#{LANE_COUNT_AT.call('sent')}),SdWk(#{LANE_COUNT_AT.call('out_dropped')}),SdWk(#{LANE_COUNT_AT.call('out_refused')})] end,SdWc0=SdWc()," \
+                         'SdSt!{sd_w,binary:copy(<<3>>,458752)},' \
+                         "SdWw=(fun SdWwf(0)->{timeout,[SdWn1-SdWn0||{SdWn0,SdWn1}<-lists:zip(SdWc0,SdWc())]};SdWwf(SdWi)->case {SdWk(#{LANE_COUNT_AT.call('paused')})>SdWp0," \
+                         "SdWk(#{LANE_COUNT_AT.call('resumed')})=:=SdWr0} of {true,true}->waiting;{true,false}->resumed;" \
+                         '_->timer:sleep(1),SdWwf(SdWi-1) end end)(5000),' \
+                         'true=erlang:disconnect_node(peer@erxos),SdDs!{sd_wdone,self(),SdWw} end,' \
+                         'SdWbp=spawn(erts@erxos,SdWb),SdWv=receive {erx_origin,_,{sd_wdone,SdWbp,SdWv0}}->SdWv0 after 60000->timeout end,' \
+                         'SdN3=SdNone(600),SdR3=SdIntroAgain(),' \
+                         'SdWm=erpc:call(erts@erxos,erlang,memory,[binary],10000)-SdWm0<262144,' \
+                         "SdChurn=[{SdCi,SdCv}||SdCi<-lists:seq(1,#{CHURN_CYCLES})," \
                          'SdCv<-[{erpc:call(peer@erxos,erlang,disconnect_node,[erts@erxos],10000),SdNone(600),SdIntroAgain()}],' \
                          'SdCv=/={true,none,ok}]'
-    CONNECTION_CHURN_ANSWER = "{connection_churn,#{CHURN_CYCLES},[]}"
+    CONNECTION_CHURN_ANSWER = "{connection_churn,{waiting,none,ok,true},#{CHURN_CYCLES},[]}"
     CONNECTION_CHURN_START = /\A#{PROMPT}\{connection_churn,/n
     # A survivor that ignores connection_down (docs/design-domains.md, "Verification and
     # testing", the hostile domain): SdYs runs in erts and suspends erts's agent, which
@@ -619,7 +641,7 @@ module Erx
       'hostile' => "#{SERVICE_KILL_HOSTILE},io:format(\"~0kp~n\",[{hostile,SdZr,SdZw,SdZad,SdZdd,SdZx,SdZvs,SdZpong,SdZph}])",
       'connection-down' => "#{SERVICE_KILL_DOWN},io:format(\"~0kp~n\"," \
                            '[{connection_down,SdKh,SdKbv,SdKcv,SdN1,SdR1,SdMh,SdMfv,SdMwv,SdN2,SdR2,SdStale}])',
-      'connection-churn' => "#{SERVICE_KILL_CHURN},io:format(\"~0kp~n\",[{connection_churn,#{CHURN_CYCLES},SdChurn}])",
+      'connection-churn' => "#{SERVICE_KILL_CHURN},io:format(\"~0kp~n\",[{connection_churn,{SdWv,SdN3,SdR3,SdWm},#{CHURN_CYCLES},SdChurn}])",
       'ignored-down' => "#{SERVICE_KILL_IGNORED},io:format(\"~0kp~n\",[{ignored_down,SdYh,SdYc,SdYp,SdYv,SdYr,SdYn,SdYi}])",
       'later-domain' => "#{SERVICE_KILL_ENDS},#{SERVICE_KILL_LATER}," \
                         'io:format("~0kp~n",[{later_domain,SdNh,SdLi,SdLv,SdLqr,SdLqv,SdLn,SdLsv,{SdRea,SdRefu,SdRes,SdRer,SdRe2}}])',
@@ -702,21 +724,42 @@ module Erx
     GROUP_LEADER_ANSWER = '{group_leader_cross,badarg,badarg,true,{group_leader,true,true}}'
     GROUP_LEADER_START = /\A#{PROMPT}\{group_leader_cross,/n
     # The lane's counting test (docs/design-runtime.md, "The life of a message"): the system
-    # domain spawns erx_echo_test:lane_copies/1 in erts and sends it a 64 KiB binary and an
-    # iolist of 4,096 four-byte binaries. Its lane port to erts copied no outgoing frame
-    # beyond ERTS's own binaries before the lane gathered it (lane_count out_copied), and
-    # erts's ERTS copied none of the frames its port took out of the ring (in_copied),
-    # so each frame was copied once into the ring and once out of it.
+    # domain builds five messages, spawns erx_echo_test:lane_copies/1 in erts and sends them:
+    # a 16 KiB binary followed by a 100-byte slice of a 1 MiB binary, an iolist of 4,096
+    # four-byte binaries, which ERTS copies into its encoding, a 64 KiB binary, an iolist of
+    # 4,096 distinct 100-byte binaries, each a piece of ERTS's vector backed by a binary of
+    # its own, and last the 64 KiB binary again. Each frame is larger than erts's 4 KiB lane
+    # and within its 512 KiB max_frame (MediumBoot's erts row). erts takes each record into
+    # a buffer that starts at the size of the last frame it kept by reference: the first
+    # four grow, so each fills its buffer and is kept by reference, and the last fills less
+    # than half of the fourth's, so ERTS copies it at its own size (the receive half rule).
+    # erts holds its ring for a second from before it says ready (port_control 4), so the
+    # first frame waits for room (lane_count paused), its slice held by a reference to its
+    # 1 MiB binary. erts takes the messages only once its port has delivered all five, so it
+    # decodes each of the first four after later input has arrived. The port to erts copied
+    # nothing of any frame, waiting or not, its control term included (lane_count
+    # out_copied); erts's ERTS copied only the last frame, 64 KiB and its few bytes of
+    # encoding (in_copied), so every other frame was copied once into the ring and once out
+    # of it; and erts took each message in order, unchanged, by erlang:phash2/1.
     LANE_COPIES_EXPRESSION = "SdLcP=element(2,lists:keyfind('erts@erxos',1,erlang:system_info(dist_ctrl)))," \
-                             'SdLcC=fun()->binary:decode_unsigned(binary:part(iolist_to_binary(' \
-                             "erlang:port_control(SdLcP,0,[])),#{LANE_COUNT_AT.call('out_copied')},8)) end," \
-                             "SdLcO=SdLcC(),SdLcPid=spawn('erts@erxos',erx_echo_test,lane_copies,[self()])," \
+                             'SdLcC=fun(SdLcK)->binary:decode_unsigned(binary:part(iolist_to_binary(' \
+                             'erlang:port_control(SdLcP,0,[])),SdLcK,8)) end,' \
+                             "SdLcO=SdLcC(#{LANE_COUNT_AT.call('out_copied')}),SdLcW=SdLcC(#{LANE_COUNT_AT.call('paused')})," \
+                             'SdLcB=list_to_binary([SdLcN band 255||SdLcN<-lists:seq(1,65536)]),' \
+                             'SdLcS=[<<SdLcN:32>>||SdLcN<-lists:seq(1,4096)],' \
+                             'SdLcF=[<<SdLcN:32,(binary:copy(<<SdLcN>>,96))/binary>>||SdLcN<-lists:seq(1,4096)],' \
+                             'SdLcX=binary:part(binary:copy(<<1>>,1048576),100,100),SdLcY=binary:copy(<<2>>,16384),' \
+                             'SdLcM=[{slice,SdLcY,SdLcX},{small,SdLcS},{big,SdLcB},{pieces,SdLcF},{last,SdLcB}],' \
+                             "SdLcPid=spawn('erts@erxos',erx_echo_test,lane_copies,[self()])," \
                              'receive {erx_origin,_,lane_copies_ready}->ok after 10000->ok end,' \
-                             'SdLcPid!{big,binary:copy(<<7>>,65536)},' \
-                             'SdLcPid!{small,[<<SdLcN:32>>||SdLcN<-lists:seq(1,4096)]},' \
-                             'SdLcIn=receive {erx_origin,_,{lane_copies_in,_,_,_}=SdLcR}->SdLcR after 20000->timeout end,' \
-                             'io:format("~0kp~n",[{lane_copies,SdLcC()-SdLcO,SdLcIn}])'
-    LANE_COPIES_ANSWER = '{lane_copies,0,{lane_copies_in,0,65536,16384}}'
+                             '[SdLcPid!SdLcMi||SdLcMi<-SdLcM],' \
+                             '{SdLcIc,SdLcIh}=receive {erx_origin,_,{lane_copies_in,SdLcR1,SdLcR2}}->{SdLcR1,SdLcR2} ' \
+                             "after 60000->{{timeout,catch erpc:call('erts@erxos',erlang,process_info," \
+                             '[SdLcPid,[current_function,message_queue_len]],5000)},[]} end,' \
+                             "io:format(\"~0kp~n\",[{lane_copies,SdLcC(#{LANE_COUNT_AT.call('out_copied')})-SdLcO," \
+                             "SdLcC(#{LANE_COUNT_AT.call('paused')})>SdLcW,SdLcIc>=65536 andalso SdLcIc<66560," \
+                             '[erlang:phash2(SdLcMi)=:=SdLcHi||{SdLcMi,SdLcHi}<-lists:zip(SdLcM,SdLcIh,trim)]}])'
+    LANE_COPIES_ANSWER = '{lane_copies,0,true,true,[true,true,true,true,true]}'
     LANE_COPIES_START = /\A#{PROMPT}\{lane_copies,/n
     # peer stopped by its side's end while erts runs, its watcher told noconnection twice;
     # then erts halted with status 69, its watcher told {domain_down, Erts, {halt, 69}} by

@@ -435,6 +435,39 @@ output_keep(lane_conn_t *conn)
 }
 
 /*
+ * The length of ev's control term, the one behind its pass-through byte, or 0 for a frame
+ * not of the fixed flags. It is read where ERTS wrote it when it ends within the element it
+ * starts in, as ERTS writes a connected frame's (the pass-through byte alone, then the term
+ * at the start of the next element); otherwise from a copy of the frame's first bytes,
+ * which counts as out_copied.
+ */
+static size_t
+output_control(lane_conn_t *conn, ErlIOVec *ev)
+{
+	uint8_t first[1 + ERX_CTL_MAX];
+	size_t skip = 1, len;
+	int i = 0;
+
+	while (i < ev->vsize && ev->iov[i].iov_len == 0)
+		i++;
+	if (i == ev->vsize || *(const uint8_t *)ev->iov[i].iov_base != PASS_THROUGH)
+		return (0);
+	/* The element the term starts in: the next with bytes past skip. */
+	while (i < ev->vsize && ev->iov[i].iov_len <= skip)
+		skip -= ev->iov[i++].iov_len;
+	if (i < ev->vsize) {
+		len = control_length((const uint8_t *)ev->iov[i].iov_base + skip,
+		    ev->iov[i].iov_len - skip);
+		if (len != 0)
+			return (len);
+	}
+	/* It runs past that element: read it from a copy. */
+	len = driver_vec_to_buf(ev, (char *)first, sizeof(first));
+	count_bytes(conn, ERX_LANE_COUNT_OUT_COPIED, len);
+	return (control_length(first + 1, len - 1));
+}
+
+/*
  * One frame from the entry's queue, which the lane gathers into the ring from ERTS's
  * vector, its one copy; a frame the lane cannot take whole is kept until the bell lets it
  * go on, the port busy meanwhile. NULL, or the reason the port must end, for the callback
@@ -443,17 +476,14 @@ output_keep(lane_conn_t *conn)
 static const char *
 output_frame(lane_conn_t *conn, ErlIOVec *ev)
 {
-	uint8_t first[1 + ERX_CTL_MAX];
-	size_t first_len, ctl_len, body;
+	size_t ctl_len, body;
 
 	if (conn->out_kept || ev->size < 3) {
 		/* ERTS writes no frame while the port is busy, and none this short. */
 		count(conn, ERX_LANE_COUNT_OUT_REFUSED);
 		return ("erx_lane_refused");
 	}
-	first_len = ev->size < sizeof(first) ? (size_t)ev->size : sizeof(first);
-	(void)driver_vec_to_buf(ev, (char *)first, first_len);
-	ctl_len = first[0] == PASS_THROUGH ? control_length(first + 1, first_len - 1) : 0;
+	ctl_len = output_control(conn, ev);
 	body = (size_t)ev->size - 1;
 	if (ctl_len == 0 || body > ERX_FRAME_MAX - ERX_FRAME_HEADER_SIZE) {
 		/* Not a frame of the fixed flags, or one no lane carries: dropped, counted. */
@@ -597,7 +627,12 @@ input_handed(lane_conn_t *conn)
  */
 typedef struct lane_frame {
 	uint8_t		*buf;
-	Binary		*bin;	/* the ring record's binary that holds buf, NULL for a slot's copy */
+	/*
+	 * The binary that holds buf when ERTS may keep it, a ring record that fills at least
+	 * half its buffer (input_lends); NULL when ERTS must copy what it keeps, for a smaller
+	 * ring record as for a control slot's copy.
+	 */
+	Binary		*bin;
 	uint32_t	 len;
 	size_t		 held;
 	size_t		 cap;
@@ -607,7 +642,7 @@ typedef struct lane_frame {
  * The frame ERTS reads: the control term behind a pass-through byte, which overwrites
  * the frame header's last byte once the funnel has judged it, and then the payload. With
  * the record's binary ERTS keeps a message by a reference to it, the bytes the funnel
- * judged, and decodes a large binary of it as a sub-binary; a slot's copy it copies.
+ * judged, and decodes a large binary of it as a sub-binary; without the binary it copies.
  * The record's bytes past the len handed are zeroed first: ERTS keeps the whole buffer,
  * which a crash dump of a process holding a sub-binary of it writes out, and those bytes
  * are whatever was last there (a refused payload's start, or in a fresh or grown buffer

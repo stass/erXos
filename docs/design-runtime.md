@@ -183,11 +183,17 @@ made unless a scheduler must be woken. A process sends to a process of
 another domain: ERTS's distribution layer encodes a frame onto the connection's
 distribution entry, whose controller is the lane port; the lane driver
 gathers the frame into the connection's outbound lane straight from ERTS's
-own vector, behind the frame's 8-byte header, with no copy of its own (a
-frame the lane cannot take whole waits as that vector, each piece held by a
-reference to the binary ERTS wrote it in), and, if its store of
-the write position crosses the position the peer published in its reader
-page, rings the peer's bell. In the peer, the
+own vector, behind the frame's 8-byte header, with no copy of its own: it
+reads the control term's length where ERTS wrote it. A frame the lane
+cannot take whole waits as that vector, each piece held by one reference to
+the binary ERTS wrote it in, released when the frame is sent or the port
+stops, as ERTS holds the frames queued behind it (`free_dist_obuf` in
+`dist.c`). Like them it keeps each such binary whole, so a slice of a large
+binary holds all of it while the peer does not read: a sender's queued and
+waiting frames hold their binaries whole, within the sender's own budget
+([design-domains.md](design-domains.md#security)). The driver rings the peer's bell if its
+store of the write position crosses the position the peer published in
+its reader page. In the peer, the
 bell lists itself on the group's ready list and wakes a parked
 executor; at the next safe point an executor takes the ready list, finds the
 connection's label, and schedules the lane port's input task; the
@@ -5743,7 +5749,7 @@ measures it per device class.
 | Quantity | Target | How it is checked |
 | --- | --- | --- |
 | ordinary-domain messaging, spawn and switch | within 1.2 times stock OTP 29.1.2 in the same flavour | `erts-local` under HVF against the host's stock OTP |
-| a cross-domain message, sender's encode to receiver's receive | one copy in, one copy out, one decode; at most one kernel call per batch at each end | E-D1 on both lane sizes in hosted mode and under HVF; the counting test of the system domain suite: a 64 KiB binary and an iolist of 4,096 small binaries, sent from the system domain to erts, are copied by no one outside the ring's put and take: over the test, `port_control(Port, 0, [])`'s `lane_count` words of `abi/erx_abi.txt` do not move for `out_copied`, the bytes the ring's put gathered from memory outside ERTS's own output vector, nor for `in_copied`, ERTS's own count of the bytes it copied of frames handed without a backing binary (`erts_dist_ext_frag`, edit 88) |
+| a cross-domain message, sender's encode to receiver's receive | one copy in, one copy out, one decode, and one more copy, at its own size, of a frame that fills less than half of the receiver's record buffer; at most one kernel call per batch at each end | E-D1 on both lane sizes in hosted mode and under HVF; the counting test of the system domain suite: a 16 KiB binary followed by a 100-byte slice of a 1 MiB binary, an iolist of 4,096 four-byte binaries, a 64 KiB binary, an iolist of 4,096 distinct 100-byte binaries, and the 64 KiB binary again, sent in that order from the system domain to erts, each frame larger than erts's 4 KiB `lane` and within its 512 KiB `max_frame`, the first waiting for room because erts holds its ring, are copied by no one outside the ring's put and take but for the last, which fills less than half of the record buffer the fourth left and so is copied once more at its own size: over the test, `port_control(Port, 0, [])`'s `lane_count` words of `abi/erx_abi.txt` do not move for `out_copied`, the bytes the port copied of ERTS's frames, their control terms included, and `in_copied`, ERTS's own count of the bytes it copied of frames handed without a backing binary (`erts_dist_ext_frag`, edit 88), moves by the last frame's bytes alone, though erts decodes each of the first four messages only after later frames arrived; erts gets each message unchanged and in order, by `erlang:phash2/1` |
 | idle domain | 0% CPU | by construction: no spinning, parks with a deadline |
 | minimal ERTS domain | the budget [plan.md](plan.md) sets from the host baseline | measured in a domain under HVF |
 | BeamAsm over the interpreter | 1x to 4x | cited: OTP 29.1.2's `erts/emulator/internal_doc/BeamAsm.md` |

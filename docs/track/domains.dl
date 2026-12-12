@@ -1306,6 +1306,25 @@ item(id: :domains_funnel_until_rt8_adds_queue, title: "domains, the funnel: unti
   tag(name: :security_residual).
 }
 
+item(id: :domains_slice_pins_sender_binary, title: "domains, sending: a slice pins its whole binary in the sender's queued and waiting frames", severity: :low) {
+  body(text: """
+    domains, sending (`otp/erts/emulator/beam/external.c`, `dist.c`; `otp/erts/emulator/sys/erxos/erx_lane_drv.c`):
+    ERTS's encoder references a byte-aligned slice of more than 64 bytes in the frame's vector instead of copying
+    it, so a frame that carries such a slice of a large binary holds all of that binary while the frame is queued on
+    the connection's entry (charged by its encoded bytes, the slice's alone, up to the 1 MiB busy limit) and while
+    the lane port waits to write it. A receiver that stops reading so keeps a sender's large binaries alive until
+    the sender's frames go or the connection ends; many processes each sending one slice of a distinct large binary
+    can so spend the sender's whole budget, and the runtime's failed allocation then ends the sender. The memory is
+    the sender's own, within its own budget, and nothing of the receiver's;
+    the driver cannot bound it, since it sees only the one waiting frame. A fix belongs where the reference is made,
+    ERTS's encoder (`copy_payload` in `external.c`, its size twin in the size pass), copying a slice that fills
+    little of its binary; measure chunked sends of large binaries first, which that copy would slow.
+    """).
+  see(target: "docs/design-domains.md").
+  see(target: "docs/design-runtime.md").
+  tag(name: :security_residual).
+}
+
 item(id: :domains_control_records_domain_that, title: "domains, control records: a domain that answers a record before reading it, such as...", severity: :low) {
   body(text: """
     domains, control records (`erlang/apps/erx_domain/src/erx_domain_links.erl`, the system
