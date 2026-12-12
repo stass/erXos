@@ -702,26 +702,35 @@ object_map(uint32_t task, uint32_t index, uint64_t addr, uint64_t size, uint64_t
 }
 
 /*
- * Every mapping of the object goes at once: unmapping each of its window pages from
- * the other spaces removes every mapping derived from it, in every task and the
- * root's own aliases too, and keeps the window's. Then each task's table drops its
- * records of it. A row of a task that never opened, or has closed, holds none.
+ * Every mapping of the object goes, the root's own aliases included, each before its
+ * record is dropped. By its records, for a slice (vm_rules.c): each mapping record's
+ * range, from its task's space with every mapping made from it, which leaves another
+ * slice's mappings of the same archive pages alone; every page map writes a record
+ * (vm_map is the only caller of erx_fiasco_charge_map, the fiasco-page-map chokepoint).
+ * By its pages, for every other kind: each window page from the other spaces, which
+ * removes every mapping derived from it, in every task, and keeps the window's; each
+ * task's table then drops its records with no effect. A row of a task that never
+ * opened, or has closed, holds no record, and a stopping task's space lives while its
+ * table holds one.
  */
 void
 erx_fiasco_vm_object_revoke(uint32_t index)
 {
 	const vm_object_t *const object = vm_object(index);
+	const bool by_records = erx_fiasco_vm_revoke_by_records(object->traits.kind);
 
-	for (uint64_t offset = 0; offset < object->size; offset += ERX_PAGE_SIZE) {
-		const uintptr_t window = erx_backend_vm_window(&object->table, VM_OBJECT_AREA_START + offset);
-		const l4_msgtag_t tag = l4_task_unmap(L4_BASE_TASK_CAP, l4_fpage(window, L4_PAGESHIFT, L4_FPAGE_RWX),
-		    L4_FP_OTHER_SPACES);
+	if (!by_records) {
+		for (uint64_t offset = 0; offset < object->size; offset += ERX_PAGE_SIZE) {
+			const uintptr_t window = erx_backend_vm_window(&object->table, VM_OBJECT_AREA_START + offset);
+			const l4_msgtag_t tag = l4_task_unmap(L4_BASE_TASK_CAP, l4_fpage(window, L4_PAGESHIFT, L4_FPAGE_RWX),
+			    L4_FP_OTHER_SPACES);
 
-		if (l4_error(tag) < 0)
-			vm_refused("erx: memory: the kernel refused a revoke\n");
+			if (l4_error(tag) < 0)
+				vm_refused("erx: memory: the kernel refused a revoke\n");
+		}
 	}
 	for (uint32_t task = 0; task < erx_backend_grow_table_capacity(&vm_tasks); task++)
-		erx_backend_vm_forget_object(&vm_task(task)->table, index);
+		erx_backend_vm_revoke_object(&vm_task(task)->table, by_records ? &vm_effects : &vm_no_effects, index);
 }
 
 int

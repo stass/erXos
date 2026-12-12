@@ -66,6 +66,8 @@ handle_close(uint64_t handle)
 /* Each case's labels and statuses, so a record shows which space and which stop it came from. */
 #define REVOKE_LABEL	UINT64_C(0x5e0000000000a000)
 #define REVOKE_STATUS	77
+/* The slice revoke case's two tasks, slot 0 and slot 1. */
+#define SLICE_REVOKE_LABEL	UINT64_C(0x5e00000000020000)
 #define QUEUE_LABEL	UINT64_C(0x5e0000000000b000)
 /* The thread binds' labels, and the notice case's spaces' labels and its gate's creates and destroys. */
 #define BIND_LABEL	UINT64_C(0xb1d0000000000001)
@@ -383,6 +385,64 @@ case_revoke(void)
 	    handle_close(signal) == ERX_OK && erx_object_destroy(gate) == ERX_OK && handle_close(gate) == ERX_ESTALE &&
 	    erx_fiasco_vm_free_pages() == before;
 	say_case("revoke", passed);
+}
+
+/*
+ * Two slices of the same program entry, each mapped read-only into a running task of its
+ * own, map the same archive pages, yet ending one revokes only the mappings made through
+ * it. The first task's next read faults at the root's gate; the second's count of reads
+ * still rises after the revoke, and when the root stops it, its exit record comes with no
+ * fault of its own ahead of it. A fault is the mapping gone, not a stale handle: the tasks
+ * hold no handle of the slices.
+ */
+static void
+case_slice_revoke(void)
+{
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	uint64_t spaces[2], slices[2], signal, signal_addr = 0, gate, deadline, reads = 0;
+	bool passed = erx_mem_create(ERX_CAP_SELF, PAGE, 0, &signal) == ERX_OK &&
+	    erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &signal_addr) == ERX_OK &&
+	    erx_vm_map(ERX_CAP_SELF, signal_addr, PAGE, signal, 0, ERX_PROT_RW) == ERX_OK &&
+	    erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK;
+	_Atomic uint64_t *const survivor = (_Atomic uint64_t *)(uintptr_t)(signal_addr + sizeof(uint64_t));
+	erx_fault_t record;
+	uint64_t label;
+
+	for (uint64_t slot = 0; slot < 2 && passed; slot++)
+		passed = erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slices[slot]) == ERX_OK &&
+		    task_make_gated(&spaces[slot], gate, SLICE_REVOKE_LABEL + slot) &&
+		    erx_vm_reserve(spaces[slot], SHARED_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) == ERX_OK &&
+		    erx_vm_reserve(spaces[slot], SIGNAL_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) == ERX_OK &&
+		    erx_vm_map(spaces[slot], SHARED_ADDR, PAGE, slices[slot], 0, ERX_PROT_R) == ERX_OK &&
+		    erx_vm_map(spaces[slot], SIGNAL_ADDR, PAGE, signal, 0, ERX_PROT_RW) == ERX_OK &&
+		    erx_fiasco_launch_start(spaces[slot], program_pc, MODE_SLICE_READ | slot << SLOT_SHIFT) == ERX_OK;
+	deadline = erx_fiasco_clock_ns() + WAIT_NS;
+	for (uint64_t slot = 0; slot < 2 && passed; slot++)
+		passed = signal_wait(signal_addr + slot * sizeof(uint64_t), deadline);
+	passed = passed && erx_object_destroy(slices[0]) == ERX_OK;
+	/* The first task's fault, under its label, at the address the revoked slice was mapped. */
+	passed = passed && record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) &&
+	    label == SLICE_REVOKE_LABEL && record.kind == ERX_FAULT_MEMORY && record.thread == UINT64_MAX &&
+	    record.space != ERX_FIASCO_TASK_ROOT && record.addr == SHARED_ADDR;
+	if (passed) {
+		reads = atomic_load_explicit(survivor, memory_order_acquire);
+		root_sleep(SETTLE_NS);
+		passed = atomic_load_explicit(survivor, memory_order_acquire) > reads;
+	}
+	say_count("slice_revoke_reads", reads);
+	for (uint64_t slot = 0; slot < 2 && passed; slot++) {
+		int64_t status = 0;
+
+		passed = erx_space_stop(spaces[slot], REVOKE_STATUS) == ERX_OK &&
+		    record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) &&
+		    exit_record_is(&record, SLICE_REVOKE_LABEL + slot, label, REVOKE_STATUS) &&
+		    erx_fiasco_task_join_until(spaces[slot], erx_fiasco_clock_ns() + WAIT_NS, &status) == ERX_OK &&
+		    status == REVOKE_STATUS;
+	}
+	passed = passed && erx_vm_release(ERX_CAP_SELF, signal_addr, PAGE) == ERX_OK && handle_close(slices[0]) == ERX_ESTALE &&
+	    handle_close(slices[1]) == ERX_OK && handle_close(signal) == ERX_OK && erx_object_destroy(gate) == ERX_OK &&
+	    handle_close(gate) == ERX_ESTALE && erx_fiasco_vm_free_pages() == before;
+	say_case("slice_revoke", passed);
 }
 
 /*
@@ -2023,6 +2083,7 @@ erx_fiasco_root_main(void)
 	case_between_tasks();
 	case_bounds();
 	case_revoke();
+	case_slice_revoke();
 	case_gate_refusals();
 	case_gate_queue();
 	case_windows_root();

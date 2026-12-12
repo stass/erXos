@@ -669,13 +669,17 @@ erx_backend_vm_map_object(erx_backend_vm_table_t *table, const erx_backend_vm_ta
 }
 
 void
-erx_backend_vm_forget_object(erx_backend_vm_table_t *table, uint32_t object)
+erx_backend_vm_revoke_object(erx_backend_vm_table_t *table, const erx_backend_vm_effects_t *effects, uint32_t object)
 {
 	uint32_t kept = 0;
 
 	for (uint32_t index = 0; index < table->nmappings; index++) {
-		if (mapping_at(table, index)->object == object)
+		const erx_backend_vm_mapping_t *const mapping = mapping_at(table, index);
+
+		if (mapping->object == object) {
+			effects->unmap(table->label, mapping->start, mapping->end - mapping->start, VM_RIGHTS_ALL);
 			continue;
+		}
 		if (kept != index)
 			*mapping_at(table, kept) = *mapping_at(table, index);
 		kept++;

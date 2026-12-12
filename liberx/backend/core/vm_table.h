@@ -267,10 +267,12 @@ int	erx_backend_vm_map_object(erx_backend_vm_table_t *, const erx_backend_vm_tab
 	    const erx_backend_vm_effects_t *, uint64_t, uint64_t, uint64_t, uint32_t) ERX_WARN_UNUSED_RESULT;
 
 /*
- * Drops every mapping record of the object at this record index, with no effect: the
- * caller has already removed the pages from every space at once, as a revoke does.
+ * A revoke of the object at this record index: unmaps each of its mapping records'
+ * ranges and drops the record, with no unmapped effect, as the caller counts the records
+ * gone itself. A caller that has already removed the object's pages from every space
+ * gives effects whose unmap changes nothing.
  */
-void	erx_backend_vm_forget_object(erx_backend_vm_table_t *, uint32_t);
+void	erx_backend_vm_revoke_object(erx_backend_vm_table_t *, const erx_backend_vm_effects_t *, uint32_t);
 
 /* How many mapping records of the object at this record index the table holds. */
 uint32_t	erx_backend_vm_mappings_of(const erx_backend_vm_table_t *, uint32_t);

@@ -27,6 +27,8 @@ class FiascoVmTest < Minitest::Test
   # Each edits exactly one place in its core, and the driver must name what is
   # wrong: name => [core, original, replacement, the driver's diagnostic].
   MUTANTS = {
+    'a slice revoked by its pages' => ['vm_rules.c', "case ERX_FIASCO_VM_SLICE:\n\t\treturn (true);", "case ERX_FIASCO_VM_SLICE:\n\t\treturn (false);", %q(a revoke of one slice took the other's mapping of the same pages)],
+    'a revoke that only forgets' => ['vm_table.c', 'effects->unmap(table->label, mapping->start, mapping->end - mapping->start, VM_RIGHTS_ALL);', '(void)effects;', %q(a revoked slice's mapping stayed)],
     'the sealed flag not read at the map' => ['vm_rules.c', 'return (object.sealed ? ERX_OK : ERX_EBUSY);', 'return (ERX_OK);', 'an unsealed paged object maps'],
     'a writable map without the write right' => ['vm_rules.c', 'return (ERX_HR_MAP | ERX_HR_READ | ERX_HR_WRITE);', 'return (ERX_HR_MAP | ERX_HR_READ);', %q(a map's need of WRITE is not its protection's)],
     'an executable map without the exec right' => ['vm_rules.c', 'return (ERX_HR_MAP | ERX_HR_READ | ERX_HR_EXEC);', 'return (ERX_HR_MAP | ERX_HR_READ);', %q(a map's need of EXEC is not its protection's)],

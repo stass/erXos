@@ -81,6 +81,23 @@ mode_revoked(uint64_t slot)
 	return (31);
 }
 
+/*
+ * Reads the first word mapped at SHARED_ADDR over and over, storing how many reads it has
+ * made at its signal word, so the root sees it still reads; a revoke of the mapping faults it.
+ */
+static int64_t
+mode_slice_read(uint64_t slot)
+{
+	_Atomic uint64_t *const reads = (_Atomic uint64_t *)(uintptr_t)(SIGNAL_ADDR + slot * sizeof(uint64_t));
+	const uint64_t word = shared_word(0);
+
+	for (uint64_t count = 1;; count++) {
+		if (shared_word(0) != word)
+			return (32);
+		atomic_store_explicit(reads, count, memory_order_release);
+	}
+}
+
 /* The starting registers erx_thread_create reads from the head of the calling thread's public UTCB. */
 static void
 first_registers(uint64_t pc, uint64_t argument)
@@ -1237,6 +1254,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (mode_reader());
 	case MODE_REVOKED:
 		return (mode_revoked(argument >> SLOT_SHIFT));
+	case MODE_SLICE_READ:
+		return (mode_slice_read(argument >> SLOT_SHIFT));
 	case MODE_GROUP:
 		return (erx_group_take_ready(1) == ERX_ETYPE ? 0 : 51);
 	case MODE_CREATOR:

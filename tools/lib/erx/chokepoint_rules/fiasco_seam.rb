@@ -650,6 +650,20 @@ module Erx
                   'liberx/backend/fiasco/thread.c' => "void f(l4_msg_regs_t *m) { m->mr[1] = l4_map_obj_control(c, L4_MAP_ITEM_MAP); }\n",
                   'liberx/backend/fiasco/runtime_entry.c' => "int f(void) { return l4sigma0_map_iomem(L4_BASE_PAGER_CAP, b, w, s, 0); }\n" }
         ),
+        # A slice is revoked by its mapping records (#{FIASCO}, "The range table"), which is
+        # complete only while every map of a page into a task writes one: only the range table's
+        # map effect in vm.c, reached from erx_backend_vm_map_object, maps a page.
+        Chokepoints::Forbidden.new(
+          name: 'fiasco-page-map',
+          rule: "only liberx's Fiasco backend's vm.c maps a page into a task, through erx_fiasco_charge_map, " \
+                'so every page mapping has its record',
+          design: "#{FIASCO}#the-range-table",
+          scope: ERXOS_C,
+          pattern: /\berx_fiasco_charge_map\b/,
+          sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/vm.c'),
+                  Chokepoints::Site.new(glob: 'liberx/backend/fiasco/charge.[ch]')],
+          seed: { 'liberx/backend/fiasco/object.c' => "int f(void) { return erx_fiasco_charge_map(t, w, 4, a); }\n" }
+        ),
         # A device's memory is made once, inside the range erx_boot_dma_range builds from its
         # catalogue entry's facts, by the root's device step (runtime_entry.c, device_memory) or
         # the domain library's give (dom_apply.c, apply_give_step). The pool holds only the

@@ -570,7 +570,11 @@ mapping of it. Fiasco's **mapping database** records which mapping was
 made from which, as a tree, and every task's mapping of a page was made
 from the root's own mapping of that page. So one unmap of the root's
 page removes it from every other space at once
-(`erx_fiasco_vm_object_revoke` in `vm.c`). Then the root frees the
+(`erx_fiasco_vm_object_revoke` in `vm.c`). A slice of the boot
+archive is the exception: its pages are the archive's, which another
+slice of the same entries maps too, so the root unmaps instead each
+mapping the slice's own records name, from its task's space with every
+mapping made from it, and the other slice's mappings stay. Then the root frees the
 record and bumps its generation. Every other holder's entry still names
 the record at the old generation, so it answers `ERX_ESTALE`, and
 before the destroy answers, one sweep of every task's table frees each

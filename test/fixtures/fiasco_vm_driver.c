@@ -810,6 +810,19 @@ label_unmap(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights)
 static const erx_backend_vm_effects_t label_effects = { .map = label_map, .raise = label_raise, .unmap = label_unmap, .take = fake_take,
     .give = fake_give, .free_pages = fake_free_pages, .unmapped = fake_unmapped };
 
+static void
+label_no_unmap(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights)
+{
+	(void)label;
+	(void)addr;
+	(void)size;
+	(void)rights;
+}
+
+/* The label effects with an unmap that changes nothing, as after the kernel's own unmap of a revoked object. */
+static const erx_backend_vm_effects_t forget_label_effects = { .map = label_map, .raise = label_raise,
+    .unmap = label_no_unmap, .take = fake_take, .give = fake_give, .free_pages = fake_free_pages, .unmapped = fake_unmapped };
+
 static int
 table_call(erx_backend_vm_table_t *which, erx_backend_vm_op_t op, uint64_t addr, uint64_t size, uint32_t flags, uint32_t prot)
 {
@@ -973,8 +986,8 @@ check_mappings_every_range(void)
 /*
  * A map lands only on reserved addresses that hold neither a committed page nor a
  * mapping, within the object, and is recorded; refusals change nothing; a fixed
- * reserve over a whole mapping drops it as a release does; forgetting an object drops
- * its records with no effect, as after a revoke; and clearing the table drops the rest.
+ * reserve over a whole mapping drops it as a release does; revoking an object with
+ * effects that unmap nothing drops its records, as after the kernel's own unmap; and clearing the table drops the rest.
  */
 static void
 check_mappings(void)
@@ -1013,9 +1026,9 @@ check_mappings(void)
 	if (table_call(&a, ERX_BACKEND_VM_RESERVE, AREA_START + 5 * PAGE, 3 * PAGE, ERX_VM_FIXED, 0) != 0 ||
 	    a.nmappings != 1 || unmapped_count[3] != 1 || label_rights[6] != 0 || label_rights[2] != ERX_PROT_RW)
 		fail("a fixed reserve over a whole mapping kept it", a.nmappings);
-	erx_backend_vm_forget_object(&a, 3);
+	erx_backend_vm_revoke_object(&a, &forget_label_effects, 3);
 	if (a.nmappings != 0 || unmapped_count[3] != 1 || label_rights[2] != ERX_PROT_RW)
-		fail("forgetting an object kept a record or had an effect", a.nmappings);
+		fail("a revoke with no unmap kept a record or had an effect", a.nmappings);
 	label_forget(AREA_START + 2 * PAGE);
 	label_forget(AREA_START + 3 * PAGE);
 	if (map_into(&a, &object, 2, 1, 0, ERX_PROT_RX) != 0 || map_into(&a, &object, 3, 1, 0, ERX_PROT_RW) != 0)
@@ -1507,6 +1520,74 @@ check_run_tables(void)
 	checks++;
 }
 
+static void
+no_unmap(uint32_t label, uint64_t addr, uint64_t size, uint32_t rights)
+{
+	(void)label;
+	(void)addr;
+	(void)size;
+	(void)rights;
+}
+
+/* The fake memory unit's effects, but with an unmap that leaves it alone, as after the kernel's own unmap. */
+static const erx_backend_vm_effects_t forget_effects = { .map = fake_map, .raise = fake_raise, .unmap = no_unmap,
+    .take = fake_take, .give = fake_give, .free_pages = fake_free_pages, .unmapped = fake_unmapped };
+
+/* The kernel's unmap of a run's pages from every other space: each mapping of them goes, whichever record made it. */
+static void
+kernel_unmap_run(const erx_backend_vm_table_t *object)
+{
+	for (size_t page = 0; page < RANDOM_AREA_PAGES; page++)
+		for (uint64_t offset = 0; offset < RUN_PAGES * PAGE; offset += PAGE)
+			if (mmu[page].window != 0 && mmu[page].window == erx_backend_vm_window(object, PAGE + offset))
+				mmu[page] = (mmu_page_t){ 0 };
+}
+
+/* A revoke of the object at this record index as liberx/backend/fiasco/vm.c makes it for the object's kind. */
+static void
+object_revoke(erx_fiasco_vm_kind_t kind, const erx_backend_vm_table_t *object, uint32_t index)
+{
+	if (erx_fiasco_vm_revoke_by_records(kind)) {
+		erx_backend_vm_revoke_object(&table, &effects, index);
+		return;
+	}
+	kernel_unmap_run(object);
+	erx_backend_vm_revoke_object(&table, &forget_effects, index);
+}
+
+/*
+ * Two slices over the same archive pages, each mapped once: revoking the first unmaps
+ * its own records' ranges and drops them, telling no object of a mapping gone, and the
+ * second's mapping of the same pages stays, as it would not if the slice's pages were
+ * unmapped from every space.
+ */
+static void
+check_slice_revoke(void)
+{
+	erx_backend_vm_table_t first, second;
+
+	current_case = "slice revoke";
+	world_reset(POOL_PAGES);
+	memset(unmapped_count, 0, sizeof(unmapped_count));
+	erx_backend_vm_run_init(&first, (uintptr_t)RUN_WINDOW, PAGE, RUN_PAGES * PAGE, &records);
+	erx_backend_vm_run_init(&second, (uintptr_t)RUN_WINDOW, PAGE, RUN_PAGES * PAGE, &records);
+	if (call(ERX_BACKEND_VM_RESERVE, AREA_START, 8 * PAGE, ERX_VM_FIXED, 0, NULL) != 0 ||
+	    erx_backend_vm_map_object(&table, &first, 1, &effects, AREA_START + PAGE, 2 * PAGE, 0, ERX_PROT_R) != 0 ||
+	    erx_backend_vm_map_object(&table, &second, 2, &effects, AREA_START + 5 * PAGE, 2 * PAGE, 0, ERX_PROT_R) != 0)
+		fail("two slices' mappings were refused", 0);
+	object_revoke(ERX_FIASCO_VM_SLICE, &first, 1);
+	checks++;
+	if (mmu[1].window != 0 || mmu[2].window != 0 || erx_backend_vm_mappings_of(&table, 1) != 0)
+		fail("a revoked slice's mapping stayed", mmu[1].window);
+	if (mmu[5].window != RUN_WINDOW || mmu[6].window != RUN_WINDOW + PAGE || mmu[5].rights != ERX_PROT_R ||
+	    erx_backend_vm_mappings_of(&table, 2) != 1)
+		fail("a revoke of one slice took the other's mapping of the same pages", mmu[5].window);
+	if (unmapped_count[1] != 0 || unmapped_count[2] != 0)
+		fail("a revoke told an object of a mapping gone", unmapped_count[1]);
+	erx_backend_vm_table_clear(&table, &effects);
+	unmapped_count[2] = 0;
+}
+
 /* A page's kind in a refusal case: a core state, or a hole, which only a commit passes over. */
 #define REFUSAL_KINDS	PAGE_KINDS
 
@@ -1795,6 +1876,7 @@ main(int argc, char **argv)
 	check_steps_table();
 	check_labels();
 	check_run_tables();
+	check_slice_revoke();
 	check_mappings_every_range();
 	check_mappings();
 	check_shed();

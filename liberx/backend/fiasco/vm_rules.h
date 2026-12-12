@@ -52,6 +52,12 @@ int	erx_fiasco_vm_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot) ERX_WAR
  * and the range table refuses it after.
  */
 uint32_t	erx_fiasco_vm_map_rights(uint32_t prot) ERX_WARN_UNUSED_RESULT;
+/*
+ * How the mappings of an object of this kind go when it ends while mapped: true, by its
+ * records, each task's recorded range from that task's space with every mapping made
+ * from it; false, by its pages, each window page from every space but the root's window.
+ */
+bool	erx_fiasco_vm_revoke_by_records(erx_fiasco_vm_kind_t kind) ERX_WARN_UNUSED_RESULT;
 /* The loader's map of an image entry's segment: only a code slice, read or read-execute. */
 int	erx_fiasco_vm_image_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot) ERX_WARN_UNUSED_RESULT;
 /*

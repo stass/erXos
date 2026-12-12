@@ -541,8 +541,13 @@ In the first three it may still be mapped, so the root revokes it:
 `erx_fiasco_vm_object_revoke` removes every mapping made from each of
 its window pages, in every task, the root's own aliases included, and
 keeps only the window's own. Fiasco's mapping database finds them, so
-nobody has to find the mappers. Each task's table drops its records of
-the object, and the pages return to the pool.
+nobody has to find the mappers. A slice goes by its own records
+instead, since another slice of the same entries maps the same
+archive pages: each mapping its records name is unmapped from its
+task's space with every mapping made from it, and the other slice's
+mappings stay. Each task's table drops its records of the object, and
+the pages return to the pool, except a slice's, which are the
+archive's.
 
 A task that touches the revoked range afterwards faults. The fault
 goes to the space's fault gate, the gate Fiasco sends its faults to,

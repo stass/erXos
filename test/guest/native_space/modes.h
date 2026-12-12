@@ -32,6 +32,7 @@
 #define MODE_GATE	21	/* makes a message gate, passes it into a child at CALL, serves its calls: ends with GATE_ENDED */
 #define MODE_CALLER	22	/* calls through the gate MODE_GATE passed it, raw calls too: ends with 0 */
 #define MODE_ALIAS	23	/* sends one of its own pages as a typed item to a window of its own: ends with 0 when Fiasco refuses */
+#define MODE_SLICE_READ	24	/* counts its reads of SHARED_ADDR at its signal word while the word stays: a fault ends it */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
 /*

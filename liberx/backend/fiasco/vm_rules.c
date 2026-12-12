@@ -56,6 +56,29 @@ erx_fiasco_vm_map_rights(uint32_t prot)
 	return (ERX_HR_MAP | ERX_HR_READ | ERX_HR_WRITE | ERX_HR_EXEC);
 }
 
+/*
+ * A slice's pages are the archive's, which every other slice over the same entries maps
+ * too, so unmapping the pages themselves would take that slice's mappings as well. The
+ * records name only the slice's own mappings, and every page map writes one, so they
+ * name all of them.
+ */
+bool
+erx_fiasco_vm_revoke_by_records(erx_fiasco_vm_kind_t kind)
+{
+	switch (kind) {
+	case ERX_FIASCO_VM_SLICE:
+		return (true);
+	case ERX_FIASCO_VM_PAGES:
+	case ERX_FIASCO_VM_JIT:
+	case ERX_FIASCO_VM_PAGED:
+	case ERX_FIASCO_VM_CHILD:
+	case ERX_FIASCO_VM_PHYSICAL:
+	case ERX_FIASCO_VM_CONTIGUOUS:
+		return (false);
+	}
+	return (false);
+}
+
 /* The archive's pages, which the root holds read and execute and no task writes. */
 int
 erx_fiasco_vm_image_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot)
