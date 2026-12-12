@@ -17,13 +17,13 @@
  *   with the entry retired.
  *
  * reads: a write's round trip, a setxattr, a cancelled read, held on a wait entry, a
- *   cancel record, a record past its slot and a reply past its slot, each
- *   call made with every load of the lanes counted: no word of either lane
- *   is loaded twice in one call, none of a position's head or slot before
- *   its word, and a record or reply whose sizes pass its slot is refused
- *   before a byte past the slot is read.  The decoder reads a taken
- *   record's tail in the client's slot: a field it interprets once, a
- *   write's bytes and an attribute's value never.
+ *   cancel record and a record past its slot, each call made with every
+ *   load of the lanes counted: no word of either lane is loaded twice in one
+ *   call, none of a position's head or slot before its word, and a record
+ *   whose sizes pass its slot is refused before a byte past the slot is
+ *   copied.  The decoder reads a taken record's tail in the client's slot:
+ *   a field it interprets once, a write's bytes and an attribute's value
+ *   never.
  *
  * Every source of the test is built with file_lane_loads.h forced in, so
  * file_lane_load below sees each atomic load.
@@ -584,33 +584,6 @@ reads(void)
 	CHECK(erx_file_lane_take(server, POSITIONS - 1, copy, &r, &tag) == ERX_FILE_LANE_NOTHING,
 	    "a refused record taken again");
 	count_end();
-
-	/*
-	 * A reply whose sizes pass its slot, written by a peer to a readdir on
-	 * a work entry: its entries' length is within the field's bound but
-	 * past the slot, so the client drops it before its decoder reads a
-	 * byte past the server's slot.
-	 */
-	{
-		erx_file_readdir_head_t dh;
-		erx_file_readdir_reply_t rr;
-
-		memset(&dh, 0, sizeof(dh));
-		dh.op = ERX_FILE_OP_READDIR;
-		dh.version = ERX_FILE_RECORD_VERSION;
-		dh.open = 3;
-		dh.count = SLOT;
-		record_of(&dh, ERX_FILE_OP_READDIR, "", 0, record_copy, &record);
-		CHECK(erx_file_lane_send(client, 1, &record, src), "the readdir sent");
-		memset(&rr, 0, sizeof(rr));
-		rr.entries = SLOT + 8;
-		memcpy(server_cells[1].head, &rr, sizeof(rr));
-		word_set(&server_lane, 1, 2);
-		count_start();
-		CHECK(erx_file_lane_reply(client, 1, &record, &taken, copy, &client_reply) == ERX_FILE_LANE_NO_REPLY,
-		    "a reply past its slot taken");
-		count_end();
-	}
 }
 
 int

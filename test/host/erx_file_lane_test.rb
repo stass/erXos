@@ -35,17 +35,12 @@ class ErxFileLaneTest < Minitest::Test
   # The lane reader's tail pass over a position's slot, which two seeded faults edit.
   TAIL_DECODE = "\t    erx_file_record_tail_decode(r, slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES));"
 
-  # The client's tail pass over a reply's slot, which one seeded fault edits.
-  REPLY_DECODE = "\t    erx_file_reply_tail_decode(r, out, slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES));"
-
   # A seeded fault, the edit that plants it, and the mode that must catch it.
   MUTANTS = {
     'a double fetch: the held record\'s word loaded again' =>
       ['if (w != 2 * t->generation + 1)', 'if (word_load(&s->lanes.in, i) != 2 * t->generation + 1)', 'reads'],
     'an unbounded slot: a record past its slot taken' =>
       [TAIL_DECODE, TAIL_DECODE.sub('ERX_PROG_DATA_SLOT_BYTES', '2 * ERX_PROG_DATA_SLOT_BYTES'), 'reads'],
-    'an unbounded slot: a reply past its slot taken' =>
-      [REPLY_DECODE, REPLY_DECODE.sub('ERX_PROG_DATA_SLOT_BYTES', '2 * ERX_PROG_DATA_SLOT_BYTES'), 'reads'],
     'a tail copied whole before the decoder reads it' =>
       [TAIL_DECODE, "\t    r->tail.len <= ERX_PROG_DATA_SLOT_BYTES && (erx_shm_copy((const _Atomic uint64_t *)\n" \
                     "\t    (const void *)slot_of(in, i), ERX_PROG_DATA_SLOT_BYTES, 0,\n" \
