@@ -270,10 +270,10 @@ pipe_mutations() ->
 
 %% The busy slots of the replies: slot 3 holds a kill, slot 5 a probe, slot 6 an
 %% lopen, slot 7 a read, slot 8 a clunk, slot 9 a pipe, slot 10 a seek, slot 11 a
-%% pread, slot 12 a getattr, slot 13 a mkdir, slot 14 a stat, slot 0 an access,
+%% pread, slot 12 a stat, slot 13 a mkdir, slot 14 a stat, slot 0 an access,
 %% slot 1 a truncate, slot 2 an fsync and slot 15 an fchmod; slot 4 is idle.
 -define(BUSY, #{3 => kill, 5 => probe, 6 => file_lopen, 7 => file_read, 8 => file_clunk, 9 => pipe,
-                10 => local_seek, 11 => file_pread, 12 => file_getattr, 13 => file_mkdir,
+                10 => local_seek, 11 => file_pread, 12 => file_stat, 13 => file_mkdir,
                 14 => file_stat, 0 => file_access, 1 => file_truncate, 2 => file_fsync,
                 15 => file_fchmod}).
 %% off_t's bounds, an offset's.
@@ -323,13 +323,12 @@ request_valid() ->
      reply(seek_max, local_seek, 10, {ok, ?OFF_MAX}),
      reply(seek_eoverflow, local_seek, 10, {error, eoverflow}),
      reply(pread_full, file_pread, 11, {ok, 65536}),
-     request(getattr_open, 6, {file, getattr, 16#ffff}),
-     reply(getattr_none, file_getattr, 12, {ok, #{}}),
-     reply(getattr_all, file_getattr, 12,
+     reply(getattr_none, file_stat, 12, {ok, #{}}),
+     reply(getattr_all, file_stat, 12,
            {ok, #{mode => 16#ffff, nlink => 16#ffffffff, uid => 0, gid => 16#ffffffff, size => ?OFF_MAX,
                   atime => ?OFF_MIN, atime_nsec => 999999999, mtime => ?OFF_MAX, mtime_nsec => 0,
                   ctime => -1, ctime_nsec => 1}}),
-     reply(getattr_eoverflow, file_getattr, 12, {error, eoverflow}),
+     reply(getattr_eoverflow, file_stat, 12, {error, eoverflow}),
      request(mkdir_least, 7, {file, mkdir, cwd, <<>>, 0}),
      request(mkdir_max, 7, {file, mkdir, cwd, binary:copy(<<"d">>, 4096), 8#7777}),
      request(unlink_file, 8, {file, unlinkat, {dir, 0}, <<"f">>, 0}),

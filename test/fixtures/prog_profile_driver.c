@@ -293,6 +293,13 @@ put_descriptor(erx_etf_writer_t *w, const erx_prog_descriptor_t *d)
 		put_atom(w, access_name(d->which == ERX_PROG_DESCRIPTOR_FILE ?
 		    d->u.file.access : d->u.tty.access));
 		break;
+	case ERX_PROG_DESCRIPTOR_CORE:
+		erx_etf_put_tuple(w, 4);
+		put_atom(w, "core");
+		put_u64(w, d->u.core.core_index);
+		put_u64(w, d->u.core.core_generation);
+		put_atom(w, access_name(d->u.core.access));
+		break;
 	case ERX_PROG_DESCRIPTOR_DIR:
 	case ERX_PROG_DESCRIPTOR_SOCKET:
 		erx_etf_put_tuple(w, 2);
@@ -393,7 +400,7 @@ put_start(const erx_prog_start_t *s, uint8_t *out, size_t cap, size_t *len)
 	return (erx_etf_writer_done(&w, len));
 }
 
-/* A spawn's descriptor again: an end, a socketpair's ends, an open, a dup or null. */
+/* A spawn's descriptor again: an end, a socketpair's ends, an open, a core open, a dup or null. */
 static void
 put_spawn_descriptor(erx_etf_writer_t *w, const erx_prog_spawn_descriptor_t *d)
 {
@@ -413,6 +420,12 @@ put_spawn_descriptor(erx_etf_writer_t *w, const erx_prog_spawn_descriptor_t *d)
 		erx_etf_put_tuple(w, 2);
 		put_atom(w, "open");
 		put_u64(w, d->u.open.open);
+		break;
+	case ERX_PROG_SPAWN_DESCRIPTOR_CORE:
+		erx_etf_put_tuple(w, 3);
+		put_atom(w, "core");
+		put_u64(w, d->u.core.core_index);
+		put_u64(w, d->u.core.core_generation);
 		break;
 	case ERX_PROG_SPAWN_DESCRIPTOR_DUP:
 		erx_etf_put_tuple(w, 2);
@@ -696,12 +709,6 @@ put_request(uint8_t slot, const erx_prog_request_t *r, uint8_t *out,
 		put_atom(&w, whences[r->u.local_seek.whence]);
 		break;
 	}
-	case ERX_PROG_REQUEST_FILE_GETATTR:
-		erx_etf_put_tuple(&w, 3);
-		put_atom(&w, "file");
-		put_atom(&w, "getattr");
-		put_u64(&w, r->u.file_getattr.open);
-		break;
 	case ERX_PROG_REQUEST_FILE_MKDIR:
 		erx_etf_put_tuple(&w, 5);
 		put_atom(&w, "file");
@@ -857,6 +864,20 @@ put_value_or_errno(erx_etf_writer_t *w, bool ok, uint32_t value, int32_t errnum)
 	put_named(w, "errno", errnum);
 }
 
+/* An open's reply again: its open, the core open it resolved onto, or its errno. */
+static void
+put_open_reply(erx_etf_writer_t *w, const erx_prog_open_reply_t *r)
+{
+	if (r->which != ERX_PROG_OPEN_REPLY_CORE) {
+		put_value_or_errno(w, r->which == ERX_PROG_OPEN_REPLY_OK, r->u.ok.open, r->u.error.errnum);
+		return;
+	}
+	erx_etf_put_tuple(w, 3);
+	put_atom(w, "core");
+	put_u64(w, r->u.core.core_index);
+	put_u64(w, r->u.core.core_generation);
+}
+
 /* getattr's stat map again: a key for each attribute the struct holds. */
 static void
 put_stat(erx_etf_writer_t *w, const erx_prog_stat_t *s)
@@ -919,12 +940,10 @@ put_reply(uint8_t slot, const erx_prog_reply_t *r, uint8_t *out, size_t cap,
 		    r->u.file_readdir.u.ok.io_done, r->u.file_readdir.u.error.errnum);
 		break;
 	case ERX_PROG_REQUEST_FILE_LOPEN:
-		put_value_or_errno(&w, r->u.file_lopen.which == ERX_PROG_OPEN_REPLY_OK,
-		    r->u.file_lopen.u.ok.open, r->u.file_lopen.u.error.errnum);
+		put_open_reply(&w, &r->u.file_lopen);
 		break;
 	case ERX_PROG_REQUEST_FILE_LCREATE:
-		put_value_or_errno(&w, r->u.file_lcreate.which == ERX_PROG_OPEN_REPLY_OK,
-		    r->u.file_lcreate.u.ok.open, r->u.file_lcreate.u.error.errnum);
+		put_open_reply(&w, &r->u.file_lcreate);
 		break;
 	case ERX_PROG_REQUEST_FILE_READ:
 		put_value_or_errno(&w, r->u.file_read.which == ERX_PROG_IO_REPLY_OK,
@@ -950,15 +969,6 @@ put_reply(uint8_t slot, const erx_prog_reply_t *r, uint8_t *out, size_t cap,
 		erx_etf_put_tuple(&w, 2);
 		put_atom(&w, "ok");
 		erx_etf_put_integer(&w, r->u.local_seek.u.ok.file_offset);
-		break;
-	case ERX_PROG_REQUEST_FILE_GETATTR:
-		if (r->u.file_getattr.which != ERX_PROG_GETATTR_REPLY_OK) {
-			put_ok_or_errno(&w, false, r->u.file_getattr.u.error.errnum);
-			break;
-		}
-		erx_etf_put_tuple(&w, 2);
-		put_atom(&w, "ok");
-		put_stat(&w, &r->u.file_getattr.u.ok.stat);
 		break;
 	case ERX_PROG_REQUEST_FILE_STAT:
 		if (r->u.file_stat.which != ERX_PROG_GETATTR_REPLY_OK) {
