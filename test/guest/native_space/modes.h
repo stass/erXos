@@ -203,7 +203,8 @@ enum { RIGHTS_SLICE_READ, RIGHTS_SLICE_MAP, RIGHTS_PARENT_NO_CHILD, RIGHTS_PAREN
  * binds it to its first thread and passes it into a child so that its own copy of the entry
  * holds the gate, and a second thread of the task grants the page through that gate to a
  * window the first thread opens at ALIAS_TARGET_ADDR. The status is 0 when Fiasco refuses the
- * item with the send phase's overflow and the window takes nothing, ALIAS_MOVED when the page
+ * item with the send phase's overflow and ends the wait with the receive phase's, so the window
+ * takes nothing, ALIAS_MOVED when the page
  * reached the window and stayed there once the root took it back at ALIAS_ADDR, and
  * ALIAS_SCRUBBED when it stayed mapped there but the root cleared it on taking it back, and
  * ALIAS_REUSED when the same page, given out again at ALIAS_REUSE_ADDR, shows there too.

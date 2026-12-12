@@ -8,6 +8,9 @@
 // Modified by erXos: a test kernel's seed (ERX_TEST_SND_ITEM_BOUND,
 // tools/lib/erx/native_syscall_fuzz.rb) prints a line at the first void item
 // written past the receiver's message registers; no other kernel builds it.
+// Modified by erXos: only sigma0 sends a typed item that is not void; any other
+// sender's first such item ends the transfer with the send phase's overflow
+// (docs/design-fiasco.md, "Typed items come only from sigma0").
 INTERFACE:
 
 #include "l4_buf_iter.h"
@@ -1249,6 +1252,15 @@ Thread::transfer_msg_items(L4_msg_tag const &tag, Thread* snd, Utcb *snd_utcb,
           *rcv_word = 0;
           rcv_word += 2;
           continue;
+        }
+
+      // erXos: no task but sigma0 sends a mapping or a capability, so a domain
+      // can neither move nor alias a page of its own, nor hand another task
+      // one; the root places what it gives with Task::map instead.
+      if (!snd->space()->is_sigma0()) [[unlikely]]
+        {
+          snd->set_ipc_error(L4_error::Overflow, rcv);
+          return false;
         }
 
       L4_buf_iter *buf_iter = nullptr;

@@ -4740,7 +4740,10 @@ the file thread is written for a hostile caller
   code sees the message. The file thread's every wait goes through
   the backend's one receive, `erx_fiasco_wait`
   (`liberx/backend/fiasco/receive.h`), which closes the receive window
-  first, so the kernel maps no item, whatever the caller sends. The
+  first, and the kernel refuses every item a domain sends
+  ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build),
+  "Typed items come only from sigma0"), so the kernel maps no item,
+  whatever the caller sends. The
   `fiasco-service-receive` chokepoint, which keeps that function
   `liberx`'s only wait, covers the file thread.
 * *The message.* The file thread checks the count of words the

@@ -1752,7 +1752,8 @@ its own memory and its connections' rings. With them it can:
 It cannot reach another domain's memory or objects without a defect in Fiasco or in the root's
 decoder and placement code, create one mapping that is writable and executable (FD8 for two
 mappings of one page), change any object
-space or page table, bind or steal a peer's doorbell, set the wall clock, write the machine's
+space or page table (Fiasco refuses every typed item a domain sends,
+[Patches](#the-releases-fiasco-build)), bind or steal a peer's doorbell, set the wall clock, write the machine's
 console except as escaped, attributed records, place a thread on a CPU outside its domain's CPU
 set, make the root hold more
 for it than its row's limits, or hold a device unless the manifest gives it one. On a CPU open to
@@ -3955,8 +3956,10 @@ patch to Fiasco and no request to the root on a call's path.
   awaits no reply, a call with typed items or with any count of words, from any of its threads. The receiver's closed
   window, its check of the count of words before it reads one, the zero send timeout and the label the root set are what
   a file thread rests on, never the stub ([design-file-requests.md](design-file-requests.md#security)). Fiasco ends a
-  call whose item meets the closed window with the send phase's overflow, `L4_error::Overflow` (8, `abi/l4_error.cpp`),
-  and the receiver takes nothing of it, which native_space's `gate_calls` case records.
+  call with an item that is not void, from any sender but `sigma0`, with the send phase's overflow, `L4_error::Overflow`
+  (8, `abi/l4_error.cpp`), whatever window the receiver opened, and the receiver takes nothing of it
+  ([Patches](#the-releases-fiasco-build), "Typed items come only from sigma0"), which native_space's `gate_calls` case
+  records for a closed window and its `typed_items` case for an open one.
 * **Levels.** A call makes the bound thread run at its own task's level. A session runs in the interactive or the app
   band, whose ceiling is the base ([Urgency](#urgency), "What reaches the urgent level"), so a program gains no CPU above
   the base by calling. In a task of the root or driver band, where a thread can be above the base, the pass of a gate is
@@ -5301,6 +5304,23 @@ no test can drive the change:
   priority drops. No test drives it: the race does not fire reliably, and the build has no
   in-kernel test. A handler whose object was bound to the software chip by then still leaves that
   CPU's interrupt unended, a hang `docs/track` records under FD33's gaps.
+* **Typed items come only from sigma0.** Upstream's IPC maps or grants a message's typed items
+  into any receiver whose buffer registers open a window, and a gate's rights narrow only a
+  capability item (`Thread::transfer_msg_items`, `thread-ipc.cpp`). So a domain whose gate
+  reaches a thread of its own task, as a session's file gate does once the session copies its
+  entry, could open a window in its own space and grant itself one of its private pages at
+  another address. The root's records would still name the first address, so its unmap there
+  would find nothing, and the page would go back to the pool still mapped where the domain moved
+  it, readable and writable after the root gives it out again. The fork ends the transfer at
+  the first item that is not void from any sender but `sigma0`, with the send phase's
+  overflow, `L4_error::Overflow`, as a closed window does. `sigma0` is the one sender left,
+  since it hands the root its memory and I/O memory as map items, while the root places
+  everything it gives with `Task::map` (`charge.c`, the `fiasco-charge` rule), never as an
+  item. So nothing passes at a rendezvous by the kernel's own refusal, not by each receiver
+  closing its window, and void items still walk the send iterator, so the fuzz campaign's seed
+  of `L4_snd_item_iter::next` stays reachable. Its test is the native space suite's
+  `typed_items` case: upstream lets the grant through, the page stays at its new address once
+  the root has taken it back, and a commit elsewhere in the task gets the same page.
 * **The yield.** A receive from the thread itself whose timeout hit before it would wait yields the
   time slice (`thread-ipc.cpp`, [A yield](#scheduling)). Its test is the native task suite's
   `yield` case: upstream's receive keeps the CPU to the end of its slice, so the case misses its

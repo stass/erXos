@@ -11,7 +11,8 @@
  * "Raw calls at the gate" case (docs/design-file-requests.md, "Tests";
  * docs/design-fiasco.md, "Message gates") sends a gate a call with a typed item, a
  * call with a wrong count of words and a send, and checks the server's window slot
- * stays empty; the root's gate close case asks whether one of the root's own slots
+ * stays empty; the typed items case grants a task's own page to a window of its own; the
+ * root's gate close case asks whether one of the root's own slots
  * holds a capability. Every slot here is a capability index the backend's layout
  * gives (root_layout.h). This is the suite's one file that speaks Fiasco's IPC, and
  * the chokepoint rules allow it exactly the headers and symbols below.
@@ -117,7 +118,8 @@ raw_window_close(void)
 
 /*
  * A wait of at most us microseconds at this thread, for a message through a gate bound to
- * it. Returns its IPC error, and in *items the count of typed items it received.
+ * it. Returns its IPC error, and in *items the count of typed items its tag names, which a
+ * failed transfer reports as the sender sent them.
  */
 static inline uint64_t
 raw_wait(uint64_t us, unsigned *items)

@@ -1074,8 +1074,11 @@ mode_alias(uint64_t held)
 		erx_yield();
 	if (send_error == 0 && wait_error == 0 && items == 1)
 		return (alias_moved());
-	/* Fiasco ends the grant with the send phase's overflow, L4_error::Overflow (abi/l4_error.cpp). */
-	if (send_error != 8 || items != 0)
+	/*
+	 * Fiasco ends the grant with the send phase's overflow, L4_error::Overflow, and the wait with the
+	 * receive phase's, the same error with L4_error::Rcv (abi/l4_error.cpp), so the window took nothing.
+	 */
+	if (send_error != 8 || wait_error != 9)
 		return (190);
 	return (erx_object_destroy(budget) == ERX_OK ? 0 : 191);
 }
