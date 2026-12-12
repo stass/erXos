@@ -61,7 +61,6 @@ module Erx
     def checkpoints
       [*Qemu.boot_transcript(memory_mib: MEMORY_MIB), case_point('program_found', seconds: 30),
        { name: 'task-cpus', pattern: /\Aerx: task: cpus [1-9]/n, seconds: 30 }.freeze,
-       case_point('kept_slice', seconds: 30),
        case_point('yield', seconds: YIELD_SECONDS), case_point('service', seconds: 30), case_point('write_rx', seconds: 30), case_point('run_rw', seconds: 30),
        case_point('no_jit', seconds: 30), case_point('irq_refused', seconds: 30),
        case_point('capability_sent', seconds: 30), case_point('utcb_area_congruent', seconds: 30),

@@ -75,16 +75,16 @@ module Erx
                                                          suite: :task, cpus: 1, expected: /service FAILED/),
       # The first half of the teardown's step 1: the task's threads, which the second half's
       # deletion of their semaphores and gate would otherwise find still running. The first case
-      # that ends a task, "kept_slice", finds the leak at its second task.
+      # that ends a task, "yield", finds the leak.
       'the thread deletion skipped' => seed(Plant[TASK, "\t\t\tcaps[count++] = erx_fiasco_task_thread_cap(task, index);\n\terx_fiasco_caps_delete(caps, count);\n",
                                             "\t\t\tcontinue;\n\terx_fiasco_caps_delete(caps, count);\n"],
-                                            suite: :task, cpus: 1, expected: /kept_slice FAILED/),
+                                            suite: :task, cpus: 1, expected: /yield FAILED/),
       # The create path's error exit closes the range table too, so the seed anchors on the
       # teardown's step 3, after the task object's deletion: the table's record pages stay
       # out of the pool.
       'the memory step skipped' => seed(Plant[TASK, "\ttask_delete(erx_fiasco_task_cap(task));\n\terx_fiasco_vm_task_close(task);\n",
                                         "\ttask_delete(erx_fiasco_task_cap(task));\n"],
-                                        suite: :task, cpus: 1, expected: /kept_slice FAILED/),
+                                        suite: :task, cpus: 1, expected: /yield FAILED/),
       'the pets ignored' => seed(Plant[WATCHDOG, "\t\tif (pet != last_pet) {", "\t\tif (false && pet != last_pet) {"],
                                  suite: :watchdog, cpus: 1, expected: /exited before completing its transcript/),
       # The ack is the holder's own unmask (docs/design-fiasco.md, "Handles"); this one keeps the
