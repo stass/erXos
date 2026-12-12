@@ -2847,3 +2847,25 @@ item(id: :libc_test_pool_counts_kept_slices, title: "libc-test's pool line count
   see(target: "docs/design-fiasco.md#the-call-table").
   tag(name: :bug).
 }
+
+item(id: :fiasco_spin_band_cannot_tell_host_load, title: "Fiasco bands: the programs suite's `spin_band` case cannot tell a loaded host from its seeded fault", severity: :low) {
+  body(text: """
+    Fiasco bands, the `programs` suite's `spin_band` case (`tools/lib/erx/programs.rb`,
+    `band_expression`, `BAND_ECHO_US`): root_1's echo, in the interactive band, must wait at most
+    2000 us behind four app-band spinners, judged as the shortest of three 100 ms windows' longest
+    gap. A landing gate's 4-CPU HVF cell answered `{spin_band,true,false,true,[down],[]}`, the second
+    field false, with `spin_band echo 6848 us`, while another branch's gate ran its own HVF cells on
+    the same host; the same image's 1-CPU cell gave 61 us, and the suite rerun on the same branch on
+    an idle host passed with 46 and 63 us, as master passed with 70 and 68 us and its gates give 24 to
+    188 us. The failure is the host descheduling the guest's CPU in each window, not the bands: the
+    branch changed only the lane driver, which no message of the echo crosses. A bound cannot fix
+    it as the band work case's was fixed, because the seeded fault (the spinners in root_1's own
+    band, a quantum each of 1 to 2 ms before the echo runs again) costs 4 to 8 ms, the range the
+    loaded host gave. A fix tells the two apart from inside the guest, for instance by having each
+    spinner count its loops so a window whose longest gap saw the spinners advance is the band's
+    fault and one in which nothing advanced is the host's (unverified that the count separates
+    them under HVF).
+    """).
+  see(target: "docs/design-fiasco.md#bands").
+  tag(name: :bug).
+}
