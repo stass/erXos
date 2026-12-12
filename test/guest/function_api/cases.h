@@ -34,8 +34,10 @@ uint64_t	function_api_group(void);
  */
 void	function_api_run(const function_api_case_t *extra, size_t nextra, const function_api_case_t *device, size_t ndevice);
 
-/* The cases helper threads share; irq_cases.c uses them too. */
+/* The cases helper threads share; irq_cases.c and irq_fiasco_cases.c use them too. */
 bool	function_api_wait_for(const void *word, unsigned want);
+/* Starts a worker, whose handle, as the create returned it, goes to thread. */
+int	function_api_spawn_worker(void (*entry)(uint64_t), uint64_t arg, uint64_t *thread);
 int	function_api_spawn_executor(void (*entry)(uint64_t), uint64_t arg);
 void	function_api_bump_done(void);
 extern _Atomic uint32_t function_api_done;

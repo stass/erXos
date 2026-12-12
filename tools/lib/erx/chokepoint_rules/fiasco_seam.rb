@@ -412,6 +412,7 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/function_api/guest.c'),
                   Chokepoints::Site.new(glob: 'test/guest/function_api/device_cases.c'),
                   Chokepoints::Site.new(glob: 'test/guest/function_api/handle_cases.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/function_api/irq_fiasco_cases.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_memory/guest.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_threads/guest.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_crash/guest.c'),

@@ -484,6 +484,14 @@ spawn(void (*entry)(uint64_t), uint64_t arg, uint64_t tls)
 }
 
 int
+function_api_spawn_worker(void (*entry)(uint64_t), uint64_t arg, uint64_t *thread)
+{
+	int status = create_class(entry, arg, 0, ERX_THREAD_CLASS_WORKER, thread);
+
+	return (status == ERX_OK ? erx_thread_start(*thread) : status);
+}
+
+int
 function_api_spawn_executor(void (*entry)(uint64_t), uint64_t arg)
 {
 	uint64_t thread;
