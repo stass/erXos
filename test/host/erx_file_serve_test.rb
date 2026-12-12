@@ -233,6 +233,8 @@ MUTANTS = {
   'an owner\'s end leaving the records of an ended lane in flight' =>
     ["\t\tif (f->kind == FLIGHT_LANE) {\n\t\t\tlane_finish(c, e);\n\t\t\tcontinue;\n",
      "\t\tif (f->kind == FLIGHT_LANE) {\n\t\t\tcontinue;\n", 'ownerlane'],
+  'an answered lane record finished plainly, the node rows its core opens rest on kept' =>
+    ["\tlane_finish(c, tag.entry);\n", "\terx_file_flight_finish(c, tag.entry);\n", 'answers'],
 }.freeze
 
   MODES.each do |mode|
