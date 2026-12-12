@@ -4,11 +4,14 @@
 
 require 'fileutils'
 
+require_relative 'abi'
 require_relative 'backend_core'
 require_relative 'boot_image'
+require_relative 'elf_plan'
 require_relative 'error'
 require_relative 'fiasco'
 require_relative 'native_root'
+require_relative 'pack_tools'
 require_relative 'qemu'
 require_relative 'qemu_cells'
 require_relative 'runner'
@@ -40,6 +43,8 @@ module Erx
                       "domains/sample/#{'long-name/' * 60}end" => "long file\n" }.freeze
     # The test hooks the cases read: the slot pool's free pairs (service.h).
     HOOKS = ['-DERX_FIASCO_TEST_HOOKS'].freeze
+    # The service plans a task's program with no memory bound (service_task.c), so data_bytes does too.
+    UNBOUNDED = (1 << 64) - 1
     CASE_LINE = /\Aerx: space: (?<name>[a-z_]+) (?<result>ok|FAILED)/n
 
     module_function
@@ -90,12 +95,26 @@ module Erx
         native = NativeRoot.new(root: @root, source: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
                                 fiasco: fiasco)
         program = native.build_task(name: 'native-space', sources: PROGRAM_SOURCES, directory: File.join(@build, 'program'), flags: HOOKS)
-        root_task = native.build(name: 'space-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'), flags: HOOKS)
+        root_task = native.build(name: 'space-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'),
+                                 flags: [*HOOKS, "-DERX_PROGRAM_DATA_BYTES=UINT64_C(#{data_bytes(program)})"])
         built = BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker)
                          .build(directory: File.join(@build, 'image'), stand_in_root: root_task,
                                 programs: { PROGRAM_PATH => program, CORRUPT_PATH => marked(program) },
                                 files: release_files(File.join(@build, 'release')), images: { IMAGE_PATH => program })
         built.tap { corrupt(built.single) }
+      end
+
+      # The file bytes of program's writable segments, as erx_elf_plan's host build
+      # (Erx::ElfPlanner) plans them: what a map of its program or image entry copies
+      # (test/guest/native_space/guest.c, image_shared and program_shared). The root
+      # takes the figure from its build, as only listed callers read executable headers.
+      def data_bytes(program)
+        helper = PackTools.build(root: @root, owner_root: @root, directory: File.join(@build, 'tools'), runner: @runner,
+                                 compiler: @compiler, tools: ['planner']).fetch('planner')
+        codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
+        writable = codec.member('prot', 'rw')
+        ElfPlanner.new(helper: helper, runner: @runner, codec: codec).call(program, budget: UNBOUNDED)
+                  .fetch('loads').select { |load| load.fetch('prot') == writable }.sum { |load| load.fetch('file_size') }
       end
 
       # A copy of program with MARKER after its last byte, past every segment.

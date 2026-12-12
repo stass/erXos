@@ -23,7 +23,6 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
-#include "erx/elf_plan.h"
 #include "liberx/backend/api.h"
 #include "liberx/backend/core/group_report.h"
 #include "liberx/backend/core/handles.h"
@@ -57,6 +56,15 @@ handle_close(uint64_t handle)
 #define IMAGE_PROGRAM	"boot/native-space-image"
 /* The same program again, one byte of it changed after packing (NativeSpace::CORRUPT_PATH). */
 #define CORRUPT_PROGRAM	"boot/native-space-corrupt"
+/*
+ * The file bytes of the program's writable segments, which the image's build plans with
+ * erx_elf_plan's host build (tools/lib/erx/native_space.rb, data_bytes): the root reads no
+ * executable header itself.
+ */
+#ifndef ERX_PROGRAM_DATA_BYTES
+#error "the build passes the program's writable file bytes, which tools/lib/erx/native_space.rb plans"
+#endif
+#define PROGRAM_DATA_BYTES	ERX_PROGRAM_DATA_BYTES
 #define PAGE		((uint64_t)ERX_PAGE_SIZE)
 #define WAIT_NS		UINT64_C(10000000000)
 #define SHORT_NS	UINT64_C(1000000)
@@ -2008,25 +2016,6 @@ image_task_run(uint32_t entry, uint64_t budget, uint64_t argument)
 	return (status);
 }
 
-/* The file bytes of the program's writable segments, by its plan; 0 when it does not plan. */
-static uint64_t
-program_data_bytes(const erx_pack_view_t *pack)
-{
-	static erx_elf_plan_t plan;
-	erx_pack_entry_t file;
-	erx_elf_error_t error;
-	uint64_t data = 0;
-
-	if (!erx_pack_entry_at(pack, program_entry, &file) ||
-	    !erx_elf_plan(pack->bytes + file.data_off, (size_t)file.data_size, UINT64_MAX, &plan, &error))
-		return (0);
-	for (uint32_t step = 0; step < plan.nloads; step++) {
-		if (plan.loads[step].segment.prot == ERX_PROT_RW)
-			data += plan.loads[step].segment.file_size;
-	}
-	return (data);
-}
-
 /*
  * The program packed as an image entry (docs/design-fiasco.md, "The call table",
  * erx_image_map): every task that runs it maps its code and read-only data from the
@@ -2041,9 +2030,9 @@ program_data_bytes(const erx_pack_view_t *pack)
  * at its gate, and the tasks before and after it read the same word there.
  */
 static void
-case_image_shared(const erx_pack_view_t *pack, uint32_t entry)
+case_image_shared(uint32_t entry)
 {
-	const uint64_t data = program_data_bytes(pack);
+	const uint64_t data = PROGRAM_DATA_BYTES;
 	uint64_t budget, quiet = ERX_CAP_NULL, image_space, gate, writer, label, steady, copied;
 	int64_t status = INT64_MIN, code_before, code_after;
 	erx_fault_t record;
@@ -2086,9 +2075,9 @@ case_image_shared(const erx_pack_view_t *pack, uint32_t entry)
  * file bytes of the plan's writable segments alone.
  */
 static void
-case_program_shared(const erx_pack_view_t *pack)
+case_program_shared(void)
 {
-	const uint64_t data = program_data_bytes(pack);
+	const uint64_t data = PROGRAM_DATA_BYTES;
 	uint64_t copied = erx_fiasco_test_image_copied(), space;
 	bool passed = erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) == ERX_OK;
 
@@ -2179,8 +2168,8 @@ erx_fiasco_root_main(void)
 	case_child_offset();
 	if (erx_fiasco_launcher_find(pack, IMAGE_PROGRAM, &image_entry) != ERX_OK)
 		say("erx: space: no image program\n");
-	case_image_shared(pack, image_entry);
-	case_program_shared(pack);
+	case_image_shared(image_entry);
+	case_program_shared();
 	if (erx_fiasco_launcher_find(pack, CORRUPT_PROGRAM, &corrupt_entry) != ERX_OK)
 		say("erx: space: no corrupt program\n");
 	case_program_verdict(corrupt_entry);
