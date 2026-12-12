@@ -38,6 +38,22 @@ module Erx
     SECOND = 'b'
     HOLDER = 'c'
     FAILED_LINE = /^erx: irq: .* FAILED/n
+    # The doorbell flood case's threshold (docs/design-fiasco.md, "Verification", doorbell
+    # flood): its work under the flood takes at most this many times its unloaded time.
+    FLOOD_BOUND = 10
+    FLOOD_LINE = /^erx: irq: doorbell flood: alone (?<alone>\d+) ns, flooded (?<flooded>\d+) ns, ratio (?<ratio>\d+\.\d+)/n
+    # Accelerators that emulate the CPU. Their delivery path, an interrupt between CPUs, a
+    # kernel entry and two switches, costs far more against the flood's work than a CPU's
+    # does, so there the case's ratio is reported as measured and its threshold unsupported.
+    EMULATED = %w[tcg].freeze
+    # What became of a cell's doorbell flood: its ratio, the accelerator it ran under, and
+    # whether the threshold was judged there. A cell whose flood went unjudged is partial.
+    FloodVerdict = Data.define(:ratio, :accel, :judged) do
+      def to_s
+        measured = "doorbell flood ratio #{ratio} under #{accel}"
+        judged ? "#{measured}, within #{FLOOD_BOUND} times" : "#{measured}, measured; its #{FLOOD_BOUND} times threshold unsupported there"
+      end
+    end
 
     module_function
 
@@ -70,16 +86,37 @@ module Erx
        point('irq-second-character', uart_line(SECOND), 60),
        point('irq-holder-prompt', /\Aerx: irq: the holder waits for a character/n, 60, type: HOLDER),
        point('irq-holder-character', uart_line(HOLDER, who: 'holder', label: LABEL_HOLDER), 60),
-       point('irq-doorbell-flood', /\Aerx: irq: doorbell flood: /n, 60),
+       # The unloaded work, the ringers' start and the flooded work each end within the
+       # guest's PATIENCE_NS, 30 seconds, so the guest's own deadline speaks first.
+       point('irq-doorbell-flood', /\Aerx: irq: doorbell flood: /n, 120),
        point('irq-done', /\Aerx: irq: done/n, 30)].freeze
     end
 
     def point(name, pattern, seconds, **rest) = { name: name, pattern: pattern, seconds: seconds, **rest }.freeze
 
-    # Raises on a failure the guest named, which a transcript's timeout would only imply.
-    def judge(serial)
+    # Raises on a failure the guest named, which a transcript's timeout would only imply, or on
+    # a doorbell flood past its threshold. Returns the flood's FloodVerdict, or nil.
+    def judge(serial, accel:)
       failed = FAILED_LINE.match(serial)
       raise Error, "the guest says #{failed[0].inspect}" if failed
+
+      flood_verdict(serial, accel: accel)
+    end
+
+    # The doorbell flood's ratio against FLOOD_BOUND, judged under an accelerator that runs the
+    # CPU, compared on the two times, and left unjudged under one that emulates it; nil when
+    # the serial has no flood line, as on other than four CPUs, where the guest reports the
+    # case unsupported.
+    def flood_verdict(serial, accel:)
+      flood = FLOOD_LINE.match(serial)
+      return nil unless flood
+
+      verdict = FloodVerdict.new(ratio: flood[:ratio], accel: accel, judged: !EMULATED.include?(accel))
+      if verdict.judged && Integer(flood[:flooded], 10) > FLOOD_BOUND * Integer(flood[:alone], 10)
+        raise Error, "doorbell flood: the work took more than #{FLOOD_BOUND} times its unloaded time (ratio #{verdict.ratio} under #{accel})"
+      end
+
+      verdict
     end
 
     class Run
@@ -114,12 +151,12 @@ module Erx
                                                             checkpoints: NativeIrq.checkpoints, machine_end: true, directory: directory)
       rescue Error => e
         serial = File.join(directory, 'serial.log')
-        NativeIrq.judge(File.binread(serial)) if File.file?(serial)
+        NativeIrq.judge(File.binread(serial), accel: accel) if File.file?(serial)
         raise e
       else
         serial = report.fetch('serial_log')
-        NativeIrq.judge(File.binread(serial))
-        { serial: serial, seconds: report.fetch('elapsed_seconds') }
+        flood = NativeIrq.judge(File.binread(serial), accel: accel)
+        { serial: serial, seconds: report.fetch('elapsed_seconds'), flood: flood }
       end
 
       def image(fiasco)

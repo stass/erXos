@@ -102,12 +102,14 @@ module Erx
       'the interlock removed' => seed(Plant[PARK, EPOCHS, ''], suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),
       # The doorbell flood's seed (docs/design-fiasco.md, "Verification", doorbell flood): a
       # dispatcher, once named, moves to its band's ceiling, so the flood's deliveries preempt
-      # the base-level work on its CPU, where the case moves it, rather than share the CPU.
+      # the base-level work on its CPU, where the case moves it, and its quantum, run out, no
+      # longer puts it behind the work. The guest's deadline or the harness's threshold names it.
       'the dispatcher started at its band\'s ceiling' =>
         seed(Plant[SERVICE, "\tl4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(row->bands.band).base, domain.slice_us);\n",
                    "\tl4_sched_param_t param = l4_sched_param(row->dispatcher == index + 1 ? erx_fiasco_band_levels(row->bands.band).ceiling :\n" \
                    "\t    erx_fiasco_band_levels(row->bands.band).base, domain.slice_us);\n"],
-             suite: :irq, cpus: 4, expected: /doorbell flood: the work took more than ten times its unloaded time FAILED/),
+             suite: :irq, cpus: 4,
+             expected: /doorbell flood: the work (took more than \d+ times its unloaded time|did not finish before the case's deadline)/),
       'the dispatcher triggers nothing' => seed(Plant[DISPATCHER, "\t\terx_fiasco_group_signal((uint32_t)record);\n", "\t\tcontinue;\n"],
                                                 suite: :irq, cpus: 1, expected: /a lost wake/),
       'the hook before the park removed' => seed(Plant[IRQ_GUEST, "\ttrigger_and_see(irq_soft);\n\tif (erx_park(group, slot,", "\tif (erx_park(group, slot,"],
