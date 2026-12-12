@@ -167,8 +167,11 @@ await_free(Credit, Free, N) ->
         _ -> receive after 10 -> await_free(Credit, Free, N - 1) end
     end.
 
-await_down(Pid) ->
+%% Pid's exit reason once Action has run. The monitor is taken before Action runs: a process
+%% that has already ended when it is monitored is reported noproc, not with its reason.
+down_after(Pid, Action) ->
     Ref = monitor(process, Pid),
+    Action(),
     receive {'DOWN', Ref, process, Pid, Reason} -> Reason after ?WAIT -> error({still_running, Pid}) end.
 
 %% --- Cases -----------------------------------------------------------------------
@@ -227,14 +230,9 @@ ended_acceptor_is_passed_over() ->
 gone_acceptor_is_answered() ->
     Ctx = start(),
     Gone = acceptor(),
-    killed = await_down_after_kill(Gone),
+    killed = down_after(Gone, fun() -> exit(Gone, kill) end),
     accept(Ctx, 1, Gone, infinity),
     ?assertEqual({error, econnaborted}, reply(Ctx, 1)).
-
-await_down_after_kill(Pid) ->
-    Ref = monitor(process, Pid),
-    exit(Pid, kill),
-    receive {'DOWN', Ref, process, Pid, Reason} -> Reason end.
 
 connection_ending_after_pairing_aborts_the_call() ->
     #{l := L, sock := Sock, grant := Grant, credit := Credit} = Ctx = start(),
@@ -264,15 +262,13 @@ socket_exit_ends_the_listener() ->
     #{l := L, sock := Sock} = Ctx = start(),
     Conn = conn(Ctx, bound),
     await_free(maps:get(credit, Ctx), 7),
-    exit(Sock, kill),
-    ?assertEqual(normal, await_down(L)),
+    ?assertEqual(normal, down_after(L, fun() -> exit(Sock, kill) end)),
     receive {conn, Conn, {'EXIT', L, normal}} -> ok after ?WAIT -> error(queue_not_told) end.
 
 %% The grant is the listener's parent: gen_server ends the listener with the grant's reason.
 grant_exit_ends_the_listener() ->
     #{l := L, grant := Grant} = start(),
-    exit(Grant, kill),
-    ?assertEqual(killed, await_down(L)),
+    ?assertEqual(killed, down_after(L, fun() -> exit(Grant, kill) end)),
     receive {sock, {'EXIT', L, killed}} -> ok after ?WAIT -> error(socket_not_told) end.
 
 call_past_64_is_refused() ->
@@ -294,8 +290,7 @@ own_process_as_acceptor_is_refused() ->
     %% Neither call holds a link or a deadline: the listener still ends with its socket process.
     ?assertEqual(lists:sort([Sock, Grant]), links(L)),
     no_reply(Ctx, 200),
-    exit(Sock, kill),
-    ?assertEqual(normal, await_down(L)).
+    ?assertEqual(normal, down_after(L, fun() -> exit(Sock, kill) end)).
 
 stranger_is_dropped() ->
     #{l := L, sock := Sock} = Ctx = start(),
@@ -341,8 +336,7 @@ the_key_holds_the_entry() ->
                     accept := #{cc := erx_tcp_cc_cubic, loss := erx_tcp_loss_dupack, nodelay := true,
                                 snd_hiwat := 32768, rcv_hiwat := 65536}}],
                  erx_net_tables:demux(Key)),
-    exit(Sock, kill),
-    ?assertEqual(normal, await_down(L)),
+    ?assertEqual(normal, down_after(L, fun() -> exit(Sock, kill) end)),
     ?assertEqual([], erx_net_tables:demux(Key)).
 
 a_refused_bind_is_the_answer() ->
@@ -377,15 +371,14 @@ setopts_rewrites_the_entry() ->
     ?assertEqual(ok, sock_call(L, Sock, 3, {setopts, []})),
     %% A key its grant's end deleted is gone: the listener ends as at its grant's exit.
     ets:delete(erx_net_demux, {tcp_listen, inet, any, Port}),
-    L ! {erx_net, Sock, {call, 4, {setopts, [{nodelay, false}]}}},
-    ?assertEqual({shutdown, grant_ended}, await_down(L)).
+    SetOpts = {erx_net, Sock, {call, 4, {setopts, [{nodelay, false}]}}},
+    ?assertEqual({shutdown, grant_ended}, down_after(L, fun() -> L ! SetOpts end)).
 
 close_ends_the_listener() ->
     #{l := L, sock := Sock} = start(),
     {ok, {_, Port}} = sock_call(L, Sock, 1, sockname),
-    Ref = monitor(process, L),
-    ?assertEqual(ok, sock_call(L, Sock, 2, close)),
-    receive {'DOWN', Ref, process, L, Reason} -> ?assertEqual(normal, Reason) after ?WAIT -> error(still_running) end,
+    Close = fun() -> ?assertEqual(ok, sock_call(L, Sock, 2, close)) end,
+    ?assertEqual(normal, down_after(L, Close)),
     ?assertEqual([], erx_net_tables:demux({tcp_listen, inet, any, Port})).
 
 %% stock's listen, close, listen on one port works, as FreeBSD's soclose frees the port before
