@@ -69,6 +69,7 @@ module Erx
       test/shell/rc/plan9port
       tools/book/beautiful-mermaid
       tools/strata
+      tools/strata-track
       toybox
     ].freeze
     # Every seeded fault's plant by name: the native suites' and the prim_file test's.
