@@ -678,7 +678,7 @@ erx_fiasco_vm_object_map(uint32_t task, uint32_t index, uint64_t addr, uint64_t 
 }
 
 /*
- * An image entry's code or read-only data: the archive's pages, which the root holds read
+ * An image or program entry's code or read-only data: the archive's pages, which the root holds read
  * and execute and no task writes, so neither right lets a task change what another runs.
  */
 int

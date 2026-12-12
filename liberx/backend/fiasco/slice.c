@@ -10,7 +10,7 @@
  * reads the archive's bytes (vm.c); its record keeps the run, from which a task's
  * erx_release_entry is answered, since a task holds no index. Only the service thread
  * runs these bodies, one at a time. The root's file verdicts (verdict.h) are kept here:
- * the bodies read them and the release entry's check sets them, and
+ * the bodies read them, the release entry's check and a program entry's map set them, and
  * erx_fiasco_image_check, which a root thread runs before its image map, sets them in
  * that thread.
  */
@@ -100,8 +100,16 @@ erx_fiasco_image_check(uint64_t image, uint64_t entry)
 	return (erx_fiasco_verdict_check(&slice_verdicts, archive, (uint32_t)entry, &hasher));
 }
 
+/* The service's hasher, as for a task's erx_release_entry check. */
+int
+erx_fiasco_slice_program_check(uint32_t entry)
+{
+	return (erx_fiasco_verdict_check(&slice_verdicts, erx_fiasco_task_archive(), entry, &slice_hasher));
+}
+
 /*
- * The entry's file has its verdict first (erx_fiasco_image_check). The slice is
+ * The entry's file has its verdict first (erx_fiasco_image_check for an image entry,
+ * erx_fiasco_slice_program_check for a program entry). The slice is
  * the root's and its one handle goes at once: it is kept (erx_fiasco_object_keep), and
  * with no handle no destroy can name it. The keep comes before the close, which would
  * otherwise end an object with no reference. The root's budget is

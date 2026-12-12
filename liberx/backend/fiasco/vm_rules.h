@@ -11,6 +11,7 @@
 
 #include "erx/abi.h"
 #include "erx/cdefs.h"
+#include "erx/elf_plan.h"
 
 /*
  * What the root service may do with a memory object: the pure decisions behind vm.c's
@@ -33,7 +34,7 @@ typedef enum erx_fiasco_vm_kind {
 typedef struct erx_fiasco_vm_traits {
 	erx_fiasco_vm_kind_t	kind;
 	/*
-	 * Its pages may run: a slice's an image entry's, through erx_fiasco_vm_image_map
+	 * Its pages may run: a slice's an image or program entry's, through erx_fiasco_vm_image_map
 	 * alone; a paged object's made with ERX_MEM_CODE, through erx_vm_map once sealed.
 	 */
 	bool			code;
@@ -58,8 +59,19 @@ uint32_t	erx_fiasco_vm_map_rights(uint32_t prot) ERX_WARN_UNUSED_RESULT;
  * from it; false, by its pages, each window page from every space but the root's window.
  */
 bool	erx_fiasco_vm_revoke_by_records(erx_fiasco_vm_kind_t kind) ERX_WARN_UNUSED_RESULT;
-/* The loader's map of an image entry's segment: only a code slice, read or read-execute. */
+/* The loader's map of an image or program entry's segment: only a code slice, read or read-execute. */
 int	erx_fiasco_vm_image_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot) ERX_WARN_UNUSED_RESULT;
+/*
+ * Whether a segment of a program entry, load of erx_elf_plan's plan of file (size bytes,
+ * the entry's file, which the archive pads with zeroes to a page), maps from the entry's
+ * code slice instead of being copied: a read-only or read-execute segment, whose file bytes
+ * the plan starts on a page, whose memory is exactly its file bytes, and whose file is zero from
+ * their end through the page they end in, so the slice's pages show the segment and
+ * nothing else. A writable segment never does. The task link (task.ld) lays out every
+ * program so; any other segment is copied.
+ */
+bool	erx_fiasco_vm_program_shares(const erx_elf_load_t *load, const uint8_t *file, uint64_t size)
+	    ERX_WARN_UNUSED_RESULT;
 /*
  * erx_mem_copy from src into dst: a device's registers or a JIT object either side
  * ERX_ETYPE; a slice or a paged object as dst ERX_ERIGHTS, since a supply is a paged

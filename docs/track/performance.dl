@@ -24,6 +24,20 @@ item(id: :kernel_first_use_hash_large_boot_image, title: "kernel, first-use hash
   see(target: "docs/design-kernel.md").
 }
 
+item(id: :fiasco_service_hashes_program_entry_first_map, title: "Fiasco backend, the root service hashes a program entry at its first map", severity: :low) {
+  body(text: """
+    **Fiasco backend, the root service hashes a program entry at its first map.** `erx_fiasco_task_image_map_body` (`liberx/backend/fiasco/service_task.c`) takes a program entry's verdict through `erx_fiasco_slice_program_check`, which hashes the whole file in the service's one thread while the entry is unchecked, so every task's calls wait for that hash once per program entry, at its first start; an image entry's hash runs in the root's calling thread instead. Measure the largest program entry's first `erx_image_map` against a later one on QEMU `virt` (HVF), 1 CPU, with another task's calls queued. Fixes: check the release's program entries in the root's thread at the release's first use, as an image entry is checked, or keep the cost if it stays under a millisecond.
+    """).
+  see(target: "docs/design-fiasco.md").
+}
+
+item(id: :fiasco_program_entry_slice_made_unshared, title: "Fiasco backend, a kept slice and a rescan per start for every program entry", severity: :low) {
+  body(text: """
+    **Fiasco backend, a kept slice and a rescan per start for every program entry.** `erx_fiasco_task_image_map_body` makes the entry's kept slice, with a cache clean and invalidate of the whole entry, before it knows whether any segment shares, and `erx_fiasco_vm_program_shares` rescans each segment's zero tail, up to a page, at every start of an immutable entry. Measure a start's service time for a program with no shareable segment, and the scan's share of a spawn-main start. Fixes: make the slice at the first segment that shares, and keep each segment's answer beside the slice's row.
+    """).
+  see(target: "docs/design-fiasco.md").
+}
+
 item(id: :kernel_blake3_round_function_out_line, title: "kernel, BLAKE3's round function out of line", severity: :low) {
   body(text: """
     **kernel, BLAKE3's round function out of line.** `kernel/crypto/blake3/blake3_impl.h` defines `INLINE` as `static inline`, not upstream's `always_inline`, which made a 5280-byte frame at -O0 that the stack proof refuses; at -O2 clang then calls `round_fn` seven times per compression with its state in memory. Measure portable throughput at -O2, both forms, over the boot image's file sizes on QEMU `virt` (HVF), with the -O0 and -O2 frames the stack proof reports. Fixes: `always_inline` at -O2 alone, or the seven rounds unrolled by hand in `erx_blake3_compress_in_place`.

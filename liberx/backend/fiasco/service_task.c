@@ -609,6 +609,16 @@ task_tables_open(uint32_t task, const task_create_t *create)
 	return (true);
 }
 
+#ifdef ERX_FIASCO_TEST_HOOKS
+#include <stdatomic.h>
+
+/* The bytes image maps have copied from the archive into spaces (erx_fiasco_test_image_copied). */
+static _Atomic uint64_t task_copied;
+#define TASK_COPIED(length)	((void)atomic_fetch_add_explicit(&task_copied, (length), memory_order_relaxed))
+#else
+#define TASK_COPIED(length)	((void)0)
+#endif
+
 /*
  * One segment's pages: committed read-write, filled through the window, whose rest
  * is the pool's zeroes, and then given the segment's protection. Code is cleaned and
@@ -629,8 +639,10 @@ task_segment_load(uint32_t task, const uint8_t *image, const erx_elf_load_t *loa
 
 		if (done < load->segment.file_size) {
 			const uint64_t rest = load->segment.file_size - done;
+			const size_t length = rest < ERX_PAGE_SIZE ? (size_t)rest : ERX_PAGE_SIZE;
 
-			bcopy(image + load->source_offset + done, (void *)window, rest < ERX_PAGE_SIZE ? (size_t)rest : ERX_PAGE_SIZE);
+			bcopy(image + load->source_offset + done, (void *)window, length);
+			TASK_COPIED(length);
 		}
 		if (load->segment.prot == ERX_PROT_RX)
 			erx_fiasco_cache_make_coherent(window, ERX_PAGE_SIZE);
@@ -639,11 +651,13 @@ task_segment_load(uint32_t task, const uint8_t *image, const erx_elf_load_t *loa
 }
 
 /*
- * One read-only or read-execute segment of an image entry: the entry's own pages in the
- * archive, mapped from its slice at the segment's protection. The pack tool stores such a
- * segment's whole memory from a page boundary, zero past its file bytes, which the
- * file check at the slice's making holds, so its pages are the slice's from its file
- * offset; the map refuses an offset off a page and pages past the slice.
+ * One read-only or read-execute segment of an image or program entry: the entry's own
+ * pages in the archive, mapped from its slice at the segment's protection. The pack tool
+ * stores an image entry's such segment whole from a page boundary, zero past its file
+ * bytes, which the file check at the slice's making holds, and a program entry's segment
+ * maps here only when its file lays it out so (erx_fiasco_vm_program_shares), so its
+ * pages are the slice's from its file offset; the map refuses an offset off a page and
+ * pages past the slice.
  */
 static bool
 task_segment_share(uint32_t task, uint32_t slice, const erx_elf_load_t *load, uint64_t base)
@@ -656,7 +670,7 @@ task_segment_share(uint32_t task, uint32_t slice, const erx_elf_load_t *load, ui
 	    ERX_OK && erx_fiasco_vm_image_map(task, slice, start, size, load->source_offset, load->segment.prot) == ERX_OK);
 }
 
-/* The image entry's slice, made at the entry's first map and the same for every later one. */
+/* The entry's slice, made at the entry's first map and the same for every later one. */
 static int
 task_image_slice(uint32_t entry, uint32_t *slice)
 {
@@ -715,10 +729,12 @@ task_image_entry(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_memory_
  * two forms: an image entry (a domain's runtime) by the manifest the pack tool wrote,
  * through erx_image_plan, or a program entry, an ELF executable (the test
  * launcher's and a session's programs), through erx_elf_plan; any other entry is refused. Only a program linked at
- * fixed addresses can load, as there is no relocation here. An image entry's
- * read-only and read-execute segments are its slice's pages, shared by every space
- * that runs it; its writable segments, and every segment of a program entry, whose
- * offsets are the ELF file's, are copied into the space.
+ * fixed addresses can load, as there is no relocation here. Either entry is read only
+ * once its file has a good verdict, which its slice's making takes. An image entry's
+ * read-only and read-execute segments, and a program entry's that its file lays out on
+ * pages of their own (erx_fiasco_vm_program_shares), are the entry's slice's pages,
+ * shared by every space that runs it and writable by none; every other segment is
+ * copied into the space, each space its own.
  */
 int
 erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space,
@@ -741,22 +757,28 @@ erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, const erx_fias
 	    (file.kind != ERX_ENTRY_IMAGE && file.kind != ERX_ENTRY_PROGRAM))
 		return (ERX_EINVAL);
 	bytes = task_archive->bytes + file.data_off;
-	/* An image entry is read only once its slice exists, which takes its file's good verdict. */
-	if (file.kind == ERX_ENTRY_IMAGE) {
+	/*
+	 * An image entry's verdict the root's thread took before the request, and its slice's
+	 * making refuses it without a good one; a program entry's the service takes here,
+	 * hashing the file once. status is still task_image_entry's ERX_OK for an image entry.
+	 */
+	if (file.kind == ERX_ENTRY_PROGRAM)
+		status = erx_fiasco_slice_program_check(index);
+	if (status == ERX_OK)
 		status = task_image_slice(index, &slice);
-		if (status != ERX_OK)
-			return (status);
-		planned = erx_image_plan(bytes, (size_t)file.data_size, &task_plan, &error);
-	} else {
-		planned = erx_elf_plan(bytes, (size_t)file.data_size, UINT64_MAX, &task_plan, &error);
-	}
+	if (status != ERX_OK)
+		return (status);
+	planned = file.kind == ERX_ENTRY_IMAGE ? erx_image_plan(bytes, (size_t)file.data_size, &task_plan, &error) :
+	    erx_elf_plan(bytes, (size_t)file.data_size, UINT64_MAX, &task_plan, &error);
 	if (!planned || (task_plan.flags & ERX_IMAGE_FIXED) == 0)
 		return (ERX_EINVAL);
 	for (uint32_t step = 0; step < task_plan.nloads; step++) {
 		const erx_elf_load_t *const load = &task_plan.loads[step];
+		const bool shared = file.kind == ERX_ENTRY_IMAGE ? load->segment.prot != ERX_PROT_RW :
+		    erx_fiasco_vm_program_shares(load, bytes, file.data_size);
 		bool loaded;
 
-		if (file.kind == ERX_ENTRY_IMAGE && load->segment.prot != ERX_PROT_RW)
+		if (shared)
 			loaded = task_segment_share(task, slice, load, task_plan.fixed_base);
 		else
 			loaded = task_segment_load(task, bytes, load, task_plan.fixed_base);
@@ -1326,6 +1348,13 @@ erx_fiasco_task_fault(uint32_t task, const erx_fault_t *fault)
 
 #ifdef ERX_FIASCO_TEST_HOOKS
 #include <stdbool.h>
+
+/* Every byte the service's image maps copied: what a counting test of a start reads. */
+uint64_t
+erx_fiasco_test_image_copied(void)
+{
+	return (atomic_load_explicit(&task_copied, memory_order_relaxed));
+}
 
 /*
  * Whether both slots of every pair the pool holds free read as gone: no pair is free

@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
+#include "erx/elf_plan.h"
 #include "liberx/backend/api.h"
 #include "liberx/backend/core/group_report.h"
 #include "liberx/backend/core/handles.h"
@@ -54,6 +55,8 @@ handle_close(uint64_t handle)
 #define PROGRAM		"boot/native-space"
 /* The same program packed as an image entry, as a domain runtime is. */
 #define IMAGE_PROGRAM	"boot/native-space-image"
+/* The same program again, one byte of it changed after packing (NativeSpace::CORRUPT_PATH). */
+#define CORRUPT_PROGRAM	"boot/native-space-corrupt"
 #define PAGE		((uint64_t)ERX_PAGE_SIZE)
 #define WAIT_NS		UINT64_C(10000000000)
 #define SHORT_NS	UINT64_C(1000000)
@@ -2005,6 +2008,25 @@ image_task_run(uint32_t entry, uint64_t budget, uint64_t argument)
 	return (status);
 }
 
+/* The file bytes of the program's writable segments, by its plan; 0 when it does not plan. */
+static uint64_t
+program_data_bytes(const erx_pack_view_t *pack)
+{
+	static erx_elf_plan_t plan;
+	erx_pack_entry_t file;
+	erx_elf_error_t error;
+	uint64_t data = 0;
+
+	if (!erx_pack_entry_at(pack, program_entry, &file) ||
+	    !erx_elf_plan(pack->bytes + file.data_off, (size_t)file.data_size, UINT64_MAX, &plan, &error))
+		return (0);
+	for (uint32_t step = 0; step < plan.nloads; step++) {
+		if (plan.loads[step].segment.prot == ERX_PROT_RW)
+			data += plan.loads[step].segment.file_size;
+	}
+	return (data);
+}
+
 /*
  * The program packed as an image entry (docs/design-fiasco.md, "The call table",
  * erx_image_map): every task that runs it maps its code and read-only data from the
@@ -2013,16 +2035,16 @@ image_task_run(uint32_t entry, uint64_t budget, uint64_t argument)
  *
  * The first map is in a space under a budget of its own, which the case destroys once
  * that task has ended; every later task still runs, so the slice outlived the budget.
- * A map of the image entry takes fewer pool pages than one of the same program as a
- * file entry, which copies every segment. Each task finds the program's writable word
+ * A map of the image entry copies only the program's writable file bytes, as the same
+ * program's program entry does (case_program_shared). Each task finds the program's writable word
  * as linked, though the task before it wrote it. A task that writes its own code faults
  * at its gate, and the tasks before and after it read the same word there.
  */
 static void
-case_image_shared(uint32_t entry)
+case_image_shared(const erx_pack_view_t *pack, uint32_t entry)
 {
-	uint64_t budget, quiet = ERX_CAP_NULL, file_space, image_space, gate, writer, label, steady, before, file_taken,
-	    image_taken;
+	const uint64_t data = program_data_bytes(pack);
+	uint64_t budget, quiet = ERX_CAP_NULL, image_space, gate, writer, label, steady, copied;
 	int64_t status = INT64_MIN, code_before, code_after;
 	erx_fault_t record;
 	bool passed = erx_budget_create(ERX_CAP_SELF, ERX_BUDGET_WALL, 64, 64, &budget) == ERX_OK &&
@@ -2030,19 +2052,13 @@ case_image_shared(uint32_t entry)
 	    erx_gate_create(ERX_CAP_SELF, &quiet) == ERX_OK;
 
 	steady = erx_fiasco_vm_free_pages();
-	before = steady;
-	passed = passed && erx_fiasco_launch_make(program_entry, 0, &file_space, &program_pc) == ERX_OK;
-	file_taken = before - erx_fiasco_vm_free_pages();
-	if (passed)
-		task_drop(file_space);
-	before = erx_fiasco_vm_free_pages();
+	copied = erx_fiasco_test_image_copied();
 	passed = passed && image_task_start(entry, ERX_CAP_SELF, quiet, 0, MODE_DATA, &image_space);
-	image_taken = before - erx_fiasco_vm_free_pages();
+	copied = erx_fiasco_test_image_copied() - copied;
 	passed = passed && erx_fiasco_task_join_until(image_space, erx_fiasco_clock_ns() + WAIT_NS, &status) == ERX_OK &&
 	    status == 0;
-	say_count("image_file_pages", file_taken);
-	say_count("image_shared_pages", image_taken);
-	passed = passed && image_taken < file_taken && image_task_run(entry, ERX_CAP_SELF, MODE_DATA) == 0;
+	say_count("image_copied_bytes", copied);
+	passed = passed && data != 0 && copied == data && image_task_run(entry, ERX_CAP_SELF, MODE_DATA) == 0;
 
 	code_before = passed ? image_task_run(entry, ERX_CAP_SELF, MODE_CODE_READ) : INT64_MIN;
 	passed = passed && code_before != INT64_MIN && code_before != 0 &&
@@ -2062,6 +2078,48 @@ case_image_shared(uint32_t entry)
 	say_case("image_shared", passed);
 }
 
+/*
+ * A start of a program entry copies only its writable segment's file bytes
+ * (docs/design-fiasco.md, "The call table", erx_image_map): task.ld lays its code and
+ * read-only data out on pages of their own, so they map from the entry's slice, and the
+ * service's copy counter (erx_fiasco_test_image_copied) moves across one launch by the
+ * file bytes of the plan's writable segments alone.
+ */
+static void
+case_program_shared(const erx_pack_view_t *pack)
+{
+	const uint64_t data = program_data_bytes(pack);
+	uint64_t copied = erx_fiasco_test_image_copied(), space;
+	bool passed = erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) == ERX_OK;
+
+	copied = erx_fiasco_test_image_copied() - copied;
+	if (passed)
+		task_drop(space);
+	say_count("program_copied_bytes", copied);
+	say_count("program_data_bytes", data);
+	say_case("program_shared", passed && data != 0 && copied == data);
+}
+
+/*
+ * A program entry whose file no longer matches its hash maps into no space: every map of a
+ * program entry, a copy included, takes the file's verdict first, ERX_ECORRUPT when it
+ * is refused, and copies nothing.
+ */
+static void
+case_program_verdict(uint32_t entry)
+{
+	uint64_t gate, space, pc, copied = erx_fiasco_test_image_copied();
+	int status = ERX_OK;
+	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK;
+
+	if (passed && erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, TASK_CAP_LIMIT, &space) == ERX_OK) {
+		status = erx_image_map(space, 0, entry, &pc);
+		task_drop(space);
+	}
+	passed = passed && erx_object_destroy(gate) == ERX_OK;
+	say_case("program_verdict", passed && status == ERX_ECORRUPT && erx_fiasco_test_image_copied() == copied);
+}
+
 void
 erx_fiasco_root_main(void)
 {
@@ -2069,7 +2127,7 @@ erx_fiasco_root_main(void)
 	static erx_pack_accepted_t root_accepted;
 	const erx_pack_view_t *const pack = erx_pack_accepted_view(&root_accepted);
 	const char *reason = erx_fiasco_root_open(&handoff, &root_accepted, NULL);
-	uint32_t release_first = 0, image_entry = 0;
+	uint32_t release_first = 0, image_entry = 0, corrupt_entry = 0;
 
 	if (reason == NULL)
 		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0,
@@ -2121,7 +2179,11 @@ erx_fiasco_root_main(void)
 	case_child_offset();
 	if (erx_fiasco_launcher_find(pack, IMAGE_PROGRAM, &image_entry) != ERX_OK)
 		say("erx: space: no image program\n");
-	case_image_shared(image_entry);
+	case_image_shared(pack, image_entry);
+	case_program_shared(pack);
+	if (erx_fiasco_launcher_find(pack, CORRUPT_PROGRAM, &corrupt_entry) != ERX_OK)
+		say("erx: space: no corrupt program\n");
+	case_program_verdict(corrupt_entry);
 	say("erx: space: done\n");
 	(void)erx_machine_end(0, ERX_END_OFF);
 	erx_fiasco_sleep_forever();

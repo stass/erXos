@@ -291,6 +291,8 @@ bool erx_fiasco_test_thread_caps_gone(uint64_t);
 bool erx_fiasco_test_pool_slots_gone(void);
 uint32_t erx_fiasco_test_pool_free(void);
 uint64_t erx_fiasco_test_dropped(void);
+/* Every byte erx_image_map has copied from the archive into a space (service_task.c). */
+uint64_t erx_fiasco_test_image_copied(void);
 /* Every message the service received: a direct ring or ack leaves it unchanged. */
 uint64_t erx_fiasco_test_received(void);
 uint32_t erx_fiasco_test_cpu_count(void);

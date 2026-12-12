@@ -102,6 +102,9 @@ class FiascoVmTest < Minitest::Test
     'unmaps page by page' => ['vm_table.c', "\t\t\tif (drop != 0 && drop == run_rights && addr == run_end) {", "\t\t\tif (false) {", 'a munmap took other than its fewest flexpages'],
     'an unmap run across a page that keeps its rights' => ['vm_table.c', 'drop != 0 && drop == run_rights && addr == run_end', 'run_rights != 0 && addr == run_end', 'an unmap of nothing'],
     'a free range too small accepted' => ['vm_table.c', 'if (gap <= range->start && range->start - gap >= size) {', 'if (gap <= range->start && range->start - gap > 0) {', 'a non-fixed reserve landed wrong'],
+    'program sharing off' => ['vm_rules.c', "segment->mem_size != segment->file_size)\n\t\treturn (false);", "segment->mem_size != segment->file_size || true)\n\t\treturn (false);", 'a start copied other than the data segment'],
+    'a writable program segment shared' => ['vm_rules.c', '(segment->prot != ERX_PROT_R && segment->prot != ERX_PROT_RX) || ', '', 'a writable program segment shared'],
+    'a program segment shared over a nonzero tail' => ['vm_rules.c', "\t\tif (file[at] != 0)\n", "\t\tif (file[at] != 0 && at >= page_end)\n", 'a program segment shared over a nonzero tail'],
   }.freeze
   MEMORY_ERRORS = ['a splitting release takes no room', 'a reserve takes no room'].freeze
 

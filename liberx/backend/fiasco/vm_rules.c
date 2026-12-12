@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
+#include "erx/elf_plan.h"
 #include "liberx/backend/fiasco/vm_rules.h"
 
 static bool	copy_refused(erx_fiasco_vm_traits_t);
@@ -86,6 +87,28 @@ erx_fiasco_vm_image_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot)
 	if (object.kind != ERX_FIASCO_VM_SLICE || !object.code || (prot != ERX_PROT_R && prot != ERX_PROT_RX))
 		return (ERX_ERIGHTS);
 	return (ERX_OK);
+}
+
+bool
+erx_fiasco_vm_program_shares(const erx_elf_load_t *load, const uint8_t *file, uint64_t size)
+{
+	const uint64_t mask = (uint64_t)ERX_PAGE_SIZE - 1;
+	const erx_image_segment_t *const segment = &load->segment;
+	/*
+	 * The plan put source_offset, on a page, and source_offset + file_size inside size
+	 * (erx_elf_plan's load alignment and extent), so neither sum wraps.
+	 */
+	const uint64_t end = load->source_offset + segment->file_size;
+	const uint64_t page_end = (end + mask) & ~mask;
+
+	if ((segment->prot != ERX_PROT_R && segment->prot != ERX_PROT_RX) || segment->mem_size != segment->file_size)
+		return (false);
+	/* Past size the bytes are the archive's padding, which the entry's verdict held zero. */
+	for (uint64_t at = end; at < page_end && at < size; at++) {
+		if (file[at] != 0)
+			return (false);
+	}
+	return (true);
 }
 
 int

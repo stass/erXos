@@ -1221,6 +1221,68 @@ check_object_rules(void)
 	checks += 7;
 }
 
+/* A program entry's load at offset, file_size bytes of file_size + extra of memory, at prot. */
+static erx_elf_load_t
+program_load(uint64_t offset, uint64_t file_size, uint64_t extra, uint32_t prot)
+{
+	return ((erx_elf_load_t){ .source_offset = offset,
+	    .segment = { .file_offset = offset, .file_size = file_size, .mem_size = file_size + extra, .prot = prot } });
+}
+
+/* Whether load, a value, shares. */
+static bool
+load_shares(erx_elf_load_t load, const uint8_t *file, uint64_t size)
+{
+	return (erx_fiasco_vm_program_shares(&load, file, size));
+}
+
+/*
+ * Which segments of a program entry map from its slice (erx_fiasco_vm_program_shares):
+ * read-only and read-execute ones on a page of their own, memory exactly their file
+ * bytes, zero to their last page's end or to the file's end, past which the archive's
+ * padding is zero. A start of a program laid out as the spawn bench's is (code 390,808
+ * bytes, read-only data 37,784, data 5,392) copies the data segment's bytes and nothing
+ * else.
+ */
+static void
+check_program_shares(void)
+{
+	enum { CODE = 390808, RODATA = 37784, DATA = 5392 };
+	const uint64_t rodata_at = (CODE + PAGE - 1) / PAGE * PAGE, data_at = rodata_at + (RODATA + PAGE - 1) / PAGE * PAGE;
+	const uint64_t size = data_at + DATA;
+	uint8_t *const file = calloc(1, (size_t)size);
+	const erx_elf_load_t bench[] = { program_load(0, CODE, 0, ERX_PROT_RX), program_load(rodata_at, RODATA, 0, ERX_PROT_R),
+	    program_load(data_at, DATA, 4 * PAGE, ERX_PROT_RW) };
+	uint64_t copied = 0;
+
+	current_case = "program_shares";
+	if (file == NULL)
+		fail("no memory for the program's file", size);
+	memset(file, 0xd4, CODE);
+	memset(file + rodata_at, 0x5a, RODATA);
+	memset(file + data_at, 0x77, DATA);
+	for (size_t at = 0; at < sizeof(bench) / sizeof(bench[0]); at++) {
+		if (!erx_fiasco_vm_program_shares(&bench[at], file, size))
+			copied += bench[at].segment.file_size;
+	}
+	printf("program copied %llu\n", (unsigned long long)copied);
+	if (copied != DATA)
+		fail("a start copied other than the data segment's bytes", copied);
+	if (load_shares(program_load(data_at, DATA, 0, ERX_PROT_RW), file, size))
+		fail("a writable program segment shared", data_at);
+	if (load_shares(program_load(rodata_at, RODATA, PAGE, ERX_PROT_R), file, size))
+		fail("a program segment with memory past its file bytes shared", rodata_at);
+	/* The code's last page holds a byte past it, which a shared map would show the task. */
+	file[CODE + 17] = 1;
+	if (erx_fiasco_vm_program_shares(&bench[0], file, size))
+		fail("a program segment shared over a nonzero tail", CODE + 17);
+	/* A segment that ends the file shares its last page: the archive pads it with zeroes. */
+	if (!load_shares(program_load(data_at, DATA, 0, ERX_PROT_R), file, size))
+		fail("a read-only segment that ends the file was copied", data_at);
+	free(file);
+	checks += 6;
+}
+
 /* An index always has twice the slots of the pages it might hold, and fills whole pages. */
 static void
 check_layout(void)
@@ -1886,6 +1948,7 @@ main(int argc, char **argv)
 	check_fpage_orders();
 	check_call_counts();
 	check_refused_object_map();
+	check_program_shares();
 	erx_backend_grow_table_clear(&table.runs);
 	if (records_held != 0)
 		fail("record pages left after every table was cleared", records_held);
