@@ -921,3 +921,82 @@ item(id: :file_core_share_driver_path, title: "files, a spawn's core share has n
   see(target: "docs/design-file-requests.md").
   tag(name: :planned_feature).
 }
+
+item(id: :file_handler_tmp_opens_erlang_label, title: "files, a /tmp open the handler resolves is the session Erlang's open, outside the program pool", severity: :high) {
+  tag(name: :security_residual).
+  body(text: """
+    A program's open that the handler resolves onto /tmp (a relative path, a path from an
+    open, a path through a link into /tmp) is opened by the handler's description process
+    through `erx_core_file` (erx_file_description.erl, init/7), and every step on it runs as the
+    session Erlang's image (`erx_core_file_nif.c`, core_step, `erx_file_thread_erlang()`). So it
+    is counted against neither the program's `prog_fds_max` (EMFILE) nor the pool programs
+    share (ENFILE), and once programs have filled the pool through the gate, a program can
+    take the 96 rows the Erlang's image keeps, until the session's own Erlang cannot open
+    /tmp: against design-file-requests.md, "Descriptions", the table's rows, where programs together hold at most the table less the reserve the Erlang keeps. The handler caps each program's
+    handler opens at prog_fds_max, so one program alone takes at most that many.
+    The design's fix is the handler's `open` control (design-file-requests.md, "The file gate
+    and the file thread", its counting rows and the row "A /tmp open the handler resolved is
+    a core open"): a port control on the program's port that opens the resolved names under
+    the program's image label with its table entry's rights, and a channel reply that hands
+    the program a core open, `{core, Index, Generation}`, so the open is counted where the
+    program's other opens are and a spawn shares it as a core open already is. That needs
+    the control in erx_program_drv.c, a core case of `open_reply` in abi/protocols/prog.txt,
+    liberx taking that reply as a core-way file object, and the handler resolving before it
+    opens. Charging the handler's own open to the program's label instead is no fix: the
+    open would close at the program's exit while a child that inherited the handler open
+    still uses it. Regression test: gate and handler opens mixed until the pool answers
+    ENFILE, then an open of the session's Erlang still succeeds.
+    """).
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+  see(target: "docs/design-programs.md#descriptors-and-files").
+}
+
+item(id: :file_core_header_ownership_text, title: "files, include/erx/file_core.h describes an owner description as a grant row", severity: :low) {
+  tag(name: :bug).
+  body(text: """
+    The header's summary says an owner description is a grant-table row and every program
+    record reaches ERX_FILE_OWNER_SESSION, while the core stores the owner's number directly,
+    answers /tmp's records itself and forwards the rest through each handler's owner. The
+    summary is to be rewritten around those representations and routes.
+    """).
+  see(target: "docs/design-file-requests.md#descriptions").
+}
+
+item(id: :tmp_hosted_seeds_on_the_c_tree, title: "files, the hosted /tmp seeds planted in erx_ramfs no longer reach the tree that serves /tmp", severity: :medium) {
+  tag(name: :bug).
+  body(text: """
+    /tmp in every runtime, hosted included, is the file core's C tree, so the hosted prim_file
+    test's seeds that planted faults in erx_ramfs and erx_ramfs_core (a setattr through the
+    node instead of the open, a clunk that keeps its charge, inode numbers from a counter in
+    the tree state) were dropped with the code-from-/tmp seed on erx_file_remote. Each fault
+    is to be checked as a seed of the C tree (test/host/erx_tmp_tree_test.rb) where that test
+    does not yet plant it; and design-tmp.md's Verification bullets on restart and the
+    hosted transcript are to say which form, the core's or the oracle's, each runs against.
+    """).
+  see(target: "docs/design-tmp.md#verification").
+}
+
+item(id: :tmp_hosted_transcript_core_form, title: "files, the hosted prim_file test still reads /tmp's grant, and two appenders on /tmp lose bytes", severity: :high) {
+  tag(name: :bug).
+  body(text: """
+    `make check-runtime-hosted` fails in test/integration/runtime_prim_file_test.rb on this
+    branch and passes on master: the hosted runtime's /tmp is the file core's, and the
+    transcript's steps written for erx_ramfs stop it. prim_file_compare.erl's tmp_held/1 and
+    the restart case ask /tmp's grant process (tmp_address/0, tmp_free/0 through
+    erx_file_remote:statfs/2), which the core form has none of, so the transcript ends there
+    and every later line (ns, resources, read-ahead, release opens) is missing. They need the
+    core's held and free figures from a probe of the core (a NIF beside erx_tmp_limit_nif/0),
+    or to move to the C tree's host test. Separately the "tmp append" case differs from
+    stock: two processes appending 200 bytes each to one /tmp file leave 203, not 400.
+    erx_core_file's write/2 takes the place from an fstat and then writes, two steps of the
+    core, so a write races the other appender; the tree appends at the size for an append
+    open, so the write's answer should carry the place it wrote (the tree's reply `at`)
+    and the offset follow from it, with no fstat. Further lines the release run answers
+    unlike stock (logs/p4fc7/prim-file-5.log of the fix): a call on a closed open answers
+    ebadf where stock answers einval (ipread, read); advise/4 answers ok for an unknown
+    advice, a negative offset or length and a closed file, where stock answers einval; a
+    stat of a 0444 file answers access read_write; and read_ahead serves cached bytes that
+    another writer has since changed.
+    """).
+  see(target: "docs/design-tmp.md#verification").
+}

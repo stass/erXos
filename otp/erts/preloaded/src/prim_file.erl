@@ -1233,7 +1233,7 @@ erx_cwd({target, _, Names, _} = Action) ->
     Found = case erx_where(Action) of
                 {release, _} -> erx_cwd_on_release(release_walk_nif(Names));
                 {grant, Grant, Where} -> erx_file_remote:set_cwd(Grant, Where);
-                {core, Entry, _} -> erx_image_cwd(erx_walked(Entry, Names, follow));
+                {core, Entry, Where} -> erx_core_cwd(Entry, Where, erx_walked(Entry, Names, follow));
                 {image, Entry, _} -> erx_image_cwd(erx_walked(Entry, Names, follow));
                 ended -> {error, eio}
             end,
@@ -1253,6 +1253,11 @@ erx_cwd(_Elsewhere) ->
 erx_image_cwd({passed, directory}) -> ok;
 erx_image_cwd({passed, _}) -> {error, enotdir};
 erx_image_cwd({stopped, Reply}) -> {resume, 1, Reply}.
+
+%% set_cwd's answer on /tmp: a directory the walk passed is erx_core_file's to judge,
+%% since the tree keeps a mode whose search bit chdir needs.
+erx_core_cwd(Entry, Where, {passed, directory}) -> erx_core_file:set_cwd(erx_core_where(Entry, Where));
+erx_core_cwd(_Entry, _Where, Walked) -> erx_image_cwd(Walked).
 
 erx_cwd_on_release({[], ok}) -> ok;
 erx_cwd_on_release({[_ | _] = Kinds, ok}) ->

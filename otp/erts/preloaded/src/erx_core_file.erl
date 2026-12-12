@@ -37,7 +37,7 @@ reads a path, the code server included.
          identity/1, read_file/1]).
 -export([open/2, open_flags/3, opened_type/1, dirents/1, set_open/2]).
 -export([close/1, read/2, read_line/1, pread/2, pread/3, write/2, pwrite/2, pwrite/3, position/2,
-         truncate/1, sync/1, datasync/1, advise/4, allocate/3, read_handle_info/2, sendfile/8,
+         truncate/1, sync/1, datasync/1, advise/4, allocate/3, read_handle_info/2, copy/3, sendfile/8,
          ipread_s32bu_p32bu/3]).
 -export([on_load/0]).
 
@@ -164,9 +164,12 @@ identity({target, Names, _Rights}) ->
         Error -> Error
     end.
 
+%% As chdir: a directory without its search bit is eacces. /tmp keeps one owner, so the
+%% bit is the owner's, as the tree's own lookup reads it (erx_tmp_tree.c, searchable).
 set_cwd({target, Names, _Rights}) ->
     case info_nif(Names) of
-        {ok, {directory, _, _, _, _, _, _, _}} -> ok;
+        {ok, {directory, Mode, _, _, _, _, _, _}} when Mode band 8#100 =/= 0 -> ok;
+        {ok, {directory, _, _, _, _, _, _, _}} -> {error, eacces};
         {ok, _} -> {error, enotdir};
         Error -> Error
     end.
@@ -502,21 +505,19 @@ advise(Fd, _Offset, _Length, _Advise) -> on_open(Fd, fun(_) -> ok end).
 
 allocate(Fd, _Offset, _Length) -> on_open(Fd, fun(_) -> {error, enotsup} end).
 
+%% file:copy/3 between two of this module's opens lands here, as between two of
+%% prim_file's it lands in prim_file:copy/3, and copies as that does: through
+%% the opens, a read and a write per chunk, in the caller's process.
+copy(#file_descriptor{module = ?MODULE} = Source, #file_descriptor{module = ?MODULE} = Dest, Length)
+  when is_integer(Length), Length >= 0; is_atom(Length) ->
+    file:copy_opened(Source, Dest, Length).
+
 sendfile(_Fd, _Socket, _Offset, _Bytes, _ChunkSize, _Headers, _Trailers, _Flags) ->
     {error, enotsup}.
 
-%% As stock's: the 32-bit size and offset at Offset, then the bytes they name.
+%% As stock's, by the one decoder of a pointer block (erx_file_remote:pointer_block/3).
 ipread_s32bu_p32bu(Fd, Offset, MaxSize) ->
-    maybe
-        {ok, <<Size:32, Pointer:32>>} ?= pread(Fd, Offset, 8),
-        true ?= is_integer(MaxSize) andalso Size =< MaxSize orelse MaxSize =:= infinity orelse {error, einval},
-        {ok, Data} ?= pread(Fd, Pointer, Size),
-        {ok, {Size, Data}}
-    else
-        eof -> eof;
-        {ok, _} -> eof;
-        Error -> Error
-    end.
+    erx_file_remote:pointer_block(fun(At, Count) -> pread(Fd, At, Count) end, Offset, MaxSize).
 
 read_handle_info(Fd, Options) ->
     try

@@ -50,7 +50,10 @@ module Erx
       'erx_file_record' => %w[lists:append/1 lists:foldl/3 lists:keysort/2 lists:nthtail/2 lists:reverse/1
                               lists:unzip/1 lists:zip/2 proplists:get_value/2],
       # The grammar's builders (sort_list/5), which only a program's start calls.
-      'erx_prog_grammar' => %w[lists:sort/1]
+      'erx_prog_grammar' => %w[lists:sort/1],
+      # copy/3 between two of /tmp's opens, which only file:copy/3 calls: the caller is
+      # file's, so file is loaded, as prim_file's copy/3 relies on.
+      'erx_core_file' => %w[file:copy_opened/3]
     }.transform_values { |calls| calls.to_set.freeze }.freeze
 
     # A remote call of a module's import table.

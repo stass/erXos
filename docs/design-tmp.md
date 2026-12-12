@@ -871,10 +871,10 @@ Seeded: a callback that calls a process of its own, as a tree process
 * **Code from `/tmp`, cold.** In a fresh hosted runtime whose first use
   of `/tmp` is the code server's, a lookup of a missing module through
   `/tmp` on the code path answers `{error, nofile}` within a deadline,
-  and a module written there loads, with no module of `xref`'s serving
-  or client set loaded by either. Seeded: a start that skips one module
-  of the generated list; a module `erx_file_remote` calls left out of
-  the preload list.
+  and a module written there loads, with no other module loaded by
+  either: the path is `erx_core_file`, preloaded, whose calls the
+  preload rule (`tools/lib/erx/preload_calls.rb`) holds to BIFs and
+  preloaded modules, and whose test plants a call outside them.
 * **Grammar on the local route.** Names and link texts over every bound
   or holding forbidden bytes, sent to `/tmp`'s grant as local messages,
   each refused before a callback, and the largest valid ones accepted.

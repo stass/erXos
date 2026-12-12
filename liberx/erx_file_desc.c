@@ -419,10 +419,12 @@ erx_file_tmp_open(erx_file_core_t *c, uint64_t label, erx_ns_names_t names, enum
     unsigned int options, uint32_t mode, erx_file_entry_t entry, int64_t now, erx_file_tmp_answer_t *a)
 {
 	uint32_t lack = 0;
+	int error;
 
 	memset(a, 0, sizeof(*a));
-	return (erx_file_leave(c, answered(tmp_open(c, label, names, access, options, mode, entry, now, a, &lack),
-	    lack, a)));
+	/* Its own statement, so lack is read after tmp_open sets it. */
+	error = tmp_open(c, label, names, access, options, mode, entry, now, a, &lack);
+	return (erx_file_leave(c, answered(error, lack, a)));
 }
 
 /*

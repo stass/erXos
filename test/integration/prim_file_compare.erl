@@ -26,12 +26,6 @@
 main([_, "seeded", Seed]) ->
     seeded(Seed),
     erlang:halt(0);
-%% The /tmp transcript with a seeded fault loaded: a client beam by code:load_binary (the
-%% client is preloaded), any other module from the seed's directory on the code path.
-main([_, "tmp-seeded", Seed]) ->
-    load_seeded_client(Seed),
-    tmp(<<>>, "release"),
-    erlang:halt(0);
 %% Only the steps that show a charge kept past the close, for a seed whose leak would fill
 %% /tmp before the whole transcript reaches them.
 main([_, "tmp-held", Seed]) ->
@@ -1665,10 +1659,11 @@ charge(_Name, Size) ->
 %% Code from /tmp in a runtime whose first use of /tmp is the code server's: a path
 %% with /tmp on it, a module found nowhere (the code server lists /tmp and reads a missing
 %% file in its own process, under a deadline), then a prepared .beam written there and
-%% loaded. None of the modules the serving processes call may be loaded by these steps.
+%% loaded. No module but the one written may be loaded by these steps: /tmp's path is
+%% erx_core_file, preloaded, and a module loaded on that path would ask the code server,
+%% which is the caller.
 cold() ->
     {ok, Beam} = prim_file:read_file(<<"/test/cold/tmp_cold.beam">>),
-    Serving = erx_ramfs_serving:modules(),
     %% Nothing is formatted between the two snapshots: formatting loads modules itself.
     Before = erlang:loaded(),
     true = code:add_patha("/tmp"),
@@ -1682,10 +1677,9 @@ cold() ->
            end,
     After = erlang:loaded(),
     Show = fun(Step, Result) -> io:format("cold ~s\t~0tp~n", [Step, Result]) end,
-    Show("serving missing at start", [M || M <- Serving, not lists:member(M, Before)]),
     Show("missing", Missing),
     [Show(Step, Result) || {Step, Result} <- Rest],
-    Show("serving loaded by it", [M || M <- Serving, not lists:member(M, Before), lists:member(M, After)]).
+    Show("loaded by it", [M || M <- After, not lists:member(M, Before), M =/= tmp_cold]).
 
 deadline(Millis, Fun) ->
     {Pid, Ref} = spawn_monitor(fun() -> exit({result, Fun()}) end),

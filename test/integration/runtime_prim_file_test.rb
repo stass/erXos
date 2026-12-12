@@ -694,19 +694,6 @@ class RuntimePrimFileTest < Minitest::Test
 
   public
 
-  # Each caught line must differ from the unseeded run's, which is the one design-tmp.md
-  # and stock agree on, so the named line is what shows the fault.
-  Erx::PrimFileSeeds::TMP_SEEDS.select { |seed| %w[tmp-seeded tmp-held].include?(seed.mode) }.each do |seed|
-    define_method(:"test_seeded_#{seed.name.tr('-', '_')}_is_caught") do
-      transcript = table(seeded_tmp_run(seed))
-      refute_empty transcript.keys.grep(/\Atmpx? /), "/tmp lines were printed under #{seed.name}"
-      seed.caught.each do |key|
-        assert transcript.key?(key), "#{key} is in the seeded run under #{seed.name}"
-        refute_equal table(@fixture.release).fetch(key), transcript.fetch(key), "#{seed.name} left #{key} as it was"
-      end
-    end
-  end
-
   # The `tmp-held` run without a fault prints what the whole transcript does at those
   # steps, so a seed caught there is caught by its fault and not by the run being partial.
   def test_the_held_steps_alone_agree_with_the_whole_transcript
@@ -716,26 +703,16 @@ class RuntimePrimFileTest < Minitest::Test
     alone.each { |key, value| assert_equal whole.fetch(key), value, key }
   end
 
-  # The unseeded run of the cold case: a fresh runtime, every serving module loaded at
-  # start, a missing module answered, a prepared beam loaded from /tmp and none of the
-  # serving modules loaded by those steps.
+  # The cold case: a fresh runtime, a missing module answered, a prepared beam loaded from
+  # /tmp and no other module loaded by those steps, since /tmp's path is erx_core_file,
+  # which the preload rule holds to BIFs and preloaded modules.
   def test_code_from_tmp_in_a_cold_runtime
     output, status = cold_run('none')
     cold = table(output)
     assert_equal 0, status.exitstatus, output.last(20).join("\n")
-    assert_equal({ 'cold serving missing at start' => '[]', 'cold missing' => '{error,nofile}',
-                   'cold write' => 'ok', 'cold load' => '{module,tmp_cold}', 'cold call' => 'cold', 'cold serving loaded by it' => '[]' },
-                 cold.slice(*%w[cold\ serving\ missing\ at\ start cold\ missing cold\ write cold\ load cold\ call
-                                cold\ serving\ loaded\ by\ it]))
-  end
-
-  # A module erx_file_remote calls that is not preloaded: the code server, which is /tmp's
-  # client, halts the node with the error handler's message.
-  def test_seeded_cold_unpreloaded_client_call_is_caught
-    output, status = cold_run('cold-unpreloaded-client-call')
-    refute_equal 0, status.exitstatus, 'the node halted'
-    assert_match(/called the unloaded module/, output.join("\n"))
-    refute table(output).key?('cold call'), 'the case did not finish'
+    assert_equal({ 'cold missing' => '{error,nofile}', 'cold write' => 'ok', 'cold load' => '{module,tmp_cold}',
+                   'cold call' => 'cold', 'cold loaded by it' => '[]' },
+                 cold.slice(*%w[cold\ missing cold\ write cold\ load cold\ call cold\ loaded\ by\ it]))
   end
 
   private

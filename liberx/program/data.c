@@ -133,7 +133,8 @@ cell_answered(uint32_t slot, uint32_t number)
 
 /*
  * The gate call: the call word and the head into the message words, its reply's words back.
- * The status of erx_ipc_call, and the reply's words in *words.
+ * The status of erx_ipc_call, and the reply's words in *words: none unless it succeeded,
+ * since a failed call leaves its tag unwritten.
  */
 static int
 gate_call(uint32_t slot, uint32_t number, const void *head, size_t len, uint64_t reply[static ERX_MSG_WORDS],
@@ -151,9 +152,12 @@ gate_call(uint32_t slot, uint32_t number, const void *head, size_t len, uint64_t
 	for (size_t word = 0; word < words_out; word++)
 		(void)erx_utcb_mr_store(erx_utcb_self(), word, msg[word]);
 	(void)erx_msgtag_raw_words_set(&tag, words_out);
+	*words = 0;
 	status = erx_ipc_call(erx_prog_self()->file_gate.raw, tag, ERX_WAIT_FOREVER, ERX_WAIT_FOREVER, &got);
+	if (status != ERX_OK)
+		return (status);
 	*words = erx_msgtag_raw_words_get(got.raw) < ERX_MSG_WORDS ? erx_msgtag_raw_words_get(got.raw) : ERX_MSG_WORDS;
-	for (size_t word = 0; status == ERX_OK && word < *words; word++)
+	for (size_t word = 0; word < *words; word++)
 		(void)erx_utcb_mr_load(erx_utcb_self(), word, &reply[word]);
 	return (status);
 }

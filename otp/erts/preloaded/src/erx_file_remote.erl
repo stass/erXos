@@ -56,6 +56,8 @@
 
 -module(erx_file_remote).
 
+%% The pointer block's decoder, which erx_core_file reads /tmp's with.
+-export([pointer_block/3]).
 %% erx_path's callbacks on a grant, and how prim_file reads a walk's reply.
 -export([walk/2, link_text/2, passed/2]).
 %% How a reply is read, for the fuzz target (test/erlang/erx_file_remote_fuzz.erl):
@@ -835,19 +837,25 @@ read_placed(File, Offset, Size) ->
 -spec ipread_s32bu_p32bu(#file_descriptor{}, term(), term()) ->
           {ok, {non_neg_integer(), non_neg_integer(), binary() | eof}} | eof |
           {error, posix() | badarg}.
-ipread_s32bu_p32bu(Fd, Offset, Infinity) when is_atom(Infinity) ->
-    ipread_s32bu_p32bu(Fd, Offset, (1 bsl 31) - 1);
-ipread_s32bu_p32bu(Fd, Offset, MaxSize) when is_integer(Offset), is_integer(MaxSize) ->
-    on_open(Fd, fun(File) -> read_pointer_block(File, Offset, MaxSize) end);
-ipread_s32bu_p32bu(_, _, _) ->
-    {error, badarg}.
+ipread_s32bu_p32bu(Fd, Offset, MaxSize) ->
+    on_open(Fd, fun(File) -> pointer_block(fun(At, Count) -> read_at(File, At, Count) end, Offset, MaxSize) end).
 
-read_pointer_block(_, Offset, MaxSize)
+%% The rule above over Read(At, Count), which answers {ok, Bytes}, eof or {error, _}:
+%% erx_core_file's ipread_s32bu_p32bu/3 is this over its own reads.
+-spec pointer_block(fun((non_neg_integer(), non_neg_integer()) -> {ok, binary()} | eof | {error, term()}),
+                    term(), term()) ->
+          {ok, {non_neg_integer(), non_neg_integer(), binary() | eof}} | eof | {error, posix() | badarg}.
+pointer_block(Read, Offset, Infinity) when is_atom(Infinity) ->
+    pointer_block(Read, Offset, (1 bsl 31) - 1);
+pointer_block(_, Offset, MaxSize)
+  when not is_integer(Offset); not is_integer(MaxSize) ->
+    {error, badarg};
+pointer_block(_, Offset, MaxSize)
   when Offset < 0; Offset > ?ERX_OFF_MAX; MaxSize >= 1 bsl 31; MaxSize < -?ERX_OFF_MAX - 1 ->
     {error, einval};
-read_pointer_block(File, Offset, MaxSize) ->
-    case read_at(File, Offset, 8) of
-        {ok, <<Size:32, At:32>>} when Size =< MaxSize -> pointed_data(read_at(File, At, Size), Size, At);
+pointer_block(Read, Offset, MaxSize) ->
+    case Read(Offset, 8) of
+        {ok, <<Size:32, At:32>>} when Size =< MaxSize -> pointed_data(Read(At, Size), Size, At);
         {ok, _} -> eof;
         eof -> eof;
         {error, _} = Error -> Error
