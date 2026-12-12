@@ -765,7 +765,7 @@ time, so the same inputs give the same bytes and no host metadata leaks
 into a package. The image names no device or socket.
 
 **The supplement variant.** A supplement file of a slot's system partition
-([design-storage.md](design-storage.md#data-model), "A supplement file")
+([design-storage.md](design-storage.md#data-model), "What each format holds")
 is the same container, three parts with the same decoder, with a header
 of kind `supplement`. It is no app: its image holds the applications of
 one manifest row's release that the boot image lacks, under `lib/`, and
