@@ -118,7 +118,8 @@ static void	task_delete_tree(uint32_t);
 static void	task_delete(uint64_t);
 static bool	task_segment_load(uint32_t, const uint8_t *, const erx_elf_load_t *, uint64_t);
 static bool	task_segment_share(uint32_t, uint32_t, const erx_elf_load_t *, uint64_t);
-static int	task_image_slice(uint32_t, uint32_t *);
+static const char	*task_slices_make(void);
+static int	task_image_slice(uint32_t, erx_entry_kind_t, uint32_t *);
 static int	task_fill_pages(uint32_t, const void *);
 static int	task_fill_paged(uint32_t, const void *);
 static int	task_fill_child(uint32_t, const void *);
@@ -138,7 +139,7 @@ static erx_backend_grow_table_t task_rows;
  */
 static erx_backend_grow_table_t task_spaces;
 static const erx_pack_view_t *task_archive;
-/* By archive entry: its image slice's object record index plus one, or 0 before its first map. */
+/* By archive entry: its kept slice's object record index plus one (task_slices_make), or 0 for an entry with none. */
 static erx_backend_grow_table_t task_image_slices;
 /* One plan at a time, as the service runs one body: too large for its stack to spare. */
 static erx_elf_plan_t task_plan;
@@ -227,7 +228,7 @@ erx_fiasco_task_table_init(const erx_grant_effective_t *system)
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->threads[0] = ERX_FIASCO_TASK_THREAD_STARTED;
 	/* The first thread, which bootstrap started, is a worker; the service thread sits at its seat. */
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->seat[0] = 0;
-	return (NULL);
+	return (task_slices_make());
 }
 
 void
@@ -654,7 +655,7 @@ task_segment_load(uint32_t task, const uint8_t *image, const erx_elf_load_t *loa
  * One read-only or read-execute segment of an image or program entry: the entry's own
  * pages in the archive, mapped from its slice at the segment's protection. The pack tool
  * stores an image entry's such segment whole from a page boundary, zero past its file
- * bytes, which the file check at the slice's making holds, and a program entry's segment
+ * bytes, which the file check the slice's gate takes holds, and a program entry's segment
  * maps here only when its file lays it out so (erx_fiasco_vm_program_shares), so its
  * pages are the slice's from its file offset; the map refuses an offset off a page and
  * pages past the slice.
@@ -670,25 +671,52 @@ task_segment_share(uint32_t task, uint32_t slice, const erx_elf_load_t *load, ui
 	    ERX_OK && erx_fiasco_vm_image_map(task, slice, start, size, load->source_offset, load->segment.prot) == ERX_OK);
 }
 
-/* The entry's slice, made at the entry's first map and the same for every later one. */
-static int
-task_image_slice(uint32_t entry, uint32_t *slice)
+/*
+ * Every image and program entry's slice, at the root's start, before any domain is
+ * admitted: the table's rows, one per archive entry, and each slice's object record take
+ * their root pool pages here, so no map takes one, and the pool the root's startup check
+ * reads is already short of them. A boot whose pool cannot hold them stops here. An entry
+ * whose run has no page of its own gets no slice, and every map of it is refused.
+ */
+static const char *
+task_slices_make(void)
 {
-	uint32_t *row;
+	erx_pack_entry_t file;
+	uint32_t slice;
 	int status;
 
-	/* entry names an entry of the archive, so entry + 1 does not wrap. */
-	if (erx_backend_grow_table_room(&task_image_slices, entry + 1) != ERX_OK)
-		return (ERX_ENOMEM);
-	row = erx_backend_grow_table_at(&task_image_slices, entry);
-	if (*row == 0) {
-		status = erx_fiasco_slice_image(entry, slice);
+	if (task_archive == NULL)
+		return (NULL);
+	if (erx_backend_grow_table_room(&task_image_slices, task_archive->header.nentries) != ERX_OK)
+		return ("memory: the pool cannot hold the table of entry slices");
+	for (uint32_t entry = 0; entry < task_archive->header.nentries; entry++) {
+		if (!erx_pack_entry_at(task_archive, entry, &file) ||
+		    (file.kind != ERX_ENTRY_IMAGE && file.kind != ERX_ENTRY_PROGRAM))
+			continue;
+		status = erx_fiasco_slice_image(entry, &slice);
+		if (status == ERX_ERANGE)
+			continue;
 		if (status != ERX_OK)
-			return (status);
-		*row = *slice + 1;
+			return ("memory: the pool cannot hold a slice for every image and program entry");
+		*(uint32_t *)erx_backend_grow_table_at(&task_image_slices, entry) = slice + 1;
 	}
+	return (NULL);
+}
+
+/*
+ * The entry's slice, which task_slices_make made, made code for this map once the entry's
+ * verdict is good (erx_fiasco_slice_code). entry names an entry of the archive, whose rows
+ * task_slices_make made room for; no row, or a row of 0, is an entry with no slice.
+ */
+static int
+task_image_slice(uint32_t entry, erx_entry_kind_t kind, uint32_t *slice)
+{
+	const uint32_t *const row = erx_backend_grow_table_at(&task_image_slices, entry);
+
+	if (row == NULL || *row == 0)
+		return (ERX_EINVAL);
 	*slice = *row - 1;
-	return (ERX_OK);
+	return (erx_fiasco_slice_code(entry, kind, *slice));
 }
 
 /*
@@ -730,7 +758,7 @@ task_image_entry(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_memory_
  * through erx_image_plan, or a program entry, an ELF executable (the test
  * launcher's and a session's programs), through erx_elf_plan; any other entry is refused. Only a program linked at
  * fixed addresses can load, as there is no relocation here. Either entry is read only
- * once its file has a good verdict, which its slice's making takes. An image entry's
+ * once its file has a good verdict, which its slice's gate takes (erx_fiasco_slice_code). An image entry's
  * read-only and read-execute segments, and a program entry's that its file lays out on
  * pages of their own (erx_fiasco_vm_program_shares), are the entry's slice's pages,
  * shared by every space that runs it and writable by none; every other segment is
@@ -757,15 +785,8 @@ erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, const erx_fias
 	    (file.kind != ERX_ENTRY_IMAGE && file.kind != ERX_ENTRY_PROGRAM))
 		return (ERX_EINVAL);
 	bytes = task_archive->bytes + file.data_off;
-	/*
-	 * An image entry's verdict the root's thread took before the request, and its slice's
-	 * making refuses it without a good one; a program entry's the service takes here,
-	 * hashing the file once. status is still task_image_entry's ERX_OK for an image entry.
-	 */
-	if (file.kind == ERX_ENTRY_PROGRAM)
-		status = erx_fiasco_slice_program_check(index);
-	if (status == ERX_OK)
-		status = task_image_slice(index, &slice);
+	/* Nothing reads the file before its verdict is good. */
+	status = task_image_slice(index, file.kind, &slice);
 	if (status != ERX_OK)
 		return (status);
 	planned = file.kind == ERX_ENTRY_IMAGE ? erx_image_plan(bytes, (size_t)file.data_size, &task_plan, &error) :

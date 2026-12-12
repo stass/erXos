@@ -9,7 +9,8 @@
  * a run of whole archive entries whose pages are the archive's own, so a map of it
  * reads the archive's bytes (vm.c); its record keeps the run, from which a task's
  * erx_release_entry is answered, since a task holds no index. Only the service thread
- * runs these bodies, one at a time. The root's file verdicts (verdict.h) are kept here:
+ * runs these bodies, one at a time; the root's first thread makes the entries' kept
+ * slices (erx_fiasco_slice_image) before the service thread starts. The root's file verdicts (verdict.h) are kept here:
  * the bodies read them, the release entry's check and a program entry's map set them, and
  * erx_fiasco_image_check, which a root thread runs before its image map, sets them in
  * that thread.
@@ -22,7 +23,6 @@
 #include "blake3/blake3.h"
 #include "erx/abi.h"
 #include "erx/pack.h"
-#include "liberx/backend/fiasco/cache.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service.h"
@@ -100,21 +100,32 @@ erx_fiasco_image_check(uint64_t image, uint64_t entry)
 	return (erx_fiasco_verdict_check(&slice_verdicts, archive, (uint32_t)entry, &hasher));
 }
 
-/* The service's hasher, as for a task's erx_release_entry check. */
+/*
+ * A program entry's verdict the service takes here, with its own hasher, as for a task's
+ * erx_release_entry check; an image entry's the root's thread took before its request
+ * (erx_fiasco_image_check), and the service only reads it.
+ */
 int
-erx_fiasco_slice_program_check(uint32_t entry)
+erx_fiasco_slice_code(uint32_t entry, erx_entry_kind_t kind, uint32_t object)
 {
-	return (erx_fiasco_verdict_check(&slice_verdicts, erx_fiasco_task_archive(), entry, &slice_hasher));
+	int status = ERX_ECORRUPT;
+
+	if (kind == ERX_ENTRY_PROGRAM)
+		status = erx_fiasco_verdict_check(&slice_verdicts, erx_fiasco_task_archive(), entry, &slice_hasher);
+	else if (erx_fiasco_verdict_good(&slice_verdicts, entry))
+		status = ERX_OK;
+	if (status != ERX_OK)
+		return (status);
+	erx_fiasco_vm_slice_code(object);
+	return (ERX_OK);
 }
 
 /*
- * The entry's file has its verdict first (erx_fiasco_image_check for an image entry,
- * erx_fiasco_slice_program_check for a program entry). The slice is
- * the root's and its one handle goes at once: it is kept (erx_fiasco_object_keep), and
- * with no handle no destroy can name it. The keep comes before the close, which would
- * otherwise end an object with no reference. The root's budget is
- * never destroyed, so no budget's walk ends it either. The create gives the record, so
- * nothing looks the new handle up.
+ * The slice is the root's and its one handle goes at once: it is kept
+ * (erx_fiasco_object_keep), and with no handle no destroy can name it. The keep comes
+ * before the close, which would otherwise end an object with no reference. The root's
+ * budget is never destroyed, so no budget's walk ends it either. The create gives the
+ * record, so nothing looks the new handle up.
  */
 int
 erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
@@ -124,8 +135,6 @@ erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
 	uint64_t handle;
 	int status;
 
-	if (!erx_fiasco_verdict_good(&slice_verdicts, entry))
-		return (ERX_ECORRUPT);
 	status = slice_run(&request, &fill);
 	if (status == ERX_OK)
 		status = erx_fiasco_object_root_make(ERX_KIND_IMAGE_SLICE, slice_fill, &fill, &handle, object);
@@ -133,8 +142,6 @@ erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
 		return (status);
 	erx_fiasco_object_keep(*object);
 	(void)erx_fiasco_object_root_close(handle);
-	erx_fiasco_vm_slice_code(*object);
-	erx_fiasco_cache_make_coherent(fill.window, (size_t)fill.size);
 	return (ERX_OK);
 }
 

@@ -1543,8 +1543,8 @@ item(id: :fiasco_backend_task_first_check_release, title: "Fiasco backend, a tas
 item(id: :fiasco_backend_no_test_reaches_service, title: "Fiasco backend, no test reaches the service's refusal of an image entry without a good...", severity: :medium) {
   body(text: """
     Fiasco backend, no test reaches the service's refusal of an image entry without a
-    good verdict (`liberx/backend/fiasco/slice.c` `erx_fiasco_slice_image`, and
-    `erx_fiasco_task_image_map_body` making the slice before `erx_image_plan` reads the entry):
+    good verdict (`liberx/backend/fiasco/slice.c` `erx_fiasco_slice_code`, and
+    `erx_fiasco_task_image_map_body` taking it before `erx_image_plan` reads the entry):
     the root's `erx_image_map` checks first, so no suite sends the service an unchecked image
     entry, and deleting either guard fails nothing. A native_space case that calls
     `erx_fiasco_service_call(ERX_FIASCO_CALL_IMAGE_MAP)` directly for a damaged image entry and
@@ -2843,6 +2843,25 @@ item(id: :libc_test_pool_counts_kept_slices, title: "libc-test's pool line count
     starts before it reads the pool; or, by construction, the root reserves the table rows and
     object records for every program and image entry of the archive at erx_fiasco_root_up, so
     no first map takes a pool page and no suite that counts the pool needs a warm-up.
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  tag(name: :bug).
+  closed(as: :done, note: "erx_fiasco_root_up makes every image and program entry's kept slice before any domain is admitted, and an entry's first map only makes its slice code once its verdict is good, so no map takes a pool page. native_task's yield case, again the suite's first launch, counts the pool across it with no warm-up; libc-test's guest makes its pool read after erx_fiasco_root_up the same way, though no libc-test boot has run on it.").
+}
+
+item(id: :root_startup_counts_entry_slices, title: "The packer's startup estimate does not count the archive's entry slices", severity: :medium) {
+  body(text: """
+    erx_fiasco_root_up makes a kept slice for every image and program entry of the archive
+    (design-fiasco.md, "The call table", erx_image_map): a 4-byte row per archive entry in the
+    service's table of entry slices, and an object record and a vm record per image or program
+    entry, all root pool pages. The boot's own check (root.c root_memory_fits) reads the pool
+    after them, but RootStartup.boot_kept (tools/lib/erx/root_startup.rb) adds only fixed
+    figures, and root_withheld, the platform record's measured figure, was measured before the
+    slices were made at boot. As program entries are added, the margin shrinks with no packer
+    change, until RootStartup.check_boot fails or an archive the packer passed is refused at
+    boot with "root_memory is more than this machine gives the root". Fix: derive a term in
+    boot_kept from the archive's entry counts and the record sizes the build knows, rounded to
+    pages, and re-measure root_withheld's figures in design-fiasco.md.
     """).
   see(target: "docs/design-fiasco.md#the-call-table").
   tag(name: :bug).

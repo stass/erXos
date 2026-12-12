@@ -98,7 +98,11 @@ int	erx_fiasco_vm_slice_create(uint32_t object, uintptr_t window, uint64_t size,
  */
 int	erx_fiasco_vm_image_map(uint32_t task, uint32_t object, uint64_t addr, uint64_t size, uint64_t offset, uint32_t prot)
 	    ERX_WARN_UNUSED_RESULT;
-/* Marks a slice an image or program entry's code slice (erx_fiasco_slice_image alone), which the image map may execute. */
+/*
+ * Makes a slice an image or program entry's code slice (erx_fiasco_slice_code alone), which
+ * the image map may map: the first call cleans and invalidates the slice's pages for
+ * instruction fetch and then marks it; a later one finds it marked and does neither.
+ */
 void	erx_fiasco_vm_slice_code(uint32_t object);
 /* A slice's run of archive entries; another kind of object is ERX_ETYPE. */
 int	erx_fiasco_vm_slice_entries(uint32_t object, uint32_t *first, uint32_t *count) ERX_WARN_UNUSED_RESULT;

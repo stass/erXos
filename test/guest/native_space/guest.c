@@ -2019,11 +2019,12 @@ image_task_run(uint32_t entry, uint64_t budget, uint64_t argument)
 /*
  * The program packed as an image entry (docs/design-fiasco.md, "The call table",
  * erx_image_map): every task that runs it maps its code and read-only data from the
- * archive's own pages, through one slice the service makes at the entry's first map and
- * charges to the root, and copies only its writable data.
+ * archive's own pages, through one slice the root makes at its start and charges to
+ * itself, and copies only its writable data.
  *
  * The first map is in a space under a budget of its own, which the case destroys once
- * that task has ended; every later task still runs, so the slice outlived the budget.
+ * that task has ended; every later task still runs, so nothing the first map made the
+ * slice code with ended with that budget.
  * A map of the image entry copies only the program's writable file bytes, as the same
  * program's program entry does (case_program_shared). Each task finds the program's writable word
  * as linked, though the task before it wrote it. A task that writes its own code faults

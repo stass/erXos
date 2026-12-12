@@ -591,10 +591,16 @@ erx_fiasco_vm_slice_create(uint32_t object, uintptr_t window, uint64_t size, uin
 	return (ERX_OK);
 }
 
+/* A slice's run is the archive's own contiguous pages, so its first page's window starts them all. */
 void
-erx_fiasco_vm_slice_code(uint32_t object)
+erx_fiasco_vm_slice_code(uint32_t index)
 {
-	vm_object(object)->traits.code = true;
+	vm_object_t *const object = vm_object(index);
+
+	if (object->traits.code)
+		return;
+	erx_fiasco_cache_make_coherent(erx_backend_vm_window(&object->table, VM_OBJECT_AREA_START), (size_t)object->size);
+	object->traits.code = true;
 }
 
 int

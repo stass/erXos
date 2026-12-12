@@ -84,7 +84,7 @@ int	erx_fiasco_object_carve(const erx_fiasco_caller_t *caller, erx_create_kind_t
 	    uint64_t *handle) ERX_WARN_UNUSED_RESULT;
 /*
  * The root's own create, charged to the root's budget, of an object no request names a
- * budget for: the time page, and an image entry's slice (erx_fiasco_slice_image), with the
+ * budget for: the time page, and an image or program entry's slice (erx_fiasco_slice_image), with the
  * record's index in *record for the root's own use of what it made.
  */
 int	erx_fiasco_object_root_make(erx_create_kind_t kind, erx_fiasco_object_fill_t fill, const void *request,

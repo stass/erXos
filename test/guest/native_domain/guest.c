@@ -2882,8 +2882,7 @@ erx_fiasco_root_main(void)
 	}
 	say_case("library", true);
 	/*
-	 * The first run takes the root's and the service's tables' pages, and each runtime's
-	 * first map makes its image's slice, which the root keeps, and the first sub-space a
+	 * The first run takes the root's and the service's tables' pages, and the first sub-space a
 	 * domain makes grows the root's tables, so none of them is counted. The runtimes' runs end
 	 * at their spoiled boot pages.
 	 */
