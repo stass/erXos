@@ -93,13 +93,16 @@ module Erx
 # * receiver_ended runs test/guest/programs/heldio.c, whose fstat of a descriptor its spec
 #   names is a record carried to its port's owner, under a stand-in owner that takes it
 #   and exits without an answer; the comment at the case says what it proves.
-# * stdio runs fileio with two paths: it copies 768 KiB of a file the shell wrote to another
-#   through musl's stdio in parts of 4 KiB, and the shell counts the file requests the
-#   handler takes, by a call trace of erx_prog_handler_core:from_program/2 read after
-#   erlang:trace_delivered/1: each open is an absolute path in /tmp, which the file core
-#   answers through the gate, so the opens, the reads, the writes, the fstats and the
-#   closes reach the session's Erlang 0 times (docs/design-file-requests.md, "Counting
-#   tests"), and the copy reads back the same.
+# * stdio runs fileio with two paths twice: each time it copies 768 KiB of a file the shell
+#   wrote to another through musl's stdio in parts of 4 KiB, the copy reads back the same,
+#   and the shell counts the file requests the handler takes, by a call trace of
+#   erx_prog_handler_core:from_program/2 read after erlang:trace_delivered/1. The first
+#   copy names absolute paths in /tmp, which the file core answers through the gate, so
+#   the opens, the reads, the writes, the fstats and the closes reach the session's Erlang
+#   0 times (docs/design-file-requests.md, "Counting tests"). The second names the same
+#   files relative to its working directory, /tmp, which the program's handler opens, so
+#   the copy is 12 reads and 12 writes of one data slot each: a stream buffers st_blksize
+#   bytes (docs/design-programs.md, "Request size").
 # * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp: its mkdir,
 #   stat, lstat, rename, unlink, rmdir, remove, access, chmod and truncate are path
 #   requests the handler resolves over the program's namespace, and its fsync, fdatasync,
@@ -182,6 +185,9 @@ module Erx
     # handler, which first makes the program's holder entry unless holder is false: its
     # descriptor, with the copies written {hand, I}, bound to D, and its number to H, each
     # variable's name ending in suffix. rights gives a ring's and a reader page's handle rights.
+    # Each case drops the holder entry it made once its program has ended: the command
+    # server gives later handler starts the same pids, and a start whose pid still has a
+    # holder is refused einval (erx_prog_handler_core's holder_errno).
     def hand_off(pid, rights, suffix: '', holder: true)
       "#{holder ? "ok = erx_pipe_nif:program_holder(#{pid}), " : ''}" \
         "{ok, Ring#{suffix}, RPage#{suffix}} = erx_pipe_nif:make_lane(65536), " \
@@ -217,7 +223,9 @@ module Erx
          (fun() ->
             #{hand_off(21, rights)}
             P = erx_program:start((#{spec('exit42', 21)})\#{fds => [{3, {pipe_hand, H, D}}]}),
-            receive {P, {exit_status, S}} -> {pipe_hand, S} after #{WAIT_MS} -> {pipe_hand, P} end
+            Result = receive {P, {exit_status, S}} -> {pipe_hand, S} after #{WAIT_MS} -> {pipe_hand, P} end,
+            erx_pipe_nif:holder_drop(21),
+            Result
           end)().
        ERLANG
        # A start naming the same hand-off twice takes it once and is refused at the second
@@ -544,7 +552,9 @@ module Erx
     (fun() ->
        #{hand_off(pid, rights)}
        P = erx_program:start((#{spec('pipeio', pid, argv: "[<<\"pipeio\">>, <<\"#{mode}\">>]")})\#{fds => [{3, {pipe_hand, H, D}}]}),
-       receive {P, {exit_status, S}} -> {#{mode}, S} after #{WAIT_MS} -> {#{mode}, P} end
+       Result = receive {P, {exit_status, S}} -> {#{mode}, S} after #{WAIT_MS} -> {#{mode}, P} end,
+       erx_pipe_nif:holder_drop(#{pid}),
+       Result
      end)().
   ERLANG
 end,
@@ -569,33 +579,39 @@ Case.new(name: 'mapfile', seconds: 120, answer: '{mapfile,{exited,0}}', expressi
      {mapfile, Status}
    end)().
 ERLANG
-Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0}', expression: line(<<~ERLANG)),
+Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0,{exited,0},same,{12,12}}', expression: line(<<~ERLANG)),
   (fun() ->
      Bytes = binary:copy(<<"0123456789abcdef">>, 49152),
-     ok = file:write_file("/tmp/stdio.from", Bytes),
      {module, _} = code:ensure_loaded(erx_prog_handler_core),
-     1 = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, true, [local]),
-     _ = erlang:trace(all, true, [call]),
-     Status = try
-                {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('fileio', argv: '[<<"fileio">>, <<"/tmp/stdio.from">>, <<"/tmp/stdio.to">>]')}),
-                receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end
-              after
-                _ = erlang:trace(all, false, [call]),
-                _ = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, false, [local])
-              end,
-     Delivered = erlang:trace_delivered(all),
-     receive {trace_delivered, all, Delivered} -> ok after #{WAIT_MS} -> ok end,
-     Count = fun Count(N) ->
+     Kinds = fun Kinds(Acc) ->
                  receive
-                   {trace, _, call, {_, _, [_, {erx_prog, _, _, Request}]}} when element(1, Request) =:= file -> Count(N + 1);
-                   {trace, _, call, _} -> Count(N)
-                 after 0 -> N
+                   {trace, _, call, {_, _, [_, {erx_prog, _, _, Request}]}} when element(1, Request) =:= file -> Kinds([element(2, Request) | Acc]);
+                   {trace, _, call, _} -> Kinds(Acc)
+                 after 0 -> Acc
                  end
              end,
-     Same = case file:read_file("/tmp/stdio.to") of {ok, Bytes} -> same; Other -> {differs, Other} end,
-     _ = file:delete("/tmp/stdio.from"),
-     _ = file:delete("/tmp/stdio.to"),
-     {stdio, Status, Same, Count(0)}
+     Copy = fun(Argv, Cwd) ->
+              ok = file:write_file("/tmp/stdio.from", Bytes),
+              1 = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, true, [local]),
+              _ = erlang:trace(all, true, [call]),
+              Status = try
+                         {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('fileio', argv: 'Argv', cwd: 'Cwd')}),
+                         receive {'DOWN', Monitor, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end
+                       after
+                         _ = erlang:trace(all, false, [call]),
+                         _ = erlang:trace_pattern({erx_prog_handler_core, from_program, 2}, false, [local])
+                       end,
+              Delivered = erlang:trace_delivered(all),
+              receive {trace_delivered, all, Delivered} -> ok after #{WAIT_MS} -> ok end,
+              Same = case file:read_file("/tmp/stdio.to") of {ok, Bytes} -> same; Other -> {differs, Other} end,
+              _ = file:delete("/tmp/stdio.from"),
+              _ = file:delete("/tmp/stdio.to"),
+              {Status, Same, Kinds([])}
+            end,
+     {AbsStatus, AbsSame, Absolute} = Copy([<<"fileio">>, <<"/tmp/stdio.from">>, <<"/tmp/stdio.to">>], <<"/">>),
+     {RelStatus, RelSame, Relative} = Copy([<<"fileio">>, <<"stdio.from">>, <<"stdio.to">>], <<"/tmp">>),
+     Of = fun(Kind) -> length([K || K <- Relative, K =:= Kind]) end,
+     {stdio, AbsStatus, AbsSame, length(Absolute), RelStatus, RelSame, {Of(read), Of(write)}}
    end)().
 ERLANG
 Case.new(name: 'spawn', seconds: 120, answer: '{spawn,{exited,0}}', expression: line(<<~ERLANG)),
@@ -802,8 +818,14 @@ ERLANG
     # The command shell's cases, typed at root_1's command shell before erl
     # (docs/design-shell.md, "Starting programs"): rcio (test/guest/programs/rcio.c)
     # writes to standard output, which reaches the terminal, and exits 3; reads standard
-    # input through a pipe from echo, an Erlang command; and loops until Ctrl-C, after
-    # which the line's status is not empty. Each pattern is a line the program or echo
+    # input through a pipe from echo, an Erlang command; with its output redirected to a
+    # /tmp file, reads it back by "rcio cat", which exits 4; and loops until Ctrl-C, after
+    # which the line's status is not empty. The redirect is the shell's: an output pump of
+    # the starter writes what upcase writes to its pipe into the file through the session
+    # Erlang's own open, and cat's open of the absolute /tmp path is the program's own, which
+    # the file core is meant to answer through the gate (docs/design-file-requests.md), so the
+    # bytes the Erlang wrote are read back through a core open; the stdio case, not these
+    # points, counts that no request reaches the handler. Each pattern is a line the program or echo
     # writes, which the typed line's echo after the prompt cannot match, and each point
     # types the next case.
     RC_FIRST = "rcio hello one two; echo hello-status $status\r"
@@ -813,7 +835,10 @@ ERLANG
        { name: 'rc-hello-status', pattern: /\Ahello-status 3/n,
          type: "echo piped text | rcio upcase; echo upcase-done\r" },
        { name: 'rc-upcase', pattern: /\APIPED TEXT/n },
-       { name: 'rc-upcase-done', pattern: /\Aupcase-done/n, type: "rcio loop\r" },
+       { name: 'rc-upcase-done', pattern: /\Aupcase-done/n,
+         type: "echo redirected text | rcio upcase > /tmp/rcio.f; rcio cat /tmp/rcio.f; echo cat-status $status; rm /tmp/rcio.f\r" },
+       { name: 'rc-cat', pattern: /\AREDIRECTED TEXT/n },
+       { name: 'rc-cat-status', pattern: /\Acat-status 4/n, type: "rcio loop\r" },
        { name: 'rc-loop', pattern: /\Arcio: looping/n, type: "\x03" },
        { name: 'rc-interrupted', pattern: /\^C/n, type: "echo loop-status $status\r" },
        { name: 'rc-loop-status', pattern: /\Aloop-status \S/n, type: ProductionImage::Run::ERL_LINE }]
