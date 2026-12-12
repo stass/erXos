@@ -9,14 +9,18 @@
  * its working directory, alternately by a relative path, which the program's
  * handler resolves, and by an absolute one, which the file gate answers, until
  * an open fails.  Then it makes the directory /tmp/pool/NAME.filled, a path
- * call that takes no open, waits until /tmp/pool/go exists, closes every open
- * it holds and writes the count of its opens and, after a comma, the errno of the one that
- * failed to /tmp/pool/NAME.report.  argv[1] is NAME.  Every open of either
- * route is the program's own open of the core, so the programs together hold
- * at most the table less the Erlang's reserve, ENFILE past it; a program's
- * EMFILE at prog_fds_max comes from liberx's descriptor table first.  It ends with 0, 2 for
- * a wrong argument, 3 when go never comes and 4 when the report is not
- * written.
+ * call that takes no open, waits until /tmp/pool/NAME.go exists, closes every
+ * open it holds and writes the count of its opens and, after a comma, the
+ * errno of the one that failed to /tmp/pool/NAME.report.  argv[1] is NAME.
+ * Every open of either route is the program's own open of the core, so the
+ * programs together hold at most the table less the Erlang's reserve, ENFILE
+ * past it; a program's EMFILE at prog_fds_max comes from liberx's descriptor
+ * table first.  The
+ * report's open takes a row of the pool too, so the case lets the programs go
+ * one at a time, each after the one before has exited: a program that holds no
+ * opens finds a row only once another has given its rows back.  It ends with 0,
+ * 2 for a wrong argument, 3 when NAME.go never comes, 4 when the report is
+ * not written and 5 when NAME.filled is not made.
  */
 
 #include <errno.h>
@@ -58,8 +62,9 @@ main(int argc, char **argv)
 	}
 	(void)snprintf(path, sizeof(path), "/tmp/pool/%s.filled", argv[1]);
 	if (mkdir(path, 0755) != 0)
-		return (4);
-	for (n = 0; stat("/tmp/pool/go", &st) != 0; n++) {
+		return (5);
+	(void)snprintf(path, sizeof(path), "/tmp/pool/%s.go", argv[1]);
+	for (n = 0; stat(path, &st) != 0; n++) {
 		if (n == WAIT_TICKS)
 			return (3);
 		nanosleep(&tick, NULL);

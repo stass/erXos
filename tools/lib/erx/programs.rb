@@ -621,8 +621,11 @@ ERLANG
 # open /tmp/pool files, alternately relative, which the handler resolves, and absolute,
 # which the gate answers, until EMFILE at prog_fds_max; together they hold the programs'
 # pool, so c's first open answers ENFILE, and the session's Erlang still opens /tmp from
-# the reserve it keeps. A handler that opened its /tmp files as the Erlang's own would
-# let a and b take only half the pool, c the reserve, and the Erlang's open answer enfile.
+# the reserve it keeps. c holds no opens, so let go together it would reach its report
+# open while a and b still hold the pool; the case makes each NAME.go only after the
+# program before it has exited. A handler that opened its /tmp files as the Erlang's own
+# would let a and b take only half the pool, c the reserve, and the Erlang's open answer
+# enfile.
 Case.new(name: 'tmppool', seconds: 240, answer: '{tmppool,ok}', expression: line(<<~ERLANG)),
   (fun() ->
      D = "/tmp/pool",
@@ -637,10 +640,12 @@ Case.new(name: 'tmppool', seconds: 240, answer: '{tmppool,ok}', expression: line
                ok = Until(D ++ "/" ++ binary_to_list(Name) ++ ".filled", 6000),
                {H, Monitor}
              end,
-     Programs = [Start(N) || N <- [<<"a">>, <<"b">>, <<"c">>]],
+     Programs = [{N, Start(N)} || N <- [<<"a">>, <<"b">>, <<"c">>]],
      Erlang = case file:open(D ++ "/erlang", [write]) of {ok, F} -> file:close(F); Refused -> Refused end,
-     ok = file:make_dir(D ++ "/go"),
-     Statuses = [receive {'DOWN', M, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end || {H, M} <- Programs],
+     Statuses = [begin
+                   ok = file:make_dir(D ++ "/" ++ binary_to_list(N) ++ ".go"),
+                   receive {'DOWN', M, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end
+                 end || {N, {H, M}} <- Programs],
      Reports = [case file:read_file(D ++ "/" ++ N ++ ".report") of {ok, B} -> B; E -> E end || N <- ["a", "b", "c"]],
      _ = Clean(),
      Want = {[{exited, 0}, {exited, 0}, {exited, 0}], [<<"1024,24">>, <<"1024,24">>, <<"0,23">>], ok},
