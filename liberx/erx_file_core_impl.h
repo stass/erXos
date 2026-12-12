@@ -96,8 +96,11 @@ typedef enum flight_kind {
  * record's checked copies and whose cancel cells its cancel; record keeps
  * its head and spans, its copies left in the room; queued says it waits on the
  * hand-on queue, linked through next, where no answer reaches it; cancelled
- * that its cancel was queued, which happens once.  A free entry is on the
- * free list through next.  End records are not entries: each is its row
+ * that its cancel was queued, which happens once.  A record that went to
+ * another domain over a record lane names its server and the entry it is on,
+ * position, which is POSITION_NONE while it waits in the core for one of its
+ * pool, linked through next in that pool's wait list; every other record
+ * names SERVER_NONE.  A free entry is on the free list through next.  End records are not entries: each is its row
  * ("What the tables cost").
  */
 typedef struct flight {
@@ -117,6 +120,8 @@ typedef struct flight {
 	uint32_t		grant;
 	uint32_t		open;
 	uint32_t		open_generation;
+	uint32_t		server;
+	uint32_t		position;
 	/*
 	 * For each place that is a core open, the node row it rests on until the
 	 * record is answered, whose row's open is the place's word; ROW_NONE
@@ -128,6 +133,8 @@ typedef struct flight {
 } flight_t;
 
 #define	FLIGHT_NONE	UINT32_MAX
+#define	SERVER_NONE	UINT32_MAX
+#define	POSITION_NONE	UINT32_MAX
 /* No row: a record that names no open row, or a grant row of none. */
 #define	ROW_NONE	UINT32_MAX
 
@@ -455,6 +462,31 @@ typedef struct lane {
 } lane_t;
 
 /*
+ * A server: another domain's serving core, which this core reaches over a
+ * pair of record lanes (docs/design-file-requests.md, "Record lanes" and
+ * "Admission"), its client end end, which its caller holds.  The entries
+ * of the end are the domain's two pools at that domain, work entries below
+ * ERX_FILE_RECORDS and wait entries above, and flight names the record in
+ * flight on each, FLIGHT_NONE on a free entry; a record past its pool waits
+ * in the pool's wait list, in the order it came, linked through its
+ * entry's next.
+ */
+typedef enum pool {
+	POOL_WORK,
+	POOL_WAIT,
+	POOLS
+} pool_t;
+
+typedef struct server {
+	bool			live;
+	uint64_t		domain;
+	erx_file_lane_client_t	*end;
+	uint32_t		flight[ERX_FILE_LANE_POSITIONS];
+	uint32_t		wait_head[POOLS];
+	uint32_t		wait_tail[POOLS];
+} server_t;
+
+/*
  * A cancel cell (docs/design-file-requests.md, "A cancel goes behind its
  * record"): the tag of the record whose cancel it holds on the hand-on
  * queue, linked through next.  Two belong to each request slot and lane
@@ -511,6 +543,8 @@ struct erx_file_core {
 	uint32_t	queue_from[QUEUE_KINDS];	/* where each kind's queue ids begin (erx_file_queue_lay) */
 	bool		told;
 	uint32_t	lanes;
+	uint32_t	servers;
+	uint64_t	bells;		/* the servers whose lanes the step wrote, one bit each */
 	uint32_t	owners;
 	uint32_t	grants;
 	uint32_t	nodes;
@@ -531,6 +565,7 @@ struct erx_file_core {
 	image_t		*image;
 	flight_t	*flight;
 	lane_t		*lane;
+	server_t	*server;
 	owner_t		*owner;
 	grant_t		*grant;
 	open_row_t	*open;
@@ -591,6 +626,8 @@ typedef struct done {
  * counted with its detached records.
  */
 erx_file_effects_t	erx_file_leave(erx_file_core_t *, done_t);
+/* Adds label to ring, *nring labels long, unless it is there already. */
+void			erx_file_ring_once(uint64_t *ring, uint32_t *nring, uint64_t label);
 uint32_t		erx_file_queue_id(const erx_file_core_t *, queue_kind_t, uint32_t index);
 queue_item_t		erx_file_queue_item(const erx_file_core_t *, uint32_t id);
 void			erx_file_queue_lay(erx_file_core_t *);
@@ -611,6 +648,30 @@ bool	erx_file_owner_live(const erx_file_core_t *, uint32_t owner);
  * the label of the image whose doorbell to ring (erx_file_core.c).
  */
 uint64_t	erx_file_image_status(erx_file_core_t *, uint32_t entry, int32_t status);
+/* The same with reply out, decoded against slot, the bytes its tail lies in. */
+uint64_t	erx_file_image_reply(erx_file_core_t *, uint32_t entry, const erx_file_reply_t *out, const void *slot);
+
+/*
+ * A program's record for another domain (erx_file_client.c): the step's
+ * route for record number of slot of the image with label, r of the
+ * owner's form, whose copies are in the slot's room and its other bytes in
+ * the image's data slot, to server.  It takes an entry of the work pool,
+ * or waits in the core for one.  ok false, with nothing changed, when label
+ * names no live image, slot is out of its area or holds a record in flight,
+ * server is not live, or r is not of the owner's form or has a tail past a
+ * slot.
+ */
+erx_file_effects_t	erx_file_server_run(erx_file_core_t *, uint64_t label, uint8_t slot, uint32_t number,
+			    uint32_t server, const erx_file_record_t *r);
+/*
+ * The record in flight at entry, which went to a server, no longer wanted.
+ * erx_file_server_cancel is a program's cancel, which acts on a record on
+ * a wait entry alone.  erx_file_server_end is its caller's end: a record on
+ * any entry gets its cancel and keeps the entry until its reply, false; one
+ * still waiting in the core goes, never sent, its entry freed, true.
+ */
+void		erx_file_server_cancel(erx_file_core_t *, uint32_t entry);
+bool		erx_file_server_end(erx_file_core_t *, uint32_t entry);
 
 /* The entries among the records in flight, shared by the session's steps and the serving core's (erx_file_core.c). */
 flight_t	*erx_file_flight_take(erx_file_core_t *, flight_kind_t, uint32_t place);

@@ -161,8 +161,17 @@ item(id: :file_requests_package_5_serving_cores, title: "files, file requests pa
     two record lanes and their bells, each charged to its reader's child, for a pair the manifest
     joins by a files grant (`erx_dom_plan_connect`'s `records`, `erx_domain_mints:pair_files/3`),
     and installs them, but no runtime maps a lane or binds its bell yet, and `connection_up`
-    does not name them, since nothing in a runtime owns them before the file thread does. Not
-    built: the cores' entries as the two pools at a server, the serving core's
+    does not name them, since nothing in a runtime owns them before the file thread does. The
+    client's side is built on the host (`liberx/erx_file_client.c`): a core's entries at a
+    server are its domain's two pools there, a record past its pool waits in the core in order, a
+    record answered `held` goes again on a wait entry, an image's end cancels its records on
+    entries and drops those still waiting, each entry is freed only at its reply, and the
+    server's end answers `EIO` (`test/host/erx_file_client_test.rb`, fuzz target `file_client`).
+    Open there: the step does not turn a program's record into the owner's form for a server,
+    since no provider kind names a server's grant, so only the test routes a record to one; an
+    Erlang caller has no destination in the core until `prim_file` reaches it; a lock takes a
+    work entry until record locks choose its pool by its wait flag; and a program's cancel of a
+    record still waiting in the core for an entry does nothing. Not built: the serving core's
     step and owners' rows, fills and change reports with their exhaustive model test, the two
     cores over shared memory under ThreadSanitizer ("A record lane" of the design's tests), and
     rung 5 and 6 of the ladder. A reply the client's record refuses, and `held` on a wait entry,

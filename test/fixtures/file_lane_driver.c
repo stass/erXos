@@ -512,7 +512,7 @@ reads(void)
 	/* A read on a wait entry, held and cancelled: the cancel is handed on once. */
 	record_of(&rh, ERX_FILE_OP_READ, NULL, 0, record_copy, &record);
 	CHECK(erx_file_lane_send(client, ENTRY, &record, NULL), "the read sent");
-	CHECK(!erx_file_lane_cancel(client, 2), "a work entry cancelled");
+	CHECK(!erx_file_lane_cancel(client, 2), "an entry with no record cancelled");
 	count_start();
 	CHECK(erx_file_lane_take(server, ENTRY, copy, &r, &tag) == ERX_FILE_LANE_RECORD, "the read taken");
 	count_end();

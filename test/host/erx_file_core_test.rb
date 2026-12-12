@@ -27,7 +27,7 @@ class ErxFileCoreTest < Minitest::Test
   DESC = File.join(ROOT, 'liberx/erx_file_desc.c')
   SOURCES = [SERVE, File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
              DESC, File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
-             File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
+             File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_client.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
              File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_core_driver.c')].freeze
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
@@ -85,7 +85,7 @@ class ErxFileCoreTest < Minitest::Test
       ["\tmemset(im->slot, 0, sizeof(im->slot));\n", "\tmemset(im->slot, 0, sizeof(im->slot));\n" \
        "\tim->area = (erx_file_area_t){ 0 };\n", 'ended'],
     'an image\'s end cancelling only records the core marks waiting' =>
-      ["\t\terx_file_cancel_queue(c, im->slot[i].entry);\n", '', 'endcancels'],
+      ["\t\t\terx_file_cancel_queue(c, e);\n", "\t\t\t(void)e;\n", 'endcancels'],
     "an ended image's index not freed by its last detached record" =>
       ["\tif (--k->detached == 0)\n\t\tk->state = CALLER_FREE;\n", "\t--k->detached;\n", 'detached'],
     "an owner's end skipping the records handed to it from images" =>

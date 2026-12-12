@@ -445,9 +445,10 @@ erx_file_caller_end(erx_file_core_t *c, uint32_t index)
 erx_file_effects_t
 erx_file_leave(erx_file_core_t *c, done_t done)
 {
-	erx_file_effects_t fx = { .ok = done.ok, .ring = done.ring, .lack = done.lack,
+	erx_file_effects_t fx = { .ok = done.ok, .ring = done.ring, .bells = c->bells, .lack = done.lack,
 	    .spare = erx_file_reserve_spare(&c->reserve), .let_go = done.let_go };
 
+	c->bells = 0;
 	fx.port = c->queue_head != QUEUE_NONE && !c->told;
 	if (fx.port)
 		c->told = true;
@@ -1593,9 +1594,8 @@ unqueue_owner(erx_file_core_t *c, uint32_t owner)
 	c->queue_tail = tail;
 }
 
-/* Adds label to ring, *nring labels long, unless it is there already. */
-static void
-ring_once(uint64_t *ring, uint32_t *nring, uint64_t label)
+void
+erx_file_ring_once(uint64_t *ring, uint32_t *nring, uint64_t label)
 {
 	for (uint32_t i = 0; i < *nring; i++)
 		if (ring[i] == label)
@@ -1666,7 +1666,7 @@ owner_end(erx_file_core_t *c, uint32_t owner, uint64_t *ring, uint32_t *nring)
 			continue;
 		}
 		label = erx_file_image_status(c, e, ERX_FILE_EIO);
-		ring_once(ring, nring, label);
+		erx_file_ring_once(ring, nring, label);
 	}
 	/* Every row of it ends: each word it holds is queued free, behind the end records of other owners. */
 	for (uint32_t g = 0; g < c->grants; g++) {

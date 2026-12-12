@@ -23,7 +23,7 @@ owner_bound = [2, 0, 0, 0, 0, 2, 0, 0]
 rewrite = [3, 0, 0, 1, 2, 40, 0]               # "c" rewritten, 1920 bytes, reported
 seed = ->(*events) { events.flatten.pack('C*') }
 Erx::PackFuzz.declare_target(
-  sources: ['liberx/erx_file_serve.c', 'liberx/erx_file_core.c', 'liberx/erx_file_lane.c', 'liberx/erx_file_reserve.c',
+  sources: ['liberx/erx_file_serve.c', 'liberx/erx_file_core.c', 'liberx/erx_file_lane.c', 'liberx/erx_file_client.c', 'liberx/erx_file_reserve.c',
             'liberx/erx_avl.c', 'liberx/erx_file_record.c',
             'liberx/erx_utf8.c', 'build/gen/liberx/generated/file_record.c'],
   includes: %w[include liberx test/fixtures],

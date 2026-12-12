@@ -21,7 +21,7 @@ class ErxFileServeTest < Minitest::Test
   SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
   # The driver (test/fixtures/file_serve_driver.h): its world, its offers, and its modes by concern.
   DRIVER = %w[driver offers grants lanes rows owner_end fills answers model].freeze
-  SOURCES = [File.join(ROOT, 'liberx/erx_file_core.c'), File.join(ROOT, 'liberx/erx_file_lane.c'),
+  SOURCES = [File.join(ROOT, 'liberx/erx_file_core.c'), File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_client.c'),
              File.join(ROOT, 'liberx/erx_file_record.c'), File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
              File.join(ROOT, 'liberx/erx_file_desc.c'), File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),

@@ -102,7 +102,7 @@ static size_t
 head_size(const erx_file_shape_t *sh)
 {
 	return (sizeof(erx_file_core_t) + (size_t)sh->images * sizeof(image_t) + flights_of(sh) * sizeof(flight_t) +
-	    (size_t)sh->lanes * sizeof(lane_t) + (size_t)sh->owners * sizeof(owner_t) +
+	    (size_t)sh->lanes * sizeof(lane_t) + (size_t)sh->servers * sizeof(server_t) + (size_t)sh->owners * sizeof(owner_t) +
 	    (size_t)sh->grants * sizeof(grant_t) + flights_of(sh) * CELLS_A_PLACE * sizeof(cancel_cell_t));
 }
 
@@ -119,7 +119,8 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	erx_file_core_t *c = mem;
 
 	_Static_assert(sizeof(image_t) % alignof(flight_t) == 0 &&
-	    sizeof(flight_t) % alignof(lane_t) == 0 && sizeof(lane_t) % alignof(owner_t) == 0 &&
+	    sizeof(flight_t) % alignof(lane_t) == 0 && sizeof(lane_t) % alignof(server_t) == 0 &&
+	    sizeof(server_t) % alignof(owner_t) == 0 &&
 	    sizeof(owner_t) % alignof(grant_t) == 0 && sizeof(grant_t) % alignof(cancel_cell_t) == 0 &&
 	    sizeof(cancel_cell_t) % alignof(open_row_t) == 0 && sizeof(open_row_t) % alignof(node_row_t) == 0 &&
 	    sizeof(node_row_t) % alignof(image_open_t) == 0 && sizeof(image_open_t) % alignof(description_t) == 0 &&
@@ -144,7 +145,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	/* One caller table holds images and lanes. */
 	if ((size_t)sh->images + sh->lanes > ERX_FILE_IMAGES_MAX || sh->images + sh->lanes == 0 ||
 	    (sh->lanes > 0 && (sh->owners == 0 || sh->grants == 0)) || sh->owners > ERX_FILE_OWNERS_MAX ||
-	    sh->grants > ERX_FILE_GRANT_ROWS_MAX ||
+	    sh->grants > ERX_FILE_GRANT_ROWS_MAX || sh->servers > ERX_FILE_SERVERS_MAX ||
 	    sh->nodes > ERX_FILE_NODE_ROWS_MAX || (sh->lanes == 0 && sh->nodes > 0) ||
 	    sh->opens > ERX_FILE_IMAGE_OPENS_MAX || (sh->images == 0 && sh->opens > 0) ||
 	    (sh->opens > 0 && (sh->image_opens == 0 || sh->erlang_reserve >= sh->opens)) ||
@@ -155,6 +156,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->images = sh->images;
 	c->flights = (uint32_t)flights_of(sh);
 	c->lanes = sh->lanes;
+	c->servers = sh->servers;
 	c->owners = sh->owners;
 	c->grants = sh->grants;
 	c->nodes = sh->nodes;
@@ -167,7 +169,8 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->image = (image_t *)(c + 1);
 	c->flight = (flight_t *)(c->image + sh->images);
 	c->lane = (lane_t *)(c->flight + c->flights);
-	c->owner = (owner_t *)(c->lane + sh->lanes);
+	c->server = (server_t *)(c->lane + sh->lanes);
+	c->owner = (owner_t *)(c->server + sh->servers);
 	c->grant = (grant_t *)(c->owner + sh->owners);
 	c->cell = (cancel_cell_t *)(c->grant + sh->grants);
 	c->open = (open_row_t *)(c->cell + (size_t)c->flights * CELLS_A_PLACE);
@@ -493,11 +496,17 @@ image_end(erx_file_core_t *c, uint64_t label)
 		return ((done_t){ .ok = false });
 	erx_file_image_opens_end(c, label);
 	for (uint32_t i = 0; i < ERX_PROG_DATA_SLOTS_MAX; i++) {
+		uint32_t e = im->slot[i].entry;
+
 		if (im->slot[i].state != SLOT_WAITING)
 			continue;
-		c->flight[im->slot[i].entry].attached = false;
+		/* A record that waits in the core for a server's entry was never sent, and goes. */
+		if (c->flight[e].server != SERVER_NONE && erx_file_server_end(c, e))
+			continue;
+		c->flight[e].attached = false;
 		im->caller.detached++;
-		erx_file_cancel_queue(c, im->slot[i].entry);
+		if (c->flight[e].server == SERVER_NONE)
+			erx_file_cancel_queue(c, e);
 	}
 	memset(im->slot, 0, sizeof(im->slot));
 	im->caller.state = CALLER_ENDED;
@@ -542,7 +551,11 @@ static void
 cancel(erx_file_core_t *c, const slot_t *s, uint32_t number, erx_file_answer_t *a)
 {
 	answer_status(a, 0);
-	if (s->state == SLOT_WAITING && s->number == number)
+	if (s->state != SLOT_WAITING || s->number != number)
+		return;
+	if (c->flight[s->entry].server != SERVER_NONE)
+		erx_file_server_cancel(c, s->entry);
+	else
 		erx_file_cancel_queue(c, s->entry);
 }
 
@@ -732,12 +745,19 @@ publish(image_t *im, uint8_t index, const erx_file_reply_t *out, const void *slo
 uint64_t
 erx_file_image_status(erx_file_core_t *c, uint32_t e, int32_t status)
 {
-	const flight_t *f = &c->flight[e];
 	erx_file_reply_t out = { .status = status, .size = ERX_FILE_STATUS_BYTES };
-	uint64_t ring = erx_file_caller_label(c, f->image);
 
 	memcpy(out.head, &status, sizeof(status));
-	publish(&c->image[f->image], f->slot, &out, NULL);
+	return (erx_file_image_reply(c, e, &out, NULL));
+}
+
+uint64_t
+erx_file_image_reply(erx_file_core_t *c, uint32_t e, const erx_file_reply_t *out, const void *slot)
+{
+	const flight_t *f = &c->flight[e];
+	uint64_t ring = erx_file_caller_label(c, f->image);
+
+	publish(&c->image[f->image], f->slot, out, slot);
 	erx_file_flight_finish(c, e);
 	return (ring);
 }
@@ -758,13 +778,15 @@ erx_file_flight_take(erx_file_core_t *c, flight_kind_t kind, uint32_t place)
 	f->place = place;
 	f->next = FLIGHT_NONE;
 	f->lane = f->grant = f->open = ROW_NONE;
+	f->server = SERVER_NONE;
+	f->position = POSITION_NONE;
 	return (f);
 }
 
 /*
  * The record in flight tag names, of kind, when owner may answer it with a
  * reply of operation op and it has been handed on, so it is off the queue;
- * else NULL.
+ * else NULL.  A record that went to a server is answered on its lane alone.
  */
 flight_t *
 erx_file_flight_named(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, uint16_t op, flight_kind_t kind)
@@ -774,7 +796,8 @@ erx_file_flight_named(erx_file_core_t *c, uint32_t owner, erx_file_tag_t tag, ui
 	if (tag.entry >= c->flights)
 		return (NULL);
 	f = &c->flight[tag.entry];
-	if (!f->live || f->queued || f->generation != tag.generation || f->owner != owner || f->record.op->number != op ||
+	if (!f->live || f->queued || f->server != SERVER_NONE || f->generation != tag.generation || f->owner != owner ||
+	    f->record.op->number != op ||
 	    (f->kind == FLIGHT_IMAGE) != (kind == FLIGHT_IMAGE))
 		return (NULL);
 	return (f);

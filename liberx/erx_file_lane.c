@@ -167,7 +167,7 @@ erx_file_lane_cancel(erx_file_lane_client_t *c, uint32_t entry)
 {
 	entry_t *e;
 
-	if (entry < ERX_FILE_RECORDS || entry >= ERX_FILE_LANE_POSITIONS || c->entry[entry].state != ENTRY_SENT)
+	if (entry >= ERX_FILE_LANE_POSITIONS || c->entry[entry].state != ENTRY_SENT)
 		return (false);
 	e = &c->entry[entry];
 	e->state = ENTRY_CANCELLED;

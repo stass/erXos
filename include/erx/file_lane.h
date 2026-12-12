@@ -104,7 +104,11 @@ bool	erx_file_lane_free(const erx_file_lane_client_t *, uint32_t entry);
  */
 bool	erx_file_lane_send(erx_file_lane_client_t *, uint32_t entry, const erx_file_record_t *r, const void *slot);
 
-/* Cancels the record on a wait entry: writes the odd word and nothing else.  False when there is none. */
+/*
+ * Cancels the record on entry: writes the odd word and nothing else.  False
+ * when there is none.  Its core decides which records it cancels: one on a
+ * wait entry, or any at its caller's end.
+ */
 bool	erx_file_lane_cancel(erx_file_lane_client_t *, uint32_t entry);
 
 /*

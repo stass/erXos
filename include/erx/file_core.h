@@ -72,6 +72,7 @@
 typedef struct erx_file_core erx_file_core_t;
 /* A lane's serving end (include/erx/file_lane.h). */
 typedef struct erx_file_lane_server erx_file_lane_server_t;
+typedef struct erx_file_lane_client erx_file_lane_client_t;
 
 /* The owner every record goes to: the session's own Erlang. */
 #define ERX_FILE_OWNER_SESSION	0u
@@ -172,8 +173,10 @@ typedef struct erx_file_answer {
  * ERX_FILE_OWNER_SESSION, holds at most image_opens of them, never 0 where
  * opens is not, and the programs together hold at most opens less
  * erlang_reserve, the rows only the session's Erlang takes, which holds the
- * rest of the table without a limit of its own.  A session's core has no
- * lanes or nodes, and a server's with no programs no images or opens.
+ * rest of the table without a limit of its own; and servers, the other
+ * domains' serving cores it reaches over record lanes, at most
+ * ERX_FILE_SERVERS_MAX.  A session's core has no lanes or nodes, and a
+ * server's with no programs no images or opens.
  */
 typedef struct erx_file_shape {
 	uint32_t	images;
@@ -185,7 +188,11 @@ typedef struct erx_file_shape {
 	uint32_t	image_opens;
 	uint32_t	erlang_reserve;
 	uint64_t	label_end;
+	uint32_t	servers;
 } erx_file_shape_t;
+
+/* The most servers a core is laid out with: a step's bells name each by one bit. */
+#define ERX_FILE_SERVERS_MAX	64u
 
 /* The most image opens a core is laid out with: an image open's number holds its index in its low 32 bits. */
 #define ERX_FILE_IMAGE_OPENS_MAX	(UINT32_C(1) << 24)
@@ -388,7 +395,9 @@ typedef struct erx_file_message {
  * core's port, set only by the one exit every step leaves through, when the
  * queue holds something and the port has not been told of it since
  * erx_file_next last found it empty; ring, the label of the image or lane
- * whose doorbell to ring, 0 for none; lack, nonzero when the step answered
+ * whose doorbell to ring, 0 for none; bells, the servers whose bells to
+ * ring, bit i for server i, set by the one exit for each server whose lane
+ * the step wrote; lack, nonzero when the step answered
  * short, the pages the core's reserve lacks, the step having changed nothing
  * (erx_file_give, then the same step again); and spare, the core's pages
  * past its keep, zeroed, for the caller to give back to the domain; and let_go,
@@ -400,6 +409,7 @@ typedef struct erx_file_effects {
 	bool			ok;
 	bool			port;
 	uint64_t		ring;
+	uint64_t		bells;
 	uint32_t		lack;
 	erx_file_spare_t	spare;
 	erx_file_ns_t		*let_go;
@@ -558,6 +568,35 @@ ERX_FILE_EFFECTS	erx_file_reply_bytes(erx_file_core_t *, uint32_t owner, erx_fil
  * connection.
  */
 bool	erx_file_lane_up(erx_file_core_t *, erx_file_lane_server_t *end, uint64_t domain, uint64_t *label);
+
+/*
+ * The client's side of record lanes (docs/design-file-requests.md,
+ * "Record lanes" and "Admission"): erx_file_server_up makes end, the client
+ * end of the lanes to domain's serving core, a server of the core and
+ * writes its index; false when every server is live or domain has one
+ * already.  Its entries are the domain's two pools there, and the core
+ * is the one point that keeps them: a record past its pool waits in the
+ * core, in order, and is sent when a reply frees an entry; no record is
+ * refused for a pool.
+ *
+ * erx_file_server_look, at the server's bell, takes the reply on each
+ * entry in flight, held to its record, publishes it to its caller and
+ * frees the entry; a record its owner answered held, which only a work
+ * entry answers, waits for a wait entry and goes again on one; then it
+ * sends what waits on the entries freed.  ring receives, *nring long, the
+ * label of each image whose doorbell to ring, each once, at most
+ * ERX_FILE_LANE_POSITIONS.  An owner's end at the server reaches the
+ * client as its EIO replies; no core arms a deadline of its own.
+ *
+ * erx_file_server_down ends the server, at the end of its domain or of the
+ * connection: every record in flight there or waiting for an entry answers
+ * EIO, and after it returns the core touches the lanes no more; ring as for
+ * a look, at most the core's images.  Both are ok
+ * false when server is not live.
+ */
+bool	erx_file_server_up(erx_file_core_t *, erx_file_lane_client_t *end, uint64_t domain, uint32_t *server);
+ERX_FILE_EFFECTS	erx_file_server_look(erx_file_core_t *, uint32_t server, uint64_t *ring, uint32_t *nring);
+ERX_FILE_EFFECTS	erx_file_server_down(erx_file_core_t *, uint32_t server, uint64_t *ring, uint32_t *nring);
 
 /*
  * Ends the lane with label (connection_down): its records in flight lose
