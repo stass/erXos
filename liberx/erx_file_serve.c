@@ -316,69 +316,99 @@ rows_end(const erx_file_core_t *c)
 }
 
 /*
- * Where each kind's queue ids begin: the records', the rows', the cancel
- * cells', the callers', the descriptions', the owners'.
+ * How many queue ids kind takes in c: one for each record in flight, row,
+ * cancel cell, caller, description and owner.  The one place a kind's count
+ * is written; erx_file_queue_lay lays the kinds out from it.
  */
 static uint32_t
-queue_base(const erx_file_core_t *c, queue_kind_t kind)
+queue_count(const erx_file_core_t *c, queue_kind_t kind)
 {
-	uint32_t cells = c->flights + rows_end(c);
+	uint32_t n = 0;
 
 	switch (kind) {
 	case QUEUE_RECORD:
-		return (0);
+		n = c->flights;
+		break;
 	case QUEUE_ROW:
-		return (c->flights);
+		n = rows_end(c);
+		break;
 	case QUEUE_CELL:
-		return (cells);
+		n = c->flights * CELLS_A_PLACE;
+		break;
 	case QUEUE_CALLER:
-		return (cells + c->flights * CELLS_A_PLACE);
+		n = c->images + c->lanes;
+		break;
 	case QUEUE_DESCRIPTION:
-		return (cells + c->flights * CELLS_A_PLACE + c->images + c->lanes);
-	default:
-		return (cells + c->flights * CELLS_A_PLACE + c->images + c->lanes + c->opens);
+		n = c->opens;
+		break;
+	case QUEUE_OWNER:
+		n = c->owners;
+		break;
 	}
+	return (n);
+}
+
+/* Lays out where each kind's queue ids begin, in queue_kind_t's order, for a core init has sized. */
+void
+erx_file_queue_lay(erx_file_core_t *c)
+{
+	c->queue_from[0] = 0;
+	for (uint32_t k = 1; k < QUEUE_KINDS; k++)
+		c->queue_from[k] = c->queue_from[k - 1] + queue_count(c, (queue_kind_t)(k - 1));
 }
 
 uint32_t
 erx_file_queue_id(const erx_file_core_t *c, queue_kind_t kind, uint32_t index)
 {
-	return (queue_base(c, kind) + index);
+	return (c->queue_from[kind] + index);
 }
 
+/*
+ * The kind and index of queue id id: the last kind whose ids begin at or
+ * below it.  An id past every kind's is the last kind's at an index past
+ * its count, which no caller's check of a tag's id passes.
+ */
 queue_item_t
 erx_file_queue_item(const erx_file_core_t *c, uint32_t id)
 {
-	queue_kind_t kind = id < queue_base(c, QUEUE_ROW) ? QUEUE_RECORD : id < queue_base(c, QUEUE_CELL) ? QUEUE_ROW :
-	    id < queue_base(c, QUEUE_CALLER) ? QUEUE_CELL : id < queue_base(c, QUEUE_DESCRIPTION) ? QUEUE_CALLER :
-	    id < queue_base(c, QUEUE_OWNER) ? QUEUE_DESCRIPTION : QUEUE_OWNER;
+	uint32_t k = QUEUE_KINDS - 1;
 
-	return ((queue_item_t){ .kind = kind, .index = id - queue_base(c, kind) });
+	while (id < c->queue_from[k])
+		k--;
+	return ((queue_item_t){ .kind = (queue_kind_t)k, .index = id - c->queue_from[k] });
 }
 
 /*
  * The one link of the entry a queue id names: a record's entry, a row, a
  * cancel cell, a caller, a description or an owner.
  */
-static uint32_t *
-link_of(erx_file_core_t *c, uint32_t id)
+uint32_t *
+erx_file_queue_link(erx_file_core_t *c, uint32_t id)
 {
 	queue_item_t it = erx_file_queue_item(c, id);
+	uint32_t *link = NULL;
 
 	switch (it.kind) {
 	case QUEUE_RECORD:
-		return (&c->flight[it.index].next);
+		link = &c->flight[it.index].next;
+		break;
 	case QUEUE_ROW:
-		return (&row_at(c, it.index)->next);
+		link = &row_at(c, it.index)->next;
+		break;
 	case QUEUE_CELL:
-		return (&c->cell[it.index].next);
+		link = &c->cell[it.index].next;
+		break;
 	case QUEUE_CALLER:
-		return (&erx_file_caller_at(c, it.index)->next);
+		link = &erx_file_caller_at(c, it.index)->next;
+		break;
 	case QUEUE_DESCRIPTION:
-		return (&c->description[it.index].next);
-	default:
-		return (&c->owner[it.index].next);
+		link = &c->description[it.index].next;
+		break;
+	case QUEUE_OWNER:
+		link = &c->owner[it.index].next;
+		break;
 	}
+	return (link);
 }
 
 void
@@ -386,11 +416,11 @@ erx_file_handon(erx_file_core_t *c, queue_kind_t kind, uint32_t index)
 {
 	uint32_t id = erx_file_queue_id(c, kind, index);
 
-	*link_of(c, id) = QUEUE_NONE;
+	*erx_file_queue_link(c, id) = QUEUE_NONE;
 	if (c->queue_tail == QUEUE_NONE)
 		c->queue_head = id;
 	else
-		*link_of(c, c->queue_tail) = id;
+		*erx_file_queue_link(c, c->queue_tail) = id;
 	c->queue_tail = id;
 	if (kind == QUEUE_RECORD)
 		c->flight[index].queued = true;
@@ -1527,9 +1557,12 @@ queued_for(erx_file_core_t *c, queue_item_t it, uint32_t owner)
 		cell = &c->cell[it.index];
 		return (c->flight[cell->entry].live && c->flight[cell->entry].generation == cell->generation &&
 		    c->flight[cell->entry].owner == owner);
-	default:
-		return (false);
+	case QUEUE_CALLER:
+	case QUEUE_DESCRIPTION:
+	case QUEUE_OWNER:
+		break;
 	}
+	return (false);
 }
 
 /* Takes owner's records and rows off the queue; the queue keeps the others in their order. */
@@ -1539,8 +1572,8 @@ unqueue_owner(erx_file_core_t *c, uint32_t owner)
 	uint32_t head = QUEUE_NONE, tail = QUEUE_NONE;
 
 	for (uint32_t id = c->queue_head, next; id != QUEUE_NONE; id = next) {
-		next = *link_of(c, id);
-		*link_of(c, id) = QUEUE_NONE;
+		next = *erx_file_queue_link(c, id);
+		*erx_file_queue_link(c, id) = QUEUE_NONE;
 		queue_item_t it = erx_file_queue_item(c, id);
 
 		if (queued_for(c, it, owner)) {
@@ -1553,7 +1586,7 @@ unqueue_owner(erx_file_core_t *c, uint32_t owner)
 		if (tail == QUEUE_NONE)
 			head = id;
 		else
-			*link_of(c, tail) = id;
+			*erx_file_queue_link(c, tail) = id;
 		tail = id;
 	}
 	c->queue_head = head;
@@ -1913,16 +1946,16 @@ erx_file_next(erx_file_core_t *c, erx_file_message_t *m)
 			c->told = false;
 			return (false);
 		}
-		if ((it = erx_file_queue_item(c, id)).kind == QUEUE_OWNER) {
-			page_handed(c, it.index, m);
-			return (true);
+		it = erx_file_queue_item(c, id);
+		/* An owner stays at the head, its link kept, until page_handed hands its last dropped page. */
+		if (it.kind != QUEUE_OWNER) {
+			link = erx_file_queue_link(c, id);
+			c->queue_head = *link;
+			if (c->queue_head == QUEUE_NONE)
+				c->queue_tail = QUEUE_NONE;
+			*link = QUEUE_NONE;
 		}
-		link = link_of(c, id);
-		c->queue_head = *link;
-		if (c->queue_head == QUEUE_NONE)
-			c->queue_tail = QUEUE_NONE;
-		*link = QUEUE_NONE;
-		switch ((it = erx_file_queue_item(c, id)).kind) {
+		switch (it.kind) {
 		case QUEUE_RECORD:
 			record_handed(c, it.index, m);
 			return (true);
@@ -1933,12 +1966,15 @@ erx_file_next(erx_file_core_t *c, erx_file_message_t *m)
 			if (cancel_handed(c, it.index, m))
 				return (true);
 			break;
+		case QUEUE_CALLER:
+			caller_handed(c, it.index, m);
+			return (true);
 		case QUEUE_DESCRIPTION:
 			if (erx_file_desc_handed(c, it.index, m))
 				return (true);
 			break;
-		default:	/* a caller: an owner's id is handed above, its link kept */
-			caller_handed(c, it.index, m);
+		case QUEUE_OWNER:
+			page_handed(c, it.index, m);
 			return (true);
 		}
 	}

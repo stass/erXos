@@ -82,6 +82,10 @@ flights_of(const erx_file_shape_t *sh)
 	return ((size_t)sh->images * ERX_PROG_DATA_SLOTS_MAX + (size_t)sh->lanes * ERX_FILE_LANE_POSITIONS);
 }
 
+/* The most records in flight and rows of any shape init takes. */
+#define	FLIGHTS_MOST	((uint64_t)ERX_FILE_IMAGES_MAX * (ERX_PROG_DATA_SLOTS_MAX + ERX_FILE_LANE_POSITIONS))
+#define	ROWS_MOST	(ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS + ERX_FILE_NODE_ROWS_MAX)
+
 /* The open rows: a table of ERX_FILE_GRANT_OPENS for each grant row. */
 static size_t
 opens_of(const erx_file_shape_t *sh)
@@ -126,19 +130,21 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	 * in flight, every grant row, every open row and every node row fit its
 	 * 32-bit entry, for every shape init takes (docs/design-file-requests.md, "What the tables cost").
 	 */
-	_Static_assert((uint64_t)ERX_FILE_IMAGES_MAX * (ERX_PROG_DATA_SLOTS_MAX + ERX_FILE_LANE_POSITIONS) +
-	    ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS + ERX_FILE_NODE_ROWS_MAX <
-	    FLIGHT_NONE, "an end record's tag names every row");
-	/* The hand-on queue's ids: the records in flight, the rows, each slot's and position's cancel cells, then the callers. */
-	_Static_assert((uint64_t)ERX_FILE_IMAGES_MAX * (ERX_PROG_DATA_SLOTS_MAX + ERX_FILE_LANE_POSITIONS) * (1 + CELLS_A_PLACE) +
-	    ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS + ERX_FILE_NODE_ROWS_MAX +
-	    ERX_FILE_IMAGES_MAX < QUEUE_NONE, "a queue id names every entry, row, cell and caller");
-	_Static_assert(ERX_FILE_GRANT_ROWS_MAX + (uint64_t)ERX_FILE_GRANT_ROWS_MAX * ERX_FILE_GRANT_OPENS +
-	    ERX_FILE_NODE_ROWS_MAX < ROW_NONE, "a row's id on the hand-on queue is never ROW_NONE");
+	_Static_assert(FLIGHTS_MOST + ROWS_MOST < FLIGHT_NONE, "an end record's tag names every row");
+	/*
+	 * The hand-on queue's ids, each kind's most in queue_kind_t's order: the
+	 * records in flight, the rows, each record's cancel cells, the callers
+	 * (images and lanes, one table), the descriptions and the owners.
+	 */
+	_Static_assert(FLIGHTS_MOST + ROWS_MOST + FLIGHTS_MOST * CELLS_A_PLACE + ERX_FILE_IMAGES_MAX +
+	    (uint64_t)ERX_FILE_IMAGE_OPENS_MAX + ERX_FILE_OWNERS_MAX < QUEUE_NONE && QUEUE_KINDS == 6,
+	    "a queue id names every entry, row, cell, caller, description and owner");
+	_Static_assert(ROWS_MOST < ROW_NONE, "a row's id on the hand-on queue is never ROW_NONE");
 	_Static_assert(sizeof(node_row_t) <= 384, "a node row is at most 384 bytes");
 	/* One caller table holds images and lanes. */
 	if ((size_t)sh->images + sh->lanes > ERX_FILE_IMAGES_MAX || sh->images + sh->lanes == 0 ||
-	    (sh->lanes > 0 && (sh->owners == 0 || sh->grants == 0)) || sh->grants > ERX_FILE_GRANT_ROWS_MAX ||
+	    (sh->lanes > 0 && (sh->owners == 0 || sh->grants == 0)) || sh->owners > ERX_FILE_OWNERS_MAX ||
+	    sh->grants > ERX_FILE_GRANT_ROWS_MAX ||
 	    sh->nodes > ERX_FILE_NODE_ROWS_MAX || (sh->lanes == 0 && sh->nodes > 0) ||
 	    sh->opens > ERX_FILE_IMAGE_OPENS_MAX || (sh->images == 0 && sh->opens > 0) ||
 	    (sh->opens > 0 && (sh->image_opens == 0 || sh->erlang_reserve >= sh->opens)) ||
@@ -178,6 +184,7 @@ erx_file_core_init(void *mem, const erx_file_shape_t *sh)
 	c->free_flight = 0;
 	for (uint32_t g = 0; g < c->grants; g++)
 		c->grant[g].free_head = c->grant[g].free_tail = ROW_NONE;
+	erx_file_queue_lay(c);
 	return (c);
 }
 

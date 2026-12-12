@@ -215,6 +215,12 @@ typedef enum erx_file_rights {
 #define ERX_FILE_NODE_ROWS_MAX	(1u << 20)
 
 /*
+ * The most owners a core is laid out with: each has a queue id past the
+ * descriptions', and an owner's number is found among them by a scan.
+ */
+#define ERX_FILE_OWNERS_MAX	(1u << 16)
+
+/*
  * A word the core hands back, with its kind, which only the core knows
  * (docs/design-file-requests.md, "A word comes back once, with what to do
  * with it"): clunk, which
@@ -431,6 +437,7 @@ typedef struct erx_file_effects {
 
 /* An image's index is its label's low 16 bits, so a core holds at most ERX_FILE_IMAGES_MAX. */
 _Static_assert(ERX_FILE_SESSION_IMAGES <= ERX_FILE_IMAGES_MAX, "a session's images and its Erlang's past ERX_FILE_IMAGES_MAX");
+_Static_assert(ERX_FILE_SESSION_OWNERS <= ERX_FILE_OWNERS_MAX, "a session's owners past ERX_FILE_OWNERS_MAX");
 
 static inline erx_file_shape_t
 erx_file_session_shape(bool programs)
@@ -455,7 +462,8 @@ size_t	erx_file_core_size(const erx_file_shape_t *);
  * the block but the open rows, the node rows, the rooms, the image opens and the descriptions, which are written only as
  * they are reached, so a row never written reads as free.  NULL when images and lanes together are
  * past ERX_FILE_IMAGES_MAX, the core has no caller, it has lanes but no
- * owner or grant row, grants is past ERX_FILE_GRANT_ROWS_MAX, nodes past
+ * owner or grant row, owners is past ERX_FILE_OWNERS_MAX, grants past
+ * ERX_FILE_GRANT_ROWS_MAX, nodes past
  * ERX_FILE_NODE_ROWS_MAX or a session's core has nodes, opens is past
  * ERX_FILE_IMAGE_OPENS_MAX or the core has opens but no image, or label_end
  * leaves no generation.

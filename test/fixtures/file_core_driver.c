@@ -946,29 +946,13 @@ typedef struct owner_stand {
 	uint32_t	ngot;
 } owner_stand_t;
 
-/* The link of the queued item id: a session's core queues records, cancel cells and callers' ends. */
-static uint32_t
-queue_next(const erx_file_core_t *c, uint32_t id)
-{
-	queue_item_t it = erx_file_queue_item(c, id);
-
-	switch (it.kind) {
-	case QUEUE_RECORD:
-		return (c->flight[it.index].next);
-	case QUEUE_CELL:
-		return (c->cell[it.index].next);
-	default:
-		return (c->image[it.index].caller.next);
-	}
-}
-
 /* The queue's entries, walked through their links: each at most once, and the walk ends. */
 static void
-queue_walk(const erx_file_core_t *c)
+queue_walk(erx_file_core_t *c)
 {
 	uint32_t n = 0, seen[4 * ERX_PROG_DATA_SLOTS_MAX];
 
-	for (uint32_t id = c->queue_head; id != QUEUE_NONE; id = queue_next(c, id)) {
+	for (uint32_t id = c->queue_head; id != QUEUE_NONE; id = *erx_file_queue_link(c, id)) {
 		for (uint32_t k = 0; k < n; k++)
 			CHECK(seen[k] != id, "queue entry %u linked twice", id);
 		CHECK(n < sizeof(seen) / sizeof(seen[0]), "the queue does not end");

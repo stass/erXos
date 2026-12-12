@@ -477,8 +477,9 @@ _Static_assert(sizeof(cancel_cell_t) == 16, "a cancel cell is 16 bytes");
  * its end record's tag names; then the cancel cells; then the callers, whose
  * link carries a caller's end; then the descriptions, whose link carries the
  * close of a description's owner open; then the owners, whose link carries a
- * list of dropped pages.  erx_file_queue_id encodes a kind and its
- * index and erx_file_queue_item decodes an id, so the layout is written once.
+ * list of dropped pages.  Each kind's count is written once, in
+ * erx_file_queue_lay, which lays out where each kind's ids begin; every
+ * other function over the kinds switches over all of them.
  */
 #define	QUEUE_NONE	UINT32_MAX
 
@@ -490,6 +491,8 @@ typedef enum queue_kind {
 	QUEUE_DESCRIPTION,
 	QUEUE_OWNER
 } queue_kind_t;
+
+#define	QUEUE_KINDS	(QUEUE_OWNER + 1)
 
 typedef struct queue_item {
 	queue_kind_t	kind;
@@ -505,6 +508,7 @@ struct erx_file_core {
 	uint32_t	free_flight;
 	uint32_t	queue_head;
 	uint32_t	queue_tail;
+	uint32_t	queue_from[QUEUE_KINDS];	/* where each kind's queue ids begin (erx_file_queue_lay) */
 	bool		told;
 	uint32_t	lanes;
 	uint32_t	owners;
@@ -578,7 +582,8 @@ typedef struct done {
 
 /*
  * The hand-on queue (erx_file_serve.c): the one exit of every step; the
- * queue id's encoder and decoder; the one function that links an entry,
+ * queue id's layout, laid at init, its encoder and decoder, and the link
+ * of the entry an id names; the one function that links an entry,
  * of a kind and index, behind everything queued; the queuing of a cancel of
  * the record in flight at entry behind it, once, through a free cancel cell
  * of its place; and a caller's end, at index of the caller table, queued
@@ -588,6 +593,8 @@ typedef struct done {
 erx_file_effects_t	erx_file_leave(erx_file_core_t *, done_t);
 uint32_t		erx_file_queue_id(const erx_file_core_t *, queue_kind_t, uint32_t index);
 queue_item_t		erx_file_queue_item(const erx_file_core_t *, uint32_t id);
+void			erx_file_queue_lay(erx_file_core_t *);
+uint32_t		*erx_file_queue_link(erx_file_core_t *, uint32_t id);
 void			erx_file_handon(erx_file_core_t *, queue_kind_t, uint32_t index);
 void			erx_file_cancel_queue(erx_file_core_t *, uint32_t entry);
 void			erx_file_caller_end(erx_file_core_t *, uint32_t index);

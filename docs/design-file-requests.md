@@ -3744,14 +3744,18 @@ record's tag names its row as a record's tag names its entry among the
 records in flight, a tag's entry past those entries naming a row, the
 grant rows' first, then the open rows' in their tables' order, then
 the node rows'. A **queue id** names anything the queue links: the
-tags' space, then the cancel cells, then the callers. One function
-encodes a kind and its index into a queue id and one decodes a queue
-id back into them, and every other site of the core names the kind,
-so the layout of the space is written once. That space fits a tag's 32-bit entry for every shape:
+tags' space, then the cancel cells, then the callers, then the
+descriptions, then the owners. Each kind's count is written once, and
+the core lays out where each kind's ids begin from those counts when it
+is made; one function encodes a kind and its index into a queue id, one
+decodes a queue id back into them, and every other site of the core
+names the kind, switching over all of them, so the layout of the space
+is written once. The tags' space fits a tag's 32-bit entry for every shape:
 at most 2^21 records in flight (2^16 callers of at most 32 positions
 or 16 slots each), 2^16 grant rows, their 2^28 open rows and 2^20
-node rows, below 2^29 in all, so
-the bound is a fact of the constants, checked once when the core is
+node rows, below 2^29 in all; with two cancel cells a record, the 2^16
+callers, the 2^24 descriptions and the 2^16 owners, the whole space
+stays below 2^29. Each bound is a fact of the constants, checked once when the core is
 built, and no shape is refused for it at a core's start. No
 row takes a record's room of its own, so the records in flight are the
 lanes' positions and the images' slots, and taking room for an end
