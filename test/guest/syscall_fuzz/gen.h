@@ -64,10 +64,14 @@ typedef struct {
  * The guest's facts: each surface's slots and operations, the most untyped words and
  * typed items the tag holds, how many timeouts the guest's table of bounded ones has
  * (at least one), and how many labels its table of labels a receiver knows has (at
- * least one), such as the root service's call numbers.
+ * least one), such as the root service's call numbers. reserved is the guest's own slots
+ * that no call names, whatever surface's ranges cover them: a call there would disturb
+ * only the guest itself, and its harm could pass for a kernel finding. A surface whose
+ * every slot is reserved names none (slot 0), as one with no ranges does.
  */
 typedef struct {
 	erx_sysfuzz_surface_limits_t	surface[ERX_SYSFUZZ_SURFACES];
+	erx_sysfuzz_range_t		reserved;
 	uint32_t			words_max;
 	uint32_t			items_max;
 	uint32_t			timeouts;

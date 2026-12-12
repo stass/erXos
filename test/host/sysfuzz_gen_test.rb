@@ -11,9 +11,9 @@ require 'tmpdir'
 
 # The system-call fuzz campaign's generator (docs/design-fiasco.md, "The system-call fuzz
 # campaign"): test/fixtures/sysfuzz_gen_driver.c runs each mode, and each planted fault
-# below must make its mode name what it broke, so a generator that leaves a surface, an
-# operation, a slot, a tag count or a register to chance, or cannot regenerate a call
-# alone, fails here before any QEMU run.
+# below must make its mode name what it broke, so a generator that names a reserved slot,
+# leaves a surface, an operation, a slot, a tag count or a register to chance, or cannot
+# regenerate a call alone, fails here before any QEMU run.
 class SysfuzzGenTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   GEN = 'test/guest/syscall_fuzz/gen.c'
@@ -33,8 +33,8 @@ class SysfuzzGenTest < Minitest::Test
                                                   mode: 'draws', diagnostic: 'an operation of surface any never drawn'),
     'the timeout always the first' => Fault.new(original: 'below(&state, limits->timeouts)', replacement: '0 * limits->timeouts',
                                                 mode: 'draws', diagnostic: 'a timeout never drawn'),
-    'only the first range drawn' => Fault.new(original: "for (size_t i = 0; i < surface->range_count; i++)\n\t\ttotal",
-                                              replacement: "for (size_t i = 0; i < 1 && i < surface->range_count; i++)\n\t\ttotal",
+    'only the first range drawn' => Fault.new(original: "for (size_t i = 0; i < surface->range_count; i++) {\n\t\tunreserved",
+                                              replacement: "for (size_t i = 0; i < 1 && i < surface->range_count; i++) {\n\t\tunreserved",
                                               mode: 'draws', diagnostic: 'an empty slot never drawn'),
     'the word count held below its maximum' => Fault.new(original: 'below(&state, (uint64_t)limits->words_max + 1)',
                                                          replacement: 'below(&state, (uint64_t)limits->words_max)',
@@ -43,6 +43,9 @@ class SysfuzzGenTest < Minitest::Test
                                                    mode: 'draws', diagnostic: 'a register left unwritten'),
     'no edge values' => Fault.new(original: "\tcase 1:\n\t\treturn (edges", replacement: "\tcase 1:\n\t\treturn (1 + edges",
                                   mode: 'draws', diagnostic: 'never took an edge'),
+    'the last reserved slot drawn' => Fault.new(original: 'hole_end = hole + reserved.count;',
+                                                replacement: 'hole_end = hole + reserved.count - 1;',
+                                                mode: 'draws', diagnostic: 'a call named a reserved slot'),
     'the stream ignores the index' => Fault.new(original: 'mix(thread + GOLDEN)) ^ index)', replacement: 'mix(thread + GOLDEN)) ^ (index & 0))',
                                                 mode: 'replay', diagnostic: 'the stream ignores the index'),
     'limits without a timeout accepted' => Fault.new(original: 'limits->timeouts != 0 &&', replacement: '',

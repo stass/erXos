@@ -13,6 +13,7 @@
  *		empty slot is drawn. The gate draws every count of words and of typed items
  *		the tag holds, and some calls whose words and items pass the registers.
  *		Every register is written, and takes small values, large ones and every edge.
+ *		No call names a reserved slot, though ANY's range covers them.
  *   replay	Drawing a call twice gives the same call, and changing the seed, the
  *		thread or the index changes it.
  *   limits	Limits with a surface of no operations or of too many, or with no
@@ -48,6 +49,9 @@ static const erx_sysfuzz_range_t semaphores[] = { { 200, 4 } };
 static const erx_sysfuzz_range_t gate[] = { { 4, 1 } };
 static const erx_sysfuzz_range_t empty[] = { { 600, 10 }, { 900, 5 } };
 #define EMPTY_SLOTS	15u
+/* The driver's own slots, inside ANY's range, that no call may name. */
+#define RESERVED_FIRST	500u
+#define RESERVED_COUNT	3u
 
 #define RANGES(array)	.ranges = (array), .range_count = sizeof(array) / sizeof((array)[0])
 
@@ -61,6 +65,7 @@ static const erx_sysfuzz_limits_t limits = {
 		[ERX_SYSFUZZ_WAIT] = { .ops = 3 },
 		[ERX_SYSFUZZ_SELF] = { .ops = 20 },
 	},
+	.reserved = { RESERVED_FIRST, RESERVED_COUNT },
 	.words_max = WORDS_MAX,
 	.items_max = ITEMS_MAX,
 	.timeouts = TIMEOUTS,
@@ -92,6 +97,7 @@ typedef struct {
 	bool	large;		/* a register above 0xffffffff that is no edge */
 	bool	unwritten;	/* a register the draw left as it was */
 	bool	outside;	/* a call outside its surface's limits */
+	bool	reserved;	/* a call naming a reserved slot */
 } seen_t;
 
 static seen_t seen;
@@ -159,6 +165,8 @@ note(const erx_sysfuzz_call_t *call)
 {
 	uint32_t position;
 
+	if (call->slot - RESERVED_FIRST < RESERVED_COUNT)
+		seen.reserved = true;
 	if (!within(call)) {
 		seen.outside = true;
 		return;
@@ -219,6 +227,10 @@ draws(void)
 		}
 	if (seen.outside)
 		return (fail("draws", "a call outside its surface's limits"));
+	if (seen.reserved)
+		return (fail("draws", "a call named a reserved slot"));
+	for (uint32_t slot = RESERVED_FIRST; slot < RESERVED_FIRST + RESERVED_COUNT; slot++)
+		seen.any_slot[slot] = true;
 	for (erx_sysfuzz_surface_t surface = 0; surface < ERX_SYSFUZZ_SURFACES; surface++)
 		if (!all(seen.surface_op[surface], limits.surface[surface].ops)) {
 			printf("draws: an operation of surface %s never drawn\n", erx_sysfuzz_surface_name(surface));

@@ -90,7 +90,9 @@ timeouts_init(void)
  * the last; the doorbell's IRQ slot; the fuzz threads' semaphores; the request gate;
  * the thread slots and those past the last, which nothing places in a task (docs/
  * design-fiasco.md, "Who holds what"); and, for the forms that keep a reply
- * capability, any slot of the space.
+ * capability, any slot of the space. Every surface leaves out the task's own locks'
+ * semaphores (lock.h), the limits' reserved run: a stray up, down or reply capability
+ * there would break only this task's thread, umtx or park lock.
  */
 static erx_sysfuzz_range_t range_any[] = { { 0, ERX_FIASCO_OBJ_SPACE_SLOTS + PAST_SLOTS } };
 static erx_sysfuzz_range_t range_irq[1];
@@ -115,6 +117,7 @@ static erx_sysfuzz_limits_t limits = {
 		[ERX_SYSFUZZ_WAIT] = { RANGES(range_wait), .ops = COUNT(ops_wait) },
 		[ERX_SYSFUZZ_SELF] = { .ops = COUNT(ops_self) },
 	},
+	.reserved = { ERX_FIASCO_TASK_LOCK_SLOT_BASE, ERX_FIASCO_TASK_LOCKS },
 	.words_max = 63,	/* the tag's 6-bit counts */
 	.items_max = 63,
 	.timeouts = COUNT(timeouts),

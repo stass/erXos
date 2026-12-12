@@ -5474,7 +5474,7 @@ conformance suite run on both; each case whose answer differs from erXos's kerne
 in one backend.
 
 **The system-call fuzz campaign.** A test domain on a release build invokes every slot index of its
-object space, the empty ones included, with random operations, words and typed items, from many
+object space but its own lock semaphores', the empty ones included, with random operations, words and typed items, from many
 threads at once, and checks after each run that the root and a neighbour domain answer and that no
 memory outside the domain changed. Its corpus names every surface an app reaches as seeds of their
 own, so none is left to chance: each protocol of each placed kind on its slot (an IRQ object's
@@ -5489,7 +5489,11 @@ the self table of [Who holds what](#who-holds-what). The campaign reports how ma
 each of those seeds, and a run in which one reached none fails. Each call is a pure function of the
 run's seed, the thread and the call's index (`test/guest/syscall_fuzz/gen.c`), drawn within the
 slots and operation counts the guest gives each seed, so every call of a finding regenerates from
-those three numbers: a finding is recorded as each thread's calls in the order that thread made them,
+those three numbers. No call names the test domain's own lock semaphores ([Locks](#locks)), which
+the guest gives the generator as its reserved slots, so a stray up, down or kept reply capability
+cannot break its own thread, umtx or park lock and pass for a kernel finding; a call that disturbs
+them by another route, such as a thread operation of the self table, is expected self-harm: it
+breaks only that task. A finding is recorded as each thread's calls in the order that thread made them,
 and it shrinks by dropping calls and running the rest in order again. A fuzz task's threads call at
 once, so between threads the order is the schedule's; the root prints a line before each task with
 each thread's first call and one after it with each thread's number of calls, and those lines name a

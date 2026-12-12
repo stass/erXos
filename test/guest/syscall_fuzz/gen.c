@@ -53,21 +53,45 @@ below(uint64_t *state, uint64_t bound)
 	return (next(state) % bound);
 }
 
-/* A slot of the surface's ranges, each slot as likely as any other; 0 when it has none. */
-static uint32_t
-slot_of(const erx_sysfuzz_surface_limits_t *surface, uint64_t *state)
+/*
+ * The parts of range outside the reserved run: part[0] the slots below it, part[1] those
+ * above it, either of them empty. Ends are 64-bit, so no range's end wraps.
+ */
+static void
+unreserved(erx_sysfuzz_range_t range, erx_sysfuzz_range_t reserved, erx_sysfuzz_range_t part[2])
 {
+	const uint64_t first = range.first, end = first + range.count;
+	const uint64_t hole = reserved.first, hole_end = hole + reserved.count;
+	const uint64_t low_end = end < hole ? end : hole, high = first > hole_end ? first : hole_end;
+
+	part[0] = (erx_sysfuzz_range_t){ range.first, low_end > first ? (uint32_t)(low_end - first) : 0 };
+	part[1] = (erx_sysfuzz_range_t){ (uint32_t)high, end > high ? (uint32_t)(end - high) : 0 };
+}
+
+/*
+ * A slot of the surface's ranges outside the guest's reserved run, each slot as likely
+ * as any other; 0 when it has none.
+ */
+static uint32_t
+slot_of(const erx_sysfuzz_limits_t *limits, const erx_sysfuzz_surface_limits_t *surface, uint64_t *state)
+{
+	erx_sysfuzz_range_t part[2];
 	uint64_t total = 0, pick;
 
-	for (size_t i = 0; i < surface->range_count; i++)
-		total += surface->ranges[i].count;
+	for (size_t i = 0; i < surface->range_count; i++) {
+		unreserved(surface->ranges[i], limits->reserved, part);
+		total += (uint64_t)part[0].count + part[1].count;
+	}
 	if (total == 0)
 		return (0);
 	pick = below(state, total);
 	for (size_t i = 0;; i++) {
-		if (pick < surface->ranges[i].count)
-			return (surface->ranges[i].first + (uint32_t)pick);
-		pick -= surface->ranges[i].count;
+		unreserved(surface->ranges[i], limits->reserved, part);
+		for (size_t p = 0; p < 2; p++) {
+			if (pick < part[p].count)
+				return (part[p].first + (uint32_t)pick);
+			pick -= part[p].count;
+		}
 	}
 }
 
@@ -103,7 +127,7 @@ erx_sysfuzz_draw(const erx_sysfuzz_limits_t *limits, uint64_t run_seed, uint32_t
 
 	call->surface = (erx_sysfuzz_surface_t)below(&state, ERX_SYSFUZZ_SURFACES);
 	surface = &limits->surface[call->surface];
-	call->slot = slot_of(surface, &state);
+	call->slot = slot_of(limits, surface, &state);
 	call->op = (uint32_t)below(&state, surface->ops);
 	call->words = (uint32_t)below(&state, (uint64_t)limits->words_max + 1);
 	call->items = (uint32_t)below(&state, (uint64_t)limits->items_max + 1);

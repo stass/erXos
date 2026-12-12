@@ -2659,6 +2659,24 @@ item(id: :system_call_fuzz_campaign_reaches_lock_semaphores, title: "System-call
     its own locks is expected self-harm.
     """).
   tag(name: :bug).
+  see(target: "docs/design-fiasco.md#verification").
+  tag(name: :bug).
+  closed(as: :done, note: "The generator never names the guest's reserved slots (erx_sysfuzz_limits_t.reserved), which program.c sets from root_layout.h's ERX_FIASCO_TASK_LOCK_SLOT_BASE and ERX_FIASCO_TASK_LOCKS, so every surface leaves the lock semaphores out; sysfuzz_gen_test.rb draws over a reserved run and seeds an off-by-one at its end. The campaign's design names other routes as expected self-harm.").
+}
+
+item(id: :system_call_fuzz_corpus_record_names_no_generator, title: "System-call fuzz campaign, the corpus: a record names no generator or limits, so a change to either replays other calls", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    System-call fuzz campaign, the corpus (`test/guest/syscall_fuzz/corpus`): a record is a seed and each thread's
+    call indices, and a replay draws those calls again with the guest's current generator (`gen.c`) and limits
+    (`program.c`). A change to either draws other calls from the same record, so a record of a fixed defect can pass
+    its replay because it no longer makes the calls that found it, and stops guarding the regression unnoticed. Giving
+    the reserved lock slots to the generator moved 31 of the 154 calls of `send-items-past-the-bound.txt` to other
+    slots (none of its gate calls, which reach the seeded defect). The guest could print a hash of its generator and
+    limits in its seed line, which a record keeps and a replay compares, refusing a record of another with a
+    diagnostic to re-record it.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
 }
 
 item(id: :fiasco_backend_native_lock_in_no_landing_gate_suite, title: "Fiasco backend, `test/guest/native_lock`: the lock's cases are in no QEMU suite of the landing gate", severity: :low) {
