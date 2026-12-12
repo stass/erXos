@@ -207,6 +207,13 @@ struct erx_boot_info;
 struct erx_runtime_limits;
 const struct erx_boot_info *erx_runtime_boot(void);
 const char *erx_runtime_system_node(size_t *length);
+/*
+ * The release's table of names, built at the start by the one pass over
+ * erx_release_entry and immutable after, which prim_file and the program driver
+ * read with no lock (docs/design-runtime.md, Files).
+ */
+struct erx_release_fs;
+const struct erx_release_fs *erx_runtime_release(void);
 const struct erx_runtime_limits *erx_runtime_limits(void);
 int erx_runtime_is_system(void);
 /*

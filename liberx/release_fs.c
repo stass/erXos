@@ -87,6 +87,18 @@ erx_release_fs_find(const erx_release_fs_t *fs, const uint8_t *key,
 	return (true);
 }
 
+bool
+erx_release_fs_program(const erx_release_fs_t *fs, const uint8_t *path,
+    size_t length, uint32_t *index)
+{
+	uint32_t found;
+
+	if (!erx_release_fs_find(fs, path, length, &found) || !fs->files[found].program)
+		return (false);
+	*index = found;
+	return (true);
+}
+
 /* Whether a file lies below the directory `names`; the top holds them all. */
 static bool
 erx_release_fs_below(const erx_release_fs_file_t *file, const uint8_t *names,

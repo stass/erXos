@@ -1940,7 +1940,8 @@ the path into one of four images:
   record** (below). The
   loader is a program of the session's release at `libexec/erx_exec`, a
   path the ABI file names once as `loader_path`, from which the release
-  builder places it and the driver finds it with `erx_release_entry`; it
+  builder places it and the driver finds it in the runtime's table of names
+([design-runtime.md](design-runtime.md#files)); it
   is outside the release's program list, so `/bin` never lists it and no
   program starts it by name, as FreeBSD keeps its run-time linker in
   `/libexec`. It is linked as every program of the boot image is, but

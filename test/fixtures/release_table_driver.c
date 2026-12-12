@@ -17,9 +17,15 @@
  * pointing into an array that moved reads wrong. Prints one line,
  *
  *   status <status> reads <reads> count <count> live <live> table <ok or wrong>
+ *       programs <ok or wrong> lookup-reads <lookup reads>
  *
  * where reads counts the calls of the source's entry, ERX_ERANGE's included,
- * and live the allocations resize made and dispose has not freed.
+ * and live the allocations resize made and dispose has not freed. Once a build
+ * succeeds, erx_release_fs_program looks up every entry's path, which must find
+ * each program entry at its own index and nothing else, and each program's path
+ * with a `/` before or after it or its last byte cut, which must find nothing;
+ * lookup reads counts the source's entry calls those lookups made, which the
+ * program driver's start pays one request each for in a task.
  */
 
 #include <inttypes.h>
@@ -41,6 +47,7 @@ static size_t *driver_header(void *);
 static void *driver_resize(void *, size_t);
 static void driver_dispose(void *);
 static bool driver_table_ok(const erx_release_fs_t *);
+static bool driver_programs_ok(const erx_release_fs_t *);
 
 static void
 driver_path(uint64_t index, uint8_t *path)
@@ -125,12 +132,42 @@ driver_table_ok(const erx_release_fs_t *fs)
 	return (true);
 }
 
+/* Whether a program's path names only it, at its own index, and no near miss names anything. */
+static bool
+driver_programs_ok(const erx_release_fs_t *fs)
+{
+	uint8_t path[ERX_PACK_PATH_MAX + 1], near[ERX_PACK_PATH_MAX + 2];
+	uint32_t found;
+
+	for (uint32_t index = 0; index < fs->count; index++) {
+		const bool program = index % 5 == 1;
+
+		driver_path(index, path);
+		found = UINT32_MAX;
+		if (erx_release_fs_program(fs, path, path_length, &found) != program ||
+		    (program && found != index))
+			return (false);
+		if (!program)
+			continue;
+		near[0] = '/';
+		memcpy(&near[1], path, path_length);
+		path[path_length] = '/';
+		if (erx_release_fs_program(fs, near, path_length + 1, &found) ||
+		    erx_release_fs_program(fs, path, path_length + 1, &found) ||
+		    erx_release_fs_program(fs, path, path_length - 1, &found))
+			return (false);
+	}
+	return (!erx_release_fs_program(fs, path, 0, &found));
+}
+
 int
 main(int argc, char **argv)
 {
 	static const erx_release_fs_source_t source = { .entry = driver_entry,
 	    .resize = driver_resize, .dispose = driver_dispose };
 	erx_release_fs_t fs = { 0 };
+	uint64_t built;
+	bool programs;
 	int status;
 
 	if (argc != 5)
@@ -139,10 +176,13 @@ main(int argc, char **argv)
 	path_length = strtoull(argv[2], NULL, 10);
 	refused = strtoll(argv[3], NULL, 10);
 	failed_grow = strtoll(argv[4], NULL, 10);
-	if (path_length > ERX_PACK_PATH_MAX)
+	if (path_length == 0 || path_length > ERX_PACK_PATH_MAX)
 		return (2);
 	status = erx_release_fs_build(&fs, &source);
-	printf("status %d reads %" PRIu64 " count %" PRIu32 " live %" PRId64 " table %s\n",
-	    status, reads, fs.count, live, status != 0 || driver_table_ok(&fs) ? "ok" : "wrong");
+	built = reads;
+	programs = status != 0 || driver_programs_ok(&fs);
+	printf("status %d reads %" PRIu64 " count %" PRIu32 " live %" PRId64 " table %s"
+	    " programs %s lookup-reads %" PRIu64 "\n", status, built, fs.count, live,
+	    status != 0 || driver_table_ok(&fs) ? "ok" : "wrong", programs ? "ok" : "wrong", reads - built);
 	return (0);
 }

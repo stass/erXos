@@ -85,7 +85,7 @@
 #include "erx/file_core.h"
 #include "erx/funnel.h"
 #include "erx/lane.h"
-#include "erx/release.h"
+#include "erx/release_fs.h"
 #include "erx_area.h"
 #include "erx_event.h"
 #include "erx_file_thread.h"
@@ -363,30 +363,21 @@ program_open_parse(const char *command, program_t *program)
 }
 
 /*
- * The index of the session release's program entry named by the spec's image, the entry
- * erx_image_map takes from the release's slice: ERX_OK, or ERX_EINVAL when no program of
- * the release has that name, or erx_release_entry's refusal. erx_release_entry numbers the
- * files as the slice does.
+ * The index of the session release's program entry named exactly by the spec's image, the
+ * entry erx_image_map takes from the release's slice, found in the runtime's table of names
+ * with no request: ERX_OK, or ERX_EINVAL when no program of the release has that name. The
+ * table numbers the files as erx_release_entry and the slice do.
  */
 static int
 release_index(const program_t *program, uint64_t *index)
 {
-	erx_release_entry_t *const entry = driver_alloc(sizeof(*entry));
-	int status;
+	uint32_t found;
 
-	if (entry == NULL)
-		return (ERX_ENOMEM);
-	for (uint64_t at = 0; (status = erx_release_entry(at, entry)) == ERX_OK; at++) {
-		if (entry->kind == ERX_ENTRY_PROGRAM &&
-		    entry->path_length == program->spec.image_len &&
-		    memcmp(entry->path, program->spec.image, program->spec.image_len) == 0) {
-			*index = at;
-			break;
-		}
-	}
-	driver_free(entry);
-	/* Past the release's last file, no file has that name. */
-	return (status == ERX_ERANGE ? ERX_EINVAL : status);
+	if (!erx_release_fs_program(erx_runtime_release(), program->spec.image,
+	    program->spec.image_len, &found))
+		return (ERX_EINVAL);
+	*index = found;
+	return (ERX_OK);
 }
 
 /*

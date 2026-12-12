@@ -21,8 +21,8 @@ erx_group_info erx_group_status erx_group_take_ready erx_irq_ack erx_irq_bind
 erx_irq_create erx_mem_create_physical
 erx_info_partial erx_mem_dma_addr erx_object_info erx_park
 erx_pthread_create_executor erx_release_addr erx_release_check
-erx_release_entry erx_release_fs_add_name erx_release_fs_build erx_release_fs_list_next
-erx_release_fs_inode erx_release_fs_list_start erx_release_fs_lookup erx_release_fs_walk
+erx_release_fs_add_name erx_release_fs_list_next erx_release_fs_inode erx_release_fs_list_start
+erx_release_fs_lookup erx_release_fs_program erx_release_fs_walk
 erx_space_protect erx_backend_trace_read erx_trace_read erx_entropy_take
 erx_time_offset erx_time_wall_ns erx_umtx_wait erx_umtx_wake erx_utcb_self erx_vm_commit
 erx_vm_decommit erx_vm_map erx_vm_release erx_vm_reserve
@@ -145,6 +145,12 @@ erx_file_tmp_getattr erx_file_tmp_open erx_file_tmp_mkdir erx_file_tmp_unlink er
 erx_file_tmp_readlink erx_file_tmp_symlink erx_file_tmp_link erx_file_tmp_setattr erx_file_tmp_statfs
 erx_file_open_close erx_file_open_getattr erx_file_open_read erx_file_open_readdir
 erx_file_open_setattr erx_file_open_write
+
+# erl_main.c alone: the runtime's start reads the release's names once, into the table
+# prim_file and the program driver read, so no start of a program or open of a file asks
+# the root for an entry (docs/design-runtime.md, Files).
+[only_erl_main]
+erx_release_entry erx_release_fs_build
 
 # erx_crash_area.c alone: only the crash path stops the runtime's own space.
 [only_erx_crash_area]

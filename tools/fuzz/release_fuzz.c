@@ -110,6 +110,10 @@ check_table(void)
 		path = files[index].path;
 		length = files[index].length;
 		file = UINT32_MAX;
+		if (erx_release_fs_program(&fs, path, length, &file) != files[index].program ||
+		    (files[index].program && file != index))
+			abort();
+		file = UINT32_MAX;
 		switch (erx_release_fs_lookup(&fs, path, length, &file)) {
 		case ERX_RELEASE_FS_FILE:
 			if (files[index].directory || file != index)

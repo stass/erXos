@@ -19,7 +19,8 @@
  *
  * Modified by erXos: ERTS starts on the boot information page, whose entry owns main,
  * reads the startup limits from it, gives ERTS the flags of its limits and grant and refuses
- * arguments that raise them, and maps the domain's crash area.
+ * arguments that raise them, maps the domain's crash area, and builds the release's table of
+ * names once for prim_file and the program driver.
  *
  * %CopyrightEnd%
  */
@@ -32,11 +33,14 @@
 
 #include "liberx/backend/core/boot_info.h"
 #include "liberx/backend/runtime_entry.h"
+#include "erx/release_fs.h"
 #include "erx_crash_area.h"
 
 static erx_boot_view_t boot_view;
 /* The vector's plan, whose ERTS limits erx_runtime_settings_check holds the arguments to. */
 static erx_boot_argv_plan_t argv_plan;
+/* The release's names, read once before erl_start and never written again. */
+static erx_release_fs_t release_fs;
 
 void
 erx_runtime_env(const char **words, size_t *length)
@@ -56,6 +60,12 @@ const struct erx_boot_info *
 erx_runtime_boot(void)
 {
     return &boot_view.info;
+}
+
+const struct erx_release_fs *
+erx_runtime_release(void)
+{
+    return &release_fs;
 }
 
 /* The system connection's peer node name, in the page, and its length: 0 in the system domain. */
@@ -113,8 +123,11 @@ erx_runtime_settings_check(int processes, int atoms, int schedulers)
 void
 erx_runtime_main(void)
 {
+    static const erx_release_fs_source_t release_source = { .entry = erx_release_entry,
+        .resize = realloc, .dispose = free };
     erx_boot_info_status_t status;
     const char *reason;
+    int built;
     char **argv;
     char *strings;
 
@@ -136,6 +149,15 @@ erx_runtime_main(void)
         exit(1);
     }
     erx_boot_argv_fill(&boot_view, &argv_plan, argv, strings);
+    /*
+     * The release cannot change under a running ERTS, so its names are read once, before
+     * anything reads them (docs/design-runtime.md, Files).
+     */
+    built = erx_release_fs_build(&release_fs, &release_source);
+    if (built != 0) {
+        fprintf(stderr, "erx: the release's names are unreadable (%d)\n", built);
+        exit(1);
+    }
 #ifdef ERX_TRACE_START
     fprintf(stderr, "erx: erts: erl_start runs, %zu arguments\n", argv_plan.argc);
 #endif

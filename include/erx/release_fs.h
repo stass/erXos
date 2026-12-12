@@ -119,6 +119,17 @@ erx_release_fs_kind_t erx_release_fs_lookup(const erx_release_fs_t *,
  */
 uint32_t	erx_release_fs_inode(const erx_release_fs_t *, const uint8_t *,
 	    size_t);
+/*
+ * Whether path, length bytes of any value, is exactly the path of a program
+ * entry, compared byte for byte with nothing resolved: `.`, `..`, a doubled or
+ * trailing `/` and a leading `/` match nothing. On a match *index is the
+ * entry's index, the release's own as erx_release_entry and erx_image_map
+ * number it, since the build reads entry i into file i. It reads only the
+ * table, so a program's start finds its image with no request
+ * (design-programs.md, "The cost of a program").
+ */
+bool		erx_release_fs_program(const erx_release_fs_t *, const uint8_t *,
+		    size_t, uint32_t *);
 /* Where a listing of the directory `names` starts. */
 uint32_t	erx_release_fs_list_start(const erx_release_fs_t *, const uint8_t *,
 	    size_t);

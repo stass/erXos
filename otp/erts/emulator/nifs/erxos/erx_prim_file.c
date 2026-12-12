@@ -48,7 +48,7 @@
 #define ERX_DIRECTORY_MODE	(S_IFDIR | 0555)
 
 /*
- * An open file or directory of the release. file indexes release_fs.files only when
+ * An open file or directory of the release. file indexes release_fs->files only when
  * kind is ERX_RELEASE_FS_FILE: a directory, opened with [directory], indexes no file,
  * an empty directory's entry included, and every read of it is EISDIR. inode is the
  * one erx_release_fs_inode answers for the path opened.
@@ -64,14 +64,15 @@ typedef struct erx_efile {
 /* The working directory, NUL-terminated, under cwd_lock. */
 static char		cwd[ERX_PATH_MAX];
 static ErlNifRWLock	*cwd_lock;
-static erx_release_fs_t	release_fs;
+/* The runtime's table of names (erx_runtime_release), immutable, so read with no lock. */
+static const erx_release_fs_t *release_fs;
 /*
  * Per file, whether it has passed erx_release_check. Only ever goes from 0 to 1 and
  * guards no data, so two opens racing hash twice and nothing worse.
  */
 static erts_atomic32_t	*file_checked;
 
-static int erx_build_table(void);
+static int erx_take_table(void);
 static ERL_NIF_TERM erx_error(ErlNifEnv *, const char *);
 static posix_errno_t erx_find(const efile_path_t *, erx_release_fs_kind_t *,
     uint32_t *);
@@ -85,30 +86,22 @@ static void erx_fill_info(const erx_release_fs_file_t *, uint32_t,
     efile_fileinfo_t *);
 
 /*
- * The table of names, read once from the one reader of the index. A table that
- * cannot be read or allocated fails the NIF's load, which ends the start.
+ * The runtime's table of names, which its start read, and a flag per file beside it.
+ * Flags that cannot be allocated fail the NIF's load, which ends the start.
  */
 static int
-erx_build_table(void)
+erx_take_table(void)
 {
-	static const erx_release_fs_source_t source = { .entry = erx_release_entry,
-	    .resize = enif_realloc, .dispose = enif_free };
 	erts_atomic32_t *checked;
-	int status;
 
-	status = erx_release_fs_build(&release_fs, &source);
-	if (status != 0) {
-		enif_fprintf(stderr, "prim_file: the release's names are unreadable (%d)\n",
-		    status);
-		return (-1);
-	}
-	checked = enif_alloc((size_t)release_fs.count * sizeof(*checked));
+	release_fs = erx_runtime_release();
+	checked = enif_alloc((size_t)release_fs->count * sizeof(*checked));
 	if (checked == NULL) {
 		enif_fprintf(stderr, "prim_file: no memory for the release's %lu names\n",
-		    (unsigned long)release_fs.count);
+		    (unsigned long)release_fs->count);
 		return (-1);
 	}
-	for (uint32_t index = 0; index < release_fs.count; index++)
+	for (uint32_t index = 0; index < release_fs->count; index++)
 		erts_atomic32_init_nob(&checked[index], 0);
 	file_checked = checked;
 	return (0);
@@ -122,7 +115,7 @@ efile_load(ErlNifEnv *env)
 	cwd_lock = enif_rwlock_create("erx_prim_file_cwd");
 	if (cwd_lock == NULL)
 		return (-1);
-	return (erx_build_table());
+	return (erx_take_table());
 }
 
 static ERL_NIF_TERM
@@ -183,7 +176,7 @@ efile_release_walk_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 
 	if (argc != 1 || efile_marshal_path(env, argv[0], &path) != 0)
 		return (erx_error(env, "einval"));
-	passed = erx_release_fs_walk(&release_fs, &path, &stop);
+	passed = erx_release_fs_walk(release_fs, &path, &stop);
 	kinds = enif_make_list(env, 0);
 	if (stop == ERX_RELEASE_FS_FILE)
 		kinds = enif_make_list_cell(env, enif_make_atom(env, "other"), kinds);
@@ -233,7 +226,7 @@ efile_tmp_limit_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 static posix_errno_t
 erx_find(const efile_path_t *path, erx_release_fs_kind_t *kind, uint32_t *file)
 {
-	*kind = erx_release_fs_lookup(&release_fs, path->bytes, path->length, file);
+	*kind = erx_release_fs_lookup(release_fs, path->bytes, path->length, file);
 	return (0);
 }
 
@@ -338,7 +331,7 @@ erx_write_refusal(const efile_path_t *path, enum efile_modes_t modes)
 		parent_length--;
 	if (parent_length > 0)
 		parent_length--;	/* the "/" itself */
-	kind = erx_release_fs_lookup(&release_fs, path->bytes,
+	kind = erx_release_fs_lookup(release_fs, path->bytes,
 	    parent_length, &file);
 	return (kind == ERX_RELEASE_FS_DIRECTORY ? EROFS : ENOENT);
 }
@@ -370,7 +363,7 @@ efile_open(const efile_path_t *path, enum efile_modes_t modes,
 	handle = (erx_efile_t *)enif_alloc_resource(nif_type, sizeof(*handle));
 	handle->kind = kind;
 	handle->file = kind == ERX_RELEASE_FS_FILE ? file : 0;
-	handle->inode = erx_release_fs_inode(&release_fs, path->bytes, path->length);
+	handle->inode = erx_release_fs_inode(release_fs, path->bytes, path->length);
 	handle->position = 0;
 	EFILE_INIT_RESOURCE(&handle->common, modes);
 	*d = &handle->common;
@@ -412,7 +405,7 @@ erx_copy_out(erx_efile_t *handle, Sint64 offset, SysIOVec *iov, int iovlen)
 		handle->common.posix_errno = EISDIR;
 		return (-1);
 	}
-	entry = &release_fs.files[handle->file];
+	entry = &release_fs->files[handle->file];
 	if ((uint64_t)offset >= entry->size)
 		return (0);
 	data = erx_release_addr() + entry->offset + (uint64_t)offset;
@@ -476,7 +469,7 @@ efile_pwritev(efile_data_t *d, Sint64 offset, SysIOVec *iov, int iovlen)
 static uint64_t
 erx_handle_size(const erx_efile_t *handle)
 {
-	return (handle->kind == ERX_RELEASE_FS_FILE ? release_fs.files[handle->file].size : 0);
+	return (handle->kind == ERX_RELEASE_FS_FILE ? release_fs->files[handle->file].size : 0);
 }
 
 int
@@ -581,8 +574,8 @@ efile_read_info(const efile_path_t *path, int follow_links, efile_fileinfo_t *re
 	error = erx_find_existing(path, &kind, &file);
 	if (error != 0)
 		return (error);
-	erx_fill_info(kind == ERX_RELEASE_FS_FILE ? &release_fs.files[file] : NULL,
-	    erx_release_fs_inode(&release_fs, path->bytes, path->length), result);
+	erx_fill_info(kind == ERX_RELEASE_FS_FILE ? &release_fs->files[file] : NULL,
+	    erx_release_fs_inode(release_fs, path->bytes, path->length), result);
 	return (0);
 }
 
@@ -591,7 +584,7 @@ efile_read_handle_info(efile_data_t *d, efile_fileinfo_t *result)
 {
 	erx_efile_t *handle = (erx_efile_t *)d;
 
-	erx_fill_info(handle->kind == ERX_RELEASE_FS_FILE ? &release_fs.files[handle->file] : NULL,
+	erx_fill_info(handle->kind == ERX_RELEASE_FS_FILE ? &release_fs->files[handle->file] : NULL,
 	    handle->inode, result);
 	return (0);
 }
@@ -653,9 +646,9 @@ efile_list_dir(ErlNifEnv *env, const efile_path_t *path, ERL_NIF_TERM *result)
 	if (kind == ERX_RELEASE_FS_FILE)
 		return (ENOTDIR);
 	list = enif_make_list(env, 0);
-	cursor = erx_release_fs_list_start(&release_fs, path->bytes,
+	cursor = erx_release_fs_list_start(release_fs, path->bytes,
 	    path->length);
-	while (erx_release_fs_list_next(&release_fs, path->bytes,
+	while (erx_release_fs_list_next(release_fs, path->bytes,
 	    path->length, &cursor, &name, &name_length)) {
 		memcpy(enif_make_new_binary(env, name_length, &term), name, name_length);
 		list = enif_make_list_cell(env, term, list);

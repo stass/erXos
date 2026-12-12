@@ -3258,9 +3258,14 @@ Those are the calls of `erl_prim_loader` (`read_file`, `list_dir`,
 `read_file_info`, `read_link_info`, `get_cwd`, `read_link`) and more; its
 archive branches run only for a path inside a `.ez` file, and stay dormant.
 `efile_data_t` here holds an entry and a position, and no file descriptor exists
-anywhere in the layer. The table of names is built once when the `prim_file` NIF
-loads, by `erx_release_fs_build` from `erx_release_entry(index, &entry)`, which
-alone reads the names, and is immutable afterwards, so readers take no lock.
+anywhere in the layer. The table of names is the runtime's, built once by
+`erx_runtime_main` before `erl_start`, by `erx_release_fs_build` from
+`erx_release_entry(index, &entry)`, which alone reads the names; `sys/erxos`'s
+`erl_main.c` is the only object that may import either (`imports.txt`). It is
+immutable afterwards, so its readers take no lock: `prim_file` resolves paths in
+it, and the program driver finds a program's image in it by exact path with
+`erx_release_fs_program`, so a program's start makes no request for the release
+([The cost of a program](design-programs.md#the-cost-of-a-program)).
 The build is one pass: for a release of N entries it makes N + 1 calls of
 `erx_release_entry`, the last the `ERX_ERANGE` that ends the table, and copies
 each path once into an array that doubles as it fills. In a task each call is
