@@ -141,7 +141,8 @@ typedef struct owner {
 
 /*
  * A grant row's, an open row's or a node row's state
- * (docs/design-file-requests.md, "Every row ends once").  The state says
+ * (docs/design-file-requests.md, "Every row ends once, and its word comes
+ * back once").  The state says
  * alone whether the row holds the owner's word and whether it is on the
  * hand-on queue (erx_file_row_holds, erx_file_row_queued), and
  * erx_file_row_next is the one place it changes once the row is made.
@@ -203,8 +204,8 @@ bool		erx_file_row_holds(row_state_t);
 bool		erx_file_row_queued(row_state_t);
 
 /*
- * What a grant row, an open row and a node row share (docs/design-file-requests.md, "A
- * word comes back once"): the owner's word while its state holds one, a
+ * What a grant row, an open row and a node row share (docs/design-file-requests.md,
+ * "A word comes back once, with what to do with it"): the owner's word while its state holds one, a
  * generation that names the row in a number and an end record's tag and
  * never starts again, its state, and one link, which holds an open row or a
  * node row in its table's free rows, or any row in the hand-on queue.  An

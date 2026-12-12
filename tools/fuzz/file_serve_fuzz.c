@@ -4,8 +4,8 @@
  */
 
 /*
- * Fuzz target "an owner's tables" (docs/design-file-requests.md, "Untrusted
- * input"): the serving core's grant and open rows under sequences of records
+ * Fuzz target "an owner's tables" (docs/design-file-requests.md, "What reads
+ * untrusted input, and in which language"): the serving core's grant and open rows under sequences of records
  * from three client domains, domain 1 holding two grants on the tree with
  * different roots and rights, with grants made, taken back and made again,
  * grants asked for a domain whose lane is down, numbers sent by the wrong

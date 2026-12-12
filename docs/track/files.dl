@@ -922,7 +922,7 @@ item(id: :file_core_share_driver_path, title: "files, a spawn's core share has n
     own Erlang, which the design lets share its opens (`rc`'s `>/tmp/out`), is refused every
     core share by erx_prog_handler:start/1 until the driver resolves its label itself. An
     exec is to move the old image's rows to the new one rather than share them
-    (docs/design-file-requests.md, "A core open passes to a child"); liberx has no exec yet.
+    (docs/design-file-requests.md, "A core open passes to a child as a share in the core"); liberx has no exec yet.
     """).
   see(target: "docs/design-programs.md#the-startup-message").
   see(target: "docs/design-file-requests.md").

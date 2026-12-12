@@ -216,7 +216,8 @@ typedef enum erx_file_rights {
 
 /*
  * A word the core hands back, with its kind, which only the core knows
- * (docs/design-file-requests.md, "A word comes back once"): clunk, which
+ * (docs/design-file-requests.md, "A word comes back once, with what to do
+ * with it"): clunk, which
  * the edge copies into what it hands the owner and then frees, for the
  * owner to let go of what it names; or free, which the edge frees at once
  * and the owner never sees.  NONE says no word comes back.
@@ -482,7 +483,7 @@ bool	erx_file_image_start(erx_file_core_t *, const erx_file_area_t *, uint32_t o
 
 /*
  * Replaces the image's namespace table with ns, whole (docs/design-files.md,
- * "the one addition"): the image's later resolutions run over ns, and one
+ * "A program's window"): the image's later resolutions run over ns, and one
  * already in flight keeps the table it holds.  The old table's hold goes;
  * the effects' let_go is the old table when that was its last.  ok false,
  * and ns not taken, when label names no live image or ns is missing or held

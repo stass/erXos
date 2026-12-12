@@ -1447,7 +1447,7 @@ tmp_erxos("release") ->
     unlink(Conc),
     exit(Conc, shutdown),
     %% Restart, which only the grant's form has: /tmp is the file core's tree, which lives
-    %% as long as the runtime (design-tmp.md, "Where the two forms differ"), so the case
+    %% as long as the runtime (design-tmp.md, "Where the two forms differ, the core's is the system's"), so the case
     %% kills the grant of an erx_ramfs mounted at /rs with a file open there; the open
     %% file answers eio, and /rs comes back empty, mounted again, with no old owner alive
     %% and its inode numbers above every old one.

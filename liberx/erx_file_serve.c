@@ -93,8 +93,8 @@ erx_file_row_queued(row_state_t s)
 }
 
 /*
- * The row state machine (docs/design-file-requests.md, "Every row ends
- * once"), for a grant row, an open row or a node row.  A row made is
+ * The row state machine (docs/design-file-requests.md, "Every row ends once,
+ * and its word comes back once"), for a grant row, an open row or a node row.  A row made is
  * ROW_LIVE, a grant or a node row, or ROW_MAKING, an open; ROW_GO frees its
  * index, which retires at its last generation.  A grant and a node row rest
  * on what is made through them, so they end ROW_ENDING until nothing rests on

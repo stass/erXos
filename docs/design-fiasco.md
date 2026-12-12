@@ -3005,6 +3005,7 @@ Only `erx_thread_start` and the trampoline set a marker, and only Fiasco clears 
 at the index's slot, copies the starting registers from the caller's public UTCB into the record, and replies
 with the handle and the slot, which in the root is the root's own capability. The starting registers are
 `erx_fiasco_start_t`: the ABI's `erx_regs` and, beside them, the thread pointer, which `erx_regs` does not hold.
+
 **Thread handles.** A handle to a thread of the caller's own task, in the root and in every other task alike, names the
 thread's index, since the stubs of `erx_thread_start` and the exit path work on the record it names locally; it
 carries no generation and is no entry of the handle table. The two kinds of handle are told apart by the slot bits,
