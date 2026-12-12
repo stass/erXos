@@ -1487,15 +1487,31 @@ With secure boot, each slot's FAT partition holds `boot.img` and
 `boot.sig` in place of the files the firmware loads, and the firmware
 loads `boot.img` whole into memory; in trial mode (`tryboot_a_b=1`) it
 loads `boot.img` from the trial's partition, as it loads `config.txt` from
-it. Checking `boot.img` costs boot time in proportion to its size, about
-3.5 s for 9 MB on the Pi 4 by Raspberry Pi's figure, almost all of it
-SHA-256, so the boot image stays small and the system partition's
-self-checking files, pinned by the hashes it carries, hold the rest. The packer refuses a
-`boot.img` larger than the board port's limit, which the port derives from
-the checking rate it measures and the firmware watchdog's timeout, less a
-margin, so a signed slot's check never runs the watchdog out before the
-kernel takes it over; the port also records the bootloader version whose
-trial path it has checked to load `boot.img` from the trial's partition.
+it. Checking `boot.img` costs boot time in proportion to its size, and
+comes before the firmware reads anything inside the image, `config.txt`
+and its `kernel_watchdog_timeout` among them, so no watchdog that
+`config.txt` starts runs during it. On the desk's Pi 4 (board revision
+`c03112`, bootloader of 2026-10-30, `13c4219f`) the bootloader checked
+a signed `boot.img` of about 95 MB in 7.6 s, about 12.5 MB/s, between
+its `Verifying` and `RSA verify` lines, and read `config.txt` after it
+(an HTTP netboot; `~/erxos-history` at commit `b53611d0`,
+`bench-investigations/2026-12-08-cache-tick-pi/logs/tick-1.serial.log`,
+lines 110 to 122). That is the board port's rate; Raspberry Pi's own
+figure, about 3.5 s for 9 MB, is not. Whether a trial boot, which the
+kernel requests with the hardware watchdog armed
+([Trial requests](#trial-requests)), checks
+`boot.img` under that watchdog is unverified, and the board port's trial
+test settles it. What a slot's `boot.img` holds, and so what its check
+costs, is the storage design's placement rule
+([design-storage.md](design-storage.md#data-model), "What each format
+holds"): the boot image holds the rescue set, and the system partition's
+self-checking files, pinned by the hashes the boot image carries, hold
+the rest. Each board port states a boot-time budget for the check, and
+the packer refuses a slot's `boot.img` larger than that budget times the
+rate the port measured; the budget is an open decision of
+[design-storage.md](design-storage.md#risks-and-open-questions). The
+port also records the bootloader version whose trial path it has
+checked to load `boot.img` from the trial's partition.
 The boot image's own hashes, the BLAKE3 hash of its index and of each
 file ([design-kernel.md](design-kernel.md#the-boot-image)), are
 integrity alone: they catch a damaged slot or a file cut short, never a
@@ -1881,6 +1897,12 @@ slot (unverified) and come up as an unknown boot ([The booted
 slot](design-fiasco.md#the-booted-slot)): the block service starts no
 `system` window, so the `system` tree is empty and the image packages the
 card carries in its system partition, the kiosk among them, are absent.
+A staged build is an image packed for no slot, so the storage design's
+placement rule puts every domain's files in its boot image and the
+whole system runs from it, with nothing read from the card's system
+partition ([design-storage.md](design-storage.md#data-model), "A boot
+without the tree"); its signed check costs what its size does, as
+[Trust in the boot](#trust-in-the-boot) measures.
 `/data` and the `ERXOS` volume, root's `authorized_keys` with it, still come
 from the card. A/B slots and trials are tried only with the card first in
 the boot order: with the network first, a system update's trial reboot
@@ -1909,7 +1931,7 @@ on the board.
   checked against the set's build record, written by fsimg as
   `PiMedium.write` writes the card's slot volume and read back through
   `FatVolume` (`tools/lib/erx/pi_medium.rb:67-83`), within the
-  bootloader's RAM disk limit, 180 MB (`pi4_http_stage.rb:24`, from the
+  bootloader's RAM disk limit, 180 MB (`tools/lib/erx/netboot_entry.rb:32-34`, from the
   firmware's `boot_ramdisk` documentation, unverified here). `boot.sig`
   is the image's SHA-256, a `ts:` line and the signature, the format
   `rpi-eeprom-digest` writes. The signature gives integrity, not
@@ -2699,7 +2721,7 @@ running (PL4).
 | A reset through the power-management watchdog boots `kernel_watchdog_partition` rather than `autoboot.txt`'s slot | low | a reset boots the wrong slot | each slot's `config.txt` leaves the setting unset; the board port checks which slot a watchdog reset boots |
 | The system runtime's first pet comes after the kernel's deadline on a board | medium | a boot loop | the board port measures the time to the first pet and checks that it fits `B` |
 | A firmware version answers the mailbox's read of the key's rows differently, or not at all | low | the board has no device secret, and a vault configured for `device` serves no login | the board port records the firmware version its read needs, as it does for the trial request |
-| Checking `boot.img` under secure boot lengthens every boot | high | seconds per boot, in proportion to the boot image's size | the boot image stays small, the EROFS images holding the rest; the board port measures it |
+| Checking `boot.img` under secure boot lengthens every boot | certain | the image's size over the checking rate, 7.6 s for a 95 MB image on the Pi 4 | the boot image holds the rescue set alone and the packer refuses one over the board's budget ([design-storage.md](design-storage.md#data-model)); the board port measures the rate |
 | The Pi firmware mishandles the extended partition in the fourth entry of the boot medium's table | low | the board does not boot the medium | the firmware boots only partitions of the first three entries; the boot probe checks the layout on each board before anything depends on it |
 | The system domain's console driver leaves the UART unable to transmit when the kernel panics or ends the machine | low | the kernel's report lost on the console | the bound on each polled byte ends the machine regardless; on the boards the crash region keeps the record |
 | RP1, one unit, puts the Raspberry Pi 5's Ethernet, USB hosts and RP1's slow devices in one domain | certain | a register abort of any of RP1's devices ends the domain and every RP1 driver with it, and a reset of one RP1 device resets all | the domain service restarts the domain from the manifest, and each RP1 driver resets its device as it starts; RP1's devices cannot be given apart, since they share one function, one reset and one interrupt boundary |

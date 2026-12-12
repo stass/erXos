@@ -489,6 +489,24 @@ roots nothing today. Whether `erx_fs` serves a grant whose root is a
 regular file needs no change is unverified; the first test below
 settles it.
 
+**A row's release file** takes the same rule. A configured domain or a
+session whose release the placement splits
+([design-storage.md](design-storage.md#data-model)) holds one grant of
+the `system` tree, `rx`, rooted at its row's release file,
+`domains/NAME.rel` for the configured domain NAME and
+`templates/NAME.rel` for a session of the template NAME. The server
+computes the root from the row the mint states, which the domain
+service writes from the domain it is creating, never from anything the
+grantee says, as it computes an app's package from the principal the
+mint states; principals are shared by rows, so the row and not the
+principal names the file. The domain service plans the grant from the
+placement, no line states it, and the domain mounts it at `/release`.
+It reaches that file's bytes and nothing else, and the storage domain
+can only withhold it. An app's session holds its template's release
+grant beside its package grant, which widens D3 by that one file, the
+code every app of the template runs; the widening is an open decision
+of [design-storage.md](design-storage.md#risks-and-open-questions).
+
 ### Parameters
 
 A line states an interface's parameters by name, as a facet row does

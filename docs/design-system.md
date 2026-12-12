@@ -250,7 +250,9 @@ manifest holds:
 * **Each principal:** its name, budget, share of `users`, quota of
   domains, and quota of names it may bind.
 * **Each configured domain:** its name; its principal; its kind (`service`
-  or `secret`); its runtime image and release, as boot-image entries; its
+  or `secret`); its runtime image and release, as boot-image entries,
+  and the file row of its release file where the placement of
+  [design-storage.md](design-storage.md#data-model) splits its release; its
   own and outer budgets, grant, lane size, `connections` quota and crash
   area; whether it holds `SPACES`, and its sub-space group's grant; on
   Fiasco, its priority band and its thread, object and mapping limits,

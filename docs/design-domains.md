@@ -2178,7 +2178,9 @@ domain, which checks the caller's principal and quotas and the spec's
 name ([Domain ids, pids and references](#domain-ids-pids-and-references)),
 and has the domain library build the domain as one plan: its budget,
 space and group, its crash area, its runtime image and release mapped
-from the boot image, its connection to the system domain, and its
+from the boot image (for a row whose release the placement of
+[design-storage.md](design-storage.md#data-model) splits, the rest of
+its release comes from its release file once it runs), its connection to the system domain, and its
 connection to the caller's domain
 ([design-system.md](design-system.md#creating-a-domain)). The boot
 information names the domain's node name and id, the system domain's

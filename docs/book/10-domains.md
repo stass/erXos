@@ -7,7 +7,9 @@
 > leaders that stay inside their domain; `{domain_down, D, Info}` at a domain's end; the domain service, the
 > domain library and the root service creating and ending domains; a
 > quota of node names per principal.
-> **Designed:** budgets that refuse connection memory past their limit;
+> **Designed:** a domain outside the rescue configuration taking the
+> rest of its release from a release file on the slot's system
+> partition; budgets that refuse connection memory past their limit;
 > handles that carry rights, so the kernel interface itself stops a
 > domain from writing its peer's memory; a spawn right for a domain's
 > creator at boot; `gen_server` and `gen_statem` servers that take calls
@@ -873,7 +875,10 @@ bounded; this quota is Built.
 The service checks the spec, takes the next id and creates the domain
 pid. The domain library then builds the domain as one plan: its budget,
 its address space, its group, its runtime image and release from the
-boot image, and its connection to the system domain. If any step
+boot image, and its connection to the system domain. (In the design, a
+domain outside the rescue configuration takes the rest of its release
+from a release file on the slot's system partition;
+[chapter 16](16-storage.md#1623-the-system-tree-and-every-reader-checks-for-itself).) If any step
 fails, every step before it is undone, and nothing of the domain
 remains. Only then does the library start the first thread.
 

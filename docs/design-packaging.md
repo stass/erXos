@@ -752,7 +752,8 @@ the mount refuses an incompatible feature bit, and an inode of a
 compressed or chunked layout answers `enotsup` when it is reached, in the
 reading session alone. **A package holds no links.** The packer writes
 none, and on a package mount, `{erofs, app}` or `{erofs, {header,
-Path}}`, the reader answers a symbolic-link inode with `enotsup` wherever
+Path}}`, and on a release file's, `{erofs, release}`
+([design-storage.md](design-storage.md#data-model)), the reader answers a symbolic-link inode with `enotsup` wherever
 it reaches one, as it answers an inode of a layout it does not
 implement, so a walk, a `readlink` and an open through a link all fail
 and no path beneath `/app` leads out of the package: a program the

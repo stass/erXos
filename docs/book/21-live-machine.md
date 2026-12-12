@@ -10,7 +10,7 @@
 > link socket, over SSH and as the shell's `load -s`; a record that leaves out an attribute with no
 > value to give, never showing it as an error; booting a domain
 > from its release slice; the log service to the console; the report
-> filter; the crash record on the console, and `tools/erx debug` over it. Designed: tracing other domains and the frames between
+> filter; the crash record on the console, and `tools/erx debug` over it. Designed: a domain outside the rescue configuration booting the rest of its release from a release file on the system partition; tracing other domains and the frames between
 > them; the host link's inspect, trace, source and console commands;
 > loading code into other domains, with overlays and `load -r`; the
 > system domain refusing code outside installed storage; the host
@@ -613,6 +613,15 @@ modules it loads into its own memory, charged to its own budget; one
 read-only image of the common modules, mapped by every domain, is the
 shared code of [section 9.5.3](09-processes.md#953-shared-code), which
 is designed and not built.
+
+**Later domains.** That is the system as built, and an image built for
+no slot, such as a netboot's. In the design a slot's boot image holds
+only the rescue configuration's code: a domain outside it boots what it
+shares with that configuration, `kernel` and `stdlib` among them, from
+the slice, and the rest of its release from a release file on the
+slot's system partition, mounted at `/release` and checked block by
+block as an app's package is
+([chapter 16](16-storage.md#1623-the-system-tree-and-every-reader-checks-for-itself)).
 
 **Apps.** An installed app's code is not in the boot image. It comes in
 an EROFS image, a read-only file system image whose hash tree lets each
