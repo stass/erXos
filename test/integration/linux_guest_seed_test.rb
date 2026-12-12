@@ -76,7 +76,7 @@ class LinuxGuestSeedTest < Minitest::Test
   def test_the_seeded_echo_cookie_fails_the_cross_node_cell
     runner = Erx::Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
     guest = Erx::LinuxErlangGuest::Guest.new(root: ROOT, runner: runner, seeded: [Erx::LinuxErlangGuest::SEED])
-    refusal = guest.refusal('landing')
+    refusal = guest.refusal
     flunk refusal if refusal
     benchmark = Erx::BenchSuite.benchmark(Erx::BenchSuite::LINUX_ERLANG_BENCHMARK)
     boot = Erx::BenchSuite::LINUX_ERLANG
