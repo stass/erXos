@@ -129,9 +129,8 @@ typedef struct lane_conn {
 	 */
 	uint8_t			 out_header[ERX_FRAME_HEADER_SIZE];
 	erx_lane_iov_t		*out_iov;	/* the header, then the frame's pieces */
-	ErlDrvBinary		**out_bins;	/* each piece's binary; a kept frame's first out_held */
+	ErlDrvBinary		**out_bins;	/* each piece's binary, referenced while the frame is kept */
 	size_t			 out_cap;	/* entries of out_iov and out_bins */
-	size_t			 out_held;
 	uint8_t			*out_copy;	/* a kept frame's pieces no binary holds */
 	bool			 out_kept;
 	erx_lane_item_t		 out_item;
@@ -284,15 +283,60 @@ output_kept(lane_conn_t *conn)
 	return (OUT_FAILED);
 }
 
+/* Drops a kept frame's references to ERTS's binaries and its copy of loose pieces. */
 static void
 output_release(lane_conn_t *conn)
 {
-	for (size_t i = 0; i < conn->out_held; i++)
-		driver_free_binary(conn->out_bins[i]);
-	conn->out_held = 0;
+	if (conn->out_kept) {
+		for (size_t i = 1; i < conn->out_item.iovcnt; i++) {
+			if (conn->out_bins[i] != NULL)
+				driver_free_binary(conn->out_bins[i]);
+		}
+	}
 	driver_free(conn->out_copy);
 	conn->out_copy = NULL;
 	conn->out_kept = false;
+}
+
+/* Whether piece lies wholly inside the bytes of ERTS's vector element iov. */
+static bool
+output_inside(const SysIOVec *iov, const erx_lane_iov_t *piece)
+{
+	const uintptr_t start = (uintptr_t)iov->iov_base, at = (uintptr_t)piece->base;
+
+	return (at >= start && at - start <= (uintptr_t)iov->iov_len &&
+	    piece->len <= (uintptr_t)iov->iov_len - (at - start));
+}
+
+/*
+ * The counting test's send half, over the item as the lane gathers it into the ring, once
+ * output_frame has made it final: the bytes of pieces that lie inside no element of ERTS's
+ * own vector ev, the frame's header aside, are a copy the port made before the ring's put,
+ * into whatever buffer, binary or not. ERTS's distribution makes none needed. The pieces
+ * follow ev's order, so the search resumes where the last piece was found; a piece found
+ * nowhere leaves it there.
+ */
+static void
+output_count_copied(lane_conn_t *conn, const ErlIOVec *ev)
+{
+	uint64_t copied = 0;
+	int at = 0;
+
+	for (size_t i = 0; i < conn->out_item.iovcnt; i++) {
+		const erx_lane_iov_t *const piece = &conn->out_item.iov[i];
+		int j = at;
+
+		/* The header is the port's own by design; a flattened frame's one piece is not it. */
+		if (piece->base == conn->out_header && piece->len == ERX_FRAME_HEADER_SIZE)
+			continue;
+		while (j < ev->vsize && !output_inside(&ev->iov[j], piece))
+			j++;
+		if (j == ev->vsize)
+			copied += piece->len;
+		else
+			at = j;
+	}
+	count_bytes(conn, ERX_LANE_COUNT_OUT_COPIED, copied);
 }
 
 static void
@@ -359,7 +403,8 @@ output_gather(lane_conn_t *conn, const ErlIOVec *ev, uint32_t ctl_len, uint32_t 
 /*
  * Keeps the frame the lane could not take whole past lane_outputv's return, when ERTS
  * releases its vector: a reference to each binary that holds a piece, and one copy of the
- * pieces no binary holds, counted (ERTS's distribution writes every piece from a binary).
+ * pieces no binary holds, which output_count_copied then counts (ERTS's distribution
+ * writes every piece from a binary).
  * The pieces' bytes are what the lane has begun to gather, unchanged.
  */
 static bool
@@ -379,14 +424,12 @@ output_keep(lane_conn_t *conn)
 	for (size_t i = 1; i < conn->out_item.iovcnt; i++) {
 		if (conn->out_bins[i] != NULL) {
 			driver_binary_inc_refc(conn->out_bins[i]);
-			conn->out_bins[conn->out_held++] = conn->out_bins[i];
 			continue;
 		}
 		memcpy(conn->out_copy + at, conn->out_iov[i].base, conn->out_iov[i].len);
 		conn->out_iov[i].base = conn->out_copy + at;
 		at += conn->out_iov[i].len;
 	}
-	count_bytes(conn, ERX_LANE_COUNT_OUT_COPIED, loose);
 	conn->out_kept = true;
 	return (true);
 }
@@ -422,11 +465,13 @@ output_frame(lane_conn_t *conn, ErlIOVec *ev)
 	output_gather(conn, ev, (uint32_t)ctl_len, (uint32_t)(body - ctl_len));
 	switch (output_kept(conn)) {
 	case OUT_DONE:
+		output_count_copied(conn, ev);
 		output_done(conn);
 		return (NULL);
 	case OUT_WAIT:
 		if (!output_keep(conn))
 			return ("erx_lane_no_memory");
+		output_count_copied(conn, ev);
 		count(conn, ERX_LANE_COUNT_PAUSED);
 		set_busy_port(conn->port, 1);
 		return (NULL);
@@ -563,11 +608,19 @@ typedef struct lane_frame {
  * the frame header's last byte once the funnel has judged it, and then the payload. With
  * the record's binary ERTS keeps a message by a reference to it, the bytes the funnel
  * judged, and decodes a large binary of it as a sub-binary; a slot's copy it copies.
+ * The record's bytes past the len handed are zeroed first: ERTS keeps the whole buffer,
+ * which a crash dump of a process holding a sub-binary of it writes out, and those bytes
+ * are whatever was last there (a refused payload's start, or in a fresh or grown buffer
+ * any of this runtime's freed memory, an earlier record of another lane among it). For
+ * a delivered frame that is less than its own length, since only one filling at least
+ * half the buffer is lent.
  */
 static void
 input_deliver(DistEntry *dep, Uint32 conn_id, const lane_frame_t *frame, size_t len,
     erx_net_answer_t answer)
 {
+	if (frame->bin != NULL)
+		memset(frame->buf + len, 0, frame->cap - len);
 	frame->buf[ERX_FRAME_HEADER_SIZE - 1] = PASS_THROUGH;
 	erts_atomic64_inc_nob(&dep->in);	/* erlang:dist_get_stat/1's count of frames in */
 	(void)erts_net_message(NULL, dep, conn_id, NULL, 0, frame->bin,
@@ -615,8 +668,6 @@ input_act(lane_conn_t *conn, DistEntry *dep, Uint32 conn_id, const lane_frame_t 
 	switch (verdict->action) {
 	case ERX_FUNNEL_DELIVER:
 		input_deliver(dep, conn_id, frame, frame->len, ERX_NET_DELIVER);
-		if (frame->bin == NULL)
-			count_bytes(conn, ERX_LANE_COUNT_IN_COPIED, frame->len - control);
 		count(conn, ERX_LANE_COUNT_DELIVERED);
 		return (true);
 	case ERX_FUNNEL_DELIVER_IF_LINKED:
@@ -1259,6 +1310,8 @@ lane_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT len, 
 {
 	lane_conn_t *const conn = (lane_conn_t *)data;
 	const ErlDrvSizeT need = ERX_LANE_COUNTS * 8;
+	DistEntry *dep;
+	Uint32 conn_id;
 
 	if (command == CONTROL_RECORD)
 		return (control_record(conn, buf, len));
@@ -1280,14 +1333,21 @@ lane_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT len, 
 	}
 	if (command != CONTROL_COUNTS)
 		return (-1);
+	dep = conn_entry(conn, &conn_id);
 	if (rlen < need) {
 		*rbuf = driver_alloc(need);
 		if (*rbuf == NULL)
 			return (-1);
 	}
-	for (int which = 0; which < ERX_LANE_COUNTS; which++) {
+	for (size_t which = 0; which < ERX_LANE_COUNTS; which++) {
+		uint64_t value = conn->counts[which];
+
+		/* ERTS counts its copies of a frame no binary backs itself, where it makes them. */
+		if (which == ERX_LANE_COUNT_IN_COPIED)
+			value = dep != NULL ? (uint64_t)erts_atomic64_read_nob(&dep->ext_copied) : 0;
+
 		for (int byte = 0; byte < 8; byte++)
-			(*rbuf)[which * 8 + byte] = (char)(conn->counts[which] >> (56 - 8 * byte));
+			(*rbuf)[which * 8 + byte] = (char)(value >> (56 - 8 * byte));
 	}
 	return (need);
 }

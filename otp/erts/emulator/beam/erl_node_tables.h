@@ -18,7 +18,8 @@
  * limitations under the License.
  *
  * Modified by erXos: a distribution entry carries its connection's serial, and the
- * senders it refused with [nosuspend, notify] (edit 67).
+ * senders it refused with [nosuspend, notify] (edit 67), and the bytes ERTS copied of
+ * frames no binary backed (edit 88).
  *
  * %CopyrightEnd%
  */
@@ -160,6 +161,8 @@ struct dist_entry_ {
     erts_atomic_t total_qsize;  /* Total size of data in queue */
     erts_atomic64_t in;
     erts_atomic64_t out;
+    erts_atomic64_t ext_copied; /* erXos edit 88: bytes erts_dist_ext_frag copied of frames no
+                                   binary backed, for the lane port's counting test */
     ErtsDistOutputQueue out_queue;
     struct ErtsProcList_ *suspended;
     struct ErtsProcList_ *notify_list; /* erXos: senders refused with [nosuspend, notify],

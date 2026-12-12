@@ -35,8 +35,8 @@ lane_copies/1, for the same suite, is the receiving half of the lane's counting
 test (docs/design-runtime.md, "The life of a message"): spawned here by the
 system domain, it sends To `lane_copies_ready`, takes `{big, Bin}` and
 `{small, IoList}`, and sends To `{lane_copies_in, Copied, Bytes, Pieces}`: the
-payload bytes this runtime copied again after its lane port took them from the
-ring, which is none, and the sizes it took.
+bytes ERTS here copied again, by its own count, of frames its lane port took from
+the ring, which is none, and the sizes it took.
 """.
 -export([mint/0, foreign_atoms/1, group_leader_of/1, lane_copies/1]).
 %% erx_facet's callbacks; erx_facet is not on this application's compile path.
@@ -75,10 +75,6 @@ group_leader_of(To) ->
 
 leader() -> group_leader() =:= whereis(init).
 
-%% The word of port_control(Port, 0, []) that counts the payload bytes ERTS
-%% copied again (erx_lane_drv.h, ERX_LANE_COUNT_IN_COPIED).
--define(IN_COPIED, 13).
-
 -spec lane_copies(pid()) -> {lane_copies_in, integer(), non_neg_integer(), non_neg_integer()}.
 lane_copies(To) ->
     {_, Port} = lists:keyfind(node(To), 1, erlang:system_info(dist_ctrl)),
@@ -89,7 +85,7 @@ lane_copies(To) ->
     To ! {lane_copies_in, in_copied(Port) - Before, byte_size(Big), iolist_size(Small)}.
 
 in_copied(Port) ->
-    <<_:(?IN_COPIED * 8)/binary, Copied:64, _/binary>> = iolist_to_binary(erlang:port_control(Port, 0, [])),
+    <<_:(?ERX_LANE_COUNT_IN_COPIED * 8)/binary, Copied:64, _/binary>> = iolist_to_binary(erlang:port_control(Port, 0, [])),
     Copied.
 
 init(_Grant) ->

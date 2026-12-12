@@ -23,7 +23,8 @@
  * active alias, a magic reference only in a decode outside a connection, or an ordinary
  * one, and an alias encoded for another domain is handed out (edit 17 of
  * docs/design-runtime.md, edit 14). In the system domain every frame decodes in safe
- * mode, and a refused atom is told apart from a malformed term (edit 9).
+ * mode, and a refused atom is told apart from a malformed term (edit 9). The copy of a
+ * frame no binary backs is counted on its entry (edit 88).
  *
  * %CopyrightEnd%
  */
@@ -871,6 +872,8 @@ erts_dist_ext_frag(ErtsDistExternalData *ede_datap, ErtsDistExternal *edep)
         size_t ext_sz = ede_datap->ext_endp - ede_datap->extp;
         new_ede_datap->binp = erts_bin_nrml_alloc(ext_sz);
         sys_memcpy(new_ede_datap->binp->orig_bytes, (void *) ede_datap->extp, ext_sz);
+        /* erXos edit 88: counted, so the lane port's counting test sees each such copy. */
+        erts_atomic64_add_nob(&edep->dep->ext_copied, (erts_aint64_t) ext_sz);
         new_ede_datap->extp = (byte*)new_ede_datap->binp->orig_bytes;
         new_ede_datap->ext_endp = (byte*)new_ede_datap->binp->orig_bytes + ext_sz;
     } else {

@@ -575,6 +575,12 @@ stock behaviour. The `system_domain` suite's `group_leader_cross`
 checkpoint tests the spawn, `group_leader/2` and, through
 `erts_internal:group_leader/3`, the setter, and the funnel refuses `GROUP_LEADER`
 ([design-domains.md](design-domains.md#frames)).
+88\. `erts_dist_ext_frag` (`external.c`), ERTS's one copy of a received
+frame no binary backs, adds the bytes it copies to its entry's `ext_copied`,
+a `DistEntry` field, which the lane port reports as its `in_copied` count, so
+the counting test of the life of a message ([the adapter](#the-adapter))
+sees ERTS's copy where it is made rather than the port's choice. It changes
+no behaviour and costs one atomic add for each frame so copied.
 
 **Libraries that take the envelope** ([design-domains.md](design-domains.md#the-peer)).
 58\. Every receive of a call's reply in `gen`, `do_call` and the
@@ -5737,7 +5743,7 @@ measures it per device class.
 | Quantity | Target | How it is checked |
 | --- | --- | --- |
 | ordinary-domain messaging, spawn and switch | within 1.2 times stock OTP 29.1.2 in the same flavour | `erts-local` under HVF against the host's stock OTP |
-| a cross-domain message, sender's encode to receiver's receive | one copy in, one copy out, one decode; at most one kernel call per batch at each end | E-D1 on both lane sizes in hosted mode and under HVF; the counting test of the system domain suite: a 64 KiB binary and an iolist of 4,096 small binaries, sent from the system domain to erts, are copied by neither lane port outside the ring's put and take (`port_control(Port, 0, [])`, `ERX_LANE_COUNT_OUT_COPIED` and `ERX_LANE_COUNT_IN_COPIED` 0) |
+| a cross-domain message, sender's encode to receiver's receive | one copy in, one copy out, one decode; at most one kernel call per batch at each end | E-D1 on both lane sizes in hosted mode and under HVF; the counting test of the system domain suite: a 64 KiB binary and an iolist of 4,096 small binaries, sent from the system domain to erts, are copied by no one outside the ring's put and take: over the test, `port_control(Port, 0, [])`'s `lane_count` words of `abi/erx_abi.txt` do not move for `out_copied`, the bytes the ring's put gathered from memory outside ERTS's own output vector, nor for `in_copied`, ERTS's own count of the bytes it copied of frames handed without a backing binary (`erts_dist_ext_frag`, edit 88) |
 | idle domain | 0% CPU | by construction: no spinning, parks with a deadline |
 | minimal ERTS domain | the budget [plan.md](plan.md) sets from the host baseline | measured in a domain under HVF |
 | BeamAsm over the interpreter | 1x to 4x | cited: OTP 29.1.2's `erts/emulator/internal_doc/BeamAsm.md` |

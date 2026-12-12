@@ -19,7 +19,7 @@
  *
  * Modified by erXos: a channel number names the node of that creation, and each new
  * connection of an entry takes a serial no other connection of the boot has. An entry
- * starts with no refused sender to tell (edit 67).
+ * starts with no refused sender to tell (edit 67), and with no bytes copied (edit 88).
  *
  * %CopyrightEnd%
  */
@@ -203,6 +203,7 @@ dist_table_alloc(void *dep_tmpl)
     erts_atomic_init_nob(&dep->qsize, 0);
     erts_atomic64_init_nob(&dep->in, 0);
     erts_atomic64_init_nob(&dep->out, 0);
+    erts_atomic64_init_nob(&dep->ext_copied, 0);
     dep->out_queue.first		= NULL;
     dep->out_queue.last			= NULL;
     dep->suspended			= NULL;

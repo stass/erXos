@@ -401,6 +401,30 @@ enum program_grant u8
   value closed 1
   value drained 2
 limit program_send_no_reply u8 255
+# The counts a lane port reports (erx_lane_drv.c), each value the index of
+# its 64-bit big-endian word in port_control(Port, 0, []), so the driver
+# and the tests that read the counts share one order. out_copied counts
+# the bytes the ring's put gathered from memory outside ERTS's own
+# output vector, each frame's header aside: a copy the port made before the
+# lane's. in_copied is ERTS's own count, at its one copy of a frame no
+# binary backs (erts_dist_ext_frag, edit 88), of the bytes it copied of
+# the frames its connection entry was handed since the entry was made, read
+# as a difference (docs/design-runtime.md, "The life of a message").
+enum lane_count u8
+  value sent 0
+  value paused 1
+  value resumed 2
+  value delivered 3
+  value answered 4
+  value dropped 5
+  value malformed 6
+  value out_dropped 7
+  value out_refused 8
+  value ring_failed 9
+  value ctl_taken 10
+  value ctl_rewritten 11
+  value out_copied 12
+  value in_copied 13
 # The exec record (docs/design-programs.md, "The loader's bootstrap"):
 # the first bytes of a page the session writes and maps into the image of
 # the loader erx_exec, at the exec record's page, exec_record_page

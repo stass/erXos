@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative 'error'
+require_relative 'generated_abi'
 require_relative 'fiasco'
 require_relative 'medium_boot'
 require_relative 'production_image'
@@ -45,6 +46,9 @@ module Erx
   # boot (Regrant) ends with the system domain killed under load, whose fault does write
   # one, and reads it back.
   module SystemDomain
+    # The byte offset of a lane port's count NAME in port_control(Port, 0, []): its 64-bit
+    # word's index, the value of lane_count NAME in abi/erx_abi.txt, times eight.
+    LANE_COUNT_AT = ->(name) { ABI::Generated.constant("lane_count_#{name}") * 8 }
     # What the configured domains' ERTS runs: MediumBoot's arguments without the -eval
     # that halts, so its init runs the release's boot script over the erx carrier and the
     # domain stays up as a node, behind the emulator flag that lets the control_table step
@@ -242,7 +246,7 @@ module Erx
     SERVICE_KILL_TABLE = 'SdTid=' + CONFIGURED_ID.to_s + ',' \
                          'SdHold=fun()->receive {erx_origin,_,{sd_hold,SdHr,SdHn}}->ok end,SdHp=hd([SdHq||SdHq<-erlang:ports(),' \
                          'erlang:port_info(SdHq,name)=:={name,"erx_lane system"}]),' \
-                         'SdHc=fun()-><<_:80/binary,SdHt:64,SdHw:64,_/binary>>=iolist_to_binary(erlang:port_control(SdHp,0,[])),{SdHt,SdHw} end,' \
+                         "SdHc=fun()-><<_:#{LANE_COUNT_AT.call('ctl_taken')}/binary,SdHt:64,SdHw:64,_/binary>>=iolist_to_binary(erlang:port_control(SdHp,0,[])),{SdHt,SdHw} end," \
                          '{SdHt0,_}=SdHc(),erlang:port_control(SdHp,4,<<1>>),SdHr!{sd_holding,self()},' \
                          'SdHwt=fun SdHwf(0)->timeout;SdHwf(SdHk)->case SdHc() of {SdHt1,_} when SdHt1>=SdHt0+SdHn->ok;' \
                          '_->timer:sleep(10),SdHwf(SdHk-1) end end,SdHg=SdHwt(3000),timer:sleep(500),{SdHt2,SdHw2}=SdHc(),' \
@@ -700,12 +704,12 @@ module Erx
     # The lane's counting test (docs/design-runtime.md, "The life of a message"): the system
     # domain spawns erx_echo_test:lane_copies/1 in erts and sends it a 64 KiB binary and an
     # iolist of 4,096 four-byte binaries. Its lane port to erts copied no outgoing frame
-    # before the lane gathered it (port_control word 12, ERX_LANE_COUNT_OUT_COPIED), and
-    # erts copied no payload again after its port took the frames out of the ring (word 13),
+    # beyond ERTS's own binaries before the lane gathered it (lane_count out_copied), and
+    # erts's ERTS copied none of the frames its port took out of the ring (in_copied),
     # so each frame was copied once into the ring and once out of it.
     LANE_COPIES_EXPRESSION = "SdLcP=element(2,lists:keyfind('erts@erxos',1,erlang:system_info(dist_ctrl)))," \
                              'SdLcC=fun()->binary:decode_unsigned(binary:part(iolist_to_binary(' \
-                             'erlang:port_control(SdLcP,0,[])),96,8)) end,' \
+                             "erlang:port_control(SdLcP,0,[])),#{LANE_COUNT_AT.call('out_copied')},8)) end," \
                              "SdLcO=SdLcC(),SdLcPid=spawn('erts@erxos',erx_echo_test,lane_copies,[self()])," \
                              'receive {erx_origin,_,lane_copies_ready}->ok after 10000->ok end,' \
                              'SdLcPid!{big,binary:copy(<<7>>,65536)},' \
