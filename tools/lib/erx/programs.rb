@@ -140,7 +140,7 @@ module Erx
     # them there as the toolkit's program, which every release that holds erx_ui carries
     # (ProductionImage.toolkit_parts); the image carries the client script, TOOLKIT_BOOT,
     # for it, which no domain of the suite boots.
-    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio mapfile heldio pathcalls dirio rcio spawnio].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
+    PROGRAMS = %w[exit42 fault spin args bigargs note pipeio fileio mapfile heldio pathcalls dirio rcio spawnio tmppool].to_h { |name| [name, "test/guest/programs/#{name}.c"] }.freeze
     TOOLKIT_BOOT = ProductionImage.domain_boot('client')
     # How many rounds many runs: more than the 32 programs the gate worker's 64
     # registrations hold at once, for each way a program ends.
@@ -614,6 +614,35 @@ Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0,{exited,
      {RelStatus, RelSame, Relative} = Copy([<<"fileio">>, <<"stdio.from">>, <<"stdio.to">>], <<"/tmp">>),
      Of = fun(Kind) -> length([K || K <- Relative, K =:= Kind]) end,
      {stdio, AbsStatus, AbsSame, length(Absolute), RelStatus, RelSame, {Of(read), Of(write)}}
+   end)().
+ERLANG
+# The file core's pool (docs/design-file-requests.md, "Descriptions"): tmppool a and b each
+# open /tmp/pool files, alternately relative, which the handler resolves, and absolute,
+# which the gate answers, until EMFILE at prog_fds_max; together they hold the programs'
+# pool, so c's first open answers ENFILE, and the session's Erlang still opens /tmp from
+# the reserve it keeps. A handler that opened its /tmp files as the Erlang's own would
+# let a and b take only half the pool, c the reserve, and the Erlang's open answer enfile.
+Case.new(name: 'tmppool', seconds: 240, answer: '{tmppool,[{exited,0},{exited,0},{exited,0}],[<<"1024,24">>,<<"1024,24">>,<<"0,23">>],ok}', expression: line(<<~ERLANG)),
+  (fun() ->
+     D = "/tmp/pool",
+     Clean = fun() -> case file:list_dir(D) of {ok, Ns} -> [begin P = filename:join(D, N), _ = file:del_dir(P), _ = file:delete(P) end || N <- Ns], file:del_dir(D); _ -> ok end end,
+     _ = Clean(),
+     ok = file:make_dir(D),
+     Until = fun Until(Path, 0) -> {never, Path};
+                 Until(Path, N) -> case file:read_file_info(Path) of {ok, _} -> ok; _ -> timer:sleep(10), Until(Path, N - 1) end
+             end,
+     Start = fun(Name) ->
+               {ok, H, Monitor, []} = erx_prog_handler:start(#{handler_spec('tmppool', argv: '[<<"tmppool">>, Name]', cwd: '<<"/tmp/pool">>')}),
+               ok = Until(D ++ "/" ++ binary_to_list(Name) ++ ".filled", 6000),
+               {H, Monitor}
+             end,
+     Programs = [Start(N) || N <- [<<"a">>, <<"b">>, <<"c">>]],
+     Erlang = case file:open(D ++ "/erlang", [write]) of {ok, F} -> file:close(F); Refused -> Refused end,
+     ok = file:make_dir(D ++ "/go"),
+     Statuses = [receive {'DOWN', M, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end || {H, M} <- Programs],
+     Reports = [case file:read_file(D ++ "/" ++ N ++ ".report") of {ok, B} -> B; E -> E end || N <- ["a", "b", "c"]],
+     _ = Clean(),
+     {tmppool, Statuses, Reports, Erlang}
    end)().
 ERLANG
 Case.new(name: 'spawn', seconds: 120, answer: '{spawn,{exited,0}}', expression: line(<<~ERLANG)),
