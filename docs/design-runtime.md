@@ -906,7 +906,12 @@ A client sees the same bytes, only fewer segments, for every body that
 is iodata; a list body that is not iodata fails the whole send, so the
 client sees the connection close without the head that stock would have
 sent first. A body given as a function or `nobody` is sent as stock
-sends it.
+sends it. 89. `inets`' `httpd_util:rfc1123_date/0` formats the date once
+a second and keeps it in the calling process's dictionary under
+`'$httpd_util_rfc1123_date'`; stock formats it with `io_lib:format` on
+every call. It saves each `httpd` answer about 3 us of formatting on
+HVF. The bytes are stock's for the same second; what differs is the one
+key a caller of `get/0` now sees in its dictionary.
 
 **Logs and reports** ([design-log.md](design-log.md#reports-carry-no-term)).
 57\. `erx_log_h` is the `default` handler where nothing configures one and the
