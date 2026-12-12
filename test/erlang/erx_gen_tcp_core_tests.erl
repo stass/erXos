@@ -55,8 +55,11 @@ core_test_() ->
      {"active once and a count of one present one push", fun active_once/0},
      {"a recv that times out leaves what is held", fun recv_timeout_keeps/0},
      {"eof in active mode presents, closes and answers", fun eof_active/0},
+     {"eof in active mode at exit_on_close false ends only the read side", fun eof_active_kept/0},
      {"the socket's exit is econnaborted", fun socket_down/0},
      {"after eof a passive socket sends until a recv meets the end", fun eof_passive/0},
+     {"a recv meeting eof at exit_on_close false ends only the read side", fun eof_passive_kept/0},
+     {"every recv waiting at a kept FIN is answered, a partial packet dropped", fun eof_waiting_kept/0},
      {"an error after once ran out waits for the owner to re-arm", fun once_spent_error/0},
      {"the socket's exit after a count ran out waits for the owner", fun count_spent_exit/0},
      {"an abort after once ran out waits for the owner", fun once_spent_abort/0},
@@ -179,6 +182,23 @@ eof_active() ->
     {_, A} = step({push, {ok, eof}}, C1),
     ?assertMatch([{tell, {tcp_closed, _}}, {request, 0, close}, {reply, f1, {error, closed}}], A).
 
+%% Under `{exit_on_close, false}` the FIN shown stops only reading, as inet_drv's
+%% desc_close_read: the send in progress and later ones go on, a recv is answered
+%% `{error, closed}`, and the connection's later end closes the socket unshown.
+eof_active_kept() ->
+    {C1, _} = call(f1, {send, <<"x">>}, new(#{active => true, exit_on_close => false})),
+    {C2, A2} = step({push, {ok, eof}}, C1),
+    ?assertMatch([{tell, {tcp_closed, _}}], A2),
+    {C3, A3} = call(f2, {send, <<"y">>}, C2),
+    ?assertEqual([], [R || {reply, _, _} = R <- A3]),
+    {C4, _} = setopts(f3, [{active, false}], C3),
+    ?assertMatch({_, [{reply, f4, {error, closed}}]}, call(f4, {recv, 0, infinity}, C4)),
+    {C5, _} = setopts(f5, [{active, true}], C4),
+    {_, A5} = step({push, {ok, {error, econnreset}}}, C5),
+    ?assertEqual([], tells(A5)),
+    ?assertMatch([{request, _, close}, {reply, _, {error, closed}}, {reply, _, {error, closed}}],
+                 [A || A <- A5, element(1, A) =:= request orelse element(1, A) =:= reply]).
+
 socket_down() ->
     {C1, _} = call(f1, {recv, 10, infinity}, new(#{})),
     {_, A} = step(socket_down, C1),
@@ -212,6 +232,31 @@ eof_passive() ->
                   {reply, f1, {error, closed}}], A5),
     ?assertEqual({error, enotconn}, element(3, hd(element(2, call(f4, {recv, 0, 0}, C5))))),
     ?assertEqual({error, closed}, element(3, hd(element(2, call(f5, {send, <<"y">>}, C5))))).
+
+%% Passive under `{exit_on_close, false}`: the recv that meets the FIN is answered
+%% `{error, closed}`, as is every recv after it, and sends go on.
+eof_passive_kept() ->
+    {C1, _} = step({push, {ok, eof}}, new(#{exit_on_close => false})),
+    {C2, A2} = call(f1, {recv, 0, infinity}, C1),
+    ?assertEqual([{reply, f1, {error, closed}}, {recv_timer, cancel}], A2),
+    ?assertMatch({_, [{reply, f2, {error, closed}}]}, call(f2, {recv, 0, 0}, C2)),
+    {_, A3} = call(f3, {send, <<"x">>}, C2),
+    ?assertEqual([], [R || {reply, _, _} = R <- A3]),
+    %% A push after the FIN breaks the protocol: the socket closes and shows nothing more.
+    {_, A4} = data(1, C2),
+    ?assertMatch([{count, order} | _], A4),
+    ?assertEqual([], tells(A4)).
+
+%% Every recv waiting at the FIN is answered, and a partial packet held is dropped.
+eof_waiting_kept() ->
+    {C1, _} = data(3, new(#{exit_on_close => false, packet => 4})),
+    {C2, _} = call(r1, {recv, 0, infinity}, C1),
+    {C3, _} = call(r2, {recv, 0, 5000}, C2),
+    {C4, A4} = step({push, {ok, eof}}, C3),
+    ?assertEqual([{reply, r1, {error, closed}}, {recv_timer, cancel}, {reply, r2, {error, closed}}], A4),
+    {C5, A5} = setopts(r3, [{packet, raw}], C4),
+    ?assertEqual([{reply, r3, ok}], [R || {reply, _, _} = R <- A5]),
+    ?assertMatch({_, [{reply, r4, {error, closed}}]}, call(r4, {recv, 0, 0}, C5)).
 
 %% The held bytes, the error and the close wait until the owner turns active again.
 once_spent_error() ->

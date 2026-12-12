@@ -67,6 +67,12 @@ first end only: after `eof` the stream is whole, and a later end means only that
 connection is gone. In active mode the core presents what it holds, then `{tcp_error, S,
 Reason}` for an error other than `closed` and `{tcp_closed, S}`, and closes: the socket
 is told `close` and the core answers every call it holds `{error, closed}`.
+Under `{exit_on_close, false}` the peer's FIN, once shown, as `{tcp_closed, S}` or to
+a recv, ends only the read side, as stock's driver then only stops reading
+(desc_close_read): sends go on until the owner closes, every recv is answered
+`{error, closed}`, and a later end of the connection closes the socket without being
+shown. inets' request handler arms its socket so, to answer a client that half
+closes after its requests.
 
 In passive mode, whether the owner chose it or an active count ran out, the end waits
 for the owner, as in stock's inet driver, which meets the end only when it reads. The
@@ -134,7 +140,8 @@ send waits and what its deadline does.
 """.
 -type own() :: #{mode := binary | list, active := active(), packet := packet(),
                  packet_size := non_neg_integer(), buffer := pos_integer(),
-                 send_timeout := timeout(), send_timeout_close := boolean()}.
+                 send_timeout := timeout(), send_timeout_close := boolean(),
+                 exit_on_close := boolean()}.
 
 %% What a send's deadline does, fixed when the send is taken: none, answer the rest, or
 %% answer `timeout` and close.
@@ -202,6 +209,7 @@ socket process.
                buffer :: pos_integer(),
                send_timeout :: timeout(),
                send_timeout_close :: boolean(),
+               exit_on_close :: boolean(),            % the peer's FIN, shown, closes the socket
                held = [] :: [[binary()]],            % pushes' pieces and a take's leftover:
                                                      % lists newest first, each oldest first
                held_bytes = 0 :: non_neg_integer(),
@@ -219,6 +227,8 @@ socket process.
                recvs :: queue:queue({from(), non_neg_integer(), timeout()}),
                ended = none :: none | eof | {error, atom()},  % the end the owner has not been shown
                recv_met_end = false :: boolean(),            % a recv was answered the end
+               read_ended = false :: boolean(),              % the FIN shown, the socket kept
+                                                             % open: exit_on_close false
                holding = false :: boolean(),                 % a transfer: nothing presented
                nodelay = false :: boolean(),                 % a listener's, for getopts
                listener_node = none :: node() | none,       % a listener's, for accepted pids
@@ -266,7 +276,7 @@ release(C) ->
 -spec options([term()]) -> {ok, own(), [{nodelay, boolean()}]} | {error, einval}.
 options(Opts) ->
     options(Opts, #{mode => list, active => true, packet => raw, packet_size => 0, buffer => ?TARGET,
-                    send_timeout => infinity, send_timeout_close => false}).
+                    send_timeout => infinity, send_timeout_close => false, exit_on_close => true}).
 
 -doc """
 Splits `gen_tcp`'s options `Opts` into the socket process's own, applied over `Own`,
@@ -307,6 +317,7 @@ option({packet_size, N}, Own) when is_integer(N), N >= 0, N =< ?MAX_PACKET_SIZE 
 option({buffer, N}, Own) when is_integer(N) -> keep(buffer, min(max(N, 1), ?MAX_RECV), Own);
 option({send_timeout, T}, Own) when ?IS_TIMEOUT(T) -> keep(send_timeout, T, Own);
 option({send_timeout_close, B}, Own) when is_boolean(B) -> keep(send_timeout_close, B, Own);
+option({exit_on_close, B}, Own) when is_boolean(B) -> keep(exit_on_close, B, Own);
 option(inet, Own) -> {own, Own};
 %% `{header, 0}`, no list header, is stock's default and changes no delivery; ssl sets it
 %% (tls_socket:internal_inet_values/1), on a datagram socket too. A header of N bytes is not
@@ -438,6 +449,8 @@ call({recv, _, _}, From, #core{active = Active} = C) when Active =/= false ->
     {C, [{reply, From, {error, einval}}]};
 call({recv, Length, _}, From, #core{packet = Packet} = C) when Packet =/= raw, Length =/= 0 ->
     {C, [{reply, From, {error, einval}}]};
+call({recv, _, _}, From, #core{read_ended = true} = C) ->
+    {C, [{reply, From, {error, closed}}]};
 call({recv, Length, _}, From, C) when is_integer(Length), Length > ?MAX_RECV ->
     {C, [{reply, From, {error, enomem}}]};
 call({recv, Length, Timeout}, From, #core{recv = none} = C) when ?IS_RECV(Length, Timeout) ->
@@ -526,27 +539,29 @@ timed_out(close, _Unsent) -> {error, timeout};
 timed_out(rest, Unsent) -> {error, {timeout, Unsent}}.
 
 own(#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer,
-          send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose}) ->
+          send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose}) ->
     #{mode => Mode, active => Active, packet => Packet, packet_size => Size, buffer => Buffer,
-      send_timeout => SendTimeout, send_timeout_close => SendTimeoutClose}.
+      send_timeout => SendTimeout, send_timeout_close => SendTimeoutClose, exit_on_close => ExitOnClose}.
 
 %% A core with nothing held, queued or waiting, presenting as Own says; built whole, so
 %% no field is ever undefined against its declared type.
 fresh(Sock, #{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer,
-              send_timeout := SendTimeout, send_timeout_close := SendTimeoutClose}) ->
+              send_timeout := SendTimeout, send_timeout_close := SendTimeoutClose,
+              exit_on_close := ExitOnClose}) ->
     #core{sock = Sock, mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer,
-          send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose,
+          send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose,
           waiting = queue:new(), sends = queue:new(), recvs = queue:new()}.
 
 set_own(#{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer,
-          send_timeout := SendTimeout, send_timeout_close := SendTimeoutClose}, C) ->
+          send_timeout := SendTimeout, send_timeout_close := SendTimeoutClose,
+          exit_on_close := ExitOnClose}, C) ->
     %% A packet in progress is framed again only under new framing options.
     Wait = case C of
                #core{packet = Packet, packet_size = Size, buffer = Buffer, wait = Kept} -> Kept;
                _ -> none
            end,
     C#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer, wait = Wait,
-           send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose}.
+           send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose}.
 
 %% The values of the named options Known holds, in the order asked, as stock shows them:
 %% no packet framing is `{packet, 0}`.
@@ -720,7 +735,7 @@ answered(Tag, Result, C) ->
 
 push({reply, N, Result}, C) ->
     replied(N, Result, C);
-push({data, _}, #core{ended = Ended} = C) when Ended =/= none ->
+push({data, _}, #core{ended = Ended, read_ended = ReadEnded} = C) when Ended =/= none; ReadEnded ->
     abort(order, C);
 push({data, Pieces}, #core{outstanding = Out, held = Held, held_bytes = Bytes, wait = Wait,
                            received = Received} = C) ->
@@ -735,7 +750,7 @@ push({credit, Bytes}, #core{send_credit = Credit} = C) when Credit + Bytes =< ?M
     pump(C#core{send_credit = Credit + Bytes}, []);
 push({credit, _}, C) ->
     abort(credit, C);
-push(eof, #core{ended = none} = C) ->
+push(eof, #core{ended = none, read_ended = false} = C) ->
     ended(eof, C, []);
 push(eof, C) ->
     abort(order, C);
@@ -776,6 +791,9 @@ abort(Check, C) ->
 %% The end of the stream. The owner is shown the first end only: after `eof` the stream
 %% is whole, so a later end means only that the connection is gone.
 ended(_End, #core{state = listening} = C, Acts) ->
+    close_out(C, Acts);
+ended(_End, #core{read_ended = true} = C, Acts) ->
+    %% The owner was shown the peer's FIN; the connection's end closes the socket unshown.
     close_out(C, Acts);
 ended({error, Reason} = End, #core{ended = none, sending = {From, _, Deadline}} = C, Acts) ->
     %% The send in progress is shown the end, curated as gen_tcp_socket curates it.
@@ -998,15 +1016,25 @@ finish(#core{ended = none} = C, Acts) ->
     {C, Acts};
 finish(#core{active = Active, holding = false, ended = Ended, sock = Sock} = C, Acts) when Active =/= false ->
     Error = [{tell, {tcp_error, Sock, Reason}} || {error, Reason} <- [Ended], Reason =/= closed],
-    close_out(C#core{ended = none}, Acts ++ Error ++ [{tell, {tcp_closed, Sock}}]);
-finish(#core{recv = {From, _}} = C, Acts) ->
+    end_shown(Ended, C#core{ended = none}, Acts ++ Error ++ [{tell, {tcp_closed, Sock}}]);
+finish(#core{recv = {From, _}, ended = Ended} = C, Acts) ->
     {C1, Reply} = recv_meets_end(From, C#core{recv = none}),
-    close_out(C1, Acts ++ Reply ++ [{recv_timer, cancel}]);
+    end_shown(Ended, C1, Acts ++ Reply ++ [{recv_timer, cancel}]);
 finish(#core{ended = eof} = C, Acts) ->
     %% Passive after the peer's FIN: sends go on until a recv meets the end.
     {C, Acts};
 finish(C, Acts) ->
     %% Passive after an error: the connection is gone, and the end waits for the owner.
+    close_out(C, Acts).
+
+%% The end once shown to the owner closes the socket, unless it is the peer's FIN under
+%% `{exit_on_close, false}`: then only the read side ends, and sends go on. As stock's
+%% tcp_recv_closed, what is held is dropped and every recv still waiting is answered
+%% `{error, closed}`; the connection pushes nothing more, so a push breaks the protocol.
+end_shown(eof, #core{exit_on_close = false, recvs = Recvs} = C, Acts) ->
+    Closed = [{reply, From, {error, closed}} || {From, _, _} <- queue:to_list(Recvs)],
+    {discard(C#core{read_ended = true, recvs = queue:new()}), Acts ++ Closed};
+end_shown(_End, C, Acts) ->
     close_out(C, Acts).
 
 %% Closed: the socket is told `close`, and every call the core holds is answered, an
@@ -1034,7 +1062,7 @@ close_out(#core{in_flight = InFlight, waiting = Waiting, sending = Sending, send
 %% target, or at once when a waiting recv or the packet in progress needs more than is
 %% held and outstanding. The credit outstanding never passes 64 MiB, the most the
 %% connection keeps (erx_tcp_conn's MAX_PUSH_CREDIT), whatever a recv or a packet asks for.
-grant(#core{state = open, ended = none, held_bytes = Held, outstanding = Out, recv = Recv, buffer = Buffer} = C,
+grant(#core{state = open, ended = none, read_ended = false, held_bytes = Held, outstanding = Out, recv = Recv, buffer = Buffer} = C,
       Acts) ->
     RecvLength = case Recv of
                      {_, Length} -> Length;

@@ -536,7 +536,7 @@ item(id: :network_tcp_socket_process_lacks_parts, title: "network, `erx_net_clie
     the packet modes `http`, `http_bin`, `httph`, `httph_bin`, `asn1`, `cdr`, `sunrm`, `fcgi` and
     `tpkt` (erx_net_packet frames 1, 2, 4 and `line`; the http modes need the core to keep
     whether the request line was read, as gen_tcp_socket's `recv_httph`), `line_delimiter`, and the
-    `exit_on_close` and `show_econnreset` options, the schema-generated request validators, the session template's `grant` key
+    `show_econnreset` option, the schema-generated request validators, the session template's `grant` key
     naming its `grant/0` once the grant is in another domain, and the connection's link to
     its socket process (erx_tcp_conn monitors its owner instead, so only a listen and an
     accept expose their socket processes to the network domain with `send` and `link`;
@@ -1093,8 +1093,7 @@ item(id: :network_tcp_effect_layer, title: "network, TCP effect layer", severity
     Not yet: a SYN reinjected from
     TIME-WAIT (E3, counted `reinject`); the grant's limits other than `sockets` and `buffers`, and its account
     (`erx_net_grant_core` holds only the sockets and their buffer reservations); receive-buffer autosizing (`tcp_do_autorcvbuf`, a
-    `reserve_buffer` for the receive side like the send side's); `exit_on_close` (a socket whose peer closed
-    stays open until its owner closes it), the packet modes,
+    `reserve_buffer` for the receive side like the send side's); the packet modes,
     every option but `binary`, `list`, `mode`, `active` and `nodelay`; the
     connection's credit limit and buffer sizes are fixed defines, not application keys.
     """).

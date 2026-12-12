@@ -21,7 +21,9 @@ waiting when its listening socket closes, and the calls after the close; and the
 listen-time answers of a port another listener holds, a local address, a bad port and the
 defaults; what `listen` and `connect` raise for an option stock does not know and for
 a value it does not take; and an acceptor that is not the listening socket's owner
-echoing a passive connection until the peer's FIN, then closing; and the statistics `inet:getstat/2` answers for a listener, for
+echoing a passive connection until the peer's FIN, then closing; an active connection
+shown the peer's FIN, closed by default and kept open for sends at `{exit_on_close,
+false}`, as inets' request handler arms its socket; and the statistics `inet:getstat/2` answers for a listener, for
 the sender of two framed sends and for their receiver once it has read them, among them
 the one ssh's rekeying check asks for, `send_oct`.
 
@@ -147,8 +149,33 @@ scenario(#{listen := Listen, connect := Connect}) ->
          {receiver_stats, inet:getstat(A6, [recv_oct, send_oct, send_cnt])},
          {no_names, inet:getstat(C6, [])},
          {unknown_name, inet:getstat(C6, [send_oct, no_such_stat])}],
-    _ = [gen_tcp:close(S) || S <- [C, L, L4, C5, L5, C6, A6, L6]],
-    lists:append([Listening, Accepted, Moved, MovedListener, Closed, ListenTime, HalfClosed, Stats]).
+    %% An active socket shown the peer's FIN: closed by default, so a send after the end
+    %% is refused; at `{exit_on_close, false}`, as inets' request handler arms its socket,
+    %% still open for the answer to a request the peer half closed after.
+    {ok, L7} = Listen(0, [binary, {active, false}]),
+    {ok, {_, Port7}} = inet:sockname(L7),
+    Ended = fun(Opts) ->
+                    {ok, C7} = Connect(Port7, [binary, {active, false}]),
+                    {ok, A7} = gen_tcp:accept(L7, ?WAIT),
+                    Set = inet:setopts(A7, Opts),
+                    Read = inet:getopts(A7, [exit_on_close]),
+                    ok = gen_tcp:send(C7, <<"request">>),
+                    ok = gen_tcp:shutdown(C7, write),
+                    Steps = [{setopts, Set}, {read_back, Read},
+                             {request, receive {tcp, A7, R} -> R after ?WAIT -> none end},
+                             {end_shown, receive {tcp_closed, A7} -> tcp_closed after ?WAIT -> none end},
+                             {answer_after_the_end, gen_tcp:send(A7, <<"answer">>)},
+                             {closed, gen_tcp:close(A7)},
+                             {answer_read, read_to_end(C7, <<>>)}],
+                    ok = gen_tcp:close(C7),
+                    Steps
+            end,
+    OnClose =
+        [{exit_on_close_default, Ended([{active, 16}])},
+         {exit_on_close_false, Ended([{exit_on_close, false}, {active, 16}])},
+         {exit_on_close_bad_value, inet:setopts(L7, [{exit_on_close, 1}])}],
+    _ = [gen_tcp:close(S) || S <- [C, L, L4, C5, L5, C6, A6, L6, L7]],
+    lists:append([Listening, Accepted, Moved, MovedListener, Closed, ListenTime, HalfClosed, Stats, OnClose]).
 
 %% Accepts one connection on L and sends back what each recv takes until the peer's end;
 %% answers the bytes echoed and the close's answer, or the first call that failed.
