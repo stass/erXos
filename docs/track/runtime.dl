@@ -3405,6 +3405,7 @@ item(id: :httpd_trailer_content_length_splits_requests, title: "`inets` httpd: a
   tag(name: :bug).
   tag(name: :security_residual).
   see(target: "docs/design-runtime.md").
+  closed(as: :done, note: "edit 92 of docs/design-runtime.md: http_chunk:handle_headers/2 sets no record-named field but warning from a trailer; test/host/httpd_trailer_test.rb").
 }
 
 item(id: :httpd_expect_continue_at_max_body_size, title: "`inets` httpd: `Expect: 100-continue` with a body of exactly `max_body_size` answers 500", severity: :low) {
@@ -3414,6 +3415,21 @@ item(id: :httpd_expect_continue_at_max_body_size, title: "`inets` httpd: `Expect
     handler with `case_clause` and the client gets 500 where it should get 100 Continue. Stock OTP
     29.1.2 has the same code (an upstream bug, read in the source, not yet run). Fix: treat equal as
     allowed, with a test that sends `Expect: 100-continue` and a body of exactly `max_body_size`.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-runtime.md").
+}
+
+item(id: :httpd_malformed_trailer_crashes_handler, title: "`inets`: a malformed chunked trailer line crashes the connection's process instead of a 400", severity: :medium) {
+  body(text: """
+    `http_chunk:handle_headers/2` parses trailer lines with `http_request:headers/2` and
+    `http_response:headers/2`, which answer `{error, whitespace_before_colon}`, fail with
+    `function_clause` on a line without a colon followed by more lines (`http_request:headers/2`'s
+    `key_value(undefined)`), or with `badmatch` in `http_response:fill_headers/3`. On httpd the call runs
+    in the `of` branch of `httpd_request_handler:handle_info`'s `try`, outside its catch, so the
+    connection's handler crashes with an error report instead of answering 400; httpc's handler crashes
+    the same way. Stock OTP 29.1.2 does the same. Fail closed with 400 on httpd and an error result on
+    httpc, with a test that sends each malformed line.
     """).
   tag(name: :bug).
   see(target: "docs/design-runtime.md").

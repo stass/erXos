@@ -991,6 +991,28 @@ in its mailbox, where stock's found none, and must not take them: a
 receive that matches any message drops request bytes. Deliveries are
 still taken one at a time and in order, so a client sees the same
 answers.
+92. A chunked message's trailer sets no header field `inets` frames or
+routes by (`http_chunk:handle_headers/2`, for `httpd`'s requests and
+`httpc`'s responses alike): the body's length is the decoded length, and a
+trailer field the header record has a field for (`Content-Length`,
+`Transfer-Encoding`, `Host`, `Location`, `Connection` and every other the
+record names but `Warning`) is dropped: RFC 9110 6.5.1 forbids merging a
+trailer field into the header section unless its definition permits it,
+and RFC 9112 7.1.2 lets the recipient discard it. `Warning` is the one
+record-named field a trailer sets, because `inets` does not read it and
+`mod_esi` sends it as a trailer when a body may be incomplete. A field the
+record does not name still reaches its `other` list, as on stock, which
+keeps the trailers `httpc` hands an application; `httpc` reads one field
+there, `Set-Cookie`, so a trailer can still set a cookie, as on stock,
+which the origin server could do in its header section anyway. Stock merges every trailer field over the header section, so a trailer
+`Content-Length` split the decoded body from the pipelined bytes after it
+at the trailer's number and a keep-alive connection read the rest of the
+body as the next request, request smuggling behind any proxy that forwards
+trailers (an upstream bug). Dropping, not refusing with 400, keeps the
+message, since a trailer field is optional metadata the RFCs let a
+recipient discard, and is the one answer `httpc` can give a response. A
+client or server that sent a record-named field such as `Expires` or
+`Content-MD5` in a trailer and read it from the merged header loses it.
 
 **Logs and reports** ([design-log.md](design-log.md#reports-carry-no-term)).
 57\. `erx_log_h` is the `default` handler where nothing configures one and the

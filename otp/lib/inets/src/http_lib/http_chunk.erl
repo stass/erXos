@@ -100,31 +100,42 @@ encode_last(Trailers0) ->
 %%      ChunkedHeaders = ["Header:Value"] as returnde by http_chunk:decode/3
 %%                                    
 %% Description: Removes chunked from the header as we now have decode
-%% the body and adds a content-length header and any other headers
-%% found in the chunked trail.
+%% the body, sets content-length to the decoded body's length and adds
+%% the trailer fields the header record has no field for to its other
+%% list. A trailer field the record has a field for (content-length,
+%% transfer-encoding, host, location, connection and the rest) is
+%% dropped, as RFC 9110 6.5.1 forbids merging such a field from a
+%% trailer, so a trailer never changes how the message is framed or
+%% routed. The one kept is warning, which inets does not read and
+%% mod_esi sends as a trailer when a body may be incomplete.
 %%-------------------------------------------------------------------------
-handle_headers(RequestHeaderRecord = #http_request_h{}, ChunkedHeaders) ->
-    NewHeaders = http_request:headers(ChunkedHeaders, RequestHeaderRecord),
-    TransferEncoding = 
-	case NewHeaders#http_request_h.'transfer-encoding' -- "chunked" of
-	    ""  ->
-		undefined;
-	    Other ->
-		Other
-	end,
-    NewHeaders#http_request_h{'transfer-encoding' = TransferEncoding};
+handle_headers(Headers = #http_request_h{'transfer-encoding' = Coding, warning = Warning,
+					 other = Other},
+	       ["content-length:" ++ Length | Trailer]) ->
+    #http_request_h{warning = Late, other = Unknown} =
+	http_request:headers(Trailer, #http_request_h{}),
+    Headers#http_request_h{'content-length' = Length,
+			   'transfer-encoding' = unchunked(Coding),
+			   warning = latest(Late, Warning),
+			   other = Unknown ++ Other};
+handle_headers(Headers = #http_response_h{'transfer-encoding' = Coding, warning = Warning,
+					  other = Other},
+	       ["content-length:" ++ Length | Trailer]) ->
+    #http_response_h{warning = Late, other = Unknown} =
+	http_response:headers(Trailer, #http_response_h{}),
+    Headers#http_response_h{'content-length' = Length,
+			    'transfer-encoding' = unchunked(Coding),
+			    warning = latest(Late, Warning),
+			    other = Unknown ++ Other}.
 
-handle_headers(ResponseHeaderRecord = #http_response_h{},  ChunkedHeaders) ->
-    NewHeaders = http_response:headers(ChunkedHeaders, ResponseHeaderRecord),
+unchunked(Coding) ->
+    case Coding -- "chunked" of
+	"" -> undefined;
+	Other -> Other
+    end.
 
-    TransferEncoding = 
-	case NewHeaders#http_response_h.'transfer-encoding' -- "chunked" of
-	    ""  ->
-		undefined;
-	    Other ->
-		Other
-	end,
-    NewHeaders#http_response_h{'transfer-encoding' = TransferEncoding}.
+latest(undefined, Header) -> Header;
+latest(Trailer, _Header) -> Trailer.
 
 %% Functions that may be returned during the decoding process
 %% if the input data is incomplete. 
