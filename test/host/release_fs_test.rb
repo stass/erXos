@@ -122,12 +122,12 @@ class ReleaseFsTest < Minitest::Test
 
   # A refused entry is no end of the table, and a failed build frees all it took.
   def test_a_failed_table_frees_everything_and_names_its_cause
-    assert_equal 'status -15 reads 41 count 0 live 0 table ok programs ok lookup-reads 0', table_line(table_driver, 100, 8, refused: 40)
+    assert_equal 'status -15 reads 41 count 0 live 0 table ok programs ok', table_line(table_driver, 100, 8, refused: 40)
     answers = (1..64).map { |grow| table_line(table_driver, 1000, 40, failed_grow: grow) }
     failed = answers.take_while { |line| !line.start_with?('status 0 ') }
     assert_operator failed.size, :>=, 5, 'each array grows more than once'
     assert_operator failed.size, :<, 64, 'the build succeeds once no growth fails'
-    failed.each { |line| assert_match(/\Astatus -6 reads \d+ count 0 live 0 table ok programs ok lookup-reads 0\z/, line) }
+    failed.each { |line| assert_match(/\Astatus -6 reads \d+ count 0 live 0 table ok programs ok\z/, line) }
   end
 
   # A second read of each entry, the waste the one pass removes, fails the count, and
@@ -151,10 +151,10 @@ class ReleaseFsTest < Minitest::Test
   end
 
   # The program driver finds a program's image in the table: every program entry at its
-  # own index, nothing for any other entry or a near miss of a program's path, and no read
-  # of the source, so a start makes no request for it (design-programs.md, "The cost of a
-  # program"). A lookup that takes a neighbour's path or another kind of entry fails.
-  def test_a_program_is_found_by_its_exact_path_with_no_read
+  # own index, and nothing for any other entry or a near miss of a program's path
+  # (design-programs.md, "The cost of a program"). A lookup that takes a neighbour's path
+  # or another kind of entry fails.
+  def test_a_program_is_found_by_its_exact_path
     assert_equal table_answer(entries: 300, reads: 301), table_line(table_driver, 300, 40)
     {
       'a lookup that takes the next path' => ['if (!erx_release_fs_find(fs, path, length, &found) || !fs->files[found].program)',
@@ -266,7 +266,7 @@ class ReleaseFsTest < Minitest::Test
 
   def table_driver = @table_driver ||= build_driver(File.join(@root, CORE), name: 'table', fixture: TABLE_FIXTURE)
 
-  def table_answer(entries:, reads:) = "status 0 reads #{reads} count #{entries} live 2 table ok programs ok lookup-reads 0"
+  def table_answer(entries:, reads:) = "status 0 reads #{reads} count #{entries} live 2 table ok programs ok"
 
   def table_line(driver, entries, length, refused: -1, failed_grow: -1)
     record = @runner.run([driver, entries, length, refused, failed_grow].map(&:to_s), name: 'release-table', deadline: 60)

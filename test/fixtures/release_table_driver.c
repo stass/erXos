@@ -17,15 +17,14 @@
  * pointing into an array that moved reads wrong. Prints one line,
  *
  *   status <status> reads <reads> count <count> live <live> table <ok or wrong>
- *       programs <ok or wrong> lookup-reads <lookup reads>
+ *       programs <ok or wrong>
  *
  * where reads counts the calls of the source's entry, ERX_ERANGE's included,
  * and live the allocations resize made and dispose has not freed. Once a build
  * succeeds, erx_release_fs_program looks up every entry's path, which must find
  * each program entry at its own index and nothing else, and each program's path
- * with a `/` before or after it or its last byte cut, which must find nothing;
- * lookup reads counts the source's entry calls those lookups made, which the
- * program driver's start pays one request each for in a task.
+ * with a `/` before or after it or its last byte cut, and the empty path, which
+ * must find nothing.
  */
 
 #include <inttypes.h>
@@ -166,7 +165,6 @@ main(int argc, char **argv)
 	static const erx_release_fs_source_t source = { .entry = driver_entry,
 	    .resize = driver_resize, .dispose = driver_dispose };
 	erx_release_fs_t fs = { 0 };
-	uint64_t built;
 	bool programs;
 	int status;
 
@@ -179,10 +177,9 @@ main(int argc, char **argv)
 	if (path_length == 0 || path_length > ERX_PACK_PATH_MAX)
 		return (2);
 	status = erx_release_fs_build(&fs, &source);
-	built = reads;
 	programs = status != 0 || driver_programs_ok(&fs);
 	printf("status %d reads %" PRIu64 " count %" PRIu32 " live %" PRId64 " table %s"
-	    " programs %s lookup-reads %" PRIu64 "\n", status, built, fs.count, live,
-	    status != 0 || driver_table_ok(&fs) ? "ok" : "wrong", programs ? "ok" : "wrong", reads - built);
+	    " programs %s\n", status, reads, fs.count, live,
+	    status != 0 || driver_table_ok(&fs) ? "ok" : "wrong", programs ? "ok" : "wrong");
 	return (0);
 }

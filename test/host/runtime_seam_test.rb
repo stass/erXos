@@ -51,7 +51,19 @@ class RuntimeSeamTest < Minitest::Test
     assert_equal %w[x/erx_stdio_nif.o x/sys.o], other.violations.map(&:object)
   end
 
-  def test_a_listed_name_nobody_imports_is_reported_so_the_list_can_shrink
+# Only the runtime's start reads the release's entries, once, into the table everything
+# else reads: a program driver that scans the release again, a root request per entry
+# on each start, fails (docs/design-runtime.md, Files).
+def test_only_the_start_reads_the_release
+  imports = Seam.parse_imports(File.read(File.expand_path("../../otp/#{Seam::IMPORTS_FILE}", __dir__)))
+  reads = %w[erx_release_entry erx_release_fs_build]
+  assert_empty Seam.check(undefined_by_object: { 'x/erl_main.o' => reads }, inside: [], imports: imports).violations
+  scan = Seam.check(undefined_by_object: { 'x/erx_program_drv.o' => %w[erx_release_entry],
+                                           'x/erx_prim_file.o' => reads }, inside: [], imports: imports)
+  assert_equal %w[x/erx_program_drv.o x/erx_prim_file.o x/erx_prim_file.o], scan.violations.map(&:object)
+end
+
+def test_a_listed_name_nobody_imports_is_reported_so_the_list_can_shrink
     report = Seam.check(undefined_by_object: { 'sys.o' => %w[malloc] }, inside: [],
                         imports: { 'libc' => %w[malloc free] })
     assert_empty report.violations

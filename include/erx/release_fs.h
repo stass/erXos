@@ -64,7 +64,7 @@ typedef struct erx_release_fs_names {
 /*
  * Where a table is read from: entry answers as erx_release_entry does, the
  * index-th entry or ERX_ERANGE past the last, and resize and dispose allocate as
- * realloc and free do (enif_realloc and enif_free in ERTS).
+ * realloc and free do (realloc and free in ERTS's start).
  */
 typedef struct erx_release_fs_source {
 	int	(*entry)(uint64_t, erx_release_entry_t *);
