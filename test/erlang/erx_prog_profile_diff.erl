@@ -138,7 +138,8 @@ base() ->
                                         readers => []}}},
               {5, {socketpair, {3, 1}, #{rix => 1, lock => 108, wends => 2, writers => [], readers => [{0, 109}]},
                    {4, 1}, #{wend => 2, ring => 110, rpage => 111, size => 65536, readers => []}}},
-              {6, {file, 7, read_write}}, {7, {dir, 8}}, {8, {socket, 9}}, {9, null}, {10, {mem, 16, 2}}],
+              {6, {file, 7, read_write}}, {7, {dir, 8}}, {8, {socket, 9}}, {9, null}, {10, {mem, 16, 2}},
+              {11, {core, 16#ffffffff, 1, write}}],
       image => {object, 16#ffffffffffffff00}}.
 
 valid() ->
@@ -180,8 +181,8 @@ mutations() ->
      {no_case, {value, B#{fds => lists:keyreplace(9, 1, Fds, {9, erlang})}}, "no_case descriptor"},
      {cap_repeated, {value, B#{data_area => {101, 4}}}, "unique cap"},
      {file_gate_repeated, {value, B#{file_gate => 100}}, "unique cap"},
-     {dup_of_dup, {value, B#{fds => Fds ++ [{11, {dup, 2}}]}}, "refers dup_target"},
-     {dup_of_absent, {value, B#{fds => lists:keyreplace(2, 1, Fds, {2, {dup, 11}})}}, "refers dup_target"},
+     {dup_of_dup, {value, B#{fds => Fds ++ [{12, {dup, 2}}]}}, "refers dup_target"},
+     {dup_of_absent, {value, B#{fds => lists:keyreplace(2, 1, Fds, {2, {dup, 12}})}}, "refers dup_target"},
      {invalid_utf8, {value, B#{argv => [<<255>>]}}, "utf8 arg"},
      {zero_byte, {value, B#{argv => [<<"a", 0>>]}}, "text arg"},
      {env_without_name, {value, B#{env => [<<"=x">>]}}, "text env_var"},
@@ -270,10 +271,10 @@ pipe_mutations() ->
 
 %% The busy slots of the replies: slot 3 holds a kill, slot 5 a probe, slot 6 an
 %% lopen, slot 7 a read, slot 8 a clunk, slot 9 a pipe, slot 10 a seek, slot 11 a
-%% pread, slot 12 a stat, slot 13 a mkdir, slot 14 a stat, slot 0 an access,
-%% slot 1 a truncate, slot 2 an fsync and slot 15 an fchmod; slot 4 is idle.
+%% pread, slot 13 a mkdir, slot 14 a stat, slot 0 an access, slot 1 a truncate,
+%% slot 2 an fsync and slot 15 an fchmod; slots 4 and 12 are idle.
 -define(BUSY, #{3 => kill, 5 => probe, 6 => file_lopen, 7 => file_read, 8 => file_clunk, 9 => pipe,
-                10 => local_seek, 11 => file_pread, 12 => file_stat, 13 => file_mkdir,
+                10 => local_seek, 11 => file_pread, 13 => file_mkdir,
                 14 => file_stat, 0 => file_access, 1 => file_truncate, 2 => file_fsync,
                 15 => file_fchmod}).
 %% off_t's bounds, an offset's.
@@ -323,12 +324,12 @@ request_valid() ->
      reply(seek_max, local_seek, 10, {ok, ?OFF_MAX}),
      reply(seek_eoverflow, local_seek, 10, {error, eoverflow}),
      reply(pread_full, file_pread, 11, {ok, 65536}),
-     reply(getattr_none, file_stat, 12, {ok, #{}}),
-     reply(getattr_all, file_stat, 12,
+     reply(getattr_none, file_stat, 14, {ok, #{}}),
+     reply(getattr_all, file_stat, 14,
            {ok, #{mode => 16#ffff, nlink => 16#ffffffff, uid => 0, gid => 16#ffffffff, size => ?OFF_MAX,
                   atime => ?OFF_MIN, atime_nsec => 999999999, mtime => ?OFF_MAX, mtime_nsec => 0,
                   ctime => -1, ctime_nsec => 1}}),
-     reply(getattr_eoverflow, file_stat, 12, {error, eoverflow}),
+     reply(getattr_eoverflow, file_stat, 14, {error, eoverflow}),
      request(mkdir_least, 7, {file, mkdir, cwd, <<>>, 0}),
      request(mkdir_max, 7, {file, mkdir, cwd, binary:copy(<<"d">>, 4096), 8#7777}),
      request(unlink_file, 8, {file, unlinkat, {dir, 0}, <<"f">>, 0}),
@@ -364,6 +365,7 @@ request_valid() ->
      reply(fchmod_erofs, file_fchmod, 15, {error, erofs}),
      reply(lopen_ok, file_lopen, 6, {ok, 16#ffff}),
      reply(lopen_enoent, file_lopen, 6, {error, enoent}),
+     reply(lopen_core, file_lopen, 6, {core, 4, 2}),
      reply(read_eof, file_read, 7, {ok, 0}),
      reply(read_full, file_read, 7, {ok, 65536}),
      reply(clunk_ok, file_clunk, 8, ok),
@@ -385,7 +387,7 @@ spawn_start() ->
 %% spawn, waited and readdir with their replies, and the exit and signal reports.
 child_valid() ->
     Every = [{0, {pipe, {1, 1}}}, {1, {dup, 0}}, {2, {open, 16#ffff}}, {3, {socketpair, {2, 1}, {3, 2}}},
-             {4, null}, {1023, {dup, 2}}],
+             {4, null}, {5, {core, 0, 16#ffffffff}}, {1023, {dup, 2}}],
     Max = 16#7fffffff,
     [request(spawn_least, 0, {spawn, <<>>, spawn_start()}),
      request(spawn_every_descriptor, 15,
@@ -522,13 +524,13 @@ request_mutations() ->
      {seek_reply_negative, {frame, reply, ?BUSY, {erx_prog, 1, 10, {ok, -1}}}, "range file_offset"},
      {seek_reply_past, {frame, reply, ?BUSY, {erx_prog, 1, 10, {ok, 1 bsl 63}}}, "range file_offset"},
      {seek_reply_wide, {frame, reply, ?BUSY, {erx_prog, 1, 10, {ok, 1 bsl 64}}}, "range file_offset"},
-     {getattr_nlink_past, {frame, reply, ?BUSY, {erx_prog, 1, 12, {ok, #{nlink => 1 bsl 32}}}}, "range stat_nlink"},
-     {getattr_mode_past, {frame, reply, ?BUSY, {erx_prog, 1, 12, {ok, #{mode => 16#10000}}}}, "range stat_mode"},
-     {getattr_time_past, {frame, reply, ?BUSY, {erx_prog, 1, 12, {ok, #{mtime => 1 bsl 63}}}}, "range file_time"},
-     {getattr_time_below, {frame, reply, ?BUSY, {erx_prog, 1, 12, {ok, #{ctime => ?OFF_MIN - 1}}}}, "range file_time"},
-     {getattr_nsec_past, {frame, reply, ?BUSY, {erx_prog, 1, 12, {ok, #{atime_nsec => 1000000000}}}}, "range time_nsec"},
-     {getattr_size_negative, {frame, reply, ?BUSY, {erx_prog, 1, 12, {ok, #{size => -1}}}}, "range file_offset"},
-     {getattr_unknown_key, {frame, reply, ?BUSY, {erx_prog, 1, 12, {ok, #{blksize => 1}}}}, "key stat"},
+     {getattr_nlink_past, {frame, reply, ?BUSY, {erx_prog, 1, 14, {ok, #{nlink => 1 bsl 32}}}}, "range stat_nlink"},
+     {getattr_mode_past, {frame, reply, ?BUSY, {erx_prog, 1, 14, {ok, #{mode => 16#10000}}}}, "range stat_mode"},
+     {getattr_time_past, {frame, reply, ?BUSY, {erx_prog, 1, 14, {ok, #{mtime => 1 bsl 63}}}}, "range file_time"},
+     {getattr_time_below, {frame, reply, ?BUSY, {erx_prog, 1, 14, {ok, #{ctime => ?OFF_MIN - 1}}}}, "range file_time"},
+     {getattr_nsec_past, {frame, reply, ?BUSY, {erx_prog, 1, 14, {ok, #{atime_nsec => 1000000000}}}}, "range time_nsec"},
+     {getattr_size_negative, {frame, reply, ?BUSY, {erx_prog, 1, 14, {ok, #{size => -1}}}}, "range file_offset"},
+     {getattr_unknown_key, {frame, reply, ?BUSY, {erx_prog, 1, 14, {ok, #{blksize => 1}}}}, "key stat"},
      {write_slot_past, {frame, request, {erx_prog, 1, 0, {file, write, 0, 1, 16}}}, "range data_slot"},
      {file_unknown_op, {frame, request, {erx_prog, 1, 0, {file, mkdir, <<"d">>}}}, "no_case request"},
      {read_reply_past, {frame, reply, ?BUSY, {erx_prog, 1, 7, {ok, 65537}}}, "range io_done"},
