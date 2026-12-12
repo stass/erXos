@@ -126,7 +126,9 @@ module Erx
 #   with a 100 KiB argument, a request liberx streams past its ring; it starts itself busy,
 #   making 1,000 requests with a byte to a pipe after each, and finds fewer than half the
 #   bytes in the pipe when posix_spawn returns, so the reply did not wait for the child's
-#   work; and it ends with 0 (docs/design-programs.md, "Starting a program").
+#   work; it starts echo with its output on its own open of a /tmp file, a core open the
+#   child shares, and finds echo's line between its own writes, at one offset; and it ends
+#   with 0 (docs/design-programs.md, "Starting a program").
   # The shell then answers node() again.
   #
   # The programs are file entries, so the backend copies their segments into the space

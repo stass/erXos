@@ -878,17 +878,34 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
   tag(name: :planned_feature).
 }
 
-item(id: :file_core_share_driver_path, title: "files, a spawn's core share is tested in the file core and the grammar, not in the driver or the handler's labelling", severity: :medium) {
+item(id: :file_core_share_start_grants, title: "files, a spawn of a core open failed EIO: the startup message's grants walk had no core descriptor", severity: :high) {
+  body(text: """
+    posix_spawn with a descriptor dup2'd from a /tmp core open answered EIO: the child's
+    handler crashed in erx_program:send/2, whose grants walk (descriptor_grants/1) had no
+    clause for the startup message's {core, Index, Generation, Access}, after the image was
+    built and the share taken, so the requester's core read the handler's end as a start
+    that never answered (erx_prog_handler_core's child_down). test/host/erx_program_grants_test.rb,
+    which walks every descriptor case of abi/protocols/prog.txt, failed on it. The handler's
+    crash report does reach the log (erx_report's summary of the emulator's report), but
+    nothing orders it before the spawn's answer, and the programs cell stops the guest at
+    that answer, so its serial log ended before the report.
+    """).
+  see(target: "docs/design-programs.md#the-startup-message").
+  tag(name: :bug).
+  closed(as: :done, note: "descriptor_grants/1 grants nothing for a core open, a row of the session's file core; erx_program_grants_test passes again, and the programs cell's spawnio checks 15 and 16 pass on HVF 1-CPU").
+}
+
+item(id: :file_core_share_driver_path, title: "files, a spawn's core share has no host case for the handler's labelling, and the cell does not prove the open's route", severity: :medium) {
   body(text: """
     A spawn hands a core open on as {core, Index, Generation}; the requester's handler labels
     it from the requester's port (erx_prog_handler's labelled/2) and the child's driver shares
     it right after the image starts (erx_program_drv.c's shares_take, erx_file_thread_share,
-    STARTED's share answer). The file core's share, the spawn request's encoding, STARTED's
-    decoding in erx_program and start/1's refusal of a caller-named label have host tests and
-    seeds; labelled/2 and the driver's half do not, and no QEMU cell reaches them while liberx
-    makes no core open. Before core opens are on: a handler case whose spawn of a core open
-    reaches the child's start as {core_share, Label, Number} with the port's label, and a
-    programs-cell case that redirects to /tmp through a spawn. Also open from the review: the
+    STARTED's share answer). The programs cell's spawnio checks 15 and 16 reach both halves
+    end to end (echo's output on the parent's /tmp open, one offset between them), but would
+    also pass if the parent's open went to the handler instead of the file core, since a
+    handler open shares one description too: the case should prove its open is a core open.
+    labelled/2 has no host case of its own, and its refusal of a closed port (label 0) none
+    at all. Open from the review: the
     share is folded into the FILE_IMAGE_START step with its own undo instead of being a plan
     step of its own whose undo is FILE_IMAGE_END; STARTED answers access in access(2)'s
     file_access_mode bits rather than the prog protocol's access enum, a third encoding of one

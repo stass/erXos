@@ -29,7 +29,12 @@
  *   one byte to its output, a pipe, after each: by the time the parent first
  *   finds the pipe empty after posix_spawn returns, it has read fewer than
  *   half of them, so the spawn's reply does not wait for the child's work,
- *   even on one CPU, where the child runs first.
+ *   even on one CPU, where the child runs first;
+ * - echo once more, its output dup2'd from the parent's own open of SHARED, an
+ *   absolute /tmp path and so a core open, which the child inherits as a share
+ *   of the same open: the parent writes HEAD before the start and TAIL after
+ *   the child's end, and the child's line lands between them, since the two
+ *   programs move one offset.
  *
  * Every pipe is close-on-exec, so a child holds only the ends its file
  * actions dup2 onto its descriptors, and a reader sees its end of file.
@@ -53,6 +58,9 @@
 /* The descriptor the parent holds open without close-on-exec and closes in a child. */
 #define	HELD		9
 #define	OUT		"/tmp/spawnio.out"
+#define	SHARED		"/tmp/spawnio.shared"
+#define	HEAD		"head\n"
+#define	TAIL		"tail\n"
 #define	STALE		"stale contents, longer than the line\n"
 #define	LINE		"hi\n"
 #define	LINE_LEN	(sizeof(LINE) - 1)
@@ -246,6 +254,39 @@ spawn_busy(void)
 	return (0);
 }
 
+/*
+ * Starts echo with its output on the parent's open of SHARED, after HEAD:
+ * 0 when the child's end leaves the open's offset past HEAD and LINE, and
+ * the file reads HEAD, LINE and TAIL once the parent writes TAIL there; 15
+ * when the open or HEAD fails, 17 when the start does, 18 and 19 when the
+ * wait does or the child did not exit, 120 + a status other than echo's,
+ * 16 when the offset or the bytes are wrong.
+ */
+static int
+spawn_shared(void)
+{
+	static const char want[] = HEAD LINE TAIL;
+	char buf[sizeof(want)];
+	pid_t pid;
+	int fd, ok, status;
+
+	if ((fd = open(SHARED, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)) < 0 ||
+	    write(fd, HEAD, sizeof(HEAD) - 1) != (ssize_t)(sizeof(HEAD) - 1))
+		return (15);
+	if ((pid = start("echo", -1, fd)) < 0)
+		return (17);
+	if (waitpid(pid, &status, 0) != pid)
+		return (18);
+	if (!exited_echo(status))
+		return (WIFEXITED(status) ? 120 + WEXITSTATUS(status) : 19);
+	ok = lseek(fd, 0, SEEK_CUR) == (off_t)(sizeof(HEAD) - 1 + LINE_LEN) &&
+	    write(fd, TAIL, sizeof(TAIL) - 1) == (ssize_t)(sizeof(TAIL) - 1) &&
+	    pread(fd, buf, sizeof(buf), 0) == (ssize_t)(sizeof(want) - 1) &&
+	    memcmp(buf, want, sizeof(want) - 1) == 0;
+	close(fd);
+	return (ok ? 0 : 16);
+}
+
 /* busy's work: BUSY stats of /bin, each followed by one byte on stdout. */
 static int
 busy(void)
@@ -315,7 +356,11 @@ parent(void)
 		return (11);
 
 	/* 12-14: the spawn's reply comes before the child's work. */
-	return (spawn_busy());
+	if ((failed = spawn_busy()) != 0)
+		return (failed);
+
+	/* 15-19 and 120 + echo's status: a child writes through an inherited core open at the offset it shares. */
+	return (spawn_shared());
 }
 
 int

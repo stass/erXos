@@ -448,6 +448,10 @@ descriptor_grants({socketpair, {RPipe, REnd}, ReadEnd, {WPipe, WEnd}, _WriteEnd}
     [{closed, RPipe, REnd}, {closed, WPipe, WEnd} | gone_writers(RPipe, REnd, ReadEnd)];
 descriptor_grants({Kind, _Open, _Access}) when Kind =:= file; Kind =:= tty ->
     [];
+%% A core open is a row of the session's file core, which the start shared before the
+%% message was written; it gives no pipe end.
+descriptor_grants({core, _Index, _Generation, _Access}) ->
+    [];
 descriptor_grants({Kind, _Open}) when Kind =:= dir; Kind =:= socket ->
     [];
 descriptor_grants({dup, _Target}) ->

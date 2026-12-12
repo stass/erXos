@@ -1555,11 +1555,6 @@ program_ready_input(ErlDrvData data, ErlDrvEvent event)
 }
 
 /*
- * A command's answer into *rbuf: "ok" followed by extra's extra_len bytes when status is
- * ERX_OK, else "e" and the status's name, "eunknown" for a status with none. Its length,
- * or -1 when no binary could be made.
- */
-/*
  * STARTED's answer for a start whose share the file core refused: the errno's own name,
  * "enfile", which the starter's spawn reports as it is. Its length, or -1.
  */
@@ -1576,6 +1571,11 @@ refusal_answer(int error, char **rbuf)
 	return ((ErlDrvSSizeT)strlen(name));
 }
 
+/*
+ * A command's answer into *rbuf: "ok" followed by extra's extra_len bytes when status is
+ * ERX_OK, else "e" and the status's name, "eunknown" for a status with none. Its length,
+ * or -1 when no binary could be made.
+ */
 static ErlDrvSSizeT
 answer(int status, const uint8_t *extra, size_t extra_len, char **rbuf)
 {
