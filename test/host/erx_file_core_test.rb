@@ -149,6 +149,7 @@ class ErxFileCoreTest < Minitest::Test
                                        'erlang', DESC],
     'a place check that lets .. through' => ["(n == 2 && text[at] == '.' && text[at + 1] == '.')", 'false', 'starts'],
     "a readdir's names not copied" => ["memcpy(out[i].name, rows[i].name.p, rows[i].name.len);", '', 'erlang', DESC],
+    "a write that answers no place, so an append takes it from a getattr" => ["\t\t\ta->at = r.at;\n", '', 'erlang', DESC],
     "a link's open answering the tree's ELOOP" =>
       ["\t\treturn (error == ELOOP ? EMLINK : error);\n", "\t\treturn (error);\n", 'setattr', DESC],
     'a setattr by names not held to its entry' =>

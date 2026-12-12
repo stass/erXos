@@ -812,8 +812,11 @@ the code under test ran.
   in `walked`.
 * **Open after unlink and rename, and killed openers.** `held` returns to
   where it started after a removed file's handle is closed and after its
-  opener is killed. Seeded: a clunk that does not free a node with no
-  links; a grant that does not clunk a dead owner's fids.
+  opener is killed: in the hosted runtime against the core's `/tmp`, its
+  free blocks read through the core's `statfs`, and in the oracle's form
+  against a grant. Seeded: a clunk that keeps the charge of a node with no
+  links, in the C tree, which its differential test against the oracle
+  catches; a grant that does not clunk a dead owner's fids.
 * **Creating, appending and the cap.** Two processes opening one new name
   at once both succeed and reach one file; `exclusive` on a dangling link
   answers `eexist`; `delete`, `rename` and `read_link_info` act on a
@@ -864,10 +867,13 @@ Seeded: a callback that calls a process of its own, as a tree process
   a fid that keeps the chain of directories it was walked through,
   which passes the figure; and a fid's name kept as the request
   carried it, which keeps the carved binaries.
-* **Restart.** The grant killed with files open: their operations
-  answer `eio`, `/tmp` is mounted again and empty, and new inode numbers
-  lie above every old one. Seeded: inode numbers drawn from a counter in
-  the tree state.
+* **Restart**, of the oracle's form only, since the core's tree lives as
+  long as the runtime: in the hosted runtime, a grant of `erx_ramfs`
+  mounted beside `/tmp` killed with files open: their operations answer
+  `eio`, its mount comes back empty, and new inode numbers lie above every
+  old one. The same fault in the C tree, inode numbers drawn from a
+  counter in the tree state, is seeded there and caught by its
+  differential test against the oracle.
 * **Code from `/tmp`, cold.** In a fresh hosted runtime whose first use
   of `/tmp` is the code server's, a lookup of a missing module through
   `/tmp` on the code path answers `{error, nofile}` within a deadline,

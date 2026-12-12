@@ -723,14 +723,16 @@ bool		 erx_file_start_read(const char **at, const char *end, void *mem, size_t m
  * What a description or /tmp step answers beside its effects: error, 0 or
  * an errno, and 0 too when the step was short of pages (the effects' lack);
  * an open's number in the image's table; a getattr's attributes; the bytes
- * a read, a write or a readlink moved, or the rows a readdir filled; or carry,
- * the record goes to owner naming its owner open owner_open.
+ * a read, a write or a readlink moved, or the rows a readdir filled; a
+ * write's place, at, where its bytes went, the size for an append open; or
+ * carry, the record goes to owner naming its owner open owner_open.
  */
 typedef struct erx_file_tmp_answer {
 	int		error;
 	uint64_t	open;
 	erx_tmp_attr_t	attr;
 	uint64_t	count;
+	uint64_t	at;
 	bool		carry;
 	uint32_t	owner;
 	uint64_t	owner_open;

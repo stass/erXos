@@ -22,9 +22,12 @@ An open file is OTP's `#file_descriptor{}` with this module as its module,
 so `file` dispatches the open file's operations here. Its data holds the
 core's open, a NIF resource that closes once: at close/1, at its opener's
 exit, or when it is collected; the opening process, which alone may use it,
-as stock's raw files are used; and an atomics array of its offset. Each read
+as stock's raw files are used; an atomics array of its offset; and stock's
+read buffer, by erx_file_remote's one rule of it (read_buffered/3). Each read
 or write is one step of the core of at most what the NIF moves in one, which
-answers how many bytes it moved; a longer one is a run of them. A whole
+answers how many bytes it moved, and a write where it wrote them, so an
+append is one step; a longer one is a run of them. A call on an open after
+its close answers einval, as stock's does. A whole
 file's read reads the size its fstat answers, as stock's read_file does, so
 a file another writer grows meanwhile cannot grow the reader's heap.
 
@@ -34,7 +37,7 @@ reads a path, the code server included.
 
 -export([walk/1, link_text/1, read_file_info/1, read_link/1, list_dir/1, make_dir/1, make_dir/2, delete/1,
          del_dir/1, rename/2, make_symlink/2, make_link/2, set_attr/2, write_file_info/2, set_cwd/1,
-         identity/1, read_file/1]).
+         identity/1, read_file/1, statfs/0]).
 -export([open/2, open_flags/3, opened_type/1, dirents/1, set_open/2]).
 -export([close/1, read/2, read_line/1, pread/2, pread/3, write/2, pwrite/2, pwrite/3, position/2,
          truncate/1, sync/1, datasync/1, advise/4, allocate/3, read_handle_info/2, copy/3, sendfile/8,
@@ -45,6 +48,7 @@ reads a path, the code server included.
 -include("generated/erx_abi.hrl").
 
 -define(OFFSET, 1).
+-define(CLOSED, 2).
 -define(LINE_READ, 256).
 -define(LISTING_MAX, 1048576).
 
@@ -74,6 +78,7 @@ read_link_nif(_Names) -> erlang:nif_error(undef).
 set_attr_nif(_Names, _Change, _Rights) -> erlang:nif_error(undef).
 make_symlink_nif(_Names, _Text, _Rights) -> erlang:nif_error(undef).
 make_link_nif(_Existing, _New, _Rights) -> erlang:nif_error(undef).
+statfs_nif() -> erlang:nif_error(undef).
 
 %% By names ------------------------------------------------------------------
 
@@ -186,6 +191,11 @@ read_file({target, Names, Rights}) ->
                       end
               end).
 
+%% /tmp's statfs, its cap and what it holds, as erx_file_remote:statfs/2 answers a grant's
+%% less its `type`.
+-spec statfs() -> {ok, #{atom() => non_neg_integer()}} | {error, posix()}.
+statfs() -> statfs_nif().
+
 %% Runs Act on an open of Names, which closes after it whatever Act answered.
 with_open(Names, Rights, Access, Options, Act) ->
     case open_nif(Names, Access, Options, 0, Rights) of
@@ -237,7 +247,7 @@ open_flags({target, _, _} = Where, Flags, none) ->
 open_flags({parent, _, _, _} = Where, Flags, Mode) when is_integer(Mode) ->
     opened(Where, erx_file_remote:flags_mode(Flags, Mode)).
 
-opened(Where, #{access := Access, reads := Reads, flags := Flags, append := Append, mode := Mode}) ->
+opened(Where, #{access := Access, flags := Flags, append := Append, mode := Mode} = Modes) ->
     {Names, Create, Rights} = case Where of
                                   {target, Target, R} -> {Target, [], R};
                                   {parent, Dir, Name, R} -> {Dir ++ [Name], [create || is_integer(Mode)], R}
@@ -248,15 +258,18 @@ opened(Where, #{access := Access, reads := Reads, flags := Flags, append := Appe
         ++ [append || Append]
         ++ [directory || Flags band ?ERX_P9_O_DIRECTORY =/= 0],
     case open_nif(Names, Access, Options, made_mode(Mode), Rights) of
-        {ok, Open} -> described(Open, Append, Reads, type_of(fstat_nif(Open)));
+        {ok, Open} -> described(Open, Modes, type_of(fstat_nif(Open)));
         Error -> Error
     end.
 
-described(Open, Append, Reads, {ok, Type}) ->
+%% The open's data: `reads` and `ahead` as erx_file_remote:open_mode/1 reads the modes, and
+%% `unit`, the least a read for a line asks, for erx_file_remote's read buffer.
+described(Open, #{append := Append, reads := Reads, ahead := Ahead}, {ok, Type}) ->
     {ok, #file_descriptor{module = ?MODULE,
-                          data = #{open => Open, owner => self(), cells => atomics:new(1, []),
-                                   append => Append, reads => Reads, type => Type}}};
-described(Open, _Append, _Reads, Error) ->
+                          data = #{open => Open, owner => self(), cells => atomics:new(2, []),
+                                   append => Append, reads => Reads, type => Type,
+                                   buffer => prim_buffer:new(), ahead => Ahead, unit => ?LINE_READ}}};
+described(Open, _Modes, Error) ->
     _ = close_nif(Open),
     Error.
 
@@ -280,7 +293,7 @@ dirents(Fd) ->
 
 %% A native program's fsync, ftruncate, fchmod or futimens on its open
 %% (prim_file:erx_open_call/2): /tmp keeps nothing to write back.
-set_open(Fd, Change) -> on_open(Fd, fun(#{open := Open}) -> setattr(Open, Change) end).
+set_open(Fd, Change) -> emptied(Fd, fun(#{open := Open}) -> setattr(Open, Change) end).
 
 setattr(Open, Change) ->
     maybe
@@ -305,39 +318,33 @@ time_ns({set, Seconds, Nanoseconds}) -> Seconds * 1000000000 + Nanoseconds.
 
 %% An open file ---------------------------------------------------------------
 
-on_open(#file_descriptor{module = ?MODULE, data = #{owner := Owner} = File}, Act) when Owner =:= self() ->
-    Act(File);
+%% The open's owner alone acts on it, and after close/1 every call answers einval, as
+%% stock's file_handle_wrapper answers for a closed file, before it reaches the core.
+on_open(#file_descriptor{module = ?MODULE, data = #{owner := Owner, cells := Cells} = File}, Act)
+  when Owner =:= self() ->
+    case atomics:get(Cells, ?CLOSED) of
+        0 -> Act(File);
+        _ -> {error, einval}
+    end;
 on_open(#file_descriptor{module = ?MODULE}, _Act) ->
     error(not_on_controlling_process).
 
 %% A second close answers einval, as stock's does.
 close(Fd) ->
-    on_open(Fd, fun(#{open := Open}) ->
+    on_open(Fd, fun(#{open := Open, cells := Cells}) ->
                         case close_nif(Open) of
-                            {error, ebadf} -> {error, einval};
-                            Answer -> Answer
+                            ok -> atomics:put(Cells, ?CLOSED, 1);
+                            Error -> Error
                         end
                 end).
 
+%% From the read buffer first, as stock's read-ahead reads (erx_file_remote:read_buffered/3).
 read(Fd, Size) when is_integer(Size), Size >= 0 ->
-    on_open(Fd, fun(#{cells := Cells} = File) ->
-                        Offset = atomics:get(Cells, ?OFFSET),
-                        case read_from(File, Offset, Size) of
-                            {ok, Data} = Read ->
-                                atomics:put(Cells, ?OFFSET, Offset + byte_size(Data)),
-                                Read;
-                            Other ->
-                                Other
-                        end
-                end);
+    on_open(Fd, fun(File) -> erx_file_remote:read_buffered(File, Size, reader(File)) end);
 read(_, _) ->
     {error, badarg}.
 
-%% read/2 of no bytes answers from the modes alone, as stock's does: ebadf when they name
-%% write and not read (erx_file_remote:open_mode/1's `reads`), else {ok, <<>>}.
-read_from(#{reads := false}, _Offset, 0) -> {error, ebadf};
-read_from(_File, _Offset, 0) -> {ok, <<>>};
-read_from(File, Offset, Size) -> read_at(File, Offset, Size).
+reader(File) -> fun(Offset, Size) -> read_at(File, Offset, Size) end.
 
 %% Size bytes from Offset, a step of the core at a time, short only at the end; eof there.
 %% A pread of no bytes steps the core once, as stock's pread(2) does: ebadf on an open not
@@ -385,62 +392,30 @@ read_each(_, _, _) ->
     {error, badarg}.
 
 read_line(Fd) ->
-    on_open(Fd, fun(#{cells := Cells} = File) ->
-                        Offset = atomics:get(Cells, ?OFFSET),
-                        case line(File, Offset, <<>>) of
-                            {ok, Line} ->
-                                atomics:put(Cells, ?OFFSET, Offset + byte_size(Line)),
-                                {ok, without_cr(Line)};
-                            Other ->
-                                Other
-                        end
-                end).
+    on_open(Fd, fun(File) -> erx_file_remote:line_buffered(File, reader(File)) end).
 
-line(File, Offset, Held) ->
-    case read_at(File, Offset + byte_size(Held), ?LINE_READ) of
-        {ok, Data} ->
-            case binary:match(Data, <<"\n">>) of
-                {At, 1} -> {ok, <<Held/binary, (binary:part(Data, 0, At + 1))/binary>>};
-                nomatch -> line(File, Offset, <<Held/binary, Data/binary>>)
-            end;
-        eof when Held =:= <<>> -> eof;
-        eof -> {ok, Held};
-        Error -> Error
-    end.
-
-without_cr(Line) when byte_size(Line) >= 2 ->
-    case binary:part(Line, byte_size(Line) - 2, 2) of
-        <<"\r\n">> -> <<(binary:part(Line, 0, byte_size(Line) - 2))/binary, "\n">>;
-        _ -> Line
-    end;
-without_cr(Line) ->
-    Line.
-
-%% Writes at the offset, or at the end when the open appends, and moves the offset past it.
+%% Writes at the offset, or at the end when the open appends, and moves the offset past
+%% where the core put the last byte: one step for a write the NIF moves whole, so an
+%% append's place is the tree's and no other appender's write comes between.
 write(Fd, IOData) ->
-    on_open(Fd, fun(#{cells := Cells} = File) ->
+    emptied(Fd, fun(#{cells := Cells} = File) ->
                         maybe
                             {ok, Bytes} ?= bytes(IOData),
-                            {ok, At} ?= write_place(File, atomics:get(Cells, ?OFFSET)),
-                            ok ?= write_run(File, At, Bytes),
-                            atomics:put(Cells, ?OFFSET, At + byte_size(Bytes))
+                            {ok, End} ?= write_run(File, atomics:get(Cells, ?OFFSET), Bytes),
+                            atomics:put(Cells, ?OFFSET, End)
                         end
                 end).
 
-write_place(#{append := true, open := Open}, _Offset) ->
-    case fstat_nif(Open) of
-        {ok, {_, _, _, Size, _, _, _, _}} -> {ok, Size};
-        Error -> Error
-    end;
-write_place(#{}, Offset) ->
-    {ok, Offset}.
-
-write_run(_File, _At, <<>>) ->
-    ok;
+%% Bytes written from At a step at a time: {ok, End}, past the last byte as the core
+%% placed it, At for no bytes.
+write_run(_File, At, <<>>) ->
+    {ok, At};
 write_run(#{open := Open} = File, At, Bytes) ->
     case pwrite_nif(Open, At, Bytes) of
-        {ok, Written} when Written > 0 ->
-            write_run(File, At + Written, binary:part(Bytes, Written, byte_size(Bytes) - Written));
+        {ok, {Written, Placed}} when Written > 0, Written =:= byte_size(Bytes) ->
+            {ok, Placed + Written};
+        {ok, {Written, Placed}} when Written > 0 ->
+            write_run(File, Placed + Written, binary:part(Bytes, Written, byte_size(Bytes) - Written));
         {ok, _} -> {error, eio};
         Error -> Error
     end.
@@ -449,14 +424,23 @@ bytes(IOData) ->
     try {ok, iolist_to_binary(IOData)} catch error:badarg -> {error, badarg} end.
 
 pwrite(Fd, Offset, IOData) when is_integer(Offset), Offset >= 0 ->
-    on_open(Fd, fun(File) ->
+    emptied(Fd, fun(File) ->
                         maybe
                             {ok, Bytes} ?= bytes(IOData),
-                            write_run(File, Offset, Bytes)
+                            {ok, _} ?= write_run(File, Offset, Bytes),
+                            ok
                         end
                 end);
 pwrite(_, _, _) ->
     {error, einval}.
+
+%% Act on an open file once its read buffer is empty, as stock's position, write and
+%% truncate empty theirs; the offset stays at the next byte the caller has not read.
+emptied(Fd, Act) ->
+    on_open(Fd, fun(#{buffer := Buffer} = File) ->
+                        prim_buffer:wipe(Buffer),
+                        Act(File)
+                end).
 
 pwrite(Fd, LocBytes) ->
     pwrite_each(Fd, LocBytes, 0).
@@ -472,7 +456,7 @@ pwrite_each(_, _, _) ->
     {error, badarg}.
 
 position(Fd, At) ->
-    on_open(Fd, fun(File) -> moved(File, At) end).
+    emptied(Fd, fun(File) -> moved(File, At) end).
 
 moved(File, Mark) when Mark =:= bof; Mark =:= cur; Mark =:= eof ->
     moved(File, {Mark, 0});
@@ -491,17 +475,22 @@ moved(_, _) ->
 
 base(_, bof) -> {ok, 0};
 base(#{cells := Cells}, cur) -> {ok, atomics:get(Cells, ?OFFSET)};
-base(File, eof) -> write_place(File#{append => true}, 0);
+base(#{open := Open}, eof) ->
+    case fstat_nif(Open) of
+        {ok, {_, _, _, Size, _, _, _, _}} -> {ok, Size};
+        Error -> Error
+    end;
 base(_, _) -> {error, badarg}.
 
 truncate(Fd) ->
-    on_open(Fd, fun(#{open := Open, cells := Cells}) -> setattr_nif(Open, {size, atomics:get(Cells, ?OFFSET)}) end).
+    emptied(Fd, fun(#{open := Open, cells := Cells}) -> setattr_nif(Open, {size, atomics:get(Cells, ?OFFSET)}) end).
 
 sync(Fd) -> on_open(Fd, fun(_) -> ok end).
 
-datasync(Fd) -> on_open(Fd, fun(_) -> ok end).
+datasync(Fd) -> sync(Fd).
 
-advise(Fd, _Offset, _Length, _Advise) -> on_open(Fd, fun(_) -> ok end).
+%% As stock's: einval on a closed open, then erx_file_remote's rule of the arguments.
+advise(Fd, Offset, Length, Advice) -> on_open(Fd, fun(_) -> erx_file_remote:advised(Offset, Length, Advice) end).
 
 allocate(Fd, _Offset, _Length) -> on_open(Fd, fun(_) -> {error, enotsup} end).
 
@@ -546,9 +535,11 @@ datetime(Seconds, universal) -> erlang:posixtime_to_universaltime(Seconds);
 datetime(Seconds, local) -> erlang:universaltime_to_localtime(erlang:posixtime_to_universaltime(Seconds)).
 
 %% A node's attributes as a #file_info{}, its times in POSIX seconds: /tmp's one owner, 0,
-%% and the domain's one user may read and write every node.
+%% the domain's one user, whose access is the owner's bits, as stock's check_access reads
+%% them for a file the user owns and as the tree checks them; a link's own record's is
+%% undefined, which prim_file fills from the file it leads to.
 info({ok, {Kind, Mode, Links, Size, Atime, Mtime, Ctime, Ino}}) ->
-    {ok, #file_info{size = Size, type = Kind, access = read_write,
+    {ok, #file_info{size = Size, type = Kind, access = erx_file_remote:access(Kind, Mode),
                     atime = Atime div 1000000000, mtime = Mtime div 1000000000, ctime = Ctime div 1000000000,
                     mode = (Mode band 8#7777) bor type_bits(Kind), links = Links, major_device = 0, minor_device = 0,
                     inode = Ino, uid = 0, gid = 0}};

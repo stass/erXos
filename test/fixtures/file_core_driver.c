@@ -2526,7 +2526,7 @@ test_erlang(void)
 	erx_file_dirent_t rows[4];
 	uint8_t bytes[16];
 	char text[ERX_PATH_MAX];
-	uint64_t file, dir;
+	uint64_t file, dir, append;
 
 	tmp_world(&wd);
 	STEPPED(&wd, erx_file_tmp_mkdir(wd.core, wd.label[0], names("d"), 0755, ERX_FILE_RO, NOW, &a));
@@ -2547,6 +2547,15 @@ test_erlang(void)
 	    (unsigned long long)a.count);
 	STEPPED(&wd, erx_file_open_read(wd.core, wd.label[1], file, 0, bytes, sizeof(bytes), NOW, &a));
 	CHECK(a.error == EBADF, "another image's number read: %d", a.error);
+	/* A write answers its place: its offset, or the size for an append open, so an append is one step. */
+	STEPPED(&wd, erx_file_open_write(wd.core, wd.label[0], file, 1, "E", 1, NOW, &a));
+	CHECK(a.error == 0 && a.at == 1, "a write at 1 answered %d, at %llu", a.error, (unsigned long long)a.at);
+	append = opened(&wd, 0, "d/f", ERX_TMP_WRITE, ERX_TMP_O_APPEND, ERX_FILE_RW);
+	STEPPED(&wd, erx_file_open_write(wd.core, wd.label[0], append, 0, "!", 1, NOW, &a));
+	CHECK(a.error == 0 && a.count == 1 && a.at == 5, "an append answered %d, at %llu", a.error,
+	    (unsigned long long)a.at);
+	CHECK(fstat_of(&wd, 0, file).attr.size == 6, "the append did not land at the end");
+	CHECK(close_of(&wd, 0, append) == 0, "the append's close refused");
 
 	dir = opened(&wd, 0, "d", ERX_TMP_READ, 0, ERX_FILE_RW);
 	STEPPED(&wd, erx_file_open_readdir(wd.core, wd.label[0], dir, 0, rows, 4, NOW, &a));

@@ -15,29 +15,26 @@ module Erx
   module PrimFileSeeds
     Plant = NativeSeeds::Plant
 
-    # A seed: its plants, all in one source, applied in order; mode, the run it is loaded
-    # into, `seeded`, which runs the one client case its caught line names; and caught,
-    # the lines of that run that must differ from the unseeded run's. A client seed is
-    # loaded after boot (the client is preloaded).
-    Seed = Data.define(:name, :plants, :mode, :caught) do
+    # A seed: its plants, all in one source, applied in order; and caught, the lines of the
+    # `seeded` run, which runs the one client case its caught line names, that must differ
+    # from the unseeded run's. A client seed is loaded after boot (the client is preloaded).
+    Seed = Data.define(:name, :plants, :caught) do
       def source = plants.first.file
     end
 
     CLIENT = 'otp/erts/preloaded/src/erx_file_remote.erl'
 
-    def self.seed(name, mode, caught, plants) = Seed.new(name: name, plants: plants, mode: mode, caught: caught)
+    def self.seed(name, caught, plants) = Seed.new(name: name, plants: plants, caught: caught)
 
     # The client's offset rule: an append's offset from a getattr's size, which the
     # appends case catches as a byte of the other appender's before the offset; and the
     # offset left where it was on an error, which the write past the cap catches.
-    OFFSET_SEEDS = [
-      seed('append', 'seeded', ['appends'],
+    SEEDS = [
+      seed('append', ['appends'],
            [Plant[CLIENT, "offset_after(\#{append := true}, _Sent, Count, At) -> checked_offset(At + Count).\n",
                   "offset_after(\#{append := true} = File, _Sent, _Count, _At) -> size_of(File).\n"]]),
-      seed('cap', 'seeded', ['past the cap'], [Plant[CLIENT, "                    Moved(Next),\n", '']])
+      seed('cap', ['past the cap'], [Plant[CLIENT, "                    Moved(Next),\n", '']])
     ].freeze
-
-    SEEDS = OFFSET_SEEDS
 
     # Every plant by a name of its own for the anchor check: the seed's, and the plant's
     # place among the seed's past its first.

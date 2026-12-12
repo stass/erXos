@@ -19,7 +19,8 @@
  * on the number and across its close, so no step uses a number after its close, when the
  * core may have given it to another open; the close happens once, at close_nif, at the
  * opener's exit (a monitor, as stock's raw files close) or when the resource is collected.
- * Lock order: a resource's lock, then the core's.
+ * Lock order: a resource's lock, then the core's.  A call on an open after its close
+ * answers einval, as stock's NIFs answer for a closed file.
  */
 
 #define STATIC_ERLANG_NIF 1
@@ -55,7 +56,7 @@ typedef struct core_open {
 /* The step to run under the core's lock, and its arguments and answer. */
 typedef enum core_op {
 	OP_GETATTR, OP_OPEN, OP_CLOSE, OP_FSTAT, OP_SETATTR, OP_READ, OP_WRITE, OP_READDIR,
-	OP_MKDIR, OP_UNLINK, OP_RENAME, OP_READLINK, OP_SET_NAMES, OP_SYMLINK, OP_LINK
+	OP_MKDIR, OP_UNLINK, OP_RENAME, OP_READLINK, OP_SET_NAMES, OP_SYMLINK, OP_LINK, OP_STATFS
 } core_op_t;
 
 typedef struct core_call {
@@ -72,6 +73,7 @@ typedef struct core_call {
 	const void		*data;
 	uint64_t		 count;
 	erx_file_rights_t	 rights;
+	erx_tmp_statfs_t	 statfs;
 	erx_file_tmp_answer_t	 answer;
 } core_call_t;
 
@@ -122,6 +124,8 @@ core_step(erx_file_core_t *c, void *arg)
 		    a));
 	case OP_LINK:
 		return (erx_file_tmp_link(c, label, k->names, k->to, k->rights, now, a));
+	case OP_STATFS:
+		return (erx_file_tmp_statfs(c, label, &k->statfs, now, a));
 	}
 	__builtin_unreachable();
 }
@@ -306,7 +310,7 @@ get_rights(ErlNifEnv *env, ERL_NIF_TERM term, erx_file_rights_t *rights)
 }
 
 /*
- * Closes the open once, under its lock: 0, or the close's errno; a second close is EBADF. A
+ * Closes the open once, under its lock: 0, or the close's errno; a second close is EINVAL. A
  * close the domain's pages refused ran no step, so the open stays open for the next close
  * (close/1 again, its opener's exit, or its collection) rather than leaving the core's row.
  */
@@ -314,7 +318,7 @@ static int
 close_once(core_open_t *o)
 {
 	core_call_t k = { .op = OP_CLOSE };
-	int error = EBADF;
+	int error = EINVAL;
 
 	enif_mutex_lock(o->lock);
 	if (!o->closed) {
@@ -398,11 +402,11 @@ get_open(ErlNifEnv *env, ERL_NIF_TERM term)
 	return (enif_get_resource(env, term, open_type, &o) ? o : NULL);
 }
 
-/* Runs k on the open's number under the open's lock: EBADF once it is closed. */
+/* Runs k on the open's number under the open's lock: EINVAL once it is closed. */
 static int
 run_on(core_open_t *o, core_call_t *k)
 {
-	int error = EBADF;
+	int error = EINVAL;
 
 	enif_mutex_lock(o->lock);
 	if (!o->closed) {
@@ -413,7 +417,7 @@ run_on(core_open_t *o, core_call_t *k)
 	return (error);
 }
 
-/* close_nif(Open): ok, or the close's error; a second close answers ebadf. */
+/* close_nif(Open): ok, or the close's error; a second close answers einval. */
 static ERL_NIF_TERM
 close_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
@@ -553,7 +557,10 @@ pread_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	return (ok(env, enif_make_binary(env, &data)));
 }
 
-/* pwrite_nif(Open, Offset, Bytes): at most ERX_TMP_WRITE_MAX bytes of Bytes at Offset; the bytes written. */
+/*
+ * pwrite_nif(Open, Offset, Bytes): at most ERX_TMP_WRITE_MAX bytes of Bytes at Offset, or at the
+ * end for an append open; {Count, At}, the bytes written and where they went.
+ */
 static ERL_NIF_TERM
 pwrite_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
@@ -572,7 +579,33 @@ pwrite_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	k.count = data.size < ERX_TMP_WRITE_MAX ? data.size : ERX_TMP_WRITE_MAX;
 	if ((error = run_on(o, &k)) != 0)
 		return (posix_error(env, error));
-	return (ok(env, enif_make_uint64(env, k.answer.count)));
+	return (ok(env, enif_make_tuple2(env, enif_make_uint64(env, k.answer.count),
+	    enif_make_uint64(env, k.answer.at))));
+}
+
+/* statfs_nif(): {ok, #{bsize, blocks, bfree, bavail, files, ffree, namelen}}, /tmp's cap and holdings. */
+static ERL_NIF_TERM
+statfs_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+	static const char *const keys[] = { "bsize", "blocks", "bfree", "bavail", "files", "ffree", "namelen" };
+	core_call_t k = { .op = OP_STATFS };
+	enum { FIELDS = sizeof(keys) / sizeof(keys[0]) };
+	ERL_NIF_TERM names[FIELDS], values[FIELDS], map;
+	const uint64_t *const fields[FIELDS] = { &k.statfs.bsize, &k.statfs.blocks, &k.statfs.bfree, &k.statfs.bavail,
+	    &k.statfs.files, &k.statfs.ffree, &k.statfs.namelen };
+	int error;
+
+	(void)argc;
+	(void)argv;
+	if ((error = run(&k)) != 0)
+		return (posix_error(env, error));
+	for (size_t i = 0; i < FIELDS; i++) {
+		names[i] = enif_make_atom(env, keys[i]);
+		values[i] = enif_make_uint64(env, *fields[i]);
+	}
+	if (!enif_make_map_from_arrays(env, names, values, FIELDS, &map))
+		return (posix_error(env, ENOMEM));
+	return (ok(env, map));
 }
 
 /* readdir_nif(Open, Cookie): {ok, [{Name, Kind, Inode, Cookie}]}, the rows after Cookie, [] at the end. */
@@ -750,6 +783,7 @@ static ErlNifFunc nif_funcs[] = {
 	{ "set_attr_nif", 3, set_attr_nif, IO },
 	{ "make_symlink_nif", 3, make_symlink_nif, IO },
 	{ "make_link_nif", 3, make_link_nif, IO },
+	{ "statfs_nif", 0, statfs_nif, IO },
 };
 
 ERL_NIF_INIT(erx_core_file, nif_funcs, load, NULL, NULL, NULL)

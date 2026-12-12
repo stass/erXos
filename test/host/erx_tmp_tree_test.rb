@@ -18,8 +18,9 @@ require_relative '../../tools/lib/erx/sanitizer_environment'
 # through the C tree, meeting each short answer with pages, which must give the same replies
 # and the same trees. The driver's counting mode runs the rows of "Counting tests" that concern
 # the tree, and its "handles" mode the row "A handle is answered once". Seeded faults: an append
-# that writes at the handle's offset, a cap that is not checked and a rename that skips the
-# ancestor check must each make the trees differ; a write that takes pages the reserve lacks must
+# that writes at the handle's offset, a cap that is not checked, a rename that skips the
+# ancestor check, a clunk that keeps its charge and inode numbers drawn from a counter in the
+# tree state must each make the trees differ; a write that takes pages the reserve lacks must
 # make the fuzz target fail; an open's handle made of its node's inode number must end the other
 # open; and a freed cell that is never taken again must pass the memory bound.
 class ErxTmpTreeTest < Minitest::Test
@@ -51,6 +52,10 @@ class ErxTmpTreeTest < Minitest::Test
     'a write that takes pages the reserve lacks' =>
       ["\tif (!covered(t, reserve, &need, lack))\n\t\treturn SHORT;\n\tfor (done = 0;",
        "\tif (!covered(t, reserve, &need, lack) && false)\n\t\treturn SHORT;\n\tfor (done = 0;", :fuzz],
+    'a clunk that keeps its charge' =>
+      ["\tn->opens--;\n\trelease(t, reserve, n);\n", "\tn->opens--;\n\t(void)reserve;\n", :differential],
+    'inode numbers drawn from a counter in the tree state' =>
+      ['n->ino = n->version = stamp;', 'n->version = stamp; n->ino = t->counts.steps;', :differential],
     "an open's handle made of its node's inode number" =>
       ['o->handle = stamp;', 'o->handle = n->ino;', :handles],
     'a freed cell never taken again' =>

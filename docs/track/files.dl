@@ -671,12 +671,19 @@ item(id: :prim_file_core_kind_gaps, title: "files, prim_file's core provider kin
     erx_file_desc.c (`erx_file_tmp_*`) with decoded names and arguments, as the NIFs hand them
     (the names' check itself is `release_names`'s target); the NIFs' own term decoding runs only
     in ERTS, so a target needs it split from `enif_*` or a hosted core. The walk takes one core
-    step per name, each from the root, so a path of n names costs n(n+1)/2 lookups. A stat's
-    `access` is always read_write, whatever the mode. A time before the epoch is einval where
+    step per name, each from the root, so a path of n names costs n(n+1)/2 lookups. A time
+    before the epoch is einval where
     stock sets it. An open's destructor and its opener's exit take the open's lock and the
     core's on a normal scheduler, where a close waiting on the domain's pages blocks it.
-    `erx_file_tmp_statfs` has no Erlang consumer and stays: a program's statvfs(2) on /tmp
-    needs it once programs' calls reach the core. The programs suite's tmpcore case pins the
+    An append past 64 KiB is several core steps, so another appender's write can land
+    between them, where stock's one write(2) cannot; design-tmp.md's "writes atomic per
+    64 KiB request" covers it but no test pins it. The read buffer's state is split: the
+    cells' ?OFFSET and the emptied/2 wipe are defined in both erx_core_file and
+    erx_file_remote, and the map keys read_buffered/3 reads (cells, reads, buffer, ahead,
+    unit) are an untyped map(); erx_file_remote is to own a constructor of that state and
+    its wipe. erx_core_file:statfs/0 answers no `type`, where erx_file_remote:statfs/2 does.
+    No seed plants an erx_ramfs inode counter for the hosted restart case's `inode above`.
+    The programs suite's tmpcore case pins the
     answers by guest run only; the seeded faults it names (a wrong errno, a second close that
     succeeds, a path past ERX_PATH_MAX) were not run, and its `long` path is refused by
     `erx_path`'s text bound before `fits/2`'s, so a seed removing either one alone passes.
@@ -991,6 +998,7 @@ item(id: :tmp_hosted_seeds_on_the_c_tree, title: "files, the hosted /tmp seeds p
     hosted transcript are to say which form, the core's or the oracle's, each runs against.
     """).
   see(target: "docs/design-tmp.md#verification").
+  closed(as: :done, note: "a clunk that keeps its charge and inode numbers drawn from a counter in the tree state are seeds of test/host/erx_tmp_tree_test.rb, caught by its differential test against erx_ramfs_core; a setattr through the node instead of the open is decided in erx_core_file and erx_file_desc.c, not the C tree, and is test/host/erx_file_core_test.rb's seed 'the authority check made against the access mode'; design-tmp.md's Verification bullets on killed openers and restart say which form each runs against; the hosted test's seed machinery no seed used (the tmp-held run, a seed mode, a cold seed) is gone").
 }
 
 item(id: :tmp_hosted_transcript_core_form, title: "files, the hosted prim_file test still reads /tmp's grant, and two appenders on /tmp lose bytes", severity: :high) {
@@ -1016,4 +1024,5 @@ item(id: :tmp_hosted_transcript_core_form, title: "files, the hosted prim_file t
     another writer has since changed.
     """).
   see(target: "docs/design-tmp.md#verification").
+  closed(as: :done, note: "the held steps read /tmp's free blocks from the core's statfs (erx_core_file:statfs/0, the core's statfs step); restart, which only the grant's form has, runs on an erx_ramfs grant mounted at /rs; a write's answer carries the tree's place (erx_file_tmp_answer_t.at), so an append is one core step with no fstat (file_core_driver.c erlang mode, seeded); erx_core_file follows stock on a closed open (einval), advise/4 (erx_file_remote:advised/3), a mode's owner bits as access, and the read buffer (erx_file_remote:read_buffered/3 and line_buffered/2, one rule for both clients)").
 }

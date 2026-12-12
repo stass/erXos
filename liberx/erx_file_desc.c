@@ -892,8 +892,10 @@ erx_file_open_write(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t o
 		q.u.write.handle = d->file.tmp.handle;
 		q.u.write.offset = offset;
 		q.u.write.data = (erx_tmp_bytes_t){ data, (size_t)count };
-		if ((error = tree_step(c, &q, now, &r, &lack)) == 0)
+		if ((error = tree_step(c, &q, now, &r, &lack)) == 0) {
 			a->count = r.count;
+			a->at = r.at;
+		}
 	}
 	return (erx_file_leave(c, answered(error, lack, a)));
 }

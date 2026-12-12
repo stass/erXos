@@ -58,6 +58,8 @@
 
 %% The pointer block's decoder, which erx_core_file reads /tmp's with.
 -export([pointer_block/3]).
+%% Stock's read buffer, its advise rule and its access rule, which erx_core_file follows too.
+-export([read_buffered/3, line_buffered/2, advised/3, access/2]).
 %% erx_path's callbacks on a grant, and how prim_file reads a walk's reply.
 -export([walk/2, link_text/2, passed/2]).
 %% How a reply is read, for the fuzz target (test/erlang/erx_file_remote_fuzz.erl):
@@ -668,35 +670,41 @@ close(Fd) ->
 %% as stock's read_1 reads.
 -spec read(#file_descriptor{}, non_neg_integer()) -> {ok, binary()} | eof | {error, posix()}.
 read(Fd, Size) when is_integer(Size), Size >= 0 ->
-    on_open(Fd, fun(#{cells := Cells} = File) ->
-                        Offset = atomics:get(Cells, ?OFFSET),
-                        case buffered(File, Offset, Size) of
-                            {ok, Data} = Read ->
-                                on_ok(moved_past(Cells, Offset + byte_size(Data)), Read);
-                            Other ->
-                                Other
-                        end
-                end);
+    on_open(Fd, fun(File) -> read_buffered(File, Size, reader(File)) end);
 read(_, _) ->
     {error, badarg}.
+
+%% read/2 on an open File whose bytes ReadAt(Offset, Count) reads, as read_at/3 answers:
+%% File holds `cells`, `reads`, `buffer` and `ahead` as this module's opens do.
+-spec read_buffered(map(), non_neg_integer(), fun()) -> {ok, binary()} | eof | {error, posix()}.
+read_buffered(#{cells := Cells} = File, Size, ReadAt) ->
+    Offset = atomics:get(Cells, ?OFFSET),
+    case buffered(File, Offset, Size, ReadAt) of
+        {ok, Data} = Read ->
+            on_ok(moved_past(Cells, Offset + byte_size(Data)), Read);
+        Other ->
+            Other
+    end.
+
+reader(File) -> fun(Offset, Count) -> read_at(File, Offset, Count) end.
 
 %% An open whose modes name write and not read answers ebadf before the buffer is looked
 %% at, a read of no bytes included, as stock's has no read buffer; [append] alone keeps one,
 %% so its read of no bytes is {ok, <<>>} and a longer read meets the server's ebadf.
-buffered(#{reads := false}, _, _) ->
+buffered(#{reads := false}, _, _, _) ->
     {error, ebadf};
-buffered(#{buffer := Buffer} = File, Offset, Size) ->
+buffered(#{buffer := Buffer} = File, Offset, Size, ReadAt) ->
     case prim_buffer:size(Buffer) of
         Held when Held >= Size ->
             {ok, prim_buffer:read(Buffer, Size)};
         Held ->
-            fetched(File, Offset + Held, Size - Held, prim_buffer:read(Buffer, Held))
+            fetched(File, Offset + Held, Size - Held, prim_buffer:read(Buffer, Held), ReadAt)
     end.
 
 %% Need bytes at Offset after the Head the buffer held. eof or an error after a Head
 %% answers the Head, which the caller's offset then moves past.
-fetched(#{buffer := Buffer, ahead := Ahead} = File, Offset, Need, Head) ->
-    case read_at(File, Offset, Need + Ahead) of
+fetched(#{buffer := Buffer, ahead := Ahead}, Offset, Need, Head, ReadAt) ->
+    case ReadAt(Offset, Need + Ahead) of
         {ok, Data} when byte_size(Data) > Need ->
             {First, Rest} = split_binary(Data, Need),
             prim_buffer:write(Buffer, [Rest]),
@@ -894,18 +902,21 @@ read_each(_, _, _) ->
 %% since the buffer held no "\n" before them.
 -spec read_line(#file_descriptor{}) -> {ok, binary()} | eof | {error, posix()}.
 read_line(Fd) ->
-    on_open(Fd, fun(#{cells := Cells, buffer := Buffer} = File) ->
-                        line(File, atomics:get(Cells, ?OFFSET),
-                             prim_buffer:find_byte_index(Buffer, $\n))
-                end).
+    on_open(Fd, fun(File) -> line_buffered(File, reader(File)) end).
+
+%% read_line/1 on an open File whose bytes ReadAt reads, as read_buffered/3 takes them;
+%% File's `unit` is the least a read for a line asks.
+-spec line_buffered(map(), fun()) -> {ok, binary()} | eof | {error, posix()}.
+line_buffered(#{cells := Cells, buffer := Buffer} = File, ReadAt) ->
+    line(File, atomics:get(Cells, ?OFFSET), prim_buffer:find_byte_index(Buffer, $\n), ReadAt).
 
 %% The third argument is prim_buffer:find_byte_index's answer for a "\n" in the buffer.
-line(#{buffer := Buffer, ahead := Ahead, unit := Unit} = File, Offset, not_found) ->
+line(#{buffer := Buffer, ahead := Ahead, unit := Unit} = File, Offset, not_found, ReadAt) ->
     Held = prim_buffer:size(Buffer),
-    case read_at(File, Offset + Held, max(Unit, Ahead)) of
+    case ReadAt(Offset + Held, max(Unit, Ahead)) of
         {ok, Data} ->
             prim_buffer:write(Buffer, [Data]),
-            line(File, Offset, newline_in(Data, Held));
+            line(File, Offset, newline_in(Data, Held), ReadAt);
         eof when Held =:= 0 ->
             eof;
         eof ->
@@ -913,7 +924,7 @@ line(#{buffer := Buffer, ahead := Ahead, unit := Unit} = File, Offset, not_found
         Error ->
             Error
     end;
-line(#{buffer := Buffer} = File, Offset, {ok, At}) ->
+line(#{buffer := Buffer} = File, Offset, {ok, At}, _ReadAt) ->
     taken(File, Offset, prim_buffer:read(Buffer, At + 1)).
 
 %% Where the first "\n" of Data lies in the buffer, after the Held bytes before it.

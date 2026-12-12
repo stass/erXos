@@ -26,15 +26,8 @@
 main([_, "seeded", Seed]) ->
     seeded(Seed),
     erlang:halt(0);
-%% Only the steps that show a charge kept past the close, for a seed whose leak would fill
-%% /tmp before the whole transcript reaches them.
-main([_, "tmp-held", Seed]) ->
-    load_seeded_client(Seed),
-    tmp_held(fun(Step, Result) -> io:format("tmpx ~s\t~0tp~n", [Step, Result]) end),
-    erlang:halt(0);
 %% Code from /tmp in a runtime whose first use of /tmp is the code server's.
-main([_, "cold", Seed]) ->
-    load_seeded_client(Seed),
+main([_, "cold"]) ->
     cold(),
     erlang:halt(0);
 main([PrefixText, Mode]) ->
@@ -899,7 +892,7 @@ grant_gone(Show) ->
     ok = erx_ns:unmount(<<"/d">>).
 
 %% A client with one seeded fault, loaded over the preloaded one, and the case that must
-%% catch it (Erx::PrimFileSeeds::OFFSET_SEEDS): an append's offset from a getattr's
+%% catch it (Erx::PrimFileSeeds::SEEDS): an append's offset from a getattr's
 %% size, which finds the other appender's byte; an offset left where it was on an error.
 seeded(Seed) ->
     load_seeded_client(Seed),
@@ -909,24 +902,12 @@ seeded(Seed) ->
         "cap" -> past_the_cap(Show)
     end.
 
-%% "none" is the unseeded run. A seed of another module has no client beam but is on the
-%% code path, so its directory must hold a beam; a seed that names nothing is an error and
-%% not an unseeded run.
-load_seeded_client("none") ->
-    ok;
+%% Every seed is the client's: its beam, compiled with the fault, is in its directory.
 load_seeded_client(Seed) ->
-    Directory = <<"/test/seeded/", (list_to_binary(Seed))/binary>>,
-    case prim_file:read_file(<<Directory/binary, "/erx_file_remote.beam">>) of
-        {ok, Beam} ->
-            _ = code:unstick_mod(erx_file_remote),
-            {module, erx_file_remote} = code:load_binary(erx_file_remote, "seeded", Beam),
-            ok;
-        {error, enoent} ->
-            case prim_file:list_dir(Directory) of
-                {ok, [_ | _]} -> ok;
-                Other -> erlang:error({no_seed, Seed, Other})
-            end
-    end.
+    {ok, Beam} = prim_file:read_file(<<"/test/seeded/", (list_to_binary(Seed))/binary, "/erx_file_remote.beam">>),
+    _ = code:unstick_mod(erx_file_remote),
+    {module, erx_file_remote} = code:load_binary(erx_file_remote, "seeded", Beam),
+    ok.
 
 %% /tmp against stock (design-tmp.md, Verification, "Against stock OTP"): the same
 %% file calls run under the domain's /tmp and, in stock, in a fresh host directory
@@ -1465,30 +1446,34 @@ tmp_erxos("release") ->
     Show("concurrent fill", tmp_concurrent_fill()),
     unlink(Conc),
     exit(Conc, shutdown),
-    %% Restart: kill /tmp's grant, which holds the tree, with a file open; the open file answers eio,
-    %% and /tmp comes back empty, mounted again, with no old owner alive.
-    ok = file:write_file(<<"/tmp/before">>, <<"b">>),
-    {ok, Open} = file:open(<<"/tmp/before">>, [read, binary]),
-    {ok, #file_info{inode = OldInode}} = file:read_file_info(<<"/tmp/before">>),
-    OldGrant = tmp_grant(),
+    %% Restart, which only the grant's form has: /tmp is the file core's tree, which lives
+    %% as long as the runtime (design-tmp.md, "Where the two forms differ"), so the case
+    %% kills the grant of an erx_ramfs mounted at /rs with a file open there; the open
+    %% file answers eio, and /rs comes back empty, mounted again, with no old owner alive
+    %% and its inode numbers above every old one.
+    {ok, Restarting} = erx_ramfs_sup:start_link(?CONC_CAP, <<"/rs">>),
+    ok = file:write_file(<<"/rs/before">>, <<"b">>),
+    {ok, Open} = file:open(<<"/rs/before">>, [read, binary]),
+    {ok, #file_info{inode = OldInode}} = file:read_file_info(<<"/rs/before">>),
+    OldGrant = grant_at(<<"rs">>),
     Old = tmp_processes(OldGrant),
     exit(OldGrant, kill),
     Show("restarted", tmp_restarted(OldGrant, 100)),
     Show("old owners counted", length(Old) >= 1),
     Show("no old owner alive", tmp_all_dead(Old, 100)),
     Show("old fd", file:read(Open, 1)),
-    Show("empty", file:list_dir(<<"/tmp">>)),
-    ok = file:write_file(<<"/tmp/after">>, <<"a">>),
-    {ok, #file_info{inode = NewInode}} = file:read_file_info(<<"/tmp/after">>),
+    Show("empty", file:list_dir(<<"/rs">>)),
+    ok = file:write_file(<<"/rs/after">>, <<"a">>),
+    {ok, #file_info{inode = NewInode}} = file:read_file_info(<<"/rs/after">>),
     Show("inode above", NewInode > OldInode),
+    unlink(Restarting),
+    exit(Restarting, shutdown),
     ok.
 
 %% Open after unlink: what a file holds is given back at its last close, and a
-%% process that opens a file, removes it and is killed gives it back too. The
-%% grant answers a close once the tree's clunk has run, and both checks wait
-%% for the charge to come back. It
-%% compares /tmp's free blocks before and after, so it also runs alone (main/1,
-%% "tmp-held").
+%% process that opens a file, removes it and is killed gives it back too, by the
+%% close its open's monitor runs. Both checks compare /tmp's free blocks, as the
+%% core's statfs answers them, before and after, and wait for the charge to come back.
 tmp_held(Show) ->
     Free = tmp_free(),
     {ok, Gone} = file:open(<<"/tmp/held">>, [read, write, binary]),
@@ -1510,25 +1495,17 @@ tmp_held(Show) ->
     exit(Killed, kill),
     Show("held after owner killed", tmp_wait_free(Free, 100)).
 
-%% /tmp's grant, which holds the tree, as the namespace mounts it: its owner's address,
-%% {Pid, No}; none while /tmp is not mounted.
-tmp_address() ->
-    case [Address || #{point := [<<"tmp">>], provider := {grant, Address, _}} <- persistent_term:get(erx_ns)] of
-        [Address] -> Address;
+%% The process that owns the grant the namespace mounts at the one name Point, or none
+%% while nothing is mounted there.
+grant_at(Point) ->
+    case [Pid || #{point := [P], provider := {grant, {Pid, _No}, _}} <- persistent_term:get(erx_ns), P =:= Point] of
+        [Pid] -> Pid;
         [] -> none
     end.
 
-%% The process that owns /tmp's grant, or none.
-tmp_grant() ->
-    case tmp_address() of
-        {Pid, _No} -> Pid;
-        none -> none
-    end.
-
-%% /tmp's free blocks, as the grant's statfs answers them.
+%% /tmp's free blocks, as the file core's statfs answers them.
 tmp_free() ->
-    {Pid, No} = tmp_address(),
-    {ok, #{bfree := Free}} = erx_file_remote:statfs({Pid, No, rw}, {target, []}),
+    {ok, #{bfree := Free}} = erx_core_file:statfs(),
     Free.
 
 tmp_wait_free(_Free, 0) ->
@@ -1694,9 +1671,9 @@ deadline(Millis, Fun) ->
 tmp_restarted(_OldGrant, 0) ->
     timeout;
 tmp_restarted(OldGrant, Tries) ->
-    case tmp_grant() of
+    case grant_at(<<"rs">>) of
         Pid when is_pid(Pid), Pid =/= OldGrant ->
-            case file:list_dir(<<"/tmp">>) of
+            case file:list_dir(<<"/rs">>) of
                 {ok, _} -> ok;
                 _ -> receive after 20 -> tmp_restarted(OldGrant, Tries - 1) end
             end;

@@ -161,8 +161,9 @@ class RuntimePrimFileTest < Minitest::Test
   end
 
   # /tmp's own cases, which stock has no counterpart for. A write past the cap is refused
-  # whole: the file it made stays, empty. A restart leaves /tmp empty and the old open file
-  # answering eio, and the restart leaves no old owner alive. A
+  # whole: the file it made stays, empty. A restart of a grant's tree (mounted at /rs, since
+  # /tmp is the core's, which has none) leaves it empty and the old open file answering eio,
+  # and the restart leaves no old owner alive. A
   # working directory is a path: on a grant that ended it answers eio, and once its mount
   # is gone it reaches the release file system. make_dir at the top of a bind whose root
   # was removed through its parent's mount answers eexist, and does not make the root again.
@@ -524,10 +525,10 @@ class RuntimePrimFileTest < Minitest::Test
     assert_empty wrong, wrong.join("\n")
   end
 
-  # Each of Erx::PrimFileSeeds::OFFSET_SEEDS changes the line of the one case it is run
+  # Each of Erx::PrimFileSeeds::SEEDS changes the line of the one case it is run
   # with.
   def test_seeded_offset_faults_are_caught
-    Erx::PrimFileSeeds::OFFSET_SEEDS.each do |seed|
+    Erx::PrimFileSeeds::SEEDS.each do |seed|
       step = seed.caught.fetch(0)
       seeded, lines = seeded_run(seed.name)
       got = seeded.fetch("seeded #{step}", 'missing')
@@ -694,20 +695,11 @@ class RuntimePrimFileTest < Minitest::Test
 
   public
 
-  # The `tmp-held` run without a fault prints what the whole transcript does at those
-  # steps, so a seed caught there is caught by its fault and not by the run being partial.
-  def test_the_held_steps_alone_agree_with_the_whole_transcript
-    alone = table(run_beam(@fixture.archive, '/', 'tmp-held', 'none', boot: '/bin/start').first)
-    refute_empty alone
-    whole = table(@fixture.release)
-    alone.each { |key, value| assert_equal whole.fetch(key), value, key }
-  end
-
   # The cold case: a fresh runtime, a missing module answered, a prepared beam loaded from
   # /tmp and no other module loaded by those steps, since /tmp's path is erx_core_file,
   # which the preload rule holds to BIFs and preloaded modules.
   def test_code_from_tmp_in_a_cold_runtime
-    output, status = cold_run('none')
+    output, status = cold_run
     cold = table(output)
     assert_equal 0, status.exitstatus, output.last(20).join("\n")
     assert_equal({ 'cold missing' => '{error,nofile}', 'cold write' => 'ok', 'cold load' => '{module,tmp_cold}',
@@ -717,15 +709,7 @@ class RuntimePrimFileTest < Minitest::Test
 
   private
 
-  def cold_run(seed)
-    run_beam(@fixture.archive, '/', 'cold', seed, boot: '/bin/start', seed_dir: (seed == 'none' ? nil : seed))
-  end
-
-  def seeded_tmp_run(seed)
-    output, status = run_beam(@fixture.archive, '/', seed.mode, seed.name, boot: '/bin/start', seed_dir: seed.name)
-    assert_equal 0, status.exitstatus, output.last(20).join("\n")
-    output
-  end
+  def cold_run = run_beam(@fixture.archive, '/', 'cold', boot: '/bin/start')
 
   def compile_driver(tree)
     includes = %w[otp/lib/kernel/include build/gen/erlang/apps/erx/include erlang/apps/erx/include].map { |dir| File.join(ROOT, dir) }
@@ -785,10 +769,9 @@ class RuntimePrimFileTest < Minitest::Test
     end
   end
 
-  def run_beam(archive, root, *arguments, boot:, seed_dir: nil)
+  def run_beam(archive, root, *arguments, boot:)
     prefix = root == '/' ? '' : root
     erxos = Erx::ErlangApps::APPLICATIONS.flat_map { |application| ['-pa', "#{prefix}/lib/#{application}/ebin"] }
-    erxos += ['-pa', "#{prefix}/test/seeded/#{seed_dir}"] if seed_dir
     test = ['-noshell', *erxos, '-pa', "#{prefix}/test/ebin", '-run', 'prim_file_compare', 'main', root, *arguments]
     return capture_beam({ 'ROOTDIR' => root, 'BINDIR' => File.dirname(OUTPUT.beam) }, [OUTPUT.beam, archive, *test]) if archive
 
