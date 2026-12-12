@@ -369,6 +369,11 @@ act({start, Fds}, #h{core = C, spec = Spec} = H) ->
 act({answer, Answer}, #h{reply = To} = H) ->
     To ! {erx_prog_started, self(), Answer},
     H#h{reply = undefined};
+%% An open the handler resolved onto /tmp, installed in the program's own table of the
+%% core; a port that has closed answers ebadf, as the program's end does every open.
+act({open_core, Slot, Case, Point, Below, Flags, Mode}, #h{port = Port} = H) ->
+    Answer = driver(Port, fun() -> erx_program:open_core(Port, Point, Below, Flags, Mode) end, {error, ebadf}),
+    {event, {core_opened, Slot, Case, Answer}, H};
 %% A table the driver refuses leaves the image on its old one: the program's
 %% next resolution over it reaches no window's /dev, which the handler still
 %% serves through the open it relays.

@@ -100,9 +100,10 @@ module Erx
 #   copy names absolute paths in /tmp, which the file core answers through the gate, so
 #   the opens, the reads, the writes, the fstats and the closes reach the session's Erlang
 #   0 times (docs/design-file-requests.md, "Counting tests"). The second names the same
-#   files relative to its working directory, /tmp, which the program's handler opens, so
-#   the copy is 12 reads and 12 writes of one data slot each: a stream buffers st_blksize
-#   bytes (docs/design-programs.md, "Request size").
+#   files relative to its working directory, /tmp, whose opens the program's handler
+#   resolves and hands to the core as the program's own (docs/design-file-requests.md,
+#   "The handler's places"), so its reads and writes too reach the handler 0 times.
+# * tmppool runs tmppool three times over /tmp/pool: see the case.
 # * pathcalls runs test/guest/programs/pathcalls.c over the session's /tmp: its mkdir,
 #   stat, lstat, rename, unlink, rmdir, remove, access, chmod and truncate are path
 #   requests the handler resolves over the program's namespace, and its fsync, fdatasync,
@@ -581,7 +582,7 @@ Case.new(name: 'mapfile', seconds: 120, answer: '{mapfile,{exited,0}}', expressi
      {mapfile, Status}
    end)().
 ERLANG
-Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0,{exited,0},same,{12,12}}', expression: line(<<~ERLANG)),
+Case.new(name: 'stdio', seconds: 120, answer: '{stdio,{exited,0},same,0,{exited,0},same,{0,0}}', expression: line(<<~ERLANG)),
   (fun() ->
      Bytes = binary:copy(<<"0123456789abcdef">>, 49152),
      {module, _} = code:ensure_loaded(erx_prog_handler_core),

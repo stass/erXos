@@ -25,8 +25,8 @@
 #include "liberx/program/pipe.h"
 #include "liberx/program/spawn_request.h"
 
-/* An open's value at its longest encoding, as ETF writes a u16. */
-#define OPEN_LONGEST	UINT16_MAX
+/* An open's value at its longest encoding: a core open's, its index and generation each the largest u32. */
+static const erx_spawn_open_t open_longest = { .way = ERX_PROG_FILE_CORE, .number = UINT64_MAX };
 
 static bool
 sig_has(const erx_prog_sigset_t *set, int signo)
@@ -97,24 +97,36 @@ put_open(erx_etf_writer_t *w, uint16_t open)
 }
 
 /*
- * A held file's spawn_descriptor: {open, Open} for an open of the handler's,
+ * An open's spawn_descriptor by its way: {open, Open} for an open of the handler's,
  * {core, Index, Generation} for a core open, the child's start sharing it from
  * this image's (docs/design-programs.md#the-startup-message).
  */
 static void
-put_file(erx_etf_writer_t *w, const erx_prog_file_t *file)
+put_way(erx_etf_writer_t *w, erx_prog_file_way_t way, uint64_t open)
 {
-	switch (file->way) {
+	switch (way) {
 	case ERX_PROG_FILE_HANDLER:
-		put_open(w, (uint16_t)file->open);
+		put_open(w, (uint16_t)open);
 		return;
 	case ERX_PROG_FILE_CORE:
 		erx_etf_put_tuple(w, 3);
 		erx_etf_put_atom(w, "core", strlen("core"));
-		erx_etf_put_integer(w, (int64_t)(uint32_t)file->open);
-		erx_etf_put_integer(w, (int64_t)(file->open >> 32));
+		erx_etf_put_integer(w, (int64_t)(uint32_t)open);
+		erx_etf_put_integer(w, (int64_t)(open >> 32));
 		return;
 	}
+}
+
+static void
+put_file(erx_etf_writer_t *w, const erx_prog_file_t *file)
+{
+	put_way(w, file->way, file->open);
+}
+
+static void
+put_spawn_open(erx_etf_writer_t *w, const erx_spawn_open_t *open)
+{
+	put_way(w, open->way, open->number);
 }
 
 /*
@@ -165,7 +177,7 @@ put_fds(erx_etf_writer_t *w, const erx_spawn_plan_t *plan, const erx_spawn_opens
 			put_held(w, slot->held);
 			break;
 		case ERX_SPAWN_FD_OPEN:
-			put_open(w, opens != NULL ? opens->at[fd] : OPEN_LONGEST);
+			put_spawn_open(w, opens != NULL ? &opens->at[fd] : &open_longest);
 			break;
 		case ERX_SPAWN_FD_DUP:
 			erx_etf_put_tuple(w, 2);
@@ -229,7 +241,7 @@ open_one(const erx_spawn_action_t *action, const char *path, void *arg)
 {
 	const opens_walk_t *walk = arg;
 	const size_t fd = open_fd(walk->plan, action);
-	uint16_t open;
+	erx_spawn_open_t open;
 	int error;
 
 	error = walk->opener->open(walk->opener->arg, path, action->oflag, action->mode,

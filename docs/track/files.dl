@@ -949,6 +949,23 @@ item(id: :file_handler_tmp_opens_erlang_label, title: "files, a /tmp open the ha
     """).
   see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
   see(target: "docs/design-programs.md#descriptors-and-files").
+  closed(as: :done, note: "the handler resolves first (prim_file:erx_open_at/6, handed) and hands every /tmp open but a directory's to the program's port with the open control (erx_program:open_core/5, erx_program_drv.c, erx_file_tmp_open_at), which finds the entry by mount point in the image's own table and installs the open under the program's label; the channel answers {core, Index, Generation} (prog.txt open_reply) and liberx makes it a core open, a spawn's addopens included; the programs suite's tmppool case. Directory opens stay the handler's: file_handler_tmp_dir_opens_erlang_label").
+}
+
+item(id: :file_handler_tmp_dir_opens_erlang_label, title: "files, a /tmp directory the handler opens is still the session Erlang's open, outside the program pool", severity: :high) {
+  tag(name: :security_residual).
+  body(text: """
+    A directory a program opens on /tmp is a handler open: the gate leaves it to the handler,
+    and the handler's description opens it through erx_core_file as the session Erlang's image,
+    since liberx holds no directory as a core open (liberx/program/file.c, path_take: openat and
+    fchdir from a core open answer ENOTDIR). So up to prog_fds_max directory opens per program,
+    more than the 96 rows the Erlang keeps, count against neither the program's opens nor the
+    programs' pool. The design's route makes them core opens too, with the place control for
+    openat and fchdir from one (design-file-requests.md, "The handler's places"); the open
+    control already answers EISDIR for a directory, which is where it would take them.
+    Regression test: tmppool opening directories in place of files.
+    """).
+  see(target: "docs/design-file-requests.md#the-handlers-places").
 }
 
 item(id: :file_core_header_ownership_text, title: "files, include/erx/file_core.h describes an owner description as a grant row", severity: :low) {

@@ -123,6 +123,20 @@ int	erx_file_thread_share(uint64_t from, uint64_t number, uint64_t to, uint64_t 
 	    int *refusal);
 
 /*
+ * Opens below, below_len bytes of names under the root of the core entry at the mount point
+ * point, point_len bytes, of the
+ * table of the image with label, for that image (docs/design-file-requests.md, "The
+ * handler's places"): p9_flags are the open's 9P2000.L flags, and create with mode makes
+ * the file when no name leads to one. ERX_OK with the image's new open in *open; ERX_EINVAL
+ * with the core's errno in *refusal when it refuses the open: EINVAL for an access mode 3
+ * or no core entry at point, EISDIR for a directory, which stays the handler's, EROFS,
+ * EMLINK at a link, ENFILE past the programs' pool and EMFILE past the image's opens,
+ * and every errno erx_file_tmp_open answers; ERX_ENOMEM.
+ */
+int	erx_file_thread_tmp_open_at(uint64_t label, const char *point, size_t point_len, const char *below,
+	    size_t below_len, uint32_t p9_flags, bool create, uint32_t mode, uint64_t *open, int *refusal);
+
+/*
  * Ends the image with label and hands its data area, the session's mapping at area of bytes
  * and the memory object data, to the core's port, which lets them go when it takes the
  * image's end, behind every record of the image still queued. After it returns the core

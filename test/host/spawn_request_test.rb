@@ -51,7 +51,7 @@ class SpawnRequestTest < Minitest::Test
     'a failed open leaves the opens before it' =>
       [REQUEST, 'undo', "!= 0)\n\t\terx_spawn_opens_close(opener, opens);\n", "!= 0)\n\t\t(void)opener;\n"],
     'a core open goes as its row alone' =>
-      [REQUEST, 'core', "\t\terx_etf_put_integer(w, (int64_t)(file->open >> 32));\n", "\t\terx_etf_put_integer(w, 1);\n"],
+      [REQUEST, 'core', "\t\terx_etf_put_integer(w, (int64_t)(open >> 32));\n", "\t\terx_etf_put_integer(w, 1);\n"],
     'an error reply reads as a spawn' =>
       [REQUEST, 'answer', "\t\treturn (reply->u.error.errnum);\n", "\t\treturn (0);\n"]
   }.freeze

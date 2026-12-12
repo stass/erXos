@@ -1898,6 +1898,40 @@ table_replace(program_t *program, const char *buf, size_t len)
 }
 
 /*
+ * OPEN: a /tmp open the handler resolved, installed in this image's table
+ * (docs/design-file-requests.md, "The handler's places"). buf holds the open's
+ * 9P2000.L flags, the mode a create gives or UINT64_MAX for an open that
+ * creates nothing, and the mount point's length, each a word, then the mount
+ * point and the names below the entry's root, each plain names joined by '/'.
+ * Its answer is "ok" and the open's number, or the core's errno by name.
+ */
+static ErlDrvSSizeT
+open_at(program_t *program, const uint8_t *buf, size_t len, char **rbuf)
+{
+	const uint64_t flags = word_at(buf, sizeof(uint64_t));
+	const uint64_t mode = word_at(buf + sizeof(uint64_t), sizeof(uint64_t));
+	const uint64_t point_len = word_at(buf + 2 * sizeof(uint64_t), sizeof(uint64_t));
+	const char *point = (const char *)buf + 3 * sizeof(uint64_t);
+	const size_t names_len = len - 3 * sizeof(uint64_t);
+	uint8_t number[sizeof(uint64_t)];
+	uint64_t open;
+	int refusal = 0, status;
+
+	if (program->start_error != ERX_OK || program->file_label == 0 || flags > UINT32_MAX ||
+	    (mode != UINT64_MAX && mode > 07777) || point_len > names_len)
+		return (answer(ERX_EINVAL, NULL, 0, rbuf));
+	status = erx_file_thread_tmp_open_at(program->file_label, point, (size_t)point_len, point + point_len,
+	    names_len - (size_t)point_len, (uint32_t)flags, mode != UINT64_MAX, mode == UINT64_MAX ? 0 : (uint32_t)mode,
+	    &open, &refusal);
+	if (status == ERX_EINVAL && refusal != 0)
+		return (refusal_answer(refusal, rbuf));
+	if (status != ERX_OK)
+		return (answer(status, NULL, 0, rbuf));
+	(void)word_put(number, open, sizeof(number));
+	return (answer(ERX_OK, number, sizeof(number), rbuf));
+}
+
+/*
  * The owner's commands. ERTS lets any process of the runtime call port_control on a port it
  * names, so every caller but the owner, the process that opened the port, is refused einval
  * before the command is read, as is a caller ERTS cannot name (NIL, which driver_caller and
@@ -2000,6 +2034,10 @@ program_control(ErlDrvData data, unsigned int command, char *buf, ErlDrvSizeT le
 		return (answer(status, NULL, 0, rbuf));
 	case ERX_PROGRAM_CONTROL_TABLE:
 		return (answer(table_replace(program, buf, len), NULL, 0, rbuf));
+	case ERX_PROGRAM_CONTROL_OPEN:
+		if (len < 3 * sizeof(uint64_t))
+			return (-1);
+		return (open_at(program, (const uint8_t *)buf, len, rbuf));
 	default:
 		return (-1);
 	}

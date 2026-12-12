@@ -101,14 +101,15 @@ int	erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode);
 /*
  * An open of path, absolute and at most ERX_PROG_PATH_MAX bytes, with flags
  * and mode under umask, as openat makes it, that no descriptor holds: 0
- * and the handler's open in *open, or a negative errno.  A spawn's
- * starter makes its child's addopens so (spawn_request.h) and lets go of
- * each with erx_prog_file_clunk.
+ * with the open's way and number in *way and *open, a handler's open or
+ * the core open the handler made for one on /tmp, or a negative errno.  A
+ * spawn's starter makes its child's addopens so (spawn_request.h) and lets
+ * go of each with erx_prog_file_let_go.
  */
 int	erx_prog_file_open_bare(const char *path, int flags, mode_t mode, uint16_t umask,
-	    uint16_t *open);
-/* {file, clunk, Open} for an open erx_prog_file_open_bare made: 0, or a negative errno. */
-int	erx_prog_file_clunk(uint16_t open);
+	    erx_prog_file_way_t *way, uint64_t *open);
+/* Lets go of an open erx_prog_file_open_bare made, by its way: 0, or a negative errno. */
+int	erx_prog_file_let_go(erx_prog_file_way_t way, uint64_t open);
 
 /*
  * readv and writev of len bytes, 1 to SSIZE_MAX, the sum of the count

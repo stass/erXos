@@ -45,7 +45,7 @@
 %% program's listing, and the walk of each provider, erx_path's walk callback, and the
 %% attributes of the file a walk found, for the resolve of a program's image
 %% (erx_prog_handler_core:resolve_image/3).
--export([erx_table/0, erx_mounts/0, erx_tmp_limit/0, erx_open_at/5, erx_dirents/1, erx_call_at/3, erx_core_call_at/3,
+-export([erx_table/0, erx_mounts/0, erx_tmp_limit/0, erx_open_at/5, erx_open_at/6, erx_dirents/1, erx_call_at/3, erx_core_call_at/3,
          erx_open_call/2, erx_walk/2, erx_walked_info/2]).
 
 -export([read_link/1, read_link_all/1,
@@ -716,6 +716,15 @@ erx_resolve_from(Text, Op, Flags, Table, Place) ->
 %% after the provider's entries (erx_path:listing/3), with the directory's place. An
 %% open of the release keeps its names, which its listing reads (erx_dirents/1).
 erx_open_at(Path, Flags, Mode, Table, Cwd) ->
+    erx_open_at(Path, Flags, Mode, Table, Cwd, own).
+
+%% erXos: an open as erx_open_at/5 makes it, with Core saying who opens what lands on a
+%% `core` entry: `own`, the caller, as the session Erlang's open; or `handed`, a program's
+%% handler, which hands every open but a directory's to the core as the program's own
+%% (docs/design-file-requests.md, The handler's places), and answers it
+%% `{handed, Point, Below}`, the entry's mount point and the names below its root,
+%% having opened nothing. A directory stays the caller's open.
+erx_open_at(Path, Flags, Mode, Table, Cwd, Core) ->
     Exclusive = Flags band ?ERX_P9_O_EXCL =/= 0,
     Directory = Flags band ?ERX_P9_O_DIRECTORY =/= 0,
     Writes = Mode =/= none orelse Flags band (?ERX_P9_O_ACCMODE bor ?ERX_P9_O_TRUNC) =/= 0,
@@ -733,6 +742,7 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
     Ops = #{release => fun(Names) -> Local(fun(Modes) -> erx_named(opened(open_nif(Names, Modes), Modes), Names) end) end,
             remote => fun(Grant, Where) -> erx_remote_reached(erx_file_remote:open_flags(Grant, Where, Flags, Mode)) end,
             core => fun(Where) -> erx_core_reached(erx_core_file:open_flags(Where, Flags, Mode)) end,
+            core_at => erx_core_at(Core),
             image => fun(Fs, Names) -> Local(fun(Modes) -> erx_erofs_file:open(Fs, Names, Modes) end) end,
             image_exists => erx_open_exists([exclusive || Exclusive]),
             top => erx_open_top([exclusive || Exclusive]),
@@ -754,6 +764,8 @@ erx_open_at(Path, Flags, Mode, Table, Cwd) ->
             %% with O_CREAT answers eisdir, as FreeBSD's vn_open_cred does.
             _ = close(File),
             {error, eisdir};
+        {_Action, {handed, _, _} = Handed} ->
+            Handed;
         {Action, {ok, File, Type}} ->
             {Place, _} = Below = erx_below(Action, Table),
             {ok, File, erx_kind(Type, Place), Below};
@@ -1052,18 +1064,43 @@ erx_image(Entry, {parent, Names, _Last}, _Mode, _Ops) ->
 erx_core(Entry, {target, Names} = Where, Mode, Ops) ->
     case erx_walked(Entry, Names, Mode) of
         {stopped, Reply} -> {resume, 1, Reply};
-        {passed, _} -> (erx_core_op(Ops))(erx_core_where(Entry, Where))
+        {passed, Kind} -> erx_core_ran(Ops, Entry, Where, Kind)
     end;
 erx_core(Entry, {parent, Names, Last} = Where, Mode, Ops) ->
     Directories = length(Names),
     case erx_walked(Entry, Names ++ [Last], Mode) of
-        {passed, _} -> (erx_core_op(Ops))(erx_core_where(Entry, Where));
-        {stopped, {Kinds, {error, enoent}}} when length(Kinds) =:= Directories -> (erx_core_op(Ops))(erx_core_where(Entry, Where));
+        {passed, Kind} -> erx_core_ran(Ops, Entry, Where, Kind);
+        {stopped, {Kinds, {error, enoent}}} when length(Kinds) =:= Directories -> erx_core_ran(Ops, Entry, Where, none);
         {stopped, Reply} -> {resume, 1, Reply}
     end.
 
+%% The core's action at Where on Entry, which a walk found of Kind (none for a name to
+%% create): an open handed to the core when the operation hands it (erx_core_at/1),
+%% else the operation's own.
+erx_core_ran(#{core_at := At} = Ops, Entry, Where, Kind) ->
+    case At(Entry, Where, Kind) of
+        own -> (erx_core_op(Ops))(erx_core_where(Entry, Where));
+        {handed, _, _} = Handed -> Handed
+    end;
+erx_core_ran(Ops, Entry, Where, _Kind) ->
+    (erx_core_op(Ops))(erx_core_where(Entry, Where)).
+
 erx_core_op(#{core := Core}) -> Core;
 erx_core_op(#{}) -> fun(_Where) -> {error, enotsup} end.
+
+%% Whether an open on a `core` entry is the caller's own or handed to the core as a
+%% program's (erx_open_at/6): a directory is always the caller's.
+erx_core_at(own) ->
+    fun(_Entry, _Where, _Kind) -> own end;
+erx_core_at(handed) ->
+    fun(_Entry, _Where, directory) -> own;
+       (#{point := Point, root := Root}, {target, Names}, _Kind) -> {handed, Point, erx_below_root(Root, Names)};
+       (#{point := Point, root := Root}, {parent, Names, Last}, _Kind) -> {handed, Point, erx_below_root(Root, Names ++ [Last])}
+    end.
+
+%% Names less the root they start with: every walk retraces its entry's root first.
+erx_below_root([], Names) -> Names;
+erx_below_root([Name | Root], [Name | Names]) -> erx_below_root(Root, Names).
 
 %% The names with the rights of the entry they lie on, which the core holds each write to.
 erx_core_where(#{rights := Rights}, {target, Names}) -> {target, Names, Rights};

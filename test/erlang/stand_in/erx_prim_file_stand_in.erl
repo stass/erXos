@@ -28,11 +28,15 @@ calling process, only while persistent_term holds its answer under
 {erx_prim_file_stand_in, core}; otherwise it answers `elsewhere`.
 """.
 
--export([erx_mounts/0, erx_open_at/5, erx_dirents/1, erx_call_at/3, erx_core_call_at/3]).
+-export([erx_mounts/0, erx_open_at/5, erx_open_at/6, erx_dirents/1, erx_call_at/3, erx_core_call_at/3]).
 
 erx_mounts() ->
     persistent_term:get({erx_file_description, table},
                         [#{point => [], provider => release, root => [], rights => ro}]).
+
+%% No entry of the stand-in's is the core's, so no open is handed.
+erx_open_at(Path, Flags, Mode, Table, Cwd, _Core) ->
+    erx_open_at(Path, Flags, Mode, Table, Cwd).
 
 erx_open_at(Path, _Flags, _Mode, Table, _Cwd) ->
     case persistent_term:get({?MODULE, file}, undefined) of

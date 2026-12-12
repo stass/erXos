@@ -20,10 +20,14 @@ and answers the close's result, any other answers `ok`.
 
 The open resolves the program's path over the program's narrowed
 namespace from its working directory, with 9P2000.L's open flags and
-create mode as the program gave them (prim_file:erx_open_at/5). Every
+create mode as the program gave them (prim_file:erx_open_at/6). Every
 answer goes to the handler as a message naming the request's reply slot:
 `{erx_file_opened, Slot, {ok, Description, Kind} | {error, Errno}}` for the
-open, Kind what it reached, `file` or `{dir, Place}`, and `{erx_file_done, Slot, Answer}`, to the handler that asked, for a read (`{ok, Bytes}`,
+open, Kind what it reached, `file` or `{dir, Place}`; or, for an open that
+lands on a `core` entry and is no directory's, `{handed, Point, Below, Flags,
+Mode}`, which opened nothing and which the handler hands to the core as the
+program's own open through the program's port (erx_program:open_core/5), and
+the description ends; and `{erx_file_done, Slot, Answer}`, to the handler that asked, for a read (`{ok, Bytes}`,
 `eof` or `{error, Errno}`), a write (`ok` or `{error, Errno}`), each
 also at an offset of its own (pread and pwrite), which moves none, a
 seek (`{ok, Offset}` or `{error, Errno}`), a getattr (`{ok, #file_info{}}`
@@ -237,7 +241,9 @@ path_calls(Handler) ->
 
 init(Handler, Slot, Path, Flags, Mode, Table, Cwd) ->
     process_flag(trap_exit, true),
-    case prim_file:erx_open_at(Path, Flags, Mode, Table, Cwd) of
+    case prim_file:erx_open_at(Path, Flags, Mode, Table, Cwd, handed) of
+        {handed, Point, Below} ->
+            Handler ! {erx_file_opened, Slot, {handed, Point, Below, Flags, Mode}};
         {ok, empty_root, Kind, Below} ->
             Handler ! {erx_file_opened, Slot, {ok, self(), Kind}},
             serve({empty_root, 0}, {Table, Below, unread}, #{Handler => 1});

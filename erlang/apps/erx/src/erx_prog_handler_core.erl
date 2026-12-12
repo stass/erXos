@@ -286,7 +286,9 @@ session code and the program's own driver.
                | {child_started, Handler :: pid(), {ok, list()} | {error, atom()}}
                | {exit_status, integer()}
                | port_closed
-               | {file_opened, slot(), {ok, description(), kind()} | {error, atom()}}
+               | {file_opened, slot(), {ok, description(), kind()} | {error, atom()}
+                                       | {handed, erx_path:place(), [binary()], non_neg_integer(), none | non_neg_integer()}}
+               | {core_opened, slot(), file_lopen | file_lcreate, {ok, {core, non_neg_integer(), pos_integer()}} | {error, atom()}}
                | {file_done, slot() | {record, record_tag()}, {ok, binary()} | eof | ok | {error, atom()}}
                | {file_record, record_tag(), binary()}
                | {file_copied, slot(), ok | {error, atom()}}
@@ -353,6 +355,7 @@ session code and the program's own driver.
                 | {lend, pos_integer(), pos_integer()}
                 | {window, atom()}
                 | {first_window, none | binary()}
+                | {open_core, slot(), file_lopen | file_lcreate, erx_path:place(), [binary()], non_neg_integer(), none | non_neg_integer()}
                 | {start, [program_fd()]}
                 | {table, erx_ns:table()}
                 | {answer, {ok, [{0..1023, non_neg_integer()}]} | {error, atom()}}
@@ -1006,6 +1009,11 @@ step(#core{phase = running, pending = Pending} = C, {file_opened, Slot, Result})
         _ ->
             {C, []}
     end;
+%% The core's answer to an open handed to it: the program's core open, or its refusal.
+step(#core{phase = running} = C, {core_opened, Slot, Case, {ok, {core, Index, Generation}}}) ->
+    file_reply(C, Case, Slot, {core, Index, Generation});
+step(#core{phase = running} = C, {core_opened, Slot, Case, {error, Errno}}) when is_atom(Errno) ->
+    file_reply(C, Case, Slot, {error, Errno});
 step(#core{phase = running, pending = Pending} = C, {file_done, Slot, Result}) ->
     case maps:take(Slot, Pending) of
         {{copy, _, _, _} = Waiting, Rest} -> done(C#core{pending = Rest}, Slot, Waiting, Result);
@@ -1283,7 +1291,13 @@ opened(#core{opens = Opens} = C, Slot, Case, Access, {ok, Desc, Kind}) ->
     Open = lowest_free(0, Opens),
     file_reply(C#core{opens = Opens#{Open => {Desc, Kind, Access}}}, Case, Slot, {ok, Open});
 opened(C, Slot, Case, _Access, {error, Errno}) ->
-    file_reply(C, Case, Slot, {error, Errno}).
+    file_reply(C, Case, Slot, {error, Errno});
+%% An open that landed on a `core` entry and is no directory's: the description
+%% opened nothing, and the open goes to the core through the program's port as the
+%% program's own, counted with its other opens of the core (docs/design-file-requests.md,
+%% The handler's places); the handler keeps no open of it.
+opened(C, Slot, Case, _Access, {handed, Point, Below, Flags, Mode}) ->
+    {C, [{open_core, Slot, Case, Point, Below, Flags, Mode}]}.
 
 %% The lowest open number from N up that Opens does not hold. open/6 counts
 %% every open held or on its way and refuses one at ?ERX_PROG_FDS_MAX, so the

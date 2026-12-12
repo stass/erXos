@@ -49,18 +49,18 @@ ignored_signals(void)
 }
 
 static int
-opener_open(void *arg, const char *path, int oflag, mode_t mode, uint16_t umask, uint16_t *open)
+opener_open(void *arg, const char *path, int oflag, mode_t mode, uint16_t umask, erx_spawn_open_t *open)
 {
 	(void)arg;
-	return (-erx_prog_file_open_bare(path, oflag, mode, umask, open));
+	return (-erx_prog_file_open_bare(path, oflag, mode, umask, &open->way, &open->number));
 }
 
-/* A clunk's error leaves the open to the handler, which lets go of it with the program. */
+/* A close's error leaves the open to its side, which lets go of it with the program. */
 static void
-opener_close(void *arg, uint16_t open)
+opener_close(void *arg, erx_spawn_open_t open)
 {
 	(void)arg;
-	(void)erx_prog_file_clunk(open);
+	(void)erx_prog_file_let_go(open.way, open.number);
 }
 
 static const erx_spawn_opener_t opener = { .open = opener_open, .close = opener_close };

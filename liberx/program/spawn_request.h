@@ -35,9 +35,15 @@
 #include "liberx/program/channel.h"
 #include "liberx/program/spawn_plan.h"
 
+/* An open a spawn's starter made for its child: a handler's 16-bit number, or a core open's. */
+typedef struct erx_spawn_open {
+	erx_prog_file_way_t	way;
+	uint64_t		number;
+} erx_spawn_open_t;
+
 /* The opens a spawn's starter holds for its child: the open each ERX_SPAWN_FD_OPEN descriptor names, once made. */
 typedef struct erx_spawn_opens {
-	uint16_t	at[ERX_PROG_FDS_MAX];
+	erx_spawn_open_t at[ERX_PROG_FDS_MAX];
 	bool		made[ERX_PROG_FDS_MAX];
 } erx_spawn_opens_t;
 
@@ -45,12 +51,12 @@ typedef struct erx_spawn_opens {
 typedef struct erx_spawn_opener {
 	/*
 	 * Opens path, absolute, with oflag and mode under umask, as open(2)
-	 * does: 0 and the handler's open in *open, or an errno.
+	 * does: 0 and the open in *open, or an errno.
 	 */
 	int	(*open)(void *arg, const char *path, int oflag, mode_t mode, uint16_t umask,
-		    uint16_t *open);
+		    erx_spawn_open_t *open);
 	/* Lets go of an open that open made. */
-	void	(*close)(void *arg, uint16_t open);
+	void	(*close)(void *arg, erx_spawn_open_t open);
 	void	*arg;
 } erx_spawn_opener_t;
 

@@ -1297,6 +1297,59 @@ open_path(erx_file_core_t *c, uint32_t image, const erx_file_record_t *r, int64_
 }
 
 /*
+ * The handler's open of below on the tree entry at point of label's table:
+ * the entry found by its mount point, never by position, so a replace of
+ * the table between the handler's walk and this step finds the same entry;
+ * EINVAL for no entry there or one the core does not serve.  A directory
+ * stays the handler's, EISDIR, as open_path leaves it.
+ */
+static int
+tmp_open_at(erx_file_core_t *c, uint64_t label, erx_ns_names_t point, erx_ns_names_t below,
+    enum erx_tmp_access access, unsigned int options, uint32_t mode, int64_t now, erx_file_tmp_answer_t *a,
+    uint32_t *lack)
+{
+	const image_t *im = erx_file_live_image(c, label);
+	erx_tmp_request_t q = { .op = ERX_TMP_GETATTR };
+	erx_ns_names_t names;
+	erx_tmp_reply_t t;
+	size_t i;
+	int error;
+
+	if (im == NULL)
+		return (EBADF);
+	for (i = 0; i < im->ns->table.count; i++) {
+		const erx_ns_names_t at = im->ns->table.entries[i].point;
+
+		if (at.len == point.len && memcmp(at.text, point.text, point.len) == 0)
+			break;
+	}
+	if (i == im->ns->table.count || c->tmp == NULL || im->ns->providers[i].kind != ERX_FILE_PROVIDER_TREE)
+		return (EINVAL);
+	if (!joined(c, im->ns->table.entries[i].root, below, &names))
+		return (ENAMETOOLONG);
+	if (look_up(c, names.text, names.len, now, &q.u.node.ino, lack) == 0) {
+		if ((error = tree_step(c, &q, now, &t, lack)) != 0)
+			return (error);
+		if (t.attr.kind == ERX_TMP_DIRECTORY)
+			return (EISDIR);
+	}
+	return (tmp_open(c, label, names, access, options, mode, im->ns->providers[i].entry, now, a, lack));
+}
+
+erx_file_effects_t
+erx_file_tmp_open_at(erx_file_core_t *c, uint64_t label, erx_ns_names_t point, erx_ns_names_t below,
+    enum erx_tmp_access access, unsigned int options, uint32_t mode, int64_t now, erx_file_tmp_answer_t *a)
+{
+	uint32_t lack = 0;
+	int error;
+
+	memset(a, 0, sizeof(*a));
+	/* Its own statement, so lack is read after tmp_open_at sets it. */
+	error = tmp_open_at(c, label, point, below, access, options, mode, now, a, &lack);
+	return (erx_file_leave(c, answered(error, lack, a)));
+}
+
+/*
  * A read or a write of a /tmp description d: at the record's offset, or at
  * the description's, which the bytes moved advance, the record's `here`.  A
  * read's bytes land in the image's data slot, a write's are taken from it

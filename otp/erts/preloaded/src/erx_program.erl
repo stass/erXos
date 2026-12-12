@@ -29,7 +29,7 @@ frame it sends gives the program's credit, and reads how each step ended.
 """.
 
 -export([start/1, send/2, install/2, stop/3, slots/1, data_read/3, data_write/3, replace_table/2,
-         file_label/1]).
+         file_label/1, open_core/5]).
 
 %% The driver's port_control commands (?ERX_PROGRAM_CONTROL_*), the reply slot
 %% of a send that answers no request (?ERX_PROGRAM_SEND_NO_REPLY) and each
@@ -663,5 +663,31 @@ the port's owner, the program's handler, reads it; no program names a label.
 file_label(Port) when is_port(Port) ->
     case port_control(Port, ?ERX_PROGRAM_CONTROL_FILE_LABEL, []) of
         <<"ok", Label:64>> -> {ok, Label};
+        <<$e, _/binary>> = Status -> {error, binary_to_atom(Status)}
+    end.
+
+-doc """
+Opens `Below`, names under the root of the `core` entry at mount point `Point` of
+the running program's table, as the program's own open of the session's file core
+(docs/design-file-requests.md, The handler's places), with the open's 9P2000.L
+`Flags` and `Mode`, the mode a create gives or `none` for an open that creates
+nothing: `{ok, {core, Index, Generation}}`, the open's number in the image's own
+table, which counts against its opens and the programs' pool; or the core's
+refusal, `{error, eisdir}` for a directory, which stays the handler's, `emfile`
+and `enfile` among them. The core takes the entry's rights from its own copy of
+the table, never from the caller. Only the port's owner, the program's handler,
+opens so.
+""".
+-spec open_core(port(), [binary()], [binary()], non_neg_integer(), none | non_neg_integer()) ->
+          {ok, {core, non_neg_integer(), pos_integer()}} | {error, atom()}.
+open_core(Port, Point, Below, Flags, Mode) when is_port(Port), is_list(Point), is_list(Below), ?IS_WORD(Flags) ->
+    PointText = iolist_to_binary(names(Point)),
+    Created = case Mode of
+                  none -> 16#ffffffffffffffff;
+                  _ when is_integer(Mode), Mode >= 0 -> Mode
+              end,
+    Control = [<<Flags:64, Created:64, (byte_size(PointText)):64>>, PointText, names(Below)],
+    case port_control(Port, ?ERX_PROGRAM_CONTROL_OPEN, Control) of
+        <<"ok", Generation:32, Index:32>> -> {ok, {core, Index, Generation}};
         <<$e, _/binary>> = Status -> {error, binary_to_atom(Status)}
     end.

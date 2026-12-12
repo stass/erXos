@@ -494,6 +494,55 @@ erx_file_thread_share(uint64_t from, uint64_t number, uint64_t to, uint64_t *ope
 	return (ERX_OK);
 }
 
+/* A handler's open of a /tmp name, as erx_file_thread_core_step steps it. */
+typedef struct open_at_step {
+	uint64_t		label;
+	erx_ns_names_t		point, below;
+	enum erx_tmp_access	access;
+	unsigned int		options;
+	uint32_t		mode;
+	erx_file_tmp_answer_t	answer;
+} open_at_step_t;
+
+static erx_file_effects_t
+open_at_step(erx_file_core_t *c, void *arg)
+{
+	open_at_step_t *o = arg;
+
+	return (erx_file_tmp_open_at(c, o->label, o->point, o->below, o->access, o->options, o->mode,
+	    erts_os_system_time(), &o->answer));
+}
+
+int
+erx_file_thread_tmp_open_at(uint64_t label, const char *point, size_t point_len, const char *below,
+    size_t below_len, uint32_t p9_flags, bool create, uint32_t mode, uint64_t *open, int *refusal)
+{
+	static const enum erx_tmp_access access_of[] = { [0] = ERX_TMP_READ,
+	    [ERX_P9_O_WRONLY] = ERX_TMP_WRITE, [ERX_P9_O_RDWR] = ERX_TMP_READ_WRITE };
+	const uint32_t accmode = p9_flags & ERX_P9_O_ACCMODE;
+	open_at_step_t o = { .label = label, .point = { point, point_len }, .below = { below, below_len },
+	    .mode = mode };
+	int status;
+
+	if (accmode >= sizeof(access_of) / sizeof(access_of[0])) {
+		*refusal = EINVAL;
+		return (ERX_EINVAL);
+	}
+	o.access = access_of[accmode];
+	o.options = (create ? ERX_FILE_O_CREAT : 0) | ((p9_flags & ERX_P9_O_EXCL) != 0 ? ERX_TMP_O_EXCL : 0) |
+	    ((p9_flags & ERX_P9_O_TRUNC) != 0 ? ERX_TMP_O_TRUNC : 0) |
+	    ((p9_flags & ERX_P9_O_APPEND) != 0 ? ERX_TMP_O_APPEND : 0) |
+	    ((p9_flags & ERX_P9_O_DIRECTORY) != 0 ? ERX_TMP_O_DIRECTORY : 0);
+	if ((status = erx_file_thread_core_step(open_at_step, &o)) != ERX_OK)
+		return (status);
+	if (o.answer.error != 0) {
+		*refusal = o.answer.error;
+		return (ERX_EINVAL);
+	}
+	*open = o.answer.open;
+	return (ERX_OK);
+}
+
 bool
 erx_file_thread_image_end(uint64_t label, uint64_t area, uint64_t bytes, uint64_t data)
 {

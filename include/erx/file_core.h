@@ -758,6 +758,17 @@ ERX_FILE_EFFECTS	erx_file_tmp_start(erx_file_core_t *, uint64_t cap, int64_t now
 ERX_FILE_EFFECTS	erx_file_tmp_open(erx_file_core_t *, uint64_t label, erx_ns_names_t names,
 			    enum erx_tmp_access access, unsigned int options, uint32_t mode, erx_file_entry_t entry,
 			    int64_t now, erx_file_tmp_answer_t *);
+/*
+ * The handler's open of a /tmp name it resolved (docs/design-file-requests.md,
+ * "The handler's places"): below, names under the root of the tree entry whose mount
+ * point is point in label's own table, opened as erx_file_tmp_open opens them with that
+ * entry's rights and dev, installed in label's table and counted where its other opens
+ * are; EINVAL for no tree entry at point and EISDIR for a directory, which stays the
+ * handler's.
+ */
+ERX_FILE_EFFECTS	erx_file_tmp_open_at(erx_file_core_t *, uint64_t label, erx_ns_names_t point,
+			    erx_ns_names_t below, enum erx_tmp_access access, unsigned int options, uint32_t mode,
+			    int64_t now, erx_file_tmp_answer_t *);
 ERX_FILE_EFFECTS	erx_file_desc_owner(erx_file_core_t *, uint64_t label, uint32_t owner, uint64_t number,
 			    enum erx_tmp_access access, erx_file_entry_t entry, erx_file_tmp_answer_t *);
 ERX_FILE_EFFECTS	erx_file_open_share(erx_file_core_t *, uint64_t label, uint64_t open, uint64_t to_label,

@@ -229,9 +229,14 @@ request(uint16_t which, erx_etf_writer_t *w, const uint8_t *value, erx_prog_repl
 	return (0);
 }
 
-/* An open's request: 0 and *open, or a negative errno. */
+/*
+ * An open's request: 0 with the open's way and number in *way and *open, a
+ * handler's open or, for one the handler resolved onto /tmp, the core open it
+ * installed in this image's table (docs/design-file-requests.md, "The
+ * handler's places"); or a negative errno.
+ */
 static int
-open_request(const path_arg_t *p, const open_plan_t *plan, uint16_t *open)
+open_request(const path_arg_t *p, const open_plan_t *plan, erx_prog_file_way_t *way, uint64_t *open)
 {
 	uint8_t value[VALUE_MAX];
 	const erx_prog_open_reply_t *answer;
@@ -253,8 +258,17 @@ open_request(const path_arg_t *p, const open_plan_t *plan, uint16_t *open)
 	}
 	if ((status = request(plan->request, &w, value, &reply)) != 0)
 		return (status);
-	if (answer->which == ERX_PROG_OPEN_REPLY_ERROR)
+	switch (answer->which) {
+	case ERX_PROG_OPEN_REPLY_ERROR:
 		return (-answer->u.error.errnum);
+	case ERX_PROG_OPEN_REPLY_CORE:
+		*way = ERX_PROG_FILE_CORE;
+		*open = (uint64_t)answer->u.core.core_generation << 32 | answer->u.core.core_index;
+		return (0);
+	case ERX_PROG_OPEN_REPLY_OK:
+		break;
+	}
+	*way = ERX_PROG_FILE_HANDLER;
 	*open = answer->u.ok.open;
 	return (0);
 }
@@ -335,8 +349,8 @@ gate_open(const char *path, size_t len, int flags, uint16_t mode, uint64_t *open
 /*
  * An absolute path goes through the gate first, and the core's answer makes
  * an open of the core; one the core answers elsewhere, and a relative one,
- * go to the handler, which opens one that lands wholly on /tmp in the core
- * itself, a handler's open all the same.
+ * go to the handler, whose answer is a core open for one that lands on /tmp
+ * and is no directory, and a handler's open for every other.
  */
 int
 erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
@@ -346,7 +360,6 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 	open_plan_t plan;
 	path_arg_t p;
 	uint64_t number = 0;
-	uint16_t open;
 	int fd, status;
 
 	if ((status = open_plan(flags, mode, erx_prog_self()->umask, &plan)) != 0)
@@ -362,8 +375,8 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 		status = path[0] == '/' ? gate_open(path, p.len, flags, plan.mode, &number) : 1;
 		if (status == 0)
 			way = ERX_PROG_FILE_CORE;
-		else if (status == 1 && (status = open_request(&p, &plan, &open)) == 0)
-			number = open;
+		else if (status == 1)
+			status = open_request(&p, &plan, &way, &number);
 	}
 	path_put(&p);
 	if (status != 0) {
@@ -382,20 +395,15 @@ erx_prog_file_openat(int dirfd, const char *path, int flags, mode_t mode)
 }
 
 int
-erx_prog_file_open_bare(const char *path, int flags, mode_t mode, uint16_t umask, uint16_t *open)
+erx_prog_file_open_bare(const char *path, int flags, mode_t mode, uint16_t umask, erx_prog_file_way_t *way,
+    uint64_t *open)
 {
 	open_plan_t plan;
 	int status;
 
 	if ((status = open_plan(flags, mode, umask, &plan)) != 0)
 		return (status);
-	return (open_request(&(path_arg_t){ .path = path, .len = strlen(path) }, &plan, open));
-}
-
-int
-erx_prog_file_clunk(uint16_t open)
-{
-	return (clunk(open));
+	return (open_request(&(path_arg_t){ .path = path, .len = strlen(path) }, &plan, way, open));
 }
 
 /*
@@ -1585,6 +1593,12 @@ gate_close(uint64_t open)
 	head.version = ERX_FILE_RECORD_VERSION;
 	head.open = open;
 	return (gate_call(&head, sizeof(head)));
+}
+
+int
+erx_prog_file_let_go(erx_prog_file_way_t way, uint64_t open)
+{
+	return (way == ERX_PROG_FILE_CORE ? gate_close(open) : clunk((uint16_t)open));
 }
 
 void

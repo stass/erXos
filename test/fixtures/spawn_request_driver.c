@@ -89,7 +89,7 @@ typedef struct fake {
 } fake_t;
 
 static int
-fake_open(void *arg, const char *path, int oflag, mode_t mode, uint16_t umask, uint16_t *open)
+fake_open(void *arg, const char *path, int oflag, mode_t mode, uint16_t umask, erx_spawn_open_t *open)
 {
 	fake_t *f = arg;
 
@@ -100,17 +100,18 @@ fake_open(void *arg, const char *path, int oflag, mode_t mode, uint16_t umask, u
 		return (EACCES);
 	check(f->opened < 4);
 	memcpy(f->paths[f->opened], path, strlen(path) + 1);
-	*open = (uint16_t)(40 + f->opened++);
+	*open = (erx_spawn_open_t){ .way = ERX_PROG_FILE_HANDLER, .number = 40 + f->opened++ };
 	return (0);
 }
 
 static void
-fake_close(void *arg, uint16_t open)
+fake_close(void *arg, erx_spawn_open_t open)
 {
 	fake_t *f = arg;
 
 	check(f->closed < 8);
-	f->closed_opens[f->closed++] = open;
+	check(open.way == ERX_PROG_FILE_HANDLER);
+	f->closed_opens[f->closed++] = (uint16_t)open.number;
 }
 
 /* {erx_prog, Version, Slot, Value} as the channel frames value, judged by the protocol's check. */
@@ -170,7 +171,7 @@ case_encode(void)
 	table[2] = (erx_prog_slot_t){ .obj = &file.obj };
 	table[3] = (erx_prog_slot_t){ .obj = &file.obj };
 	check(erx_spawn_plan(&req, &s, &plan) == 0);
-	opens.at[5] = 9;
+	opens.at[5] = (erx_spawn_open_t){ .way = ERX_PROG_FILE_HANDLER, .number = 9 };
 	opens.made[5] = true;
 	check(erx_spawn_request_encode(&plan, &opens, value, &len) == 0);
 	check(judged(value, len, &got, &frame_len, frame));
@@ -272,7 +273,7 @@ case_opens(void)
 	    strcmp(f.paths[2], "/abs/c") == 0);
 	/* "b" was replaced at 4 before the child starts: let go of at once. */
 	check(f.closed == 1 && f.closed_opens[0] == 41);
-	check(opens.made[3] && opens.at[3] == 40 && opens.made[4] && opens.at[4] == 42);
+	check(opens.made[3] && opens.at[3].number == 40 && opens.made[4] && opens.at[4].number == 42);
 	erx_spawn_opens_close(&opener, &opens);
 	check(f.closed == 3 && !opens.made[3] && !opens.made[4]);
 	puts("ok opens");

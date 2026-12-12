@@ -136,7 +136,7 @@ erx_thread_self erx_gate_bind erx_ipc_wait erx_ipc_reply_wait
 erx_file_core_size erx_file_core_init erx_file_image_start erx_file_image_end erx_file_step
 erx_file_next erx_file_reply_bytes erx_file_area_of erx_file_owner_start erx_file_owner_end
 aligned_alloc erx_file_give erx_file_reserve_next erx_file_tmp_start erx_file_ns_replace
-erx_file_open_share
+erx_file_open_share erx_file_tmp_open_at
 
 # erx_core_file_nif.c alone, prim_file's core kind: the runtime's own Erlang's steps on
 # /tmp in the file core, by names and on an open (docs/design-tmp.md, "Starting and mounting").

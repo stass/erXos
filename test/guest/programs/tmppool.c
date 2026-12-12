@@ -12,9 +12,9 @@
  * call that takes no open, waits until /tmp/pool/go exists, closes every open
  * it holds and writes the count of its opens and, after a comma, the errno of the one that
  * failed to /tmp/pool/NAME.report.  argv[1] is NAME.  Every open of either
- * route is the program's own open of the core, so a program holds at most
- * prog_fds_max of them, EMFILE past those, and the programs together at most
- * the table less the Erlang's reserve, ENFILE past it.  It ends with 0, 2 for
+ * route is the program's own open of the core, so the programs together hold
+ * at most the table less the Erlang's reserve, ENFILE past it; a program's
+ * EMFILE at prog_fds_max comes from liberx's descriptor table first.  It ends with 0, 2 for
  * a wrong argument, 3 when go never comes and 4 when the report is not
  * written.
  */

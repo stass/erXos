@@ -357,8 +357,11 @@ protocol erx_prog
   union probe_reply
     case ok
     case error errno
+  # An open the handler resolved onto /tmp answers the core open the image's port
+  # installed (docs/design-file-requests.md#the-handlers-places).
   union open_reply
     case ok open
+    case core core_index core_generation
     case error errno
   union io_reply
     case ok io_done
