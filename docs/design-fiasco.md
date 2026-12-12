@@ -2365,9 +2365,12 @@ diagnostic. A platform record without these numbers does not pass.
 
 The packer then holds the archive to that room (`RootStartup.check_archive`, once the archive is
 written). The root refuses the boot unless the pool's free pages and its own image hold `root_memory`
-(`root_memory_fits` in `liberx/backend/fiasco/root.c`), and what `sigma0` gives it is RAM less the reserve,
-the archive and what the boot keeps besides. The packer checks the same inequality: archive plus
-`root_memory` at most RAM less `fiasco_reserve` less what the boot keeps.
+less the devices' memory (`root_memory_fits` in `liberx/backend/fiasco/root.c`): `root_memory` counts the
+devices' memory, since the domain library charges it to the system's budget, but the contiguous pool holds
+it, never the page pool, and the boot keeps that pool beside the archive, so the rule counts it once. What
+`sigma0` gives the root is RAM less the reserve, the archive and what the boot keeps besides. The packer
+checks the same inequality: archive plus `root_memory` less the devices' memory at most RAM less
+`fiasco_reserve` less what the boot keeps.
 
 It estimates what the boot keeps as the extents `bootstrap` holds for Fiasco's kernel and `sigma0`,
 plus the platform record's `root_withheld`, plus the contiguous pool the manifest's devices' memory takes
@@ -2409,7 +2412,7 @@ the first of the 4 GB board's ranges, on QEMU alone: one boot of the development
 the index, 2 MiB of them its contiguous pool and 620 KiB the extents of a kernel without the trace rings'
 array and of `sigma0`, so its `root_withheld` is 1.5 MiB, 456 KiB high. `root_withheld` does not follow
 `liberx`'s growth by itself, so the boots check the estimate: the root's manifest line reports the pool's
-free pages and its image, what `root_memory_fits` counted, and the production image suite
+free pages and its image, what `root_memory_fits` counted beside the devices' memory, and the production image suite
 (`RootStartup.check_boot`, seeded in `test/host/production_image_test.rb`) fails a boot whose RAM less
 `fiasco_reserve`, the archive, those pages and the image is more than the two extents the packer counted,
 `root_withheld`, the contiguous pool and the page index.
@@ -4965,7 +4968,8 @@ data, one `bootstrap` build, the random generator's read, and the kernel's other
   alone, on the Pi 4 a 4 GB board, so `root_memory` and the budgets it holds may grow into all of that board's RAM.
   The card's `total_mem`, the power of two that holds the record's RAM, keeps a board with more RAM to the
   record's ranges. A board with less, a 1 or 2 GB Pi 4, is refused at boot once its pool cannot hold
-  `root_memory`: the root counts the pool's free pages and its own image against it (`root_memory_fits` in
+  `root_memory`: the root counts the pool's free pages, its own image and the devices' memory the contiguous
+  pool holds against it (`root_memory_fits` in
   `liberx/backend/fiasco/root.c`) and stops with a diagnostic, as the production image suite's small machine
   does on QEMU.
   QEMU's `raspi4b` model has 2 GiB, so the tree the harness hands it lists the record's ranges below 2 GiB, and

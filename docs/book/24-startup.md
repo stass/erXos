@@ -272,7 +272,8 @@ service starts, that thread does everything itself, in this order
    accepts the device tree.
 4. It builds the pool of contiguous memory the manifest's devices
    need. If the pool and its image hold less than the manifest's
-   `root_memory`, it refuses the boot.
+   `root_memory` less the devices' memory, which the contiguous pool
+   holds, it refuses the boot.
 5. It seeds its random generator (section 24.7.2) and prints where the
    seed came from, makes its object tables, and creates the root
    service's thread and the watchdog's thread (section 24.5).

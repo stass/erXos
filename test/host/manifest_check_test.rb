@@ -1281,10 +1281,13 @@ class ManifestCheckTest < Minitest::Test
   # a 2 MiB contiguous pool, and each booted a kernel without trace rings, which
   # bootstrap held at 520 KiB, beside sigma0's 100 KiB (BOOT_LOADED).
   # The root's own rule (root.c, root_memory_fits) passed the boot when the pool's pages
-  # and the image held root_memory.
+  # and the image held root_memory less the devices' memory, which the contiguous pool
+  # holds: root_memory is each boot's pool share, and stated is the root_memory a
+  # manifest states for it, devices' memory included.
   Boot = Data.define(:ram, :reserve, :archive, :root_memory, :pool_pages, :image) do
     def offer = (pool_pages * 4096) + image
     def booted? = offer >= root_memory
+    def stated = root_memory + BOOT_DMA_MEMORY
   end
   MIB = 1 << 20
   BOOTS = {
@@ -1320,7 +1323,7 @@ class ManifestCheckTest < Minitest::Test
   end
 
   def check_archive(boot)
-    Erx::Manifest::RootStartup.check_archive(archive_bytes: boot.archive, root_memory: boot.root_memory, **machine(boot))
+    Erx::Manifest::RootStartup.check_archive(archive_bytes: boot.archive, root_memory: boot.stated, **machine(boot))
   end
 
   def test_the_packer_refuses_the_archive_the_root_refused
@@ -1328,7 +1331,7 @@ class ManifestCheckTest < Minitest::Test
     refute_predicate boot, :booted?
     error = assert_raises(Erx::Manifest::Invalid) { check_archive(boot) }
     assert_equal 'root_startup', error.field
-    assert_match(/the archive \(47\.69 MiB\) and root_memory \(186\.25 MiB\) exceed the 233\.52 MiB .* by 432 KiB\z/,
+    assert_match(/the archive \(47\.69 MiB\) and root_memory \(187\.50 MiB\) less the devices' 1\.25 MiB exceed the 233\.52 MiB .* by 432 KiB\z/,
                  error.message)
   end
 
@@ -1340,6 +1343,18 @@ class ManifestCheckTest < Minitest::Test
       kept = Erx::Manifest::RootStartup.boot_kept(archive_bytes: boot.archive, **machine(boot))
       assert_includes (boot.offer - TOLERANCE)..boot.offer, boot.ram - boot.reserve - boot.archive - kept, label
     end
+  end
+
+  # The devices' memory is part of root_memory, since the domain library charges it to
+  # the system's budget, but the contiguous pool holds it, not the page pool, so the rule
+  # counts it once: the lowered boot, which the root passed with 1.44 MiB to spare, packs
+  # with that room less at most TOLERANCE, where counting it again left 192 KiB, and an
+  # archive 1 KiB past its room is refused.
+  def test_the_devices_memory_is_counted_once
+    boot = BOOTS.fetch(:lowered)
+    room = check_archive(boot).archive_max_bytes
+    assert_operator room, :>=, boot.archive + (boot.offer - boot.root_memory) - TOLERANCE
+    assert_raises(Erx::Manifest::Invalid) { check_archive(boot.with(archive: room + 1024)) }
   end
 
   # So the packer refuses every archive its root refused, and passes every one that
@@ -1408,10 +1423,11 @@ class ManifestCheckTest < Minitest::Test
     assert_equal 14 * MIB, Erx::Manifest::RootStartup.boot_kept(**figures, dma_memory: 9 * MIB) - small
     room = check_archive(boot)
     assert_equal machine(boot).values_at(:ram_bytes, :fiasco_reserve).reduce(:-),
-                 room.archive_max_bytes + room.root_memory + room.kept_bytes, 'the room is what the machine leaves'
+                 room.archive_max_bytes + room.root_memory - BOOT_DMA_MEMORY + room.kept_bytes,
+                 'the room is what the machine leaves'
     assert_equal boot.archive, room.archive_bytes
     assert_raises(Erx::Manifest::Invalid) do
-      Erx::Manifest::RootStartup.check_archive(archive_bytes: boot.archive, root_memory: boot.root_memory,
+      Erx::Manifest::RootStartup.check_archive(archive_bytes: boot.archive, root_memory: boot.stated,
                                                **machine(boot), dma_memory: 9 * MIB)
     end
   end

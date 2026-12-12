@@ -31,12 +31,14 @@ module Erx
 
       # The archive rule, which the packer applies once it has written the archive. At
       # boot the root refuses unless the pool's free pages and its own image hold
-      # root_memory (root_memory_fits in liberx/backend/fiasco/root.c). What sigma0 gives
-      # the root is RAM less fiasco_reserve, less the archive, which bootstrap reserves
-      # whole, less what the boot keeps besides (boot_kept). So the packer checks the
-      # same inequality,
+      # root_memory less the devices' memory (root_memory_fits in
+      # liberx/backend/fiasco/root.c): root_memory counts the devices' memory, which the
+      # domain library charges to the system's budget, but the contiguous pool holds it,
+      # and boot_kept counts that pool. What sigma0 gives the root is RAM less
+      # fiasco_reserve, less the archive, which bootstrap reserves whole, less what the
+      # boot keeps besides (boot_kept). So the packer checks the same inequality,
       #
-      #   archive + root_memory <= RAM - fiasco_reserve - boot_kept,
+      #   archive + root_memory - dma_memory <= RAM - fiasco_reserve - boot_kept,
       #
       # with boot_kept estimated from the platform record, the archive, the extents
       # bootstrap holds for Fiasco's kernel and sigma0 (loaded_bytes, which the packer
@@ -52,13 +54,15 @@ module Erx
         kept = boot_kept(ram_bytes: ram_bytes, fiasco_reserve: fiasco_reserve, archive_bytes: archive_bytes,
                          root_withheld: root_withheld, dma_memory: dma_memory, loaded_bytes: loaded_bytes)
         room = ram_bytes - fiasco_reserve - kept
-        short = archive_bytes + root_memory - room
+        pooled = root_memory - dma_memory
+        short = archive_bytes + pooled - room
         unless short.positive?
           return ArchiveRoom.new(archive_bytes: archive_bytes, root_memory: root_memory, loaded_bytes: loaded_bytes,
-                                 kept_bytes: kept, archive_max_bytes: room - root_memory)
+                                 kept_bytes: kept, archive_max_bytes: room - pooled)
         end
 
-        raise Invalid.new("the archive (#{mib(archive_bytes)}) and root_memory (#{mib(root_memory)}) exceed the " \
+        raise Invalid.new("the archive (#{mib(archive_bytes)}) and root_memory (#{mib(root_memory)}) less the " \
+                          "devices' #{mib(dma_memory)} exceed the " \
                           "#{mib(room)} this machine leaves them (RAM less fiasco_reserve and the #{mib(kept)} " \
                           "the boot keeps) by #{(short + 1023) / 1024} KiB",
                           field: 'root_startup')
@@ -67,7 +71,8 @@ module Erx
       # What check_archive derived for an archive that fits, in bytes: the archive, the
       # manifest's root_memory, the extents of the kernel and sigma0 it carries, what the
       # boot keeps besides the archive (boot_kept), and the largest archive this
-      # root_memory leaves room for on the machine. The packer's report carries it as a
+      # root_memory, less the devices' memory the contiguous pool holds, leaves room for
+      # on the machine. The packer's report carries it as a
       # hash of those names, and the production image suite takes loaded_bytes from it.
       ArchiveRoom = Data.define(:archive_bytes, :root_memory, :loaded_bytes, :kept_bytes, :archive_max_bytes) do
         def to_h = super.transform_keys(&:to_s)

@@ -1431,6 +1431,7 @@ module Erx
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
         check_device_paths
+        published(fiasco)
         built = image(fiasco)
         narrow = cpus.max > 1 ? image(fiasco, directory: 'build/production-image/narrow', manifest_source: Run.narrow_manifest(@root, platform: @machine.platform)) : nil
         full_matrix(accels, cpus, built, narrow).merge(smoke ? smoke_cells(built) : {})
@@ -2171,6 +2172,18 @@ module Erx
         ProductionImage.seeded_tree(runner: @runner, argv: argv, path: File.join(@root, 'build/production-image/device-tree', "#{accel}-#{count}cpu-stdout.dtb")) do |listing|
           ProductionImage.seed_stdout_path(listing, node: '/pl011@9000000', renamed: SEEDED_STDOUT_NODE, alias_name: SEEDED_STDOUT_ALIAS)
         end
+      end
+
+      # The published medium (MediumKind.published), packed and not booted, so a change that
+      # leaves its archive no room beside root_memory on the record's machine
+      # (RootStartup.check_archive) fails this suite, which the landing gate runs, and not
+      # only `make pack`, check-reproducible and the license seed at the milestone gate. It
+      # carries the Doom example, so the suite refuses a tree whose example is not fetched.
+      def published(fiasco)
+        DoomProgram.check_fetched(root: @root, runner: @runner)
+        directory = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/production-image/published'))
+        ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine, fiasco: fiasco)
+                       .build_medium(directory: directory, kind: MediumKind.published)
       end
 
       # The production image without its session template, since this suite's cells type

@@ -3364,3 +3364,24 @@ item(id: :packer_reports_least_root_memory, title: "manifest packer: report the 
   see(target: "docs/design-system.md#the-manifest").
   tag(name: :planned_feature).
 }
+
+item(id: :published_qemu_medium_exceeds_root_startup_room, title: "make pack PLATFORM=qemu-virt on a clean clone is refused by the root startup rule by 1536 KiB", severity: :high) {
+  body(text: """
+    On a clean clone of master 7a1a901b1 (setup run, Doom fetched), `make pack PLATFORM=qemu-virt`
+    runs about 9.5 minutes of builds and then stops: "manifest root_startup: the archive
+    (106.39 MiB) and root_memory (586.62 MiB) exceed the 691.51 MiB this machine leaves them (RAM
+    less fiasco_reserve and the 28.49 MiB the boot keeps) by 1536 KiB". The published QEMU medium
+    that docs/guide/getting-started.md builds therefore does not pack on the board record's
+    768 MiB of RAM. Not bisected: the manifests' commits of 2026-12-10 and 2026-12-11 (derived
+    principal and apps memory, the network domain on BeamAsm) are the suspects, since packing the
+    published medium with Doom worked at bad52b6c9. With the record's RAM raised to 1 GiB
+    and its fiasco_reserve to 62 MiB (a local edit of config/platforms/qemu-virt.json, for the run only)
+    the pack, the key copy, `tools/erx boot --medium` and `ssh -p 2222 root@127.0.0.1` all work.
+    Fix the manifest's budgets or the record, and add the published pack to the landing gate or a
+    test that fails on this refusal.
+    """).
+  see(target: "docs/guide/getting-started.md").
+  see(target: "tools/lib/erx/root_startup.rb").
+  tag(name: :bug).
+  closed(as: :done, note: "root_memory counted the devices' memory, which the contiguous pool holds, a second time against the page pool; the root and the packer count it once, and the production image suite packs the published medium").
+}

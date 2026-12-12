@@ -73,7 +73,7 @@ static void root_append_decimal(char *, size_t *, uint64_t);
 static void root_append_hex(char *, size_t *, const uint8_t *, size_t);
 static const char *root_boot(erx_boot_handoff_view_t *, erx_manifest_accepted_t *, erx_boot_args_t *);
 static uint64_t root_image_bytes(void);
-static bool root_memory_fits(uint64_t, uint64_t, uint64_t);
+static bool root_memory_fits(uint64_t, uint64_t, uint64_t, uint64_t);
 static void root_report(const erx_boot_handoff_view_t *, uint32_t);
 static void root_report_manifest(const erx_manifest_view_t *, uint64_t);
 static void root_report_watchdog(const erx_watchdog_config_t *, erx_watchdog_mode_t, erx_fiasco_found_t);
@@ -129,7 +129,7 @@ root_boot(erx_boot_handoff_view_t *handoff, erx_manifest_accepted_t *accepted, e
 		return (reason);
 	const uint64_t free_pages = erx_fiasco_vm_free_pages();
 
-	if (!root_memory_fits(free_pages, root_image_bytes(), manifest->header.root_memory))
+	if (!root_memory_fits(free_pages, root_image_bytes(), manifest->header.root_memory, dma_bytes))
 		return ("manifest: root_memory is more than this machine gives the root");
 	const erx_watchdog_config_t config = boot_args->have_watchdog ? boot_args->watchdog :
 	    erx_watchdog_config_default();
@@ -159,16 +159,19 @@ root_image_bytes(void)
 }
 
 /*
- * Whether the pool and the image hold what the manifest gives the root. The pool
- * has by now paid for its page index and the root's thread table. The packer holds
- * the archive to the same rule, counting those and the rest of what the boot keeps
- * (RootStartup.check_archive in tools/lib/erx/manifest.rb). The page count is
- * bounded by the machine's RAM, so the sum stays far from the width of the type.
+ * Whether the pool and the image hold what the manifest gives the root. root_memory
+ * counts the devices' memory, which the domain library charges to the system's budget,
+ * but the contiguous pool, taken already and at least dma_bytes, holds it, so the page
+ * pool holds the rest. The pool has by now paid for its page index and the root's
+ * thread table. The packer holds the archive to the same rule, counting those and the
+ * rest of what the boot keeps (RootStartup.check_archive in
+ * tools/lib/erx/root_startup.rb). The page count and dma_bytes are bounded by the
+ * machine's RAM, so the sum stays far from the width of the type.
  */
 static bool
-root_memory_fits(uint64_t free_pages, uint64_t image_bytes, uint64_t root_memory)
+root_memory_fits(uint64_t free_pages, uint64_t image_bytes, uint64_t root_memory, uint64_t dma_bytes)
 {
-	return (free_pages * ERX_PAGE_SIZE + image_bytes >= root_memory);
+	return (free_pages * ERX_PAGE_SIZE + image_bytes + dma_bytes >= root_memory);
 }
 
 static void
@@ -226,8 +229,8 @@ root_report(const erx_boot_handoff_view_t *handoff, uint32_t entries)
 /*
  * What the root read of the manifest, as numbers only: its strings stay off the console.
  * The pool's free pages, as root_boot read them once, and the root's image are what
- * root_memory_fits counted, from which the production image suite works out what the
- * boot kept besides.
+ * root_memory_fits counted beside the devices' memory, from which the production image
+ * suite works out what the boot kept besides.
  */
 static void
 root_report_manifest(const erx_manifest_view_t *manifest, uint64_t free_pages)
