@@ -9,7 +9,8 @@ require_relative '../qemu_gate'
 # system-call fuzz campaign"): in each of three cells, HVF on 1 and 4 CPUs and TCG on 1,
 # the committed corpus replayed, then 30 minutes of fuzzing from a fresh seed, which the
 # notes name with every finding. Each finding's record is written under
-# build/native-syscall-fuzz/findings, to be minimized and committed to the corpus. The
+# build/native-syscall-fuzz/findings, to be minimized (tools/syscall_fuzz_minimize.rb) and
+# committed to the corpus. The
 # cells boot one after another from one image, so the suite does not offload.
 seconds = 30 * 60
 cells = [[Erx::QemuGate::SUITE_ACCELERATOR, 1], [Erx::QemuGate::SUITE_ACCELERATOR, 4], [Erx::QemuGate::SMOKE_ACCELERATOR, 1]].freeze

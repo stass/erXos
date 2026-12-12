@@ -5500,7 +5500,10 @@ each thread's first call and one after it with each thread's number of calls, an
 finding's calls, a task's that the kernel stopped or hung in among them. A finding's record is the
 seed and each thread's calls as runs of indices; a replay passes them on the command line (`erx.arg`)
 and makes them again every round, and the minimizer drops whole threads, then ever smaller chunks of
-each thread's calls, keeping each drop whose replay still finds what the record found. No
+each thread's calls, keeping each drop whose replay still finds what the record found.
+`ruby tools/syscall_fuzz_minimize.rb RECORD` runs it on a record the full suite wrote, once a replay of
+the whole record has found it again; a replay counts only when its seed line names the record's
+seed and threads. No
 memory outside the domain changed is checked through canaries: pages of the root's own and pages of
 the neighbour's own, which each fills with a pattern before a round and finds unchanged after it,
 and the root's service thread's UTCB past its message registers, where every fuzz task's gate

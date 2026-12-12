@@ -253,6 +253,45 @@ class NativeSyscallFuzzTest < Minitest::Test
     assert_operator steps, :<, 80
   end
 
+  # A recorded finding reproduces when a replay finds what it found, whatever the round and
+  # tasks: a kernel stop and a hang each only themselves.
+  def test_a_replay_reproduces_only_what_the_record_found
+    record = judge(serial(neighbour: { 2 => 'FAILED 11' })).records.fetch(0)
+    replay = ->(neighbour) { judge(serial(replay: true, neighbour: neighbour), replayed: record) }
+
+    assert Fuzz.reproduces(record, replay.call({ 1 => 'FAILED 11' }))
+    refute Fuzz.reproduces(record, replay.call({ 1 => 'FAILED 12' }))
+    refute Fuzz.reproduces(record, replay.call({}))
+    hang = record.with(found: 'hang or end; tasks 3 to 3')
+    stopped = replay.call({}).with(findings: ['kernel stop: frame; tasks 1 to 2'])
+    refute Fuzz.reproduces(hang, stopped)
+    assert Fuzz.reproduces(hang, stopped.with(findings: ['hang or end: QEMU checkpoint timed out: sysfuzz-round-1; tasks 1 to 1']))
+    # A boot that never printed the record's seed line replayed nothing, whatever it found.
+    unstarted = judge('', ended: 'CPU count must be between 1 and 8', replayed: record)
+    refute Fuzz.reproduces(hang, unstarted)
+    refute Fuzz.reproduces(record, judge(serial(neighbour: { 1 => 'FAILED 11' }), replayed: record))
+    refute Fuzz.reproduces(record.with(seed: SEED + 1), replay.call({ 1 => 'FAILED 11' }))
+  end
+
+  # The minimizer's entry on a recorded finding: the replay stand-in finds the neighbour's
+  # failure only while thread 1's call 20 is among the record's calls.
+  def test_minimize_shrinks_a_recorded_finding_to_the_calls_that_reproduce_it
+    record = judge(serial(neighbour: { 2 => 'FAILED 11' })).records.fetch(0)
+    replays = 0
+    replay = lambda do |candidate|
+      replays += 1
+      found = candidate.calls.fetch(1).any? { |first, count| (first...first + count).cover?(20) }
+      judge(serial(replay: true, neighbour: found ? { 1 => 'FAILED 11' } : {}), replayed: candidate)
+    end
+    minimal = Fuzz.minimize(record, replay: replay)
+
+    assert_equal [[], [[20, 1]]], minimal.calls
+    assert_equal record.found, minimal.found
+    assert_operator replays, :<, 40
+    error = assert_raises(Erx::Error) { Fuzz.minimize(record, replay: ->(candidate) { judge(serial(replay: true), replayed: candidate) }) }
+    assert_includes error.message, 'does not reproduce'
+  end
+
   CORPUS_RECORD = "sysfuzz finding\nseed 0000000000005eed\nfound round 2: the neighbour 12; tasks 3 to 4\nthread 0 0+100,103+5\nthread 1 0+0\n"
 
   # A tree whose corpus holds files, each name mapped to its text, beside the guest's share.h.

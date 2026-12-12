@@ -380,6 +380,7 @@ item(id: :n_0_2_on_fiasco_tools_lib_erx_native, title: "0.2 on Fiasco, `tools/li
     """).
   see(target: "docs/design-fiasco.md#verification").
   tag(name: :major_initiative).
+  closed(as: :done, note: "tools/syscall_fuzz_minimize.rb RECORD, a script of its own since tools/erx has no command for fuzz reproduction and is past its simplicity-pass size, calls Run#minimize, which wires NativeSyscallFuzz.minimize and .reproduces to Run#replay and refuses a record whose whole replay does not find it; a replay counts only when its seed line names the record's seed and threads, and the minimizer's boots have a directory of their own (two minimizers still share the build directories). finding_kind keeps kernel stop and hang apart, which it had both folded to the empty kind. native_syscall_fuzz_test.rb minimizes a recorded finding through judge.").
 }
 
 item(id: :n_0_2_on_fiasco_system_call_fuzz, title: "0.2 on Fiasco, the system-call fuzz campaign and the assembler", severity: :medium) {
@@ -2658,7 +2659,6 @@ item(id: :system_call_fuzz_campaign_reaches_lock_semaphores, title: "System-call
     Take the lock slots out of the surfaces that can reach them, and say in the campaign's design that disturbing
     its own locks is expected self-harm.
     """).
-  tag(name: :bug).
   see(target: "docs/design-fiasco.md#verification").
   tag(name: :bug).
   closed(as: :done, note: "The generator never names the guest's reserved slots (erx_sysfuzz_limits_t.reserved), which program.c sets from root_layout.h's ERX_FIASCO_TASK_LOCK_SLOT_BASE and ERX_FIASCO_TASK_LOCKS, so every surface leaves the lock semaphores out; sysfuzz_gen_test.rb draws over a reserved run and seeds an off-by-one at its end. The campaign's design names other routes as expected self-harm.").
@@ -2677,6 +2677,7 @@ item(id: :system_call_fuzz_corpus_record_names_no_generator, title: "System-call
     diagnostic to re-record it.
     """).
   see(target: "docs/design-fiasco.md#verification").
+  tag(name: :bug).
 }
 
 item(id: :fiasco_backend_native_lock_in_no_landing_gate_suite, title: "Fiasco backend, `test/guest/native_lock`: the lock's cases are in no QEMU suite of the landing gate", severity: :low) {

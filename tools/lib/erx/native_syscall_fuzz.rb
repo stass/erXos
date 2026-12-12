@@ -379,9 +379,31 @@ module Erx
         .compact.map { |what| "round #{round.number}: #{what}; #{tasks_named(round.tasks)}" }
     end
 
-    # What a finding says, without its round and its tasks, so a replay's finding matches the record's.
+    # What a finding says, without its round and its tasks, and of a kernel stop or a hang
+    # only which it was, so a replay's finding matches the record's.
     def finding_kind(text)
-      text.sub(/\Around [0-9]+: /, '').sub(/; (?:no tasks|tasks [0-9]+ to [0-9]+)\z/, '').sub(/\A(kernel stop|hang or end)(?::.*)?\z/m, '')
+      text.sub(/\Around [0-9]+: /, '').sub(/; (?:no tasks|tasks [0-9]+ to [0-9]+)\z/, '').sub(/\A(kernel stop|hang or end)(?::.*)?\z/m, '\1')
+    end
+
+    # Whether a replay's outcome finds what the record found. Only a run whose seed line
+    # says it replayed the record's seed with its threads counts: a boot that never started
+    # the guest, or ran another run, ends as a "hang or end" that replayed nothing.
+    def reproduces(record, outcome)
+      report = outcome.report
+      return false unless report&.replay && report.seed == format('%016x', record.seed) && report.threads == record.threads
+
+      kind = finding_kind(record.found)
+      outcome.findings.any? { |text| finding_kind(text) == kind }
+    end
+
+    # The record shrunk to calls whose replay still finds what it found (Minimizer);
+    # replay is a callable from a Record to its replay's Outcome, such as Run#replay's.
+    # A record whose own replay does not find it is refused, since no drop could be judged.
+    def minimize(record, replay:, log: ->(_line) {})
+      whole = replay.call(record)
+    raise Error, "the record does not reproduce: its replay (#{whole.serial}) does not find #{record.found}" unless reproduces(record, whole)
+
+      Minimizer.new(reproduces: ->(candidate) { reproduces(candidate, replay.call(candidate)) }, log: log).call(record)
     end
 
     # The threads of the seed line that no task's line shows a call of.
@@ -575,14 +597,24 @@ module Erx
       end
 
       # Replays a finding's record for rounds rounds, each making every thread's list
-      # again from its first call, and returns its Outcome.
-      def replay(record, accel:, rounds:, cpus: 1, jobs: 4, build: true, findings: nil)
+      # again from its first call, and returns its Outcome. place names its boot's directory
+      # beside its cell's, as run's does.
+      def replay(record, accel:, rounds:, cpus: 1, jobs: 4, build: true, findings: nil, place: '')
         unless rounds.is_a?(Integer) && rounds.between?(1, ROUNDS_MAX)
           raise Error, "a replay runs 1 to #{ROUNDS_MAX} rounds, not #{rounds.inspect}"
         end
 
         run(accel: accel, cpus: cpus, seed: record.seed, rounds: rounds, threads: record.threads, record: record, jobs: jobs, build: build,
-            findings: findings)
+            findings: findings, place: place)
+      end
+
+      # Shrinks a finding's record by replaying it for rounds rounds after each drop
+      # (NativeSyscallFuzz.minimize) and returns the smallest record that still reproduces.
+      # Its boots have a directory of this process's own, so no other run writes their serial log.
+      def minimize(record, accel:, rounds: CORPUS_ROUNDS, cpus: 1, jobs: 4, build: true, log: ->(_line) {})
+        place = "-minimize-#{Process.pid}"
+        replayer = ->(candidate) { replay(candidate, accel: accel, rounds: rounds, cpus: cpus, jobs: jobs, build: build, place: place) }
+        NativeSyscallFuzz.minimize(record, replay: replayer, log: log)
       end
 
       private
