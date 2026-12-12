@@ -4,10 +4,8 @@
 # erx-gate: sanitizers
 
 require 'minitest/autorun'
-require 'open3'
-require 'tmpdir'
 require_relative '../../tools/lib/erx/generated'
-require_relative '../../tools/lib/erx/sanitizer_environment'
+require_relative 'driver_build_helper'
 
 # The session's file core (liberx/erx_file_core.c, docs/design-file-requests.md, "The file
 # core" and "Waiting") through test/fixtures/file_core_driver.c, one mode for each of the
@@ -22,7 +20,6 @@ class ErxFileCoreTest < Minitest::Test
   Erx::Generated.ensure(root: ROOT)
   GEN = File.join(ROOT, Erx::Generated::OUTPUT)
   CORE = File.join(ROOT, 'liberx/erx_file_core.c')
-  IMPL = File.join(ROOT, 'liberx/erx_file_core_impl.h')
   SERVE = File.join(ROOT, 'liberx/erx_file_serve.c')
   DESC = File.join(ROOT, 'liberx/erx_file_desc.c')
   SOURCES = [SERVE, File.join(ROOT, 'liberx/erx_file_reserve.c'), File.join(ROOT, 'liberx/erx_avl.c'),
@@ -30,7 +27,6 @@ class ErxFileCoreTest < Minitest::Test
              File.join(ROOT, 'liberx/erx_file_lane.c'), File.join(ROOT, 'liberx/erx_file_client.c'), File.join(ROOT, 'liberx/erx_file_record.c'),
              File.join(ROOT, 'liberx/erx_utf8.c'),
              File.join(GEN, 'liberx/generated/file_record.c'), File.join(ROOT, 'test/fixtures/file_core_driver.c')].freeze
-  COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g'].freeze
   SANITIZERS = { address: ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined'],
                  thread: ['-fsanitize=thread'] }.freeze
@@ -187,50 +183,59 @@ class ErxFileCoreTest < Minitest::Test
     "a gate answer not kept for the record's retry" => ["\tpublish(im, index, &out, NULL);\n}\n", "\tim->slot[index].state = SLOT_KEPT;\n}\n", 'gate']
   }.freeze
 
+  # Every source compiles once per run under each sanitizer, and the modes of a sanitizer share one driver linked
+  # from its objects; a seeded fault compiles again only the one file it edits.
+  BUILDS = SANITIZERS.to_h do |sanitizer, flags|
+    [sanitizer, DriverBuild.new(name: "file-core-#{sanitizer}", root: ROOT, flags: FLAGS + flags,
+                                includes: [File.join(ROOT, 'include'), File.join(GEN, 'include'), File.join(ROOT, 'liberx')])]
+  end.freeze
+
   MODES.each_key do |mode|
     define_method("test_#{mode}") do
-      Dir.mktmpdir('erx-file-core-') do |work|
-        output, status = run_mode(build(work, CORE, MODES.fetch(mode)), mode)
-        assert status.success?, output
-        assert_equal "ok #{mode}\n", output.lines.grep(/\Aok /).join
-      end
+      build = BUILDS.fetch(MODES.fetch(mode))
+      output, status = build.run(driver(build), mode)
+      assert status.success?, output
+      assert_equal "ok #{mode}\n", output.lines.grep(/\Aok /).join
     end
   end
 
   def test_seeded_faults_are_caught
-    Dir.mktmpdir('erx-file-core-mutant-') do |work|
-      # A seeded copy includes the core's private header from beside it, as the core does.
-      File.write(File.join(work, 'erx_file_core_impl.h'), File.read(IMPL))
-      MUTANTS.each do |name, (original, replacement, mode, file)|
-        edited = file || CORE
-        source = File.read(edited)
-        assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
-        mutant = File.join(work, "#{name.delete('^a-z')}.c")
-        File.write(mutant, source.sub(original, replacement))
-        _, status = run_mode(build(work, mutant, MODES.fetch(mode), replaces: edited), mode)
-        refute status.success?, "seeded fault not caught by #{mode}: #{name}"
-      end
+    seeded = MUTANTS.each_with_index.map do |(name, (original, replacement, mode, file)), index|
+      edited = file || CORE
+      source = File.read(edited)
+      assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
+      build = BUILDS.fetch(MODES.fetch(mode))
+      [name, mode, build, edited, build.write("mutant-#{index}.c", source.sub(original, replacement))]
     end
+    failures = DriverBuild.in_parallel(seeded) do |name, mode, build, edited, mutant|
+      object, output, status = build.compile(mutant)
+      next "seeded fault #{name} does not build:\n#{output}" unless status.success?
+
+      program, output, status = build.link(objects(build).merge(edited => object).values, "driver-#{File.basename(mutant, '.c')}")
+      next "seeded fault #{name} does not link:\n#{output}" unless status.success?
+
+      "seeded fault not caught by #{mode}: #{name}" if build.run(program, mode).last.success?
+    end
+    assert failures.none?, failures.compact.join("\n\n")
   end
 
   private
 
-  # Builds the driver with source in place of the file it replaces, the session core by default.
-  def build(work, source, sanitizer, replaces: CORE)
-    program = File.join(work, "driver-#{File.basename(source, '.c')}-#{sanitizer}")
-    return program if File.exist?(program)
-
-    sources = [CORE, *SOURCES].map { |file| file == replaces ? source : file }
-    output, status = Open3.capture2e(COMPILER, *FLAGS, *SANITIZERS.fetch(sanitizer), '-I', File.join(ROOT, 'include'),
-                                     '-I', File.join(GEN, 'include'), '-I', File.dirname(source), '-I',
-                                     File.join(ROOT, 'liberx'), *sources, '-o', program, stdin_data: '')
-    assert status.success?, output
-    program
+  # The objects of a sanitizer's driver, by the source file each stands for; a seeded copy of the core includes
+  # the core's private header through the liberx include path, as the core does from beside it.
+  def objects(build)
+    build.once(:objects) do
+      built = DriverBuild.in_parallel([CORE, *SOURCES]) { |source| [source, *build.compile(source)] }
+      built.each { |source, _, output, status| assert status.success?, "#{source}:\n#{output}" }
+      built.to_h { |source, object| [source, object] }
+    end
   end
 
-  def run_mode(program, mode)
-    env = Erx::SanitizerEnvironment.call(compiler: COMPILER)
-    output, status = Open3.capture2e(env, 'gtimeout', '-k', '10', '300', program, mode, stdin_data: '')
-    [output, status]
+  def driver(build)
+    build.once(:driver) do
+      program, output, status = build.link(objects(build).values, 'driver')
+      assert status.success?, output
+      program
+    end
   end
 end

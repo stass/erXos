@@ -8,13 +8,9 @@
 # with stand-in owners by the driver of test/fixtures/file_serve_driver.h, one mode per case of
 # the design's tests, each with the seeded faults the case must fail on.
 
-require 'etc'
-require 'fileutils'
 require 'minitest/autorun'
-require 'open3'
-require 'tmpdir'
 require_relative '../../tools/lib/erx/generated'
-require_relative '../../tools/lib/erx/sanitizer_environment'
+require_relative 'driver_build_helper'
 
 class ErxFileServeTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -29,7 +25,6 @@ class ErxFileServeTest < Minitest::Test
              File.join(ROOT, 'liberx/erx_file_desc.c'), File.join(ROOT, 'liberx/erx_resolve.c'), File.join(ROOT, 'liberx/erx_tmp_tree.c'),
              File.join(GEN, 'liberx/generated/file_record.c'),
              *DRIVER.map { |part| File.join(ROOT, "test/fixtures/file_serve_#{part}.c") }].freeze
-  COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   FLAGS = ['-std=c17', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
            '-fno-sanitize-recover=undefined'].freeze
 MODES = %w[grants owners bounded words outlives exdev later moves generations lanes labels qids rows orphans rings
@@ -239,16 +234,14 @@ MUTANTS = {
     ["\tlane_finish(c, tag.entry);\n", "\terx_file_flight_finish(c, tag.entry);\n", 'answers'],
 }.freeze
 
-  # Every source is compiled once per run into WORK, and each driver is linked from those objects: the modes share
-  # two drivers, one with the plain lane and one with the hooked lane, and a seeded fault compiles again only the
-  # one file it edits. The compiles and the seeded faults' builds and runs go JOBS at a time.
-  WORK = Dir.mktmpdir('erx-file-serve-')
-  Minitest.after_run { FileUtils.remove_entry(WORK) }
-  JOBS = Etc.nprocessors
+  # Every source compiles once per run, and each driver links from those objects: the modes share two drivers, one
+  # with the plain lane and one with the hooked lane, and a seeded fault compiles again only the one file it edits.
+  BUILD = DriverBuild.new(name: 'file-serve', root: ROOT, flags: FLAGS,
+                          includes: [File.join(ROOT, 'include'), File.join(GEN, 'include'), File.join(ROOT, 'liberx')])
 
   MODES.each do |mode|
     define_method("test_#{mode}") do
-      output, status = run_mode(driver(hooked: hooked?(mode)), mode)
+      output, status = BUILD.run(driver(hooked: hooked?(mode)), mode)
       assert status.success?, output
       assert_equal "ok #{mode}\n", output.lines.grep(/\Aok /).join
     end
@@ -259,26 +252,19 @@ MUTANTS = {
       edited = File.join(ROOT, file || 'liberx/erx_file_serve.c')
       source = text(edited, hooked: hooked?(mode))
       assert_equal 1, source.scan(original).size, "mutant #{name} must edit exactly one place"
-      [name, mode, edited, write("mutant-#{index}.c", source.sub(original, replacement))]
+      [name, mode, edited, BUILD.write("mutant-#{index}.c", source.sub(original, replacement))]
     end
-    # The workers share the objects, so they are built here first, on this thread.
-    objects(hooked: true)
-    failures = in_parallel(seeded) do |name, mode, edited, mutant|
-      object, output, status = compile(mutant)
+    failures = DriverBuild.in_parallel(seeded) do |name, mode, edited, mutant|
+      object, output, status = BUILD.compile(mutant)
       next "seeded fault #{name} does not build:\n#{output}" unless status.success?
 
       objects = objects(hooked: hooked?(mode)).merge(edited => object)
-      program, output, status = link(objects, "driver-#{File.basename(mutant, '.c')}")
+      program, output, status = BUILD.link(objects.values, "driver-#{File.basename(mutant, '.c')}")
       next "seeded fault #{name} does not link:\n#{output}" unless status.success?
 
-      "seeded fault not caught by #{mode}: #{name}" if run_mode(program, mode).last.success?
+      "seeded fault not caught by #{mode}: #{name}" if BUILD.run(program, mode).last.success?
     end
     assert failures.none?, failures.compact.join("\n\n")
-  end
-
-  # Values computed once per run and shared by every test: the objects and the two drivers.
-  def self.once(key)
-    (@once ||= {}).fetch(key) { @once[key] = yield }
   end
 
   private
@@ -297,63 +283,24 @@ MUTANTS = {
 
   # The objects of a driver, by the source file each stands for.
   def objects(hooked:)
-    plain, lane = self.class.once(:objects) { compile_all }
+    plain, lane = BUILD.once(:objects) { compile_all }
     hooked ? plain.merge(LANE => lane) : plain
   end
 
   # The objects of every source and of the hooked lane, the plain ones by source file.
   def compile_all
-    lane = write('lane-hooked.c', text(LANE, hooked: true))
-    built = in_parallel([SERVE, *SOURCES, lane]) { |source| [source, *compile(source)] }
+    lane = BUILD.write('lane-hooked.c', text(LANE, hooked: true))
+    built = DriverBuild.in_parallel([SERVE, *SOURCES, lane]) { |source| [source, *BUILD.compile(source)] }
     built.each { |source, _, output, status| assert status.success?, "#{source}:\n#{output}" }
     objects = built.to_h { |source, object| [source, object] }
     [objects.except(lane), objects.fetch(lane)]
   end
 
   def driver(hooked:)
-    self.class.once([:driver, hooked]) do
-      program, output, status = link(objects(hooked: hooked), "driver-#{hooked ? 'hooked' : 'plain'}")
+    BUILD.once([:driver, hooked]) do
+      program, output, status = BUILD.link(objects(hooked: hooked).values, "driver-#{hooked ? 'hooked' : 'plain'}")
       assert status.success?, output
       program
     end
-  end
-
-  def write(name, source) = File.join(WORK, name).tap { |path| File.write(path, source) }
-
-  # Compiles one source into WORK, its object named by its path so that two files of one basename cannot meet.
-  def compile(source)
-    name = source.delete_prefix("#{WORK}/").delete_prefix("#{ROOT}/").tr('/', '-')
-    object = File.join(WORK, "#{name}.o")
-    output, status = Open3.capture2e(COMPILER, *FLAGS, '-I', File.join(ROOT, 'include'), '-I', File.join(GEN, 'include'),
-                                     '-I', File.join(ROOT, 'liberx'), '-c', source, '-o', object, stdin_data: '')
-    [object, output, status]
-  end
-
-  def link(objects, name)
-    program = File.join(WORK, name)
-    output, status = Open3.capture2e(COMPILER, *FLAGS, *objects.values, '-o', program, stdin_data: '')
-    [program, output, status]
-  end
-
-  # The block's result for each item, in the items' order, computed JOBS at a time.
-  def in_parallel(items)
-    queue = Queue.new
-    items.each_with_index { |item, index| queue << [item, index] }
-    queue.close
-    workers = Array.new([JOBS, items.size].min) do
-      Thread.new do
-        done = []
-        while (job = queue.pop)
-          done << [job.last, yield(job.first)]
-        end
-        done
-      end
-    end
-    workers.flat_map(&:value).sort_by(&:first).map(&:last)
-  end
-
-  def run_mode(program, mode)
-    env = Erx::SanitizerEnvironment.call(compiler: COMPILER)
-    Open3.capture2e(env, 'gtimeout', '-k', '10', '300', program, mode, stdin_data: '')
   end
 end
