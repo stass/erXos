@@ -1,0 +1,17 @@
+item(id: :live_host_link_session_choices_design, title: "live, host-link session: choices the design leaves open, to settle in design-live.md's...", severity: :medium) {
+  body(text: """
+    live, host-link session (`erlang/apps/erx_uart/src/erx_hostlink_session.erl`):
+    choices the design leaves open, to settle in design-live.md's "The host
+    link":
+    * Funs and ports in a reply are rendered `{'$fun', Text}` and
+      `{'$port', Text}` beside the design's `'$pid'` and `'$ref'`, and a reply
+      that fails the host grammar or the message limit becomes
+      `{error, system_limit}`; `message_max` bounds both directions, so a
+      release build's 8 KiB limit also bounds replies.
+    * The root (`erlang/apps/erx_uart/src/erx_hostlink.erl`) answers
+      `{open, Name}` for a facet the design lists whose service does not
+      exist yet with `{error, unsupported}`, and any other request, an
+      unlisted name included, with `{error, badarg}`.
+    """).
+  tag(name: :bug).
+}

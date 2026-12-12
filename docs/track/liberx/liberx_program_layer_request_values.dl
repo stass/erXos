@@ -1,0 +1,10 @@
+item(id: :liberx_program_layer_request_values, title: "liberx program layer, request values", severity: :low) {
+  body(text: """
+    liberx program layer, request values (`file.c`, `signal.c`, `pipe.c`): each request's value is
+    written term by term with `erx_etf_put_*` against the generated profile's types, which a host test's
+    stand-in checks with the generated request check; a generated C writer for each request case
+    (tools/lib/erx/abi_emit_profile.rb) would make a value that disagrees with abi/protocols/prog.txt
+    fail to build instead.
+    """).
+  tag(name: :bug).
+}

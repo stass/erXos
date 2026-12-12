@@ -1,0 +1,6 @@
+item(id: :is_not_drawn_erx_lvgl_icon, title: "`erx-lvgl`: `icon` is not drawn", severity: :low) {
+  body(text: """
+    `erx-lvgl` (`display/lvgl/erx_lvgl.c`): `icon` is not drawn.
+    """).
+  tag(name: :planned_feature).
+}

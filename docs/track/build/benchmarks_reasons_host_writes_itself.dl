@@ -1,0 +1,10 @@
+item(id: :benchmarks_reasons_host_writes_itself, title: "benchmarks, reasons the host writes itself", severity: :low) {
+  body(text: """
+    benchmarks, reasons the host writes itself (`timed_out`, `not_run`, a `rejected` cell's reason from
+    `BenchMeasurement.boot`): `BenchRecord::Cell` holds every reason to `BenchRecord::REASON`, but a refusal's
+    message, which embeds `JsonInput`'s reason and path names from the history destination, has no character-set
+    check of its own before it reaches the terminal; give the refusal messages the console line escaper or a test
+    that every refusal's text is plain.
+    """).
+  tag(name: :major_initiative).
+}

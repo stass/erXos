@@ -1,0 +1,12 @@
+item(id: :archive_license_expression_is_tools_lib, title: "`tools/lib/erx/lvgl.rb`, `Lvgl::Program::LICENSE`: the archive's license expression is...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/lvgl.rb`, `Lvgl::Program::LICENSE`: the archive's license expression is hand-kept against
+    `display/lvgl/lv_conf.h` and LVGL's sources, so an option turned on there (an image decoder, another font) or a
+    third-party file no option guards (as FrogFS's `decomp_raw.c`, which the Makefile leaves out) is not attributed
+    until the expression is edited too. Per-file attribution would read blob hashes from the submodule's tree at the
+    gitlink with a small path-to-license map, or check the archive's defining members (`llvm-nm --defined-only`)
+    against such a map. `src/misc/lv_lru.c` cites willcannings/C-LRU-Cache with no notice of its own; its upstream
+    license is unverified.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,8 @@
+item(id: :files_names_erx_facets_3_erx_fs_grants, title: "files, the names `erx_facets:files/3` and `erx_fs_grants:facet/3`", severity: :low) {
+  body(text: """
+    files, the names `erx_facets:files/3` and `erx_fs_grants:facet/3`: both build the facet of any
+    service served as a tree (windows, line, input and media too), and `erx_fs_grants:rights/1`'s `rw`
+    default cites only `abi/services/files.txt`; rename to say tree.
+    """).
+  tag(name: :bug).
+}

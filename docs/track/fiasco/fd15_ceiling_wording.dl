@@ -1,0 +1,5 @@
+item(id: :fd15_ceiling_wording, title: "FD15's CPU-ceiling downside wording", severity: :medium) {
+  serves(criterion: "downsides").
+  see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
+  asks(question: "Accept the proposed rewording of FD15's CPU-ceiling downside row?").
+}

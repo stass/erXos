@@ -1,0 +1,13 @@
+item(id: :storage_fat_dirty_flag_cleared_when, title: "storage, FAT's dirty flag cleared when a drive's volume goes idle", severity: :low) {
+  body(text: """
+    storage, FAT's dirty flag cleared when a drive's volume goes idle
+    ([design-storage.md](design-storage.md#removable-media-fat)): the FAT server sets the flag before a
+    volume's first change and clears it only at the volume's finish, so a stick pulled without `eject`
+    after any write mounts read-only on erXos until another machine repairs it. Clearing the flag after a
+    batch with nothing waiting, and setting it again before the next change, would leave a stick pulled
+    while idle clean and keep "a volume whose flag is clear has no change half made"; it costs two
+    flushes for each burst of writes and wear on the FAT's first sector, neither measured.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+  tag(name: :planned_feature).
+}

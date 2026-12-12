@@ -1,0 +1,13 @@
+item(id: :runtime_local_decode_echoed_reference, title: "Runtime, local decode of an echoed reference, `external.c` `dec_term` with no connection", severity: :medium) {
+  body(text: """
+    Runtime, local decode of an echoed reference, `external.c` `dec_term` with no
+    connection: a local `binary_to_term/1` promotes the words of a table or resource
+    reference to the live table or resource, as stock does (design-runtime, "Representation
+    and aliases"). A peer that was given a table id, or learned its words, can send them
+    back inside a binary; local code that decodes that binary with `binary_to_term/1` then
+    acts on the live table on the peer's behalf, a confused deputy. A service must not
+    `binary_to_term/1` a binary another domain sent and then use a reference in it as a
+    table or resource; nothing enforces that.
+    """).
+  tag(name: :security_residual).
+}

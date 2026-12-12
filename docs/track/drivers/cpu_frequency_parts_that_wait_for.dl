@@ -1,0 +1,11 @@
+item(id: :cpu_frequency_parts_that_wait_for, title: "CPU frequency, the parts that wait for a consumer", severity: :low) {
+  body(text: """
+    CPU frequency, the parts that wait for a consumer ([design-frequency.md](plan.md#order-of-work-frequency-control)):
+    the design's package 7, each part with its first consumer: `erx_cpufreq:hold/3` for a process of the system domain
+    (a battery's or a temperature's cap, as a level or as a power), the `pace` facet with `erx_pace` (first for the
+    display's frame), the rows and runtime priorities that place work below `ERX_URGENCY_BACKGROUND`, a row's energy allowance, and speed and
+    placement for a machine with two CPU clocks.
+    """).
+  see(target: "docs/plan.md#order-of-work-frequency-control").
+  tag(name: :planned_feature).
+}

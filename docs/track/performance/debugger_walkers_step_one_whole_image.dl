@@ -1,0 +1,5 @@
+item(id: :debugger_walkers_step_one_whole_image, title: "debugger, the walkers' step: one whole-image dump per kernel link", severity: :low) {
+  body(text: """
+    **debugger, the walkers' step: one whole-image dump per kernel link.** `tools/lib/erx/debug_walkers.rb` resolves `fiasco/erx_walkers.txt` against one whole-image llvm-dwarfdump of `kernel.debug` (`TypeLayout::Image`), as a build step memoized on the debug image, the walker file, `abi/inspection.txt` and the generator, so only a kernel link or a walker change pays it. On the Apple M-series development host, LLVM 23.1.3, over the fork's development kernel: dump and parse 5.2 s, resolving the thread walk 0.9 s, the `base Thread` scan of every class's bases 0.21 s; the dump is 186 MB, against the reader's 256 MiB cap (`DUMP_BYTES_MAX`). Settled by the step's time beside the kernel's link time in a `tools/erx check-qemu` build after a one-line kernel change; fix if it is a noticeable share: parse only the units that define the walkers' classes and their bases.
+    """).
+}

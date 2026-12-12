@@ -1,0 +1,11 @@
+item(id: :build_include_erx_device_kinds_h_tools, title: "build, `include/erx/device_kinds.h` and `tools/lib/erx/device_reach.rb`", severity: :medium) {
+  body(text: """
+    build, `include/erx/device_kinds.h` (`erx_root_devices`) and `tools/lib/erx/device_reach.rb`: a
+    root device's PERIPHERAL is stated, not tied to the generated accessors its shim includes
+    (`liberx/backend/fiasco/rng200.c` includes `erx/hw/rng200.h`), so a row naming the wrong
+    peripheral makes the reach proof size the wrong block, and a smaller one passes an overrun of
+    the row's pages. Derive the shim's generated header from the column, or check that each root
+    shim includes `erx/hw/PERIPHERAL.h`.
+    """).
+  tag(name: :bug).
+}

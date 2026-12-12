@@ -1,0 +1,9 @@
+item(id: :network_mint_grant_start_that_crashes, title: "network, `erx_net_erxos` mint: a grant start that crashes after the export answers...", severity: :low) {
+  body(text: """
+    network, `erx_net_erxos` mint: a grant start that crashes after the export answers
+    `{error, {Reason, Stack}}` to the domain service unchanged, so the network domain's
+    internal terms (its `Limits` among them) reach the system domain's refusal log. Map any
+    answer other than `{error, atom()}` to a fixed `{error, start_failed}`.
+    """).
+  tag(name: :bug).
+}

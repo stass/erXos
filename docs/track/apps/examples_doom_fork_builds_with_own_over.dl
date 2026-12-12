@@ -1,0 +1,10 @@
+item(id: :examples_doom_fork_builds_with_own_over, title: "examples, the Doom fork builds with its own `run.rb` over erXos's internal build...", severity: :low) {
+  body(text: """
+    examples, the Doom fork (`examples/doom/doom`) builds with its own `run.rb` over erXos's internal
+    build library and keeps `app.txt` in `app/`, where docs/design-packaging.md ("Examples") has a `Makefile`
+    over the SDK's `sdk.mk` and `app.txt` at the fork's root, so `tools/erx app run examples/doom/doom` finds
+    no app. Waits on the SDK (`sdk.mk`) and `tools/erx app run`; then the fork moves to the design in commits
+    of its own and the gitlink is re-pinned.
+    """).
+  tag(name: :bug).
+}

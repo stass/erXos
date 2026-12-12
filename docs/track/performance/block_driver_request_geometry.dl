@@ -1,0 +1,5 @@
+item(id: :block_driver_request_geometry, title: "The block driver's request geometry", severity: :low) {
+  body(text: """
+    **The block driver's request geometry.** `erx_blk` posts three segments per request (header, sectors, status), so its 16-descriptor queue holds five requests while the pool reserves sixteen 32785-byte buffers, eight of which no request can reach (eight two-descriptor flushes take the rest), whose odd length shares cache lines. Two segments and a cache-line-rounded buffer would double the requests in flight. Settled by read throughput under HVF.
+    """).
+}

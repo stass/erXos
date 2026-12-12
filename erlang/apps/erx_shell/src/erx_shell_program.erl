@@ -16,7 +16,7 @@ hold with `einval`, and since every other field of the spec is the
 shell's own and checked here or by `within` (erx_shell_runner), run/4
 reads that refusal as `not found`; a `within` path the handler cannot
 parse is refused with `einval` too, which then also reads as `not found`
-(docs/track/shell.dl).
+(docs/track/shell).
 A domain that runs no command server starts no program, and there every
 such name is not found.
 
@@ -91,7 +91,7 @@ run(Image, Args, Within, #{name := Name, cwd := Cwd, env := Vars} = Ctx) ->
 %% (docs/design-programs.md, "What a program can start"): the session's
 %% whole namespace holds it with `rx`, and `within`'s grants are read-only
 %% and run nothing, so only a program `within` does not narrow holds the
-%% right (docs/track/shell.dl, "Planned features", `within`). What a holder
+%% right (docs/track/shell, "Planned features", `within`). What a holder
 %% starts is still only what its namespace reaches with `rx`.
 spawn_right(all) -> true;
 spawn_right(Paths) when is_list(Paths) -> false.

@@ -1,0 +1,6 @@
+item(id: :kernel_first_use_hash_large_boot_image, title: "kernel, first-use hash of large boot image files", severity: :medium) {
+  body(text: """
+    **kernel, first-use hash of large boot image files.** The kernel checks each boot image file's BLAKE3 hash at its first map or read with the portable code, since it executes no FP or SIMD instruction (K10 in [design-kernel.md](design-kernel.md)); a large file mapped on demand, such as ML weights, pays the full portable cost at its first map. Measure portable against NEON throughput on QEMU `virt` (HVF) and the Pi 4, and a large file's first-map latency, once boot image format version 2 lands. Fixes: one bracketed kernel routine that saves the thread's FP state and hashes with NEON, the only exception to K10's scan; or checking the largest files in `bootstrap`, which may use NEON.
+    """).
+  see(target: "docs/design-kernel.md").
+}

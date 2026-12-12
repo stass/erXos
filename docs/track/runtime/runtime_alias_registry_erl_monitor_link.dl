@@ -1,0 +1,11 @@
+item(id: :runtime_alias_registry_erl_monitor_link, title: "Runtime, alias registry, `erl_monitor_link.c` `erts_monotor_tree_lookup_insert`", severity: :low) {
+  body(text: """
+    Runtime, alias registry, `erl_monitor_link.c` `erts_monotor_tree_lookup_insert` (stock
+    OTP's spelling): it does not keep the registry, and it has no caller; delete it, or hook it
+    as the tree's insert is. `erts_monitor_tree_replace` keeps it: its callers (`bif.c`,
+    `erl_proc_sig_queue.c`) move an alias state to a monitor of the same key and owner, or
+    swap node monitors, which hold no alias; an ASSERT there that key and alias state match
+    would keep it so.
+    """).
+  tag(name: :bug).
+}

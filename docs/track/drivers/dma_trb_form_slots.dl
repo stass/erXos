@@ -1,0 +1,6 @@
+item(id: :dma_trb_form_slots, title: "DMA, the TRB form's slots", severity: :low) {
+  body(text: """
+    DMA, the TRB form's slots (`command_event` in `erx_device_trb_form.c`): an Enable Slot success naming slot 0, a slot past the layout's or one already enabled enables nothing and is answered as a plain success, where a value the controller cannot rightly write should fail the event with ECORRUPT (checked before `erx_dma_ledger_complete_command` changes the ledger); the slot's state is two parallel arrays (`enabled`, and `addressed` whose nonzero `route_speed` means addressed) that one per-slot record would join; and the fuzz target's honest command completion leaves the slot field 0, so a script's Enable Slot never enables a slot and Disable Slot then Enable Slot then Address Device goes unfuzzed.
+    """).
+  tag(name: :bug).
+}

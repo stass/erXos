@@ -1,0 +1,10 @@
+item(id: :musl_strerror_17_texts_taken_from, title: "musl, strerror: the 17 texts taken from FreeBSD's `lib/libc/gen/errlst.c` are a...", severity: :medium) {
+  body(text: """
+    musl, strerror (`musl/src/errno/__strerror.h`, `test/host/abi_errno_test.rb`): the 17 texts taken
+    from FreeBSD's `lib/libc/gen/errlst.c` are a hand-kept copy that no test compares, while the signal table's
+    descriptions are checked against a pinned `siglist.c`. Pin `errlst.c` in deps.lock (`freebsd-errlst`), name it
+    in design.md's dependency row beside `sys/sys/errno.h`, and compare each FreeBSD-sourced text with it, or give
+    `errno` rows a description column and generate them.
+    """).
+  tag(name: :bug).
+}

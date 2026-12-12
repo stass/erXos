@@ -1,0 +1,12 @@
+item(id: :storage_remaining_parts_newfs_msdos, title: "storage, `newfs_msdos`'s remaining parts", severity: :medium) {
+  body(text: """
+    storage, `newfs_msdos`'s remaining parts ([design-newfs-msdos.md](design-newfs-msdos.md)):
+    the FreeBSD 15.1 goldens (`test/fixtures/newfs_msdos/freebsd-15.1.txt`) and the host test over
+    them, with the property test over random options; the FAT server's boot-sector and FSInfo readers
+    moved onto `abi/formats/fat.txt`; erXos's two test images beside fsimg's for every suite that reads
+    `ERX_FAT_IMAGES`; FreeBSD's `fsck_msdosfs -n` in the oracle guest at the milestone gate; and the
+    `usb` QEMU case. The command, its verdict and its host tests are built.
+    """).
+  see(target: "docs/design-newfs-msdos.md").
+  tag(name: :planned_feature).
+}

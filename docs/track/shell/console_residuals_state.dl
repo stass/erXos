@@ -1,0 +1,12 @@
+item(id: :console_residuals_state, title: "console, residuals to state", severity: :low) {
+  body(text: """
+    console, residuals to state: processes the system shell starts
+    are system-domain processes and outlive its login; a development
+    manifest does not have to mark the UART secure, though development
+    builds assume it; host-link login failures count in the UART's class
+    and can lock a name out there
+    ([design-live.md](design-live.md#security)).
+    """).
+  see(target: "docs/design-live.md#security").
+  tag(name: :planned_feature).
+}

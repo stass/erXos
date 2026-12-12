@@ -1,0 +1,16 @@
+item(id: :files_mark_on_tree_domain_serves_for, title: "files, the `links none` mark on a tree a domain serves for itself", severity: :medium) {
+  body(text: """
+    files, the `links none` mark on a tree a domain serves for itself (`erlang/apps/erx/src/erx_ns.erl`,
+    `mount_own/2`; `otp/erts/preloaded/src/erx_facets.erl`, `table/1`;
+    [design-app-trees.md](design-app-trees.md#links)): an own entry carries the interface its declaration gives
+    the service only because `mount_own/2` mounts it as `{own, Name, Grant}` and looks the name up; the same grant
+    handle mounted through `erx_ns:mount/3` is a plain `{grant, Pid, Tree}` entry with no interface, so its
+    resolution follows links. No caller mounts an own handle that way, so the mark holds by enumeration of
+    callers. The fix makes it hold by construction: the handle `erx_fs_grants:own/1,2` returns (or its grant's
+    server) carries the interface the declaration gives its service, every entry on that grant is marked from
+    it, and the `{own, Name, Grant}` request form and the name it keeps go. It changes the opaque
+    `erx_fs:grant_handle()` and the `{grant, Pid, Tree}` provider every reader of a table matches.
+    """).
+  see(target: "docs/design-app-trees.md#links").
+  tag(name: :security_residual).
+}

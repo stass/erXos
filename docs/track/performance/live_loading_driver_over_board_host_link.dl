@@ -1,0 +1,6 @@
+item(id: :live_loading_driver_over_board_host_link, title: "live, loading a driver over a board's host link", severity: :low) {
+  body(text: """
+    **live, loading a driver over a board's host link** ([design-live.md](design-live.md#performance)): the time of a load over UART3 at 115,200 baud is the line's arithmetic from module sizes, about 1.7 s for `erx_genet`, not a measurement, and the missing-blob exchange's round trips and the `put` terms' encoding add to it. Settled by timing `tools/erx load --tty` of `erx_genet` on a Raspberry Pi 4, with the blob missing and with it held.
+    """).
+  see(target: "docs/design-live.md#performance").
+}

@@ -1,0 +1,7 @@
+item(id: :fiasco_backend_race_runs_at_4_cpus_tools, title: "Fiasco backend, `tools/lib/erx/native_semaphore_race.rb`: the race runs at 4 CPUs...", severity: :low) {
+  body(text: """
+    Fiasco backend, `tools/lib/erx/native_semaphore_race.rb`: the race runs at 4 CPUs under HVF only, as
+    `make check-native-seeds` runs it, and never under TCG.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,14 @@
+item(id: :record_lane_pair_key, title: "files, the packer and the domain service decide a record-lane pair by different keys", severity: :medium) {
+  body(text: """
+    The packer's file_pairs (tools/lib/erx/manifest.rb) counts a pair for a facet row whose
+    service's interface `files_grant` checks, while erx_domain_mints:pair_files/3 makes lanes
+    for a pair whose server row serves a service whose name is in ?ERX_FILES_GRANT_SERVICES.
+    ?ERX_FILES_GRANT_SERVICES is a flat list of names over every server, the system domain's svc
+    trees included, so a configured server's service of another interface named like any files
+    service gets lanes the packer did not count, and its outer budget falls short by about 2 MiB
+    a lane: the connection's carve, or a later one, fails. One owner of the
+    key, a generated list or the interface's grant checker on both sides, closes it.
+    """).
+  see(target: "docs/design-domains.md#record-lanes").
+  tag(name: :bug).
+}

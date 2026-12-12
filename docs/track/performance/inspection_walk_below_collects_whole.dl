@@ -1,0 +1,5 @@
+item(id: :inspection_walk_below_collects_whole, title: "inspection, a `/proc` walk below `/proc/processes` collects the whole listing", severity: :medium) {
+  body(text: """
+    **inspection, a `/proc` walk below `/proc/processes` collects the whole listing.** Each walk step asks `{exists, Path}` (`erx_procfs_core:walk/3`), and the step to `/proc/processes` collects every domain's processes from every agent, so `cat /proc/processes/*/status` costs O(N^2) records for N files. Settled by that command at 100 and 1,000 processes. Fixes: an existence query answered without collecting a listing, or a walk that skips the question for a schema-declared directory whose child it asks anyway.
+    """).
+}

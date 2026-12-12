@@ -1,0 +1,10 @@
+item(id: :runtime_native_root_does_not_read, title: "runtime, `liberx/backend/fiasco`: the native root does not read the release's...", severity: :medium) {
+  body(text: """
+    runtime, `liberx/backend/fiasco`: the native root does not read the release's manifest: its page takes
+    `erx.arg=WORD` alone, with `system_args`, `limits`, `pack_flags` and `release_addr` empty, and no archive holds
+    a native root with these release files. `liberx/backend/core/boot_manifest.c` is the reader to link, and
+    `Erx::Release.differences` the comparison `test/integration/runtime_release_test.rb` runs over two hosted packs
+    until then.
+    """).
+  tag(name: :bug).
+}

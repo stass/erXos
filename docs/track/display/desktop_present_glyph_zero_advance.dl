@@ -1,0 +1,9 @@
+item(id: :desktop_present_glyph_zero_advance, title: "desktop, a present glyph of zero advance", severity: :medium) {
+  body(text: """
+    desktop, a present glyph of zero advance (`tools/lib/erx/glyphs.rb` `place`, design-desktop-programs "The
+    glyph step"): width 0 is how a subfont marks a missing glyph, so a glyph whose advance rounds to 0 reads as
+    missing too. Inter has U+200B (zero width space) at advance 0, inside the theme's range `2000-206F`, so the
+    renderer would draw a replacement box for it. Take the format controls out of the ranges, or decide another mark.
+    """).
+  tag(name: :bug).
+}

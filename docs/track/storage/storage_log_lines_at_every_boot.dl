@@ -1,0 +1,10 @@
+item(id: :storage_log_lines_at_every_boot, title: "storage, log lines at every boot", severity: :low) {
+  body(text: """
+    storage, log lines at every boot (`erlang/apps/erx_blk/src/erx_blk_service.erl`
+    `image_windows/0`, `mount_images/0`): in the storage domain the driver logs that the manifest
+    cannot be read and that no image is served or mounted on every normal boot, which reads as an
+    error. Skip the manifest read outside the system domain, or log it once as information,
+    until the image placement reaches the holder's boot page (the release image item above).
+    """).
+  tag(name: :planned_feature).
+}

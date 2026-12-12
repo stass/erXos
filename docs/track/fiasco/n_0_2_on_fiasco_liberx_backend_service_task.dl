@@ -1,0 +1,9 @@
+item(id: :n_0_2_on_fiasco_liberx_backend_service_task, title: "0.2 on Fiasco, `liberx/backend/fiasco/service_task.c`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco/service_task.c` (`:747-750`): a memory object records its
+    `ERX_MEM_JIT` flag at its create, and `erx_mem_copy` refuses a JIT object with `ERX_ETYPE`, as the call table
+    says ([design-fiasco.md](design-fiasco.md#the-call-table)).
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  tag(name: :major_initiative).
+}

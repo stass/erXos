@@ -1,0 +1,14 @@
+item(id: :storage_fsck_fat_fsck_t_fat, title: "storage, `fsck_fat` and `fsck -t fat`", severity: :medium) {
+  body(text: """
+    storage, `fsck_fat` and `fsck -t fat` ([design-fsck-fat.md](design-fsck-fat.md)): the
+    commands are built (`erx_cmd_fsck_fat`, `erx_cmd_fsck`) with their host cases. Left: the FreeBSD
+    15.1 oracle runs ("The oracle") and the `usb` suite case ("QEMU case"); the report's line under
+    each finding saying what its repair changes and the bytes a file loses, and its summary line of
+    files and free clusters ("The report"), both of which need `erx_fat_check` to answer them, since
+    its findings carry neither; and the release build reading `-erx_heap(16)`, which both commands
+    declare and nothing reads yet ([design-shell.md](design-shell.md), "A command's heap"). Review findings left open: the report's first line reads the boot sector again for the type, which `erx_fat_check:check/2` should answer with its findings; a refused read names its sector, not its cause (`PATH: read failed: CAUSE`); `fsck` checks a volume path's shape, not that `/media/diskN/sN` exists, so a missing drive reads as `no raw sectors in this session`; an answer line over 64 KiB or a closed standard input ends `fsck_fat` with that error, not 8 (nothing is written); and the report path in `erx_cmd_fsck_fat` decides and prints in the same functions, where a pure decision of lines and status would be clearer.
+    """).
+  see(target: "docs/design-fsck-fat.md").
+  see(target: "docs/design-shell.md").
+  tag(name: :planned_feature).
+}

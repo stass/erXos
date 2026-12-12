@@ -1,0 +1,13 @@
+item(id: :lease_lease_makes_for_erlang_apps_erx, title: "`erlang/apps/erx_win/src/erx_pixels.erl`, The lease: a lease `lend/3` makes for a...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_win/src/erx_pixels.erl`, [The lease](design-display.md#the-pixel-area): a lease
+    `lend/3` makes for a holder other than the range's owner can be taken by that holder's program port like any, so
+    "a program maps only a range its handler owns" holds only because `erx_draw_conn`, the one caller of `lend/3`,
+    starts no port. Nothing widens today, since every process of the domain can open the area, but make it hold by
+    construction: a lease whose holder is not the owner is one no port takes (a flag of `erx_area:lend`, checked by
+    `erx_area_lease_take`). The same "taken" knowledge would let an owner's second lend of a lease it still holds
+    untaken answer `ebusy` instead of waiting for a return only it can cause; today every failed start unlends.
+    """).
+  see(target: "docs/design-display.md#the-pixel-area").
+  tag(name: :stopgap_replacement).
+}

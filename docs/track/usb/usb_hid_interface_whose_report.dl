@@ -1,0 +1,10 @@
+item(id: :usb_hid_interface_whose_report, title: "USB, a HID interface whose report-descriptor read always times out", severity: :low) {
+  body(text: """
+    USB, a HID interface whose report-descriptor read always times out (`erx_usb_hid`,
+    `erx_usb_bus_core`): a timeout counts toward `usb_function_restarts_max`, so a non-boot interface that times
+    out every time is restarted to the limit and then the whole device is given up, a composite keyboard's
+    working interface with it. Fails safe (replugging recovers it). If it shows up, end such an interface
+    unusable once past the limit instead of detaching the device.
+    """).
+  tag(name: :bug).
+}

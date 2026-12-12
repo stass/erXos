@@ -1,0 +1,8 @@
+item(id: :fails_with_otp_erts_emulator_test, title: "`otp/erts/emulator/test/process_SUITE.erl`: `max_heap_size_test/5` fails with...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/test/process_SUITE.erl`: `max_heap_size_test/5` fails with `{badmatch, noproc}` under a runner
+    with no common_test, because `ct:log` delays its monitor past the process's death. It needs a run under `ct_run` to tell
+    whether this is the runner alone.
+    """).
+  tag(name: :stopgap_replacement).
+}

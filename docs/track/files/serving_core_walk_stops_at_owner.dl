@@ -1,0 +1,13 @@
+item(id: :serving_core_walk_stops_at_owner, title: "files, a walk through complete names that stops past its first name goes to the owner", severity: :low) {
+  body(text: """
+    **files, a walk through complete names that stops past its first name goes to the
+    owner.** The serving core answers a walk through complete names when it reaches every
+    name, and `ENOENT` when the first name is absent, but a name absent past the first, a
+    link met on the way, or a name whose node has no resident row goes to the owner, which
+    answers the stopped walk with its qids. Answering the stopped walk at the core needs the
+    walked reply's head and qids built there; measure first how often `/data` walks stop
+    past their first name.
+    """).
+  see(target: "liberx/erx_file_serve.c").
+  see(target: "docs/design-file-requests.md#the-serving-core").
+}

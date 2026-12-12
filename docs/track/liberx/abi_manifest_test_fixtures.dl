@@ -1,0 +1,10 @@
+item(id: :abi_manifest_test_fixtures, title: "ABI, the manifest test fixtures", severity: :low) {
+  body(text: """
+    ABI, the manifest test fixtures (`test/fixtures/abi_manifest_fixture.rb`,
+    `test/fixtures/abi_erlang_fixture.rb`, `test/fixtures/erx_abi_reader_tests.erl`, and
+    `test/host/abi_schema_test.rb`'s header size, `496`): their byte offsets
+    are written by hand and shifted by hand each time `erx_manifest`'s header grows in
+    `abi/manifest.txt`. A generator that derives them from the layout is missing.
+    """).
+  tag(name: :bug).
+}

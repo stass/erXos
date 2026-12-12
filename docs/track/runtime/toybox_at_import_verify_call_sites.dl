@@ -1,0 +1,9 @@
+item(id: :toybox_at_import_verify_call_sites, title: "toybox: at import, verify the `vfork` and `exec` call sites of toybox 0.8.15 and the...", severity: :low) {
+  body(text: """
+    toybox: at import, verify the `vfork` and `exec` call sites of
+    toybox 0.8.15 and the list of applets left out
+    ([design-programs.md](design-programs.md)).
+    """).
+  see(target: "docs/design-programs.md").
+  tag(name: :planned_feature).
+}

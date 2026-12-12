@@ -1,0 +1,11 @@
+item(id: :shell_escaping_shell_own_diagnostics, title: "shell, escaping the shell's own diagnostics", severity: :low) {
+  body(text: """
+    shell, escaping the shell's own diagnostics: `whatis`'s `not
+    found` and a runner's fault text name what may come from a shared file
+    system and reach descriptor 2 raw, as in rc. Decide whether the runner
+    applies the line escaper to the shell's `{write, 2, _}` text
+    ([design-shell.md](design-shell.md)).
+    """).
+  see(target: "docs/design-shell.md").
+  tag(name: :bug).
+}

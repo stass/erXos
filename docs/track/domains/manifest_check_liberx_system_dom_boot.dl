@@ -1,0 +1,17 @@
+item(id: :manifest_check_liberx_system_dom_boot, title: "manifest check, `liberx/system/dom_boot_view.c`, `tools/host/dom_plan.c`", severity: :medium) {
+  body(text: """
+    manifest check, `liberx/system/dom_boot_view.c`, `tools/host/dom_plan.c`: the
+    host planner builds the boot view from the packed manifest with the root's own builder,
+    but three things still rest on two sides. (1) The boot order and the introductions come
+    from Ruby's rows as plan lines, not from the packed `boot_order` and `introductions`
+    tables, and a domain's id (`ERX_SYSTEM_DOMAIN_ID + 1 +` its place) and each party's lane
+    side are the planner's rule alone; put the walk of both tables in one pure function the
+    boot sequencer will call too. (2) Each file's `offset` and `size` are 0 on the host while
+    the root reads the entry's span, so a release slice's `STEP_MAP` size differs between
+    the plan checked and the plan applied; pass the spans once the pack is laid out. (3)
+    Whether an entry starts with an image manifest is `row['image']` in `plan_file` and
+    `row.key?('plan')` in `PackWire#write_image`; one helper should give an entry's head
+    for both.
+    """).
+  tag(name: :bug).
+}

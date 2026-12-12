@@ -7003,7 +7003,7 @@ other than the CPU's, where a physical address would be wrong
   domain's device service creates one, once per device, at the device's
   first give (**Lifetime** below), so a driver never pays for it; how
   that one long call meets the bounded-path rule is on the performance
-  watch list ([docs/track/performance.dl](track/performance.dl)).
+  watch list ([docs/track/performance](track/performance)).
   `erx_mem_dma_addr(mem, offset)`, which needs `PHYS`, returns the
   device's address for an offset in it, through the device's range,
   which the device's record carries from the same walk over the same

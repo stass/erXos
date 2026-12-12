@@ -1,0 +1,5 @@
+item(id: :network_pi_4_network_domain_memory_is, title: "network, the Pi 4 network domain's memory is not measured", severity: :medium) {
+  body(text: """
+    **network, the Pi 4 network domain's memory is not measured.** `config/manifest/development.txt` gives the network domain QEMU virt's 36 MiB, measured over `erx_virtio_net`; over `erx_genet`, whose two queues hold 256 buffers of 1,536 bytes each, it is unmeasured. Measure the domain's pool pages on the board, as the net_device suite's network-domain cell does on QEMU, after a DHCP lease, `ping -c 3` and a 1 MiB TCP echo, and size the row from it.
+    """).
+}

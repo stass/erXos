@@ -1,0 +1,18 @@
+# Open work on Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
+
+item(id: :n_0_2_on_fiasco_tools_lib_erx_manifest, title: "0.2 on Fiasco, `tools/lib/erx/manifest.rb`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `tools/lib/erx/manifest.rb`: property 19's clause 9
+    ([design-packaging.md](design-packaging.md#the-builds-check)) is not built, so nothing shares out the
+    page index's labels, the task table's `ERX_FIASCO_TASK_ROWS` or the threads' share of the root's slot pool
+    (`ERX_FIASCO_POOL_THREAD_PAIRS`) by per-domain thread, object and mapping limits, which the limits
+    records gain with their enforcement (the first release build item below), and one
+    domain can run the pool or the task table dry for every other, whose creates then answer `ERX_ENOMEM`.
+    The figures the clause reads are the ABI generator's, the backend's own (`fiasco_page_labels`,
+    `fiasco_task_rows`, `fiasco_pool_thread_pairs`; design-fiasco.md, "Where the figures clause 9 reads
+    have one source"). Seeded fault: the clause leaving the pool out, under which a manifest whose thread
+    limits pass the threads' share passes.
+    """).
+  see(target: "docs/design-packaging.md#the-builds-check").
+  tag(name: :major_initiative).
+}

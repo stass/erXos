@@ -1,0 +1,11 @@
+item(id: :display_field_wctl_current, title: "display, `wctl`'s `current` field", severity: :low) {
+  body(text: """
+    display, `wctl`'s `current` field (`erlang/apps/erx_display/src/erx_window.erl:101`): the field
+    rio defines as whether the window takes the keyboard is filled from whether the window is shown, so
+    every shown window reads `current`, and a change of the current window gives no window a new `wctl`
+    record. Report the overlapping policy's current window there and send the record on a change;
+    find and act's palette needs both to close when another window is picked (the [Medium] find and act item
+    under "Planned features").
+    """).
+  tag(name: :bug).
+}

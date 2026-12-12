@@ -1,0 +1,11 @@
+item(id: :abi_medium_txt_medium_layout_sizes, title: "abi/medium.txt: the medium layout's sizes follow the rule of docs/design-storage.md...", severity: :medium) {
+  body(text: """
+    abi/medium.txt: the medium layout's sizes (the record's partition 8 MiB, each slot 256 MiB (boot 192 MiB,
+    system 63 MiB), the vault's partition 64 MiB, the data partition at least 128 MiB, every boundary on 1 MiB) follow
+    the rule of docs/design-storage.md ("The boot medium's table"), at least twice the largest boot image and EROFS image
+    erXos packs; nothing flags a release that passes half its partition, the point where the rule asks the
+    layout to grow (the packer refuses only one that does not fit). They are not yet checked against the Pi firmware's
+    needs of the record's and the slots' FAT partitions, and each slot's signature window is not in the layout yet.
+    """).
+  tag(name: :planned_feature).
+}

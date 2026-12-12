@@ -1,0 +1,5 @@
+item(id: :packer_fsimg_on_every_build, title: "packer, fsimg on every build", severity: :low) {
+  body(text: """
+    **packer, fsimg on every build.** `ProductionImage#assemble` and every test image write the slot's system partition image and each package's image with `fsimg cW`, which also verifies them. Measure the added wall time of a production build; fix: cache each image by the digest of its inputs.
+    """).
+}

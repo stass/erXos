@@ -1,0 +1,10 @@
+item(id: :lane_writer_liberx_erx_c_write_header, title: "Lane writer, `liberx/erx_lane.c` `lane_write_header`", severity: :medium) {
+  body(text: """
+    Lane writer, `liberx/erx_lane.c` `lane_write_header`: the record
+    header is packed by hand from the generated offsets, because the ABI
+    generator emits only `_decode` for `wire_le` layouts; a field whose width
+    changed in `abi/erx_abi.txt` would be written at its old width. Emit an
+    `_encode` for `wire_le` layouts and call `erx_lane_rec_encode`.
+    """).
+  tag(name: :bug).
+}

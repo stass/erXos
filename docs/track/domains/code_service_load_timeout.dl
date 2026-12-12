@@ -1,0 +1,11 @@
+item(id: :code_service_load_timeout, title: "code service, load timeout", severity: :low) {
+  body(text: """
+    code service, load timeout (`erlang/apps/erx_code/src/erx_code.erl`): a
+    caller of `erx_code:call/1` waits 60 s; a load still running then goes on and
+    may finish, while the caller exits with a timeout. design-live.md ("The
+    deadline") has the service end every load it starts and the facet wait
+    for its answer with no deadline of its own; until then the install facet
+    must report such a call's outcome as unknown, not as failed.
+    """).
+  tag(name: :planned_feature).
+}

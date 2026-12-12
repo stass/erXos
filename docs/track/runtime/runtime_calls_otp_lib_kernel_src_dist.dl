@@ -1,0 +1,6 @@
+item(id: :runtime_calls_otp_lib_kernel_src_dist, title: "runtime, `otp/lib/kernel/src/dist_util.erl`: `gen_challenge/0` calls...", severity: :medium) {
+  body(text: """
+    runtime, `otp/lib/kernel/src/dist_util.erl`: `gen_challenge/0` calls `statistics(runtime)`, which fails with `notsup`, so a distribution handshake ends there. No `1>` reaches it; the first carrier does.
+    """).
+  tag(name: :bug).
+}

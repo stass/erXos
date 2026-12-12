@@ -1,0 +1,10 @@
+item(id: :qemu_harness_raspi4b_suite_firmware, title: "QEMU harness, the raspi4b suite's firmware framebuffer stand-in", severity: :medium) {
+  body(text: """
+    QEMU harness, the raspi4b suite's firmware framebuffer stand-in (`tools/lib/erx/raspi4b_firmware_fb.rb`,
+    `test/raspi4b/firmware_fb.c`): the program writes the model's screen at cell addresses compiled in from the tree,
+    so only the order of `Raspi4bShell#boot`'s steps keeps a later edit of the tree from moving the cells, and a
+    moved cell has the program write over the tree, so bootstrap prints nothing. Have the program find its unique
+    placeholder words in the loaded tree instead, so no edit can move them.
+    """).
+  tag(name: :stopgap_replacement).
+}

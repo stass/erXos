@@ -1,0 +1,9 @@
+item(id: :live_host_link_9p_bridge, title: "live, host link's 9P bridge", severity: :low) {
+  body(text: """
+    live, host link's 9P bridge (`erlang/apps/erx_uart/src/erx_hostlink_9p.erl`):
+    its counts (discarded, stray replies) reach no inspector record yet; and
+    `tools/erx files` serves one client at a time and reaches only QEMU's UNIX
+    socket, like `load` and `watch`.
+    """).
+  tag(name: :bug).
+}

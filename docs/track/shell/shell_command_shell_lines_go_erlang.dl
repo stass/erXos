@@ -1,0 +1,12 @@
+item(id: :shell_command_shell_lines_go_erlang, title: "shell, the command shell's lines go to the Erlang shell's history file when `kernel`'s...", severity: :low) {
+  body(text: """
+    shell, the command shell's lines go to the Erlang shell's history
+    file when `kernel`'s `shell_history` is on, since its group uses the
+    same `group_history`; start its group with `{line_history, false}` or
+    give it a history of its own. `erx_shell:start/0` also hands the
+    operator the shell process's raw exit reason, which a crash in the
+    runner's `new/1` or the terminal's `write` would fill with their state
+    (`erlang/apps/erx_shell/src/erx_shell.erl`, `erlang/apps/erx/src/erx_console.erl`).
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,7 @@
+item(id: :files_refused_pending_root, title: "files, a refused pending root", severity: :low) {
+  body(text: """
+    files, a refused pending root (`erx_fs.erl`, `admit/3`): the tree `init` started and the root
+    `root` walked stay held until the owner ends (on F2FS a node of the volume); forget the root on refusal.
+    """).
+  tag(name: :bug).
+}

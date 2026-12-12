@@ -1,0 +1,9 @@
+item(id: :programs_failure_paths_run_in_no_test, title: "programs, `test/fixtures/prog_fd_driver.c`: `pipe_made`'s failure paths run in no test", severity: :medium) {
+  body(text: """
+    programs, `test/fixtures/prog_fd_driver.c`: `pipe_made`'s failure paths (EMFILE releasing both
+    ends with two `{closed}`, one end refused, swapped kinds) run in no test; have the driver's
+    `erx_prog_channel_request` stand-in call the callback with crafted replies over a nearly full table,
+    with a seeded fault that drops the release loop.
+    """).
+  tag(name: :bug).
+}

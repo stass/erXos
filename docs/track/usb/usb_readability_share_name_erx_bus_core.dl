@@ -1,0 +1,8 @@
+item(id: :usb_readability_share_name_erx_bus_core, title: "USB, `erx_usb_bus_core` readability: `claimed/1` and `claimed/3` share a name", severity: :low) {
+  body(text: """
+    USB, `erx_usb_bus_core` readability: `claimed/1` (a claim's verdict) and `claimed/3` (a claimed function's
+    lookup) share a name; `ended/6` tests a run's state inline instead of by a named predicate; `expire_port/4` on a
+    `{disabled, _, {retry, At}}` port recurses through a made-up `{settling, At}` instead of calling `attempt/4`.
+    """).
+  tag(name: :bug).
+}

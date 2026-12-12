@@ -1,0 +1,12 @@
+item(id: :programs_program_identifiers, title: "programs, a program's identifiers", severity: :medium) {
+  body(text: """
+    programs, a program's identifiers ([The startup message](design-programs.md#the-startup-message)):
+    the musl seam (`musl/src/internal/erxos/syscall.c`, `SYS_getpid` to `SYS_getegid`) answers every program the
+    root's fixed 1, 0 and 0. Add `uid` to the startup message in `abi/protocols/prog.txt`, have the handler fill it from
+    the session's `principal` environment variable, keep it in `erx_prog_self_t` (`liberx/program/program.h`), and in a
+    program answer `getpid` and `getppid` from the record's `pid` and `ppid` and `getuid`, `geteuid`, `getgid` and
+    `getegid` from its `uid`.
+    """).
+  see(target: "docs/design-programs.md#the-startup-message").
+  tag(name: :bug).
+}

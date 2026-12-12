@@ -1,0 +1,6 @@
+item(id: :draft_marker_or_raw_html_after_comment, title: "`tools/lib/erx/book/page.rb` `html`: a draft marker or raw HTML after a comment in the...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/book/page.rb` `html`: a draft marker or raw HTML after a comment in the same HTML block (`<!-- a --> <!-- check: x -->`) is dropped with the comment; check every comment and tag in the block.
+    """).
+  tag(name: :bug).
+}

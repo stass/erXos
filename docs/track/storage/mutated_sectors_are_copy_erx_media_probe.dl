@@ -1,0 +1,6 @@
+item(id: :mutated_sectors_are_copy_erx_media_probe, title: "`erx_media_probe_fuzz`'s mutated sectors are a copy of `erx_media_probe:sectors/0`", severity: :low) {
+  body(text: """
+    `erx_media_probe_fuzz`'s mutated sectors are a copy of `erx_media_probe:sectors/0`; derive them.
+    """).
+  tag(name: :major_initiative).
+}

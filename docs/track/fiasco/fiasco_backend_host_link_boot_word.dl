@@ -1,0 +1,14 @@
+item(id: :fiasco_backend_host_link_boot_word, title: "Fiasco backend, the host link's boot word", severity: :low) {
+  body(text: """
+    Fiasco backend, the host link's boot word: the host link is opt-in through
+    `erx.hostlink=1` (`liberx/backend/fiasco/boot_args.c`,
+    `liberx/backend/core/boot_manifest.c`), because the root takes the host
+    link's UART from the manifest's device-tree path without looking for it in
+    the device tree, and a record for a UART the machine lacks faults the system
+    domain at the driver's first read. The word goes once erXos's kernel finds
+    the UART in the device tree and the root hands the record only for a UART
+    that is there ([design-fiasco.md](design-fiasco.md#the-command-line)).
+    """).
+  see(target: "docs/design-fiasco.md#the-command-line").
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,5 @@
+item(id: :exec_window_reserve_release_walk_every, title: "Exec, the window reserve and release walk every page of the loader's window", severity: :low) {
+  body(text: """
+    **Exec, the window reserve and release walk every page of the loader's window.** `erx_exec_load` reserves the rest of the 256 MiB window (`exec_window_bytes`, `abi/protocols/prog.txt`) and the executable releases it; both pass through `vm_table.c`, about 65,500 page-index probes each on the root's service thread. Settled by an exec workload, this window against 16 MiB; shrink `exec_window_bytes` if it shows.
+    """).
+}

@@ -1,0 +1,9 @@
+item(id: :storage_stale_fresh_flags, title: "storage, stale fresh flags", severity: :low) {
+  body(text: """
+    storage, stale fresh flags (`erx_blk_service`): a flag over a partition that is not fresh, such as
+    one whose clear a cut stopped after the format, stays set and names nothing; it
+    would format that partition again if its block 0 ever held the stamp again, which only the packer and a
+    format's first phase write. Retire such a flag after the partition mounts, or keep this residual.
+    """).
+  tag(name: :planned_feature).
+}

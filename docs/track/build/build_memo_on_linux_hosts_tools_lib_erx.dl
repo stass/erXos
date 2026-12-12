@@ -1,0 +1,9 @@
+item(id: :build_memo_on_linux_hosts_tools_lib_erx, title: "build memo on Linux hosts, `tools/lib/erx/build_memo.rb` `REUSE`", severity: :medium) {
+  body(text: """
+    build memo on Linux hosts, `tools/lib/erx/build_memo.rb` `REUSE`: the operating system's directories
+    (`/usr/bin`, `/bin`) are named by the kernel's release, which on Linux does not change with a package upgrade, so
+    on Linux the memo reuses nothing and every step runs (its reuse tests then fail). Name those programs by identity
+    or by the package database's state, then enable reuse there.
+    """).
+  tag(name: :bug).
+}

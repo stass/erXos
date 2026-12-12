@@ -1,0 +1,10 @@
+item(id: :inspection_schema_design_live_md_path, title: "inspection schema, `abi/inspection.txt`: design-live.md's path table and The runtime...", severity: :medium) {
+  body(text: """
+    inspection schema, `abi/inspection.txt`: design-live.md's path table and
+    [The runtime agent](design-live.md#the-runtime-agent) name `[processes, Pid, source]`, the source lines
+    around a process's location from `erx_source`, but the schema declares no such path, so the inspector, and a
+    domain's `erx_inspect_agent` through it, answer it `{error, scope}`. Declare the path and its collector.
+    """).
+  see(target: "docs/design-live.md#the-runtime-agent").
+  tag(name: :bug).
+}

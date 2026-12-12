@@ -1,0 +1,13 @@
+item(id: :scheduler_budgets_group_charge, title: "scheduler and budgets, a group's charge", severity: :low) {
+  body(text: """
+    scheduler and budgets, a group's charge
+    ([per-CPU records](design-scheduler.md#ownership-and-lifetime)): a group
+    charges one `erx_group_cpu` record per CPU to its creator's budget, so a domain
+    that creates groups and reads its spending through `erx_budget_watch` or a
+    carved budget may learn roughly how many CPUs the machine has, which a grant
+    read back does not tell it. When the records are written, charge every group
+    for `ERX_CPUSET_BITS` records, or state that the count is not a secret.
+    """).
+  see(target: "docs/design-scheduler.md#ownership-and-lifetime").
+  tag(name: :security_residual).
+}

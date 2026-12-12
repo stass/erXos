@@ -1,0 +1,9 @@
+item(id: :programs_programs_suite_case_checks_only_that, title: "programs, the programs suite's `lvgl` case checks only that `erx-lvgl` reaches main's...", severity: :low) {
+  body(text: """
+    programs, the programs suite's `lvgl` case (`tools/lib/erx/programs.rb`) checks only that `erx-lvgl`
+    (`display/lvgl/erx_lvgl.c`) reaches main's map of descriptor 3 and ends with status 1. The display suite's
+    lvgl-lease cell runs `erx-lvgl` over its pipes and a lent buffer through `erx_ui_lvgl` (the `erx_ui_lvgl` item
+    above), which covers that and more, so the programs suite's case can go.
+    """).
+  tag(name: :bug).
+}

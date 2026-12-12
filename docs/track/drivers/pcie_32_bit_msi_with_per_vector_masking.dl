@@ -1,0 +1,11 @@
+item(id: :pcie_32_bit_msi_with_per_vector_masking, title: "PCIe, a 32-bit MSI with per-vector masking", severity: :low) {
+  body(text: """
+    PCIe, a 32-bit MSI with per-vector masking (`erx_pcie_cfg`, `erx_pcie_plan`): where its mask and pending
+    registers lie is unverified. FreeBSD 15.1.0's `pcireg.h` gives `PCIR_MSI_MASK` (0x10) only for the 64-bit layout,
+    and its `pci.c` never touches the mask register, so the parser ends that layout's extent at its data and the
+    planner leaves its mask register unwritten, where a firmware that masked vector 0 would keep its message masked.
+    Settle the offsets from the PCI Local Bus Specification or another BSD source and plan the register as the 64-bit
+    one is.
+    """).
+  tag(name: :bug).
+}

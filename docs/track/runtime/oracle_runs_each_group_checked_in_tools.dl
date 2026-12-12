@@ -1,0 +1,13 @@
+item(id: :oracle_runs_each_group_checked_in_tools, title: "`tools/lib/erx/oracle_suites.rb`: the oracle runs each group's checked-in...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/oracle_suites.rb`: the oracle runs each group's checked-in `*_SUITE.erl` only, on both
+    sides. OTP's compiler test Makefile (`release_tests_spec`) also generates about a dozen variant families from them
+    (`_no_opt`, `_post_opt`, `_inline`, `_r26`, `_no_ssa_opt`, `_no_type_opt`, `_cover`, `_dialyzer` and others), the
+    `lfe_*_SUITE`s from `.core` files and `property_test/`, compiled with `+clint +clint0 +ssalint`; stdlib's installs
+    `PropList.txt` and `DerivedCoreProperties.txt` into `unicode_SUITE_data`, `otp_version_tickets` into
+    `stdlib_SUITE_data` and two doctest guides. A code generation bug that shows only under `no_opt` or `r26` passes
+    the oracle. Building each group's suite directory from its own `release_tests_spec` would run the group as stock
+    defines it, and replace `RELEASED_HEADERS`.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :display_erx_input_follower_erx_input, title: "display, `erx_input_follower` and `erx_input_reader:files/1`", severity: :low) {
+  body(text: """
+    display, `erx_input_follower` and `erx_input_reader:files/1`
+    ([The display device](design-display.md#the-display-device)): a tree's listing is held whole, up to
+    `erx_file_remote`'s 1,048,576 entries, before `input_tree_files_max` refuses it, in a lister with no
+    `max_heap_size`, and a tree whose listing fails is listed again each second; a residual of trusted serving domains.
+    """).
+  see(target: "docs/design-display.md#the-display-device").
+  tag(name: :stopgap_replacement).
+}

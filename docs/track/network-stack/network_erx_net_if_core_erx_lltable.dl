@@ -1,0 +1,11 @@
+item(id: :network_erx_net_if_core_erx_lltable, title: "network, `erx_net_if_core` and `erx_lltable`", severity: :medium) {
+  body(text: """
+    network, `erx_net_if_core` and `erx_lltable` (`docs/design-network-stack.md`, Residuals,
+    "Resolution is shared between clients"): a client sending to many unresolved on-link addresses makes the
+    interface hold up to 16 packets for each and, once the neighbour table's 1,024 entries are full, evict
+    other clients' entries in resolution; the sender credit bounds only the rate of hand-overs. Bound it per
+    grant: tag each hand-over with its grant, count the entries each grant's packets started, and drop a
+    grant's hand-overs past a cap as lost frames.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,9 @@
+item(id: :programs_descriptor_calls_table_does_not, title: "programs, descriptor calls the table does not offer yet", severity: :low) {
+  body(text: """
+    programs, descriptor calls the table does not offer yet (`liberx/backend/fiasco/program_task.c`,
+    `erx_fiasco_libc_fd`; `liberx/program/fd.c`): `preadv`, `pwritev` and their `2` forms answer `ENOSYS` on a
+    descriptor the table holds, where FreeBSD's `kern_preadv` answers as `pread` and `pwrite` do; `FIONREAD` on a pipe end is `ENOTTY`, where FreeBSD's `pipe_ioctl` gives the bytes
+    readable; `F_GETOWN` and `F_SETOWN` are `EINVAL`. Answer each from the object's kind in the table.
+    """).
+  tag(name: :bug).
+}

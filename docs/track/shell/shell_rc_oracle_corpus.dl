@@ -1,0 +1,15 @@
+item(id: :shell_rc_oracle_corpus, title: "shell, the rc oracle's corpus", severity: :medium) {
+  body(text: """
+    shell, the rc oracle's corpus: import Byron Rakitzis's `trip.rc`
+    (zlib, `github.com/rakitzis/rc`, SHA-256 in
+    [research-boards-storage.md](research-boards-storage.md#the-command-shells-oracle))
+    beside plan9port's `test.rc` in `test/shell/rc/`, pinned like any
+    source, with the cases for that implementation's extensions set apart;
+    build toybox for the host and put it first in the oracle's `$path`; and
+    compare the Erlang shell with `Erx::RcOracle` script by script
+    ([design-shell.md](design-shell.md#verification-and-testing)).
+    """).
+  see(target: "docs/research-boards-storage.md#the-command-shells-oracle").
+  see(target: "docs/design-shell.md#verification-and-testing").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :domain_service_names_quota_is_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`: the names quota is...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`: the names
+    quota is fixed at 64 per principal, not the manifest principal's own field, which the
+    library's view does not expose yet. Expose it in `configured/0` (or a principal entry) and
+    use it.
+    """).
+  tag(name: :bug).
+}

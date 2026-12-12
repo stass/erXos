@@ -1,0 +1,20 @@
+item(id: :abi_call_grammar_capability_forms_design, title: "ABI call grammar, capability forms the design's call table needs and the schema cannot...", severity: :medium) {
+  body(text: """
+    ABI call grammar, capability forms the design's call table needs
+    and the schema cannot declare yet, each of which the admission plan must
+    express rather than the dispatch working around its lookup: a nullable
+    argument (`erx_budget_watch`, `erx_irq_create`, since a lookup of
+    `ERX_CAP_NULL` is stale), either of two types (`erx_irq_bind`), any type
+    (`erx_cap_dup`, `erx_cap_close`, `erx_object_destroy`, `erx_object_info`),
+    rights that follow a flag (`erx_mem_create_paged`), and typed items in the
+    UTCB checked by the pass plan (`erx_cap_pass`, IPC), which
+    `carries_capability?` refuses as a plain aggregate
+    ([design-abi.md](design-abi.md#kernel-calls-and-bindings)). The
+    `call erx_object_info` declaration waits on the any-type form; its topic
+    enum, `reported` flags and report layouts do not
+    ([design-abi.md](design-abi.md#inspection-schema)).
+    """).
+  see(target: "docs/design-abi.md#kernel-calls-and-bindings").
+  see(target: "docs/design-abi.md#inspection-schema").
+  tag(name: :planned_feature).
+}

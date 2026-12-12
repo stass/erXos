@@ -1,0 +1,19 @@
+item(id: :usb_qemu_suite_controller_restart_two, title: "USB, the `usb` QEMU suite's controller restart and its two seeds. The case of a...", severity: :medium) {
+  body(text: """
+    USB, the `usb` QEMU suite's controller restart and its two seeds (`tools/lib/erx/usb_boot.rb`;
+    [design-usb.md](design-usb.md#qemu-suites)). The case of a `restart` written to the controller's `/dev` `ctl`
+    mid-typing has no file to write: erx_usb serves no controller tree, so nothing under `/dev` names the
+    controller, and the case waits on that tree. No section of design-usb.md defines it either (its only mention is
+    this suite case), so the tree, its `status` and its `ctl` with `restart`, wants a design section first: what
+    a `restart` ends, the controller's process and its devices' functions, and what a reader of `usb_input` sees
+    across it. The design's seeds, SET_CONFIGURATION skipped
+    (`erx_usb_bus_core`), which must fail the typing case, and the install's `INTE` write dropped (`erx_device.c`),
+    which must fail it from the first key, each need an image built from a seeded source, and nothing builds one:
+    ProductionImage packs the tree's own beams and ERTS, and the suites' only seeded builds are Fiasco's test
+    kernels (`Fiasco#build_test_kernel`), seeded device trees and seeded manifests. A seeded boot needs a build of the image from a
+    copy of the tree with one edit applied (a path, the text replaced and its replacement, as `MemdrawBuild::Seed`
+    states one), one per seed; the C seed rebuilds ERTS's device NIF too, so its boot costs a cross build.
+    """).
+  see(target: "docs/design-usb.md#qemu-suites").
+  tag(name: :planned_feature).
+}

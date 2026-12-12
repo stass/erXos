@@ -1,0 +1,6 @@
+item(id: :board_sensors_firmware_request_per, title: "board sensors, a firmware request per reading", severity: :low) {
+  body(text: """
+    **board sensors, a firmware request per reading.** On the Pi 4 `erx_board_sensors` makes nine property requests every 5 s, each holding the device service for a kernel call that busy-polls the mailbox ([design-board-sensors.md](design-board-sensors.md#performance)). Settled by `poll_duration` in `/proc/sensors/status`, idle and under load. Fixes: a longer period; one buffer carrying every tag of a poll.
+    """).
+  see(target: "docs/design-board-sensors.md#performance").
+}

@@ -1,0 +1,5 @@
+item(id: :fiasco_boot_hashing_with_mmu_off, title: "Fiasco boot, hashing with the MMU off", severity: :low) {
+  body(text: """
+    **Fiasco boot, hashing with the MMU off.** `bootstrap` hashes the index and the files it places with portable BLAKE3 before the MMU, so with the data cache off; the harness's 50 ms serial reads cannot see it on a 1 MiB image. Measure `bootstrap`'s first line to the kernel's banner with serial timestamps on HVF and the Pi 4, with an image the size of the first real system. Fix: turn the caches on before hashing.
+    """).
+}

@@ -1,0 +1,12 @@
+item(id: :runtime_superblock_crc_32c_is_computed, title: "runtime, `erx_erofs`: the superblock's CRC-32C is computed bit by bit in Erlang, not...", severity: :low) {
+  body(text: """
+    runtime, `erx_erofs`: the superblock's CRC-32C is computed bit by bit in Erlang, not by the
+    per-byte primitive `erx_bytes:crc32c/2`: the reader's EUnit cases and fuzz target run it on stock
+    OTP, which has no `erx_bytes` BIFs, so moving it needs an Erlang stand-in for those runs (at boot
+    only `erx_storage_system` mounts an image, on erXos's ERTS, which has the primitive). The reader's form
+    is Linux's, seeded with all ones and not inverted at the end, so over the covered bytes it is
+    `erx_bytes:crc32c(0, Covered) bxor 16#FFFFFFFF`. Device, FIFO and socket inodes answer `enotsup`, which the
+    packer's trees never hold.
+    """).
+  tag(name: :bug).
+}

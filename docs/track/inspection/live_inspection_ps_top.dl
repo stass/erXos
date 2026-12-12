@@ -1,0 +1,9 @@
+item(id: :live_inspection_ps_top, title: "live inspection, `ps` and `top`", severity: :low) {
+  body(text: """
+    live inspection, `ps` and `top` ([design-shell.md](design-shell.md#text-commands)): the `time` and `pcpu` columns of an
+    Erlang process show its reductions, labelled as reductions, instead of `-`; real CPU time per process comes
+    later as an opt-in scheduler flag.
+    """).
+  see(target: "docs/design-shell.md#text-commands").
+  tag(name: :planned_feature).
+}

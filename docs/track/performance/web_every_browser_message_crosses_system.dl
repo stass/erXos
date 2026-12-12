@@ -1,0 +1,5 @@
+item(id: :web_every_browser_message_crosses_system, title: "web, every browser message crosses the system domain", severity: :low) {
+  body(text: """
+    **web, every browser message crosses the system domain.** The host tool's front end reaches the web domain through the host link's `web` facet (`erx_hostlink_web`): each message a call from a host link worker to the facet and on to the web domain's relay, each answer a cast back, two cross-domain copies per message and one call at a time per host. Settled by a browser's `next` to its `update` for a 64 KiB record over the host link on HVF, against the update's time inside the web domain; fix: the web domain answers the host link's process directly.
+    """).
+}

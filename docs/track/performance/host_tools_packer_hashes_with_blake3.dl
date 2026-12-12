@@ -1,0 +1,7 @@
+item(id: :host_tools_packer_hashes_with_blake3, title: "host tools, the packer hashes with BLAKE3's portable code", severity: :low) {
+  body(text: """
+    **host tools, the packer hashes with BLAKE3's portable code.** `tools/host/pack_hash.c` builds the portable C ([origin](kernel/crypto/blake3/ORIGIN.md)), though [design-build.md](design-build.md) gives host tools the SIMD paths, which are not imported; the packer reads the whole archive into memory to hash it, and each of its three calls rereads it. Measure `tools/erx pack`'s hashing time over a full image of tens of MiB. Fixes: import the SIMD paths for the host build alone; read only the runs asked for.
+    """).
+  see(target: "kernel/crypto/blake3/ORIGIN.md").
+  see(target: "docs/design-build.md").
+}

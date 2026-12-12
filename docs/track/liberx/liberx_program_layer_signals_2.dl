@@ -1,0 +1,9 @@
+item(id: :liberx_program_layer_signals_2, title: "liberx program layer, signals", severity: :low) {
+  body(text: """
+    liberx program layer, signals: a waiter (`erx_prog_waiter_t`) lives on the waiting
+    thread's stack while it sleeps, on a pipe end's list or the channel's. A signal design that
+    lets a handler leave a wait without returning through it (`siglongjmp` from an upcall) would
+    leave a dangling waiter; it must forbid that or take the thread's waiters off first.
+    """).
+  tag(name: :bug).
+}

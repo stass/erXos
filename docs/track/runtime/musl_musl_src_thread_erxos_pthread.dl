@@ -1,0 +1,7 @@
+item(id: :musl_musl_src_thread_erxos_pthread, title: "musl, `musl/src/thread/erxos/pthread_create_executor.c`...", severity: :medium) {
+  body(text: """
+    musl, `musl/src/thread/erxos/pthread_create_executor.c`, `musl/src/internal/erxos/syscall.c`: only the boot covers them. `test/guest/native_musl` needs the hosted
+    driver's cases (no attribute, no free slot, the slot given back at exit).
+    """).
+  tag(name: :stopgap_replacement).
+}

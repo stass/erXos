@@ -1,0 +1,15 @@
+item(id: :httpd_session_on_interpreter_by_default, title: "httpd's session runs on the interpreter in root's session by default", severity: :low) {
+  body(text: """
+    **httpd's session runs on the interpreter.** Root's session runs on the emulator
+    (`@artifact.emu` in `config/manifest/development.txt`), and the bench's httpd runs inside it. On the
+    Raspberry Pi 4 the same walk with root's session on `@artifact.jit` answers 2,901 a second against
+    1,908 (+52 %, median of three boots, one scheduler each;
+    `~/erxos-history/bench-investigations/2026-12-12-httpd-cpu`, configs `base` and `jit`). A session on
+    the JIT makes machine code, so it holds the right to make code, which the design gives only to an
+    image its manifest marks for JIT (and not to the system domain's image). A decision is open on whether
+    root's session may hold that authority by default, or only a session or app whose manifest marks it.
+    Settled by the decision, then by the same walk with the session's image marked for JIT, on the board.
+    """).
+  see(target: "docs/design-root-session.md").
+  see(target: "docs/design-runtime.md").
+}

@@ -1,0 +1,14 @@
+item(id: :erxos_kernel_design_kernel_md_kernel, title: "erXos's kernel, design-kernel.md: the kernel maps each thread's kernel-user page...", severity: :medium) {
+  body(text: """
+    erXos's kernel, [design-kernel.md](design-kernel.md#threads) ("The kernel-user page"): the kernel maps
+    each thread's kernel-user page "at an address it picks", and nothing keeps that address out of the places the ABI
+    fixes in every program's space: the loader's window (`exec_window_base`, `exec_window_bytes`) and the program
+    memory place (`prog_mem_base`, `prog_mem_bytes`) of `abi/protocols/prog.txt`. A kernel-user page inside the
+    window makes every exec's fixed, non-replacing reserve of the window's rest fail with `ERX_EEXIST`
+    (design-programs.md, "The loader's bootstrap"). State in the design where the kernel places these pages, apart
+    from both, and check it against the ABI's places at build time, as `liberx/backend/fiasco/time.h`
+    asserts that its fixed task area ends below the window.
+    """).
+  see(target: "docs/design-kernel.md#threads").
+  tag(name: :stopgap_replacement).
+}

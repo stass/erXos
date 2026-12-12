@@ -92,7 +92,7 @@ module Erx
     # The emulator's archive, which in the BeamAsm flavour holds asmjit's objects
     # beside ERTS's own, so its attribution there carries asmjit's notice too. It
     # also holds imports' objects whose notices it does not carry yet
-    # (docs/track/storage.dl, the production image's attribution item).
+    # (docs/track/storage, the production image's attribution item).
     EMULATOR_ARCHIVE = 'libbeam.a'
     # Every other OTP archive's attribution: OTP's own license and status.
     OTP_ATTRIBUTION = { license: 'Apache-2.0', notices: ['otp/LICENSE.txt'].freeze, status: DependencyStatus::PERMANENT }.freeze
@@ -591,7 +591,7 @@ module Erx
     # kind does not take is refused before Fiasco builds (check_medium), and so is a
     # published medium in a tree whose Doom example is not fetched (DoomProgram.check_fetched,
     # which the one build runs again). Nothing on disk tells a published medium from a
-    # builder's yet (docs/track/site.dl, "site, the QEMU virt download"). Returns build's or
+    # builder's yet (docs/track/site, "site, the QEMU virt download"). Returns build's or
     # build_medium's result. The raspi4b suite packs the development card for QEMU's
     # model (Machine.qemu_model) into a directory of its own (Raspi4bShell::PACKED_DIRECTORY).
     def self.pack_platform(root:, runner:, compiler:, linker:, platform:, medium:, jobs: 4, apps: ImageApps.none,
@@ -1640,7 +1640,7 @@ module Erx
          # An ordinary listing is its first page, [partial] when the page cut it
          # (docs/design-live.md, "The inspect service"). This boot's processes pass
          # inspect_reply_max, so the point does not show that every domain before
-         # the cut answered (docs/track/inspection.dl, erx:i()'s processes section).
+         # the cut answered (docs/track/inspection, erx:i()'s processes section).
          console_point('inspect-processes', %r{\A/processes  [1-9][0-9]* entries(?: \[partial\])?\r*\n\z}n),
          console_point('inspect-scope', /\Aroot pool: pages of the root's pool:/n),
          console_point('inspect-answer', /\Aok\r*\n\z/n, type: PROC_EXPRESSION),

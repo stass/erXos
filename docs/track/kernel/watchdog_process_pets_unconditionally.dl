@@ -1,0 +1,11 @@
+item(id: :watchdog_process_pets_unconditionally, title: "watchdog, `erlang/apps/erx/src/erx_watchdog.erl`: the process pets unconditionally and...", severity: :medium) {
+  body(text: """
+    watchdog, `erlang/apps/erx/src/erx_watchdog.erl`: the process pets unconditionally
+    and makes no liveness calls, where design-system.md (A6, and the failure table's row for a
+    domain service that stops answering) has it pet only after every listed service answers
+    within the period, and kill a domain service that does not, whose end then ends the
+    machine. A deadlocked domain service therefore leaves the machine up. Make the calls.
+    Until then `Manifest::Check` refuses a manifest's `liveness` row (`tools/lib/erx/manifest.rb`).
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,32 @@
+item(id: :apps_package_process_at_boot_erlang_erx, title: "apps, the package process at boot, `erlang/apps/erx_starter/src/erx_pkg*.erl`", severity: :high) {
+  body(text: """
+    apps, the package process at boot
+    ([design-packaging.md](design-packaging.md#boot-and-recovery)), `erlang/apps/erx_starter/src/erx_pkg*.erl`:
+    the file check, the recovery's plan (one action per message), erx_pkg_io with its path table, one route for
+    every medium answer and its bound on a read, `erx_pkg_medium` over the `packages` grant at `/packages` and
+    the `system` grant's `NAME.app`, the system partition's `apps/NAME.app`
+    ([docs/track/system-partition](docs/track/system-partition)), and erx_pkg under erx_pkg_sup are built; the start service's supervisor starts
+    erx_pkg_io (never restarted, its end resets the machine) and, given a config, erx_pkg_sup. `erx_pkg:system_config/0` builds
+    the config from the manifest and the library's app entries. QEMU virt's development manifest has the
+    `apps` row and the check derives the app template, so every development boot runs the package process,
+    and the kiosk QEMU suite boots a production image whose system partition carries `apps/dashboard.app`,
+    which the process checks, admits and starts; its altered cell's package, root hash flipped, is refused at its mount. The publication (`erx_starter:packages/2`: the set's rows after the manifest's, kept by keepers of
+    `{app, Name}`, a dropped app's keepers stopped before the answer, the set kept across a restart of the table) and the
+    listing's wait for the system domain's namespace are built, and the apps suite's unlisted boot checks
+    `{packages,4,#{packages => #{},scan => {ok,0}}}`. What remains: a listing that still fails after the wait
+    leaves the scan `unknown`, and nothing lists the installed packages again before the next lifetime (the later
+    set design-packaging.md names, with no record, which `rc.conf` does not enable until the next boot); the
+    `installed` state and the boot mark of a later set, which wait for the table's records (the `/svc/start/ctl`
+    item below), so until then every make of the table applies `rc.conf` to the set's rows too; the
+    `apps` tree serving `system/NAME.app` and `NAME.app` through erx_pkg_io; `/proc/packages` (`[packages]`
+    and `[packages, Name]` in `abi/inspection.txt`) from `erx_pkg:packages/0`, the `room` attribute
+    included; the system_domain QEMU cell; the log lines for a refused package and an entry of no recognized
+    form; the lifetime taken from the caller rather than the request; and whether image header reads wait for
+    the `packages` grant. `erx_pkg_medium` reads the whole
+    directory with `file:list_dir_all/1` and keeps the first `pkg_scan_max` names, so the listing is not one
+    bounded read at a time (Phase 1: the storage domain is trusted).
+    """).
+  see(target: "docs/design-packaging.md#boot-and-recovery").
+  see(target: "docs/track/system-partition/README.md").
+  tag(name: :major_initiative).
+}

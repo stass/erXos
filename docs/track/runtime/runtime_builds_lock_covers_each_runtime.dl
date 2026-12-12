@@ -1,0 +1,14 @@
+item(id: :runtime_builds_lock_covers_each_runtime, title: "runtime builds: the lock covers each runtime build and clean only, so two gates in one...", severity: :medium) {
+  body(text: """
+    runtime builds (`tools/lib/erx/runtime.rb` `Runtime::LOCK`): the lock covers each runtime build and
+    clean only, so two gates in one tree still meet outside it. A build removes the build record and relinks the
+    emulator while the other gate reads them after its own build returned: `Runtime.check_current`, the hosted test
+    runs, the hosted release (`tools/erx` `build_runtime`, whose `Release#build` empties `release/work`), the BeamAsm
+    image link into `build/runtime/native-jit/image` and every image link that reads the runtimes' archives. The
+    failures are errors, not silent corruption. Rather than putting each reader under the lock, readers could take a
+    shared lock on the same file (`FileLock` with `LOCK_SH`), the build could run its caller's link inside the lock,
+    or a gate could hold one lock for its whole run. A build whose Ruby process is killed outright (SIGKILL) also
+    leaves its make and configure running in the build directory with the lock released.
+    """).
+  tag(name: :bug).
+}

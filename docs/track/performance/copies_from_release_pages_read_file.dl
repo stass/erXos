@@ -1,0 +1,5 @@
+item(id: :copies_from_release_pages_read_file, title: "`read_file` copies from the release's pages", severity: :low) {
+  body(text: """
+    **`read_file` copies from the release's pages.** `erx_prim_file.c` serves `prim_file:read_file/1` through stock's `read_file` (`prim_file_nif.c`), which fills a new binary, where the design allows a binary over the slice's pages. Settled by a boot that loads every module of `kernel` and `stdlib` from an archive, with and without the copy.
+    """).
+}

@@ -1,0 +1,6 @@
+item(id: :inspection_every_collection_query_worker, title: "inspection, every collection of a query worker is a major one", severity: :low) {
+  body(text: """
+    **inspection, every collection of a query worker is a major one.** `erx_inspect_worker` spawns workers with `{fullsweep_after, 0}` (`spawn_options/0`) to stay within `inspect_worker_heap` ([design-live.md](design-live.md#the-inspect-service), "The query worker"), so each collection copies the whole page. Measure a `[processes]` listing at scope `all` over 1,000 processes with and without the option, reductions and peak heap; keep it if the peak without it passes the bound or the cost is small.
+    """).
+  see(target: "docs/design-live.md#the-inspect-service").
+}

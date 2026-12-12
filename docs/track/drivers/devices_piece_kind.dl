@@ -1,0 +1,11 @@
+item(id: :devices_piece_kind, title: "devices, a piece's kind", severity: :medium) {
+  body(text: """
+    devices, a piece's kind (`erx_device.h`'s `erx_device_piece_t`, `erx_device_dma.h`'s
+    `erx_dma_piece_t`): two booleans, `device_writes` and `names_region`, say what a piece is, so a region the
+    device writes is representable and refused at run time (`erx_device_virtio_core.c`'s chain check). One closed
+    enum (the device reads, the device writes, a region) makes it unrepresentable. About sixty sites in eighteen
+    files use the booleans, most in the old virtio core, its harness and fuzz target and the TRB form; done after
+    the old core goes, and with the TRB form's branch landed, it is a mechanical change.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :console_restarted_relay, title: "Console and a restarted relay", severity: :medium) {
+  body(text: """
+    Console and a restarted relay (erx_console.erl, erx_tty_master.erl): `erx_session_sup` restarts `erx_session_tty`, whose numbering starts again at 0, so once the master has taken an output the new tty's first output fails the checks and the session is detached for good; `add_session/2` naming a new tty keeps the old master. Reset the master when the tty changes, with a test of a relay's crash.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,11 @@
+item(id: :kernel_objects_deleted_irq_object_leaves, title: "Kernel objects, `docs/design-kernel.md`: a deleted IRQ object leaves one last delivery...", severity: :medium) {
+  body(text: """
+    Kernel objects, `docs/design-kernel.md` ("Closing and deleting"):
+    a deleted IRQ object leaves one last delivery at its target, and a posted
+    delivery holds a counted reference on its object until it is taken, so a
+    target that never receives keeps the IRQ object's record, on whatever
+    budget paid for it. Decide it as a space's exit record is decided
+    (withdraw and count at the target) or state the bound in Security.
+    """).
+  tag(name: :bug).
+}

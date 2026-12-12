@@ -1,0 +1,12 @@
+item(id: :cpu_frequency_cost_read_proc_cpufreq, title: "CPU frequency, the cost of a `/proc/cpufreq/CLOCK/status` read", severity: :medium) {
+  body(text: """
+    CPU frequency, the cost of a `/proc/cpufreq/CLOCK/status` read
+    ([design-frequency.md](design-frequency.md#costs)): the Costs table states one call to the service and no request or
+    kernel call, but no counting test holds it, and by the code a read takes at least two: the walk's `exists` question
+    and the status read each inspect `[cpufreq, Clock]`, each gathers every clock (`erx_inspector` collect through
+    `enumerate([cpufreq], _)`), and `erx_cpufreq`'s `shown/3` calls the driver's `read/1` once per clock per call. Add the
+    counting test on the model driver and either state the true figure or ask the service for one clock.
+    """).
+  see(target: "docs/design-frequency.md#costs").
+  tag(name: :bug).
+}

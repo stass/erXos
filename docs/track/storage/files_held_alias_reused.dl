@@ -1,0 +1,8 @@
+item(id: :files_held_alias_reused, title: "files, a held alias reused", severity: :low) {
+  body(text: """
+    files, a held alias reused (`erlang/apps/erx/src/erx_fs_waits.erl` `hold/2`): a second wait with an alias
+    already held replaces the first, so a keeper's refusal of the second answers and forgets the first. Fix: drop a
+    wait whose alias is held.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_pruning_steps_read_every, title: "storage, F2FS pruning steps read every freed slot's summary block", severity: :low) {
+  body(text: """
+    **storage, F2FS pruning steps read every freed slot's summary block** ([design-f2fs.md](design-f2fs.md#operations)): a truncate or orphan step frees up to 64 direct nodes and confirms each real slot against its segment's SSA block, so a fragmented file pins up to one summary block per slot in the step. Settled by `tools/erx bench fs` removal of a fragmented 256 MiB file. Fix: bound a step by distinct summary blocks as well as nodes.
+    """).
+  see(target: "docs/design-f2fs.md#operations").
+}

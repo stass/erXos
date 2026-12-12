@@ -1,0 +1,7 @@
+item(id: :liberx_wire_emitter, title: "liberx and the wire emitter", severity: :low) {
+  body(text: """
+    liberx and the wire emitter (`tools/lib/erx/abi_emit_fiasco_wire.rb`): a request whose nested layout holds
+    capability fields alone gets an empty view struct; refuse it with a message, as the emitter refuses an array.
+    """).
+  tag(name: :security_residual).
+}

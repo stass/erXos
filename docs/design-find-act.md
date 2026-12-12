@@ -1007,7 +1007,7 @@ worker.
 The cost that matters is the palette's appearance: a window made, a
 buffer allocated, a tree laid out and drawn, and the first present
 answered, all after a key. It is unmeasured; the watch list holds it
-([docs/track/performance.dl](track/performance.dl)), to be settled with a
+([docs/track/performance](track/performance)), to be settled with a
 `tools/erx bench` workload from the bound key's down to the palette's
 first present answer, under QEMU and on a Raspberry Pi 4.
 

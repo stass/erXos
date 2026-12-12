@@ -1,0 +1,10 @@
+item(id: :qemu_harness_no_programs_case_delivers, title: "QEMU harness, `tools/lib/erx/programs.rb`: no programs case delivers a due notice as...", severity: :low) {
+  body(text: """
+    QEMU harness, `tools/lib/erx/programs.rb`: no programs case delivers a due notice as
+    `{erx_channel, Port, Frame}`, since a frame that makes a notice due names a pipe end, which no
+    program holds until `erx_prog_handler` installs one. The note cases cover the decode, the credit's refusals and a
+    request's delivery, and the host credit test covers a notice's delivery; add a notice case with
+    the first program that holds a pipe end.
+    """).
+  tag(name: :bug).
+}

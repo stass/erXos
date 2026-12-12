@@ -1,0 +1,6 @@
+item(id: :network_poll_thread_wake_per_empty_busy, title: "network, a poll-thread wake per empty-to-busy ring", severity: :low) {
+  body(text: """
+    **network, a poll-thread wake per empty-to-busy ring** ([design-network-stack.md](design-network-stack.md#the-netmap-transport)): at low rates each frame finding the ring empty costs a poll-thread wake and a message to the driver. Settled by `pkt-gen` ping-pong latency over `vale0` against `pkt-gen` to itself; fix: a short bounded re-check before arming.
+    """).
+  see(target: "docs/design-network-stack.md#the-netmap-transport").
+}

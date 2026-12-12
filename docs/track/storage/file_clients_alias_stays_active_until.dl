@@ -1,0 +1,13 @@
+item(id: :file_clients_alias_stays_active_until, title: "File clients: an alias stays active until its reply arrives and the wait while the...", severity: :medium) {
+  body(text: """
+    File clients (`erx_file_remote.erl`, `arrived/1` and `take/2`): an alias stays active
+    until its reply arrives and the wait while the server lives has no deadline, so a
+    server of another domain can hold a request open and send its alias, or the
+    caller's pid it was handed as the owner, messages of any other shape without limit;
+    they stay in the caller's mailbox, the code server's included, and each receive
+    rescans them. A program's kept path call's process drops what arrives between
+    its calls (`erx_file_description`), but not during one. Bound what a caller keeps from a server (a deadline, or dropping what
+    arrives at the alias that is not its reply) with a test of a flooding server.
+    """).
+  tag(name: :security_residual).
+}

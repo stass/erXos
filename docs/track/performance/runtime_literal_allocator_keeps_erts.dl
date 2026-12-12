@@ -1,0 +1,5 @@
+item(id: :runtime_literal_allocator_keeps_erts, title: "runtime, the literal allocator keeps ERTS's carrier sizes", severity: :low) {
+  body(text: """
+    **runtime, the literal allocator keeps ERTS's carrier sizes.** `+Mu` does not reach `literal_alloc` or `temp_alloc` (`aui[]` in `erl_alloc.c`'s `handle_args`), so an interpreter domain at rest holds 2.0 MiB of literal and 0.25 MiB of temporary carriers whatever `erx_boot_argv_plan` says (`Footprint` in `tools/lib/erx/medium_boot.rb`). Measure pool pages with `+MIlmbcs 1024 +MIsmbcs 128` (and `+MImmbcs` lowered) on QEMU `virt` under HVF; add the flags if they save memory.
+    """).
+}

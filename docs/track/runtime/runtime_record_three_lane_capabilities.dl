@@ -1,0 +1,17 @@
+item(id: :runtime_record_three_lane_capabilities, title: "Runtime, `erx_connections.erl`: a `connection_up` record's three lane capabilities are...", severity: :medium) {
+  body(text: """
+    Runtime, `erx_connections.erl` (`open_introduced/4`): a `connection_up`
+    record's three lane capabilities are taken by the lane driver's open, which closes them
+    on its refusal, but ERTS can refuse `open_port/2` before the driver's open runs
+    (`open_port` in `beam/io.c`), when the runtime's port table is full or it cannot encode
+    the command (a node name the native filename encoding cannot hold), and then nothing
+    closes them: three of the domain's handle entries stay taken until it restarts, and
+    every introduction while the port table stays full takes three more, so a peer that
+    keeps reconnecting exhausts the domain's table. ERTS's full table raises
+    `system_limit`, which no refusal of the driver's open raises, but the encoding refusal
+    raises `badarg` as the driver's does, after which the driver has closed them. A fix
+    needs a close that only the agent can call on ERTS's own refusal, behind a chokepoint
+    like the one the next item asks for, or an open whose refusals all reach the driver.
+    """).
+  tag(name: :bug).
+}

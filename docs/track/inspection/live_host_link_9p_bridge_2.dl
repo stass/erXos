@@ -1,0 +1,9 @@
+item(id: :live_host_link_9p_bridge_2, title: "live, host link's 9P bridge", severity: :low) {
+  body(text: """
+    live, host link's 9P bridge (`erlang/apps/erx_uart/src/erx_hostlink_9p.erl`):
+    the bridge reads the whole manifest at each session's start;
+    design-live.md still says the host tool counts credit from its hello's
+    first byte, where it now counts from the hello's reply.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :failure_handling_after_design_says_web, title: "`web/src/connection.ts`, Failure handling: after `bye protocol` the design says the...", severity: :low) {
+  body(text: """
+    `web/src/connection.ts`, [Failure handling](design-web.md#failure-handling-diagnostics-and-debuggability):
+    after `bye protocol` the design says the client reloads; the core reconnects, and a welcome resets its delay, so a
+    disagreement on a rule reconnects every second. An update whose body is not the target's kind (`entries` for a
+    `path`) is handed to the page, which ignores it and never asks again; check the kind in the core and close.
+    """).
+  see(target: "docs/design-web.md#failure-handling-diagnostics-and-debuggability").
+  tag(name: :stopgap_replacement).
+}

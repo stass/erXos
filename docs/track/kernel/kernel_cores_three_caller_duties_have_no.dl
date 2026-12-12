@@ -1,0 +1,24 @@
+item(id: :kernel_cores_three_caller_duties_have_no, title: "Kernel cores, `att_charged`: three caller duties have no check yet", severity: :medium) {
+  body(text: """
+    Kernel cores, `att_charged` (`kernel/core/delete.c`,
+    `kernel/core/attach.c`, `kernel/core/budget.c`): three caller duties
+    have no check yet. A destroy's runner must call `erx_delete_uncharge`
+    at the drain (recording it in the `erx_delete_t` and trapping in
+    `erx_delete_step` when the destroy leaves CLOSED without it would make
+    a forgotten unlink loud); a record on a list must never be freed
+    outside a destroy (the record-free funnel should trap on a member); and
+    the carve's caller must take the reference the child's counters hold.
+    `erx_kcache_take` has no caller now that the carve takes its own
+    record: delete it, or refuse `ERX_KCACHE_BUDGET`, until a second record
+    kind exists. Tests: the deletion model's publication actors P and U
+    move only model state (no core runs, and `DU` shows the same
+    violation as the seed `KU`); a second object charged to B, attached by
+    an actor racing K through `erx_attach_budget_charged`, would make the
+    seed exercise the insert's dead check. No test pins the walk's take
+    (its unlink or its counted reference) by a named diagnosis, nor the
+    driver's `put` between walk steps. `erx_object_init` accepts a NULL
+    budget, which `erx_delete_uncharge` dereferences; the design text names
+    `erx_dlink_t`/`erx_dlist_t` where the code has `erx_charged_list_t`.
+    """).
+  tag(name: :bug).
+}

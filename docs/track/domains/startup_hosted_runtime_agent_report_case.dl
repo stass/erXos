@@ -1,0 +1,14 @@
+item(id: :startup_hosted_runtime_agent_report_case, title: "startup, the hosted runtime's agent report case unbuilt", severity: :low) {
+  body(text: """
+    startup, the hosted runtime's agent report case unbuilt
+    ([design-startup.md](design-startup.md#tests), the `test/integration` row): the hosted runtime runs only
+    as the system domain, which gets no facets answer, so no hosted case shows an application after `kernel`
+    finding a facet of the answer at its start. It needs a hosted domain with a domain pid stand-in. The
+    `native_domain` suite's lane party covers the wait itself: it holds the answer back for 6 s and fails on
+    any record in that time, which a 5 s timer on the wait would send. The host cases cover the parts: `erx_connections_tests`'
+    `await_facets/0` answered only after the answer is installed, and `erx_domain_tests`' answer at the agent
+    report of a domain that never reports ready.
+    """).
+  see(target: "docs/design-startup.md#tests").
+  tag(name: :planned_feature).
+}

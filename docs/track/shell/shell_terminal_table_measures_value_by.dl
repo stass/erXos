@@ -1,0 +1,8 @@
+item(id: :shell_terminal_table_measures_value_by, title: "shell, the terminal's table measures a value by its characters, so an East Asian wide...", severity: :low) {
+  body(text: """
+    shell, the terminal's table measures a value by its characters (`string:length/1`), so an
+    East Asian wide character, which takes two columns, misaligns the rest of its row; measure display
+    width from the terminal tables (`erlang/apps/erx_shell/src/erx_render.erl`).
+    """).
+  tag(name: :bug).
+}

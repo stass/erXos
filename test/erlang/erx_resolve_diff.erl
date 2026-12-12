@@ -15,7 +15,7 @@
 %% answer some walks and link reads with hostile replies (short, cut,
 %% ending on a link, failing, raw link texts) and resume a target or a
 %% parent with them. The measure case is the worst path of
-%% docs/track/performance.dl's erx_path item: 250 directories deep, 700
+%% docs/track/performance's erx_path item: 250 directories deep, 700
 %% `b/..` pairs, and a last name that is a link to the path itself.
 %%
 %% Cases go to CasesFile, one block each; erx_path's trace goes to

@@ -1,0 +1,8 @@
+item(id: :grants_start_service_tree_end_with_crash, title: "The grants of the start service's tree, `start`, end with a crash of `erx_starter_sup`...", severity: :low) {
+  body(text: """
+    The grants of the start service's tree, `start` (`erx_starter_fs`), end with a crash of `erx_starter_sup`
+    itself, or of the tree's grants supervisor, and nothing grants a session no keeper kept (root's console session
+    among them) a new one, as for every service the system domain serves.
+    """).
+  tag(name: :stopgap_replacement).
+}

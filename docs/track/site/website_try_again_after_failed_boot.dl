@@ -1,0 +1,9 @@
+item(id: :website_try_again_after_failed_boot, title: "website, `site/terminal.js`: \"Try again\" after a failed boot downloads the image again...", severity: :low) {
+  body(text: """
+    website, `site/terminal.js`: "Try again" after a failed boot
+    downloads the image again even when the image arrived and checked out
+    and only xterm.js or v64 failed to load; keep a checked image across
+    retries.
+    """).
+  tag(name: :bug).
+}

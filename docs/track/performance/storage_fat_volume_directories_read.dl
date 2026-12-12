@@ -1,0 +1,5 @@
+item(id: :storage_fat_volume_directories_read, title: "storage, a FAT volume's directories read a sector a request", severity: :medium) {
+  body(text: """
+    **storage, a FAT volume's directories read a sector a request.** The ownership check reads the FAT in runs of the window's `max_sectors`, but its directory walk, listings and lookups (`erx_fat:dir_fold/4`) read a directory one 512-byte sector per window request, so over USB, at a round trip of milliseconds a request, a stick whose tree holds thousands of directory clusters pays one round trip a sector at its writable mount. The FAT runs themselves are measured only on the host (an 8 GB-shaped FAT32 stick: 30,478 one-sector reads to 490, 476 of them 64 sectors); settled by timing, on the Raspberry Pi 4, the mount of a freshly formatted 7.4 GiB stick and of one holding a few thousand directories, and reading a directory's cluster in one request if the second is slow.
+    """).
+}

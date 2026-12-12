@@ -1,0 +1,10 @@
+item(id: :test_f2fs_listing_file_reader_1, title: "test, F2FS listing's `file_reader/1`", severity: :low) {
+  body(text: """
+    test, F2FS listing's `file_reader/1`: OTP's file_info holds `st_rdev`, `st_dev` and `st_ino` in
+    32 bits (`otp/erts/emulator/nifs/common/prim_file_nif.h` l.87-89), so a device whose major or minor
+    needs the high bits of a 64-bit `dev_t` decodes to another number, and on a host file system with
+    64-bit inode numbers two inodes equal modulo 2^32 share a link class; trees of F2FS (32-bit nids)
+    and devices with small numbers are not affected. The listing module's lines exceed 80 columns.
+    """).
+  tag(name: :bug).
+}

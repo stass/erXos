@@ -1,0 +1,13 @@
+item(id: :domain_library_host_bridges_kinds_drive, title: "domain library, `include/erx/device_kinds.h`: the host bridges' kinds drive a bridge...", severity: :medium) {
+  body(text: """
+    domain library, `include/erx/device_kinds.h` ([design-usb.md](design-usb.md#who-holds-a-controller),
+    [design-pcie.md](design-pcie.md#the-bridge-seam)): the host bridges' kinds drive a bridge row, but neither
+    platform record (`config/platforms/`) has a `configuration` row and no manifest a PCIe domain, so no bridge is
+    given yet (package P12). No host test checks a bridge's given record (role `configuration`, LINE_H 0 for
+    QEMU's ECAM, INDEX its row) through the domain library's apply, and the manifest check does not refuse a
+    `configuration` row with DMA memory, which the boot view refused while bridges were of no kind.
+    """).
+  see(target: "docs/design-usb.md#who-holds-a-controller").
+  see(target: "docs/design-pcie.md#the-bridge-seam").
+  tag(name: :planned_feature).
+}

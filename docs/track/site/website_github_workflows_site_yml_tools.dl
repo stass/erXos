@@ -1,0 +1,12 @@
+item(id: :website_github_workflows_site_yml_tools, title: "website, `.github/workflows/site.yml` and `tools/lib/erx/site_v64.rb`", severity: :low) {
+  body(text: """
+    website, `.github/workflows/site.yml` and `tools/lib/erx/site_v64.rb`:
+    the tools that build v64 are not pinned: the workflow installs whatever
+    clang, lld, Java, Ruby and Rust the runner's apt and rustup give, and
+    `setup-node` takes the newest Node 22, so two runs of the same inputs
+    can ship different `libv86.mjs` and `v86-arm64.wasm`. Pin each to a
+    version (a Rust toolchain file or `rustup toolchain install` of an exact
+    release, exact apt package versions or a pinned container image).
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :host_link_trees_erlang_apps_erx_uart_src, title: "host link trees, `erlang/apps/erx_uart/src/erx_hostlink_files.erl`", severity: :medium) {
+  body(text: """
+    host link trees, `erlang/apps/erx_uart/src/erx_hostlink_files.erl`
+    (`tree_grant/3`): the link serves any grant entry of the system domain's table whose tree a
+    configuration's `files_trees` names, so with the own mounts a configuration that names
+    `machine` or `apps` would hand the host the right to end the machine as root and to start
+    and stop apps. No default names them (`default_trees/1`); make the served set an explicit
+    list of trees designed for the host, or refuse those two.
+    """).
+  tag(name: :bug).
+}

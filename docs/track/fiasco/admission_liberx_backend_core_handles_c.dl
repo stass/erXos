@@ -1,0 +1,9 @@
+item(id: :admission_liberx_backend_core_handles_c, title: "Admission, `liberx/backend/core/handles.c` and `liberx/backend/fiasco/object.c`", severity: :low) {
+  body(text: """
+    Admission, `liberx/backend/core/handles.c` (`caller_root`) and `liberx/backend/fiasco/object.c`
+    (`erx_fiasco_caller_root`, `object_facts`): whether the caller is the root has two derivations, the core's space
+    record 0 and the backend's task index, kept in step only by `object_facts`' refusal when they disagree, which fails
+    closed. Derive one from the other: the facts carry the root as the backend decides it, or the backend asks the core.
+    """).
+  tag(name: :bug).
+}

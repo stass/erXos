@@ -1,0 +1,20 @@
+item(id: :storage_card_image_that_holds_only_what, title: "storage, a card image that holds only what is written", severity: :medium) {
+  body(text: """
+    storage, a card image that holds only what is written
+    ([design-storage.md](design-storage.md), `abi/medium.txt`, the image packer): order the
+    partitions with the populated ones first (record, system A, boot A), end the image after boot
+    A's last used cluster, and let the partition table describe boot B, system B, the vault and
+    data beyond the image's end, and the B slots stay empty until an update writes one. It comes
+    with the first boot (the item below), in 0.2: the record partition's fresh
+    flags make whatever a reused card holds in the vault and data partitions leftovers the first boot
+    formats over, but the image carries the stamps over both partitions' first 8 KiB, so no old volume
+    mounts after a damaged fresh sector ([design-storage.md](design-storage.md#the-first-boot)), and
+    the image must reach 8 KiB into the data partition, the last. About 100 MiB to write instead of
+    718 MiB only if the stamps lie inside the written part: the data partition moved before the empty
+    slots cannot grow to the medium's end, so the short design this needs first must place the
+    stamps or drop the saving. A QEMU test boots a truncated image on a card full of old bytes.
+    """).
+  see(target: "docs/design-storage.md").
+  see(target: "docs/design-storage.md#the-first-boot").
+  tag(name: :planned_feature).
+}

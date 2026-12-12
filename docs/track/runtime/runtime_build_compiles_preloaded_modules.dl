@@ -1,0 +1,8 @@
+item(id: :runtime_build_compiles_preloaded_modules, title: "`otp/erts/preloaded/src`: the runtime build compiles the preloaded modules without...", severity: :low) {
+  body(text: """
+    `otp/erts/preloaded/src`: the runtime build compiles the preloaded modules without OTP's
+    `ERL_COMPILE_WARNINGS_AS_ERRORS=yes`, because the generated `erx_9p_grammar.erl` has no `-spec` for its documented
+    request functions (`statfs_request/1` and others, from `tools/lib/erx/abi_emit_protocol.rb`). Emit the specs and pass it.
+    """).
+  tag(name: :bug).
+}

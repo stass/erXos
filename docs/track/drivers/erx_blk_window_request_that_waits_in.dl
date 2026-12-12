@@ -1,0 +1,7 @@
+item(id: :erx_blk_window_request_that_waits_in, title: "erx_blk_window: a request that waits in a window's mailbox behind another client's...", severity: :low) {
+  body(text: """
+    erx_blk_window: a request that waits in a window's mailbox behind another client's stuck request can time
+    out at its caller and still be posted later, a second way into the timed-out-write item above.
+    """).
+  tag(name: :planned_feature).
+}

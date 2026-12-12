@@ -1,0 +1,19 @@
+item(id: :bluetooth_root_shell_over_nordic_uart, title: "bluetooth, `bleuart`, root's shell over Nordic's UART service", severity: :medium) {
+  serves(criterion: "ssh").
+  body(text: """
+    bluetooth, `bleuart`, root's shell over Nordic's UART service (docs/design-bluetooth.md, "The console";
+    docs/design-login.md, build order 7): the `bleuart` release and `erx_bleuart` with its relay test, the login facet's
+    `root_line`, `bleuart`'s holder row, the release-manifest refusal and `ble_grant`'s admission of a `start` row's
+    template whose principal's `domains` quota is 1, its rows in the Raspberry Pi 4's development manifest and the
+    Bluetooth suite's `-bleuart` cell (a scan shows the UART service, a central gets root's `% ` prompt, `echo` answers
+    and `ps` lists no system process, `Ctrl-C` interrupts a `top`, a reconnection gets a new prompt and `ps` lists no
+    more shells than before, after `service bleuart stop` a scan shows no UART service and after `service bleuart
+    start` it shows it again) are built. Left: probe B-P7. bleuart's input is the master core's numbered input, so "a gap
+    ends the shell" holds by construction once the tty checks the numbers (docs/track/shell, the input-loss event); until
+    then it holds for the drops bleuart and the Bluetooth domain see. erx_gatt_serial drops a `subscribed` while its
+    owner is behind, silently: a dropped `notify` leaves bleuart's output held while input still reaches root's shell;
+    it should be a `serial_lost` too.
+    The unlanded branch `login-8`, the phone console, is superseded and does not land.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,11 @@
+item(id: :system_manifest_usb_domain_rows_copied, title: "system manifest, the USB domain's rows copied in two board parts", severity: :low) {
+  body(text: """
+    system manifest, the USB domain's rows copied in two board parts (`config/manifest/qemu-virt-development.txt`,
+    `config/manifest/raspi4b-development.txt`): QEMU virt and the Raspberry Pi 4 carry the same USB domain rows, which
+    cannot be in `config/manifest/development.txt` because a board need not have a USB domain (the Raspberry Pi 5's
+    USB hosts are in RP1's unit, [design-platforms.md](design-platforms.md)). Give the manifest source a part
+    that only boards with a USB domain of their own take (`Platform#manifest_source`), so the rows have one copy.
+    """).
+  see(target: "docs/design-platforms.md").
+  tag(name: :bug).
+}

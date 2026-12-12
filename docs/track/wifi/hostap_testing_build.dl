@@ -1,0 +1,5 @@
+item(id: :hostap_testing_build, title: "hostap differential test: the SAE commit is held only to Annex J.10's vectors", severity: :low) {
+  asks(question: "Carry a hostap build with CONFIG_TESTING_OPTIONS, whose sae_commit_override "
+                 "sets the whole commit, so the differential test compares the SAE commit too "
+                 "(design-wifi.md, the hostapd differential test's gap)?").
+}

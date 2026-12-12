@@ -1,0 +1,5 @@
+item(id: :runner_poll_for_child_exit, title: "Runner's poll for a child's exit", severity: :medium) {
+  body(text: """
+    **Runner's poll for a child's exit** (`tools/lib/erx/runner.rb`): `run` checks every 50 ms, so a short child costs up to that much more, and one pack starts about 450 children. Measure a pack's time with a poll starting at 1 ms and backing off to 50 ms.
+    """).
+}

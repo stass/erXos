@@ -1,0 +1,6 @@
+item(id: :files_second_copy_every_payload, title: "files, a second copy of every payload", severity: :medium) {
+  body(text: """
+    **files, a second copy of every payload** (`liberx/program/file.c`'s `transfer`, the data area; [design-file-requests.md](design-file-requests.md#what-each-call-costs)): a program's read copies the file's bytes into its data slot and from the slot into the caller's buffer, where Linux makes one copy; for a file another domain owns the reply's bytes are copied once more, out of the message into the data slot. The design keeps these copies; it estimates the second, and does not measure it, at 2 us for 64 KiB under HVF and 20 us on the Raspberry Pi 4, most of what its 64 KiB targets stand above Linux. Settled by the `read`, `read-seq` and `copy` rows once file calls take the file gate. Fix on the table: a read that hands the caller the bytes where they lie, for a file that is an object of its own.
+    """).
+  see(target: "docs/design-file-requests.md#what-each-call-costs").
+}

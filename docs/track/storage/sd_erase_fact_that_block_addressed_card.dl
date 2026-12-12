@@ -1,0 +1,8 @@
+item(id: :sd_erase_fact_that_block_addressed_card, title: "SD erase, `docs/design-storage.md:1371`: the fact that a block-addressed card erases...", severity: :low) {
+  body(text: """
+    SD erase, `docs/design-storage.md:1371`: the fact that a block-addressed card erases any whole sectors cites
+    Linux's `mmc-dev-attrs.rst`. The SD Physical Layer specification is the source for a fact about the card; cite its
+    section on erase instead, and read it rather than Linux's documentation.
+    """).
+  tag(name: :bug).
+}

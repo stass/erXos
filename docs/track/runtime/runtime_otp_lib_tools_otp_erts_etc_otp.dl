@@ -1,0 +1,8 @@
+item(id: :runtime_otp_lib_tools_otp_erts_etc_otp, title: "runtime, `otp/lib/tools`, `otp/erts/etc`, `otp/erts/start_scripts`", severity: :low) {
+  body(text: """
+    runtime, `otp/lib/tools`, `otp/erts/etc`, `otp/erts/start_scripts`: not buildable from the imported
+    tree (`ei.h`, `lib/os_mon/vsn.mk`). The runtime does not need them; `lib/tools` is to ship
+    or leave the import when the release's application list is settled.
+    """).
+  tag(name: :bug).
+}

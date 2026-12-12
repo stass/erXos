@@ -1,0 +1,18 @@
+item(id: :fiasco_kernel_fp_state, title: "Fiasco kernel, FP state", severity: :medium) {
+  body(text: """
+    Fiasco kernel, FP state: the fork switches FP state eagerly,
+    and nothing runs it. No QEMU case holds distinct vector registers in two
+    threads of different spaces across switches and a migration, or reads a
+    fresh thread's registers as zero (the FP state case of "The release's
+    cases" in [design-fiasco.md](design-fiasco.md#the-releases-cases)), and no
+    `tools/erx bench` workload times the kernel's context switch, so the
+    eager switch's cost is unmeasured. `Context::spill_fpu_if_owner`
+    (`context.cpp`), which turns the unit on to save a current vCPU that
+    disabled its FPU, has no case that reaches it, and the eager
+    `Thread::transfer_fpu` (`thread.cpp`) still saves and restores the
+    current thread's registers without turning the unit on; the design
+    does not build it.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-cases").
+  tag(name: :bug).
+}

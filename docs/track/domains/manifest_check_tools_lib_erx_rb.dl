@@ -1,0 +1,6 @@
+item(id: :manifest_check_tools_lib_erx_rb, title: "manifest check, `tools/lib/erx/manifest.rb` `parameter_value`", severity: :low) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` `parameter_value`: an `identifier` parameter is checked only for its byte bound, not the manifest reader's identifier class (`abi/manifest.txt`, 1 to 63 bytes of `[a-z0-9][a-z0-9_-]*`), so a name like `"Nus"` passes the parameter check and is refused only when `admit` reopens the bytes, with the codec's generic error rather than a `facet.parameter` diagnostic. Apply the identifier class in `parameter_value`, and cap an identifier parameter's bound at 63 in the ABI reader.
+    """).
+  tag(name: :bug).
+}

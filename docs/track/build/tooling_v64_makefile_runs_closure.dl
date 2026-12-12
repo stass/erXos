@@ -1,0 +1,8 @@
+item(id: :tooling_v64_makefile_runs_closure, title: "tooling, `tools/build_site.rb`: v64's Makefile runs Closure Compiler with the `java`...", severity: :low) {
+  body(text: """
+    tooling, `tools/build_site.rb`: v64's Makefile runs Closure Compiler with the `java` on PATH, and macOS's
+    `/usr/bin/java` stub fails with "Unable to locate a Java Runtime" when no JDK is registered. Find Homebrew's
+    `openjdk` (or take `ERX_JAVA`) and pass it to the build, failing with a diagnostic naming it.
+    """).
+  tag(name: :stopgap_replacement).
+}

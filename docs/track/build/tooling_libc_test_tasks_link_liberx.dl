@@ -1,0 +1,10 @@
+item(id: :tooling_libc_test_tasks_link_liberx, title: "tooling, `tools/lib/erx/libc_test.rb`: libc-test's tasks link liberx's clock through...", severity: :low) {
+  body(text: """
+    tooling, `tools/lib/erx/libc_test.rb`: libc-test's tasks link liberx's clock
+    (`liberx/backend/fiasco/arch/aarch64/clock.c`) through their own generated Makefile with
+    `--strip-all`, not through `NativeRoot#build`, so `CounterReads` never reads them and
+    could not name the function in a stripped program. Link them through `NativeRoot`, or
+    run the check before stripping.
+    """).
+  tag(name: :bug).
+}

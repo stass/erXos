@@ -1,0 +1,12 @@
+item(id: :image_build_single_file_bound_on_qemu, title: "image build, the single file's bound on QEMU `virt`", severity: :medium) {
+  body(text: """
+    image build, the single file's bound on QEMU `virt` (`ProductionImage::Machine#check_single_file`): the
+    check accepts a file up to the end of RAM, but a moved archive goes behind the device tree QEMU puts right behind
+    the file, so a boot needs RAM for the archive twice, and one with an archive over about half of RAM
+    passes the build and stops at boot with `archive_no_room`. Model the move in the check: when
+    the file passes the root's place on a loader that puts the tree behind the file, require the file, the tree's
+    slack, the archive again, the kernel and `sigma0`, and the tree's copy and the handoff page, which the plan keeps
+    clear of the loaded archive too, to fit in RAM.
+    """).
+  tag(name: :stopgap_replacement).
+}

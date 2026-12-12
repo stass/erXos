@@ -1,0 +1,6 @@
+item(id: :display_pixel_areas_reserved_unused, title: "display, pixel areas reserved and unused", severity: :medium) {
+  body(text: """
+    **display, pixel areas reserved and unused** ([design-display.md](design-display.md#the-pixel-area)): an area is charged whole when its connection is made. Settled by the bytes `erx_pixels` has handed out against each area's size on a desktop in ordinary use; fix: areas that grow on request.
+    """).
+  see(target: "docs/design-display.md#the-pixel-area").
+}

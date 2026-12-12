@@ -1,0 +1,10 @@
+item(id: :benchmarks_repeat_g3_run_for_hvf_tcg_on, title: "benchmarks: repeat the G3 run for HVF and TCG on a quiet host, since the first run was...", severity: :medium) {
+  body(text: """
+    benchmarks (`tools/erx bench g3`, [research-g3-baseline.md](research-g3-baseline.md)):
+    repeat the G3 run for HVF and TCG on a quiet host, since the first run was
+    taken at a load average of 44 to 55, and find why stock OTP on the host
+    is slower than the guest at the same four operations under HVF.
+    """).
+  see(target: "docs/research-g3-baseline.md").
+  tag(name: :major_initiative).
+}

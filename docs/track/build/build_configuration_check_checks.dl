@@ -1,0 +1,11 @@
+item(id: :build_configuration_check_checks, title: "build, configuration check: `tools/lib/erx/fiasco.rb` checks the resolved...", severity: :low) {
+  body(text: """
+    build, configuration check: `tools/lib/erx/fiasco.rb` checks the
+    resolved `globalconfig.out` before the kernel make, whose own rules can
+    rerun `oldconfig` or `syncconfig` (`fiasco/kernel/src/Makefile`). Today
+    a changed source recreates the build directory, so nothing rewrites the
+    checked file; check the configuration the built kernel embeds
+    (`.debug.fiasco_config`, `Makeconf`) after the make as well.
+    """).
+  tag(name: :bug).
+}

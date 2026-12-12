@@ -1,0 +1,10 @@
+item(id: :kernel_lines_case_tools_lib_erx_native, title: "Kernel lines case, `tools/lib/erx/native_console_ring.rb`", severity: :medium) {
+  body(text: """
+    Kernel lines case, `tools/lib/erx/native_console_ring.rb`: the case builds only the
+    release test kernel, so the "Kernel lines" row's development cell (the loss line, then the
+    stop's report and its full crash frame) has no run. A development-kind cell of the same case
+    closes it, once the stop of [design-debugger.md](design-debugger.md#on-fiasco) is in the fork.
+    """).
+  see(target: "docs/design-debugger.md#on-fiasco").
+  tag(name: :bug).
+}

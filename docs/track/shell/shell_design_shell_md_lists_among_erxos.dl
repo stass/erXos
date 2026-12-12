@@ -1,0 +1,7 @@
+item(id: :shell_design_shell_md_lists_among_erxos, title: "shell, design-shell.md lists `erl` among erXos's builtins, but `erl` is an Erlang command", severity: :low) {
+  body(text: """
+    shell, design-shell.md lists `erl` among erXos's builtins, but `erl` is an Erlang command
+    (`erlang/apps/erx_shell/src/erx_cmd_erl.erl`, `-erx_command(erl)`): fix the design's list or the code.
+    """).
+  tag(name: :planned_feature).
+}

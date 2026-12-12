@@ -1,0 +1,6 @@
+item(id: :network_scheduler_placement_driver, title: "network, scheduler placement of the driver, interface and connection", severity: :low) {
+  body(text: """
+    **network, scheduler placement of the driver, interface and connection** ([design-network-stack.md](design-network-stack.md#processes-and-batching)): with 128 schedulers a flow's three processes run on different cores and wake each other about 15 times a segment. Settled by the FreeBSD bulk and request-reply runs at default flags, at `+S 4:4`, and bound to one run queue through ERTS's undocumented `scheduler` option of `spawn_opt` and `process_flag/2`: CPU per GiB, context switches, throughput; fix: that binding.
+    """).
+  see(target: "docs/design-network-stack.md#processes-and-batching").
+}

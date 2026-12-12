@@ -1,0 +1,15 @@
+item(id: :network_tests_under_load_erx_tap_owner, title: "network tests, `erx_tap_tests:owner_end_closes_the_descriptor_test`: under load the...", severity: :low) {
+  body(text: """
+    network tests, `erx_tap_tests:owner_end_closes_the_descriptor_test`: under load the
+    FIFO's reader is still blocked 2 s after the owner's `DOWN` (`{expected, eof}, {value,
+    blocked}`): seen under a host load near 20, and once in a full `make check`, while
+    `test_tap_transport_and_nif` passed five runs out of five alone. The owner's exit sends the
+    test's `DOWN` and runs the handle's down callback in one walk of its monitors
+    (`erts_proc_exit_handle_monitor`, `otp/erts/emulator/beam/erl_process.c`, which calls
+    `erts_fire_nif_monitor` in `erl_nif.c`), so `DOWN` can arrive first; an armed descriptor is
+    closed only by the stop callback, which `ERL_NIF_SELECT_STOP` may schedule for later. Wait on
+    the close itself, or bound the reader by the case's own timeout rather than a fixed 2 s,
+    since an `eof` that comes at all comes at once.
+    """).
+  tag(name: :bug).
+}

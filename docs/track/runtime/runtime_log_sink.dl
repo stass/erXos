@@ -1,0 +1,7 @@
+item(id: :runtime_log_sink, title: "runtime, the log sink", severity: :medium) {
+  body(text: """
+    runtime, the log sink (`erlang/apps/erx/src/erx_log_h.erl`, `erlang/apps/erx/src/erx_syslog.erl`): no overload protection. `logger_std_h`, which `erx_log_h` replaces, runs `logger_olp`'s sync, drop and flush modes; `log/2` sends unconditionally, so a flood of events (a crash loop with large reports) grows `erx_syslog`'s queue in the system domain, ahead of the domains' writes, and the proxy's elsewhere. A queue-length check in `log/2` that drops and counts past a bound, or `logger_olp`, would bound both ([docs/track/performance](docs/track/performance)).
+    """).
+  see(target: "docs/track/performance/README.md").
+  tag(name: :bug).
+}

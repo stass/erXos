@@ -1,0 +1,6 @@
+item(id: :shell_process_per_parsed_unit, title: "shell, a process per parsed unit", severity: :low) {
+  body(text: """
+    **shell, a process per parsed unit.** The evaluator parses each unit through `erx_shell_parse:next_bounded/3`, which spawns a child with a fixed 8 MiB heap and copies the tree back as its exit reason ([design-shell.md](design-shell.md#the-language)); the receive of its `'DOWN'` has no receive marker, so it scans the whole mailbox. Measure a script of 10,000 one-command lines and one of 4 KiB units, through `next_bounded/3` and `next/2`, with pending stage messages in the mailbox. Fixes: parse a run of short units in one child, or parse in the evaluator when the window's worst heap fits its spare heap.
+    """).
+  see(target: "docs/design-shell.md#the-language").
+}

@@ -1,0 +1,11 @@
+item(id: :machine_ordered_end_storage_domain, title: "the machine's ordered end, the storage domain's freeze", severity: :high) {
+  body(text: """
+    the machine's ordered end, the storage domain's freeze (`config/manifest/qemu-virt-development.txt`,
+    `config/manifest/raspi4b-development.txt`; docs/design-system.md, "Stopping the domains"): neither
+    shipped manifest grants the system domain a durability facet of the storage domain, so the stop's
+    freeze step never freezes the storage service of the `data` partition. The storage domain is in the
+    kept set, since it holds the `data` window, so it runs through the stop, but the freeze does not
+    reach it.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :storage_cache_shares_room_is_measured_on, title: "storage, the cache shares' room is measured on QEMU alone", severity: :medium) {
+  body(text: """
+    **storage, the cache shares' room is measured on QEMU alone.** `limits storage` (`config/manifest/development.txt`, 38 MiB) is the storage domain's use at rest on QEMU's 512 MiB medium, 29.8 MiB at four schedulers, and the 8 MiB of the two cache shares (`abi/formats/f2fs.txt`), with about 0.2 MiB beside them; the manifest check (`storage_room` in `tools/lib/erx/manifest.rb`) refuses less than 30 MiB and both shares. A Raspberry Pi 4's large card holds a larger SIT in the mount's tables (about 160 B a segment, design-f2fs.md, "The mount's allowance": about 4.7 MiB for a 60,316 MiB partition), so both shares full there may pass the domain's memory and end it with its clients' unsynced writes. Settled by the domain's use measured on the Pi 4 with both shares full, and the check's use at rest set from it.
+    """).
+  tag(name: :bug).
+}

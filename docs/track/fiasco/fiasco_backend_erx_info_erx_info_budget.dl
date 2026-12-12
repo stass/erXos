@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_erx_info_erx_info_budget, title: "Fiasco backend, `erx_info` of `ERX_INFO_BUDGET`", severity: :low) {
+  body(text: """
+    Fiasco backend, `erx_info` of `ERX_INFO_BUDGET` (`liberx/backend/fiasco/service.c`, `service_info`):
+    any task asking about its own budget is answered with the page pool's machine-wide used count
+    (`erx_fiasco_vm_used_pages`), so every domain learns how much memory all the others hold. The design reports a
+    budget's own `used` from its record ([design-fiasco.md](design-fiasco.md#reporting-a-budget)); until
+    records count pages, the field is reported unsupported rather than as the pool's count.
+    """).
+  see(target: "docs/design-fiasco.md#reporting-a-budget").
+  tag(name: :security_residual).
+}

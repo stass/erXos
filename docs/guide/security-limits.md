@@ -21,7 +21,7 @@ or read on it.
   per-domain limits and the rights of each handle), and a development
   build carries grants a release build does not. Isolation holds against
   mistakes, not against a program that means to break out
-  ([TODO items](../track/fiasco.dl);
+  ([TODO items](../track/fiasco);
   [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel)).
 * **A domain's memory limit is not enforced.** The root service hands a
   domain pages until the machine has none left, whatever the `memory`
@@ -30,18 +30,18 @@ or read on it.
   the root service then fail. The domain's own usage is reported as
   unsupported; only the system domain's figure for the whole pool counts
   it
-  ([TODO item](../track/fiasco.dl);
+  ([TODO item](../track/fiasco);
   [design](../design-fiasco.md#memory-and-budgets)).
 * **Fiasco is not watched for upstream security fixes.** 0.2 ships
   without the monthly review of the upstream project's changes, so a
   defect its maintainers fixed after the imported commit may still be
   there. The first release build starts the review
-  ([TODO item](../track/fiasco.dl);
+  ([TODO item](../track/fiasco);
   [design](../design-fiasco.md#upstream-security-fixes)).
 * **Fiasco does not refuse a mapping that is writable and executable at
   once.** The patch that makes it refuse one follows 0.2, so the rule that
   no page is both rests on the root service's code alone
-  ([TODO item](../track/fiasco.dl);
+  ([TODO item](../track/fiasco);
   [design](../design-fiasco.md#the-releases-fiasco-build)).
 * **No device of either platform is behind an IOMMU in 0.2.** A device that
   can write all of memory by itself puts the domain that drives it in the
@@ -52,11 +52,11 @@ or read on it.
   memory until its driver resets it
   ([FD12](../design-fiasco.md#downsides-against-erxoss-kernel);
   [DMA](../design-platforms.md#dma);
-  [TODO items](../track/fiasco.dl)).
+  [TODO items](../track/fiasco)).
 * **A flood from the network can take CPU from other domains.** On
   Fiasco the network domain's CPU share and its limit on incoming
   traffic are records, not enforced, and no domain has a wall around it
-  ([TODO item](../track/fiasco.dl);
+  ([TODO item](../track/fiasco);
   [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel)).
 * **A hardware error can be blamed on the wrong domain, and some hangs
   last until the power is cycled.** An error a device raises while a
@@ -67,7 +67,7 @@ or read on it.
   On the Raspberry Pi 4 the hardware watchdog is armed only once the
   root's watchdog thread runs, so a hang in the firmware or early in
   Fiasco's boot stays until you cycle the power
-  ([TODO item](../track/fiasco.dl);
+  ([TODO item](../track/fiasco);
   [watchdog](../design-fiasco.md#the-watchdog)).
 * **A misbehaving device can take the machine down.** Fiasco's interrupt,
   exception and asynchronous-error code is checked by what a program does,
@@ -75,7 +75,7 @@ or read on it.
   makes it misbehave, such as a storm of interrupts on one line, may hang
   or panic Fiasco and end the machine instead of only the driver's domain
   ([FD33](../design-fiasco.md#downsides-against-erxoss-kernel);
-  [TODO item](../track/drivers.dl)).
+  [TODO item](../track/drivers)).
 * **Idle CPUs sleep no deeper than a plain wait, and every CPU clock stands
   at its sustained level.** Fiasco reports no idle time and enters no deeper
   idle state, so a machine on a battery draws more power than it needs, and
@@ -102,16 +102,16 @@ or read on it.
   copy, and a boot from a dumped tree may replay a seed stored on disk,
   which would give two boots one seed and so predictable keys; that is
   unverified
-  ([TODO item](../track/fiasco.dl)).
+  ([TODO item](../track/fiasco)).
 * **The console logs root in with no login**, and the host link's web
   front end hands root's console line to a browser
   ([design-live.md](../design-live.md#the-console)). Whoever reaches the
   console reaches root, and every view the browser opens reads the
   machine-wide paths of `/proc`, the kernel log among them
-  ([TODO item](../track/web.dl)). A person or
+  ([TODO item](../track/web)). A person or
   application that never enrolled can be enrolled by whoever reaches a
   console line first
-  ([TODO item](../track/session.dl)).
+  ([TODO item](../track/session)).
 
 ## SSH and login
 
@@ -119,7 +119,7 @@ or read on it.
   `/data/ssh`. Anyone who can read the data partition can copy it and pose
   as the machine to your SSH clients. The vault, after 0.2, closes it
   ([design-ssh.md](../design-ssh.md#login-keys);
-  [TODO item](../track/session.dl)).
+  [TODO item](../track/session)).
 * **SSH runs in root's own session, with root's authority.** OTP's SSH
   daemon, its transport and authentication included, is network-facing
   code that runs in root's session on port 2222, so a flaw in it that is
@@ -127,7 +127,7 @@ or read on it.
   read-only grant of the card's login keys, which the daemon reads at
   boot to import them. A separate SSH domain on port 22 comes in 0.3 and
   removes both ([design-ssh.md](../design-ssh.md#stages), H8;
-  [TODO items](../track/session.dl)).
+  [TODO items](../track/session)).
 * **SSH and `bleuart` let `root` in remotely.** On 0.2's published images
   a login over SSH, and a connection to `bleuart` where it is on, is a
   login as `root`, with root's whole session: the machine's control, code
@@ -135,7 +135,7 @@ or read on it.
   image lets `root` in over the network or a radio: SSH and `bleuart` log
   in a principal `remote`, whose session holds none of those
   ([design-login.md](../design-login.md#who-comes-in-remotely),
-  [TODO item](../track/session.dl)).
+  [TODO item](../track/session)).
 * **Root's session can write the login keys, and so can anyone who
   holds the card.** In 0.2 the login keys are root's, the lines of
   `/root/.ssh/authorized_keys` on the data partition, which the first boot
@@ -157,7 +157,7 @@ or read on it.
   banner says nothing about an existing key, and a banner that names its
   sources does not certify strong entropy
   ([design-ssh.md](../design-ssh.md#host-keys);
-  [TODO item](../track/session.dl)).
+  [TODO item](../track/session)).
 * **0.2 has no reset count and no rescue configuration.** The design
   counts the machine's consecutive unordered ends, such as a fault of the
   system domain, and boots a rescue configuration once the count is past
@@ -181,11 +181,11 @@ or read on it.
   principal
   ([design-system.md](../design-system.md#boot);
   [design-apps.md](../design-apps.md#keeping-a-session);
-  [system domain item](../track/domains.dl);
-  [apps item](../track/apps.dl)).
+  [system domain item](../track/domains);
+  [apps item](../track/apps)).
 * **A flood of unauthenticated SSH connections can refuse others.** It
   fills the 64 connection slots for 120 seconds at a time. It refuses; it
-  lets no one in ([TODO item](../track/session.dl)).
+  lets no one in ([TODO item](../track/session)).
 
 ## Data on the card
 
@@ -197,15 +197,15 @@ or read on it.
   into a stored log file that `cat /var/log/messages` then writes to your
   terminal. And they can add, change or remove an installed package under
   `/data/packages`
-  ([log TODO item](../track/inspection.dl);
-  [package TODO item](../track/apps.dl);
+  ([log TODO item](../track/inspection);
+  [package TODO item](../track/apps);
   [design-log.md](../design-log.md#the-store)).
 * **An installed package's signature is not checked.** No Ed25519
   verifier runs on the machine yet, so the check only requires that the
   package header names a trusted key, and a key is public. Anyone who
   can write the data partition can make a package of their own accepted,
   and it shows signer `unchecked`
-  ([TODO item](../track/apps.dl);
+  ([TODO item](../track/apps);
   [design-packaging.md](../design-packaging.md#the-package)).
 * **Removing an app does not remove its data, and no command does yet.**
   Removing a package keeps its app's directory on purpose, so that
@@ -215,7 +215,7 @@ or read on it.
   stays on the data partition, and so in every copy of the card, until
   root's session deletes the app's directory under `/data/apps`
   ([design-packaging.md](../design-packaging.md#invariants), PK4;
-  [TODO item](../track/apps.dl)).
+  [TODO item](../track/apps)).
 * **An ordinary crash can write another domain's bytes into the system
   log.** The system domain does not filter the reports of its own
   processes, so the supervisor's report of a child that ended quotes
@@ -224,7 +224,7 @@ or read on it.
   that holds another domain's bytes keeps them out of its reports only
   through its own `format_status/1`. Other events pass whole too, among
   them events a legacy `error_logger` call raises. The log is stored on
-  `/data` ([TODO item](../track/inspection.dl)).
+  `/data` ([TODO item](../track/inspection)).
 * **One heavy client, or one failure, can end the storage or file
   service.** A client within its declared limits can end a shared file
   owner's domain, because the owner runs under no heap bound, and then
@@ -232,19 +232,19 @@ or read on it.
   the writes that were not yet durable. Any end of the volume process or
   of the block driver's device ends the whole storage domain, every
   partition's driver with it, and six in ten minutes hold it down
-  ([files TODO item](../track/release.dl);
-  [storage TODO item](../track/storage.dl)).
+  ([files TODO item](../track/release);
+  [storage TODO item](../track/storage)).
 * **A crash dump of the storage domain can hold file contents.** When
   the volume fails, the domain halts and its crash dump goes to its crash
   area. No process of the domain is marked sensitive, so the dump can
   hold sectors of `/data`, whatever they contain
-  ([TODO item](../track/storage.dl)).
+  ([TODO item](../track/storage)).
 * **Copying files to the card from a computer can break its boot
   record.** A computer that writes the `ERXOS` volume, for
   `authorized_keys` or its own metadata files, may put data beside the
   boot-selection record, and a card pulled mid-copy can tear the record.
   The card then does not boot until it is written again
-  ([TODO item](../track/storage.dl);
+  ([TODO item](../track/storage);
   [design-storage.md](../design-storage.md#removable-media-fat)).
 
 ## Bluetooth
@@ -263,7 +263,7 @@ or read on it.
 * **Bluetooth bond keys are plain files on the data partition.** Anyone
   with a copy of the card reads them, and a forgotten bond's keys can
   stay there until the next successful write
-  ([TODO item](../track/bluetooth.dl)).
+  ([TODO item](../track/bluetooth)).
 
 ## Wi-Fi
 
@@ -275,7 +275,7 @@ or read on it.
   copy of the card. Root's `wlankey` derives a passphrase in the
   session, so the passphrase itself never enters the domain
   ([design-wifi.md](../design-wifi.md#decisions);
-  [TODO item](../track/network-stack.dl)).
+  [TODO item](../track/network-stack)).
 * **With `sys:log` on, the chip process's debug log holds the network's
   keys.** The Wi-Fi chip process keeps the keys of each `set_keys`
   request in the clear while it loads them into the chip, and its crash
@@ -286,7 +286,7 @@ or read on it.
   included, and `sys:log(Process, print)` writes them to the terminal.
   The `sys` calls work only from inside the Wi-Fi domain
   ([design-wifi.md](../design-wifi.md#security);
-  [TODO item](../track/network-stack.dl)). Leave `sys:log` off for that
+  [TODO item](../track/network-stack)). Leave `sys:log` off for that
   process.
 * **No limit on SAE password guesses through the key holder.** A
   compromised Wi-Fi domain can test guesses of a network's SAE password
@@ -296,14 +296,14 @@ or read on it.
   range who can time the machine's answers over the air could learn
   something about a WPA3-SAE exchange
   ([design-wifi.md](../design-wifi.md#security);
-  [TODO item](../track/network-stack.dl)).
+  [TODO item](../track/network-stack)).
 * **WPA3's arithmetic runs on a normal scheduler.** The crypto library's
   `sae_pt/3` and `sae_key/5` run as ordinary native calls, not on a
   dirty scheduler, so a call that runs long holds its scheduler and
   delays the other processes of the Wi-Fi domain's runtime on it. How
   long they take on the Raspberry Pi 4 is not measured, and the plan is
   to move them to the dirty CPU schedulers if a call passes 1 ms
-  ([TODO item](../track/network-stack.dl)).
+  ([TODO item](../track/network-stack)).
 
 ## The network stack
 
@@ -326,7 +326,7 @@ or read on it.
   The domain holds only the network device and the facets the manifest
   grants it
   ([design](../design-runtime.md#who-may-make-code);
-  [TODO item](../track/network-stack.dl)).
+  [TODO item](../track/network-stack)).
 * **A datagram or echo socket keeps sending from an address the machine
   lost.** As in FreeBSD, the source address of a raw or datagram socket is
   checked against the machine's addresses once, when the socket is bound.
@@ -336,7 +336,7 @@ or read on it.
   host. An echo socket may also send it to a broadcast address. The
   exposure is to the network, which sees packets with a wrong source,
   and to the other host, whose address is used
-  ([TODO item](../track/network-stack.dl)).
+  ([TODO item](../track/network-stack)).
 
 ## The console and your terminal
 
@@ -348,7 +348,7 @@ or read on it.
   window title, lets the program type at the console line; and output
   already sent to the line can still appear after `Ctrl-G` or `detach`,
   where it can draw a false prompt
-  ([TODO items](../track/shell.dl)).
+  ([TODO items](../track/shell)).
 
 ## Host tools
 
@@ -369,7 +369,7 @@ or read on it.
   written after another's publication can be read before it. The reader
   gets a wrong order as a right one
   ([design-pipes.md](../design-pipes.md#reading-and-merging);
-  [TODO item](../track/shell.dl)).
+  [TODO item](../track/shell)).
 
 ## Time
 
@@ -377,7 +377,7 @@ or read on it.
   anyone on the path to it, can set the machine's clock, so a certificate
   that expired is accepted for as long as the clock is held back
   ([design-time.md](../design-time.md#security);
-  [TODO item](../track/network-stack.dl)).
+  [TODO item](../track/network-stack)).
 * **The clock is approximate until `ntpd` or root sets it.** It starts at
   the build's date at each boot, so a certificate that expired since the
   build is accepted until then
@@ -387,8 +387,8 @@ or read on it.
 
 These need no hostile program, only a peer on the same link. Each is
 recorded in its subsystem's security residuals
-([network](../track/network-stack.dl),
-[Bluetooth](../track/bluetooth.dl)) and refuses or
+([network](../track/network-stack),
+[Bluetooth](../track/bluetooth)) and refuses or
 degrades service, or leaks only what the link already carried, except
 the first, which redirects traffic.
 
@@ -403,7 +403,7 @@ the first, which redirects traffic.
   advertisement may do the same; whether it can has not been checked.
   Ranking an interface's own route ahead of the routes a lease or
   advertisement taught would close this
-  ([TODO item](../track/network-stack.dl)).
+  ([TODO item](../track/network-stack)).
 * A device on your local network can fill the machine's neighbour table
   and its IPv6 prefix list until reboot, send blind acknowledgements that
   the TCP stack does not rate-limit, and send a forged "packet too big"
@@ -443,7 +443,7 @@ does not meet:
   site's missing Content Security Policy, and the display domain's
   restart after a fault, which can fail for lack of memory until the
   next boot: a bug that costs availability, not a way in, tracked in
-  [the domain residuals](../track/domains.dl).
+  [the domain residuals](../track/domains).
 
 `tools/track --tag security_residual` lists the open residuals, one
 line each; `tools/track ID` prints one with its prose and links.

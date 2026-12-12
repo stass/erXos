@@ -1,0 +1,8 @@
+item(id: :runtime_console_handoff_compares_request, title: "runtime, the console handoff compares the request's base with the console's exactly...", severity: :low) {
+  body(text: """
+    runtime, the console handoff (`liberx/backend/fiasco/service_task.c`,
+    `erx_fiasco_task_mem_physical_body`) compares the request's base with the console's exactly, which holds for a
+    page-aligned UART only; test containment instead.
+    """).
+  tag(name: :planned_feature).
+}

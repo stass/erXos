@@ -1,0 +1,10 @@
+item(id: :domain_library_node_flag_follows_boot, title: "domain library, `liberx/backend/core/boot_info.c`: the node flag follows the boot...", severity: :low) {
+  body(text: """
+    domain library, `liberx/backend/core/boot_info.c` (`erx_boot_argv_fill`): the node
+    flag (`-sname` or `-name` and the domain's node name) follows the boot page's args, so args
+    that end in `-extra`, or in a `-S` with no later `--`, make it a plain argument and the
+    domain boots without its node name. Place it right after the args' first `--`, as the
+    packer and the domain service place `-boot`.
+    """).
+  tag(name: :bug).
+}

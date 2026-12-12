@@ -1,0 +1,6 @@
+item(id: :log_store_sync_per_batch_on_f2fs_over_sd, title: "log store, a sync per batch on F2FS over SD", severity: :low) {
+  body(text: """
+    **log store, a sync per batch on F2FS over SD** (`erx_syslog_writer`, [design-log.md](design-log.md#the-writer)): up to one append and sync a second per file, two files. Settled by the store's write time and the card's write traffic on the Pi 4, against 10 s batches.
+    """).
+  see(target: "docs/design-log.md#the-writer").
+}

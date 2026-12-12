@@ -1,0 +1,9 @@
+item(id: :session_when_fails_program_gone_is_not, title: "session, `erx_pipe_nif.c`: when `enif_alloc_env` fails, the program's gone is not sent...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.c` (`holder_gone`): when `enif_alloc_env` fails, the program's gone
+    is not sent and the entry is forgotten, so the pipe server keeps the program's ends until it
+    restarts and their peers never read the end of the stream. Make the message's env with the entry,
+    so sending it cannot fail for memory.
+    """).
+  tag(name: :bug).
+}

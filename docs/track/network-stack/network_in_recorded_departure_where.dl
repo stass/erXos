@@ -1,0 +1,9 @@
+item(id: :network_in_recorded_departure_where, title: "network, `erx_tcp_loss_dupack`: in the recorded departure where a partial...", severity: :low) {
+  body(text: """
+    network, `erx_tcp_loss_dupack` (`prr/5`): in the recorded departure where a partial
+    acknowledgement without SACK blocks takes PRR's path, a scoreboard without holes credits
+    `maxseg` delivered per acknowledgement, so a peer splitting one segment's acknowledgement
+    front-loads PRR's sending (bounded by ssthresh); credit `min(maxseg, ack - snd_una)` there.
+    """).
+  tag(name: :bug).
+}

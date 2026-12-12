@@ -1,0 +1,6 @@
+item(id: :holds_domain_one_device_lock_across_run, title: "`write_fifo/3` holds the domain's one device lock across a run", severity: :low) {
+  body(text: """
+    **`write_fifo/3` holds the domain's one device lock across a run** (`otp/erts/emulator/nifs/erxos/erx_device_bif.c`, [design-runtime.md](design-runtime.md#the-device-nif)): up to 512 uncached stores, 128 for an SD block, during which every other device's queue calls in the domain wait. Settled by `tools/erx bench blk` on the Pi 4 with network traffic in the same domain, against a lock per record.
+    """).
+  see(target: "docs/design-runtime.md#the-device-nif").
+}

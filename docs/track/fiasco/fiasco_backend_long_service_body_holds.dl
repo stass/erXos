@@ -1,0 +1,42 @@
+item(id: :fiasco_backend_long_service_body_holds, title: "Fiasco backend, a long service body holds the system domain's watchdog pet off...", severity: :medium) {
+  body(text: """
+    Fiasco backend, a long service body holds the system domain's watchdog pet off
+    whenever the one normal scheduler makes a service call during it. A stopped domain's
+    teardown runs in pieces (docs/design-fiasco.md, "Task exit"); on the same TCG boot (Apple M3
+    Max, QEMU 11.1.3, Homebrew clang 23.1.3, one CPU, `-icount shift=9`) a stop's longest pet
+    gap is 2.2 s at the median of 25 stops, 3 over 5 s, the worst 17.9 s, which starts 4 s after
+    the stopped domain's exit record, while it restarts, against 3.1 s at the median of 19, 9
+    over 5 s and the worst 21.7 s with the teardown as one body. What holds the remaining gaps
+    is not yet attributed: the longest piece left, Fiasco's deletion of the emptied task, takes
+    1.5 to 4 s there (it walks every page table the task touched), a space's release and a
+    budget's destroy finish their spaces' teardowns in one body, and the restarted domain's own
+    start runs beside them.
+    - What holds it: a table of each root thread's current service call, read through QEMU's
+      monitor during a 22 s gap of the one-body teardown, shows the normal scheduler in
+      `erx_vm_reserve < os_mmap_aligned`, ERTS's allocator taking a carrier.
+    - Every other service call a normal scheduler makes is the same: `erl_mmap.c`'s `erx_vm_*`;
+      the port drivers' (`erx_lane_drv.c`, `erx_program_drv.c`); the setup NIFs of `erx_pipe_nif`
+      (`make_lane`, `make_bell`, `close`, `hand_make`, `open_end`), `erx_area` (`map`, `lend`,
+      `unlend`) and `erx_device` (`open`, `irq_bind`, `irq_bind_owner`, `queue_create`,
+      `region`, `framebuffer`, `negotiate`), which could take the dirty I/O flag once each is
+      checked on a dirty thread; their per-event doorbells and acknowledgements, where the flag
+      would cost every event; their resource destructors, which the garbage collector runs; and
+      a page fault, since the service is the root's pager.
+    - Which NIFs must be dirty is a list kept by hand, the C tables and the probe of
+      `test/integration/runtime_service_nifs_test.rb`. Counting the root's executor-class
+      service calls by number in `erx_fiasco_service_call` and showing the count as an
+      inspection path would let a QEMU test hold an allowlist.
+    - The fix of the class: the root's own memory calls stop waiting behind other tasks' bodies
+      (a super carrier reserved and committed at start, or the root's calls on its own table run
+      in the calling thread), or no service body stays long, as the stepped teardown does for a
+      stop.
+    - Four CPUs see a gap too: the `blk` system set under QEMU `raspi4b`, TCG, 4 CPUs, booted
+      with the release defaults `1,5,60` (Apple M3 Max, QEMU 11.1.3), ended with "the watchdog's
+      pet was missed" at 405.6 s uptime, 5.63 s after the last pet, 83 s after the last log
+      line, while the storage domain ran the benchmark; the pcie, network and bt domains had
+      been torn down and restarted from 26 s to 322 s, the model's expected ends. Nothing
+      attributes this gap either. Serial log and crash record:
+      `~/erxos-history/bench/blk-2026-11-28/qemu-raspi4b-tcg-pet-missed-serial.log.gz`.
+    """).
+  tag(name: :bug).
+}

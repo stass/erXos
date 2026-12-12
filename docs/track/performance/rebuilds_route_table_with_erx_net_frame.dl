@@ -1,0 +1,5 @@
+item(id: :rebuilds_route_table_with_erx_net_frame, title: "`erx_net_frame:snapshot/3` rebuilds the route table with `erx_net_route:put/2` and...", severity: :low) {
+  body(text: """
+    `erx_net_frame:snapshot/3` rebuilds the route table with `erx_net_route:put/2` and sorts the addresses on every configuration generation change, for every reader, and an unconnected UDP socket builds a path per datagram. Settled by a path rebuild per datagram over a host-sized configuration (a few interfaces, tens of rows).
+    """).
+}

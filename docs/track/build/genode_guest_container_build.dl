@@ -1,0 +1,16 @@
+item(id: :genode_guest_container_build, title: "Genode's guest, its container build", severity: :medium) {
+  body(text: """
+    Genode's guest, its container build (`bench/genode/deps.lock`, docs/design-bench.md "Genode's
+    guest"): not built. Every input is pinned: an offline probe at the pinned release, with only `libc`'s port
+    prepared and the tool packages extracted into the container, built `core`, `init`, `timer`, `lib/ld`,
+    `lib/libc`, `lib/libm`, `lib/vfs` and `lib/posix` for `base-hw` on `virt_qemu_arm_v8a`, the binary archives
+    of `base-hw-virt_qemu_arm_v8a`, `init`, `libc`, `vfs` and `posix`, and `erx_peer_bench` against Genode's C
+    library. `tools/erx build genode` (`GenodeBuild`) runs the build on the x86-64 host's engine: it writes the
+    run script, unpacks the pinned tool archives in a first container, offline and as uid 0
+    with no capabilities, then builds offline as the non-root user, and brings back `image.elf`, the configuration and the build record; which file the run tool names the boot
+    image, and whether init takes the documented configuration, are settled by its first run. Still to do: run the
+    TCG session (`tools/erx bench posix --systems erxos,genode-hw`) once and import its records; the image is
+    built for `GenodeBuild::MACHINE`'s four CPUs with its program unpinned.
+    """).
+  tag(name: :bug).
+}

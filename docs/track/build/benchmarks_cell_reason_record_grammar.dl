@@ -1,0 +1,10 @@
+item(id: :benchmarks_cell_reason_record_grammar, title: "benchmarks, a cell's reason and the record's grammar", severity: :medium) {
+  body(text: """
+    benchmarks, a cell's reason and the record's grammar (`failed_reason` in `bench/peer/erx_peer_bench.c`,
+    `BenchRecord::REASON` in `tools/lib/erx/bench_record.rb`): the program builds a failed cell's reason from the C
+    library's `strerror` text, which may pass 80 characters or hold a character the grammar refuses (a `/`), and the
+    record is then refused whole. Naming the `errno` symbol instead of its text, through one funnel every reason
+    passes, would make the grammar hold by construction.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,9 @@
+item(id: :live_qemu_check_erx_source_1, title: "live, the QEMU check of `erx:source/1`", severity: :low) {
+  body(text: """
+    live, the QEMU check of `erx:source/1`: the release ships no `src`, so a console point must compile a
+    module into a `src`/`ebin` tree on a writable file system and show a waiting process's line; it also needs
+    OTP's `otp_SUITE:undefined_functions` under `check-oracle` to accept `shell_default`'s call of
+    `erx:source/1`.
+    """).
+  tag(name: :bug).
+}

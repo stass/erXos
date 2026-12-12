@@ -1,0 +1,11 @@
+item(id: :tests_re_grant_boot_connection_room, title: "tests, `tools/lib/erx/system_domain_regrant.rb`: the re-grant boot's connection room...", severity: :medium) {
+  body(text: """
+    tests, `tools/lib/erx/system_domain_regrant.rb`: the re-grant boot's connection room
+    has no slack (`MORE_CONNECTIONS = 2`, root_1's session limits `connections 1`). After erts
+    halts, each introduced pair row is freed only when its survivor lets go, so erts's next
+    incarnation is introduced only because its boot outlasts that release; a slow survivor on a
+    loaded multi-CPU cell would leave a grant at `none` and fail the cell. Wait for the old pair
+    rows to go (or give the room one row of slack) if the cell flakes.
+    """).
+  tag(name: :bug).
+}

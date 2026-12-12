@@ -1,0 +1,12 @@
+item(id: :domain_library_design_system_md_a7, title: "domain library, `liberx/system/dom_install.c`: design-system.md A7 and...", severity: :medium) {
+  body(text: """
+    domain library, `liberx/system/dom_install.c` (`erx_dom_install`): design-system.md
+    A7 and "The grant table" have the install funnel take a row of `erx_dom_grants`, but it
+    takes a step with a raw object, recipient and rights and checks only the step's kind. That
+    the rights lie within the row and the recipient is the row's rests on `erx_dom_plan_check`
+    having run first, and chokepoint `dom-install-funnel` checks only that every `erx_cap_pass`
+    is spelled inside the funnel. Have the funnel take the row and the plan, derive the object
+    and the recipient from them, and refuse rights outside the row's.
+    """).
+  tag(name: :bug).
+}

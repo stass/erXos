@@ -1,0 +1,7 @@
+item(id: :umask_copies_erx_shell_program_0_erx, title: "umask copies: `erx_shell_program:umask/0`, `erx_file_remote`'s `?UMASK`, `erx_app.erl`...", severity: :low) {
+  body(text: """
+    umask copies: `erx_shell_program:umask/0`, `erx_file_remote`'s `?UMASK`, `erx_app.erl` and
+    `erx_ui_lvgl.erl` each state 022; one exported value in the preloaded file layer should serve all four.
+    """).
+  tag(name: :bug).
+}

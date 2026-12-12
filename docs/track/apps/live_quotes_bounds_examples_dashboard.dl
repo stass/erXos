@@ -1,0 +1,9 @@
+item(id: :live_quotes_bounds_examples_dashboard, title: "`examples/dashboard` live quotes, `httpc`'s bounds", severity: :high) {
+  body(text: """
+    `examples/dashboard` live quotes, `httpc`'s bounds: no `httpc_bound` edit (the item under "HTTPS clients"
+    above), which a real fetch of the live quotes on the target waits for, and no run on the target that fetches
+    through the image's trust store ([design-crypto.md](design-crypto.md#https-clients)).
+    """).
+  see(target: "docs/design-crypto.md#https-clients").
+  tag(name: :planned_feature).
+}

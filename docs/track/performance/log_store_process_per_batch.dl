@@ -1,0 +1,6 @@
+item(id: :log_store_process_per_batch, title: "log store, a process per batch", severity: :low) {
+  body(text: """
+    **log store, a process per batch** (`erx_syslog_writer`, [design-log.md](design-log.md#the-writer)): each batch opens, reads the last byte and size of, appends to, syncs and closes each file, about six requests instead of two, at most once a second per family. Settled by write time per batch on the Pi 4 against a writer that keeps its files open.
+    """).
+  see(target: "docs/design-log.md#the-writer").
+}

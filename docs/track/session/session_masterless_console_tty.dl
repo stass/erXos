@@ -1,0 +1,11 @@
+item(id: :session_masterless_console_tty, title: "session, the masterless console tty", severity: :medium) {
+  body(text: """
+    session, the masterless console tty (`erlang/apps/erx_session/src/erx_session_sup.erl`,
+    `erx_session_tty.erl`, `erx_session_relay_core.erl`, `erx_tty_link.erl`): `erx_session_sup:line/1` starts
+    the console tty only for a session with a console facet, but `erx_session_tty:start_link/0` reads the
+    facet again, and the relay core's `master => none`, `erx_tty_link`'s path for no master and
+    `test/erlang/erx_session_tty_tests.erl`'s `in_session/1` keep a tty with no master that no session now
+    builds. Pass the facet `line/1` holds to the start and delete the masterless path and its cases.
+    """).
+  tag(name: :bug).
+}

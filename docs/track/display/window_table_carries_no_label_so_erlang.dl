@@ -1,0 +1,7 @@
+item(id: :window_table_carries_no_label_so_erlang, title: "`erlang/apps/erx_display/src/erx_winfs.erl`: the window table carries no label, so a...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_winfs.erl`: the window table carries no label, so a decorating policy cannot
+    see it.
+    """).
+  tag(name: :bug).
+}

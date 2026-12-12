@@ -1,0 +1,11 @@
+item(id: :ssh_stage_1_one_lookup_root_session, title: "SSH stage 1, one lookup of root's session template", severity: :low) {
+  body(text: """
+    SSH stage 1, one lookup of root's session template
+    (`tools/lib/erx/manifest.rb`, `root_template?` and
+    `planned_sessions`): both find the system principal's template by
+    the same predicate, and the check resolves the system principal from
+    the source again though the header holds it; one helper would serve
+    both.
+    """).
+  tag(name: :planned_feature).
+}

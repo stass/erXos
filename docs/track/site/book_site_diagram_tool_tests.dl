@@ -1,0 +1,9 @@
+item(id: :book_site_diagram_tool_tests, title: "book site, the diagram tool tests", severity: :medium) {
+  body(text: """
+    book site, the diagram tool tests (`test/host/book_diagrams_test.rb`): they run Node
+    and esbuild in `make check` whenever `tools/erx fetch` installed the book's packages, while
+    docs/design-book-site.md's "Tests" puts them in `test/host/book_test.rb`, run with the site
+    tests on demand. Move them behind the site-test entry, or change the design.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,16 @@
+item(id: :verification_testing_test_erlang_erx, title: "`test/erlang/erx_input_tests.erl`, Verification and testing", severity: :medium) {
+  body(text: """
+    `test/erlang/erx_input_tests.erl`, [Verification and testing](design-display.md#verification-and-testing)
+    (The input router): some of the router's properties are not tested: that the repeats a window receives are
+    the same when the other window's presses of the letter are taken out of the sequence (the keys run gives the
+    second source only the letter); that the layer a key types at follows from the modifiers held and the locks
+    on alone; that no pointer event carries a button its window did not see pressed, which the pointer run cannot
+    catch with only button 1 in its alphabet (a single case covers it); and that `erx_winfs:input/2` does not
+    return while the router holds the record. Of the seeded faults that list names, the chord's, a repeat sent to
+    the window that takes the keyboard, one repeating key for the display, a button's up or a source's end whose
+    pointer event the policy routes, a touch down at a held slot that moves it and a modifier kept as a flag are
+    not planted.
+    """).
+  see(target: "docs/design-display.md#verification-and-testing").
+  tag(name: :stopgap_replacement).
+}

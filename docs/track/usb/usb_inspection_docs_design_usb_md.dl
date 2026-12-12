@@ -1,0 +1,8 @@
+item(id: :usb_inspection_docs_design_usb_md, title: "USB inspection, docs/design-usb.md \"The construction\"", severity: :low) {
+  body(text: """
+    USB inspection, docs/design-usb.md "The construction": "every kind, listing and literal of the
+    tree is `visible all`", while `abi/inspection.txt` marks only `[devices]` so; the deeper paths are
+    closed to scoped callers by `erx_inspector`'s `scoped_machine_path/1` allow-list. Mark them, or say so.
+    """).
+  tag(name: :bug).
+}

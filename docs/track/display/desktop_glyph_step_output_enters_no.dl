@@ -1,0 +1,11 @@
+item(id: :desktop_glyph_step_output_enters_no, title: "desktop, the glyph step's output enters no runtime build", severity: :medium) {
+  body(text: """
+    desktop, the glyph step's output enters no runtime build (`build/glyphs`, `tools/lib/erx/erlang_apps.rb`):
+    `erx_menu_glyphs.erl` is written beside the subfonts, and nothing compiles it into `erx_display`; the build would
+    then need erx-raster and the FreeType pin. Decide how with `erx_wm_menu` (plan 8.15). Its outputs declare
+    OFL-1.1 (Inter's glyph data); the release packer attributes a generated `build/` source by its SPDX line with
+    erXos's `LICENSE` as the notice and no font-data statement (`tools/lib/erx/pack_provenance.rb` `attribute`), so
+    it refuses them until the build that takes them in states them font data with Inter's `LICENSE.txt` as notice.
+    """).
+  tag(name: :bug).
+}

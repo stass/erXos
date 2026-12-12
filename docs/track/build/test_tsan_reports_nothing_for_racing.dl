@@ -1,0 +1,9 @@
+item(id: :test_tsan_reports_nothing_for_racing, title: "test, `test/host/sanitizer_environment_test.rb`: TSan reports nothing for the racing...", severity: :low) {
+  body(text: """
+    test, `test/host/sanitizer_environment_test.rb`: TSan reports nothing for the racing program in about one run
+    in five hundred with 16 runs at once, even with the two increments ordered in time and both threads alive; the
+    test retries up to three times. Why TSan misses a plain unordered write pair is not known; find out before
+    relying on a single TSan run to show a race.
+    """).
+  tag(name: :bug).
+}

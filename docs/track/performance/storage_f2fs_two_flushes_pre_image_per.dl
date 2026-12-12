@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_two_flushes_pre_image_per, title: "storage, F2FS's two flushes and pre-image per `fsync` record", severity: :medium) {
+  body(text: """
+    **storage, F2FS's two flushes and pre-image per `fsync` record** ([design-f2fs.md](design-f2fs.md#fsync)): a record flushes before and after its commit block and writes that block twice, first as its pre-image, where Linux writes it once with preflush and FUA. Settled by `tools/erx bench fs` `fsync` latency on QEMU under HVF and the Pi 4's SD card, against Linux's F2FS in the oracle guest. Fixes: group commit across waiting `fsync`s, a forced-unit-access write in the block service.
+    """).
+  see(target: "docs/design-f2fs.md#fsync").
+}

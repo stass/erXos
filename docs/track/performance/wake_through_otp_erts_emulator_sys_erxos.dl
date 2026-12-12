@@ -1,0 +1,5 @@
+item(id: :wake_through_otp_erts_emulator_sys_erxos, title: "`otp/erts/emulator/sys/erxos/erx_event.c`, `beam/erl_process.c`: a wake through the...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/sys/erxos/erx_event.c`, `beam/erl_process.c`: a wake through the ready list against stock's poll thread and scheduler wake. Settled by a bench of an IRQ object's trigger to a process sink's receive, hosted, against stock's `enif_select` on a pipe, once the pipe NIF or the device NIF gives it a consumer.
+    """).
+}

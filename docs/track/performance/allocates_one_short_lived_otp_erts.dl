@@ -1,0 +1,5 @@
+item(id: :allocates_one_short_lived_otp_erts, title: "`otp/erts/emulator/sys/erxos/erx_event.c`: `deliver` allocates one short-lived...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/sys/erxos/erx_event.c`: `deliver` allocates one short-lived environment per delivery to a process sink, on top of the message. Settled by the same bench at a driver's interrupt rate, with and without one environment kept per entry.
+    """).
+}

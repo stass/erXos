@@ -1,0 +1,10 @@
+item(id: :block_layer_netboot_netbooted_pi_4_has, title: "block layer, netboot: a netbooted Pi 4 has no `-erx_record boot` slot, so it has no...", severity: :low) {
+  body(text: """
+    block layer, netboot ([design-storage.md](design-storage.md)): a netbooted Pi 4 (HTTP boot) has no
+    `-erx_record boot` slot (`erx_blk_table:boot/1`), so it has no system
+    window and no packages; `service NAME` then says "NAME does not exist in the system manifest" and nothing logs why
+    packages are absent. Log one line at boot that packages are not loaded on a boot with no slot.
+    """).
+  see(target: "docs/design-storage.md").
+  tag(name: :bug).
+}

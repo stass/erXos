@@ -1,0 +1,6 @@
+item(id: :lane_copy_counts_cost, title: "lane driver, the counting test's counts on every frame", severity: :low) {
+  body(text: """
+    **lane driver, the counting test's counts on every frame.** `output_count_copied` (`otp/erts/emulator/sys/erxos/erx_lane_drv.c`) walks every piece of every frame sent, after the ring's gather, to find each inside ERTS's own output vector (4,096 pieces for an iolist of 4,096 small binaries), and `erts_dist_ext_frag` (`otp/erts/emulator/beam/external.c`, edit 88 of design-runtime.md) adds one atomic add on the entry's cache line, which `in` and `out` share, for every received frame no binary backs, which is every small message. Both are expected to be negligible against the copy itself. Measure E-D1 on both lane sizes under HVF with and without the two counts; drop or compile out the walk if it shows.
+    """).
+  see(target: "docs/design-runtime.md").
+}

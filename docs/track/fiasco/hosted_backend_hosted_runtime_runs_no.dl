@@ -1,0 +1,8 @@
+item(id: :hosted_backend_hosted_runtime_runs_no, title: "hosted backend, `liberx/backend/hosted/refused.c`: a hosted runtime runs no programs", severity: :low) {
+  body(text: """
+    hosted backend, `liberx/backend/hosted/refused.c`: a hosted runtime runs no programs; the
+    channel's first memory object is refused, so `erx_program:start/1` answers `{error, enotsup}`.
+    Programs in hosted mode need the hosted backend to make spaces and pass handles.
+    """).
+  tag(name: :bug).
+}

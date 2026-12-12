@@ -1,0 +1,10 @@
+item(id: :code_bounds_model_words_depth_against, title: "code bounds, the model's words and depth against the funnel", severity: :low) {
+  body(text: """
+    code bounds, the model's words and depth against the funnel
+    (`tools/lib/erx/abi_code_bounds.rb`, `liberx/erx_etf.c`): the bytes agree with stock
+    OTP's `external_size/1`, but the words and depth the floors use are counted by hand from
+    `erx_etf.c`'s heap sizes. Add a host test that runs the largest terms through
+    `erx_etf_check` and asserts its words and depth do not exceed the model's.
+    """).
+  tag(name: :planned_feature).
+}

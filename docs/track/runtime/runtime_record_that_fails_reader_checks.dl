@@ -1,0 +1,6 @@
+item(id: :runtime_record_that_fails_reader_checks, title: "runtime, `erx_log_nif.c` `read_lines`: a record that fails the reader's checks ends...", severity: :low) {
+  body(text: """
+    runtime, `erx_log_nif.c` `read_lines`: a record that fails the reader's checks ends the window, and the console's line says so without saying how many records after it were dropped.
+    """).
+  tag(name: :stopgap_replacement).
+}

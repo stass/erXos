@@ -1,0 +1,11 @@
+item(id: :interfaces_fixed_response_headers_each, title: "`abi/protocols/web.txt`, Interfaces: the fixed response headers and each file kind's...", severity: :low) {
+  body(text: """
+    `abi/protocols/web.txt`, [Interfaces](design-web.md#interfaces): the fixed response headers and each
+    file kind's content type, and the header table generated for Erlang and Ruby, are not declared yet. The host
+    tool's front end holds their one copy (`Erx::Web::Http::SECURITY` in `tools/lib/erx/web_http.rb`,
+    `Erx::Web::Inventory::TYPES` in `tools/lib/erx/web_inventory.rb`); declare them before `erx_web_cowboy` writes a
+    header, and generate both front ends' tables.
+    """).
+  see(target: "docs/design-web.md#interfaces").
+  tag(name: :stopgap_replacement).
+}

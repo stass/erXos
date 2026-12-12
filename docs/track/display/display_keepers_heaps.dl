@@ -1,0 +1,12 @@
+item(id: :display_keepers_heaps, title: "display, the keepers' heaps", severity: :medium) {
+  body(text: """
+    display, the keepers' heaps (`erlang/apps/erx_display/src/erx_window.erl`,
+    `erlang/apps/erx_win/src/erx_draw_conn.erl`): design-files.md ("What waiting holds") has a keeper run under a
+    `max_heap_size` its tree sets from its counts, and design-display.md has the display set the window's ("The window
+    process") and the draw connection's cover its held reads beside its images ("The program's input"), but names
+    neither value, so both start with none. Name each in design-display.md (the window's from its 64 held requests of
+    at most 1,024 bytes, its pending input and its last present; the connection's from its 64 held reads and its
+    images, whose `erx_memdraw` memory a heap bound may not count, unverified) and set it.
+    """).
+  tag(name: :bug).
+}

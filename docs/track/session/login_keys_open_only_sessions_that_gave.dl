@@ -1,0 +1,15 @@
+item(id: :login_keys_open_only_sessions_that_gave, title: "login, keys open only to sessions that gave the passphrase", severity: :medium) {
+  body(text: """
+    login, keys open only to sessions that gave the passphrase
+    ([design-login.md](design-login.md#risks-and-open-decisions), 3):
+    a key login's session uses the principal's vault keys while another
+    session of the principal holds them open
+    ([design-system.md](design-system.md#the-vault)). Opening them only
+    to sessions that gave the passphrase themselves needs a per-session
+    unlock in the login's row and the vault, and a way to give the
+    passphrase in a session after an SSH key login.
+    """).
+  see(target: "docs/design-login.md#risks-and-open-decisions").
+  see(target: "docs/design-system.md#the-vault").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,13 @@
+item(id: :mkdir_or_unlink_on_release_goes_nif, title: "`prim_file`: a mkdir or unlink on the release goes to the NIF without a walk and...", severity: :medium) {
+  body(text: """
+    `prim_file` (`otp/erts/preloaded/src/prim_file.erl`, `erx_on/2`; the release's
+    NIFs, `otp/erts/emulator/nifs/erxos/erx_prim_file.c` `efile_make_dir`, `efile_del_file`):
+    a mkdir or unlink on the release goes to the NIF without a walk and answers erofs, where
+    FreeBSD answers eexist for an existing name and enoent below a missing directory
+    (`vfs_lookup.c`, FAILIFEXISTS and the read-only check after the lookup), so `mkdir -p`
+    through a release directory fails. Treat the release as a read-only provider in
+    `erx_run_at/3`, as the EROFS image clause does: walk the parent, answer `image_exists`,
+    erofs only after the walk.
+    """).
+  tag(name: :bug).
+}

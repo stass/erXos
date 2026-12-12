@@ -1,0 +1,10 @@
+item(id: :tooling_root_linked_receipt_does_not, title: "tooling, `tools/lib/erx/native_root.rb`: the root's linked receipt does not name its...", severity: :low) {
+  body(text: """
+    tooling, `tools/lib/erx/native_root.rb` (`build_system_receipted`): the
+    root's linked receipt does not name its place, the `--defsym` of
+    `erx_fiasco_image_start` that `place_flags` adds, and nothing it binds by
+    hash shows it. Record it, which needs a field in `PackProvenance`'s
+    `linked` schema (`exact_keys`), or bind the place as a link input.
+    """).
+  tag(name: :stopgap_replacement).
+}

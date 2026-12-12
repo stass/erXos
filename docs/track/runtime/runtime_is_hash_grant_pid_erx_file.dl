@@ -1,0 +1,7 @@
+item(id: :runtime_is_hash_grant_pid_erx_file, title: "runtime, `erx_file_remote`: `#file_info.major_device` is a hash of the grant's pid and...", severity: :low) {
+  body(text: """
+    runtime, `erx_file_remote`: `#file_info.major_device` is a hash of the grant's pid and tree where the
+    design has a number the namespace gives each mounted tree; two trees can collide.
+    """).
+  tag(name: :bug).
+}

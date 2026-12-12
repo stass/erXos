@@ -1,0 +1,5 @@
+item(id: :connection_keeps_one_read_each_erlang, title: "`erlang/apps/erx_win/src/erx_draw_conn.erl`: the connection keeps one read of each...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_win/src/erx_draw_conn.erl` (`pump/2`): the connection keeps one read of each input file at the display, so a program with several `kbd` reads waiting pays one round trip per record. Settled by a burst of 100 keys to the last record read, one read waiting against eight, on QEMU `virt` under HVF.
+    """).
+}

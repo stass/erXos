@@ -1,0 +1,13 @@
+item(id: :serving_core_recency_channel, title: "files, the serving core's share: one client can time which nodes another used lately", severity: :low) {
+  body(text: """
+    The share is the tree's, not a client's, and evicts least recently used first, so a
+    client that fills the share and then times core answers against owner answers on nodes
+    it can reach learns how recently another client of the same tree used them: residency was
+    observable before eviction by use, recency now is. Only nodes the prober's own grants
+    reach are measured. The design accepts cross-client eviction as a cost; this timing
+    channel should be named in "The owner's share" with its trade-off, or closed by a share
+    a grant at a time.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  tag(name: :security_residual).
+}

@@ -1,0 +1,7 @@
+item(id: :design_display_md_says_generator_also, title: "`tools/lib/erx/abi_emit_draw.rb`: design-display.md says the generator also produces...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/abi_emit_draw.rb`: design-display.md says the generator also produces the message table of its
+    interface section from `draw.txt`; it does not, and the table in "Draw messages" is hand-written.
+    """).
+  tag(name: :stopgap_replacement).
+}

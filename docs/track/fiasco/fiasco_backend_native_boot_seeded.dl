@@ -1,0 +1,13 @@
+item(id: :fiasco_backend_native_boot_seeded, title: "Fiasco backend, native boot's seeded failures", severity: :medium) {
+  body(text: """
+    Fiasco backend, native boot's seeded failures: `user_ptr` left 0, the
+    archive's sub-type removed and shutdown removed were each run by hand and
+    failed as [the verification table](design-fiasco.md#verification) says;
+    nothing in the tree repeats them, as `check-qemu-mutant` does for the debug
+    log, and nothing shows that a write to the archive faults. The same holds
+    for the crash frame's write removed. `make check-native-seeds` keeps the threads
+    and watchdog suites' seeds.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+  tag(name: :stopgap_replacement).
+}

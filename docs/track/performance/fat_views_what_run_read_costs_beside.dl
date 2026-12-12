@@ -1,0 +1,12 @@
+item(id: :fat_views_what_run_read_costs_beside, title: "FAT views: what a run read costs beside its request", severity: :medium) {
+  body(text: """
+    **FAT views: what a run read costs beside its request.** erx_fat_alloc's view
+    groups the whole batch's FAT entries on every run read through it
+    (`overlaid/3`), and a FAT run cache miss reads a whole run, up to 64 KiB, from
+    the entry's sector on, so a chain that jumps backward, or the allocator's
+    step/3 for each live entry, reads up to 128 times the bytes it needs, in as many
+    requests. Settled by host timings of a write-heavy load with a large batch and
+    a fragmented file (erx_fat_load), and the board's per-request latency for a
+    64-sector read against a 1-sector one (4.81 ms against 3.24 ms over USB).
+    """).
+}

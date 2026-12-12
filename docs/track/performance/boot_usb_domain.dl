@@ -1,0 +1,8 @@
+item(id: :boot_usb_domain, title: "Boot, the USB domain", severity: :low) {
+  body(text: """
+    Boot, the USB domain (`config/manifest/qemu-virt-development.txt`, `domain usb`): every boot of QEMU
+    virt's development manifest starts one more interpreter domain, whose memory at rest is not measured yet,
+    after the PCIe domain's report; with no controller attached it runs no controller and only waits. Settle it
+    with `tools/erx bench boot --accel hvf` on the development image with and without the domain's rows.
+    """).
+}

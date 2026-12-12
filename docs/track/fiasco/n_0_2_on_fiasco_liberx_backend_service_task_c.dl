@@ -1,0 +1,9 @@
+item(id: :n_0_2_on_fiasco_liberx_backend_service_task_c, title: "0.2 on Fiasco, `liberx/backend/fiasco/service_task.c`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco/service_task.c` (`:515-526`): `erx_image_map` answers
+    `ERX_ENOMEM` for any failure of the slice lookup or of a segment's share or load; pass on the slice's and the
+    reserve's own statuses ([design-fiasco.md](design-fiasco.md#the-call-table)).
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  tag(name: :major_initiative).
+}

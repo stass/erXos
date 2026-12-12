@@ -1,0 +1,6 @@
+item(id: :qemu_suites_tools_lib_erx_medium_boot_rb, title: "qemu suites, `tools/lib/erx/medium_boot.rb`, `fs_bench.rb`, `blk_bench.rb`", severity: :medium) {
+  body(text: """
+    qemu suites, `tools/lib/erx/medium_boot.rb` (`system_shell_boot`), `fs_bench.rb`, `blk_bench.rb`: the block and file-system benchmarks type at the boot's first shell as if it were the system domain's, true only because `MediumBoot.manifest` takes the session templates out; yield `ProductionImage::Run.system_shell`'s route instead, so a manifest that keeps root's session cannot run them in root's session's domain.
+    """).
+  tag(name: :bug).
+}

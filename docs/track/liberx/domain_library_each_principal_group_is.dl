@@ -1,0 +1,10 @@
+item(id: :domain_library_each_principal_group_is, title: "domain library, `liberx/system/dom_boot.c`: each principal's group is a plain...", severity: :medium) {
+  body(text: """
+    domain library, `liberx/system/dom_boot.c` (`erx_dom_boot_up`): each principal's
+    group is a plain `erx_group_create(0, 0)`: no `users` group with the manifest's
+    `users_share`, no principal group under it, and the principal's share never applied
+    (docs/design-system.md, "The root task", step 2). Fiasco ignores the parent, so
+    nothing notices yet.
+    """).
+  tag(name: :bug).
+}

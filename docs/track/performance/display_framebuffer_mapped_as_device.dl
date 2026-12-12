@@ -1,0 +1,5 @@
+item(id: :display_framebuffer_mapped_as_device, title: "display, the framebuffer mapped as device memory", severity: :medium) {
+  body(text: """
+    **display, the framebuffer mapped as device memory** (`liberx/backend/fiasco/runtime_entry.c`, `framebuffer_give`): the root makes the framebuffer's object with `ERX_MEM_ATTR_DEVICE`, since the kernel interface has no write-combining attribute, so every store to the Pi's framebuffer is uncached and ungathered. Settled by MB/s of a full-screen copy into it on the Pi 4 against a normal non-cacheable mapping of the same pages.
+    """).
+}

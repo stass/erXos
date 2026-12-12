@@ -1,0 +1,14 @@
+item(id: :protocol_schemas_generate_repetitive, title: "protocol schemas: generate repetitive protocol tables", severity: :medium) {
+  body(text: """
+    **protocol schemas: generate repetitive protocol tables.**
+    Evaluate small Ruby-generated transition tables only
+    where they make a protocol easier to read than its handwritten pure core.
+    Service stubs and wire codecs follow [the generation design](design-generation.md).
+    TLA+/TLC independently models the contract; generation never supplies both the implementation and its sole
+    expected answers. The cost is a generator and another representation to
+    review; no general protocol language is assumed. Owner:
+    [protocol verification](design-verification.md).
+    """).
+  see(target: "docs/design-generation.md").
+  see(target: "docs/design-verification.md").
+}

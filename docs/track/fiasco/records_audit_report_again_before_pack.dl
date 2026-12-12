@@ -1,0 +1,6 @@
+item(id: :records_audit_report_again_before_pack, title: "`tools/lib/erx/fiasco.rb`: `Fiasco#build` records the audit report again before pack...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/fiasco.rb`: `Fiasco#build` records the audit report again before pack audits it, so a build output edited after the build, which `make` leaves alone, is recorded as built rather than refused. (From reading the code; not run.)
+    """).
+  tag(name: :bug).
+}

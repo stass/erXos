@@ -1,0 +1,6 @@
+item(id: :runtime_while_line_is_held_menu_erlang, title: "runtime, `erlang/apps/erx/src/erx_console_menu.erl`: while the line is held the menu...", severity: :low) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console_menu.erl`: while the line is held the menu marks `s* system shell` as where Esc returns, but Esc returns to a held line with no shell; mark the held line as such.
+    """).
+  tag(name: :bug).
+}

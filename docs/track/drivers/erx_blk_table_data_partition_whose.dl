@@ -1,0 +1,8 @@
+item(id: :erx_blk_table_data_partition_whose, title: "erx_blk_table: a data partition whose extended partition, from system A's record at...", severity: :low) {
+  body(text: """
+    erx_blk_table: a data partition whose extended partition, from system A's record at sector 548,864, would
+    pass 2^32 - 1 sectors (about 2 TiB less 834 MiB), which an MBR cannot describe, is refused as
+    `{mbr, 4, sectors}` rather than as a data length the table cannot hold.
+    """).
+  tag(name: :planned_feature).
+}

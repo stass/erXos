@@ -1,0 +1,9 @@
+item(id: :tooling_http_form_read_back, title: "tooling, the HTTP form's read-back", severity: :low) {
+  body(text: """
+    tooling, the HTTP form's read-back (`NetbootEntry.check`, `FatVolume`): `FatVolume` reads no long name
+    and no subdirectory, so an entry's `boot.img` is checked by a reader independent of fsimg only for `kernel8.img`'s
+    placement and its root files with short names; the device tree, `overlays/` and other long-named files are checked
+    only by the test's extraction with fsimg itself. A long-name and subdirectory walk in `FatVolume` closes it.
+    """).
+  tag(name: :major_initiative).
+}

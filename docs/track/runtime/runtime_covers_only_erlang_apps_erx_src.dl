@@ -1,0 +1,7 @@
+item(id: :runtime_covers_only_erlang_apps_erx_src, title: "runtime, `erlang/apps/erx/src/erx_syslog.erl` `init/1`: `temporary` covers only a...", severity: :low) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_syslog.erl` `init/1`: `temporary` covers only a started child, so a crash of the log service's `init` while `kernel_sup` starts fails `kernel_sup` and resets the machine, where [design-log.md](design-log.md#service-lifetime-and-restart) runs on without a log. No such crash is known (the take's answers are the NIF's fixed shapes); make `init` total, turning a failed take into a note, with a test of a take that raises.
+    """).
+  see(target: "docs/design-log.md#service-lifetime-and-restart").
+  tag(name: :stopgap_replacement).
+}

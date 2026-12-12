@@ -1,0 +1,10 @@
+item(id: :pcie_drivers_control_one_mint_for_system, title: "PCIe and the drivers' control, one mint for system-domain-only grants", severity: :medium) {
+  body(text: """
+    PCIe and the drivers' control, one mint for system-domain-only grants (`erlang/apps/erx_pcie/src/erx_pcie_facet.erl`
+    `start_link/0`, `mint_init/1`, `mint/1`; `erlang/apps/erx/src/erx_driver_ctl.erl` `start_mint`, `mint_init`, `mint`): the pcie
+    mint repeats the driver-control mint line for line but for its callback module and the grant's extra keys, so a fix
+    to either (its system messages, the withdrawal of an abandoned grant) must be made twice, and the pcie mint's
+    grant path has no host test. Fold both into one mint that takes the callback and the extra grant keys.
+    """).
+  tag(name: :stopgap_replacement).
+}

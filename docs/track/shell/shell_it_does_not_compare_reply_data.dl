@@ -1,0 +1,8 @@
+item(id: :shell_it_does_not_compare_reply_data, title: "shell, `ping`: it does not compare a reply's data with what it sent, so FreeBSD's...", severity: :low) {
+  body(text: """
+    shell, `ping` (`erlang/apps/erx_shell/src/erx_cmd_ping.erl`): it does not compare a reply's data
+    with what it sent, so FreeBSD's `wrong data byte` report of a corrupted reply is missing; the
+    checksum check in `erx_icmp4_wire` still drops a reply corrupted on the wire.
+    """).
+  tag(name: :planned_feature).
+}

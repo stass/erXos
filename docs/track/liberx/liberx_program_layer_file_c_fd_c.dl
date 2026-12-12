@@ -1,0 +1,12 @@
+item(id: :liberx_program_layer_file_c_fd_c, title: "liberx program layer, `liberx/program/file.c` and `fd.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/file.c` and `fd.c`: the startup plan refuses a
+    `{file, Open, Access}` descriptor, so a file reaches a program only through its own `open`; a clunk's
+    error at a file's last close reaches no caller; `O_DSYNC` asks
+    for 9P2000.L's sync, the one sync value the ABI offers; and poll answers a file ready at once, whose
+    parity with FreeBSD's regular files is unverified. `umask()` is not offered, so an `lcreate`'s mode is
+    less the startup message's umask for the program's life; modes gate no access on erXos
+    (docs/design-programs.md), so only the mode a server records is affected.
+    """).
+  tag(name: :bug).
+}

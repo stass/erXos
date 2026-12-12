@@ -1,0 +1,7 @@
+item(id: :network_one_connection_process_per_flow, title: "network, one connection process per flow as a ceiling", severity: :medium) {
+  body(text: """
+    **network, one connection process per flow as a ceiling** ([design-network-stack.md](design-network-stack.md#one-owner-one-step)). Every segment of a connection is stepped in one process, so a flow gets at most one scheduler. On the FreeBSD x86-64 test host (FreeBSD 16.0-CURRENT, Threadripper PRO 5995WX, stock OTP 29, erx_net 6de4bb62 with the pure-Erlang `erx_bytes` stand-in, tap to a jail, 512 MiB in 64 KiB sends, median of 3; `~/erxos-history/net-bench-freebsd-2026-11-09/`) erx_net sent at 767 Mbit/s and received at 1,115, against stock `gen_tcp` at 7,098 and 7,159 and iperf3 at 6,420; the connection process saturated one scheduler on send. The profile (`~/erxos-history/net-perf-freebsd-2026-11-09/`) spreads the cost over the per-segment step, and [design-network-stack.md](design-network-stack.md#the-fast-path) (runs, the merge, the lean step) is the fix. Settled by that design's bulk benchmark meeting its target. A FreeBSD-stack baseline through the same tap needs an address on the host's side of bridge0, a test-host setting change that waits for approval.
+    """).
+  see(target: "docs/design-network-stack.md#one-owner-one-step").
+  see(target: "docs/design-network-stack.md#the-fast-path").
+}

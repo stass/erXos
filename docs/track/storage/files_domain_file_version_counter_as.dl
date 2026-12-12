@@ -1,0 +1,13 @@
+item(id: :files_domain_file_version_counter_as, title: "files, the domain's file version counter as an activity channel", severity: :low) {
+  body(text: """
+    files, the domain's file version counter as an activity channel (`erlang/apps/erx_files/src/erx_fs_version.erl`;
+    design-files.md, "Identity and version"): every file server of a domain draws its files' versions from
+    one counter, as erx_ramfs its inode numbers and the session export its paths, so a client that reads
+    two versions the counter drew, by a getattr or a readdir of any file it reaches that changes or by the
+    qid of a make, learns from the gap how many values the domain's servers drew between, for the changes
+    of every other client, those of other domains through other grants and trees included. It reveals a
+    count of draws, not which files or what they hold. Drawing from a counter per tree, kept across a server's restarts as the domain's is,
+    would confine what a client learns to the trees it holds.
+    """).
+  tag(name: :security_residual).
+}

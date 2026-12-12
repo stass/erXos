@@ -1,0 +1,9 @@
+item(id: :capability_core_return_kernel_cap_c_erx, title: "Capability core, `kernel/core/cap.c`: `erx_pass_take` and `erx_pass_install` return...", severity: :low) {
+  body(text: """
+    Capability core, `kernel/core/cap.c`: `erx_pass_take` and
+    `erx_pass_install` return `ERX_EINVAL` for a plan or reservation that
+    breaks their preconditions (a kernel bug, never a domain's input); make
+    that an assertion in host and debug builds as well.
+    """).
+  tag(name: :bug).
+}

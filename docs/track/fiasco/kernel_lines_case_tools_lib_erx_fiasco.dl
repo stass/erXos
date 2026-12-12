@@ -1,0 +1,13 @@
+item(id: :kernel_lines_case_tools_lib_erx_fiasco, title: "Kernel lines case, `tools/lib/erx/fiasco.rb`", severity: :medium) {
+  body(text: """
+    Kernel lines case, `tools/lib/erx/fiasco.rb` (`Fiasco.new(kernel:)`, `kernel_path`):
+    a Fiasco object given a test kernel packs it into any medium built through it, and only
+    `MediumKind.test`'s `test_programs` marks a medium as test code, so a development medium built
+    with such an object would carry `ERX_TEST_KERNEL_WARN`'s branch unmarked; only the one caller,
+    `native_console_ring.rb`, keeps it out today. The kernel belongs in `MediumKind.test` (a
+    `test_kernel:` that implies test code), passed to `ProductionImage` as `BootImage.new(kernel:)`
+    takes one, so a test kernel is a test medium by construction; the image's kernel receipt and
+    build facts then name the test kernel too.
+    """).
+  tag(name: :bug).
+}

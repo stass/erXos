@@ -1,0 +1,10 @@
+item(id: :tools_erx_mounting_erxos_server_on_mac, title: "tools/erx, mounting an erXos server on the Mac", severity: :low) {
+  body(text: """
+    tools/erx, mounting an erXos server on the Mac: the 9P2000.L
+    mount of the machine's namespace needs a FUSE layer on macOS (macFUSE or
+    FUSE-T) for Finder, editors and `grep` to reach `/proc` and the
+    machine's files ([design-live.md](design-live.md#the-host-link)).
+    """).
+  see(target: "docs/design-live.md#the-host-link").
+  tag(name: :planned_feature).
+}

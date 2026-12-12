@@ -1,0 +1,6 @@
+item(id: :network_frames_copied_only_be_dropped, title: "network, frames copied only to be dropped for want of credit", severity: :low) {
+  body(text: """
+    **network, frames copied only to be dropped for want of credit** ([design-network-stack.md](design-network-stack.md#the-netmap-transport)): past the interface's receive credit, netmap still copies each batch before the driver drops it as `no_room`. Settled by CPU per dropped frame under a 60-byte `pkt-gen` flood with credit full; fix: skip the receive call while credit is full.
+    """).
+  see(target: "docs/design-network-stack.md#the-netmap-transport").
+}

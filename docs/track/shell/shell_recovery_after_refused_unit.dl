@@ -1,0 +1,15 @@
+item(id: :shell_recovery_after_refused_unit, title: "shell, recovery after a refused unit", severity: :medium) {
+  body(text: """
+    shell, recovery after a refused unit: after `line too long`
+    `erx_shell_parse:next/2` resumes nothing it was handed, but the lines
+    of the unit that the terminal has not delivered yet (the rest of a
+    pasted `fn`, or of a line still being read) would run at the top
+    level, and after a syntax error inside a multi-line unit the lines
+    after the fault run, as in rc. Decide what the interactive loop
+    discards: the terminal's pending input, input up to a newline, or
+    input until the open constructs close
+    ([design-shell.md](design-shell.md#the-language)).
+    """).
+  see(target: "docs/design-shell.md#the-language").
+  tag(name: :bug).
+}

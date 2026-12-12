@@ -1,0 +1,6 @@
+item(id: :dma_trb_form_error_state, title: "DMA, the TRB form's Error state", severity: :medium) {
+  body(text: """
+    DMA, the TRB form's Error state (`reach_restart` in `erx_device_ledger.c`, `error_event` in `erx_device_trb_form.c`): the ledger halts an endpoint on every error code, as xHCI 1.2, 4.10.2 (p. 195) says, but 4.8.3 (p. 164) has a TRB Error enter the Error state, which only Set TR Dequeue Pointer leaves (4.6.10, p. 141). On a controller that follows 4.8.3 the ledger holds `halted`, Reset Endpoint answers Context State Error, Set TR Dequeue Pointer is badarg (accepted only on `stopped`) and a drop is refused, so only Disable Slot recovers the endpoint. Fails safe; a TRB Error should come only from a form bug or a quirky controller. Fix: an Error state entered on the TRB Error code, with `reach_restart` taking it beside `stopped`, and erx_xhci_core.erl planning Set TR Dequeue Pointer from it.
+    """).
+  tag(name: :bug).
+}

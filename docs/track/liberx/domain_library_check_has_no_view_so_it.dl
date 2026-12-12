@@ -1,0 +1,10 @@
+item(id: :domain_library_check_has_no_view_so_it, title: "domain library, `liberx/system/dom_core.c`: the check has no view, so it cannot refuse...", severity: :low) {
+  body(text: """
+    domain library, `liberx/system/dom_core.c` (`erx_dom_plan_check`): the check has no
+    view, so it cannot refuse a plan whose gives repeat a device index or name an entry of another
+    row; `dom_apply.c` indexes `device_records` by `give->index` on the strength of plans coming
+    only from the planner. Check distinct indices in the plan check, or re-check gives against the
+    library's view in `erx_dom_lib_apply`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :device_tree_reader_pci_ranges_entry_read, title: "device-tree reader, the PCI ranges entry read twice", severity: :medium) {
+  body(text: """
+    device-tree reader, the PCI ranges entry read twice (`kernel/core/dt.c`, `windows_translate` and
+    `windows_read`): both decode the bus binding's three-cell entry (phys.hi's space code, the PCI address, the
+    parent's address, the size) and skip I/O space, and they already differ: `windows_read` refuses configuration
+    space, `windows_translate` takes a configuration-space entry of a bridge's `dma-ranges` as memory. Give both one
+    entry decoder and refuse configuration space in `dma-ranges` too.
+    """).
+  tag(name: :bug).
+}

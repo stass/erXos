@@ -1,0 +1,12 @@
+item(id: :network_where_recovery_episode_ends_is, title: "network, `erx_tcp_loss_dupack`: where a recovery episode ends is decided twice, by the...", severity: :medium) {
+  body(text: """
+    network, `erx_tcp_loss_dupack` (`episode/3`, `ended/2`): where a recovery episode
+    ends is decided twice, by the connection (`erx_tcp_input` `end_recovery`, `erx_tcp`
+    `signal_state`) and again by the module from the acknowledgement and its own `pending`
+    value, and episodes it did not begin are inferred from the flags. Today the two agree; make
+    it hold by construction with an episode number in `#ccv` that every entry and exit bumps, and
+    record the one departure it brings (ECN's signal on the acknowledgement that ends recovery
+    would start fresh counters, where FreeBSD carries them).
+    """).
+  tag(name: :bug).
+}

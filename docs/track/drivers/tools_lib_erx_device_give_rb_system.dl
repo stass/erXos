@@ -1,0 +1,10 @@
+item(id: :tools_lib_erx_device_give_rb_system, title: "`tools/lib/erx/device_give.rb` and `system_domain.rb`, `ARGS_LINE`, `RESTARTS_LINE`...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/device_give.rb` and `system_domain.rb`, `ARGS_LINE`, `RESTARTS_LINE`, `CONNECTIONS_LINE`
+    and `PEER_ROW`: each harness's row is `MediumBoot::DOMAIN_ROW` changed by regular expressions on its text,
+    outside `Manifest::Edit`, which edits only a whole manifest (it needs the machine record). Build the rows from
+    one row builder whose fields are named, or let `Manifest::Edit` edit a record of a part
+    (`Manifest::Frontend.records`), and delete the patterns.
+    """).
+  tag(name: :stopgap_replacement).
+}

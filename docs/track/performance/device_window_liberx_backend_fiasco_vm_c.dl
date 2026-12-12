@@ -1,0 +1,5 @@
+item(id: :device_window_liberx_backend_fiasco_vm_c, title: "`liberx/backend/fiasco/vm.c`, `liberx/backend/fiasco/page_pool.c`: a device window...", severity: :low) {
+  body(text: """
+    `liberx/backend/fiasco/vm.c` (`erx_fiasco_vm_physical_create`), `liberx/backend/fiasco/page_pool.c` (`erx_fiasco_device_window_take`): a device window range is placed on a page boundary, and sigma0's library maps 2 MiB flexpages only where the physical base, the size and the root's address are all 2 MiB-aligned (`libsigma0/lib/src/mem.c`, `map_mem`), so QEMU `virt`'s 256 MiB configuration window takes 65,536 sigma0 calls and 4 KiB page tables in the root where 128 would do. Settled by the PCIe domain's start time with the range aligned to 2 MiB when its size is a multiple of it.
+    """).
+}

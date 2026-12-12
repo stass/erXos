@@ -1,0 +1,15 @@
+item(id: :deterministic_mode_interpreter_rule, title: "Deterministic mode's interpreter rule", severity: :medium) {
+  body(text: """
+    Deterministic mode's interpreter rule (docs/design-runtime.md, "BeamAsm"): no
+    substitution of the interpreter image under `erx.det=1` exists in `liberx/`,
+    `erlang/apps/` or ERTS's erxos layer. Its place is the planner's one funnel,
+    `dom_check_files` (`liberx/system/dom_core.c`), which every constructor reaches and which
+    decides `ERX_SPACE_JIT` from the image alone; but the planning functions take no system
+    flags (only `erx_dom_plan_boot_flags`, after planning, does), and a configured row or a
+    request naming the BeamAsm image carries no interpreter entry to swap in. So the view
+    needs the image's `emu` entry (as the apps row carries `jit_runtime`) and the plan the
+    flag. Once built, every domain but the system domain under `erx.det=1` answers `emu`,
+    with a plain space and the interpreter's shared-code decision.
+    """).
+  tag(name: :planned_feature).
+}

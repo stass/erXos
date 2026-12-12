@@ -1,0 +1,5 @@
+item(id: :drivers_cost_register_access_from_erlang, title: "drivers, the cost of a register access from Erlang", severity: :low) {
+  body(text: """
+    **drivers, the cost of a register access from Erlang.** `erx_device:read/2` and `write/3` are BIFs that resolve and check a register's name in the generated table, unmeasured against the access itself (a VM exit under HVF, an uncached load on hardware) or the interrupt-to-process wake. Measure register reads on HVF and a Pi, split into call, lookup, access and wake. Fixes, cheapest first, behind `erx_device`: a batch call, names resolved at the driver's start to an index, a loader-specialized instruction that does the access inline.
+    """).
+}

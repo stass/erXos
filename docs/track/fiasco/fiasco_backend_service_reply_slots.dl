@@ -1,0 +1,17 @@
+item(id: :fiasco_backend_service_reply_slots, title: "Fiasco backend, `liberx/backend/fiasco/reply_slots.c`, the service's reply slots", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/reply_slots.c`, the service's reply slots: a parked fault is freed
+    only when its task stops, and nothing bounds a task's parked faults by its threads, so one task can fill the 64
+    slots and every later fault of any domain takes the fallback, Fiasco's `reply capability overwritten!` warning
+    on the UART (which the QEMU transcript refuses). A task fills them by calling its own gate with a fault-shaped tag
+    and a short receive timeout (Fiasco empties the slot, the record stays), by faulting, reaping and re-creating a
+    thread (`service_thread_reap`), or, with no hostility, by holding more than 63 faulted threads. No reply resumes a
+    wrong thread; the harm is the console and the shared table. The fix by construction is one pager and exception
+    gate per thread, labelled with task and thread index: a thread's new fault or its reap then frees its previous
+    slot, parked slots never outnumber live threads, the fault record names its thread, and the pause's FD21 miscount
+    closes; it is a design change of "The root service". Cheaper: cap a task's parked faults at its started threads
+    and stop a task past it. Also, a receive Fiasco refuses because it cannot allocate the root's reply space reads as
+    no message, so the loop retries the same slot for ever at the service's priority until the watchdog ends it.
+    """).
+  tag(name: :stopgap_replacement).
+}

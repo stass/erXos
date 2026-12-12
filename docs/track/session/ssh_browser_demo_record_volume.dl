@@ -1,0 +1,14 @@
+item(id: :ssh_browser_demo_record_volume, title: "SSH, the browser demo's record volume", severity: :low) {
+  body(text: """
+    SSH, the browser demo's record volume
+    (`tools/lib/erx/platform.rb`, `site_manifest_source`;
+    [design-ssh.md](design-ssh.md#login-keys-on-the-medium)):
+    the design says the demo's manifest holds no `record_volume` window,
+    but qemu-virt's site manifest leaves out only web and display, so it
+    keeps the window, `login_keys` and both its grants. Harmless, since
+    the demo's medium holds no `authorized_keys`; the site manifest should
+    drop the window as the design says.
+    """).
+  see(target: "docs/design-ssh.md#login-keys-on-the-medium").
+  tag(name: :planned_feature).
+}

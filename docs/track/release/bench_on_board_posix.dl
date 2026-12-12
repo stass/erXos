@@ -1,0 +1,11 @@
+item(id: :bench_on_board_posix, title: "bench, `posix` on the board", severity: :medium) {
+  body(text: """
+    bench, `posix` on the board (`PosixBench`, `BoardWalk`, `BoardRun`;
+    [design-bench.md](docs/design-bench.md#the-construction-the-walk-types-one-line-and-the-run-says-what-it-was-given)):
+    the board run admits only a benchmark with a native bench guest or a Linux counterpart (`tools/erx`, `bench NAME
+    --env`), so a program row has no board run; the design's typed entry, whose walk types one line and checks the
+    `CLOCK` line's arguments, is not built for it.
+    """).
+  see(target: "docs/design-bench.md#the-construction-the-walk-types-one-line-and-the-run-says-what-it-was-given").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :fiasco_backend_join_can_return_before, title: "Fiasco backend, `liberx/backend/fiasco/thread.c`: a join can return before the index...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/thread.c`: a join can return before the index and executor slot are
+    free, since the clear comes before the recycle and the marker later still, so a `pthread_create` right after
+    a join on a nearly full table gets a transient `ERX_ENOMEM`. musl's port would report `EAGAIN`. A recorded
+    residual of the Fiasco backend, not fixed.
+    """).
+  tag(name: :stopgap_replacement).
+}

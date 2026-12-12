@@ -1,0 +1,9 @@
+item(id: :which_reads_start_rows_principals_each, title: "`erx_starter:manifest_table/1`, which reads the start rows, the principals and each...", severity: :medium) {
+  body(text: """
+    `erx_starter:manifest_table/1`, which reads the start rows, the principals and each session template's
+    grants from the system manifest, has no host test over a packed manifest with a `start` row; only the `apps`
+    QEMU suite (`tools/lib/erx/apps.rb`) reads one. Its grants are every service a template is granted, not only
+    `windows` services, as the domain service's own check is.
+    """).
+  tag(name: :stopgap_replacement).
+}

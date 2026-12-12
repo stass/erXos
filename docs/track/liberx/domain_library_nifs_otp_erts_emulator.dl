@@ -1,0 +1,11 @@
+item(id: :domain_library_nifs_otp_erts_emulator, title: "domain library NIFs, `otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`", severity: :medium) {
+  body(text: """
+    domain library NIFs, `otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`
+    (`fault_main`): an end is lost for good when no process is registered, as for a domain the
+    root made before the domain service registered. The library has already torn the domain
+    down, so its ended record keeps its view slot and its principal's domain count, and
+    `retire/1` needs an id nobody heard. Keep a reported flag per record in the view, set when
+    the report is sent, and have `register/0` send every ended record not yet reported.
+    """).
+  tag(name: :bug).
+}

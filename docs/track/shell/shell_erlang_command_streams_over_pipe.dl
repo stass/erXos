@@ -1,0 +1,10 @@
+item(id: :shell_erlang_command_streams_over_pipe, title: "shell, an Erlang command's streams over pipe-server ends", severity: :medium) {
+  body(text: """
+    shell, an Erlang command's streams over pipe-server ends
+    ([design-pipes.md](design-pipes.md#the-sessions-pipe-nif)): that is the
+    long-term shape of `erx_cmd`; a job's message pipes (`erx_shell_pipe`,
+    as the SSH job relay uses them) are the step before it.
+    """).
+  see(target: "docs/design-pipes.md#the-sessions-pipe-nif").
+  tag(name: :planned_feature).
+}

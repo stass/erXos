@@ -1,0 +1,5 @@
+item(id: :module_load_under_beamasm_on_four_cpus, title: "A module load under BeamAsm on four CPUs is slow", severity: :medium) {
+  body(text: """
+    **A module load under BeamAsm on four CPUs is slow.** In `native_domain`'s `jit_reload` case (HVF, 4 CPUs) a round of soft purge, load and every scheduler's call takes a few hundred milliseconds, far more than on one CPU, so the case runs 40 rounds, not 200. Suspects: the code barrier's aux work and the thread-progress ticks a load and purge wait for. Settled by loading and purging a small module in a loop at 1, 2 and 4 CPUs under the interpreter and BeamAsm images.
+    """).
+}

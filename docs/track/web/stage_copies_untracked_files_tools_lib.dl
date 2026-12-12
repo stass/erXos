@@ -1,0 +1,8 @@
+item(id: :stage_copies_untracked_files_tools_lib, title: "`tools/lib/erx/web_build.rb`: the stage copies untracked files of `web/`", severity: :low) {
+  body(text: """
+    `tools/lib/erx/web_build.rb`: the stage copies untracked files of `web/` (a stale `out/` whose files
+    `build` would publish); stage only tracked sources and have esbuild write outside the stage. Two builds in one tree share `build/web-stage` and
+    `build/web.next`; take a lock as `Generated` does.
+    """).
+  tag(name: :stopgap_replacement).
+}

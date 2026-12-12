@@ -1,0 +1,8 @@
+item(id: :network_far_end_or_device_that_stays, title: "network, `erx_net_sup`: a far end or device that stays dead logs a supervisor report...", severity: :low) {
+  body(text: """
+    network, `erx_net_sup`: a far end or device that stays dead logs a supervisor report about
+    once a second per interface for as long as it stays dead; the log, not the stack, should fold
+    repeated reports.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,14 @@
+item(id: :kernel_scheduler_wake_fan_out, title: "kernel and scheduler, wake fan-out", severity: :medium) {
+  body(text: """
+    kernel and scheduler, wake fan-out: one trigger of a
+    device's IRQ object bound to a group may wake every parked executor of
+    the group, up to 64 threads, outside K13's bound on a stretch with
+    interrupts masked. Bound the fan-out of one trigger, or wake one executor
+    per trigger and let the runtime wake the rest
+    ([design-kernel.md](design-kernel.md#invariants),
+    [design-scheduler.md](design-scheduler.md#park-and-wake)).
+    """).
+  see(target: "docs/design-kernel.md#invariants").
+  see(target: "docs/design-scheduler.md#park-and-wake").
+  tag(name: :bug).
+}

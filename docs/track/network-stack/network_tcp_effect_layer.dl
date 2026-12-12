@@ -1,0 +1,25 @@
+item(id: :network_tcp_effect_layer, title: "network, TCP effect layer", severity: :medium) {
+  body(text: """
+    network, TCP effect layer (E2, `erx_tcp_conn`, `erx_net_grant`, `erx_gen_tcp`): active
+    opens over IPv4 only. The interface's syncache answers SYNs and completes handshakes over IPv4
+    (`erx_net_if_core`), and each completed handshake starts its connection (`erx_tcp_conn:accept/1`),
+    which its grant adopts and which queues itself on its listener; the grant's `tcp_listen` starts the listener
+    (`erx_tcp_listen`), which claims its key by an explicit bind within the ports `erx_net_grant_core:bind_ports/3`
+    derives from the `ports`, `listen` and `addresses` limits, and rewrites its entry at a `setopts` of `nodelay`;
+    `erx_gen_tcp`'s `listen/2` and `accept/2` reach it through the listening socket's process.
+    Missing: pausing, since the grant has no account to pause a
+    listener for; and the QEMU case. The core's exploration runs at one end per run, the landing gate's bound; its
+    two-end run, `explore(#{ends => 2})`, tens of millions of states, belongs to the milestone gate, on the remote
+    development host that runs the 4-CPU gate cells, but nothing runs it yet, so a core bug that needs two ends, such as one in the order of a
+    handing call's socket process exit and its connection's, is not yet looked for. Also, an ICMP error quoting a SYN-ACK reaches the core as `unsupported` rather than
+    `erx_tcp_syncache:unreach/3`. A SYN-ACK whose route leaves by another interface is counted `other_interface` and
+    never sent, as the closed-port RST already is.
+    Not yet: a SYN reinjected from
+    TIME-WAIT (E3, counted `reinject`); the grant's limits other than `sockets` and `buffers`, and its account
+    (`erx_net_grant_core` holds only the sockets and their buffer reservations); receive-buffer autosizing (`tcp_do_autorcvbuf`, a
+    `reserve_buffer` for the receive side like the send side's); the packet modes,
+    every option but `binary`, `list`, `mode`, `active` and `nodelay`; the
+    connection's credit limit and buffer sizes are fixed defines, not application keys.
+    """).
+  tag(name: :bug).
+}

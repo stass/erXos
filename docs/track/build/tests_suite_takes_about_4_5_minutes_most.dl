@@ -1,0 +1,6 @@
+item(id: :tests_suite_takes_about_4_5_minutes_most, title: "tests, `test/host/erx_starter_test.rb`: the suite takes about 4.5 minutes, most of it...", severity: :low) {
+  body(text: """
+    tests, `test/host/erx_starter_test.rb`: the suite takes about 4.5 minutes, most of it seeded fault 0 (the keeper not linking), under which nearly every case waits out EUnit's 5 s timeout. Fail the fault's cases fast instead of by timeout.
+    """).
+  tag(name: :bug).
+}

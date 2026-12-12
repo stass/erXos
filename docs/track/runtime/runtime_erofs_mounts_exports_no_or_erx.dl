@@ -1,0 +1,10 @@
+item(id: :runtime_erofs_mounts_exports_no_or_erx, title: "runtime, EROFS mounts: `erx_erofs_file` exports no `copy/3` or `ipread_s32bu_p32bu/3`...", severity: :low) {
+  body(text: """
+    runtime, EROFS mounts: `erx_erofs_file` exports no `copy/3` or `ipread_s32bu_p32bu/3`, so `file:copy/3` from an image's open file and
+    `disk_log`'s positioned reads of one fail; `set_cwd` on an image checks no search bit; every image
+    reports device 0, so two images' files can share a device and inode pair; and `erx_ns` monitors no
+    image's window, so a window pid the runtime later gives another process would receive the image's
+    reads. No test.
+    """).
+  tag(name: :bug).
+}

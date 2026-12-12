@@ -1,0 +1,11 @@
+item(id: :lane_driver_frame_funnel_refuses_otp, title: "Lane driver, `otp/erts/emulator/sys/erxos/erx_lane_drv.c`: a frame the funnel refuses...", severity: :low) {
+  body(text: """
+    Lane driver, `otp/erts/emulator/sys/erxos/erx_lane_drv.c` (`frame_judge`): a frame the
+    funnel refuses is counted (`ERX_LANE_COUNT_MALFORMED`) and ends the port with
+    `erx_lane_malformed`, but nothing logs the funnel's reason (`verdict.reason`), where
+    design-domains.md's failure table promises a diagnostic with the reason code, logged once
+    per reason. The reason names live only in `test/fixtures/funnel_driver.c`; one table in
+    `liberx` would serve the log and the fixture.
+    """).
+  tag(name: :bug).
+}

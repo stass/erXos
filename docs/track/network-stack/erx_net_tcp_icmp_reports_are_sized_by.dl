@@ -1,0 +1,8 @@
+item(id: :erx_net_tcp_icmp_reports_are_sized_by, title: "erx_net TCP ICMP: reports are sized by `#tcb.family`", severity: :low) {
+  body(text: """
+    erx_net TCP ICMP (`erx_tcp_icmp`): reports are sized by `#tcb.family`; check how a
+    connection to an IPv4-mapped IPv6 address is represented, since FreeBSD sizes such a
+    connection's headers as IPv4 (`inp_vflag`).
+    """).
+  tag(name: :bug).
+}

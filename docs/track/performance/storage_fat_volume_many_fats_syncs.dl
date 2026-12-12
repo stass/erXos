@@ -1,0 +1,5 @@
+item(id: :storage_fat_volume_many_fats_syncs, title: "storage, a FAT volume of many FATs syncs slowly", severity: :low) {
+  body(text: """
+    **storage, a FAT volume of many FATs syncs slowly.** The boot sector may declare up to 255 FATs, which the specification allows, and every FAT sector a batch changes is written to each, so the release of a 32,768-cluster file, 256 FAT sectors, each but the first written twice by the release's rounds, issues up to 130,305 window writes and a sync of a crafted 255-FAT stick takes 255 times a two-FAT one; memory stays within one run (`erx_fat_plan` names each sector once and builds each run when it writes it). Settled by timing the release of a 32,768-cluster file on a 255-FAT stick over USB on the Raspberry Pi 4; the fix on the table, if it stalls a volume for long, is a writable-rule bound on the count of FATs.
+    """).
+}

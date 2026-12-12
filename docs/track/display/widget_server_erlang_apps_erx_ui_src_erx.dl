@@ -1,0 +1,11 @@
+item(id: :widget_server_erlang_apps_erx_ui_src_erx, title: "`erlang/apps/erx_ui/src/erx_ui_layout.erl`, The widget server", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_ui/src/erx_ui_layout.erl`, [The widget server](design-display.md#the-widget-server):
+    `layout/3` takes a `tree()` and returns a placed tree of the same shape, while `erx_ui_erlang` will hold the
+    opaque `erx_ui_model:realised()` the operations build, so it must walk the two side by side. When `erx_ui_erlang`
+    is written, decide whether the layout takes the realised tree through an `erx_ui_model` accessor and returns a map
+    from `node_id()` to `{Rect, Content}`, which makes redraw a map comparison and hit testing a lookup.
+    """).
+  see(target: "docs/design-display.md#the-widget-server").
+  tag(name: :stopgap_replacement).
+}

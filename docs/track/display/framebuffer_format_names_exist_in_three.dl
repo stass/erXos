@@ -1,0 +1,11 @@
+item(id: :framebuffer_format_names_exist_in_three, title: "the framebuffer format names exist in three hand copies, and...", severity: :low) {
+  body(text: """
+    the framebuffer format names exist in three hand copies (`kernel/core/dt.c`'s table,
+    `erx_device_record.erl` `format/1`, the record fuzz target's `?FORMATS`), and `ERX_BOOT_FORMAT_WORD_MAX`
+    (`include/erx/boot_words.h`) is sized by hand to the longest: a new or longer name makes the Erlang reader refuse
+    every record, or the root print no line at all for an OK framebuffer. Check every `erx_dt_fb_format_name` against
+    both in a host test, or generate them from one source, and print a fixed reason when an OK framebuffer has no
+    usable format.
+    """).
+  tag(name: :stopgap_replacement).
+}

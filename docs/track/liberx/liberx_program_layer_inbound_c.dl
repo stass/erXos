@@ -1,0 +1,11 @@
+item(id: :liberx_program_layer_inbound_c, title: "liberx program layer, `liberx/program/inbound.c`", severity: :medium) {
+  body(text: """
+    liberx program layer, `liberx/program/inbound.c` (`ERX_PROG_REPORT_MAX`): every frame
+    after the startup message is bounded by `prog.txt`'s `prog_report_max`, 512 bytes, which
+    `erx_program:send/2` does not enforce. A reply to a worker's request
+    (`{erx_prog, 1, Slot, Reply}`), such as `pipe`'s, can carry a read end's descriptor far past it,
+    and the header decision cannot tell a reply from a report. Have `send/2` refuse past it with
+    `einval`, and size the executor's copy for replies before workers send requests.
+    """).
+  tag(name: :bug).
+}

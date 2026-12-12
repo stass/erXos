@@ -1,0 +1,7 @@
+item(id: :shell_counts_caret_as_two_characters_so, title: "shell, `prim_tty` `split_cols/6` counts a caret as two characters, so after a vertical...", severity: :low) {
+  body(text: """
+    shell, `prim_tty` `split_cols/6` counts a caret as two characters, so after a vertical move in a
+    multi-line edit, deleting a control character shown in caret notation leaves its `^`.
+    """).
+  tag(name: :planned_feature).
+}

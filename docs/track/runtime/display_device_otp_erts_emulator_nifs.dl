@@ -1,0 +1,9 @@
+item(id: :display_device_otp_erts_emulator_nifs, title: "`otp/erts/emulator/nifs/erxos/erx_device.c`, The display device", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device.c`, [The display device](design-display.md#the-display-device):
+    on the direct path a display driver maps a client's pixel area read-only into its device's DMA window; the device
+    NIF cannot map an area into the window yet.
+    """).
+  see(target: "docs/design-display.md#the-display-device").
+  tag(name: :stopgap_replacement).
+}

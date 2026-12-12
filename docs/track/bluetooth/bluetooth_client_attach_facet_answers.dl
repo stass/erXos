@@ -1,0 +1,13 @@
+item(id: :bluetooth_client_attach_facet_answers, title: "Bluetooth client, `erx_gatt_service`: an attach the facet answers...", severity: :medium) {
+  body(text: """
+    Bluetooth client, `erx_gatt_service` (`erlang/apps/erx_bt_client/src/erx_gatt_service.erl`
+    `handle_continue/2`): an attach the facet answers `{error, unavailable}`, as `erx_ble_facet` does while
+    the domain has no registry (`forward/4`), stops the handler, and its supervisor's restarts, each
+    refused the same way within milliseconds, spend its intensity and end the app. That is a give-up under
+    docs/design-recovery.md ("Every reset is paced, never counted to a give-up"): `erx_bt_sup` starts the
+    registry first, so a running stack answers, but a facet asked before `erx_bt_sup` starts, or after
+    its registry ends and before the domain does, still answers `unavailable`.
+    Retry an `unavailable` attach, paced, until the facet's end.
+    """).
+  tag(name: :bug).
+}

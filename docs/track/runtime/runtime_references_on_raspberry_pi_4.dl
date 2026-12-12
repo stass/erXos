@@ -1,0 +1,21 @@
+item(id: :runtime_references_on_raspberry_pi_4, title: "runtime, references on the Raspberry Pi 4", severity: :high) {
+  body(text: """
+    runtime, references on the Raspberry Pi 4: every reference is an
+    AES-128 permutation over an image key, and the Pi 4's Cortex-A72 has no
+    cryptography extension, so every `make_ref/0`, alias and
+    `gen_server:call` pays a bit-sliced AES block where stock pays tens of
+    nanoseconds, on the hottest path of the first board, against the 1.2x
+    local budget. Decide the fallback: a cheaper permutation for references
+    that stay inside their domain, with the full AES-128 applied only where
+    a reference crosses a connection, or a cheaper keyed permutation
+    everywhere with its unguessability argument restated; measure both with
+    `tools/erx bench erts-local` on the Pi 4 at G12. Confirm the A72's
+    feature set from Arm's documentation and from the ID registers read at
+    the boot probe, since the present evidence is a forum thread
+    ([design-runtime.md](design-runtime.md#unguessable-references),
+    [design-platforms.md](design-platforms.md)).
+    """).
+  see(target: "docs/design-runtime.md#unguessable-references").
+  see(target: "docs/design-platforms.md").
+  tag(name: :bug).
+}

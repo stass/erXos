@@ -1,0 +1,10 @@
+item(id: :bluetooth_launch_ram_controller_refuses, title: "bluetooth, a Launch RAM the controller refuses goes unnoticed", severity: :medium) {
+  body(text: """
+    bluetooth, a Launch RAM the controller refuses goes unnoticed (`erx_bt_hci_core` `patch/1`,
+    "The launch"): the launch awaits no answer, so a controller that stays on its ROM reaches `ready` with
+    `/proc/bt` naming the row's patch. On the Pi 4 the patch changes Read Local Version (company 15 to
+    305, HCI version 7 to 9), so identify after the patch could stop when it reads what the first one
+    read; whether every patch changes the version is unknown, so a stop there could refuse a good patch.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_debug_log_probe_report, title: "Fiasco backend, the debug-log probe's report", severity: :medium) {
+  body(text: """
+    Fiasco backend, the debug-log probe's report: `tools/erx check-debug-log`
+    compares its own transcript, because the conformance guest's protocol
+    needs lines that start with `erx-test:`, and a program's only output here
+    is a log record with the kernel's prefix. `debug_log.statuses` stays `pending` in the
+    roster until the conformance guest can report.
+    """).
+  tag(name: :stopgap_replacement).
+}

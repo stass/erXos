@@ -1,0 +1,9 @@
+item(id: :domain_library_checks_plan_structure_but, title: "domain library, `dom_core.c`: `erx_dom_plan_check` checks a plan's structure but not...", severity: :low) {
+  body(text: """
+    domain library, `dom_core.c`: `erx_dom_plan_check` checks a
+    plan's structure (order, charges, grants) but not the fields derivable
+    from its specification (slice index and count, carve and object sizes,
+    the parent); cross-check them so a wrong field fails before apply.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,17 @@
+item(id: :device_service_boot_view_relates_erlang, title: "device service, `erlang/apps/erx_domain/src/erx_devices.erl`: the boot view relates...", severity: :medium) {
+  body(text: """
+    device service, `erlang/apps/erx_domain/src/erx_devices.erl`: the
+    boot view relates only the devices the manifest places, and the platform
+    records list a few of the machine's devices (QEMU `virt`'s record lists 3 of
+    its 32 virtio-mmio transports), so a holder's page can cover, and its line
+    carry, devices no record names. They go to no domain, so no page or line is
+    held twice, but the device service's boot check of
+    [design-shared-devices.md](design-shared-devices.md#the-unit-rule),
+    which relates the catalogue to the kernel's listing and gives a unit the
+    machine splits differently to no domain, does not exist, and
+    `Erx::Platform` does not check that a record's own units, placed or not,
+    are closed under sharing a page and a line.
+    """).
+  see(target: "docs/design-shared-devices.md#the-unit-rule").
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :session_tty_input_each_is_checked_at_4, title: "Session tty input: each `{tty_input, Bytes}` is checked at 4 KiB, but what waits...", severity: :medium) {
+  body(text: """
+    Session tty input (erx_session_tty, erx_tty_link): each `{tty_input, Bytes}` is checked at 4 KiB, but what waits unread in the shell's group has no bound; a master that types faster than the session reads grows the session's heap. erx_tty's `input/3` bound (docs/design-live.md, "Between domains") closes it when the line discipline lands.
+    """).
+  tag(name: :security_residual).
+}

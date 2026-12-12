@@ -1,0 +1,11 @@
+item(id: :design_ssh_md_passage_speaks_only, title: "design-ssh.md, `tools/erx ssh`: the passage speaks only of the session with a...", severity: :low) {
+  body(text: """
+    design-ssh.md, `tools/erx ssh`
+    ([Login keys](design-ssh.md#login-keys)):
+    the passage speaks only of the session with a pseudo-terminal; a
+    clause on an exec without a tty, whose output and error output reach
+    the operator's terminal unchanged as `ssh`'s do, would complete it.
+    """).
+  see(target: "docs/design-ssh.md#login-keys").
+  tag(name: :planned_feature).
+}

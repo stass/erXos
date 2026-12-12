@@ -1,0 +1,8 @@
+item(id: :domain_library_is_hand_chosen_bound, title: "domain library, `include/erx/dom.h`: `ERX_DOM_BELL_BYTES` is a hand-chosen bound", severity: :low) {
+  body(text: """
+    domain library, `include/erx/dom.h`: `ERX_DOM_BELL_BYTES` (a page
+    per bell) is a hand-chosen bound; it should be the kernel's IRQ object
+    cost.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,13 @@
+item(id: :erlang_apps_erx_display_src_erx_winfs, title: "`erlang/apps/erx_display/src/erx_winfs.erl` and `erlang/apps/erx_win/src/erx_win.erl`...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_winfs.erl` and `erlang/apps/erx_win/src/erx_win.erl`, [The window
+    tree](design-display.md#the-window-tree): the tree serves no `screen` file at a client's root, and
+    `abi/services/windows.txt` names no root file, so `erx_win:open/2` sizes the buffer by the new window's `wctl`
+    rectangle, which only the single policy sets to the screen's; under `erx_wm_rio` a buffer would be the size of the
+    window's first placement. Serve `screen` as the design gives it (`EIO` while there is no screen, `EACCES` when
+    opened for writing, `EEXIST` for a `mkdir` of `screen` or `clipboard`), have `open/2` read it before the `mkdir` for
+    the size and the channel, keep the allocation after the `mkdir`, and correct the moduledoc's account of the order.
+    """).
+  see(target: "docs/design-display.md#the-window-tree").
+  tag(name: :stopgap_replacement).
+}

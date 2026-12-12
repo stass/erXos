@@ -1,0 +1,13 @@
+item(id: :web_views_paused_view, title: "web views, a paused view", severity: :medium) {
+  body(text: """
+    web views, a paused view (`erlang/apps/erx_web_line/src/erx_web_line.erl`, the view's loop;
+    [design-system.md](design-system.md#a-sessions-lines), "Views and ttys"): the design has a view charge its
+    facet's account and, its share spent, pause, taking only the resume message and its facet's `'DOWN'`. No facet
+    admits by its grantee's share of reductions yet (the facets item under Bugs), so no view is charged or pauses
+    and there is no resume message. The view's charge and its paused receive land with that admission, with the
+    design's test of a paused view ending at its facet's end, its table entry freed, and its seeded fault, a
+    paused receive that takes only the resume message.
+    """).
+  see(target: "docs/design-system.md#a-sessions-lines").
+  tag(name: :planned_feature).
+}

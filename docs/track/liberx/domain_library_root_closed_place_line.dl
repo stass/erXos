@@ -1,0 +1,13 @@
+item(id: :domain_library_root_closed_place_line, title: "domain library and root, a closed place's line against the tree", severity: :medium) {
+  body(text: """
+    domain library and root, a closed place's line against the tree (`liberx/system/dom_boot_view.c`,
+    [design-pcie.md](design-pcie.md#the-closed-bus)): a `pci` row's line at a closed bridge's place is copied
+    from the platform record and joins the unit rule's line relation, but nothing at boot compares it with the line
+    the bridge's `interrupt-map` routes for the place's pin (`erx_dt_intx`) or refuses a route to one of the bridge's
+    own lines, and no give refuses a function whose reported pin is not its place's. A wrong record line passes the
+    unit rule against a line the hardware does not raise. Add the boot view's refusal ("At boot") and the give's
+    ("At the give"), each with its seed; better, carry the line on the place row and have the packer copy it.
+    """).
+  see(target: "docs/design-pcie.md#the-closed-bus").
+  tag(name: :stopgap_replacement).
+}

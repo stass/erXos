@@ -1,0 +1,14 @@
+item(id: :file_tmp_elsewhere_leg, title: "files, the gate step a path call off /tmp pays before the channel is unmeasured", severity: :medium) {
+  body(text: """
+    At the /tmp step every path call goes through the gate first, and one that does not land
+    wholly on /tmp is answered `elsewhere` before its channel request. "The handler's places"
+    estimates that leg at about 1.4 us under HVF, under 5 percent of a `stat` on the channel
+    (35.6 us), from `fstat`'s transport and step (`fstat_gate_legs`); an `elsewhere`'s step
+    resolves a path instead of looking up an open, and the port controls `place`, `cwd` and
+    `open` it may add are unmeasured too. Settled by the same counter stamps at the gate call
+    and the step's answer, as medians of 4000 `stat` calls of an absolute and a relative path
+    on `/data` and a `chdir` there, HVF, 1 CPU, against the same calls on the channel alone.
+    """).
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+  see(target: "docs/track/performance/README.md").
+}

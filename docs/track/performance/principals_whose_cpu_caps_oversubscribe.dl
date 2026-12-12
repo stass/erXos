@@ -1,0 +1,5 @@
+item(id: :principals_whose_cpu_caps_oversubscribe, title: "Principals whose CPU caps oversubscribe `users` contend by round robin", severity: :medium) {
+  body(text: """
+    **Principals whose CPU caps oversubscribe `users` contend by round robin** (`docs/design-scheduler.md`, the L1 pick function). The manifest holds each principal's grant within `users` without summing them, so two principals each capped at all of `users` split it by round robin over their threads, and the one with more threads takes more. Settled by the measurement of the open question "Is round robin within a level enough?" (E-S1, E-S9): two principals granted `users`, one runnable thread against many, CPU time each receives. Fix: a fair queue behind the pick function.
+    """).
+}

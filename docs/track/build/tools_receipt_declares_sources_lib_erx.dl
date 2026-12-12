@@ -1,0 +1,6 @@
+item(id: :tools_receipt_declares_sources_lib_erx, title: "tools, `tools/lib/erx/pack_provenance.rb`: a `compiled` receipt declares its sources...", severity: :medium) {
+  body(text: """
+    tools, `tools/lib/erx/pack_provenance.rb`: a `compiled` receipt declares its sources and names no `.hrl`; nothing ties a beam to them, and a `release` pack accepts it. Derive them with `erlc -M`, and hold them under a registered import.
+    """).
+  tag(name: :bug).
+}

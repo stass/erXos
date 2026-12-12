@@ -1,0 +1,5 @@
+item(id: :send_log_walks_during_sack_recovery, title: "The send log's walks during SACK recovery", severity: :low) {
+  body(text: """
+    **The send log's walks during SACK recovery.** `erx_tcp_sendlog`'s `next_seg/2` walks from `snd_una` past SACKed and retransmitted ranges, `mark_lost/3` walks down from the highest SACKed range, and `timeout/2` and `resend_holes/1` rewrite every range, each linear in ranges per call. Settled by a host benchmark of one recovery over a 10,000-segment window; fix: a hint of the first range not yet retransmitted, as FreeBSD's `sackhint.nexthole`.
+    """).
+}

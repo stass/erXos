@@ -1,0 +1,9 @@
+item(id: :install_tests_they_install_offline_from, title: "`web/test`'s install tests: they install offline from `build/web-store`, which pnpm 12...", severity: :low) {
+  body(text: """
+    `web/test`'s install tests (`test/host/web_build_test.rb`): they install offline from `build/web-store`, which
+    pnpm 12 allows only while its per-user `lockfile-verified.jsonl` holds a pass for the lockfile (an online fetch by
+    the same user writes it); on a host or user without it they fail with `ERR_PNPM_NO_OFFLINE_META`. Use
+    `trust-lockfile` in the tests' installs or install them online.
+    """).
+  tag(name: :stopgap_replacement).
+}

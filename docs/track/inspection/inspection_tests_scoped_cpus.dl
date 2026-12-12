@@ -1,0 +1,9 @@
+item(id: :inspection_tests_scoped_cpus, title: "inspection tests, scoped `[cpus]`", severity: :low) {
+  body(text: """
+    inspection tests, scoped `[cpus]` (`test/erlang/erx_inspector_tests.erl`): stock does not load
+    `erx_object_info`'s NIF, so inspect/3 and entries/2 never run for `[cpus]` and `[cpus, N]` at a scoped
+    scope, a scoped `/proc` root is not listed, and the facet path of `inspect/2`'s `timeout` is untested; a
+    stub collector for `erx_kernel_records:cpus/0` would cover them.
+    """).
+  tag(name: :bug).
+}

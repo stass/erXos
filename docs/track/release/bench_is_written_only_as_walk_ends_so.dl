@@ -1,0 +1,7 @@
+item(id: :bench_is_written_only_as_walk_ends_so, title: "bench, `BoardRun#ended`: `walk.json` is written only as the walk ends, so a walk...", severity: :low) {
+  body(text: """
+    bench, `BoardRun#ended` (`tools/lib/erx/board_run.rb`): `walk.json` is written only as the walk ends, so a
+    walk killed part way leaves no record and `BoardRecord.import` refuses a typed set's log without it.
+    """).
+  tag(name: :planned_feature).
+}

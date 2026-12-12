@@ -1,0 +1,19 @@
+item(id: :login_remote_logins_0_3, title: "login, remote logins, 0.3", severity: :medium) {
+  body(text: """
+    login, remote logins, 0.3 ([design-login.md](design-login.md#who-comes-in-remotely), decision 6):
+    not built. 0.2's published images keep SSH's stage 1 and `bleuart` over `root_line` in root's session, so both
+    let `root` in remotely, published limitations
+    ([security-limits.md](docs/guide/security-limits.md#ssh-and-login)). From 0.3 neither does: the login facet has
+    `open_login` in `root_line`'s place and `admits` with its check before every credential, the board manifests
+    declare the `remote` principal and template, the manifest check refuses the system principal at a front end of
+    a release manifest and a published medium, and SSH's stage 2 moves the daemon onto the facet with the medium's
+    login keys as `remote`'s (packages 5 and 6 of the login design's build order). Today the facet has `root_line`
+    and no `admits`, no manifest declares `remote`, and the published medium's build checks no `login` row. When
+    the keys become `remote`'s, the limitation items of the guide's `security-limits.md` for SSH and `bleuart` and
+    the 0.2 sentences of [plan.md](plan.md#02-the-first-release-a-development-build) are deleted in the same change.
+    """).
+  see(target: "docs/design-login.md#who-comes-in-remotely").
+  see(target: "docs/guide/security-limits.md#ssh-and-login").
+  see(target: "docs/plan.md#02-the-first-release-a-development-build").
+  tag(name: :planned_feature).
+}

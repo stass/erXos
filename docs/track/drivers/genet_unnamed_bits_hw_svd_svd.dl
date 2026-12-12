@@ -1,0 +1,13 @@
+item(id: :genet_unnamed_bits_hw_svd_svd, title: "GENET, `hw/svd/genet/genet.svd`, unnamed bits", severity: :medium) {
+  body(text: """
+    GENET, `hw/svd/genet/genet.svd` (docs/plan.md, 1b-I (c)), unnamed bits: the file names
+    only the bits FreeBSD's `if_genetreg.h` names. `write/3` refuses a word with any other bit set, and
+    `write_field/4` writes every other bit back as zero, while FreeBSD reads, modifies and writes back
+    `UMAC_CMD`, `EXT_RGMII_OOB_CTRL`, `RBUF_CTRL`, `RBUF_CHECK_CTRL`, `SYS_RBUF_FLUSH_CTRL` and
+    `TBUF_CTRL` whole, keeping them. The transport, `erx_genet`, writes them by named fields
+    (`erx_genet_core`), so it clears every unnamed bit of each where FreeBSD keeps its reset value;
+    `UMAC_CMD` alone is written 0 first by both. The board pass reads each register's reset value,
+    and the file gains the bits that turn out to be set.
+    """).
+  tag(name: :stopgap_replacement).
+}

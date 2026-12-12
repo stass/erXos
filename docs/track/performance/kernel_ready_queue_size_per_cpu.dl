@@ -1,0 +1,5 @@
+item(id: :kernel_ready_queue_size_per_cpu, title: "kernel, a ready queue's size per CPU", severity: :low) {
+  body(text: """
+    **kernel, a ready queue's size per CPU.** A CPU's ready queues are 64 pairs of pointers beside the bitmap, a little over 1 KiB, and a pick reads two cache lines of them. Measure context-switch latency with ready threads at one level and spread over all 64, on QEMU `virt` (HVF), with G1's numbers. Fixes: keep only the head and thread the tail through it, or compact the levels.
+    """).
+}

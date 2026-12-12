@@ -1,0 +1,10 @@
+item(id: :keeper_restart_crashed_session_can_be, title: "A keeper's restart of a crashed session can be refused once with `{refused,no_memory}`...", severity: :medium) {
+  body(text: """
+    A keeper's restart of a crashed session can be refused once with `{refused,no_memory}` before the
+    next retry succeeds, seen with a principal whose memory is exactly one session wall plus one outer budget:
+    the ended domain's budget is apparently not back when the keeper retries (`erlang/apps/erx_starter`, the domain
+    service's budget release). Unverified whether the keeper should wait for the ended domain's exit record, or the
+    principal needs headroom; reproduce with a session that crashes at start.
+    """).
+  tag(name: :stopgap_replacement).
+}

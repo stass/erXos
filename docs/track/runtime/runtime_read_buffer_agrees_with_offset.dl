@@ -1,0 +1,10 @@
+item(id: :runtime_read_buffer_agrees_with_offset, title: "runtime, `erx_file_remote`: the read buffer agrees with the offset only because every...", severity: :low) {
+  body(text: """
+    runtime, `erx_file_remote`: the read buffer agrees with the offset only because every call that
+    moves the offset other than the reads goes through `emptied/2`; keeping the buffer's start offset in
+    the cells would make it hold by construction. A read whose new offset passes 2^63 - 1 answers eio
+    after the buffer has changed, leaving it out of step. `read_file` flattens a large file twice
+    (`read_in_units` and `contents`), about three times its size at peak.
+    """).
+  tag(name: :bug).
+}

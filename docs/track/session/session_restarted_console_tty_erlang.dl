@@ -1,0 +1,12 @@
+item(id: :session_restarted_console_tty_erlang, title: "session, `erlang/apps/erx_session/src/erx_session_tty.erl`: a restarted console tty of...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx_session/src/erx_session_tty.erl`: a restarted console tty of a session (it is
+    `transient` under `erx_session_sup`) takes the `user` its predecessor started, since its config leaves `user` at
+    `take` (erx_console:start_user/1); that group ends at its dead driver's exit, after which the session domain has
+    no `user` and nothing restarts the console. Session domains run `-nouser`, so nothing but the console registers
+    `user` there: pass `user => replace`, as the system console's start_link/0 does, with a session QEMU case that
+    kills the console tty. While the session has no `user`, the groups of its other ttys (erx_session_tty:open/1),
+    which hold none of their own, fail at their next prompt, since `shell:prompt_width/1` asks `user` for its encoding.
+    """).
+  tag(name: :bug).
+}

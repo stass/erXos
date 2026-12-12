@@ -1,0 +1,19 @@
+item(id: :storage_domain_write_authority, title: "Storage domain's write authority", severity: :medium) {
+  body(text: """
+    Storage domain's write authority (`erlang/apps/erx_blk/src/erx_blk_service.erl`
+    `serve/1`, `config/manifest/qemu-virt-development.txt`): the block driver starts a writable
+    window on every partition role of the layout but the system partitions (record,
+    `boot_a`, `boot_b`, vault, data)
+    whatever the manifest's window rows say, so the storage domain, which holds the block unit
+    and also parses medium data in its F2FS volume, can rewrite the boot slots and the
+    boot-selection record that the manifest gives the system domain (property 8) and the vault
+    that PW1 gives only the vault's storage domain. A fault in that domain, say through a crafted
+    F2FS image, could persist across reboots. Have the driver serve only the windows the
+    domain library names for its own domain (data, the image and `system`), refusing boot,
+    record and vault roles outside the slot writer's domain, with a test that a request for
+    them fails. The `system` window is read-only, but the writable `boot_a` and `boot_b`
+    windows show the gap: the slot writer's `system_a` and `system_b` windows are not served
+    until that grant exists, so the driver's domain writes no system partition.
+    """).
+  tag(name: :security_residual).
+}

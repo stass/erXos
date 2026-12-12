@@ -1,0 +1,12 @@
+item(id: :bluetooth_suite_peers_copy_one_another, title: "bluetooth, the suite's peers copy one another", severity: :medium) {
+  body(text: """
+    bluetooth, the suite's peers copy one another (`test/bt/peer/{serial,bleuart,gatt}_peer.py`): `Failed`,
+    `advertiser` and `Stream` are copied, and `serial_peer.py` hard-codes nus's UUIDs that `gatt_peer.py` takes from
+    abi/gatt through the harness. `Bumble::Environment#argv` runs each peer with `-I`, so no shared module under
+    `test/bt/peer` can be imported. Fold the serial row into `gatt_peer.py` (exchange already writes and reads back),
+    or let the environment import one shared peer module. Also: the reset row (stage 1's scan after the controller
+    process is killed) has no seeded fault and shows only a new controller process's bring-up, not that the controller
+    itself was reset; a peer that waits for advertising to stop and start again would show it.
+    """).
+  tag(name: :planned_feature).
+}

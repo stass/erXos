@@ -1,0 +1,14 @@
+item(id: :ssh_how_job_messages_reach_their_job, title: "SSH, how a job's messages reach their job", severity: :medium) {
+  body(text: """
+    SSH, how a job's messages reach their job ([design-ssh.md](design-ssh.md#risks-and-open-questions)):
+    the channel's `job_input`, `job_eof`, `job_sent` and `job_hangup` name no job, and through the line's facet they
+    would arrive by `message/2`, which names the grantee and not the sender and is dropped once `in_flight` forwards
+    are outstanding, so a lost `job_eof`, `job_hangup` or `job_sent` would leave a job stuck. `open_job`'s design
+    settles routing and delivery together, by the open question's two ways: the job's relay handed to the channel
+    as the endpoint (recommended), or the channel's alias for the job as its key through the facet, bound to the
+    admitted grantee and a live job, with an admission that never drops them. `open_job` and the four messages stay
+    out of `tty_line`'s interface until then.
+    """).
+  see(target: "docs/design-ssh.md#risks-and-open-questions").
+  tag(name: :bug).
+}

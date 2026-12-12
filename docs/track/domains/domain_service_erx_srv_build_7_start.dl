@@ -1,0 +1,11 @@
+item(id: :domain_service_erx_srv_build_7_start, title: "domain service, `erx_domain_srv:build/7` and `start_configured/2`", severity: :medium) {
+  body(text: """
+    domain service, `erx_domain_srv:build/7` and `start_configured/2`: a configured domain
+    the library made whose start and then stop it refuses stays in the core, holding its name, and no
+    end comes, while `build/7` answers the bare `{error, Reason}` of a start refused before any domain
+    stands, so the row is held again every period and each held start fails with `name_taken`, a
+    warning a period for good. Give `build/7` its own answer for a made domain that neither started
+    nor stopped, logged once, and retry nothing behind it.
+    """).
+  tag(name: :security_residual).
+}

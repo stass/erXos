@@ -1,0 +1,10 @@
+item(id: :storage_create_or_open_refused_truncate, title: "storage, create-or-open's refused truncate", severity: :medium) {
+  body(text: """
+    storage, create-or-open's refused truncate (`erx_media_volume:emptied/3`): a refusal
+    after part of the truncate committed forgets the caller's hold of the file outright, though a
+    holder is counted once however many fids name the file, so a hold an earlier walk took goes too
+    and the grant and the volume disagree about the node. No medium is known to refuse a shrink to
+    0; keep the hold the walk took (rethrow `refused` when nothing committed, else count holds).
+    """).
+  tag(name: :bug).
+}

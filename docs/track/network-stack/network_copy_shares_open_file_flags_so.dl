@@ -1,0 +1,10 @@
+item(id: :network_copy_shares_open_file_flags_so, title: "network, `erx_tap_nif`: the copy shares its open file's flags, so any holder that...", severity: :medium) {
+  body(text: """
+    network, `erx_tap_nif` (`adopt/2`): the copy shares its open file's flags, so any
+    holder that clears `O_NONBLOCK` (OTP's `socket:close` does) makes the next `recv`/`send` block a
+    normal scheduler. Check `F_GETFL` at each call and fail with `{error, blocking}`, or poll with a
+    zero timeout before each read and write. Also refuse a descriptor not open for reading and
+    writing at adoption.
+    """).
+  tag(name: :bug).
+}

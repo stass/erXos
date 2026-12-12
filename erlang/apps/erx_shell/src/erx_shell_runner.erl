@@ -264,7 +264,7 @@ program(Name, Image, Args, Within, Vars, #{cwd := Cwd} = S) ->
 %% which no program can hold yet; a path that is not a directory the
 %% session reaches, named in the diagnostic; and a command that is not a
 %% program, since an Erlang command would need a command domain of its own
-%% (docs/track/shell.dl).
+%% (docs/track/shell).
 within(Args, Vars, S) ->
     try within_plan(Args, S) of
         {Name, Image, CommandArgs, Within} -> {program(Name, Image, CommandArgs, Within, Vars, S), S}

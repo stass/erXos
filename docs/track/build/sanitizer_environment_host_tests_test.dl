@@ -1,0 +1,10 @@
+item(id: :sanitizer_environment_host_tests_test, title: "sanitizer environment of host tests, `test/fixtures/sanitizer_environment.rb`", severity: :medium) {
+  body(text: """
+    sanitizer environment of host tests, `test/fixtures/sanitizer_environment.rb`: a test run directly with
+    `ruby` gets the sanitizer policy and llvm-symbolizer only if it requires that fixture (through `generated_tree.rb`
+    or directly) or passes `Erx::SanitizerEnvironment.call` itself. A new test that runs a failing sanitized program
+    without either falls back to macOS's `atos`, which can hang until the test's deadline. Load the fixture from one
+    place every test loads, or add a check that fails on a test with `-fsanitize` that reaches neither.
+    """).
+  tag(name: :bug).
+}

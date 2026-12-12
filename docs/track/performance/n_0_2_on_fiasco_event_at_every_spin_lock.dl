@@ -1,0 +1,6 @@
+item(id: :n_0_2_on_fiasco_event_at_every_spin_lock, title: "0.2 on Fiasco, an event at every spin-lock release", severity: :low) {
+  body(text: """
+    **0.2 on Fiasco, an event at every spin-lock release** (`fiasco/kernel/src/kern/arm/64/spin_lock-arm-64.cpp`, [design-fiasco.md](design-fiasco.md#the-releases-fiasco-build), "The spin lock's event"): each kernel spin-lock release ends with `SEV`, which wakes every CPU waiting in `WFE` for any lock, to re-read its lock and wait again. Settle it with the `bench` suite's IPC and wake cells under HVF and on the Raspberry Pi 4, with and without the `SEV`.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-fiasco-build").
+}

@@ -1,0 +1,5 @@
+item(id: :runtime_one_open_proc_kernel_log, title: "runtime, one open of `/proc/kernel/log`", severity: :low) {
+  body(text: """
+    **runtime, one open of `/proc/kernel/log`.** `erx_log_records:record/2` reads about four records per `erx_log:read/1`, and each read walks the ring's headers from the oldest record (`kernel/core/log.c`, `erx_log_copy`), so a full ring costs hundreds of walking reads in the `/proc` grant's process, which holds its other requests meanwhile. Measure opening a full 64 KiB ring on QEMU `virt` under HVF; fixes: a larger window per read, a cursor the copy can seek to.
+    """).
+}

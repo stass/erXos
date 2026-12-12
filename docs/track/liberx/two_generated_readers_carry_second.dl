@@ -1,0 +1,8 @@
+item(id: :two_generated_readers_carry_second, title: "`tools/lib/erx/abi_emit_erlang.rb`: the two generated readers carry a second decoder...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/abi_emit_erlang.rb`: the two generated readers carry a second decoder of fixed
+    `wire_le` layouts (`decode`, `decode_field`) beside `erx_abi_layout`. At the next change to the reader
+    generator, emit them over `erx_abi_layout` and delete the second decoder.
+    """).
+  tag(name: :bug).
+}

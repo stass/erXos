@@ -1,0 +1,6 @@
+item(id: :session_re_arms_every_waiting_read_timer, title: "session, `erlang/apps/erx/src/erx_tty.erl`: `set/2` re-arms every waiting read's timer...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: `set/2` re-arms every waiting read's timer and forgets which reads timed out, even when `VMIN`, `VTIME` and `ICANON` did not change, so frequent `tcsetattr` calls keep a timed read of another open waiting, where FreeBSD fixes the deadline at the read's start (`sys/kern/tty_ttydisc.c:314-318`). Re-arm only on a change, and keep the expiry in the waiter's own state.
+    """).
+  tag(name: :bug).
+}

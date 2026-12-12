@@ -1,0 +1,8 @@
+item(id: :benchmarks_native_bench_guest_setup, title: "benchmarks, the native bench guest's setup failure", severity: :low) {
+  body(text: """
+    benchmarks, the native bench guest's setup failure (`tools/lib/erx/native_bench.rb` `NativeBench.judge`):
+    it raises with a guest serial line quoted through `inspect`, not the console line escaper, and its pattern is not
+    bounded in length; escape the quoted text and bound the match.
+    """).
+  tag(name: :major_initiative).
+}

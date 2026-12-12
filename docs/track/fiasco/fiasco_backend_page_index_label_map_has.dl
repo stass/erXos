@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_page_index_label_map_has, title: "Fiasco backend, `liberx/backend/fiasco/vm.c`: the page index's label map has no test...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/vm.c`: the page index's label map (`vm_label_take`, `vm_label_put`, and
+    their use in `erx_fiasco_vm_task_open`, `_close` and `object_fill`) has no test, as `vm.c` builds only for the target and
+    no suite makes more than a few tasks. A leaked or doubled label gives two tables one key. A host test should exhaust the
+    4,096 labels and see the refusal, check a failed fill and a task's close return every label, and reopen a task index
+    after its join; BK2's object records, which take over object labels, are the natural place for it.
+    """).
+  tag(name: :stopgap_replacement).
+}

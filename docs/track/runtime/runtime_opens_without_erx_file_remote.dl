@@ -1,0 +1,8 @@
+item(id: :runtime_opens_without_erx_file_remote, title: "runtime, `erx_file_remote`: `list_dir` opens without `O_DIRECTORY`", severity: :low) {
+  body(text: """
+    runtime, `erx_file_remote`: `list_dir` opens without `O_DIRECTORY`; a partial walk answers `enoent` for any refusal;
+    negative times answer `einval`; an empty symlink target is sent; a listing may hold up to 2^20 names of
+    255 bytes; the xref check exempts every call through a variable.
+    """).
+  tag(name: :bug).
+}

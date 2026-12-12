@@ -1,0 +1,9 @@
+item(id: :build_stack_proof_declarations_that, title: "build, stack proof: declarations that nothing uses are accepted silently: a...", severity: :low) {
+  body(text: """
+    build, stack proof: declarations that nothing uses are accepted
+    silently: a `kernel/stack_targets.txt` line whose function holds no
+    indirect site at either level, and a `leaf` of `kernel/stack_fiasco.txt`
+    that a core defines itself. Report them after both levels have run.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,14 @@
+item(id: :build_gates_published_media_doom_example, title: "build gates, the published media and the Doom example", severity: :medium) {
+  body(text: """
+    build gates, the published media and the Doom example
+    (`ProductionImage::MediumKind.published`): only `tools/erx pack
+    --published` (`make pack`) builds the published QEMU medium and the Pi 4
+    card with `/bin/doom`; the raspi4b suite and `make check-reproducible`
+    build the development kind of those media, on the same machines, the platform records' own
+    (`ProductionImage::Machine.development`), but without Doom, so no gate proves that the media as published
+    still pack, fit their machine and build reproducibly. Give one gate cell a
+    fetched Doom fork and have it pack both published media with Doom.
+    """).
+  closed(as: :done, note: "make check-reproducible builds the published QEMU medium and Pi card with Doom (check-reproducible commits of branch repro-02)").
+  tag(name: :bug).
+}

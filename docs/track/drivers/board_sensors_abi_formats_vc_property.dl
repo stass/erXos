@@ -1,0 +1,18 @@
+item(id: :board_sensors_abi_formats_vc_property, title: "board sensors, `abi/formats/vc_property.txt` and `abi/inspection.txt`", severity: :medium) {
+  body(text: """
+    board sensors, `abi/formats/vc_property.txt` and `abi/inspection.txt`
+    ([design-board-sensors.md](design-board-sensors.md#the-requests)): `vc_property.txt` declares the property
+    buffer's layouts, the closed set `fw_tag` with NOTIFY_XHCI_RESET and SET_GPIO_STATE, the power line
+    `fw_power_line` (`bt_power`) with its phases, and four loose limits per tag (request, window, least answer and
+    result word) that `kernel/core/vc_property.c` assembles by hand into one `erx_vc_tag_t` per tag and bounds with a
+    `_Static_assert` each, and the schema has no `sensors` kind. Make the tags one
+    generated table (tag, belonging, request, window, least answer, whether the tag answers in its first value word) whose
+    generator checks each row's bounds, derives `vc_request_max` and the buffer's size from the rows and emits the
+    core's table, so no caller builds a declaration and the hand-kept asserts go; add `fw_reading` and `fw_throttle` with
+    its span and `board_sensor_period`; add the kind `sensors` at `[sensors]`, the units `mdegC`, `uV` and `Hz`, and
+    `@fw_throttle`. The device-kind table that Ruby parses from `include/erx/device_kinds.h` folds with the same ABI
+    form, as typed columns on ABI enum members, when these requests land.
+    """).
+  see(target: "docs/design-board-sensors.md#the-requests").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,12 @@
+item(id: :abi_reader_spans_are_derived_only_in, title: "ABI, a reader's spans are derived only in the Erlang emitter....", severity: :low) {
+  body(text: """
+    ABI, a reader's spans are derived only in the Erlang emitter (`tools/lib/erx/abi_emit_erlang.rb`,
+    `spans/1`: each slice or partition rule's owner, field and table, with the `OWNER[].FIELD.offset`
+    shape and one table per pair refused there). `tools/lib/erx/abi_contracts.rb` should derive them on the
+    reader, so the C span accessor above reads the same list, and refuse a slice or partition rule on a
+    field under `optional` or `choice` storage: the open check skips such a rule on a row whose storage is
+    inactive, but `erx_manifest:span/4` and the partition pass would read it. No rule of
+    `abi/manifest.txt` is one.
+    """).
+  tag(name: :bug).
+}

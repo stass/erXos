@@ -1,0 +1,16 @@
+item(id: :fiasco_backend_liberx_group_c_service_c, title: "Fiasco backend, `liberx/backend/fiasco/group.c` and `service.c`", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/group.c` (`erx_object_info`, `erx_group_info`) and `service.c`
+    (`service_object_info`): the group topic answers only the root's own group, and any other group handle the
+    root holds is `ERX_ENOTSUP` (design-fiasco.md, "Reporting kernel objects"), so `[domains, D, group]` of
+    another domain, which the inspector asks for through the domain library's handle (`erx_domain_lib:info/2`),
+    shows every attribute `unsupported`. erXos's kernel reports any group the caller holds, which closes this;
+    nothing to do on Fiasco but keep the gap recorded. On Fiasco, another group's `parked` and `ready`
+    would need its home task's status page at one address in every task (in the task area beside the label page,
+    `thread.h`) so the service reads it through the task window, as `irq.c` writes labels, which
+    `liberx/backend/core/object_info.h`'s rule that a backend's facts never come from a task's memory forbids; and
+    a group record keeps no CPU set (`erx_fiasco_group_configure_body`), so another group's `cpuset` stays
+    unreported.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,9 @@
+item(id: :gates_time_make_check, title: "gates, `make check` time", severity: :low) {
+  body(text: """
+    gates, `make check` time: `erx_abi_packed` (`PackedEmitter`) decodes a nested layout through one recursive
+    `decode/2`, which Dialyzer's analysis time grows with as it did for `erx_abi_layout`'s
+    `record/2` (101 s and 9.8 GB of a 142 s run before each layout got its own decoder);
+    cheap at its few layouts today.
+    """).
+  tag(name: :major_initiative).
+}

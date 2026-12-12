@@ -1,0 +1,13 @@
+item(id: :fiasco_boot_writes_bootstrap_server_src, title: "Fiasco boot, `fiasco/bootstrap/server/src/init_kip.cc`: `init_kip_md` writes the...", severity: :medium) {
+  body(text: """
+    Fiasco boot, `fiasco/bootstrap/server/src/init_kip.cc`: `init_kip_md`
+    writes the memory descriptors at the offset the kernel image's information page
+    names, unchecked against the view's size or its count, though
+    [design-fiasco.md](design-fiasco.md#boot-handoff) says within the view.
+    Only a kernel image whose hash matched gets there, and a kernel image already
+    runs in kernel mode, so this is a crash on a bad build and no gain. Check the
+    offset and count in the plan or just before the write, with a fixture.
+    """).
+  see(target: "docs/design-fiasco.md#boot-handoff").
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :release_erofs_file_identity, title: "release and EROFS file identity", severity: :low) {
+  body(text: """
+    release and EROFS file identity (`erx_prim_file.c` `erx_fill_info`, `erx_erofs.erl`): both answer
+    `major_device` 0, so a release file and an EROFS file can share (`st_dev`, `st_ino`) and `cp`, `test -ef` or
+    fts's cycle check can take one for the other. Give the release and each mounted image a `st_dev` of its
+    own, as the namespace gives each remote tree.
+    """).
+  tag(name: :planned_feature).
+}

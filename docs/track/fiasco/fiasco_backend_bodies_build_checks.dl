@@ -1,0 +1,14 @@
+item(id: :fiasco_backend_bodies_build_checks, title: "Fiasco backend, the bodies' build checks", severity: :medium) {
+  body(text: """
+    Fiasco backend, the bodies' build checks (`fiasco-private-headers`, `fiasco-body-includes` in
+    `fiasco_seam.rb`): both read include text, so a macro in an allowed header could hide a call (a pasted
+    `erx_fiasco_body_<call>` name gets past `fiasco-body-entry-callers` the same way), a namesake of a
+    kernel private header matches by its whole path only, a body file that declares a private header's symbol
+    itself (`extern const erx_backend_grow_pages_t erx_fiasco_vm_records;`) builds and links, and `service.h`
+    repeats `api.h`'s prototypes by hand.
+    A check of each body's object file, its undefined symbols through `llvm-nm` or the compiler's `.d` files against
+    the list of effects a body may call, reads what the body calls and replaces both lists; a seeded call from a
+    body file would fail it.
+    """).
+  tag(name: :security_residual).
+}

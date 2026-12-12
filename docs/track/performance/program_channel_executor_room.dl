@@ -1,0 +1,5 @@
+item(id: :program_channel_executor_room, title: "Program channel, the executor's room announcement takes the channel's lock", severity: :low) {
+  body(text: """
+    **Program channel, the executor's room announcement takes the channel's lock.** `erx_prog_channel_room` (`liberx/program/channel.c`) locks the channel's mutex for every channel label the event executor takes, may wait while a sender copies a frame of up to the ring's size under it, and wakes each waiting sender with its own `erx_umtx_wake`. Settled by four program threads sending 300-byte frames into a slowly drained ring on HVF, against the parent: frames per second and the executor's label-handling time.
+    """).
+}

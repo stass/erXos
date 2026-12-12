@@ -1,0 +1,13 @@
+item(id: :clock_approximate_start_in_release_build, title: "clock, the approximate start in a release build", severity: :medium) {
+  body(text: """
+    clock, the approximate start in a release build (`erlang/apps/erx/src/erx_clock_core.erl`,
+    `start/2`; [design-time.md](design-time.md#the-approximate-start), open decision 2): a clock without
+    a reading starts at the build's date, and certificate validation treats it as set, so until the clock
+    is set a certificate that expired between the build and the real date is accepted. Accepted for
+    development builds and 0.1; a release build decides whether to keep the start, refuse TLS while
+    `state` is `approximate`, or drop it. A release build must also carry a date: without one the floor is
+    0, which refuses no sample.
+    """).
+  see(target: "docs/design-time.md#the-approximate-start").
+  tag(name: :security_residual).
+}

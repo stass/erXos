@@ -1,0 +1,17 @@
+item(id: :code_service_overlays_across_reboots, title: "code service, overlays across reboots and `erx_code` restarts", severity: :low) {
+  body(text: """
+    code service, overlays across reboots and `erx_code` restarts
+    (`erlang/apps/erx_code/src/erx_code.erl`): design-live.md keeps every overlay, hot store and history in
+    `erx_code`'s memory, so a reboot returns every domain to its release and an `erx_code` restart ends the
+    supervised domains that run a published module, which restart on their releases
+    ([design-live.md](design-live.md#the-code-server), "When `erx_code` ends"). Both fail safe: the domain
+    ends or boots its release, the end is logged, no domain runs code its published overlay does not name, and
+    the host reloads (`erx watch` at its next change). If a consumer needs loads to outlive them, add a snapshot
+    of each principal's overlays that `erx_code` writes after it publishes, one file per revision so the newest
+    whole file wins whatever order writes land in, and reads only when it starts; it never decides a load. Its
+    reader of the data partition is untrusted input with a fuzz target. Deferred out of M10 until such a
+    consumer appears.
+    """).
+  see(target: "docs/design-live.md#the-code-server").
+  tag(name: :planned_feature).
+}

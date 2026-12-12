@@ -1,0 +1,12 @@
+item(id: :apps_manifest_package_readers, title: "apps, the manifest and package readers", severity: :medium) {
+  body(text: """
+    apps, the manifest and package readers ([design-abi.md](design-abi.md#layouts-in-erlang)):
+    the generated structural readers decode an enum or flags field to its integer, so their callers compare
+    against `erx_abi.hrl` macros (`erlang/apps/erx/src/erx_pkg_header.erl:237`, `start/2` on
+    `?ERX_PKG_ERLANG`) while `erx_abi_layout` gives the same fields as atoms and ordsets: two forms of one
+    record. Fix: the structural readers decode a fixed record through `erx_abi_layout` and their callers
+    match names.
+    """).
+  see(target: "docs/design-abi.md#layouts-in-erlang").
+  tag(name: :bug).
+}

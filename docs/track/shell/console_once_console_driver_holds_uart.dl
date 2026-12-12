@@ -1,0 +1,12 @@
+item(id: :console_once_console_driver_holds_uart, title: "console, `liberx/backend/fiasco/console.c`: once the console driver holds the UART, a...", severity: :medium) {
+  body(text: """
+    console, `liberx/backend/fiasco/console.c` (`erx_fiasco_console_write`): once the console
+    driver holds the UART, a test task's standard output through `task_write` still reaches it beside
+    the driver, so its bytes can fall between the driver's at any byte; every runtime's C output and
+    the park report are debug log records (`output_line.c`), and the end path's lines are the
+    published FD26 row. Have test output reach the console through `erx_console` by a raw form the
+    ring does not have yet. A record `erx_console` writes still starts wherever the
+    console's line stands, after a prompt with no newline included (`1> #0 ... debug space 0: erx_blk:`).
+    """).
+  tag(name: :bug).
+}

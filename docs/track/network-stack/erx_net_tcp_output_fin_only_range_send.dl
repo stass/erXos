@@ -1,0 +1,10 @@
+item(id: :erx_net_tcp_output_fin_only_range_send, title: "erx_net TCP output: a FIN-only range the send log marks lost at `snd_una` waits for...", severity: :low) {
+  body(text: """
+    erx_net TCP output (`erx_tcp_output`): a FIN-only range the send log marks lost at
+    `snd_una` (NewReno, with only a separately sent FIN outstanding) waits for the RTO,
+    since the FIN is resent only when `snd_nxt == snd_una`; FreeBSD moves `snd_nxt` to the
+    acknowledgement first. And `enobufs/3` sizes the window with no SACK blocks where
+    `tcp_maxseg` counts `rcv_numsacks`.
+    """).
+  tag(name: :bug).
+}

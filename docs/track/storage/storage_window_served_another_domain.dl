@@ -1,0 +1,14 @@
+item(id: :storage_window_served_another_domain, title: "storage, a window served to another domain", severity: :medium) {
+  body(text: """
+    storage, a window served to another domain (`erlang/apps/erx_blk/src/erx_blk_window.erl`;
+    [design-storage.md](design-storage.md#data-model), "The block service"): a client in another domain
+    reaches its window directly, outside any facet, so one that sends requests without waiting for their
+    answers queues them on the window without a bound the grant declares, and its requests' work is
+    charged to no account. A drive's window has a proxy under its grant's admission
+    ([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)); the storage domain's
+    windows to other domains need the same, or a bound of their own, before an untrusted domain holds one.
+    """).
+  see(target: "docs/design-storage.md#data-model").
+  see(target: "docs/design-drives.md#how-the-grant-reaches-the-media-domain").
+  tag(name: :security_residual).
+}

@@ -1,0 +1,7 @@
+item(id: :lane_driver_erx_batch, title: "Lane driver, `-erx lane_batch`", severity: :low) {
+  body(text: """
+    Lane driver, `-erx lane_batch`: the allowance is
+    `ERX_LANE_BATCH_DEFAULT` (64); `erl_init.c` does not parse the flag yet.
+    """).
+  tag(name: :bug).
+}

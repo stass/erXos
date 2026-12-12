@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_directory_reads_re_decode, title: "storage, F2FS directory reads re-decode blocks", severity: :low) {
+  body(text: """
+    **storage, F2FS directory reads re-decode blocks** ([design-f2fs.md](design-f2fs.md#directories)): a lookup in a deep directory reads a level at a time and re-runs the earlier levels on each restart of its need loop, and one readdir decodes up to eight blocks, 1712 entries, of which a 9P `readdir` keeps those its page carries before the next call decodes them again. Settled by `tools/erx bench fs` lookups and listings of a 2001-entry directory. Fixes: carry decoded blocks across restarts; let the caller bound a readdir's blocks.
+    """).
+  see(target: "docs/design-f2fs.md#directories").
+}

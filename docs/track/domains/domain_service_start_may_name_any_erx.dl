@@ -1,0 +1,12 @@
+item(id: :domain_service_start_may_name_any_erx, title: "domain service, `erx_domain_srv:session_start/3`: a start's `display` may name any...", severity: :low) {
+  body(text: """
+    domain service, `erx_domain_srv:session_start/3`: a start's `display` may name any
+    service its template is granted, not only a display, since no `windows` service exists to
+    check it against; the mint then carries `session` to a server that ignores it. Check the
+    name against the manifest's displays once `abi/services/windows.txt` exists. Two starts
+    naming one display both get the mark: only `erx_starter`'s keepers pass `display`, and
+    design-display.md wants one display's session, so whether the domain service refuses a
+    second is a design question for Track D.
+    """).
+  tag(name: :bug).
+}

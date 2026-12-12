@@ -1,0 +1,6 @@
+item(id: :runtime_root_own_give_liberx_backend, title: "runtime, `liberx/backend/fiasco/runtime_entry.c`, `device_give`: the root's own give...", severity: :medium) {
+  body(text: """
+    runtime, `liberx/backend/fiasco/runtime_entry.c`, `device_give`: the root's own give and the domain library's (`liberx/system/dom_apply.c`, `apply_give_step`, and `dom_args.c`, `args_given_words`) each build a device's objects and its `-erx_record given` record from the manifest row, and the register pages are computed three times (`erx_boot_device_window`, `dom_boot_view.c`'s `boot_pages`, the NIF's `erx_device_window_pages`); they agree today, but nothing compares them. Give the record one producer: build the root's records from the library's catalogue entries (a system give in the library, with the view built before the boot arguments), and keep one pure page function in a shared core header.
+    """).
+  tag(name: :bug).
+}

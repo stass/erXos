@@ -1,0 +1,10 @@
+item(id: :doorbell_wakes_counted, title: "a doorbell's wakes are not counted", severity: :low) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    The release cases repeated delivery and doorbell flood (test/guest/native_irq/guest.c) report a
+    dispatcher's deliveries but its wakes as unsupported: a signal wakes a parked executor through
+    park_take_oldest, which advances no counter, and the slot epoch counts only erx_wake. A counter of the
+    wakes a signal makes, on the group's status page, lets both cases and FD31's published load report them.
+    """).
+  see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
+}

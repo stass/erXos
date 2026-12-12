@@ -1,0 +1,187 @@
+# Open work on the network stack (`erx_net`), WiFi and HTTPS clients.
+
+item(id: :network_fast_path, title: "network, the fast path", severity: :high) {
+  body(text: """
+    network, the fast path
+    ([docs/design-network-stack.md](design-network-stack.md#the-fast-path)): one connection over
+    the FreeBSD test host's tap sends at 890 Mbit/s and receives at 1,143, against lwIP's 6,537 and 6,809 on the
+    same tap, held there by the connection's per-segment step. The targets are two thirds of
+    lwIP's bulk throughput each way over the same medium, and for request-reply a third of
+    lwIP's rate at no more than three times its CPU per transaction. Each package lands with
+    the FreeBSD bulk and request-reply numbers before and after it, and the HVF numbers when it
+    changes erXos's code; the gains are estimates from the profile, to be replaced by those
+    numbers:
+    1. the benchmarks, `tools/erx bench net-freebsd` (bulk and request-reply on the FreeBSD test host, erx_net and
+       lwIP, with its counters' hook: the interface's `runs`, `run_frames`, `units`,
+       `unit_segments` and `frames_dropped` totals, reported unsupported until it keeps them)
+       are in the tree; what remains is the bulk and request-reply benchmarks under HVF,
+       which need a TCP peer on QEMU's medium (the Linux oracle guest is not built yet); no
+       gain, it fixes the baseline;
+       * [Medium] the bulk and request-reply benchmarks under HVF: no TCP peer on QEMU's
+         medium yet (the Linux oracle guest is not built; the harness's virtio-net hub carries
+         raw frames to a Ruby harness, and slirp's guest forward carries the `net_device`
+         suite's TCP to a Ruby echo server over one host stream, and its host forward one
+         connection from the harness to the guest's listener, which check the guest's TCP
+         but are no benchmark peer), and `bench/erx_net_bench.erl` has to be loaded into the guest shell as
+         `BenchGuest` loads its module. The Linux-guest baseline stays unsupported until then.
+       * [Medium] `erx_net_if_core` counters: the map keeps only counters that were
+         incremented, so "kept, zero" reads as "unsupported" in `tools/erx bench net-freebsd`.
+         The packages that add `runs`, `run_frames`, `units`, `unit_segments` and
+         `frames_dropped` must make `admin(counters)` return every counter they keep, zeros
+         included; the fast-path check is `--require-fast-path` until then and becomes the
+         default (`docs/design-network-stack.md`, "Benchmarks and targets") once they exist.
+       * [Medium] `net_bench_freebsd.rb`'s remote lock: a stale lock's takeover is check then
+         act (two runners can both take it); an interrupted run releases it while its remote
+         peer and client live on to their own deadlines; `run_deadline` leaves out the ssh kill
+         grace, the conditions' remote calls and erlc and rsync, so a slow live run can be judged
+         stale. FreeBSD `lockf(1)` held from one ssh for the whole run would remove all three.
+       * [Low] `net_bench_freebsd.rb`: lwIP's source trees on the FreeBSD test host are not hash-checked per run;
+         erlc, git and rsync run without a deadline; the peer's start is a fixed wait, not a ready line; the stacks' repeats
+         run in blocks, not interleaved; the p99 is the nearest rank plus one in both
+         clients; bulk send differs between the clients (nodelay and 64 KiB against Nagle and
+         32 KiB), as the report's conditions state.
+    2. one step per mailbox and a batch on every hop are in the tree; on the FreeBSD test host (median of 3,
+       against the baseline) bulk receive went from 1,160 to 1,850 Mbit/s, while bulk send
+       (903 to 900) and request-reply (64 B 15,661 to 15,521 txn/s, 1 KiB 14,574 to 15,132,
+       64 B x16 81,376 to 78,159) did not move: the send side waits for the lean step
+       (raw data: ~/erxos-history net-bench-freebsd-fast-p2-2026-11-09, commit d5bcd46);
+    3. the lean step: `#tcb{}` split from `#tcb_conf{}`, header prediction finishing its two
+       cases, the header template, the send log of runs with its extension rule: the
+       connection's time per segment from 12.3 us to 3 to 4 us, and throughput about 1.3 to
+       1.5 times until the driver binds;
+       * the send log of runs and header prediction's finished cases are in the tree, and
+         `erx_tcp_wire:add_options/1` writes a run's two option layouts (none, `NOP NOP TS`)
+         directly instead of through `tcp_addoptions`' fold, which output, the frame layer and
+         `encode/3` each ran for every segment. The `#tcb{}`/`#tcb_conf{}` split remains, and
+         so does the header template itself, the IP and TCP headers with their options encoded
+         once per connection: its full gain comes with the runs and the cut, when the frame
+         layer writes no header bytes per run. Before them it would save per segment only the
+         IP header's build (`erx_net_frame:output/6`'s map, `erx_ip4:output/4`'s checks and
+         encoding) and the pseudo-header sum, which no measurement backs yet; measure a hack
+         that skips them for a don't-fragment segment that fits the MTU before building the
+         template ahead of the cut.
+       * [Medium] `erx_tcp_input_ack_tests` (header prediction's property): its generator
+         never sends in-order data larger than the receive space, so a header prediction
+         that takes such data is not caught there; the precondition's seeded fault is the
+         closed owner instead. Add data sizes past `rcv_space` to the generator.
+    4. the tap transport, `erx_tap` and its NIF, replacing `erx_net_tap` and the pipe's
+       `port` end, landed (against package 2's tree, the FreeBSD test host, median of 3): bulk send 900 to
+       1,040 Mbit/s, bulk recv 1,850 to 1,837, rr 64 B 15,521 to 16,150 txn/s, 1 KiB 15,132
+       to 17,596, 64 B x16 78,159 to 89,986. Its one-call receive batches exposed a stall in
+       `erx_tcp:settle/3` (a waiting writer moved in after output), fixed with it (raw data:
+       ~/erxos-history net-bench-freebsd-fast-p4-fix-2026-11-09, commit d5bcd46);
+    5. checksums in the copy
+       ([design-network-stack.md](design-network-stack.md#checksums-in-the-copy)), built as part of the fast path, since the cut and the merge rest
+       on it. The receive half is in the tree: `erx_inet_copy_sum` in `erx_inet_csum.c`, whose
+       two-words-a-step loop `erx_inet_sum` shares and whose loads an empty assembly statement
+       keeps single, with its harness cases, mutants and the `inet_csum` fuzz target's copy
+       case; `erx_net_sum`; the sum argument of the decoders above IP; `erx_net_input`'s `{frame, Bytes, Sum}`, checked
+       against the unsummed path by its EUnit cases and its fuzz target; and the tap NIF's
+       `{sum, S, Frame}`. On the FreeBSD test host (median of 5, min-max) the receive half first
+       cost bulk receive 1,907 (1,876-1,973) to 1,837 (1,823-1,877) Mbit/s; with the wide loop
+       and the IPv4 header not read again it is 1,936 (1,926-1,968), bulk send 1,164 to 1,150
+       and rr 64 B 16,927 to 17,110 txn/s, within their spreads (raw data:
+       ~/erxos-history net-bench-freebsd-fast-p5b-2026-11-10, commit ea64849). The send half
+       is in the tree for the tap: `erx_tcp_wire:encode/4`; `erx_net_frame`'s
+       `{csum, Start, Field, Packet}`, with `finish/1` and `finishable/2`, the loopback's
+       packets finished by `link/3`; `link_info`'s `finish`, written into the interface row;
+       the tap NIF finishing a delayed frame in its `writev`; and the pipe's `process` end in
+       its offload mode, which finishes with `finish/1` and hands frames up with their sum.
+       On the FreeBSD test host (median of 5, min-max, against master the same hour) bulk send
+       went from 1,151 (1,138-1,182) to 1,163 (1,146-1,206) Mbit/s, bulk receive 1,913 to 1,926
+       and rr 64 B 16,619 to 16,941 txn/s, all within their spreads, where a hack that summed
+       each sent segment twice had cost 2 to 4 percent (raw data: ~/erxos-history
+       net-bench-freebsd-fast-p5c-2026-11-10). What remains is the other media:
+       `erx_device:complete/3` and `post_frame/5`'s delayed frames, and `erx_virtio_net` on them with its start line
+       naming the finisher; until then it declares `finish` `none` and drops a delayed frame.
+       The netmap NIF takes the same core when it is built;
+       * [Medium] `erx_net_input_fuzz`: its frames carry no Ethernet padding and its UDP lengths
+         always fill the IP payload, so `erx_net_sum:span/4`'s bytes after the packet and
+         `erx_udp_wire`'s datagram sum are checked only by EUnit cases
+         (`erx_net_input_tests`' network sum cases and their seeds); pad some frames and cut some
+         datagrams short, with the judge tolerating both.
+    6. runs on send, toward 4.4 Gbit/s. Output's run rule is in the tree: `erx_tcp_output`
+       sends whole segments of new data as one run in one pass, an outgoing segment with
+       `seg`, and `erx_tcp_output:segments/1` cuts it into the segments per-segment output
+       sends, which `erx_net_frame:tcp/3` encodes one by one; `output/3` with runs off is
+       the oracle of the differential case and its seeded faults. On the FreeBSD test host (median of 5, min-max, against master the same hour) bulk send went from 1,141 (1,138-1,163) to 1,225 (1,216-1,238) Mbit/s, bulk receive 1,914 to 1,913, rr 64 B 16,596 (15,999-17,719) to 15,905 (15,779-16,266) txn/s and 64 B x16 90,075 to 89,739, within their spreads (raw data: ~/erxos-history net-bench-freebsd-fast-p6-2026-11-10, commit 87ecd53). The frame layer's runs are in the tree too: `erx_net_frame`'s `#run{}`
+       over the template `template/2` builds and the connection caches (`tcp/4`), `cut/1` as
+       the Erlang reference, judged against the run's segments encoded one by one,
+       `run_tail/2`, the credits counting a run's frames (`frames/1`, `units/1`), and the
+       driver's partial take `{ok, N}`. On the FreeBSD test host (median of 5, min-max,
+       two rounds interleaved with master) the frame layer's runs took bulk send from 1,233
+       (1,218-1,247) and 1,246 (1,239-1,264) to 1,434 (1,428-1,531) and 1,431 (1,421-1,476)
+       Mbit/s, bulk receive and both request-reply workloads within their spreads (raw data:
+       ~/erxos-history net-bench-freebsd-fast-p6b-2026-11-10, commit f706d25). The cut in C
+       is in the tree too: `c_src/erx_tcp_cut.c` with its `tcp_cut` fuzz target, and the tap
+       NIF's `send/2` cutting a run straight into one `writev` a frame, judged against
+       `cut/1`. On the same host (median of 5, min-max, two rounds interleaved with master
+       65589436) it took bulk send from 1,979 (1,931-2,287) and 1,982 (1,955-2,003) to 2,485
+       (2,456-2,498) and 2,461 (2,376-2,521) Mbit/s; bulk receive (medians 3,558 to 3,647
+       Mbit/s in all four rounds), rr 64 B (14,894 to 15,094 txn/s) and 64 B x16 (86,775 to
+       87,474) stayed within their spreads (raw data: ~/erxos-history
+       net-bench-freebsd-fast-p6c-2026-11-10, commit 83f7a0a). What remains:
+       * [Low] the 64-binary run bound is two hand-kept constants, `RUN_PIECES` in
+         `erx_net_frame.hrl` and `ERX_TCP_CUT_PIECES_MAX` in `erx_tcp_cut.h`; make it one
+         fact (the NIF reports it at load), and fold output's `run` and `frames` fields into
+         one `frames :: none | pos_integer()`;
+       * [Low] the `tcp_cut` fuzz oracle checks each checksum by the frame's whole sum, so a
+         field written as 0x0000 where 0xffff belongs passes it (the tap's byte-for-byte
+         test against `cut/1` catches it); and the cut's seeded faults are listed twice, in
+         `test/host/erx_tap_test.rb` and `erx_net_bytes_test.rb`;
+       * `erx_device:post_frame/5` in the erXos device NIF and `erx_virtio_net` on it,
+         with package 5's `erx_device:complete/3` and its delayed frames;
+       * the interface's `runs` and `run_frames` counters, and design test 2's remaining
+         parts: the property over event sequences with IPv6 and window scaling among its
+         states (the single-pass differential has neither), the explorer's runs, and the
+         seed that starts a run's RTT probe at its last frame;
+       * [Low] condition 5 refuses a run while ECE is owed, though every frame would carry
+         it and the ECN state would not change, so a congestion episode sends per segment;
+    7. the merge on receive: receive toward 4.4 Gbit/s, and a sender's ACKs cut by the merged
+       units' length. `erx_bytes:tcp_merge/1` with `tcp_merge_limit/0` is in the tree
+       (`c_src/erx_tcp_merge.c`, the portable NIF and erXos's BIF, judged against
+       `erx_tcp_merge_model` by the network primitives' probe and EUnit cases, with its
+       `tcp_merge` fuzz target), and so is the driver's cut of every batch to that limit. So is
+       TCP's side: `erx_tcp:merged/3` makes a unit's one segment, whose payload
+       (`erx_tcp_payload`) stays in pieces through trimming, reassembly and the receive queue,
+       each piece held, costed and copied out on its own, with its count handed to
+       `cc_ack_received`; `erx_tcp_merged_tests` checks it against per-segment input (the
+       design's test 5) and the TCP explorer's `merged` dimension in every state. What remains
+       is the interface: merging each batch before it classifies (the loopback input left out),
+       classifying a unit by its first frame, verifying its first and last, checking that the
+       last names the first's flow and that `length(Payload) =< N =< 256`, and handing on the
+       segment `erx_tcp:merged/3` makes; credit by segments; and the copy check, with the tests
+       7, 8 and 12 of the fast path's design, the `net_device` bursts and the input fuzz target
+       reaching merged units;
+    6. runs on send: output's run rule, `erx_tcp_cut.c`, `erx_device:post_frame/5`, runs in
+       the tap and netmap NIFs, and `erx_net_frame:cut/1` as the reference: send toward
+       4.4 Gbit/s;
+    7. the merge on receive is in the tree: the interface merges each batch
+       (`erx_bytes:tcp_merge/1`), classifies a unit by its first frame, charges its N segments to
+       the connection's credit, verifies its first and last frames and hands on the segment
+       `erx_tcp:merged/3` makes; bulk receive on the FreeBSD test host went from 1,883 to 3,605
+       Mbit/s (33 segments per unit) and bulk send from 1,148 to 1,438 (the peer's ACKs, 11 per
+       unit). What remains of it: the design's test 11 (packet scripts through the pipe's
+       offload mode, the merge's visible behaviour against FreeBSD); a unit no connection owns
+       is taken as its last frame, which answers a closed port as FreeBSD does but would hand a
+       listener the last frame's sequence number where FreeBSD's syncache takes the first's
+       (latent while no listener key exists: hand the syncache the merged segment, whose
+       ACK and sequence number are the first frame's); the credit a merged item takes
+       back is read in two places (`erx_net_input:units/1`, `erx_tcp_conn:units/1`), which
+       `{items, If, Items, Units}` would make one; a unit that finds less than N units of room
+       is dropped whole where unmerged frames would deliver the first R, a cliff to measure
+       under load; drop counters count a unit once, not its N frames; and request-reply with
+       16 connections lost about 2% (89,306 to 87,513 transactions in 10 s), to profile;
+    8. netmap with runs and merged batches, over VALE against lwIP over VALE;
+    9. request-reply: the driver-to-interface hop and scheduler placement measured, and what
+       their profiles name changed, toward the request-reply target;
+    10. device finishing, on `VIRTIO_NET_F_CSUM` with `HOST_TSO4` and `HOST_TSO6` together, an
+       extension, once a harness medium offers the three bits.
+    Packages 6 and 7 build on the designs of the netmap transport and the socket process, whose
+    push carries `{data, [binary()]}`, at most 64 binaries and one piece in all. Package 4 also
+    ends the tap helper's items under Bugs by subsystem.
+    """).
+  see(target: "docs/design-network-stack.md#the-fast-path").
+  see(target: "docs/design-network-stack.md#checksums-in-the-copy").
+  tag(name: :major_initiative).
+}

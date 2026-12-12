@@ -1,0 +1,10 @@
+item(id: :takes_request_faults_from_erx_fault_plan, title: "`erx_ram_window` takes its request faults from erx_fault_plan, but keeps three of its...", severity: :low) {
+  body(text: """
+    `erx_ram_window` takes its request faults from erx_fault_plan, but keeps three of its own beside
+    them: the `cut` option (every write past a count `eio`), the `flush` option (every flush's answer) and
+    `fail_reads/1` (every later read `eio`). Each is a lasting fault, which the plan's one-shot rules do not
+    give; fold them in once the plan has a lasting `{error, Reason}` for a kind
+    (docs/design-recovery.md, layer 2).
+    """).
+  tag(name: :planned_feature).
+}

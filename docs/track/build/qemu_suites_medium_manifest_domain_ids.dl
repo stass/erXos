@@ -1,0 +1,9 @@
+item(id: :qemu_suites_medium_manifest_domain_ids, title: "qemu suites, the medium manifest's domain ids", severity: :low) {
+  body(text: """
+    qemu suites, the medium manifest's domain ids (`tools/lib/erx/medium_boot.rb` `NETWORK_ID`, `STORAGE_ID`, and
+    the ids `device_give.rb`, `system_domain.rb` and `system_domain_regrant.rb` count from them): hand-kept from the
+    rows' name order (erts, network, storage), so a domain the site manifest keeps that sorts before storage moves them.
+    Derive them from the manifest each cell boots, as `SessionDomain::Ids` does.
+    """).
+  tag(name: :bug).
+}

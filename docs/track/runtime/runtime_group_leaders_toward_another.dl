@@ -1,0 +1,12 @@
+item(id: :runtime_group_leaders_toward_another, title: "Runtime, group leaders: toward another domain a spawn request names its sender in its...", severity: :medium) {
+  body(text: """
+    Runtime, group leaders (`dist.c`, edit 83 of design-runtime): toward another
+    domain a spawn request names its sender in its `GroupLeader` slot, so the caller's group
+    leader is never encoded and so never exported with `send` to the peer, but no test
+    catches a sender that encodes its group leader again, since the receiver ignores the
+    slot. Make it a checked rule: the funnel refuses a `SPAWN_REQUEST` whose `GroupLeader`
+    is not its `From`, with a host test and a seeded sender, and the control term's
+    `group_leader` member goes.
+    """).
+  tag(name: :security_residual).
+}

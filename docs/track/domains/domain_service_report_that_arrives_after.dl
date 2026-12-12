@@ -1,0 +1,8 @@
+item(id: :domain_service_report_that_arrives_after, title: "domain service, `erx_domain_srv:ready/5`: a report that arrives after its domain's own...", severity: :low) {
+  body(text: """
+    domain service, `erx_domain_srv:ready/5`: a report that arrives after its domain's own
+    end answers a request's create ok even once the machine's end has begun; nothing is served, but
+    the answer should be ending.
+    """).
+  tag(name: :stopgap_replacement).
+}

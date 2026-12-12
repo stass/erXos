@@ -1,0 +1,12 @@
+item(id: :build_stack_proof_refusal_paths_with_no, title: "build, stack proof: refusal paths of `stack_graph.rb` with no test of their own: an...", severity: :low) {
+  body(text: """
+    build, stack proof: refusal paths of `stack_graph.rb` with no test
+    of their own: an instruction outside every function, overlapping or
+    weak function symbols, a relocation into a section where no function
+    starts, a section symbol plus addend into a function's middle, SHT_REL
+    sections, two relocations at one offset, and duplicate executable
+    section names. Most need only hand-made tool output fed to
+    `StackGraph.build`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :funnel_control_grammar_liberx_erx_c, title: "Funnel control grammar, `liberx/erx_funnel.c` `spawn_errors`", severity: :medium) {
+  body(text: """
+    Funnel control grammar, `liberx/erx_funnel.c` `spawn_errors`: the three
+    errors a SPAWN_REPLY may name (badopt, noconnection, system_limit) are kept by hand
+    in step with the writers in `otp/erts/emulator/beam/dist.c`, and the funnel tests and
+    fuzz target repeat the names. One source (an `abi/erx_abi.txt` row generating the
+    funnel table and the ERTS side) would make a new spawn error impossible to forget.
+    """).
+  tag(name: :bug).
+}

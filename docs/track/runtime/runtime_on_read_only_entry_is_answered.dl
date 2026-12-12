@@ -1,0 +1,8 @@
+item(id: :runtime_on_read_only_entry_is_answered, title: "runtime, `erx_file_remote`: on a read-only entry `erofs` is answered once the last...", severity: :medium) {
+  body(text: """
+    runtime, `erx_file_remote`: on a read-only entry `erofs` is answered once the last name's directory is
+    reached, before the last name is looked at, where Linux answers `eexist` or `enotdir` for the last name
+    first (`make_dir` of an existing name on a read-only bind answers `erofs`, stock `eexist`).
+    """).
+  tag(name: :bug).
+}

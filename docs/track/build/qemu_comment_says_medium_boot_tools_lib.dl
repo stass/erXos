@@ -1,0 +1,11 @@
+item(id: :qemu_comment_says_medium_boot_tools_lib, title: "QEMU `medium_boot`, `tools/lib/erx/medium_boot.rb:325-342`: the comment says the...", severity: :medium) {
+  body(text: """
+    QEMU `medium_boot`, `tools/lib/erx/medium_boot.rb:325-342`: the comment says the default
+    room holds "two at once after a kill", but the system principal's reserve now keeps the configured
+    rows' restart memory, so the `DlKilled` then `DlJit` creates fit only if the killed domain has
+    retired before the next create. The suite passes today; either the comment is wrong or the order is
+    a race. Settle by sizing the case as `system_domain` does (`SystemDomain::ROOM`) or by waiting for
+    the kill's retirement before the next create, and correct the comment.
+    """).
+  tag(name: :bug).
+}

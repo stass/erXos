@@ -1,0 +1,4 @@
+item(id: :route_errors, title: "routes: esrch and enetunreach in the design's error table", severity: :low) {
+  asks(question: "Add esrch and enetunreach (both already in abi/errno.txt) to the network "
+                 "stack design's error table, as the route operations' answers?").
+}

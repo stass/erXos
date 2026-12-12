@@ -1,0 +1,7 @@
+item(id: :display_clipboard_500_ms_on_raspberry_pi, title: "display, the clipboard's 500 ms on the Raspberry Pi 4", severity: :medium) {
+  body(text: """
+    **display, the clipboard's 500 ms on the Raspberry Pi 4** ([design-display.md](design-display.md#the-window-process), "The clipboard"): `windows_clipboard_ms` is provisional. A shell copy must reach `/clipboard` within it of Return, and `echo` may first wait for admission ([design-shell.md](design-shell.md#pipelines), "Admission"), so a late copy fails with `EACCES` and one straddling the boundary leaves the clipboard empty or part-replaced. Settled natively on a 4 GB Pi 4, key up to the copy's last request, for `echo x > /dev/clipboard` and a terminal's drag copy, idle and under load, counting copies straddling the boundary. Fixes: another value, or design-display's one-step copy; authorization is never extended by file activity.
+    """).
+  see(target: "docs/design-display.md#the-window-process").
+  see(target: "docs/design-shell.md#pipelines").
+}

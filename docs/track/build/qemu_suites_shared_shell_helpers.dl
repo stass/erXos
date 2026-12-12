@@ -1,0 +1,7 @@
+item(id: :qemu_suites_shared_shell_helpers, title: "qemu suites, the shared shell helpers", severity: :low) {
+  body(text: """
+    qemu suites, the shared shell helpers: `PcieDomain::WAIT` and `PROMPT` serve the pcie, usb and Bluetooth suites. They
+    belong in a shared home.
+    """).
+  tag(name: :bug).
+}

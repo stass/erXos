@@ -1,0 +1,6 @@
+item(id: :page_run_line_entry_otp_erts_emulator, title: "`otp/erts/emulator/nifs/erxos/erx_device.c`, `find_open`: a page run, a line entry and...", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device.c`, `find_open`: a page run (`find_run`), a line entry (`find_line`) and memory held by another record are told by comparing handle values, so one object given under two handles (a give that installs it twice, or the root's own `-erx_record given` records over slots it holds otherwise) passes: two records carve the same pages of one memory, and one IRQ object under two handles is two entries, whose second bind takes the first binder's deliveries. Compare the objects the backend resolves, or make one handle per object a promise of the domain library that the NIF states.
+    """).
+  tag(name: :stopgap_replacement).
+}

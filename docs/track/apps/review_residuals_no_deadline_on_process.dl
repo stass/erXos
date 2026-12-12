@@ -1,0 +1,12 @@
+item(id: :review_residuals_no_deadline_on_process, title: "`erx_starter` review residuals: no deadline on the `rc.conf` process's file...", severity: :low) {
+  body(text: """
+    `erx_starter` review residuals (A5): no deadline on the `rc.conf` process's file operations
+      (`erx_starter_rc`), so a hung storage operation queues every later command and holds a restart of the keepers'
+      branch and the application's stop, which wait for the operation in progress (a deadline needs a way to cancel a rename already sent,
+      such as 9P's `Tflush`); a refused start and a row going down log no line naming the row; the keepers' branch has OTP's default intensity and
+      `held/0` reads `restarting` as down; the one-off keeper is a temporary child of the keepers' branch, which
+      design-apps.md calls "under no supervisor"; the rescue configuration starting no row is not checked (it is not
+      built).
+    """).
+  tag(name: :stopgap_replacement).
+}

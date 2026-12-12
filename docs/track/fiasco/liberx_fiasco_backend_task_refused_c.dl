@@ -1,0 +1,9 @@
+item(id: :liberx_fiasco_backend_task_refused_c, title: "liberx Fiasco backend, `liberx/backend/fiasco/task_refused.c`", severity: :medium) {
+  body(text: """
+    liberx Fiasco backend, `liberx/backend/fiasco/task_refused.c`: in a task,
+    `erx_vm_free_pages` reports 0 while commits through the service still succeed, an
+    invented count that `api.h`'s exact contract does not allow; it should answer
+    `ERX_ENOTSUP` (the call needs a status return) or the domain budget's room.
+    """).
+  tag(name: :bug).
+}

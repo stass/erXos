@@ -1,0 +1,8 @@
+item(id: :vault_key_facets_constrained_destination, title: "vault: key facets constrained to a destination, in the style of OpenSSH's restricted...", severity: :low) {
+  body(text: """
+    vault: key facets constrained to a destination, in the style of
+    OpenSSH's restricted agent, which need authenticated session evidence;
+    and a TEE backend for the sealing interface.
+    """).
+  tag(name: :planned_feature).
+}

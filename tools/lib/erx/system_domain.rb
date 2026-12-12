@@ -432,7 +432,7 @@ module Erx
     # "Introduction and connection down", step 1) uses up 3 * CHURN_CYCLES of its entries,
     # far fewer than a party's table holds (abi/erx_abi.txt, domain_cap_limit), so a leak
     # shows only once the case counts the parties' entries in use, which needs a way to
-    # read them (docs/track/runtime.dl, "the session handle table's counts"). The figure
+    # read them (docs/track/runtime, "the session handle table's counts"). The figure
     # keeps the case short and means nothing more. SdChurn lists each cycle that did not
     # answer {true,none,ok}, with its number.
     CHURN_CYCLES = 129

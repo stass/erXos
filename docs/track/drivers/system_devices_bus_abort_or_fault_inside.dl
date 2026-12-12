@@ -1,0 +1,14 @@
+item(id: :system_devices_bus_abort_or_fault_inside, title: "system, devices: a bus abort or a fault inside the device NIF ends the whole domain...", severity: :medium) {
+  body(text: """
+    system, devices: a bus abort or a fault inside the device NIF
+    ends the whole domain that holds the device, the devices domain with
+    every slow device on it. Decide whether the NIF's register access runs
+    in a per-device sub-space shim, so an abort ends one device's shim, or
+    whether the per-device-domain rule extends to devices that can abort
+    ([design-system.md](design-system.md#drivers),
+    [design-runtime.md](design-runtime.md#the-device-nif)).
+    """).
+  see(target: "docs/design-system.md#drivers").
+  see(target: "docs/design-runtime.md#the-device-nif").
+  tag(name: :bug).
+}

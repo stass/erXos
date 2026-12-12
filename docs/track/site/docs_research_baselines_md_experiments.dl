@@ -1,0 +1,13 @@
+item(id: :docs_research_baselines_md_experiments, title: "docs/research-baselines.md: the experiments behind the record live outside the tree in...", severity: :low) {
+  body(text: """
+    docs/research-baselines.md: the experiments behind the record (the
+    boot and exception probe and its generators, the ERTS round-trip
+    benchmark, the restricted decoder, the decompiled device trees) live
+    outside the tree in `~/erxos-scratch/`. Bring them into `bench/` and check
+    them against the SHA-256 prefixes the record gives, so the record can be
+    reproduced from the repository. Its numbers do not state the compiler
+    flags, which CLAUDE.md requires of every performance number; re-measure
+    them with the flags recorded, in a new dated record.
+    """).
+  tag(name: :bug).
+}

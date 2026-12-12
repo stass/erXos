@@ -1,0 +1,10 @@
+item(id: :network_connect_path_erx_tcp_input, title: "network, `erx_tcp_input:dropwithreset` and the connect path", severity: :low) {
+  body(text: """
+    network, `erx_tcp_input:dropwithreset` and the connect path: only the link-cast half of
+    `tcp_dropwithreset` is translated; its IP checks (`tcp_input.c:3452-3472`) are left to the rule
+    that no connection has a multicast or broadcast foreign address, which FreeBSD enforces in
+    `tcp_usr_connect` and erx_net does not yet (a connect to 224.0.0.1 is not refused). Refuse it at
+    connect and say so in the comment.
+    """).
+  tag(name: :bug).
+}

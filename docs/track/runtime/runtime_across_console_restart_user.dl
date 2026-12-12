@@ -1,0 +1,13 @@
+item(id: :runtime_across_console_restart_user, title: "runtime, `user` across a console restart", severity: :medium) {
+  body(text: """
+    runtime, `user` across a console restart (`otp/erts/preloaded/src/init.erl`, `erx_console_sup.erl`): an
+    io request that reaches `user` while none is registered (between the old console's end and the new one's
+    `start_user/1`, or for good once `erx_console_sup` gives up) goes to init, which drops it with a log line holding
+    its text, and one sent to the old `user` after its driver ended is never answered; either way the caller, which
+    monitors only its group leader (an application master, alive), waits for ever. Processes that still hold the old
+    `user`'s pid as their group leader (those `-s`, `-run` and `-eval` start, which `init:start_em/1` gives it, and
+    `error_logger_tty_h`) get `{error, terminated}`. Have init answer an io request it cannot forward with an error,
+    as an io server that has ended would.
+    """).
+  tag(name: :bug).
+}

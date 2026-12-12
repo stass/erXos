@@ -1,0 +1,11 @@
+item(id: :website_nothing_in_tree_boots_site, title: "website, `site/terminal.js`: nothing in the tree boots the site's machine", severity: :low) {
+  body(text: """
+    website, `site/terminal.js` ([site/README.md](site/README.md#the-network)): nothing in the tree boots
+    the site's machine. A check that loads a built `build/site` under Node, starts v64 with the page's own
+    settings (`virtio_disks`, `NET_DEVICE`) and waits for the guest's DHCP lease from the fake router, its
+    gratuitous ARP and an echo reply, would catch a v64 or driver change that the placement test cannot; it
+    needs the built image and v64, so it belongs at the milestone gate.
+    """).
+  see(target: "site/README.md#the-network").
+  tag(name: :planned_feature).
+}

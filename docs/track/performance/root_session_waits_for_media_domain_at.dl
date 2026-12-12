@@ -1,0 +1,5 @@
+item(id: :root_session_waits_for_media_domain_at, title: "root's session waits for the media domain at boot on QEMU virt", severity: :low) {
+  body(text: """
+    root's session waits for the media domain at boot on QEMU virt: `media` is a files facet, so the session's namespace is in place only once the media domain has reported ready (`erx_domain_mints`), and a slow media domain delays the console's prompt. Settled by boot-to-prompt time on the 1-CPU QEMU virt cell under HVF with and without root's `media` facet row.
+    """).
+}

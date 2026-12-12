@@ -1,0 +1,9 @@
+item(id: :window_tree_erlang_apps_erx_display_src, title: "`erlang/apps/erx_display/src/erx_window.erl`, The window tree", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_window.erl`, [The window tree](design-display.md#the-window-tree): `take/3`
+    has no clause for a request of no known kind, so one a process of the display domain hands the keeper is a
+    `function_clause` crash of the window, as `erx_line_core:take/3` refuses it `einval`. Fix: the same refusal, with its test.
+    """).
+  see(target: "docs/design-display.md#the-window-tree").
+  tag(name: :stopgap_replacement).
+}

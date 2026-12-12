@@ -1,0 +1,60 @@
+item(id: :wifi_supplicant_cores_left_by_first, title: "WiFi supplicant cores, left by the first slice", severity: :medium) {
+  body(text: """
+    WiFi supplicant cores (`erlang/apps/erx_wifi`, `erx_wpa_kdf`, `erx_wpa_key`;
+    [design-wifi.md](design-wifi.md#the-supplicant)), left by the first slice:
+    - the bytes the MIC covers have no independent oracle: a recorded message 3 from hostapd
+      (a capture, or one built by hostapd's own code on the host) checked through `decode`,
+      `mic_input` and `check_mic`, with a seeded fault; wpa_supplicant 2.12's tarball carries
+      no such frame (its hwsim tests are not in it);
+    - whether a second RSN element in message 3 is allowed is checked against the standard (the
+      codec refuses it);
+    - `erx_wpa_key:key_data/1` reads the Transition Disable KDE, but `erx_wifi_join` reports no
+      `{transition_disable, SSID}` from it yet ("The 4-way handshake"), and Verification's
+      property and seed for it wait with it, and the hostapd differential test
+      (`test/erlang/erx_wifi_oracle_tests.erl`) reports the indication as a known difference
+      until then. The KDE's OUI (0x506f9a), type (0x20) and bit 0 in
+      `abi/formats/ieee80211.txt` match the KDE `dd 05 50 6f 9a 20 01` wpa_supplicant 2.12.1 logged
+      from hostapd 2.12.1's message 3 (the hwsim recording's `sae-transition-disable` run);
+      the test checks them once the join reports the indication;
+    - the station keeps no marks of a disabled transition, since `erx_wifi_join` reports none
+      (above), and never sends the holder `mark`: `erx_wifi_keys` has no `mark` request, and
+      the choice reads the marks as none, so only the holder's names make an SSID SAE-only;
+    - the development key holder, `erx_wifi_keys_dev`, runs: `erx_wifi_top` starts it over
+      `/data/wifi/keys` once the `wifi_state` tree is mounted, and the station reaches its
+      `wpa_key` entry through `erx_wifi_keys`;
+    - `erx_sae` takes a password identifier in `new/1`, but `erx_wifi_join` passes none, since
+      the choice's candidate does not carry the identifier the holder's names report;
+    - SAE's `keying` state: no join-level case drives a holder's `bad_element` through
+      `erx_wifi_join`, whose `sae_step/4` keeps the exchange a drop returns (reverting it to
+      `{drop, Check}` fails no test), and the exploration's check that a counted drop changes
+      nothing but `counts` would fail on that answer; and a drop carries no deadline, so a
+      deadline met in `keying` followed by `bad_element` leaves no resend of the commit before
+      the exchange's end, which the station's ordering of the holder's answers keeps from
+      happening;
+    - the join's state holds SAE's KCK while the exchange runs, so the station's process must
+      keep it out of crash reports, `sys` and `/proc`, the first through the report filter
+      `erx_report` its domain takes at boot;
+    - the join's exploration derives an SAE join's PTK from its fixed PMK, not from the
+      exchange's, which `erx_sae_tests` checks the holder and the access point agree on;
+    - `erx_wifi_join`'s review left: the join is one map with `_ => _` whose association
+      fields exist only after `join`, so Dialyzer cannot catch a missing one (a record or a
+      map type per phase would); message 3's checks are spread over `eapol/4`, `message/5`,
+      `protected_key_data/3` and `message_3/5` rather than one named sequence in the design's
+      order; `{disconnect, Ref, Reason}` carries the machine's own reason, which wants one
+      mapping to 802.11 reason codes ("RSN element different"); group message 2 goes out
+      before the install it answers, as message 4 does, which the design's group paragraph
+      does not state; `step/3` fails on an event kind outside the table, a contract the
+      station's process must keep;
+    - the join's exploration: no property says that once the access point has message 4 and
+      every install is confirmed the port is open without another frame (liveness always
+      starts a new handshake); the end of a rekey is not checked against the chip's
+      confirmed slots as the port's opening is; the seed that removes `eapol`'s `open` cell
+      is caught by liveness, not as an edge never taken, since the edge list is read from
+      the seeded table;
+    - hand-copied facts: `erx_wpa_kdf`'s integer `-type akm()` repeats the `ieee80211_akm`
+      enum's values (`erx_abi_enums:ieee80211_akm()` gives the names alone), and the 64- and
+      48-bit widths of the RSC, IPN and unwrap semiblock are written beside their layout counts.
+    """).
+  see(target: "docs/design-wifi.md#the-supplicant").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :domain_library_liberx_system_dom_core_c_dom, title: "Domain library, `liberx/system/dom_core.c` `dom_strings` and `boot_info.c`", severity: :low) {
+  body(text: """
+    Domain library, `liberx/system/dom_core.c` `dom_strings` and `boot_info.c`: the plan admits
+    arguments and environment up to `ERX_BOOT_STRINGS_MAX`, but the boot page counts the node and the system
+    node against the same limit, so a request within the plan's bound fails at apply (step 23, `ERX_EINVAL`)
+    instead of being refused by the plan. Count the names in the plan, or give them their own bound.
+    """).
+  tag(name: :bug).
+}

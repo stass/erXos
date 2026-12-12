@@ -1,0 +1,10 @@
+item(id: :live_tools_erx_load_watch, title: "live, `tools/erx load` and `watch`", severity: :low) {
+  body(text: """
+    live, `tools/erx load` and `watch` (`tools/lib/erx/code_commands.rb`):
+    `--tty` (raw mode through `stty`), which design-live.md ("One load, three
+    routes") gives them, is not built, and `--socket` takes only `--system`
+    until the host link's session opens a code facet; `--ssh --domain` runs and
+    is refused on the machine with `no code facet` until the code facet exists.
+    """).
+  tag(name: :bug).
+}

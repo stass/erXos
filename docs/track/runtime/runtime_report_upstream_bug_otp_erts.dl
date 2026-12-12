@@ -1,0 +1,10 @@
+item(id: :runtime_report_upstream_bug_otp_erts, title: "Runtime, `otp/erts/emulator/beam/bif.c`: report the upstream bug to OTP", severity: :low) {
+  body(text: """
+    Runtime, `otp/erts/emulator/beam/bif.c` (`list_to_ref_1`): report the upstream bug to OTP. In stock
+    OTP 29.1.2, a reference text whose six numbers each end in `.` (`"#Ref<4.1.2.3.4.5.>"`) leaves the parse loop
+    with `i` at 6, so the copy into `refn` reads `ints[6]` past its six entries and writes `refn[5]` past its five:
+    a stack overflow on any text a caller passes to `list_to_ref/1`. erXos's copy refuses that text with `badarg`
+    (edit 18; native_domain's connection case checks it).
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :inspection_every_prints_as_so_in_erx, title: "inspection, `erx_render:value/1`: every `{error, _}` prints as `[error]`, so in a...", severity: :medium) {
+  body(text: """
+    inspection, `erx_render:value/1` (`erlang/apps/erx_shell/src/erx_render.erl`): every `{error, _}` prints
+    as `[error]`, so in a `/proc` status file a stand-in for a domain that is down (`{error, unavailable}`, at
+    `/proc/bt` and below a device of a holder that is down) reads the same as an answer the inspector dropped
+    (`{error, invalid}`), and the reader cannot tell the cases apart that docs/design-usb.md "Statuses" says it
+    can. Print the error's reason, `[unavailable]`, `[invalid]`, from the closed set the schema gives.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :hosted_runtime_otp_erts_emulator_beam, title: "`otp/erts/emulator/beam/erl_process.c`, hosted runtime...", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/beam/erl_process.c`, hosted runtime: `statistics_SUITE:scheduler_wall_time_all` fails
+    where stock passes: under the case's full load one of 42 schedulers reports 0% wall time
+    (`{badmatch, {true, [100,100,100,100,0,...]}}`), so one scheduler never ran the load or its wall-time counter
+    missed it, perhaps a scheduler left parked in `erx_park`; `scheduler_SUITE` `few_low` and `equal_and_high_with_part_time_max` fail the same way (`low_min_ratio 0.0`).
+    The system domain on QEMU's one CPU passes all three, so `emulator.txt` has no row for them.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,5 @@
+item(id: :liberx_second_isb_every_clock_read, title: "liberx, the second ISB of every clock read", severity: :low) {
+  body(text: """
+    **liberx, the second ISB of every clock read.** `erx_fiasco_counter` (`liberx/backend/fiasco/arch/aarch64/clock.c`) reads the counter between two `ISB`s and is never inlined, so every clock read (pipe stamps, `erlang:monotonic_time/0`, timers) pays a second pipeline flush and a call. Settled by loops of 1,000,000 `erx_fiasco_counter` calls and of `erlang:monotonic_time/0` on HVF and the Pi 4, against the parent. Fix: read `CNTVCTSS_EL0` without the first `ISB` where the CPU has `ECV`; Linux's dependent dummy load and `DMB ISHLD` is ruled out.
+    """).
+}

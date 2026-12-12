@@ -1,0 +1,8 @@
+item(id: :usb_case_that_runs_past_1_s_after_test, title: "USB, `test/erlang/erx_xhci_tests.erl`: a case that runs past 1 s after its...", severity: :low) {
+  body(text: """
+    USB, `test/erlang/erx_xhci_tests.erl`: a case that runs past 1 s after its controller's install meets the
+    core's status read of `USBSTS` where it expects another call; the cases finish in milliseconds, but a loaded host
+    could make one flake. A failed case also leaves its controller waiting on the stand-in.
+    """).
+  tag(name: :planned_feature).
+}

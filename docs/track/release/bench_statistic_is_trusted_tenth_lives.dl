@@ -1,0 +1,10 @@
+item(id: :bench_statistic_is_trusted_tenth_lives, title: "bench: \"a statistic is trusted to a tenth\" lives in three places, and the...", severity: :low) {
+  body(text: """
+    bench: "a statistic is trusted to a tenth" lives in three places
+    (`BenchSideBySide::RESOLVED_TICKS`, `BenchRecord.uncertainty_bounded?`, the C guests'
+    uncertainty rule), and the coarse-median rule counts ticks, not the `CLOCK` line's
+    increments, as `erx_bench_batch_for` does (the "batching rule in increments" item of
+    docs/design-bench.md); one constant and increments for both close it.
+    """).
+  tag(name: :security_residual).
+}

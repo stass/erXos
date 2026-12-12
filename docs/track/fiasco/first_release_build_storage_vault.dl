@@ -1,0 +1,9 @@
+item(id: :first_release_build_storage_vault, title: "first release build, storage, the vault's partition", severity: :high) {
+  body(text: """
+    first release build (M11), storage, the vault's partition: a test that reads the vault's files raw from the partition and finds
+    no key in the clear, with a file written unsealed as the seeded failure
+    ([design-system.md](design-system.md#the-vault)).
+    """).
+  see(target: "docs/design-system.md#the-vault").
+  tag(name: :major_initiative).
+}

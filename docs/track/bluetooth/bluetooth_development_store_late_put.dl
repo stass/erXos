@@ -1,0 +1,13 @@
+item(id: :bluetooth_development_store_late_put, title: "bluetooth, the development store's late put, from a call killed at its deadline or...", severity: :low) {
+  body(text: """
+    bluetooth, the development store's late put, from a call killed at its deadline or after a store restart,
+    rests on the worker's blocking
+    (`erx_bt_state_file` under `erx_bt_store`'s backend worker; docs/design-bluetooth.md "Bonds and the store"):
+    that a dying store's worker sends at most one more request once the store's exit signal is in its queue holds
+    because the BEAM handles the kill at the worker's next receive and its file calls block one at a time, not by
+    construction; an old worker's create and rename both after a later confirmed put of its generation would replace
+    that put's file, since the exclusive create refuses only a put that races another for one name and compares
+    nothing with the kept blob. The vault's state slot does not rest on it.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,11 @@
+item(id: :device_nif_virtio_gpu_requests_on, title: "device NIF, virtio-gpu requests on an unconfined device", severity: :medium) {
+  body(text: """
+    device NIF, virtio-gpu requests on an unconfined device
+    ([design-runtime.md](design-runtime.md#the-device-nif), Regions): the NIF writes the region entries a request
+    names, but does not parse GPU commands, so a driver can still put any 64-bit address in a payload, as an
+    `{out, Binary}` entry address or an overstated `nr_entries`, and the device will read it. On Phase 1's unconfined
+    devices that reaches any memory; it closes with confinement, when the device's window bounds what it reads.
+    """).
+  see(target: "docs/design-runtime.md#the-device-nif").
+  tag(name: :security_residual).
+}

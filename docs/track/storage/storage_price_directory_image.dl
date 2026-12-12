@@ -1,0 +1,9 @@
+item(id: :storage_price_directory_image, title: "storage, the price of a directory image", severity: :low) {
+  body(text: """
+    storage, the price of a directory image: [design-drives.md](design-drives.md#time-and-memory)
+    (about line 1345) prices a directory image at about 10 heap words, 1,942 bytes, while `erx_fat_alloc`'s
+    `?ITEM_WORDS` uses 26 words, 3,283 bytes; reconcile them with the design-fat-memory work.
+    """).
+  see(target: "docs/design-drives.md#time-and-memory").
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :runtime_edit_20_design_is_open_beam_erl, title: "runtime, `beam/erl_time_sup.c`: edit 20 of the design is open", severity: :low) {
+  body(text: """
+    runtime, `beam/erl_time_sup.c`: edit 20 of the design is open. The stock correction runs over `erx_clock_ns`, and stays idle since system time moves with it by one offset; deleting it changes nothing a shell sees.
+    """).
+  tag(name: :bug).
+}

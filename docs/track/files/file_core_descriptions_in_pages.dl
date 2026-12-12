@@ -1,0 +1,16 @@
+item(id: :file_core_descriptions_in_pages, title: "files, the core's descriptions and image opens are arrays of its block, not cut from pages", severity: :low) {
+  body(text: """
+    "The file core" cuts a description from the reserve's pages, as it cuts /tmp's nodes. The
+    core lays its image open table and as many descriptions out in its block, sized by the
+    shape's `opens`, and writes a row only when it is first given out, so an unused row costs
+    address space alone. Cutting them from pages needs a description named by an image's open
+    through a cell rather than an index, and an image's end that walks the image's own opens
+    instead of the table. One pool of opens for every image answers `EMFILE` for all of them;
+    a bound per image and `ENFILE` for the pool come with that change. The names say "open" for
+    three things: the grants' open rows (`c->open`),
+    the image open table (`image_open`, `shape.opens`) and the steps on it (`erx_file_open_close`
+    and its siblings), and `open_take` is a static of both erx_file_desc.c and erx_file_serve.c;
+    the rewrite names each by its table (`owner_open_*`, `image_open_*`, `shape.image_opens`).
+    """).
+  see(target: "docs/design-file-requests.md#the-file-core").
+}

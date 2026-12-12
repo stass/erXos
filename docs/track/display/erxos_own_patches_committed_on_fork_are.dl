@@ -1,0 +1,9 @@
+item(id: :erxos_own_patches_committed_on_fork_are, title: "`display/lvgl/lvgl`, `make check`: erXos's own patches committed on the fork are not...", severity: :medium) {
+  body(text: """
+    `display/lvgl/lvgl` (the fork submodule), `make check`: erXos's own patches committed on the fork are not
+    seen by `make check`'s ASCII and chokepoint scans, which skip the submodule as imported code, though CLAUDE.md (Forks as submodules) holds those patches to the
+    same ASCII and review rules. Scan the fork's diff from the commit ORIGIN.md names to the gitlink; due with the
+    first patch.
+    """).
+  tag(name: :stopgap_replacement).
+}

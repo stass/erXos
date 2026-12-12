@@ -1,0 +1,7 @@
+item(id: :fiasco_backend_is_pure_decision_liberx, title: "Fiasco backend, `liberx/backend/fiasco/root.c`: `root_memory_fits` is a pure decision...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/root.c`: `root_memory_fits` is a pure decision with no
+    boundary test: the 512 and 256 MiB boots do not pin its formula. It belongs in a host-built core.
+    """).
+  tag(name: :stopgap_replacement).
+}

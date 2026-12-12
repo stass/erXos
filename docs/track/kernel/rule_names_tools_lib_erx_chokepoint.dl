@@ -1,0 +1,9 @@
+item(id: :rule_names_tools_lib_erx_chokepoint, title: "`tools/lib/erx/chokepoint_rules/memdraw.rb`, `memdraw-pixels`: the rule names...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/chokepoint_rules/memdraw.rb`, `memdraw-pixels`: the rule names `erx_area:zero/3` as the
+    area NIF's one writer, but its pattern (`bdata`, `byteaddr`, `wordaddr`) does not see a store through an area's
+    `addr` or `erx_area_view`'s `base`; add a check that only `map_nif`, `zero_nif` and `erx_area_view` read them,
+    with a seeded violation.
+    """).
+  tag(name: :security_residual).
+}

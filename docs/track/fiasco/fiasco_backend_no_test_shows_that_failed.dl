@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_no_test_shows_that_failed, title: "Fiasco backend, `liberx/backend/fiasco/service_task.c`: no test shows that a failed...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/service_task.c`: no test shows that a failed create of the console UART leaves the debug log on the line, and the native console suite counts no `l4_vcon_write` of a log record after the handoff; only the host core test counts console writes. A boot whose first create of the console window fails, and a counter the root prints at its end, would close the "Console handoff" row of `docs/design-fiasco.md`.
+    """).
+  tag(name: :stopgap_replacement).
+}

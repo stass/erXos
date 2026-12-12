@@ -1,0 +1,9 @@
+item(id: :storage_raw_fsck_review_loose_ends, title: "storage, the raw and fsck review's loose ends", severity: :low) {
+  body(text: """
+    storage, the raw and fsck review's loose ends (`erx_media_drive.erl`, `test/erlang/erx_cmd_fsck_tests.erl`):
+    the key `raw` names the held raw process, the answer's list of raw files and the table value `raw`
+    (rename the answer's to `raw_files`); and no case puts control bytes in a name and checks that
+    `fsck_fat`'s report escapes them, though the escape is in place.
+    """).
+  tag(name: :bug).
+}

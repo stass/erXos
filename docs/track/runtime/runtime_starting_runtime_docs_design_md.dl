@@ -1,0 +1,7 @@
+item(id: :runtime_starting_runtime_docs_design_md, title: "runtime, `docs/design-runtime.md`, \"Starting a runtime\"", severity: :low) {
+  body(text: """
+    runtime, `docs/design-runtime.md`, "Starting a runtime": a specification may lower `+t`
+    below its own `foreign_atoms`; once `foreign_atoms` is enforced the lowering should be bounded by it.
+    """).
+  tag(name: :bug).
+}

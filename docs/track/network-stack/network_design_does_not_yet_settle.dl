@@ -1,0 +1,9 @@
+item(id: :network_design_does_not_yet_settle, title: "network, `docs/design-network-stack.md`: the design does not yet settle sockets with...", severity: :medium) {
+  body(text: """
+    network, `docs/design-network-stack.md`: the design does not yet
+    settle sockets with several holders, which [design.md](design.md#networking)
+    leaves to it; settle them before the POSIX socket protocol's code.
+    """).
+  see(target: "docs/design.md#networking").
+  tag(name: :planned_feature).
+}

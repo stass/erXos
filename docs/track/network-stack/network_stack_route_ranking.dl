@@ -1,0 +1,13 @@
+item(id: :network_stack_route_ranking, title: "network stack, route ranking", severity: :medium) {
+  body(text: """
+    network stack, route ranking (`erx_net_route` `best/1`, `erx_dhcp4_core`
+    `destination_ok/4`): routes of equal prefix and metric rank by install order, so a DHCP server
+    on the interface that bound first can teach a classless route (option 121) for another
+    interface's own subnet and win over that interface's connected route, steering its LAN traffic
+    to the server's router (an IPv6 router advertisement may do the same, untraced). Rank an
+    interface's connected route ahead of routes a lease or advertisement taught (a metric above 0
+    for taught routes would do it); what FreeBSD does when a subnet route meets an existing route
+    of the same prefix is unverified (`sys/netinet/in.c` not read).
+    """).
+  tag(name: :security_residual).
+}

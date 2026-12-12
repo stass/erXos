@@ -1,0 +1,12 @@
+item(id: :usb_input_tree_service_name, title: "USB, the input tree's service name", severity: :low) {
+  body(text: """
+    USB, the input tree's service name (`erx_usb_places_sup:start_mint/1`,
+    [design-usb.md](design-usb.md#hid-reaches-the-display)): every USB domain's mint names its service
+    `usb_input`, written at the mint's start, so a manifest with two USB domains that feed one display cannot
+    give each its own service row. Name the service from the manifest, as the display's own service name
+    reaches the display domain. A domain with two controllers is not affected: it runs one set of places and
+    one mint, and its controllers share the eight input numbers.
+    """).
+  see(target: "docs/design-usb.md#hid-reaches-the-display").
+  tag(name: :bug).
+}

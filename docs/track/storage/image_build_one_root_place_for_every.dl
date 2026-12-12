@@ -1,0 +1,10 @@
+item(id: :image_build_one_root_place_for_every, title: "image build, one root place for every machine", severity: :low) {
+  body(text: """
+    image build, one root place for every machine (`ProductionImage::Machine#root_mib`, `OracleQemu`,
+    `MediumBoot.machine`): the oracle's machine and the medium boot's link their roots 192 MiB into RAM only to keep
+    their archives below the root, which bootstrap's archive move (`kernel/core/boot_place.c`, `erx_boot_place_archive`)
+    makes unnecessary. Link every root at the development place and delete `root_mib`, once a boot of the oracle's
+    image with the archive moved has been measured.
+    """).
+  tag(name: :stopgap_replacement).
+}

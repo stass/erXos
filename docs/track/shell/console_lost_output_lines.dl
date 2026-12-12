@@ -1,0 +1,6 @@
+item(id: :console_lost_output_lines, title: "Console and lost-output lines", severity: :low) {
+  body(text: """
+    Console and lost-output lines (erx_console.erl, erx_tty_master.erl): each empty resend of a tty's next output logs one line under the system domain's own source, so a session that sends `{tty_output, Next, <<>>}` in a loop spends the system domain's 16 KiB/s log budget and drops its records. Charge the line to the session's source, or count losses in the master and log the count at most once an interval.
+    """).
+  tag(name: :security_residual).
+}

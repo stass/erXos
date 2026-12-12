@@ -1885,7 +1885,7 @@ The design is [design-app-trees.md](design-app-trees.md); its work lands in this
 Each step lands with the tests and seeded faults of [design-app-trees.md](design-app-trees.md), none waits on a
 later one, and none leaves a command that worked before it broken: a
 path moves in the same step as every reader and writer of it.
-[docs/track/apps.dl](track/apps.dl) ("Service trees at `/svc`") tracks the
+[docs/track/apps](track/apps) ("Service trees at `/svc`") tracks the
 steps.
 
 1. **The interface.** `abi/services/svc.txt` with `svc_rights` and the
@@ -1927,7 +1927,7 @@ steps.
    `facets` refuse an `svc` facet. The app trees (`erx_svc`,
    `erx_svc_status`, the provider rule with its reserved-name refusal,
    the grant records) are built by the item of
-   [docs/track/apps.dl](track/apps.dl) against [design-app-trees.md](design-app-trees.md), installing app trees
+   [docs/track/apps](track/apps) against [design-app-trees.md](design-app-trees.md), installing app trees
    with the `svc` interface's number.
 8. **Other designs' trees.** The Bluetooth design places its control
    tree at `/svc/bluetooth` with `interface svc` and declares no
@@ -1946,7 +1946,7 @@ The design is [design-service-namespace.md](design-service-namespace.md); its wo
 No step waits on a later one, and a path moves in the same step as
 every reader and writer of it, the harness, the guide and README
 among them. Nothing here blocks release 0.2, and WiFi keeps
-`/proc/wifi` until its step. [docs/track/apps.dl](track/apps.dl) tracks the
+`/proc/wifi` until its step. [docs/track/apps](track/apps) tracks the
 steps.
 
 1. **The schema.** The `files` mark and the generator's rules of the
@@ -2594,7 +2594,7 @@ Each step lands with its suites passing.
    report. Nothing outside the tree speaks the old protocol, so no step
    carries both ([design.md](design.md#compatibility)). The
    `native_domain` suite's lane party, whose domains already log an
-   unanswered ready report ([docs/track/liberx.dl](track/liberx.dl)), learns
+   unanswered ready report ([docs/track/liberx](track/liberx)), learns
    the agent's report and its answer in the same commit, since an
    unanswered domain now stops at its boot timeout instead of booting
    on. The network domain then drives a virtio-pci function with no
@@ -2607,7 +2607,7 @@ Each step lands with its suites passing.
    window process's ask after their starts.
 4. **After 0.2,** the network links' and the SD card's bring-up after
    their start, each with its domain's silent-device test, as
-   [docs/track/drivers.dl](track/drivers.dl)'s item describes.
+   [docs/track/drivers](track/drivers)'s item describes.
 
 ## The first release build, on Fiasco
 
@@ -2808,7 +2808,7 @@ prototyped ([research-fiasco-vs-kernel.md](research-fiasco-vs-kernel.md)).
   fork with its policy in erXos's C17 cores
   ([design-fiasco.md](design-fiasco.md#stages-beyond-bands)); urgency
   within a band waits for a consumer or for the urgency-change rate of
-  [docs/track/performance.dl](track/performance.dl). Exit criteria: each of
+  [docs/track/performance](track/performance). Exit criteria: each of
   the first three stages is kept or dropped by its before-and-after
   numbers on Fiasco over the workloads G8 names (E-S1, E-S3 to E-S9), as
   M8 keeps the ladder's features; group quotas either land, with a
@@ -4061,7 +4061,7 @@ board ships keeps `bleuart`'s serial line open, needing no pairing
 ([design-bluetooth.md](design-bluetooth.md#on-the-board)). What the
 demo does not need follows 0.2: an installed app's `ble` grant, which
 waits for [track A](#track-a-apps)'s part 3, installing at run time,
-and the open items of [docs/track/bluetooth.dl](track/bluetooth.dl) that no
+and the open items of [docs/track/bluetooth](track/bluetooth) that no
 step of the checklist reaches.
 
 **Goal.** A phone app finds an erXos machine, connects to it and talks

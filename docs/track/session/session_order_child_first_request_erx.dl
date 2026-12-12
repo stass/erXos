@@ -1,0 +1,11 @@
+item(id: :session_order_child_first_request_erx, title: "session, `erx_file_description`, the order of a child's first request", severity: :low) {
+  body(text: """
+    session, `erx_file_description` (share), the order of a child's first request: the
+    starter's handler shares a description before it sends the child's start, and the child's
+    handler's requests reach the description after the share only because a send on one node is in
+    the receiver's queue when it returns; Erlang promises order per sender alone. A request that
+    overtook the share would be `ebadf` (a clunk) or served uncounted. If that ever matters, have the
+    description acknowledge the share to the child's handler, whose reservation waits for it.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :ssh_sftp_both_stages_refuse_subsystem_so, title: "SSH, SFTP: both stages refuse the `sftp` subsystem, so OpenSSH's default `scp` fails", severity: :medium) {
+  body(text: """
+    SSH, SFTP ([design-ssh.md](design-ssh.md#sftp)): both stages
+    refuse the `sftp` subsystem, so OpenSSH's default `scp` fails. Not built:
+    the `subsystems` option naming `sftp`, `Run = sftp` on the job relay,
+    `erx_sftp_server`, the `ssh_xfer` and `ssh_sftpd` stream edits, and the
+    fuzz target of the server's stream.
+    """).
+  see(target: "docs/design-ssh.md#sftp").
+  tag(name: :planned_feature).
+}

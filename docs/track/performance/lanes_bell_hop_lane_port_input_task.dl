@@ -1,0 +1,5 @@
+item(id: :lanes_bell_hop_lane_port_input_task, title: "lanes, a bell's hop to the lane port's input task", severity: :medium) {
+  body(text: """
+    **lanes, a bell's hop to the lane port's input task** (`otp/erts/emulator/sys/erxos/erx_lane_drv.c`): a bell schedules the port's input task instead of draining at the dispatching executor, the hop stock ERTS pays from the poll thread to a TCP distribution port. Settled by the time from the peer's bell to `erts_net_message` on HVF, with one scheduler and with every `+S` scheduler busy.
+    """).
+}

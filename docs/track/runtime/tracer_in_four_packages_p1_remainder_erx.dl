@@ -1,0 +1,52 @@
+item(id: :tracer_in_four_packages_p1_remainder_erx, title: "tracer, `erx:trace`, in four packages. P1's remainder", severity: :medium) {
+  body(text: """
+    tracer, `erx:trace` ([design-live.md](design-live.md#tracing),
+    [design-fiasco.md](design-fiasco.md#the-trace-ring)), in four packages. P1's remainder:
+    a test that the
+    park core's `trace` effect writes one `park` and one `wake` per sleeping park, none for one that
+    returns at once, with the returned status (`test/fixtures/fiasco_park_driver.c`'s is a no-op);
+    and the hosted ring through the function API. P2's remainder: `erx_tracer:erts/5` takes the
+    system domain's own trace messages, which `erx_trace:classify/2` checks for shape, so P4's
+    relay records need their own validation before they reach it; the BIF's 32 KiB buffer comes
+    from `erts_alloc`, which ends the VM when memory runs out, where `erts_alloc_fnf` and
+    `{error, nomem}` would not; and the generated `erx_status_name` table is sized by the most
+    negative status, so a sparse status would need a bound in the model or a switch. P3's
+    remainder: the `native_trace` suite's test task started and stopped, with its `space_start`
+    and `space_end`; the merger's `unsupported` and `error` entries go out at once without moving
+    its latest sent time, so a held entry with an earlier time prints after them unmarked
+    (`erx_tracer:ring/4`); the kernel rings are counted from ERTS's `logical_processors`, which
+    falls back to one CPU when unknown and on erXos's kernel may disagree with the kernel's
+    count, where `liberx` or the boot information should give it; a well-formed `trace_ts`
+    tuple any system-domain process sends the trace process is shown as the runtime's event,
+    and the alias that is a trace's reference is its stop authority, though a reference can be
+    forged inside a node, which both matter once a trace's receiver or caller is in another
+    domain (P4); ERTS delivers session messages without flow control, so a session over many
+    busy processes on several schedulers can outpace the one trace process, which its
+    `max_heap_size` then kills, ending the trace with `killed`, rather than discarding the
+    excess; and `check/3` and the session message's shape need fuzz
+    targets once Specs and relayed records come from other domains. The window's review left
+    these open: a forged far-future `trace_ts` is held until it is 100 ms older than the
+    clock, so it ends the trace only through the heap bound; the merger's `lists:merge` over
+    the held list after every read belongs on the performance watch list; a forged
+    `{erx_trace_ack, Ref}` can open a stuck receiver's window, and since ERTS stamps no
+    sender on a message, only an acknowledgement alias given to the receiver alone would tie
+    it to the receiver (P4); a trace that ends after a stop before the printer first ran
+    leaves the printer a `noproc` it ignores, so a fault in that window prints no failure
+    line; the trace process's 2 Mi-word heap bound is an estimate: measure a heavy trace's
+    peak with `kill => false` and size it from that, or bound the held list by count into
+    the window's counters, and measure the cost of its on-heap mailbox's lock under many
+    senders; `{erx_untraced, true}` rests on every ungated reader of a tracer ref's flags
+    using `ERTS_IS_P_TRACE_HIDDEN`, not `ERTS_IS_PROC_SENSITIVE`, which a chokepoint check
+    listing the allowed `ERTS_IS_PROC_SENSITIVE` sites would enforce; a kill of the trace
+    process during its start raises in the caller of `start/3` instead of returning an
+    error; `expect()`'s `session` boolean shares a name with the session handle; and
+    `park_then_wake?` mutates a set inside `any?`. P4 (the trace facet served across domains,
+    the relay, frame tracing and trace records on the host link's events stream) lands with
+    M5's kernel part ([plan.md](plan.md#m5-a-wall-around-some-processes)); until then the
+    trace view of track D's part 1 (1b-C) traces its session's own domain.
+    """).
+  see(target: "docs/design-live.md#tracing").
+  see(target: "docs/design-fiasco.md#the-trace-ring").
+  see(target: "docs/plan.md#m5-a-wall-around-some-processes").
+  tag(name: :planned_feature).
+}

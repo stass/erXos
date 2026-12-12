@@ -1,0 +1,20 @@
+item(id: :programs_shell_terminal_reads_by, title: "programs and shell, terminal reads by programs and by command domains", severity: :medium) {
+  body(text: """
+    programs and shell, terminal reads by programs and by command domains
+    ([design-programs.md](design-programs.md#the-terminal), "No terminal input without the signal handshake";
+    [design-shell.md](design-shell.md#the-terminal-relays-protocol), "A reader the signal ends"): a program's
+    handler and a command domain's stream relay open the terminal write-only, so a program's terminal `read` fails
+    with `EBADF` and a command domain's read of a terminal stream, named `write` in its startup message, ends the
+    command with status `ebadf`, because neither the handler nor the stream relay belongs to a job, so no tag mark
+    stops it, and nothing orders the handler's report of a signal to its program, or the run server's mark in the
+    command domain, before the relay's ready report: a program or a narrowed command that a `Ctrl-C` ends could read a
+    key typed after it. Design the handshake: each handler and stream relay answers the shell once its program or run
+    has taken the signal, and the shell sends `{foreground, Job, current, Signals}` only after every answer; with it
+    the handler and the stream relay open the terminal with `erx_session_relay:open_reader/2` (and join the
+    chokepoint's list), the stream relay names a terminal stream `{relayed, read_write, tty}` and copies its input, the handler's
+    reads pass as "Reading a terminal" describes, and that section's tests run.
+    """).
+  see(target: "docs/design-programs.md#the-terminal").
+  see(target: "docs/design-shell.md#the-terminal-relays-protocol").
+  tag(name: :planned_feature).
+}

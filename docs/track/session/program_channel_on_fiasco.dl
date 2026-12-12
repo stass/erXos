@@ -1,0 +1,6 @@
+item(id: :program_channel_on_fiasco, title: "program channel on Fiasco", severity: :low) {
+  body(text: """
+    program channel on Fiasco (`liberx/backend/fiasco/object.c`): a program can map the session's lane side read-write, the High item on rights per handle above. It can bind or unbind only IRQ objects it holds in its own group: it holds no handle to its channel doorbell, and `irq_group_allowed` refuses the session's doorbell, which is also the gate worker's IRQ for the program's port. A program also holds `TRIGGER` copies of its own pipe ends' doorbells, bound in its own group, and can rebind them to any label, label 1 included; that costs it only its own wakes. That any task can fill the machine-wide 256 IRQ objects is the High per-domain limits item of "0.2 on Fiasco". erXos's kernel enforces the rights the install grants (`erx_program_core.c` `install_rights`).
+    """).
+  tag(name: :security_residual).
+}

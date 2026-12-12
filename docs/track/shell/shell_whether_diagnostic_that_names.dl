@@ -1,0 +1,13 @@
+item(id: :shell_whether_diagnostic_that_names, title: "shell, whether a diagnostic that names a command is program output or text attributed...", severity: :low) {
+  body(text: """
+    shell, whether a diagnostic that names a command is program
+    output or text attributed to a source: the evaluator writes `Name: not
+    found` and `whatis`'s `Name=value` raw, and so does the runner's `Name:
+    not found`, while erx_render escapes what it shows; a substitution
+    carries a program's output into those names. Decide in
+    docs/design-shell.md and make them agree
+    (`erlang/apps/erx_shell/src/erx_shell_eval.erl`,
+    `erlang/apps/erx_shell/src/erx_shell_runner.erl`).
+    """).
+  tag(name: :bug).
+}

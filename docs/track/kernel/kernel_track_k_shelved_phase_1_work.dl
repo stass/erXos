@@ -1,0 +1,13 @@
+item(id: :kernel_track_k_shelved_phase_1_work, title: "kernel, Track K, shelved Phase 1 work", severity: :medium) {
+  body(text: """
+    kernel, Track K, shelved Phase 1 work: three pieces of code
+    written for the earlier plan, which put erXos's kernel semantics inside
+    the Fiasco fork, stay on branch `shelved-phase2-cores` for Track K: the capability
+    binding into Fiasco with the first capability calls (12a, commit
+    `e2492a64`), the entry classification core (R-a, commit `e90fe78b`) and
+    the quota pool's pure core (WP58, commit `c38b3ada`). Phase 1 on a
+    near-stock Fiasco does not use them. Track K reviews each against
+    erXos's kernel's design and lands what it keeps.
+    """).
+  tag(name: :stopgap_replacement).
+}

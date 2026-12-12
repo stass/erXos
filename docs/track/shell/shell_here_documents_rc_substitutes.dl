@@ -1,0 +1,12 @@
+item(id: :shell_here_documents_rc_substitutes, title: "shell, here documents: rc substitutes a template's variables when it reads the line...", severity: :medium) {
+  body(text: """
+    shell, here documents: rc substitutes a template's variables
+    when it reads the line (here.c), so a function's here document is fixed
+    at its definition and `x=new; cat <<EOF` sees the old `$x`; the
+    evaluator substitutes when it runs the redirection. Decide which the
+    design wants and record it in design-shell.md, give the fake runner a
+    `cat` that reads standard input, and add corpus cases
+    (`erlang/apps/erx_shell/src/erx_shell_eval.erl`).
+    """).
+  tag(name: :bug).
+}

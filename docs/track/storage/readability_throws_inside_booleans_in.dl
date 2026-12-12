@@ -1,0 +1,9 @@
+item(id: :readability_throws_inside_booleans_in, title: "Readability of `erx_media_table`: the throws inside booleans in `metadata/3` and...", severity: :low) {
+  body(text: """
+    Readability of `erx_media_table`: the throws inside booleans in `metadata/3` and
+    `integrity/3`; `taken/3`'s mixed tuple and the partial `header_of/1`; `header/3` builds its
+    `#header{}` before the header passed; `erx_media_probe` calls `boot_sector/1` twice for one
+    decision; lines past 80 columns.
+    """).
+  tag(name: :major_initiative).
+}

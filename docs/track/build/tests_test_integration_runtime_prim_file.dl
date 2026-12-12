@@ -1,0 +1,10 @@
+item(id: :tests_test_integration_runtime_prim_file, title: "tests, `test/integration/runtime_prim_file_test.rb`...", severity: :low) {
+  body(text: """
+    tests, `test/integration/runtime_prim_file_test.rb`, `test_a_changed_byte_is_refused_at_open`: it
+    compares the damaged image's lines with the intact run's and drops only a supervisor report's header
+    line, so the report's `supervisor:` and `offender: [{pid,...}` lines fail it whenever the two runs
+    number their processes differently (seen as `<0.77.0>` and `<0.78.0>` on two runs of one tree). Drop
+    or normalize the whole report.
+    """).
+  tag(name: :stopgap_replacement).
+}

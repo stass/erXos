@@ -1,0 +1,7 @@
+item(id: :abi_formats_mbr_txt_declares_alignment_4, title: "abi/formats/mbr.txt: `erx_mbr_entry` declares alignment 4, but entries lie at 446 +...", severity: :low) {
+  body(text: """
+    abi/formats/mbr.txt: `erx_mbr_entry` declares alignment 4, but entries lie at 446 + 16i on the medium;
+    declare 1 if the generator accepts it, so no C reader casts a sector buffer to the struct.
+    """).
+  tag(name: :planned_feature).
+}

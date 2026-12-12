@@ -1,0 +1,10 @@
+item(id: :beamasm_beam_jit_asm_load_c_beam_beam, title: "BeamAsm, `beam/jit/asm_load.c` and `beam/beam_load.c`", severity: :medium) {
+  body(text: """
+    BeamAsm, `beam/jit/asm_load.c` and `beam/beam_load.c`: the failure paths of edit 24 have no test: an
+    encoding error's `badfile`, an exhausted code space's `{error, system_limit}`. Add a test hook that fails the next
+    codegen each way and check `erlang:load_module/2`'s answer. `BeamModuleAssembler::codegen(char *, size_t)` (NIF
+    stubs) still ignores flatten and fixup errors; route the three codegen variants through one checked helper and
+    mark the result `[[nodiscard]]`. The design's inspector counter for an exhausted code space does not exist.
+    """).
+  tag(name: :stopgap_replacement).
+}

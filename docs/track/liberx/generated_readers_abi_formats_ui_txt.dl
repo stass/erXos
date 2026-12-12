@@ -1,0 +1,8 @@
+item(id: :generated_readers_abi_formats_ui_txt, title: "`abi/formats/ui.txt` and the generated readers", severity: :low) {
+  body(text: """
+    `abi/formats/ui.txt` and the generated readers: a `present` name is checked only as UTF-8 of at most 63
+    bytes, while design-abi.md calls it "a presentation name of the inspection schema", which `abi/inspection.txt`
+    declares: generate the name table into both readers, as `erx_ui_schema` checks it against `erx_present:marks/0`.
+    """).
+  tag(name: :stopgap_replacement).
+}

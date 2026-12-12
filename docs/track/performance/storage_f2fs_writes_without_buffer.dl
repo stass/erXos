@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_writes_without_buffer, title: "storage, F2FS writes without a buffer", severity: :medium) {
+  body(text: """
+    **storage, F2FS writes without a buffer** ([design-f2fs.md](design-f2fs.md#operations)): a write shorter than a block rewrites the whole block at a new address, so short appends rewrite their last block each time, and every block request passes the one volume process. Settled by `tools/erx bench fs` appends of 100 bytes and 64 KiB and sequential reads. Fixes: a per-file write buffer drained by every checkpoint and `fsync`; window requests larger than a block.
+    """).
+  see(target: "docs/design-f2fs.md#operations").
+}

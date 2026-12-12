@@ -1,0 +1,14 @@
+item(id: :storage_tree_system, title: "storage, the `system` tree", severity: :high) {
+  body(text: """
+    storage, the `system` tree (`erlang/apps/erx_storage`): the
+    packer writes the partition's hash tree after its image, the image's
+    packages at `apps/NAME.app`, and refuses an image and tree larger than
+    the partition (`tools/lib/erx/release_medium.rb`); what remains is the
+    update writing the tree and the manifest with the partition, which
+    waits on the slot writer (the update item below). Test: a
+    QEMU test that reads a multi-block package file through the grant;
+    seeded: a write through the grant, which must answer `erofs` before any
+    callback, and a flipped bit in the partition's directory, which must
+    answer `eio` before the reader parses it.
+    """).
+}

@@ -1,0 +1,27 @@
+item(id: :usb_on_raspberry_pi_4, title: "USB on the Raspberry Pi 4", severity: :medium) {
+  body(text: """
+    USB on the Raspberry Pi 4 (`config/manifest/raspi4b-development.txt`,
+    [design-usb.md](design-usb.md#who-holds-a-controller); [plan.md](plan.md#track-u-usb), part (c)): a USB keyboard
+    works on the board through the BCM2711 bridge driver, the VL805 and `erx_xhci`. Still open: the PCIe domain's
+    25 MiB is QEMU virt's measurement and the USB domain's 32 MiB and the media domain's 25 MiB and 50 mcpu are
+    measured nowhere, so measure all three on the board; a stick's FAT32 volume at `/media/disk0/s1` is written
+    and read back exact on the board but slowly, which [docs/track/storage](docs/track/storage) records; the raw stick
+    reads 64 KiB in 5.25 ms and 4 KiB in 1.57 ms (medians, with IMOD written), slow for a USB stick: each
+    Bulk-Only step after the CBW still takes about 0.4 ms, the driver's own round trip (interrupt, event, the next
+    post), and a transfer moves at most the 32 KiB bulk buffer, so look at both
+    (`~/erxos-history/pi-xhci-imod-2026-11-28`);
+    the VL805's line against the bridge's `interrupt-map` is not checked at boot (see "a closed place's line against
+    the tree" in [docs/track/liberx](docs/track/liberx)); the controller's level-line handling is host-tested
+    (`a_level_line_neither_storms_nor_loses_an_event_test`) and not yet seen under load on the board; the
+    stick's check (the `medium LUN L ready` line, which the board shows), and the board checklist of design-usb.md's
+    [QEMU suites](design-usb.md#qemu-suites) section, its non-coherent DMA steps among them, are still to be
+    added to the guide's Pi 4 checks ([raspberry-pi-4.md](docs/guide/raspberry-pi-4.md)).
+    """).
+  see(target: "docs/design-usb.md#who-holds-a-controller").
+  see(target: "docs/plan.md#track-u-usb").
+  see(target: "docs/track/storage/README.md").
+  see(target: "docs/track/liberx/README.md").
+  see(target: "docs/design-usb.md#qemu-suites").
+  see(target: "docs/guide/raspberry-pi-4.md").
+  tag(name: :planned_feature).
+}

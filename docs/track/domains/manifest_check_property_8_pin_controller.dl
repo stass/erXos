@@ -1,0 +1,14 @@
+item(id: :manifest_check_property_8_pin_controller, title: "manifest check, property 8's pin controller clause", severity: :medium) {
+  body(text: """
+    manifest check, property 8's pin controller clause (`check_pin_controller`,
+    `tools/lib/erx/manifest.rb`; docs/design-system.md property 8, docs/design-header-io.md "The
+    pin controller and the console"): the check counts units only and passes a domain that holds
+    only such units, so a domain that serves services, windows or sessions holds the GPIO page,
+    and with it the console's pins, as long as it holds no other unit. The clause allows no
+    holder but the system domain and reads the chip's pin table
+    ([design-pinctrl.md](design-pinctrl.md#decisions), 2); bring the check to it. The Pi 4's
+    development manifest gives `gpio` to the system domain.
+    """).
+  see(target: "docs/design-pinctrl.md#decisions").
+  tag(name: :security_residual).
+}

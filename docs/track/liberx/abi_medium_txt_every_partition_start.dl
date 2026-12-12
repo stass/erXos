@@ -1,0 +1,10 @@
+item(id: :abi_medium_txt_every_partition_start, title: "abi/medium.txt: every partition start and record sector is written down, though each...", severity: :medium) {
+  body(text: """
+    abi/medium.txt: every partition start and record sector is written down, though each follows from the
+    order, the lengths and the 1 MiB before each extended boot record; only `layout_is_consistent_test` in
+    `test/erlang/erx_blk_table_tests.erl` checks they agree. The ABI generator should derive them (or check those
+    written), and the order of the logical partitions, now listed in both `erx_blk_table` and `MediumImage`, should
+    come from the file.
+    """).
+  tag(name: :planned_feature).
+}

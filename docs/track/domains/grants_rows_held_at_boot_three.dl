@@ -1,0 +1,13 @@
+item(id: :grants_rows_held_at_boot_three, title: "grants, the rows held at boot, three verification rows unbuilt", severity: :low) {
+  body(text: """
+    grants, the rows held at boot, three verification rows unbuilt
+    ([design-system.md](design-system.md#waiting-for-a-grant), "Verification";
+    `test/erlang/erx_domain_tests.erl`, `erx_devices_pci_tests.erl`): the hold fixture checks a display a
+    held row serves, not a session waiting on a `files` grant it serves, nor a held row whose start is
+    refused at the release; no case restarts the PCIe process every 20 s with the fallback running; and
+    the restart between a report's intake and its answer is not told apart from one before the intake
+    (the fixture's bridge has no layouts). Build each with its seeded fault.
+    """).
+  see(target: "docs/design-system.md#waiting-for-a-grant").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,8 @@
+item(id: :session_each_open_program_holds_one_fid, title: "session, `erx_session_export`: each open of a program's `/dev/clipboard` holds one fid...", severity: :low) {
+  body(text: """
+    session, `erx_session_export`: each open of a program's `/dev/clipboard` holds one fid on the
+    session's display grant, so a program and its children can hold up to their tree's pool of them and
+    make the session's other window opens fail at the display grant's pool.
+    """).
+  tag(name: :bug).
+}

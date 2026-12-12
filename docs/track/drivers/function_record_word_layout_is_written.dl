@@ -1,0 +1,10 @@
+item(id: :function_record_word_layout_is_written, title: "The function record's word layout is written by hand on both sides", severity: :low) {
+  body(text: """
+    The function record's word layout is written by hand on both sides (`erx_boot_function_words`,
+    `ERX_BOOT_FUNCTION_WORDS_MAX`'s count, `erx_device_record`'s reader, its fuzz reference, and one fixture string in
+    `boot_manifest_test.rb` and `erx_device_record_tests.erl`); the reader derives its BAR and region counts from the
+    ABI, the rest agree by hand. Generate the record's field list from `abi/formats/pcie.txt`, or have the Erlang test
+    read the C fixture's output.
+    """).
+  tag(name: :bug).
+}

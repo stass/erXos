@@ -1,0 +1,14 @@
+item(id: :space_core_tests_test_host_test_rb_2, title: "Space core tests, `test/host/space_test.rb`", severity: :medium) {
+  body(text: """
+    Space core tests, `test/host/space_test.rb`
+    (`test_the_drops_of_a_hold_race_under_thread_sanitizer`): the mutant
+    with the drop's `memory_order_acq_rel` relaxed, built from
+    `test/fixtures/space_holds_race.c` under ThreadSanitizer, printed
+    nothing and hit its 300 s deadline in two runs on an Apple Silicon host
+    under a load average of 13 to 20, while the unmutated program finished
+    in about 2 s; the test then fails with an empty log and fails
+    `make check`. Find why the relaxed program hangs instead of reporting
+    the race, and make it end with the report.
+    """).
+  tag(name: :bug).
+}

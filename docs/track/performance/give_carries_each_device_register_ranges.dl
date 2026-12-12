@@ -1,0 +1,5 @@
+item(id: :give_carries_each_device_register_ranges, title: "`liberx/system/dom_life.c`: a give carries each device's register ranges, about 1.2 KB...", severity: :low) {
+  body(text: """
+    `liberx/system/dom_life.c` (`erx_dom_plan_unit_give`, `erx_dom_unit_check`): a give carries each device's register ranges, about 1.2 KB a give and 10 KB for a creation plan of eight, and the planner keeps a draft give and a window layout on the stack, the check another layout. The system domain's service thread's stack depth for a creation is unmeasured. Settled by that thread's stack high-water mark across a creation of eight gives on QEMU `virt`.
+    """).
+}

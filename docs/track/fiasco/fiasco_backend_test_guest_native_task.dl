@@ -1,0 +1,7 @@
+item(id: :fiasco_backend_test_guest_native_task, title: "Fiasco backend, `test/guest/native_task/guest.c`, `request_against_exit`", severity: :low) {
+  body(text: """
+    Fiasco backend, `test/guest/native_task/guest.c`, `request_against_exit`: no seed shows the dropped-request
+    count can move, as the thread deletion seed stops the suite at its earlier `service` case.
+    """).
+  tag(name: :stopgap_replacement).
+}

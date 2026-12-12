@@ -1,0 +1,9 @@
+item(id: :c_half_it_catches_slip_not_evasion_tools, title: "`tools/lib/erx/area_mappers.rb`, C half: it catches a slip, not evasion", severity: :low) {
+  body(text: """
+    `tools/lib/erx/area_mappers.rb`, C half: it catches a slip, not evasion. Not refused: a macro over
+    `erx_vm_map` defined inside `erx_area_lease_map`, a redefined `ERX_CAP_SELF`, token pasting, a column-0 call
+    `erx_area_lease_map(` that moves the body's start, C++ digit separators and raw strings that desync the literal
+    blanker, and `.hpp`/`.inc` files, which it does not scan.
+    """).
+  tag(name: :security_residual).
+}

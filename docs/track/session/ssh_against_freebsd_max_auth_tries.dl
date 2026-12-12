@@ -1,0 +1,15 @@
+item(id: :ssh_against_freebsd_max_auth_tries, title: "ssh, `max_auth_tries` against FreeBSD's `MaxAuthTries`", severity: :low) {
+  body(text: """
+    ssh, `max_auth_tries` against FreeBSD's `MaxAuthTries`
+    ([design-ssh.md](design-ssh.md#limits-and-who-pays),
+    `otp/lib/ssh/src/ssh_auth.erl`, `handle_userauth_request/3`): FreeBSD's
+    sshd (`crypto/openssh/auth2.c`) disconnects at 1,024 requests of any
+    kind (`:290-291`) and when the user name or service changes between
+    requests (`:323-328`), and counts an unoffered method sent as the first
+    request; OTP's daemon does none of these, so a client that knows an
+    authorized key can send `pk_ok` queries, each a `key_ok` call to the
+    system domain, for the whole 120 s grace.
+    """).
+  see(target: "docs/design-ssh.md#limits-and-who-pays").
+  tag(name: :planned_feature).
+}

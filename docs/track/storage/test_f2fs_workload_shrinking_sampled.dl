@@ -1,0 +1,10 @@
+item(id: :test_f2fs_workload_shrinking_sampled, title: "test, F2FS workload shrinking and sampled matrices", severity: :low) {
+  body(text: """
+    test, F2FS workload shrinking and sampled matrices: a failing generated workload shrunk to a
+    shorter one that still fails, and a matrix of geometries, profiles, feature sets and every
+    `mkfs.f2fs` option whose cells a batch's seed draws, once fixed workloads and seeded traces stop
+    finding failures ([design-f2fs.md](design-f2fs.md#testing-on-the-host)).
+    """).
+  see(target: "docs/design-f2fs.md#testing-on-the-host").
+  tag(name: :planned_feature).
+}

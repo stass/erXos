@@ -1,0 +1,8 @@
+item(id: :storage_record_window, title: "storage, the record window", severity: :low) {
+  body(text: """
+    storage, the record window (`erx_blk_table:place_write/3`): the slot writer's window covers the whole
+    record partition, and `place_write/3` refuses its writes in MiB 0; the manifest's `boot_selection` and
+    `reset_count` windows, one unit each, would make that refusal unnecessary.
+    """).
+  tag(name: :planned_feature).
+}

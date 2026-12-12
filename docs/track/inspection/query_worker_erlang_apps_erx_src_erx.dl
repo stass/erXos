@@ -1,0 +1,9 @@
+item(id: :query_worker_erlang_apps_erx_src_erx, title: "query worker, `erlang/apps/erx/src/erx_inspect_worker.erl` and...", severity: :medium) {
+  body(text: """
+    query worker, `erlang/apps/erx/src/erx_inspect_worker.erl` and `erx_inspector:system_report/0`: the call
+    for the system domain's report waits the agent wait (500 ms) whatever the query's deadline, and is made even
+    when the domain service's view has just timed out, so a hung service makes a query overshoot its deadline by
+    up to that wait. Skip the call when the view is unknown and bound it by the deadline left.
+    """).
+  tag(name: :bug).
+}

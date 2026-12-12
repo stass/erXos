@@ -1,0 +1,12 @@
+item(id: :capability_core_design_kernel_md, title: "Capability core, `kernel/core/cap.c` and design-kernel.md's chokepoint rows", severity: :medium) {
+  body(text: """
+    Capability core, `kernel/core/cap.c` and design-kernel.md's
+    chokepoint rows: the design says only `kernel/core/attach.c`'s insert
+    functions link onto an object, but the slot list's insert is cap.c's
+    `cap_list_insert`, and a pass counts at its take and links at its
+    install, correct only while its caller holds every object's capability
+    lock from planning to install, which nothing checks. Reconcile the row
+    with P3's attach core and assert the lock in debug builds.
+    """).
+  tag(name: :bug).
+}

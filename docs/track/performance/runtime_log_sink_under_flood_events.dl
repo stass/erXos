@@ -1,0 +1,5 @@
+item(id: :runtime_log_sink_under_flood_events, title: "runtime, the log sink under a flood of events", severity: :medium) {
+  body(text: """
+    **runtime, the log sink under a flood of events.** `erx_log_h:log/2` sends every record without `logger_olp`'s queue checks, and `erx_syslog_core`'s rate drops past 16 KiB a second only once the record is queued in `erx_syslog`. Settled by a crash loop logging large reports in the system domain and in a domain: `erx_syslog`'s queue length, a `write`'s answer latency, and the proxy's queue and kernel calls per second, with and without a queue-length bound in `log/2`.
+    """).
+}

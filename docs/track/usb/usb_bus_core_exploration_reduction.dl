@@ -1,0 +1,12 @@
+item(id: :usb_bus_core_exploration_reduction, title: "USB, the bus core's exploration reduction", severity: :medium) {
+  body(text: """
+    USB, the bus core's exploration reduction (`test/erlang/erx_usb_bus_core_tests.erl`, `taken_alone/2`):
+    the answer choices/1 takes alone is chosen from the model's world, and its independence from every other choice is
+    argued from what `enumerated/6`, `configured/3` and `settle/3` do, not checked. A step that fails a device on a
+    well-formed answer (the refused `bMaxPacketSize0` or malformed-descriptor kinds above) or a deadline on a step after
+    the settle would break the argument silently. Check it instead: in `follow/2`, assert for every answer taken alone
+    that its actions are only the device's next request, its `start` or its new hub's `power_on`, with the deadline
+    unchanged and no detach.
+    """).
+  tag(name: :bug).
+}

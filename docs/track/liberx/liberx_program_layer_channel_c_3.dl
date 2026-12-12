@@ -1,0 +1,12 @@
+item(id: :liberx_program_layer_channel_c_3, title: "liberx program layer, `liberx/program/channel.c`", severity: :medium) {
+  body(text: """
+    liberx program layer, `liberx/program/channel.c` (`erx_prog_channel_request`): a reply
+    is copied out of its slot as the check's struct, whose texts and lists are views into the
+    executor's one frame buffer, which the next frame overwrites. `kill_reply` holds none; the first
+    reply with a text or a list (`readlink`, `walk`) needs the frame kept with its slot, for example
+    a frame buffer per slot that the executor swaps with its own when it reads a reply. The requests
+    are also written by hand with `erx_etf_put_*`, as the notices are; a writer generated from the
+    profile, the inverse of its check, would keep each request's encoding one fact with its grammar.
+    """).
+  tag(name: :bug).
+}

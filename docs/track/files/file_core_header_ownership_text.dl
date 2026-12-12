@@ -1,0 +1,10 @@
+item(id: :file_core_header_ownership_text, title: "files, include/erx/file_core.h describes an owner description as a grant row", severity: :low) {
+  tag(name: :bug).
+  body(text: """
+    The header's summary says an owner description is a grant-table row and every program
+    record reaches ERX_FILE_OWNER_SESSION, while the core stores the owner's number directly,
+    answers /tmp's records itself and forwards the rest through each handler's owner. The
+    summary is to be rewritten around those representations and routes.
+    """).
+  see(target: "docs/design-file-requests.md#descriptions").
+}

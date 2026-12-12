@@ -1,0 +1,14 @@
+item(id: :fiasco_backend_on_target_erx_debug_log, title: "Fiasco backend, `erx_debug_log` on the target", severity: :medium) {
+  body(text: """
+    Fiasco backend, `erx_debug_log` on the target: until the root service
+    lands, `liberx/backend/fiasco/log.c` runs the kernel's dispatch core in the
+    root task with one static public UTCB, a hand-written copy of the generated
+    stub, and `liberx/backend/fiasco/arch/aarch64/generated/trap.c` and `utcb.c`
+    have no consumer; the service's request stub replaces them. The probe's
+    calls run the same core in process on both backends, so its transcript shows
+    the console path, the clock and the cross-compiled core, not a kernel entry.
+    The test that a call keeps the caller's registers left with the trap route
+    and returns with the `erx` backend's kernel.
+    """).
+  tag(name: :stopgap_replacement).
+}

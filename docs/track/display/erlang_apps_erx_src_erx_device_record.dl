@@ -1,0 +1,8 @@
+item(id: :erlang_apps_erx_src_erx_device_record, title: "`erlang/apps/erx/src/erx_device_record.erl`, the `-erx_record framebuffer` reader", severity: :low) {
+  body(text: """
+    `erlang/apps/erx/src/erx_device_record.erl`, the `-erx_record framebuffer` reader: it accepts an OFFSET of a
+    page or more, which the root never writes; refuse it, and teach the fuzz reference
+    (`test/erlang/erx_device_record_fuzz.erl`) the same bound.
+    """).
+  tag(name: :stopgap_replacement).
+}

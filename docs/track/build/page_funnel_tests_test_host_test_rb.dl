@@ -1,0 +1,14 @@
+item(id: :page_funnel_tests_test_host_test_rb, title: "Page funnel tests, `test/host/page_test.rb` and `tools/fuzz/page_fuzz.c`", severity: :low) {
+  body(text: """
+    Page funnel tests, `test/host/page_test.rb` and
+    `tools/fuzz/page_fuzz.c`: the drivers cannot see a reserve's pool chain,
+    so they count pooled pages by exclusion and never walk the chain; and
+    neither drives a take or release of a reserve while its own backing is
+    under way, or a release the reserve cannot cover (refused before the
+    core in the fuzz target). `erx_page_release` repeats
+    `erx_reserve_refund`'s count checks so that the refund cannot fail after
+    the append; one predicate exported by the budget core would keep them
+    one.
+    """).
+  tag(name: :bug).
+}

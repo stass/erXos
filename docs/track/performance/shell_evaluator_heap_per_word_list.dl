@@ -1,0 +1,5 @@
+item(id: :shell_evaluator_heap_per_word_list, title: "shell, the evaluator's heap per word of a list", severity: :medium) {
+  body(text: """
+    **shell, the evaluator's heap per word of a list.** Under the 4 MiB evaluator heap, `k=(); while(! ~ $#k 5000) k=($k x)` is killed though a thousand iterations fit (`erx_shell_eval_tests`): each `k=($k x)` rebuilds the list through per-word chunk lists, and dead copies in the old heap count until a major collection. Measure peak `total_heap_size` against list length on the gates' stock OTP 29.1.2 (`build/oracle/jit/install`). Fixes: a lower `fullsweep_after` for evaluators; skipping chunk lists for words from values.
+    """).
+}

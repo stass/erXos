@@ -1,0 +1,9 @@
+item(id: :build_notices_counts_as_comment_leader, title: "build, notices: `#` counts as a comment leader in every language, so a C file's...", severity: :low) {
+  body(text: """
+    build, notices (`tools/lib/erx/pack_provenance.rb`,
+    `leading_notice`): `#` counts as a comment leader in every language, so a
+    C file's leading `#include` and `#define` lines, and comments after them,
+    reach `system/NOTICES`. Choose the leaders by file suffix.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,14 @@
+item(id: :live_code_overlay_publication, title: "live code, overlay publication", severity: :medium) {
+  body(text: """
+    live code, overlay publication: specify reconciliation when a
+    domain loads a candidate but its acknowledgement is lost, and make the
+    inspector distinguish the running module set from the published overlay
+    used at restart. Ordinary domains may retain a partial candidate after
+    failure; evaluate atomic module loading for eligible batches and a fresh
+    domain for changes requiring new application state. Loading an older
+    hash does not restore application state or undo external effects
+    ([design-live.md](design-live.md#code-from-the-host)).
+    """).
+  see(target: "docs/design-live.md#code-from-the-host").
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :logger_disk_log_h_suite_test_oracle, title: "`test/oracle/hosted_known_differences/kernel.txt`: logger_disk_log_h_SUITE `sync`...", severity: :low) {
+  body(text: """
+    `test/oracle/hosted_known_differences/kernel.txt`: logger_disk_log_h_SUITE `sync`, `disk_log_full`,
+    `disk_log_wrap`, `disk_log_events`, `op_switch_to_sync` and inet_res_SUITE's 8 lookup cases failed on erXos in a
+    group run that booted OTP's bootstrap `start.boot` (erxos-history `oracle-hosted/2026-11-06-kernel`) and agree with
+    stock in one run that boots the tree's start_clean (`2026-11-06-kernel-boot`); file_SUITE bench `tiny_writes`
+    failed on stock once. No cause is established; if any recurs, trace it before giving it a row.
+    """).
+  tag(name: :bug).
+}

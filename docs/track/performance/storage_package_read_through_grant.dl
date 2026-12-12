@@ -1,0 +1,6 @@
+item(id: :storage_package_read_through_grant, title: "storage, a package read through the `system` grant", severity: :medium) {
+  body(text: """
+    **storage, a package read through the `system` grant.** A 64 KiB read of an image package crosses to the storage domain, which reads its window and serves the blocks over the grant, where a release slice's read is a NIF call over mapped pages ([design-storage.md](design-storage.md#reading-erofs-images)). Measure `tools/erx bench fs` 64 KiB reads through the grant against the release slice, and Doom's 34 MiB package load from its mount, on QEMU `virt` under HVF and the Pi 4. Fixes: larger reads per `erx_verity` call, read-ahead in the backend.
+    """).
+  see(target: "docs/design-storage.md#reading-erofs-images").
+}

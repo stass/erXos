@@ -1,0 +1,8 @@
+item(id: :liberx_backend_core_boot_manifest_h_erx, title: "`liberx/backend/core/boot_manifest.h`, `erx_boot_device_t`: `given` and `framebuffer`...", severity: :low) {
+  body(text: """
+    `liberx/backend/core/boot_manifest.h`, `erx_boot_device_t`: `given` and `framebuffer` are two bools for
+    one closed kind (physical, given, framebuffer), so `given && framebuffer` is representable and a consumer that
+    forgets the framebuffer case reads a NULL `role`. One enum switched on exhaustively.
+    """).
+  tag(name: :stopgap_replacement).
+}

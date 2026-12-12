@@ -1,0 +1,11 @@
+item(id: :build_import_inventory_file_captured, title: "build, import inventory: a file captured after its tree's `Origin#check` takes its...", severity: :low) {
+  body(text: """
+    build, import inventory (`tools/lib/erx/pack_provenance.rb`,
+    `PackProvenance#imported_item`): a file captured after its tree's
+    `Origin#check` takes its `changes` row's license without comparing the
+    row's hash to the captured bytes; one Origin reader that returns a row only
+    for the bytes it records would serve this, `FiascoProvenance#attribute` and
+    `Glyphs` alike.
+    """).
+  tag(name: :bug).
+}

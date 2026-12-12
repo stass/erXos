@@ -1,0 +1,20 @@
+item(id: :session_terminal_relay_each_tty_session, title: "session, terminal relay: each tty of the session has a relay, which its console reads...", severity: :medium) {
+  body(text: """
+    session, terminal relay (`erlang/apps/erx_session/src/erx_session_relay.erl`): each tty of the
+    session has a relay, which its console reads on demand, but `erx_cmd` does not read through
+    `open_reader/2` ([design-shell.md](design-shell.md#the-terminal-relays-protocol)): a stage's
+    standard input with no pipe or redirection is end of input (`erx_shell_runner:new/1`'s and
+    `erx_shell_script:run/2`'s `0 => null`), not the session's tty as design-shell.md ("Pipelines") has it,
+    so an SSH `exec` on a channel with a tty reads nothing where FreeBSD's sshd gives it the pty. The runtime's
+    writers' sender, `otp/lib/kernel/src/erx_output.erl`, which the design and the `relay-name` rule name, is
+    not in the tree, so only the console's write/1 sends `tty_write`, and `tty_drain` comes only from a console that exits with
+    its shell (`erx_console`'s `on_shell_end`), nor are edit 35's trap and edit 42
+    (`beam/bif.c`), which reach it; and `erx_tty_owner` is missing from `erx_session.app.src`'s
+    `registered` list. In a session with no console facet nothing holds `erx_tty_owner`, against
+    design-runtime.md's table, which names the logger proxy, a process already registered as `erx_log_h`:
+    when `erx_output` lands, that row's owner is built, splitting lines with `erx_log_user:lines/2` rather
+    than a second splitter, and the table's first row says "a session with a console tty".
+    """).
+  see(target: "docs/design-shell.md#the-terminal-relays-protocol").
+  tag(name: :bug).
+}

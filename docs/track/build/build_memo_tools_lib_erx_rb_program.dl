@@ -1,0 +1,10 @@
+item(id: :build_memo_tools_lib_erx_rb_program, title: "build memo, `tools/lib/erx/build_memo.rb` `program_identity`", severity: :medium) {
+  body(text: """
+    build memo, `tools/lib/erx/build_memo.rb` `program_identity`: a program is named by its own install's
+    `lib` directory, not by the libraries it loads from other packages (`cc1` loads Homebrew's isl, mpc, mpfr, gmp,
+    zstd), and `/usr/bin`'s Xcode shims (`gcc`, `cc`, `m4`; the Fiasco kconfig's `HOSTCC = gcc`) are named only by
+    the macOS release, not by the active developer directory. Key each program's load-command closure (`otool -L`,
+    `ldd`) and `xcode-select -p` with its clang, or point the inherited build's host compiler at the keyed clang.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :design_files_md_erlang_apps_erx_win_src, title: "`erlang/apps/erx_win/src/erx_draw_conn.erl`, `perform_write/2`: design-files.md...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_win/src/erx_draw_conn.erl`, `perform_write/2`: design-files.md ("A program's window")
+    promises that a `draw` write holds its grant's later requests for at most one present, but the write runs every
+    operation in its callback, each `v` waiting for its present, so a write alternating drawing and `v` holds the
+    grant, a `kbd` clunk among its requests, and the connection's input replies and flushes for several presents.
+    Give a draw write keeper handling that stays responsive between presents, or restate the promise and bound the
+    whole write's delay; add a regression with several drawing and `v` pairs in one write followed by a `kbd` clunk.
+    """).
+  tag(name: :stopgap_replacement).
+}

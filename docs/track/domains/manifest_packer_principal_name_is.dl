@@ -1,0 +1,10 @@
+item(id: :manifest_packer_principal_name_is, title: "manifest packer, `tools/lib/erx/manifest.rb`: a principal's name is checked to fit...", severity: :low) {
+  body(text: """
+    manifest packer, `tools/lib/erx/manifest.rb`: a principal's name is checked to fit
+    `<name>_<names>` in 63 bytes, but a session name may take a number past `names` when
+    another principal holds a lower one, so a long name's later start is refused with
+    `bad_identifier` rather than the library's quota. Bound the name by the domain service's
+    names quota.
+    """).
+  tag(name: :bug).
+}

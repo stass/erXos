@@ -1,0 +1,11 @@
+item(id: :device_nif_virtio_pci_on_confined, title: "device NIF, virtio-pci on a confined function", severity: :low) {
+  body(text: """
+    device NIF, virtio-pci on a confined function
+    ([design-virtio-pci.md](design-virtio-pci.md#the-transport-seam-in-the-nif)): the transport
+    core (`erx_device_virtio_transport`) takes no confinement argument, so it does not yet refuse a
+    device without `VIRTIO_F_ACCESS_PLATFORM` on a function whose memory is a DMA window. No
+    function is confined on Fiasco; this lands with the first confined function.
+    """).
+  see(target: "docs/design-virtio-pci.md#the-transport-seam-in-the-nif").
+  tag(name: :planned_feature).
+}

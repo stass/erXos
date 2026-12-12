@@ -1,0 +1,10 @@
+item(id: :n_0_2_on_fiasco_kernel_core_crash_c, title: "0.2 on Fiasco, `kernel/core/crash.c`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `kernel/core/crash.c` (`erx_crash_trace_one`): the copy of a trace record
+    into the crash record's wire form lists the record's fields by hand, a third list beside the ring
+    core's `trace_snapshot` and `trace_copy`; a field added to `erx_trace_record` would be left zero
+    in the tail with every check passing. The ABI generator should derive the copy with the wire form
+    (a generated `NAME_wire_load`), or the ring reader should return the wire form.
+    """).
+  tag(name: :planned_feature).
+}

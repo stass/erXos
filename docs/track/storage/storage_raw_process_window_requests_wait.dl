@@ -1,0 +1,17 @@
+item(id: :storage_raw_process_window_requests_wait, title: "storage, the raw process's window requests wait with no deadline", severity: :medium) {
+  body(text: """
+    storage, the raw process's window requests wait with no deadline
+    (`erx_media_raw`, `gen_server:send_request/2` and its response): a request the proxy
+    drops leaves the raw process waiting for ever, its later requests and its finish
+    unanswered, where [design-drives.md](design-drives.md#time-and-memory) ("A writer's end
+    other than by its finish is its medium's end", point 1) has a request past the deadline
+    of a request through the window proxy end the process that sent it, as
+    `erx_media_medium:window/2` ends a volume or the reader, so the drive process discards
+    the window and the next walk asks the grant again. Reproduction: open `data` for
+    writing over a fake window that drops a write, and wait past 40 s. An eject or freeze
+    waiting on that finish also holds every read of the drive's `status`
+    (`erx_media_drive:shown/1` waits behind it).
+    """).
+  see(target: "docs/design-drives.md#time-and-memory").
+  tag(name: :bug).
+}

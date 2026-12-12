@@ -1,0 +1,10 @@
+item(id: :programs_liberx_program_pipe_c_channel_c, title: "programs, `liberx/program/pipe.c` and `channel.c`", severity: :medium) {
+  body(text: """
+    programs, `liberx/program/pipe.c` and `channel.c`: a `pipe_lost` or `pipe_server_lost` report the
+    executor reads between a pipe reply and its requester's install finds the new ends in no table and is
+    dropped, so those ends never learn they are lost; design-programs.md has startup ends set up before
+    any report that may name them. Have the executor open a pipe reply's ends and link them into the live
+    list before it reads the next frame, leaving the requester only the install or the release.
+    """).
+  tag(name: :bug).
+}

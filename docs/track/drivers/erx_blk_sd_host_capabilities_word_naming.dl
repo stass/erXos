@@ -1,0 +1,8 @@
+item(id: :erx_blk_sd_host_capabilities_word_naming, title: "erx_blk_sd_host, a capabilities word naming no timeout clock", severity: :medium) {
+  body(text: """
+    erx_blk_sd_host, a capabilities word naming no timeout clock:
+    `timeout_counter/1` refuses the controller, where FreeBSD falls back to counter `0xE`
+    (`sdhci.c:944-947`). No board erXos runs has such a word.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :shell_it_takes_away_by_name_before, title: "shell, `erx_cmd:path/2`: it takes `..` away by name before the namespace resolves the...", severity: :medium) {
+  body(text: """
+    shell, `erx_cmd:path/2` (`erlang/apps/erx_shell/src/erx_cmd.erl`): it takes `..` away by name
+    before the namespace resolves the path, so with `/tmp/link` a link to `/data/dir`, `cat /tmp/link/../config`
+    reads `/tmp/config` where design-files.md's resolution, which follows links before `..`, reaches
+    `/data/config`, and `rm`, `mv` and `mkdir` act on that wrong file within the session's grants. Make it only
+    join a relative name to the working directory and leave `.` and `..` to the namespace, with a test
+    through a link.
+    """).
+  tag(name: :bug).
+}

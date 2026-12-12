@@ -1,0 +1,10 @@
+item(id: :erx_virtio_input_core_fuzz_wheel_fault, title: "erx-virtio-input-core fuzz: the wheel fault is caught as `out_of_bounds` or as...", severity: :low) {
+  body(text: """
+    erx-virtio-input-core fuzz (tools/fuzz/erx_virtio_input_core.rb): the wheel
+    fault is caught as `out_of_bounds` or as `disagrees_with_reference`, by seed, since the
+    target checks bounds each step and the reference only at the stream's end, so its seed
+    takes both verdicts. Comparing each step's records with the reference's step would
+    give it one and delete `in_bounds/1`.
+    """).
+  tag(name: :bug).
+}

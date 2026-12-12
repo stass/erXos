@@ -421,7 +421,7 @@ violation fails the build with the property, the record and the field:
    too stays as remains when the display domain ends with connections
    open: that whole outer budget held for one ended domain is the open
    residual `domain_service_display_domain_end_keeps`
-   ([docs/track/domains.dl](track/domains.dl)), and the term takes it once the residual is
+   ([docs/track/domains](track/domains)), and the term takes it once the residual is
    fixed. A principal's budget is carved in whole pages, at least one,
    as the domain library takes it. The apps row's remainder holds at least three sessions of the
    app template, each its budget and outer budget, and the outer budget
@@ -3666,7 +3666,7 @@ with what its grant names. The pieces:
     term's heap words times the word size plus the bytes of every binary
     it references, and the encoded size `erx_facet` checks, which stands
     in for the funnel's check while that is a residual of
-    [docs/track/domains.dl](track/domains.dl): `erlang:external_size/1` of the
+    [docs/track/domains](track/domains): `erlang:external_size/1` of the
     call `{'$gen_call', From, Request}`, the envelope left out. Each is
     taken with the caller's pid and alias and every pid in `Request` of a
     node name at its 255-character bound, and the bound is the smallest
@@ -3698,7 +3698,7 @@ with what its grant names. The pieces:
 
   A line adds no enforcement of its own: what the facet behaviour
   enforces of these, and its residuals in
-  [docs/track/domains.dl](track/domains.dl), are the line's.
+  [docs/track/domains](track/domains), are the line's.
 * **The mint.** The line process is its line's mint and the service
   behind its facet. Both line processes are built on one module,
   `erx_session_line`. It names itself the mint of its line with

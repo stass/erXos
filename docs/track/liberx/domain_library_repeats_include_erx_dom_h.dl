@@ -1,0 +1,6 @@
+item(id: :domain_library_repeats_include_erx_dom_h, title: "domain library, `include/erx/dom.h`: `erx_dom_template_t` repeats...", severity: :low) {
+  body(text: """
+    domain library, `include/erx/dom.h`: `erx_dom_template_t` repeats `erx_dom_configured_t`'s resolved limits field by field, and `dom_spec_session` copies `dom_spec_configured` (`liberx/system/dom_core.c`); one resolved-limits record embedded in both, filled by one function, would leave a new limit one place to add.
+    """).
+  tag(name: :bug).
+}

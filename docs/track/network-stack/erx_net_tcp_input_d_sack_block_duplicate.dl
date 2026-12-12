@@ -1,0 +1,9 @@
+item(id: :erx_net_tcp_input_d_sack_block_duplicate, title: "erx_net TCP input: the D-SACK block of a duplicate is recorded in the `data` stage, so...", severity: :low) {
+  body(text: """
+    erx_net TCP input (`erx_tcp_input`, `data`): the D-SACK block of a duplicate
+    is recorded in the `data` stage, so it is lost when the segment ends earlier (the loss
+    module's `drop`, CLOSING or LAST-ACK ending); FreeBSD records it in its trim.
+    Recording it in `trim` needs the reassembly ranges held before the segment there.
+    """).
+  tag(name: :bug).
+}

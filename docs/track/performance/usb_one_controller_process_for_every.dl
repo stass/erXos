@@ -1,0 +1,6 @@
+item(id: :usb_one_controller_process_for_every, title: "usb, one controller process for every transfer", severity: :low) {
+  body(text: """
+    **usb, one controller process for every transfer.** Every xHCI transfer passes the one controller process and the TRB ring form's completion, one NIF call per batch of at most 32 events ([design-usb.md](design-usb.md#the-trb-ring-form)). Settled by mass-storage throughput at 64 sectors a request on QEMU `virt`'s `qemu-xhci` against FreeBSD 15.1 on the same device, under HVF, with a keyboard and tablet reporting. Fixes: larger bulk buffers, completions routed to pipes without the process's step.
+    """).
+  see(target: "docs/design-usb.md#the-trb-ring-form").
+}

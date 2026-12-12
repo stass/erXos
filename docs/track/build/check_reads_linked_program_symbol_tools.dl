@@ -1,0 +1,8 @@
+item(id: :check_reads_linked_program_symbol_tools, title: "`tools/lib/erx/interpreter_image.rb`: the check reads the linked program's symbol...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/interpreter_image.rb`: the check reads the linked program's symbol table, so a link that
+    discards locals (`-x`, hidden visibility turned local) could hide C++ while keeping `erl_start`. The root's link
+    strips debug information only. Check the link's input list (LLD's `--trace`) as well, which no stripping changes.
+    """).
+  tag(name: :bug).
+}

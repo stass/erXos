@@ -1,0 +1,10 @@
+item(id: :verification_testing_test_host_web, title: "`test/host/web_browser_test.rb`, Verification and testing", severity: :medium) {
+  body(text: """
+    `test/host/web_browser_test.rb`, [Verification and testing](design-web.md#verification-and-testing):
+    `deps.lock` pins Playwright's Chromium for macOS on arm64 only, as Playwright builds none for FreeBSD, so the
+    browser tests are not run on the FreeBSD x86-64 check host that runs the landing gate's `make check`; run them
+    in the gate's local step on macOS, or pin a FreeBSD Chromium (the `www/chromium` package) by its SHA-256.
+    """).
+  see(target: "docs/design-web.md#verification-and-testing").
+  tag(name: :stopgap_replacement).
+}

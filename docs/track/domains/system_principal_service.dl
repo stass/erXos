@@ -1,0 +1,13 @@
+item(id: :system_principal_service, title: "system, the principal service", severity: :medium) {
+  body(text: """
+    system, the principal service (`erlang/apps/erx_domain/src/erx_principal.erl`): only its app half,
+    the registry of app principals, is built. The rest of its role in design-system.md's service table is not:
+    principals, credentials, sessions and quotas, and each session's credentials facet with `login_keys`,
+    `add_login_key` and `del_login_key`. Nor is the `erx_principal:number()` type that design-system.md's
+    domain service record names: a principal is a `pos_integer()` in `erx_domain_core`'s types, and
+    the domain service starts sessions from the system manifest's principals itself. They come with M10 and SSH's fourth stage
+    ([design-ssh.md](design-ssh.md#stages)); then `erx_domain_core` takes the type from `erx_principal`.
+    """).
+  see(target: "docs/design-ssh.md#stages").
+  tag(name: :bug).
+}

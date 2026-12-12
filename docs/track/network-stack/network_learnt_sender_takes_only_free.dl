@@ -1,0 +1,15 @@
+item(id: :network_learnt_sender_takes_only_free, title: "network, `erlang/apps/erx_net/src/erx_lltable.erl`: a learnt sender takes only free...", severity: :medium) {
+  body(text: """
+    network, `erlang/apps/erx_net/src/erx_lltable.erl` (`room/1`): a learnt sender takes
+    only free room, but an on-link sender whose spoofed packets draw a reply (an echo request, a
+    segment to a closed port) makes this host resolve each source through `lookup_or_create/3`,
+    which evicts the oldest unresolved entry (the default router's pending resolution among them),
+    else in ARP a resolved neighbour in use, since only an entry in `verify` is ever hinted. And
+    with the table full of learnt entries, this host's own resolutions push each other out, and a
+    reply arriving after its entry went is no longer learnt. Ranking published entries never used
+    ahead of this host's unresolved ones when making room, and an `erx_nd6` regression test beside
+    `erx_arp_tests:learnt_sender_evicts_nothing_test/0`, are the next step; the gain is mainly for
+    IPv6, as an on-link attacker can already overwrite ARP entries.
+    """).
+  tag(name: :security_residual).
+}

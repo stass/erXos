@@ -1,0 +1,17 @@
+item(id: :wifi_release_front_end_cannot_read, title: "WiFi, a release front end cannot read the verdicts", severity: :low) {
+  body(text: """
+    WiFi, a release front end cannot read the verdicts
+    ([design-wifi.md](design-wifi.md#control-and-inspection)): the
+    verdicts, the saved networks and the failure reasons are `visible
+    all`, and in a release build no session has the machine-wide scope
+    ([design-live.md](design-live.md#inspection)), so a front end in
+    root's session offers a passphrase for every protected network and
+    cannot say which are saved or why a join failed; the system shell
+    reads them. An inspection scope for the holder of a service's
+    administrative facet would close it, a change to design-live.md's
+    scopes.
+    """).
+  see(target: "docs/design-wifi.md#control-and-inspection").
+  see(target: "docs/design-live.md#inspection").
+  tag(name: :planned_feature).
+}

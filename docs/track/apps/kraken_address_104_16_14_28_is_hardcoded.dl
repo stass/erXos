@@ -1,0 +1,8 @@
+item(id: :kraken_address_104_16_14_28_is_hardcoded, title: "`examples/dashboard`: Kraken's address, 104.16.14.28, is hardcoded and may change", severity: :low) {
+  body(text: """
+    `examples/dashboard` (`erx_quotes_table`): Kraken's address, 104.16.14.28 (one of
+    `api.kraken.com`'s Cloudflare addresses), is hardcoded and may change; a change shows
+    `cannot connect` or `certificate rejected` until the row's `address` is updated.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,7 @@
+item(id: :review_residuals_rename_over_rc_conf_is, title: "`erx_starter` review residuals: the rename over rc.conf is not followed by a sync of...", severity: :low) {
+  body(text: """
+    `erx_starter` review residuals (A5b): the rename over rc.conf is not followed by a sync of its directory;
+      the process tests make their rc.conf directories in the current directory.
+    """).
+  tag(name: :stopgap_replacement).
+}

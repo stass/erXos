@@ -1,0 +1,9 @@
+item(id: :beamasm_reload_case_shows_no_stale_test, title: "BeamAsm, `test/guest/native_domain/jit_reload.erl`: the reload case shows no stale...", severity: :medium) {
+  body(text: """
+    BeamAsm, `test/guest/native_domain/jit_reload.erl`: the reload case shows no stale version on four CPUs,
+    but nothing confirms that a load reused freed code memory, and no seeded fault (the code barrier's instruction
+    barrier removed) has been shown to fail it. Record the probe's code address per load through a test hook, count
+    the reusing rounds, and plant the fault.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :pipes_broker_for_multiple_holders, title: "pipes: a broker for multiple holders", severity: :medium) {
+  body(text: """
+    **pipes: a broker for multiple holders.** Compare a bounded
+    user-space broker with the direct rings' ordering and reader-lock
+    machinery on shell and build workloads. Keep the single-reader,
+    single-writer fast path. The broker costs copies and scheduling but
+    could remove shared-state recovery. Owner: [pipes](design-pipes.md).
+    """).
+  see(target: "docs/design-pipes.md").
+}

@@ -1,0 +1,11 @@
+item(id: :domain_library_plan_refusal_text, title: "the domain library, a plan refusal's text", severity: :medium) {
+  body(text: """
+    the domain library, a plan refusal's text (`otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`,
+    `refusal_error`): no test checks the `{error, {einval, Text}}` the four creating NIFs answer, nor the
+    configured-domain log line that prints it; the host plan test and the `native_domain` guest's `offline`
+    case check only the refusal record. The reason reaches Erlang as English text, so a caller cannot tell a
+    CPU set from a quota or a period without matching it; returning the facts as a term (an enum from
+    `erx_grant_effective`, formatted at the log sink) would make both testable on the host.
+    """).
+  tag(name: :bug).
+}

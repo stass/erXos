@@ -1,0 +1,17 @@
+item(id: :fiasco_backend_system_domain_device, title: "Fiasco backend, system domain device access", severity: :medium) {
+  body(text: """
+    Fiasco backend, system domain device access: the system domain's ERTS runs in the root task, so
+    `erx_device` may open any physical window (`service_task.c` checks only that the caller is the root)
+    and the device NIF's table holds `pm_wdt`'s RSTC and WDOG as generic registers (`ownedByNif false`).
+    A module the `erx_device` chokepoint admits can therefore stop or reprogram the Pi 4's hardware
+    watchdog, or write the rest of the power-management block. Marking both registers `ownedByNif true`
+    closes the NIF table route; the physical-window route needs the open checked against the manifest.
+    The firmware mailbox's unit, which the system domain holds so the root can map it
+    (`liberx/backend/fiasco/vc_mbox.c`), is open to the same route, and with it the board's key (PL2): mark
+    `vc_mbox.svd`'s registers `ownedByNif true` and refuse its window in the same check. Neither closes a third
+    route: the root keeps the mailbox's page mapped for the boot in the address space the system domain's ERTS
+    shares, so a memory error in ERTS or a NIF there can post a property request, a key read among them, with no
+    `erx_device` call; the watchdog's page is the same. FD29's row of `docs/design-fiasco.md` should name it.
+    """).
+  tag(name: :security_residual).
+}

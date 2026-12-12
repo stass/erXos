@@ -1,0 +1,6 @@
+item(id: :otp_erts_emulator_nifs_erxos_erx_device, title: "`otp/erts/emulator/nifs/erxos/erx_device.c`, `negotiate/2`: `device_features` and...", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device.c`, `negotiate/2`: `device_features` and `queue_num_max` stay readable through `read/2` though their selectors are the NIF's, so such a read returns whichever word or queue the NIF selected last; and a driver learns the offered features and a queue's maximum only through a negotiation, so a multi-queue device (virtio-blk with `MQ`) needs two. Refuse reads of selector-banked registers and have `negotiate/2` return the offered set, or design a read-only probe.
+    """).
+  tag(name: :stopgap_replacement).
+}

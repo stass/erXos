@@ -1,0 +1,6 @@
+item(id: :first_release_build_on_fiasco_eager_fp, title: "first release build on Fiasco, the eager FP switch in a same-space round trip", severity: :low) {
+  body(text: """
+    **first release build on Fiasco, the eager FP switch in a same-space round trip.** Probe on upstream Fiasco `07ea18e1` (M3 Max, HVF, 1 CPU, gcc 12.2.0), built with and without `LAZY_FPU`: `ipcbench`'s same-space round trip costs 353.2 and 364.3 cycles eager against 313.0 and 319.8 lazy, about 14 ns more, while the cross-space round trip shows no increase (548.2 and 553.0 eager, 557.0 and 560.4 lazy). The fork switches eagerly by design ([design-fiasco.md](design-fiasco.md), "Eager FP switching"), so this is the price of that choice in erXos's same-space cells; why the cross-space trip does not show it is unexplained. Settle with more than two runs of each build before reading the difference.
+    """).
+  see(target: "docs/design-fiasco.md").
+}

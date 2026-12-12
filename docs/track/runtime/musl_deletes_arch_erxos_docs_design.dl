@@ -1,0 +1,8 @@
+item(id: :musl_deletes_arch_erxos_docs_design, title: "musl, `musl/arch/erxos`: `docs/design-runtime.md` deletes `__syscallN` and the `SYS_`...", severity: :low) {
+  body(text: """
+    musl, `musl/arch/erxos`: `docs/design-runtime.md` deletes `__syscallN` and the `SYS_` numbers; the seam
+    keeps them as the tokens of one switch, so all of musl still compiles and refuses at run time. Delete them when
+    the personality has replaced what they name.
+    """).
+  tag(name: :stopgap_replacement).
+}

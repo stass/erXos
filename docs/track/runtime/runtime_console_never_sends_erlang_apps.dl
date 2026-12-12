@@ -1,0 +1,6 @@
+item(id: :runtime_console_never_sends_erlang_apps, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: the console never sends `tty_hangup`...", severity: :low) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: the console never sends `tty_hangup`, which ending a session from the menu or a log-out sends, and a repeated answer would carry.
+    """).
+  tag(name: :bug).
+}

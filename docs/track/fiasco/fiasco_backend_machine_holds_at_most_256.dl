@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_machine_holds_at_most_256, title: "Fiasco backend, `liberx/backend/fiasco/irq.c`: the machine holds at most 256 IRQ...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/irq.c` (`ERX_FIASCO_IRQS_MAX`, 256, `abi/erx_abi.txt`): the machine holds at most
+    256 IRQ objects, one per program channel doorbell, one per pipe end and so on; an object past it fails
+    with `ERX_ENOMEM`. Busy sessions with many programs and pipes can reach it. The table is machine-wide and
+    not shared out: clause 9 of design-packaging.md's property 19 does not count it, so one domain's objects
+    can take every entry and leave a configured domain's restart without one. erXos's kernel has no such
+    table.
+    """).
+  tag(name: :bug).
+}

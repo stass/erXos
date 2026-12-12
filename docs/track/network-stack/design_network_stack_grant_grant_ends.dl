@@ -1,0 +1,10 @@
+item(id: :design_network_stack_grant_grant_ends, title: "design-network-stack, \"The grant\": a grant ends with its connection, and the domain...", severity: :low) {
+  body(text: """
+    design-network-stack, "The grant" (with design-system, `connection_lost`): a grant
+    ends with its connection, and the domain service grants a domain again only when either
+    domain restarts, but a connection can end while both domains live (`malformed`,
+    `no_memory`, `disconnect`). State whether the two domains are introduced and granted
+    again then, or the client keeps a dead `net` facet until a restart.
+    """).
+  tag(name: :bug).
+}

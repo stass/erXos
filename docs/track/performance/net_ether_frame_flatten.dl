@@ -1,0 +1,6 @@
+item(id: :net_ether_frame_flatten, title: "net, the ether transport flattens every transmitted frame", severity: :medium) {
+  body(text: """
+    **net, the ether transport flattens every transmitted frame.** `erx_net_ether:one/2` (`erlang/apps/erx_net/erxos/erx_net_ether.erl`) makes each frame, headers and payload, one binary, because the ether message's grammar (`erx_ether_message:send/3`, `[binary()]`) carries a frame as one binary; the lane would gather the pieces. The module is outside the net-payload-copy check's `PAYLOAD_MODULE` pattern (`tools/lib/erx/net_checks.rb`), as are `erx_ether_message`, `erx_gen_udp`, `erx_gen_icmp`, `erx_udp_sock`, `erx_ip4`, `erx_ip6`, their reassemblers and `erx_net_packet`. Measure the wire bench's stream-out row against a frame sent as a list of binaries. Fix: a frame in the ether message is iodata (`abi/services/ether.txt`), and the check's pattern covers every module on the payload path.
+    """).
+  see(target: "docs/design-network-stack.md").
+}

@@ -1,0 +1,12 @@
+item(id: :test_cpu_feature_words, title: "test, CPU feature words", severity: :medium) {
+  body(text: """
+    test, CPU feature words (`test/guest/native_musl/guest.c` `case_auxv`): the guest checks that `AT_HWCAP`
+    has FP and Advanced SIMD and no refused bit, but runs no claimed instruction, so a feature the kernel or a
+    hypervisor traps (EL0 `DC CVAP` under HVF is unchecked) would pass. For each claimed bit that is set, run one
+    instruction of it (`dc cvap`, `cfinv`, `ldapr`, `ldaddal`, `crc32x`, `aese`, `pmull`, `sha512h`, `eor3`, `sm4e`,
+    `sdot`, `fcmla`, `fjcvtzs`, a half-precision `fadd`) under TCG and HVF; and tie each claim to the Fiasco fact
+    behind it (`Sctlr_uci` in `Sctlr_el1_generic`, `CONFIG_FPU` required) in the host test.
+    domain at load (`docs/design-crypto.md`, K4).
+    """).
+  tag(name: :stopgap_replacement).
+}

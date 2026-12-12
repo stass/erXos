@@ -1,0 +1,10 @@
+item(id: :network_datagram_socket_raises_since_erx, title: "network, `erx_gen_udp`: `inet:getstat/1,2` of a datagram socket raises `undef`, since...", severity: :low) {
+  body(text: """
+    network, `erx_gen_udp`: `inet:getstat/1,2` of a datagram socket raises `undef`, since
+    `erx_gen_udp` exports no `getstat/2`; the socket process would count each datagram as one
+    delivery, as `erx_gen_tcp_core` counts pushes and sends
+    ([design-network-stack.md](design-network-stack.md#options), **Statistics**).
+    """).
+  see(target: "docs/design-network-stack.md#options").
+  tag(name: :bug).
+}

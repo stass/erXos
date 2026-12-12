@@ -1,0 +1,24 @@
+item(id: :code_service_installed_storage, title: "code service, installed storage", severity: :medium) {
+  body(text: """
+    code service, installed storage (`erlang/apps/erx_code/src/erx_code.erl`):
+    the install arena, `erx_code:install_beam/2` and the runtime's
+    `ERX_BOOT_INSTALLED_ONLY` refusal with `{error, not_installed}`
+    ([design-runtime.md](design-runtime.md#code-in-the-system-domain), V5 of
+    [design-live.md](design-live.md#invariants)) wait for M5, where the flag
+    first takes effect. Until then `erx_code` loads the verified bytes from its own
+    heap with `code:prepare_loading/1` and `code:finish_loading/1`, and any code in
+    the system domain can still load bytes with `code:load_binary/3`. One package
+    lands them together, tested in medium_boot: setting the flag alone would refuse
+    `erx_code`'s own loads, the harness's probes (`code:load_binary` in
+    `test/integration/runtime_literal_token_test.rb`, `prim_file_compare.erl`,
+    `runtime_hosted_smoke_test.rb`, `tools/lib/erx/bench_guest.rb`,
+    `production_image.rb`), which must go through the install facet, and even release
+    code, since `prim_file`'s `read_file` copies a release file to the heap
+    (`erx_prim_file.c`, `erx_copy_out`) instead of returning a binary over the mapped
+    slice; the refusal itself goes in `erts_internal_prepare_loading_2`. The
+    chokepoint check that only `erx_code` calls `install_beam/2` lands with it.
+    """).
+  see(target: "docs/design-runtime.md#code-in-the-system-domain").
+  see(target: "docs/design-live.md#invariants").
+  tag(name: :planned_feature).
+}

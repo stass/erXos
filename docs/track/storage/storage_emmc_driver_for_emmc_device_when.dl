@@ -1,0 +1,12 @@
+item(id: :storage_emmc_driver_for_emmc_device_when, title: "storage, eMMC: a driver for an eMMC device, when a supported board has one, sizes its...", severity: :low) {
+  body(text: """
+    storage, eMMC: a driver for an eMMC device, when a supported board has one, sizes its
+    largest discard from EXT_CSD's high-capacity erase group (byte 224 once ERASE_GROUP_DEF, byte 175,
+    is set), turns its cache on and flushes it through CACHE_CTRL and FLUSH_CACHE (bytes 33 and 32), as
+    FreeBSD does (`mmc.c:1876-1882`, `mmcreg.h:362-363` at `release/15.1.0`), and discards with TRIM only
+    on a device with GB_CL_EN that matches no row of FreeBSD's TRIM exclusions (`mmc.c:115-130`), after its
+    board probe shows sectors outside a discarded range unchanged ([design-storage.md](design-storage.md)).
+    """).
+  see(target: "docs/design-storage.md").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,12 @@
+item(id: :host_link_web_facet_casts, title: "Host link, the web facet's casts", severity: :medium) {
+  body(text: """
+    Host link, the web facet's casts (`erlang/apps/erx_uart/src/erx_hostlink_web.erl`,
+    `erx_hostlink.erl`): each `{web, C, Bytes}` the web domain sends the facet becomes a `facet_cast` to the host
+    link's process, which queues it for the host outside the output bound that holds back input (`OUTPUT_BACKLOG`),
+    so a compromised web domain can grow the system domain's memory by sending faster than the host link drains
+    (the facet's and the host link's queues have no heap limit), until the system domain runs out of memory,
+    which resets the machine. Phase 1 runs trusted code only (M11). Count casts against the same output bound,
+    dropping or ending the facet when it is full, with a host test that floods the facet.
+    """).
+  tag(name: :security_residual).
+}

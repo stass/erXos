@@ -1,0 +1,6 @@
+item(id: :runtime_word_kernel_liberx_backend, title: "runtime, `liberx/backend/fiasco/runtime_entry.c`: an `erx.arg` word of the kernel...", severity: :low) {
+  body(text: """
+    runtime, `liberx/backend/fiasco/runtime_entry.c`: an `erx.arg` word of the kernel command line reaches ERTS's flag diagnostics unchecked, where the reader in `boot_manifest.c` holds `system_args` to printable ASCII. The command line is the operator's own.
+    """).
+  tag(name: :bug).
+}

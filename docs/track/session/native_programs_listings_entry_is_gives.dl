@@ -1,0 +1,13 @@
+item(id: :native_programs_listings_entry_is_gives, title: "native programs' listings: an entry's `d_ino` is the `st_ino` a `stat` gives, and that...", severity: :low) {
+  body(text: """
+    native programs' listings (`erx_file_description`, [design-programs.md](design-programs.md),
+    "Listing a directory"): an entry's `d_ino` is the `st_ino` a `stat` gives, and that is 0 for a name
+    of the empty root that is no mount point, for a mount point whose grant has ended and for one whose
+    stat has not answered within the page's one-second deadline; a program that skips `d_ino` 0 as a
+    deleted entry, as FreeBSD's libc `readdir` does, misses them. Give the empty root's names inode
+    numbers that a `stat` and a listing both answer. A readdir of a regular file at a position of 2^62
+    or more answers the end rather than `enotdir`.
+    """).
+  see(target: "docs/design-programs.md").
+  tag(name: :planned_feature).
+}

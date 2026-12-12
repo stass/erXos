@@ -1,0 +1,7 @@
+item(id: :runtime_native_boot_page, title: "runtime, the native boot page", severity: :medium) {
+  body(text: """
+    runtime, the native boot page: the comparison of the two entries' pages waits for a native release that boots, and so does the range check on `limits`, of which `erx_boot_info_build` and `erx_boot_info_read` check only the reserved word ([design-fiasco.md](design-fiasco.md#boot-information)).
+    """).
+  see(target: "docs/design-fiasco.md#boot-information").
+  tag(name: :bug).
+}

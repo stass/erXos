@@ -1,0 +1,8 @@
+item(id: :hosted_function_api_binary_exits_0_when, title: "`test/guest/function_api/cases.c`: the hosted function-API binary exits 0 when a case...", severity: :low) {
+  serves(criterion: "function-api").
+  body(text: """
+    `test/guest/function_api/cases.c`: the hosted function-API binary exits 0 when a case prints `FAILED`, so only
+    `hosted_function_api_test.rb`'s comparison against the expected lines catches a failure. Exit nonzero when any case fails.
+    """).
+  tag(name: :bug).
+}

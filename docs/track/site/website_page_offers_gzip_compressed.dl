@@ -1,0 +1,12 @@
+item(id: :website_page_offers_gzip_compressed, title: "website, `tools/lib/erx/site.rb`: the page offers the gzip-compressed image for QEMU's...", severity: :low) {
+  body(text: """
+    website, `tools/lib/erx/site.rb` (the QEMU virt download): the page
+    offers the gzip-compressed image for QEMU's `-kernel`, which unpacks it
+    as it loads it. QEMU may stop unpacking a gzipped kernel above a size
+    ceiling (unverified: read QEMU 11.1's `hw/arm/boot.c` and
+    `include/hw/loader.h`); if it does, the download stops booting once the
+    unpacked image outgrows the ceiling while the browser console keeps
+    working. Check the ceiling and refuse a larger image in `Erx::Site`.
+    """).
+  tag(name: :bug).
+}

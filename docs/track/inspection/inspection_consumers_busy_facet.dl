@@ -1,0 +1,10 @@
+item(id: :inspection_consumers_busy_facet, title: "inspection consumers, a busy facet", severity: :low) {
+  body(text: """
+    inspection consumers, a busy facet (`erlang/apps/erx/src/erx_inspector.erl`, `route/4`): a request past
+    the inspect facet's `in_flight` answers `{error, busy}` at once and no consumer retries it, so a browser with
+    many views open can make the same session's `top` print `[inspector busy]` and its `/proc` files `[error]`.
+    A facet that crashes, through a fault in its callback (`erx_facet:loop/1`), reads as one revoked: `no_facet`,
+    so the session's `/proc` is `enoent` and `top` prints `[no inspect facet]` while its grant still names inspect.
+    """).
+  tag(name: :bug).
+}

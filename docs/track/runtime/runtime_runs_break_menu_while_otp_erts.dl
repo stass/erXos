@@ -1,0 +1,6 @@
+item(id: :runtime_runs_break_menu_while_otp_erts, title: "runtime, `otp/erts/emulator/sys/erxos/sys.c`: `kill -INT` runs the break menu while...", severity: :medium) {
+  body(text: """
+    runtime, `otp/erts/emulator/sys/erxos/sys.c`: `kill -INT` runs the break menu while `erx_stdio`'s reader still reads standard input, so a key can go to either; on this port SIGINT should leave through the exit path. No test.
+    """).
+  tag(name: :bug).
+}

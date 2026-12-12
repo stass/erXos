@@ -1,0 +1,16 @@
+item(id: :session_terminal_relay_core, title: "session, terminal relay core", severity: :medium) {
+  body(text: """
+    session, terminal relay core (`erlang/apps/erx_session/src/erx_session_relay_core.erl`):
+    (1) The exploration checks safety only, and its alphabets leave out close, hangup, `tcsetattr`, timers and
+    output; reports are pooled across receivers.
+    (2) `erx_tty:input/3` returns a room the relay core discards, since it derives the next room from the
+    link; drop it from the result, or use it.
+    (3) `input/3`'s per-call room and output stopped live in the persistent `#tty{}` record, reset by
+    `input/3`; thread them as a call-local value.
+    (4) A writer's message (`{write, Done, Bytes}`) has no size bound and the queue no length bound; with no
+    master it drains only by a flush or a hangup. The writers are synchronous and in the session's own domain.
+    Writers whose messages refill the room exactly as it empties hold `out` waits off for as long as they keep
+    it up, since an `out` wait is reported only while no message waits.
+    """).
+  tag(name: :bug).
+}

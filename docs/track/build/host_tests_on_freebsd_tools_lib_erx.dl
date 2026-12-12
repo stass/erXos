@@ -1,0 +1,9 @@
+item(id: :host_tests_on_freebsd_tools_lib_erx, title: "host tests on FreeBSD, `tools/lib/erx/runner.rb`", severity: :low) {
+  body(text: """
+    host tests on FreeBSD, `tools/lib/erx/runner.rb`: the seeded-fault (mutant) binaries
+    that abort by design dump core into the tree root (`mutant-*.core`, `page.core`,
+    `object.core`; FreeBSD's `kern.corefile` is `%N.core` in the working directory), 17 files
+    per `make check`. Test commands should run with `RLIMIT_CORE` 0.
+    """).
+  tag(name: :bug).
+}

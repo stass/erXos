@@ -1,0 +1,9 @@
+item(id: :benchmarks_paired_board_walk_comparison, title: "benchmarks, a paired board walk's comparison", severity: :low) {
+  body(text: """
+    benchmarks, a paired board walk's comparison ([design-bench.md](design-bench.md#the-record-of-a-board-run)):
+    a walk writes one record per set (`BoardRecord`), but not the comparison the design puts beside a paired walk's
+    records, and no command compares two run directories by hand.
+    """).
+  see(target: "docs/design-bench.md#the-record-of-a-board-run").
+  tag(name: :major_initiative).
+}

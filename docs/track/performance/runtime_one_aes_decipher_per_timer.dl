@@ -1,0 +1,5 @@
+item(id: :runtime_one_aes_decipher_per_timer, title: "runtime, one AES decipher per timer cancel or read", severity: :low) {
+  body(text: """
+    **runtime, one AES decipher per timer cancel or read.** `erts_get_ref_numbers_thr_id` deciphers a timer's reference to find its scheduler on every `erlang:cancel_timer/1,2` and `read_timer/1,2`. Settled by `start_timer`/`cancel_timer` pairs on HVF against the parent.
+    """).
+}

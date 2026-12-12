@@ -1,0 +1,10 @@
+item(id: :fiasco_build_every_file_under_is_input, title: "Fiasco build, `tools/lib/erx/fiasco_inputs.rb`: every file under `liberx/` is an input...", severity: :medium) {
+  body(text: """
+    Fiasco build, `tools/lib/erx/fiasco_inputs.rb`: every file under `liberx/` is an input of the user
+    build, so an edit to any native-root source (`liberx/backend/fiasco/console.c`, which the user build does not
+    compile) discards `build/fiasco/users` and rebuilds it from scratch, about 75 s of a 300 s `medium_boot` run on a
+    loaded host. Capture for each component only the C17 sources its cores read (CoreArchive), so such an edit reruns
+    only the native compiles that read it.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :apps_reset_count, title: "apps, the reset count", severity: :medium) {
+  body(text: """
+    apps, the reset count ([design-apps.md](design-apps.md#keeping-a-session)): the first session a
+    start row keeps clears the count when it reports ready, which can come before its applications have done any
+    work, so a system fault that follows every boot by a little never reaches the rescue configuration. Move the
+    clearing to a point after the app has started, or after it has run a while, and test resets on both sides of it.
+    """).
+  see(target: "docs/design-apps.md#keeping-a-session").
+  tag(name: :security_residual).
+}

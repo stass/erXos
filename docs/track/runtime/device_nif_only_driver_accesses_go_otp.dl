@@ -1,0 +1,10 @@
+item(id: :device_nif_only_driver_accesses_go_otp, title: "device NIF, `otp/erts/emulator/nifs/erxos/erx_device.c`: only the driver accesses go...", severity: :medium) {
+  body(text: """
+    device NIF, `otp/erts/emulator/nifs/erxos/erx_device.c`: only the driver accesses go through a record's
+    layout (`erx_device_layout_offset`); the NIF's own sequences (`get`/`put`, `register_at` for plan steps, the SD
+    command store, GENET's `rbuf_ctrl`) address registers by their table offset, which is right only for a register
+    at a fixed offset. No such sequence reaches xHCI yet; before one does (the TRB form's install, doorbells, `USBCMD`),
+    `load` and `store` should take a register and element and resolve them, so no raw offset can be written.
+    """).
+  tag(name: :security_residual).
+}

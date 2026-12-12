@@ -1,0 +1,12 @@
+item(id: :release_entry_request_root_body_liberx, title: "The release entry request, `liberx/backend/fiasco/service_stubs.c` and the root's body...", severity: :medium) {
+  body(text: """
+    The release entry request, `liberx/backend/fiasco/service_stubs.c` (`erx_fiasco_release_entry`) and the
+    root's body in `liberx/backend/fiasco/slice.c`: the stub answers a reply outside its interface (a path longer
+    than an entry holds, a piece past the path, an unknown kind) with `ERX_ERANGE`, and the body answers an
+    archive entry it cannot read and a piece past the path the same, so every caller reads a failure as the end
+    of the release and `erx_release_fs_build` would build a shortened table instead of failing the start. Keep
+    `ERX_ERANGE` for an index past the run alone: `ERX_EPROTO` from the stub, `ERX_EINVAL` or `ERX_ECORRUPT` from
+    the body, with a guest probe that plants each.
+    """).
+  tag(name: :bug).
+}

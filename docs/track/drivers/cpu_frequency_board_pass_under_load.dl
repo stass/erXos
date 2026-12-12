@@ -1,0 +1,11 @@
+item(id: :cpu_frequency_board_pass_under_load, title: "CPU frequency, the board pass under load", severity: :low) {
+  body(text: """
+    CPU frequency, the board pass under load ([design-frequency.md](design-frequency.md#verification), the board
+    pass's first step): its loaded hash ran with three busy loops in root's session, which runs one scheduler, so it
+    measured the session's share (172.7 ms), not the clock; the loops must run on the other cores, in another domain
+    or a session with four schedulers. Probe F1 found a 1500 MHz set holds under three busy cores, and the idle hash
+    held 31.0 ms past 60 s and 150 s.
+    """).
+  see(target: "docs/design-frequency.md#verification").
+  tag(name: :bug).
+}

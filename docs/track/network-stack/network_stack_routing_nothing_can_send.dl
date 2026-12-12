@@ -1,0 +1,16 @@
+item(id: :network_stack_routing_nothing_can_send, title: "network stack, routing: nothing can send to a remote host through an interface that...", severity: :medium) {
+  body(text: """
+    network stack, routing (`erx_net_route`, design-network-stack.md "Addresses and
+    routes"): nothing can send to a remote host through an interface that does not hold the default
+    route (`wlan0` while `genet0` bound first). A route is chosen by destination alone, as on FreeBSD
+    (`ip_output.c:480`, `:519`), whose way is a static route added by root (`route add HOST
+    GATEWAY`, `sbin/route/route.c`); erXos has no way to add one, and root's session has no `route`
+    command to show the route a destination takes (`route -n get`). Adding routes is a control path
+    into the network domain that no design names yet (a `ctl` file of the stack's tree, or an
+    operation of the grant, root only): design it, then `route add`, `delete` and `-n get`. `ping -S`
+    (FreeBSD's `ping.c:452`, `:554-576`) sets only the source, and FreeBSD's `bind` refuses an address
+    the host does not hold, as erXos's `ping -S` does.
+    Reading the table itself is the inspection item above.
+    """).
+  tag(name: :bug).
+}

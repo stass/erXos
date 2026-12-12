@@ -1,0 +1,15 @@
+item(id: :abi_errno_table_lists_every_name_txt, title: "ABI, `abi/errno.txt`, `tools/lib/erx/abi_errno.rb`: the errno table lists every name...", severity: :medium) {
+  body(text: """
+    ABI, `abi/errno.txt`, `tools/lib/erx/abi_errno.rb`: the errno table lists every name of musl's
+    `errno.h` and `erx_abi_errno` maps names and numbers, but the directed mappings of
+    [design-programs.md](design-programs.md#the-posix-lite-personality)'s "Errors and absent calls" are not
+    declared: from each kernel status and each error atom of the file and program protocols to an errno, with a
+    context where one status has several POSIX meanings, the generated C, Erlang and Ruby translations, and the
+    generator's check that every status has an errno, seeded with a status without one. The `error ATOM NUMBER`
+    rows of `abi/protocols/9p.txt` state names and numbers the errno table also states, unchecked against it;
+    they name an errno of the table and take its number from it (9P2000.L's Linux numbers are musl's generic
+    ones on every architecture erXos targets).
+    """).
+  see(target: "docs/design-programs.md#the-posix-lite-personality").
+  tag(name: :planned_feature).
+}

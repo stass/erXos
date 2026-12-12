@@ -1,0 +1,10 @@
+item(id: :pin_control_one_pin_served_both_as_plain, title: "pin control, one pin served both as plain GPIO and as a device's", severity: :low) {
+  body(text: """
+    pin control, one pin served both as plain GPIO and as a device's
+    ([design-pinctrl.md](design-pinctrl.md#a-pin-that-is-sometimes-a-devices)): not designed. Design it with PWM, its
+    first consumer, as a hold in `erx_hold` that is never inferred from the registers, and state what a restart of
+    the pin driver does to it.
+    """).
+  see(target: "docs/design-pinctrl.md#a-pin-that-is-sometimes-a-devices").
+  tag(name: :planned_feature).
+}

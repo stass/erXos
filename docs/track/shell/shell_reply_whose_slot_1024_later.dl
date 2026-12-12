@@ -1,0 +1,9 @@
+item(id: :shell_reply_whose_slot_1024_later, title: "shell, `ping`: a reply whose slot of the 1024 a later sequence number took is ignored...", severity: :low) {
+  body(text: """
+    shell, `ping`: a reply whose slot of the 1024 a later sequence number took is ignored, so with
+    `-i 0.001` and round trips over a second ping reports loss FreeBSD would not; and the grace period
+    after the last request is `max(1 s, 2 * tmax)` in milliseconds, where FreeBSD truncates it to whole
+    seconds. Pin both against ping.c.
+    """).
+  tag(name: :bug).
+}

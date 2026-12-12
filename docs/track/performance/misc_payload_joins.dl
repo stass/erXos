@@ -1,0 +1,6 @@
+item(id: :misc_payload_joins, title: "net and storage, payload joins on rarer paths", severity: :low) {
+  body(text: """
+    **net and storage, payload joins on rarer paths.** Each copies a payload whole where its consumer could take pieces: `erx_net_frame:finish/1` (`erlang/apps/erx_net/src/erx_net_frame.erl`, the software checksum) joins the frame and then splices the sum in with a second whole copy, where `[Head, Before, <<Sum:16>>, After]` would do; `erx_ip4` and `erx_ip6` join a payload past the MTU before fragmenting it; `erx_pipe_srv:write/3` joins a pipe write before its NIF loop; `erx_media_blocks:runs/5` joins a block read's runs before cutting blocks. Measure each with a counting test where its path is common in a workload (the pipe write in the shell's pipelines first). Fix: cut by leaves, or return the pieces.
+    """).
+  see(target: "docs/design-network-stack.md").
+}

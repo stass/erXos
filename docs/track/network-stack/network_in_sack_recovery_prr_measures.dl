@@ -1,0 +1,14 @@
+item(id: :network_in_sack_recovery_prr_measures, title: "network, `erx_tcp_loss_dupack`: in SACK recovery PRR measures the pipe after the...", severity: :medium) {
+  body(text: """
+    network, `erx_tcp_loss_dupack` (`prr/5`): in SACK recovery PRR measures the pipe after
+    the acknowledgement, where FreeBSD's `tcp_do_prr_ack` computes `tcp_compute_pipe` with
+    `snd_una` not yet advanced and sets `snd_cwnd = pipe - del_data + sndcnt`; whether that pipe
+    already leaves out the bytes this acknowledgement newly SACKed (and so whether FreeBSD
+    subtracts them twice) depends on `tcp_sack_doack`, which erXos does not read. Settle it from a
+    FreeBSD 15.1 run: a SACK recovery in which one acknowledgement advances `snd_una` by A bytes
+    and newly SACKs S bytes, once with the pipe above `ssthresh` and once below, recording
+    `tcpi_snd_cwnd` (TCP_INFO) or the segments sent in reply, and compare with `pipe_after +
+    sndcnt` and `pipe_after - S + sndcnt`, for both the window and the `pipe >= ssthresh` choice.
+    """).
+  tag(name: :bug).
+}

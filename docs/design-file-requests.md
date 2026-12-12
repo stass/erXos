@@ -2209,7 +2209,7 @@ own priority or a lower one
 ([design-fiasco.md](design-fiasco.md#bands)), so the file thread runs
 as soon as it is called. A call from a thread on another CPU costs a
 wake across CPUs each way, 8.1 us on the board, and is on the
-[watch list](track/performance.dl).
+[watch list](track/performance).
 
 ### Waiting
 
@@ -2802,7 +2802,7 @@ one gate call answered `elsewhere` before the channel request it then
 makes: the gate's transport and a step that resolves the path until it
 leaves the core's entries. Under HVF the transport and the step of an
 `fstat` take 1.4 us (`fstat_gate_legs` in
-[track/performance.dl](track/performance.dl)); an `elsewhere`'s step
+[track/performance](track/performance)); an `elsewhere`'s step
 resolves a path where `fstat`'s looks up an open, and it is not
 measured, so its cost of about 1.4 us, under 5 percent of a `stat` on
 the channel, 35.6 us under HVF, is an estimate, which
@@ -2868,7 +2868,7 @@ adds 17 us to a read of a block never read, the cache's insert,
 ordering and eviction on every miss
 ([What the first steps measured](#what-the-first-steps-measured)).
 That cost falls on a stream that reads a file once; it is on the
-[watch list](track/performance.dl) with the profile that splits it.
+[watch list](track/performance) with the profile that splits it.
 
 **A read changes nothing.** No tree of erXos records a read: a read
 and a listing leave `atime` as it is, as under `noatime`, on `/tmp`
@@ -3010,7 +3010,7 @@ kind and one coordination rule fewer on a file call's path
 ([Owners and coordination rules](#owners-and-coordination-rules)),
 and no call's time, since only a mapped file's records would reach a
 mapper. `erx_mem_dirty` and `erx_mem_grow` lose their one consumer
-([docs/track/kernel.dl](track/kernel.dl)).
+([docs/track/kernel](track/kernel)).
 
 What it breaks is every program that maps a file of `/tmp` or of an
 owner's tree with `MAP_SHARED`, which sees `ENODEV` at `mmap`. Nothing
@@ -3055,7 +3055,7 @@ SQLite with `mmap_size` set, LMDB and Berkeley DB's regions map files
 shared, and SQLite's write-ahead log maps its `-shm` index shared for
 writing; which of them fall back to `read` and `write`, or to memory of
 their own, when `mmap` fails is unverified. Shared pages of a changing file come back as a design of
-their own, the file-backed object of [docs/track/kernel.dl](track/kernel.dl),
+their own, the file-backed object of [docs/track/kernel](track/kernel),
 when a program needs them.
 
 ### The bridge
@@ -3143,7 +3143,7 @@ exactly that order: its reply and its wait are one kernel call, and it
 has nothing to wind down. So a record the core answers leaves the leg.
 The leg stays for every record an Erlang owner answers and for
 everything else the channel carries. It is on the
-[watch list](track/performance.dl) with the stamps that split it, and a
+[watch list](track/performance) with the stamps that split it, and a
 change to ERTS follows only from what they show.
 
 ## The ladder
@@ -4578,7 +4578,7 @@ lock is promised: a scheduler that runs a NIF step holds the lock for
 that step, and the three steps that grow with what is stored hold it
 for their whole work. Contended calls, a truncation and a deep rename
 are measured before any figure for them is stated
-([watch list](track/performance.dl)). A thread that faults while it
+([watch list](track/performance)). A thread that faults while it
 holds the lock ends its runtime, so nothing runs on over a half-made
 step. An owner is one process and runs one record at a time.
 
@@ -5154,7 +5154,7 @@ recorded number must state.
   step is profiled and fixed in Erlang first.
 * **The program reading a tree's pages itself**, as a dataspace or a
   direct-access mapping allows. It would make a read cost no call. It
-  is the fix the [watch list](track/performance.dl) names for the
+  is the fix the [watch list](track/performance) names for the
   copies, with a mapping of a file's own pages.
 * **A count of holds for each caller at the tree**, so that one owner
   calling for every grant takes a node once per walk and per open and

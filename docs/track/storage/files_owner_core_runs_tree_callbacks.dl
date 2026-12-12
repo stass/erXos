@@ -1,0 +1,10 @@
+item(id: :files_owner_core_runs_tree_callbacks, title: "files, the owner's core runs its tree's callbacks itself", severity: :low) {
+  body(text: """
+    files, the owner's core runs its tree's callbacks itself (`erlang/apps/erx_files/src/erx_fs_owner.erl`,
+    `tree/4`): the module calls itself the pure core, but each step calls the tree's callback module inline, a
+    shared tree's writes included, so replaying a step repeats an unlink or a clunk instead of reproducing an
+    effect list. Make the process shell, `erx_fs`, the callbacks' one executor feeding their results to pure
+    transitions, or correct the module doc and design-files.md ("Serving: the `erx_fs` behaviour").
+    """).
+  tag(name: :bug).
+}

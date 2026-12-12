@@ -1,0 +1,11 @@
+item(id: :docs_readme_md_sample_boot_transcript_is, title: "docs, README.md: the sample boot transcript is out of date", severity: :low) {
+  body(text: """
+    docs, [README.md](README.md#current-status): the sample boot transcript is out of date. Its
+    archive is 23.70 MiB (`0x17b4000`) and its `root_memory` 96 MiB (`100663296`), where the development
+    image packs an archive of about 54 MiB beside a `root_memory` of 231,079,936 bytes; its build and index
+    hashes, baseline, pool pages and entry count are of the same old build. Replace the transcript with one
+    from a fresh `tools/erx boot`.
+    """).
+  see(target: "README.md#current-status").
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :admission_own_threads_handle_base_count, title: "Admission, `liberx/backend/core/handles.h`: the own threads' handle base and count are...", severity: :low) {
+  body(text: """
+    Admission, `liberx/backend/core/handles.h` (`erx_backend_admit_facts_t`): the own threads' handle base
+    and count are run-time facts beside a bitmap the type does not size, because the core may not include
+    `service_wire.h`; with `ERX_FIASCO_THREAD_HANDLE_BASE` an ABI fact, as the count `ERX_FIASCO_TASK_THREADS` is, the
+    facts take a bitmap of fixed size and the core asserts the base clear of every entry and reserved value.
+    """).
+  tag(name: :bug).
+}

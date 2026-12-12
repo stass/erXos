@@ -1,0 +1,10 @@
+item(id: :domain_library_both_are_created_with, title: "domain library, `liberx/system/dom_boot.c`: both are created with...", severity: :low) {
+  body(text: """
+    domain library, `liberx/system/dom_boot.c` (the apps budget and each principal's budget): both are
+    created with `ERX_BUDGET_ELASTIC`, while the comments beside them and
+    [design-fiasco.md](design-fiasco.md) make a domain's budgets walls (cap equal to guarantee). Change
+    the kind with the budget-wall implementation package.
+    """).
+  see(target: "docs/design-fiasco.md").
+  tag(name: :bug).
+}

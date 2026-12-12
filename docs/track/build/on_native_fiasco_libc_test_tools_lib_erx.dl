@@ -1,0 +1,12 @@
+item(id: :on_native_fiasco_libc_test_tools_lib_erx, title: "`libc-test` on native Fiasco, `tools/lib/erx/libc_test.rb`", severity: :medium) {
+  body(text: """
+    `libc-test` on native Fiasco, `tools/lib/erx/libc_test.rb`:
+    `regression/malloc-brk-fail` passes at 4 CPUs and runs past 60 s at 1 CPU
+    under TCG, cause not found, so it is out of the canary set, and
+    `check-libc-test tcg 1` would fail on it. Every test has a verdict at 4 CPUs
+    under TCG (`test/conformance/libc-test-verdicts.txt`; `~/erxos-history`
+    `f6d3e4a`, `libc-test/2026-11-05-tcg-4cpu`); runs at 1 CPU and under HVF
+    have not been held to the table.
+    """).
+  tag(name: :bug).
+}

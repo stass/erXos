@@ -1,0 +1,15 @@
+item(id: :kiosk_plan_part_4a_examples_dashboard, title: "`examples/dashboard`, the kiosk of plan part 4a", severity: :medium) {
+  body(text: """
+    `examples/dashboard`, the kiosk of plan part 4a: the app and its host test
+    (`test/host/erx_dashboard_test.rb`, the frame against `test/display/reference/dashboard`) exist; its
+    first QEMU boot comes with part 4b's package. design-packaging.md's verification row for
+    `examples/dashboard` describes a Pause click and a status line, which this dashboard of a clock, a date
+    and a quotes panel does not have, and its host test goes through `erx_ui_host` and the SDK's boundary
+    check, which this host test does not. G6 (design-display.md) holds when no device request comes between
+    two changes of the tree. The kiosk cell (`tools/lib/erx/kiosk.rb`) boots it as an image package and
+    checks its frame; no QEMU test checks G6 yet: the cell's next step counts the driver's
+    requests between two of the dashboard's clock ticks, where a seeded timer that repaints with no change
+    fails the count.
+    """).
+  tag(name: :planned_feature).
+}

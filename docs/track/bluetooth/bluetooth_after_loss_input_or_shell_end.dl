@@ -1,0 +1,8 @@
+item(id: :bluetooth_after_loss_input_or_shell_end, title: "bluetooth, `bleuart`: after a loss of input or the shell's end the phone stays...", severity: :low) {
+  body(text: """
+    bluetooth, `bleuart` (`erx_bleuart_core`, the `ble` facet): after a loss of input or the shell's end the phone
+    stays connected to no tty until it disconnects; a handler's `{disconnect, Conn}` on the `ble` facet would let
+    `bleuart` drop the link.
+    """).
+  tag(name: :planned_feature).
+}

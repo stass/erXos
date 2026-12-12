@@ -1,0 +1,9 @@
+item(id: :tooling_application_module_list_is_tools, title: "tooling, `tools/lib/erx/erlang_apps.rb`: an application's `.app.src` module list is...", severity: :low) {
+  body(text: """
+    tooling, `tools/lib/erx/erlang_apps.rb` (`check_modules`): an application's `.app.src`
+    module list is compared with its `src/` only when a release is built, so `make check` passes a
+    module added without its `.app.src` entry and every QEMU suite and `make check-boot-image`
+    then fail. Run the same comparison for every application in `make check`, without building.
+    """).
+  tag(name: :bug).
+}

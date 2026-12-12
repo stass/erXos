@@ -1,0 +1,12 @@
+item(id: :inspect_service_runtime_agent_leg, title: "inspect service, the runtime agent leg", severity: :low) {
+  body(text: """
+    inspect service, the runtime agent leg ([design-live.md](design-live.md#the-runtime-agent)): a
+    domain's inspection agent takes questions one at a time, so a holder of scope `all` that asks without pause
+    keeps the agents busy and another holder's runtime attributes read `{timeout, 500}`, and a domain can answer
+    slowly on purpose to the same effect, so that a listing at scope `all` waits 500 ms for each stalled domain
+    and ends `partial` at `inspect_query_max`. Development builds run trusted code only; settle it with the
+    scheduling of service work on erXos's own kernel.
+    """).
+  see(target: "docs/design-live.md#the-runtime-agent").
+  tag(name: :security_residual).
+}

@@ -1,0 +1,12 @@
+item(id: :facets_erlang_apps_erx_src_erx_facet_erl_erx, title: "facets, `erlang/apps/erx/src/erx_facet.erl` and `erx_domain_srv`", severity: :medium) {
+  body(text: """
+    facets, `erlang/apps/erx/src/erx_facet.erl` (`provide/2`) and `erx_domain_srv`: that a
+    mint's end ends its domain, so its restart provides again and the grants are made anew, is each
+    server's duty (a permanent application whose process the mint is), and nothing enforces it: a
+    mint under a supervisor is restarted, `provide/2` refuses it, and its service grants nothing
+    until the domain restarts; `init:restart/0` erases the provides and the domain pid takes no
+    second report. Make it hold by construction: the domain service monitors each accepted mint and
+    stops the incarnation at its end (or init halts the node at a reported mint's end).
+    """).
+  tag(name: :bug).
+}

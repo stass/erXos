@@ -1,0 +1,11 @@
+item(id: :wifi_overrides_stock_configured_makefile, title: "WiFi, `test/host/crypto_sae_nif_test.rb` overrides stock's configured makefile's...", severity: :low) {
+  body(text: """
+    WiFi, `test/host/crypto_sae_nif_test.rb` overrides stock's configured makefile's
+    `CRYPTO_OBJS`, which leaves out `crypto_callback.o` for an oracle configured with a static
+    libcrypto, and reads the object list from the tree's `Makefile.in` by pattern; configure
+    the tree's `Makefile.in` with stock's substitutions instead. Its badarg cases
+    (`test/erlang/crypto_sae_tests.erl`) do not name the failing case; one labelled generator
+    case each would.
+    """).
+  tag(name: :security_residual).
+}

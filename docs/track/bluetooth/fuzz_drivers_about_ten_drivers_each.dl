@@ -1,0 +1,7 @@
+item(id: :fuzz_drivers_about_ten_drivers_each, title: "fuzz drivers: about ten drivers each declare their own `Fault` record", severity: :low) {
+  body(text: """
+    fuzz drivers (`tools/fuzz/*.rb`): about ten drivers each declare their own `Fault` record;
+    one shared definition would do.
+    """).
+  tag(name: :bug).
+}

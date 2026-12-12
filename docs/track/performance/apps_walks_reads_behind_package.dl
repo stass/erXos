@@ -1,0 +1,6 @@
+item(id: :apps_walks_reads_behind_package, title: "apps, walks and reads of `/apps` behind a package checkpoint", severity: :low) {
+  body(text: """
+    **apps, walks and reads of `/apps` behind a package checkpoint.** `erx_pkg_io` takes one request at a time and finishes a begun checkpoint first, so every walk, `getattr` and read of `/apps` waits behind a slow checkpoint during install or removal ([design-packaging.md](design-packaging.md)). Settled by readers' worst latency while a package installs, on Fiasco and on F2FS; fix: answer path-table lookups apart from storage requests.
+    """).
+  see(target: "docs/design-packaging.md").
+}

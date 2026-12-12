@@ -1,0 +1,15 @@
+item(id: :fiasco_backend_vcpu_signals_are_designed, title: "Fiasco backend, `liberx/backend/fiasco`: vCPU signals are designed and not built", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco`: vCPU signals are designed and not built; the backend has no
+    `erx_vcpu_control` or `erx_vcpu_resume` and no bind of an IRQ object to a thread, so `liberx`'s signals in
+    programs have no delivery on Fiasco. Build the call table's row as
+    [vCPU upcalls on Fiasco](design-fiasco.md#vcpu-upcalls-on-fiasco) states, for Track P
+    ([plan.md](plan.md)). The function-API case `irq_thread_target` (`test/guest/function_api/irq_cases.c`)
+    pins today's `ERX_ENOTSUP` for a bind to the caller's own thread, which the call table's IRQ row admits,
+    and changes with the build. The `native_signal` suite of [Verification](design-fiasco.md#verification) waits
+    for it.
+    """).
+  see(target: "docs/design-fiasco.md#vcpu-upcalls-on-fiasco").
+  see(target: "docs/plan.md").
+  tag(name: :major_initiative).
+}

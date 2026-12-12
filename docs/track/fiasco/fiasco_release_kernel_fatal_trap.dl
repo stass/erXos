@@ -1,0 +1,12 @@
+item(id: :fiasco_release_kernel_fatal_trap, title: "Fiasco, the release kernel's fatal trap", severity: :low) {
+  body(text: """
+    Fiasco, the release kernel's fatal trap (`fiasco/kernel/src/kern/arm/thread-jdb.cpp`,
+    `[arm-!debug]` `call_nested_trap_handler`): a trap inside its own path, in the console's UART or in
+    `platform_reset`'s mapping, enters the handler again without bound until the kernel stack overflows,
+    instead of resetting. JDB guards the same case with `nested_trap_recover`. The stop's claim closes it: a
+    second entry on the CPU that leads a stop is a nested stop, which ends the machine at once
+    ([design-debugger.md](design-debugger.md#the-stop)); the item stays open until the stop lands.
+    """).
+  see(target: "docs/design-debugger.md#the-stop").
+  tag(name: :security_residual).
+}

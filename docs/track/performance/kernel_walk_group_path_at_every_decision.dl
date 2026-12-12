@@ -1,0 +1,5 @@
+item(id: :kernel_walk_group_path_at_every_decision, title: "kernel, a walk of the group path at every decision", severity: :medium) {
+  body(text: """
+    **kernel, a walk of the group path at every decision.** The scheduler core (`kernel/sched/sched.c`) stores no derived limit, so each wake, pick and examined thread loads the ceiling and the cpuset of every level of its group path (up to eight each; twice for a pick, for urgency and for CPUs) from records other CPUs read. Measure `tools/erx bench` park and wake on one and across CPUs at group depths 1, 4 and 8 on QEMU `virt` (HVF). Fixes: one walk per thread per decision yielding both limits, or a per-group generation that lets a thread keep its limits until an ancestor's grant changes.
+    """).
+}

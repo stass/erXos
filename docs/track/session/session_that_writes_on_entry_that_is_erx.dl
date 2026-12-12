@@ -1,0 +1,8 @@
+item(id: :session_that_writes_on_entry_that_is_erx, title: "session, `erx_file_remote:open_flags/4`: an `lopen` that writes on an entry that is...", severity: :low) {
+  body(text: """
+    session, `erx_file_remote:open_flags/4`: an `lopen` that writes on an entry that is not `rw`
+    answers `erofs` before the path is walked, so a missing file opened to write there is `erofs`, where
+    FreeBSD's `vn_open` answers `ENOENT` from the lookup first.
+    """).
+  tag(name: :bug).
+}

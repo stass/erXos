@@ -1,0 +1,5 @@
+item(id: :pipe_core_writer_wait_for_clock_pass, title: "Pipe core, the writer's wait for the clock to pass its publication", severity: :low) {
+  body(text: """
+    **Pipe core, the writer's wait for the clock to pass its publication.** Every write that published a record (`erx_pipe_write`, the session pipe NIF's `write/2`) performs `ERX_PIPE_OP_PASS_CLOCK` before it returns or waits (`liberx/erx_pipe_run.c`, docs/design-pipes.md "Writing"): two clock reads and a spin of up to one counter tick, about 42 ns at 24 MHz under HVF and 19 ns at the Pi 4's 54 MHz. Settled by 1,000,000 one-byte and 1,000,000 `PIPE_BUF` writes to a reader that keeps up, on HVF and the Pi 4, against the parent, in writes per second. Fallback: weaken PI6 to order only writes more than a tick apart and drop the wait.
+    """).
+}

@@ -1,0 +1,12 @@
+item(id: :ssh_login_keys_on_medium, title: "SSH, the login keys on the medium", severity: :low) {
+  body(text: """
+    SSH, the login keys on the medium (development builds, before the vault;
+    [design-ssh.md](design-ssh.md#login-keys-on-the-medium)): the keys are as sound as the
+    storage domain that reads `authorized_keys` and serves them as `login_keys`, and that domain serves
+    `system` to every domain and `data` to every principal, so a flaw in it that a client's requests could steer would be a way to
+    a login as `root` in 0.2 and as `remote` from 0.3. A storage domain whose only client is the system domain, as the vault's is, would
+    close it; the vault's arrival, after which the file is not read, closes it too.
+    """).
+  see(target: "docs/design-ssh.md#login-keys-on-the-medium").
+  tag(name: :security_residual).
+}

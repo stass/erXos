@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_owner_checks_add_need, title: "storage, F2FS's owner checks add need rounds", severity: :low) {
+  body(text: """
+    **storage, F2FS's owner checks add need rounds** ([design-f2fs.md](design-f2fs.md#inodes)): a read, lookup or readdir asks its slots' SSA blocks in one round after its nodes, and a checkpoint asks one SSA block per dirty dentry slot whose old block lies in a segment no log holds, each a need round that reruns the whole plan, so its work grows with the square of such slots. Settled by `tools/erx bench fs` reads of a fragmented file and a checkpoint after rewriting many directories' blocks. Fixes: ask every SSA block a plan needs before it starts; keep decoded summaries across restarts.
+    """).
+  see(target: "docs/design-f2fs.md#inodes").
+}

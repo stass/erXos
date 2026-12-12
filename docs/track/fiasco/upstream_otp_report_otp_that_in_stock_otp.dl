@@ -1,0 +1,12 @@
+item(id: :upstream_otp_report_otp_that_in_stock_otp, title: "upstream OTP, `otp/lib/kernel/src/inet_dns.erl`: report to OTP that in stock OTP...", severity: :low) {
+  body(text: """
+    upstream OTP, `otp/lib/kernel/src/inet_dns.erl` (`decode_data/3`): report to OTP that in stock OTP 29.1.2 a DNS reply carrying a record of type UINFO, UID, GID or UNSPEC (100 to
+    103), IXFR, AXFR, MAILB, MAILA or ANY (251 to 255), or an A, AAAA or WKS record of a class other than IN,
+    fails `inet_dns:decode/1` with `function_clause`, since those types map to atoms that no clause of
+    `decode_data/3` names and its last clause takes only an integer type; `inet_res`'s `decode_reply` does not
+    catch it, so a forged reply crashes the resolver's caller. erXos keeps their data raw (edit 62);
+    `test/erlang/erx_net_resolver_fuzz.erl`'s `dns` target found it. Send it with a reproduction run against
+    stock OTP.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,11 @@
+item(id: :apps_derivation_readability, title: "apps, the derivation's readability", severity: :low) {
+  body(text: """
+    apps, the derivation's readability (`tools/lib/erx/manifest.rb`): `app_template` rebuilds the
+    session row and SPACES check `normalize_sessions` writes (one `session_row` for both); `named_artifact`
+    duplicates `artifact`'s kind check; `derived_facets` maps positional triples where a small `Data` value
+    would read better; `apps_rows` searches the sorted facets for rows `normalize_facets` just placed; the
+    `tree apps` refusal in `check_apps` runs with no apps row and is redundant while files declares no
+    `tree`; dom_planner_test's apps case hand-codes header offsets the codec can give.
+    """).
+  tag(name: :major_initiative).
+}

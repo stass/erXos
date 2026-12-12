@@ -1,0 +1,20 @@
+item(id: :dma_platform_evidence_smmuv3, title: "DMA platform evidence: the SMMUv3 specification and QEMU v11.1.2 source audit is...", severity: :high) {
+  body(text: """
+    DMA platform evidence: the SMMUv3 specification and QEMU
+    v11.1.2 source audit is recorded in
+    [research-hardware-contracts.md](research-hardware-contracts.md).
+    Close each platform's outstanding evidence gate for SMMU queue
+    quiescence and drain, valid-abort and ATS rejection, completed
+    invalidation visibility, failed-reset handling and stale-event
+    retirement. Source inspection is not executable conformance evidence.
+    Keep unknown SMMU handoffs and completions closed, a confined device's
+    memory held until its window's invalidation completes and an
+    unconfined device's for the boot, until the exact supported platform
+    meets the contract ([design-platforms.md](design-platforms.md),
+    [plan.md](plan.md#m11-security-closure)).
+    """).
+  see(target: "docs/research-hardware-contracts.md").
+  see(target: "docs/design-platforms.md").
+  see(target: "docs/plan.md#m11-security-closure").
+  tag(name: :security_residual).
+}

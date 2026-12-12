@@ -1,0 +1,16 @@
+item(id: :fiasco_backend_created_space_first, title: "Fiasco backend, a created space's first-thread entry", severity: :medium) {
+  body(text: """
+    Fiasco backend, a created space's first-thread entry (`service.c`, `service_thread_create`; `service_task.c`,
+    `erx_fiasco_task_first_release`; `object.c`): `case_first_thread_handle` (`test/guest/native_task`) covers a duplicate,
+    a close, a stale generation, the refused pass, a start through the copy and the entry stale after the join, but no
+    case runs the paths that delete the thread: the last close or a destroy of an unstarted entry, a destroy of a started
+    one (`ERX_ENOTSUP`), a refused entry (a stale budget) deleting the thread and leaving a retry free, and a creator that
+    ends with its child's first thread unstarted; nor does a seeded fault drop the release's "never started" check or
+    the thread case of `object_pass_type`. A task that sends a raw `THREAD_CREATE` for index 0 after its first thread is
+    reaped gives its creator's entry that thread (FD2), and the creator's close then deletes it while unstarted; only the
+    forging task is harmed. The clear-word stub (`thread.c`), which runs in the caller's own task, answers
+    `ERX_EINVAL` for a value outside the own range where every service call sends it to the lookup; align it or say so
+    in "Thread handles".
+    """).
+  tag(name: :stopgap_replacement).
+}

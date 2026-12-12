@@ -1,0 +1,6 @@
+item(id: :display_layout_derived_after_every, title: "display, the layout derived after every message in `erx_winfs`", severity: :low) {
+  body(text: """
+    **display, the layout derived after every message in `erx_winfs`** ([design-display.md](design-display.md#windows-and-the-window-system)): `present/1` (`erlang/apps/erx_display/src/erx_winfs.erl`) asks the policy's `decorate/3` and builds every shown window's layout after each message, O(W) on the process that routes input. Settled by one `present/1` with 64 windows under `erx_wm_rio`, and pointer-motion latency with 64 windows open, against a `present/1` that returns at once, on HVF; fix: derive the layout only after a message that called the policy or changed the table.
+    """).
+  see(target: "docs/design-display.md#windows-and-the-window-system").
+}

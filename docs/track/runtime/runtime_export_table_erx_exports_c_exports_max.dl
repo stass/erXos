@@ -1,0 +1,11 @@
+item(id: :runtime_export_table_erx_exports_c_exports_max, title: "Runtime, export table, `erx_exports.c` `EXPORTS_MAX`", severity: :medium) {
+  body(text: """
+    Runtime, export table, `erx_exports.c` `EXPORTS_MAX`: pids and handed-out
+    aliases share the 16,384 entries, so a domain holding many handed-out names leaves no
+    room for the alias of its next cross-domain `gen_server:call`, and that call times out,
+    its reply reaching no one (design-runtime, "Representation and aliases"), however few
+    aliases the domain itself has active. A quota per peer (the item above) bounds what one peer
+    can make it hold; a separate bound for aliases would only move the limit.
+    """).
+  tag(name: :bug).
+}

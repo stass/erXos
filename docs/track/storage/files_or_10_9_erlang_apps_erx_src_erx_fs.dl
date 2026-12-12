@@ -1,0 +1,7 @@
+item(id: :files_or_10_9_erlang_apps_erx_src_erx_fs, title: "files, `erlang/apps/erx_files/src/erx_fs.erl`: an `atime_nsec` or `mtime_nsec` of 10^9...", severity: :low) {
+  body(text: """
+    files, `erlang/apps/erx_files/src/erx_fs.erl` (`setattr_changes/1`): an `atime_nsec` or `mtime_nsec` of
+    10^9 or more carries into the seconds, where `utimensat` answers `EINVAL`. Only a native program can send one.
+    """).
+  tag(name: :bug).
+}

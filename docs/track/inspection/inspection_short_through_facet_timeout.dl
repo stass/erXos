@@ -1,0 +1,8 @@
+item(id: :inspection_short_through_facet_timeout, title: "inspection, a short `timeout` through the facet", severity: :low) {
+  body(text: """
+    inspection, a short `timeout` through the facet (`erx_inspector.erl`, `route/4`): the caller gives up
+    but the facet's worker runs on to `inspect_query_max` and holds its in-flight slot, since the timeout is
+    not sent, so a program polling with short timeouts can make its session's other queries answer busy.
+    """).
+  tag(name: :bug).
+}

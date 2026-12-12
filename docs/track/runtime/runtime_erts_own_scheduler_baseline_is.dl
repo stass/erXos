@@ -1,0 +1,13 @@
+item(id: :runtime_erts_own_scheduler_baseline_is, title: "runtime, `otp/erts/lib_src/common/erl_misc_utils.c`: ERTS's own scheduler baseline is...", severity: :low) {
+  body(text: """
+    runtime, `otp/erts/lib_src/common/erl_misc_utils.c`: ERTS's own scheduler baseline is the
+    cpuset's uncapped CPU count, so a relative `+S :M` or `+S -N` resolves against it rather than the
+    pool's `S`, and on a cpuset over 32 CPUs, or with a rate below the cpuset (the storage and
+    network domains: `S` 1 on four CPUs), a relative flag meant to lower a count is refused. Taking
+    the baseline from the pool (`erx_boot_pool_plan`) would let the leading `-S`/`-SDcpu` go, and
+    with them `ProductionImage::Run.schedulers` (`tools/lib/erx/production_image.rb`), which still
+    counts the system domain's schedulers from its cpuset alone and so fails once a system share's
+    rate is below its CPUs.
+    """).
+  tag(name: :bug).
+}

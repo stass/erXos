@@ -1539,7 +1539,7 @@ Each test is paired with the fault that proves the code ran.
    quotas ([What the grants count](#what-the-grants-count)) and which
    needs no new request; a grant made at the first walk of `/svc/NAME`
    would need one, a request to the domain service. What the connections
-   cost is a watch-list item ([docs/track/performance.dl](track/performance.dl)).
+   cost is a watch-list item ([docs/track/performance](track/performance)).
 5. **Every service tree is at `/svc/NAME`.** Apps', configured domains'
    and the system domain's alike, named after the service row, with
    `/svc/start/rows` listing start rows alone; configured domains take no run

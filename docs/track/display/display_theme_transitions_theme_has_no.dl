@@ -1,0 +1,11 @@
+item(id: :display_theme_transitions_theme_has_no, title: "display theme, transitions: the theme has no `transition` rows and no `ui_transition`...", severity: :low) {
+  body(text: """
+    display theme, transitions (`abi/theme.txt`): the theme has no `transition` rows and no `ui_transition`
+    set, which [design-desktop-programs.md](design-desktop-programs.md#the-theme-one-declaration) and
+    [design-abi.md](design-abi.md#theme) declare (`press` 120 ms, `state` 160 ms, `reveal` 200 ms, each
+    `ease_out`), nor the generator's check of them.
+    """).
+  see(target: "docs/design-desktop-programs.md#the-theme-one-declaration").
+  see(target: "docs/design-abi.md#theme").
+  tag(name: :planned_feature).
+}

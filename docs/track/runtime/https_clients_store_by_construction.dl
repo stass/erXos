@@ -1,0 +1,11 @@
+item(id: :https_clients_store_by_construction, title: "HTTPS clients, the store by construction", severity: :medium) {
+  body(text: """
+    HTTPS clients, the store by construction (`tools/lib/erx/trust_store.rb`): build it from `config/trust/ORIGIN.md`'s
+    rows instead of a `*.pem` glob (which is case-insensitive on macOS and follows links): each recorded file a regular
+    file by `lstat`, its bytes matching the recorded SHA-256, one block decoding to exactly one DER certificate (two
+    certificates base64ed into one block, or an empty block, pass the form check today), and any other entry of the
+    directory refused. Build `cacerts.pem` and its receipt's hashes from that one read: `ReleaseFiles#trust_store`
+    reads the roots for the store and again for the receipt, so the two are not bound to the same bytes. Also assert in `release_files_test.rb` that the session and app scripts load `ssl` and `inets`.
+    """).
+  tag(name: :bug).
+}

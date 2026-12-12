@@ -1,0 +1,7 @@
+item(id: :bluetooth_release_store_grant_name, title: "bluetooth, the release store's grant name", severity: :low) {
+  body(text: """
+    bluetooth, the release store's grant name (`erx_bt_store:start_link/0`): the store awaits the
+    `bt_state` facet; the release store over the vault's `{state, "bt"}` facet needs the name it awaits.
+    """).
+  tag(name: :bug).
+}

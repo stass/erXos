@@ -1,0 +1,12 @@
+item(id: :ssh_stage_1_card_read_untested, title: "SSH stage 1, the card read untested", severity: :low) {
+  body(text: """
+    SSH stage 1, the card read untested
+    (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `medium_file/0`): the
+    host tests give the key callback a stand-in for the read of
+    `login_keys`; the read through `erx:cap(login_keys)` and
+    `erx_file_remote` runs in no test. A QEMU case whose medium holds
+    `authorized_keys` on its record volume, logging in with that key, would
+    run it.
+    """).
+  tag(name: :planned_feature).
+}

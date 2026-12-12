@@ -1,0 +1,10 @@
+item(id: :fixture_answers_only_kraken_ticker, title: "`kiosk/hvf-1cpu-quotes`: the fixture answers only Kraken's Ticker requests, not the...", severity: :medium) {
+  body(text: """
+    `kiosk/hvf-1cpu-quotes` (`tools/lib/erx/quotes_fixture.rb`, `tools/lib/erx/kiosk.rb`): the
+    fixture answers only Kraken's Ticker requests, not the OHLC history request the dashboard's [README](examples/dashboard/README.md#the-qemu-cell) ("The
+    QEMU cell") names, so each quote's history fails with a 404 and the cell does not check the
+    `quotes: QUOTE history N entries` lines the cell passes on.
+    """).
+  see(target: "examples/dashboard/README.md#the-qemu-cell").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :liberx_program_layer_channel_c_2, title: "liberx program layer, `liberx/program/channel.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/channel.c` (`frame_put`): a sender that finds room
+    takes it even while others wait, so a large frame can wait behind a steady stream of small
+    ones for as long as the stream lasts. A queue of waiters under the lock, whose head alone
+    publishes a need, would serve them in order.
+    """).
+  tag(name: :bug).
+}

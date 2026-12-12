@@ -1,0 +1,6 @@
+item(id: :network_one_interface_process_per, title: "network, one interface process per interface as a ceiling", severity: :medium) {
+  body(text: """
+    **network, one interface process per interface as a ceiling** ([design-network-stack.md](design-network-stack.md#residuals)): every frame of an interface is decoded in one process. Settled by the minimum-size frame rate one interface process keeps up with, on erXos's kernel and the Pi 4; fix: one interface process per receive queue.
+    """).
+  see(target: "docs/design-network-stack.md#residuals").
+}

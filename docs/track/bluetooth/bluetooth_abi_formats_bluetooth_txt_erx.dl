@@ -1,0 +1,8 @@
+item(id: :bluetooth_abi_formats_bluetooth_txt_erx, title: "Bluetooth, `abi/formats/bluetooth.txt` and `erx_bt_adv`", severity: :low) {
+  body(text: """
+    Bluetooth, `abi/formats/bluetooth.txt` and `erx_bt_adv`: `bt_ad_flags_octets` is declared
+    by hand rather than derived from the Flags structure `erx_bt_adv` builds, and `erx_bt_adv` does
+    not use it, so the manifest check's count and the builder agree only by the group test.
+    """).
+  tag(name: :bug).
+}

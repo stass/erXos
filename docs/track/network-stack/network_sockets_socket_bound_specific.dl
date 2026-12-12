@@ -1,0 +1,13 @@
+item(id: :network_sockets_socket_bound_specific, title: "network, sockets: a socket bound to a specific address and a port takes that address's...", severity: :medium) {
+  body(text: """
+    network, sockets (`erlang/apps/erx_net/src/erx_net_grant.erl`, `erx_net_bind`,
+    `erx_net_input:udp/3`): a socket bound to a specific address and a port takes that address's
+    datagrams from a socket another domain bound to `any` on the same port, since input tries the
+    specific binding first and the bind asks nothing of who holds the wildcard one; FreeBSD's
+    `in_pcbbind_setup` refuses such a bind with `EADDRINUSE` when the wildcard socket belongs to
+    another user. And within its `sockets` limit, 1,024 by default and at most 4,096, a grant can still hold a large share of the
+    ephemeral ports or of the ICMP echo identifiers. Refuse a specific bind over another grant's
+    wildcard one, as FreeBSD does across users.
+    """).
+  tag(name: :security_residual).
+}

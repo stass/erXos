@@ -1,0 +1,16 @@
+item(id: :benchmarks_record_comparison, title: "benchmarks, the record and the comparison", severity: :high) {
+  body(text: """
+    benchmarks, the record and the comparison (`tools/lib/erx/bench*.rb`,
+    [design-bench.md](design-bench.md#the-construction)): `Erx::BenchRecord` with its one writer and
+    `Erx::BenchCompare` with its band and verdicts and the side-by-side tables (`tools/erx bench table NAME` for the
+    board's) exist; still to build are FD32's predicate, the index under the program table, the existing runners moved into declarations in `tools/lib/erx/benches/` and the chain of name tests
+    in `tools/erx` deleted; and
+    the three fixes of [Fixing the existing tools](design-bench.md#fixing-the-existing-tools) (`g3`'s TCG ratio,
+    `otp-switch`'s observed switches, every runner's output under `build/bench`), with the guide's table in
+    `docs/guide/tracing.md` brought to match. Tests: the remaining tool rows of design-bench.md's Verification,
+    each with its seed. Open review point of the first slice: `slower` and `faster` are not yet held to a paired run.
+    """).
+  see(target: "docs/design-bench.md#the-construction").
+  see(target: "docs/design-bench.md#fixing-the-existing-tools").
+  tag(name: :major_initiative).
+}

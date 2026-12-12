@@ -1,0 +1,11 @@
+item(id: :programs_compatibility_double_fork, title: "programs, compatibility: `daemon()`, the double fork, toybox's `setsid` and...", severity: :low) {
+  body(text: """
+    programs, compatibility: `daemon()`, the double fork, toybox's
+    `setsid` and `nohup x &` cannot outlive their starter under "a program's
+    tree ends with it", and only "no `SIGHUP`" is in the compatibility
+    table. List them there as documented differences with tests
+    ([design-programs.md](design-programs.md#a-programs-end)).
+    """).
+  see(target: "docs/design-programs.md#a-programs-end").
+  tag(name: :bug).
+}

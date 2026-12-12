@@ -1,0 +1,6 @@
+item(id: :console_line_after_it_comes_back, title: "Console line after it comes back", severity: :medium) {
+  body(text: """
+    Console line after it comes back (erx_console.erl, `to_groups/2`): a session's output already sent to the line driver, up to 4 KiB, still reaches the line after `Ctrl-G`, `detach/0` or the session's end, after the console's notice, so it can draw a false prompt. Give the line back once the outstanding write is written, holding the groups' output until then.
+    """).
+  tag(name: :security_residual).
+}

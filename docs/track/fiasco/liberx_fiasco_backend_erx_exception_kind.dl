@@ -1,0 +1,10 @@
+item(id: :liberx_fiasco_backend_erx_exception_kind, title: "liberx Fiasco backend, `erx_fiasco_exception_kind`", severity: :low) {
+  body(text: """
+    liberx Fiasco backend, `erx_fiasco_exception_kind`
+    (`liberx/backend/fiasco/arch/aarch64/exception.c`): the exception class's position and the SError
+    class are written by hand, since `tools/erx sysreg refresh` refuses ESR_EL1, whose ISS layout
+    depends on EC; let the refresh keep the fields that do not (EC, IL) and generate them. The same
+    function reports alignment and breakpoint exceptions as `undefined`, though the ABI has both kinds.
+    """).
+  tag(name: :security_residual).
+}

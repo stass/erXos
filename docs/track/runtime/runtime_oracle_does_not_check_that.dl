@@ -1,0 +1,7 @@
+item(id: :runtime_oracle_does_not_check_that, title: "runtime, `tools/fuzz/release_names_fuzz.c`: the oracle does not check that an accepted...", severity: :low) {
+  body(text: """
+    runtime, `tools/fuzz/release_names_fuzz.c`: the oracle does not check that an accepted name is valid
+    UTF-8, and walks only an empty release, so the walk's cursor past the first name is not fuzzed.
+    """).
+  tag(name: :bug).
+}

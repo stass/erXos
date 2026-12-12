@@ -1,0 +1,11 @@
+item(id: :object_store_writes_state_word_kernel, title: "Object store, `kernel/core/object.c`: `erx_object_init` writes the state word and the...", severity: :medium) {
+  body(text: """
+    Object store, `kernel/core/object.c`: `erx_object_init` writes
+    the state word and the counts of any record it is given, so a call on a
+    published record would move it back to LIVE; add a `Callers` rule that
+    only the allocation funnel calls it once that funnel exists, and a
+    syntax-tree rule that within `object.c` only `erx_object_init`,
+    `erx_object_cap_remove` and `erx_object_close` write `state`.
+    """).
+  tag(name: :bug).
+}

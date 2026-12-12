@@ -1,0 +1,12 @@
+item(id: :programs_suite_case_checks_that_second, title: "programs suite, `tools/lib/erx/programs.rb`: the case checks that a second process is...", severity: :medium) {
+  body(text: """
+    programs suite, `tools/lib/erx/programs.rb` (`opener`): the case checks that a second process
+    is refused `einval` by every `port_control` command before and after its `port_connect/2`, which is
+    refused, and that the opener stays the owner and gets the exit status, but not docs/design-pipes.md's
+    full test: an `install/2` of the handler's own hand-off number from the second process, the
+    handler's install after it, and the seeded failure that drops `ERL_DRV_FLAG_ERX_NO_CONNECT`, under
+    which the second process's commands are answered. Its
+    command list `1..7` copies abi/erx_abi.txt's `program_control`.
+    """).
+  tag(name: :bug).
+}

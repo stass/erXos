@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_console_handoff, title: "Fiasco backend, the console handoff", severity: :medium) {
+  body(text: """
+    Fiasco backend, the console handoff (`liberx/backend/fiasco/service.c`, `service_log_take`): the log is
+    handed to the console at the log service's first take, so the early console stops before the console's driver
+    touches the UART only because `kernel_sup` starts `erx_syslog_sup` before `user_sup` starts `erx_console` and
+    `erx_syslog`'s first take reaches the service. A take refused before it does (`erx_log_nif`'s `take_nif` when
+    `enif_alloc` fails, which `erx_syslog:take/2` notes and goes on from) lets the driver start while the service still
+    polls records out to the UART, until a later take succeeds. Make the handoff part of the console's own start, a
+    synchronous take `erx_console` requires before its driver opens, so the order holds by construction.
+    """).
+  tag(name: :bug).
+}

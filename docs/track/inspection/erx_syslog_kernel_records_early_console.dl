@@ -1,0 +1,10 @@
+item(id: :erx_syslog_kernel_records_early_console, title: "erx_syslog: kernel records the early console wrote before the log service's first take...", severity: :low) {
+  body(text: """
+    erx_syslog ([design-log.md](design-log.md#the-kernels-records)): kernel records the early console
+    wrote before the log service's first take are not in `kernel/messages`; they are on the serial line and in
+    `/proc/kernel/log`. Read them once per boot with `erx_log:read/1`, below the first take's number, if previous
+    boots' early lines are wanted.
+    """).
+  see(target: "docs/design-log.md#the-kernels-records").
+  tag(name: :planned_feature).
+}

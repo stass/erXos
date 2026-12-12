@@ -1,0 +1,5 @@
+item(id: :log_service_record_past_rate_is_escaped, title: "log service, a record past the rate is escaped before it is dropped", severity: :low) {
+  body(text: """
+    **log service, a record past the rate is escaped before it is dropped** (`erx_syslog_core`, `write/4`): a domain at its rate still makes the system domain escape every record, up to 16 of 4 KiB per `write`, and its name with each; since escaping never shortens text, a record whose head and raw text already pass the rate could be dropped unescaped. Settled by `write/4`'s time for a domain past its rate under the flood above.
+    """).
+}

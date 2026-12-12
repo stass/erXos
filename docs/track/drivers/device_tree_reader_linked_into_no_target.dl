@@ -1,0 +1,8 @@
+item(id: :device_tree_reader_linked_into_no_target, title: "device-tree reader linked into no target", severity: :low) {
+  body(text: """
+    device-tree reader linked into no target (`tools/lib/erx/core_archive.rb`, `ROOT_TASK_SOURCES`): only the
+    host tests and the fuzz target compile `kernel/core/dt.c`; the root task links it with the package that hands
+    the tree over, and a target-only build break surfaces only then.
+    """).
+  tag(name: :bug).
+}

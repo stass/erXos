@@ -1,0 +1,8 @@
+item(id: :openssl_stack_protector_libcrypto_is, title: "OpenSSL, stack protector: libcrypto is built with `-fno-stack-protector`, as ERTS is...", severity: :low) {
+  body(text: """
+    OpenSSL, stack protector (`config/openssl/erxos-aarch64.conf`): libcrypto is built with `-fno-stack-protector`, as
+    ERTS is by `otp/xcomp/erl-xcomp-aarch64-unknown-erxos.conf`, though musl provides `__stack_chk_guard` and seeds it from
+    `AT_RANDOM`; decide for both whether `-fstack-protector-strong` is wanted.
+    """).
+  tag(name: :bug).
+}

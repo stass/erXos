@@ -1,0 +1,9 @@
+item(id: :include_erx_dom_h_erx_dom_devices_max, title: "`include/erx/dom.h`, `ERX_DOM_DEVICES_MAX`, `dom_boot_view.c`, `dom_core.c`", severity: :medium) {
+  body(text: """
+    `include/erx/dom.h`, `ERX_DOM_DEVICES_MAX` (8), `dom_boot_view.c`, `dom_core.c`: the per-domain device
+    limit counts devices of no kind, which get no give, record or memory, so a unit that lists every transport on a
+    QEMU virt page already holds 8 and the display domain can hold nothing more. Count driven devices only, since the
+    limit bounds gives and records.
+    """).
+  tag(name: :security_residual).
+}

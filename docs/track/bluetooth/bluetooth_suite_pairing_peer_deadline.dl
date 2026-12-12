@@ -1,0 +1,9 @@
+item(id: :bluetooth_suite_pairing_peer_deadline, title: "bluetooth suite, the pairing peer's deadline", severity: :low) {
+  body(text: """
+    bluetooth suite, the pairing peer's deadline (`BtPairPeer::SECONDS`, 900 s): the repeat peer stays connected
+    across its failed window, the pairing wait and its second window, which a slow run (TCG, a loaded
+    host) may stretch close to the deadline. Fix: derive the deadline from the steps the row's peer
+    spans, or give a peer that spans several windows a deadline of its own.
+    """).
+  tag(name: :planned_feature).
+}

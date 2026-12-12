@@ -1,0 +1,20 @@
+item(id: :packer_reports_least_root_memory, title: "manifest packer: report the least root_memory, and derive the site manifest's and the test cells' figures from it", severity: :medium) {
+  body(text: """
+    The packer derives each principal's memory and the apps row's
+    remainder, and the test cells grow root_memory by what the packer's
+    own check says an edit adds (Manifest::Edit.rooted, held_memory).
+    Three edits still reckon root_memory by hand: without_apps gives back
+    the apps floor from the limits session record by name, without its
+    record lanes, so the site manifest keeps the rest unpromised;
+    without_domain gives back a domain's stated limits and DMA, not its
+    lanes or a principal's one-page floor; and with_unit and moved_unit
+    grow it by DMA, which rooted then reckons again. held_memory reads
+    the figure from the RootMemoryShort refusal and runs a full check
+    per call. The packer should report the least root_memory and the
+    apps floor, and every edit derive from that report. The apps floor's
+    count (APPS_HELD, three sessions) also needs one statement that
+    design-app-model.md, design-system.md and design-packaging.md agree on.
+    """).
+  see(target: "docs/design-system.md#the-manifest").
+  tag(name: :planned_feature).
+}

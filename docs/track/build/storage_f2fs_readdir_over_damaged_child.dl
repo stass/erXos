@@ -1,0 +1,9 @@
+item(id: :storage_f2fs_readdir_over_damaged_child, title: "storage, F2FS readdir over a damaged child", severity: :low) {
+  body(text: """
+    storage, F2FS readdir over a damaged child (`erlang/apps/erx_f2fs/src/erx_f2fs_request.erl`,
+    `dirents/3`): an entry whose inode fails a check fails the whole readdir with `eio`, so one damaged
+    inode hides its directory's other names. Decide in design-f2fs.md's "Directories" whether such an
+    entry is left out, listed with its dentry's type and a qid without the generation, or fails the call.
+    """).
+  tag(name: :bug).
+}

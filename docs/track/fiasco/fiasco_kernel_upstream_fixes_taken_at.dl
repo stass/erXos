@@ -1,0 +1,21 @@
+item(id: :fiasco_kernel_upstream_fixes_taken_at, title: "Fiasco kernel, upstream fixes taken at 07ea18e1 that no erXos call reaches, so no case...", severity: :low) {
+  body(text: """
+    Fiasco kernel, upstream fixes taken at 07ea18e1 that no erXos call reaches, so no case tests them
+    ([design-fiasco.md](design-fiasco.md#upstream-security-fixes) asks a test of a reachable fix). The root alone
+    maps memory, each map from the page's one window mapping and none a grant (`vm.c`, `vm_map`); a domain holds no
+    task, factory or thread capability, and the root's receive window takes no map item (`vm.c`, `device_map`); only
+    the service controls threads, and it runs each after its `ex_regs` (`service.c`, `service_thread_steps`). So:
+    8bded60d's grant of a mapping that has a submap (`mapdb.cpp`, `Treemap_ops::mem_size`) is never made, and no
+    factory of the backend has a quota of its own, so every submap is charged to the root's one quota; 4be34cdc's
+    flush of a receiver mapping that precedes the sender's in one tree (`map_util.cpp`, `map`) never runs, since
+    every other mapping of a page is a child of its window mapping, which a map over it updates in place; d7cbdc42's
+    frame partly covered by a flush range that runs past its end (`mapdb.cpp`, `Treemap_ops::flush`) no caller
+    makes, since every flush range is a naturally aligned flexpage, which a frame either holds whole or lies within;
+    and 70d3a306's restart of a killed thread and kill of a never-started thread on an online CPU need a run before
+    `ex_regs` or a second controller. A change that makes one reachable (a grant, a domain's own task capability, a
+    run before `ex_regs`) brings that fix's case and seed with it. 09be8ba9 has its case, `native_threads`'
+    `unstarted_deleted`, seeded by `ERX_TEST_KILL_UNMIGRATED`.
+    """).
+  see(target: "docs/design-fiasco.md#upstream-security-fixes").
+  tag(name: :security_residual).
+}

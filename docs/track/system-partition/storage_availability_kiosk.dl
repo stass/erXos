@@ -1,0 +1,10 @@
+item(id: :storage_availability_kiosk, title: "storage, availability of the kiosk", severity: :medium) {
+  body(text: """
+    storage, availability of the kiosk: the kiosk and every app
+    wait on the storage domain that serves `system`, which in the default
+    configuration also serves the data partition; a crash of it stops every
+    app until it restarts. Measured by the boot-to-first-frame item of
+    [docs/track/performance](docs/track/performance).
+    """).
+  see(target: "docs/track/performance/README.md").
+}

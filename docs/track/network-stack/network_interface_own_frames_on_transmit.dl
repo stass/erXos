@@ -1,0 +1,12 @@
+item(id: :network_interface_own_frames_on_transmit, title: "network, the interface's own frames on transmit", severity: :low) {
+  body(text: """
+    network, the interface's own frames on transmit
+    ([design-network-stack.md](design-network-stack.md#residuals)):
+    ARP and neighbour-discovery answers, RSTs and SYN-ACKs share the
+    driver's transmit credit with clients' data, so a sender that keeps it
+    full delays resolution and handshakes. A small share of the credit
+    reserved for the interface's own frames would bound it.
+    """).
+  see(target: "docs/design-network-stack.md#residuals").
+  tag(name: :planned_feature).
+}

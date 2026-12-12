@@ -1,0 +1,10 @@
+item(id: :qemu_gate_cell_placement_tools_lib_erx, title: "QEMU gate cell placement, `tools/lib/erx/qemu_cells.rb`", severity: :low) {
+  body(text: """
+    QEMU gate cell placement, `tools/lib/erx/qemu_cells.rb`: only native_task declares `offload`, from its
+    measured 4-CPU HVF cell (about 42 s). Measure every suite's multi-CPU cell under HVF and declare `offload` where
+    one takes 30 s or more. The suites whose runs do not go through `QemuCells::Placement` (conformance,
+    native_libc_canary, medium_boot, production_image, block_device, net_device) never boot their local cells
+    side by side; move the ones that only boot `Qemu#run` without a disk or host link onto it.
+    """).
+  tag(name: :bug).
+}

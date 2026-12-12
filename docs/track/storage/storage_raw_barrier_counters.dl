@@ -1,0 +1,6 @@
+item(id: :storage_raw_barrier_counters, title: "storage, the raw barrier's counters", severity: :medium) {
+  body(text: """
+    storage, the raw barrier's counters (`erx_media_raw_barrier`): `writers` and `sent` copy what the raw process's opens, queue and current request already hold, so every site that queues or answers a request must feed the barrier its event; a forgotten `answered` hands volumes back early. Make the barrier's test read the derived facts instead.
+    """).
+  tag(name: :bug).
+}

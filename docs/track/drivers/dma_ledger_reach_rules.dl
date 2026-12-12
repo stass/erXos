@@ -1,0 +1,6 @@
+item(id: :dma_ledger_reach_rules, title: "DMA, the ledger's reach rules", severity: :low) {
+  body(text: """
+    DMA, the ledger's reach rules (`reach_rule_t` in `erx_device_ledger.c`): the endpoints a reach acts on are a flag (`whole_group`) and two masks (`named_states`, whose being nonzero means the named endpoint, and `holds`) beside the implicit binds-and-drops case, so a row can set several, where an enum would make that unwritable; the state preconditions in `erx_dma_ledger_reach_allows` (a drop neither disabled nor halted, a removal not busy, a held endpoint running or stopped and idle) are code, not columns, but the named endpoint's, which is `named_states`; and no test keeps the attempt to build a reach without its row (`ERX_REACHES`), which fails by construction (`&reach_##name` names an undeclared identifier).
+    """).
+  tag(name: :bug).
+}

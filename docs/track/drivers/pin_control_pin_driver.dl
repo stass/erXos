@@ -1,0 +1,14 @@
+item(id: :pin_control_pin_driver, title: "pin control, the pin driver", severity: :medium) {
+  body(text: """
+    pin control, the pin driver ([design-pinctrl.md](design-pinctrl.md#the-pin-driver)): no driver holds the pin
+    controller at run time and `/dev/gpio` ([design-header-io.md](design-header-io.md#devgpio)) is not built; the
+    system domain's root writes the on-board pins at boot (`kernel/core/bcm2711_pins.c`,
+    `liberx/backend/fiasco/bcm2711_pins.c`, `runtime_entry.c` `board_pins`) and keeps its mapping of the page writable
+    for the system domain's life. The pin driver takes that job over, and the root's core, shim, report and manifest
+    table are deleted with it. `hw/dts/raspi4b-uart3.dtso` names a pin group (`pinctrl-0`) that nothing reads; the same
+    pins are rows 4 and 5 of the header map.
+    """).
+  see(target: "docs/design-pinctrl.md#the-pin-driver").
+  see(target: "docs/design-header-io.md#devgpio").
+  tag(name: :planned_feature).
+}

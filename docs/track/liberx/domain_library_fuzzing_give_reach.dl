@@ -1,0 +1,9 @@
+item(id: :domain_library_fuzzing_give_reach, title: "domain library fuzzing, the give's reach", severity: :low) {
+  body(text: """
+    domain library fuzzing, the give's reach (`tools/fuzz/dom_core_fuzz.c`, the give section and
+    `fuzz_window_covered`): the fuzzed view holds two device entries, so a give of three or more devices, runs
+    joining several ranges, and a line shared by more than two devices are reached only by the host drivers. Widen the
+    view to `ERX_DOM_DEVICES_MAX` entries.
+    """).
+  tag(name: :stopgap_replacement).
+}

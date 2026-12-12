@@ -1,0 +1,6 @@
+item(id: :log_service_flood_at_256_domains_full, title: "log service, a flood at 256 domains' full rate", severity: :low) {
+  body(text: """
+    **log service, a flood at 256 domains' full rate** (`erx_syslog`, [design-log.md](design-log.md#performance)): 4 MiB a second rendered and escaped by one process. Settled by lines per second and a `write`'s latency under it.
+    """).
+  see(target: "docs/design-log.md#performance").
+}

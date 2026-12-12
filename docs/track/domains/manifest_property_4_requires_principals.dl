@@ -1,0 +1,12 @@
+item(id: :manifest_property_4_requires_principals, title: "Manifest property 4 requires the principals' CPU grants together to fit within the...", severity: :medium) {
+  body(text: """
+    Manifest property 4 (`tools/lib/erx/manifest.rb`, `normalize_principals`) requires the principals' CPU
+    grants together to fit within the `users` share, and every board manifest gives the system principal all of
+    `users`, so docs/design-apps.md's own example app principal (`principal clock`, `grant @share.users`) fails the
+    manifest check. The rule for dividing `users` among principals is undecided; the `apps` QEMU suite splits it in
+    its own test manifest (`Erx::Apps::SPLIT`: root takes three quarters, the app the last quarter). Once decided,
+    record it in docs/design-apps.md or docs/design-system.md, fix the example and put the split in the board
+    manifests.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :wifi_seam_core_while_one_runs_requests, title: "WiFi seam core: a `scan` while one runs, and the requests `port`, `auth_frame` and...", severity: :low) {
+  body(text: """
+    WiFi seam core (`erx_bwfm_mlme:step/3`): a `scan` while one runs, and the
+    requests `port`, `auth_frame` and `auth_result`, have no clause; the station never
+    sends a second scan and the chip process routes none of the other three yet, but
+    each would end the chip process with `function_clause`. Answer each as the design
+    states when its package lands.
+    """).
+  tag(name: :bug).
+}

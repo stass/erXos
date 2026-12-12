@@ -1,0 +1,10 @@
+item(id: :n_0_2_on_fiasco_liberx_backend_entropy_c, title: "0.2 on Fiasco, `liberx/backend/fiasco/entropy.c`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco/entropy.c` (`erx_fiasco_entropy_init`): the release case "release
+    entropy" ([design-fiasco.md](design-fiasco.md#the-call-table)) is not written, since no harness boots a release
+    image; the refusal and its end are judged only on the host (`test/host/fiasco_entropy_test.rb`). Write the QEMU
+    case, with its seeded fault, once a release image boots under the harness.
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,12 @@
+item(id: :storage_slot_windows_six_slot_writer, title: "storage, slot windows: the six slot-writer windows are held by the system domain, as...", severity: :low) {
+  body(text: """
+    storage, slot windows (`config/manifest/qemu-virt-development.txt`,
+    `tools/lib/erx/manifest.rb` property 8): the six slot-writer windows (`boot_a`,
+    `boot_b`, `system_a`, `system_b`, `boot_selection`, `reset_count`) are held by the system domain, as property
+    8 requires of the slot writer, but their driver runs in the storage domain and no
+    grant carries slot writes from the storage domain to the system domain, so the rows
+    describe a grant nothing implements. The slot writer needs that grant (a facet of the
+    storage domain's driver, or the device service's window grants, PW1) before it writes.
+    """).
+  tag(name: :planned_feature).
+}

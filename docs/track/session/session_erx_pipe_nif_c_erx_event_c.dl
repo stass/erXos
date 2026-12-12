@@ -1,0 +1,10 @@
+item(id: :session_erx_pipe_nif_c_erx_event_c, title: "session, `erx_pipe_nif.c` and `erx_event.c`", severity: :medium) {
+  body(text: """
+    session, `erx_pipe_nif.c` and `erx_event.c`: each ring of a session end's doorbell is one
+    `{erx_pipe_ready, _, _}` message, uncoalesced, so while an end waits (bits set for that wait only) a
+    co-reader that loops on the lock or a writer's repeated crossings can queue many messages before the
+    owner reads again, and `erx_pipe_srv:retry/2` leaves the extras in the mailbox. Coalesce per end (a
+    ready-sent flag the next `nif_read` re-arms), as a program's doorbell counts triggers once.
+    """).
+  tag(name: :bug).
+}

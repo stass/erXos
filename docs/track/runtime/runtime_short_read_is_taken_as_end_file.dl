@@ -1,0 +1,10 @@
+item(id: :runtime_short_read_is_taken_as_end_file, title: "runtime, `file:copy_opened_int/4`: a short read is taken as end of file, and...", severity: :medium) {
+  body(text: """
+    runtime, `file:copy_opened_int/4`: a short read is taken as end of file, and
+    `erx_file_remote:read/2` may answer fewer bytes than asked, so a copy from a remote
+    file into a local one could stop early and still answer `{ok, N}`. Unreachable today
+    (the `/tmp` server answers whole units and the release tree is read-only). Either the
+    loop reads until `eof` or `erx_file_remote` fills each read.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :build_tests_audit_erxos_attribution_llvm, title: "build, tests: the audit's erXos attribution, `llvm_registry`...", severity: :medium) {
+  body(text: """
+    build, tests: the audit's erXos attribution
+    (`erxos_source`, `attribute_erxos`, `erxos_addition`), `llvm_registry`,
+    `StackProofRun.call(archive:)`'s mismatch refusal, and the archive's
+    replacement of an existing output have no host tests; the real build's
+    complete audit is their only check. `erxos_notice?` also accepts any
+    SPDX expression containing `BSD-2-Clause`; parse it with
+    `Attribution`'s parser instead.
+    """).
+  tag(name: :bug).
+}

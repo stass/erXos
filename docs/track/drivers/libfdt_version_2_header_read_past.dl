@@ -1,0 +1,10 @@
+item(id: :libfdt_version_2_header_read_past, title: "libfdt, a version 2 header read past", severity: :low) {
+  body(text: """
+    libfdt, a version 2 header read past (`fiasco/libfdt/lib/contrib/fdt.c:139-142`, `fdt_check_header`):
+    the strings block's size, which version 3 added, is read and checked whatever the header's version, so
+    `fdt_check_full` on a 32-byte buffer claiming version 2 reads 4 bytes past it (found by `dt_fuzz`).
+    `erx_dt_accept` refuses a buffer shorter than the version 17 header first. Check the field only from version 3,
+    in this copy and in Fiasco's `fiasco/kernel/src/lib/libfdt`.
+    """).
+  tag(name: :bug).
+}

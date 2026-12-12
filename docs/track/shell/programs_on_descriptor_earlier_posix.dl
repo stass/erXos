@@ -1,0 +1,9 @@
+item(id: :programs_on_descriptor_earlier_posix, title: "programs, `posix_spawn_file_actions_addfchdir_np` on a descriptor an earlier `addopen`...", severity: :low) {
+  body(text: """
+    programs, `posix_spawn_file_actions_addfchdir_np` on a descriptor an earlier `addopen` of the same spawn
+    made fails with `ENOTSUP` (`liberx/program/spawn_plan.c`, `fchdir_error`): the plan cannot tell before the open
+    is made whether it is a directory. It fails safe. Let the plan's working directory be such an open, checked by
+    the handler at the spawn, once directory descriptors exist.
+    """).
+  tag(name: :bug).
+}

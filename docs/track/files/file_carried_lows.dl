@@ -1,0 +1,11 @@
+item(id: :file_carried_lows, title: "files, the carried getattr's remaining Lows", severity: :low) {
+  body(text: """
+    A late reply after an image's end counts in `erx_file_dropped` like a faulty one; `attr/1` in
+    erx_prog_handler_core.erl is a second #file_info-to-attributes converter beside the path stat's
+    `stat/1`, with qid type, blksize, blocks and nanoseconds 0 and a time before 1970 answered
+    EOVERFLOW; a `nofollow`
+    empty-path getattr answers enotsup. The path stat's `stat/1` lost its seeded faults with the
+    slot getattr's tests.
+    """).
+  see(target: "docs/design-file-requests.md#waiting").
+}

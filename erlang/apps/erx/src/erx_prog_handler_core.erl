@@ -173,7 +173,7 @@ own table, never the table the directory was opened over, so a directory a
 starter handed on reaches nothing its child's table does not
 (design-file-requests.md, "Descriptions"). It retraces the place by
 name rather than walking from the directory's node
-(docs/track/files.dl, programs_dir_open_resolves_by_name); an open not in
+(docs/track/files, programs_dir_open_resolves_by_name); an open not in
 the table is `ebadf`, and a file's `enotdir`. A `readlink` answers the link's
 text, `eio` for one the protocol cannot carry.
 
@@ -1517,7 +1517,7 @@ spawn_asked(#core{children = Children, opens = Opens} = C, Slot, Path, #{fds := 
 %% name instead, for an open the requester does not hold, and for a dup of
 %% none, which names no end or open; the grammar refuses a dup of a dup. A
 %% socketpair's ends are enotsup: the child's start carries one hand-off per
-%% descriptor (docs/track/session.dl, "a spawn's socketpairs").
+%% descriptor (docs/track/session, "a spawn's socketpairs").
 spawn_fds(Fds, Opens) ->
     Named = [Named || {_, {Kind, _} = Named} <- Fds, Kind =:= pipe orelse Kind =:= open]
         ++ [Core || {_, {core, _, _} = Core} <- Fds],

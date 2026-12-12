@@ -1,0 +1,21 @@
+item(id: :boot_security_on_raspberry_pis, title: "boot security on the Raspberry Pis", severity: :medium) {
+  body(text: """
+    boot security on the Raspberry Pis: secure boot as an
+    installation option with each slot's measurement; anti-rollback where a
+    board offers a counter that its trust root checks before the kernel
+    (neither Pi does), the counter taking the committed slot's security
+    version at each commit and the spare allowed below it, while without one
+    the floor is the running system's security version, which rises only at
+    commit; and a TPM 2.0 driver over SPI for add-on modules, an Erlang
+    driver in the vault's domain
+    ([design-platforms.md](design-platforms.md)). The firmware's check of a signed `boot.img` costs
+    its size over the checking rate, 7.6 s for 95 MB on the desk's Pi 4
+    ([design-platforms.md](design-platforms.md#trust-in-the-boot)), so the installation lands with the
+    small boot image (`storage_platforms_pi_4_boot_image`), which holds the slot's `boot.img` to the
+    board's boot-time budget.
+    """).
+  see(target: "docs/design-platforms.md").
+  see(target: "docs/design-platforms.md#trust-in-the-boot").
+  needs(on: :storage_platforms_pi_4_boot_image).
+  tag(name: :planned_feature).
+}

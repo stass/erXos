@@ -1,0 +1,10 @@
+item(id: :domain_library_every_crash_area_is_16, title: "domain library, `liberx/system/dom_core.c`: every crash area is `ERX_CRASH_SIZE`, 16...", severity: :medium) {
+  body(text: """
+    domain library, `liberx/system/dom_core.c` (`dom_check_sizes`): every crash area is
+    `ERX_CRASH_SIZE`, 16 KiB, not design-runtime.md's per-domain size with its 1 MiB default, so
+    a full dump arrives truncated with its slogan intact, and the design's one-page crash area
+    test cannot be written: `limits.crash` never reaches the view. Take the size from the
+    startup limits and add that test.
+    """).
+  tag(name: :bug).
+}

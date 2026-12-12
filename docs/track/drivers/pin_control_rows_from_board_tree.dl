@@ -1,0 +1,9 @@
+item(id: :pin_control_rows_from_board_tree, title: "pin control, rows from a board's tree", severity: :low) {
+  body(text: """
+    pin control, rows from a board's tree ([design-pinctrl.md](design-pinctrl.md#rows-from-a-boards-tree)):
+    `erx_dt`'s pin query, the two group decoders and their fuzz targets, built for the first board that needs them, on
+    open decision 4.
+    """).
+  see(target: "docs/design-pinctrl.md#rows-from-a-boards-tree").
+  tag(name: :planned_feature).
+}

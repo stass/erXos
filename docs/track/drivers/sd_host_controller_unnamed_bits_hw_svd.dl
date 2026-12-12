@@ -1,0 +1,10 @@
+item(id: :sd_host_controller_unnamed_bits_hw_svd, title: "SD host controller, `hw/svd/sdhci/sdhci.svd`, unnamed bits", severity: :medium) {
+  body(text: """
+    SD host controller, `hw/svd/sdhci/sdhci.svd` (docs/design-storage.md, "The SD host controller"), unnamed
+    bits: the file names only the bits FreeBSD's `sdhci.h` names, so `write_field/4` writes every other bit of a word
+    back as zero. In `CONTROL0` that is the block gap control byte's read wait control and interrupt at block gap
+    (bits 18 and 19) and the wakeup control byte: a driver's field write to `CONTROL0` clears them. Programmed
+    I/O sets none of them.
+    """).
+  tag(name: :stopgap_replacement).
+}

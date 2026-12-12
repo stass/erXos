@@ -1,0 +1,14 @@
+item(id: :shell_console_end_input_on_unmarked_line, title: "shell and console, the end of input on an unmarked line in `edlin`'s mode", severity: :medium) {
+  body(text: """
+    shell and console, the end of input on an unmarked line in `edlin`'s mode (`otp/lib/stdlib/src/edlin.erl`
+    `finished/4`, `otp/lib/kernel/src/group.erl` `xterm/3`): as on stock, `edlin` finishes the line and hands no end of
+    input on, and `group` reads the line, which has no newline, as an unfinished one and asks for more, so a read
+    of a group in `edlin`'s mode, a shell's on a console line with a terminal (`erx_console` `group_options/1`), never
+    ends at the end of input, even on an empty line, and the console sends `eof` once. Only a line of a read that lost input, which `edlin` drops, ends the read (edit 81
+    of [design-runtime.md](design-runtime.md)). Decide whether every line should: `edlin` would hand the end on
+    after any line, and `group` would read the line, if it has text, and then the end, as its dumb mode does, with a
+    test beside `test/host/edlin_lost_test.rb`'s end-of-input case.
+    """).
+  see(target: "docs/design-runtime.md").
+  tag(name: :planned_feature).
+}

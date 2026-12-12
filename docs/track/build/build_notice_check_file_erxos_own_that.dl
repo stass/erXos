@@ -1,0 +1,13 @@
+item(id: :build_notice_check_file_erxos_own_that, title: "build, notice check: a file of erXos's own that declares...", severity: :low) {
+  body(text: """
+    build, notice check (`tools/lib/erx/pack_provenance.rb`,
+    `attribute`): a file of erXos's own that declares `BSD-2-Clause AND
+    Unicode-3.0` (`build/gen/erlang/apps/erx/src/erx_text_tables.erl`,
+    `build/gen/tools/generated/terminal_tables.rb`) takes the non-import branch, which
+    attaches only `LICENSE` and the file's header and never reads the notice
+    profile, so the checked `Unicode-3.0` document does not reach its notice.
+    Unverified that these files reach a packed image's records; if they do,
+    look up the profile for the selected grants other than erXos's own.
+    """).
+  tag(name: :bug).
+}

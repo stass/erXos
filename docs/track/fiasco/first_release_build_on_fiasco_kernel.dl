@@ -1,0 +1,9 @@
+item(id: :first_release_build_on_fiasco_kernel, title: "first release build on Fiasco, `fiasco/kernel`", severity: :medium) {
+  body(text: """
+    first release build on Fiasco, `fiasco/kernel`: Fiasco's map refuses a user mapping writable and executable at
+    once, with a test whose seeded failure removes the check; an estimate of tens of lines, unverified
+    ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)).
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-fiasco-build").
+  tag(name: :major_initiative).
+}

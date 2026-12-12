@@ -1,0 +1,10 @@
+item(id: :genet_hosted_controller_otp_erts, title: "GENET, `otp/erts/emulator/nifs/erxos/erx_device_genet_model.c`: the hosted controller...", severity: :low) {
+  body(text: """
+    GENET, `otp/erts/emulator/nifs/erxos/erx_device_genet_model.c`: the hosted controller model resets its
+    stop count at every DMA control store, so with stop reads above 0 a stop rewritten at each call never
+    shows, and the hosted stand-in (`erx_device.c`) runs with 0; the harness's engine counts only from a stop
+    of a running engine. The model counts as the harness does, then a hosted case where `stop_register_ring/1` answers
+    `ebusy` a few times drives `erx_genet`'s `retry_busy/3` and the `dma_stop` refusal through `init/1`.
+    """).
+  tag(name: :stopgap_replacement).
+}

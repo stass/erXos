@@ -1,0 +1,6 @@
+item(id: :runtime_login_session_that_has_had, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: a login's session that has had the...", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: a login's session that has had the line and keeps ending (a shell that dies at its first input) is started again without limit, a domain build each round; throttle it as FreeBSD's init throttles a getty that keeps failing, and say so on the line.
+    """).
+  tag(name: :bug).
+}

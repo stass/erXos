@@ -1,0 +1,13 @@
+item(id: :tests_program_window, title: "tests, a program's window", severity: :medium) {
+  body(text: """
+    tests, a program's window (docs/design-files.md, Verification, "A program's window" and the
+    cases after it): `test/erlang/erx_win_dev_tests.erl` covers the display's side over a real `erx_winfs`
+    with the test as the tree's 9P client: the corpus as plain-name walks, a window removed and remade (its
+    label checked, not its rectangle), a resize read through `ctl`, a killed connection, and the clipboard's
+    fids. Still open: the corpus through a test program and the handler's resolver (`/dev/kbd/../ctl`,
+    `/dev/./wctl`, `mkdir /dev/w1`), a `d` drawn after a resize and its present at the new size, the seeded
+    trees that relay any name to the window's directory or walk each relayed open by name, the descriptor
+    case, the refused-rectangle resize and the child case.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :bluetooth_start_effects_erx_pl011, title: "bluetooth, `erx_pl011`'s start effects", severity: :medium) {
+  body(text: """
+    bluetooth, `erx_pl011`'s start effects (`run/3`, `discard/2`): `program/1`'s step lists are tested, but no
+    test runs the steps over the device stand-in (`test/erlang/stand_in/erx_device.erl`), so a drain that ignores `RXFE`
+    or its bound, or a step sent to the wrong register, passes; trace `keep` against the sequence it replaced and the
+    drain's two stops. With it, [Low]: between a line driver's end and its fresh start, through a reset's off wait,
+    and after a reset that fails, the UART keeps the old driver's `IMSC`, so a controller's bytes raise a line it shares with the host link with no
+    driver to clear them; the old driver could mask it as it ends.
+    """).
+  tag(name: :planned_feature).
+}

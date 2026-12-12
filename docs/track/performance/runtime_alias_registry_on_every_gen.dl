@@ -1,0 +1,5 @@
+item(id: :runtime_alias_registry_on_every_gen, title: "runtime, the alias registry on every `gen_server:call`", severity: :medium) {
+  body(text: """
+    **runtime, the alias registry on every `gen_server:call`.** Each call's alias monitor inserts into `erx_alias.c`'s striped table under a mutex and removes at the reply, and every local reference that `binary_to_term/1` or a frame decodes looks the registry up, then the magic table. Settled by 100,000 local `gen_server:call`s on 1 and 4 schedulers on HVF against the parent, with stripe-lock contention from `lcnt`.
+    """).
+}

@@ -1,0 +1,8 @@
+item(id: :usb_flush_sends_synchronize_cache_erlang, title: "USB, `erlang/apps/erx_usb/src/erx_usb_bot_core.erl`: a flush sends SYNCHRONIZE CACHE...", severity: :low) {
+  body(text: """
+    USB, `erlang/apps/erx_usb/src/erx_usb_bot_core.erl`: a flush sends SYNCHRONIZE CACHE even when nothing was
+    written since the last one (the raw window flushes before the first write of a boot); FreeBSD's da driver makes
+    such a flush a no-op (sys/cam/scsi/scsi_da.c:3478-3490 at 95719d8a, DA_FLAG_DIRTY). Skip it when the medium is clean.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :tree_boots_otp_test_integration_runtime, title: "`test/integration/runtime_prim_file_test.rb`: its tree boots OTP's...", severity: :low) {
+  body(text: """
+    `test/integration/runtime_prim_file_test.rb` (`build_fixture`): its tree boots OTP's `bootstrap/bin/start.boot`,
+    whose kernel and stdlib specifications are the bootstrap's (11.0.3, 8.0.4), not the release's. The transcript it
+    compares does not read them; boot it from `OracleHosted.write_boot_script` so no hosted tree carries them.
+    """).
+  tag(name: :bug).
+}

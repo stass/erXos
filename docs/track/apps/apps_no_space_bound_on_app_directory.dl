@@ -1,0 +1,11 @@
+item(id: :apps_no_space_bound_on_app_directory, title: "apps, no space bound on an app's `data` directory", severity: :medium) {
+  body(text: """
+    apps, no space bound on an app's `data` directory (`erx_storage_data`, the `apps` rule;
+    [design-packaging.md](design-packaging.md#where-an-apps-files-lie)): every app that needs `data` writes to
+    the one data volume that also holds root's home, `/data/etc/rc.conf`, `packages/`, the bond store and
+    `ssh/`, with no quota or reserve, so one app can fill it and make the system's writes fail with `enospc`.
+    A security residual: a per-app quota, or a reserve the system's grants keep, in the storage service.
+    """).
+  see(target: "docs/design-packaging.md#where-an-apps-files-lie").
+  tag(name: :major_initiative).
+}

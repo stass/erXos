@@ -1,0 +1,10 @@
+item(id: :build_native_jit_copy_stamp, title: "build, the native-jit copy's stamp", severity: :low) {
+  body(text: """
+    build, the native-jit copy's stamp (`tools/lib/erx/native_jit_runtime.rb`, `otp/erts/emulator/Makefile.in`
+    `$(ASMJIT_PCH_OBJ)`): the stamp has no compiler version or clang resource-header identity, so after an LLVM
+    upgrade moves the resource directory clang may refuse the old asmjit PCH and nothing restarts the copy
+    (inferred, not checked against clang's source). Fix by construction: a PCH-inputs stamp file the PCH rule
+    depends on, so OTP's make rebuilds the PCH itself.
+    """).
+  tag(name: :bug).
+}

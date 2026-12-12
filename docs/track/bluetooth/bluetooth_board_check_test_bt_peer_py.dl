@@ -1,0 +1,10 @@
+item(id: :bluetooth_board_check_test_bt_peer_py, title: "Bluetooth board check, `test/bt/board_peer.py` and `Erx::BleBumbleCheck.read_levels`", severity: :low) {
+  body(text: """
+    Bluetooth board check, `test/bt/board_peer.py` and `Erx::BleBumbleCheck.read_levels`: only reads follow the
+    level `abi/gatt` declares on the link with no key; a write's read-back and a subscription's configuration write
+    expect success, so a declaration such as `write open read encrypted` or `notify encrypted` fails a correct board.
+    No declaration has one. Pass every access's level, and refuse a service UUID declared twice in `GattDecl.parse_all`
+    (the peer's `service/characteristic` label would collide).
+    """).
+  tag(name: :bug).
+}

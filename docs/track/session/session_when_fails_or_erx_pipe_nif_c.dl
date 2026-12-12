@@ -1,0 +1,9 @@
+item(id: :session_when_fails_or_erx_pipe_nif_c, title: "session, `erx_pipe_nif.c`: when `enif_alloc_env` fails, a `closed`, `drained` or...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.c`: when `enif_alloc_env` fails, a `closed`, `drained` or
+    `pipe_server_lost` notice is dropped, so a closed end never reaches the server (no eof or `EPIPE`
+    follows) or a drained lane is never forgotten. Out of memory only; retry from the next call or
+    preallocate one environment per end.
+    """).
+  tag(name: :bug).
+}

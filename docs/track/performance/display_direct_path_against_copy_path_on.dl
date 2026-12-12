@@ -1,0 +1,5 @@
+item(id: :display_direct_path_against_copy_path_on, title: "display, the direct path against the copy path on a confined virtio-gpu", severity: :low) {
+  body(text: """
+    **display, the direct path against the copy path on a confined virtio-gpu**, once erXos's kernel runs the device behind the IOMMU. Settled by the frame time of a full-screen redraw on each.
+    """).
+}

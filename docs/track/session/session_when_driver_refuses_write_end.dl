@@ -1,0 +1,12 @@
+item(id: :session_when_driver_refuses_write_end, title: "session, `erx_prog_handler_core`: when the driver refuses the write end's install...", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler_core` (`pipe`): when the driver refuses the write end's install
+    after the read end's, the handler closes both ends at the pipe server, but the read end's copies
+    and its doorbell's bind stay in the program's table, untold to the program, until it ends; on
+    Fiasco they hold a few capability slots and the pipe's objects, outside the session's `pipes`
+    quota, which the closes freed. Give the program driver an
+    uninstall of a hand-off's copies, or install both ends as one hand-off that passes whole or not
+    at all.
+    """).
+  tag(name: :bug).
+}

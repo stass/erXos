@@ -1,0 +1,9 @@
+item(id: :runtime_mount_point_answer_erx_file, title: "runtime, `erx_file_remote`: `del_dir`, `delete` and `rename` of a mount point answer...", severity: :low) {
+  body(text: """
+    runtime, `erx_file_remote`: `del_dir`, `delete` and `rename` of a mount point answer `ebusy` only
+    when the point is the tree's root; a bind of a directory below the root is removed or renamed through the
+    bind where Linux answers `ebusy`; the remote answer's place says so (`Names =:= Root`), so the check is one
+    comparison in `remove`, `renamed` and `make` once `Try` receives the place.
+    """).
+  tag(name: :bug).
+}

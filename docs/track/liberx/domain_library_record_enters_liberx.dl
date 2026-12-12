@@ -1,0 +1,11 @@
+item(id: :domain_library_record_enters_liberx, title: "domain library, `liberx/system/dom_apply.c`: the record enters `ERX_DOM_ENDED`...", severity: :low) {
+  body(text: """
+    domain library, `liberx/system/dom_apply.c` (`erx_dom_lib_record`): the record
+    enters `ERX_DOM_ENDED` whatever `teardown_apply` and its own-budget destroy returned,
+    and `dom_system_reserve` stops counting an ended configured domain's grant because its
+    group went with that budget; a failed destroy would leave the group under `system`
+    uncounted, so a restart of its row could pass the reserve. Enter ENDED only on a
+    destroy that succeeded, or keep such a record counted.
+    """).
+  tag(name: :bug).
+}

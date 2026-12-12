@@ -1,0 +1,6 @@
+item(id: :live_large_load_against_30_s_deadline, title: "live, a large load against `erx_code`'s 30 s deadline", severity: :low) {
+  body(text: """
+    **live, a large load against `erx_code`'s 30 s deadline.** A load into a supervised domain that does not answer within 30 s stops that domain, which loses its running state ([design-live.md](design-live.md#code-from-the-host), "The deadline"), and the 30 s cover the code server's fetch of every piece over the domain's lane and `prepare_loading` and `finish_loading` of the whole batch, up to the 16 MiB `overlay` limit. Settled by a `tools/erx bench` workload, to be written, that loads a 16 MiB batch of new modules into an idle interpreter domain and a BeamAsm domain, on the Raspberry Pi 4 and under TCG on QEMU virt, timed from the load's send to the code server's answer: nothing to act on while the slowest stays well under 30 s; otherwise lower the `overlay` limit or scale the deadline with the batch.
+    """).
+  see(target: "docs/design-live.md#code-from-the-host").
+}

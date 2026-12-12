@@ -1,0 +1,7 @@
+item(id: :bench_cells_have_no_acts_their_cells_are, title: "bench, `rate` cells: `exec-loop` and `shell-script` have no acts, and their cells are...", severity: :medium) {
+  body(text: """
+    bench, `rate` cells (`rate_cells`, `bench/peer/erx_peer_bench.c`): `exec-loop` and `shell-script` have
+    no acts, and their cells are reported `unsupported`.
+    """).
+  tag(name: :planned_feature).
+}

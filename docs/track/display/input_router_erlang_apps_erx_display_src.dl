@@ -1,0 +1,10 @@
+item(id: :input_router_erlang_apps_erx_display_src, title: "`erlang/apps/erx_display/src/erx_input.erl`, The input router", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_input.erl`, [The input router](design-display.md#the-input-router):
+    a tick moves a repeat's time one period on from its last, as the design says, so after the window system
+    stalls for a while each following tick sends one repeat at once until the repeat catches up with the clock.
+    Settle in the design whether a late repeat skips to the next period after the tick.
+    """).
+  see(target: "docs/design-display.md#the-input-router").
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,12 @@
+item(id: :liberx_fiasco_backend_fault_gate_c, title: "liberx Fiasco backend, `liberx/backend/fiasco/fault_gate.c`", severity: :medium) {
+  body(text: """
+    liberx Fiasco backend, `liberx/backend/fiasco/fault_gate.c` (`erx_fiasco_gate_fault`): a
+    fault takes any free entry of its space's pool, since Fiasco's fault message names only the task, so
+    its record's thread is unknown and design-fiasco.md's "a fault in its thread's record" does not
+    hold. A task that reaps a faulted thread and faults again at that index can run its pool out, and
+    later records are dropped. A Fiasco gate per thread, labelled with task and index, as each thread's
+    pager would name the thread and make the bound hold by construction; decide whether that is worth it
+    on Fiasco or a residual until erXos's kernel.
+    """).
+  tag(name: :bug).
+}

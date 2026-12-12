@@ -1,0 +1,9 @@
+item(id: :tests_suite_checkpoint_timed_out_on_test, title: "tests, `test`: the `medium_boot` suite's `release-shell` checkpoint timed out on the...", severity: :medium) {
+  body(text: """
+    tests, `test`: the `medium_boot` suite's `release-shell` checkpoint timed out on the first run after a
+    fresh tree twice (master ee3bfe47 and branch mb-incr), the 1-CPU boot's serial log showing the shell's banner
+    interleaved with the domain ERTS's "hold executor slots" line; the next runs passed. Find whether the checkpoint
+    needs a whole line that concurrent console writers can split.
+    """).
+  tag(name: :bug).
+}

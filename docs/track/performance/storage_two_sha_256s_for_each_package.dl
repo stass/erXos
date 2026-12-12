@@ -1,0 +1,6 @@
+item(id: :storage_two_sha_256s_for_each_package, title: "storage, two SHA-256s for each package block read through the `system` tree", severity: :low) {
+  body(text: """
+    **storage, two SHA-256s for each package block read through the `system` tree.** The storage domain checks every system-partition block against the partition's root hash and the client checks it again against its package's tree ([design-storage.md](design-storage.md#the-system-tree)), twice where an installed package's block is hashed once; a supplement file's blocks are hashed the same twice ([design-storage.md](design-storage.md#performance)). Measure the same 64 KiB reads and Doom's load from an image package and from the same package installed, on QEMU `virt` under HVF and the Pi 4. Fix: a larger cache of checked blocks in the backend; none that drops either check.
+    """).
+  see(target: "docs/design-storage.md#the-system-tree").
+}

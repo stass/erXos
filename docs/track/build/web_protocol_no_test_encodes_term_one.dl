@@ -1,0 +1,12 @@
+item(id: :web_protocol_no_test_encodes_term_one, title: "`test/host/erx_web_proto_test.rb`, Web protocol: no test encodes a term one past each...", severity: :medium) {
+  body(text: """
+    `test/host/erx_web_proto_test.rb`, [Web protocol](design-abi.md#web-protocol): no test encodes a
+    term one past each bound in both languages; every encoded term is in bounds or came from a decoder, so an
+    encoder that stopped refusing an over-bound list, text or integer would pass. Erlang's encoder refuses
+    over-long bytes and texts as `too_long` and over-count lists as `too_many`, as both decoders do, which
+    `erx_web_conn` relies on to end a view `too_large`; the TypeScript encoder still answers `bad_term` there. Make
+    it match, then a table-driven case over `type/1` and `TYPES` expecting the same reason from both closes it.
+    """).
+  see(target: "docs/design-abi.md#web-protocol").
+  tag(name: :stopgap_replacement).
+}

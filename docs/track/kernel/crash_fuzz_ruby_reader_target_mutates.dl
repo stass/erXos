@@ -1,0 +1,9 @@
+item(id: :crash_fuzz_ruby_reader_target_mutates, title: "crash fuzz, `tools/fuzz/crash_frame.rb`: the Ruby reader's target mutates framed bytes...", severity: :medium) {
+  body(text: """
+    crash fuzz, `tools/fuzz/crash_frame.rb`: the Ruby reader's target mutates
+    framed bytes without fixing the CRC, so its record checks (registers, frames, CPU
+    entries, text) and `report` are never reached. Add a full seed with entries and a mode
+    that mutates the record, recomputes the CRC and frames it.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :failure_handling_view_machine_ends_is, title: "`web/src/connection.ts`, Failure handling: a view the machine ends `closed` is not...", severity: :medium) {
+  body(text: """
+    `web/src/connection.ts`, [Failure handling](design-web.md#failure-handling-diagnostics-and-debuggability):
+    a view the machine ends `closed` is not reopened, as the design's recovery says, until the socket drops; view
+    numbers are fixed per target, so a reopen needs a per-connection counter of numbers, and a rule for which end
+    reasons reopen and how often, so a view that crashes at once is not reopened at the network's pace.
+    """).
+  see(target: "docs/design-web.md#failure-handling-diagnostics-and-debuggability").
+  tag(name: :stopgap_replacement).
+}

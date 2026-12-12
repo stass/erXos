@@ -1,0 +1,16 @@
+item(id: :usb_command_ring_that_does_not_stop, title: "USB, a command ring that does not stop", severity: :medium) {
+  body(text: """
+    USB, a command ring that does not stop: design-recovery.md's test table has the row "the fake
+    controller's command ring does not stop; the controller resets and the keyboard re-identifies in place,
+    keeping its number", with the seeded fault "restart the controller process instead", while design-usb.md
+    has no in-place controller reset: a ring that does not stop within 5 s of an abort ends the controller
+    process, the bus group restarts and each input number carries `release` (design-usb.md, "Failure
+    handling", the command-ring row). The code follows design-usb.md: `erx_xhci_core:command_expired/2`
+    fails the controller when `xhci_command_abort_deadline_ms` passes with the abort unfinished, or when a
+    teardown's command passes its deadline, and the controller process ends. Settle the row in
+    design-recovery.md against design-usb.md
+    (and its `controller_reset` rung, design-recovery.md's rung table, "every device that re-identifies in
+    place").
+    """).
+  tag(name: :bug).
+}

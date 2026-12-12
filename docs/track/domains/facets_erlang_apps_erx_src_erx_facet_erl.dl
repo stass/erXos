@@ -1,0 +1,32 @@
+item(id: :facets_erlang_apps_erx_src_erx_facet_erl, title: "facets, `erlang/apps/erx/src/erx_facet.erl` and `erx_domain_srv.erl`", severity: :medium) {
+  body(text: """
+    facets, `erlang/apps/erx/src/erx_facet.erl` and `erx_domain_srv.erl`
+    (`grant_facets/3`, `facets/2`): the facet behaviour checks the origin, the reply target, the
+    encoded size against `max_request` and the limit in flight, and nothing else of
+    design-domains.md "Facets". Residuals of fairness and memory rather than
+    authority: no admission by the grantee's measured share of reductions, no queue quota and
+    no heap limit, so a grantee can fill its facet's mailbox and the facet's heap as fast as its
+    lane delivers; `max_request` is checked by the facet once the message is decoded and
+    queued, not by the funnel before, and likewise a query worker (`erx_inspect_worker.erl`)
+    drops an agent's answer past `inspect_message_heap_min` words by its decoded size once it
+    is queued, not the funnel before it; and admission is hand-written, not the generated path
+    from the service's operation schema. The funnel (`facets/2`) hands on only `console`,
+    a literal clause of `facet/3` beside its docs/track item, and refuses every other
+    name with `{bad_spec, facets}`, a name of the table included (`attenuated/2`), since
+    handing on the starter's own recorded facet would pass it on unattenuated. Phase 1
+    residual: `console` takes any local process the system domain
+    hands, which only trusted system-domain code can do; it goes with the console item above,
+    which declares it. Build the
+    attenuating hand-on of design-domains.md "Handing a facet on", which mints a facet in
+    front of the starter's within its grant record, and let `attenuated/2` hand recorded
+    names on through it. Attenuation alone does not keep design-system.md's "The manifest"
+    property 8 (only the system domain holds a facet of driver control): design the rule
+    that ties a hand-on to the manifest's facet rows for the new domain first, in
+    design-domains.md "Handing a facet on". The facets `grant_facets/3` starts in front of a spec's grants and of
+    the system domain's served ones need grant records of their own for a starter other than
+    the system domain to hand one on. Until then the funnel's table lookup (`declared/2`)
+    decides nothing a test can see, since `attenuated/2` refuses every name of the table too.
+    Missing besides: `erx_domain:grant/4`.
+    """).
+  tag(name: :bug).
+}

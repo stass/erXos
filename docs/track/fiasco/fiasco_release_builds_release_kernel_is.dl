@@ -1,0 +1,29 @@
+item(id: :fiasco_release_builds_release_kernel_is, title: "Fiasco, release builds: a release kernel is built, but no image packs it: every image...", severity: :medium) {
+  body(text: """
+    Fiasco, release builds (design-fiasco.md, "Boot handoff", the kernel): a
+    release kernel is built (`tools/erx build release-kernel`, `FiascoConfig::RELEASE_UNSET`),
+    but no image packs it: every image is a development build (`ProductionImage::BUILD_KIND`);
+    the release image build must take `Fiasco#build_release_kernel`'s kernel and extend the
+    provenance audit (`fiasco_provenance.rb`, which reads `build/fiasco/kernel`) and the build
+    memo to it. A panic before `Psci::init` and `Dt::init` in `Startup::stage2`, the handoff
+    checks of `erx_handoff.cpp` among them, finds no reset method and loops forever
+    (`reset-arm-gen.cpp`). The kernel picks the PSCI conduit at run time from the device tree
+    (`CONFIG_ARM_PSCI_DYN`; QEMU virt says hvc, the Pi 4 SMC through BL31), and the device tree
+    is readable only after `Kip_init`, while the banner's handoff check runs in stage1. The fix
+    is to run `Kip_init` and `Dt::init` ahead of `Kmem_alloc::init` in stage2, fold the banner
+    and `check_descriptors` into one handoff step right after `Dt::init`, and have
+    `platform_reset` run Psci's own probe (without the ACPI fallback) when PSCI is not yet
+    detected; Fiasco's own stage1 and `Kip_init` panics stay a residual. The test boots a
+    release image whose handoff record is refused. The reboot rests on reading `kernel_panic.cc`, `thread.cpp`,
+    `terminate.cpp` and `reset-arm-gen.cpp` and on the configuration check; no release kernel
+    has panicked under QEMU. The test that settles it boots a release image whose kernel panics
+    after `Psci::init` with `-no-reboot` and expects QEMU to exit after the panic line, and one
+    whose handoff fails, once the early reset is fixed. Still in a release kernel and a
+    question for the release: `CONFIG_RT_DBG`, which
+    [design-debugger.md](design-debugger.md#on-fiasco) keeps only for its list of every kernel
+    object, where the host debugger's walkers start. `CONFIG_PERF_CNT_USER` stays in every
+    kernel as published downside FD37 of [design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel).
+    """).
+  see(target: "docs/design-debugger.md#on-fiasco").
+  tag(name: :planned_feature).
+}

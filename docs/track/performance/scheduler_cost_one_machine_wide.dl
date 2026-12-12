@@ -1,0 +1,7 @@
+item(id: :scheduler_cost_one_machine_wide, title: "scheduler, the cost of one machine-wide scheduling lock", severity: :medium) {
+  body(text: """
+    **scheduler, the cost of one machine-wide scheduling lock.** The fallback to the cross-CPU protocol of [design-scheduler.md](design-scheduler.md#concurrency) serializes every switch and wake through one lock held across the stack switch: an estimated 100 to 200 ns hold per switch against an estimated 150 to 250 ns IPC round trip ([design-kernel.md](design-kernel.md)), so on four CPUs it may dominate IPC-heavy work. Measure, only if the protocol fails its model or implementation: a contended ticket lock across a switch on four vCPUs under HVF with the IPC workloads, against M7's gate. While the protocol stands, no fix is needed.
+    """).
+  see(target: "docs/design-scheduler.md#concurrency").
+  see(target: "docs/design-kernel.md").
+}

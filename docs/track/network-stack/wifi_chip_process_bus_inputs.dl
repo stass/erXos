@@ -1,0 +1,10 @@
+item(id: :wifi_chip_process_bus_inputs, title: "WiFi chip process, bus inputs", severity: :medium) {
+  body(text: """
+    WiFi chip process, bus inputs (`erx_bwfm.erl`, `hand/2`): the lending's
+    inputs wait in `bus_inputs` and the seam's, the station's EAPOL frames among them,
+    in the carry's `Requests`, and `hand/2` puts the former first. Harmless while a carry
+    can add only a lending `forget`, but the order rests on that; one ordered queue both
+    append to makes it hold by construction.
+    """).
+  tag(name: :bug).
+}

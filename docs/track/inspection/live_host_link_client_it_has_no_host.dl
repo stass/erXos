@@ -1,0 +1,10 @@
+item(id: :live_host_link_client_it_has_no_host, title: "live, host-link client: it has no host tests of its own, only the production image's...", severity: :low) {
+  body(text: """
+    live, host-link client (`tools/lib/erx/hostlink_client.rb`): it has no
+    host tests of its own, only the production image's host link boot; drive it
+    against `erx_hostlink_session` on stock OTP or a scripted IO (credit, hello
+    repeats, stale grants). It keeps replies to calls nobody awaits without a
+    bound, and a payload it refuses loses the rest of that read's frames.
+    """).
+  tag(name: :bug).
+}

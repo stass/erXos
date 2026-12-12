@@ -1,0 +1,6 @@
+item(id: :runtime_system_domain_erlang_apps_erx, title: "runtime, `erlang/apps/erx/src/erx_console.erl` `system_source/0`: the system domain's...", severity: :low) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl` `system_source/0`: the system domain's principal (1) and name (`system`) are written by hand, as `erx_kernel_records` writes its id; the domain service's table should give all three.
+    """).
+  tag(name: :bug).
+}

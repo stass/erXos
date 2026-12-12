@@ -1,0 +1,18 @@
+item(id: :programs_session_holds_2_mib_tmp, title: "programs, a session's `/tmp` holds 2 MiB", severity: :medium) {
+  body(text: """
+    programs, a session's `/tmp` holds 2 MiB (`config/manifest/development.txt`, `runtime_limits session`,
+    `tmp 2097152`): the figure came with the first session template, no design states a reason for it, and it is
+    under the specification's default of an eighth of `memory`, 4.5 MiB of a session's 36 MiB
+    ([design-tmp.md](design-tmp.md)). A 1 MiB file and its copy do not fit, so the programs suite's `stdio` case
+    copies 768 KiB (history `bench-investigations/2026-12-05-blksize/`), and a `sort`, an unpacked archive or an
+    editor's swap file fills it. `/tmp` is charged to the half of a session's budget its services keep, so a cap
+    of 32 MiB, design-tmp.md's default, needs 64 MiB more of the session's `memory`, as the `posix` image's build
+    grows root's session for its 64 MiB ([design-bench.md](design-bench.md#how-erxos-runs-the-program)). Fix:
+    root's and a user's session take `tmp` 32 MiB with their memory grown to hold it, the templates that need no
+    such `/tmp`, `ntpd`'s and `bleuart`'s, take a limits record of their own, and the programs suite's image sets
+    the cap its cases need.
+    """).
+  see(target: "docs/design-tmp.md").
+  see(target: "docs/design-bench.md#how-erxos-runs-the-program").
+  tag(name: :bug).
+}

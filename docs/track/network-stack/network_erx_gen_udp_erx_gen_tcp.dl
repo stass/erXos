@@ -1,0 +1,10 @@
+item(id: :network_erx_gen_udp_erx_gen_tcp, title: "network, `erx_gen_udp` and `erx_gen_tcp`", severity: :low) {
+  body(text: """
+    network, `erx_gen_udp` and `erx_gen_tcp` (`erlang/apps/erx_net_client/src`): where stock OTP 29.1.2
+    takes `{ip, any}` and `{ip, loopback}` as a local address, the backends pass them to the socket's options,
+    which refuse them with `einval`; and an IPv6 address given to `connect` or `send` on an IPv4 socket answers
+    `einval` where stock answers `eafnosupport`. Take both local forms and answer `eafnosupport`, with a case
+    each against stock's answers.
+    """).
+  tag(name: :planned_feature).
+}

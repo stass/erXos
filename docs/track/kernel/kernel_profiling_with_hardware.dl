@@ -1,0 +1,20 @@
+item(id: :kernel_profiling_with_hardware, title: "kernel, profiling with hardware performance counters", severity: :medium) {
+  body(text: """
+    kernel, profiling with hardware performance counters: give a
+    thread confined access to the CPU's counters through a capability, so
+    programs and runtimes can count cache misses, branch mispredictions and
+    cycles without seeing anyone else. Design first: a counter object
+    granted by whoever holds the profiled space's authority; the kernel
+    counts only the holder's user-mode execution, saving and restoring the
+    counters on every switch so nothing leaks between threads or domains;
+    sampling by overflow interrupt delivered as an IRQ object to the
+    profiler; the events and counter widths from the architecture's
+    specification, generated like other system registers; what the
+    inspector shows; the cost on the switch path, measured with
+    `tools/erx bench`. Decide whether ERTS's `perf` support and
+    `erlang:statistics` use it. On erXos's kernel it is the one way to
+    count; Fiasco keeps its direct user access (FD37 of
+    [design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel)).
+    """).
+  tag(name: :planned_feature).
+}

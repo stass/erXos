@@ -1,0 +1,6 @@
+item(id: :runtime_failed_write_crashes_server_with, title: "runtime, `standard_error.erl`: a failed write crashes the server with no log, which a...", severity: :low) {
+  body(text: """
+    runtime, `standard_error.erl`: a failed write crashes the server with no log, which a later `set_unicode_state` carries into `erx_console`.
+    """).
+  tag(name: :bug).
+}

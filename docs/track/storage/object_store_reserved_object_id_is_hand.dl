@@ -1,0 +1,9 @@
+item(id: :object_store_reserved_object_id_is_hand, title: "Object store, `kernel/core/object.c`: the reserved object id is hand-written in...", severity: :low) {
+  body(text: """
+    Object store, `kernel/core/object.c`: the reserved object id
+    (zero) is hand-written in `oid_reserved`; declare the reserved encodings
+    in `abi/erx_abi.txt` and generate the set. `ERX_KERNEL_DEBUG`, which
+    turns on the epoch check in a target build, is defined by no build yet.
+    """).
+  tag(name: :bug).
+}

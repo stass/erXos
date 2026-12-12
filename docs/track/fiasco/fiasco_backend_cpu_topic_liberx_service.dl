@@ -1,0 +1,14 @@
+item(id: :fiasco_backend_cpu_topic_liberx_service, title: "Fiasco backend, `liberx/backend/fiasco/service.c`, `erx_object_info`'s cpu topic", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/service.c`, `erx_object_info`'s cpu topic: no CPU reports `idle_time`.
+    The one-shot kernel's fine-grained CPU time charges a context only when it is switched away from
+    (`fiasco/kernel/src/kern/context.cpp:1132-1143`, microseconds), and `l4_scheduler_idle_time` returns the idle
+    context's count without bringing it up to date (`Scheduler::op_sched_idle`, `kern/scheduler.cpp:125-133`), so a
+    CPU that stays idle reads a count that does not grow, and the count includes the interrupts taken while idle.
+    Reporting it needs a Fiasco patch that updates the target CPU's idle context first, by a request to that CPU as
+    `sys_thread_stats` does for a thread (`kern/thread_object.cpp:766-796`), added to design-fiasco.md's patch list;
+    then set the bit, add `CONFIG_FINE_GRAINED_CPUTIME` to `FiascoConfig::REQUIRED`, and change
+    `test/fixtures/object_info_driver.c` and `production_image_test.rb`, which expect a CPU to report nothing.
+    """).
+  tag(name: :stopgap_replacement).
+}

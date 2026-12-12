@@ -1,0 +1,13 @@
+item(id: :raw_word_half_tools_lib_erx_chokepoint, title: "`tools/lib/erx/chokepoint_rules/fiasco_seam.rb`, `one-erx-trap`: the raw-word half...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/chokepoint_rules/fiasco_seam.rb`, `one-erx-trap`: the raw-word half names a list of
+    directives, and gas has more that place words: `.xword`, `.dword`, `.int`, `.short`, `.octa`, `.fill`,
+    `.ascii`/`.asciz`/`.string`, `.dc.*`, `.inst.n`/`.inst.w`. `__attribute__((section(".text")))` data needs no
+    directive at all. Neither does a directive that only a compiler joins: adjacent literals on separate lines,
+    a prefixed literal after another, a hex escape (`"\x2eword"`, which the C view reads as a space, not
+    decoded) or a `%c` operand. The trap half misses the same joins. In a `.S` file, an empty macro or a
+    label macro before the dot (`E.word`, `L(foo).word`) reads as a C member access and is exempt. What makes this hold by construction is checking the object, not the source: disassemble each
+    erXos object's code sections and refuse any trap or data word outside liberx's backends.
+    """).
+  tag(name: :security_residual).
+}

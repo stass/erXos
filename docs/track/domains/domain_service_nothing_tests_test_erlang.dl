@@ -1,0 +1,8 @@
+item(id: :domain_service_nothing_tests_test_erlang, title: "domain service, `test/erlang/erx_domain_tests.erl`: nothing tests the `ebusy` and...", severity: :medium) {
+  body(text: """
+    domain service, `test/erlang/erx_domain_tests.erl`: nothing tests the `ebusy`
+    and `erights` answers, which the stand-in library never gives. Add a stand-in that
+    refuses.
+    """).
+  tag(name: :bug).
+}

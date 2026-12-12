@@ -1,0 +1,11 @@
+item(id: :storage_raspberry_pi_4_with_new_table, title: "storage, the Raspberry Pi 4 with the new table", severity: :medium) {
+  serves(criterion: "m13").
+  body(text: """
+    storage, the Raspberry Pi 4 with the new table: the
+    bootloader's documentation (design-storage.md, References) says it boots
+    only a FAT partition named by its number, counted from 1, but nothing read
+    says how it treats four logical partitions behind entry 4; the board's
+    manual checklist boots a card with the new table, A and B, before the
+    layout lands.
+    """).
+}

@@ -1,0 +1,6 @@
+item(id: :otp_erts_emulator_beam_erl_port_task_c, title: "`otp/erts/emulator/beam/erl_port_task.c`: `port_SUITE:mon_port_bad_remote_on_local`...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/beam/erl_port_task.c`: `port_SUITE:mon_port_bad_remote_on_local` fails: `erlang:monitor(port, P)` of a fake remote port does not raise the exception stock raises. Unexplained.
+    """).
+  tag(name: :bug).
+}

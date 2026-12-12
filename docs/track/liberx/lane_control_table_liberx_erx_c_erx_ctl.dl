@@ -1,0 +1,11 @@
+item(id: :lane_control_table_liberx_erx_c_erx_ctl, title: "Lane control table, `liberx/erx_lane.c` `erx_lane_ctl_take`", severity: :medium) {
+  body(text: """
+    Lane control table, `liberx/erx_lane.c` `erx_lane_ctl_take`: the reader loads a
+    slot's `seq`, then copies its frame, and does not load `seq` again after the copy, so a
+    writer that rewrote the slot during the copy (one that broke "A slot is rewritten only
+    after its last record is answered") yields a torn frame taken as one record. Load `seq`
+    again after the copy and report a change as a rewritten slot, with a host test that
+    rewrites between the two loads.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :runtime_workers_share_seat_0_with_normal, title: "runtime, workers share seat 0 with normal scheduler 1", severity: :low) {
+  body(text: """
+    **runtime, workers share seat 0 with normal scheduler 1.** Every worker of a group sits at its run's first CPU ([design-runtime.md](design-runtime.md#cpus-and-threads), "Seats"), so a dirty I/O NIF that computes for long, or a busy async or aux thread, takes turns with normal scheduler 1 there at the base level while the run's other CPUs may idle. Settle it with a `tools/erx bench` workload of CPU-bound dirty I/O NIF calls beside a CPU-bound process on scheduler 1, in the system domain's four-CPU run on the Raspberry Pi 4, measuring scheduler 1's reductions per second against an idle run. Fixes on the table: workers seated from the run's last CPU backwards, or dirty I/O schedulers made executors of a pool of their own.
+    """).
+  see(target: "docs/design-runtime.md#cpus-and-threads").
+}

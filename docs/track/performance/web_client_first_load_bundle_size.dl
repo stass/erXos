@@ -1,0 +1,5 @@
+item(id: :web_client_first_load_bundle_size, title: "web, the client's first load and the bundle's size,", severity: :low) {
+  body(text: """
+    **web, the client's first load and the bundle's size,** over the host tool and the network front end. Settled by bytes served and time to the first rendered view; fix: split the bundle by route.
+    """).
+}

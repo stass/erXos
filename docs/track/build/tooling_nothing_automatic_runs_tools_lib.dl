@@ -1,0 +1,9 @@
+item(id: :tooling_nothing_automatic_runs_tools_lib, title: "tooling, `tools/lib/erx/oracle_guest.rb`: nothing automatic runs...", severity: :medium) {
+  body(text: """
+    tooling, `tools/lib/erx/oracle_guest.rb`: nothing automatic runs
+    `test/host/json_input_test.rb` inside the oracle's pinned image, which hid a two-day
+    break under its older `json`. The oracle's `probe` operation should exercise a
+    duplicate-key refusal there.
+    """).
+  tag(name: :stopgap_replacement).
+}

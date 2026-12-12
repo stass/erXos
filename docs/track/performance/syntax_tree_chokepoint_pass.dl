@@ -1,0 +1,5 @@
+item(id: :syntax_tree_chokepoint_pass, title: "The syntax-tree chokepoint pass", severity: :medium) {
+  body(text: """
+    The syntax-tree chokepoint pass (`tools/lib/erx/syntax_tree.rb`, run by `StackProofRun`): it dumps every core's tree, 20-27 MB of JSON each, in sequence, a probe of about 28 s on Apple Silicon, once in `make check` and again in every Fiasco kernel build. Settled by `make check-stack-proof` with and without the pass; fixes: parallel dumps, or a cache by the tree's hash.
+    """).
+}

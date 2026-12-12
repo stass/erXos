@@ -1,0 +1,12 @@
+item(id: :runtime_when_budget_refuses_commit_otp, title: "runtime, `otp/erts/emulator/sys/common/erl_mseg.c`: when the budget refuses the commit...", severity: :medium) {
+  body(text: """
+    runtime, `otp/erts/emulator/sys/common/erl_mseg.c` (`mseg_alloc`): when the budget
+    refuses the commit behind a new carrier, `mseg_alloc` fails without emptying the segment
+    caches, so a domain near its budget can be refused a carrier while its own freed carriers
+    (up to two per scheduler's instance, single-block ones of any size) stay committed in them.
+    `erts_mseg_clear_cache` runs only on the `malloc` paths of `sys/erxos/sys.c`, and clears only
+    two instances. On a refused commit, clear every instance's cache and retry once; the
+    regression test frees a large binary in a domain held near its budget and then allocates.
+    """).
+  tag(name: :bug).
+}

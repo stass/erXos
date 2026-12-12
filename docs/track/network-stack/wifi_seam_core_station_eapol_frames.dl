@@ -1,0 +1,11 @@
+item(id: :wifi_seam_core_station_eapol_frames, title: "WiFi seam core: the station's EAPOL frames queued behind a control request in flight...", severity: :low) {
+  body(text: """
+    WiFi seam core (`erx_bwfm_mlme`, `waiting`): the station's EAPOL frames
+    queued behind a control request in flight are bounded only by that request's
+    deadline, `bwfm_control_ms`, after which the process ends; the `wifi_ind_credit`
+    bound holds at the bus alone. Cap `{frame, _}` entries with the same limit, and
+    count the bus's forgotten connection frames under a reason of their own rather
+    than the core's `stale`.
+    """).
+  tag(name: :bug).
+}

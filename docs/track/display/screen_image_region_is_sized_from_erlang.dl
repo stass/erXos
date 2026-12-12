@@ -1,0 +1,11 @@
+item(id: :screen_image_region_is_sized_from_erlang, title: "`erlang/apps/erx_fb/src/erx_virtio_gpu.erl`: the screen image's region is sized from...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_fb/src/erx_virtio_gpu.erl`: the screen image's region is sized from the display size
+    the device reports at each bring-up, and `erx_device:region/3` refuses the same index with other bytes, so a
+    restart after the display's size changed leaves the domain without a screen until the next boot. Size the region
+    from a bound that does not change between restarts and show any mode that fits it. The driver also acknowledges a
+    configuration-change interrupt without reading `events_read` or writing `events_clear` (virtio 1.2, 5.7.4.2),
+    so a change of display size is not followed.
+    """).
+  tag(name: :stopgap_replacement).
+}

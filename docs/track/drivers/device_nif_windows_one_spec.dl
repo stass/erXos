@@ -1,0 +1,8 @@
+item(id: :device_nif_windows_one_spec, title: "The device NIF's windows of one spec", severity: :low) {
+  body(text: """
+    The device NIF's windows of one spec (`erx_device.c`, `spec_fits`): two windows of one spec naming overlapping
+    bytes of one object are not refused, so the MSI-X table's separation, kept per window, would not hold between them. The
+    record reader gives each BAR its own window; refuse such a spec in `spec_fits` so the separation holds by construction.
+    """).
+  tag(name: :bug).
+}

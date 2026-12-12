@@ -1,0 +1,10 @@
+item(id: :build_media_domain_rows, title: "build, the media domain's rows", severity: :medium) {
+  body(text: """
+    build, the media domain's rows (`config/manifest/qemu-virt-development.txt`,
+    `config/manifest/raspi4b-development.txt`): its runtime limits, share, limits, domain, service and
+    `media` facet are copied word for word in both board parts, kept in step by a comment; only the
+    drive windows are a board's own. Move the six rows to the common part, `development.txt`, as the
+    PCIe domain's are, and keep each board's `window diskN` rows in its part.
+    """).
+  tag(name: :bug).
+}

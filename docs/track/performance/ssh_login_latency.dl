@@ -1,0 +1,6 @@
+item(id: :ssh_login_latency, title: "SSH, a login's latency", severity: :medium) {
+  body(text: """
+    **SSH, a login's latency.** Every SSH login starts a session domain from the principal's template, and a key login adds a vault question for the principal's keys and an Ed25519 check in the system domain's verifier ([design-ssh.md](design-ssh.md#risks-and-open-questions)). Settled by `tools/erx bench ssh-login`, to be written: TCP connect to the first byte of `echo hi`'s output, key and passphrase logins, on QEMU `virt` under HVF and the Pi 4, beside a console login's session start. If the session start dominates, the fix belongs to domain creation.
+    """).
+  see(target: "docs/design-ssh.md#risks-and-open-questions").
+}

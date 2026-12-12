@@ -1,0 +1,5 @@
+item(id: :display_erlang_renderer_frame_on_240x240, title: "display, the Erlang renderer's frame on a 240x240 panel", severity: :medium) {
+  body(text: """
+    **display, the Erlang renderer's frame on a 240x240 panel** (diff, layout and draw) against LVGL's. This is LVGL's retirement gate.
+    """).
+}

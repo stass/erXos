@@ -1,0 +1,9 @@
+item(id: :shell_bodies_handed_runner, title: "shell, bodies handed to the runner", severity: :low) {
+  body(text: """
+    shell, bodies handed to the runner: each turns the evaluator's
+    throws into values by hand (`apart` through run_unit/2, `with_redirs`);
+    build every body through one constructor that does it
+    (`erlang/apps/erx_shell/src/erx_shell_eval.erl`).
+    """).
+  tag(name: :bug).
+}

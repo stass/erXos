@@ -1108,9 +1108,9 @@ within about 20 percent of the length, write plain code.
 * **Suspected costs go on the watch list.** When a design, review or
   change leaves a cost unmeasured that could matter (a slow path, a
   portable fallback, a contended lock, a copy), add it to
-  [docs/track/performance.dl](docs/track/performance.dl) with the
-  measurement that settles it, and remove the item once a recorded
-  number does.
+  [docs/track/performance](docs/track/performance) with the
+  measurement that settles it, and close the item with the recorded
+  number once one settles it.
 * **Host builds of kernel and library code.** Code that does not touch
   hardware (allocators, capability tables, scheduling policy, validators,
   the C library seam) also builds for the host, so its unit tests, fuzz
@@ -1236,8 +1236,8 @@ within about 20 percent of the length, write plain code.
   is recorded, with its rationale, in `docs/design.md`. Any other decision
   lives in the design doc it shapes. When a decision changes, edit it in place;
   git holds the history.
-* **Open work is tracker items.** Each is an `item` in the
-  `docs/track/*.dl` file of its area
+* **Open work is tracker items.** Each is an `item` in a file of its own,
+  `docs/track/AREA/ID.dl`, in the directory of its area
   ([design-tracker.md](docs/design-tracker.md)), with a severity
   (critical, high, medium, low), a short title, its prose as a `body` and
   the documents it points to as `see` facts, and a `tag` fact naming its

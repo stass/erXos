@@ -1,0 +1,10 @@
+item(id: :storage_failed_bring_up_ends_device, title: "storage, `erx_blk_virtio`: a failed bring-up ends the device process, and so the...", severity: :low) {
+  body(text: """
+    storage, `erx_blk_virtio`: a failed bring-up ends the device process, and so the storage domain,
+    without a hold of its own, so the pacing is the domain service's alone (design-recovery.md, "A driver
+    lives at least its hold"); and a PCIe function that can never work (a device id that disagrees, no
+    `pci` grant in the manifest) restarts the domain at that pace for ever, where the same verdict on
+    virtio-mmio is final in the start.
+    """).
+  tag(name: :bug).
+}

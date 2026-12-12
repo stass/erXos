@@ -1,0 +1,12 @@
+item(id: :first_release_build_on_fiasco_tools_lib, title: "first release build on Fiasco, `tools/lib/erx/fiasco_config.rb`", severity: :high) {
+  body(text: """
+    first release build on Fiasco, `tools/lib/erx/fiasco_config.rb`: the release configuration as an exact allowlist, as
+    the development one is (the hold off; the fixed-priority scheduler, `EXPLICIT_REPLY_CAPS` and `IOMMU`
+    kept; `PAGEFAULT_TRAMPOLINE`, `ALIEN`, `IRQ_DIRECT_INJECT` and every other option without a
+    consumer off), and its check, which fails an option off the list and a release build with the hold on;
+    the landing gate boots the release configuration once, a smoke test, and the milestone gate runs the QEMU
+    suites on it ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)).
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-fiasco-build").
+  tag(name: :major_initiative).
+}

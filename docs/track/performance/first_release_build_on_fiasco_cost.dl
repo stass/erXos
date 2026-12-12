@@ -1,0 +1,7 @@
+item(id: :first_release_build_on_fiasco_cost, title: "first release build on Fiasco, the cost of hardening Fiasco's entry against...", severity: :high) {
+  body(text: """
+    **first release build on Fiasco, the cost of hardening Fiasco's entry against branch-predictor injection (FD32).** The patch of [design-fiasco.md](design-fiasco.md#the-releases-fiasco-build) calls the firmware's `SMCCC_ARCH_WORKAROUND_1` and `_3` at every entry from user mode and every address-space switch, so every system call and root round trip pays a call into BL31 on the Pi 4's Cortex-A72; its size is unverified. The fork carries the patch only if it costs nothing measurable; otherwise FD32 stays a published downside. Settled by `tools/erx bench`'s null request ([design-fiasco.md](design-fiasco.md#measurements)) natively on a Pi 4, two release builds with and without the patch, several runs each: no cost when the patched median lies within the spread of the unpatched medians. QEMU numbers do not settle it.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-fiasco-build").
+  see(target: "docs/design-fiasco.md#measurements").
+}

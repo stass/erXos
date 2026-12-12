@@ -1,0 +1,29 @@
+item(id: :apps_sdk_export_writes_txt_erlang_host, title: "apps, the SDK: the export writes `SDK.txt` and `erlang/`, `host/erlang/ebin`, and the...", severity: :medium) {
+  body(text: """
+    apps, the SDK (`tools/lib/erx/sdk.rb`, `tools/erx sdk export`): the export writes `SDK.txt` and
+    `erlang/` (the public applications and `public.txt`), `host/erlang/ebin`, and the native half
+    (`tools/lib/erx/sdk_sysroot.rb`): `sysroot/aarch64` and `share/erxos/sdk.mk`. The native half links a
+    fixed-address executable at `task.ld`'s base, as the boot image's programs are, where the design's table
+    names a position-independent one: 0.1 starts a package's program from its fixed link, and the move to a
+    position-independent link and the loader is 0.2's.
+    Not yet written: `host/bin` (`erx-app` with the Ruby it loads, `fsimg`, the host build of `erx_elf_plan` the packer plans a
+    program with, which it builds from the tree into `build/app-pack-tools`, a host `erx-lvgl` and
+    its descriptor-3 launcher), `erx_ui_host`, `erx-app test`, and `SDK.txt`'s minimum LLVM and `fsimg` version,
+    which no source in the tree records yet (docs/design-packaging.md, "The SDK"). `erx_ui_host` takes option A
+    of the advisors' review: while it runs it is the node's default display, `erx_ui:open/1` takes a window
+    (size, channel, `open`, `present`) from the registered host and starts the server through start/1's path,
+    `present` copies the frame before `shown`, and `renderer => erlang` answers `enotsup` until `erx_ui_erlang`
+    exists; design-display.md ("The widget server", "Choosing a display") and design-packaging.md (two opens on
+    one host) gain those sentences first. The design's public table names `erx_draw`, which the tree does not
+    have; `sdk/public.txt` lists `erx_win` alone. Fix: build each with the next SDK packages, ahead of
+    `examples/dashboard`. `host/bin/erx-app` waits on a choice: the packer's Ruby is not self-contained, since
+    `Erx::AppPackage.codec` plans the whole ABI with `ABI::Generator.plan` from `abi/` at run time (about seventy
+    generator files), `Erx::LineEscape` regenerates its tables through `Erx::Generated.ensure`, and `Erx::Fsimg`
+    finds fsimg by the tree's build record against `deps.lock`. Recommended fix: the packer reads the generated
+    host binding (`build/gen/tools/generated/abi.rb`, `tools/lib/erx/generated_abi.rb`) and the generated
+    terminal tables, which the export copies, `Erx::ErofsImage` takes the fsimg path it runs, and the export
+    copies `erx-app`, its handful of library files, those generated files and fsimg into `host/`; until then
+    `tools/erx-app`, which finds its SDK at `../..`, runs from no SDK.
+    """).
+  tag(name: :bug).
+}

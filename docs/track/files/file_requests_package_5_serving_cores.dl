@@ -1,0 +1,55 @@
+item(id: :file_requests_package_5_serving_cores, title: "files, file requests package 5: the serving cores and their record lanes, for 0.2", severity: :high) {
+  body(text: """
+    files, package 5 of [plan.md](plan.md#order-of-work-file-requests), the
+    serving cores and the record lanes between cores, which release 0.2 takes for every tree, with
+    the mitigations of its security trade-off: lanes read once and bounds-checked, a fuzz target
+    for each lane reader and exhaustive model tests. Built, on the host alone: a pair of record
+    lanes' two ends (`liberx/erx_file_lane.c`), each position one small state machine with its
+    sequence word written last, its tag the position and generation, an entry retired at
+    generation 2^63 - 1, one lane reader that loads each word once with acquire order and copies
+    the head through `erx_shm_copy` into private memory for the record decoder's head pass, whose
+    tail pass then reads the peer's slot in place; its exhaustive test of one position from
+    generation 2^63 - 3 with a peer writing any word at any time, its test that no lane word is
+    loaded twice in a call and that the decoder reads a field it interprets once and a write's
+    bytes never, eleven seeded faults (`test/host/erx_file_lane_test.rb`), and the fuzz targets of
+    both readers (`file_lane_record`, `file_lane_reply`). The domain library makes a connection's
+    two record lanes and their bells, each charged to its reader's child, for a pair the manifest
+    joins by a files grant (`erx_dom_plan_connect`'s `records`, `erx_domain_mints:pair_files/3`),
+    and installs them, but no runtime maps a lane or binds its bell yet, and `connection_up`
+    does not name them, since nothing in a runtime owns them before the file thread does. The
+    client's side is built on the host (`liberx/erx_file_client.c`): a core's entries at a
+    server are its domain's two pools there, a record past its pool waits in the core in order, a
+    record answered `held` goes again on a wait entry, an image's end cancels its records on
+    entries and drops those still waiting, each entry is freed only at its reply, and the
+    server's end answers `EIO` (`test/host/erx_file_client_test.rb`, fuzz target `file_client`).
+    Open there: the step does not turn a program's record into the owner's form for a server,
+    since no provider kind names a server's grant, so only the test routes a record to one; an
+    Erlang caller has no destination in the core until `prim_file` reaches it; a lock takes a
+    work entry until record locks choose its pool by its wait flag; and a program's cancel of a
+    record still waiting in the core for an entry does nothing. Not built: the serving core's
+    step and owners' rows, fills and change reports with their exhaustive model test, the two
+    cores over shared memory under ThreadSanitizer ("A record lane" of the design's tests), and
+    rung 5 and 6 of the ladder. A reply the client's record refuses, and `held` on a wait entry,
+    is dropped and counted and leaves the record in flight, as the session core's own replies do
+    (item `file_core_skeleton_leftovers`); a hostile server can so keep a client's entry, which
+    only that client's records at that server lose, and makes the client decode the same refused
+    reply at each look until its word changes. Every slot, a program's or a lane's, is read in
+    place through `erx_shm_copy` ("A record is read once", "Reading a word"): the decoder copies
+    each field it interprets once and copies no other byte, and the step copies a write's bytes or
+    a read's data once from the slot to where they go (`erx_file_tail_write`), so a slot is
+    8-byte aligned. Open with the steps: a slot handed out of the lane is a plain pointer, so
+    that its readers go through `slot_copy` is a convention a slot type would make a build
+    error; the client's step must publish a lane reply already decoded rather than decode it
+    again through `erx_file_reply`; and the reads test counts the record direction only, not a
+    reply's data. The lane rule
+    `file-lane-ends` keeps the ends' records and the decoder's half-decoding passes to their
+    files, and `test/host/erx_file_lane_test.rb` holds the lane reader to one load of each word,
+    the word first; a plain read of a lane inside `liberx/erx_file_lane.c`, or through the
+    mapping its caller holds, is out of both's sight, as with the funnel's lanes.
+    """).
+  see(target: "docs/design-file-requests.md#crossings").
+  see(target: "docs/design-file-requests.md#admission").
+  see(target: "docs/design-file-requests.md#tests").
+  see(target: "docs/design-domains.md#record-lanes").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,7 @@
+item(id: :sleep_step_waker_is_single_threaded_test, title: "`test/fixtures/runtime_event_harness.c`: the sleep step's waker is a single-threaded...", severity: :low) {
+  body(text: """
+    `test/fixtures/runtime_event_harness.c`: the sleep step's waker is a single-threaded model of `sched_set_park_flag` and the wake in `erl_process.c`, at fixed points, and the
+    `scheduler_wait` exit test (`erx_event_leave_wait_ready`) pins the call by source text, so the real crossing of a scheduler and its waker is not run.
+    """).
+  tag(name: :bug).
+}

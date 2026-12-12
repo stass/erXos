@@ -1,0 +1,10 @@
+item(id: :network_portable_erx_bytes_siphash24_2, title: "network, the portable `erx_bytes:siphash24/2`", severity: :low) {
+  body(text: """
+    network, the portable `erx_bytes:siphash24/2` (`erlang/apps/erx_net/c_src/erx_bytes_nif.c`):
+    a key at a bit offset is copied by `enif_inspect_binary` into a temporary block that ERTS
+    frees without erasing, and the NIF API offers neither a way to erase it nor one to read the
+    key in place. erXos's BIF erases its copy. The key term itself, in the caller's heap, is no
+    more erased than any Erlang term, so the fix belongs with how keys are held in Erlang.
+    """).
+  tag(name: :security_residual).
+}

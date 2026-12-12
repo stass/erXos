@@ -1,0 +1,10 @@
+item(id: :every_file_but_is_sent_tools_lib_erx_web, title: "`tools/lib/erx/web_http.rb`, `Http.file`: every file but `index.html` is sent...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/web_http.rb`, `Http.file`: every file but `index.html` is sent `immutable`, on the
+    design's rule that `make web` names each `<stem>-<first 16 hex digits of its SHA-256>`, which `Inventory` does
+    not check; check it there, or send `no-store` for a name without the hash. A refusal of a request that carried bytes
+    after its head (a 405 for a POST with a body) closes with unread input, so the kernel's reset may cost the
+    client the answer; shut down writing and drain briefly before closing.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :lane_layouts_abi_erx_abi_txt_erx_hdr, title: "Lane layouts, `abi/erx_abi.txt` `erx_lane_hdr.need` and `erx_lane_rpage.wake`", severity: :low) {
+  body(text: """
+    Lane layouts, `abi/erx_abi.txt` `erx_lane_hdr.need` and
+    `erx_lane_rpage.wake`: the ABI loads them with acquire order, where
+    design-domains.md "Publishing is a release, reading an acquire" says
+    relaxed; the litmus tests model the design's relaxed loads. Make the ABI
+    relaxed, or the design acquire with the litmus twins' comments saying so.
+    """).
+  tag(name: :bug).
+}

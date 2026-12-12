@@ -1,0 +1,9 @@
+item(id: :wifi_configuration_derived_rows_etc, title: "WiFi configuration, `wifi_etc`'s derived rows", severity: :low) {
+  body(text: """
+    WiFi configuration, `wifi_etc`'s derived rows (`tools/lib/erx/manifest.rb`,
+    `derived_grants`): no test pins that a configured domain or the app template granted
+    the `wifi` tree gets no `wifi_etc` row. The Pi manifest's domains each hold only
+    their own services, so the test needs a manifest whose domain may hold the tree.
+    """).
+  tag(name: :bug).
+}

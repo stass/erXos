@@ -1,0 +1,17 @@
+item(id: :posix_lite_personality_sysctl_3_sysctl_8, title: "POSIX-lite personality, `sysctl(3)` and `sysctl(8)`", severity: :low) {
+  body(text: """
+    POSIX-lite personality, `sysctl(3)` and `sysctl(8)`: build them
+    when a ported FreeBSD program first needs them, as a reader of
+    `/proc/status` through the program's own namespace that maps
+    `hw.ncpu`, `hw.physmem`, `hw.pagesize`, `kern.boottime` and the names
+    that program asks for onto the inspector's attributes and answers
+    `ENOENT` for a value that is not `ok`; read-only, with no `sysctl`
+    facility behind it
+    ([design-live.md](design-live.md#system-values-one-tree-many-views)),
+    and listed in the C library seam's table of
+    [design-runtime.md](design-runtime.md#the-c-library-seam).
+    """).
+  see(target: "docs/design-live.md#system-values-one-tree-many-views").
+  see(target: "docs/design-runtime.md#the-c-library-seam").
+  tag(name: :planned_feature).
+}

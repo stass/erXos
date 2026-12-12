@@ -1,0 +1,28 @@
+item(id: :first_release_build_on_fiasco_liberx_backend, title: "first release build on Fiasco, `liberx/backend/fiasco`", severity: :high) {
+  body(text: """
+    first release build on Fiasco, `liberx/backend/fiasco`: budgets are not walls over user pages. `budget.c` records a
+    budget's guarantee and cap (`budget_row_t`, `budget_fill`) but refuses no charge, the pool takes pages for
+    no budget (`vm.c`'s `vm_take`), and a commit's one refusal is the pool's free count
+    (`liberx/backend/core/vm_table.c:249`, `erx_backend_vm_call`), so one domain's commits can drain the pool that
+    every domain and the root's own tables use. Measured: root's session, whose wall is its limits' `memory`
+    of 36 MiB (`config/manifest/development.txt`, `limits session`; the domain's space is charged to that wall,
+    `liberx/system/dom_core.c`, `dom_plan_steps`), committed ERTS's 128 MiB super carrier (`-MMscs 128
+    -MMscrpm true`) in one call, the pool's free pages falling from 105,223 to 73,390
+    (`~/erxos-history/bench-investigations/2026-12-11-heap-growth-2`, `logs/patched-run-sc128.trimmed.log`).
+    The domain's own budget report does not show it: the budget topic answers `ERX_ENOTSUP` for every
+    budget but the caller's own, so `/proc/domains/N/budget` shows `unsupported`, and only the system domain's
+    `used`, partial under `root pool`, counts it. The fix is the design's one invariant per wall, `used + carved <= wall`: each record holds one wall
+    for guarantee and cap (an elastic kind `ERX_ENOTSUP`, unequal values `ERX_EINVAL`), counts the pool pages charged
+    to it and the walls carved from it, a page taken is charged to the owning object's budget inside the call's
+    whole-plan check, and a carve, a resize and a destroy adjust the parent's `carved` in the same request, each
+    refused where an invariant would break; the root's budget, which has no record, keeps its own pages and the
+    walls carved from it in two counters beside the pool's, under the pool's total; the budget topic reports
+    `used` partial with `guarantee`, `cap` and `carved` exact (the topic refuses every handle but `ERX_CAP_SELF`
+    and reports only `used`: `service.c`, `ERX_INFO_BUDGET`); and the tests and seeded fault the design lists ([design-fiasco.md](design-fiasco.md), "Memory and
+    budgets" and "Reporting a budget"). It blocks the release.
+    """).
+  see(target: "docs/design-fiasco.md").
+  see(target: "docs/guide/security-limits.md").
+  tag(name: :major_initiative).
+  tag(name: :security_residual).
+}

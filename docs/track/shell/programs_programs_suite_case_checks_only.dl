@@ -1,0 +1,13 @@
+item(id: :programs_programs_suite_case_checks_only, title: "programs, the programs suite's `lvgl` case checks only that `erx-lvgl` reaches main's...", severity: :medium) {
+  body(text: """
+    programs, the programs suite's `lvgl` case (`tools/lib/erx/programs.rb`) checks only that `erx-lvgl`
+    (`display/lvgl/erx_lvgl.c`) reaches main's map of descriptor 3 and ends with status 1: the suite can hand a
+    program only a pipe write end (`hand_off`), not the read end its standard input needs, and the session holds no
+    window buffer lease for `{mem, Lease, Pages}` without the display server
+    ([design-display.md](design-display.md), "A buffer in a program"). The case moves to the display
+    suite with `erx_ui_lvgl`'s `open` on erXos (the `erx_ui_lvgl` item above), where the display server hands out
+    the window buffer's lease and the read-end pipe, and sees `erx-lvgl` wait in `poll` for the screen record.
+    """).
+  see(target: "docs/design-display.md").
+  tag(name: :bug).
+}

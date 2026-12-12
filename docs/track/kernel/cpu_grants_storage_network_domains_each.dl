@@ -1,0 +1,6 @@
+item(id: :cpu_grants_storage_network_domains_each, title: "CPU grants, `config/manifest/development.txt`: the storage and network domains each...", severity: :medium) {
+  body(text: """
+    CPU grants, `config/manifest/development.txt`: the storage and network domains each take the users share, 900 mcpu, 1,800 of the 2,325 mcpu that the system share's reserve leaves configured domains (`dom_system_reserve`, `liberx/system/dom_core.c`), and the web, display and PCIe domains 300 more, 150, 100 and 50, none of them measured, so 225 mcpu remain for a further configured domain. Size each service domain's grant from its measured use, or grow the reserve's bound, before a configured domain is added that needs more.
+    """).
+  tag(name: :bug).
+}

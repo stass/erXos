@@ -1,0 +1,10 @@
+item(id: :kernel_range_calls_callers_erx_map_plan, title: "Kernel range calls, callers of `erx_map_plan_part` and `erx_map_mark_deleted`", severity: :medium) {
+  body(text: """
+    Kernel range calls, callers of `erx_map_plan_part` and
+    `erx_map_mark_deleted`: a protect's part and a deletion clear translations in
+    place, and must do so through the table step of the edge rule, one table
+    between preemption points, since the core's part spans a whole record. A
+    deletion's table step is what the core's `ERX_MAP_DELETED` record assumes.
+    """).
+  tag(name: :bug).
+}

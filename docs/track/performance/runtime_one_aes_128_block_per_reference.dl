@@ -1,0 +1,5 @@
+item(id: :runtime_one_aes_128_block_per_reference, title: "runtime, one AES-128 block per reference", severity: :medium) {
+  body(text: """
+    **runtime, one AES-128 block per reference.** `erts_sched_make_ref_in_array` (`erl_bif_unique.c`) enciphers a block with ctaes's constant-time software AES for every `make_ref/0`, `gen_server:call` and timer, where stock increments a counter. Settled by `make_ref/0` in a loop and 100,000 local `gen_server:call`s on HVF against the parent; fix: the ARMv8 AES instructions in `erx_ref_permute`.
+    """).
+}

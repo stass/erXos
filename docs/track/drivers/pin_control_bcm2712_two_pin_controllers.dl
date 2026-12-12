@@ -1,0 +1,9 @@
+item(id: :pin_control_bcm2712_two_pin_controllers, title: "pin control, the BCM2712's two pin controllers", severity: :medium) {
+  body(text: """
+    pin control, the BCM2712's two pin controllers: no binding document exists for them at the pinned commit,
+    so a clean-room facts record of their function and pad registers and encodings comes first; then
+    `hw/pins/bcm2712.txt`, the `bcm2712` kind and the Pi 5's rows for the SD slot, the Bluetooth UART and the WiFi slot.
+    Until then those pins are as the firmware leaves them.
+    """).
+  tag(name: :planned_feature).
+}

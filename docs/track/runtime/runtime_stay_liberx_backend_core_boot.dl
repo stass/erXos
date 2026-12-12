@@ -1,0 +1,6 @@
+item(id: :runtime_stay_liberx_backend_core_boot, title: "runtime, `liberx/backend/core/boot_manifest.c`: `peer_held` and `peer_held_total` stay...", severity: :medium) {
+  body(text: """
+    runtime, `liberx/backend/core/boot_manifest.c`: `peer_held` and `peer_held_total` stay zero on the page, and the projection is hand-written where the design generates it. No reader yet.
+    """).
+  tag(name: :bug).
+}

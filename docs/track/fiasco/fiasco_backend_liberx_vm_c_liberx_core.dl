@@ -1,0 +1,9 @@
+item(id: :fiasco_backend_liberx_vm_c_liberx_core, title: "Fiasco backend, `liberx/backend/fiasco/vm.c`, `liberx/backend/core/vm_table.c`", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/vm.c`, `liberx/backend/core/vm_table.c`: the range table sees an object's mapping as uncommitted, so
+    `erx_space_protect` over mapped registers or a mapped run returns `ERX_OK` and puts a fresh pool page there, and a decommit or release leaves the
+    mapping reachable. No caller does either. Nothing tests a task that ends holding a physical or contiguous object. A restarted driver spends a contiguous run each life, since
+    none comes back.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,12 @@
+item(id: :tooling_header_map_reader, title: "tooling, the header map reader", severity: :low) {
+  body(text: """
+    tooling, the header map reader (`tools/lib/erx/header_map.rb`): `controller?` matches a device to a pin
+    table controller by its path's unit address alone, parsing it apart from `unit_address`, so a driven device whose
+    path's address is unreadable (`@07e804000`, upper case) skips the rows rule, and the parent bus is ignored. Let
+    the pin table's controller rows name their kind (or compatible string), so a bus device follows from what it is.
+    The platform record fuzz target (`tools/fuzz/platform_record.rb`) has neither the `i2c` and `spi` role words nor
+    their compatible strings in its values, and does not assert that every device row names a driven device and
+    every driven device at a controller has rows.
+    """).
+  tag(name: :stopgap_replacement).
+}

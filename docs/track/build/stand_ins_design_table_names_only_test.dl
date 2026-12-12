@@ -1,0 +1,11 @@
+item(id: :stand_ins_design_table_names_only_test, title: "`test/erlang/erx_fault_plan.erl`: of the stand-ins the design's table names, only the...", severity: :medium) {
+  body(text: """
+    `test/erlang/erx_fault_plan.erl` (docs/design-recovery.md, layer 2): of the stand-ins the
+    design's table names, only the fake USB stick asks the plan. The fake xHCI's own `fail_status_transfer`,
+    the SD card model, the Bluetooth line model, the network pipe, the domain library's fake and the display's
+    devices still gain their five modes with the ladder package that tests each. The fake stick refuses
+    `{late, Ms}`: acting it needs the fake xHCI to hold the transfer and apply the stick's moved state when
+    the delay ends, dropping it at an unplug.
+    """).
+  tag(name: :planned_feature).
+}

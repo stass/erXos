@@ -1,0 +1,13 @@
+item(id: :pixel_primitives_display_memdraw_erx, title: "`display/memdraw/erx_memdraw.c`, the pixel primitives", severity: :medium) {
+  body(text: """
+    `display/memdraw/erx_memdraw.c`, [the pixel
+    primitives](design-display.md#verification-and-testing): the 9front build (unmodified 9front `libmemdraw`
+    built for the host, the test tool of design.md's dependency table) does not exist yet, so `erx_memdraw` is checked
+    only against `erx_draw_ref`. Build it, run `erx_memdraw`'s operations and the shapes against it, and treat each
+    of erXos's edits listed in `display/libmemdraw/ORIGIN.md` as a documented difference with a test. One of those
+    edits is an upstream bug (`readbyte`'s alpha-only read of a replicated grey-and-alpha mask wrote grey into the
+    alpha buffer): the item below reports it.
+    """).
+  see(target: "docs/design-display.md#verification-and-testing").
+  tag(name: :stopgap_replacement).
+}

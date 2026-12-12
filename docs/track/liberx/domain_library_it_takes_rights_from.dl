@@ -1,0 +1,7 @@
+item(id: :domain_library_it_takes_rights_from, title: "domain library, `liberx/system/dom_apply.c`: it takes its rights from an...", severity: :low) {
+  body(text: """
+    domain library, `liberx/system/dom_apply.c` (`apply_install`): it takes its rights
+    from an `erx_dom_grants` row but is neither so named nor checked by a rule.
+    """).
+  tag(name: :bug).
+}

@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-# The work tracker (docs/design-tracker.md), read-only:
+# The work tracker (docs/design-tracker.md), read-only: the vendored core,
+# tools/strata-track, with erXos's extension, tools/lib/erx/track.rb.
 #
-#   tools/track             checks docs/track/*.dl and prints the views
+#   tools/track             checks docs/track and prints the views, short
+#   tools/track --all       checks them and prints the views whole
 #   tools/track ID          checks them and prints one item
 #   tools/track --tag NAME  checks them and prints the open items tagged NAME
 #

@@ -1,0 +1,16 @@
+item(id: :tooling_tools_lib_erx_oracle_comparison, title: "tooling, `tools/lib/erx/oracle_comparison.rb:104`, `oracle_qemu.rb:203-213,232,239`...", severity: :low) {
+  body(text: """
+    tooling, `tools/lib/erx/oracle_comparison.rb:104`, `oracle_qemu.rb:203-213,232,239`: the
+    oracle comparison's host side has gaps. (1) A repeated sequence number keeps the first copy
+    (`frames.compact.uniq(&:first)`), so a stray or forged frame wins over the real one; the CRC is
+    integrity, not authentication, and a frame appended after the last real event goes undetected
+    by the sequence logic (state it next to the event-frames residual above). (2) `boot_guest`
+    catches errors from `qemu.run` only; an unreadable `report.json` (`JsonInput.parse`) or a
+    serial log over 256 MiB (`BoundedFile.read`) raises out of `OracleQemu#run` and aborts
+    check-oracle mid-loop; map both to a host state, or to `failed` when the guest booted. (3)
+    A `CommandError` from `qemu --version` timing out maps to `timed_out`, and a QEMU or HVF crash
+    after the bootstrap memory line maps to `failed`, so host problems read as erXos's; the
+    `cancelled` branch (line 208) is unreachable from `run_guest`, which passes no `cancelled:`.
+    """).
+  tag(name: :bug).
+}

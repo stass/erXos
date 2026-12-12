@@ -1,0 +1,28 @@
+item(id: :shell_job_processes_are_found_by_group, title: "shell, a job's processes are found by group leader, not by job tag", severity: :medium) {
+  body(text: """
+    shell, a job's processes are found by group leader, not by
+    job tag: until the runtime's job tags exist (docs/design-shell.md,
+    "Jobs and their tags"), `erx_shell` runs each line and each `&` job,
+    and `erx_shell_script:command/3` each `rc -c` on a tty, under a group
+    leader of its own (`erx_shell_leader`) that forwards io to the shell's group;
+    stopping a job pauses every process that leader leads with
+    `erlang:suspend_process/1`, in passes, and `Ctrl-C`, `kill`, the heap
+    limit or a crash kill them (`pause/2`, `terminate/2`, `end_line/3`).
+    The group leader is a field any process can change, so a process that
+    sets its own escapes its job's stop and end, one whose leader code in
+    the job re-points to the job's is stopped and killed with it, and work
+    done by servers outside the job is not the job's. A shell a job starts
+    on the console with `erx_console:run_shell/2`, as `erl` does, runs on a
+    group of the console's, so it and what it starts escape the job: a
+    `&` block's `erl` outlives an exec that ends, until the console stops
+    with the exec's report, when its group ends and kills its shell only
+    if that shell is waiting for input (OTP's `group.erl`, the driver's
+    `'EXIT'`). Each pass looks at
+    every process of the runtime. `erx_prog_handler:start/1` likewise
+    records a program in its caller's group leader's job at the command
+    server, where the design reads the caller's tag with `erx_job:tag/0`.
+    Replace both with the job tag (`erlang/apps/erx_shell/src/erx_shell_leader.erl`,
+    `erlang/apps/erx/src/erx_prog_handler.erl`).
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :lane_driver_side_part_in_control_table, title: "Lane driver, `erx_lane_drv.c`: a side's part in its control table is read from which...", severity: :medium) {
+  body(text: """
+    Lane driver, `erx_lane_drv.c`: a side's part in its control table (writer,
+    reader, none) is read from which of `ctl_seq` and `ctl_in` are NULL at each site
+    (`table_step`, `control_record`, `control_hold`, the open). Give the connection an
+    explicit role enum set once at open, so each site matches on it.
+    """).
+  tag(name: :bug).
+}

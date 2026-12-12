@@ -1,0 +1,14 @@
+item(id: :kernel_page_funnel_core_c_core_impl_h, title: "Kernel page funnel, `kernel/core/page.c` and `kernel/core/page_impl.h`", severity: :medium) {
+  body(text: """
+    Kernel page funnel, `kernel/core/page.c` and
+    `kernel/core/page_impl.h`: a page record holds only its link and stamp,
+    so nothing says where a page is. `erx_page_release` checks counts, not
+    which pages its in-use chain holds, and `erx_plist_push` cannot see a
+    page already on a chain, so a kernel path that releases a page twice or
+    another reserve's page corrupts the released list silently. Add the
+    design's owner and a place tag to the record, set by every push, pop and
+    splice, and refuse a release or push whose pages are not where it says
+    with `ERX_EINVAL` before anything changes.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :display_decoding_widget_png_image_in, title: "display, decoding a widget's PNG image in the Erlang renderer", severity: :low) {
+  body(text: """
+    **display, decoding a widget's PNG image in the Erlang renderer** ([design-display.md](design-display.md#widget-trees)): an `image` node's 48 KiB PNG is inflated and unfiltered before `y` loads it; `erx_inflate` decodes each Huffman code a bit at a time, as puff does, and sorts lengths per dynamic block, so a hostile stream of tiny dynamic blocks costs far more than in zlib, and `erx_png` works a byte and a pixel at a time. Settled by a 48 KiB decode on HVF and the Pi 4. Fixes: a table-driven multi-bit decode in `erx_inflate`; unfiltering in C beside `erx_memdraw`.
+    """).
+  see(target: "docs/design-display.md#widget-trees").
+}

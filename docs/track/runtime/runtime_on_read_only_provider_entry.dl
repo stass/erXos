@@ -1,0 +1,9 @@
+item(id: :runtime_on_read_only_provider_entry, title: "runtime, `erx_path.erl`: on a read-only provider's entry, a create of a missing last...", severity: :low) {
+  body(text: """
+    runtime, `erx_path.erl`: on a read-only provider's entry, a create of a missing last name with a trailing
+    `/` (`open("new/")` with `O_CREAT`) answers `enoent` where FreeBSD answers `erofs` before the trailing-`/` check,
+    because the resolver does not know which entries are read-only. Give the table's entries their read-only flag,
+    as the empty root already answers `erofs`, or record it as a difference.
+    """).
+  tag(name: :bug).
+}

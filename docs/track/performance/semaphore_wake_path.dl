@@ -1,0 +1,5 @@
+item(id: :semaphore_wake_path, title: "A semaphore's wake path", severity: :low) {
+  body(text: """
+    **A semaphore's wake path** (`fiasco/kernel/src/kern/semaphore.cpp`, `thread_state.cpp`): an up holds one more state bit between its dequeue and its activation. Settled by timing an up that wakes a blocked down, on one CPU and across CPUs, under HVF, with the bit and without.
+    """).
+}

@@ -1,0 +1,12 @@
+item(id: :abi_kernel_calls_are_not_generated_from, title: "ABI, `liberx/backend/api.h`: the kernel calls are not generated from the ABI", severity: :medium) {
+  body(text: """
+    ABI, `liberx/backend/api.h`: the kernel calls are not generated from the ABI.
+    `docs/design-kernel.md` ("Kernel calls") says every call is in `abi/erx_abi.txt`, which declares one,
+    `debug_log`; `api.h` declares about 70 by hand, and the backends' refusing stubs
+    (`liberx/backend/core/refused.c`, `liberx/backend/fiasco/task_refused.c`,
+    `liberx/backend/hosted/refused.c`) repeat their signatures. A call's signature and status codes
+    thus live in hand-kept copies that agree only at the C compiler, and no decoder or Erlang twin is
+    generated for them. Declare the calls in the ABI and generate `api.h` and the stubs from it.
+    """).
+  tag(name: :major_initiative).
+}

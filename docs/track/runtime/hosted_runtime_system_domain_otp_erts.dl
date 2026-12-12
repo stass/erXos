@@ -1,0 +1,8 @@
+item(id: :hosted_runtime_system_domain_otp_erts, title: "`otp/erts/emulator/beam/erl_trace.c`, hosted runtime and system domain", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/beam/erl_trace.c`, hosted runtime and system domain: `trace_call_count_SUITE:combo` fails in the
+    `dynamic_pre_post` group only, with a `badmatch` on trace messages that include `erlang:trace_info/2`'s own
+    call, `return_from` and `return_to`; the `legacy_pre_post` run of the same case passes. Unexplained.
+    """).
+  tag(name: :bug).
+}

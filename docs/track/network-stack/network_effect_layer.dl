@@ -1,0 +1,19 @@
+item(id: :network_effect_layer, title: "network, the effect layer", severity: :medium) {
+  body(text: """
+    network, the effect layer ([design-network-stack.md](design-network-stack.md#the-effect-layer)):
+    the pure core is in `erlang/apps/erx_net/src`; the effect layer is not
+    written. In order, host first: `erx_net_credit`, `erx_net_clock`,
+    `erx_net_if_core`, `erx_net_driver` with `erx_net_pipe` and
+    `erx_net_loop`, `erx_net_runtime` with `erx_net_local`, the processes,
+    then `erx_net_vclock`, `erx_net_script`, `erx_net_impair` and
+    `erx_net_relay` in the app's `test/`; `erx_virtio_net` and `erx_net_erxos`, which run in the
+    network domain. Three things to confirm on
+    the FreeBSD test host before its runs: that the test user can open `/dev/tapN` (a devfs rule) and
+    the tap comes up on open (`net.link.tap.up_on_open`), that the bridge
+    can put two jails behind separate tap devices for the relay's FreeBSD
+    baseline, and that a stock OTP 29.1.2 builds there for the stack's
+    host runs (29.1.1 is installed).
+    """).
+  see(target: "docs/design-network-stack.md#the-effect-layer").
+  tag(name: :planned_feature).
+}

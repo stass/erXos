@@ -1,0 +1,8 @@
+item(id: :test_erlang_erx_draw_ref_erl_erlang_apps, title: "`test/erlang/erx_draw_ref.erl` and `erlang/apps/erx_win/src/erx_draw_core.erl`...", severity: :low) {
+  body(text: """
+    `test/erlang/erx_draw_ref.erl` and `erlang/apps/erx_win/src/erx_draw_core.erl`: `supported_chan/2` is
+    copied between the core and the reference, so a change to the channels `b` refuses must be made in both. Export it
+    from the core, or keep the copy as the oracle's own and say so in it.
+    """).
+  tag(name: :stopgap_replacement).
+}

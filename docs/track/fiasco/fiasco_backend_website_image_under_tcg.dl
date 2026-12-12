@@ -1,0 +1,13 @@
+item(id: :fiasco_backend_website_image_under_tcg, title: "Fiasco backend, the website's image under TCG with `-icount shift=9` and...", severity: :medium) {
+  body(text: """
+    Fiasco backend, the website's image under TCG with `-icount shift=9` and
+    `erx.watchdog=1,30,600` reaches the rc banner, but none of its configured domains reports
+    ready in time: network and storage are stopped and restarted from about 1100 s uptime until
+    each is left down. Decide whether the ready deadline should scale with the machine. A stop's
+    teardown takes 20 to 35 s there, about half in Fiasco's unmaps of the task and half in the
+    root's walk of its range table, over about 272,000 pages of reserved addresses per domain;
+    the service runs it in pieces between other calls, so the restarted domains' calls do not
+    wait behind it, but their start waits for the exit record that ends it.
+    """).
+  tag(name: :bug).
+}

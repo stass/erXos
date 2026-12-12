@@ -1,0 +1,8 @@
+item(id: :build_website_card_record_is_checked, title: "build, the website: the card's record is checked against the commit the page links...", severity: :low) {
+  body(text: """
+    build, the website (`.github/workflows/site.yml`, `tools/lib/erx/site.rb`): the card's record is checked
+    against the commit the page links, but the demo image is not, though it carries the Fiasco kernel's GPL-2.0
+    files; check the image's receipt against that commit the same way.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :bluetooth_facet_that_ends_during_attach, title: "bluetooth, a facet that ends during the attach wait skips the successor wait", severity: :medium) {
+  body(text: """
+    bluetooth, a facet that ends during the attach wait skips the successor wait
+    (`erlang/apps/erx_bt_client/src/erx_gatt_service.erl`, `handle_continue`): the attach runs before the facet
+    monitor's `DOWN` can be read, so a facet that ends while attach asks again exits the handler with the call's
+    exit, not through `erx_facets:await(ble, Facet, infinity)`; if `await` then answers the dead facet, restarts can
+    spin to the supervisor's intensity (inferred from the code, not run). Fix: on the call's exit, take the
+    monitor's `DOWN` and wait for the successor as `handle_info` does, with a host case whose facet ends mid-wait.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :console_moving_session, title: "console, moving a session", severity: :low) {
+  body(text: """
+    console, moving a session: an explicit detach and attach, as
+    screen and tmux offer, run by the session's own user, so a terminal
+    can move from one console line to another; connecting a terminal
+    already connected at another line is refused
+    ([design-live.md](design-live.md#the-console)).
+    """).
+  see(target: "docs/design-live.md#the-console").
+  tag(name: :planned_feature).
+}

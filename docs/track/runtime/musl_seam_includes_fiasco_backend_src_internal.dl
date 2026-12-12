@@ -1,0 +1,8 @@
+item(id: :musl_seam_includes_fiasco_backend_src_internal, title: "musl, `musl/src/internal/erxos/syscall.c`: the seam includes the Fiasco backend's...", severity: :medium) {
+  body(text: """
+    musl, `musl/src/internal/erxos/syscall.c`: the seam includes the Fiasco backend's headers and assumes
+    the root (`erx_machine_end` for `exit_group`, a handle that is an index). A task needs the launcher's status path
+    and handles with generations; the next part of the port settles it with `libc-test` in a task.
+    """).
+  tag(name: :stopgap_replacement).
+}

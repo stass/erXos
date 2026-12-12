@@ -1,0 +1,16 @@
+item(id: :group_cpu_time_liberx_backend_fiasco_c, title: "A group's CPU time, `liberx/backend/fiasco/group.c` and...", severity: :medium) {
+  body(text: """
+    A group's CPU time, `liberx/backend/fiasco/group.c` and `liberx/backend/core/group_report.h`: the
+    backend never reports `used_ns` ([the reporting table](design-fiasco.md#reporting-kernel-objects)), so
+    `erts_sys_cpu_time_ms` (`otp/erts/emulator/sys/erxos/sys_time.c`) returns 0 and `statistics(runtime)` raises
+    `notsup` at `otp/erts/emulator/beam/erl_bif_info.c` (`am_runtime`), where stock OTP answers; `dist_util`'s
+    challenge is one caller ([docs/track/runtime](docs/track/runtime)). Fiasco keeps each thread's consumed time and
+    answers it to a thread capability's stats-time call (`fiasco/kernel/src/kern/thread_object.cpp`,
+    `sys_thread_stats`); the root holds every thread capability, so it could sum a group's threads, adding each
+    thread's last figure to the group as the thread is reaped so an exited thread's time is kept. The sum costs one
+    kernel call per thread of the group, and a call to a thread on another CPU is a cross-CPU request.
+    """).
+  see(target: "docs/design-fiasco.md#reporting-kernel-objects").
+  see(target: "docs/track/runtime/README.md").
+  tag(name: :bug).
+}

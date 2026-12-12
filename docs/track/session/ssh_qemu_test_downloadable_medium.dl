@@ -1,0 +1,12 @@
+item(id: :ssh_qemu_test_downloadable_medium, title: "SSH, the QEMU test of a downloadable medium", severity: :medium) {
+  body(text: """
+    SSH, the QEMU test of a downloadable medium ([design-ssh.md](design-ssh.md#the-ssh-domain)):
+    `MediumBoot` packs its medium from `site_manifest_source` (`tools/lib/erx/medium_boot.rb:499`,
+    `tools/lib/erx/bench_g5.rb:82`), the browser demo's manifest, which leaves the SSH domain out, so no harness
+    boots the QEMU release medium the website offers. The test needs `MediumBoot` to take its manifest from the
+    caller, the published medium of the development manifest for that test and
+    `site_manifest_source` for the medium suite and G5 as now.
+    """).
+  see(target: "docs/design-ssh.md#the-ssh-domain").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :abi_marks_emitter_fixed_per_structure, title: "ABI, the marks emitter's fixed and per-structure names are not reserved, so a marked...", severity: :low) {
+  body(text: """
+    ABI, the marks emitter's fixed and per-structure names (`erx_meaning_free`, `erx_report_record`,
+    `erx_meanings_of_TARGET`, `ERX_STRUCTURE_TARGET` and the rest in `tools/lib/erx/abi_emit_marks.rb`)
+    are not reserved, so a marked layout named `erx_meaning` with free places declares `erx_meaning_free_t`
+    twice and only clang refuses it. Reserve them, best through the item above.
+    """).
+  tag(name: :major_initiative).
+}

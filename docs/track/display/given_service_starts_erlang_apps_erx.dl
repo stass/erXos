@@ -1,0 +1,9 @@
+item(id: :given_service_starts_erlang_apps_erx, title: "`erlang/apps/erx_display/src/erx_winfs.erl`: `start_link/1` given a service starts the...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_winfs.erl`: `start_link/1` given a service starts the single policy with an
+    empty configuration; the window policy and its chord come from the display domain's manifest entry
+    ([design-display.md](design-display.md#windows-and-the-window-system)).
+    """).
+  see(target: "docs/design-display.md#windows-and-the-window-system").
+  tag(name: :bug).
+}

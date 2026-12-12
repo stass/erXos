@@ -1,0 +1,13 @@
+item(id: :storage_boot_selection_record, title: "storage, the boot-selection record", severity: :low) {
+  body(text: """
+    storage, the boot-selection record: a torn record leaves the
+    update service refusing every update until an installation writes the
+    record afresh, since no normal boot may rewrite it. Consider a repair
+    through a trial, on the boards whose firmware can request one
+    ([design-storage.md](design-storage.md#risks-and-open-questions),
+    [design-platforms.md](design-platforms.md#slots-and-the-boot-selection-record)).
+    """).
+  see(target: "docs/design-storage.md#risks-and-open-questions").
+  see(target: "docs/design-platforms.md#slots-and-the-boot-selection-record").
+  tag(name: :bug).
+}

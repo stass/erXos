@@ -1,0 +1,6 @@
+item(id: :timeout_case_waits_out_real_5_s_deadline, title: "`erx_pci_tests`' timeout case waits out the real 5 s deadline at every landing", severity: :low) {
+  body(text: """
+    `erx_pci_tests`' timeout case waits out the real 5 s deadline at every landing; let the test set it.
+    """).
+  tag(name: :bug).
+}

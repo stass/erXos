@@ -1,0 +1,7 @@
+item(id: :entry_size_check_uses_while_name_is_read, title: "`erx_media_table`'s entry size check uses `gpt_entry_min` while the name is read up to...", severity: :low) {
+  body(text: """
+    `erx_media_table`'s entry size check uses `gpt_entry_min` while the name is read up to
+    `erx_gpt_entry`'s size; check against the layout's size and drop the limit.
+    """).
+  tag(name: :major_initiative).
+}

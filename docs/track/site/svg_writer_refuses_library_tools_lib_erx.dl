@@ -1,0 +1,6 @@
+item(id: :svg_writer_refuses_library_tools_lib_erx, title: "`tools/lib/erx/book/svg.rb`, `book/style.rb`: the SVG writer refuses the library's...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/book/svg.rb`, `book/style.rb`: the SVG writer refuses the library's bold and italic label markup (`font-weight`, `font-style`, `text-decoration` on `tspan`, `multiline-utils.ts`), which the writing guide should state or the writer admit; the restyle treats every paint other than `none`, `var()` and `url()` as a literal color, so `fill="transparent"` would become paper rather than be refused; an uncaptioned drawing is a `role="img"` with no accessible name; a drawing the page never asks for (a renderer branch that skips a mermaid block) is dropped silently rather than refused.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :lane_driver_test_between_two_domains, title: "Lane driver test between two domains, `test/guest/native_domain`", severity: :medium) {
+  body(text: """
+    Lane driver test between two domains, `test/guest/native_domain`:
+    the `connection` cell drives the driver over one domain's system
+    connection, with the root as the system party. Two domains connected by
+    `erx_dom_lib_connect` cannot open their ports until `connection_up`
+    (RT6b) tells a runtime the connection's values; that cell lands with RT6b.
+    """).
+  tag(name: :bug).
+}

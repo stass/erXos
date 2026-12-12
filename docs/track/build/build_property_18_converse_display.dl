@@ -1,0 +1,9 @@
+item(id: :build_property_18_converse_display, title: "build, property 18: the converse of the display client clause...", severity: :low) {
+  body(text: """
+    build, property 18 (`tools/lib/erx/manifest.rb` `check_display_grants`): the converse of
+    the display client clause, docs/design-display.md's "the display domain's release does not
+    hold" `erx_win`, is checked nowhere; with `started` in the checker's context it is a few lines
+    and a seeded test.
+    """).
+  tag(name: :bug).
+}

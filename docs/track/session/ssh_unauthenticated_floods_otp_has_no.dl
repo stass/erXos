@@ -1,0 +1,11 @@
+item(id: :ssh_unauthenticated_floods_otp_has_no, title: "SSH, unauthenticated floods: OTP has no counterpart of FreeBSD's `MaxStartups`, so a...", severity: :low) {
+  body(text: """
+    SSH, unauthenticated floods
+    ([design-ssh.md](design-ssh.md#limits-and-who-pays)): OTP has no
+    counterpart of FreeBSD's `MaxStartups`, so a flood of unauthenticated
+    connections holds the 64 slots until their 120 s grace ends, refusing
+    others. It refuses; it admits no one.
+    """).
+  see(target: "docs/design-ssh.md#limits-and-who-pays").
+  tag(name: :security_residual).
+}

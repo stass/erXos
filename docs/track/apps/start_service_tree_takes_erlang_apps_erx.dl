@@ -1,0 +1,12 @@
+item(id: :start_service_tree_takes_erlang_apps_erx, title: "start service, `erlang/apps/erx_starter/src/erx_starter_fs.erl`: the tree takes a...", severity: :medium) {
+  body(text: """
+    start service, `erlang/apps/erx_starter/src/erx_starter_fs.erl` (`start_link/1`, `call/2`): the
+    tree takes a `command` fun from outside, which only its tests pass, and calls it, where
+    [design-apps.md](design-apps.md#invariants) has erx_starter call nothing given to it from outside;
+    the `starter-reach` chokepoint matches a variable or macro module and `apply` but not a fun value, so a
+    later caller of `start_link/1` would pass the check. Drop `start_link/1` and stand in for
+    `erx_starter:command/1` with a stub module in the tests, as `erx_pkg_medium` does for `erx_pkg_io`.
+    """).
+  see(target: "docs/design-apps.md#invariants").
+  tag(name: :stopgap_replacement).
+}

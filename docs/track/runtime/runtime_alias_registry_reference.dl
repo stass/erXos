@@ -1,0 +1,10 @@
+item(id: :runtime_alias_registry_reference, title: "Runtime, alias registry and reference comparison, `erx_alias.c` `entry_cmp` and ERTS's...", severity: :low) {
+  body(text: """
+    Runtime, alias registry and reference comparison, `erx_alias.c` `entry_cmp` and
+    ERTS's reference compares: words a peer sends are compared with live identities by
+    `sys_memcmp` and word by word, which may stop at the first differing byte. The timing
+    says how many leading bytes of a guess match a live identity in the same bucket; a
+    constant-time compare of the four words removes the question.
+    """).
+  tag(name: :bug).
+}

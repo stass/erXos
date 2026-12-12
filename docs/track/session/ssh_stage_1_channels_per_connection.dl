@@ -1,0 +1,9 @@
+item(id: :ssh_stage_1_channels_per_connection, title: "SSH stage 1, channels per connection", severity: :low) {
+  body(text: """
+    SSH stage 1, channels per connection
+    (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `daemon/2`): the daemon
+    sets no `max_channels`, so one admitted connection can open a tty per
+    channel without bound.
+    """).
+  tag(name: :planned_feature).
+}

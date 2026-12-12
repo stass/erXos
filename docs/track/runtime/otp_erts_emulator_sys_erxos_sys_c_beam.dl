@@ -1,0 +1,9 @@
+item(id: :otp_erts_emulator_sys_erxos_sys_c_beam, title: "`otp/erts/emulator/sys/erxos/sys.c`, `beam/erl_crash_dump.c`, `beam/bif.c`: what...", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/sys/erxos/sys.c`, `beam/erl_crash_dump.c`, `beam/bif.c`: what `imports.txt` lists as
+    `[stock_process]` and `[stock_descriptors]`, the UNIX process ERTS still assumes: the signal dispatcher, `sigaction` and the pipes of
+    Darwin's main thread, `nice`, `alarm`, `uname` and the crash dump's descriptors (edit 34). The first native boot answers each,
+    as `ENOSYS` tracing shows it;
+    """).
+  tag(name: :stopgap_replacement).
+}

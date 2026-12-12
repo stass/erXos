@@ -1,0 +1,6 @@
+item(id: :inspection_records_crossing_boundary, title: "inspection, records crossing the boundary", severity: :medium) {
+  body(text: """
+    **inspection, records crossing the boundary.** Every inspection crosses to the system domain and, for runtime attributes, on to the domain's agent and back ([design-live.md](design-live.md#the-inspect-service)): `erx:i/1`, each `/proc` open and each browser view cost two round trips, and a listing page is cut at an unmeasured `inspect_reply_max` of 256 KiB. A host probe (OTP 29.1.2 JIT, Apple M3 Max) of a worker holding one 81,000-word answer of 1,000 records peaked at 833,000 words, which sets `inspect_worker_heap` at 16 MiB and 32 MiB reserved per holder; the frame floor raised system and session `max_frame` to 512 KiB, keeping the funnel's scratch at twice the largest frame. Settled by `tools/erx bench inspect` on QEMU: record and `[processes]` page sizes at 100 and 1,000 processes, the workers' peak heap at scope `all`, `cat /proc/status` and `erx:i([processes, Pid])` latency from a session against the system shell, and a session's peak footprint. Fix: an agent answer carrying a page of records.
+    """).
+  see(target: "docs/design-live.md#the-inspect-service").
+}

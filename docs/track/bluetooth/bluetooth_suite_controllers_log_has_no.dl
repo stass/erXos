@@ -1,0 +1,7 @@
+item(id: :bluetooth_suite_controllers_log_has_no, title: "bluetooth suite, the controllers' log has no size bound", severity: :low) {
+  body(text: """
+    bluetooth suite, the controllers' log has no size bound (`BtDomain::Controllers`): the DEBUG log records every HCI
+    packet until the deadline.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :bluetooth_every_unanswered_recovery_read, title: "bluetooth, every unanswered recovery read logs `bt_state_unavailable`", severity: :low) {
+  body(text: """
+    bluetooth, every unanswered recovery read logs `bt_state_unavailable` (`erx_bt_store` `read/2`):
+    at the 30 s cap about 2,900 records a day while storage is down. Log at the start of a recovery and at
+    its end only.
+    """).
+  tag(name: :bug).
+}

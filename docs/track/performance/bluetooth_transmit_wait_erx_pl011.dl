@@ -1,0 +1,6 @@
+item(id: :bluetooth_transmit_wait_erx_pl011, title: "Bluetooth, `erx_pl011`'s transmit wait", severity: :low) {
+  body(text: """
+    **Bluetooth, `erx_pl011`'s transmit wait.** The line service's driver waits 1 ms at a time while its transmit FIFO is full (`erlang/apps/erx_uart/src/erx_pl011.erl:21`, `:45`, `:236-243`; [design-bluetooth.md](design-bluetooth.md#the-controllers-line)), which the patch download and notification bursts hit. Settled by timing the patch download with the wait and with a transmit-space interrupt; fix: the PL011's transmit interrupt.
+    """).
+  see(target: "docs/design-bluetooth.md#the-controllers-line").
+}

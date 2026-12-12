@@ -1,0 +1,12 @@
+item(id: :docs_design_system_md_manifest_property, title: "docs, design-system.md \"The manifest\", property 8", severity: :low) {
+  body(text: """
+    docs, design-system.md "The manifest", property 8: the facet grantee rules of
+    [design-pcie.md](design-pcie.md#facets) ("The manifest") are not among the check's properties: only the PCIe
+    domain holds `pci_bus`, only the system domain holds `pcie`, and a domain holds a `pci` facet exactly when it holds a
+    `pci` device, its scope those devices. State them beside the driver-control facet's rule; the check's `pci_bus`
+    half is an entry of `PCIE_DOMAIN_REFERENCES` (`tools/lib/erx/manifest.rb`), which refuses every other record that
+    names the domain `pcie`.
+    """).
+  see(target: "docs/design-pcie.md#facets").
+  tag(name: :planned_feature).
+}

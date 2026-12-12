@@ -1,0 +1,10 @@
+item(id: :session_narrowed_entry_is_path_re_walked, title: "session, `erx_prog_handler_core`: a narrowed entry is a path re-walked at each open...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` (narrowing): a narrowed entry is a path re-walked at each
+    open, not a fid the handler walks at the start (docs/design-files.md, "Narrowing for a program"), so
+    a narrowing to a missing directory is refused only at each open, and a rename of the narrowed
+    directory at the server moves what the program reaches; a description holds one opened fid, not the
+    design's unopened and opened pair.
+    """).
+  tag(name: :bug).
+}

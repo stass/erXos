@@ -1,0 +1,15 @@
+item(id: :check_fuzz_erlang_drivers_ones_listed_in, title: "check-fuzz's Erlang drivers: the ones listed in tools/fuzz/unconverted.txt, each with...", severity: :medium) {
+  body(text: """
+    check-fuzz's Erlang drivers (tools/fuzz/erx_*.rb): the ones listed in
+    tools/fuzz/unconverted.txt, each with its reason, do not plant their seeded faults at
+    `%% erx-seed:` markers through `Erx::FuzzWarm.closure`. Two reasons are work: the
+    drivers of codecs and validators generated from abi/ (a seed in generated text has
+    no marker line in the tree, so the marker would have to come from the generator), and
+    net_codec and net_input, whose erx_net sources and fetched msantos/pkt oracle the
+    closure's source index does not cover. The C, Node and TypeScript targets compile no
+    Erlang and stay as they are. `FuzzWarm.compile` stays public while the generated-target
+    drivers call it. test/host/fuzz_seeds_test.rb refuses a new Erlang driver that is
+    neither converted nor listed.
+    """).
+  tag(name: :bug).
+}

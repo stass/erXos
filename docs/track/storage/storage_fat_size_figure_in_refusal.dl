@@ -1,0 +1,8 @@
+item(id: :storage_fat_size_figure_in_refusal, title: "storage, the FAT-size figure in `newfs_msdos`'s refusal restates `erx_fat`'s FAT-size...", severity: :low) {
+  body(text: """
+    storage, the FAT-size figure in `newfs_msdos`'s refusal (`erx_cmd_newfs_msdos:message/2`)
+    restates `erx_fat`'s FAT-size rule to print "which need N"; have admission's `fat_size` refusal
+    carry the needed count.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,6 @@
+item(id: :runtime_refused_file_is_hashed_reported, title: "runtime, `erx_prim_file.c`: a refused file is hashed and reported again at each open", severity: :low) {
+  body(text: """
+    runtime, `erx_prim_file.c`: a refused file is hashed and reported again at each open; `docs/design-kernel.md` has later uses fail at once.
+    """).
+  tag(name: :bug).
+}

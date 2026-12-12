@@ -1,0 +1,13 @@
+item(id: :docs_design_kernel_md_backing_charge, title: "docs/design-kernel.md, **Backing a charge**", severity: :low) {
+  body(text: """
+    docs/design-kernel.md, **Backing a charge**: `erx_kalloc`'s
+    dead-budget path releases a cache page "under the budget's lock", while
+    **The record cache** in [Budgets](design-kernel.md#budgets) has the
+    free hand the page out and its caller release it through the page
+    funnel after dropping the budget's lock, since `erx_page_release`
+    takes the owner's lock and the refund the budget's chain. Reword the
+    `erx_kalloc` passage to match.
+    """).
+  see(target: "docs/design-kernel.md#budgets").
+  tag(name: :bug).
+}

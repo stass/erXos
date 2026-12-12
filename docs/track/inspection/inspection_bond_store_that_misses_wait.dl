@@ -1,0 +1,10 @@
+item(id: :inspection_bond_store_that_misses_wait, title: "inspection, `erx_bt_records`: a bond store that misses its wait answers a bond's...", severity: :low) {
+  body(text: """
+    inspection, `erx_bt_records` (`erlang/apps/erx_bt/src/erx_bt_records.erl`): a bond store
+    that misses its wait answers a bond's record `{error, unavailable}`, which `erx_inspect_worker:check/3` does
+    not take, so `/proc/bt/bonds/ID` reads as an agent's malformed answer (`{error, invalid}` in each
+    attribute); the listing already reads partial and empty. Answer a bond `{error, failed}`, as
+    `erx_wifi_records` does.
+    """).
+  tag(name: :bug).
+}

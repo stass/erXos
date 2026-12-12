@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_liberx_park_c_erx_park, title: "Fiasco backend, `liberx/backend/fiasco/park.c`: `erx_park` and `erx_group_take_ready`...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/park.c`: `erx_park` and `erx_group_take_ready` refuse a thread
+    that is not an executor (`ERX_ETYPE`), and that is all of the executor rule. Refusing to arm a vCPU
+    upcall on an executor, and refusing an executor every other blocking wait with `ERX_EWOULDBLOCK`
+    ([design-fiasco.md](design-fiasco.md), the blocking-call row, FD18), are not built, and
+    `ERX_EWOULDBLOCK` is not defined in `abi/erx_abi.txt`.
+    """).
+  see(target: "docs/design-fiasco.md").
+  tag(name: :bug).
+}

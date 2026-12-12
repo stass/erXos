@@ -1,0 +1,78 @@
+item(id: :code_service_start_loads_supervised, title: "code service, start loads to supervised domains", severity: :medium) {
+  body(text: """
+    code service, start loads to supervised domains
+    (`erlang/apps/erx_code/src/erx_code.erl`, `erx_code_target.erl`;
+    `erlang/apps/erx_domain/src/erx_domain_pid.erl`; `liberx/system/dom_core.c`,
+    `erx_dom_plan_boot_flags`): the code server's supervised path, the boot information's
+    `supervised` flag, its reader, `erx_dist:supervised/0` and the library's build answer
+    carrying the flag (`erx_dom_created_t`, `supervised` in `erx_domain_lib:created()`) and
+    `erx_code`'s targets for start loads (`erx_code:started/4` and its effect layer) are
+    built, but no domain is
+    supervised: the domain service never calls `erx_code:started/4`, so no start load is
+    sent, and the plan leaves the bit clear, which fails
+    safe, since every code server then starts its domain at once on its release
+    ([design-live.md](design-live.md#the-code-server), "Targets", "The effect layer").
+    The design (design-live.md, "Targets"): a target is the domain service's name for it,
+    `{configured, Row}` or `{domain, Id}`, derived from the domain's record
+    (`erx_domain_core:target/1`), so a configured row's target outlives its domains'
+    restarts, a restarted `erx_code` names it again, and the manifest's rows bound how many
+    `erx_code` keeps. No release hash exists: a configured row boots one release while its
+    overlay lives, so the hash would guard a state that cannot occur. A code server's
+    answers to the load's alias cross as `ALIAS_SEND` frames, which the funnel admits on
+    the `send` that encoding the load wrote
+    (`liberx/erx_funnel.c`, the `ERX_FUNNEL_ALIAS_SEND` verdict row;
+    `otp/erts/emulator/sys/erxos/erx_exports.c`, writer 1), delivered in the domain's
+    envelope (`otp/erts/emulator/beam/erl_proc_sig_queue.c`, edit 16), as the inspection agent's answers already
+    are (`erlang/apps/erx/src/erx_inspect_worker.erl`). Each load also hands the domain
+    `send` on `erx_code`'s pid, as the sender of what `erx_code` sends it, and the word of
+    publication on the lifeline; the routing by alias and origin keeps a domain to its own
+    load, and what it can queue on `erx_code` is bounded only once the funnel's queue quota
+    lands (the funnel item above), while the holders it leaves accumulate across its
+    incarnations under the export table's connection-end gap
+    ([docs/track/runtime](docs/track/runtime), "Runtime, export table", (2)); both items apply to
+    `erx_code` from package 2 on. Packages 2 to 4 remain (package 1 carried the flag in the
+    build answer, and package 2's targets are built but for one test), one reviewed commit each, in this order, since a domain supervised
+    before the last would wait for a start load that nothing sends:
+    2. **A busy connection** (`test/erlang/erx_code_tests.erl`): erx_code's targets for
+       start loads are built (`erx_code.erl`, `erx_code_target.erl`), with design-live.md's
+       "effect layer for start loads" and "The lifeline on a host node" cases and their
+       seeds, but not its "A busy connection" case, which needs a peer node whose
+       connection a helper has filled past ERTS's busy limit, with its seed, nor the
+       restarted `erx_code`'s one log record that every overlay was dropped
+       (design-live.md, "When `erx_code` ends"), which needs `erx_code` to tell a restart
+       from its first start.
+    3. **The domain service records and announces** (`erx_domain_srv.erl`,
+       `erx_domain_core.erl`): `built/5` records the answer's `supervised`;
+       `{domain_code_agent, Ref, Id, Agent}` records `code` for the live record `Ref` names
+       unless it is stopping, and for a supervised domain calls `erx_code:started/4` with
+       `erx_domain_core:target/1`; `started/4` sends only to a registered `erx_code`, since a
+       send to an unregistered name raises `badarg` in the domain service. Test:
+       design-live.md's "domain service's notice" case in `test/erlang/erx_domain_tests.erl`,
+       over `erx_domain_fake_lib`, with its seeds, the wrong `Ref` and the missing `erx_code`
+       among them.
+    4. **The plan sets the bit** (`erx_dom_plan_boot_flags`): for a configured row whose
+       `restarts` is above 0, and for no created domain. Tests: the configured-row, session
+       and partial-boot expectations of design-live.md's "plan's flags" case in
+       `test/host/dom_core_test.rb` with their seed, and design-live.md's "Start loads under
+       QEMU" case, seeded by hand once, with the suite's boot timeout above `code_load_wait`
+       so the second seed ends the domain with `{erx_code, unpublished}`. The development
+       manifest's storage, display and pcie rows become supervised, so every suite's boot
+       takes their start loads: run the full QEMU suite once, re-check the deterministic-mode
+       transcript, and record `tools/erx bench boot` before and after. This package closes the item.
+
+    Outside these packages: a created domain is supervised only once `erx_domain:create`'s
+    `restart` is built and design-live.md's open decision "A created specification's
+    target" is settled with it: the record that keeps a created specification across its
+    domains, the name it carries into each, and the domain service's word to `erx_code`
+    when it gives a specification up, which bounds the targets `erx_code` keeps. The code
+    facet's loads and resets, with `serve`, `reply`, `stop_domain`, the store's hold on a
+    load's blobs from `begin_load` to `end_load`, the resolution's
+    `overlay` limit (the domain service's answer, read from the target's specification;
+    the build answer carries only the `supervised` flag) and the domain
+    release's manifest for the verdicts, belong to the item "code service, other domains
+    and principals".
+    """).
+  see(target: "docs/design-live.md#the-code-server").
+  see(target: "docs/track/runtime/README.md").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,11 @@
+item(id: :storage_medium_writers_tools_lib_erx, title: "storage, `tools/lib/erx/data_volume.rb` and the medium writers", severity: :medium) {
+  body(text: """
+    storage, `tools/lib/erx/data_volume.rb` and the medium writers: a data volume and its
+    partition's length travel separately (`ReleaseMedium.write`, `Site.fresh_medium`,
+    `BlockDevice::Run#fresh_medium`), and each writer must remember to place the volume, since
+    `MediumImage.create` accepts a medium without one. A volume formatted for another length, or a
+    writer that forgets it, gives a /data that never mounts. `MediumImage.create` should require the
+    volume, or format it itself from `data_sectors`, so every medium has one by construction.
+    """).
+  tag(name: :bug).
+}

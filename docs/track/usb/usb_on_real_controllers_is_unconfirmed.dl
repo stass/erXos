@@ -1,0 +1,8 @@
+item(id: :usb_on_real_controllers_is_unconfirmed, title: "USB, `CRCR.CRR` on the real controllers is unconfirmed", severity: :low) {
+  body(text: """
+    USB, `CRCR.CRR` on the real controllers is unconfirmed (design-usb.md, "Aborting a command"): if
+    QEMU's xHCI or the VL805 does not keep `CRR` set while the ring runs, every abort breaks the form and
+    resets the controller, safe but no better than before. Probe both before the core relies on the abort.
+    """).
+  tag(name: :bug).
+}

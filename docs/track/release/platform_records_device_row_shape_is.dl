@@ -1,0 +1,13 @@
+item(id: :platform_records_device_row_shape_is, title: "Platform records: a device row's shape is checked in two places that differ", severity: :medium) {
+  body(text: """
+    Platform records (tools/lib/erx/device_reach.rb, manifest.rb): a device row's
+    shape is checked in two places that differ. `DeviceReach` skips a row whose base or size
+    is not an address and compares the selector as the string `dt`, while
+    `Manifest#device_window` refuses a non-Integer base but takes a negative one (the codec
+    then refuses it) and accepts the selector as the codec's number, so a row written
+    `"selector": 1` is placed but never proven, and `header_probe.rb` formats an unchecked
+    base. One row reader that both call, normalizing the selector and checking base, size
+    and line as u64 address ranges, removes both copies.
+    """).
+  tag(name: :bug).
+}

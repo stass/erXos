@@ -1,0 +1,13 @@
+item(id: :network_virtio_net_transport_what_first, title: "network, virtio-net transport: what the first package leaves", severity: :medium) {
+  body(text: """
+    network, virtio-net transport (`erlang/apps/erx_net/erxos/erx_virtio_net.erl`): what the
+    first package leaves. No host tests of its pure functions (`frame/3`, `mtu/2`, `lladdr/2`,
+    `link_state/2`, `segments/1`, `erx_net_app:interfaces/1`): export them under `TEST` or move
+    them to a pure module of `src/`'s, and test them with EUnit. Checksum offload, which the
+    design asks for, is not negotiated. UDP echo is not tested on QEMU: it needs an echo service
+    in the guest. No build check that only `erxos/` names erXos's own modules (`erx_device`,
+    `erx_device_record`, `erx_log`, design-network-stack.md, "Two places, four seams"), with its
+    seeded violation.
+    """).
+  tag(name: :bug).
+}

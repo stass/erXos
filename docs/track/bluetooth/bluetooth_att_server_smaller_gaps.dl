@@ -1,0 +1,14 @@
+item(id: :bluetooth_att_server_smaller_gaps, title: "bluetooth, the ATT server's smaller gaps", severity: :low) {
+  body(text: """
+    bluetooth, the ATT server's smaller gaps (`erx_gatt_server`, `erx_gatt_db`, `erx_att`): Execute Write
+    joins parts from an empty value, so a client rewriting the tail of an existing value gets Invalid Offset (ATT
+    3.4.6.3 measures from the current value); a second `indicate` in flight answers `busy`, which the facet's
+    table lists only for notifications, so the link must queue indications or the design list `busy` (a
+    reconnection's Service Changed in flight makes a handler's first indication `busy` too); the Bluetooth
+    Base UUID in `erx_att:uuid128/1` and in the GATT declarations' generator (`Erx::GattDecl::BASE_UUID`) is
+    Bumble's, unverified against Vol 3 Part B 2.5.1, and the case that uses it is circular; the bearer exploration checks response counts but not
+    which request a response answers, and the ATT fuzz target runs at security `none` and checks at most one
+    answer rather than exactly one.
+    """).
+  tag(name: :security_residual).
+}

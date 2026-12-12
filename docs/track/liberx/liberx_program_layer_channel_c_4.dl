@@ -1,0 +1,12 @@
+item(id: :liberx_program_layer_channel_c_4, title: "liberx program layer, `liberx/program/channel.c`", severity: :medium) {
+  body(text: """
+    liberx program layer, `liberx/program/channel.c` (`erx_prog_channel_executor_request`): the
+    executor is on no room waiters' list, so a worker's armed put can overwrite the need the executor
+    published for an owed reap, and the reap then waits for the next unrelated label while the handler's
+    `children` quota still holds the child. Keep the owed frame in the channel, put by any sender that
+    leaves the lane, or give the executor a waiter that brings it a label. No host case fills the lane
+    under a reap or runs a worker waiting for room beside one; add both with mutants of the put's slot
+    release and room wake.
+    """).
+  tag(name: :bug).
+}

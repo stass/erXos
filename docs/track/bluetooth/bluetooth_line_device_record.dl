@@ -1,0 +1,15 @@
+item(id: :bluetooth_line_device_record, title: "bluetooth, the line device's record", severity: :medium) {
+  body(text: """
+    bluetooth, the line device's record (`liberx/backend/core/boot_manifest.c`, `tools/lib/erx/manifest.rb`
+    `check_serial_devices`): the `serial` kind row makes the root write a given record for every placed serial device,
+    so rule serial-device-granted refuses an ungranted one by exclusion. Choosing the line's record by the grant's index
+    from a line-kinds table (the PL011's and the virtio console's rows), as `line_kind` is chosen, would give an
+    ungranted serial device no record and delete the rule, and would put the line's device-to-driver facts in one
+    table instead of four (`line_kind`, `erx_uart_sup` `members/0` and `driver/2`, `check_line_device`,
+    `physical_paths`). Also: `check_line_device` checks the role only, so a serial or UART row of a compatible no
+    kind row has passes and gets no line (refuse a pair that is not a kind row); a serial device on a shared
+    interrupt line never binds (no owner is started for it) and is not refused; no `boot_manifest_test.rb` case
+    asserts the given `line virtio_mmio` record for a serial grant; the root's names still say `line_uart`.
+    """).
+  tag(name: :planned_feature).
+}

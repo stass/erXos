@@ -1,0 +1,8 @@
+item(id: :facet_mount_is_whatever_erlang_apps_erx, title: "`erlang/apps/erx/src/erx_ns.erl` `place/1`: a facet's mount is `rw` whatever its...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx/src/erx_ns.erl` `place/1`: a facet's mount is `rw` whatever its grant's rights, so an
+    `ro` grant shows as writable until the server refuses with `erofs`, and an `rx` facet cannot run code (F6
+    needs an `rx` mount); the mount should take the facet's rights.
+    """).
+  tag(name: :bug).
+}

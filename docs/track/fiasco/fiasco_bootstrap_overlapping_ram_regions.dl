@@ -1,0 +1,13 @@
+item(id: :fiasco_bootstrap_overlapping_ram_regions, title: "Fiasco bootstrap, overlapping RAM regions", severity: :low) {
+  body(text: """
+    Fiasco bootstrap, overlapping RAM regions:
+    `Region_list::optimize` (`fiasco/bootstrap/server/src/region.cc`)
+    merges a region into its predecessor by setting the predecessor's end to
+    the region's end, so a region wholly inside its predecessor shrinks the
+    predecessor and drops RAM. Only the EFI memory-map path adds RAM with
+    overlaps allowed (`efi-support.cc`, `ram->add(..., true)`), so QEMU
+    `virt` booted from a device tree is unaffected. Found by reading, not
+    reproduced; fix with a regression test before any EFI boot path is used.
+    """).
+  tag(name: :bug).
+}

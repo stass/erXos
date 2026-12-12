@@ -1,0 +1,7 @@
+item(id: :shell_readability_copy_step_booleans_erx, title: "shell, `erx_cmd_chmod.erl` readability: the copy step's `Clear`/`Set` booleans and...", severity: :low) {
+  body(text: """
+    shell, `erx_cmd_chmod.erl` readability: the copy step's `Clear`/`Set` booleans and `-1` mask, the
+    `x`/`done` keys of `perms/3` and `step($=)` returning a list are review findings left open.
+    """).
+  tag(name: :bug).
+}

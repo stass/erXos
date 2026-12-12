@@ -1,0 +1,15 @@
+item(id: :hosted_backend_multi_process_form_in, title: "hosted backend, `liberx/backend/hosted/`: the multi-process form, in which each space...", severity: :medium) {
+  body(text: """
+    hosted backend, `liberx/backend/hosted/` ([design-fiasco.md](design-fiasco.md#the-hosted-backend),
+    [plan.md](plan.md#track-h-hosted-mode)): the multi-process form, in which each space other than the
+    first is a macOS process, so domains, connections and sessions run under the sanitizers and E-D1 can be
+    measured between hosted domains. It is deferred until a consumer needs the sanitizers or `lldb` across
+    domains (the Bluetooth suites, its first candidate, run on QEMU `virt` over a virtio-console line); until
+    then the hosted backend is one process with the rows 1b-A needs where they are cheap. Its design is
+    written and reviewed before its code. Check which hosted suites the other designs name need it (the display
+    suite under ThreadSanitizer, design-display.md G2): each either moves to QEMU or waits for this form.
+    """).
+  see(target: "docs/design-fiasco.md#the-hosted-backend").
+  see(target: "docs/plan.md#track-h-hosted-mode").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :build_stack_proof_lists_entries_by_hand, title: "build, stack proof: `kernel/stack_fiasco.txt` lists its `tick` entries by hand", severity: :low) {
+  body(text: """
+    build, stack proof: `kernel/stack_fiasco.txt` lists its `tick`
+    entries by hand; derive them from the glue's tick hook once the glue
+    exists, and have the glue's `static_assert` and the conformance suite's
+    watermark check read the allowances from that file.
+    """).
+  tag(name: :bug).
+}

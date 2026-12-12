@@ -1,0 +1,6 @@
+item(id: :network_tap_transport_system_call_sum, title: "network, the tap transport's system call and sum per frame", severity: :low) {
+  body(text: """
+    **network, the tap transport's system call and sum per frame** ([design-network-stack.md](design-network-stack.md#the-tap-transport)): one frame per `read` or `write`, and the transport reads each payload again to sum it. Settled by CPU per GiB of the FreeBSD bulk runs split by function; fixes: the tap's virtio-net header (`TAPSVNETHDR`) offloads, if `bridge0` and `epair` honour them, and the netmap transport.
+    """).
+  see(target: "docs/design-network-stack.md#the-tap-transport").
+}

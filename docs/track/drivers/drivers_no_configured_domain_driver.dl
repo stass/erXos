@@ -1,0 +1,15 @@
+item(id: :drivers_no_configured_domain_driver, title: "drivers, `erlang/apps/erx_blk`: no configured domain's driver starter calls...", severity: :medium) {
+  body(text: """
+    drivers, `erlang/apps/erx_blk` (and `erx_net`, `erx_fb`): no
+    configured domain's driver starter calls `erx_irq_line:start_owners/1`, so a
+    driver on a line its unit shares, which the domain library now marks
+    shared in a configured domain's records, fails its start with
+    `{error, unbound}`. `erx_blk_sup` starts the owners before the device
+    process, `rest_for_one`, as
+    [design-storage.md](design-storage.md) "The SD controller's line"
+    has it; land it with the Raspberry Pi 4's SD transport, the first driver
+    on such a line.
+    """).
+  see(target: "docs/design-storage.md").
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :liberx_path_put_one_owner, title: "liberx, every path call's caller releases its directory reference", severity: :low) {
+  body(text: """
+    `liberx/program/file.c`: `path_request` lets go of a path call's directory reference after
+    the reply, but `erx_prog_file_openat`, both bases of `erx_prog_file_renameat`,
+    `erx_prog_file_readlinkat` and `chdir_at` call `path_put` themselves. Each is correct, error
+    paths included, but a new caller that forgets the put leaks the handler's open until the
+    program exits, and one that puts early lets a close free the number before the handler
+    resolves from it. One send function that owns every release, taking the request and its
+    path arguments together, makes both impossible to write.
+    """).
+  see(target: "docs/design-programs.md#descriptors-and-files").
+}

@@ -1,0 +1,8 @@
+item(id: :cpu_frequency_idle_power_temperature_at, title: "CPU frequency, idle power and temperature at each level", severity: :medium) {
+  body(text: """
+    **CPU frequency, idle power and temperature at each level.** erXos holds the Pi 4's ARM clock at 1500 MHz, idle or busy, where a follower would idle at 600 MHz; the documentation says only that going below 600 MHz saves nothing significant, and no measurement says what 600 MHz saves over 1500 MHz with the cores waiting for interrupts ([design-frequency.md](design-frequency.md#where-demand-comes-from)). Settled on the board with a bench supply that reads current: supply current and `soc_temperature` after ten idle minutes, and after ten minutes of a CPU-bound loop on every core, at each level (`service cpufreq limit arm 600`, then `none`), with the energy the loop's fixed work took at each. The figures are the Pi 4's `busy_uw` and `idle_uw` ([design-frequency.md](design-frequency.md#the-cost-of-a-level)): if the service's floor would still rest at 1500 MHz with them, the record stays without them and nothing changes; if it would rest at 600 MHz, the record gains them and the clock follows the load, which needs the kernel's part that Fiasco lacks (FD35, [design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel)).
+    """).
+  see(target: "docs/design-frequency.md#where-demand-comes-from").
+  see(target: "docs/design-frequency.md#the-cost-of-a-level").
+  see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
+}

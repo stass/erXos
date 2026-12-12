@@ -1,0 +1,85 @@
+item(id: :file_gate_first_program_calls, title: "files, a program's path calls other than an absolute stat and open still take the channel", severity: :high) {
+  body(text: """
+    The gate first, else the handler, is built for a program's `stat`, `lstat` and `fstatat`
+    of an absolute path and for its `open` of one: each goes through the gate, the core
+    answers those that land wholly on `/tmp` and answers every other one `elsewhere`, and
+    `liberx` resends it on the channel. An open the core answers is a core open: `read`,
+    `write`, `pread`, `pwrite`, `lseek`, `fstat`, `fsync`, `fdatasync`, `ftruncate`, `fchmod`,
+    `futimens` and `close` of it are gate records the step answers (`fchown` is a `fstat`;
+    a `futimens` of a time before the epoch is `EINVAL`, as on a handler's open, since a
+    file's server and the record keep unsigned seconds), and a spawn hands it on as
+    `{core, Index, Generation}`. Still on
+    the channel alone: a relative path (the core's working directory is not kept current
+    until the handler's `cwd` control exists), a path from a directory open, `unlink`,
+    `mkdir`, `rmdir`, `rename`, `link`, `readlink`, `access` and `chmod` by name. An open the
+    handler makes, of a relative path or a path from an open, stays a handler's open even
+    where it lands on `/tmp`, against the design's "every open that lands on `/tmp` is a
+    core open". Directory opens on `/tmp` need the place their description holds, for
+    `openat` and `fchdir` from them. Before the gate takes a create or a delete by name, the
+    resolver must end the empty root's `EROFS` as it ends a name no entry places, so the core
+    sends it elsewhere: the handler's table places `/dev` and `/bin`. liberx has no exec or
+    fork; when it has, they pass a core open as a spawn does.
+    
+    Meanwhile a path call that reaches the handler and lands wholly on `/tmp` runs in the
+    handler (`prim_file:erx_core_call_at/3`), a second decision of "lands wholly on the
+    core" beside the gate's, counting `core` entries only; once the gate takes path calls,
+    the handler sees only calls the gate answered `elsewhere`, and that run, a third
+    resolution for a `/tmp` link that leads off `/tmp`, is deleted. No host test runs it on
+    a real core (the host has no core NIF): the programs cell covers it.
+    
+    The step answers the `open` record by an absolute path (`open_path`,
+    liberx/erx_file_desc.c), creating through the resolver's parent action, its rights the
+    entry's in the core's copy of the image's table, and the records on an open of the
+    image's table, the bytes in the record's slot, at the description's offset or the
+    record's; a setattr needs `rw` in the description's authority, as
+    `erx_file_open_setattr` does. A number the image's table does not hold answers `EBADF`,
+    but a number of generation 0, a handler's, goes on to the handler, since `fstat` of a
+    handler's open still takes the gate (the channel's `{file, getattr, Open}` was deleted
+    for it). The core leaves to the handler a relative path, a path from an open, a create
+    ending in `/`, and a directory, whose description would need its place. The programs
+    suite's `stdio` case counts the file requests the handler takes for a copy between two
+    `/tmp` files, 0 by absolute paths and 12 one-slot reads and 12 writes by paths relative
+    to `/tmp`, which the handler opens; the core's steps and the program's kernel calls of
+    the counting rows are not counted on QEMU, since nothing reports a core's steps. End to
+    end, the suite's rc points read back with `rcio cat`, by an absolute `/tmp` path the
+    core answers, what rc's `>` wrote through the session's Erlang; that case does not
+    count which side opened it. A program's spawn of a child whose standard output a file action
+    dup2s from a core open fails: posix_spawn answers an error in the programs cell, so a
+    child cannot yet write through an inherited core open at the offset it shares with its
+    parent, and that check of spawnio lands with the fix. An untar into `/tmp` is the posix
+    benchmark's untar row, whose check compares every extracted file with the tree's; its
+    toybox `tar` extracts by paths relative to the directory it made, so those opens are
+    the handler's until relative paths take the gate.
+    
+    Before that too: fstat of a handler open back on the channel, so the gate never carries a
+    handler's number. A program's image holds at most `prog_fds_max` core opens (the core
+    shape's `image_opens`), past them `EMFILE`, and the programs together at most the table
+    less the Erlang's reserve (`session_file_reserve`), past it `ENFILE`; the session's
+    Erlang has no limit of its own (docs/design-file-requests.md, "The table's rows"). The
+    Erlang is told apart only by its owner, `ERX_FILE_OWNER_SESSION`, which holds while a
+    session's core serves only its own session; once `erx_ramfs` serves other domains' grants
+    from a core, those domains' opens must take grant rows, never the Erlang image's rows,
+    or another domain could spend the reserve. liberx should then answer
+    `getrlimit(RLIMIT_NOFILE)` with `prog_fds_max` (item `liberx_rlimit_nofile`).
+
+    Before core opens are on, three gaps of the pool close (review of the pool's change):
+    the start's shares of the standard descriptors into a new program are programs' rows, so
+    a start while the programs hold the whole pool answers `ENFILE`; whether those shares come
+    from the reserve instead, which would then be sized for them too (three a live program
+    beside the Erlang's own), is a decision of the design. `erx_file_desc_owner` takes a
+    description row before its pool check so that a refusal can queue the owner's close, so
+    refused owner answers in flight can spend the reserve until the hand-on drains them, and
+    at a full table the owner's open is never closed: the program's open should take its
+    description and row when the core admits the record, before it reaches the owner, as
+    FreeBSD's `falloc_noinstall` runs before `vn_open`. The Erlang is told apart by its start's
+    owner, which `erx_file_image_start` accepts for any image: the Erlang's image should be a
+    fact of the core, one start that only the runtime makes, with the owner left to routing.
+    And the fuzz target should check after each step that `program_opens` is the sum of the
+    live programs' opens and `program_descriptions` the descriptions marked a program's, with
+    one image the Erlang's.
+
+    """).
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+  see(target: "docs/design-programs.md").
+  tag(name: :planned_feature).
+}

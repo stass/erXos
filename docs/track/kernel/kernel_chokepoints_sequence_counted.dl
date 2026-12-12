@@ -1,0 +1,10 @@
+item(id: :kernel_chokepoints_sequence_counted, title: "Kernel chokepoints, `tools/lib/erx/chokepoint_rules/`: the sequence-counted accessor...", severity: :medium) {
+  body(text: """
+    Kernel chokepoints, `tools/lib/erx/chokepoint_rules/`: the
+    sequence-counted accessor rule does not exist yet and is not in the
+    registry. It reads the syntax trees as the `Chokepoints::Writers`
+    rules do (`tools/lib/erx/syntax_tree.rb`), counting reads as well as
+    writes, for every record the ABI file declares sequence-counted.
+    """).
+  tag(name: :bug).
+}

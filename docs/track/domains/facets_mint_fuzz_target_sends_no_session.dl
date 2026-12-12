@@ -1,0 +1,8 @@
+item(id: :facets_mint_fuzz_target_sends_no_session, title: "facets, `test/erlang/erx_domain_mints_fuzz.erl`: the mint fuzz target sends no session...", severity: :low) {
+  body(text: """
+    facets, `test/erlang/erx_domain_mints_fuzz.erl`: the mint fuzz target sends no
+    session events (`session_ready`, `session_ended`); the exhaustive explorer covers them, and
+    their fields are the domain service's own, but the fuzz oracle should hold session grants too.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :usb_qemu_suite_controller_mid_typing, title: "USB, the QEMU suite's controller `reset` mid-typing", severity: :medium) {
+  body(text: """
+    USB, the QEMU suite's controller `reset` mid-typing (`tools/lib/erx/usb_boot.rb`;
+    [design-usb.md](design-usb.md#restarting-a-controller)): a `reset` written to the controller's `ctl` while a
+    key is held, its `release`, and the keyboard's return.
+    """).
+  see(target: "docs/design-usb.md#restarting-a-controller").
+  tag(name: :planned_feature).
+}

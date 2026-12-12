@@ -1,0 +1,7 @@
+item(id: :musl_task_256_kib_first_stack_liberx, title: "musl, `liberx/backend/fiasco/arch/aarch64/task_start.S`: a task's 256 KiB first stack...", severity: :low) {
+  body(text: """
+    musl, `liberx/backend/fiasco/arch/aarch64/task_start.S`: a task's 256 KiB first stack lies in `.bss` with no
+    guard page, so a deep test overruns its own globals, possibly `t_status`, instead of faulting.
+    """).
+  tag(name: :stopgap_replacement).
+}

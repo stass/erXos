@@ -1,0 +1,6 @@
+item(id: :tools_it_predicts_root_lib_erx, title: "tools, `tools/lib/erx/production_image.rb`, `Run.record_words`: it predicts the root's...", severity: :medium) {
+  body(text: """
+    tools, `tools/lib/erx/production_image.rb`, `Run.record_words`: it predicts the root's device records with a second copy of `devices_read` (`liberx/backend/core/boot_manifest.c`), reading `include/erx/device_kinds.h` by pattern, and counts no record for a framebuffer row the system domain holds, whose record depends on the firmware's tree. Take the count from the root's own record walk over the manifest (the host build `boot_manifest_test.rb` runs prints the records) and delete the copy.
+    """).
+  tag(name: :bug).
+}

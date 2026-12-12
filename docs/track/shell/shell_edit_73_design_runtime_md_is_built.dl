@@ -1,0 +1,15 @@
+item(id: :shell_edit_73_design_runtime_md_is_built, title: "shell, edit 73 of design-runtime.md is built only in part", severity: :medium) {
+  body(text: """
+    shell, edit 73 of [design-runtime.md](design-runtime.md) is built only in part
+    (`otp/lib/stdlib/src/edlin_key.erl` `get_valid_escape_key/2`, `otp/lib/stdlib/src/edlin.erl`): a character that
+    cannot continue a CSI sequence ends it and is read again, NUL ends any sequence until the loss event below
+    replaces that rule, and a key cut after
+    two or more CSI digits waits for the rest, but the rest is stock. A delivery that ends after one CSI digit takes `ESC [ 3` as a whole key and inserts
+    the `~` that follows. Digits accumulate without the 15-character bound, a complete key takes one more `~`, and
+    no line bound is kept: a line has no 65,536-codepoint limit and no count beside it, so a paste grows the group
+    without end. Build the rest of edit 73 with its tests, beside
+    `test/host/edlin_lost_test.rb`.
+    """).
+  see(target: "docs/design-runtime.md").
+  tag(name: :planned_feature).
+}

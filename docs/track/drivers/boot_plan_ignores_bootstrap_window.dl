@@ -1,0 +1,9 @@
+item(id: :boot_plan_ignores_bootstrap_window, title: "boot, the plan ignores bootstrap's `-sysalloc=` window", severity: :low) {
+  body(text: """
+    boot, the plan ignores bootstrap's `-sysalloc=` window (`erx_image.cc`, `erx_image_load`): the request's
+    memory is `mem_manager->ram` alone, so the images, the moved archive, the device tree's copy and the handoff page
+    may land outside a window given on bootstrap's command line, where `find_free_ram` kept its own allocations.
+    Without the option the window is all of memory. Pass RAM intersected with `sysalloc` as the request's memory.
+    """).
+  tag(name: :stopgap_replacement).
+}

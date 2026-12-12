@@ -1,0 +1,10 @@
+item(id: :chokepoints_are_file_level_display, title: "`display/memdraw/`, the chokepoints `memdraw-clip` and `memdraw-pixels` are file-level", severity: :medium) {
+  body(text: """
+    `display/memdraw/`, the chokepoints `memdraw-clip` and `memdraw-pixels`
+    (tools/lib/erx/chokepoint_rules/memdraw.rb) are file-level: they admit every function of `erx_memdraw.c` and
+    `draw.c`, where the design names `erx_memdraw_draw` and `memdraw` as `memimagedraw`'s only callers and
+    `snapshot` as erx_memdraw's only pixel copy. Move the two funnels and the snapshot into a file of their own, or
+    scope the rules by function.
+    """).
+  tag(name: :stopgap_replacement).
+}

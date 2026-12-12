@@ -1,0 +1,6 @@
+item(id: :network_runs_cut_short_by_many_small, title: "network, runs cut short by many small sends", severity: :low) {
+  body(text: """
+    **network, runs cut short by many small sends** ([design-network-stack.md](design-network-stack.md#output-makes-runs)): a run holds at most 64 send-buffer binaries, so 100-byte writes give runs of a few frames. Settled by the FreeBSD bulk send in 100-byte against 64 KiB `gen_tcp:send/2` calls, frames per run and throughput; fix: join small binaries as the buffer takes them, as FreeBSD's `sbcompress`.
+    """).
+  see(target: "docs/design-network-stack.md#output-makes-runs").
+}

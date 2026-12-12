@@ -1,0 +1,10 @@
+item(id: :benchmarks_program_table_cell_parameters, title: "benchmarks, the `posix` program table's cell parameters", severity: :medium) {
+  body(text: """
+    benchmarks, the `posix` program table's cell parameters (`tools/lib/erx/benches/posix.rb`,
+    `bench/peer/erx_peer_bench.c` `posix_cells`): each cell's operation, placement and parameters (the byte
+    counts, the 16 MiB files, the pipe and poll peers) are written in both, and a change to one shows only as a
+    cell the boot asks and the program never prints, or the reverse. A header generated from the declarations
+    into the build tree, as `PeerBench.flags` passes the profiles' sizes, should make `posix.rb` the one source.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,10 @@
+item(id: :network_privileged_opener_that_hands, title: "network, `erx_tap`: the privileged opener that hands the node a tap descriptor over...", severity: :low) {
+  body(text: """
+    network, `erx_tap` (unprivileged runs): the privileged opener that hands the node a tap
+    descriptor over `SCM_RIGHTS` ([design-network-stack.md](design-network-stack.md), "The tap
+    transport") is not built; it must hand the descriptor over close-on-exec, so no port program
+    inherits it.
+    """).
+  see(target: "docs/design-network-stack.md").
+  tag(name: :bug).
+}

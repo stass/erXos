@@ -1,0 +1,10 @@
+item(id: :network_domains_envelope, title: "network and domains, the envelope", severity: :high) {
+  body(text: """
+    network and domains, the envelope (design-domains, "Risks and open questions"):
+    every message from another domain arrives as `{erx_origin, D, Msg}`. A TCP socket's
+    messages reach its owner through its socket process, which takes the envelope off, so
+    only `gen_udp`'s active-mode deliveries remain wrapped for an owner outside the network
+    domain (the `erx_gen_udp` item above).
+    """).
+  tag(name: :bug).
+}

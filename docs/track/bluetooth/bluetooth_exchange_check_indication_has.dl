@@ -1,0 +1,9 @@
+item(id: :bluetooth_exchange_check_indication_has, title: "bluetooth, the exchange check's indication has no seeded fault", severity: :low) {
+  body(text: """
+    bluetooth, the exchange check's indication has no seeded fault (`test/bt/peer/gatt_peer.py` `indication`,
+    docs/design-bluetooth.md, "The exchange check"): the stage 2 row's one seeded fault is the queued second request.
+    Seed `erx_bt_link_core` answering an indication's caller before the phone's confirmation, with a peer that
+    withholds the confirmation for the hold, and confirm the write's answer then fails the stage.
+    """).
+  tag(name: :planned_feature).
+}

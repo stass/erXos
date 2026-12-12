@@ -1,0 +1,9 @@
+item(id: :widget_format_no_test_encodes_each_kind, title: "`test/host/erx_ui_wire_test.rb`, Widget format: no test encodes each kind's largest...", severity: :medium) {
+  body(text: """
+    `test/host/erx_ui_wire_test.rb`, [Widget format](design-abi.md#widget-format): no test encodes
+    each kind's largest `insert`, every property at its bound, and compares its size with the generator's
+    `insert_max` (`tools/lib/erx/abi_ui.rb`'s sizes and the encoder's layout are two descriptions of one form).
+    """).
+  see(target: "docs/design-abi.md#widget-format").
+  tag(name: :stopgap_replacement).
+}

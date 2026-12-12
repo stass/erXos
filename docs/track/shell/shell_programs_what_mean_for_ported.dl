@@ -1,0 +1,15 @@
+item(id: :shell_programs_what_mean_for_ported, title: "shell and programs, what `/bin/sh` and `system()` mean for ported programs", severity: :medium) {
+  body(text: """
+    shell and programs, what `/bin/sh` and `system()` mean for
+    ported programs: `system` and `popen` run `rc`, so a FreeBSD program
+    that calls `system("cmd 2>/dev/null")` or similar sh syntax breaks,
+    against the goal of running FreeBSD programs ported at the source
+    level; a POSIX sh exists only in the second tier. Decide before Track
+    S's programs part; the interactive shell stays rc
+    ([design-shell.md](design-shell.md#rc-as-a-program),
+    [design-programs.md](design-programs.md#toybox)).
+    """).
+  see(target: "docs/design-shell.md#rc-as-a-program").
+  see(target: "docs/design-programs.md#toybox").
+  tag(name: :bug).
+}

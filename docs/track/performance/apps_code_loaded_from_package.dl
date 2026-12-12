@@ -1,0 +1,7 @@
+item(id: :apps_code_loaded_from_package, title: "apps, code loaded from a package", severity: :medium) {
+  body(text: """
+    **apps, code loaded from a package.** An app's modules load from its package's EROFS image at `/app` through `erx_verity`, 4 KiB blocks read through the file protocol and hashed, crossing to the storage domain for an installed package ([design-packaging.md](design-packaging.md#performance)), where a manifest app loads from the release slice. Settled by `tools/erx bench app-start` with `examples/dashboard` as a package and as a release app, under HVF. Fixes: larger reads per call; the shared prepared code of [design-shared-code.md](design-shared-code.md).
+    """).
+  see(target: "docs/design-packaging.md#performance").
+  see(target: "docs/design-shared-code.md").
+}

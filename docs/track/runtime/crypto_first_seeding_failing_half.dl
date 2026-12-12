@@ -1,0 +1,12 @@
+item(id: :crypto_first_seeding_failing_half, title: "crypto, first seeding's failing half", severity: :medium) {
+  body(text: """
+    crypto, first seeding's failing half (`docs/design-crypto.md`, "Verification"; `test/guest/native_domain/guest.c`,
+    the crypto cases): the QEMU test that a domain of each image whose generator fails before its first seed gets an exception
+    from `crypto:strong_rand_bytes/1`, not bytes, is not written. No test hook makes the generator service refuse one domain's
+    reads, and refusing them from the domain's start ends it before ERTS runs (`liberx/backend/fiasco/libc_start.c`, AT_RANDOM's
+    read, `ERX_FIASCO_TASK_STATUS_ENTROPY`), so the hook must refuse a running domain's reads only. The passing half runs in
+    native_domain's crypto and jit_crypto cases, and is K2's one test on a built image: it fails if `rand_unix.c`'s edit is
+    lost (the weak `getentropy` ends the seed in `ENOSYS`), but only the failing half shows `erx_entropy_read` is the only seed.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :shell_pipe_holds_every_request_sent_it, title: "shell, `erx_shell_pipe`: the pipe holds every request sent to it, so the bound on what...", severity: :low) {
+  body(text: """
+    shell, `erx_shell_pipe` (`erlang/apps/erx_shell/src/erx_shell_pipe.erl`):
+    the pipe holds every request sent to it, so the bound on what waits in
+    it rests on its callers keeping one write and one read unanswered;
+    refusing a second waiting request per sender would make it hold by
+    construction.
+    """).
+  tag(name: :bug).
+}

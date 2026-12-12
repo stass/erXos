@@ -1,0 +1,10 @@
+item(id: :build_raspberry_pi_4_card_2, title: "build, the Raspberry Pi 4's card", severity: :medium) {
+  body(text: """
+    build, the Raspberry Pi 4's card (`tools/lib/erx/boot_partition.rb`): `docs/design.md` ("Licenses
+    and notices") says the same `NOTICES` sits beside the boot image in each slot's boot partition, but the
+    card's layout has none beside `kernel8.img`; the production image's `NOTICES` is only inside the image
+    (`system/NOTICES`). Write it into the boot partition, from the packer's notices, and have the card's test
+    check it.
+    """).
+  tag(name: :bug).
+}

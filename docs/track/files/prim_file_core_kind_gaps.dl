@@ -1,0 +1,27 @@
+item(id: :prim_file_core_kind_gaps, title: "files, prim_file's core provider kind has no fuzz target and a quadratic walk", severity: :low) {
+  tag(name: :bug).
+  body(text: """
+    `erx_core_file` (otp/erts/preloaded/src) and `erx_core_file_nif.c` give the runtime's own
+    Erlang /tmp in the file core. Open: no fuzz target steps the by-names steps of
+    erx_file_desc.c (`erx_file_tmp_*`) with decoded names and arguments, as the NIFs hand them
+    (the names' check itself is `release_names`'s target); the NIFs' own term decoding runs only
+    in ERTS, so a target needs it split from `enif_*` or a hosted core. The walk takes one core
+    step per name, each from the root, so a path of n names costs n(n+1)/2 lookups. A time
+    before the epoch is einval where
+    stock sets it. An open's destructor and its opener's exit take the open's lock and the
+    core's on a normal scheduler, where a close waiting on the domain's pages blocks it.
+    An append past 64 KiB is several core steps, so another appender's write can land
+    between them, where stock's one write(2) cannot; design-tmp.md's "writes atomic per
+    64 KiB request" covers it but no test pins it. The read buffer's state is split: the
+    cells' ?OFFSET and the emptied/2 wipe are defined in both erx_core_file and
+    erx_file_remote, and the map keys read_buffered/3 reads (cells, reads, buffer, ahead,
+    unit) are an untyped map(); erx_file_remote is to own a constructor of that state and
+    its wipe. erx_core_file:statfs/0 answers no `type`, where erx_file_remote:statfs/2 does.
+    No seed plants an erx_ramfs inode counter for the hosted restart case's `inode above`.
+    The programs suite's tmpcore case pins the
+    answers by guest run only; the seeded faults it names (a wrong errno, a second close that
+    succeeds, a path past ERX_PATH_MAX) were not run, and its `long` path is refused by
+    `erx_path`'s text bound before `fits/2`'s, so a seed removing either one alone passes.
+    """).
+  see(target: "docs/design-tmp.md#starting-and-mounting").
+}

@@ -1,0 +1,5 @@
+item(id: :runtime_first_open_hash_release_files_on, title: "runtime, first-open hash of release files on the target", severity: :low) {
+  body(text: """
+    **runtime, first-open hash of release files on the target.** `erx_prim_file.c` hashes each release file at its first open with BLAKE3's portable code, so a boot hashes every module it loads; small hosted, unmeasured on the target. Settled by boot to `1>` with and without the check under TCG, HVF and on the Pi 4.
+    """).
+}

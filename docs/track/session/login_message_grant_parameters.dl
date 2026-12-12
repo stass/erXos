@@ -1,0 +1,10 @@
+item(id: :login_message_grant_parameters, title: "login, a message grant's parameters", severity: :medium) {
+  body(text: """
+    login, a message grant's parameters (`erx_domain_srv:served_grant/3`): the row's
+    parameters are merged into the grant map beside the keys the facet and its callback read
+    (`behind`, `scope`, `worker`), which stay intact only because the domain service
+    writes them later and no interface the system domain serves declares a parameter of those
+    names. Carry parameters under one key, or have the ABI generator refuse reserved names.
+    """).
+  tag(name: :bug).
+}

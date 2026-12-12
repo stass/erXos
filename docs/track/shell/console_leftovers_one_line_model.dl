@@ -1,0 +1,14 @@
+item(id: :console_leftovers_one_line_model, title: "console, leftovers of the one-line model", severity: :medium) {
+  body(text: """
+    console, leftovers of the one-line model: the overview
+    diagram and the paragraph after it in
+    [design-live.md](design-live.md#overview) describe one serial
+    console; the host tool reads `[kernel, crash]`, which only the system
+    shell's facet reaches, so either the host link gets its own crash
+    reading grant or the tool reads it through the system shell; and the
+    system-shell facet, which only the console and the system shell hold,
+    may read more simply as the console's per-line login record.
+    """).
+  see(target: "docs/design-live.md#overview").
+  tag(name: :planned_feature).
+}

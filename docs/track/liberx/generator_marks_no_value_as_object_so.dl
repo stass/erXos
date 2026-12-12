@@ -1,0 +1,8 @@
+item(id: :generator_marks_no_value_as_object_so, title: "`abi/erx_abi.txt`: the generator marks no value as an object, so...", severity: :low) {
+  body(text: """
+    `abi/erx_abi.txt` (`program_arg`): the generator marks no value as an object, so
+    `ERX_PROGRAM_INSTALL_DATA` (`erx_program_core.h`) assumes the objects end at `doorbell`; its static
+    assertion catches an object put between `doorbell` and `hwcap`, not one appended after `hwcap2`.
+    """).
+  tag(name: :bug).
+}

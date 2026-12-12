@@ -1,0 +1,11 @@
+item(id: :domain_library_device_record_is_stored, title: "domain library, `liberx/system/dom_apply.c`: a device record's `holder` is a stored...", severity: :medium) {
+  body(text: """
+    domain library, `liberx/system/dom_apply.c` (`apply_keep_gives`, `lib_devices_end`):
+    a device record's `holder` is a stored field that two effects outside the host-tested core keep
+    in step, and ERX_EBUSY and `devices/0` read it. Only a domain of the entry's row holds the
+    device and every living domain of the row holds all of its devices, so derive the holder from
+    the living domains (`life_alive` and `erx_dom_from_row`) and keep only the handles the end
+    needs in the record.
+    """).
+  tag(name: :bug).
+}

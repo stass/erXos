@@ -1,0 +1,9 @@
+item(id: :scheduler_who_refreshes_s5_rests_on, title: "scheduler, who refreshes: S5 rests on every caller that changes a base or a ceiling...", severity: :medium) {
+  body(text: """
+    scheduler, who refreshes (`include/erx/sched.h`,
+    `erx_sched_group_configure`): S5 rests on every caller that changes a base
+    or a ceiling walking the threads below it. Have the configure report what
+    changed, or the core own the walk's plan, when the first caller lands.
+    """).
+  tag(name: :bug).
+}

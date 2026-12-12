@@ -1,0 +1,8 @@
+item(id: :liberx_runner_relies_on_caller_for_lane, title: "liberx, `erx_pipe_run.c`: the runner relies on its caller for a lane size that is a...", severity: :low) {
+  body(text: """
+    liberx, `erx_pipe_run.c`: the runner relies on its caller for a lane size that is a power of
+    two of at least 16 and a mapping of `ERX_PIPE_RING_DATA` plus that size; P7's program ends must
+    give the same. `test/host/pipe_run_test.rb` seeds no fault in `run_within` or `run_lane`'s check.
+    """).
+  tag(name: :bug).
+}

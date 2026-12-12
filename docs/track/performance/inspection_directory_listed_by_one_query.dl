@@ -1,0 +1,6 @@
+item(id: :inspection_directory_listed_by_one_query, title: "inspection, a `/proc` directory listed by one query per literal child", severity: :low) {
+  body(text: """
+    **inspection, a `/proc` directory listed by one query per literal child.** `erx_procfs_core:listing/3` (`below/3`) asks one `{exists, Path}` per schema-declared child of `/proc` and `/proc/domains/N` ([design-live.md](design-live.md#the-proc-tree)), each a round trip to a query worker (and on to D's agent below `[domains, D]`), at most the grant's `in_flight` at once. Settled by `ls /proc` and `ls /proc/domains/N` from root's session against the system shell; fix: one query answering which declared children the scope reaches.
+    """).
+  see(target: "docs/design-live.md#the-proc-tree").
+}

@@ -1,0 +1,12 @@
+item(id: :domain_library_liberx_system_dom_apply_c, title: "the domain library, `liberx/system/dom_apply.c`", severity: :low) {
+  body(text: """
+    the domain library, `liberx/system/dom_apply.c` (`erx_dom_lib_info`): the budget topic answers
+    `ERX_ENOTSUP` without asking the backend, since the Fiasco backend refuses a budget handle with
+    `ERX_ETYPE`, so `[domains, D, budget]` is every attribute `unsupported`. On erXos's kernel, which
+    reports any budget its caller holds, the library asks `erx_object_info` on the domain's budget again. A budget
+    record's `used`, `guarantee`, `cap` and `carved` are in the record, so admitting a budget in `object_info`'s row and
+    reporting them from its body would show them ([design-fiasco.md](design-fiasco.md#reporting-a-budget)).
+    """).
+  see(target: "docs/design-fiasco.md#reporting-a-budget").
+  tag(name: :bug).
+}

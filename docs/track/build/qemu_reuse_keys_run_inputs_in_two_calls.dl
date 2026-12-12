@@ -1,0 +1,9 @@
+item(id: :qemu_reuse_keys_run_inputs_in_two_calls, title: "qemu, reuse keys a run's inputs in two calls", severity: :low) {
+  body(text: """
+    qemu, reuse keys a run's inputs in two calls (`tools/lib/erx/qemu.rb` `Qemu#run`, `boot_key`): an input
+    `DETERMINED_INPUTS` lists as `:any` must reach both the local `QemuPlan.argv` call and `boot_key`'s keyed one; one passed to
+    the first and forgotten in the second replays a stale pass. Build the keyed plan from the hash `run` passes to `argv`, with
+    paths by digest, so there is one call to keep.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :shell_rc_lines_through_erlang_shell, title: "shell, rc's lines through the Erlang shell's formatter", severity: :low) {
+  body(text: """
+    shell, rc's lines through the Erlang shell's formatter (`otp/lib/kernel/src/group.erl`,
+    `format_expression/2`): the group redraws every ended line in the output of the node-wide
+    `stdlib` `format_shell_func`, so with an Erlang formatter set by `shell:format_shell_func/1`
+    the command shell's lines are redrawn as that formatter prints them, and one that fails on rc
+    syntax prints `* Bad format function` and resets the setting for the whole node. Inferred from
+    the source, not run. Settled by setting a formatter and typing `x=(a b c)` at rc; fix: format
+    only a group whose shell is the Erlang shell.
+    """).
+  tag(name: :bug).
+}

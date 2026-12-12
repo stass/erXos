@@ -1,0 +1,9 @@
+item(id: :liberx_program_layer_wake_h, title: "liberx program layer, `liberx/program/wake.h`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/wake.h`: P6 (docs/design-programs.md) says every
+    wait of `liberx` sleeps on the thread's wake word, and no build check holds it. A chokepoint
+    rule that lets only `liberx/program/wake.c` and the listed stop and startup waits of
+    `program.c` call `erx_umtx_wait`, with a seeded site in its test, would.
+    """).
+  tag(name: :bug).
+}

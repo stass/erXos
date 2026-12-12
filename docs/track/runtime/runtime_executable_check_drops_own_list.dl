@@ -1,0 +1,6 @@
+item(id: :runtime_executable_check_drops_own_list, title: "runtime, `tools/lib/erx/runtime_seam.rb`: the executable check drops an own list's...", severity: :low) {
+  body(text: """
+    runtime, `tools/lib/erx/runtime_seam.rb`: the executable check drops an own list's names, so a library missing from the object list that calls them passes.
+    """).
+  tag(name: :bug).
+}

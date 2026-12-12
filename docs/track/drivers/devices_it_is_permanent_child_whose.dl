@@ -1,0 +1,9 @@
+item(id: :devices_it_is_permanent_child_whose, title: "devices, `erx_devfs`: it is a permanent child of `erx_domain_sup`, whose intensity is...", severity: :medium) {
+  body(text: """
+    devices, `erx_devfs`: it is a permanent child of `erx_domain_sup`, whose
+    intensity is one restart per permanent child within 5 s, shared by all of them, so a
+    bug that crashes the `/dev` grant in a loop ends the system domain and resets the machine. Move it under a supervisor whose end
+    the domain service survives, when the device service gets its own.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :musl_time_ignores_clock_failure, title: "musl, `musl/src/time/time.c`: `time()` ignores a failed `__clock_gettime`", severity: :low) {
+  body(text: """
+    `time()` returns `ts.tv_sec` without checking `__clock_gettime`'s result. On erXos `clock_gettime_call`
+    (`musl/src/internal/erxos/syscall.c`) fails with `EOVERFLOW` when `erx_time_wall_ns` cannot read the time
+    page, and `time()` then returns an uninitialised stack value; `erlang:universaltime/0` and everything built on
+    it (`calendar:universal_time/0`, inets' `rfc1123_date/1`) would print that value as a date. Return
+    `(time_t)-1`, as POSIX specifies for a failed `time()`, with a host test of the failure.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-time.md").
+}

@@ -1,0 +1,10 @@
+item(id: :session_what_open_is_erx_prog_handler, title: "session, `erx_prog_handler_core`, what an open is", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler_core` (opens), what an open is: the handler records an open as
+    a directory only when the program opened it with `O_DIRECTORY`, so a directory opened without it
+    passes to a child as a `file` descriptor with read access. Once `liberx` builds `dir` descriptors
+    from the startup message, decide in docs/design-programs.md whether the kind comes from the
+    open's qid instead.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :session_broken_lane_line_goes_stderr_not, title: "session, `erx_pipe_nif.c`: the broken-lane line goes to stderr, not to the debug log...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.c` (`end_broken`): the broken-lane line goes to stderr, not to the
+    debug log as one escaped line (docs/design-pipes.md, "Failure handling, diagnostics and
+    debuggability"); it carries integers only.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :runtime_reader_writer_otp_lib_kernel_src, title: "runtime, `otp/lib/kernel/src/prim_tty.erl`: `init_term/1`, the reader and the writer...", severity: :low) {
+  body(text: """
+    runtime, `otp/lib/kernel/src/prim_tty.erl`: `init_term/1`, the reader and the writer stay as stubs for `user_drv`'s stock paths, which `load/0` keeps unreachable; they go when `user_drv` itself leaves the release.
+    """).
+  tag(name: :bug).
+}

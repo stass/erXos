@@ -1,0 +1,10 @@
+item(id: :apps_native_app_standard_streams_erx, title: "apps, `erx_app`, a native app's standard streams", severity: :medium) {
+  body(text: """
+    apps, `erx_app`, a native app's standard streams: design-packaging.md ("Starting an app") starts a
+    program without a window with standard input null and its output to the session's log, but
+    `erx_prog_handler:start/1` offers only pipe ends and a window's buffer as descriptors, so `erx_app` starts
+    every program with descriptors 0 to 2 closed. Needs a null descriptor and one for the session's log in the
+    handler's spec.
+    """).
+  tag(name: :major_initiative).
+}

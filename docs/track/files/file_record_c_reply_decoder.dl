@@ -1,0 +1,12 @@
+item(id: :file_record_c_reply_decoder, title: "files, the C decoder of an owner's reply to a file record", severity: :high) {
+  body(text: """
+    Package 4's binary form has the C decoders of a record's caller's and owner's forms
+    (`liberx/erx_file_record.c`) but not the third the design names, of an owner's reply: the
+    reply's own fields, its `when` fields, its `check` lines and the stopped walk, held to the
+    same rules as `erx_file_grammar:decode_reply/3`, with its differential cases and fuzz target.
+    Until it lands only Erlang (`erx_file_record:decode_reply/3`) reads replies.
+    """).
+  see(target: "docs/design-file-requests.md#the-records-binary-form").
+  tag(name: :planned_feature).
+  closed(as: :done, note: "erx_file_reply_decode in liberx/erx_file_record.c decodes an ok reply's fields with their when fields, an errno, held and a stopped walk, holds an ok reply to its check lines and qids count, and a stopped walk to the stops abi_records.rb's WALKED_STOPS declares, which the Erlang grammar's walked check is rendered from too; erx_file_record_c_test.rb compares it with erx_file_record:decode_reply/3 over every corpus record's replies and their one-bit changes, with seeded faults for a walk stopped at a nofollow place's last name, the reply tail's bound and a check line; the file_record fuzz target decodes the bytes after a record as its reply. held on a wait entry stays the carrier's to refuse, as the pool a tag names is").
+}

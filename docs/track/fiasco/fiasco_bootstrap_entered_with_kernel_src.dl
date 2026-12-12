@@ -1,0 +1,12 @@
+item(id: :fiasco_bootstrap_entered_with_kernel_src, title: "Fiasco bootstrap, `fiasco/kernel/src/kern/arm/64/bootstrap-arm-64.cpp`: entered with...", severity: :low) {
+  body(text: """
+    Fiasco bootstrap, `fiasco/kernel/src/kern/arm/64/bootstrap-arm-64.cpp` (and
+    `32/bootstrap-arm-32.cpp`): entered with the MMU and data cache on, the bootstrap cleans
+    `start_of_loader`..`end_of_loader` from the data cache, but `bootstrap.arm.ld` defines both with
+    `ABSOLUTE`, so their GOT words hold link addresses (0x1050 and 0x2ec0 in the QEMU `virt` build)
+    that `relocate()` never adjusts, and the clean covers addresses the loader is not at. Whether any
+    erXos boot path (QEMU `virt` direct boot, the Pi firmware) enters with the MMU on is unverified.
+    Reach both PC-relatively, or add the load offset, once a boot path needs it.
+    """).
+  tag(name: :bug).
+}

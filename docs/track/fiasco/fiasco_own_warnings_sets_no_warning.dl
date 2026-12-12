@@ -1,0 +1,11 @@
+item(id: :fiasco_own_warnings_sets_no_warning, title: "Fiasco's own warnings: `config/fiasco/kernel.defconfig` sets no warning level, so both...", severity: :low) {
+  body(text: """
+    Fiasco's own warnings (`fiasco/kernel/src/kern/warn.cpp`, `WARN`): `config/fiasco/kernel.defconfig` sets no warning
+    level, so both builds take Kconfig's default `WARN_WARNING`, and a warning goes to the kernel's console by polling whatever the
+    debug log's sink is. After the log service's first take such a line can fall inside the console driver's writes, as the
+    reply-capability warning below does at each domain fault; `thread-ipc.cpp:264` (a fault whose pager capability is invalid) is
+    another, whether it fires in erXos's configuration unverified. Either set `WARN_NONE` in the release kernel's configuration
+    or publish the interleaving with the release.
+    """).
+  tag(name: :bug).
+}

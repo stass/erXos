@@ -1,0 +1,6 @@
+item(id: :network_nif_call_per_transmitted_frame, title: "network, a NIF call per transmitted frame that is not a run", severity: :low) {
+  body(text: """
+    **network, a NIF call per transmitted frame that is not a run** ([design-network-stack.md](design-network-stack.md#the-netmap-transport)): `erx_net_driver` hands one frame or run per `transmit/2`, so `erx_netmap` enters the NIF per plain frame and syncs once per mailbox pass. Settled by the driver's 60-byte transmit rate to `pkt-gen` against `pkt-gen` to `pkt-gen`; fix: a callback taking the backlog in one call.
+    """).
+  see(target: "docs/design-network-stack.md#the-netmap-transport").
+}

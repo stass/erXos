@@ -1,0 +1,12 @@
+item(id: :logging_central_system_log_service_that, title: "logging: a central system log service that every source writes to, with routing to the...", severity: :high) {
+  body(text: """
+    logging: a central system log service that every source writes
+    to, with routing to the UART and other readers and per-reader access,
+    needs its design; it replaces the console's role as the kernel log's
+    reader and decides which log lines each console line shows, the UART's
+    and the host link's
+    ([design-live.md](design-live.md#the-console)).
+    """).
+  see(target: "docs/design-live.md#the-console").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,11 @@
+item(id: :wifi_chip_process_keys_in_sys_debug_log, title: "WiFi chip process, keys in sys's debug log", severity: :low) {
+  body(text: """
+    WiFi chip process, keys in sys's debug log (`erx_bwfm:format_status/1`): the
+    crash report and the formatted part of `sys:get_status` show no key, but once an
+    operator turns on `sys:log` for the chip process, `sys:get_status` also returns
+    sys's own debug options unformatted, whose log holds each `set_keys` and each
+    state with its `wsec_key` buffers. Fix in OTP's sys (we own it): format the debug
+    options through the callback, or keep keys out of the chip process's terms.
+    """).
+  tag(name: :security_residual).
+}

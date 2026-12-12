@@ -1,0 +1,11 @@
+item(id: :runtime_export_table_erl_process_c_erl, title: "Runtime, export table, `erl_process.c` `erl_create_process` and `erx_exports_spawned`", severity: :medium) {
+  body(text: """
+    Runtime, export table, `erl_process.c` `erl_create_process` and
+    `erx_exports_spawned`: a spawn from another domain when the table is full still creates
+    the child, and `erx_exports_spawned` only counts the full answer, so the spawner holds nothing
+    on it. Its exit toward the child is unheld, so the parent's death never ends a
+    `spawn_link`ed child, and the parent gets a pid it cannot message. Refuse the spawn with
+    `system_limit` in the `SPAWN_REPLY`, or reserve the entry before the child is made.
+    """).
+  tag(name: :bug).
+}

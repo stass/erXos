@@ -1,0 +1,8 @@
+item(id: :shell_every_session_is_root_so_ping, title: "shell, `ping`: every session is root's, so ping takes `-s` up to 65507 and `-i` down...", severity: :low) {
+  body(text: """
+    shell, `ping` (`erlang/apps/erx_shell/src/erx_cmd_ping.erl`): every session is root's, so ping
+    takes `-s` up to 65507 and `-i` down to 1 ms for everyone. Once sessions have users, a non-root
+    session gets FreeBSD's limits: `-s` at most 56 bytes and `-i` at least 1 s (ping.c's `uid` checks).
+    """).
+  tag(name: :security_residual).
+}

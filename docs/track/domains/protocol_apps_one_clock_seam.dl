@@ -1,0 +1,12 @@
+item(id: :protocol_apps_one_clock_seam, title: "protocol apps, one clock seam", severity: :low) {
+  body(text: """
+    protocol apps, one clock seam (`erlang/apps/erx_net/src/erx_net_clock.erl`; the process edges of
+    `erx_bt`, `erx_uart`'s `erx_line`, `erx_blk_virtio`, USB, Wi-Fi and `erx_ntpd`): each protocol process keeps one wake-up timer at its core's
+    `next_deadline/1` (docs/design.md, "Deadlines in state"), and only `erx_net` has a clock module, with the
+    virtual clock for deterministic runs and the one-timer `arm_by/2` and `hinted/1`. Whether the other apps
+    share one clock module, and where it lives, is an open design question: a shared module is a new
+    mechanism and needs a design, and `erx_net` must keep depending only on `kernel` and `stdlib`, since it
+    is usable outside erXos.
+    """).
+  tag(name: :planned_feature).
+}

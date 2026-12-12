@@ -1,0 +1,6 @@
+item(id: :storage_fragmented_chain_fat_reads, title: "storage, a fragmented chain's FAT reads", severity: :low) {
+  body(text: """
+    **storage, a fragmented chain's FAT reads** (`erx_fat:cached_entry/4`, [design-storage.md](design-storage.md#removable-media-fat)): a walk reads the FAT sectors its remaining links would fill if they lay in a row, so a chain whose clusters alternate with another file's, as two files written at once leave them, spans about twice that and takes about two requests near the end of a walk where a whole run took one. Settled by counting the window's reads of such a file read in order, against the same file written alone.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+}

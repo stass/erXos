@@ -1,0 +1,14 @@
+item(id: :kernel_private_memory_objects_callers, title: "Kernel private memory objects, callers of `erx_map_plan_insert` and `erx_map_plan_part`", severity: :medium) {
+  body(text: """
+    Kernel private memory objects, callers of `erx_map_plan_insert` and
+    `erx_map_plan_part`: `include/erx/map.h` names `erx_vm_commit`, `erx_image_map`
+    and `erx_space_copy` as the only makers of a space's private objects, which
+    the core cannot check since it never dereferences a handle. When they land: a
+    chokepoint rule holds those three sites; a trim takes its object through the
+    kind-checking accessor, so a shared object fails loudly; a writable image
+    segment keeps its source on the object as slice, slice offset and first page;
+    and the private page tree splits by offset range, so a part's trim goes to the
+    reaper as one subtree.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :host_tools_one_build_scaffold, title: "host tools, one build scaffold", severity: :medium) {
+  body(text: """
+    host tools, one build scaffold (`tools/lib/erx/raster.rb`, `rc_oracle.rb`, `fsimg.rb`): `source_record`,
+    `locate` and its build record, `source_tree`, `compiler_identity` and `publish` are the same code three times.
+    Fold them into one module that takes a source id and an output directory.
+    """).
+  tag(name: :bug).
+}

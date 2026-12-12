@@ -1,0 +1,9 @@
+item(id: :is_keyed_by_ssid_whose_bytes_may_be_nul, title: "`/proc/wifi/networks` is keyed by SSID, whose bytes may be `/`, NUL or invalid UTF-8", severity: :low) {
+  body(text: """
+    `/proc/wifi/networks` is keyed by SSID (`abi/inspection.txt`,
+    `*wifi_ssid`), whose bytes may be `/`, NUL or invalid UTF-8; that the `/proc`
+    file server names such a segment through its `%XX` form is not yet checked by a
+    test of that path.
+    """).
+  tag(name: :bug).
+}

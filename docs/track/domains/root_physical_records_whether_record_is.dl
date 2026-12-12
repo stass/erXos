@@ -1,0 +1,11 @@
+item(id: :root_physical_records_whether_record_is, title: "root's physical records: whether a record is given or physical is the pointer test...", severity: :medium) {
+  body(text: """
+    root's physical records (`liberx/backend/core/boot_manifest.c`, `devices_read`): whether a record is
+    given or physical is the pointer test `kind != &hostlink_kind && kind != &line_kind`, a list each new physical
+    kind must join; make it follow from the kind's table. `line_uart_read` keeps one UART, the last device parameter
+    of the last line facet, and walks the facet parameter span a second time beside the boot view's checked walk
+    (`liberx/system/dom_boot_view.c`, `boot_facet_parameters`): ask per device row whether a line facet names it, from
+    one walk, when the one-grant limit is lifted.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,14 @@
+item(id: :architecture_evaluate_remaining, title: "architecture: evaluate the remaining simplification candidates, recording for each the...", severity: :medium) {
+  body(text: """
+    architecture: evaluate the remaining
+    [simplification candidates](docs/track/simplification), recording for
+    each the mechanism it removes, its cost and the evidence needed to adopt
+    it: isolated parsing frontends, causal explanations in the inspector,
+    and the open proposal
+    on the scheduler's target configuration.
+    Scheduled experiments live in the roadmap; these proposals do not
+    silently replace established design decisions.
+    """).
+  see(target: "docs/track/simplification/README.md").
+  tag(name: :major_initiative).
+}

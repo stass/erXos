@@ -1,0 +1,10 @@
+item(id: :cpu_frequency_control_tree, title: "CPU frequency, the control tree", severity: :medium) {
+  body(text: """
+    CPU frequency, the control tree ([design-frequency.md](design-frequency.md#the-control-tree)): the design's
+    third package. The manifest's `cpufreq` service and its facet row for root's sessions, the tree with its `ctl`,
+    `erx_cpufreq_ctl:parse/1` with its fuzz target, the operator's cap in the keeper's table, and the
+    board pass's third step. Until then no session can lower a clock.
+    """).
+  see(target: "docs/design-frequency.md#the-control-tree").
+  tag(name: :planned_feature).
+}

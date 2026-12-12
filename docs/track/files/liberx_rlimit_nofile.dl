@@ -1,0 +1,14 @@
+item(id: :liberx_rlimit_nofile, title: "liberx, getrlimit(RLIMIT_NOFILE) does not answer a program's descriptor limit", severity: :low) {
+  body(text: """
+    A program holds at most `prog_fds_max` descriptors, 1,024, and its session's file core
+    answers `EMFILE` past them (docs/design-file-requests.md, "The table's rows"), as
+    FreeBSD's `fdalloc` does past `getmaxfd`, the smaller of `RLIMIT_NOFILE` and
+    `kern.maxfilesperproc`. A program that sizes a table from `getrlimit(RLIMIT_NOFILE)` or
+    `sysconf(_SC_OPEN_MAX)` should read the same figure: liberx answers both with
+    `prog_fds_max` as soft and hard limit, and `setrlimit` above it with `EPERM` (lowering
+    may be refused with `ENOTSUP`, a documented difference). What musl's `getrlimit` reaches
+    in a program today is not checked.
+    """).
+  see(target: "docs/design-file-requests.md#descriptions").
+  see(target: "docs/design-programs.md#descriptors-and-files").
+}

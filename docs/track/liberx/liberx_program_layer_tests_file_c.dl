@@ -1,0 +1,13 @@
+item(id: :liberx_program_layer_tests_file_c, title: "liberx program layer, tests of `liberx/program/file.c`", severity: :medium) {
+  body(text: """
+    liberx program layer, tests of `liberx/program/file.c`: `test/host/prog_file_test.rb` builds
+    `open_plan` against the host's `<fcntl.h>`, never musl's aarch64 values (`O_ACCMODE` holding `O_PATH`,
+    `O_SYNC` holding `O_DSYNC`'s bit, the `O_LARGEFILE` musl's `open` always passes); the programs suite's
+    `fileio` case runs the target's values only for the flags `fileio.c` passes (`O_RDONLY`, `O_WRONLY`,
+    `O_CREAT`, `O_TRUNC`, `O_EXCL`, `O_APPEND` and musl's `O_LARGEFILE`), so a mapping wrong only for the target's
+    value of another flag passes every test. A host build of the mapping against the sysroot's
+    `bits/fcntl.h` values closes it. A failed part after an earlier part moved bytes, and a write
+    answered with 0 bytes, are in no case either.
+    """).
+  tag(name: :bug).
+}

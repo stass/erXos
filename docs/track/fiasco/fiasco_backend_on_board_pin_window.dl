@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_on_board_pin_window, title: "Fiasco backend, the on-board pin window", severity: :medium) {
+  body(text: """
+    Fiasco backend, the on-board pin window (`liberx/backend/fiasco/bcm2711_pins.c`, `vm.c`): the root maps
+    the pin controller's page with `erx_fiasco_vm_device_page`, whose mappings last the root's life, so GPFSEL0 to
+    GPFSEL5 stay writable in the system domain after boot. That no second writer exists then rests on the root calling
+    the setter once and on no stray store in the system domain's runtime. Deleting the root's write with the pin
+    driver's landing closes this ([design-pinctrl.md](design-pinctrl.md#before-and-after)): the page then has
+    one mapping, the driver's.
+    """).
+  see(target: "docs/design-pinctrl.md#before-and-after").
+  tag(name: :security_residual).
+}

@@ -1,0 +1,9 @@
+item(id: :usb_loose_end_recovery_erlang_apps_erx, title: "USB, `erlang/apps/erx_usb/src/erx_usb_bot_core.erl`: a loose end of the recovery...", severity: :low) {
+  body(text: """
+    USB, `erlang/apps/erx_usb/src/erx_usb_bot_core.erl`: a loose end of the recovery ladder,
+    bounded and failing safe. A clear (`reset_pipe` after a failed data phase or CSW) that times out leaves its
+    reset running in the controller, so reset recovery's own `reset_pipe in` is answered `{error, resetting}`
+    and the function ends naming `reset_2` rather than the clear that timed out.
+    """).
+  tag(name: :bug).
+}

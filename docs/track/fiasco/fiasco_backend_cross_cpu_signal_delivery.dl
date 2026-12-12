@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_cross_cpu_signal_delivery, title: "Fiasco backend, cross-CPU signal delivery", severity: :medium) {
+  body(text: """
+    Fiasco backend, cross-CPU signal delivery ([vCPU upcalls on Fiasco](design-fiasco.md#vcpu-upcalls-on-fiasco)):
+    a delivery from another CPU reaches the target's home CPU as a cross-CPU request (`fiasco/kernel/src/kern/irq.cpp:1003-1007`,
+    `:942-972`), read in source only; how that request's interrupt brings a thread running in user mode on the remote CPU
+    to the upcall was not read. Unverified until `native_signal` runs at 4 CPUs; if it fails, the signal waits for the
+    target's next kernel call or resume.
+    """).
+  see(target: "docs/design-fiasco.md#vcpu-upcalls-on-fiasco").
+  tag(name: :stopgap_replacement).
+}

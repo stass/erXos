@@ -1,0 +1,14 @@
+item(id: :capability_core_shrinks_fork_copy_by, title: "Capability core, `kernel/core/cap.c`: `erx_cap_install_copy` shrinks a fork's copy by...", severity: :medium) {
+  body(text: """
+    Capability core, `kernel/core/cap.c`: `erx_cap_install_copy`
+    shrinks a fork's copy by a mask its caller passes, so K24 for
+    `erx_space_copy` rests on that caller passing the type's pass set; and
+    `erx_cap_install_kind` accepts any creation kind of the object's type,
+    so a budget installs as a root or a carved budget at the caller's
+    choice. Record the creation kind in the object's header at
+    `erx_object_init` and install from it, and give the copy a purpose (dup
+    or fork) that applies the pass set inside the core; decide whether a
+    fork skips a type with no pass set.
+    """).
+  tag(name: :bug).
+}

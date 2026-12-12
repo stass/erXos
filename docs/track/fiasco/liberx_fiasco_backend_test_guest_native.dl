@@ -1,0 +1,12 @@
+item(id: :liberx_fiasco_backend_test_guest_native, title: "liberx Fiasco backend, `test/guest/native_task`", severity: :medium) {
+  body(text: """
+    liberx Fiasco backend, `test/guest/native_task` (`case_ends("service", ...)`): the first
+    case hung once under HVF with one CPU, after `erx: task: cpus 1` and before the case's line, so
+    `task-service` timed out; the rerun on the same tree passed on one and four CPUs. The task that
+    `erx_fiasco_launch` starts with `ERX_SPACE_JIT` and `MODE_SERVICE` never ended, so the root's
+    join waited for good. Find the wait it stuck in. The case's rewrite rounds yield on one CPU, and
+    with the fork's yield (docs/design-fiasco.md, "Scheduling") the case takes well under a second
+    of its 30 s, so a timeout there is a hang, not a slow run.
+    """).
+  tag(name: :bug).
+}

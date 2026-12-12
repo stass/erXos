@@ -1,0 +1,15 @@
+item(id: :file_record_grammar_leftovers, title: "files, a held link's create answers eloop, and record-table checks the generator lacks, O_EXCL alone at a link", severity: :low) {
+  body(text: """
+    A create from a held link with no path answers `eloop` where a walk to the same link answers
+    `enotdir`. The record grammar's generator (`tools/lib/erx/abi_emit_record_grammar.rb`) does not
+    check that a named value lies past its kind's range, that a tuple holding one has only integer
+    members, or that a `grant` or `open` case of `place` is marked `owner`; each is a table edit
+    that would build a grammar refusing or passing the wrong terms without a build failure.
+    The walked check takes a place's names third and its link fourth without checking that order
+    against the `place` kind. And `erx_file_remote`'s `unfollowing/1` treats `O_EXCL` without
+    `O_CREAT` as not following, where prim_file's resolver follows, so such an open of a link
+    answers `emlink` (an error, never a wrong follow).
+    """).
+  see(target: "docs/design-file-requests.md#the-records-binary-form").
+  tag(name: :bug).
+}

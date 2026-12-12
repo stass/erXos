@@ -1,0 +1,10 @@
+item(id: :domain_library_runs_liberx_system_dom, title: "Domain library, `liberx/system/dom_core.c`: `next_connection` runs to `UINT32_MAX`...", severity: :low) {
+  body(text: """
+    Domain library, `liberx/system/dom_core.c` (connection numbers): `next_connection`
+    runs to `UINT32_MAX`, but the system domain's bell takes the number as its label, and
+    labels at or above `ERX_LABEL_SPLIT` belong to the runtime's half of the event table, so
+    the lane driver refuses such an open once the objects are built. Refuse the number in the
+    plan with `ERX_ELIMIT`, as a link's label is (`dom_life.c`).
+    """).
+  tag(name: :bug).
+}

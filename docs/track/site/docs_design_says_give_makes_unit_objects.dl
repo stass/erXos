@@ -1,0 +1,10 @@
+item(id: :docs_design_says_give_makes_unit_objects, title: "docs, `docs/design-shared-devices.md`: the design says a give makes a unit's objects...", severity: :medium) {
+  body(text: """
+    docs, `docs/design-shared-devices.md` (lines ~102 and ~456, invariant SD1): the design says a
+    give makes a unit's objects in the holder's budget; the code charges a device's DMA memory to the
+    system domain's budget and keeps it across the holder's restarts (`liberx/system/dom_life.c`
+    ~1117-1130, `.budget = ERX_DOM_OBJ_SYSTEM_BUDGET`; `config/manifest/qemu-virt-development.txt`
+    ~73-75 agrees with the code). Decide which is the design and change the other.
+    """).
+  tag(name: :bug).
+}

@@ -696,7 +696,7 @@ faults the emulator. `remove_message`'s body is one function,
 `erts_msgq_take_msg`, for the interpreter, the JIT and `msgq_finish/2`, and a
 timeout ends any collection delay. Moving back to a held message walks from
 the first message, so an interpreted scan of a long queue costs time
-quadratic in its length ([docs/track/performance.dl](track/performance.dl)).
+quadratic in its length ([docs/track/performance](track/performance)).
 `test/integration/runtime_eval_receive_test.rb` pins it.
 
 **Ports, NIFs and drivers** ([Programs as ports](#programs-as-ports),
@@ -1483,7 +1483,7 @@ a position in the group's run, and runs on the CPU at that position:
   call between two domains whose runs differ costs a wake across CPUs
   each way, 8.1 us on the Raspberry Pi 4
   ([design-file-requests.md](design-file-requests.md#the-file-gate-and-the-file-thread)), which is on
-  [the performance watch list](track/performance.dl).
+  [the performance watch list](track/performance).
 
 The modulo makes the mapping total: every slot of every pool lands on a
 CPU of the run, and no executor is unplaced however many a runtime
@@ -1701,7 +1701,7 @@ inside the walk that configure already makes; it adds no call into the
 kernel and no message, since the slot rides in the create request a task
 already sends. Workers sit at seat 0, so a busy dirty I/O NIF takes
 turns with normal scheduler 1 on the run's first CPU; that cost is on
-[the performance watch list](track/performance.dl).
+[the performance watch list](track/performance).
 
 **Tests.** Each passing case is paired with the fault that breaks it:
 
@@ -1773,7 +1773,7 @@ turns with normal scheduler 1 on the run's first CPU; that cost is on
   with `erx.trace` on, each of the four CPUs' kernel trace rings holds
   `switch` records of a system domain scheduler, the per-CPU check the
   `native_trace` suite waits for
-  ([docs/track/fiasco.dl](track/fiasco.dl)). Seeded fault: the root starting a
+  ([docs/track/fiasco](track/fiasco)). Seeded fault: the root starting a
   thread with no mask, under which all eight share the root service's
   CPU and three rings record no switch.
 * Affinity, on both kernels: the scheduler's host test and the
@@ -2348,7 +2348,7 @@ The message is a local one, made by the runtime, which only a process of
 the domain itself could forge, and a forged one costs its receiver one
 refused attempt. Its cost against a stock-ERTS bell process per
 destination is on the watch list
-([docs/track/performance.dl](track/performance.dl)).
+([docs/track/performance](track/performance)).
 
 ERTS's own `async_dist` flag keeps its stock meaning, with no edit: a
 flagged process's frames go onto the queue whatever its size and count
@@ -4383,7 +4383,7 @@ its end, as the brief crash record keeps nothing of the system domain
 each access a lock round trip and five stores to cached memory beside an
 uncached device access, and it makes a domain's schedulers take turns at
 their devices' registers, an estimate on the
-[watch list](track/performance.dl); off, one predicted branch.
+[watch list](track/performance); off, one predicted branch.
 
 **Synchronous stores.** `erx.devsync=1`, which a release build refuses
 as it refuses `erx.det=1`, sets `ERX_BOOT_DEVSYNC` in the root's boot

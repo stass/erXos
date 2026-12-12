@@ -1,0 +1,9 @@
+item(id: :apps_package_set_publication, title: "apps, the package set's publication", severity: :medium) {
+  body(text: """
+    apps, the package set's publication (`erlang/apps/erx_starter/src/erx_starter.erl`,
+    `publish/2`): the decision which keepers a set drops is made in the effect layer, not in
+    `erx_start_table` beside `reconcile/3`. Until the boot's set arrives, rc.conf's lines for apps are
+    logged as `{undeclared, App}` and shown as skipped.
+    """).
+  tag(name: :major_initiative).
+}

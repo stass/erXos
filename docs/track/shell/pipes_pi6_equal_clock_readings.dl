@@ -1,0 +1,17 @@
+item(id: :pipes_pi6_equal_clock_readings, title: "pipes, PI6 and equal clock readings", severity: :high) {
+  body(text: """
+    pipes, PI6 and equal clock readings: the merge's argument
+    ([design-pipes.md](design-pipes.md#reading-and-merging)) needs a
+    reading taken after a record's publication to exceed the stamp read
+    before it. A nanosecond clock derived from a slower counter can return
+    equal readings, and on equal keys the lower write end goes first, so a
+    record written after another's publication can be read before it, a
+    wrong order returned as a right one. The
+    exploration's clock advances at every reading and never shows it.
+    Decide whether the time page promises a strictly advancing reading
+    across a publication, or the order key breaks such ties another way,
+    and give the model a clock that may repeat a reading.
+    """).
+  see(target: "docs/design-pipes.md#reading-and-merging").
+  tag(name: :security_residual).
+}

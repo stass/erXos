@@ -1,0 +1,23 @@
+item(id: :storage_fat_volume_file_data_costs, title: "storage, a FAT volume's file data costs thousands of window requests a MiB", severity: :medium) {
+  body(text: """
+    storage, a FAT volume's file data costs thousands of window requests a MiB
+    (`erlang/apps/erx_fat/src/erx_fat.erl` `read/4`, `cluster/2` and `clusters/4`,
+    `erlang/apps/erx_fat/src/erx_fat_dir.erl` `set_entry/4`, `erlang/apps/erx_media/src/erx_media_volume.erl`'s
+    one-sector `read_run`): a file's data is read one sector a request, a write first reads every sector it
+    writes, whole ones too, as the base it patches, and every request walks the file's chain from its first
+    cluster a FAT sector at a time. Counted on the host over a 64-sector window, a 1 MiB read of a 64 MiB file
+    makes 2092 requests at its start and 4112 at its end, a 1 MiB write 2294 to 4308, 2048 of each one-sector
+    data reads and the rest FAT sector reads growing with the offset. On the Pi 4 USB stick's FAT32 volume
+    (1048576 sectors, 4 KiB clusters) the whole stickio load completes and reads back exact, but at about 2 ms
+    a request a 4 MiB file writes at 0.338 MB/s and reads at 0.259 MB/s and random 4 KiB reads run at 28.8 a
+    second (median 38 ms), while a raw 64 KiB read of the same stick takes 5.25 ms (median) and a raw 4 KiB
+    read 1.57 ms. Read each run of contiguous clusters in one window request up to `max_sectors`, take no base
+    read for a sector a write covers whole, and keep a chain position per node so a sequential request goes on
+    from the last one; the directory walk's one-sector reads are the sibling item in
+    [docs/track/performance](docs/track/performance). Logs: `~/erxos-history/pi-stick-fat32-profile-2026-11-28`
+    (host/, the counts; the ranked costs), `~/erxos-history/pi-xhci-imod-2026-11-28` (the board numbers, on a
+    tree with IMOD written and the profile's timing probe).
+    """).
+  see(target: "docs/track/performance/README.md").
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :runtime_target_compares_page_with_tools, title: "runtime, `tools/fuzz/boot_manifest_fuzz.c`: the target compares the page with the...", severity: :medium) {
+  body(text: """
+    runtime, `tools/fuzz/boot_manifest_fuzz.c`: the target compares the page with the reader's own result, so a swapped limit or a wrong host byte in `erx_boot_manifest_read` passes. Compare with `erx_manifest_open` and `erx_manifest_runtime_limits_at` called directly, field by field.
+    """).
+  tag(name: :bug).
+}

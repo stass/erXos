@@ -777,7 +777,7 @@ oracle_churn_facts([Directory]) ->
 %% docs/design-f2fs.md). With the chain left out the mount meets it as an
 %% interrupted checkpoint's blocks and mounts at its checkpoint, which
 %% fails here. Whether replay takes Linux's chain or refuses a shape only
-%% Linux writes is the oracle's question (docs/track/storage.dl).
+%% Linux writes is the oracle's question (docs/track/storage).
 oracle_chain_refused([Directory, Ino]) ->
     {ok, Image} = file:read_file(filename:join(Directory, "cut.img")),
     Nid = list_to_integer(Ino),

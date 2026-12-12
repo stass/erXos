@@ -1,0 +1,16 @@
+item(id: :fiasco_backend_placement_rights_request, title: "Fiasco backend, placement rights of the request gate and the thread semaphores", severity: :medium) {
+  body(text: """
+    Fiasco backend, placement rights of the request gate and the thread semaphores
+    (`liberx/backend/fiasco/service_task.c:306-308`, `service.c:732-734`): both are mapped into the task with
+    `L4_CAP_FPAGE_RWS`, where the design places the gate with the send right alone and a semaphore with only the
+    rights `l4_semaphore_up` and `_down` take ([design-fiasco.md](design-fiasco.md#who-holds-what)). The
+    special right S is the one Fiasco's `Ipc_gate_ctl::bind_thread` requires on the gate, and a bind rewrites the
+    gate's label (`fiasco/kernel/src/kern/ipc_gate.cpp:301-345`), so a task holding its gate with S may rebind it
+    away from the root service and relabel it. Whether a task can complete that rebind, which needs a thread
+    capability with S named through the call's typed item, is unverified: the lookup lives in a Fiasco header
+    erXos does not read. If it can, it most likely harms only that task. Map the gate without S, since a send
+    needs no right (`ipc_gate.cpp:471-512`), and each semaphore with what up and down need.
+    """).
+  see(target: "docs/design-fiasco.md#who-holds-what").
+  tag(name: :security_residual).
+}

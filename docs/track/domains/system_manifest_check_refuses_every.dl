@@ -1,0 +1,14 @@
+item(id: :system_manifest_check_refuses_every, title: "system manifest, `tools/lib/erx/manifest.rb`: the check refuses every release build...", severity: :low) {
+  body(text: """
+    system manifest, `tools/lib/erx/manifest.rb` ([design-system.md](design-system.md#the-manifest)):
+    the check refuses every release build, so no release-only rule is checked; each lands with the release build's
+    confinement check, with its seed: property 9's USB-domain clause (a release build's USB domain holds its
+    controller's unit alone and runs no file system), no facet row lists `root_line`
+    ([design-login.md](design-login.md#who-holds-it)), and no development state service is served
+    ([design-system.md](design-system.md#state-slots)).
+    """).
+  see(target: "docs/design-system.md#the-manifest").
+  see(target: "docs/design-login.md#who-holds-it").
+  see(target: "docs/design-system.md#state-slots").
+  tag(name: :planned_feature).
+}

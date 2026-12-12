@@ -1,0 +1,8 @@
+item(id: :erts_when_answers_null_lender_nifs_erxos, title: "ERTS, `nifs/erxos/erx_area_nif.c`: when `enif_alloc_env` answers NULL, the lender...", severity: :low) {
+  body(text: """
+    ERTS, `nifs/erxos/erx_area_nif.c` (`finish_return`): when `enif_alloc_env` answers NULL, the
+    lender never gets the lease's `returned` message. Out of memory
+    only; make the message's env with the lease.
+    """).
+  tag(name: :bug).
+}

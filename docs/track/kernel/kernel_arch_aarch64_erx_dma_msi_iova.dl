@@ -1,0 +1,11 @@
+item(id: :kernel_arch_aarch64_erx_dma_msi_iova, title: "kernel and arch-aarch64, `ERX_DMA_MSI_IOVA`", severity: :low) {
+  body(text: """
+    kernel and arch-aarch64, `ERX_DMA_MSI_IOVA`: the constant is a
+    GICv2m fact in a generic name. Move it to the platform layer's MSI frame
+    description ([design-kernel.md](design-kernel.md#dma-and-the-iommu),
+    [design-platforms.md](design-platforms.md#msi-frames)).
+    """).
+  see(target: "docs/design-kernel.md#dma-and-the-iommu").
+  see(target: "docs/design-platforms.md#msi-frames").
+  tag(name: :bug).
+}

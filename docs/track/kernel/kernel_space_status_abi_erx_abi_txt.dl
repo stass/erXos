@@ -1,0 +1,8 @@
+item(id: :kernel_space_status_abi_erx_abi_txt, title: "Kernel space status, `abi/erx_abi.txt`", severity: :low) {
+  body(text: """
+    Kernel space status, `abi/erx_abi.txt`: `ERX_EXIT_RELEASED` is seldom
+    received, since a destroy withdraws or drops the record of a space it
+    stops. Decide whether it still earns its place in the status set.
+    """).
+  tag(name: :bug).
+}

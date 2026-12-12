@@ -1,0 +1,11 @@
+item(id: :kernel_exit_records_docs_design_md, title: "Kernel exit records, `docs/design-kernel.md`", severity: :medium) {
+  body(text: """
+    Kernel exit records, `docs/design-kernel.md` ("A deletion takes the
+    record with it"): the withdrawal needs a place for each record, one ordering
+    lock and a word, because the record lives in the space it reports. Weigh
+    keeping a posted record in a small fixed record charged to the creator: it
+    pins no space, so the withdrawal, the word and the count go, the creator
+    learns of every end, and only a party that refuses to receive pays.
+    """).
+  tag(name: :bug).
+}

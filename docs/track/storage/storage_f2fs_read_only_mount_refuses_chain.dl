@@ -1,0 +1,15 @@
+item(id: :storage_f2fs_read_only_mount_refuses_chain, title: "storage, F2FS: a read-only mount refuses the chain an fsync record leaves", severity: :high) {
+  body(text: """
+    storage, F2FS ([design-f2fs.md](design-f2fs.md#read-only-mounts)): a read-only mount, a trial's or one
+    that a volume's features, size, sections or room require, replays the chain in memory as the design
+    states. `erx_f2fs_volume:mounted_state/3` instead refuses every chain with `eintegrity`
+    (`unreplayed/1`), since a read-only mount builds no state. erXos's `fsync` writes records, so a power
+    cut after an answered `fsync` leaves a chain of erXos's own, and the next read-only mount of that volume,
+    a trial boot's above all, fails until a read-write mount replays the chain and checkpoints it. Nothing is
+    lost: the files stay on the medium and a read-write mount serves them. The fix builds the state a
+    read-only mount needs and runs `erx_f2fs_core:replay/4` over it without the mount checkpoint.
+    """).
+  see(target: "docs/design-f2fs.md#read-only-mounts").
+  tag(name: :bug).
+  closed(as: :done, note: "erx_f2fs_volume:mounted_state/3 builds a read-only mount's state when the volume holds a chain, replays it and serves erx_f2fs_core:read_only_view/1, writing nothing (erx_f2fs_volume_tests:a_read_only_mount_serves_the_replayed_records_test, erx_storage_data_tests:a_trial_mount_serves_the_records_a_cut_left_test, and the seeded fault of a read-only mount committing the chain)").
+}

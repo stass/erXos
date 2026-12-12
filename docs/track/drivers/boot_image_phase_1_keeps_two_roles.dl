@@ -1,0 +1,18 @@
+item(id: :boot_image_phase_1_keeps_two_roles, title: "boot image, `kernel/core/boot_place.c`: Phase 1 keeps the two roles `boot/sigma0` and...", severity: :medium) {
+  body(text: """
+    boot image, `kernel/core/boot_place.c`: Phase 1 keeps the two
+    roles `boot/sigma0` and `boot/fiasco-root`, since Fiasco starts sigma0
+    and a root task from its information page, and sigma0 pages that root
+    with read, write and execute over its whole range, gaps between segments
+    included, which nothing zeroes; Phase 1 accepts this
+    ([design-fiasco.md](design-fiasco.md#boot-handoff)). erXos's
+    kernel maps the root task from the startup plan, so Track K decides
+    whether the image keeps the two entries, which that kernel would ignore,
+    or drops them with their ABI paths and the recipe in
+    `tools/lib/erx/boot_image.rb`. `tools/lib/erx/boot_image.rb` builds on
+    the test fixtures' empty manifest until production packing
+    lands.
+    """).
+  see(target: "docs/design-fiasco.md#boot-handoff").
+  tag(name: :bug).
+}

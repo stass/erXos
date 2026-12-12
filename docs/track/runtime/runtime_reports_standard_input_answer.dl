@@ -1,0 +1,6 @@
+item(id: :runtime_reports_standard_input_answer, title: "runtime, `erx_console.erl`: `get_terminal_state` reports standard input's answer for...", severity: :medium) {
+  body(text: """
+    runtime, `erx_console.erl`: `get_terminal_state` reports standard input's answer for all three streams and `tty_geometry` answers 80 by 24 with no terminal, where stock asks each descriptor and refuses. A start failure of the driver loses its step and reason in `user_sup`'s ten-second wait, and `erx_stdio_nif.c` reports every IRQ failure as `eagain`.
+    """).
+  tag(name: :bug).
+}

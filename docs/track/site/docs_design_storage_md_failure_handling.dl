@@ -1,0 +1,9 @@
+item(id: :docs_design_storage_md_failure_handling, title: "docs/design-storage.md, failure handling: a device reset in the target design breaks...", severity: :medium) {
+  body(text: """
+    docs/design-storage.md, failure handling: a device reset in the target design breaks the volumes over
+    the device, since each window is bound to one device process's life, but nothing names how a file system that
+    restarts after the reset gets a window bound to the new process: the device service would name new windows and
+    grant them again, or the reset would end what holds the old windows, as the storage domain's end does in Phase 1.
+    """).
+  tag(name: :planned_feature).
+}

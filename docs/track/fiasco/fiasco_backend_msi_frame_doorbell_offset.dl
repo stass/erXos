@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_msi_frame_doorbell_offset, title: "Fiasco backend, `liberx/backend/fiasco/irq.c`: the MSI frame's doorbell offset...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/irq.c` (`IRQ_MSI_DOORBELL`): the MSI frame's doorbell offset, `0x40`,
+    and the message data equal to the line are hand-copied facts of one frame type, which the Raspberry Pi 5's MIP
+    breaks. Implement the frame's doorbell register, `data` and start writes that the packer derives from the frame's SVD
+    file, and the doorbell's bus address that the root derives at boot from the frame's bridge's inbound windows in the
+    tree the firmware handed over ([design-pcie.md](design-pcie.md#the-msi-frame-on-fiasco)), so the root holds no
+    frame-type fact; the `native_irq` guest's `MSI_DOORBELL` goes with it.
+    """).
+  see(target: "docs/design-pcie.md#the-msi-frame-on-fiasco").
+  tag(name: :bug).
+}

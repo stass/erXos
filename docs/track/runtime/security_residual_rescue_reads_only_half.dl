@@ -1,0 +1,6 @@
+item(id: :security_residual_rescue_reads_only_half, title: "security residual, `erlang/apps/erx/src/erx_console.erl`: the rescue reads only half...", severity: :medium) {
+  body(text: """
+    security residual, `erlang/apps/erx/src/erx_console.erl`: the rescue reads only half of the login's system-shell facet (design-root-session.md RS4): its principal must be one of the manifest's system-shell principals (`erx_console_boot:rescue/2`), but no line carries the manifest's `secure` flag, which the manifest does not have yet, so the rule holds only while the system console's UART is the one line that logs in; and the menu's `s` reaches the system shell at that line with no check at all (design-live.md V6). Add the `secure` line flag to the manifest and gate both the rescue and the menu's `s` on the facet, before a second login line (the host link's `console`) logs in.
+    """).
+  tag(name: :bug).
+}

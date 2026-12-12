@@ -1,0 +1,13 @@
+item(id: :tooling_pinned_host_builds_tools_lib_erx, title: "tooling, the pinned host builds `tools/lib/erx/fsimg.rb`, `tools/lib/erx/rc_oracle.rb`...", severity: :medium) {
+  body(text: """
+    tooling, the pinned host builds `tools/lib/erx/fsimg.rb`,
+    `tools/lib/erx/rc_oracle.rb` and `tools/lib/erx/herd.rb` each repeat the
+    same protocol: the lock record, the build record of pin and recipe,
+    `locate` with its MissingBuild and StaleBuild, and `publish`. fsimg's and
+    rc_oracle's `publish` lose the previous build when the final rename fails
+    (two builds racing), which herd.rb's moves back. Extract one owner of the
+    protocol, parameterised by source id, required files and recipe file, so a
+    fix lands once. No test of the race.
+    """).
+  tag(name: :stopgap_replacement).
+}

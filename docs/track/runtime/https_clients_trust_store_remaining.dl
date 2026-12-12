@@ -1,0 +1,11 @@
+item(id: :https_clients_trust_store_remaining, title: "HTTPS clients, the trust store's remaining checks", severity: :medium) {
+  body(text: """
+    HTTPS clients, the trust store's remaining checks (`tools/lib/erx/release_files.rb`, `trust_store`,
+    [design-crypto.md](design-crypto.md#the-trust-store)): every release that holds `public_key` carries
+    `priv/cacerts.pem`, built from `config/trust/` and attributed through its inventory, but a test image cannot yet
+    add roots of its own after the tree's, and the design's "store on QEMU" row (`public_key:cacerts_get/0` in a
+    session of the interpreter image) has no suite.
+    """).
+  see(target: "docs/design-crypto.md#the-trust-store").
+  tag(name: :bug).
+}

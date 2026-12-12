@@ -1,0 +1,15 @@
+item(id: :system_domain_own_grants_erlang_apps_erx, title: "the system domain's own grants, `erlang/apps/erx_files/src/erx_fs_grants.erl`...", severity: :medium) {
+  body(text: """
+    the system domain's own grants, `erlang/apps/erx_files/src/erx_fs_grants.erl`
+    (`own/1,2`), `erx_machine_fs:start_link/0` and `erx_starter_fs:start_link/1`: the own grant
+    is a temporary child of the grants supervisor, so one that ends alone, at a crash for
+    instance, leaves the system shell's `/svc/machine` or `/svc/start` answering `eio` until the grants
+    supervisor itself restarts, where docs/design-system.md ("A session's request", Failure)
+    has it started again and remounted, as `erx_devfs` and `erx_storage_data` keep theirs. Each
+    service also repeats the four serving steps (start the grants, `erx_facet:serve/2`, the own
+    grant, `erx_ns:mount_own/2`). One function that serves a system domain's files service under
+    a supervisor of its own, the grants beside a permanent own-grant child that mounts itself,
+    fixes both and lets `own/1,2` go.
+    """).
+  tag(name: :bug).
+}

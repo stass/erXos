@@ -1,0 +1,11 @@
+item(id: :scheduler_s4_deferred_preemption_lets, title: "scheduler, S4: a deferred preemption lets an executor run `grace_us` past exhaustion...", severity: :medium) {
+  body(text: """
+    scheduler, S4: a deferred preemption lets an executor run
+    `grace_us` past exhaustion as debt, so a period can reach the quota plus
+    one quantum plus the grace per CPU, where S4 promises one quantum.
+    Post the yield request a grace before exhaustion, or restate S4 with the
+    grace ([design-scheduler.md](design-scheduler.md#invariants)).
+    """).
+  see(target: "docs/design-scheduler.md#invariants").
+  tag(name: :bug).
+}

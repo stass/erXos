@@ -1,0 +1,7 @@
+item(id: :no_seeded_fault_covers_term_weakened_erx, title: "No seeded fault covers `erx_fat_read:volume/1`'s `{fat, 16}` term weakened to...", severity: :low) {
+  body(text: """
+    No seeded fault covers `erx_fat_read:volume/1`'s `{fat, 16}` term weakened to `=/= not_fat`:
+    add a record volume of FAT12's cluster count.
+    """).
+  tag(name: :major_initiative).
+}

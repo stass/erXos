@@ -1,0 +1,9 @@
+item(id: :liberx_program_layer_fd_c_2, title: "liberx program layer, `liberx/program/fd.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/fd.c`: `fsync`, `ftruncate` and `fchmod` of the null
+    device, and `ftruncate` and `fchmod` of a mem range, answer `ENOSYS` as calls not offered; what FreeBSD
+    answers for each (devfs's and the mem device's `VOP_FSYNC`, `VOP_SETATTR` and `fo_truncate`) is
+    unverified, so the answers are to be read from FreeBSD's source at release/15.1.0 and matched.
+    """).
+  tag(name: :bug).
+}

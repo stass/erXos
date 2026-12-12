@@ -1,0 +1,13 @@
+item(id: :live_host_tree_over_virtio_9p, title: "live, the host tree over virtio-9p", severity: :low) {
+  body(text: """
+    live, the host tree over virtio-9p: QEMU's 9p server on Darwin
+    and FreeBSD hosts translates only six errnos to Linux numbering (its
+    `errno_to_dotl` has a FIXME), so an error from `/host` on a macOS host
+    may carry a host errno. The host-tree bridge treats an errno outside
+    the codec's list as `eio`. Record it as QEMU's upstream defect and
+    re-check it at each QEMU pin
+    ([design-live.md](design-live.md#files-between-the-host-and-the-machine)).
+    """).
+  see(target: "docs/design-live.md#files-between-the-host-and-the-machine").
+  tag(name: :bug).
+}

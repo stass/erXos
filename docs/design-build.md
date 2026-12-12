@@ -855,6 +855,6 @@ failure names the file and its log, and a hang costs one file's deadline.
 The pool refuses to pass a file that printed no Minitest summary, so a test
 that forgets `require 'minitest/autorun'` cannot silently run nothing.
 
-`docs/track` and the `docs/track/*.dl` files merge normally; a conflict is
+`docs/track`, one file per item, merges normally; a conflict is
 resolved by hunk, keeping what each side changed. No list merges by line
 union: a union merge silently brings back an entry one side closed.

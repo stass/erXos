@@ -1,0 +1,9 @@
+item(id: :session_program_reaches_itself_children, title: "session, `erx_prog_handler_core`: a program reaches itself and the children of its...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` (`kill`, `probe`): a program reaches itself and the
+    children of its record alone. The program holds no `signal` right, and the handler asks the
+    command server neither `{kill, Scope, Target, Signal, Sender}` nor `{probe, Scope, Target}`, so
+    every other target is `esrch` (docs/design-programs.md, "The program protocol").
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :shell_after_ends_running_line_status, title: "shell, `$status` after `Ctrl-C` ends a running line", severity: :low) {
+  body(text: """
+    shell, `$status` after `Ctrl-C` ends a running line: the shell
+    keeps the state it had before the line, where the design sets `$status`
+    to say the line was interrupted; it needs a way to set a variable through erx_shell_eval
+    (`erlang/apps/erx_shell/src/erx_shell.erl`).
+    """).
+  tag(name: :bug).
+}

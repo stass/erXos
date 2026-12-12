@@ -1,0 +1,10 @@
+item(id: :design_text_behind_f2fs_owner, title: "Design text behind the F2FS owner", severity: :medium) {
+  body(text: """
+    Design text behind the F2FS owner (docs/design-f2fs.md, "Processes and ownership" and
+    the interface; docs/design-startup.md's data start; the book chapters citing them): they
+    still describe the volume's holder process and the order mints, then holder; the order is
+    the volume, the mints, then the mount (erx_storage_data:init/1), and each callback is a step
+    of the volume on the shared tree.
+    """).
+  tag(name: :bug).
+}

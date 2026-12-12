@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_5_s_checkpoint_period_on_sd, title: "storage, F2FS's 5 s checkpoint period on an SD card", severity: :low) {
+  body(text: """
+    **storage, F2FS's 5 s checkpoint period on an SD card.** The period (`f2fs_checkpoint_period_ms`, [design-f2fs.md](design-f2fs.md#performance)) makes a light steady load, one small write a second, write 156 blocks and 24 flushes a minute against 76 and 4 at 30 s, counted on the host. What the 20 extra flushes and 80 extra blocks a minute cost on the Pi 4's card is unmeasured. Settled by that load's write and flush latencies at both periods on the Pi 4's card.
+    """).
+  see(target: "docs/design-f2fs.md#performance").
+}

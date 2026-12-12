@@ -1,0 +1,20 @@
+item(id: :apps_app_session, title: "apps, an app's session", severity: :high) {
+  body(text: """
+    apps, an app's session ([design-packaging.md](design-packaging.md#an-apps-session)): `erx_app`,
+    the `app` script, the boot view's app entries (the check derives the app template from the `apps` row, so
+    QEMU virt's development image boots with four app entries, `erx_domain_lib:apps/0`'s max 4 at the
+    system's Erlang shell under HVF), the session's plan (`erx_domain_core:app_session/4`, with its host test
+    and seeded faults), the library's entry (`erx_domain_lib:app_session/6` over `erx_dom_lib_app_session`)
+    and the domain service's start (`erx_domain:start_app/2`, which sends the app's record as
+    `{Ref, app, App}` once the session's namespace is in place), and the start service's package rows
+    (`erx_starter:packages/2`) with their keepers, the only starters of an app's sessions (PK7), exist. What
+    remains: the app principal's CPU group under an apps group, which Fiasco's flat groups leave out; the rest of the file-backed EROFS mount of
+    [docs/track/system-partition](docs/track/system-partition), whose `{erofs, app}` source `erx_app`
+    mounts `/app` with. A native app's start is built in `erx_app` (`/app/` and the header's `program`, a
+    `relative_path` the reader checks, through `erx_prog_handler:start/1` with the record's `window` on the
+    session's default display, the program's end ending the session); see the next item for what it waits on.
+    """).
+  see(target: "docs/design-packaging.md#an-apps-session").
+  see(target: "docs/track/system-partition/README.md").
+  tag(name: :major_initiative).
+}

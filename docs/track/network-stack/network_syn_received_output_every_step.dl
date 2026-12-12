@@ -1,0 +1,16 @@
+item(id: :network_syn_received_output_every_step, title: "network, SYN-RECEIVED output: every step ends in output, and output in SYN-RECEIVED...", severity: :medium) {
+  body(text: """
+    network, SYN-RECEIVED output (`erx_tcp`, `erx_tcp_output`): every step ends
+    in output, and output in SYN-RECEIVED carries SYN and ACK, as FreeBSD's does
+    (`tcp_output.c:432-443`, `:700-702`); FreeBSD calls `tcp_output` there only for a
+    segment, a timer that fired or a user request. An accepted connection steps nothing
+    before its completing segment, but a step in SYN-RECEIVED that FreeBSD would not
+    follow with output still sends the peer the SYN-ACK again: in a simultaneous open, the
+    grant's answers to the buffers `tcp_mss` rounds at the SYN (FreeBSD reserves them
+    inside `tcp_do_segment`, `tcp_input.c:3935`, `:3968`), and a clock hint that fires no
+    timer; after a raise in an accepted connection's completing step, counted by
+    `guarded/2`, the hint alike. Making it hold by construction: let output resend a SYN
+    in SYN-RECEIVED only after the retransmission timer rewound `snd_nxt`.
+    """).
+  tag(name: :bug).
+}

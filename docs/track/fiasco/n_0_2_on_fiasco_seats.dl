@@ -1,0 +1,10 @@
+item(id: :n_0_2_on_fiasco_seats, title: "0.2 on Fiasco, seats", severity: :low) {
+  body(text: """
+    0.2 on Fiasco, seats: only the root's own threads are checked on four CPUs (`native_trace`'s backend
+    lines); no case shows where another domain's threads land, and no guest seed breaks the root's narrowing
+    to the set
+    ([design-runtime.md](design-runtime.md#cpus-and-threads)).
+    """).
+  see(target: "docs/design-runtime.md#cpus-and-threads").
+  tag(name: :major_initiative).
+}

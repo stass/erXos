@@ -1,0 +1,17 @@
+item(id: :erx_domain_boot_order_domain_service, title: "erx_domain boot order: the domain service starts every configured domain at once in...", severity: :medium) {
+  body(text: """
+    erx_domain boot order (`erlang/apps/erx_domain/src/erx_domain_srv.erl`, `handle_continue/2`;
+    [design-system.md](design-system.md#boot)): the domain service starts every configured domain at once
+    in the manifest's boot order, so on one CPU the runtimes slow each other and the login waits for the slowest.
+    Two rules of the boot-order proposal are deferred: (A) a start waits for the
+    configured domains serving its `files` grants to settle, each bounded by the machine's boot timeout, and (B)
+    configured domains that no start needs are held until the boot is quiet. Measured under TCG on 1 CPU, once
+    storage and network run on the interpreter, ordering gives 0.5 s to the prompt and 1.3 s to `/data`; on JIT
+    images it gives 2.9 s (raw data: ~/erxos-history commit 34d0390, `boot-slow-2026-11-11`). Rule C, a session
+    taking the console only with its namespace in place, is the design
+    ([design-system.md](design-system.md#a-session-takes-the-console)).
+    """).
+  see(target: "docs/design-system.md#boot").
+  see(target: "docs/design-system.md#a-session-takes-the-console").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,10 @@
+item(id: :network_datagram_socket_keeps_only_so, title: "network, `erx_gen_udp`: a datagram socket keeps only `mode` and `active`, so...", severity: :low) {
+  body(text: """
+    network, `erx_gen_udp` (`erlang/apps/erx_net_client/src/erx_gen_udp.erl`, `erx_gen_udp_core`): a
+    datagram socket keeps only `mode` and `active`, so `gen_udp:open(0, [{buffer, N}])`, `setopts` and `getopts` of
+    `buffer` answer `{error, einval}`, where stock OTP 29.1.2 takes it (its default 9216, shown by `getopts`) and its
+    `setopts` also takes `packet` and `packet_size`. Keep `buffer` with the meaning stock's driver gives it for a
+    datagram, with a case against stock's answers.
+    """).
+  tag(name: :planned_feature).
+}

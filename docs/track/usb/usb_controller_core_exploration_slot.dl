@@ -1,0 +1,10 @@
+item(id: :usb_controller_core_exploration_slot, title: "USB, the controller core's exploration of slot reuse", severity: :medium) {
+  body(text: """
+    USB, the controller core's exploration of slot reuse (`erx_xhci_core`, `test/erlang/erx_xhci_core_tests.erl`):
+    the pipe world explores one device and the address world one failed address, neither enabling a freed slot
+    again nor detaching the hub, so the interleavings where a slot's old answers meet its next device are covered
+    only by single traces (a reset step answered after the slot's reuse, a detached reference left bound). Add a
+    second device enabled at the freed slot with the same endpoint, and the hub's detach, as world events.
+    """).
+  tag(name: :bug).
+}

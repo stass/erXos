@@ -1,0 +1,11 @@
+item(id: :examples_doom_build_lists_fork_files, title: "examples, `tools/lib/erx/doom_program.rb`: the Doom build lists the fork's files to...", severity: :low) {
+  body(text: """
+    examples, `tools/lib/erx/doom_program.rb` (`DOOM_SOURCES`): the
+    Doom build lists the fork's files to compile as a copy of the fork
+    `Makefile`'s `SRC_DOOM` less the X11 platform part, and its platform layer
+    as `GLUE_SOURCES`, so the fork's `Makefile` and this list must change
+    together. Put the list in a file of the fork, a commit on its `erxos`
+    branch, that both its `Makefile` and `DoomProgram` read from the snapshot.
+    """).
+  tag(name: :bug).
+}

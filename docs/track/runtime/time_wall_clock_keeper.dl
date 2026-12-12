@@ -1,0 +1,14 @@
+item(id: :time_wall_clock_keeper, title: "time, the wall-clock keeper", severity: :medium) {
+  body(text: """
+    time, the wall-clock keeper (`docs/design-header-io.md`, "An I2C real-time clock, for the wall clock without a network"): the header design
+    says "the system domain's wall-clock keeper, designed with network time, reads `/dev/rtc/time` at boot and writes
+    it after each correction", and [design-time.md](design-time.md#the-real-time-clock-at-boot) designs the keeper
+    for QEMU `virt`'s PL031 (`erx_rtc_pl031`, a reading at boot sent as `{rtc, Source, Wall}`), but not its `/dev/rtc`
+    source, so nothing sets the wall clock from the Pi's clock module. HTTPS clients refuse every certificate on an unset
+    clock ([design-crypto.md](design-crypto.md#time)). Design its `/dev/rtc` source in design-time.md: when the keeper reads it, since the devices domain starts after the system domain; how the clock service
+    takes the RTC's reading at boot, how it ranks it against network time, and when it writes the RTC.
+    """).
+  see(target: "docs/design-time.md#the-real-time-clock-at-boot").
+  see(target: "docs/design-crypto.md#time").
+  tag(name: :bug).
+}

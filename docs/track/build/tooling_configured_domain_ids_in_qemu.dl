@@ -1,0 +1,6 @@
+item(id: :tooling_configured_domain_ids_in_qemu, title: "tooling, configured-domain ids in the QEMU harnesses", severity: :medium) {
+  body(text: """
+    tooling, configured-domain ids in the QEMU harnesses: `MediumBoot` (`NETWORK_ID`, `STORAGE_ID`, `DOMAIN_IDS`, `FREE_ID` and the catalogue rows of `DlControl` and `DlDevices`), `SystemDomain`, `SessionDomain::FIRST_SESSION`, `Regrant` and `DeviceGive::RESTART_ID` each re-derive by hand that configured domains boot in name order and that each later create spends an id, so adding a configured domain edits six files. Derive every id and row from one helper that sorts the manifest's configured domain names with the cell's added rows.
+    """).
+  tag(name: :bug).
+}

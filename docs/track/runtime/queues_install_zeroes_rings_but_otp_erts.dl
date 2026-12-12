@@ -1,0 +1,6 @@
+item(id: :queues_install_zeroes_rings_but_otp_erts, title: "`otp/erts/emulator/nifs/erxos/erx_device.c`, queues: the install zeroes the rings but...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device.c`, queues: the install zeroes the rings but not the pool, so a device that reports a used length beyond what it wrote returns an earlier request's bytes of the same driver; and the whole-plan install is tested with one queue only.
+    """).
+  tag(name: :stopgap_replacement).
+}

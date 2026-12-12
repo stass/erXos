@@ -1,0 +1,11 @@
+item(id: :runtime_erts_lock_spinning_on_erxos, title: "runtime, ERTS's lock spinning on erXos's kernel", severity: :low) {
+  body(text: """
+    runtime, ERTS's lock spinning on erXos's kernel (edit 87 of `docs/design-runtime.md`,
+    `otp/erts/lib_src/common/erl_misc_utils.c`, `erts_get_cpu_run`). ERTS decides once, at its
+    start, from the run its rate gives; on erXos's kernel the run follows the capacity the
+    policy publishes, so a group whose capacity drops to one CPU keeps spinning. Re-decide at
+    the safe point where the capacity sequence changes, or spin only while the capacity word
+    allows more than one CPU. Fiasco's run is fixed for the runtime's life.
+    """).
+  tag(name: :bug).
+}

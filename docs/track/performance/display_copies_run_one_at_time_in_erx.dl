@@ -1,0 +1,5 @@
+item(id: :display_copies_run_one_at_time_in_erx, title: "display, copies run one at a time in `erx_screen`", severity: :low) {
+  body(text: """
+    **display, copies run one at a time in `erx_screen`**, and a client waits in its present. Settled by several animating windows and a kiosk's present latency.
+    """).
+}

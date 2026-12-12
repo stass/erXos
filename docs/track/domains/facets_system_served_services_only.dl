@@ -1,0 +1,10 @@
+item(id: :facets_system_served_services_only, title: "facets, `erlang/apps/erx/src/erx_facet.erl`: of the system-served services only the...", severity: :medium) {
+  body(text: """
+    facets, `erlang/apps/erx/src/erx_facet.erl` (`operation/1`): of the system-served services
+    only the `clock`, `install` (the `code` interface), `pci` and `pci_bus` facets' callbacks export `operation/1`, so a row naming operations of
+    another (`inspect`, `log`, `code_objects`, or one served through `erx_domain_facet`) compiles and
+    boots, and only its mint refuses it (`unchecked_operations`, logged, no facet), until the generated admission path checks every
+    service's operations.
+    """).
+  tag(name: :bug).
+}

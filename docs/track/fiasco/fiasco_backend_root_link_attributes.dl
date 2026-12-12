@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_root_link_attributes, title: "Fiasco backend, `tools/lib/erx/production_image.rb`: the root's link attributes...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `tools/lib/erx/production_image.rb`: the root's link attributes `libl4sys.p.a`,
+    `libsigma0.a` and the boot cores whole, under a license the recipe states, and its dependency
+    files leave out Fiasco's and the compiler's headers. The boot cores are stated as BSD-2-Clause
+    though the root takes BLAKE3's objects from them (BLAKE3's text is present only through the
+    audit and its header). `CoreArchive::Built.objects` maps cores to objects, so per-member records
+    are within reach for them; this comes before any distribution.
+    """).
+  tag(name: :stopgap_replacement).
+}

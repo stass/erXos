@@ -1,0 +1,11 @@
+item(id: :apps_installing_over_scp, title: "apps, installing over `scp`", severity: :medium) {
+  body(text: """
+    apps, installing over `scp` ([design-ssh.md](design-ssh.md), the
+    `apps` tree): copying `NAME.app` into `/apps` with OpenSSH's `scp` and
+    running it is untested; whether OpenSSH sets the file's attributes after
+    its close, which the `apps` tree's close-time install would then have to
+    answer without undoing the install, is unverified. Test it once the SSH
+    server's file transfer reaches `/apps`.
+    """).
+  see(target: "docs/design-ssh.md").
+}

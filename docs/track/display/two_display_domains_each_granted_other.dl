@@ -1,0 +1,10 @@
+item(id: :two_display_domains_each_granted_other, title: "`erx_domain_mints:pair_area/3`: two display domains each granted the other's `windows`...", severity: :low) {
+  body(text: """
+    `erx_domain_mints:pair_area/3`: two display domains each granted the other's `windows` service share one
+    connection, which carries one area, so the pair takes the lower server row's grant and the other display's grant
+    is installed without an area it writes. A nested display, a display that is another display's client, is the
+    case; give a connection one area per direction, or have property 18
+    refuse the pair, when one is configured.
+    """).
+  tag(name: :stopgap_replacement).
+}

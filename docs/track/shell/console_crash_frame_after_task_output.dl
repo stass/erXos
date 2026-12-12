@@ -1,0 +1,8 @@
+item(id: :console_crash_frame_after_task_output, title: "console, `kernel/core/crash_frame.c`: a crash frame after a task's output with no...", severity: :low) {
+  body(text: """
+    console, `kernel/core/crash_frame.c`: a crash frame after a task's output with no final newline starts mid-line, so
+    `tools/lib/erx/crash_frame.rb` reads it as absent; the root's `end NAME fault` line still reports the fault. Write a newline ahead of the
+    frame on the console path.
+    """).
+  tag(name: :stopgap_replacement).
+}

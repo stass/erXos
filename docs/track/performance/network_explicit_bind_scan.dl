@@ -1,0 +1,5 @@
+item(id: :network_explicit_bind_scan, title: "network, an explicit bind's scan of the demultiplexing table", severity: :low) {
+  body(text: """
+    **network, an explicit bind's scan of the demultiplexing table.** `erx_net_tables` runs every explicit bind (`erx_net_bind:bind/2`) as an `ets:select/2` over every entry, connections included, even for a named port; port 0 then checks up to 55,536 ephemeral ports with `avail/2`, all in the owner of the shared tables, delaying other binds and ended grants' cleanup. Settled on the host by a bind with 10,000 connections in the table, and a port-0 bind refused for a grant with no ephemeral port left.
+    """).
+}

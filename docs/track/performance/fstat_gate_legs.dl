@@ -1,0 +1,28 @@
+item(id: :fstat_gate_legs, title: "files, fstat through the file gate is about 10 us slower than on the channel", severity: :high) {
+  body(text: """
+    **files, fstat through the file gate is about 10 us slower than on the channel.** On HVF,
+    1 CPU, a program's `fstat` through its image's file gate, carried by the core to the
+    session's handler, is 26.3 us p50 over three boots against 16.1 us when it was an ETF
+    request on the channel; `stat`, still on the channel, did not move (35.6 us). Its legs,
+    measured with counter stamps at each crossing (medians of 4000 calls): the record, the
+    gate call, the core's step, the publish, the doorbell and the gate's answer together
+    take about 1.4 us; everything else is the session's Erlang. The carry's message wakes
+    the session's scheduler, which runs the handler inside the file thread's
+    `erl_drv_output_term`, so the gate call is held until the reply is already in its cell
+    and the doorbell and event executor are off the path. The Erlang legs: the carry 0.8 us,
+    the handler's `erx_file_record` decode and its ask 3.4 us, the description's round trip
+    9.5 us, the handler's `decode_reply` check and `encode_reply` 9.0 us, and the scheduler
+    handing the CPU back to the file thread 2.8 us. The channel's own legs were not split
+    (its probe needs a Fiasco rebuild at the older commit); by subtraction its work outside
+    the same description round trip was about 6.6 us against about 17.9 us here, the
+    generated record codec (about 3.8 us a call pair on the host, against 0.2 us for
+    `binary_to_term`) and the hand-back making up most of the difference. The fix is the
+    design's next step, the core answering `fstat` from its own descriptions with no carry
+    or handler, which removes every Erlang leg; settled by that step's number against the
+    1.4 us transport, and by the counting row "a record that waits, from a program" (4; 1;
+    2).
+    """).
+  see(target: "docs/design-file-requests.md#waiting").
+  see(target: "docs/design-file-requests.md#what-each-call-costs").
+  see(target: "docs/plan.md#order-of-work-file-requests").
+}

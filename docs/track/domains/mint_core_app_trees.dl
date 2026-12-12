@@ -1,0 +1,9 @@
+item(id: :mint_core_app_trees, title: "mint core, app trees", severity: :low) {
+  body(text: """
+    mint core, app trees (`erlang/apps/erx_domain/src/erx_domain_mints.erl`, `drop_own_tree/3`): a commander
+    whose grant of a tree was installed before its own ready report made it that tree's provider keeps the facet in
+    its registry once the core forgets the record, since `cancel/1` of an installed grant sends nothing; reachable
+    only with two providers of a name standing at once, which the domain service never makes.
+    """).
+  tag(name: :planned_feature).
+}

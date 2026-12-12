@@ -1,0 +1,35 @@
+item(id: :kernel_chokepoints_text_rules_match, title: "Kernel chokepoints, `tools/lib/erx/chokepoint_rules/`: the text rules match whole...", severity: :medium) {
+  body(text: """
+    Kernel chokepoints, `tools/lib/erx/chokepoint_rules/`: the
+    text rules match whole names, so a name a macro pastes together
+    (`erx_cap_slot_ ## clear`, `erx_ ## cap_slot`) gets past
+    `cap-slot-clear-named`, `budget-records-private`, `cap-table-private`
+    and `cap-slot-private`. The syntax-tree rules (`budget-counters`,
+    `cap-table-writers`, `cap-slot-writers`, `object-state-writers`,
+    `rights-built-in-cap`) see through macros and refuse a cast of a
+    pointer to a guarded record outside its writers, so no pasted name or
+    hand-copied offset writes one; a pasted call of `erx_cap_slot_clear`
+    from outside the cores, or a pasted definition of a private record,
+    still passes. Localize every symbol of `erx_cores.a` not on its API
+    list. The design: the API list is what the seam headers
+    (`include/erx/core/*.h` and their generated twins) declare, read from
+    the syntax tree of a source that includes them all, so a new seam
+    declaration needs no entry; `CoreArchive.build` links the members
+    into one object with `ld.lld -r`, keeps only that list global with
+    `llvm-objcopy --keep-global-symbols`, and archives the one object,
+    while the stack proof keeps reading the members. It needs `ld.lld`
+    passed to the core build (it is not beside clang), and the Fiasco
+    build audit (`FiascoProvenance#audit_executable`) to accept a member
+    whose construction record is the members' compiles, so it lands with
+    a Fiasco build that proves the link. Have the object leg also read the
+    cores' debug information (a `-g` compile with `-fdebug-prefix-map`,
+    so the archive stays reproducible), so no object but its core's
+    defines a private record. The text rules also miss an include through
+    a macro in inherited Fiasco, which `include-form` does not read, and a
+    `-include` flag in a build file. Nor does any rule stop a caller that
+    keeps its own untyped pointer to a table, its directory or a page it
+    handed to the core from writing their bytes; the space core should
+    allocate them from memory nothing else maps.
+    """).
+  tag(name: :bug).
+}

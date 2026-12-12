@@ -1,0 +1,8 @@
+item(id: :open_still_waiting_on_server_does_not, title: "`erx_file_description:init/7`: an open still waiting on its server does not end at its...", severity: :low) {
+  body(text: """
+    `erx_file_description:init/7`: an open still waiting on its server does not
+    end at its handler's end, since the description traps exits but blocks in
+    `prim_file:erx_open_at/5`, so its fids live until the server answers.
+    """).
+  tag(name: :bug).
+}

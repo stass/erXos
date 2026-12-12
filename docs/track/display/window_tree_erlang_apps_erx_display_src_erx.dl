@@ -1,0 +1,9 @@
+item(id: :window_tree_erlang_apps_erx_display_src_erx, title: "`erlang/apps/erx_display/src/erx_window.erl`, The window tree", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_window.erl`, [The window tree](design-display.md#the-window-tree):
+    a window's set of held keys is keyed by code alone, so when two sources hold one key down to the same window
+    the first source's up drops it from the `K` set while the other still holds it. Key it by source and code.
+    """).
+  see(target: "docs/design-display.md#the-window-tree").
+  tag(name: :stopgap_replacement).
+}

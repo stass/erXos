@@ -1,0 +1,12 @@
+item(id: :usb_command_abort_c_side, title: "USB, the command abort's C side", severity: :low) {
+  body(text: """
+    USB, the command abort's C side (`otp/erts/emulator/nifs/erxos/erx_device.c`,
+    `erx_device_trb_abort_command`): its `{error, einval}` stands for three causes (an idle call, a restart the
+    sequencer refuses, an unreadable `CRR`), and a device not xHCI answers `enotsup` where `post/4` answers
+    `einval`; `command_event`'s Command Ring Stopped branch mixes its seed macros into the real conditions.
+    The restart's register words are composed after `erx_trb_form_abort` has rewound the ledger, so a
+    composition that fails (unreachable while `xhci_registers` has checked the fields) breaks the form;
+    composing first would need the sequence before the form moves.
+    """).
+  tag(name: :bug).
+}

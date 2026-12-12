@@ -1,0 +1,7 @@
+item(id: :build_memo_grows_by_one_entry_per_tools, title: "build memo, `tools/lib/erx/build_memo.rb`: `build/memo` grows by one entry per...", severity: :low) {
+  body(text: """
+    build memo, `tools/lib/erx/build_memo.rb`: `build/memo` grows by one entry per distinct compile and is never
+    pruned. Drop entries no build has restored for some number of builds, or keep a bounded number per source.
+    """).
+  tag(name: :bug).
+}

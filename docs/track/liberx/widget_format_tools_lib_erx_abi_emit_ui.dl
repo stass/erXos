@@ -1,0 +1,15 @@
+item(id: :widget_format_tools_lib_erx_abi_emit_ui, title: "`tools/lib/erx/abi_emit_ui_wire.rb` and `abi_emit_ui_wire_ts.rb`, Widget format", severity: :low) {
+  body(text: """
+    `tools/lib/erx/abi_emit_ui_wire.rb` and `abi_emit_ui_wire_ts.rb`, [Widget format](design-abi.md#widget-format):
+    the server's records are declared in `abi/formats/ui.txt` and their code generated, but the two reports' fields
+    (event's node, event number and detail; damage's count and rectangles) and the report reader's six reasons are
+    still fixed text in the Erlang encoder and `read/1`, the C writers and the TypeScript `readReport`, `writeEvent`
+    and `writeDamage`, tied by the parity test. Give `report` lines fields (a `detail`, and a width, a height and a
+    list of rectangles for `damage`) and generate them as the records are. The C damage layout's
+    offsets (`ERX_UI_DAMAGE_SIZE_AT` and the rest) then come from that row instead of the emitter's constants, and
+    `erx/ui_wire.h`'s `ERX_UI_DAMAGE_MAX` goes, since `erx/abi.h`, which it includes, names the same limit
+    `ERX_UI_DAMAGE_RECTS`.
+    """).
+  see(target: "docs/design-abi.md#widget-format").
+  tag(name: :stopgap_replacement).
+}

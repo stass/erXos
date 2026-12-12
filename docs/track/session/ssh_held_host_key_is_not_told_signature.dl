@@ -1,0 +1,9 @@
+item(id: :ssh_held_host_key_is_not_told_signature, title: "ssh, a held host key's `sign/3` is not told the signature algorithm", severity: :low) {
+  body(text: """
+    ssh, a held host key's `sign/3` is not told the signature algorithm
+    (`otp/lib/ssh/src/ssh_transport.erl`, `sign_with/4`): fine for Ed25519,
+    the only host key erXos offers, but a held RSA key could not choose
+    between `rsa-sha2-256` and `rsa-sha2-512`.
+    """).
+  tag(name: :planned_feature).
+}

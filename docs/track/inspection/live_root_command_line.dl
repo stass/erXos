@@ -1,0 +1,10 @@
+item(id: :live_root_command_line, title: "live, the root's command line", severity: :low) {
+  body(text: """
+    live, the root's command line (`liberx/backend/fiasco/boot_args.c`, `next_word`;
+    `kernel/core/boot_place.c`, `erx_boot_args_cut`): words split on spaces alone, so a
+    `cmdline.txt` edited with a tool that ends the line with a newline or CRLF may refuse the
+    boot with a malformed `erx.` word if the firmware keeps that byte; treat space, tab, CR and
+    LF as separators in both.
+    """).
+  tag(name: :bug).
+}

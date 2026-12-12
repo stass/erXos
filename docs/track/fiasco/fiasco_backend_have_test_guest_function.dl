@@ -1,0 +1,8 @@
+item(id: :fiasco_backend_have_test_guest_function, title: "Fiasco backend, `test/guest/function_api`: `erx_budget_create` and `erx_log_read` have...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `test/guest/function_api`: `erx_budget_create` and `erx_log_read` have bodies but no
+    case. Their consumers, the domain library's root entry and the Erlang log reader, arrive with M3; each gets its
+    case then.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,9 @@
+item(id: :fiasco_backend_liberx_thread_c_erx, title: "Fiasco backend, `liberx/backend/fiasco/thread.c`, `erx_fiasco_semaphore_down`", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/thread.c`, `erx_fiasco_semaphore_down`: the
+    wait, which the umtx and park effects share, retries every IPC error, including permanent
+    ones such as a deleted semaphore, so such a thread spins in the kernel forever rather
+    than reporting it.
+    """).
+  tag(name: :stopgap_replacement).
+}

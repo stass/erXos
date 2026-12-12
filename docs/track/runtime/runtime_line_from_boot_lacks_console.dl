@@ -1,0 +1,6 @@
+item(id: :runtime_line_from_boot_lacks_console, title: "runtime, `test/erlang/erx_console_login_tests.erl`: the line from boot lacks console...", severity: :medium) {
+  body(text: """
+    runtime, `test/erlang/erx_console_login_tests.erl`: the line from boot lacks console cases for `<<7, $s>>` in one read, Esc and Ctrl-G out of the menu while held, Ctrl-C and a driver loss while held, the restarted console's own login, the rescue on `enotsup` and `no_template`, and the dropped line said again after a session; and seeds that remove the held clauses of `read/2` and `driver_lost/1` themselves. Making a held console have no reader to fill would make the drop hold by construction instead.
+    """).
+  tag(name: :bug).
+}

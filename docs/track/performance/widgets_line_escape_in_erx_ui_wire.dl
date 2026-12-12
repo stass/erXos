@@ -1,0 +1,5 @@
+item(id: :widgets_line_escape_in_erx_ui_wire, title: "widgets, the line escape in `erx_ui_wire:encode/2`", severity: :low) {
+  body(text: """
+    **widgets, the line escape in `erx_ui_wire:encode/2`.** Every widget text passes `erx_text:escape_line/2` in Erlang, a piece at a time, on each encode of a changed text (up to 4,096 bytes for a label, 256 items for a list). Settled by `erx_ui_server:tree/2` applying a full list and label against the same with `encode_raw/2`, on the host and erXos; fix: a fast path in `erx_text` copying a run of printable ASCII whole.
+    """).
+}

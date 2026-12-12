@@ -1,0 +1,9 @@
+item(id: :host_tooling_fiasco_build, title: "host tooling, the Fiasco build", severity: :low) {
+  body(text: """
+    host tooling, the Fiasco build (`tools/lib/erx/fiasco.rb`, `memo_key`): a
+    perl that is a version-manager shim (plenv, mise) goes on the build's PATH
+    as such, so the key names the shim, not the interpreter it picks, and
+    switching the global perl leaves a stale hit on macOS.
+    """).
+  tag(name: :bug).
+}

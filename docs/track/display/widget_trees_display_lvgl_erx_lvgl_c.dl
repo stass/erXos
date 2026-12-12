@@ -1,0 +1,12 @@
+item(id: :widget_trees_display_lvgl_erx_lvgl_c, title: "`display/lvgl/erx_lvgl.c` and `erlang/apps/erx_ui/src/erx_ui_layout.erl`, Widget trees", severity: :medium) {
+  body(text: """
+    `display/lvgl/erx_lvgl.c` and `erlang/apps/erx_ui/src/erx_ui_layout.erl`, [Widget
+    trees](design-display.md#widget-trees): an absent `pad` is none in the box model, but `erx_lvgl.c` strips the
+    theme style only from containers (`lv_obj_remove_style_all`, line 401), so a widget keeps the LVGL default theme
+    pad (a button sets `pad_hor` to `PAD_DEF`, `lv_theme_default.c:292` at lvgl `80ca777e3`) and the two renderers size
+    a button without `pad` differently. Clear the theme pad on every widget, or declare the default in `ui.txt` for
+    both.
+    """).
+  see(target: "docs/design-display.md#widget-trees").
+  tag(name: :stopgap_replacement).
+}

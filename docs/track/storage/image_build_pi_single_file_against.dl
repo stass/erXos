@@ -1,0 +1,10 @@
+item(id: :image_build_pi_single_file_against, title: "image build, the Pi's single file against the loader's device tree", severity: :low) {
+  body(text: """
+    image build, the Pi's single file against the loader's device tree (`ProductionImage::Machine#check_single_file`,
+    `Fiasco#first_stage_address`): the bound starts at the entry of users-raspi4b's `bootstrap.elf`, not checked
+    against the address QEMU's raspi4b model and the firmware load it at (`QemuPlan::MACHINES` loads, 0x200000). If
+    they differ the check is off by the difference; confirm they agree on a raspi4b build, or take the load address
+    from the platform.
+    """).
+  tag(name: :stopgap_replacement).
+}

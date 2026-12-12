@@ -1,0 +1,10 @@
+item(id: :live_host_link_driver_design_driver, title: "live, host-link driver: the design's driver buffers at most 64 KiB of received bytes...", severity: :low) {
+  body(text: """
+    live, host-link driver (`erlang/apps/erx_uart/src/erx_pl011.erl`):
+    the design's driver buffers at most 64 KiB of received bytes and drops
+    and counts beyond that (design-system.md, "Drivers"); erx_pl011 sends
+    every drain to its owner's mailbox, which only the host's keeping to its
+    credit bounds. The console's line has the same gap.
+    """).
+  tag(name: :bug).
+}

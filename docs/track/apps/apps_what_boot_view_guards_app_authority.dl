@@ -1,0 +1,17 @@
+item(id: :apps_what_boot_view_guards_app_authority, title: "apps, what the boot view guards of an app's authority", severity: :medium) {
+  body(text: """
+    apps, what the boot view guards of an app's authority (`liberx/system/dom_boot_view.c`,
+    `boot_app_grants`): it requires the template's facet rows to be exactly the rows the `apps` row names,
+    each once, but not what the `apps` row itself grants: a manifest the check did not pack could name
+    `start`, `apps` or `etc` among `app_services` (refused by `app_services_refused` in
+    `tools/lib/erx/manifest.rb`), an inspect or files service, parameters on the derived rows (`tree`, an
+    inspect scope, `rights rw` on packages) or inflated quantities, and every app's session would hold them.
+    Decide whether app authority is the build check's alone (property 19; design-system.md trusts the image
+    once the boot validator checked it), and then say so in design-packaging.md, or the view's too; then
+    the by-construction answer is that the manifest packs no template facet rows and the view derives them
+    from the `apps` row (packages `ro`, each service with its derived quantities), which needs the
+    parameter and quantity derivation the packer does today, and a generated name for the files `rights`
+    parameter (the header names only its members, `ERX_FILES_RIGHTS_RO`).
+    """).
+  tag(name: :major_initiative).
+}

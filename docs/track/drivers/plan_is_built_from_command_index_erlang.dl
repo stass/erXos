@@ -1,0 +1,10 @@
+item(id: :plan_is_built_from_command_index_erlang, title: "`erlang/apps/erx_blk/src/erx_blk_write.erl`: a plan is built from the command index...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_blk/src/erx_blk_write.erl` (`sd_step/4`): a plan is built from the command index alone,
+    so `{acmd, 13, ...}` is CMD13 and an ACMD issued without CMD55 first is the plain command (ACMD6 becomes CMD6 with
+    any argument); that CMD55 always precedes an ACMD rests on the card core's phases. ACMD41's, CMD7's, CMD55's and
+    CMD48's arguments are not checked. Make an app command one plan that issues CMD55 with the card's address, checks
+    APP_CMD in its R1, then issues the ACMD.
+    """).
+  tag(name: :stopgap_replacement).
+}

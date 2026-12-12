@@ -1,0 +1,22 @@
+item(id: :debugging_0_2_native_debugger_core_dumps, title: "debugging, 0.2's native debugger, core dumps and remote Erlang debugger", severity: :medium) {
+  body(text: """
+    debugging, 0.2's native debugger, core dumps and remote Erlang debugger ([design-display.md](design-display.md#risks-and-decisions)'s
+    LVGL-in-app, [design-programs.md](design-programs.md#signal-numbers)): no document designs a debugger for a native
+    program (a GDB remote stub, so `gdb` attaches to a domain or sub-space over a connection), the core dumps a
+    debugger would read, or a debugger for Erlang processes in another node or domain (remote `dbg`, `observer`
+    or `debugger` over distribution). Design the three together, with LVGL-in-app, since an app that links its own LVGL
+    is the first native program a developer debugs. The designs disagree today: design-programs.md says erXos
+    writes no core file, so the signal table has no core column and `WCOREDUMP` is never set; decide whether a
+    core dump is a file a program's death leaves, an inspector read of a stopped domain, or neither, and edit that
+    statement with the design. QEMU's GDB stub (`-s`) debugs the kernel only; the harness passes no such flag.
+    The kernel's side is designed ([design-debugger.md](design-debugger.md)), and its host tool is what this
+    design should build on rather than beside: a target there is a memory, a list of CPUs with their registers and
+    a build identifier, read through one interface, with an ELF core reader, a GDB remote protocol client and
+    views in the inspection schema, so a program's core file and a stub in a domain are two more targets of
+    `tools/erx debug`, not a second debugger.
+    """).
+  see(target: "docs/design-display.md#risks-and-decisions").
+  see(target: "docs/design-programs.md#signal-numbers").
+  see(target: "docs/design-debugger.md").
+  tag(name: :planned_feature).
+}

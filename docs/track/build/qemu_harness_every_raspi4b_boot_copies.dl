@@ -1,0 +1,8 @@
+item(id: :qemu_harness_every_raspi4b_boot_copies, title: "QEMU harness, `Raspi4bShell#boot_tree`: every raspi4b boot copies and edits the one...", severity: :low) {
+  body(text: """
+    QEMU harness, `Raspi4bShell#boot_tree` (`tools/lib/erx/raspi4b_shell.rb`): every raspi4b boot copies and
+    edits the one `build/raspi4b-stub/model-boot.dtb`, so two runs at once can boot each other's command line or a
+    half-written tree. Write it into the boot's own directory.
+    """).
+  tag(name: :stopgap_replacement).
+}

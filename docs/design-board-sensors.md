@@ -959,7 +959,7 @@ CPU of the system group spent for as long as the answer takes. A
 request's latency is unmeasured: no source read gives it, and FreeBSD's
 10 s wait (`bcm2835_mbox.c:244-247`) bounds it only loosely.
 `poll_duration` reports it on every board, and the watch list carries
-the measurement ([docs/track/performance.dl](track/performance.dl)). If a poll
+the measurement ([docs/track/performance](track/performance)). If a poll
 turns out to cost too much, the fixes are a longer period, or one buffer
 of several tags per poll, which the interface allows (wiki, lines 22-34)
 at the cost of a multi-tag layout in the core. A third is a kernel call

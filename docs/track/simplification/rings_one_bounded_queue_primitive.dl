@@ -1,0 +1,12 @@
+item(id: :rings_one_bounded_queue_primitive, title: "rings: one bounded queue primitive", severity: :medium) {
+  body(text: """
+    **rings: one bounded queue primitive.** Evaluate a common ring
+    and doorbell core for connections, pipes and driver queues, using sDDF's
+    ownership model. It could reduce publication and wakeup mechanisms but
+    must preserve each protocol's distinct ordering and holder semantics.
+    Decide from conformance tests and matched workload measurements. Owner:
+    [connections](design-domains.md#connections), [pipes](design-pipes.md).
+    """).
+  see(target: "docs/design-domains.md#connections").
+  see(target: "docs/design-pipes.md").
+}

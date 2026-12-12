@@ -1,0 +1,8 @@
+item(id: :session_domain_programs_program_anchor, title: "session domain, programs: a program's anchor is a sub-space of the session, but...", severity: :medium) {
+  body(text: """
+    session domain, programs: a program's anchor is a sub-space of the session,
+    but nothing yet ends a session's programs with the session domain. Until something does, no test ends a
+    session while one of its programs runs.
+    """).
+  tag(name: :bug).
+}

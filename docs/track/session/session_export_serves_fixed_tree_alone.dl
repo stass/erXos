@@ -1,0 +1,8 @@
+item(id: :session_export_serves_fixed_tree_alone, title: "session, `erx_session_export`: the export serves the fixed tree alone", severity: :medium) {
+  body(text: """
+    session, `erx_session_export`: the export serves the fixed tree alone. The tree of each of
+    the session's local providers, named from the session's counter when it is mounted
+    (docs/design-files.md, "Narrowing for a program"), is not there.
+    """).
+  tag(name: :bug).
+}

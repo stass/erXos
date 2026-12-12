@@ -1,0 +1,10 @@
+item(id: :storage_f2fs_block_cache_evicts_in, title: "storage, F2FS's block cache evicts in arrival order", severity: :low) {
+  body(text: """
+    **storage, F2FS's block cache evicts in arrival order** ([design-f2fs.md](design-f2fs.md#one-process-owns-a-volume)):
+    `erx_f2fs_volume` drops its oldest blocks past 1,024, whatever a step used, so a large read can evict
+    the NAT blocks and inodes every request needs and read them again. Settled by counting the window's
+    reads per request over a tree walk and a large sequential read, against a cache that keeps what each
+    step used.
+    """).
+  see(target: "docs/design-f2fs.md#one-process-owns-a-volume").
+}

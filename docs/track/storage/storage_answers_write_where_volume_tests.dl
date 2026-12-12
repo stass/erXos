@@ -1,0 +1,8 @@
+item(id: :storage_answers_write_where_volume_tests, title: "storage, `erx_ram_window:proxy/2` answers a write `eio` where the volume tests' old...", severity: :low) {
+  body(text: """
+    storage, `erx_ram_window:proxy/2` answers a write `eio` where the volume tests' old proxy
+    crashed, so a read-only volume that writes by mistake fails no test that does not count writes;
+    have the read-only tests assert that `final/1` counted no write.
+    """).
+  tag(name: :bug).
+}

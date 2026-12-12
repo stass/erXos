@@ -1,0 +1,9 @@
+item(id: :raspberry_pi_card_finished_card_is_not, title: "Raspberry Pi card: the finished card is not read back through `BootRecord.read` and...", severity: :medium) {
+  body(text: """
+    Raspberry Pi card (`tools/lib/erx/pi_medium.rb`, `boot_partition.rb`, `site.rb`): the finished card is not read back through
+    `BootRecord.read` and `extract`; `release.erofs` is not scanned for the build path (the EROFS
+    files are, through `image.boot`); an oversized `kernel8.img` fails in fsimg rather than with a diagnostic;
+    `FatVolume::Layout` keeps a root offset and a root cluster for both FAT types where each means something for one.
+    """).
+  tag(name: :planned_feature).
+}

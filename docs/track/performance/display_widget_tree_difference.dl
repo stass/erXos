@@ -1,0 +1,5 @@
+item(id: :display_widget_tree_difference, title: "display, the widget tree's difference", severity: :medium) {
+  body(text: """
+    **display, the widget tree's difference.** `erx_ui_model:delta/2` and `apply_ops/2` (`erlang/apps/erx_ui/src/erx_ui_model.erl`) are quadratic in one node's children, and the browser renderer recomputes `delta(Sent, Pending)` for every update of a long change. Measure `delta/2` for a 1,000-node tree, flat and nested, once `docs/track`'s children limit is set; fixes: a patience-sorting longest run, an indexed children sequence.
+    """).
+}

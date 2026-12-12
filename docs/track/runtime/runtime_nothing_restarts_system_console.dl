@@ -1,0 +1,12 @@
+item(id: :runtime_nothing_restarts_system_console, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: nothing restarts the system console", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: nothing restarts the system console. `user_sup` starts it
+    with `gen_server:start/4` (`erx_console.erl:212`) as the child `user` of `kernel_sup`, which is `temporary`
+    (`otp/lib/kernel/src/kernel.erl:163-168`) and never restarted, so its crash leaves the machine without a console,
+    while [design-live.md](design-live.md#failure-handling-diagnostics-and-debuggability) has the console restarted by its supervisor
+    with every line showing a login. Give the console a supervisor that restarts it, with a test that kills it and
+    finds a login prompt on the line.
+    """).
+  see(target: "docs/design-live.md#failure-handling-diagnostics-and-debuggability").
+  tag(name: :bug).
+}

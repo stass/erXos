@@ -1,0 +1,9 @@
+item(id: :ssh_output_requests_as_bytes, title: "SSH, output requests as bytes", severity: :low) {
+  body(text: """
+    SSH, output requests as bytes
+    (`erlang/apps/erx_tty_line/src/erx_ssh_job.erl`,
+    `erlang/apps/erx/src/erx_log_user.erl`): both turn an io output
+    request into bytes; one module should do it for both.
+    """).
+  tag(name: :planned_feature).
+}

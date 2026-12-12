@@ -1,0 +1,8 @@
+item(id: :runtime_server_replies_client_untrusted, title: "runtime, `erx_file_remote`: the server's replies, the client's untrusted input, have...", severity: :medium) {
+  body(text: """
+    runtime, `erx_file_remote`: the server's replies, the client's untrusted input, have hand-written
+    hostile cases in `test/integration/prim_file_compare.erl` but no fuzz target; the fuzz target covers the
+    caller's path text only.
+    """).
+  tag(name: :bug).
+}

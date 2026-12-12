@@ -1,0 +1,20 @@
+item(id: :f2fs_replay_linux_chain_shapes, title: "F2FS replay, the chain shapes only Linux writes", severity: :medium) {
+  body(text: """
+    F2FS replay (`erx_f2fs_core:replay/4`, design-f2fs.md, "Replay") replays the chains erXos's own records
+    make and fails the mount with `eintegrity`, writing nothing, on the shapes only Linux's chains hold: a data
+    block whose segment held valid blocks at the checkpoint and is none of its logs, which the mount checkpoint
+    must copy (`{replay, copy}`); inline data (`{replay, layout}`); `NEW_ADDR` slots (`{replay, new_addr}`); xattr
+    nodes and a changed inline xattr area (`{replay, node_kind}`, `{replay, xattr}`); an address another slot
+    still holds, which [R 57] clears from its stale owner first (`{replay, valid}`); a name the parent lacks for an
+    inode the checkpoint holds, or one naming a directory (`{replay, link}`); and an inode whose last marked block
+    is a dnode, whose size Linux raises from its addresses unless the keep-size rule says otherwise
+    (`{replay, layout}`). Refusing is safe: the files stay on the medium, and one mount in Linux replays them
+    and writes a checkpoint. The F2FS oracle guest's chain probes (`oracle_chain_refused`) settle which of
+    these Linux's own `fdatasync` chains hold; each is then replayed as the design says, or kept refused.
+    Since replay refuses inline data, `erx_f2fs_plan:fsync_route/1` sends an `fsync` of an inline file, which
+    only another writer's volume holds, to a checkpoint until it does.
+    A read-only mount whose state does not build refuses its chain: `storage_f2fs_read_only_replay_needs_state`.
+    """).
+  see(target: "docs/design-f2fs.md").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,5 @@
+item(id: :crypto_sae_builds_p_256_on_every_call, title: "crypto, SAE builds P-256 on every call", severity: :low) {
+  body(text: """
+    **crypto, SAE builds P-256 on every call.** `otp/lib/crypto/c_src/sae.c` makes the group with `EC_GROUP_new_by_curve_name`, reads its curve, and in the map recomputes Z and 1/a, on each of `sae_pt/3`, `sae_commit/5` and `sae_key/5`. Settled by timing 10,000 `sae_key/5` calls on the Raspberry Pi 4 with the group made once against made per call; a difference under a few percent of the call leaves it as is.
+    """).
+}

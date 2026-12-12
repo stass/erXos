@@ -1,0 +1,25 @@
+item(id: :bluetooth_packaging_installed_app_grant, title: "bluetooth and packaging, an installed app's `ble` grant", severity: :high) {
+  body(text: """
+    bluetooth and packaging, an installed app's `ble` grant (docs/design-bluetooth.md "The `ble` facet", "Who
+    holds `ble`"; docs/design-packaging.md "The `apps` row", "The declaration", "Admission", PK13): designed, partly built.
+    Built: the `apps` row's `gatt` field and the app template's derived `ble` row (`tools/lib/erx/manifest.rb`,
+    property 19 clause 1), the one template row `check_ble_grants` takes, step 6's refusal of `ble` as a need
+    (`erx_pkg_manifest` reads no need of it, the packer refuses `needs ble`), the declaration's `gatt` field
+    (`abi/formats/package.txt`, bounded by `service_ble_services_max`, which the generator derives from
+    `abi/services/ble.txt`; the SDK packer; `erx_pkg_header`), steps 7 and 8 in the build's run over the
+    `package` rows (`check_package_gatt`) and in admission (`erx_app_admit:admit/4`), whose `Held` the recovery
+    derives from the packages it committed, in its order (`erx_pkg_plan`), the template's `ble` row as
+    `erx_pkg_manifest` reads it, the record's `ble` (`erx_principal`) and the narrowing in
+    `erx_domain_core:app_session/4`. Missing: `Held` at a run-time install and update, which wait for those paths
+    (`erx_pkg_plan:install/3`); the `EPERM` and `EEXIST` closes;
+    the recovery's publication without each app whose record it changes or whose package it no longer admits, before
+    it registers (`erx_pkg_plan:recover/2`, PK7); a service's state as its handler's (docs/design-bluetooth.md "A
+    service belongs to its handler"): the registry's `{handler, Service, Handler | none}` to every link and the
+    values dropped at a handler's end (`erx_gatt_registry`), the handler a link's write carries and the link's reset
+    at a change (`erx_bt_link_core`); the client modules' entries in the SDK's `public.txt`; the tests the designs pair with seeded faults,
+    the Bluetooth suite's two-package cases among them.
+    Unverified: that the end of a handler in another domain reaches the registry within `bt_attach_wait_ms`; the
+    suite's removal and restart cases settle it.
+    """).
+  tag(name: :planned_feature).
+}

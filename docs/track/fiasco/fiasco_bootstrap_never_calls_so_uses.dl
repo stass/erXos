@@ -1,0 +1,9 @@
+item(id: :fiasco_bootstrap_never_calls_so_uses, title: "Fiasco, bootstrap: `init` never calls `query_psci_method()`, so `reboot_psci` uses the...", severity: :low) {
+  body(text: """
+    Fiasco, bootstrap (`fiasco/bootstrap/server/src/platform/arm_virt.cc`): `init`
+    never calls `query_psci_method()`, so `reboot_psci` uses the default `Psci_smc`
+    (`platform-arm.h:96`) while QEMU virt's device tree says hvc; bootstrap's own reboot path on
+    virt would issue SMC through the wrong conduit. The fix is one call in `init`, with a test.
+    """).
+  tag(name: :bug).
+}

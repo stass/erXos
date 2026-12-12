@@ -1,0 +1,5 @@
+item(id: :display_virtio_gpu_transfer_flush, title: "display, virtio-gpu transfer and flush latency per rectangle", severity: :low) {
+  body(text: """
+    **display, virtio-gpu transfer and flush latency per rectangle** under TCG, and how `erx_screen` gathers waiting presents into one frame. Settled by presents per second and latency per rectangle size.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :cpu_frequency_raspberry_pi_5, title: "CPU frequency, the Raspberry Pi 5", severity: :low) {
+  body(text: """
+    CPU frequency, the Raspberry Pi 5 ([design-frequency.md](design-frequency.md#other-platforms)): the Pi 5's
+    platform record gains the clock `arm`, with levels 1500 MHz and 2400 MHz, once its port has checked
+    `set_clock_rate` on its firmware as probe F1 does on the Pi 4; without it the Pi 5 runs as its firmware leaves it,
+    which no boot has measured.
+    """).
+  see(target: "docs/design-frequency.md#other-platforms").
+  tag(name: :planned_feature).
+}

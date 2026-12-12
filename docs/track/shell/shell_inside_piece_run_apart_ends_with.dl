@@ -1,0 +1,11 @@
+item(id: :shell_inside_piece_run_apart_ends_with, title: "shell, `&` inside a piece run apart ends with an interrupted line", severity: :low) {
+  body(text: """
+    shell, `&` inside a piece run apart ends with an interrupted
+    line: a block that a pipeline's stage or a subshell of the foreground
+    line puts in the background stays in the line's job, as in a UNIX
+    subshell, so `Ctrl-C` ends it, where POSIX starts such a block with
+    `SIGINT` ignored. Only `&` on the shell's own line starts a job that
+    runs on (`erlang/apps/erx_shell/src/erx_shell_runner.erl`).
+    """).
+  tag(name: :bug).
+}

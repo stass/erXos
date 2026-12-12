@@ -1,0 +1,14 @@
+item(id: :host_tooling_build_memo, title: "host tooling, the build memo", severity: :low) {
+  body(text: """
+    host tooling, the build memo (`tools/lib/erx/build_memo.rb`):
+    records are reused only on macOS, whose sealed system volume the
+    system release names; on FreeBSD every step runs, so a second Fiasco
+    build of an unchanged tree runs its commands again. FreeBSD's base
+    programs change with a world install or pkgbase upgrade under the
+    same `uname` and `freebsd-version -u` on a -CURRENT host; reuse there
+    needs the base programs and their libraries named by content, and the
+    helpers a package runs by unversioned path (`/usr/local/lib/perl5`), which `directory_identities` does not name;
+    Homebrew's versioned Cellar paths name them by path.
+    """).
+  tag(name: :bug).
+}

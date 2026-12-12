@@ -1,0 +1,13 @@
+item(id: :draw_messages_move_dirty_scheduler, title: "`display/memdraw/erx_memdraw_nif.c`, Draw messages: the move to a dirty scheduler...", severity: :medium) {
+  body(text: """
+    `display/memdraw/erx_memdraw_nif.c`, [Draw messages](design-display.md#draw-messages): the move to a
+    dirty scheduler counts only the clipped destination's bytes, so two calls that cost more stay on a normal scheduler:
+    `alloc`, whose fill writes the whole image, and a draw whose mask, or replicated source, is the destination, which
+    copies the whole destination image first (`snapshot`) however small the clipped rectangle. Count the bytes each call
+    actually touches; measure a full-screen `alloc` and a 1-pixel self-masked draw on a 4K screen image to set the bound.
+    `erx_memdraw_draw_bytes` also reads the live image headers, apart from the draw's own copy, so a concurrent `clip`
+    can make a large draw count small (scheduling only; the draw itself is checked on its copy).
+    """).
+  see(target: "docs/design-display.md#draw-messages").
+  tag(name: :stopgap_replacement).
+}

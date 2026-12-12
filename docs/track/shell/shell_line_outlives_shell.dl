@@ -1,0 +1,11 @@
+item(id: :shell_line_outlives_shell, title: "shell, a line outlives its shell", severity: :low) {
+  body(text: """
+    shell, a line outlives its shell: the line's process is
+    monitored, not linked, so a shell killed outright leaves a running line
+    spinning. The line's group leader already monitors the shell and ends
+    with it; killing every process it leads at that moment, as `end_line/3`
+    does, would end the line too (`erlang/apps/erx_shell/src/erx_shell.erl`,
+    `run/3`, `forward/2`).
+    """).
+  tag(name: :bug).
+}

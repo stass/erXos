@@ -1,0 +1,8 @@
+item(id: :otp_erts_emulator_test_binary_suite_erl, title: "`otp/erts/emulator/test/binary_SUITE.erl`: `make_port/0` is `hd(erlang:ports())`, and...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/test/binary_SUITE.erl`: `make_port/0` is `hd(erlang:ports())`, and `ports()` is empty by design,
+    so its term-ordering cases fail with `hd([])`. Opening `{spawn_driver, "ram_file_drv"}` there gives a real port (checked on
+    hosted), and is the route when the suite is next run for its results.
+    """).
+  tag(name: :stopgap_replacement).
+}

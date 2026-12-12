@@ -1,0 +1,8 @@
+item(id: :erts_start_up_scheduler_count_follows, title: "ERTS start-up: the scheduler count follows the manifest's CPU set, not the CPUs present", severity: :low) {
+  body(text: """
+    ERTS start-up (`otp/erts/emulator/beam/erl_process.c`, the "hold executor slots" line): the scheduler
+    count follows the manifest's CPU set, not the CPUs present. The system domain and the storage domain report
+    4 schedulers on the website's 1-core v64 machine. Size them from the CPUs the kernel reports present.
+    """).
+  tag(name: :bug).
+}

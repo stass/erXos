@@ -1,0 +1,10 @@
+item(id: :storage_fat_file_closed_reopened_may_get, title: "storage, FAT: a file closed and reopened may get a new qid path, since the format...", severity: :low) {
+  body(text: """
+    storage, FAT: a file closed and reopened may get a
+    new qid path, since the format draws paths from the domain's counter;
+    stable paths across a close would need a persistent identity the format
+    lacks ([design-storage.md](design-storage.md#data-model)).
+    """).
+  see(target: "docs/design-storage.md#data-model").
+  tag(name: :bug).
+}

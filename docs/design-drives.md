@@ -1193,7 +1193,7 @@ and never read as something else:
 
 Decompression is not part of this design: LZ4, and LZMA, DEFLATE and
 Zstandard, the other algorithms EROFS defines, are a later item in
-[docs/track/storage.dl](track/storage.dl). LZ4 is also the decompressor the
+[docs/track/storage](track/storage). LZ4 is also the decompressor the
 storage design names for the slots' system images should the media
 lack room ([design-storage.md](design-storage.md#data-model)), so one
 primitive would serve both; on a drive it would parse a stranger's
@@ -2847,7 +2847,7 @@ open:
   every file walked while it draws them may hold many more (unverified:
   no such client is designed). Recommendation: keep 2 MiB and the
   shares until the media domain's own memory is measured, which
-  [docs/track/storage.dl](track/storage.dl) already asks for to choose
+  [docs/track/storage](track/storage) already asks for to choose
   `media_volume_bytes`; if a workload meets `enfile`, raise
   `media_volume_bytes`, which raises every share in proportion, rather
   than take room from the batch, which only commits more often for it.

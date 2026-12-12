@@ -1,0 +1,10 @@
+item(id: :inspection_schema_repeat_docs_design_abi, title: "`docs/design-abi.md` Inspection schema: `[kernel, crash]` and `[kernel, trace]` repeat...", severity: :medium) {
+  body(text: """
+    `docs/design-abi.md` [Inspection schema](design-abi.md#inspection-schema): `[kernel, crash]` and
+    `[kernel, trace]` repeat the fields of the crash-record and trace-record layouts, and the grammar has no form
+    that takes a kind's attributes from a root `layout`, so they would be copied by hand. Add one (`fields @layout`)
+    before those kinds are declared.
+    """).
+  see(target: "docs/design-abi.md#inspection-schema").
+  tag(name: :bug).
+}

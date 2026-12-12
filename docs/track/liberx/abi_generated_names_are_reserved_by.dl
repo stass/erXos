@@ -1,0 +1,10 @@
+item(id: :abi_generated_names_are_reserved_by, title: "ABI, generated names are reserved by a second list", severity: :medium) {
+  body(text: """
+    ABI, generated names are reserved by a second list (`Names.validate` in
+    `tools/lib/erx/abi_names.rb`): the emitters (`abi_emit_c.rb`, `abi_emit_marks.rb`) and `validate` share
+    which layouts get a decoder, encoder or encoder input, but which names each gets is written in both, so
+    a name an emitter adds collides only at the C compiler. Have each emitter return its declarations as
+    (symbol, origin) pairs from the code that renders them, and reserve that list.
+    """).
+  tag(name: :major_initiative).
+}

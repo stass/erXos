@@ -1,0 +1,20 @@
+item(id: :runtime_mseg_cache_settings_gc_alloc, title: "runtime, ERTS's heap growth is 1.82 times macOS, and a wider mseg cache costs memory", severity: :medium) {
+  body(text: """
+    **runtime, heap growth under `-MMmcs 2`.** `gc_alloc` takes 57.4 ns an element on master, 1.82 times
+    stock OTP on macOS (31.6 ns), with the mseg cache at two slots
+    (`liberx/backend/core/boot_info.c`, `ALLOCATOR_WORDS`). `-MMmcs 10` gives 46.1 ns (1.46x) and
+    `-MMmcs 10 -MMrmcbf 100` 39.4 ns (1.25x), but the cache over every mseg instance reaches 309.5 MiB
+    (99 MiB with two slots), and the root pool's free memory falls from 232 to 56 MiB during the rows,
+    draining to zero cached by 10 s (QEMU 11.1.3 HVF, one CPU, 768 MiB, three boots each;
+    `~/erxos-history/bench-investigations/2026-12-11-heap-growth-5`). Neither setting bounds bytes, so a
+    burst can still exhaust the pool. The candidate: ten slots with `rmcbf 100` and a per-instance byte
+    allowance, the domain's memory divided by four and then by the instances, which `erl_mseg.c` enforces
+    by refusing admission beyond it; the boot page must then carry the memory as a byte count, not only
+    as a capability. The allowance gives no isolation, since live allocations still reach the pool.
+    Settled by tracing segment sizes, instance ids, reuse and eviction, then interleaved HVF boots of both
+    policies with `gc_prealloc`, concurrent domains and several schedulers, reading committed pages, pool
+    minimum and latency separately, first on HVF. Freeing segments earlier than stock OTP does is a
+    documented difference with a test.
+    """).
+  see(target: "docs/design-runtime.md").
+}

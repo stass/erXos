@@ -1,0 +1,10 @@
+item(id: :fiasco_boot_inherited_image_tools_module, title: "Fiasco boot, `fiasco/bootstrap`: the inherited image tools and module code are unbuilt...", severity: :low) {
+  body(text: """
+    Fiasco boot, `fiasco/bootstrap`: the inherited image tools and module
+    code (`build.pl`, `exec.cc`, `module.cc`, `boot_modules.cc`, `mod_info.cc`,
+    `uncompress.cc`, `mk/tool/imagebuilder`) are unbuilt and the other platforms'
+    sources still name them. Delete them or fix those platforms with the first
+    port that needs one.
+    """).
+  tag(name: :bug).
+}

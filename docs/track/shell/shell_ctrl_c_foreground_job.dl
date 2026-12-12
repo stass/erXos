@@ -1,0 +1,8 @@
+item(id: :shell_ctrl_c_foreground_job, title: "shell, Ctrl-C of a foreground job", severity: :low) {
+  body(text: """
+    shell, Ctrl-C of a foreground job (`erlang/apps/erx_shell/src/erx_shell.erl`): `docs/design-shell.md`,
+    "Interaction", says a job brought forward with `fg` and ended by Ctrl-C interrupts the line as well; that path is not
+    built or tested. The plain Ctrl-C of a running line already ends both the job and the line.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :device_tree_reader_closed_place_bounds, title: "device-tree reader, a closed place's bounds", severity: :low) {
+  body(text: """
+    device-tree reader, a closed place's bounds (`kernel/core/dt.c`, `erx_dt_intx`, `intx_key`): the reader
+    takes the place it is handed as valid, device below 32, function below 8 and pin 1 to 4, and shifts the fields
+    into the unit address unmasked, so a place with device 32 matches another place's entry. The platform record's
+    reader of a bridge's places must refuse any other place when the places land.
+    """).
+  tag(name: :bug).
+}

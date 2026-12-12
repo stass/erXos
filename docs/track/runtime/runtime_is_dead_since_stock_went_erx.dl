@@ -1,0 +1,9 @@
+item(id: :runtime_is_dead_since_stock_went_erx, title: "runtime, `erx_prim_file.c`: `efile_set_cwd` is dead since stock `set_cwd_nif` went", severity: :low) {
+  body(text: """
+    runtime, `erx_prim_file.c`: `efile_set_cwd` is dead since stock `set_cwd_nif` went;
+    `efile_ns_set_cwd_nif` keeps `ns` in its name; a symlink's text marshals to an empty name list, the
+    release top, so a future NIF that used it as a path would act on `/`; docs/design-files.md still names
+    `erx_get_cwd_nif/0` and a mutex where the code uses `get_cwd_nif` and an rwlock.
+    """).
+  tag(name: :bug).
+}

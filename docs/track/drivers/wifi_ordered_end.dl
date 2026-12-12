@@ -1,0 +1,15 @@
+item(id: :wifi_ordered_end, title: "WiFi and the ordered end", severity: :medium) {
+  body(text: """
+    WiFi and the ordered end (`erlang/apps/erx_domain/src/erx_machine.erl`, design-system.md "Stopping
+    the domains"): an orderly `reboot` or `halt` asks the WiFi domain to stop before the freeze, and its chip
+    process sends `BWFM_C_DISASSOC` with reason 3 from `terminate/2`. The Pi 4 rejoin row ran on the
+    ordered stop (cd70905fb, which landed as d5ebeefff): on each of the four reboots out of an association
+    that carried log lines for it, the leave was answered 15-88 ms after the stop and at least 87 ms before
+    the reset (erxos-history `pi4/2026-12-08-wifi-rejoin/experiment.md`). The join timeouts the next boots
+    still saw are not the leave's (`wi_fi_join_pi_4`). What remains is the library's 3 s deadline stop, so
+    that a WiFi domain that ignores the ask is still stopped before the freeze
+    (`ordered_end_liberx_system_dom_apply_c`).
+    """).
+  needs(on: :ordered_end_liberx_system_dom_apply_c).
+  tag(name: :planned_feature).
+}

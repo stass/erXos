@@ -1,0 +1,8 @@
+item(id: :tooling_cannot_tell_power_off_from_reset, title: "tooling, `tools/lib/erx/qemu.rb`'s `machine_end` cannot tell a power-off from a reset...", severity: :low) {
+  body(text: """
+    tooling, `tools/lib/erx/qemu.rb`'s `machine_end` cannot tell a power-off
+    from a reset under `-no-reboot`, and ignores lines after the last checkpoint.
+    Settle both with the `erx_machine_end` case.
+    """).
+  tag(name: :stopgap_replacement).
+}

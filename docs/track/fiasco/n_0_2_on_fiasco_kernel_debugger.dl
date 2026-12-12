@@ -1,0 +1,69 @@
+item(id: :n_0_2_on_fiasco_kernel_debugger, title: "0.2 on Fiasco, the kernel debugger's replacement", severity: :high) {
+  body(text: """
+    0.2 on Fiasco, the kernel debugger's replacement ([design-debugger.md](design-debugger.md)): the fork
+    has no JDB, no console input and no `jdb_object.cpp` (GPL-2.0-only); a panic, a failed assertion and
+    `kdb_ke` and a kernel trap stop every CPU, print the report and the crash record and reset, and the rest of the stop is to come. To land,
+    in parts that each stand alone:
+    1. the rest of the stop (the glue `fiasco/kernel/src/erx/erx_machine_stop.cpp`, its routes from `panic`,
+       `assert_fail`, `kdb_ke` and the kernel traps, the park in the debug inter-processor interrupt's handler, the admission, the
+       census, the bounded take of the printf lock, the panic stacks shaped as Fiasco's `Context` and the
+       report are in the tree, checked by the `native_machine_stop` cell's `stopped` and `lock-held` runs and
+       the `native_kernel_trap` seed; the check of the stop word in the printf lock's wait, by `waiting` in
+       the cell's `lock-held` run; and the drain's positions fixed at the close, by the console ring's race
+       cases; the leader's lock waits bounded in time, a window per lock of the census's bound on the census's clock that `erx_machine_stop_lock_next` decides, the printf take asking the same step and printing without the lock when it ends, and setting the event on each pass so a spinlock's `wfe` never sleeps, with the step it had begun on the end line, by the cell's `leader-wait` run (the printf lock's wait in the reset, which ends at its first held pass since the take's window on that lock has closed), its `spin-held` run (a spinlock's, whose fresh window runs out, CPU 1 `waiting` on it with the lock's address checked against the test kernel's symbols) and the core's `lock pass` check; `ivt.S`'s stop offsets, generated from the layout (`erx/core/abi_stop_offsets.h`, which Fiasco's assembler rule gives that module alone); the report's message through
+       `erx_crash_message_text`, by the seed's tab and escape; the one routine every claim and park raises the depth in, `Stop_cpu::enter`, whose value alone writes a slot, and a nested stop's end, by the cell's `nested` run, a fault seeded in the record's writer; `sigma0` ignoring its object-naming calls failing on the empty capability slot 10, by the `native_boot` suite's root line): a check that the leader's passes never sleep: with `erx_machine_stop_wake` dropped from them the `spin-held` run still passes under HVF and under TCG, so only a board run (the Pi 4) is known to fail it (unverified: this item says TCG's `wfe` does not wait for an event, while `arm/64/spin_lock-arm-64.cpp`'s unlock says a TCG waiter was seen asleep in it until an interrupt; a TCG run of the fifth variant below settles which, and a TCG failure makes it the cheaper check), and the suite has no board form yet: it needs boot images of the four test kernels with the Raspberry Pi 4's bootstrap (`Fiasco::BOARD_BOOTSTRAPS`; the kernel's configuration is the same), a netboot stage of each, and a walk like `board_run.rb`'s that points the link at the stage, reboots the board, reads its console until the stop's reset line or a deadline, points the link back however it ends, and hands the console's log to `NativeMachineStop.judge`, and a fifth variant to be written, whose define drops `erx_machine_stop_wake` from the leader's passes and whose run must fail; the image showing CPU 3's program counter in the seeded loop and `whatis` naming the seeded lock (design-debugger.md's verification row, with part 2: CPU 3 is `unanswered`, so the record has no registers of its own); a cell whose
+       root halts outside an ordered shutdown, showing the stop's lines with the cause `halt` that the platform control object's shutdown carries; the nested run's seeded fault, a test kernel whose claim ignores the depth, whose run must fail;
+    2. the rest of `tools/erx debug` (`tools/lib/erx/debug.rb`; over a crash record, alone or in a console log, it serves `report`, `show panic`,
+       `cpus`, `regs`, `bt`, `log`, `trace` and `help`, checked by `test/host/debug_test.rb`, the fuzz target `tools/fuzz/debug_record.rb` and the
+       `native_machine_stop` judge's print of `trace`, and over a memory image `regs CPU` from its register notes, through the reader of the ELF
+       core's headers, segments and notes (`tools/lib/erx/memory_image.rb`, checked by `test/host/memory_image_test.rb` and the fuzz target
+       `tools/fuzz/memory_image.rb`), and `x` in each space through the translation walk and the readable-RAM map check of
+       `tools/lib/erx/arch_translate.rb` (`test/host/arch_translate_test.rb`, the fuzz target `tools/fuzz/arch_translate.rb`), printing
+       through `tools/lib/erx/debug_x.rb`, whose lines `kernel/core/hold_x.c` prints alike for part 3's prompt (`test/host/hold_x_test.rb`), and `print` and
+       `list` by layouts read on demand from the bundle's kernel image with llvm-dwarfdump (`tools/lib/erx/type_layout.rb`, `tools/lib/erx/debug_print.rb`,
+       checked by `test/host/type_layout_test.rb` and `test/host/debug_print_test.rb`); its command table is the `command` rows of `abi/kernel.txt`, which the ABI generator
+       writes as the tool's table and as the prompt's, `include/erx/core/abi_hold_commands.h`, for part 3; a command with a second form (`watch PATH
+       ATTRIBUTE`, `when PATH ATTRIBUTE`) needs forms in the row's arguments: a row's words give its arity, the most arguments the
+       tool's parser and the prompt's table accept, so a wider arity alone would let `bt 1 2` through; each form has to be matched
+       whole by the tool's parser and carried in the prompt's C table, and `watch` and `when` then read the debug bundle): the rest of the debug bundle (`tools/lib/erx/debug_bundle.rb`, which holds the kernel's image with its
+       debug information, from which `bt`, `regs`, `cpus` and `report` name addresses, `tools/lib/erx/kernel_symbols.rb`): the root task's image,
+       the root's walker file resolved beside the kernel's (the kernel's, `fiasco/erx_walkers.txt`, is resolved by `tools/lib/erx/debug_walkers.rb` into the bundle's `walkers.txt` when the bundle is taken, checked by
+       `test/host/debug_walkers_test.rb`, and walked by `tools/lib/erx/debug_walk.rb`, the list walk with its sentinel, link adjustment, class words, bound and its ends `cyclic`, `truncated` and `cut`, and the frame walk from a CPU's registers or a thread's `switch_stack` context, checked by `test/host/debug_walk_test.rb` and the fuzz target `tools/fuzz/debug_walk.rb`, and read by the memory commands above), and the inspection table, each with the command that first reads it; until part 3 seals the
+       kernel's anchor, whose crc stays zero, every reader refuses it, so the anchor's commands are checked on images the tests build; if
+       forged anchors come to matter (a domain that writes a page like the anchor into its own memory makes the image's anchor-reading
+       commands refuse as ambiguous, which is enough while a development build runs trusted code only), the step is that the harness
+       names the build it booted, so the tool takes that build's bundle and tries the address it gives the anchor's symbol before it
+       looks at every page (design-debugger.md's "Finding the anchor"); that the reader takes QEMU's own image (PT_LOAD segments by
+       physical address in `p_paddr`, one `CORE` NT_PRSTATUS note a CPU in the CPUs' order, notes padded to four bytes) is unverified until
+       the harness's image below, and a CPU is its note's place in the file, which `pr_pid` may confirm (design-debugger.md's P14); the register note's layout
+       (`erx_elf64_prstatus`, from musl's `struct elf_prstatus`) is checked against musl by nothing, which needs musl's AArch64 include path
+       in the foreign ELF test; the commands
+       that need memory (`threads`, `thread` and `bt thread ID`, and `bt` of a CPU from memory, built by `tools/lib/erx/debug_threads.rb` and checked over stop images the tests build by `test/host/debug_test.rb`, which wait on a real image: the kernel's walker words, which the anchor's `walkers` field names and the kernel fills in part 3, zero until then, so the commands refuse; and the stop slot's thread field read from a real stop, which the fork's publish writes; `bound 4096` is checked against no real image until part 3 accepts the anchor, and the root's own count of what it made on the kiosk cell, 113 threads and 205 other objects over ten tasks at peak under one and four CPUs (the dom-limits record of 2026-12-02 in the history repository), leaves it about ten times over, before the root's, sigma0's and the kernel's own objects; then `inspect`, `export`, `whatis`, `audit`, `save`), `bt` of a CPU other than
+       the leader and of a CPU of a machine that did not stop itself, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a
+       failing QEMU run (`dump-guest-memory` into the run's log directory at `--erx-held` or at the deadline, then `tools/erx debug IMAGE
+       report` into the run's log), which needs part 3's hold for the first and the image reader for both; and the `native_machine_stop`
+       judge's check that the image's `report` symbolizes the leader's backtrace to the seeded function.
+       The two readers escape apart: the kernel writes an unsafe byte as `\xHH` (`token kernel`) and the host's line escape as
+       `<0xHH>` or `<U+...>` (`token byte`, `token codepoint`, abi/terminal.txt), so raw text of a corrupt record prints differently
+       at the prompt and with `tools/erx debug -n`, against the invariant that a held machine's two readers agree; `-n` has to print
+       the kernel's form before `native_hold_prompt` compares the two.
+    3. the hold and `erx.hold=1`, in the kernel, with the anchor's remaining fields and its crc (sealed after the glue's setup zeroes the crash buffer, as design-debugger.md's invariant "A stop's record is its boot's" needs), its readable-RAM map, the
+       classification of Fiasco's memory descriptors and the `Modules.generic` line that keeps the UART's polling members for it, the root's watchdog
+       arming and the card writer; and the hold's prompt, with its frames or after them: the line reader, the
+       commands' core (its `x` through the walk as a pure C17 function of a root, the anchor's translation word and an address over the
+       hold's checked read, held to the tool's `ArchTranslate` by one host test over the model's tables), the command table, the kernel image's walker table that the generator writes through
+       Fiasco's offset list with the `MEMBER_OFFSET()` lines of `Kobject` and `Kobject_dbg`, the slots' thread
+       field, the token, the root's record handed to the stop, and the kernel symbol table with the image packer's
+       rule for it (P12, P13);
+    4. stubs, recorded runs and a probe, each after the probe of design-debugger.md that it rests on (P1 to P5).
+
+    The design's decisions are made ([design-debugger.md](design-debugger.md#decisions)). The prompt's `trace`
+    needs the fork's kernel trace rings ([design-fiasco.md](design-fiasco.md#the-kernels-trace-rings)), and the
+    brief form's new fields change `abi/kernel.txt` as design-debugger.md says. What waits is its unverified
+    facts, each with the probe that settles it, P10 and P11 with parts 1 and 3.
+    """).
+  see(target: "docs/design-debugger.md").
+  see(target: "docs/design-debugger.md#decisions").
+  see(target: "docs/design-fiasco.md#the-kernels-trace-rings").
+  tag(name: :major_initiative).
+}

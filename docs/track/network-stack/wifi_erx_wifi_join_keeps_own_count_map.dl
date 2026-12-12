@@ -1,0 +1,9 @@
+item(id: :wifi_erx_wifi_join_keeps_own_count_map, title: "WiFi, erx_wifi_join keeps its own count map of its checks, which docs/design-wifi.md...", severity: :low) {
+  body(text: """
+    WiFi, erx_wifi_join keeps its own count map of its checks, which
+    docs/design-wifi.md lists among `/proc/wifi`'s counts: when the station wires the
+    join, its checks join `wifi_count_reason` and it counts through erx_wifi_counts, and
+    the holders' lists in erx_wifi_counts_tests and erx_wifi_records_tests take it.
+    """).
+  tag(name: :bug).
+}

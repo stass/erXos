@@ -1,0 +1,12 @@
+item(id: :website_meta_tag_would_make_site_index, title: "website, `site/index.html`: a `Content-Security-Policy` meta tag would make...", severity: :low) {
+  body(text: """
+    website, `site/index.html`: a `Content-Security-Policy` meta tag (`connect-src 'self'`, `script-src
+    'self' 'wasm-unsafe-eval'`, styles and fonts likewise) would make "the machine's
+    files come only from the page's origin" hold for v64's own fetches too, not only for the names `site_url`
+    checks. GitHub Pages sets no headers, so it has to be the meta tag. `connect-src` also bounds the guest's
+    HTTP, which v64's fake router turns into the page's own `fetch()` calls
+    ([site/README.md](site/README.md#the-network)): `'self'` alone lets the guest reach only the site.
+    """).
+  see(target: "site/README.md#the-network").
+  tag(name: :planned_feature).
+}

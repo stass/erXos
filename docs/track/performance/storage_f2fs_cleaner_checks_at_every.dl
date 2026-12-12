@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_cleaner_checks_at_every, title: "storage, F2FS's cleaner checks at every request and scans at every step", severity: :low) {
+  body(text: """
+    **storage, F2FS's cleaner checks at every request and scans at every step** ([design-f2fs.md](design-f2fs.md#the-cleaner)): after each request erx_f2fs_volume asks `erx_f2fs_clean:due/1`, which runs `erx_f2fs_plan:need/1` over the epoch, and each cleaning step chooses its victim by a pass over every closed section (`erx_f2fs_core:closed/1`), O(M) in the main area's sections. Settle it with `tools/erx bench` of small writes on a 128 MiB volume and on the data partition's size, with the cleaner due and not due; keep the due check per request if it costs under a few percent of a 4 KiB write, else keep the free count and the closed sections' valid counts ordered in the core. The worst case is an image whose every closed section fails a check: the first request that needs room passes all M over in one round, O(M^2) section visits and M SSA and node reads, once, since the passed set persists.
+    """).
+  see(target: "docs/design-f2fs.md#the-cleaner").
+}

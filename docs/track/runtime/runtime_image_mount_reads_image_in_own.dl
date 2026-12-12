@@ -1,0 +1,9 @@
+item(id: :runtime_image_mount_reads_image_in_own, title: "runtime, `erx_ns`: an image's mount reads the image in `erx_ns`'s own process, so a...", severity: :medium) {
+  body(text: """
+    runtime, `erx_ns`: an image's mount reads the image in `erx_ns`'s own process, so a window
+    behind the image it is handed that does not answer holds every mount, bind and unmount of the
+    domain for up to 40 s a read (three reads a mount); the mount belongs in a monitored worker whose
+    result the process applies once it checks the point again. No test.
+    """).
+  tag(name: :bug).
+}

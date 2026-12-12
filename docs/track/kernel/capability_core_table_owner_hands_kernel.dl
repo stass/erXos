@@ -1,0 +1,15 @@
+item(id: :capability_core_table_owner_hands_kernel, title: "Capability core, `kernel/core/cap.c`: the table's owner hands `erx_cap_table_add_page`...", severity: :medium) {
+  body(text: """
+    Capability core, `kernel/core/cap.c`: the table's owner hands
+    `erx_cap_table_add_page` each page's storage, so the core can refuse a
+    page that overlaps its own table, directory or pages, but not one that
+    another table already holds, and the check scans the whole directory
+    under the table's lock on every page added. Have the core take its
+    directory and pages itself through the budget-charging allocation
+    effect, so no caller supplies a page pointer and both the scan and the
+    aliasing go away
+    ([design-kernel.md](design-kernel.md#objects-and-capabilities)).
+    """).
+  see(target: "docs/design-kernel.md#objects-and-capabilities").
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :or_open_directory_that_rename_tmp_list, title: "`/tmp`: a `list_dir` or a `[read, directory]` open of a directory that a rename of...", severity: :low) {
+  body(text: """
+    `/tmp` (`erx_file_remote`, `erx_ramfs_core`): a `list_dir` or a `[read, directory]` open of a directory that a
+    rename of another directory replaces between the client's walk and its `lopen` answers `enoent`, where FreeBSD
+    answers the old listing or the new one; the tree refuses to open a removed directory, and cannot tell that open from
+    a later re-open of a narrowed namespace root, which must answer `enoent` (docs/design-tmp.md). Files no longer have
+    this window, since an `lopen` of a file with no name opens it. The cure by construction is a walk and an open that
+    reach the tree as one step. Not reproduced; found by reading the code.
+    """).
+  tag(name: :bug).
+}

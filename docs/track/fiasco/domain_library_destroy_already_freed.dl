@@ -1,0 +1,10 @@
+item(id: :domain_library_destroy_already_freed, title: "Domain library, `liberx/system/dom_apply.c`: the destroy already freed every entry...", severity: :low) {
+  body(text: """
+    Domain library, `liberx/system/dom_apply.c` (`set_undo`, `set_close_under` and the
+    other closes that follow an `erx_object_destroy`): the destroy already freed every entry
+    naming what went, in every table (K25; on Fiasco the root's reap), so each such close
+    answers `ERX_ESTALE` and does nothing. Delete those closes, so the library never closes
+    what a delete cleared.
+    """).
+  tag(name: :bug).
+}

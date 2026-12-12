@@ -1,0 +1,19 @@
+item(id: :file_core_session_over_budget, title: "files, a session's file core is about 38 MiB, more than a session's 36 MiB budget", severity: :high) {
+  body(text: """
+    A runtime that may start programs lays out its file core with `session_file_images`
+    (256) program images, each with its request slots' records in flight and their rooms of
+    `ERX_FILE_RECORD_COPY_MAX` (8,734) bytes, about 151 KiB an image: 39,824,528 bytes in
+    all (host-measured with erx_file_core_size). docs/design-file-requests.md ("What the
+    rooms cost") counts the rooms as address space written only as far as a record's
+    copies reach, but on Fiasco every page of the core's block is memory from its
+    allocation, so a session, whose budget is 36 MiB (config/manifest/development.txt,
+    `limits session`), holds a core larger than its budget, and lays it out only while
+    memory beyond its guarantee remains (FD25); without it the runtime stops at "erx: the
+    file core cannot be laid out". Choices: a smaller `session_file_images` (64 images take
+    about 10 MB, 32 about 5 MB), images sized by the session's memory, or rooms not one to
+    a request slot, which the design rejected for the wait or refusal it would add.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-file-requests.md#the-file-core").
+  closed(as: :done, note: "session_file_images is derived as twice programs_quota (tools/lib/erx/abi_model.rb), 64 images, and a session's core, erx_file_session_shape in include/erx/file_core.h, is 10,127,504 bytes, down from 39,824,528 (file_core_driver's session mode, which also shows the start past the 64 programs' images refused; abi_limits_test). Rooms stay one for each slot a data area may have, 16, since erx_program:start/1 may give a program 16 slots").
+}

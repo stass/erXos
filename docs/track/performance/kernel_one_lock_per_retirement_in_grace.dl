@@ -1,0 +1,5 @@
+item(id: :kernel_one_lock_per_retirement_in_grace, title: "kernel, one lock per retirement in the grace tracker", severity: :low) {
+  body(text: """
+    **kernel, one lock per retirement in the grace tracker.** Every object put and record free retires alone through `erx_grace_retire` (`kernel/core/grace.c`), which takes the tracker's one lock to read and advance the period. Under many CPUs freeing at once that lock may contend. Measure with `tools/erx bench stop` at 4 CPUs; if it shows, stamp a CPU's whole batch of freed records once, as FreeBSD's UMA does with its SMR buckets (`sys/vm/uma_core.c`, `sys/kern/subr_smr.c`).
+    """).
+}

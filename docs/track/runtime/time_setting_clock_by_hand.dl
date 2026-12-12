@@ -1,0 +1,16 @@
+item(id: :time_setting_clock_by_hand, title: "time, setting the clock by hand", severity: :medium) {
+  body(text: """
+    time, setting the clock by hand (`erlang/apps/erx/src/erx_clock.erl`,
+    [design-time.md](design-time.md#setting-the-clock-by-hand)): root's session sets the clock with `date`
+    through its `root_clock` grant (`operations set`), `erx_clock_facet` and the clock service; what is left:
+    a set's log line names the domain, not the grant's principal as the
+    design says; in the system domain's own shell a set answers `eagain`, since that shell holds the service
+    itself (`erx_cmd_date:request/2`, `local`); a session of a template without the row is checked for `eperm` on
+    the host only, as the development manifest has no other session template. `date`'s `%N` pass runs inside the
+    strftime scan, not before it as `date.c`'s `strftime_ns` does, so formats such as `%E%N` and `%5%N` differ
+    from FreeBSD; make it a format-to-format step first. Add a FreeBSD oracle case for `date -j -u` over the
+    operand and format corpus, which settles the `mktime(3)` normalization design-time.md marks unverified.
+    """).
+  see(target: "docs/design-time.md#setting-the-clock-by-hand").
+  tag(name: :bug).
+}

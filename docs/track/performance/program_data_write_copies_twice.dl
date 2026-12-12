@@ -1,0 +1,6 @@
+item(id: :program_data_write_copies_twice, title: "program driver, a read reply into a data slot is copied twice", severity: :medium) {
+  body(text: """
+    **program driver, a read reply into a data slot is copied twice.** `erx_program:data_write/3` (`otp/erts/preloaded/src/erx_program.erl`) calls `port_control(Port, DATA_WRITE, [<<Slot:64>>, Bytes])`; ERTS copies an iolist argument into one buffer (`otp/erts/emulator/beam/io.c`, the control path) before the driver copies it into the slot (`erx_program_drv.c`, the data write). The slot copy is required, since the slot is shared memory; the first is not, as a bare binary reaches the driver by pointer. Measure a 64 KiB `read(2)` of a file served from Erlang with a counting test of bytes copied. Fix: carry the slot in the command word or a fixed-size prefix the driver reads apart from the payload, so `Bytes` is passed alone.
+    """).
+  see(target: "docs/design-runtime.md").
+}

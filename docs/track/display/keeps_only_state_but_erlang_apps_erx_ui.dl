@@ -1,0 +1,9 @@
+item(id: :keeps_only_state_but_erlang_apps_erx_ui, title: "`erlang/apps/erx_ui/src/erx_ui_lvgl.erl`: `format_status/1` keeps only the state, but...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_ui/src/erx_ui_lvgl.erl`: `format_status/1` keeps only the state, but a crash's stack
+    trace does not pass through it, so a `function_clause` in `handle_event/4` (a stray `'EXIT'` while it traps exits)
+    or in `erx_ui_lvgl_core:step/2` logs the widget tree as an argument. Add a catch-all clause that drops an unknown
+    message, and end a core or encode failure through `down/2` with a reason that names no term.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,13 @@
+item(id: :shell_one_reader_source_units, title: "shell, one reader of a source's units", severity: :low) {
+  body(text: """
+    shell, one reader of a source's units: `run_source`, `eval` and
+    the parser's fuzz target each step through units by hand, threading
+    the rest, the lines read and whether an `if not` may follow; the
+    interactive layer's loop (`erx_shell`) is a fourth. A cursor in erx_shell_parse that
+    `next_bounded` takes and returns, with diagnostics already counted from
+    the source's start, would hold that state in one place; split
+    `outcome()` then into a unit's and a source's, since `run_unit` never
+    gives `syntax_error` (`erlang/apps/erx_shell/src/erx_shell_parse.erl`).
+    """).
+  tag(name: :bug).
+}

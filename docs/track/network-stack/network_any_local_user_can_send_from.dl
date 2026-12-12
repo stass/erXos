@@ -1,0 +1,8 @@
+item(id: :network_any_local_user_can_send_from, title: "network, `erx_net_pipe`: any local user can send from the peer's loopback address and...", severity: :low) {
+  body(text: """
+    network, `erx_net_pipe` (`udp` end): any local user can send from the peer's loopback
+    address and port, and strangers spend the `{active, 64}` window; a development host's
+    residual.
+    """).
+  tag(name: :bug).
+}

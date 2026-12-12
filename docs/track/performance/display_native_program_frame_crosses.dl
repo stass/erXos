@@ -1,0 +1,7 @@
+item(id: :display_native_program_frame_crosses, title: "display, a native program's frame crosses the draw connection", severity: :medium) {
+  body(text: """
+    **display, a native program's frame crosses the draw connection.** A native program drawing full frames through its window's `/dev/draw` (Doom at scale 2 in 1280x800) copies about 4 MB per frame in 67 writes of at most 64 KiB, each decoded by `erx_draw_conn` and copied into the window by `erx_memdraw` ([design-packaging.md](design-packaging.md#starting-an-app)); whether it holds 35 frames per second is unmeasured. Settled by frame times in a Doom boot on QEMU virt under HVF, with the share in the program's writes, `erx_draw_conn` and the present, against scale 1, and by a packaged program drawing a 1280 by 800 frame in a loop. Fixes: larger writes (the 64 KiB cap is the file protocol's), a smaller unscaled frame, or giving the program its window's buffer, written through a mapping, and its window's `ctl`, a change to [design-display.md](design-display.md).
+    """).
+  see(target: "docs/design-packaging.md#starting-an-app").
+  see(target: "docs/design-display.md").
+}

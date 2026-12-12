@@ -1,0 +1,6 @@
+item(id: :network_ets_reads_on_every_output_pass, title: "network, ETS reads on every output pass", severity: :low) {
+  body(text: """
+    **network, ETS reads on every output pass** ([design-network-stack.md](design-network-stack.md#framing)): a connection reads the configuration generation and its next hop's neighbour row from ETS on every output. Settled by time per frame of a bulk send with and without caching them across a step's frames.
+    """).
+  see(target: "docs/design-network-stack.md#framing").
+}

@@ -1,0 +1,13 @@
+item(id: :domain_service_erx_srv_restart_6_liberx, title: "domain service, `erx_domain_srv:restart/6` and `liberx/system/dom_boot_view.c`", severity: :low) {
+  body(text: """
+    domain service, `erx_domain_srv:restart/6` and `liberx/system/dom_boot_view.c`: a
+    configured domain the manifest marks `required` (`mf_domain_flags`, `abi/manifest.txt`) is
+    held beyond its restart intensity like any other, where design-system.md "Boot failure"
+    ends the machine. The boot view's configured row carries no flags, so `erx_domain_lib`'s
+    `configured()` cannot say `required`, and the service's `{at, Due}` answer holds every
+    domain. No manifest marks a domain `required` yet, and holding it fails safe.
+    Carry the flag into the row and end the machine on it, with the end's reason in the log and a
+    host test of the decision.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,38 @@
+item(id: :lacks_workloads_that_design_documents, title: "`tools/erx bench` lacks the workloads that design documents name", severity: :low) {
+  body(text: """
+    **`tools/erx bench` lacks the workloads that design documents name.** `tools/lib/erx/bench*.rb` runs
+    `otp-pingpong`, `otp-ring`, `otp-spawn`, `otp-switch`, `boot`, `g3`, `g5`, `bytes`, `web` and the `net-` family; a design
+    document's `tools/erx bench NAME` for any other NAME is a plan, and the tool refuses it as unknown. Named and
+    not written: `nullcall` ([design-arch-aarch64.md](design-arch-aarch64.md), [design-kernel.md](design-kernel.md),
+    [design-platforms.md](design-platforms.md)); `app-start` ([design-apps.md](design-apps.md), [design-packaging.md](design-packaging.md));
+    `fs` ([design-f2fs.md](design-f2fs.md), [design-files.md](design-files.md), [design-programs.md](design-programs.md), [design-storage.md](design-storage.md));
+    `blk` ([design-storage.md](design-storage.md)); `mmap` ([design-files.md](design-files.md), [design-kernel.md](design-kernel.md));
+    `pipe` ([design-pipes.md](design-pipes.md)); `stop`, `pause`, `irq` and `locks` ([design-kernel.md](design-kernel.md)); `ladder` ([design-scheduler.md](design-scheduler.md));
+    `spawn`, `fork`, `spawn-cost`, `make` and `system` ([design-programs.md](design-programs.md)); `erts-local` ([design-runtime.md](design-runtime.md));
+    `login` ([design-system.md](design-system.md)); `ssh-login` ([design-ssh.md](design-ssh.md)); `shared-code` ([design-shared-code.md](design-shared-code.md));
+    `hostlink` and `sha256` ([design-live.md](design-live.md)); and the domain experiments of
+    [design-domains.md](design-domains.md#performance), E-D1 (`xdomain-pingpong` and `xdomain-throughput`), E-D3
+    (`domain-lifecycle`) and E-D4 (`xdomain-stall`); E-D2 names no workload. `nullcall` and E-D1's two are among the
+    first five of [design-bench.md](design-bench.md#the-first-five-benchmarks), with `wake`, `sched` and `vm`. Write
+    each other one with the first measurement that needs it, as a declaration of design-bench.md whose record goes to
+    the history repository; remove a name from this item as its workload lands.
+    """).
+  see(target: "docs/design-arch-aarch64.md").
+  see(target: "docs/design-kernel.md").
+  see(target: "docs/design-platforms.md").
+  see(target: "docs/design-apps.md").
+  see(target: "docs/design-packaging.md").
+  see(target: "docs/design-f2fs.md").
+  see(target: "docs/design-files.md").
+  see(target: "docs/design-programs.md").
+  see(target: "docs/design-storage.md").
+  see(target: "docs/design-pipes.md").
+  see(target: "docs/design-scheduler.md").
+  see(target: "docs/design-runtime.md").
+  see(target: "docs/design-system.md").
+  see(target: "docs/design-ssh.md").
+  see(target: "docs/design-shared-code.md").
+  see(target: "docs/design-live.md").
+  see(target: "docs/design-domains.md#performance").
+  see(target: "docs/design-bench.md#the-first-five-benchmarks").
+}

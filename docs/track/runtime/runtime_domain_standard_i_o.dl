@@ -1,0 +1,7 @@
+item(id: :runtime_domain_standard_i_o, title: "runtime, a domain's standard I/O", severity: :medium) {
+  body(text: """
+    runtime, a domain's standard I/O (`otp/lib/kernel/src/user_sup.erl`): a domain has no tty yet, and `-noshell` or `-noinput` start `user_drv`, whose `prim_tty` NIF is gone, so a domain started with them fails at `user`; `native_domain`'s ERTS domain starts with `-nouser` and writes with `erlang:display`. A domain with a user will also need `erx_shell` in its release (`erx.app.src`), beyond `ReleaseFiles::DOMAIN_BASE`. A domain's groups and tty ([design-live.md](design-live.md#the-tty)) replace that.
+    """).
+  see(target: "docs/design-live.md#the-tty").
+  tag(name: :bug).
+}

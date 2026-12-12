@@ -1,0 +1,11 @@
+item(id: :media_volume_keeper_volume_runs_kept, title: "Media volume keeper: the volume runs its kept reads and writes in mailbox order and...", severity: :medium) {
+  body(text: """
+    Media volume keeper (erlang/apps/erx_media/src/erx_media_volume.erl, `handle_info` of
+    `ERX_FS_WAIT`): the volume runs its kept reads and writes in mailbox order and ignores a flush, so
+    an open's end waits for every request queued ahead of the flush, each up to its 40 s window
+    deadline, not only for one begun, and a request not begun is never answered `eintr`
+    (docs/design-file-requests.md, Trees). Keeping them in an `erx_fs_waits` set and running them
+    one at a time from the volume's own queue, as erx_media_raw does, closes it.
+    """).
+  tag(name: :bug).
+}

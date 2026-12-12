@@ -1,0 +1,13 @@
+item(id: :group_rest_delivery_in_history_search, title: "group, the rest of a delivery in the history search and the external editor", severity: :medium) {
+  body(text: """
+    group, the rest of a delivery in the history search and the external editor
+    (`otp/lib/kernel/src/group.erl`, `get_line_edlin/3`): as on stock, the clauses for `search_found`,
+    `search_quit` and `search_cancel` drop the input `edlin` hands back after the key (`_Cs`), and
+    `open_editor` replaces it with the editor's text, so keys pasted after the key that leaves a search, or
+    while the editor opens, are dropped without a loss, against the rule of
+    [design-live.md](design-live.md#lost-input) that every place that drops input makes one. Hand the rest
+    back to `edlin:edit_line/3` in the line state the mode leaves, as the other modes do.
+    """).
+  see(target: "docs/design-live.md#lost-input").
+  tag(name: :planned_feature).
+}

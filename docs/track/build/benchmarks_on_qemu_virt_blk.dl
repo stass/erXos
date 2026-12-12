@@ -1,0 +1,13 @@
+item(id: :benchmarks_on_qemu_virt_blk, title: "benchmarks, `blk` on QEMU's virt", severity: :medium) {
+  body(text: """
+    benchmarks, `blk` on QEMU's virt (`tools/lib/erx/blk_bench.rb` `Run#typed_boot`,
+    [design-bench.md](design-bench.md#the-system-set)): the board and QEMU's `raspi4b` run `blk` as a system set,
+    started by `erx_bench_boot` from the command line, but virt still types its two modules as byte lists and
+    one run line at the system Erlang shell (`BlkBench.exchanges`), since virt boots a release medium and
+    `ProductionImage` builds no test medium. A test medium, or virt's boot of the test image beside a data
+    medium as `BlockDevice` boots it, lets virt boot the system set too and deletes the exchanges, the run line
+    and the load answers matched by shape alone.
+    """).
+  see(target: "docs/design-bench.md#the-system-set").
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_crash_suite_end_path_row, title: "Fiasco backend, the crash suite's end-path row", severity: :low) {
+  body(text: """
+    Fiasco backend, the crash suite's end-path row: `erx_machine_end` runs only with
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,5 @@
+item(id: :widgets_box_model_leftover_sharing_is, title: "widgets, the box model's leftover sharing is quadratic in a line's children", severity: :low) {
+  body(text: """
+    **widgets, the box model's leftover sharing is quadratic in a line's children.** `erx_ui_layout:share/2` (`erlang/apps/erx_ui/src/erx_ui_layout.erl`) hands out the remaining units one pass over the line each, O(n^2) per layout; the worst valid tree has 9 lines of 1,024 weighted children with 1,023 units left over. Settled by a relayout bench at those limits on the target; fix: averages in a priority queue (O(n + r log n)).
+    """).
+}

@@ -1,0 +1,25 @@
+item(id: :musl_finish_abi_signals_txt_erlang_apps, title: "musl, `abi/signals.txt`, `erlang/apps/erx_shell/src/erx_shell_jobs.erl`: finish...", severity: :medium) {
+  body(text: """
+    musl, `abi/signals.txt`, `erlang/apps/erx_shell/src/erx_shell_jobs.erl`: finish FreeBSD's signal
+    numbers from the signal table of the ABI file ([design-programs.md](design-programs.md#signal-numbers)).
+    The table generates the `ERX_SIG` constants, `erx_sig_name`, `erx_sig_action`, `erx_sig_valid` and
+    `erx_sig_description` in `erx/abi.h`, the Erlang `erx_abi_signals`, and musl's `bits/signum.h` (the numbers,
+    `SIGRTMIN` 65, `SIGRTMAX` 126 and `_NSIG` 128), which `strsignal` and `sysconf(_SC_RTSIG_MAX)` follow. The
+    shell's `?SIGNALS` still writes FreeBSD's numbers by hand. The work left: `erx_prog`, the protocol's grammar
+    and the shell on `erx_abi_signals`; in musl, the generated predicate in `sigaddset`, `sigdelset`,
+    `sigismember`, `sigaction` and `pthread_kill` in place of their range tests (today a number 35 to 64 or 127
+    enters a set, and `sigaction` refuses it only at liberx's `erx_prog_sig_check`), `sigfillset`'s generated
+    set, `strsignal`'s and `psignal`'s `Unknown signal: N` (musl's catch-all `Unknown signal` stands), and new
+    `sig2str`, `str2sig`, `sys_signame`, `sys_siglist` and `sys_nsig`; the `difference` kind in
+    `test/conformance/libc-test-verdicts.txt` and `tools/lib/erx/libc_test.rb`; the tests of design-programs.md's
+    "Signal numbers" bullet. With `sig2str`, the table's reserved numbers take one form,
+    `reserved_signal NUMBER [NAME [alias NAME]]` for 32, 33 and 34, so a `signal` line always has a description
+    and a default action, and the unnamed ones leave `SignalTable#signals`, whose every entry then has a name
+    (`tools/lib/erx/abi_signals.rb`), and musl's `SIGTIMER`, `SIGCANCEL` and `SIGSYNCCALL`
+    (`musl/src/internal/pthread_impl.h`) come from it; and the ABI lexer refuses a `\xNN` escape below 32 or of
+    127, as it refuses the raw byte, before a description reaches a terminal through `strsignal`
+    (`tools/lib/erx/abi_source.rb`). The package lands before the Track P ports.
+    """).
+  see(target: "docs/design-programs.md#signal-numbers").
+  tag(name: :planned_feature).
+}

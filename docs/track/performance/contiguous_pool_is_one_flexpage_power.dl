@@ -1,0 +1,5 @@
+item(id: :contiguous_pool_is_one_flexpage_power, title: "`liberx/backend/fiasco/vm.c`: the contiguous pool is one flexpage of a power of two...", severity: :low) {
+  body(text: """
+    `liberx/backend/fiasco/vm.c` (`erx_fiasco_vm_init`): the contiguous pool is one flexpage of a power of two, so devices declaring 8 MiB and a page take 16 MiB, about 8 MiB the root never uses, and sigma0 must find a block aligned to that size. Settled by the root's free pages on the 112 MiB QEMU `virt` machine with a manifest declaring 8 MiB and a page, against the pool as two or more flexpages of falling order.
+    """).
+}

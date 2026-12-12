@@ -1,0 +1,6 @@
+item(id: :runtime_calls_which_does_not_run_shell, title: "runtime, `shell:start_interactive/0` calls `user_drv`, which does not run", severity: :low) {
+  body(text: """
+    runtime, `shell:start_interactive/0` calls `user_drv`, which does not run: it exits with `noproc` where stock answers `{error, already_started}`.
+    """).
+  tag(name: :bug).
+}

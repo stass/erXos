@@ -1,0 +1,10 @@
+item(id: :build_tools_lib_erx_source_revision_rb, title: "build, `tools/lib/erx/source_revision.rb`, `tools/lib/erx/boot_partition.rb`: the...", severity: :low) {
+  body(text: """
+    build, `tools/lib/erx/source_revision.rb`, `tools/lib/erx/boot_partition.rb`: the `dirty` flag reads the
+    tree by git's ignore rules, so a file that the checkout's `.git/info/exclude` hides but the build globs is not
+    counted, and the card's record and the image's build facts read the revision at two times of one pack, so a
+    file removed between them can leave a clean record. Derive the flag from the pack's own input catalog, read
+    once per pack.
+    """).
+  tag(name: :bug).
+}

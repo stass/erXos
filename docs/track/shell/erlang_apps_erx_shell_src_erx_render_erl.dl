@@ -1,0 +1,10 @@
+item(id: :erlang_apps_erx_shell_src_erx_render_erl, title: "`erlang/apps/erx_shell/src/erx_render.erl`...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_shell/src/erx_render.erl`, `erlang/apps/erx_web_line/src/erx_web_value.erl`: neither shows a
+    record's `entries`, so `erx:i([kernel, log])` prints an empty record and the web's log view
+    ([design-web.md](design-web.md#views-on-the-line)) has nothing to read; `/proc/kernel/log` and `dmesg`
+    are the only readers.
+    """).
+  see(target: "docs/design-web.md#views-on-the-line").
+  tag(name: :bug).
+}

@@ -1778,7 +1778,7 @@ benchmark moves, because every bench set holds 1500 MHz in its
 firmware request at boot and one per change of a bound.
 
 **What is unmeasured**, each on the watch list
-([docs/track/performance.dl](track/performance.dl)):
+([docs/track/performance](track/performance)):
 
 * how long a set takes, and whether the cores stall while the clock
   moves. FreeBSD waits 1000 microseconds after each; no source gives the

@@ -1,0 +1,12 @@
+item(id: :bluetooth_suite_app_cell, title: "bluetooth suite, the app cell", severity: :low) {
+  body(text: """
+    bluetooth suite, the app cell (`BtDomain::Run#app_boot`): a third copy of the medium boot of
+    `Kiosk::Run#boot` and `MediumBoot::Run`, without the boot value's checkpoint those insert
+    (`MediumBoot.boot_value_checkpoint`); fold the three into one MediumBoot helper. Also: nothing at the landing
+    gate packs `examples/echo` through the SDK (`erx_app_build_test.rb` packs the dashboard alone), so a call the
+    SDK does not make public fails only in this suite; the design's two-package rows (`echo_a`, `echo_b`, the `cp`
+    install) wait for the run-time install; `Manifest::Edit.offering` writes `gatt` for any service, though only
+    `ble` takes one; design-packaging.md "Examples" does not list the echo.
+    """).
+  tag(name: :bug).
+}

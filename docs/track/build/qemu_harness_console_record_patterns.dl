@@ -1,0 +1,14 @@
+item(id: :qemu_harness_console_record_patterns, title: "QEMU harness, console record patterns", severity: :low) {
+  body(text: """
+    QEMU harness, console record patterns: `Erx::Transcript` (`tools/lib/erx/qemu.rb`) reads a line that ends in
+    a console log line as the log line and its head, rejoined with what follows (`LOG_LINE_END`), but the suites keep
+    their own copies of the record format (`NativeRoot::DOMAIN_RECORD`, `NativeTask::LOG_RECORD`,
+    `debug_log_probe.rb`'s `RECORD`) and two workarounds the split makes needless: `ProductionImage::Run.beside_report`
+    with its `REPORT_LINE`, which allows a report line between any two characters, and the unanchored start of
+    `Raspi4bShell.memory_fault_restart`. Fold the record patterns into `LOG_LINE_END` and delete the workarounds. A log
+    line that lands inside a program line which itself looks like a log record (`dmesg`'s output) is not split off:
+    the leftmost record start is the program's, so the program's fragment and the log line go on as one line and the
+    fragment does not join the rest of its line; the format cannot tell the two apart.
+    """).
+  tag(name: :bug).
+}

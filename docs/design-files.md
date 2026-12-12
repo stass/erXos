@@ -985,7 +985,7 @@ know where a listing ends can take, since a tree may answer a page short
 of its count; 2,048 names of eight bytes are fifteen. A page of
 `p9_io_max` bytes carries all 149, even of names of 255 bytes; a tree
 asked for more entries than a smaller count carries makes the ones left
-over again on the next page ([docs/track/performance.dl](track/performance.dl)). A made
+over again on the next page ([docs/track/performance](track/performance)). A made
 tree's listing is indexed by offset
 ([Serving](#serving-the-erx_fs-behaviour), "Made trees"), so each page
 costs its own entries wherever it starts, and the listing costs its
@@ -1183,7 +1183,7 @@ one client:
   ends that one client's grant, whose client sees `eio`, where passing
   the budget would end the serving domain. The owner's mailbox is kept
   off its heap and outside the bound, so a domain that bypasses its
-  sender can still grow it to the budget ([docs/track/storage.dl](track/storage.dl),
+  sender can still grow it to the budget ([docs/track/storage](track/storage),
   "a flood of frames at a tree's owner"). These owners are the display domain's
   window trees (`erx_winfs`) and the system domain's `/svc/machine`
   grants to sessions (`erx_machine_fs`).
@@ -4605,7 +4605,7 @@ every process of the runtime for references to the old one, as every
 replacement of a persistent term that is not an immediate value does; a
 `set_cwd` costs one NIF call and no scan, since the working directory
 is not a persistent term. These
-costs are on the [watch list](track/performance.dl) until `tools/erx
+costs are on the [watch list](track/performance) until `tools/erx
 bench fs` times them.
 
 A mapping of a file costs the fill of its sealed object, a read of the
@@ -4730,7 +4730,7 @@ fault waits on another domain, so a server can stall a program; a claim
 gate and keys to hand the object to the session; a fault worker, a cache
 budget and mapping quotas at every server; and a version that means
 "mapped for writing". It is the file-backed object of
-[docs/track/kernel.dl](track/kernel.dl), designed on its own if a program
+[docs/track/kernel](track/kernel), designed on its own if a program
 needs shared pages of a changing file.
 
 **A session's own copy of each file mapped shared**, filled and written

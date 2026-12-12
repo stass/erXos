@@ -1,0 +1,5 @@
+item(id: :per_byte_primitives_portable_walks_list, title: "per-byte primitives, the portable `erx_bytes` walks a list argument twice", severity: :low) {
+  body(text: """
+    per-byte primitives, the portable `erx_bytes` walks a list argument twice (`erlang/apps/erx_net/portable/erx_bytes.erl`, `iodata_fits/1`): on stock OTP the Erlang check walks a list before the NIF walks it again; erXos's BIFs walk once. Settled by the largest accepted call with the most cells (a 64 KiB list of one-byte binaries, or nested lists near the cell limit) with and without `iodata_fits/1` on the development host; fix: bound only what the copy needs.
+    """).
+}

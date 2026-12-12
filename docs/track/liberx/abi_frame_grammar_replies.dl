@@ -1,0 +1,31 @@
+item(id: :abi_frame_grammar_replies, title: "ABI, frame grammar replies", severity: :medium) {
+  body(text: """
+    ABI, frame grammar replies (`abi/protocols/prog.txt`, `tools/lib/erx/abi_profile.rb`,
+    `tools/lib/erx/abi_emit_profile.rb`, [design-abi.md](design-abi.md#program-protocol)): review findings
+    left open. A reply union holding capabilities gets its own walk, but there is no walk of a whole reply
+    or of `erx_prog_to_program_t`, so a C consumer switches on `reply->request` to pick one; generate
+    `P_reply_caps` and `P_to_program_caps` with the first reply that holds a capability. The startup
+    message is told from the channel's frames by its tag alone (a frame tagged other than the protocol's
+    name leaves the dispatch unnoticed); declare the startup frame and fail generation on any other tag.
+    The slot count (`Profile::SLOTS`, `ERX_PROFILE_SLOTS`) is not derived from `prog_data_slots_max`, which
+    `prog.txt` calls the slots a request may name; derive one from the other. `erx_abi_signals` and
+    `erx_abi_errno` (`abi_emit_erlang.rb`) form the protocol names again instead of reading
+    `Protocols::NAMED_NUMBERS`. Names that collide only at compile time (a kind or frame named
+    `to_program`, a union named `frame`, a request case named `errno`) want a generator diagnostic.
+    The differential cannot state a busy entry naming no case (only the C fuzz target covers it), and its
+    Erlang side names a malformed `to_program` frame by the corpus token, not the frame C selects.
+    Reply lines on an inner union's cases (design-abi.md's Extension) need busy to name an inner case;
+    specify that with the first request that needs it.
+    ones on every architecture erXos targets). The frame grammar's
+    rows of `abi/protocols/9p.txt` carry 9P2000.L's wire numbers, which are Linux's and differ from the errno
+    table's FreeBSD numbers; check that each row names an errno of the table, keeping its own wire number.
+    `enodata` (wire 61), which design-files.md lists for a missing extended attribute, is
+    9P2000.L's name for FreeBSD's `enoattr` (87) and names no errno of the table: the check makes that row name
+    `enoattr`, keeping wire 61, and design-files.md's "Errors" list changes with
+    them; OTP's `file:posix()` holds neither atom, so that list's claim that each atom is one of `file:posix()`
+    changes too. The frame grammar's
+    `errno` kind joins with the first reply that carries an error name (P2a).
+    """).
+  see(target: "docs/design-abi.md#program-protocol").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,16 @@
+item(id: :tooling_suites_events_reach_host_on, title: "tooling, `tools/lib/erx/oracle_qemu.rb`: the suites' events reach the host on the...", severity: :medium) {
+  body(text: """
+    tooling, `tools/lib/erx/oracle_qemu.rb`: the suites' events reach the host on the
+    console's serial line, which the kernel, the root and ERTS's C output also write, at any
+    byte. No process holds `erx_tty_owner`, so `display_string` writes straight to the console, and
+    `liberx/backend/fiasco/console.c` hands the kernel at most 488 bytes
+    (`L4_VCON_WRITE_SIZE`) per call, so another thread's write can land inside an event line
+    longer than that: a stdlib run on one CPU lost a peer_SUITE case start this way. The frame's
+    length and CRC-32 then reject it, its sequence number's gap shows it lost, and the run is
+    read as far as it can be and reports itself incomplete; a case whose start was lost is
+    unknown, and so is every run of a case either side ran more than once, since the lost start
+    would number its later runs one too low. Move the events to the host
+    link (`/pl011@9040000`, M4), which only the host link's own sink writes.
+    """).
+  tag(name: :stopgap_replacement).
+}

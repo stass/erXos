@@ -1,0 +1,13 @@
+item(id: :release_slice_empty_data, title: "release slice, an empty `/data`", severity: :medium) {
+  body(text: """
+    release slice, an empty `/data` (`include/erx/release_fs.h`, `liberx/release_fs.c`, `liberx/release.c`,
+    `tools/lib/erx/pack.rb`, `tools/lib/erx/release_files.rb`): a domain the manifest grants no `data` facet has
+    no `/data` mount and should find the root's empty, read-only `/data` directory there (design-files.md, "A
+    facet's mount"), but the release slice cannot hold an empty directory: a directory is one only when some file
+    path is below it, and a pack entry is a file or an image. So `/data` answers `enoent` and `ls /` does not show
+    it. Give the pack index an entry kind for an empty directory (no data, prefix of no other path, which the open
+    check already refuses), have the release file system's walk, lookup and listing answer it as a directory,
+    extend the boot-image fuzz target and its corpus, and have the release write `system/data`.
+    """).
+  tag(name: :bug).
+}

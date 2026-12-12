@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_no_test_reaches_service, title: "Fiasco backend, no test reaches the service's refusal of an image entry without a good...", severity: :medium) {
+  body(text: """
+    Fiasco backend, no test reaches the service's refusal of an image entry without a
+    good verdict (`liberx/backend/fiasco/slice.c` `erx_fiasco_slice_code`, and
+    `erx_fiasco_task_image_map_body` taking it before `erx_image_plan` reads the entry):
+    the root's `erx_image_map` checks first, so no suite sends the service an unchecked image
+    entry, and deleting either guard fails nothing. A native_space case that calls
+    `erx_fiasco_service_call(ERX_FIASCO_CALL_IMAGE_MAP)` directly for a damaged image entry and
+    expects `ERX_ECORRUPT`, seeded once with the guard removed, would pin both.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :release_02_images_build_record, title: "0.2: the published images' build records name the 0.2 commit with a clean tree", severity: :high) {
+  serves(criterion: "reproducible").
+  body(text: """
+    `make check-reproducible` builds the published QEMU medium and the Pi card twice and compares them. The criterion also asks that each image's build record names 0.2's commit with no changes in the tree, which the website's build checks. What is left is the release step itself: tag the commit, build both images from a clean checkout of it, run `check-reproducible`, and publish the images with their hashes and records so the website's check passes. This is the step that follows the card's build-record fix in `tooling_raspberry_pi_4_build_record`.
+    """).
+  needs(on: :tooling_raspberry_pi_4_build_record).
+  see(target: "docs/plan.md").
+}

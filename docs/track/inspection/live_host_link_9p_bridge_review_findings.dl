@@ -1,0 +1,9 @@
+item(id: :live_host_link_9p_bridge_review_findings, title: "live, host link's 9P bridge, review findings open", severity: :low) {
+  body(text: """
+    live, host link's 9P bridge (`erlang/apps/erx_uart/src/erx_hostlink_9p.erl`),
+    review findings open: the namespace entry's `ro` is not applied; the tree lookup reads the namespace table on each attach;
+    no `proc` tree is mounted yet; and the system manifest has no field for
+    the trees a release build lists, so a release build serves none.
+    """).
+  tag(name: :bug).
+}

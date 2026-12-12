@@ -1,0 +1,8 @@
+item(id: :shell_stage_heap_limit, title: "shell, the stage heap limit", severity: :medium) {
+  body(text: """
+    shell, the stage heap limit (`erlang/apps/erx_shell/src/erx_shell_runner.erl`, `MAX_HEAP_WORDS`):
+    the runner sets `8 bsl 20` words, 64 MiB on a 64-bit runtime, where design-shell.md's "One evaluator per
+    stage" gives 4 MiB and an allowance of eight stages in 32 MiB; settle one figure in both.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :erx_blk_sd_register_spacing, title: "erx_blk, SD register spacing", severity: :medium) {
+  body(text: """
+    erx_blk, SD register spacing (`erx_blk_sd_regs`; docs/design-storage.md, "The SD host controller"): the
+    6 us spacing between non-`data` writes holds only while every such write goes through `erx_blk_sd_regs` with the
+    latest handle; spacing in the device NIF for `sdhci` records, or a chokepoint check, would make it hold by
+    construction.
+    """).
+  tag(name: :planned_feature).
+}

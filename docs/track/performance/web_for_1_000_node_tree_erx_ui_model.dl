@@ -1,0 +1,5 @@
+item(id: :web_for_1_000_node_tree_erx_ui_model, title: "web, `erx_ui_model:pair/3`, `delta/2` and `erx_ui_schema` for a 1,000-node tree,", severity: :low) {
+  body(text: """
+    **web, `erx_ui_model:pair/3`, `delta/2` and `erx_ui_schema` for a 1,000-node tree,** and a tree's first attachment over several 64 KiB updates. Settled by time per call on HVF and the attachment's time over the UART host link; fix: keep the delta from the server's operations instead of comparing models.
+    """).
+}

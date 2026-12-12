@@ -1,0 +1,9 @@
+item(id: :pin_control_pins_per_app, title: "pin control, pins per app", severity: :low) {
+  body(text: """
+    pin control, pins per app ([design-packaging.md](design-packaging.md#the-declaration)): every app shares the
+    app template's `gpio` scope. If two apps of one image need different pins, the `apps` row offers pins and a
+    declaration chooses among them, one app to a pin, as `gatt` chooses GATT services.
+    """).
+  see(target: "docs/design-packaging.md#the-declaration").
+  tag(name: :planned_feature).
+}

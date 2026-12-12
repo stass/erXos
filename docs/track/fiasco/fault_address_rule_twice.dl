@@ -1,0 +1,13 @@
+item(id: :fault_address_rule_twice, title: "the fault-address rule twice", severity: :low) {
+  body(text: """
+    the fault-address rule twice: `erx_fiasco_exception_addr` (`liberx/backend/fiasco/arch/aarch64/exception.c`)
+    and the machine stop's `stop_fault_addr` (`fiasco/kernel/src/erx/erx_machine_stop.cpp`) both keep FAR_EL1 for the
+    aborts and watchpoints whose FnV is clear, because the kernel sees no erXos header outside the cores' seam
+    (`include/erx/core`, `tools/lib/erx/core_archive.rb`), where the check-arch-terms rule keeps the syndrome's
+    names out. A seam directory for each architecture's headers (`include/erx/arch/aarch64/`, a binding root
+    already) would let one header serve both. Or, for a domain's faults, Fiasco's user entry
+    (`Thread::arm_esr_entry`, `kern/arm/thread-arm.cpp`, which already zeroes the address for other classes) could
+    zero it where FnV is set, and liberx's copy would go.
+    """).
+  tag(name: :security_residual).
+}

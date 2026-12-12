@@ -1,0 +1,22 @@
+item(id: :pcie_domain_device_service_start_other, title: "PCIe domain and device service, the start's other side", severity: :medium) {
+  body(text: """
+    PCIe domain and device service, the start's other side (`erlang/apps/erx_pcie/src/erx_pcie_enumerator.erl`,
+    `erlang/apps/erx_domain/src/erx_devices_pci.erl`, `abi/services/pci_bus.txt`, `pci.txt`, `pcie.txt`,
+    [design-pcie.md](design-pcie.md#facets)): the enumerator runs its start and serves `set` and `reset` over its
+    edge on the host, and on the target opens an ECAM bridge's driver over its given record and calls `pci_bus`
+    through the facet `erx:cap/1` finds; its mint (`erx_pcie_facet`) grants `pcie` to the system domain. The device service's PCIe process (`erx_devices_pci`) applies
+    `erx_devices_pci_core` behind the `pci_bus` and `pci` facets (`erx_pci_bus_facet`, `erx_pci_facet`, minted in
+    front of the domain service and forwarding to the registered process), takes every domain's end from the domain
+    service's forward, answers `report` after `erx_domain:await_grant(pcie, D)` with the incarnation written to the
+    catalogue's `answered` first, and after a restart begins `synced` from it. The domain service serves `pci_bus`
+    and `pci`, whose service rows the shared development manifest declares, and the manifest check holds the three
+    interfaces' servers and grantees to design-pcie.md's "The manifest". `firmware` queues each request for a bridge
+    the library holds and hands it to the linked firmware worker (`erx_firmware_worker`), which calls `erx_domain_lib:firmware/2` one at a
+    time (design-system.md, "Firmware requests"). Still to build: the worker's reductions returned with its answer, for
+    the reply's cost that admission by measured share charges (the `erx_facet.erl` item); the identity check
+    of a reported function against its row's compatible string ("The catalogue and gives"); and the `pcie` QEMU
+    suite's cases beyond walk-and-report and hold (design-pcie.md, "The `pcie` QEMU suite").
+    """).
+  see(target: "docs/design-pcie.md#facets").
+  tag(name: :stopgap_replacement).
+}

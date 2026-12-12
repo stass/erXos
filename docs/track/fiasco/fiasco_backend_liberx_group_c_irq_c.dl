@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_liberx_group_c_irq_c, title: "Fiasco backend, `liberx/backend/fiasco/group.c`, `irq.c`", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/group.c`, `irq.c`: a task's dispatcher index is never cleared, so a task
+    that named an ordinary thread its dispatcher and let it exit would have later binds made to whatever thread takes
+    the index. The backend's own dispatcher never exits. A waiting bind is made only because `erx_fiasco_group_join`
+    and `erx_fiasco_dispatcher_set_body`, the two writers of a row's group and dispatcher, both call
+    `erx_fiasco_irq_group_ready`; one setter for both would make that hold by construction.
+    """).
+  tag(name: :stopgap_replacement).
+}

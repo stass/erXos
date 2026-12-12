@@ -1,0 +1,13 @@
+item(id: :wifi_records_network_is_named_in_by_ssid, title: "WiFi records: a network is named in `/proc` by its SSID, so the SSID `status` encodes...", severity: :low) {
+  body(text: """
+    WiFi records (`erx_wifi_records:network/3`): a network is named in `/proc`
+    by its SSID, so the SSID `status` encodes to the entry `status`, which
+    `erx_procfs_core:walk/3` takes as `/proc/wifi/networks`' own status file; that
+    network's record cannot be reached, and `%73tatus` is refused as not canonical. No
+    `/proc` rule escapes a name equal to a file the tree writes; the fix is the one
+    [docs/track/inspection](docs/track/inspection) records for a module named `status`, in
+    `erx_schema:segment_text/1`'s generator and `erx_procfs_core:child/2`.
+    """).
+  see(target: "docs/track/inspection/README.md").
+  tag(name: :bug).
+}

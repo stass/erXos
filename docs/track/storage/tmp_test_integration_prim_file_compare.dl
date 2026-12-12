@@ -1,0 +1,12 @@
+item(id: :tmp_test_integration_prim_file_compare, title: "/tmp, `test/integration/prim_file_compare.erl` `tmp_processes/1`...", severity: :medium) {
+  body(text: """
+    /tmp, `test/integration/prim_file_compare.erl` `tmp_processes/1` (`:1513`):
+    `RuntimePrimFileTest#test_tmp_serves_the_domain`, run by `make check-runtime-hosted`, fails on "tmpx old owners
+    counted" (`:1463`, at least three processes under the old tree before the kill), in two runs out of two on the
+    tree of commit 3c5b79691 with a freshly built hosted runtime, so the console and line-editor changes after it
+    did not cause it. Either the tree no longer links its grant process the way `tmp_processes/1` walks (its
+    supervisor's `grant` child and that child's links), or the count of three is stale; find which, and fix the
+    walk or the tree, so the restart cases after it check every old owner again.
+    """).
+  tag(name: :bug).
+}

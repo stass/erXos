@@ -1,0 +1,6 @@
+item(id: :n_0_2_on_fiasco_one_shot_timer_on, title: "0.2 on Fiasco, the one-shot timer on the Raspberry Pi 4", severity: :medium) {
+  body(text: """
+    **0.2 on Fiasco, the one-shot timer on the Raspberry Pi 4** (`config/fiasco/kernel.defconfig`): the decision to run Fiasco one-shot rests on HVF numbers alone. Run the `bench` suite on the Pi 4 with the periodic and the one-shot kernel, three boots each, and record idle timer interrupts per CPU, idle power, and the paths that wait for an RCU grace period, such as a thread's exit until it is reaped. A CPU with RCU work pending never enters tickless idle: an idle one drives the work at once ([RCU from idle](design-fiasco.md#the-releases-fiasco-build)), and a busy one from its 1 ms RCU tick, which may take two ticks (one to see the new batch, one to report the quiescent state) plus the callbacks, in either timer mode. The floor is lowered only if these show it in the p99.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-fiasco-build").
+}

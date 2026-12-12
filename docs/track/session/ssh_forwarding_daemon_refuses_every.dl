@@ -1,0 +1,10 @@
+item(id: :ssh_forwarding_daemon_refuses_every, title: "SSH, forwarding: the daemon refuses every forwarding request, since a forwarded...", severity: :medium) {
+  body(text: """
+    SSH, forwarding ([design-ssh.md](design-ssh.md#channel-policy)):
+    the daemon refuses every forwarding request, since a forwarded
+    connection would use the SSH domain's `net` grant. Design it to run in
+    the principal's session, as SFTP runs, on the session's own `net` grant.
+    """).
+  see(target: "docs/design-ssh.md#channel-policy").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,6 @@
+item(id: :erts_two_clock_reads_per_dirty_i_o_call, title: "ERTS, two clock reads per dirty I/O call", severity: :low) {
+  body(text: """
+    **ERTS, two clock reads per dirty I/O call.** `erts_dirty_process_main` (`otp/erts/emulator/beam/beam_common.c`) charges every dirty call its elapsed time (edit 68 of [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)), two `erx_clock_ns` reads per call, a short `prim_file` read included. Settled by `erts_debug:dirty_io(scheduler, type)` and small `file:read/2` calls in a loop, with and without the charge. Fix if it shows: take the hand-back read from the scheduler's cached `last_monotonic_time`.
+    """).
+  see(target: "docs/design-runtime.md#the-edits-outside-syserxos").
+}

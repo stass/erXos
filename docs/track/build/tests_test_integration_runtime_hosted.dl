@@ -1,0 +1,8 @@
+item(id: :tests_test_integration_runtime_hosted, title: "tests, `test/integration/runtime_hosted_smoke_test.rb`...", severity: :low) {
+  body(text: """
+    tests, `test/integration/runtime_hosted_smoke_test.rb`,
+    `test_a_module_reloaded_in_a_loop_on_four_schedulers_never_runs_stale_code`: its 60 s wait for the
+    next prompt fails at a host load average near 80. Give the wait a deadline that fits the load.
+    """).
+  tag(name: :stopgap_replacement).
+}

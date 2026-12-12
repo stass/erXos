@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_liberx_core_park_table_h, title: "Fiasco backend, `liberx/backend/core/park_table.h` and `park_table.c`", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/core/park_table.h` (`listed`) and `park_table.c`: a group holds at
+    most 64 IRQ objects, since `listed` is a 64-bit map with one bit per object and the file
+    asserts `ERX_BACKEND_PARK_OBJECTS_MAX <= 64`. A group that would need a 65th doorbell is refused with an error:
+    the session's group, which holds one per program port (`erx_program_drv.c`), the connections' bells and
+    every end a session process holds, so a session runs about 30 programs with writers; or a program holding
+    64 or more pipe ends and its channel bell. The 65-writer case therefore waits for erXos's kernel. Not worked around
+    on Fiasco.
+    """).
+  tag(name: :bug).
+}

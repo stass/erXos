@@ -1,0 +1,16 @@
+item(id: :fiasco_backend_contiguous_object_liberx, title: "Fiasco backend, `liberx/backend/fiasco/service_task.c` and the contiguous object of `vm.c`", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/service_task.c` (`erx_fiasco_task_mem_dma_body`) and the contiguous
+    object of `vm.c`: the object does not record `bus - cpu`, so `erx_mem_dma_addr` gives a device the CPU address
+    of its memory, where [design-device-tree.md](design-device-tree.md) ("The `given` record") and
+    [design-device-dma.md](design-device-dma.md) ("Device addresses and reach") have it give the bus address.
+    Until it does, `erx_boot_dma_absent` (`liberx/backend/core/boot_manifest.c`) refuses a device whose DMA range has
+    bus addresses unlike its CPU addresses, with the reason `offset`, and the device gets no DMA memory: the Raspberry
+    Pi 4's EMMC2 (unit `sd`, config/platforms/raspi4b.json), whose bus addresses start at 0xc0000000, gets none of
+    its 1 MiB and moves blocks by programmed I/O. Record
+    the offset in the object the root makes from the tree's range, and drop `offset`.
+    """).
+  see(target: "docs/design-device-tree.md").
+  see(target: "docs/design-device-dma.md").
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_reads_walk_node_tree_once, title: "storage, F2FS's reads walk the node tree once per block", severity: :low) {
+  body(text: """
+    **storage, F2FS's reads walk the node tree once per block** ([design-f2fs.md](design-f2fs.md#inodes)): `erx_f2fs_core:read/5` decodes each node it crosses once, but a need restarts the read from its start and asks one node a round, so a read across many direct nodes walks its blocks again for every node it asks. Settled by timing a 1 MiB read of a file held in direct and indirect nodes on the host against one within the address array; if it matters, the volume's node cache keeps decoded nodes and a read walks each node once.
+    """).
+  see(target: "docs/design-f2fs.md#inodes").
+}

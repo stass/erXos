@@ -1,0 +1,12 @@
+item(id: :c_verification_beyond_budget_capability, title: "C verification beyond the budget and capability pilot", severity: :medium) {
+  body(text: """
+    **C verification beyond the budget and capability pilot.**
+    Evaluate the funnel's verdict over a bounded export table if the CBMC
+    pilot demonstrates useful assurance at maintainable cost. State input,
+    compiler and concurrency assumptions, retain an independent oracle, and
+    report bounded results as bounded. The benefit is checking the actual
+    admission code; the cost is a larger harness and model-to-code maintenance.
+    Owner: [protocol verification](design-verification.md#focused-tool-evaluations).
+    """).
+  see(target: "docs/design-verification.md#focused-tool-evaluations").
+}

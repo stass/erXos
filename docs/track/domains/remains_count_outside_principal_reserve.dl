@@ -1,0 +1,10 @@
+item(id: :remains_count_outside_principal_reserve, title: "Remains count outside a principal's reserve even when their row is down, so on...", severity: :low) {
+  body(text: """
+    Remains count outside a principal's reserve even when their row is
+    down, so on `config/manifest/qemu-virt-development.txt` root's re-login
+    is refused while two configured domains are down with survivors that
+    have not answered `connection_down`; the refusal ends when a survivor
+    answers. Size the system principal's slack for it, or accept it.
+    """).
+  tag(name: :stopgap_replacement).
+}

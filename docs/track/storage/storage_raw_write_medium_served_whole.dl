@@ -1,0 +1,6 @@
+item(id: :storage_raw_write_medium_served_whole, title: "storage, a raw write to `s1.data` of a medium served whole leaves the table unread", severity: :medium) {
+  body(text: """
+    storage, a raw write to `s1.data` of a medium served whole leaves the table unread (`erx_media_raw:cover/1`, `erx_media_drive:volume_returned/2`): a medium with no table, or with an MBR that lists no entry, is served as one volume over sector 0, and a writing open of `s1.data` takes only that volume, so a table written through it (fdisk or `gpart` pointed at the file) is not read until the medium is put back, and `status` shows the old table meanwhile. Derive the cover from the volume's range: a volume over a sector the table occupies takes the medium, as a writing open of `data` does.
+    """).
+  tag(name: :bug).
+}

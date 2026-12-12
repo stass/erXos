@@ -1,0 +1,6 @@
+item(id: :bench_row_compares_long_mean_with_short, title: "bench, `nullcall`'s `kernel` row compares a long mean with a short window", severity: :low) {
+  body(text: """
+    **bench, `nullcall`'s `kernel` row compares a long mean with a short window.** The erXos cell's mean covers 640,000 calls over about 30 ms and takes in every host interruption, so it moves from run to run (60.1 ns in a run with one 1.7 ms batch, 46.5 ns in the next, both on `6f199667b`), while `syscallbench` prints one window of 10,000 calls, about 0.34 ms, with no warm-up. The side-by-side table puts the two side by side unqualified. Settle by reading, for the comparison, the erXos cell's median of 10,000-call windows beside the L4Re row, and decide in [design-bench.md](design-bench.md) whether the table shows it.
+    """).
+  see(target: "docs/design-bench.md").
+}

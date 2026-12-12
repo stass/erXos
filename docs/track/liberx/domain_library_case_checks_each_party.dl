@@ -1,0 +1,8 @@
+item(id: :domain_library_case_checks_each_party, title: "domain library, `test/guest/native_domain`: the case checks each party's connection...", severity: :low) {
+  body(text: """
+    domain library, `test/guest/native_domain` (`case_link`): the case checks each
+    party's connection values only as present and its labels; no party maps its sides or
+    triggers the other's bell, so a swapped side or peer side would pass.
+    """).
+  tag(name: :bug).
+}

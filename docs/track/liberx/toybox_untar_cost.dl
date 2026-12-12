@@ -1,0 +1,11 @@
+item(id: :toybox_untar_cost, title: "The posix untar row takes about a hundred times Linux's time", severity: :medium) {
+  body(text: """
+    On erXos (QEMU HVF, 1 CPU) toybox's `tar xf` of the bench corpus's archive (50
+    directories of 20 files) into `/tmp` has a median of 1305 ms, where Linux's takes
+    12.12 ms. Unmeasured: how the time splits between the file requests' round trips
+    (each create, write, close, `lchown`, `chmod` and `utimensat` is a request to the
+    session's `/tmp` owner), the archive's reads from `/bench`, and `tar`'s spawn. Split
+    it into legs before choosing a fix (CLAUDE.md, "Diagnose before you prescribe").
+    """).
+  see(target: "bench/peer/erx_peer_bench.c").
+}

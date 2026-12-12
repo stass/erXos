@@ -1,0 +1,10 @@
+item(id: :ring_console_core_erx_write, title: "Ring console core, `erx_console_ring_write`", severity: :low) {
+  body(text: """
+    Ring console core, `erx_console_ring_write` (`kernel/core/console_ring.c`): once the ring
+    is full, the newline that opens each Fiasco warning (`WARNX`) is a line of its own that the core
+    counts as lost, and the warning's text is counted again, so the loss line overstates the lines
+    lost (a run of 256 warnings, 69 written out, reported 362 lost). A segment that only ends an
+    empty line should be neither stored nor counted; the case should then pin N.
+    """).
+  tag(name: :bug).
+}

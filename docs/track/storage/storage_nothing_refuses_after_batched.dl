@@ -1,0 +1,6 @@
+item(id: :storage_nothing_refuses_after_batched, title: "storage, \"nothing refuses after batched\" holds by convention in a FAT volume's requests", severity: :medium) {
+  body(text: """
+    storage, "nothing refuses after batched" holds by convention in a FAT volume's requests (`erx_media_volume:request/2`, `batched/2`): every lookup and the table's room are checked before `batched/2`, and a refusal from inside it leaves as `refused_after` with the state the commit left, but nothing in the code's shape stops a later edit from adding a check after it, which would answer an error for a change the medium already holds. The fix by construction splits each request into a check phase that may refuse and returns the change, and an apply phase that cannot; it is not cheap, since `erx_fat_dir`'s changes decide `enospc`, `eexist` and `full` while they apply, so their checks would have to move out of them too.
+    """).
+  tag(name: :bug).
+}

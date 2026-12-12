@@ -1,0 +1,11 @@
+item(id: :programs_program_seam_keeps_two_lists_by, title: "programs, the program's seam keeps two lists by hand", severity: :low) {
+  body(text: """
+    programs, the program's seam keeps two lists by hand (`liberx/backend/fiasco/program_task.c`,
+    `erx_fiasco_libc_fd`): the calls it hands back to musl's rows (`musl/src/internal/erxos/syscall.c`), which must name
+    every row that names no descriptor, and the calls that name a descriptor, which answer `EBADF` for one the table does
+    not hold. Both fail safe, with `ENOSYS`: a new musl row is unreachable from a program until the hand-back list names
+    it, and an unlisted descriptor call answers `ENOSYS`, not `EBADF`. Generate both from one table of musl's calls with
+    the argument that names a descriptor, or have musl's descriptor-free rows be one function the seam hands back to.
+    """).
+  tag(name: :bug).
+}

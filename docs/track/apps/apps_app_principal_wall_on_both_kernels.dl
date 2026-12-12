@@ -1,0 +1,14 @@
+item(id: :apps_app_principal_wall_on_both_kernels, title: "apps, an app principal's wall on both kernels", severity: :high) {
+  body(text: """
+    apps, an app principal's wall on both kernels (`liberx/system/dom_boot.c`, `erx_domain_core.erl`):
+    the domain library carves each app principal's budget at boot as an elastic budget with no guarantee, which
+    Fiasco makes a wall of nothing. Carve none at boot; the domain service carves the principal's wall from
+    `apps` at each session's start, at the declared memory plus the session's outer budget, and destroys it
+    once that session has retired, with the tests of
+    [design-packaging.md](design-packaging.md#verification-and-testing) of the principal's wall. The
+    same file creates the `apps` budget and every manifest principal's budget with kind `ERX_BUDGET_ELASTIC` and
+    the guarantee equal to the cap, where the design makes each a wall, `ERX_BUDGET_WALL`.
+    """).
+  see(target: "docs/design-packaging.md#verification-and-testing").
+  tag(name: :major_initiative).
+}

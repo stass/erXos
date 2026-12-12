@@ -1,0 +1,9 @@
+item(id: :bluetooth_what_handler_hears, title: "bluetooth, what a handler hears", severity: :medium) {
+  body(text: """
+    bluetooth, what a handler hears (`erx_gatt_registry`; docs/design-bluetooth.md "The `ble` facet"):
+    `write` and `subscribed` name the characteristic without its service, though a handler may handle several
+    services whose characteristics share a name.
+    Settle it in the design: the key in the events, or one service a handler.
+    """).
+  tag(name: :planned_feature).
+}

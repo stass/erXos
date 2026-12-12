@@ -1,0 +1,7 @@
+item(id: :abi_hold_same_value_erx_txt_group, title: "abi, `abi/erx_abi.txt`: `group_executors` and `group_executors_max` hold the same value", severity: :low) {
+  body(text: """
+    abi, `abi/erx_abi.txt`: `group_executors` and `group_executors_max` hold the same value. Keep one, and
+    update whichever of `design-kernel.md` and `design-scheduler.md` then disagrees.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :client_learns_where_pointer_is_erlang, title: "`erlang/apps/erx_display/src/erx_wm_rio.erl`: a client learns where the pointer is...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_wm_rio.erl` (security residual): a client learns where the pointer is
+    while it crosses its window and can raise or move its window under it with `wctl`, so the user's next click
+    picks that window, as under rio. The same race steers a menu command's naming press, which acts on the window
+    under the press when it comes: a client that hides or moves its window, or opens a new one, just before the
+    press can turn the user's `delete` aimed at it onto another session's window beneath, which then ends.
+    """).
+  tag(name: :stopgap_replacement).
+}

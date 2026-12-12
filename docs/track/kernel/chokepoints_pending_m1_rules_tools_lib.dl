@@ -1,0 +1,20 @@
+item(id: :chokepoints_pending_m1_rules_tools_lib, title: "chokepoints, the pending M1 rules of `tools/lib/erx/chokepoint_rules/`", severity: :high) {
+  body(text: """
+    chokepoints, the pending M1 rules of
+    `tools/lib/erx/chokepoint_rules/`: the object leg (no liberx target
+    object outside the fiasco backend references an `l4_` symbol or holds a
+    trap but the ABI's, read with `llvm-nm` and `llvm-objdump`; it also
+    closes the include-path gap the text rules cannot see, an `-I` flag
+    reaching l4sys's headers); the linked-kernel call-site reader the raw
+    allocator and pmem converter rules need; and the vector route. Each fails the check as
+    soon as a file it awaits lands, except the files it lists as existing
+    ([design-kernel.md](design-kernel.md#chokepoint-checks)). The native
+    roots build liberx's target objects (for example
+    `build/native-watchdog/root/liberx_backend_fiasco_end_how_c.o`), so the
+    object leg waits only on its reader; until it lands its exemptions, the
+    groups' `unchecked_objects`, grow with every new liberx source, and
+    landing it deletes those lists.
+    """).
+  see(target: "docs/design-kernel.md#chokepoint-checks").
+  tag(name: :planned_feature).
+}

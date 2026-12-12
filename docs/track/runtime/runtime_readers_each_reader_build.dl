@@ -1,0 +1,13 @@
+item(id: :runtime_readers_each_reader_build, title: "runtime readers: each reader of build/runtime takes the shared lock at its own site...", severity: :medium) {
+  body(text: """
+    runtime readers (`tools/lib/erx/runtime.rb` `Runtime.reading`): each reader of build/runtime takes the
+    shared lock at its own site (`tools/erx`, `OracleHosted#run`, `ProductionImage#assemble`, `NativeDomain`,
+    `Programs`, the hosted tests), so a new reader that forgets it reads unlocked, and only the hosted tests have a
+    source check. A native reader also does not check, inside its read, that the tree still holds the build it
+    follows: flock cannot downgrade atomically, so another run may rebuild, or leave a failed build, between the two.
+    Making `Runtime#build` yield the build to a block under the shared hold, checking the kind's build record there,
+    and keeping the output paths reachable only through it would make both hold by construction. Whether macOS flock
+    lets a stream of overlapping readers starve a waiting build is unverified.
+    """).
+  tag(name: :bug).
+}

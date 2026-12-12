@@ -1,0 +1,10 @@
+item(id: :shell_erx_shell_erx_shell_jobs, title: "shell, `erx_shell` and `erx_shell_jobs`", severity: :medium) {
+  body(text: """
+    shell, `erx_shell` (`above_terminal/1`) and `erx_shell_jobs` (`above/2`): the flag that
+    gives the console the terminal while `erl` runs is a boolean the caller sets back in a `try ... after`,
+    so a stage running `erl` that is killed leaves the line's terminal with the console until the line
+    ends, and two `erl` in one line share the flag. Monitor each caller of `{above, true}` and keep the
+    live callers in the line, so the console holds while the set is not empty.
+    """).
+  tag(name: :bug).
+}

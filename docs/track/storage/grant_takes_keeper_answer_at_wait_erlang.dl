@@ -1,0 +1,10 @@
+item(id: :grant_takes_keeper_answer_at_wait_erlang, title: "`erlang/apps/erx_files/src/erx_fs.erl`: a grant takes a keeper's answer at its wait's...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_files/src/erx_fs.erl`: a grant takes a keeper's answer at its wait's alias and a fid
+    owner's `DOWN` by matching Erlang references, which a process that can guess one can forge (`list_to_ref/1` on the
+    server's node, a crafted external term from a client node). A forged answer can only answer the client's own request
+    in flight early, and a forged `DOWN` clunk a fid early. Bind both to the sender when erXos's kernel carries a
+    sender with each message.
+    """).
+  tag(name: :security_residual).
+}

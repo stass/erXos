@@ -1,0 +1,9 @@
+item(id: :live_shortcuts_collision_test, title: "live, the shortcuts' collision test", severity: :medium) {
+  body(text: """
+    live, the shortcuts' collision test (`test/erlang/erx_shortcut_tests.erl`): the shell's commands
+    come from `shell:local_func/0`, which leaves out `ft`, `td` and `exit` that `local_func/8` handles before
+    `shell_default`; derive the names from `local_func/8`'s clauses, in the collision check and in the
+    resolution test's names.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :session_window_terminal_relay, title: "session, a window's terminal relay", severity: :medium) {
+  body(text: """
+    session, a window's terminal relay (`erlang/apps/erx_session/src/erx_session_relay.erl`,
+    `handle_info/2`): a relay whose master is in the session's own domain takes every plain message it
+    does not otherwise know as its master's, and its pid travels in every open, so any process of the
+    domain that holds an open can send it master messages (input, a hangup, a size). Acceptable for Phase
+    1's trusted domains. Fix: the relay names the reference of its monitor of the master in its `tty_open`,
+    and the master tags each message with it, which the relay requires.
+    """).
+  tag(name: :security_residual).
+}

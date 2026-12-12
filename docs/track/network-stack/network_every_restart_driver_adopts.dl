@@ -1,0 +1,11 @@
+item(id: :network_every_restart_driver_adopts, title: "network, `erx_tap`: every restart of the driver adopts the integer N again, so once...", severity: :medium) {
+  body(text: """
+    network, `erx_tap` (`fd => N`): every restart of the driver adopts the integer N
+    again, so once N's holder closes it (an OTP socket closes with its controlling process), the
+    next descriptor the node opens under that number (a connection, a file) is adopted, made
+    non-blocking and written frames to. Adopt once into a resource a long-lived process owns and
+    give each driver start a copy of that, or record `st_dev`/`st_ino` at the first adoption and
+    refuse a restart whose descriptor differs.
+    """).
+  tag(name: :bug).
+}

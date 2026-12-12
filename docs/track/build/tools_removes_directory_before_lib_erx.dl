@@ -1,0 +1,6 @@
+item(id: :tools_removes_directory_before_lib_erx, title: "tools, `tools/lib/erx/boot_image.rb`: `BootImage#build` removes its directory before...", severity: :low) {
+  body(text: """
+    tools, `tools/lib/erx/boot_image.rb`: `BootImage#build` removes its directory before `OutputDirectory.prepare` checks the path, so a `build/` that links out of the tree has the linked directory removed. Clear it through a check first, as `ProductionImage.clear_directory` does, with a test like `production_image_test.rb`'s link test.
+    """).
+  tag(name: :bug).
+}

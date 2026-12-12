@@ -1,0 +1,9 @@
+item(id: :storage_mount_allowance, title: "storage, the mount's allowance", severity: :medium) {
+  body(text: """
+    storage, the mount's allowance (`erx_storage_data`, `?ALLOWANCE`): a fixed 8 MiB, which covers the SIT
+    of a partition up to about 100 GiB; once partition growth gives the data window a larger card's end, the first
+    boot formats it and every mount then fails with `enomem`, and the partition is no longer fresh. Derive the
+    allowance from the window's length, or refuse the geometry before the format's first write.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,8 @@
+item(id: :usb_bus_core_seeded_depths, title: "USB, the bus core's seeded depths", severity: :medium) {
+  body(text: """
+    USB, the bus core's seeded depths (`test/host/erx_usb_bus_core_test.rb`): each exploration seed names a
+    depth that must lie within one of the test module's `?DEPTHS`, and nothing checks that; export the depths and have
+    the host test assert it, so dropping a depth from the module cannot leave a seed caught only by its own run.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,16 @@
+item(id: :storage_domain_volume_block_driver, title: "Storage domain, the volume's and the block driver's failures end the whole domain", severity: :medium) {
+  body(text: """
+    Storage domain, the volume's and the block driver's failures end the whole domain
+    (`erx_storage_data.erl`, `erx_storage_sup.erl`, `erx_blk_sup.erl`): any end of
+    the F2FS volume process or the `/data` grant, and any end of the block driver's device or
+    partition process, a malformed completion (a broken queue) included, ends the storage
+    domain, the block driver and every window it serves with it, and after `restarts 5`
+    within `restart_period_s 600` the domain is held until its next start is due. The system domain and root's
+    session reach `/data` through the `data` facet, so a client whose requests can end
+    the volume process, or break the volume, six times in a minute takes down
+    every partition's driver, not only `/data`. The facet's design bounds what a client can make the grant do (its own lane).
+    A device that fails six
+    times in ten minutes keeps the domain down too.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,18 @@
+item(id: :network_virtio_net_transport_small, title: "network, virtio-net transport, small points", severity: :low) {
+  body(text: """
+    network, virtio-net transport, small points: the manifest check accepts a network device held
+    by any domain, not only the system domain or the network domain; `VIRTIO_NET_F_MTU` is
+    negotiated even when the device's MTU is above 1,500, the most the receive buffers hold: the
+    transport clamps the MTU and drops longer frames as `too_long`, but should not take the feature; a multicast or zero device MAC is
+    taken as the interface's address; `refill/2`'s `{ok, T}` match after a completion batch ends
+    the driver with a badmatch rather than a named reason; the harness (`net_device.rb`) does not
+    check the IP and ICMP checksums of the guest's replies; `free_port` can race another process
+    for the port it found, and `Link#await` takes a frame from any local sender; `Link#send`
+    shadows `Object#send`; `tx_limit` is the queue size although a frame takes up to four
+    descriptors, so `full` comes before the credit runs out; `init/1` turns any exception into
+    `ignore`, a programming error included; the interrupt status bits are written by hand, as in
+    `erx_blk`, not generated from `abi/formats/virtio.txt`; `erx_net_if` has no `format_status/1`
+    that keeps queued packets out of a crash report, as `erx_net_driver` has.
+    """).
+  tag(name: :bug).
+}

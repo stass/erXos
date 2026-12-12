@@ -1,0 +1,11 @@
+item(id: :ssh_job_relay_sends, title: "SSH, the job relay's sends", severity: :low) {
+  body(text: """
+    SSH, the job relay's sends
+    (`erlang/apps/erx_tty_line/src/erx_ssh_job.erl`): a relay sending to a
+    channel of the SSH domain can be suspended by a busy queue to that
+    domain ([design-domains.md](design-domains.md#the-peer)); send with
+    `nosuspend` or state the wait in design-ssh.md.
+    """).
+  see(target: "docs/design-domains.md#the-peer").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,8 @@
+item(id: :storage_crash_states_runs_never_free_or, title: "storage, the crash-states runs never free or allocate a FAT chain across a FAT sector", severity: :medium) {
+  body(text: """
+    storage, the crash-states runs never free or allocate a FAT chain across a FAT sector (`test/fixtures/fat_volumes.rb`, `test/erlang/erx_crash_workloads.erl`): [design-crash-states.md](design-crash-states.md) names a second file set whose file's chain crosses a FAT sector of each image and ends at a sector's last entry, removed, truncated to one cluster and extended under `seq-1`, with its two seeded faults; it is not built, and the file set's chains are ten clusters at most. The release rounds and the crossing links of [design-storage.md](design-storage.md#removable-media-fat) ("Each FAT sector stands alone within its step") are checked meanwhile by `erx_fat_alloc_tests:a_release_cut_anywhere_passes_the_ownership_check_test_`, which lays every subset of each release step's FAT sector writes over fsimg's images and runs `erx_fat:check/1`, and by `batches_keep_every_chain_whole_at_every_cut_test_`, which runs the same check of every subset of each release step over the first FAT of its random batches.
+    """).
+  see(target: "docs/design-crash-states.md").
+  see(target: "docs/design-storage.md#removable-media-fat").
+  tag(name: :bug).
+}

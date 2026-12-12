@@ -1,0 +1,20 @@
+item(id: :domains_funnel_sender_rule, title: "domains, the funnel's sender rule", severity: :high) {
+  body(text: """
+    domains, the funnel's sender rule (`liberx/erx_funnel.c` `sender_rule`,
+    docs/design-domains.md "The funnel", step 4): a link or monitor of a pid of an ended
+    domain, sent once a later domain of its name is connected, ends the connection. The later
+    domain's funnel finds the target dead and has ERTS answer noproc, and ERTS's answer
+    (`PAYLOAD_EXIT`, or `PAYLOAD_MONITOR_P_EXIT` from `erts_dsig_send_m_exit`) names the dead
+    pid as its sender, as stock ERTS does; that pid carries the ended domain's id, so the
+    asker's sender rule finds a sending pid of another creation and refuses the frame as
+    malformed. A client that keeps a monitor on a service domain's process and monitors it
+    again after the service's domain was replaced is enough. Seen in the system_domain
+    suite's later-domain step with a monitor in place of its message. Two fixes: the asking
+    runtime answers a link or monitor of a pid whose creation is not its connected entry's
+    itself, with noproc and no frame, as stock ERTS does for its own node's earlier runs
+    (recommended: no rule changes, and nothing a stock test sees); or the sender rule admits,
+    in those two answers alone, a pid of the lane's node name with an earlier id, which lets a
+    later domain report deaths of its name's ended domains. The user decides.
+    """).
+  tag(name: :bug).
+}

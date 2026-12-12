@@ -1,0 +1,12 @@
+item(id: :runtime_device_nif, title: "runtime, the device NIF", severity: :medium) {
+  body(text: """
+    runtime, the device NIF: `erx_device_record` reads a given PCIe function's `-erx_record function`
+    record ([design-pcie.md](design-pcie.md#the-catalogue-and-gives)) with its first placed BAR's window and an
+    MSI-X route's message and table, checked to lie in that BAR, but nothing writes the table from it yet; have
+    the NIF write it after the driver's reset, and give a driver a window per placed BAR when one needs more than
+    BAR 0. A confined function's DMA window by its requester id
+    waits for erXos's kernel, as every DMA window does.
+    """).
+  see(target: "docs/design-pcie.md#the-catalogue-and-gives").
+  tag(name: :bug).
+}

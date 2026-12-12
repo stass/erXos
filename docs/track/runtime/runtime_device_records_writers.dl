@@ -1,0 +1,13 @@
+item(id: :runtime_device_records_writers, title: "runtime, the device records' writers", severity: :medium) {
+  body(text: """
+    runtime, the device records' writers (`liberx/backend/core/boot_manifest.c`'s `-erx_record device`, the root's
+    `-erx_record console`, the domain library's and `runtime_entry.c`'s `-erx_record given`, and `erx_device_record`): no record
+    carries the page run its unit's windows cover, which
+    [design-shared-devices.md](design-shared-devices.md#pages-inside-a-domain) gives it. The device NIF maps each
+    record's own pages as its run (`erx_device.c`, `take_window`), so records over one page share its mapping, but a
+    record whose pages meet a run without equalling it is `ebusy`. Write the run from the boot view's unit relation
+    into every record form, and read it in `erx_device_record`.
+    """).
+  see(target: "docs/design-shared-devices.md#pages-inside-a-domain").
+  tag(name: :planned_feature).
+}

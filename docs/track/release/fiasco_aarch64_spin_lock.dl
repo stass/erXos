@@ -1,0 +1,15 @@
+# Every other risk the design accepts is stated in its
+# [threat model](docs/design.md#threat-model) and in each subsystem
+# document's "residual risks accepted" paragraph.
+
+item(id: :fiasco_aarch64_spin_lock, title: "Fiasco, AArch64 spin lock", severity: :low) {
+  body(text: """
+    Fiasco, AArch64 spin lock: every kernel spin-lock release ends with `SEV`
+    (docs/design-fiasco.md, "The spin lock's event"), and Fiasco leaves user-mode `WFE`
+    untrapped, so a user thread looping on `WFE` and the counter can count the kernel's lock
+    releases on every CPU, including those made for other domains: a coarse side channel, beside
+    the covert one user-mode `SEV` already gives. Trapping user-mode `WFE`, or erXos's kernel,
+    closes it.
+    """).
+  tag(name: :security_residual).
+}

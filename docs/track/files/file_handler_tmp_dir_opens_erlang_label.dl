@@ -1,0 +1,15 @@
+item(id: :file_handler_tmp_dir_opens_erlang_label, title: "files, a /tmp directory the handler opens is still the session Erlang's open, outside the program pool", severity: :high) {
+  tag(name: :security_residual).
+  body(text: """
+    A directory a program opens on /tmp is a handler open: the gate leaves it to the handler,
+    and the handler's description opens it through erx_core_file as the session Erlang's image,
+    since liberx holds no directory as a core open (liberx/program/file.c, path_take: openat and
+    fchdir from a core open answer ENOTDIR). So up to prog_fds_max directory opens per program,
+    more than the 96 rows the Erlang keeps, count against neither the program's opens nor the
+    programs' pool. The design's route makes them core opens too, with the place control for
+    openat and fchdir from one (design-file-requests.md, "The handler's places"); the open
+    control already answers EISDIR for a directory, which is where it would take them.
+    Regression test: tmppool opening directories in place of files.
+    """).
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+}

@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_liberx_vm_c_erx_vm, title: "Fiasco backend, `liberx/backend/fiasco/vm.c`, `erx_fiasco_vm_contiguous_create`", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/vm.c`, `erx_fiasco_vm_contiguous_create`: a run taken by `erx_fiasco_contig_take`
+    is not given back when `object_fill` then refuses (no label left, or no pool page for the object's runs), so a
+    refused create leaves the run held. The pool is sized to the devices' declared total, so a held run leaves that
+    device's later give `ERX_ENOMEM` for the rest of the boot. No device learned the run's address, so clearing its
+    bits on the failure path is safe.
+    """).
+  tag(name: :stopgap_replacement).
+}

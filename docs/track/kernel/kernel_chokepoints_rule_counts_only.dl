@@ -1,0 +1,11 @@
+item(id: :kernel_chokepoints_rule_counts_only, title: "Kernel chokepoints, `tools/lib/erx/chokepoints.rb`: a `Callers` rule counts only...", severity: :medium) {
+  body(text: """
+    Kernel chokepoints, `tools/lib/erx/chokepoints.rb`: a `Callers`
+    rule counts only direct calls and tail jumps, not every relocation that
+    names its callee, so a core that takes the address of
+    `erx_cap_slot_clear` goes unseen (outside the cores
+    `cap-slot-clear-named` refuses any mention). Count every reference and
+    test an address-taken one.
+    """).
+  tag(name: :bug).
+}

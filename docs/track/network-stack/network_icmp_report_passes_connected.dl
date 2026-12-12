@@ -1,0 +1,9 @@
+item(id: :network_icmp_report_passes_connected, title: "network, `erx_udp_sock`: an ICMP report passes the connected socket's peer filter and...", severity: :low) {
+  body(text: """
+    network, `erx_udp_sock` (`erlang/apps/erx_net/src/erx_udp_sock.erl`, `from_peer/2`): an ICMP report
+    passes the connected socket's peer filter and holds receive credit until a `recv` drops it, so a host that
+    knows the port can fill the socket's 64 units between queries; drop reports on arrival, since the socket
+    never delivers them.
+    """).
+  tag(name: :planned_feature).
+}

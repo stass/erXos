@@ -1,0 +1,14 @@
+item(id: :security_f2fs_admits_any_node_own_volume, title: "security, F2FS admits any node of its own volume", severity: :medium) {
+  body(text: """
+    security, F2FS admits any node of its own volume (erx_f2fs_request, erx_f2fs_core):
+    a node is its nid and generation, so a stale node never reaches the next file at its nid, but
+    the generation is predictable and the volume admits a node no grant holds: a grant that
+    presents a node or handle after its own forget or clunk reaches that file while another grant
+    holds it, a handle with its old access. Only erx_fs's fid table keeps released nodes from being
+    presented. Fix by construction: admit a node only when the holds hold {Grant, Node}, with a
+    standing hold on the root, so the hold table is each grant's capability table
+    ([design-f2fs.md](design-f2fs.md#the-interface)).
+    """).
+  see(target: "docs/design-f2fs.md#the-interface").
+  tag(name: :planned_feature).
+}

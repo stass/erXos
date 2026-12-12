@@ -1,0 +1,10 @@
+item(id: :ssh_hardware_backed_login_keys, title: "SSH, hardware-backed login keys", severity: :low) {
+  body(text: """
+    SSH, hardware-backed login keys
+    ([design-ssh.md](design-ssh.md#risks-and-open-questions)): FIDO keys
+    (`sk-ssh-ed25519@openssh.com`) are not accepted; accepting them needs
+    their signed data, with its flags and counter, in the login facet's check.
+    """).
+  see(target: "docs/design-ssh.md#risks-and-open-questions").
+  tag(name: :planned_feature).
+}

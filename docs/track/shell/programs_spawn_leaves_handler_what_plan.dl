@@ -1,0 +1,12 @@
+item(id: :programs_spawn_leaves_handler_what_plan, title: "programs, a spawn leaves to the handler what the plan alone cannot settle", severity: :medium) {
+  body(text: """
+    programs, a spawn (`liberx/program/spawn_plan.c`; docs/design-programs.md, "Starting a program",
+    step 1) leaves to the handler what the plan alone cannot settle: each `addchdir` target checked in action order,
+    as FreeBSD's `chdir` fails a spawn with `ENOENT` or `ENOTDIR`, where the handler sees only the last; and argv or
+    env strings that are not UTF-8, or an env entry without `=`, which FreeBSD's `execve` takes but the startup
+    message's grammar (`abi/protocols/prog.txt`, `arg` and `env_var`) refuses, so the planner accepts a spawn whose
+    request the handler refuses as outside the grammar, ending the starter with `SIGSYS`. Either the protocol carries them as bytes or the planner refuses them with a
+    stated errno.
+    """).
+  tag(name: :bug).
+}

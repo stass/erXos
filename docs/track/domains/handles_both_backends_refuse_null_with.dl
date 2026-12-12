@@ -1,0 +1,11 @@
+item(id: :handles_both_backends_refuse_null_with, title: "handles, `erx_group_configure(ERX_CAP_NULL)`: both backends refuse NULL with...", severity: :low) {
+  body(text: """
+    handles, `erx_group_configure(ERX_CAP_NULL)` (`liberx/backend/fiasco/group.c` and the hosted
+    `group.c`): both backends refuse NULL with `ERX_EINVAL` before the lookup, while the call table's configure
+    row does not take NULL and [Handles](design-fiasco.md#handles) sends a value a call does not take to the
+    lookup, which answers `ERX_ESTALE`. Drop the pre-check on both backends and expect `ERX_ESTALE`, so the rule
+    holds without an exception.
+    """).
+  see(target: "docs/design-fiasco.md#handles").
+  tag(name: :bug).
+}

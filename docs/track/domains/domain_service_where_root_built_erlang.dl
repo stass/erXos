@@ -1,0 +1,9 @@
+item(id: :domain_service_where_root_built_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`: where the root built...", severity: :low) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl` (`admit/4`): where
+    the root built no library the service still admits a name under an empty host and makes an
+    atom such as `'web@'` before the create is refused; and `restart_period_s 0` reads as no
+    limit. Refuse before admission when there is no library, and decide the meaning of period 0.
+    """).
+  tag(name: :bug).
+}

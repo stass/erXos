@@ -1,0 +1,6 @@
+item(id: :network_step_per_push_rcvd, title: "network, a `rcvd` step per push", severity: :low) {
+  body(text: """
+    **network, a `rcvd` step per push** ([design-network-stack.md](design-network-stack.md#the-socket-process)): every push to the socket process is followed by a `{user, {rcvd, N}}` step and an output pass. Settled by `recv(S, 16384)` and `recv(S, 65536)` receives, or a 64 MiB host receive through the test pipe, with a step per push and one per quarter buffer; fix: the latter, as FreeBSD's `tcp_output` updates the window only on a significant change.
+    """).
+  see(target: "docs/design-network-stack.md#the-socket-process").
+}

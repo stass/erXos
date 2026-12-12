@@ -1,0 +1,15 @@
+item(id: :fiasco_bootstrap_kernel_src_kern_arm_64, title: "Fiasco bootstrap, `fiasco/kernel/src/kern/arm/64/bootstrap-arm-64.cpp` and...", severity: :low) {
+  body(text: """
+    Fiasco bootstrap, `fiasco/kernel/src/kern/arm/64/bootstrap-arm-64.cpp` and
+    `kern/arm/bootstrap.cpp`: the AArch64 `bootstrap` must read no relocated word before `relocate()`
+    has run. `_start` takes its link address from the absolute symbol `_start_link_addr`, not from its
+    GOT slot, and the relocator reaches `_DYNAMIC` PC-relatively through a namespace-scope hidden
+    declaration, because clang drops the hidden attribute from a block-scope one in a template and
+    loads the address from the GOT. Nothing but the QEMU boot suites guards either: a GOT load brought
+    back into `_start` or `Elf::relocate`, or a compiler that addresses `_DYNAMIC` through the GOT
+    again, links cleanly and hangs before the kernel banner with no diagnostic. A build check that the
+    objects defining `_start` and `relocate` carry no GOT relocation (`R_AARCH64_ADR_GOT_PAGE`,
+    `R_AARCH64_LD64_GOT_LO12_NC`) in those functions, with a seeded failure, would catch it at link.
+    """).
+  tag(name: :bug).
+}

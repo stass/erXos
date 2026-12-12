@@ -1,0 +1,9 @@
+item(id: :live_source_read_follows_symbolic_links, title: "live, `erx_source`: the source read follows symbolic links and checks the size before...", severity: :low) {
+  body(text: """
+    live, `erx_source`: the source read follows symbolic links and checks the size before reading rather
+    than reading at most the cap, and a rendered line is not cut at a width, so a 4 MiB line (32 MiB of
+    expanded tabs) reaches the console whole. Read with `file:read(Fd, Max + 1)` after `read_link_info`, and cut
+    each line with a visible marker.
+    """).
+  tag(name: :bug).
+}

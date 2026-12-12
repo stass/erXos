@@ -1,0 +1,9 @@
+item(id: :erts_no_session_has_pool_for_programs, title: "ERTS, `sys/erxos/erx_program_drv.c`: no session has a pool for programs yet, and...", severity: :medium) {
+  body(text: """
+    ERTS, `sys/erxos/erx_program_drv.c` (`PROGRAM_POOL`): no session has a pool for programs
+    yet, and Fiasco reports no budget's cap, so the driver checks a spec's cap against
+    `UINT64_MAX` and only the carve of the program's budget bounds it. Give the session its pool, as
+    docs/design-runtime.md, "Programs as ports", step 1 has it, and check against that.
+    """).
+  tag(name: :bug).
+}

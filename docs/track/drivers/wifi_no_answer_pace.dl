@@ -1,0 +1,30 @@
+item(id: :wifi_no_answer_pace, title: "Wi-Fi: a join that times out waits 2 s, then 20 s, then 40 s", severity: :low) {
+  body(text: """
+    Wi-Fi, the failure memory's ladder for `transient` ends (`erx_wifi_memory.erl`,
+    [design-wifi.md](design-wifi.md#failure-memory)): the first `transient` end of a BSS holds it
+    2 s and every later one takes the ladder's rung for its count, 20 s, 40 s, doubling to 300 s,
+    so what an impostor sends buys at most one early attempt per BSS record. On the Pi 4 a
+    `no_answer` comes about one attempt in three (`wi_fi_join_pi_4`), so two in a row cost 22 s
+    and three 62 s (experiment b4's lease at 92 s); wpa_supplicant 2.11 asks for a scan 100 ms,
+    500 ms, 1 s, 5 s, then 10 s after consecutive failures, and with one network clears its ignore
+    list and retries the same BSS when nothing else is found (`wpa_supplicant.c:8414, 8448-8479`,
+    `events.c:1674-1694, 1836-1843`, as erxos-history `pi4/2026-12-08-wifi-rejoin/diagnosis.md`
+    read them). Option: hold up to three consecutive `no_answer` ends of a BSS 2 s each, then
+    climb the ladder from 10 s. It is wider than one rule: the memory sees only the class, which
+    `erx_wifi_join:unopened_class/2` makes `transient` for both `no_answer` and
+    `refused_temporarily`, so it needs a class of its own for `no_answer` (the `class()` type and
+    design-wifi.md's "How a join ends" table), a per-record run of that class (today's count is of
+    every class), and the ladder's count offset by the run; design-wifi.md's "Failure memory"
+    table and its "asks for a moment" paragraph change with it, including the sentence that an
+    impostor buys one early attempt, which becomes three. Security: guesses stay bounded by the
+    `{secret, SSID}` record, untouched, since a join that sent a value testing a guess ends
+    `secret` whatever its cause (`erx_wifi_join.erl:508`); the memory stays blind to the AKM. If
+    `wi_fi_join_pi_4` finds the timeouts are not the access point's, F22 and that paragraph, which
+    explain status 2 by an access point holding the station, are revised with it.
+    """).
+  asks(question: "Give a no_answer end its own class whose first three consecutive failures of a BSS hold "
+                 "it 2 s each before the ladder from 10 s, or keep the ladder as designed (2 s once, then 20 s, 40 s)?").
+  see(target: "docs/design-wifi.md#failure-memory").
+  tag(name: :planned_feature).
+  closed(as: :done, note: "own class: erx_wifi_join ends a connect no access point answered `no_answer`; erx_wifi_memory holds a BSS record's run, its first three failures while each was `no_answer`, 2 s each with no rung, and the ladder then climbs from 10 s; another class ends the run for the record's life, so an impostor buys at most three early attempts per record and the `{secret, SSID}` bound is unchanged (erx_wifi_memory_tests, erx_wifi_join_tests, design-wifi.md's Failure memory)").
+}

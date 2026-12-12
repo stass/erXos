@@ -1,0 +1,12 @@
+item(id: :first_release_build_tools_lib_erx_debug, title: "First release build, `tools/lib/erx/debug_bundle.rb` and `tools/lib/erx/debug.rb`", severity: :low) {
+  body(text: """
+    First release build, `tools/lib/erx/debug_bundle.rb` and `tools/lib/erx/debug.rb`: the debug bundles of
+    published builds ([design-debugger.md](design-debugger.md#the-bundle)). A published build's bundle is kept with its
+    release records and found by the tool (decision 4: the tool looks in the tree's `build/debug` alone); `build/debug`
+    holds one bundle per image identifier and is never pruned, and a bundle's `kernel.debug` keeps the build host's paths
+    in its debug information, which matter once published bundles are kept; and source lines beside a frame's full name,
+    which need a tool choice the design does not make (`llvm-symbolizer` is not named).
+    """).
+  see(target: "docs/design-debugger.md#the-bundle").
+  tag(name: :major_initiative).
+}

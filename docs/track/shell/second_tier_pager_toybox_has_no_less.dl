@@ -1,0 +1,13 @@
+item(id: :second_tier_pager_toybox_has_no_less, title: "second tier's pager: toybox 0.8.15 has no `less`", severity: :low) {
+  body(text: """
+    plan.md's track Q and design-programs.md's second tier name toybox's
+    `less`, which toybox 0.8.15 does not have: its pager is `more`
+    (`toys/pending/more.c`, kept in `toybox/`). Decide whether the second
+    tier's pager is `more`, or a `less` from elsewhere, and change the
+    plan and designs to say so.
+    """).
+  see(target: "docs/plan.md").
+  see(target: "docs/design-programs.md#toybox").
+  closed(as: :done, note: "the second tier's pager is `less`, an Erlang command (erx_cmd_less); the plan's toybox example is hexedit").
+  tag(name: :planned_feature).
+}

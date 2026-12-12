@@ -1,0 +1,9 @@
+item(id: :musl_flags_characters_include_sys, title: "musl, `musl/include/sys/ttydefaults.h`: the `TTYDEF_*` flags and the `C*` characters...", severity: :low) {
+  body(text: """
+    musl, `musl/include/sys/ttydefaults.h`: the `TTYDEF_*` flags and the `C*` characters are FreeBSD's
+    (`sys/sys/ttydefaults.h`), but they restate `erx_tty:new/0`'s defaults by hand. Generate the header from
+    the tty's defaults, or move the defaults into `abi/termios.txt`, so the C and Erlang defaults have one
+    source.
+    """).
+  tag(name: :stopgap_replacement).
+}

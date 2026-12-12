@@ -1,0 +1,6 @@
+item(id: :boot_that_leaves_uart_or_erlang_apps_erx, title: "`erlang/apps/erx_uart/src/erx_pl011.erl`, `wait_idle`: a boot that leaves the UART or...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_uart/src/erx_pl011.erl`, `wait_idle`: a boot that leaves the UART or its transmitter disabled with bytes in the transmit FIFO keeps `FR.BUSY` set, and the driver exits `pl011_busy` where clearing `FEN` would flush the FIFO (DDI 0183G 3-16); the wait is bounded by a count of reads, not a time.
+    """).
+  tag(name: :stopgap_replacement).
+}

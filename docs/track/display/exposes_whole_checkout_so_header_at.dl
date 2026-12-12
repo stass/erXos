@@ -1,0 +1,7 @@
+item(id: :exposes_whole_checkout_so_header_at, title: "`display/lvgl/Makefile`: `-I$(LVGL)` exposes the whole checkout, so a header at its...", severity: :low) {
+  body(text: """
+    `display/lvgl/Makefile`: `-I$(LVGL)` exposes the whole checkout, so a header at its root could shadow a system
+    header.
+    """).
+  tag(name: :stopgap_replacement).
+}

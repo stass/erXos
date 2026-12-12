@@ -1,0 +1,11 @@
+item(id: :web_domain_row_config_manifest_qemu_virt, title: "`config/manifest/qemu-virt-development.txt`, the web domain's row", severity: :medium) {
+  body(text: """
+    `config/manifest/qemu-virt-development.txt`, the web domain's row: its 24 MiB and its grant, 150
+    mcpu, are estimates, and so are the development manifest's `root_memory` and the system
+    principal's memory that make room for it; no boot-time or memory figure has been recorded for a boot with the
+    web domain. Measure the domain with `Footprint` at rest and with the host tool's four connections open, the
+    boot's time to the shell before and after the web domain (`tools/erx bench`), and size the row and
+    `root_memory` from the figures.
+    """).
+  tag(name: :stopgap_replacement).
+}

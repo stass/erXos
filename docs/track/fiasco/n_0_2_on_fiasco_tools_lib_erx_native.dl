@@ -1,0 +1,13 @@
+item(id: :n_0_2_on_fiasco_tools_lib_erx_native, title: "0.2 on Fiasco, `tools/lib/erx/native_syscall_fuzz.rb`", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    0.2 on Fiasco, `tools/lib/erx/native_syscall_fuzz.rb`: the fuzz campaign's minimizer has no entry point. No
+    code but its tests wires `Minimizer` to `Run#replay` and `finding_kind`, so a record the `syscall_fuzz_full`
+    suite writes reaches the corpus unshrunk, against the design's "minimized before it is committed"
+    ([design-fiasco.md](design-fiasco.md#verification)). Give it one named entry, placed under CLAUDE.md's
+    "One tool, one job", with a `reproduces(record, outcome)` beside `Run#replay`.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+  tag(name: :major_initiative).
+  closed(as: :done, note: "tools/syscall_fuzz_minimize.rb RECORD, a script of its own since tools/erx has no command for fuzz reproduction and is past its simplicity-pass size, calls Run#minimize, which wires NativeSyscallFuzz.minimize and .reproduces to Run#replay and refuses a record whose whole replay does not find it; a replay counts only when its seed line names the record's seed and threads, and the minimizer's boots have a directory of their own (two minimizers still share the build directories). finding_kind keeps kernel stop and hang apart, which it had both folded to the empty kind. native_syscall_fuzz_test.rb minimizes a recorded finding through judge.").
+}

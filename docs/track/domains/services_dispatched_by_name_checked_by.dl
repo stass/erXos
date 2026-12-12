@@ -1,0 +1,14 @@
+item(id: :services_dispatched_by_name_checked_by, title: "Services dispatched by name, checked by interface", severity: :medium) {
+  body(text: """
+    Services dispatched by name, checked by interface (`erlang/apps/erx_domain/src/erx_domain_srv.erl`,
+    `tools/lib/erx/manifest.rb`, [design-abi.md](design-abi.md#services-facets-and-their-parameter-schemas)): the
+    domain service picks a system-domain facet's callback and the process behind it by the service's name
+    (`system_facet/4`, `served/2`), while the manifest check matches the `log`, `clock` and `inspect` services by
+    interface, so a service named `log` of another interface, or a service of interface `log` under another name, is
+    admitted and its grantees get a surface the check never judged. `check_pcie_parties` closes this for `pci_bus`,
+    `pci` and `pcie` alone, as `check_code_objects_service` does for `code_objects`; bind every system-domain service's
+    name to its interface in one rule and delete the per-interface copies.
+    """).
+  see(target: "docs/design-abi.md#services-facets-and-their-parameter-schemas").
+  tag(name: :stopgap_replacement).
+}

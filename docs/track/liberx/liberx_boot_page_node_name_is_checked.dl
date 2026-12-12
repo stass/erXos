@@ -1,0 +1,9 @@
+item(id: :liberx_boot_page_node_name_is_checked, title: "liberx, `liberx/backend/core/boot_info.c`: a boot page's node name is checked only for...", severity: :low) {
+  body(text: """
+    liberx, `liberx/backend/core/boot_info.c` (`node_valid`): a boot page's node name is checked only for
+    no NUL and one `@` inside it. Every name today comes from the manifest's checked identifiers, so `uname -n` and
+    anything else that shows a node's host write it unescaped; require both parts to be system identifiers here, so
+    that holds whichever path builds the page.
+    """).
+  tag(name: :security_residual).
+}

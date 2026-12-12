@@ -1,0 +1,13 @@
+item(id: :abi_takes_any_two_s_so_swapped_protocols, title: "ABI, `abi/protocols/prog.txt`: its `ok` takes any two `descriptor`s, so a swapped...", severity: :medium) {
+  body(text: """
+    ABI, `abi/protocols/prog.txt` (`pipe_reply`): its `ok` takes any two `descriptor`s, so
+    a swapped, foreign or very long end passes the grammar, and the reply's bound under
+    `prog_report_max` is written by hand. Narrow the case to a read end and a write end and have the
+    generator check each reply kind's largest frame against `prog_report_max`. The generator's
+    capability walk now covers reports only (`abi_profile.rb`, `capability_fields`); the passages
+    that still say it covers every frame to the program (`abi_profile.rb` on reply kinds,
+    `prog.txt` above the profile, `docs/design-abi.md` twice) need the same change, and liberx's
+    cleanup of a reply it cannot take is then hand-written per reply case.
+    """).
+  tag(name: :bug).
+}

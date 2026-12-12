@@ -1,0 +1,7 @@
+item(id: :usb_counts_controller_failing_at_every, title: "USB, `a_controller_failing_at_every_reset_is_restarted_once_per_hold_test` counts...", severity: :low) {
+  body(text: """
+    USB, `a_controller_failing_at_every_reset_is_restarted_once_per_hold_test` (`test/erlang/erx_usb_bus_tests.erl`)
+    counts starts over 6.5 holds of wall time (5 to 7 expected) and may flake on a loaded host.
+    """).
+  tag(name: :bug).
+}

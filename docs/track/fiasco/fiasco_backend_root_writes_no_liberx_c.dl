@@ -1,0 +1,7 @@
+item(id: :fiasco_backend_root_writes_no_liberx_c, title: "Fiasco backend, `liberx/backend/fiasco/root.c`: the root writes no `erx_boot_info`...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/root.c`: the root writes no `erx_boot_info` page for a test task, though [Boot handoff](design-fiasco.md#boot-handoff) says it does, and it seeds no `rng.c`.
+    """).
+  see(target: "docs/design-fiasco.md#boot-handoff").
+  tag(name: :stopgap_replacement).
+}

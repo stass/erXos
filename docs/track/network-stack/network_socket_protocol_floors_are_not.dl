@@ -1,0 +1,15 @@
+item(id: :network_socket_protocol_floors_are_not, title: "network: the socket protocol's floors are not generated from `abi/services/net.txt`...", severity: :medium) {
+  body(text: """
+    network (the client side of `net`; design-domains, "Floors from a protocol"):
+    the socket protocol's floors are not generated from `abi/services/net.txt` (the client keeps copies:
+    `?ACCEPT_REASONS`, `listener_option/1`, `?IS_TIMEOUT`, the 64 in flight; a request the network
+    side refuses goes unanswered, so its client call hangs), and no client
+    checks them at run time. The manifest check holds each `net` grantee's `max_frame` to
+    `net_max_frame_min` (property 15), a limit set by hand in that file; nothing checks the
+    serving domain's `max_frame` against it at build, as design-domains says the manifest
+    check does, nor `max_message_heap` or `funnel_depth`. Generate the floors from the operation schema with
+    the send-credit change, check them on the client before each call, and replace the
+    hand-set limit with the generated `max_frame` floor.
+    """).
+  tag(name: :bug).
+}

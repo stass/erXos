@@ -1,0 +1,11 @@
+item(id: :fiasco_kernel_in_uart_startup_src, title: "Fiasco kernel, `Uart::startup` in `fiasco/kernel/src/drivers/uart-libuart.cpp`", severity: :low) {
+  body(text: """
+    Fiasco kernel, `Uart::startup` in `fiasco/kernel/src/drivers/uart-libuart.cpp` (`dyn_uart`):
+    when the kernel options' `uart.compatible_id` names no driver in the kernel's device table, or
+    is empty because `bootstrap` found no console UART, `init_uart_instance` leaves `_uart` null and
+    `_uart->startup(reg)` dereferences it: a data abort at address 0 before the kernel banner, with
+    no diagnostic. Returning false for a null `_uart`, so the kernel runs without a console, with a
+    boot test that hands the kernel an unknown compatible, would fix it.
+    """).
+  tag(name: :bug).
+}

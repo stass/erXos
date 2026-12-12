@@ -1,0 +1,17 @@
+item(id: :build_fiasco_audit_imported_cores, title: "build, Fiasco audit of imported cores", severity: :medium) {
+  body(text: """
+    build, Fiasco audit of imported cores
+    (`tools/lib/erx/fiasco_provenance.rb`, `erxos_source` and
+    `attribute_erxos`): a file under `kernel/` or `include/` is attributed
+    as erXos source, `BSD-2-Clause`, whenever its first eight lines carry
+    the SPDX line, so FreeBSD's SHA-256 and ChaCha20 in `kernel/crypto/`
+    enter the build record without their `ORIGIN.md` files, their recorded
+    licenses (ChaCha20's public domain) or Colin Percival's notice, and
+    BLAKE3 (`Apache-2.0 WITH LLVM-exception`, no BSD-2-Clause line) blocks
+    the record as soon as the Fiasco kernel links it. Attribute
+    every file under a directory with an `ORIGIN.md` through that origin's
+    inventory, as the fork parts are, never through the header rule, and
+    test it with a captured-inputs fixture.
+    """).
+  tag(name: :bug).
+}

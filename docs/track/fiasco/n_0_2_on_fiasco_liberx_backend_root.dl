@@ -1,0 +1,10 @@
+item(id: :n_0_2_on_fiasco_liberx_backend_root, title: "0.2 on Fiasco, `liberx/backend/fiasco/root_handoff.c` and `test/guest/*`", severity: :low) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco/root_handoff.c` and `test/guest/*`: a root decides whether the kernel's
+    rings record as it reads its handoff, so the native test guests that read none (`native_crash`, `native_threads`
+    and the others that pass `erx_fiasco_root_up` no archive) never decide: their crash records set `trace_none`
+    and keep the brief form even in a development build whose rings record, and they map no window. No product root
+    is among them; have each read its handoff, or give the record a third state for a root that has not decided.
+    """).
+  tag(name: :major_initiative).
+}

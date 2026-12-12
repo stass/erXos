@@ -1,0 +1,7 @@
+item(id: :metadata_rule_counts_passing_backup, title: "The metadata rule counts a passing backup's array that FreeBSD would set aside when...", severity: :low) {
+  body(text: """
+    The metadata rule counts a passing backup's array that FreeBSD would set aside when the two
+    headers disagree (`gpt_matched_hdrs`), so it refuses some tables FreeBSD reads; it errs on refusal.
+    """).
+  tag(name: :major_initiative).
+}

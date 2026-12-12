@@ -1,0 +1,7 @@
+item(id: :bounds_scanout_0_only_by_erlang_apps_erx, title: "`erlang/apps/erx_fb/src/erx_virtio_gpu_core.erl`: `mode/2` bounds scanout 0 only by...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_fb/src/erx_virtio_gpu_core.erl`: `mode/2` bounds scanout 0 only by the memory given;
+    bound its width and height by `erx_memdraw`'s limits once `wrap/4` sets them.
+    """).
+  tag(name: :stopgap_replacement).
+}

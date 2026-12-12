@@ -1,0 +1,12 @@
+item(id: :tools_lib_erx_manifest_frontend_rb, title: "`tools/lib/erx/manifest_frontend.rb`, `Record#decimal`, `string` and `reference`", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/manifest_frontend.rb`, `Record#decimal`, `string` and `reference`: a field's value
+    is decoded in three places with different rules: these, the manifest checker's `number`, `text` and
+    `reference` (`manifest.rb`, which take `0x` numbers and `hex:` bytes), and `FacetNames.field`. A harness
+    edit or reader refuses a manifest the packer accepts (`cpuset 0x3`). Move the checker's decoders onto
+    `Record` and have the checker, `Manifest::Edit` and `FacetNames` call them. `Edit.repoint` also writes
+    its `to` unchecked, and the printer writes an unquoted token verbatim, so a value with a space or newline
+    would not read back as one word; refuse such a token where the printer writes it.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,15 @@
+item(id: :storage_pace_asks_after_discard, title: "storage, the pace of the asks after a discard", severity: :low) {
+  body(text: """
+    storage, the pace of the asks after a discard (`erx_media_drive`,
+    `erx_media_tree`, `erx_media_raw_tree`): an open of `diskN`'s listing and the raw
+    tree's `getattr` ask through `erx_media_drive:medium/1` as a walk does, so one
+    `ls -l /media/raw/disk0` on a medium that fails every mount can spend the minute's three
+    asks; and a volume's `'DOWN'` handled before its proxy's, as when a stick is pulled
+    during a write, counts the window's own end as a discard; a drive process that ends
+    during a walk also reaches `diskN` paced, since `erx_media_tree:medium/1` maps its end
+    to the same `eio` the rule answers (the pace wants its own answer); and a `diskN` fid
+    walked before a discard lists `status` and `ctl`, asking again, where a fresh walk's
+    listing answers `eio`. Non-walk reads should use `erx_media_drive:shown/1`.
+    """).
+  tag(name: :bug).
+}

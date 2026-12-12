@@ -1,0 +1,14 @@
+item(id: :pin_control_rp1_with_1b_j_rp1_package, title: "pin control, RP1, with 1b-J's RP1 package", severity: :medium) {
+  body(text: """
+    pin control, RP1 ([design-rp1.md](design-rp1.md#pins)), with 1b-J's RP1 package: `hw/pins/rp1.txt` from
+    [research-rp1-clocks.md](research-rp1-clocks.md), section 6; the `rp1` kind, which plans a pin's `CTRL` and pad together
+    in the order the design gives; the pin parts, `pads_bank2` among them, and RP1's rows; `erx_pins` in the unit
+    supervisor after `erx_rp1`, and the mastering barrier leaving the pin blocks out by role; `erx_pins:select/2`,
+    first used by the GEM driver's PHY reset; `INOVER`'s values into
+    the facts record, after which the kind plans the field; from the board, the pulls the firmware leaves on GPIO 42
+    and 43.
+    """).
+  see(target: "docs/design-rp1.md#pins").
+  see(target: "docs/research-rp1-clocks.md").
+  tag(name: :planned_feature).
+}

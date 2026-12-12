@@ -1,0 +1,11 @@
+item(id: :code_service_start_release_starts_as, title: "code service, start: the release starts `erx_code` as an application, so every runtime...", severity: :low) {
+  body(text: """
+    code service, start (`erlang/apps/erx_code/src/erx_code_app.erl`): the
+    release starts `erx_code` as an application, so every runtime that boots the
+    system release runs one; it belongs to the system release's supervisor
+    ([design-system.md](design-system.md#system-services)) once ordinary
+    domains boot releases of their own.
+    """).
+  see(target: "docs/design-system.md#system-services").
+  tag(name: :planned_feature).
+}

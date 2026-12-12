@@ -1,0 +1,9 @@
+item(id: :book_site_bundle_reuse_record, title: "book site, the bundle's reuse record", severity: :medium) {
+  body(text: """
+    book site, the bundle's reuse record (`book_diagrams.rb`, `sources_digest`): it names
+    the library, the driver, the package files and the versions but not `ESBUILD_OPTIONS` or the
+    bundle's own SHA-256, so a change to esbuild's target or charset reuses an old bundle. Add the
+    argument vector and the bundle's digest to the record and check the digest before reuse.
+    """).
+  tag(name: :planned_feature).
+}

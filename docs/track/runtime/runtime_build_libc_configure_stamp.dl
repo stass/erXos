@@ -1,0 +1,8 @@
+item(id: :runtime_build_libc_configure_stamp, title: "runtime build, `tools/lib/erx/libcxx.rb`: the libc++ configure stamp records the...", severity: :low) {
+  body(text: """
+    runtime build, `tools/lib/erx/libcxx.rb`: the libc++ configure stamp records the compiler's path, not its
+    version, so a Homebrew upgrade of LLVM at the same path keeps the old objects (ERTS's stamp has the same gap). Stamp
+    `clang --version` instead, or `BuildMemo.program_identity` as `Libcrypto#configuration_key` does.
+    """).
+  tag(name: :bug).
+}

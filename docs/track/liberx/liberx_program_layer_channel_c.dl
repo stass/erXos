@@ -1,0 +1,9 @@
+item(id: :liberx_program_layer_channel_c, title: "liberx program layer, `liberx/program/channel.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/channel.c` (`erx_prog_channel_executor_request`):
+    the executor and `frame_put` are the open record's two readers by enumeration; one under-lock
+    put step both use, and a refusal of `erx_prog_channel_send` on the executor, would make the
+    mark hold by construction.
+    """).
+  tag(name: :bug).
+}

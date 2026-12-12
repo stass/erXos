@@ -1,0 +1,8 @@
+item(id: :liberx_program_layer_signal_c, title: "liberx program layer, `liberx/program/signal.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/signal.c` (`erx_prog_sig_report`): a session's signal
+    takes its default action whatever the program's mask, and the executor reads the dispositions under
+    their lock where design-programs.md has it read atomic words; both go with the signal machine.
+    """).
+  tag(name: :bug).
+}

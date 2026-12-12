@@ -1,0 +1,22 @@
+item(id: :genet_receive_descriptors_past_buffer, title: "GENET, receive descriptors past the buffer, and the stop after a broken queue", severity: :medium) {
+  body(text: """
+    GENET, receive descriptors past the buffer, and the stop after a broken queue: with
+    2,048-byte buffers and a reset that flushed both buffers, on SD and HTTP netboots the Pi 4 filled receive
+    descriptors whose status shows end of packet without start of packet and a length past the
+    buffer: `0x2d764800`, `0x1b954000` and `0x3dde4800` (bits 27:16 3446, 2965 and 3550), 20 ms to
+    1 s after link-up. The device NIF copies no bytes for such a length, hands the buffer back and
+    tags the completion with the whole status, and `erx_genet_rx` drops it as `too_long`
+    (docs/design-device-dma.md, "The register ring (GENET)"). With `reset/0` the UEFI firmware's
+    driver's reset, both rings' buffers 1,536 bytes and the MAC held until link-up, three boots
+    in a row at 100 Mb/s dropped no frame at all (`rx_dropped=0` after 60 s, `~/erxos-history` 19bc5cd,
+    `pi4/2026-11-22-rx-wedge/both-linkup-run{1,2,3}.uart.log`), so these descriptors most likely
+    came from the receive buffer's misconfiguration under a reset that flushed both buffers, which also chained 2 KiB pieces into frames of
+    4.7 and 5.4 KB (`uart-rx-wedge.log`). Open: whether a `too_long` drop ever returns on a long
+    run (`erx_net_driver:counters/1`), and, separately, the restart after a broken queue, whose
+    `negotiate/2` once timed out (`{negotiate, stop_timeout}`, `rx_dma_status` `0x1fffe`) when the
+    restart reset the receive buffer and MAC before any DMA stop; `reset/0` turns the MAC off, waits
+    a frame's time and stops and confirms both engines first, and no board run has broken a queue
+    with that order to show whether it ends the timeout.
+    """).
+  tag(name: :stopgap_replacement).
+}

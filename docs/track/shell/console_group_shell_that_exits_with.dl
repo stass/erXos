@@ -1,0 +1,10 @@
+item(id: :console_group_shell_that_exits_with, title: "console, a group's shell that exits with reason `kill` kills the console", severity: :low) {
+  body(text: """
+    console, a group's shell that exits with reason `kill` kills the
+    console: OTP's `group` passes the shell's reason on with `exit(Drv, R)`,
+    which cannot be trapped when `R` is `kill`, as with stock `user_drv`;
+    have `group` send the reason as a message instead
+    (`otp/lib/kernel/src/group.erl`).
+    """).
+  tag(name: :bug).
+}

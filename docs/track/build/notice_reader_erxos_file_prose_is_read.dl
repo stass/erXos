@@ -1,0 +1,13 @@
+item(id: :notice_reader_erxos_file_prose_is_read, title: "notice reader, `tools/lib/erx/origin.rb`: an erXos file's prose is read only for stock...", severity: :medium) {
+  body(text: """
+    notice reader, `tools/lib/erx/origin.rb` (`for_own_file`): an erXos file's prose is read only
+    for stock GNU grants, listed notices and the names `COPYLEFT_MARK` lists, so a license that list does not
+    name, a permissive third-party notice the SPDX line leaves out, a GNU grant split around a line of code,
+    or a restriction beside a grant is not caught; and `within` checks only that the declaration names each
+    granted license, so `MIT OR GPL-2.0-or-later` over a GPL grant stands. Read every block of an erXos file
+    that holds a copyright line other than erXos's (`ERXOS_COPYRIGHT`) or a grant phrase as an imported
+    block, listing in `config/imports/notices.txt` the FreeBSD notices the ported `erx_net` files carry,
+    and require each granted license in an AND-joined part of the declaration.
+    """).
+  tag(name: :bug).
+}

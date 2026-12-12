@@ -1,0 +1,11 @@
+item(id: :tests_tools_lib_erx_function_api_rb, title: "tests, `tools/lib/erx/function_api.rb`: `CASES`, `IRQ_CASES`, `HOSTED_IRQ_CASES`...", severity: :low) {
+  serves(criterion: "function-api").
+  body(text: """
+    tests, `tools/lib/erx/function_api.rb`: `CASES`, `IRQ_CASES`, `HOSTED_IRQ_CASES`,
+    `DEVICE_CASES` and `HOSTED_DEVICE_CASES` copy by hand the case arrays of
+    `test/guest/function_api/`, so a case added to one and not the other runs unjudged or is
+    awaited and never printed. Generating one from the other, or the guest printing its list
+    first, would leave one copy.
+    """).
+  tag(name: :major_initiative).
+}

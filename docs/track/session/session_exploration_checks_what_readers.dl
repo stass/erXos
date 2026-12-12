@@ -1,0 +1,6 @@
+item(id: :session_exploration_checks_what_readers, title: "session, `test/erlang/erx_tty_tests.erl`: the exploration checks what readers get, not...", severity: :medium) {
+  body(text: """
+    session, `test/erlang/erx_tty_tests.erl`: the exploration checks what readers get, not what is echoed or sent to the master (caret notation, erase widths, reprint, the output flags and the column), its only `set` event flips `ICANON`, and the seeded faults design-live.md names for the timers and the bound (a `read_wait` that starts no timer, a `poll` that starts one, the bound removed) and for stale timers and lost wakeups are not planted. The flag tables are written out again in the test and the fuzz target; export them from `erx_tty` or generate all three from the program protocol's termios table.
+    """).
+  tag(name: :bug).
+}

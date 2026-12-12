@@ -1,0 +1,6 @@
+item(id: :readability_book_step_tools_lib_erx_rb, title: "`tools/lib/erx/book.rb`, `book/page.rb`, `book/contents.rb`: readability of the book step", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/book.rb`, `book/page.rb`, `book/contents.rb`: readability of the book step. Three "plain text of a node" functions (`Book.heading_text`, `Page#text_of`, `Contents.text`) and two sourcepos readers should be one; three placeholder fillers (`Book.fill`, `Site.fill_shared`, `Site.render_index`) with three grammars should be one template function; positional tuples (`shared_files`'s three values, `Result.sections`, `media`, `Contents.neighbours`) should be `Data` values; the heading-anchor table runs cmark-gfm lazily from inside `Page.render` through the resolver, so the render is not pure; `Site.publish` should derive `shared_names` from the book plan instead of taking both.
+    """).
+  tag(name: :bug).
+}

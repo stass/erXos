@@ -1,0 +1,5 @@
+item(id: :runtime_cache_two_carriers_may_slow, title: "runtime, a cache of two carriers may slow decoding and scanning", severity: :medium) {
+  body(text: """
+    **runtime, a cache of two carriers may slow decoding and scanning.** Every runtime starts with `+MMmcs 2` (`erx_boot_argv_plan`; docs/design-runtime.md, "Memory"). On a loaded host, G5's BeamAsm `json_decode` took 12.1 to 13.6 ms against 7.5 to 8.7 with five or ten carriers, and `scan` 62.7 to 66.7 against 49.8 to 55.3 (`tools/erx bench g5 --accel hvf`, Apple M3 Max, QEMU 11.1.3; ~/erxos-history/alloc-flags-2026-11-10/); five carriers cost the system domain about 670 pool pages and a network domain about 320. Settled by G5 at `+MMmcs 2`, `3` and `5` on an unloaded host, ten samples per domain, weighing time against pages.
+    """).
+}

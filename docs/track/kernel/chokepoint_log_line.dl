@@ -1,0 +1,7 @@
+item(id: :chokepoint_log_line, title: "chokepoint, the log line", severity: :medium) {
+  body(text: """
+    chokepoint, the log line (`erlang/apps/erx/src/erx_syslog_core.erl`, `line/5`): [design-log.md](design-log.md#invariants) (L2) has `line/5` as the one function that turns a domain's text into a line, but only a test says so. Either add a build check that only `erx_syslog_core` builds what enters the console's and the store's backlogs, or make it hold by construction (the backlogs take only a line type only the core makes), with a seeded violation.
+    """).
+  see(target: "docs/design-log.md#invariants").
+  tag(name: :stopgap_replacement).
+}

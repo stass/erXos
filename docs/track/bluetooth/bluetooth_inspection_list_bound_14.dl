@@ -1,0 +1,8 @@
+item(id: :bluetooth_inspection_list_bound_14, title: "bluetooth, inspection: the list's bound, 14, copies the number of `bt_pair_reason`...", severity: :low) {
+  body(text: """
+    bluetooth, inspection (`abi/inspection.txt`, `bt_pair_failures`): the list's bound, 14, copies the number of
+    `bt_pair_reason` members by hand; a fifteenth reason with every reason counted would fail the `[bt]` record
+    whole (`{error, failed}`). Let the schema bound a list of an enum's tuples by that enum, or derive the number.
+    """).
+  tag(name: :planned_feature).
+}

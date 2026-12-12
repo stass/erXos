@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_liberx_end_c_service_c, title: "Fiasco backend, `liberx/backend/fiasco/end.c` and `service.c`", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/end.c` and `service.c`: nothing tests that an end on the service drains
+    the debug log (`erx_fiasco_log_owned`); a broken owner check would lose the emergency-path lines once the log is
+    handed to the console, and no gate would fail. Add a native cell that hands the log to the console, logs a record
+    and ends on the service, its judge requiring the record before `erx: end`, with a `check-native-seeds` seed that
+    makes the check false. The owner check also rests on the service alone calling `erx_debug_log_read`, `_take`,
+    `_hand_to_console` and `_take_back` in a root; only `erx_dispatch` has a chokepoint (`dispatch-one-caller`); add
+    one for those with a seed.
+    """).
+  tag(name: :stopgap_replacement).
+}

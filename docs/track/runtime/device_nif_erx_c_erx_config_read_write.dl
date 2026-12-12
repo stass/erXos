@@ -1,0 +1,8 @@
+item(id: :device_nif_erx_c_erx_config_read_write, title: "device NIF, `erx_device.c` `erx_device_config_read`/`_write` and `erx_device_nif.c`...", severity: :medium) {
+  body(text: """
+    device NIF, `erx_device.c` `erx_device_config_read`/`_write` and `erx_device_nif.c` `decode_config`: no test
+    reaches them (the harness checks the core only): open a `pci_ecam` stand-in and check a round trip at each width,
+    a value wider than its width refused, block 256 refused and `elements/2` 256, with a seed on the value bound.
+    """).
+  tag(name: :planned_feature).
+}

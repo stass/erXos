@@ -1,0 +1,10 @@
+item(id: :session_tests_effect_suite_runs_no_file, title: "session, `erx_prog_handler` tests: the effect suite runs no file request past an...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler` tests: the effect suite runs no file request past an open's
+    refusal (its `erx_file_description` stand-in answers `enoent`), so the read, write, copy and clunk
+    actions and the description's loop run in no test; and the core's exhaustive walk checks only the
+    frames sent, not the relayed actions, and leaves out write, clunk, error answers and an answer of the
+    wrong kind on a waiting slot.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,13 @@
+item(id: :build_memo_warm_tools_lib_erx_rb_check, title: "build memo, `tools/lib/erx/build_memo.rb`: a warm `check-qemu --suite medium_boot`...", severity: :medium) {
+  body(text: """
+    build memo, `tools/lib/erx/build_memo.rb`: a warm `check-qemu --suite medium_boot` still runs the native
+    runtime builds (OTP make walks, about 25 s of steps: `runtime-emulator`, `runtime-preloaded`, the Erlang apps),
+    the pack-time Fiasco audit (70 `fiasco-audit-member` steps) and about 40 s of the orchestrator's own Ruby
+    (FiascoInputs hashes all 338 MB of `fiasco/` and its private copy on every build, `Runtime.source_digest` hashes
+    `otp/` three times per image build, CompileMemo digests the system header trees once per `compile_all`). Key the
+    runtime builds on `Runtime.source_digest`, musl, the sysroot's inputs, the host OTP and the compiler; cache file
+    digests by (path, size, mtime, inode) with a racy-time check; run independent steps (the two runtime flavours,
+    compiles) in parallel.
+    """).
+  tag(name: :bug).
+}

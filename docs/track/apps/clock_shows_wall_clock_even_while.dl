@@ -1,0 +1,9 @@
+item(id: :clock_shows_wall_clock_even_while, title: "`examples/dashboard`: the clock shows the wall clock even while `/proc/time`'s `state`...", severity: :low) {
+  body(text: """
+    `examples/dashboard`: the clock shows the wall clock even while `/proc/time`'s `state` is `unset`
+    ([design-time.md](design-time.md)), so an unset clock shows a 1970 date as if it were the time; it
+    should show the clock as not set.
+    """).
+  see(target: "docs/design-time.md").
+  tag(name: :planned_feature).
+}

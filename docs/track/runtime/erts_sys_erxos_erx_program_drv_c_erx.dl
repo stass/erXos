@@ -1,0 +1,10 @@
+item(id: :erts_sys_erxos_erx_program_drv_c_erx, title: "ERTS, `sys/erxos/erx_program_drv.c` and `erx_program.erl`", severity: :low) {
+  body(text: """
+    ERTS, `sys/erxos/erx_program_drv.c` (`hand_install`) and `erx_program.erl` (`install/2`):
+    an install's error answer is allocated after the refused bind or the stop, so when that allocation
+    fails `install/2` raises `badarg` instead of answering `{error, _}`. A handler that does not catch
+    it exits, which closes the port and ends a program a refused bind had left running. No copy
+    stays in a running image either way. Preallocate the error answer with the ok answer.
+    """).
+  tag(name: :bug).
+}

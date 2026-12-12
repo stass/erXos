@@ -1,0 +1,7 @@
+item(id: :failed_shape_display_memdraw_erx_memdraw, title: "`display/memdraw/erx_memdraw_nif.c`, `get_points`: a failed `enif_alloc` of a shape's...", severity: :low) {
+  body(text: """
+    `display/memdraw/erx_memdraw_nif.c`, `get_points`: a failed `enif_alloc` of a shape's points answers
+    `badarg`, not `enomem`.
+    """).
+  tag(name: :stopgap_replacement).
+}

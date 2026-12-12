@@ -1,0 +1,6 @@
+item(id: :per_byte_primitives_runs_freebsd, title: "per-byte primitives, `erx_bytes:sha256/1` runs FreeBSD's portable C only,", severity: :low) {
+  body(text: """
+    **per-byte primitives, `erx_bytes:sha256/1` runs FreeBSD's portable C only,** not FEAT_SHA256 ([the design](design-runtime.md#per-byte-primitives)); a probe gave about 240 us over 64 KiB on the development host. Measure the code server's blob checks during a boot that loads every module by hash, on HVF, against the check stubbed; if visible, add the instructions by feature detection with the portable code as oracle. Time one 64 KiB call on each board too, since `erx_bytes_bif.c` charges it a quarter slice from the host's number.
+    """).
+  see(target: "docs/design-runtime.md#per-byte-primitives").
+}

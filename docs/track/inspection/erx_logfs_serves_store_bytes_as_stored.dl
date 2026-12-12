@@ -1,0 +1,12 @@
+item(id: :erx_logfs_serves_store_bytes_as_stored, title: "erx_logfs: `/var/log` serves the store's bytes as stored", severity: :medium) {
+  body(text: """
+    erx_logfs ([design-log.md](design-log.md#security)): `/var/log` serves the store's bytes as stored.
+    The log service stores only lines that passed the line escape, but a storage domain, or a holder of write access
+    to `/data/log`, can put terminal controls in a stored file that `cat /var/log/messages` writes to a terminal.
+    Phase 1 domains are trusted and root's whole-`/data` grant reaches the same bytes, which a release manifest
+    grants no session. Close it: check each byte against the line escape at read, serving `?`, or keep the store
+    where only the system domain writes.
+    """).
+  see(target: "docs/design-log.md#security").
+  tag(name: :security_residual).
+}

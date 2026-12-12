@@ -1,0 +1,21 @@
+item(id: :funnel_authority_design_domains_md, title: "Funnel authority, design-domains.md \"The funnel\" step 5", severity: :medium) {
+  body(text: """
+    Funnel authority, design-domains.md "The funnel" step 5: a
+    `LINK` without `link` to a live process that holds no link with the
+    sender is answered `noproc` by the target process when it handles the
+    signal, while one to a process that does not exist is answered at once
+    by the distribution input, so the answer's delay can tell a sender which
+    guessed pids are alive. The step's timing argument covers only the case
+    where a link exists. Such a `LINK` is also never held to the queue
+    quota, so a sender can queue them on any live process it can guess. One
+    change closes both: the drain answers `noproc` at once unless the target
+    holds a link with the sender (a bit of `erx_funnel_hold_t` from the same
+    lookup), and only then queues the conditional `LINK` for the target to
+    re-judge. The ERTS side has no edit yet either: stock
+    `ERTS_SIG_Q_OP_LINK` always inserts, so design-runtime.md's list of edits
+    needs a LINK signal that creates nothing unless a link (in any state)
+    exists and otherwise sends the `noproc` exit, which the lane driver
+    (RT6a) uses for `ERX_FUNNEL_DELIVER_IF_LINKED`.
+    """).
+  tag(name: :bug).
+}

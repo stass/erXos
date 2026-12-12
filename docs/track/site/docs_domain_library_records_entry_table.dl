@@ -1,0 +1,10 @@
+item(id: :docs_domain_library_records_entry_table, title: "docs, `docs/design-system.md` \"The domain library's records\" and the entry table", severity: :medium) {
+  body(text: """
+    docs, `docs/design-system.md` "The domain library's records"
+    and the entry table: the record and view lack `connections`, `labels`,
+    `next_connection`, `system_space` and the device catalogue, and
+    `erx_dom_connect`'s `ERX_ELIMIT` lists only a full table, not the
+    quota, spent numbers or spent labels.
+    """).
+  tag(name: :bug).
+}

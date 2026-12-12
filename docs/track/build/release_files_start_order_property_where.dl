@@ -1,0 +1,8 @@
+item(id: :release_files_start_order_property_where, title: "release files, the start-order property where releases are written", severity: :low) {
+  body(text: """
+    release files, the start-order property where releases are written (`tools/lib/erx/release_files.rb` `release_entry`):
+    the check is a host test over `RELEASE_SCRIPTS`, so test images' domain scripts are not covered. Refusing where the release
+    file is written would cover every script.
+    """).
+  tag(name: :bug).
+}

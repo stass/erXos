@@ -1,0 +1,5 @@
+item(id: :console_one_input_message_per_byte_while, title: "console, one input message per byte while the mini UART echoes", severity: :low) {
+  body(text: """
+    **console, one input message per byte while the mini UART echoes.** `erx_mini_uart`'s send drains the receive FIFO whenever its read of LSR before a byte shows one (`send_step/1`), so during an echo each drain usually finds one byte and the console receives one `erx_console_input` per byte, answered by a one-byte `erx_console_output`, where a drain at the interrupt took up to eight; each such drain also scans the driver's mailbox once for a waiting delivery (`drain_in_send/1`). Settled by counting messages and the console process's reductions per pasted line on the Raspberry Pi 4, natively, with and without the drain in the send.
+    """).
+}

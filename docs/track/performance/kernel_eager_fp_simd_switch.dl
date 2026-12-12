@@ -1,0 +1,5 @@
+item(id: :kernel_eager_fp_simd_switch, title: "kernel, eager FP and SIMD switch", severity: :low) {
+  body(text: """
+    **kernel, eager FP and SIMD switch.** Every switch saves and restores the full FP and SIMD state; the `docs/track` item on the eager switch's missing cases tracks the `tools/erx bench` workload that times it.
+    """).
+}

@@ -1,0 +1,15 @@
+item(id: :crypto_system_trust_store_for_0_2, title: "crypto, the system trust store for 0.2", severity: :medium) {
+  body(text: """
+    crypto, the system trust store for 0.2
+    ([design-crypto.md](design-crypto.md#the-trust-store)): ship Mozilla NSS's root list as the
+    system's trust store, as FreeBSD's base does (`secure/caroot`: roots split from NSS's
+    `certdata.txt` into `trusted/`, removed ones moved to `untrusted/`, refreshed when Mozilla's list
+    changes; `certctl(8)` builds `/etc/ssl/certs` and `/etc/ssl/cert.pem` and takes an administrator's
+    additions and blocks). Needs a short design first: where the store lives and how an app's
+    session sees it, the import with its source record, and the `certctl` equivalent. The store's
+    "a root only with a consumer" rule gives way to this for the system store; a kiosk or app may
+    still pin its own roots.
+    """).
+  see(target: "docs/design-crypto.md#the-trust-store").
+  tag(name: :planned_feature).
+}

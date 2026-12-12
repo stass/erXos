@@ -1136,7 +1136,7 @@ default_display(#{}) -> none.
 %% failed and is held the same way (docs/design-recovery.md, "A domain is paced too");
 %% a start refused once the domain was made ends that domain, whose end restarts it as
 %% any end does. A made domain whose stop the library refuses too stays, holding the
-%% name, so its row's held starts fail with name_taken (docs/track/domains.dl).
+%% name, so its row's held starts fail with name_taken (docs/track/domains).
 start_configured(#{row := Row, name := Name, principal := Principal} = Entry, #{lib := Lib, boot_timeout := Timeout} = State) ->
     case erx_ident:new(Name) of
         {error, bad_identifier} ->

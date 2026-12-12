@@ -1,0 +1,12 @@
+item(id: :host_tooling_pack_tool_recipe, title: "host tooling, the pack-tool recipe", severity: :low) {
+  body(text: """
+    host tooling, the pack-tool recipe (`tools/lib/erx/pack_tool_recipe.rb`):
+    project inputs are refused by private directory name
+    (`Erx::PrivateState`). Requiring each to be a file the source check's git
+    listing names would make that hold by construction. Compiler metadata
+    outside the project is likewise judged by name; checking it against the
+    compiler's own roots (SDK path, resource directory) would also refuse
+    credential files whose directory is not on the list.
+    """).
+  tag(name: :bug).
+}

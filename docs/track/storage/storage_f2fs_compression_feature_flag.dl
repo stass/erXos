@@ -1,0 +1,10 @@
+item(id: :storage_f2fs_compression_feature_flag, title: "storage, F2FS compression: the `compression` feature flag, when a consumer needs it...", severity: :low) {
+  body(text: """
+    storage, F2FS compression: the `compression` feature flag, when a
+    consumer needs it, with its per-cluster work in a per-byte primitive.
+    Until then the flag is refused, as every unimplemented feature is
+    ([design-storage.md](design-storage.md#read-write-storage)).
+    """).
+  see(target: "docs/design-storage.md#read-write-storage").
+  tag(name: :planned_feature).
+}

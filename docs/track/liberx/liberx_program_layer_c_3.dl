@@ -1,0 +1,8 @@
+item(id: :liberx_program_layer_c_3, title: "liberx program layer, `liberx/program/program.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/program.c` (`main_run`): design-programs.md's step 9
+    has the first thread set its signal mask; the layer keeps `sigmask` and `sigignore` in
+    `erx_prog_self_t` and applies neither until signals reach programs.
+    """).
+  tag(name: :bug).
+}

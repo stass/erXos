@@ -1,0 +1,9 @@
+item(id: :login_connection_binding_test, title: "login, the connection-binding test", severity: :medium) {
+  body(text: """
+    login, the connection-binding test (docs/design-login.md, "Verification"): a
+    `login_key` from a process other than the cookie's answering `no_match`, with the table keyed
+    by the facet's forward as its seeded fault, lands with the key login, since the interface
+    declares no `login_key` until the service verifies a key.
+    """).
+  tag(name: :bug).
+}

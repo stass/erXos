@@ -1,0 +1,8 @@
+item(id: :domain_pid_repeated_reports, title: "domain pid, repeated reports", severity: :low) {
+  body(text: """
+    domain pid, repeated reports (`erlang/apps/erx_domain/src/erx_domain_pid.erl`, `from_domain/2`): every
+    further `{erx_agent, _}` is logged at notice with no bound, and one after a refused first report is logged as a
+    second report; log the first refusal and count the rest, as the service does for mint refusals.
+    """).
+  tag(name: :planned_feature).
+}

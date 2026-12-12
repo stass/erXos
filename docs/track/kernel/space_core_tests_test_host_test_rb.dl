@@ -1,0 +1,17 @@
+item(id: :space_core_tests_test_host_test_rb, title: "Space core tests, `test/host/space_test.rb`", severity: :medium) {
+  body(text: """
+    Space core tests, `test/host/space_test.rb`: the
+    acquire/release claims on a space's run word and the publication of
+    the first stop's status and stopper are exercised single-threaded
+    only; add a ThreadSanitizer race of stops, walks and `erx_space_read`
+    and list it in `tools/erx check-sanitizers`. The state assertions match
+    regular expressions over the driver's positional state line, and the
+    refusal table spells raw `plan` commands; parse the line into named
+    fields and give the refusals a keyword helper. Untested: a
+    `parent_self` request naming another record, `erx_space_init_first`'s
+    refusals, `erx_space_attach` with object 0, and the ancestry check
+    ahead of the depth limit (no case has a parent outside the tree at the
+    deepest level).
+    """).
+  tag(name: :bug).
+}

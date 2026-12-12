@@ -1,0 +1,23 @@
+item(id: :soak_judge_record_rounds_tools_erx_tools, title: "Soak: the judge, the record, the rounds, `tools/erx soak judge`, `tools/erx soak qemu`...", severity: :high) {
+  body(text: """
+    Soak (tools/lib/erx/soak.rb, tools/lib/erx/soak_judge.rb, docs/design-platforms.md "The
+    soak"): the judge, the record, the rounds, `tools/erx soak judge`, `tools/erx soak qemu` with its
+    two screenshots and `tools/erx soak board` exist, and the QEMU soak (four hours, 1,441 rounds, HVF,
+    1 CPU) passes with its two screenshots kept (erxos-history b51bec8, soak-qemu-2026-12-04). Still to do,
+    for 0.3: the board's soak on the 4 GB Pi 4 from the published card. The inspect reads `/proc/apps`, which the system serves until
+    the services item of docs/track/apps moves it to `/svc/start`, where docs/design-service-namespace.md places it. Open in the driver and judge, each Low:
+    a boot that fails before its first round still uses up the record's name; ssh's stderr from
+    the machine can read as the host's failure, and the admission wait blames the machine for a
+    host error; attribution reads the first boot's lines while the quotes check reads the last
+    span; a `soak: end` mark split by an interleaved log line is missed (quotes unknown); the
+    console log is read whole; the login-key allowance covers all of kiosk.rb, not the soak's
+    boot alone; a set-time command rc cannot find counts as the machine's failure; a login's
+    Runner log and report stay in build/logs when Runner raises a plain Error or the soak is
+    interrupted; the address redaction over-matches `::` runs and times, keeps three octets of
+    an IPv4-mapped address, and leaves a tree root outside `$HOME`; the leak flag is a boolean
+    each layer derives its facts from, where one seed value would do; the fuzz target never sets
+    a seed or reaches the growth rule (120 inspects per input); `iso8601?` takes a login's `ended`
+    with surrounding whitespace, which a report then prints unescaped (only the driver writes it).
+    """).
+  tag(name: :planned_feature).
+}

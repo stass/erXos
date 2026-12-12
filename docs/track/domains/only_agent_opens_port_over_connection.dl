@@ -1,0 +1,8 @@
+item(id: :only_agent_opens_port_over_connection, title: "`erx_connections`: only the agent opens an `erx_lane` port over a connection's side...", severity: :medium) {
+  body(text: """
+    `erx_connections`: only the agent opens an `erx_lane` port over a connection's side, but no build check
+    enforces it as `area-mappers` (tools/lib/erx/area_mappers.rb) does for `erx_area:map/4`; a side another process
+    maps is not counted by the agent, which then answers unmapped while that mapping lives.
+    """).
+  tag(name: :stopgap_replacement).
+}

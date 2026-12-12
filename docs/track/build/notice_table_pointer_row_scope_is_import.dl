@@ -1,0 +1,9 @@
+item(id: :notice_table_pointer_row_scope_is_import, title: "notice table, `config/imports/notices.txt`: a POINTER row's scope is its import, not...", severity: :low) {
+  body(text: """
+    notice table, `config/imports/notices.txt`: a POINTER row's scope is its import, not the package
+    rule its example falls under, and nothing checks that a row's example file still exists and holds the
+    block: 13 rows name files of the dropped `libstdc++-v3` and `libstdc++-headers`. Scope a pointer to its
+    package, and have `--notices` refuse a row whose example is gone.
+    """).
+  tag(name: :bug).
+}

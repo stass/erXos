@@ -1,0 +1,9 @@
+item(id: :build_stack_proof_frames_tail_jumps_are, title: "build, stack proof: frames and tail jumps are taken as the compiler made them", severity: :medium) {
+  body(text: """
+    build, stack proof: frames and tail jumps are taken as the
+    compiler made them; inline assembly that writes the stack pointer or the
+    link register is not accounted for. The inline-assembly chokepoint must
+    also refuse either write in its listed functions.
+    """).
+  tag(name: :bug).
+}

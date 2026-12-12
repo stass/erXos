@@ -1,0 +1,6 @@
+item(id: :display_present_round_trip, title: "display, a present's round trip", severity: :medium) {
+  body(text: """
+    **display, a present's round trip** ([design-display.md](design-display.md#performance)): from the client's `ctl` write to its answer, through the lane, the funnel, `erx_winfs`, the window process, `erx_screen` and the driver. Settled by round trips a second against the device's frame time on HVF; fix: a shorter way for a present than a file write.
+    """).
+  see(target: "docs/design-display.md#performance").
+}

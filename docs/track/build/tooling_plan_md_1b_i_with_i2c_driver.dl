@@ -1,0 +1,8 @@
+item(id: :tooling_plan_md_1b_i_with_i2c_driver, title: "tooling, plan.md 1b-I, with the I2C driver", severity: :medium) {
+  body(text: """
+    tooling, plan.md 1b-I (e), with the I2C driver (docs/design-header-io.md, "Placement: units and domains"):
+    the devices domain on the Pi's development manifest, holding `i2c` and `spi`, its memory from a footprint measured
+    with `erx_i2c` loaded, with the raspi4b suite's line for it.
+    """).
+  tag(name: :stopgap_replacement).
+}

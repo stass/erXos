@@ -1,0 +1,10 @@
+item(id: :network_interface_that_dies_between, title: "network, `erx_net_if`: an interface that dies between reserving a holder's unit and...", severity: :medium) {
+  body(text: """
+    network, `erx_net_if` (`owned/4`): an interface that dies between reserving a holder's
+    unit and the batch's end (a raise outside a frame's step, or its link supervisor's shutdown)
+    leaves those units counted on credits that outlive it; trap exits and release the batch, or
+    send each item at its reservation. A sender killed between `reserve` and `!` in
+    `erx_net_credit:hand/4` leaks its units the same way.
+    """).
+  tag(name: :bug).
+}

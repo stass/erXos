@@ -1,0 +1,21 @@
+item(id: :test_f2fs_oracle_guest_checks, title: "test, F2FS oracle guest's checks", severity: :medium) {
+  body(text: """
+    test, F2FS oracle guest's checks (`tools/lib/erx/f2fs_oracle_guest.rb`,
+    [design-f2fs.md](design-f2fs.md#the-linux-oracle-guest)): it runs `fsck.f2fs --dry-run`, an
+    `ro,norecovery` mount and its listing, Linux's own fresh formats and the corpus listing comparison;
+    it has no `fsck.f2fs -l` field comparison, no recovery mount, no device-mapper snapshot under the
+    mount, and no Linux-to-erXos images of its own making. Whether 7.0.0-34-generic loads the
+    `snapshot`, `flakey` and `log-writes` targets is unverified. The design's other sections still name
+    Linux v7.3.4 as the behaviour matched, which is what the facts records read; the guest's kernel is
+    7.0.14, so a fact on which the two differ needs a probe before a check rests on it.
+    The target batch of [design-f2fs.md](design-f2fs.md#the-guests-batches) is unbuilt: erXos's F2FS,
+    the harness and the generator on the guest's OTP from an EROFS disk, Linux's mounts through a
+    device-mapper snapshot, Linux's own churned and `flakey`-cut images, and Linux's own cuts.
+    Whether `fsck.f2fs` reports a wrong SIT type in
+    erXos's writer with a line other than the controls' `[FSCK] fixing SIT types` is unverified;
+    an erXos image with one planted wrong SIT type in the formats batch would settle it.
+    """).
+  see(target: "docs/design-f2fs.md#the-linux-oracle-guest").
+  see(target: "docs/design-f2fs.md#the-guests-batches").
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :manifest_check_tools_lib_erx_rb_tools, title: "manifest check, `tools/lib/erx/manifest.rb`, `tools/lib/erx/pack.rb`", severity: :medium) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` (`Check#check_plans`),
+    `tools/lib/erx/pack.rb`: a manifest with no configured domains is planned, and the
+    domain library's boot view built, only when the caller passes a planner, so a pack
+    built without one admits a principal `erx_dom_principal_check` refuses, or two units
+    sharing a register page, which the root then refuses at boot. Every pack in the tree
+    passes one; make the planner a required argument of `Pack.new` and `Manifest.admit`,
+    pass `accepting_planner` in the tests, and delete the nil branch.
+    """).
+  tag(name: :bug).
+}

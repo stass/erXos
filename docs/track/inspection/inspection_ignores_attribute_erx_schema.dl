@@ -1,0 +1,9 @@
+item(id: :inspection_ignores_attribute_erx_schema, title: "inspection, `erx_schema`: `validate_record/1` ignores an attribute's `build`", severity: :medium) {
+  body(text: """
+    inspection, `erx_schema` (`tools/lib/erx/abi_emit_inspection.rb`): `validate_record/1` ignores an
+    attribute's `build` (a release record may carry a `development` attribute). `cpu_index`'s bound 63 is written
+    beside `@cpu_limit` because the grammar has no `@limit - 1`. The domain kind lacks design-live's death record and
+    group usage.
+    """).
+  tag(name: :bug).
+}

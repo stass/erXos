@@ -1,0 +1,9 @@
+item(id: :stock_result_test_oracle_hosted_known, title: "`test/oracle/hosted_known_differences/kernel.txt`: stock's result of...", severity: :low) {
+  body(text: """
+    `test/oracle/hosted_known_differences/kernel.txt`: stock's result of gen_tcp_misc_SUITE `bidirectional_traffic`
+    varies between runs (failed, user_skip, passed; erxos-history `oracle-hosted/2026-11-06-kernel`, `2026-11-06-kernel-2`,
+    `2026-11-06-kernel-boot`), while erXos skips it in every run that reaches it for want of a local address. Its row is stale whenever
+    stock skips too. Find what decides stock's result on the development host.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :shell_loop_schedule_lives_in_untyped_map, title: "shell, `ping`'s loop: the schedule lives in an untyped map across three recursive...", severity: :medium) {
+  body(text: """
+    shell, `ping`'s loop (`erlang/apps/erx_shell/src/erx_cmd_ping.erl`, `loop/2`, `tick/2`, `due/2`):
+    the schedule (next request, grace period, `-t` end) lives in an untyped map across three recursive
+    functions that each read the clock, and only `-c 3` on QEMU and the reply-stream case test it. Make it a
+    pure `next(Schedule, Now, Tally) -> {send, Seq} | {wait, Ms} | done` over a record, tested on the host for
+    the count, the grace period, `-t` and exit status 2.
+    """).
+  tag(name: :bug).
+}

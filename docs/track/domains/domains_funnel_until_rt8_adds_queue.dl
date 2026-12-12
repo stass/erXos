@@ -1,0 +1,12 @@
+item(id: :domains_funnel_until_rt8_adds_queue, title: "domains, the funnel: until RT8 adds the queue quota, the funnel delivers every...", severity: :medium) {
+  body(text: """
+    domains, the funnel (`liberx/erx_funnel.c`, `otp/erts/emulator/sys/erxos/erx_lane_drv.c`): until RT8
+    adds the queue quota (design-runtime.md edit 15), the funnel delivers every authorised frame whatever the target
+    process already holds queued, so a peer can grow any process's queue it can name without bound, and two domains
+    that send toward each other in a cycle grow each other's queues with nothing to stop them. RT8's quota leaves the
+    next frame in the lane at a process at its quota; until it lands nothing bounds the queue. The lane driver's finish
+    pauses there too, as at any time (design-runtime.md, "Connections in ERTS"); until the quota lands that clause
+    of the finish has nothing to act on.
+    """).
+  tag(name: :security_residual).
+}

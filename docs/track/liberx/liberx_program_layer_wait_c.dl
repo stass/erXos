@@ -1,0 +1,8 @@
+item(id: :liberx_program_layer_wait_c, title: "liberx program layer, `liberx/program/wait.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/wait.c` (`erx_prog_waitid`): check against FreeBSD's
+    `kern_wait6` whether `P_PGID` with id 0 names the caller's group, whether a NULL `info` is allowed,
+    and whether `wait4` takes `WEXITED` and `WNOWAIT`.
+    """).
+  tag(name: :bug).
+}

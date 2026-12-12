@@ -1,0 +1,12 @@
+item(id: :files_tree_grant_own_has_no_owner_core, title: "files, a tree of the grant's own has no owner-core test", severity: :medium) {
+  body(text: """
+    files, a tree of the grant's own has no owner-core test (`erx_fs_owner`, `applied/5` and `checked/2`,
+    `erlang/apps/erx_files/src/erx_fs_owner.erl:1116` and `:1071`; `erx_fs_owner_fuzz`,
+    [design-files.md](design-files.md#serving-the-erx_fs-behaviour)): the fuzz target, `erx_fs_owner_tests` and
+    `erx_fs_tests` serve only handles; that a reply `checked/2` refuses keeps the own tree's next state, and that a
+    non-pair answer counts as crashed and keeps the tree from before the call, are untested. Add an own tree to
+    `erx_fs_owner_tests` with both cases, or an own-tree variant to the fuzz target.
+    """).
+  see(target: "docs/design-files.md#serving-the-erx_fs-behaviour").
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :usb_core_nif_device_context_indexes, title: "USB, the core's and the NIF's device context indexes", severity: :low) {
+  body(text: """
+    USB, the core's and the NIF's device context indexes (`erx_xhci_core` dci/1, `erx_device_nif.c`
+    decode_endpoint): both follow 4.5.1 (p. 96) for every pipe a claim admits, but decode_endpoint also takes a
+    `control` endpoint, indexed 2n + 1, which the core would key 2n + direction. No claim makes one; dropping the
+    `control` type from decode_endpoint and design-usb.md's Configure Endpoint row removes the divergence.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :wifi_station_configured_country, title: "WiFi station, configured country", severity: :low) {
+  body(text: """
+    WiFi station, configured country (`erx_wifi_sta:configured_country/2`):
+    a start from `/etc/wpa_supplicant.conf` waits for the chip's description with
+    no deadline, so a `ctl country` while it waits answers `ebusy` until the chip
+    describes itself or reports no firmware. Fix: let a `country` write take over a
+    start with no writers and arm the description deadline.
+    """).
+  tag(name: :bug).
+}

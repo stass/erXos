@@ -1,0 +1,6 @@
+item(id: :bluetooth_phone_write_across_two_domains, title: "Bluetooth, a phone's write across two domains", severity: :low) {
+  body(text: """
+    **Bluetooth, a phone's write across two domains.** A write request reaches its handler in an app's domain through the Bluetooth domain's link, the registry and the `ble` facet, and the link takes the next request only after the answer ([design-bluetooth.md](design-bluetooth.md#the-ble-facet)), so the round trip bounds a phone's write rate. Settled by a peer script timing writes through an echo handler, on QEMU and on the Pi 4, against writes answered inside the Bluetooth domain; fix: a handler that runs in the Bluetooth domain.
+    """).
+  see(target: "docs/design-bluetooth.md#the-ble-facet").
+}

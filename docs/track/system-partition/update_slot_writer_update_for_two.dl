@@ -1,0 +1,13 @@
+item(id: :update_slot_writer_update_for_two, title: "update, the slot writer and the update for two partitions", severity: :high) {
+  body(text: """
+    update, the slot writer and the update for two partitions
+    (the slot writer and update service are not yet built; the TLA+ model
+    and the host's exhaustive model of
+    [design-storage.md](design-storage.md#verification-and-testing)): writes to the spare's boot and system partitions by
+    name, the manifest binding both images' hashes, the check of the spare
+    over both, and the model rerun with a power cut after every write of each
+    partition (U1, U3, U5). Test: the model; seeded: a check that covers the
+    boot partition alone, which the model must catch.
+    """).
+  see(target: "docs/design-storage.md#verification-and-testing").
+}

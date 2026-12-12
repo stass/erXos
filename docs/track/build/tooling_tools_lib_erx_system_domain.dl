@@ -1,0 +1,8 @@
+item(id: :tooling_tools_lib_erx_system_domain, title: "tooling, `tools/lib/erx/system_domain_regrant.rb` and `session_domain.rb`", severity: :medium) {
+  body(text: """
+    tooling, `tools/lib/erx/system_domain_regrant.rb` and `session_domain.rb`: the regrant judge does not
+    read the end line, so a root fault that powered off would pass; the session suite's halt boot could require `erx: end off`, which
+    init's halt after a refused commit, now a reset, no longer prints. The crash and watchdog suites check the end line.
+    """).
+  tag(name: :stopgap_replacement).
+}

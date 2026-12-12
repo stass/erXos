@@ -1,0 +1,12 @@
+item(id: :benchmarks_times_out_at_tools_lib_erx, title: "benchmarks, `tools/lib/erx/bench_guest.rb`: `tools/erx bench g3` times out at its...", severity: :medium) {
+  body(text: """
+    benchmarks, `tools/lib/erx/bench_guest.rb` (`exchanges`, `transcript`):
+    `tools/erx bench g3` times out at its `footprint` checkpoint on the development image,
+    whose console starts root's session at boot. The `erl` line typed at the development
+    warning starts the system domain's Erlang shell, then root's session takes the UART and
+    its command shell reads the footprint expression (`rc: syntax error`). G3 has to say
+    whose shell it measures (the system domain's, or the session's `erl`) and wait for that
+    prompt before typing.
+    """).
+  tag(name: :bug).
+}

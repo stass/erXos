@@ -1,0 +1,11 @@
+item(id: :kernel_chokepoints_reads_tools_lib_erx, title: "Kernel chokepoints, `tools/lib/erx/chokepoint_rules/`: `cap-slot-clear-callers` reads...", severity: :medium) {
+  body(text: """
+    Kernel chokepoints, `tools/lib/erx/chokepoint_rules/`:
+    `cap-slot-clear-callers` reads only the cores' call graph, so
+    `cap-slot-clear-named` keeps `erx_cap_slot_clear` out of the Fiasco glue
+    altogether. When the glue (WP12) gives the close and the space's
+    emptying their callers, extend the caller check to the glue's objects
+    and add the deletion walk's slot-clearing effect by name.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,29 @@
+item(id: :runtime_origins_edit_16_wraps_every, title: "Runtime, origins: edit 16 wraps every message from another domain, and `gen` takes...", severity: :high) {
+  body(text: """
+    Runtime, origins (edits 58 and 59 of design-runtime, design-domains D18): edit 16
+    wraps every message from another domain, and `gen` takes call replies in their
+    envelopes, but nothing serves a request from another domain yet. `gen` takes a reply
+    with no check of its domain, since the call's reference, four unguessable words
+    (edit 17), was handed only to the callee. What remains, in order:
+    1. `file`'s `file_request` and `file_reply`, which no edit covers: a positioned
+       operation (`file:pread/3`, `pwrite/3`, `position/2`) on a file server of another
+       domain waits forever for its reply, which arrives in its envelope. The design
+       needs an edit for it;
+    2. `{erx_serve, any}` (edit 59), with `erx:owner/1` to check a request's domain,
+       without which no `gen_server` or `gen_statem` serves another domain;
+    3. the tests of design-domains' "Origins" and hostile-runtime cases between two ERTS
+       domains (a message to an alias arrives wrapped, which waits on aliases holding their
+       exports; the served calls; `sys` on a `gen_statem`, a `gen_event` and a plain `sys`
+       loop), and the oracle's differing cases recorded per case;
+    4. the other stock protocols one ERTS domain speaks to another, which arrive wrapped
+       and so go unanswered: net_kernel's `is_auth` call of `net_adm:ping/1` (it lands in
+       `handle_info`, and the caller waits forever), `global`'s connect, lock and sync
+       messages (`global:sync/0` and `register_name/2` stall on another domain's node),
+       and `proc_lib`'s start acks. Each needs its owner's unwrap, or a design note that
+       it does not cross domains. (`peer`'s detached io relay, which sends io requests to
+       its origin's group leader, needs neither: it is never reached across domains, since
+       `peer`'s `gen_server` calls to the origin's controller before it
+       (`otp/lib/stdlib/src/peer.erl:1402`, `1407`) already time out there.)
+    """).
+  tag(name: :security_residual).
+}

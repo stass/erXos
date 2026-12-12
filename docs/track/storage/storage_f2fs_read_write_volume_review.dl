@@ -1,0 +1,22 @@
+item(id: :storage_f2fs_read_write_volume_review, title: "storage, F2FS read-write volume review residuals", severity: :medium) {
+  body(text: """
+    storage, F2FS read-write volume review residuals: a mount checkpoint that does not fit would
+    fail the mount with eio rather than mount read-only (design-f2fs.md, "Read-write mounts: the mount
+    checkpoint"), though no volume reaches it yet: it writes into the logs only the nodes its orphans'
+    freeing dirtied, which the room rule admits only at need + 2 free sections, and replay, which would
+    write more, is not built, so the read-only fallback belongs with replay; no volume case reaches `orphans_without_room` in
+    erx_f2fs_volume:mounted/3, so only read_only_from/2's choice of state has cases: mounted/3's call
+    of left_read_only/2, and the freezing checkpoint it writes from a mount's state on a volume with no
+    room, have none, and a seed that puts mounted/3's `{ok, State}` back passes; a case needs a volume
+    below need + 2 free sections at mount whose cleaning commits without gaining a section;
+    background cleaning and the foreground rounds' bound have no case of their own either; the room rule's charge has no record's part, which fsync
+    records must add, with their blocks in need's chain, when they are built; no volume case drives a
+    write past the space to enospc but the cleaner's filling cases (erx_f2fs_clean_volume_tests);
+    the write move's
+    allocation and pairing sit in erx_f2fs_volume rather than the pure step; the walk
+    reruns the whole mount per block it reads
+    ([design-f2fs.md](design-f2fs.md#operations)).
+    """).
+  see(target: "docs/design-f2fs.md#operations").
+  tag(name: :planned_feature).
+}

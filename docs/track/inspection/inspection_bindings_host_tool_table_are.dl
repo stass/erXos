@@ -1,0 +1,10 @@
+item(id: :inspection_bindings_host_tool_table_are, title: "inspection bindings: `erx_schema` and the host tool's table are generated", severity: :low) {
+  body(text: """
+    inspection bindings (`tools/lib/erx/abi_emit_inspection.rb`): `erx_schema` and the host tool's table
+    (`build/gen/tools/generated/abi_inspection.rb`) are generated; the bounded C record builders of
+    [design-generation.md](design-generation.md#inspection-and-diagnostics) are not, since their consumer is
+    erXos's kernel, and the host table has no Ruby validators yet. Generate each with its first consumer.
+    """).
+  see(target: "docs/design-generation.md#inspection-and-diagnostics").
+  tag(name: :bug).
+}

@@ -1,0 +1,5 @@
+item(id: :debugger_walkers_step_holds_whole_kernel, title: "debugger, the walkers' step holds the whole kernel dump in memory", severity: :medium) {
+  body(text: """
+    **debugger, the walkers' step holds the whole kernel dump in memory.** `TypeLayout::Image` keeps the 186 MB dump text and its parsed tree at once: about 820 MB resident peak, once per kernel link (same host and tools as the item above). On a development host already running parallel gates and QEMU cells this is a memory spike, and the dump grows with the kernel toward the 256 MiB cap, past which the build fails. Measure the step's peak resident size (`/usr/bin/time -l`) over the kernel at the head and over one built with every configuration option the fork enables; fixes: stream the dump and keep only the type entries the tree indexes, dropping each unit's text once indexed, or dump only the units that define the walkers' classes.
+    """).
+}

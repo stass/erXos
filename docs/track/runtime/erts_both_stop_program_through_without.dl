@@ -1,0 +1,9 @@
+item(id: :erts_both_stop_program_through_without, title: "ERTS, `sys/erxos/erx_program_drv.c`: both stop the program through `end_feed` without...", severity: :low) {
+  body(text: """
+    ERTS, `sys/erxos/erx_program_drv.c` (`pass_or_stop`, `frame_write`): both stop the program
+    through `end_feed` without reading the stop's answer, so a stop `erx_space_stop` refused would leave
+    the program running, with an install's copies in the first case. Read what the Fiasco backend can
+    refuse there and fail the port if it can.
+    """).
+  tag(name: :bug).
+}

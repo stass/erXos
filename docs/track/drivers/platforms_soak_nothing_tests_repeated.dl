@@ -1,0 +1,9 @@
+item(id: :platforms_soak_nothing_tests_repeated, title: "platforms, the soak: nothing tests repeated boots of the board: the soak boots it once...", severity: :low) {
+  body(text: """
+    platforms, the soak (`docs/design-platforms.md`, "The soak"): nothing tests repeated boots of the
+    board: the soak boots it once and the power-cut checklist covers power cuts, so no test
+    boots the machine many times in a row. Add a repeated-boot check to the soak's rounds, judged by
+    the same pure judge, or decide that 0.2 needs none.
+    """).
+  tag(name: :stopgap_replacement).
+}

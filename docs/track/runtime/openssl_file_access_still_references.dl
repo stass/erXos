@@ -1,0 +1,9 @@
+item(id: :openssl_file_access_still_references, title: "OpenSSL, file access: `libcrypto.a` still references `fopen`, `open`, `opendir`...", severity: :low) {
+  body(text: """
+    OpenSSL, file access (`docs/design-crypto.md`, K5 and CR5): `libcrypto.a` still references `fopen`, `open`,
+    `opendir`, `stat` and `syslog` (file BIOs, the `file:` store loader, `X509_LOOKUP` by directory) and keeps
+    `OPENSSLDIR="/usr/local/ssl"`; K5 holds because `no-autoload-config` stops the implicit loads and OTP's `crypto` names
+    no file. Give Configure an `--openssldir` of erXos's, so a caller that does name OpenSSL's directory finds erXos's.
+    """).
+  tag(name: :bug).
+}

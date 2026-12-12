@@ -1,0 +1,13 @@
+item(id: :device_nif_otp_erts_emulator_nifs_erxos_erx_c, title: "device NIF, `otp/erts/emulator/nifs/erxos/erx_device_nif.c`, `open/1`", severity: :medium) {
+  body(text: """
+    device NIF, `otp/erts/emulator/nifs/erxos/erx_device_nif.c`, `open/1`: a device spec's `window` and
+    `memory` are `{object, Handle, ...}` terms Erlang supplies, and the NIF maps whatever handle they name. The
+    framebuffer's window handle is readable from Erlang (`erx_device_record:framebuffers/0`), so display-domain
+    code can open it as a device's memory, make a region and `erx_memdraw:wrap/4` an image over device memory,
+    whose unaligned accesses fault the domain, or open it as a register window. `erx_device:framebuffer/0`
+    already reads its record from the boot page; make every record (`given` too) come from the boot page the
+    same way, so `open/1` never maps a handle Erlang names and "only `framebuffer/0` maps a framebuffer" holds
+    by construction, with a chokepoint row for it.
+    """).
+  tag(name: :security_residual).
+}

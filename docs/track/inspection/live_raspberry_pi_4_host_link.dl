@@ -1,0 +1,12 @@
+item(id: :live_raspberry_pi_4_host_link, title: "live, the Raspberry Pi 4's host link", severity: :medium) {
+  body(text: """
+    live, the Raspberry Pi 4's host link (`tools/lib/erx/boot_partition.rb`,
+    `command_line_entry`): QEMU's `raspi4b` model has no UART3, so no automated boot has run the
+    host link's record on the board, and the firmware's hand-over of `cmdline.txt` as
+    `/chosen/bootargs` to a `kernel8.img` started through BL31 is unverified. Boot a development
+    card with an adapter on UART3 and Bluetooth active (UART0's interrupt line is shared with
+    UART3's), check that it boots and that `tools/erx load` reaches the board, and add the step
+    to the Pi manual checklist.
+    """).
+  tag(name: :bug).
+}

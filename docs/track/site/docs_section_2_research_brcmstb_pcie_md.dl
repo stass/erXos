@@ -1,0 +1,8 @@
+item(id: :docs_section_2_research_brcmstb_pcie_md, title: "docs, `docs/research-brcmstb-pcie.md` section 2", severity: :low) {
+  body(text: """
+    docs, `docs/research-brcmstb-pcie.md` section 2: the worked `BASE_LIMIT` for the mainline tree's 64 MiB window
+    reads `0x00300000`; FreeBSD's encoder (`bcm2838_pci.c:591-596`) gives `0x03f00000`, the limit being MiB `0x603f`.
+    Re-check the section's worked values in a new dated record.
+    """).
+  tag(name: :planned_feature).
+}

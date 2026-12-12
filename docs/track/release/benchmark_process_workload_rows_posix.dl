@@ -1,0 +1,40 @@
+item(id: :benchmark_process_workload_rows_posix, title: "The `posix` benchmark's process and workload rows", severity: :medium) {
+  body(text: """
+    The `posix` benchmark's process and workload rows (docs/design-bench.md,
+    "Processes", "Whole workloads"; `bench/peer/erx_peer_bench.c`): toybox 0.8.15 is imported
+    with its process helpers over `posix_spawnp`, and the bench's toybox
+    (`tools/lib/erx/bench_toybox.rb`) runs `pipeline` and `untar` on Linux (from its
+    initramfs's `/bench`). erXos's `posix` image holds it in the release's `/bin`, built as
+    inherited C by `NativeRoot#inherited_archive`, with `BenchCorpus`'s tree and archive at
+    `/bench`; each cell checks for the toybox with `stat` before it runs, and the rows'
+    seeded faults are in `test/integration/linux_guest_seed_test.rb`. On erXos (QEMU HVF,
+    1 CPU) `spawn-wait` of toybox's `true`, `pipeline` and `untar` are measured; `untar`
+    takes about a hundred times Linux's time (the `untar` cost item of docs/track/liberx). A native program's `chdir` and
+    `getcwd` are the program protocol's `{local, chdir, Path}` (design-programs.md), which
+    `untar`'s `tar -C` needs; `pipeline`'s stages write their error pipe to the bench's
+    standard error, so a failing `xargs` shows why. On erXos toybox `xargs` goes on when
+    `liberx` refuses its `SIGUSR1` and `SIGUSR2` handlers, which only change `-P` while it runs
+    (`liberx/program/signal.c`). Both rows fail on directory descriptors.
+    toybox's tree walk (`lib/dirtree.c`) opens each directory with `openat(parent, name,
+    O_CLOEXEC)`, without `O_DIRECTORY`, and stats and opens its entries relative to that
+    descriptor: `find /bench/tree` stops at the first open, which `prim_file:erx_open_at/5`
+    answers `eisdir` on the release, where FreeBSD opens a directory to read (the
+    `erx_open_at` flag-rules item of docs/track/session), and past it every `fstatat` and
+    `openat` relative to the directory answers `ENOTDIR` (`dirfd_check`,
+    `liberx/program/file.c`). `untar`'s `tar` checks each name in `dirflush` with `xabspath`
+    (`lib/xwrap.c`), which walks the path from `open("/", O_PATH)` by `readlinkat` and
+    `openat(dir, name, O_PATH)`: `liberx` refuses `O_PATH` with `EINVAL`, offers no
+    `readlinkat`, and the walk needs `openat` relative to a directory too. Still to build:
+    directory descriptors through which the `*at` calls resolve (design-programs.md names a
+    `dir` descriptor "through which `openat` resolves", but no file request carries one, which
+    needs a design decision on how a request names its directory), a read-only open of a directory without `O_DIRECTORY`, `readlinkat`,
+    and `O_PATH` or a toybox build without it; the seeded `spawn-main` fault; and one Genode
+    build, whose C library's `posix_spawn`, `waitpid`, `opendir` and
+    `mkdir` the file uses, unverified, and whose image holds no toybox at `/bench/toybox`,
+    so its cells report `unsupported`. Review note: toybox's `xspawn` exits the calling
+    applet when a spawn fails, so `find -exec` of a missing command stops the walk where a
+    forked child used to exit 127 alone. Doom's and LVGL's builds compile their inherited C
+    each in their own way; `NativeRoot#inherited_archive` could take both.
+    """).
+  tag(name: :planned_feature).
+}

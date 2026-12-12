@@ -1,0 +1,6 @@
+item(id: :posix_thread_create_join_5x_linux, title: "posix, `thread-create-join` runs about 5 times Linux's median", severity: :low) {
+  body(text: """
+    **posix, `thread-create-join` runs about 5 times Linux's median.** QEMU HVF: 1 CPU 28.3 us against 6.0 us (x4.7, erXos `d1803bf6f`, Linux `5fbe18d46`), 4 CPUs 31.3 us against 6.1 us (x5.1); Pi 4 241.8 us against 87.7 us (x2.8, so under the threshold there). Nothing measured splits it. Suspected legs: the kernel object creation of a thread (one budget-charged object and its stack mapping), the start through the root, and the join's wake. Settled by a `bench-investigations` run that stamps the three points of one create and join under the counter clock and reads their differences, one change at a time.
+    """).
+  see(target: "docs/design-programs.md").
+}

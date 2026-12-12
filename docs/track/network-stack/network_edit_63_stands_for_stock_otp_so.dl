@@ -1,0 +1,9 @@
+item(id: :network_edit_63_stands_for_stock_otp_so, title: "network, edit 63: `error:undef` stands for \"stock OTP\", so an erXos node whose...", severity: :low) {
+  body(text: """
+    network, edit 63 (`otp/lib/kernel/src/inet_db.erl`, `erx_rand_range/1`): `error:undef` stands for
+    "stock OTP", so an erXos node whose `erx_bytes` failed its `on_load` would go back to the counter's
+    guessable query IDs silently. Decide erXos by `os:type() =:= {unix, erxos}`, as `inet_config.erl` does,
+    and raise on erXos for `undef` as for any failed read.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,12 @@
+item(id: :usb_boot_mouse_transfer_length, title: "USB, the boot mouse's transfer length", severity: :medium) {
+  body(text: """
+    USB, the boot mouse's transfer length (`erx_hid_core:plan/2`, `erx_usb_hid`;
+    [design-usb.md](design-usb.md#from-reports-to-records)): in the boot protocol the transfer is the boot
+    layout's 3 bytes; a boot mouse that sends longer boot reports (unverified: whether HID 1.11, Appendix B.2,
+    lets bytes from 3 on be device-specific) babbles on the shorter transfer, halts its pipe and ends the
+    function. Check B.2 and, if so, size boot transfers to the endpoint's packet size, at most
+    `hid_input_report_max`.
+    """).
+  see(target: "docs/design-usb.md#from-reports-to-records").
+  tag(name: :bug).
+}

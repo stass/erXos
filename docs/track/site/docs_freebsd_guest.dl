@@ -1,0 +1,16 @@
+item(id: :docs_freebsd_guest, title: "docs, the FreeBSD guest", severity: :low) {
+  body(text: """
+    docs, the FreeBSD guest: [plan.md](plan.md) (the network
+    stage, "packetdrill tests and a FreeBSD guest" and "in a FreeBSD 15.1
+    guest") still names a FreeBSD guest for the network stack, whose
+    oracle is the FreeBSD test host; and
+    [design-shell.md](design-shell.md)'s oracle cases link the
+    FreeBSD 15.1 oracle guest to design-network-stack.md, which no longer
+    has one. Point plan.md at the test host, and either link the shell's
+    guest to design.md's dependency row or move the shell's oracle to the
+    test host.
+    """).
+  see(target: "docs/plan.md").
+  see(target: "docs/design-shell.md").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,10 @@
+item(id: :genet_test_gaps_in_register_fixtures_erx, title: "GENET, `test/fixtures/erx_device_genet_model_harness.c`, test gaps in the register...", severity: :low) {
+  body(text: """
+    GENET, `test/fixtures/erx_device_genet_model_harness.c`, test gaps in the register ring's core:
+    no case fills the receive ring to exactly 256, runs the 16-bit indexes past 0xffff, or has good
+    frames before a too-long one; the stand-in's DMA status sets every ring bit at once, so a core that
+    ignored ring 16's bit would pass; and `erx_device_genet_registers` keeps its names, `found[]` and
+    `ring[]` in step by position, which one table of names and field offsets would replace.
+    """).
+  tag(name: :stopgap_replacement).
+}

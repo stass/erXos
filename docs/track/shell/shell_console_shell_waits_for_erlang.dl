@@ -1,0 +1,9 @@
+item(id: :shell_console_shell_waits_for_erlang, title: "shell, `erlang/apps/erx_shell/src/erx_shell.erl:177`: the console's shell waits for...", severity: :low) {
+  body(text: """
+    shell, `erlang/apps/erx_shell/src/erx_shell.erl:177`: the console's shell waits for the boot in `booted()`
+    before `init/3` traps exits (`:192`), so a console `Ctrl-C` during that wait, which the shell's group passes on as
+    the exit signal `interrupt` while it serves no request (`otp/lib/kernel/src/group.erl:623-626`), ends the shell
+    before its banner. Trap exits before the wait.
+    """).
+  tag(name: :bug).
+}

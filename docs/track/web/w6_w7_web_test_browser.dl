@@ -1,0 +1,8 @@
+item(id: :w6_w7_web_test_browser, title: "`web/test/browser`, W6 and W7", severity: :low) {
+  body(text: """
+    `web/test/browser`, W6 and W7: the client has no trace page and no view but the home record, so the URL
+    test can only find that no form opens a trace, and the stale test covers one view; extend both as the views land
+    (a reconnect with the trace page open, every open view marked stale, a ring overrun's gap).
+    """).
+  tag(name: :stopgap_replacement).
+}

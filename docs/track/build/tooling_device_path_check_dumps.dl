@@ -1,0 +1,8 @@
+item(id: :tooling_device_path_check_dumps, title: "tooling, `tools/lib/erx/production_image.rb`: the device-path check dumps unversioned...", severity: :medium) {
+  body(text: """
+    tooling, `tools/lib/erx/production_image.rb`: the device-path check dumps unversioned `virt`
+    on `cortex-a72` with two serial ports, not the `virt-11.1` machine the harness boots. Build the dump
+    from `QemuPlan`'s machine and CPU.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,11 @@
+item(id: :session_erx_pipe_nif_erl_make_lock_1, title: "session, `erx_pipe_nif.erl`: `make_lock/1`, `make_lane/1`, `make_bell/3`...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.erl`: `make_lock/1`, `make_lane/1`, `make_bell/3`, `hand_make/2` and
+    `program_holder/1` are exported, so code that does not come from the tree (an expression at a session's `erl`
+    shell, an app installed at run time) can make pipe objects outside the step's `pipes` quota, or make the holder
+    entry of a program whose handler has not made it yet and so speak for that program; objects are collected
+    with their terms. The build check `tools/lib/erx/chokepoint_rules/pipe.rb` keeps the tree's own modules from calling
+    them; restrict them to `erx_pipe_srv`'s and the handlers' processes when `erx_policy` sets the quota.
+    """).
+  tag(name: :bug).
+}

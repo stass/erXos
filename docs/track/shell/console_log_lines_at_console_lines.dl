@@ -1,0 +1,12 @@
+item(id: :console_log_lines_at_console_lines, title: "console, log lines at console lines", severity: :medium) {
+  body(text: """
+    console, log lines at console lines: until the log design
+    settles routing, state in
+    [design-live.md](design-live.md#the-console) the access rule it
+    must keep, that a line shows only log lines of domains its principal
+    may inspect, and reconcile the **Logs** bullet, which still makes
+    `erx_console` the sink, with design-kernel's log service.
+    """).
+  see(target: "docs/design-live.md#the-console").
+  tag(name: :planned_feature).
+}

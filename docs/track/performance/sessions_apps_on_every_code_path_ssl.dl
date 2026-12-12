@@ -1,0 +1,7 @@
+item(id: :sessions_apps_on_every_code_path_ssl, title: "sessions and apps, `ssl` and `inets` on every code path", severity: :low) {
+  body(text: """
+    **sessions and apps, `ssl` and `inets` on every code path.** The `session` and `app` boot scripts load `asn1`, `crypto`, `public_key`, `ssl` and `inets` in every session and app ([design-crypto.md](design-crypto.md#releases)), loaded at start in embedded mode. Settled by `tools/erx boot`'s time to root's session prompt and a session's memory in `/proc` under HVF at one CPU, against a script without `ssl` and `inets`, and by the kiosk's first HTTPS request on the Pi 4. Fixes: the shared code image of [design-shared-code.md](design-shared-code.md); a script without them for apps that do not need `net`.
+    """).
+  see(target: "docs/design-crypto.md#releases").
+  see(target: "docs/design-shared-code.md").
+}

@@ -5,24 +5,30 @@
 require_relative 'doc_links'
 require_relative 'error'
 require_relative 'line_escape'
-require_relative '../../strata/lib/strata'
+
+# The tracker's core loads Strata by name. The tree's copy goes first on the
+# load path, so the core runs on it, the one require_relative loads elsewhere,
+# and never on an installed gem of that name.
+strata = File.expand_path('../../strata/lib', __dir__)
+$LOAD_PATH.unshift(strata) unless $LOAD_PATH.include?(strata)
+require_relative '../../strata-track/lib/track'
 
 module Erx
-  # The work tracker (docs/design-tracker.md): the facts in docs/track/*.dl,
-  # the rules in track.dl beside this file, and plan.md's exit-criteria
-  # keywords as the criterion rows. It reads only regular files of the tree,
-  # follows no link, and knows nothing of git.
+  # erXos's extension of the work tracker (docs/design-tracker.md). The
+  # core is the vendored strata-track, the top-level ::Track
+  # (tools/strata-track): it reads the facts, one file per item under
+  # docs/track/AREA/ID.dl, checks where each row is stated, runs the rules
+  # in tools/strata-track/track.dl and prints the views. erXos adds three
+  # things: plan.md's exit-criteria keywords as the criterion rows, the
+  # five tag names, and see, an item's link to a document, which the
+  # document-link checker checks.
   #
-  # One failure path: a refusal of the tree's files or of plan.md, every
-  # Strata error and the check's findings all leave as Erx::Error, whose
-  # message is one line per refusal or finding. Text from a file name or
-  # an argument is escaped where it enters a message, so no line of a
-  # message is forged by it.
+  # One failure path: a refusal of this extension raises ::Track::Error,
+  # which the core reports as its own; check gives every refusal and
+  # finding as Erx::Error, one line each.
   module Track
-    RULES = 'tools/lib/erx/track.dl'
-    PLAN = 'docs/plan.md'
     FACTS = 'docs/track'
-    USAGE = 'usage: tools/track [ID | --tag NAME]'
+    PLAN = 'docs/plan.md'
     # A plan.md line that opens a criterion, and the bold keyword it may
     # open with: plan.md's rule "Exit criteria have keywords".
     CRITERION = /\A\* /
@@ -33,49 +39,43 @@ module Erx
     # optional anchor.
     SEE = %r{\A(?<path>[\w.-]+(?:/[\w.-]+)*)(?:#(?<anchor>[\w-]+))?\z}
 
+    # The tag names and see, added to the core's rules.
+    RULES = <<~DL
+      # The kinds of open work: major initiatives, stopgap replacements,
+      # bugs, security residuals and planned features. An item carries any
+      # number of them, none included: a bug may also be a security
+      # residual. A security residual is a weakness a release fixes or
+      # publishes as a downside; it stays open while the weakness exists,
+      # published or not, and is closed only when fixed or dropped. Its
+      # open items, open_tagged with security_residual, are what a release's
+      # list of security limits answers for (docs/guide/security-limits.md).
+      tag_name(name: :major_initiative). tag_name(name: :stopgap_replacement).
+      tag_name(name: :bug).              tag_name(name: :security_residual).
+      tag_name(name: :planned_feature).
+
+      # The documents an item points to.
+      relation see(item: item, target: string).
+    DL
+
     Criterion = Data.define(:id, :milestone, :line)
+
+    # One see row parsed: its item, its target as written, and the target's
+    # path and anchor, both nil when the target is not of SEE form.
+    Seen = Data.define(:item, :target, :path, :anchor)
 
     module_function
 
-    # The model of the tree's facts when they hold, else Erx::Error: the
-    # findings of the rules, or, when the rules hold, the see targets that
-    # reach no file or section.
+    # The model of the tree's facts when they hold, else Erx::Error.
     def check(root:)
-      program = Strata.program(files: [file(root, RULES)], statements: criteria(read(root, PLAN)).map { statement(_1) })
-      model = Strata.database(program, files: facts(root)).check!
-      links = see_violations(root, model)
-      raise Error, links.join("\n") unless links.empty?
-
-      model
-    rescue Strata::Rejected => e
-      raise Error, e.findings.join("\n")
-    rescue Strata::Error => e
+      ::Track.check(root:, facts: FACTS, extension: EXTENSION)
+    rescue ::Track::Error => e
       raise Error, e.message
     end
 
-    # The command: prints the views, one item's, or the open items with one
-    # tag, and returns the exit status, 2 for a usage error. Every line
-    # printed passes through the line escape.
-    def main(arguments, root:, out:, err:)
-      # No item id begins with a hyphen, so such an argument is an option, and --tag is the one offered.
-      view = case arguments
-             in [] then ->(model) { views(model) }
-             in ['--tag', name] then ->(model) { tagged(model, name) }
-             in [name] unless name.start_with?('-') then ->(model) { item(model, name) }
-             else return usage(err)
-             end
-      view.call(check(root:)).each { out.puts(LineEscape.escape(_1)) }
-      0
-    rescue Error => e
-      e.message.each_line(chomp: true) { err.puts(LineEscape.escape(_1)) }
-      1
-    end
-
-    def usage(err)
-      err.puts(USAGE)
-      2
-    end
-    private_class_method :usage
+    # The command, tools/track: the core's, over docs/track with this
+    # extension, every printed line passed through erXos's line escape.
+    def main(arguments, root:, out:, err:) =
+      ::Track.main(arguments, root:, out:, err:, facts: FACTS, extension: EXTENSION, escape: LineEscape.method(:escape))
 
     # plan.md's criteria, in one pass over its lines. Three things change
     # as it goes: the milestone, named by the last `## ` heading; whether
@@ -98,10 +98,7 @@ module Erx
           lead_in = true
           list = nil
         elsif line.match?(CRITERION) && (lead_in || list)
-          if list.nil?
-            list = []
-            lists << list
-          end
+          lists << (list = []) if list.nil?
           lead_in = false
           list << Criterion.new(id: line[KEYWORD, 1], milestone:, line: number)
         elsif !line.strip.empty? && !line.match?(/\A[ \t]/)
@@ -114,153 +111,49 @@ module Erx
 
     def keyed(list)
       missing = list.find { _1.id.nil? }
-      raise Error, "#{PLAN}:#{missing.line}: an exit criterion without a keyword in a list that has them" if missing
-      raise Error, "#{PLAN}:#{list.first.line}: exit criteria under no milestone heading" if list.first.milestone.nil?
+      raise ::Track::Error, "#{PLAN}:#{missing.line}: an exit criterion without a keyword in a list that has them" if missing
+      raise ::Track::Error, "#{PLAN}:#{list.first.line}: exit criteria under no milestone heading" if list.first.milestone.nil?
 
       list
     end
     private_class_method :keyed
 
-    def statement(criterion)
-      args = { id: criterion.id, milestone: criterion.milestone }.map do |column, value|
-        Strata::Syntax::Arg.new(column:, value: Strata::Syntax::Const.new(value:, base: nil, at: nil), at: nil)
+    # The criterion rows, stated beside the rules, so no facts file can
+    # state one. Strata fixes a relation to the rules only when they state
+    # a row of it, so a plan with no keyed list is refused: with no row, a
+    # facts file could state a criterion.
+    def statements(root)
+      found = criteria(::Track.read(root, PLAN))
+      raise ::Track::Error, "#{PLAN}: no exit-criteria list with keywords" if found.empty?
+
+      found.map { ::Track.fact(:criterion, id: _1.id, milestone: _1.milestone) }
+    end
+
+    # The see findings, one line each: a target not of SEE form; a path the
+    # core does not read as a regular file of the tree, with its reason;
+    # and, from the document-link checker, an anchor that names no heading
+    # of the Markdown document at the path, or an anchor into a file that
+    # is no document. Each path is read once, however many items see it,
+    # whole, as the core reads a file: regular, one link, valid UTF-8.
+    def see_findings(model, root)
+      seen = model.rows(:see).map do |see|
+        form = SEE.match(see.target)
+        Seen.new(item: see.item, target: see.target, path: form&.[](:path), anchor: form&.[](:anchor))
       end
-      Strata::Syntax::Fact.new(atom: Strata::Syntax::Atom.new(relation: :criterion, args:, at: nil), at: nil)
-    end
-    private_class_method :statement
-
-    # Each see target, parsed once by SEE (one that is not of its form is
-    # refused here), then checked by the document-link checker as a link
-    # held as data: the path a regular file of the tree, the anchor one of
-    # its Markdown headings' anchors. A path that is no regular file is left
-    # out of the listing, so the checker reports it.
-    def see_violations(root, model)
-      targets = model.rows(:see).map do |see|
-        form = SEE.match(see.target) or raise Error, "track: item #{see.item} sees #{LineEscape.escape(see.target)}, " \
-                                                     'which is no path[#anchor]'
-        ["track item #{see.item}", form[:path], form[:anchor]]
+      malformed, formed = seen.partition { _1.path.nil? }
+      texts = {}
+      refused = formed.group_by(&:path).flat_map do |path, sees|
+        texts[path] = ::Track.read(root, path)
+        []
+      rescue ::Track::Error => e
+        sees.map { "#{e.message} (see of #{_1.item})" }
       end
-      listed = targets.map { _1[1] }.uniq.select { regular?(root, _1) }
-      documents = listed.select { DocLinks.document?(_1) }.to_h { [_1, read(root, _1)] }
-      DocLinks.target_violations(targets, documents:, listed:)
+      links = formed.select { texts.key?(_1.path) }.map { ["track item #{_1.item}", _1.path, _1.anchor] }
+      documents = texts.select { |path, _| DocLinks.document?(path) }
+      malformed.map { "track: item #{_1.item} sees #{_1.target}, which is no path[#anchor]" } + refused +
+        DocLinks.target_violations(links, documents:, listed: texts.keys).map(&:to_s)
     end
-    private_class_method :see_violations
 
-    def facts(root)
-      directory = file(root, FACTS, directory: true)
-      Dir.children(directory).select { _1.end_with?('.dl') }.sort.map { file(root, "#{FACTS}/#{_1}") }
-    end
-    private_class_method :facts
-
-    def read(root, relative)
-      text = File.read(file(root, relative), encoding: Encoding::UTF_8)
-      raise Error, "#{LineEscape.escape(relative)}: not valid UTF-8" unless text.valid_encoding?
-
-      text
-    end
-    private_class_method :read
-
-    # The path of a regular file (or directory) of the tree, else Erx::Error.
-    def file(root, relative, directory: false)
-      raise Error, not_a_file(relative) unless regular?(root, relative, directory:)
-
-      File.join(root, relative)
-    end
-    private_class_method :file
-
-    # Whether a relative path names a regular file (or directory) of the
-    # tree: each component is an entry of its parent spelled exactly so,
-    # which no empty, "." or ".." component is, so the path stays below the
-    # root and a file system that ignores case answers as one that does not;
-    # and lstat shows each to be a directory and the last a regular file.
-    # lstat reports a link as a link, so a link is refused where Strata's
-    # reader, which opens a path with File.open, would follow it.
-    def regular?(root, relative, directory: false)
-      parts = relative.split('/', -1)
-      return false if parts.empty?
-
-      parts.each_index.all? do |index|
-        next false unless Dir.children(File.join(root, *parts[0...index])).include?(parts[index])
-
-        stat = File.lstat(File.join(root, *parts[0..index]))
-        index == parts.size - 1 && !directory ? stat.file? : stat.directory?
-      end
-    rescue SystemCallError
-      false
-    end
-    private_class_method :regular?
-
-    def not_a_file(relative) = "track: #{LineEscape.escape(relative)} is not a regular file of the tree"
-    private_class_method :not_a_file
-
-    # The views, each a heading and one line per item.
-    def views(model)
-      questions = model.rows(:on_user).to_h { [_1.item, _1.question] }
-      [
-        'on the user:', *sorted(model, questions.keys).flat_map { [item_line(_1), "    #{questions.fetch(_1.id)}"] },
-        'ready:', *item_lines(model, model.rows(:ready).map(&:item)),
-        *model.rows(:holds_up).group_by(&:milestone).sort.flat_map do |milestone, rows|
-          ["holds up #{milestone}:", *item_lines(model, rows.map(&:item))]
-        end,
-        'unserved criteria:', *model.rows(:unserved).map { "  #{_1.criterion} #{_1.milestone}" },
-        'out of ideas:', *item_lines(model, model.rows(:out_of_ideas).map(&:item))
-      ]
-    end
-    private_class_method :views
-
-    # The open items with one tag, under the tag as a heading. The name is
-    # matched as text, as an item's is, so a name outside the closed set is
-    # simply no tag.
-    def tagged(model, name)
-      tag = model.rows(:tag_name).find { _1.name.to_s == name }
-      raise Error, "track: no tag #{LineEscape.escape(name)}" unless tag
-
-      ["#{tag.name}:", *item_lines(model, model.rows(:open_tagged, tag: tag.name).map(&:item))]
-    end
-    private_class_method :tagged
-
-    # The items of some ids, by severity rank and then id.
-    def sorted(model, ids)
-      items = model.rows(:item).to_h { [_1.id, _1] }
-      rank = model.rows(:severity).to_h { [_1.name, _1.rank] }
-      ids.uniq.map { items.fetch(_1) }.sort_by { [rank.fetch(_1.severity), _1.id] }
-    end
-    private_class_method :sorted
-
-    def item_lines(model, ids) = sorted(model, ids).map { item_line(_1) }
-    private_class_method :item_lines
-
-    def item_line(item) = "  #{item.id} #{item.severity} #{item.title}"
-    private_class_method :item_line
-
-    # One item's lines. The name is matched as text, so a name that is no
-    # Strata symbol is simply no item.
-    def item(model, name)
-      found = model.rows(:item).find { _1.id.to_s == name }
-      raise Error, "track: no item #{LineEscape.escape(name)}" unless found
-
-      id = found.id
-      [
-        "#{found.id} #{found.severity} #{found.title}",
-        "state: #{state(model, id)}",
-        *model.rows(:body, item: id).flat_map { |body| body.text.split("\n").map { _1.empty? ? '' : "  #{_1}" } },
-        *model.rows(:tag, item: id).map { "tag: #{_1.name}" },
-        *model.rows(:see, item: id).map { "see: #{_1.target}" },
-        *model.rows(:serves, item: id).map { "serves: #{_1.criterion}" },
-        *model.rows(:needs, item: id).map { "needs: #{_1.on} (#{state(model, _1.on)})" },
-        *model.rows(:needs, on: id).map { "needed by: #{_1.item}" },
-        *model.rows(:asks, item: id).map { "asks: #{_1.question}" },
-        *model.rows(:idea, item: id).flat_map do |idea|
-          ["idea #{idea.name} #{idea.verdict}: #{idea.claim}", "  evidence: #{idea.evidence}"]
-        end
-      ]
-    end
-    private_class_method :item
-
-    def state(model, id)
-      closed = model.rows(:closed, item: id).first
-      closed ? "closed #{closed.as}: #{closed.note}" : 'open'
-    end
-    private_class_method :state
+    EXTENSION = ::Track::Extension.new(rules: RULES, statements: method(:statements), findings: method(:see_findings))
   end
 end

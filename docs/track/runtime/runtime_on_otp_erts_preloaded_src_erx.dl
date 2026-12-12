@@ -1,0 +1,7 @@
+item(id: :runtime_on_otp_erts_preloaded_src_erx, title: "runtime, `otp/erts/preloaded/src/erx_file_remote.erl`: `file:ipread_s32bu_p32bu/3` on...", severity: :medium) {
+  body(text: """
+    runtime, `otp/erts/preloaded/src/erx_file_remote.erl`: `file:ipread_s32bu_p32bu/3` on an open
+    file of a grant has no implementation, so it raises `undef`.
+    """).
+  tag(name: :bug).
+}

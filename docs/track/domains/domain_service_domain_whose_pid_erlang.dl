@@ -1,0 +1,6 @@
+item(id: :domain_service_domain_whose_pid_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a domain whose pid...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a domain whose pid died and whose stop the library refused never ends, so `ending/2` counts it for good and every later create and session start of its principal waits the full `release_wait` (10 s); record the refused stop and leave such a domain out of the hold.
+    """).
+  tag(name: :bug).
+}

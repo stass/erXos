@@ -1,0 +1,8 @@
+item(id: :n_1b_i_stage_board_pass, title: "1b-I's stage, the board pass", severity: :low) {
+  body(text: """
+    1b-I's stage (a) (docs/research-rpi4-board-pass.md), the board pass: confirm on silicon that the mini
+    UART's receive interrupt needs IER's `RX_ERRATA` bits (`hw/svd/mini_uart/mini_uart.svd`), which
+    `erx_mini_uart` sets as the BCM2835 errata asks and QEMU's model ignores, and drop them if not.
+    """).
+  tag(name: :stopgap_replacement).
+}

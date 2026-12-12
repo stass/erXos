@@ -1,0 +1,15 @@
+item(id: :cpu_frequency_following_load, title: "CPU frequency, following the load", severity: :medium) {
+  body(text: """
+    CPU frequency, following the load ([design-frequency.md](plan.md#order-of-work-frequency-control)): the design's
+    packages 5 and 6, built for the first battery-powered board, or for the Pi 4 if the measurement of its power at each
+    level ([docs/track/performance](docs/track/performance)) shows its clock would rest below 1500 MHz. A CPU's background
+    time and `erx_cpu_watch` in erXos's kernel with the charge core's cases, and `cost/3`, `want/3` and `follow/3` in
+    the service; the record's `idle_states` with `erx_idle_pick`, `erx_cpu_wake_limit` and the device
+    service's holder of a device's wake limit. Each package starts by setting its constants from that board's
+    measurements. Until then every clock stands at its sustained level and an idle CPU waits
+    for its next interrupt. On Fiasco none of it exists (FD35).
+    """).
+  see(target: "docs/plan.md#order-of-work-frequency-control").
+  see(target: "docs/track/performance/README.md").
+  tag(name: :planned_feature).
+}

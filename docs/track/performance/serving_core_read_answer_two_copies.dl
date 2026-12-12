@@ -1,0 +1,13 @@
+item(id: :serving_core_read_answer_two_copies, title: "serving core, a read it answers copies each byte twice", severity: :low) {
+  body(text: """
+    **serving core, a read it answers copies each byte twice.** A read the serving core answers
+    from resident pages copies the bytes from each page into the core's answer slot, and the
+    lane copies them again from there into the position's reply slot
+    (`erx_file_lane_answer`), since a reply's tail is spans of one slot. The least is one copy,
+    from each page straight into the reply slot. Count the bytes copied per answered read in
+    the serving core's host driver (mode `answers`) before and after a lane call that writes
+    a tail gathered from several buffers.
+    """).
+  see(target: "liberx/erx_file_serve.c").
+  see(target: "docs/design-file-requests.md#the-serving-core").
+}

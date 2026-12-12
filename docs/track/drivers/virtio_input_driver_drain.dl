@@ -1,0 +1,7 @@
+item(id: :virtio_input_driver_drain, title: "virtio input driver, its drain", severity: :medium) {
+  body(text: """
+    virtio input driver, its drain (`erx_virtio_input`): it takes buffers until the device has none, so a device that refills at once holds the driver; take one batch and ask for more, as
+    `erx_virtio_console` and `erx_virtio_net` do.
+    """).
+  tag(name: :bug).
+}

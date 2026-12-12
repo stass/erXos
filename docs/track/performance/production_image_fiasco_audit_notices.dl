@@ -1,0 +1,5 @@
+item(id: :production_image_fiasco_audit_notices, title: "The production image's `NOTICES` and Fiasco's audit", severity: :medium) {
+  body(text: """
+    **The production image's `NOTICES` and Fiasco's audit** (`tools/lib/erx/production_image.rb`): `NOTICES` is 0.8 MiB of the 23.6 MiB development boot image, each license text once, touched page by page at boot; one pack spends about 5 minutes re-auditing Fiasco on a loaded host. Measure the root's boot time with and without those pages, and the audit's time on an idle host.
+    """).
+}

@@ -1,0 +1,23 @@
+item(id: :which_program_carries_is_erx_file_remote, title: "`erx_file_remote:file_info/2`: `major_device`, which a program's `st_dev` carries, is...", severity: :medium) {
+  body(text: """
+    `erx_file_remote:file_info/2` (`otp/erts/preloaded/src/erx_file_remote.erl`):
+    `major_device`, which a program's `st_dev` carries, is `erlang:phash2({Pid, Tree})`
+    of the grant's pid, where design-files.md ("Erlang clients: `prim_file` and `erx_file_remote`") asks for a number the
+    namespace gives each mounted tree, keyed by the server's domain and the tree. A hash
+    can give two trees one number, and the grant's pid gives two grants of one tree two,
+    so `cp` (`erx_cmd_cp`'s identity check) and a program's nftw can mistake one tree for
+    another or miss that two paths are one file. The runtime takes a server's domain from
+    the grant's pid: its node name and its creation, which is the domain's id (D1 and D2
+    of design-domains.md; `erx_process_records:proc_id/2` reads the creation from
+    NEW_PID_EXT). Specify in design-files.md the number's allocation (one table of the
+    runtime, keyed by node, creation and tree, drawing from a counter at first sight, so
+    a facet's re-grant and a program's narrowed table keep it), its lifetime (the
+    runtime's, never reused) and its owner, then build it once for both `major_device`
+    and `st_dev`, with tests: two files of one tree share st_dev and differ in st_ino,
+    two trees differ, musl's nftw descends, and `cp` refuses a file onto itself but
+    copies between two distinct files. The hash also shows a program a function of
+    a grant's pid, which F9 says a program never sees. EROFS trees (`erx_erofs`) all answer
+    `major_device = 0` and need the same number.
+    """).
+  tag(name: :bug).
+}

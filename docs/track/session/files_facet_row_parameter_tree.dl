@@ -1,0 +1,10 @@
+item(id: :files_facet_row_parameter_tree, title: "files, the facet row parameter `tree`", severity: :low) {
+  body(text: """
+    files, the facet row parameter `tree` (`files_tree`, `abi/services/files.txt`): it picks where a grant
+    is rooted within its service (`installed`, `home`, an app's directory), while a tree is the numbering a server
+    draws qid paths from (docs/design-files.md, "The tree beneath an entry"), so one word names two things. Rename the
+    parameter and its enum to `root` (`files_root`) in `abi/services/files.txt`, the manifest check's `files_grant`
+    and the design documents that cite it.
+    """).
+  tag(name: :bug).
+}

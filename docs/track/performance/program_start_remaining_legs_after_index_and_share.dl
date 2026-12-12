@@ -1,0 +1,17 @@
+item(id: :program_start_remaining_legs_after_index_and_share, title: "program start, the legs that remain after the release table and shared code", severity: :medium) {
+  body(text: """
+    **program start, the legs that remain.** With the release scan answered from one table, `posix.spawn-main`
+    is 0.645 ms on QEMU HVF at one CPU (Apple M3 Max, QEMU 11.1.3, clang 23.1.7,
+    `tools/erx bench posix --systems erxos`), against 19.6 us on Linux; program code shared from a kept
+    slice then takes about 80 us more off the image map. The legs that remain, in
+    `~/erxos-history/bench-investigations/2026-12-12-spawn-legs`: the child's handler, mostly three
+    `inherit` calls at the pipe server, about 75 us; `spawn_resolve` in the starter's handler about 53 us;
+    thread start to the child's first `liberx` code about 132 us (98 us after the table); committing the
+    bench's 329 zero `.bss` pages about 90 us; and the exit side, read to reaped, 737 us (543 us after the
+    table), as large as the start and not in `spawn-main`. Settled by splitting each leg again with
+    stamps (the pipe server's work and round trips per `inherit`, the resolve's reads, the thread's start
+    path in the root service and musl's start, the teardown's 24 root requests) and by a counting test of
+    a start's and an exit's root requests, before any change.
+    """).
+  see(target: "docs/design-programs.md").
+}

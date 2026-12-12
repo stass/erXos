@@ -1,0 +1,5 @@
+item(id: :wifi_scan_air_time_against_10_s_deadline, title: "WiFi, a scan's air time against its 10 s deadline", severity: :low) {
+  body(text: """
+    WiFi, a scan's air time against its 10 s deadline. A passive scan of every channel the country allows, at the dwell times of "Settings" (40 ms a channel, 120 ms passive), takes 3.7 to 4.6 s on the Pi 4 (probe: four `ifconfig wlan0 scan` over SSH, 37 to 38 BSSs under `US`, `~/erxos-history/pi4/2026-12-04-wifi-scan/`, history commit `87b13c0`), well inside the deadline and the cost that dominates a rejoin after a lost link. Settled by a `tools/erx bench` row timing a scan from `ctl` to `scan_end` on the board; the fixes on the table are a scan of the channels last joined first and shorter passive dwells.
+    """).
+}

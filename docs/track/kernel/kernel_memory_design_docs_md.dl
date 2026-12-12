@@ -1,0 +1,17 @@
+item(id: :kernel_memory_design_docs_md, title: "Kernel memory design, `docs/design-kernel.md`", severity: :critical) {
+  body(text: """
+    Kernel memory design, `docs/design-kernel.md` ("Virtual
+    memory"): the map core's design review (branch
+    `shelved/fault-reserve-memory-and-map-doom`, commits `8f893069` and
+    `58d89236`, not landed) left three findings open for Phase 2's memory design.
+    (Critical) A release's private pages leave the page tree after the
+    range is reusable, so a racing commit can map a page that the release
+    then frees. (High) The step machine plans outside the lock and has no
+    result for a stale plan. (High) The deletion walk's lookup of a
+    record's space is not designed. The reviewing agent recommends that a
+    fragment inherit its origin's attachment, which removes most of the
+    mechanism of the core's third item, and that the boot-image slice's
+    rights become (MAP, READ); both still need checking.
+    """).
+  tag(name: :bug).
+}

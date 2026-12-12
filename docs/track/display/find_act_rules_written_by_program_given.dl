@@ -1,0 +1,12 @@
+item(id: :find_act_rules_written_by_program_given, title: "find and act, rules written by a program given the whole namespace", severity: :low) {
+  body(text: """
+    find and act, rules written by a program given the whole namespace
+    ([design-find-act.md](design-find-act.md#security)): such a program holds the session's files but
+    no right beyond files unless `within -f` names one, yet a binding or route it writes to
+    `$home/lib/act` runs with the session's rights once `erx_act` reads it. A narrowed program cannot
+    write the file. Closing it needs a home for the rules that no program's namespace holds, as
+    crontab(1) keeps a user's table, which no design names; `rc.conf` has the same gap.
+    """).
+  see(target: "docs/design-find-act.md#security").
+  tag(name: :planned_feature).
+}

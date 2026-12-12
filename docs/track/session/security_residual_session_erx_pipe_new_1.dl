@@ -1,0 +1,11 @@
+item(id: :security_residual_session_erx_pipe_new_1, title: "security residual, session, `erx_pipe:new/1`", severity: :medium) {
+  body(text: """
+    security residual (Phase 1), session, `erx_pipe:new/1` (`quota`): one program can
+    exhaust its session's memory budget through `pipe` and `pipe2` before the quota stops it, since
+    `pipes_quota` lanes at up to 76 KiB each (`docs/design-pipes.md`, "The objects of a pipe") hold
+    more than a session template's budget, and so starve the session's own runtime; `pipe` then fails
+    with `ENOMEM`, which `docs/design-pipes.md`'s "Making a pipe" allows. `erx_policy`'s per-session
+    quota at M10, sized from the session's budget, settles it.
+    """).
+  tag(name: :bug).
+}

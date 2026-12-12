@@ -1,0 +1,13 @@
+item(id: :file_gate_closed_wait_hold, title: "files, a gate record's closed wait records no obligation", severity: :medium) {
+  body(text: """
+    The design has the file call's send record its request as the thread's obligation
+    (`erx_op_hold`) before the gate call and release it at the reply, so no handler runs and
+    exec's quiesce waits for it; `erx_op_hold` does not exist, and `erx_prog_data_call`, like the
+    channel's `reply_wait`, waits without it. Nothing breaks while `erx_prog_wake_sleep` runs no
+    handlers. Also open: file.h's comment on fstat still names the deleted `{file, getattr,
+    Open}`, design-bench.md cites it, the late-reply case runs under ASan and UBSan but not TSan,
+    the gate's direct (non-wait) answer is not exercised on the host, and a reply status outside
+    0 or a positive errno reads as success.
+    """).
+  see(target: "docs/design-file-requests.md#waiting").
+}

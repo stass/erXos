@@ -1,0 +1,20 @@
+item(id: :what_grantee_can_make_serving_domain, title: "What a grantee can make the serving domain spend through the WiFi domain's two facets", severity: :medium) {
+  body(text: """
+    What a grantee can make the serving domain spend through the WiFi domain's
+    two facets: the lent link's driver (erlang/apps/erx_net/erxos/erx_net_ether.erl) and the
+    SDIO host's proxy (erlang/apps/erx_blk/src/erx_sdio_proxy.erl) run under their facet
+    row's heap limit and end with the facet, but neither charges the facet's reduction
+    account or pauses on it (docs/design-domains.md, "Processes a facet starts"): the
+    driver takes a lender's messages, an over-credit one of 256 entries included, and the
+    proxy forwards runs bounded only by their count in flight, so a grantee's continuous
+    valid traffic costs the network or storage domain unpaced CPU. And a kill at the
+    driver's heap limit cannot be trapped, so it skips the driver's one-second hold, and a
+    lender that floods, is killed and offers again, or offers again over its own link,
+    churns the link (its supervisor, interface, DHCP client and a supervisor report each
+    round) at a rate it chooses, since a temporary link counts against no intensity. Fix:
+    charge the account in the driver's event step and in the proxy's forward, and have the
+    `wlan0` facet answer `busy` until the last link it started is `?HOLD_MS` old, a
+    replacement of the lender's own link included, with a test of each.
+    """).
+  tag(name: :security_residual).
+}

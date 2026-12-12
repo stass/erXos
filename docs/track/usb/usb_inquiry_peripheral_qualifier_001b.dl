@@ -1,0 +1,8 @@
+item(id: :usb_inquiry_peripheral_qualifier_001b, title: "USB, an INQUIRY's peripheral qualifier 001b", severity: :low) {
+  body(text: """
+    USB, an INQUIRY's peripheral qualifier 001b (`erx_usb_bot.erl`, `unit/2`): a unit whose qualifier says
+    capable but not connected now is refused for good as `{qualifier, 1}`. Decide from what readers report whether
+    001b is refused or polled.
+    """).
+  tag(name: :bug).
+}

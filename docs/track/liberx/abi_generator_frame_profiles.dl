@@ -1,0 +1,10 @@
+item(id: :abi_generator_frame_profiles, title: "ABI generator, frame profiles", severity: :low) {
+  body(text: """
+    ABI generator, frame profiles (`tools/lib/erx/abi_profile.rb`, `include/erx/profile.h`): the C
+    check's bounds on depth and totals are written in both files, tied only by the generated table's static
+    asserts, and the 64-key bound of a map or union (`ERX_PROFILE_KEYS_MAX`) has no model rule, so a protocol
+    past it fails as a C compile error rather than at its declaration. Give the bounds one source and add the
+    keys rule to the model.
+    """).
+  tag(name: :bug).
+}

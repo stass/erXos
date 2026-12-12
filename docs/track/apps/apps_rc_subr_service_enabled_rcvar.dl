@@ -1,0 +1,7 @@
+item(id: :apps_rc_subr_service_enabled_rcvar, title: "apps, `service`: rc.subr's `enabled`, `rcvar`, `describe`, `delete` and `poll`, and...", severity: :low) {
+  body(text: """
+    apps, `service` ([design-apps.md](design-apps.md#interfaces)): rc.subr's `enabled`, `rcvar`, `describe`, `delete` and `poll`, and the `fast`, `force` and `quiet` forms of every verb, are refused with the usage line, so a script testing `service NAME enabled` reads every row as disabled; offer them from `/etc/start.conf` as FreeBSD does (`libexec/rc/rc.subr:1094-1126`, 1176, 1188-1191).
+    """).
+  see(target: "docs/design-apps.md#interfaces").
+  tag(name: :major_initiative).
+}

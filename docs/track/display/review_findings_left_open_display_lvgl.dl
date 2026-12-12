@@ -1,0 +1,13 @@
+item(id: :review_findings_left_open_display_lvgl, title: "`display/lvgl/erx_lvgl.c`, review findings left open", severity: :medium) {
+  body(text: """
+    `display/lvgl/erx_lvgl.c`, review findings left open. (1) A slider whose `max - min` exceeds a signed 32-bit
+    integer overflows inside LVGL (`lv_bar.c`), which the sanitized build aborts on; scale such a range. (2) `set_slider`
+    re-applies the last `value` the server sent on any set of the slider, undoing the user's drag, and `items` alone
+    resets a list's selection to 0; which state value a set keeps is a question for `erx_ui_model:hit/4`'s design.
+    (3) The focus ring follows LVGL's group, which orders nodes by creation, not tree order as design-display.md
+    "Kiosks and glasses" asks; rebuild the group at commit. (4) A status shows as `[timeout]` with no milliseconds and
+    no reporter, unlike `erx_render`'s tokens (G7). (5) A text holding U+0000 is cut there by LVGL. (6) The Makefile
+    rebuilds LVGL's objects when `lv_conf.h` or a source or header they read changes, not when the compiler does.
+    """).
+  tag(name: :stopgap_replacement).
+}

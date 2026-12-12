@@ -1,0 +1,7 @@
+item(id: :files_tree_owner_that_stops_answering, title: "files, a tree's owner that stops answering while it waits on nothing, a loop in its...", severity: :low) {
+  body(text: """
+    files, a tree's owner that stops answering while it waits on nothing, a loop in its own code, holds its client domains' shared work entries at its server for ever ([design-file-requests.md](design-file-requests.md#admission)): its supervisor has no liveness deadline on an owner, so only owners that wait on a device or a peer end at a deadline.
+    """).
+  see(target: "docs/design-file-requests.md#admission").
+  tag(name: :bug).
+}

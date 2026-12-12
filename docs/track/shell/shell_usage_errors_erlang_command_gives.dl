@@ -1,0 +1,8 @@
+item(id: :shell_usage_errors_erlang_command_gives, title: "shell, usage errors: an Erlang command's `{error, usage}` gives the status `usage`...", severity: :low) {
+  body(text: """
+    shell, usage errors: an Erlang command's `{error, usage}` gives the status `usage`, while ping's
+    out-of-range values give 64, FreeBSD's `EX_USAGE`, which FreeBSD's `usage()` gives too
+    (`erlang/apps/erx_shell/src/erx_shell_runner.erl`). Give `{error, usage}` status 64.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :files_fid_pools_root_grant_fid_pool_is, title: "files, fid pools: a root grant's fid pool is shared by the session and every program...", severity: :low) {
+  body(text: """
+    files, fid pools: a root grant's fid pool is shared by the
+    session and every program under it, with a quarter kept back for the
+    root ([design-files.md](design-files.md)). Give each derived
+    grant a pool carved from its parent's, so one program cannot exhaust a
+    sibling's opens.
+    """).
+  see(target: "docs/design-files.md").
+  tag(name: :planned_feature).
+}

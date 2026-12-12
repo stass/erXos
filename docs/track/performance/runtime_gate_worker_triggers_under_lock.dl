@@ -1,0 +1,5 @@
+item(id: :runtime_gate_worker_triggers_under_lock, title: "runtime, the gate worker triggers under its lock", severity: :low) {
+  body(text: """
+    **runtime, the gate worker triggers under its lock.** The gate worker (`sys/erxos/erx_gate.c`) holds `gate_lock` across `erx_irq_trigger`, on Fiasco a request to the root, so a scheduler registering, taking or unregistering a port's records waits behind it. Measure the take's latency in the `programs` suite with many programs ending at once; fix: a per-sink generation that lets the trigger run outside the lock.
+    """).
+}

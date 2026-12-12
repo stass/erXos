@@ -1,0 +1,9 @@
+item(id: :network_shell_icmp_errors_ping, title: "network and shell, ICMP errors to ping", severity: :medium) {
+  body(text: """
+    network and shell, ICMP errors to ping: an unreachable, time-exceeded or parameter-problem
+    error quoting one of ping's echo requests is dropped as `no_socket` (`erx_net_input`, `quoted/4`), so
+    ping prints nothing where FreeBSD's `pr_pack` prints `NN bytes from X: Destination Host Unreachable`
+    and the like. Route an ICMP quote by its `{icmp_echo, inet, Ident}` key to the socket and print it.
+    """).
+  tag(name: :bug).
+}

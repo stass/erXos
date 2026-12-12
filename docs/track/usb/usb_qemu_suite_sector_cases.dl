@@ -1,0 +1,12 @@
+item(id: :usb_qemu_suite_sector_cases, title: "USB, the `usb` QEMU suite's sector cases", severity: :medium) {
+  body(text: """
+    USB, the `usb` QEMU suite's sector cases (`tools/lib/erx/usb_boot.rb`;
+    [design-usb.md](design-usb.md#mass-storage-reaches-the-file-servers)): they read a medium's transport, since
+    nothing holds a drive's window before the media domain asks its grant for it (step 4 of the drives item in
+    [docs/track/storage](docs/track/storage)). Move them to the media domain's walk of the drive once it serves media,
+    and add a case that the medium is named `disk0`.
+    """).
+  see(target: "docs/design-usb.md#mass-storage-reaches-the-file-servers").
+  see(target: "docs/track/storage/README.md").
+  tag(name: :planned_feature).
+}

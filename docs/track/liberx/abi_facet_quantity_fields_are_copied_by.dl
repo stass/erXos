@@ -1,0 +1,9 @@
+item(id: :abi_facet_quantity_fields_are_copied_by, title: "ABI, the facet quantity fields are copied by hand", severity: :medium) {
+  body(text: """
+    ABI, the facet quantity fields are copied by hand: `FACET_QUANTITIES`
+    (`tools/lib/erx/abi_contracts.rb`) repeats `erx_mf_facet`'s field names and widths from
+    `abi/manifest.txt`, and `facet_row` in `tools/lib/erx/manifest.rb` the key list; take both from the
+    codec's layout.
+    """).
+  tag(name: :major_initiative).
+}

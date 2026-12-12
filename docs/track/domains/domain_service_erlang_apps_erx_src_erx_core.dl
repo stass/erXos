@@ -1,0 +1,10 @@
+item(id: :domain_service_erlang_apps_erx_src_erx_core, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`, `erx_ident.erl`", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`, `erx_ident.erl`: pooled names are
+    `<principal>_<n>` ([Identifiers](design-system.md#identifiers)), so stock net_kernel accepts them, but
+    an identifier still may hold `.`, which net_kernel refuses in a node name. Build the name pool, and make a
+    domain's node name refuse a `.` before the domain boots with an `-sname` its own distribution refuses.
+    """).
+  see(target: "docs/design-system.md#identifiers").
+  tag(name: :bug).
+}

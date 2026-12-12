@@ -1,0 +1,6 @@
+item(id: :net_send_flattens_iodata, title: "net client, sends flatten the owner's iodata", severity: :medium) {
+  body(text: """
+    **net client, sends flatten the owner's iodata.** `erx_gen_tcp:send/2` (`erlang/apps/erx_net_client/src/erx_gen_tcp.erl`) makes the owner's iodata one binary before the call, because `erx_gen_tcp_core` cuts it with binary patterns and guards it `is_binary`; `erx_net_packet:encode/2` then copies it again behind a length header, and `erx_gen_udp` and `erx_gen_icmp` flatten each datagram the same way. The lane gathers a list of binaries into its ring without a copy, so each flatten is a whole-payload copy no consumer needs. [design-network-stack.md](design-network-stack.md) sanctions the send's flatten as a copy site (`tools/lib/erx/net_checks.rb`, `COPY_SITES`), so removing it is a design change. Measure the wire bench's stream-out row and a counting test of copies per 64 KiB send. Fix: keep the iodata (validated with `iolist_size/1`), cut it by leaves as `erx_gen_tcp_core:cut/3` already does for held pieces, and return `[Header, Data]` from the packet encoder; flatten only an iolist with integer leaves.
+    """).
+  see(target: "docs/design-network-stack.md").
+}

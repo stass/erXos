@@ -1,0 +1,12 @@
+item(id: :media_table_holds_per_open, title: "Media table holds per open", severity: :medium) {
+  body(text: """
+    Media table holds per open (erlang/apps/erx_media/src/erx_media_volume.erl,
+    `hold/2`): an open costs the table one hold, its walk's, which passes to the open,
+    so a grant opening a single file again and again takes a hold per open, up to its
+    `OPENS_MAX` (4096) opens, and when the table's size is below that it refuses every
+    other grant's walks on that drive `enfile` until it closes. Bound a grant's holds
+    on one table below the table's size, or charge repeated opens of one node by one
+    grant once, and state it in docs/design-drives.md and docs/design-storage.md.
+    """).
+  tag(name: :bug).
+}

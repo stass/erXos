@@ -1,0 +1,8 @@
+item(id: :musl_strerror_texts_are_hand_edited_file, title: "musl, strerror: the texts are a hand-edited file kept in step with the errno table by...", severity: :low) {
+  body(text: """
+    musl, strerror (`musl/src/errno/__strerror.h`, `abi/errno.txt`): the texts are a hand-edited file kept in step with
+    the errno table by `test_strerror_describes_every_errno`, while the signal descriptions are generated. Give `errno` rows a
+    description column and generate the strerror table from it, so one file holds each errno's name, number and text.
+    """).
+  tag(name: :bug).
+}

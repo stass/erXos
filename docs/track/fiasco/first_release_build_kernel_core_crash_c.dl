@@ -1,0 +1,13 @@
+item(id: :first_release_build_kernel_core_crash_c, title: "First release build, `kernel/core/crash.c` and...", severity: :medium) {
+  body(text: """
+    First release build, `kernel/core/crash.c` and `fiasco/kernel/src/erx/erx_machine_stop.cpp`: the
+    debugger's brief form ([design-debugger.md](design-debugger.md)). The crash core still writes the old 128-byte brief
+    record (`abi/kernel.txt`'s `erx_crash_brief`, refused `ncpus` and `nframes`); the design's `erx_crash_header`,
+    `crash_message_max`, its writer, check and readers, and the report's print of a panic's registers and backtrace in
+    either form are not built. The form follows the boot image's development flag, and every test image is a
+    development image, so its cells (`native_machine_stop` and `native_kernel_trap` in the brief form) also need a test
+    image without the flag. A development build writes only the full form, so none of this is 0.2 work.
+    """).
+  see(target: "docs/design-debugger.md").
+  tag(name: :major_initiative).
+}

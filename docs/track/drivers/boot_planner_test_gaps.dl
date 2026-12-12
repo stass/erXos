@@ -1,0 +1,9 @@
+item(id: :boot_planner_test_gaps, title: "boot, planner test gaps", severity: :low) {
+  body(text: """
+    boot, planner test gaps (`test/host/boot_place_test.rb`, `tools/fuzz/boot_place_fuzz.c`): no host test puts
+    the device tree in the move's way, as QEMU `virt` does (the fuzz target's layouts and a seed do), and the fuzz
+    target's plan check does not assert that a moved archive lies behind every image placed at its link addresses,
+    since the plan does not say which those were.
+    """).
+  tag(name: :stopgap_replacement).
+}

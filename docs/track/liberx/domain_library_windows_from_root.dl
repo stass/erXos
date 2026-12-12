@@ -1,0 +1,11 @@
+item(id: :domain_library_windows_from_root, title: "domain library, windows from the root's resource", severity: :low) {
+  body(text: """
+    domain library, windows from the root's resource (`liberx/system/dom_life.c`, `erx_dom_plan_unit_give`;
+    `liberx/system/dom_apply.c`, `give_object`): each WINDOW step makes its window from the root's resource, since
+    a page run may span several devices, and `give_object` passes the root's resource as a placeholder handle,
+    `APPLY_NO_HANDLE`, because no backend has a resource object and each create ignores the argument. For erXos's
+    kernel, make each window from a resource carved over its run (`ERX_CARVE_RANGE`) and give `give_object` a real
+    root-resource case.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,7 @@
+item(id: :bluetooth_suite_domain_memory, title: "bluetooth suite, the domain's memory", severity: :low) {
+  body(text: """
+    bluetooth suite, the domain's memory (`tools/lib/erx/bt_domain.rb` `MEMORY`): 32 MiB is unmeasured. Measure it at rest as
+    `PcieDomain`'s memory note does (`MediumBoot::Footprint`) and size the row from that.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :web_connection_side_line, title: "web, the connection side of the line", severity: :medium) {
+  body(text: """
+    web, the connection side of the line (`erlang/apps/erx_web/src/erx_web_conn.erl`, `perform/2`;
+    `erlang/apps/erx_web/src/erx_web_relay_conn.erl`, `remember/2`): `erx_web_conn` is documented as a pure state
+    machine but `perform/2` calls the line, monitors and sends; move it to a driver module of its own. The relay
+    connection keeps a second map from view pid to view beside the core's, filled outside the core, and its close
+    is an `exit(normal)` inside a closure; have the core own the lookup by pid (`update_from`, `ended_from`, `down`
+    inputs) and make the close an explicit clause. `perform/2` also takes any pid the line answers as a view;
+    require the line's domain (`erx:owner/1`).
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,11 @@
+item(id: :liberx_program_layer_startup_c, title: "liberx program layer, `liberx/program/startup.c`", severity: :medium) {
+  body(text: """
+    liberx program layer, `liberx/program/startup.c` (`erx_prog_startup_plan`): a startup
+    message with a socketpair, tty or socket descriptor ends the program with status 127 before
+    `main`, because liberx sets none of them up yet. Each case replaces the refusal with its set-up
+    when its descriptors arrive (docs/design-programs.md, "Descriptors and files"). A file or
+    directory open a program starts with takes none of its description's status flags, so its
+    `F_GETFL` shows no `O_APPEND` or `O_NONBLOCK` until the start carries them.
+    """).
+  tag(name: :bug).
+}

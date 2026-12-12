@@ -1,0 +1,5 @@
+item(id: :display_over_worst_writes_erx_draw_core, title: "display, `erx_draw_core:plan/2` over its worst writes", severity: :low) {
+  body(text: """
+    **display, `erx_draw_core:plan/2` over its worst writes**: a write of `i 4096` messages allocates about 200 MB, `l` copies its font cache's records (up to 64 KiB) per glyph, and one `s` of 32,000 indices plans 32,000 draws, about 7 MB of terms. Settled by the plan's time and allocation for each at 64 KiB; fix: a mutable record table in the draw connection.
+    """).
+}

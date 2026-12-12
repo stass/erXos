@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_irq_object_is_unbound_by, title: "Fiasco backend, `liberx/backend/fiasco/irq.c`: an IRQ object is unbound by a holder...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/irq.c`: an IRQ object is unbound by a holder allowed in its group (the group's home, its creator or the root: `irq_group_allowed`) and freed with its last handle. Whether a restarted block driver can rebind its line through that is untested.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,13 @@
+item(id: :apps_kiosk_suite_svc_cell, title: "apps, the kiosk suite's svc cell", severity: :medium) {
+  body(text: """
+    apps, the kiosk suite's svc cell (`tools/lib/erx/app_cells.rb`, `svc_points`): root types its commands
+    once both fixture apps log their lines, but an app logs `serving` when its own `erx_svc` takes the status,
+    before the domain service installs root's grant of the tree (design-app-trees.md, "Granting", within 10 s),
+    so on a loaded host the first `cat /svc/svcecho/status` can answer no such file and the cell fail with the
+    system sound; wait for `/svc/svcecho` in root's namespace, with a deadline, before the commands. The cell
+    also shares `Run#runtime`'s shape and `runtime_boot`'s packing lines; fold them into one cell runner over a
+    boot. The refusal of a provide from a session whose plan does not serve is tested on the host only
+    (`session_app_tree_test`): svcnone's session runs no `erx_svc`, so its report offers nothing to refuse.
+    """).
+  tag(name: :major_initiative).
+}

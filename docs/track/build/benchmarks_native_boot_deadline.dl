@@ -1,0 +1,9 @@
+item(id: :benchmarks_native_boot_deadline, title: "benchmarks, a native boot's deadline", severity: :medium) {
+  body(text: """
+    benchmarks, a native boot's deadline (`tools/lib/erx/native_bench.rb` `Run#boot`): a native boot
+    that reaches its QEMU deadline raises, so its benchmark's suite cell is `failed` with no record, where the
+    xdomain boot records its unreported cells `timed_out`. A native boot at its deadline should record
+    `timed_out` as the xdomain boot does.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,11 @@
+item(id: :programs_whose_end_passes_is_sent_liberx, title: "programs, `liberx/program/file.c`: a `pwrite` whose end passes `OFF_MAX` is sent, and...", severity: :low) {
+  body(text: """
+    programs, `liberx/program/file.c`: a `pwrite` whose end passes `OFF_MAX` is sent, and the server may
+    write part of it before `erx_file_remote` answers `eio`, where FreeBSD's `ffs_write` refuses it whole with
+    `EFBIG`; `lseek`'s `SEEK_DATA` and `SEEK_HOLE` answer `EINVAL` without a request, where FreeBSD's `vn_seek`
+    asks the file system; and `pread` or `pwrite` on an open of the wrong access mode answers `EINVAL` for a
+    negative offset and 0 for no bytes before the handler's `EBADF`, where FreeBSD's `fget_read` checks the mode
+    first (`fd.c` `obj_pio`, which can read `obj_access`; `read` has the same gap).
+    """).
+  tag(name: :bug).
+}

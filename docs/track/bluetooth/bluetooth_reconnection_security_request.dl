@@ -1,0 +1,11 @@
+item(id: :bluetooth_reconnection_security_request, title: "bluetooth, the reconnection's Security Request against the specification", severity: :low) {
+  body(text: """
+    bluetooth, the reconnection's Security Request against the specification (`erx_bt_link_core`'s
+    `security_request/3`; docs/design-bluetooth.md "Reconnection"): whether sending a Security Request starts the
+    Security Manager Timer (Core 6.3 Vol 3 Part H, 3.4) is unread, so the link starts none and a phone that never
+    answers is simply left as it is. Read 3.4 and 3.6.7 and pin the request against the Bumble test peer. The
+    request is queued droppable, as SMP's other frames are, and never retried, so a queue full of notifications'
+    frames at that moment loses it; the design does not say whether it must be kept.
+    """).
+  tag(name: :security_residual).
+}

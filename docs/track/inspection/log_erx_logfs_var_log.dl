@@ -1,0 +1,11 @@
+item(id: :log_erx_logfs_var_log, title: "log, `erx_logfs` and `/var/log`", severity: :low) {
+  body(text: """
+    log, `erx_logfs` and `/var/log` ([design-log.md](design-log.md#the-file-tree)): the read-only file tree that
+    serves the log store (the stored `messages` and `kernel/messages` and their archives) is not built. The writer
+    keeps the store, so the log is readable only as `/data/log` through the system domain's whole-`/data` grant, and
+    a session has no `/var/log`. Build `erx_logfs` as the design's `erx_fs` callback module; the escape-at-read item
+    under Security residuals applies to it.
+    """).
+  see(target: "docs/design-log.md#the-file-tree").
+  tag(name: :planned_feature).
+}

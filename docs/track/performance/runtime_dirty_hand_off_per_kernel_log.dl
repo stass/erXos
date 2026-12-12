@@ -1,0 +1,7 @@
+item(id: :runtime_dirty_hand_off_per_kernel_log, title: "runtime, a dirty hand-off per kernel log record", severity: :low) {
+  body(text: """
+    **runtime, a dirty hand-off per kernel log record.** `erx_log`'s calls are dirty I/O NIFs ([design-fiasco.md](design-fiasco.md#the-root-service), "The loop"), so every `logger` line `erx_log_h` writes, and every take of the log service, pays a dirty scheduler's wake and park on top of its service round trip, and on erXos's kernel, where the calls do not wait, the hand-off buys nothing; a call that waits behind a long service body is also charged its whole wait in reductions (edit 68 of [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)). Settled by a `tools/erx bench` workload of `erx_log:debug/1` in a loop under HVF, with and without the flag, as time per record: nothing to act on while a record costs a small fraction of a millisecond.
+    """).
+  see(target: "docs/design-fiasco.md#the-root-service").
+  see(target: "docs/design-runtime.md#the-edits-outside-syserxos").
+}

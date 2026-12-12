@@ -1,0 +1,9 @@
+item(id: :shell_candidate_whose_query_answers_no, title: "shell, `host`: a candidate whose A query answers no records ends the search, where...", severity: :low) {
+  body(text: """
+    shell, `host` (`erlang/apps/erx_shell/src/erx_cmd_host.erl`, `search/4`): a candidate whose A query
+    answers no records (NODATA) ends the search, where `res_search(3)` notes it and tries the rest of the
+    search list, answering NODATA only when no candidate has the name. Go on past NODATA as `res_search`
+    does, with a case for a search list whose first domain has the name without an address.
+    """).
+  tag(name: :planned_feature).
+}

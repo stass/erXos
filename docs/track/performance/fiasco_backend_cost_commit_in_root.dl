@@ -1,0 +1,5 @@
+item(id: :fiasco_backend_cost_commit_in_root, title: "Fiasco backend, the cost of a commit in the root", severity: :low) {
+  body(text: """
+    **Fiasco backend, the cost of a commit in the root.** Each committed page is zeroed by `root_mem.c`'s word loop and mapped by one `l4_task_map` call. Settled by committing and touching a large range on HVF. Fixes: musl's `bzero`, and mapping runs of contiguous window pages in one call.
+    """).
+}

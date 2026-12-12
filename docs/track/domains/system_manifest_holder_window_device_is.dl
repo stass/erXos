@@ -1,0 +1,9 @@
+item(id: :system_manifest_holder_window_device_is, title: "system manifest, `tools/lib/erx/manifest.rb`: the holder of a window's device is found...", severity: :low) {
+  body(text: """
+    system manifest, `tools/lib/erx/manifest.rb` (`check_system_window`, `unit_holder`): the holder of a
+    window's device is found by the device's path, which a `pci` row does not have, so a system window on a
+    block-role PCIe function would be checked against the wrong unit. No platform record has one; key the lookup by
+    device index (a unit's span) when one appears.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :shell_job_leader_passes_input_requests, title: "shell, a job's leader passes input requests to the shell's group, and the group...", severity: :medium) {
+  body(text: """
+    shell, a job's leader (`erx_shell.erl`, `leader/1`) passes input requests to the shell's
+    group, and the group answers an interrupt to whichever input request is current, so a job reading
+    through `io:get_line` at the prompt would take a `Ctrl-C` the shell never counts, after which every
+    `foreground` lags the relay's count and later jobs' reads stay parked. No command reads that way
+    yet; have the leader refuse input requests, so the group has one reader by construction.
+    """).
+  tag(name: :bug).
+}

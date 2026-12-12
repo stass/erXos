@@ -1,0 +1,13 @@
+item(id: :display_driver_over_root_framebuffer, title: "the display driver over the root's framebuffer record", severity: :medium) {
+  body(text: """
+    the display driver over the root's framebuffer record (`liberx/backend/fiasco/runtime_entry.c`,
+    `framebuffer_give`, and its future Erlang driver): the framebuffer's object is device memory
+    (`ERX_MEM_ATTR_DEVICE`). Unverified against the Arm Architecture Reference Manual: that an unaligned access or
+    `DC ZVA` to device memory faults, so a `memset`, `memcpy` or the compiler's zeroing of a mapped framebuffer may
+    fault where normal memory would not. Read the manual's device-memory rules before the driver writes to the
+    mapping, and keep its bulk copies aligned or map the framebuffer as normal non-cacheable memory
+    ([docs/track/performance](docs/track/performance), the framebuffer mapped as device memory).
+    """).
+  see(target: "docs/track/performance/README.md").
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,14 @@
+item(id: :httpd_online_one_cell_below_own_with_three_seats, title: "httpd, the online=1 cell of a three-seat session is below half of its own cell", severity: :low) {
+  body(text: """
+    **httpd, `schedulers-online` forced to 1 on a node whose grant spans three seats.** In the
+    `jit_s3_net2` configuration (session at three schedulers, network domain at two) the bench's `own`
+    cell answers 3,765 a second and the `online=1` cell 1,691 (lowest boot 1,636, highest 1,789), below
+    the one-scheduler `jit` configuration's 2,899 on the same Pi 4
+    (`~/erxos-history/bench-investigations/2026-12-12-httpd-cpu`). The cause is not measured: the probe
+    does not cover that cell. Settled by a probe boot of the `online=1` cell that reads each seat's run
+    queue and busy share, and tells whether the forced scheduler shares a seat with the network domain's,
+    whether the other schedulers' wakeups stall, or whether the way the bench forces one online scheduler
+    is the cause.
+    """).
+  see(target: "docs/design-runtime.md#cpus-and-threads").
+}

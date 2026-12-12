@@ -1,0 +1,11 @@
+item(id: :hostile_suites_interrupt_storm_on_driver, title: "hostile suites, an interrupt storm on a driver's line on Fiasco", severity: :medium) {
+  body(text: """
+    hostile suites, an interrupt storm on a driver's line on Fiasco: a line held asserted, or
+    raised at the device's fastest rate, whose pass is that the machine and the other domains keep
+    running, so FD33's accepted downside is measured rather than assumed
+    ([design-fiasco.md](design-fiasco.md#the-releases-cases)). It needs a
+    device on QEMU `virt` that a test can make interrupt without end.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-cases").
+  tag(name: :security_residual).
+}

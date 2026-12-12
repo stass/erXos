@@ -1,0 +1,13 @@
+item(id: :ssh_stage_1_without_shell_pty_req, title: "SSH, stage 1's `shell` without a `pty-req`", severity: :medium) {
+  body(text: """
+    SSH, stage 1's `shell` without a `pty-req`
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`): it opens a tty
+    of 24 by 80, `vt100`, where design-ssh.md
+    ([Sessions, ttys and shells](design-ssh.md#sessions-ttys-and-shells),
+    `Run`'s `shell`) runs `rc` on standard input as a job, as OpenSSH runs
+    the user's shell without a tty; that needs `erx_ssh_job` to run `rc`
+    without `-c`.
+    """).
+  see(target: "docs/design-ssh.md#sessions-ttys-and-shells").
+  tag(name: :planned_feature).
+}

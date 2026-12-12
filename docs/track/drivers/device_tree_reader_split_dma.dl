@@ -1,0 +1,10 @@
+item(id: :device_tree_reader_split_dma, title: "device-tree reader, split DMA translations", severity: :medium) {
+  body(text: """
+    device-tree reader, split DMA translations (`kernel/core/dt.c`, `range_read`): a translation written as
+    several adjacent `dma-ranges` entries, as a full 32-bit identity map under a one-cell `#size-cells` must be,
+    leaves several windows with RAM behind them, and the device gets `ranges` (no DMA range). It fails safe. Merge
+    windows contiguous in both bus and CPU addresses before the RAM filter, with the design's "exactly one window"
+    rule read after the merge. No tree of the manifests' devices does this.
+    """).
+  tag(name: :bug).
+}

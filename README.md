@@ -357,8 +357,9 @@ Eshell V17.1.1 (type help(). for help)
   QEMU only; seL4 on the Microkit SDK 2.4.0 joins its kernel rows as a
   peer under TCG, and has a guest for the Pi 4 board.
 * `tools/track` prints the work tracker's views: Datalog facts in
-  `docs/track/*.dl` about open work, checked by `make check` with Strata
-  (`tools/strata`, the Datalog engine); nothing of it ships.
+  `docs/track/AREA/ID.dl`, one file per item, about open work, checked by
+  `make check` with strata-track (`tools/strata-track`, the tracker's
+  core) on Strata (`tools/strata`, the Datalog engine); nothing of it ships.
 * The book, `docs/book`, renders to HTML with diagrams drawn in the manual's
   style: `ruby tools/build_book.rb`. The website serves xterm.js itself.
 * In every domain but the system domain, `erx_report` filters OTP's crash
@@ -514,7 +515,7 @@ Eshell V17.1.1 (type help(). for help)
   media domain gives a stick the drive `disk0` too and shows its partition
   table in `/media/disk0/status`, and mounts a stick's FAT32 volume, on
   which a file load writes and reads back exact, though slowly
-  ([docs/track/storage.dl](docs/track/storage.dl)).
+  ([docs/track/storage](docs/track/storage)).
 
 **Networking**
 

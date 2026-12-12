@@ -1,0 +1,6 @@
+item(id: :dma_trb_form_commands_small_findings, title: "DMA, the TRB form's commands, small findings", severity: :low) {
+  body(text: """
+    DMA, the TRB form's commands, small findings: `holding_of` reads `records[0]` under the places count rather than `record_count`; a second binding command adding the in-flight one's block is refused as BADARG, not FULL; a stop's success sets stopped over halted; `erx_trb_form_endpoint` and `erx_dma_endpoint` number endpoints twice; the fuzz target never adds 3 or 4 endpoints, and a drop-and-add's failure has no directed test; `refuse_misplaced_reach` in `abi_marks.rb` sits between `refuse_writer_marks` and its comment.
+    """).
+  tag(name: :bug).
+}

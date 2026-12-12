@@ -1,0 +1,9 @@
+item(id: :ssh_edits_manual_window, title: "ssh edits, the manual window", severity: :low) {
+  body(text: """
+    ssh edits, the manual window (`otp/lib/ssh/src/ssh_client_channel.erl`,
+    `manual_window/1`): no test pins that a callback without `window/0`
+    has its window reopened past the first window; seed
+    `auto_adjust = false` to check that such a test fails.
+    """).
+  tag(name: :planned_feature).
+}

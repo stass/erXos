@@ -1,0 +1,9 @@
+item(id: :kernel_platforms_isolation_groups, title: "kernel and platforms, isolation groups", severity: :low) {
+  body(text: """
+    kernel and platforms, isolation groups: confine a board whose
+    fabric keeps requester identities only within a bus by isolation groups
+    that span several streams ([design-kernel.md](design-kernel.md)).
+    """).
+  see(target: "docs/design-kernel.md").
+  tag(name: :planned_feature).
+}

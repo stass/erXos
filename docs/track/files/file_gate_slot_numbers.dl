@@ -1,0 +1,15 @@
+item(id: :file_gate_slot_numbers, title: "files, a gate call that fails or is refused leaves its request slot refused for good", severity: :high) {
+  body(text: """
+    `erx_prog_data_call` (liberx/program/data.c) raises its slot's number for every gate call,
+    while the core's slot states take only the same number or the next one. A call the kernel
+    cancels at a pause (Fiasco's `erx_ipc_call` answers `ERX_EDEAD` and does not retry, against
+    design-fiasco.md's "The pause") or a record the core refuses `EINVAL` in its run path leaves
+    liberx's number past the core's, and every later record on that slot is `EINVAL`. Fix by
+    construction: the core keeps every answer it gives to a next-number record, refusals
+    included, so a resend replays it, and the call stub resends a cancelled call with the same
+    number. A fork's child must also start its numbers where its new core image does.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-file-requests.md#waiting").
+  closed(as: :done, note: "fixed as the design's refusal row asks (a refused record changes nothing in the core), not by keeping refusals: liberx keeps no count, and a record's number is one past the number its slot's reply cell holds, which only the core's publish moves, so the two sides cannot part; a new image's area is zeroed, so a fork's child starts at 1 as its entry does. Fiasco's erx_ipc_call makes a call the pause cancels again with the same words (design-fiasco.md, The pause). prog_file_test's stand-in gate takes the core's numbers and a refuse, with the seeded fault 'a refused record leaves its number used'. A gate call that fails without an answer loses its slot for the image's life, so no later record takes its reply. The cancel half is file_gate_cancel_resend_case").
+}

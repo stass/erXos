@@ -1,0 +1,5 @@
+item(id: :ecn_alternates_frame_layer_one_entry, title: "ECN alternates the frame layer's one-entry template cache", severity: :low) {
+  body(text: """
+    **ECN alternates the frame layer's one-entry template cache** (`erlang/apps/erx_net/src/erx_net_frame.erl`, `cached_template/3`): with ECN, pure ACKs (codepoint 0) and data (ECT) interleave and rebuild the template on each change. Settled by template builds a second in an ECN-negotiated bulk send with ACKs both ways; fix: one template per codepoint.
+    """).
+}

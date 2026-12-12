@@ -1,0 +1,14 @@
+item(id: :runtime_three_cases_fail_on_fresh_build, title: "runtime, `test/integration/runtime_prim_file_test.rb`: three cases fail on a fresh build", severity: :medium) {
+  body(text: """
+    runtime, `test/integration/runtime_prim_file_test.rb` (`make check-runtime-hosted`, after the console
+    test): three cases fail on a fresh build. `test_the_provider_holds_its_fixed_answers` answers
+    `{1,0,0,260,0,0,0,0,0}` where it expects `{1,0,0,0,0,0,0,0,0}`; `test_erx_file_remote_answers_as_the_design_states`
+    gets `{error,eio}` for the hostile endless links (want `{error,eloop}`) and for the hostile link's attributes
+    (want `{ok,symlink,none,41380}`); `test_seeded_walk_in_place_removes_the_victim` fails at line 525. Not yet
+    diagnosed. The release, literal-token, eval-receive, dirty-IO reductions, prepare-loading and service-NIF files
+    after it pass. Another fresh build's run failed only `test_erx_file_remote_answers_as_the_design_states`, with
+    `{error,eio}` for the hostile control, the hostile listing control and the hostile link's attributes, whose
+    stand-in owners answer valid records: the client refuses a valid answer, not only a hostile one.
+    """).
+  tag(name: :bug).
+}

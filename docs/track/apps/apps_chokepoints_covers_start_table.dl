@@ -1,0 +1,10 @@
+item(id: :apps_chokepoints_covers_start_table, title: "apps, chokepoints: `starter-reach` covers the start table and its keepers, not...", severity: :medium) {
+  body(text: """
+    apps, chokepoints (`tools/lib/erx/chokepoint_rules/apps.rb`): `starter-reach` covers the start
+    table and its keepers, not packaging's `erx_pkg*`, and design-packaging.md's own checks are not built:
+    that `erx_pkg` and `erx_pkg_io` call no `erx_domain:stop/2`, and that only `erx_pkg` calls
+    `erx_principal:register_app/1` and `erx_starter:packages/2` (docs/design-packaging.md, "Verification and testing"). Add a `pkg-reach` rule
+    allowing `erx_domain:system_namespace/0` and `erx_domain_lib:apps/0`, and a publishers rule.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,8 @@
+item(id: :chokepoint_check_evaluator_spawns_rule, title: "chokepoint check, `tools/lib/erx/chokepoint_rules/shell.rb`: the evaluator-spawns rule...", severity: :low) {
+  body(text: """
+    chokepoint check, `tools/lib/erx/chokepoint_rules/shell.rb` (`EVALUATOR_ALLOWED`, :20): the evaluator-spawns rule
+    matches call sites by a regex over source text, not by the function they sit in, so a comment or string-like text
+    can satisfy or trip it. Match by enclosing function, as the other Erlang chokepoint rules that name a function do.
+    """).
+  tag(name: :bug).
+}

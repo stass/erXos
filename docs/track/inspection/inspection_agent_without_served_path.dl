@@ -1,0 +1,8 @@
+item(id: :inspection_agent_without_served_path, title: "inspection, an agent without a served path's collector", severity: :medium) {
+  body(text: """
+    inspection, an agent without a served path's collector (`erx_inspect_agent.erl` answer/2): an agent
+    whose runtime has no collector for its served path answers the whole record `{error, unsupported}`, where
+    design-live.md says each attribute reads `{error, unavailable}`.
+    """).
+  tag(name: :bug).
+}

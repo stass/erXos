@@ -1,0 +1,10 @@
+item(id: :shell_function_whatis, title: "shell, `whatis` of a function", severity: :low) {
+  body(text: """
+    shell, `whatis` of a function: rc prints `fn name {body}` as its
+    parser deparses the body; the evaluator has no printer of syntax trees
+    and says it cannot show the body, status `not supported`. Write the
+    printer, following rc's pcmd.c, and drop the corpus's pinned
+    difference `whatis-function.rc` (`erlang/apps/erx_shell/src/erx_shell_eval.erl`).
+    """).
+  tag(name: :bug).
+}

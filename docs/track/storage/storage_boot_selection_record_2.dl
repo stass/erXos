@@ -1,0 +1,13 @@
+item(id: :storage_boot_selection_record_2, title: "storage, the boot-selection record", severity: :low) {
+  body(text: """
+    storage, the boot-selection record (`abi/medium.txt`): the record and
+    the reset count each have a MiB of their own, the layout's alignment taken as
+    the erase unit; SD cards commonly erase 4 MiB, under which the record
+    partition's FAT, the record and the count share one unit, against the
+    isolation of [design-storage.md](design-storage.md#system-updates).
+    Measure or look up the boards' cards before the slot writer writes the count
+    at every boot; the reset count's own encoding is undefined until then too.
+    """).
+  see(target: "docs/design-storage.md#system-updates").
+  tag(name: :planned_feature).
+}

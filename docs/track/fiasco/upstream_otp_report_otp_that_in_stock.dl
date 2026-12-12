@@ -1,0 +1,10 @@
+item(id: :upstream_otp_report_otp_that_in_stock, title: "upstream OTP, `otp/erts/emulator/beam/bif.c`: report to OTP that in stock OTP 29.1.2...", severity: :low) {
+  body(text: """
+    upstream OTP, `otp/erts/emulator/beam/bif.c` (`list_to_ref_1`): report to OTP that in
+    stock OTP 29.1.2 `list_to_ref/1` of a text whose six numbers each end in `.` (`"#Ref<4.1.2.3.4.5.>"`) leaves its
+    parse loop with `i` at 6, so the copy into `refn` reads `ints[6]` past its six entries and writes `refn[5]` past
+    its five: a stack overflow on any text a caller passes. erXos's copy refuses it with `badarg`. Send it with a
+    reproduction run against stock OTP.
+    """).
+  tag(name: :planned_feature).
+}

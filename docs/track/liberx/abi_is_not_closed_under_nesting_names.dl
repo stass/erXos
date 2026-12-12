@@ -1,0 +1,8 @@
+item(id: :abi_is_not_closed_under_nesting_names, title: "ABI, `Names.reader_encodes?` is not closed under nesting", severity: :low) {
+  body(text: """
+    ABI, `Names.reader_encodes?` is not closed under nesting: a layout the reader encodes that embeds
+    a device record or a layout with a tail makes `CEmitter.encode_field` call an encoder the reader does
+    not write (none in the tree). Refuse such a layout in the model, or make the rule recursive.
+    """).
+  tag(name: :major_initiative).
+}

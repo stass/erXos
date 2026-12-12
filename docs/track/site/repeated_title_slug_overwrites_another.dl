@@ -1,0 +1,6 @@
+item(id: :repeated_title_slug_overwrites_another, title: "`tools/lib/erx/book`: a repeated title slug overwrites another page's contents entry...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/book`: a repeated title slug overwrites another page's contents entry silently; `docs/book/index.md` would be replaced by the contents page; `Book::TITLE` copies the outline's title instead of deriving it; table column alignment is dropped; `Address.https` trusts its caller (`Links::Resolver#outward`) to have parsed the URL.
+    """).
+  tag(name: :bug).
+}

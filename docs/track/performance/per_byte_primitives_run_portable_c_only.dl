@@ -1,0 +1,6 @@
+item(id: :per_byte_primitives_run_portable_c_only, title: "per-byte primitives, `erx_bytes:inet_csum/2` and `siphash24/2` run portable C only,", severity: :low) {
+  body(text: """
+    **per-byte primitives, `erx_bytes:inet_csum/2` and `siphash24/2` run portable C only,** not the instructions [the network design](design-network-stack.md#where-c-is-used-and-what-is-measured) puts behind the architecture layer. Probes on the development host: a 64 KiB checksum takes about 2.5 us, SipHash-2-4 110 us, a 36-byte SipHash (a SYN cookie) 60 ns; `erx_bytes_reductions` (`erx_net`'s `c_src/erx_iodata.h`) charges from these, plus a reduction per 64 list cells, a guess eight times below ERTS's `iolist_size/1` rate. Outside erXos the portable NIF charges at least 1 percent of a slice through `enif_consume_timeslice`. Measure time per frame of the network design's bulk load on HVF against the checksum stubbed, one 64 KiB call of each and a call over 131,072 cells on each board, and the host library's cost on the FreeBSD run. Fix if visible: the AArch64 instructions by feature detection, portable code as oracle.
+    """).
+  see(target: "docs/design-network-stack.md#where-c-is-used-and-what-is-measured").
+}

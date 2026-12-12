@@ -1,0 +1,10 @@
+item(id: :host_test_runners_each_runner_lists_by, title: "host-test runners, `test/host/*_test.rb`: each runner lists by hand the EUnit modules...", severity: :low) {
+  body(text: """
+    host-test runners, `test/host/*_test.rb`: each runner lists by hand the EUnit modules it
+    compiles, so a module a tested module starts calling is missed until the runner fails with `undef`
+    (`erx_cmd_newfs_msdos_test.rb` lacked `erx_fault_plan` once `erx_ram_window` called it). The list is a
+    derived fact: compute each runner's modules from the calls of the modules it tests, or from one
+    table the runners share.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :namespace_facet_mount, title: "Namespace, a facet's mount", severity: :medium) {
+  body(text: """
+    Namespace, a facet's mount (`erx_facets:table/1`, design-files.md, "A facet's
+    mount"): every lookup under a facet's mount, `/data` among them, goes to whatever pid the
+    domain's registry holds for the facet, which a server domain minted, so a server that stalls,
+    floods or answers as no file server holds its clients as the two `erx_file_remote` items above
+    describe. Deferred to Phase 2 with them, when domains other than trusted ones serve facets.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,10 @@
+item(id: :bonding_store_answers_erx_bt_state_file, title: "Bonding store, `erx_bt_state_file:put_named/3`: `erx_private_file:install/3` answers...", severity: :low) {
+  body(text: """
+    Bonding store, `erx_bt_state_file:put_named/3`: `erx_private_file:install/3` answers
+    `{error, {unsynced, _}}` when the new `bonds.N` is renamed into place but the directory
+    sync fails; the store answers `unavailable` as for a write that never landed, so memory
+    and the file disagree until the next write. Take the written state on `unsynced`, as
+    `erx_wpa_holder:published/2` does.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,7 @@
+item(id: :answers_size_0_erlang_apps_erx_display, title: "`erlang/apps/erx_display/src/erx_winfs.erl`: `/clipboard` answers size 0 to `getattr`...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_winfs.erl`: `/clipboard` answers size 0 to `getattr`, and `ftruncate` of it fails with
+    `EPERM` (no `setattr`); an open with `O_TRUNC` is the one way to empty it.
+    """).
+  tag(name: :bug).
+}

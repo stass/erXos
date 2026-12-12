@@ -1,0 +1,8 @@
+item(id: :origin_check_entry_may_name_license_or, title: "origin check, `tools/lib/erx/origin.rb`: a `removed` entry may name a license or...", severity: :low) {
+  body(text: """
+    origin check, `tools/lib/erx/origin.rb`: a `removed` entry may name a license or notice file
+    (`COPYRIGHT`, `LICENSE*`, `NOTICE*`) or one that rows cite as evidence, which the no-deletion rule protected;
+    refuse such a removal.
+    """).
+  tag(name: :planned_feature).
+}

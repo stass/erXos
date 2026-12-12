@@ -1,0 +1,8 @@
+item(id: :stdio_64_kib_file_buffers, title: "stdio's 64 KiB file buffers", severity: :low) {
+  body(text: """
+    stdio's 64 KiB file buffers (musl/src/stdio/__fdopen.c): each `fopen` makes a
+    `getattr` round trip, holds 64 KiB of heap and copies small reads twice (buffer, then
+    caller). Settle with `tools/erx bench posix` rows for `fopen`+`fclose` and a 4 KiB-part
+    stdio read, against the same with a BUFSIZ buffer.
+    """).
+}

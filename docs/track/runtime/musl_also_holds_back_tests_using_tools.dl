@@ -1,0 +1,8 @@
+item(id: :musl_also_holds_back_tests_using_tools, title: "musl, `tools/lib/erx/libc_test.rb`: `NEEDS` also holds back tests using `sigprocmask`...", severity: :low) {
+  body(text: """
+    musl, `tools/lib/erx/libc_test.rb`: `NEEDS` also holds back tests using `sigprocmask` and `pthread_sigmask`,
+    which the seam answers with no effect; and `Dependencies`'s git fetch reads the user's git configuration, which
+    the pinned hash catches only as a failed fetch.
+    """).
+  tag(name: :stopgap_replacement).
+}

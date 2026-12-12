@@ -1,0 +1,7 @@
+item(id: :erts_gate_worker_64_registrations_bound, title: "ERTS, `sys/erxos/erx_program_drv.c`: the gate worker's 64 registrations bound a...", severity: :low) {
+  body(text: """
+    ERTS, `sys/erxos/erx_program_drv.c`: the gate worker's 64 registrations (two a program) bound a
+    session to 32 programs at once, each start past that refused with `elimit`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :storage_f2fs_replay_stale_owner, title: "storage, F2FS replay's stale owner", severity: :medium) {
+  body(text: """
+    storage, F2FS replay's stale owner: set_slot refuses, as a bug that ends the volume, a real
+    address another slot already holds; clearing that slot first, as only replaying a Linux chain needs,
+    lands with replay ([design-f2fs.md](design-f2fs.md#allocation)).
+    """).
+  see(target: "docs/design-f2fs.md#allocation").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,8 @@
+item(id: :hand_kept_copy_abi_otp_erts_emulator, title: "`otp/erts/emulator/nifs/erxos/erx_device_nif.c`: a hand-kept copy of the ABI's...", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device_nif.c` (`status_error`): a hand-kept copy of the ABI's
+    status-to-atom table; a status it lacks reaches Erlang as `{error, {status, N}}`. Generate it from
+    `abi/errno.txt`, as the other tables are, or route it through the one table ERTS already generates.
+    """).
+  tag(name: :bug).
+}

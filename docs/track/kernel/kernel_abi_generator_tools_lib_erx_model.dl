@@ -1,0 +1,14 @@
+item(id: :kernel_abi_generator_tools_lib_erx_model, title: "kernel ABI generator, `tools/lib/erx/abi_model.rb`", severity: :low) {
+  body(text: """
+    kernel ABI generator, `tools/lib/erx/abi_model.rb`: a private
+    layout stays out of every public declaration by three separate
+    refusals (embedding as a field, as a tail, and projection), so a new
+    construct that names a layout (a reader table, a call argument) must
+    remember a fourth. Walk every type reference of the schema once, after
+    parsing, and refuse each one from a public declaration to a private
+    layout, so the property holds for any construct
+    ([design-abi.md](design-abi.md#source-grammar)).
+    """).
+  see(target: "docs/design-abi.md#source-grammar").
+  tag(name: :bug).
+}

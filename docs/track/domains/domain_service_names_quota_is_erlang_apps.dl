@@ -1,0 +1,6 @@
+item(id: :domain_service_names_quota_is_erlang_apps, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`: the names quota is...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`: the names quota is the constant `NAMES_QUOTA`, 64, for every principal; the manifest's per-principal `names` is read by no one. Take each principal's from its row, as the domain quota is.
+    """).
+  tag(name: :bug).
+}

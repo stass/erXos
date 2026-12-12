@@ -1,0 +1,10 @@
+item(id: :files_owner_crash_count, title: "files, the owner's crash count", severity: :medium) {
+  body(text: """
+    files, the owner's crash count (`erx_fs_owner.erl`, `erx_fs.erl`): `crashed` counts a
+    crash of a request's callback only; a crash of `init` or `root` as a grant starts (`erx_fs:start_tree/2`,
+    `new_grant/5`, which drops the core `erx_fs_owner:grant/5` counted in), of a `close` as a grant ends
+    (`end_grant/2`) or of `forget` (`drain/2`) is not counted. Count them through one step-ending function,
+    with a case through `erx_fs:info/1`.
+    """).
+  tag(name: :bug).
+}

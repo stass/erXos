@@ -1,0 +1,28 @@
+item(id: :design_apps_md_code_design_asks_for_in, title: "design-apps.md: the code the design asks for, in the order Track A builds it", severity: :high) {
+  body(text: """
+    [design-apps.md](design-apps.md): the code the design asks for, in the order
+    [Track A](plan.md#track-a-apps) builds it. Built: the `start` rows and property 17's structural clauses and
+    its planning clause (root's console session and each enabled row's session planned by the domain library beside
+    the configured domains);
+    `erx_start_table` (`merge/3`, `rc.conf`'s and `ctl`'s parsers with their fuzz targets, `set/3`, the command check
+    `apply_ctl/4`); `erx_starter` with its table, a supervisor and keeper per enabled row, and `rc.conf` read and
+    written at `/data/etc/rc.conf`; the start service's tree, `start` (`erx_starter_fs`), holding `ctl` alone,
+    which a session reaches at `/svc/start`;
+    `erx_domain:start_session/2` with `display` and `default_display`, and the session mark; a row that names a
+    written under `/data`; the `apps` tree (`erx_starter_fs`), which a session mounts at `/apps`;
+    `erx_domain:start_session/2` with `display` and `default_display`, and the session mark; the session's default
+    display, the display its start names or the one its template is granted, set as its `display` variable when
+    the session is planned; a row that names a
+    display started once that display's server has settled (`erx_domain:server_settled/1`).
+    Not built: the reset count cleared by the first kept session; and start flags (design-apps.md,
+    "Start flags"): `limit start_flags_max u32 1024` in `abi/manifest.txt` and a string field for the default in
+    `erx_mf_start`, under a name other than `flags`, which the layout gives its `mf_start_flags` bits, with the
+    packer and the manifest reader holding it to the bound; `NAME_flags` in `rc.conf`'s parser; `flags` in
+    `erx_domain:start_session/2`'s `Start` and `ERX_START_FLAGS` in the session's environment; and the boot view's
+    refusal of a session template whose environment sets the key, with the variable at its longest in its strings
+    reserve (`boot_strings_fit` in `liberx/system/dom_boot_view.c`).
+    """).
+  see(target: "docs/design-apps.md").
+  see(target: "docs/plan.md#track-a-apps").
+  tag(name: :stopgap_replacement).
+}

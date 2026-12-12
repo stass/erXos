@@ -1,0 +1,6 @@
+item(id: :per_byte_primitives_runs_portable_code, title: "per-byte primitives, `erx_bytes:crc32c/2` runs the portable code only", severity: :low) {
+  body(text: """
+    **per-byte primitives, `erx_bytes:crc32c/2` runs the portable code only.** Four bits per table step, not the CPU's CRC-32C instructions that [the design](design-runtime.md#per-byte-primitives) puts behind the architecture layer. Measure a `tools/erx bench fs` read of an EROFS image on HVF against the call stubbed to a constant. Fixes: a 256-entry byte table, slicing by eight, then the AArch64 instructions by feature detection, the portable code as their oracle.
+    """).
+  see(target: "docs/design-runtime.md#per-byte-primitives").
+}

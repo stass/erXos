@@ -1,0 +1,8 @@
+item(id: :liberx_program_layer_c, title: "liberx program layer, `liberx/program/program.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/program.c` (`executor_main`): the executor takes
+    labels, and so announces outbound room, only once the inbound lane is empty, so a session that
+    keeps the inbound lane busy delays every sender waiting for room.
+    """).
+  tag(name: :bug).
+}

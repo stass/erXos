@@ -1,0 +1,10 @@
+item(id: :session_erx_pipe_erl_abi_erx_abi_txt, title: "session, `erx_pipe.erl` and `abi/erx_abi.txt`", severity: :low) {
+  body(text: """
+    session, `erx_pipe.erl` (`copies/1`) and `abi/erx_abi.txt` (`pipe_hand_copies_max`): the
+    build checks the limit's arithmetic, not that `copies/1` keeps to it. Add a pure test that fills a
+    session's quota with one pipe's write ends and 64 read ends and checks that a read end's descriptor
+    has exactly `?ERX_PIPE_HAND_COPIES_MAX` copies, and that `erx_program:install/2`'s walk
+    (`hand_count/2`) takes that descriptor within `?HOLES_WALK_MAX`.
+    """).
+  tag(name: :bug).
+}

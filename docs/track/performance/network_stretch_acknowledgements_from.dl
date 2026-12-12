@@ -1,0 +1,6 @@
+item(id: :network_stretch_acknowledgements_from, title: "network, stretch acknowledgements from merged segments", severity: :medium) {
+  body(text: """
+    **network, stretch acknowledgements from merged segments** ([design-network-stack.md](design-network-stack.md#a-merged-segment-in-tcp)): one ACK per merged segment of up to 45 segments, where RFC 5681 asks for one every second; with a 64 KiB receive buffer a unit can be most of the window. Settled by the bulk receive on the FreeBSD test host, merge on and off: throughput, the sender's congestion window (`tcp_log` or `siftr`), retransmissions; fix: end a unit at a segment count derived from the receive window.
+    """).
+  see(target: "docs/design-network-stack.md#a-merged-segment-in-tcp").
+}

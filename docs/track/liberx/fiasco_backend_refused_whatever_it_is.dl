@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_refused_whatever_it_is, title: "Fiasco backend, `erx_thread_set_urgency`: refused whatever it is handed, so its row's...", severity: :low) {
+  body(text: """
+    Fiasco backend, `erx_thread_set_urgency` ([Urgency](design-fiasco.md#urgency), stage 3,
+    which [plan.md](plan.md) schedules after 0.2): refused whatever it is handed
+    (`liberx/backend/core/refused.c`), so its row's levels on the caller's own thread and its
+    `ERX_EINVAL` above `ERX_URGENCY_MAX` hold nowhere; the function-API suite checks only the
+    refusal of another thread. Those cases land with the stage.
+    """).
+  see(target: "docs/design-fiasco.md#urgency").
+  see(target: "docs/plan.md").
+  tag(name: :planned_feature).
+}

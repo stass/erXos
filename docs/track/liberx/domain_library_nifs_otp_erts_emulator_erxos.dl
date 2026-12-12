@@ -1,0 +1,19 @@
+item(id: :domain_library_nifs_otp_erts_emulator_erxos, title: "domain library NIFs, `otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c` and...", severity: :medium) {
+  body(text: """
+    domain library NIFs, `otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`
+    (`fault_main`, `fault_thread_start`) and `liberx/system/dom_apply.c` (`erx_dom_lib_take`): the
+    fault thread binds only the gate and waits with `ERX_WAIT_FOREVER`, and the take refuses a
+    message of no words with `ERX_EINVAL`. The target is design-system.md's step 3 of creating
+    the system domain and "How the fault thread keeps the deadlines": the library makes the
+    **wake**, a software IRQ object, beside its gate; the thread binds both to itself before the
+    module's load returns, or the module does not load; each turn it acts under the lock on every
+    passed deadline of the ending record, reads the earliest still ahead and waits in
+    `erx_ipc_wait` until it, without one while none is installed; and the take reports a record,
+    a delivery of the wake and a timeout as three results, each of which starts the next turn.
+    On Fiasco it rests on the backend's notice (the Fiasco backend item under Planned
+    features). The thread also ends without a
+    diagnostic on a take refused for any reason but a message that is not a record, after which
+    no domain's end is handled; report that to the registered process or the log.
+    """).
+  tag(name: :bug).
+}

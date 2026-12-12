@@ -1,0 +1,11 @@
+item(id: :erlang_apps_erx_files_src_erx_fs_erl_one, title: "`erlang/apps/erx_files/src/erx_fs.erl`: one...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_files/src/erx_fs.erl` (`MAX_HEAP_WORDS`, 4 Mi words with shared binaries): one
+    `file:write_file("/tmp/big", binary:copy(<<1>>, 16777216))` at the shell kills `/tmp`'s grant process on
+    `maximum heap size reached`; the caller gets `{error, eio}` and the supervisor restarts the grant. On FreeBSD a
+    single 16 MiB `write` to tmpfs succeeds. The same 16 MiB in 1 MiB writes succeeds. Split a large write into
+    bounded jobs (or bound the binary a grant holds per request) so a write within the cap never kills the grant, and
+    add the one-call 16 MiB write as a regression test.
+    """).
+  tag(name: :bug).
+}

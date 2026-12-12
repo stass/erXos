@@ -1,0 +1,10 @@
+item(id: :platforms_panic_output_board_port, title: "platforms, panic output: the board port measures whether the kernel's polled...", severity: :low) {
+  body(text: """
+    platforms, panic output: the board port measures whether the
+    kernel's polled early-console writes at a panic complete after the
+    console driver has reconfigured the UART, on each board
+    ([design-platforms.md](design-platforms.md#uarts)).
+    """).
+  see(target: "docs/design-platforms.md#uarts").
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :session_memory_re_measure_one_session_at, title: "session memory, `config/manifest/development.txt`: re-measure one session at its...", severity: :low) {
+  body(text: """
+    session memory, `config/manifest/development.txt`: re-measure one session at its command shell under the lane driver's frame-sized funnel scratch (at most about 132 KiB a connection) and lower the session's 36 MiB budget, the principal's memory and its `max_message_heap` of 131,072 words if the numbers allow; they were sized for a scratch of 16 bytes a word of `max_message_heap`.
+    """).
+  tag(name: :bug).
+}

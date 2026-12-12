@@ -1,0 +1,11 @@
+item(id: :bluetooth_codecs_compared_with_bumble, title: "bluetooth, the codecs compared with Bumble", severity: :low) {
+  body(text: """
+    bluetooth, the codecs compared with Bumble (`test/host/erx_bt_bumble_test.rb`; docs/design-bluetooth.md
+    "Fuzz targets"): the corpus is one hand-written frame per PDU, event and signaling code with its one-octet cut
+    and extension, and the 256 ATT opcodes, not the fuzz targets' corpus the design names. The fuzz targets
+    (`test/erlang/erx_bt_att_fuzz.erl`, `_smp_`, `_hci_`, `_link_`) make their frames at random inside
+    unexported generators and keep no seed files; feeding the comparison from them needs those generators
+    exported and seeded the same on both sides.
+    """).
+  tag(name: :security_residual).
+}

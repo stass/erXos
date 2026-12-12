@@ -1,0 +1,8 @@
+item(id: :when_host_link_socket_itself_ends_every, title: "`tools/lib/erx/web_server.rb`: when the host link's socket itself ends, every later...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/web_server.rb`: when the host link's socket itself ends (QEMU exited), every later upgrade
+    fails with `Relay::Down` and prints a line, and the server serves files and 503 forever; exit with a diagnostic
+    on the socket's end, or reconnect to `--socket PATH`, and rate-limit the line.
+    """).
+  tag(name: :stopgap_replacement).
+}

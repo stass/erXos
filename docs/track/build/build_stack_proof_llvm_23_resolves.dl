@@ -1,0 +1,19 @@
+item(id: :build_stack_proof_llvm_23_resolves, title: "build, stack proof: LLVM 23 resolves a `bl` to a static function in the same section...", severity: :medium) {
+  body(text: """
+    build, stack proof: LLVM 23 resolves a `bl` to a static
+    function in the same section without a relocation, which the proof
+    refuses, so the proven C must be compiled with `-ffunction-sections`
+    (and no shared `section` attribute). The stack-proof passages of
+    [design-kernel.md](design-kernel.md#stack-proof),
+    [design-arch-aarch64.md](design-arch-aarch64.md#stack-proof) and
+    the cores' build flags in [design-fiasco.md](design-fiasco.md)
+    name neither the flag nor that `tools/lib/erx/stack_graph.rb` reads
+    relocations from `llvm-readobj`'s JSON listing of each object; the owner
+    decides between requiring the flag and accepting a relocation-less
+    in-section call whose decoded target is a function start.
+    """).
+  see(target: "docs/design-kernel.md#stack-proof").
+  see(target: "docs/design-arch-aarch64.md#stack-proof").
+  see(target: "docs/design-fiasco.md").
+  tag(name: :bug).
+}

@@ -1,0 +1,13 @@
+item(id: :inspection_schema_at1_reach, title: "inspection schema, AT1's reach", severity: :medium) {
+  body(text: """
+    inspection schema, AT1's reach (`tools/lib/erx/abi_inspection.rb` check_served,
+    [design-app-trees.md](design-app-trees.md) AT1, design-live.md "What a runtime reports"): the generator
+    refuses a kind `runtime` reports only at a top-level path without `served_by`, while AT1 and design-live.md
+    say it refuses one at any machine path outside a domain id, a process id or a served path; the Paths
+    table's `[devices, Name, registers]`, reported by the driver's domain's runtime, already conflicts with
+    the wider rule. Settle which rule holds and make the check and the text agree, with a seeded sample at
+    depth two.
+    """).
+  see(target: "docs/design-app-trees.md").
+  tag(name: :bug).
+}

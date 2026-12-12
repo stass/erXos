@@ -1,0 +1,19 @@
+item(id: :lane_driver_finish_otp_erts_emulator_sys, title: "lane driver's finish, `otp/erts/emulator/sys/erxos/erx_lane_drv.c` and the...", severity: :medium) {
+  body(text: """
+    lane driver's finish, `otp/erts/emulator/sys/erxos/erx_lane_drv.c` and the
+    system_domain QEMU suite: the finish's decisions are tested on the host
+    (`test/host/erx_lane_core_test.rb`, with the cut record, the full answers bound and their
+    seeded failures), but no QEMU test runs the driver through them end to end. A peer that
+    halts with half of a long record published, and a finish whose outbound lane is full with
+    the bound on unsent answers reached, each ending with `{domain_down, D, Info}` and the cut
+    record counted as dropped, cannot be reached on purpose from the shell, and a port's counts
+    are gone once it ends, so each needs a test hook that holds the system side's input task.
+    The burst cell's seeded failure (an agent that ends the port without the finish) does not
+    fail either: the domain service is suspended while erts halts, so the system side has read
+    the whole burst before the side ends; the same hook would hold the input task until the
+    service ends the side. The same hook would show that `close_side` keeps a ready report
+    still in the lane when a domain reports and ends at once (medium_boot's halting
+    domains), which only the finish guarantees.
+    """).
+  tag(name: :bug).
+}

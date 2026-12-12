@@ -1,0 +1,11 @@
+item(id: :session_terminal_relay_requests, title: "session, terminal relay requests", severity: :medium) {
+  body(text: """
+    session, terminal relay requests (`erlang/apps/erx_session/src/erx_session_relay.erl`): the
+    chokepoints keep `erx_tty_owner` and the request for an open made for reading to `erx_session_relay`, and
+    an open is opaque, but a module that holds a relay's pid can still build any other request by hand
+    (`{tty, Open, ...}`, `{foreground, ...}`, `{console_group, G}`), which nothing checks. Option: one request
+    tag, `{erx_relay, Req}`, that the relay requires of every call, with one atom chokepoint keeping
+    `erx_relay` to `erx_session_relay`, which replaces the `relay-requests` shape rule.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,15 @@
+item(id: :bluetooth_suite_stage_4_rows_no_cell, title: "bluetooth suite, the stage 4 rows no cell runs", severity: :medium) {
+  body(text: """
+    bluetooth suite, the stage 4 rows no cell runs (docs/design-bluetooth.md, "On QEMU against Bumble"): the
+    pairing cell runs the display, nodisplay and reconnection rows, the refusal rows (no window open, Secure
+    Connections off, already bonded, a wrong passkey then Repeated Attempts) and the forget and copier rows. The bond's
+    name row (`erx_gatt_echo_test` logging each `connected`, the peer after its pairing, after the domain's restart, and a
+    copier with the first peer's address and an empty key store) and the subscription restored after the domain is
+    killed at its Write Response both need the handler of `nus`, `erx_gatt_echo_test`, in the pairing cell, which is a
+    medium boot: `ProductionImage#build_medium` carries no test domain's boot script as `build_test_image` does
+    (`domains:`), so the cell needs a medium kind that carries one and the pairing manifest the echo domain's rows
+    (`BtDomain::ECHO_ROWS`) with room for them. Each runs in the pairing cell's boot, after its rows, with its seeded
+    fault.
+    """).
+  tag(name: :planned_feature).
+}

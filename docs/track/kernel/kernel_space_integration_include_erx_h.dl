@@ -1,0 +1,20 @@
+item(id: :kernel_space_integration_include_erx_h, title: "Kernel space integration, `include/erx/space.h`", severity: :medium) {
+  body(text: """
+    Kernel space integration (WP25, WP39), `include/erx/space.h`:
+    the core decides the walks and the exit word, and the space destroy is
+    the integration's. Split it into one space's own teardown (drain, empty
+    its table, detach its mapping records, withdraw its exit record, queue its
+    put), which `ERX_DELETE_SPACE` runs for each space and which starts no walk
+    and reads no close result, and the destroy (close, drain, stop, stop walk,
+    `erx_delete_walk_begin` and the step loop; a close that says `ERX_ESTALE`
+    or a begin that says DONE stops there, queuing no put). Add a chokepoint:
+    that one function is referenced only from the `ERX_DELETE_SPACE` handler,
+    with a test seeding a second caller. The queue of exit records and the
+    gate's `exits_dropped` are stand-ins in `test/fixtures/space_driver.c`
+    until the integration exists, and `erx_space_clear_caps` has no host test,
+    so K27's domain tests are what prove them: the fixture has one queue, so
+    it cannot show a record moved between receivers. The word's orders are
+    explored single-threaded; add a race when the post has its real path.
+    """).
+  tag(name: :bug).
+}

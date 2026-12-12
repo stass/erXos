@@ -1,0 +1,10 @@
+item(id: :host_tooling_about_dozen_error_verify, title: "host tooling, `tools/lib/erx/`: about a dozen error and verify messages quote guest...", severity: :low) {
+  body(text: """
+    host tooling, `tools/lib/erx/` (QEMU suites and harnesses, e.g. `medium_boot.rb`, `native_irq.rb`,
+    `deterministic_transcript.rb`): about a dozen error and verify messages quote guest text with `String#inspect`
+    instead of `Erx::Terminal.escape`, the host terminal's one escaping function. `inspect` escapes control bytes, so
+    nothing reaches the terminal raw, but the one-escaper-per-sink rule holds only by convention; route them through
+    `Terminal.escape` and add a chokepoint check.
+    """).
+  tag(name: :bug).
+}

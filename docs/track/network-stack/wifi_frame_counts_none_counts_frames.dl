@@ -1,0 +1,10 @@
+item(id: :wifi_frame_counts_none_counts_frames, title: "WiFi, frame counts: none counts frames sent or received, only drops, and the...", severity: :low) {
+  body(text: """
+    WiFi, frame counts (`/proc/wifi`, `erx_bwfm`, the bus and the lender): none counts frames sent
+    or received, only drops, and the firmware's own counters are not read, so that a frame reached the
+    air can only be inferred from the path it shares with the ARP and DHCP frames that the access point
+    answered. Add tx and rx frame counts at the chip, the bus and the lender, declared in
+    `abi/inspection.txt`.
+    """).
+  tag(name: :bug).
+}

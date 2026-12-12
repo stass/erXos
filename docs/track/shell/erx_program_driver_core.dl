@@ -1,0 +1,11 @@
+item(id: :erx_program_driver_core, title: "erx_program driver and core", severity: :medium) {
+  body(text: """
+    erx_program driver and core (`erx_program_drv.c` `channel_sides`, `install()`;
+    `erx_program_core.c` `install_rights`): which channel side sits at which `program_arg` index, how
+    the session maps it and what rights the program gets are three tables joined by index, and no
+    host test checks that exactly one party may write each side; the `programs` suite's `bigargs`
+    checks only what the program receives. Give the core one row per side (index, session
+    protection, program rights) with a host check.
+    """).
+  tag(name: :bug).
+}

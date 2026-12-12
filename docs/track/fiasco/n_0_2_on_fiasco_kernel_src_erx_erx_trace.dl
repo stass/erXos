@@ -1,0 +1,15 @@
+item(id: :n_0_2_on_fiasco_kernel_src_erx_erx_trace, title: "0.2 on Fiasco, `fiasco/kernel/src/erx/erx_trace.cpp`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `fiasco/kernel/src/erx/erx_trace.cpp`: the rest of the kernel's trace rings
+    ([design-fiasco.md](design-fiasco.md#the-kernels-trace-rings)). Built: the rings, the `ipc_receive` and `switch`
+    hooks, `map_trace` and the root's `erx_trace_read`, which `native_trace` reads directly. Remaining: the other
+    ten events' hooks; `erx:trace`'s kernel row in `native_trace` as the Verification row states it, which also needs
+    the tracer to keep its own console output from feeding the kernel row it prints (the case selects
+    the backend row alone meanwhile); the "window is read-only" test
+    root; and the before-and-after numbers of `tools/erx bench nullcall`, `wake` and
+    `vm` ([docs/track/performance](docs/track/performance)).
+    """).
+  see(target: "docs/design-fiasco.md#the-kernels-trace-rings").
+  see(target: "docs/track/performance/README.md").
+  tag(name: :major_initiative).
+}

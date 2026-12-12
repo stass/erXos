@@ -1,0 +1,13 @@
+item(id: :benchmarks_re_run_cell_on_pi_4_over_tcp, title: "benchmarks, re-run `wake`'s `park-deadline` cell on the Pi 4 over the TCP console", severity: :medium) {
+  body(text: """
+    benchmarks, re-run `wake`'s `park-deadline` cell on the Pi 4 over the TCP console: its `BENCH` line
+    was `rejected` because it ended after exactly 1,023 bytes, joined to the next, as `nullcall`'s two `other-cpu`
+    cells' lines were (record
+    `~/erxos-history/bench/pi4-4gb-erxos/20261125T200107Z-af9b3afc3c2c-dirty-8206ee98ebba`). Those cells' lines arrive
+    whole with `--console tcp:HOST:PORT`, so the cut came from the relay outside the tree that gave the walk a pty
+    from the Glasgow applet's port, which dropped what a write to the pty's master did not take. A `park-deadline` line
+    that still arrives cut over TCP points at `erx_fiasco_console_write` (`liberx/backend/fiasco/console.c`), which
+    returns at the first `l4_vcon_write` that fails and drops the rest of the write unreported.
+    """).
+  tag(name: :major_initiative).
+}

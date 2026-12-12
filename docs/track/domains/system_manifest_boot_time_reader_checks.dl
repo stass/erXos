@@ -1,0 +1,11 @@
+item(id: :system_manifest_boot_time_reader_checks, title: "system manifest, `abi/manifest.txt`: the boot-time reader checks no `windows[].drive`", severity: :medium) {
+  body(text: """
+    system manifest, `abi/manifest.txt` ([design-usb.md](design-usb.md#mass-storage-reaches-the-file-servers)):
+    the boot-time reader checks no `windows[].drive`; add the rule that it is not `mf_none` exactly when the window's
+    role is `drive` ([design-drives.md](design-drives.md#manifest-rows)) before `erx_blk_drive` reads the field. The number itself is any value below `mf_none`,
+    so nothing may index a table by it.
+    """).
+  see(target: "docs/design-usb.md#mass-storage-reaches-the-file-servers").
+  see(target: "docs/design-drives.md#manifest-rows").
+  tag(name: :planned_feature).
+}

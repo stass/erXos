@@ -1,0 +1,8 @@
+item(id: :network_provenance_notice_freebsd_entry, title: "network, `erx_net_input` provenance: NOTICE-freebsd's entry lacks...", severity: :low) {
+  body(text: """
+    network, `erx_net_input` provenance: NOTICE-freebsd's entry lacks `sys/netinet/tcp_subr.c`
+    (`tcp_ctlinput`), which the design names as a source; and check whether `udp_common_ctlinput`
+    looks up with `INPLOOKUP_WILDCARD`, which the design says it does not.
+    """).
+  tag(name: :bug).
+}

@@ -2831,7 +2831,7 @@ the clipboard moves; it does not know which input was a copy or a paste,
 so any key typed at a window opens the 500 ms to every request through
 that window's grant (Security states what that leaves open). The 500 ms
 are provisional until a measurement on the Raspberry Pi 4 settles them
-([docs/track/performance.dl](track/performance.dl)).
+([docs/track/performance](track/performance)).
 
 Each request is judged when it arrives, and a copy is applied by its
 close. A copy whose open comes within the 500 ms and whose later write
@@ -2988,7 +2988,7 @@ pixels and their join copies 25), and the gaps of the pairs it joins
 past the bound. The rule weighs pixels, not requests: a list held at 16
 rectangles costs 32 virtio-gpu requests a present where one bounding
 box would cost two, a trade the performance watch list keeps open
-([docs/track/performance.dl](track/performance.dl)). `test/erlang/erx_draw_tests.erl` counts the
+([docs/track/performance](track/performance)). `test/erlang/erx_draw_tests.erl` counts the
 rectangles, pixels and virtio-gpu requests of sixteen overlapping draws
 through the screen, and `test/erlang/erx_win_core_tests.erl` the pixels
 of seventeen sparse ones; `test/host/erx_win_test.rb` seeds a list that
@@ -5753,7 +5753,7 @@ A kiosk's frame under LVGL on QEMU `virt` on Fiasco is therefore
 one copy of the changed rectangles and the device's transfer, and on a
 confined virtio-gpu or a panel on a bus no copy.
 
-Numbers to measure, for [docs/track/performance.dl](track/performance.dl):
+Numbers to measure, for [docs/track/performance](track/performance):
 
 * the copy path's rate from a mapped pixel area into the screen image,
   in MB/s at 1920 by 1080 on HVF, and the same under TCG;

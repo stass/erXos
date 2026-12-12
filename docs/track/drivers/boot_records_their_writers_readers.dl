@@ -1,0 +1,20 @@
+item(id: :boot_records_their_writers_readers, title: "boot records, their writers and readers", severity: :medium) {
+  body(text: """
+    boot records, their writers and readers: the ABI file declares
+    `erx_machine_page`, `erx_device_secret_page` and `erx_boot_root_extension`,
+    and no code writes or reads them yet. The kernel's writers land with the root
+    task's construction, and with them the kernel's command-line parser, its
+    report of an unknown `erx.` key and their fuzz target. `liberx`'s root-task
+    entry reads them, refuses a boot
+    value and slot outside the pairs the design lists, treats a status outside
+    its enum as no secret, and derives only from a status of present. With it
+    land its fuzz targets, known-answer vectors for both HMACs, and the link
+    check that only the entry's one derivation function reads the device-secret
+    page or references its slot
+    ([design-kernel.md](design-kernel.md#the-root-task),
+    [design.md](design.md)).
+    """).
+  see(target: "docs/design-kernel.md#the-root-task").
+  see(target: "docs/design.md").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :apps_packer_hash_tree, title: "apps, packer's hash tree", severity: :low) {
+  body(text: """
+    apps, packer's hash tree (`tools/lib/erx/app_package.rb`, `verity_tree`): the tree's level
+    arithmetic is written twice, in the packer's Ruby and in `erx_verity_tree`; the packed-app EUnit cases
+    check they agree. Fix: take the level lengths from one source when the packer runs the file check on
+    the host OTP.
+    """).
+  tag(name: :bug).
+}

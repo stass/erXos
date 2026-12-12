@@ -1,0 +1,11 @@
+item(id: :domain_service_erx_srv_erl_retire_2_act, title: "Domain service, `erx_domain_srv.erl` `retire/2` and `act/2`", severity: :low) {
+  body(text: """
+    Domain service, `erx_domain_srv.erl` `retire/2` and `act/2`: a refusal of
+    `Lib:retire/1` (a system connection whose disconnect was refused, or counts that do not
+    hold the domain, each a bug) is only logged, leaving the record in the library, and a
+    refusal of `Lib:disconnect/1` is only logged, leaving the connection's objects and any
+    remains; nothing tries again. Decide whether either ends the service, as `close_side/4`
+    does on `noproc`.
+    """).
+  tag(name: :bug).
+}

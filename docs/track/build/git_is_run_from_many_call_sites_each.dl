@@ -1,0 +1,6 @@
+item(id: :git_is_run_from_many_call_sites_each, title: "`tools/lib/erx/`: git is run from many call sites, each of which must pass...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/`: git is run from many call sites, each of which must pass `GitEnvironment.isolated` and `-c core.fsmonitor=false` itself (`checks.rb`, `submodule.rb`, `source_revision.rb` do; `dependencies.rb` `export_commit` and `net_bench_freebsd.rb` `tree_state` do not). One git funnel with a chokepoint check would make the isolation hold by construction.
+    """).
+  tag(name: :stopgap_replacement).
+}

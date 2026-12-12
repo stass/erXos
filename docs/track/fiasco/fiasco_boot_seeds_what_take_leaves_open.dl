@@ -1,0 +1,14 @@
+item(id: :fiasco_boot_seeds_what_take_leaves_open, title: "Fiasco boot seeds, what the take leaves open", severity: :low) {
+  body(text: """
+    Fiasco boot seeds, what the take leaves open: the harness's boots from a dumped tree (`seeded_stdout_tree`
+    in `tools/lib/erx/production_image.rb`, `tools/lib/erx/net_device.rb`) may replay a seed stored on disk; unverified.
+    The root erases its stack copy of the seeds only after `erx_fiasco_root_up` has started the service thread.
+    bootstrap zeroes the firmware tree's seeds and cleans them to memory only when its data cache is on
+    (`erase_seeds`); with it off, a clean line from the loader holding them may outlive the boot's start, unverified.
+    Should a build ever pass bootstrap `-sysalloc=`, `Dt::after_setup_memory_map` would move a tree outside it
+    (`fiasco/bootstrap/server/src/dt.cc:270-283`) and leave the seeds at the old place; erXos passes none
+    (`tools/lib/erx/bootstrap_memory.rb`), so the one sysalloc region covers everything. A native test root without a
+    program never takes the seeds, so its copy keeps them.
+    """).
+  tag(name: :security_residual).
+}

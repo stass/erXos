@@ -1,0 +1,12 @@
+item(id: :domain_service_domain_can_fill_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_pid.erl`: a domain can fill its...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_pid.erl`: a domain can
+    fill its domain pid's mailbox as fast as its lane delivers, and the pid passes each
+    answer-shaped message after the ready report on to the domain service, which every domain
+    shares, and which drops and counts each one no connection expects (design-system.md "What
+    a domain sends the domain service"). A count is one integer per domain, but the time
+    each message costs the pid and the service is not bounded. Bound what a domain can make
+    the pid and the service spend.
+    """).
+  tag(name: :bug).
+}

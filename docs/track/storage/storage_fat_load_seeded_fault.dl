@@ -1,0 +1,6 @@
+item(id: :storage_fat_load_seeded_fault, title: "storage, the FAT load's seeded fault...", severity: :low) {
+  body(text: """
+    storage, the FAT load's seeded fault "the next-fit search not wrapping to the first cluster" shows only by the volume's layout (`test/host/erx_fat_load_test.rb` FAULTS, `test/erlang/erx_fat_load.erl` `small_files/1`): the `files` job's refill needs the wrap only while the allocator's next cluster lies past what the churn freed, and when a one-cluster allocation of the first fill takes the volume's last cluster, `next` wraps to 2 by itself and the seeded run passes. Changing how many directories the `entries` job spreads its files over (150 instead of 75) once hid the fault. A job that frees clusters before `next` while free clusters remain after it, and then asks for more than those, would catch it on every layout.
+    """).
+  tag(name: :bug).
+}

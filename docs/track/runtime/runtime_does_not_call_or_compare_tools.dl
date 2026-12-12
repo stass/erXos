@@ -1,0 +1,6 @@
+item(id: :runtime_does_not_call_or_compare_tools, title: "runtime, `tools/fuzz/release_fuzz.c`: does not call `erx_release_check` or compare...", severity: :low) {
+  body(text: """
+    runtime, `tools/fuzz/release_fuzz.c`: does not call `erx_release_check` or compare `erx_release_fs_lookup`'s index with the entry's, and has no seed at the longest path; its `fix_index` is a copy of `pack_fuzz.c`'s.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,14 @@
+item(id: :desktop_display_palette_beyond_erx_lvgl, title: "desktop, the display's palette beyond `erx-lvgl`", severity: :medium) {
+  body(text: """
+    desktop, the display's palette beyond `erx-lvgl` ([design-desktop-programs.md](design-desktop-programs.md#colour)):
+    a display's manifest entry chooses its palette, which reaches `erx_fb_sup`, every window's `ctl` and
+    `erx-lvgl` and `erx_screen`, but two drawers keep the light one. `erx_wm_rio`'s borders take
+    `erx_theme:color(light, ...)` and want the palette in the window manager's configuration from `erx_fb_sup`;
+    and the dashboard's clock (`examples/dashboard`, `erx_dashboard.erl`
+    `?PALETTE`) draws in the light palette because `erx_ui` does not answer the palette of the window it
+    opened, which `erx_win:info/1` holds. Reference pictures in the dark palette come with the first program
+    that runs in it.
+    """).
+  see(target: "docs/design-desktop-programs.md#colour").
+  tag(name: :planned_feature).
+}

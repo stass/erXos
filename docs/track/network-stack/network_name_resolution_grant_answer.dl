@@ -1,0 +1,10 @@
+item(id: :network_name_resolution_grant_answer, title: "network, name resolution: the grant's `resolver` answer holds only what DHCP leases gave", severity: :medium) {
+  body(text: """
+    network, name resolution (`erlang/apps/erx_net/src/erx_net_if_core.erl`, `erx_net_grant`): the
+    grant's `resolver` answer holds only what DHCP leases gave. Add static name servers and a search list to an
+    interface's configuration, as rc.conf's resolver settings and `resolvconf` give FreeBSD, merged ahead of
+    the leases' within the same limits, and router advertisements' RDNSS and DNSSL (RFC 8106) once IPv6's
+    configuration runs.
+    """).
+  tag(name: :planned_feature).
+}

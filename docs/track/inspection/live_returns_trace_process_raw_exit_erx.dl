@@ -1,0 +1,9 @@
+item(id: :live_returns_trace_process_raw_exit_erx, title: "live, `erx:trace/1`: `{error, {failed, Why}}` returns the trace process's raw exit...", severity: :low) {
+  body(text: """
+    live, `erx:trace/1` (`erlang/apps/erx/src/erx_trace.erl`, `await_start/3`): `{error, {failed, Why}}`
+    returns the trace process's raw exit reason, which the shell prints with printable Unicode unescaped and
+    keeps in its history, a fault's reason with the trace's buffers included; return a bounded, escaped
+    reason, or `killed` or `fault`, and log the whole reason, before traces are scoped (M5).
+    """).
+  tag(name: :bug).
+}

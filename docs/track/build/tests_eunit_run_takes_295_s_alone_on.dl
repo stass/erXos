@@ -1,0 +1,8 @@
+item(id: :tests_eunit_run_takes_295_s_alone_on, title: "tests, `test/host/erx_hostlink_session_test.rb`: the EUnit run takes 295 s alone on an...", severity: :low) {
+  body(text: """
+    tests, `test/host/erx_hostlink_session_test.rb`: the EUnit run takes 295 s alone on an Apple Silicon host
+    and once passed its own 600 s deadline under `make check`'s parallel load, failing the check with every case
+    shown passing. Find the slow case and bound it, or give the run a deadline that fits the load.
+    """).
+  tag(name: :stopgap_replacement).
+}

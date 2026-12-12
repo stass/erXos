@@ -1,0 +1,15 @@
+item(id: :bluetooth_gatt_declarations_smaller_gaps, title: "bluetooth, the GATT declarations' smaller gaps", severity: :low) {
+  body(text: """
+    bluetooth, the GATT declarations' smaller gaps (`Erx::GattDecl`, `erx_gatt_db`): the one level of a
+    Client Characteristic Configuration rests on the generator's refusal of `notify` and `indicate` at different
+    levels, not on `erx_gatt_db:service()`, which could carry one `subscribe` level instead (the registry's
+    `limits()` reads the same `access` map); the names `gap` and `gatt` are written both in `erx_gatt_db` and in
+    the generator's `RESERVED_NAMES` (naming the table's own services outside the declarations' lower-case
+    names would delete the list, but the bond store's `erx_bt_state:name/1` admits only lower-case names); the
+    blocks 0x2800-0x28ff and 0x2900-0x29ff the generator refuses as GATT's attribute types are unverified
+    against Assigned Numbers; and a
+    characteristic may notify at a weaker level than it is read at (`read authenticated notify open`), which the
+    design neither refuses nor states.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,10 @@
+item(id: :network_over_erx_net_driver_erx_virtio, title: "network, `erx_net_driver` over `erx_virtio_net`", severity: :low) {
+  body(text: """
+    network, `erx_net_driver` over `erx_virtio_net`: a device that stops completing transmits
+    ends nothing; its backlog fills, senders are refused and the link stays stuck. FreeBSD's vtnet(4)
+    reinitialises the interface when its transmit watchdog (`vtnet_watchdog`) expires after 5 seconds;
+    a driver whose backlog has waited on `writable` that long could end, so that its restart resets
+    the device.
+    """).
+  tag(name: :bug).
+}

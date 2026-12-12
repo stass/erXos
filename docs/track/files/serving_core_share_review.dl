@@ -1,0 +1,26 @@
+item(id: :serving_core_share_review, title: "files, the serving core's share: what the review of its eviction left open", severity: :medium) {
+  body(text: """
+    From the deep review of the share's eviction (`room_make` in `liberx/erx_file_serve.c`),
+    no finding Critical or High. A refill that empties its row and is not taken leaves an idle,
+    emptied row until eviction, `release/1` or its next fill (the design states it); ending such a row
+    at once, as a report does, would keep "a row lasts while it holds values" without the exception,
+    at the cost of an owner open on the next fill. `fill_take`'s reserve check looks unable to fail,
+    since the step covered every counted fill's cells; delete it or say why it can. Lows: `charged` and `leaving`
+    are two counters moved together at four places; keeping what is kept and what is leaving,
+    with the charge their sum, would make each transition one move. `node_idle` rescans from
+    the head on each pass of `room_make` (a cursor at the closed row's next fixes it), and
+    `read_resident` relinks the row once per page it copies. A resident read at or past the
+    end of a file does not move its row, and a read that ends at the owner still moves the
+    pages it found; the design's list of what counts as a use should say which. The plan
+    `room_make` makes before it drops anything (`room_could`) counts each idle row's names,
+    which no test exercises: the model's fills hold pages only, so a plan that left the names
+    out would refuse room it could make and nothing would fail; a model file whose fill holds
+    names, with a seeded fault that drops that term, would cover it. `room_could` walks every
+    page, live row and name on each fill past the share; a page count per owner and a name
+    count per row would make it a walk of the idle rows alone.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  see(target: "liberx/erx_file_serve.c").
+  see(target: "docs/track/performance/README.md").
+  tag(name: :bug).
+}

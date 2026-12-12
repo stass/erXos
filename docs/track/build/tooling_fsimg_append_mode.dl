@@ -1,0 +1,13 @@
+item(id: :tooling_fsimg_append_mode, title: "tooling, fsimg's append mode", severity: :medium) {
+  body(text: """
+    tooling, fsimg's append mode (`~/projects/fsimg`, pinned in `deps.lock`;
+    [design-ssh.md](design-ssh.md#verification)): fsimg has no mode that adds a file to an existing image
+    (its modes are `c`, `x`, `t`, `W` and `i`, `docs/fsimg.1`), which the downloadable-medium row needs to add
+    `authorized_keys` as a user's computer does. Add an append mode, as tar's `r`, that adds a file to an
+    existing FAT volume, whole or as a partition of an MBR disk, allocating only free clusters and keeping
+    every other byte; tests in fsimg's suite: `fsimg W` accepts the result, a second extraction gives every
+    earlier file unchanged, and an append to a full root directory is refused. Then repin fsimg in `deps.lock`.
+    """).
+  see(target: "docs/design-ssh.md#verification").
+  tag(name: :planned_feature).
+}

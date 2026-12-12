@@ -1,0 +1,13 @@
+item(id: :erx_blk_sd_sd_cache_option_restart_cmd0, title: "erx_blk_sd, the SD cache option and a restart's CMD0", severity: :low) {
+  body(text: """
+    erx_blk_sd, the SD cache option and a restart's CMD0: with `-erx_blk sd_cache
+    true`, a runtime flush that runs past `blk_answer_ms` fails and the storage domain
+    restarts, and the restarted start's CMD0 reaches a card whose flush may still run
+    (docs/design-storage.md, *The cache option*). If CMD0 clears Cache Enable, the cache was
+    turned off mid-flush, and the start, which reads only Cache Enable, drives the card; no
+    source read says whether such a card later writes stale cached data. Settled by the
+    board probe of CMD0's effect on the cache; if a cut-off flush leaves Flush Cache set, the
+    start refuses a card that reads it set.
+    """).
+  tag(name: :security_residual).
+}

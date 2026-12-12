@@ -1,0 +1,6 @@
+item(id: :session_raw_read_readiness_ignores, title: "session, `erlang/apps/erx/src/erx_tty.erl`: a raw read's readiness ignores the...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: a raw read's readiness ignores the reader's size. FreeBSD's read returns once its buffer is full, before `VMIN` bytes (`tty_ttydisc.c:290`), but `read_wait/2` has no size, so a read of fewer than `VMIN` bytes waits for `VMIN`. Carry the size in liberx's `{watch, Open, [read]}`.
+    """).
+  tag(name: :bug).
+}

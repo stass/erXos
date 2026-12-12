@@ -1,0 +1,19 @@
+item(id: :domain_service_erlang_apps_erx_src_erx, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: `erx_domain:create/1`...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl` (`create/2`):
+    `erx_domain:create/1` takes the domain library's own request fields (the boot image's
+    runtime and release indexes, the budgets, the grant), where design-domains.md "Erlang
+    interface" has a spec of a release name and a resource policy compute them. Replace the
+    fields once release lookup by name and the resource policy exist. The runtime index goes
+    with them: the domain service maps the spec's `flavour` (default `jit`) to `runtimes/jit` or
+    `runtimes/emu` and, under `erx.det=1`, forces `runtimes/emu` for every domain, configured rows
+    included, whatever it names (design-runtime.md, "BeamAsm"), once the boot's mode reaches the
+    system domain. Until then a create names the BeamAsm image by its index and gets it in any boot mode.
+    The release name replaces Fiasco's `boot` field too: once the library takes the
+    release by name it binds `-boot` itself, and the two bindings in the manifest's packer
+    (`Erx::Manifest#boot_args`) and the service (`boot_args/2`) go, with the gap
+    design-domains.md records for system-domain code that calls `erx_domain_lib:create/1`
+    directly and names its own `-boot`.
+    """).
+  tag(name: :bug).
+}

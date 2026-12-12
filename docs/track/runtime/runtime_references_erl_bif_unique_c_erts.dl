@@ -1,0 +1,12 @@
+item(id: :runtime_references_erl_bif_unique_c_erts, title: "Runtime, references, `erl_bif_unique.c` `erts_sched_make_ref_in_array`", severity: :medium) {
+  body(text: """
+    Runtime, references, `erl_bif_unique.c` `erts_sched_make_ref_in_array`: each
+    source is used by its own thread only because every caller passes the calling thread's
+    esdp, and a dirty scheduler's `thr_id` gets its offset only in
+    `sched_dirty_*_thread_func` (`erl_process.c`), so a call before it, or with another
+    thread's esdp, draws from another thread's source. Make it hold by construction: write
+    the final `thr_id` once in `init_scheduler_data`, and read the scheduler data from
+    thread-local storage instead of an argument.
+    """).
+  tag(name: :bug).
+}

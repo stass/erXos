@@ -1,0 +1,10 @@
+item(id: :lane_tests_armed_take_producer_test, title: "Lane tests, `test/fixtures/lane_driver.c`: the armed take and the producer's...", severity: :low) {
+  body(text: """
+    Lane tests, `test/fixtures/lane_driver.c`: the armed take and the
+    producer's publication are each one step of the exploration, and the TSan
+    race polls instead of parking, so the handshakes' orderings rest on the
+    M5 herd7 litmus tests; add a threaded mode in which both parties park on
+    `need` and `wake` under a deadline.
+    """).
+  tag(name: :bug).
+}

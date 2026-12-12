@@ -1,0 +1,8 @@
+item(id: :manifest_check_image_builds_releases, title: "manifest check, `tools/lib/erx/manifest.rb`: the image builds the releases its rows...", severity: :low) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` (`Manifest.release_names`): the image
+    builds the releases its rows name before the manifest is checked, so a release named
+    like another artifact fails as an artifact clash, not a manifest diagnostic.
+    """).
+  tag(name: :bug).
+}

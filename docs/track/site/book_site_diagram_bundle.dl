@@ -1,0 +1,12 @@
+item(id: :book_site_diagram_bundle, title: "book site, the diagram bundle", severity: :medium) {
+  body(text: """
+    book site, the diagram bundle (`tools/lib/erx/book_diagrams.rb`, `build_bundle` and
+    `bundled_versions`): esbuild resolves `elkjs` and `entities` through every `node_modules`
+    directory above the importing file (`tools/book/node_modules`, the checkout's parents, `~`)
+    before `NODE_PATH`, so a stray install there is bundled unpinned while the build record names
+    the pinned versions read from `build/book-modules`. Pass `--metafile`, refuse any input outside
+    the import, the driver and `build/book-modules/node_modules`, and take the versions from the
+    packages esbuild resolved; or bundle from a staged copy under `build/`, as `WebBuild` does.
+    """).
+  tag(name: :planned_feature).
+}

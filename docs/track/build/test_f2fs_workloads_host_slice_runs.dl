@@ -1,0 +1,21 @@
+item(id: :test_f2fs_workloads_host_slice_runs, title: "test, F2FS workloads: the host slice runs small geometries and five of the six profiles", severity: :medium) {
+  body(text: """
+    test, F2FS workloads (`test/erlang/erx_f2fs_workload.erl`, `erx_f2fs_interp.erl`,
+    [design-f2fs.md](design-f2fs.md#testing-on-the-host)): the host slice runs small geometries and five
+    of the six profiles. The near-full profile and the `enospc` margin rule are not built (the cleaner is
+    in the volume); until then an `enospc` fails a run. The host runs of `make check-oracle` (the large sparse geometries, the
+    Linux-made feature sets, many seeds) have no cells yet; concurrent clients are not built; the trace
+    does not place the checkpoint timer's commits as `sync`s, since every test volume runs with a
+    day-long period; the slice's time is printed by `test/host/erx_f2fs_workload_test.rb` but not
+    checked against its 30 s. The volume tests' reader (`erx_f2fs_volume_tests:volume_reader/2`) never
+    forgets the nodes it walks and leaves each directory handle open, so a volume test's listing holds
+    every inode it read until the volume or the test's process stops; the volume backend
+    (`erx_f2fs_backend_volume.erl`) reads its listings in a process of its own, whose end releases them.
+    The backend folds the writes of a short answer into one reply and does not check that a short answer
+    ends at the 64-block cap. The `file` backend (`erx_f2fs_backend_posix.erl`) runs the corpus over
+    Linux's F2FS and `tmpfs` in the oracle guest; it reads no durable tree, so the guest checks the
+    replies and listings only, and its `remount` of a `tmpfs` only closes the handles.
+    """).
+  see(target: "docs/design-f2fs.md#testing-on-the-host").
+  tag(name: :bug).
+}

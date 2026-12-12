@@ -1,0 +1,16 @@
+item(id: :storage_fat_server_long_name_runs, title: "storage, the FAT server's long-name runs", severity: :medium) {
+  body(text: """
+    storage, the FAT server's long-name runs (`erx_fat_dir`,
+    [design-fsck-fat.md](design-fsck-fat.md#can-erxoss-own-batches-leave-a-long-name-run-without-its-short-entry)):
+    a name's long-name entries and its short entry are written in one step, so a cut that lands one of
+    their two sectors leaves the long entries live without their short entry; once the dirty flag is
+    cleared elsewhere, `place/5` can put a new name's run after such an orphan, with nothing or only
+    deleted slots between them, the overlap another system's checker reports. Make `place/5` take no run
+    whose nearest earlier entry that is not deleted is a live long-name entry, for every name
+    ([design-fsck-fat.md](design-fsck-fat.md#the-fat-servers-side)), with a test that cuts a removal
+    across a sector boundary.
+    """).
+  see(target: "docs/design-fsck-fat.md#can-erxoss-own-batches-leave-a-long-name-run-without-its-short-entry").
+  see(target: "docs/design-fsck-fat.md#the-fat-servers-side").
+  tag(name: :bug).
+}

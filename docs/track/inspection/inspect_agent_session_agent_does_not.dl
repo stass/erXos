@@ -1,0 +1,10 @@
+item(id: :inspect_agent_session_agent_does_not, title: "inspect agent, `erlang/apps/erx/src/erx_inspect_agent.erl`: a session's agent does not...", severity: :medium) {
+  body(text: """
+    inspect agent, `erlang/apps/erx/src/erx_inspect_agent.erl`: a session's agent does not relay its
+    programs' and pipes' attributes ([The runtime agent](design-live.md#the-runtime-agent),
+    `[domains, Id, programs]`), and below `[domains, Self]` it asks `erx_inspector`, whose `collects_domain/2`
+    collects a domain's paths only in the system domain, so those paths answer `{error, scope}`.
+    """).
+  see(target: "docs/design-live.md#the-runtime-agent").
+  tag(name: :bug).
+}

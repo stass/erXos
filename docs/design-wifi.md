@@ -3729,7 +3729,7 @@ one table replacement a scan. Seeded, each failing its own count: the
 escan sent again at the timeout; the elements kept as sub-binaries of
 the frame; the table replaced at every result.
 
-[docs/track/performance.dl](track/performance.dl) holds the item and its
+[docs/track/performance](track/performance) holds the item and its
 measurement: firmware load time, TCP throughput both ways and UDP
 request-reply latency through an access point to a FreeBSD peer, and CPU
 per megabyte in each of the three domains, with GENET's numbers on the
@@ -4713,7 +4713,7 @@ rates of both ends and the access point's load, are not in the
 station's scan records, and no consumer on a Pi needs them; `priority`,
 then signal, with the memory, covers the common case. A dual-band
 access point chosen by signal alone may be joined on its slower band;
-[docs/track/performance.dl](track/performance.dl) holds that measurement.
+[docs/track/performance](track/performance) holds that measurement.
 
 **A quick scan of the channels last used (iwd fact 14).** It shortens
 a rejoin, and needs the channels kept across a restart, which is state

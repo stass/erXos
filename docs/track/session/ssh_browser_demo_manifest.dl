@@ -1,0 +1,16 @@
+item(id: :ssh_browser_demo_manifest, title: "SSH, the browser demo's manifest", severity: :medium) {
+  body(text: """
+    SSH, the browser demo's manifest ([design-ssh.md](design-ssh.md#login-keys-on-the-medium)):
+    `config/platforms/qemu-virt.json:9`'s `site_leaves_out` gains `ssh` in the same change that puts the SSH
+    domain into the development manifest, or the demo's image holds a domain that no one can give a key.
+    The same change (P7, the SSH domain's package) takes the `record_volume` window, the `login_keys`
+    service and the system domain's `login_keys` facet out of the site manifest
+    (`Erx::Platform#site_manifest_source`), which holds them because it derives from QEMU virt's
+    development manifest, although design-ssh.md's browser-demo bullet and its "each product's SSH domain" test
+    row say the demo holds no `record_volume` window. Until then they are inert there: the demo's
+    storage domain reads a medium with no `authorized_keys`, so `login_keys` serves an empty `root`, and no
+    SSH domain reads it.
+    """).
+  see(target: "docs/design-ssh.md#login-keys-on-the-medium").
+  tag(name: :security_residual).
+}

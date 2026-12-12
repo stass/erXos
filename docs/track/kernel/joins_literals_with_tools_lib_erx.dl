@@ -1,0 +1,9 @@
+item(id: :joins_literals_with_tools_lib_erx, title: "`tools/lib/erx/chokepoints.rb`, `CView`: `ADJACENT_LITERALS` joins literals with a...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/chokepoints.rb`, `CView`: `ADJACENT_LITERALS` joins literals with a regex over the
+    view's text, so a literal ending in an escaped quote (`".section \".text\""`) loses that quote and its
+    closing quote. The line then reads as one unterminated literal, not as the compiler's literals. Join
+    adjacent literal tokens inside `strip_comments` instead.
+    """).
+  tag(name: :security_residual).
+}

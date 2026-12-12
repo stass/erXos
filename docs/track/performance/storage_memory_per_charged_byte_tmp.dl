@@ -1,0 +1,7 @@
+item(id: :storage_memory_per_charged_byte_tmp, title: "storage, `/tmp`'s memory per charged byte", severity: :medium) {
+  body(text: """
+    **storage, `/tmp`'s memory per charged byte** (`o` of [design-tmp.md](design-tmp.md#starting-and-mounting), "What a grant may hold"): `o` is taken as 1 from an estimate that a tree of empty files costs about its fixed charges again in ERTS's terms; if ERTS spends more, a full `/tmp` takes more of its domain's budget than a budget sized from the cap counts (docs/track, the serving domain's memory). Measure: on the stock emulator, the grant's `total_heap_size` plus its binaries against the tree's `held`, for a 32 MiB cap filled with empty files, with empty directories, with links of 1-byte text, and with 4 KiB files, each with 1-byte and 255-byte names; set `o` above the worst ratio with a stated margin, and remove this item. The tree's move into the file core, a decision taken ([design-file-requests.md](design-file-requests.md#decisions-taken)), removes this item with it.
+    """).
+  see(target: "docs/design-tmp.md#starting-and-mounting").
+  see(target: "docs/design-file-requests.md#decisions-taken").
+}

@@ -1,0 +1,20 @@
+item(id: :terminal_emulator_erlang_apps_erx_win, title: "`erlang/apps/erx_win/src/erx_vt.erl`, The terminal emulator", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_win/src/erx_vt.erl`, [The terminal
+    emulator](design-display.md#the-terminal-emulator): the oracle test
+    (`test/host/erx_vt_oracle_test.rb`, libvterm 0.3.3 with `test/vt/vterm_dump.c`) runs only the per-row cases
+    and the open details of `test/vt/corpus.rb`: the exhaustive enumeration, the streams generated from the
+    tables' grammar, the `prim_tty` and toybox recordings, `vttest`'s core (pin `vttest` 20251205, SHA-256
+    `cd6886f9aefe6a3f6c566fa61271a55710901a71849c630bf5376aa984bf77cc` as Homebrew records it, and write the
+    pseudo-terminal driver) and the coverage check of [Verification](design-display.md#verification-and-testing)
+    are not built. Three entries of `test/vt/differences.txt` keep `erx_vt`'s choice where the references read did
+    not settle it, and want xterm's source or DEC STD 070 checked: HT at the last column with a wrap pending,
+    U+00A0 inside a control sequence, and `CSI ? 1049 h` on the alternate screen. The dump holds no scrollback,
+    so what DL and a resize save, and the scrollback's charge per row, are checked only by the EUnit cases.
+    The terminal generator writes the width table for Erlang and `include/erx/vt_width.h`, not musl's
+    `wcwidth` tables or `erx_width`.
+    """).
+  see(target: "docs/design-display.md#the-terminal-emulator").
+  see(target: "docs/design-display.md#verification-and-testing").
+  tag(name: :stopgap_replacement).
+}

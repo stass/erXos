@@ -1,0 +1,10 @@
+item(id: :storage_loop_no_host_test_drives_loop, title: "storage, `erx_fs_mint` loop: no host test drives the loop itself", severity: :medium) {
+  body(text: """
+    storage, `erx_fs_mint` loop (`mint/3`): no host test drives the loop itself.
+    `test/erlang/erx_fs_mint_tests.erl` covers `mint_request/3`, `erx_fs_grants:grant_options/1` and the
+    answers `grant/5` gives, refusals included, but not that the loop (`mint/3`,
+    `mint_one/3`) sends each through `erx_facet:minted/2`; drive it with a stand-in of
+    `erx_facet`, as the network mint's item below asks.
+    """).
+  tag(name: :bug).
+}

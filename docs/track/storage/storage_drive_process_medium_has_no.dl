@@ -1,0 +1,9 @@
+item(id: :storage_drive_process_medium_has_no, title: "storage, the drive process's medium has no stated type", severity: :low) {
+  body(text: """
+    storage, the drive process's medium has no stated type (`erx_media_drive`):
+    `none`, `{discarded, Why}` or a held map whose `sup`, `raw`, `writers`, `taken` and
+    `table` carry unstated invariants (`number/2` and `discard/2` rely on them); a
+    `-type held()` with its invariants beside it, per docs/style.md.
+    """).
+  tag(name: :bug).
+}

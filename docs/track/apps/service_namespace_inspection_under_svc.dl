@@ -1,0 +1,16 @@
+item(id: :service_namespace_inspection_under_svc, title: "service namespace, inspection under `/svc`", severity: :medium) {
+  body(text: """
+    service namespace, inspection under `/svc` ([plan.md](plan.md#order-of-work-service-namespace);
+    [design-service-namespace.md](design-service-namespace.md)): `abi/inspection.txt` declares no path under `svc`, so
+    the query worker's coverage (`erx_domain_core:inspect_scope/4`) and `erx_inspect_agent:reports/2` reach nothing there;
+    `erx_inspector:scoped_machine_path/1` lists the machine paths a scoped facet reads by hand; the readers of the
+    records call the inspector, not a file (`ifconfig` for `[wifi]` and `[wifi, scan]`, `ntpctl` for `[apps, ntpd]` and
+    `[time]`, `service` for `[apps]`, the web client its session's facet), while the test harness reads
+    `/proc/apps/NAME/status`, `/proc/time/status` and `/proc/cpufreq` (`tools/lib/erx/apps.rb`, `kiosk.rb`, `soak.rb`,
+    `net_device.rb`, `session_domain.rb`). The Bluetooth tree serves `pair`, `bonds` and `ctl` (`erx_bt_fs_tree.erl`) and
+    `erx_bt_records` collects the same bonds as records.
+    """).
+  see(target: "docs/plan.md#order-of-work-service-namespace").
+  see(target: "docs/design-service-namespace.md").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,10 @@
+item(id: :f2fs_grants_one_state_shape, title: "F2FS grants, one state shape", severity: :medium) {
+  body(text: """
+    F2FS grants, one state shape (`erlang/apps/erx_f2fs/src/erx_f2fs.erl`, `volume/1`):
+    a grant of `erx_f2fs` holds `{Volume, Root}`, but a bare volume pid is still taken as the
+    volume's root, only because `test/erlang/erx_f2fs_volume_tests.erl` and
+    `erx_f2fs_model_tests.erl` pass the pid at about 320 call sites. Make the tests build `{Pid, <<"/">>}` through one helper and drop the
+    pid form.
+    """).
+  tag(name: :bug).
+}

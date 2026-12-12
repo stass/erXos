@@ -1,0 +1,8 @@
+item(id: :erts_when_answers_null_process_sink_sys, title: "ERTS, `sys/erxos/erx_event.c`: when `enif_alloc_env` answers NULL, a process sink's...", severity: :low) {
+  body(text: """
+    ERTS, `sys/erxos/erx_event.c` (`deliver`): when `enif_alloc_env` answers NULL, a process
+    sink's event is not sent, so the process misses that ring. Out of memory only; make the
+    message's env with the sink, so sending it cannot fail for memory.
+    """).
+  tag(name: :bug).
+}

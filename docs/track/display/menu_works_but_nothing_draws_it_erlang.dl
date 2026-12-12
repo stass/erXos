@@ -1,0 +1,12 @@
+item(id: :menu_works_but_nothing_draws_it_erlang, title: "`erlang/apps/erx_display/src/erx_wm_rio.erl`: the menu works but nothing draws it...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_wm_rio.erl`: the menu works but nothing draws it: `erx_wm_menu`
+    and `erx_screen:overlay/2` are not built, so a right press on the background opens an invisible column of
+    items, and `erx_winfs` does not yet derive `menu/2` after every message and hand it to the drawer as
+    [Windows and the window system](design-display.md#windows-and-the-window-system) says. The menu's labels
+    are the `body` role's glyphs, whose generated module waits on plan items 8.11 and 8.12 (FreeType,
+    `erx-raster`, Inter and `Erx::Glyphs`).
+    """).
+  see(target: "docs/design-display.md#windows-and-the-window-system").
+  tag(name: :stopgap_replacement).
+}

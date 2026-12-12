@@ -1,0 +1,11 @@
+item(id: :usb_bus_core_enumeration_tests, title: "USB, the bus core's enumeration tests", severity: :medium) {
+  body(text: """
+    USB, the bus core's enumeration tests (`test/erlang/erx_usb_bus_core_tests.erl`): no case reaches a
+    multi-TT hub (SET_INTERFACE's setup bytes, `multi_tt => true` in Configure Endpoint, `multi => true` in a
+    child's translator), a refused `bMaxPacketSize0`, a SuperSpeed hub-class device or a malformed descriptor
+    answer; add a multi-TT hub kind and targeted cases, with seeds for the EP0 bound loosened and SET_INTERFACE's
+    fields swapped. A full-speed hub gets hub fields and possibly the MTT flag, which FreeBSD
+    sets only at high speed (`controller/xhci.c:2662-2690`).
+    """).
+  tag(name: :bug).
+}

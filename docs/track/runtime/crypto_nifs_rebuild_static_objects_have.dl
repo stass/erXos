@@ -1,0 +1,10 @@
+item(id: :crypto_nifs_rebuild_static_objects_have, title: "crypto NIFs, rebuild: the static objects of `crypto.a` and `asn1rt_nif.a` have no...", severity: :medium) {
+  body(text: """
+    crypto NIFs, rebuild (`tools/lib/erx/native_runtime.rb`, `build_openssl`): the static objects of `crypto.a` and
+    `asn1rt_nif.a` have no header dependencies (`otp/lib/crypto/c_src/Makefile.in`'s `%_static` rule, `otp/lib/asn1/c_src/Makefile`)
+    and the configure stamp does not cover OpenSSL's options or headers, so a change to `Libcrypto::OPTIONS`, `openssl/include` or
+    `erl_nif.h` leaves them compiled against the old headers. Fold a digest of the OpenSSL prefix into the stamp, as
+    `NativeJitRuntime#sdk_root` does for libc++, and give the prefix's header copy `--delete`.
+    """).
+  tag(name: :bug).
+}

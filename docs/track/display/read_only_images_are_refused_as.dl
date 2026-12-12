@@ -1,0 +1,158 @@
+item(id: :read_only_images_are_refused_as, title: "`erx_memdraw_nif.c`: read-only images are refused as destinations by each writing NIF...", severity: :low) {
+  body(text: """
+    `erx_memdraw_nif.c`: read-only images are refused as destinations by each writing NIF calling `get_dst`;
+    carry the bit in the core or a separate resource type so a new writer cannot miss it, and cover poly,
+    fill_poly, ellipse and arc in `wrap_read_only`. The stand-in area has no guard page before the area.
+    * **The manifest** ([A display's session](design-display.md#a-displays-session)): the `display` record in
+      `abi/manifest.txt`, named after the `windows` service it describes, and its reader; property 18 of the manifest
+      check (a template's `pixels` counted by its principal's `domains` quota, no facet row setting `session`) with its
+      seeded violations; `abi/services/windows.txt` with the parameters `windows`, `pixels`, `clipboard` and `session`; the
+    * **The pixel area** ([The pixel area](design-display.md#the-pixel-area)): `erx_dom_connect` with `area` and
+      `area_reader`, the connection record's `area`, the grant-table rows and the Fiasco backend's row for an object two
+      tasks map (`liberx/system`); `connection_up`'s `Area` and `ERX_LANE_CTL_SLOT`'s pinned length; the connection
+      agent's mapping and unmapping of an area; the `erx_area` NIF and `erx_memdraw:wrap/4`, an image over memory the
+      NIF did not allocate, which the agent unmaps only after the last image over it is gone.
+    * **The display's session and grant** ([A display's session](design-display.md#a-displays-session)): the
+      display's session from a start row ([Track A](plan.md#track-a-apps), part 1), with `session` carried by
+      every mint of its grant from the session mark the domain service alone sets. A window's buffer at the screen's
+      size, allocated once by `erx_win:open/2`, with
+      `resized/1` allocating nothing; the grant defaults of 1 window, 8 MiB and `clipboard` off at the server.
+    * **The reserved chord** ([The reserved chord](design-display.md#windows-and-the-window-system)): its field in the
+      `display` record, its source spelling and its key encoding, which land with the login design's choice of what
+      the chord brings up ([Risks and decisions](design-display.md#risks-and-decisions), 14). Until then no
+      display has a chord, so every key reaches a window.
+    * **Property 18 and the domain library** ([The pixel area](design-display.md#the-pixel-area)): property 18
+      sums each display grant's pixel area and the side the display reads against the display domain's `outer`, but
+      the outer budget also pays for the crash area, bells, the system connection and every other side it reads, and
+      the grants are not compared with the `connections` quota, so a manifest at the limit passes the build and the
+      last session's connection is refused at run time. Plan the display grants' connections in the boot view of
+      property 12, so the domain library's arithmetic is the one judge. And `session` is declared as a manifest
+      parameter of `windows` that only property 18 refuses: carry the session mark only in the domain service's mint
+      request, so no manifest can spell it.
+    * **The screen and the allocator** ([The screen](design-display.md#the-screen-and-its-one-path-to-the-device),
+      [The pixel area](design-display.md#the-pixel-area)): `erx_screen` sends frames with
+      `gen_server:send_request/2` and keeps only pending state (the newest layout, one waiting present per live window,
+      dropped at the window's end); presents and `erx_memdraw:wrap/4` refuse an offset off a page boundary.
+    * **The display domain**: the display side gains `erx_winfs`, `erx_window`, the
+      policies and `erx_wm_menu`, and the client side `erx_win`'s library, `erx_draw`'s `string/5`, `erx_font`,
+      `erx_draw_conn`'s crash report scrubbing (its state is hidden, its stack trace and queued writes are not),
+      `erx_term` and `erx_ui` with its servers and renderers (docs/design-display.md, "Overview"). The G9 build
+      check (`tools/lib/erx/display_release.rb`) reads module names in the display script's sources; the design's xref
+      check over the display release's beams, with its refusal of calls that start a port or a sub-space, is not built.
+      `erx_screen_core` knows no buffer's size: a layout entry carries only the window's rectangle, so the plan
+      cannot fill the background where a buffer smaller than its window does not reach, and the direct path's third
+      condition, a buffer of the screen's size, cannot be judged. Since that size changes with each present, the
+      path can change on a present, which `present/4`'s answer must then express (entering or leaving the direct
+      path), not only a layout.
+    * **The widget server** ([The widget server](design-display.md#the-widget-server)): `erx_ui` with `open/1`,
+      `tree/2`, `close/1`, the renderer behaviour and the toolkit's supervisor, and `erx_ui_server`, which validates a
+      tree with `erx_ui_schema`, numbers it with `erx_ui_model:pair/3`, applies `delta/2` through the renderer and
+      routes its hits through `erx_ui_model:hit/4`; `pair/3` and `hit/4` themselves, with their property tests
+      ([Verification](design-display.md#verification-and-testing)).
+      `erx_screen_core` keeps its plan and takes the design's names: a present for a flush, and no expose, since
+      `erx_screen` copies what a layout change uncovers from the windows' buffers.
+    * **The widget server** ([The widget server](design-display.md#the-widget-server)): `erx_ui`, `erx_ui_sup`,
+      `erx_ui_server`, the `erx_ui_renderer` behaviour and `erx_ui_model:pair/3` and `hit/4` run on the host over a
+      target the caller makes (`erx_ui:start/1`). Left: `erx_ui:open/1` answers `{error, enotsup}` for a display the
+      domain holds and for `web` until the server opens its window as its holder (with the window stack, `erx_win`) and
+      the web line; the server's `{ui_down, Window, display_down}`; `erx_ui_erlang`; and the seeded faults of the
+      Verification bullets for `pair/3` and `hit/4` (keys paired across parents, every omitted property kept, the value
+      taken from the report) as property tests under PropEr, which the tree does not have yet; the cases run as seeded
+      EUnit in `test/erlang/erx_ui_model_tests.erl`. The opener's map from a window to its server keeps a stale
+      entry after `ui_down` until the opener calls `close/1`. `erx_ui:open/1` takes any facet the domain holds as a
+      display, where the design asks for a grant of a `windows` tree. Only the `client` boot row takes `erx_ui`; a
+      session's script, which the design gives widgets, and a web-only domain's do not yet.
+    * **`erx_ui_lvgl`** ([The widget server](design-display.md#the-widget-server)): the shell
+      (`erlang/apps/erx_ui/src/erx_ui_lvgl.erl`) performs `erx_ui_lvgl_core`'s actions over a port its `open`
+      callback starts and a `present` callback, and `test/host/erx_ui_lvgl_test.rb` drives the real `erx-lvgl` with it
+      on the host. Left: `open` on erXos, which starts the program in the session with the window's buffer as its
+      `mem` descriptor 3 (the Programs item below), and `present`, `window/2` and `resize/3` bound to the window, with
+      the display domain; the fault log names the window and the report's byte position, which the design asks for
+      and the shell does not count yet. A window grown past its buffer is refused by the program and ends the UI as
+      `renderer_down`, because the shell does not clamp; the design has the shell write each `screen` record clipped
+      to the buffer's size, which it asks for at the size of `erx_win:info/1`'s `screen`, so clip it there. A fault
+      fails a waiting `apply/2` only by the shell's exit. A program that stops reading its input blocks the shell in
+      `port_command/2`, and with it `apply/2`, `close/1`, the window's input and the program's exit, a residual until
+      writes are bounded (`nosuspend` and a busy event for the core, or a `close/1` that kills the program itself).
+      (`erlang/apps/erx_ui/src/erx_ui_lvgl.erl`) performs `erx_ui_lvgl_core`'s actions over the program's pipes on
+      erXos, started with `erx_prog_handler:start/1` and a lent buffer (the display suite's lvgl-lease cell), and
+      over a port on the host (`test/host/erx_ui_lvgl_test.rb`); `erx_ui:open/1` binds it to a window the widget
+      server opens with `buffer => none`, with a presenter process and mouse and kbd readers linked to the server.
+      Left: `erx_ui_server:init/1` answers every renderer start failure as `renderer_down`, so a caller cannot
+      tell a full pixel area (`enomem`) from a crash and the display suite's lvgl client retries every refusal;
+      the wheel's
+      buttons, which `erx_ui_lvgl_core:input/2` drops. The window-bound path (presents through `erx_win:present/3`
+      from the shell, the window readers, `await_reading/1`, the `r` record's resize) has no host test, since it
+      needs a display; the display suite's lvgl cell is its test. A pointer is made window-relative with the rectangle the mouse
+      reader last read, which an `r` record refreshes, but `erx_window` marks `r` only when the size changes, so a
+      move at the same size leaves every later pointer off by the move (latent under the single policy, which
+      never moves a window): the display should mark `r` on any change of the rectangle, as Plan 9's mouse device
+      does, or send window-relative positions, a choice for docs/design-display.md. A resize is taken at once
+      and so overtakes a pointer record postponed while a report is open, which may then lie outside the smaller
+      screen. The shell waits for each present's answer, so a display that never answers holds the shell, a
+      waiting `apply/2` and `stop/1`; the supervisor's shutdown then kills the widget server, and the shell,
+      blocked in the request's receive, its readers and the program stay. The range is the handler's, not the
+      shell's, so the program's damage report and its handler's end race: a report the shell takes before the
+      handler's `DOWN` is presented even when the range has already returned and been lent again, and once the
+      lease is back the window, held by the widget server until it ends, still names the range in its last
+      present (the client's own pixels in its own area either way; the ordering in `erx_pixels` and the window
+      tree is unverified); a shell that held the range would close both by construction. The widget server's start, the window's open and up to `?START_MS` of
+      the program's start, runs inside `erx_ui_sup`'s `start_child`, so one slow start holds every other
+      `erx_ui:open/1`. The fault log names the window
+      and the report's byte position, which the design asks for and the shell does not count yet. A fault fails
+      a waiting `apply/2` only by the shell's exit. On the
+      host a program that stops reading its input blocks the shell in `port_command/2`, and with it every call;
+      erXos's writes are bounded by `erx_pipe_srv:write/3`'s deadline. The reader passes on every read of the
+      program's output, so a program that floods events grows the shell's mailbox, as a port's data does.
+      [Medium] `start/3`'s 30 s deadline kills the shell, but a handler blocked in its start actions
+      (`erx_pixels:alloc/2` and `lend/2`, `erx_pipe_srv:forward/1`, all without a bound) reads the starter's
+      `DOWN` only once it is back in its loop, so it keeps its range, holder entry and hand-offs until the call
+      answers; the deadline belongs in `erx_prog_handler:start/1`, which kills the handler and so frees what it
+      holds for every starter, once docs/design-programs.md ("The handler") names it. In the lease cell
+      and `erx_ui_lvgl_shell.erl`, a present the program sends after the tree is written can reach the test
+      before the apply's answer and be taken as an earlier frame's, which leaves the first-present wait to
+      time out; the cell's 240x160 check shows only that a present came.
+    * **`erx_ui_host`** ([The SDK](design-packaging.md#the-sdk)) [Medium]: `sdk/erx_ui_host.erl` runs an app's UI
+      under stock OTP with the LVGL renderer, and `test/host/erx_ui_host_test.rb` checks its frame against
+      `test/display/reference/ui-host-lvgl`. Left: the Erlang renderer, for which `start/1` answers `{error, enotsup}`
+      until `erx_ui_erlang` exists; a tree with a `present` property ends the UI as `renderer_down`, since the host
+      has no canonical text for a presentation until `erx_present:text/2` exists; and the host starts `erx-lvgl`
+      through `ruby -e`, because a port cannot hand a program its buffer as descriptor 3, so an app's host test needs
+      Ruby on the path.
+      time out; the cell's 240x160 check shows only that a present came. The display suite's lvgl-confine cell
+      checks only the store past the buffer: the design's other two checks, that the session's process table lists
+      the program and that its pipes are the session's, wait for a reader of each, since `ps` lists the runtime's
+      Erlang processes rather than the command server's table (`erx_command_srv:read/2`) and no inspection path
+      names a pipe end's holder.
+    * **Programs** ([The startup message](design-programs.md#the-startup-message)): the profile, `liberx`'s
+      decoder, its fuzz targets and the descriptor table (`erx_prog_fd_mmap`, `erx_prog_fd_fstat`) take the `mem`
+      descriptor; `erx_program:start/1` takes a window buffer's lease, the driver maps it at the buffer place, and
+      musl's descriptor seam routes a program's descriptor calls to the table; the display suite's lvgl-lease cell
+      runs `erx-lvgl` over real lent buffers, so the driver's `LEASE_MAP`, a program's `fstat` and `mmap` of fd 3
+      and the lease's return run on the target. Left: a `MAP_FIXED` over fd 3's mapping and the order of the
+      anchor's destroy, the lease's return and `{erx_area_returned, N}`, checked on the target; and `fstat`'s modes
+      (a pipe end a FIFO of 0600, a mem range a regular file of 0600) checked against FreeBSD's `pipe_stat` and
+      `shm_stat`, unverified, and a pipe end's size, 0 where FreeBSD reports the bytes readable.
+    * **Input from another domain** ([The display device](design-display.md#the-display-device)): the
+      display's reader of each file of a granted input tree, a source of the router with one read outstanding, which
+      decodes each read with `erx_input_codec:decode/1` and puts the bytes of a split record before its next read, and
+      `erx_input_follower`, which keeps one reader for each file of each grant of the `input` interface.
+    * **The web** ([UIs: the browser renderer](design-web.md#uis-the-browser-renderer)): `erx_ui_server` and
+      `erx_ui_browser` start in the application's session; `erx_web_line` keeps the table of open UIs and serves the
+      `ui` and `uis` targets as views; `erx_web_conn` decodes an event's record and sends every `open` to the line,
+      where it answers `ui`, `uis` and `event` as unsupported today.
+    """).
+  see(target: "docs/design-display.md#a-displays-session").
+  see(target: "docs/design-display.md#the-pixel-area").
+  see(target: "docs/plan.md#track-a-apps").
+  see(target: "docs/design-display.md#windows-and-the-window-system").
+  see(target: "docs/design-display.md#risks-and-decisions").
+  see(target: "docs/design-display.md#the-screen-and-its-one-path-to-the-device").
+  see(target: "docs/design-display.md#the-widget-server").
+  see(target: "docs/design-display.md#verification-and-testing").
+  see(target: "docs/design-packaging.md#the-sdk").
+  see(target: "docs/design-programs.md#the-startup-message").
+  see(target: "docs/design-display.md#the-display-device").
+  see(target: "docs/design-web.md#uis-the-browser-renderer").
+  tag(name: :stopgap_replacement).
+}

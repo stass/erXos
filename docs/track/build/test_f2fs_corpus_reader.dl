@@ -1,0 +1,10 @@
+item(id: :test_f2fs_corpus_reader, title: "test, F2FS corpus reader", severity: :low) {
+  body(text: """
+    test, F2FS corpus reader (`test/erlang/erx_f2fs_corpus.erl`): the zstd context sets no
+    `windowLogMax`, so a hostile frame can make it allocate zstd's 128 MiB window cap; a file's form is
+    derived from its source id's prefix, which a third form would want in its deps.lock row; no case
+    covers bytes after a stream's end; and the fuzz runner, unlike the corpus test, does not check
+    `fetched?` first, so an unfetched corpus fails as `{file, enoent}` without the fetch command.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_contiguous_run_is_aligned, title: "Fiasco backend, `liberx/backend/fiasco/page_pool.c`: a contiguous run is aligned only...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/page_pool.c` (`erx_fiasco_contig_take`): a contiguous run is aligned only to a
+    page, on the claim that no cache-writeback granule exceeds a page, which rests on "no writeback granule exceeds
+    2 KiB" ([design-device-dma.md](design-device-dma.md), "Open decisions" 1), unverified against the Arm
+    Architecture Reference Manual's description of the cache type register's `CWG`. Read it and cite it in
+    `page_pool.h` and design-fiasco.md's `erx_mem_create_contiguous` row, or align runs to the largest granule.
+    """).
+  see(target: "docs/design-device-dma.md").
+  tag(name: :stopgap_replacement).
+}

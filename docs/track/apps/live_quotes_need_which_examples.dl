@@ -1,0 +1,7 @@
+item(id: :live_quotes_need_which_examples, title: "`examples/dashboard`: the live quotes need `ssl` and `inets`, which `erx_quotes`...", severity: :medium) {
+  body(text: """
+    `examples/dashboard` (`erx_dashboard.app.src`): the live quotes need `ssl` and `inets`, which
+    `erx_quotes` starts at run time but no `.app` file declares; settle whether the `.app` names them.
+    """).
+  tag(name: :planned_feature).
+}

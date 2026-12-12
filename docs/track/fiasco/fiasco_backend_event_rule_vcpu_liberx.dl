@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_event_rule_vcpu_liberx, title: "Fiasco backend, `liberx/backend/fiasco` and `liberx/program/`, the event rule of vCPU...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco` and `liberx/program/`, the event rule of
+    [vCPU upcalls on Fiasco](design-fiasco.md#vcpu-upcalls-on-fiasco): a kernel call a program's thread makes
+    outside the entry macro and the backend's depth-zero call path runs with events enabled and leaves a signal queued
+    until the thread's next return through them, silently. The chokepoint check that keeps the backend's kernel calls
+    in a program behind those two paths is not built; build it with the vCPU row, with a seeded direct call it catches.
+    """).
+  see(target: "docs/design-fiasco.md#vcpu-upcalls-on-fiasco").
+  tag(name: :stopgap_replacement).
+}

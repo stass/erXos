@@ -1,0 +1,6 @@
+item(id: :physical_form_is_zero_value_otp_erts, title: "`otp/erts/emulator/nifs/erxos/erx_device.h`: the physical form is the zero value of...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device.h`: the physical form is the zero value of `erx_device_form_t`, so a spec whose form no decoder set makes physical objects; give 0 to a refused `ERX_DEVICE_FORM_NONE` and set the physical form explicitly in `decode_window`.
+    """).
+  tag(name: :stopgap_replacement).
+}

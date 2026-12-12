@@ -1,0 +1,11 @@
+item(id: :live_nothing_ties_module_file_beam_so, title: "live, `erx_source`: nothing ties a module's `src` file to its beam, so an edited...", severity: :medium) {
+  body(text: """
+    live, `erx_source` (`erlang/apps/erx/src/erx_source.erl`): nothing ties a module's `src` file to
+    its beam, so an edited, unrecompiled source shows lines the module was not compiled from, and a location in
+    an included file is looked up by base name in the module's own `src` and `include`, so a header of another
+    application with the same base name shows its lines. Have the build record the source's digest in the beam
+    and refuse a mismatch, and accept an included file only when its directory is the module's own; record the
+    rule in design-live.md, "From a process to its source".
+    """).
+  tag(name: :bug).
+}

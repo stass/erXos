@@ -1,0 +1,18 @@
+item(id: :scheduler_plainer_kernel_interface, title: "scheduler: a plainer kernel interface", severity: :medium) {
+  body(text: """
+    **scheduler: a plainer kernel interface.** Evaluate, for
+    erXos's own kernel, five grant fields instead of ten; a kernel-set ready
+    bitmap in place of the ready list; synchronous signal delivery at
+    library boundaries in place of vCPU upcalls; a runtime fallback to the
+    plain configuration; and freeing executor slots at space stop. Gate G8
+    ([plan.md](plan.md#decision-gates)) decides which cooperation features
+    stay on and the slice, grace and capacity values; these are not its
+    questions. Synchronous signals lose delivery to a thread computing
+    without library calls; test that compatibility cost against the named
+    application corpus. Owner: [the scheduler](design-scheduler.md#performance),
+    [signals](design-programs.md#signals-in-liberx).
+    """).
+  see(target: "docs/plan.md#decision-gates").
+  see(target: "docs/design-scheduler.md#performance").
+  see(target: "docs/design-programs.md#signals-in-liberx").
+}

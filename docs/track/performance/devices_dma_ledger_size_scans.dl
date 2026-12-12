@@ -1,0 +1,5 @@
+item(id: :devices_dma_ledger_size_scans, title: "devices, the DMA ledger's size and scans", severity: :low) {
+  body(text: """
+    **devices, the DMA ledger's size and scans.** `erx_dma_ledger_t` (`otp/erts/emulator/nifs/erxos/erx_device_ledger.h`) holds 256 holdings of 64 bytes, about 16.6 KB, and its accessors scan every live holding, so a sequencer that returns the next ledger by value copies it per decision and the room rule scans the holdings once per table. Settled by the block and network throughput workloads over the split ring once the sequencer drives it, under HVF and on a Pi 4, against a ledger updated in place with a per-record held map.
+    """).
+}

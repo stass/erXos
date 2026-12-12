@@ -1,0 +1,11 @@
+item(id: :manifest_check_property_20, title: "manifest check, property 20", severity: :medium) {
+  body(text: """
+    manifest check, property 20 (`tools/lib/erx/manifest.rb`, `connection_pairs`,
+    `app_tree_pairs`, `unrowed_pairs`): the counter restates which pairs the domain service connects
+    at run time (facet grants, app-tree mints, lines, drive grants). Only an interface served by
+    session or drive with no case fails closed; another connection the Erlang side starts making from
+    manifest facts is silently uncounted. By construction: the packer emits the pair table into the
+    manifest and the domain service makes manifest connections only from it.
+    """).
+  tag(name: :bug).
+}

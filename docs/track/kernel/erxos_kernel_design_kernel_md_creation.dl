@@ -1,0 +1,10 @@
+item(id: :erxos_kernel_design_kernel_md_creation, title: "erXos's kernel, design-kernel.md: creation zeroes up to 16 MiB in one kernel call, and...", severity: :medium) {
+  body(text: """
+    erXos's kernel, [design-kernel.md](design-kernel.md) (memory objects, "contiguous"): creation zeroes up to
+    16 MiB in one kernel call, and the design leaves how that meets the bounded-path rule to the performance watch list.
+    Decide it in the design: zero the `erx.dma_pool` once at boot and each range as it returns to the pool, or zero in
+    preemptible steps, and keep only the measurement in `docs/track/performance`.
+    """).
+  see(target: "docs/design-kernel.md").
+  tag(name: :stopgap_replacement).
+}

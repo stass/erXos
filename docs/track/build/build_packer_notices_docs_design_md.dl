@@ -1,0 +1,11 @@
+item(id: :build_packer_notices_docs_design_md, title: "build, the packer's `NOTICES` and `docs/design.md`", severity: :medium) {
+  body(text: """
+    build, the packer's `NOTICES` and `docs/design.md` ("Licenses and notices"): a file of
+    erXos's counts as third-party for its notice when its SPDX line names a third-party license, but
+    `erx_tcp_cc`, `erx_tcp_cc_newreno` and `erx_tcp_cc_cubic` translate BSD-2-Clause FreeBSD files, so
+    their SPDX line is erXos's own `BSD-2-Clause` and their FreeBSD copyright headers may be left out
+    of `NOTICES`. Classify erx_net modules by their `%% FreeBSD:` header lines (or NOTICE-freebsd)
+    instead, and say so in the design; check what the packer does today first.
+    """).
+  tag(name: :bug).
+}

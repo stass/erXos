@@ -1,0 +1,6 @@
+item(id: :storage_fat_allocator_search, title: "storage, the FAT allocator's search", severity: :medium) {
+  body(text: """
+    **storage, the FAT allocator's search** (`erx_fat_alloc`, [design-storage.md](design-storage.md#removable-media-fat)): a grow looks for a contiguous run from the cluster after the last one allocated and, when none is long enough, reads the whole first FAT before taking the first free clusters it met; on a nearly full 32 GB FAT32 volume of 32 KiB clusters that is about 8,000 sector reads per grow. Settled by timing a grow on such a volume on the Pi 4 over USB; a free-run summary kept from the first scan would bound it. The first grow after a mount starts at cluster 2, so it reads every FAT sector the volume's front holds in use: on a host replay over an 8 GB FAT32 volume formatted by macOS' `newfs_msdos` (4 KiB clusters, FATs of 15,233 sectors) with 700 MB written from its start, the mount's check read 30,501 sectors and the first grow 1,442 more.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+}

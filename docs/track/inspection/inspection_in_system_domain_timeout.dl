@@ -1,0 +1,9 @@
+item(id: :inspection_in_system_domain_timeout, title: "inspection, `timeout` in the system domain", severity: :medium) {
+  body(text: """
+    inspection, `timeout` in the system domain (`erx_inspector.erl`, `route/4`;
+    `erx_inspect_worker.erl`, `await/1`): it narrows only the worker's deadline for agents; the view call
+    (up to `inspect_agent_wait`) and the local collectors run before or outside it, so the caller can wait
+    longer than its timeout. Give `await/1` an `after Wait` answering `{error, failed}`, as the facet path does.
+    """).
+  tag(name: :bug).
+}

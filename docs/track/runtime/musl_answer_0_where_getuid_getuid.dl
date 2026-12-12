@@ -1,0 +1,15 @@
+item(id: :musl_answer_0_where_getuid_getuid, title: "musl, `getuid`: `getuid`, `geteuid`, `getgid` and `getegid` answer 0, where...", severity: :medium) {
+  body(text: """
+    musl, `getuid`: `getuid`, `geteuid`, `getgid` and `getegid` answer 0
+    (`musl/src/internal/erxos/syscall.c`, `ROOT_USER`), where docs/design-programs.md ("Users and
+    files") says the principal's number, never 0, so a program's `id` and its session's
+    `/etc/passwd` disagree. A session holds the number as its `principal` variable
+    (`erx_dom_plan_session`), but no design names how a program learns it: the startup message
+    ("The startup message") lists no such field, and a program's environment is its starter's to
+    choose. A `uid` field of the startup message beside `pid`, filled by the handler from the
+    session's variable and kept in `erx_prog_self_t`, would carry it as `pgid` carries the job;
+    design-programs decides first. `getpid` likewise answers 1 rather than the startup message's
+    `pid`.
+    """).
+  tag(name: :bug).
+}

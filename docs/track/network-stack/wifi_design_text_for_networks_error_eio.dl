@@ -1,0 +1,9 @@
+item(id: :wifi_design_text_for_networks_error_eio, title: "WiFi design text: `{error, eio}` for `set` and `forget`, and the `.partial` networks...", severity: :low) {
+  body(text: """
+    WiFi design text (docs/design-wifi.md, the holder's facet and error tables,
+    the `wifi networks` row): `{error, eio}` for `set` and `forget`, and the `.partial`
+    networks listing while the holder's names are unavailable, appear only in the
+    failure table and the code.
+    """).
+  tag(name: :bug).
+}

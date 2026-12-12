@@ -1,0 +1,6 @@
+item(id: :storage_blocks_in_wrong_share, title: "storage, blocks in the wrong share", severity: :low) {
+  body(text: """
+    storage, blocks in the wrong share (`erx_f2fs_core:written_kind/3`): a dentry block the cleaner moves enters as `data` and sits in the data share, where a stream of data evicts it, and each checkpoint's pack and SIT blocks enter the data share too, which no step reads. A `none` outcome that removes the entry, and the cleaner naming its dentry moves, would put each where it belongs.
+    """).
+  tag(name: :bug).
+}

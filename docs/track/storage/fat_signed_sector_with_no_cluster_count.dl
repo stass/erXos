@@ -1,0 +1,7 @@
+item(id: :fat_signed_sector_with_no_cluster_count, title: "`fat => none`, a FAT-signed sector with no cluster count, selects `fat`", severity: :low) {
+  body(text: """
+    `fat => none`, a FAT-signed sector with no cluster count, selects `fat`; design-drives.md
+    names only FAT12's refusal, so say what `status` shows for it or refuse it by name.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,6 @@
+item(id: :network_raspberry_pi_5_ethernet_crosses, title: "network, the Raspberry Pi 5's Ethernet crosses two domains", severity: :medium) {
+  body(text: """
+    **network, the Raspberry Pi 5's Ethernet crosses two domains** ([design-rp1.md](design-rp1.md#where-it-runs-and-where-its-frames-go)). RP1's GEM is driven in the `rp1` domain and lent to the network domain through `ether`, so every frame and every credit return is a message between domains, and the GEM ring form holds a transmit post that falls in a group still handed until the group completes. Measure TCP bulk throughput and UDP echo latency on `cgem0` against line rate and against Linux on the same board (the GN-board workloads). Fixes on the table: larger `ether` batches; encoding frames straight into the lane; giving RP1 to the network domain, which property 9 refuses in a release build.
+    """).
+  see(target: "docs/design-rp1.md#where-it-runs-and-where-its-frames-go").
+}

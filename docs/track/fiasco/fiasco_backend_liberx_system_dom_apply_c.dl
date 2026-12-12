@@ -1,0 +1,14 @@
+item(id: :fiasco_backend_liberx_system_dom_apply_c, title: "Fiasco backend, `liberx/system/dom_apply.c` and `dom_args.c`", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/system/dom_apply.c` (`apply_memory_inside`) and `dom_args.c` (`args_given_words`): a holder's
+    memory refused after it is made (`outside`) prints no line, while `tree_facts` already printed the row's
+    range, and a refused `erx_mem_dma_addr` reads as no memory rather than as the backend error the root's own
+    give stops on; [design-device-tree.md](design-device-tree.md) ("Concurrency and failure") wants one
+    line naming the device and the reason. The holder's record is also assembled beside
+    `erx_boot_device_given`, not by one pure function both gives call: move the record decision (facts, the
+    memory's device address, the row) into one function in `liberx/backend/core/boot_manifest.c` with host
+    tests for `outside`, MAC and COHERENT, and let the library report its refusal through it.
+    """).
+  see(target: "docs/design-device-tree.md").
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,9 @@
+item(id: :erts_fatal_end_reaches_crash_otp, title: "ERTS, `otp/erts/emulator/sys/erxos/erx_crash_area.c`: a fatal end reaches the crash...", severity: :low) {
+  body(text: """
+    ERTS, `otp/erts/emulator/sys/erxos/erx_crash_area.c`: a fatal end reaches the crash area
+    only through `erts_exit`, `ERTS_EXIT_AFTER_DUMP`, `ERTS_SYS_ABORT` and `erl_assert_error`; any
+    other direct `abort()` in ERTS ends the domain as a fault with no slogan. Give `abort` an
+    `only_` section of `imports.txt` held by the crash path, so every fatal end goes through it.
+    """).
+  tag(name: :bug).
+}

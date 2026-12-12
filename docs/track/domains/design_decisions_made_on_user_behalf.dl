@@ -1,0 +1,17 @@
+item(id: :design_decisions_made_on_user_behalf, title: "design, decisions made on the user's behalf and awaiting confirmation", severity: :medium) {
+  body(text: """
+    design, decisions made on the user's behalf and awaiting confirmation: the list that follows the
+    risks table of [design.md](design.md#risks-and-open-questions) (translating from Fiasco, login
+    credentials, the device secret through the root task, the vault's partition in the extended partition,
+    secure boot as an option, late errors on the Raspberry Pi 4, and every other entry of that list), the
+    three that [design-kernel.md](design-kernel.md)'s open questions repeat (`CAPS` with one holder,
+    the device-secret page, late asynchronous errors), and the two that
+    [design-system.md](design-system.md) still calls provisional (the first-enrolment rule at the
+    console's UART, and the rejection of a sealing call in the kernel). Put each to the user; a decision the user changes
+    changes the document it names.
+    """).
+  see(target: "docs/design.md#risks-and-open-questions").
+  see(target: "docs/design-kernel.md").
+  see(target: "docs/design-system.md").
+  tag(name: :security_residual).
+}

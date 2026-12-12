@@ -1,0 +1,10 @@
+item(id: :erlang_four_modules_spell_gen_call, title: "erlang: four modules spell gen's call protocol by hand, each with its improper...", severity: :low) {
+  body(text: """
+    erlang: four modules spell gen's call protocol by hand, each with its improper
+    `[alias | Ref]` reply tag under a `-dialyzer({no_improper_lists, ...})` attribute:
+    `erx_facet:forward/4`, `erx_blk_drive_proxy:grant_answer/2`, `erx_cmd_load:call/3` and
+    the preloaded `erx_verity:call/2`. One function for a call that keeps its own reply alias
+    would hold the protocol and the one suppression.
+    """).
+  tag(name: :major_initiative).
+}

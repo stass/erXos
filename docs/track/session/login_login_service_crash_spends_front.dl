@@ -1,0 +1,10 @@
+item(id: :login_login_service_crash_spends_front, title: "login, a login service crash spends the front ends' intensities", severity: :medium) {
+  body(text: """
+    login, a login service crash spends the front ends' intensities (docs/design-login.md,
+    "Failure handling"): each crash ends every front end's domain, and each end counts against its
+    start row's intensity (5 in 600 s by default), so six crashes in ten minutes leave the front ends
+    down for the boot. Fails safe, with a stop. Have the domain service not
+    count an end a served facet's end caused, and reconcile with docs/track/domains's re-grant item.
+    """).
+  tag(name: :bug).
+}

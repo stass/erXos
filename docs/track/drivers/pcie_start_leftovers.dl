@@ -1,0 +1,28 @@
+item(id: :pcie_start_leftovers, title: "PCIe, the start's leftovers", severity: :medium) {
+  body(text: """
+    PCIe, the start's leftovers (`erlang/apps/erx_pcie/src/erx_pcie_enumerator.erl`, `abi/services/pci.txt`,
+    [design-pcie.md](design-pcie.md#facets)): the start holds a changed function off by its own copy of the
+    intake's comparison (`changed` in `erx_pcie_enumerator`, `pci_same` in `dom_core.c`), which the answer to `report`
+    does not rely on, since `erx_devices_pci_core:lowered/3` lowers every row the catalogue does not keep; delete the
+    copy if the enumerator can take its off settings from the answer alone. `lowered/3` restates the library's
+    givability (`erx_dom_pci_givable`, `erx_dom_pci_given`) as confirmed, `ready` and not `firmware_lost`, leaving out
+    identity and pin, which fix no setting above `off` today because only a raise through `erx_dom_pci_given` makes
+    one; have `devices/0` answer each `pci` row's `given` from `erx_dom_pci_given` and lower the rows not given, one
+    source. `erx_domain_lib:pci_mode/2` admits a raise for a
+    function its catalogue gives now, though its holder's give, made while it was not givable (a VL805 `not_ready`
+    before its firmware), drove nothing; record in `erx_dom_device_t` whether the give drove it and require that too.
+    No `dom_core_test` case lays a layout from a `not_ready` placing report and confirms it with a `ready` one, the
+    VL805's path, which a `pci_same` comparing the states would break. A start whose route does not fit
+    leaves the function as it reads, where Failure handling turns it off; a root port's reopening that fails and the
+    walk's `past_bound` are not logged. The `pci` interface's scope, a `device` parameter for each device its grantee
+    holds, is not declared: the service grammar takes a parameter set of `u64` alone (`tools/lib/erx/abi_contracts.rb`),
+    and the manifest check has no checker to hold the scope to the grantee's `pci` rows, so both wait for the device
+    service's `pci` facet. `erx_pcie_report:later/3` reports a BAR its layout
+    calls absent as absent even when it reads nonzero, which hides an implemented BAR from the intake; report such a BAR
+    as unsized memory. The planner checks the route in mode `off` too, so an `off` setting cannot lower a function
+    whose route no longer fits. `erx_pcie_apply_tests` keeps a broken property's rule and target but not the input's
+    switch levels and differing fields, and every walk seed reruns it (about 10 s each).
+    """).
+  see(target: "docs/design-pcie.md#facets").
+  tag(name: :stopgap_replacement).
+}

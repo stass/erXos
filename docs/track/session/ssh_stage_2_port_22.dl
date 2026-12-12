@@ -1,0 +1,10 @@
+item(id: :ssh_stage_2_port_22, title: "SSH stage 2, port 22", severity: :medium) {
+  body(text: """
+    SSH stage 2, port 22 ([design-ssh.md](design-ssh.md#stages),
+    `tools/lib/erx/manifest.rb`, `check_net_ports`): stage 1 listens on
+    2222, since a privileged port is only a configured domain's; the SSH
+    domain takes port 22.
+    """).
+  see(target: "docs/design-ssh.md#stages").
+  tag(name: :planned_feature).
+}

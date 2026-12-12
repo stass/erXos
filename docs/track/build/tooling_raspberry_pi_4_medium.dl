@@ -1,0 +1,10 @@
+item(id: :tooling_raspberry_pi_4_medium, title: "tooling, the Raspberry Pi 4's medium", severity: :low) {
+  body(text: """
+    tooling, the Raspberry Pi 4's medium (`BootPartition.boot_partition_medium?`, `Fiasco::BOARD_BOOTSTRAPS`,
+    `BoardTree::BOARDS`, `QemuPlan::MACHINES`): a board's facts sit in three tables keyed by platform name, and the
+    medium is chosen by membership of one of them, so a board added to the others but not to
+    `BoardTree::BOARDS` gets QEMU's release medium. Declare the medium, the load address and the board's tree in the
+    platform record, checked when it loads, so a board without a medium is refused.
+    """).
+  tag(name: :stopgap_replacement).
+}

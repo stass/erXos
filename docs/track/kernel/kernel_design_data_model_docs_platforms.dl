@@ -1,0 +1,10 @@
+item(id: :kernel_design_data_model_docs_platforms, title: "kernel design, `docs/design-platforms.md` \"Data model\"", severity: :medium) {
+  body(text: """
+    kernel design, `docs/design-platforms.md` "Data model": erXos's kernel binds the devices of
+    `hw/kernel_devices.txt` (the RNG200, the watchdog, the mailbox) by compatible string from the device tree
+    alone, so a tree that names another device's page under one of those strings would have the kernel drive
+    that page. On Fiasco the root confirms the RNG200's checked-in platform row against the tree
+    (`erx_dt_registers`); release needs the kernel's bindings confirmed against checked-in rows the same way.
+    """).
+  tag(name: :security_residual).
+}

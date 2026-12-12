@@ -1,0 +1,9 @@
+item(id: :usb_controller_whose_event_ring_never, title: "USB, a controller whose event ring never empties", severity: :low) {
+  body(text: """
+    USB, a controller whose event ring never empties (`erx_xhci_core`, drained/2; design-usb.md, "Events"):
+    its passes are paused and continued forever, so the process still serves its mailbox, but with no command in
+    flight and no error or halt in `USBSTS` nothing fails it, and no rung of design-recovery.md's ladder covers an
+    endless flood. Decide whether a flood past some rate is a fault that restarts the controller.
+    """).
+  tag(name: :bug).
+}

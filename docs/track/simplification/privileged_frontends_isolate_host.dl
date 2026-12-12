@@ -1,0 +1,10 @@
+item(id: :privileged_frontends_isolate_host, title: "privileged frontends: isolate host and interactive parsing", severity: :medium) {
+  body(text: """
+    **privileged frontends: isolate host and interactive parsing.**
+    A frontend with narrow grants to policy can reduce the authority exposed
+    to a parser defect. Measure its extra runtime footprint and round trips;
+    retain the existing host-link and console protocols. Owner:
+    [live machine](design-live.md).
+    """).
+  see(target: "docs/design-live.md").
+}

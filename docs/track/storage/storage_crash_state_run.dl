@@ -1,0 +1,10 @@
+item(id: :storage_crash_state_run, title: "storage, the crash-state run", severity: :medium) {
+  body(text: """
+    storage, the crash-state run (`test/erlang/erx_crash_run.erl`): `record/2` runs without
+    a deadline, so a seeded fault that hangs the volume waits for EUnit's timeout; an exception in
+    `erx_fat:check/1` or the tree read is reported as the worker's crash, not as its step; the
+    `timed_out` path has no test; and `erx_crash_workloads:fits/1` and `named/1` are not yet called
+    by the run.
+    """).
+  tag(name: :bug).
+}

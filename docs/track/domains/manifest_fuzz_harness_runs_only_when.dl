@@ -1,0 +1,10 @@
+item(id: :manifest_fuzz_harness_runs_only_when, title: "manifest fuzz harness: `view_build` runs `view_check` only when the domain library...", severity: :medium) {
+  body(text: """
+    manifest fuzz harness (`tools/fuzz/manifest_fuzz.c`, `tools/fuzz/manifest_verdicts.c`): `view_build`
+    runs `view_check` only when the domain library admits the manifest, and a refusal is silent, so the library
+    refusing a valid seed (the development manifest) leaves the target and `test/host/manifest_fuzz_test.rb` passing
+    with nothing checked. Print whether the library viewed each accepted manifest (`ok viewed`, `ok refused REASON`;
+    `erx_manifest.rb` compares only the first word) and require `viewed` for the valid seeds.
+    """).
+  tag(name: :bug).
+}

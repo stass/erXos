@@ -1,0 +1,9 @@
+item(id: :fiasco_backend_vcpu_arming_not_read_in, title: "Fiasco backend, vCPU arming, not read in source", severity: :low) {
+  body(text: """
+    Fiasco backend, vCPU arming, not read in source: `ex_regs` on an armed thread and the teardown of an armed thread's
+    Fiasco state area in the task's second kernel-user area. Read both before the vCPU row lands, and arm a thread only
+    after its start, as the thread-start path of [Signals in liberx](design-programs.md#signals-in-liberx) does.
+    """).
+  see(target: "docs/design-programs.md#signals-in-liberx").
+  tag(name: :stopgap_replacement).
+}

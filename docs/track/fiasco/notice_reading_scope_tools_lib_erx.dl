@@ -1,0 +1,20 @@
+item(id: :notice_reading_scope_tools_lib_erx, title: "Notice reading scope, `tools/lib/erx/origin.rb`", severity: :medium) {
+  body(text: """
+    Notice reading scope, `tools/lib/erx/origin.rb` (`read_blocks`): the reader
+    reads every block holding a license mark, every comment block of the header (the
+    comment blocks before the first line of code) and every comment block beside a marked
+    one. A restriction worded without a license mark in a line of code, a string, or a
+    comment block below the header that does not touch a marked block is not read, and
+    the file takes its notices' license or the package rule's. A `*/` in a comment's
+    text (as in `lib/*/README`) ends the comment there, and the rest of it is a block of
+    its own. Comment blocks are those of the syntaxes `COMMENT_LINE` and `LINE_COMMENT`
+    know: in a file whose comments are `@`, `<!-- -->`, a Python docstring or plain
+    text (`.txt`, `.md`), the header ends at the first line, so a restriction there
+    without a license mark is not read either. `LEGAL_WORD` misses common restriction
+    wording (`reproduc`, `resold`, `resell`, "for internal use", "use only", export
+    control), and "All rights reserved" is taken out with the copyright phrases before
+    it is matched. Treating a file's first block as header whatever its kind, and
+    widening `LEGAL_WORD` after measuring how many Fiasco header blocks it flips, close both.
+    """).
+  tag(name: :bug).
+}

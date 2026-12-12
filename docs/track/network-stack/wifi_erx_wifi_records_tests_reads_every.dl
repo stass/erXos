@@ -1,0 +1,10 @@
+item(id: :wifi_erx_wifi_records_tests_reads_every, title: "WiFi, erx_wifi_records_tests' `every_counted_reason_is_declared_test` reads the...", severity: :low) {
+  body(text: """
+    WiFi, erx_wifi_records_tests' `every_counted_reason_is_declared_test` reads the
+    reasons a producer counts by literal, `{drop, Reason}` and reason/1; a reason counted
+    from any other expression passes it, and erx_wifi_counts refuses it only at run time,
+    stopping the chip process at its first count. The test should refuse a counting call
+    whose reason is not one of those shapes.
+    """).
+  tag(name: :bug).
+}

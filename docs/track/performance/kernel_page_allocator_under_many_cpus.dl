@@ -1,0 +1,6 @@
+item(id: :kernel_page_allocator_under_many_cpus, title: "kernel, the page allocator under many CPUs", severity: :low) {
+  body(text: """
+    **kernel, the page allocator under many CPUs.** The design does not say whether the buddy allocator (`erx_kalloc` and the page records, [design-kernel.md](design-kernel.md)) takes one lock or keeps per-CPU page caches, as FreeBSD's does through UMA's cache zones (`sys/vm/vm_page.c`). Measure page allocation and free at 4 CPUs under `tools/erx bench stop`; if the lock shows, per-CPU caches of free pages, each still charged to the budget that takes a page.
+    """).
+  see(target: "docs/design-kernel.md").
+}

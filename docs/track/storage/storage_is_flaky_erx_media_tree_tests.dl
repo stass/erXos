@@ -1,0 +1,6 @@
+item(id: :storage_is_flaky_erx_media_tree_tests, title: "storage, `erx_media_tree_tests:a_removed_stick_answers_eio_test` is flaky", severity: :low) {
+  body(text: """
+    storage, `erx_media_tree_tests:a_removed_stick_answers_eio_test` is flaky: once in three runs of `test/host/erx_media_volume_test.rb` on the host, the last `getattr` on the volume root after the proxy is killed answered `ok` instead of `eio` (line 313), likely a race with the volume ending; make the case wait for the volume's end or have the tree answer from the volume's state.
+    """).
+  tag(name: :bug).
+}

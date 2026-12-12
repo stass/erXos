@@ -1,0 +1,6 @@
+item(id: :display_terminal_scrolling_through_own, title: "display, a terminal's scrolling through its own draw connection", severity: :low) {
+  body(text: """
+    **display, a terminal's scrolling through its own draw connection** ([design-display.md](design-display.md#performance)): `erx_term` draws in its session into its window's buffer and presents. Settled by a large `cat` at 80x24 and full screen on HVF.
+    """).
+  see(target: "docs/design-display.md#performance").
+}

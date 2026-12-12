@@ -1,0 +1,6 @@
+item(id: :storage_fat_server_chain_walks, title: "storage, the FAT server's chain walks", severity: :medium) {
+  body(text: """
+    **storage, the FAT server's chain walks** (`erx_fat`, [design-storage.md](design-storage.md#removable-media-fat)): a read resumes from its file's chain position, so a file read in order follows its chain once and each 64 KiB request reads one or two FAT sectors, but the position is the file's, not the fid's: two readers of one file at different offsets move it past each other, and each read of the one behind walks from the first cluster, quadratic in the clusters as before; random reads walk from the first cluster too, though once a check has met the chain's end they follow no loop check. Settled by the Pi 4 stick's 64 MiB sequential read (pi_stick_fat32_run.rb `sio`) against its 4 MiB one, and by two `cat`s of one large file at once. If two readers matter, the fix is a position per fid, kept by the files service beside the fid and handed to the volume with each read.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+}

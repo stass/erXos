@@ -1,0 +1,16 @@
+item(id: :benchmarks_cycle_probe_on_board, title: "benchmarks, the cycle probe on the board", severity: :medium) {
+  body(text: """
+    benchmarks, the cycle probe on the board (`test/guest/native_bench/cycles.c`,
+    [design-bench.md](design-bench.md#the-cycle-counter)): the probe runs on every image, QEMU's included; its
+    board test is not run: the count times the counter's frequency within 2% of `/proc/sensors`'s `arm_clock`,
+    seeded with the system counter read twice, and whether the firmware's levels above the kernel leave the
+    read untrapped there. The probe takes any fault of kind `undefined` as the read refused (the backend maps every
+    exception but SError to it, `arch/aarch64/exception.c`); tying it to the read by the record's syndrome, and
+    whether Fiasco forwards a trapped read from user mode as an exception at all, are open. From review: the
+    disposable task's gate, start, stop and join are written twice (`cycles.c`, `vm.c`'s `protect_faults`) and
+    want one helper in `guest.c`; the fault branch has no seed (a trapping read in `MODE_CYCLES`), nor does the
+    design's "system counter read twice" seed run on QEMU, where it would give exactly 1.000.
+    """).
+  see(target: "docs/design-bench.md#the-cycle-counter").
+  tag(name: :major_initiative).
+}

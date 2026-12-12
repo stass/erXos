@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_rewrites_size_block_at, title: "storage, F2FS rewrites the size's block at every extension", severity: :low) {
+  body(text: """
+    **storage, F2FS rewrites the size's block at every extension** ([design-f2fs.md](design-f2fs.md#operations)): a setattr raise, and a write that starts past the block holding the size, first truncate to the old size, which rewrites that block with zeros past the size even on images erXos wrote, one block and one allocation each. Settled by `tools/erx bench fs` sparse writes and `ftruncate` growth. Fix: skip the rewrite when the block's bytes past the size already read as zeros.
+    """).
+  see(target: "docs/design-f2fs.md#operations").
+}

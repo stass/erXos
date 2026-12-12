@@ -1,0 +1,6 @@
+item(id: :dma_trb_form_input_context_slots, title: "DMA, the TRB form's input context and slots", severity: :medium) {
+  body(text: """
+    DMA, the TRB form's input context and slots (`erx_device_sequencer.c`, `erx_device_ledger.c`): `place_input_context` composes into 33 parts though a publication carries at most `ERX_DMA_INPUT_PARTS_MAX`; the commands that carry the input context are one list (`erx_dma_carries_input_context`), where a mark in abi/formats could make it generated; nor is a slot's holding, its DCBAA entry and device context from its first Address Device, in the ledger, as design-usb.md's "Bindings and holdings" gives it.
+    """).
+  tag(name: :bug).
+}

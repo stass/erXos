@@ -1,0 +1,11 @@
+item(id: :network_configured_entry_stands_whole, title: "network, `erx_net_sup:with_loopback/1`: a configured `lo0` entry stands whole...", severity: :medium) {
+  body(text: """
+    network, `erx_net_sup:with_loopback/1`: a configured `lo0` entry stands whole, transport
+    included, where FreeBSD always creates `lo0` as a loopback and `ifconfig_lo0` sets only its
+    addresses. `lo0` over another transport leaves no link `none` (every own address `enetunreach`),
+    `lo0` with `ip4 => dhcp` fails `erx_net_if_core:new/1` with `function_clause`, and a binary name
+    `<<"lo0">>` adds a second `lo0`. Take only a static `ip4` and `ingress` from a configured `lo0`,
+    refuse the rest at `start_link` with a named error, and test it.
+    """).
+  tag(name: :bug).
+}

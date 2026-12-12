@@ -1,0 +1,15 @@
+item(id: :ssh_channel_window_packet, title: "ssh, a channel's window and packet", severity: :medium) {
+  body(text: """
+    ssh, a channel's window and packet
+    ([design-ssh.md](design-ssh.md#risks-and-open-questions),
+    `otp/lib/ssh/src/ssh_connection.erl`): OTP sets a channel's window from
+    the socket's receive buffer and its packet at most 64 KiB, with no
+    option, so the SSH domain's 64 KiB and 32 KiB
+    ([Limits and who pays](design-ssh.md#limits-and-who-pays)) need a
+    daemon option in OTP's ssh for the window and packet a channel offers
+    before its worst case is the one that table counts.
+    """).
+  see(target: "docs/design-ssh.md#risks-and-open-questions").
+  see(target: "docs/design-ssh.md#limits-and-who-pays").
+  tag(name: :security_residual).
+}

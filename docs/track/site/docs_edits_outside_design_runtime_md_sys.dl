@@ -1,0 +1,10 @@
+item(id: :docs_edits_outside_design_runtime_md_sys, title: "docs, `docs/design-runtime.md` \"The edits outside `sys/erxos`\"", severity: :low) {
+  body(text: """
+    docs, `docs/design-runtime.md` "The edits outside `sys/erxos`": edit 68 names two
+    changes, init's reboot and the dirty scheduler's elapsed-time charge, so a citation of it is
+    ambiguous. Give one a number of its own and update its citations, which include code comments
+    (`otp/erts/preloaded/src/init.erl`, `otp/erts/emulator/beam/beam_common.c`,
+    `test/host/erl_wakeup_other_test.rb`) as well as the documents.
+    """).
+  tag(name: :bug).
+}

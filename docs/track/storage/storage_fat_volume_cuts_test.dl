@@ -1,0 +1,10 @@
+item(id: :storage_fat_volume_cuts_test, title: "storage, the FAT volume's cuts test", severity: :medium) {
+  body(text: """
+    storage, the FAT volume's cuts test (`test/erlang/erx_media_volume_write_tests.erl`,
+    `cuts_test_`): a cut that leaves the medium `{ro, dirty}` has its tree checked by nothing, and the
+    RAM proxy fails every write after the cut, so a write after a failed one is never seen; check each
+    cut medium with `erx_fat:check` or fsimg's verify (lost clusters allowed) and add a proxy that
+    fails one write and takes the next, with a seeded fault on `terminate`'s failed clause.
+    """).
+  tag(name: :bug).
+}

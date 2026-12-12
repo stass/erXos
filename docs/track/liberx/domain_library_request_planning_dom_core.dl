@@ -1,0 +1,12 @@
+item(id: :domain_library_request_planning_dom_core, title: "domain library, `dom_core.c` request planning", severity: :low) {
+  body(text: """
+    domain library, `dom_core.c` request planning: a requested
+    domain's args and env are checked against `ERX_BOOT_STRINGS_MAX` alone,
+    while its boot page also holds both node names, so a request that
+    leaves no room for them is planned and fails at `apply_bootinfo` after
+    its objects are made (the undo clears them). Hold requests to the boot
+    view's reserve (`boot_strings_fit` in `dom_boot_view.c`, both node names
+    at `ERX_DOM_NODE_MAX`) so the plan refuses them.
+    """).
+  tag(name: :bug).
+}

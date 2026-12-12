@@ -1,0 +1,46 @@
+item(id: :bluetooth_line_service_side, title: "bluetooth, the line's service side", severity: :medium) {
+  body(text: """
+    bluetooth, the line's service side (docs/design-bluetooth.md "The controller's line"): the keeper, `erx_line`,
+    serves its tree's grants as the system domain's `line` service (`erx_facet:serve/2`, with its seeded fault in
+    `test/host/erx_line_test.rb`), under the development manifest's `service line`, ungranted; the line grant's device is a
+    UART or, on QEMU `virt`, `erx_virtio_console` over the line unit's `/virtio_mmio@a000e00`, and the Bluetooth suite runs the
+    domain over it against Bumble. Still open: the one name `line` as a generated fact (`abi/services/line.txt`, as
+    `packages_service` is in `abi/manifest.txt`; today a literal in the manifest check, the serve call, the facet-names check,
+    `check_line_grants` and the grantee's mount `erx_ns:place/1`);
+    the one-grant limit (`check_line_grants` in `tools/lib/erx/manifest.rb`
+    accepts at most one `line` facet, since the design leaves open how the one process `erx_facet:serve/2` names reaches the
+    tree of each grant when several grants name different UARTs; settle that and lift the limit); the root's names, which still
+    say `line_uart` (`boot_manifest.c`) for what is now any line device's row; the driver's played-device cases (add cases over
+    `test/erlang/stand_in/erx_device.erl` for input reaching the owner and the buffer posted again, a write answered only after
+    its last buffer is back, and a broken queue stopping the driver).
+    The Bluetooth domain and its grant stay out of QEMU virt's development manifest (docs/plan.md); the Raspberry Pi 4's
+    board part runs the domain on UART0, where it has brought the controller up and advertised to a phone's scan.
+    On the board a Mac connects and reconnects, and its log shows an MTU of 185 and GAP and GATT; blew
+    (`tools/ble_board_check.rb`) discovers NUS and has a read of NUS RX refused (erxos-history, pi4/2026-11-23-ble-gatt, commit 6de9bf7).
+    A Bumble peer on an nRF52840 dongle (`tools/ble_bumble_check.rb`) connects, discovers the declared table,
+    reads every characteristic and subscribes to the notifying ones (its writes are answered Unlikely Error without an
+    app), and has its Pairing Request answered Pairing Failed, Pairing Not Supported (a run before stage 4's pairing;
+    with stage 4 `board_peer.py` wants that answer with no `btpair` window open, and the link kept up).
+    `bleuart` reaches `rc` through the login facet's `root_line` in the Bluetooth suite's `-bleuart` cell on QEMU,
+    where a Bumble central's NUS writes reach root's shell and its output comes back as notifications; the host tests
+    relay a client's bytes to its tty and the tty's output back over stand-ins for the serial handler, the line and
+    the tty (`test/host/erx_bleuart_test.rb`), and check `root_line` itself (`test/host/erx_login_test.rb`).
+    On the board, blew driven by `tools/ble_board_check.rb` passed every bleuart row (prompt and `echo`, `ps`, `top`
+    with Ctrl-C, reconnection) on build n2753-79b4f426a284. `test/bt/peer/bleuart_peer.py shell` over the dongle
+    (Bumble's `hci_bridge` serving it as `tcp-client:127.0.0.1:PORT`) passed on a netbooted build of master 4ce7b53ef,
+    and `echo`, `ls /` and a 492-octet `ls -1 /lib` came back complete and in order (erxos-history,
+    board/2026-12-04-bleuart-shell, commit ee2909f).
+    blew's eight rows passed on build n2753-79b4f426a284 (erxos-history, board/2026-12-03-bleuart, commit eff1f48).
+    Still open on the board: pairing, which runs on the Pi 4's pairing card (`tools/erx pack
+    --bondcheck`, `BtDomain.pairing_card_manifest`), whose `bondcheck` answers a read on an unencrypted link
+    Insufficient Authentication, with a phone and with a peer that starts pairing itself, as the Bumble peer's Pairing
+    Request does (whether macOS starts pairing only at an Insufficient Authentication answer is unverified, and blew has
+    no pairing command); host tests admit and plan the card's manifest, but the card has not been packed or booted.
+    `tools/ble_bumble_check.rb --pair` runs stage 4's display, nodisplay, forget and reconnection rows against the card
+    over the dongle (`Erx::BleBumblePair`, `pair_peer.py --name`), the operator typing at the board's console and
+    pasting its lines; host tests drive it with stand-in peers, the dongle answers HCI_Reset and Read Local Version
+    through Bumble's USB transport on the Mac, and no run against the card has been made. The bond's name row's echo
+    half is reported unsupported there: the card runs no handler that logs its links.
+    """).
+  tag(name: :planned_feature).
+}

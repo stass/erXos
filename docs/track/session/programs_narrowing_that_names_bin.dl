@@ -1,0 +1,11 @@
+item(id: :programs_narrowing_that_names_bin, title: "programs, a narrowing that names `/bin`", severity: :medium) {
+  body(text: """
+    programs, a narrowing that names `/bin` (`erx_prog_handler_core:narrowed/2`): `within`
+    with `/bin` among its paths makes the program's entry at `/bin` on the session's entry that
+    holds it, the shell's read-only one, so a spawn through it is `EACCES`, where
+    docs/design-shell.md ("Starting programs") says naming `/bin` keeps the program commands. The
+    narrowing should take `/bin` from the export's `rx` grant, as the join does for a whole table
+    (docs/design-files.md, "Where the export and a grant meet").
+    """).
+  tag(name: :bug).
+}

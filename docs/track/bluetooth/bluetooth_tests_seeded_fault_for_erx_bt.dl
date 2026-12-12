@@ -1,0 +1,9 @@
+item(id: :bluetooth_tests_seeded_fault_for_erx_bt, title: "Bluetooth tests, `erx_bt_group_test.rb`: the seeded fault for...", severity: :low) {
+  body(text: """
+    Bluetooth tests, `erx_bt_group_test.rb` (test/erlang/erx_bt_group_tests.erl): the seeded fault for
+    `a_link_held_at_its_start_is_cut_at_its_backlog_test` once passed instead of failing under a host loaded by parallel
+    QEMU runs, then failed as expected when rerun alone, so the case depends on timing.
+    The step that depends on timing has not been found; fix it so the seed fails on any host.
+    """).
+  tag(name: :bug).
+}

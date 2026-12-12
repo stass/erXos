@@ -1,0 +1,6 @@
+item(id: :erts_memory_stock_turns_off_physical_otp, title: "ERTS memory, `otp/erts/emulator/sys/common/erl_mmap.h`: stock turns off physical...", severity: :low) {
+  body(text: """
+    ERTS memory, `otp/erts/emulator/sys/common/erl_mmap.h`: stock turns off physical reservation, and with it the literal mapper, under `ADDRESS_SANITIZER`, and erXos's `erl_mmap` keeps it on. No ASan flavour of ERTS has run; settle whether literals stay in the mapper's range when one first does.
+    """).
+  tag(name: :bug).
+}

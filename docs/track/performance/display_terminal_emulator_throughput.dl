@@ -1,0 +1,6 @@
+item(id: :display_terminal_emulator_throughput, title: "display, the terminal emulator's throughput", severity: :medium) {
+  body(text: """
+    **display, the terminal emulator's throughput.** `erx_vt:feed/2` (`erlang/apps/erx_win/src/erx_vt.erl`) parses a code point at a time ([design-display.md](design-display.md#the-terminal-emulator)), copies the row tuple at least twice per printed character (`write_cells/4`, `put_row/3`), and every line feed at the bottom margin turns the grid into a list and back (`scroll_up/5`, `push_row/2`). A probe on stock OTP took 1.1 s for 1 MB of ASCII at 80x24, 3.7 s at 640x256, and 5 us per scrolling line feed. Measure bytes per second under `tools/erx bench`, a code point at a time and in runs, over plain text, SGR on every word and wide characters, against libvterm on the same corpus. Fixes: a ground-state path writing a run of printable code points into one row in one rebuild; a grid whose scroll does not rebuild every row.
+    """).
+  see(target: "docs/design-display.md#the-terminal-emulator").
+}

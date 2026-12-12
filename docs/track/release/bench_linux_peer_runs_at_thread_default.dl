@@ -1,0 +1,11 @@
+item(id: :bench_linux_peer_runs_at_thread_default, title: "bench: the Linux peer's `wake.park-deadline` runs at the thread's default timer slack...", severity: :low) {
+  body(text: """
+    bench: the Linux peer's `wake.park-deadline` (`bench/peer/erx_peer_bench.c`,
+    `clock_nanosleep` to an absolute deadline) runs at the thread's default timer slack, which
+    prctl(2) documents as 50 us (not checked on the board), though the kernel table's row
+    compares the systems' timer resolution (docs/design-bench.md); `posix.nanosleep` keeps the
+    default on purpose. Setting `PR_SET_TIMERSLACK` to 1 ns for that cell alone and rerunning
+    the Linux kernel table on the board closes it.
+    """).
+  tag(name: :security_residual).
+}

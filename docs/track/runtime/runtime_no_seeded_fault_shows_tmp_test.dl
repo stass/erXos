@@ -1,0 +1,10 @@
+item(id: :runtime_no_seeded_fault_shows_tmp_test, title: "runtime, `test/integration/runtime_prim_file_test.rb`: no seeded fault shows the /tmp...", severity: :low) {
+  body(text: """
+    runtime, `test/integration/runtime_prim_file_test.rb`: no seeded fault shows the /tmp transcript
+    catches a missing turn of the error steps (`enotempty` to `eexist`, `einval` and `eisdir` to `eperm`),
+    which live in preloaded `prim_file`, which a seed cannot replace after boot; and none shows it catches an
+    executor that never hands a stopped walk to its resumption. Seed `erx_file_remote:passed/2` to answer
+    `true`, and the turns through a hosted build of their own, or name the transcript lines that cover them.
+    """).
+  tag(name: :bug).
+}

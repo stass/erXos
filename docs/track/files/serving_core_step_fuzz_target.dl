@@ -1,0 +1,18 @@
+item(id: :serving_core_step_fuzz_target, title: "files, the serving core's step: its own fuzz target with the owner's answer as oracle", severity: :medium) {
+  body(text: """
+    The design's fuzz target "the serving core's step" (docs/design-file-requests.md, the fuzz
+    targets' table) is not yet its own: records from three clients through their lanes, with
+    fills, change reports and drops of resident nodes between them, checked against a stand-in
+    owner's tree (every answer the core gives equals the owner's for the same state, none
+    above a grant's root or beyond its rights, none from a state the owner never had). Until it
+    lands, "an owner's tables" (`tools/fuzz/file_serve_fuzz.c`) covers fills, reports, drops
+    and the share's eviction with the charge and leaving recounts as its oracle, and the
+    serving driver's model mode checks one owner's cached state exhaustively over six steps.
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  see(target: "tools/fuzz/file_serve_fuzz.c").
+  see(target: "test/fixtures/file_serve_driver.c").
+  see(target: "tools/fuzz/file_serving_core_fuzz.c").
+  tag(name: :planned_feature).
+  closed(as: :done, note: "tools/fuzz/file_serving_core_fuzz.c drives the core's step from three client lanes with the stand-in owner's answers, fills, change reports and drops between them, its tree the oracle: every answer the core gives itself is the tree's for the same place, no record is answered or handed on through a grant or open that is not the client's own live one, the charge is its recount within the share, and every word comes back once; seeded faults (a report not applied, the lane check of a grant dropped, a name's charge kept, a refill reckoned before its old values go) each fail it. It shares the lane, the edge of reply/2, the word ledger, the port's input task and the end of a run with file_serve_fuzz.c through test/fixtures/file_serve_edge.h").
+}

@@ -1,0 +1,9 @@
+item(id: :storage_vault_partition_at_first_boot, title: "storage, the vault's partition at its first boot", severity: :low) {
+  body(text: """
+    storage, the vault's partition at its first boot: the vault decides what a freshly formatted vault
+    partition means on a machine whose vault was provisioned before, its TPM state included
+    ([design-storage.md](design-storage.md#the-first-boot)).
+    """).
+  see(target: "docs/design-storage.md#the-first-boot").
+  tag(name: :planned_feature).
+}

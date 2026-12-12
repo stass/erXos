@@ -1,0 +1,10 @@
+item(id: :storage_reset_count_encoding, title: "storage, the reset count's encoding", severity: :medium) {
+  body(text: """
+    storage, the reset count's encoding (`abi/medium.txt`, `tools/lib/erx/pi_medium.rb`): no encoding of the
+    count is defined, so the Pi card's writer leaves its sector the zeros fsimg writes in the reserved area instead of
+    the count's first value (design-platforms.md, "Slots and the boot-selection record"), as the QEMU medium does.
+    Define the encodings in the layout file when M12 builds the count, preferably with an all-zero sector reading as
+    zero so a fresh medium needs no write, and have both medium writers write the first value.
+    """).
+  tag(name: :planned_feature).
+}

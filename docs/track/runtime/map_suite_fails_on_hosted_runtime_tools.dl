@@ -1,0 +1,9 @@
+item(id: :map_suite_fails_on_hosted_runtime_tools, title: "`tools/lib/erx/oracle_hosted.rb`: map_SUITE `t_tracing` fails on the hosted runtime...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/oracle_hosted.rb`: map_SUITE `t_tracing` fails on the hosted runtime
+    with `dbg` undefined, although the oracle's hosted tree carries `runtime_tools`. The system domain under QEMU
+    passes it, so `emulator.txt`, which the QEMU run holds to no stale row, has none for it. Trace why `dbg` is not
+    found on the hosted runtime and fix it.
+    """).
+  tag(name: :stopgap_replacement).
+}

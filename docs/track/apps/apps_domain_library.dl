@@ -1,0 +1,13 @@
+item(id: :apps_domain_library, title: "apps, the domain library", severity: :medium) {
+  body(text: """
+    apps, the domain library (`liberx/system/dom_core.c`, `dom_plan_in`): a request's plan
+    (`erx_dom_plan_request`, `erx_domain_lib:create/1`) under an app entry's principal is not refused, so
+    a domain that is not the app template can take the entry's one domain slot, against "neither entry
+    can pair an app principal with another template" ([design-packaging.md](design-packaging.md#an-apps-session)).
+    Nothing calls `create/1` with one today. Fix by construction in `dom_plan_in`: an app principal
+    exactly when the origin is a session of the app template, with a dom_core test that plans a
+    request under an app principal and expects `ERX_EINVAL`.
+    """).
+  see(target: "docs/design-packaging.md#an-apps-session").
+  tag(name: :major_initiative).
+}

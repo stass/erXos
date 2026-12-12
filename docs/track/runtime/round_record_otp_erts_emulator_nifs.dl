@@ -1,0 +1,10 @@
+item(id: :round_record_otp_erts_emulator_nifs, title: "`otp/erts/emulator/nifs/erxos/erx_device_dma.h`, `erx_dma_round_t`: the round record...", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device_dma.h`, `erx_dma_round_t`: the round record says by flags
+    which of its outputs count (`ends` or a plan, `keeps` or `after`, answers only in a completion, `value` only at
+    IDLE's end), and its `steps` and `answers` carry no capacity: each form keeps within the effect layer's arrays
+    by its own bounds, which `erx_device.c` asserts at build time. Give the record its capacities, refused at the
+    write, or make its output a tagged variant: an end, an observation, or a plan with its answers.
+    """).
+  tag(name: :stopgap_replacement).
+}

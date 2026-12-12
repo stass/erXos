@@ -1,0 +1,9 @@
+item(id: :network_undoing_spurious_timeout, title: "network, `erx_tcp:signal_state(rto_err,...)`: undoing a spurious timeout rewrites the...", severity: :low) {
+  body(text: """
+    network, `erx_tcp:signal_state(rto_err, ...)` (review of P20d): undoing a spurious
+    timeout rewrites the send log (`timeout_undone`) and moves `snd_nxt` to `snd_max` behind the
+    loss module's back, so a module with per-range state would be stale after it. Route the undo
+    through the loss module (a cause of `rewind/4` or a sibling callback) before a second module.
+    """).
+  tag(name: :bug).
+}

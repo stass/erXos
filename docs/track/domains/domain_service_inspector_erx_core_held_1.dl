@@ -1,0 +1,10 @@
+item(id: :domain_service_inspector_erx_core_held_1, title: "domain service and inspector, `erx_domain_core:held/1`", severity: :low) {
+  body(text: """
+    domain service and inspector, `erx_domain_core:held/1`: the core keeps each held row's next
+    start (`held := #{Row => Hold}`), but no inspection path shows it, where docs/design-recovery.md, "A
+    domain is paced too", says the inspector shows when the next start is due. Declare it in
+    `abi/inspection.txt` (a configured row's `next_start`, as seconds from now, beside the start table's
+    `boot_order`), have the service report it from `held/1`, and test its projections.
+    """).
+  tag(name: :bug).
+}

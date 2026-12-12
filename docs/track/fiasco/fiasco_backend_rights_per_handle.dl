@@ -1,0 +1,15 @@
+item(id: :fiasco_backend_rights_per_handle, title: "Fiasco backend, rights per handle", severity: :medium) {
+  body(text: """
+    Fiasco backend, rights per handle (`liberx/backend/fiasco/object.c`, `erx_fiasco_cap_pass_body`): the
+    generated admission plans check every call's handles and the rights its row names
+    ([design-fiasco.md](design-fiasco.md#handles)), and each create, duplicate and pass records or intersects rights
+    as [Rights](design-fiasco.md#rights) says. A pass admits each item of the caller's UTCB as an argument of any
+    type with no right, so a pass of an entry without `GIVE`, and a copying pass without `DUP`, makes its entry,
+    which erXos's kernel's pass refuses. Ask the item's rights from the plan the pass builds. Development builds run
+    trusted code only; the gap blocks release. Within `object.c`, only review keeps `erx_backend_handle_add` to the
+    create (`handle-add-callers` is by file).
+    """).
+  see(target: "docs/design-fiasco.md#handles").
+  see(target: "docs/design-fiasco.md#rights").
+  tag(name: :security_residual).
+}

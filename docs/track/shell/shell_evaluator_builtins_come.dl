@@ -1,0 +1,14 @@
+item(id: :shell_evaluator_builtins_come, title: "shell, the evaluator's builtins to come", severity: :medium) {
+  body(text: """
+    shell, the evaluator's builtins to come: `.`, `wait`
+    and `flag` (rc's); each is an effect, so each goes behind the runner of
+    `erx_shell_eval`, as `cd`, the job builtins and `within` are the runner's
+    (`erx_shell_runner`). Until then their names
+    reach the runner as commands and give `not found`. `.` runs a file's units in the current
+    shell, which `{run, Argv, Vars}` cannot express: it needs a request that
+    reads the file for run_source/2; `flag`'s `-e`, `-x` and `-v` are
+    evaluator state, which the evaluator does not hold
+    (`erlang/apps/erx_shell/src/erx_shell_eval.erl`).
+    """).
+  tag(name: :bug).
+}

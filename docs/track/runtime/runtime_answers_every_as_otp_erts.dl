@@ -1,0 +1,11 @@
+item(id: :runtime_answers_every_as_otp_erts, title: "runtime, `otp/erts/preloaded/src/prim_file.erl`: `delete/1` answers every `einval` as...", severity: :low) {
+  body(text: """
+    runtime, `otp/erts/preloaded/src/prim_file.erl`: `delete/1` answers every `einval` as `eperm`, a
+    server's answer to `unlinkat` included, where FreeBSD's `kern_funlinkat` turns only `namei`'s `EINVAL`
+    and lets `VOP_REMOVE`'s stand ([Errors](design-files.md#erlang-clients-prim_file-and-erx_file_remote),
+    step 2); the resolver's answer needs to reach `delete/1` apart from the server's for the translation to
+    apply to it alone.
+    """).
+  see(target: "docs/design-files.md#erlang-clients-prim_file-and-erx_file_remote").
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :recovery_hold_has_two_copies, title: "recovery, the hold has two copies", severity: :medium) {
+  body(text: """
+    recovery, the hold has two copies (`erlang/apps/erx_uart/src/erx_uart_sup.erl` `hold/1` and `starts_within/1`,
+    `erlang/apps/erx_net/src/erx_net_driver.erl` `held_in/1` and `starts_within/1`): every held driver of
+    docs/design-recovery.md, "Restarts are paced", would copy them again; fold them into one module of `erx` taking the
+    hold, or state in the design why `erx_net`, usable outside erXos, keeps its own; `erx_net_driver`'s hold is a
+    define, not the `limit` row the design asks for.
+    """).
+  tag(name: :planned_feature).
+}

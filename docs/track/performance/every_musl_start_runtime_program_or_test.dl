@@ -1,0 +1,5 @@
+item(id: :every_musl_start_runtime_program_or_test, title: "`liberx/backend/fiasco/libc_start.c`: every musl start, of a runtime, program or test...", severity: :low) {
+  body(text: """
+    `liberx/backend/fiasco/libc_start.c` (`erx_fiasco_libc_start`): every musl start, of a runtime, program or test task, makes one more round trip to the root, an `erx_entropy_take` of AT_RANDOM's 16 bytes. Settled by a program's start (`rc` running `true`) and a domain's start with and without the read.
+    """).
+}

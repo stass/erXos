@@ -1,0 +1,10 @@
+item(id: :network_header_erlang_apps_erx_net, title: "network, `erlang/apps/erx_net/NOTICE-freebsd` and `erx_net_frame`'s header", severity: :low) {
+  body(text: """
+    network, `erlang/apps/erx_net/NOTICE-freebsd` and `erx_net_frame`'s header: they
+    name `arpresolve_addr` of `sys/netinet/if_ether.c`, which neither the release nor the pin
+    has; the broadcast and multicast link addresses `link_addr/2` translates are
+    `ether_resolve_addr` of `sys/net/if_ethersubr.c` with the `ETHER_MAP_*` macros of
+    `sys/netinet/if_ether.h`. Fix the entry and the module's FreeBSD headers to match.
+    """).
+  tag(name: :planned_feature).
+}

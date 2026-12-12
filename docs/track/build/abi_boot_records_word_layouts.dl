@@ -1,0 +1,12 @@
+item(id: :abi_boot_records_word_layouts, title: "ABI, the boot records' word layouts", severity: :low) {
+  body(text: """
+    ABI, the boot records' word layouts (`-erx_record given` and `device`, and `function` in part): each form's
+    words are written separately in four places, the C writer (`liberx/backend/core/boot_manifest.c`,
+    `erx_boot_device_words` and its neighbours), the C comment and word maxima of `include/erx/boot_words.h`, the
+    Erlang reader (`erlang/apps/erx/src/erx_device_record.erl`, `spec/2`) and the image packer's word counts
+    (`tools/lib/erx/production_image.rb`, `GIVEN_RECORD_WORDS` and `DEVICE_RECORD_WORDS`), so a word added to a form,
+    as the device record's power times were, is four edits kept in step by hand. Declare each form's words once in
+    the ABI and generate the readers' layouts and the counts. Cost: about 40 to 60 agent calls.
+    """).
+  tag(name: :bug).
+}

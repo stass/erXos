@@ -1,0 +1,68 @@
+item(id: :device_nif_every_descriptor_form_against, title: "Device NIF, every descriptor form against the DMA check", severity: :high) {
+  body(text: """
+    Device NIF, every descriptor form against the DMA check (`erx_device_dma.c`,
+    `erx_device_genet.c`, `erx_device.c`): the cores store raw ring fields, place their own records
+    and state their own writers, while [The check](design-device-dma.md#the-check) has each core describe records
+    by meaning, fields and names, and the sequencer write them, make each run live, and end what the device holds only
+    by its reports, which it acquires itself (the validity, then the records it covers), against one ledger. The TRB form's tables, bindings and releases are in
+    [design-usb.md](design-usb.md#what-the-dma-check-judges). Until then the TRB form's plans cannot run through
+    `run_call`. The formats' marks are in `abi/formats` (virtio, xHCI, and SDHCI's ADMA2 entry), and the encoders and
+    each structure's meaning list generated from them in `include/erx/abi.h`, which nothing uses yet. Every
+    device address in `abi/formats` carries `device_address`, and a marked layout refuses one a description would
+    state or the format fix; a device address in an unmarked layout is not refused yet: that rule turns on when the
+    last form moves onto the encoders. The sequencer encodes virtio-gpu's region entry, `erx_virtio_gpu_mem_entry`, from a fill that
+    names a persistent region its ledger holds; `erx_device.c` adds each region to its device's queue ledgers. The ADMA2 entry's encoder accepts a length of 0, which moves 65,536 bytes; the
+    sequencer's split never derives one, and the package that writes the split tests it. The encoders are public in
+    `include/erx/abi.h`, beside every layout's generic setters; they end up confined to the sequencer (a private header), and the chokepoint of
+    [Descriptions](design-device-dma.md#descriptions), that only the sequencer stores into a region holding a
+    structure, is the build check `device-record-encoders`, which names the descriptor formats' layout prefixes rather
+    than deriving the encoders from the marks, and covers the encoders but not yet the generic setters. The ledger, the queue's layout, descriptions, the publication rules and the
+    sequencer's publication and acquisition for the split ring are in `erx_device_ledger.c`, `erx_device_rules.c` and
+    `erx_device_sequencer.c`, and `erx_device.c`'s split ring installs, posts and completes through them. Left in `erx_device.c` by the
+    split ring's wiring:
+    `queue_broken`, `break_queue`, `form_round` and `run_call` read `record->genet` from the queue union unchecked
+    (right only because every split-ring path returns before them), so they should take a `register_ring_t`, with
+    the record's `context` and `state`, which only GENET uses, moved into it; `queue_bytes`'s ring bytes, always 0,
+    `pool_offset`, the record's `ready` beside the ring's `installed`, and the comments that still describe one
+    effect layer for both forms; the completion's used index located by `offsetof` rather than handed over by the
+    core as its elements are; the activation store copied into a `uint64_t` while its type allows 16 bytes; and
+    `erx_device_region` keeping its carve when `erx_dma_regions_add` refuses (unreachable while names are fresh).
+    `ERX_DMA_SEED_HANDOVER_BUFFERS_ONLY` (`erx_device_dma.c`, a ring region passing to the device left uncleaned) is
+    planted by no test since the split ring left the check; planted in the TRB model harness it passes, so that
+    harness needs a schedule where a ring region passes to the device dirty (the event ring's zeroing) before it can
+    plant it (Medium). The split ring's non-coherent order (cleans before the available index and the ready bit,
+    invalidates before loads) lives in `erx_device.c`'s `apply_sequence` and `split_ring_complete`, and
+    `erx_device_dma_model_harness.c` checks its own copy of them over the cache model, so a reordering in
+    `erx_device.c` passes it (Medium): the record memory's effects behind a small interface with a hosted
+    implementation over `erx_dma_model`, or one ordered effect list from the sequencer that both run, would let the
+    model harness drive `erx_device.c` itself. `erx_device_dma_check` and `erx_device_dma_order` serve GENET,
+    ADMA2 and the TRB form through `accept_plan` until those move, so the old check goes with the last of them. The
+    sequencer writes virtio's available entry, which no layout holds, without an encoder; it refuses a report that
+    releases nothing (the ledger has no transition that only advances a consumer position) and a release by address,
+    as an event TRB's, both of which the TRB form needs.
+    `erx_dma_report_holding` takes the record the effect layer read, and nothing ties it to the record at the consumer
+    position (an acquisition that holds its second-phase snapshots and consumes them in order would); the ledger's
+    exhaustive harness does not explore its acquire transition (each release there follows an acquisition of every
+    live holding), and `erx_dma_ledger_acquire` takes a bare count, so no chokepoint yet keeps the ledger's
+    transitions to the sequencer;
+    `ERX_DMA_STORE_BYTES_MAX` is hand-kept, checked only by static assertions against the layouts the sequencer
+    encodes, and should be derived from the widest encoded layout; `erx_dma_ledger_make` takes any layout that passes the
+    install's check, so the sequencer's `install()` relies on its one caller, the split ring, deriving its layout
+    through `erx_dma_layout_split_ring` (three tables of one count); the
+    publication's `erx_dma_publication_call_t` and `erx_device_dma.h`'s `erx_dma_call_t` are two models of a
+    call until the old check goes; `free_record`'s loop
+    is bounded only by the room rule; `erx_dma_publish` returns check verdicts for refusals that mean the check and the
+    sequencer disagree; rule 1 zeroes a buffer's named size while the handover cleans its stride; and the generated
+    `erx_report_meaning` carries an unreachable return and casts for a structure with one meaning. Packages, in order: the
+    sequencer's publication and its acquisition, with the releases rule and the split ring moved onto them; GENET,
+    and ADMA2 with its transfer split into entries by the sequencer, moved onto them; the TRB form's publication and
+    bindings; the TRB form's releases from acquired events; the
+    stand-ins' ledger check. Before a non-coherent device relies on the acquisition, its unverified AArch64 premise is settled by the Arm
+    ARM passage, the litmus test or the VL805 probe [Releases](design-device-dma.md#releases) names.
+    """).
+  see(target: "docs/design-device-dma.md#the-check").
+  see(target: "docs/design-usb.md#what-the-dma-check-judges").
+  see(target: "docs/design-device-dma.md#descriptions").
+  see(target: "docs/design-device-dma.md#releases").
+  tag(name: :bug).
+}

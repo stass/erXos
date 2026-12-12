@@ -1,0 +1,13 @@
+item(id: :musl_musl_src_regex_regexec_c_src_math, title: "musl, `musl/src/regex/regexec.c`, `src/math/powf.c`, `src/math/jn.c`", severity: :low) {
+  body(text: """
+    musl, `musl/src/regex/regexec.c`, `src/math/powf.c`, `src/math/jn.c`:
+    upstream bugs that `libc-test` pins as `upstream` verdicts. A back
+    reference after a multibyte character compares the wrong bytes
+    (`regexec.c:785`, `regression/regex-backref-oob`), `\(.\{1,3\}\)\1` finds
+    no match in "foo" (`regression/regexec-backref`), `powf(x, 1)` raises
+    INEXACT with OVERFLOW or UNDERFLOW (`math/powf`), and `yn` is 3.2 ulp off
+    (`math/yn`). None is fixed on musl's master. Fix them in erXos's musl, or
+    take upstream's fixes when they land, and drop their verdict lines.
+    """).
+  tag(name: :bug).
+}

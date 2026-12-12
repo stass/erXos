@@ -1,0 +1,11 @@
+item(id: :domain_room_for_device_records, title: "A domain's room for its device records", severity: :medium) {
+  body(text: """
+    A domain's room for its device records (`liberx/system/dom_boot_view.c`, `boot_strings_fit`): it counts every
+    driven entry at `ERX_BOOT_GIVEN_WORDS_MAX`, 312 bytes, but a PCIe function's record may run to
+    `ERX_BOOT_FUNCTION_WORDS_MAX`, 1,033 with its virtio regions, so a domain holding a function can be admitted and then
+    refused at creation for its strings (`boot_info.c`), an error, never an overflow. Count each entry at its own
+    record's bound, sized by each field's real width (the regions are u8 and u32, not u64), with a test that ties the
+    room to the longest record.
+    """).
+  tag(name: :bug).
+}

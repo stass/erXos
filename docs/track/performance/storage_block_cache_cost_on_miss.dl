@@ -1,0 +1,6 @@
+item(id: :storage_block_cache_cost_on_miss, title: "storage, the block cache's cost on a miss", severity: :medium) {
+  body(text: """
+    **storage, the block cache's cost on a miss** (`erx_blk_cache`; [design-file-requests.md](design-file-requests.md#what-a-server-keeps)): keeping F2FS's data blocks makes a 4 KiB `read` of a block never read 17 us dearer under HVF, 149 to 166 us p50, while a read of a block read before is 44 to 74 us cheaper; the extra is the cache's insert, its least-recently-used order and its eviction in ETS on every miss (one CPU, Apple M3 Max, QEMU 11.1.3, landing profile, master 318133a24 with a throwaway change that keeps data in the cache's one 4 MiB share; history commit 7bafdc2, `bench-investigations/2026-12-06-f2fs-data-cache/`). A stream that reads a file once pays it on every block. Settled by a profile of the cache's admit and evict over a stream of misses; fixes on the table: a cheaper order for the data share, or admitting a block only at its second read.
+    """).
+  see(target: "docs/design-file-requests.md#what-a-server-keeps").
+}

@@ -1,0 +1,11 @@
+item(id: :manifest_check_rows_signer, title: "manifest check, `signer` rows", severity: :low) {
+  body(text: """
+    manifest check, `signer` rows: a signer key of small order, or one that does not
+    decode, would accept a seal anyone can make, as design-ssh.md's acceptance rules note for
+    login keys. Have property 19's signer clause refuse such a key, with the eight small-order
+    encodings as `add_login_key` refuses them, and a test; the rows land with the manifest's
+    `apps` and `signer` rows ([design-packaging.md](design-packaging.md#the-package)).
+    """).
+  see(target: "docs/design-packaging.md#the-package").
+  tag(name: :security_residual).
+}

@@ -1,0 +1,8 @@
+item(id: :erx_memdraw_tests_nothing_exercises_draw, title: "`display/memdraw/`, erx_memdraw's tests: nothing exercises a draw that moves to a...", severity: :low) {
+  body(text: """
+    `display/memdraw/`, erx_memdraw's tests: nothing exercises a draw that moves to a dirty scheduler or an
+    `enomem` answer (`alphadraw`'s buffer or the snapshot failing to allocate). Add a draw over 64 KiB and an
+    allocation-failure seed to `test/erlang/erx_memdraw_tests.erl`.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,15 @@
+item(id: :file_core_port_closed_receiver_end, title: "files, a receiver that ends while the core's port is closed is ended only at the next image's start", severity: :low) {
+  body(text: """
+    The core's port monitors every receiver of a session's images, and its close lets the
+    monitors go (`erx_file_thread_unwatch`). The next image's start reopens the port, whose
+    input task monitors every receiver again and ends at once one already gone, so nothing is
+    lost. But a receiver that ends while the port is closed (the port killed by a process of
+    the session, the runtime stopping) is ended only when the next image starts: until then
+    its records stay unanswered, their programs wait, and an ended image's index stays held.
+    A session that starts no program in that time keeps them waiting. The fix that holds by
+    construction is a core's port that cannot close while the runtime runs (owned by a
+    process nothing of the session reaches), so the window is gone rather than shortened.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-file-requests.md#waiting").
+}

@@ -1,0 +1,8 @@
+item(id: :tooling_takes_file_with_no_tools_lib_erx, title: "tooling, `tools/lib/erx/pack_provenance.rb`: `attribute` takes a file with no...", severity: :low) {
+  body(text: """
+    tooling, `tools/lib/erx/pack_provenance.rb`: `attribute` takes a file with no inventory row at
+    the audit's word and as `permanent`, whatever the audit's status, and `resolve_fiasco` picks out
+    erXos's additions by their evidence text. The audit should emit each one's status and notices.
+    """).
+  tag(name: :stopgap_replacement).
+}

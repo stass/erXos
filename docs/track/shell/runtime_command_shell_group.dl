@@ -1,0 +1,11 @@
+item(id: :runtime_command_shell_group, title: "runtime, command shell's group", severity: :medium) {
+  body(text: """
+    runtime, command shell's group (`otp/lib/kernel/src/group.erl`): the rule of
+    [design-runtime.md](design-runtime.md#the-edits-outside-syserxos) (edit 74), that an input request or
+    `io:setopts` sent to a command shell's group by any process but the shell gets `{error, enotsup}`,
+    is not implemented; the group reads the terminal for such a requester as stock's does. A
+    `{requests, Reqs}` holding one is likewise not refused with `{error, request}`.
+    """).
+  see(target: "docs/design-runtime.md#the-edits-outside-syserxos").
+  tag(name: :bug).
+}

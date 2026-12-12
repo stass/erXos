@@ -1,0 +1,11 @@
+item(id: :files_checks_renames_in_two_tree, title: "files, `rename_open` checks and renames in two tree callbacks", severity: :medium) {
+  body(text: """
+    files, `rename_open` checks and renames in two tree callbacks (`erx_fs_owner.erl`,
+    `run/3` for `rename_open`): `still_named/4` walks the name, then `rename` moves it, where
+    docs/design-file-requests.md asks for the check and the change in one callback, as `remove`'s
+    `unlink` with `{node, Node}` does. Safe while the owner alone changes its tree's names; a tree
+    another writer changes (the host-tree bridge's outside server) could have another file renamed
+    into the walked name between the two and moved. Give the `rename` callback the node it must move.
+    """).
+  tag(name: :bug).
+}

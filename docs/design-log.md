@@ -775,7 +775,7 @@ only from `erx_syslog`, over the system release's call graph
 ## Performance
 
 Logging is not on a hot path; one process renders and hands on. Items
-for [docs/track/performance.dl](track/performance.dl):
+for [docs/track/performance](track/performance):
 
 * the kernel ring's 100 ms poll on an idle machine;
 * a flood at 256 domains' full rate, 4 MiB per second, through one

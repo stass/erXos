@@ -1,0 +1,13 @@
+item(id: :storage_f2fs_retired_nids_admission, title: "storage, F2FS retired nids' admission", severity: :low) {
+  body(text: """
+    storage, F2FS retired nids' admission (erx_f2fs_mount:masks/3): a read-write volume whose
+    SIT nearly fills the 8 MiB allowance (about 64 GiB) still refuses with enomem once it holds tens
+    of thousands of nodes, at 112 bytes a node up to a NAT copy's blocks; and the mount reader
+    decides by the volume's mode, not the mount asked for, so a read-only ask of a read-write
+    volume, or one on a read-only window, admits the masks too. Ending the life when a retirement
+    would pass a share, as the `spent` verdict does, would remove the first; passing the ask to
+    erx_f2fs_mount:mount/3 the second ([design-f2fs.md](design-f2fs.md#mount)).
+    """).
+  see(target: "docs/design-f2fs.md#mount").
+  tag(name: :planned_feature).
+}

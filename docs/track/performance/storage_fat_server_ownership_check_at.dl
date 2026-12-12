@@ -1,0 +1,6 @@
+item(id: :storage_fat_server_ownership_check_at, title: "storage, the FAT server's ownership check at a writable mount", severity: :medium) {
+  body(text: """
+    **storage, the FAT server's ownership check at a writable mount** (`erx_fat`, [design-storage.md](design-storage.md#removable-media-fat)): before a FAT volume mounts writable its process reads the first FAT twice from start to end and every directory once, one sector per request through the drive's window; a 64 GiB FAT32 volume of 16 KiB clusters has a FAT of 16 MiB, so the check reads about 65,536 FAT sectors before the volume answers its first request, and a volume of many small directories adds one chain walk each. Settled by timing the mount of a full 32 GB FAT32 stick on the Pi 4 over USB. Fixes on the table: multi-sector reads of the FAT, and answering reads while the check runs, holding writes until it passes.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+}

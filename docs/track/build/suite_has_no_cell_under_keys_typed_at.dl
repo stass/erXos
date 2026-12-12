@@ -1,0 +1,11 @@
+item(id: :suite_has_no_cell_under_keys_typed_at, title: "`test/host/display_domain_test.rb`: the suite has no cell under `rio`: keys typed at a...", severity: :medium) {
+  body(text: """
+    `test/host/display_domain_test.rb`: the suite has no cell under `rio`: keys typed at a clicked window
+    keep reaching it while a second client makes, raises, hides and shows a window, with a seeded policy that picks
+    each new window ([Verification and testing](design-display.md#verification-and-testing), the window
+    system). The same sequence runs on the host in `test/erlang/erx_winfs_tests.erl`'s click case, and the
+    policy's own exhaustive run is in `test/erlang/erx_wm_rio_tests.erl`.
+    """).
+  see(target: "docs/design-display.md#verification-and-testing").
+  tag(name: :stopgap_replacement).
+}

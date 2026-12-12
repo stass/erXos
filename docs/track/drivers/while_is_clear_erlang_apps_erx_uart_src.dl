@@ -1,0 +1,11 @@
+item(id: :while_is_clear_erlang_apps_erx_uart_src, title: "`erlang/apps/erx_uart/src/erx_pl011.erl`, `send/2`: while `FR.TXFF` is clear the...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_uart/src/erx_pl011.erl`, `send/2`: while `FR.TXFF` is clear the transmit loop writes without
+    looking at `FR.RXFE` or its mailbox, so receive is not served at all during a run of writes, the shape
+    `erx_mini_uart` polls around with `send_step/1`. The PL011's receive FIFO holds 32 bytes (DDI 0183G 2-6), so a run
+    starves it only at that depth, and under `rts_cts` flow the UART holds RTS off when its receive FIFO is full.
+    Mirroring the poll needs its own choice of whether a drain inside a send clears the interrupts (`deliver_input/1`
+    writes ICR from MIS) and a played-device case like `erx_mini_uart_tests`'s.
+    """).
+  tag(name: :bug).
+}

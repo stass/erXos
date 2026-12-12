@@ -1,0 +1,14 @@
+item(id: :tools_lib_erx_oracle_suites_rb_test, title: "`tools/lib/erx/oracle_suites.rb`, `test/oracle/hosted_known_differences/kernel.txt`...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/oracle_suites.rb` (`run_stock`), `test/oracle/hosted_known_differences/kernel.txt`: stock's
+    distributed peers do not always start on the development host. In hosted kernel runs (erxos-history
+    `oracle-hosted/2026-11-06-kernel-boot`, stock's `events.jsonl.gz`) init_SUITE `get_arguments`, `get_argument`, `boot_var`,
+    `get_plain_arguments`, `dot_erlang`, `boot/boot1`, `boot/boot2`, logger_filters_SUITE `remote_gl` and every
+    rpc_SUITE case that starts a peer failed with `timeout` from `peer:start_it`, and global_SUITE `names` skipped; in the QEMU kernel run
+    of 2026-11-07 they all passed, but stock failed rpc_SUITE `call`, `block_call` and `async_call` with
+    `{badrpc,nodedown}`, so those three are never compared. Where stock fails a case erXos cannot run, its exact row is
+    reported stale. Find what stops stock's peers (host load is a guess), so stock gives a result for these cases.
+    QEMU report: erxos-history `oracle-qemu/kernel/2026-11-07`.
+    """).
+  tag(name: :bug).
+}

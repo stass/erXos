@@ -1,0 +1,5 @@
+item(id: :stopped_session_resends, title: "A stopped session's resends", severity: :low) {
+  body(text: """
+    **A stopped session's resends** (`erlang/apps/erx/src/erx_console.erl`, `erlang/apps/erx_session/src/erx_tty_link.erl`): a session not connected to the console resends its empty held output once a second for life, across its console facet into `erx_console`, which ignores it. Settled by the system domain's reductions and the UART's latency with 1, 16 and 64 stopped sessions; fix: a master that tells the tty it holds the output.
+    """).
+}

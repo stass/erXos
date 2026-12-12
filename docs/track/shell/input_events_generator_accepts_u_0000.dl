@@ -1,0 +1,9 @@
+item(id: :input_events_generator_accepts_u_0000, title: "`tools/lib/erx/keymap.rb`, Input events: the generator accepts U+0000, which means no...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/keymap.rb`, [Input events](design-display.md#input-events): the generator accepts
+    U+0000, which means no rune, as a modifier's or a lock's rune; `erx_input` drops such a
+    rune from `Mods`, but the generator should refuse it.
+    """).
+  see(target: "docs/design-display.md#input-events").
+  tag(name: :stopgap_replacement).
+}

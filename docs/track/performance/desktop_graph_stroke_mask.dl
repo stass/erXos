@@ -1,0 +1,6 @@
+item(id: :desktop_graph_stroke_mask, title: "desktop, a graph's stroke mask", severity: :low) {
+  body(text: """
+    **desktop, a graph's stroke mask** (`erx_mask:stroke/4`, [design-desktop-programs.md](design-desktop-programs.md)): a probe gave 22 to 24 ms for 240 random samples in 300x60 at width 1.5 and 3.0 ms for a 60-sample sparkline in 100x20 on the host's stock OTP JIT; a pixel's time grows with the square of the segments reaching it. Settled by the same graphs in the stats renderer on HVF and the Pi 4; fix: thin a graph to one sample per pixel column.
+    """).
+  see(target: "docs/design-desktop-programs.md").
+}

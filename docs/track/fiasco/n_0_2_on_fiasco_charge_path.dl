@@ -1,0 +1,10 @@
+item(id: :n_0_2_on_fiasco_charge_path, title: "0.2 on Fiasco, the charge path", severity: :low) {
+  body(text: """
+    0.2 on Fiasco, the charge path: a refused object map keeps the mapping table's grown room
+    (`vm_table.c`, `erx_backend_vm_map_object`); the `fiasco-charge` rule misses a raw
+    IPC that spells the factory's, task's or sigma0's protocol as a number; the boot's sigma0 takes (`l4sigma0_map_anypage`, `_mem`, `_kip`) charge the root outside `charge.c`, and `vm.c`'s `window_grow` takes any refusal, the quota's or an IPC defect, for the end of RAM; the undo of a no-access page's fresh map keeps a
+    write another thread made meanwhile; an IRQ handle's entry is written before its placement is accepted
+    (`object.c`, `object_entry_place`), and is closed on a refusal.
+    """).
+  tag(name: :major_initiative).
+}

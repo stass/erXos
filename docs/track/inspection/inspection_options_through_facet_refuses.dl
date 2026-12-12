@@ -1,0 +1,11 @@
+item(id: :inspection_options_through_facet_refuses, title: "inspection, `erx:inspect/2`'s options: through the facet `erx_inspect_query` refuses...", severity: :medium) {
+  body(text: """
+    inspection, `erx:inspect/2`'s options (`erlang/apps/erx/src/erx_inspector.erl`, `inspect/2`): through
+    the facet `erx_inspect_query` refuses an unknown key, a bad `offset` or `limit` with `{error, badarg}`, while
+    in the system domain and on a development host nothing checks them (`#{foo => 1}` answers `ok`, a bad
+    `offset` on `[kernel, log]` answers `invalid`), so programs tested on the host meet behaviour sessions do
+    not have. Run the decoder's option check once in `inspect/2` before routing either way. `limit` is admitted
+    but nothing reads it.
+    """).
+  tag(name: :bug).
+}

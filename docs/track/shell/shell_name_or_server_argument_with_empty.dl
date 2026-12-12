@@ -1,0 +1,13 @@
+item(id: :shell_name_or_server_argument_with_empty, title: "shell, `host`: a name or server argument with an empty label or a label over 63 bytes...", severity: :medium) {
+  body(text: """
+    shell, `host` (`erlang/apps/erx_shell/src/erx_cmd_host.erl`, `run/2`): a name or server
+    argument with an empty label or a label over 63 bytes (`host a..b`, `host .foo`, `host www .foo`)
+    crashes the command with `function_clause` from `inet_dns:encode_labels`, which stock OTP 29.1.2
+    raises too, where FreeBSD's host(1) writes `host: 'a..b' is not a legal name (empty label)`. Check
+    each candidate and the server name (labels 1 to 63 bytes, 253 in all) before querying and write
+    FreeBSD's line, with cases in `test/erlang/erx_cmd_host_tests.erl`. The same crash from
+    `erx_gen_tcp:connect/4` through `inet:getaddrs_tm/3` is stock's and belongs with the upstream
+    `inet_dns` report.
+    """).
+  tag(name: :bug).
+}

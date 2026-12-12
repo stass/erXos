@@ -1,0 +1,13 @@
+item(id: :bluetooth_serial_service_send_path, title: "bluetooth, the serial service's send path", severity: :medium) {
+  body(text: """
+    bluetooth, the serial service's send path (`erlang/apps/erx_bt_client/src/erx_gatt_serial.erl`; review
+    of bt-nus): `send/2` runs in the handler, so a write waits behind a send's busy retries (every 5 ms, up to
+    `bt_handler_timeout_ms`, against design-system.md's rule that no waiter looks again on a timer), and a write
+    the registry already answered Unlikely Error is still handed to the owner when read; a partial send does not
+    say how much was sent; the piece size `Mtu - 3` is not bounded by `tx`'s declared maximum (equal today, 244,
+    by coincidence of `bt_acl_rx_max`), since `erx_gatt_service` drops the attach table. Settle in the design: the
+    link holding a notification until its queue has room, a deferred write answer in `erx_gatt_service`, and
+    `send/2` answering what it left unsent.
+    """).
+  tag(name: :bug).
+}

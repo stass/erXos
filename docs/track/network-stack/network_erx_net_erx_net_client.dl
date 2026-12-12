@@ -1,0 +1,17 @@
+item(id: :network_erx_net_erx_net_client, title: "network, `erx_net` and `erx_net_client`", severity: :medium) {
+  body(text: """
+    network, `erx_net` and `erx_net_client` (`erx_udp_sock`, `erx_icmp_sock`,
+    `erx_gen_udp_core`; design-network-stack, "Credit"): datagram memory is not bounded as
+    the design says. A datagram socket's receive queue in the network domain is bounded in
+    datagrams (`limit`, 64 by default; an echo socket's 16), not in bytes up to its receive
+    buffer, so one socket may hold 64 datagrams of 65,527 bytes, about 4 MiB, of the network
+    domain's memory. On the owner's side the credit charges a datagram `max(1, size)`, which
+    bounds bytes but not memory: a peer sending 131,072 empty datagrams to a passive socket
+    whose owner does not read makes its socket process hold about 14 words each, some 14 MiB,
+    against the design's "at most the target per socket". Charge a fixed overhead per
+    datagram on both sides, as FreeBSD's `sb_mbcnt` charges `MSIZE` per mbuf, bound the
+    network side's queue by that cost at its receive buffer, and state the cost in the
+    design's credit paragraph.
+    """).
+  tag(name: :bug).
+}

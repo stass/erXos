@@ -1,0 +1,12 @@
+item(id: :ssh_release_builds_record_volume, title: "SSH, release builds and the record volume", severity: :medium) {
+  body(text: """
+    SSH, release builds and the record volume ([design-ssh.md](design-ssh.md#login-keys-on-the-medium),
+    the test row "release builds refuse the development key"): the manifest check does not yet refuse a
+    release-kind manifest that holds a `record_volume` window, since `Check#check_mode`
+    (`tools/lib/erx/manifest.rb`) refuses every manifest that is not of the development kind. When
+    `check_mode` accepts release manifests, the release check refuses the window, with its seeded test
+    (the release check skipping the `record_volume` row: the manifest with the window passes).
+    """).
+  see(target: "docs/design-ssh.md#login-keys-on-the-medium").
+  tag(name: :security_residual).
+}

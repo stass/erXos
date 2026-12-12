@@ -1,0 +1,17 @@
+item(id: :runtime_build_shared_loaded_code_one, title: "runtime, `docs/design-shared-code.md`: build shared loaded code, one prepared copy of...", severity: :medium) {
+  body(text: """
+    runtime, `docs/design-shared-code.md`: build shared loaded code, one prepared copy of the
+    preloaded modules and the applications every domain boots, mapped read-only into every domain that runs
+    the interpreter. It is wanted long term. Its trigger, three adopting domains at once, is met: the
+    development manifest runs root's session and the storage, web and display domains on the interpreter. Each
+    domain loads its own `kernel` and `stdlib` at boot, and on one CPU an image that runs everything in the
+    system domain still reaches root's shell about 3.2 times sooner under TCG (the measurement and the order
+    of work are in [docs/track/performance](docs/track/performance), "every domain loads its own kernel and
+    stdlib"; raw logs in ~/erxos-history/boot-slow-2026-11-11 and boot-fast-2026-11-11).
+    Order of work: first measure a session's pages at its prompt, with the funnel's scratch sized by frame,
+    which replaces the design's memory estimates; then build the image if the adopters and that measurement
+    still call for it.
+    """).
+  see(target: "docs/track/performance/README.md").
+  tag(name: :major_initiative).
+}

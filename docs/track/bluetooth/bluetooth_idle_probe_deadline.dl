@@ -1,0 +1,9 @@
+item(id: :bluetooth_idle_probe_deadline, title: "bluetooth, the idle probe's deadline", severity: :low) {
+  body(text: """
+    bluetooth, the idle probe's deadline (`erlang/apps/erx_bt/src/erx_bt_hci_core.erl`, `command/2`,
+    `fall_due/2`): a command that falls due and stops being due again moves the probe back by up to
+    `bt_command_timeout_ms` each time, though the moduledoc says traffic cannot; only controller events drive the
+    cycle, so a dead controller cannot. Fix: carry the earlier of the probe's and the due deadline through the due slot.
+    """).
+  tag(name: :planned_feature).
+}

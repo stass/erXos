@@ -1,0 +1,14 @@
+item(id: :storage_fat_listing_pages_fall_short, title: "storage, a FAT listing's pages fall short of design-storage.md in three ways", severity: :low) {
+  body(text: """
+    storage, a FAT listing's pages fall short of [design-storage.md](design-storage.md#removable-media-fat)
+    ("Listing") in three ways (`erx_fat:page/5`, `erx_media_volume`, `erx_media_tree:readdir/4`). A page reads its
+    directory a sector at a time through the volume's reads, as a walk and a change do, where the design reads a run
+    of the directory's sectors in a row at a time. A directory removed while a fid has it open leaves the volume's
+    table and its chain is released at once, so a `readdir` on that fid answers `enoent` instead of the empty
+    directory the design keeps by holding the chain until the last fid is clunked; nothing stale is read. And the
+    volume's memory tests list and walk a directory of 2,000 names of 255 characters at the bound
+    (`erx_media_tree_tests`) but not one of 65,536 names, which the design names beside it.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+  tag(name: :bug).
+}

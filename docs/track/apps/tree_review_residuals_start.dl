@@ -1,0 +1,9 @@
+item(id: :tree_review_residuals_start, title: "`start` tree review residuals", severity: :low) {
+  body(text: """
+    `start` tree review residuals (`erx_starter_fs`): each refused `ctl` write logs a line with no rate bound,
+    so a session writing refused lines in a loop fills the system log; and `erx_start_table:ctl_errno/1` has a clause per refusal and no catch-all, but nothing checks it against
+    `ctl_error()` (no dialyzer runs), so a new refusal without a clause ends the session's grant on its first
+    write: returning the errno with the refusal from `apply_ctl/4` makes it hold by construction.
+    """).
+  tag(name: :stopgap_replacement).
+}

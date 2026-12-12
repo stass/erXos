@@ -1,0 +1,5 @@
+item(id: :each_doorbell_ring_walks_program_liberx, title: "`liberx/program/pipe.c`, `liberx/program/fd.c`: each doorbell ring walks the program's...", severity: :low) {
+  body(text: """
+    `liberx/program/pipe.c` (`erx_pipe_doorbell`), `liberx/program/fd.c` (`erx_prog_fd_find_end`): each doorbell ring walks the program's live objects under the table lock to find the end. Settled by a ring's time in a program holding 1,000 pipe ends against two.
+    """).
+}

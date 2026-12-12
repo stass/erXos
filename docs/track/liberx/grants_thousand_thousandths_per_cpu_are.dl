@@ -1,0 +1,9 @@
+item(id: :grants_thousand_thousandths_per_cpu_are, title: "grants, the thousand thousandths per CPU are written five times, and...", severity: :low) {
+  body(text: """
+    grants, the thousand thousandths per CPU are written five times (`grant.h` twice,
+    `MCPU_PER_CPU` in `boot_info.c` and `hosted/start.c`, `DOM_MILLI` in `dom_core.c`), and
+    `test/fixtures/dom_core_driver.c` computes a grant's rate by hand; one `ERX_MCPU_PER_CPU` in
+    `include/erx/grant.h` and `erx_grant_rate_mcpu` in the driver would leave one copy.
+    """).
+  tag(name: :major_initiative).
+}

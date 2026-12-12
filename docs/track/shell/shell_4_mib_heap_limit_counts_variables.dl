@@ -1,0 +1,9 @@
+item(id: :shell_4_mib_heap_limit_counts_variables, title: "shell, the 4 MiB heap limit counts the variables a line starts with", severity: :low) {
+  body(text: """
+    shell, the 4 MiB heap limit counts the variables a line starts
+    with: once they near it, every later line passes its limit, even
+    `x=()`; bound what the shell keeps, or limit a line to its starting
+    state plus 4 MiB (`erlang/apps/erx_shell/src/erx_shell.erl`).
+    """).
+  tag(name: :bug).
+}

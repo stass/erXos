@@ -1,0 +1,9 @@
+item(id: :usb_inspection_device_segment_bound, title: "USB inspection, the device segment's bound", severity: :low) {
+  body(text: """
+    USB inspection, the device segment's bound (`tools/lib/erx/abi_inspection.rb` `DEVICE_NAME_MAX`): 255
+    is written by hand beside `abi/erx_abi.txt`'s `limit name_max`, and the fuzz targets and
+    `erx_schema_tests` copy it again. Derive it from the root limit (the inspection forms fixture's root
+    needs the limit too) and give the tests the generated bound.
+    """).
+  tag(name: :bug).
+}

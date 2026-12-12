@@ -1,0 +1,11 @@
+item(id: :usb_pi_4_sandisk_cruzer_fit_after, title: "USB, the Pi 4's SanDisk Cruzer Fit after trouble", severity: :medium) {
+  body(text: """
+    USB, the Pi 4's SanDisk Cruzer Fit (0781:5571) after trouble: its port's reset is its only
+    recovery (`no_bot_reset`, design-usb.md, "Recovery") and every BOT function's restart path. A forced
+    `reset_port` end on a healthy stick brought it back as its next instance, writing rightly
+    (`~/erxos-history/pi-stick-restart-2026-11-28`); whether it comes back from a wedged write, where one
+    board run saw addressing fail with `{address, transaction_error}` and `medium none` until a reboot, is
+    unconfirmed. Plant a wedge on the board (a write cancelled mid data-out) and confirm the reattach.
+    """).
+  tag(name: :bug).
+}

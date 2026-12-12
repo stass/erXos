@@ -1,0 +1,10 @@
+item(id: :shared_owner_loose_ends_field_is_both, title: "Shared-owner loose ends: the `shared` field is both a word count and a flag and the...", severity: :low) {
+  body(text: """
+    Shared-owner loose ends (erlang/apps/erx_files/src/erx_fs.erl, erx_fs_owner.erl): the
+    `shared` field is both a word count and a flag and the base becomes `{ok, shared}`; grant/5's
+    spec omits `{shared, _}`; a malformed root answer leaves its walk hold unreleased; the volume
+    owner is not started `sensitive`; a `clean` a make_layout step asks for in the mount process is
+    lost until the volume's next step.
+    """).
+  tag(name: :bug).
+}

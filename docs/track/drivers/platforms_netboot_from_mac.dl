@@ -1,0 +1,15 @@
+item(id: :platforms_netboot_from_mac, title: "platforms, netboot from a Mac", severity: :medium) {
+  body(text: """
+    platforms, netboot from a Mac (`tools/erx netboot`,
+    [design-platforms.md](design-platforms.md#netbooting-from-a-mac)): two points of the section are
+    unverified and wait for the first netboot, whose console log and `dnsmasq`'s log (with the home
+    directory cut from the paths) settle them. (1) A network boot names no slot and comes up as an
+    unknown boot: the block service starts no `system` window, the `system` tree is empty and the card's
+    system-partition packages are absent, while `/data` and the `ERXOS` volume still come from the card;
+    the GENET item above reads the `erx: boot value` line for the same netboot. (2) `TFTP_IP` in the EEPROM's configuration is enough with Internet
+    Sharing's DHCP server, which sends no option 43 and knows nothing of TFTP, though the bootloader
+    matches the reply on its option 43. Where either fails, change the section to what the boot did.
+    """).
+  see(target: "docs/design-platforms.md#netbooting-from-a-mac").
+  tag(name: :stopgap_replacement).
+}

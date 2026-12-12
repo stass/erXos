@@ -1,0 +1,9 @@
+item(id: :session_tests_exploration_in_erx_prog, title: "session, `erx_prog_handler_core` tests: the exploration in...", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` tests: the exploration in
+    `test/erlang/erx_prog_handler_core_tests.erl` offers neither hand-off reports, the install answers, a
+    send error nor `pipes_lost`, and does not walk the reserving phase against every refusal point; a protocol
+    state machine is explored exhaustively.
+    """).
+  tag(name: :bug).
+}

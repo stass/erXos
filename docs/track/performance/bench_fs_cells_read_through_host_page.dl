@@ -1,0 +1,5 @@
+item(id: :bench_fs_cells_read_through_host_page, title: "bench, fs cells read through the host's page cache and share code with blk", severity: :low) {
+  body(text: """
+    **bench, fs cells read through the host's page cache and share code with blk** (`tools/erx bench fs`): `seq-read` re-reads one 1 MiB file, and the QEMU drive sets no `cache=`, so after the first sample the reads come from the host's memory; the report does not record the cache mode. Settled by a run with `cache=none` beside the default. `Erx::FsBench` and `Erx::BlkBench` (and `erx_fs_bench`, `erx_blk_bench`) repeat the report shape, the load exchanges, `figures` and the cell record; a shared helper in `BenchGuest` and `erx_bench_hist` removes the copies. The mount-time and checkpoint-cost rows of the Performance section need the volume's own process and are measured in F25.
+    """).
+}

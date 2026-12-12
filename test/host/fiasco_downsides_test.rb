@@ -31,7 +31,7 @@ class FiascoDownsidesTest < Minitest::Test
     FileUtils.mkdir_p(File.join(@root, 'docs/track'))
     write('docs/design-fiasco.md', TABLE)
     write('CLAUDE.md', "No FD citation here.\n")
-    write('docs/track/kernel.dl', "# closes FD1 and FD2.\n")
+    write('docs/track/kernel/README.md', "Closes FD1 and FD2.\n")
     write(Erx::FiascoDownsides::GUIDE_DOCUMENT, guide)
   end
 
@@ -52,10 +52,12 @@ class FiascoDownsidesTest < Minitest::Test
 
   def test_citation_in_claude_md_and_a_track_item_is_checked
     write('CLAUDE.md', "a\nb\nFD9\n")
-    write('docs/track/kernel.dl', "FD8\n")
+    write('docs/track/kernel/fd_item.dl', "FD8\n")
+    write('docs/track/kernel/README.md', "a\nFD7\n")
     error = assert_raises(Erx::Error) { Erx::FiascoDownsides.check(root: @root) }
     assert_includes error.message, 'CLAUDE.md:3: FD9'
-    assert_includes error.message, 'docs/track/kernel.dl:1: FD8'
+    assert_includes error.message, 'docs/track/kernel/fd_item.dl:1: FD8'
+    assert_includes error.message, 'docs/track/kernel/README.md:2: FD7'
   end
 
   def test_duplicate_row_names_file_and_line

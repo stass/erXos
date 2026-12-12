@@ -1,0 +1,8 @@
+item(id: :checkbox_mark_u_2713_drop_down_arrow_u, title: "`erx-lvgl`: the checkbox mark U+2713 and the drop-down arrow U+2193 must lie in the...", severity: :low) {
+  body(text: """
+    `erx-lvgl` (`display/lvgl/erx_lvgl.c`, `CHECK_MARK`, `LIST_ARROW`): the checkbox mark U+2713 and the
+    drop-down arrow U+2193 must lie in the theme's range and in its font, which nothing checks and no test
+    draws; a missing one shows LVGL's placeholder box.
+    """).
+  tag(name: :planned_feature).
+}

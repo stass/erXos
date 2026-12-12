@@ -1,0 +1,6 @@
+item(id: :dma_switch_from_meaning_encoder_is, title: "DMA, `erx_device_sequencer.c`: the switch from meaning to encoder is written by hand...", severity: :low) {
+  body(text: """
+    DMA, `erx_device_sequencer.c` (`encode`): the switch from meaning to encoder is written by hand, a case per meaning (each command TRB adds one); the generator could emit one encoder entry per meaning from the marks.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :storage_has_no_share_drive_memory_bound, title: "storage, `erx_media_medium`'s `binary_min` has no share of the drive memory bound", severity: :low) {
+  body(text: """
+    storage, `erx_media_medium`'s `binary_min` has no share of the drive memory bound
+    ([design-drives.md](design-drives.md#time-and-memory), "Time and memory").
+    """).
+  see(target: "docs/design-drives.md#time-and-memory").
+  tag(name: :bug).
+}

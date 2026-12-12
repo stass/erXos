@@ -1,0 +1,9 @@
+item(id: :bluetooth_design_bond_name_row_on, title: "Bluetooth design, the bond's name row on the pairing card", severity: :low) {
+  body(text: """
+    Bluetooth design, the bond's name row on the pairing card (docs/design-bluetooth.md, "On the board"): the
+    checklist runs the row on the card, but the card runs no handler that logs its links (`erx_bleuart` ignores
+    `connected`), so `--pair` reports the echo's half unsupported and checks the bonds file only before the restart;
+    the design should say what the card checks, or the card should carry a logging handler.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,7 @@
+item(id: :hosted_stand_in_windows_leak_when_later, title: "A hosted stand-in's windows leak when a later step of its open fails", severity: :low) {
+  body(text: """
+    A hosted stand-in's windows leak when a later step of its open fails (`erx_device.c`, `stand_in_window`); hosted
+    builds only.
+    """).
+  tag(name: :bug).
+}

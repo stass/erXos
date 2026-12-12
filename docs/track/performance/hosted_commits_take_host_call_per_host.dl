@@ -1,0 +1,5 @@
+item(id: :hosted_commits_take_host_call_per_host, title: "Hosted commits take a host call per host page", severity: :low) {
+  body(text: """
+    **Hosted commits take a host call per host page** (`liberx/backend/hosted/vm.c`, `host_refresh`): one protection per page where a run could be one `mprotect`. Settled by a hosted boot's commit time against a coalesced version.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :header_map_docs_design_header_io_md, title: "header map, docs/design-header-io.md \"Verification\", checklist item 1", severity: :medium) {
+  body(text: """
+    header map, docs/design-header-io.md "Verification", checklist item 1: the tree's facts (the header
+    blocks' nodes with compatible strings, bases, lines and status; BSC5's base; whether BSC2 and BSC7 are listed;
+    the oscillator's rate) are left to "the header map's own checks" through `erx_dt`, but the header map reader's
+    contract and its verification rows name no such check, nor whether it runs at build time or at boot. Until the
+    design names it, nothing settles those facts.
+    """).
+  tag(name: :stopgap_replacement).
+}

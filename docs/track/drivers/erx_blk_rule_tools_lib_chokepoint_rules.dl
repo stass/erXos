@@ -1,0 +1,9 @@
+item(id: :erx_blk_rule_tools_lib_chokepoint_rules, title: "erx_blk, `tools/lib/erx/chokepoint_rules/device.rb`: the rule...", severity: :medium) {
+  body(text: """
+    erx_blk, `tools/lib/erx/chokepoint_rules/device.rb`: the rule "only `erx_blk_write` calls `erx_device:post/4`" is
+    tree-wide, but every virtio driver will post; once a second poster joins `SITES`, the write path's argument also
+    needs "only the block driver's device process (`erx_blk_virtio`) opens a block record", which no check holds. Scope the rule per device class. Rename
+    `erx_blk_write`, which now posts reads too, to what it is (for example `erx_blk_post`).
+    """).
+  tag(name: :planned_feature).
+}

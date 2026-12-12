@@ -1,0 +1,8 @@
+item(id: :device_tree_reader_sources_listed_twice, title: "device-tree reader, its sources listed twice", severity: :low) {
+  body(text: """
+    device-tree reader, its sources listed twice (`tools/fuzz/dt_target.rb`, `tools/lib/erx/native_root.rb`,
+    `DEVICE_TREE`): the reader, its architecture's interrupt binding and libfdt's files are named in both, so a new
+    source is added in two places. Derive one list from the other.
+    """).
+  tag(name: :bug).
+}

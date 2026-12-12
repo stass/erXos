@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_runs_one_request_volume_at, title: "storage, F2FS runs one request of the volume at a time", severity: :medium) {
+  body(text: """
+    **storage, F2FS runs one request of the volume at a time** ([design-f2fs.md](design-f2fs.md#processes-and-ownership)): a client waits behind another's long request on a different file, and the block driver sees one request's blocks in flight. Settled by two grants, one streaming 64 KiB reads and one appending to another file, on QEMU under HVF and the Pi 4's SD card, each client's throughput and worst latency against either alone. Fix: run requests on different files at once, ordered per file.
+    """).
+  see(target: "docs/design-f2fs.md#processes-and-ownership").
+}

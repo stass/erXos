@@ -1,0 +1,11 @@
+item(id: :build_is_flat_list_both_holders_manifest, title: "build, `Manifest::Edit.without_domain`: `joined` is a flat list of both holders of...", severity: :low) {
+  body(text: """
+    build, `Manifest::Edit.without_domain` (`tools/lib/erx/manifest_edit.rb`, the drive windows'
+    holders): `joined` is a flat list of both holders of each drive window, the removed domain
+    included, which only the later `- [reference_of(domain)]` drops and only `.uniq` deduplicates
+    against the windows on its units, and the "Given back" comment is one long sentence. A
+    `drive_peer(window, domain)` that returns the other configured domain or nil, and the comment as a
+    list, would read directly.
+    """).
+  tag(name: :bug).
+}

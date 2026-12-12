@@ -1,0 +1,10 @@
+item(id: :input_events_generator_writes_alone_not, title: "`tools/lib/erx/keymap.rb`, Input events: the generator writes `erx_keymap` alone, not...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/keymap.rb`, [Input events](design-display.md#input-events): the generator
+    writes `erx_keymap` alone, not the list of layout names the manifest check holds a display entry's
+    `display_keymap` to, so until the manifest's display entry carries a layout nothing refuses one the tree
+    lacks. Add it with the display entry's layout.
+    """).
+  see(target: "docs/design-display.md#input-events").
+  tag(name: :stopgap_replacement).
+}

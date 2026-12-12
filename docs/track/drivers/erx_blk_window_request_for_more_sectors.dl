@@ -1,0 +1,7 @@
+item(id: :erx_blk_window_request_for_more_sectors, title: "erx_blk_window: a request for more sectors than one device request carries is refused...", severity: :low) {
+  body(text: """
+    erx_blk_window: a request for more sectors than one device request carries (the transport's `max_sectors`)
+    is refused with `einval` rather than split, so every client splits its own.
+    """).
+  tag(name: :planned_feature).
+}

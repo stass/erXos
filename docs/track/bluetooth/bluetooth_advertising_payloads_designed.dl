@@ -1,0 +1,11 @@
+item(id: :bluetooth_advertising_payloads_designed, title: "bluetooth, advertising payloads: designed, not built", severity: :medium) {
+  body(text: """
+    bluetooth, advertising payloads (docs/design-bluetooth.md "Advertising", "Declarations: `abi/gatt`"):
+    designed, not built. `tools/lib/erx/gatt_decl.rb` reads no `data MAX` or `manufacturer COMPANY MAX`, `erx_bt_adv`
+    builds no Service Data or Manufacturer Specific Data, and the facet has no `advertise` operation, so
+    `check_ble_served` (`tools/lib/erx/manifest.rb`) fits only the Flags and the UUID lists and has no company
+    identifier to refuse twice. The design's "advertising data one octet too long" case needs a payload: the Flags and
+    UUID lists alone always take an odd count, so the manifest test pins 31 fitting and 33 refused.
+    """).
+  tag(name: :planned_feature).
+}

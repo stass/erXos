@@ -1,0 +1,11 @@
+item(id: :ctr_el0_dma_architecture_layer_hw_sysreg, title: "`hw/sysreg/aarch64.json`, CTR_EL0: the DMA architecture layer and...", severity: :low) {
+  body(text: """
+    `hw/sysreg/aarch64.json`, CTR_EL0: the DMA architecture layer
+    (`otp/erts/emulator/nifs/erxos/arch/aarch64/erx_dma_arch.c`) and `liberx/backend/fiasco/arch/aarch64/cache.c`
+    each write CTR_EL0's field positions by hand, and `clock.c` writes its counter reads by hand. The refresh takes
+    `Fields.ConstantField` and `tools/lib/erx/sysreg_headers.rb` generates read and field accessors, so the fix
+    is to add CTR_EL0 to the file and have these files call the generated accessors, listing them on the
+    `sysreg-read` chokepoint.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,7 @@
+item(id: :session_each_wake_restarts_whole_timeout, title: "session, `erx_pipe_srv`: each wake restarts the whole timeout, `write/3`'s spec leaves...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_srv` (`retry/2`): each wake restarts the whole timeout, `write/3`'s spec
+    leaves out `{error, eio}`, and a timeout after a partial write does not say how much was written.
+    """).
+  tag(name: :bug).
+}

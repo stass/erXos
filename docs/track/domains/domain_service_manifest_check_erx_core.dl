@@ -1,0 +1,10 @@
+item(id: :domain_service_manifest_check_erx_core, title: "Domain service, `erx_domain_core.erl`, `erx_ident`, the manifest check", severity: :low) {
+  body(text: """
+    Domain service, `erx_domain_core.erl`, `erx_ident`, the manifest check: nothing reserves
+    the name `system`, so a request or a configured row named `system` is admitted, spends an
+    id and is refused only when the boot page is built (its node would be its own peer,
+    `ERX_BOOT_INFO_PEER`), as `einval`. Reserve the name where names are bound, so the answer
+    is `name_taken`, and refuse it in the manifest check.
+    """).
+  tag(name: :bug).
+}

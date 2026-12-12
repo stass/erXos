@@ -1,0 +1,9 @@
+item(id: :raspi4b_suite_boots_card_it_packed_in, title: "`tools/lib/erx/raspi4b_shell.rb`: the raspi4b suite boots the card it packed in...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/raspi4b_shell.rb` (`located_inputs`): the raspi4b suite boots the card it packed in
+    `build/production-image/raspi4b-qemu/` in place, so a card taken from there after the suite ran may hold what its guest
+    wrote, an SSH host key or `/data` among it (unverified whether that guest writes the card). Boot an owner-only copy,
+    as `tools/erx boot --medium` does (`InteractiveBoot.medium_copy`), or make pack outputs read-only so no boot writes one.
+    """).
+  tag(name: :planned_feature).
+}

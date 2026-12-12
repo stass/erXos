@@ -1,0 +1,10 @@
+item(id: :kernel_flag_is_remembered_creator_mark, title: "kernel, `ERX_MEM_INHERIT`: the flag is the remembered creator mark that the copy table...", severity: :low) {
+  body(text: """
+    kernel, `ERX_MEM_INHERIT`: the flag is the remembered creator mark
+    that the copy table of `erx_space_copy` says it avoids. Reconcile the
+    two
+    ([design-kernel.md](design-kernel.md#copy-on-write-children-and-copies-of-spaces)).
+    """).
+  see(target: "docs/design-kernel.md#copy-on-write-children-and-copies-of-spaces").
+  tag(name: :bug).
+}

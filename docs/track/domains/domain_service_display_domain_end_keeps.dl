@@ -1,0 +1,14 @@
+item(id: :domain_service_display_domain_end_keeps, title: "Domain service, a display domain's end keeps its outer budget", severity: :medium) {
+  body(text: """
+    Domain service, a display domain's end keeps its outer budget: root's session holds a
+    connection to the display domain on every development board (display_root), so its end keeps
+    the domain's whole outer budget as remains (`erx_dom_retire_record`, `liberx/system/dom_life.c`),
+    89 MiB on QEMU virt (`limits display`'s `outer 93368320`) and 49 MiB on the Raspberry Pi 4, until
+    root's session answers, and the system principal's 1 MiB for an ended domain's outer budget does
+    not hold the restart: the display's held starts keep failing with `no_memory` until reboot. The usb suite shows it: the display's
+    fault under call tracing (the USB typed-stage item) is followed 1 ms later by `configured domain
+    display did not start: no_memory`. Keep only what the survivor maps (the lanes) as remains, or
+    size the reserve from the largest outer budget a session connects to.
+    """).
+  tag(name: :security_residual).
+}

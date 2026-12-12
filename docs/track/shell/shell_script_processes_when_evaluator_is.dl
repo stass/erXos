@@ -1,0 +1,12 @@
+item(id: :shell_script_processes_when_evaluator_is, title: "shell, a script's processes when its evaluator is killed", severity: :medium) {
+  body(text: """
+    shell, a script's processes when its evaluator is killed:
+    `erx_shell_script:run/2` runs a source in an evaluator process with a
+    heap limit, and when the limit kills it the stages, commands and pipes
+    it started run on. The interactive layer ends a line's processes
+    through the line's own group leader (`erx_shell:end_line/3`); the
+    script runner should do the same, sharing that code
+    (`erlang/apps/erx_shell/src/erx_shell_script.erl`).
+    """).
+  tag(name: :bug).
+}

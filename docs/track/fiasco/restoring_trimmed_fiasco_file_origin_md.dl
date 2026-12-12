@@ -1,0 +1,12 @@
+item(id: :restoring_trimmed_fiasco_file_origin_md, title: "Restoring a trimmed Fiasco file, `fiasco/*/ORIGIN.md`", severity: :low) {
+  body(text: """
+    Restoring a trimmed Fiasco file, `fiasco/*/ORIGIN.md`: no tool brings back a
+    file an inventory excludes, and `Origin#check_addition` (`tools/lib/erx/origin.rb`)
+    refuses a file under an excluded path. A build that comes to need one takes three
+    steps by hand: drop or narrow the exclusion that covers it, restore the file from the
+    commit that imported it, and copy its `files` row back from the part's `ORIGIN.md` at
+    the commit before the trim. Write them down where an import's maintainer finds them,
+    or give `tools/fiasco_origins.rb` a restore command that does all three.
+    """).
+  tag(name: :bug).
+}

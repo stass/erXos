@@ -1,0 +1,9 @@
+item(id: :test_f2fs_against_more_linux_kernels, title: "test, F2FS against more Linux kernels", severity: :low) {
+  body(text: """
+    test, F2FS against more Linux kernels: the guest's batch on other kernels, each a row of image
+    pin, kernel version and f2fs-tools package, only the pinned 7.0.0-34-generic kernel's result counting against
+    erXos, once a difference between kernels matters to a consumer ([design-f2fs.md](design-f2fs.md#the-linux-oracle-guest)).
+    """).
+  see(target: "docs/design-f2fs.md#the-linux-oracle-guest").
+  tag(name: :planned_feature).
+}

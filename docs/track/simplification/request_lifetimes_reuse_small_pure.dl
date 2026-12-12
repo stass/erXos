@@ -1,0 +1,12 @@
+item(id: :request_lifetimes_reuse_small_pure, title: "request lifetimes: reuse a small pure protocol core", severity: :medium) {
+  body(text: """
+    **request lifetimes: reuse a small pure protocol core.**
+    Compare file flushes, program replies, host-link windows and code
+    activation for common commit, retry and abandonment semantics. Reuse
+    only where the states and ownership obligations agree; do not add a
+    universal RPC layer. The benefit is fewer independent lifetime rules;
+    the cost is coupling otherwise separate protocols. Owner:
+    [system services](design-system.md).
+    """).
+  see(target: "docs/design-system.md").
+}

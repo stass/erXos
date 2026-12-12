@@ -1,0 +1,6 @@
+item(id: :storage_cache_size_copies_erx_verity, title: "storage, `erx_verity`'s cache size and its copies", severity: :low) {
+  body(text: """
+    **storage, `erx_verity`'s cache size and its copies** (`erx_verity`, [design-storage.md](design-storage.md#reading-erofs-images) step 4): each reading process keeps up to 128 checked blocks (512 KiB), so the storage domain holds one copy of the same upper tree and inode blocks in each app session's `system` grant, and the code server's hot set (the code path's directories and inodes and the tree above them) may not fit. Settled by the cache's hit rate and the app domain's start time on the Pi 4 at 64, 128 and 256 blocks; fixes: a size that fits the hot set, or a cache shared by the storage domain's grants.
+    """).
+  see(target: "docs/design-storage.md#reading-erofs-images").
+}

@@ -1,0 +1,17 @@
+item(id: :f2fs_model_harness_assume_fsync_checkpoints, title: "F2FS model, cut harness and slice cells assume every fsync is a checkpoint", severity: :high) {
+  body(text: """
+    `erx_f2fs_model` holds that the volume keeps no fsync records, so an answered fsync makes the whole tree
+    durable; `erx_f2fs_harness` judges a cut's read-only listing against the trees of the checkpoint version
+    it mounts. Once `fsync` writes records, a read-only mount after a cut shows the recorded file beside an
+    older checkpoint, and `erx_f2fs_model_test.rb`, `erx_f2fs_harness_test.rb` and
+    `erx_f2fs_workload_test.rb` (the `fsync_chains` slice cells) fail: a durable listing missing writes to other
+    files an fsync did not make durable, a recorded file the checkpoint's tree lacks, and two seeds whose anchors
+    the record writer moved ("the volume answering an fsync without a checkpoint", "an address installed before
+    its write is answered"). The model's durable trees after an fsync become the last checkpoint's tree with
+    the fsynced file's contents and name as the record makes them durable (docs/design-f2fs.md, "fsync"), the
+    harness's accepted trees the same, and the seeds follow the code. Blocks landing the record writer.
+    """).
+  see(target: "docs/design-f2fs.md#fsync").
+  tag(name: :bug).
+  closed(as: :done, note: "erx_f2fs_model makes an fsync a record over each durable tree that can express the file, its bytes, mode and one name, and a checkpoint otherwise (erx_f2fs_model_tests:an_fsync_records_only_its_file_where_a_record_can_express_it_test); erx_f2fs_interp steps a request after the checkpoint a moved version shows, erx_f2fs_harness accepts the record of an fsync under way at the version before it, and the model backend counts only checkpoints; the seeds of an fsync answered without its checkpoint and without its record, and of an address installed before its write is answered, follow erx_f2fs_volume").
+}

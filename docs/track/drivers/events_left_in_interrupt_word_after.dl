@@ -1,0 +1,9 @@
+item(id: :events_left_in_interrupt_word_after, title: "`erlang/apps/erx_blk/src/erx_blk_sd.erl`: events left in an interrupt word after a...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_blk/src/erx_blk_sd.erl`: events left in an interrupt word after a request is answered are
+    handed to the next request, issued within the same word's fold; a stray buffer bit then fails it. Drop the rest of
+    the word once a request is answered. A refusal partway through the start also leaves `irpt_en` set; clear it
+    before `ignore`.
+    """).
+  tag(name: :stopgap_replacement).
+}

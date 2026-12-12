@@ -1,0 +1,14 @@
+item(id: :virtio_over_pci_transport_is_virtio_mmio, title: "virtio over PCI: the transport is virtio-mmio alone", severity: :medium) {
+  body(text: """
+    virtio over PCI ([design-virtio-pci.md](design-virtio-pci.md)): the transport is virtio-mmio alone
+    (`split_ring_negotiate`, `erx_device_negotiate` in `otp/erts/emulator/nifs/erxos/erx_device.c`); the NIF maps one
+    window (`ERX_DEVICE_WINDOWS_MAX` is 1) and refuses an MSI-X table in any other BAR; `erx_pcie_cfg.erl` takes at most
+    one capability of each kind it names and refuses a second; the console's start and its line tree's child id take the
+    record's `path`, which a PCIe function's spec does not carry (`erx_virtio_console.erl`, `erx_uart_sup.erl`); the block
+    driver's `info` answers `virtio_mmio` whatever its record (`erx_blk_virtio.erl`); and `erx_blk:choose/1` refuses
+    every record when the domain holds more than one. xHCI's clusters and its `pci:open` then `pci:master` order are
+    built and are the model.
+    """).
+  see(target: "docs/design-virtio-pci.md").
+  tag(name: :planned_feature).
+}

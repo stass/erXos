@@ -1,0 +1,12 @@
+item(id: :dma_slot_device_context_ownership_rests, title: "DMA, the slot device context's ownership rests on the reach rules", severity: :medium) {
+  body(text: """
+    DMA, the slot device context's ownership rests on the reach rules (`erx_device_sequencer.c`,
+    `erx_dma_publish_controller`; `erx_device_ledger.c`): the sequencer zeroes slot k's device context at any
+    publication that binds EP0, which is safe because Address Device alone binds index 1, no reach drops it, and
+    only Disable Slot or the reset unbinds it. Nothing checks that as one property, so a reach added later (Reset
+    Device, xHCI 4.6.11) or a wider drop mask would let the CPU zero a context the controller holds. Make it a
+    ledger fact: a host test over the reach rules with a seed that widens a drop mask, or a ledger predicate the
+    sequencer asks.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,5 @@
+item(id: :each_holder_otp_erts_emulator_sys_erxos, title: "`otp/erts/emulator/sys/erxos/erx_exports.c`, `erx_dist_exports_1`: each holder of a...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/sys/erxos/erx_exports.c`, `erx_dist_exports_1`: each holder of a name is checked against its peer's connection, a distribution-table read and a walk of its entries, uncharged, so a widely handed name costs holders times connections per call. Settled by `erx_dist:exports/1` on a name with 1,000 holders across 64 connections.
+    """).
+}

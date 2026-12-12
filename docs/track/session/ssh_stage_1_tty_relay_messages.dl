@@ -1,0 +1,9 @@
+item(id: :ssh_stage_1_tty_relay_messages, title: "SSH stage 1, the tty relay's messages", severity: :low) {
+  body(text: """
+    SSH stage 1, the tty relay's messages
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`): `tty_output`
+    and `tty_open` from the tty's relay arrive untagged; tag them as the
+    job's messages are.
+    """).
+  tag(name: :planned_feature).
+}

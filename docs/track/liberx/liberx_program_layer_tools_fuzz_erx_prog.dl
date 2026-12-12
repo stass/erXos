@@ -1,0 +1,13 @@
+item(id: :liberx_program_layer_tools_fuzz_erx_prog, title: "liberx program layer, `tools/fuzz/erx_prog_target.rb` and...", severity: :medium) {
+  body(text: """
+    liberx program layer, `tools/fuzz/erx_prog_target.rb` and
+    `test/fixtures/prog_profile_frames.rb`: no seed holds a socketpair or socket
+    descriptor, so a plan that wrongly accepts one of them passes `test/host/erx_prog_fuzz_test.rb`,
+    and the harness's socketpair read branch has no seed to start from. Add a start-frame seed per
+    kind as each case gets its set-up. The accepted set is also written in three places that must
+    agree (`startup.h`'s prose, `find_unsupported_fd` in `startup.c`, `fd_setup_one` in `fd.c`);
+    one predicate in `fd.h` that the plan and the set-up both use would make them agree by
+    construction, with the harness keeping its own list as the oracle.
+    """).
+  tag(name: :bug).
+}

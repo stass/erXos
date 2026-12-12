@@ -1,0 +1,9 @@
+item(id: :image_build_single_file_check_reach, title: "image build, the single-file check's reach", severity: :low) {
+  body(text: """
+    image build, the single-file check's reach (`ProductionImage#assemble`): only the production image's build
+    checks its single file against RAM and the loader's device tree; `BootImage`'s images (native roots,
+    `function_api`, `libc_test`) fail only at boot, at the loader or in bootstrap's `archive_no_room`. Move the check
+    into `BootFile.write`, the one writer, so every image gets it.
+    """).
+  tag(name: :stopgap_replacement).
+}

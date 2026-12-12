@@ -1,0 +1,16 @@
+item(id: :ssh_stage_1_two_waits_that_give_up, title: "SSH stage 1, two waits that give up", severity: :low) {
+  body(text: """
+    SSH stage 1, two waits that give up
+    (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `boot/2` and
+    `import_when_ready/1`): boot/2 waits ten minutes (`GRANT_WAIT_MS`) for the
+    session's `net` and `data` facets and then ends with one log line, so a
+    storage or network domain that comes up later leaves no daemon for the
+    boot; the import of root's keys gives up the same way. A failed start is
+    retried, paced, while the `net` facet lives, so the first wait could
+    follow the `net` facet at once and leave a missing `data` facet to the
+    start's retries (docs/design-recovery.md, "The ladder"); what replaces
+    the log line that names a manifest giving the session no such facet is
+    the open part.
+    """).
+  tag(name: :planned_feature).
+}

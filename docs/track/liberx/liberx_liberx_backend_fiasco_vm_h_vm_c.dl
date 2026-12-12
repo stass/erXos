@@ -1,0 +1,9 @@
+item(id: :liberx_liberx_backend_fiasco_vm_h_vm_c, title: "liberx, `liberx/backend/fiasco/vm.h`, `vm.c`, `thread.c`", severity: :low) {
+  body(text: """
+    liberx, `liberx/backend/fiasco/vm.h`, `vm.c`, `thread.c`: the backend's fixed addresses
+    (`ERX_FIASCO_KIP_WINDOW`, the device window, the UTCB area, the VM window, the area start) are spread over
+    three files, and only the KIP window's place below the device window is asserted. Gather them in one layout
+    header with static asserts of their order.
+    """).
+  tag(name: :stopgap_replacement).
+}

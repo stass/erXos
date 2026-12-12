@@ -1,0 +1,16 @@
+item(id: :input_events_keys_paste_abi_keymaps_us, title: "`abi/keymaps/us.txt`, Input events and Keys and paste", severity: :low) {
+  body(text: """
+    `abi/keymaps/us.txt`, [Input events](design-display.md#input-events) and [Keys and
+    paste](design-display.md#keys-and-paste): the `ctl` layer of every key other than the letters, `[`, `\`
+    and `]` follows 9front's low-five-bits rule, not FreeBSD's console, and `erx_vt:key/2` sends it as typed. For
+    example Control-minus types CR where FreeBSD gives US (release/15.1.0 `sys/dev/kbd/kbdtables.h` line 57),
+    Control-1 XON and Control-3 XOFF where it gives nothing (lines 47 and 49), Control-6 SYN where it gives RS
+    (line 52), Control-semicolon ESC, and the keypad's minus, `*` and 2 type CR, LF and DC2, so Control-keypad-2
+    differs from Control-2's NUL. Take the `ctl` layer of the non-letter keys from `kbdtables.h`, with the keymap
+    test's table; FreeBSD's Control-keypad-2 types `2`, which `key/2` would send as NUL, and Control-Shift-Space
+    types Space where `key/2` sends NUL (`share/vt/keymaps/us.kbd` line 62), so decide those two in the design.
+    """).
+  see(target: "docs/design-display.md#input-events").
+  see(target: "docs/design-display.md#keys-and-paste").
+  tag(name: :stopgap_replacement).
+}

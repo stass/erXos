@@ -1,0 +1,12 @@
+item(id: :no_hosted_test_reads_through_erofs, title: "`test/integration/runtime_prim_file_test.rb`: no hosted test reads through an EROFS...", severity: :medium) {
+  body(text: """
+    `test/integration/runtime_prim_file_test.rb`: no hosted test reads through an EROFS entry with prim_file
+    since erx_ns's only EROFS mount became `{erofs, app}`, which takes the session's app record and a file grant; the
+    system domain the test boots holds neither. `erx_ns_tests` reads the mount with erx_erofs directly, never through
+    prim_file, so no test covers prim_file forwarding an image descriptor to `erx_erofs_file` (read, pread, position,
+    write answering ebadf, close, a directory answering eisdir), `set_cwd` into an image, links on an image, or the
+    order of erofs against eexist and enoent. A hosted case needs the app record and a packages grant standing in, as
+    `erx_ns_tests:app_package/1` does on the host.
+    """).
+  tag(name: :stopgap_replacement).
+}

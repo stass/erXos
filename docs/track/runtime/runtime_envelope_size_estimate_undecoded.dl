@@ -1,0 +1,9 @@
+item(id: :runtime_envelope_size_estimate_undecoded, title: "Runtime, the envelope: the size estimate of an undecoded message from another domain...", severity: :low) {
+  body(text: """
+    Runtime, the envelope (edit 16; `erl_message.c`, `erts_msg_attached_data_size_aux`):
+    the size estimate of an undecoded message from another domain leaves out the envelope's
+    4 words, so the GC's heap need, `process_info`'s total heap size and the crash dump's
+    sizes count each such message 4 words short; the decode itself reserves them.
+    """).
+  tag(name: :bug).
+}

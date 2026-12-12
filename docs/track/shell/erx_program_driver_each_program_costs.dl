@@ -1,0 +1,8 @@
+item(id: :erx_program_driver_each_program_costs, title: "erx_program driver: each program costs the session about 304 KiB of its own budget...", severity: :low) {
+  body(text: """
+    erx_program driver: each program costs the session about 304 KiB of its own budget (two
+    24 KiB lane sides, the data area at 64 KiB a slot, 256 KiB by default, two IRQ objects) with no session-side bound, since
+    `PROGRAM_POOL` is unbounded; many starts can exhaust the session's own budget.
+    """).
+  tag(name: :bug).
+}

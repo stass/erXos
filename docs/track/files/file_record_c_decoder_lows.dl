@@ -1,0 +1,21 @@
+item(id: :file_record_c_decoder_lows, title: "files, the C record decoder's remaining Low review findings", severity: :low) {
+  body(text: """
+    From the binary form's deep review, in `liberx/erx_file_record.c`: `form` is not checked to
+    be caller or owner; three UTF-8 validators in liberx (`erx_utf8.c`, `erx_profile.c`,
+    `release_fs.c`); the signed rule bit is unread, so a check line's value measure assumes an
+    unsigned field; a named value inside its kind's bound would win over the bound; the no-alias
+    rule of decode and write is unstated; `walk_t.named` is a side channel; and a message carrier
+    must check that its binary is exactly the record's or the reply's bytes, since the decoders
+    take a head and a slot that may run past them. From the reply decoder's review: held is taken
+    on any entry, so each carrier must refuse it on a wait entry (pass the entry's pool in
+    instead); the packed-measure assertion in `abi_emit_record_c.rb` does not require the one
+    packed text to be its element's last, as Erlang's `packed_NAME` assumes; records and replies
+    share one copy bound, so each decoded record is about 64 KiB; no seeded fault covers the qids
+    count, the errno stop's minimum, the cancel refusal, the holds guard or a walk of the second
+    place, and `erx_file_record_tests:places/1` names the place fields by hand; the test slots
+    keep one byte of slack past their bytes, hiding a one-byte over-read; `flatten` hides
+    appending its checks in a `tap`.
+    """).
+  see(target: "liberx/erx_file_record.c").
+  tag(name: :bug).
+}

@@ -1,0 +1,13 @@
+item(id: :file_gate_cancel_resend_case, title: "files, no test makes a gate call cancelled at a pause again", severity: :medium) {
+  body(text: """
+    Fiasco's `erx_ipc_call` (liberx/backend/fiasco/service_stubs.c) makes a call Fiasco cancels
+    again with the same words, as design-fiasco.md's "The pause" says, and the file gate's slot
+    states answer the second copy without running it. Nothing exercises it: `erx_space_pause` is
+    not built. The pause's case, and design-file-requests.md's "A call runs once" row on the
+    programs suite, cancel a program's file call before the file thread takes it, after the step
+    and while it waits, with the seeded fault of a stub that answers the cancel `ERX_EDEAD`.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-fiasco.md").
+  see(target: "docs/design-file-requests.md#waiting").
+}

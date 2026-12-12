@@ -1,0 +1,10 @@
+item(id: :wifi_legacy_controller_record, title: "WiFi, the legacy controller's record", severity: :medium) {
+  body(text: """
+    WiFi, the legacy controller's record ([design-wifi.md](design-wifi.md#the-legacy-controllers-record)):
+    the `sdio` record carries none of the quirks the design lists (32-bit access, the capabilities replaced, no
+    high-speed enable, the base clock from `clock`), so `erx_sdio_host` holds the largest block, 1,024 bytes, as its
+    own constant, and its clock is 0. The record and its kinds row take them as data.
+    """).
+  see(target: "docs/design-wifi.md#the-legacy-controllers-record").
+  tag(name: :planned_feature).
+}

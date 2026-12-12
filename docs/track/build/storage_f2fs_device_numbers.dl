@@ -1,0 +1,9 @@
+item(id: :storage_f2fs_device_numbers, title: "storage, F2FS device numbers", severity: :low) {
+  body(text: """
+    storage, F2FS device numbers (`erlang/apps/erx_f2fs/src/erx_f2fs_request.erl`, `attr/1`): a
+    character or block device's getattr leaves `rdev` out of `valid`, since the encodings in its address
+    array are Linux's and no source read in the task gives them (open question 7 of the F2FS facts
+    record). Settle them from the facts record or the oracle guest, then answer `rdev`.
+    """).
+  tag(name: :bug).
+}

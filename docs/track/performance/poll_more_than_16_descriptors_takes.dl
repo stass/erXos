@@ -1,0 +1,5 @@
+item(id: :poll_more_than_16_descriptors_takes, title: "`liberx/program/poll.c`, `erx_prog_poll`: a poll of more than 16 descriptors takes its...", severity: :low) {
+  body(text: """
+    `liberx/program/poll.c`, `erx_prog_poll`: a poll of more than 16 descriptors takes its registrations from `erx_prog_pages_take` and gives them back on every call, a page map and unmap per call (from reading the code). Settled by a loop of 1024-descriptor zero-timeout polls against 16 on QEMU `virt` under HVF; fix: keep the last large poll's pages per thread.
+    """).
+}

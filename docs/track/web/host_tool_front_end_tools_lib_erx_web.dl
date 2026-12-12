@@ -1,0 +1,13 @@
+item(id: :host_tool_front_end_tools_lib_erx_web, title: "`tools/lib/erx/web_server.rb`, The host tool's front end", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/web_server.rb`, [The host tool's front end](design-web.md#the-host-tools-front-end):
+    every call on the web facet (`connect`, `data`, `close`, and `open`'s hello) is a blocking `HostlinkClient#call`
+    inside the one select loop, so a slow or rebooting machine stalls every connection for up to the call's 10 s
+    (files, pings, the other WebSockets), and each browser message costs one host-link round trip during which the
+    others wait. Send calls with `send_call`, match replies by id in the loop, and keep a pending-connect state per
+    upgrade (the 101 goes out on the `connect` reply), so the loop never waits on the machine by construction. The
+    same change removes the casts a call collects waiting up to 1 s for the next select.
+    """).
+  see(target: "docs/design-web.md#the-host-tools-front-end").
+  tag(name: :stopgap_replacement).
+}

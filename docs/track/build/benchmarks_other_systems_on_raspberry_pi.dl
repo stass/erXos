@@ -1,0 +1,32 @@
+item(id: :benchmarks_other_systems_on_raspberry_pi, title: "benchmarks, the other systems on the Raspberry Pi 4", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    benchmarks, the other systems on the Raspberry Pi 4
+    ([design-bench.md](design-bench.md#other-systems-on-the-same-raspberry-pi-4)): `tools/erx bench import` for the
+    other systems' logs, with the image's build record as `--subject`, and the analyser's captures; a build of `bench/peer/erx_peer_bench.c` in a
+    landing gate, so a change to the guests' line library that breaks it fails there; which operations have a Linux counterpart is
+    written in four places (the design's table, the `linux` counterparts of `benches/*.rb`, which `vm` and `sched` do not
+    declare though the program measures them, while `xdomain`'s are stock OTP's on Linux's Erlang guest and the
+    program still times a UNIX-domain socket pair for them (`xdomain_run`, `PeerBench::BOOTS`, its fixture), a row the
+    design does not have, to be deleted so no side-by-side table can show it under stock OTP's heading, the program's unsupported lines, and
+    `peer_bench_test.rb`'s list), where the test should derive its list from the declarations; whether its `park-deadline` sets Linux's timer slack (unverified default 50 us);
+    the reader's closed clock set has no name for its `CLOCK_MONOTONIC` fallback, which the design says is
+    recorded as such; its fast-run, sweep-print and spinner loops moved into `test/guest/bench` beside
+    the cell summary, so they are one implementation with the native guest's;
+    the L4Re and Linux images and L4Re's IPC benchmark pinned in the fetch step; the two GPIO responders.
+    Includes the development-only Fiasco patch that stamps the interrupt entry
+    ([design-bench.md](design-bench.md#the-interrupt-entrys-stamp)), the check of the Glasgow's stock applets for the
+    stimulus ([design-bench.md](design-bench.md#the-analysers-stimulus)) and GPIO 20 and 21 as the two pins.
+    L4Re's board guest ([design-bench.md](design-bench.md#l4re-on-the-board)): `tools/erx bench NAME --env pi4-4gb-l4re`
+    lays out `build/l4re-raspi4b/bootstrap.raw` as a one-CPU bench set, netboots it, types the debugger's reboot and imports
+    the log (`tools/erx bench import NAME --env pi4-4gb-l4re --subject FILE LOG`). Its first board run reached `Benchmarks
+    done.` on one CPU and ESC and `^` reached the debugger, which then asked for Return; what remains is a run that shows the
+    typed Return reboots the board back to erXos without help, and a host-side time stamp for bootstrap to `Benchmarks done.`
+    (the console log carries none).
+    """).
+  see(target: "docs/design-bench.md#other-systems-on-the-same-raspberry-pi-4").
+  see(target: "docs/design-bench.md#the-interrupt-entrys-stamp").
+  see(target: "docs/design-bench.md#the-analysers-stimulus").
+  see(target: "docs/design-bench.md#l4re-on-the-board").
+  tag(name: :major_initiative).
+}

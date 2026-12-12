@@ -1,0 +1,9 @@
+item(id: :fiasco_fork_ports_erxos_does_not_build, title: "Fiasco fork, `fiasco/kernel/src`: the ports erXos does not build still name JDB's...", severity: :low) {
+  body(text: """
+    Fiasco fork, `fiasco/kernel/src`: the ports erXos does not build (`Modules.ia32`, `Modules.amd64`,
+    `Modules.mips`, `Modules.riscv`) still name JDB's modules under `CONFIG_JDB`, which no Kconfig defines, and
+    `Config::Jdb`, `kern/arm/32/asm_entry.h`'s `CONFIG_JDB` block and friend declarations of JDB classes remain
+    as dead text; delete them when those files are next edited.
+    """).
+  tag(name: :planned_feature).
+}

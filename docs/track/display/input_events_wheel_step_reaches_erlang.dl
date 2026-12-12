@@ -1,0 +1,8 @@
+item(id: :input_events_wheel_step_reaches_erlang, title: "`erlang/apps/erx_display/src/erx_window.erl`, Input events: a wheel step reaches a...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_window.erl`, [Input events](design-display.md#input-events): a
+    wheel step reaches a window but is not encoded in its `mouse` file as buttons 8 and 16.
+    """).
+  see(target: "docs/design-display.md#input-events").
+  tag(name: :stopgap_replacement).
+}

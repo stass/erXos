@@ -1,0 +1,10 @@
+item(id: :usb_superspeed_hubs_bus_core_gives_up, title: "USB, SuperSpeed hubs: the bus core gives up a hub at SuperSpeed at its device...", severity: :low) {
+  body(text: """
+    USB, SuperSpeed hubs ([design-usb.md](design-usb.md#outside-this-design)): the bus core gives up a
+    hub at SuperSpeed at its device descriptor (`superspeed_hub`), and no device behind it runs at SuperSpeed. Driving one is a
+    design of its own, with the VL805's bulk-out burst quirk for mass storage behind such a hub that the design lists
+    beside it.
+    """).
+  see(target: "docs/design-usb.md#outside-this-design").
+  tag(name: :planned_feature).
+}

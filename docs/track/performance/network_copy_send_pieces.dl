@@ -1,0 +1,6 @@
+item(id: :network_copy_send_pieces, title: "network, the copy of a send's pieces", severity: :medium) {
+  body(text: """
+    **network, the copy of a send's pieces** ([design-network-stack.md](design-network-stack.md#the-socket-process)): the socket process makes every piece a binary of its own size, so a queued piece keeps only its bytes alive, and a send of one large binary makes one more pass over all its bytes beside the lane's copy. Settled by bulk throughput and CPU per byte with 64 KiB, 1 MiB and 64 MiB sends of one binary and of iodata of 4 KiB binaries, against the copy disabled, on the FreeBSD x86-64 test host and QEMU under HVF.
+    """).
+  see(target: "docs/design-network-stack.md#the-socket-process").
+}

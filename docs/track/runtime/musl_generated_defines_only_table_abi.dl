@@ -1,0 +1,11 @@
+item(id: :musl_generated_defines_only_table_abi, title: "musl, `abi/termios.txt`: the generated `bits/termios.h` defines only the table's...", severity: :low) {
+  body(text: """
+    musl, `abi/termios.txt`: the generated `bits/termios.h` defines only the table's names, so a FreeBSD
+    program naming a bit erx_tty drops (`ECHOPRT`, `FLUSHO`, `PENDIN`, `EXTPROC`, `CIGNORE`, `CRTSCTS`,
+    `MDMBUF` and the other modem flow-control flags) or `TABDLY`, `TAB0`, `EXTA` and `EXTB` does not build,
+    where FreeBSD's `tcsetattr` would drop the bit. Every name is also visible without `_BSD_SOURCE`, where
+    FreeBSD hides its BSD names unless `__BSD_VISIBLE`. Give the table a line for a name a program may write
+    that the tty drops, and a visibility column, when a ported program needs them.
+    """).
+  tag(name: :stopgap_replacement).
+}

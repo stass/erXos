@@ -1,0 +1,15 @@
+item(id: :apps_tools_erx_pack_app, title: "apps, `tools/erx pack --app`", severity: :high) {
+  body(text: """
+    apps, `tools/erx pack --app` ([design-packaging.md](design-packaging.md#adding-an-app-to-an-image)):
+    the command packs an app directory with the in-tree packer (`AppPack.pack` with an SDK exported into
+    `build/app-sdk`), not the exported SDK's `host/bin/erx-app`, which does not exist yet (the SDK entry above);
+    no build hands the public half of the builder's `Erx::PackageKey` to the manifest check as
+    `Manifest::Context`'s `development_key`, so no image trusts its builder's key yet, where every development
+    build, not only those `pack --app` builds, should, but for the published media, the Raspberry Pi 4's card and QEMU's medium, which trust its kiosk by hash and no key and whose build refuses a manifest that trusts one (`ProductionImage.check_published_trust`; design-packaging.md, "The shipped manifests"); the packer does not yet run the machine's manifest
+    reader (`erx_pkg_manifest:system_config/1`) on the host over the packed manifest, beside
+    `AppPack.describe`; and `tools/erx app run DIR`.
+    Fix: each with its own package.
+    """).
+  see(target: "docs/design-packaging.md#adding-an-app-to-an-image").
+  tag(name: :bug).
+}

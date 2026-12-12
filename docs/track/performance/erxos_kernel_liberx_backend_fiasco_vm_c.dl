@@ -1,0 +1,5 @@
+item(id: :erxos_kernel_liberx_backend_fiasco_vm_c, title: "`liberx/backend/fiasco/vm.c` and erXos's kernel", severity: :low) {
+  body(text: """
+    `liberx/backend/fiasco/vm.c` (`erx_fiasco_vm_contiguous_create`) and erXos's kernel: a contiguous object of up to `ERX_MEM_CONTIGUOUS_MAX`, 16 MiB, is zeroed whole at creation in one call, once per device at its first give. On Fiasco that holds the root's service thread for its length; erXos's kernel, which keeps kernel paths bounded, splits it into preemptible steps or moves it to boot. Settled by one 16 MiB create on QEMU `virt` under HVF and on the Pi 4.
+    """).
+}

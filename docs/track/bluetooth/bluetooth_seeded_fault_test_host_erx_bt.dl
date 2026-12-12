@@ -1,0 +1,9 @@
+item(id: :bluetooth_seeded_fault_test_host_erx_bt, title: "bluetooth, `test/host/erx_bt_store_test.rb`, the seeded fault...", severity: :low) {
+  body(text: """
+    bluetooth, `test/host/erx_bt_store_test.rb`, the seeded fault "the backend called with no
+    deadline": one run of `test_each_seeded_fault_fails_its_case` saw the catching case's output end
+    at its name, with no `*timed out*` after it, and the next run passed; the case's own 30 s eunit
+    timeout against the hung store's start is the suspect.
+    """).
+  tag(name: :bug).
+}

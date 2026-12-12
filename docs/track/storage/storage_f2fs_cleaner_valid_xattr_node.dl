@@ -1,0 +1,14 @@
+item(id: :storage_f2fs_cleaner_valid_xattr_node, title: "storage, F2FS cleaner: a valid xattr node block in a victim fails every cleaning step...", severity: :medium) {
+  body(text: """
+    storage, F2FS cleaner (`erx_f2fs_clean`, `erx_f2fs_core:held_node/3`): a valid xattr node
+    block in a victim fails every cleaning step with `{node, offset}`, since the node values carry no
+    xattr node to dirty and write afresh, so a Linux-written volume whose victim holds one passes
+    that section over until it is free, and answers `enospc` early when such sections hold the
+    space left to reclaim ([design-f2fs.md](design-f2fs.md#the-cleaner)). The cleaner's reads of a
+    hostile image (a summary nid past
+    the NAT, a NAT entry in a data segment, an inode footer at another nid, an offset past the
+    double indirect tree) have no case of their own beyond the shifted summary.
+    """).
+  see(target: "docs/design-f2fs.md#the-cleaner").
+  tag(name: :planned_feature).
+}

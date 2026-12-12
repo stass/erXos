@@ -1,0 +1,33 @@
+item(id: :inspector_inspector_run_in_domain_other, title: "inspector: the inspector run in a domain other than the system domain lists that...", severity: :medium) {
+  body(text: """
+    inspector (`erlang/apps/erx/src/erx_inspector.erl`, `erx.erl`, `erx_process_records.erl`):
+    the inspector run in a domain other than the system domain lists that domain's own processes
+    (`runtime_domain/0`, from `erx_dist:boot/0`), but names its kernel records and domain record as the system
+    domain's (`erx_kernel_records:system_domain/0`, a constant 4), so the scope `{principal, P}` of a session's inspect
+    facet, which the query worker resolves to that principal's domains, reaches none of them: `erx:i` there answers `{error, scope}` for them and
+    `top`'s header prints `-`. Read the kernel records of the caller's group, budget and threads, and collect
+    `[domains, Id | _]` for the runtime's own domain. A process listed in a session links to
+    `/proc/processes/<pid>` in the browser, which names it; `[domains, Id, processes]`, declared with paginated
+    entries rather than children, needs the web client's entries view (W3) before a browser shows it. `erx_inspector:runtime_domain/0`
+    reads the boot page, and `collect/2`, `entries/2` and `proc_id/1` each call it, and `is_system_runtime/0` reads it too; read the
+    domain's (`erx_kernel_records:system_domain/0`, a constant 4), so the local scope `[Id]` a session's inspect
+    facet has (`erx:cap(inspect)`) reaches none of them: `erx:i` there answers `{error, scope}` for them and
+    `top`'s header prints `-`. Read the kernel records of the caller's group, budget and threads, and collect
+    `[domains, Id | _]` for the runtime's own domain. A process listed in a session links to
+    `/proc/processes/<pid>` in the browser, which names it; `[domains, Id, processes]`, declared with paginated
+    entries rather than children, needs the web client's entries view (W3) before a browser shows it. `runtime_domain/0`
+    reads the boot page, and `collect/2` calls it after the scope decision; read the
+    domain once at the edge (one exported reader) and pass it in. The system domain's runtime is the node
+    `system@<host>` at creation 4 (`tools/lib/erx/system_domain.rb`), yet `erx_process_records:proc_id/2` still
+    names a pid of its own runtime by the runtime's domain rather than by the creation the pid carries; drop that
+    special case wherever the creation already is the domain. The browser shows a
+    process's links and monitors, lists of `proc_id()`, as tuples (`erx_web_value`), not as pid presentations.
+    The listing page (1,000) and the scoped machine paths (`[]`, `[cpus]`, `[cpus, N]`, `[processes]`) are written
+    in `erx_inspector`; have `erx_schema` export the page and the schema mark which machine paths a scoped facet
+    reads. A thread past a partial listing's end is answered `{error, scope}`, as one that does not exist.
+    Not collected yet: `[groups]`, `[budgets]`, a domain's modules, exports, connections
+    and paginated `[domains, Id, processes]`; `erx:ps/0` and `erx:domains/0` with their
+    `shell_default` shortcuts, which `test/erlang/erx_shortcut_tests.erl` lists as pending.
+    """).
+  tag(name: :bug).
+}

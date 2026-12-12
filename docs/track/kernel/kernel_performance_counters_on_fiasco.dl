@@ -1,0 +1,20 @@
+item(id: :kernel_performance_counters_on_fiasco, title: "kernel, performance counters on Fiasco", severity: :medium) {
+  body(text: """
+    kernel, performance counters on Fiasco: the modified
+    Fiasco builds with `CONFIG_PERF_CNT_USER=y`
+    (`config/fiasco/kernel.defconfig`), so user mode reads the CPU's
+    performance counters directly, and they count every thread and kernel
+    mode too: one domain can observe another's activity. erXos's kernel
+    leaves user-mode counters disabled
+    ([design-kernel.md](design-kernel.md#security)). The benchmarks'
+    cycle probe reads the cycle counter through it and reports `unknown`
+    without it ([design-bench.md](design-bench.md#the-cycle-counter)). Fiasco keeps
+    them for profiling while development builds run trusted code only; they
+    go with Fiasco at M7, or earlier once the profiling feature under
+    Planned features gives a confined way to count.
+    """).
+  see(target: "docs/design-kernel.md#security").
+  see(target: "docs/design-bench.md#the-cycle-counter").
+  tag(name: :stopgap_replacement).
+  closed(as: :dropped, note: "user-mode performance counters stay on in every Fiasco build, release builds included, for profiling on the board; recorded as published downside FD37 of docs/design-fiasco.md, which erXos's kernel closes").
+}

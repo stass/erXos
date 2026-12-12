@@ -1,0 +1,10 @@
+item(id: :usb_bot_replacement_case_decides_test, title: "USB, `test/erlang/erx_usb_bus_core_tests.erl`: the BOT replacement case decides the...", severity: :medium) {
+  body(text: """
+    USB, `test/erlang/erx_usb_bus_core_tests.erl`: the BOT replacement case decides the model's pipe
+    resets and its device's state from the core's own answer (a peek at the end's actions, a changed
+    reference), and the trace model's failed-end rule still expects pipe resets for every driver, so an
+    exploration that attached dev3 would refuse the core's port reset. Put the BOT rule in the model's
+    `follow({finish, _, _, failed}, _)` and have the device model see the port's reset itself.
+    """).
+  tag(name: :bug).
+}

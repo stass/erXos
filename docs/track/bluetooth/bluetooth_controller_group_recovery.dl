@@ -1,0 +1,14 @@
+item(id: :bluetooth_controller_group_recovery, title: "bluetooth, the controller group's recovery cases", severity: :medium) {
+  body(text: """
+    bluetooth, the controller group's recovery cases (`test/erlang/erx_bt_hci_tests.erl`,
+    `erx_bt_group_tests.erl`): the explored case lets the idle probe fall due only with no link live and makes no
+    connection after it, so the probe never meets a live link there (the sent slot at LE Connection Complete, a queued
+    disconnect or Long Term Key reply), and design-bluetooth.md's verification row for the exploration does not name the
+    probe; the probe's deadline withheld while a disconnect is taken (`erx_bt_hci_core.erl`, `slot_deadline/2`) exists
+    only to keep that walk finite and slows detection to `bt_disconnect_timeout_ms` (its case and seed:
+    `the_probe_waits_out_a_taken_disconnect_test`): drop it with a smaller explored configuration for the probe with links; the reader's hold (`erx_bt_line_rx.erl`) has no case or
+    seeded fault (a model `data` read answering `eio` outside a reset); and "a due slot that empties keeps its deadline"
+    has no seed.
+    """).
+  tag(name: :planned_feature).
+}

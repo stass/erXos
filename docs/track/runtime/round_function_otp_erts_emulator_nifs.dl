@@ -1,0 +1,12 @@
+item(id: :round_function_otp_erts_emulator_nifs, title: "`otp/erts/emulator/nifs/erxos/erx_device_genet.c`, the round function", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device_genet.c`, the round function: no fuzz
+    target drives `erx_device_genet_round`. `tools/fuzz/device_genet_fuzz.c`
+    drives the core beneath it, so the round's handling of the entries,
+    GENET's statuses and `bytes_max` is tested only end to end through the stand-ins. Run each round function in a
+    loop like `run_call`'s, with fuzzed observation values, and check that its steps and answers stay within the
+    effect layer's arrays, every completion step is a copy, each answer's copies sum to its length, and the call
+    ends within `ERX_DMA_ROUNDS_MAX`.
+    """).
+  tag(name: :stopgap_replacement).
+}

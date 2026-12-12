@@ -1,0 +1,6 @@
+item(id: :runtime_printable_rule_for_liberx, title: "runtime, `liberx/backend/core/boot_manifest.c`: the printable rule for `system_args`...", severity: :low) {
+  body(text: """
+    runtime, `liberx/backend/core/boot_manifest.c`: the printable rule for `system_args` lives in the reader, so `Manifest.admit` packs a manifest that then fails at boot, and `domains[].args`, the same string class, is not covered. The rule belongs in the `args` class of the ABI generator.
+    """).
+  tag(name: :bug).
+}

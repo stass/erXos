@@ -1,0 +1,18 @@
+item(id: :runtime_agent_ends_quietly_on_any_erx, title: "Runtime, `erx_connections.erl`: the agent ends quietly on any `shutdown` of...", severity: :medium) {
+  body(text: """
+    Runtime, `erx_connections.erl` (`kernel_ended/1`): the agent ends quietly on
+    any `shutdown` of `net_kernel`, which is safe only while `net_sup` and `kernel_sup` stay
+    `one_for_all` with intensity 0: a local `supervisor:terminate_child` of `net_sup` or
+    `net_kernel` with no restart leaves the runtime running with no agent, and in the
+    system domain no side reports reach the domain service. Make it hold by construction:
+    quiet only when the runtime's ordered end is under way (a mark written on that path),
+    halt otherwise. erx_dist's owner follows net_kernel's shutdown the same way
+    (`erx_dist:exit_action/3`) and shares the gap; the owner follows it only once net_kernel
+    is exiting or gone, but the agent follows any `{'EXIT', Kernel, shutdown}`, one a live
+    local process sends included, so the two decide the same signal two ways until the
+    mark makes one decision of it. Also tighten `{system_side_ended, Id,
+    Reason}`, which any local process can send to the service: carry the side's monitor
+    reference, or check the sender is the agent.
+    """).
+  tag(name: :bug).
+}

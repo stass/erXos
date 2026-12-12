@@ -1,0 +1,11 @@
+item(id: :abi_abi_erx_abi_txt_abi_manifest_txt, title: "ABI, `abi/erx_abi.txt` and `abi/manifest.txt`", severity: :medium) {
+  body(text: """
+    ABI, `abi/erx_abi.txt` and `abi/manifest.txt` ([design-kernel.md](design-kernel.md#firmware-requests),
+    [design-board-sensors.md](design-board-sensors.md#the-requests)): no `erx_firmware_request` in the machine
+    family; the system manifest's firmware request record and the closed set `fw_tag` carry the device rows and the CPU clocks' levels only, and
+    no machine row or `fw_reading` exists yet. Add the call and the machine rows.
+    """).
+  see(target: "docs/design-kernel.md#firmware-requests").
+  see(target: "docs/design-board-sensors.md#the-requests").
+  tag(name: :planned_feature).
+}

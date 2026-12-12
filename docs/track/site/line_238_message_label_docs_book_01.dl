@@ -1,0 +1,6 @@
+item(id: :line_238_message_label_docs_book_01, title: "`docs/book/01-operating-systems.md` line 238: the message label...", severity: :low) {
+  body(text: """
+    `docs/book/01-operating-systems.md` line 238: the message label `write(1, "hello\n", 6)` is drawn on two lines, because beautiful-mermaid reads `\n` as a line break; whether GitHub's Mermaid does the same is unverified. Write the label so both show the C string.
+    """).
+  tag(name: :bug).
+}

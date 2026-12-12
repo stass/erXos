@@ -1,0 +1,11 @@
+item(id: :identity_exhaustion_structural, title: "identity exhaustion: structural incarnation identity", severity: :low) {
+  body(text: """
+    **identity exhaustion: structural incarnation identity.** Evaluate
+    a complete identity and OTP encoding design before promising indefinite
+    uptime. Safe exhaustion remains the contract; widening a C field alone
+    cannot change the external term format's 32-bit creation. The cost is
+    changes across identity, stale-reference checks and distribution. Owner:
+    [domain identity](design-domains.md#domain-ids-pids-and-references).
+    """).
+  see(target: "docs/design-domains.md#domain-ids-pids-and-references").
+}

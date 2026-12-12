@@ -1,0 +1,14 @@
+item(id: :storage_one_drive_allocator_for_machine, title: "storage, one drive allocator for the machine", severity: :medium) {
+  body(text: """
+    storage, one drive allocator for the machine
+    ([design-usb.md](design-usb.md#mass-storage-reaches-the-file-servers)): a medium takes the lowest
+    free drive among those the manifest names for its USB domain's controllers, which is the machine's
+    lowest free drive number only while USB is the one transport serving media as drives and its
+    manifest names `disk0` upward without a gap. When a second transport serves media as drives (an SD
+    card's removable partitions), or a second domain holds USB controllers, design the one allocator
+    they share, so a medium takes the lowest free number on the machine, and the bound on drives across
+    the machine with it.
+    """).
+  see(target: "docs/design-usb.md#mass-storage-reaches-the-file-servers").
+  tag(name: :planned_feature).
+}

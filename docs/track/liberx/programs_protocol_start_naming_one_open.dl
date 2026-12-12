@@ -1,0 +1,11 @@
+item(id: :programs_protocol_start_naming_one_open, title: "programs protocol, `abi/protocols/prog.txt`: a start naming one open in two `file` or...", severity: :medium) {
+  body(text: """
+    programs protocol, `abi/protocols/prog.txt` (`open`, no `unique` in a start): a start
+    naming one open in two `file` or `dir` descriptors gets two file objects in liberx, each of which
+    clunks the open at its last close; after the first, the handler may give the number to a new
+    open, which the second close then clunks. It needs a handler bug, but answers wrong rather than
+    failing: make an open unique within a start's descriptors (the handler passes a repeated one as a
+    `dup`).
+    """).
+  tag(name: :major_initiative).
+}

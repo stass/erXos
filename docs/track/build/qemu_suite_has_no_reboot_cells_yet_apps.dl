@@ -1,0 +1,9 @@
+item(id: :qemu_suite_has_no_reboot_cells_yet_apps, title: "The `apps` QEMU suite has no reboot cells yet", severity: :medium) {
+  body(text: """
+    The `apps` QEMU suite (`tools/lib/erx/apps.rb`) has no reboot cells yet: `service clock disable` and a
+    reboot of the same disk leave the row stopped, and `service clock enable` survives a reboot
+    (docs/design-apps.md, "Verification and testing"; docs/plan.md, Track A's demo). Its boots each take a fresh
+    copy of the release medium; the reboot cells boot one copy twice.
+    """).
+  tag(name: :stopgap_replacement).
+}

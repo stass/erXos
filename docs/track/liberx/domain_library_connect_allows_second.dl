@@ -1,0 +1,11 @@
+item(id: :domain_library_connect_allows_second, title: "domain library, `dom_life.c`: connect allows a second connection between the same...", severity: :low) {
+  body(text: """
+    domain library, `dom_life.c`: connect allows a second connection
+    between the same pair, which the domain service's "the connection that
+    joins D and that peer" assumes away (refuse with `ERX_EEXIST`);
+    disconnect frees a living domain's system connection; `erx_dom_plan_stop`
+    lists the kernel's exit statuses one by one; and the charging rule is
+    stated twice, in the planner's steps and in `life_step_ok`.
+    """).
+  tag(name: :bug).
+}

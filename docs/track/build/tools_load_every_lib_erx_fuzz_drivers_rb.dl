@@ -1,0 +1,6 @@
+item(id: :tools_load_every_lib_erx_fuzz_drivers_rb, title: "tools, `tools/lib/erx/fuzz_drivers.rb`: `tools/erx gates` and `check-fuzz` load every...", severity: :medium) {
+  body(text: """
+    tools, `tools/lib/erx/fuzz_drivers.rb` (`target_names`): `tools/erx gates` and `check-fuzz` load every fuzz driver that declares `targets=` into the tool process, and the drivers load test fixtures (`tools/fuzz/host_metadata.rb` loads `test/fixtures/sysreg_fixture.rb`), so a driver that loads `generated_tree` would make those commands need an LLVM clang again, past `check_tool_loads`, which sees only direct loads. Read the target names in a child process or from the driver's `erx-gate:` header, so no driver code enters the tool process; and make `test/fixtures/sanitizer_environment.rb` and `generated_tree.rb` explicit calls rather than effects of being loaded.
+    """).
+  tag(name: :bug).
+}

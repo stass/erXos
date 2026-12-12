@@ -1,0 +1,11 @@
+item(id: :usb_usb_domain_figures, title: "USB, the USB domain's figures", severity: :medium) {
+  body(text: """
+    USB, the USB domain's figures (`config/manifest/qemu-virt-development.txt` and
+    `config/manifest/raspi4b-development.txt`, `limits usb`, `share usb`):
+    its memory, 32 MiB with outer 1 MiB, and its grant, 100 mcpu on CPU 0, are not measured. Measure the domain
+    with `Footprint` as the PCIe row was (its largest pool use at rest and with a keyboard typing, rounded up
+    with 2 MiB of headroom), and its CPU while a keyboard types, then set the row and move the totals it
+    counts (the system principal's memory, `root_memory`).
+    """).
+  tag(name: :bug).
+}

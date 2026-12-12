@@ -1,0 +1,10 @@
+item(id: :time_clock_setter_chokepoint, title: "time, the clock setter's chokepoint", severity: :low) {
+  body(text: """
+    time, the clock setter's chokepoint (`tools/lib/erx/chokepoint_rules/clock.rb`): it is a text check of five
+    spellings, not the call-graph check [design-time.md](design-time.md) names; a variable function name gets past
+    it. The QEMU "Set by hand" case sets 2026-11-16 12:30 UTC, where the design sets 2030, a time no boot reading near the
+    host's date gives on erXos's kernel, whose PL031 starts at the host's time.
+    """).
+  see(target: "docs/design-time.md").
+  tag(name: :bug).
+}

@@ -1,0 +1,14 @@
+item(id: :runtime_test_integration_runtime_console, title: "runtime, `test/integration/runtime_console_test.rb`...", severity: :medium) {
+  body(text: """
+    runtime, `test/integration/runtime_console_test.rb`, `test_a_session_shows_what_stock_shows`
+    (`make check-runtime-hosted`): fails on every run at the dialogue's line 16, the `io:format` with escapes, whose
+    echo ends exactly at column 80. Stock's edlin gets the typed line in one piece and writes it whole; erXos's
+    console (`erx_console:read_own/1`) answers each of the group's asks with one character, so edlin echoes it a
+    character at a time, flashes the matching bracket at each `]` and `)`, and at column 80 writes `. \b`, after
+    which its redraw on Enter (`\e[A\e[J`) moves up one row too few and the line shows twice. Stock shows the same
+    only when a person types the line slowly. Either the console hands a group every byte its tty holds when the
+    group asks, as stock's user_drv does (a change to docs/design-live.md, "Both consoles read on demand"), or the
+    comparison stops depending on how the input was cut. Until then the gate stops here and runs none of its later files.
+    """).
+  tag(name: :bug).
+}

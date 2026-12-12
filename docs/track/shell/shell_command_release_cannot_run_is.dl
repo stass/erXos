@@ -1,0 +1,8 @@
+item(id: :shell_command_release_cannot_run_is, title: "shell, a command its release cannot run is still listed", severity: :low) {
+  body(text: """
+    shell, a command its release cannot run is still listed: `whatis` and the `/bin` export
+    (`erx_shell_namespace:commands/1`) show `newfs_msdos` in the system and app template releases,
+    which refuse it as not available; leave out entries whose `absent` is not empty.
+    """).
+  tag(name: :bug).
+}

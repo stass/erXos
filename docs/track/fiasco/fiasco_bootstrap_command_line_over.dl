@@ -1,0 +1,10 @@
+item(id: :fiasco_bootstrap_command_line_over, title: "Fiasco bootstrap, `fiasco/bootstrap/server/src/erx_image.cc`: a command line over...", severity: :low) {
+  body(text: """
+    Fiasco bootstrap, `fiasco/bootstrap/server/src/erx_image.cc` (`erx_boot_args_cut`): a command line over
+    `ERX_BOOT_STRINGS_MAX` (2,048 bytes) is cut at its last whole word without a word on the console, where
+    docs/design-kernel.md ("Configuration") says the boot reports the cut. Handed a 2,375-byte line naming every stdlib
+    suite, the QEMU oracle's guest ran only the suites named in its first 2,048 bytes, and its serial log said nothing. Print the cut, with both lengths, and
+    check the line in a boot transcript test.
+    """).
+  tag(name: :bug).
+}

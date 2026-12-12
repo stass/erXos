@@ -1,0 +1,5 @@
+item(id: :device_nif_building_64_requests_when_42, title: "device NIF, building 64 requests when 42 post", severity: :low) {
+  body(text: """
+    **device NIF, building 64 requests when 42 post.** virtio-net's receive refill (`refill/2`, `erlang/apps/erx_net/erxos/erx_virtio_net.erl`) builds a list of `device_post_records` (64) requests and the NIF decodes and checks every one, though the 64 KiB byte bound posts 42 of 1,526-byte buffers; the 22 left are built and checked again in the next call. Settle it with a `tools/erx bench` workload timing the start's fill and a 64-buffer refill, against a refill that builds only `64 KiB div` the buffer size requests per call.
+    """).
+}

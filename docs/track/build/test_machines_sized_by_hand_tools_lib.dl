@@ -1,0 +1,12 @@
+item(id: :test_machines_sized_by_hand_tools_lib, title: "Test machines sized by hand, `tools/lib/erx/medium_boot.rb` and...", severity: :low) {
+  body(text: """
+    Test machines sized by hand: `MediumBoot.machine` grows its 768 MiB to hold the root_memory of the manifests a
+    caller passes and `BOOT_ROOM` (`Machine#holding`), but only net_device, apps and bt_domain pass theirs; device_give,
+    display_domain, network_domain, pcie_domain, usb_boot, erl_bench, bench_g5 and medium_boot's own runs take the fixed
+    768 MiB, and `tools/lib/erx/system_domain.rb` (`SystemDomain.machine`) a fixed 896 MiB, so a row such a suite adds can
+    bring back the pack's root_startup refusal. `BOOT_ROOM` itself is an estimate of the archive and what the boot keeps.
+    Derive the machine in the packer from the admitted manifest and the real archive (`Manifest::RootStartup.boot_kept`),
+    so no caller states or forgets it, checking the raspi4b callers.
+    """).
+  tag(name: :bug).
+}

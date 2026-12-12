@@ -1,0 +1,9 @@
+item(id: :session_statfs_answers_devfs_type_for, title: "session, `erx_session_export`: its statfs answers devfs's type for a tree that also...", severity: :low) {
+  body(text: """
+    session, `erx_session_export`: its statfs answers devfs's type for a tree that also holds
+    `/bin` and `/etc` (`abi/protocols/9p.txt`, `p9_magic`, one type per kind of tree), its files show
+    uid 0 where the design's owner of a file its server records none for is `nobody`
+    (docs/design-programs.md, "Users and files"; `erx_fs_node:attr/3`), and `/etc/passwd` shows size 0.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :ssh_stage_1_port, title: "SSH stage 1, the port", severity: :low) {
+  body(text: """
+    SSH stage 1, the port (`tools/lib/erx/dev_key.rb`,
+    `erlang/apps/erx_session/src/erx_ssh_dev.erl`): `DevKey::PORT` is a
+    Ruby constant while the guest's port is the argument of the development
+    manifest's `-eval ok=erx_ssh_dev:boot(2222)` for root's session, so the
+    two agree only by being written alike. A constant of `abi/erx_abi.txt` that both read would make them one
+    fact.
+    """).
+  tag(name: :planned_feature).
+}

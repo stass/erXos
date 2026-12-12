@@ -1,0 +1,12 @@
+item(id: :runtime_erx_lane_drv_c_erx_connections, title: "Runtime, `erx_lane_drv.c` and `erx_connections.erl`", severity: :low) {
+  body(text: """
+    Runtime, `erx_lane_drv.c` (`lane_open_parse`) and `erx_connections.erl`
+    (`open_introduced/4`): that a malformed `connection_up` still has its lane handles
+    closed rests on the two agreeing on word order: the driver takes the handles only once
+    all three words parse, and its open never uses the peer bell, so the agent writes a bad
+    handle as 0 and then the label as "-". Have the parser take each handle as its word
+    parses and refuse an introduced open with a null handle, so the agent needs only "-",
+    with a host test of the parser.
+    """).
+  tag(name: :bug).
+}

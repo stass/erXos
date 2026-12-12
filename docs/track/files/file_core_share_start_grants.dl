@@ -1,0 +1,16 @@
+item(id: :file_core_share_start_grants, title: "files, a spawn of a core open failed EIO: the startup message's grants walk had no core descriptor", severity: :high) {
+  body(text: """
+    posix_spawn with a descriptor dup2'd from a /tmp core open answered EIO: the child's
+    handler crashed in erx_program:send/2, whose grants walk (descriptor_grants/1) had no
+    clause for the startup message's {core, Index, Generation, Access}, after the image was
+    built and the share taken, so the requester's core read the handler's end as a start
+    that never answered (erx_prog_handler_core's child_down). test/host/erx_program_grants_test.rb,
+    which walks every descriptor case of abi/protocols/prog.txt, failed on it. The handler's
+    crash report does reach the log (erx_report's summary of the emulator's report), but
+    nothing orders it before the spawn's answer, and the programs cell stops the guest at
+    that answer, so its serial log ended before the report.
+    """).
+  see(target: "docs/design-programs.md#the-startup-message").
+  tag(name: :bug).
+  closed(as: :done, note: "descriptor_grants/1 grants nothing for a core open, a row of the session's file core; erx_program_grants_test passes again, and the programs cell's spawnio checks 15 and 16 pass on HVF 1-CPU").
+}

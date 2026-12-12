@@ -1,0 +1,13 @@
+item(id: :test_f2fs_listing_cost_grows_faster_than, title: "test, F2FS listing: cost grows faster than the tree on hostile shapes", severity: :medium) {
+  body(text: """
+    test, F2FS listing (`test/erlang/erx_f2fs_listing.erl`): cost grows faster than the tree on
+    hostile shapes. Each entry of an inode with K names carries its K-path link class, so K names cost
+    O(K^2) once the listing is copied or compared (3,000 links to one inode: about 500 MB flattened); a
+    class representative (the least stated path) would make it O(N) but changes the decided form. Each
+    entry holds its whole path, so a directory chain of depth d costs O(d^2) (depth 4,000: about 640 MB);
+    a bound on a path's joined length, refused in the walk, would cap it. A regular file is hashed once
+    per name, not per inode, and no listing bounds the bytes it folds, so a sparse file of F2FS's
+    largest size, or many links to it, ends only at the test's deadline.
+    """).
+  tag(name: :bug).
+}

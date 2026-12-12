@@ -1,0 +1,10 @@
+item(id: :parameter_kinds_copy_tools_lib_erx_abi, title: "`tools/lib/erx/abi_contracts.rb` `services`: the `allowed` parameter kinds copy...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/abi_contracts.rb` `services`: the `allowed` parameter kinds copy `mf_parameter_kind`'s
+    members, and the kind switches of `dom_boot_view.c`, `erx_domain_terms.c` and `tools/fuzz/manifest_fuzz.c` end
+    in `default:`, so a new kind is not a build failure where it is unhandled; derive `allowed` from the enum and
+    drop the `default:` cases. `Contracts.member_bound`'s enum may hold negative values, which fail safe at the
+    view but should be refused at the declaration.
+    """).
+  tag(name: :bug).
+}

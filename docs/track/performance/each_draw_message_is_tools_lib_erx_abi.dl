@@ -1,0 +1,5 @@
+item(id: :each_draw_message_is_tools_lib_erx_abi, title: "`tools/lib/erx/abi_emit_draw.rb`, `erx_draw_codec:decode/2`: each draw message is...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/abi_emit_draw.rb`, `erx_draw_codec:decode/2`: each draw message is decoded by a walk over its field table, a probe of about 1.6 us per `d` message against 0.012 us for one compiled binary match. Settled by a 64 KiB write of `d`, `s` and `y` messages against `erx_memdraw`'s time for it; fix: the generator emits a first clause per letter matching its fixed fields, keeping the walk for the failure offset.
+    """).
+}

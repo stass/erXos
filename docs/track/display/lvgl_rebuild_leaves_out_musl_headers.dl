@@ -1,0 +1,10 @@
+item(id: :lvgl_rebuild_leaves_out_musl_headers, title: "LVGL, rebuild: `display/lvgl/Makefile`'s `-MMD` leaves out musl's headers, which...", severity: :low) {
+  body(text: """
+    LVGL, rebuild (`tools/lib/erx/lvgl.rb`, `make_library`): `display/lvgl/Makefile`'s `-MMD` leaves out musl's
+    headers, which `library_flags` names with `-isystem`, and `library_directory` is keyed on the flags alone, so a changed
+    errno, signal or other musl header leaves `liblvgl.a`'s objects compiled against the old one. Key the objects on
+    `BuildMemo.tree_digest` of the sysroot's headers, as `NativeRuntime#sdk_root` and `Libcrypto#configuration_key` do,
+    without leaving one directory behind per header change.
+    """).
+  tag(name: :bug).
+}

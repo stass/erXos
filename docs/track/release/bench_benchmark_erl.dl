@@ -1,0 +1,8 @@
+item(id: :bench_benchmark_erl, title: "bench, the `erl` benchmark", severity: :medium) {
+  body(text: """
+    bench, the `erl` benchmark ([design-bench.md](docs/design-bench.md)): designed and not built; no
+    `bench/erx_erl_bench.erl` exists.
+    """).
+  see(target: "docs/design-bench.md").
+  tag(name: :planned_feature).
+}

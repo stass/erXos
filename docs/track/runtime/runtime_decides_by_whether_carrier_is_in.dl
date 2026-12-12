@@ -1,0 +1,8 @@
+item(id: :runtime_decides_by_whether_carrier_is_in, title: "Runtime, `net_adm:ping/1` decides by `erx_dist:select/1` whether the carrier is in use", severity: :low) {
+  body(text: """
+    Runtime, `net_adm:ping/1` (edit 28) decides by `erx_dist:select/1` whether
+    the carrier is in use; a node of this kernel under another `-proto_dist` answers
+    `pang` for an unconnected node at its own host without trying.
+    """).
+  tag(name: :bug).
+}

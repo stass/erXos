@@ -1,0 +1,11 @@
+item(id: :code_server_rest_inputs, title: "code server, the rest of its inputs", severity: :medium) {
+  body(text: """
+    code server, the rest of its inputs (`erlang/apps/erx/src/erx_code_agent.erl`,
+    `erxos_env/2`; `erlang/apps/erx_code/src/erx_code_target.erl`): the code server reads
+    its boot information's `supervised` flag and its runtime's limits, but no reader of the
+    domain's release manifest is built (blob by hash, and a release module's hash), so a blob
+    only the release holds is asked of `erx_code`, which ends the load as `invalid`. This
+    fails safe, and does not matter before `erx_code` sends loads to domains.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,10 @@
+item(id: :network_socket_starts_socket_start_that, title: "network, socket starts: a socket's start that crashes in init/1 answers the grantee...", severity: :low) {
+  body(text: """
+    network, socket starts (`erx_net_grant` act/3, `erx_udp_sock`, `erx_icmp_sock`, `erx_tcp_conn`): a socket's
+    start that crashes in init/1 answers the grantee `{error, {Reason, Stacktrace}}`, so internal terms cross to the
+    client domain before `erx_sock_admit` refuses them; map any start failure but the socket's own refusals to
+    `badarg` in the grant. The three also refuse with `{stop, Reason}` from init/1, which logs a crash report a
+    client can repeat at will; return `{error, Reason}` as `erx_tcp_listen` does.
+    """).
+  tag(name: :bug).
+}

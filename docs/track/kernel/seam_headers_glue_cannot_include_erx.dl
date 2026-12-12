@@ -1,0 +1,12 @@
+item(id: :seam_headers_glue_cannot_include_erx, title: "Seam headers the glue cannot include, `include/erx/core/`", severity: :low) {
+  body(text: """
+    Seam headers the glue cannot include, `include/erx/core/`: `bcm2711_pins.h`,
+    `vc_mailbox.h` and `vc_property.h` include `erx/abi.h`, `debug_log.h` includes
+    `erx/log.h` and `pm_wdt.h` includes `erx/watchdog.h`, none of which the core archive
+    copies into the seam, so Fiasco C++ glue cannot include them, and each declares
+    functions outside extern "C". Give each the generated seam header it needs, as
+    `abi_stop.h` serves `machine_stop.h`, wrap its prototypes, and take it off
+    `SEAM_UNCLEAN` in `test/host/core_archive_test.rb`.
+    """).
+  tag(name: :bug).
+}

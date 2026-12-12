@@ -1,0 +1,19 @@
+item(id: :liberx_kernel_interface_backend_api_h, title: "liberx and the kernel interface, `liberx/backend/api.h`", severity: :low) {
+  body(text: """
+    liberx and the kernel interface, `liberx/backend/api.h` (budget arguments): on the Fiasco backend a
+    caller names its own budget by `ERX_CAP_SELF`, a reserved value that no handle table holds. Every creator
+    above the backend (the runtime, its NIFs, the domain library) passes its boot information's budget, and
+    `erx_boot_info_build` writes `ERX_CAP_SELF` as the system page's. erXos's kernel has no such value: its
+    port writes the root's own budget capability there (`root_budget`, `abi/kernel.txt`), and changes the
+    Fiasco backend's own creators and musl's Fiasco thread seam, which pass
+    `ERX_CAP_SELF` because they run before the system page exists (`runtime_entry.c`'s library tables,
+    system group and device gives, `park_report.c`), launch a boot archive entry for a native test guest
+    (`launcher.c`), or create a thread in their own space, where the service does not charge the budget
+    but admission still checks it for `ALLOC` (`park.c`, `thread.c`'s reaper, and musl's `clone.c`, which
+    runs in every runtime and includes `liberx/backend/fiasco/thread.h`). The `fiasco-self-budget` chokepoint rule keeps a new
+    creator above the backend from passing `ERX_CAP_SELF`, but it reads a line at a time, so a cast, a variable or a call
+    split before its budget argument gets past it: generate its list of calls from the wire's rows that carry an
+    `arg budget`.
+    """).
+  tag(name: :bug).
+}

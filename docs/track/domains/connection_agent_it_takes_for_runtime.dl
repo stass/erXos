@@ -1,0 +1,9 @@
+item(id: :connection_agent_it_takes_for_runtime, title: "connection agent, `await_facets/0`: it takes `noproc` for a runtime that is no node...", severity: :low) {
+  body(text: """
+    connection agent, `await_facets/0` (`erlang/apps/erx/src/erx_connections.erl`): it takes `noproc` for a
+    runtime that is no node and answers at once, so in a domain whose boot page names a domain pid a missing agent
+    would let `kernel` start applications without their facets; the agent is registered in `start/2` and linked to
+    `net_kernel`, so nothing reaches that today. Decide "no node" from `erx_dist`'s boot record instead, with a test.
+    """).
+  tag(name: :planned_feature).
+}

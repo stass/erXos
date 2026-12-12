@@ -1,0 +1,14 @@
+item(id: :shell_rc_oracle_runner_residuals_for, title: "shell, the rc oracle runner's residuals, for trusted corpus scripts", severity: :low) {
+  body(text: """
+    shell, the rc oracle runner's residuals (`tools/lib/erx/rc_oracle.rb`), for
+    trusted corpus scripts: rc stays in the operator's session, so a script
+    can open `/dev/tty`; a program that leaves rc's process group escapes the
+    kill at the end, and a writer killed mid-write can add bytes after it;
+    a script that replaces `sigexit` can write a status report itself; the
+    build inherits the host's compiler environment (`CPATH`, `SDKROOT`),
+    which its record does not hold; `TZ` and the umask come from the host;
+    and programs see `fn#sigexit` and `PLAN9`, which the comparison with the
+    Erlang shell must leave out.
+    """).
+  tag(name: :planned_feature).
+}

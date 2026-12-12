@@ -1,0 +1,12 @@
+item(id: :bleuart_start_rows_erx, title: "bleuart, `erx_bleuart` and the start rows", severity: :medium) {
+  body(text: """
+    bleuart, `erx_bleuart` (`erlang/apps/erx_bleuart/src/erx_bleuart.erl:10-12`) and the start
+    rows (`erlang/apps/erx_starter/src/erx_starter_row.erl:29-33`): `erx_gatt_serial`'s attach answered
+    `unavailable` while the Bluetooth domain restarts ends `nus`'s handler, which ends the permanent
+    application and its session, and the start row past its intensity is a row that is down
+    (`erx_starter_sup.erl:38-40`). docs/design-recovery.md, "Services that listen", has a facet's client follow
+    the facet's successor; either the handler waits for the registry or start rows are paced as configured
+    domains are (`erx_domain_core:restart/5`).
+    """).
+  tag(name: :bug).
+}

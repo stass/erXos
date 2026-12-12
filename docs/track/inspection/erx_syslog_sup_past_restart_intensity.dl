@@ -1,0 +1,11 @@
+item(id: :erx_syslog_sup_past_restart_intensity, title: "erx_syslog_sup: past its restart intensity the log service stays down and the machine...", severity: :low) {
+  body(text: """
+    erx_syslog_sup ([design-log.md](design-log.md#service-lifetime-and-restart)): past its restart
+    intensity the log service stays down and the machine runs on, as without `erx_console`. Revisit at the security
+    closure ([plan.md](plan.md#m11-security-closure)), where a release build may prefer ending the machine with
+    a crash record.
+    """).
+  see(target: "docs/design-log.md#service-lifetime-and-restart").
+  see(target: "docs/plan.md#m11-security-closure").
+  tag(name: :planned_feature).
+}

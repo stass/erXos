@@ -1,0 +1,11 @@
+item(id: :storage_crash_state_oracle, title: "storage, the crash-state oracle", severity: :medium) {
+  body(text: """
+    storage, the crash-state oracle (`test/erlang/erx_fs_model.erl`, `aliases/3`): a short
+    alias found where a cut batch named a long name is matched to the first missing long name of its
+    directory in sorted order, not to the long name it was derived from, so a state holding two such
+    aliases can fail wrongly and any short-looking name can stand for any new long name; derive the
+    FAT basis name from each long name and match on it. The alias pattern also refuses short-name
+    characters such as `-` and `!`.
+    """).
+  tag(name: :bug).
+}

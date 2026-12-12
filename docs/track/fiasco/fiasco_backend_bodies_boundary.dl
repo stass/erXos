@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_bodies_boundary, title: "Fiasco backend, the bodies' boundary", severity: :medium) {
+  body(text: """
+    Fiasco backend, the bodies' boundary (`liberx/backend/fiasco/generated/wire.h`, `liberx/backend/core/handles.h`,
+    `tools/lib/erx/chokepoint_rules/fiasco_seam.rb`): a body file includes `wire.h`, which declares
+    `erx_fiasco_wire_dispatch`, and `object.h` declares `erx_fiasco_object_admit`, so a body could call either with a plan or a request of its own; and it includes
+    `core/handles.h`, whose index-taking table functions it cannot call only because it holds no table pointer.
+    Declare the dispatch and the admission entry in headers only `service.c`, `object.c` and the dispatch include and the table's raw functions in one only `handles.c`
+    and `object.c` include.
+    """).
+  tag(name: :security_residual).
+}

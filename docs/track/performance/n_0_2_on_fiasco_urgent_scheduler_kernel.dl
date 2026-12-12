@@ -1,0 +1,6 @@
+item(id: :n_0_2_on_fiasco_urgent_scheduler_kernel, title: "0.2 on Fiasco, the urgent scheduler's kernel entries", severity: :low) {
+  body(text: """
+    **0.2 on Fiasco, the urgent scheduler's kernel entries** (ERTS's urgent scheduler, [design-fiasco.md](design-fiasco.md#urgency)): another scheduler that queues it a process wakes it with a trigger of its wake bell and a thread switch, and it takes the deliveries queued at its thread with a wait whose deadline is zero, a kernel entry, at each of its process switches. Settled, once stage 3 is built, by counting both under the G5 workloads and in the Raspberry Pi 4's interrupt measurement, and timing each entry.
+    """).
+  see(target: "docs/design-fiasco.md#urgency").
+}

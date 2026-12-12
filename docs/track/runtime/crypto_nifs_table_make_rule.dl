@@ -1,0 +1,10 @@
+item(id: :crypto_nifs_table_make_rule, title: "crypto NIFs, table make rule", severity: :low) {
+  body(text: """
+    crypto NIFs, table make rule (`otp/erts/emulator/Makefile.in`, `driver_tab_crypto.c`): the table depends on the
+    archives' times, not on `ERX_CRYPTO_NIF_LIBS`'s value, and its empty-variable guard runs only when the table is remade.
+    An archive taken out of `DomainImageApps` leaves a stale table whose init function no link defines, so the link fails
+    closed, but on an undefined symbol that needs the runtime copy cleaned by hand. A stamp file of the variable's value as
+    a prerequisite would remake it.
+    """).
+  tag(name: :bug).
+}

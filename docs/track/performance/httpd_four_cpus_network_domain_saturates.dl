@@ -1,0 +1,21 @@
+item(id: :httpd_four_cpus_network_domain_saturates, title: "httpd on four CPUs, the network domain saturates and Linux is three times as fast", severity: :medium) {
+  body(text: """
+    **httpd on four CPUs, the network domain saturates in every multi-scheduler configuration.** On the
+    Raspberry Pi 4 (4 GB, netboot, `force_turbo=1`, the fixed `arm_freq`), the bench's `wire` walk, `httpd`
+    cell (`wrk` 4.2.0, 4 threads, 64 connections, GET /body, 7 s windows, median of three boots), the best
+    erXos configuration answers 3,765 a second (root's session on `@artifact.jit` at three schedulers, the
+    network domain at two), against 12,129 for stock OTP on Linux at four schedulers and 4,234 at one
+    (`~/erxos-history/bench-investigations/2026-12-12-httpd-cpu`, `2026-12-11-httpd-matched`). Every probe
+    boot with more than one scheduler shows the network domain's schedulers at 100 % busy and the session
+    at about 60 %. On QEMU HVF at one CPU (Apple M3 Max, QEMU 11.1.3, session on the JIT) one answer costs
+    about 61 us of the machine's CPU: the session 23 to 28 us, the network domain 34 to 38 us
+    (`2026-12-12-httpd-profile`). Linux's CPU per answer is unmeasured: the matched record has throughput
+    only, and its bound of 236 us an answer is unverified. Settled by one more run of the matched Linux
+    walk on the same Pi with CPU time per answer recorded (the server's and the kernel's softirq time), and
+    by the probe's msacc split on the Pi, so erXos's and Linux's microseconds per answer are compared on
+    one board. The fixes follow the split: the network domain's cost is the item
+    `network_domain_cost_per_answer_is_spread`, the session's the inets items.
+    """).
+  see(target: "docs/design-network-stack.md").
+  see(target: "docs/design-root-session.md").
+}

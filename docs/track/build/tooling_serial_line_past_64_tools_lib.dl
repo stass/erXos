@@ -1,0 +1,7 @@
+item(id: :tooling_serial_line_past_64_tools_lib, title: "tooling, `tools/lib/erx/qemu.rb`, `Transcript#consume_lines`: a serial line past 64...", severity: :medium) {
+  body(text: """
+    tooling, `tools/lib/erx/qemu.rb`, `Transcript#consume_lines`: a serial line past 64 KiB ends the boot, and a task's `write` can
+    send one with no newline, so that test reads unknown and the rest of its batch not run. Skip an overlong line instead of raising.
+    """).
+  tag(name: :stopgap_replacement).
+}

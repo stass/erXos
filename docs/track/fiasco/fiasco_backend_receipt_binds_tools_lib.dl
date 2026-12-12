@@ -1,0 +1,9 @@
+item(id: :fiasco_backend_receipt_binds_tools_lib, title: "Fiasco backend, `tools/lib/erx/pack_provenance.rb`: an `assembled` receipt binds its...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `tools/lib/erx/pack_provenance.rb`: an `assembled` receipt binds its artifact to
+    its components only by being written. The image packs `users/bin/.../sigma0` while Fiasco's audit
+    reads the unstripped `OBJ-.../sigma0`, so a stale installed `sigma0` would pass. The audit should
+    record the installed file and how it derives from the audited one.
+    """).
+  tag(name: :stopgap_replacement).
+}

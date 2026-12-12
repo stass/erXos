@@ -1,0 +1,14 @@
+item(id: :device_tree_reader_pci_host_bridge_in, title: "device-tree reader, a PCI host bridge's `ranges` in the give", severity: :medium) {
+  body(text: """
+    device-tree reader, a PCI host bridge's `ranges` in the give (`kernel/core/dt.c`;
+    [design-device-tree.md](design-device-tree.md#the-reader), "A PCI host bridge";
+    [design-pcie.md](design-pcie.md#dma)): the reader takes a host bridge's three-cell `dma-ranges`, cut at a
+    function's `dma_limit`, its `ranges` and `bus-range` (`erx_dt_bridge`) and the line its `interrupt-map` routes for
+    a closed place's pin; the give's window containment check needs the bridge's `ranges`. The
+    reader takes a closed place (`erx_dt_intx`) as valid, device below 32, function below 8 and pin 1 to 4; the
+    platform record's reader of a bridge's places (`PlatformRecord`'s `bridge_places`) refuses any other.
+    """).
+  see(target: "docs/design-device-tree.md#the-reader").
+  see(target: "docs/design-pcie.md#dma").
+  tag(name: :bug).
+}

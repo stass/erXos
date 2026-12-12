@@ -1,0 +1,11 @@
+item(id: :platforms_qemu_fw_cfg_device_virt, title: "platforms, QEMU `virt`'s fw-cfg device", severity: :low) {
+  body(text: """
+    platforms, QEMU `virt`'s fw-cfg device: check whether its node,
+    `qemu,fw-cfg-mmio`, offers the DMA interface on the pinned QEMU. If it
+    does, list it among the bus masters of the DMA contract; the system
+    manifest gives it to no domain
+    ([design-platforms.md](design-platforms.md#dma)).
+    """).
+  see(target: "docs/design-platforms.md#dma").
+  tag(name: :security_residual).
+}

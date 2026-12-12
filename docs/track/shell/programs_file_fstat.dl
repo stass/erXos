@@ -1,0 +1,17 @@
+item(id: :programs_file_fstat, title: "programs, `fstat` of a file", severity: :low) {
+  body(text: """
+    programs, `fstat` of a file (`liberx/program/file.c` `erx_prog_file_getattr`; abi/protocols/prog.txt
+    `stat`): `st_ino`, `st_dev` and `st_rdev` are not carried and read 0. `ino` and `rdev` need an unsigned
+    64-bit kind the frame profile does not have (`integer ... u64` is refused in a frame protocol, which keeps
+    a capability's spelling unique); `dev` is a `phash2` stand-in (`erx_file_remote`'s `major_device`), of no use
+    without `ino`, since a program pairs the two to tell files apart. `st_blksize` and `st_blocks` read 0 too,
+    though 9P's `getattr` gives both; `st_blocks` 0 beside a non-zero size reads as a sparse file to `du` and
+    libarchive. The description (`erx_file_description`, `file:read_file_info/2`) gives no nanoseconds, since
+    `#file_info{}` has no field for them and `erx_file_remote:file_info/2` drops the server's `*_nsec`, so the
+    reply's `atime_nsec`, `mtime_nsec` and `ctime_nsec` keys have no producer and every `tv_nsec` reads 0.
+    A time before 1970 is `EOVERFLOW` if a 9P server sends it as its two's complement in the `u64` field
+    (abi/protocols/9p.txt `atime_sec`), since `erx_file_remote` passes it on unsigned (unverified which
+    servers do).
+    """).
+  tag(name: :bug).
+}

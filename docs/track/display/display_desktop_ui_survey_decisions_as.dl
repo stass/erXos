@@ -1,0 +1,27 @@
+item(id: :display_desktop_ui_survey_decisions_as, title: "display and desktop, the UI survey's decisions as designed but not built", severity: :medium) {
+  body(text: """
+    display and desktop, the UI survey's decisions as designed but not built
+    ([research-ui-synthesis.md](research-ui-synthesis.md), section 8): `ctl`'s read with the last present's report with `TAKEN` and `SHOWN` apart, from the drivers' `flushed()`
+    answers and `info/1`'s `period`, and `erx_win:report/1`
+    ([design-display.md](design-display.md#the-window-tree)); the clipboard served only through the
+    keyboard window's grant within `windows_clipboard_ms` of a key or button there, a copy replacing the
+    clipboard whole at its close, and the manifest check's refusal of `clipboard` for a configured domain on a `single` display;
+    `erx_input`'s "seen before pressed" on every gesture's first down, from the displayed windows, with
+    `erx_screen`'s `{shown, D}` carrying each window's time of the last frame in which it gained pixels
+    ([design-display.md](design-display.md#the-input-router)); `erx_png` reading the
+    colour-space chunks as sRGB; the theme's sizes as
+    logical pixels at the window's scale. Each is small and lands with the next change to its module.
+    Transitions ([Motion](design-desktop-programs.md#motion)) come after the basic desktop runs,
+    widgets first; window transitions wait for a Raspberry Pi measurement of a moving window. The trusted
+    overlay on the reserved chord and the `windows` grant's `principal` come with the login design, and
+    the window tree's inspection path with its first reader, carrying `erx_ui_model:public/1`'s tree under
+    the visibility class `display`, with the `inspect` grant's `principal` beside its scope
+    ([design-live.md](design-live.md#inspection)).
+    """).
+  see(target: "docs/research-ui-synthesis.md").
+  see(target: "docs/design-display.md#the-window-tree").
+  see(target: "docs/design-display.md#the-input-router").
+  see(target: "docs/design-desktop-programs.md#motion").
+  see(target: "docs/design-live.md#inspection").
+  tag(name: :planned_feature).
+}

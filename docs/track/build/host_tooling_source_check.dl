@@ -1,0 +1,13 @@
+item(id: :host_tooling_source_check, title: "host tooling, the source check", severity: :medium) {
+  body(text: """
+    host tooling, the source check (`tools/lib/erx/checks.rb`):
+    `Runner` writes a child's stdout and stderr to one log, so the check
+    finds a git warning only because it breaks the NUL-terminated listing.
+    That catches every warning git prints, but a git that skipped an
+    unreadable directory without a warning would shrink the file set
+    silently; git 2.50 warns, and the oldest git that does is unconfirmed.
+    Give `Runner` a separate stderr log and require it to be empty, so the
+    guarantee holds whatever git version is installed.
+    """).
+  tag(name: :bug).
+}

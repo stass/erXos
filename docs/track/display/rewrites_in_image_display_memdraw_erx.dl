@@ -1,0 +1,10 @@
+item(id: :rewrites_in_image_display_memdraw_erx, title: "`display/memdraw/erx_memdraw.c`: `clip` rewrites `flags` and `clipr` in an image's...", severity: :medium) {
+  body(text: """
+    `display/memdraw/erx_memdraw.c`: `clip` rewrites `flags` and `clipr` in an image's shared `Memimage`
+    while another process may be drawing from it, a C11 data race that is memory-safe only because
+    `erx_memdraw_draw` and `shape_begin` each copy every header once and check the copy whole. Take the replicate
+    bit and clip rectangle out of the shared header (kept by the image's owner and passed to each call, or a
+    per-image record `clip` replaces whole), so the header is immutable after `alloc` and no copy is needed.
+    """).
+  tag(name: :stopgap_replacement).
+}

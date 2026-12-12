@@ -1,0 +1,6 @@
+item(id: :apps_copy_into_read_at_mount_package_go, title: "apps, a copy into `/apps` and a read at a mount of a package go through the system domain", severity: :low) {
+  body(text: """
+    **apps, a copy into `/apps` and a read at a mount of a package go through the system domain.** A package's bytes cross from the administrator's session to the system domain's `apps` tree and on to the storage domain, and a read at a mount of `/apps/NAME.app` comes back the same way, each block through a fid `erx_pkg_io` opens for it ([design-packaging.md](design-packaging.md#apps)). Settled by `cp` of a 32 MiB package into `/apps` and `cat` of a 28 MiB file at its mount, under HVF. Fixes: larger writes and reads per message; a fid held per open package.
+    """).
+  see(target: "docs/design-packaging.md#apps").
+}

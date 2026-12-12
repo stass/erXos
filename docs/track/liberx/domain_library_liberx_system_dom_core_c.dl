@@ -1,0 +1,8 @@
+item(id: :domain_library_liberx_system_dom_core_c, title: "the domain library, `liberx/system/dom_core.c`", severity: :low) {
+  body(text: """
+    the domain library, `liberx/system/dom_core.c`: each of the five plan entries zeroes the plan
+    itself before `dom_plan`, which relies on it for the refusal and every field it fills; one private
+    helper that zeroes and then plans would make a sixth entry unable to forget it.
+    """).
+  tag(name: :bug).
+}

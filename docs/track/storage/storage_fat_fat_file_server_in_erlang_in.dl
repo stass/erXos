@@ -1,0 +1,11 @@
+item(id: :storage_fat_fat_file_server_in_erlang_in, title: "storage, FAT: a FAT file server in Erlang, in a storage domain that holds only its own...", severity: :medium) {
+  body(text: """
+    storage, FAT: a FAT file server in Erlang, in a storage domain
+    that holds only its own partition's window, for removable media and for
+    exchanging files with other machines. Booting and updates need none: the
+    firmware reads the slots' FAT, and an update writes whole slot images
+    ([design-storage.md](design-storage.md)).
+    """).
+  see(target: "docs/design-storage.md").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :pi_board_pass_storage_domain_unit_sd, title: "Pi board pass, the storage domain's `sd` unit", severity: :low) {
+  body(text: """
+    Pi board pass, the storage domain's `sd` unit (docs/design-storage.md, "The SD controller's line"): no
+    driver quiets the legacy SD controller `/soc/mmc@7e300000`, which shares EMMC2's line 158, so if the firmware
+    leaves its interrupts enabled and it asserts the line, EMMC2's line owner is woken on every delivery. Check on
+    the board that the line is quiet with EMMC2 idle; if not, the design must say who quiets the legacy controller.
+    """).
+  tag(name: :stopgap_replacement).
+}

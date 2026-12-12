@@ -1,0 +1,13 @@
+item(id: :tests_manifest_edits_domain_tests, title: "tests, the manifest edits of the domain tests", severity: :low) {
+  body(text: """
+    tests, the manifest edits of the domain tests (`test/fixtures/manifest_context.rb`, `DOMAIN_ROWS`
+    and `SESSION_FACETS`; `test/host/manifest_check_test.rb`, `dom_planner_test.rb` and
+    `boot_manifest_test.rb`, their login_keys rows): each test removes the development manifest's
+    configured domains and session grants through its own hand-written list of record patterns, so a new
+    service or grant must be added to every list, and a list that files a row under the wrong kind fails
+    only in the test that feeds it the other kind of source. Derive the removals from the manifest's
+    structure instead, as `Manifest::Edit.without_sessions` already does for session grants: drop a
+    configured domain with the services it serves and every facet granting them.
+    """).
+  tag(name: :bug).
+}

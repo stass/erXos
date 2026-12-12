@@ -1,0 +1,11 @@
+item(id: :erxos_kernel_seats_sched_erx_thread, title: "erXos's kernel, `kernel/sched` and `erx_thread_create`, seats", severity: :medium) {
+  body(text: """
+    erXos's kernel, `kernel/sched` and `erx_thread_create`, seats
+    ([design-runtime.md](design-runtime.md#cpus-and-threads)): `erx_seat_cpu` (`kernel/core/seat.c`) places
+    each thread on Fiasco, where the root calls it, but erXos's kernel does not call it yet. `erx_thread_create`
+    assigns the slot and sets the thread's home to `erx_seat_cpu` of its group's run, and `erx_group_configure`
+    sets each member's home again when the run moves, with the affinity case of the design's tests.
+    """).
+  see(target: "docs/design-runtime.md#cpus-and-threads").
+  tag(name: :planned_feature).
+}

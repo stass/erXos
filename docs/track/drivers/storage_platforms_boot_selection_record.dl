@@ -1,0 +1,15 @@
+item(id: :storage_platforms_boot_selection_record, title: "storage and platforms, the boot-selection record", severity: :medium) {
+  body(text: """
+    storage and platforms, the boot-selection record: the slot
+    writer sees the record as one sector, while the Pi firmware reads it
+    through FAT metadata in the same partition, so a damaged directory entry
+    leaves erXos seeing a valid record while the firmware boots its default
+    forever. Have the slot writer verify the record through the FAT
+    structures the firmware walks, and test a damaged entry on the board
+    ([design-storage.md](design-storage.md#system-updates),
+    [design-platforms.md](design-platforms.md#slots-and-the-boot-selection-record)).
+    """).
+  see(target: "docs/design-storage.md#system-updates").
+  see(target: "docs/design-platforms.md#slots-and-the-boot-selection-record").
+  tag(name: :bug).
+}

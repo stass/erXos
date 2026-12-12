@@ -1,0 +1,8 @@
+item(id: :no_seeded_fault_shows_root_prefix, title: "`test/erlang/erx_path_fuzz.erl`: no seeded fault shows the root-prefix property...", severity: :low) {
+  body(text: """
+    `test/erlang/erx_path_fuzz.erl`: no seeded fault shows the root-prefix property catches anything, seeds
+    are matched by `mismatch` rather than by the case the design names, the differential never reaches
+    `enametoolong`, and every entry lies over one tree.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :build_checks_rule_limits_which_files, title: "build checks, `contiguous-create-callers`: the rule limits which files call...", severity: :low) {
+  body(text: """
+    build checks, `contiguous-create-callers` (`tools/lib/erx/chokepoint_rules/fiasco_seam.rb`): the rule
+    limits which files call `erx_mem_create_contiguous`, not where the range comes from, so a hand-built
+    `erx_mem_dma_range_t` in `runtime_entry.c` or `dom_apply.c` would pass, and `erx_boot_dma_range` is the one
+    builder by convention. Forbid the type's initialisers outside `boot_manifest.c`, the backends and the guests.
+    """).
+  tag(name: :stopgap_replacement).
+}

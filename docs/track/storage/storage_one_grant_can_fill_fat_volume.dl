@@ -1,0 +1,7 @@
+item(id: :storage_one_grant_can_fill_fat_volume, title: "storage, one grant can fill a FAT volume's table of holds", severity: :medium) {
+  body(text: """
+    storage, one grant can fill a FAT volume's table of holds (`erx_media_volume:room/1`): the table holds 115 holds at 2 MiB, a quarter of the bound at the dearest hold's cost, shared by every grant, the mount's root hold among them, so a client in any domain that keeps 114 fids on distinct files, or that many grants walking one file, makes every other grant's walk, its attach to the volume's root included, answer `enfile` until it clunks; and a grant can learn how many holds the others keep by walking until `enfile`. A cap on one grant's holds, below the table's, is the fix the design would need to state; a walk past that cap would answer `emfile`, as a request beyond any of a grant's own bounds does ([design-files.md](design-files.md), "Bounds"), and `enfile` would stay the answer of the shared table alone.
+    """).
+  see(target: "docs/design-files.md").
+  tag(name: :bug).
+}

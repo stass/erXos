@@ -1,0 +1,19 @@
+item(id: :n_0_2_on_fiasco_raspberry_pi_4_hardware, title: "0.2 on Fiasco, the Raspberry Pi 4's hardware watchdog", severity: :high) {
+  body(text: """
+    0.2 on Fiasco, the Raspberry Pi 4's hardware watchdog (`liberx/backend/fiasco/watchdog_thread.c`,
+    `liberx/backend/fiasco/pm_wdt.c`, `config/platforms/raspi4b.json`): on every boot the root's watchdog thread
+    arms the BCM2711's power-management watchdog with a 4 s timeout and reloads it at every step, through a window
+    of a platform unit only the root maps, so a hang of Fiasco or of the root resets the board, into the committed
+    slot after a trial boot ([design-fiasco.md](design-fiasco.md#the-watchdog)); its registers come from the
+    clean-room facts record in `hw/svd/pm_wdt/pm_wdt.svd`. Open, for 0.2:
+    (1) the cases on the board's manual checklist, not run on 0.1's published card: a development image whose
+    root stops its watchdog thread once it armed the watchdog resets within the timeout and boots again; seeded:
+    the arming skipped, so the board stays hung;
+    (2) a requested off: the design has no end stop the watchdog, so a requested off on the Pi reboots the board
+    about 4 s later, but on 0.1's card `halt` leaves the board halted until its power is cycled. Find what stops
+    the watchdog or keeps its reset from taking effect, and make the board and the design agree, with the
+    checklist's case that after a requested off the board restarts within about 5 s, or its replacement.
+    """).
+  see(target: "docs/design-fiasco.md#the-watchdog").
+  tag(name: :major_initiative).
+}

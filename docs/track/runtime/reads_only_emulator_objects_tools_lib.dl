@@ -1,0 +1,7 @@
+item(id: :reads_only_emulator_objects_tools_lib, title: "`tools/lib/erx/runtime_seam.rb`: `check_elf_objects` reads only the emulator's objects...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/runtime_seam.rb`: `check_elf_objects` reads only the emulator's objects and six named libraries, unlike the hosted
+    check, which reads the executable, so a library added only to the native link can import an unlisted name. Derive the list from the root's link input list (LLD's `--trace`).
+    """).
+  tag(name: :bug).
+}

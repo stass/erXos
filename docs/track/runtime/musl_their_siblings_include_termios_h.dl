@@ -1,0 +1,12 @@
+item(id: :musl_their_siblings_include_termios_h, title: "musl, `musl/include/termios.h`: `TCSANOW`, `TCIFLUSH` and `TCOOFF` and their siblings...", severity: :low) {
+  body(text: """
+    musl, `musl/include/termios.h`: `TCSANOW`, `TCIFLUSH` and `TCOOFF` and their siblings are FreeBSD's
+    numbers (`include/termios.h:59-72`) copied by hand, and `TCSASOFT` is missing (musl's `tcsetattr` refuses
+    any action above `TCSAFLUSH`). No seam reads them yet: the terminal relay serves `tcflush` and `TCSAFLUSH`
+    (design-shell.md, "The terminal relay's protocol"), but the program protocol's `tty` message is not
+    built, so `tcgetattr`, `tcsetattr`, `tcflush` and `tcflow` fail with `ENOTTY` in a program and `ENOSYS`
+    in the root domain. Move them into `abi/termios.txt` when the program protocol
+    carries them, so the seam's decoder reads the same numbers.
+    """).
+  tag(name: :stopgap_replacement).
+}

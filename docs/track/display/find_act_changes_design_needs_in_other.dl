@@ -1,0 +1,19 @@
+item(id: :find_act_changes_design_needs_in_other, title: "find and act, changes its design needs in other designs, not yet made in them", severity: :medium) {
+  body(text: """
+    find and act, changes its design needs in other designs ([design-find-act.md](design-find-act.md)),
+    not yet made in them:
+    * The inspection schema: a segment type `app_name` for `apps *app_name`, marked `present app`.
+    * design-shell: `service` declares `-erx_args([app])`; commands that take a pid, a domain or another
+      presentation first declare it, so the Services offers find them. The variables a session's shell starts
+      with, `$home` among them, are one value both the shell and `erx_act_run` start from (the [Medium] shell item
+      on `$home`). A job whose evaluator a session process other than a terminal's shell starts with
+      `erx_job:spawn/1`, an act, is ended as any job is and listed by no terminal's `jobs`.
+    * design-files: narrowing for a program refuses, with `EACCES`, a writable root that lies within the session's
+      `lib` directory or contains it, judged on the root's path on its grant; the same holds for a command domain
+      that `within` narrows.
+    * design-apps: which sessions may read the start table's row names in a release build (the [Medium] item on
+      `[apps]` below).
+    """).
+  see(target: "docs/design-find-act.md").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,18 @@
+item(id: :runtime_system_domain_queue_domain, title: "Runtime, the system domain's queue to a domain", severity: :medium) {
+  body(text: """
+    Runtime, the system domain's queue to a domain (edit 10 of design-runtime.md,
+    `otp/erts/emulator/beam/dist.c` `erts_dsig_prepare` and `erts_dsig_send`): not built.
+    `system_queue` is read by the manifest tools only, and a system process that sends to a
+    domain whose connection is busy is suspended like any sender (the suspend on
+    `ERTS_DE_QFLG_BUSY` in `erts_dsig_send`), so a domain that stops draining can stall a
+    system service. The domain pid (`erx_domain_pid:send_or_stop/5`) sends with `nosuspend`,
+    so a busy connection refuses its message instead, and `erx_code` does the same from
+    package 2 of docs/track/domains's "start loads to supervised domains" (design-live.md, "The
+    effect layer"), and the ordered end (erx_machine) sends each freezing checkpoint from a
+    short-lived process of its own, so a suspended send holds only that process; the other
+    system processes that send to domains have not been checked.
+    The edit needs no change in those two: a system domain that suspends no sender refuses
+    no `nosuspend` send.
+    """).
+  tag(name: :bug).
+}

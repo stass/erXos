@@ -1,0 +1,9 @@
+item(id: :pin_control_lines_config_txt_gpio, title: "pin control, `config.txt`'s `gpio=` lines", severity: :low) {
+  body(text: """
+    pin control, `config.txt`'s `gpio=` lines (`tools/lib/erx/boot_partition.rb`): delete them with `erx_pins`'
+    landing ([design-pinctrl.md](design-pinctrl.md#decisions), 3), once it is settled whether the probe card or a native
+    partial boot, which run no pin driver, needs the host link.
+    """).
+  see(target: "docs/design-pinctrl.md#decisions").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,8 @@
+item(id: :docs_it_counts_system_connection_in, title: "docs, `docs/design-domains.md`: it counts the system connection in a domain's...", severity: :low) {
+  body(text: """
+    docs, `docs/design-domains.md` ("connections" quota): it counts the system
+    connection in a domain's `connections` quota; the library (`life_connections`) and
+    design-system.md do not, and property 12 enforces the library's reading.
+    """).
+  tag(name: :bug).
+}

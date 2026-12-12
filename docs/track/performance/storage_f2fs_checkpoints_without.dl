@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_checkpoints_without, title: "storage, F2FS checkpoints without journals, the 512-block charge, and mount time", severity: :low) {
+  body(text: """
+    **storage, F2FS checkpoints without journals, the 512-block charge, and mount time** ([design-f2fs.md](design-f2fs.md#checkpoints)): every checkpoint writes whole NAT and SIT blocks per changed entry, runs whenever the epoch's charge reaches 512 blocks, and a mount reads the whole SIT, node segment footers when the pack lacks node summaries, and the chain, rewriting every replayed node. Settled by blocks written and checkpoints per second over the file-semantics corpus and an untar of many small files, and mount time of an 8 GiB volume empty, full and with a long chain. Fixes: NAT and SIT journals, node summaries in every pack, a charge bound and room reserve that grow with the volume.
+    """).
+  see(target: "docs/design-f2fs.md#checkpoints").
+}

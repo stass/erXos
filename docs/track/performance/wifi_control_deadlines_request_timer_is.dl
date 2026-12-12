@@ -1,0 +1,5 @@
+item(id: :wifi_control_deadlines_request_timer_is, title: "WiFi, control deadlines: a request's `bwfm_control_ms` timer is not cancelled when its...", severity: :low) {
+  body(text: """
+    WiFi, control deadlines (`erx_bwfm_bus`): a request's `bwfm_control_ms` timer is not cancelled when its reply comes, so each request leaves a timer and later a message and a core call, as many alive as requests in 2.5 s: one at bring-up, more once `erx_bwfm_mlme` and the CLM load make requests. Settled by counting timers and stray messages over the CLM load and a join on the board; if they show, the process keeps the one timer and cancels it at the reply.
+    """).
+}

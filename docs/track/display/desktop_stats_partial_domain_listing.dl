@@ -1,0 +1,9 @@
+item(id: :desktop_stats_partial_domain_listing, title: "desktop, stats: a partial domain listing keeps the rows it does not name and never...", severity: :medium) {
+  body(text: """
+    desktop, stats (`erlang/apps/erx_desk/src/erx_desk_stats_core.erl`, `domains/3`): a partial domain
+    listing keeps the rows it does not name and never asks for them again, and the inspector's listing stays
+    partial while there are more domains than a page, so a domain that ends unlisted keeps an `unknown` row and its
+    rings for the window's life. Asking `[domains, Id]` for each kept row would let its `{error, scope}` end it.
+    """).
+  tag(name: :planned_feature).
+}

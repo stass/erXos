@@ -1,0 +1,11 @@
+item(id: :kernel_platforms_store_tracking, title: "kernel and platforms, store tracking", severity: :low) {
+  body(text: """
+    kernel and platforms, store tracking: measure which accelerators
+    and boards report `FEAT_HAFDBS` (`ID_AA64MMFR1_EL1.HAFDBS`), so that
+    store tracking uses hardware dirty-state management where it exists
+    and write-protect faults elsewhere
+    ([design-arch-aarch64.md](design-arch-aarch64.md#translation)).
+    """).
+  see(target: "docs/design-arch-aarch64.md#translation").
+  tag(name: :bug).
+}

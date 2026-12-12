@@ -1,0 +1,11 @@
+item(id: :apps_start_app_session_2, title: "apps, the start of an app's session", severity: :medium) {
+  body(text: """
+    apps, the start of an app's session (`erx_domain:start_app/2`, `erx_domain_srv`):
+    an image package's place on the `system` grant is written in `erx_principal:place/2` and again in
+    `erx_pkg_medium` (`place/2`, `on_system/1`, the grant tuple itself is `erx_facets:file_grant/2`'s alone); the
+    `app-starters` chokepoint repeats `start-callers`' call forms; `start_app/2` lets a console
+    facet through to the planner; a record can be sent when the `packages` grant failed (fails safe at the mount);
+    a keeper's stop waits without bound for its session's end.
+    """).
+  tag(name: :major_initiative).
+}

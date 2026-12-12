@@ -1,0 +1,10 @@
+item(id: :login_user_names_move_into_application, title: "login, user names: move `erx_ident` into the `erx` application, its bound from...", severity: :low) {
+  body(text: """
+    login, user names ([design-login.md](design-login.md#operations)): move `erx_ident` into the `erx`
+    application, its bound from `identifier_max`, so a front end's prompt checks a user name as the facet
+    does; and bound the names of principals with a session template in the manifest check, since a
+    principal named in 62 or 63 bytes has a session name `NAME_N` that is no identifier.
+    """).
+  see(target: "docs/design-login.md#operations").
+  tag(name: :planned_feature).
+}

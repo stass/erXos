@@ -1,0 +1,19 @@
+item(id: :kernel_deletion_core_delete_c, title: "Kernel deletion core, `kernel/core/delete.c`", severity: :medium) {
+  body(text: """
+    Kernel deletion core, `kernel/core/delete.c`: a budget's own
+    object finishes its destroy (its put handed out) before the
+    budget-death walk empties its `att_charged`, so for a budget the put
+    does not wait for every attachment field as the teardown contract
+    says; the record is freed only at its object's last put, after the
+    walk's reference and the one its counters hold until the tombstone's
+    put, so nothing is freed early. Making the walk the teardown's last part for `ERX_K_BUDGET`, a
+    part `erx_delete_step` hands out, would make the order hold by
+    construction. The carve's caller puts the child's header on the
+    parent's list in a second hold of the parent's lock, so a parent
+    destroyed in between leaves the caller to close the child; passing the
+    object store to `erx_budget_carve` would put both in one hold. The
+    deletion model (`test/fixtures/delete_model.c`) does not yet walk a
+    child budget or a space's tables.
+    """).
+  tag(name: :bug).
+}

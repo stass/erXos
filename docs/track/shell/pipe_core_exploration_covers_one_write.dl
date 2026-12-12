@@ -1,0 +1,32 @@
+item(id: :pipe_core_exploration_covers_one_write, title: "The pipe core's exploration covers one write end with one or two read ends and two...", severity: :medium) {
+  body(text: """
+    The pipe core's exploration (`test/fixtures/pipe_explore.c`)
+    covers one write end with one or two read ends and two write ends with
+    one read end. Still to come: three write ends with one read end, where
+    the second look covers two lanes the first found empty (with one-byte
+    records it did not finish in 25 minutes at -O2 on an Apple Silicon
+    host, nor in 400 s with one read, so it needs a further reduction); the shapes with several
+    write ends and several read ends at once; the co-readers' loss with
+    bytes to read (`coread-lost` explores it with nothing written: with a
+    byte, the loss report pending at each party keeps every step of the
+    others in play, and the run did not finish in minutes); the bound of
+    PI6, that another writer delays a record by at most two lanes'
+    capacity, which the model's lengths never reach and no property
+    checks; a merge shape with a read shorter than a record, so that a
+    partly claimed record of one write end must beat a smaller key in
+    another lane; a check at each landing of a reader's `rpos` or `cur`
+    store that the reader holds the lock, which the reduction treating
+    their loads as local assumes, and claims checked against the owner as
+    the claimer sees it, its own buffered release included; renumbering
+    the steps' private clock readings in `forget` instead of zeroing them,
+    which holds only while the core reads them where it does now; the
+    look's order, the clock read before the acquire copy of `wpos`, on
+    which the mark rests: an acquire load does not hold an earlier counter
+    read before it on AArch64, so `erx_clock_ns` as `liberx/program/pipe.c`
+    calls it needs checking for the barrier, and a litmus test; and the instrumented
+    `erx_shm_copy` that fails on a second read of one field in one step,
+    which belongs to the effect layers that copy (`liberx/program/pipe*`,
+    the pipe NIF), since the steps read no page.
+    """).
+  tag(name: :security_residual).
+}

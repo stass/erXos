@@ -1,0 +1,6 @@
+item(id: :network_reassembled_datagram_copied, title: "network, a reassembled datagram copied and decoded again", severity: :low) {
+  body(text: """
+    **network, a reassembled datagram copied and decoded again** ([design-network-stack.md](design-network-stack.md#ipv4-and-arp)): `erx_ip4_reass` and `erx_ip6_reass` return a completed datagram as one copy of up to 64 KiB, which the codec decodes again. Settled by CPU per byte of a fragmented UDP receive against handing over the fragments without the copy.
+    """).
+  see(target: "docs/design-network-stack.md#ipv4-and-arp").
+}

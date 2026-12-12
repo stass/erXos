@@ -1,0 +1,13 @@
+item(id: :runtime_any_process_domain_can_open_with, title: "Runtime, `erx_lane_drv.c`: any process of a domain can open `erx_lane` with handle...", severity: :low) {
+  body(text: """
+    Runtime, `erx_lane_drv.c` (`lane_start`): any process of a domain can open
+    `erx_lane` with handle numbers of its choosing, and the port closes the introduced form's
+    three at its end, the boot page's system-connection handles included, and a refused
+    `erx_area:map/4` closes the slot it was handed, whatever it holds. The `area-mappers`
+    check makes the agent `map/4`'s only caller in the tree's sources, but not for code
+    loaded at run time. The authority is not new (the same open maps those objects) and stays
+    within the domain; the NIF and the driver's open refusing every caller but the process
+    registered as `erx_connections` would close it.
+    """).
+  tag(name: :bug).
+}

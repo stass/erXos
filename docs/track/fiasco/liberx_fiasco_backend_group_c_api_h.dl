@@ -1,0 +1,11 @@
+item(id: :liberx_fiasco_backend_group_c_api_h, title: "liberx Fiasco backend, `liberx/backend/fiasco/group.c` and `liberx/backend/api.h`", severity: :low) {
+  body(text: """
+    liberx Fiasco backend, `liberx/backend/fiasco/group.c` (`erx_fiasco_group_admit`) and
+    `liberx/backend/api.h` (`erx_thread_create`): a group argument of `ERX_CAP_SELF` is `ERX_ESTALE`, because
+    admission has no SELF case and `ERX_CAP_NULL` alone means no group; api.h says so. The rule for SELF as a
+    group (the caller's own group, or refused) belongs to the generated admission plan of the group and
+    thread calls ([design-fiasco.md](design-fiasco.md#handles)); decide it there and state it in api.h.
+    """).
+  see(target: "docs/design-fiasco.md#handles").
+  tag(name: :bug).
+}

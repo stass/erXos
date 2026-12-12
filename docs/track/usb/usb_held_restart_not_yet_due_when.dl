@@ -1,0 +1,8 @@
+item(id: :usb_held_restart_not_yet_due_when, title: "USB, a held restart not yet due when a sibling resets the port", severity: :low) {
+  body(text: """
+    USB, a held restart not yet due when a sibling resets the port (`erx_usb_bus_core`, `next_run/2`, `take/7`):
+    a run held with `By = port` resets the port again when it falls due, ending the sibling's fresh instance uncounted.
+    After a reattach, turn a not-yet-due `{held, At, port, Name}` into a start.
+    """).
+  tag(name: :bug).
+}

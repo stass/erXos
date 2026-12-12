@@ -1,0 +1,8 @@
+item(id: :readability_no_mutant_keeps_fresh_mark, title: "readability, `liberx/backend/core/vm_table.c`: no mutant keeps a fresh mark past its...", severity: :low) {
+  body(text: """
+    readability, `liberx/backend/core/vm_table.c`: no mutant keeps a fresh mark past its call (`page_move`'s
+    rewrite), which needs a second call refused later in its range over a page the first committed; `count_takes`
+    keeps its own walk over the runs beside `pages_walk`.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,14 @@
+item(id: :runtime_agent_serves_every_record_in, title: "Runtime, `erx_connections.erl` `records/3`: the agent serves every record in turn and...", severity: :medium) {
+  body(text: """
+    Runtime, `erx_connections.erl` `records/3`: the agent serves every record in
+    turn and waits inside a finish, which may pause on a process of the domain at its queue
+    quota (design-runtime, "Closing"), the agent itself included when a peer handed its pid
+    floods it, so one paused finish holds the domain's answers about every other peer, and
+    with them those connections' objects and quota. No queue quota is set by default, so
+    nothing pauses yet; before edit 15 lands, exempt the agent from the quota or make the
+    finish asynchronous (a finishing phase in `Held`, `erx_lane_finished` and the `DOWN`
+    matched in `records/3`). The test hold (control command 4) can also be set again during
+    a finish, which then never ends; refuse it on a finishing port.
+    """).
+  tag(name: :bug).
+}

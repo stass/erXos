@@ -1,0 +1,8 @@
+item(id: :step_4_medium_reader_refuses_table_on, title: "Step 4's medium reader refuses the table on a failed read of any sector...", severity: :low) {
+  body(text: """
+    Step 4's medium reader refuses the table on a failed read of any sector `erx_media_table`
+    asks for, and hands it only 512-byte sectors: `read/2` has no way to be told a sector is
+    unreadable, so a read answered as zeros would make a failed sector 0 read as no table.
+    """).
+  tag(name: :major_initiative).
+}

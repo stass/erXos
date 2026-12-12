@@ -1,0 +1,21 @@
+item(id: :runtime_system_domain_safe_decode, title: "runtime, the system domain's safe decode", severity: :medium) {
+  body(text: """
+    runtime, the system domain's safe decode (edit 9 of
+    [design-runtime.md](design-runtime.md), `erts_proc_sig_decode_dist` in
+    `otp/erts/emulator/beam/erl_proc_sig_queue.c`, `erts_net_message` in `dist.c`):
+    * Each message family a domain sends the system domain keeps its atoms within
+      what the system domain holds by hand: the ready report's provides cross as
+      binaries, a mint's refusal as `refused`, a lost connection's reason through
+      `lost_reason/1`. A family that names a sender's own atom loses the message
+      silently, its caller waiting out a timeout; a facet forwarding to a service
+      in another domain whose replies name such atoms would hold its in-flight
+      slots until it answers `busy`. Declaring each family's closed atom set in
+      `abi/protocols` would make this hold by construction; the count is global,
+      not per connection.
+    * `{erx_foreign_reason, Bin}` carries the reason's whole encoding; system-domain
+      code that decodes Bin with `binary_to_term/1` without `[safe]` makes the
+      atoms D5 forbids, and no check holds that.
+    """).
+  see(target: "docs/design-runtime.md").
+  tag(name: :security_residual).
+}

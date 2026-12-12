@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_native_lock_in_no_landing_gate_suite, title: "Fiasco backend, `test/guest/native_lock`: the lock's cases are in no QEMU suite of the landing gate", severity: :low) {
+  body(text: """
+    Fiasco backend, `test/guest/native_lock` (`tools/lib/erx/native_lock.rb`): the lock's cases are in no QEMU
+    suite of the landing gate, though [Verification](design-fiasco.md#verification) lists `native_lock` as one on four
+    CPUs; only `make check-native-seeds` boots them, unseeded and with their three seeds, on one CPU. A
+    `tools/lib/erx/qemu_suites/native_lock.rb` like `native_space.rb`'s would put them in the gate.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+  tag(name: :bug).
+}

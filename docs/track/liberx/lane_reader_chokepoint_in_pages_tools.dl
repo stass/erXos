@@ -1,0 +1,21 @@
+item(id: :lane_reader_chokepoint_in_pages_tools, title: "Lane reader chokepoint, `lane-pages-reader` in `tools/lib/erx/chokepoint_rules/`", severity: :medium) {
+  body(text: """
+    Lane reader chokepoint, `lane-pages-reader` in
+    `tools/lib/erx/chokepoint_rules/`: a text rule over the names of a
+    lane's layouts, so untyped pointer arithmetic on a side's address (the
+    public `peer_side` and `own_side` of `erx_lane_reader_t` and
+    `erx_lane_writer_t`, or the mapping a runtime made) escapes it, as does a
+    name a macro pastes together (`erx_lane_ ## hdr`), and inside
+    `liberx/erx_lane.c` that only `erx_lane_take`'s path loads from the
+    producer's side and only `erx_lane_put`'s from the consumer's is held by
+    review.
+    It reads a listed set of inherited trees (OTP, musl, Fiasco
+    kernel), so a new in-tree import that runs in a domain, such as toybox,
+    is outside it until listed; read every listed file less named
+    exclusions instead. Close it by construction once the mapping calls
+    exist: `erx_lane.c` maps a lane's sides itself, the reader record
+    becomes opaque with a test-only constructor for a start position, and
+    the syntax-tree leg checks loads.
+    """).
+  tag(name: :security_residual).
+}

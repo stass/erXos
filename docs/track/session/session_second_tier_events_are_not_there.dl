@@ -1,0 +1,9 @@
+item(id: :session_second_tier_events_are_not_there, title: "session, `erx_pipe:step/2`: the second tier's events are not there: `{deposit}`...", severity: :medium) {
+  body(text: """
+    session, `erx_pipe:step/2`: the second tier's events are not there: `{deposit}`, `{redeem}`,
+    `{discard}`, `{withdraw}` and the collector of deposits no reader can reach
+    (docs/design-pipes.md, "The second tier" and "Deposits"), and `holder()` has no
+    `{deposit, Ticket}`. `test/erlang/erx_pipe_explore.erl` gains their events with them.
+    """).
+  tag(name: :bug).
+}

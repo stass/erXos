@@ -1,0 +1,12 @@
+item(id: :kiosk_cell_left_from_review, title: "the kiosk cell, left from its review", severity: :medium) {
+  body(text: """
+    the kiosk cell (`tools/lib/erx/kiosk.rb`), left from its review: its boot repeats
+    MediumBoot::Run's (fresh medium, slot parse, firmware tree, the boot value spliced after the image's
+    identity) instead of sharing one MediumBoot function;
+    `packages: refused` is logged for admission refusals only, not for a header the file check refuses;
+    AppPack builds an app's beams into the app directory's own `ebin/`, which each run of the cell or of
+    `tools/erx pack --app` leaves in the source tree (`examples/.gitignore` ignores it), where the
+    build tree is their place. `ls /apps` and a dropped `--enable` are not yet cases of its boot.
+    """).
+  tag(name: :planned_feature).
+}

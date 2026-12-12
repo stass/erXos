@@ -1,0 +1,9 @@
+item(id: :domain_library_dom_core_c_dom_check, title: "domain library, `dom_core.c` `dom_check_files`", severity: :low) {
+  body(text: """
+    domain library, `dom_core.c` `dom_check_files`: a runtime image
+    flagged `ERX_ENTRY_SYSTEM` is refused; confirm against the boot image's
+    layout for domain releases (IM1) that service domains never run the
+    system release's ERTS entry.
+    """).
+  tag(name: :bug).
+}

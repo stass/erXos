@@ -1,0 +1,10 @@
+item(id: :network_cookie_keys_rotation, title: "network, the cookie keys' rotation", severity: :medium) {
+  body(text: """
+    network, the cookie keys' rotation (`erlang/apps/erx_net/src/erx_net_tables.erl`'s
+    `{erx_net_clock, hint}`): each hint rotates the keys and arms the next, so a stray or repeated hint would
+    start a second chain and rotate twice as often, halving how long a cookie is accepted. Keep the reseed
+    deadline in the owner's state and rotate only once `now/0` reaches it, with a test of the deadline armed,
+    and take the lifetime from `erx_tcp_syncache`'s `SYNCOOKIE_LIFETIME` instead of a second define.
+    """).
+  tag(name: :bug).
+}

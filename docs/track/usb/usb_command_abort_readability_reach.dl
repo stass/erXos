@@ -1,0 +1,10 @@
+item(id: :usb_command_abort_readability_reach, title: "USB, the command abort's readability and reach", severity: :low) {
+  body(text: """
+    USB, the command abort's readability and reach (`erx_xhci_core.erl`): `aborted` in the command tuple
+    restates `ring := {aborting, ...}`; "abort" names both the control request's and the command ring's;
+    `abandoned/4` takes any code on an aborted reset's Stop Endpoint where `commanded/4` fails on codes other
+    than success and a context state error; an aborted command of a hub's slot tears the hub down before its
+    children, which no trace covers; the process case waits out the real 5 s deadline.
+    """).
+  tag(name: :bug).
+}

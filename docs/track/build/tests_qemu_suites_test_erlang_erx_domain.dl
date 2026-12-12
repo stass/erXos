@@ -1,0 +1,12 @@
+item(id: :tests_qemu_suites_test_erlang_erx_domain, title: "tests, `test/erlang/erx_domain_tests.erl` and the QEMU suites", severity: :medium) {
+  body(text: """
+    tests, `test/erlang/erx_domain_tests.erl` and the QEMU suites: design-system.md "A
+    session's request" verifies the `machine` mint over `erx_domain_fake_lib` (a template the
+    row grants gets one grant started with its principal's name, root's does not) and has a
+    `machine_end` suite whose principal `clock` holds no grant. Neither is built: the
+    session_domain suite's reboot boot covers root's session, whose grant names root, and a
+    session without the grant is covered only by the shell's `no_facet` case in
+    `erx_cmd_reboot_tests`.
+    """).
+  tag(name: :bug).
+}

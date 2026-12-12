@@ -1,0 +1,10 @@
+item(id: :wifi_frame_cores_unnamed_bits, title: "WiFi, the frame cores' unnamed bits", severity: :low) {
+  body(text: """
+    WiFi, the frame cores' unnamed bits ([design-wifi.md](design-wifi.md#the-chip)): `erx_bwfm_sdpcm` and
+    `erx_bwfm_bcdc` refuse, as `flags`, a header that sets a bit neither driver names (the SDPCM channel byte's bits
+    6:4, the BCDC control flags' 11:2, the data header's flags 1:0, priority 7:3 and second flags 7:4). W1's board
+    run confirms the firmware sets none; a bit it does set gets a named range in `abi/formats/bwfm.txt`.
+    """).
+  see(target: "docs/design-wifi.md#the-chip").
+  tag(name: :planned_feature).
+}

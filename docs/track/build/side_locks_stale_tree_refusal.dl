@@ -1,0 +1,10 @@
+item(id: :side_locks_stale_tree_refusal, title: "Side locks' stale-tree refusal, `Dependencies#stale`", severity: :low) {
+  body(text: """
+    Side locks' stale-tree refusal, `Dependencies#stale` (`tools/lib/erx/dependencies.rb`): a side lock's
+    stale tree (`fetch --l4re`, `--linux`, `--genode`) is reported as `build/third_party/ID` not holding
+    `deps.lock`'s pin, while the tree is under the guest's workspace (`build/genode-sources/build/third_party/ID`)
+    and the pin is the side lock's, so "remove it" names the wrong path. Build the path from `destination_of`
+    relative to the root and name the lock it reads.
+    """).
+  tag(name: :bug).
+}

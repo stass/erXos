@@ -1,0 +1,35 @@
+item(id: :services_state_beside_commands, title: "services, state beside commands", severity: :medium) {
+  body(text: """
+    services, state beside commands
+    ([design-service-namespace.md](plan.md#order-of-work-service-namespace)): a system service's state
+    is shown in its own directory, `/svc/NAME/status` and the directories beside it, where the code shows
+    the start table at `/proc/apps`, the CPU clocks at `/proc/cpufreq`, Bluetooth at `/proc/bt` and WiFi at
+    `/proc/wifi`. Not needed for 0.2, and WiFi keeps `/proc/wifi` until its step. In the design's order,
+    each step one change with its tests and seeded faults, and each path moving with every reader and
+    writer of it (commands, `tools/lib/erx/*.rb`, the guide, README). The `files` mark, the generator's
+    rules of the `svc` branch, `erx_schema:service/1` and `erx_schema:files/1` and the source check
+    `Erx::ServiceNames` are built, and so are `inspect_scope/4` with the grantee's id, the owner
+    `{service, NAME}` in `erx_inspector` and coverage from the grantee's installed grant records, read at
+    each query, one record for every grant, the system domain's included, and the inspect view naming each
+    service's server, by which the query worker routes a service's path and the agent answers one its
+    declaration serves; the schema declares no `svc` path until step 4. What remains: (4)
+    `erx_procfs`'s two roots, the host runtime's inspect view (`erx_inspector:view/1`) naming the system
+    domain the server of the services it serves, and its reuse of what a walk
+    learned (no query for an unmarked literal directory below a service, the walk's record kept for the open,
+    the build asked once a grant), the `/svc` entry's expansion in `erx_facets:table/1` by installed name, and
+    `mount_own/2` placing a described service's tree file by file, each tree listing `erx_schema:files/1`;
+    (5) the start table, `apps` to `svc start` and `svc start rows`, with `service`, `ntpctl`, the palette and
+    the harness; (6) the CPU clocks, to `svc cpufreq clocks`; (7) Bluetooth, to `svc bluetooth`, the tree's
+    `bonds` file deleted, `erx_bt_pair:bonds/0` listing the records through `erx_inspector`, and a template or
+    package that lists them naming `inspect` beside `bluetooth`; (8) WiFi, to `svc wifi`, and with the last
+    path moved `served_by`, its checks and the service rows of `scoped_machine_path/1` deleted; (9) `service
+    NAME status` printing a described service's record and `service -l` listing as design-app-trees.md
+    defines it.
+    Open with it, both for the release build: which attributes of Bluetooth and WiFi take the class
+    `owner` (the design's open decision 1), and whether the device records move beside `/dev`
+    ([docs/track/drivers](docs/track/drivers)).
+    """).
+  see(target: "docs/plan.md#order-of-work-service-namespace").
+  see(target: "docs/track/drivers/README.md").
+  tag(name: :major_initiative).
+}

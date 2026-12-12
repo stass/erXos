@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_fiasco_vcpu_state_area, title: "Fiasco backend, Fiasco's vCPU state area", severity: :low) {
+  body(text: """
+    Fiasco backend, Fiasco's vCPU state area ([vCPU upcalls on Fiasco](design-fiasco.md#vcpu-upcalls-on-fiasco)):
+    the area lives in kernel-user memory its program can write, so a program can set its own pending flag or rewrite
+    the saved frame it is resumed with. It harms only that program, since `erx_vcpu_resume` validates the frame and
+    Fiasco sanitizes the processor state it restores; acceptable for Phase 1's trusted domains, and gone with erXos's
+    kernel, which reads user-writable state only through accessors that load each field once.
+    """).
+  see(target: "docs/design-fiasco.md#vcpu-upcalls-on-fiasco").
+  tag(name: :security_residual).
+}

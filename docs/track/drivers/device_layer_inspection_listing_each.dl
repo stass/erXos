@@ -1,0 +1,13 @@
+item(id: :device_layer_inspection_listing_each, title: "device layer, inspection: the `[devices]` listing and each `[devices, Name]`, a...", severity: :medium) {
+  body(text: """
+    device layer, inspection (`abi/inspection.txt`, [design-live.md](design-live.md#paths)): the `[devices]`
+    listing and each `[devices, Name]`, a `device_entry` record, are declared and nothing collects them, so
+    `/proc/devices` lists nothing and `/proc/devices/C/status` reads `{error, unsupported}`; only `literals` of
+    `[devices, Name]` answers, from the device service's table. Write their collector in the system domain over
+    `erx_inspector:devices/0`: the listing from the table, each record's `domain`, the holder, from the table and
+    the domain service; then declare the record's other attributes design-live.md names, the driver process,
+    interrupt bindings and DMA profile, with their types.
+    """).
+  see(target: "docs/design-live.md#paths").
+  tag(name: :planned_feature).
+}

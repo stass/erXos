@@ -1,0 +1,21 @@
+item(id: :session_core_running_clauses_read_queue, title: "session, `erx_prog_handler`: the core's running clauses read the queue head's kind by...", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler`: the core's running clauses read the queue head's kind by matching
+    it (`{install_refused, _}` with a frame at the head crashes, which the effect layer never produces);
+    an `out` of `{sending, frame | hand}` makes those states unrepresentable. Errno decisions (`none` to
+    `einval`, `undef`/`noproc` to `enodev`, a lost pipe server to `enomem`, `badarg` to `einval`) sit in the
+    effect layer, and `error:undef` also reads a missing function of a present allocator as `enodev`. A
+    buffer's `Bytes` is not bounded by `prog_mem_bytes` before the alloc. `watch_pipes/0` is not retried
+    after a loss that finds no restarted server, so a second loss does not reach the program. `perform/2`
+    runs a nested step's actions before the rest of its list and is not a tail call; the `exit` action does
+    nothing. `pipe_report` and `erx_prog_stop` are taken from any process (session code is trusted), and
+    the pipe server's starter-named inherit trusts the `Starter` the handler names. In the reserving
+    phase an event the core does not expect is ignored, which leaves `start/1` waiting until its deadline; refusing it as
+    `einval` ends the phase by construction. `start/1` passes through `noproc` from `erx_pixels:lend/2`
+    and `badarg` from the pipe server, neither an errno it documents. A `closed` or `drained` notice
+    taken ahead of the pipe server's `'DOWN'` goes to the restarted server before `pipe_server_lost`
+    reaches the program, against docs/design-pipes.md, "The pipe server" (harmless: the restarted server
+    numbers its pipes past the old ones, so the notice names no end).
+    """).
+  tag(name: :bug).
+}

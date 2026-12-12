@@ -1,0 +1,5 @@
+item(id: :lanes_first_record_ring, title: "Lanes, the first record's ring", severity: :low) {
+  body(text: """
+    **Lanes, the first record's ring.** `erx_lane_reader_init` (`liberx/erx_lane.c`) publishes wake 1, so a reader set up before its producer runs is rung at the first record (docs/design-domains.md, the wake handshake); a reader that takes first pays at most one extra ring per lane, at its start. Settled by docs/plan.md's `tools/erx bench pipe`, once it exists: time to a pipe's first byte and throughput, against an init that leaves wake 0 for a reader that takes first.
+    """).
+}

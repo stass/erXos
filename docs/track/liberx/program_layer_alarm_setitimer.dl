@@ -1,0 +1,14 @@
+item(id: :program_layer_alarm_setitimer, title: "program layer, `alarm` and `setitimer`", severity: :medium) {
+  body(text: """
+    program layer, `alarm` and `setitimer` ([design-programs.md](design-programs.md#the-posix-lite-personality),
+    the alarm in `handover` and `exec`'s capture): designed, not built; no site in `liberx/` implements either, so musl's
+    `alarm`, which calls `setitimer` (`musl/src/unistd/alarm.c`), reaches a call the program layer does not serve. `erx_peer_bench`'s own run deadline
+    (`alarm(ERX_PEER_RUN_DEADLINE_S)`, `bench/peer/erx_peer_bench.c`) therefore never fires on erXos, and only QEMU's
+    `bench-done` checkpoint ends a stalled `posix` run ([design-bench.md](design-bench.md#the-bench-images-boot-set),
+    "The program's deadline"). Implement `ITIMER_REAL` from the event executor's park deadline as designed, with a
+    test that a program's `alarm` delivers `SIGALRM`.
+    """).
+  see(target: "docs/design-programs.md#the-posix-lite-personality").
+  see(target: "docs/design-bench.md#the-bench-images-boot-set").
+  tag(name: :planned_feature).
+}

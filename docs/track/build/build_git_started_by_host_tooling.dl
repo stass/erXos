@@ -1,0 +1,10 @@
+item(id: :build_git_started_by_host_tooling, title: "build, git started by host tooling", severity: :low) {
+  body(text: """
+    build, git started by host tooling (`tools/lib/erx/submodule.rb`, `source_revision.rb`):
+    each site builds its own argv, so "git runs no program a repository names" holds only where someone
+    remembered it. One argv constructor in `GitEnvironment` (fsmonitor off, no pager, no lazy
+    fetch, the isolated environment) with a build check that no other `'git'` argv exists would make it hold
+    for every site.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,9 @@
+item(id: :oracle_pid_text_otp_cases_that_write, title: "Oracle, pid text: OTP cases that write a local pid as `\"<0.N.S>\"` get `badarg` in a...", severity: :low) {
+  body(text: """
+    Oracle, pid text (edit 18): OTP cases that write a local pid as `"<0.N.S>"` get `badarg` in a runtime
+    that is alive with a nonzero creation: compiler `core_fold_SUITE:coverage`, emulator `guard_SUITE:guard_bifs`
+    and a case of stdlib `qlc_SUITE`. The hosted runtime is not alive, so they agree there; give them rows in
+    `test/oracle/hosted_known_differences/` once an oracle run's runtime is a node.
+    """).
+  tag(name: :bug).
+}

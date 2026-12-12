@@ -1,0 +1,9 @@
+item(id: :pcie_domain_rows_targets_figure, title: "PCIe domain rows, the targets figure", severity: :low) {
+  body(text: """
+    PCIe domain rows, the targets figure (`config/manifest/development.txt`, the `runtime_limits pcie` comment): its
+    69,957 bytes and 14,580 words were measured before `erx_pcie_function` gained its four virtio regions, whose maps add
+    about 285 bytes to each of the 64 layouts the answer may hold; re-measure the widest answer and check it still fits
+    `max_frame` 131,072 and `max_message_heap`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :runtime_name_checks_read_make_check_seam, title: "runtime, `make check-runtime-seam`: the name checks read `sys/erxos/imports.txt`...", severity: :medium) {
+  body(text: """
+    runtime, `make check-runtime-seam`: the name checks read `sys/erxos/imports.txt`, still wide, on the hosted objects by `make check-runtime-seam` and `make check-runtime-hosted`, and on the native objects in `Erx::NativeRuntime#build`, not before each link. The `__erx_syscall` number check, the comparison of the
+    two `config.h` files, the source check for `__APPLE__` and the like, and the own lists of `erx_output.c` and
+    `erx_stdio_nif.c` wait for `sys/erxos` to shrink
+    ([design-runtime.md](design-runtime.md#what-erts-imports)).
+    """).
+  see(target: "docs/design-runtime.md#what-erts-imports").
+  tag(name: :bug).
+}

@@ -1,0 +1,7 @@
+item(id: :boot_fuzz_targets_do_not_require_that, title: "`tools/fuzz/boot_build_target.rb`: the boot fuzz targets do not require that any input...", severity: :low) {
+  body(text: """
+    `tools/fuzz/boot_build_target.rb`: the boot fuzz targets do not require that any input is accepted, so a target that
+    refuses everything passes, and the script copies the limits layout by hand rather than from `abi/erx_abi.txt`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :network_packet_mode_copies_in_socket, title: "network, packet-mode copies in the socket process", severity: :low) {
+  body(text: """
+    **network, packet-mode copies in the socket process** ([design-network-stack.md](design-network-stack.md#the-socket-process)): `erx_gen_tcp_core` joins held pieces into one binary for a packet that spans them, and a delivered packet is a sub-binary keeping its whole piece or join alive (up to 64 KiB, or the credit rule's target, about 64 MiB in a length mode with a large `packet_size`); a length-mode send copies its data behind the header (`erx_net_packet:encode/2`). Settled by `{packet, 4}` bulk of 1 MiB packets and `{packet, line}` of 60 KiB lines against `raw`, throughput and bytes copied.
+    """).
+  see(target: "docs/design-network-stack.md#the-socket-process").
+}

@@ -1,0 +1,10 @@
+item(id: :usb_bus_core_exploration, title: "USB, the bus core's exploration", severity: :low) {
+  body(text: """
+    USB, the bus core's exploration (`test/erlang/erx_usb_bus_core_tests.erl`): the simulated bus never ends a
+    reset with the port disabled, never presents a low-speed device or a root port speed the controller cannot run,
+    so `{disabled, reset_disabled}` and `unsupported_speed` are reached by no case, and it checks no route or
+    translator parameter of Address Device. With one external hub it cannot reach a hub given up while a port below it holds the
+    turn and another hub could reset; `a_hub_given_up_keeps_its_childs_turn_test` covers that case alone.
+    """).
+  tag(name: :bug).
+}

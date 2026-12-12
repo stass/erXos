@@ -1,0 +1,11 @@
+item(id: :vault_tpm_2_0_client, title: "vault, the TPM 2.0 client", severity: :medium) {
+  body(text: """
+    vault, the TPM 2.0 client: choose between tpm2-tss as a NIF, a
+    small C client, and a client of erXos's own with Erlang framing and the
+    session cryptography in the vault's NIF; the design recommends the last,
+    behind `erx_seal`
+    ([design-system.md](design-system.md#risks-and-open-questions)).
+    """).
+  see(target: "docs/design-system.md#risks-and-open-questions").
+  tag(name: :planned_feature).
+}

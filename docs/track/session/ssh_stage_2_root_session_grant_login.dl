@@ -1,0 +1,14 @@
+item(id: :ssh_stage_2_root_session_grant_login, title: "SSH stage 2, root's session's grant of `login_keys`", severity: :medium) {
+  body(text: """
+    SSH stage 2, root's session's grant of `login_keys`
+    (`config/manifest/development.txt`, `facet login_keys_session`;
+    `tools/lib/erx/manifest.rb`, `WELL_KNOWN`'s `login_keys_service` row;
+    [design-ssh.md](design-ssh.md#invariants) H8): stage 1's daemon
+    reads the card's keys through a read-only grant to root's session
+    template, which the check accepts beside the system domain's. When the
+    SSH domain lands, remove the grant and narrow the check back to the
+    system domain alone, as 0.1's known limitations say.
+    """).
+  see(target: "docs/design-ssh.md#invariants").
+  tag(name: :planned_feature).
+}

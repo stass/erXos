@@ -1,0 +1,9 @@
+item(id: :programs_through_seam_writes_each_entry, title: "programs, `writev` through the seam writes each entry separately, so entries that sum...", severity: :low) {
+  body(text: """
+    programs, `writev` through the seam (`liberx/backend/fiasco/program_task.c`, `vector_call`) writes each entry
+    separately, so entries that sum to at most `PIPE_BUF` are not one atomic write against another writer of the same
+    pipe; gather them into one pipe write. `ioctl` ignores its request on a pipe (`liberx/program/fd.c`), so
+    `FIONBIO` on a pipe answers `ENOTTY`.
+    """).
+  tag(name: :bug).
+}

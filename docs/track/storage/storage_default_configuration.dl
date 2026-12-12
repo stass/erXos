@@ -1,0 +1,13 @@
+item(id: :storage_default_configuration, title: "storage, the default configuration", severity: :medium) {
+  body(text: """
+    storage, the default configuration: the block driver and the
+    data partition's file system share the storage domain, so a storage
+    domain's restart drops every window on the medium and a logic bug in the
+    file system runs beside the device NIF. Decide whether the release
+    configuration gives the block device a domain of its own, and measure
+    the extra connection's cost with `tools/erx bench blk`
+    ([design-storage.md](design-storage.md#risks-and-open-questions)).
+    """).
+  see(target: "docs/design-storage.md#risks-and-open-questions").
+  tag(name: :bug).
+}

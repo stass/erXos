@@ -1,0 +1,12 @@
+item(id: :abi_power_lines_line_pin_off_on_states, title: "ABI, power lines: a line's pin and its off and on states are three separately named...", severity: :low) {
+  body(text: """
+    ABI, power lines (`abi/formats/vc_property.txt`, `fw_power_line`): a line's pin and its off and on states
+    are three separately named limits (`vc_bt_power_pin`, `vc_bt_power_off`, `vc_bt_power_on`) that the manifest
+    generator (`tools/lib/erx/manifest.rb`, the power row's firmware rows) finds by names it builds from the line's
+    and each phase's, so a line's facts are a naming convention rather than one row. The ABI language has no
+    construct for rows of constants (`abi/manifest.txt`'s `table` locates records in a binary manifest, and
+    `translation` maps one enum to another, with no numbers), so one would be needed: one row per line with its pin
+    and its state for each phase. Cost not judged.
+    """).
+  tag(name: :bug).
+}

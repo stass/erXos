@@ -1,0 +1,6 @@
+item(id: :files_file_core_one_lock, title: "files, the file core's one lock", severity: :low) {
+  body(text: """
+    **files, the file core's one lock** ([design-file-requests.md](design-file-requests.md#concurrency-and-failure)): every step of a runtime's file core, from the file thread or a NIF's caller (`prim_file`, an owner's reply), holds one lock for the step, a copy of up to 64 KiB among them; the lock has no order among its waiters, and a truncation, a rename of a directory and the freeing of a node hold it for work that grows with what is stored. Settled by `rate`'s `copy-blocks` at four copies beside its figure at one, and by a `posix` row beside a truncation of a 32 MiB file and a rename 64 directories deep.
+    """).
+  see(target: "docs/design-file-requests.md#concurrency-and-failure").
+}

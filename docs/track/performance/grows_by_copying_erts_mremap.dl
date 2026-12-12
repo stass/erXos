@@ -1,0 +1,5 @@
+item(id: :grows_by_copying_erts_mremap, title: "`erts_mremap` grows by copying", severity: :low) {
+  body(text: """
+    **`erts_mremap` grows by copying** (`otp/erts/emulator/sys/common/erl_mmap.c`, `remap_move`): with no `mremap` on either target, a growing carrier takes new pages and copies, where stock on Linux moves the mappings. Settled by counting `mseg_realloc` calls and bytes in an allocation-heavy OTP suite natively.
+    """).
+}

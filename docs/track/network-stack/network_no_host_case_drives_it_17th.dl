@@ -1,0 +1,11 @@
+item(id: :network_no_host_case_drives_it_17th, title: "network, `erx_icmp_sock`: no host case drives it: the 17th waiting reply dropped and...", severity: :medium) {
+  body(text: """
+    network, `erx_icmp_sock` (`erlang/apps/erx_net/src/erx_icmp_sock.erl`): no host case drives it:
+    the 17th waiting reply dropped and counted by the interface, the identifier released on `close/1` and on
+    the owner's end, `eaddrinuse` when every identifier is held, the `recv` deadline. Nor does one drive
+    `erx_net:interfaces/0`'s conversion (IPv6 rows, `gateway => none`) and an interface ending while asked.
+    Its waiter, deadline and credit-take code copies `erx_udp_sock`'s; one receive-queue module for both
+    removes the second copy.
+    """).
+  tag(name: :bug).
+}

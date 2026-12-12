@@ -1,0 +1,15 @@
+item(id: :trace_what_frame_trace_carries, title: "trace, what a frame trace carries", severity: :medium) {
+  body(text: """
+    trace, what a frame trace carries ([design-live.md](design-live.md#tracing) "Frames",
+    [design-domains.md](design-domains.md)'s inspection section): the frame record's `Bytes` is not defined,
+    and the two documents give the record different fields (`{frame, Peer, To, Operation, Bytes, Outcome}`
+    and `{frame, From, To, Operation, Bytes}`). If it were the payload, a frame tracer in the system domain
+    would get every cross-domain message's contents, typed text a session's line carries among them.
+    Nothing builds the record yet (`erx_trace` takes only a `frames` flag). Define `Bytes` as the frame's
+    size, as the connection counters count bytes, in one record both documents cite, before the frame trace
+    is built.
+    """).
+  see(target: "docs/design-live.md#tracing").
+  see(target: "docs/design-domains.md").
+  tag(name: :planned_feature).
+}

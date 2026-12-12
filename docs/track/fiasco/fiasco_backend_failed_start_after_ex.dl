@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_failed_start_after_ex, title: "Fiasco backend, a failed start after `ex_regs`", severity: :low) {
+  body(text: """
+    Fiasco backend, a failed start after `ex_regs` (`liberx/backend/fiasco/service.c`, `service_thread_steps`):
+    the thread is deleted with no CPU to complete its kill on, so its index stays lost until the task ends and the
+    reference the kill takes stays held. Running `l4_scheduler_run_thread` before `ex_regs` would leave every failed
+    start a never-started thread, whose kill Fiasco completes; unverified until `unstarted_deleted` with its starts
+    failing at step 3 shows whether the indices come back.
+    """).
+  tag(name: :security_residual).
+}

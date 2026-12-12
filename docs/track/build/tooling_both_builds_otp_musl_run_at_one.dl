@@ -1,0 +1,8 @@
+item(id: :tooling_both_builds_otp_musl_run_at_one, title: "tooling, `make check-reproducible`: both builds of OTP and musl run at one path, so a...", severity: :low) {
+  serves(criterion: "reproducible").
+  body(text: """
+    tooling, `make check-reproducible`: both builds of OTP and musl run at one path, so a path
+    of theirs that reached the image would not show.
+    """).
+  tag(name: :stopgap_replacement).
+}

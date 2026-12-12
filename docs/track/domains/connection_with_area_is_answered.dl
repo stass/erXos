@@ -1,0 +1,10 @@
+item(id: :connection_with_area_is_answered, title: "`erx_connections`: a connection with an area is answered unmapped or lost only once...", severity: :medium) {
+  body(text: """
+    `erx_connections` (`let_go/5`): a connection with an area is answered unmapped or lost only once
+    every process that held the area or an image over it has collected; an idle holder that dropped it but never
+    collects holds the connection, its objects and the display's budget for it. The design names only
+    `erx_winfs` and `erx_screen`. A fix by construction: at let-go, the NIF replaces the area's range in place with
+    private zero memory owned by the resource and the agent answers at once.
+    """).
+  tag(name: :stopgap_replacement).
+}

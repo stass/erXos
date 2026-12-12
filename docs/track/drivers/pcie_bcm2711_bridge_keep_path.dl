@@ -1,0 +1,14 @@
+item(id: :pcie_bcm2711_bridge_keep_path, title: "PCIe, the BCM2711 bridge's keep path", severity: :medium) {
+  body(text: """
+    PCIe, the BCM2711 bridge's keep path (`erlang/apps/erx_pcie/src/erx_pcie_bcm2711_core.erl` `keep/1`,
+    `by_link/1`, [design-usb.md](design-usb.md#the-bcm2711-bridge)): a kept bridge rewrites `MISC_CTRL`
+    (`SCB0_SIZE`, the burst size and the read modes) and `BAR1`/`BAR2`/`BAR3_CONFIG_LO` with the link up, and the
+    firmware register is read at `0x50` before `MISC_CTRL` is rewritten, under the read modes the boot firmware left.
+    The facts record has no source that writes those registers with the link up (every source resets the bridge
+    first, section 6) and does not establish what the firmware programs (unknown 5): equal values change nothing,
+    but a firmware window that differs from the tree's is moved under a VL805 that may be mastering. Probe B3 should
+    also read `MISC_CTRL` and the three BAR words before the keep writes them, and compare them with the tree's.
+    """).
+  see(target: "docs/design-usb.md#the-bcm2711-bridge").
+  tag(name: :stopgap_replacement).
+}

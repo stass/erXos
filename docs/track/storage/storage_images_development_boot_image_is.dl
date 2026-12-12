@@ -1,0 +1,13 @@
+item(id: :storage_images_development_boot_image_is, title: "storage and images, the development boot image is 68 MB and stays in RAM for the whole...", severity: :medium) {
+  body(text: """
+    storage and images, the development boot image is 68 MB (`kernel8.img` on the Pi 4 boot
+    partition, 68,202,496 bytes) and stays in RAM for the whole boot; it also weighs on the Pi 4 secure-boot
+    check item below. Three shrinks are open: 12.2 MB are byte-identical OTP files in both `system/lib` and
+    `domains/erxos/lib`; OpenSSL (3.3 MB) is linked into both the system domain's ERTS and the domains' ERTS;
+    and `public_key`, `ssl`, `ssh` and `inets` hold 8.8 MB. Each is decided by the measurement in
+    [docs/track/performance](docs/track/performance) ("every release in the boot image"). The packer
+    bounds a file by the partition (192 MiB), so this size packs.
+    """).
+  see(target: "docs/track/performance/README.md").
+  tag(name: :bug).
+}

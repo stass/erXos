@@ -1,0 +1,7 @@
+item(id: :musl_layering_reaches_only_makefile_arch, title: "musl, `musl/Makefile`: `ARCH_CPU` layering reaches `lib/libc.a` only", severity: :low) {
+  body(text: """
+    musl, `musl/Makefile`: `ARCH_CPU` layering reaches `lib/libc.a` only; `crt1.o`, the dynamic linker and
+    `install-headers` still name `arch/$(ARCH)` and `crt/$(ARCH)`.
+    """).
+  tag(name: :stopgap_replacement).
+}

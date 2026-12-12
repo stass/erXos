@@ -1,0 +1,12 @@
+item(id: :starter_erx_starter_row_init_1_erx, title: "starter, `erx_starter_row:init/1` and `erx_starter_keeper`", severity: :medium) {
+  body(text: """
+    starter, `erx_starter_row:init/1` and `erx_starter_keeper`: a start-table row's
+    supervisor counts its `restarts` within `restart_period_s` as OTP does, and a session boot
+    that hangs ends its keeper (`{refused, timeout}`) only after the machine's boot timeout, so
+    on a machine whose boot timeout is 120 s or more (the website's is 600 s) a start row of 5
+    in 600 s restarts a hung session without end. Configured rows and the console's login
+    count restarts after a timeout in a row until a boot reports ready
+    (`erx_domain_core:intensity/4`); a start row's keeper would count the same way.
+    """).
+  tag(name: :bug).
+}

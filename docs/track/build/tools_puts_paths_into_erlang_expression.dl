@@ -1,0 +1,6 @@
+item(id: :tools_puts_paths_into_erlang_expression, title: "tools, `tools/lib/erx/release.rb`: `boot_file` puts paths into an Erlang expression...", severity: :medium) {
+  body(text: """
+    tools, `tools/lib/erx/release.rb`: `boot_file` puts paths into an Erlang expression, so a checkout path holding `"` or `\` breaks or changes it. Pass them with `-extra`.
+    """).
+  tag(name: :bug).
+}

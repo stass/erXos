@@ -1,0 +1,15 @@
+item(id: :kernel_results_that_change_with_test, title: "`test/oracle/hosted_known_differences/kernel.txt`: kernel results that change with the...", severity: :medium) {
+  body(text: """
+    `test/oracle/hosted_known_differences/kernel.txt`: kernel results that change with the run are unexplained. file_SUITE bench
+    `tiny_writes` failed on stock and passed on erXos in the group run (stock's failure, not rerun). logger_std_h_SUITE
+    `rotate_on_start_compressed`, whose row names a peer, failed on both sides of a rerun of selected suites with `undef`
+    in file_SUITE's helpers, which that selection did not compile; its row's os_mon reason is read from the source.
+    logger_disk_log_h_SUITE `sync`, `disk_log_full`, `disk_log_wrap`, `disk_log_events` and `op_switch_to_sync` failed on
+    erXos in the group run and agree with stock when run with fewer suites; inet_res_SUITE's 8 lookup cases failed on
+    erXos in the group run and auto_skip on both sides with fewer suites (their rows were deleted); gen_tcp_misc_SUITE
+    `bidirectional_traffic` failed on stock in the group run and skips on both sides with fewer suites. A result that
+    depends on which suites ran before it in the runtime may be an erXos bug. Rerun the whole group (the item on
+    rerunning every group) and explain each. Reports: erxos-history `oracle-hosted/2026-11-06-kernel` and `2026-11-06-kernel-2`.
+    """).
+  tag(name: :bug).
+}

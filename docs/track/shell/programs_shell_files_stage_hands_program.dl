@@ -1,0 +1,13 @@
+item(id: :programs_shell_files_stage_hands_program, title: "programs and shell, the files a stage hands a program", severity: :medium) {
+  body(text: """
+    programs and shell, the files a stage hands a program: `docs/design-shell.md` (Overview, "Starting
+    programs") has the shell hand a program it starts with `erx_prog_handler:start/1` the files its redirections opened,
+    sharing their offsets, where `start/1` takes pipe ends and buffers only (`docs/design-programs.md`, "A session
+    process's program"; `erlang/apps/erx/src/erx_prog_handler.erl:19-30, 86-93`). Design the form in design-programs
+    and design-shell. It must keep `docs/design-files.md`'s rule that every description a program holds was opened
+    through a program's table, so that no description on a facet of the `windows` interface enters a program
+    ("Narrowing for a program"): for example a description the program's handler opens through the program's own
+    table, `erx_facets:program_table/1`, for the starter.
+    """).
+  tag(name: :bug).
+}

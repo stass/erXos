@@ -1,0 +1,7 @@
+item(id: :log_task_that_logs_past_rate_with_then, title: "log, `kernel/core/log.c`: a task that logs past the rate with `erx_debug_log` and then...", severity: :low) {
+  body(text: """
+    log, `kernel/core/log.c`: a task that logs past the rate with `erx_debug_log` and then exits loses the dropped count, which only
+    the next admitted record shows, so its log can read as whole when it is partial.
+    """).
+  tag(name: :stopgap_replacement).
+}

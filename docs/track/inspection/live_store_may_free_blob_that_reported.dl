@@ -1,0 +1,10 @@
+item(id: :live_store_may_free_blob_that_reported, title: "live, `tools/erx load`: the store may free a blob that `missing` reported as held, to...", severity: :low) {
+  body(text: """
+    live, `tools/erx load` (`tools/lib/erx/code_load.rb`): the store may
+    free a blob that `missing` reported as held, to make room for a later blob
+    of the same batch (erx_code_store.erl), and the load then answers
+    `{error, {missing, Hashes}}`; send the named blobs, when all are of the
+    batch, and load again once.
+    """).
+  tag(name: :bug).
+}

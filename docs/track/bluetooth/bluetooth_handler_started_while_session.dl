@@ -1,0 +1,7 @@
+item(id: :bluetooth_handler_started_while_session, title: "bluetooth, a handler started while its session holds a dead `ble` facet", severity: :medium) {
+  body(text: """
+    bluetooth, a handler started while its session holds a dead `ble` facet (`erx_gatt_service`):
+    `erx_facets:await(ble, none, infinity)` answers the dead facet at once, and the attach fails `noproc`.
+    """).
+  tag(name: :bug).
+}

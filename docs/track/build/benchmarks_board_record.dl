@@ -1,0 +1,12 @@
+item(id: :benchmarks_board_record, title: "benchmarks, the board record", severity: :low) {
+  body(text: """
+    benchmarks, the board record (`BoardRecord`, from review): a failed write of a paired walk's second set
+    leaves the first's run directory, so an import then refuses as "already exists"; an import works only until
+    the next walk of the benchmark replaces `build/bench-board/<benchmark>/`'s build record (copying the record into
+    the walk's directory would keep it); the refused lines' reasons are not printed as `bench_session` prints them;
+    the board environment (`pi4`, four CPUs, 4,096 MiB) is written in `BoardRun::ENVIRONMENT`, `BoardRecord` and the
+    fuzz target's `BOARD_SET`; the fuzz target builds records but never serializes one; and every QEMU boot's
+    serial log is read into memory when its `Booted` is made, replayed boots' included.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,5 @@
+item(id: :storage_f2fs_version_renewal_per_step, title: "storage, F2FS's version renewal and the per-step tick check", severity: :low) {
+  body(text: """
+    **storage, F2FS's version renewal and the per-step tick check.** A step that would keep more than `f2fs_versions_max` files' versions gives every file of the volume a new version (`erx_f2fs_volume:drawn_for/2`), so a workload that changes many distinct files, a build or an untar, makes every client cache of the volume miss about once each 1024 files; and every step calls `erlang:read_timer/1` on the checkpoint tick. Settled by the cache-miss rate of a second domain reading a tree while another untars thousands of files, and a 4 KiB write step's time with and without the check, on the Pi 4.
+    """).
+}

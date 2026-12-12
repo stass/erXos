@@ -1,0 +1,6 @@
+item(id: :device_access_trace_on_every_register, title: "The device access trace on every register access in development builds", severity: :low) {
+  body(text: """
+    **The device access trace on every register access in development builds** (`erx_device.c`, [design-runtime.md](design-runtime.md#the-device-access-trace)): each access takes the domain's trace lock across the access and makes five stores to the crash area, and a domain's schedulers take turns at their devices' registers. Settled by the network throughput workload on a development build with the trace on and off, under HVF and natively on a Pi 4: it stays on if its cost lies within the runs' spread, otherwise it moves under a boot word. `erx.devsync=1`'s store barrier is a debugging mode and is not measured.
+    """).
+  see(target: "docs/design-runtime.md#the-device-access-trace").
+}

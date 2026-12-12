@@ -1,0 +1,7 @@
+item(id: :fiasco_backend_fault_gates_liberx, title: "Fiasco backend, `liberx/backend/fiasco`, fault gates", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco`, fault gates: each space's `dropped` counter of records lost after its gate was
+    destroyed has no reader until the inspector reads it at SV4.
+    """).
+  tag(name: :stopgap_replacement).
+}

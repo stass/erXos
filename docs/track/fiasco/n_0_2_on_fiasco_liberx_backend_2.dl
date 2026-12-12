@@ -1,0 +1,12 @@
+item(id: :n_0_2_on_fiasco_liberx_backend_2, title: "0.2 on Fiasco, `liberx/backend/fiasco`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco`: whole-space pause and resume by the root, for `fork`'s copy
+    and job control: the request answered only once every thread is held, the root never waiting for a thread;
+    each thread not already held stopped by `ex_regs` with `Exr_cancel` and `Exr_trigger_exception`, its
+    exception reply kept until the resume, `liberx`'s wait and call stubs retrying a cancelled wait or call, and a
+    space whose threads do not all arrive within the deadline ended, with no Fiasco patch
+    ([design-fiasco.md](design-fiasco.md#threads-bands-and-stops), FD21).
+    """).
+  see(target: "docs/design-fiasco.md#threads-bands-and-stops").
+  tag(name: :major_initiative).
+}

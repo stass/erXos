@@ -1,0 +1,6 @@
+item(id: :device_nif_zeroing_whole_buffer_per_post, title: "device NIF, zeroing a whole buffer per post, coherent devices too", severity: :medium) {
+  body(text: """
+    **device NIF, zeroing a whole buffer per post, coherent devices too.** The sequencer zeroes each posted buffer outside the bytes the device reads ([design-device-dma.md](design-device-dma.md#the-construction-handoffs-of-granules), rule 1), so a small request in a large buffer (a 16-byte block header in 64 KiB) zeroes nearly all of it, on QEMU `virt` too. Settled by block reads and network transmits against zeroing cut to the writable segments; fix: buffers sized to each queue's requests.
+    """).
+  see(target: "docs/design-device-dma.md#the-construction-handoffs-of-granules").
+}

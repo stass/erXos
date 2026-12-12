@@ -1,0 +1,9 @@
+item(id: :system_domain_id_in_erlang_tests, title: "the system domain's id in Erlang tests", severity: :low) {
+  body(text: """
+    the system domain's id in Erlang tests: thirteen modules under `test/erlang` (`erx_ble_facet_tests` among
+    them) write `-define(SYSTEM, 4)`, and `erx_inspect_facet_tests` and `erx_inspect_worker_tests` write `{pid, 4, ...}`,
+    copies of the ABI row `system_domain_id` the code they test compares with. Include `generated/erx_abi.hrl`, as
+    `erx_domain_tests` does, and use `?ERX_SYSTEM_DOMAIN_ID`.
+    """).
+  tag(name: :bug).
+}

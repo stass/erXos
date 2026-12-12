@@ -1,0 +1,22 @@
+item(id: :file_gate_unanswered_records, title: "files, a carried record no owner answers holds its image's entry in the file core", severity: :high) {
+  body(text: """
+    Each program's image holds a callable file gate bound to the session's file thread, but the
+    record the core carries to the image's port owner, the program's handler, has no answer yet:
+    the handler ignores `{erx_file_record, ...}` and nothing calls `erx_file_thread_reply`. When
+    the image ends, `erx_file_image_end` detaches its waiting records and keeps the image's index
+    until each is finished, which never happens, so each such image keeps one of the core's 256
+    indices and its flight entries until the runtime restarts. A program that calls its gate by
+    hand (liberx does not yet) and exits, repeated 256 times, makes every later program start of
+    the session fail with `ENOMEM`. Development builds run only trusted code; this blocks a
+    release. It closes with the handler's answer through the port, and must also cover the
+    design's rows for an owner that ends with records unanswered (every entry answers `EIO` and is
+    freed) and the cancel image end owes each waiting record. Separately, a gate passes only from
+    a domain whose band ceiling is its base (`erx_fiasco_gate_passes`), true of the one domain
+    with `flags spaces` today, `session`; a program-running domain of another band would fail
+    every start at the install with `ENOTSUP`, which no manifest check states.
+    """).
+  tag(name: :security_residual).
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+  see(target: "docs/design-file-requests.md#waiting").
+  closed(as: :done, note: "the session handler answers every record its port carries (erx_prog_handler_core, file_record): a getattr of an open by the open's description, any other record enotsup, bytes that are no record einval, each through the port's FILE_REPLY to erx_file_thread_reply, which rings the program's doorbell when the reply is published; the image's end in the file thread is erx_file_image_owner_end, which finishes every record at the session, since the session answers only through the image's port, which closes with it, so neither an ended image nor a handler that dies keeps an index (erx_file_core_test owner_end, with a seeded fault that only detaches). The band half is file_gate_band_ceiling").
+}

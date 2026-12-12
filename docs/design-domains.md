@@ -2946,7 +2946,7 @@ modules, and fails the build when a floor passes the limit's default
 ([design-network-stack.md](design-network-stack.md#message-sizes),
 property 14). `abi/services/net.txt` holds one of them,
 `net_max_frame_min`, written by hand rather than generated, an open
-item of [docs/track/network-stack.dl](track/network-stack.dl) ("the socket protocol's
+item of [docs/track/network-stack](track/network-stack) ("the socket protocol's
 floors"). The `code` protocol's floors are computed by the ABI
 generator from `abi/services/code.txt`'s limits
 ([design-live.md](design-live.md#the-code-server)).

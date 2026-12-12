@@ -1,0 +1,10 @@
+item(id: :bluetooth_suite_pairing_cell_harness, title: "bluetooth suite, the pairing cell's harness", severity: :medium) {
+  body(text: """
+    bluetooth suite, the pairing cell's harness (`tools/lib/erx/bt_pair_peer.rb`, `BtPairPeer::Cells`): the
+    hand-off from one row to the next lives in `after:` lambdas passed to `refused`, each finishing the last row's peer
+    and starting the next's, and `refused` nearly duplicates `window` (a `waiting` step, a passkey step under display,
+    an outcome step). Fix: one window builder that both take, its outcome's check a parameter, and one function that
+    owns the sequence of rows and starts and finishes each row's peer, so no row's lambda knows the next row.
+    """).
+  tag(name: :planned_feature).
+}

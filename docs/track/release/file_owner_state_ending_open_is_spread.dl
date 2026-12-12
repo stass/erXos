@@ -1,0 +1,9 @@
+item(id: :file_owner_state_ending_open_is_spread, title: "File owner: the state of an ending open is spread over five marks", severity: :low) {
+  body(text: """
+    File owner (erlang/apps/erx_files/src/erx_fs_owner.erl): the state of an ending open is
+    spread over five marks (`grant.ended`, `open.ending`, `domain.gone`, a row's `from = none`, an
+    ended domain's `{ended, Key}` rows, which rewrites `waits` too). Keeping an ended domain's
+    held rows in one table by alias would remove the rekeying.
+    """).
+  tag(name: :bug).
+}

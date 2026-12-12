@@ -1,0 +1,13 @@
+item(id: :shell_relay_open_holder_by_construction, title: "shell, terminal relay: an open's holder is the caller's own tag by construction", severity: :low) {
+  body(text: """
+    shell, terminal relay ([design-shell.md](design-shell.md#the-terminal-relays-protocol)):
+    `erx_session_relay:open_reader(Relay, Holder)` takes the holder the caller names, `console` included,
+    and `holds/2` compares that tag; that a command's open is its own job's rests on `erx_cmd`'s
+    `terminal/1` passing `group_leader()`. Every interactive command's context now carries the relay
+    (`tty`, for `erx_cmd:open_tty/1`), so the relay should take the holder from the caller's group leader
+    and accept `console` only from the console it was started with. Within one session's domain only,
+    no domain is crossed.
+    """).
+  see(target: "docs/design-shell.md#interfaces").
+  tag(name: :security_residual).
+}

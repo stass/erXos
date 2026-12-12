@@ -1,0 +1,19 @@
+item(id: :session_handler_serves_erx_prog_lopen, title: "session, `erx_prog_handler`: the handler serves `lopen`, `lcreate`, `read`, `write`...", severity: :high) {
+  body(text: """
+    session, `erx_prog_handler` (file requests): the handler serves `lopen`, `lcreate`, `read`,
+    `write` and `clunk` over the program's narrowed namespace through `erx_file_description`, and moves
+    their bytes through the data area (`erx_program:data_read/3` and `data_write/3`), but no program
+    sends a file request yet: `liberx` has no file client (docs/design-files.md, "Native clients:
+    `liberx`'s file client"), so the programs QEMU suite has no C test program that opens, reads, writes
+    and closes a file. The driver's two data copies (`erx_program_drv.c` `data_slot`, `DATA_READ`,
+    `DATA_WRITE`) run on no target test either, though one needs no file client: a test that owns a
+    program's port can write and read back a slot, and be refused a slot equal to `slots`, a caller other
+    than the owner and a copy after the program ended. The handler's stand-in `erx_program:data_read/3`
+    answers `enosys`, so its effect suite never runs a write that succeeds. `prim_file:erx_open_at/5` and
+    `erx_file_remote:open_flags/4` have no host test against a stand-in file server; the handler's effect
+    suite stands in `erx_file_description`. The other operations of the `{file, ...}` row wait too. No
+    QEMU case runs a program's `pwrite` end to end yet (the programs suite's `fileio` runs `lseek`,
+    `pread` and `fstat`).
+    """).
+  tag(name: :bug).
+}

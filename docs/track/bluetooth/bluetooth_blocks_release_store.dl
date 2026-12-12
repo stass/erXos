@@ -1,0 +1,16 @@
+item(id: :bluetooth_blocks_release_store, title: "bluetooth, blocks the release store", severity: :high) {
+  body(text: """
+    bluetooth, blocks the release store: the store has no release backend (`erx_bt_store:start_link/0`
+    always takes `erx_bt_state_file`; docs/design-bluetooth.md "Bonds and the store"), because the vault (M11 of
+    docs/plan.md) is not built: no vault domain, no owner of the machine's file, no state facet and no service of
+    it in `abi/services`. The store's side of the seam is done and is tested against a fake slot that publishes
+    only at the generation named (`erx_bt_store_tests`'s scripted backend). With the vault: the state section of
+    docs/design-system.md "State slots" (the per-slot 64-bit generation in its clear header, bound as associated
+    data; the comparison inside the owner's whole-file generation check; `unavailable` at 2^64 - 1; `too_large`
+    past `vault_state_max`), the vault's file-decoder fuzz target naming state sections, the slot's host rows and
+    seeds of that document's vault tests, the `{state, "bt"}` facet's backend for the store, chosen by the grant
+    the manifest gives the domain (`bt_state` or the state facet), and the release manifest check that refuses a
+    `bt` row whose store is the development one.
+    """).
+  tag(name: :security_residual).
+}

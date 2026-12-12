@@ -1,0 +1,12 @@
+item(id: :prim_file_eisdir_three_copies, title: "files, prim_file's eisdir rule for an open of a directory has three copies", severity: :low) {
+  tag(name: :bug).
+  body(text: """
+    The rule that prim_file:open/2 of a directory answers eisdir unless its modes name
+    `directory` or `skip_type_check` has three copies, one per provider kind
+    (`erx_file_remote`'s `described/3`, `erx_erofs_file:open/3`, `erx_core_file:open/2`), each
+    refusing after its own lookup or open. One owner needs every provider's descriptor to
+    answer its type, so prim_file can refuse and close once; erofs then honors
+    `skip_type_check` as stock does, which its copy does not.
+    """).
+  see(target: "docs/design-tmp.md#starting-and-mounting").
+}

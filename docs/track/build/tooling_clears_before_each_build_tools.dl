@@ -1,0 +1,9 @@
+item(id: :tooling_clears_before_each_build_tools, title: "tooling, `tools/erx pack` clears `build/production-image/PLATFORM/` before each build", severity: :low) {
+  body(text: """
+    tooling, `tools/erx pack` clears `build/production-image/PLATFORM/` before each build: two packs of one
+    platform at once remove each other's files, and a failed pack leaves the directory partial. The raspi4b suite
+    packs into `build/production-image/raspi4b-qemu/`, but still shares `build/published-apps/raspi4b/` and the
+    Fiasco build tree with `tools/erx pack --platform raspi4b`, so the two at once interfere. Build into a sibling directory and rename it into place.
+    """).
+  tag(name: :stopgap_replacement).
+}

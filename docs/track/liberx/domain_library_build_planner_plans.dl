@@ -1,0 +1,6 @@
+item(id: :domain_library_build_planner_plans, title: "domain library, `tools/host/dom_plan.c`: the build's planner plans the configured...", severity: :medium) {
+  body(text: """
+    domain library, `tools/host/dom_plan.c`: the build's planner plans the configured domains but no session template, so a template whose limits pass property 14 but not its principal's ceilings, share, budget or domain quota is refused only when a session starts, and the console logs `a session did not start: einval`. Plan each template once there with `erx_dom_plan_session`, unrecorded, beside the configured domains.
+    """).
+  tag(name: :bug).
+}

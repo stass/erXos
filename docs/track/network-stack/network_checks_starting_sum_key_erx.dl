@@ -1,0 +1,12 @@
+item(id: :network_checks_starting_sum_key_erx, title: "network, the checks of `erx_bytes:inet_csum/2`'s starting sum, `siphash24/2`'s key and...", severity: :low) {
+  body(text: """
+    network, the checks of `erx_bytes:inet_csum/2`'s starting sum, `siphash24/2`'s key and
+    `inet_csum_update/3`'s binaries are written twice in C, in erXos's BIFs
+    (`otp/erts/emulator/nifs/erxos/erx_bytes_bif.c`) and in the portable NIFs
+    (`erlang/apps/erx_net/c_src/erx_bytes_nif.c`); the iodata walk has one copy. The shared probe
+    (`test/fixtures/erx_net_bytes_probe.erl`) judges both, but a check its contract cases do not
+    cover could make the builds disagree. Give the scalar checks one copy as pure helpers in
+    `c_src` that both term layers call.
+    """).
+  tag(name: :planned_feature).
+}

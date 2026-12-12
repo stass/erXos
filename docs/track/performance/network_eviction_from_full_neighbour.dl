@@ -1,0 +1,6 @@
+item(id: :network_eviction_from_full_neighbour, title: "network, eviction from a full neighbour table", severity: :low) {
+  body(text: """
+    **network, eviction from a full neighbour table** ([design-network-stack.md](design-network-stack.md#ipv4-and-arp)): `erx_lltable`'s `room/1` walks all 1,024 entries, two callbacks each, for every new neighbour once the table is full, refused ones included, at an on-link sender's line rate. Settled by time per learnt ARP request into a full against an empty table; fix: an eviction index of rank, age and key beside the deadline index.
+    """).
+  see(target: "docs/design-network-stack.md#ipv4-and-arp").
+}

@@ -1,0 +1,20 @@
+item(id: :session_docs_design_pipes_md_erx_pipe, title: "session, `erx_pipe:step/2` and docs/design-pipes.md", severity: :medium) {
+  body(text: """
+    session, `erx_pipe:step/2` (`end_gone`, read end) and docs/design-pipes.md ("Ends and
+    their holders"): the pipe server closes a gone read end's doorbell at its gone, while the handler
+    may still have installs to make from an earlier step that name it: a child's write descriptor
+    lists every read end's doorbell, a child's read descriptor every other read end's, and a
+    `pipe_reader` report carries the new read end's. Such an install then fails, so a child's
+    creation fails or a running holder loses its end, though nothing was wrong (a reader that exits
+    while a sibling's write end is still being installed). The handler's merged join,
+    `{pipe_reader, ..., gone}` (docs/design-pipes.md, the program protocol's reports), installs a
+    copy of a read end's doorbell after that end went, so as written it can never succeed. A gone
+    write end's doorbell avoids this by staying with the server until it forgets the write end.
+    Two candidate fixes: a step's installs finish before the server takes its next event, or a
+    doorbell closes only once no pending install can name it; either makes both kinds of doorbell
+    follow one rule. The explorer applies a step's copies in that step, so it cannot see this; with
+    the fix it keeps each holder's copies pending until a separate install event and checks
+    `names_only_live` at the install, which shows the race on the unfixed tree.
+    """).
+  tag(name: :bug).
+}

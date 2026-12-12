@@ -1,0 +1,26 @@
+item(id: :first_release_build_on_fiasco_abi, title: "first release build on Fiasco, `abi/manifest.txt`, `liberx/backend/fiasco` and...", severity: :high) {
+  body(text: """
+    first release build on Fiasco, `abi/manifest.txt`, `liberx/backend/fiasco` and `liberx/system`: the
+    per-domain thread, object and mapping limits are not built. The domain-limits record gains them
+    (`threads`, `objects`, `mappings`, sized from a measured boot, ~/erxos-history/dom-limits-2026-12-02/; their rows and sizing rule are commit 7e96d8904's)
+    with their enforcement, never before it, and are carried to the root in `domain_space_create` beside the bands and the
+    CPU set it carries ([design-abi.md](design-abi.md#principal-domain-and-limit-records)), so an app's session
+    takes them from the app template's `limits session` record as every other limit but its band
+    ([design-packaging.md](design-packaging.md)), with no
+    table of the root's shared between domains; the machine-wide tables (`irq.c:60`'s `irq_objects`, the page
+    index's labels and its slice entries) become shares of each domain's limits, a create or map past a limit
+    `ERX_ELIMIT`, so no task can fill the 256 IRQ objects (`irq.c:60,171`) and starve every other domain's doorbells, and the
+    domain service admits a domain only when the root's kernel memory and tables have its cost left, a session
+    only from what lies outside the configured domains' shares
+    ([design-fiasco.md](design-fiasco.md#memory-and-budgets), FD14;
+    [design-system.md](design-system.md#the-manifest) lists the fields). With enforcement the build's check
+    refuses a record whose `threads` is below its runtime's start under the effective grant (ERTS sizes its
+    schedulers from the grant's CPU set), so a wider `cpuset` or a board with more CPUs that does not raise
+    `threads` fails the build rather than the boot, and the reader refuses a zero.
+    """).
+  see(target: "docs/design-abi.md#principal-domain-and-limit-records").
+  see(target: "docs/design-packaging.md").
+  see(target: "docs/design-fiasco.md#memory-and-budgets").
+  see(target: "docs/design-system.md#the-manifest").
+  tag(name: :major_initiative).
+}

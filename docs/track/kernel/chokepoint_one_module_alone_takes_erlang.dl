@@ -1,0 +1,7 @@
+item(id: :chokepoint_one_module_alone_takes_erlang, title: "chokepoint, `erlang/apps/erx/src/erx_log.erl` `take/0`: one module alone takes the...", severity: :medium) {
+  body(text: """
+    chokepoint, `erlang/apps/erx/src/erx_log.erl` `take/0`: one module alone takes the kernel log, the log service, `erx_syslog`, under [design-log.md](design-log.md#invariants) (L4), but no build check says so, and any root process can call `erx_log:take()`; a second caller takes lines from the log for good, and no loss is counted. Add a check in the manner of `tools/lib/erx/chokepoint_rules/device.rb` that refuses `erx_log:take` outside that one module, and a C rule that keeps `erx_log_take` and `erx_debug_log_take` to the NIF, the two backends and the core, each with a seeded violation.
+    """).
+  see(target: "docs/design-log.md#invariants").
+  tag(name: :stopgap_replacement).
+}

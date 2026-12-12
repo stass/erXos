@@ -1,0 +1,28 @@
+item(id: :storage_first_boot, title: "storage, the first boot", severity: :medium) {
+  serves(criterion: "m13").
+  serves(criterion: "first-boot").
+  body(text: """
+    storage, the first boot ([design-storage.md](design-storage.md#the-first-boot); `abi/medium.txt`,
+    `erx_blk_table`, `erx_blk_service`, `erx_blk_window`, `erx_storage`, the boot information, the medium writers):
+    build it with erXos's F2FS, at M13's seam change, in 0.2.
+    The fresh sector's rows and the stamp are in `abi/medium.txt`, every medium writer writes both, and the
+    partition process reads the sector and each flagged partition's block 0, names each window's `fresh` (flag
+    and stamp), serves `clear_fresh` by the calling window's pid, and grows a fresh data partition to the grown
+    end before admission (`erx_blk_table:grow/2`), and the storage domain's mount step formats a fresh window and,
+    under `erx.data=format`, a data window whose volume its checks refuse; one parser in `erx_blk_table`
+      (`boot/1`) reads the boot words for the slot and the trial; the mount step's host tests are built with their
+    seeds (`test/host/erx_storage_data_test.rb`), among them no request before the clear's answer, and the first
+    boot's cuts as `erx_crash_states`'s per-sector states, the format's last write enumerated whole, with the
+    seed of a clear between that write and its flush. What remains: (8) a check that the storage domain's memory
+    row covers a first boot's format; (9) from that
+    section's "The first boot" rows: a case that
+    boots the cut states
+    of the table's three records and of a torn fresh sector through the partition process and the mount step
+    together, which the partition process's and the stamps' host tests check apart. Built: (6), the QEMU recovery test of
+    [design-storage.md](design-storage.md#verification-and-testing), and (9)'s QEMU first boot on a larger disk with its two seeds.
+    The vault's parts of these rows wait for the vault.
+    """).
+  see(target: "docs/design-storage.md#the-first-boot").
+  see(target: "docs/design-storage.md#verification-and-testing").
+  tag(name: :planned_feature).
+}

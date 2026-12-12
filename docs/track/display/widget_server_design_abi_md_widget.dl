@@ -1,0 +1,17 @@
+item(id: :widget_server_design_abi_md_widget, title: "`display/lvgl/erx_lvgl.c`, The widget server and design-abi.md \"Widget format\"", severity: :medium) {
+  body(text: """
+    `display/lvgl/erx_lvgl.c`, [The widget server](design-display.md#the-widget-server) and design-abi.md
+    "Widget format": gaps the LVGL program had to fill. (1) An `input` key's `code` has no stated meaning; the program
+    uses the rune alone, with keyboard(6)'s private-use runes for the cursor keys. (2) `align` `start`, `center` and
+    `end` have no LVGL flex equivalent per child; the program gives such a node its own size at the start of the cross
+    axis, so the parity test will differ there. (3) No source declares Plan 9 channel descriptors (`draw.txt` declares only
+    the messages); the program computes the four it renders in (`r5g6b5`, `r8g8b8`, `x8r8g8b8`, `a8r8g8b8`) with draw(2)'s
+    `CHAN` packing, and should take them from the generated table once it exists.
+    (4) A `present` property is shown as LVGL glyphs without the line escape the design asks for, since no C twin of
+    `erx_text:escape_line/1` is generated. Glyph rendering cannot inject terminal controls, but bidirectional overrides
+    and invisible format characters still mislead, and LVGL's font draws U+F000-U+F8FF as its built-in icons; the
+    simplest fix is for the widget server to escape the canonical text before encoding it.
+    """).
+  see(target: "docs/design-display.md#the-widget-server").
+  tag(name: :stopgap_replacement).
+}

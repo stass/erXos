@@ -1,0 +1,11 @@
+item(id: :test_f2fs_corpora_corpus_test_checks, title: "test, F2FS corpora: the corpus test checks features and segments per section, not `-a`...", severity: :medium) {
+  body(text: """
+    test, F2FS corpora (`test/erlang/erx_f2fs_corpus_tests.erl`): the corpus test checks
+    features and segments per section, not `-a` or `-e cold`. The codec's fuzz target takes its
+    superblock and checkpoint seeds from the corpus images, but not yet their NAT, SIT, summary, inode
+    and dentry blocks, which design-f2fs.md's "Reading the medium" asks for and which wait for stage 2's
+    walk of each image's trees. The corpus seeds add few shapes: every image's packs are header-only
+    and none sets `SB_CHKSUM`, so weighting distinct shapes rather than images would serve better.
+    """).
+  tag(name: :bug).
+}

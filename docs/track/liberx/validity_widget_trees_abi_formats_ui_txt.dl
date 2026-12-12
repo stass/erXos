@@ -1,0 +1,12 @@
+item(id: :validity_widget_trees_abi_formats_ui_txt, title: "`abi/formats/ui.txt` validity and `erlang/apps/erx_ui/src/erx_ui_model.erl`, Widget trees", severity: :medium) {
+  body(text: """
+    `abi/formats/ui.txt` validity and `erlang/apps/erx_ui/src/erx_ui_model.erl`, [Widget
+    trees](design-display.md#widget-trees): no rule bounds one node's children below the grant's `ui_nodes`, which
+    has no value yet. `delta/2`'s longest kept run and its index bookkeeping, and `apply_ops/2`'s insert and move, are
+    quadratic in a node's children (a reversed flat node of 16,000 children: 10 s for `delta/2`, 20 s to apply, on
+    Homebrew erl), and an index above 65,535 does not fit `diff_op()` or the binary form. Add a per-node children
+    limit to the validity rules (at most 65,536; 1,024 suggested), which bounds both by construction.
+    """).
+  see(target: "docs/design-display.md#widget-trees").
+  tag(name: :stopgap_replacement).
+}

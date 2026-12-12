@@ -1,0 +1,13 @@
+item(id: :docs_book_write_erxos_operating_system, title: "docs, the book: write erXos: An Operating System in Erlang from docs/book/README.md's...", severity: :medium) {
+  body(text: """
+    docs, the book ([docs/book/](docs/book/README.md)): write erXos: An Operating System in Erlang
+    from docs/book/README.md's outline, one chapter per package, each checked against the
+    design documents and the tree; built and unbuilt parts marked. Each chapter is written for a reader
+    without Erlang, operating-system or microkernel background: Part I teaches the three subjects, and
+    each chapter states the background it needs and explains in a Background box what only it uses.
+    Chapters follow the prose guide, [docs/book/style.md](docs/book/style.md).
+    """).
+  see(target: "docs/book/README.md").
+  see(target: "docs/book/style.md").
+  tag(name: :planned_feature).
+}

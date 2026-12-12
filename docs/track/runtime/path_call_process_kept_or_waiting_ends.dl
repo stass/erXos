@@ -1,0 +1,11 @@
+item(id: :path_call_process_kept_or_waiting_ends, title: "`erx_file_description:path_caller/0`: the path call's process, kept or waiting, ends...", severity: :low) {
+  body(text: """
+    `erx_file_description:path_caller/0`: the path call's process, kept or
+    waiting, ends with its handler only because the handler never ends `normal` once its program runs
+    (its running-phase ends are shutdowns, `program_lost` or a kill). Make that a
+    property of the core with a test, and have the fid-release case in
+    erx_prog_path_calls_tests probe each walked fid alive before the kill; keep the
+    unlinked-runner seed as a Mutant in erx_prog_handler_test.rb.
+    """).
+  tag(name: :bug).
+}

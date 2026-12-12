@@ -1,0 +1,6 @@
+item(id: :manifest_check_against_tools_lib_erx_rb, title: "manifest check, `tools/lib/erx/manifest.rb` against `liberx/system/dom_boot_view.c`...", severity: :medium) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` against `liberx/system/dom_boot_view.c` `boot_devices` (the unit test after its device loop): the domain library's boot view refuses devices of two units that share a register page (by 4 KiB page) or an interrupt line, but the Ruby manifest check admits them, so a manifest the build check proves is refused at boot; `manifest_check_test.rb`'s USB and block fixtures passed the check with the stick on display's line 60 and the block rows on the line unit's page, until the drive-record test ran the view over them, and `/third@0` (`test_a_block_drive_s_holder_holding_anything_else_is_refused`'s platform) still shares `spare_block_row`'s page and line in another unit. Two implementations of one rule; fix by construction as for `dom_grant_fits` above.
+    """).
+  tag(name: :bug).
+}

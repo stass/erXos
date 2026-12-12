@@ -1,0 +1,11 @@
+item(id: :erx_program_driver_erl, title: "erx_program driver and `erx_program.erl`", severity: :low) {
+  body(text: """
+    erx_program driver and `erx_program.erl`: the port-control wire constants, the command
+    numbers, `CONTROL_SEND`'s reply byte for no reply (255), its grant kinds (1 and 2) and its
+    13-byte grant layout, are written twice, as Erlang macros and as the driver's `#define`s, and
+    `test/host/erx_program_grants_test.rb` copies the 255 once more, against the rule that the ABI has
+    one source. `abi/` has no home for a driver's port-control interface;
+    give it one in the generator and generate both sides.
+    """).
+  tag(name: :bug).
+}

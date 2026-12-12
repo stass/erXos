@@ -1,0 +1,6 @@
+item(id: :fiasco_service_hashes_program_entry_first_map, title: "Fiasco backend, the root service hashes a program entry at its first map", severity: :low) {
+  body(text: """
+    **Fiasco backend, the root service hashes a program entry at its first map.** `erx_fiasco_task_image_map_body` (`liberx/backend/fiasco/service_task.c`) takes a program entry's verdict through `erx_fiasco_slice_code`, which hashes the whole file in the service's one thread while the entry is unchecked, so every task's calls wait for that hash once per program entry, at its first start; an image entry's hash runs in the root's calling thread instead. Measure the largest program entry's first `erx_image_map` against a later one on QEMU `virt` (HVF), 1 CPU, with another task's calls queued. Fixes: check the release's program entries in the root's thread at the release's first use, as an image entry is checked, or keep the cost if it stays under a millisecond.
+    """).
+  see(target: "docs/design-fiasco.md").
+}

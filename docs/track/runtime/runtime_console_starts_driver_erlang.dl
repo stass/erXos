@@ -1,0 +1,14 @@
+item(id: :runtime_console_starts_driver_erlang, title: "runtime, `erlang/apps/erx/src/erx_console.erl` `init/1`: the console starts its driver...", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl` `init/1`: the console starts its driver (line 349) before its
+    first `erx_log:take/0`, which waits for the first `erx_log_poll`, `LOG_POLL_MS` later (line 358), so for that time
+    the root still writes records on the UART while the driver writes it too, and their bytes can interleave on the
+    line. [design-fiasco.md](design-fiasco.md#the-console) puts the first take before the driver's first touch
+    of a register, and [design-log.md](design-log.md#the-kernels-records) has the log service make it in its
+    `init`, before `user_sup` starts the console. Until then, take once before `Start(self())`, with a test that the
+    `l4_vcon_write` counter on Fiasco stays still once the driver has started.
+    """).
+  see(target: "docs/design-fiasco.md#the-console").
+  see(target: "docs/design-log.md#the-kernels-records").
+  tag(name: :bug).
+}

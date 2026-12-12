@@ -1,0 +1,9 @@
+item(id: :website_page_has_no_content_security, title: "website, `site/index.html`: the page has no Content Security Policy", severity: :medium) {
+  body(text: """
+    website, `site/index.html`: the page has no Content Security
+    Policy. It loads scripts, styles and fonts only from itself, so a
+    `<meta http-equiv="Content-Security-Policy">` naming only `'self'`, `'wasm-unsafe-eval'` for v64's core and `worker-src` for its
+    workers would bound what an injected script could load.
+    """).
+  tag(name: :security_residual).
+}

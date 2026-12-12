@@ -1,0 +1,7 @@
+item(id: :musl_131072_are_two_copies_include, title: "musl, `musl/include/limits.h`: `ARG_MAX` 131072 and `prog_args_max` are two copies", severity: :low) {
+  body(text: """
+    musl, `musl/include/limits.h`: `ARG_MAX` 131072 and `prog_args_max` are two copies; a
+    `_Static_assert` in `posix_spawn` against `ERX_PROG_ARGS_MAX` would tie them.
+    """).
+  tag(name: :bug).
+}

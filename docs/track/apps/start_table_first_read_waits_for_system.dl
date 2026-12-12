@@ -1,0 +1,10 @@
+item(id: :start_table_first_read_waits_for_system, title: "The start table's first `rc.conf` read waits for the system domain's namespace to be...", severity: :low) {
+  body(text: """
+    The start table's first `rc.conf` read waits for the system domain's namespace to be in place
+    (`erx_domain:system_namespace/0`), but a storage domain that ends once during boot, or misses the mint
+    deadline, settles that wait as failed: the read answers an error and the manifest's enabled rows start before
+    `rc.conf` is known, so a row `rc.conf` disables runs until the read succeeds. Waiting through a storage
+    restart within its intensity would close it (`erlang/apps/erx_starter/src/erx_starter.erl`).
+    """).
+  tag(name: :stopgap_replacement).
+}

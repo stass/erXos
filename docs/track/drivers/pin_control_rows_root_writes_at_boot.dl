@@ -1,0 +1,16 @@
+item(id: :pin_control_rows_root_writes_at_boot, title: "pin control, the rows the root writes at boot", severity: :medium) {
+  body(text: """
+    pin control, the rows the root writes at boot: `erx_boot_pin_rows`
+    (`liberx/backend/core/boot_manifest.c`) and the manifest report's `boot_pin_rows` (`tools/lib/erx/manifest.rb`),
+    which the boot's checkpoint expects, state one selection twice, in C and in Ruby; `boot_manifest_test.rb` holds
+    them to one count on the shipped Pi 4 manifest. The C takes the rows whose device column is the first
+    device-tree row of the BCM2711's compatible string in a unit the system domain holds (erx_boot_held_row), the
+    Ruby the rows of any device in a unit the system domain holds. The C's rows are always among the Ruby's, so
+    they differ only by the C taking fewer, which fails the boot's checkpoint rather than passing it: on a
+    manifest whose system domain holds a second row of that compatible string earlier in the devices table (a
+    gpiomem alias in another unit), or whose entry's first controller device is of another compatible string. And
+    since the checkpoint's count is the packer's, a packer that dropped a row from `pins` would pass the boot; only
+    `boot_manifest_test.rb`'s count of UART0's four rows catches that. The domain library's writer replaces both.
+    """).
+  tag(name: :planned_feature).
+}

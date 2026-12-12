@@ -1,0 +1,14 @@
+item(id: :leave_out_what_start_service_read_api, title: "`/proc/apps` and `service` leave out what the start service's read API does not expose", severity: :low) {
+  body(text: """
+    `/proc/apps` and `service` (A7) leave out what the start service's read API does not expose: a down row's
+    `reason` (its session's last end) is `unknown`, a session `onestart` started (an `{once, Name}` keeper) shows
+    nowhere, so `onestatus` of a row that is not enabled cannot say whether one runs, and `service NAME status` of a
+    configured domain says only that it is configured, not its state. Reading the once keepers from the keepers'
+    branch, as `erx_starter:table/1` reads a row's keeper, would show a session `onestart` started and let `onestatus` answer; a configured domain's state
+    needs the domain service's attributes at `[domains, Id]`. `rows/0`'s skipped rc.conf lines are not shown either;
+    a failed read of the manifest shows an empty, known table and boot order; and no test reads
+    `manifest_table/1`'s boot order from a packed manifest, which the QEMU `service -e` checkpoint checks only by its
+    exit status.
+    """).
+  tag(name: :stopgap_replacement).
+}

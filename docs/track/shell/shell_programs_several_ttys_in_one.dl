@@ -1,0 +1,9 @@
+item(id: :shell_programs_several_ttys_in_one, title: "shell and programs, several ttys in one session", severity: :medium) {
+  body(text: """
+    shell and programs, several ttys in one session: a display's session runs a shell on a tty per terminal ([design-display.md](design-display.md#the-terminal)), but [design-shell.md](design-shell.md#job-control) and [design-programs.md](design-programs.md#the-terminal) speak of "the session's tty" in the first tier. State that the terminal relay serves each of the session's ttys, that each runs its own command shell and job table, and that a program's `/dev/tty`, standard streams and `ps` `TT` are those of the tty its shell started it from.
+    """).
+  see(target: "docs/design-display.md#the-terminal").
+  see(target: "docs/design-shell.md#job-control").
+  see(target: "docs/design-programs.md#the-terminal").
+  tag(name: :bug).
+}

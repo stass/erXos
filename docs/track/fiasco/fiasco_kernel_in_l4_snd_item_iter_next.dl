@@ -1,0 +1,12 @@
+item(id: :fiasco_kernel_in_l4_snd_item_iter_next, title: "Fiasco kernel, `L4_snd_item_iter::next` in `fiasco/kernel/src/kern/l4_buf_iter.cpp`", severity: :low) {
+  body(text: """
+    Fiasco kernel, `L4_snd_item_iter::next` in `fiasco/kernel/src/kern/l4_buf_iter.cpp`: a void
+    send item is taken without its second word inside the message registers, so a tag of 62 words and
+    one item, whose words and items pass the 63 registers by one, is delivered without an error, against
+    the two-word item layout (`fiasco/kernel/src/abi/l4_msg_item.cpp`). Found by source reading
+    only; nothing is read or written out of bounds, but the receiver gets a tag no sender could build
+    within the registers. A probe guest sending that tag, and one with a non-void item in the same place
+    (which the iterator refuses), would settle whether to require the second word for every item.
+    """).
+  tag(name: :bug).
+}

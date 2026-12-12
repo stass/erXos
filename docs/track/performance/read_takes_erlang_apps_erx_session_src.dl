@@ -1,0 +1,5 @@
+item(id: :read_takes_erlang_apps_erx_session_src, title: "`erlang/apps/erx_session/src/erx_session_export.erl`: a read of `/dev/urandom` takes...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_session/src/erx_session_export.erl` (`random/2`): a read of `/dev/urandom` takes 256 bytes per `erx_entropy_take`, each a round trip to the root's generator on Fiasco, so 64 KiB is 256 calls. Settled by a 64 KiB read against one 256-byte read on QEMU `virt` under HVF.
+    """).
+}

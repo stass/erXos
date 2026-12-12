@@ -735,7 +735,7 @@ area_unmapped(#{domain_pid := DomainPid}, Tag, Held) ->
 %% the handles, and so is the label of a record with a handle of 0, since the driver's
 %% open needs no peer bell and would otherwise accept one that never rings. ERTS raises
 %% when it refuses the open, the driver's refusal among them; a refusal before the
-%% driver's open leaves them (docs/track/runtime.dl).
+%% driver's open leaves them (docs/track/runtime).
 open_introduced(#{open := Open}, Peer, PeerNode, [Side, PeerSide, PeerBell, Label | Rest]) ->
     Handles = [handle_word(Handle) || Handle <- [Side, PeerSide, PeerBell]],
     Named = not lists:member("0", Handles),

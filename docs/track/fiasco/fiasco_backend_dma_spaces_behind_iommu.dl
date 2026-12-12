@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_dma_spaces_behind_iommu, title: "Fiasco backend, `liberx/backend/fiasco`: DMA spaces behind the IOMMU for each confined...", severity: :high) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco`: DMA spaces behind the IOMMU for each confined device;
+    whether QEMU's SMMUv3 works with Fiasco's binding under HVF is unverified
+    ([design-fiasco.md](design-fiasco.md#devices)). It does not block 0.2: no device of 0.2 is behind an IOMMU
+    (virtio-mmio on QEMU `virt`, no IOMMU on the Pi 4), and the unconfined devices are FD12's published
+    downside. It blocks the first release that confines a device.
+    """).
+  see(target: "docs/design-fiasco.md#devices").
+  tag(name: :major_initiative).
+}

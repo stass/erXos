@@ -1,0 +1,5 @@
+item(id: :program_channel_on_fiasco_large_startup, title: "Program channel on Fiasco, a large startup message is paced by the session's band", severity: :low) {
+  body(text: """
+    **Program channel on Fiasco, a large startup message is paced by the session's band.** A session runs in a band above its programs' (`liberx/backend/fiasco/band.c`), so on a CPU they share, each ring the executor gives the session for room preempts it, and the session refills the 16 KiB inbound ring before the executor runs again: a startup message larger than the ring goes through a switch to the session and back per ring's worth, and the executor never waits on its doorbell (the programs suite's bigargs case, `test/guest/programs/bigargs.c`). Settled by the time from `erx_program:start` to `main` with a 130,000-byte and a 192 KiB argument against a few hundred bytes, on one and four CPUs under HVF; a cost that matters is fixed by the session writing the whole message before it rings, or by a ring larger than a typical startup message.
+    """).
+}

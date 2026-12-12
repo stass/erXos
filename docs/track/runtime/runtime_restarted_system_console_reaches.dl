@@ -1,0 +1,15 @@
+item(id: :runtime_restarted_system_console_reaches, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: a restarted system console reaches...", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: a restarted system console reaches none of the sessions
+    its predecessor knew. Each session's tty holds a console facet minted in front of the old console's facet endpoint,
+    which ends with that console, as do its table of sessions and their masters, so the sessions run on unreachable,
+    the login's session keeps its principal's domain quota, so the root session the restarted console logs in again
+    may be refused, and the line then goes to the rescue shell, with `erx_console:login_session/0` answering `none`, so
+    `erx_hostlink_web` finds no root line. [design-live.md](design-live.md#failure-handling-diagnostics-and-debuggability) has the line show a
+    login after a restart and the sessions reachable by it. Give the endpoint and the session table a life beyond one
+    console, or have the domain service hand a restarted console the live sessions and their ttys name themselves
+    again, which meets the master reset of a restarted relay ("Console and a restarted relay").
+    """).
+  see(target: "docs/design-live.md#failure-handling-diagnostics-and-debuggability").
+  tag(name: :bug).
+}

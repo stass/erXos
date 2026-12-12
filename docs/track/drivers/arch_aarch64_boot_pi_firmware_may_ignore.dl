@@ -1,0 +1,11 @@
+item(id: :arch_aarch64_boot_pi_firmware_may_ignore, title: "arch-aarch64, boot: the Pi firmware may ignore `image_size` and place the initial RAM...", severity: :medium) {
+  body(text: """
+    arch-aarch64, boot: the Pi firmware may ignore `image_size` and
+    place the initial RAM disk right after the kernel file, and the entry
+    zeroes `.bss`. Check at entry that the boot image and the device tree do
+    not overlap the kernel image, instead of relying on a one-time probe
+    ([design-arch-aarch64.md](design-arch-aarch64.md)).
+    """).
+  see(target: "docs/design-arch-aarch64.md").
+  tag(name: :bug).
+}

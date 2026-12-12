@@ -1,0 +1,16 @@
+item(id: :shell_command_catalog_is_read_at_run, title: "shell, the command catalog is read at run time", severity: :medium) {
+  body(text: """
+    shell, the command catalog is read at run time: `erx_shell_namespace:from_applications/1`
+    loads the shell application's modules and reads their `-erx_command`, `-erx_usage`,
+    `-erx_needs` and `-erx_needs_apps` attributes each time `erx_shell:run/2` starts, where the design has a generated,
+    checked catalog bound to each module's blob hash and republished around code replacement
+    ([design-generation.md](design-generation.md#configuration-and-command-catalogs)). A module
+    with malformed metadata is left out with a problem that `run/2` drops unshown; the generator
+    should refuse it at build time (`erlang/apps/erx_shell/src/erx_shell_namespace.erl`). The
+    catalog should also derive each command's library applications from its imports and record
+    per release which are absent, deleting `-erx_needs_apps` and its text rule in
+    `tools/lib/erx/command_needs.rb`, which now checks a hand-written declaration.
+    """).
+  see(target: "docs/design-generation.md#configuration-and-command-catalogs").
+  tag(name: :bug).
+}

@@ -1,0 +1,14 @@
+item(id: :apps_generated_reader_checks_declaration, title: "apps, `erx_pkg_header`: the generated reader checks the declaration's strings by the...", severity: :low) {
+  body(text: """
+    apps, `erx_pkg_header` ([design-packaging.md](design-packaging.md#the-declaration)): the
+    generated reader checks the declaration's strings by the ABI's string classes, which are wider than the
+    declaration's grammar: a need named twice, more than `pkg_args_max` arguments, an application name with
+    `-` or a leading digit, and a program path that is not plain names under `bin/` (`/system/bin/sh`,
+    `../x`) all decode. The packer refuses them on the host; the machine does not. Leaving them open is safe
+    because the header is signed or hash-pinned and the program runs with the app's own grants alone. Fix:
+    the ABI's reader language gains a count bound on an `args` string and string classes for an OTP
+    application name and a relative path of plain names, with a seeded case each.
+    """).
+  see(target: "docs/design-packaging.md#the-declaration").
+  tag(name: :bug).
+}

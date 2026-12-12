@@ -1,0 +1,8 @@
+item(id: :erx_device_record_fuzz_target_under_seed, title: "erx_device_record's fuzz target: under seed 20261114 its seeded copy...", severity: :low) {
+  body(text: """
+    erx_device_record's fuzz target (`tools/fuzz/erx_device_record.rb`): under seed 20261114 its
+    seeded copy "taking a space in a path" passes, so the target rarely builds an accepted path with a
+    space inside it, and the run fails without a finding.
+    """).
+  tag(name: :stopgap_replacement).
+}

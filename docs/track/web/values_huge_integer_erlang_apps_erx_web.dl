@@ -1,0 +1,11 @@
+item(id: :values_huge_integer_erlang_apps_erx_web, title: "`erlang/apps/erx_web_line/src/erx_web_value.erl`, Values: a huge integer's `leading/1`...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_web_line/src/erx_web_value.erl`, [Values](design-web.md#values): a huge integer's
+    `leading/1` (a power of ten and a bignum division) costs 110-160 ms for the largest bignum and is charged only
+    its 4 KiB print, so about 15 of them fit one projection, about 2 s of the session's CPU per update (13 copies
+    measured at 1.5 s). Charge the work, or reuse one `10^Dropped` per byte length within a projection, and time
+    15 separate huge integers in `erx_web_value_tests`.
+    """).
+  see(target: "docs/design-web.md#values").
+  tag(name: :stopgap_replacement).
+}

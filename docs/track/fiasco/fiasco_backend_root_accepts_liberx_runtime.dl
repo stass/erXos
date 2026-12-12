@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_root_accepts_liberx_runtime, title: "Fiasco backend, `liberx/backend/fiasco/runtime_entry.c`: the root accepts the...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/runtime_entry.c` (`tree_facts`): the root accepts the firmware's tree
+    and joins its facts to the catalogue's entries once, before any give, but after step 8 of
+    [Boot handoff](design-fiasco.md#boot-handoff) rather than in step 4, because the catalogue is the domain
+    library's view, which the program's start builds (`library_view`) and the root without a program
+    (`root_no_program.c`, which shares `root.c`) never builds. Accepting in step 4 alone would only move a refused
+    tree's stop earlier. Build the library's view in step 4, in `root_boot`, and accept the tree there with it.
+    """).
+  see(target: "docs/design-fiasco.md#boot-handoff").
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,9 @@
+item(id: :network_docs_design_network_stack_md, title: "network, docs/design-network-stack.md: \"past SYN-RECEIVED\" should read...", severity: :low) {
+  body(text: """
+    network, docs/design-network-stack.md ("Framing", step 3 of the output pass): "past
+    SYN-RECEIVED" should read "once a SYN has been received" (`TCPS_HAVERCVDSYN`), as the code
+    does; FreeBSD's connect also returns the first EHOSTUNREACH (`tcp_usrreq.c:540`), which
+    the stack does not.
+    """).
+  tag(name: :bug).
+}

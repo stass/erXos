@@ -1,0 +1,12 @@
+item(id: :ssh_stage_1_chokepoint_on_login_keys, title: "SSH stage 1, the chokepoint on login keys", severity: :low) {
+  body(text: """
+    SSH stage 1, the chokepoint on login keys
+    (`tools/lib/erx/checks.rb`, `LOGIN_KEY_ENTRY`): the check matches the
+    keyword `login_key:` only, so `:login_key => key` or a splatted hash
+    passes it. Match any use of the identifier outside the definer and the
+    listed builders, with a test of the hash-rocket form, until
+    `ProductionImage` refuses the key by construction (the item above on
+    SSH from `tools/erx boot`).
+    """).
+  tag(name: :planned_feature).
+}

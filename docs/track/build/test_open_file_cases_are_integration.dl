@@ -1,0 +1,11 @@
+item(id: :test_open_file_cases_are_integration, title: "test, `test/integration/runtime_prim_file_test.rb`: the open-file cases are...", severity: :medium) {
+  body(text: """
+    test, `test/integration/runtime_prim_file_test.rb`: the open-file cases (`OPEN_FILES`) are
+    hand-written expectations rather than the same calls run on stock over a local directory, which the
+    oracle rule asks for. Known differences from stock: `position(Fd, {bof, 1 bsl 64})` answers `einval`
+    where stock answers `badarg`; a `pread` at a negative offset through a write-only descriptor answers
+    `ebadf` where Linux answers `einval`; `read_file` of a file whose `getattr` size is 0 answers `<<>>`
+    where stock reads to the end.
+    """).
+  tag(name: :bug).
+}

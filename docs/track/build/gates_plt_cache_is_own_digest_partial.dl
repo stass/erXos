@@ -1,0 +1,14 @@
+item(id: :gates_plt_cache_is_own_digest_partial, title: "gates, `tools/lib/erx/dialyzer.rb`: the PLT cache is its own digest, partial file and...", severity: :medium) {
+  body(text: """
+    gates, `tools/lib/erx/dialyzer.rb`: the PLT cache is its own digest, partial file and
+    stale-file deletion beside `BuildMemo`, which already keys a step by its inputs and tools
+    (`program_identity`), writes atomically and locks; the PLT should be a `BuildMemo` step keyed by
+    the files `dependencies` reads from `erlc -M`. `BuildMemo` reuses no record off macOS, so the move
+    has to keep the PLT cached on the FreeBSD host `make check` runs on.
+    `ASN1_FLAGS`, `PLT_DEFINES`, the moduli step and the PLT's include list copy facts of OTP's
+    Makefiles (lib/public_key/asn1/Makefile, lib/public_key/src/Makefile, crypto's and compiler's
+    `-D` flags); and `analysis_set` turns `ErlangApps.include_flags` back into directories by
+    position, where an `ErlangApps.include_dirs` would serve both.
+    """).
+  tag(name: :major_initiative).
+}

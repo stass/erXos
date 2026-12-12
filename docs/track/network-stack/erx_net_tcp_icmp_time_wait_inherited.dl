@@ -1,0 +1,13 @@
+item(id: :erx_net_tcp_icmp_time_wait_inherited, title: "erx_net TCP ICMP and TIME-WAIT, inherited from FreeBSD", severity: :low) {
+  body(text: """
+    erx_net TCP ICMP and TIME-WAIT, inherited from FreeBSD: one forged too-big report
+    that guesses a sequence number in flight (odds of the flight over 2^32) lowers the MSS for
+    good, down to 216, and a sender stepping the MTU down by one byte per report forces a
+    resend of the flight each time (RFC 5927 section 7 suggests further checks); a blind SYN
+    with an older timestamp still recycles TIME-WAIT about half the time, as FreeBSD ORs
+    RFC 6191's timestamp rule with the sequence rule; and a sender that knows the sequence
+    numbers keeps TIME-WAIT alive with retransmitted FINs, as long as it keeps sending them
+    (`erx_tcp_icmp`, `erx_tcp_timewait`).
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,9 @@
+item(id: :ssh_stage_1_no_qemu_case_restarts, title: "SSH stage 1, no QEMU case restarts the network domain", severity: :low) {
+  body(text: """
+    SSH stage 1, no QEMU case restarts the network domain: the host
+    tests check the follow over a model registry; a QEMU case that kills the
+    network domain and logs in over SSH again, and checks that ntpd samples
+    again, needs a cell whose network domain restarts.
+    """).
+  tag(name: :planned_feature).
+}

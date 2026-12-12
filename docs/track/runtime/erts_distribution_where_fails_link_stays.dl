@@ -1,0 +1,6 @@
+item(id: :erts_distribution_where_fails_link_stays, title: "ERTS distribution: where `erts_link_dist_insert` fails, the link's `dist` stays NULL...", severity: :low) {
+  body(text: """
+    ERTS distribution (`beam/dist.c`, `beam/erl_process.c`): where `erts_link_dist_insert` fails (dist.c's DOP_LINK and spawn paths, a remote spawn's link in `erl_process.c`), the link's `dist` stays NULL and `erts_proc_sig_send_link_exit_noconnection` dereferences it; stock, and thought unreachable on erXos, whose lane port holds the port lock across input and `erts_do_net_exits`, but not traced on every input path.
+    """).
+  tag(name: :bug).
+}

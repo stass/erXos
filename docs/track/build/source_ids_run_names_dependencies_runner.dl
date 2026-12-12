@@ -1,0 +1,8 @@
+item(id: :source_ids_run_names_dependencies_runner, title: "Source ids and run names, `Dependencies` and `Runner::COMMAND_NAME`", severity: :low) {
+  body(text: """
+    Source ids and run names, `Dependencies` (`tools/lib/erx/dependencies.rb`) and `Runner::COMMAND_NAME`: a
+    lock accepts an id with a capital letter, which the fetch then refuses as a run name ("invalid command name").
+    No lock has one; give ids and run names one pattern.
+    """).
+  tag(name: :bug).
+}

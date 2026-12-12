@@ -1,0 +1,10 @@
+item(id: :shell_session_domain_qemu_cell_session, title: "shell, the session_domain QEMU cell of session P6", severity: :medium) {
+  body(text: """
+    shell, the session_domain QEMU cell of session P6 (`tools/lib/erx/qemu_suites/session_domain.rb`, which
+    session P5 brings with the session domain): `ifconfig` typed in a session prints `ifconfig: no_facet`
+    and sets the status `no_facet`, and in the system shell lists the interfaces; `ps` lists the session's
+    own processes there. The EUnit cases of `test/erlang/erx_shell_runner_tests.erl` run the same commands
+    with a session's facets on the host.
+    """).
+  tag(name: :bug).
+}

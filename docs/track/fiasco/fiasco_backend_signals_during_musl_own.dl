@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_signals_during_musl_own, title: "Fiasco backend, signals during musl's own waits", severity: :low) {
+  body(text: """
+    Fiasco backend, signals during musl's own waits: Fiasco ends no semaphore down for an event
+    (`fiasco/kernel/src/kern/semaphore.cpp:175-179`, `receiver.cpp:666-667`), so a signal for a thread in a condition
+    variable's, a mutex's or `sem_wait`'s wait runs only when the wait ends, and `sem_wait` never fails with `EINTR`.
+    erXos's kernel ends the wait with `ERX_EINTR`; nothing to do on Fiasco but record the cases `libc-test` and the
+    Open POSIX Test Suite show.
+    """).
+  tag(name: :stopgap_replacement).
+}

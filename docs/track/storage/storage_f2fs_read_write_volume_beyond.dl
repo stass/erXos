@@ -1,0 +1,28 @@
+item(id: :storage_f2fs_read_write_volume_beyond, title: "storage, F2FS's read-write volume beyond its first operations", severity: :high) {
+  body(text: """
+    storage, F2FS's read-write volume beyond its first operations: erx_f2fs_volume mounts
+    read-write, writes the mount checkpoint, checkpoints at each fsync, at unmount and every 5 s while anything is dirty, writes anywhere
+    in a file, truncates and raises sizes, keeps holds and orphans, and creates regular files and
+    directories, unlinks, removes directories, renames and sets attributes, appends through a handle
+    opened with O_APPEND, makes symlinks and hard links, each change adopted through the room rule, and
+    converts a Linux inline file or directory to blocks at its first change
+    ([design-f2fs.md](design-f2fs.md#directories)); a step short of nids checkpoints for the nids
+    freed since the last commit, a freed inode of a generation ahead of its epoch retires its nid
+    for the mount's life, and the bound of 2^32 epochs and a step short of nids in a life with retired
+    nids end the volume after a commit ([design-f2fs.md](design-f2fs.md#the-volume-state)).
+    An orphan whose freeing fails a check or a read
+    stays one for the mount, logged, and the next read-write mount frees it again and refuses the
+    volume (`eintegrity`) when that freeing fails too, a failed read included, which the
+    interface's errors would answer `eio`; a mount whose orphans the room rule leaves no room to free
+    mounts read-only. A truncate whose later step the room rule refuses answers `enospc` with the
+    size already set; the nodes left past the size are freed by the next one, once the volume has
+    room again. A pruning
+    step bounds the nodes it frees but not the summary blocks of the segments their blocks lie in,
+    which it reads ([design-f2fs.md](design-f2fs.md#one-process-owns-a-volume)). The walk does not apply the
+    inode-checksum rule, which only replay needs.
+    """).
+  see(target: "docs/design-f2fs.md#directories").
+  see(target: "docs/design-f2fs.md#the-volume-state").
+  see(target: "docs/design-f2fs.md#one-process-owns-a-volume").
+  tag(name: :planned_feature).
+}

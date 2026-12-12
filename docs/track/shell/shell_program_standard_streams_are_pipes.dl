@@ -1,0 +1,14 @@
+item(id: :shell_program_standard_streams_are_pipes, title: "shell, `erx_shell_program`: a program's standard streams are pipes whose other ends...", severity: :medium) {
+  body(text: """
+    shell, `erx_shell_program`: a program's standard streams are pipes whose other ends pump
+    processes of its starter hold, writing to the shell's terminal, Erlang stage, file or nothing, and
+    feeding it from a stage or a file. docs/design-shell.md ("Starting programs") passes a redirection's
+    open file itself, sharing its offset, and opens `/dev/tty` for the terminal, which the terminal relay
+    serves; that needs a form of `erx_prog_handler:start/1` for an open file (keeping the rule that no
+    description on a facet of the `windows` interface enters a program) and the relay's tty readers. Until then a redirected program sees a
+    pipe (no `lseek`, `isatty` false), its standard output and error reach the terminal through two pumps
+    whose order between them is not kept, a program reading standard input from the terminal reads its
+    end at once, and the shell's `kill` of a job reaches its programs as their starter's end, `sigkill`.
+    """).
+  tag(name: :bug).
+}

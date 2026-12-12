@@ -1,0 +1,10 @@
+item(id: :bench_native_guest_cells_batch_as_fast, title: "bench: the native guest's `vm` cells batch as `erx_peer_bench`'s fast cells do but...", severity: :medium) {
+  body(text: """
+    bench: the native guest's `vm` cells (`test/guest/native_bench/vm_task.c`
+    `cell_time`) batch as `erx_peer_bench`'s fast cells do but report no `total`, so a `vm`
+    cell whose median is under ten ticks loses its ratio (docs/design-bench.md, "Short
+    operations") with no mean shown in its place; keep the total in `vm_run_t` as `nullcall`
+    does. The Erlang guests' batched cells report none either.
+    """).
+  tag(name: :security_residual).
+}

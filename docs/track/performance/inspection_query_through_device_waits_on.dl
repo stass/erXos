@@ -1,0 +1,5 @@
+item(id: :inspection_query_through_device_waits_on, title: "inspection, a query through a device waits on the domain library's lock", severity: :low) {
+  body(text: """
+    **inspection, a query through a device waits on the domain library's lock.** `erx_inspect_worker` reads the device service's table once for each query whose path goes through a device (`device_table/2`), through `erx_inspector:devices/0` and `devices_nif` (`otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`), which copies every catalogue entry under `lib_lock` on a dirty CPU scheduler with no deadline of its own, so a `ls /proc/devices/*/usb` waits behind whatever domain build or end holds that lock, and the query's own deadline is the only bound. Measure a query below `[devices, C]` on QEMU `virt` (HVF) while domains are started and ended in a loop, against one with the lock idle. Fixes: keep the device table in the worker's view, built once per query beside the domain service's, or let the domain service hand the worker its copy of the table.
+    """).
+}

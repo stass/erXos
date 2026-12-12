@@ -1,0 +1,6 @@
+item(id: :release_comparison_comparison_test, title: "release comparison, `test/integration/runtime_release_test.rb`: the comparison of the...", severity: :medium) {
+  body(text: """
+    release comparison, `test/integration/runtime_release_test.rb`: the comparison of the hosted and production archives skips unless both were built from the same sources, and no gate builds both.
+    """).
+  tag(name: :stopgap_replacement).
+}

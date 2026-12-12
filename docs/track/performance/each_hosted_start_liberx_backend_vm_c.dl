@@ -1,0 +1,5 @@
+item(id: :each_hosted_start_liberx_backend_vm_c, title: "`liberx/backend/hosted/vm.c`, `liberx/backend/core/vm_table.c`: each hosted start...", severity: :low) {
+  body(text: """
+    `liberx/backend/hosted/vm.c`, `liberx/backend/core/vm_table.c`: each hosted start clears the range table's 64 MiB index, sized from the 8 GiB pool, though a fresh `mmap` is already zero. Settled by boot time with and without the clear.
+    """).
+}

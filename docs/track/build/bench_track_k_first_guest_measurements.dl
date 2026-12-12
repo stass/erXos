@@ -1,0 +1,10 @@
+item(id: :bench_track_k_first_guest_measurements, title: "bench, track K's first guest measurements", severity: :medium) {
+  body(text: """
+    bench, track K's first guest measurements (`tools/erx bench timer`, `stop`,
+    the null call, IPC, park and wake, boot time): they reuse the conformance
+    harness's boot, deadline and guest endings, with results kept per
+    accelerator ([plan.md](plan.md#track-k-erxoss-kernel)).
+    """).
+  see(target: "docs/plan.md#track-k-erxoss-kernel").
+  tag(name: :planned_feature).
+}

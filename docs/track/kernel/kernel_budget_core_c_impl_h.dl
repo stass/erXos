@@ -1,0 +1,20 @@
+item(id: :kernel_budget_core_c_impl_h, title: "Kernel budget core, `kernel/core/budget.c` and `kernel/core/budget_impl.h`", severity: :medium) {
+  body(text: """
+    Kernel budget core, `kernel/core/budget.c` and
+    `kernel/core/budget_impl.h`: the record carries its own `parent`
+    pointer and takes its lock through `erx_effect_budget_lock`, standing
+    in for the object header's budget field and the core's ticket lock
+    (`erx_spinlock_t`), and the reserve record holds the pool's count
+    beside the chain that `kernel/core/page.c` moves, so
+    the two agree because only `page.c` calls the steps (its call-graph
+    chokepoints) and checks them in host and debug builds. When the object
+    header and the ticket lock land, embed them in the records, drop the
+    lock effect, and give `erx_reserve_fill`, `erx_reserve_use` and
+    `erx_reserve_refund` the chain itself, so the pooled count is the
+    chain's length by construction. A record embeds the header in its
+    header area (`ERX_OBJECT_HEADER_BYTES`, `erx_object_body`), as the
+    child budget's record in its parent's cache already does; the budget's
+    own `parent` then becomes its header's `budget`.
+    """).
+  tag(name: :bug).
+}

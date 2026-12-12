@@ -1,0 +1,5 @@
+item(id: :session_release_crypto_stack_size, title: "session release, the crypto stack's size", severity: :medium) {
+  body(text: """
+    **session release, the crypto stack's size.** The session script ships `asn1`, `crypto`, `public_key` and `ssh`, about 4.4 MiB of beams (public_key 2924 KiB, ssh 1400, crypto 176, asn1 16), in every image with a session template, the site image included. Measure the site image's memory with and without them; if it matters, ship them only in development manifests' session scripts.
+    """).
+}

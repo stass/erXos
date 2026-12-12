@@ -1,0 +1,11 @@
+item(id: :urls_bounds_path_segment_which_is_abi, title: "`abi/protocols/web.txt`, URLs: `web_segment_max` bounds a path segment, which is an...", severity: :low) {
+  body(text: """
+    `abi/protocols/web.txt`, [URLs](design-web.md#urls): `web_segment_max` (256) bounds a path segment,
+    which is an encoded `/proc` entry name, while `erx_procfs_core` admits names of up to 765 encoded bytes (255 bytes,
+    each `%XX`); so an entry whose encoded name is longer than 256 bytes has no route or link in the client
+    (`web/src/routes.ts`), and the browser cannot open it. Raise the bound to the longest encoded name, or state the
+    limit in the design.
+    """).
+  see(target: "docs/design-web.md#urls").
+  tag(name: :stopgap_replacement).
+}

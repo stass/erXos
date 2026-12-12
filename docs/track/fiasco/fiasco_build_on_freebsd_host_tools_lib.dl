@@ -1,0 +1,8 @@
+item(id: :fiasco_build_on_freebsd_host_tools_lib, title: "Fiasco build on a FreeBSD host, `tools/lib/erx/fiasco.rb`", severity: :medium) {
+  body(text: """
+    Fiasco build on a FreeBSD host, `tools/lib/erx/fiasco.rb`: the Kconfig step now builds with `cc`
+    (`HostOs::HOST_CC`) and the users build is given `HOST_CC`/`HOST_CXX`, but `tools/erx build fiasco` has not been
+    run through to an image there; run it on the FreeBSD test host and fix what stops it, then delete this item.
+    """).
+  tag(name: :bug).
+}

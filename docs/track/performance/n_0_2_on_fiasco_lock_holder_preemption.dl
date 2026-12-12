@@ -1,0 +1,8 @@
+item(id: :n_0_2_on_fiasco_lock_holder_preemption, title: "0.2 on Fiasco, lock-holder preemption without stage 2", severity: :medium) {
+  body(text: """
+    **0.2 on Fiasco, lock-holder preemption without stage 2** (ERTS on Fiasco, [design-fiasco.md](design-fiasco.md#measurements)): a domain preempted while it holds one of ERTS's own locks leaves its other schedulers waiting. `tools/erx bench lockhold` (W6, [design-bench.md](design-bench.md), section 7) reads it under HVF, one boot per form ([research-fiasco-measurements.md](research-fiasco-measurements.md#lock-holder-preemption-w6-beside-another-runtime)): at 4 CPUs the contended operation loses 18.7 points beyond its lock-free control beside a second W6 domain, none of it left with spinning off (though the control moved more between those two boots than that), and about 49 points beside a never-blocking neighbour, which spinning off leaves; at 1 CPU it loses about 54 %, its control nothing, since the control's round is shorter than the slice; every subtraction is an upper bound for that reason. Settled by the same cells on the Raspberry Pi 4 and several boots per form under HVF for a spread, which then price stages 1 and 2.
+    """).
+  see(target: "docs/design-fiasco.md#measurements").
+  see(target: "docs/design-bench.md").
+  see(target: "docs/research-fiasco-measurements.md#lock-holder-preemption-w6-beside-another-runtime").
+}

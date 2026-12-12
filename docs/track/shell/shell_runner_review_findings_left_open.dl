@@ -1,0 +1,18 @@
+item(id: :shell_runner_review_findings_left_open, title: "shell, the runner's review findings left open", severity: :medium) {
+  body(text: """
+    shell, the runner's review findings left open (`erlang/apps/erx_shell/src/erx_shell_runner.erl`):
+    a stream has no direction, so `` x=`{cat >[0=1]} `` reads the write end of its own pipe and hangs the
+    session; give `{pipe, Pid}` a direction and answer `ebadf` to a read of a write end. Stage, command and
+    evaluator processes are monitored, not linked, so a killed evaluator or stage leaves its children
+    running and `{while(){}} &` runs until reboot; link each to its starter. A substitution's output has
+    no bound but the evaluator's heap, so `` x=`{cat big} `` ends the whole source rather than one stage;
+    cap it and record the bound in design-shell.md. The runner's and commands' diagnostics (`not found`,
+    `cd`, `can't open`, crash text) carry file names raw to the terminal; decide in
+    design-shell.md whether they pass the line escape. Glob keeps a non-directory before `/` (`echo */`
+    lists files) and resolves `f/..` by name. Stages and background blocks are admitted with no stage
+    allowance at all (see pipeline admission below). A pump treats a read error as end of input, so `grep` of a
+    directory finds nothing where FreeBSD's warns; `ls` and glob skip names that are not UTF-8
+    (`list_dir_all`).
+    """).
+  tag(name: :bug).
+}

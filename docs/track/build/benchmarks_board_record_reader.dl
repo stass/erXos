@@ -1,0 +1,10 @@
+item(id: :benchmarks_board_record_reader, title: "benchmarks, the board record's reader", severity: :medium) {
+  body(text: """
+    benchmarks, the board record's reader (`BoardLog.read`, `BoardWalk`): the walk counts a boot's bytes
+    its own way, while the reader cuts slices by naming lines, so one boot that floods the console past its bound
+    (an unnamed last entry takes everything after the previous one's last naming line) refuses the whole log and no
+    set gets a record; the walk and the reader should count one way, or the reader keep an oversized slice cut to
+    the bound with its cells marked.
+    """).
+  tag(name: :major_initiative).
+}

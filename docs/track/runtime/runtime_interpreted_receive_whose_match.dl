@@ -1,0 +1,13 @@
+item(id: :runtime_interpreted_receive_whose_match, title: "Runtime, an interpreted receive whose match runs a receive of its own", severity: :medium) {
+  body(text: """
+    Runtime, an interpreted receive whose match runs a receive of its own (`otp/erts/preloaded/src/prim_eval.S`,
+    `erl_eval:receive_clauses/8`): the match fun runs inside `loop_rec`, and a nested receive (erl_eval loading
+    `eval_bits` through the code server on its first binary pattern) moves the queue's save pointer to the first
+    message, so when the match then succeeds, `remove_message` removes the queue's first message, not the one
+    matched, whenever earlier messages did not match: one message is lost and the matched one is matched again.
+    Upstream OTP 29.1.2 behaves the same. The message the match sees is a heap copy, so memory stays sound; a fix
+    needs `prim_eval` to remove the message it handed out (a marker or a removal by position), not whatever the save
+    pointer names.
+    """).
+  tag(name: :bug).
+}

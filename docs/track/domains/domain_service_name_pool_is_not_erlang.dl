@@ -1,0 +1,8 @@
+item(id: :domain_service_name_pool_is_not_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`: the name pool is not...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`: the name pool
+    (`<principal>_<n>`, [Identifiers](design-system.md#identifiers)) is not built. Build it.
+    """).
+  see(target: "docs/design-system.md#identifiers").
+  tag(name: :bug).
+}

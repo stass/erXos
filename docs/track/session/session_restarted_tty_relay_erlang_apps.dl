@@ -1,0 +1,6 @@
+item(id: :session_restarted_tty_relay_erlang_apps, title: "session, `erlang/apps/erx_session/src/erx_session_sup.erl`: a restarted tty relay...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx_session/src/erx_session_sup.erl`: a restarted tty relay names itself with a new pid, which the console refuses (`tty_opened/4`), so the session is cut off from its line while its domain lives and holds the principal's one domain; make the relay's end end the session domain, or accept a new tty of the same domain once the old one is dead.
+    """).
+  tag(name: :bug).
+}

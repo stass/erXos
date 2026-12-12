@@ -1,0 +1,14 @@
+item(id: :tmp_hosted_seeds_on_the_c_tree, title: "files, the hosted /tmp seeds planted in erx_ramfs no longer reach the tree that serves /tmp", severity: :medium) {
+  tag(name: :bug).
+  body(text: """
+    /tmp in every runtime, hosted included, is the file core's C tree, so the hosted prim_file
+    test's seeds that planted faults in erx_ramfs and erx_ramfs_core (a setattr through the
+    node instead of the open, a clunk that keeps its charge, inode numbers from a counter in
+    the tree state) were dropped with the code-from-/tmp seed on erx_file_remote. Each fault
+    is to be checked as a seed of the C tree (test/host/erx_tmp_tree_test.rb) where that test
+    does not yet plant it; and design-tmp.md's Verification bullets on restart and the
+    hosted transcript are to say which form, the core's or the oracle's, each runs against.
+    """).
+  see(target: "docs/design-tmp.md#verification").
+  closed(as: :done, note: "a clunk that keeps its charge and inode numbers drawn from a counter in the tree state are seeds of test/host/erx_tmp_tree_test.rb, caught by its differential test against erx_ramfs_core; a setattr through the node instead of the open is decided in erx_core_file and erx_file_desc.c, not the C tree, and is test/host/erx_file_core_test.rb's seed 'the authority check made against the access mode'; design-tmp.md's Verification bullets on killed openers and restart say which form each runs against; the hosted test's seed machinery no seed used (the tmp-held run, a seed mode, a cold seed) is gone").
+}

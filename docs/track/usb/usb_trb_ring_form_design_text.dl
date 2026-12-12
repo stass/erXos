@@ -1,0 +1,10 @@
+item(id: :usb_trb_ring_form_design_text, title: "USB, the TRB ring form's design text", severity: :low) {
+  body(text: """
+    USB, the TRB ring form's design text (design-usb.md, "Two rules every ring keeps, on every controller"): it says a transfer that
+    continues past the link sets the link's chain bit, but each control stage is a TD of one TRB (xHCI 4.11.2.2), so no
+    TD of the form spans the link and the sequencer never sets it. design-device-dma.md's refusals list no answer for a command refused while another is
+    in flight or for want of a free block (`ERX_DEVICE_TRB_REFUSE_FULL`), nor for a post on a queue the command in
+    flight holds (`ERX_DEVICE_TRB_REFUSE_HALTED`).
+    """).
+  tag(name: :bug).
+}

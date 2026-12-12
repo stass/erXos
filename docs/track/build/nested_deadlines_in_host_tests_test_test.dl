@@ -1,0 +1,13 @@
+item(id: :nested_deadlines_in_host_tests_test_test, title: "nested deadlines in host tests, `test/host/*_test.rb`, `test/integration/*_test.rb`...", severity: :medium) {
+  body(text: """
+    nested deadlines in host tests, `test/host/*_test.rb`, `test/integration/*_test.rb` and
+    `tools/lib/erx` (`fat_second_opinion.rb`, `memdraw_build.rb`): about 200 files run a command as
+    `Open3.capture2e('gtimeout', ...)` directly rather than through `ErlangBuild.capture_eunit`. gtimeout
+    leads a process group of its own, so when the gate's per-file deadline stops the test file, the
+    command is not stopped with it: Open3 waits it out until the gate's KILL, and the command outlives
+    the file to its own deadline. One helper that spawns the command as a group leader and ends the
+    group when the capture does not finish, as `capture_eunit` does, should run them all.
+    `fat_second_opinion.rb` also reads a checker gtimeout KILLed as a finding (status nil), not as stopped.
+    """).
+  tag(name: :bug).
+}

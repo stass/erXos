@@ -1,0 +1,9 @@
+item(id: :kernel_keeps_ring_console_buffers_in, title: "kernel, `kernel/core/debug_log.c` keeps the ring and its console buffers in file...", severity: :medium) {
+  body(text: """
+    kernel, `kernel/core/debug_log.c` keeps the ring and its console
+    buffers in file statics, and `tools/fuzz/dispatch_fuzz.c` a static UTCB and
+    rate, so a fuzz crash can depend on earlier inputs. Make the log an object
+    `erx_sys_caller_t` points to.
+    """).
+  tag(name: :stopgap_replacement).
+}

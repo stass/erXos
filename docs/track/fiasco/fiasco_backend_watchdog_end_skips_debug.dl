@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_watchdog_end_skips_debug, title: "Fiasco backend, `liberx/backend/fiasco/end.c`: the watchdog's end skips the debug...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/end.c`: the watchdog's end skips the debug log's parked records, as the service may be mid-write, so a missed pet after the console handoff loses the records the console had not read. At any end, lines the console has read but its driver has not yet written are lost uncounted, and the end's own drain can interleave with the driver's bytes on the UART.
+    """).
+  tag(name: :stopgap_replacement).
+}

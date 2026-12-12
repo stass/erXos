@@ -1,0 +1,11 @@
+item(id: :fat_power_cut_harness_harness_are, title: "FAT power-cut harness: the harness and `Erx::FatVolume` are designed and not built", severity: :medium) {
+  body(text: """
+    FAT power-cut harness ([design-crash-states.md](design-crash-states.md), design-storage's FAT section): the
+    harness and `Erx::FatVolume` are designed and not built; the volume tests, the media tree's tests and the generator
+    share `erx_ram_window` (`test/erlang/erx_ram_window.erl`), whose write-cut tests cut after every write count or sample
+    one cut in forty; moving the window proxies onto `erx_fault_plan` is an item of [docs/track/build](docs/track/build).
+    """).
+  see(target: "docs/design-crash-states.md").
+  see(target: "docs/track/build/README.md").
+  tag(name: :planned_feature).
+}

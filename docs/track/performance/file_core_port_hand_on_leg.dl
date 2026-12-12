@@ -1,0 +1,21 @@
+item(id: :file_core_port_hand_on_leg, title: "files, a carried record's hand-on through the core's port is unmeasured", severity: :medium) {
+  body(text: """
+    **files, a carried record's hand-on through the core's port is unmeasured.** A record a
+    program's gate call carries to its owner no longer goes out from the file thread: the file
+    thread steps it, triggers the core's port, and the port's input task takes it from the
+    hand-on queue with `erx_file_next` and sends it with `enif_send(NULL, ...)`. That adds three
+    legs to every carried record, against the file thread's own `erl_drv_output_term` it
+    replaces: the port's trigger (its IRQ object, an executor's wake and the port task's
+    scheduling), the take under the core's lock, and the send, which builds the message in an
+    environment of its own. The same counter stamps that split `fstat_gate_legs` settle it:
+    stamps at the trigger, at the input task's first `erx_file_next`, and after the send, as
+    medians of 4000 `fstat` calls on HVF, 1 CPU, against the carry's 0.8 us. If the three
+    together pass 2 us, the cheap hack to measure first is the input task taking the queue
+    whole under one lock hold. The whole is measured, not its legs: `posix.fstat` through the
+    core's port is 26.6 us at p50 (median of three boots, HVF, 1 CPU) against 26.3 us when
+    the file thread carried the record itself, so the three legs together add about 0.3 us
+    (bench-investigations/2026-12-10-d2a in the history repository).
+    """).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  see(target: "docs/track/performance/README.md").
+}

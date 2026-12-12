@@ -1,0 +1,8 @@
+item(id: :fiasco_backend_untested_glue_paths, title: "Fiasco backend, untested glue paths", severity: :medium) {
+  body(text: """
+    Fiasco backend, untested glue paths: `erx_log_lock` has never run under
+    contention, since the probe has one thread and no call makes another, and
+    nothing exercises the alien and vCPU-user guard in `Thread::arm_esr_entry`.
+    """).
+  tag(name: :stopgap_replacement).
+}

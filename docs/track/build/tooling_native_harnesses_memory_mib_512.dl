@@ -1,0 +1,10 @@
+item(id: :tooling_native_harnesses_memory_mib_512, title: "tooling, the native harnesses' `MEMORY_MIB = 512`, `tools/lib/erx/medium_boot.rb`...", severity: :low) {
+  body(text: """
+    tooling, the native harnesses' `MEMORY_MIB = 512`, `tools/lib/erx/medium_boot.rb` (the block
+    device's window, `virt.dtb`, the `qemu-virt/development` patterns), `tools/lib/erx/qemu.rb` (`cortex-a76`,
+    the virtio-mmio bus arguments) and `ProductionImage::Run#check_device_paths` (`-cpu cortex-a72`) still hold
+    QEMU virt's values. QEMU's `raspi4b` takes only its own 2 GiB and has no virtio-mmio; move each into the
+    platform record or `QemuPlan::MACHINES` when 1b-I's stage (a) runs a suite on the model.
+    """).
+  tag(name: :stopgap_replacement).
+}

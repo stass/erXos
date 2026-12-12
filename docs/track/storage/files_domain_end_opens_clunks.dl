@@ -1,0 +1,11 @@
+item(id: :files_domain_end_opens_clunks, title: "files, a domain's end and its opens' clunks", severity: :medium) {
+  body(text: """
+    files, a domain's end and its opens' clunks (`erx_fs_owner:domain_down/2`,
+    `erlang/apps/erx_files/src/erx_fs_owner.erl:332`; `test/erlang/erx_fs_owner_fuzz.erl`): design-files.md
+    ("Verification and testing") names the seeded fault "a grant that ends at its client's end without its fids'
+    clunks", but the fuzz target checks no clunk, `tools/fuzz/erx_fs_owner.rb` seeds no such fault, and
+    `erx_fs_owner_tests:a_domains_end_ends_its_rows_test` counts the owner's opens, not the tree's clunks. Check that
+    each open's handle is clunked once after its domain's end, and seed that fault.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :hosted_backend_hosted_backend_holds_64, title: "hosted backend, `liberx/backend/hosted/group.c`: the hosted backend holds 64 IRQ...", severity: :low) {
+  body(text: """
+    hosted backend, `liberx/backend/hosted/group.c` (`irq_objects`): the hosted backend holds 64 IRQ
+    objects in total (`ERX_BACKEND_PARK_OBJECTS_MAX`), so a hosted run with many programs and pipe ends
+    fails earlier than the QEMU runs do.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,5 @@
+item(id: :erts_commits_natively_one_page_at_time, title: "ERTS's commits natively, one page at a time", severity: :medium) {
+  body(text: """
+    **ERTS's commits natively, one page at a time** (`liberx/backend/fiasco/vm.c`). A hosted runtime has about 25,000 pages (99 MiB) committed by `1>` (`ERX_HOSTED_VM_RUNS`; macOS, Apple Silicon, Apple clang 21.0.0 -O2, interpreter build, one boot); natively each is taken, zeroed and mapped on the one service thread. Settled by timing a native boot to `1>` against its commit count, at 1 and 4 CPUs. A stamped boot of `tools/erx bench posix`'s `mmap pages=64` (a reserve, then a protect to read-write that commits each page; QEMU 11.1.3 `virt`, HVF, 1 CPU, Apple M3 Max, 51a719bb1, p50 13.3 us) puts the protect's 64 `l4_task_map` calls at about 61 % of the root's time in it and the takes, each zeroing a page, at about 21 %. The maps cannot go as flexpages the way releases do: a flexpage maps a run of the root's address space, and the pool hands out single pages in no order, so mapping a commit in a few calls first needs the pool to give aligned runs of adjacent windows.
+    """).
+}

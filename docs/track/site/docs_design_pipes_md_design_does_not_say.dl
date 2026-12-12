@@ -1,0 +1,10 @@
+item(id: :docs_design_pipes_md_design_does_not_say, title: "docs/design-pipes.md: the design does not say what a program does with a report for an...", severity: :medium) {
+  body(text: """
+    docs/design-pipes.md ("Ends and their holders", "The program protocol"): the design
+    does not say what a program does with a report for an end it no longer holds, though a
+    `{pipe_writer}` can cross the program's `{closed}`. `liberx` closes the capabilities the report
+    installed. Write the rule into the design, and say whether `{closed}` cancels the `{drained}`
+    such a report made due in the port driver's credit.
+    """).
+  tag(name: :bug).
+}

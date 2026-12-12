@@ -1,0 +1,9 @@
+item(id: :no_test_covers_flush_or_clunk_erlang, title: "`erlang/apps/erx_display/src/erx_window.erl`: no test covers a flush or a clunk of a...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_window.erl`: no test covers a flush or a clunk of a `ctl` write whose
+    present is in flight (answered with the present's answer, never `EINTR`) or of one waiting behind it (`EINTR`);
+    `never_answers/0` in `test/erlang/erx_winfs_tests.erl` holds such a present, with a seeded fault that drops
+    `began/2` in `pump/1`.
+    """).
+  tag(name: :bug).
+}

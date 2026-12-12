@@ -1,0 +1,10 @@
+item(id: :benchmarks_freebsd_as_compared_system, title: "benchmarks, FreeBSD as a compared system", severity: :low) {
+  body(text: """
+    benchmarks, FreeBSD as a compared system ([design-bench.md](design-bench.md#the-common-benchmarks-rows)):
+    a design of its own once the common benchmarks' rows run on Linux, in QEMU under HVF first and on the
+    Raspberry Pi 4 only if FreeBSD's support for the board holds: its boot on QEMU's `virt`, the program's
+    build against its C library and a pinned sysroot, its `/init`, and its rows in the side-by-side tables.
+    """).
+  see(target: "docs/design-bench.md#the-common-benchmarks-rows").
+  tag(name: :major_initiative).
+}

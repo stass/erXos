@@ -1,0 +1,10 @@
+item(id: :shell_reading_loop_has_no_byte_bound_own, title: "shell, the reading loop has no byte bound of its own", severity: :low) {
+  body(text: """
+    shell, the reading loop has no byte bound of its own: the parser
+    caps a unit at 4 KiB, but the group's line and the shell's `Line`
+    binary, in a process with no `max_heap_size`, hold whatever is typed or
+    pasted, as stock's shell does; SH2 bounds a line at 64 KiB
+    (`erlang/apps/erx_shell/src/erx_shell.erl`, `read/3`).
+    """).
+  tag(name: :bug).
+}

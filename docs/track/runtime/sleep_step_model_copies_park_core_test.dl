@@ -1,0 +1,7 @@
+item(id: :sleep_step_model_copies_park_core_test, title: "`test/fixtures/runtime_event_harness.c`: the sleep step's model copies the park core...", severity: :low) {
+  body(text: """
+    `test/fixtures/runtime_event_harness.c`: the sleep step's model copies the park core by hand and has no waker; driving
+    `erx_backend_park_step` and a waker would pin the reason the epochs come before the flag.
+    """).
+  tag(name: :stopgap_replacement).
+}

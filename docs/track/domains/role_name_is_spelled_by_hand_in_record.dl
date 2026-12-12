@@ -1,0 +1,11 @@
+item(id: :role_name_is_spelled_by_hand_in_record, title: "the `record_volume` role's name is spelled by hand in...", severity: :medium) {
+  body(text: """
+    the `record_volume` role's name is spelled by hand in `erx_device_record:image_record/1`
+    (`"record_volume"`) and in `ERX_BOOT_SYSTEM_IMAGE_WORDS_MAX` (`sizeof("record_volume")`, as the pair
+    words' bound spells its names), while the writer takes it from the generated
+    `erx_mf_window_role_name`; only `boot_info_driver.c`'s longest-record check keeps them in step. Take the
+    Erlang word from `?ERX_MF_WINDOW_ROLE_MEMBERS`, as `erx_blk_table:role/1` does, and have the ABI
+    generator emit each enum member's name as a string macro the bounds can size.
+    """).
+  tag(name: :bug).
+}

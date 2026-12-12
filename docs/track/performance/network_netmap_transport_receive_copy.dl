@@ -1,0 +1,6 @@
+item(id: :network_netmap_transport_receive_copy, title: "network, the netmap transport's receive copy and binary per frame", severity: :low) {
+  body(text: """
+    **network, the netmap transport's receive copy and binary per frame** ([design-network-stack.md](design-network-stack.md#the-netmap-transport)): `erx_netmap_nif:recv/1` copies each frame into a new binary. Settled by the profile of that section's transport-alone run, 60- and 1,514-byte `pkt-gen` frames on `vale0`; fix, rejected unless the share is large: lend slots to binaries with spare buffers swapped in.
+    """).
+  see(target: "docs/design-network-stack.md#the-netmap-transport").
+}

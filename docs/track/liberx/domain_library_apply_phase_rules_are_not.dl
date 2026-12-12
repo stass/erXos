@@ -1,0 +1,13 @@
+item(id: :domain_library_apply_phase_rules_are_not, title: "domain library, `dom.h`: the apply phase's rules are not written down: who sets a...", severity: :medium) {
+  body(text: """
+    domain library, `dom.h`: the apply phase's rules are not
+    written down: who sets a connection's `closing`; that `labels` and
+    `next_connection` advance only after a successful apply, and
+    `next_connection` becomes 0 past `UINT32_MAX`; that plan and apply
+    run under the one library lock, so two gives of a device never both see
+    it free; and that a device record's `holder` and `memory` are written
+    only after the give's last step. Return the counters' next values in
+    the plans, or state them in the plan comments.
+    """).
+  tag(name: :bug).
+}

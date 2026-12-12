@@ -1,0 +1,6 @@
+item(id: :device_nif_post_many_after_first_request, title: "device NIF, a post of many after its first request", severity: :low) {
+  body(text: """
+    device NIF, a post of many after its first request (`otp/erts/emulator/nifs/erxos/erx_device.c`, `split_ring_post_many`): only the core's bug verdict breaks the ring, so a refusal added to `erx_split_ring_post` later would leave decided chains held and unpublished on a ring that is not broken; and every request is checked twice, once in the first pass and again inside `erx_split_ring_post`. A decide step that takes checked pieces and cannot refuse them would make both hold by construction.
+    """).
+  tag(name: :major_initiative).
+}

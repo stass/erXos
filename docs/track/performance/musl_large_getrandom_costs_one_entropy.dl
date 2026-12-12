@@ -1,0 +1,5 @@
+item(id: :musl_large_getrandom_costs_one_entropy, title: "musl, a large getrandom costs one entropy call per 16 bytes", severity: :low) {
+  body(text: """
+    **musl, a large getrandom costs one entropy call per 16 bytes.** `getrandom_call` (`musl/src/internal/erxos/syscall.c`) takes 256-byte pieces with `erx_entropy_take`, and the Fiasco backend's `erx_entropy_read` (`liberx/backend/fiasco/service_stubs.c`) asks the root's generator for 16 bytes a reply, so a 1 MiB read makes tens of thousands of round trips and cannot be interrupted. Settled by timing a 1 MiB `getrandom` in the native_musl guest; fix: one request carries a whole piece.
+    """).
+}

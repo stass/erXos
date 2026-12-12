@@ -1,0 +1,10 @@
+item(id: :files_tree_names_server_chooses, title: "files, tree names a server chooses", severity: :low) {
+  body(text: """
+    files, tree names a server chooses (`erlang/apps/erx_shell/src/erx_cmd_mount.erl:115`): a facet's
+    tree comes from its server's mint reply, admitted as any 9P name, up to 255 bytes with spaces, and
+    `mount` prints it as `PID:/TREE` through `erx_text:escape_field/1`, which keeps spaces, so a files
+    server can name its tree like the rest of a mount line (`x on /etc (local)`). Narrow tree names to an
+    identifier in the ABI, as every tree the ABI declares is, or escape spaces in that field.
+    """).
+  tag(name: :bug).
+}

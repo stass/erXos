@@ -1,0 +1,7 @@
+item(id: :tools_lib_erx_chokepoint_rules_device_rb, title: "`tools/lib/erx/chokepoint_rules/device.rb`...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/chokepoint_rules/device.rb`: "no loop over device-written bytes in the NIF" ([design-runtime.md](design-runtime.md#the-device-nif), Chokepoints, which allows only the bulk copy, `erx_inet_copy_sum` and `erx_device_fifo`) and "within `erx_device.c` only `write_address` writes a ring's address register" have no check: the first holds as `erx_device_complete` copies with `bcopy` alone and a FIFO run's words move only in `erx_device_fifo`, the second by reading the file; a check needs a function-level site.
+    """).
+  see(target: "docs/design-runtime.md#the-device-nif").
+  tag(name: :stopgap_replacement).
+}

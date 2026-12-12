@@ -1,0 +1,13 @@
+item(id: :bluetooth_line_keeper_edge, title: "bluetooth, the line keeper's edge", severity: :medium) {
+  body(text: """
+    bluetooth, the line keeper's edge (`erlang/apps/erx_uart/src/erx_line.erl`): the core (`erx_line_core`)
+    still holds the `erx_fs_waits` set, which sends each answer and monitors each grant itself, so the core is not
+    pure, its exploration sees answers in the test's mailbox rather than as actions, and a grant's end (the set's
+    `dropped`) is never explored; keep the set in the edge, as `erx_bt_fs` does, or give `erx_fs_waits` a form that
+    returns its answers as actions. The exploration checks how a reset runs and that a reset's `ok` leaves the
+    buffer empty, but not flush answers or the order of writes and resets, which only hand-picked cases cover; the reset waits for the old driver through the link the start makes rather
+    than a monitor it takes; a driver's start runs inside the keeper's step, so it blocks the keeper while it programs
+    the UART; and the heap bound's slack (`start_link/2`) is a round number, not derived from the grant's largest write.
+    """).
+  tag(name: :planned_feature).
+}

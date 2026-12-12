@@ -1,0 +1,12 @@
+item(id: :device_nif_otp_erts_emulator_nifs_erxos_erx, title: "device NIF, `otp/erts/emulator/nifs/erxos/erx_device_nif.c`, `open/1`", severity: :medium) {
+  body(text: """
+    device NIF, `otp/erts/emulator/nifs/erxos/erx_device_nif.c`, `open/1`: a spec's `peripheral` is the
+    caller's, so a driver can open a window as any table peripheral whose block fits it, such as a virtio-mmio
+    transport as `sdhci`, and reach the transport's owned offsets through that peripheral's writable registers,
+    past `ownedByNif` and the per-kind configuration registers of
+    [Registers by name](design-runtime.md#the-device-nif). Take the peripheral from the record the system
+    domain wrote, with the fix for `window` and `memory` below.
+    """).
+  see(target: "docs/design-runtime.md#the-device-nif").
+  tag(name: :security_residual).
+}

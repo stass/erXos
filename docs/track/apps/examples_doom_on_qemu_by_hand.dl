@@ -1,0 +1,19 @@
+item(id: :examples_doom_on_qemu_by_hand, title: "examples, `doom` typed in root's `rc` exits 10 and opens no window", severity: :high) {
+  body(text: """
+    examples, `doom` typed in root's `rc` exits 10 and opens no window (`/bin/doom`, `examples/doom/doom`;
+    [design-packaging.md](design-packaging.md#examples)): root's session at the console mounts the device
+    service's tree at `/dev` (`ls /dev` lists the devices there on QEMU's published medium), and a grant at `/dev` takes a program's first open of `/dev/draw`
+    ([design-files.md](design-files.md#narrowing-for-a-program)), so Doom's open of `/dev/draw` meets the device
+    tree, answers `ENOENT`, and the platform layer exits `EXIT_OPEN` (10) without a word. That contradicts
+    [design-display.md](design-display.md#a-displays-session)'s root development grant and its "Choosing a
+    display", under which root types
+    `doom` and its window takes the screen. Narrowed away from `/dev`, `within /bin /tmp -- doom &` reaches Doom's
+    title on QEMU's published medium and a QMP `send-key` opens its menu, as the kiosk suite's front cell starts
+    its stand-in. Which of the two design statements gives way is open; no gate builds Doom.
+    """).
+  see(target: "docs/design-packaging.md#examples").
+  see(target: "docs/design-files.md#narrowing-for-a-program").
+  see(target: "docs/design-display.md#a-displays-session").
+  closed(as: :done, note: "commit d63056c96 made a facet at /dev give a first open of /dev/draw up to the program window (erx_prog_handler_core:shared_dev/1); checked on master bad52b6c9 by packing the published QEMU medium with the Doom example (make pack PLATFORM=qemu-virt), booting it under HVF, typing `doom` bare at root rc over the serial console: Doom reads its IWAD, sets up its graphics, does not exit 10 and its game screen shows (QMP screendump)").
+  tag(name: :bug).
+}

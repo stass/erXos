@@ -1,0 +1,14 @@
+item(id: :system_call_fuzz_campaign_reaches_lock_semaphores, title: "System-call fuzz campaign, `test/guest/syscall_fuzz/program.c` (`range_any`): its operations reach the fuzz task's own lock semaphores", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    System-call fuzz campaign, `test/guest/syscall_fuzz/program.c` (`range_any`): its operations reach the
+    fuzz task's own lock semaphores, slots 268-270, and a stray up or down there (a trigger through the IRQ protocol,
+    or a down with S) breaks that task's thread, umtx or park lock: two holders, or a waiter that never wakes. The
+    campaign could then record its own task's corruption or hang as a kernel finding. It harms only the fuzz task.
+    Take the lock slots out of the surfaces that can reach them, and say in the campaign's design that disturbing
+    its own locks is expected self-harm.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+  tag(name: :bug).
+  closed(as: :done, note: "The generator never names the guest's reserved slots (erx_sysfuzz_limits_t.reserved), which program.c sets from root_layout.h's ERX_FIASCO_TASK_LOCK_SLOT_BASE and ERX_FIASCO_TASK_LOCKS, so every surface leaves the lock semaphores out; sysfuzz_gen_test.rb draws over a reserved run and seeds an off-by-one at its end. The campaign's design names other routes as expected self-harm.").
+}

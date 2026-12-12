@@ -1,0 +1,6 @@
+item(id: :file_reads_writes_join_chunks, title: "files, multi-chunk reads and iodata writes are joined before they cross", severity: :low) {
+  body(text: """
+    **files, multi-chunk reads and iodata writes are joined before they cross.** `erx_ramfs_core:bytes/3` (`erlang/apps/erx_files/src/erx_ramfs_core.erl`) joins the 4 KiB chunks of a read that spans more than one, and `erx_file_remote:written/4` (`otp/erts/preloaded/src/erx_file_remote.erl`) makes a write's iodata one binary before cutting it into records; both payloads then cross a lane, which gathers a list of binaries. The read's client joins its parts once anyway, since a `prim_file` read returns one binary. Measure a 64 KiB read of a `/tmp` file and a `file:write/2` of an iolist with a counting test of bytes copied. Fix: the read and write records' data field takes a list of binaries ([design-file-requests.md](design-file-requests.md)); the server returns sub-binaries and the client cuts iodata by leaves.
+    """).
+  see(target: "docs/design-file-requests.md").
+}

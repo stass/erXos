@@ -1,0 +1,8 @@
+item(id: :gives_no_callback_so_display_memdraw_erx, title: "`display/memdraw/erx_memdraw_nif.c`: `ERL_NIF_INIT` gives no `upgrade` callback, so...", severity: :low) {
+  body(text: """
+    `display/memdraw/erx_memdraw_nif.c`: `ERL_NIF_INIT` gives no `upgrade` callback, so reloading `erx_memdraw`
+    while images are live fails rather than taking over the resource type. Add one (`enif_open_resource_type` with
+    `ERL_NIF_RT_TAKEOVER`) when hot reload of the display domain is wanted.
+    """).
+  tag(name: :stopgap_replacement).
+}

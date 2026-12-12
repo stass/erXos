@@ -1,0 +1,5 @@
+item(id: :device_nif_publish_barrier_per_request, title: "device NIF, a publish barrier per request of a post of many", severity: :low) {
+  body(text: """
+    **device NIF, a publish barrier per request of a post of many.** `split_ring_post_many` (`otp/erts/emulator/nifs/erxos/erx_device.c`) applies each request's memory through `apply_memory`, whose cleaning ends in a publish barrier on a device that is not coherent, so a 42-request receive fill pays 42 barriers where the one activation needs one. Settle it by a counting host test over the DMA harness's counting architecture layer (`test/fixtures/erx_dma_arch_counting.c`) that counts publish barriers for a 64-buffer fill on a non-coherent device, and a `tools/erx bench` workload timing a receive refill on the Raspberry Pi 4; the fix on the table is cleaning every request's regions and raising one barrier before the activation.
+    """).
+}

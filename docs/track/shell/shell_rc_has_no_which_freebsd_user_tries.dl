@@ -1,0 +1,10 @@
+item(id: :shell_rc_has_no_which_freebsd_user_tries, title: "shell, `df`: rc has no `df`, which a FreeBSD user tries first to see a mounted stick's...", severity: :low) {
+  body(text: """
+    shell, `df`: rc has no `df` (`df: not found`), which a FreeBSD user tries first to see a
+    mounted stick's space, and no design document names one. Each tree already answers `statfs`
+    (`erx_fs`'s `statfs/1`, e.g. `erx_media_tree:statfs/1`, design-tmp.md's `statfs()` row), so a
+    `df` over the session's namespace table is a small Erlang command; design-shell.md's command
+    list needs it first.
+    """).
+  tag(name: :planned_feature).
+}

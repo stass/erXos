@@ -1,0 +1,9 @@
+item(id: :bluetooth_store_recovery_reads_run_in, title: "bluetooth, the store's recovery reads run in the store process", severity: :medium) {
+  body(text: """
+    bluetooth, the store's recovery reads run in the store process (`erx_bt_store` `recover/2`):
+    against storage that is installed but silent each paced read holds the store up to `bt_store_timeout_ms`,
+    so a link that starts then may meet `resolve/1`'s 5 s and end (the phone reconnects), and a request
+    queued behind it waits that read too. Take the recovery read's answer in `handle_info` instead.
+    """).
+  tag(name: :bug).
+}

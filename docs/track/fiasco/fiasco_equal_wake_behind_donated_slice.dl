@@ -1,0 +1,16 @@
+item(id: :fiasco_equal_wake_behind_donated_slice, title: "Fiasco scheduling: a woken thread does not preempt its equal running on a higher level's timeslice", severity: :medium) {
+  body(text: """
+    Fiasco scheduling ([Bands](design-fiasco.md#bands)): `Sched_context::Ready_queue::deblock`
+    (`sched_context.cpp`) lets a wake preempt only when neither the current timeslice's context
+    nor the running context dominates the woken one. A thread running on a timeslice another
+    thread donated through an IPC direct switch runs under that donor's level, so a wake of the
+    running thread's equal does not preempt it when the donor's level is higher, and the woken
+    thread queues behind its level instead
+    ([The release's Fiasco build](design-fiasco.md#the-releases-fiasco-build), "Ready-queue
+    placement"). Unmeasured: the native task suite has no case that runs a thread on a donated
+    timeslice while its equal wakes. Settle it with such a case (the woken equal's wait against
+    the slice), then decide whether a wake compares levels with the running context alone.
+    """).
+  see(target: "docs/design-fiasco.md#bands").
+  tag(name: :bug).
+}

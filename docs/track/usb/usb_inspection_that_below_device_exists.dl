@@ -1,0 +1,10 @@
+item(id: :usb_inspection_that_below_device_exists, title: "USB inspection, `erx_inspect_worker:role_child/2`: that `usb` below a device exists...", severity: :low) {
+  body(text: """
+    USB inspection, `erx_inspect_worker:role_child/2`: that `usb` below a device exists only for role
+    `usb` is one clause for one role word; a second role-named subtree would exist for every held device.
+    Make it hold by construction (a child that is a role word exists only for that role, or the schema
+    marks the role a child belongs to) when a second one is declared: design-live.md's `[devices, Name, line]`,
+    a line service's counters for a device of role `line`, is the next.
+    """).
+  tag(name: :bug).
+}

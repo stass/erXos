@@ -1,0 +1,8 @@
+item(id: :large_pinned_files_fetch_deadline, title: "Large pinned files, `Dependencies` fetch deadline", severity: :low) {
+  body(text: """
+    Large pinned files, `Dependencies` fetch deadline (`tools/lib/erx/dependencies.rb`): `fetch --genode`
+    downloaded FreeBSD's 160 MB `src.txz` in about 170 s of its 200 s deadline, so a slower link fails the fetch.
+    Scale the deadline with the file's size, or give a pin its own.
+    """).
+  tag(name: :bug).
+}

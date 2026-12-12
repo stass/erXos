@@ -1,0 +1,15 @@
+item(id: :network_refused_or_timed_out_connect_in, title: "network, `erx_tcp_conn`: a refused or timed-out connect in active mode still sends...", severity: :medium) {
+  body(text: """
+    network, `erx_tcp_conn` (E2 review): a refused or timed-out connect in active mode still
+    sends `tcp_error` and `tcp_closed` for a socket the caller never got; calls after `close` are
+    served (a `recv` waits until the connection ends) where stock answers `{error, closed}`; a RST
+    surfaces as `econnreset` where stock's `show_econnreset` false gives `closed`; the crash report's
+    `reason` and queued messages can hold peer bytes despite `format_status`; a `recv` timeout past
+    `send_after`'s range crashes the connection; `erx_tcp:answer_send` keeps filling the buffer after
+    `snd_closed`; steps continue after `finish`; `watch_holder` runs after the claim, so a kill
+    between them strands the entry; port exhaustion answers `eaddrinuse` where the design says
+    `eaddrnotavail`. The socket's flags (`eof`, `ended`, `told`, `finished`, `connect`, owner `none`)
+    want one closed phase value.
+    """).
+  tag(name: :bug).
+}

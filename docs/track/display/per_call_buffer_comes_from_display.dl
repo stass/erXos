@@ -1,0 +1,8 @@
+item(id: :per_call_buffer_comes_from_display, title: "`display/libmemdraw/draw.c`, `alphadraw`: its per-call buffer comes from...", severity: :low) {
+  body(text: """
+    `display/libmemdraw/draw.c`, `alphadraw`: its per-call buffer comes from `mallocz(n, 0)`, not zeroed, as
+    upstream's was not. Zero it (`mallocz(n, 1)`), or show that every byte is written before it is read and
+    say so beside the call.
+    """).
+  tag(name: :stopgap_replacement).
+}

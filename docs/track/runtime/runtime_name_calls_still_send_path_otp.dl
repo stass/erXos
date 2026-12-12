@@ -1,0 +1,12 @@
+item(id: :runtime_name_calls_still_send_path_otp, title: "runtime, `otp/lib/kernel/src/file.erl`: `file`'s name calls still send the path to...", severity: :medium) {
+  body(text: """
+    runtime, `otp/lib/kernel/src/file.erl`: `file`'s name calls (`copy`, `delete`,
+    `rename`, `read_file_info` and the rest of `check_and_call/2`) still send the path to
+    `file_server_2`, which then talks to a 9P server itself, where design-files.md (the
+    file server paragraph) says `file` resolves the path first and sends only local paths
+    there. A slow or stuck server stalls every name call in the runtime, and a server that
+    called `file:` name functions while serving would deadlock. Resolving in the caller
+    removes both.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :runtime_line_can_be_left_held_with_no, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: the line can be left held with no...", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: the line can be left held with no shell, no login and every byte dropped: the login takes the line and the rescue starts only when the groups have the line as the event arrives, so a menu opened at boot and left by Esc after root_1 came up, or after the login failed, or a menu-started session that ends after the login failed, leaves `starting root's session` for good until Ctrl-G `s`. Decide at the one funnel the line returns through (`to_groups/2` while held): connect the login's session if its tty is named, apply the rescue if the login is `none`.
+    """).
+  tag(name: :bug).
+}

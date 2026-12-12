@@ -1,0 +1,8 @@
+item(id: :files_made_listing_handle_is_not_opaque, title: "Files, a made listing's handle is not opaque", severity: :low) {
+  body(text: """
+    Files, a made listing's handle is not opaque (`erx_fs_node:listing/1`): the made
+    trees match `{entries, _}` in their `read/4` clauses and a test took the handle apart.
+    Declare it `-opaque` and give `erx_fs_node` the `read/4` answer of a listing.
+    """).
+  tag(name: :bug).
+}

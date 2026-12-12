@@ -1,0 +1,9 @@
+item(id: :test_integration_runtime_prim_file_test, title: "`test/integration/runtime_prim_file_test.rb` `test_tmp_serves_the_domain`...", severity: :medium) {
+  body(text: """
+    `test/integration/runtime_prim_file_test.rb` `test_tmp_serves_the_domain`: `tmpx old owners counted`
+    answers false, so `tmp_processes/1` in `prim_file_compare.erl` finds fewer than three processes (the tree, the
+    grant and what links to the grant) before it kills /tmp's tree. Find which owner is no longer linked to the
+    grant before the expectation moves.
+    """).
+  tag(name: :stopgap_replacement).
+}

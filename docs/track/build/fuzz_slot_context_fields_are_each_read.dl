@@ -1,0 +1,10 @@
+item(id: :fuzz_slot_context_fields_are_each_read, title: "fuzz, `tools/fuzz/device_trb_form_fuzz.c`: the slot context's fields are each read...", severity: :low) {
+  body(text: """
+    fuzz, `tools/fuzz/device_trb_form_fuzz.c` (`parameters`): the slot context's fields are each read with
+    `take` inside one compound literal, whose initializers C17 leaves indeterminately sequenced (6.7.9p23), so
+    which script byte feeds which field is the compiler's choice and a corpus means different commands under
+    another compiler. Read the bytes into locals in order first. The seeds' `command` sidesteps it by writing
+    every parameter byte as 1.
+    """).
+  tag(name: :bug).
+}

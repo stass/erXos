@@ -1,0 +1,6 @@
+item(id: :runtime_lane_input_task_before_erts_net, title: "runtime, the lane input task before `erts_net_message`", severity: :medium) {
+  body(text: """
+    **runtime, the lane input task before `erts_net_message`** (`otp/erts/emulator/sys/erxos/erx_lane_drv.c`; [design-runtime.md](design-runtime.md#connections-in-erts)): a woken runtime's lane input task takes 1.8 to 1.9 us at the storage runtime and 2.4 to 2.5 us at the session's from its start to the `erts_net_message` call for a frame, at each crossing (QEMU 11.1.3 `virt` under HVF, one CPU, Apple M3 Max, Homebrew clang 23.1.3, landing profile, `erx.trace=0`, `tools/erx bench posix` cut to `/data` `fstat`, `stat` and a 4 KiB `read`, stamped boots of master ac3b0989e; history commit ffddf6f, `bench-investigations/2026-12-08-sender-legs/`). Not split. Settled by stamps inside the input task (the port task's dispatch, the ring read, the frame checks) in the same kind of boot.
+    """).
+  see(target: "docs/design-runtime.md#connections-in-erts").
+}

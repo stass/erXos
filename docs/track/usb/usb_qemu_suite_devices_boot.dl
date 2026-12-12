@@ -1,0 +1,13 @@
+item(id: :usb_qemu_suite_devices_boot, title: "USB, the `usb` QEMU suite's devices boot", severity: :low) {
+  body(text: """
+    USB, the `usb` QEMU suite's devices boot (`tools/lib/erx/usb_boot.rb`,
+    [design-usb.md](design-usb.md#qemu-suites)): QMP's `input-send-event` without `device` sends a key to one
+    keyboard of several, which QEMU's documentation leaves unnamed, so the boot keeps one keyboard on the bus at each
+    key after the first and does not hold a key on one keyboard while another is plugged in, which wants a key
+    routed to a named keyboard (the keyboard's `display` property and the command's `device`, which take a display
+    device the suite's plan does not have); and no case plugs or unplugs a device during the stick's writes, nor
+    unplugs one device while a key is held on another.
+    """).
+  see(target: "docs/design-usb.md#qemu-suites").
+  tag(name: :planned_feature).
+}

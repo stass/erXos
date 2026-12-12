@@ -1,0 +1,13 @@
+item(id: :shapes_g3_display_memdraw_display, title: "`display/memdraw/` and `display/libmemdraw/`, the shapes, G3", severity: :medium) {
+  body(text: """
+    `display/memdraw/` and `display/libmemdraw/`, the shapes, G3: a shape's cost follows from its geometry,
+    not from the pixels it writes, and every shape runs on the display domain's one pool of dirty CPU schedulers, so
+    one client can delay every other's dirty work (composes included). A very thick, skinny ellipse is brushed with
+    a disc of up to (2*2^10+1)^2 pixels at each of up to about 2^16 steps, minutes of one scheduler; a `p` of
+    thickness 2^10 builds two 2049 by 2049 brushes a vertex; a disc end's brush (up to 2049 by 2049 bits) is
+    allocated from the domain's heap and not charged to the window's quota. Bound the work a shape may do (steps
+    times the brush's area, vertices times brushes) and refuse past it, or charge it to the window's grant; cache
+    the brush in the thread's shape record.
+    """).
+  tag(name: :security_residual).
+}

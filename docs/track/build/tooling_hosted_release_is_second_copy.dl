@@ -1,0 +1,8 @@
+item(id: :tooling_hosted_release_is_second_copy, title: "tooling, `tools/lib/erx/oracle_hosted.rb`: its hosted release is a second copy of...", severity: :medium) {
+  body(text: """
+    tooling, `tools/lib/erx/oracle_hosted.rb`: its hosted release (tree, placeholder
+    root, pack rows, `PackWire`, runtime environment) is a second copy of
+    `test/integration/runtime_prim_file_test.rb`'s. Extract one hosted-release builder that both use.
+    """).
+  tag(name: :stopgap_replacement).
+}

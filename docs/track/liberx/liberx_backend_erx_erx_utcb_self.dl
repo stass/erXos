@@ -1,0 +1,14 @@
+item(id: :liberx_backend_erx_erx_utcb_self, title: "liberx, `erx` backend, `erx_utcb_self`", severity: :medium) {
+  body(text: """
+    liberx, `erx` backend, `erx_utcb_self`: the generated trap
+    wrappers of calls with UTCB parameters
+    (`liberx/backend/erx/arch/aarch64/generated/calls.c`) reach the calling
+    thread's UTCB through `erx_utcb_self`, which nothing defines yet. On
+    AArch64 it reads `TPIDRRO_EL0`, so it lands as a listed
+    system-register function generated from the system-register source,
+    with the first shipped call that takes a UTCB parameter
+    ([design-abi.md](design-abi.md#kernel-calls-and-bindings)).
+    """).
+  see(target: "docs/design-abi.md#kernel-calls-and-bindings").
+  tag(name: :planned_feature).
+}

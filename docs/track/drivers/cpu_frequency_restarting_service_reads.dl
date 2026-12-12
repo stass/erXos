@@ -1,0 +1,8 @@
+item(id: :cpu_frequency_restarting_service_reads, title: "CPU frequency, a restarting service reads as none", severity: :low) {
+  body(text: """
+    CPU frequency, a restarting service reads as none (`erx_cpufreq_records.erl` ask/0): between a crash of
+    `erx_cpufreq` and its restart, or once its supervisor gives up, `noproc` shows `[unsupported]`, which the design keeps
+    for a runtime with no frequency service; `erx_app_records` does the same.
+    """).
+  tag(name: :bug).
+}

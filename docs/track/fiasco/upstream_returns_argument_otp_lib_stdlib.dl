@@ -1,0 +1,7 @@
+item(id: :upstream_returns_argument_otp_lib_stdlib, title: "upstream, `otp/lib/stdlib/test/y2k_SUITE.erl`: `tz_next_date/1` returns its argument...", severity: :low) {
+  body(text: """
+    upstream, `otp/lib/stdlib/test/y2k_SUITE.erl`: `tz_next_date/1` returns its argument when local time equals UTC,
+    so seven cases fail wherever the time zone is UTC, as erXos's is; stock passes only off UTC.
+    """).
+  tag(name: :stopgap_replacement).
+}

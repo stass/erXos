@@ -1,0 +1,12 @@
+item(id: :shell_text_commands_gaps_against_docs, title: "shell, the text commands' gaps against docs/design-live.md and docs/design-shell.md", severity: :low) {
+  body(text: """
+    shell, the text commands' gaps against docs/design-live.md and docs/design-shell.md
+    (`erlang/apps/erx_shell/src/erx_cmd_ps.erl`, `erx_cmd_grep.erl`, `erx_cmd_wc.erl`): `ps` prints `-`
+    for `TT` because the session's tty has no name a command can read, leaves out the `+` of a
+    foreground job's `STAT`, and lists no programs until programs run in sessions; `grep -r` is not
+    offered; `wc`'s status is its first error's text where FreeBSD's is 1; and a usage error's
+    status is `usage` where FreeBSD's `sort` and `grep` exit 2 and `top` 1
+    (`erx_shell_runner:outcome/3`).
+    """).
+  tag(name: :bug).
+}

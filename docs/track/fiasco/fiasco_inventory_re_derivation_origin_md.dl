@@ -1,0 +1,23 @@
+item(id: :fiasco_inventory_re_derivation_origin_md, title: "Fiasco inventory re-derivation, `fiasco/*/ORIGIN.md`", severity: :medium) {
+  body(text: """
+    Fiasco inventory re-derivation, `fiasco/*/ORIGIN.md`: each part's `ORIGIN.md`
+    is the one record of its import, and no tool re-derives an inventory from its pinned
+    archive while keeping its `changes` rows, its exclusion reasons (`l4re-core`'s libgcc
+    and unused-file reasons) and the kernel's `kobject_rpc.h` row; only the kernel's
+    pinned archive is cached. The re-attribution of the file-notice precedence was made by a
+    scratch script from the tree's bytes and the kernel archive; 68 rows of files erXos
+    modified in `l4re-core` (31), `bootstrap` (22), `mk` (9), `libfdt` (3) and
+    `drivers-frst` (3) keep their earlier attribution. Re-deriving them from the modified
+    bytes gives the same license for 58 and leaves 10 unrecognised, each holding a block
+    with a license word that `config/imports/notices.txt` does not list: `bootstrap`'s
+    `server/src/build.pl`, `init_kip.cc`, `init_kip.h`, `platform-arm.h`,
+    `platform/arm_virt.cc`, `platform_dt.h`, `startup.cc` and
+    `ARCH-arm64/bootstrap.efi.ld.in`, and `mk`'s `mk/prog.mk` and `tool/lib/L4/Image.pm`.
+    A re-derivation lists those blocks first, or the audit refuses each file in any
+    closure that holds it. Their rows describe the upstream bytes, so the check that
+    settles them reads the pinned archives, of which only the kernel's is cached; the
+    `bootstrap` sources among the ten are likely in its link closure (unverified). A
+    re-attribution mode that keeps every other field is the fix.
+    """).
+  tag(name: :bug).
+}

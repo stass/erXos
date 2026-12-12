@@ -1,0 +1,21 @@
+item(id: :wifi_key_holder_before_release_placement, title: "WiFi's key holder before its release placement, development builds only", severity: :medium) {
+  body(text: """
+    WiFi's key holder before its release placement, development
+    builds only ([design-wifi.md](design-wifi.md#where-the-holder-runs)):
+    the holder runs as a process of the WiFi domain, so the networks'
+    PMKs and SAE PTs are in the domain that parses the air, and they sit
+    unsealed in the `keys` file of the WiFi domain's own tree on the
+    data volume, `wifi/`, readable by root's session, which holds the
+    whole volume, and from a copy of the medium; a break of the WiFi
+    domain can also write that file, so enroll a network, and a `pending`
+    Transition Disable mark is lost with the domain's restart. No
+    passphrase enters the domain: `wlankey` derives in the session. It
+    blocks release. The vault's purpose closes it
+    ([design-wifi.md](design-wifi.md#decisions), 1), and the
+    release manifest check refuses a `wifi` row without `wpa_key` or with
+    `wpa_admin`.
+    """).
+  see(target: "docs/design-wifi.md#where-the-holder-runs").
+  see(target: "docs/design-wifi.md#decisions").
+  tag(name: :security_residual).
+}

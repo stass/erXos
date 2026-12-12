@@ -1,0 +1,9 @@
+item(id: :notice_reader_file_holding_nul_byte_is, title: "notice reader, `tools/lib/erx/origin.rb`: a file holding a NUL byte is not read, and a...", severity: :low) {
+  body(text: """
+    notice reader, `tools/lib/erx/origin.rb` (`read_notices`): a file holding a NUL byte is not read, and
+    a compressed one (OTP holds 24 `.gz`, `.bz2`, `.xz` and `.zip` files) holds no license mark a scan of its
+    bytes can find, so it takes its package rule's license or the default whatever the files inside it say.
+    Refuse a compressed file that no reviewed rule names, or read it decompressed.
+    """).
+  tag(name: :bug).
+}

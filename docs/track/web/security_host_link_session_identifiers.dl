@@ -1,0 +1,13 @@
+item(id: :security_host_link_session_identifiers, title: "security, host-link session identifiers", severity: :medium) {
+  body(text: """
+    security, host-link session identifiers
+    (`erlang/apps/erx_uart/src/erx_hostlink.erl`, `entropy/0`): a session
+    identifier is `rand:bytes/1` under the seed `rand` takes from the time and
+    the node, which the design accepts only in trusted development modes. Draw
+    it from `erx_bytes:entropy/1`
+    ([design-runtime.md](design-runtime.md#per-byte-primitives)), which
+    takes the generator's bytes through `erx_entropy_take`.
+    """).
+  see(target: "docs/design-runtime.md#per-byte-primitives").
+  tag(name: :bug).
+}

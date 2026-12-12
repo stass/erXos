@@ -1,0 +1,14 @@
+item(id: :system_manifest_bridge_second_line, title: "system manifest, the bridge's second line", severity: :medium) {
+  body(text: """
+    system manifest, the bridge's second line (`tools/lib/erx/manifest.rb`, `device_window`;
+    `config/platforms/raspi4b.json`, unit `pcie`): a device-tree row carries only its node's first interrupt, so the
+    BCM2711 bridge's unit holds SPI 147 and its MSI line, SPI 148, is in no unit and not in the unit rule's line
+    relation, though [design-pcie.md](design-pcie.md) and [design-platforms.md](design-platforms.md#pcie-bridges)
+    make both lines the bridge's. A row of another domain naming SPI 148 would pass the unit rule, and the boot
+    view's refusal of a place routed to one of the bridge's own lines cannot see it. Let a row carry each of its
+    node's lines, or derive the unit's lines from the node.
+    """).
+  see(target: "docs/design-pcie.md").
+  see(target: "docs/design-platforms.md#pcie-bridges").
+  tag(name: :stopgap_replacement).
+}

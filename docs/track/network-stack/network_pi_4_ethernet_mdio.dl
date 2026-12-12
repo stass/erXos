@@ -1,0 +1,11 @@
+item(id: :network_pi_4_ethernet_mdio, title: "network, Pi 4 Ethernet MDIO", severity: :medium) {
+  body(text: """
+    network, Pi 4 Ethernet MDIO (`erlang/apps/erx_net/erxos/erx_mdio.erl`): `poll/3` decides
+    each poll of the command register, up to 1,000 polls 10 us apart as FreeBSD does (`if_genet.c:1669,
+    1684-1692`), but an Erlang timer cannot sleep 10 us, so `erx_genet` spins on the monotonic clock between
+    polls, holding its scheduler for at most the bound, 10 ms, per operation: a link poll each second makes
+    two or three. Measure it on the board; if it shows, run the loop in the device NIF, as the SD
+    controller's command register is.
+    """).
+  tag(name: :bug).
+}

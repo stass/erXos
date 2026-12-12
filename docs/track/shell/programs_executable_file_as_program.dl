@@ -1,0 +1,73 @@
+item(id: :programs_executable_file_as_program, title: "programs, an executable file as a program's image", severity: :high) {
+  body(text: """
+    programs, an executable file as a program's image
+    ([design-programs.md](design-programs.md#what-a-program-can-start), "File objects"; plan 1b-D,
+    "`erx_exec` with `rx` grants"): not built past the resolve. `erx_program:start/1` takes only a program of
+    the session's release (`image => <<"bin/NAME">>`). The handler resolves an absolute image through the
+    starter's namespace and makes the image check of the entry's `rx` and the file's execute bit
+    (`erx_prog_handler_core:resolve_image/3`),
+    but has no filler to open the file and no code object from the command server (the rest of step 4 of
+    "Starting a program"), and the loader `erx_exec`
+    is only its load (`liberx/exec/load.c`, `erx_exec_load`: the object viewed and planned, the span
+    reserved, segments mapped, copied and committed by a layout decided whole, relocations written), with no
+    bootstrap around it (design-programs.md, "The loader's bootstrap" and "The executable's link";
+    design-fiasco.md, "An exec's entry"): the loader's window (`abi/protocols/prog.txt`, the task script's link
+    at its base and the load's reserve of its rest), the exec record's layout, register 7 and the executable's
+    `erx_exec_release` (`liberx/exec/release.c`, from `erx_prog_enter`) are built, and not built are the
+    record's writers (the port driver's create, write and map of it, which must map it at the ABI's
+    `exec_record_page`, and the command server's keeping of
+    the file's length), the loader's own C entry ahead of the helpers, the exec entry, the loader's failure path that copies its reason into a static and calls its
+    start-up with the arguments it received,
+    the port driver's release of its own view of the record and its close of the record's capability once
+    the first thread has started, the SDK's `liberx_program.a` (`liberx`'s program layer, its backend and
+    the members of `erx_boot.a`, `libsigma0.a` and `libl4sys.p.a`), the `{ok, Cap, Bytes}` reply to `{map, Path, code}` and the exec switch's
+    record, the SDK's link of the task script at base 0 and its dynamic sections, and the removal of `image` from the
+    startup message (`abi/protocols/prog.txt`, the `image` union). The static link needs `-fPIE`
+    objects: musl's `libc.a` is built without it (`musl.rb`'s `CFLAGS`), so `vmlock.o` and `ofl.o` fail
+    the link, and `liberx`'s program objects without it fail with 344 absolute relocations in read-only
+    tables, mostly the generated `prog_profile.c`; `task.ld` names none of `.rela.dyn`, `.hash`,
+    `.gnu.hash`, `.dynsym`, `.dynstr` and `.dynamic`, which `--orphan-handling=error` then refuses. A
+    probe link with those fixed gave the design's shape (622 relocations, all relative); unverified are
+    `erx_elf_plan` over that link, a booted run, and whether one release removes the loader's whole window
+    on Fiasco. The load trusts its object to be a sealed code
+    object: it checks neither, the Fiasco backend maps a pool object read-execute, and the relocations are read
+    again from the view, so a writer of an unsealed object could move them [Medium, security residual]; the
+    exec record names only an object the command server sealed. `load.c` runs only in its host test, over memory calls
+    of the test's own (`test/fixtures/exec_load_effects.c`), which checks its outcomes and releases but not the bytes it maps, and whose stand-in space checks neither page alignment nor that a map lies in a reservation, nor makes an object shorter than the rounded length [Low]; nothing yet states who guarantees the code object's zeros past the file's last byte, which a read-only or executable segment ending in the last page maps into the program [Medium, security residual]: the programs suite gets the bootstrap's cases (design-programs.md, "The loader's bootstrap") when the
+    program lands.
+    So a native app's start of `/app/bin/NAME` is refused
+    `{program, enotsup}` and the session ends; no installable native package (the Doom demo) runs until this
+    lands. The session asks for code objects through the `code_objects` facet
+    (`abi/services/code_objects.txt`, design-system.md, "The `code_objects` facet"), which the domain service
+    grants every session by its own policy and forwards to `erx_domain_lib:code_object/2` and `code_drop/2`.
+    The domain library makes them (`erx_dom_lib_code_object`, `liberx/system/dom_apply.c`): a paged
+    `ERX_MEM_CODE` object from the session's own budget, a copy in the session's table without `WRITE` or
+    `DESTROY`, at most `code_objects_max` in the root's per-domain table, a drop that destroys one, and a
+    close of the rest at the teardown that closes the session's budget, all checked by the native_domain
+    suite's `code` case. Not built: the command server's holds (fill, start, row), which decide every drop,
+    and its table that reuses one object for every start of the same file (design-programs.md, "Holds and
+    drops"); the cap of one eighth of the session's budget on its code objects together; and an accounting
+    of their pages beyond the fixed bound of `code_objects_max` objects, so a session can tie up its budget
+    in code objects up to its own memory, never another's. Nor is it measured that an ERTS session's own
+    handles and its `code_objects_max` copies fit its handle table (`domain_cap_limit`, derived in
+    `abi/erx_abi.txt` with `session_runtime_handles` declared, not counted; docs/track/runtime, "the session
+    handle table's counts"): a session short of entries is refused a copy with `elimit` early. Links: a package mount answers `enotsup`
+    for a link inode, since a package holds no links (design-storage.md, "Reading EROFS images"), but today
+    the reader checks only the header's text (`relative_path`) and only the host packer refuses links, so the
+    mount's refusal is part of this item. Meanwhile the resolve refuses every symbolic link on the way
+    (`eacces`), on every mount, where design-programs.md has a resolve follow links as FreeBSD's does.
+    The image check reads the entry's rights alone, which design-files.md (F6) names as the wrong check until
+    every entry's rights are capped by its grant's ("files, the app mount's rights", below). The resolve runs
+    in the program's own handler, after the command server gave the program its id and job row, and waits on
+    the walks of a grant server, where step 4 puts it in the starter's handler before step 5. The filler, when
+    built, must check that the file is regular (a grant's walk answers `other` for devices too) and open it
+    without following a link, since its open walks the path again, and test the execute bit on the getattr of
+    the fid it opened: the image check reads the mode by name through a walk of its own
+    (`prim_file:erx_walked_info/2`), so a rename between the check and the open can swap in another file, a
+    link or a directory (only for a party that could `chmod +x` there anyway), and the extra walk and getattr
+    cost one round trip per start; the filler's own check replaces it. `erx_walked_info/2` has no test until a
+    QEMU case starts a file without an execute bit (`eacces`) and one with it.
+    """).
+  see(target: "docs/design-programs.md#what-a-program-can-start").
+  tag(name: :major_initiative).
+}

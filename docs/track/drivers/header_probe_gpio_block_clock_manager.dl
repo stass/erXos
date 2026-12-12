@@ -1,0 +1,9 @@
+item(id: :header_probe_gpio_block_clock_manager, title: "header probe, `test/raspi4b/header_probe.c`: the GPIO block's and the clock manager's...", severity: :low) {
+  body(text: """
+    header probe, `test/raspi4b/header_probe.c`: the GPIO block's and the clock manager's bases are the
+    probe's own constants, cited to BCM2711 ARM Peripherals 5.2 and 5.4.2, because the platform record has no
+    `gpio` or `clocks` unit (docs/design-header-io.md, "Placement: units and domains"); once the GPIO package
+    adds them, `HeaderProbe.defines` passes the bases from the record as it passes the console's.
+    """).
+  tag(name: :stopgap_replacement).
+}

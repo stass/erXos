@@ -1,0 +1,5 @@
+item(id: :send_buffer_walk_for_each_segment, title: "The send buffer's walk for each segment", severity: :medium) {
+  body(text: """
+    **The send buffer's walk for each segment.** `erx_tcp_sndbuf:range/4` lists the owner's binaries and skips to the offset on every call, once per segment from `erx_tcp_output`, so C segments over N binaries cost C * N. Settled by one output pass at credit 64 over a full buffer written in 1-byte and 1,460-byte sends; fixes: chunks in a tree keyed by offset, or an iterator one pass advances.
+    """).
+}

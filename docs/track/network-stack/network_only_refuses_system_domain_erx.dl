@@ -1,0 +1,11 @@
+item(id: :network_only_refuses_system_domain_erx, title: "network, `erx_net_grant:init/1`: only `erx_net_admit:mint/2` refuses the system domain...", severity: :medium) {
+  body(text: """
+    network, `erx_net_grant:init/1` (design-network-stack, "The grant"): only
+    `erx_net_admit:mint/2` refuses the system domain as a grantee; `erx_net:mint_grant/4` and
+    the grant's own export check nothing about it, and the property holds because the mint is
+    the only caller and `erx_connections:connection/1` answers `noconnection` for the system
+    domain. Refuse a system-domain grantee in `init/1` before the export, so the grant is
+    never exported there whoever calls, and keep the admit refusal for its count.
+    """).
+  tag(name: :bug).
+}

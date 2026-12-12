@@ -1,0 +1,22 @@
+item(id: :file_handler_exit_window, title: "files, a record handed to a program's handler that has ended is never answered", severity: :high) {
+  body(text: """
+    A program's handler answers by `erx_file:reply/2` every record it holds when its core
+    ends normally, and then exits. Three kinds of record are never answered, so their entries
+    are never finished and the ended image's index never comes free: a record still on the
+    hand-on queue when the handler takes its exit status, since the exit status is reported
+    before the image ends in the core and the core's port hands a detached record on to the
+    exited handler; a record already in the handler's mailbox, unread, when it exits; and
+    every record the handler holds when it ends any other way (a crash, a kill). After 256
+    such ends every program start of the session is refused ERX_ENOMEM until the runtime
+    restarts, and a program that spawns children which each exit from one thread while
+    another is in a carried fstat can do it on purpose. The fix that holds by construction:
+    the core's port monitors each image's owner from the image's start, and at the owner's
+    end one core step answers EIO every record of that image handed to it and marks the
+    image so later takes are finished, not sent, as "an owner ... ends" in "Waiting". It
+    needs a core step that ends one image's records at its owner, which the design does not
+    yet name for a session's images.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-file-requests.md#waiting").
+  closed(as: :done, note: "each process an image's records are handed to is an owner of the session's core, monitored by the core's port, and its end is the owner's end, which answers EIO every record of it not yet answered and frees an ended image's index with its last (\"A session's receivers are its owners\"). file_core_driver's receiver mode tests the core's step, and the programs suite's receiver_ended case the wiring on QEMU, the port's monitor of a receiver and its report: 300 times a stand-in receiver takes heldio's fstat record and exits unanswered, and no start is refused").
+}

@@ -1,0 +1,11 @@
+item(id: :shell_programs_finding_tty_relay, title: "shell and programs, finding a tty's relay", severity: :medium) {
+  body(text: """
+    shell and programs, finding a tty's relay ([design-shell.md](design-shell.md#the-terminal-relays-protocol)):
+    a relay other than the domain's line's holds no name, and no design names how a program's handler, a
+    command domain's stream relay or `erx_cmd` finds the relay of the tty its job runs on. Suggested home:
+    the shell's `terminal()` map, which already carries the console's terminal functions, gains the relay's
+    pid, and the shell passes it to each job it starts.
+    """).
+  see(target: "docs/design-shell.md#the-terminal-relays-protocol").
+  tag(name: :bug).
+}

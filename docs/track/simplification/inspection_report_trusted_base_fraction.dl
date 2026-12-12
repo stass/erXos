@@ -1,0 +1,23 @@
+item(id: :inspection_report_trusted_base_fraction, title: "inspection: report the trusted-base fraction", severity: :low) {
+  body(text: """
+    **inspection: report the trusted-base fraction.** Report kernel,
+    trusted runtime and library code as a fraction of the whole image, with
+    the trust boundary and counting method stated. This could make changes
+    to the trusted base visible; line counts alone are not a security proof.
+    Owner: [inspection](design-live.md#inspection).
+    """).
+  see(target: "docs/design-live.md#inspection").
+}
+
+# The roadmap owns the hosted measurements of E-D1 and gate GP.
+# [TODO](docs/track) separately tracks live-code activation, security
+# wording and POSIX gaps; those items are not duplicated here.
+# Application compatibility is decided against a named corpus at the
+# personality's gates.
+#
+# Longer-range research includes execution-capacity handoff within one
+# principal and capability hardware for native compartments. The [architecture
+# evidence](research-architecture.md)
+# records their sources and limitations. They become experiments only when a
+# measured bottleneck or a supported hardware target supplies a reason; they
+# are not prerequisites for the working system.

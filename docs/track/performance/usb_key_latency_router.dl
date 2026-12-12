@@ -1,0 +1,6 @@
+item(id: :usb_key_latency_router, title: "usb, a key's latency to the router", severity: :medium) {
+  body(text: """
+    **usb, a key's latency to the router.** A USB key passes the controller process, the HID function, its input number's stream, the file protocol and the display's reader before the router ([design-usb.md](design-usb.md#hid-reaches-the-display)). Settled by timing QMP key events to the router's step on QEMU `virt` under HVF and on the Pi 4, against virtio-input's path; fix if the file protocol dominates: the display reads a local stream when the controller is placed in the display domain.
+    """).
+  see(target: "docs/design-usb.md#hid-reaches-the-display").
+}

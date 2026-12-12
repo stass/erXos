@@ -1,0 +1,14 @@
+item(id: :build_license_selection_fixed_fonts, title: "build, license selection: the fixed fonts' grant...", severity: :medium) {
+  body(text: """
+    build, license selection (`tools/lib/erx/license_expression.rb`,
+    `PERMISSIVE`; `display/font/fixed/ORIGIN.md`): the fixed fonts' grant,
+    `LicenseRef-misc-fixed-public-domain` ("Public domain font.  Share and
+    enjoy.", X.Org's `misc-fixed` `COPYING`), is not on the permissive list,
+    so the first release that packs `display/font/fixed/6x13.*` (the session
+    release of `erx_term`) fails with "license expression has no permitted
+    grant". Accepting it, with a case in `test/host/license_expression_test.rb`
+    and a notice row if `import_notices.rb` wants one, is a license decision
+    to make with that release.
+    """).
+  tag(name: :bug).
+}

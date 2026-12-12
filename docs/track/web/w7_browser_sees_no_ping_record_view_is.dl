@@ -1,0 +1,8 @@
+item(id: :w7_browser_sees_no_ping_record_view_is, title: "`web/src/connection.ts`, W7: the browser sees no ping, and a record view is silent...", severity: :medium) {
+  body(text: """
+    `web/src/connection.ts`, W7: the browser sees no ping, and a record view is silent while its record does
+    not change, so a half-open socket (a laptop's sleep, a dropped NAT entry) shows the last record as current with no
+    "stale since"; the network front end needs a heartbeat the client sees and a client timer that ends the socket.
+    """).
+  tag(name: :stopgap_replacement).
+}

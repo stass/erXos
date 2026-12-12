@@ -1,0 +1,14 @@
+item(id: :fiasco_boot_places_two_entries_target, title: "Fiasco boot, `kernel/core/boot_place.c`: `bootstrap` places two entries the target...", severity: :medium) {
+  body(text: """
+    Fiasco boot, `kernel/core/boot_place.c`: `bootstrap` places two
+    entries the target design does not have, `boot/sigma0` and `boot/fiasco-root`,
+    because the kernel still starts sigma0 and a root task from its information
+    page; sigma0 pages that root with read, write and execute over its
+    whole range, since one range cannot tell its segments apart, gaps between
+    segments included, which nothing zeroes. Delete both roles, their ABI paths and the record of the recipe in
+    `tools/lib/erx/boot_image.rb` when the kernel maps the root task from the
+    startup plan. `tools/lib/erx/boot_image.rb` builds on the test fixtures'
+    empty manifest until production packing lands.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,7 @@
+item(id: :shell_no_cycle_check_where_freebsd_fts, title: "shell, `chmod -R`: no cycle check, where FreeBSD's fts reports...", severity: :low) {
+  body(text: """
+    shell, `chmod -R` (`erx_cmd_chmod.erl`, `below/3`): no cycle check, where FreeBSD's fts reports
+    "directory causes a cycle" for an entry that aliases an ancestor; and `chmod -R x /` reports `//name`.
+    """).
+  tag(name: :bug).
+}

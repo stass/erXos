@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_condition_variable_extra, title: "Fiasco backend, the condition variable's extra wake", severity: :low) {
+  body(text: """
+    **Fiasco backend, the condition variable's extra wake.** The port always takes `unlock_requeue`'s branch that wakes the next waiter, and deletes `FUTEX_REQUEUE` ([design-fiasco.md](design-fiasco.md#thread-exit)), so a broadcast wakes each waiter once more than a requeue would. Measure a `pthread_cond_broadcast` over many waiters; keep the wake unless it shows in ERTS's numbers.
+    """).
+  see(target: "docs/design-fiasco.md#thread-exit").
+}

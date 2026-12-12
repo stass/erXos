@@ -1,0 +1,10 @@
+item(id: :design_display_md_display_design_never, title: "design-display.md: the display design never names the root's `-erx_record framebuffer`...", severity: :low) {
+  body(text: """
+    [design-display.md](design-display.md): the display design never names the root's `-erx_record
+    framebuffer` record ([design-device-tree.md](design-device-tree.md), "Facts into records"), from which a
+    framebuffer domain's driver learns its framebuffer.
+    """).
+  see(target: "docs/design-display.md").
+  see(target: "docs/design-device-tree.md").
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :open_reached_kind_three_spellings, title: "what an open reached is spelled three ways", severity: :low) {
+  body(text: """
+    The kind an open reached is `directory | regular` in `erx_file_remote:opened_type/1`, the
+    descriptor's `type` field and prim_file's `erx_reached`; `directory | link | other` in
+    `qid_kind/1`; and `file | {dir, Place}` in `erx_kind/2` and the program handler's `kind()`.
+    One type per concept: at least one translation goes if `erx_kind` takes the qid's kind
+    directly.
+    """).
+  see(target: "docs/style.md#readability-standard").
+}

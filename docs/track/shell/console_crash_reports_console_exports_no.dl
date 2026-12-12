@@ -1,0 +1,10 @@
+item(id: :console_crash_reports_console_exports_no, title: "console, crash reports: the console exports no `format_status/1`, so a crash while it...", severity: :medium) {
+  body(text: """
+    console, crash reports (`erlang/apps/erx/src/erx_console.erl`): the console exports no
+    `format_status/1`, so a crash while it handles `{erx_console_input, Bytes}` reports the message and the state,
+    whose reader holds what was typed and not yet read, up to one tty's bound and a driver's message beside it
+    (a passphrase typed ahead during an evaluation among it). Hide its terms as `erx_pl011` and `erx_mini_uart` do, with a case like
+    `erx_pl011_tests`' `format_status_shows_only_the_reasons_name_test`.
+    """).
+  tag(name: :planned_feature).
+}

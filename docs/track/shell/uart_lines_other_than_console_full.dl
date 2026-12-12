@@ -1,0 +1,11 @@
+item(id: :uart_lines_other_than_console_full, title: "UART lines other than the console, a full receiver", severity: :low) {
+  body(text: """
+    UART lines other than the console, a full receiver (`erx_pl011`, `erx_hostlink`, `erx_line`): a PL011
+    serving the host link or Bluetooth sends its bytes as they come, so its receiver's mailbox is the only bound. If a
+    bound is ever wanted there, a full store stops draining instead of dropping: mask the receive interrupt until the
+    receiver answers, so RTS/CTS holds the sender off on a line that has it, and on a line without flow control the
+    FIFO overruns and the overrun placement of [design-live.md](design-live.md#lost-input) marks the loss.
+    """).
+  see(target: "docs/design-live.md#lost-input").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :liberx_program_layer, title: "liberx program layer, `liberx/program/`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/`: the build check that the layer's entry macro
+    opens every function a program may call (docs/design-programs.md, "Verification and testing")
+    is not built. Decide with it whether `erx_prog_startup_plan`, a pure function the layer exports
+    for its own executor, counts as exported, or moves beside `elf_plan.c`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :usb_no_exploration_detaches_translator, title: "USB, no exploration detaches a translator's hub", severity: :low) {
+  body(text: """
+    USB, no exploration detaches a translator's hub (`erx_xhci_core_tests`, `erx_usb_bus_core_tests`):
+    the xHCI pipe world detaches only the device, so a clear posted to a hub already detached (`{error, gone}`
+    from the reference lookup) and a hub's EP0 drained under a waiting clear are covered by no explored state;
+    and the bus-core exploration never sends `tt_clear_failed`, so its rule detaching the hub is checked by
+    single traces only. Add the hub's detach as an xHCI world event and the report as a bus-core event.
+    """).
+  tag(name: :bug).
+}

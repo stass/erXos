@@ -1,0 +1,10 @@
+item(id: :session_export_two_grants_each_build, title: "session, `erx_session_sup`: the export's two grants each build the fixed tree, so...", severity: :low) {
+  body(text: """
+    session, `erx_session_sup`: the export's two grants each build the fixed tree, so `/dev`
+    and `/etc` reached through the `rx` grant, and `/bin` through the `rw` one, have other qid paths
+    than through the grant a handler walks them on. No reader sees both while the handler reaches
+    `/bin` only through the `rx` grant and the rest only through the `rw` one; one tree behind both
+    grants would remove the question.
+    """).
+  tag(name: :bug).
+}

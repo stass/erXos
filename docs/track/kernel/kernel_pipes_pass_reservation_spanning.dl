@@ -1,0 +1,14 @@
+item(id: :kernel_pipes_pass_reservation_spanning, title: "kernel and pipes, a pass reservation spanning a hand-off's batches", severity: :low) {
+  body(text: """
+    kernel and pipes, a pass reservation spanning a hand-off's batches
+    ([design-kernel.md](design-kernel.md#passing-capabilities),
+    [design-pipes.md](design-pipes.md#hand-offs)): `erx_cap_pass` reserves slots for its own
+    four items alone, so an install into a running program whose table or budget fills partway through
+    a hand-off stops the program. A reservation spanning a hand-off's batches would let a full table
+    lose only its own end instead of stopping the program, and would close the window in which a
+    program about to be stopped can write through a copy an earlier batch passed; needs a kernel design.
+    """).
+  see(target: "docs/design-kernel.md#passing-capabilities").
+  see(target: "docs/design-pipes.md#hand-offs").
+  tag(name: :planned_feature).
+}

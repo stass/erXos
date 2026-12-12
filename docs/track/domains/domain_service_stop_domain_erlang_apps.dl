@@ -1,0 +1,15 @@
+item(id: :domain_service_stop_domain_erlang_apps, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a stop of a domain...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a stop of a domain
+    that has not reported ready has three near-copies (the boot-timeout handler, `stop_bonded/2`,
+    `stop_unready/2`) that differ in what they do with a refused stop: the boot-timeout handler
+    ignores it, so a request's create waits forever when the library refuses that stop. The stops
+    of `stop_request`, `system_side_ended` and `'EXIT'` leave the domain running, so a report that
+    arrives while that stop is under way is still served facets and reaches the mint core, and
+    once the end has begun a second stop is asked. One funnel, `stop_unreported(Id, Refusal,
+    State)`, that marks the domain stopping with a recorded reason and records or answers the
+    create's refusal, would make "a domain asked to stop never becomes ready" hold by construction
+    and let `unreported(stopping, _)` go.
+    """).
+  tag(name: :stopgap_replacement).
+}

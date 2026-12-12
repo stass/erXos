@@ -1,0 +1,8 @@
+item(id: :files_lock_table_end, title: "files, a lock table's end", severity: :medium) {
+  body(text: """
+    files, a lock table's end (design-files.md, "Locks"): `erx_fs_grants` ends every grant of its tree with the
+    table, the system domain's own grants included, which are not remounted (the `own/1,2` item below), and the table's
+    `max_heap_size` is not derived from a bound on the grants it serves. Name that bound and the heap it gives.
+    """).
+  tag(name: :bug).
+}

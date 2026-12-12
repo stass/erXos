@@ -1,0 +1,12 @@
+item(id: :wifi_key_holder_after_answered_retried, title: "WiFi key holder: after a `forget` answered `eio`, a retried `forget` finds the SSID...", severity: :medium) {
+  body(text: """
+    WiFi key holder (`erx_wpa_holder:request/2`, `forget`): after a `forget`
+    answered `eio` (renamed, directory not synced), a retried `forget` finds the SSID
+    gone and answers `ok` with no write, though the entry's removal may still not be
+    durable; a retried `set` does publish. Keep an unsynced flag so the next request
+    publishes first. `erx_private_file:install/3`'s `{error, {unsynced, _}}` shape also
+    has no case of its own (a directory sync made to fail after the rename); only the
+    holder's `published/2` is tested with it.
+    """).
+  tag(name: :bug).
+}

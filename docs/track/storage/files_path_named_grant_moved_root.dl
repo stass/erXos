@@ -1,0 +1,10 @@
+item(id: :files_path_named_grant_moved_root, title: "files, a path-named grant's moved root", severity: :low) {
+  body(text: """
+    files, a path-named grant's moved root (`erlang/apps/erx_f2fs/src/erx_f2fs.erl`, `root/1`;
+    design-files.md, "Version and attach"): a grant's root identity is fixed at its start, so a rename or
+    removal of its root directory through another grant leaves it failing until it is restarted, and a
+    directory made later at the same path is served while a walk of no names from `NOFID` records the old
+    identity. Restarting the grants rooted at a moved directory, or refusing the move, would close it.
+    """).
+  tag(name: :security_residual).
+}

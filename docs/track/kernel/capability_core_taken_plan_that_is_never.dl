@@ -1,0 +1,11 @@
+item(id: :capability_core_taken_plan_that_is_never, title: "Capability core, `kernel/core/cap.c`: a taken plan that is never installed keeps its...", severity: :low) {
+  body(text: """
+    Capability core, `kernel/core/cap.c`: a taken plan that is never
+    installed keeps its counts, so its objects are never released; nothing
+    but the caller's sequence enforces the install. Assert it in host and
+    debug builds with the other pass preconditions. No concurrent test
+    races `erx_cap_install_copy`'s lockless source read against a writer of
+    the source table.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :liberx_program_layer_backend_fiasco_task, title: "liberx program layer, `liberx/backend/fiasco/program_task.c`", severity: :medium) {
+  body(text: """
+    liberx program layer, `liberx/backend/fiasco/program_task.c` (`SYS_kill`, `SYS_wait4`,
+    `SYS_waitid`): the rows reach `erx_prog_kill` and `liberx/program/wait.c`, proved on the host only.
+    Add `programs` QEMU cases of a kill and a probe round trip and of a wait for a started child once
+    the handler answers `spawn`.
+    """).
+  tag(name: :bug).
+}

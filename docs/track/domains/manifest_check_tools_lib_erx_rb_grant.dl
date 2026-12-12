@@ -1,0 +1,6 @@
+item(id: :manifest_check_tools_lib_erx_rb_grant, title: "manifest check, `tools/lib/erx/manifest.rb` `GRANT_CHECKERS` and `check_network_grants`", severity: :low) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` `GRANT_CHECKERS` and `check_network_grants`: the checker inventory lists key names alone, so a declaration naming `net_grant` with a key it lists but of another kind or cardinality (an identifier set `buffers`, say) counts as consumed though no clause reads it; and `check_net_ports` takes the facets of the net interface, not those of the services naming `net_grant`, against design-abi.md ("Services, facets and their parameter schemas": each facet goes to the checker its service names, never to one that picks facets by interface). Key the inventory by key, kind and cardinality, and hand `check_net_ports` the facets its checker name selects.
+    """).
+  tag(name: :bug).
+}

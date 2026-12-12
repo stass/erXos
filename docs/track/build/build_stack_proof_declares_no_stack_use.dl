@@ -1,0 +1,11 @@
+item(id: :build_stack_proof_declares_no_stack_use, title: "build, stack proof: `kernel/stack_targets.txt` declares no stack use of assembly...", severity: :medium) {
+  body(text: """
+    build, stack proof: `kernel/stack_targets.txt` declares no stack
+    use of assembly routines, and the proof checks no declared use against
+    the routine's stack-pointer adjustments
+    ([design-kernel.md](design-kernel.md#stack-proof)). The cores have no
+    assembly; erXos's kernel needs both.
+    """).
+  see(target: "docs/design-kernel.md#stack-proof").
+  tag(name: :bug).
+}

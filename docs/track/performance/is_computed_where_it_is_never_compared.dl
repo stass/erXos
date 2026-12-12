@@ -1,0 +1,5 @@
+item(id: :is_computed_where_it_is_never_compared, title: "`memo_key` is computed where it is never compared", severity: :low) {
+  body(text: """
+    **`memo_key` is computed where it is never compared** (`tools/lib/erx/fiasco.rb`, `build`; `BuildMemo#in_place`): on a host that reuses no record (FreeBSD, Linux) the Fiasco build's key is computed and written but never compared, hashing every program in `/usr/local/bin` and library in `/usr/local/lib` on a cold run. Settled by `tools/erx build fiasco` on the FreeBSD x86-64 test host with the key and without; fix: pass `in_place` the key lazily.
+    """).
+}

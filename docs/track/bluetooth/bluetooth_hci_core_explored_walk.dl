@@ -1,0 +1,11 @@
+item(id: :bluetooth_hci_core_explored_walk, title: "bluetooth, the hci core's explored walk", severity: :medium) {
+  body(text: """
+    bluetooth, the hci core's explored walk (`test/erlang/erx_bt_hci_tests.erl`, `visit/3` and `inputs/1`): an
+    `expired` input that does not stop the core is left unexplored once the probe has fallen due or while the core is
+    ready with a link, and no connection is offered after the probe falls due, so the probe in flight beside a live
+    link, a taken disconnect or ACL credits is checked only by hand-written cases, and the pruning is not stated
+    where it is made. Fix: bound the walk another way (a clock cap) so those states are explored, or state the
+    pruning and its reason beside the clause and match `{expired, _}` explicitly.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :erx_blk_table_extended_boot_records, title: "erx_blk_table, `tools/lib/erx/medium_image.rb`: the extended boot records' encoding is...", severity: :medium) {
+  body(text: """
+    erx_blk_table, `tools/lib/erx/medium_image.rb`: the extended boot records' encoding (first entry relative
+    to its own record, link entry relative to the extended partition and spanning the next record and its partition) is
+    checked only by copies written from one reading of the format; list a `MediumImage` medium with an independent
+    reader (FreeBSD's `gpart` on an md device, or util-linux `sfdisk --json`) and compare every start and length.
+    """).
+  tag(name: :planned_feature).
+}

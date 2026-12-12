@@ -1,0 +1,13 @@
+item(id: :build_link_input_list, title: "build, a link's input list", severity: :medium) {
+  body(text: """
+    build, a link's input list (`PackProvenance.link_inputs` in
+    `tools/lib/erx/pack_provenance.rb`): the list has no end record and names no artifact, so that it
+    is whole and belongs to the link the audit reads rests on each of its writers
+    (`fiasco/kernel/src/Makerules.KERNEL`, `fiasco/mk/mk/prog.mk`, `NativeRoot#build`) renaming or
+    binding it only after a link that succeeded. A list cut at a line boundary passes the reader, for
+    instance if LLD exits 0 after a failed write to standard output (inferred, not shown). One link
+    wrapper that appends an end line with the output's hash, which the reader requires and the audit
+    checks against the artifact, would make the property hold by construction.
+    """).
+  tag(name: :security_residual).
+}

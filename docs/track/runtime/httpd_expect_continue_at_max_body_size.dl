@@ -1,0 +1,11 @@
+item(id: :httpd_expect_continue_at_max_body_size, title: "`inets` httpd: `Expect: 100-continue` with a body of exactly `max_body_size` answers 500", severity: :low) {
+  body(text: """
+    `httpd_request_handler:handle_expect` compares the request's `Content-Length` with `max_body_size`
+    in a `case` with clauses for smaller and larger but none for equal, so such a request crashes the
+    handler with `case_clause` and the client gets 500 where it should get 100 Continue. Stock OTP
+    29.1.2 has the same code (an upstream bug, read in the source, not yet run). Fix: treat equal as
+    allowed, with a test that sends `Expect: 100-continue` and a body of exactly `max_body_size`.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-runtime.md").
+}

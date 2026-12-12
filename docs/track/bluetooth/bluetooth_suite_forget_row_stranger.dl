@@ -1,0 +1,10 @@
+item(id: :bluetooth_suite_forget_row_stranger, title: "bluetooth suite, the forget row's stranger", severity: :medium) {
+  body(text: """
+    bluetooth suite, the forget row's stranger (`BtPairPeer::Cells.forget`, `pair_peer.py --stranger`): it
+    holds the forgotten bond's key store but never encrypts, so the row shows only that the address no longer resolves
+    to a bond, not that `forget` took the key ("A confirmed `forget` takes the bond, its key and its id"); a key left
+    behind after the bond's record goes would pass. Fix: the stranger answers erXos's Security Request with its kept
+    key and must be refused, then reads; and the restart's reconnection checks the forgotten bond stays gone.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,11 @@
+item(id: :runtime_test_erlang_erx_dist_tests_erl, title: "Runtime, test/erlang/erx_dist_tests.erl: every case stops in owner_up/4's first...", severity: :medium) {
+  body(text: """
+    Runtime, test/erlang/erx_dist_tests.erl (erx_dist's owner at the runtime's
+    ordered end): every case stops in owner_up/4's first receive, since the stand-in for
+    net_kernel never hands the owner the controller, so none reaches owner_loop/3, where the
+    system connection's owner is at a domain's real init:stop. Reverting owner_loop/3's
+    'EXIT' clause to ended/2 passes them all. Add a QEMU case in which a domain ends by
+    init:stop() and must halt with its own status, not 69.
+    """).
+  tag(name: :bug).
+}

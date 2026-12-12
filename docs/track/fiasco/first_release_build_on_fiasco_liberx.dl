@@ -1,0 +1,16 @@
+item(id: :first_release_build_on_fiasco_liberx, title: "first release build on Fiasco, `liberx/backend/fiasco`", severity: :high) {
+  body(text: """
+    first release build on Fiasco, `liberx/backend/fiasco`: a Fiasco factory per domain budget, carved from its parent's
+    at the budget's creation with the manifest row's kernel-memory figure, and every object of the domain
+    created through it, so a domain that spends its kernel memory fails alone with `ERX_ENOMEM`
+    ([design-fiasco.md](design-fiasco.md#memory-and-budgets)). IRQ placement is one more such spend: each
+    capability-table page of 128 slots a placement first touches in a task comes from the root's factory, so a
+    task duplicating one doorbell up to its `cap_limit` makes Fiasco take up to about 510 pages for it.
+    With it, write the release case "a map at the factory's end"
+    ([design-fiasco.md](design-fiasco.md#the-releases-cases)), whose neighbour keeps committing only once
+    each domain spends its own factory, and whose arming needs `erx_vcpu_control`.
+    """).
+  see(target: "docs/design-fiasco.md#memory-and-budgets").
+  see(target: "docs/design-fiasco.md#the-releases-cases").
+  tag(name: :major_initiative).
+}

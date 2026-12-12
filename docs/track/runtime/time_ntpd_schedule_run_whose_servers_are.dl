@@ -1,0 +1,11 @@
+item(id: :time_ntpd_schedule_run_whose_servers_are, title: "time, ntpd's schedule: a run whose servers are IPv4 literals, or names the hosts file...", severity: :low) {
+  body(text: """
+    time, ntpd's schedule (`erlang/apps/erx_ntpd/src/erx_ntp_core.erl`,
+    [design-time.md](design-time.md#schedule)): a run whose servers are IPv4 literals, or names the
+    hosts file holds, polls before the network has an address, so its quick rounds end and a network that
+    gets its address later is found only after the poll backoff, 128 s at first. The schedule watches no
+    network event; connecting it to the network domain's address changes would remove the quick rounds too.
+    """).
+  see(target: "docs/design-time.md#schedule").
+  tag(name: :bug).
+}

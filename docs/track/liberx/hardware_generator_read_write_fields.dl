@@ -1,0 +1,9 @@
+item(id: :hardware_generator_read_write_fields, title: "hardware generator, read-write fields the hardware also changes", severity: :low) {
+  body(text: """
+    hardware generator, read-write fields the hardware also changes: `plain_update?` takes the SPI
+    master's `CS` (`hw/svd/bcm2711_spi/bcm2711_spi.svd`) as safe to read, modify and write back, but its `TA`
+    is cleared by the DMA controller's frame-end pulse (BCM2711 ARM Peripherals, Table 160), so a field write
+    racing that pulse sets `TA` again. Polled transfers are unaffected; DMA on SPI settles how `CS` is marked.
+    """).
+  tag(name: :stopgap_replacement).
+}

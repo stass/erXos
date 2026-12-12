@@ -1,0 +1,9 @@
+item(id: :hostlink_lock_owner_host_is_record_is, title: "hostlink, lock owner: the host's `ProcId` is the record's `owner` and `ClientId` is...", severity: :low) {
+  body(text: """
+    hostlink, lock owner (`erx_hostlink_9p.erl`, `plan/2` for `lock` and `getlock`): the host's
+    `ProcId` is the record's `owner` and `ClientId` is dropped; before owners serve locks, check that a
+    lock's holder is keyed so a host process cannot share or release a system-domain process's lock of
+    the same number.
+    """).
+  tag(name: :bug).
+}

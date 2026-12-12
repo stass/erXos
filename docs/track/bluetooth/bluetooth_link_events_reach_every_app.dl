@@ -1,0 +1,14 @@
+item(id: :bluetooth_link_events_reach_every_app, title: "bluetooth, a link's events reach every app's handler", severity: :medium) {
+  body(text: """
+    bluetooth, a link's events reach every app's handler (`erlang/apps/erx_bt/src/erx_gatt_registry.erl`,
+    `to_handlers/2` and the replay at `attach`; docs/design-bluetooth.md "A service belongs to its handler"): every
+    attached handler, of every service and so of every app the manifest grants `ble`, hears each link's
+    `connected`, with the phone's address and whether it is bonded, its `mtu` and its `disconnected`, so an app learns
+    which phones come and go, and when, though they never use its service: an information flow across apps the
+    grants do not state. The design should deliver a link's events only to the handlers of the services that link
+    uses, a link using a service from its first request that reaches one of the service's attributes (a read, a
+    write, a subscription), with `connected` and the MTU replayed to that handler then, so a handler hears only the
+    phones that talk to it.
+    """).
+  tag(name: :security_residual).
+}

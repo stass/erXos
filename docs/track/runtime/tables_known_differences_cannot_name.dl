@@ -1,0 +1,14 @@
+item(id: :tables_known_differences_cannot_name, title: "`tools/lib/erx/oracle_comparison.rb`: the tables of known differences cannot name a...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/oracle_comparison.rb`: the tables of known differences cannot name a case whose stock
+    result is not stable, so such a case fails `make check-oracle` in some runs. file_SUITE's bench cases
+    `tiny_writes` and `tiny_reads` (524,288 one-byte calls each within a 60 s timetrap) failed on stock with
+    `{timetrap_timeout,60000}` in `prim_file:write_1` and `read_1` in a kernel-group run on a host with load
+    average 15 to 30, where erXos passed them (erxos-history `oracle-qemu/kernel/2026-11-07-whole`), and the sides
+    agreed in an earlier run whose host load was not recorded (`oracle-qemu/2026-11-07-kernel-no-sendfile`).
+    gen_tcp_misc_SUITE `bidirectional_traffic` below and statistics_SUITE `msb_scheduler_wall_time` above may be the
+    same kind. Give the table a row that accepts either stock result for a named cause, or run the stock side's
+    timing-bound cases on an idle host.
+    """).
+  tag(name: :bug).
+}

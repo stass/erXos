@@ -1,0 +1,13 @@
+item(id: :tools_lib_erx_oracle_hosted_rb_test, title: "`tools/lib/erx/oracle_hosted.rb`, `test/oracle/hosted_known_differences/emulator.txt`...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/oracle_hosted.rb`, `test/oracle/hosted_known_differences/emulator.txt`: both erXos sides
+    read one table (design-build.md), but the hosted runtime runs about 42 schedulers and the QEMU guest one, and
+    stock runs as many as each, so some cases differ on one side only for that reason. `make check-oracle` holds the
+    table to the guest; `tools/erx oracle hosted --suites emulator` then shows unlisted differences: the three bugs
+    above, map_SUITE `t_tracing`, and scheduler_SUITE `scheduler_threads` and `poll_threads` and z_SUITE
+    `node_container_refc_check`, which start a peer at many schedulers and skip or pass at one. Run the hosted side
+    at the guest's scheduler count (`+S 1:1`), so both sides are the same configuration, or give a row the side it
+    holds for.
+    """).
+  tag(name: :bug).
+}

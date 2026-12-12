@@ -1,0 +1,10 @@
+item(id: :display_two_splitters_pixels_into, title: "display, two splitters of pixels into `y` messages", severity: :medium) {
+  body(text: """
+    display, two splitters of pixels into `y` messages (`erlang/apps/erx_win/src/erx_font.erl` `tiles/3`,
+    `erx_draw.erl` `band_rows/2`): `erx_font` cuts an image into tiles of columns and bands of rows of at most 8192
+    bytes each, while `erx_draw:load/4` cuts only bands of rows, as many as fit a write (`?ERX_P9_IO_MAX` less the
+    header), and refuses a row wider than a write. Make one pure planner of a rectangle's `y`s, its limit taken from
+    the write size, that both call.
+    """).
+  tag(name: :bug).
+}

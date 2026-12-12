@@ -1,0 +1,6 @@
+item(id: :log_service_kernel_ring_100_ms_poll, title: "log service, the kernel ring's 100 ms poll", severity: :low) {
+  body(text: """
+    **log service, the kernel ring's 100 ms poll** (`erx_syslog`, [design-log.md](design-log.md#performance)): an idle machine wakes the service ten times a second. Settled by wakeups per second against an IRQ-object signal on erXos's kernel.
+    """).
+  see(target: "docs/design-log.md#performance").
+}

@@ -1,0 +1,10 @@
+item(id: :hosted_hosted_console_driver_cannot, title: "hosted, `erlang/apps/erx/src/erx_stdio.erl`: the hosted console's driver cannot start...", severity: :low) {
+  body(text: """
+    hosted, `erlang/apps/erx/src/erx_stdio.erl`: the hosted console's driver cannot start twice: `init/1` loads
+    its NIF on every start, the second load is refused, `start_nif` refuses a second start, and the reader thread
+    signals the first driver's pid. So `erx_console_sup`'s restarts of a hosted console all fail at once and it gives
+    up, leaving the hosted runtime without a console. Load the NIF once (`-on_load`) and let a start move the input to
+    the new driver.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,15 @@
+item(id: :build_stack_proof_graph_does_not_record, title: "build, stack proof: the graph does not record which functions have their address...", severity: :medium) {
+  body(text: """
+    build, stack proof: the graph does not record which functions
+    have their address taken (non-branch relocations naming a function), so
+    `kernel/stack_targets.txt` cannot be checked against the functions an
+    indirect call may reach: `tools/lib/erx/stack_proof.rb` takes the listed
+    targets as given. Record them, and refuse an address-taken function that
+    a listed indirect call could reach but the list omits. The same record
+    must make every function whose address leaves the cores (a callback
+    handed to Fiasco) an entry: today the proof judges only what the
+    exported functions reach, so such a callback's frame and callees go
+    unchecked.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :prog_file_driver_enotdir_by_flag, title: "the program file test stand-in decides ENOTDIR from O_DIRECTORY", severity: :low) {
+  body(text: """
+    `test/fixtures/prog_file_driver.c`'s `serve_base` answers ENOTDIR for a directory open made
+    without `O_DIRECTORY`, where the handler decides by what the open reached. So the C tests
+    cannot show a directory opened without `O_DIRECTORY` and then used as a dirfd. Record the
+    kind the open reached in the stand-in's `opens[]` and answer from it.
+    """).
+  see(target: "docs/design-programs.md#descriptors-and-files").
+}

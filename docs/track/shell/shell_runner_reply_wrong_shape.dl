@@ -1,0 +1,11 @@
+item(id: :shell_runner_reply_wrong_shape, title: "shell, a runner's reply of the wrong shape", severity: :low) {
+  body(text: """
+    shell, a runner's reply of the wrong shape: `with_redirs`, a
+    substitution's capture and `whatis` match the reply directly, so a
+    runner that breaks its contract crashes the evaluator with the whole
+    shell, its variables included, in the error reason; answer such a
+    reply with a language fault that names only the request
+    (`erlang/apps/erx_shell/src/erx_shell_eval.erl`).
+    """).
+  tag(name: :bug).
+}

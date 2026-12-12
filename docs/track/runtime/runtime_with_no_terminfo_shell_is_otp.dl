@@ -1,0 +1,6 @@
+item(id: :runtime_with_no_terminfo_shell_is_otp, title: "runtime, `otp/lib/stdlib/src/io_ansi.erl`: with no terminfo a shell's `io_ansi` is...", severity: :low) {
+  body(text: """
+    runtime, `otp/lib/stdlib/src/io_ansi.erl`: with no terminfo a shell's `io_ansi` is plain text where stock on an xterm has colour. A fixed table of the ANSI sequences would answer it.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,7 @@
+item(id: :log_facet_manifests_abi_services_txt_erx, title: "log facet, `abi/services/log.txt`, the manifests, `erx_log_h` and...", severity: :medium) {
+  body(text: """
+    log facet, `abi/services/log.txt`, the manifests, `erx_log_h` and `erlang/apps/erx/src/erx_syslog.erl`: the service serves `{write, Grantee, Records}`, the domain service mints `erx_log_facet` for `log`, and the manifests declare the `log` service, served by the system domain, but no facet row grants it yet, so other domains' proxies still write each record into the kernel ring ([design-log.md](design-log.md#writing)). Land together: the manifest rows; a floor limit in `log.txt` that a row's `max_request` holds one `write` of `log_write_max` records of `log_write_text_max` bytes, checked as `inspect_max_frame_min` is (a row below it drops legal writes unanswered); the proxy's `write`; and the grantee's principal and name from the domain service, which `erx_syslog` shows as `unknown` until then. The floor follows the proxy's batch, at most 16 KiB of text plus its encoding (design-log.md, "The proxy"), not `log_write_max` full records; design-log.md's default `max_request` of 16 KiB is that text alone and must grow by the encoding's overhead.
+    """).
+  see(target: "docs/design-log.md#writing").
+  tag(name: :stopgap_replacement).
+}

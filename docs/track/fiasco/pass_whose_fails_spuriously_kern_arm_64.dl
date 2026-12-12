@@ -1,0 +1,9 @@
+item(id: :pass_whose_fails_spuriously_kern_arm_64, title: "`kern/arm/64/spin_lock-arm-64.cpp`, `lock_arch`: a pass whose `stxr` fails spuriously...", severity: :low) {
+  body(text: """
+    `kern/arm/64/spin_lock-arm-64.cpp`, `lock_arch`: a pass whose `stxr` fails spuriously calls
+    `erx_machine_stop_lock_wait` as a pass that found the lock held does, so at a stop a CPU can be recorded `waiting`
+    on a lock nobody held; it holds nothing and parks safely, but the record's `waiting` then means "in the lock's wait",
+    not "the lock was held". Call the wait only when the loaded word had the lock bit.
+    """).
+  tag(name: :security_residual).
+}

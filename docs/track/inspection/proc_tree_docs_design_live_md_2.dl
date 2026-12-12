@@ -1,0 +1,9 @@
+item(id: :proc_tree_docs_design_live_md_2, title: "`docs/design-live.md` The /proc tree", severity: :low) {
+  body(text: """
+    `docs/design-live.md` [The /proc tree](design-live.md#the-proc-tree): an Erlang module named `status`
+    encodes to the entry `status`, the same name as the `status` file of `/proc/domains/N/modules`. Encode a name equal
+    to a file the tree itself writes (for example as `%73tatus`).
+    """).
+  see(target: "docs/design-live.md#the-proc-tree").
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :lane_writer_fuzz_target_never_puts_item, title: "`tools/fuzz/lane_writer_fuzz.c`: the lane writer's fuzz target never puts an item...", severity: :low) {
+  body(text: """
+    `tools/fuzz/lane_writer_fuzz.c`: the lane writer's fuzz target never puts an item marked
+    `whole`; the channel's host test (`test/host/prog_channel_test.rb`) covers the all-or-nothing
+    put, the whole-record need and the refusal of a record larger than the area.
+    """).
+  tag(name: :bug).
+}

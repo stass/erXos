@@ -1,0 +1,11 @@
+item(id: :archive_rule_on_qemu_virt_config, title: "The archive rule on QEMU `virt`, `config/platforms/qemu-virt.json`", severity: :low) {
+  body(text: """
+    The archive rule on QEMU `virt`, `config/platforms/qemu-virt.json` (`root_withheld`, the root startup
+    rule in [The Phase 1 manifest check](design-fiasco.md#the-phase-1-manifest-check)): the record's 1.875 MiB
+    rests on 1-CPU HVF boots alone, and what it counts grows with the manifest. Measure it on the production
+    image suite's 4-CPU and narrow cells, and split it into a fixed part plus the terms the packer derives
+    from the manifest.
+    """).
+  see(target: "docs/design-fiasco.md#the-phase-1-manifest-check").
+  tag(name: :bug).
+}

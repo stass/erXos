@@ -1,0 +1,21 @@
+item(id: :storage_sd_cache_option_open_review, title: "storage, the SD cache option's open review points", severity: :medium) {
+  body(text: """
+    storage, the SD cache option's open review points (`erx_blk_sd`,
+    `erx_blk_sd_host`, `erx_blk_sd_card`; design-storage.md, *The cache option*): the
+    reference card of `test/erlang/erx_blk_sd_card_model.erl` always honours Cache Enable 1,
+    so the start's enable read-back is untested; a runtime flush polls CMD48 back to back,
+    up to `blk_answer_ms` on a card that never clears Flush Cache, where the start waits 10 ms
+    between polls; the CMD49 argument rule of `erx_blk_write` admits Cache Enable 1 whatever
+    the option, so "off unless the option is on" rests on `erx_blk_sd_card:wanted/2`; and the
+    device process's cache-on path (the CMD49 plan, `{issue, poll}`, `read_poll` and the flush
+    log line) has no host test, since the stand-in card of `erx_blk_sd_read_tests.erl` answers
+    neither CMD48 nor CMD49; only its cache-off flush and dirty mark are tested. Whether a
+    flush is a cache flush is decided twice, by `erx_blk_sd:flush_plan/1` (the plan sent) and
+    by `erx_blk_sd_host:kind_of/1` (the phases), agreeing only because both match `on`, and
+    the cache state has three forms (the card's `cache()`, the request's on/off, the
+    transfer's clean/status/cache); derive the request's kind from the plan, or let the core
+    ask for the flush's plan as it does for a poll. A new device process starts clean
+    (`dirty = false`) though no flush of its own was answered.
+    """).
+  tag(name: :bug).
+}

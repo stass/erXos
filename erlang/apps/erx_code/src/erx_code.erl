@@ -233,7 +233,7 @@ step(Target, Event, #state{targets = Targets} = State) ->
 
 %% The effects of a start load's actions. A start load names only the published overlay,
 %% whose blobs only a facet's load publishes, so begin_load holds no blob here; serve,
-%% reply and stop_domain come with the facet's loads and resets (docs/track/domains.dl,
+%% reply and stop_domain come with the facet's loads and resets (docs/track/domains,
 %% "code service, start loads to supervised domains").
 effect(Target, {begin_load, Alias, DomainPid, _Hashes}, #state{loads = Loads, wait = Wait} = State) ->
     Deadline = erlang:monotonic_time(millisecond) + Wait,

@@ -1,0 +1,14 @@
+item(id: :kernel_attributing_asynchronous_errors, title: "kernel, attributing asynchronous errors", severity: :medium) {
+  body(text: """
+    kernel, attributing asynchronous errors: on a board with PCIe,
+    a device error caused by a posted write can be reported after the window
+    that would attribute it, and then ends the wrong domain; one the
+    processor reports as uncontainable panics the kernel. Use the
+    processor's error records where it keeps them, and run an
+    error-injection test on each board before drivers run on it. M12, which
+    brings the boards, closes this or records the user's acceptance
+    ([design-kernel.md](design-kernel.md#interrupts-time-and-entropy)).
+    """).
+  see(target: "docs/design-kernel.md#interrupts-time-and-entropy").
+  tag(name: :security_residual).
+}

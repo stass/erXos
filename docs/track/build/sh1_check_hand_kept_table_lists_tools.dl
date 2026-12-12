@@ -1,0 +1,16 @@
+item(id: :sh1_check_hand_kept_table_lists_tools, title: "SH1 check, `tools/lib/erx/command_needs.rb`: the hand-kept table lists `net`, `apps`...", severity: :medium) {
+  body(text: """
+    SH1 check, `tools/lib/erx/command_needs.rb` (`SERVICES`): the hand-kept table lists
+    `net`, `apps` and `machine`, the services whose facets commands declare, though
+    design-shell.md says the check proves SH1 for every service; a command naming a module of
+    `inspect`, `log`, `data`, `display`, `web` or a driver's control service passes, and a new
+    service is covered only once someone adds its row. Derive the table instead: the manifest's
+    `service` rows name a server domain and an interface, not the modules behind them, so the
+    derivation needs one declared fact per service naming its server's modules. `inspect` and
+    `log` also need their server modules told apart from the client modules of `erx` that every
+    domain runs and the shell calls: `erx_inspector` is called by the commands `top` and
+    `service` and by `erx_render` and `erx_shell_runner`, which are no commands, so listing all
+    of `erx` under `inspect` would refuse the shell itself.
+    """).
+  tag(name: :bug).
+}

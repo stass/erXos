@@ -1,0 +1,12 @@
+item(id: :kernel_log_has_no_reader_gate_on_fiasco, title: "The kernel log has no reader gate on Fiasco", severity: :medium) {
+  body(text: """
+    The kernel log has no reader gate on Fiasco (`erlang/apps/erx/src/erx_log_records.erl`,
+    `liberx/backend/fiasco/service.c`): `erx_log_read` takes a resource with the `TRACE` right on erXos's kernel
+    ([design-kernel.md](design-kernel.md#console-log-and-panic)), but the Phase 1 service ignores it and reads
+    for the root, so `[kernel, log]`, `/proc/kernel/log` and `dmesg` show every domain's log text to any caller
+    whose inspect facet has scope `all`. Every such caller is root code today. A less-trusted session, once there
+    is one, needs a policy gate on that path, as FreeBSD's `security.bsd.unprivileged_read_msgbuf` gates `dmesg`.
+    """).
+  see(target: "docs/design-kernel.md#console-log-and-panic").
+  tag(name: :security_residual).
+}

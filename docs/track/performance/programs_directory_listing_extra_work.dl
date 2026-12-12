@@ -1,0 +1,11 @@
+item(id: :programs_directory_listing_extra_work, title: "programs, a directory listing's extra work", severity: :low) {
+  body(text: """
+    **programs, a directory listing's extra work** (`erx_file_description`,
+    `prim_file:erx_open_at/5`): every open computes the mount points below the file it opened
+    (`erx_below/2`, a scan of the program's table) though only a readdir reads them, and the first page
+    of a release directory looks each name's entry up once more for its type and inode
+    (`prim_file:erx_dirents/1`). Settled by counting table scans and entry lookups while a program
+    lists `/bin` with 4 KiB buffers, and timing `open` of a regular file with and without the scan on
+    the 1-CPU QEMU virt cell under HVF.
+    """).
+}

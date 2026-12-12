@@ -1,0 +1,11 @@
+item(id: :test_nested_shells_rest_on_300_ms_sleep, title: "test, `runtime_console_test.rb`'s nested shells rest on a 300 ms sleep for which...", severity: :low) {
+  body(text: """
+    test, `runtime_console_test.rb`'s nested shells rest on a 300 ms
+    sleep for which `run_shell` call comes first; under load the inner
+    shell may start first and the case checks inner-first ending instead
+    of outer-first. Have the first shell's start function tell the
+    evaluator it runs before the second starts
+    (`test/integration/runtime_console_test.rb`).
+    """).
+  tag(name: :bug).
+}

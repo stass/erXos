@@ -1,0 +1,14 @@
+item(id: :live_code_service_tools_erx_watch, title: "live, `tools/erx watch` and the code service", severity: :medium) {
+  body(text: """
+    live, `tools/erx watch` (`tools/lib/erx/code_watch.rb`,
+    `tools/lib/erx/code_commands.rb`) and the code service: after the guest
+    reboots, its installs are gone, but the watch sends only sources that change
+    from then on, and a module whose bytes did not change is loaded again, whose
+    second load purges and ends processes still in its old code. design-live.md
+    has the watch open a connection for each change and load its whole set
+    ("One load, three routes"), and the loading runtime skip a module whose
+    current hash, its file name, is the one asked for ("What is already
+    current"); build both.
+    """).
+  tag(name: :bug).
+}

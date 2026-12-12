@@ -1,0 +1,13 @@
+item(id: :rc_conf_bound_rc_conf_fuzz_seeds_guard, title: "rc.conf bound: the rc_conf fuzz seeds guard ?ERX_START_RC_CONF_MAX at parse_rc_conf...", severity: :low) {
+  body(text: """
+    rc.conf bound (erlang/apps/erx_starter/src/erx_start_table.erl): the
+    rc_conf fuzz seeds guard ?ERX_START_RC_CONF_MAX at parse_rc_conf and at set's input
+    and result, and erx_start_table_test.rb's seeded fault guards read_answered's; no
+    test guards rc_conf_limit/0, the byte cap erx_starter_rc:read_file reads rc.conf
+    with (erx_starter_rc.erl:113). A cap raised past the bound passes every test, since
+    the table still refuses the longer text, so what is lost is only the read's memory
+    bound. A seeded fault in erx_start_table_test.rb that raises it, caught by a test
+    that the reader stops at the bound plus one byte, would guard it.
+    """).
+  tag(name: :bug).
+}

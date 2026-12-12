@@ -1,0 +1,9 @@
+item(id: :runtime_keeps_up_size_server_erx_file, title: "runtime, `erx_file_remote`: `read_file` keeps up to the size a server's `getattr`...", severity: :medium) {
+  body(text: """
+    runtime, `erx_file_remote`: `read_file` keeps up to the size a server's `getattr` answers and
+    `read_line` reads until a server sends a `"\n"`, so a hostile server can make the caller, perhaps the code
+    server, hold as much as it sends until the node dies; stock fails such a size up front with `enomem`. A
+    bound per call would make the caller's heap the client's to limit.
+    """).
+  tag(name: :bug).
+}

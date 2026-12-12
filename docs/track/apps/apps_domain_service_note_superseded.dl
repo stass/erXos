@@ -1,0 +1,9 @@
+item(id: :apps_domain_service_note_superseded, title: "apps, the domain service's `superseded` note", severity: :low) {
+  body(text: """
+    apps, the domain service's `superseded` note (`erx_domain_mints.erl`, `provider_replaced`): a newer
+    provider of a tree replacing an older one is logged under a class no design document names, and the code
+    calls it impossible; name it in design-app-trees.md, "Providing", with the bound that can produce it (a
+    held start run while a domain of the principal is still ending), or show it cannot occur and drop it.
+    """).
+  tag(name: :major_initiative).
+}

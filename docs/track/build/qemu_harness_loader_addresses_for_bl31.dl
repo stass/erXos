@@ -1,0 +1,9 @@
+item(id: :qemu_harness_loader_addresses_for_bl31, title: "QEMU harness, `QemuPlan::MACHINES['raspi4b']`: the loader's addresses for BL31 and the...", severity: :medium) {
+  body(text: """
+    QEMU harness, `QemuPlan::MACHINES['raspi4b']` (`tools/lib/erx/qemu.rb`): the loader's
+    addresses for BL31 (0) and the bootable file (0x200000) are not checked against the builds that
+    fix them (TF-A's BL31 base, bootstrap's `DEFAULT_RELOC_arm64-arm_gen`); a change there hangs the
+    model's boot with no diagnostic. Check them in `Raspi4bShell#build_inputs`, or derive them.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,20 @@
+item(id: :file_reply_image_bound, title: "files, a session's reply to a carried record is not held to its port's image", severity: :medium) {
+  body(text: """
+    `erx_file_thread_reply` takes a record's entry, generation and operation, not the image of the
+    port the reply came through, and the program driver rings its own program's doorbell for any
+    published reply. A FILE_REPLY on one port carrying another image's tag would publish into the
+    other program's cell and ring the wrong bell. Only trusted session Erlang can send one, and each
+    handler answers only tags its own port carried, so it is not reachable; fix by construction by
+    passing the port's label to the reply and refusing an entry of another image in `in_flight`.
+    Also open from the same review: the grammar holds a caller's tag to be a reference, so the
+    handler decodes a carried record with `make_ref()` standing in for the core's tag (fix the
+    generator, `abi_emit_record_grammar.rb`); a late reply after an image's end counts in
+    `erx_file_dropped` like a faulty one; `attr/1` in erx_prog_handler_core.erl is a second
+    #file_info-to-attributes converter beside erx_fs_owner.erl's, with qid type, blksize, blocks and
+    nanoseconds 0 and a time before 1970 answered EOVERFLOW; erx_file_description:getattr/2's spec
+    still names a slot only; the file core fuzz target does not reach `erx_file_image_owner_end`; a
+    `nofollow` empty-path getattr answers enotsup.
+    """).
+  see(target: "docs/design-file-requests.md#waiting").
+closed(as: :dropped, note: "superseded by the serving core's model: a reply reaches the core through the owner's erx_file:reply/2, held to its record by owner, entry, generation and operation, and no image's port carries one, so the image-bound erx_file_reply of the package-4 branch is not kept; until the file thread and port driver move to that route (file_core_port_wiring), FILE_REPLY on an image's port still reaches any of the session's records").
+}

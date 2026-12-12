@@ -1,0 +1,7 @@
+item(id: :storage_tree_mount_at_boot_system, title: "storage, the `system` tree's mount at boot", severity: :low) {
+  body(text: """
+    **storage, the `system` tree's mount at boot** (`erx_fs_mint`, `erx_storage_system:mount/0`, [design-storage.md](design-storage.md#the-system-tree)): the mint mounts the tree after its start, so the storage domain's ready report does not wait, but the first grant of the tree does: superblock, root and `apps/` read through `erx_verity`, each block a window round trip and a SHA-256 path, and the system domain's first `system` grant, which the mint makes at once with its root pending ([design-startup.md](design-startup.md#the-pending-root)), holds its first requests until the mount answers. Settled by the time from the mint's start to its mount's end and to the first answered request on the `system` grant, on QEMU `virt` under HVF and the Pi 4, with a release system partition.
+    """).
+  see(target: "docs/design-storage.md#the-system-tree").
+  see(target: "docs/design-startup.md#the-pending-root").
+}

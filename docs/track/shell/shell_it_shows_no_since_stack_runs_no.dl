@@ -1,0 +1,9 @@
+item(id: :shell_it_shows_no_since_stack_runs_no, title: "shell, `ifconfig`: it shows no `lo0`, since the stack runs no loopback interface...", severity: :low) {
+  body(text: """
+    shell, `ifconfig` (`erlang/apps/erx_shell/src/erx_cmd_ifconfig.erl`): it shows no `lo0`, since
+    the stack runs no loopback interface process, and no `inet6` lines or `nd6` options: it
+    writes only the IPv4 rows of `erx_net:interfaces/0`. Add `lo0` once a loopback interface
+    process exists, and the IPv6 rows in FreeBSD's layout (`prefixlen`, `scopeid`).
+    """).
+  tag(name: :planned_feature).
+}

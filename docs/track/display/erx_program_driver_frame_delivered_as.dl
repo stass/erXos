@@ -1,0 +1,12 @@
+item(id: :erx_program_driver_frame_delivered_as, title: "erx_program driver, `erx_program_drv.c`: a frame delivered as...", severity: :low) {
+  body(text: """
+    erx_program driver, `erx_program_drv.c`: a frame delivered as `{erx_channel, Port, Frame}`
+    is queued with `erts_queue_message` and no `trace_port_send`, so a port traced for sends does not
+    show it; trace it as `driver_output_term` does. `end_feed`'s answer to the owner picks the action
+    by a list of kinds (THREAD_START, WRITE, BUSY, a STOP's STOP_ANCHOR); have the core name the
+    action that answers each input instead. A STOP after the anchor ended answers `einval`, yet the
+    program's end later reports the status the image ended with; say in `stop/3`'s doc that a
+    refused stop changes nothing, and that STOP carries the session's own kills too.
+    """).
+  tag(name: :bug).
+}

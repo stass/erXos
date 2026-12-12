@@ -1,0 +1,17 @@
+item(id: :runtime_export_table_erx_exports_c, title: "Runtime, export table, `erx_exports.c`", severity: :medium) {
+  body(text: """
+    Runtime, export table, `erx_exports.c`: what the table does not do yet.
+    (1) The spawner's boot exports (`spawn` on the domain, `send` on init) are not written:
+    the boot page names no spawner, only the system domain. (2) A holder of a connection that
+    has ended holds nothing, but keeps its entry, counted against the bound, until its name
+    ends or the next write for that peer on the name replaces it; a long-lived process handed
+    to many peers that have since ended keeps their entries. Drop them at the next write to
+    the set, or at the connection's end. (3) The bound is the constant 16,384, not a manifest or
+    `-erx exports` value. (4) The hold's `request_words` is 0 until edit 12 (RT8). (5)
+    `ERX_FUNNEL_DELIVER_IF_LINKED` is answered `noproc`, which is wrong when the target already
+    holds a link with the sender (one a process of this domain made toward the peer's
+    process): the peer's process then gets an exit of `noproc` for a live link; it needs a link
+    record the input task can read.
+    """).
+  tag(name: :bug).
+}

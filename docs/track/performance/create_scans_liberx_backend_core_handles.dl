@@ -1,0 +1,5 @@
+item(id: :create_scans_liberx_backend_core_handles, title: "`liberx/backend/core/handles.c`, `liberx/backend/fiasco/object.c`: a create scans the...", severity: :low) {
+  body(text: """
+    `liberx/backend/core/handles.c`, `liberx/backend/fiasco/object.c`: a create scans the object records from the start for the lowest free record and a task's end scans every record, so n creates cost O(n^2); a handle entry is 24 bytes, so a page holds 170 entries and one table at most 87,040. Settled by 10,000 creates and closes in the root, and a task's end with 10,000 objects; if the table pages show, a free entry needs only its generation and its link, so a union brings an entry to 16 bytes.
+    """).
+}

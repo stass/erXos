@@ -1,0 +1,5 @@
+item(id: :every_ruby_process_that_tools_lib_erx, title: "`tools/lib/erx/generated.rb`, `Erx::Generated.require_ruby`: every Ruby process that...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/generated.rb`, `Erx::Generated.require_ruby`: every Ruby process that loads a generated Ruby file (each `tools/erx` call, host tests using the ABI or terminal tables) loads the generators and hashes every `tools/lib` file and every input and output to check the stamp, a probe of about 80 ms on a fresh tree. Settled by `make check` and `ruby tools/erx status` with and without the check; fix: a cheap digest of the stamp's inputs first.
+    """).
+}

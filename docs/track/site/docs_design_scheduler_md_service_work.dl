@@ -1,0 +1,8 @@
+item(id: :docs_design_scheduler_md_service_work, title: "docs, design-scheduler.md \"Service work\"", severity: :low) {
+  body(text: """
+    docs, design-scheduler.md "Service work" (under the review freeze): a call a service's process makes on a dirty
+    I/O scheduler counts at its elapsed time, and a request one of its processes hands to another is charged that
+    process's reductions too, returned with its answer, as design-domains.md's admission by measured reductions says.
+    """).
+  tag(name: :planned_feature).
+}

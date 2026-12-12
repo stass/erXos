@@ -1,0 +1,5 @@
+item(id: :storage_window_scan_for_breaks, title: "storage, a window's scan for breaks", severity: :low) {
+  body(text: """
+    **storage, a window's scan for breaks.** After every answer from its device `erx_blk_window` (`broken/0`) scans its whole mailbox for queued breaks, so a window with many requests queued behind it (a drive proxy's `in_flight`) pays O(queue) per answer, and windows of devices that never send breaks pay it too. Settled by a window's read throughput with 64 requests queued against the same with the scan removed; if it shows, take the reply and the breaks in one receive by an alias, as `erx_blk_drive_proxy:grant_answer/2` does, which also keeps their order exact.
+    """).
+}

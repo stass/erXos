@@ -1,0 +1,6 @@
+item(id: :tests_no_host_test_checks_record_words, title: "tests, `liberx/system/dom_args.c`: no host test checks the record words written for a...", severity: :low) {
+  body(text: """
+    tests, `liberx/system/dom_args.c` (`args_given_words`): no host test checks the record words written for a framebuffer handed to a domain other than the system domain; placement, the apply steps and `erx_boot_framebuffer_words` itself (`boot_manifest_test.rb`) are tested, and the raspi4b suite's tcg-4cpu cell, one QEMU boot under TCG, checks the display domain's record through its driver's framebuffer line and, for the base and offset, only through its picture.
+    """).
+  tag(name: :bug).
+}

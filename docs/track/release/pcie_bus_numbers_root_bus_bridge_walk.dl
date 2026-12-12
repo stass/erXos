@@ -1,0 +1,14 @@
+item(id: :pcie_bus_numbers_root_bus_bridge_walk, title: "pcie, the bus numbers of a root-bus bridge the walk does not number", severity: :low) {
+  body(text: """
+    **pcie, the bus numbers of a root-bus bridge the walk does not number** (`erx_pcie_walk`).
+    Every type-1 header on the root bus the walk does not number, whatever its outcome, is
+    quieted, so it forwards no memory, I/O or DMA, but keeps the secondary and subordinate
+    bus numbers firmware left it. If a bridge forwards configuration accesses by those numbers whatever
+    its command register (unverified: no PCI-to-PCI bridge specification was read), a bus
+    firmware gave it that the walk then gives a numbered root port is claimed by both, and the
+    walk below that root port may read a function behind the quieted bridge as its own.
+    Closing the bus range with the quieting write of every root-bus type-1 header the walk
+    does not number would remove it.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,10 @@
+item(id: :asn1_run_time_cases_import_leaves_out, title: "asn1, run-time cases: the import leaves out asn1's suites, which test the ASN.1...", severity: :medium) {
+  body(text: """
+    asn1, run-time cases (`otp/lib/asn1`, `otp/ORIGIN.md`): the import leaves out asn1's suites, which test the
+    ASN.1 compiler, and with them the two cases of OTP 29.1.2's `asn1_SUITE` that call `asn1rt_nif:decode_ber_tlv/1`
+    alone: `ber_decode_invalid_length` (a length past the input raises `{asn1,{invalid_value,12}}`) and
+    `otp_14440_decode` (32 KiB of `16#7f`, the BER reader's depth). The reader parses certificates and keys from other
+    parties. Carry both into a run-time suite of erXos's that `make check-oracle` compares with the oracle.
+    """).
+  tag(name: :bug).
+}

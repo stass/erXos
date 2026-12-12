@@ -1,0 +1,18 @@
+item(id: :network_domain_cost_per_answer_is_spread, title: "network domain, the cost of an answer is spread over many small legs", severity: :medium) {
+  body(text: """
+    **network domain, the cost of an httpd answer is spread over many small legs.** The network domain
+    spends 34 to 38 us an answer on QEMU HVF at one CPU, 74 % in the `erx_tcp_conn` processes, 17 % in the
+    interface process and 9 % in the driver: TCP output 19 %, the connection step's settle and hand-over
+    bookkeeping 18 %, TCP input 17 %, frame decode and IPv4 16 %, device calls 7 %, timers 5 %
+    (`~/erxos-history/bench-investigations/2026-12-12-httpd-profile`). Four one-change hacks measured alone
+    saved about 2 of 32 us together: only the one-pattern IPv4 decode (1.3 to 1.4 us, steady in two boots)
+    and the single timer (the item on re-arming) help, and the list bookkeeping and the batched pushes do
+    not (`2026-12-12-tcp-hacks`). What is left is structural: fewer process hops for a packet (driver,
+    interface, connection, socket process), or a C fast path for an established connection's TCP input and
+    output. Settled by counting the process hops, messages and copies a packet makes between the device
+    and the socket process (a counting test that fails above the figure), and by one throwaway fast path
+    for established connections measured against the 32 us on the same workload, before a design is
+    written.
+    """).
+  see(target: "docs/design-network-stack.md").
+}

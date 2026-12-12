@@ -1,0 +1,10 @@
+item(id: :fiasco_boot_handoff_record_kernel_core, title: "Fiasco boot, `kernel/core/boot_place.c`: the handoff record's `pool_usable`...", severity: :medium) {
+  body(text: """
+    Fiasco boot, `kernel/core/boot_place.c`: the handoff record's
+    `pool_usable`, `pool_heap` and `pool_regions` are zero and `kmemsize` keeps
+    Fiasco's default until `erx_pool_plan` and `abi/backend/fiasco.txt` land; the
+    kernel does not read them yet. `kip_size` and the kernel's alignment are limits
+    of `abi/erx_abi.txt` until that backend file exists to hold them.
+    """).
+  tag(name: :bug).
+}

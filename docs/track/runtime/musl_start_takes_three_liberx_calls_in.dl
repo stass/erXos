@@ -1,0 +1,8 @@
+item(id: :musl_start_takes_three_liberx_calls_in, title: "musl, `musl/src/thread/erxos/clone.c`: the start takes three liberx calls in a...", severity: :low) {
+  body(text: """
+    musl, `musl/src/thread/erxos/clone.c`: the start takes three liberx calls in a required order, and the
+    registers travel in the UTCB. One call taking the start state and the word to clear ends the order and the leak
+    a failed clear-word call would leave, with the thread package's `erx_fiasco_reaper_start` as its second user.
+    """).
+  tag(name: :stopgap_replacement).
+}

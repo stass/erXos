@@ -1,0 +1,6 @@
+item(id: :n_0_2_on_fiasco_stop_check_in_contended, title: "0.2 on Fiasco, the stop check in a contended spin-lock wait", severity: :low) {
+  body(text: """
+    **0.2 on Fiasco, the stop check in a contended spin-lock wait** (`fiasco/kernel/src/kern/arm/64/spin_lock-arm-64.cpp`, [design-debugger.md](design-debugger.md#stopping-every-cpu), "A lock's wait"): each pass that does not take the lock calls `erx_machine_stop_lock_wait` out of line, which costs the inlined wait its caller-saved registers and code size; the uncontended path is unchanged. Settled by a contended-lock benchmark on four CPUs under HVF before and after the check.
+    """).
+  see(target: "docs/design-debugger.md#stopping-every-cpu").
+}

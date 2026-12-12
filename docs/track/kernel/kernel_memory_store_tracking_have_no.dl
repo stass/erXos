@@ -1,0 +1,12 @@
+item(id: :kernel_memory_store_tracking_have_no, title: "kernel memory, store tracking and `erx_mem_grow` have no consumer once a file is...", severity: :low) {
+  body(text: """
+    kernel memory, store tracking (`erx_mem_dirty`, `erx_vm_fold`)
+    and `erx_mem_grow` have no consumer once a file is mapped shared only
+    when it cannot change
+    ([design-file-requests.md](design-file-requests.md#mapped-files)):
+    drop them from design-kernel.md, design-arch-aarch64.md and
+    design-fiasco.md's call table, or keep them for the file-backed object above.
+    """).
+  see(target: "docs/design-file-requests.md#mapped-files").
+  tag(name: :planned_feature).
+}

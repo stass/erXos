@@ -1,0 +1,8 @@
+item(id: :programs_it_accepts_program_entry_in, title: "programs, `dom_core.c`'s `dom_check_files`: it accepts a program entry in a domain...", severity: :low) {
+  body(text: """
+    programs, `dom_core.c`'s `dom_check_files`: it accepts a program entry in a domain release, but
+    neither `test/fixtures/dom_core_driver.c` nor `tools/fuzz/dom_core_fuzz.c` has a program row, so only a
+    QEMU domain with a program would show that clause dropped.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,12 @@
+item(id: :display_display_domain_learns_name, title: "display, a display domain learns the name of the display it serves from the `display=`...", severity: :low) {
+  body(text: """
+    display, a display domain learns the name of the display it serves from the
+    `display=` word the domain library writes into its environment from its display record
+    (`liberx/system/dom_core.c`), a second route beside the `-erx_serves` declaration every
+    domain gets ([design-system.md](design-system.md#facets-a-configured-domain-serves), "The
+    declaration"). Take the name from the declaration and keep only the record's policy,
+    idle times and palette in the environment, so a served service's name has one route.
+    """).
+  see(target: "docs/design-system.md#facets-a-configured-domain-serves").
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :network_name_resolution_reply_with_tc, title: "network, name resolution: a reply with the TC bit set makes `inet_res` ask again over...", severity: :medium) {
+  body(text: """
+    network, name resolution (`erlang/apps/erx_net_client/src/erx_gen_tcp.erl`,
+    `otp/lib/kernel/src/inet_res.erl`): a reply with the TC bit set makes `inet_res` ask again over
+    TCP with `{packet, 2}`, which `erx_gen_tcp` refuses (it takes only `{packet, raw}`), so a name whose
+    answer does not fit in 512 bytes fails to resolve. Give the connection `{packet, 2}` framing, or
+    have `erx_gen_tcp` frame the two-byte length itself, and test a truncated reply against a name
+    server on the host.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,41 @@
+item(id: :ordered_end_liberx_system_dom_apply_c, title: "ordered end, `liberx/system/dom_apply.c`...", severity: :medium) {
+  body(text: """
+    ordered end, `liberx/system/dom_apply.c` (`erx_dom_lib_end_commit`),
+    `otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c` (`fault_main`), `otp/erts/preloaded/src/init.erl`
+    (edit 68) and `erlang/apps/erx_domain/src/erx_machine.erl`: the ending record, its cohort and
+    `erx_dom_end_unstopped` are built (`erx_dom_end_begin`, `erx_dom_end_stop`, `erx_dom_end_due` in
+    `liberx/system/dom_life.c`), and the coordinator begins the record, has the domain service ask the
+    cohort to stop, waits at most 4 s and logs whether the stop was confirmed before the freeze. Still to
+    build, as design-system.md's table and "How the fault thread keeps the deadlines" write them: the
+    library's wake beside its gate and the fault thread's turn that acts on `erx_dom_end_due` (a STOP of
+    each of the cohort still running at the stop's 3 s deadline, `erx_machine_end(reset)` at the 13 s
+    ending deadline), so today a domain that ignores the ask runs on until init's stop ends the machine,
+    and a late writer can race the freeze; `ERX_ENOTSUP` for a trial when the boot value is `unknown`;
+    `erx_dom_end_commit(how)`'s refusal without a record, except an emergency `reset`; and the
+    coordinator's choice of the end from the outcomes. The coordinator installs the library's record
+    only after its log line, its answer and the domain service's begin, and drops the begin's result,
+    where the design has the begin's `ERX_EBUSY` be the answer `busy`; the domain service's own begin mark
+    and the coordinator's accepted request then repeat the record. `end_begin` and `end_stop` are not
+    limited to the registered process, as the NIF module's other changing entries are: any process of the
+    system domain can install the record, after which no domain is created or restarted and, until the
+    fault thread keeps the 13 s deadline, nothing ends the machine. The one-funnel fix moves both calls
+    into the domain service, the registered process: its begin takes the end and installs the record,
+    its stop fixes the cohort itself, and the two NIFs refuse any other caller, as the others do; it
+    changes the domain service's two requests, the coordinator and "Stopping the domains", and also
+    settles the begin's order and its dropped result above. No planner test checks that a
+    configured row's kept mark reaches its record (`dom_boot_view.c`, `dom_core.c`). The vault's quiesce and the storage services' freeze
+    (`erx_storage` serves no durability facet, though `erx_f2fs_volume` answers a freeze; step 2 asks every
+    durability facet the system domain holds, the media domain's alone so far). `init:stop/0`,
+    `init:reboot/0`, a numeric `erlang:halt/0,1` and the update service's `trial` do not go through the
+    coordinator's entry: they log no line, stop no domain, a request after them is not answered `busy`,
+    and the entry takes no `trial`. `erx_domain_lib:end_commit/1` commits with no begin for any process of
+    the system domain. The coordinator's log line goes to `erx_syslog` as an ordinary record, which the
+    application stop may outrun, so it can be lost before the end.
+    The system_domain suite's reboot boot (`tools/lib/erx/system_domain_reboot.rb`) checks the
+    coordinator's stop with one domain ignoring it, and that the kept storage domain is not stopped;
+    it expects the line "not confirmed" for that domain, which becomes a confirmed stop with the domain
+    counted at the deadline once the fault thread keeps the stop's deadline. No suite checks a reboot in
+    which every domain stops.
+    """).
+  tag(name: :bug).
+}

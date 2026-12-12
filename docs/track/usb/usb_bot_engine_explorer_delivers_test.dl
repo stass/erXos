@@ -1,0 +1,11 @@
+item(id: :usb_bot_engine_explorer_delivers_test, title: "USB, `test/erlang/erx_usb_bot_core_tests.erl`: the BOT engine's explorer delivers...", severity: :medium) {
+  body(text: """
+    USB, `test/erlang/erx_usb_bot_core_tests.erl`: the BOT engine's explorer delivers every device
+    answer before the next deadline (at the model's time, or one millisecond before a tick), never at or past
+    it, so that every event decides the deadlines before anything else (`expire/2` ahead of `on/3`) rests on
+    two written traces alone; swapping the two in `step/3` passes the exploration. Offer each pending answer
+    also at the deadline, with the model taking a completion that arrives after its cancel as stale, and add
+    the swap as a seeded fault.
+    """).
+  tag(name: :bug).
+}

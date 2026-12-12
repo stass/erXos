@@ -1,0 +1,13 @@
+item(id: :fiasco_backend_root_task_every_device, title: "Fiasco backend, root task, `liberx/backend/fiasco/rng200.c` and every device read of...", severity: :medium) {
+  body(text: """
+    Fiasco backend, root task, `liberx/backend/fiasco/rng200.c` and every device read of the root: a device read
+    that never completes stops the root silently. On QEMU's `raspi4b` model the first read of the RNG200's CTRL
+    never returned, while the mini UART's page, mapped the same way at the same point, read; the root stopped before
+    its entropy line, with nothing on the console to say where, and the `raspi4b` suite timed out at
+    `release-slogan`. The model's tree disables the RNG200's node (`unmodelled` in `tools/lib/erx/board_tree.rb`),
+    so the root does not read there, but a board whose device does not answer would stop the same way. A
+    cheap diagnostic is a console line before the root's first read of a device it maps itself, so the last line
+    names the device.
+    """).
+  tag(name: :planned_feature).
+}

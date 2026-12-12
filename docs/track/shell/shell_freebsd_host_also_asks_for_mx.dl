@@ -1,0 +1,8 @@
+item(id: :shell_freebsd_host_also_asks_for_mx, title: "shell, `host`: FreeBSD's host also asks for MX records and writes...", severity: :low) {
+  body(text: """
+    shell, `host` (`erlang/apps/erx_shell/src/erx_cmd_host.erl`): FreeBSD's host(1) also asks for MX
+    records and writes `name mail is handled by N exchange.`; erXos's asks only A, AAAA and PTR. Add the MX
+    query and its line, with a case in `test/erlang/erx_cmd_host_tests.erl`.
+    """).
+  tag(name: :planned_feature).
+}

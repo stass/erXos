@@ -1,0 +1,6 @@
+item(id: :storage_sd_requests_512_kib_unmeasured, title: "storage, SD requests of 512 KiB, unmeasured", severity: :medium) {
+  body(text: """
+    **storage, SD requests of 512 KiB, unmeasured.** The SD transport moves up to 1,024 sectors, 512 KiB, a request, the largest power of two whose ADMA2 buffer and table fit the controller record's DMA memory, in programmed I/O too ([design-storage.md](design-storage.md#data-model)). What it buys is counted for the F2FS format, whose request count for a 60,316 MiB volume falls from 15,370 at 16 sectors to 247 at 1,024 with four flushes (`the_formats_cost_test_`, seeded by a limit of 16), but not timed: the board has no numbers. Settled on the board by `tools/erx bench blk`'s rows of 8 to 512 KiB requests and a reader beside a writer, and the board probe's data timeout interval.
+    """).
+  see(target: "docs/design-storage.md#data-model").
+}

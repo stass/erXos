@@ -1,0 +1,6 @@
+item(id: :web_gate_gw_on_board_uart, title: "web, gate GW on a board's UART", severity: :low) {
+  body(text: """
+    **web, gate GW on a board's UART** ([design-web.md](design-web.md#risks-and-open-questions)): GW's UART numbers come from a host-side pacer at 11,520 bytes a second each way, standing in for 115,200 baud. Settled by `tools/erx bench web` over a board's own UART host link at M12, against the pacer's 1,095 ms for the 1,000-child listing; fix if much slower: a record difference message.
+    """).
+  see(target: "docs/design-web.md#risks-and-open-questions").
+}

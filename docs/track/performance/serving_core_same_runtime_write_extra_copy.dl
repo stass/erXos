@@ -1,0 +1,17 @@
+item(id: :serving_core_same_runtime_write_extra_copy, title: "file core, a write handed to an owner of the same runtime is copied once more", severity: :low) {
+  body(text: """
+    **file core, a write handed to an owner of the same runtime is copied once more.** The
+    core copies a program's write that goes to an owner of its own runtime from its data slot
+    into its slot's room at the step and from the room into the input task's message at
+    `erx_file_next`, and a lane's record from its payload slot into its position's room at the
+    take. The design keeps only a record's checked copies in its room and has `erx_file_next`
+    copy the unchecked bytes once, from the caller's slot into the message, with the caller's
+    end queued behind its records so its area outlives them
+    ([design-file-requests.md](design-file-requests.md), "A record keeps what was checked; its
+    bytes stay in its slot"). Building it removes the copy and 64 KiB from every room; count
+    the bytes copied per write in the session core's host test, which should fall from two
+    copies to one.
+    """).
+  closed(as: :done, note: "a room keeps only the decoder's checked copies, ERX_FILE_RECORD_COPY_MAX, 8,734 bytes; erx_file_next copies a write's bytes once, from the caller's slot into the message, and the caller's end is queued behind its records; the session core's host test counts no copy at the step and the bytes the program wrote after the step at the take (test/host/erx_file_core_test.rb, mode ended)").
+  see(target: "docs/design-file-requests.md#the-serving-core").
+}

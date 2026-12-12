@@ -1,0 +1,6 @@
+item(id: :network_send_iodata_is_flattened, title: "network, a send of iodata is flattened", severity: :low) {
+  body(text: """
+    **network, a send of iodata is flattened** ([design-network-stack.md](design-network-stack.md#copies)): `erx_gen_tcp:send/2` makes the owner's iodata one binary, copying every byte of a multi-binary send, where stock hands its port an I/O vector. Settled by bulk sends of 64 KiB iolists of 1 KiB binaries against one binary, throughput and bytes copied; fix: the socket process cuts pieces from the iodata's binaries.
+    """).
+  see(target: "docs/design-network-stack.md#copies").
+}

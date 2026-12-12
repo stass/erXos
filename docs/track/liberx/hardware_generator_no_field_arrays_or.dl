@@ -1,0 +1,13 @@
+item(id: :hardware_generator_no_field_arrays_or, title: "hardware generator, `tools/lib/erx/hardware.rb`, no field arrays or shared enumerations", severity: :medium) {
+  body(text: """
+    hardware generator, `tools/lib/erx/hardware.rb`, no field arrays or shared enumerations:
+    `dim` applies to registers only and `derivedFrom` to clusters only, so `hw/svd/bcm2711_gpio/bcm2711_gpio.svd`
+    writes the FSEL encoding (eight values) and the pull encoding (three) once per pin, about 470 of its 612
+    lines, and `test_every_gpio_pin_has_its_function_select_and_pull` in `test/host/hardware_test.rb` keeps the
+    58 copies in step. CMSIS-SVD's field `dim`/`dimIndex` (`FSEL%s`, indexes 10 to 19 and so on) or an
+    `enumeratedValues` `derivedFrom` in the profile would state each once and delete that test. The header probe
+    (`test/raspi4b/header_probe.c`) pays too: a 62-row table naming each pin's getter, and FSEL0's and PULL0's
+    value names standing for every pin's; a field array would let it index the fields.
+    """).
+  tag(name: :stopgap_replacement).
+}

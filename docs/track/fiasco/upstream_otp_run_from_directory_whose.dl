@@ -1,0 +1,12 @@
+item(id: :upstream_otp_run_from_directory_whose, title: "upstream OTP, `erlc`: run from a directory whose path is a string prefix of a source's...", severity: :low) {
+  body(text: """
+    upstream OTP, `erlc` (stock OTP 29.1.2, the oracle's): run from a directory whose
+    path is a string prefix of a source's absolute path without being its parent, it strips
+    that prefix and fails: from `/Users/stas/erxos`, `erlc -o /tmp/x
+    /Users/stas/erxos-scratch/a.erl` reports `-scratch/a.erl: no such file or directory`. The
+    prefix test is `shorten_filename/1` in `otp/lib/compiler/src/compile.erl`: it keeps the rest
+    of the name when that rest does not start with `/`, where it should keep the whole name. Fix
+    it in the tree's copy with a test, and report it upstream.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,14 @@
+item(id: :group_losses_input_loss_event_does_not, title: "group, losses the input-loss event does not yet count", severity: :medium) {
+  body(text: """
+    group, losses the input-loss event does not yet count (`otp/lib/kernel/src/group.erl`): a driver's
+    `{error, _}` ends a request and drops its unfinished edited line (`cont`) without holding a loss, so typed-ahead
+    input after it can run as a command of its own; and an answer to no outstanding ask is dropped when it carries
+    characters, and only held for the next request when it carries `lost`, so the request that takes the characters
+    after it is not damaged, against "every character a group takes after a loss lands in a damaged request" of
+    [design-live.md](design-live.md#lost-input). `erx_console` sends groups no `{error, _}` and keeps one ask, so
+    neither is reached on the target. Hold a loss for an error ending of a request that has taken input, and let a
+    stray answer damage every unfinished request (`lose/1`), which changes the stray-loss row of the design's table.
+    """).
+  see(target: "docs/design-live.md#lost-input").
+  tag(name: :planned_feature).
+}

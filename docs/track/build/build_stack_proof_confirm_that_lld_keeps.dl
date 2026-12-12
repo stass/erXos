@@ -1,0 +1,9 @@
+item(id: :build_stack_proof_confirm_that_lld_keeps, title: "build, stack proof: confirm that lld's `--emit-relocs` keeps the call and jump...", severity: :low) {
+  body(text: """
+    build, stack proof: confirm that lld's `--emit-relocs` keeps the
+    call and jump relocations that the stack proof decodes
+    ([design-arch-aarch64.md](design-arch-aarch64.md)).
+    """).
+  see(target: "docs/design-arch-aarch64.md").
+  tag(name: :bug).
+}

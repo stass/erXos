@@ -1,0 +1,20 @@
+item(id: :kernel_dispatch_effect_loop, title: "kernel dispatch, the effect loop", severity: :medium) {
+  body(text: """
+    kernel dispatch, the effect loop: `erx_dispatch`, which decodes
+    the shape, performs the admission core's actions (`kernel/core/admit.c`)
+    with `erx_cap_lookup`, `erx_object_lock_existence` and
+    `erx_object_unlock_existence`, and
+    calls the handler, lands with the object store those functions belong
+    to, with the build check that only the dispatch takes admission's lock,
+    with the handlers' `erx_object_lock_existence2`, its refusal of two
+    references to one object and the one wrapper each such handler has, and with `erx_cap_lookup`'s reading of the calling
+    thread's space and thread for `erx_cap_read`'s `erx_cap_self_t`;
+    `erx_cap_lookup`'s design signature takes an `erx_rights_t` where
+    the plan and `erx_cap_read` hold a mask, which the loop reconciles. Until
+    then the plan and the core are driven only by the host probe of
+    `test/fixtures/abi_call_marshal.txt`, since no shipped call takes a
+    capability ([design-kernel.md](design-kernel.md#system-call-dispatch)).
+    """).
+  see(target: "docs/design-kernel.md#system-call-dispatch").
+  tag(name: :planned_feature).
+}

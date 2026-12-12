@@ -1,0 +1,14 @@
+item(id: :network_driver_one_second_hold_paces, title: "network, `erx_net_sup`: the driver's one-second hold paces every end of a driver that...", severity: :medium) {
+  body(text: """
+    network, `erx_net_sup` (link restarts): the driver's one-second hold paces every end of a
+    driver that ran, but not a transport whose `init` fails at a restart (the start fails and OTP retries
+    at once, so a persistent failure, such as a `udp` end's vanished local address, ends the interfaces
+    supervisor and then the stack), nor an `erx_net_if` or `erx_dhcp4` crashing past its link
+    supervisor's intensity (reachable from a peer only through a crash bug). An `erx_tap` restart meets
+    this too: FreeBSD's tap opens once, and an armed descriptor of the ended driver closes only when
+    ERTS's poll set lets go of it, so the new `init` may find the device busy (`ebusy`); not yet seen
+    on the FreeBSD test host. Pacing every link start in `start_link_sup/1`, not each way a driver ends, would close all
+    three.
+    """).
+  tag(name: :bug).
+}

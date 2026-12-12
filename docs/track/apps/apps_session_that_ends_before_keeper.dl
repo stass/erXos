@@ -1,0 +1,8 @@
+item(id: :apps_session_that_ends_before_keeper, title: "apps, `erx_starter_keeper`: a session that ends before its keeper takes it ends the...", severity: :low) {
+  body(text: """
+    apps, `erx_starter_keeper`: a session that ends before its keeper takes it ends the keeper with
+    `noproc`, the exit its trapped link brings, so the supervisor reports a crash naming no session where
+    `{shutdown, {ended, Id}}` is meant; `hold/2` can map it, with an `erx_starter_tests` case for the path.
+    """).
+  tag(name: :major_initiative).
+}

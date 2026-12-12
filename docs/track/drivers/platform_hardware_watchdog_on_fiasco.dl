@@ -1,0 +1,12 @@
+item(id: :platform_hardware_watchdog_on_fiasco, title: "platform, hardware watchdog on Fiasco", severity: :medium) {
+  body(text: """
+    platform (Raspberry Pi 4), hardware watchdog on Fiasco: a board that runs unattended has no
+    hardware watchdog behind a hang of Fiasco or of the root's watchdog thread, because the watchdog the
+    firmware starts from `kernel_watchdog_timeout` needs a reload that only erXos's kernel makes
+    ([design-platforms.md](design-platforms.md#the-watchdog)); a reload from the root would rebuild a
+    kernel mechanism in user mode. Residual until M12: the unattended board's `config.txt` sets the line
+    once erXos's kernel runs there.
+    """).
+  see(target: "docs/design-platforms.md#the-watchdog").
+  tag(name: :planned_feature).
+}

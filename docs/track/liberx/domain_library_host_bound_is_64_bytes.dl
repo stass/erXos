@@ -1,0 +1,8 @@
+item(id: :domain_library_host_bound_is_64_bytes, title: "domain library, `include/erx/dom_lib.h`: the host bound is 64 bytes and...", severity: :low) {
+  body(text: """
+    domain library, `include/erx/dom_lib.h` (`ERX_DOM_HOST_MAX`): the host bound is 64
+    bytes and `dom_boot_view.c` checks only its length, where design-system.md has the host an
+    identifier of at most 63. Check the host with the identifier rule and bound it at 63.
+    """).
+  tag(name: :bug).
+}

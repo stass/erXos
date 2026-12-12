@@ -1,0 +1,6 @@
+item(id: :display_copy_path_rate, title: "display, the copy path's rate", severity: :medium) {
+  body(text: """
+    **display, the copy path's rate** ([design-display.md](design-display.md#performance)): `erx_screen` copies changed rectangles from a client's mapped pixel area into the screen image. Settled by MB/s at 1920x1080 on HVF and TCG; fix: the direct path, on which the device reads the client's buffer.
+    """).
+  see(target: "docs/design-display.md#performance").
+}

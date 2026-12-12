@@ -1,0 +1,17 @@
+item(id: :fiasco_backend_sys_erxos_erx_program_drv, title: "Fiasco backend, `sys/erxos/erx_program_drv.c` and `liberx/backend/fiasco/object.c`", severity: :medium) {
+  body(text: """
+    Fiasco backend, `sys/erxos/erx_program_drv.c` (`PROGRAM_IMAGE_CAP_LIMIT`) and
+    `liberx/backend/fiasco/object.c` (`erx_fiasco_object_task_open`): a program's image is made with a
+    table of `caps_max` capabilities, so it holds every copy of its pipe hand-offs, and the Fiasco
+    backend grows the table as it fills from `erx_fiasco_vm_records`, whose pages come from
+    `erx_fiasco_pool_take` on the backend's shared pool (`liberx/backend/fiasco/vm.c`, `vm_record_take`),
+    charged to no budget. A program that duplicates its own capabilities therefore grows its table from
+    the shared pool, up to `caps_max` entries, past its own budget, and can empty the pool, after
+    which another program's install pass is refused and that program is stopped
+    (docs/design-pipes.md, "Hand-offs"). A domain's own table grows from the same pool, uncharged,
+    up to `domain_cap_limit` entries (`liberx/system/dom_boot_view.c`), a few dozen pages a domain. A
+    Phase 1 residual, not to be rebuilt in user mode: erXos's kernel charges a table's growth to the
+    space's budget.
+    """).
+  tag(name: :bug).
+}

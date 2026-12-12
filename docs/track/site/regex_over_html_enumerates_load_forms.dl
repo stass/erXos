@@ -1,0 +1,6 @@
+item(id: :regex_over_html_enumerates_load_forms, title: "`tools/lib/erx/site.rb` `MARKUP_LOAD`: a regex over HTML enumerates load forms and...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/site.rb` `MARKUP_LOAD`: a regex over HTML enumerates load forms and misses `srcset`, an entity-encoded scheme, `iframe`, `object`, `poster`, SVG `<image href>`, CSS `image-set()` and meta refresh. Replace it with a check of every element's address-valued attributes, so a new form is refused by construction.
+    """).
+  tag(name: :bug).
+}

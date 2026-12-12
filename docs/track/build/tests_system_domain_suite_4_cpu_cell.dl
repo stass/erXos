@@ -1,0 +1,12 @@
+item(id: :tests_system_domain_suite_4_cpu_cell, title: "tests, the system_domain suite's 4-CPU cell under TCG on the second host", severity: :medium) {
+  body(text: """
+    tests, the system_domain suite's 4-CPU cell under TCG on the second host
+    (`tools/lib/erx/system_domain.rb`): under that host's load (load average about 25) the
+    service-kill boot failed at `echo-facet` with the system's Erlang shell ended at 31 s: `group` called
+    `shell:prompt_width/1`, which passed `{error, timeout}` from the terminal's options to
+    `proplists:get_value/3` (function_clause), so the shell died under the long typed line. The cell
+    passes under HVF. Make the shell take an options timeout (stock OTP's `shell.erl` has the same
+    code, so check it against stock first).
+    """).
+  tag(name: :security_residual).
+}

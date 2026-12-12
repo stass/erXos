@@ -1,0 +1,6 @@
+item(id: :one_request_in_flight_per_window, title: "One request in flight per window", severity: :medium) {
+  body(text: """
+    **One request in flight per window.** `erx_blk_window` answers one request at a time and waits on `erx_blk` for each, so a file system on one window keeps one request at the device. Settled by read throughput under HVF through one window against several clients of the device process. A file system's run longer than `max_sectors` (32 KiB on virtio) waits for each answer though virtio's queue holds five reads; only a gap reopens the cut "More than one request in flight from a window" of [design-storage.md](design-storage.md#data-model), which needs the answer bound's backlog argument redone.
+    """).
+  see(target: "docs/design-storage.md#data-model").
+}

@@ -1,0 +1,6 @@
+item(id: :nothing_checks_commit_it_records_against, title: "`display/lvgl/ORIGIN.md`: nothing checks the commit it records against the...", severity: :low) {
+  body(text: """
+    `display/lvgl/ORIGIN.md`: nothing checks the commit it records against the superproject's gitlink.
+    """).
+  tag(name: :stopgap_replacement).
+}

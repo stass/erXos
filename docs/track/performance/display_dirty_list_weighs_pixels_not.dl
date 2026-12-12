@@ -1,0 +1,6 @@
+item(id: :display_dirty_list_weighs_pixels_not, title: "display, the dirty list weighs pixels, not requests", severity: :low) {
+  body(text: """
+    **display, the dirty list weighs pixels, not requests.** `erx_win_core:add_dirty/2` joins two rectangles only when their bounding box copies no more pixels than both apart, and past 16 the cheapest pair ([The draw connection](design-display.md#the-draw-connection)). Each rectangle a present keeps also costs a compositor copy and, on virtio-gpu, two requests, so sixteen one-pixel rectangles a pixel apart cost 32 requests to save 15 pixels, and a long run of scattered draws holds 16 rectangles where a bounding box would cost two requests; a few shapes (bars across a small window) copy more pixels than their bounding box. Settle it with `tools/erx bench` numbers of a present of one large rectangle against sixteen small ones under HVF and on the Pi 4, then add a per-rectangle charge to `join_cost/2` (join when the cost is at most that charge in pixels) if a request costs more than the pixels saved.
+    """).
+  see(target: "docs/design-display.md#the-draw-connection").
+}

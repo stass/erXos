@@ -1,0 +1,16 @@
+item(id: :book_site_diagram_step_smaller_gaps, title: "book site, the diagram step's smaller gaps", severity: :low) {
+  body(text: """
+    book site, the diagram step's smaller gaps (`book_diagrams.rb`, `tools/book/diagrams.ts`):
+    the `--allow-fs-read` guard refuses a comma, but Node 26.13 treats `*` as a wildcard and loads
+    the entry script without any grant, so probe Node 25.0 and 26.13 and either drop the grant or
+    refuse `*` too, with a test; concurrent bundle builds share `diagrams.mjs.next` and write the
+    record after the rename; a diagram that hangs past the deadline is not named (the driver could
+    write `diagram N` to standard error before each); Node's output has no `output_limit`; the reply
+    check accepts a negative `line` and the unproduced `parse` stage; `Drawn.svgs` is raw
+    third-party SVG with nothing in its name or type to keep it out of a page until the SVG writer
+    lands; and the module's internals (`request`, `result?`, `build_bundle`, `bundled_versions`) are
+    public, `draw`'s local `bundle` shadows the method, and `reply` checks its shape with chained
+    conditionals where a `case ... in` pattern reads better.
+    """).
+  tag(name: :planned_feature).
+}

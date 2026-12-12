@@ -1,0 +1,9 @@
+item(id: :file_server_read_otp_erts_preloaded_src, title: "`otp/erts/preloaded/src/prim_file.erl` and the file server's read", severity: :medium) {
+  body(text: """
+    `otp/erts/preloaded/src/prim_file.erl` (`read/2`) and the file server's read: `file:read(Fd, N)` with an
+    absurd N (file_sorter_SUITE `misc` reads a 2^128-1 length field) answers data or `eof` where stock answers `einval` or
+    `enomem`, so the case gets `premature_eof` instead of `bad_object`. Read the size path; refuse sizes past the limit
+    with `einval`, with a regression test.
+    """).
+  tag(name: :stopgap_replacement).
+}

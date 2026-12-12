@@ -1,0 +1,16 @@
+item(id: :widget_server_display_lvgl_erx_lvgl_c, title: "`display/lvgl/erx_lvgl.c`, `open_report`, The widget server", severity: :medium) {
+  body(text: """
+    `display/lvgl/erx_lvgl.c`, `open_report`, [The widget server](design-display.md#the-widget-server):
+    a refresh that flushes more than `ui_damage_rects` (16) areas reports their bounding box, the cost the draw
+    connection's dirty list does not pay ([The draw connection](design-display.md#the-draw-connection), "What a
+    present costs"): seventeen small areas apart copy the whole box. Keep one implementation of the join rule:
+    raise `ui_damage_rects` in `abi/formats/ui.txt` to LVGL's own bound on a refresh's areas (`LV_INV_BUF_SIZE`,
+    past which LVGL redraws the whole screen) so the program reports every area, and have `erx_ui_lvgl` present
+    them through `erx_win_core:present/4`, which joins more than 16 as `add_dirty/2` does; the wire harness's
+    over-count case moves with the limit. Counting test: a report of seventeen areas apart presents their pixels
+    and the nearest pair's gap, not the box.
+    """).
+  see(target: "docs/design-display.md#the-widget-server").
+  see(target: "docs/design-display.md#the-draw-connection").
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :docs_design_fiasco_md_stack_proof, title: "docs/design-fiasco.md, the stack proof", severity: :low) {
+  body(text: """
+    docs/design-fiasco.md, the stack proof: the bullet names only the
+    `erx_effect_*` calls as leaves of declared cost; the proof also counts
+    Fiasco's `memcpy` and `memset`, the archive's two other allowed
+    undefined symbols, that way. The reading needs confirming; the
+    bullet then says so.
+    """).
+  tag(name: :bug).
+}

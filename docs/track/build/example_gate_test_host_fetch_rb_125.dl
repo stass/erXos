@@ -1,0 +1,8 @@
+item(id: :example_gate_test_host_fetch_rb_125, title: "example gate test, `test/host/example_fetch_test.rb:125`", severity: :low) {
+  body(text: """
+    example gate test, `test/host/example_fetch_test.rb:125`: it refuses the Doom fetch text anywhere in the
+    Makefile, so a comment trips it, yet accepts a gate recipe that builds the published medium
+    (`tools/erx pack --published`), which builds Doom. Narrow it to recipe lines and add `--published`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,17 @@
+item(id: :widget_format_field_type_code_is_spread, title: "`tools/lib/erx/abi_emit_ui_fields.rb`, Widget format: a field type's code is spread...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/abi_emit_ui_fields.rb`, [Widget format](design-abi.md#widget-format): a field type's
+    code is spread beyond its `UIFields::CODE` row (the Erlang `read_props`/`read_removed`, the C `erx_ui_props`/
+    `erx_ui_removed`, `kind_number/1`, the `input()` type, the TypeScript `nodeId`/`kindName`/`rune`/`writeRune`
+    helpers, `?IS_I8`/`?IS_DIRECTION`, `c_locals`' and `c_members`' type lists), and much of it is emitted whether
+    or not a field uses the type; so a ui.txt that drops every `removals`, `kind` or `input` field, or declares no
+    input form, is accepted but fails `-Werror` or does not parse. Move each type's helpers into its row and emit
+    them only when used. Lows from the same review: record and form names are not checked against generated C
+    macros (`op_max` makes `ERX_UI_OP_MAX` twice), C keywords or Erlang reserved words; `insert_header` counts only
+    fixed fields and props, so a `removals` or `input` field in insert would undercount `insert_max`;
+    `encode({input, Bad}, _)` raises `{bad_value, Bad}` where other records raise `bad_record`; no refusal case pins
+    that a key input with a bad direction and a truncated code is `bad_key_direction`.
+    """).
+  see(target: "docs/design-abi.md#widget-format").
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :domains_design_domains_limits_table, title: "domains, `liberx/system/dom_life.c` and design-domains' limits table", severity: :medium) {
+  body(text: """
+    domains, `liberx/system/dom_life.c` (`life_connections`) and design-domains'
+    limits table: the table says a domain's `connections` counts the system connection,
+    and `life_connections` leaves it out of the quota, which the development manifest's
+    counts follow (storage 2, root's session 3). Make the two agree, and check whether
+    `ctl_slots = connections` (`dom_apply.c`) then needs a slot for the system connection.
+    """).
+  tag(name: :bug).
+}

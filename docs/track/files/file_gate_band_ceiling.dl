@@ -1,0 +1,9 @@
+item(id: :file_gate_band_ceiling, title: "files, a file gate passes only from a domain whose band ceiling is its base", severity: :medium) {
+  body(text: """
+    `erx_fiasco_gate_passes` passes a gate only from a domain whose band ceiling is its base, true
+    of the one domain with `flags spaces` today, `session`; a program-running domain of another
+    band would fail every program start at the gate's install with `ENOTSUP`, which no manifest
+    check states.
+    """).
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+}

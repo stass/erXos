@@ -1,0 +1,14 @@
+item(id: :kernel_space_lifetime_docs_design_md, title: "Kernel space lifetime, `docs/design-kernel.md`", severity: :medium) {
+  body(text: """
+    Kernel space lifetime, `docs/design-kernel.md` ("Who owns a
+    deletion"): a deletion below a space rests on the thread of the call that
+    unlinked it, and that thread's group may be unscheduled, leaving the spaces
+    below stopped but undeleted and their capabilities answering, one chain
+    per stalled call (Security states it). Decision needed before the security
+    closure milestone: run the rest of a begun deletion at the finishing level;
+    or keep a space listed until its parts end, so a second walker shares them
+    and descends, as stop walks do (recommended, since it removes the
+    dependence on another's thread); or keep the stated limit.
+    """).
+  tag(name: :bug).
+}

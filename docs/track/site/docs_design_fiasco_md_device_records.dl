@@ -1,0 +1,7 @@
+item(id: :docs_design_fiasco_md_device_records, title: "docs/design-fiasco.md, \"Device records\": the physical record is said to name the page...", severity: :low) {
+  body(text: """
+    docs/design-fiasco.md, "Device records": the physical record is said to name the page run around its
+    registers after CLOCK; the root writes no such words.
+    """).
+  tag(name: :security_residual).
+}

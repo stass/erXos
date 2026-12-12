@@ -1,0 +1,8 @@
+item(id: :open_pass_server_for_prim_file_erx_at_5, title: "`prim_file:erx_open_at/5` and `liberx`'s open pass `07777 & ~umask` to the server for...", severity: :low) {
+  body(text: """
+    `prim_file:erx_open_at/5` and `liberx`'s open pass `07777 & ~umask` to the server
+    for an O_CREAT open; FreeBSD's kern_openat drops S_ISTXT. Mask it where mkdir's
+    ACCESSPERMS is masked (`erx_call_at/3`), so the mode rule has one home.
+    """).
+  tag(name: :bug).
+}

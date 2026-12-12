@@ -1,0 +1,11 @@
+item(id: :test_f2fs_checkpoint_writer_remaining, title: "test, F2FS checkpoint writer's remaining table rows and seeds", severity: :medium) {
+  body(text: """
+    test, F2FS checkpoint writer's remaining table rows and seeds: a property that every valid
+    block's summary names its owner after each commit, with the "SSA blocks written only for the
+    segments a log left" seed; the shared-section and hot-data-log seeds; an inode created and freed
+    through set_node; the set_node volume made one fsck.f2fs accepts (its nodes linked from the root)
+    and checked by the guest as the churn seed is ([design-f2fs.md](design-f2fs.md#unit-and-property-tests)).
+    """).
+  see(target: "docs/design-f2fs.md#unit-and-property-tests").
+  tag(name: :planned_feature).
+}

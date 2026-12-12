@@ -1,0 +1,9 @@
+item(id: :boot_cache_line_stride, title: "boot, the cache line stride", severity: :low) {
+  body(text: """
+    boot, the cache line stride (`fiasco/bootstrap/server/src/arch/arm/mem_v8_64.h`, `linesize_bytes`): the
+    range clean steps by the first level's line size from `CCSIDR_EL1`, not by `CTR_EL0.DminLine`, which names the
+    smallest data cache line of any level (not yet checked against the Arm ARM), so an outer cache with shorter lines
+    would be cleaned in part. Confirm the field's meaning in the Arm ARM and read the stride from `CTR_EL0`.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,9 @@
+item(id: :benchmarks_line_fuzz_target_bench, title: "benchmarks, the `BENCH` line fuzz target", severity: :low) {
+  body(text: """
+    benchmarks, the `BENCH` line fuzz target (`tools/fuzz/bench_line.rb`): its seeded fault, the
+    validator's check that a histogram holds the line's sample count removed, is run by hand and kept nowhere;
+    make it a test that runs a fixed number of inputs from a fixed seed against the faulted validator, so the
+    target's one invariant is shown to catch what it guards.
+    """).
+  tag(name: :major_initiative).
+}

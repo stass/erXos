@@ -1,0 +1,14 @@
+item(id: :scheduler_tests_model_follows_core_order, title: "scheduler tests, the model follows the core's order of operations", severity: :low) {
+  body(text: """
+    scheduler tests, the model follows the core's order of operations
+    (`test/fixtures/sched_model.rb`): it shares no code, but one misreading
+    of Pick and dispatch could pass in both; only the literal-value tests of
+    `test/host/sched_test.rb` stand apart from it. "Resolved once per pick"
+    has no test, since no single-threaded script can observe it. Add the
+    decision traces the parity test of
+    [design-scheduler.md](design-scheduler.md#verification-and-testing)
+    names, when Fiasco can produce them.
+    """).
+  see(target: "docs/design-scheduler.md#verification-and-testing").
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :release_02_security_limits_review, title: "0.2: every open security residual is on the security-limits page or named as left out", severity: :medium) {
+  serves(criterion: "security-limits").
+  body(text: """
+    `docs/guide/security-limits.md` exists and the release notes link it, but the criterion asks that every open security residual a user of a development build meets without running hostile code is on it, and that the page says which it leaves out and why. `tools/track --tag security_residual` lists about 180 open items. What is left is one pass over that list: each item either has its line on the page, pointing to its design section or its item, or is named on the page as left out with the reason (it needs hostile code, or it is not in 0.2's images). Run it after the other 0.2 work has settled the list, and again at the tag.
+    """).
+  see(target: "docs/guide/security-limits.md").
+  see(target: "docs/plan.md").
+}

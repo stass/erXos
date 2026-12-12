@@ -1,0 +1,8 @@
+item(id: :build_tools_lib_erx_boot_partition_rb, title: "build, `tools/lib/erx/boot_partition.rb` and `tools/lib/erx/build_facts.rb`", severity: :low) {
+  body(text: """
+    build, `tools/lib/erx/boot_partition.rb` (`lay_out`) and `tools/lib/erx/build_facts.rb`: the card's record
+    and the image's build facts each read the source revision, so a commit or stash during a pack can leave them
+    naming different revisions. Read it once in `ProductionImage` and pass it to both.
+    """).
+  tag(name: :bug).
+}

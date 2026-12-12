@@ -1,0 +1,9 @@
+item(id: :files_lock_table, title: "files, the lock table", severity: :medium) {
+  body(text: """
+    files, the lock table (`erlang/apps/erx_files/src/erx_fs_owner.erl`): `erx_fs_locks`, the tree's lock
+    table and the keeper of blocking locks (design-files.md, "Locks", "Waiting requests"), does not exist yet (an
+    owner answers a lock record `enotsup`, `erx_fs_owner.erl:758`); when it is built, `erx_fs_grants` supervises it
+    and the tree's owner `rest_for_one`, as design-files.md ("Locks") has it.
+    """).
+  tag(name: :bug).
+}

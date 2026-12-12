@@ -1,0 +1,12 @@
+item(id: :data_partition_where_home_is_made, title: "Data partition, where a home is made", severity: :medium) {
+  body(text: """
+    Data partition, where a home is made (`erlang/apps/erx_storage/src/erx_storage_data.erl`,
+    `home/3`): the home rule makes the home's directories when `erx_fs_grants` asks it for the
+    path, in the grants supervisor's process, before the grant starts, and its forgets rely on
+    that process holding no node of the volume. design-files.md ("Creation") has the grant's own
+    start make the home. Move the making into the grant's start (a mark in the rooted
+    arguments that `root/1` makes the root when absent), so the grant's process owns the holds
+    and a failure is the start's own diagnostic.
+    """).
+  tag(name: :bug).
+}

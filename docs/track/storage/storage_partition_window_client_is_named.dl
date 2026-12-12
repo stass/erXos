@@ -1,0 +1,8 @@
+item(id: :storage_partition_window_client_is_named, title: "storage, a partition window's client is named by hand", severity: :medium) {
+  body(text: """
+    **storage, a partition window's client is named by hand.** `erx_blk_service` starts every partition window with the client `own_domain` (`erx_blk_window`, [design-storage.md](design-storage.md#data-model)), true while `window/1` hands windows only inside the driver's domain; the manifest's slot windows are held by the system domain, and the vault's and a separate driver's windows will be too, so the device service that hands them out must start them `other_domain`, from the window row's holder against its device's holder, or a 1,024-sector SD read's reply passes the 128 KiB frame and its caller sees `eio`. The driver's domain reads no manifest ([design-fiasco.md](design-fiasco.md#drive-records)), so the client cannot be derived there: the domain library would write it beside each window, as it writes `-erx_record drive ROLE N`, a record kind the design does not yet name; the pure core that derives it from the rows, `erx_blk_image:clients/1` with its tests, is on branch `sd-reqsize-1-clients-wip`.
+    """).
+  see(target: "docs/design-storage.md#data-model").
+  see(target: "docs/design-fiasco.md#drive-records").
+  tag(name: :bug).
+}

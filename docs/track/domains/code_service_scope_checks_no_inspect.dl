@@ -1,0 +1,10 @@
+item(id: :code_service_scope_checks_no_inspect, title: "code service, scope: `erx_code:history/2` checks no inspect facet: any caller in the...", severity: :low) {
+  body(text: """
+    code service, scope (`erlang/apps/erx_code/src/erx_code.erl`):
+    `erx_code:history/2` checks no inspect facet: any caller in the system domain
+    reads the system domain's history, and every other domain id answers
+    `{error, scope}`. It goes through the caller's inspect facet once facets
+    exist.
+    """).
+  tag(name: :planned_feature).
+}

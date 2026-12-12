@@ -1,0 +1,10 @@
+item(id: :ssh_bluetooth_start_table_one_doubling, title: "SSH, Bluetooth and the start table, one doubling pause", severity: :low) {
+  body(text: """
+    SSH, Bluetooth and the start table, one doubling pause
+    (`erx_ssh_dev:pause/1`, `erx_bt_store`'s `pace`,
+    `erx_start_table:read_answered/3`): the doubling pause with a log line at
+    the 1st, 2nd, 4th, 8th... failure is written three times. One module in
+    the `erx` application would leave one copy.
+    """).
+  tag(name: :planned_feature).
+}

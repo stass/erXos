@@ -1,0 +1,6 @@
+item(id: :network_receive_join_on_erxos, title: "network, the receive join on erXos", severity: :low) {
+  body(text: """
+    **network, the receive join on erXos** ([design-network-stack.md](design-network-stack.md#copies)): merged payloads stay as frame sub-binaries, so the socket process joins a multi-piece delivery: four copies per received byte against three if the device NIF's copy laid payloads end to end. Settled by CPU per byte of a bulk receive on QEMU `virt` under HVF with the join's profile share; fix: the merge in the device NIF's copy, which needs a parser of device-written bytes there.
+    """).
+  see(target: "docs/design-network-stack.md#copies").
+}

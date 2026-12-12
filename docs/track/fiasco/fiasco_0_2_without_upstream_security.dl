@@ -1,0 +1,12 @@
+item(id: :fiasco_0_2_without_upstream_security, title: "Fiasco, 0.2 without the upstream security watch", severity: :medium) {
+  body(text: """
+    Fiasco, 0.2 without the upstream security watch (`fiasco/kernel/ORIGIN.md`): 0.2 ships on Fiasco without
+    the monthly review of Kernkonzept's `fiasco` commits since the last one recorded, so a defect fixed upstream since
+    the imported commit may stay reachable in 0.2. The first release build starts the watch, backporting each fix
+    reachable in erXos's configuration ([design-fiasco.md](design-fiasco.md#upstream-security-fixes),
+    [plan.md](plan.md#the-first-release-build-on-fiasco)).
+    """).
+  see(target: "docs/design-fiasco.md#upstream-security-fixes").
+  see(target: "docs/plan.md#the-first-release-build-on-fiasco").
+  tag(name: :security_residual).
+}

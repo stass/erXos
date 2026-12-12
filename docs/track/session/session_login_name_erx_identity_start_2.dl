@@ -1,0 +1,10 @@
+item(id: :session_login_name_erx_identity_start_2, title: "session, `erx_identity:of_start/2`: the login name `/etc/passwd`, `id` and `whoami`...", severity: :medium) {
+  body(text: """
+    session, `erx_identity:of_start/2`: the login name `/etc/passwd`, `id` and `whoami` show
+    is read back from the session's node name, the prefix before `_N`, so the format
+    erx_domain_core:session_name/3 makes is known in two modules, and a change to it gives a wrong name
+    or a session that fails to start. Have one function, beside erx_build:system_facts/0, give a
+    principal's session prefix to both, once it is settled that a session may read the system manifest.
+    """).
+  tag(name: :bug).
+}

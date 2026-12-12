@@ -1,0 +1,15 @@
+item(id: :kernel_invalidation_planner_core_tlb, title: "Kernel invalidation planner, `kernel/core/tlb_plan.c`", severity: :medium) {
+  body(text: """
+    Kernel invalidation planner, `kernel/core/tlb_plan.c`: a
+    cleared table entry carries its span in bytes, and the planner accepts
+    any aligned power of two of at least two pages, so a range call that
+    reports a level-2 table entry with too small a span gets a valid plan
+    that leaves walk-cache copies in the rest of the span (K9). When the
+    range call's plan is written, have each entry carry its table depth and
+    the removal the table geometry, so the planner derives the span, and use
+    the page-number and IOVA types of the data model instead of bare
+    `uint64_t` bytes; let the removal also carry the target's ASID width and
+    address limit, since an IOMMU's may differ from the CPU's.
+    """).
+  tag(name: :bug).
+}

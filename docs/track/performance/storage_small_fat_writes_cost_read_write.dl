@@ -1,0 +1,6 @@
+item(id: :storage_small_fat_writes_cost_read_write, title: "storage, small FAT writes cost a read and a write each", severity: :low) {
+  body(text: """
+    **storage, small FAT writes cost a read and a write each.** A FAT change writes its bytes to the medium when it is made ([design-storage.md](design-storage.md#removable-media-fat), "Durability"), so a write that covers a sector only in part reads that sector and writes it back, and a run of small writes into one sector, such as lines appended one `write` at a time, costs a round trip pair each where a batch that held the sector would cost one read and one write for them all. Settled by timing 10,000 appends of 80 bytes to a file on a USB stick on the Raspberry Pi 4 against the same appends through a 4 KiB buffer; the fix on the table, if the first is slow, is one partial sector a volume keeps, the last its writes left part-filled, charged to the batch's room and written at the next write that leaves it or at the commit.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+}

@@ -1,0 +1,8 @@
+item(id: :network_it_also_clears_on_tentative_erx, title: "network, `erx_nd6_rtr:deprecation/2`: it also clears `deprecated` on a tentative...", severity: :low) {
+  body(text: """
+    network, `erx_nd6_rtr:deprecation/2`: it also clears `deprecated` on a tentative address,
+    which `nd6_timer` never reaches (`nd6.c:1041` is its final branch), and clears it at the RA's
+    refresh rather than the next timer; name both as departures in the module documentation.
+    """).
+  tag(name: :bug).
+}

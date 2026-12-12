@@ -1,0 +1,19 @@
+item(id: :domains_edit_66_asker_answers_link_or, title: "domains, edit 66: the asker answers a link or monitor of a pid of another run of a...", severity: :medium) {
+  body(text: """
+    domains, edit 66 (`beam/bif.c` `link_opt` and `monitor`,
+    docs/design-runtime.md): the asker answers a link or monitor of a pid of another run of a
+    peer's node only while its entry for the name is connected. One made while the entry is
+    pending, in the short window of an introduction or of a stock auto-connect that an
+    introduction takes over, is queued as stock queues it and sent once the peer is
+    connected; the peer's `noproc` answer names that pid, the asker's sender rule refuses
+    it, and the connection ends. The pid need not be real: any domain that can send the
+    asker a term can forge one with the peer's name and another creation, so a service
+    that monitors pids its clients hand it can be made to lose its connection to a third
+    domain, in that window. A pending entry does not know the peer's id; the complete fix
+    answers the frame where it is written to the lane port, whose id is known, which would
+    also hold edit 66 for every operation by construction. Related: a pid with a creation
+    newer than a connected entry's, a later domain while the asker has not yet taken the
+    ended one's `connection_down`, gets `noproc` where stock would give `noconnection`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :boot_archive_move_overlapping_case, title: "boot, the archive move's overlapping case", severity: :low) {
+  body(text: """
+    boot, the archive move's overlapping case (`fiasco/bootstrap/server/src/erx_image.cc`, `move_archive`): no
+    target boot moves the archive onto part of its loaded range; only the host test and the fuzz seed plan one. On
+    QEMU `virt` a forced move always lands behind the device tree, which QEMU puts right behind the loaded file, so it
+    never overlaps its source. On `raspi4b`, whose tree is fixed 126 MiB past the file's start, a single file whose
+    archive ends within the root's length past the root's place (64 MiB) moves onto its own tail. Add a `raspi4b`
+    cell with an archive sized into that window of about 2 MiB.
+    """).
+  tag(name: :stopgap_replacement).
+}

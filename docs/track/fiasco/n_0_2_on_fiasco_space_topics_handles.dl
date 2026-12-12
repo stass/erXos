@@ -1,0 +1,11 @@
+item(id: :n_0_2_on_fiasco_space_topics_handles, title: "0.2 on Fiasco, the space topics `handles` and `mappings`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, the space topics `handles` and `mappings` (`abi/erx_abi.txt`, `abi/inspection.txt`,
+    `liberx/backend/fiasco`): the paths `[domains, Id, capabilities]` and `[domains, Id, mappings]` and those
+    below a program, marked `build development`, the backend reporter `liberx_placements`, and the root's
+    answers from its placement records with each record's object partial; the LVGL renderer's confinement case
+    reads them through `/proc` ([design-fiasco.md](design-fiasco.md#reporting-kernel-objects)).
+    """).
+  see(target: "docs/design-fiasco.md#reporting-kernel-objects").
+  tag(name: :major_initiative).
+}

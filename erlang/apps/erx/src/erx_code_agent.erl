@@ -88,8 +88,8 @@ start_link(Env) ->
 
 %% The domain on erXos: its boot information's supervised flag, its runtime's limits, and
 %% the floors of the code protocol's loads, which every domain but the system domain
-%% will receive once erx_code sends loads (docs/track/domains.dl). The environment names no release, so every blob is fetched
-%% (docs/track/domains.dl).
+%% will receive once erx_code sends loads (docs/track/domains). The environment names no release, so every blob is fetched
+%% (docs/track/domains).
 erxos_env(SystemId, DomainPid) ->
     #{system => SystemId, domain_pid => DomainPid, supervised => erx_dist:supervised(),
       limits => erx:limits(),

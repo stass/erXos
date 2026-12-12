@@ -1,0 +1,5 @@
+item(id: :segment_more_than_64_binaries_walks_send, title: "A segment of more than 64 binaries walks the send buffer twice", severity: :low) {
+  body(text: """
+    **A segment of more than 64 binaries walks the send buffer twice** (`erlang/apps/erx_net/src/erx_tcp_output.erl`, `run/6`): output asks `range/4` for at most 64 binaries, and when they cannot hold one segment asks again unbounded. Settled by 1-byte `gen_tcp:send/2` calls queued before the first ACK against 1 KiB binaries; fix: coalesce the buffer's binaries at append.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :archive_font_notice_ofl_1_1_are_written, title: "`erx-lvgl`: the archive's font notice and its OFL-1.1 are written by hand, while...", severity: :medium) {
+  body(text: """
+    `erx-lvgl` (`tools/lib/erx/lvgl.rb`, `Lvgl::Program::NOTICES` and `LICENSE`): the archive's font
+    notice (`display/fonts/inter/LICENSE.txt`) and its OFL-1.1 are written by hand, while `abi/theme.txt` names
+    the fonts and their `ORIGIN.md` rows the license (`Glyphs.font_notice` reads both); a theme font in another
+    directory or under another license would ship under Inter's notice. Derive both from the glyph step that
+    built the archive and hand them to `ProductionImage.toolkit_parts` with the program.
+    """).
+  tag(name: :planned_feature).
+}

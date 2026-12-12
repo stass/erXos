@@ -1,0 +1,35 @@
+item(id: :wi_fi_join_pi_4, title: "Wi-Fi join, Pi 4: about one attempt in three times out at authentication", severity: :medium) {
+  body(text: """
+    Wi-Fi join, Pi 4 (`erx_bwfm_mlme.erl`, [design-wifi.md](design-wifi.md), F22): about one join
+    attempt in three ends with `auth` (once `assoc`) status 2, reason 0: the firmware's own timeout,
+    no answer reaching the firmware, on SD-test (WPA2) and SD-test-open, channel 4, -17 dBm. It is
+    not confined to the first join after a reboot: in `pi4/2026-12-08-wifi-rejoin/` (README boots
+    0-6 and experiment.md's ten boots) 6 of 16 first attempts and 3 of 9 retries failed, a retry
+    30 s after the firmware's load among them. First joins out of an association failed more often
+    (5 of 10) than clean starts (1 of 6), but a clean start failed too (experiment a2). erXos handles
+    each failure as designed (cause and class `no_answer`, the BSS held 2 s up to three times in a
+    row, then 10 s and 20 s by the failure memory; `erx_bwfm_mlme_connect_tests`, `erx_wifi_join_tests` and
+    `erx_wifi_memory_tests` pin it), and every case joined on a later attempt, experiment b4 only
+    after 92 s. The Linux reference on the same board and access point
+    (`pi4/2026-12-08-wifi-reference/`) joined 8 of 8, about a 3% chance at the measured 9 in 25,
+    with no Bluetooth loaded, while erXos's `bt` domain runs the chip's Bluetooth side on the shared
+    2.4 GHz radio through every join. Next board run, with no reboot between attempts: about 20 joins
+    by `ctl` on SD-test-open (2.4 GHz) and as many on SD-test-5G-open (5 GHz, which Bluetooth does
+    not use); if 5 GHz never fails, repeat the 2.4 GHz run on an image without the `bt` domain. How
+    fast a `no_answer` is retried is `wifi_no_answer_pace`.
+    """).
+  idea(name: :ap_holds_station, claim: "the access point still holding the station from the boot before causes every failure",
+       verdict: :refuted, evidence: "wifi-rejoin experiment a2: a clean start (leave 3 s before reboot, wlan0 idle) failed; as a cause of some failures it is inconclusive: out of an association 5 of 10 first joins failed, clean starts 1 of 6").
+  idea(name: :leave_misses_reset, claim: "the ordered stop's leave does not complete before the reset",
+       verdict: :refuted, evidence: "wifi-rejoin experiment b1-b4: the leave answered 15-88 ms after the stop (disassoc and link events before it on b2-b4), at least 87-198 ms before the reset").
+  idea(name: :settle, claim: "the join starts before the firmware or the radio has settled",
+       verdict: :refuted, evidence: "wifi-rejoin experiment b4: a retry at 49.20 s, 30 s after the firmware's load, failed").
+  idea(name: :stale_scan, claim: "a stale scan result gives the join a wrong channel or BSS",
+       verdict: :refuted, evidence: "wifi-rejoin diagnosis.md H2: every failure names the BSSID and channel the Linux reference joined").
+  idea(name: :own_deadline, claim: "erXos's own auth or assoc deadline is too short",
+       verdict: :refuted, evidence: "status 2 is the firmware's timeout, about 0.8 s after join (F22); erXos's wifi_connect_ms is 10 s, wpa_supplicant's too").
+  idea(name: :bt_coexistence, claim: "the Bluetooth side, on the shared 2.4 GHz radio, takes the air or the antenna from the join",
+       verdict: :untested, evidence: "the Linux reference loaded no Bluetooth and joined 8 of 8; erXos's bt domain downloads its patch and runs during the joins").
+  see(target: "docs/design-wifi.md#failure-memory").
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :dma_trb_form_stop_events, title: "DMA, the TRB form's stop events", severity: :low) {
+  body(text: """
+    DMA, the TRB form's stop events (`stop_event` in `erx_device_trb_form.c`): a stop's transfer event is accepted when it names any record of the ring bound to the stopping endpoint, not only one inside the stop span design-usb.md's "Completing" gives. It completes nothing, so the gap fails safe, but an event the controller could not have written passes.
+    """).
+  tag(name: :bug).
+}

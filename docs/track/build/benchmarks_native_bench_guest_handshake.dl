@@ -1,0 +1,12 @@
+item(id: :benchmarks_native_bench_guest_handshake, title: "benchmarks, the native bench guest's handshake", severity: :medium) {
+  body(text: """
+    benchmarks, the native bench guest's handshake (`test/guest/native_bench/guest.c`): any `ERX_OK` from
+    B's park is taken as A's poke, which holds only while nothing else moves the group's epochs; A should
+    publish the poke's number and B re-park until it sees it. The executors run fixed scripts that must match the
+    root's order, so a lost wake in `wake-same-cpu` leaves `trigger-take` not run; the root should name each
+    phase. The root polls every 100 us on CPU 0 during `park-deadline`; a cross-CPU sample corrected below
+    minus its uncertainty is clamped to 0 instead of making the cell unsupported; and that the root runs on
+    CPU 0, which `same-cpu` and the pair assume, is unverified.
+    """).
+  tag(name: :major_initiative).
+}

@@ -1,0 +1,10 @@
+item(id: :domains_requested_domain_connections, title: "domains, a requested domain's `connections`", severity: :low) {
+  body(text: """
+    domains, a requested domain's `connections` (`liberx/system/dom_core.c`,
+    `dom_spec_request`): bounded only by `max_connections`, while property 20 derives the table from
+    each quota place at its template's `connections`, or 1 without a template; requests past that
+    fail safe with `ERX_ELIMIT` at connect. Bound a request's `connections` to its place's and derive
+    from the same value.
+    """).
+  tag(name: :bug).
+}

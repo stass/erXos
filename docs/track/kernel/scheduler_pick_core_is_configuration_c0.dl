@@ -1,0 +1,13 @@
+item(id: :scheduler_pick_core_is_configuration_c0, title: "scheduler, the pick core is configuration C0's", severity: :medium) {
+  body(text: """
+    scheduler, the pick core is configuration C0's
+    (`kernel/sched/sched.c`, `erx_sched_pick`): it has no finishing level,
+    no throttled lists and no published urgency yet, which the design's
+    Pick and dispatch names and erXos's own kernel needs. Fiasco keeps
+    Fiasco's ready queue until it leaves, so nothing on the target calls
+    `erx_sched_wake`, `erx_sched_remove` or `erx_sched_pick` before Track K's
+    kernel does. The pick also has no way to give back a thread whose switch is
+    refused because a helper runs it, which the design's finishing level asks for.
+    """).
+  tag(name: :bug).
+}

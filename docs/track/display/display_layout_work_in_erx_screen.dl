@@ -1,0 +1,20 @@
+item(id: :display_layout_work_in_erx_screen, title: "display, layout work in `erx_screen`", severity: :medium) {
+  body(text: """
+    display, layout work in `erx_screen`
+    ([G3](design-display.md#the-screen-and-its-one-path-to-the-device)):
+    `erx_screen_core:layout/2` costs O(L^2 log L) for L window and decoration
+    rectangles across every grant on the display, and runs in `erx_screen`, not
+    in the client's window processes, so a client that moves its windows with
+    `wctl` spends shared time that its grant does not bound. A weave of 64
+    windows with four border rectangles each (about 4,300 tiles) costs about
+    90 ms per move, 128 windows about 430 ms, 256 about 2 s (Homebrew OTP 28
+    JIT on the Apple Silicon development host, 4096x4096 screen; an
+    unrecorded spot measurement). `erx_screen` keeps only the newest pending
+    layout, so layouts cost at most one per frame; cap the rectangles of a
+    layout or charge them to the grant that placed them.
+    `flush/4` also costs a window's visible tiles times its 16 dirty
+    rectangles.
+    """).
+  see(target: "docs/design-display.md#the-screen-and-its-one-path-to-the-device").
+  tag(name: :security_residual).
+}

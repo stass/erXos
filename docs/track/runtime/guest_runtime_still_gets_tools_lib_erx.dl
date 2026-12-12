@@ -1,0 +1,9 @@
+item(id: :guest_runtime_still_gets_tools_lib_erx, title: "`tools/lib/erx/oracle_qemu.rb`: the guest's runtime still gets `-pa /lib/<app>/ebin`...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/oracle_qemu.rb` (`command_line`): the guest's runtime still gets `-pa /lib/<app>/ebin`
+    for the stock applications, which its code server also lists from `/lib`, as the hosted runtime's did. Check
+    `code:get_path()` on the guest and drop the `-pa` words (`OracleHosted.erxos_command` is the model), and its
+    code_SUITE `set_path`, `add_path` and `add_paths` cases.
+    """).
+  tag(name: :bug).
+}

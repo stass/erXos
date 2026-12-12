@@ -1,0 +1,9 @@
+item(id: :storage_f2fs_readdir_reads_every_entry, title: "storage, F2FS's readdir reads every entry's inode", severity: :low) {
+  body(text: """
+    **storage, F2FS's readdir reads every entry's inode** ([design-f2fs.md](design-f2fs.md#the-interface)):
+    a dirent's qid carries the inode's `i_generation`, so `erx_f2fs_request` reads one inode block per
+    entry listed, where Linux's readdir reads none. Settled by timing a listing of a directory of 10,000
+    names with and without the inode reads.
+    """).
+  see(target: "docs/design-f2fs.md#the-interface").
+}

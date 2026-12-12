@@ -1,0 +1,15 @@
+item(id: :runtime_domain_service_introduced, title: "Runtime and domain service, introduced connections, QEMU cases still to write", severity: :medium) {
+  body(text: """
+    Runtime and domain service, introduced connections, QEMU cases still to write
+    (`tools/lib/erx/system_domain.rb`): design-domains' delayed-ready case (a domain whose init
+    delays its ready report while its creator writes a spawn request into their connection, with
+    the seeded domain service that hands the domain pid the record before the report) and
+    introduce's `system_limit` refusal run on the host only (`erx_domain_tests`). Both need a
+    third domain created at run time, which the suite cannot make cheaply: its two configured
+    domains, 160 MiB each (`MediumBoot::DOMAIN_MEMORY`), fill the medium machine
+    (`MediumBoot.machine`, 768 MiB, room for two), and init sends its report before any `-eval`
+    (edit 65), so nothing delays it. Grow the machine or shrink the domains, give the suite an
+    `erx_domain:create/1` of a third domain, and give the delayed case a way to hold the report.
+    """).
+  tag(name: :bug).
+}

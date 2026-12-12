@@ -1,0 +1,12 @@
+item(id: :session_lines_line_for_system_domain, title: "session lines, a line for the system domain", severity: :medium) {
+  body(text: """
+    session lines, a line for the system domain (`erlang/apps/erx_domain/src/erx_domain_mints.erl`,
+    `request_line`, `start_line`, `live_peer/2`; [design-system.md](design-system.md#a-sessions-lines), the answers
+    table): the design answers `erx_domain:line/4` for the system domain as peer `{error, refused}`, but the mint core
+    sends the line a mint request at once, which the line drops (`erx_session_line`, `Grantee =/= System`), so the
+    caller waits out the 10 s deadline and gets `unavailable`. No caller asks for it. Refuse it in `request_line` and
+    delete the core's system-peer branches, with a case in the core's tests.
+    """).
+  see(target: "docs/design-system.md#a-sessions-lines").
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :cpu_frequency_readings_design_second, title: "CPU frequency, readings: the design's second package, with or after the sensor driver", severity: :medium) {
+  body(text: """
+    CPU frequency, readings ([design-frequency.md](design-frequency.md#what-the-platform-delivers)): the
+    design's second package, with or after the sensor driver. `erx_cpufreq_vc:read/1` takes `arm_clock` and the throttle
+    flags from the sensors' snapshot; the check keeps `limited` as the firmware reports it and sets again only a level
+    the firmware lost while it reports no limit; the board pass's second and fourth steps. Until then
+    `/proc/cpufreq/arm/status` shows `delivered`, `frequency` and `limited` as `[unsupported]`, and a firmware that drops
+    a rate it acknowledged is found only by the board pass.
+    """).
+  see(target: "docs/design-frequency.md#what-the-platform-delivers").
+  tag(name: :planned_feature).
+}

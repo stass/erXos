@@ -1,0 +1,16 @@
+item(id: :origins_from_other_machines, title: "Origins from other machines", severity: :medium) {
+  body(text: """
+    Origins from other machines (edit 16 of design-runtime, `erx_fs.erl`
+    `received/2` (`:630`) and `erx_fs_owner:record/4`, gen_server's `{erx_serve, any}` check): an envelope's
+    `D` is the creation of the distribution entry a message came on, and
+    `erx_dist:owner/1` the creation a name carries, neither with its node name. A node
+    of another machine connected to an exposed domain chooses its own creation in the
+    handshake, so once a network carrier exists it can present a domain's id as `D`
+    and in the names it builds, and a tree's owner admits its records to that domain's grants.
+    Checking the node name beside the id does not close it, since such a node can build
+    names at any node. Settle it before the network carrier lands: give envelopes from
+    network entries a `D` no domain id can equal, and add the test that a remote node of
+    creation equal to a client's id is refused at its grant.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,10 @@
+item(id: :object_release_record_type_is_abi_liberx, title: "Object release, `liberx/backend/fiasco/object.c`: a record's type is the ABI's...", severity: :medium) {
+  body(text: """
+    Object release, `liberx/backend/fiasco/object.c` (`object_release`): a record's type is the ABI's
+    `erx_ktype_t`, a plain integer, so the release's switch has a default case and no build warning names a type
+    without a case; a create of a new type (`ERX_K_RESOURCE`, `ERX_K_DMA`) whose case is missing would end without
+    giving back what it holds. Pair each type's fill with its release where `erx_fiasco_object_create` takes them
+    (one table from type to fill and release), so a type cannot be created without its release.
+    """).
+  tag(name: :bug).
+}

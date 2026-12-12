@@ -1,0 +1,8 @@
+item(id: :bluetooth_forgotten_bond_keys_can_stay, title: "bluetooth, a forgotten bond's keys can stay on the development store's medium", severity: :low) {
+  body(text: """
+    bluetooth, a forgotten bond's keys can stay on the development store's medium (`erx_bt_state_file`):
+    until the next successful put, a late put that landed below the newest, or a lower file a deletion missed,
+    keeps a forgotten bond's keys on the medium (the store asks 0600 in a 0700 directory, which F2FS keeps through `setattr`), though never read.
+    """).
+  tag(name: :security_residual).
+}

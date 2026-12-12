@@ -1,0 +1,12 @@
+item(id: :kernel_mapping_record_core_map_c, title: "Kernel mapping-record core, `kernel/core/map.c`", severity: :medium) {
+  body(text: """
+    Kernel mapping-record core, `kernel/core/map.c`: `erx_map_apply`
+    takes no proof that the caller charged a part's `charge_pages`, and
+    `erx_map_edges` no proof that it runs after the apply, though it reads the
+    records as they stand. A caller that gets either order wrong makes a
+    read-write record with no pages behind it, or keeps a table past its
+    promise. The reserve plans of `erx_vm_plan` should take both into the one
+    plan, so no caller orders them.
+    """).
+  tag(name: :bug).
+}

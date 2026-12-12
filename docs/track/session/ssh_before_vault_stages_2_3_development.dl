@@ -1,0 +1,16 @@
+item(id: :ssh_before_vault_stages_2_3_development, title: "SSH before the vault, stages 2 and 3, development builds only", severity: :medium) {
+  body(text: """
+    SSH before the vault, stages 2 and 3, development builds only
+    ([design-ssh.md](design-ssh.md#login-keys)): the login facet's
+    `login_key` checks the signature itself but compares no host key, and
+    the host key is the file `/data/ssh/ssh_host_ed25519_key`, which the SSH
+    domain reaches through `ssh_state` and whoever reads the data partition
+    reads. So whoever takes the key poses as this machine to clients, and a
+    compromised SSH domain logs in as root whenever a client holding one of
+    the medium's keys completes an exchange with it, under any host key that
+    client accepts. Stage 4 closes both, with the vault's host key and the
+    facet's comparison of it.
+    """).
+  see(target: "docs/design-ssh.md#login-keys").
+  tag(name: :security_residual).
+}

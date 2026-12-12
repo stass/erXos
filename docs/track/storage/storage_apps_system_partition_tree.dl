@@ -1,0 +1,19 @@
+item(id: :storage_apps_system_partition_tree, title: "storage and apps, the system partition and the `system` tree", severity: :high) {
+  body(text: """
+    storage and apps, the system partition and the `system` tree
+    ([docs/track/system-partition](docs/track/system-partition),
+    [design-storage.md](design-storage.md#the-system-tree)): each slot
+    becomes a FAT boot partition and a read-only EROFS system partition; the
+    storage domain serves the booted slot's as the `system` tree through a
+    read-only `erx_fs` backend over `erx_erofs`; packages are self-checking
+    files in it, mounted with
+    `erx_ns:mount({erofs, Source}, ...)`; image packages leave
+    the boot image under a packer check of what it may hold; `/apps` is one
+    flat tree; the slot writer and the update write two partitions; image
+    windows, `erx_blk_image`, image extents and the slot's release copy are
+    deleted.
+    """).
+  see(target: "docs/track/system-partition/README.md").
+  see(target: "docs/design-storage.md#the-system-tree").
+  tag(name: :major_initiative).
+}

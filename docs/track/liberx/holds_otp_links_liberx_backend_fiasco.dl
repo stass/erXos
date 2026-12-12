@@ -1,0 +1,8 @@
+item(id: :holds_otp_links_liberx_backend_fiasco, title: "`liberx/backend/fiasco/runtime_main.c`: `liberxroot.a` holds a `main`, and OTP links a...", severity: :medium) {
+  body(text: """
+    `liberx/backend/fiasco/runtime_main.c`: `liberxroot.a` holds a `main`, and OTP links a tool with the archive ahead of its
+    objects, so any member a libc reference reaches that comes to `runtime_entry.c` collides with the tool's `main`. The host test guards only
+    `libc_root_write.c`. Moving `main` out of the archive, into ERTS's own `erl_main.o`, which is linked explicitly, removes the rule.
+    """).
+  tag(name: :bug).
+}

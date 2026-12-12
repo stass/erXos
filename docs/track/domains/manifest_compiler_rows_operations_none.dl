@@ -1,0 +1,11 @@
+item(id: :manifest_compiler_rows_operations_none, title: "manifest compiler, `operations none` rows", severity: :low) {
+  body(text: """
+    manifest compiler, `operations none` rows: a row granting an operation-checked service
+    (clock, install, login, pci, pci_bus: a callback that exports `operation/1`) with `operations none`
+    builds, and is refused only when the domain service mints it (`erx_facet:start/3`,
+    `{error, no_operations}`). It fails safe, granting nothing, but a build check keyed on whether the
+    service's interface in `abi/services` declares operations would refuse it at build time (`ble`
+    takes `operations none` by design).
+    """).
+  tag(name: :bug).
+}

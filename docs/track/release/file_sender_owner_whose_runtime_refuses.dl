@@ -1,0 +1,12 @@
+item(id: :file_sender_owner_whose_runtime_refuses, title: "File sender: an owner whose runtime refuses the sender's monitor past `peer_held` is...", severity: :low) {
+  body(text: """
+    File sender (erlang/apps/erx/src/erx_file_sender_core.erl, `owner_down`): an owner
+    whose runtime refuses the sender's monitor past `peer_held` (`DOWN` with `system_limit`) is
+    taken as ended after its first record there has reached it, so that record and any in
+    flight are answered `eio` though they may have run, and the owner keeps their rows and any
+    open made, which a later record on the same entry meets as `eagain`. Handing the `DOWN`
+    reason to the core, which keeps the entries in flight on `system_limit` and asks for the
+    monitor again with the next record there, is one way to close it.
+    """).
+  tag(name: :bug).
+}

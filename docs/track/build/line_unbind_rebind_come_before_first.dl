@@ -1,0 +1,8 @@
+item(id: :line_unbind_rebind_come_before_first, title: "`test/guest/native_irq/guest.c`: the line's unbind and rebind come before the first...", severity: :medium) {
+  body(text: """
+    `test/guest/native_irq/guest.c`: the line's unbind and rebind come before the first typed character, so
+    nothing checks that a line still fires after it was delivered, acked, detached and attached again. Type a third
+    character after the rebind and add its checkpoint to `tools/lib/erx/native_irq.rb`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :lane_driver_test_hook, title: "Lane driver, a test hook", severity: :low) {
+  body(text: """
+    Lane driver, a test hook: the lane driver's control command 4 (`erx_lane_drv.c`,
+    `control_hold`, allowed only under `-erx test_lane_hold`) holds a port's ring takes so the
+    system_domain suite can fill the lane from the system domain, and so its connection_down
+    step's burst waits in an introduced lane for the finish. Edit 15's queue quota fills a ring
+    and pauses a port by design; once it lands, drive both steps from it and delete the hook,
+    with the flag and `DOMAIN_ARGS`'s use of it.
+    """).
+  tag(name: :bug).
+}

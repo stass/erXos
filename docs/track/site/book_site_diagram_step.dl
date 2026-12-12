@@ -1,0 +1,14 @@
+item(id: :book_site_diagram_step, title: "book site, the diagram step", severity: :low) {
+  body(text: """
+    book site, the diagram step (`tools/book/diagrams.ts`,
+    [design-book-site.md](design-book-site.md#the-parse-check)): no diagram is checked against
+    official Mermaid, so the repository host's renderer may reject a diagram the site draws
+    (beautiful-mermaid accepts more than Mermaid does: two book diagrams with `;` in a sequence
+    message were). `mermaid.parse` needs a DOM under Node, failing in DOMPurify on 40 of the book's 61
+    diagrams. Options: a DOM shim such as jsdom for DOMPurify under the driver (a new pinned
+    dependency, mermaid pinned with it), or a narrower check of the constructs Mermaid refuses and
+    beautiful-mermaid draws. Until then GitHub's preview and the review of rendered pages catch them.
+    """).
+  see(target: "docs/design-book-site.md#the-parse-check").
+  tag(name: :planned_feature).
+}

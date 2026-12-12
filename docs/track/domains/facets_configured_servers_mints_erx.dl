@@ -1,0 +1,14 @@
+item(id: :facets_configured_servers_mints_erx, title: "facets, `erx_facet_mint` and configured servers' mints", severity: :medium) {
+  body(text: """
+    facets, `erx_facet_mint` and configured servers' mints
+    (`test/erlang/apps/erx_echo_test`): `erx_facet`'s `ends_with` takes the port of this domain's
+    connection to the grantee (`erx_connections:connection/1`), but no configured server's mint
+    passes it yet, so a facet minted for an incarnation that ended lives on until its server ends,
+    one per grantee restart, and one per session for each grant to a session template, so per
+    login. It admits only that grantee's id, which no later domain takes, so it grants nothing; it
+    is a leak against design-system.md's "ends with its grantee". Have the echo test mint and the
+    Bluetooth mint add the grantee's connection to `ends_with` (refusing the mint when there is
+    none, as `erx_net_erxos` does), and have the re-grant boot check the old facet ends.
+    """).
+  tag(name: :bug).
+}

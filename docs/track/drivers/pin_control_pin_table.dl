@@ -1,0 +1,14 @@
+item(id: :pin_control_pin_table, title: "pin control, the pin table", severity: :medium) {
+  body(text: """
+    pin control, the pin table ([design-pinctrl.md](design-pinctrl.md#the-pin-table);
+    `tools/lib/erx/pin_table.rb`, `abi/manifest.txt`): the header probe's GPFSEL1 and GPFSEL2 readings recorded as
+    its board evidence; the `pins` record and its packed layout in `abi/erx_abi.txt`, counted in the boot page's room,
+    and the domain library's writer; the map of function numbers generated from `hw/pins/<kind>.txt`, from which
+    `ERX_BCM2711_PINS_FIRST` (`include/erx/core/bcm2711_pins.h`) and `Pins::BANK0_PIN_COUNT` (`tools/lib/erx/pins.rb`),
+    two hand-written copies of bank 0's size, are derived; a range on `pins[].pin` in the manifest reader, bounded
+    by the most pins a controller of `hw/pins` has (today only the root's shim refuses a pin past GPIO 57); the
+    manifest check's unit, holder and one-GPIO-controller clauses.
+    """).
+  see(target: "docs/design-pinctrl.md#the-pin-table").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,14 @@
+item(id: :storage_f2fs_read_only_replay_needs_state, title: "storage, F2FS: a read-only mount replays only where a read-write state builds", severity: :medium) {
+  body(text: """
+    storage, F2FS ([design-f2fs.md](design-f2fs.md#read-only-mounts)): a read-only mount replays a chain in
+    the state `erx_f2fs_core:state/2` builds for a read-write mount, so it inherits that state's preconditions.
+    A volume that mounts read-only by its own features or section count, which only another writer makes,
+    builds none (`{mode, read_only}`), and a volume whose logs must move to a new section with none free
+    fails `{space, no_free_section}`; either refuses its chain with `eintegrity`, writing nothing, where the
+    design replays it in memory. erXos's own chains meet the second only when the room rule's reserve for
+    the mount after a cut falls short (`f2fs_need_warm_data_log_at_mount`). The fix builds a state for replay
+    alone, whose logs take no section, since a mount that writes nothing allocates nothing.
+    """).
+  see(target: "docs/design-f2fs.md#read-only-mounts").
+  tag(name: :bug).
+}

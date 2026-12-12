@@ -1,0 +1,12 @@
+item(id: :inspection_causal_explanations, title: "inspection: causal explanations", severity: :low) {
+  body(text: """
+    **inspection: causal explanations.**
+    Derive explanations of waits, quota exhaustion, retained resources and
+    unknown outcomes from the inspector's existing schema. Shell, host UI
+    and `/proc` should expose the same evidence, with reporter provenance and
+    scope checks. Include the effective DMA protection profile. The decision
+    test is whether an operator can diagnose a failed operation without
+    reconstructing its protocol. Owner: [inspection](design-live.md#inspection).
+    """).
+  see(target: "docs/design-live.md#inspection").
+}

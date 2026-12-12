@@ -1,0 +1,13 @@
+item(id: :session_program_dev, title: "session, a program's `/dev`", severity: :medium) {
+  body(text: """
+    session, a program's `/dev` (docs/design-files.md, "A program's window"): each open of a
+    relayed window file (`kbd`, `mouse`, `wctl`, `label`) holds a fid on the session's grant of the
+    display, and each read of `kbd` or `mouse` waits there as a request in flight until the window has
+    input. A program and its children can open and read until they fill that grant's fid pool or its
+    requests in flight, and the session's other windows, the shell's included, then fail their opens and
+    reads at the display grant. Bound what one program's tree may hold on the session's grant (a share of
+    the pool per tree, or a grant of the display per windowed program), as the clipboard item above needs
+    too.
+    """).
+  tag(name: :bug).
+}

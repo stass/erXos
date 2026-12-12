@@ -1,0 +1,7 @@
+item(id: :safe_point_otp_erts_emulator_beam_erl, title: "`otp/erts/emulator/beam/erl_process.c`: the safe point of `docs/design-runtime.md`...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/beam/erl_process.c`: the safe point of `docs/design-runtime.md`, "Scheduling", handles the ready list only: its
+    capacity and urgency steps land with the adapter that publishes them.
+    """).
+  tag(name: :stopgap_replacement).
+}

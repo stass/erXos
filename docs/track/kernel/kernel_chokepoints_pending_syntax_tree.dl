@@ -1,0 +1,15 @@
+item(id: :kernel_chokepoints_pending_syntax_tree, title: "Kernel chokepoints, the pending syntax-tree leg", severity: :medium) {
+  body(text: """
+    Kernel chokepoints, the pending syntax-tree leg: no `Pending`
+    rule awaits the syntax-tree reader for the capability records, so
+    nothing fails when it lands without them. Declare one that refuses,
+    from syntax trees, a definition of `struct erx_cap_slot` or
+    `struct erx_cap_table` outside their headers however its tag is
+    spelled, a member access through either type outside
+    `kernel/core/cap.c` and its host tests, and a cast from either
+    pointer type there
+    ([design-kernel.md](design-kernel.md#chokepoint-checks)).
+    """).
+  see(target: "docs/design-kernel.md#chokepoint-checks").
+  tag(name: :bug).
+}

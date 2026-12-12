@@ -1,0 +1,8 @@
+item(id: :docs_design_live_md_proc_tree, title: "docs, design-live.md \"The /proc tree\"", severity: :low) {
+  body(text: """
+    docs, design-live.md "The /proc tree": `/proc/sensors/status` is not among its paths
+    ([design-board-sensors.md](design-board-sensors.md#procsensors-and-the-inspector)).
+    """).
+  see(target: "docs/design-board-sensors.md#procsensors-and-the-inspector").
+  tag(name: :planned_feature).
+}

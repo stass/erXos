@@ -1,0 +1,17 @@
+item(id: :ssh_from_tools_erx_boot, title: "SSH from `tools/erx boot`", severity: :medium) {
+  body(text: """
+    SSH from `tools/erx boot`
+    ([design-ssh.md](design-ssh.md#stages),
+    `tools/lib/erx/interactive_boot.rb`): the interactive boot gives the
+    guest no network device and its image no login key, so `tools/erx ssh`
+    reaches nothing there; only the network domain's QEMU case logs in. It
+    needs a network device with a host forward from loopback port
+    `DevKey::PORT` to the guest's daemon, the key in its image, and with
+    them a refusal by construction of the key in the images the website
+    offers, beside the chokepoint check `Checks::LOGIN_KEY_BUILDERS`:
+    `ProductionImage` refusing `login_key` together with
+    `ProductionImage::Machine.site`.
+    """).
+  see(target: "docs/design-ssh.md#stages").
+  tag(name: :planned_feature).
+}

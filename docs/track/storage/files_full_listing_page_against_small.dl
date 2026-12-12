@@ -1,0 +1,12 @@
+item(id: :files_full_listing_page_against_small, title: "Files, a full listing page against a small message heap", severity: :medium) {
+  body(text: """
+    Files, a full listing page against a small message heap (`abi/services/files.txt`,
+    `erx_file_remote:arrived/1`): a `readdir` of `p9_io_max` bytes answers up to
+    `p9_dirents_max` entries, about 60,000 words decoded and 113 KB encoded at worst, and
+    no files floor bounds the client domain's `max_message_heap` from below, so a manifest
+    with a small one drops the reply and the listing waits until the grant ends. Derive a
+    `files_message_heap_min` from the grammar and check it in the manifest, as inspect does,
+    and name the readdir reply in the frame floor's comment.
+    """).
+  tag(name: :bug).
+}

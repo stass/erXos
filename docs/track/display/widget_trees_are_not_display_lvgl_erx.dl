@@ -1,0 +1,10 @@
+item(id: :widget_trees_are_not_display_lvgl_erx, title: "`display/lvgl/erx_lvgl.c`, Widget trees: `align`'s `start`, `center` and `end` are not...", severity: :medium) {
+  body(text: """
+    `display/lvgl/erx_lvgl.c`, [Widget trees](design-display.md#widget-trees): `align`'s `start`,
+    `center` and `end` are not placed; `node_size()` only tells `fill` from a node's own size, and LVGL's flex
+    layout places every child at the start of the cross axis. `examples/dashboard` centres its clock and right-aligns
+    its prices with weighted spacers meanwhile. Place a non-`fill` child within its slot, as `erx_ui_layout` does.
+    """).
+  see(target: "docs/design-display.md#widget-trees").
+  tag(name: :stopgap_replacement).
+}

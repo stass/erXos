@@ -1,0 +1,12 @@
+item(id: :blocks_release_gate_notice_liberx, title: "blocks release. `liberx/backend/fiasco/fault_gate.c`, a gate's notice", severity: :high) {
+  body(text: """
+    blocks release. `liberx/backend/fiasco/fault_gate.c`, a gate's notice: each notice takes a pair of the
+    threads' share of the root's slot pool (`erx_fiasco_task_pool_pair_take`), and no domain's gates count against
+    any per-domain limit, so a domain that creates and keeps many gates takes the pairs every other domain's
+    `erx_thread_create` needs, which then fails with `ERX_ENOMEM` until the gates go. The fix is clause 9's
+    per-domain object limit (`docs/track/fiasco`), deferred from 0.2, which counts each gate against its
+    domain's limit as design-fiasco.md's slot pool section states; until then a development build runs only
+    trusted code.
+    """).
+  tag(name: :security_residual).
+}

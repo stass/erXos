@@ -1,0 +1,10 @@
+item(id: :runtime_dirty_i_o_threads, title: "runtime, dirty I/O threads", severity: :low) {
+  body(text: """
+    runtime, dirty I/O threads: every Erlang domain gets ERTS's
+    default of ten idle dirty I/O schedulers. Size the default for a domain
+    of a few megabytes, or start them lazily
+    ([design-runtime.md](design-runtime.md#scheduling)).
+    """).
+  see(target: "docs/design-runtime.md#scheduling").
+  tag(name: :bug).
+}

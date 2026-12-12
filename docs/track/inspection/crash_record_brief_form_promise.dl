@@ -1,0 +1,10 @@
+item(id: :crash_record_brief_form_promise, title: "crash record, the brief form's promise", severity: :low) {
+  body(text: """
+    crash record, the brief form's promise: `fault` keeps `addr`, `pc` and
+    `status`, so a wild dereference or an exit status can carry 8 bytes of what
+    the root task held, against [design-kernel.md](design-kernel.md#the-root-task)'s
+    "nothing the root task held". Narrow the promise or the fields.
+    """).
+  see(target: "docs/design-kernel.md#the-root-task").
+  tag(name: :planned_feature).
+}

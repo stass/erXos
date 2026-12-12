@@ -1,0 +1,12 @@
+item(id: :console_typeahead_past_line_that_starts, title: "console, typeahead past a line that starts a shell stays in the group that read the...", severity: :low) {
+  body(text: """
+    console, typeahead past a line that starts a shell (`erl`,
+    `erx_shell:start().`) stays in the group that read the line, which runs it
+    once the new shell ends, where on UNIX the program the line started reads
+    it: input arriving in one read goes to the group that has the input then,
+    and `group` keeps what one `get_line` did not take. Handing a group's unread
+    input to the group that takes the console needs a request `group` does not
+    have (`erlang/apps/erx/src/erx_console.erl`, `lib/kernel/src/group.erl`).
+    """).
+  tag(name: :bug).
+}

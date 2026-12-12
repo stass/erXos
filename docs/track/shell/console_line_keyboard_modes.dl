@@ -1,0 +1,6 @@
+item(id: :console_line_keyboard_modes, title: "Console line and keyboard modes", severity: :medium) {
+  body(text: """
+    Console line and keyboard modes (erx_console.erl, erx_console_keys.erl): a session's output reaches the operator's terminal unchanged, so it can switch on the kitty keyboard protocol (`ESC [ > 1 u`), xterm's modifyOtherKeys level 2 (`ESC [ > 4 ; 2 m`) or keyboard lock (KAM, `ESC [ 2 h`), after which `Ctrl-G` arrives as `ESC [ 103 ; 5 u` or `ESC [ 27 ; 5 ; 103 ~`, or not at all, and the operator cannot reach the menu until they reset their terminal; `docs/design-live.md` says Ctrl-G always reaches it. Teach `erx_console_keys` those encodings of `Ctrl-G` (a terminal sends neither unasked), and have the console reset the terminal's keyboard modes whenever it takes the line from a session.
+    """).
+  tag(name: :security_residual).
+}

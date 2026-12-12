@@ -1,0 +1,8 @@
+item(id: :live_host_link_terminal_stream_bodies, title: "live, host link: the terminal stream's bodies are dropped uncounted until a console...", severity: :low) {
+  body(text: """
+    live, host link (`erlang/apps/erx_uart/src/erx_hostlink.erl`): the
+    terminal stream's bodies are dropped uncounted until a console session
+    consumes them, so the inspector cannot see the loss.
+    """).
+  tag(name: :bug).
+}

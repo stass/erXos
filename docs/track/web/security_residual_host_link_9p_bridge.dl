@@ -1,0 +1,12 @@
+item(id: :security_residual_host_link_9p_bridge, title: "security residual, host link's 9P bridge", severity: :medium) {
+  body(text: """
+    security residual, host link's 9P bridge
+    (`erlang/apps/erx_uart/src/erx_hostlink_files.erl`, `tree_grant/3`):
+    the bridge uses the system domain's own grants and its tags bound, 64,
+    equals a grant's whole 64 requests in flight, so a host that keeps 32
+    slow reads and their flushes at the `data` grant makes that grant refuse
+    the system domain's own processes with `emfile`; a grant of the bridge's
+    own, or a per-grant cap below 64, closes it.
+    """).
+  tag(name: :bug).
+}

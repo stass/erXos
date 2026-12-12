@@ -1,0 +1,9 @@
+item(id: :runtime_no_test_runs_erts_through_otp, title: "runtime, `otp/erts/emulator/beam/erl_init.c`: no test runs ERTS through...", severity: :medium) {
+  body(text: """
+    runtime, `otp/erts/emulator/beam/erl_init.c`: no test runs ERTS through
+    `erx_runtime_settings_check`; the pure check is tested by `test/host/boot_info_test.rb` only.
+    A hosted test (`beam ARCHIVE -P <twice the limit>` exits 1, `-SP 200:200` likewise, `-P <half>`
+    starts) with a seeded wrong argument would cover the call.
+    """).
+  tag(name: :bug).
+}

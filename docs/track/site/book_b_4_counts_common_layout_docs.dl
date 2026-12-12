@@ -1,0 +1,6 @@
+item(id: :book_b_4_counts_common_layout_docs, title: "book, `docs/book/b-design-documents.md` B.4: the counts of the common layout's...", severity: :low) {
+  body(text: """
+    book, `docs/book/b-design-documents.md` B.4: the counts of the common layout's sections (Context 35, Requirements 33 and the rest) were taken over forty-five documents and the tree holds forty-eight; recount each section name over every `docs/design-*.md` and restate the denominator.
+    """).
+  tag(name: :bug).
+}

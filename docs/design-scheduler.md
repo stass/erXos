@@ -2424,7 +2424,7 @@ client's.**
 * *What it buys.* One owner and a small model to check.
 * *Why it lost.* Every context switch and wake on the machine goes through
   one cache line, which puts M7's gate, to meet or beat Fiasco, at risk
-  on IPC-heavy work ([docs/track/performance.dl](track/performance.dl)). It would
+  on IPC-heavy work ([docs/track/performance](track/performance)). It would
   also depart from Fiasco with no reason that Fiasco's protocol lacks, and
   contradict K14. It stays the fallback: it is taken
   if the protocol of [Concurrency](#concurrency) fails its model or its

@@ -1,0 +1,9 @@
+item(id: :session_spawn_socketpairs_erx_prog, title: "session, `erx_prog_handler_core`, a spawn's socketpairs", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` (spawn), a spawn's socketpairs: a spawn that hands on
+    a socketpair's two ends answers `ENOTSUP`, since `erx_program:start/1` takes one hand-off per
+    descriptor. Let a start carry a socketpair's two hand-offs as one descriptor of the startup
+    message (docs/design-programs.md, "Starting a program", step 5).
+    """).
+  tag(name: :bug).
+}

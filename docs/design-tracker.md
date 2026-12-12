@@ -46,43 +46,56 @@ which gate is running, which branch waits to land) is not a fact about
 the project. It stays out of the tree: kept in the tree it would churn
 commits and be stale on every branch but one.
 
-So the tracker is the facts, one rules file and a module of erXos's
-own host tooling. It has no store outside the tree, no write command,
-no project adapter, no repository of its own to vendor and no skill
-file: Strata, which the tree carries, is the only thing it builds on.
+So the tracker is the facts, the rules and a command. The reading of
+the facts, the rules and the views are strata-track's, a small generic
+tracker the tree carries at `tools/strata-track/`
+([README.md](../tools/strata-track/README.md),
+[ORIGIN.md](../tools/strata-track/ORIGIN.md)) on Strata, which the tree
+also carries; erXos adds to it only what is erXos's own, through the
+core's extension point. It has no store outside the tree, no write
+command and no skill file.
 
 ## Where the facts live
 
-* `docs/track/*.dl`: the facts, one file per area: a design document
-  the work concerns (`wifi.dl` for [design-wifi.md](design-wifi.md),
-  `files.dl` for [design-files.md](design-files.md)), a subsystem
-  (`runtime.dl`, `build.dl`, `usb.dl`), a watch list (`performance.dl`,
-  the suspected costs to measure; `simplification.dl`, the proposals to
-  evaluate), and `release.dl` for work that belongs to no one area. One
-  file per area keeps parallel branches out of each other's files, and
-  one block per item keeps a conflict, when there is one, to a hunk.
-  An item states its kind as a tag (`tag(name: :bug)`), which
-  `tools/track --tag` lists, and no comment groups the kinds. A watch
-  list is an area, not a kind: its file says what its items are, and
-  they carry a kind's tag only when they are one. A file's
-  leading comment states what its area holds and, for a watch list, its
-  rules. The file an item sits in, and any comment in it, mean
-  nothing to the rules: ids are unique across all files.
-* `tools/lib/erx/track.dl`: the rules.
-* `tools/lib/erx/track.rb`: the module that reads plan.md's criteria,
-  builds the Strata database, checks it and prints the views.
-* `tools/track`: the command, a few lines that call the module.
+* `docs/track/AREA/ID.dl`: the facts, one file per item, named after the
+  item's id, in a directory for its area: a design document the work
+  concerns (`wifi/` for [design-wifi.md](design-wifi.md), `files/` for
+  [design-files.md](design-files.md)), a subsystem (`runtime/`,
+  `build/`, `usb/`), a watch list (`performance/`, the suspected costs
+  to measure; `simplification/`, the proposals to evaluate), and
+  `release/` for work that belongs to no one area. An item's file holds
+  its block and nothing else, and every row of the item is in it: the
+  core refuses a row stated anywhere else, naming the file it belongs
+  in, and an item's file that states no item of its name. So two
+  branches that add items add different files, and a conflict, when
+  two branches change one item, is in that item's file alone. An item
+  states its kind as a tag (`tag(name: :bug)`), which `tools/track
+  --tag` lists, and no directory groups the kinds. A watch list is an
+  area, not a kind: its `README.md` says what its items are, and they
+  carry a kind's tag only when they are one. An area's `README.md`
+  states what the area holds and, for a watch list, its rules. The
+  directory an item sits in means nothing to the rules: ids are unique
+  across all areas. A `.dl` file of `docs/track/` itself would hold
+  facts of no item; erXos has none, since its criteria come from
+  plan.md.
+* `tools/strata-track/`: the core, vendored. `lib/track.rb` reads the
+  facts, checks where each row is stated, and prints the views;
+  `track.dl` is the rules.
+* `tools/lib/erx/track.rb`: erXos's extension of the core: plan.md's
+  criteria, the five tag names, and `see` with its link check.
+* `tools/track`: the command, a few lines that call the extension's
+  `main`.
 
-The facts and the rules are erXos-authored sources and ASCII-only:
-`.dl` is one of `SourceText`'s suffixes, so `make check`'s ASCII rule
-covers them as it covers the rest.
+The facts are erXos-authored sources and ASCII-only: `.dl` is one of
+`SourceText`'s suffixes, so `make check`'s ASCII rule covers them as
+it covers the rest.
 
 An item, with everything about it in one block (Strata's blocks, R21 of
 [LANGUAGE.md](../tools/strata/LANGUAGE.md): an inner fact takes the
 head's id as its first column):
 
 ```
-# docs/track/files.dl
+# docs/track/files/file_call_cost.dl
 item(id: :file_call_cost, title: "file calls cost 50-200x Linux's", severity: :high) {
   body(text: """
     A remote file call costs 50 to 200 times Linux's. Markdown goes here
@@ -96,7 +109,7 @@ item(id: :file_call_cost, title: "file calls cost 50-200x Linux's", severity: :h
   asks(question: "one monitor per remote grant, or the demonitor riding the next frame?").
 }
 
-# docs/track/wifi.dl (ordered_stop is an item of docs/track/domains.dl)
+# docs/track/wifi/wifi_rejoin.dl (ordered_stop is docs/track/domains/ordered_stop.dl)
 item(id: :wifi_rejoin, title: "Wi-Fi rejoins on the first try after a reboot", severity: :high) {
   serves(criterion: "wifi").
   needs(on: :ordered_stop).
@@ -134,44 +147,25 @@ added passes in that checkout, and fails in a clean one.
 
 ## The relations
 
-```
-# Closed sets: a value outside them is a Dangling finding.
-# A severity's rank orders the views, most severe first.
-relation severity(name: symbol, rank: 1..4) lone per name.
-severity(name: :critical, rank: 1). severity(name: :high, rank: 2).
-severity(name: :medium, rank: 3).   severity(name: :low, rank: 4).
-relation closing(name: symbol).
-closing(name: :done). closing(name: :dropped). closing(name: :superseded).
-relation verdict(name: symbol).
-verdict(name: :untested). verdict(name: :confirmed). verdict(name: :refuted).
-verdict(name: :inconclusive). verdict(name: :implemented).
-# The tags an item may carry, the kinds of open work: major initiatives,
-# stopgap replacements, bugs, security residuals and planned features.
-# An item carries any number of them, none included: a bug may also be a
-# security residual. A security residual is a weakness a release fixes or
-# publishes as a downside; it stays open while the weakness exists,
-# published or not, and is closed only when fixed or dropped.
-relation tag_name(name: symbol).
-tag_name(name: :major_initiative). tag_name(name: :stopgap_replacement).
-tag_name(name: :bug).              tag_name(name: :security_residual).
-tag_name(name: :planned_feature).
+The relations are the core's, declared in
+[track.dl](../tools/strata-track/track.dl): the closed sets of
+severities (`critical`, `high`, `medium`, `low`, ranked in that order,
+which orders the views), closings (`done`, `dropped`, `superseded`) and
+verdicts (`untested`, `confirmed`, `refuted`, `inconclusive`,
+`implemented`); `criterion(id: string, milestone: string)`; and an
+item, `item(id: symbol, title: string, severity: severity)`, with its
+`closed`, `needs`, `serves`, `asks`, `body` (its prose, a Markdown text
+block), `tag` and `idea` rows.
 
-# Stated by the module from plan.md, as statements of the program.
-relation criterion(id: string, milestone: string) lone per id.
-
-# Stated in docs/track/*.dl.
-relation item(id: symbol, title: string, severity: severity) lone per id.
-relation closed(item: item, as: closing, note: string) lone per item.
-relation needs(item: item, on: item).
-relation serves(item: item, criterion: criterion).
-relation asks(item: item, question: string) lone per item.
-# An item's prose, a Markdown text block, and the documents it points to.
-relation body(item: item, text: string) lone per item.
-relation see(item: item, target: string).
-relation tag(item: item, name: tag_name).
-relation idea(item: item, name: symbol, claim: string, verdict: verdict,
-              evidence: string) lone per (item, name).
-```
+erXos's extension adds two things to the rules. The tag names, the
+kinds of open work: `major_initiative`, `stopgap_replacement`, `bug`,
+`security_residual` and `planned_feature`, stated as `tag_name` rows.
+An item carries any number of them, none included: a bug may also be a
+security residual. A security residual is a weakness a release fixes
+or publishes as a downside; it stays open while the weakness exists,
+published or not, and is closed only when fixed or dropped. And
+`relation see(item: item, target: string)`, the documents an item
+points to.
 
 Most of the checks the tracker needs are these declarations, which
 Strata enforces without a rule:
@@ -187,62 +181,20 @@ Strata enforces without a rule:
   two different ideas of one item with one name, is a `Duplicate`.
 
 A `see` target is not a value of a closed set, so no declaration checks
-it; the module checks it after the rules (below).
+it; the extension checks it after the rules (below).
 
 `closed` keeps a finished item with how it ended: `done` with the
 commit or test that did it, `dropped` with why, `superseded` with the id
-of what replaced it. Every other state is derived:
-
-```
-relation open(item: item).
-open(item: id) if item(id:), not closed(item: id).
-
-relation waits(item: item, on: item).
-waits(item:, on:) if open(item:), needs(item:, on:), open(item: on).
-relation blocked(item: item).
-blocked(item:) if waits(item:).
-
-relation ready(item: item).
-ready(item:) if open(item:), not blocked(item:), not asks(item:).
-
-relation on_user(item: item, question: string).
-on_user(item:, question:) if open(item:), asks(item:, question:).
-
-# The open items with each tag: with security_residual, what a release's
-# list of security limits answers for (docs/guide/security-limits.md).
-relation open_tagged(item: item, tag: tag_name).
-open_tagged(item:, tag:) if open(item:), tag(item:, name: tag).
-
-# What holds a milestone up: open items serving its criteria, and what they wait on.
-relation holds_up(item: item, milestone: string).
-holds_up(item:, milestone:) if open(item:), serves(item:, criterion: c), criterion(id: c, milestone:).
-holds_up(item: on, milestone:) if holds_up(item:, milestone:), waits(item:, on:).
-
-# Criteria no open item serves.
-relation served(criterion: criterion).
-served(criterion:) if serves(item:, criterion:), open(item:).
-relation unserved(criterion: criterion, milestone: string).
-unserved(criterion: id, milestone:) if criterion(id:, milestone:), not served(criterion: id).
-
-# An open item out of ideas: it has ideas, and none is untested, confirmed or implemented.
-relation hopeful(item: item).
-hopeful(item:) if idea(item:, verdict: :untested).
-hopeful(item:) if idea(item:, verdict: :confirmed).
-hopeful(item:) if idea(item:, verdict: :implemented).
-relation out_of_ideas(item: item).
-out_of_ideas(item:) if open(item:), idea(item:), not hopeful(item:).
-
-# Two constraints, each against a wrong answer the views would give.
-relation after(item: item, on: item).
-after(item:, on:) if needs(item:, on:).
-after(item:, on:) if after(item:, on: mid), needs(item: mid, on:).
-forbid needs_cycle if after(item: x, on: x).
-
-relation gone(item: item).
-gone(item:) if closed(item:, as: :dropped).
-gone(item:) if closed(item:, as: :superseded).
-forbid needs_gone if open(item:), needs(item:, on:), gone(item: on).
-```
+of what replaced it. Every other state is derived by the core's rules:
+`open` (not closed); `ready` (open, waiting on no open item and asking
+nothing); `on_user` (open with a question); `open_tagged` (the open
+items with each tag: with `security_residual`, what a release's list of
+security limits answers for, [security-limits.md](guide/security-limits.md));
+`holds_up` (the open items serving a milestone's criteria, and every
+open item they wait on, through any chain); `unserved` (the criteria
+no open item serves); and `out_of_ideas` (open, with ideas, none of
+them untested, confirmed or implemented). Two constraints refuse a
+wrong answer the views would give, `needs_cycle` and `needs_gone`.
 
 `needs_cycle` refuses work that could never become ready. `needs_gone`
 refuses an open item that waits on dropped or superseded work: without
@@ -270,7 +222,7 @@ says, and ends before the first later line that is not blank, does not
 open `* ` and is not indented by a space or a tab: a heading or a
 paragraph. Each line of the list that opens `* ` is a criterion.
 
-The module reads every such list in one pass. A list in which no
+The extension reads every such list in one pass. A list in which no
 criterion opens with a keyword in bold with a full stop (`* **wifi.**`)
 is untracked and gives nothing. In any other list every criterion must
 open so, with a keyword of plan.md's form (a lower-case letter, then
@@ -282,10 +234,14 @@ instead of dropping silently out of the unserved view, and a keyword
 stated twice is a `Duplicate`. Keywords keep plan.md's hyphens
 (`first-boot`), which is why the column is a string.
 
-The rows enter as statements of the program (`Strata.program`'s
+The rows enter as statements of the program (the extension's
+`statements`, which the core hands to `Strata.program`'s
 `statements:`), beside the rules, not as a facts source, so a facts
 file that states a `criterion` is refused by R23: no facts file can
-invent a criterion that would satisfy a `serves`. Criteria are never
+invent a criterion that would satisfy a `serves`. Strata fixes a
+relation to the rules only when they state a row of it, so a plan.md
+with no keyed list is refused, `docs/plan.md: no exit-criteria list with
+keywords`: with no row a facts file could state one. Criteria are never
 copied into a `.dl` file.
 
 Whether a criterion is met is not a fact the tracker states: a
@@ -295,18 +251,25 @@ criterion's own tests say which.
 
 ## The command
 
-`tools/track` is read-only and has three forms.
+`tools/track` is read-only and has four forms.
 
-* `tools/track` checks the facts and prints the views: on the user
-  (each item with its question), ready, what holds up each milestone,
-  unserved criteria, and out of ideas. One line per item, `id severity
-  title`, sorted by severity's rank and then id.
+* `tools/track` checks the facts and prints the views, short: first the
+  open and the closed items counted by severity, then on the user (each
+  item with its question), ready, what holds up each milestone,
+  unserved criteria, and out of ideas, each under a heading that counts
+  its items by severity. One line per item, `id severity title`, sorted
+  by severity's rank and then id. Each view lists only its critical and
+  high items, then says how many of lower severity it leaves out, so
+  the view a session reads every time stays about a screen long; the
+  questions on the user are always listed whole.
+* `tools/track --all` prints the same views with every item listed.
 * `tools/track --tag NAME` prints the open items with the tag NAME,
   under the tag as a heading, one line per item as the views do.
 * `tools/track ID` prints one item: its title, severity, whether it is
-  open or closed and how, its body, indented two spaces, its tags, the targets it
-  sees, the criteria it serves, what it needs with each one's state,
-  what needs it, its question, and its ideas with verdict and evidence.
+  open or closed and how, the criteria it serves, what it needs with
+  each one's state, what needs it, its question, its tags, its ideas
+  with verdict and evidence, the targets it sees, and last its body,
+  indented two spaces.
 
 Every form runs the check first and prints no view when it has a finding: a
 view of facts that break a rule would answer wrongly. Any other question
@@ -314,7 +277,8 @@ is answered by reading or grepping the facts.
 
 Every line the command prints, findings and refusals included, passes
 through the host tool's line escape (`Erx::LineEscape.escape`,
-[line_escape.rb](../tools/lib/erx/line_escape.rb)) as its last step. A
+[line_escape.rb](../tools/lib/erx/line_escape.rb)) as its last step,
+which the extension hands the core as its `escape:`. A
 title, question or evidence string may hold a line feed, tab or
 carriage return (R8), and the escape writes each as a token, so no
 field can forge a line or rewrite what the terminal shows. A body is
@@ -329,39 +293,42 @@ work; the check at the landing gate catches a bad edit.
 
 ## Reading the tree
 
-The module reads only regular files inside the tree and follows no
-link: `docs/plan.md`, each entry of `docs/track/` whose name ends in
-`.dl`, `tools/lib/erx/track.dl`, and each Markdown file a `see` target
+The core reads only regular files inside the tree and follows no link:
+`docs/plan.md` (for the extension), each `.dl` entry of `docs/track/`
+and of each of its area directories, and each file a `see` target
 names. Before a file is read, its path is checked: each component must
 be an entry of its directory spelled exactly so, which no empty, `.` or
 `..` component is, so the path stays below the root, and each is
 checked with `lstat`: none may be a symbolic link, and the file itself
-must be a regular file, or the module refuses it, `track: PATH is not a
-regular file of the tree`. A `see` path that fails the check is instead
-reported by the document-link checker (below).
-Strata's own reader opens a path with `File.open`, which follows links,
-so the check runs before Strata is handed the path. A link or a special
-file in `docs/track/` is refused, not skipped.
+must be a regular file with one link, and its text valid UTF-8; a
+`see` target is read whole so, Markdown or not. The file is then opened without
+following a link and must be the file `lstat` saw, or the core refuses
+it, `track: PATH is not a regular file of the project`. Strata is
+handed the files' text, never a path. In `docs/track/` and its areas, a
+link, a special file or a directory inside an area is refused, not
+skipped; a name that starts with a dot is no entry, and an area's
+other files, its `README.md`, are not facts files.
 
 ## Concurrency and failure
 
 There is no shared state and no lock: each checkout reads its own
-files. Two branches that add items in the same area touch different
-lines. Two that each add the same id pass alone and fail together, as a
-`Duplicate` (or a `Restated` when the rows are identical), on the
-rebased tip's landing gate, where the second is renamed. A branch's
-closing of an item shows on master when the branch lands, which is when
-it is true there.
+files. Two branches that add items add different files, in one area
+or two, and cannot conflict. Two that each add the same id add one
+path: the rebase meets it as a conflict in that file, or takes it once
+when both wrote the same text. Two that change one item change its one
+file, and their conflict, when there is one, is resolved by hunk. A
+branch's closing of an item shows on master when the branch lands,
+which is when it is true there.
 
-The module has one failure path: a plan-reading or file refusal raises
-`Erx::Error`, and every `Strata::Error` (a source error, a parse or
-program error, `LimitError` past a parsing or evaluation limit) is
-caught once at the module's entry and raised as `Erx::Error` with
-Strata's one-line message. The check's findings leave the same way, one
-line each, so `erx check` fails on them and the command prints them. A
-file name or an argument is escaped where it enters a message, so no
-line of a message can be forged by one; plan.md that is not valid UTF-8
-is refused.
+The tracker has one failure path: a refusal of a file, a refusal of the
+extension (which raises the core's `Track::Error` for plan.md), and
+every `Strata::Error` (a source error, a parse or program error,
+`LimitError` past a parsing or evaluation limit) leave the core's check
+as `Track::Error` with a one-line message each, and so do the check's
+findings. `Erx::Track.check` raises it as `Erx::Error`, so `erx check`
+fails on it, and the command prints it. A file name or an argument is
+escaped where it enters a message, so no line of a message can be
+forged by one; plan.md that is not valid UTF-8 is refused.
 
 ## All open work
 
@@ -385,81 +352,83 @@ against that list.
 ## The check
 
 `make check`'s `erx check` runs `Erx::Track.check(root:)`, as it runs
-the architecture-terms and Fiasco-downsides checks: it reads plan.md's
-criteria and every `docs/track/*.dl`, builds the database with
-`tools/lib/erx/track.dl`, and fails on any finding, printing each as
-Strata does (`file:line:column: message`). When the rules hold, it
-checks every `see` target with the document-link checker that `erx
-check-sources` runs on the tree's documents (`Erx::DocLinks`,
-[doc_links.rb](../tools/lib/erx/doc_links.rb)), as a link held as data:
-the same section rule and the same anchors, from one implementation.
-The module hands it the targets, each path that passes the path check
-above as the listing, and those of them that are Markdown files with
-their text; a path that fails is left out, so the checker reports it as
-no file of the tree. `tools/track` calls the same function before any
+the architecture-terms and Fiasco-downsides checks: the core reads
+plan.md's criteria through the extension and every
+`docs/track/AREA/ID.dl`, checks that each row is in its item's file,
+builds the database with `tools/strata-track/track.dl` and the
+extension's rules, and fails on any finding, printing each as Strata
+does (`file:line:column: message`). When the rules hold, the extension
+checks every `see` target. The core's reader reads each target's path
+once, however many items name it; a path it refuses is a finding with
+the core's reason and the item. The others go to the document-link
+checker that `erx check-sources` runs on the tree's documents
+(`Erx::DocLinks`, [doc_links.rb](../tools/lib/erx/doc_links.rb)), as
+links held as data: the same section rule and the same anchors, from
+one implementation. `tools/track` calls the same check before any
 view, so there is one check.
 
 Cost: one Ruby step inside `erx check` that reads each facts file and
-plan.md once, and each Markdown file a `see` names once however many
-items name it, and evaluates one Strata program over a few thousand
-items, with no subprocess, no git and no network. `tools/track` over
-2,749 items, their bodies and 1,093 `see` facts runs in 0.9 s on an
-Apple silicon Mac with the files in the page cache (Ruby 4.0.9,
-the whole command, 3.2 s cold), far below the landing gate's other
-costs.
+plan.md once, and each file a `see` names once however many items name
+it, and evaluates one Strata program over a few thousand items, with no
+subprocess, no git and no network. `tools/track` over
+2,866 items, each in its own file, their bodies and 1,271 `see` facts
+runs in 0.9 s on an Apple silicon Mac with the files in the page cache
+(Ruby 4.0.9, the whole command, 3.0 s on a first run), far below the
+landing gate's other costs.
 
 ## Refusals and errors
 
 | Condition | Result |
 |---|---|
 | a facts file does not parse, states a relation a facts file may not state, or passes a Strata limit | the Strata error, `file:line:column: message`; exit status 1, no view |
-| a path read is a link, has a link among its components, or is not a regular file | `track: PATH is not a regular file of the tree`; exit status 1 |
+| a path read is a link, has a link among its components, is not a regular file or has another link | `track: PATH is not a regular file of the project`; exit status 1 |
+| an item's row stated outside the item's file, or an item's file that states no item of its name | `FILE:LINE: item ID's RELATION row belongs in its own file, AREA/ID.dl`, or `FILE: states no item ID`; exit status 1, no view |
+| plan.md with no exit-criteria list with keywords | `docs/plan.md: no exit-criteria list with keywords`; exit status 1 |
 | a criterion without a keyword in a list that has them | `docs/plan.md:N: an exit criterion without a keyword in a list that has them`; exit status 1 |
 | a finding: duplicate id, dangling item or criterion, value outside a closed set, restated row, `needs_cycle`, `needs_gone` | every finding printed; exit status 1, no view |
 | a `see` target that is not a path with an optional anchor (empty, absolute, holding a space or a control character) | `track: item ID sees TARGET, which is no path[#anchor]`, TARGET escaped; exit status 1, no view |
-| a `see` path that is no regular file of the tree, or leaves it | `document links: track item ID: names PATH, which is not a file of the tree`; exit status 1, no view |
+| a `see` path that is no regular file of the tree, or leaves it, or is not valid UTF-8 | `track: PATH is not a regular file of the project (see of ID)`, or `track: PATH is not valid UTF-8 (see of ID)`; exit status 1, no view |
 | a `see` anchor into a file that is not Markdown, or that names no heading | `document links: track item ID: links to PATH#ANCHOR, and PATH is not a document of the tree`, or `..., which is no heading's anchor`; exit status 1, no view |
 | `tools/track ID` with no such item | `track: no item ID`, ID escaped; exit status 1 |
 | `tools/track --tag NAME` with no such tag | `track: no tag NAME`, NAME escaped; exit status 1 |
-| more than one argument other than `--tag NAME`, or another option | the usage line; exit status 2 |
+| arguments of any other form, or another option | the usage line, `usage: track [--all \| ID \| --tag NAME]`; exit status 2 |
 
 ## Tests
 
-`test/host/track_test.rb` calls `Erx::Track.check(root:)` and the
-command's printing on fixture roots it writes (a short `docs/plan.md`
-and a few `docs/track/*.dl`), so the file glob and the plan reader run as
+The core's rules, placement check, file reading and views are
+strata-track's, tested in its own repository at the imported commit.
+`test/host/track_test.rb` tests what erXos adds: it calls
+`Erx::Track.check(root:)` and `Erx::Track.main` on fixture roots it
+writes (a short `docs/plan.md` and a few `docs/track/AREA/ID.dl`), so
+the plan reader and the core's reading of one file per item run as
 they do on the tree. Each case names a seeded fault that must make it
-fail. The test plants the faults in the rules itself, each by deleting
-one rule from a copy of `track.dl`; the faults in the module were
-planted by hand when the test was written.
+fail; the tag case plants its own, and the others were planted by hand
+when the test was written.
 
 | Case | Passes when | Seeded fault that must fail it |
 |---|---|---|
+| vendored Strata | the core's `require "strata"` loads the tree's `tools/strata/lib` | the tree's copy left off the load path, so an installed gem would load |
 | plan reader | the `0.2` list's keywords become rows with milestone `0.2`; a lower-case bold list item outside an exit-criteria list, and an untracked list, give none | the lead-in flag dropped, so the stray item becomes a criterion |
-| all or none | a keyed list with one criterion that lost its keyword is refused at that line | the refusal removed, so the criterion drops out silently |
-| criterion owned by the plan | a facts file that states `criterion` is refused | the rows given as a facts source |
-| unknown criterion | `serves(criterion: "wfi")` gives one `Dangling` at its line | `serves.criterion` declared `string` |
-| duplicate id | one id with two titles in two area files gives one `Duplicate` | the glob reads one file only |
-| cycle | `a` needs `b` needs `a` gives `needs_cycle` | the recursive `after` rule deleted |
-| needs gone | an open item needing a dropped one gives `needs_gone`; needing a done one gives nothing | `gone` loses its `dropped` rule |
-| views | of a ready, a blocked and an asking item only the first is ready; an item that a criterion's item waits on holds up the milestone | the recursive `holds_up` rule deleted |
-| unknown tag | `tag(name: :securty_residual)` is refused as not in its domain | the tag columns typed `symbol` |
-| tag view | of an open `security_residual`, a closed one, an untagged item and a `bug`, `--tag security_residual` lists only the first; an unknown tag is refused | the `open(item:)` condition deleted from the `open_tagged` rule; the view reading `tag` instead of `open_tagged` |
-| out of ideas | an item with refuted and inconclusive ideas is listed; one with an untested idea is not | `hopeful` loses its `untested` rule |
-| links | a `docs/track` entry that is a link to a file outside the root is refused | the `lstat` check skipped |
-| escaping | a title holding a line feed prints as one line with the feed as a token | the escape dropped |
-| refusal | with a finding, the command prints it, prints no view and exits 1 | the views printed before the check |
-| see form | an empty target, an anchor alone, an absolute path, one holding a line feed and one holding a space are each refused, the line feed as a token | (none: the form is one expression) |
-| see path | a `see` of a regular file passes; a missing file, a bare name of a file in `docs/`, a link to a file outside the root, a `..` path to one, a path through a linked directory, a directory and a name in another case are each refused | the targets never handed to the checker; the exact-name check dropped |
-| see anchor | a `see` anchor naming a heading passes; one naming none, and one into a file that is not Markdown, are refused | the anchor cut off before the check |
-| body | a text-block body holding quotes, backticks, a backslash and a blank line reads back as written, and again after `Strata.dump` | (none: the text block is Strata's, tested upstream) |
-| body escaping | a body's lines print as lines, each indented, with a tab and a bidirectional override as tokens | the body printed as one line |
+| criteria from the plan | the rows reach the model, an item serves one and the other is unserved; `serves(criterion: "wfi")` gives one `Dangling` at its line; a facts file that states `criterion` is refused | the rows given as a facts source |
+| all or none | a keyed list with one criterion that lost its keyword is refused at that line, a keyed list under no milestone heading is refused, and so is a plan with no keyed list, under which a facts file could state a criterion | the refusal removed, so the criterion drops out silently |
+| plan encoding | plan.md that is not UTF-8 is refused | the plan read without the core's reader |
+| tag names | each of the five names is accepted, and `tag(name: :securty_residual)` is refused as not in its domain | one name left out of the extension's rules, which must refuse its tag |
+| tag view | of an open `security_residual`, a closed one and an untagged item, `--tag security_residual` lists only the open ones, by severity; an unknown tag is refused | the view reading `tag` instead of `open_tagged` |
+| short and whole views | the default view lists the high item and counts the two low ones it leaves out; `--all` lists all three; `tools/track ID` prints a `see` | the core's `facts:` not passed |
+| one file per item | an item in a file named after another id is refused | the facts read as one directory of area files |
+| line escape | a title holding a line feed and an unassigned code point prints both as tokens, and an argument's tab is a token | the core's own escape used, which leaves the unassigned code point |
+| refusal | with a finding, the command prints it, prints no view and exits 1, and the check raises `Erx::Error` | the core's error not turned into `Erx::Error` |
+| see form | an empty target, an anchor alone, an absolute path, one holding a line feed and one holding a space are each refused | (none: the form is one expression) |
+| see path | a `see` of a regular file passes; a missing file, a bare name of a file in `docs/`, a link to a file outside the root, a `..` path to one, a path through a linked directory, a directory and a name in another case are each refused with the core's reason | the path read without the core's reader |
+| see anchor | a `see` anchor naming a heading passes; one naming none, and one into a file that is not Markdown, are refused | the targets never handed to the checker; the anchor cut off before the check |
 
 The tree's own facts are checked by `make check` itself.
 
 ## Related documents
 
 * [plan.md](plan.md): the exit criteria and their keywords.
+* [strata-track's README](../tools/strata-track/README.md): the core's
+  facts, check, views and extension point.
 * [LANGUAGE.md](../tools/strata/LANGUAGE.md): Strata's facts, blocks,
   declarations and findings.
 * [design-grants.md](design-grants.md): the other Strata program of the

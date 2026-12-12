@@ -1,0 +1,9 @@
+item(id: :ssh_stage_1_empty_output, title: "SSH stage 1, empty output", severity: :low) {
+  body(text: """
+    SSH stage 1, empty output
+    (`erlang/apps/erx_session/src/erx_ssh_dev_channel.erl`, `tty_output`):
+    an empty piece of the tty's output is sent as a zero-length channel
+    data message instead of being skipped.
+    """).
+  tag(name: :planned_feature).
+}

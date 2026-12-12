@@ -1,0 +1,11 @@
+item(id: :oracle_stock_otp_erlc, title: "oracle, the stock-OTP `erlc`", severity: :low) {
+  body(text: """
+    oracle, the stock-OTP `erlc`: an absolute input or output path is mangled when the current directory is a
+    string prefix of it (cwd `/Users/x/erxos` turns `/Users/x/erxos-scratch/...` into `-scratch/...`).
+    Located: `shorten_filename/1` (`otp/lib/compiler/src/compile.erl:3141`, used at :2320 for the output file and
+    at :3105-3135) tests `lists:prefix(Cwd, Name)` without requiring a path separator after the prefix. erXos's tree
+    holds the same OTP 29.1.2 source, so this is upstream behavior (an upstream bug, not fixed here); callers run the
+    oracle's `erlc` from a directory that is not a string prefix of their paths.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,7 @@
+item(id: :erx_blk_exits_from_at_30_s_timeout, title: "erx_blk: `call/1` exits from `gen_server:call` at its 30 s timeout instead of...", severity: :medium) {
+  body(text: """
+    erx_blk: `call/1` exits from `gen_server:call` at its 30 s timeout instead of returning `{error, _}`, and
+    the device process keeps the held requests of a caller that has gone until their deadline answers them.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,13 @@
+item(id: :kernel_boot_handoff_record_core_place_c, title: "kernel boot, `kernel/core/boot_place.c`: the handoff record's `pool_usable`...", severity: :medium) {
+  body(text: """
+    kernel boot, `kernel/core/boot_place.c`: the handoff record's
+    `pool_usable`, `pool_heap` and `pool_regions` are zero in Phase 1, which
+    has no reader for them
+    ([design-fiasco.md](design-fiasco.md#boot-handoff)). Track K
+    gives them values from `erx_pool_plan` (`docs/design-kernel.md`) and a
+    reader in erXos's kernel, and settles where `kip_size` and the kernel's
+    alignment live; they are limits of `abi/erx_abi.txt` today.
+    """).
+  see(target: "docs/design-fiasco.md#boot-handoff").
+  tag(name: :bug).
+}

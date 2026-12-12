@@ -1,0 +1,6 @@
+item(id: :runtime_menu_lists_connects_erlang_apps, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: the `Ctrl-G` menu lists, connects and...", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: the `Ctrl-G` menu (`erx_console_menu`) lists, connects and detaches; interrupting and killing a session, lock and log out (`docs/design-live.md`, "Job control") come with logins (M10), and `erx:console_size/2` is not built.
+    """).
+  tag(name: :bug).
+}

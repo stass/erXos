@@ -1,0 +1,17 @@
+item(id: :benchmarks_program_checks_posix, title: "benchmarks, the `posix` program's checks", severity: :medium) {
+  body(text: """
+    benchmarks, the `posix` program's checks (`bench/peer/erx_peer_bench.c`, from the review of its first
+    slice): `page_blank` reads only a page's first and last 8 bytes where the row says every page reads zero, and
+    `page_zero` already scans the whole page (a recycled page with old data elsewhere passes as `measured`); the
+    `write` cells write the pattern the file already holds into a buffer that already holds it, so a `pwrite` that
+    writes nothing passes (write a distinct pattern and clear the buffer before the check's read); a `begin` that
+    fails with an errno other than `ENOSYS` or `ENOTSUP` (`ENOSPC` from a too-small `/tmp`) is reported "wrong
+    result", blaming the system, where its reason should name the call and errno; `pipe-stream`'s timed interval
+    includes B's checksum of all 64 MiB through `memcpy` calls that `-ffreestanding` keeps out of line, so the
+    row may time the checksum more than the pipe (unmeasured); `munmap` is declared "same act" while erXos frees
+    64 committed pages and Linux unmaps pages never touched (fault them in during prepare, or call it the nearest
+    counterpart); and the non-erXos build opens fixed `/tmp` names with `O_CREAT|O_TRUNC`, so on a shared host a
+    planted symlink is truncated and written (`mkdtemp` one directory per run).
+    """).
+  tag(name: :major_initiative).
+}

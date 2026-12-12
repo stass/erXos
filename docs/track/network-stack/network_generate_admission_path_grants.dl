@@ -1,0 +1,10 @@
+item(id: :network_generate_admission_path_grants, title: "network, `erx_net_admit`: generate the admission path of grants and sockets from...", severity: :medium) {
+  body(text: """
+    network, `erx_net_admit` ([design-network-stack.md](design-network-stack.md#the-grants-contract)):
+    generate the admission path of grants and sockets from `abi/services/net.txt`. The module is
+    hand-written with the generated module's exact signature, since no generator over `abi/services`
+    emits an Erlang admission module.
+    """).
+  see(target: "docs/design-network-stack.md#the-grants-contract").
+  tag(name: :stopgap_replacement).
+}

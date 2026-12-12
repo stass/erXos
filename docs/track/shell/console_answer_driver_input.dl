@@ -1,0 +1,9 @@
+item(id: :console_answer_driver_input, title: "console, the answer to a driver's input", severity: :low) {
+  body(text: """
+    console, the answer to a driver's input (`erx_uart_input`, `erx_stdio`): a driver takes
+    `erx_console_taken` from any process of its domain, so a stray answer lets it send one more message, bounded by
+    its input. Tagging each input message with a reference the answer carries would ignore stray answers by
+    construction.
+    """).
+  tag(name: :planned_feature).
+}

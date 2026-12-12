@@ -1,0 +1,11 @@
+item(id: :fd31_doorbell_bound, title: "a doorbell flood: measured or bounded", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    FD31 says a doorbell ringer's deliveries are measured and reported, not
+    bounded, while the CPU-ceiling release case requires the work to finish
+    within ten times its unloaded time.
+    """).
+  see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
+  asks(question: "Keep FD31 and relax the CPU-ceiling case, or bound the flood?").
+  closed(as: :done, note: "decided: FD31 stays, a ringer's deliveries measured and reported, not bounded, a published downside, and the doorbell flood case's ten times is a regression threshold for its stated workload, resting on Bands, not a general guarantee; design-fiasco.md's flood row says so and the hostile doorbell row names a victim's ratio under a paced ringer, a first release build's case not built here. The cases repeated delivery and doorbell flood are in native_irq (test/guest/native_irq/guest.c) and CPU ceiling in native_task, each with its seed in tools/lib/erx/native_seeds.rb").
+}

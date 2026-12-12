@@ -1,0 +1,14 @@
+item(id: :usb_mass_storage_quirks_table_cannot, title: "USB mass storage, quirks the table cannot hold", severity: :low) {
+  body(text: """
+    USB mass storage, quirks the table cannot hold ([design-usb.md](design-usb.md#device-quirks)): the
+    SCSI-layer quirk tables of FreeBSD (`scsi_da.c`), NetBSD and OpenBSD (`scsiconf.c`, OpenBSD's under a
+    four-clause license) name devices by INQUIRY strings, and among them are devices that stall on SYNCHRONIZE
+    CACHE rather than refuse it; erXos meets such a device as a readiness command that times out, and refuses
+    its mount. Bring a key and a consumer
+    only for a device met in testing that needs one. Likewise NetBSD's and OpenBSD's `umass_quirks.c` entries let
+    their driver take a named device's interface whatever its class; if one of those devices is met declaring a class other than 08h, a kind that lifts the class
+    check alone goes to `erx_usb_claim`.
+    """).
+  see(target: "docs/design-usb.md#device-quirks").
+  tag(name: :planned_feature).
+}

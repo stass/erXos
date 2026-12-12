@@ -1,0 +1,9 @@
+item(id: :runtime_upstream_restores_expired_paused, title: "Runtime, upstream: `erts_resume_paused_proc_timer` restores an expired paused timer...", severity: :low) {
+  body(text: """
+    Runtime, upstream: `erts_resume_paused_proc_timer` (`otp/erts/emulator/beam/erl_hl_timer.c`) restores an
+    expired paused timer with `erts_set_proc_timer_uword(c_p, 0)`, which sets `F_TIMO`, the after-infinity state, so a
+    receive whose timer expired while the debugger paused it waits forever. Unverified by a test.
+    counts (the system principal's memory, `root_memory`) in both board parts.
+    """).
+  tag(name: :bug).
+}

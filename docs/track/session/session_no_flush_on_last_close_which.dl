@@ -1,0 +1,6 @@
+item(id: :session_no_flush_on_last_close_which, title: "session, `erlang/apps/erx/src/erx_tty.erl`: no flush on last close, which FreeBSD makes", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: no flush on last close, which FreeBSD makes (`tty.c:1768-1773`, `tty_ttydisc.c:104-108`); the relay's close of the last open should call `flush/2`. `TOSTOP` is in the flag table, but design-programs.md has a first-tier `tcsetattr` with it fail with `EINVAL`; the relay must refuse it until the second tier.
+    """).
+  tag(name: :bug).
+}

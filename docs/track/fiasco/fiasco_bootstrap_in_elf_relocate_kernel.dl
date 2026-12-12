@@ -1,0 +1,14 @@
+item(id: :fiasco_bootstrap_in_elf_relocate_kernel, title: "Fiasco bootstrap, `Elf::relocate` in `fiasco/kernel/src/kern/arm/bootstrap.cpp`", severity: :low) {
+  body(text: """
+    Fiasco bootstrap, `Elf::relocate` in `fiasco/kernel/src/kern/arm/bootstrap.cpp`: the relocator
+    skips without a word whatever it does not handle. It applies only the first `DT_RELACOUNT` entries
+    of `DT_RELA`, so a relocation past them (any non-`RELATIVE` one, which the linker sorts last) is
+    never applied; it treats every applied entry as `R_AARCH64_RELATIVE` without reading its type;
+    with no `DT_RELACOUNT` it applies nothing; and it ignores `DT_JMPREL` (PLT relocations) and
+    `DT_RELR` (`-z pack-relative-relocs`). `bootstrap.arm.ld` checks only the format (REL against
+    RELA). Each case links cleanly and boots with unrelocated words. A link check that
+    `RELASZ / RELAENT` equals `RELACOUNT` and that `.rela.plt` and `.relr.dyn` are empty, with a
+    seeded failure, would close all five.
+    """).
+  tag(name: :bug).
+}

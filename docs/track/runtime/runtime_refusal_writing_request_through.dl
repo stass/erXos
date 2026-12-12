@@ -1,0 +1,10 @@
+item(id: :runtime_refusal_writing_request_through, title: "runtime, `erx_file_remote`: `exchange/2`'s refusal of a writing request through rights...", severity: :medium) {
+  body(text: """
+    runtime, `erx_file_remote`: `exchange/2`'s refusal of a writing request through rights other
+    than `rw` has no seeded test of its own, since every operation refuses first (`created/4`, `if_writable/3`,
+    the descriptor's access), and no build check keeps `sent/2` the module's only send; a seed that drops
+    `created/4`'s read-only clause, watched by the tree's observer, and a send-site count in
+    `test/host/erx_file_remote_test.rb` would make it a chokepoint as CLAUDE.md asks.
+    """).
+  tag(name: :bug).
+}

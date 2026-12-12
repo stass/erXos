@@ -1,0 +1,11 @@
+item(id: :capability_core_pass_route_is_closed, title: "Capability core, `include/erx/cap.h`: a pass's route is a closed enum the plan records...", severity: :medium) {
+  body(text: """
+    Capability core, `include/erx/cap.h`: a pass's route is a closed
+    enum the plan records with both tables, but the caller still states it,
+    so a rendezvous that passes `ERX_PASS_OWN_TO_CREATED` by mistake plans
+    under the creator's rule. Derive it by construction: a rendezvous entry
+    point that takes no route, and `erx_cap_pass` deriving the route from the
+    tables' owning spaces, which needs an owner word in the table.
+    """).
+  tag(name: :bug).
+}

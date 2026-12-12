@@ -1,0 +1,14 @@
+item(id: :session_lines_tty_ending_from_relay, title: "session lines, a tty's ending from its relay", severity: :medium) {
+  body(text: """
+    session lines, a tty's ending from its relay (`erlang/apps/erx_tty_line/src/erx_tty_line.erl`,
+    `erlang/apps/erx_session/src/erx_session_relay.erl`; [design-system.md](design-system.md#a-sessions-lines)):
+    each line is minted as a facet, but the SSH line still sends a channel its tty's ending itself, which exports
+    the line process to the SSH domain beside its facet. The tty's console hands its ending to the tty's relay
+    (`erx_console`'s `on_shell_end`, `erx_session_tty:open_channel/3`), which sends it to the channel as its last
+    message, as `erx_ssh_dev_channel` then takes it, and `erx_tty_line` sends a front end nothing; its `Notify`
+    and its `{erx_tty_line, ended, Tty, Ending}` report go. The design's "no door beside the facet" test, row 7
+    of its tests table, lands with it, with its seeded fault, the line process sending a tty's ending itself.
+    """).
+  see(target: "docs/design-system.md#a-sessions-lines").
+  tag(name: :bug).
+}

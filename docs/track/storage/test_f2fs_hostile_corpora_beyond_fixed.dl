@@ -1,0 +1,10 @@
+item(id: :test_f2fs_hostile_corpora_beyond_fixed, title: "test, F2FS hostile corpora beyond the fixed ones", severity: :low) {
+  body(text: """
+    test, F2FS hostile corpora beyond the fixed ones: syzbot's F2FS images, fetched only on
+    explicit request since their license is unknown, never committed, redistributed or attached to a
+    report, and differential fuzzing, the fuzz targets' mutants that erXos mounts sent in batches to a
+    hostile-image guest, each judged by the corpus verdicts ([design-f2fs.md](design-f2fs.md#corpora)).
+    """).
+  see(target: "docs/design-f2fs.md#corpora").
+  tag(name: :planned_feature).
+}

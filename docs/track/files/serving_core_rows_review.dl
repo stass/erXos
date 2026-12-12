@@ -1,0 +1,36 @@
+item(id: :serving_core_rows_review, title: "files, the serving core's rows: what their review left open", severity: :medium) {
+  body(text: """
+    From the deep review of the serving core's rows (`liberx/erx_file_serve.c`), none of them
+    Critical or High. The design settles the open points ("The serving core": check 3, "An
+    owner's end", "No number is given twice", the tag space), and the code follows in these
+    changes. (1) An owner's end ends every grant and open row of the owner in its step:
+    `open_orphan` makes a live open dead, not orphaned, and the grant row is dead, not orphaned;
+    `ROW_ORPHAN` and its branches in `grant_settle`, `erx_file_lane_down` and `place_check` go,
+    so no client can pin a grant row and drive every domain's `grant/5` to `enfile`. (2)
+    `place_check` answers `EIO`, not `EBADF`, for an open place naming no live open of the lane
+    (ending, closed, of another lane, never given), and `admit` answers a `close` whose first
+    place names no live open `ok` at the core with nothing done, in place of `CLOSED_HERE`.
+    (3) `erx_file_owner_end` answers the labels of the lanes it wrote `EIO` into, each once, for
+    its caller to ring; its header comment follows. (4) `ERX_FILE_GRANT_ROWS_MAX` is 2^16; a
+    static assertion shows the records in flight at their most, the grant rows and their open
+    rows fit below `FLIGHT_NONE`, and `erx_file_core_init`'s run-time check of that sum goes.
+    (5) A grant row whose grant had generation 2^32 - 1 is retired when freed, as an open row
+    is, and `erx_file_grant` skips it. (6) At rung 3, `erx_fs_owner:open_of/2` refuses `eio`,
+    and a `close` of an open it does not hold is answered `ok`. Tests: the design's rows "No row
+    outlives its owner" and "An owner's end rings what it wrote" are new, and "A close settles
+    held records", "An open's number names no later open" and "A later place passes its own
+    check first" now expect `EIO`, each with its seeded fault. Still open from the review: the
+    row state machine is spread across about nine handlers, with `state`, `holds` and `queued`
+    varying apart: fold it into one pure `row_next(state, event)` with an exhaustive host test,
+    as the functional-core rule asks. Tests still lack records in flight at an owner's end (an
+    attached close, an open being made) and seeded faults for each guard of `end_answered`;
+    the fuzz target never fuzzes an owner's reply itself. Lows: the table's fullness is decided
+    in `admit_op` and again in `open_take`; a row id is decoded in three places;
+    `rows_answered`'s bool and its call site read poorly and a status reply is built two ways;
+    the `caller_` and `flight_` helpers are unprefixed globals.
+    """).
+  see(target: "docs/design-file-requests.md").
+  see(target: "liberx/erx_file_serve.c").
+  tag(name: :bug).
+  closed(as: :done, note: "liberx/erx_file_serve.c follows the design's check 3 and owner's end: ROW_ORPHAN is gone and an owner's end ends every grant and open row of the owner in its step; an open number the core does not have answers EIO and its close ok at the core; erx_file_owner_end answers the labels of the lanes it wrote, each once; ERX_FILE_GRANT_ROWS_MAX is 2^16 with a static assertion in erx_file_core_init in place of the run-time sum check; grant rows retire at generation 2^32 - 1. The row state machine is one pure erx_file_row_next over closed states and events, from whose state alone a row's word and queue place follow, with the rows mode of test/fixtures/file_serve_driver.c checking it exhaustively. New modes orphans, rings and ending (records in flight at an owner's end, each guard of end_answered), each with seeded faults in test/host/erx_file_serve_test.rb. Lows fixed: a table's fullness decided once (table_full), a row id decoded once (row_grant), rows_answered answers the errno in place of a bool and one status_reply builds status replies, the caller and flight helpers carry the erx_file_ prefix. Rung 3's erx_fs_owner:open_of/2 refuses eio and a close of an open it does not hold is answered ok. Left: serving_core_fuzz_owner_replies").
+}

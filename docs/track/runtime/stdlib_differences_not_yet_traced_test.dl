@@ -1,0 +1,11 @@
+item(id: :stdlib_differences_not_yet_traced_test, title: "`test/oracle/hosted_known_differences/stdlib.txt`: stdlib differences not yet traced...", severity: :medium) {
+  body(text: """
+    `test/oracle/hosted_known_differences/stdlib.txt`: stdlib differences not yet traced to a cause, each a row
+    citing this item: edlin_expand_SUITE `filename_completion`, `function_parameter_completion`;
+    escript_SUITE `archive_script`, `archive_script_file_access` (compilation
+    error); filename_SUITE `absname`, `absname_bin` (`enoent`),
+    `t_basedir_xdg` (`HOME` is unset on the erXos side); qlc_SUITE `evaluator`; shell_SUITE `otp_5435`, `records`;
+    stdlib_SUITE `app_test`; rand_SUITE `doctests`.
+    """).
+  tag(name: :stopgap_replacement).
+}

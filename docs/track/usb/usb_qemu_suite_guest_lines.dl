@@ -1,0 +1,13 @@
+item(id: :usb_qemu_suite_guest_lines, title: "USB, the `usb` QEMU suite's guest lines", severity: :medium) {
+  body(text: """
+    USB, the `usb` QEMU suite's guest lines (`tools/lib/erx/usb_boot.rb`): the devices lines' readers of the
+    bus (`DV_DEVICES`'s DvChild and DvCore) copy enum_body's UbChild and UbCore, DvUntil and DvSeen are UbPoll's and
+    UbFpoll's poll loop written again, `DV_ARM` is a second tracer registered as `ub_tracer` beside follow_body's with
+    another protocol (`dv_get`, not `ub_get`), `TYPED` repeats `key_event`, and `QemuPlan` names a USB device both as a
+    `USB_DEVICES` string and as a `UsbDevice`. Emit each Erlang helper from one Ruby function, bound once at shell
+    level since the shell keeps bindings, keep one tracer, and give `UsbDevice` an optional port so it replaces the
+    strings. The line test parses each line alone; linting them in order with the shell's accumulated bindings
+    (`erl_lint:exprs/2`) would catch a binding one line leaves that a later one matches.
+    """).
+  tag(name: :planned_feature).
+}

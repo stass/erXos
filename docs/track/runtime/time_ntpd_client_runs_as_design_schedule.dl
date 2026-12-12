@@ -1,0 +1,25 @@
+item(id: :time_ntpd_client_runs_as_design_schedule, title: "time, ntpd: the client runs as the design's schedule says, with these left out: the...", severity: :medium) {
+  body(text: """
+    time, ntpd (`erlang/apps/erx_ntpd`, [design-time.md](design-time.md#the-client)): the client
+    runs as the design's schedule says, with these left out: (1) the start table carries no row `flags`
+    ([design-apps.md](design-apps.md#start-flags)), so the Raspberry Pi 4 manifest's ntpd session template
+    sets `ERX_START_FLAGS` in its own environment, and the boot view's refusal of such a template waits for the row
+    field; when the start table's settings file carries `flags`, move the value to the row and add the refusal;
+    (2) re-resolution waits the doubled interval because `inet:getaddrs/3` answers no TTL; a
+    resolver call that answers TTLs lets it wait the shortest TTL instead; (3) the QEMU suites check held then
+    stepped (net_device, against the harness 300 s ahead of a clock the PL031 keeper set) but not the cases
+    restart, kiss and refusals of design-time.md's verification, nor a cold boot's first-sample step, which QEMU
+    virt's real-time clock prevents; (4) `ntpctl` (erlang/apps/erx_shell/src/erx_cmd_ntpctl.erl):
+    `-erx_needs([inspect, net])` asks for `net` on the forms that read no network; when every address fails,
+    `ntpctl step HOST` gives no reason per address;
+    the name rule passes short IPv4 forms such as `1.2.3` to `inet:getaddrs/3`, which reads them as addresses;
+    (5) review findings left: the clock facet call is written in both erx_ntpd and erx_cmd_date; the
+    core is a one-action loop, not the events and `next_deadline/1` shape "Who does what" describes; `step_from` names every `set` `root`, which
+    holds only while root's template alone holds the clock's `set` (derive the kind from the grant row or name the
+    check); the net_device suite's ntpd rows (`NetDevice::NTPD`) copy raspi4b-development.txt's (derive them
+    through Manifest::Edit).
+    """).
+  see(target: "docs/design-time.md#the-client").
+  see(target: "docs/design-apps.md#start-flags").
+  tag(name: :bug).
+}

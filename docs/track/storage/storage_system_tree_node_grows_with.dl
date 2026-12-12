@@ -1,0 +1,11 @@
+item(id: :storage_system_tree_node_grows_with, title: "storage, the system tree's node grows with its depth", severity: :low) {
+  body(text: """
+    storage, the system tree's node grows with its depth (`erx_storage_system.erl`, `walk/3`,
+    `open/3`): a node is the list of names below `apps/` and a directory's handle its whole listing, so
+    neither is bounded; what it holds counts against the
+    storage domain's budget (docs/track, the serving domain's memory). The image is trusted, so only a bad image
+    reaches it. Give a node a
+    constant size (the image's inode number) or refuse a walk past a path of 1,023 bytes.
+    """).
+  tag(name: :bug).
+}

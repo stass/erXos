@@ -1,0 +1,9 @@
+item(id: :storage_fat_volume_crash_report, title: "storage, the FAT volume's crash report", severity: :medium) {
+  body(text: """
+    storage, the FAT volume's crash report (`erlang/apps/erx_media/src/erx_media_volume.erl`):
+    a crash of the volume process logs its state, the batch's sector images among them (client file
+    data), and formatting that report in the volume can pass its heap bound and kill it; a
+    `format_status/1` that leaves out the batch and a write's bytes removes both.
+    """).
+  tag(name: :bug).
+}

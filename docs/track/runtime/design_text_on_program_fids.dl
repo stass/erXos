@@ -1,0 +1,12 @@
+item(id: :design_text_on_program_fids, title: "Design text on a program's fids", severity: :medium) {
+  body(text: """
+    Design text on a program's fids (docs/design-files.md "Native clients:
+    `liberx`'s file client" and the component and residual tables, design-programs.md's open
+    sequence, design-live.md's inspection path "the fids its handler holds",
+    design-find-act.md, design-packaging.md): each still says the handler walks, clunks
+    or holds a program's fids, where the rule of "Fid owners" makes the open-file
+    description's process or the path call's process their owner. Reword each, and
+    have the inspection path read the owners, so it shows no empty list as the handler's.
+    """).
+  tag(name: :bug).
+}

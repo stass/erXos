@@ -1,0 +1,17 @@
+item(id: :sdk_boundary_check_call_handed_stock_otp, title: "SDK boundary check: a call handed to stock OTP as data, a `{Module, Function, Args}`...", severity: :medium) {
+  body(text: """
+    SDK boundary check (`test/erlang/erx_sdk_boundary.erl`; D1 in
+    [design-desktop-programs.md](design-desktop-programs.md#verification-and-testing), and the SDK's boundary row of
+    [design-packaging.md](design-packaging.md#verification-and-testing)): a call handed to stock OTP as data, a
+    `{Module, Function, Args}` to `proc_lib:spawn/3`, `timer:apply_after/4`, `erpc:call/4`, a child spec's `start`, or
+    `erlang:make_fun/3`, reaches neither of `outside/2`'s lists, since xref resolves such triples only for `apply` and
+    `spawn`; and a pinned variable call is pinned per caller function and callee shape, so a second call of the same
+    shape in that function passes, and a caller may match `{[], _}` and drop the variable half. Close it by
+    construction: refuse a literal atom naming a non-public erXos module and the atom-making BIFs, put each pinned call
+    alone in a one-call function (the window's worker can dispatch its effect through a local function, which removes
+    its `worker/4` pin), and have the check take the reviewed list and answer one list of violations.
+    """).
+  see(target: "docs/design-desktop-programs.md#verification-and-testing").
+  see(target: "docs/design-packaging.md#verification-and-testing").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,17 @@
+item(id: :pcie_verification_later_record_erx_apply, title: "PCIe, `erx_pcie_apply`'s verification and the later record", severity: :medium) {
+  body(text: """
+    PCIe, `erx_pcie_apply`'s verification and the later record (`erlang/apps/erx_pcie/src/erx_pcie_apply.erl`,
+    `erx_pcie_enumerator.erl`, [design-pcie.md](design-pcie.md#host-tests-of-the-pure-cores)): the host test the
+    design names for `erx_pcie_apply` (every plan run with each write ignored alone, and with a register ignoring writes
+    from one write on) and its two seeded faults are not written; the model has no write-ignoring registers. A later
+    start reports a drivable function as its stored layout rather than as it reads, so a change the planner's identity
+    does not cover (class, subsystem, pin, MSI-X table, Express offset or FLR flag) is confirmed; build the later record
+    from the read with the layout's BAR sizes and addresses. `targets` must carry each layout's latest state, which the
+    library's intake zeroes, since the enumerator drives only layouts found ready or not_ready. A `set` the planner
+    refuses for the mastering rule is answered `{error, reset}` without turning the function off, and a start whose route
+    does not fit leaves it as it reads, where Failure handling turns it off; a root port's reopening that fails and the
+    walk's `past_bound` are not logged. The `pci` interface's scope, its `device` parameters, is not declared.
+    """).
+  see(target: "docs/design-pcie.md#host-tests-of-the-pure-cores").
+  tag(name: :stopgap_replacement).
+}

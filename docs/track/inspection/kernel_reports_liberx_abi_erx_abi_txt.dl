@@ -1,0 +1,25 @@
+item(id: :kernel_reports_liberx_abi_erx_abi_txt, title: "kernel reports, `liberx` and `abi/erx_abi.txt`", severity: :medium) {
+  body(text: """
+    kernel reports, `liberx` and `abi/erx_abi.txt` (design-abi's
+    [Inspection schema](design-abi.md#inspection-schema)):
+    `erx_info_budget` declares `kind`, `guarantee`, `cap`, `used`, `carved`, `lent` and
+    `threshold` but not `pinned`, which design-kernel's [Budgets](design-kernel.md#budgets)
+    and the budget core's `erx_budget_counters` report. Add the field; until then the
+    inspector shows `pinned` as `unsupported`. `erx_info_machine` has no field for `development` or `dma_profile`, since the
+    design does not say how a boolean or a closed atom set travels in a report, so both read as clear bits; and the
+    `group` kind declares only the five attributes `erx_info_group` carries, not design-live's throttling,
+    executors, child groups or the policy's intent. `tools/lib/erx/abi_inspection.rb`'s report check compares
+    names only: nothing ties `erx_info_cpu`'s `ready_threads` count 64 to `urgency_counts`' 64 (both copies of
+    `@urgency_max + 1`), the `capacity` type's 64000 to `@cpu_limit * 1000`, a field's width to its integer type's
+    range, or says how `build`'s 8 raw bytes render as `text build_id`; require an array field exactly for a list
+    attribute, with its count, and a scalar wide enough. The check exempts a field named `id` in any report layout,
+    wider than design-abi's counting topics. design-kernel's [Threads](design-kernel.md#threads) declares
+    `erx_thread_state_t` and `erx_wait_kind_t` with `ERX_TS_*` names that clash with the generated ABI's typedefs and
+    `ERX_THREAD_STATE_*`; it should use the ABI's. `erx_backend_group_report`'s reported bits are pinned only by the
+    `function_api` guest case, not by a host test in `test/host/group_report_test.rb`.
+    """).
+  see(target: "docs/design-abi.md#inspection-schema").
+  see(target: "docs/design-kernel.md#budgets").
+  see(target: "docs/design-kernel.md#threads").
+  tag(name: :bug).
+}

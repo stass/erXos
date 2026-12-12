@@ -1,0 +1,14 @@
+item(id: :benchmarks_side_by_side_table_rendering, title: "benchmarks, the side-by-side table's rendering", severity: :medium) {
+  body(text: """
+    benchmarks, the side-by-side table's rendering (`tools/lib/erx/bench_side_by_side.rb`): a sustained
+    cell (`sched.share-equal`) prints its status and no statistic, not its longest gap or shares; a run that lacks
+    a declared cell prints `no run` for it, as for a system with no run at all, where `not reported by its run`
+    would be true; and `tools/erx bench table` reads each system's newest record even when it is a dirty run
+    whose cells are `rejected` or `not_run`, which [research-bench-02.md](research-bench-02.md) works around by
+    naming its runs. Also: `newest_runs` trusts a run directory's name for its order rather than refusing one that is
+    not its record's name; `bench table` keeps the board's systems as two parallel lists (environments and system
+    names) that one board-systems table should give; `vm.commit-touch`, the act both systems share, is not declared.
+    """).
+  see(target: "docs/research-bench-02.md").
+  tag(name: :major_initiative).
+}

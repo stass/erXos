@@ -1,0 +1,14 @@
+item(id: :console_interface_typed_ahead_input, title: "console interface, typed-ahead input", severity: :low) {
+  body(text: """
+    console interface, typed-ahead input
+    ([design-ssh.md](design-ssh.md#sessions-ttys-and-shells),
+    [design-live.md](design-live.md#paths)): a tty drops `tty_input`
+    past its bound, so a paste over SSH larger than the bound into a program
+    that is not reading loses bytes, which the tty marks as a loss, as at the console. An acknowledgement of
+    input in the console interface would let the channel open the client's
+    window only as the tty takes input.
+    """).
+  see(target: "docs/design-ssh.md#sessions-ttys-and-shells").
+  see(target: "docs/design-live.md#paths").
+  tag(name: :planned_feature).
+}

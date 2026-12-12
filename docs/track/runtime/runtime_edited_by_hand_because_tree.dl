@@ -1,0 +1,7 @@
+item(id: :runtime_edited_by_hand_because_tree, title: "runtime, `otp/erts/configure`: edited by hand, because the tree holds autoconf 2.72's...", severity: :low) {
+  body(text: """
+    runtime, `otp/erts/configure`: edited by hand, because the tree holds autoconf 2.72's output and the
+    installed autoconf is 2.73, whose output differs throughout. Each edit is also in `configure.ac`.
+    """).
+  tag(name: :bug).
+}

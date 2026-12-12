@@ -1,0 +1,14 @@
+item(id: :usb_bus_core_enumeration, title: "USB, the bus core's enumeration", severity: :medium) {
+  body(text: """
+    USB, the bus core's enumeration (`erx_usb_bus_core`, [design-usb.md](design-usb.md#ports-hubs-and-devices-the-bus-core)):
+    step 3, the language table and the manufacturer, product and serial strings, is not run, so a device's
+    inspection record has no strings, and a reattach ([Reattach](design-usb.md#reattach)) compares the speed and
+    the device and configuration descriptors but no serial: a stick of the same model answering a port reset
+    with another serial takes its functions' runs and counted ends over, though no medium (each is found
+    afresh). A failure there fails nothing, so adding it is a step between `device` and `config_head` with the
+    strings kept on the device and the serial added to `identified/3`'s parts.
+    """).
+  see(target: "docs/design-usb.md#ports-hubs-and-devices-the-bus-core").
+  see(target: "docs/design-usb.md#reattach").
+  tag(name: :bug).
+}

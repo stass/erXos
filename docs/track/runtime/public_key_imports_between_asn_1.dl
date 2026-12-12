@@ -1,0 +1,10 @@
+item(id: :public_key_imports_between_asn_1, title: "public_key, imports between ASN.1 specifications", severity: :medium) {
+  body(text: """
+    public_key, imports between ASN.1 specifications (`tools/lib/erx/runtime.rb`, `copy_sources`):
+    `lib/public_key/asn1/Makefile` records no dependency between specifications but PKCS-FRAME's members, so an edit to
+    one (`PKIX1Explicit-2009.asn1`) regenerates only its module, and its importers (OTP-PKIX, OTP-PKIX-Relaxed) keep code
+    generated from the old types. Stamp the copy over the specifications and the ASN.1 compiler's version, and remove every
+    generated source and beam when the stamp changes; that also makes `modules_with_generated_erlang` unnecessary.
+    """).
+  tag(name: :bug).
+}

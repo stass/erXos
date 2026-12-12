@@ -1,0 +1,13 @@
+item(id: :n_0_2_on_fiasco_liberx_backend_irq_c, title: "0.2 on Fiasco, `liberx/backend/fiasco/irq.c`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco/irq.c`: an ack is the holder's own `l4_irq_unmask`, so the
+    root no longer sees it, and an ack of a level line that is not bound, or whose bind waits for the group's
+    dispatcher, reaches an object with no receiver: Fiasco unmasks the line (`irq.cpp:1172-1177`), its next
+    assertion masks it again with nothing pending (`Irq_sender::_hit_level_irq`, `irq.cpp:1013-1035`), and the
+    make that follows leaves it masked until an ack the holder will not make before a delivery, so the driver
+    hangs silently. A line's holder binds into its own home group, which has a dispatcher, so the case needs a
+    line bound into a group without one. The fix by construction: refuse a waiting bind of a line or an MSI
+    (`ERX_IRQ_LINE`, `ERX_IRQ_MSI`), and say so in the design's "Interrupts and readiness".
+    """).
+  tag(name: :major_initiative).
+}

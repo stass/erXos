@@ -926,12 +926,12 @@ which OpenSSL's tests do not.
   ([Domains that call no OpenSSL](#domains-that-call-no-openssl)).
 * **The cost of `crypto` in the interpreter image**, its size and AES's
   speed without the cryptographic extension on the Pi 4, is on the watch
-  list ([docs/track/performance.dl](track/performance.dl)),
+  list ([docs/track/performance](track/performance)),
   settled by `tools/erx bench` numbers for SSH's bulk transfer.
 * **`ssl` and `inets` in every session and app.** The `session` and
   `app` scripts load them in every such domain, whether it fetches
   anything or not; what that costs a session's memory and start is on
-  the watch list ([docs/track/performance.dl](track/performance.dl)).
+  the watch list ([docs/track/performance](track/performance)).
 
 The decisions below are open:
 

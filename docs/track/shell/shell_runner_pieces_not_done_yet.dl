@@ -1,0 +1,13 @@
+item(id: :shell_runner_pieces_not_done_yet, title: "shell, the runner's pieces not done yet", severity: :low) {
+  body(text: """
+    shell, the runner's pieces not done yet: `<{...}` and `>{...}` are refused, since the
+    namespace has no path that names a pipe; a background block's redirected files close when the
+    redirection's request ends, so `{cmd &} > f` loses what `cmd` writes after that; a substitution's
+    output is bounded by the evaluator's heap alone; the first Erlang commands lack `i`
+    (`erlang/apps/erx_shell/src/erx_shell_runner.erl`), and `mount` lacks `mount FILE DIR`, a
+    package file of `/apps` mounted as its EROFS image
+    ([design-shell.md](design-shell.md#interfaces)): a package file is refused with `enotdir`, not mounted.
+    """).
+  see(target: "docs/design-shell.md#interfaces").
+  tag(name: :bug).
+}

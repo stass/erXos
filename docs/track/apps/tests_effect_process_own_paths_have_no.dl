@@ -1,0 +1,8 @@
+item(id: :tests_effect_process_own_paths_have_no, title: "`erx_quotes` tests: the effect process's own paths have no test", severity: :medium) {
+  body(text: """
+    `erx_quotes` tests: the effect process's own paths (an unknown request dropped, a redirect
+    followed within the round, a request httpc refuses at once, the tick) have no test; the HTTPS test
+    covers a value, a refused certificate and a body too big.
+    """).
+  tag(name: :planned_feature).
+}

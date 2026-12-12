@@ -1,0 +1,10 @@
+item(id: :runtime_liberx_backend_core_boot_info_c, title: "runtime, `liberx/backend/core/boot_info.c` and `liberx/system/dom_core.c`", severity: :medium) {
+  body(text: """
+    runtime, `liberx/backend/core/boot_info.c` and `liberx/system/dom_core.c`: a startup
+    limit ERTS cannot keep (`processes` not a power of two or below 1,024, `atoms` below 8,192) is
+    accepted by the manifest check and by domain creation and refused only when the domain's ERTS
+    starts, through ERTS's usage text for the minimums. One C predicate used by the argv plan,
+    `dom_limits_within` and the manifest reader would refuse it before anything is applied.
+    """).
+  tag(name: :bug).
+}

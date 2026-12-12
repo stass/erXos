@@ -1,0 +1,5 @@
+item(id: :display_monitor_for_every_relayed_input, title: "display, a monitor for every relayed input read", severity: :low) {
+  body(text: """
+    **display, a monitor for every relayed input read.** `erx_win`'s own `send/2`, under `send_read/4` and `send_flush/2`, monitors the display's grant for each relayed `kbd` or `mouse` read and flush, where its `exchange/2` monitors once per batch: two more control frames each way per read. Settled by key-to-read latency under HVF at one CPU against one monitor per connection; fix: a send that takes the caller's monitor.
+    """).
+}

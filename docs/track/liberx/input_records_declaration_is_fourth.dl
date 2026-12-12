@@ -1,0 +1,13 @@
+item(id: :input_records_declaration_is_fourth, title: "`tools/lib/erx/abi_input.rb`, Input records: the `input` declaration is a fourth...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/abi_input.rb`, [Input records](design-abi.md#input-records): the `input`
+    declaration is a fourth reader of tagged records beside the draw messages and the program and web protocols'
+    `union`s. Its term rule (`distinct!`) repeats the program grammar's case selection and its member grouping copies
+    `Draw.messages`; fold the term rules and the grouping into one shared reader. Its `rel`, `axis` and `wheel`
+    limits span their scalars' base types, so widening one takes two edits the generator checks agree; let a scalar
+    with no range be the source and derive the `ERX_INPUT_*` macros from it. `erx_input`'s `code()`, `slot()` and
+    `is_code/1` parallel the codec's field types; export those from `erx_input_codec` and name them there.
+    """).
+  see(target: "docs/design-abi.md#input-records").
+  tag(name: :stopgap_replacement).
+}

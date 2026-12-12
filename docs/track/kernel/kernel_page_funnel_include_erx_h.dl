@@ -1,0 +1,14 @@
+item(id: :kernel_page_funnel_include_erx_h, title: "Kernel page funnel, `include/erx/page.h`", severity: :medium) {
+  body(text: """
+    Kernel page funnel, `include/erx/page.h`: `erx_backing_step`
+    leaves to each caller the duties of stepping to `ERX_BACKING_DONE` or
+    `ERX_BACKING_CANCELLED` (a caller that stops early leaks its hand and an
+    admission stays counted) and of reading its existence locks for
+    `closed`. Give the stepper one caller, the backing loop that owns the
+    preemption points, with a call-graph chokepoint, and the same for
+    `erx_released_free` and the reaper's step. The members of `erx_plist_t`
+    and `erx_backing_t` are public in the header with no rule keeping other
+    files out of them; add one with P6's cross-cutting chokepoints.
+    """).
+  tag(name: :bug).
+}

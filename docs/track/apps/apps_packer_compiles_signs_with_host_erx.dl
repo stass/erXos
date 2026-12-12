@@ -1,0 +1,15 @@
+item(id: :apps_packer_compiles_signs_with_host_erx, title: "apps, `erx-app pack`: the packer compiles `lib/APP/src`, signs with the host's...", severity: :medium) {
+  body(text: """
+    apps, `erx-app pack` (`tools/lib/erx/app_pack.rb`): the packer
+    compiles `lib/APP/src`, signs with the host's development package key by default and runs the file check, but
+    does not yet run `DIR/Makefile`, with the exported SDK's `sdk.mk`, or write the build record beside
+    `NAME.app` (docs/design-packaging.md, "Building and packing"). Safe meanwhile: a missing program is refused, and a prebuilt `bin/`, or the `ebin/` of an
+    application without `src/`, enters the package as given, with whatever host paths a beam's compile
+    information holds. Also open: the packer runs the first `erlc` on PATH without checking that it is the
+    OTP release `SDK.txt` names, so a beam another release compiled fails only when the app starts; erlc's
+    environment is cleared by `Oracle::CLEAN_ERLANG_ENV`'s deny-list, which misses `ERLC_EMULATOR` and
+    `ERLC_USE_SERVER` (an allow-list spawn in `Erx::Runner` is the fix by construction); and a compile error
+    shows only as the runner's log path. Fix: add each with the SDK package.
+    """).
+  tag(name: :bug).
+}

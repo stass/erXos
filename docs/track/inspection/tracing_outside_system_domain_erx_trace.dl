@@ -1,0 +1,11 @@
+item(id: :tracing_outside_system_domain_erx_trace, title: "tracing, `erx:trace/1` outside the system domain", severity: :medium) {
+  body(text: """
+    tracing, `erx:trace/1` outside the system domain (`erlang/apps/erx/src/erx.erl`, `-define(TRACE_SCOPE, all)`;
+    `erlang/apps/erx/src/erx_trace.erl`, `domains/0` and `domain_of/1`): the trace scope is the constant `all` and
+    the traceable domains the constant `[?SYSTEM_DOMAIN]`, on the premise that every shell runs in the system
+    domain, which the session_domain QEMU suite shows false. A trace started in a session runtime claims scope
+    `all` and counts its own runtime's pids as domain 4's. Take the scope from the caller's trace facet and the
+    domain from the runtime's own domain id, and drop the comments' premise.
+    """).
+  tag(name: :bug).
+}

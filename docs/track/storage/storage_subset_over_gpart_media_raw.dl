@@ -1,0 +1,11 @@
+item(id: :storage_subset_over_gpart_media_raw, title: "storage, a `gpart` subset over `/media/raw/diskN/data`", severity: :low) {
+  body(text: """
+    storage, a `gpart` subset over `/media/raw/diskN/data`
+    ([design-newfs-msdos.md](design-newfs-msdos.md#a-blank-stick-and-partition-tables)): `create -s
+    mbr|gpt`, `add -t fat32|efi`, `show` and `destroy`, for a stick that must carry a partition table
+    for a reader that requires one. `newfs_msdos` formats a stick whole without a table. Design it when
+    somebody needs it.
+    """).
+  see(target: "docs/design-newfs-msdos.md#a-blank-stick-and-partition-tables").
+  tag(name: :planned_feature).
+}

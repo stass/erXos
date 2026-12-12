@@ -1,0 +1,8 @@
+item(id: :liberx_fiasco_backend_object_c_core, title: "liberx Fiasco backend, `object.c` and `core/handles.h`", severity: :low) {
+  body(text: """
+    liberx Fiasco backend, `object.c` and `core/handles.h`: rename the record's `ending` word
+    (`end_pending`) and `object_later` (`object_defer_end`), since `budget.c` uses "ending" for an end
+    in progress, and word the core header's comment without naming the Fiasco backend.
+    """).
+  tag(name: :bug).
+}

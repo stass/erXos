@@ -1,0 +1,9 @@
+item(id: :partial_path_lists_record_kinds_tools, title: "`tools/lib/erx/manifest.rb`, `Check#check_mode`'s partial path lists the record kinds...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/manifest.rb`, `Check#check_mode`'s partial path lists the record kinds it
+    refuses, so a record kind the grammar gains is admitted in a partial boot until someone adds it to the
+    list. Make the partial mode an allowlist of the kinds it takes, every other kind refused, keeping each
+    refused kind's reason in one table.
+    """).
+  tag(name: :stopgap_replacement).
+}

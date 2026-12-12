@@ -1,0 +1,11 @@
+item(id: :test_f2fs_oracle_guest_channel, title: "test, F2FS oracle guest's channel", severity: :medium) {
+  body(text: """
+    test, F2FS oracle guest's channel (`test/f2fs/oracle_guest.sh`,
+    `tools/lib/erx/f2fs_oracle_guest.rb`): the guest's lines share the serial console with the kernel and
+    every command's stray output, so an oops on a hostile image mid-line refuses the whole batch; a
+    virtio-serial port of its own would end that by construction. Linux's tree record is read by
+    `erx_f2fs_listing:record_reader/1`, whose malformed and mutated records an eunit property covers
+    (`erx_f2fs_listing_tests`), not a `check-fuzz` target of its own.
+    """).
+  tag(name: :bug).
+}

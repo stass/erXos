@@ -1,0 +1,8 @@
+item(id: :beamasm_unmap_whose_second_release_fails, title: "BeamAsm, `sys/erxos/erx_jit_memory.c`: an unmap whose second release fails has already...", severity: :low) {
+  body(text: """
+    BeamAsm, `sys/erxos/erx_jit_memory.c` (`erx_jit_memory_unmap`, `erx_jit_memory_map`): an unmap whose second
+    release fails has already removed the first alias, against its header's "a refused call changes nothing", and a
+    failed handle close after both maps loses the handle; the alias probe hand-encodes its return instruction.
+    """).
+  tag(name: :stopgap_replacement).
+}

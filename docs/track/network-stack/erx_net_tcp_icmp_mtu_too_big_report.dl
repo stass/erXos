@@ -1,0 +1,9 @@
+item(id: :erx_net_tcp_icmp_mtu_too_big_report, title: "erx_net TCP ICMP: an MTU a too-big report gives in SYN-SENT lowers the MSS until the...", severity: :low) {
+  body(text: """
+    erx_net TCP ICMP (`erx_tcp_icmp`, `erx_tcp_input:tcp_mss`): an MTU a too-big
+    report gives in SYN-SENT lowers the MSS until the SYN-ACK, which recomputes it from the
+    path, so the first full-size segment is lost again; FreeBSD keeps it in the host cache
+    (`tcp_hc_updatemtu`), which `erx_tcp_hostcache` will hold.
+    """).
+  tag(name: :bug).
+}

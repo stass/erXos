@@ -1,0 +1,9 @@
+item(id: :usb_key_codes_freebsd_maps_that_abi, title: "USB, `abi/formats/evdev.txt`: the key codes FreeBSD's `evdev_usb_scancodes` maps that...", severity: :low) {
+  body(text: """
+    USB, `abi/formats/evdev.txt` ([design-usb.md](design-usb.md#the-usage-table)): the key codes FreeBSD's
+    `evdev_usb_scancodes` maps that the file lacks (keypad keys, F13 to F24, `KEY_102ND`, `KEY_COMPOSE` and the others).
+    Add them, since the file holds every code erXos reads.
+    """).
+  see(target: "docs/design-usb.md#the-usage-table").
+  tag(name: :planned_feature).
+}

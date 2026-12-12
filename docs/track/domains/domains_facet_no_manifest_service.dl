@@ -1,0 +1,15 @@
+item(id: :domains_facet_no_manifest_service, title: "domains, a facet of no manifest service", severity: :medium) {
+  body(text: """
+    domains, a facet of no manifest service (`tools/lib/erx/facet_names.rb`, `UNDECLARED`;
+    [design-abi.md](design-abi.md#services-facets-and-their-parameter-schemas)): a session's `console`
+    facet, which `erx_console` hands in its create spec and `erx_session_tty` reads with `erx:cap(console)`
+    ([design-live.md](design-live.md#the-console)), is of the interface `abi/services/console.txt`
+    declares, but no system manifest service instantiates it, so the funnel takes it through a literal
+    `console` clause of its own (`erx_domain_srv:facet/3`). Instantiate it once the attenuating hand-on of
+    the facets item below lands, through which the console facet is then handed on like any recorded facet;
+    that deletes the literal clause, and `console` leaves `UNDECLARED` with `EXEMPTIONS_MAX` lowered to 0.
+    """).
+  see(target: "docs/design-abi.md#services-facets-and-their-parameter-schemas").
+  see(target: "docs/design-live.md#the-console").
+  tag(name: :bug).
+}

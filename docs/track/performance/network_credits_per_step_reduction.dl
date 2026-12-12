@@ -1,0 +1,6 @@
+item(id: :network_credits_per_step_reduction, title: "network, credits and per-step reduction accounting", severity: :low) {
+  body(text: """
+    **network, credits and per-step reduction accounting** ([design-network-stack.md](design-network-stack.md#credited-queues)): each hand-over costs an `atomics:add_get/3`, each socket step two `process_info/2` reads and an `atomics:add/3`. Settled by time per frame of a bulk transfer with and without them.
+    """).
+  see(target: "docs/design-network-stack.md#credited-queues").
+}

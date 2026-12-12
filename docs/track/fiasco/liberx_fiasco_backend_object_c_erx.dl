@@ -1,0 +1,12 @@
+item(id: :liberx_fiasco_backend_object_c_erx, title: "liberx Fiasco backend, `object.c` `erx_fiasco_object_end`", severity: :low) {
+  body(text: """
+    liberx Fiasco backend, `object.c` `erx_fiasco_object_end`: it does not itself refuse a kept
+    record (the time page, an image entry's slice); only `erx_fiasco_object_destroy_body` does. No caller
+    reaches a kept record through an end today, so the guarantee rests on each end path. An end that did
+    reach an image slice would also leave `service_task.c`'s slice cache (`task_image_slice`), which holds
+    a bare record index, naming a freed or reused record, possibly another entry's slice. Make the end
+    refuse a kept record, so the keep holds whatever calls it; no test destroys the time page's handle
+    to check destroy's own refusal (`ERX_ERIGHTS`), so add one to `native_space` with it.
+    """).
+  tag(name: :bug).
+}

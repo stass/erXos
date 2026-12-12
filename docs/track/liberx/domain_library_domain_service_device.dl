@@ -1,0 +1,21 @@
+item(id: :domain_library_domain_service_device, title: "domain library, domain service and device service, a bridge's function used during or...", severity: :medium) {
+  body(text: """
+    domain library, domain service and device service, a bridge's function used during or after its
+    failed firmware request (`otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c` `bridge_firmware_nif`,
+    `erlang/apps/erx_domain/src/erx_domain_srv.erl`, `erx_devices_pci_core.erl` `request/3`,
+    [design-fiasco.md](design-fiasco.md#the-firmware-request)): the NIF marks a bridge whose notification timed
+    out `firmware_lost` only after the request returns, and the device service's PCIe process parks a report while
+    a request is in flight (`erx_devices_pci_core:report_waits/1`), but three paths still use the bridge. Gives are
+    made by the library as each holder is created, which the domain service orders and the PCIe process does not
+    see, so a holder created during the flight is given a function whose notification then times out. The in-flight
+    state lives in the process alone, so a restart of the device service while its old worker is still in the NIF
+    takes reports again before the mark. And a holder's `open`, `master` or `reset` is decided on grantee and place
+    alone (`held_row/2`), never on the catalogue's `firmware_lost`, so a holder of a bridge whose notification timed
+    out raises its function again after the next report lowers it. Close all three by construction in the library:
+    mark the bridge's request in flight under the lock before the request, so the intake, every give and the PCIe
+    process's raises (through a predicate shared with `lowered/3`) refuse until the status lands, and the
+    process's parking can go.
+    """).
+  see(target: "docs/design-fiasco.md#the-firmware-request").
+  tag(name: :stopgap_replacement).
+}

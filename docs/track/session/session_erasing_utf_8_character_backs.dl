@@ -1,0 +1,6 @@
+item(id: :session_erasing_utf_8_character_backs, title: "session, `erlang/apps/erx/src/erx_tty.erl`: erasing a UTF-8 character backs over one...", severity: :low) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: erasing a UTF-8 character backs over one column, where FreeBSD measures it with `teken_wcwidth` and backs over two for a double-width character (`tty_ttydisc.c:889-962`).
+    """).
+  tag(name: :bug).
+}

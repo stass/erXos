@@ -1,0 +1,9 @@
+item(id: :live_host_link_files_stream, title: "live, host link's files stream", severity: :low) {
+  body(text: """
+    live, host link's files stream (`erlang/apps/erx_uart/src/erx_hostlink_files.erl`): a
+    `files_trees` configuration that is not a list of atoms is refused at each session's bridge start, one
+    crash report per session, and the host's 9P client hears nothing until its deadline; check it once when
+    `erx_hostlink` starts and refuse to start, as a bad build word does.
+    """).
+  tag(name: :bug).
+}

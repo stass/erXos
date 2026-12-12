@@ -1,0 +1,10 @@
+item(id: :boot_records_erx_record_given, title: "boot records, `-erx_record given`", severity: :low) {
+  body(text: """
+    boot records, `-erx_record given` ([design-fiasco.md](design-fiasco.md#device-records)): the record's
+    field list is kept by hand in its C writer (`erx_boot_given_words`), its room (`ERX_BOOT_GIVEN_WORDS_MAX`), its
+    Erlang reader (`erx_device_record:spec/2`, whose error clauses match a positional tuple), the native guest's
+    reader and `ProductionImage::Run::GIVEN_RECORD_WORDS`; one declared grammar would generate them.
+    """).
+  see(target: "docs/design-fiasco.md#device-records").
+  tag(name: :planned_feature).
+}

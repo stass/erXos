@@ -1,0 +1,6 @@
+item(id: :reset_is_read_back_otp_erts_emulator, title: "`otp/erts/emulator/nifs/erxos/erx_device.c`, `negotiate/2`: the reset is read back...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device.c`, `negotiate/2`: the reset is read back once, so a device that finishes its reset asynchronously gets `{error, ebusy}`; a short bounded poll would serve it.
+    """).
+  tag(name: :stopgap_replacement).
+}

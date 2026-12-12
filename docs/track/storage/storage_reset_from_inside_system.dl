@@ -1,0 +1,9 @@
+item(id: :storage_reset_from_inside_system, title: "storage, a reset from inside the system", severity: :low) {
+  body(text: """
+    storage, a reset from inside the system (open decision 1 of
+    [design-storage.md](design-storage.md#risks-and-open-questions)): the command writes both partitions' stamps before it
+    sets their flags, since a flag names nothing over a block 0 that is not the stamp.
+    """).
+  see(target: "docs/design-storage.md#risks-and-open-questions").
+  tag(name: :planned_feature).
+}

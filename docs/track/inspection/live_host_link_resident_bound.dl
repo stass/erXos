@@ -1,0 +1,15 @@
+item(id: :live_host_link_resident_bound, title: "live, host-link resident bound", severity: :medium) {
+  body(text: """
+    live, host-link resident bound
+    (`erlang/apps/erx_uart/src/erx_hostlink_session.erl`): the design's
+    "The host link" says the credit, the call window and the resident limit
+    together bound what a host can make the target hold, but a hello forgets
+    the replaced session's executing calls and a cast holds no reservation
+    once handed on, so a host that fills the window, sends a new hello and
+    repeats holds up to 32 MiB more each round. Count a replaced session's
+    outstanding calls, matched by their serial, against the next session's
+    room until their `call_done` arrives, and give a cast a reservation
+    until its handler has taken it.
+    """).
+  tag(name: :bug).
+}

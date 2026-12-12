@@ -1,0 +1,7 @@
+item(id: :dependencies_react_19_ships_no_types_so, title: "`docs/design-web.md`, Dependencies: React 19 ships no types, so the views' `.tsx` need...", severity: :low) {
+  body(text: """
+    `docs/design-web.md`, Dependencies: React 19 ships no types, so the views' `.tsx` need `@types/react`
+    and `@types/react-dom` (MIT, DefinitelyTyped) for `tsc --noEmit`; list them beside React when it lands.
+    """).
+  tag(name: :stopgap_replacement).
+}

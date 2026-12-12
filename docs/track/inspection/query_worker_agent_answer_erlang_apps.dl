@@ -1,0 +1,12 @@
+item(id: :query_worker_agent_answer_erlang_apps, title: "query worker, `erlang/apps/erx/src/erx_inspect_worker.erl`: an agent's answer the...", severity: :medium) {
+  body(text: """
+    query worker, `erlang/apps/erx/src/erx_inspect_worker.erl`: an agent's answer the worker refuses is
+    dropped but not counted where an operator can read it, which design-live.md ("The runtime agent") asks; a
+    `{principal, P}` query whose view the domain service does not give answers `{error, scope}` for P's
+    domains' paths rather than an unknown or failed status; `[domains, D]` of a domain the view lists as ended
+    answers `{error, scope}` while its record is kept; an agent's `{error, scope | unsupported}` for its own
+    `[domains, D]` becomes the whole answer rather than its runtime attributes' status; and `await/1` waits for
+    the worker with no deadline of its own, trusting the worker's `inspect_query_max`.
+    """).
+  tag(name: :bug).
+}

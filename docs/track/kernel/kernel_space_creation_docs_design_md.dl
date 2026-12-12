@@ -1,0 +1,11 @@
+item(id: :kernel_space_creation_docs_design_md, title: "Kernel space creation, `docs/design-kernel.md`", severity: :medium) {
+  body(text: """
+    Kernel space creation, `docs/design-kernel.md` ("Virtual memory"):
+    the placement base has no stated range. The design needs its window (the top
+    part of the user half, below fixed-address images and `liberx`'s fixed
+    placements, with a build check that they do not meet), its alignment and
+    entropy, its deterministic-mode value, and that kernel-user pages and the
+    random base of a position-independent image draw from the same window.
+    """).
+  tag(name: :bug).
+}

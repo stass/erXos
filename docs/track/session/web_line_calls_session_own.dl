@@ -1,0 +1,10 @@
+item(id: :web_line_calls_session_own, title: "web line, calls of the session's own", severity: :low) {
+  body(text: """
+    web line, calls of the session's own ([design-system.md](design-system.md#a-sessions-lines), "Calls of the
+    session's own"; `erlang/apps/erx_web_line/src/erx_web_line.erl`): the design has session processes call the line
+    directly, but the line serves no local call, which reaches `info/2` and is dropped. Nothing calls it yet; the
+    browser renderer adds the clause, or the design says the session reaches the line by messages.
+    """).
+  see(target: "docs/design-system.md#a-sessions-lines").
+  tag(name: :bug).
+}

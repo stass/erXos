@@ -1,0 +1,8 @@
+item(id: :runtime_envelope_takes_32_bit_domain_id, title: "Runtime, the envelope: `make_small(edep->erx_origin)` takes a 32-bit domain id for a...", severity: :low) {
+  body(text: """
+    Runtime, the envelope (edit 16; `erts_proc_sig_decode_dist`):
+    `make_small(edep->erx_origin)` takes a 32-bit domain id for a small integer, which holds
+    only on a 64-bit build; a 32-bit port needs ids bounded below its small range.
+    """).
+  tag(name: :bug).
+}

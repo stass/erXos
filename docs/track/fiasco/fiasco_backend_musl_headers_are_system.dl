@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_musl_headers_are_system, title: "Fiasco backend, `tools/lib/erx/native_root.rb`: musl's headers are system headers to...", severity: :low) {
+  body(text: """
+    Fiasco backend, `tools/lib/erx/native_root.rb`: musl's headers are system headers to the root's compile, so a compile record leaves them out and nothing audits them for the root's objects.
+    """).
+  tag(name: :stopgap_replacement).
+}

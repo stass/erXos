@@ -1,0 +1,11 @@
+item(id: :network_one_addressing_table_for_every, title: "network, one addressing table for every interface", severity: :low) {
+  body(text: """
+    network, one addressing table for every interface (`erlang/apps/erx_net/src/erx_net_sup.erl`,
+    `start_link_sup/1`; docs/design-wifi.md, "The `ether` interface and `wlan0`"): a boot link takes its
+    addressing from its entry of the `interfaces` key and a lent link (`wlan0`) always takes DHCP, the
+    default, so no operator can give a lent interface a static address. One per-name table, as FreeBSD's
+    `ifconfig_IF` lines in rc.conf, read in `start_link_sup/1`, through which both boot and offered links
+    start, would give every interface its addressing from one place. Nothing needs a static `wlan0` yet.
+    """).
+  tag(name: :planned_feature).
+}

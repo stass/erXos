@@ -1,0 +1,11 @@
+item(id: :network_erx_net_erx_net_client_3, title: "network, `erx_net` and `erx_net_client`", severity: :low) {
+  body(text: """
+    network, `erx_net` and `erx_net_client` (the socket protocol; design-network-stack, "Message sizes"): the
+    protocol's bounds are written in each module that uses them: the 64 MiB credit bound in `erx_net_admit`,
+    `erx_tcp_conn`, `erx_udp_sock`, `erx_icmp_sock` and `erx_gen_tcp_core`, the 64 KiB piece and the pieces of a push
+    in `erx_net_admit`, `erx_sock_admit`, `erx_tcp_conn`, `erx_tcp_reass` and `erx_gen_tcp_core`. Give them one source: state them in
+    `abi/services/net.txt` and generate a header both applications include, as the build's include flags already
+    let one application include another's headers.
+    """).
+  tag(name: :planned_feature).
+}

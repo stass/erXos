@@ -1,0 +1,10 @@
+item(id: :refusal_image_tools_lib_erx_release, title: "`tools/lib/erx/release_medium.rb`, `system_partition`: its refusal of an image and...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/release_medium.rb`, `system_partition`: its refusal of an image and tree larger than
+    the system partition has no test, because reaching it takes an image near the partition's 63 MiB
+    (`medium_system_sectors`), which the function reads whole and hashes. Take the partition's size from
+    `MediumImage` once and pass it through `system_partition`, `image_extent` and `image_extents`, which each read
+    it today, and test the refusal on a small partition.
+    """).
+  tag(name: :stopgap_replacement).
+}

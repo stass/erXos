@@ -1,0 +1,7 @@
+item(id: :erx_net_tcp_timers_path_mtu_black_hole, title: "erx_net TCP timers: path MTU black-hole detection, which the design says is...", severity: :low) {
+  body(text: """
+    erx_net TCP timers (`erx_tcp_timer`): path MTU black-hole detection, which the
+    design says is translated (off by default, `tcp_pmtud_blackhole_detect`), is not.
+    """).
+  tag(name: :bug).
+}

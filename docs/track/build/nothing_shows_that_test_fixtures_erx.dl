@@ -1,0 +1,6 @@
+item(id: :nothing_shows_that_test_fixtures_erx, title: "`test/fixtures/erx_device_dma_harness.c`: nothing shows that `open` and `queue_create`...", severity: :low) {
+  body(text: """
+    `test/fixtures/erx_device_dma_harness.c`: nothing shows that `open` and `queue_create` read nothing from kept memory (`mprotect` it `PROT_NONE` until `negotiate` in `next_record`), and the harness's `erx_vm_map` takes offset 0 only, so a given window at a nonzero page of its object is not exercised.
+    """).
+  tag(name: :stopgap_replacement).
+}

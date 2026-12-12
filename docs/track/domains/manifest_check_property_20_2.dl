@@ -1,0 +1,13 @@
+item(id: :manifest_check_property_20_2, title: "manifest check, property 20", severity: :medium) {
+  body(text: """
+    manifest check, property 20 (`tools/lib/erx/manifest.rb`, `check_connections`): a
+    domain's or template's `outer` budget is checked against its `connections` quota nowhere but the
+    display. Each connection's child takes 8 KiB of side header (`lane_side_data`), the lane and a
+    4 KiB bell (`ERX_DOM_BELL_BYTES`), and the system connection's child a 928-byte control slot for
+    each quota place, all from `outer`, so at 64 KiB lanes 1 MiB funds about 12 connections. A quota
+    raised to its floor can then make a run-time connection fail with `ENOMEM`. Add the clause: each
+    record's `outer` holds its system connection's child, a child for each connection its quota
+    allows and its crash area, and property 18's sum becomes this clause plus the display's areas.
+    """).
+  tag(name: :bug).
+}

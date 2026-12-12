@@ -1,0 +1,7 @@
+item(id: :desktop_stats_machine_record_whose, title: "desktop, stats: a machine record whose `memory_free` exceeds `memory_total`, two...", severity: :low) {
+  body(text: """
+    desktop, stats (`erx_desk_stats_core.erl`, `machine/4`): a machine record whose `memory_free` exceeds
+    `memory_total`, two reporters apart, gives a negative used share instead of a gap.
+    """).
+  tag(name: :planned_feature).
+}

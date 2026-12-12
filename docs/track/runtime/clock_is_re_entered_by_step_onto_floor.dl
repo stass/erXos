@@ -1,0 +1,12 @@
+item(id: :clock_is_re_entered_by_step_onto_floor, title: "clock, `approximate` is re-entered by a step onto the floor", severity: :medium) {
+  body(text: """
+    clock, `approximate` is re-entered by a step onto the floor (`erx_clock_core:state/2`): the state
+    is "the page changed and its offset is exactly the floor", so a set of exactly that offset, or a
+    sample a holder of `clock` steers onto it, makes the next sample unrestricted again, which open
+    decision 1 of [design-time.md](design-time.md#open-decisions) reserves to a reboot. Fix by
+    having `erx_clock_nif:read/0` give the page's sequence, so `approximate` is "exactly one write, and
+    offset is the floor", which no later step can restore.
+    """).
+  see(target: "docs/design-time.md#open-decisions").
+  tag(name: :security_residual).
+}

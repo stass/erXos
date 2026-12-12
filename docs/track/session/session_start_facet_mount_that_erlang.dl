@@ -1,0 +1,9 @@
+item(id: :session_start_facet_mount_that_erlang, title: "session start, `erlang/apps/erx_session/src/erx_session_app.erl`: a facet mount that...", severity: :low) {
+  body(text: """
+    session start, `erlang/apps/erx_session/src/erx_session_app.erl` (`start/2`): a
+    facet mount that fails, of `/data`, `/apps` or `/svc`, fails the `ok =` match and ends
+    the session's start, where the session could start without that path and refuse the
+    commands that need it with `enoent`.
+    """).
+  tag(name: :bug).
+}

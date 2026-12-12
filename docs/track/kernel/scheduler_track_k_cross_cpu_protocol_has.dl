@@ -1,0 +1,15 @@
+item(id: :scheduler_track_k_cross_cpu_protocol_has, title: "scheduler, Track K, the cross-CPU protocol has no model and no code. It does not block M1", severity: :high) {
+  body(text: """
+    scheduler, Track K, the cross-CPU protocol has no model and no code
+    ([Concurrency](design-scheduler.md#concurrency), `include/erx/sched.h`).
+    It does not block M1: Fiasco keeps its own dispatch, and nothing on
+    the target calls the core's pick. The first deliverable is the model the
+    design's Verification names, with the stack switch as separate steps; no
+    code calls `erx_sched_pick` across CPUs before it passes. Then transcribe
+    Fiasco's `Pending_rqq::handle_requests`, `Context::drq`, `migrate_away`,
+    `migrate_to`, `kernel_context_drq` and the kill's request wait into C17
+    against it.
+    """).
+  see(target: "docs/design-scheduler.md#concurrency").
+  tag(name: :bug).
+}

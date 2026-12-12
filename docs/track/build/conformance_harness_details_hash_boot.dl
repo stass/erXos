@@ -1,0 +1,9 @@
+item(id: :conformance_harness_details_hash_boot, title: "conformance harness details: hash and boot one copy of the image, so a rebuild during...", severity: :low) {
+  body(text: """
+    conformance harness details (`tools/lib/erx/conformance.rb`): hash
+    and boot one copy of the image, so a rebuild during the matrix cannot
+    mix images; show each failed configuration's reasons on the terminal,
+    not only in its report; split protocol lines on single spaces exactly.
+    """).
+  tag(name: :planned_feature).
+}

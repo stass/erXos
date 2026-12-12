@@ -1,0 +1,21 @@
+item(id: :file_record_walked_link_under_nofollow, title: "files, a walked-at-a-link reply to a nofollow place passes the record grammar", severity: :medium) {
+  body(text: """
+    `erx_file_grammar:decode_reply/3` takes `{walked, Field, Count, link, Qids}` at a place's last
+    name whatever the place's `link` says, though an owner answers it only where the place follows
+    its last link. An owner of another domain can so answer a `nofollow` record, and the client's
+    resolver (`erx_file_remote`) then resumes through the link, so an `lstat`- or `lchmod`-style call
+    acts on a target the owner chose. The generator's walked check (`walked_replies` in
+    `tools/lib/erx/abi_emit_record_grammar.rb`) should refuse a last-name link unless the place
+    follows, with a grammar case and a seeded fault. Beside it: `erx_file_remote`'s `make_link`
+    checks its source with a `follow` getattr and then sends the place `nofollow`, a race and a
+    round trip the place's own `link` removes; `opened/3` keeps two branches no owner answers any
+    more; `erx_fs_owner`'s `attr/1` crashes on a tree's non-integer `valid` where `eio` is the
+    answer; a create from a held link with no path answers `eloop` where a walk answers `enotdir`;
+    and the generator does not check that a named value lies past its kind's range, that a tuple
+    holding one has only integer members, or that a grant or open case is marked `owner`.
+    """).
+  see(target: "docs/design-file-requests.md#the-records-binary-form").
+  see(target: "docs/design-files.md#erlang-clients-prim_file-and-erx_file_remote").
+  tag(name: :bug).
+  closed(as: :done, note: "the generated walked check destructures the place and takes a link at its last name only when its link is follow (erx_file_grammar_tests walked_test, the old acceptance failing it); make_link sends its existing path follow and pre-checks only on an entry that is not rw (erx_file_remote_tests, one record and one reply); opened/3 lost its two dead branches; attr/1 takes only an integer valid; the rest is file_record_grammar_leftovers").
+}

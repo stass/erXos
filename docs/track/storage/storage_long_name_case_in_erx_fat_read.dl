@@ -1,0 +1,12 @@
+item(id: :storage_long_name_case_in_erx_fat_read, title: "storage, long-name case in `erx_fat_read`", severity: :low) {
+  body(text: """
+    storage, long-name case in `erx_fat_read` (`erlang/apps/erx_fat/src/erx_fat_read.erl`, `upper/1`;
+    [design-storage.md](design-storage.md#removable-media-fat)): the read core maps only ASCII letters to upper
+    case before comparing long names, where the design compares after mapping every Basic Multilingual Plane code
+    unit through a case table generated from Unicode's character database; so a name whose letters differ only by
+    a non-ASCII code unit whose simple uppercase is an ASCII letter (U+0131, U+017F) is not found, which fails safe for
+    `authorized_keys`. The FAT server, which needs the table, generates it and `upper/1` takes it.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+  tag(name: :planned_feature).
+}

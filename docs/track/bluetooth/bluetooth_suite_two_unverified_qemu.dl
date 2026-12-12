@@ -1,0 +1,8 @@
+item(id: :bluetooth_suite_two_unverified_qemu, title: "bluetooth suite, the two unverified QEMU facts", severity: :low) {
+  body(text: """
+    bluetooth suite, the two unverified QEMU facts (docs/design-bluetooth.md, "Sources"): whether bytes arriving with no
+    receive buffer posted are held or dropped, and whether a device reset drops what the chardev holds. A stand-in controller that
+    writes before the driver's start and across a `reset` settles them.
+    """).
+  tag(name: :bug).
+}

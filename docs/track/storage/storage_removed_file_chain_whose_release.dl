@@ -1,0 +1,6 @@
+item(id: :storage_removed_file_chain_whose_release, title: "storage, a removed file's chain whose release `erx_fat_alloc:free/2` refuses is lost", severity: :low) {
+  body(text: """
+    storage, a removed file's chain whose release `erx_fat_alloc:free/2` refuses is lost (`erx_media_volume:released/2`, `effect/2`, `finished/1`): the release refuses only with a finding about the chain, which the writable mount's ownership check should rule out (not traced), since a commit after `full` leaves no chain waiting and one release always fits the empty batch. If it does refuse, a clunk or a holder's end continues with the state the commit left, and a remove, rmdir or rename answers the error for a name the batch already removed; either way the table no longer names the chain, so the finish writes the clean bit over lost clusters that only a check on another machine frees. Nothing is cross-linked. Keeping the volume dirty after such a refusal would close it.
+    """).
+  tag(name: :bug).
+}

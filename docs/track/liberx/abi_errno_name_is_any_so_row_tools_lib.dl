@@ -1,0 +1,8 @@
+item(id: :abi_errno_name_is_any_so_row_tools_lib, title: "ABI, `tools/lib/erx/abi_errno.rb`: an errno name is any `e[a-z0-9]{1,15}`, so a row...", severity: :low) {
+  body(text: """
+    ABI, `tools/lib/erx/abi_errno.rb`: an errno name is any `e[a-z0-9]{1,15}`, so a row `errno eof 99` would
+    generate `#define EOF 99` against `<stdio.h>`; and `abi_errno_test.rb`'s `ERRNO_DEFINE` drops a FreeBSD define
+    of another form unnoticed, where the musl comparison counted every define.
+    """).
+  tag(name: :planned_feature).
+}

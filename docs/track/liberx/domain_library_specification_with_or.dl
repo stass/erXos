@@ -1,0 +1,11 @@
+item(id: :domain_library_specification_with_or, title: "domain library, `liberx/system/dom_core.c`: a specification with `ERX_DOM_SECRET`, or...", severity: :medium) {
+  body(text: """
+    domain library, `liberx/system/dom_core.c`: a specification
+    with `ERX_DOM_SECRET`, or a release file marked `ERX_ENTRY_SEAL`, is
+    refused with `ERX_EINVAL` until the vault exists (M11); the plan then
+    needs the sealing-page mapping and install of
+    [design-system.md](design-system.md#creating-a-domain), step 5.
+    """).
+  see(target: "docs/design-system.md#creating-a-domain").
+  tag(name: :bug).
+}

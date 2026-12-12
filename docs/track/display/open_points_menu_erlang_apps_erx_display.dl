@@ -1,0 +1,10 @@
+item(id: :open_points_menu_erlang_apps_erx_display, title: "`erlang/apps/erx_display/src/erx_wm_rio.erl`: open points of the menu", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_wm_rio.erl`: open points of the menu. A move's or resize's naming press
+    picks without raising, and a cancel keeps the pick, so the keyboard may go to a covered window; Escape while
+    the menu is held goes to the current window and leaves the menu open, which the design does not state; the
+    menu's rectangles, fixed at its press, can lie off a screen re-attached smaller while it is held, against
+    `erx_wm`'s rule that every rectangle lies within the screen.
+    """).
+  tag(name: :stopgap_replacement).
+}

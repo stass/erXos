@@ -1,0 +1,9 @@
+item(id: :device_record_fuzz_target, title: "the device record fuzz target", severity: :low) {
+  body(text: """
+    the device record fuzz target (`tools/fuzz/erx_device_record.rb`): its seeded fault
+    "keeping a drive number named twice" passes at `--seed 7` (caught at seed 1), so whether the
+    target guards drives/2's duplicate refusal depends on the seed; the generator should make a
+    repeated drive number in every run, as its other seeds' faults are made.
+    """).
+  tag(name: :bug).
+}

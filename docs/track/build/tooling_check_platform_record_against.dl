@@ -1,0 +1,10 @@
+item(id: :tooling_check_platform_record_against, title: "tooling, `tools/lib/erx/production_image.rb`: the check of a platform record against a...", severity: :low) {
+  body(text: """
+    tooling, `tools/lib/erx/production_image.rb` (`device_path_problems`): the check of a platform record
+    against a device tree reads QEMU virt's tree shape only, and runs only in the production image suite's
+    device-path step, so a wrong `ram_first` or PL011 clock in a Raspberry Pi record is never checked against
+    the board's tree. 1b-I's stage (a) writes `config.txt`'s `init_uart_clock` from the record; check the Pi's
+    record against its device tree (nodes under `/soc`, the firmware's clocks) there.
+    """).
+  tag(name: :stopgap_replacement).
+}

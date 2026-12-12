@@ -1,0 +1,12 @@
+item(id: :bench_pi_4_http_boot_stager, title: "bench, the Pi 4's HTTP boot stager", severity: :medium) {
+  body(text: """
+    bench, the Pi 4's HTTP boot stager (scripts outside the tree, `pi4_http_stage.rb` and `pi4_http_serve.rb`;
+    [design-bench.md](docs/design-bench.md#the-network-boot-the-stager-drives)): the stager reads the signing key with
+    no check but its size and renames `boot.img` and then `boot.sig` into the served directory, so a download between
+    the two renames gets one build's signature and the other's image; the server resolves its directory once, at its
+    start, and serves every regular file in it whose name fits its grammar. `Netboot`'s HTTP form and `tools/erx
+    netboot serve` replace both.
+    """).
+  see(target: "docs/design-bench.md#the-network-boot-the-stager-drives").
+  tag(name: :planned_feature).
+}

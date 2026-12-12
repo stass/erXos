@@ -1,0 +1,6 @@
+item(id: :live_sends_watch_whole_set_at_each, title: "live, `tools/erx watch --ssh` sends the watch's whole set at each change", severity: :low) {
+  body(text: """
+    **live, `tools/erx watch --ssh` sends the watch's whole set at each change** ([design-live.md](design-live.md#one-load-three-routes)): the SSH route has no missing-blob exchange, so a watch over a large directory sends every module it compiled at every change, and `ssh`'s connection setup adds to each. Settled by timing a watch of 50 modules over SSH to a Raspberry Pi 4: kept if a change loads in under 2 s, and otherwise brought back to the design.
+    """).
+  see(target: "docs/design-live.md#one-load-three-routes").
+}

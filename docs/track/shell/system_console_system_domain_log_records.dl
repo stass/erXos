@@ -1,0 +1,10 @@
+item(id: :system_console_system_domain_log_records, title: "system console, `erx_console:system_source/1`: the system domain's log records take...", severity: :medium) {
+  body(text: """
+    system console, `erx_console:system_source/1`: the system domain's log records take
+    the line's principal, which the console learns from the domain service at its first session
+    start, so records before the service has built the boot's configured domains say `principal
+    unknown`, and a release login will make the line's principal a user's. Give the system domain's log records the system principal
+    apart from the line's principal, once the domain service has named it.
+    """).
+  tag(name: :bug).
+}

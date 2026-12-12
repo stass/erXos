@@ -1,0 +1,12 @@
+item(id: :funnel_down_is_matched_by_reference, title: "funnel, a 'DOWN' is matched by reference alone", severity: :low) {
+  body(text: """
+    funnel, a 'DOWN' is matched by reference alone (`liberx/erx_funnel.c`, the target rule for
+    `ERX_FUNNEL_PAYLOAD_MONITOR_P_EXIT`; ERTS's `erl_proc_sig_queue.c`): the funnel checks that a monitor
+    exit's `from` is the sending domain's and that its reference is the receiver's node's, but not that the
+    monitor was set up towards that domain, so a domain that learned or guessed a monitor's reference
+    (ERTS's references are counter-based) could end another domain's monitor with a 'DOWN' of its own pid, which the receiver drops (`erx_session_relay` matches pid
+    and reference) while ERTS has removed the monitor; the relay's watch of a master in another domain would
+    then hang nothing up. Phase 2's kernel checks the monitor's connection.
+    """).
+  tag(name: :security_residual).
+}

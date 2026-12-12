@@ -1,0 +1,6 @@
+item(id: :crypto_cost_in_interpreter_image, title: "crypto, the cost of `crypto` in the interpreter image", severity: :medium) {
+  body(text: """
+    **crypto, the cost of `crypto` in the interpreter image.** The interpreter image links `crypto`'s and `asn1rt_nif`'s NIFs and OpenSSL's `libcrypto`, which command domains, and in deterministic mode every domain but the system domain, map; on the Pi 4, if it lacks the cryptographic extension (unverified), AES runs in OpenSSL's NEON code ([design-crypto.md](design-crypto.md#risks-and-open-questions)). Settled by the interpreter image's size beside the system image's, and `ssh -T host cat` over 64 MiB with each offered cipher from interpreter and BeamAsm domains, on QEMU `virt` under HVF and the Pi 4. ChaCha20-Poly1305, first in SSH's list, already serves clients that offer it.
+    """).
+  see(target: "docs/design-crypto.md#risks-and-open-questions").
+}

@@ -1,0 +1,11 @@
+item(id: :runtime_interpreted_receive_skips, title: "Runtime, an interpreted receive skips priority messages that arrive while its match runs", severity: :medium) {
+  body(text: """
+    Runtime, an interpreted receive skips priority messages that arrive while its match runs
+    (`otp/erts/emulator/beam/erl_proc_sig_queue.c`, `msgq_finish`, edit 78): `msgq_hand_out` leaves the save pointer at the
+    first message, so a priority message inserted meanwhile gets no continuation marker, and the walk back to the held
+    message passes it without matching it; the receive then waits for its timeout although a matching message is queued.
+    Only a process that made a priority alias receives such messages. Fix: restart from the first message when the
+    priority region gained messages since the hand-out, or hold the position so the stock insertion logic applies.
+    """).
+  tag(name: :bug).
+}

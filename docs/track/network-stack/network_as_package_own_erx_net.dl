@@ -1,0 +1,15 @@
+item(id: :network_as_package_own_erx_net, title: "network, `erx_net` as a package of its own", severity: :medium) {
+  body(text: """
+    network, `erx_net` as a package of its own (N12 of
+    [design-network-stack.md](design-network-stack.md#requirements)):
+    lay `erlang/apps/erx_net` out by seam (`src/`, `erxos/`, `portable/`,
+    `c_src/`, `test/`); move the stack's tests, fuzz targets and explorer
+    from `test/erlang`, and the harnesses of `c_src/`'s cores from
+    `test/fixtures`, into the app's `test/`, runnable on stock OTP from the
+    app alone; drop `erx` from `erx_net.app.src`'s applications; put erXos's license notice beside `NOTICE-freebsd`; create
+    `erlang/apps/erx_net_client`; and add the build check of N12, which
+    covers `c_src/`'s `#include` lines too, with its seeded violation.
+    """).
+  see(target: "docs/design-network-stack.md#requirements").
+  tag(name: :planned_feature).
+}

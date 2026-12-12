@@ -1,0 +1,9 @@
+item(id: :device_nif_target_sources_are_tools_lib, title: "`tools/lib/erx/native_irq.rb`, `DEVICE_NIF`: the device NIF's target sources are...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/native_irq.rb`, `DEVICE_NIF`: the device NIF's target sources are listed there and again in
+    `otp/erts/emulator/Makefile.in`'s objects, and nothing keeps the two in step; a new NIF source added to the Makefile
+    alone passes `make check` and breaks only the native_irq suite's link. Keep the list in one checked-in source that
+    both builds read.
+    """).
+  tag(name: :bug).
+}

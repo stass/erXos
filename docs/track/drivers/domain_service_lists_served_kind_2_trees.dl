@@ -1,0 +1,6 @@
+item(id: :domain_service_lists_served_kind_2_trees, title: "domain service, `served_kind/2`: `Trees` lists the", severity: :low) {
+  body(text: """
+    domain service, `served_kind/2` (`erlang/apps/erx_domain/src/erx_domain_srv.erl`, `init`): `Trees` lists the
+    """).
+  tag(name: :bug).
+}

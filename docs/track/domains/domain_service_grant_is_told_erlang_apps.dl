@@ -1,0 +1,11 @@
+item(id: :domain_service_grant_is_told_erlang_apps, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_mints.erl`: a grant is told a...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_mints.erl` (`grant_limits/2`):
+    a grant is told a files or an input grant by its service name alone (`files`, `inputs`), though names are
+    unique only per server, so a files grant of one server named like another server's input service is minted and
+    held read-only; the interface would better come from one `{Server, Name} => Interface` map, which
+    `erx_domain_srv` builds for the facets answer, and read-only from a declaration of `abi/services/input.txt`
+    rather than from the Erlang that names `?ERX_SERVICE_INPUT`.
+    """).
+  tag(name: :stopgap_replacement).
+}

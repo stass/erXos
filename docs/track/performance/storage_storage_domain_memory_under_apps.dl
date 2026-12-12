@@ -1,0 +1,8 @@
+item(id: :storage_storage_domain_memory_under_apps, title: "storage, the storage domain's memory under apps' `data` grants", severity: :low) {
+  body(text: """
+    **storage, the storage domain's memory under apps' `data` grants.** Each app's `data` grant takes the
+    files interface's quantities (`in_flight 16`, 2 MiB heap) and 64 KiB writes, beside the domain's at-rest
+    30 MiB; four apps writing at once may push it past its budget. Settled by measuring the domain's memory
+    with two fixture apps of the kiosk suite's data cell writing 64 KiB files in a loop.
+    """).
+}

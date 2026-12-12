@@ -1,0 +1,6 @@
+item(id: :network_refused_sender_notification, title: "network, the refused sender's notification against the bell", severity: :medium) {
+  body(text: """
+    **network, the refused sender's notification against the bell** ([design-runtime.md](design-runtime.md#connections-in-erts)): a socket process refused a send waits for `{erx_lane_ready, Node}`, which edit 67 sends where ERTS resumes a suspended sender; without the edit, a bell process per destination makes a suspending no-op send, a lane frame per round and a local message each way per refusal. Settled by a 64 MiB bulk send and rr-64 with the owner in a test domain on QEMU under HVF and a lane small enough to pass the busy limit: throughput, refusals per MiB and time from the queue falling under the limit to the next accepted send. The edit stays only if it beats the bell beyond the rounds' spread; otherwise it is removed and the bell takes its place.
+    """).
+  see(target: "docs/design-runtime.md#connections-in-erts").
+}

@@ -1,0 +1,10 @@
+item(id: :kernel_abi_status_codes, title: "kernel ABI, status codes", severity: :low) {
+  body(text: """
+    kernel ABI, status codes: `ERX_EDEAD` carries two meanings (a
+    dropped caller and a dead target). Split it, or state why one code
+    serves both
+    ([design-kernel.md](design-kernel.md#calling-convention-and-status-codes)).
+    """).
+  see(target: "docs/design-kernel.md#calling-convention-and-status-codes").
+  tag(name: :bug).
+}

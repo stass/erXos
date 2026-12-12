@@ -1,0 +1,14 @@
+item(id: :domain_library_liberx_system_dom_boot, title: "domain library, `liberx/system/dom_boot_view.c`, `boot_devices`", severity: :medium) {
+  body(text: """
+    domain library, `liberx/system/dom_boot_view.c`, `boot_devices`:
+    the refusal of a split unit says which relation met (a register page or an
+    interrupt line) but not which two devices or which line, where
+    [design-shared-devices.md](design-shared-devices.md#refusals) names
+    both devices. Record the pair's two entry indices in the view, print them
+    from `tools/host/dom_plan.c`, map them to device paths and the line in
+    `Manifest` `check_plans`, and have the root's log line print both paths from
+    the manifest's strings; assert the names in `test/host/dom_planner_test.rb`.
+    """).
+  see(target: "docs/design-shared-devices.md#refusals").
+  tag(name: :bug).
+}

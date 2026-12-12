@@ -1,0 +1,24 @@
+item(id: :network_autosized_buffers_hold_grant_room, title: "network, autosizing: a few fast peers hold a grant's growth half, idle or not, and a refused connection never autosizes again", severity: :medium) {
+  body(text: """
+    network, buffer autosizing (`erx_tcp_autorcvbuf`, `erx_tcp_output:sndbuf_autoscale/2`,
+    `erx_net_grant_core`): growth together takes at most half a grant's `buffers`, so new
+    connections always find the other half, but each growth stays charged for the connection's
+    life, since a buffer never shrinks. A remote peer that sends fast (receive autosizing, to about
+    1.6 MiB a connection) or reads fast from large answers (send autosizing, to about 1.78 MiB) on
+    about five connections receiving, or three grown both ways, holds the default grant's 8 MiB
+    growth half, idle or not, and the domain's other connections then keep their initial windows;
+    a connection refused once never autosizes again, even when room frees. Worse for active
+    opens: a connect opens at 32 KiB and 64 KiB and `tcp_mss` then rounds both up to whole
+    segments, which the grant counts as growth (an accepted connection opens already rounded),
+    so a connect made while the half is held is refused that rounding and born with autosizing
+    off for good (erx_tcp's `{buffer, Kind, refused}`). Count a connection's first rounding as
+    opened size. An owner that does not read grows its buffer as fast
+    (FreeBSD's own TODO, tcp_input.c:1453-1454), and what its socket process has no credit for
+    waits in the network domain, within the grant's limit (the sum across grants is
+    `network_grant_limits_net_facet_row_are`). Possible fixes: shrink a buffer back to its initial
+    size when it is empty and the connection idle, and let a refused connection ask again once
+    growth room frees.
+    """).
+  see(target: "docs/design-network-stack.md#sockets-act-for-one-domain").
+  tag(name: :security_residual).
+}

@@ -1,0 +1,8 @@
+item(id: :input_drivers_count_toward_display, title: "`erlang/apps/erx_fb/src/erx_fb_sup.erl`: the input drivers count toward the display...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_fb/src/erx_fb_sup.erl`: the input drivers count toward the display supervisor's restart
+    intensity (3 in 60 s), so an input device that breaks its queue four times a minute ends the display domain.
+    A `one_for_one` supervisor of its own for the input drivers would end input alone.
+    """).
+  tag(name: :security_residual).
+}

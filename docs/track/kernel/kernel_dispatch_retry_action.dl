@@ -1,0 +1,11 @@
+item(id: :kernel_dispatch_retry_action, title: "kernel dispatch, the retry action", severity: :medium) {
+  body(text: """
+    kernel dispatch, the retry action: the generator gives only a
+    call declared `retry` a handler that takes `erx_sys_action_t`. The
+    generated dispatch loop that runs such a call again from its capability
+    lookup, and the build check that only the send's path returns
+    `ERX_SYS_ACTION_RETRY`, with a seeded second returner failing it, land
+    with erXos's kernel's dispatch and IPC send path (Track K).
+    """).
+  tag(name: :planned_feature).
+}

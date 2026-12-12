@@ -1,0 +1,15 @@
+item(id: :storage_release_image_across_domains, title: "storage, the release image across domains", severity: :low) {
+  body(text: """
+    storage, the release image across domains (`liberx/system/dom_apply.c`,
+    `erlang/apps/erx_blk/src/erx_blk_service.erl`, `erx_blk_image.erl`): with the block
+    unit held by the storage domain, no image window is served
+    ([design-fiasco.md](design-fiasco.md#the-booted-slot)): the storage domain's
+    namespace holds no manifest, and `erx_blk_image` picks only windows the system domain
+    holds. Nothing outside tests reads `/images/release` yet. When a reader appears, have
+    the domain library write each image window's placement (image name, format, extent)
+    into the holder's boot page beside `-erx_record boot`, and have `erx_blk_image` read those
+    words instead of the manifest file.
+    """).
+  see(target: "docs/design-fiasco.md#the-booted-slot").
+  tag(name: :planned_feature).
+}

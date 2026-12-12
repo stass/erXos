@@ -1,0 +1,9 @@
+item(id: :shell_ping_without_or_runs_until, title: "shell, `ping`: a ping without `-c` or `-t` runs until interrupted, and `Ctrl-C` ends...", severity: :medium) {
+  body(text: """
+    shell, `ping` (`erlang/apps/erx_shell/src/erx_cmd_ping.erl`): a ping without `-c` or `-t`
+    runs until interrupted, and `Ctrl-C` ends it without its statistics, because an Erlang command gets
+    no `SIGINT` to catch: FreeBSD's ping writes the statistics and exits on it. Deliver the interrupt to
+    an Erlang command as a message it may handle, and have ping write its statistics then.
+    """).
+  tag(name: :bug).
+}

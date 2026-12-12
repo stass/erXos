@@ -1,0 +1,6 @@
+item(id: :storage_boot_image_stays_in_ram_for, title: "storage, the boot image stays in RAM for the whole boot", severity: :medium) {
+  body(text: """
+    **storage, the boot image stays in RAM for the whole boot.** The development Pi 4 boot image is 68 MB ([docs/track](docs/track), storage and images), and every domain's and session template's release lies in it, the full layout 0.2 ships; the design's placement keeps only the rescue set there and moves the rest of every other release to the system partition ([design-storage.md](design-storage.md#data-model), `storage_platforms_pi_4_boot_image` in [docs/track](docs/track)). Measure, on the Pi 4 card's image, each archive entry's bytes grouped by application, the system domain's library tree against the domains', and the releases' share of `root_memory` on the production and kiosk images; then free RAM after boot with the duplicate OTP files and the second OpenSSL removed. Fixes if it crowds out domains: deduplicate shared files and link OpenSSL once; the placement measures how much the small boot image frees.
+    """).
+  see(target: "docs/design-storage.md#data-model").
+}

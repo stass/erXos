@@ -1,0 +1,14 @@
+item(id: :upstream_erts_signals_process_monitor_is, title: "upstream, ERTS signals: a process monitor is held as its scheduler's pending signal...", severity: :low) {
+  body(text: """
+    upstream, ERTS signals (`otp/erts/emulator/beam/erl_bif_info.c`, `is_process_alive_1`): a
+    process monitor is held as its scheduler's pending signal until the monitoring process sends
+    that target another signal, creates another process monitor or is scheduled out
+    (`proc_queue_signal` in `erl_proc_sig_queue.c`), and `is_process_alive/1`'s fast path answers
+    without sending it. `erlang:monitor(process, P)` followed by `is_process_alive(P)` can answer
+    `true` and the monitor then report `noproc`, against the guarantee `is_process_alive/1`
+    documents (every earlier signal from the caller reaches P before the check); seen on the stock
+    OTP 29.1.2 oracle build. When the caller's pending signal is to P, take the trap path or send
+    it first (`erts_proc_sig_send_pending`), and report it upstream.
+    """).
+  tag(name: :bug).
+}

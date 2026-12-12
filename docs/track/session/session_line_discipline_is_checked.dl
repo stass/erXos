@@ -1,0 +1,6 @@
+item(id: :session_line_discipline_is_checked, title: "session, `test/erlang/erx_tty_tests.erl`: the line discipline is checked against its...", severity: :medium) {
+  body(text: """
+    session, `test/erlang/erx_tty_tests.erl`: the line discipline is checked against its own reference only; the differential run against a host pseudo-terminal with the same `termios` (`docs/design-live.md`, "Verification and testing", "The line discipline") is not built.
+    """).
+  tag(name: :bug).
+}

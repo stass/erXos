@@ -1,0 +1,12 @@
+item(id: :shell_every_directory_line_prints_since, title: "shell, `ls -l`: every directory's `total` line prints `-`, since the file information...", severity: :low) {
+  body(text: """
+    shell, `ls -l` (`erlang/apps/erx_shell/src/erx_cmd_ls.erl`, `print/5`): every directory's
+    `total` line prints `-`, since the file information it reads carries no block count; FreeBSD's
+    `ls` sums each entry's `st_blocks`. Seen on a FAT stick under `/media/disk0/s1`, but the same on
+    every tree. `erx_file_remote` asks each `getattr` for `blocks`, but `file_info/2` there builds
+    OTP's `#file_info{}`, which has no field for it, as stock's `prim_file` drops `st_blocks`; so
+    `ls` needs a field for it in that record (`otp/lib/kernel/include/file.hrl`, a change to OTP's
+    public record) or another read of it, and each file server's `getattr` must answer it.
+    """).
+  tag(name: :bug).
+}

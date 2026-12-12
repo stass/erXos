@@ -1,0 +1,5 @@
+item(id: :contiguous_object_is_liberx_backend, title: "`liberx/backend/fiasco/vm.c`, `liberx/backend/core/vm_table.c`: a contiguous object is...", severity: :low) {
+  body(text: """
+    `liberx/backend/fiasco/vm.c`, `liberx/backend/core/vm_table.c`: a contiguous object is a table of pages like any other, so mapping or revoking a 16 MiB one is 4,096 per-page steps and `l4_task_map` or unmap calls where one flexpage of the run's order could do; the device NIF maps each device's memory once, at open. Settled by mapping and unmapping a 16 MiB contiguous object on QEMU `virt` under HVF.
+    """).
+}

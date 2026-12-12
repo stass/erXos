@@ -1,0 +1,14 @@
+item(id: :shell_console_who_may_take_console, title: "shell and console, who may take the console", severity: :low) {
+  body(text: """
+    shell and console, who may take the console: any process of the
+    system domain may call `erx_console:run_shell/1`, which gives a group
+    of its choosing the operator's keystrokes, or `erx_console:write/1`,
+    which puts raw bytes on the line past `prim_tty`, the escaping and
+    the hidden groups' policy (a command shell under another one still
+    writes). Acceptable while development builds run trusted code only;
+    tie both to the current group, and add a chokepoint check of
+    `write/1`'s callers, before the security closure
+    (`erlang/apps/erx/src/erx_console.erl`).
+    """).
+  tag(name: :security_residual).
+}

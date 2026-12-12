@@ -1,0 +1,13 @@
+item(id: :desktop_stats_declares_no_path_so_abi, title: "desktop, stats: `abi/inspection.txt` declares no `[domains, Id, connections]` path, so...", severity: :low) {
+  body(text: """
+    desktop, stats (`erlang/apps/erx_desk/src/erx_desk_stats_core.erl`,
+    [design-desktop-programs.md](design-desktop-programs.md#what-it-reads)): `abi/inspection.txt` declares no
+    `[domains, Id, connections]` path, so the inspector answers it `{error, scope}`, as for a path that names
+    nothing, and every domain's frames show that error. Declared with no collector, it answers `unsupported`, as
+    the design says. The core reads that record's `frames` attribute, a count of frames accepted on each lane;
+    design-live puts the per-lane counts on `[domains, Id, connections, Peer]`, so the declaration settles which
+    record stats reads.
+    """).
+  see(target: "docs/design-desktop-programs.md#what-it-reads").
+  tag(name: :planned_feature).
+}

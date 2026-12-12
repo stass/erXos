@@ -1,0 +1,10 @@
+item(id: :where_threads_run_abi_inspection_txt, title: "`abi/inspection.txt`, where threads run", severity: :low) {
+  body(text: """
+    `abi/inspection.txt`, where threads run ([design-runtime.md](design-runtime.md#cpus-and-threads)):
+    the `group` kind's `capacity_first` beside `cpuset` and `capacity_mcpu`, and the `thread` kind's `cpu`, the
+    CPU the root started it on (`service_sched_param`, `liberx/backend/fiasco/service.c`) or its home on
+    erXos's kernel, are not shown yet.
+    """).
+  see(target: "docs/design-runtime.md#cpus-and-threads").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,18 @@
+item(id: :apps_manifest_check_property_19_tools, title: "apps, the manifest check's property 19, `tools/lib/erx/manifest.rb`", severity: :high) {
+  body(text: """
+    apps, the manifest check's property 19
+    ([design-packaging.md](design-packaging.md#the-builds-check)), `tools/lib/erx/manifest.rb`: the
+    manifest check reads the `apps`, `package` and `signer` rows, derives the app template
+    (`DomainStartup::APP_TEMPLATE`, of the `limits session` record), the `packages` rows and the template's row
+    of each service of the row, packs the template and its rows as indices that the boot view checks, and
+    checks clauses 1, 3, 6 and 7's `tree apps`. QEMU virt's development manifest carries an `apps` row and the
+    site and narrow manifests leave it out. What remains, each with its seeded violation: the `apps` rows of
+    the `apps` service, and clause 7's refusal of a source facet naming it, which wait for that service;
+    clause 4, which needs `app_memory_default` for property 12's planner; the rest of clause 5: the enabled
+    packages' session outer budgets in the `apps` budget sum, an enabled row meeting property 17's display
+    and planning clauses, and admission on the host (`erx_app_admit:admit/4` on the packed manifest);
+    clause 1's inspect scope; clause 2's counts in the principal table and the session-name atoms.
+    """).
+  see(target: "docs/design-packaging.md#the-builds-check").
+  tag(name: :major_initiative).
+}

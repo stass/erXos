@@ -1,0 +1,11 @@
+item(id: :n_1b_i_stage_board_pass_framebuffer, title: "1b-I's stage, the board pass, the framebuffer", severity: :medium) {
+  body(text: """
+    1b-I's stage (a) (docs/research-rpi4-board-pass.md), the board pass, the framebuffer
+    (`liberx/backend/fiasco/runtime_entry.c`, `framebuffer_give`): unverified is whether sigma0 grants the
+    VideoCore's memory, the `framebuffer` row's window in `config/platforms/raspi4b.json`, as I/O memory, which
+    `erx_mem_create_physical` needs; if not, the root stops with "the backend refused the framebuffer's pages".
+    The board's console shows the root's line: `framebuffer WxH STRIDE FORMAT`, or `framebuffer absent outside
+    BASE SIZE`, which says where the firmware put the framebuffer, so the row's window is moved over it.
+    """).
+  tag(name: :stopgap_replacement).
+}

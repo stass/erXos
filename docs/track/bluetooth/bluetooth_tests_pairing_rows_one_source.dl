@@ -1,0 +1,9 @@
+item(id: :bluetooth_tests_pairing_rows_one_source, title: "Bluetooth tests, the pairing rows' one source", severity: :medium) {
+  body(text: """
+    Bluetooth tests, the pairing rows' one source (`BleBumblePair.rows`/`copier`, `BtDomain#pair_rows`/`#copier`):
+    the window/mode/level table and the key-store names are written in both; one `Cells.rows(addresses, directory)`
+    with each caller's address table would leave one copy. The checkpoint is an open Hash whose `verify_seconds` the
+    board run ignores; a `Data` type with named fields would say which keys each runner takes.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :draw_connection_erlang_apps_erx_win_src, title: "`erlang/apps/erx_win/src/erx_draw_conn.erl`, The draw connection", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_win/src/erx_draw_conn.erl`, [The draw connection](design-display.md#the-draw-connection):
+    a connection ends only with its window's holder; a window ended otherwise (its directory removed, its display
+    lost) leaves it running, each present failing with `EIO`. End it when a present answers that the window is gone.
+    """).
+  see(target: "docs/design-display.md#the-draw-connection").
+  tag(name: :stopgap_replacement).
+}

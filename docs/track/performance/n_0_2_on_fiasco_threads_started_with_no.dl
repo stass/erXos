@@ -1,0 +1,6 @@
+item(id: :n_0_2_on_fiasco_threads_started_with_no, title: "0.2 on Fiasco, threads started with no mask share one CPU", severity: :medium) {
+  body(text: """
+    **0.2 on Fiasco, threads started with no mask share one CPU** (`liberx/backend/fiasco`, [design-fiasco.md](design-fiasco.md#scheduling)): Fiasco places a thread on its home CPU or the starter's if the mask holds it (`scheduler.cpp:96-103`) and never moves it, so ERTS schedulers started with no affinity all run on one CPU of the domain's set. Settled by a CPU-bound load across every scheduler of a domain whose set holds four CPUs, recording each CPU's busy time. Fixes: the root spreads a no-mask thread over its domain's set at start (round robin within the narrowing function), or ERTS binds its schedulers.
+    """).
+  see(target: "docs/design-fiasco.md#scheduling").
+}

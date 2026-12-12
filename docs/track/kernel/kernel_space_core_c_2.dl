@@ -1,0 +1,16 @@
+item(id: :kernel_space_core_c_2, title: "Kernel space core, `kernel/core/space.c`", severity: :medium) {
+  body(text: """
+    Kernel space core, `kernel/core/space.c`: K27 asks that every
+    stop of a space be made by, or start, one of the two walks, but
+    `erx_space_stop` stops one space and leaves starting the walk to each
+    caller (the stop call, the last thread's exit, `ERX_EXIT_NOTHREAD`,
+    the destroy). Fold the root's stop into `erx_stop_walk_begin(walk,
+    root, status, stopper)`, reporting whether it stopped the root, and
+    drop the single-space stop, so every stop has its walk by
+    construction. Likewise the threads' order (new threads at the front,
+    killed ones at the end) is the caller's, and `erx_stop_step` trusts
+    the caller's report of the first thread; move the thread list into the
+    core with WP25.
+    """).
+  tag(name: :bug).
+}

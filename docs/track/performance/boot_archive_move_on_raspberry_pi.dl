@@ -1,0 +1,5 @@
+item(id: :boot_archive_move_on_raspberry_pi, title: "boot, the archive move on the Raspberry Pi", severity: :low) {
+  body(text: """
+    **boot, the archive move on the Raspberry Pi.** When the stand-in root lands on the archive, bootstrap moves the archive (about 60 MiB and more) behind it (`move_archive` in `fiasco/bootstrap/server/src/erx_image.cc`, docs/design-fiasco.md "Boot handoff") before the kernel starts; on the Pi the first stage may run with MMU and data cache off (`Cache::Data::enabled()`), unverified. Settled on the Pi 4 by the serial log's time from the move line to the kernel's banner, with and without the move. Fixes if it costs seconds: move with the data cache on, or link the Pi's root above its single file.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :bluetooth_tests_board_pairing_run, title: "Bluetooth tests, the board's pairing run's timeouts", severity: :medium) {
+  body(text: """
+    Bluetooth tests, the board's pairing run's timeouts (`tools/lib/erx/ble_bumble_pair.rb`,
+    `BtPairPeer::Session`): only the harness's own read deadline is reported `timed out`; the peer's own deadlines
+    (scan, connect, Security Request, control line) arrive as `failed REASON` events, a peer's slow exit raises a plain
+    error, and a window ended by the SMP timer because the operator pasted the passkey late is `failed`. A closed
+    `timedout WHAT` event in pair_peer.py's protocol, mapped to `BtPairPeer::Timeout`, would report them as timed out.
+    """).
+  tag(name: :planned_feature).
+}

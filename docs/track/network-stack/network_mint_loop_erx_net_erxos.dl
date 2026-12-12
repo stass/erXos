@@ -1,0 +1,12 @@
+item(id: :network_mint_loop_erx_net_erxos, title: "network, `erx_net_erxos` mint loop", severity: :medium) {
+  body(text: """
+    network, `erx_net_erxos` mint loop (`mint/2`, `count/2`, `mint_one/2`,
+    `mint_counts/0`): no host test drives the loop itself. The tests cover
+    `erx_net_admit:mint/2` and `erx_net:mint_grant/4`, but not that the loop answers a
+    system-grantee refusal and a `noconnection` through `erx_facet:minted/2`, counts refused
+    and unknown messages under the right keys, and answers `counts`. Move the loop's decision
+    into a pure function returning the reply and the next counts, and test it, or run the loop
+    on the host with stand-ins for `erx_facet`, `erx_connections` and `erx_kernel_records`.
+    """).
+  tag(name: :bug).
+}

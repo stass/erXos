@@ -1,0 +1,15 @@
+item(id: :benchmarks_linux_guest_under_hvf_tools, title: "benchmarks, Linux's guest under HVF, `tools/lib/erx/linux_guest.rb`...", severity: :medium) {
+  body(text: """
+    benchmarks, Linux's guest under HVF ([design-bench.md](design-bench.md#linuxs-guest)),
+    `tools/lib/erx/linux_guest.rb`, `bench/peer/erx_peer_bench.c`: the guest boots in a session; what remains is
+    that no seeded hang shows `/init`'s deadline killing the program and powering off, and nothing in `make check`
+    compiles `bench/linux/init.c` (it builds only with the fetched lock); that `NewcArchive.member` builds the header from positional fields; whether `shm_open` under `/dev/shm` needs no
+    mount and what `panic=-1` does are still unverified. From the review: the record's `flags` are the compile
+    step's alone, with `MUSL_DEV` standing for the package's path, and miss the link step and `ld.lld`'s version;
+    the guest's refusal does not name `ERX_CLANG`, `ERX_LLD` or the compiler-rt pin its build needs; the QEMU
+    environment map, the per-boot directory name and the compiler's version line are each written by more than
+    one guest (`linux_guest.rb`, `l4re_bench.rb`, `bench_landing.rb`, `bench_g3.rb`, `bench_g5.rb`).
+    """).
+  see(target: "docs/design-bench.md#linuxs-guest").
+  tag(name: :major_initiative).
+}

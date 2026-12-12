@@ -1,0 +1,12 @@
+item(id: :network_stack_inspection_no_inspection, title: "network stack, inspection: no inspection path shows a DHCP interface's lease, its...", severity: :medium) {
+  body(text: """
+    network stack, inspection (`erx_net`, `abi/inspection.txt`,
+    [design-network-stack.md](design-network-stack.md)): no inspection path shows a DHCP interface's
+    lease, its routes or its ARP table, and root's session has no netstat, route or arp. Reading them on
+    a board took erl in the system domain evaluating fun-free expressions in the network domain. State
+    the system observes is an inspection path declared in `abi/inspection.txt` and shown at `/proc`:
+    declare one for the network stack's interfaces, leases, routes and neighbours.
+    """).
+  see(target: "docs/design-network-stack.md").
+  tag(name: :bug).
+}

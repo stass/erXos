@@ -1,0 +1,10 @@
+item(id: :dma_check_device_nif_simplicity_pass, title: "DMA check and device NIF, simplicity pass", severity: :low) {
+  body(text: """
+    DMA check and device NIF, simplicity pass (CLAUDE.md, "Checks stay few and earn their place"): the DMA
+    check is past the 1,000-line mark (`erx_device_ledger.c`, `erx_device_sequencer.c`, `erx_device_rules.c` and
+    their headers, about 3,600 lines), and `otp/erts/emulator/nifs/erxos/erx_device.c` (about 3,250 lines) holds the
+    open, three forms' glue, MSI-X, the xHCI register walk and the virtio and GENET stand-ins. Give both a
+    simplicity pass before either grows further.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,19 @@
+item(id: :fiasco_backend_pi_4_hardware_watchdog, title: "Fiasco backend, the Pi 4's hardware watchdog", severity: :low) {
+  body(text: """
+    Fiasco backend, the Pi 4's hardware watchdog (`liberx/backend/fiasco/watchdog_thread.c`): a Fiasco panic
+    resets through PSCI's system reset on the panicking CPU alone, and TF-A's BL31 makes it by writing WDOG with
+    10 ticks, about 153 us (`plat/rpi/common/rpi3_pm.c`, `rpi3_watchdog_reset`). The root's watchdog thread, still
+    reloading once a second on another CPU, writes 4 s back if its reload lands inside those 153 us, and then keeps
+    the board up for good: about one panic in 6,500. Likewise a liberx end on another CPU racing a reload can
+    delay its reset by one 4 s timeout, once. Fiasco without JDB has no way to park the other CPUs before the
+    reset: every MP kernel receives the debug IPI, but only JDB sends it and parks the CPUs it stops. The stop
+    of [design-debugger.md](design-debugger.md#on-fiasco) is the fix for a kernel stop and for a reset that
+    follows the root's own crash record: it parks every CPU that answers before the reset, and the item stays
+    open until it lands. What it leaves is a liberx end without a record racing a reload; a fix
+    in liberx alone: read WDOG before each reload and stop for good when it holds far less than our last
+    write can leave, which needs the fact that a WDOG read returns the time left (unverified in the facts
+    record).
+    """).
+  see(target: "docs/design-debugger.md#on-fiasco").
+  tag(name: :security_residual).
+}

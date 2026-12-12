@@ -1,0 +1,16 @@
+item(id: :cpu_frequency_standing_floor_on_pi_4, title: "CPU frequency, the standing floor on the Pi 4", severity: :medium) {
+  body(text: """
+    CPU frequency, the standing floor on the Pi 4 ([plan.md](plan.md#order-of-work-frequency-control), package 1;
+    [design-frequency.md](design-frequency.md)): `tools/lib/erx/boot_partition.rb` writes `arm_freq` and `force_turbo=1`
+    only for a bench card, and a normal card's `config.txt` has no line for the ARM clock; `config/platforms/raspi4b.json`
+    holds the rows and `arm_clock_hz` (1500 MHz), which only the card writer reads; the domain library's two firmware
+    entries drop the answer (`liberx/system/dom_apply.c`), and the device service offers the bridge's notification and
+    `power/2` alone (`erx_devices.erl`); no module, inspection path or control names a CPU's level, and the sensor driver
+    is not built. On Fiasco a CPU's record reports no idle time and Fiasco's idle thread enters no deeper state by
+    default (`fiasco/kernel/src/kern/kernel_thread.cpp`); whether a platform of the fork replaces that default has not
+    been searched for.
+    """).
+  see(target: "docs/plan.md#order-of-work-frequency-control").
+  see(target: "docs/design-frequency.md").
+  tag(name: :planned_feature).
+}

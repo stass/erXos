@@ -1,0 +1,13 @@
+item(id: :erts_sys_erxos_erx_program_drv_c_erx_program, title: "ERTS, `sys/erxos/erx_program_drv.c` and `erx_program.erl`", severity: :medium) {
+  body(text: """
+    ERTS, `sys/erxos/erx_program_drv.c` (`started_values`, `answer`) and `erx_program.erl`
+    (`open/7`): when STARTED's answer cannot be allocated, the driver's control returns a negative
+    result and `port_control` raises in `erx_program:start/1`, which has no cleanup around the call. A
+    caller that catches the exception keeps running with a port it cannot name, which holds the program's
+    spaces, its holder hold and its window's lease until the caller exits and the port closes. The answer
+    of a start with the most hand-offs, `prog_fds_max` of `pipe_hand_copies_max` copies each, is about
+    25 MB, so the failure is not far-fetched. Answer `enomem` from a preallocated reply and stop the
+    program, or close the port in `open/8` when the call raises.
+    """).
+  tag(name: :bug).
+}

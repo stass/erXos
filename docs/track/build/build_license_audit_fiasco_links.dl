@@ -1,0 +1,10 @@
+item(id: :build_license_audit_fiasco_links, title: "build, the license audit of Fiasco's links", severity: :low) {
+  serves(criterion: "licenses").
+  body(text: """
+    build, the license audit of Fiasco's links (`FiascoProvenance#audit_executable`): LLD's
+    `--trace` names no linker script (`-T`, `INCLUDE`), and a script can put bytes into the output.
+    NativeRoot names its script in the receipt's `inputs`; check that Fiasco's audit attributes the
+    kernel's, bootstrap's and sigma0's scripts, and add them if it does not.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,9 @@
+item(id: :abi_which_fields_are_quantities_is, title: "ABI, which of `erx_mf_facet`'s fields are quantities is stated in Ruby, not in...", severity: :low) {
+  body(text: """
+    ABI, which of `erx_mf_facet`'s fields are quantities is stated in Ruby, not in
+    `abi/manifest.txt`: `FACET_QUANTITIES` (`tools/lib/erx/abi_contracts.rb`) names the five fields, whose
+    widths come from the layout. Mark them in the layout (a quantities sub-layout, or a field mark the
+    reader keeps) so the list is derived.
+    """).
+  tag(name: :major_initiative).
+}

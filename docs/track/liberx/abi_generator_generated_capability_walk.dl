@@ -1,0 +1,13 @@
+item(id: :abi_generator_generated_capability_walk, title: "ABI generator, `tools/lib/erx/abi_profile.rb`: the generated capability walk covers...", severity: :medium) {
+  body(text: """
+    ABI generator, `tools/lib/erx/abi_profile.rb` (`capability_fields`): the generated
+    capability walk covers only a union a frame to the program carries. A capability in a
+    to-program frame of another kind (a tuple, a map) is neither walked nor refused, which is
+    right only for the startup message, since a refused start ends the program. A second
+    to-program union holding capabilities would get a walk that no executor code calls, because
+    `liberx/program/pipe.c` calls `erx_prog_report_caps` by name. Mark the startup frame, refuse a
+    capability in any other to-program frame that is not a union, and refuse a second walked
+    union until the executor dispatches walks by frame.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :that_program_path_reaches_only_own_table, title: "`prim_file`: that a program's path reaches only its own table holds by enumeration...", severity: :low) {
+  body(text: """
+    `prim_file`: that a program's path reaches only its own table holds by
+    enumeration, each `erx_call_at/3` and `erx_open_at/5` clause calling `erx_at/6` or
+    `erx_resolver/2`; `erx_resolve/4` and `erx_do/4` still read `erx_table()` and the
+    runtime's cwd. Fold `erx_resolve/4` onto `erx_resolver(erx_table(), Place)` so
+    `erx_resolve_from/5` has one caller and the runtime's table is read only at its public
+    entries.
+    """).
+  tag(name: :bug).
+}

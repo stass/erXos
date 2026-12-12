@@ -1,0 +1,12 @@
+item(id: :manifest_check_who_may_hold_raw_input, title: "manifest check, who may hold a raw input, gpu or network device", severity: :low) {
+  body(text: """
+    manifest check, who may hold a raw input, gpu or network device (`tools/lib/erx/manifest.rb`,
+    [design-system.md](design-system.md) property 8): `check_input_grants` holds the input facet to a display
+    domain, since its holder reads every key pressed, but no rule limits which domain holds a device of role
+    `input`, `gpu` or `network`, which is more than that facet. The `device_give` QEMU suite places QEMU virt's display
+    unit on a configured ERTS domain and relies on that. Only trusted code runs in a development build; a holder rule
+    for these roles would need device_give to place another unit.
+    """).
+  see(target: "docs/design-system.md").
+  tag(name: :security_residual).
+}

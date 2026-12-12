@@ -1,0 +1,15 @@
+item(id: :files_client_frame_bound_unproven, title: "files, the client's frame bound unproven", severity: :medium) {
+  body(text: """
+    files, the client's frame bound unproven (`otp/erts/preloaded/src/erx_file_remote.erl`, `posted/2`):
+    the client refuses a request whose message passes `files_max_frame_min` as `erlang:external_size/1`
+    measures it, which rests on two facts nothing checks. That size equals the frame's `payload_len`
+    under the transport's flags (no atom cache, design-domains.md), unverified for an alias and a local
+    pid against ERTS's `external.c`; and that the largest request the grammar admits, a write of
+    `p9_io_max` or an xattr of `p9_xattr_max` with names, alias and pid at their bounds, fits
+    `files_max_frame_min`, two limits declared apart in `abi/protocols/9p.txt` and
+    `abi/services/files.txt`. Derive or check the second in the generator, and confirm the first with
+    file and line or a hosted case across a real lane. If either fails, a valid request is refused
+    einval or an oversized one hangs.
+    """).
+  tag(name: :bug).
+}

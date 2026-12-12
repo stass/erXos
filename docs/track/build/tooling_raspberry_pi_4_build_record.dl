@@ -1,0 +1,14 @@
+item(id: :tooling_raspberry_pi_4_build_record, title: "tooling, the Raspberry Pi 4's build record", severity: :medium) {
+  serves(criterion: "licenses").
+  serves(criterion: "reproducible").
+  body(text: """
+    tooling, the Raspberry Pi 4's build record (`ProductionImage#catalog`, `Fiasco#build_board_bootstrap`):
+    every pack of the card runs the link audit over the board's own bootstrap and refuses it unless its closure is
+    permissive, but records nothing, and the card's build record catalogs QEMU's `images/bootstrap.raw` and the main
+    build's receipt, not `images/bootstrap-raspi4b.raw`, the first stage the card boots. Record the board's audit
+    beside its image and catalog that image and record in the card's build record. The audit also re-reads the
+    development kernel and the users, and rewrites their construction captures, on every pack of the card; once
+    its record exists, make it read the board's bootstrap alone and join the build memo.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,13 @@
+item(id: :wifi_on_guest_network_board_step, title: "WiFi on a guest network, board step", severity: :medium) {
+  body(text: """
+    WiFi on a guest network, board step (the layer-3 ping on a Pi 4 over an open guest
+    network): the station joins, ARP and DHCP work both ways, and the access point answers ARP for the
+    gateway with its own address, yet pings and TCP connects (ports 7, 22, 53, 80, 443) to the gateway
+    get no answer, and neither the stack's nor the chip's drop counters show a loss. The likely cause is
+    the access point blocking the router itself from guests, not erXos. Not shown: that the chip sends
+    unicast data frames, and that the access point forwards wlan0's traffic outward. One of these
+    settles it: another client on the guest network pinging the gateway, a monitor-mode capture, or
+    one allowed public host reached through wlan0 with a host route.
+    """).
+  tag(name: :bug).
+}

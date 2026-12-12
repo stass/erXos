@@ -1,0 +1,7 @@
+item(id: :failed_keeps_otp_erts_emulator_nifs, title: "`otp/erts/emulator/nifs/erxos/erx_device.c`: a failed `erx_device_open` keeps the...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device.c`: a failed `erx_device_open` keeps the window's mapping and any line objects it made (in the given form, the window's mapping and the memory's reservation), a retry takes another mapping from the shared device
+    window and finds the line `ERX_EBUSY`. A boot's devices are few and a failure is a misconfiguration; the record's cleanup comes with the device service.
+    """).
+  tag(name: :stopgap_replacement).
+}

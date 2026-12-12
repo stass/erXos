@@ -1,0 +1,11 @@
+item(id: :shell_stopped_line_finishes_as_job_what, title: "shell, a stopped line finishes as a job and what it changed is dropped", severity: :low) {
+  body(text: """
+    shell, a stopped line finishes as a job and what it changed is
+    dropped: a line that `Ctrl-Z` stopped and `fg` brought back ends as a
+    job, so its assignments and `cd` do not reach the shell, where a UNIX
+    shell has made them already. Taking a line's outcome when it ends in
+    the foreground through `fg` would keep them
+    (`erlang/apps/erx_shell/src/erx_shell.erl`).
+    """).
+  tag(name: :bug).
+}

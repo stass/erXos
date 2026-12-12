@@ -1,0 +1,5 @@
+item(id: :apps_quantities_rows_build_derives_are, title: "apps, the quantities of the rows the build derives are not measured", severity: :low) {
+  body(text: """
+    **apps, the quantities of the rows the build derives are not measured.** An app template's facet rows take their `quantity` lines from their services (`abi/services/windows.txt`, `net.txt`, `files.txt`; docs/design-abi.md, "Services, facets and their parameter schemas"): windows and files `max_request` 131072, `in_flight` 16, a 262144-word grant heap; net 64, 16 and 65536 words; all 100000 reductions a second, copied from the development manifest's hand-written rows. Too small a heap ends an app's grant under load; too large lets `max` apps each hold that much of the server's memory. Settled by running the kiosk dashboard and Doom as packages, recording each grant process's peak heap and its server's memory; the values become the peaks with headroom.
+    """).
+}

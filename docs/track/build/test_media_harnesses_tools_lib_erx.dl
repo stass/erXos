@@ -1,0 +1,10 @@
+item(id: :test_media_harnesses_tools_lib_erx, title: "Test media harnesses, `tools/lib/erx/native_console_ring.rb` and `tools/lib/erx/kiosk.rb`", severity: :medium) {
+  body(text: """
+    Test media harnesses, `tools/lib/erx/native_console_ring.rb` and `tools/lib/erx/kiosk.rb`:
+    both build a test program over musl's libc.a as a medium's `Added` (`program`,
+    `Kiosk::Run#front_program`), splice the boot value's checkpoint after the image's identity
+    (`checkpoints`), and boot a medium through its boot record and firmware tree (`boot`), each
+    copied. One `ProductionImage` or `MediumBoot` helper for each would leave one place to change.
+    """).
+  tag(name: :bug).
+}

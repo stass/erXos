@@ -1,0 +1,11 @@
+item(id: :pin_control_service_pins_dev_pins, title: "pin control, the `pins` service and `/dev/pins`", severity: :low) {
+  body(text: """
+    pin control, the `pins` service and `/dev/pins` ([design-pinctrl.md](design-pinctrl.md#interfaces)): built
+    with the first driver that selects a state from another domain, likely the Pi 5's SD power cycle, whose
+    hardware start runs after the driver's start, the grant having come in the facets answer
+    ([design-storage.md](design-storage.md#the-raspberry-pi-5s-controller)).
+    """).
+  see(target: "docs/design-pinctrl.md#interfaces").
+  see(target: "docs/design-storage.md#the-raspberry-pi-5s-controller").
+  tag(name: :planned_feature).
+}

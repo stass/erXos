@@ -1,0 +1,9 @@
+item(id: :inspector_no_path_shows_runtime_erlang, title: "Inspector, `erlang/apps/erx/src/erx_inspector.erl`: no path shows a runtime's...", severity: :low) {
+  body(text: """
+    Inspector, `erlang/apps/erx/src/erx_inspector.erl`: no path shows a runtime's
+    `erx_dist:exports_refused/0` (hand-outs and spawns the full export table refused) or
+    `erx_dist:names_dropped/0`; both are BIFs only. Give each domain's runtime counters a
+    record under `[domains, D]`.
+    """).
+  tag(name: :bug).
+}

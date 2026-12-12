@@ -1,0 +1,11 @@
+item(id: :runtime_in_erts_internal_dist_spawn, title: "runtime, `erts_internal_dist_spawn_request_4` in `otp/erts/emulator/beam/dist.c`", severity: :medium) {
+  body(text: """
+    runtime, `erts_internal_dist_spawn_request_4` in `otp/erts/emulator/beam/dist.c`:
+    design-domains.md ("The funnel", step 4) has the sender's peer check a spawn request's
+    control term with the funnel's grammar before writing it, answering an option of another
+    shape with `badopt` and a term past `ERX_CTL_MAX` with `system_limit`; no such check
+    exists, so such a spawn toward another domain is written, refused there as malformed,
+    and ends the caller's own connection.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,14 @@
+item(id: :live_shortcut_trace_1, title: "live, the `trace/1` shortcut", severity: :low) {
+  body(text: """
+    live, the `trace/1` shortcut ([design-live.md](design-live.md#erlang-in-every-domain)): the
+    shell resolves each call in a function defined at the prompt by name alone (`shell.erl` `reconstruct1/3`,
+    through `edlin_expand:shell_default_or_bif/1`), and argument completion does too (`edlin_context`), so an
+    exported `trace/1` would make `trace(P, true, [send])` there call `shell_default:trace/3` instead of
+    `erlang:trace/3`. Resolve by name and arity in both (an OTP edit for design-runtime's table), then add
+    `trace/1` to `shell_default` and move it from `?PENDING` to `?SHORTCUTS` in
+    `test/erlang/erx_shortcut_tests.erl`, whose `shell_name_resolves_like_stock_test` then checks resolution by
+    name and arity instead of by name.
+    """).
+  see(target: "docs/design-live.md#erlang-in-every-domain").
+  tag(name: :planned_feature).
+}

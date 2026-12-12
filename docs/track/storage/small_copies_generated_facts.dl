@@ -1,0 +1,7 @@
+item(id: :small_copies_generated_facts, title: "Small copies of generated facts", severity: :low) {
+  body(text: """
+    Small copies of generated facts: `erx_media_probe`'s `?SECTOR`, `erx_media_table`'s
+    `Type =/= 0` for `?ERX_MBR_TYPE_EMPTY`.
+    """).
+  tag(name: :major_initiative).
+}

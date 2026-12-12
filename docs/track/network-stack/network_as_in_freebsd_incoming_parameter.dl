@@ -1,0 +1,8 @@
+item(id: :network_as_in_freebsd_incoming_parameter, title: "network, `erx_icmp6_wire`: as in FreeBSD, an incoming parameter problem of code 3 is...", severity: :low) {
+  body(text: """
+    network, `erx_icmp6_wire` (`error_code/2`): as in FreeBSD, an incoming parameter problem of code 3
+    (RFC 7112's incomplete header chain) is refused as `bad_code`, though `erx_ip6_wire` reports code 3 for
+    erx_ip6 to send; decide with erx_icmp6 whether to accept it.
+    """).
+  tag(name: :bug).
+}

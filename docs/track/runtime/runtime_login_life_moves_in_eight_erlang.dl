@@ -1,0 +1,6 @@
+item(id: :runtime_login_life_moves_in_eight_erlang, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: the login's life moves in eight...", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: the login's life (`none`, `starting`, `{started, D}`, `{connected, D}`) moves in eight functions on five kinds of event, and only the session_domain QEMU suite covers it; make it a pure `login_next(Event, Login) -> {Login, Actions}` tested over every event in every state.
+    """).
+  tag(name: :bug).
+}

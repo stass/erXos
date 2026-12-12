@@ -1,0 +1,9 @@
+item(id: :session_for_session_process_end_is_read, title: "session, `erx_pipe_nif.c`: for a session process's end, `closed` is read without...", severity: :low) {
+  body(text: """
+    session, `erx_pipe_nif.c` (`get_obj`, `obj_keep`): for a session process's end, `closed` is
+    read without `obj_mutex`, and a keep does not refuse a closed object; reachable only if the server
+    passed an object after its own close. Check and count under `obj_mutex`, as `obj_keep_held` does
+    for a hand-off.
+    """).
+  tag(name: :bug).
+}

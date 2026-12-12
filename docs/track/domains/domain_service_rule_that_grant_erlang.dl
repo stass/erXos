@@ -1,0 +1,11 @@
+item(id: :domain_service_rule_that_grant_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: the rule that a grant...", severity: :low) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl` (`booted/1`, `minted_rows/1`): the
+    rule that a grant the system domain serves never reaches the mint core rests on three call-site filters on
+    `Server =:= system` (the grants split, the services list, a session's rows), and `erx_domain_mints:new/1`
+    and `session_ready` keep such a grant idle for ever instead of refusing it, so its grantee's facets answer
+    would name a facet that never comes. Only the split has a seeded fault. One owner of the split, the core
+    taking the whole lists and dropping `system` servers itself, would delete the three filters.
+    """).
+  tag(name: :stopgap_replacement).
+}

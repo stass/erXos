@@ -1,0 +1,5 @@
+item(id: :shell_ping_request_data, title: "shell, ping's request data", severity: :low) {
+  body(text: """
+    **shell, ping's request data.** `erx_cmd_ping:payload/2` builds the fill with `lists:seq` per request, a 65,507-element list a millisecond at `-s 65507 -i 0.001`, where FreeBSD fills once. Settled by reductions and send rate of `ping -s 65507 -i 0.001 -c 1000` to slirp's gateway under HVF, against the fill built once at start.
+    """).
+}

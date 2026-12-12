@@ -1,0 +1,12 @@
+item(id: :each_facet_goes_checker_tools_lib_erx, title: "`tools/lib/erx/manifest.rb`, `GRANT_CHECKERS`: each facet goes to the checker its...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/manifest.rb`, `GRANT_CHECKERS`: each facet goes to the checker its service names
+    (`grant_checker`), but the helper reaches its method only by the name string each checker repeats
+    (`check_line_grants`, `normalize_displays`), so a helper listed with its keys and no method admits its facets
+    unchecked; map each helper to its keys and its method and call them from one loop. With it: `check_start_display`
+    still takes a display as a `windows` service while property 18 takes one as a `windows_grant` service
+    (design-system.md says the former), and `check_apps` grants an app row a service whose checker is not run on app
+    grants, which only line.txt declaring every parameter `one` keeps off the line.
+    """).
+  tag(name: :stopgap_replacement).
+}

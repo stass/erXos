@@ -1,0 +1,7 @@
+item(id: :pin_control_host_link_overlay, title: "pin control, the host link's overlay", severity: :low) {
+  body(text: """
+    pin control, the host link's overlay (`hw/dts/raspi4b-uart3.dtso`): remove `pinctrl-names` and `pinctrl-0`,
+    which nothing reads and which state rows 4 and 5 of the header map a second time.
+    """).
+  tag(name: :planned_feature).
+}

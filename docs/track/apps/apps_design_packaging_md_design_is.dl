@@ -1,0 +1,17 @@
+item(id: :apps_design_packaging_md_design_is, title: "apps, design-packaging.md: the design is reviewed and Track A's part 2, packages added...", severity: :high) {
+  body(text: """
+    apps, [design-packaging.md](design-packaging.md): the design is reviewed and Track A's part 2,
+    packages added to an image, is built; part 3, installing at run time, is not
+    ([plan.md](plan.md#track-a-apps)). In the design an app names its needs, memory and code, and one `apps` row bounds
+    every app; each app is a plain file, `/apps/NAME.app`, the image's read-only; installing is `cp
+    NAME.app /apps/`, whose close checks, admits and publishes the package by one rename, a copy over an
+    installed app updates it the same way, the old one running until the new one passes and then stopped until
+    its own `service NAME start` or `restart` or the next boot, since no publication applies `rc.conf`, `rm` removes it,
+    keeping its data, which is named by app and signer, and `mount /apps/NAME.app DIR` shows its image
+    read-only; each app is a principal of its own, its budget a wall carved from the `apps` budget at each
+    session's start and destroyed at that session's retire, as design-kernel.md and design-system.md record.
+    """).
+  see(target: "docs/design-packaging.md").
+  see(target: "docs/plan.md#track-a-apps").
+  tag(name: :major_initiative).
+}

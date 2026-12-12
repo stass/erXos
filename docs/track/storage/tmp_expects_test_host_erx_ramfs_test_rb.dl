@@ -1,0 +1,9 @@
+item(id: :tmp_expects_test_host_erx_ramfs_test_rb, title: "/tmp, `test/host/erx_ramfs_test.rb`: `test_seeded_fault_2_is_caught` expects the...", severity: :low) {
+  body(text: """
+    /tmp, `test/host/erx_ramfs_test.rb`: `test_seeded_fault_2_is_caught` expects the mutant to fail
+    `a_dead_owners_open_file_gives_back_what_it_held_test`, but under load (a full `make check`) the mutant runs into
+    EUnit's timeout in `wait_free/3` first and the case reads `*timed out*`, so the seeded-fault test fails though the
+    fault was caught; it passes run alone. Accept a timeout as caught, or bound `wait_free/3` below EUnit's timeout.
+    """).
+  tag(name: :bug).
+}

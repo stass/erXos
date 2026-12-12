@@ -1,0 +1,11 @@
+item(id: :apps_no_test_covers_default_display_erx, title: "apps, `erx_starter:with_default_display/3`: no test covers the default display the...", severity: :medium) {
+  body(text: """
+    apps, `erx_starter:with_default_display/3`
+    ([design-apps.md](design-apps.md#starting-a-session)): no test covers the default display the start
+    service gives a row or command that names none. Add an `erx_starter_tests` case over a stub domain service
+    asserting the `Start` it receives: `#{default_display => D}` for a template granted exactly one display, `#{}`
+    for none or two, and the same for `start` of a row that is not enabled.
+    """).
+  see(target: "docs/design-apps.md#starting-a-session").
+  tag(name: :stopgap_replacement).
+}

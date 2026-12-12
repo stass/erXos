@@ -1,0 +1,12 @@
+item(id: :live_host_link_facets_in_release_build, title: "live, host-link facets in a release build", severity: :medium) {
+  body(text: """
+    live, host-link facets in a release build
+    (`erlang/apps/erx_uart/src/erx_hostlink.erl`, `root/2`): the root offers
+    the install facet and takes 16 MiB messages whatever the build, where
+    design-live.md gives a release build's host only the facets its manifest
+    lists, by default none, and an 8 KiB message limit. Take both from the
+    manifest (its `development` flag or a facet list) once the system domain
+    can read it.
+    """).
+  tag(name: :bug).
+}

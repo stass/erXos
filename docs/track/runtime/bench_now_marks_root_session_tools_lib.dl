@@ -1,0 +1,6 @@
+item(id: :bench_now_marks_root_session_tools_lib, title: "bench, `tools/lib/erx/bench_boot.rb`: `release-shell` now marks root's session's...", severity: :low) {
+  body(text: """
+    bench, `tools/lib/erx/bench_boot.rb`: `release-shell` now marks root's session's banner, domain build included, so its boot medians are not comparable with docs/track/performance's earlier `release-shell` figures, which measured the system shell; note the change where those figures are compared.
+    """).
+  tag(name: :bug).
+}

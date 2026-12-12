@@ -1,0 +1,10 @@
+item(id: :domain_library_planner_view_has_no, title: "domain library, `tools/fuzz/dom_core_fuzz.c`: the planner's view has no devices, so...", severity: :medium) {
+  body(text: """
+    domain library, `tools/fuzz/dom_core_fuzz.c`: the planner's view has no devices, so
+    `dom_plan_gives`, `ngives` and the GIVE-before-BOOTINFO order are never reached through
+    `erx_dom_plan_configured`. Give the view fuzzed device entries with fuzzed rows, and check in
+    `fuzz_check` that a configured plan gives every entry of its row once, to its own holder and
+    slot, with its GIVE steps just before BOOTINFO.
+    """).
+  tag(name: :bug).
+}

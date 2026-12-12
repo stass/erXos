@@ -1,0 +1,11 @@
+item(id: :bluetooth_inspection_declares, title: "bluetooth, inspection: `abi/inspection.txt` declares `/proc/bt`, its connections and bonds", severity: :medium) {
+  body(text: """
+    bluetooth, inspection (docs/design-bluetooth.md, "Inspection"): `abi/inspection.txt` declares
+    `/proc/bt`, its connections and bonds; `erx_bt_records` answers `[bt]` with its counters and the bonds, but
+    `[bt, connections]` and the paths below it answer `{error, unsupported}`: a connection's number, the
+    path's `bt_connection_id`, is not defined, since `Conn` is a reference. Define it (one choice: a number
+    per incarnation from the counters array, handed to the link beside `Conn` at `link_up`) and collect each
+    link's peer, bond, identity, level, MTU and subscriptions through a bounded call to the link.
+    """).
+  tag(name: :planned_feature).
+}

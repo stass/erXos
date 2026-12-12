@@ -1,0 +1,11 @@
+item(id: :tests_no_program_in_programs_suite_waits, title: "tests, `tools/lib/erx/programs.rb`: no program in the programs suite waits on a pipe...", severity: :medium) {
+  body(text: """
+    tests, `tools/lib/erx/programs.rb` (`pipe_hand`, `install`): no program in the programs
+    suite waits on a pipe, so dropping the doorbell's bind from an install would leave every case
+    passing, and only a refused bind (`install_refused`) is injected: a pass refused partway and a start's
+    or an install's answer that cannot be allocated are not, nor is a check of what holds and copies
+    remain after them. The QEMU tests of hand-offs between domains that the `erx_prog_handler` item
+    names, with a program reading and writing its ends, establish them.
+    """).
+  tag(name: :bug).
+}

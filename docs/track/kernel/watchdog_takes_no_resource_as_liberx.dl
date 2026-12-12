@@ -1,0 +1,6 @@
+item(id: :watchdog_takes_no_resource_as_liberx, title: "watchdog, `liberx/backend/api.h`: `erx_watchdog_pet` takes no `POWER` resource as...", severity: :medium) {
+  body(text: """
+    watchdog, `liberx/backend/api.h`: `erx_watchdog_pet` takes no `POWER` resource as `design-kernel.md`'s does.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,11 @@
+item(id: :facets_files_erlang_apps_erx_src_erx, title: "facets and files, `erlang/apps/erx/src/erx_facet.erl` and...", severity: :low) {
+  body(text: """
+    facets and files, `erlang/apps/erx/src/erx_facet.erl` (`is_end/1`, `monitor_end/1`,
+    `ended/1`) and `erlang/apps/erx_files/src/erx_fs.erl` (`connection_monitor/2`): two owners of
+    "what a grant ends with", a process or a connection's port, with different types, a different
+    rule for one already ended (`erx_facet` refuses with `noproc`, `erx_fs` exports and ends at the
+    immediate `DOWN`) and different exit reasons. Give one module the type and the monitor, and
+    have both use it.
+    """).
+  tag(name: :bug).
+}

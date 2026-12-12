@@ -1,0 +1,10 @@
+item(id: :session_windowed_parent_child_erx_prog, title: "session, `erx_prog_handler_core`, a windowed parent's child", severity: :medium) {
+  body(text: """
+    session, `erx_prog_handler_core` (spawn), a windowed parent's child: a child takes its
+    parent's table whole, the parent's own window `/dev` included, but resolves as a program without a
+    window, joining the session's shared `/dev` names over it and keeping its first-open window. Decide
+    in docs/design-programs.md whether a child shares its parent's window, then pass the child the
+    parent's `dev` or strip the window's entry.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :storage_f2fs_per_file_encryption, title: "storage, F2FS per-file encryption", severity: :low) {
+  body(text: """
+    storage, F2FS per-file encryption: erXos's F2FS implements the
+    `encrypt` (fscrypt) feature flag, so a principal's files are encrypted
+    at rest under a key the vault hands the storage domain through a key
+    facet, with Linux as the oracle for the on-disk format. Until then the
+    flag is refused, as every unimplemented feature is
+    ([design-storage.md](design-storage.md#read-write-storage)).
+    """).
+  see(target: "docs/design-storage.md#read-write-storage").
+  tag(name: :planned_feature).
+}

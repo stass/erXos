@@ -1,0 +1,5 @@
+item(id: :display_layout_change_in_erx_screen, title: "display, a layout change in `erx_screen`", severity: :medium) {
+  body(text: """
+    **display, a layout change in `erx_screen`.** `erx_screen_core:layout/2` (`erlang/apps/erx_display/src/erx_screen_core.erl`) tiles and compares in O(L^2 log L) for L window and decoration rectangles, and every flush waits behind it. Measure a layout change of a 64-window rio layout and of a weave on QEMU `virt` under HVF and TCG; the fixes (newest layout only, a rectangle cap) are in `docs/track`'s security residual for G3.
+    """).
+}

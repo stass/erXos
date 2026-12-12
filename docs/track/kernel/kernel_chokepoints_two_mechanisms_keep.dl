@@ -1,0 +1,18 @@
+item(id: :kernel_chokepoints_two_mechanisms_keep, title: "Kernel chokepoints, `tools/lib/erx/chokepoint_rules/`: two mechanisms keep a core's...", severity: :medium) {
+  body(text: """
+    Kernel chokepoints, `tools/lib/erx/chokepoint_rules/`: two
+    mechanisms keep a core's records private. Each private ABI layout's
+    rule is built from the ABI file, while `budget-records-private`,
+    `cap-table-private` and the core-to-header sites of
+    `core-records-private` are written by hand for the hand-written
+    `kernel/core/STEM_impl.h` headers. Build all of them with one helper
+    from one table, the private layouts plus every `kernel/core/STEM_impl.h`
+    owned by `kernel/core/STEM.c`. While at it, have the model expose a
+    private layout's stem and refuse a private layout whose generated
+    header shares its base name with a hand-written one (`erx_cap_table`,
+    `erx_budget`), and narrow `host_tests`, whose `test/fixtures/STEM_*.c`
+    also admits the drivers of a later `kernel/core/STEM_x.c`, with a check
+    that no build input lies under `test/` or `tools/fuzz/`.
+    """).
+  tag(name: :bug).
+}

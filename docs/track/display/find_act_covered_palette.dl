@@ -1,0 +1,12 @@
+item(id: :find_act_covered_palette, title: "find and act, a covered palette", severity: :low) {
+  body(text: """
+    find and act, a covered palette ([design-find-act.md](design-find-act.md#security)): a
+    client may raise a window of its own over the current palette with `wctl` `top`, which leaves the
+    keyboard with the palette, so a person typing into what looks like the raised window types into
+    the palette and a Return runs its selected offer. The reserved chord's overlay is the planned way to
+    tell windows apart; a rule that a covered current window takes no Return is the cheaper fix if one is
+    needed first.
+    """).
+  see(target: "docs/design-find-act.md#security").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,8 @@
+item(id: :pin_control_verdict_does_not_name_erx, title: "pin control, `erx_pins_core:start_verdict/3`: the verdict does not name its...", severity: :low) {
+  body(text: """
+    pin control, `erx_pins_core:start_verdict/3` (`erlang/apps/erx_pins/src/erx_pins_core.erl`): the verdict
+    does not name its controller, so the release's log of a failed start cannot say which one; add the name with the
+    driver process, which knows it.
+    """).
+  tag(name: :planned_feature).
+}

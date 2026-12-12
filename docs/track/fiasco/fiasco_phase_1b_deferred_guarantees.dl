@@ -1,0 +1,25 @@
+item(id: :fiasco_phase_1b_deferred_guarantees, title: "Fiasco, Phase 1b's deferred guarantees", severity: :medium) {
+  body(text: """
+    Fiasco, Phase 1b's deferred guarantees: every guarantee the
+    user-facing system on Fiasco rests on but does not get is a row of
+    [Downsides against erXos's kernel](design-fiasco.md#downsides-against-erxoss-kernel),
+    with the milestone that closes it; that table is the one list. Those that
+    untrusted input reaches: unconfined DMA (M9's kernel part, M11), where a
+    device can write any page, so every driver domain (storage, network,
+    display) is in the trusted base, beside the network domain's packet parsers
+    and the display domain's draw clients, and no bounce buffer, software IOMMU
+    or address filter is built in user mode; the network domain's CPU grant and
+    per-interface ingress budget, which are records on Fiasco, so a flood
+    from the wire can take CPU from other domains (M5's kernel part, M8); no wall around any domain, the browser-facing
+    web domain included (M5's kernel part); and nothing stopping a domain or
+    program that bypasses `liberx` (M5's kernel part, M7); and, on the
+    Raspberry Pi 4 (1b-I), the boards' platform items: the hardware watchdog is
+    armed and reloaded by the root's watchdog thread on every boot, so only a hang
+    before that thread starts (in the firmware or in Fiasco's boot) stays hung until
+    the power is cycled; no crash region, no trial request and no device
+    secret (M12). Development
+    builds run trusted code only until M11.
+    """).
+  see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
+  tag(name: :security_residual).
+}

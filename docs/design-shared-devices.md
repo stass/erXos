@@ -323,7 +323,7 @@ domain's busy processes. On Fiasco the priority is also what takes the
 owner's and such a driver's scheduler above every domain's ordinary
 work, since work of priority `high` runs on the runtime's urgent
 scheduler, at its band's ceiling ([design-fiasco.md](design-fiasco.md#urgency)); what
-that leaves of the delay is measured on the board (docs/track/drivers.dl,
+that leaves of the delay is measured on the board (docs/track/drivers,
 the mini UART item). The priority starves no process of priority `normal` while the
 owner's work stays bounded: it runs only when a message arrives and
 does a bounded amount of work for each (a notice to each member, or one
@@ -588,7 +588,7 @@ until the slowest driver answers. A firing during a round costs every
 member one more round. A direct line costs nothing new. On the Raspberry
 Pi 4 the console and the host link pay it, since both their lines are
 shared. The cost is unmeasured and is on the watch list
-([docs/track/performance.dl](track/performance.dl)).
+([docs/track/performance](track/performance)).
 
 ## Alternatives considered
 

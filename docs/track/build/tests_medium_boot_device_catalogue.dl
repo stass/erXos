@@ -1,0 +1,11 @@
+item(id: :tests_medium_boot_device_catalogue, title: "tests, the medium boot's device catalogue", severity: :medium) {
+  body(text: """
+    tests, the medium boot's device catalogue (`tools/lib/erx/medium_boot.rb` `DlDevices` and
+    `DlDeviceView`): the expected devices are a hand-written copy of the site manifest's units, so a unit added to the
+    QEMU `virt` platform breaks the `medium_boot` suite at whatever landing next runs it rather than in the change
+    that added it. Derive the expected rows from the manifest compiler's normalized units and holders
+    (`tools/lib/erx/manifest.rb` `unit_devices`, `unit_holder`), keeping literal only the ids and register window the
+    suite sets up.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :preloaded_modules_calls_after_boot, title: "Preloaded modules' calls after the boot", severity: :low) {
+  body(text: """
+    Preloaded modules' calls after the boot (`tools/lib/erx/preload_calls.rb`,
+    `AFTER_BOOT`): erx_facets's await/3 and changed/1 call `gen_server`, erx_program calls
+    `lists` and `maps`, and erx_prog_grammar's builders call `lists:sort/1`, each
+    reviewed as running only after the boot loaded stdlib. Empty the list: move the
+    waiting API to erx_connections, whose agent answers it; keep erx_program and the
+    grammar's builders out of the preload list if nothing preloaded needs them, or
+    make their calls BIFs.
+    """).
+  tag(name: :bug).
+}

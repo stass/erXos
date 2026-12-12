@@ -1,0 +1,10 @@
+item(id: :chokepoints_regions_nothing_in_build, title: "chokepoints, regions: nothing in the build limits who calls `erx_region_view` or...", severity: :medium) {
+  body(text: """
+    chokepoints, regions ([design-display.md](design-display.md), the `wrap/4` row of the chokepoint
+    table): nothing in the build limits who calls `erx_region_view` (only `erx_memdraw_nif.c`) or
+    `erx_device_region_memory` (only `erx_device_nif.c`), each a writable pointer into memory a device reads. Add both
+    rules to `tools/lib/erx/chokepoint_rules/`, each with a seeded violation.
+    """).
+  see(target: "docs/design-display.md").
+  tag(name: :stopgap_replacement).
+}

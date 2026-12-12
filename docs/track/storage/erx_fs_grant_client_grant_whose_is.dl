@@ -1,0 +1,9 @@
+item(id: :erx_fs_grant_client_grant_whose_is, title: "erx_fs grant client: a grant whose `client` is the server's own domain id, not `own`...", severity: :low) {
+  body(text: """
+    erx_fs grant client (`erx_fs.erl`, `add/3`, `:478`): a grant whose `client` is the
+    server's own domain id, not `own`, answers none of its own domain's records, since they
+    arrive bare and reach only the rows of `own`; nothing refuses that option. Refuse it,
+    or take it as `own`, in `add/3`.
+    """).
+  tag(name: :security_residual).
+}

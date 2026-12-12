@@ -1,0 +1,17 @@
+item(id: :design_display_md_code_design_asks_for, title: "design-display.md: the code the design asks for that the tree does not have, in the...", severity: :high) {
+  body(text: """
+    [design-display.md](design-display.md): the code the design asks for that the tree does not have, in the
+    order [Track D](plan.md#track-d-windows-widgets-and-the-web) builds it. Nothing below is built; the cores named
+    as landed are kept and changed as listed.
+    * **The pixel area** ([The pixel area](design-display.md#the-pixel-area)): the domain library makes it
+      (`erx_dom_connect`'s `area`, `area_reader`), `connection_up` carries it, the connection agent maps it and
+      unmaps it after the last image over it (`erx_area`, `erx_memdraw:wrap/4`), and the domain service makes it
+      for every pair a `windows` grant joins (`erx_domain_mints:pair_area/3`); still missing is a QEMU case in
+      which one domain writes an area's pixels and the other reads them, which needs a reader in the display domain
+      (`erx_winfs`).
+    """).
+  see(target: "docs/design-display.md").
+  see(target: "docs/plan.md#track-d-windows-widgets-and-the-web").
+  see(target: "docs/design-display.md#the-pixel-area").
+  tag(name: :stopgap_replacement).
+}

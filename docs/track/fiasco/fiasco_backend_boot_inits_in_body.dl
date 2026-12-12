@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_boot_inits_in_body, title: "Fiasco backend, the boot inits in body headers", severity: :medium) {
+  body(text: """
+    Fiasco backend, the boot inits in body headers (`object.h`, `budget.h`, `fault_gate.h`, `vm.h`):
+    `erx_fiasco_object_init`, `erx_fiasco_budget_init`, `erx_fiasco_gate_init` and `erx_fiasco_vm_init` are
+    declared in headers body files include, so a body that called one would rebuild the root's tables over the
+    pool and forget every record and handle table. Declare each in its owner's `_impl.h`, with `service_task.c`
+    and the root's boot, their callers, among the owners, so `fiasco-private-headers` keeps them from bodies.
+    """).
+  tag(name: :security_residual).
+}

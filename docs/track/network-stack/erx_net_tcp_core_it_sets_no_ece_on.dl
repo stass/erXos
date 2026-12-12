@@ -1,0 +1,7 @@
+item(id: :erx_net_tcp_core_it_sets_no_ece_on, title: "erx_net TCP core: it sets no ECE on keepalives and challenge ACKs", severity: :low) {
+  body(text: """
+    erx_net TCP core (`erx_tcp:respond/5`): it sets no ECE
+    (`tcp_ecn_output_established`) on keepalives and challenge ACKs.
+    """).
+  tag(name: :bug).
+}

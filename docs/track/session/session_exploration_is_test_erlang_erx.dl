@@ -1,0 +1,10 @@
+item(id: :session_exploration_is_test_erlang_erx, title: "session, `test/erlang/erx_pipe_explore.erl`: the exploration of `erx_pipe:step/2` is...", severity: :low) {
+  body(text: """
+    session, `test/erlang/erx_pipe_explore.erl`: the exploration of `erx_pipe:step/2` is bounded by
+    depth, 7 at the landing gate and 8 at `tools/erx check-fuzz`, not run to completion: a complete run
+    with a quota of one lane, numbers up to 3 and two read ends did not finish in 3 minutes. A state key
+    that identifies worlds equal up to renaming the two programs (symmetry reduction) may make a complete
+    run, or a deeper one, affordable.
+    """).
+  tag(name: :bug).
+}

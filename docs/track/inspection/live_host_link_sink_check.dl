@@ -1,0 +1,15 @@
+item(id: :live_host_link_sink_check, title: "live, host-link sink check", severity: :medium) {
+  body(text: """
+    live, host-link sink check: "only the host link's own sink
+    writes its UART" holds because erx_uart_sup alone asks for the `hostlink`
+    device record and hands it to erx_hostlink, which owns its erx_pl011, but no
+    build check refuses another
+    module that names that record, and erx_pl011 writes whatever any process
+    sends it as `{erx_console_output, From, Bytes}`, so the rule rests on no
+    other process learning the driver's pid. Have the driver take output only
+    from its owner (an alias the owner holds, since `From` is the console's
+    reply token), which makes the rule hold for both lines by construction,
+    and add the record check beside the `device-posters` chokepoint.
+    """).
+  tag(name: :bug).
+}

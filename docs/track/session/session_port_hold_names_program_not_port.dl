@@ -1,0 +1,12 @@
+item(id: :session_port_hold_names_program_not_port, title: "session, `erx_pipe_nif.c`: the port's hold names the program, not its port", severity: :medium) {
+  body(text: """
+    session, `erx_pipe_nif.c` (`erx_pipe_hand_take`, `erx_pipe_holder_release`): the port's
+    hold names the program, not its port. An owner that starts P1, then a second port P2 under the same
+    pid whose start takes a valid hand-off and then fails, has P2's undo release the hold P1 took; the
+    owner's `holder_drop` then sends the program's gone while P1 can still touch the pipe pages, so its
+    peers read the end of the stream early. Only the handler's one port per program prevents it. Pass
+    the driver's port as an opaque token to both calls, record it at the first take, and refuse a take or
+    ignore a release with another token.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :bluetooth_pi_4_patch, title: "bluetooth, the Pi 4's patch", severity: :medium) {
+  body(text: """
+    bluetooth, the Pi 4's patch (docs/design-bluetooth.md "The bring-up", step 4, and "Decisions", 4):
+    the Pi 4's images pack `BCM4345C0.hcd` into `erx_bt`'s `priv` from its `deps.lock` pin, tested on the host against
+    a stand-in file only; no board run has loaded the patch, so whether the controller takes it in the mode every
+    reset boots, and advertises after it, is unverified. A Pi 4 image builds only on a host whose fetch step has
+    fetched the pin; Cypress's driver license is recorded with it and accepted automatically.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :benchmarks_l4re_import_one_cpu_check, title: "benchmarks, L4Re's import: the one-CPU check passes a log with no `CPU0: ID_PFR` line...", severity: :low) {
+  body(text: """
+    benchmarks, L4Re's import (`L4ReBoard.import`): the one-CPU check passes a log with no `CPU0: ID_PFR` line,
+    and a line that starts with a CR is not matched; `BoardTree.boot_cpu_only` leaves phandle references to the removed
+    CPU nodes (`cpu-map`, a PMU's `interrupt-affinity`, `__symbols__`); `bench NAME` picks L4Re's run by scanning argv
+    for `--env pi4-4gb-l4re`, so an abbreviated `--en` takes erXos's path and is refused there.
+    """).
+  tag(name: :major_initiative).
+}

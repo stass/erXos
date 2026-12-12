@@ -1,0 +1,9 @@
+item(id: :erx_program_driver_act_before_drv_c, title: "erx_program driver, `erx_program_drv.c`: `CONTROL_SEND` and `CONTROL_STOP` act before...", severity: :low) {
+  body(text: """
+    erx_program driver, `erx_program_drv.c` (`program_control`): `CONTROL_SEND` and
+    `CONTROL_STOP` act before `answer` allocates the answer's binary, so when that allocation fails
+    the owner gets `badarg` for a frame the driver took or a stop it applied. Allocate the answer
+    first and fill it once the status is known.
+    """).
+  tag(name: :bug).
+}

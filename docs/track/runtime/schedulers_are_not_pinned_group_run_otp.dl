@@ -1,0 +1,10 @@
+item(id: :schedulers_are_not_pinned_group_run_otp, title: "`otp/erts/emulator/beam/erl_process.c`: schedulers are not pinned to the group's run...", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/beam/erl_process.c`: schedulers are not pinned to the group's run, and `+S` is not
+    derived from `erx_group_info`'s capacity, which no one configures (`docs/design-runtime.md`, "Scheduling"). Each
+    waits for a consumer of a capacity word in Phase 2's groups. Every `+sbwt`, `+sbwtdcpu` and `+sbwtdio` value gives
+    `none`, Fiasco's rule, where on erXos's kernel `very_short` and the longer values give `very_short`; that waits for
+    ERTS on erXos's kernel.
+    """).
+  tag(name: :stopgap_replacement).
+}

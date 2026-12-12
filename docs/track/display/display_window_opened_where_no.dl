@@ -1,0 +1,10 @@
+item(id: :display_window_opened_where_no, title: "display, a window opened where no connection agent runs answers `noproc`, which is no...", severity: :low) {
+  body(text: """
+    display, a window opened where no connection agent runs answers `noproc`, which is no
+    errno (`erx_win:own/4` passes `erx_area:open/1`'s `{error, noproc}` up through `erx_win:open/2`,
+    and `erx_session_export:open_window/1` maps only `none` to `ENODEV`): a program's first open
+    of /dev/draw would fail with it. `erx_pixels` answers `none` for every refusal of
+    `erx_area:open/1`; the window path should too, in the one place that opens the area.
+    """).
+  tag(name: :bug).
+}

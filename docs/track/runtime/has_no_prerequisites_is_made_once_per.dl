@@ -1,0 +1,7 @@
+item(id: :has_no_prerequisites_is_made_once_per, title: "`otp/erts/lib_src/Makefile.in`: `depend.mk` has no prerequisites and is made once per...", severity: :low) {
+  body(text: """
+    `otp/erts/lib_src/Makefile.in`: `depend.mk` has no prerequisites and is made once per build copy, so a header that a lib_src source
+    includes after that is no dependency of its object, and an edit to that header alone leaves the object stale. Use `-MMD -MP`.
+    """).
+  tag(name: :bug).
+}

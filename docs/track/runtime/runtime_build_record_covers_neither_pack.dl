@@ -1,0 +1,6 @@
+item(id: :runtime_build_record_covers_neither_pack, title: "runtime, `tools/lib/erx/runtime.rb`: the build record covers neither the pack's own...", severity: :medium) {
+  body(text: """
+    runtime, `tools/lib/erx/runtime.rb`: the build record covers neither the pack's own inputs (`tools/lib/erx/release.rb`, `pack*.rb`, `manifest.rb`, `config/platforms`, `config/provenance`) nor the archive's bytes, and is written before the pack runs, so a test run alone can read an older `system.pack`. Wants a release record written after the pack.
+    """).
+  tag(name: :bug).
+}

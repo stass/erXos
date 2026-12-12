@@ -1,0 +1,8 @@
+item(id: :is_prepended_tools_lib_erx_medium_boot, title: "`tools/lib/erx/medium_boot.rb` `Footprint`: `LoadOnly` is prepended to `ReleaseFiles`...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/medium_boot.rb` `Footprint`: `LoadOnly` is prepended to `ReleaseFiles` as a whole, so the configured
+    storage and network domains of the footprint image boot with erx_blk and erx_net only loaded; check whether the storage domain
+    fails at boot there (erx_storage needs erx_blk started) and whether the cell's figures assume it.
+    """).
+  tag(name: :bug).
+}

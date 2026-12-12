@@ -1,0 +1,8 @@
+item(id: :manifest_check_parties_pairs_are, title: "manifest check, `tools/lib/erx/manifest.rb`: parties and pairs are positional arrays", severity: :low) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` (`connection_counts`, `max_connections`):
+    parties and pairs are positional arrays (`[:domain, i]`, `[a, b]`); a `Party` value with its
+    instances, limits and name would make the counter read without reconstructing the tuples.
+    """).
+  tag(name: :bug).
+}

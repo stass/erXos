@@ -1,0 +1,7 @@
+item(id: :domain_service_grants_svc, title: "the domain service's `svc` grants", severity: :low) {
+  body(text: """
+    the domain service's `svc` grants ([design-app-trees.md](design-app-trees.md#granting)): every session whose template holds `start` is introduced to every running app declaring `serves svc`, one connection each, carved from both outer budgets, whether or not anyone reads the tree. Measure, on the Pi 4 image with ntpd and a second tree-serving app, the memory and time a connection adds to a root login; fix: grant at the first walk of `/svc/NAME` ([design-app-trees.md](design-app-trees.md#decisions), 4).
+    """).
+  see(target: "docs/design-app-trees.md#granting").
+  see(target: "docs/design-app-trees.md#decisions").
+}

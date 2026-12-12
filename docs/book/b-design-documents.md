@@ -260,7 +260,7 @@ written in two places comes to say two things.
   [Tensions](../design.md#tensions) names the trade-offs the
   architecture accepts knowingly.
 * **Simpler designs proposed and not adopted** wait in
-  [docs/track/simplification.dl](../track/simplification.dl) with their
+  [docs/track/simplification](../track/simplification) with their
   evidence. When one is adopted, it moves into its design document and
   leaves that file.
 * **Defects and known gaps** are items of [docs/track](../track),

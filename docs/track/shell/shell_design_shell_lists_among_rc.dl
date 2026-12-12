@@ -1,0 +1,11 @@
+item(id: :shell_design_shell_lists_among_rc, title: "shell, `$home`: design-shell lists `$home` among rc's variables, but no design says...", severity: :medium) {
+  body(text: """
+    shell, `$home` (`erlang/apps/erx_shell/src/erx_shell.erl:205`, docs/design-shell.md "The
+    language"): design-shell lists `$home` among rc's variables, but no design says what it holds for a
+    session and the interactive shell sets none (scripts get `/` or `/var/empty` from
+    `erx_shell_script`). Find and act reads `$home/lib/act`, and its narrowing rule names the session's
+    home, so the session's starting home needs one definition, read by the shell and by
+    `erx_act_run` alike.
+    """).
+  tag(name: :bug).
+}

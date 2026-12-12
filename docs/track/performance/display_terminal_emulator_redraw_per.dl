@@ -1,0 +1,5 @@
+item(id: :display_terminal_emulator_redraw_per, title: "display, the terminal emulator's redraw per changed cell line", severity: :low) {
+  body(text: """
+    **display, the terminal emulator's redraw per changed cell line.** Settled by scrolling throughput of a large output, redrawing scrolled rows against copying their pixels.
+    """).
+}

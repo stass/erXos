@@ -1,0 +1,8 @@
+item(id: :live_host_link_fault_is_refused_as_erx, title: "live, host link: a fault of `erx_hostlink_payload:measure/1` is refused as...", severity: :low) {
+  body(text: """
+    live, host link (`erlang/apps/erx_uart/src/erx_hostlink.erl`, `bounded_measure/1`): a fault of
+    `erx_hostlink_payload:measure/1` is refused as `{failed, Why}` but counted with malformed payloads as
+    `bad_payload` and its reason dropped; count it apart or log it once.
+    """).
+  tag(name: :bug).
+}

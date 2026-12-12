@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_budget_end_takes_group, title: "Fiasco backend, `liberx/backend/fiasco/budget.c`: a budget's end takes a group charged...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/budget.c` (`budget_takes`): a budget's end takes a group charged to it while the group's home task still runs, when that task's space is charged elsewhere, so the home loses its group and its doorbells stop delivering; design-fiasco.md's "Budgets and groups as records" says the first sweep stops the home task of every such group instead. Any task can now build this. Either stop the home in the spaces sweep, or refuse at `erx_fiasco_group_admit` a home whose space is not below the group's budget; add a native_space case first.
+    """).
+  tag(name: :bug).
+}

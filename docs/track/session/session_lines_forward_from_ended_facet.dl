@@ -1,0 +1,10 @@
+item(id: :session_lines_forward_from_ended_facet, title: "session lines, a forward from an ended facet", severity: :low) {
+  body(text: """
+    session lines, a forward from an ended facet (`erlang/apps/erx/src/erx_session_line.erl`, the forward
+    clause of `line/4`; `erx_web_line:view_init/1`): a forward the old facet sent before a replacement or the host's
+    close still reaches `request/4`, so a web view it starts sends one record to the old grantee's caller before it
+    takes its facet's `'DOWN'`, and a stale `open_tty` opens a tty whose reply is lost. Match the held facet in
+    the forward clause, so only its forwards are served, and change the design's replacement row with it.
+    """).
+  tag(name: :bug).
+}

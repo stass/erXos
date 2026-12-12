@@ -1,0 +1,21 @@
+item(id: :genet_erlang_apps_erx_net_erxos_erx, title: "GENET, `erlang/apps/erx_net/erxos/erx_genet_core.erl` `start/0` and `link_up/1`, the...", severity: :medium) {
+  body(text: """
+    GENET, `erlang/apps/erx_net/erxos/erx_genet_core.erl` `start/0` and `link_up/1`, the
+    MAC's hold, at gigabit and at a later link-up: `start/0` holds the MAC in software reset, and
+    every link-up turns both directions off at a frame's end, holds the MAC, sets the RGMII control
+    and the speed, releases it and only then enables both directions, since on the board either
+    direction enabled before link-up gave short transmitted frames or each received frame some 30
+    times, even with the speed rewritten at link-up (`~/erxos-history` 19bc5cd,
+    `pi4/2026-11-22-rx-wedge`). Every working run linked at 100 Mb/s, with 1000BASE-T not
+    advertised; with it advertised, as erx_phy_c22 does, the link comes up at 1000 Mb/s, where the
+    `rgmii-rxid` timing matters most, and no run has tried this order there. The facts record's
+    other driver holds the MAC only until its first link-up (docs/research-genet-bcm2711.md,
+    `L.mii` 79-91); the hold at a later one is erXos's and untried, as are frames posted before the
+    first link-up, which wait in the transmit ring through the hold. Settle on the board: a gigabit
+    boot (frame lengths on the wire, receive deliveries per frame, ping); a cable pulled and
+    replugged at the same speed and moved between a gigabit and a 100 Mb/s port, counted the same
+    way; and the owned ring registers, the start and end addresses included, read back across the
+    hold and its release.
+    """).
+  tag(name: :stopgap_replacement).
+}

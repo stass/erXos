@@ -1,0 +1,18 @@
+item(id: :fiasco_published_images_first_images, title: "Fiasco, published images: the first images published carry the development kernel...", severity: :low) {
+  body(text: """
+    Fiasco, published images (`site/release-notes.html`, [site/README.md](site/README.md)): the
+    first images published carry the development kernel, with JDB, the kernel's console input and
+    `jdb_object.cpp` (GPL-2.0-only), by decision, with their source offered
+    ([plan.md](plan.md#01-the-preview)). No build of the tree has any of the three, and a published
+    image's kernel stop prints its record and resets, and its command line never carries `erx.hold`
+    ([design-debugger.md](design-debugger.md#published-images)). Its decision on published images says when:
+    once the stop lands, the images are rebuilt and republished, and the release notes' account of the GPL file
+    changes in the same commit. Until then anyone at the console of a published image's panicked machine
+    reaches the debugger, which reads and writes kernel memory: on the Pi 4 until the watchdog resets the
+    board, on QEMU and the browser demo without limit.
+    """).
+  see(target: "site/README.md").
+  see(target: "docs/plan.md#01-the-preview").
+  see(target: "docs/design-debugger.md#published-images").
+  tag(name: :planned_feature).
+}

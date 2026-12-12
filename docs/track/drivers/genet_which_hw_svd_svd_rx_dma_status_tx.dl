@@ -1,0 +1,10 @@
+item(id: :genet_which_hw_svd_svd_rx_dma_status_tx, title: "GENET, `hw/svd/genet/genet.svd`, `RX_DMA_STATUS` and `TX_DMA_STATUS`, which the...", severity: :medium) {
+  body(text: """
+    GENET, `hw/svd/genet/genet.svd`, `RX_DMA_STATUS` and `TX_DMA_STATUS` (`0x1048` past each
+    direction's base), which the register ring's reset reads for its idle report: FreeBSD's
+    `if_genetreg.h` does not name them, so their definition comes from the clean-room facts record
+    alone (docs/research-genet-bcm2711.md, "The DMA status register"), its ring bit inferred. A source
+    that is not Linux's driver would confirm them; the board pass reads them in any case.
+    """).
+  tag(name: :stopgap_replacement).
+}

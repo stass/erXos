@@ -1,0 +1,6 @@
+item(id: :facet_limits_in_create_spec, title: "Facet limits in a create spec", severity: :low) {
+  body(text: """
+    Facet limits in a create spec (erx_domain_srv.erl, `facet/1`): any positive `max_request` and `in_flight` are taken; every creator is a system-domain process, but nothing intersects them with a ceiling or the creator's own grant, as "attenuated for it" says.
+    """).
+  tag(name: :security_residual).
+}

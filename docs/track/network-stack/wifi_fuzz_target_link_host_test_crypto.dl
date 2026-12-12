@@ -1,0 +1,12 @@
+item(id: :wifi_fuzz_target_link_host_test_crypto, title: "WiFi, `test/host/crypto_sae_test.rb` and the `crypto_sae` fuzz target link the host's...", severity: :low) {
+  body(text: """
+    WiFi, `test/host/crypto_sae_test.rb` and the `crypto_sae` fuzz target link the
+    host's libcrypto (any OpenSSL 3 or later, found by `pkg-config`, that exports the P-256
+    method's routines, as Homebrew's dylib does and a Linux distribution's versioned
+    `libcrypto.so` does not), and
+    `crypto_sae_nif_test.rb` the one stock OTP was configured with, not the tree's 3.5.9,
+    which is built only for the target; building `openssl/` for the host, as
+    `Erx::Libcrypto` does for the target, would test the code that ships.
+    """).
+  tag(name: :security_residual).
+}

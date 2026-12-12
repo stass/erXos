@@ -1,0 +1,9 @@
+item(id: :packer_test_image_is_checked_tools_lib, title: "packer, `tools/lib/erx/production_image.rb`: a test image's `domains:` is checked...", severity: :medium) {
+  body(text: """
+    packer, `tools/lib/erx/production_image.rb` (`build_test_image`): a test
+    image's `domains:` is checked against no manifest row, since the test manifest is the
+    development one grown. Build test images' domain boot scripts from their manifest's
+    rows, as the production image does.
+    """).
+  tag(name: :bug).
+}

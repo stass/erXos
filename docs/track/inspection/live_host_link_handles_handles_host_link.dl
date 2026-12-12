@@ -1,0 +1,14 @@
+item(id: :live_host_link_handles_handles_host_link, title: "live, host-link handles: the handles of the host link's calls on facets...", severity: :medium) {
+  body(text: """
+    live, host-link handles: the handles of the host link's calls
+    on facets (console, code, inspect, trace, install, update and domain),
+    `{'$host_cap', N}`, `{'$pid', Text}` and `{'$ref', Text}`, are tuples
+    inside term payloads, so a domain's agent can emit a literal one that
+    the host tool cannot tell from a facet. Carry them out of band, as
+    kernel capabilities pass as typed items. File access over 9P carries no
+    such handle, its handles being 9P's fids
+    ([design-live.md](design-live.md#the-host-link)).
+    """).
+  see(target: "docs/design-live.md#the-host-link").
+  tag(name: :bug).
+}

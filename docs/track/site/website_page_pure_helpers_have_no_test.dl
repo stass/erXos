@@ -1,0 +1,11 @@
+item(id: :website_page_pure_helpers_have_no_test, title: "website, `site/terminal.js`: the page's pure helpers have no test in the tree, since...", severity: :medium) {
+  body(text: """
+    website, `site/terminal.js` ([site/README.md](site/README.md)): the page's pure helpers
+    (`site_url`, `read_bounded`, `fetch_checked`, `SparseDisk`, `make_disk`) have no test in the tree, since the
+    script runs `init()` against `document` when it loads and the tree has no JavaScript test runner for the
+    site. Moving them into a module that Node can import, with a test beside `test/host/site_test.rb`, needs the
+    language question settled first (CLAUDE.md lists TypeScript for the web client only).
+    """).
+  see(target: "site/README.md").
+  tag(name: :planned_feature).
+}

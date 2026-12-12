@@ -1,0 +1,10 @@
+item(id: :platforms_real_time_clock, title: "platforms, the real-time clock", severity: :low) {
+  body(text: """
+    platforms, the real-time clock: no board but QEMU `virt` has the PL031 the
+    kernel's device table takes as its real-time clock, and the Raspberry Pi 4 takes a DS3231 module. Name the
+    Raspberry Pi 5's clock, or read wall time from the firmware
+    ([design-platforms.md](design-platforms.md)).
+    """).
+  see(target: "docs/design-platforms.md").
+  tag(name: :bug).
+}

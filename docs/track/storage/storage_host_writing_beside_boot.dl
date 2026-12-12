@@ -1,0 +1,13 @@
+item(id: :storage_host_writing_beside_boot, title: "storage, a host writing beside the boot-selection record", severity: :low) {
+  body(text: """
+    storage, a host writing beside the boot-selection record (`erlang/apps/erx_fat/src/erx_fat_read.erl`;
+    [design-storage.md](design-storage.md#removable-media-fat)): a computer that writes the `ERXOS` volume,
+    copying `authorized_keys` or its own metadata (macOS's `.Trashes`, `._` files, `.fseventsd`), may put clusters
+    beside the record in its erase unit, and a card pulled mid-copy, or a flash erase of that unit, can tear the
+    record, after which the card no longer boots and is written again. Bad-cluster marks over the rest of the unit,
+    or a filler file the image build places there, would keep host writes out of it; neither is made, since the
+    keys are read only until the first boot imports them.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+  tag(name: :security_residual).
+}

@@ -1,0 +1,7 @@
+item(id: :tests_rule_helpers_pass_test_fixtures, title: "tests, `test/fixtures/prog_profile_mutations.rb`: the rule helpers pass...", severity: :low) {
+  body(text: """
+    tests, `test/fixtures/prog_profile_mutations.rb`: the rule helpers pass `[rule, value, reason]`
+    triples and `places` passes `[kind, value, path]` triples; name them with `Data.define`.
+    """).
+  tag(name: :bug).
+}

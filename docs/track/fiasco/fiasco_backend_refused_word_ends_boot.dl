@@ -1,0 +1,8 @@
+item(id: :fiasco_backend_refused_word_ends_boot, title: "Fiasco backend, `liberx/backend/fiasco/root.c`: a refused `erx.` word ends the boot...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/root.c`: a refused `erx.` word ends the boot with a fixed
+    reason that names no word, though `erx_boot_args_parse` gives it in `refused`. Printing it needs
+    the console's escaping function, as it is text from the boot loader.
+    """).
+  tag(name: :stopgap_replacement).
+}

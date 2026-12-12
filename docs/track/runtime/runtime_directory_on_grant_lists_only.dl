@@ -1,0 +1,9 @@
+item(id: :runtime_directory_on_grant_lists_only, title: "runtime, `erx_file_remote`: `list_dir` of a directory on a grant lists only the...", severity: :low) {
+  body(text: """
+    runtime, `erx_file_remote`: `list_dir` of a directory on a grant lists only the server's entries,
+    not the mount points directly below it ([Resolving a path](design-files.md#resolving-a-path),
+    listings across mounts), which needs the namespace's table from the NIF.
+    """).
+  see(target: "docs/design-files.md#resolving-a-path").
+  tag(name: :bug).
+}

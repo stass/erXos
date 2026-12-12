@@ -1,0 +1,10 @@
+item(id: :benchmarks_reserve_commit_touch_protect, title: "benchmarks, `vm`: the reserve, commit, touch, protect, decommit, release, map and...", severity: :medium) {
+  body(text: """
+    benchmarks, `vm` ([design-bench.md](design-bench.md#4-vm-what-memory-costs)): the reserve, commit,
+    touch, protect, decommit, release, map and child operations: the native landing cells time one page of the first
+    six from the benchmark's test task; the 64- and 512-page sizes, `map`, `mem-child` and `commit-touch` are not
+    built.
+    """).
+  see(target: "docs/design-bench.md#4-vm-what-memory-costs").
+  tag(name: :major_initiative).
+}

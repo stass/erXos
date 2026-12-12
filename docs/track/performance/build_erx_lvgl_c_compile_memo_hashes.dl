@@ -1,0 +1,5 @@
+item(id: :build_erx_lvgl_c_compile_memo_hashes, title: "build, erx_lvgl.c's compile memo hashes LVGL's whole tree", severity: :low) {
+  body(text: """
+    **build, erx_lvgl.c's compile memo hashes LVGL's whole tree.** `NativeRoot::LVGL_FLAGS` passes `-isystem display/lvgl/lvgl`, and CompileMemo hashes each `-isystem` directory whole, about 6600 files per keyed compile of `display/lvgl/erx_lvgl.c`. Settled by timing `Lvgl::Program#call` with objects up to date against `-isystem` naming only `include` and `src`; fix: narrow the flag.
+    """).
+}

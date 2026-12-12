@@ -1,0 +1,11 @@
+item(id: :genet_nif_otp_erts_emulator_nifs_erxos, title: "GENET, `otp/erts/emulator/nifs/erxos/erx_device.c` `register_ring_stop`: the NIF...", severity: :medium) {
+  body(text: """
+    GENET, `otp/erts/emulator/nifs/erxos/erx_device.c` `register_ring_stop`: the NIF writes both DMA
+    stops, transmit first, then reads both idle reports; the other published driver stops and confirms
+    transmit before it writes receive's stop, and at its interface stop waits 10 to 20 ms between (GENET
+    facts record, "Stopping the DMA and confirming it stopped"). If the board still shows `{dma_stop,
+    stop_timeout}` with the receive engine running, try that order and the wait in `register_ring_stop`,
+    which serves both `stop_register_ring/1` and `negotiate/2`, and update the design table's row.
+    """).
+  tag(name: :stopgap_replacement).
+}

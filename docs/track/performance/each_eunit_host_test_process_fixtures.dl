@@ -1,0 +1,5 @@
+item(id: :each_eunit_host_test_process_fixtures, title: "`test/fixtures/erlang_build.rb`, `ErlangBuild.compile`: each EUnit host test process...", severity: :low) {
+  body(text: """
+    `test/fixtures/erlang_build.rb`, `ErlangBuild.compile`: each EUnit host test process compiles every module of its applications and their dependencies, at least erx's, about 2 to 4 s per small runner in a loaded parallel run (probe), across about 70 runners. Settled by `make check`'s wall time against its parent; fixes: compiled applications under build/ keyed by their sources' content, or the runtime build's ebin directories.
+    """).
+}

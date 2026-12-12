@@ -1,0 +1,5 @@
+item(id: :device_nif_about_7_5_kib_scratch_on, title: "device NIF, about 7.5 KiB of scratch on the scheduler's stack", severity: :low) {
+  body(text: """
+    **device NIF, about 7.5 KiB of scratch on the scheduler's stack.** `post_many_nif` (`otp/erts/emulator/nifs/erxos/erx_device_nif.c`) holds 64 requests and 64 times four pieces on the stack of the scheduler thread that calls it. Settle it by reading the frame size the compiler reports (`-fstack-usage`) for the device NIF in the erXos ERTS build against the scheduler threads' stack size, and a QEMU run of the network suite with the scheduler stack at its default; the fix on the table is static scratch under the device lock, which every post already takes.
+    """).
+}

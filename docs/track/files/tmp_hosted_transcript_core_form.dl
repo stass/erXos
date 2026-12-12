@@ -1,0 +1,25 @@
+item(id: :tmp_hosted_transcript_core_form, title: "files, the hosted prim_file test still reads /tmp's grant, and two appenders on /tmp lose bytes", severity: :high) {
+  tag(name: :bug).
+  body(text: """
+    `make check-runtime-hosted` fails in test/integration/runtime_prim_file_test.rb on this
+    branch and passes on master: the hosted runtime's /tmp is the file core's, and the
+    transcript's steps written for erx_ramfs stop it. prim_file_compare.erl's tmp_held/1 and
+    the restart case ask /tmp's grant process (tmp_address/0, tmp_free/0 through
+    erx_file_remote:statfs/2), which the core form has none of, so the transcript ends there
+    and every later line (ns, resources, read-ahead, release opens) is missing. They need the
+    core's held and free figures from a probe of the core (a NIF beside erx_tmp_limit_nif/0),
+    or to move to the C tree's host test. Separately the "tmp append" case differs from
+    stock: two processes appending 200 bytes each to one /tmp file leave 203, not 400.
+    erx_core_file's write/2 takes the place from an fstat and then writes, two steps of the
+    core, so a write races the other appender; the tree appends at the size for an append
+    open, so the write's answer should carry the place it wrote (the tree's reply `at`)
+    and the offset follow from it, with no fstat. Further lines the release run answers
+    unlike stock (logs/p4fc7/prim-file-5.log of the fix): a call on a closed open answers
+    ebadf where stock answers einval (ipread, read); advise/4 answers ok for an unknown
+    advice, a negative offset or length and a closed file, where stock answers einval; a
+    stat of a 0444 file answers access read_write; and read_ahead serves cached bytes that
+    another writer has since changed.
+    """).
+  see(target: "docs/design-tmp.md#verification").
+  closed(as: :done, note: "the held steps read /tmp's free blocks from the core's statfs (erx_core_file:statfs/0, the core's statfs step); restart, which only the grant's form has, runs on an erx_ramfs grant mounted at /rs; a write's answer carries the tree's place (erx_file_tmp_answer_t.at), so an append is one core step with no fstat (file_core_driver.c erlang mode, seeded); erx_core_file follows stock on a closed open (einval), advise/4 (erx_file_remote:advised/3), a mode's owner bits as access, and the read buffer (erx_file_remote:read_buffered/3 and line_buffered/2, one rule for both clients)").
+}

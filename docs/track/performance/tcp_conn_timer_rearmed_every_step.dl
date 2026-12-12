@@ -1,0 +1,15 @@
+item(id: :tcp_conn_timer_rearmed_every_step, title: "network, a connection's timer re-armed on every TCP step", severity: :low) {
+  body(text: """
+    **network, `erx_net_clock:arm_by/2` re-arms a connection's timer on every TCP step.** An answer makes
+    2.06 steps and starts and cancels 2.06 timers. A hack that keeps the pending timer when the next
+    deadline is later or gone, and re-arms only when it moves earlier, starts 0.14 timers an answer and
+    saves 1.1 and 2.7 us an answer in two boots (about 3 to 8 % of the network domain's 32 us), at the
+    price of 0.09 more empty steps an answer (a kept timer fires as a stale hint) and a failing
+    `erx_net_effect_test:later_deadline_no_hint`, which states that a later deadline sends no hint
+    (QEMU 11.1.3 HVF, one CPU, Apple M3 Max, wrk -t4 -c64;
+    `~/erxos-history/bench-investigations/2026-12-12-tcp-hacks`, hack h2). Settled by a design review of
+    the deadline-hint semantics, whether a stale hint is part of `erx_net`'s contract (the app is usable
+    outside erXos) or only the test's choice, and then by the same two-boot measurement on the Pi 4.
+    """).
+  see(target: "docs/design-network-stack.md").
+}

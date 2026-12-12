@@ -1,0 +1,21 @@
+item(id: :chokepoints_gaps_text_rules_until_object, title: "chokepoints, gaps of the text rules until the object leg closes them", severity: :medium) {
+  body(text: """
+    chokepoints, gaps of the text rules until the object leg
+    closes them (`tools/lib/erx/chokepoints.rb`): rules match names, so they
+    do not follow includes (a `kernel/core/cap.h` allowed to include
+    `cap_impl.h` can be included by the glue), and they do not see token
+    pasting or `L4_` macros; files ignored by an exclude rule are not
+    scanned though a build file could name them; the glue, inside an
+    imported tree, gets no directory-alias or link-name check; and an
+    Elsewhere rule checks only that its test file exists, not its named
+    check or seeded case. `include-form` reads only erXos's files and the
+    glue, so in Fiasco's inherited kernel sources, which
+    `budget-records-private` and `seam-only-from-glue` also read, a computed
+    include, a climbing path (`../../../../kernel/core/budget.c`) or a
+    header outside the C-family extensions passes them. The C view keeps the
+    comments of `.S` files, so `# /**/ include "x_impl.h"` there hides the
+    directive from every include rule. A differential test of the C view
+    against `clang -E` would prove that it never drops code.
+    """).
+  tag(name: :planned_feature).
+}

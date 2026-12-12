@@ -1,0 +1,10 @@
+item(id: :fuzz_target_fails_on_module_as_it_is, title: "fuzz, `tools/fuzz/erx_device_record.rb`: the target fails on the module as it is...", severity: :medium) {
+  body(text: """
+    fuzz, `tools/fuzz/erx_device_record.rb`: the target fails on the module as it is, before
+    any mutant runs, with `{too_few_accepted, 159, 648, 482}` at seed 1: its generator
+    (`test/erlang/erx_device_record_fuzz.erl`, `entry/0`) finds an accepted device record in 159 of
+    20000 rounds, under the floor of 200 (`MIN_ACCEPTED`). The generator's well-formed device entries
+    no longer match the record's shape often enough; make them do so, rather than lower the floor.
+    """).
+  tag(name: :bug).
+}

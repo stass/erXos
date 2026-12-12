@@ -1,0 +1,10 @@
+item(id: :apps_whether_interface_may_go_apps_rests, title: "apps, whether an interface may go to apps rests on its `quantity` lines", severity: :medium) {
+  body(text: """
+    apps, whether an interface may go to apps rests on its `quantity` lines
+    (`abi/services/net.txt`, `derived_quantities` in `tools/lib/erx/manifest.rb`): netadmin is kept off the
+    `apps` row only because it declares no quantity, so adding them would let apps administer the network.
+    Make grantability an explicit fact (a mark on the interface the check reads, or a refusal by interface
+    beside inspect and files) and require quantities only of grantable interfaces.
+    """).
+  tag(name: :major_initiative).
+}

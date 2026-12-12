@@ -1,0 +1,12 @@
+item(id: :build_stack_proof_pairs_each_object_with, title: "build, stack proof: `tools/lib/erx/stack_graph.rb` pairs each object with its `.su`...", severity: :medium) {
+  body(text: """
+    build, stack proof: `tools/lib/erx/stack_graph.rb` pairs each
+    object with its `.su` file by name, so a stale `.su` left by an earlier
+    build gives wrong frames silently. Read frames from the object itself
+    (`-fstack-size-section`'s `.stack_sizes`, bound to symbols by
+    relocations), or have the build delete the `.su` before each compile.
+    The build's own proof (`tools/lib/erx/stack_proof_run.rb`) compiles into
+    a fresh directory on every run; other callers are exposed.
+    """).
+  tag(name: :bug).
+}

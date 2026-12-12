@@ -1,0 +1,12 @@
+item(id: :programs_pipe_reply_end_that_refuses, title: "programs, `liberx/program/pipe.c`: a pipe reply's end that `erx_pipe_open` refuses...", severity: :medium) {
+  body(text: """
+    programs, `liberx/program/pipe.c` (`pipe_made`): a pipe reply's end that `erx_pipe_open` refuses
+    partway (an ENOMEM mapping the lock page or reserving lanes) keeps the capabilities of the writers it
+    had not reached in the program's table, a few slots for each failed `pipe2`; and the program owes the
+    session, for an end it never opened, only `{closed}`, a hand-written copy of what
+    `erx_program:descriptor_grants/1` counts (no `{drained}` for a gone writer, nothing for a
+    `socketpair`). Generate `erx_prog_descriptor_caps` and the notices a refused descriptor owes from the
+    protocol table, as `erx_prog_report_caps` is, and close and send them on every refusal.
+    """).
+  tag(name: :bug).
+}

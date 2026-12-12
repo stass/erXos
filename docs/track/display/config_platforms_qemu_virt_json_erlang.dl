@@ -1,0 +1,10 @@
+item(id: :config_platforms_qemu_virt_json_erlang, title: "`config/platforms/qemu-virt.json`, `erlang/apps/erx_fb/src/erx_virtio_input.erl`: each...", severity: :medium) {
+  body(text: """
+    `config/platforms/qemu-virt.json`, `erlang/apps/erx_fb/src/erx_virtio_input.erl`: each input row's
+    64 KiB of DMA memory fits its 64 one-event buffers only when the cache granule is small. A review computed that
+    with the granule unreported (2048, `erx_device.c`'s pool rounding) `queue_create` needs 128 KiB and fails, so
+    the driver starts no process. Both devices come up under HVF; TCG and boards are not checked. Derive the row's
+    memory from the queue's needs at the granule the platform reports instead of writing a size by hand.
+    """).
+  tag(name: :security_residual).
+}

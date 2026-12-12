@@ -1,0 +1,16 @@
+item(id: :build_compiler_identity_several_paths, title: "build, compiler identity: several paths that build Fiasco, an image or a QEMU guest...", severity: :medium) {
+  body(text: """
+    build, compiler identity: several paths that build Fiasco, an
+    image or a QEMU guest read `ERX_CLANG` (and `ERX_LLD`) themselves
+    instead of taking what `host_environment` resolved: `tools/erx build
+    fiasco` and `BootImageCheck` in `tools/erx`, `Fiasco`'s default compiler
+    (`tools/lib/erx/fiasco.rb`), `interactive_boot.rb`, `medium_boot.rb` and
+    the `native_*.rb` harnesses. Have them take one toolchain value from
+    `host_environment` (absolute clang and lld and the LLVM header
+    registry) in place of raw `compiler:` and `linker:` strings, so the
+    seven `-print-resource-dir` lookups become one. Separately, the
+    recorded clang hash is the driver's, not `libclang-cpp` and `libLLVM`,
+    which hold the code generator; hash the linked libraries.
+    """).
+  tag(name: :bug).
+}

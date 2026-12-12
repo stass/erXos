@@ -1,0 +1,11 @@
+item(id: :abi_generated_c_manifest_reader_has_no, title: "ABI, the generated C manifest reader has no span accessor", severity: :low) {
+  body(text: """
+    ABI, the generated C manifest reader has no span accessor: `liberx/system/dom_boot_view.c`
+    (`boot_facet_parameters`' caller) and `liberx/backend/core/boot_manifest.c` each turn a facet row's
+    `parameters` span into a first index by hand (`(offset - header offset) / ERX_MF_PARAMETER_SIZE`),
+    where the Erlang reader gives a span's records through `erx_manifest:span/4`; a generated
+    `erx_manifest_<owner>_<field>` span accessor would give both C readers that one idiom. The same
+    idiom decodes `facet.operations` (`dom_boot_view.c`, beside the `parameters` site).
+    """).
+  tag(name: :bug).
+}

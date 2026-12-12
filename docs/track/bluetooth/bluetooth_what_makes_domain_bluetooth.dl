@@ -1,0 +1,13 @@
+item(id: :bluetooth_what_makes_domain_bluetooth, title: "bluetooth, what makes a domain the Bluetooth domain", severity: :medium) {
+  body(text: """
+    bluetooth, what makes a domain the Bluetooth domain (`tools/lib/erx/manifest.rb`,
+    `check_bluetooth_domains`; docs/design-bluetooth.md "The Bluetooth domain"): the manifest check holds a domain to
+    the Bluetooth allow-list, and a grant of its control tree to its store, only where the domain serves a `ble`
+    service, so a manifest whose Bluetooth domain drops its `ble` rows (the service, its grants and `bt_state`) keeps
+    the controller's line, its `bluetooth` tree and any other facet, and a grant of that tree passes without a store.
+    The role needs a mark the domain cannot drop: the release it runs, the `bluetooth` tree it serves under a
+    well-known name, or the `line` grant if the line interface stays the controller's alone (it is not today: the
+    boot manifest tests grant a line to a domain that holds a window).
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,12 @@
+item(id: :boot_move_order_is_rule_bootstrap_must, title: "boot, the move's order is a rule bootstrap must remember", severity: :medium) {
+  body(text: """
+    boot, the move's order is a rule bootstrap must remember (`fiasco/bootstrap/server/src/erx_image.cc`,
+    `move_and_copy`; `kernel/core/boot_place.c`): the plan gives the archive's old and new place, and the effect layer
+    must move it before any copy, since the copies read the new place. The host driver's `apply` runs the plan in that
+    order, but bootstrap's own order is checked only by the `boot_image` suite's moved cell. Likewise nothing past
+    `move_and_copy` may refuse the boot or reserve a region, which only a comment in `erx_image_load` guards. Have the
+    plan emit one ordered step list, the move first, that bootstrap runs in order, with a commit step that has no
+    path to `refuse`.
+    """).
+  tag(name: :stopgap_replacement).
+}

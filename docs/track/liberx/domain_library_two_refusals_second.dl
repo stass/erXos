@@ -1,0 +1,9 @@
+item(id: :domain_library_two_refusals_second, title: "domain library, `boot_system_image`: its two `record_volume` refusals, a second window...", severity: :medium) {
+  body(text: """
+    domain library, `boot_system_image` (`liberx/system/dom_boot_view.c`): its two `record_volume`
+    refusals, a second window and one held by a row other than the `system` window's holder, have no test;
+    add `dom_planner_test.rb` cases that run the view on such manifest bytes past the check, with each
+    refusal's removal seeded.
+    """).
+  tag(name: :bug).
+}

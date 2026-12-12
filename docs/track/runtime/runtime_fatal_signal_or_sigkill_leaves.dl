@@ -1,0 +1,6 @@
+item(id: :runtime_fatal_signal_or_sigkill_leaves, title: "runtime, `erx_stdio_nif.c`: a fatal signal or SIGKILL leaves the terminal raw", severity: :low) {
+  body(text: """
+    runtime, `erx_stdio_nif.c`: a fatal signal or SIGKILL leaves the terminal raw; `start_nif`'s failure paths leave what they made; a stalled standard output delays input, which one process handles; and `SIGWINCH`'s `sigaction` skips `sys_signal`'s `SA_ONSTACK`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :live_dashboard_reference_frame_under, title: "`examples/dashboard`: the live dashboard's reference frame, `dashboard-live` under...", severity: :medium) {
+  body(text: """
+    `examples/dashboard`: the live dashboard's reference frame, `dashboard-live` under
+    `test/display/reference/`, is not recorded: `erx_ui_host` with the Erlang renderer draws the dashboard's tree
+    for a fixed time and a fixed live board, one quote in each state of the status line, `clock not set` among
+    them, and the host test compares it with the picture; seeded fault: a stale value shown without `stale`
+    changes the frame.
+    """).
+  tag(name: :planned_feature).
+}

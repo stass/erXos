@@ -1,0 +1,8 @@
+item(id: :both_take_apart_erx_quotes_erx_quotes, title: "`erx_quotes`, `erx_quotes_view`: both take apart `erx_quotes_core:state()`", severity: :medium) {
+  body(text: """
+    `erx_quotes`, `erx_quotes_view`: both take apart `erx_quotes_core:state()` (the table's source
+    rows); the `fetch` action should carry the source row and the view take the table, so the core alone
+    owns its representation.
+    """).
+  tag(name: :planned_feature).
+}

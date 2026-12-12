@@ -1,0 +1,15 @@
+item(id: :configured_domain_restart_is_admitted, title: "A configured domain's restart is admitted against its principal's budget alone, so...", severity: :medium) {
+  body(text: """
+    A configured domain's restart is admitted against its principal's
+    budget alone (`dom_check_room`, `liberx/system/dom_core.c`), so while one
+    configured row is down another row's restart can take its share when a
+    survivor still holds remains: row r retired and held back by its restart
+    limit, row q retired with remains and restarted at once, and r's restart
+    is then refused with `ERX_ENOMEM` until q's survivor answers
+    `connection_down`, which nothing bounds. Either admit a configured domain
+    only if every other configured row with no record keeps its whole share,
+    or refuse a configured restart while its own row's remains exist. A
+    change to the decided admission shape, for the advisors.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :system_principals_principal_can_be, title: "system, principals: a principal can be created but never resized or removed", severity: :low) {
+  body(text: """
+    system, principals: a principal can be created but never resized
+    or removed. Add both to the principal service, with what happens to its
+    sessions, domains, overlays and vault files
+    ([design-domains.md](design-domains.md#principals-sessions-and-quotas)).
+    """).
+  see(target: "docs/design-domains.md#principals-sessions-and-quotas").
+  tag(name: :bug).
+}

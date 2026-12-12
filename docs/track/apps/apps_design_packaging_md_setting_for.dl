@@ -1,0 +1,9 @@
+item(id: :apps_design_packaging_md_setting_for, title: "apps, design-packaging.md: a setting for the apps group's CPU share of `users`", severity: :low) {
+  body(text: """
+    apps, [design-packaging.md](design-packaging.md#the-apps-row): a setting for the apps group's
+    CPU share of `users`. The apps group takes what the principals' shares leave, each app an equal part, with
+    no field of the `apps` row to set it; a builder who wants apps held to a smaller share has no lever.
+    """).
+  see(target: "docs/design-packaging.md#the-apps-row").
+  tag(name: :planned_feature).
+}

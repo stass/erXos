@@ -1,0 +1,5 @@
+item(id: :every_unit_command_shell_erlang_apps_erx, title: "`erlang/apps/erx_shell/src/erx_shell.erl`, `end_line/3`: every unit the command shell...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_shell/src/erx_shell.erl`, `end_line/3`: every unit the command shell runs, a refused one included, ends with a pass over `erlang:processes()` with a `process_info/2` each. Settled by an empty line's time at the console with the domain's usual process count and ten times as many.
+    """).
+}

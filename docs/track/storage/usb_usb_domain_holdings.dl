@@ -1,0 +1,10 @@
+item(id: :usb_usb_domain_holdings, title: "USB, a USB domain's holdings", severity: :medium) {
+  body(text: """
+    USB, a USB domain's holdings (`tools/lib/erx/manifest.rb`; [design-usb.md](design-usb.md)):
+    the rule that a USB domain holds its controller's unit and nothing else, which keeps what drives a
+    stick from parsing anything, has no check, as the media domain's and a block drive holder's
+    allow-lists have (`check_drive_domains`).
+    """).
+  see(target: "docs/design-usb.md").
+  tag(name: :security_residual).
+}

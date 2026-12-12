@@ -1,0 +1,14 @@
+item(id: :shell_pipeline_admission_each_pipeline, title: "shell, pipeline admission: each pipeline stage is admitted at its full...", severity: :medium) {
+  body(text: """
+    shell, pipeline admission: each pipeline stage is admitted at
+    its full `max_heap_size`, 16 MiB, against an eighth of the session's
+    budget, so a 128 MiB session admits one stage and `ps | where | sort`
+    fails. Admit stages against their expected heap, or share the eighth
+    among a pipeline's stages ([design-shell.md](design-shell.md)).
+    The 8 MiB child each evaluator parses a unit in is admitted nowhere,
+    so SH2's claim that stages stay within the allowance leaves it out:
+    charge it with its evaluator or admit it against the allowance.
+    """).
+  see(target: "docs/design-shell.md").
+  tag(name: :bug).
+}

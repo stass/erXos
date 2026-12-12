@@ -1,0 +1,5 @@
+item(id: :drivers_full_barrier_after_every, title: "drivers, a full barrier after every register store", severity: :low) {
+  body(text: """
+    **drivers, a full barrier after every register store.** `store()` in `otp/erts/emulator/nifs/erxos/erx_device.c` waits for each store (`dsb sy`) so a bus error is taken in its caller; GENET's descriptors are registers, so each frame sent or buffer returned costs several waits. Measure the Pi 4's frame rate over erx_genet with and without it, natively; drop it from the ring paths if it shows.
+    """).
+}

@@ -1,0 +1,15 @@
+item(id: :runtime_pool_thread_total, title: "runtime, the pool's thread total", severity: :low) {
+  body(text: """
+    runtime, the pool's thread total: `erx_runtime_settings_check` does not yet return the
+    runtime's thread total, the executor line does not report it, and the production image's counting
+    test and the hosted online-bound test ([design-runtime.md](design-runtime.md#cpus-and-threads),
+    "Tests") are unbuilt. `erts_no_aux_work_threads` is set in `erl_init` (`erl_process.c`), after
+    the check runs at `erl_init.c` `erl_start`, so the total takes the aux count from later or from
+    the pool. `POOL_HELPERS` in `liberx/backend/core/boot_info.c` hand-writes ERTS's and the Fiasco
+    backend's helper threads; the backend that starts its helpers should export their count. The
+    design says a raising `+SDcpu` ends the start, but ERTS clamps it to `S` (`erl_init.c`), which
+    is safe; the design text or the check should agree.
+    """).
+  see(target: "docs/design-runtime.md#cpus-and-threads").
+  tag(name: :bug).
+}

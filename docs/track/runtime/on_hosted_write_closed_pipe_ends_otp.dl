@@ -1,0 +1,6 @@
+item(id: :on_hosted_write_closed_pipe_ends_otp, title: "`otp/erts/emulator/sys/erxos/sys.c`: on hosted a write to a closed pipe ends the...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/sys/erxos/sys.c`: on hosted a write to a closed pipe ends the process with `SIGPIPE`, and a crash dump has no time limit; a dump says it could not read a process's stack, where it did not try.
+    """).
+  tag(name: :stopgap_replacement).
+}

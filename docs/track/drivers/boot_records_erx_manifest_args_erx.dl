@@ -1,0 +1,9 @@
+item(id: :boot_records_erx_manifest_args_erx, title: "boot records, `Erx::Manifest#boot_args` and `erx_domain_srv:boot_args/2`", severity: :low) {
+  body(text: """
+    boot records, `Erx::Manifest#boot_args` (`tools/lib/erx/manifest.rb`) and
+    `erx_domain_srv:boot_args/2`: a row's `args` may carry `-erx_record`, as they may not carry `-boot`, so
+    a row's own words can read as a record the domain library writes (for `system_image`, the
+    `record_volume` mark, which grants nothing without the block device). Refuse `-erx_record` there.
+    """).
+  tag(name: :bug).
+}

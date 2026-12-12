@@ -1,0 +1,8 @@
+item(id: :fiasco_backend_nothing_checks_whether, title: "Fiasco backend, `liberx/backend/fiasco/root.ld`: nothing checks whether an orphan...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/root.ld`: nothing checks whether an orphan section
+    lands past `erx_fiasco_image_end`, which `sigma0`'s map of the root's image would then
+    miss.
+    """).
+  tag(name: :stopgap_replacement).
+}

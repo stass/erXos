@@ -1,0 +1,10 @@
+item(id: :network_erx_net_erx_net_client_2, title: "network, `erx_net` and `erx_net_client`", severity: :low) {
+  body(text: """
+    network, `erx_net` and `erx_net_client` (`erx_udp_sock`, `erx_icmp_sock`,
+    `erx_gen_udp`): the datagram and echo sockets and the datagram socket process count
+    unknown and refused messages, but nothing reads the counts: no `counts` call or
+    inspector view shows them. `erx_net_admit` also still admits up to 64 `udp_open`
+    options, which the grant refuses unless the list is empty.
+    """).
+  tag(name: :bug).
+}

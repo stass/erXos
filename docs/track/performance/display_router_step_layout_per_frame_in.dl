@@ -1,0 +1,6 @@
+item(id: :display_router_step_layout_per_frame_in, title: "display, a router step and a layout per frame in `erx_winfs`", severity: :low) {
+  body(text: """
+    **display, a router step and a layout per frame in `erx_winfs`**: each frame the driver takes sends `erx_winfs` `{shown, D}` ([design-display.md](design-display.md#the-screen-and-its-one-path-to-the-device), "What the screen shows"), and each message there steps `erx_input` and derives the layout again, the policy's `decorate/3` included, even when `D` is the last one sent. Settled by `erx_winfs`'s share of a scheduler during a full-rate animation (Doom at 35 frames a second) on HVF; fix: `erx_screen` sends `{shown, D}` only when `D` differs from the last it sent.
+    """).
+  see(target: "docs/design-display.md#the-screen-and-its-one-path-to-the-device").
+}

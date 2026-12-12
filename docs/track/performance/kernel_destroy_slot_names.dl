@@ -1,0 +1,5 @@
+item(id: :kernel_destroy_slot_names, title: "kernel, a destroy's slot names", severity: :low) {
+  body(text: """
+    **kernel, a destroy's slot names.** `erx_cap_slot_name` (`kernel/core/cap.c`) finds a slot's index by scanning the table's directory, up to `ERX_CAPS_MAX / ERX_CAP_PAGE_SLOTS` page pointers, for every slot a teardown clears. Measure a destroy of an object named by many slots in a full table. Fixes: store each page's first index in its slots, or align pages so the index follows from the address.
+    """).
+}

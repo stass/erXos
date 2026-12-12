@@ -1,0 +1,8 @@
+item(id: :side_locks_exact_source_rules_sidelock, title: "Side locks' exact-source rules, `SideLock`", severity: :low) {
+  body(text: """
+    Side locks' exact-source rules, `SideLock` (`tools/lib/erx/side_lock.rb`): `L4ReFetch.lock` and
+    `GenodeFetch.lock` compare only the sources of the running host, so a source pinned for another host
+    (`host:`) passes their refusal unseen; nothing is fetched for it. Refuse any host-bound entry in a side lock.
+    """).
+  tag(name: :bug).
+}

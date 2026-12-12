@@ -1,0 +1,11 @@
+item(id: :runtime_on_release_file_answers_since, title: "runtime, `erx_prim_file.c`: `file:sendfile` on a release file answers `einval`, since...", severity: :low) {
+  body(text: """
+    runtime, `erx_prim_file.c`: `file:sendfile` on a release file answers `einval`, since `efile_get_handle`'s
+    empty binary fails `prim_inet`'s length check, and so misses `file`'s fallback on `enotsup`; the check belongs
+    in `prim_file:sendfile`. Two concurrent relative `set_cwd` calls can store an answer no serial order gives:
+    the resolve and the store want one hold of the write lock. On a grant a `getattr` exchange lies between
+    them, so there the store wants to check that the working directory is still the one the path was
+    resolved against.
+    """).
+  tag(name: :bug).
+}

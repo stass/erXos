@@ -1,0 +1,12 @@
+item(id: :tooling_is_set_only_by_tools_lib_erx, title: "tooling, `tools/lib/erx/pack.rb`, `pack_wire.rb`: `ERX_PACK_TEST_CODE` is set only by...", severity: :medium) {
+  body(text: """
+    tooling, `tools/lib/erx/pack.rb`, `pack_wire.rb`: `ERX_PACK_TEST_CODE` is set only
+    by `ProductionImage#build_test_image`; other packers that carry test code (`BootImage#build`
+    for libc-test and the native task suites, `OracleHosted#pack`) leave it clear, since
+    `test_code:` defaults to false. The by-construction fix is to derive the header bit from
+    per-entry test flags in the packer (ORed into the header, checked against the entries by
+    `erx_index_check`); every packer then marks its test image, and the lexical
+    `test-image-builder` check (`Checks::TEST_IMAGE_BUILDERS`) can go.
+    """).
+  tag(name: :stopgap_replacement).
+}

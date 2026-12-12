@@ -1,0 +1,13 @@
+item(id: :wifi_vault_purpose_for_network_keys, title: "WiFi, the vault purpose for network keys", severity: :medium) {
+  body(text: """
+    WiFi, the vault purpose for network keys
+    ([design-wifi.md](design-wifi.md#credentials)): design-system.md
+    does not yet list the vault purpose `{wpa, Service}`, with facet
+    `wpa_key` for the WiFi domain and `wpa_admin` for the administrator's
+    session template, taking the seven operations of design-wifi
+    Credentials and kept as a sealed section of the machine's file. Add it
+    to design-system.md#the-vault when the WiFi holder is built.
+    """).
+  see(target: "docs/design-wifi.md#credentials").
+  tag(name: :planned_feature).
+}

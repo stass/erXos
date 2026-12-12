@@ -1,0 +1,18 @@
+item(id: :tmp_tree_cell_pages_kept, title: "/tmp's tree in the core: the keep drained by the core's step, walk marks cleared by erx_ramfs", severity: :medium) {
+  body(text: """
+    `liberx/erx_tmp_tree.c` and `erx_ramfs_core` follow the design of design-tmp.md, "The tree's
+    memory" and "Stamps and time", and design-file-requests.md, "Trees": one 384-byte cell for
+    every node, entry and short link text, each charged as it is taken; pages for chunks and
+    longer texts; index cells for chunk and open records; handles that are the stamps of their
+    opens; the reserve's keep of 18 pages, a constant of the tree. The rows "A handle is
+    answered once" and "The tree's memory per cap" hold them (test/host/erx_tmp_tree_test.rb,
+    test/erlang/erx_ramfs_core_tests.erl). What waits for the tree's wiring into the file core
+    (design-file-requests.md, "The file core"): the core's step takes the pages past the keep
+    after each step and lists them for its caller, `erx_ramfs` over the core clears every walked
+    mark when it starts, and the core's own records look names up without marking them; with
+    the rows "A walk's hold has one holder" and "The reserve keeps its keep".
+    """).
+  see(target: "docs/design-tmp.md#the-trees-memory").
+  see(target: "docs/design-file-requests.md#trees").
+  see(target: "docs/design-file-requests.md#the-file-core").
+}

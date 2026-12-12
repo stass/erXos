@@ -1,0 +1,10 @@
+item(id: :device_nif_otp_erts_emulator_nifs_erxos, title: "device NIF, `otp/erts/emulator/nifs/erxos/erx_device_bif.c`: `write/3` and...", severity: :low) {
+  body(text: """
+    device NIF, `otp/erts/emulator/nifs/erxos/erx_device_bif.c`: `write/3` and `write_field/4` take no device lock,
+    though design-device-dma.md ("Register ownership", "Every driver write takes the device lock") has them take the
+    lock the queue calls hold; so the read with which `write/3` checks a register's owned fields (xHCI's `USBCMD` and
+    `IMAN`, SDHCI's `CONTROL0` and `CONTROL2`) is not ordered against a `negotiate/2` another process of the domain runs on the same device. One driver
+    process holds each device, so no driver interleaves them today.
+    """).
+  tag(name: :security_residual).
+}

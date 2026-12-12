@@ -1,0 +1,14 @@
+item(id: :storage_takes_end_driver_process_for_no, title: "storage, `erx_blk_window` takes the end of its driver process for no break", severity: :medium) {
+  body(text: """
+    storage, `erx_blk_window` takes the end of its driver process for no break
+    (docs/design-recovery.md, "Promises across a break"): the window keeps its clean-or-unclean
+    fact and ends at a `break/1`, which only the USB mass-storage function sends, but once its device
+    process ends it answers every request `eio` for good (`handle_info` of the device's `DOWN`), so a
+    clean window does not cross a driver restart unseen, and an unclean one does not end: its proxy
+    lives on, the drive never sees the medium end, and the FAT volumes above answer `eio` for ever
+    instead of mounting afresh. The virtio and SD transports send no break, and a partition window
+    that did end at one would end `erx_blk_service`, which links its windows without trapping exits,
+    and every sibling window with it. The case over a real transport is not built.
+    """).
+  tag(name: :bug).
+}

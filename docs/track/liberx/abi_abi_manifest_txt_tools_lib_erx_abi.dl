@@ -1,0 +1,10 @@
+item(id: :abi_abi_manifest_txt_tools_lib_erx_abi, title: "ABI, `abi/manifest.txt` and `tools/lib/erx/abi_contracts.rb`", severity: :low) {
+  body(text: """
+    ABI, `abi/manifest.txt` and `tools/lib/erx/abi_contracts.rb`: the identifier rule has
+    seven hand-written copies (`erx_ident.erl`, `erx_etf.c` `node_ok`, `dom_core.c` `dom_name`,
+    `abi_binary.rb`, the emitters `abi_emit_erlang.rb` and `abi_emit_reader.rb`, `manifest.rb`
+    `IDENTIFIER`). Define the `identifier` string class once in the ABI source and generate the C
+    predicate, the Erlang predicate and the Ruby pattern from it.
+    """).
+  tag(name: :bug).
+}

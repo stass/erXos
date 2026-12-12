@@ -1,0 +1,10 @@
+item(id: :runtime_host_link_kind, title: "runtime, the host link's kind", severity: :medium) {
+  body(text: """
+    runtime, the host link's kind: `hostlink_kind` (`liberx/backend/core/boot_manifest.c`)
+    writes the PL011's compatible string and peripheral by hand beside the PL011 row of
+    `erx_uart_kinds` (`include/erx/device_kinds.h`), so renaming that row leaves the host link matching
+    the old string and the boot without its host-link record. The host link's row belongs in
+    `device_kinds.h` with the UART kinds, where the Ruby reader can check it names a UART kind's.
+    """).
+  tag(name: :stopgap_replacement).
+}

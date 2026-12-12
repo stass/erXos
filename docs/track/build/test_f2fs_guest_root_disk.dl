@@ -1,0 +1,15 @@
+item(id: :test_f2fs_guest_root_disk, title: "test, F2FS guest's root disk", severity: :medium) {
+  body(text: """
+    test, F2FS guest's root disk
+    ([design-f2fs.md](design-f2fs.md#the-guests-batches)): the probe booted Ubuntu 26.04's arm64
+    cloud image under Lima; the oracle guest boots it under QEMU (history record
+    `notes/f2fs-oracle-2026-11-27`, commit `29fa279`). Settle by probe before building on them: that
+    `flakey` drops writes after a chosen point as the Linux cut needs; that Homebrew has no f2fs-tools
+    formula and Apple's container kernel has no F2FS, which the design states as unverified; and xfstests'
+    `replay-log`: its pinned commit, and that it builds in the guest and replays a `log-writes` log onto a
+    snapshot up to a chosen entry.
+    makes is unverified.
+    """).
+  see(target: "docs/design-f2fs.md#the-guests-batches").
+  tag(name: :bug).
+}

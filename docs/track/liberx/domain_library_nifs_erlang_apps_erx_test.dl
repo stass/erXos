@@ -1,0 +1,12 @@
+item(id: :domain_library_nifs_erlang_apps_erx_test, title: "domain library NIFs, `erlang/apps/erx` and `test/guest/native_domain`", severity: :medium) {
+  body(text: """
+    domain library NIFs, `erlang/apps/erx` and `test/guest/native_domain`: no test
+    reaches the module's paths with a library present: a real create's decoding refusals (an
+    unknown key, a u32 overflow, strings beyond the boot page), the lock, the fault thread's
+    bind handshake and the `{domain_ended, ...}` message. medium_boot's `domain-lib`
+    checkpoint covers only the shape refusals that come before the library. Add them to the
+    end-to-end create, start, stop, `domain_ended` and retire cell once the library's boot
+    view exists (DL2d).
+    """).
+  tag(name: :bug).
+}

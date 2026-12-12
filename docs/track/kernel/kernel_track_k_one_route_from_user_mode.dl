@@ -1,0 +1,12 @@
+item(id: :kernel_track_k_one_route_from_user_mode, title: "kernel, Track K, the one route from user mode", severity: :high) {
+  body(text: """
+    kernel, Track K, the one route from user mode: in erXos's kernel
+    only the trap immediate of `abi/arch/<arch>.txt` reaches `erx_dispatch`,
+    and the exception vectors and the synchronous entry from user mode are
+    the kernel's own: `erx_user_sync_entry` over `erx_fault_classify` and
+    `erx_entry_step` (`docs/design-kernel.md`), with a build check that no
+    other route into the kernel exists (the pending `vector-route` rule).
+    Phase 1 uses Fiasco's own routes and has none of this.
+    """).
+  tag(name: :stopgap_replacement).
+}

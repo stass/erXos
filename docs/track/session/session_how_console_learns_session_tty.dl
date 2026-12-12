@@ -1,0 +1,6 @@
+item(id: :session_how_console_learns_session_tty, title: "session, how the console learns a session's tty", severity: :medium) {
+  body(text: """
+    session, how the console learns a session's tty (`docs/design-live.md`, "Between domains"): the design has the console learn the tty from a `tty` agent in the session domain's ready report, but the relay needs `erx:cap(console)`, which init sets only after that report, so a relay started by the boot script has no master and one started after the report is not in it. Edit 65's `tty` agent, the domain pid's check that every agent is a pid of the domain's node, and a way for the session's creator to read the agents are not built; `erx_console:add_session/2` takes the tty from whoever creates the session. Settle the order when root's session starts at boot.
+    """).
+  tag(name: :bug).
+}

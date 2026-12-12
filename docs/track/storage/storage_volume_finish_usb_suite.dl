@@ -1,0 +1,11 @@
+item(id: :storage_volume_finish_usb_suite, title: "storage, the volume's finish and the usb suite", severity: :low) {
+  body(text: """
+    storage, the volume's finish and the usb suite: `finished/1` catches only `failed`, so a
+    `refused` from `released_all/1` crashes the finish call and `terminate/2` retries the last batch;
+    the suite's `RC_STEPS` and `TREE_AFTER` spell `hello.txt` rather than `Stick::FILE`, and
+    `Stick`'s doc names only the list and read; `Stick.check` passes fsimg no output limit, so the
+    extraction is bounded only by the 40 MiB volume; the host test's volume has no label where the
+    suite's has `ERXOS`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :fiasco_backend_musl_seam, title: "Fiasco backend, musl's seam", severity: :low) {
+  body(text: """
+    Fiasco backend, musl's seam (`musl/src/internal/erxos/syscall.c`, `musl/src/thread/erxos/clone.c`): it
+    includes the backend's own headers (`thread.h`, `service.h`, `vm.h` and others), which
+    `fiasco-backend-headers-private` allows for it alone, so a backend header that grows an l4 include breaks
+    libc.a. A neutral liberx header carrying only what the seam calls would take musl off that allow-list.
+    """).
+  tag(name: :bug).
+}

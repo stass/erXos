@@ -1,0 +1,14 @@
+item(id: :shell_what_done_job_leaves_running_is, title: "shell, what a done job leaves running is out of reach", severity: :medium) {
+  body(text: """
+    shell, what a done job leaves running is out of reach: a job
+    is done, reported and gone from the table when its first process ends,
+    and the processes it started that still run stay with its leader,
+    unlisted, so `jobs` does not show them and `kill` and `Ctrl-C` cannot
+    reach them until the session ends, where docs/design-shell.md keeps an
+    inner `&` block in its job. Keeping the job listed as running until its
+    leader leads nothing would make them its own; a foreground line would
+    then wait for them too (`erlang/apps/erx_shell/src/erx_shell.erl`,
+    `release/2`).
+    """).
+  tag(name: :bug).
+}

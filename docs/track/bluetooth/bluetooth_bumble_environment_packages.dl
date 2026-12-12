@@ -1,0 +1,8 @@
+item(id: :bluetooth_bumble_environment_packages, title: "bluetooth, the Bumble environment's packages", severity: :low) {
+  body(text: """
+    bluetooth, the Bumble environment's packages (`tools/lib/erx/bumble.rb`): pyee, typing_extensions and
+    click are pinned; `apps/gatt_dump.py` and `apps/scan.py`, which stages 1 and 2 of the hosted suite name, are
+    not yet run by any cell, so their imports beyond these are unchecked until the first of them is.
+    """).
+  tag(name: :security_residual).
+}

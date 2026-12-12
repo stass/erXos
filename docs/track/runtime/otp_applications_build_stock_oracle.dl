@@ -1,0 +1,9 @@
+item(id: :otp_applications_build_stock_oracle, title: "OTP applications, build: the stock oracle's `erlc` compiles every application, so each...", severity: :low) {
+  body(text: """
+    OTP applications, build (`tools/lib/erx/runtime.rb`, `build_application`): the stock oracle's `erlc` compiles
+    every application, so each `-include_lib` (ssh's of public_key's headers, public_key's of kernel's) and each
+    behaviour a module names resolve to the oracle's installed applications, not to `otp/`'s. Give the application makes
+    `ERL_LIBS` (or `-pa`) naming the copy's `lib/`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :erx_net_tcp_explorer_sack_run_requires, title: "erx_net TCP explorer: the sack run requires only hits a connection without SACK also gives", severity: :medium) {
+  body(text: """
+    erx_net TCP explorer (`test/erlang/erx_tcp_explore.erl`): the sack run requires only
+    hits a connection without SACK also gives. Add a property that judges a scoreboard hole (a
+    hole is retransmitted before new data, say) and require it; a hole first appears at depth 4,
+    past the landing depth of 3, so run sack at depth 4 in landing mode (about +0.5 s) or require
+    it in `full` mode only. The model's `loss_dropped/3` reads from the connection whether
+    `snd_wl1`/`snd_wl2` moved on a duplicate ACK rather than modelling the loss module's drop.
+    """).
+  tag(name: :bug).
+}

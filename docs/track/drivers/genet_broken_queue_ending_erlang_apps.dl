@@ -1,0 +1,12 @@
+item(id: :genet_broken_queue_ending_erlang_apps, title: "GENET, `erlang/apps/erx_net/erxos/erx_genet.erl`, the broken-queue ending", severity: :medium) {
+  body(text: """
+    GENET, `erlang/apps/erx_net/erxos/erx_genet.erl`, the broken-queue ending: no test runs
+    `event/2`'s catch, `log_broken/2` or the `{stop, {broken, _}}` hand-off; only the pure
+    `erx_genet_core:rx_fault/1` and `evidence/0` are tested. The hosted GENET run
+    (`test/integration/runtime_genet_test.rb`) is the place for a case that breaks a queue on the stand-in
+    and expects the link to end with `{shutdown, {broken, rx}}` and the lines logged. `rx_fault/1` also
+    re-reads the NIF's receive index bound from the registers, later than the NIF did; the one-source
+    form is the NIF recording why it broke a queue (the index advance) and reporting it, which needs a design home such as an inspection path.
+    """).
+  tag(name: :stopgap_replacement).
+}

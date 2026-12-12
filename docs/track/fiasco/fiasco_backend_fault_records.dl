@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_fault_records, title: "Fiasco backend, fault records", severity: :low) {
+  body(text: """
+    Fiasco backend, fault records (`liberx/backend/fiasco/service.c` `service_page_fault`): a
+    memory fault's `cause` is Fiasco's access bits (`mr[0] & SERVICE_FAULT_ACCESS`), not the cause
+    as the CPU reported it, which [design-kernel.md](design-kernel.md) gives for every fault
+    record; the domain service's end line prints it as is. Pass the exception syndrome for a page
+    fault where Fiasco hands it over, or state per kind what `cause` holds, with a test.
+    """).
+  see(target: "docs/design-kernel.md").
+  tag(name: :bug).
+}

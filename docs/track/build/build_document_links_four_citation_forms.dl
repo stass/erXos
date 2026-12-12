@@ -1,0 +1,16 @@
+item(id: :build_document_links_four_citation_forms, title: "build, document links: four citation forms are not read", severity: :low) {
+  body(text: """
+    build, document links (`tools/lib/erx/doc_links.rb`): four citation forms are not read. A
+    `docs/track` item cited by its words (`docs/track, "/etc/rc.conf"`) names no section, so a citation of a closed
+    item dangles unreported; checking it needs the words to be found in an item. A section of the citing
+    document named without its file (`(below, "A facet's mount")`, or a name after a link to the
+    document's own anchor, 36 sites), a second name after the first (`/dev/tty` in
+    `design-programs.md ("The terminal", "/dev/tty")`) and a possessive (`design-tmp.md's "Core"
+    item`, which can also introduce a quoted phrase) are not read either; each needs the citation's
+    grammar to say which document a name belongs to. In the Fiasco design, two bold lead-ins, "A
+    page's identity is its window address" and "Thread handles", start no
+    paragraph: each follows its previous line with no blank line between,
+    so it renders inside that paragraph and a citation of it would fail once the form is read.
+    """).
+  tag(name: :stopgap_replacement).
+}

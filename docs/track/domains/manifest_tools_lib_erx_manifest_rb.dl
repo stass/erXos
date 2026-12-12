@@ -1,0 +1,12 @@
+item(id: :manifest_tools_lib_erx_manifest_rb, title: "manifest, `tools/lib/erx/manifest.rb`, `liberx/backend/core/boot_manifest.c`...", severity: :medium) {
+  body(text: """
+    manifest, `tools/lib/erx/platform_record.rb` (`device_clock`), `liberx/backend/core/boot_manifest.c`,
+    `liberx/system/dom_boot_view.c`: "only a PL011 row carries a clock" is a rule on one compatible string, checked
+    only by the Ruby manifest check; the C readers pass any 32-bit clock through, so a PL011 row with clock 0 is
+    refused only when `erx_pl011` starts, and a clock below what `erx_pl011:baud_divisors/1` accepts (about
+    1.83 MHz for 115200 baud) passes the build. Make "its driver reads a clock" a property of the device kind
+    (`include/erx/device_kinds.h`'s table), read by the Ruby check, the C readers and `device_path_problems`,
+    and check the divisor bound at build time.
+    """).
+  tag(name: :stopgap_replacement).
+}

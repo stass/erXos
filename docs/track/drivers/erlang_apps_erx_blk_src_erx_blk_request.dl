@@ -1,0 +1,6 @@
+item(id: :erlang_apps_erx_blk_src_erx_blk_request, title: "`erlang/apps/erx_blk/src/erx_blk_request.erl` and...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_blk/src/erx_blk_request.erl` (`queue_bytes/1`) and `erlang/apps/erx_blk/src/erx_blk_sd_host.erl` (`adma2_bytes/1`), a queue's DMA memory restated by hand: each driver sizes its largest request from the bytes its queue takes in the record's DMA memory, written out in Erlang as the device NIF places it (virtio's three ring parts a page each and sixteen page-rounded buffers; SD's ADMA2 table of `ERX_SDHCI_ADMA2_ENTRY_SIZE` entries, 64 blocks each, and its buffer, each page-rounded), so a change to the NIF's placement leaves the limit wrong until a fit test fails. The entry size is already generated from `abi/formats/sdhci.txt`; the placement is C code, not a fact in `abi/`. Derived by stating each queue form's placement once in `abi/` (its parts, their alignment and the blocks one ADMA2 entry moves), generated into the NIF's placement and an Erlang function of a queue's bytes, or by the NIF answering the bytes a queue of a given shape takes before the driver sizes it.
+    """).
+  tag(name: :stopgap_replacement).
+}

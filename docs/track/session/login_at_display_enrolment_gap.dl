@@ -1,0 +1,10 @@
+item(id: :login_at_display_enrolment_gap, title: "login at a display, the enrolment gap", severity: :low) {
+  body(text: """
+    login at a display, the enrolment gap ([design-display.md](design-display.md#risks-and-decisions), 14):
+    a principal that a start row names, an app's or a person's, and that never enrolled can be enrolled by whoever
+    first reaches a secure console line, as any principal can, and then logged in to with its authority. Settle it in
+    the login design, which covers every place a person meets the system.
+    """).
+  see(target: "docs/design-display.md#risks-and-decisions").
+  tag(name: :security_residual).
+}

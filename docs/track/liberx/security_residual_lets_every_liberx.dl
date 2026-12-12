@@ -1,0 +1,9 @@
+item(id: :security_residual_lets_every_liberx, title: "security residual, `liberx/backend/fiasco/vm_rules.c`: `erx_vm_map` lets every...", severity: :medium) {
+  body(text: """
+    security residual, `liberx/backend/fiasco/vm_rules.c`: `erx_vm_map` lets every `erx_mem_create`
+    object run, not only a JIT one, so any such object maps read-write at one address and read-execute at another, a protect moves RW to RX freely, and the
+    root maps RX into a child made without `ERX_SPACE_JIT`. No single mapping is ever writable and executable,
+    but code-making does not yet follow from the image.
+    """).
+  tag(name: :stopgap_replacement).
+}

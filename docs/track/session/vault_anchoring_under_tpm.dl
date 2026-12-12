@@ -1,0 +1,11 @@
+item(id: :vault_anchoring_under_tpm, title: "vault, anchoring under `tpm`", severity: :low) {
+  body(text: """
+    vault, anchoring under `tpm`: a TPM NV counter that versions the
+    machine's file and the set of enrolled principals, so a deleted or
+    rolled-back principal file reads as tampering; needs a recovery path for
+    a tampered medium
+    ([design-system.md](design-system.md#risks-and-open-questions)).
+    """).
+  see(target: "docs/design-system.md#risks-and-open-questions").
+  tag(name: :planned_feature).
+}

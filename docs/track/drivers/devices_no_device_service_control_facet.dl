@@ -1,0 +1,13 @@
+item(id: :devices_no_device_service_control_facet, title: "devices, `erx_devfs`: no device-service control facet serves the control tree to a session", severity: :medium) {
+  body(text: """
+    devices, `erx_devfs`: no device-service control facet serves the control
+    tree to a session ([design-system.md](design-system.md#devices), "The `/dev`
+    tree"); an administrator's session mounts the read-only tree, the `dev` service,
+    alone. Serve the control tree through the facet when a session needs it, and check
+    that a program started from the system shell does not inherit the control tree;
+    `erx_devfs:start_link/0` unmounts whatever is at `/dev` before it mounts. The shell's
+    own `>/dev/null` does not go through the namespace (`erx_shell_runner`).
+    """).
+  see(target: "docs/design-system.md#devices").
+  tag(name: :bug).
+}

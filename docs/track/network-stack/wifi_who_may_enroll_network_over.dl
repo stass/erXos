@@ -1,0 +1,16 @@
+item(id: :wifi_who_may_enroll_network_over, title: "WiFi, who may enroll a network over Bluetooth", severity: :medium) {
+  body(text: """
+    WiFi, who may enroll a network over Bluetooth
+    ([design-bluetooth.md](design-bluetooth.md),
+    [design-wifi.md](design-wifi.md#credentials)): design-wifi grants
+    `wpa_admin` only to root's session template and keeps every passphrase
+    in the session that typed it, while Bluetooth provisioning has the
+    passphrase typed on a phone and handed on by a provisioning app.
+    Decide with the provisioning design: name that app's template as a
+    second `wpa_admin` grantee and state the passphrase path, or route
+    provisioning through root's session.
+    """).
+  see(target: "docs/design-bluetooth.md").
+  see(target: "docs/design-wifi.md#credentials").
+  tag(name: :planned_feature).
+}

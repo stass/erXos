@@ -1,0 +1,6 @@
+item(id: :network_hibernated_time_wait_process, title: "network, a hibernated TIME-WAIT process", severity: :low) {
+  body(text: """
+    **network, a hibernated TIME-WAIT process** ([design-network-stack.md](design-network-stack.md#time-wait)): each TIME-WAIT connection is a process for 60 s. Settled by the memory of 4,096 against FreeBSD's control blocks in the same state.
+    """).
+  see(target: "docs/design-network-stack.md#time-wait").
+}

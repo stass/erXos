@@ -1,0 +1,6 @@
+item(id: :lanes_control_table_scan_on_every_run, title: "lanes, the control table's scan on every run", severity: :low) {
+  body(text: """
+    **lanes, the control table's scan on every run** ([design-runtime.md](design-runtime.md#connections-in-erts)): each run of a domain's input task on its system connection loads every control slot's `seq`, 256 words at the default `connections`, though a record arrives a few times per connection's life. Settled by bell to `erts_net_message` for small frames on HVF at `connections` 1 and 4,096; fix: a table-wide count of records written, loaded once per run.
+    """).
+  see(target: "docs/design-runtime.md#connections-in-erts").
+}

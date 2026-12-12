@@ -1,0 +1,14 @@
+item(id: :usb_bus_core_controller_core, title: "USB, the bus core and the controller core", severity: :medium) {
+  body(text: """
+    USB, the bus core and the controller core (`erx_usb_bus_core`, [design-usb.md](design-usb.md#ports-hubs-and-devices-the-bus-core)):
+    the code differs from the design in one place. A detach while Address Device is in flight releases the
+    address-zero turn, which the code derives from the port's state alone, before the controller answers the command,
+    so the next port's reset can start while the detached device's address is still being set; the design holds the
+    turn with the one Address Device sent and not yet answered, set only by the bus core's request-making function
+    and cleared only by its answer, which is never dropped as stale, and has the controller answer every Address
+    Device (`{error, gone}` when still unposted at the detach) with the failed address's Disable Slot being the
+    teardown's. Bring it to the design, with the seeded faults its Verification table names.
+    """).
+  see(target: "docs/design-usb.md#ports-hubs-and-devices-the-bus-core").
+  tag(name: :bug).
+}

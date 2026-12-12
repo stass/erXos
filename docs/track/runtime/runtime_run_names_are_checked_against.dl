@@ -1,0 +1,9 @@
+item(id: :runtime_run_names_are_checked_against, title: "runtime, `erx_path.erl`: a run's names are checked against `ERX_NAME_MAX` before its...", severity: :low) {
+  body(text: """
+    runtime, `erx_path.erl`: a run's names are checked against `ERX_NAME_MAX` before its earlier names are
+    walked, so `missing/<256-byte name>` answers `enametoolong` where FreeBSD answers `enoent`; and a link's text
+    is bounded against the names left to read rather than the bytes, so doubled slashes are not counted. Check
+    each name as it is reached and count the path's own bytes, or record both as differences.
+    """).
+  tag(name: :bug).
+}

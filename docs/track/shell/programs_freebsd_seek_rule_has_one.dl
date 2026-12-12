@@ -1,0 +1,15 @@
+item(id: :programs_freebsd_seek_rule_has_one, title: "programs, FreeBSD's seek rule has one Erlang home, `erx_file_remote:seek_to/2`, which...", severity: :low) {
+  body(text: """
+    programs, FreeBSD's seek rule (a sum past `OFF_MAX` is `EOVERFLOW`, a negative one `EINVAL`, as
+    `vn_seek` in sys/kern/vfs_vnops.c answers) has one Erlang home, `erx_file_remote:seek_to/2`, which both
+    backends' `file:position/2` and so a program's file description follow, but it is spelled again in C:
+    the release file system's `efile_seek` (`otp/erts/emulator/nifs/erxos/erx_prim_file.c`), which no host test
+    reaches, and on the program's side `erx_prog_seek_plan` (`liberx/program/fd_plan.c`) for `/dev/null`'s offset, and the file
+    client's stand-in (`test/fixtures/prog_file_driver.c`, `serve_seek`). Decide whether null's offset moves
+    to a description too. No host test runs the real description's `pread`, `pwrite` or seek; the handler's
+    suites stand it in. The two backends also each keep `moved/2`'s whence handling and its `badarg` guard for an
+    offset outside off_t; one function taking the eof size and the offset cell would hold the whole decision,
+    and `erx_file_remote`'s guard has no test through `file:position/2` (the EROFS copy has one) [Medium].
+    """).
+  tag(name: :bug).
+}

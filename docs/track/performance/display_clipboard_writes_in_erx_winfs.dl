@@ -1,0 +1,6 @@
+item(id: :display_clipboard_writes_in_erx_winfs, title: "display, the clipboard's writes in `erx_winfs`", severity: :low) {
+  body(text: """
+    **display, the clipboard's writes in `erx_winfs`** ([design-display.md](design-display.md#the-window-tree), "The clipboard"): each write to `/clipboard` builds a new buffer of up to 1 MiB in the process that routes input and takes every `wctl`. Settled by input latency during a 1 MiB copy in 4 KiB writes on HVF; fix: a buffer kept as chunks, joined at a read.
+    """).
+  see(target: "docs/design-display.md#the-window-tree").
+}

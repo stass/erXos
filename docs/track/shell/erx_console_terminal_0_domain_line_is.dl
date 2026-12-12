@@ -1,0 +1,6 @@
+item(id: :erx_console_terminal_0_domain_line_is, title: "erx_console:terminal/0: the domain's line is a persistent_term that the line's console...", severity: :medium) {
+  body(text: """
+    erx_console:terminal/0 (erx_console.erl, erx_shell.erl `start/0`): the domain's line is a persistent_term that the line's console writes at start (the system console, or a session's console tty), and a stopped line leaves its pid behind. `erx_shell:start()` typed at an Erlang shell on another of a session's ttys, such as a terminal's (erx_session_tty:open/1), runs the new command shell on the line, not on the tty it was typed at. Deriving the terminal from the caller's group leader, whose driver is its console, would remove the shared state; settle it before `erx_term` lands.
+    """).
+  tag(name: :security_residual).
+}

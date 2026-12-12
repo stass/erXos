@@ -1,0 +1,13 @@
+item(id: :fiasco_backend_task_first_check_release, title: "Fiasco backend, a task's first check of a release file still hashes on the service...", severity: :low) {
+  body(text: """
+    Fiasco backend, a task's first check of a release file still hashes on the service
+    thread (`liberx/backend/fiasco/slice.c` `erx_fiasco_release_entry_body`, `check == 1`), so
+    every other call of every task and of the root waits for that file's hash. The website's
+    domain releases hold only small files (the largest 37 KB), so each wait is short; a release
+    that ships a file of megabytes would hold every task's calls for the hash, and with them any
+    wait of the system domain's normal scheduler on the service (the allocator's, below). The
+    task could hash its file over its own mapping of
+    the slice, with the file's hash in the reply, and the verdict then be the task's own.
+    """).
+  tag(name: :bug).
+}

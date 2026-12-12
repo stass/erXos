@@ -1,0 +1,15 @@
+item(id: :drivers_shared_interrupt_lines_who_may, title: "drivers, shared interrupt lines, who may reach a line", severity: :medium) {
+  body(text: """
+    drivers, shared interrupt lines, who may reach a line
+    ([design-shared-devices.md](design-shared-devices.md#invariants), SD3 and SD4): the line-call check
+    (`tools/lib/erx/chokepoint_rules/device.rb`) reads source tokens, so an atom spelled with escapes passes it; the BEAM-file
+    pass the design names is not built. Any module may call `erx_irq_line`, so `attach/2` of a guessed record moves a
+    direct line's binding, `ack/1` of a forged direct handle acknowledges a shared line behind its owner, and
+    `start_owner/2` through the owner's record takes the line silently; `irq_ack/2` checks neither the caller nor
+    the mark (`erx_device_bif.c`). A forged `{erx_irq, ...}` to a driver or a forged join to an owner can likewise
+    acknowledge a line early or hold it masked. Fix by construction: `irq_ack/2` accepts only the line's binder, and
+    a naming rule holds `erx_irq_line` to drivers and their starters.
+    """).
+  see(target: "docs/design-shared-devices.md#invariants").
+  tag(name: :planned_feature).
+}

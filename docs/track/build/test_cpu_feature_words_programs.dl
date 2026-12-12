@@ -1,0 +1,9 @@
+item(id: :test_cpu_feature_words_programs, title: "test, CPU feature words of programs", severity: :low) {
+  body(text: """
+    test, CPU feature words of programs (`test/guest/programs/bigargs.c`): the programs suite checks that a
+    program's `AT_HWCAP` has FP and Advanced SIMD and no refused bit and equals its registers, not that it equals its
+    session's words, since no Erlang call reads the boot information page's `hwcap`; a driver writing a constant would
+    pass. Compare against the session's words once an inspection path (`/proc`) shows them.
+    """).
+  tag(name: :stopgap_replacement).
+}

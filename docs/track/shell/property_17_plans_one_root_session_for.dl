@@ -1,0 +1,12 @@
+item(id: :property_17_plans_one_root_session_for, title: "Property 17 plans one root session for the console, but a development build's console...", severity: :low) {
+  body(text: """
+    Property 17 plans one root session for the console, but a development build's console also logs root in
+    at the host link's `console` line when the host opens it, and a console's relogin after a session ends may
+    overlap the old session's end; neither is counted, so a manifest that exactly fills the system principal's
+    quota or memory can have that login refused at run time, and the line falls back to the system shell
+    ([design-live.md](design-live.md#the-console)). Counting each secure line's root session (and the
+    relogin overlap, as `tools/lib/erx/apps.rb` budgets two sessions per kept row) would close it.
+    """).
+  see(target: "docs/design-live.md#the-console").
+  tag(name: :stopgap_replacement).
+}

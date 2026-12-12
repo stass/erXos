@@ -1,0 +1,12 @@
+item(id: :capability_core_pass_is_read_sources, title: "Capability core, `kernel/core/cap.c`: a pass is read sources, plan, take, install and...", severity: :medium) {
+  body(text: """
+    Capability core, `kernel/core/cap.c`: a pass is read sources,
+    plan, take, install and release the reservation, and growth is
+    `erx_cap_table_pages_needed`, allocate and `erx_cap_table_add_page`,
+    each a sequence the caller strings together (the plan's stage already
+    makes take and install run once each, in order). When the Fiasco glue
+    (WP12) gives them their callers, give each operation one effect-edge
+    function around the pure plan so no caller can reorder or skip a step.
+    """).
+  tag(name: :bug).
+}

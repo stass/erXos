@@ -1,0 +1,9 @@
+item(id: :network_looped_multicast_is_checked, title: "network, `erx_net_input`: looped multicast is checked against the loopback interface's...", severity: :medium) {
+  body(text: """
+    network, `erx_net_input`: looped multicast is checked against the loopback interface's
+    `groups`, not the carried zone's interface, and a socket's `report` item holds the quote's raw
+    addresses although the socket was found by its zoned key.
+    Decide it when the interface process carries looped multicast.
+    """).
+  tag(name: :bug).
+}

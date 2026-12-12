@@ -1,0 +1,5 @@
+item(id: :boot_root_identity_at_512_mib, title: "boot, root-identity at 512 MiB", severity: :low) {
+  body(text: """
+    **boot, root-identity at 512 MiB.** Raising the QEMU virt development machine from 256 to 512 MiB moves `root-identity` from 144.9 to 161.5 ms median (11 HVF boots each, `erxos-banner` unchanged; same host and tools; ~/erxos-history/boot-ram512-2026-11-13). The first suspect is memory setup in Fiasco or sigma0, which grows with RAM. Settled by timing marks splitting the span between the banner and root-identity at both sizes.
+    """).
+}

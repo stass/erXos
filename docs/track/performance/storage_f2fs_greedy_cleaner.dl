@@ -1,0 +1,6 @@
+item(id: :storage_f2fs_greedy_cleaner, title: "storage, F2FS's greedy cleaner and its overprovisioning", severity: :low) {
+  body(text: """
+    **storage, F2FS's greedy cleaner and its overprovisioning** ([design-f2fs.md](design-f2fs.md#the-cleaner)): background cleaning takes the emptiest segment, not the oldest, and a fragmented volume dirties a dnode per moved block. Settled by G13's churn to 90 % utilization, blocks moved per block written, at every format size. Fixes: cost-benefit choice in the background, larger overprovisioning.
+    """).
+  see(target: "docs/design-f2fs.md#the-cleaner").
+}

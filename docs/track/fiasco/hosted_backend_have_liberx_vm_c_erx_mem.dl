@@ -1,0 +1,7 @@
+item(id: :hosted_backend_have_liberx_vm_c_erx_mem, title: "hosted backend, `liberx/backend/hosted/vm.c`: `erx_mem_create` and `erx_vm_map` have...", severity: :low) {
+  body(text: """
+    hosted backend, `liberx/backend/hosted/vm.c`: `erx_mem_create` and `erx_vm_map` have no hosted body, which the call table's row asks for, so
+    `test/guest/function_api` holds no shared object's case and its device cases stay native alone.
+    """).
+  tag(name: :stopgap_replacement).
+}

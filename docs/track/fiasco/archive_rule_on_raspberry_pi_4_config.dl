@@ -1,0 +1,10 @@
+item(id: :archive_rule_on_raspberry_pi_4_config, title: "The archive rule on the Raspberry Pi 4, `config/platforms/raspi4b.json`", severity: :low) {
+  body(text: """
+    The archive rule on the Raspberry Pi 4, `config/platforms/raspi4b.json` (`root_withheld`,
+    the root startup rule in [The Phase 1 manifest check](design-fiasco.md#the-phase-1-manifest-check)): the record's 1.5 MiB comes from a
+    boot on QEMU's `raspi4b` alone. Measure what a production boot on the board keeps besides the index,
+    the contiguous pool and the kernel's and `sigma0`'s extents, and set the record from it.
+    """).
+  see(target: "docs/design-fiasco.md#the-phase-1-manifest-check").
+  tag(name: :bug).
+}

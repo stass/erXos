@@ -1,0 +1,6 @@
+item(id: :otp_lib_kernel_src_kernel_erl_erlang, title: "`otp/lib/kernel/src/kernel.erl`, `erlang/apps/erx_domain/src/erx_domain_srv.erl`...", severity: :low) {
+  body(text: """
+    `otp/lib/kernel/src/kernel.erl` (`start/2`), `erlang/apps/erx_domain/src/erx_domain_srv.erl` (`grant_facets/4`): `kernel`'s start waits for the facets answer to the agent's report, one round trip plus a facet start per facet, overlapped with the rest of `kernel_sup`'s start ([design-startup.md](design-startup.md#the-agent-report)). Settled by domain creation to the first application after `kernel`, with no facets and with several.
+    """).
+  see(target: "docs/design-startup.md#the-agent-report").
+}

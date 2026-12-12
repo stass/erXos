@@ -1,0 +1,9 @@
+item(id: :https_clients_rest_design_crypto_client, title: "HTTPS clients, the rest of design-crypto's client work", severity: :medium) {
+  body(text: """
+    HTTPS clients, the rest of design-crypto's client work: `inets`' `httpc_bound` edit and its tests (CR8),
+    and `ssl` in the web domain's script for its listener
+    ([design-crypto.md](design-crypto.md#otps-applications)).
+    """).
+  see(target: "docs/design-crypto.md#otps-applications").
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :production_image_build_record_lists, title: "production image, `ProductionImage#catalog`: the build record lists Fiasco's QEMU virt...", severity: :low) {
+  body(text: """
+    production image, `ProductionImage#catalog`: the build record lists Fiasco's QEMU virt
+    bootstrap even when the image's first stage is the board's (`Fiasco#first_stage_path`), and a build
+    packs whatever board bootstrap is on disk.
+    """).
+  tag(name: :stopgap_replacement).
+}

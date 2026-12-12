@@ -1,0 +1,8 @@
+item(id: :shell_rc_oracle_on_linux, title: "shell, the rc oracle on Linux", severity: :low) {
+  body(text: """
+    shell, the rc oracle on Linux: `Erx::RcOracle::Build` links the
+    lib9 members rc pulls on macOS; check the list and the flags on Linux
+    hosts when the plan reaches them.
+    """).
+  tag(name: :planned_feature).
+}

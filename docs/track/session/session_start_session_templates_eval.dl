@@ -1,0 +1,11 @@
+item(id: :session_start_session_templates_eval, title: "session start, the session templates' `-eval`", severity: :medium) {
+  body(text: """
+    session start, the session templates' `-eval` (`config/manifest/development.txt`,
+    `tools/lib/erx/apps.rb` `TEMPLATE_ARGS`, `tools/lib/erx/display_domain.rb` `CLIENT`):
+    `application:start(erx_session)` starts it `temporary`, where docs/design-programs.md ("The
+    command server") has every session start it permanent, so the command server's end ends the
+    session's domain; as it is, that end leaves a live domain that starts no program. Start it
+    with `application:start(erx_session, permanent)` and check the QEMU session cells.
+    """).
+  tag(name: :bug).
+}

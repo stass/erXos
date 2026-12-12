@@ -1,0 +1,13 @@
+item(id: :board_sensors_design_board_sensors_md, title: "board sensors, design-board-sensors.md: not built", severity: :medium) {
+  body(text: """
+    board sensors, [design-board-sensors.md](design-board-sensors.md): not built. The root's firmware request
+    (`erx_firmware_request_row`) reaches the mailbox, and the device service's PCIe process and its firmware worker
+    ([design-system.md](design-system.md#devices), "Firmware requests") make the VL805's notification for
+    `pci_bus:firmware/1` and the Bluetooth power line's off and on requests (`erx_devices:power/2`, which the
+    UART line service calls), but nothing makes a sensor's request: no reading, throttle or other sensor tag is
+    declared and no sensor driver exists. They come with the sensor driver; probes S1 and S2 come first.
+    """).
+  see(target: "docs/design-board-sensors.md").
+  see(target: "docs/design-system.md#devices").
+  tag(name: :planned_feature).
+}

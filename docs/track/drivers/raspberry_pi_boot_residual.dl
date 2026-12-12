@@ -1,0 +1,11 @@
+item(id: :raspberry_pi_boot_residual, title: "Raspberry Pi boot, residual", severity: :low) {
+  body(text: """
+    Raspberry Pi boot, residual: a damaged record partition, or a slot without valid boot files, lets the
+    bootloader's `PARTITION_WALK` boot a partition the record does not name, or leaves the card unbootable until it is
+    reinstalled, as the external design review reads the bootloader documentation
+    (https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#PARTITION_WALK), not yet checked. The board pass
+    records the board's EEPROM configuration (`BOOT_ORDER`, `PARTITION_WALK`) and what a card with a damaged record
+    partition boots.
+    """).
+  tag(name: :planned_feature).
+}

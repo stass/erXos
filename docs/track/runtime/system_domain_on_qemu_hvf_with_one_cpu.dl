@@ -1,0 +1,14 @@
+item(id: :system_domain_on_qemu_hvf_with_one_cpu, title: "`otp/erts/emulator/beam/erl_process.c`, system domain on QEMU HVF with one CPU", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/beam/erl_process.c` (scheduler wall time), system domain on QEMU HVF with one CPU:
+    `statistics_SUITE:msb_scheduler_wall_time` fails at `true = 0.9 < WSU andalso WSU < 1.1` (line 542) where stock
+    run with as many schedulers passes (WSU 0.99): with multi-scheduling blocked and ten low-priority hogs, the
+    schedulers' weighted wall-time utilization is not about one busy thread. The hosted runtime's run shows no
+    difference there. It was seen once, on a host running other QEMU guests and `make check-asan`
+    (erxos-history `oracle-qemu/emulator/2026-11-07`), so it may depend on host load; if a quiet run passes it, its
+    row in `emulator.txt` turns stale and fails `make check-oracle`, which then names it. The value is only in the
+    guest's HTML case log, which the run does not print; print the case's `SU` and `WSU` lines, then trace whether
+    the blocked schedulers' wall-time counters, the one CPU's other threads or host load cause it.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,22 @@
+item(id: :build_boot_image_rule, title: "build, the boot image rule", severity: :high) {
+  body(text: """
+    build, the boot image rule (`tools/lib/erx/production_image.rb`):
+    a packer check that every file of the boot image is an artifact a
+    manifest row names by its role and that the placement puts in the boot
+    image ([design-storage.md](design-storage.md#data-model), "The
+    packer's checks"), and that no file of any slice begins with the
+    package container's magic, failing with the file and the rule named;
+    and that the system partition's image fits its partition. Until the
+    small boot image (`storage_platforms_pi_4_boot_image`, after 0.2) lands,
+    the placement is that of an image packed for no slot, every role's file
+    in the boot image (the kernel, the root, the system release with the
+    manifest, each configured domain's and session template's runtime
+    image and release, the system domain's own runtime image, the
+    shared-code image `runtimes/emu.code` when `shared_code_image` is true,
+    and each partial-boot program's image), so the check lands against
+    that placement and the later item changes only the placement. Test:
+    the check on the production image, with and without a shared-code
+    image; seeded: one package file added to a domain release, and a file
+    no row names.
+    """).
+}

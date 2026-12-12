@@ -1,0 +1,6 @@
+item(id: :virtio_net_prefix_accounting_transmit_2, title: "virtio-net, `transmit/2`'s prefix accounting", severity: :medium) {
+  body(text: """
+    virtio-net, `transmit/2`'s prefix accounting (`erlang/apps/erx_net/erxos/erx_virtio_net.erl`, `plan/2`, `taken/4`): no host test pins how many frames a burst takes and which drops it names when drops sit between posts, the post answers fewer or `full`; the module needs the generated headers, so a host EUnit test of `taken/4` needs a build step for it.
+    """).
+  tag(name: :major_initiative).
+}

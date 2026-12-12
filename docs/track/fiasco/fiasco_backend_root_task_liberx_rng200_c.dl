@@ -1,0 +1,8 @@
+item(id: :fiasco_backend_root_task_liberx_rng200_c, title: "Fiasco backend, root task, `liberx/backend/fiasco/rng200.c` `erx_fiasco_rng200_read`", severity: :low) {
+  body(text: """
+    Fiasco backend, root task, `liberx/backend/fiasco/rng200.c` `erx_fiasco_rng200_read`: a FIFO_COUNT read that
+    fails inside the loop returns at once, past the erase of the local `word`, so the last secret word taken stays
+    in the stack frame. The fix routes that failure through the one erase and return.
+    """).
+  tag(name: :planned_feature).
+}

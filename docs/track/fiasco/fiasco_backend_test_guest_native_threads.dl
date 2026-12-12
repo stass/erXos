@@ -1,0 +1,10 @@
+item(id: :fiasco_backend_test_guest_native_threads, title: "Fiasco backend, `test/guest/native_threads/guest.c` and...", severity: :low) {
+  body(text: """
+    Fiasco backend, `test/guest/native_threads/guest.c` and `test/guest/function_api/cases.c`,
+    `park_timeout_races_wake`: between its racing parks and its quiet ones the helper waits through `settle`,
+    a umtx wait on the semaphore the park shares, so an up the race left over returns that wait early and is
+    gone before the quiet park looks. The quiet park catches only an up arriving after `settle`; a wait that
+    does not block on the semaphore, or a zero-deadline down right after the race, would catch both.
+    """).
+  tag(name: :stopgap_replacement).
+}

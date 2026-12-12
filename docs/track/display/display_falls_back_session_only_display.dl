@@ -1,0 +1,11 @@
+item(id: :display_falls_back_session_only_display, title: "display, `erx_ui:open/1` falls back to the session's only display", severity: :low) {
+  body(text: """
+    display, `erx_ui:open/1` falls back to the session's only display
+    ([design-display.md](design-display.md#choosing-a-display)): when `Options` and the
+    `display` variable name none, open on the one display the session holds where it holds exactly
+    one, as a program's handler does at its first open of `/dev/draw`, instead of answering
+    `{error, no_display}`. A separate change with its own design edit and tests.
+    """).
+  see(target: "docs/design-display.md#choosing-a-display").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,9 @@
+item(id: :client_record_view_has_no_unit_column, title: "`web/src/record.tsx`, The client: the record view has no unit column, and its...", severity: :low) {
+  body(text: """
+    `web/src/record.tsx`, [The client](design-web.md#the-client): the record view has no unit column, and
+    its presentations are text, not links; they need the inspection schema's units in the generated tables and the
+    routes of presentations served by views.
+    """).
+  see(target: "docs/design-web.md#the-client").
+  tag(name: :stopgap_replacement).
+}

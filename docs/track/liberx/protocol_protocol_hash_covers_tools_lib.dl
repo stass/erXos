@@ -1,0 +1,10 @@
+item(id: :protocol_protocol_hash_covers_tools_lib, title: "`tools/lib/erx/abi_emit_web.rb`, The protocol: the protocol hash covers the...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/abi_emit_web.rb`, [The protocol](design-web.md#the-protocol): the protocol hash
+    covers the declarations, not the codec code (`abi_web.rb`, both emitters' interpreters, `web/src/wire.ts`), so a
+    change to the interpreter alone keeps the hash and an old client passes `hello`. Fold the generator files'
+    digests into the hash or hash the generated tables, and say which in design-web.md.
+    """).
+  see(target: "docs/design-web.md#the-protocol").
+  tag(name: :stopgap_replacement).
+}

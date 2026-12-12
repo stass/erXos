@@ -1,0 +1,7 @@
+item(id: :network_checksums_in_copy, title: "network, checksums in the copy", severity: :medium) {
+  body(text: """
+    **network, checksums in the copy** ([design-network-stack.md](design-network-stack.md#checksums-in-the-copy)): the design replaces the separate checksum passes (the TCP encoder's in the connection, `decode/2`'s in the interface) with a sum computed in the copy. With the C primitive, `erx_bytes` held 3.1 percent of the connection's send samples ([design-network-stack.md](design-network-stack.md#where-a-segments-cost-goes)); a probe puts a 1,480-byte sum at 0.30 us on the development host, about a sixth of a scheduler per direction at 550,000 frames a second. Measure before and after: the stage breakdown of plan.md's GN-QEMU bulk transfer under HVF (completion, classification, checksum, step, encoding, posting; record which finisher the device took); the FreeBSD send and receive over tap and netmap with `erx_bytes:inet_csum/2`'s and the NIF copies' shares; and `erx_inet_copy_sum` against a copy then `erx_inet_sum` in one C call over 64 to 9,014 bytes on the development and FreeBSD test hosts. If the fused loop is slower, copy then sum in the same call.
+    """).
+  see(target: "docs/design-network-stack.md#checksums-in-the-copy").
+  see(target: "docs/design-network-stack.md#where-a-segments-cost-goes").
+}

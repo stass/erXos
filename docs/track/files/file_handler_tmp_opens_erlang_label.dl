@@ -1,0 +1,29 @@
+item(id: :file_handler_tmp_opens_erlang_label, title: "files, a /tmp open the handler resolves is the session Erlang's open, outside the program pool", severity: :high) {
+  tag(name: :security_residual).
+  body(text: """
+    A program's open that the handler resolves onto /tmp (a relative path, a path from an
+    open, a path through a link into /tmp) is opened by the handler's description process
+    through `erx_core_file` (erx_file_description.erl, init/7), and every step on it runs as the
+    session Erlang's image (`erx_core_file_nif.c`, core_step, `erx_file_thread_erlang()`). So it
+    is counted against neither the program's `prog_fds_max` (EMFILE) nor the pool programs
+    share (ENFILE), and once programs have filled the pool through the gate, a program can
+    take the 96 rows the Erlang's image keeps, until the session's own Erlang cannot open
+    /tmp: against design-file-requests.md, "Descriptions", the table's rows, where programs together hold at most the table less the reserve the Erlang keeps. The handler caps each program's
+    handler opens at prog_fds_max, so one program alone takes at most that many.
+    The design's fix is the handler's `open` control (design-file-requests.md, "The file gate
+    and the file thread", its counting rows and the row "A /tmp open the handler resolved is
+    a core open"): a port control on the program's port that opens the resolved names under
+    the program's image label with its table entry's rights, and a channel reply that hands
+    the program a core open, `{core, Index, Generation}`, so the open is counted where the
+    program's other opens are and a spawn shares it as a core open already is. That needs
+    the control in erx_program_drv.c, a core case of `open_reply` in abi/protocols/prog.txt,
+    liberx taking that reply as a core-way file object, and the handler resolving before it
+    opens. Charging the handler's own open to the program's label instead is no fix: the
+    open would close at the program's exit while a child that inherited the handler open
+    still uses it. Regression test: gate and handler opens mixed until the pool answers
+    ENFILE, then an open of the session's Erlang still succeeds.
+    """).
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+  see(target: "docs/design-programs.md#descriptors-and-files").
+  closed(as: :done, note: "the handler resolves first (prim_file:erx_open_at/6, handed) and hands every /tmp open but a directory's to the program's port with the open control (erx_program:open_core/5, erx_program_drv.c, erx_file_tmp_open_at), which finds the entry by mount point in the image's own table and installs the open under the program's label; the channel answers {core, Index, Generation} (prog.txt open_reply) and liberx makes it a core open, a spawn's addopens included; the programs suite's tmppool case. Directory opens stay the handler's: file_handler_tmp_dir_opens_erlang_label").
+}

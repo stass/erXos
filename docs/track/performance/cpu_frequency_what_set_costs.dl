@@ -1,0 +1,6 @@
+item(id: :cpu_frequency_what_set_costs, title: "CPU frequency, what a set costs", severity: :low) {
+  body(text: """
+    **CPU frequency, what a set costs.** On the Pi 4 a set of the ARM clock is one firmware request, which FreeBSD's driver gives 1000 us to settle (`bcm2835_cpufreq.c:70`) and whose own duration no source states; whether the cores stall while the clock moves is unknown too ([design-frequency.md](design-frequency.md#performance)). Settled by `set_duration` in `/proc/cpufreq/arm/status` on the board, and by the largest gap a cycle-counter loop on another core sees across `service cpufreq limit arm 600` and `limit arm none`. It sets the gap between two sets, nine times a set's duration, and matters most to a clock that follows the load, which sets often; the standing floor sets once a boot.
+    """).
+  see(target: "docs/design-frequency.md#performance").
+}

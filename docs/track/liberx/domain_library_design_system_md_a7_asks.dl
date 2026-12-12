@@ -1,0 +1,10 @@
+item(id: :domain_library_design_system_md_a7_asks, title: "domain library, `liberx/system/dom_apply.c`: design-system.md A7 asks that every...", severity: :medium) {
+  body(text: """
+    domain library, `liberx/system/dom_apply.c` (`apply_pass`): design-system.md A7
+    asks that every `erx_cap_pass` of the library go through one function, `erx_dom_install`,
+    with a chokepoint rule in `tools/lib/erx/chokepoint_rules/` and its seeded violation;
+    `apply_pass` is the one call, for a creation's and a connection's installs, but it takes a
+    bare rights mask rather than the `erx_dom_grants` row, and no rule checks it.
+    """).
+  tag(name: :bug).
+}

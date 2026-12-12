@@ -1,0 +1,5 @@
+item(id: :kernel_part_range_call_goes_through_tree, title: "kernel, a part of a range call goes through a tree split and join", severity: :low) {
+  body(text: """
+    **kernel, a part of a range call goes through a tree split and join.** `erx_map_apply` (`kernel/core/map.c`) takes every edit out of the tree by two splits and back by joins, about ten walks of a path of up to 23 records of about 100 bytes under the space's lock, where a boundary move inside one record needs one walk up; a 1 GiB commit does this 4,096 times. Measure `tools/erx bench mmap` commits and protects over a space with many records. Fix: an in-place path, behind the same plan, for a plan that keeps its records.
+    """).
+}

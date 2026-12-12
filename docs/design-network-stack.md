@@ -2653,7 +2653,7 @@ no start waits on a device exists to prevent
 ([design-startup.md](design-startup.md#starts-and-devices)). The device's
 reads belong in the driver's first step after its start, with the link's
 facts reaching the interface and `erx_dhcp4` as events
-([docs/track/drivers.dl](track/drivers.dl)).
+([docs/track/drivers](track/drivers)).
 
 **Receiving.** The driver cuts each `{frames, Frames}` event into batches
 within the merge's limit, `erx_bytes:tcp_merge_limit/0`: a batch ends at
@@ -2998,7 +2998,7 @@ of at most 65,535 bytes or one frame of at most 9,014 and one sync, a
 flush at one sync. A sync never blocks, so a dirty scheduler would buy
 nothing. Nothing spins on the ring, which would hold a core and which
 netmap cannot use, since `tail` moves only at a sync
-([docs/track/performance.dl](track/performance.dl) weighs latency at low rates).
+([docs/track/performance](track/performance) weighs latency at low rates).
 
 **What the shared memory may hold.** The mapping is shared with the
 kernel and with any process that registers a port in the same region; a
@@ -3122,7 +3122,7 @@ so this transport alone is not expected to raise TCP throughput much.
 * Frames past the receive credit are copied before the driver drops them
   as `no_room`; leaving them in the ring would need the receive credit's
   state across the transport's callbacks, a change that waits for the
-  flood numbers ([docs/track/performance.dl](track/performance.dl)).
+  flood numbers ([docs/track/performance](track/performance)).
 
 **Open decision.** *A second jail on the switch,* for the
 FreeBSD-to-FreeBSD baseline. It changes the test host's setup, which puts
@@ -4200,7 +4200,7 @@ report CPU per byte at the default and at `+S 4:4`. ERTS's undocumented
 run-queue binding (the `scheduler` option of `spawn_opt` and
 `process_flag/2`, parsed in `erl_process.c` and `bif.c`) could keep a
 driver and its interface on one scheduler, a suspected saving on the
-watch list ([docs/track/performance.dl](track/performance.dl)).
+watch list ([docs/track/performance](track/performance)).
 
 **The hop that stays.** A received segment still passes the driver and
 the interface: one hop per batch for bulk, one message, about a
@@ -5321,7 +5321,7 @@ a larger binary (by `binary:referenced_byte_size/1`) is copied with
 copied at most once. A stalled lane then keeps exactly what the queue
 bound counts, whatever the callers sent and however each send ended. The
 copy costs one pass over a send cut from larger binaries; the watch list
-holds its cost to a bulk send ([docs/track/performance.dl](track/performance.dl)).
+holds its cost to a bulk send ([docs/track/performance](track/performance)).
 
 **Opening.** Opening is the one exchange outside the socket protocol. The
 opener, the process that calls `gen_tcp:connect`, `gen_tcp:listen` or
@@ -5363,7 +5363,7 @@ later would be held outside the credit that bounds every push. So:
 
 The first contact costs a connection's first send one lane round trip
 after the open returns; the watch list holds that wait
-([docs/track/performance.dl](track/performance.dl)).
+([docs/track/performance](track/performance)).
 
 **States.** `opening` until it holds its socket (above), or until its
 opener stops it on a refused open; `open` for a
@@ -5738,7 +5738,7 @@ costs four local messages and one lane crossing each way; a passive
 crossing. A refused send costs one `nosuspend` attempt and one
 notification. The local hop is measured within one domain
 ([Alternatives considered](#alternatives-considered)); across domains the
-watch list holds the measurement ([docs/track/performance.dl](track/performance.dl)).
+watch list holds the measurement ([docs/track/performance](track/performance)).
 
 **What it needs from the runtime.** Pid exports: the socket's pid
 reaches the socket process in the grant's reply, exported with `send` by
@@ -5845,7 +5845,7 @@ binaries, as it refuses one past the credit: the socket is aborted. A
 connection holds no byte beyond its send buffer's size, so its
 reservation at the grant covers everything its socket process can send
 it. A datagram socket's send is a lane round trip per datagram, which the
-watch list holds ([docs/track/performance.dl](track/performance.dl)).
+watch list holds ([docs/track/performance](track/performance)).
 
 #### Requests in flight
 
@@ -6458,7 +6458,7 @@ CPU, a 224 MiB machine (raw logs and the script in erxos-history,
 `network-domain-tcp-2026-11-11`).
 
 Costs this design leaves unmeasured are on the performance watch list,
-[docs/track/performance.dl](track/performance.dl).
+[docs/track/performance](track/performance).
 
 ## Verification
 
@@ -6584,7 +6584,7 @@ throughout is the plain checksum, `erx_inet_sum` in C and
   (`netstat -s -p tcp`) and the stack's `bad_sum` unchanged. *Seeded
   fault:* a `post_frame/5` that stores the sum uncomplemented.
 
-Three measurements are on the [watch list](track/performance.dl): the
+Three measurements are on the [watch list](track/performance): the
 bulk transfer's stage breakdown under HVF, the FreeBSD run over tap and
 netmap, and the copy core against a copy followed by a separate sum.
 
@@ -7113,7 +7113,7 @@ send's reply and the socket process's schedule gone from rr-64's trace,
 one message a transaction fewer than master, CPU per transaction lower
 beyond the rounds' spread, and bulk within noise, reproducing within the
 spread the figures of the throwaway change whose record
-[docs/track/performance.dl](track/performance.dl) cites. On the test host every socket
+[docs/track/performance](track/performance) cites. On the test host every socket
 is in one domain, so the outlet sends plainly and refuses nothing. On QEMU under HVF with
 the owner in a test domain, rr-64 and a 64 MiB bulk send are recorded
 against master with the lane crossings per transaction (two) and the
@@ -7550,7 +7550,7 @@ These are settled; two questions remain open
     shows the owner's side of a socket among the larger costs of a
     transaction, beside the lane crossings and the connection's own
     steps; the watch list holds that measurement
-    ([docs/track/performance.dl](track/performance.dl)).
+    ([docs/track/performance](track/performance)).
 18. **The socket process sends through a refusing send, not past the
     busy limit.** It sends to its socket only with `erlang:send/3` and
     `[nosuspend, notify]`, through `erx_sock_out`; a refused message stays

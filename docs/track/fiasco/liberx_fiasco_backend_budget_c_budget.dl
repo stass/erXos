@@ -1,0 +1,9 @@
+item(id: :liberx_fiasco_backend_budget_c_budget, title: "liberx Fiasco backend, `budget.c` `budget_sweep`", severity: :low) {
+  body(text: """
+    liberx Fiasco backend, `budget.c` `budget_sweep`: a budget's object sweep ends a group
+    charged to it whose home task, charged to another budget, still has threads, which `erx_object_destroy`
+    and a last close refuse ("a group never goes before its threads"). Skip such a group in the sweep, or
+    stop its home first.
+    """).
+  tag(name: :bug).
+}

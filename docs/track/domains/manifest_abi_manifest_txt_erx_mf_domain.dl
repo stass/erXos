@@ -1,0 +1,10 @@
+item(id: :manifest_abi_manifest_txt_erx_mf_domain, title: "manifest, `abi/manifest.txt` `erx_mf_domain` and `tools/lib/erx/manifest.rb`...", severity: :medium) {
+  body(text: """
+    manifest, `abi/manifest.txt` `erx_mf_domain` and `tools/lib/erx/manifest.rb`
+    `normalize_domains`: a configured domain's `restarts` has no upper bound, as a start row's has
+    (`range starts[].restarts 0 @start_restarts_max`), so a start refused at once every time runs up to
+    2^32-1 immediate retries, one log line each, in one loop of the domain service before it is held.
+    Range it, with the Ruby check's clear refusal beside the range, as for start rows.
+    """).
+  tag(name: :security_residual).
+}

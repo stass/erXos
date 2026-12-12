@@ -1,0 +1,12 @@
+item(id: :network_after_transport_erlang_apps_erx, title: "network, `erlang/apps/erx_net/src/erx_net_driver.erl`: after a transport's `{stop, _}`...", severity: :low) {
+  body(text: """
+    network, `erlang/apps/erx_net/src/erx_net_driver.erl`: after a transport's `{stop, _}`
+    within the one-second hold the driver still passes events to the transport, so `erx_genet` logs a
+    broken queue's diagnosis again at each later interrupt of the hold; and the `transmit` callback
+    cannot answer `{stop, Reason}`, so `erx_genet` turns a broken post into a message to itself.
+    Stopping transport events once ending, and a `{stop, Reason}` answer from `transmit`, would remove
+    both; `erx_virtio_net` then takes the same ending for a broken queue in place of its crash
+    (`error({virtio_net, broken, _})`), as design-network-stack.md's "Ending" states.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,15 @@
+item(id: :session_displays_session_holds_erx, title: "session, `erx_session_export`, the displays a session holds", severity: :medium) {
+  body(text: """
+    session, `erx_session_export` (`displays/0`), the displays a session holds: a program's
+    first open of `/dev/draw` opens its window on the display its `display` variable names or on the
+    session's only display ([design-display.md](design-display.md#choosing-a-display)), which needs
+    the names of the `windows` grants among the session's facets. `displays/0` does not read the
+    interface number the registry (`erx_facets`) keeps with each facet, so it answers the facet named
+    `display`, the name every manifest
+    gives its one `windows` service. A session holding a second display under another name gets no window
+    on it (`ENODEV`), and one holding both opens on `display` rather than refusing. Read the names of
+    the facets of the `windows` interface through an `erx_facets` reader.
+    """).
+  see(target: "docs/design-display.md#choosing-a-display").
+  tag(name: :bug).
+}

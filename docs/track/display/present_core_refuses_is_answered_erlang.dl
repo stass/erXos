@@ -1,0 +1,7 @@
+item(id: :present_core_refuses_is_answered_erlang, title: "`erlang/apps/erx_display/src/erx_screen.erl`: a present the core refuses is answered...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_screen.erl`: a present the core refuses (a rectangle past the coordinate limit
+    once the window's origin is added) is answered ok and shows nothing.
+    """).
+  tag(name: :bug).
+}

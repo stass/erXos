@@ -1,0 +1,12 @@
+item(id: :capability_core_for_deletion_core_kernel, title: "Capability core, `kernel/core/cap.c`, for the deletion core", severity: :medium) {
+  body(text: """
+    Capability core, `kernel/core/cap.c`, for the deletion core: a
+    teardown walks its object's slot list and must clear each slot through
+    `erx_cap_slot_clear`, which takes the slot's table and value; a listed
+    slot holds its table and generation but not its index, and its 64 bytes
+    have no room for one, so the index is found by scanning the table's
+    directory. Decide between that scan, a clear by slot address that stays
+    the one clearing function, and pages that record their first index.
+    """).
+  tag(name: :bug).
+}

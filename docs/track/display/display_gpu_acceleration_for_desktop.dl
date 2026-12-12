@@ -1,0 +1,16 @@
+item(id: :display_gpu_acceleration_for_desktop, title: "display, GPU acceleration for the desktop and kiosk apps, design after research. The...", severity: :medium) {
+  body(text: """
+    display, GPU acceleration (OpenGL-class) for the desktop and kiosk apps, design after
+    research ([plan.md](plan.md#track-d-windows-widgets-and-the-web), part 10). The research record
+    is [research-gpu.md](research-gpu.md) (the Raspberry Pi's V3D and QEMU's virtio-gpu 3D modes, Mesa or what replaces it, how a client's
+    driver reaches a render service); next is a design of the render service. The display's side is fixed in
+    [design-display.md](design-display.md#graphics-hardware), "What a render service owes the
+    display": a client presents only a buffer whose jobs have ended, a buffer stays a range of the client's
+    pixel area, the present's answer releases it, and an accepted job keeps its ranges and the area alive
+    until its device can no longer reach them, whoever ends first.
+    """).
+  see(target: "docs/plan.md#track-d-windows-widgets-and-the-web").
+  see(target: "docs/research-gpu.md").
+  see(target: "docs/design-display.md#graphics-hardware").
+  tag(name: :major_initiative).
+}

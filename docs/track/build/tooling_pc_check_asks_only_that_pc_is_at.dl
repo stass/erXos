@@ -1,0 +1,9 @@
+item(id: :tooling_pc_check_asks_only_that_pc_is_at, title: "tooling, `tools/lib/erx/native_crash.rb`: the pc check asks only that the pc is at or...", severity: :low) {
+  body(text: """
+    tooling, `tools/lib/erx/native_crash.rb`: the pc check asks only that the pc is at or
+    above RAM's start, with no upper bound and nothing tying it to the crash root's image,
+    whose range the guest could print beside its address; and `test/guest/native_threads`'s `QUEUE_SETTLE_NS` trusts a 50 ms sleep to order
+    waiters, which a starved vCPU can break.
+    """).
+  tag(name: :stopgap_replacement).
+}

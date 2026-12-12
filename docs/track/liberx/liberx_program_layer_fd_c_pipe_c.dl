@@ -1,0 +1,13 @@
+item(id: :liberx_program_layer_fd_c_pipe_c, title: "liberx program layer, `liberx/program/fd.c` and `pipe.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/fd.c` and `pipe.c`: a handler bug is trusted rather
+    than refused. Two descriptors of one startup message naming the same pipe end make two end
+    objects, the reports reach only one, and the second `{closed}` ends the program with `SIGSYS`;
+    reports can add lanes to a read end without bound, each costing two mappings. Refuse a second
+    descriptor of one end in `erx_prog_fd_setup`, and bound joins by the pipe's write-end quota.
+    `erx_pipe_open` closes on failure only the capabilities it kept, which is enough while only the
+    set-up calls it and stops the program; a `{pipe}` reply that opens ends in a running program
+    must close the descriptor's other capabilities and say whether it owes `{closed}`.
+    """).
+  tag(name: :bug).
+}

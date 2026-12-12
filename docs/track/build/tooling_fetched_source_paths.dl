@@ -1,0 +1,11 @@
+item(id: :tooling_fetched_source_paths, title: "tooling, fetched source paths", severity: :low) {
+  body(text: """
+    tooling, fetched source paths: `tools/lib/erx/libc_test.rb:24` spells libc-test's
+    unpacked directory (`libc-test-63e36e9`) by hand, so a pin bump in `deps.lock` fails it with
+    a missing-file error, and it reads the tree without checking its provenance record. Route
+    it through `Dependencies#fetched_tree`, which has no other caller until then;
+    `RcOracle::Build#source_tree`, `Raster`'s `source_tree`, `MemdrawBuild#ninefront_tree` and
+    `SiteV64.fetched` each repeat the same check of `.source.json` by hand.
+    """).
+  tag(name: :bug).
+}

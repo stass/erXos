@@ -1,0 +1,9 @@
+item(id: :gives_each_copied_source_time_in_or, title: "`tools/lib/erx/runtime.rb`: `rsync -a` gives each copied source its time in `otp/` or...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/runtime.rb` (`copy_sources`): `rsync -a` gives each copied source its time in `otp/` or
+    build/gen, and make decides staleness from times, so a source whose new bytes carry a time older than its beam (an
+    edit during a build, a file restored with `cp -p`, `tar` or `rsync -a`) is never recompiled, and the record, taken
+    over the bytes, still says current. Copy with `rsync -rlpc`, so a file whose bytes changed gets the copy's time.
+    """).
+  tag(name: :bug).
+}

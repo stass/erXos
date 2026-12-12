@@ -1,0 +1,6 @@
+item(id: :replaces_built_site_with_book_only_tree, title: "`tools/build_book.rb`: `--out build/site` replaces a built site with a book-only tree", severity: :low) {
+  body(text: """
+    `tools/build_book.rb`: `--out build/site` replaces a built site with a book-only tree (both write the site's marker); two concurrent builds into one directory can fail with a bare `Errno` rather than `Erx::Error`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :boot_page_builder_target_declares_only, title: "boot page, `tools/fuzz/boot_build_fuzz.c`: the builder target declares only uncapped...", severity: :medium) {
+  body(text: """
+    boot page, `tools/fuzz/boot_build_fuzz.c`: the builder target declares only uncapped
+    grants, so the capped branch of `erx_grant_rate_mcpu` is never fuzzed, `request_t`'s
+    `capacity_mcpu` reaches nothing on the page, and nothing asserts that every page the builder
+    writes passes `erx_boot_pool_plan`. Take a quota and an in-range period from the request,
+    drop `capacity_mcpu`, and assert the pool plan accepts the page.
+    """).
+  tag(name: :major_initiative).
+}

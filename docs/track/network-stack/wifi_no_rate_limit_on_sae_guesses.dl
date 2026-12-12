@@ -1,0 +1,9 @@
+item(id: :wifi_no_rate_limit_on_sae_guesses, title: "WiFi: no rate limit on SAE guesses through the key holder's `sae_commit` and `sae_key`", severity: :medium) {
+  body(text: """
+    WiFi: no rate limit on SAE guesses through the key holder's `sae_commit` and `sae_key` by a compromised WiFi
+    domain; published in [docs/guide/security-limits.md](guide/security-limits.md).
+    """).
+  see(target: "docs/design-wifi.md#credentials").
+  see(target: "docs/guide/security-limits.md").
+  tag(name: :security_residual).
+}

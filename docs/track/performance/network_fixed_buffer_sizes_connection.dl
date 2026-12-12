@@ -1,0 +1,6 @@
+item(id: :network_fixed_buffer_sizes_connection, title: "network, fixed buffer sizes and connection credit", severity: :medium) {
+  body(text: """
+    **network, fixed buffer sizes and connection credit** ([design-network-stack.md](design-network-stack.md#credited-queues)): the send buffer grows by FreeBSD's autosizing (`tcp_sndbuf_autoscale`) within the grant's `buffers`, measured (bulk-send 2,644 to 5,100 Mbit/s on the FreeBSD x86-64 test host; erxos-history `net-autosnd-2026-11-10`); the receive buffer stays at 64 KiB, with receive autosizing left out since larger receive windows overflow the test path's tap queue, and credit stays at 256 items. Settled for the receive side by bulk-recv with the buffer at 64 KiB to 2 MiB over a medium whose queue holds the window, and credit at 64 to 1,024.
+    """).
+  see(target: "docs/design-network-stack.md#credited-queues").
+}

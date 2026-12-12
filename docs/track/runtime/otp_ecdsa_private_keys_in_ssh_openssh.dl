@@ -1,0 +1,11 @@
+item(id: :otp_ecdsa_private_keys_in_ssh_openssh, title: "OTP's `ssh`, ECDSA private keys in `openssh_key_v1`", severity: :low) {
+  body(text: """
+    OTP's `ssh`, ECDSA private keys in `openssh_key_v1`
+    (`otp/lib/ssh/src/ssh_message.erl`, `ssh2_privkey_encode/1`): the
+    ECDSA clause, unchanged from stock, may not write the layout OpenSSH
+    reads (unverified: read OpenSSH's `sshkey.c` private key serialization
+    at a pinned release and compare, with a round trip through
+    `ssh-keygen -y` as the test).
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,13 @@
+item(id: :intermittent_one_run_failed_with_test, title: "`test/integration/runtime_literal_token_test.rb`, intermittent: one run failed with...", severity: :low) {
+  body(text: """
+    `test/integration/runtime_literal_token_test.rb`, intermittent: one run failed with
+    `area_never_collected_in_time` and the next passed. The probe (`test/fixtures/literal_token_probe.erl`,
+    `checked_round/1`) raises it when, in each of a round's five attempts, the receiver still found its message a
+    shared literal, so the area's collection had not reached it and the round tested nothing. Each attempt waits only
+    until the literal area collector reports idle (`wait_until_idle/1`); unverified: the collector may report idle
+    before `persistent_term:erase/1`'s release of the area reaches it, which a slow or loaded host makes likelier.
+    The probe has no way to see the area's own collection finish; one option is to retry an attempt until the
+    message's `erts_debug:size_shared/1` is non-zero, under a deadline, instead of a fixed five times.
+    """).
+  tag(name: :bug).
+}

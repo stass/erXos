@@ -1,0 +1,13 @@
+item(id: :build_notice_check_check_that_selected, title: "build, notice check: the check that a selected import grant has a notice document...", severity: :medium) {
+  body(text: """
+    build, notice check (`tools/lib/erx/pack_provenance.rb`,
+    `attribute`; `tools/lib/erx/import_notices.rb`, `select`): the check that
+    a selected import grant has a notice document looks at the whole
+    expression, so `<covered> AND <uncovered>` passes with no document for the
+    second grant. ChaCha20's `LicenseRef-DJB-public-domain` passes this way,
+    rightly, since its notice is the header `leading_notice` keeps; a
+    per-grant check must state what a file's own header counts for, and may
+    find other imports short of rows.
+    """).
+  tag(name: :bug).
+}

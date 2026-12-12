@@ -1,0 +1,17 @@
+item(id: :live_host_link_payload_check, title: "live, host-link payload check", severity: :medium) {
+  body(text: """
+    live, host-link payload check (`erlang/apps/erx_uart/src/erx_hostlink_payload.erl`):
+    until `liberx`'s `erx_etf` (`liberx/erx_etf.c`) is reachable from the
+    system domain's Erlang, a control payload from the host
+    is checked by a size bound, `binary_to_term/2` in safe mode and a walk
+    that refuses pids, references, ports and funs, not by the host grammar,
+    and it is decoded onto the heap before the resident limit sees its
+    size: a 16 MiB payload of empty lists builds about 256 MiB. Replace
+    `erx_hostlink_payload:measure/1` with `erx_etf`'s check with the host
+    grammar, which gives the decoded size before decoding; until then the
+    effect layer may run the check in a process whose `max_heap_size` is the
+    room left ([design-live.md](design-live.md#the-host-link)).
+    """).
+  see(target: "docs/design-live.md#the-host-link").
+  tag(name: :bug).
+}

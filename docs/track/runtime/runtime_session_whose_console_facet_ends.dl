@@ -1,0 +1,6 @@
+item(id: :runtime_session_whose_console_facet_ends, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: a session whose console facet ends...", severity: :low) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: a session whose console facet ends before its domain is dropped as ended, and the login started again is refused while the old domain lives; take only the domain pid's end as the session's, or stop the domain when its facet ends.
+    """).
+  tag(name: :bug).
+}

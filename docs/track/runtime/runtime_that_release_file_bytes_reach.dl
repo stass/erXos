@@ -1,0 +1,6 @@
+item(id: :runtime_that_release_file_bytes_reach, title: "runtime, `erx_prim_file.c`: that a release file's bytes reach a read only after...", severity: :medium) {
+  body(text: """
+    runtime, `erx_prim_file.c`: that a release file's bytes reach a read only after `erx_release_check` rests on `erx_copy_out` being ERTS's one user of `erx_release_addr`, with no build check. One `liberx` call returning a release file's bytes after the verdict with the cache inside `liberx`, removes the import and ERTS's flag, and Phase 2 then changes only what is behind it.
+    """).
+  tag(name: :bug).
+}

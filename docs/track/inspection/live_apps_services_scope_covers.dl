@@ -1,0 +1,17 @@
+item(id: :live_apps_services_scope_covers, title: "live and apps, the services a scope covers", severity: :medium) {
+  body(text: """
+    live and apps, the services a scope covers
+    ([design-live.md](design-live.md#the-inspect-service),
+    [design-service-namespace.md](design-service-namespace.md#who-reads-it)):
+    the scope `{principal, P, D}` and its coverage of each service whose grant to D is `installed` are built,
+    but the start table's paths are still `[apps]`, a machine path no scoped facet reaches, so
+    `service NAME status`, `service -e`, `service -c`'s row names and the find-and-act palette's app list work
+    in a release build's administrator session, which holds `start`, only once the table moves under
+    `[svc, start]` (step 5 of the services item of [docs/track/apps](docs/track/apps)), with the
+    release-build QEMU case of design-live.md's tests.
+    """).
+  see(target: "docs/design-live.md#the-inspect-service").
+  see(target: "docs/design-service-namespace.md#who-reads-it").
+  see(target: "docs/track/apps/README.md").
+  tag(name: :stopgap_replacement).
+}

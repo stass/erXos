@@ -1,0 +1,13 @@
+item(id: :network_receive_queue_counts_payload, title: "network, `erx_tcp_conn`: the receive queue counts payload bytes only, not the binary...", severity: :low) {
+  body(text: """
+    network, `erx_tcp_conn` (`perform({deliver, _})`): the receive queue
+    counts payload bytes only, not the binary and list cell each queued
+    segment costs, which `erx_tcp_reass` counts as `PIECE_OVERHEAD`. A peer
+    sending one-byte in-order segments to a connection whose owner reads
+    slowly, or to a waiting recv, makes its queue cost about 40 bytes of heap
+    per byte, a few MiB per connection, where FreeBSD bounds the same with
+    the mbuf limit `sb_mbmax`. Count the overhead against the receive buffer,
+    or join small payloads as they are queued.
+    """).
+  tag(name: :bug).
+}

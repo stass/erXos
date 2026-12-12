@@ -1,0 +1,10 @@
+item(id: :network_on_link_sender_that_passes, title: "network, `erlang/apps/erx_net/src/erx_nd6_rtr.erl`: an on-link sender that passes the...", severity: :low) {
+  body(text: """
+    network, `erlang/apps/erx_net/src/erx_nd6_rtr.erl`: an on-link sender that passes the hop-limit
+    rule and fills the prefix list first with 16 autonomous prefixes of infinite valid lifetime holds the list
+    until reboot, since only an advertisement of the same prefix shortens its addresses' lifetimes; later
+    prefixes are ignored and counted. The design accepts that the lists can be filled first (requirement N4);
+    RA Guard on the switch or a per-sender share of the list would bound it.
+    """).
+  tag(name: :security_residual).
+}

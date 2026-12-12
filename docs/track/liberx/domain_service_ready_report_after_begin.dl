@@ -1,0 +1,8 @@
+item(id: :domain_service_ready_report_after_begin, title: "the domain service, a ready report after the begin", severity: :low) {
+  body(text: """
+    the domain service, a ready report after the begin (`erx_domain_srv`, `ready_once_ending/2`):
+    the domain stays `reachable` with its boot timer armed, so the timer later logs "did not report
+    ready in time" for a domain that did.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,13 @@
+item(id: :storage_network_erx_sup_erx_net_erxos, title: "storage and network, `erx_storage_sup` and `erx_net_erxos:children/1`", severity: :low) {
+  body(text: """
+    storage and network, `erx_storage_sup` and `erx_net_erxos:children/1`: the
+    driver-control facets' units tables, `#{block => {erx_blk_sup, erx_blk}}` and
+    `#{net => {erx_net_interfaces, Name}}`, repeat the manifest's unit names by hand, and
+    nothing checks them against the units the domain holds; a renamed unit is refused as
+    `badarg` while the stale name works. The network's link name is the transport's, and
+    `net` names a link only while the stack has one interface, so a unit of several
+    network devices cannot be stopped or started. Derive each from the domain's installed
+    units, or check each key at start.
+    """).
+  tag(name: :bug).
+}

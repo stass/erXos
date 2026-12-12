@@ -1,0 +1,10 @@
+item(id: :liberx_program_layer_signals, title: "liberx program layer, signals", severity: :low) {
+  body(text: """
+    liberx program layer, signals: until signals reach programs, a pipe write to a closed
+    reader takes SIGPIPE's default action (the program ends with the signal) unless the start's
+    `sigignore` names it, and a run-time `signal(SIGPIPE, SIG_IGN)` is not honoured. It fails safe,
+    with a stop of the writing program, never a hang or a wrong answer; output the program would
+    have written after the `EPIPE` is lost.
+    """).
+  tag(name: :bug).
+}

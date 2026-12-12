@@ -1,0 +1,7 @@
+item(id: :follows_9p2000_l_musl_abi_protocols_9p, title: "`abi/protocols/9p.txt`: `error edquot 122` follows 9P2000.L and musl", severity: :low) {
+  body(text: """
+    `abi/protocols/9p.txt`: `error edquot 122` follows 9P2000.L and musl; check the POSIX layer's mapping if it
+    follows FreeBSD's numbering (69).
+    """).
+  tag(name: :bug).
+}

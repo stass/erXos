@@ -1,0 +1,14 @@
+item(id: :session_process_ids_beside_command, title: "session, process ids beside the command server", severity: :medium) {
+  body(text: """
+    session, process ids beside the command server (`erx_program:start/1`, `tools/lib/erx/programs.rb`
+    `spec/2`): the command server gives a pid at most once (docs/design-programs.md, "The command server"), but
+    any session process may still call `erx_program:start/1`, the driver's seam below the handler, with a pid
+    of its choosing, and the driver does not refuse one a live program already has. The programs suite's driver
+    cases do so with pids 2 to 45 in the session whose server gives the suite's handler cases 2 to 4; it holds
+    only because none of those three is an id a driver case gives pipe ends, an exception list. Reserve each
+    driver case's pid with `erx_command_srv:reserve/1`, the shell's process as its speaker. The
+    `program-start` chokepoint keeps every Erlang source but the handler from naming `erx_program`, but the
+    suite's driver cases type `erx_program:start/1` at a shell, which no build check reads.
+    """).
+  tag(name: :bug).
+}

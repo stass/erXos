@@ -1,0 +1,11 @@
+item(id: :erlang_edges_erx_tcp_listen_erx_gen_tcp, title: "Erlang edges: `erx_tcp_listen`, `erx_gen_tcp`, `erx_pipe_srv`, `erx_prog_handler` and...", severity: :low) {
+  body(text: """
+    Erlang edges (docs/style.md, "Functional core"): `erx_tcp_listen` (`:176`), `erx_gen_tcp`
+    (`:443`), `erx_pipe_srv` (`:312`), `erx_prog_handler` (`:264`) and `erx_blk_sd` (`:394`) walk a
+    step's actions with a loop of their own rather than `erx_actions:perform/3`; the first two match a
+    bare `stop` with `[stop | _]`, dropping any action after it where the one loop refuses it. Move
+    each to `{stop, Reason}` and the one loop, then add a source check that no module but
+    `erx_actions` has a clause on a stop at a list's head.
+    """).
+  tag(name: :bug).
+}

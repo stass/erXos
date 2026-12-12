@@ -1,0 +1,22 @@
+item(id: :bluetooth_acl_packets_on_line_at, title: "bluetooth, ACL packets on the line at a disconnection", severity: :medium) {
+  body(text: """
+    bluetooth, ACL packets on the line at a disconnection (`erlang/apps/erx_bt/src/erx_bt_hci_core.erl`,
+    the Disconnection Complete clause of `event/2`; docs/design-bluetooth.md "Commands and data credits"): a
+    Disconnection Complete drops the handle's packets still waiting for the writer and its disconnect, but the packet
+    the writer holds, and packets written that the controller has not yet read, are already on the line; if the
+    controller has given the handle to a new peer by the time it reads them, they reach the new link. (A disconnect
+    handed to the writer and unanswered cannot: a connection on its handle ends the controller process.) The link
+    slice cannot narrow it: the link's envelope already ties every request to its connection inside the host, and
+    below the core an ACL packet carries only its Connection_Handle and flags (Core 6.3 Vol 4 Part E, 5.4.2). The
+    window rests on the controller: Part E 5.3 asks it to give a new connection an unused handle, or the least
+    recently used, and not to reuse one while anything tied to it may still exist. Narrowing it on the host needs a
+    mechanism the design does not name, such as a fence: on H4, where commands and ACL packets share one byte stream,
+    the answer to the first command written after a handle's last packet would show the controller has read the packet
+    (unverified: HCI orders neither path against the other; a probe settles it), and a connection on the handle before
+    that answer ends the controller process. Even that cannot close it, since the controller may give the handle a new
+    peer before it reports the connection. Question for the design: rely on Part E 5.3 and check the board's
+    controller's handle reuse with a probe, or add such a fence. A cheap narrowing for host-initiated disconnects
+    alone: refuse a link's packets once its handle's disconnect is asked.
+    """).
+  tag(name: :security_residual).
+}

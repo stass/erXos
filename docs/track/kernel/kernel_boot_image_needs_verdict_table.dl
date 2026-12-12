@@ -1,0 +1,17 @@
+item(id: :kernel_boot_image_needs_verdict_table, title: "kernel, boot image: `erx_image_slice` needs the verdict table and hashing in parts of...", severity: :medium) {
+  body(text: """
+    kernel, boot image: `erx_image_slice` needs the verdict table and
+    hashing in parts of 64 KiB, which `erx_pack_file_check`, hashing a run in one
+    call, cannot give it. Make it a pure stepper the core owns, computing the
+    digest itself, not a digest the caller passes in, so that function stays the
+    one check. The slice also needs `pack.c` in the kernel's archive and its stack
+    proof as well as in `bootstrap`, and must decide what a run of only empty
+    files, an object of no pages, returns. Until it lands nothing checks a file
+    `bootstrap` does not place, so a file cut short inside `system/root` boots,
+    though [design-kernel.md](design-kernel.md#the-bootable-file) counts it as
+    refused. `tools/erx pack` stays refused until the M1 root startup, so
+    `--two-file` and the slot refusal wait for it.
+    """).
+  see(target: "docs/design-kernel.md#the-bootable-file").
+  tag(name: :bug).
+}

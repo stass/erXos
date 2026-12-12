@@ -1,0 +1,14 @@
+item(id: :session_console_reads_relay_2, title: "session, the console's reads of the relay", severity: :medium) {
+  body(text: """
+    session, the console's reads of the relay (`erlang/apps/erx/src/erx_console.erl`, `reader()`):
+    (1) The console-read
+    cases and seeded faults the design's Verification lists beyond the seven in
+    `test/erlang/erx_console_reads_tests.erl` (reads per ask, held bytes across a signal, one held set per
+    group, an interrupt queued before a read, one ask through blink and interrupt, a late event) are not
+    written, and the interrupt case does not pin that the group keeps its ask. (2) The ask, report, read and
+    event decisions are effects in the console; a pure core returning actions would let them be tested
+    without a relay. (3) After the relay gives up its name at a halt, a group's ask makes the console's call
+    exit `noproc`.
+    """).
+  tag(name: :bug).
+}

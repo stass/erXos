@@ -1,0 +1,10 @@
+item(id: :crypto_is_built_whatever_libcrypto_while, title: "crypto, `sae.o` is built whatever the libcrypto, while `ec.c` keeps a `HAVE_EC` fallback", severity: :low) {
+  body(text: """
+    crypto, `sae.o` is built whatever the libcrypto, while `ec.c` keeps a `HAVE_EC`
+    fallback; against a libcrypto without EC, or without the P-256 method's assembly whose
+    routines `sae.c` calls, `sae.c` fails to compile or link
+    (`otp/lib/crypto/c_src/Makefile.in`). Guard `sae.c` by `OPENSSL_NO_EC` and
+    `ECP_NISTZ256_ASM`, or drop the stubs.
+    """).
+  tag(name: :security_residual).
+}

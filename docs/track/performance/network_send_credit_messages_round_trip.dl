@@ -1,0 +1,6 @@
+item(id: :network_send_credit_messages_round_trip, title: "network, send credit's messages and a round trip per datagram sent", severity: :medium) {
+  body(text: """
+    **network, send credit's messages and a round trip per datagram sent** ([design-network-stack.md](design-network-stack.md#the-socket-process)): a stream's pieces cross the lane with no reply within credit granted by the half-buffer rule, one credit message per half buffer acknowledged and one more each time a stalled peer leaves less than half free; a datagram send is one lane round trip. Settled by bulk throughput with 1 KiB, 64 KiB and 16 MiB sends against line rate, counting credit messages per MiB, outlet refusals and the socket process's wait, and datagrams per second on one socket. Fixes: a larger grant step for streams; send credit for datagrams with outcomes reported at the next call, which changes `gen_udp:send`'s result and needs a design.
+    """).
+  see(target: "docs/design-network-stack.md#the-socket-process").
+}

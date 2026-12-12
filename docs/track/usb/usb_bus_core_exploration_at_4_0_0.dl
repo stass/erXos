@@ -1,0 +1,8 @@
+item(id: :usb_bus_core_exploration_at_4_0_0, title: "USB, the bus core's exploration at `{4, 0, 0}`", severity: :low) {
+  body(text: """
+    USB, the bus core's exploration at `{4, 0, 0}` (`test/erlang/erx_usb_bus_core_tests.erl`): it passes the
+    walk's 1 GB heap cap after about 325 s, so only its replug-during-reset path is checked, as a trace case. Run it
+    to completion on a larger host, or shrink its state, and add it to `?DEPTHS` if it fits.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :runtime_export_table_erx_exports_c_exports, title: "Runtime, export table, `erx_exports.c` `EXPORTS_MAX` and `live`", severity: :medium) {
+  body(text: """
+    Runtime, export table, `erx_exports.c` `EXPORTS_MAX` and `live`: one bound for
+    every peer, so a peer that can make this domain create processes or hand out new pids
+    (a spawn, or a server that starts a worker per request and answers from it) fills the
+    16,384 entries for all of them, and pids handed to the system domain afterwards behave
+    as dead. design-domains says a domain that fills its table hurts only its own
+    correspondence. Needs a quota per peer within the bound.
+    """).
+  tag(name: :bug).
+}

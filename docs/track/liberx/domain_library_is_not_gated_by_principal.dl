@@ -1,0 +1,9 @@
+item(id: :domain_library_is_not_gated_by_principal, title: "domain library, `dom_core.c`: `ERX_DOM_SPACES` is not gated by the principal's policy...", severity: :low) {
+  body(text: """
+    domain library, `dom_core.c`: `ERX_DOM_SPACES` is not gated by
+    the principal's policy, which design-system.md requires for an ordinary
+    domain; add the policy bit with the principal work after Phase 1b-A's
+    one built-in principal.
+    """).
+  tag(name: :bug).
+}

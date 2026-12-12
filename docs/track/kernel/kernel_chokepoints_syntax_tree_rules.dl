@@ -1,0 +1,20 @@
+item(id: :kernel_chokepoints_syntax_tree_rules, title: "Kernel chokepoints, the syntax-tree rules", severity: :medium) {
+  body(text: """
+    Kernel chokepoints, the syntax-tree rules
+    (`tools/lib/erx/syntax_tree.rb`): they read only the cores
+    `CoreArchive` compiles, in the archive's configuration, so the glue's
+    C++ (a `reinterpret_cast` of an `erx_budget_t *` there), liberx and
+    code under another configuration's `#ifdef` are not read. A guarded
+    member's uses are a closed set (a load, an atomic load's pointer,
+    sizeof, a cast to void; any other use is a write), but a record
+    pointer's are not: a pointer passed through `...` or a union of
+    pointers, a declaration that disagrees with its definition in another
+    file, and an embedded record zero-filled by its container's
+    initializer still pass. Closing them means inverting the pointer's
+    uses too: outside the sites, allow a record pointer only as the base of
+    `->`, a parameter, variable or return value of the same record pointer
+    type, and an operand of a comparison, and count everything else as a
+    write.
+    """).
+  tag(name: :bug).
+}

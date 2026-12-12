@@ -1,0 +1,6 @@
+item(id: :tools_about_75_calls_make_directories, title: "tools, `tools/lib`: about 75 `FileUtils.mkdir_p` calls make directories without...", severity: :low) {
+  body(text: """
+    tools, `tools/lib`: about 75 `FileUtils.mkdir_p` calls make directories without `OutputDirectory`, so a file in the way (on macOS also one whose name differs only in case, as `build/fiasco/NOTICES` for `notices`) fails with a bare `File exists` instead of naming it. Sort them into staging directories inside a `mktmpdir`, which are safe, and build output directories, which go through `OutputDirectory.prepare`; a chokepoint check could then refuse a new direct one.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :fiasco_kernel_trace_rings_native, title: "Fiasco kernel trace rings, `native_trace`", severity: :low) {
+  body(text: """
+    Fiasco kernel trace rings, `native_trace` ([The kernel's trace rings](design-fiasco.md#the-kernels-trace-rings)):
+    the summary counts the CPUs whose ring records a `switch` of any thread after the read noted the clock. Make it
+    require, on each booted CPU, a `switch` to a system domain scheduler, the four-CPU seats case of
+    [design-runtime.md](design-runtime.md#cpus-and-threads).
+    """).
+  see(target: "docs/design-fiasco.md#the-kernels-trace-rings").
+  see(target: "docs/design-runtime.md#cpus-and-threads").
+  tag(name: :bug).
+}

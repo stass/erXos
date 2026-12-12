@@ -1,0 +1,7 @@
+item(id: :per_grant_are_not_named_by_erlang_apps, title: "`erlang/apps/erx_files/src/erx_fs_grants.erl`: the per-grant `Args` are not named by...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_files/src/erx_fs_grants.erl`: the per-grant `Args` (`start_link/2`, `grant/4`) are not named by
+    design-files.md; name them there or fold them into the grant's options.
+    """).
+  tag(name: :bug).
+}

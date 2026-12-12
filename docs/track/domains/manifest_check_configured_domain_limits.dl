@@ -1,0 +1,13 @@
+item(id: :manifest_check_configured_domain_limits, title: "manifest check, `tools/lib/erx/manifest.rb`: a configured domain's limits record is...", severity: :medium) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` (`Check#normalize_domains`): a
+    configured domain's limits record (memory, outer, lane, connections, crash, flags,
+    peer-held bounds) is not held to its principal's `ceiling_limits`, which design-abi.md
+    ("Domain identity and placement") asks; only the runtime limits are, by the planner.
+    Data windows may be held by any configured domain, since nothing identifies a
+    storage domain (property 8), and `drive` windows only by the media domain
+    ([design-drives.md](design-drives.md#manifest-rows)); the slot writer's windows are the system domain's.
+    """).
+  see(target: "docs/design-drives.md#manifest-rows").
+  tag(name: :bug).
+}

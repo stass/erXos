@@ -1,0 +1,16 @@
+item(id: :release_build_storage_second_user_home, title: "release build, storage, a second user's home", severity: :high) {
+  body(text: """
+    release build, storage, a second user's home (`erlang/apps/erx_storage/src/erx_storage_data.erl`'s
+    rules): a development manifest grants root's template the whole volume
+    ([design-packaging.md](design-packaging.md#the-builds-check), property 19's tenth clause;
+    [design-files.md](design-files.md#building-binding-and-mounting), "A user's home"). The first release build
+    checks that a session of a second user opening a file of the first user's home gets `enoent`, seeded by a
+    grant minted at the volume's root, and that closes the residuals of root's whole-volume grant: the log's store
+    ([docs/track/inspection](docs/track/inspection)) and the installed packages ([docs/track/apps](docs/track/apps)).
+    """).
+  see(target: "docs/design-packaging.md#the-builds-check").
+  see(target: "docs/design-files.md#building-binding-and-mounting").
+  see(target: "docs/track/inspection/README.md").
+  see(target: "docs/track/apps/README.md").
+  tag(name: :major_initiative).
+}

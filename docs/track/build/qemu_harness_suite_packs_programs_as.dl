@@ -1,0 +1,11 @@
+item(id: :qemu_harness_suite_packs_programs_as, title: "QEMU harness, `tools/lib/erx/programs.rb`: the suite packs its programs as file...", severity: :low) {
+  body(text: """
+    QEMU harness, `tools/lib/erx/programs.rb`: the suite packs its programs as file entries,
+    which `erx_fiasco_task_image_map_body` copies into the space. docs/design-runtime.md, "Programs as
+    ports", step 3 maps a boot-image program from its slice with its code shared, the image-entry path
+    (`task_segment_share`), which no program of a session runs yet. Pack one as an image entry
+    inside the domain release and run it.
+    """).
+  tag(name: :bug).
+  closed(as: :done, note: "a program entry's read-only and read-execute segments map from the entry's kept slice when the task link lays them out on pages of their own (erx_fiasco_vm_program_shares), so a session's programs run the share path").
+}

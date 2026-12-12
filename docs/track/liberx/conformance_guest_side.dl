@@ -1,0 +1,10 @@
+item(id: :conformance_guest_side, title: "conformance, the guest side", severity: :medium) {
+  body(text: """
+    conformance, the guest side: a `liberx` reporter that prints
+    `erx-test:` lines and ends the machine through `erx_machine_end`, and the
+    roster's first cases with their calls; the harness gives one deadline per
+    configuration, not per case ([design-build.md](design-build.md#images-and-guests)).
+    """).
+  see(target: "docs/design-build.md#images-and-guests").
+  tag(name: :planned_feature).
+}

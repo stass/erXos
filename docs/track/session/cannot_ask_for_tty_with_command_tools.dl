@@ -1,0 +1,7 @@
+item(id: :cannot_ask_for_tty_with_command_tools, title: "`tools/erx ssh` cannot ask for a tty with a command", severity: :low) {
+  body(text: """
+    `tools/erx ssh` cannot ask for a tty with a command (no `-t`);
+    add one only if someone needs it.
+    """).
+  tag(name: :planned_feature).
+}

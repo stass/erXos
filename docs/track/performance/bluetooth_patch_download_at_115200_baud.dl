@@ -1,0 +1,6 @@
+item(id: :bluetooth_patch_download_at_115200_baud, title: "Bluetooth, the patch download at 115200 baud", severity: :low) {
+  body(text: """
+    **Bluetooth, the patch download at 115200 baud.** The Pi 4's bring-up replays `BCM4345C0.hcd`, 323 records and 64,129 bytes on the line, one HCI command and Command Complete per record at 115200 baud, waiting 1 s after the minidriver and 4 s after the launch ([design-bluetooth.md](design-bluetooth.md#the-bring-up)), so advertising starts some eleven seconds after bring-up. Settled by timing `reset` to advertising on the board, and the download with Zephyr's shorter waits (probe B-P5). Fixes: vendor rate command `0xFC18` with a `rate` word in the line's `ctl`; the shorter waits.
+    """).
+  see(target: "docs/design-bluetooth.md#the-bring-up").
+}

@@ -1,0 +1,9 @@
+item(id: :wifi_station_tests_loop_over_short_reads, title: "WiFi station tests: `erx_wifi_station:read_conf/1`'s loop over short reads is not...", severity: :low) {
+  body(text: """
+    WiFi station tests: `erx_wifi_station:read_conf/1`'s loop over short
+    reads is not exercised on the host, whose files answer a read whole; and no
+    test shows that a `reconfigure` with the radio `{down, no_firmware}` leaves it
+    down. Add a reader that answers in pieces and that case.
+    """).
+  tag(name: :bug).
+}

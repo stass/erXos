@@ -1,0 +1,10 @@
+item(id: :sessions_session_templates_eval, title: "sessions, the session templates' `-eval`", severity: :low) {
+  body(text: """
+    sessions, the session templates' `-eval` (`tools/lib/erx/domain_startup.rb`, `apps.rb`,
+    `display_domain.rb`): `erx_session` starts after the session's ready report, though its tty relay
+    holds `erx:cap(console)` from the facets answer ([design-startup.md](design-startup.md#the-agent-report));
+    start it from the session's boot script, leaving `erx_app`, which waits for the app record, after the report.
+    """).
+  see(target: "docs/design-startup.md#the-agent-report").
+  tag(name: :stopgap_replacement).
+}

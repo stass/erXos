@@ -1,0 +1,11 @@
+item(id: :apps_sdk_image_notices, title: "apps, the SDK's and the image's notices", severity: :medium) {
+  body(text: """
+    apps, the SDK's and the image's notices (`Erx::SdkSysroot::NOTICES`, `ProductionImage#archives`):
+    both take L4Re's user libraries' notices from `Fiasco#user_library_notices`, but each states the other
+    libraries' notices (musl, compiler-rt, the boot cores) itself, so that mapping exists twice; and the SDK
+    copies Fiasco's archives as built, with the builder's uid and gid in their members. Fix: one attribution
+    table, derived from each archive's objects, that both read and the SDK copies `lib/` from; a deterministic
+    re-archive.
+    """).
+  tag(name: :bug).
+}

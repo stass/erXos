@@ -1,0 +1,9 @@
+item(id: :shell_at_system_console_change_system, title: "shell, `mount` and `umount` at the system console change the system domain's namespace", severity: :medium) {
+  body(text: """
+    shell, `mount` and `umount` at the system console change the system domain's namespace
+    (`erlang/apps/erx_shell/src/erx_cmd_mount.erl`, `erx_cmd_umount.erl`): the root console runs in the system domain,
+    so an entry placed there is every system service's, not one session's. It stands until the approved move of the root
+    console out of the system domain lands, when the commands change that console's own session's namespace.
+    """).
+  tag(name: :bug).
+}

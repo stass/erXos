@@ -1,0 +1,14 @@
+item(id: :runtime_reads_pid_creation_alone_while, title: "runtime, `erx_dist:owner/1` reads a pid's creation alone, while ERTS routes a send by...", severity: :medium) {
+  body(text: """
+    runtime, `erx_dist:owner/1` reads a pid's creation alone (`otp/erts/emulator/sys/erxos/erx_exports.c`),
+    while ERTS routes a send by the node name alone, so a domain can name as a reply's target a pid with its own
+    id under a third domain's node name: a file owner admits it as the sender's (`erx_fs_owner:record/4`, F1),
+    and each reply then travels on the owner's connection to the third domain, whose funnel drops it as a dead
+    target. No process of the third domain takes it, but the forger loads that lane, can hold up the third
+    domain's own replies, and lands bytes of its choosing in the third domain's lane pages. Fix the class: have
+    `owner/1` answer a name's creation only when it equals that of the connection its node name reaches (the
+    comparison `erts_dist_other_run` makes for links and monitors), or have the funnel admit a payload name with
+    the lane's creation only under the lane's node name; `erx_domain_pid:is_owned/2` checks both today.
+    """).
+  tag(name: :security_residual).
+}

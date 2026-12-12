@@ -1,0 +1,7 @@
+item(id: :network_it_raises_on_zone_whose_bytes, title: "network, `erx_net_loop:transmit/2`: it raises on a zone whose bytes are not iodata...", severity: :low) {
+  body(text: """
+    network, `erx_net_loop:transmit/2`: it raises on a zone whose bytes are not iodata where
+    its doc says `malformed`; drop a bad list as `malformed`.
+    """).
+  tag(name: :bug).
+}

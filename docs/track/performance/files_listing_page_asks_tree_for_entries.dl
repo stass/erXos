@@ -1,0 +1,6 @@
+item(id: :files_listing_page_asks_tree_for_entries, title: "files, a listing page asks its tree for entries it cannot carry", severity: :medium) {
+  body(text: """
+    **files, a listing page asks its tree for entries it cannot carry** (`erx_fs_owner` `readdir/4`, `erlang/apps/erx_files/src/erx_fs_owner.erl:982`, [design-files.md](design-files.md#open-files-and-offsets)): the owner asks the tree for as many entries as the count holds at one-byte names, 2,621 at a 64 KiB count, and keeps those that pack (`fit/2`), so a page of 255-byte names carries 234 of them while F2FS reads an inode for every entry asked (`erx_f2fs_request:after_call/5`) and the next page asks for the dropped ones again. Settled by `tools/erx bench fs` dir-list on F2FS over a directory of 255-byte names against a build whose tree stops at the entries that pack. Fix, if the reads cost: bound the callback by the page's bytes, with one shared helper that takes entries while they pack.
+    """).
+  see(target: "docs/design-files.md#open-files-and-offsets").
+}

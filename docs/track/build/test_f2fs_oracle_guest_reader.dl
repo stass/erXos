@@ -1,0 +1,8 @@
+item(id: :test_f2fs_oracle_guest_reader, title: "test, F2FS oracle guest's reader", severity: :low) {
+  body(text: """
+    test, F2FS oracle guest's reader: the UEFI firmware is QEMU's own beside the
+    `qemu-system-aarch64` on `PATH`, not pinned (its SHA-256 is in each history record); the guest test
+    re-formats erXos's three images on every run rather than caching them by the format plan's inputs.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :dma_trb_form_shape, title: "DMA, the TRB form's shape", severity: :low) {
+  body(text: """
+    DMA, the TRB form's shape (`shape_valid` in `erx_device_trb.c`): a shape must leave three positions of each
+    ring free beside its posted TRBs, a reserve sized for a stop span the form does not keep; the check's room rule
+    may make one or two enough.
+    """).
+  tag(name: :bug).
+}

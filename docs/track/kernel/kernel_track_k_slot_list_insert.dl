@@ -1,0 +1,16 @@
+item(id: :kernel_track_k_slot_list_insert, title: "kernel, Track K, the slot list's insert", severity: :medium) {
+  body(text: """
+    kernel, Track K, the slot list's insert
+    (`kernel/core/attach.c`, `kernel/core/cap.c`): `erx_attach_object_slots`
+    writes only the list's head and leaves the slot's links to
+    `cap_list_insert`, and its state check stands behind
+    `erx_object_cap_add`'s under the same lock, so removing it alone changes
+    nothing a test sees. No rule limits who calls it, and a caller that drops
+    the old head loses the rest of the list. Either move the whole link into
+    attach.c behind a capability-core helper only it calls, or call the count
+    the field's gate and keep attach.c's check as an assertion; then add a
+    caller rule on the insert (the Callers kind accepts only exported
+    callers, and `cap_list_insert` is static).
+    """).
+  tag(name: :stopgap_replacement).
+}

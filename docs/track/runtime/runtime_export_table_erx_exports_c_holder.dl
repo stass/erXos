@@ -1,0 +1,10 @@
+item(id: :runtime_export_table_erx_exports_c_holder, title: "Runtime, export table, `erx_exports.c` `holder_add` and `erx_exports_close`", severity: :low) {
+  body(text: """
+    Runtime, export table, `erx_exports.c` `holder_add` and `erx_exports_close`: `live`
+    is incremented before the bound check and rolled back after, and a close subtracts only
+    after unlocking, so a hand-out racing them near the bound is refused, and counted, while
+    the table has room. Refuse at the bound with a compare-and-swap that never overshoots,
+    and subtract under the lock.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :domain_library_dom_core_c_dom_grant_rate, title: "domain library, `dom_core.c` `dom_grant_rate`", severity: :low) {
+  body(text: """
+    domain library, `dom_core.c` `dom_grant_rate`: rates round up,
+    the parent's too, so a child within a thousandth of a CPU of a tiny
+    parent fits it; compare quota over period exactly.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :erts_lone_normal_run_queue_balance, title: "ERTS, a lone normal run queue's balance counters", severity: :low) {
+  body(text: """
+    ERTS, a lone normal run queue's balance counters (`otp/erts/emulator/beam/erl_process.c`,
+    `check_balance`): with one run queue in use (`+S 1` or `schedulers_online` 1), `check_balance` returns early
+    without resetting queue 0's `int` `procs.prio_info[].reds` and `ports.info.reds`, so they grow until they wrap,
+    after about 2^31 reductions; raising `schedulers_online` then feeds the wrapped value to one balance round. Stock
+    OTP does the same. Reset them in that early return, or widen them.
+    """).
+  tag(name: :bug).
+}

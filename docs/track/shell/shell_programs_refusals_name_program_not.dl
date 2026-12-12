@@ -1,0 +1,13 @@
+item(id: :shell_programs_refusals_name_program_not, title: "shell and programs, `within`'s refusals name the program, not the path, when the...", severity: :low) {
+  body(text: """
+    shell and programs, `within`'s refusals name the program, not the path, when the handler
+    refuses: a path `file:read_file_info` reaches but no entry of the session's table holds (a
+    directory the runtime shows above its mounts, such as `/dev` over `/dev/tty`) gives `PROG: no such
+    file or directory`, and a path `erx_path:cwd/1` refuses (not UTF-8, longer than `ERX_PATH_MAX`)
+    gives `PROG: not found`, since the image's refusal and the namespace's are both `einval`. Have the
+    handler refuse with the path it refused and a reason of its own, then drop the shell's `held/1`
+    check, which repeats the handler's (`erlang/apps/erx_shell/src/erx_shell_runner.erl`,
+    `erlang/apps/erx/src/erx_prog_handler_core.erl`, `narrowed/2`).
+    """).
+  tag(name: :planned_feature).
+}

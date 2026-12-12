@@ -1,0 +1,5 @@
+item(id: :dashboard_ground_is_decoded_on_every, title: "The dashboard's ground is decoded on every redraw", severity: :medium) {
+  body(text: """
+    **The dashboard's ground is decoded on every redraw.** `examples/dashboard`'s ground is a 1920x1080 indexed PNG under the whole window, and erx-lvgl keeps LVGL's image caches off (`display/lvgl/lv_conf.h`), so every invalidated area (the dial each minute, the quotes on each board) inflates the whole picture to about 8.3 MB of ARGB; drawing the ground takes `erx_dashboard:init/1` about 115 ms on the host under the JIT. Measure a redraw's time and peak memory on the Pi. Fixes: a one-entry image cache in erx-lvgl, or a ground that is not a full-screen picture.
+    """).
+}

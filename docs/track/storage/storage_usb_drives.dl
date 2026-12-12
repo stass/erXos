@@ -1,0 +1,148 @@
+item(id: :storage_usb_drives, title: "storage and USB, drives", severity: :high) {
+  body(text: """
+    storage and USB, drives: every medium's FAT16, FAT32 and EROFS volumes at `/media` ([design-drives.md](design-drives.md),
+    [plan.md](plan.md#track-u-usb), part (e)). Steps, each with the host tests and fuzz target its section
+    names, landing in this order:
+    1. `abi/manifest.txt` and the manifest check: the window role `fat` becomes `drive`, which names no
+       partition and is held only by the media domain; the rules of design-drives.md's "Manifest rows",
+       each with a seeded manifest; the 9P statfs type `media` in `abi/protocols/9p.txt`; the `media`
+       service and its mount point in `erx_ns`.
+    2. The whole-medium window. `erx_blk_drive`, the drive grant, and USB's block service (the transport
+       and its one window over the medium, ended through the engine when a grant is asked again) are
+       built. What remains, as two packages in this order:
+       1. Drive records ([design-fiasco.md](design-fiasco.md#drive-records)): the domain library writes
+          `-erx_record drive ROLE N` for each drive window on a device a configured domain holds
+          (`dom_boot_view.c` hangs them on their devices, `dom_args.c` writes them beside the device records,
+          `ERX_BOOT_DRIVE_WORDS_MAX` in `include/erx/boot_words.h`); `erx_device_record:drives/2` reads
+          them, joining `tools/fuzz/erx_device_record.rb`; the manifest check refuses a drive on any
+          device the system domain holds, not only a block device. The host tests and seeds are that
+          section's, and the check's clause gets a seeded manifest.
+       2. `erx_blk` serving a `block` device's medium as a drive, over the medium reference the
+          device process holds (`erx_blk:renew/1`, `erx_blk_virtio_core`): the block service starts
+          its drive window under the reference renew answers, ends the old block service only once
+          renew has answered, and tells the grant as `erx_blk_usb` does; design-drives.md's restart
+          handoff row of its host tests runs over the core. Partition windows carry `current`, so
+          a renew of a device that serves them would hand their later requests to the next medium:
+          only the service of a device with a `block` drive, which reads no table, renews, and its
+          windows carry the reference renew answered. `erx_blk_service` reads its `block`
+          drive; with one it starts the grant and one window of role `drive` over the whole medium and
+          reads no table; with none it reads the layout; on a refusal it serves no window and logs why.
+          The grant is started by the device process, linked to it and occupied by it for its life
+          (design-drives.md, "One occupant"), and `erx_blk_drive:step/2`'s clause that lets a grant
+          with no occupant take a serve from any issuer goes, with that section's occupant host test
+          and its two seeds; the module's doc's "an unoccupied grant takes a serve from any issuer"
+          goes with it. Host tests over a fake device for each of the three, seeded with a service
+          that reads the table beside the drive; the QEMU case of a second virtio disk waits for step 4.
+    3. `erx_media_table` (MBR, GPT with both copies and the metadata rule, none, whole-table refusal,
+       `place/3`) and `erx_media_probe` with `abi/formats/probe.txt`, pure, with their fuzz targets and
+       seeds; FAT's row through the FAT server's boot-sector decoder, FAT12 refused by name.
+    4. The `erx_media` application (`erx_media_app` and `erx_media_sup` are built, and of the drive
+       process, `erx_media_drive`, its ask through the registry's facet and its proxy's end): the
+       drive process's medium supervisor, the medium supervisor and reader, the volume
+       process with its probe and memory bound, the media tree with `status`, `ctl` and the two-volume
+       `exdev` rule, the writable rule over the formats the build writes (built, with the volume's
+       finish, the drive's `eject` through `ctl`, and `erx_media_sup:freeze/0`, which finishes every
+       mounted volume of every drive); the freezing checkpoint around that freeze: `erx_fs` closing
+       mutation admission at every `media` grant and letting each finish the writes it admitted, then
+       calling the freeze, and answering every later write `erofs` (the durability facet, built, calls
+       `erx_media_sup:freeze/0` directly, which closes the mount counter first, so a medium put in
+       afterwards mounts as `idle failed erofs`, but a finished volume answers later requests `eio`
+       where design-drives.md's "The ordered end" says `erofs`; the frozen mark lives in the media
+       domain's own memory, and no restart of the media domain begins after the freeze, since the end
+       began at the domain service first, which creates and restarts no domain from then on, but see the
+       residual of a domain already booting at the begin below); the drive grants of design-drives.md's "How the grant reaches the media domain":
+       `abi/services/drive.txt`, one operation `window` and the five quantities design-drives.md
+       gives, marked `served_by drive` (a value the closed set of `tools/lib/erx/abi_contracts.rb`
+       gains, whose quantity rule it meets); the domain service's grant for each drive window row and
+       its admission of `drive` in a ready report (`erx_domain_mints`, design-system.md's "A drive
+       window as a grant"), with each record's service apart from its installed name
+       (design-system.md's "One operation per grant"): `key()`'s name becomes the installed name, and
+       `current_pair/2` and `mint_request/4` look the mint up and name it by the service, where today
+       one `Name` serves all three; for a block drive, its grant in the
+       device process, which occupies it for its whole life, and the drive's mint started in
+       `erx_blk_sup` before the device process (`erx_blk_drive:start_mint/1`, the USB places' mint
+       child, `erx_blk_drive_facet` and `erx_blk_drive_proxy` are built); the window proxy's charge
+       of the facet's account and its pause while the share is spent (design-domains.md's
+       "Processes a facet starts"), which wait for `erx_facet`'s account: its residuals in docs/track; the facet table check passing
+       `served_by drive` as it passes a session's lines; the manifest check's refusal of a service or
+       facet row of `drive`; and in each board
+       manifest one more of the media domain's and the serving domain's `connections` for each
+       pair of media and serving domain, however many drives it carries;
+       with the host tests and QEMU cases those sections' tables name;
+       the release check that `erx_media` lies only in the media domain's release, which names
+       no `erx_storage` or `erx_blk`. QEMU virt's and the
+       Raspberry Pi 4's development manifests
+       each name a media domain, the service `media`, root's session's `media` facet (rights `rw`)
+       and the drive `disk0` on the xhci row, so their USB domains serve a stick as `disk0`. The quotas count no system connection
+       (`life_connections` in `liberx/system/dom_life.c`), so at rest the media domain's
+       `connections` of 3 hold the drive connection and root's session's `media` with its
+       replacement's, and the USB domain's of 2 hold the drive connection beside the display's
+       `usb_input`; a peer's restart, while its old row is still closing, needs one more on the USB
+       domain, 3, which the manifest's rows for other configured peers do not reckon either.
+    5. The FAT server, `erx_fat`, over a FAT16 or FAT32 volume. Its read path is built (mount,
+       directories, lookups and reads, with `erx_fat`'s fuzz target); what remains: its batches, dirty
+       flag and finish, the write path behind them with `fat` added to `erx_media_volume`'s
+       `WRITE_PATHS` (until then every FAT volume mounts `ro`, `erXos has no fat write path`); lookups through the generated simple-uppercase case table of
+       design-storage.md's "Names", where they ignore only ASCII case today, so a name differing from
+       a stored one only in a non-ASCII letter's case is `not_found`; the root directory's label
+       entry as `sN_label` beside the boot sector's; and `erx_fat_read:root_file/3` reading through
+       `erx_fat`'s core, so that FAT has one volume model and design-storage.md's "the pure read core
+       ... that the FAT server reads through too" holds (today the server shares only
+       `boot_sector/1`). The batches' FAT entries are built: `erx_fat_alloc` plans grows, shrinks
+       and frees in the preparation, linking, cutting and release steps, the dirty flag's step and the
+       finish, and `erx_fat:check/1` runs the ownership check, neither yet called by the volume. A volume whose sectors are not 512 bytes is
+       `not_its_volume`.
+    6. EROFS: the decoder's source entry, `erx_erofs:mount_source/2`, its block source
+       `erx_media_blocks`, the compression refusals by name, the calls check, `erx_erofs_tree` (the
+       `system` tree's callbacks, rooted at the partition's root there and at an image's root for a volume) and the
+       volume module `erx_media_erofs`, which `mounted/3` hands an `erofs` volume, are built, and
+       `erx_verity` has no `unchecked` form. What remains is the `usb` suite's EROFS stick, a cell of
+       the stick matrix in `tools/lib/erx/usb_boot.rb`, its seed mounting with `erx_erofs:mount/2`.
+    7. The harness: stick images from a declared tree with their files' SHA-256 (fsimg's FAT12, FAT16,
+       FAT32 and EROFS; an MBR and
+       a GPT writer; signature-only images of the refused formats, littlefs's among them), and the QEMU cases of design-drives.md
+       in the `usb` suite, over its stick plumbing.
+    * [Medium] The drive grant (`erx_blk_drive`) holds every ask that arrives while a medium ends,
+      those of proxies the facet has since ended included, and answers the one window to all of them:
+      the held list grows with each re-ask during a stuck end, outside any `max_heap_size`, and a
+      second live asker would get a second proxy on one window. The grant should monitor each held
+      asker and drop it at its end, so at most one live ask is held by construction.
+    * [Medium] `erx_media_drive` makes its 60 s ask inside `handle_call`, so walks queue one behind
+      another and each may ask again; the ask should go out with `gen_server:send_request/2` and its
+      one answer serve every waiting caller, as "Concurrency" says two walks share one reading.
+    * [Medium] The drive's facet runs without the grant's `max_heap_size`, which `erx_facet:start/3`
+      applies to no facet (`erx_facet`'s heap-limit residual), though design-drives.md says the facet
+      and its proxy each run with it.
+    * [Low] The drive facet and proxy's untested verification cases: the facet finding the grant
+      afresh across a grant's restart, its own `{error, no_medium}` while Find answers `none`, the
+      proxy's end past `max_heap_size`, and the mint process itself (`start_mint/1`).
+    * [Low] Smaller review findings of the drive facet, proxy and drive process: the facet's
+      `init/1` checks its limits' presence and not their types, so a grant missing `exports` or with
+      a bad `max_heap_size` fails at the first ask, not by a named refusal; the proxy's export module
+      is the grant map's while the facet's is `erx_facet:start/3`'s option, two sources for one fact;
+      a failed export crashes the proxy by badmatch instead of ending it quietly;
+      `erx_media_sup:drive/1` relies on its caller's registry check and matches no `already_present`;
+      the 60 s ask is written in `erx_media_drive` and `erx_blk_drive` both; the proxy's loop state
+      has no type of its own; `erx_media_drive_tests` kills the proxy without waiting for its
+      `'DOWN'` before the next ask, a race.
+    Open findings of step 3's reviews:
+    * [Medium] `erx_media_volume`'s read-only log line names the volume (`volume s1`) but not its drive,
+      which the volume process does not know, so two sticks' lines read alike; pass `diskN` to the volume
+      at its start.
+    * [Low] `erx_media_tree` shows a drive status's `transport` and `flush` as `unknown`: the window's
+      `info` answers neither (design-drives.md, "Status"). Show them once the window reports them.
+    * [Low] `erx_media_tree`: a
+      volume's waiting read answers its alias directly rather than through `erx_fs_waits`, as design-files.md's
+      "Waiting requests" asks; a GPT entry's name and GUID do not show as `sN_label` and `sN_serial`; the
+      `{volume, ...}` node carries a qid path no clause reads; `erx_media_app`'s moduledoc says the domain has no
+      files facet, and `erx_fs_mint`'s does not list `media`.
+    * [Low] `erx_media_sup` makes the mount counter at each of its starts, so paths stay unique while the domain
+      lives only because the supervisor never restarts within it; make it only when absent.
+    * [Low] A stick that stalls holds a session's `media` grant for as many window deadlines as a listing reads
+      sectors, each up to the 40 s deadline of a request through the window proxy; measure it on a stalled stick.
+    """).
+  see(target: "docs/design-drives.md").
+  see(target: "docs/plan.md#track-u-usb").
+  see(target: "docs/design-fiasco.md#drive-records").
+  tag(name: :major_initiative).
+}

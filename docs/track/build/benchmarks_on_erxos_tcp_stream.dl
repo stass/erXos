@@ -1,0 +1,9 @@
+item(id: :benchmarks_on_erxos_tcp_stream, title: "benchmarks, `tcp-stream` on erXos", severity: :low) {
+  body(text: """
+    benchmarks, `tcp-stream` on erXos (`tcp_pair`, `bench/peer/erx_peer_bench.c`): A connects and then
+    accepts in one thread, which needs the stack to finish the handshake into the listener's queue before `accept`;
+    true of Linux, unverified for erXos's loopback until programs have sockets. The sink's exit status is not
+    checked (`tcp_stream_end` has no result), where `rate_rtt_end` checks its peer's.
+    """).
+  tag(name: :major_initiative).
+}

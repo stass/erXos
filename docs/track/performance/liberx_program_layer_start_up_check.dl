@@ -1,0 +1,5 @@
+item(id: :liberx_program_layer_start_up_check, title: "liberx program layer, the start-up check's scratch", severity: :low) {
+  body(text: """
+    **liberx program layer, the start-up check's scratch.** `erx_prog_startup_plan` (`liberx/program/startup.c`) needs `erx_prog_scratch_bytes(len)`, about four times the startup message, so a message at its 192 KiB bound commits about 786 KiB before `main`, beside the message's own copy. Settled by start-up time and peak commit with a full 192 KiB message against a few hundred bytes; fix: size the scratch from the message's `unique` values.
+    """).
+}

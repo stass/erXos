@@ -1,0 +1,8 @@
+item(id: :runtime_log_failed_read_goes_only_reader, title: "runtime, `erx_verity`: a log of a failed read goes only to the reader's mount log function", severity: :low) {
+  body(text: """
+    runtime, `erx_verity`: a log of a failed read goes only to the reader's mount log
+    function ([design-storage.md](design-storage.md#reading-erofs-images)).
+    """).
+  see(target: "docs/design-storage.md#reading-erofs-images").
+  tag(name: :bug).
+}

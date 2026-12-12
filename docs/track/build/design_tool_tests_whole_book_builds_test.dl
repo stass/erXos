@@ -1,0 +1,6 @@
+item(id: :design_tool_tests_whole_book_builds_test, title: "`test/host/book_test.rb`: the design's tool tests \"The whole book builds\" and...", severity: :medium) {
+  body(text: """
+    `test/host/book_test.rb`: the design's tool tests "The whole book builds" and "Same bytes" are missing; no test runs cmark-gfm (two builds of the whole book were compared by hand and were identical).
+    """).
+  tag(name: :bug).
+}

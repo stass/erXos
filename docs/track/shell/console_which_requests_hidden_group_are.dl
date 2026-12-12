@@ -1,0 +1,12 @@
+item(id: :console_which_requests_hidden_group_are, title: "console, which requests of a hidden group are answered is a list in `from_hidden_group`", severity: :low) {
+  body(text: """
+    console, which requests of a hidden group are answered is a list
+    in `from_hidden_group`: a group request it does not name leaves that
+    group waiting for a reply, and a hidden group's `set_unicode_state`
+    still changes the shared `prim_tty` state. Sending every group message
+    through the one request path and discarding a hidden group's bytes at
+    the output edge would make hiding one decision
+    (`erlang/apps/erx/src/erx_console.erl`).
+    """).
+  tag(name: :bug).
+}

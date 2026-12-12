@@ -1,0 +1,8 @@
+item(id: :runtime_design_files_md_are_not_written, title: "runtime, `erx_ns`: `which/1` and `list/0` of design-files.md are not written", severity: :low) {
+  body(text: """
+    runtime, `erx_ns`: `which/1` and `list/0` of
+    [design-files.md](design-files.md#interfaces) are not written.
+    """).
+  see(target: "docs/design-files.md#interfaces").
+  tag(name: :bug).
+}

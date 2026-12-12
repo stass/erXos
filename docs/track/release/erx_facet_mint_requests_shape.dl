@@ -1,0 +1,10 @@
+item(id: :erx_facet_mint_requests_shape, title: "erx_facet mint requests: the shape...", severity: :medium) {
+  body(text: """
+    erx_facet mint requests: the shape `{erx_origin, System, {erx_facet_mint, Tag,
+    Service, Grantee, Principal, Limits}}` is parsed in seven places (erx_net_admit:mint/3,
+    erx_driver_ctl, erx_winfs, erx_blk_drive, erx_sdio, erx_ble_facet, erx_session_line).
+    One `erx_facet:mint_request/3`, in the module that owns the mint protocol, takes it;
+    each mint keeps only its own checks (net's `counts` and port ranges).
+    """).
+  tag(name: :bug).
+}

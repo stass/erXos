@@ -1,0 +1,20 @@
+item(id: :pin_control_driver_on_bcm2711_after, title: "pin control, the `erx_pins` driver on the BCM2711, after the table, over the pure...", severity: :medium) {
+  body(text: """
+    pin control, the `erx_pins` driver on the BCM2711 ([design-pinctrl.md](design-pinctrl.md#the-pin-driver)),
+    after the table, over the pure `erx_pins_core` and `erx_pins_bcm2711` that are built: the register module with
+    `hw/svd/bcm2711_gpio`'s pull registers, the driver process that reads, plans, applies and checks, its start in
+    the system release before the domain service and the line service with the release booting the configuration
+    `erx_pins_core:configuration/1` chooses, the generated mark of which configurations use each device, the log
+    line, the chokepoint entry and `/proc/domains/D/pins`. The QEMU `raspi4b` cases run over every row: the model
+    keeps function and pull fields and shows GPSET and GPCLR at GPLEV, and no row states an edge
+    ([research-qemu-raspi4b-pins.md](research-qemu-raspi4b-pins.md)). The platform record's `gpio` row is 180
+    bytes, shorter than the SVD's block of `0xf4`, which holds the pull registers at `0xe4`; the driver reaches them
+    through the block (design-shared-devices.md, "Pages inside a domain"). In the same change the root's write goes:
+    `kernel/core/bcm2711_pins.c` and its header, `liberx/backend/fiasco/bcm2711_pins.c`, `board_pins` and
+    `root_report_pins`, the chokepoint group and `onboard_pins`. Parity on the board: GPFSEL3 reads `0x00000fff` and the
+    Bluetooth controller answers; the boot time before and after.
+    """).
+  see(target: "docs/design-pinctrl.md#the-pin-driver").
+  see(target: "docs/research-qemu-raspi4b-pins.md").
+  tag(name: :planned_feature).
+}

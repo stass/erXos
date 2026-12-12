@@ -1,0 +1,9 @@
+item(id: :docs_design_storage_md_transport_is, title: "docs, design-storage.md: the transport is reached by its pid, but \"The transport\"...", severity: :medium) {
+  body(text: """
+    docs, design-storage.md: the transport is reached by its pid (`erx_blk_usb` per medium is not registered),
+    but "The transport" still calls it the device process registered as `erx_blk`, and the transport contract's calls
+    (`erx_blk:read(Sector, Count)`, `{error, no_device}` when no device process runs) take no pid. Restate the contract
+    over a transport pid and say what `no_device` means for a dead pid.
+    """).
+  tag(name: :planned_feature).
+}

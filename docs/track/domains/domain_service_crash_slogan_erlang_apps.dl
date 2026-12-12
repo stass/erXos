@@ -1,0 +1,9 @@
+item(id: :domain_service_crash_slogan_erlang_apps, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a crash's slogan...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl` (`slogan/3`): a
+    crash's slogan reaches only the death record and its dump text is read and dropped, since
+    no inspector exists to show either; design-runtime.md, "Crash handling", has the inspector
+    show both through its escaping.
+    """).
+  tag(name: :bug).
+}

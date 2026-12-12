@@ -1,0 +1,10 @@
+item(id: :planted_fault_test_host_prog_channel, title: "`test/host/prog_channel_test.rb`: the planted fault...", severity: :low) {
+  body(text: """
+    `test/host/prog_channel_test.rb` (`test_seeded_faults_are_caught`): the planted fault
+    "the lock is let go of inside a frame" (`.whole = false`) is caught by case `two` only when its
+    threads interleave inside a frame, so under a loaded full `make check` the case can pass on
+    the mutant and the test fails. Make case `two` force the interleaving (a barrier between the
+    frame's parts) instead of relying on timing.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :start_table_table_owes_reset_count, title: "Start table: the table owes the reset count, cleared by the first kept session, and...", severity: :medium) {
+  body(text: """
+    Start table (`erx_starter`, `docs/plan.md` M12): the table owes the reset count, cleared by the first
+    kept session, and the rescue configuration starting no row, with their tests, once M12 builds the reset count and the
+    rescue configuration; Track A's exit criteria no longer carry them.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,11 @@
+item(id: :w8_in_requirements_erlang_apps_erx_web, title: "`erlang/apps/erx_web/src/erx_web_conn.erl`, W8 in Requirements", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_web/src/erx_web_conn.erl`, W8 in [Requirements](design-web.md#requirements): a
+    browser's `event` messages have no flow control. Each becomes one message to the UI's renderer, so a hostile
+    browser can fill the renderer's mailbox as fast as its connection carries bytes, while W8 bounds what one
+    browser makes the machine hold. Bound the events in flight per UI view (the renderer acknowledges each, and
+    the core drops an event while one is unacknowledged, or keeps a small credit), in the design first.
+    """).
+  see(target: "docs/design-web.md#requirements").
+  tag(name: :stopgap_replacement).
+}

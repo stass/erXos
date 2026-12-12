@@ -1,0 +1,7 @@
+item(id: :fiasco_backend_contiguous_object_run_is, title: "Fiasco backend, `liberx/backend/fiasco/vm.c`: a contiguous object's run is never given...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/vm.c`: a contiguous object's run is never given back, so a driver that
+    makes and closes such objects in a loop uses the contiguous pool up for good; each object, not each task, holds its run.
+    """).
+  tag(name: :stopgap_replacement).
+}

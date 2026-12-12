@@ -1,0 +1,8 @@
+item(id: :erx_facet_crash_log_line, title: "erx_facet, the crash log line", severity: :low) {
+  body(text: """
+    erx_facet, the crash log line (`serve/1`): that a crash is logged by its callback's
+    name and its reason's leading atom alone has no test; add a capture-handler case with a
+    sentinel, as `erx_login_tests` has for the service.
+    """).
+  tag(name: :bug).
+}

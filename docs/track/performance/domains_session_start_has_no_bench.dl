@@ -1,0 +1,5 @@
+item(id: :domains_session_start_has_no_bench, title: "domains, a session's start has no bench", severity: :low) {
+  body(text: """
+    **domains, a session's start has no bench.** `erx_domain_srv:start_session/3` checks the start (a scan of the template's grants in `erx_domain_mints:granted/3`), names the session (`erx_domain_core:session_prefix/3`) and builds it; no latency change is expected, but nothing measures it. Settled by timing `erx_domain:start_session/2` over many starts and stops of root's session in the session_domain image, against building a configured domain of the same release.
+    """).
+}

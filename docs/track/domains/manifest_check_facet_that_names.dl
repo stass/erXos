@@ -1,0 +1,12 @@
+item(id: :manifest_check_facet_that_names, title: "manifest check, `tools/lib/erx/manifest.rb`: a facet that names operations of a...", severity: :medium) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` (`Check#check_facets_supported`):
+    a facet that names operations of a service a configured domain serves, or of a tree,
+    is refused (`unsupported`), as the boot view refuses it, since only the system
+    domain's `erx_facet` checks a grant's operations (design-time.md, "On Fiasco"); a mint
+    in a configured domain and an `erx_fs` grant check none, so such a row would grant
+    every operation. The server's release is not checked to supply the service's
+    interface.
+    """).
+  tag(name: :bug).
+}

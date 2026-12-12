@@ -1,0 +1,11 @@
+item(id: :board_principals_sized_by_hand_config, title: "Board principals sized by hand, `config/manifest/raspi4b-development.txt`", severity: :medium) {
+  body(text: """
+    Board principals sized by hand, `config/manifest/raspi4b-development.txt` (`principal ntpd`,
+    `principal bleuart`): each principal's memory is written as one session of `limits session` and 1 MiB more,
+    a derived fact declared by hand, so any change that grows `limits session` (development.txt, or a harness's
+    edit) makes the domain library refuse their start rows' sessions with `nomem` on the board. The manifest
+    check catches it at build time. Derive those principals' memory from the limits their template names.
+    """).
+  tag(name: :bug).
+  closed(as: :done, note: "the packer derives each principal's memory from its domains (docs/design-system.md, property 4); no principal states memory").
+}

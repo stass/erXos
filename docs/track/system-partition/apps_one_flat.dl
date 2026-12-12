@@ -1,0 +1,17 @@
+item(id: :apps_one_flat, title: "apps, one flat `/apps`", severity: :high) {
+  body(text: """
+    apps, one flat `/apps` (`erx_pkg_io`, `erx_pkg_plan`): image
+    packages listed at `/apps/NAME.app`, read-only, a create of an image
+    package's name answering `erofs`; an installed package whose name a
+    system update gave to the image shadowed, kept on the data partition,
+    listed as `.NAME.app`, shown `shadowed` at `[packages, Name, shadowed]`
+    of `/proc/packages`, removable
+    there, and its data purged through `remove_app` with every other
+    signer's of the name but `image`; nothing written on a trial boot
+    ([design-packaging.md](design-packaging.md#boot-and-recovery)). Test: the
+    recovery over a directory holding such a package, on a normal and on a
+    trial boot, and `ls /apps` on a kiosk image showing the image's package,
+    read-only; seeded: the shadow check dropped, which lists the name twice.
+    """).
+  see(target: "docs/design-packaging.md#boot-and-recovery").
+}

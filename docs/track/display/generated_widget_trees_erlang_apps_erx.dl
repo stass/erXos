@@ -1,0 +1,14 @@
+item(id: :generated_widget_trees_erlang_apps_erx, title: "`erlang/apps/erx_ui` and the generated `erx_ui_wire:encode/2`, Widget trees", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_ui` and the generated `erx_ui_wire:encode/2`, [Widget
+    trees](design-display.md#widget-trees): an `input` whose application-set `text` holds a character the line
+    escape changes (a tab, a control, a format character) is shown escaped, and a user's edit of it reports the
+    escaped text back as typed, so the application stores `<U+0009>` where it set a tab. Make what an input shows and
+    what it holds one text by construction, for example a validity rule that refuses a state text the line escape
+    changes. Until then the widget tests cover only inputs of printable text. The cut at the bound adds a second
+    loss: an input text whose escape is longer than 4,096 bytes is shown cut with `...`, and an edit reports the cut
+    text back.
+    """).
+  see(target: "docs/design-display.md#widget-trees").
+  tag(name: :stopgap_replacement).
+}

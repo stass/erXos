@@ -1,0 +1,6 @@
+item(id: :file_deleted_on_fork_branch_stays_in, title: "`display/lvgl/Makefile`: a `.c` file deleted on a fork branch stays in `liblvgl.a`", severity: :low) {
+  body(text: """
+    `display/lvgl/Makefile`: a `.c` file deleted on a fork branch stays in `liblvgl.a`.
+    """).
+  tag(name: :stopgap_replacement).
+}

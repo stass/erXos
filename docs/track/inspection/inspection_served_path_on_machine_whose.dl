@@ -1,0 +1,9 @@
+item(id: :inspection_served_path_on_machine_whose, title: "inspection, a served path on a machine whose manifest the domain service could not read", severity: :low) {
+  body(text: """
+    inspection, a served path on a machine whose manifest the domain service could not read
+    (`erlang/apps/erx_domain/src/erx_domain_srv.erl` booted/1 and handle_call inspect_view): the service keeps no
+    configured row then, and the view says `configured => []`, so `/proc/bt` reads absent rather than unknown; no
+    configured domain runs in that state, so the answer is not false, but the view should carry `unknown`.
+    """).
+  tag(name: :bug).
+}

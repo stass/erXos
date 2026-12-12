@@ -1,0 +1,6 @@
+item(id: :domain_service_held_start_runs_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a held start runs...", severity: :low) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a held start runs even if its caller died while it was held, and a start invalid on its face (a bad name, no template) waits out the hold before its refusal; monitor the caller while held and check the request before holding it.
+    """).
+  tag(name: :bug).
+}

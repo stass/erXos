@@ -1,0 +1,11 @@
+item(id: :runtime_walk_that_fails_inside_operation, title: "runtime, `erx_erofs`: a walk that fails inside an operation answers `{[], Error}`...", severity: :low) {
+  body(text: """
+    runtime, `erx_erofs`: a walk that fails inside an operation (`eio`, `enotsup`, `enametoolong`) answers
+    `{[], Error}`, dropping the kinds it passed, so `erx_path` places the error at the first name; a superblock
+    claiming more blocks than the window holds fails later as a read failure, not at mount as malformed; the
+    fixtures give every entry one mode and one time (the manifest's modes 0644 and 0755 and time 0), and only
+    `extended.img` varies the owner (uid and gid 70000), so no case checks the mode-bit and mtime offsets
+    with other values; fsimg's manifests can write them.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :domain_library_hooked_failure_refuses, title: "domain library, `test/guest/native_domain`: the hooked failure refuses a step before...", severity: :medium) {
+  body(text: """
+    domain library, `test/guest/native_domain` (`hook_step`): the hooked failure
+    refuses a step before it is applied or after it completed, never between a step's two
+    calls (a bell's create and bind, a group's create and configure), so a handle noted
+    only after the second call would pass the undo cases. Put a hook point between the calls.
+    """).
+  tag(name: :bug).
+}

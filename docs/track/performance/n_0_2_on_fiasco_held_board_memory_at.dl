@@ -1,0 +1,6 @@
+item(id: :n_0_2_on_fiasco_held_board_memory_at, title: "0.2 on Fiasco, a held board's memory at the console's rate", severity: :low) {
+  body(text: """
+    **0.2 on Fiasco, a held board's memory at the console's rate** ([design-debugger.md](design-debugger.md#the-hold)): the hold answers on the console line, at 115,200 baud about 8 KiB of memory a second through base64 (an estimate), so `report` on a held board reads for about a minute and `whatis` on a physical address, which reads every space's tables, for much longer. Settled by timing `tools/erx debug --tty DEVICE report` and `audit` on the Pi 4 with a seeded stop. Fixes on the table: a faster rate for the hold alone, set by the stop on a UART it already owns; replies that leave out pages of zeros; a second line.
+    """).
+  see(target: "docs/design-debugger.md#the-hold").
+}

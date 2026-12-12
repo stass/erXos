@@ -1,0 +1,11 @@
+item(id: :system_identifiers_tools_lib_erx, title: "system identifiers, `tools/lib/erx/manifest_frontend.rb` `IDENTIFIER` and...", severity: :low) {
+  body(text: """
+    system identifiers, `tools/lib/erx/manifest_frontend.rb` `IDENTIFIER` and
+    `erlang/apps/erx_domain/src/erx_ident.erl` (docs/design-system.md, "Identifiers"): the
+    manifest reader and the system domain each write out the rule `[a-z0-9][a-z0-9_-]`, 1 to 63
+    bytes, so a change to one admits names the other refuses, a principal the manifest admits
+    that no login can name among them. Generate both from abi/manifest.txt's `identifier_max`
+    and one rule line beside it.
+    """).
+  tag(name: :bug).
+}

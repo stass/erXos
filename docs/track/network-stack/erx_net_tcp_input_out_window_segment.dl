@@ -1,0 +1,10 @@
+item(id: :erx_net_tcp_input_out_window_segment, title: "erx_net TCP input: an out-of-window segment that knows only the four-tuple draws an...", severity: :medium) {
+  body(text: """
+    erx_net TCP input (`erx_tcp_input:dropafterack`): an out-of-window segment that
+    knows only the four-tuple draws an ACK with no rate limit, as in FreeBSD
+    (`tcp_input.c:3384-3395`), so a blind sender gets one ACK per segment it sends. Decide
+    whether these ACKs share the challenge-ACK limit (`erx_tcp:challenge_ack/3`); RFC 5961
+    section 10 leaves it open.
+    """).
+  tag(name: :security_residual).
+}

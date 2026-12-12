@@ -1,0 +1,15 @@
+item(id: :runtime_live_standard_i_o_across_domains, title: "runtime and live, standard I/O across domains", severity: :medium) {
+  body(text: """
+    runtime and live, standard I/O across domains: every other
+    domain's standard I/O goes through Erlang's I/O protocol to a group
+    leader in the system domain, whose requests carry the writing domain's
+    atoms, which D5 refuses. State which requests cross, with their text
+    rendered to binaries in the writing domain, as trace records are
+    rendered in the traced domain
+    ([design-runtime.md](design-runtime.md#the-console-and-standard-io),
+    [design-live.md](design-live.md#tracing)).
+    """).
+  see(target: "docs/design-runtime.md#the-console-and-standard-io").
+  see(target: "docs/design-live.md#tracing").
+  tag(name: :bug).
+}

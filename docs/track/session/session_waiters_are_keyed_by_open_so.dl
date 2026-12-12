@@ -1,0 +1,6 @@
+item(id: :session_waiters_are_keyed_by_open_so, title: "session, `erlang/apps/erx/src/erx_tty.erl`: waiters are keyed by open, so a blocking...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: waiters are keyed by open, so a blocking read and a `poll` of one open replace each other and the read loses its `VMIN`/`VTIME` timer. Key a wait by a handle (`{Open, read}`, `{Open, poll}`) before the terminal relay lets two threads wait on one open.
+    """).
+  tag(name: :bug).
+}

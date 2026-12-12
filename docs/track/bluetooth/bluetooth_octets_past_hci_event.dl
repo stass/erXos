@@ -1,0 +1,10 @@
+item(id: :bluetooth_octets_past_hci_event, title: "bluetooth, octets past an HCI event's parameters", severity: :low) {
+  body(text: """
+    bluetooth, octets past an HCI event's parameters (`erx_hci:event/2`, `return/2`; `test/bt/differences.txt`):
+    erx_hci matches each event and bring-up return against its layout whole, so a controller that appends a
+    parameter stops the HCI core (`erx_bt_hci_core`) where Bumble ignores it. Core 6.3 Vol 4 Part E, 5.4.4 gives
+    each event a specific number of parameters; whether a host must refuse or ignore octets past them was not
+    found. Settle it from the specification before the board run, and change erx_hci or the entry's reason.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,10 @@
+item(id: :wifi_firmware_supplicant, title: "WiFi, the firmware's supplicant", severity: :medium) {
+  body(text: """
+    WiFi, the firmware's supplicant ([design-wifi.md](design-wifi.md#the-chip), Settings): the bring-up never
+    turns it on but cannot turn it off, since the Pi 4's firmware refuses `sup_wpa` with -23. Whether a firmware that
+    has one starts with it off is unverified; a W4 board join that shows every EAPOL frame reaching the station settles
+    it for 7.45.286. A firmware that took the handshake itself holds no PMK, so it would fail the join (inferred).
+    """).
+  see(target: "docs/design-wifi.md#the-chip").
+  tag(name: :planned_feature).
+}

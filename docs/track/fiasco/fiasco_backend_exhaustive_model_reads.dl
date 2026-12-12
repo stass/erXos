@@ -1,0 +1,9 @@
+item(id: :fiasco_backend_exhaustive_model_reads, title: "Fiasco backend, `test/fixtures/fiasco_park_driver.c`: the exhaustive model reads the...", severity: :medium) {
+  body(text: """
+    Fiasco backend, `test/fixtures/fiasco_park_driver.c`: the exhaustive model reads the core rather than
+    the status mirror, so `parked` not mirrored and a slot epoch mirrored relaxed pass every mode. It has one waker in flight, and judges a lost wake only with
+    no event or timeout left, so a stuck absorb with no work passes. A two-waker variant and a check of every
+    quiet state passed the core by hand (623,596 and 287,527 states) and should replace them.
+    """).
+  tag(name: :stopgap_replacement).
+}

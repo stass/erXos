@@ -1,0 +1,12 @@
+item(id: :treats_as_machine_with_no_erx_starter_rc, title: "`erx_starter_rc:read/1` treats `enoent` as a machine with no `rc.conf`", severity: :low) {
+  body(text: """
+    `erx_starter_rc:read/1` treats `enoent` as a machine with no `rc.conf`. If a storage domain that is down
+    answers `enoent` under `/data` rather than another error, the boot's read finds no settings and starts each row
+    at its manifest `enable` rather than at its published default, as a failed read would, and `/proc/apps` shows
+    `rc_conf` as `read` rather than `failed`; and the shell's `enable` or `disable`,
+    reading the same answer, would write a file of its one line over the real one if its write then succeeded,
+    losing the other settings. An absent `data` grant answers `eio` (`erx_path`); check what a live but failing
+    storage domain answers.
+    """).
+  tag(name: :stopgap_replacement).
+}

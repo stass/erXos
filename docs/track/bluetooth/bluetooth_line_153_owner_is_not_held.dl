@@ -1,0 +1,10 @@
+item(id: :bluetooth_line_153_owner_is_not_held, title: "bluetooth, line 153's owner is not held", severity: :medium) {
+  body(text: """
+    bluetooth, line 153's owner is not held (`erlang/apps/erx/src/erx_irq_line.erl`, `start_owner/2`): the
+    host link and the line trees live their hold and their supervisor's intensity is derived from it
+    (`erx_uart_sup`), but a line group's owner that fails at every start exhausts the group's 3 restarts in 60 s,
+    then `erx_uart_sup`'s, which stops the permanent `erx_uart` and resets the machine. Hold the owner as a driver
+    (docs/design-recovery.md, "Restarts are paced") and derive the group's and the top's intensities from it.
+    """).
+  tag(name: :planned_feature).
+}

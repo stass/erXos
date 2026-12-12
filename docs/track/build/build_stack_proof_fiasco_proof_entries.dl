@@ -1,0 +1,12 @@
+item(id: :build_stack_proof_fiasco_proof_entries, title: "build, stack proof: the Fiasco proof's entries are every exported function of the...", severity: :medium) {
+  body(text: """
+    build, stack proof: the Fiasco proof's entries are every
+    exported function of the cores' archive (`tools/lib/erx/core_archive.rb`),
+    a superset of the ones the kernel image references
+    ([design-fiasco.md](design-fiasco.md)). Read the entries from the
+    linked kernel's references to the archive instead, which needs the proof
+    to run after the link as well as before it.
+    """).
+  see(target: "docs/design-fiasco.md").
+  tag(name: :bug).
+}

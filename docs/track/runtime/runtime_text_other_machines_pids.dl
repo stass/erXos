@@ -1,0 +1,13 @@
+item(id: :runtime_text_other_machines_pids, title: "runtime, the text of other machines' pids", severity: :low) {
+  body(text: """
+    runtime, the text of other machines' pids: a pid of another
+    machine's node prints with a creation that can equal one of this
+    machine's domain ids. The design recommends keeping the one rule,
+    resolving `list_to_pid` to this machine's domain on a collision, and
+    showing a pid's node name beside its text in the inspector; the user
+    decides
+    ([design-runtime.md](design-runtime.md#risks-and-open-questions)).
+    """).
+  see(target: "docs/design-runtime.md#risks-and-open-questions").
+  tag(name: :bug).
+}

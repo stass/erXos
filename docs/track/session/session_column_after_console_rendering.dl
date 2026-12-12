@@ -1,0 +1,11 @@
+item(id: :session_column_after_console_rendering, title: "session, the column after the console's rendering", severity: :low) {
+  body(text: """
+    session, the column after the console's rendering (`erlang/apps/erx/src/erx_tty.erl`, `rendered/3`):
+    rendered output counts every byte as a column, CR and LF included, as `output/3` does with `OPOST`
+    clear, so after the line editor's redraw the tty's column is not 0. Erasing a tab typed first in a cooked
+    job then backs up too few columns, `^T`'s status line starts with a newline it does not need, and `TAB3`
+    expands a program's first tab to the wrong width. Option: move the column for CR, LF, BS and TAB as
+    `post/2` does, bytes unchanged; what FreeBSD does with `t_column` under a clear `OPOST` is unverified.
+    """).
+  tag(name: :bug).
+}

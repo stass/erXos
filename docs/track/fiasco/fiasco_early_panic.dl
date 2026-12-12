@@ -1,0 +1,14 @@
+item(id: :fiasco_early_panic, title: "Fiasco, the early panic", severity: :medium) {
+  body(text: """
+    Fiasco, the early panic (`fiasco/kernel/src/kern/arm/bsp/gen/reset-arm-gen.cpp`,
+    `kern/arm/startup-arm.cpp`): a panic before `Psci::init` and `Dt::init` in `Startup::stage2`, the handoff
+    checks of `erx/erx_handoff.cpp` among them, finds no reset method, since `platform_reset` tries PSCI only once
+    it is detected and the device tree's reset only once it is read, and loops forever, so a kernel built without
+    the debugger, as the release kernel is and as every kernel is under
+    [design-debugger.md](design-debugger.md#on-fiasco), hangs instead of rebooting. Probe PSCI from the device tree in `platform_reset` when it is not yet initialized; the test boots
+    under QEMU with `-no-reboot` a kernel whose handoff check fails and expects QEMU to exit after the panic line,
+    and its seeded failure leaves the probe out.
+    """).
+  see(target: "docs/design-debugger.md#on-fiasco").
+  tag(name: :bug).
+}

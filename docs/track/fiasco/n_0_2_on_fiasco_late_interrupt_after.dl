@@ -1,0 +1,20 @@
+item(id: :n_0_2_on_fiasco_late_interrupt_after, title: "0.2 on Fiasco, the late interrupt after an unmask", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, the late interrupt after an unmask: an interrupt raised after its holder unmasks the
+    line is handled by the holder's Erlang owner 0.6 to 6 ms later on the Raspberry Pi 4 (the mini UART's level
+    line and the SD controller's), longer than the mini UART's 0.7 ms receive FIFO, so pastes into the Pi 4's
+    serial console can lose bytes; typing at human speed does not (docs/track/drivers, the mini UART item).
+    Neither FD16 nor a timer tick is the cause: a probe stamping Fiasco's interrupt entry, the dispatcher's
+    wake and the owner's receipt found the kernel path, entry to dispatcher wake, under 10 us, and the rest
+    spent with the owner's ERTS scheduler awake but not running, waiting behind the other ERTS threads that
+    share CPU 0 at the same Fiasco priority (history repository commits 924e652 and de6a618,
+    `pi4/2026-11-22-irq-probe/`, images A to C). With ERTS's busy-wait spinning off (image E, commit 66b1a9e)
+    the SD line's receipts all fall under 615 us, but the console's lags stay at 0.6 to 2.1 ms. The work is
+    erXos's, the bands of docs/design-fiasco.md ("Bands", "Urgency", "Scheduling"); the levels, the bands and the
+    grant's 1 ms slice as the quantum are built, and what remains is one normal scheduler pinned to each CPU, parks in
+    place of spinning, and an executor that holds work of priority `high` raised above every domain's ordinary work.
+    Which threads the owner waited behind is not recorded, so the
+    Pi 4's measurement of that document's "Verification" is run as each lands.
+    """).
+  tag(name: :bug).
+}

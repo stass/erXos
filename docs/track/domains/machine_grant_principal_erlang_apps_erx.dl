@@ -1,0 +1,10 @@
+item(id: :machine_grant_principal_erlang_apps_erx, title: "the machine grant's principal, `erlang/apps/erx_domain/src/erx_domain_srv.erl`", severity: :low) {
+  body(text: """
+    the machine grant's principal, `erlang/apps/erx_domain/src/erx_domain_srv.erl`
+    (`system_facet/4` for `machine`, through `user_name/2`): the configured domains `storage` and `display` run under the
+    system principal, as root's sessions do, so a `machine` row granted to one of them would
+    log its end as `by root`. Only root's template holds the row, so no such grant exists; a
+    row that names one needs a principal of its own for the domain first.
+    """).
+  tag(name: :bug).
+}

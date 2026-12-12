@@ -1,0 +1,10 @@
+item(id: :apps_start_app_session, title: "apps, the start of an app's session", severity: :high) {
+  body(text: """
+    apps, the start of an app's session (`erx_domain:start_app/2`, `erx_domain_srv`): its host test
+    `erx_domain_mints_srv_tests:app_session/0` is written and not run: in its fixture the start is answered
+    before the kept row is installed, because configured domain `a` ends after its introduction to the
+    session, for a reason not yet found. Also open: the pixel area of an app session's pairs is still the
+    app template's (`erx_domain_mints:pair_area/3` by template), to be decided from the session's rows.
+    """).
+  tag(name: :major_initiative).
+}

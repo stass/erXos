@@ -1,0 +1,15 @@
+item(id: :apps_refused_mount_app, title: "apps, a refused `/app` mount", severity: :medium) {
+  body(text: """
+    apps, a refused `/app` mount (`erlang/apps/erx_app/src/erx_app.erl`, `start_app/2`): in the kiosk
+    suite's altered cell, whose image the verity read refuses, `erx_app` fails with `{mount, Reason}` and is
+    started again about every 0.2 s for as long as the guest runs, logging each attempt. The design ends the
+    session at its start with the reader's reason ([design-packaging.md](design-packaging.md), the failure
+    table's "the image does not mount" row) and lets the start row's keeper restart it only within the row's
+    intensity, 5 ends in 600 s by default, after which the row is `down`
+    ([design-apps.md](design-apps.md)); the restarts break that bound, so either they bypass the row's
+    supervisor or its intensity is not applied to this row.
+    """).
+  see(target: "docs/design-packaging.md").
+  see(target: "docs/design-apps.md").
+  tag(name: :bug).
+}

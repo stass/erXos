@@ -1,0 +1,12 @@
+item(id: :domains_retirement_survivor_that_never, title: "domains, retirement: a survivor that never answers `connection_down` keeps a dead...", severity: :low) {
+  body(text: """
+    domains, retirement: a survivor that never answers
+    `connection_down` keeps a dead domain's outer budget and its record in
+    the domain library until it unmaps or ends, bounded by the survivor's
+    `connections` quota. Leave headroom in `max_domains` for such records,
+    and state how much
+    ([design-system.md](design-system.md#risks-and-open-questions)).
+    """).
+  see(target: "docs/design-system.md#risks-and-open-questions").
+  tag(name: :bug).
+}

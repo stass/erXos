@@ -1,0 +1,10 @@
+item(id: :choice_does_not_make_abi_manifest_txt, title: "`abi/manifest.txt`: the `devices[].selector` choice does not make `base`, `size` and...", severity: :medium) {
+  body(text: """
+    `abi/manifest.txt`: the `devices[].selector` choice does not make `base`, `size` and `line` inactive for
+    selector 2, so a PCIe row with any of them nonzero is admitted, where `docs/design-abi.md` makes them inactive; and
+    nothing refuses a device-tree row whose `base + size` wraps. Add the three fields to the choice's `dt` case, decide
+    the overflow rule, and give each refusal a fixture case in `test/host/abi_binary_test.rb` and
+    `test/host/manifest_reader_test.rb`.
+    """).
+  tag(name: :bug).
+}

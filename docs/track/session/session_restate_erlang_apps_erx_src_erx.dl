@@ -1,0 +1,9 @@
+item(id: :session_restate_erlang_apps_erx_src_erx, title: "session, `erlang/apps/erx/src/erx_tty.erl`: `?VDISABLE` and `?MAX_SPEED` restate...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: `?VDISABLE` (0xff) and `?MAX_SPEED` restate
+    `abi/termios.txt`'s `UNNAMED` byte and the codec's 32-bit word, which musl's generated `bits/vdisable.h`
+    and `erx_abi_termios` take from the table; a changed `UNNAMED` would leave a byte that C programs think
+    disabled live in the tty. Export them from `erx_abi_termios` and use them in `erx_tty`.
+    """).
+  tag(name: :bug).
+}

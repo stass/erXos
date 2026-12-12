@@ -1,0 +1,10 @@
+item(id: :image_build_branch_name_git_accepts_but, title: "Image build, `tools/lib/erx/source_revision.rb`: a branch name git accepts but the...", severity: :medium) {
+  body(text: """
+    Image build, `tools/lib/erx/source_revision.rb` (`QUERIES` branch shape): a branch name
+    git accepts but the shape refuses (`fix#123`, `stas@wip`, `_tmp`, over 100 bytes) fails the whole
+    image build. Either leave such a branch out of the revision, as newvers.sh leaves out a detached
+    head, or widen the shape in both `BuildFacts::SHAPES` and `erx_build`, since `uname` writes the
+    revision through the field escape anyway.
+    """).
+  tag(name: :bug).
+}

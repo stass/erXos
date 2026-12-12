@@ -1,0 +1,19 @@
+item(id: :runtime_domain_service_erx_connections, title: "Runtime and domain service, `erx_connections.erl`, `erx_domain_srv.erl`", severity: :medium) {
+  body(text: """
+    Runtime and domain service, `erx_connections.erl` (`close/2`),
+    `erx_domain_srv.erl` (`ended/3`): the agent answers `close_side`, and a domain's agent
+    answers `connection_unmapped` and `connection_lost` (`records/3`), on the port monitor's
+    `DOWN`, which ERTS fires (`erts_deliver_port_exit`, `io.c`) before `terminate_port` calls
+    the lane driver's stop, so when the exit ran on another scheduler the domain service's
+    `Lib:disconnect` can destroy the connection's objects before `lane_stop` has released the
+    answering domain's mappings of them. No driver callback runs in that window. The Fiasco
+    backend's destroy revokes every mapping before it frees the object
+    (`erx_fiasco_object_end`, `liberx/backend/fiasco/object.c`), so no page is reused while
+    mapped; what the window leaves is that a replacement introduction of the same peer name
+    can start while the old port still holds its three handle entries and its bell's event
+    sink, so a domain near its handle limit or `ERX_EVENT_CONNECTIONS` has the replacement
+    refused. Make the unmap the signal: the finish (control command 2) or a synchronous
+    close unmaps both sides and closes the handles before it answers.
+    """).
+  tag(name: :bug).
+}

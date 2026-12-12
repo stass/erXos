@@ -1,0 +1,11 @@
+item(id: :display_client_tests_erx_pixels, title: "display client, `erx_pixels` tests", severity: :medium) {
+  body(text: """
+    display client, `erx_pixels` tests: `erx_prog_handler:start/1`'s deadline frees what a
+    killed handler reserved through the allocator's handling of a dead owner, which
+    `test/erlang/erx_pixels_tests.erl` does not cover: an alloc whose caller has already exited (the
+    monitor's immediate `'DOWN'` releases the range), a lend whose caller is killed before the reply
+    (`{error, noproc}` from `erx_area:lend/5`, then `owner_down`), and a holder that dies with its lease
+    outstanding (`returned/2` and `owner_down/2` in either order).
+    """).
+  tag(name: :bug).
+}

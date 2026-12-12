@@ -1745,7 +1745,7 @@ boots the card and logs in.
   by the process the message is sent to.
 * **Session creation per login** costs a domain's start; the latency of
   an SSH login is on the watch list
-  ([docs/track/performance.dl](track/performance.dl)),
+  ([docs/track/performance](track/performance)),
   settled by `tools/erx bench ssh-login`.
 
 ## Sources

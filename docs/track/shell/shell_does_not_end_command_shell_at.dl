@@ -1,0 +1,12 @@
+item(id: :shell_does_not_end_command_shell_at, title: "shell, `Ctrl-D` does not end the command shell at the console", severity: :medium) {
+  body(text: """
+    shell, `Ctrl-D` does not end the command shell at the console:
+    edlin binds it to forward delete, and a group in edlin mode that is sent
+    `eof` ends the edited line without a newline and waits for more, so
+    `get_line` never answers `eof`. An edlin action that deletes forward or,
+    on an empty line, ends the input, bound for the command shell's group
+    alone, would give rc's `Ctrl-D`; `exit` ends it meanwhile
+    (`otp/lib/stdlib/src/edlin.erl`, `otp/lib/kernel/src/group.erl`).
+    """).
+  tag(name: :bug).
+}

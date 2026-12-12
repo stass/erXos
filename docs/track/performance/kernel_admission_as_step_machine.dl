@@ -1,0 +1,5 @@
+item(id: :kernel_admission_as_step_machine, title: "kernel, admission as a step machine", severity: :low) {
+  body(text: """
+    **kernel, admission as a step machine.** Every kernel call fills its admission plan (`erx_sys_admit_plan`, sized for the ABI's largest call) and makes one out-of-line `erx_sys_admit_next` per lookup, lock, run and release (`kernel/core/admit.c`): three calls and a plan copy on the null call. Measure the `null` workload once the dispatch loop lands, against inlined admission. Fixes: the dispatch loop and the core in one translation unit at -O2, or straight-line per-call steps emitted from the plan.
+    """).
+}

@@ -1,0 +1,12 @@
+item(id: :shell_evaluator_smaller_differences_from, title: "shell, the evaluator's smaller differences from rc, each to follow rc or record with a...", severity: :low) {
+  body(text: """
+    shell, the evaluator's smaller differences from rc, each to follow
+    rc or record with a corpus case: `shift -1` empties `$*` in rc and
+    shifts nothing here; `builtin builtin echo` runs a program `builtin` in
+    rc; a copy's status is `1` in rc
+    (`@{exit foo}`, a faulting pipeline stage gives `1|`) and the copy's own
+    status here; and rc runs `fn sigexit` when the shell exits
+    (`erlang/apps/erx_shell/src/erx_shell_eval.erl`).
+    """).
+  tag(name: :bug).
+}

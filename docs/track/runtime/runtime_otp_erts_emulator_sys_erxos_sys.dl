@@ -1,0 +1,6 @@
+item(id: :runtime_otp_erts_emulator_sys_erxos_sys, title: "runtime, `otp/erts/emulator/sys/erxos/sys_time.c`: `os_monotonic_time_source` and...", severity: :low) {
+  body(text: """
+    runtime, `otp/erts/emulator/sys/erxos/sys_time.c`: `os_monotonic_time_source` and `os_system_time_source` report the nanosecond unit as the resolution, where macOS's clock ticks by the microsecond; a backend call for the granularity would make it true.
+    """).
+  tag(name: :bug).
+}

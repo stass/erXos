@@ -1,0 +1,9 @@
+item(id: :network_pi_4_ethernet_phy, title: "network, Pi 4 Ethernet PHY", severity: :low) {
+  body(text: """
+    network, Pi 4 Ethernet PHY (`erlang/apps/erx_net/erxos/erx_phy_c22.erl`): autonegotiation is
+    started once after the reset and never restarted, where FreeBSD restarts it while no link comes up
+    (`brgphy.c:356-383`), so a negotiation that sticks leaves the link down until the driver restarts.
+    Restart it every few link polls without a link if the board shows a stuck negotiation.
+    """).
+  tag(name: :bug).
+}

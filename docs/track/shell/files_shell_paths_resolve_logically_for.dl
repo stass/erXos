@@ -1,0 +1,10 @@
+item(id: :files_shell_paths_resolve_logically_for, title: "files and shell, paths resolve logically for a bind", severity: :low) {
+  body(text: """
+    files and shell, paths resolve logically for a bind (`erlang/apps/erx/src/erx_ns.erl` `reached/1`): a bind's
+    source is placed by its names, `..` dropping the name before it, where design-files.md has a link on the way followed
+    and the entry rooted at its target. When erx_path resolves bind sources, `mount`'s `/dev` refusal, which tests the
+    spelling of SOURCE once resolved (`erx_cmd_mount.erl` `under_dev/1`), lets a link to `/dev` pass: refuse where the
+    reached place is known instead (erx_ns, or a bind that answers the place it reached).
+    """).
+  tag(name: :bug).
+}

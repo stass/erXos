@@ -1,0 +1,10 @@
+item(id: :inspection_records_is_erlang_apps_erx, title: "`erlang/apps/erx/src/erx_inspector.erl` Inspection records: `record()`'s `entries` is...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx/src/erx_inspector.erl` [Inspection records](design-live.md#inspection-records):
+    `record()`'s `entries` is answered only for `[kernel, log]`; a domain's pids, also marked `entries`, are still
+    a listing's children, and no query takes `limit`, so a page is always erx_schema's 1,000. Answer every
+    `entries` path with entries and take `limit` in `erx_inspector:inspect/3`.
+    """).
+  see(target: "docs/design-live.md#inspection-records").
+  tag(name: :bug).
+}

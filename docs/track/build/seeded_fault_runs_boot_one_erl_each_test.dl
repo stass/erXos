@@ -1,0 +1,11 @@
+item(id: :seeded_fault_runs_boot_one_erl_each_test, title: "seeded-fault runs boot one erl each, `test/host/erx_media_volume_test.rb` and the...", severity: :medium) {
+  body(text: """
+    seeded-fault runs boot one erl each, `test/host/erx_media_volume_test.rb` and the files
+    built the same way: its 34 faults cost about 2.5 s each on the development Mac (the file about
+    140 s), and on a loaded FreeBSD host the file took 780 to 900 s of its 900 s deadline in four of
+    eight recent gates (180 to 240 s in the rest), with no one case slow. Running a file's faults in one
+    erl, loading each faulted module and restoring the original between cases, would take the boots
+    from 35 to 2.
+    """).
+  tag(name: :bug).
+}

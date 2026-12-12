@@ -1,0 +1,11 @@
+item(id: :row_names_case_tools_lib_erx_oracle, title: "`tools/lib/erx/oracle_comparison.rb`, `erx_oracle_events`: a row names a case and...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/oracle_comparison.rb`, `erx_oracle_events`: a row names a case and erXos's status, not why
+    the case fails, so a `*` row accepts any failure of any case it covers. global_SUITE's `*` row (no distribution)
+    would also accept a failure of `bad_input`, `otp_5737` or `re_register_name`, which pass on erXos and need no peer;
+    heart_SUITE's, global_group_SUITE's and error_logger_warn_SUITE's rows are the same. Carry a failure class (such as
+    `not_alive`, or `badarg` from `open_port`) in the case events and let a row name the class it expects, so a
+    different failure is reported.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :keepers_branch_is_permanent_child_start, title: "The keepers' branch is a permanent child of the start service's top supervisor, so an...", severity: :medium) {
+  body(text: """
+    The keepers' branch is a permanent child of the start service's top supervisor (`erx_starter_sup`), so
+    an end of its records process (`erx_starter_records`) or of its own intensity restarts it with no records, and the
+    restarted table applies `rc.conf` to every row again, starting rows no command started. The design makes the
+    branch a temporary significant child of a top supervisor with `auto_shutdown => any_significant`, so that end
+    ends the application and resets the machine ([design-apps.md](design-apps.md#concurrency), "Losing that
+    store resets the machine"); with it the race between the branch ending its rows and the table's calls goes too.
+    """).
+  see(target: "docs/design-apps.md#concurrency").
+  tag(name: :stopgap_replacement).
+}

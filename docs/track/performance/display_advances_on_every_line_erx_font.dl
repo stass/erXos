@@ -1,0 +1,5 @@
+item(id: :display_advances_on_every_line_erx_font, title: "display, `erx_font`'s advances on every line", severity: :low) {
+  body(text: """
+    **display, `erx_font`'s advances on every line.** `erx_font:width/2` and `runs/2` (`erlang/apps/erx_win/src/erx_font.erl`) turn the subfont's glyph list (about 700 for a text role) into a tuple of advances on every call. Settled by laying out a window of `body` text through the Erlang renderer, `width/2` and `runs/2` per line against a tuple made once per subfont; fix: a subfont holding its glyphs as a tuple.
+    """).
+}

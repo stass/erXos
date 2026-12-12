@@ -1,0 +1,9 @@
+item(id: :build_memo_quoted_include_that_climbs, title: "build memo, `tools/lib/erx/compile_memo.rb`: a quoted include that climbs out of its...", severity: :low) {
+  body(text: """
+    build memo, `tools/lib/erx/compile_memo.rb`: a quoted include that climbs out of its includer's directory
+    (`#include "../x.h"`) and was found through an `-I` directory is not keyed against a file of that name appearing
+    above the includer, which would then come first; the native sources use none. Key each quoted include's name
+    relative to its includer, or refuse to store a compile whose dependency names `..`.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :storage_time_fat_check_takes, title: "storage, the time a FAT check takes", severity: :low) {
+  body(text: """
+    **storage, the time a FAT check takes** (`erx_fat_check`, [design-fsck-fat.md](design-fsck-fat.md#bounds)): three passes over the FAT, one walk of every directory and every chain followed once, a final ownership check, each sector read from `sN.data` through the media domain and the window proxy. Settled by `fsck_fat -n` on a full 32 GiB FAT32 stick over USB on the Raspberry Pi 4; the fix on the table is reading the FAT in runs of sectors. The same check, in its first-finding mode, runs at the mount of a stick whose dirty flag is set (`erx_media_volume:owned/3`), one sector a window request, so it is also the wait before such a stick first answers; measure that mount on the same stick.
+    """).
+  see(target: "docs/design-fsck-fat.md#bounds").
+}

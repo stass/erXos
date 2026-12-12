@@ -1,0 +1,8 @@
+item(id: :wifi_hosted_cases_they_run_on_stock_otp, title: "WiFi hosted cases: they run on stock OTP's emulator, not on erXos's ERTS over...", severity: :medium) {
+  body(text: """
+    WiFi hosted cases (`test/erlang/erx_wifi_hosted_tests.erl`): they run on
+    stock OTP's emulator, not on erXos's ERTS over `liberx`'s hosted backend as
+    docs/design-wifi.md's "Verification" defines hosted mode; move them there once it runs.
+    """).
+  tag(name: :bug).
+}

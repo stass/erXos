@@ -1,0 +1,9 @@
+item(id: :files_erx_ns_bind_walks_source_in_erx_ns, title: "files, erx_ns's bind walks its source in erx_ns's own process with no deadline, as...", severity: :medium) {
+  body(text: """
+    files, erx_ns's bind walks its source in erx_ns's own process (`erlang/apps/erx/src/erx_ns.erl` `directory/2`)
+    with no deadline, as `mount_app` does on its fixed grant: a source on a server that is alive but silent blocks every
+    later mount, bind and unmount of the domain until it answers or ends. Resolving the source in the caller, as design-files.md
+    "Binding" has `From` resolve, would take the wait off erx_ns; so would a deadline on the walk.
+    """).
+  tag(name: :bug).
+}

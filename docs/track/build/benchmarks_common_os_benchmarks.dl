@@ -1,0 +1,27 @@
+item(id: :benchmarks_common_os_benchmarks, title: "benchmarks, the common OS benchmarks' operations", severity: :medium) {
+  body(text: """
+    benchmarks, the common OS benchmarks' operations ([design-bench.md](design-bench.md#the-common-os-benchmarks-operations)):
+    the `rate` benchmark (`tools/lib/erx/benches/rate.rb`, `rate_cells` in `bench/peer/erx_peer_bench.c`)
+    runs `pipe-self`, `pipe-rtt` (each copy with its own peer in the program's `echo` mode), `spawn-wait`
+    and the three `copy-blocks` shapes at one copy and at N; its other rows' acts, `exec-loop` with the
+    program's `exec-loop` mode, and `shell-script`, are not written, and the program reports each of their cells `unsupported` ("erx_peer_bench
+    has no act for this row"). Also not built: `-DERX_PEER_NO_FORK` and `-DERX_PEER_NO_EXECVE` from the
+    `llvm-nm` listing of the `libc.a` each static build links (no row calls `fork` or `execve` until
+    `exec-loop` and `fork-wait` do); the shell script, its input and expected output from the generator,
+    and toybox's `sort`, `sed` and `sh` in Linux's initramfs; every `posix` cell removing its own files (the
+    `copy-blocks` rate cells remove theirs); each rate operation's `shape`, the UnixBench test it is shaped
+    on, and the index in `Erx::BenchSideBySide` derived from it; the comparison's mirrored verdict for a
+    score, where higher is faster; the full form's ten 2,000 ms windows (the cells declare `window-ms` 1,000
+    and every guest is built with the landing profiles only); the `erl-rate` benchmark (`erl_rate.rb`) and
+    the `erl` table's operations in the Erlang module (`bench/erx_erl_bench.erl`, which holds only the workload
+    rows' operations, the item below), with `erl` and `erl-rate` at root's session's Erlang
+    shell; the `posix` table's rows not yet declared in `posix.rb` (`visit`, `socketpair-rtt`, `tcp-rtt`,
+    `udp-rtt`, and the `process` forms of `pipe-rtt`, `poll-rtt` and `pipe-stream`; `tcp-stream` runs, its
+    peer a child in the program's `sink` mode); and the other suites' rows
+    ([design-bench.md](design-bench.md#the-other-suites-operations)). `rate_cells` repeats `rate.rb`'s
+    parameters, as `posix_cells` repeats `posix.rb`'s (the item below).
+    """).
+  see(target: "docs/design-bench.md#the-common-os-benchmarks-operations").
+  see(target: "docs/design-bench.md#the-other-suites-operations").
+  tag(name: :major_initiative).
+}

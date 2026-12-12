@@ -1,0 +1,6 @@
+item(id: :network_driver_interface_hop_for_request, title: "network, the driver-to-interface hop for request-reply", severity: :medium) {
+  body(text: """
+    **network, the driver-to-interface hop for request-reply** ([design-network-stack.md](design-network-stack.md#processes-and-batching)): a received segment passes driver and interface before its connection, about a microsecond of a small transaction. Settled by the request-reply profile on the FreeBSD test host once the lean step lands; fixes: the driver classifies over the interface's published view, or the transport runs inside the interface.
+    """).
+  see(target: "docs/design-network-stack.md#processes-and-batching").
+}

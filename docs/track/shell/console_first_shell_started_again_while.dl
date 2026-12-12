@@ -1,0 +1,18 @@
+item(id: :console_first_shell_started_again_while, title: "console, a first shell started again while a shell above it has the input writes its...", severity: :medium) {
+  body(text: """
+    console, a first shell started again while a shell above it has
+    the input writes its banner through `erx_console:write/1`, which is shown,
+    over the shell above, while its prompt goes through its hidden group and
+    is dropped, so when the shell above ends the line shows no prompt; a unit
+    of the old shell left waiting in `erl` writes its diagnostic when that
+    shell ends. Starting the fresh shell only once the input reaches the first
+    group again fixes both. A first shell that fails at its start is started
+    again at once, with no limit and no message, so a broken release spins
+    where it should halt with the reason; the restart decision wants a rate
+    (`erlang/apps/erx/src/erx_console.erl`,
+    `test/integration/runtime_console_test.rb`
+    `test_a_crash_of_the_first_shell_starts_a_fresh_one`, which kills the
+    shell 300 ms after `q()` and so depends on timing).
+    """).
+  tag(name: :bug).
+}

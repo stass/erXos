@@ -1,0 +1,11 @@
+item(id: :website_catch_their_own_site_terminal_js, title: "website, `site/terminal.js`: `machine.boot()` and `machine.reset()` catch their own...", severity: :low) {
+  body(text: """
+    website, `site/terminal.js`: `machine.boot()` and `machine.reset()`
+    catch their own errors, but the `import()` of v64's module and
+    `load_xterm()` start before the manifest and image downloads they are
+    awaited after, so when a download fails first, a later failure of either
+    promise is an unhandled rejection in the console. Attach a handler where
+    each starts.
+    """).
+  tag(name: :bug).
+}

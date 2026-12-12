@@ -1,0 +1,7 @@
+item(id: :musl_seam_includes_fiasco_backend_src, title: "musl, `musl/src/internal/erxos/syscall.c`: the seam includes the Fiasco backend's...", severity: :low) {
+  body(text: """
+    musl, `musl/src/internal/erxos/syscall.c`: the seam includes the Fiasco backend's private headers. Move
+    it behind a neutral `liberx` header when the erx backend needs musl.
+    """).
+  tag(name: :stopgap_replacement).
+}

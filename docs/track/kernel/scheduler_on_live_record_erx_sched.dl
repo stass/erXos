@@ -1,0 +1,11 @@
+item(id: :scheduler_on_live_record_erx_sched, title: "scheduler, `erx_sched_thread_init` and `erx_sched_root_init` on a live record", severity: :medium) {
+  body(text: """
+    scheduler, `erx_sched_thread_init` and `erx_sched_root_init` on a
+    live record (`kernel/sched/sched.c`): a second call re-parents a thread,
+    changing the group it is charged to (S6), or clears a group's parent,
+    removing every ancestor's limit (S5). Add a build check that thread
+    creation alone calls the one and kernel boot alone the other, with the
+    work that adds those callers.
+    """).
+  tag(name: :bug).
+}

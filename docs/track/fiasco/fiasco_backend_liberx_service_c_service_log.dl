@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_liberx_service_c_service_log, title: "Fiasco backend, `liberx/backend/fiasco/service.c` `service_log_read`, `service_log_take`", severity: :medium) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/service.c` `service_log_read`, `service_log_take`: no test shows that a task's `log_read` or `log_take` is refused with `ERX_ENOTSUP`; that check alone keeps a task from having the service write log bytes at an address of the root. Add the case to `test/guest/native_task/program.c` beside `task_write`'s refusals.
+    """).
+  tag(name: :stopgap_replacement).
+}

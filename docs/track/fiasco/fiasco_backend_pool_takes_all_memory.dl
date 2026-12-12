@@ -1,0 +1,12 @@
+item(id: :fiasco_backend_pool_takes_all_memory, title: "Fiasco backend, `liberx/backend/fiasco/vm.c`: the pool takes all of `sigma0`'s memory...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/vm.c`: the pool takes all of `sigma0`'s memory and only
+    checks it against `root_memory`; nothing keeps the excess for a later budget, and nothing holds a
+    domain to its own budget, which is a record (docs/design-fiasco.md, "Budgets and groups as
+    records"): a configured row below its domain's use is admitted and runs (a storage row of 19 MiB
+    admitted a domain that used 29.8 MiB), and only a measurement such as medium_boot's Footprint shows
+    it. Footprint should measure each configured domain of the development manifest as it runs, so a
+    row that falls below its use fails a suite. Enforcement is erXos's kernel's (Phase 2).
+    """).
+  tag(name: :stopgap_replacement).
+}

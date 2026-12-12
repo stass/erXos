@@ -1,0 +1,5 @@
+item(id: :liberx_page_per_open_file, title: "liberx, a page per open file", severity: :low) {
+  body(text: """
+    **liberx, a page per open file.** `erx_prog_file_openat` (`liberx/program/file.c`) takes each file object as its own run from `erx_prog_pages_take`, a page and two kernel calls per open and one per last close, as each pipe end is. Settled by 1,000 opens and closes of one file against a static pool of `ERX_PROG_FDS_MAX` objects.
+    """).
+}

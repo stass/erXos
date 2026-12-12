@@ -1,0 +1,13 @@
+item(id: :network_time_unauthenticated_ntp_server, title: "network time, unauthenticated: the NTP server ntpd uses, or anyone on the path to it...", severity: :medium) {
+  body(text: """
+    network time, unauthenticated ([design-time.md](design-time.md#security)): the NTP server
+    ntpd uses, or anyone on the path to it, sets the wall clock to any time after the release's floor date at a
+    cold start and then walks it by up to 1000 s every two polls, and can forge `DENY`; certificate validity
+    checks follow the clock. Root's `ntpctl step` sets through `set`: the server it takes the time from, or anyone
+    on the path, sets any time, below the floor too when root names the server and past the floor from ntpd's
+    sample, and the set then holds it against ntpd for the boot (design-time.md, decision 7,
+    published). Network Time Security (RFC 8633 section 4.3) is the remedy, with a design of its own.
+    """).
+  see(target: "docs/design-time.md#security").
+  tag(name: :security_residual).
+}

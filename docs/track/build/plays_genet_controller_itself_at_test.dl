@@ -1,0 +1,6 @@
+item(id: :plays_genet_controller_itself_at_test, title: "`test/fixtures/erx_device_genet_harness.c` plays GENET's controller itself at the...", severity: :low) {
+  body(text: """
+    `test/fixtures/erx_device_genet_harness.c` (erx_device_queue_test.rb) plays GENET's controller itself at the access seam: its DMA status, stop reads and both engines, beside `erx_device_genet_model`. Running the model there, with the harness keeping its own checks (ring registers written only while both engines are stopped, both rings installed before a start, receive started first) and a stop count per direction (the transmit engine stops later), would leave one GENET controller model.
+    """).
+  tag(name: :stopgap_replacement).
+}

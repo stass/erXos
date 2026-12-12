@@ -1,0 +1,10 @@
+item(id: :domain_library_unit_lines_against_other, title: "domain library, a unit's lines against other units", severity: :low) {
+  body(text: """
+    domain library, a unit's lines against other units (`liberx/system/dom_life.c`, `life_overlaps`,
+    `life_unit_lines`): the planner refuses a range that meets another unit's but not a line another unit names;
+    only the boot view refuses two units on one line, at build and again at boot. A view built some other way
+    would let two holders each make an IRQ object on the line, which the kernel refuses for the second. Have the
+    planner refuse it with the boot view's own predicate if a second builder of views appears.
+    """).
+  tag(name: :stopgap_replacement).
+}

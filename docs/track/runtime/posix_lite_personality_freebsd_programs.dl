@@ -1,0 +1,12 @@
+item(id: :posix_lite_personality_freebsd_programs, title: "POSIX-lite personality, FreeBSD programs", severity: :low) {
+  body(text: """
+    POSIX-lite personality, FreeBSD programs: survey what FreeBSD
+    programs ported at the source level need beyond the planned layer
+    (BSD libc extensions, `sysctl`, `kqueue` and the like) and which of
+    them the layer should offer; programs brought in come from FreeBSD or
+    are BSD-licensed where possible (CLAUDE.md, principle 5;
+    [design-programs.md](design-programs.md#the-posix-lite-personality)).
+    """).
+  see(target: "docs/design-programs.md#the-posix-lite-personality").
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,13 @@
+item(id: :live_deadline_published_overlay_that, title: "live, `erx_code`'s deadline: a published overlay that wedges its domain after every...", severity: :medium) {
+  body(text: """
+    live, `erx_code`'s deadline ([design-live.md](design-live.md#code-from-the-host), "The
+    deadline"): a published overlay that wedges its domain after every start makes every load that would fix it
+    time out, so the code service discards each fix and stops the domain, whose next domain starts from the
+    same overlay, until the restart intensity leaves the specification down. A reboot clears an overlay kept in
+    memory but keeps a principal's persisted one, so that principal's specification wedges again after it.
+    Recovery needs a way to discard a principal's overlay, or to start its specification without it, that does
+    not go through the wedged domain.
+    """).
+  see(target: "docs/design-live.md#code-from-the-host").
+  tag(name: :bug).
+}

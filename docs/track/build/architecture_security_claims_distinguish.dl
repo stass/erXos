@@ -1,0 +1,13 @@
+item(id: :architecture_security_claims_distinguish, title: "architecture, security claims: distinguish immutable executable memory from the...", severity: :low) {
+  body(text: """
+    architecture, security claims: distinguish immutable executable
+    memory from the stronger file-source claim: no grant carries `rw` and
+    `rx` together, but a program may hold both on one file through two
+    grants, so "a program never runs what it could rewrite" holds per grant,
+    not per file ([design.md](design.md#trust-placement),
+    [design-files.md](design-files.md#invariants)).
+    """).
+  see(target: "docs/design.md#trust-placement").
+  see(target: "docs/design-files.md#invariants").
+  tag(name: :bug).
+}

@@ -1,0 +1,17 @@
+item(id: :shell_programs_command_domains, title: "shell and programs, command domains", severity: :medium) {
+  body(text: """
+    shell and programs, command domains: `system`, `popen` and
+    every Erlang command a program starts begin a command domain, at an
+    estimated 0.15 to 0.3 s each, and `wak`'s `system()` pays it per call.
+    Make one command domain per image, lazily, which holds the same
+    authority by construction. Command domains take their names from the
+    per-principal pool of reusable names that
+    [design-system.md](design-system.md#identifiers) defines
+    ([design-shell.md](design-shell.md),
+    [design-programs.md](design-programs.md#what-a-program-can-start)).
+    """).
+  see(target: "docs/design-system.md#identifiers").
+  see(target: "docs/design-shell.md").
+  see(target: "docs/design-programs.md#what-a-program-can-start").
+  tag(name: :bug).
+}

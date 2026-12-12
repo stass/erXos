@@ -1,0 +1,12 @@
+item(id: :storage_on_usb_stick_tools_erx_bench_blk, title: "storage, `tools/erx bench blk` on a USB stick", severity: :low) {
+  body(text: """
+    storage, `tools/erx bench blk` on a USB stick: the benchmark
+    times the data window only, which a stick, carrying no erXos layout,
+    does not have. Time `erx_blk` on the `usb_bot` transport's device
+    process instead, on any region of a scratch stick, and say in the
+    report which device it timed (`Erx::BlkBench`,
+    [design-bench.md](design-bench.md#the-benchmarks-other-designs-name)).
+    """).
+  see(target: "docs/design-bench.md#the-benchmarks-other-designs-name").
+  tag(name: :bug).
+}

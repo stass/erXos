@@ -1,0 +1,12 @@
+item(id: :storage_over_volume_another_writer_made, title: "storage, `erx_fat_read` over a volume another writer made", severity: :medium) {
+  body(text: """
+    storage, `erx_fat_read` over a volume another writer made (`test/host/erx_fat_read_test.rb`;
+    [design-ssh.md](design-ssh.md#verification)): every case and fuzz seed is a volume of
+    `test/fixtures/fat_record_volume.rb`, written from the same reading of the FAT specification as the reader, where
+    the design's row reads volumes fsimg writes; a shared misreading would refuse every real card. Add a case over
+    the record volume `RecordVolume::ARGUMENTS` has fsimg write (`not_found` proves its layout is admitted), and one
+    that finds an `authorized_keys` fsimg placed beside the record.
+    """).
+  see(target: "docs/design-ssh.md#verification").
+  tag(name: :planned_feature).
+}

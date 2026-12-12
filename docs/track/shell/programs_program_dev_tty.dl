@@ -1,0 +1,14 @@
+item(id: :programs_program_dev_tty, title: "programs, a program's `/dev/tty`", severity: :medium) {
+  body(text: """
+    programs, a program's `/dev/tty` (`erlang/apps/erx/src/erx_prog_handler.erl`,
+    `erlang/apps/erx_session/src/erx_session_export.erl`): the export serves `tty` as a name alone and answers
+    every open of it `enxio` (design-files.md, "Native clients: `liberx`'s file client"), but no program's
+    handler yet makes the terminal's description that design-programs.md ("The terminal", "`/dev/tty`") has it
+    make instead: an open of its tty's relay through `erx_session_relay:open_writer/2` under the program's
+    job, through which its reads, writes, watches and controls go to the relay, never through the file
+    protocol. Until it does, a program's open of `/dev/tty` (musl's `getpass`, a `ctermid` user) fails with
+    `ENXIO`, and its standard streams reach the terminal only through its starter's pumps (the item under
+    shell, `erx_shell_program`, below).
+    """).
+  tag(name: :bug).
+}

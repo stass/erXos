@@ -1,0 +1,13 @@
+item(id: :n_0_2_on_fiasco_cpu_ceiling_liberx, title: "0.2 on Fiasco, `liberx/backend/fiasco/service.c`, the CPU ceiling", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco/service.c` (`service_sched_param`), the CPU ceiling: the root
+    narrows every start and move to the domain's set and hands Fiasco one CPU, but the narrowed mask is a plain
+    `l4_sched_param_t` that four other `l4_scheduler_run_thread` sites (`service_start`, `watchdog_thread.c`,
+    the test hook) build for themselves. Make the narrowing's result the single-member type design-fiasco.md
+    names, with the build that must fail ([design-fiasco.md](design-fiasco.md#threads-bands-and-stops)). The
+    release case "CPU ceiling" (`native_task`, `case_cpu_ceiling`) and its seed, the narrowing skipped, are
+    written; the admission check's seed is not, since the case calls that check, `erx_grant_effective`, itself.
+    """).
+  see(target: "docs/design-fiasco.md#threads-bands-and-stops").
+  tag(name: :major_initiative).
+}

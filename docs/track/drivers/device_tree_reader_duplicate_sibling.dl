@@ -1,0 +1,8 @@
+item(id: :device_tree_reader_duplicate_sibling, title: "device-tree reader, duplicate sibling names", severity: :low) {
+  body(text: """
+    device-tree reader, duplicate sibling names (`kernel/core/dt.c`, `node_find`): `fdt_check_full` does not
+    refuse two siblings of one name, and `fdt_path_offset_namelen` takes the first, so a tree the reader could see
+    is wrong gives the first node's facts. Refuse a path that matches two nodes. The firmware is trusted.
+    """).
+  tag(name: :bug).
+}

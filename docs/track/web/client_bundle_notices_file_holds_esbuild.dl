@@ -1,0 +1,10 @@
+item(id: :client_bundle_notices_file_holds_esbuild, title: "`tools/lib/erx/web_build.rb`, The client: the bundle's notices file holds esbuild's...", severity: :low) {
+  body(text: """
+    `tools/lib/erx/web_build.rb`, [The client](design-web.md#the-client): the bundle's notices file
+    holds esbuild's legal comments, and React's say only that the MIT license is "found in the LICENSE file", which
+    the bundle does not carry; add each bundled package's LICENSE text from the store before the client's files are
+    distributed, by the web domain's release or the website's demo image.
+    """).
+  see(target: "docs/design-web.md#the-client").
+  tag(name: :stopgap_replacement).
+}

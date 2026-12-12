@@ -1,0 +1,26 @@
+item(id: :file_core_share_driver_path, title: "files, a spawn's core share has no host case for the handler's labelling, and the cell does not prove the open's route", severity: :medium) {
+  body(text: """
+    A spawn hands a core open on as {core, Index, Generation}; the requester's handler labels
+    it from the requester's port (erx_prog_handler's labelled/2) and the child's driver shares
+    it right after the image starts (erx_program_drv.c's shares_take, erx_file_thread_share,
+    STARTED's share answer). The programs cell's spawnio checks 15 and 16 reach both halves
+    end to end (echo's output on the parent's /tmp open, one offset between them), but would
+    also pass if the parent's open went to the handler instead of the file core, since a
+    handler open shares one description too: the case should prove its open is a core open.
+    labelled/2 has no host case of its own, and its refusal of a closed port (label 0) none
+    at all. Open from the review: the
+    share is folded into the FILE_IMAGE_START step with its own undo instead of being a plan
+    step of its own whose undo is FILE_IMAGE_END; STARTED answers access in access(2)'s
+    file_access_mode bits rather than the prog protocol's access enum, a third encoding of one
+    fact; the `core` startup descriptor has no form for a description of access `none` or a
+    directory, so passing one fails the start with EINVAL after the image is built; the
+    driver's share table is ERX_PROG_FDS_MAX entries in every program_t; and the session's
+    own Erlang, which the design lets share its opens (`rc`'s `>/tmp/out`), is refused every
+    core share by erx_prog_handler:start/1 until the driver resolves its label itself. An
+    exec is to move the old image's rows to the new one rather than share them
+    (docs/design-file-requests.md, "A core open passes to a child as a share in the core"); liberx has no exec yet.
+    """).
+  see(target: "docs/design-programs.md#the-startup-message").
+  see(target: "docs/design-file-requests.md").
+  tag(name: :planned_feature).
+}

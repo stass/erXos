@@ -1,0 +1,9 @@
+item(id: :benchmarks_cell_as_act_l4re_times, title: "benchmarks, `nullcall`: the `kernel` cell as the act L4Re's `syscallbench` times, its...", severity: :medium) {
+  body(text: """
+    benchmarks, `nullcall` ([design-bench.md](design-bench.md#3-nullcall-the-decoder-refusal-round-trip)):
+    the `kernel` cell as the act L4Re's `syscallbench` times, its thread-control operation read from
+    Fiasco's source; then FD32's ten runs of a build on the Raspberry Pi 4, judged by its own predicate.
+    """).
+  see(target: "docs/design-bench.md#3-nullcall-the-decoder-refusal-round-trip").
+  tag(name: :major_initiative).
+}

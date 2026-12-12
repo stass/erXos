@@ -1,0 +1,8 @@
+item(id: :otp_erts_emulator_beam_erl_crash_dump_c, title: "`otp/erts/emulator/beam/erl_crash_dump.c`, `beam/bif.c`, `sys/erxos/sys.c`: what...", severity: :medium) {
+  body(text: """
+    `otp/erts/emulator/beam/erl_crash_dump.c`, `beam/bif.c`, `sys/erxos/sys.c`: what `imports.txt` lists as `[stock_descriptors]`
+    and the rest of `[stock_process]`: the system domain's crash dump file, which `open` refuses with `ENOSYS` (another domain's dump goes to its crash area),
+    `erlang:display` and `halt`'s output, the terminal's `sys_get_key` and `ethread`'s signal masks. Each is answered as `ENOSYS` tracing shows it.
+    """).
+  tag(name: :stopgap_replacement).
+}

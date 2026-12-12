@@ -1,0 +1,7 @@
+item(id: :desktop_glyph_step_refusals_glyph_offset, title: "desktop, the glyph step's refusals of a glyph offset beyond a byte or an advance...", severity: :low) {
+  body(text: """
+    desktop, the glyph step's refusals of a glyph offset beyond a byte or an advance beyond 255 have no test
+    (`test/host/glyphs_test.rb`).
+    """).
+  tag(name: :bug).
+}

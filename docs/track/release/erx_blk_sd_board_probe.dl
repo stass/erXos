@@ -1,0 +1,10 @@
+item(id: :erx_blk_sd_board_probe, title: "erx_blk, the SD board probe", severity: :medium) {
+  body(text: """
+    erx_blk, the SD board probe (docs/design-storage.md, "The board probe"): the
+    probe's code left the driver, and its steps the Pi 4's run did not take
+    (docs/research-sd-board-probe.md) and the Pi 5's probe have no home. Their commands and
+    writes must go through erx_blk_write's plan builders and the one write path; where the
+    probe's code lives and what turns it on is a design question.
+    """).
+  tag(name: :bug).
+}

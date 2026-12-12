@@ -1,0 +1,10 @@
+item(id: :build_cores_archive_compile_argument, title: "build, cores' archive: the compile's argument vector is not recorded beside each...", severity: :medium) {
+  body(text: """
+    build, cores' archive (`tools/lib/erx/core_archive.rb`): the
+    compile's argument vector is not recorded beside each object, so the
+    Fiasco audit sees a core object's sources (`.NAME.o.d`) but not its
+    flags; record it as Fiasco's `.cmd` files do and have the audit compare
+    it with `CoreArchive::FLAGS`.
+    """).
+  tag(name: :bug).
+}

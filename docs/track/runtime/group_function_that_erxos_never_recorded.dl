@@ -1,0 +1,8 @@
+item(id: :group_function_that_erxos_never_recorded, title: "`tools/lib/erx/oracle_comparison.rb`: a group function that erXos never recorded shows...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/oracle_comparison.rb` (`skipped_group_function`): a group function that erXos never
+    recorded shows as `auto_skip`, inferred from the skipped cases under its group, and the report prints it like
+    a status Common Test recorded. Give the inferred status its own name in the report and the table.
+    """).
+  tag(name: :bug).
+}

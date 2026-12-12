@@ -1,0 +1,10 @@
+item(id: :shell_programs_ctrl_t, title: "shell and programs, `Ctrl-T`", severity: :low) {
+  body(text: """
+    shell and programs, `Ctrl-T` (`SIGINFO`, [design-programs.md](design-programs.md#the-terminal),
+    [design-shell.md](design-shell.md#ctrl-t-status-and-the-info-request)): the status line and the info
+    request, right after the signal and errno table package, which gives `SIGINFO` its number.
+    """).
+  see(target: "docs/design-programs.md#the-terminal").
+  see(target: "docs/design-shell.md#ctrl-t-status-and-the-info-request").
+  tag(name: :planned_feature).
+}

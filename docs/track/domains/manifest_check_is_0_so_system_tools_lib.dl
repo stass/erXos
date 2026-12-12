@@ -1,0 +1,15 @@
+item(id: :manifest_check_is_0_so_system_tools_lib, title: "manifest check, `tools/lib/erx/manifest.rb`: `system_reservation` is 0, so the system...", severity: :low) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb`: `system_reservation` is 0, so the
+    system domain's reservation for `max_domains` admitted domains (property 4) is not
+    counted against `root_memory`; design-abi.md has the production admission planner
+    derive it, and nothing on Fiasco enforces it. The system domain's `max_frame` of 512 KiB,
+    `inspect`'s frame floor, makes each connection's term of it (a record buffer and a funnel scratch
+    kept at its high-water mark, about twice the frame) four times what 128 KiB made it, and a
+    `max_request` up to 512 KiB is not held to its server's `max_frame`; an `inspect` holder adds
+    `in_flight` times `inspect_worker_heap`, 32 MiB per holder at `in_flight` 2 (design-live.md, "The query worker");
+    nothing reserves it, and the enforced bounds are the worker's `max_heap_size`, `in_flight` 2 and
+    `inspect_query_max`.
+    """).
+  tag(name: :bug).
+}

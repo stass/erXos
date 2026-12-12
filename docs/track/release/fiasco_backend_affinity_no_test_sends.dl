@@ -1,0 +1,11 @@
+item(id: :fiasco_backend_affinity_no_test_sends, title: "Fiasco backend affinity: no test sends a mask naming an online CPU outside the...", severity: :low) {
+  body(text: """
+    Fiasco backend affinity (liberx/backend/fiasco/service.c,
+    `erx_fiasco_thread_set_affinity_body`): no test sends a mask naming an online CPU outside
+    the caller's domain's set. function_api's `case_affinity_refused` refuses only CPU 63,
+    past every CPU, which a check against the online CPUs alone also refuses. A case in a
+    test domain whose share is narrower than the board pins the domain-set contract of
+    docs/design-runtime.md, "Affinity".
+    """).
+  tag(name: :bug).
+}

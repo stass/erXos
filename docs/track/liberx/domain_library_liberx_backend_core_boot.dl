@@ -1,0 +1,10 @@
+item(id: :domain_library_liberx_backend_core_boot, title: "domain library, `liberx/backend/core/boot_info.c`, `boot_info.h`...", severity: :low) {
+  body(text: """
+    domain library, `liberx/backend/core/boot_info.c` (`node_flag`), `boot_info.h`,
+    `test/fixtures/boot_info_driver.c`, `docs/design-runtime.md`: a host is an identifier and has no
+    `.`, so the `-name` branch for a dotted host is unreachable; always pass `-sname`, delete
+    `BOOT_FLAG_DOTTED` and its test case and sentence, and have `erx_boot_info_read` refuse a node
+    whose two parts are not identifiers.
+    """).
+  tag(name: :bug).
+}

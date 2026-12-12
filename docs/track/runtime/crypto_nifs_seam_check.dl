@@ -1,0 +1,7 @@
+item(id: :crypto_nifs_seam_check, title: "crypto NIFs, seam check", severity: :low) {
+  body(text: """
+    crypto NIFs, seam check (`tools/lib/erx/runtime_seam.rb`, `nifs:`): the NIF archives' definitions count as inside ERTS's
+    import check, but their own imports from musl and libcrypto are not compared with `imports.txt`.
+    """).
+  tag(name: :bug).
+}

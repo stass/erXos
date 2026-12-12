@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_native_space_native_task, title: "Fiasco backend, native_space and native_task suites", severity: :low) {
+  body(text: """
+    Fiasco backend, native_space and native_task suites: no case checks that a task's end frees the budgets, groups and doorbells it made (the drain path), since the root's checks count pool pages only, not IRQ slots or object records; add a root-side count of live IRQ slots and records.
+    """).
+  tag(name: :bug).
+}

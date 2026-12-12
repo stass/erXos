@@ -1,0 +1,16 @@
+item(id: :pi_board_pass_mini_uart_interrupt, title: "Pi board pass, the mini UART's interrupt enables", severity: :medium) {
+  body(text: """
+    Pi board pass (docs/plan.md, 1b-I (a) 5), the mini UART's interrupt enables: settle on
+    silicon the two facts `hw/svd/mini_uart/mini_uart.svd` marks unverified, because the BCM2711
+    ARM Peripherals PDF contradicts the first and does not mention the second. IER's receive
+    enable is bit 0 as the 16550 has it, where the PDF's table prints it at bit 1 and the transmit
+    enable at bit 0, and `erx_mini_uart` writes bit 0. If the PDF is right the driver enables the
+    transmit interrupt, a level interrupt asserted whenever the transmit FIFO is empty, so on the
+    line it shares with the auxiliary SPI controllers it fires without end, the driver spins on the
+    CPU, and it receives nothing. The receive interrupt may also need IER's `RX_ERRATA` bits (2 and
+    3), which `erx_mini_uart` sets; whether QEMU's model ignores them is unchecked. Probe by writing
+    each IER bit alone and watching the interrupt line and IIR, then correct the file and the
+    driver, and drop the bits if not needed.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,11 @@
+item(id: :inspection_reporter_kind_becomes_stopgap, title: "inspection, the reporter kind `stopgap` becomes `backend`", severity: :low) {
+  body(text: """
+    inspection, the reporter kind `stopgap` becomes `backend` ([design-abi.md](design-abi.md#inspection-schema)):
+    the `stopgap` member of `abi/inspection.txt` and its two declarations, the `stopgap` case of
+    `abi/protocols/web.txt`, `tools/lib/erx/abi_emit_inspection.rb` (`stopgaps/0`, `stopgap/1` and the
+    `{stopgap, Name}` reporter type), and the readers of `{stopgap, Name}` in Erlang and TypeScript
+    (`erx_kernel_records.erl`, `erx_render.erl`, `erx_web_value.erl`, `web/src/record.ts`).
+    """).
+  see(target: "docs/design-abi.md#inspection-schema").
+  tag(name: :major_initiative).
+}

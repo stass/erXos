@@ -1,0 +1,11 @@
+item(id: :n_0_2_on_fiasco_kernel_src_erx_erx_trace_cpp, title: "0.2 on Fiasco, `fiasco/kernel/src/erx/erx_trace.cpp` and `kern/task.cpp`", severity: :low) {
+  body(text: """
+    0.2 on Fiasco, `fiasco/kernel/src/erx/erx_trace.cpp` and `kern/task.cpp`: `map_trace`'s hardening.
+    The claim is taken before the call is decided, so a malformed call racing
+    a valid one makes the valid one fail; decide first and claim only on a map. `-L4_EEXIST` means both
+    "already mapped" and "the window is occupied". `Task::erx_map_trace_rings` is public and safe only for
+    its one caller; make it reachable from `Erx_trace` alone. The decision's `bytes` result is unused, and
+    the rings' size is fetched twice. Only the root's first thread calls today, so none of these is reachable.
+    """).
+  tag(name: :major_initiative).
+}

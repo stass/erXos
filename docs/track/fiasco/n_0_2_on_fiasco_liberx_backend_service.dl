@@ -1,0 +1,13 @@
+item(id: :n_0_2_on_fiasco_liberx_backend_service, title: "0.2 on Fiasco, `liberx/backend/fiasco/service_stubs.c`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco/service_stubs.c`: in the root, `erx_irq_trigger` and
+    `erx_irq_ack` with a handle number past the root's window (`ERX_FIASCO_ROOT_HANDLES`) reach the root's own
+    slots past it: its service gate and thread, the watchdog's slot, every IRQ object's master capability and
+    the tasks' runs, whose semaphores a trigger counts up (`semaphore.cpp:321-322`). Only root code with a stray
+    number reaches it, never a domain, whose slots past its window are empty. The stub could refuse a number past
+    the caller's own table limit, or the design could state that the root's direct uses are checked only by its
+    callers. The direct uses also answer only `ERX_OK` or `ERX_ESTALE`, never `ERX_ETYPE` or `ERX_ERIGHTS`, which
+    the call table should say.
+    """).
+  tag(name: :major_initiative).
+}

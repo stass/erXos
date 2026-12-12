@@ -1,0 +1,11 @@
+item(id: :sd_model_tests_docs_design_storage_md, title: "`tools/lib/erx/raspi4b_shell.rb`, the SD model tests of docs/design-storage.md", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/raspi4b_shell.rb`, the SD model tests of docs/design-storage.md ("Verification and testing"):
+    the `tcg-sd-card` cell identifies the card, reads the partition table, mounts F2FS, writes a file at root's
+    `/data` and finds its bytes in the card's data partition, and writes and reads back two
+    blocks outside every partition, on the packed card only, padded to a 2 GiB standard-capacity card. Still to come: the
+    `/data` file read back after the storage domain is killed and restarted, a 4 GiB
+    high-capacity card, the seeded medium whose data partition holds a different file, and the recovery test under a write load.
+    """).
+  tag(name: :stopgap_replacement).
+}

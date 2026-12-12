@@ -1,0 +1,19 @@
+item(id: :domain_library_give_pcie_function, title: "domain library, the give of a PCIe function", severity: :medium) {
+  body(text: """
+    domain library, the give of a PCIe function (`liberx/system/dom_life.c` `life_unit_function`,
+    `liberx/system/dom_args.c` `args_function_words`, [design-pcie.md](design-pcie.md#the-catalogue-and-gives)):
+    the BAR each range came from is found again in the apply by repeating the planner's "memory and placed" test, so
+    a change to one copy pairs a BAR with another's window; store each range's BAR index in `erx_dom_unit_device_t`
+    and read each BAR's window from the planner's layout rather than scanning the WINDOW steps. `erx_dom_unit_check`
+    does not tie an msi or msix device's line to an MSI step from its own resource, nor an intx device's to an IRQ
+    step, so a plan built otherwise could pass with a zero message. A function whose reported pin is not its
+    place's is held silently, where the design wants a log line naming both pins; have `erx_dom_pci_given` return
+    the reason. `erx_dom_pci_route` and the plan check take msix for a table in any memory BAR it fits, where
+    `erx_device_record` takes only a table in the first placed BAR, so a function whose table is elsewhere is handed
+    over with a record its holder refuses (it fails safe, with no record); refuse or downgrade such a route at the plan. `route_word` and `ERX_BOOT_ROUTE_WORD_MAX` copy the generated route names by hand. No host test
+    reads the `-erx_record function` words, the setting or the message, and `tools/fuzz/dom_core_fuzz.c` holds no
+    catalogue, so the PCIe path of the give is not fuzzed.
+    """).
+  see(target: "docs/design-pcie.md#the-catalogue-and-gives").
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :erx_blk_u4_trial_rule_is_not_applied_in, title: "erx_blk: U4's trial rule is not applied in `erx_blk_write:write/7` or...", severity: :medium) {
+  body(text: """
+    erx_blk: U4's trial rule is not applied in `erx_blk_write:write/7` or `erx_blk_write:sd_write_plan/4`, and `erx_blk`'s reads and writes (`read/2`, `write/2`,
+    and their pid forms `read/3`, `write/3`) still let any process of the system domain reach any sector: the block service's windows (`erx_blk_window`) check
+    their sectors, but nothing yet confines clients to them. The device service, which names each client's windows by
+    role and hands their pids out as grants (PW1), replaces `erx_blk_service:window/1`, which hands any role's window to
+    any caller, slot and record windows included.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,12 @@
+item(id: :liberx_program_layer_c_2, title: "liberx program layer, `liberx/program/program.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/program.c` (`report_apply`): a refused later frame
+    stops the program with 127 without the line design-abi.md and design-programs.md require
+    (`erx: FRAME frame refused: REASON in KIND at byte N`), and `erx_prog_report_read` drops the
+    refusal that names them. Return the refusal and write the line once a program has a standard
+    error. The executor also closes whatever capability values a report names, its own channel,
+    group, budget, doorbell or data area included; the session is trusted, but refusing a report
+    that names one of `self.regs` or the data area is cheap.
+    """).
+  tag(name: :bug).
+}

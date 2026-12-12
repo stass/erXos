@@ -1,0 +1,6 @@
+item(id: :runtime_dirty_hand_off_per_module_load, title: "runtime, a dirty hand-off per module load", severity: :low) {
+  body(text: """
+    **runtime, a dirty hand-off per module load.** Edit 76 of [design-runtime.md](design-runtime.md#the-edits-outside-syserxos) moves every `prepare_loading` to a dirty CPU scheduler, so each of a boot's few hundred loads pays a wake of the dirty executor and a park, and back. Settled by `tools/erx bench boot` under HVF on the development image, before and after the edit, several runs each: the cost is nothing to act on when the after median lies within the spread of the before medians.
+    """).
+  see(target: "docs/design-runtime.md#the-edits-outside-syserxos").
+}

@@ -1,0 +1,13 @@
+item(id: :desktop_glyph_step_glyph_count, title: "desktop, the glyph step's glyph count", severity: :medium) {
+  body(text: """
+    desktop, the glyph step's glyph count (`tools/lib/erx/glyphs.rb`, `erx_draw_core.erl` `?MAX_GLYPHS`):
+    `Erx::Glyphs` refuses only at font(7)'s field limits, so it would write a subfont of more than 4096 glyphs, the
+    most a font cache holds, which `erx_font:parse/1` then refuses. No spec holds that limit (`abi/formats/draw.txt`
+    gives only the messages' layouts), so it is not shared. Make it a fact of the draw format that `tools/gen_abi.rb`
+    gives both `erx_draw_core` and the step, and refuse there. The theme's ranges hold 543 code points. The subfont
+    format's own field limits, x in two bytes and rows in one, are written twice the same way (`Erx::Glyphs` `MAX_X`
+    and `ROW`, `erx_font` `?MAX_W` and `?MAX_H`), and the pair section's limits (an adjustment in a signed byte, a kerned
+    advance in 0 to 255, design-desktop-programs "Kerning") need both too: a spec of the subfont format would give both.
+    """).
+  tag(name: :bug).
+}

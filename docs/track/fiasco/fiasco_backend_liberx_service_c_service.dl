@@ -1,0 +1,8 @@
+item(id: :fiasco_backend_liberx_service_c_service, title: "Fiasco backend, `liberx/backend/fiasco/service.c`, `service_thread_reap`", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/service.c`, `service_thread_reap`: only the reaper should send this
+    request, and nothing checks the caller; `watchdog_thread.c` and `service.c` also share the convention of fixed
+    helper slots in the kernel-given UTCB area, which one small enum could own.
+    """).
+  tag(name: :stopgap_replacement).
+}

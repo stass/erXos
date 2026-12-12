@@ -1,0 +1,8 @@
+item(id: :liberx_hosted_backend_group_c, title: "liberx hosted backend, `liberx/backend/hosted/group.c`", severity: :low) {
+  body(text: """
+    liberx hosted backend, `liberx/backend/hosted/group.c` (`erx_irq_create`): the budget is
+    ignored, so `ERX_CAP_NULL` there makes a doorbell where the Fiasco backend's admission answers
+    `ERX_ESTALE` (docs/design-fiasco.md, "Reserved values"). Refuse it as `erx_thread_create` does.
+    """).
+  tag(name: :bug).
+}

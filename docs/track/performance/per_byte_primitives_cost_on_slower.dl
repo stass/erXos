@@ -1,0 +1,5 @@
+item(id: :per_byte_primitives_cost_on_slower, title: "per-byte primitives, `erx_bytes:ed25519_verify/3`'s cost on slower targets", severity: :low) {
+  body(text: """
+    **per-byte primitives, `erx_bytes:ed25519_verify/3`'s cost on slower targets.** A probe gave about 85 us for the curve and 105 more for SHA-512 over 64 KiB on the development host, from which `erx_bytes_bif.c` charges 360 to 440 reductions; on the Pi 4 or under TCG one call may hold a scheduler for several slices, and each installed package adds one at boot. Measure one call over 0 bytes and 64 KiB on QEMU `virt` under HVF and the Pi 4, and the boot package scan with 16 packages. Fixes: recharge from the target's number, or split the SHA-512 into trapped pieces as `sha256_update/2` does.
+    """).
+}

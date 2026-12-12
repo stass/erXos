@@ -1,0 +1,11 @@
+item(id: :n_0_2_on_fiasco_liberx_backend, title: "0.2 on Fiasco, `liberx/backend/fiasco`", severity: :medium) {
+  body(text: """
+    0.2 on Fiasco, `liberx/backend/fiasco`: every thread start reads the band table only because each
+    `l4_scheduler_run_thread` site (`service.c`, `watchdog_thread.c`) calls `erx_fiasco_band_levels`; a new
+    site with its own `l4_sched_param` builds. Make `band.c` the one producer of the scheduling parameters,
+    from a band, a slice and a CPU mask, with a chokepoint rule refusing `l4_sched_param(` elsewhere (the CPU narrowing in
+    `service_sched_param` wants the same function) ([design-fiasco.md](design-fiasco.md#bands)).
+    """).
+  see(target: "docs/design-fiasco.md#bands").
+  tag(name: :major_initiative).
+}

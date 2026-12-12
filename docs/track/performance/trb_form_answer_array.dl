@@ -1,0 +1,5 @@
+item(id: :trb_form_answer_array, title: "The TRB form's answer array", severity: :low) {
+  body(text: """
+    **The TRB form's answer array.** `erx_trb_form_complete` takes an answer array of `ERX_TRB_FORM_ANSWERS_MAX(count)`, the events plus `ERX_DMA_HOLDINGS_MAX` less one for the transfers one command's success may retire, about 13 KiB of 48-byte answers for a 32-event call, on the stack of the NIF thread that calls it once `erx_device.c` does. Settled by measuring that call path's stack depth once `erx_device.c` calls it; if it matters, a bound from the TRB form's own rings replaces the ledger's.
+    """).
+}

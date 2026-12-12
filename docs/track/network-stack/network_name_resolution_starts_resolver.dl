@@ -1,0 +1,10 @@
+item(id: :network_name_resolution_starts_resolver, title: "network, name resolution: `erx_net_client` starts the resolver loader on every node...", severity: :low) {
+  body(text: """
+    network, name resolution (`erlang/apps/erx_net_client/src/erx_inet.erl`): `erx_net_client` starts the
+    resolver loader on every node whose `grant` key is set, a node outside erXos that sets it to
+    `{erx_net, local_grant, []}` beside erx_net included, where it empties `resolv_conf` and replaces the host's
+    name servers with the stack's leases'. Start the loader only where the grant is the node's resolver: on
+    erXos, or where an `erx_net_client` key asks for it.
+    """).
+  tag(name: :planned_feature).
+}

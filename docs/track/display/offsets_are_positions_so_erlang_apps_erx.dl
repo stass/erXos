@@ -1,0 +1,7 @@
+item(id: :offsets_are_positions_so_erlang_apps_erx, title: "`erlang/apps/erx_display/src/erx_winfs.erl`: `readdir` offsets are positions, so an...", severity: :low) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_winfs.erl`: `readdir` offsets are positions, so an `rmdir` between reads can
+    skip a window.
+    """).
+  tag(name: :bug).
+}

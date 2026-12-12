@@ -1,0 +1,12 @@
+item(id: :session_console_otp_lib_stdlib_src_shell, title: "session and console, `otp/lib/stdlib/src/shell.erl` `prompt_width/1`", severity: :medium) {
+  body(text: """
+    session and console, `otp/lib/stdlib/src/shell.erl` `prompt_width/1` (called from `group` and from
+    `prim_tty` inside a session console): every session console asks `io:getopts(user)` for its encoding, since none is
+    registered as `erx_console`, the one exception. On the line's own console that asks its own `user` group, which asks
+    the busy console back and times out after 2 s, so `getopts` returns an error that `proplists:get_value/3` crashes on;
+    on a terminal's tty it waits on the line's console, and fails once the line has hung up or crashed. Have both call
+    sites pass their own encoding to `prompt_width/2` (`prim_tty` holds `unicode`, `group` its `encoding`), extending edit
+    44 of design-runtime.md; then no session console needs `user`, and `user => none` (erx_console.erl) can go.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :benchmarks_landing_matrix_deterministic, title: "benchmarks, the landing matrix's deterministic boot", severity: :medium) {
+  body(text: """
+    benchmarks, the landing matrix's deterministic boot ([design-bench.md](design-bench.md#the-gates)): not
+    built. That the native guests boot in deterministic mode as the production image does is unverified; until the
+    native bench image does, `tools/erx check-qemu --suite bench` runs no deterministic cell, rather than expecting one
+    and not running it.
+    """).
+  see(target: "docs/design-bench.md#the-gates").
+  tag(name: :major_initiative).
+}

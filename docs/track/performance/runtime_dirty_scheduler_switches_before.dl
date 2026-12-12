@@ -1,0 +1,5 @@
+item(id: :runtime_dirty_scheduler_switches_before, title: "runtime, dirty-scheduler switches before a release path", severity: :low) {
+  body(text: """
+    **runtime, dirty-scheduler switches before a release path.** A relative release path calls `get_cwd_nif` and then `release_walk_nif`, both dirty I/O, before the operation's NIF, and `efile_path_t` puts about 4 KiB on the C stack, two for a rename or link. Measure `file:read_file_info/1` on a relative against an absolute release path, and check the dirty-I/O thread stack size.
+    """).
+}

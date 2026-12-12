@@ -1,0 +1,8 @@
+item(id: :system_domain_raises_when_nif_cannot_erx, title: "system domain, `erx_domain_lib:configured/0` raises `badarg` when its NIF cannot...", severity: :low) {
+  body(text: """
+    system domain, `erx_domain_lib:configured/0` raises `badarg` when its NIF cannot allocate
+    (`otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`, `configured_nif`) instead of answering `{error, enomem}`, so
+    `erx_uart_sup`'s one read of the line grants fails `erx_uart`'s start rather than leaving the line without its tree.
+    """).
+  tag(name: :planned_feature).
+}

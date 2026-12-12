@@ -1,0 +1,10 @@
+item(id: :domain_library_tests_test_host_dom_core, title: "domain library tests, `test/host/dom_core_test.rb`", severity: :low) {
+  body(text: """
+    domain library tests, `test/host/dom_core_test.rb`: a mutant is
+    caught by any difference in the driver's output rather than by the line
+    its seed must change (`dom_life_test.rb` judges by the line), and the
+    origin rule has no `chokepoints_dom_test.rb` showing its allowed sites
+    pass.
+    """).
+  tag(name: :bug).
+}

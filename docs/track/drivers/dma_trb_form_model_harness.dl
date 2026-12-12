@@ -1,0 +1,15 @@
+item(id: :dma_trb_form_model_harness, title: "DMA, the TRB form's model harness", severity: :medium) {
+  body(text: """
+    DMA, the TRB form's model harness (`test/fixtures/erx_device_trb_form_model_harness.c`,
+    `erx_device_trb_model.c`): the model's Stopped event inside a TD never runs, since the form publishes a whole TD
+    at once and the model takes it in one go (a per-call TRB budget would let a run end mid-TD), and the trace checks
+    none of its failure, short and stopped counts; its effect layer (`maintain`, `activate_run`, the zeros, fills,
+    stores and cleans of `apply_sequence`) copies `erx_device_dma_model_harness.c`'s, which one fixture header could
+    hold, settle and activation passed in; the transaction-error check trusts a count `start_ring`, drops and Disable
+    Slot leave stale, where the model could record the TD it failed; the seed tests match any FAILED line rather than
+    each seed's check; the model refuses ERDP's low bits, where the form's header has the effect layer write the busy
+    bit; `report` writes Command Completion events through the Transfer Event's offsets, equal in abi/formats/xhci.txt
+    but unasserted; and the harness sets the model's `fail` and `short_packet` fields directly.
+    """).
+  tag(name: :bug).
+}

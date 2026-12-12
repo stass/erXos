@@ -1,0 +1,14 @@
+item(id: :runtime_reference_permutation_hardware, title: "runtime, the reference permutation's hardware path", severity: :medium) {
+  body(text: """
+    runtime, the reference permutation's hardware path:
+    `erx_ref_permute` (`otp/erts/emulator/sys/erxos/erx_ref.c`) is ctaes's
+    portable AES-128 alone. Write the hardware path the design names (the
+    Arm cryptography extension's AES instructions where the CPU has them),
+    settle how a user-mode runtime learns that the CPU has them, test it
+    against the portable path over `test/host/erx_ref_test.rb`'s vectors,
+    and record both paths with `tools/erx bench erts-local`
+    ([design-runtime.md](design-runtime.md#unguessable-references)).
+    """).
+  see(target: "docs/design-runtime.md#unguessable-references").
+  tag(name: :bug).
+}

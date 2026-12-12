@@ -1,0 +1,14 @@
+item(id: :tmp_heap_bound_tests_miss_cases_that, title: "/tmp, the heap-bound tests miss the cases that decide the bound", severity: :medium) {
+  body(text: """
+    /tmp, the heap-bound tests miss the cases that decide the bound (`test/erlang/erx_ramfs_tests.erl`;
+    [design-tmp.md](design-tmp.md#verification)): the fills use 4 KiB chunks, which live off the heap; the
+    worst tree, its cap full of empty files, directories and links (`o` about 1 by `erx_ramfs`'s own comment),
+    is never built; the pool is clones sharing one path of 1-byte names, never 16 unshared steps of 255-byte
+    names; the 32 MiB chain stops at 1,024 directories ([watch list](docs/track/performance)); no seeded fault
+    counts the tree's part once, so the doubling is unproven; and the cases run in EUnit on stock's emulator,
+    not the hosted runtime the design names. The watch-list item measuring `o` the design cites is missing.
+    """).
+  see(target: "docs/design-tmp.md#verification").
+  see(target: "docs/track/performance/README.md").
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :session_console_reads_relay, title: "session, the console's reads of the relay", severity: :medium) {
+  body(text: """
+    session, the console's reads of the relay (`erlang/apps/erx/src/erx_console.erl`, `read_for_ask/2`):
+    a process of the session's domain that sets the tty raw with `VMIN` 0 and `VTIME` 0 (an open's
+    `tcsetattr` with SIGTTOU ignored) makes the console's one-byte watch ready at once and its read answer
+    `{ok, <<>>}`, which `read_for_ask/2` has no clause for, so the console crashes and the line's shells
+    end. Watching again would spin; the console should not watch while such a setting holds, or read
+    through a mode of its own.
+    """).
+  tag(name: :bug).
+}

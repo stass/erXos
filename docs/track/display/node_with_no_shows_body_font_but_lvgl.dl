@@ -1,0 +1,8 @@
+item(id: :node_with_no_shows_body_font_but_lvgl, title: "`erx-lvgl`: a node with no `role` shows body's font but LVGL's own colour, while...", severity: :low) {
+  body(text: """
+    `erx-lvgl` (`display/lvgl/erx_lvgl.c`, `text_style`): a node with no `role` shows body's font (LVGL's
+    default, `lv_conf.h`) but LVGL's own colour, while ui.txt makes `body` the default, which an explicit `role => body` shows in the theme's
+    `text` colour; applying `body` to every node that takes a role means re-recording the LVGL references.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,12 @@
+item(id: :devices_ctl_writes_erx_devfs_dev, title: "devices, `erx_devfs`, `/dev`'s ctl writes", severity: :low) {
+  body(text: """
+    devices, `erx_devfs`, `/dev`'s ctl writes: the facet call is the control tree's bounded work, with
+    `erx_driver_ctl`'s 30 s deadline as the bound its grant may stop for (design-system.md, "The `/dev`
+    tree"), and that bound is per write, not per tree: the facet takes no other request while a start runs,
+    which nothing bounds (`erx_driver_ctl`'s moduledoc), so a second write queues behind the first and may
+    answer `eio` after 30 s of its own for an operation not yet begun; a start that never returns holds
+    the facet for good, and each later write then holds the grant 30 s before it answers `eio`. Bound the
+    driver's start where the facet waits for it.
+    """).
+  tag(name: :bug).
+}

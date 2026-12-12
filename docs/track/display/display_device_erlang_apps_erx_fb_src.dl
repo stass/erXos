@@ -1,0 +1,12 @@
+item(id: :display_device_erlang_apps_erx_fb_src, title: "`erlang/apps/erx_fb/src/erx_virtio_gpu.erl`, The display device", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_fb/src/erx_virtio_gpu.erl`, [The display device](design-display.md#the-display-device):
+    the driver process runs on QEMU's virtio-gpu only in the `display_domain` suite, whose one boot brings the
+    device up and shows a client's window; its failure paths have run only as its pure core's host tests. A host test
+    of the process on stock OTP is cheap: stub modules `erx_device`, `erx_irq_line`, `erx_memdraw` and `erx_log` that script a
+    device answering out of order, refusing a post as full, firing a spurious line, returning a stray completion
+    between frames and staying silent past the deadline (a `-D` macro shortening it).
+    """).
+  see(target: "docs/design-display.md#the-display-device").
+  tag(name: :stopgap_replacement).
+}

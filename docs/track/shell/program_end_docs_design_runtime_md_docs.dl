@@ -1,0 +1,9 @@
+item(id: :program_end_docs_design_runtime_md_docs, title: "Program end, `docs/design-runtime.md` and `docs/design-programs.md`", severity: :low) {
+  body(text: """
+    Program end, `docs/design-runtime.md` and `docs/design-programs.md`
+    ("A program's end"): the runtime has the handler destroy the anchor, and
+    the programs design has it destroy the program's budget. Both delete the
+    tree; one should be the stated step.
+    """).
+  tag(name: :bug).
+}

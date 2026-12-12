@@ -1,0 +1,10 @@
+item(id: :session_quota_is_parameter_at_most_by, title: "session, `erx_pipe:new/1`: the `pipes` quota is a parameter, at most and by default...", severity: :low) {
+  body(text: """
+    session, `erx_pipe:new/1` (`quota`): the `pipes` quota is a parameter, at most and by
+    default `abi/erx_abi.txt`'s `pipes_quota` lanes, a fixed value that `erx_policy` replaces with
+    each principal's own quota at M10. It counts lanes, so a pipe whose write ends have all gone and
+    drained keeps its lock page and its read ends' doorbells outside it, bounded only by its holders'
+    ends; settle that when `erx_policy` sets the quota.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :storage_kiosk_first_frame_waits_on_tree, title: "storage, the kiosk's first frame waits on the `system` tree", severity: :medium) {
+  body(text: """
+    **storage, the kiosk's first frame waits on the `system` tree.** An image package lies in the slot's system partition, so its app starts only once the block driver and the storage domain serve the `system` tree ([design-storage.md](design-storage.md#the-system-tree)). Measure boot to the kiosk's first frame on QEMU `virt` under HVF and the Pi 4, against a build that carries the dashboard in the boot image. Fix: start the storage domain earlier; nothing that puts a package back in the boot image.
+    """).
+  see(target: "docs/design-storage.md#the-system-tree").
+}

@@ -1,0 +1,10 @@
+item(id: :otp_source_release_ships_some_generated, title: "`otp/lib`: OTP's source release ships some generated sources, which the import keeps...", severity: :low) {
+  body(text: """
+    `otp/lib`: OTP's source release ships some generated sources, which the import keeps: compiler's
+    `beam_opcodes.erl`, `beam_opcodes.hrl`, `OPCODES-GENERATED` and `core_parse.erl`, stdlib's `erl_parse.erl` and
+    `unicode_util.erl`, kernel's `inet_dns_record_adts.hrl`, tools' `xref_parser.erl` and each application's
+    `src/deps/deps.mk`. Generate them in the runtime build from their inputs (`genop.tab`, the `.yrl` grammars,
+    `uc_spec`) and delete them.
+    """).
+  tag(name: :bug).
+}

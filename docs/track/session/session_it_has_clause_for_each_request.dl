@@ -1,0 +1,9 @@
+item(id: :session_it_has_clause_for_each_request, title: "session, `erx_prog_handler_core`: it has a clause for each request and notice case...", severity: :low) {
+  body(text: """
+    session, `erx_prog_handler_core` (`from_program/2`): it has a clause for each request and
+    notice case `abi/protocols/prog.txt` declares, and no other, so a case added to the protocol
+    without its clause crashes the handler on the first such frame. Have the grammar generator export
+    the cases from the program, and an EUnit case feed the core one accepted frame of each.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,10 @@
+item(id: :shared_tree_takes_messages_by_exclusion, title: "A shared tree takes its messages by exclusion", severity: :medium) {
+  body(text: """
+    A shared tree takes its messages by exclusion (erlang/apps/erx_files/src/erx_fs.erl,
+    `received/2`, `tree_message/2`): every bare message the owner does not recognise reaches the
+    tree's handle_info/2, so a new owner message or a tree monitor colliding with the owner's
+    goes to the wrong one. Tagged tree monitors and timers, and only tagged messages handed to
+    the tree, make it hold by construction.
+    """).
+  tag(name: :bug).
+}

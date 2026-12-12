@@ -1,0 +1,8 @@
+item(id: :fiasco_backend_reads_what_compiler_left, title: "Fiasco backend, `tools/lib/erx/glue_imports.rb` reads what the compiler left out of line", severity: :low) {
+  body(text: """
+    Fiasco backend, `tools/lib/erx/glue_imports.rb` reads what the compiler left
+    out of line: a change of inlining can move a symbol such as
+    `_ZN13Irq_chip_soft7sw_chipE` on or off the list and fail the build.
+    """).
+  tag(name: :stopgap_replacement).
+}

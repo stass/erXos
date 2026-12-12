@@ -1,0 +1,6 @@
+item(id: :runtime_login_session_that_starts_but, title: "runtime, `erlang/apps/erx/src/erx_console.erl`: a login session that starts but whose...", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_console.erl`: a login session that starts (`{started, Id}`) but whose tty never names itself, or is refused by the owner check (`tty_refused`), leaves `starting root's session` on a held line for good with no line saying why; bound the wait and apply the rescue rule at its end.
+    """).
+  tag(name: :bug).
+}

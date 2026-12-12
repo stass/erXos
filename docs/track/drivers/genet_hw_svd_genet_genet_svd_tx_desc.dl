@@ -1,0 +1,8 @@
+item(id: :genet_hw_svd_genet_genet_svd_tx_desc, title: "GENET, `hw/svd/genet/genet.svd`, `TX_DESC_STATUS`'s `BUFLEN`", severity: :medium) {
+  body(text: """
+    GENET, `hw/svd/genet/genet.svd`, `TX_DESC_STATUS`'s `BUFLEN`: 12 bits (`__BITS(27,16)`,
+    `if_genetreg.h:181`) or 11 (the mask `0x7ff0000` at `:189`) is unverified. Keep every transmit length below
+    2048 bytes, which both widths hold, until the board pass settles it.
+    """).
+  tag(name: :stopgap_replacement).
+}

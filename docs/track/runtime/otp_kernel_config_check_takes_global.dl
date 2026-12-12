@@ -1,0 +1,6 @@
+item(id: :otp_kernel_config_check_takes_global, title: "OTP kernel, `global_group`: `continue_handle_info/2`'s config-check `DOWN` takes...", severity: :low) {
+  body(text: """
+    OTP kernel, `global_group` (edit 64 of design-runtime): `continue_handle_info/2`'s config-check `DOWN` takes `noconnection` as no contact and every other reason as a sync error, so with `global_groups` configured a domain's end, `{domain_down, D, Info}` (edit 56), puts the node in `sync_error`; erXos configures no global groups, but the guard is one line.
+    """).
+  tag(name: :bug).
+}

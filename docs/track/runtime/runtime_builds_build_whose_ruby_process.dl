@@ -1,0 +1,10 @@
+item(id: :runtime_builds_build_whose_ruby_process, title: "runtime builds: a build whose Ruby process is killed outright leaves its make and...", severity: :low) {
+  body(text: """
+    runtime builds (`tools/lib/erx/runtime.rb` `Runtime::LOCK`, `tools/lib/erx/runner.rb`): a build whose Ruby
+    process is killed outright (SIGKILL) leaves its make and configure running in build/runtime with the lock
+    released, so the next build or reader meets them. Every other exit, SIGTERM and SIGINT included, ends each
+    command's process group in `Runner#run`'s ensure. Handing the lock's open file to the build's commands would keep
+    the lock held until the last of them exits.
+    """).
+  tag(name: :bug).
+}

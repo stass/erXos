@@ -1,0 +1,12 @@
+item(id: :erx_net_tcp_time_wait_grant_limit, title: "erx_net TCP TIME-WAIT, the grant's `time_wait` limit", severity: :medium) {
+  body(text: """
+    erx_net TCP TIME-WAIT, the grant's `time_wait` limit (`erx_net_grant_core`,
+    `erx_tcp_conn`): a connection in TIME-WAIT whose socket process is gone gives its buffers
+    and its place among the grant's sockets back, and the `time_wait` limit that would bound
+    such connections is not built, so a client that opens and closes connections first holds
+    one TIME-WAIT process of the network domain's for each, 2MSL long, without bound. The
+    limit is the design's ("TIME-WAIT", 4,096 by default): count TIME-WAIT connections in the
+    grant's core and let a close past the limit skip TIME-WAIT.
+    """).
+  tag(name: :security_residual).
+}

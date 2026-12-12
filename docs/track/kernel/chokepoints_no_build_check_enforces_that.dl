@@ -1,0 +1,9 @@
+item(id: :chokepoints_no_build_check_enforces_that, title: "`tools/lib/erx/chokepoint_rules/display.rb`, Chokepoints: no build check enforces that...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/chokepoint_rules/display.rb`, [Chokepoints](design-display.md#chokepoints): no build
+    check enforces that only `erx_winfs` and `erx_input` call `erx_wm`'s callbacks, `erx_input` alone `input/4` and
+    `erx_keymap`; add the xref check the chokepoint table names, with a seeded violation.
+    """).
+  see(target: "docs/design-display.md#chokepoints").
+  tag(name: :stopgap_replacement).
+}

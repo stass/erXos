@@ -1,0 +1,11 @@
+item(id: :liberx_handle_that_names_no_thread_is, title: "liberx, `erx_thread_set_clear_word`: a handle that names no thread is `ERX_EINVAL`...", severity: :low) {
+  body(text: """
+    liberx, `erx_thread_set_clear_word` (`liberx/backend/api.h`, `fiasco/thread.c`, `hosted/thread.c`):
+    a handle that names no thread is `ERX_EINVAL`, where `erx_thread_start` and `erx_thread_set_affinity`
+    answer the same handle `ERX_ESTALE`, as the call table's admission does for every handle
+    ([design-fiasco.md](design-fiasco.md#the-call-table)). Answer `ERX_ESTALE` in both backends and in the
+    `bad_handle_refused` case of `test/guest/function_api/cases.c`.
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  tag(name: :bug).
+}

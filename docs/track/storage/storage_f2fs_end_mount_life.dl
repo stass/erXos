@@ -1,0 +1,12 @@
+item(id: :storage_f2fs_end_mount_life, title: "storage, F2FS's end of a mount's life", severity: :medium) {
+  body(text: """
+    storage, F2FS's end of a mount's life (erx_f2fs_volume:lived/2): the ordinary commit
+    that spends it answers eio to the fsync, durability checkpoint or create that asked for it,
+    though the commit is on the medium. A reply before the end would narrow it
+    ([design-f2fs.md](design-f2fs.md#the-volume-state)). A step the scan's `spent` verdict ends
+    (erx_f2fs_core:scan/3) is not in that commit: its eio is true, and the request is served by the
+    next life.
+    """).
+  see(target: "docs/design-f2fs.md#the-volume-state").
+  tag(name: :planned_feature).
+}

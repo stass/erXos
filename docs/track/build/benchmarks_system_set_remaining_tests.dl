@@ -1,0 +1,17 @@
+item(id: :benchmarks_system_set_remaining_tests, title: "benchmarks, the system set's remaining tests and shape", severity: :medium) {
+  body(text: """
+    benchmarks, the system set's remaining tests and shape (`tools/lib/erx/system_bench.rb`,
+    [design-bench.md](design-bench.md#the-system-sets-tests)): the design's row "a log line beside a 64 KiB
+    line" (`erx_console:write/1` against a stand-in driver while a log batch arrives) has no case; the set's
+    refusal is tested at `SystemBench.check_set`, not at `bench_board`'s seam, so dropping the call fails
+    nothing; the QEMU row's seeded faults (a plan of `seq-read` alone, a starter that writes a fixed name) are
+    not automated. Whether a benchmark is a system one is decided at several sites (`tools/erx`'s
+    `bench_board`, `BoardRecord.set`, `BlkBench::Run`): one resolved set kind (asked, details, deadline, set
+    check, builder) would make a second system benchmark one declaration. `SystemBench::Sets#entry` and
+    `#compile` copy `BlockDevice::Run#test_image`'s compiled-entry builder. `erx_bench_boot` writes the
+    storage domain's answered lines unchecked; only the host's strict readers stand between a malformed
+    line and a forged naming line.
+    """).
+  see(target: "docs/design-bench.md#the-system-sets-tests").
+  tag(name: :major_initiative).
+}

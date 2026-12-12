@@ -1,0 +1,32 @@
+item(id: :fiasco_backend_fault_gate_notice_hooked, title: "Fiasco backend, the fault gate's notice's hooked QEMU cases and its slot pairs", severity: :medium) {
+  body(text: """
+    Fiasco backend, the fault gate's notice's hooked QEMU cases and its slot pairs
+    ([design-fiasco.md](design-fiasco.md#fault-gates)): the notice, the one wait and the bind
+    of an IRQ object to a thread are built (`liberx/backend/core/gate.c`,
+    `liberx/backend/fiasco/fault_gate.c`, `irq.c`, `service_stubs.c` `erx_ipc_wait`), with
+    the host rows "The notice's rule" and "Counting" (`test/host/fiasco_gate_test.rb`) and
+    `native_space`'s `thread_binds` and `gate_notice` cases, which cover "Coalesced posts",
+    the withdrawal, destroy and create-and-destroy parts of "Withdrawal and ends", and "The
+    semaphore untouched", each record an exit record rather than a fault. Still open: the rows
+    that need a hook holding the gate's thread or triggering its notice from the service, "A
+    trigger before the receive", "A shortened deadline" (its first part, a doorbell fired
+    from another thread during a 13 s wait, too), "Empty notices", and the rebind and thread
+    exit parts of "Withdrawal and ends", each with its seeded fault; `native_space` builds
+    with `ERX_FIASCO_TEST_HOOKS`, so the hooks go beside the stub's receive and take
+    (`service_stubs.c`) and the service's take (`fault_gate.c`). "A notice at an upcall"
+      waits for vCPU upcalls, which the backend does not arm yet. Also open: a test that a homeless group joining a task with thread binds moves a clashing
+    entry and that a thread's reaping and its task's stop unbind what was bound to it,
+    which need a task of `program.c` that binds to its own thread; and FD31's refusal of a
+    doorbell bind to a thread at its band's ceiling (design-fiasco.md, "What
+    reaches the urgent level"), which lands with `erx_thread_set_urgency`, since no thread leaves its
+    band's base until then. A task may reap its own dispatcher (`erx_fiasco_thread_reap_body`),
+    which leaves its group's made objects bound to the deleted thread and `row->dispatcher`
+    naming a free index: clear the dispatcher there and return the group's objects to
+    waiting, or refuse that reap. A group's ready list keeps entries, not binds, so an entry marked ready
+    for an object that is then unbound and whose entry another object of the group takes reports the newer
+    object's label at the next `erx_group_take_ready`: one spurious readiness, which the reader's check of its
+    sink absorbs; a generation in the group's word, as a thread bind has, would remove it.
+    """).
+  see(target: "docs/design-fiasco.md#fault-gates").
+  tag(name: :planned_feature).
+}

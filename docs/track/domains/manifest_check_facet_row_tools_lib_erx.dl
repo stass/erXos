@@ -1,0 +1,9 @@
+item(id: :manifest_check_facet_row_tools_lib_erx, title: "manifest check, `tools/lib/erx/manifest.rb`: a facet row's `max_request` and...", severity: :low) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb`: a facet row's `max_request` and
+    `in_flight` may be 0, which makes a facet that refuses everything (the domain service leaves
+    a system-served one out), and `max_request` is not held to the grantee's `max_frame`
+    (design-domains.md, "Facets"). Refuse both at the check, with tests.
+    """).
+  tag(name: :bug).
+}

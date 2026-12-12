@@ -1,0 +1,8 @@
+item(id: :erx_uart_pl011_console_1_mini_console_1, title: "erx_uart, `erx_pl011:console_uart/1` and `erx_mini_uart:console_uart/1`", severity: :medium) {
+  body(text: """
+    erx_uart, `erx_pl011:console_uart/1` and `erx_mini_uart:console_uart/1`: the parse of
+    `-erx_record console` is copied in each driver, as are their fuzz targets. One parse of the four
+    numbers, with each driver checking only its clock rule, and one fuzz target.
+    """).
+  tag(name: :stopgap_replacement).
+}

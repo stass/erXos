@@ -1,0 +1,15 @@
+item(id: :liberx_program_layer_fd_c, title: "liberx program layer, `liberx/program/fd.c`", severity: :medium) {
+  body(text: """
+    liberx program layer, `liberx/program/fd.c` (`status_change`): a file's `O_APPEND` is fixed
+    at its open, and `F_SETFL` that would change it is `EINVAL`, since no request tells the handler's
+    description of the change. musl's `fdopen(fd, "a")` (musl/src/stdio/__fdopen.c) therefore fails
+    with `EINVAL` on a file opened without `O_APPEND`, rather than give a stream that writes at the
+    current offset; the programs suite's `fileio` case checks both. FreeBSD's `fdopen` leaves the
+    descriptor alone and seeks to the end before each write of such a stream, so there `fdopen(1, "a")`
+    on a standard output redirected with `>` succeeds, and here it fails until `F_SETFL` can change
+    `O_APPEND`. The design's answer is the description's second opened fid with the other append flag
+    (docs/design-files.md, the `F_SETFL` paragraph; docs/design-programs.md, "Descriptors and files"):
+    a request that carries the change to the description, and `fd.c` sending it.
+    """).
+  tag(name: :bug).
+}

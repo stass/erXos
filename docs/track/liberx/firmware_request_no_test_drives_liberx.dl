@@ -1,0 +1,13 @@
+item(id: :firmware_request_no_test_drives_liberx, title: "firmware request, `liberx/backend/fiasco/vc_mbox.c`: no test drives...", severity: :medium) {
+  body(text: """
+    firmware request, `liberx/backend/fiasco/vc_mbox.c` ([design-fiasco.md](design-fiasco.md#the-firmware-request)):
+    no test drives `erx_firmware_request_row` itself; `test/host/vc_mailbox_test.rb` checks only the core through its
+    driver's own loop, so the shim's steps, its sleep and its cache maintenance first run on a board (probe B1). Add a
+    `raspi4b` suite case that makes one request through the root, if QEMU's property channel takes the raw physical
+    address, and otherwise one shared runner of the protocol that a host test drives over a model mailbox. The
+    request's deadline also rests on a nonzero counter frequency: `erx_fiasco_clock_ns` reads 0 when CNTFRQ_EL0 does,
+    so an unanswered request would poll forever; refuse that frequency where the root starts.
+    """).
+  see(target: "docs/design-fiasco.md#the-firmware-request").
+  tag(name: :planned_feature).
+}

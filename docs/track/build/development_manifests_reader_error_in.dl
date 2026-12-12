@@ -1,0 +1,11 @@
+item(id: :development_manifests_reader_error_in, title: "development manifests: a reader error in a board's composed manifest names the line of...", severity: :low) {
+  body(text: """
+    development manifests (`tools/lib/erx/platform.rb` `manifest_source`, `config/manifest/`): a reader error in
+    a board's composed manifest names the line of the joined text (`config/manifest:403`), not the file and line of
+    `development.txt` or the board's part; pass the parts to `ABI::Syntax.parse` with their paths. The network
+    domain's row is still written in each board's part because its `-erx_net interfaces` driver differs, a fact the
+    platform record's net unit already states; deriving the driver would move the row to the common part. The
+    measurements behind the common part's figures are in QEMU virt's part's comment, beside records it no longer holds.
+    """).
+  tag(name: :bug).
+}

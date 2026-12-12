@@ -1,0 +1,8 @@
+item(id: :liberx_program_layer_channel_c_5, title: "liberx program layer, `liberx/program/channel.c`", severity: :low) {
+  body(text: """
+    liberx program layer, `liberx/program/channel.c` (`slot_take`): the wait for a free reply
+    slot is open, and its waiter is on the thread's stack; once signal handlers run on workers, an
+    unwind out of it must take the waiter off `slot_waiters` first.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,20 @@
+item(id: :domains_mints_mint_answers_request_only, title: "domains, mints: a mint answers its request only after the grant or facet is started...", severity: :medium) {
+  body(text: """
+    domains, mints (`erx_net_erxos` mint, `erx_driver_ctl` mint, `erx_fs_mint`; design-system,
+    "Facets a configured domain serves"): a mint answers its request only after the grant or
+    facet is started and exported, and the domain service drops a reply that comes after the
+    request's deadline or after it cancelled the request (`erx_domain_mints`). The grant or
+    facet minted for a dropped reply stays alive and exported to its grantee until the
+    connection between the two domains ends (the network grant, and a `data` or `system` grant of
+    the storage domain to any domain but the system domain) or the serving domain ends (the
+    storage domain's `storage_ctl` facet, which ends only with its mint, and its `data`
+    and `system` grants to the system domain), since no message withdraws a mint's answer.
+    The `system` mint answers no grant until its mount of the tree ends, so a slow
+    `system` window can make its first grants miss the 10 s deadline
+    ([docs/track/performance](docs/track/performance), the `system` mount's boot cost).
+    Give the domain service a withdrawal it sends the mint for every request it stops
+    waiting on, or have each grant end unless the grantee claims it within the deadline.
+    """).
+  see(target: "docs/track/performance/README.md").
+  tag(name: :bug).
+}

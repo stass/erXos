@@ -1,0 +1,17 @@
+item(id: :erlang_apps_erx_memdraw_src_erx_chan_erl, title: "`erlang/apps/erx_memdraw/src/erx_chan.erl`, `display/memdraw/erx_memdraw.c`...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_memdraw/src/erx_chan.erl`, `display/memdraw/erx_memdraw.c`,
+    `erlang/apps/erx_fb/src/erx_virtio_gpu_core.erl`, [Windows and
+    buffers](design-display.md#windows-and-buffers): the 4 bytes past a buffer's rows are stated by hand in
+    three places: `erx_chan:bytes/3` (`+ 4`), `erx_memdraw_wrap` (`sizeof(ulong)`) and `region_size/1` (its own
+    `WORD_PAST_ROWS`, 8). A change to libmemdraw's load width would make the window admit presents the wrap
+    refuses. Add a limit such as `windows_buffer_tail` to `abi/services/windows.txt`; `erx_chan:bytes/3` uses it,
+    `erx_memdraw_wrap` uses it under `_Static_assert(ERX_WINDOWS_BUFFER_TAIL >= sizeof(ulong))`, and
+    `region_size/1` calls `erx_chan:bytes/3` (with `erx_chan` added to the module lists of
+    `test/host/erx_virtio_gpu_core_test.rb` and `tools/fuzz/erx_virtio_gpu_core.rb`). Add a property test that
+    `erx_window:check/2` admits a present exactly when `erx_memdraw:wrap/4` accepts it, over random sides, every
+    supported depth and offsets near the area's end.
+    """).
+  see(target: "docs/design-display.md#windows-and-buffers").
+  tag(name: :stopgap_replacement).
+}

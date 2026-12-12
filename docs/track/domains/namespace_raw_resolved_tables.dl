@@ -1,0 +1,13 @@
+item(id: :namespace_raw_resolved_tables, title: "Namespace, raw and resolved tables", severity: :medium) {
+  body(text: """
+    Namespace, raw and resolved tables (`prim_file:erx_mounts/0` and `erx_table/0`): only
+    `erx_ns` may read the raw mounts and every resolution must read the resolved table, and nothing
+    checks either; a resolution of the raw table meets `{facet, _, _}` and fails with `function_clause`
+    in `erx_on/2`. Add a build check that only erx_ns.erl calls `erx_mounts/0`, as
+    test/host/ns_writers_test.rb does for the term's writers, and a facet case in
+    test/integration/prim_file_compare.erl through the real `prim_file`. `erx_table/0` also rebuilds
+    the table's list at every lookup, facets or not; return it unchanged when it holds no facet. The
+    `mount` command shows a facet as the grant it resolved to, or `ended`, never by its name.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,12 @@
+item(id: :qemu_virt_display_domain_row, title: "QEMU virt's display domain row", severity: :medium) {
+  body(text: """
+    QEMU virt's display domain row (`config/manifest/development.txt` and `qemu-virt-development.txt`;
+    [design-display.md](design-display.md#the-display-device)): the display domain holds the `display` unit
+    (the transport page of the virtio-gpu, keyboard and tablet transports and five spare ones), on the `display` share's 100 mcpu with 24 MiB, the
+    `display_domain` suite's unmeasured figures; size both from a measurement of the domain driving a screen. No
+    boot of the development image attaches a gpu (`tools/erx boot` included), so the domain runs there without a
+    screen, and no session is granted the display.
+    """).
+  see(target: "docs/design-display.md#the-display-device").
+  tag(name: :stopgap_replacement).
+}

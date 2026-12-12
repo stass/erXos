@@ -1,0 +1,10 @@
+item(id: :domain_service_configured_domain_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a configured domain...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`
+    (`start_configured/2`, `restart/6`): a configured domain that fails to start, or ends
+    beyond its restart intensity, is held like any other, also when the manifest marks it `required`,
+    which `configured/0` does not report yet; design-system.md has a required domain end the
+    machine as a fault would. Report the mark and end the machine on it.
+    """).
+  tag(name: :bug).
+}

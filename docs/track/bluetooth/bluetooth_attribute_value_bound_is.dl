@@ -1,0 +1,8 @@
+item(id: :bluetooth_attribute_value_bound_is, title: "Bluetooth, `erlang/apps/erx_bt_client/src/erx_gatt.erl`: the attribute value bound is...", severity: :low) {
+  body(text: """
+    Bluetooth, `erlang/apps/erx_bt_client/src/erx_gatt.erl`: the attribute value bound is the
+    literal 512 rather than an ABI limit; the client fuzz target's third seeded fault is anchored on
+    that text and moves with it.
+    """).
+  tag(name: :bug).
+}

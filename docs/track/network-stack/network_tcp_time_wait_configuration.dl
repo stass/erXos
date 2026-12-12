@@ -1,0 +1,10 @@
+item(id: :network_tcp_time_wait_configuration, title: "network, TCP TIME-WAIT: a configuration change that leaves no path to the peer keeps...", severity: :low) {
+  body(text: """
+    network, TCP TIME-WAIT (`erx_tcp_conn`, configured/1): a configuration change that
+    leaves no path to the peer keeps the old path and its `loopback` flag, so a connection
+    between two of the machine's own addresses whose address is then deleted still takes the
+    20 ms TIME-WAIT, where FreeBSD's `in_localip` would now answer false and give 2MSL. Clear
+    the flag when the path cannot be rebuilt. No remote peer can cause it.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,16 @@
+item(id: :programs_join_export_entry_at_dev, title: "programs, the join of the export and an entry at `/dev`", severity: :medium) {
+  body(text: """
+    programs, the join of the export and an entry at `/dev` (`erx_prog_handler_core:joined/3`):
+    with an entry there, a grant such as root's session's device tree or a narrowing's `within [/dev]`,
+    each of the export's names is a mount point of the table a resolution walks, and erx_path and
+    prim_file take every top for a directory (`erx_path:last/2`, `prim_file:erx_open_top/1`). So an
+    `lcreate` of `/dev/null`, which liberx sends for any `O_CREAT` (`fopen("/dev/null", "w")`, a native
+    shell's `>/dev/null`), answers `eisdir` (`eexist` under `O_EXCL`), where design-files.md ("Where the
+    export and a grant meet") has a create of an existing device open it; a `mkdir` answers `eexist` and
+    a rename or `rmdir` `ebusy`, where the design has `eacces` and `eperm`. With no entry at `/dev` the
+    export's `/dev` is one entry and its tree answers them as designed. Fix the class with a failing host
+    test first: a top whose root is a file opens as an existing file on a create without `O_EXCL`, or the
+    join places the export's names without making them tops.
+    """).
+  tag(name: :bug).
+}

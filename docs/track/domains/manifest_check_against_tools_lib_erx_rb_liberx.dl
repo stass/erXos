@@ -1,0 +1,6 @@
+item(id: :manifest_check_against_tools_lib_erx_rb_liberx, title: "manifest check, `tools/lib/erx/manifest.rb` against `liberx/system/dom_core.c`...", severity: :medium) {
+  body(text: """
+    manifest check, `tools/lib/erx/manifest.rb` against `liberx/system/dom_core.c` `dom_grant_fits` (:222, used at :494): the domain library holds a session's CPU grant within its principal's, but the Ruby manifest check does not, so a manifest whose session share exceeds the users share passes the build and is refused at boot (only the C planner in `dom_planner_test.rb` caught it when the users share dropped to 0.9). Two implementations of one rule; fix by construction: one source the C planner and the Ruby check both take, or the check runs the planner.
+    """).
+  tag(name: :bug).
+}

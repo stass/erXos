@@ -1,0 +1,12 @@
+item(id: :pin_control_service_unheld_pin_dev_gpio, title: "pin control, `/dev/gpio`: the `gpio` service of `erx_pins`, `erx_hold`, an unheld pin...", severity: :medium) {
+  body(text: """
+    pin control, `/dev/gpio` ([design-header-io.md](design-header-io.md#devgpio); plan.md 1b-I (e), package
+    4): the `gpio` service of `erx_pins`, `erx_hold`, an unheld pin taken only when it reads idle,
+    edge events, the LED and the button. QEMU `raspi4b` keeps none of the detect enables
+    ([research-qemu-raspi4b-pins.md](research-qemu-raspi4b-pins.md)), so on the model an `edge` line answers `eio` and
+    `event` reports nothing; how the QEMU suite's edge cases treat the model is settled with them.
+    """).
+  see(target: "docs/design-header-io.md#devgpio").
+  see(target: "docs/research-qemu-raspi4b-pins.md").
+  tag(name: :planned_feature).
+}

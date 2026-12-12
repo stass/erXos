@@ -1,0 +1,23 @@
+item(id: :file_core_port_wiring, title: "files, the core's port is told apart in each driver callback", severity: :high) {
+  body(text: """
+    The core's port is built: a dedicated port of the program driver, opened at the first
+    image's start, is the hand-on queue's one taker and sender, and lets an image's data area
+    go at its end; the file thread only steps and triggers it, and refuses a gate message that
+    is not a plain message with no item ("The core's port is one port of the program driver").
+    The owner's reply comes by `erx_file:reply/2`, a NIF call into the core that needs no port,
+    so an image that ends with a record held frees its index once that record is answered,
+    and a reply rings the doorbell of its own record's image, under the core's lock. The core's port is told
+    apart from a program's port by its data in each driver callback, which a callback added
+    later must repeat; one dispatch on a kind tag would make that hold by construction.
+    The join's review left these Mediums: Fiasco's call stub retries after both `Canceled` and
+    `R_canceled` for every gate, delivering a taken call twice and keeping an `Exr_cancel` from
+    interrupting `erx_ipc_call`, with no guest test (`liberx/backend/fiasco/service_stubs.c`);
+    the data area's layout (`ERX_PROG_DATA_CELLS_BYTES`, the slot offset) is hand-written in
+    `include/erx/file_core.h`, not generated from the ABI; and `erx_file_image_start` still
+    takes a hand-built area, so `erx_file_area_of`'s size check is optional rather than the one
+    way in.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-file-requests.md#the-serving-core").
+  see(target: "docs/design-file-requests.md#the-file-gate-and-the-file-thread").
+}

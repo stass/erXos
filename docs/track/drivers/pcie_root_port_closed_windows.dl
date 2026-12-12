@@ -1,0 +1,12 @@
+item(id: :pcie_root_port_closed_windows, title: "PCIe, a root port's closed windows", severity: :medium) {
+  body(text: """
+    PCIe, a root port's closed windows (`erx_pcie_plan`, [design-pcie.md](design-pcie.md#root-ports)): the
+    plan closes a root port's I/O and prefetchable windows by writing base above limit, but a root port that implements
+    neither window reads those registers as zero and never reads as its target: every walk lowers it to quiet, cutting
+    off the bus below it, and its plan ends `stuck`, so a restart would disturb running functions. Whether
+    QEMU's `pcie-root-port` and the BCM2711's root port implement both is unverified; probe B4 and the `pcie` suite
+    settle it, and a window a root port lacks then drops out of its target.
+    """).
+  see(target: "docs/design-pcie.md#root-ports").
+  tag(name: :bug).
+}

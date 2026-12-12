@@ -1,0 +1,10 @@
+item(id: :shell_erlang_file_utilities, title: "shell, the Erlang file utilities", severity: :medium) {
+  body(text: """
+    shell, the Erlang file utilities (`erlang/apps/erx_shell/src/erx_cmd_*.erl`): `echo`, `cat`, `ls`,
+    `pwd`, `mkdir`, `rm`, `mv`, `cp` and `chmod` are erXos's own and replace toybox's applets of those names, but each
+    takes only a few of FreeBSD's flags (`ls -1adl`, `mkdir -p`, `rm -rf`, `chmod -R`; no `ls -R`, `cp -R`, `mv -i`,
+    `chmod -fhv` and the like). Grow each toward
+    FreeBSD's utility, flag by flag, with FreeBSD's manual page as the reference and a test per flag.
+    """).
+  tag(name: :bug).
+}

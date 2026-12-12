@@ -1,0 +1,12 @@
+item(id: :image_build_apps_row_grown_by_machine, title: "image build, the apps row grown by a machine's added RAM", severity: :low) {
+  body(text: """
+    image build, the apps row grown by a machine's added RAM (`ProductionImage::Machine.of_ram`,
+    `tools/erx boot --memory-mib`): QEMU virt's larger test machine gives apps its added RAM through the
+    manifest's `apps` row. Delete that path, keeping only the raspi4b model's shrink, once the `users` pool
+    sizes app memory from the machine at boot ([design-app-model.md](design-app-model.md#memory), step 9
+    of [its order of work](plan.md#order-of-work-app-model)).
+    """).
+  see(target: "docs/design-app-model.md#memory").
+  see(target: "docs/plan.md#order-of-work-app-model").
+  tag(name: :stopgap_replacement).
+}

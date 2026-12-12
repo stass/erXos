@@ -1,0 +1,10 @@
+item(id: :fiasco_boot_two_cases_verification_table, title: "Fiasco boot, `tools/lib/erx/boot_image_check.rb`: two cases of the verification table...", severity: :medium) {
+  body(text: """
+    Fiasco boot, `tools/lib/erx/boot_image_check.rb`: two cases of the
+    verification table are not run on QEMU: a single file whose header asks QEMU to
+    place it away from `bootstrap`'s link address, and a boot with the validator
+    removed. The first needs the harness to expect a deadline, the second a seeded
+    first stage.
+    """).
+  tag(name: :bug).
+}

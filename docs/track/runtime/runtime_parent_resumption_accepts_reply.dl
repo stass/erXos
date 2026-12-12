@@ -1,0 +1,8 @@
+item(id: :runtime_parent_resumption_accepts_reply, title: "runtime, `erx_path.erl`: a parent's resumption accepts a reply whose kinds are all...", severity: :low) {
+  body(text: """
+    runtime, `erx_path.erl`: a parent's resumption accepts a reply whose kinds are all directories and that
+    ends in an error, answering the error where the design says `eio`. Accept only the directory's kinds plus one
+    `link`.
+    """).
+  tag(name: :bug).
+}

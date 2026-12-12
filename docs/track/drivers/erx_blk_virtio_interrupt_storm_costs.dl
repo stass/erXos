@@ -1,0 +1,6 @@
+item(id: :erx_blk_virtio_interrupt_storm_costs, title: "erx_blk_virtio: an interrupt storm costs a scheduler, bounded by the device's rate", severity: :low) {
+  body(text: """
+    erx_blk_virtio: an interrupt storm costs a scheduler, bounded by the device's rate (Phase 1 residual).
+    """).
+  tag(name: :planned_feature).
+}

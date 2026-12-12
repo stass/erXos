@@ -1,0 +1,11 @@
+item(id: :hostlink_malformed_keeps_bridge_fid, title: "hostlink, a malformed `Tclunk` keeps the bridge's fid", severity: :low) {
+  body(text: """
+    hostlink, a malformed `Tclunk` keeps the bridge's fid (`erx_hostlink_9p.erl`, `refused/2`):
+    the bridge answers a request the codec refuses on a free tag `einval` and changes no fid, so a
+    `Tclunk` or `Tremove` the codec refuses leaves the bridge's fid and its owner's open in place, where
+    clunk(5) says the fid ends whatever the outcome. The host's fids stay bounded by the bridge's pool.
+    Have the bridge end its own fid for any `Tclunk` or `Tremove` whose fid it can read, through a
+    header peek the generated codec offers.
+    """).
+  tag(name: :bug).
+}

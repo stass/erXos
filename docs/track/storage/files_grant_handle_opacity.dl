@@ -1,0 +1,13 @@
+item(id: :files_grant_handle_opacity, title: "files, a grant handle's opacity", severity: :low) {
+  body(text: """
+    files, a grant handle's opacity (`erlang/apps/erx_files/src/erx_fs.erl`, `grant_handle()`):
+    design-files.md ("A grant handle is built by its starter") rests a handle's tree on
+    `erx_fs:grant_handle()` being opaque, "so Dialyzer refuses any other construction", but no gate runs
+    Dialyzer, and `erx_ns:checked/2` and `erx_prog_handler_core:window_dev/2` take a handle apart outside
+    `erx_fs`. Run Dialyzer over the modules that take a handle, or have `erx_fs` own every reading of one,
+    as `erx_fs:handle_tree/1` does, with a build check that no other module destructures it, as the
+    `erx_ident` item of [docs/track/domains](docs/track/domains) has for identifiers.
+    """).
+  see(target: "docs/track/domains/README.md").
+  tag(name: :bug).
+}

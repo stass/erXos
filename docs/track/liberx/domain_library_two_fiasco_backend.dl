@@ -1,0 +1,11 @@
+item(id: :domain_library_two_fiasco_backend, title: "domain library, `liberx/system/dom_apply.c`: two Fiasco backend details reach...", severity: :medium) {
+  body(text: """
+    domain library, `liberx/system/dom_apply.c`: two Fiasco backend details reach permanent
+    code: the fault thread's `erx_dom_lib_take` uses the Fiasco backend's `erx_ipc_wait(deadline,
+    *label)` before the target receive signature is settled (the `erx_ipc_wait` item above),
+    and the boot image is named by 0, the root's name for Fiasco's whole archive, in `erx_image_slice` and
+    `erx_image_map`;
+    `erx_dom_held_t` should hold the image's handle.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :files_erofs_reader_decoding_per, title: "files, the EROFS reader's decoding per operation", severity: :low) {
+  body(text: """
+    **files, the EROFS reader's decoding per operation** (`erx_erofs`, `erx_verity`, [design-storage.md](design-storage.md#reading-erofs-images)): `erx_verity`'s cache serves the blocks, but every operation still decodes its names' inodes and searches their directory blocks again, an open file (`erx_erofs_file`, `erx_erofs_tree` for the `system` tree) walks its names again per read, the `system` tree's directory open resolves each entry's path from the root, the superblock's CRC-32C runs bit by bit in Erlang at each mount, and `erx_verity` sends one window request per 4 KiB block (the window's max_sectors on virtio is one block; the SD host takes two). Settled by operations a second over a release image on the host's stock OTP, and by the app domain's start on the Pi 4 against root's session; fixes: an open file keeping its inode, and window requests of max_sectors.
+    """).
+  see(target: "docs/design-storage.md#reading-erofs-images").
+}

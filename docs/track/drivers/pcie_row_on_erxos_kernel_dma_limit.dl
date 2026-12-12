@@ -1,0 +1,12 @@
+item(id: :pcie_row_on_erxos_kernel_dma_limit, title: "PCIe, the row's `dma_limit` on erXos's kernel", severity: :medium) {
+  body(text: """
+    PCIe, the row's `dma_limit` on erXos's kernel ([design-kernel.md](design-kernel.md#dma-and-the-iommu),
+    [design-pcie.md](design-pcie.md#dma)): design-pcie.md cuts a function's windows on erXos's kernel at its
+    row's `dma_limit`, a ceiling on CPU addresses, but design-kernel.md's `erx_dma_ranges` takes only the device's
+    own address width and nothing there carries the row's ceiling to the function's resource; design the carrier
+    before the kernel gives PCIe functions memory.
+    """).
+  see(target: "docs/design-kernel.md#dma-and-the-iommu").
+  see(target: "docs/design-pcie.md#dma").
+  tag(name: :bug).
+}

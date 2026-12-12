@@ -1,0 +1,11 @@
+item(id: :domain_library_boot_pair_liberx_backend, title: "domain library, `liberx/backend/fiasco/runtime_entry.c`: the boot pair and the...", severity: :low) {
+  body(text: """
+    domain library, `liberx/backend/fiasco/runtime_entry.c` (`library_up`): the boot pair
+    (`lib.boot`) and the writable `device_records` are set beside the view rather than by its
+    constructor, so a constructor that forgets either fails a creation (an unnamed pair) or
+    dereferences NULL (records); `erx_boot_pair_words` also writes a pair
+    `erx_boot_pair_valid` would refuse. Pass both to `erx_dom_view_build`, and refuse an invalid
+    pair there.
+    """).
+  tag(name: :bug).
+}

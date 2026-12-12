@@ -1,0 +1,9 @@
+item(id: :tools_two_copies_root_physical_record, title: "tools, two copies of the root's physical record selection", severity: :medium) {
+  body(text: """
+    tools, two copies of the root's physical record selection: `physical_paths` and `held_record_words` in
+    `tools/lib/erx/production_image.rb` restate `device_kind` and `line_uart_read` of
+    `liberx/backend/core/boot_manifest.c` for `record_words`, so a new physical record kind changes both and only a
+    production boot's `erts-start` checkpoint compares them. Count from a host build of `devices_read`.
+    """).
+  tag(name: :planned_feature).
+}

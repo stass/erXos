@@ -1,0 +1,10 @@
+item(id: :shell_key_relay_reports_for_line_just, title: "shell, `erx_shell_jobs`: a key the relay reports for the line just before `erl`'s...", severity: :low) {
+  body(text: """
+    shell, `erx_shell_jobs`: a key the relay reports for the line just before `erl`'s
+    `{above, true}` stops or ends the line while the Erlang shell, led by its own group, runs on.
+    Every exported step of the table settles on its own; one dispatching entry that always settles
+    would make the rule hold for steps added later. `fg` resumes the job before the relay gives it
+    the terminal.
+    """).
+  tag(name: :bug).
+}

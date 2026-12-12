@@ -1,0 +1,12 @@
+item(id: :benchmarks_comparison_session_gaps, title: "benchmarks, the comparison session's gaps", severity: :low) {
+  body(text: """
+    benchmarks, the comparison session's gaps (`tools/lib/erx/bench_session.rb`,
+    [design-bench.md](design-bench.md#a-comparison-session)): the full form is not built: every guest is built
+    with the landing profiles only and a session boots one round, so the full form (three rounds at the full
+    profiles' sizes) waits for guests built with those sizes; and a boot whose guest raises (a QEMU or transcript timeout) is a note and no record, where the design's
+    `timed_out` status would record its unreported cells, which needs `BenchMeasurement.boot` to mark them
+    `timed_out` from a partial serial log.
+    """).
+  see(target: "docs/design-bench.md#a-comparison-session").
+  tag(name: :major_initiative).
+}

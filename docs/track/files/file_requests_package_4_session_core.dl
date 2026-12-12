@@ -1,0 +1,36 @@
+item(id: :file_requests_package_4_session_core, title: "files, file requests package 4: the session's file core in C, for 0.2", severity: :high) {
+  body(text: """
+    files, package 4 of [plan.md](plan.md#order-of-work-file-requests), the
+    session's file core in C with its file gate, which release 0.2 takes (decision 7): the record's
+    C layouts generated from `abi/protocols/file.txt` with their decoder fuzz target, the message
+    gates on Fiasco, the one C resolver, the core with its file thread, slots and reply cells, the
+    descriptions in the core, `/tmp`'s tree in the core, and `prim_file` on the core. Not built:
+    `erx_ipc_call` and `erx_ipc_reply_wait` answer `ERX_ENOTSUP` on Fiasco, `/tmp` is served by
+    `erx_ramfs`, paths resolve in `erx_path` and descriptions are `erx_file_description`
+    processes. The core's skeleton is built and tested on the host alone (`liberx/erx_file_core.c`,
+    `test/host/erx_file_core_test.rb`): the image table with each image's incarnation, the request
+    slots' states, the records in flight and a reply published into its cell, every record carried
+    to the session's Erlang, a reply taken in one piece and exact, and a record its carrier
+    could not deliver finished as `EIO`. ERTS's file thread
+    (`otp/erts/emulator/sys/erxos/erx_file_thread.c`) is in ERTS's build and starts with the
+    runtime: it reads its own handle with `erx_thread_self`, lays the core out at the first
+    image's start, steps the core at the file gates and carries a record to its image's port
+    owner, the image's cookie in the core. A data area is its reply cells, then its slots, as
+    `include/erx/file_core.h` alone states for the port driver, the file thread and `liberx`. The
+    port driver makes each image's file gate, starts the image in the core over its mapped area
+    with the gate bound to the file thread, passes the gate with the right to call alone, and ends
+    the image in the core before it unmaps the area; the startup message's `file_gate` names the
+    gate. Not built: the handler's answer through the port, `liberx`'s file call and cell wait,
+    and every file call on the gate, `fstat` first; until they are, every file call stays on the
+    channel. An extended
+    attribute's value is bounded by what its record's slot leaves (decision 20), and no writer
+    of a `setxattr` answers `e2big` yet.
+    """).
+  see(target: "docs/design-file-requests.md#the-file-record").
+  see(target: "docs/design-file-requests.md#the-records-binary-form").
+  see(target: "docs/design-file-requests.md#open-decisions").
+  see(target: "docs/design-file-requests.md#security").
+  see(target: "docs/design-file-requests.md#tests").
+  see(target: "docs/design-fiasco.md#message-gates").
+  tag(name: :planned_feature).
+}

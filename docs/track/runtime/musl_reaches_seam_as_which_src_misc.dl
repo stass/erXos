@@ -1,0 +1,9 @@
+item(id: :musl_reaches_seam_as_which_src_misc, title: "musl, `musl/src/misc/uname.c`: `uname(3)` reaches the seam as `SYS_uname`, which...", severity: :low) {
+  body(text: """
+    musl, `musl/src/misc/uname.c`: `uname(3)` reaches the seam as `SYS_uname`, which answers `ENOSYS`.
+    It should fill `struct utsname` from `erx/abi.h`'s `ERX_UNAME_SYSNAME_STRING`, `ERX_UNAME_RELEASE_STRING` and
+    `ERX_ARCH_MACHINE_STRING`, and the node name from the host part of the boot information's node name, which the shell's `uname`
+    (`erlang/apps/erx_shell/src/erx_cmd_uname.erl`) reads as init's `-sname` or `-name`, with no value of its own; `docs/design-shell.md`, "Text commands".
+    """).
+  tag(name: :stopgap_replacement).
+}

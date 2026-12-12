@@ -1,0 +1,7 @@
+item(id: :network_local_round_trip_per_call, title: "network, the local round trip per call through the socket process", severity: :medium) {
+  body(text: """
+    **network, the local round trip per call through the socket process** ([design-network-stack.md](design-network-stack.md#the-socket-process)): a request-reply costs four local messages in the owner's domain and one lane crossing each way. A build with a reply per piece cost 8 percent on rr-64 (13,824 against 15,065 transactions a second, FreeBSD x86-64 test host, stock OTP 29; `~/erxos-history` `net-bench/1be-p9a`); a send-credit hack ([the bench](design-network-stack.md#the-socket-process-exploration-and-two-domains); `net-sendcredit-hack-2026-11-10/`) cut rr-64's CPU per transaction 4.0 percent at `+S 1:1` and 7.9 percent at default flags. Settled by the bench's QEMU part when the package is built: rr-64 and a 64 MiB send with the owner in a test domain under HVF against master, counting lane crossings per transaction and outlet refusals. The hop itself is removed only when measured: within one domain on a standalone `erx_net` release, and as native code only if cross-domain measurement shows the owner's side among the larger costs (the design's decisions 16 and 17).
+    """).
+  see(target: "docs/design-network-stack.md#the-socket-process").
+  see(target: "docs/design-network-stack.md#the-socket-process-exploration-and-two-domains").
+}

@@ -1,0 +1,6 @@
+item(id: :find_act_palette_time_appear, title: "find and act, the palette's time to appear", severity: :medium) {
+  body(text: """
+    **find and act, the palette's time to appear.** A palette opened by key or gesture ([design-find-act.md](design-find-act.md#performance)) makes a window, allocates its buffer from the session's pixel area, lays out and draws with the Erlang renderer and waits for the first present, all after the key. Settled by the bound key's down record to the first present's answer, under HVF and TCG at one CPU and on a Pi 4 by hand. Fixes: one palette window per display kept hidden between uses; a first frame drawn from the entries before member listings answer.
+    """).
+  see(target: "docs/design-find-act.md#performance").
+}

@@ -1,0 +1,14 @@
+item(id: :erlang_apps_erx_uart_src_erx_hostlink, title: "`erlang/apps/erx_uart/src/erx_hostlink_web.erl`, `tools/lib/erx/web_server.rb`, The...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_uart/src/erx_hostlink_web.erl`, `tools/lib/erx/web_server.rb`,
+    [The host tool's front end](design-web.md#the-host-tools-front-end): a restart of the web domain ends the
+    system domain's facet with the relay (`exit(shutdown)`), and the session drops the facet's number without
+    telling the host. The host tool keeps the dead number: every later call is answered `{error, noproc}`, a reply
+    rather than a link failure, so each new WebSocket is refused with 503 until the host link breaks or `erx web`
+    restarts, and an open one stays open while its browser answers the tool's pings. Give the host a signal (a
+    cast of `{web_closed, C, down}` for each connection the facet relayed before it exits, and the host tool
+    reopening the facet on `noproc`), with a host test that ends the relay under an open connection.
+    """).
+  see(target: "docs/design-web.md#the-host-tools-front-end").
+  tag(name: :stopgap_replacement).
+}

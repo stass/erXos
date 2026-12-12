@@ -1,0 +1,6 @@
+item(id: :production_image_otp_musl_archives_are, title: "production image, `tools/lib/erx/production_image.rb`: OTP's and musl's archives are...", severity: :medium) {
+  body(text: """
+    production image, `tools/lib/erx/production_image.rb`: OTP's and musl's archives are attributed whole, though `libz`, `libzstd`, `libepcre` and `libryu` carry their own licenses. `libbeam.a`'s asmjit objects, in the BeamAsm flavour, are the one exception, by a hand-written case in `emulator_attribution` (`EMULATOR_ARCHIVE`) that nothing checks against the build; and the objects of the imports `libbeam.a` holds beside ERTS's (ctaes, Monocypher, libmemdraw and FreeBSD's `sha256c`, in `otp/erts/emulator/Makefile.in`'s `OS_OBJS`) carry no notice of their own in its attribution. Replace the case with one table of the imports each archive holds, take each import's grant and notice from `config/provenance/import-notices.json`, and check the archive's members at pack time, as `CoreArchive::Built.objects` does for the boot cores.
+    """).
+  tag(name: :stopgap_replacement).
+}

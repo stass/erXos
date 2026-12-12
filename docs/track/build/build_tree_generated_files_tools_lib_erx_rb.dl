@@ -1,0 +1,11 @@
+item(id: :build_tree_generated_files_tools_lib_erx_rb, title: "build tree of generated files, `tools/lib/erx/generated.rb`", severity: :medium) {
+  body(text: """
+    build tree of generated files, `tools/lib/erx/generated.rb`: whether `build/gen/` is current when a
+    compiler reads it rests on the process entry having run `Generated.ensure` (tools/erx before it loads its
+    libraries, `test/fixtures/generated_tree.rb` in tests, each standalone script), because `Generated.path` and
+    `include_flags` are pure functions of a root. A test or script that skips it compiles against a stale tree. Make it
+    hold by construction: ensure returns a tree value (output root, paths, include flags, the stamp's outputs) that
+    build libraries take instead of a root, or readers check the stamp (no regeneration) and refuse a stale tree.
+    """).
+  tag(name: :bug).
+}

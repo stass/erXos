@@ -1,0 +1,10 @@
+item(id: :proc_tree_docs_design_live_md, title: "`docs/design-live.md` The /proc tree", severity: :low) {
+  body(text: """
+    `docs/design-live.md` [The /proc tree](design-live.md#the-proc-tree): the name encoding writes "every
+    byte outside `A`-`Z`, `a`-`z`, `0`-`9` and `_+,:=@-`, and a leading `.`" as `%XX`; `.` is outside that set, so
+    the leading-`.` clause says nothing, unless `.` was meant to stay plain after the first byte. `erx_schema`
+    follows the letter (every `.` is `%2E`); settle it before `erx_procfs` writes names.
+    """).
+  see(target: "docs/design-live.md#the-proc-tree").
+  tag(name: :bug).
+}

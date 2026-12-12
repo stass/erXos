@@ -1,0 +1,6 @@
+item(id: :network_connection_first_send_waits_for, title: "network, a connection's first send waits for the first contact", severity: :low) {
+  body(text: """
+    **network, a connection's first send waits for the first contact** ([design-network-stack.md](design-network-stack.md#the-socket-process)): the first send credit follows the socket process's first message, so a `send` right after `connect` or `accept` waits one lane round trip. Settled by `connect` to the first byte at the peer on QEMU under HVF, against an open's answer carrying the first send credit, the change to make if a connection-per-request workload shows the wait.
+    """).
+  see(target: "docs/design-network-stack.md#the-socket-process").
+}

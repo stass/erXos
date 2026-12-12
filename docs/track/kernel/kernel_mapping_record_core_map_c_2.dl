@@ -1,0 +1,10 @@
+item(id: :kernel_mapping_record_core_map_c_2, title: "Kernel mapping-record core, `kernel/core/map.c`", severity: :low) {
+  body(text: """
+    Kernel mapping-record core, `kernel/core/map.c`: `erx_map_check` judges
+    a node's summary with the core's own `map_update`, so a bug in that function
+    shows only through the behaviour tests, not the check; and `MapModel` shares
+    the core's choice of which record a split reuses. Compute the summary a second
+    way in the check.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,13 @@
+item(id: :network_each_request_kind_closed_list, title: "network, `erx_net_client`: each request kind's closed list of errors is a hand-written...", severity: :medium) {
+  body(text: """
+    network, `erx_net_client` (`erx_sock_admit:result/2`; design-network-stack,
+    "Untrusted input"): each request kind's closed list of errors is a hand-written copy of
+    what the network side's paths (`erx_net_frame:path/3`, `udp/5`, `echo/5`, `erx_net_tx`)
+    can return, and the `erx_net_admit` fuzz target checks it against a second copy, so an
+    error missing from both closes the socket as a protocol break where stock answers the
+    error (a broadcast send's `eacces` did). Have each network-side socket map its errors
+    into the closed list at its one reply site, total over the specs it calls, or generate
+    both from `abi/services/net.txt` with the request validators.
+    """).
+  tag(name: :bug).
+}

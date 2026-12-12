@@ -1,0 +1,8 @@
+item(id: :network_fuzz_target_has_no_field_oracle, title: "network, `erx_dhcp4_wire_fuzz`: the fuzz target has no field oracle: pkt has no DHCP...", severity: :low) {
+  body(text: """
+    network, `erx_dhcp4_wire_fuzz`: the fuzz target has no field oracle: pkt has no DHCP
+    decoder, so its judge reads the options itself (joined bytes, and its own reading of options 15
+    and 121) instead.
+    """).
+  tag(name: :bug).
+}

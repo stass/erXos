@@ -1,0 +1,9 @@
+item(id: :liberx_program_layer_test_fixtures_prog, title: "liberx program layer, `test/fixtures/prog_channel_driver.c`", severity: :medium) {
+  body(text: """
+    liberx program layer, `test/fixtures/prog_channel_driver.c`: the driver's reader polls,
+    so no case proves the ring a stream owes the session before its closed wait (`room_wait`'s
+    `ring_owed`), and no threaded case runs two streams of one length beside whole senders. Make
+    `large` read only after a ring, seed the dropped ring, and add a two-stream case like `two`.
+    """).
+  tag(name: :bug).
+}

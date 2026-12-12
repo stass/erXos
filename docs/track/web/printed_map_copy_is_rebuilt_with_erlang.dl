@@ -1,0 +1,10 @@
+item(id: :printed_map_copy_is_rebuilt_with_erlang, title: "`erlang/apps/erx_web_line/src/erx_web_value.erl`: a printed map's copy is rebuilt with...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_web_line/src/erx_web_value.erl`: a printed map's copy is rebuilt with `maps:from_list`, so
+    its print order can differ from the term's: a map of more than 32 keys cut to 32 or fewer prints sorted where
+    the term prints in hash order, and a huge integer key shortened by `leading/1` can sort before a smaller key.
+    Copy a map as its pairs in the term's own print order, with a property test comparing the copy's print with
+    the term's.
+    """).
+  tag(name: :stopgap_replacement).
+}

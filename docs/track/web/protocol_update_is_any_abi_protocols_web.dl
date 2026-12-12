@@ -1,0 +1,9 @@
+item(id: :protocol_update_is_any_abi_protocols_web, title: "`abi/protocols/web.txt`, The protocol: an `event`'s and an update's `ui_record` is any...", severity: :low) {
+  body(text: """
+    `abi/protocols/web.txt`, [The protocol](design-web.md#the-protocol): an `event`'s and an update's
+    `ui_record` is any ui.txt record of its length; each consumer must run ui.txt's reader on it. Calling the
+    generated event reader inside the codec would make "an accepted event is an event" hold by construction.
+    """).
+  see(target: "docs/design-web.md#the-protocol").
+  tag(name: :stopgap_replacement).
+}

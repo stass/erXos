@@ -1,0 +1,7 @@
+item(id: :fiasco_backend_part_object_musl_src, title: "Fiasco backend, `musl/src/internal/erxos/syscall.c`: `munmap` of part of an object's...", severity: :low) {
+  body(text: """
+    Fiasco backend, `musl/src/internal/erxos/syscall.c`: `munmap` of part of an object's mapping is `EINVAL` and
+    `mprotect` over one `ENOTSUP`, where FreeBSD does both; nothing reaches it until musl maps objects.
+    """).
+  tag(name: :stopgap_replacement).
+}

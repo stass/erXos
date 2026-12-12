@@ -1,0 +1,5 @@
+item(id: :storage_f2fs_room_rule_at_every_step, title: "storage, F2FS's room rule at every step", severity: :low) {
+  body(text: """
+    **storage, F2FS's room rule at every step.** `erx_f2fs_core:room/2` answers `erx_f2fs_plan:need/1` after every step: two allocator passes over the epoch's dirty nodes and dentry blocks (up to 512 each), the mount's position rule over the warm node log's section (`segs_per_sec` x 512 valid-map bits) and four walks of the free section list, about 32,000 entries on a 64 GB card with 2 MiB sections. Measure a 4 KiB write step's time on the host and on the Pi 4 with a nearly clean and a nearly full epoch. Fixes: a closed form for the sections a log takes for N blocks from its offset, shared with `allocate/3`, and a free count kept beside the list.
+    """).
+}

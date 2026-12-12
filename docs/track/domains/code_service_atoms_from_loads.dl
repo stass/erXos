@@ -1,0 +1,15 @@
+item(id: :code_service_atoms_from_loads, title: "code service, atoms from loads", severity: :medium) {
+  body(text: """
+    code service, atoms from loads (`erlang/apps/erx_code/src/erx_code.erl`):
+    `activate/1` makes each manifest name an atom before ERTS's loader checks it
+    against the module's bytes, so a load the loader refuses still leaves up to
+    `code_modules_max` atoms of at most 255 bytes, with no bound across loads; a holder of the
+    install facet can exhaust the system domain's atom table, sized by the
+    manifest's `atoms` (65,536 in the development manifest), and reset the
+    machine. A successful load also makes every atom of each module's atom table.
+    The fix reads the module name from the blob's atom chunk with a bounded pure
+    parser, with a fuzz target, and compares it as a binary before any atom is
+    made; the install facet's holders can already run code in the system domain.
+    """).
+  tag(name: :security_residual).
+}

@@ -1,0 +1,10 @@
+item(id: :overlay_idle_policy_whose_erlang_apps, title: "`erlang/apps/erx_display/src/erx_screen.erl`: the overlay and the idle policy, whose...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_display/src/erx_screen.erl`: the overlay and the idle policy, whose times are the display
+    domain's `display_idle_dim_s` and `display_idle_off_s` variables, are not built; the screen receives the input notice
+    from `erx_winfs` and ignores it, so no idle clock runs
+    ([The screen and its one path to the device](design-display.md#the-screen-and-its-one-path-to-the-device)).
+    """).
+  see(target: "docs/design-display.md#the-screen-and-its-one-path-to-the-device").
+  tag(name: :stopgap_replacement).
+}

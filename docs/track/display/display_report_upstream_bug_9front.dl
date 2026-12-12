@@ -1,0 +1,14 @@
+item(id: :display_report_upstream_bug_9front, title: "display, `display/libmemdraw/draw.c`: report the upstream bug to 9front", severity: :low) {
+  body(text: """
+    display, `display/libmemdraw/draw.c` (`readbyte`): report the upstream bug to 9front. Under an alpha-only read
+    of a replicated grey-and-alpha mask, `readbyte` wrote each pixel's grey into the alpha buffer; erXos's copy fixes it
+    (marked erXos, recorded in `display/libmemdraw/ORIGIN.md`).
+    primitives](design-display.md#verification-and-testing): the 9front build (`MemdrawBuild.oracle`) checks
+    only the shapes, under `SoverD`. Run `erx_memdraw`'s draws and loads against it too, and treat each of erXos's
+    edits listed in `display/libmemdraw/ORIGIN.md` as a documented difference with a test. One of those edits is an
+    upstream bug (`readbyte`'s alpha-only read of a replicated grey-and-alpha mask wrote grey into the alpha
+    buffer): a candidate report to 9front.
+    """).
+  see(target: "docs/design-display.md#verification-and-testing").
+  tag(name: :stopgap_replacement).
+}

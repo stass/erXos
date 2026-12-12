@@ -1,0 +1,12 @@
+item(id: :domain_service_service_trusts_erlang, title: "domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: the service trusts...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: the service
+    trusts every system-domain process. It acts on any `{domain_ended, Id, End, Record}` and
+    on a plain `{'EXIT', DomainPid, _}` message, so a forged one retires or stops a domain,
+    and a malformed forged report (an end kind `erx_domain_core:info/1` has no clause for, an
+    id that is not an integer) crashes the service, which ends the machine. Other domains cannot send either: their messages
+    arrive in the `erx_origin` envelope. Tag the library's reports with a secret the NIF
+    hands the registrant.
+    """).
+  tag(name: :bug).
+}

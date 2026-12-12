@@ -1,0 +1,11 @@
+item(id: :upstream_run_queues_wakeup_other_check, title: "upstream, the run queues' wakeup-other check", severity: :low) {
+  body(text: """
+    upstream, the run queues' wakeup-other check (`otp/erts/emulator/beam/erl_process.c`,
+    `wakeup_other_check`): stock OTP 29.1.2 lets a dirty queue's `int` counters grow until they wrap (its dirty
+    CPU calls are charged their elapsed time, and every dirty call at least 400 reductions), and for `+swt low`
+    and `very_low` shifts left by a negative count. erXos's copy fixes both (edit 70 of
+    [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)). Report it upstream.
+    """).
+  see(target: "docs/design-runtime.md#the-edits-outside-syserxos").
+  tag(name: :bug).
+}

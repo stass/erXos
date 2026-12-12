@@ -1,0 +1,12 @@
+item(id: :network_build_checks_tools_lib_erx_net, title: "network build checks, `tools/lib/erx/net_checks.rb`", severity: :medium) {
+  body(text: """
+    network build checks, `tools/lib/erx/net_checks.rb` (seq-wrap, atoms): the checks scan text
+    with a regex copy of Erlang's lexer and a list of literal spellings, so they miss the idiomatic wrap
+    `<<D:32/signed>> = <<(A - B):32>>`, a mask defined by a macro in a non-TCP header and used in a TCP
+    module, and an escaped quoted atom such as `'list\_to_atom'`. Tokenize with stock OTP's `erl_scan`
+    (integer and `bsl` tokens by value, atoms after unescaping; ErlangText could share it), flag `:32`
+    bit-syntax segments outside `erx_tcp_seq` and `erx_tcp_wire`, and consider refusing `file:consult`,
+    `erl_scan`, `erl_parse` and `io:read` in erx_net too. The lifted-segment record remains the real guard.
+    """).
+  tag(name: :bug).
+}

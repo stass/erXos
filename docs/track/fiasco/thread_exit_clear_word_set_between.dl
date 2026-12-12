@@ -1,0 +1,11 @@
+item(id: :thread_exit_clear_word_set_between, title: "Thread exit, `liberx/backend/fiasco/thread.c`: a clear word set between the reaper's...", severity: :medium) {
+  body(text: """
+    Thread exit, `liberx/backend/fiasco/thread.c` (`erx_fiasco_thread_set_clear_word`, `reaper_reap`):
+    a clear word set between the reaper's delete and its recycle is accepted, because the record stays used until
+    the recycle, and races the reaper's unlocked reads of `clear_word`, so the caller can get `ERX_OK` for a word
+    that is never cleared. No caller does it (musl sets the word before the start). Give the record the hosted
+    backend's ended state (`liberx/backend/hosted/thread.c`, `THREAD_ENDED`), set under the thread lock where the
+    reaper takes the word, and accept a clear word only for a created or started thread.
+    """).
+  tag(name: :bug).
+}

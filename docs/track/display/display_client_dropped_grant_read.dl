@@ -1,0 +1,10 @@
+item(id: :display_client_dropped_grant_read, title: "display client, a dropped grant's read", severity: :low) {
+  body(text: """
+    display client, a dropped grant's read (`erlang/apps/erx_win/src/erx_draw_conn.erl`, `handle_info/2`'s
+    `dropped` clause): the end of a grant that sent the connection reads forgets them but leaves the one of each file
+    already at the display there, so the next read of that file waits until a record answers the dead one, and that
+    record goes nowhere. Unreachable while the connection has one grant, which shares its life (`start_window/1`'s
+    link); sending the display a flush of each such read makes it hold without the shared life.
+    """).
+  tag(name: :bug).
+}

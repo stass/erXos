@@ -1,0 +1,10 @@
+item(id: :domain_service_identifiers_are_opaque, title: "domain service, `erlang/apps/erx_domain/src/erx_ident.erl`: identifiers are an opaque...", severity: :medium) {
+  body(text: """
+    domain service, `erlang/apps/erx_domain/src/erx_ident.erl`: identifiers are an
+    opaque type checked at `erx_ident:new/1`, and Dialyzer is the only check that no other
+    module builds one. design-system.md "Identifiers" has a build check over the system
+    domain's syntax trees fail on a record expression that builds a named record outside its
+    owning module; add it (as `tools/lib/erx/ns_writers.rb` checks its Erlang rules).
+    """).
+  tag(name: :bug).
+}

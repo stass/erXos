@@ -1,0 +1,8 @@
+item(id: :bluetooth_end_launch_window, title: "bluetooth, the end of the launch window", severity: :low) {
+  body(text: """
+    bluetooth, the end of the launch window (`erx_bt_hci_core`, "The launch"): bytes the reader read
+    just before `bt_patch_launch_ms` passed but delivered after the wake-up are split as H4; a stray octet
+    then stops the bring-up, and the group's paced restart downloads the patch again (about 8 s).
+    """).
+  tag(name: :bug).
+}

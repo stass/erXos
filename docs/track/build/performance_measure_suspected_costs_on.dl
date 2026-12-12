@@ -1,0 +1,11 @@
+item(id: :performance_measure_suspected_costs_on, title: "performance: measure the suspected costs on the performance watch list, each with the...", severity: :medium) {
+  body(text: """
+    performance: measure the suspected costs on the
+    [performance watch list](docs/track/performance), each with the
+    workload it names, and remove each item once a recorded number settles
+    it: the kernel's portable-code hash of large boot image files at first
+    use, the eager FP switch, and Phase 1's one service thread.
+    """).
+  see(target: "docs/track/performance/README.md").
+  tag(name: :major_initiative).
+}

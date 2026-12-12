@@ -1,0 +1,6 @@
+item(id: :display_kiosk_frame_under_lvgl, title: "display, a kiosk's frame under LVGL", severity: :low) {
+  body(text: """
+    **display, a kiosk's frame under LVGL** ([design-display.md](design-display.md#kiosks-and-glasses)): LVGL's render into the mapped buffer, the `damage` report's pipe round trip, the present and the `presented` record back. Settled by a full-screen redraw on a 240 by 240 panel and at 800 by 480 and 1920 by 1080 under HVF; fix: a second buffer, so the program renders while the display shows.
+    """).
+  see(target: "docs/design-display.md#kiosks-and-glasses").
+}

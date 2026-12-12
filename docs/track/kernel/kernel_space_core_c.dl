@@ -1,0 +1,33 @@
+item(id: :kernel_space_core_c, title: "Kernel space core, `kernel/core/space.c`", severity: :medium) {
+  body(text: """
+    Kernel space core, `kernel/core/space.c`: the core keeps a
+    space's place in the tree and its run state, and decides creations
+    and the steps of the stop and deletion walks; what the design puts
+    beside it in `erx_space_t` is the integration's (WP16, WP25, WP39).
+    Each space's count of children whose exit records are not posted
+    belongs in `erx_space_attach`, the one place a child joins, and its
+    decrement beside the exit record's posting. A deletion's first
+    critical section must also invalidate the space's existence lock and
+    set the table's emptied flag
+    (`erx_cap_table_set_emptied`): the core unlinks the space under the
+    parent's lock and returns `ERX_DELETE_SPACE`, so the caller takes the
+    table's lock inside the parent's, which the lock order allows (a
+    space's lock at 3, a table's at 4), and sets the flag before dropping
+    either. It then empties the table through `erx_cap_slot_clear`, and
+    runs the destroy of any space whose last capability a clear removed
+    only after the table's lock is dropped, since that destroy takes a
+    space's lock. The walks' counted
+    references (each walk's root and held space), `erx_space_record_init` after
+    the allocation, the reaper's two free steps (`erx_space_free_ready`,
+    which runs exactly once, and `erx_space_unhold_parent`:
+    the object core should trap a second, and a counted reference rising from
+    zero, in debug and host builds), the threads' kill
+    list (`test/fixtures/space_driver.c` stands in for all of these) and
+    `erx_space_stop`'s refusal of the kernel's exit statuses are the call
+    layer's. The values of `ERX_EXIT_PARENT`,
+    `ERX_EXIT_RELEASED` and `ERX_EXIT_NOTHREAD` (`abi/erx_abi.txt`,
+    INT64_MIN + 1 to + 3) were chosen here, where the design names them
+    without values; confirm them before a runtime relies on them.
+    """).
+  tag(name: :bug).
+}

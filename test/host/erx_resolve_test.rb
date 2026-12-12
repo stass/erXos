@@ -16,7 +16,7 @@ require_relative '../../tools/lib/erx/sanitizer_environment'
 # every walk, link read and action, and test/fixtures/resolve_driver.c, under the address
 # and undefined sanitizers, replays each case through the C resolver with erx_path's
 # replies, which must make the same requests and actions. The worst path of
-# docs/track/performance.dl's erx_path item is one more case, whose walk count the test
+# docs/track/performance's erx_path item is one more case, whose walk count the test
 # prints. The fuzz target, tools/fuzz/resolve_fuzz.c, must report the loop of a resolver
 # whose link count never ends, and the differential must catch a resolver that ignores
 # the nofollow mark or lets .. climb above a place's root.

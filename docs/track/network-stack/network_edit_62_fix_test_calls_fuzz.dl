@@ -1,0 +1,9 @@
+item(id: :network_edit_62_fix_test_calls_fuzz, title: "network, edit 62: the fix's test calls `inet_dns:decode/1`, and the `dns` fuzz target...", severity: :medium) {
+  body(text: """
+    network, edit 62 (`otp/lib/kernel/src/inet_dns.erl`, `decode_data/3`): the fix's test (`inet_dns_tests`) calls
+    `inet_dns:decode/1`, and the `dns` fuzz target reaches a formatless type only when a flip lands
+    on a type or class field, and it calls `inet_dns:decode/1` where `inet_res` calls `decode_reply/3`.
+    Make the test decode through `decode_reply/3` as well, and have the fuzz target call `decode_reply/3` with a matching query.
+    """).
+  tag(name: :bug).
+}

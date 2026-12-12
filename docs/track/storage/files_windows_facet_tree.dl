@@ -1,0 +1,11 @@
+item(id: :files_windows_facet_tree, title: "files, the windows facet's tree", severity: :medium) {
+  body(text: """
+    files, the windows facet's tree (`erlang/apps/erx_win/src/erx_win.erl:134`, `:326`): `erx_win`
+    builds its display handle as `{Grant, ?ERX_WINDOWS_TREE_BYTES, rw}`, a second source of the tree and
+    rights the registry holds with the facet, from the mint's reply and the facet row (design-files.md, "The
+    tree beneath an entry"). A display server whose `root` names another tree would be installed on it and
+    every attach of `erx_win` refused. Give `erx_facets` one reader that answers a tree facet's own
+    `{Pid, Tree, Rights}` (`file_grant/2` answers only `ro` handles) and have `erx_win` use it.
+    """).
+  tag(name: :bug).
+}

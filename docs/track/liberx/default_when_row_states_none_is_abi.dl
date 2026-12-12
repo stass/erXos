@@ -1,0 +1,9 @@
+item(id: :default_when_row_states_none_is_abi, title: "`abi/services/files.txt`: the default of `rights` when a row states none, `rw`, is...", severity: :medium) {
+  body(text: """
+    `abi/services/files.txt`: the default of `rights` when a row states none, `rw`, is said in the file's
+    comment and applied in `erx_fs_grants:grant_options/1`; a `parameter` line has no way to declare a default, so
+    it is not one generated fact. Add `default MEMBER` to member parameters (checked a member, emitted as a macro),
+    and decide whether a security parameter's default should be `rw`, `ro` or none (a required parameter).
+    """).
+  tag(name: :bug).
+}

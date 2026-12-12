@@ -1,0 +1,9 @@
+item(id: :domain_library_fuzz_target_tools_dom, title: "domain library fuzz target, `tools/fuzz/dom_core_fuzz.c`", severity: :low) {
+  body(text: """
+    domain library fuzz target, `tools/fuzz/dom_core_fuzz.c`: the planning view's
+    records are always `fuzz_domains`, so the input never chooses a living, ended or
+    garbage record for `dom_system_reserve` to sum; seed them from the input and check an
+    accepted configured plan against an independent sum of the counted rates.
+    """).
+  tag(name: :bug).
+}

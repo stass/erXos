@@ -1,0 +1,16 @@
+item(id: :apps_design_packaging_md_board_own, title: "apps, design-packaging.md: a board's own figure for a parameter of the services its...", severity: :low) {
+  body(text: """
+    apps, [design-packaging.md](design-packaging.md#the-apps-row): a board's own figure for a
+    parameter of the services its apps are granted. The derived rows take each service's ABI defaults, so
+    every board's apps get `windows_pixels_default`, 8 MiB, one 1920 by 1080 `x8r8g8b8` buffer. A board with a
+    screen above 1080p (3840 by 2160 needs about 32 MiB a buffer, and an app there is refused `enomem` when it
+    opens its window) or a small panel (800 by 480 needs 1.5 MiB, so 8 MiB reserves far more than it uses)
+    needs its own. Add it in the general form, `parameter SERVICE NAME VALUE` lines in the `apps` row, checked
+    against the service's schema as a facet row's parameters are, not a column for one service, and update the
+    row of [Alternatives considered](design-packaging.md#alternatives-considered) that sends such values
+    to the service's defaults. Needed only once such a board gets an `apps` row.
+    """).
+  see(target: "docs/design-packaging.md#the-apps-row").
+  see(target: "docs/design-packaging.md#alternatives-considered").
+  tag(name: :planned_feature).
+}

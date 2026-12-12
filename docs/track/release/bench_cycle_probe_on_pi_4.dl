@@ -1,0 +1,8 @@
+item(id: :bench_cycle_probe_on_pi_4, title: "bench, the cycle probe on the Pi 4", severity: :low) {
+  body(text: """
+    bench, the cycle probe on the Pi 4 (`bench_cycles_probe`, `test/guest/native_bench/cycles.c`;
+    `CONFIG_PERF_CNT_USER` in `config/fiasco/kernel.defconfig`): whether the firmware's levels above the kernel leave
+    the user-mode cycle-counter read untrapped on the board is unverified; one board boot of a bench image settles it.
+    """).
+  tag(name: :planned_feature).
+}

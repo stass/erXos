@@ -1,0 +1,10 @@
+item(id: :storage_fat_format_constants_have_two, title: "storage, FAT's format constants have two copies", severity: :low) {
+  body(text: """
+    storage, FAT's format constants have two copies (`tools/lib/erx/fat_volume.rb`, `FAT16_MIN`, `FAT32_MIN`,
+    the entry markers and attributes; `erlang/apps/erx_fat/src/erx_fat_read.erl`, the same as macros): an
+    `abi/formats/fat.txt` would give both, and the FAT server, one source, as `abi/formats/erofs.txt` does for EROFS.
+    The test fixture (`test/fixtures/fat_record_volume.rb`) and the fuzz target keep their own values on purpose, as
+    oracles independent of the reader.
+    """).
+  tag(name: :planned_feature).
+}

@@ -1,0 +1,11 @@
+item(id: :build_glue_seam_glue_include_path_is, title: "build, glue seam: the glue's include path is a copy of `include/erx/core/` under...", severity: :medium) {
+  body(text: """
+    build, glue seam: the glue's include path is a copy of
+    `include/erx/core/` under `build/fiasco/cores/seam/`, and the audit
+    (`FiascoProvenance#erxos_source`) maps any path below `seam/` back to
+    `include/`, wider than the copy. A layout whose seam directory is itself
+    captured (for example `include/seam/erx/core/`) would delete the copy and
+    the remap; at least restrict the remap to `erx/core/`.
+    """).
+  tag(name: :bug).
+}

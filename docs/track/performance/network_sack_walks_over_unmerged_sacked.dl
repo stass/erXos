@@ -1,0 +1,5 @@
+item(id: :network_sack_walks_over_unmerged_sacked, title: "network, SACK walks over unmerged SACKed ranges", severity: :medium) {
+  body(text: """
+    **network, SACK walks over unmerged SACKed ranges.** `erx_tcp_sendlog` merges SACKed neighbours only when their segments line up (`merge_down/2`), so app-limited writes, an ACK inside a segment or a path MTU drop leave several ranges, which every repeating ACK walks in `sack_ranges/4` and `mark_lost/3`. Settled by recovery over a 1,000-segment window at 10 percent loss with app-limited writes, reductions per ACK against one range per stretch; fix: a SACKed range keeps a list of segment sizes.
+    """).
+}

@@ -1,0 +1,10 @@
+item(id: :erx_blk_check_that_only_tools_lib, title: "erx_blk, `tools/lib/erx/chokepoint_rules/device.rb`: the check that only...", severity: :low) {
+  body(text: """
+    erx_blk, `tools/lib/erx/chokepoint_rules/device.rb`: the check that only `erx_blk_write` posts sees only literal
+    calls, and holds `erx_device:command/2` to `erx_blk_write` the same way: a call whose module comes from a macro,
+    a variable or `apply/3` escapes it. design-storage.md's U4 extends it over the driver applications: `erx_device`
+    never a value (only the module of a literal remote call), and no atom made from data, with the seeded violations
+    of design-storage.md's verification (`M:command/2`, `list_to_existing_atom/1`).
+    """).
+  tag(name: :planned_feature).
+}

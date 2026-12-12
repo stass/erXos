@@ -1,0 +1,7 @@
+item(id: :runtime_log_service_takes_one_window, title: "runtime, `erlang/apps/erx/src/erx_syslog.erl`: the log service takes one window of the...", severity: :low) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_syslog.erl`: the log service takes one window of the kernel log per 100 ms tick, so a burst it is still catching up on can be overwritten and cost a "records lost" line though the records were in the ring when the burst began. [design-log.md](design-log.md#the-kernels-records) takes again at once while a take fills its window, but `erx_log:take/0` does not say whether it did; have the NIF report it.
+    """).
+  see(target: "docs/design-log.md#the-kernels-records").
+  tag(name: :stopgap_replacement).
+}

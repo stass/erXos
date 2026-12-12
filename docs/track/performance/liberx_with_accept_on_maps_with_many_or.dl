@@ -1,0 +1,5 @@
+item(id: :liberx_with_accept_on_maps_with_many_or, title: "liberx, `erx_etf_check` with accept on maps with many or large keys", severity: :low) {
+  body(text: """
+    **liberx, `erx_etf_check` with accept on maps with many or large keys.** `liberx/erx_etf.c` hashes every leaf in a map key with BLAKE3 and each container element with one more call, then heapsorts the key digests; a string key of n bytes costs 2n + 3 hashes. Measure bytes per second with and without accept over maps of 10, 1,000 and 100,000 small keys and over long-string and deep-tuple keys. Fixes: a byte's digest from a table of 256, one pass over a key whose canonical form equals its encoding, or a cheaper keyed hash.
+    """).
+}

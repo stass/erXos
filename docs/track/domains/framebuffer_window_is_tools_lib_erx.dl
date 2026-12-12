@@ -1,0 +1,9 @@
+item(id: :framebuffer_window_is_tools_lib_erx, title: "`tools/lib/erx/platform_record.rb`, `check_framebuffer_windows`: a framebuffer window is...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/platform_record.rb`, `check_framebuffer_windows`: a framebuffer window is checked against the
+    platform record's register windows and RAM, not against the board tree's every `reg` and `ranges` (the GIC, the
+    local peripherals, PCIe windows), which the record does not list; checking it against the board's own tree
+    (`board_tree.rb`) would make the window's isolation hold by construction.
+    """).
+  tag(name: :stopgap_replacement).
+}

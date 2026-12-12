@@ -1,0 +1,9 @@
+item(id: :apps_app_template_is_identified_five, title: "apps, the app template is identified five ways", severity: :medium) {
+  body(text: """
+    apps, the app template is identified five ways: the packed `apps[].app_template`, which only
+    `boot_apps` reads and requires to equal its own rule (the last template, naming no principal),
+    `app_template?` and `sessions.size - 1` in `tools/lib/erx/manifest.rb`, and erx_starter's
+    `=/= ?ERX_MF_NONE`. Either drop the field and keep the rule, or make the index the one source.
+    """).
+  tag(name: :major_initiative).
+}

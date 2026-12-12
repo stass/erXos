@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_root_accepts_liberx, title: "Fiasco backend, `liberx/backend/fiasco/runtime_entry.c`: the root accepts the...", severity: :low) {
+  body(text: """
+    Fiasco backend, `liberx/backend/fiasco/runtime_entry.c` (`tree_facts`): the root accepts the firmware's tree
+    """).
+  tag(name: :stopgap_replacement).
+}

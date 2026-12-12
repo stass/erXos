@@ -1,0 +1,11 @@
+item(id: :doom_on_pi_4_is_very_slow, title: "Doom on the Pi 4 is very slow", severity: :medium) {
+  body(text: """
+    Doom on the Pi 4 is very slow (`examples/doom/doom`, erXos's fork; the firmware framebuffer driver,
+    `erlang/apps/erx_fb/src/erx_firmware_fb_core.erl`): its demo loop runs, over the 1920x1080 `a8r8g8b8` screen, at
+    a frame rate far below QEMU's. Unmeasured is where the time goes: the port's scaled frames written through
+    `/dev/draw` in 64 KiB bands, the display's composition, or the driver's copy of each changed rectangle into the
+    framebuffer. Measure frames a second on the board first ([docs/track/performance](docs/track/performance)).
+    """).
+  see(target: "docs/track/performance/README.md").
+  tag(name: :planned_feature).
+}

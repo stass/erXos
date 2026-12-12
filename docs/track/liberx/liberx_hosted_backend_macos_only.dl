@@ -1,0 +1,6 @@
+item(id: :liberx_hosted_backend_macos_only, title: "liberx hosted backend: macOS only", severity: :low) {
+  body(text: """
+    liberx hosted backend (`liberx/backend/hosted/`): macOS only (`os_sync_wait_on_address`, and the stack switches in `arch/*/switch_stack.S` use Darwin's symbol names); a Linux host skips `test/host/hosted_function_api_test.rb`.
+    """).
+  tag(name: :bug).
+}

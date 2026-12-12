@@ -1,0 +1,6 @@
+item(id: :session_with_erlang_apps_erx_src_erx_tty, title: "session, `erlang/apps/erx/src/erx_tty.erl`: `VLNEXT`, `VDISCARD` with `FLUSHO`, and...", severity: :medium) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: `VLNEXT`, `VDISCARD` with `FLUSHO`, and `ECHOPRT` are not built. The two characters are kept and returned but act as ordinary bytes, and `FLUSHO` and `ECHOPRT` are outside the flag table, so the program protocol will drop them. `VLNEXT` needs a quoted mark on each held byte, as FreeBSD's input queue keeps (`sys/kern/tty_ttydisc.c:1072-1083`).
+    """).
+  tag(name: :bug).
+}

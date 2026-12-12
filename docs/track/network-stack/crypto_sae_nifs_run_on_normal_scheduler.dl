@@ -1,0 +1,8 @@
+item(id: :crypto_sae_nifs_run_on_normal_scheduler, title: "crypto, SAE's NIFs run on a normal scheduler", severity: :low) {
+  body(text: """
+    crypto, SAE's NIFs run on a normal scheduler (`otp/lib/crypto/c_src/crypto.c`);
+    measure `sae_pt/3` and `sae_key/5` on the Raspberry Pi 4 and flag them
+    `ERL_NIF_DIRTY_JOB_CPU_BOUND` if a call passes 1 ms.
+    """).
+  tag(name: :security_residual).
+}

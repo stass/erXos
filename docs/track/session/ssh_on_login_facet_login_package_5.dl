@@ -1,0 +1,15 @@
+item(id: :ssh_on_login_facet_login_package_5, title: "SSH on the login facet, login package 5", severity: :medium) {
+  body(text: """
+    SSH on the login facet, login package 5 ([design-login.md](design-login.md#build-order),
+    [design-ssh.md](design-ssh.md#stages), stage 2; `erlang/apps/erx_session/src/erx_ssh_dev.erl`): when SSH
+    moves onto the login facet, `erx_ssh_dev`'s own check of keys and the writable copy in root's home,
+    `/root/.ssh/authorized_keys`, with its first-boot import (`import/2`, `import_when_ready/1`), retire, so
+    the medium's keys, `remote`'s from 0.3, come only from the card's `login_keys` tree, through the principal service's lookup, read at each key
+    login, until the vault. Root's session template's grant of `login_keys` goes in the same change (the item
+    on that grant below). The README's SSH steps, the Raspberry Pi 4 guide and the book's appendix C
+    (`docs/book/c-building.md`), which tell users of the copy, change with it.
+    """).
+  see(target: "docs/design-login.md#build-order").
+  see(target: "docs/design-ssh.md#stages").
+  tag(name: :planned_feature).
+}

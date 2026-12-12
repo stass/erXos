@@ -1,0 +1,13 @@
+item(id: :shell_facets_command_holds, title: "shell, the facets a command holds", severity: :medium) {
+  body(text: """
+    shell, the facets a command holds (`erlang/apps/erx_shell/src/erx_shell_runner.erl`): the network
+    commands (`erx_cmd_ifconfig`, `erx_cmd_ping`, `erx_cmd_host`) declare `-erx_needs([net])` and reach the
+    stack through erx_net_client, but every command is handed every facet of its session. Have
+    `erx_shell_runner:command/4` hand each command only the facets it declares (`maps:with(Needs, Facets)`; `top` reads `inspect` without
+    declaring it, so it needs a way to name a facet it uses when present), so a command that forgets its
+    declaration holds no facet by construction, and shrink the command-needs build check
+    (`tools/lib/erx/command_needs.rb`) to "no erx_shell module names a stack module": its list of OTP's
+    network modules and functions is an enumeration that a new OTP call outside it gets past.
+    """).
+  tag(name: :bug).
+}

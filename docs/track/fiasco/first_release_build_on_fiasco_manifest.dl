@@ -1,0 +1,19 @@
+item(id: :first_release_build_on_fiasco_manifest, title: "first release build on Fiasco, `tools/lib/erx` manifest check", severity: :high) {
+  body(text: """
+    first release build on Fiasco, `tools/lib/erx` manifest check: property 19's clause 9
+    ([design-packaging.md](design-packaging.md#the-builds-check)), the root's machine-wide tables and its
+    kernel memory holding the configured domains' shares plus `max` times the app template's and every session
+    template's share, the configured shares reserved, with its seeded violation: an `apps` row whose `max` times
+    the app template's object limit passes the page index's 4,096 labels beside the configured domains'. Its run-time
+    half is the domain service's admission of a session from the unreserved part, with a test: apps started to
+    `max` and a configured domain then ended restarts; admission that does not reserve the configured shares fails it.
+    The per-thread, per-object and per-mapping kernel-memory cost constants of
+    [design-fiasco.md](design-fiasco.md#memory-and-budgets) overcount, because Fiasco makes a submap node per
+    superpage of a parent mapping, not per mapping, so the root's kernel memory is one figure per limits record plus
+    the root's fixed part. A principal's `domains` quota slots are counted at its ceiling limits, since any slot may
+    hold a request.
+    """).
+  see(target: "docs/design-packaging.md#the-builds-check").
+  see(target: "docs/design-fiasco.md#memory-and-budgets").
+  tag(name: :major_initiative).
+}

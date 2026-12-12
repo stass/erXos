@@ -1,0 +1,14 @@
+item(id: :scheduler_track_k_m11, title: "scheduler, Track K and M11", severity: :medium) {
+  body(text: """
+    scheduler, Track K and M11: request batches bound an interrupt's
+    length, not how much of a remote CPU a sender consumes
+    ([Concurrency](design-scheduler.md#concurrency)). A runtime that
+    posts wakes and refreshes in a loop spends another party's time on the
+    home CPUs of its threads, charged to whoever runs there, and a configure of
+    a group whose threads a hostile child created takes as long as those threads,
+    on the parent's time. Fiasco accepts this. Charge the receiver's work to the requester's path, as the finishing
+    share's approach to kills does.
+    """).
+  see(target: "docs/design-scheduler.md#concurrency").
+  tag(name: :security_residual).
+}

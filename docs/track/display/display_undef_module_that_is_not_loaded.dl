@@ -1,0 +1,9 @@
+item(id: :display_undef_module_that_is_not_loaded, title: "display, \"an undef of a module that is not loaded means the domain lacks it\" has two...", severity: :low) {
+  body(text: """
+    display, "an undef of a module that is not loaded means the domain lacks it" has two
+    copies (`erx_prog_handler`'s `absent/3` and `erx_session_export:open_window/1`), and both
+    read a beam that fails to load as one that is absent; one helper in `erx`, which both
+    applications depend on, could tell them apart by `code:which/1`.
+    """).
+  tag(name: :bug).
+}

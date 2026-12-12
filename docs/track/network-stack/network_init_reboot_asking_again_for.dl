@@ -1,0 +1,8 @@
+item(id: :network_init_reboot_asking_again_for, title: "network, `erx_dhcp4_core`: INIT-REBOOT, asking again for the last lease's address...", severity: :low) {
+  body(text: """
+    network, `erx_dhcp4_core`: INIT-REBOOT (RFC 2131 3.2, 4.4.2), asking again for the last
+    lease's address after a restart. It needs the lease kept across boots, as `dhclient` keeps
+    /var/db/dhclient.leases. Part of the first host network package.
+    """).
+  tag(name: :bug).
+}

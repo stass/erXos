@@ -1,0 +1,12 @@
+item(id: :runtime_origins_reply_needs_no_check, title: "Runtime, origins: a reply needs no check of its domain only while the call's reference...", severity: :low) {
+  body(text: """
+    Runtime, origins (`gen.erl`, edit 58): a reply needs no
+    check of its domain only while the call's reference reaches no third domain. A call
+    with timeout `infinity` replies to the caller's pid with a plain monitor reference;
+    a callee that logs or prints its `From` in full (a crash report, a log record) shows
+    the four words to whoever reads that log, and a domain that holds `send` on the caller
+    can then forge the reply. Print references short in records another domain reads, or
+    check the reply's `D` against `erx:owner/1` of the callee.
+    """).
+  tag(name: :security_residual).
+}

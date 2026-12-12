@@ -1,0 +1,39 @@
+item(id: :platforms_bus_masters_loader_left, title: "platforms, bus masters the loader left running", severity: :medium) {
+  body(text: """
+    platforms, bus masters the loader left running
+    ([design-platforms.md](design-platforms.md#dma)): a bus master
+    the loader started is part of the trusted loader until its driver
+    resets it. A device's own buffers and descriptors are installed only
+    after that reset, through the one install path (`negotiate/2` in the
+    device NIF, or a native shim's `negotiate` under the same contract),
+    but nothing keeps the device away from memory before it: from the
+    kernel's first instruction until the reset, a master the firmware
+    started can write whatever memory it reaches, memory the kernel has
+    already handed out included, and no check sees it. The design does not
+    close this window. On the Pi 4 every DMA master is unconfined:
+    the window is all memory below its bus's limit, and it closes for the
+    VL805 at the PCIe domain's first start, which clears its bus
+    mastering, and for each driven device at its driver's `negotiate/2`.
+    A master no driver of erXos resets, the DWC2 on the USB-C connector,
+    each DMA channel the manifest gives no driver and the VideoCore's
+    blocks among them, stays the loader's for the whole boot. On the
+    Raspberry Pi 5 RP1 is one PCIe function, so the PCIe domain's first
+    start stops all of its masters, and its mastering is raised again once
+    the GEM's and the named USB hosts' drivers have reset them
+    ([design-rp1.md](design-rp1.md#mastering)); RP1's other masters,
+    its DMA controller among them, which erXos does not drive, go on from
+    then as the loader left them. On QEMU
+    `virt` the window is all memory for a virtio-mmio device, and for a
+    confined function ends at the kernel's IOMMU abort. The board's
+    installation sets the EEPROM's boot order to the microSD card alone, so
+    that the boot firmware has no reason to start the VL805; probe B3
+    ([design-usb.md](design-usb.md#the-bcm2711-bridge)) shows whether
+    it does, and its answer belongs here. The stand-in test of a device the
+    loader left running, under Reset before use in the same design's
+    verification, is not written yet.
+    """).
+  see(target: "docs/design-platforms.md#dma").
+  see(target: "docs/design-rp1.md#mastering").
+  see(target: "docs/design-usb.md#the-bcm2711-bridge").
+  tag(name: :security_residual).
+}

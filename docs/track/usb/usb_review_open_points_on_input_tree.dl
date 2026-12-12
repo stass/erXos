@@ -1,0 +1,13 @@
+item(id: :usb_review_open_points_on_input_tree, title: "USB, the review's open points on the input tree's hand-out", severity: :low) {
+  body(text: """
+    USB, the review's open points on the input tree's hand-out: the USB domain's `connections 2` has no
+    room for a display incarnation minted before the old connection is unmapped (design-system A3); the places'
+    host fixture finds the grants supervisor through the mint's links (`erx_usb_places_prop:mint_grants/1`)
+    rather than starting `erx_fs_grants` itself; the regression case
+    `the_mint_provides_before_the_report_and_the_controllers_start_after_test` has no seeded fault;
+    `Manifest::Edit.without_domain` would lower a limits record two peers share twice; `erx_fs_mint`'s
+    moduledoc lists its callers (and misses `login_keys`); and `erx_driver_ctl` and `erx_winfs` each repeat
+    `erx_fs_mint:mint_request/3`'s envelope check.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,16 @@
+item(id: :domains_naming_name_binds_principal, title: "domains, naming: a name binds to the principal whose domain first takes it, so a...", severity: :low) {
+  body(text: """
+    domains, naming: a name binds to the principal whose domain first
+    takes it, so a principal can take a name before the principal or the
+    configured domain meant to hold it. The design recommends first-use
+    binding with the configured domains' names held from boot; the
+    alternative is names the administrator assigns to each principal in the
+    system manifest, which closes squatting at the cost of a configuration
+    step per name. The user decides
+    ([design-domains.md](design-domains.md#risks-and-open-questions),
+    [design-system.md](design-system.md#identifiers)).
+    """).
+  see(target: "docs/design-domains.md#risks-and-open-questions").
+  see(target: "docs/design-system.md#identifiers").
+  tag(name: :bug).
+}

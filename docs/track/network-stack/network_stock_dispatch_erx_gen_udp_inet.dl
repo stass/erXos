@@ -1,0 +1,10 @@
+item(id: :network_stock_dispatch_erx_gen_udp_inet, title: "network, `erx_gen_udp`: stock `inet` and `gen_udp` dispatch `setopts/2`, `getopts/2`...", severity: :low) {
+  body(text: """
+    network, `erx_gen_udp` (`erlang/apps/erx_net_client/src/erx_gen_udp.erl`): stock `inet` and
+    `gen_udp` dispatch `setopts/2`, `getopts/2`, `peername/1` and `send/5` to the backend, which exports none
+    of them, so `inet:setopts(S, [{active, once}])` on an `erx` socket raises `undef` in the caller, and
+    `send/3` with a sockaddr map raises `function_clause`. Answer `{error, enotsup}` as
+    `controlling_process/2` does, and `einval` for `send/3`'s other shapes, with a case each.
+    """).
+  tag(name: :planned_feature).
+}

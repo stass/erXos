@@ -1,0 +1,7 @@
+item(id: :erx_uart_line_tree_in_crash_loop, title: "erx_uart, a line tree in a crash loop", severity: :low) {
+  body(text: """
+    erx_uart, a line tree in a crash loop (`erlang/apps/erx_uart/src/erx_line.erl`, `init/1`): each restart, once a
+    hold, calls `erx_facet:serve/2`, a `persistent_term:put/2` that makes every process scan for the old term's
+    literals; measure the cost of one put on the Pi 4 with the system domain's processes running.
+    """).
+}

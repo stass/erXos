@@ -1,0 +1,9 @@
+item(id: :reasoning_only_not_reproduced_otp_erts, title: "`otp/erts/emulator/beam/erl_proc_sig_queue.c`, reasoning only, not reproduced", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/beam/erl_proc_sig_queue.c` (`handle_cla`), reasoning only, not reproduced: if a process's
+    message queue switches to off-heap between `handle_cla` answering `need_gc` and the literal collection, an on-heap
+    message whose term refers to the literal area may be copied off heap with its literal pointers kept
+    (`copy_struct_litopt`), and so outlive the area. Probe it as `test/fixtures/literal_token_probe.erl` probes the token.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,15 @@
+item(id: :file_handler_kinds_after_package5, title: "files, the release slice, EROFS images and ended entries stay with the handler after package 5", severity: :medium) {
+  body(text: """
+    From package 5 a grant's entry is `grant` and the core resolves it, but the release
+    slice, an EROFS image and an ended entry stay `handler` ("One resolver"), so every path
+    call on them still pays the gate's step answered `elsewhere` before its channel request,
+    and the handler's path call's and description's processes stay for them alone. Each
+    needs a provider the core can answer: the release slice as a tree of the core (a later
+    design of plan.md's "Order of work: file requests"), an EROFS image as an owner's tree, and an ended entry
+    answered by the step itself. Until then the cost is the `elsewhere` leg of
+    `file_tmp_elsewhere_leg` on each such call.
+    """).
+  see(target: "docs/design-file-requests.md#the-handlers-places").
+  see(target: "docs/plan.md#order-of-work-file-requests").
+  tag(name: :planned_feature).
+}

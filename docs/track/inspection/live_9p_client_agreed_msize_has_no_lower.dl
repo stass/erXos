@@ -1,0 +1,8 @@
+item(id: :live_9p_client_agreed_msize_has_no_lower, title: "live, 9P client: an agreed msize has no lower bound, so below 24 `read_file`'s read...", severity: :low) {
+  body(text: """
+    live, 9P client (`tools/lib/erx/ninep_client.rb`, `version`): an agreed msize has no lower bound, so
+    below 24 `read_file`'s read size reaches zero or goes negative and packs as a 4 GiB count; refuse an agreed
+    msize below 4096, as the bridge refuses one offered. `max_bytes` is not validated either.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,12 @@
+item(id: :usb_dwc2_on_qemu_raspi4b, title: "USB, DWC2 on QEMU `raspi4b`", severity: :low) {
+  body(text: """
+    USB, DWC2 on QEMU `raspi4b` ([design-usb.md](design-usb.md#dwc2)): `erx_dwc2`, a
+    programmed-I/O host driver for the model's DWC2 beside `erx_xhci` under the same USB core, for low- and
+    full-speed devices with control, bulk and interrupt transfers. It serves QEMU `raspi4b` alone, since a real
+    Pi 4's DWC2 is the USB-C power connector's, so it comes after Track U's parts
+    ([plan.md](plan.md#track-u-usb)); its design keeps the three rules the USB design records.
+    """).
+  see(target: "docs/design-usb.md#dwc2").
+  see(target: "docs/plan.md#track-u-usb").
+  tag(name: :planned_feature).
+}

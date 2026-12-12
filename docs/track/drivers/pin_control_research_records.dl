@@ -1,0 +1,9 @@
+item(id: :pin_control_research_records, title: "pin control, research records", severity: :low) {
+  body(text: """
+    pin control, research records: the surveys of other systems and the two clean-room facts records of
+    2026-11-23 that [design-pinctrl.md](design-pinctrl.md#references) rests on are not in the tree; land them as
+    research records and cite them from the design.
+    """).
+  see(target: "docs/design-pinctrl.md#references").
+  tag(name: :planned_feature).
+}

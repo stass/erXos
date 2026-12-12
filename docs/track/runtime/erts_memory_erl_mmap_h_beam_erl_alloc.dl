@@ -1,0 +1,6 @@
+item(id: :erts_memory_erl_mmap_h_beam_erl_alloc, title: "ERTS memory, `erl_mmap.h`, `beam/erl_alloc_util.c`", severity: :low) {
+  body(text: """
+    ERTS memory, `erl_mmap.h`, `beam/erl_alloc_util.c`: `erts_madvise_discard_advice` lost its definition, and its declaration and uses stay behind `HAVE_MADVISE`, which both cross-compile files pin off. Delete them.
+    """).
+  tag(name: :bug).
+}

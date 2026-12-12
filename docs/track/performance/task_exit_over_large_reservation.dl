@@ -1,0 +1,5 @@
+item(id: :task_exit_over_large_reservation, title: "A task's exit over a large reservation", severity: :medium) {
+  body(text: """
+    **A task's exit over a large reservation** (`erx_backend_vm_table_clear`): it probes the page index for every reserved page, committed or not, on the one service thread. Settled by timing the stop of a task holding a 1 GiB reservation.
+    """).
+}

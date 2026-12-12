@@ -1,0 +1,10 @@
+item(id: :domain_library_liberx_system_dom_apply_c_apply, title: "domain library, `liberx/system/dom_apply.c`: `apply_plan` and `erx_dom_lib_connect`...", severity: :low) {
+  body(text: """
+    domain library, `liberx/system/dom_apply.c`: `apply_plan` and `erx_dom_lib_connect`
+    repeat one apply loop (hooks, record, undo of the refused step included); the device give
+    will be a third. One runner over a step list, or a core undo for "refused at step k",
+    would keep the rule in one place. `link_value` also restates the connection rows of
+    `erx_dom_grants`; a role carried in the row would remove that second list.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,6 @@
+item(id: :device_nif_cache_maintenance_per_buffer, title: "device NIF, cache maintenance per buffer on a device that is not coherent", severity: :medium) {
+  body(text: """
+    **device NIF, cache maintenance per buffer on a device that is not coherent.** Every post zeroes the bytes no `out` fills and cleans each line handed over, and every completion cleans and invalidates each returning line and waits on a full-system barrier ([design-device-dma.md](design-device-dma.md#the-construction-handoffs-of-granules)): for a 1,536-byte GENET receive buffer, a 1,536-byte fill, 24 line operations of 64 bytes and a barrier per call; every register write also takes the device lock. Settled on the Pi 4 by GENET traffic at line rate against the same with maintenance and zeroing skipped (wrong bytes, cost alone), and `post/4` and register-write microbenchmarks with and without the lock. Fixes: more completions per call sharing a barrier; a lock per device, not per NIF.
+    """).
+  see(target: "docs/design-device-dma.md#the-construction-handoffs-of-granules").
+}

@@ -1,0 +1,5 @@
+item(id: :kernel_blake3_round_function_out_line, title: "kernel, BLAKE3's round function out of line", severity: :low) {
+  body(text: """
+    **kernel, BLAKE3's round function out of line.** `kernel/crypto/blake3/blake3_impl.h` defines `INLINE` as `static inline`, not upstream's `always_inline`, which made a 5280-byte frame at -O0 that the stack proof refuses; at -O2 clang then calls `round_fn` seven times per compression with its state in memory. Measure portable throughput at -O2, both forms, over the boot image's file sizes on QEMU `virt` (HVF), with the -O0 and -O2 frames the stack proof reports. Fixes: `always_inline` at -O2 alone, or the seven rounds unrolled by hand in `erx_blake3_compress_in_place`.
+    """).
+}

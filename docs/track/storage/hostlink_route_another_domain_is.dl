@@ -1,0 +1,9 @@
+item(id: :hostlink_route_another_domain_is, title: "hostlink, the route to another domain is untested", severity: :low) {
+  body(text: """
+    hostlink, the route to another domain is untested (`erx_hostlink_files.erl`, `act/3`):
+    `erx_hostlink_9p_tests` runs the process with every owner local, so `?ERX_FILE_MSG_SEND`,
+    `?ERX_FILE_MSG_CANCEL` and `?ERX_FILE_MSG_ANSWER` through `erx_file_sender` have no case; add one
+    with a stand-in sender registered as `erx_file_sender`.
+    """).
+  tag(name: :bug).
+}

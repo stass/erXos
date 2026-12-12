@@ -1,0 +1,12 @@
+item(id: :tests_eunit_cases_under_this_shape_test, title: "tests, EUnit cases under `test/erlang/` of this shape", severity: :low) {
+  body(text: """
+    tests, EUnit cases under `test/erlang/` of this shape: after `monitor(process, P)` the
+    case sends a third process a message or exit signal, with no signal to P, no other monitor and
+    no blocking receive between, and then asserts P's exit reason. As in `erx_hostlink_tests`, P
+    can end before the held monitor reaches it, and the case sees `noproc`. Candidates:
+    `erx_console_master_tests.erl` (around line 330), `erx_domain_tests.erl` (around lines 179
+    and 338). Wait for the monitor first, as `erx_hostlink_tests:monitor_in_effect/1` does; move
+    that helper to a shared test module if more than one module needs it.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,8 @@
+item(id: :bootstrap_cpu_feature_words, title: "bootstrap, CPU feature words", severity: :low) {
+  body(text: """
+    bootstrap, CPU feature words (`kernel/arch/aarch64/cpu_id.c`): only the boot CPU's identification
+    registers are read, and every CPU is taken to have its features. QEMU `virt` and the Raspberry Pi boards
+    have identical CPUs; a board whose CPUs differ needs the intersection over all of them.
+    """).
+  tag(name: :stopgap_replacement).
+}

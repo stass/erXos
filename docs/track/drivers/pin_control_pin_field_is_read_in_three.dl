@@ -1,0 +1,7 @@
+item(id: :pin_control_pin_field_is_read_in_three, title: "pin control, `erx_pins_bcm2711`: a pin's field is read in three places...", severity: :low) {
+  body(text: """
+    pin control, `erx_pins_bcm2711` (`erlang/apps/erx_pins/src/erx_pins_bcm2711.erl`): a pin's field is read
+    in three places, `field_agrees/2`, `drives/3` and `read_code/5`; fold them into one reader of a `#field{}`.
+    """).
+  tag(name: :planned_feature).
+}

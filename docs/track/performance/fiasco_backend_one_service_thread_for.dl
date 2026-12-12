@@ -1,0 +1,6 @@
+item(id: :fiasco_backend_one_service_thread_for, title: "Fiasco backend, one service thread for every call", severity: :medium) {
+  body(text: """
+    **Fiasco backend, one service thread for every call.** The root's one service thread serves every memory, thread and log call of every task and receives their faults ([design-fiasco.md](design-fiasco.md#helper-threads)), so all tasks' calls queue on it; `erx_irq_trigger`, which ERTS's scheduler wakes use, is the one to watch. Measure the queue depth, per-call time and `erx_irq_trigger`'s wake latency. Fixes: serve the hot calls in the caller (a wake needs no root state) or add service threads; erXos's kernel serves these calls itself.
+    """).
+  see(target: "docs/design-fiasco.md#helper-threads").
+}

@@ -1,0 +1,13 @@
+item(id: :apps_file_check_under_signers_keys, title: "apps, the file check under `{signers, Keys}`, `erlang/apps/erx/src/erx_pkg_header.erl`", severity: :high) {
+  body(text: """
+    apps, the file check under `{signers, Keys}`, `erlang/apps/erx/src/erx_pkg_header.erl`
+    (`check_file/2`; [design-packaging.md](design-packaging.md#the-package)): no signature is checked,
+    since no Ed25519 verifier runs on the machine; the check only requires the header's key to be a trusted
+    one, and a key is a public value, so anyone who can write the data partition can make a package accepted
+    by copying a trusted key into its header. Such a package shows signer `unchecked`. Development builds run
+    trusted code only; a release build must refuse every installed package until the verifier runs, and this
+    blocks release.
+    """).
+  see(target: "docs/design-packaging.md#the-package").
+  tag(name: :security_residual).
+}

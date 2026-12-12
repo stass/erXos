@@ -1,0 +1,6 @@
+item(id: :storage_nif_zeroes_whole_block_buffer, title: "storage, the NIF zeroes a whole block buffer for every post", severity: :low) {
+  body(text: """
+    **storage, the NIF zeroes a whole block buffer for every post.** Each virtio-blk buffer is 32,785 bytes, one request of `max_sectors` ([design-storage.md](design-storage.md#data-model)), and the device NIF zeroes all of it past the request's out bytes as it hands the buffer to the device (`zero_gaps`, `erx_device_sequencer.c`), so a 1-sector read or a flush zeroes about 32 KiB. Time 1-sector and 8-sector reads through the data window on QEMU `virt` under HVF; zeroing only the chain's bytes is the fix if it shows.
+    """).
+  see(target: "docs/design-storage.md#data-model").
+}

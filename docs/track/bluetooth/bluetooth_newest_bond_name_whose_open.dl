@@ -1,0 +1,11 @@
+item(id: :bluetooth_newest_bond_name_whose_open, title: "bluetooth, a newest bond name whose open blocks", severity: :low) {
+  body(text: """
+    bluetooth, a newest bond name whose open blocks (`erx_bt_state_file` `newest/2`): `get` opens the newest
+    `bonds.N` for reading, which on a host blocks for a FIFO until a writer appears; the store's deadline then kills
+    the call, `get` names no generation and `forget all` answers `eio` while the name stands. Whether erXos's file
+    server can present a FIFO, a device node or a symlink from an F2FS image another machine wrote is unverified.
+    Fix if it can: read the name's link info first and answer `unavailable` with the generation for anything that is
+    not a regular file.
+    """).
+  tag(name: :planned_feature).
+}

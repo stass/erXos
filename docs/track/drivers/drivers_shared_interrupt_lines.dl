@@ -1,0 +1,10 @@
+item(id: :drivers_shared_interrupt_lines, title: "drivers, shared interrupt lines", severity: :low) {
+  body(text: """
+    drivers, shared interrupt lines
+    ([design-shared-devices.md](design-shared-devices.md#failure-handling)): a line owner keeps no deadline per
+    firing (`erlang/apps/erx/src/erx_irq_line.erl`), so a hung driver holds its sharers masked until the unit is
+    restarted; a deadline after which the owner restarts the slow driver belongs with the hostile-driver work.
+    """).
+  see(target: "docs/design-shared-devices.md#failure-handling").
+  tag(name: :planned_feature).
+}

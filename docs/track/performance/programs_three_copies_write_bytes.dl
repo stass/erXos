@@ -1,0 +1,6 @@
+item(id: :programs_three_copies_write_bytes, title: "programs, three copies of a write's bytes", severity: :low) {
+  body(text: """
+    **programs, three copies of a write's bytes** (`liberx/program/file.c`'s `transfer`, `erx_program:data_read/3`, `erx_ramfs_core:spliced/4`): a `pwrite` to `/tmp` copies its bytes from the caller to the data slot, from the slot to a binary, and from the binary into the file's 4 KiB chunk, which is rebuilt whole for a write of part of it, so a 256 B write copies 4 KiB there; a `pread` copies twice. Linux copies once. `rate`'s copy-blocks pass grows from 26.2 us at 256 B to 30.8 us at 4 KiB (history `bench/2026-12-05-rate/`), so the bytes are about a sixth of a 4 KiB pass and almost none of a 256 B one. The least it could take: one copy into the tree. Settled by copy-blocks' 4 KiB cell with the handler handing the slot's bytes to the tree without `data_read`'s binary. The file core ([design-file-requests.md](design-file-requests.md#the-path-of-each-call)) leaves two, the caller's buffer to the slot and the slot to the tree's page.
+    """).
+  see(target: "docs/design-file-requests.md#the-path-of-each-call").
+}

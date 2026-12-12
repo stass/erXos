@@ -1,0 +1,13 @@
+item(id: :tmp_under_erx_ramfs_sup_kernel_safe_sup, title: "/tmp, `erx_ramfs_sup` under `kernel_safe_sup`", severity: :low) {
+  body(text: """
+    /tmp, `erx_ramfs_sup` under `kernel_safe_sup`
+    ([design-tmp.md](design-tmp.md#starting-and-mounting)): a crash of `/tmp`'s grant that recurs
+    on every restart, such as one a request reproduces, passes `kernel_safe_sup`'s restart intensity, which
+    ends `kernel` and halts the node. A Phase 1 residual: `/tmp` is the domain's own, so the domain ends
+    with it. The restart test of [/tmp's verification](design-tmp.md#verification) covers one crash,
+    not a recurring one; a recurring crash would want `erx_ramfs_sup` to give up on `/tmp` alone.
+    """).
+  see(target: "docs/design-tmp.md#starting-and-mounting").
+  see(target: "docs/design-tmp.md#verification").
+  tag(name: :bug).
+}

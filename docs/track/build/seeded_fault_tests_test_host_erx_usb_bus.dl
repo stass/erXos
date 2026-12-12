@@ -1,0 +1,10 @@
+item(id: :seeded_fault_tests_test_host_erx_usb_bus, title: "seeded-fault tests, `test/host/erx_usb_bus_test.rb:197`...", severity: :low) {
+  body(text: """
+    seeded-fault tests, `test/host/erx_usb_bus_test.rb:197`, `test/host/erx_bt_hci_test.rb:260`,
+    `test/host/erx_domain_test.rb:421`, `test/host/erx_media_volume_test.rb` (its `FAULTS`), `test/host/erx_starter_test.rb`
+    (its `FAULTS`, through `guarding_case`): each runs only the catching case (`ErlangBuild.eunit_spec(TESTS, only)`) with
+    the fault seeded, and takes the failure as the check's catch; nothing checks that the case passes alone, unseeded,
+    so a case that fails on its own would pass every seed. Add one unseeded run of each catching case alone.
+    """).
+  tag(name: :bug).
+}

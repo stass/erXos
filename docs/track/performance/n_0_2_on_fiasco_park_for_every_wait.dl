@@ -1,0 +1,7 @@
+item(id: :n_0_2_on_fiasco_park_for_every_wait, title: "0.2 on Fiasco, a park for every wait between domains", severity: :medium) {
+  body(text: """
+    **0.2 on Fiasco, a park for every wait between domains** (ERTS's schedulers, [design-fiasco.md](design-fiasco.md#scheduling), "A wait blocks"): busy waiting is off in every runtime, so each wait pays the park's two kernel entries and the dispatcher's switch. The boot does not show it on the Raspberry Pi 4 ([research-fiasco-measurements.md](research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning)), but under HVF the cross-domain ping-pong of `tools/erx bench xdomain` is about 3 us slower at the median, 20.0 against 16.8 us on one CPU (four boots without spinning, one of which gave 15.0, against three with it) and 20.5 against 16.2 us on four, while the posix bench's program calls are faster, a read of 4 KiB 13.5 against 24.6 us and an open 50 against 63 us on one CPU, since a spinning scheduler of the session's runtime at band 2 keeps a band-1 program off its CPU (HVF on an Apple M3 Max at a one-minute load of 3 to 7, QEMU 11.1.3, Homebrew clang 23.1.3, stock spinning against none). Settled by `tools/erx bench xdomain` and `posix` on the Raspberry Pi 4, native, with `+sbwt none` against `very_short`, and by a count of parks in them; the scheduler's stage 4 is what makes a park cheaper.
+    """).
+  see(target: "docs/design-fiasco.md#scheduling").
+  see(target: "docs/research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning").
+}

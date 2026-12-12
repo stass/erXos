@@ -1,0 +1,9 @@
+item(id: :website_card_sha_256_is_taken_in_xz, title: "website, `tools/lib/erx/site.rb`: the card's SHA-256 is taken in `inventory` and xz...", severity: :low) {
+  body(text: """
+    website, `tools/lib/erx/site.rb`: the card's SHA-256 is taken in
+    `inventory` and xz reads the card again in `publish`, so a card changed
+    in between is published under a digest and a record that do not
+    describe it. Hash the bytes xz reads.
+    """).
+  tag(name: :bug).
+}

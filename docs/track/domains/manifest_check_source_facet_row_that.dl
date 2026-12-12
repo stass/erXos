@@ -1,0 +1,10 @@
+item(id: :manifest_check_source_facet_row_that, title: "manifest check, `facet_quantities`: a source facet row that states a quantity equal to...", severity: :low) {
+  body(text: """
+    manifest check, `facet_quantities` (`tools/lib/erx/manifest.rb`): a source
+    facet row that states a quantity equal to its interface's is refused, except a row
+    of the `files` interface, whose 23 restated lines in `config/manifest/*.txt` stay
+    until the tree interfaces' quantities are removed with their floor; then delete the
+    exemption.
+    """).
+  tag(name: :bug).
+}

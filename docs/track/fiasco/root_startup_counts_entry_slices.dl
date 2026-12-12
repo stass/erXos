@@ -1,0 +1,17 @@
+item(id: :root_startup_counts_entry_slices, title: "The packer's startup estimate does not count the archive's entry slices", severity: :medium) {
+  body(text: """
+    erx_fiasco_root_up makes a kept slice for every image and program entry of the archive
+    (design-fiasco.md, "The call table", erx_image_map): a 4-byte row per archive entry in the
+    service's table of entry slices, and an object record and a vm record per image or program
+    entry, all root pool pages. The boot's own check (root.c root_memory_fits) reads the pool
+    after them, but RootStartup.boot_kept (tools/lib/erx/root_startup.rb) adds only fixed
+    figures, and root_withheld, the platform record's measured figure, was measured before the
+    slices were made at boot. As program entries are added, the margin shrinks with no packer
+    change, until RootStartup.check_boot fails or an archive the packer passed is refused at
+    boot with "root_memory is more than this machine gives the root". Fix: derive a term in
+    boot_kept from the archive's entry counts and the record sizes the build knows, rounded to
+    pages, and re-measure root_withheld's figures in design-fiasco.md.
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  tag(name: :bug).
+}

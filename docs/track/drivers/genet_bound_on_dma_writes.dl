@@ -1,0 +1,9 @@
+item(id: :genet_bound_on_dma_writes, title: "GENET, the bound on its DMA writes", severity: :medium) {
+  body(text: """
+    GENET, the bound on its DMA writes: the device NIF owns the descriptors and ring
+    registers, but the frame length limit, the status block, the two-byte alignment and the burst
+    sizes stay the driver's. The board pass confirms that a ring's buffer size bounds every byte the
+    controller writes per descriptor whatever those say; if not, the NIF owns them too.
+    """).
+  tag(name: :stopgap_replacement).
+}

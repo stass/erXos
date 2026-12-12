@@ -1,0 +1,7 @@
+item(id: :runtime_also_stands_for_liberx_release_c, title: "runtime, `liberx/release.c`: `erx_release_entry`'s `ERX_ERANGE` also stands for a...", severity: :low) {
+  body(text: """
+    runtime, `liberx/release.c`: `erx_release_entry`'s `ERX_ERANGE` also stands for a failed decode, which
+    the kernel's backend must tell apart.
+    """).
+  tag(name: :bug).
+}

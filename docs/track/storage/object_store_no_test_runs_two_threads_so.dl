@@ -1,0 +1,11 @@
+item(id: :object_store_no_test_runs_two_threads_so, title: "Object store, `kernel/core/object.c`: no test runs two threads, so the memory orders...", severity: :medium) {
+  body(text: """
+    Object store, `kernel/core/object.c`: no test runs two threads,
+    so the memory orders of `erx_object_put`, `erx_object_close` and the id
+    counter are unchecked. Add a pthread host test under TSan and ASan:
+    refs and puts racing a final put that frees the record, a close racing
+    the last `erx_object_cap_remove` (one close returns true, the state ends
+    DELETED), and concurrent creations on one store (distinct ids).
+    """).
+  tag(name: :bug).
+}

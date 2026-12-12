@@ -1,0 +1,9 @@
+item(id: :usb_controller_core_exploration, title: "USB, the controller core's exploration", severity: :medium) {
+  body(text: """
+    USB, the controller core's exploration (`test/erlang/erx_xhci_core_tests.erl`): at most one caller's post
+    per pipe, so a second bulk transfer left on a halted ring is never explored; the `stopped` answers of a restarted
+    ring always precede the command's completion, an order the design does not fix; answer contents are not checked
+    against what the model delivered; and bus commands never share the command queue with resets.
+    """).
+  tag(name: :bug).
+}

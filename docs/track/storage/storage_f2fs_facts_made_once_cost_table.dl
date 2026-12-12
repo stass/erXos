@@ -1,0 +1,18 @@
+item(id: :storage_f2fs_facts_made_once_cost_table, title: "storage, F2FS facts made once and the cost table's counting tests", severity: :medium) {
+  body(text: """
+    storage, F2FS facts made once and the cost table's counting tests (erx_f2fs_core,
+    test/erlang/erx_f2fs_plan_tests.erl): a write still resolves its range one block at a time,
+    held_slot/4 walking the node tree and set_slot/5 reading the slot's NAT entry and summary for
+    each block, where design-f2fs.md's "a write resolves its range in one walk" walks it once.
+    Of the counting tests design-f2fs.md's "Performance" lists, the epoch read once and a dirty
+    node read as its value are written (call counts on epoch/1 and the codec's node encoders and
+    decoder) and the two NAT scan tests; still to write: 100 opens, stats, reads and lookups of
+    one file of a warm volume against a fake window that counts requests; the write of 64
+    adjacent blocks cold and warm with its walk count; lookups between a read of 4,096 data
+    blocks and a walk of 4,096 inodes; the nodes a checkpoint and a cleaning pass wrote read
+    with no request and equal to the window's bytes; the alias refused in a warm cache
+    ([design-f2fs.md](design-f2fs.md#performance)).
+    """).
+  see(target: "docs/design-f2fs.md#performance").
+  tag(name: :planned_feature).
+}

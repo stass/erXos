@@ -1,0 +1,8 @@
+item(id: :manifest_check_line_grants, title: "manifest check, line grants", severity: :medium) {
+  body(text: """
+    manifest check, line grants (`check_line_grants`, `tools/lib/erx/manifest.rb`): a grant naming a UART
+    that is not a PL011, the Pi's mini UART, passes, and the root then writes no line record; refuse a line UART of
+    any compatible but the PL011's row of `erx_uart_kinds`.
+    """).
+  tag(name: :security_residual).
+}

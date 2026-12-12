@@ -1,0 +1,14 @@
+item(id: :fiasco_backend_teardown_cost_follows, title: "Fiasco backend, a teardown's cost follows reserved addresses, not memory held", severity: :medium) {
+  body(text: """
+    **Fiasco backend, a teardown's cost follows reserved addresses, not memory held**
+    (`erx_backend_vm_shed_piece`, `liberx/backend/core/vm_table.c`; `erx_fiasco_vm_task_shed`):
+    a piece is 512 pages of addresses, each looked up in the page index whether committed or
+    not, and Fiasco's unmap visits every entry of a page table that exists. A website domain
+    reserves about 272,000 pages, so its teardown is about 530 pieces and 20 to 35 s under TCG
+    with `-icount shift=9`, one CPU, and every later stop's exit record waits behind it (probe,
+    a throwaway timing of the one-body teardown). Settled by timing a stopped domain's teardown
+    and its pieces under HVF and TCG. Fixes: size a piece by committed pages and mappings and
+    pass over stretches the index and the mapping records show empty; shrink ERTS's
+    reservations.
+    """).
+}

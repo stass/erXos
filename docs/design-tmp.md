@@ -303,7 +303,7 @@ ERTS's overhead on it, which the domain's `memory` must leave room for.
 It does not promise a figure for that overhead: an allocation failure
 past the domain's budget is fatal for the domain, as any ERTS
 allocation failure is, and the ratio of the grant's memory to
-`held` is measured, not promised ([watch list](track/performance.dl)).
+`held` is measured, not promised ([watch list](track/performance)).
 The root costs nothing, so a `tmp` of 0 makes a `/tmp` that is empty and
 refuses every creation with `enospc`.
 
@@ -622,7 +622,7 @@ domain's budget; its state includes the tree, so it holds two parts:
   memory per charged byte beyond the charge (headers, map entries,
   records), taken as 1, above the estimated worst ratio a tree
   reaches, a cap full of empty files, directories and links, whose
-  measurement the [watch list](track/performance.dl) holds.
+  measurement the [watch list](track/performance) holds.
 
 Both parts are live words. A collection needs more than these while it
 runs: the heap in use, garbage included (a write rebuilds each chunk it

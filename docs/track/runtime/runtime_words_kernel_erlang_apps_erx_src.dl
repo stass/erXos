@@ -1,0 +1,6 @@
+item(id: :runtime_words_kernel_erlang_apps_erx_src, title: "runtime, `erlang/apps/erx/src/erx_device_record.erl`: `erx.arg` words of the kernel...", severity: :medium) {
+  body(text: """
+    runtime, `erlang/apps/erx/src/erx_device_record.erl`: `erx.arg` words of the kernel command line can spell `-erx_record device ...`, `-erx_record given ...` or `-erx_record function ...` and add a device record the manifest never assigned, which a driver opens like the root's own, or `-erx_record system_image ...` and so start the read-only `system` window in the system domain, against `check_system_window`; on Fiasco the command line is the operator's, but the manifest should stay the one source of which domain holds a device. Carry the records in a boot-information field only the root writes, or have the system domain's Erlang select them from the manifest through `erx_manifest`.
+    """).
+  tag(name: :bug).
+}

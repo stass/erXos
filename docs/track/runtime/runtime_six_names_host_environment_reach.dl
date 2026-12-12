@@ -1,0 +1,6 @@
+item(id: :runtime_six_names_host_environment_reach, title: "runtime, `liberx/backend/hosted/start.c`: six names of the host's environment reach...", severity: :low) {
+  body(text: """
+    runtime, `liberx/backend/hosted/start.c`: six names of the host's environment reach the page for the stock fd, spawn and forker ports and the stock terminal driver, where the design's page holds none. They go with those layers. The forker exits when `BINDIR` is unset and runs `erl_child_setup` from that host directory, so a boot is not yet free of host files.
+    """).
+  tag(name: :bug).
+}

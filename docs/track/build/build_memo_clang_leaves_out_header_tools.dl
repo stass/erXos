@@ -1,0 +1,10 @@
+item(id: :build_memo_clang_leaves_out_header_tools, title: "build memo, `tools/lib/erx/compile_memo.rb`: clang leaves out of `-MMD` a header...", severity: :low) {
+  body(text: """
+    build memo, `tools/lib/erx/compile_memo.rb`: clang leaves out of `-MMD` a header included under
+    `#pragma GCC system_header` and an `-I` header a system header probes with `__has_include`; the system trees are
+    digested once per `compile_all` and a dependency's change during a compile is caught by mtime only; two builds
+    storing one key race (`Errno::ENOTEMPTY`). Switch the memo to `-MD`, re-digest before storing, and treat a lost
+    rename as success; none of these arise in the tree today.
+    """).
+  tag(name: :bug).
+}

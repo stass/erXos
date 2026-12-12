@@ -1,0 +1,9 @@
+item(id: :desktop_clock_dimmed_reading, title: "desktop, clock's dimmed reading", severity: :medium) {
+  body(text: """
+    desktop, clock's dimmed reading ([design-desktop-programs.md](design-desktop-programs.md#clock),
+    the state table and D3): a state that is not `ok` asks for the time and date in the `tertiary` colour, which
+    `abi/formats/ui.txt` cannot express; clock shows them in their roles with the status token beside the zone.
+    """).
+  see(target: "docs/design-desktop-programs.md#clock").
+  tag(name: :planned_feature).
+}

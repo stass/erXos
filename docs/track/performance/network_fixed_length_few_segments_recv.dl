@@ -1,0 +1,6 @@
+item(id: :network_fixed_length_few_segments_recv, title: "network, a fixed-length `recv` of a few segments", severity: :medium) {
+  body(text: """
+    **network, a fixed-length `recv` of a few segments** ([design-network-stack.md](design-network-stack.md#the-interface-towards-erlang-programs)): `erx_tcp_conn`'s `take/2` joins the whole receive queue for each recv that takes part of it. In the FreeBSD run (64 MiB, one run each) `recv(S, 1460)` read at 29 Mbit/s, `recv(S, 16384)` at 984, `recv(S, 0)` at 1,115. Settled by a profile of the `recv(S, 1460)` run; the socket process removes the call, and the fix still open is splitting held bytes at the length without joining the rest.
+    """).
+  see(target: "docs/design-network-stack.md#the-interface-towards-erlang-programs").
+}

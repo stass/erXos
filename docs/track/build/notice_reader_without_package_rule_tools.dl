@@ -1,0 +1,8 @@
+item(id: :notice_reader_without_package_rule_tools, title: "notice reader, `tools/lib/erx/origin.rb`: without `File::FNM_DOTMATCH` a package rule...", severity: :low) {
+  body(text: """
+    notice reader, `tools/lib/erx/origin.rb` (`PATTERN_FLAGS`): without `File::FNM_DOTMATCH` a package
+    rule or correction pattern skips dotfiles and dot directories, which take the default instead
+    (`.gitignore` files under Fiasco's `tool/kconfig` and `libfdt/lib/contrib`). Add the flag and re-derive.
+    """).
+  tag(name: :bug).
+}

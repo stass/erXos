@@ -1,0 +1,13 @@
+item(id: :storage_compressed_erofs_images_on, title: "storage, compressed EROFS images on drives", severity: :low) {
+  body(text: """
+    storage, compressed EROFS images on drives ([design-drives.md](design-drives.md#erofs-unauthenticated)):
+    the media domain serves uncompressed EROFS volumes only and refuses a compressed one by name. LZ4 first,
+    then LZMA, DEFLATE and Zstandard, the other algorithms EROFS defines, would make the images Linux's
+    `mkfs.erofs -z` writes readable. LZ4 is also the decompressor design-storage.md names for the slots'
+    system images should the media lack room, so one per-byte primitive would serve both; on a drive it
+    parses a stranger's compressed bytes in C in the media domain's runtime, which its design must weigh,
+    with a fuzz target of its own.
+    """).
+  see(target: "docs/design-drives.md#erofs-unauthenticated").
+  tag(name: :planned_feature).
+}

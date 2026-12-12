@@ -1,0 +1,6 @@
+item(id: :storage_sha_256_each_4_kib_block_checks, title: "storage, SHA-256 of each 4 KiB block `erx_verity` checks", severity: :low) {
+  body(text: """
+    **storage, SHA-256 of each 4 KiB block `erx_verity` checks.** Every block a domain reads from a package is hashed in that domain in dm-verity's tree format ([design-storage.md](design-storage.md#reading-erofs-images)), and the Pi 4's Cortex-A72 lacks the SHA-2 extension, so it hashes in plain C. Measure `erx_verity:check/3`'s cost per block on QEMU `virt` under HVF and the Pi 4, `tools/erx bench fs` on the Pi 4, and Doom's load time with the check on and off. Fix: BLAKE3, already in the tree, if worth giving up dm-verity's format.
+    """).
+  see(target: "docs/design-storage.md#reading-erofs-images").
+}

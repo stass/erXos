@@ -1,0 +1,10 @@
+item(id: :qemu_harness_inbound_decision_is_tested, title: "QEMU harness, `tools/lib/erx/programs.rb`: the inbound decision is tested on the host only", severity: :low) {
+  body(text: """
+    QEMU harness, `tools/lib/erx/programs.rb`: the inbound decision
+    (`liberx/program/inbound.c`) is tested on the host only; no `programs` case sends a program a
+    malformed later frame (a non-frame record, a nonzero zero word, a report past
+    `ERX_PROG_REPORT_MAX` or one the profile refuses) and expects 127. Add one when the session can
+    write a raw record to a program, or once `erx_prog_handler` sends reports.
+    """).
+  tag(name: :bug).
+}

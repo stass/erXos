@@ -1,0 +1,5 @@
+item(id: :shell_on_long_subject_switch, title: "shell, `~` and `switch` on a long subject", severity: :medium) {
+  body(text: """
+    **shell, `~` and `switch` on a long subject.** The matcher turns the subject into a character list per pattern, so `~ $x *b*` is killed on a 100 KB subject while 50 KB passes. Measure peak heap against subject length; fix: match over the binary with byte offsets and a pattern compiled once.
+    """).
+}

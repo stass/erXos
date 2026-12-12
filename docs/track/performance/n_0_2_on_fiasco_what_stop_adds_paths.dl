@@ -1,0 +1,6 @@
+item(id: :n_0_2_on_fiasco_what_stop_adds_paths, title: "0.2 on Fiasco, what the stop adds to paths that always run", severity: :low) {
+  body(text: """
+    **0.2 on Fiasco, what the stop adds to paths that always run** ([design-debugger.md](design-debugger.md#performance)): two calls at every interrupt entry, one that keeps the interrupted frame's address and stack pointer per CPU before the dispatch, so a CPU that takes the stop request can publish the registers it interrupted, and one that clears them after it, and a load of the stop word on each pass of a contended spinlock's wait. Settled by `tools/erx bench` before and after the stop lands: `nullcall`'s and `wake`'s rows for the interrupt entry, and a contended-lock row for the wait, under HVF and on the Pi 4. One landing round of `wake` under HVF (Mac15,9, QEMU 11.1.3, Homebrew LLVM clang, the tree's Fiasco build flags) before the stop (`a2b266a8a`) and after (`557610fc9`) shows no difference at the median: `wake-cross-cpu` p50 7625.0 and 7541.7 ns, `trigger-take` 333.3 and 333.3 ns; the tails differ run to run and need more rounds. If the entry's calls show, the stop reads the frame from the handler's own argument instead and keeps nothing per CPU.
+    """).
+  see(target: "docs/design-debugger.md#performance").
+}

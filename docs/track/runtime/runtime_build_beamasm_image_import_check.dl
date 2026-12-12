@@ -1,0 +1,9 @@
+item(id: :runtime_build_beamasm_image_import_check, title: "runtime build, `tools/lib/erx/runtime_seam.rb`: the BeamAsm image's import check...", severity: :medium) {
+  body(text: """
+    runtime build, `tools/lib/erx/runtime_seam.rb` (`check_imports_of`): the BeamAsm image's import check counts
+    what libc++ and libc++abi define as available to ERTS, but never checks their own undefined names (`malloc`, `abort`,
+    pthreads) against `otp/erts/emulator/sys/erxos/imports.txt`, so the C library seam does not cover the C++ runtime. Add
+    the two archives to the undefined-name pass.
+    """).
+  tag(name: :bug).
+}

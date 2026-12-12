@@ -1,0 +1,9 @@
+item(id: :line_owner_that_fails_start_fails_erlang, title: "`erlang/apps/erx_blk/src/erx_blk_sup.erl`: a line owner that fails to start fails the...", severity: :medium) {
+  body(text: """
+    `erlang/apps/erx_blk/src/erx_blk_sup.erl`: a line owner (`erx_irq_line:start_owner/2`) that fails to start
+    fails the supervisor's start, so the permanent application ends the storage domain, and the same failure repeats on
+    each restart until the domain row's intensity runs out, with no line from the driver. The owner child should refuse
+    with one line and `ignore`, after which the device process's `attach/2` fails and it refuses too.
+    """).
+  tag(name: :stopgap_replacement).
+}

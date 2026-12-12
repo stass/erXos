@@ -1,0 +1,8 @@
+item(id: :abi_abi_protocols_prog_txt_bound_writes, title: "ABI, abi/protocols/prog.txt: `data_slot`'s bound writes out `prog_data_slots_max - 1`...", severity: :low) {
+  body(text: """
+    ABI, abi/protocols/prog.txt: `data_slot`'s bound writes out `prog_data_slots_max - 1`, since an
+    integer kind's bound cannot be a limit less one; an exclusive bound (`below @prog_data_slots_max`)
+    in tools/lib/erx/abi_protocol.rb would make it one fact.
+    """).
+  tag(name: :bug).
+}

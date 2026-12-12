@@ -1,0 +1,7 @@
+item(id: :answers_on_otp_erts_emulator_makefile_in, title: "`otp/erts/emulator/Makefile.in`: `erlang:system_info(compile_info)` answers `N/A` on...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/Makefile.in`: `erlang:system_info(compile_info)` answers `N/A` on erXos (edit 49 of
+    `docs/design-runtime.md`), which no test pins until the oracle comparison runs.
+    """).
+  tag(name: :bug).
+}

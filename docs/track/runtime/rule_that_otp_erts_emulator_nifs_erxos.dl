@@ -1,0 +1,8 @@
+item(id: :rule_that_otp_erts_emulator_nifs_erxos, title: "`otp/erts/emulator/nifs/erxos/erx_device.c`, `erx_device_complete`: the rule that a...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device.c`, `erx_device_complete`: the rule that a queue not ready
+    answers `ERX_ECORRUPT` has two owners, the forms' posts and `erx_device_complete` before the completion's
+    round. Give it one.
+    """).
+  tag(name: :stopgap_replacement).
+}

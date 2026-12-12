@@ -1,0 +1,11 @@
+item(id: :desktop_graphical_editor, title: "desktop, a graphical editor", severity: :low) {
+  body(text: """
+    desktop, a graphical editor: the desktop's editor is Emacs, a larger task than the desktop
+    programs of [design-desktop-programs.md](design-desktop-programs.md); until it lands, text is
+    edited with `vi` in a terminal ([design-vi.md](design-vi.md)). It needs its own design: an Emacs written in
+    Erlang, or GNU Emacs or a BSD-licensed Emacs ported, with the license question settled first.
+    """).
+  see(target: "docs/design-desktop-programs.md").
+  see(target: "docs/design-vi.md").
+  tag(name: :planned_feature).
+}

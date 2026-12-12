@@ -1,0 +1,7 @@
+item(id: :move_bound_edge_line_can_lose_otp_erts, title: "`otp/erts/emulator/nifs/erxos/erx_device_nif.c`: a move of a bound edge line can lose...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/nifs/erxos/erx_device_nif.c`: a move of a bound edge line can lose the one delivery taken under the old label just before the old sink was unregistered, while a level
+    line fires again at the bind's acknowledgement. A driver of an edge line looks at its device after binding. The PL011's line is level.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,12 @@
+item(id: :domains_control_records_domain_that, title: "domains, control records: a domain that answers a record before reading it, such as...", severity: :low) {
+  body(text: """
+    domains, control records (`erlang/apps/erx_domain/src/erx_domain_links.erl`, the system
+    domain's control writer): a domain that answers a record before reading it, such as
+    `connection_unmapped` before its `connection_down`, lets the domain service send its next
+    record while the earlier one is still in the domain's lane from the system domain, so that
+    lane can hold more control records than its reserve, up to two per connection the domain
+    holds. Only the liar's own lane is affected; the writer must then neither block the system
+    domain nor drop a record, and its design has to show how.
+    """).
+  tag(name: :security_residual).
+}

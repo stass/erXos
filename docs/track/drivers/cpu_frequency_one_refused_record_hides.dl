@@ -1,0 +1,9 @@
+item(id: :cpu_frequency_one_refused_record_hides, title: "CPU frequency, one refused record hides every clock", severity: :low) {
+  body(text: """
+    CPU frequency, one refused record hides every clock (`erlang/apps/erx/src/erx_cpufreq_records.erl` record/1):
+    a clock state missing a schema attribute, or holding a pid, makes the collector crash, which the query worker answers
+    `{error, failed}` for the listing and every clock; no driver can give such a state today. The `unknown` defaults are
+    also a second list of the kind's attributes (`?DESCRIBED` in `erx_cpufreq.erl`) beside the schema's.
+    """).
+  tag(name: :bug).
+}

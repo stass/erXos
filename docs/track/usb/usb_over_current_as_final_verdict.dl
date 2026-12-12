@@ -1,0 +1,9 @@
+item(id: :usb_over_current_as_final_verdict, title: "USB, an over-current as a final verdict", severity: :low) {
+  body(text: """
+    USB, an over-current as a final verdict (`erlang/apps/erx_usb/src/erx_usb_bus_core.erl`, the verdicts of `give_up/5`):
+    design-usb.md names an over-current among the verdicts that keep a port `disabled` until its connection changes; the core
+    only counts and logs a port's over-current changes (`over_current/4`), so a port the hub cut for an over-current that ends
+    an enumeration is tried again at its paced attempts. Make a port whose status holds `over_current` a final verdict.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,9 @@
+item(id: :network_router_alert_whose_length_is, title: "network, `erx_ip6_wire`: a router alert whose length is wrong but which runs past its...", severity: :low) {
+  body(text: """
+    network, `erx_ip6_wire` (`options/4`): a router alert whose length is wrong but which
+    runs past its header is dropped silently, where FreeBSD's `ip6_process_hopopts` checks only
+    that 4 bytes remain and answers with a parameter problem; a second departure in which ICMPv6
+    error a packet draws, missing from the module's documentation, and the fuzz judge shares it.
+    """).
+  tag(name: :bug).
+}

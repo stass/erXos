@@ -1,0 +1,13 @@
+item(id: :lane_reader_writer_liberx_erx_c, title: "Lane reader and writer, `liberx/erx_lane.c`", severity: :low) {
+  body(text: """
+    Lane reader and writer, `liberx/erx_lane.c`: each record state
+    machine (open, copy, close) is inline in `erx_lane_take` or
+    `erx_lane_put` rather than a pure step the effect layer applies;
+    `phase` and `fault` are a pair that must agree; `erx_lane_reader_init`
+    and `erx_lane_writer_init` fix the connection side layout, so a pipe's
+    or channel's reader or writer and an end that resumes at a position
+    need separate pointers and a start position. Settle with the pipe
+    server and the channel client.
+    """).
+  tag(name: :bug).
+}

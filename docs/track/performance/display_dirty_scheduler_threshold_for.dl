@@ -1,0 +1,5 @@
+item(id: :display_dirty_scheduler_threshold_for, title: "display, the dirty-scheduler threshold for draw operations", severity: :low) {
+  body(text: """
+    **display, the dirty-scheduler threshold for draw operations** (64 KiB of destination pixels proposed). Settled by latency of small and large draws on and off dirty schedulers.
+    """).
+}

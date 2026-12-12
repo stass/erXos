@@ -1,0 +1,10 @@
+item(id: :live_reload_purge_between_process, title: "live, `erx_source`: a reload and purge between the process's location read and the...", severity: :medium) {
+  body(text: """
+    live, `erx_source`: a reload and purge between the process's location read and the module's
+    version read shows the old version's line against the new source; lines/1 rechecks the version and old code
+    around the source read, which narrows the window without closing it. A `process_info` item that returns the
+    current location with the identity of that module instance closes it, as the design's process record
+    ("its module's version") implies.
+    """).
+  tag(name: :bug).
+}

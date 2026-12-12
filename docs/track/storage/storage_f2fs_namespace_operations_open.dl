@@ -1,0 +1,32 @@
+item(id: :storage_f2fs_namespace_operations_open, title: "storage, F2FS namespace operations' open review findings", severity: :medium) {
+  body(text: """
+    storage, F2FS namespace operations' open review findings (erx_f2fs_core, erx_f2fs_request):
+    the `nid_cursor` could be a NAT block index, which removes scan/3's dead rounding; a new inode
+    takes its parent's uid and gid, which the design does not state. A crafted `i_blocks` near 2^64, which the
+    inode decoder admits (it checks only that it is not zero), overflows its u64 field at the first
+    write that adds a block or a node, and the checkpoint's encoder then ends the volume with a
+    function_clause at every remount and write (fix by subtraction: the decoder refuses an `i_blocks`
+    above the volume's block count). The count floors refuse an orphan whose `i_blocks` understates
+    what it holds while its reap releases its blocks, though the inode is freed in the same reap, so
+    a mount whose orphan list holds one answers eintegrity rather than freeing it (apply the floor only
+    to an inode that outlives the step). No volume test covers the write path's kept scan: a refused
+    write that needed a new node, keeping the pool and leaving the warm data log's next address as it
+    was, and the room rule's retry after cleaning. A change that leaves a Linux inline file or
+    directory inline (rename, mode, link, unlink to an orphan) is checked only by the codec's and the
+    fuzz target's write-back round trips. The conversions of inline files and directories are tested
+    over inodes the volume tests plant on an erXos volume, not over a Linux-written image: an inline
+    image in the oracle guest's set that fsck.f2fs checks after erXos rewrote and converted it is still
+    to write, as are planted inodes with non-zero bytes past i_size, with INLINE_XATTR or on a
+    FLEXIBLE_INLINE_XATTR volume, and an unlink or a rename through an inline directory. Every change
+    to a Linux inline directory converts it first, so an unlink there on a full volume answers
+    `enospc`: the conversion takes a block before the reap frees any. The 923 - E - X count of an
+    inode's address array is written in the codec and in erx_f2fs_core:max_size/1, not by the one
+    layout function design-f2fs.md names; nor does
+    a test drive a crafted i_links near 0xffffffff to emlink. Regression test still to write: a freed
+    image inode in a NAT block the free nid scan has not reached, which only its pending mark keeps
+    from a new inode until the commit
+    ([design-f2fs.md](design-f2fs.md#directories)).
+    """).
+  see(target: "docs/design-f2fs.md#directories").
+  tag(name: :planned_feature).
+}

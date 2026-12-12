@@ -1,0 +1,7 @@
+item(id: :erx_uart_does_not_check_lcr_dlab_with, title: "erx_uart, `erx_mini_uart` does not check LCR.DLAB, with which its IER writes would...", severity: :low) {
+  body(text: """
+    erx_uart, `erx_mini_uart` does not check LCR.DLAB, with which its IER writes would change the
+    divisor; refuse to start with DLAB set.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,9 @@
+item(id: :esbuild_tsc_resolve_bare_import_through, title: "`tools/lib/erx/web_build.rb`, `build`: esbuild and tsc resolve a bare import through...", severity: :medium) {
+  body(text: """
+    `tools/lib/erx/web_build.rb`, `build`: esbuild and tsc resolve a bare import through any `node_modules`
+    above the stage (the worktree, the home directory), so an import of a package missing from `web/package.json`
+    can bundle an unpinned package found there. Run esbuild with `--metafile` and refuse any input outside the
+    stage's `src/` and the lockfile's packages under `build/web-modules/node_modules/.pnpm/`.
+    """).
+  tag(name: :stopgap_replacement).
+}

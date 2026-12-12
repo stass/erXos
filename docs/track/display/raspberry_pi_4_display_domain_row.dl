@@ -1,0 +1,14 @@
+item(id: :raspberry_pi_4_display_domain_row, title: "the Raspberry Pi 4's display domain row", severity: :medium) {
+  body(text: """
+    the Raspberry Pi 4's display domain row (`config/manifest/raspi4b-development.txt`, `limits display`;
+    [design-display.md](design-display.md#the-display-device)): the display domain holds the `framebuffer`
+    unit and drives it with `erx_firmware_fb` on the `display` share's 100 mcpu and 40 MiB, QEMU virt's
+    unmeasured 24 MiB with the 8 MiB screen image of one 1920x1080 screen of 32 bits, which on the Pi lives in
+    the domain's own memory, and 8 MiB of headroom (about 33 MiB at 4K, where `alloc` answers `enomem` and the
+    driver `ignore`s). Neither figure is measured: size both from a measurement of the domain driving the
+    dashboard on a 1920x1080 screen on the Pi, a hand step (design-platforms.md, "Trying a card on a board",
+    step 5).
+    """).
+  see(target: "docs/design-display.md#the-display-device").
+  tag(name: :stopgap_replacement).
+}

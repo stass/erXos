@@ -1,0 +1,6 @@
+item(id: :glyph_step_on_every_erx_lvgl_build, title: "The glyph step on every erx-lvgl build", severity: :low) {
+  body(text: """
+    **The glyph step on every erx-lvgl build** (`Glyphs.ensure`, [design-desktop-programs.md](design-desktop-programs.md#type)): each build rasterizes every role again and compares with `build/glyphs` before make runs, where `Generated` checks a stamp. Settled by `Glyphs.ensure` on an unchanged tree against a build of erx-lvgl that compiles nothing; fix: a stamp of the theme, the font files, the generators and erx-raster's build record.
+    """).
+  see(target: "docs/design-desktop-programs.md#type").
+}

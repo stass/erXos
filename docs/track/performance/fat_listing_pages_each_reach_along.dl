@@ -1,0 +1,15 @@
+item(id: :fat_listing_pages_each_reach_along, title: "A FAT listing's pages each reach along the directory's chain from its first cluster...", severity: :low) {
+  body(text: """
+    A FAT listing's pages each reach along the directory's chain from its
+    first cluster ([design-storage.md](design-storage.md#removable-media-fat),
+    "Listing"), so listing a directory of n names reads the FAT in
+    proportion to n squared over `media_list_entries`; measure the time to
+    list 65,536 names of 512-byte clusters over USB, and keep a chain
+    position in the handle only if it is slow. Each page at offset 0 also
+    reads the whole directory again to find its end, up to 4,096 sector
+    requests before it answers, so a client that keeps listing from the
+    start holds the volume that long each time; measure that page's time
+    in the same directory.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+}

@@ -1,0 +1,12 @@
+item(id: :authority_oracle_capsicum_api_test, title: "authority oracle: Capsicum's API and test corpus", severity: :medium) {
+  body(text: """
+    **authority oracle: Capsicum's API and test corpus.** Evaluate
+    FreeBSD Capsicum as an independent reference for descriptor confinement
+    and rights reduction in the POSIX personality. It could expose authority
+    gaps that functional libc tests miss; classify differences against
+    erXos's explicit authority model rather than adopting an API wholesale.
+    Review fixture licenses before importing tests. Owner:
+    [native programs](design-programs.md).
+    """).
+  see(target: "docs/design-programs.md").
+}

@@ -1,0 +1,6 @@
+item(id: :session_full_raw_queue_switched_cooked, title: "session, `erlang/apps/erx/src/erx_tty.erl`: a full raw queue switched to cooked holds...", severity: :low) {
+  body(text: """
+    session, `erlang/apps/erx/src/erx_tty.erl`: a full raw queue switched to cooked holds no line end and takes none, so reads get `eagain` until a signal flushes it; FreeBSD's cooked read takes a partial canonicalized line (`tty_ttydisc.c:236-256`). `read/3`, `input/3`, `output/3` and `status/3` crash on a non-integer or negative size where `set/2` and `size/3` return `einval`, so the relay checks those arguments.
+    """).
+  tag(name: :bug).
+}

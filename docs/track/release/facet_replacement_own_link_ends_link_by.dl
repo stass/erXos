@@ -1,0 +1,11 @@
+item(id: :facet_replacement_own_link_ends_link_by, title: "The `wlan0` facet's replacement of its own link ends the link by its name, after...", severity: :low) {
+  body(text: """
+    The `wlan0` facet's replacement of its own link (erx_ether, `start_interface`)
+    ends the link by its name, after start_child found the name held by that link's pid:
+    if the link ends in between and another grantee's facet starts its link under the
+    name, the replacement ends that domain's link. Reachable only when the manifest grants
+    one lent name to two domains. Fix: start every link of one interface through its mint,
+    so the check and the replacement are one step.
+    """).
+  tag(name: :security_residual).
+}

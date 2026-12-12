@@ -1,0 +1,9 @@
+item(id: :public_key_shipped_headers_domain, title: "public_key, shipped headers: the domain release ships an application's headers from...", severity: :low) {
+  body(text: """
+    public_key, shipped headers (`tools/lib/erx/release_files.rb`, `headers`): the domain release ships an application's
+    headers from the tree, and `include/PKCS-FRAME.hrl`, which public_key's asn1 make generates, is in the build's copy only,
+    so it does not ship, though stock OTP installs it; ship generated headers from the copy with their specifications as
+    their sources.
+    """).
+  tag(name: :bug).
+}

@@ -1,0 +1,11 @@
+item(id: :pcie_core_runs_agenda_erlang_apps_erx, title: "PCIe, `erlang/apps/erx_pcie/src/erx_pcie_bcm2711_core.erl`: the core runs an agenda of...", severity: :medium) {
+  body(text: """
+    PCIe, `erlang/apps/erx_pcie/src/erx_pcie_bcm2711_core.erl` ([design-pcie.md](design-pcie.md#the-bridge-seam)):
+    the core runs an agenda of closures, so its state cannot be printed, compared or explored exhaustively, and its
+    operation vocabulary (`{wait, Us}`, `{read, Register}`, `{write, Register, Word}`) is a second one beside
+    `erx_genet_core`'s. Recast it as straight-line write lists with its four decision points (the link, the firmware
+    register, the port bit, the link poll) as named states, sharing one effect type with the other register cores.
+    """).
+  see(target: "docs/design-pcie.md#the-bridge-seam").
+  tag(name: :planned_feature).
+}

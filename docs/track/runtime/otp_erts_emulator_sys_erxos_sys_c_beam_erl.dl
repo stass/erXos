@@ -1,0 +1,7 @@
+item(id: :otp_erts_emulator_sys_erxos_sys_c_beam_erl, title: "`otp/erts/emulator/sys/erxos/sys.c`, `beam/erl_process.c`, `beam/erl_driver.h`: what...", severity: :low) {
+  body(text: """
+    `otp/erts/emulator/sys/erxos/sys.c`, `beam/erl_process.c`, `beam/erl_driver.h`: what signals' deletion leaves unused: the break flag and `erts_do_break_handling`, `thr_create_sigmask`,
+    the Darwin steal declarations, and the `ERTS_SYS_SUSPEND_SIGNAL` and `ERTS_HAVE_TRY_CATCH` blocks.
+    """).
+  tag(name: :stopgap_replacement).
+}

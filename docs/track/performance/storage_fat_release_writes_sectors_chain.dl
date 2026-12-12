@@ -1,0 +1,6 @@
+item(id: :storage_fat_release_writes_sectors_chain, title: "storage, a FAT release writes the sectors a chain enters twice", severity: :low) {
+  body(text: """
+    **storage, a FAT release writes the sectors a chain enters twice** (`erx_fat_alloc`, [design-storage.md](design-storage.md#removable-media-fat), "Durability"): a release ends a chain with an end-of-chain mark where it enters another FAT sector and frees that cluster a round later, after a flush, so removing a file whose clusters lie in a row writes each of its FAT sectors but the first twice, to every FAT, and takes a flush for each room's worth of sectors beside the batch's. Settled by timing the removal of a 4 GiB file of 32 KiB and of 4 KiB clusters on a USB stick on the Raspberry Pi 4, against a throwaway build that frees every chain in one round; the order that writes each sector once takes a flush per FAT sector instead, which design-storage's release weighs against the rounds.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+}

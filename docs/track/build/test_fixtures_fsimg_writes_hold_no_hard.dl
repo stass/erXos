@@ -1,0 +1,9 @@
+item(id: :test_fixtures_fsimg_writes_hold_no_hard, title: "test, `erx_erofs`: the fixtures fsimg writes hold no hard link, no chunk-based file...", severity: :low) {
+  body(text: """
+    test, `erx_erofs`: the fixtures fsimg writes hold no hard link (fsimg writes none), no chunk-based
+    file (incompatible bit 0x4, which the reader refuses) and no regular file in the plain layout with a
+    partial last block, so no case reads a shared inode (nlink 2) or checks the chunked refusal or that
+    tail; each can be made by patching `compact.img` in the EUnit cases and fixing its superblock checksum.
+    """).
+  tag(name: :bug).
+}

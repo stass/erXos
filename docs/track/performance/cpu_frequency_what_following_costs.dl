@@ -1,0 +1,6 @@
+item(id: :cpu_frequency_what_following_costs, title: "CPU frequency, what following costs", severity: :low) {
+  body(text: """
+    **CPU frequency, what following costs.** Unmeasured until a board's clock follows the load ([design-frequency.md](design-frequency.md#performance)): the time from the kernel's notice to the level taking effect (the frequency service's wake, its message and the set), which bounds how long a burst runs at the resting level; the watch's patience, 4 ms, and the look's period, 200 ms, against the energy and the completion time of an interactive burst; what the charge function's added counts cost per charge, from the scheduler's decision-cost bench before and after; and each idle state's measured wake time against its record's `wake_us`. Settled on that board with `tools/erx bench` and a supply that reads current.
+    """).
+  see(target: "docs/design-frequency.md#performance").
+}

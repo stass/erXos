@@ -1,0 +1,6 @@
+item(id: :runtime_with_edit_57_handler_is_otp_lib, title: "runtime, `otp/lib/kernel/src/logger.erl`: with edit 57 the `default` handler is...", severity: :low) {
+  body(text: """
+    runtime, `otp/lib/kernel/src/logger.erl`: with edit 57 the `default` handler is `erx_log_h`, so OTP's logger suites that expect `logger_std_h` there (`logger_env_var_SUITE` among them) are expected to differ from stock; `make check-oracle` has not run with the edit, and `test/oracle/hosted_known_differences/kernel.txt` wants the cases it finds.
+    """).
+  tag(name: :bug).
+}

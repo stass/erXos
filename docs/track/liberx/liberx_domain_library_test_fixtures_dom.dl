@@ -1,0 +1,9 @@
+item(id: :liberx_domain_library_test_fixtures_dom, title: "liberx domain library, `test/fixtures/dom_core_driver.c`", severity: :low) {
+  body(text: """
+    liberx domain library, `test/fixtures/dom_core_driver.c`: the session template's principal is
+    1, so no case tells the `principal` word's number from a constant or the template index plus one,
+    and no case plans a session at the reserve's limit (the largest number and a display name of
+    ERX_DOM_NAME_MAX bytes after an environment that leaves exactly the reserve).
+    """).
+  tag(name: :bug).
+}

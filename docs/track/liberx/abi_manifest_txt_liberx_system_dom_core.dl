@@ -1,0 +1,12 @@
+item(id: :abi_manifest_txt_liberx_system_dom_core, title: "`abi/manifest.txt`, `liberx/system/dom_core.c`...", severity: :medium) {
+  body(text: """
+    `abi/manifest.txt`, `liberx/system/dom_core.c`, `erlang/apps/erx_display/src/erx_winfs.erl`, [A display's
+    session](design-display.md#a-displays-session): a display's manifest entry carries no `display_keymap`,
+    `display_repeat_delay_ms`, `display_repeat_period_ms` or reserved chord, and the domain service puts none of
+    them in the display domain's environment, so `erx_winfs` starts the router with its built-in defaults: keymap
+    `us`, a repeat delay of 500 ms and a period of 126 ms, and no chord. Add the entry's fields, the environment
+    variables and their reading, and check the repeat values against the entry's as the router's tests require.
+    """).
+  see(target: "docs/design-display.md#a-displays-session").
+  tag(name: :stopgap_replacement).
+}

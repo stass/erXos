@@ -1,0 +1,6 @@
+item(id: :storage_fat_write_path_walks_file_chain, title: "storage, the FAT write path walks a file's chain at each write", severity: :medium) {
+  body(text: """
+    **storage, the FAT write path walks a file's chain at each write** (`erx_fat_dir`, `erx_fat_alloc`, [design-storage.md](design-storage.md#removable-media-fat)): every `write/5` and `truncate/4` of a file follows the file's chain from its first cluster to the clusters it changes, through the batch's view of the FAT (`erx_fat_alloc:span/3`), keeping only the clusters its bytes land in, so a copy of a long file in 9P-sized writes costs FAT reads quadratic in its clusters. Settled by timing a 256 MiB copy to a FAT32 stick on the Pi 4 with the volume's writes. The likely shape of the fix: each fid's cursor, the last cluster a write reached and its index, kept by the volume beside the fid and dropped by any cut of the file, so a write resumes from it and grow is handed the tail it already knows.
+    """).
+  see(target: "docs/design-storage.md#removable-media-fat").
+}

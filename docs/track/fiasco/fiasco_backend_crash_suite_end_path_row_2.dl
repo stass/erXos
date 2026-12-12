@@ -1,0 +1,8 @@
+item(id: :fiasco_backend_crash_suite_end_path_row_2, title: "Fiasco backend, the crash suite's end-path row", severity: :low) {
+  body(text: """
+    Fiasco backend, the crash suite's end-path row: `erx_machine_end` runs only with
+    `ERX_END_OFF`; under `-no-reboot` both ends exit QEMU, so the suite cannot tell
+    them apart, and the refusal of a bad `how` has no case.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,10 @@
+item(id: :runtime_system_domain_binds_one, title: "Runtime, `erx_event_table.h`: the system domain binds one connection sink per live...", severity: :low) {
+  body(text: """
+    Runtime, `erx_event_table.h`: the system domain binds one connection sink per
+    live domain, at most `ERX_EVENT_CONNECTIONS` (64), and nothing ties the manifest's
+    `max_domains` to it, so creates past it, or earlier while slots stay unsettled, fail
+    with `{system_side, _}`. Bound `max_domains` in the manifest reader, or size the sinks
+    from the manifest.
+    """).
+  tag(name: :bug).
+}

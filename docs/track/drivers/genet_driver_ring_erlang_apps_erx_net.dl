@@ -1,0 +1,15 @@
+item(id: :genet_driver_ring_erlang_apps_erx_net, title: "GENET, `erlang/apps/erx_net/erxos/erx_genet_core.erl` `configure/1`: the driver's ring...", severity: :medium) {
+  body(text: """
+    GENET, `erlang/apps/erx_net/erxos/erx_genet_core.erl` `configure/1`: the
+    driver's ring settings (both burst sizes, ring 16's transmit done threshold and flow
+    period, its receive XON/XOFF thresholds) are written before `negotiate/2`'s
+    install. They follow the confirmed stop
+    of both engines (`erx_device:stop_register_ring/1`, which `reset/0` calls), as FreeBSD writes
+    them after `gen_dma_disable` (`if_genet.c:286-288, 873-875`), so they land on stopped
+    engines. The two XON/XOFF field writes pass through a word with the new low half and
+    the old high half. If the board shows that matters, the NIF takes them as owned and
+    writes them in its install after the confirmed stop (docs/design-device-dma.md,
+    "GENET"), which also removes the driver's copy of the ring index.
+    """).
+  tag(name: :stopgap_replacement).
+}

@@ -1,0 +1,8 @@
+item(id: :facets_request_past_max, title: "facets, a request past `max_request`", severity: :low) {
+  body(text: """
+    facets, a request past `max_request` (`erlang/apps/erx/src/erx_inspector.erl`, `route/4`): the facet
+    drops it unanswered, so the inspector waits `inspect_query_max` and a margin before `{error, failed}`. It can
+    refuse such a request at once from the grant's `max_request` (`erx_facet:info/1`).
+    """).
+  tag(name: :bug).
+}

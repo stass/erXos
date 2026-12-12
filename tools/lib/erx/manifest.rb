@@ -3360,7 +3360,7 @@ module Erx
       # states a quantity only to override its interface's (docs/design-abi.md, "Services,
       # facets and their parameter schemas"), so one equal to the interface's is refused
       # and each default is written once. Rows of the files interface are exempt until
-      # the tree interfaces' quantities go (docs/track/domains.dl).
+      # the tree interfaces' quantities go (docs/track/domains).
       def facet_quantities(record, interface)
         stated = ABI::Contracts::FACET_QUANTITIES.select { |key| record.properties.key?(key) }
                                                   .to_h { |key| [key, number(record, key)] }

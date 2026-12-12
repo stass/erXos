@@ -1,0 +1,6 @@
+item(id: :display_firmware_framebuffer_second_copy, title: "display, the firmware framebuffer's second copy", severity: :medium) {
+  body(text: """
+    **display, the firmware framebuffer's second copy.** `erx_firmware_fb` (`erlang/apps/erx_fb/src/erx_firmware_fb.erl`) composes into its own screen image and `erx_memdraw:store/4` (`display/memdraw/erx_fb_store.c`) copies each changed rectangle into the framebuffer one aligned 32-bit store at a time ([design-display.md](design-display.md#the-display-device)). Settled on the Pi 4 at 1920x1080, 32-bit color: one full-screen flush from `erx_display:flush_request/3` to its answer, and the store's share against composition alone. Fix: a write-combining `mem_attr` value in `abi/erx_abi.txt`, mapped on each backend, so `erx_screen` composes straight into the framebuffer as it does into virtio-gpu's region.
+    """).
+  see(target: "docs/design-display.md#the-display-device").
+}

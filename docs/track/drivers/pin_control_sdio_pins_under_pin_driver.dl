@@ -1,0 +1,7 @@
+item(id: :pin_control_sdio_pins_under_pin_driver, title: "pin control, the SDIO pins under the pin driver", severity: :low) {
+  body(text: """
+    pin control, the SDIO pins under the pin driver: a failed SDIO pin also stops the storage domain, since the
+    legacy controller shares its unit with EMMC2; design-pinctrl's start-failure list names only UART0.
+    """).
+  tag(name: :planned_feature).
+}

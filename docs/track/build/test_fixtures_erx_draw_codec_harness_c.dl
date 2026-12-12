@@ -1,0 +1,11 @@
+item(id: :test_fixtures_erx_draw_codec_harness_c, title: "`test/fixtures/erx_draw_codec_harness.c` and `tools/fuzz/draw_codec_target.rb`, the...", severity: :low) {
+  body(text: """
+    `test/fixtures/erx_draw_codec_harness.c` and `tools/fuzz/draw_codec_target.rb`, the draw codec's C twin,
+    [Draw messages](design-display.md#draw-messages): the twin still frames a `Y` with the stand-in
+    `erx_draw_cload_frame`, so the differential test of the codec against it compares `erx_draw_image` with the
+    stand-in, not with 9front's decoder. Link `display/libmemdraw/cload.c` behind it and delete the stand-in.
+    `cloadmemimage`'s `badrect` bounds are narrower than the stand-in's, so keep the harness's rectangles within them.
+    """).
+  see(target: "docs/design-display.md#draw-messages").
+  tag(name: :stopgap_replacement).
+}

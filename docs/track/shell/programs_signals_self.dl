@@ -1,0 +1,11 @@
+item(id: :programs_signals_self, title: "programs, signals to self", severity: :medium) {
+  body(text: """
+    programs, signals to self: a signal a program sends itself has
+    three delivery paths, so `killpg(getpgrp(), SIGTERM)` in the second tier
+    can deliver twice. Make the handler the one path for every signal a
+    program sends, its own included
+    ([design-programs.md](design-programs.md#signals-in-liberx)).
+    """).
+  see(target: "docs/design-programs.md#signals-in-liberx").
+  tag(name: :bug).
+}

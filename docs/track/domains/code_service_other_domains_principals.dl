@@ -1,0 +1,20 @@
+item(id: :code_service_other_domains_principals, title: "code service, other domains and principals", severity: :medium) {
+  body(text: """
+    code service, other domains and principals
+    (`erlang/apps/erx_code/src/erx_code_store.erl`): the store is one in-memory
+    store for the system domain's installs, which the host link and `root`'s
+    session (`load -s`, through its install facet) reach. Per-principal hot
+    stores in memory objects from the principal's budget, the scoped code facet
+    (a `code` service of `abi/services/code.txt`, `erx_domain_core:code_scope/3`)
+    and with it `load -d`, which answers `no code facet`, one load at a time for
+    each target with its 30 s deadline, atomic batches in every ERTS runtime,
+    the log record of each load, the code server's fetch of pieces into other
+    domains and its keep step, `erx_code`'s lifeline, and overlays per
+    supervised specification, in memory, with their revisions, are not
+    built ([design-live.md](design-live.md#code-from-the-host)). The host
+    link and `root`'s session share the one store, so one holder's uploads can
+    drop or free the other's.
+    """).
+  see(target: "docs/design-live.md#code-from-the-host").
+  tag(name: :planned_feature).
+}

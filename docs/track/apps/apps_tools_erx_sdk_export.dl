@@ -1,0 +1,9 @@
+item(id: :apps_tools_erx_sdk_export, title: "apps, `tools/erx sdk export`", severity: :low) {
+  body(text: """
+    apps, `tools/erx sdk export` (`tools/erx`, `Erx::SdkSysroot`): the export takes `ERX_CLANG` and
+    `ERX_LLD` from the environment as given, not through `host_environment`, so it skips the minimum-LLVM
+    check and the resolved `llvm-ar` beside clang that `pack` gets, and a missing linker is found only after
+    the Erlang half. Fix: resolve the toolchain with `host_environment` and check it at `Sdk.new`.
+    """).
+  tag(name: :bug).
+}

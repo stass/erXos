@@ -1,0 +1,25 @@
+item(id: :spawn_reply_order_test_and_reply_effects, title: "liberx: the spawned case does not catch a child registered after the reply is published", severity: :medium) {
+  body(text: """
+    A spawn's child enters the child table inside `erx_prog_channel_frame`
+    (`liberx/program/channel.c`), under the lock the spawner reads its reply under, so a
+    `waitpid` made as soon as `posix_spawn` returns never answers `ECHILD`. The host case
+    `spawned` (`test/fixtures/prog_channel_driver.c`) fails when nothing registers the
+    child, but passes a mutant that registers it after the channel lock is released:
+    a test copy of `erx_prog_child_started` that sleeps and checks a flag the spawner sets
+    on return would catch that ordering, with that mutant among the seeded faults. Beside
+    it: the table-full path leaves the slot answered and unwoken before the program stops
+    (split `erx_prog_inbound_read` into check and commit, or say so in `channel.h`);
+    `channel.c` names one request's effect by hand, where one function for every reply's
+    effect in channel order would hold a future `fork` reply too, and the lock order
+    (channel, then the child table's leaf lock) is written nowhere;
+    `docs/design-programs.md` ("The event executor", the wait paragraph) does not state
+    that a spawn's child is in the table before `posix_spawn` returns;
+    `test/fixtures/exec_release_stubs.c` keeps a stub of `erx_prog_child_started` that
+    `program.c` no longer calls; and, unverified, a `pipe_server_lost` report applied
+    between a pipe reply's wake and `pipe_made`'s install (`liberx/program/pipe.c`) would
+    miss the new ends.
+    """).
+  see(target: "liberx/program/channel.c").
+  see(target: "test/fixtures/prog_channel_driver.c").
+  tag(name: :bug).
+}

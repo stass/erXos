@@ -370,7 +370,7 @@ would act for its caller on an object no admission checked. The `fiasco-private-
 entry points, `erx_fiasco_body_<call>`, to the generated dispatch. So a body holds nothing that names an object or a
 task but its admitted arguments and its caller: no function it can call turns an integer into either,
 and no function it can see takes one but those residuals. Three things the checks do not reach are residuals of
-[the TODO](track/fiasco.dl): `object.h` declares `erx_fiasco_object_admit` and `wire.h` the dispatch, so a body could call
+[the TODO](track/fiasco): `object.h` declares `erx_fiasco_object_admit` and `wire.h` the dispatch, so a body could call
 either with a plan or a request of its own, and `core/handles.h`, which bodies include, declares the table's index-taking functions,
 which a body cannot call only because it holds no table pointer; and the include rules read include text,
 where a check of each body object's undefined symbols would read what it calls.
@@ -384,7 +384,7 @@ rights a field needs whatever the request's other values, and a right that follo
 body's rule over the admitted rights, `ERX_ERIGHTS` without it.
 
 No function a body can call takes a raw handle, and its view holds no handle word, so a body
-never holds one to compare ([the residuals](track/fiasco.dl) list what the checks do not reach). The handle table's operations take admitted entries: a
+never holds one to compare ([the residuals](track/fiasco) list what the checks do not reach). The handle table's operations take admitted entries: a
 close frees the admitted entry ([Close and destroy](#handles)) and a duplicate copies it through
 the one copy, so each takes one lookup in all; a destroy ends the admitted object after its
 creator and keep checks; a pass takes `from` and `to` as admitted spaces, and `object.c`'s pass
@@ -2942,7 +2942,7 @@ to the system domain's slogan a median of 849.5 ms with spinning off against 845
 `very_short`, within a spread of 10 to 21 ms, while the whole boot to the command shell, 4.917 against 4.961 s,
 resolves only to about a second, mostly by when the console's session starts
 ([the measurement](research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning)). A park on each
-wait between domains is not priced on the board ([the performance watch list](track/performance.dl)).
+wait between domains is not priced on the board ([the performance watch list](track/performance)).
 
 **A yield.** `erx_yield` and musl's `sched_yield` through it call `l4_thread_yield`, which is a receive from the
 thread itself with a zero timeout. Upstream
@@ -3182,7 +3182,7 @@ entry that puts the range in the record and then does as `erx_thread_exit`.
 **Condition variables.** Upstream's `unlock_requeue` wakes the next waiter, instead of requeueing it, for
 priority-inheriting and process-shared mutexes. erXos's `unlock_next` (`pthread_cond_timedwait.c`) always does so and
 never uses `FUTEX_REQUEUE`, so neither umtx needs a requeue. The cost, one extra wake per waiter, is on
-[the performance watch list](track/performance.dl).
+[the performance watch list](track/performance).
 
 #### Task exit
 
@@ -3670,7 +3670,7 @@ boot's decision and a branch, and the rounds with them off (221.1 to 233.8 ns) o
 in the history repository (`bench/qemu-hvf-Mac15,9-1cpu-erxos`, commit `10633aa`). HVF's numbers indicate only, since a
 counter read and a store under QEMU cost what the host makes them cost; the Raspberry Pi 4's number, which the default
 below rests on, is still to be measured, with `wake`, `vm` and a run with a reader following every CPU's `kernel` row,
-and [docs/track/performance.dl](track/performance.dl) holds the item until it is.
+and [docs/track/performance](track/performance) holds the item until it is.
 
 **What the rings may cost.** A development build keeps the rings on by default as long as
 `nullcall.root-cross-space` on the Raspberry Pi 4 rises by no more than 5 % with them. Past that, the writer is made cheaper
@@ -5401,7 +5401,7 @@ no test can drive the change:
   thread. A grace period that waits for another, busy CPU is no work of this CPU after the second
   step, so the idle CPU halts as before and its tick drives the rest: it never spins on another
   CPU. The `posix` benchmark's `thread-create-join` cell measures it
-  ([docs/track/performance.dl](track/performance.dl)): without it each reap waits for the RCU tick. A
+  ([docs/track/performance](track/performance)): without it each reap waits for the RCU tick. A
   grace period it ended too early would free an object still in use; the cases that delete
   threads and stop tasks while other CPUs run, the native threads suite's `join_loop` and the
   native task suite's stops in their 4-CPU cells, run over it.
@@ -5902,7 +5902,7 @@ and baseline recorded as CLAUDE.md requires, in
 * **a service round trip**, the null request, to price what stays in the root, and, on the Raspberry Pi 4 with and
   without the branch-predictor patch, to decide whether the fork carries it
   ([The release's Fiasco build](#the-releases-fiasco-build), FD32;
-  [docs/track/performance.dl](track/performance.dl));
+  [docs/track/performance](track/performance));
 * **a connection's setup** by the domain library: its creations, placements and maps, since they
   move through domain factories: six creations, two binds and six placements in two passes, 10 root
   requests, and no map, since each party maps its sides itself; a disconnect, two destroys and six
@@ -5913,7 +5913,7 @@ and baseline recorded as CLAUDE.md requires, in
   ([Verification](#verification)), the cost of a wake of the urgent scheduler by another
   scheduler, a trigger and a thread switch, and of its waits with a zero deadline at its process
   switches ([Urgency](#urgency);
-  [docs/track/performance.dl](track/performance.dl));
+  [docs/track/performance](track/performance));
 * **the boot with parks in place of spinning**, on the Raspberry Pi 4, with `+sbwt none` against
   `very_short`, which prices the rule that a wait blocks ([Scheduling](#scheduling);
   [research-fiasco-measurements.md](research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning));

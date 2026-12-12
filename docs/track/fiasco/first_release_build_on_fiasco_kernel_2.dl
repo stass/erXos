@@ -1,0 +1,12 @@
+item(id: :first_release_build_on_fiasco_kernel_2, title: "first release build on Fiasco, `fiasco/kernel`", severity: :high) {
+  body(text: """
+    first release build on Fiasco, `fiasco/kernel`: FD32's entry patch, the firmware's `SMCCC_ARCH_WORKAROUND_1` and `_3`
+    at every entry from user mode and every switch between address spaces. Write it, time the null request on the
+    Raspberry Pi 4 with and without it ([docs/track/performance](docs/track/performance)), and carry it only if the
+    patched median lies within the unpatched runs' spread; otherwise drop it and publish FD32
+    ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)).
+    """).
+  see(target: "docs/track/performance/README.md").
+  see(target: "docs/design-fiasco.md#the-releases-fiasco-build").
+  tag(name: :major_initiative).
+}

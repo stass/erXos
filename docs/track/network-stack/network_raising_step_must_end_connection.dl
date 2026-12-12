@@ -1,0 +1,15 @@
+item(id: :network_raising_step_must_end_connection, title: "network, `erx_tcp_conn`: a raising step must end the connection: from its state before...", severity: :medium) {
+  body(text: """
+    network, `erx_tcp_conn` (`guarded/2`): a raising step must end the connection
+    ([design-network-stack.md](design-network-stack.md#decisions), 15): from its
+    state before the event, with a RST, `{error, econnaborted}` to its socket process and an exit with
+    the exception, for a batch of drained messages as for one. `guarded/2` instead counts the raise
+    and goes on with the state it had, after the effects of the step may already have run, and a raise
+    outside a segment step crashes the process with no RST. Since the connection steps every
+    queued `{items, ...}` together, a raise discards the whole batch, up to the credit's 256
+    segments, so a segment that trips the bug once per batch stalls the connection. Change both, with a regression test that
+    plants a raise in the step and checks the RST and the error the owner sees.
+    """).
+  see(target: "docs/design-network-stack.md#decisions").
+  tag(name: :bug).
+}

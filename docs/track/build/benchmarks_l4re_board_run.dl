@@ -1,0 +1,10 @@
+item(id: :benchmarks_l4re_board_run, title: "benchmarks, L4Re's board run", severity: :medium) {
+  body(text: """
+    benchmarks, L4Re's board run (`tools/lib/erx/l4re_board.rb`): its served-link lifecycle (lock, queue left
+    check, prepare, point, point back or remove, the restore message) repeats `BoardRun`'s and has drifted from it: a
+    failed point-back is not part of the run's outcome, and an interrupt ends with no ending said. One funnel both runs
+    use would own it. The run also holds its log to no byte limit, as `BoardWalk` does (a flooding TCP console writes
+    until the deadlines), and does not compare the returned banner with the found target's identity.
+    """).
+  tag(name: :major_initiative).
+}

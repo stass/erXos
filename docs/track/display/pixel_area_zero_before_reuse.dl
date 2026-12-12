@@ -1,0 +1,10 @@
+item(id: :pixel_area_zero_before_reuse, title: "The pixel area, zero before reuse", severity: :medium) {
+  body(text: """
+    [The pixel area](design-display.md#the-pixel-area), zero before reuse: an `erx_memdraw:wrap/4` image
+    over a range is not tied to the range, so an image handed to a process that outlives the range's owner writes the
+    range after its zero and after it is handed out again. The design takes same-client overlap as the client's own
+    affair; either tie `wrap/4` over an area to a range `erx_pixels` issued or state the limit in the design.
+    """).
+  see(target: "docs/design-display.md#the-pixel-area").
+  tag(name: :security_residual).
+}

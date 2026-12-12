@@ -1,0 +1,9 @@
+item(id: :display_session_display_grant, title: "display, a session's display grant", severity: :low) {
+  body(text: """
+    display, a session's display grant (design-display.md, "The program's input"): a window takes at most two
+    of the grant's 64 requests in flight for its input, one for a present and one for a relayed `wctl`, `label` or
+    `clipboard` call, so a session whose `windows` quota passes 16 can still fill the grant with ordinary programs and
+    make a present answer `emfile`. State the count per window and bound the quota by it, or record the limit.
+    """).
+  tag(name: :bug).
+}

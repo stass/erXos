@@ -1,0 +1,6 @@
+item(id: :grants_code_states_who_holds_service_in, title: "grants: the code states who holds a service in six forms", severity: :medium) {
+  body(text: """
+    grants (`tools/lib/erx/manifest.rb`, `erlang/apps/erx_domain/`, `erlang/apps/erx/src/erx_ns.erl`): the code states who holds a service in six forms (facet rows, `WELL_KNOWN`'s derived rows and grantee kinds, the apps row's `services` and `gatt`, the packed apps fields, `code_objects_row/0`, `erx_ns:place/1`); every app reads every package (the app template's `rx` rows of `installed/` and the whole `system` tree, `manifest.rb:621-631`); each limits record's `connections` quota is written by hand and checked against the build's count; files rows restate their interface's quantities, two of which (`reductions`, `period_ns`) bind no grant; and a system-domain tree service's grants end for good when its supervisor ends (`erx_domain_srv.erl:1499-1500`). docs/design-grants.md replaces them with `grant` and `offer` lines of each service's row, one record per grant, and an app's grant of its own package file. Planned in docs/plan.md, "Grant work", after package 3 of docs/design-file-requests.md; the design documents that still say "facet row" for a grant are brought to the lines by its step 4.
+    """).
+  tag(name: :major_initiative).
+}

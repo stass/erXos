@@ -1,0 +1,14 @@
+item(id: :programs_keeps_no_mask_startup_message, title: "programs, `rt_sigprocmask` keeps no mask, and the startup message's `sigmask` is dropped", severity: :medium) {
+  body(text: """
+    programs, `rt_sigprocmask` keeps no mask (`musl/src/internal/erxos/syscall.c`, `sigprocmask_call`),
+    and the startup message's `sigmask` is dropped (`liberx/program/program.c`): the seam accepts any mask and reads
+    every mask back as empty, so a program that blocks `SIGPIPE` under `SIG_DFL` and
+    writes to a pipe with no read end is ended by the signal (`liberx/program/signal.c`, `erx_prog_sig_raise`)
+    where POSIX keeps the signal pending and the write fails with `EPIPE`, and a program reading its mask back sees
+    none. It fails safe, by a stop; `SIG_IGN`, the usual way to get `EPIPE`, works. Keep each thread's mask in the
+    program layer and hold a blocked `SIGPIPE` pending, as [Signals in liberx](design-programs.md#signals-in-liberx)
+    describes.
+    """).
+  see(target: "docs/design-programs.md#signals-in-liberx").
+  tag(name: :bug).
+}
