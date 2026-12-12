@@ -2433,7 +2433,7 @@ nothing from `test/fixtures`, and `production_image_test.rb` checks the loaded f
 
 No production image carries test code, by construction rather than by a caller's
 convention. `ProductionImage#build` takes no additions: its image holds the system
-release, the domain release with the boot scripts its manifest names, the runtime images, and nothing else; for a slot, the boot image holds the part of them the placement of [design-storage.md](design-storage.md#data-model) puts there, and the release files the rest. The one way to add files to that release is the test entry
+release, the domain release with the boot scripts its manifest names, the runtime images, and nothing else; for a slot, the boot image holds the part of them the placement of [design-storage.md](design-storage.md#data-model) puts there, and the supplement files the rest. The one way to add files to that release is the test entry
 point, `ProductionImage#build_test_image(directory:, added:, machine:, domains:, manifest_source:)`, which packs them with
 `ERX_PACK_TEST_CODE` set in the archive's flags. The packer sets the bit only in a
 development build, the archive check and the kernel refuse it in any other, the

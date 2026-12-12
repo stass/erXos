@@ -2010,12 +2010,12 @@ of the places the system domain fixed, and no argument carries them.
   or `system` grant, rooted at the package's file
   ([design-grants.md](design-grants.md#an-apps-package)), so no name is
   walked; a session that received no record is refused with `enoent`;
-* `release`, the domain's own release file on the system partition:
-  `erx_ns`'s process takes the layout from the release record the
+* `supplement`, the domain's own supplement file on the system partition:
+  `erx_ns`'s process takes the layout from the supplement record the
   domain service sends a domain whose release the placement splits
   ([design-storage.md](design-storage.md#data-model), "A split row's
-  start") and opens the root of the domain's release grant,
-  `{system, release}`, rooted at that file, with an empty path; a
+  start") and opens the root of the domain's supplement grant,
+  `{system, supplement}`, rooted at that file, with an empty path; a
   domain that received no record is refused with `enoent`;
 * `{header, Path}`, a package of `/apps`: `erx_ns`'s process decodes the
   layout from the package header at the file's start, which

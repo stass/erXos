@@ -251,7 +251,7 @@ manifest holds:
   domains, and quota of names it may bind.
 * **Each configured domain:** its name; its principal; its kind (`service`
   or `secret`); its runtime image and release, as boot-image entries,
-  and the release hash of its release file where the placement of
+  and the supplement hash of its supplement file where the placement of
   [design-storage.md](design-storage.md#data-model) splits its release,
   from the packed placement record, which gives a session template's the
   same way; its
@@ -541,7 +541,7 @@ violation fails the build with the property, the record and the field:
     before its clients, and it writes that order; a row whose release
     the placement of [design-storage.md](design-storage.md#data-model)
     splits also follows the holder of the `system` window, which serves
-    its release grant.
+    its supplement grant.
 11. **The rescue configuration stands alone:** every facet of a domain
     the rescue configuration starts names the system release or another
     domain it starts, and it starts no domain that holds a network device.
@@ -830,7 +830,7 @@ every installed app present, is the packaging design's
     and the manifest joins a pair by a line whose server and grantee
     are both other than the system domain, over every line and not over
     what a session's plan selects at run time, each image package's own
-    lines counted once more, and by each release grant the placement
+    lines counted once more, and by each supplement grant the placement
     plans
     ([design-grants.md](design-grants.md#what-reads-the-relation)); by an
     `introduce` row; by an app tree, as
@@ -1255,7 +1255,7 @@ the boot has reported ready, at once on a boot that starts none; the
 login and the start service tell it of a login. A development
 build's automatic login comes early in every boot, so there rescue
 catches a fault before the boot's `required` rows are ready, and a
-`required` row that fails at its start at every boot, one whose release
+`required` row that fails at its start at every boot, one whose supplement
 file is damaged among them, ends in rescue however early a login comes. When the
 count it read is past three, the system release boots its **rescue
 configuration**: the console, a login, and the domains the manifest marks
@@ -3287,12 +3287,12 @@ names the facet in the grantee's registry. For a facet row's grant and
 a session's line the two are the same name, the service's; a grant of
 `svc` has the service `svc` and the installed name `{svc, NAME}`, a
 drive's grant the service `drive` and the installed name `{drive, N}`,
-and a release grant the service `system` and the installed name
-`{system, release}`
+and a supplement grant the service `system` and the installed name
+`{system, supplement}`
 ([design-grants.md](design-grants.md#an-apps-package), "A row's
-release file"), so the several grants one mint serves are separate
+supplement file"), so the several grants one mint serves are separate
 records, an app session's package grant, installed as `system`, and its
-release grant among them. The
+supplement grant among them. The
 grant's **pair** is the current ready incarnation of its server, if that
 incarnation provides the record's service, and the current **reachable**
 incarnation of its grantee, one whose connection agent has reported itself

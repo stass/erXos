@@ -727,8 +727,8 @@ applications on the interpreter; `erlang_jit`, its applications on
 BeamAsm; and `native`, its program. So the runtime is part of the kind,
 and a native app that asks for BeamAsm is a header no field can
 express, rather than one a reader must refuse. A fourth value,
-`release`, marks the container's release variant, which is no app
-([The package](#the-package), "The release variant").
+`supplement`, marks the container's supplement variant, which is no app
+([The package](#the-package), "The supplement variant").
 
 ### The package
 
@@ -754,7 +754,7 @@ the mount refuses an incompatible feature bit, and an inode of a
 compressed or chunked layout answers `enotsup` when it is reached, in the
 reading session alone. **A package holds no links.** The packer writes
 none, and on a package mount, `{erofs, app}` or `{erofs, {header,
-Path}}`, and on a release file's, `{erofs, release}`
+Path}}`, and on a supplement file's, `{erofs, supplement}`
 ([design-storage.md](design-storage.md#data-model)), the reader answers a symbolic-link inode with `enotsup` wherever
 it reaches one, as it answers an inode of a layout it does not
 implement, so a walk, a `readlink` and an open through a link all fail
@@ -764,10 +764,10 @@ the package's own. The image's entries carry fixed owner, mode and
 time, so the same inputs give the same bytes and no host metadata leaks
 into a package. The image names no device or socket.
 
-**The release variant.** A release file of a slot's system partition
-([design-storage.md](design-storage.md#data-model), "A release file")
+**The supplement variant.** A supplement file of a slot's system partition
+([design-storage.md](design-storage.md#data-model), "A supplement file")
 is the same container, three parts with the same decoder, with a header
-of kind `release`. It is no app: its image holds the applications of
+of kind `supplement`. It is no app: its image holds the applications of
 one manifest row's release that the boot image lacks, under `lib/`, and
 its header holds the image's layout, the ABI version, the architecture
 and `name`, the name of that row, which diagnostics show and no check
@@ -775,14 +775,14 @@ reads, and none of a declaration's fields
 (needs, GATT services, applications, program, arguments, `serves`,
 memory) and no seal, since nothing but its hash authenticates it. The
 reader's choice on `kind` holds those fields at zero and the seal count
-at 0 for `release`, as it holds a native app's applications at zero, so
-a release header that carries a declaration or a signature is one the
+at 0 for `supplement`, as it holds a native app's applications at zero, so
+a supplement header that carries a declaration or a signature is one the
 reader refuses. A row is a configured domain or a session template, and
-its release file is named for it, `domains/NAME.rel` or
-`templates/NAME.rel`; the two directories keep a domain's name and a
+its supplement file is named for it, `domains/NAME.sup` or
+`templates/NAME.sup`; the two directories keep a domain's name and a
 template's apart. Nothing in the header decides where the file lies or
 which row it serves: the boot image's manifest pins it by its row's
-release hash, the SHA-256 of its header, and the file check admits it
+supplement hash, the SHA-256 of its header, and the file check admits it
 only under that hash (below).
 
 **The decoder**, `erx_pkg_header:decode(Length, Bytes)`, is the one
@@ -832,18 +832,18 @@ overlap and none reaches past the file.
 
 **The file check**, `erx_pkg_header:check_file(File, Authority)`, is the
 one entry that judges a package file, at a copy's close, at recovery and
-for the image's packages at boot and at build, and a release file at
+for the image's packages at boot and at build, and a supplement file at
 its row's first start. `File` is the file's name
 in the directory, its length and its first bytes, at most
 `pkg_header_max`. It runs the decoder, and then checks, the first
 failure answering:
 
-1. the kind is one `Authority` admits: `{release, Sha256}` admits only
-   `release`, and `{hash, Sha256}` and `{signers, Keys}` only an app's
-   kinds, so no release file passes for a package and no package for a
-   release file: `{kind, Kind}`;
+1. the kind is one `Authority` admits: `{supplement, Sha256}` admits only
+   `supplement`, and `{hash, Sha256}` and `{signers, Keys}` only an app's
+   kinds, so no supplement file passes for a package and no package for a
+   supplement file: `{kind, Kind}`;
 2. for an app's kind, the name is `NAME.app` with NAME the
-   declaration's app name: `{name, File, App}`; a release file has no
+   declaration's app name: `{name, File, App}`; a supplement file has no
    name rule, since the domain service names it from its row and the
    hash binds its bytes to that row;
 3. the header is authenticated by the means `Authority` names:
@@ -855,12 +855,12 @@ failure answering:
    * `{signers, Keys}`, for a package installed at run time: the header's
      signer must be one of `Keys` and its signature valid. The app's
      signer is the key's `signer` row name, or `development`;
-   * `{release, Sha256}`, for a release file: the header's SHA-256 must
-     equal its row's release hash, which the boot image's manifest
-     records; a release file has no signer;
+   * `{supplement, Sha256}`, for a supplement file: the header's SHA-256 must
+     equal its row's supplement hash, which the boot image's manifest
+     records; a supplement file has no signer;
    `{untrusted, Reason}`.
 
-It answers `{ok, Header}`, with the signer named (none for a release
+It answers `{ok, Header}`, with the signer named (none for a supplement
 file), the header's SHA-256
 and the layout of its image, or `{error, Reason}`. It is pure but for
 the signature check, which the small Ed25519 verifier of
@@ -1261,9 +1261,9 @@ third from the package the entry was registered from:
   ([design-system.md](design-system.md#creating-a-domain), "The
   `code_objects` facet"), and, where the placement of
   [design-storage.md](design-storage.md#data-model) splits the
-  template's release, the template's release grant `{system, release}`
+  template's release, the template's supplement grant `{system, supplement}`
   ([design-grants.md](design-grants.md#an-apps-package), "A row's
-  release file"), and no others; each mint computes its parameters from
+  supplement file"), and no others; each mint computes its parameters from
   the session's principal, the app's, as every mint does
   ([design-system.md](design-system.md#facets-a-configured-domain-serves)),
   and the plan gives the `ble` row, when the admission kept it, with its

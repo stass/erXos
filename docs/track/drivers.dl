@@ -1375,16 +1375,16 @@ item(id: :storage_platforms_pi_4_boot_image, title: "storage and platforms, the 
     holds the kernel, the root, the system release, every runtime image and the shared-code image, each
     partial-boot program, the vault's seal-marked release, and one domain release with the rescue
     configuration's applications and every row's boot script; every other row's remaining applications
-    lie in a release file (`domains/NAME.rel`, `templates/NAME.rel`) on the system partition, pinned by
-    its row's release hash, the SHA-256 of its header, in the boot image's manifest; an image packed for no slot keeps every file
+    lie in a supplement file (`domains/NAME.sup`, `templates/NAME.sup`) on the system partition, pinned by
+    its row's supplement hash, the SHA-256 of its header, in the boot image's manifest; an image packed for no slot keeps every file
     in its boot image. The work: the rescue set derived as the boot-order closure (facets, windows,
     devices) of the rescue rows, the `system` window's holder, the slot writer's holder and the vault,
     with the manifest check refusing an unmarked row of that closure; the placement recorded in the
-    packed manifest; the release variant of the package container and the file check's
-    `{release, H}` authority ([design-packaging.md](design-packaging.md#the-package)); the release
-    record `{erx_release, Layout}`, `erx_split:start/1` as the last step of a split row's boot script
-    before its one ready report, the `{erofs, release}` mount at `/release` and the release grant
-    `{system, release}` rooted by row
+    packed manifest; the supplement variant of the package container and the file check's
+    `{supplement, H}` authority ([design-packaging.md](design-packaging.md#the-package)); the supplement
+    record `{erx_supplement, Layout}`, `erx_split:start/1` as the last step of a split row's boot script
+    before its one ready report, the `{erofs, supplement}` mount at `/supplement` and the supplement grant
+    `{system, supplement}` rooted by row
     ([design-files.md](design-files.md#building-binding-and-mounting),
     [design-grants.md](design-grants.md#an-apps-package)); the domain service booting the rescue
     configuration on an unknown boot of a slot image; and the packer's size limit from the board's
@@ -1392,7 +1392,7 @@ item(id: :storage_platforms_pi_4_boot_image, title: "storage and platforms, the 
     [design-storage.md](design-storage.md#risks-and-open-questions) until secure-boot installation is
     designed (recommendation 3 s on the Pi 4), so the size check waits for it; and the reset count
     cleared at a login only once every `required` row has reported ready
-    ([design-system.md](design-system.md#boot)). An app's session reads its template's release file
+    ([design-system.md](design-system.md#boot)). An app's session reads its template's supplement file
     beside its own package (D3 of [design-grants.md](design-grants.md#decisions)). The
     firmware's check runs before it reads `config.txt`, so no watchdog `config.txt` starts runs during
     it: the desk's Pi 4 checked a signed 95 MB `boot.img` in 7.6 s, about 12.5 MB/s

@@ -370,17 +370,17 @@ kernel, the system release and the **rescue configuration**, the domains
 an operator needs at the console to repair a machine that will not boot
 (the storage domains and the vault among them, section
 [16.6.4](#1664-hangs-faults-and-the-reset-count)). Every other
-domain's own applications lie in a **release file** on the system
-partition, `domains/NAME.rel`, a self-checking file like a package
+domain's own applications lie in a **supplement file** on the system
+partition, `domains/NAME.sup`, a self-checking file like a package
 whose header's hash the boot image's manifest records; every runtime
 image stays in the boot image, the one place code is mapped from. Such
 a domain boots
 the code it shares with the rescue configuration from the boot image,
 then, as the last step of its boot and before it reports ready,
-mounts its release file at `/release` through a read-only grant that
+mounts its supplement file at `/supplement` through a read-only grant that
 reaches that one file, and checks every block it loads as an app's
 session does. An app's session holds the same grant to its template's
-release file beside the one to its own package. A broken system partition therefore costs packages and
+supplement file beside the one to its own package. A broken system partition therefore costs packages and
 the domains outside the rescue configuration, never the console and a
 login, and a boot that cannot find its slot comes up in the rescue
 configuration. An image built for no slot, as a netboot from a Mac
@@ -1083,7 +1083,7 @@ domain. The reset count is designed and not built.
 | A crash of the F2FS volume, or a write or flush it cannot finish | the storage domain, then restarted | `/data` answers `eio` for a moment; open files must be reopened |
 | A block driver crash | the storage domain, then restarted | the same; files synced before it are kept |
 | A crafted data partition | the storage domain, at every restart | `/data` stays unavailable; the partition is never formatted, since it is not fresh, unless the boot carries `erx.data=format` |
-| A changed block of a system partition | the one read | `eio` on that file; a domain whose release file it is fails to start and is retried, while the rescue configuration, which the partition does not hold, runs on |
+| A changed block of a system partition | the one read | `eio` on that file; a domain whose supplement file it is fails to start and is retried, while the rescue configuration, which the partition does not hold, runs on |
 | A crafted stick | that stick's mounts, in the design | `eio` on that stick until the next walk mounts it afresh, at most a few times a minute; every other drive goes on |
 | A stick pulled out | its volumes, in the design | open files on it answer `eio`; the next stick mounts afresh |
 

@@ -8,7 +8,7 @@
 > domain library and the root service creating and ending domains; a
 > quota of node names per principal.
 > **Designed:** a domain outside the rescue configuration taking the
-> rest of its release from a release file on the slot's system
+> rest of its release from a supplement file on the slot's system
 > partition; budgets that refuse connection memory past their limit;
 > handles that carry rights, so the kernel interface itself stops a
 > domain from writing its peer's memory; a spawn right for a domain's
@@ -877,7 +877,7 @@ pid. The domain library then builds the domain as one plan: its budget,
 its address space, its group, its runtime image and release from the
 boot image, and its connection to the system domain. (In the design, a
 domain outside the rescue configuration takes the rest of its release
-from a release file on the slot's system partition, which it mounts
+from a supplement file on the slot's system partition, which it mounts
 and starts before it reports ready;
 [chapter 16](16-storage.md#1623-the-system-tree-and-every-reader-checks-for-itself).) If any step
 fails, every step before it is undone, and nothing of the domain
