@@ -17,6 +17,8 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
+%% Modified by erXos: rfc1123_date/0 caches its date for the second it names.
+%%
 %% %CopyrightEnd%
 %%
 %%
@@ -41,6 +43,12 @@ miscellaneous utility functions.
 """.
 
 -compile([{nowarn_possibly_unsafe_function, {erlang, list_to_atom, 1}}]).
+
+-define(RFC1123_DATE_KEY, '$httpd_util_rfc1123_date').
+
+-ifdef(TEST).
+-export([rfc1123_date_at/1]).
+-endif.
 
 -export([ip_address/2,
          lookup/2, 
@@ -471,11 +479,22 @@ convert_netscapecookie_date(Date)->
 -spec rfc1123_date() -> RFC1123Date when
       RFC1123Date :: string().
 rfc1123_date() ->
-    {{YYYY,MM,DD},{Hour,Min,Sec}} = calendar:universal_time(),
-    DayNumber = calendar:day_of_the_week({YYYY,MM,DD}),
-    lists:flatten(
-      io_lib:format("~s, ~2.2.0w ~3.s ~4.4.0w ~2.2.0w:~2.2.0w:~2.2.0w GMT",
-		    [day(DayNumber),DD,month(MM),YYYY,Hour,Min,Sec])).
+    rfc1123_date_at(os:system_time(second)).
+
+%% erXos: the date of second Now, formatted at the first call in that
+%% second and kept in the process dictionary until the second changes, so
+%% an httpd handler formats it once a second rather than once an answer.
+%% On erXos, os:system_time/1 and the time(3) that calendar:universal_time/0
+%% reads are the same wall clock, so the text is stock's for the same second.
+rfc1123_date_at(Now) ->
+    case get(?RFC1123_DATE_KEY) of
+        {Now, Date} ->
+            Date;
+        _ ->
+            Date = rfc1123_format(calendar:system_time_to_universal_time(Now, second)),
+            _ = put(?RFC1123_DATE_KEY, {Now, Date}),
+            Date
+    end.
 
 -doc """
 `rfc1123_date/0` returns the current date in RFC 1123 format. `rfc_date/1`
@@ -487,13 +506,16 @@ converts the date in the Erlang format to the RFC 1123 date format.
 rfc1123_date(undefined) ->
     undefined;
 rfc1123_date(LocalTime) ->
-    {{YYYY,MM,DD},{Hour,Min,Sec}} = 
+    Universal =
 	case calendar:local_time_to_universal_time_dst(LocalTime) of
 	    [Gmt]   -> Gmt;
 	    [_,Gmt] -> Gmt;
         % Should not happen, but handle the empty list to prevent an error.
         [] -> LocalTime
 	end,
+    rfc1123_format(Universal).
+
+rfc1123_format({{YYYY,MM,DD},{Hour,Min,Sec}}) ->
     DayNumber = calendar:day_of_the_week({YYYY,MM,DD}),
     lists:flatten(
       io_lib:format("~s, ~2.2.0w ~3.s ~4.4.0w ~2.2.0w:~2.2.0w:~2.2.0w GMT",
