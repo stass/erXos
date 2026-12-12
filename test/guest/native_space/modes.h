@@ -31,6 +31,7 @@
 #define MODE_CARVE	20	/* carves through a budget entry without CARVE and one without SPACES: ends with the checks it missed */
 #define MODE_GATE	21	/* makes a message gate, passes it into a child at CALL, serves its calls: ends with GATE_ENDED */
 #define MODE_CALLER	22	/* calls through the gate MODE_GATE passed it, raw calls too: ends with 0 */
+#define MODE_ALIAS	23	/* sends one of its own pages as a typed item to a window of its own: ends with 0 when Fiasco refuses */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
 /*
@@ -195,5 +196,26 @@ enum { RIGHTS_SLICE_READ, RIGHTS_SLICE_MAP, RIGHTS_PARENT_NO_CHILD, RIGHTS_PAREN
 #define GATE_WORD	UINT64_C(0x6a7e000000000000)
 #define GATE_ENDED	INT64_C(0x10000)
 #define GATE_WINDOW_ENTRY	200u
+
+/*
+ * The typed item a task sends itself (MODE_ALIAS, docs/design-fiasco.md, "Typed items come
+ * only from sigma0"): the task commits a private page at ALIAS_ADDR, makes a message gate,
+ * binds it to its first thread and passes it into a child so that its own copy of the entry
+ * holds the gate, and a second thread of the task grants the page through that gate to a
+ * window the first thread opens at ALIAS_TARGET_ADDR. The status is 0 when Fiasco refuses the
+ * item with the send phase's overflow and the window takes nothing, ALIAS_MOVED when the page
+ * reached the window and stayed there once the root took it back at ALIAS_ADDR, and
+ * ALIAS_SCRUBBED when it stayed mapped there but the root cleared it on taking it back, and
+ * ALIAS_REUSED when the same page, given out again at ALIAS_REUSE_ADDR, shows there too.
+ */
+#define ALIAS_ADDR	UINT64_C(0x4001200000)
+#define ALIAS_TARGET_ADDR	UINT64_C(0x4001400000)
+#define ALIAS_REUSE_ADDR	UINT64_C(0x4001600000)
+#define ALIAS_PATTERN	UINT64_C(0xa11a5a11a5a11a5a)
+#define ALIAS_REUSE_PATTERN	UINT64_C(0x5e05e05e05e05e05)
+#define ALIAS_WAIT_US	UINT64_C(2000000)
+#define ALIAS_MOVED	INT64_C(186)
+#define ALIAS_REUSED	INT64_C(187)
+#define ALIAS_SCRUBBED	INT64_C(188)
 
 #endif /* ERX_NATIVE_SPACE_MODES_H */

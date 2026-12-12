@@ -90,4 +90,59 @@ raw_send(uint64_t slot, uint64_t word)
 	return (l4_ipc_error(l4_ipc_send((l4_cap_idx_t)slot, utcb, l4_msgtag(0, 1, 0, 0), L4_IPC_NEVER), utcb));
 }
 
+/*
+ * Opens a receive window for one page of memory at addr: the window a domain must not be
+ * able to fill from its own pages, since the root records each private page at the one
+ * address it mapped it (docs/design-fiasco.md, "Typed items come only from sigma0").
+ */
+static inline void
+raw_memory_window_open(uint64_t addr)
+{
+	l4_buf_regs_t *const buffers = l4_utcb_br_u(l4_utcb());
+
+	buffers->bdr = 0;
+	buffers->br[0] = L4_ITEM_MAP;
+	buffers->br[1] = l4_fpage((l4_addr_t)addr, L4_PAGESHIFT, 0).raw;
+}
+
+/* Closes every receive window opened above. */
+static inline void
+raw_window_close(void)
+{
+	l4_buf_regs_t *const buffers = l4_utcb_br_u(l4_utcb());
+
+	buffers->bdr = 0;
+	buffers->br[0] = 0;
+}
+
+/*
+ * A wait of at most us microseconds at this thread, for a message through a gate bound to
+ * it. Returns its IPC error, and in *items the count of typed items it received.
+ */
+static inline uint64_t
+raw_wait(uint64_t us, unsigned *items)
+{
+	l4_utcb_t *const utcb = l4_utcb();
+	l4_umword_t label;
+	const l4_msgtag_t tag = l4_ipc_wait(utcb, &label, l4_timeout(L4_IPC_TIMEOUT_NEVER, l4_timeout_from_us((l4_uint32_t)us)));
+
+	*items = l4_msgtag_items(tag);
+	return (l4_ipc_error(tag, utcb));
+}
+
+/*
+ * A send to slot of no words and one typed item granting the page at addr read and write:
+ * moving the mapping, whichever task receives it. Returns its IPC error.
+ */
+static inline uint64_t
+raw_send_grant(uint64_t slot, uint64_t addr)
+{
+	l4_utcb_t *const utcb = l4_utcb();
+	l4_msg_regs_t *const registers = l4_utcb_mr_u(utcb);
+
+	registers->mr[0] = l4_map_control(0, 0, L4_MAP_ITEM_GRANT);
+	registers->mr[1] = l4_fpage((l4_addr_t)addr, L4_PAGESHIFT, L4_FPAGE_RW).raw;
+	return (l4_ipc_error(l4_ipc_send((l4_cap_idx_t)slot, utcb, l4_msgtag(0, 0, 1, 0), L4_IPC_NEVER), utcb));
+}
+
 #endif /* TEST_GUEST_NATIVE_SPACE_RAW_GATE_H */

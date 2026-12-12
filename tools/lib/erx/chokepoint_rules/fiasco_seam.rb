@@ -472,7 +472,9 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/program.c', permits: /\Al4_cap_idx_t\z/),
                   # The native space suite's raw gate calls (see fiasco-headers-in-backend).
                   Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h',
-                                        permits: /\Al4_(?:cap_idx_t|utcb(?:_t|_mr_u|_br_u)?|msg_regs_t|buf_regs_t|msgtag(?:_t|_label|_words)?|ipc_call|ipc_send|ipc_error|task_cap_valid|map_obj_control|obj_fpage)\z/)],
+                                        permits: /\Al4_(?:cap_idx_t|addr_t|umword_t|uint32_t|utcb(?:_t|_mr_u|_br_u)?|msg_regs_t|buf_regs_t|
+                                                     msgtag(?:_t|_label|_words|_items)?|ipc_call|ipc_send|ipc_wait|ipc_error|
+                                                     timeout(?:_from_us)?|task_cap_valid|map_(?:obj_)?control|(?:obj_)?fpage)\z/x)],
           seed: { 'kernel/core/seeded.c' => "void f(void) { l4_ipc_call(0, 0, 0, 0); }\n",
                   'liberx/seeded.c' => "void f(void) { l4re_env(); }\n" }
         ),
@@ -589,7 +591,8 @@ module Erx
         # nothing), so a name it does not list, a receive among them, is refused until reviewed.
         # The other sites run in a domain's own task, so no window of theirs holds one of the
         # root's slots: console_warn.c's one l4_ipc receives from no capability and returns at
-        # once, and the fuzz program's raw operations are what the campaign sends the root.
+        # once, the fuzz program's raw operations are what the campaign sends the root, and the
+        # native space suite's raw wait is its task's own, for the typed item it sends itself.
         Chokepoints::Forbidden.new(
           name: 'fiasco-service-receive',
           rule: "only receive.h's erx_fiasco_wait, and the programs that run in a domain's own task, wait for a message " \
@@ -601,7 +604,8 @@ module Erx
           sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/receive.h',
                                         permits: /\Al4_ipc_(?:wait|wait_ext|reply_and_wait|reply_and_wait_ext)\z/),
                   Chokepoints::Site.new(glob: 'liberx/backend/fiasco/console_warn.c', permits: /\Al4_ipc\z/),
-                  Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c')],
+                  Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h', permits: /\Al4_ipc_wait\z/)],
           seed: { 'liberx/backend/fiasco/service.c' => "void f(void) { l4_ipc_reply_and_wait_ext(0, 0, 0, 0, 0); }\n",
                   'liberx/backend/fiasco/thread.c' => "void f(void) { l4_ipc_wait(0, 0, 0); }\n",
                   'liberx/backend/fiasco/park.c' => "void f(void) { l4_ipc_receive(0, 0, 0); }\n",
@@ -633,7 +637,7 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/native_task/program.c',
                                         permits: /\A(?:l4_map_obj_control|L4_MAP_ITEM_MAP)\z/),
                   Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h',
-                                        permits: /\A(?:l4_map_obj_control|L4_MAP_ITEM_MAP)\z/),
+                                        permits: /\A(?:l4_map_(?:obj_)?control|L4_MAP_ITEM_(?:MAP|GRANT)|L4_ITEM_MAP)\z/),
                   # The slot probe's refused requests, whose protocol labels it sends.
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',
                                         permits: /\AL4_PROTO_(?:TASK|FACTORY)\z/)],

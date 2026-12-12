@@ -978,6 +978,108 @@ mode_gate(uint64_t argument, uint64_t held)
 	return (erx_object_destroy(budget) == ERX_OK ? step : 157);
 }
 
+/* The IPC error of the alias thread's grant, ALIAS_SENDING until it has one. */
+#define ALIAS_SENDING	UINT64_MAX
+static _Atomic uint64_t alias_send_error = ALIAS_SENDING;
+
+/* The second thread of MODE_ALIAS: grants the page at ALIAS_ADDR through the gate at slot. */
+static void
+alias_sender(uint64_t slot)
+{
+	atomic_store_explicit(&alias_send_error, raw_send_grant(slot, ALIAS_ADDR), memory_order_release);
+	erx_thread_exit();
+}
+
+/* Starts alias_sender on bell_stack, an executor of this task's group, as bell_run does. */
+static bool
+alias_sender_start(uint64_t slot)
+{
+	erx_fiasco_start_t start = { 0 };
+	const uint64_t *const words = (const uint64_t *)(const void *)&start;
+	uint64_t thread;
+
+	start.regs.gpr[0] = slot;
+	start.regs.sp = (uint64_t)(uintptr_t)(bell_stack + sizeof(bell_stack));
+	start.regs.pc = (uint64_t)(uintptr_t)alias_sender;
+	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
+		(void)erx_utcb_mr_store(erx_utcb_self(), word, words[word]);
+	return (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, ERX_CAP_NULL, ERX_THREAD_CLASS_EXECUTOR, &thread) == ERX_OK &&
+	    erx_thread_start(thread) == ERX_OK);
+}
+
+/* A word of the page at addr, which this task maps there. */
+static uint64_t
+alias_word(uint64_t addr)
+{
+	return (atomic_load_explicit((_Atomic uint64_t *)(uintptr_t)addr, memory_order_relaxed));
+}
+
+/*
+ * What became of a page granted to ALIAS_TARGET_ADDR: whether it stays there once the root
+ * takes it back at ALIAS_ADDR, and whether the pool gives it out again while it does.
+ */
+static int64_t
+alias_moved(void)
+{
+	if (alias_word(ALIAS_TARGET_ADDR) != ALIAS_PATTERN)
+		return (184);
+	uint64_t kept;
+
+	if (erx_vm_decommit(ERX_CAP_SELF, ALIAS_ADDR, PAGE) != ERX_OK)
+		return (185);
+	/* A read, not a fault: the page is still mapped here, and the pool has it back. */
+	kept = alias_word(ALIAS_TARGET_ADDR);
+	if (erx_vm_reserve(ERX_CAP_SELF, ALIAS_REUSE_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) != ERX_OK ||
+	    erx_vm_commit(ERX_CAP_SELF, ALIAS_REUSE_ADDR, PAGE) != ERX_OK)
+		return (189);
+	atomic_store_explicit((_Atomic uint64_t *)(uintptr_t)ALIAS_REUSE_ADDR, ALIAS_REUSE_PATTERN, memory_order_relaxed);
+	if (alias_word(ALIAS_TARGET_ADDR) == ALIAS_REUSE_PATTERN)
+		return (ALIAS_REUSED);
+	return (kept == ALIAS_PATTERN ? ALIAS_MOVED : ALIAS_SCRUBBED);
+}
+
+/*
+ * A task's grant of its own page to a window of its own (MODE_ALIAS, modes.h): the gate
+ * bound to this thread reaches this task's own slots once the gate has passed into a child
+ * and this task copies its entry, so a second thread can send this thread a typed item.
+ */
+static int64_t
+mode_alias(uint64_t held)
+{
+	const uint64_t deadline = erx_fiasco_clock_ns() + CREATOR_WAIT_NS;
+	uint64_t budget, faults, calls, child, copy, wait_error, send_error;
+	unsigned items = 0;
+
+	if (erx_vm_reserve(ERX_CAP_SELF, ALIAS_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) != ERX_OK ||
+	    erx_vm_commit(ERX_CAP_SELF, ALIAS_ADDR, PAGE) != ERX_OK)
+		return (180);
+	atomic_store_explicit((_Atomic uint64_t *)(uintptr_t)ALIAS_ADDR, ALIAS_PATTERN, memory_order_relaxed);
+	if (erx_budget_create(held, ERX_BUDGET_WALL, MAKER_PAGES, MAKER_PAGES, &budget) != ERX_OK ||
+	    erx_gate_create(budget, &faults) != ERX_OK || erx_gate_create(budget, &calls) != ERX_OK ||
+	    erx_space_create(budget, ERX_CAP_SELF, faults, GATE_CHILD_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK ||
+	    erx_gate_bind(faults, ERX_CAP_SELF_THREAD, 0) != ERX_OK ||
+	    erx_gate_bind(calls, ERX_CAP_SELF_THREAD, GATE_LABEL) != ERX_OK)
+		return (181);
+	item_put(0, calls, ERX_HR_CALL);
+	if (erx_cap_pass(ERX_CAP_SELF, child, 1) != ERX_OK || erx_cap_dup(calls, ERX_HR_CALL, &copy) != ERX_OK ||
+	    raw_slot_empty(entry_slot(copy)))
+		return (182);
+	if (!alias_sender_start(entry_slot(copy)))
+		return (183);
+	raw_memory_window_open(ALIAS_TARGET_ADDR);
+	wait_error = raw_wait(ALIAS_WAIT_US, &items);
+	raw_window_close();
+	while ((send_error = atomic_load_explicit(&alias_send_error, memory_order_acquire)) == ALIAS_SENDING &&
+	    erx_fiasco_clock_ns() < deadline)
+		erx_yield();
+	if (send_error == 0 && wait_error == 0 && items == 1)
+		return (alias_moved());
+	/* Fiasco ends the grant with the send phase's overflow, L4_error::Overflow (abi/l4_error.cpp). */
+	if (send_error != 8 || items != 0)
+		return (190);
+	return (erx_object_destroy(budget) == ERX_OK ? 0 : 191);
+}
+
 /*
  * Whether the calling task's windows are a task's, which its start widened from the root's
  * (root_layout.h): in each, the last entry reaches its slot, and the next and 0 none.
@@ -1149,6 +1251,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (mode_maker(argument, budget));
 	case MODE_GATE:
 		return (mode_gate(argument, budget));
+	case MODE_ALIAS:
+		return (mode_alias(budget));
 	case MODE_CALLER:
 		return (mode_caller(argument >> SLOT_SHIFT & HANDLE_MASK));
 	case MODE_RINGER:

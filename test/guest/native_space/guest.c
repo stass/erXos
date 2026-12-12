@@ -1309,6 +1309,36 @@ case_gate_calls(void)
 }
 
 /*
+ * Typed items come only from sigma0 (docs/design-fiasco.md, "Typed items come only from
+ * sigma0"): a task in its domain group grants one of its own private pages, through a gate
+ * bound to its own first thread, to a receive window that thread opens elsewhere in the task
+ * (MODE_ALIAS in program.c). Fiasco refuses the item, so the page stays at the one address
+ * the root recorded, and the root's later unmap and return of it to the pool find it there.
+ * The transcript shows the task's status: 0 for the refusal, ALIAS_MOVED or ALIAS_REUSED
+ * when the page moved, which modes.h describes.
+ */
+static void
+case_typed_items(void)
+{
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	uint64_t domain = ERX_CAP_NULL, budget = ERX_CAP_NULL, task = 0, held = ERX_CAP_NULL;
+	int64_t status = INT64_MIN;
+	bool passed = erx_group_create(ERX_CAP_SELF, 0, &domain) == ERX_OK &&
+	    erx_fiasco_launch_make(program_entry, 0, &task, &program_pc) == ERX_OK && task_budget(task, ERX_HR_SPACES | ERX_HR_CARVE, &budget, &held);
+
+	if (passed && group_start(task, domain, MODE_ALIAS, held)) {
+		if (erx_fiasco_task_join_until(task, erx_fiasco_clock_ns() + MADE_WAIT_NS, &status) != ERX_OK)
+			status = INT64_MIN;
+	} else if (task != 0) {
+		task_drop(task);
+	}
+	say_count("typed_items_status", (uint64_t)status);
+	passed = passed && status == 0 && erx_object_destroy(domain) == ERX_ESTALE;
+	passed = (budget == ERX_CAP_NULL || handle_close(budget) == ERX_OK) && passed;
+	say_case("typed_items", passed && erx_fiasco_vm_free_pages() == before);
+}
+
+/*
  * A task that holds the last handle of the budget its own space is charged to ends that
  * budget with its own end. The root moves the budget and a group charged to it into
  * the space, so it keeps no handle to either, and starts the space's first thread,
@@ -2018,6 +2048,7 @@ erx_fiasco_root_main(void)
 	case_doorbells();
 	case_made();
 	case_gate_calls();
+	case_typed_items();
 	if (erx_fiasco_launcher_find(pack, RELEASE_FIRST_PATH, &release_first) != ERX_OK)
 		say("erx: space: no domain release\n");
 	case_slices(release_first);
