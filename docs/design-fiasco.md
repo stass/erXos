@@ -206,7 +206,7 @@ and a refusal there fails the boot. Each writes the
 root's record only once Fiasco has accepted the step, and answers as `ERX_ENOMEM`, the domain's own,
 only the one status Fiasco gives when the quota has no memory for that step: a map's or a placement's
 `Map_failed` (`map_util.cpp:749,770,785`; `task.cpp:787`), a create's or an add's `ENomem`
-(`factory.cpp:137,180,202`; `task.cpp:262,278`). A refused add arms nothing and leaves no area, since Fiasco has freed it. `sigma0`'s I/O-memory map, `l4sigma0_map_iomem`, is a map item per chunk that `sigma0` sends into the root, so the root's quota refuses it with the same `Map_failed`, which the kernel gives the receiver in the receive phase (`thread-ipc.cpp:484-488`, `l4_error.cpp`). `sigma0`'s library folds every IPC error into one answer but leaves the code in the calling thread's error word, which `charge.c` reads after that answer alone, and stops at the refused chunk with the chunks before it mapped, so the caller unmaps its whole range, the pages it never got included, at no cost. `sigma0`'s refusal of a range no one region of its I/O memory holds, RAM among them, is that call's `ERX_ERANGE`, undone the same way; a misaligned request and any other IPC error answer arguments only the root supplies. The call that
+(`factory.cpp:137,180,202`; `task.cpp:262,278`). A refused add arms nothing and leaves no area, since Fiasco has freed it. `sigma0`'s I/O-memory map, `l4sigma0_map_iomem`, is a map item per chunk that `sigma0` sends into the root, so the root's quota refuses it with the same `Map_failed`, which the kernel gives the receiver in the receive phase (`thread-ipc.cpp:487-491`, `l4_error.cpp`). `sigma0`'s library folds every IPC error into one answer but leaves the code in the calling thread's error word, which `charge.c` reads after that answer alone, and stops at the refused chunk with the chunks before it mapped, so the caller unmaps its whole range, the pages it never got included, at no cost. `sigma0`'s refusal of a range no one region of its I/O memory holds, RAM among them, is that call's `ERX_ERANGE`, undone the same way; a misaligned request and any other IPC error answer arguments only the root supplies. The call that
 met a refusal then undoes what that call created, the maps it
 made and the objects it made, and returns `ERX_ENOMEM`; undoing unmaps and deletes, which free and so
 take no kernel memory. The two calls that are sequences of independent items keep the items before
@@ -1434,7 +1434,7 @@ A fire while the thread runs, or blocks in a umtx wait or a request, stays queue
 (`Ipc_sender::send_msg`, `ipc_sender.cpp:184-189`) and arrives at its next wait, one delivery a
 wait. A wait whose deadline is zero takes a delivery already queued and otherwise returns at once,
 since Fiasco's receive takes a queued sender before it looks at the timeout
-(`Thread::do_ipc_receive`, `thread-ipc.cpp:765-773`, `:805-813`), so a thread that is busy can take what has
+(`Thread::do_ipc_receive`, `thread-ipc.cpp:768-776`, `:808-816`), so a thread that is busy can take what has
 arrived without blocking. A fire from another CPU has arrived only once that thread's CPU has run Fiasco's request
 for it, which the firing does not wait for ([Fault gates](#fault-gates)). Nothing stands between Fiasco and the thread: no dispatcher, no ready
 list and no semaphore.
@@ -1626,7 +1626,7 @@ garbage collection, on any CPU. Ahead of the driver's process there can still be
   all. The service serves one body at a time, so the request waits for the body it is running,
   at the base level when that body runs on the service's own context, and a caller that finds the
   service busy waits in its queue, where its time is lent to no one (`Thread::check_sender`,
-  `thread-ipc.cpp:352-373`). While it waits, the scheduler takes no delivery. An app that floods
+  `thread-ipc.cpp:355-376`). While it waits, the scheduler takes no delivery. An app that floods
   the root with requests lengthens that wait (FD17);
 * a `high` process's dirty work, and a garbage collection ERTS sends to a dirty scheduler, which
   run at the base.
@@ -1830,7 +1830,7 @@ these into the task with `l4_task_map`:
 
 | Slot | Object | Used for |
 | --- | --- | --- |
-| `L4_BASE_PAGER_CAP` | the task's gate | `_pager` and `_exc_handler` of its threads, resolved in the thread's own task at the fault (`thread-ipc.cpp:255,1022`), and every request |
+| `L4_BASE_PAGER_CAP` | the task's gate | `_pager` and `_exc_handler` of its threads, resolved in the thread's own task at the fault (`thread-ipc.cpp:258,1025`), and every request |
 | the first slot after `L4_BASE_CAPS_LAST`, plus the thread's index | the thread's semaphore | umtx, park, reaper |
 | the first slot past both per-thread runs, plus the lock's place: thread, umtx, park | the semaphore of the task's lock | its waiters ([Locks](#locks)) |
 | the IRQ base ([Handles](#handles)), the first slot past the locks, plus an entry's index | the IRQ object that entry names, while the entry is open | `erx_irq_trigger`, `erx_irq_ack` |
@@ -2949,10 +2949,10 @@ priority. A yield is for giving equals a turn; it is not a wait. The native task
 
 **A call's slice.** Every message to the root service leaves the tag's `Schedule` flag clear: a stub's
 `l4_ipc_call`, whose tag carries no flag (`service_stubs.c:48-49`), and the page-fault and exception messages Fiasco
-sends for a thread (`thread-ipc.cpp:300`, `:977-978`). So Fiasco lends the caller's time to the service
+sends for a thread (`thread-ipc.cpp:303`, `:980-981`). So Fiasco lends the caller's time to the service
 (`L4_msg_tag::do_switch`, `abi/l4_types.cpp:946-947`): when the service waits on the caller's CPU and no other message
-is queued, a call switches straight to it without choosing its scheduling context (`thread-ipc.cpp:538-551`,
-`:788-805`), and the service's body runs on the caller's scheduling context, at the caller's level and on what is left
+is queued, a call switches straight to it without choosing its scheduling context (`thread-ipc.cpp:541-554`,
+`:791-808`), and the service's body runs on the caller's scheduling context, at the caller's level and on what is left
 of the caller's quantum. The loan ends at the first reschedule on that CPU, at the slice's end or when a thread that
 outranks the caller wakes: the service then joins the ready queue on its own scheduling context, at the base level
 (`Context::update_ready_list`, `context.cpp:1049-1055`). A call from another CPU lends nothing, and the service wakes
@@ -3507,12 +3507,12 @@ written at one place:
 
 | Event | Written in, and when | Arguments |
 | --- | --- | --- |
-| `ipc_send` | `Thread::do_ipc` (`kern/thread-ipc.cpp:622`), as its send phase starts (`kern/thread-ipc.cpp:644`), before its first blocking point, for a send to anything but the caller's reply capability (`L4_obj_ref::Ipc_reply`, `kern/thread-ipc.cpp:677`) | `partner` (the thread the send goes to, for an IPC gate its bound thread), `label` (what the receiver will be given as the label, `_from_spec`, `kern/thread-ipc.cpp:652`), `tag` (the message tag word) |
+| `ipc_send` | `Thread::do_ipc` (`kern/thread-ipc.cpp:625`), as its send phase starts (`kern/thread-ipc.cpp:647`), before its first blocking point, for a send to anything but the caller's reply capability (`L4_obj_ref::Ipc_reply`, `kern/thread-ipc.cpp:680`) | `partner` (the thread the send goes to, for an IPC gate its bound thread), `label` (what the receiver will be given as the label, `_from_spec`, `kern/thread-ipc.cpp:655`), `tag` (the message tag word) |
 | `ipc_reply` | the same, for a send to the caller's reply capability | `partner` (the thread replied to), `tag` |
-| `ipc_send_fail` | the same function, when its send phase fails (`kern/thread-ipc.cpp:726-732`) | `error` (Fiasco's IPC error code, as the failing step committed it) |
-| `ipc_receive` | `Thread::transfer_msg` (`kern/thread-ipc.cpp:905`), once the message is copied and the receiver's registers are written (`kern/thread-ipc.cpp:914`), whichever path called it: `do_ipc`'s send phase (`kern/thread-ipc.cpp:692`), a queued sender taken by its receiver (`Thread::ipc_send_msg`, `kern/thread-ipc.cpp:169`) or a send to a thread of another CPU (`Thread::remote_ipc_send`, `kern/thread-ipc.cpp:1469`) | `sender`, `receiver`, `tag` (as the receiver is given it, with its error bit set when the copy failed) |
-| `ipc_receive_fail` | `Thread::do_ipc_receive` (`kern/thread-ipc.cpp:766`), when the receive ends by a timeout or a cancel (`kern/thread-ipc.cpp:900-913`) | `error` (Fiasco's IPC error code) |
-| `fault` | `Thread::handle_page_fault_pager` (`kern/thread-ipc.cpp:248`) for a page fault, and `Thread::send_exception` (`kern/thread-ipc.cpp:1045`) for any other exception from user mode, before the message to the pager or the handler | `address`, `pc`, `cause` (the architecture's syndrome word) |
+| `ipc_send_fail` | the same function, when its send phase fails (`kern/thread-ipc.cpp:729-735`) | `error` (Fiasco's IPC error code, as the failing step committed it) |
+| `ipc_receive` | `Thread::transfer_msg` (`kern/thread-ipc.cpp:908`), once the message is copied and the receiver's registers are written (`kern/thread-ipc.cpp:917`), whichever path called it: `do_ipc`'s send phase (`kern/thread-ipc.cpp:695`), a queued sender taken by its receiver (`Thread::ipc_send_msg`, `kern/thread-ipc.cpp:172`) or a send to a thread of another CPU (`Thread::remote_ipc_send`, `kern/thread-ipc.cpp:1481`) | `sender`, `receiver`, `tag` (as the receiver is given it, with its error bit set when the copy failed) |
+| `ipc_receive_fail` | `Thread::do_ipc_receive` (`kern/thread-ipc.cpp:769`), when the receive ends by a timeout or a cancel (`kern/thread-ipc.cpp:903-916`) | `error` (Fiasco's IPC error code) |
+| `fault` | `Thread::handle_page_fault_pager` (`kern/thread-ipc.cpp:251`) for a page fault, and `Thread::send_exception` (`kern/thread-ipc.cpp:1048`) for any other exception from user mode, before the message to the pager or the handler | `address`, `pc`, `cause` (the architecture's syndrome word) |
 | `fault_end` | the same two functions, when the reply has come back or the message has failed | `address`, `error` (0 when the thread resumes) |
 | `switch` | `Context::_switch_exec_common` (`kern/context.cpp:1238`), which both `switch_exec_locked` and `switch_exec_helping` reach (`kern/context.cpp:1206`, `1224`), after its check that the target is ready (`kern/context.cpp:1243-1247`) and just before `switch_cpu` (`kern/context.cpp:1260`), that function's one call | `next` (the thread switched to), `next_space` |
 | `preempt` | `Timeslice_timeout::expired` (`kern/timeslice_timeout.cpp:36`), when the running thread's quantum ends | `quantum` (its length, in microseconds) |
@@ -3524,12 +3524,12 @@ written at one place:
 **Where a thread is named.** A hook reads an object's id only where Fiasco itself still uses that object, so no record
 dereferences a pointer that may dangle. `ipc_send` and `ipc_reply` read their partner as the send phase starts, before
 anything blocks. A message has one place where both its threads are certain to exist, the copy into the receiver:
-`transfer_msg` writes the receiver's registers after copying (`kern/thread-ipc.cpp:911-913`), and its sender is the thread
+`transfer_msg` writes the receiver's registers after copying (`kern/thread-ipc.cpp:914-916`), and its sender is the thread
 running it, so `ipc_receive` is written there and names both ends. The record's `thread` is whichever thread the CPU was
 running, as in every record: the sender on `do_ipc`'s path, the receiver when it takes a queued sender, and on a send to
 another CPU whatever ran when that CPU took the request; the arguments, not `thread`, say who sent and who received. The
 failures name no peer. When a receive fails, its `partner` and `sender` may already dangle, as upstream warns
-(`kern/thread-ipc.cpp:882-883`), and a send that waited may have outlived its partner; the thread's own `ipc_send` or
+(`kern/thread-ipc.cpp:885-886`), and a send that waited may have outlived its partner; the thread's own `ipc_send` or
 `ipc_reply` before the failure names the peer. An interrupt's message to a thread is written by the IRQ's own
 `transfer_msg` (`kern/irq.cpp:879`), not the thread's, so it appears as its `irq` record and never as `ipc_receive`.
 
@@ -3840,7 +3840,7 @@ faults again can run its own pool out and lose its own records, and only that ta
   A timeout returns `ERX_ETIMEDOUT`. The deadline is absolute, and each receive takes its timeout from it afresh, as
   [Deadlines](#deadlines) states, with receives of timeout zero where that section has downs that do not block; so the
   wait is never early. Recomputing the timeout alone would not end it: Fiasco takes a queued sender before it looks at
-  the timeout, a zero timeout included (`thread-ipc.cpp:765-773`, `:805-813`), and a notice is queued again by every
+  the timeout, a zero timeout included (`thread-ipc.cpp:768-776`, `:808-816`), and a notice is queued again by every
   post, bind or take that triggers it after a receipt, while nothing bounds how often a withdrawal or a rebind leaves
   one with no record behind it. The clock read after every empty take is what ends a wait whose deadline has passed,
   so empty notices make a wait late by at most the one receive and one take in progress at its deadline, beyond what
@@ -4081,7 +4081,7 @@ directory up), and have not been executed; `native_signal` ([Verification](#veri
   task's factory and can be refused; it goes through the root's one kernel-user memory add, so a refusal answers the arming
   call `ERX_ENOMEM` and leaves no area and no armed thread ([The construction](#the-construction)). Every state bit that
   diverts faults or selects vCPU user mode is clear, so page faults still reach the pager and exceptions the exception
-  handler, the task's gate and from there the fault gate (`thread-vcpu.cpp:79-100`, `thread-ipc.cpp:1019-1054`). The
+  handler, the task's gate and from there the fault gate (`thread-vcpu.cpp:79-100`, `thread-ipc.cpp:1022-1057`). The
   ABI's `erx_vcpu` area stays the public one in the thread's record.
 * **A bind to a thread** runs `l4_rcv_ep_bind_thread(irq, thread, label)` on that thread, outside the dispatcher. A
   task's stop detaches it at its first step ([Task exit](#task-exit)).
@@ -4103,7 +4103,7 @@ directory up), and have not been executed; `native_signal` ([Verification](#veri
 state, so the delivery queues (`semaphore.cpp:175-179`, `receiver.cpp:666-667`). A umtx wait of `liberx` ends anyway,
 because the raiser wakes the thread's wake word before it triggers the IRQ object, so this backend's umtx wait never
 returns `ERX_EINTR`. Fiasco also takes no queued delivery when a kernel call returns to user mode: it checks only at a
-resume and after page-fault and exception IPC (`thread-ipc.cpp:281`, `:331-334`, `:962`, `:999`, `:1075-1076`), and it
+resume and after page-fault and exception IPC (`thread-ipc.cpp:284`, `:334-337`, `:965`, `:1002`, `:1078-1079`), and it
 warns of kernel calls made with events enabled (`syscalls.cpp:18-22`). So a program's thread has events enabled only
 while it runs its own code: `liberx`'s entry macro disables them at a call's entry, the backend's one path for a kernel
 call made at depth zero disables them around it, and each return to the program's own code enables them, tests the
@@ -4707,7 +4707,7 @@ Fiasco prints after user mode is up. The release kernel leaves out only the hold
 Kconfig's `WARN_WARNING` (`fiasco/kernel/src/Kconfig:848`), under which `WARN` and `WARNX(Error, ...)` print through `printf`
 (`kern/warn.cpp:16-28`). A task can cause some of them: the receive that empties a reply slot still holding a caller
 (`kern/receiver.cpp:234-238`, [The root service](#the-root-service)), a fault whose pager capability is invalid
-(`kern/thread-ipc.cpp:259-263`, whether it fires in erXos's configuration unverified), and a kernel allocation that fails
+(`kern/thread-ipc.cpp:262-266`, whether it fires in erXos's configuration unverified), and a kernel allocation that fails
 (`kern/kmem_alloc.cpp:386-388`, at level `Error`). `kdb_ke` is not among them: in the fork
 it stops the machine ([design-debugger.md](design-debugger.md#on-fiasco)). The kernel's console writes each piece of a line, and then its carriage return and newline, as one
 call to the UART (`drivers/glue_libc.cc:20-36`), with interrupts off on that CPU and every other CPU's printing held off by
@@ -5695,7 +5695,7 @@ below, besides the rows of the walls, the limits, the pause and the full fuzz ca
 | writable or executable | a request for such a mapping into a task fails at Fiasco's map, and the root still boots from `sigma0`'s mapping | the patch's check removed: the mapping is made; the exemption removed: the root does not start |
 | release licenses | the release image's link closure is all permissive, and so is a development kernel's | a kernel build whose compile records name a source its import record gives as GPL-2.0-only; a release build whose records name such a header in `kobject_rpc.h`'s place |
 | the fuzz campaign's corpus, `native_syscall_fuzz_test.rb` | every record of the corpus replays, in name order, before the fuzzing, its findings and failures the run's; a file not named as a record, or a record out of its grammar, stops the run | a campaign that drops an entry; a reader that skips a file not named as a record |
-| the fuzz campaign | it runs its budget clean, every seed of its corpus reached | a fork build with the bound removed from `L4_snd_item_iter::next` (`if (_buf >= _max)`, `l4_buf_iter.cpp:124-128`), which any domain reaches by a send on its own gate whose words and typed items together pass the 63 message registers (`Utcb::Max_words`, `abi/l4_types.cpp:789`), so the kernel's item transfer writes past the root service's message registers before the root's decoder sees the message (`Thread::transfer_msg_items`, `thread-ipc.cpp:1217-1358`). Past the bound only void items go on, each writing a zero into every second word of the receiving root thread's UTCB after its message registers, mostly over words already zero, so the defect stops neither the kernel nor the root's answers, and only the root's UTCB canary, whose words are never zero, sees it; the seed build prints a line at the first such write, the case fails without that line, so it cannot pass without reaching the defect, and it fails if the campaign then fails on its own or names no task whose run changed the root's service thread's UTCB |
+| the fuzz campaign | it runs its budget clean, every seed of its corpus reached | a fork build with the bound removed from `L4_snd_item_iter::next` (`if (_buf >= _max)`, `l4_buf_iter.cpp:124-128`), which any domain reaches by a send on its own gate whose words and typed items together pass the 63 message registers (`Utcb::Max_words`, `abi/l4_types.cpp:789`), so the kernel's item transfer writes past the root service's message registers before the root's decoder sees the message (`Thread::transfer_msg_items`, `thread-ipc.cpp:1219-1358`). Past the bound only void items go on, each writing a zero into every second word of the receiving root thread's UTCB after its message registers, mostly over words already zero, so the defect stops neither the kernel nor the root's answers, and only the root's UTCB canary, whose words are never zero, sees it; the seed build prints a line at the first such write, the case fails without that line, so it cannot pass without reaching the defect, and it fails if the campaign then fails on its own or names no task whose run changed the root's service thread's UTCB |
 | a map at the factory's end | a domain whose page budget exceeds its kernel-memory figure spends its factory before its page cap or its object and mapping limits. It has closed no handle, so the root hands it never-used entries in index order before any freed one ([Handles](#handles)). While its factory is ample, it makes doorbells until the IRQ slot of the handle it gets is the last slot of a capability-table page, keeping that one, `D`, so the next IRQ slot the root places at is the first of a page Fiasco has not allocated; it commits a page and sets it to no access; it then commits a page in each fresh 2 MiB region, each taking a page-table page, until one answers `ERX_ENOMEM`, and there asks for the commit, the protect and the arming named below; it then commits single pages in regions already mapped until one answers `ERX_ENOMEM`, so its factory holds less than one mapping-database node's charge. Last it destroys and closes `D`, then asks for the create: the root's delete returns once Fiasco has freed it, its slab entry back in the factory, and its entry goes behind the never-used ones, so the factory holds enough for an IRQ object's slab entry but not for a new table page. A two-page commit across a fresh region's edge, a protect of a no-access page, an `erx_vcpu_control` arming a thread (which needs the task's second kernel-user area) and an `erx_irq_create` (whose placement needs the new table page) each answer `ERX_ENOMEM`; a touch of each refused range faults in the domain alone, the arming leaves the thread unarmed, the pool's count and the domain's object count are what they were before each call, and a neighbour domain keeps committing. The recipe rests on Fiasco's sizes (a 4 KiB capability-table page, `obj_space_phys_util.cpp:221-226`; its 32-byte entries, `obj_space_types.cpp:45-102`, read, not measured; an IRQ object's slab entry, `irq.cpp:1201-1206`; a node's charge, `mapdb.cpp:904`; deletion past an RCU grace period, `kobject.cpp:155-175`) | a refused map ending the machine; the commit's undo skipped (the pool's count drops and the refused commit's first page reads); the undo returning every page of the plan to the pool (the refused protect raises the pool's count); the add's refusal ignored (the arming answers other than `ERX_ENOMEM`); the create's undo skipped (the object count rises with no handle returned) |
 | writable peer side | a domain sends a raw `erx_vm_map` request asking for read and write on its peer's side, which it was passed without `WRITE`: `ERX_ERIGHTS`, and after the domain writes through every mapping it holds, the peer's side is unchanged | the map body not asking the admitted rights for `WRITE`: the mapping is made and the peer's side changes |
 | CPU ceiling, `native_task` | a domain whose CPU set is one CPU, not the root service's, starts its threads with no mask, moves one by a raw affinity request naming every CPU, and spins them all, while a lower band's echo counts on the root service's CPU: the echo counts at least half as far as alone, and a raw request naming only CPUs outside the set answers `ERX_EINVAL`; a grant whose set names only a CPU past the online ones is refused, with its diagnostic, by the check every plan takes its grants through | the narrowing skipped: a spinner lands on the echo's CPU and the echo waits |
@@ -5852,8 +5852,8 @@ Apple cores an HVF guest runs on are unverified.
 * `enif_send` from a dirty NIF's callback, and its report of a dead receiver: `erl_nif.c:883`.
 * A fire of an IRQ object bound to a thread that is not in an open wait stays queued at the thread and is received at its next
   `l4_ipc_wait`, one delivery a wait, a wait with a zero deadline included: `Irq_sender::send_local` and `send`,
-  `irq.cpp:925-1009`; `Ipc_sender::send_msg`, `ipc_sender.cpp:184-189`; `Thread::do_ipc_receive`, `thread-ipc.cpp:765-773`,
-  `:805-813`; a fire from another CPU is queued there by a request to the thread's CPU that the firing does not wait for,
+  `irq.cpp:925-1009`; `Ipc_sender::send_msg`, `ipc_sender.cpp:184-189`; `Thread::do_ipc_receive`, `thread-ipc.cpp:768-776`,
+  `:808-816`; a fire from another CPU is queued there by a request to the thread's CPU that the firing does not wait for,
   `irq.cpp:1002-1008`, `:941-973`, `context.cpp:1632-1676`. A thread in a semaphore down or in a closed receive, a request's or `l4_ipc_sleep`'s, takes none:
   `semaphore.cpp:175-176`, `receiver.cpp:594-612`, `thread_object.cpp:68-76`.
 * A fault gate's notice ([Fault gates](#fault-gates)): a software IRQ object is edge-triggered, `irq.cpp:673-675`;

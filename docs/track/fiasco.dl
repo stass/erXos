@@ -1486,7 +1486,7 @@ item(id: :fiasco_own_warnings_sets_no_warning, title: "Fiasco's own warnings: `c
     Fiasco's own warnings (`fiasco/kernel/src/kern/warn.cpp`, `WARN`): `config/fiasco/kernel.defconfig` sets no warning
     level, so both builds take Kconfig's default `WARN_WARNING`, and a warning goes to the kernel's console by polling whatever the
     debug log's sink is. After the log service's first take such a line can fall inside the console driver's writes, as the
-    reply-capability warning below does at each domain fault; `thread-ipc.cpp:261` (a fault whose pager capability is invalid) is
+    reply-capability warning below does at each domain fault; `thread-ipc.cpp:264` (a fault whose pager capability is invalid) is
     another, whether it fires in erXos's configuration unverified. Either set `WARN_NONE` in the release kernel's configuration
     or publish the interleaving with the release.
     """).
@@ -2642,8 +2642,8 @@ item(id: :fiasco_backend_lock_is_not_the_designs, title: "Fiasco backend, `liber
   body(text: """
     Fiasco backend, `liberx/backend/fiasco/lock.h`: the backend lock is a spinlock whose failed attempt
     yields, not the word and Fiasco semaphore of [Locks](design-fiasco.md#locks). Fiasco's yield puts the thread
-    only behind the ready threads of its own priority (`fiasco/kernel/src/kern/thread-ipc.cpp:453-461`,
-    `:824-853`), so a waiter at a band's ceiling that preempted a holder at its base on the same CPU spins and the
+    only behind the ready threads of its own priority (`fiasco/kernel/src/kern/thread-ipc.cpp:456-464`,
+    `:827-856`), so a waiter at a band's ceiling that preempted a holder at its base on the same CPU spins and the
     holder never runs to its unlock; the root's locks are shared by the system domain's threads at both
     priorities ("Locks and priorities"). `test/guest/native_lock` (`tools/lib/erx/native_lock.rb`, in no QEMU suite: `make
     check-native-seeds` expects its failure until the lock is fixed) shows it on one CPU under HVF: a waiter at the root
