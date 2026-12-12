@@ -548,6 +548,7 @@ item(id: :runtime_program_image_found_by_walking, title: "runtime, a program's i
   body(text: """
     **runtime, a program's image found by walking the release.** The erx_program driver's start (`sys/erxos/erx_program_drv.c`, `release_index`) reads the session release's entries one by one with `erx_release_entry`, copying each path, under the port's lock. Measure start latency in the `programs` suite against the release's file count; fix: share `erx_prim_file.c`'s sorted name table (`erx_release_fs_lookup`), or binary-search the sorted entries.
     """).
+  closed(as: :done, note: "the runtime's start builds the sorted table of names once (erl_main.c, erx_runtime_release), prim_file and the program driver read it, and release_index finds a program by exact path with erx_release_fs_program, no request; only erl_main.o may import erx_release_entry (imports.txt). `posix.spawn-main` p50 1,077, 1,099 and 1,067 us before, 635, 651 and 656 us after (QEMU 11.1.3 `virt`, HVF, 1 CPU, Apple M3 Max, Homebrew clang 23.1.7, `tools/erx bench posix --systems erxos` cut to spawn-main and the 1-CPU form, three boots each, on 32e352bc4 with and without the change); a stamped boot had put the scan at 1,005 of a start's 1,033 root requests and 408 us (bench-investigations/2026-12-12-spawn-legs)").
 }
 
 item(id: :copies_from_release_pages_read_file, title: "`read_file` copies from the release's pages", severity: :low) {
