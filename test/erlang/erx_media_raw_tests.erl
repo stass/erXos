@@ -514,7 +514,10 @@ two_writers(_F) ->
 %% flushes the raw process, which has begun the write and answers it with what the window
 %% did, so a write that lands is answered as landed; only then is the open's handle
 %% clunked and the close answered (docs/design-file-requests.md#trees). Meanwhile the
-%% open takes no record. s1 returns once the window has flushed.
+%% open takes no record: one that names it answers eio, as every open number the owner
+%% does not have (docs/design-file-requests.md, "The serving core", check 3); a program's
+%% own core answers ebadf for a descriptor it closed and sends nothing. s1 returns once
+%% the window has flushed.
 held_while_closed(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     {ok, Open} = opened(Raw, [<<"disk0">>, <<"s1.data">>], rdwr),
@@ -525,7 +528,7 @@ held_while_closed(#{window := Window}) ->
     Close = send(Raw, {close, Open}),
     ?assertEqual(none, reply_after(Write, 200)),
     ?assertEqual(none, reply_after(Close, 0)),
-    ?assertEqual({error, ebadf}, call(Raw, {read, Open, 0, 512})),
+    ?assertEqual({error, eio}, call(Raw, {read, Open, 0, 512})),
     ?assertEqual(raw, volume(1)),
     Window ! release,
     ?assertEqual({write, 64}, next_window()),
