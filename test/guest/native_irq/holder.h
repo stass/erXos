@@ -24,6 +24,17 @@
 #define HOLDER_HANDLE_MASK	((UINT64_C(1) << HOLDER_HANDLE_BITS) - 1)
 _Static_assert(HOLDER_HANDLES * HOLDER_HANDLE_BITS <= 64, "the handles fit the argument");
 
+/*
+ * The doorbell flood's ringer (guest.c, case_doorbell_flood): an argument with HOLDER_FLOOD
+ * set holds no device's handles but the root's doorbell, at HOLDER_ROOT_SOFT's place, and
+ * at HOLDER_FLOOD_CPUS_SHIFT a mask of the CPUs the task rings from besides its first
+ * thread's. Every ringer rings until the root stops the task.
+ */
+#define HOLDER_FLOOD		(UINT64_C(1) << 63)
+#define HOLDER_FLOOD_CPUS_SHIFT	(HOLDER_HANDLES * HOLDER_HANDLE_BITS)
+#define HOLDER_FLOOD_CPUS_BITS	3u
+_Static_assert(HOLDER_FLOOD_CPUS_SHIFT + HOLDER_FLOOD_CPUS_BITS <= 63, "the CPUs fit below the flag");
+
 #define HOLDER_RUN_BYTES	UINT64_C(8192)
 
 /* The first bind's label, and the one a second bind moves the object to. */

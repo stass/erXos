@@ -73,8 +73,19 @@ module Erx
        case_point('spin_stop', seconds: 60), case_point('band', seconds: 30),
        case_point('share', seconds: SHARE_SECONDS),
        case_point('quantum', seconds: 30), case_point('wake_order', seconds: 30), case_point('root_stops', seconds: 30),
+       case_point('cpu_ceiling_admission', seconds: 30), cpu_ceiling_point,
        case_point('request_against_exit', seconds: RACE_SECONDS),
        { name: 'task-done', pattern: /\Aerx: task: done/n, seconds: 30 }.freeze].freeze
+    end
+
+    # The CPU ceiling case needs a CPU outside the root service's, so one CPU reports it
+    # unsupported, which passes; any other line must be its ok.
+    def cpu_ceiling_point
+      unsupported = /\Aerx: task: cpu_ceiling unsupported on one CPU/n
+      { name: 'task-cpu_ceiling', pattern: /\Aerx: task: cpu_ceiling /n, seconds: 60,
+        verify: lambda { |text|
+          raise Error, "the task case reports #{text.inspect}" unless unsupported.match?(text) || case_passed?(text, 'cpu_ceiling')
+        } }.freeze
     end
 
     def case_point(name, seconds:)

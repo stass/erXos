@@ -81,18 +81,38 @@
  */
 #define POLL_US		UINT64_C(100)
 #define STACK_BYTES	16384u
+/*
+ * The repeated delivery case: how many times the ringer fires the doorbell while the
+ * executor postpones its take, and how long the group's epoch must stand still before the
+ * dispatcher is taken to have received every fire.
+ */
+#define REPEATED_RINGS	10000u
+#define SETTLE_US	UINT64_C(10000)
+/*
+ * The doorbell flood case (docs/design-fiasco.md, "Verification", doorbell flood): the work,
+ * a fixed count of steps; how many times its unloaded time it may take under the flood; how
+ * many deliveries show the ringers have started; and the status the root stops them with.
+ */
+#define FLOOD_WORK_STEPS	UINT64_C(100000000)
+#define FLOOD_BOUND		10u
+#define FLOOD_STARTED		1000u
+#define FLOOD_STOPPED		77
+#define FLOOD_CPUS		4u
 #define WALL_NS		(UINT64_C(1800000000) * UINT64_C(1000000000))
 #define HOLDER_PROGRAM	"boot/native-irq-holder"
 
 void erx_fiasco_root_main(void);
 
 static _Alignas(16) uint8_t executor_stack[STACK_BYTES];
+static _Alignas(16) uint8_t ringer_stack[STACK_BYTES];
 static uint64_t irq_uart, irq_soft, irq_other, root_group;
 static uint32_t holder_entry;
 static const erx_device_t *uart;
 /* The executor's ask of the first thread: ring the software object once it is parked. */
 static _Atomic uint32_t ring_wanted;
 static _Atomic uint32_t cases_done;
+/* The repeated delivery case's ringer has fired every ring. */
+static _Atomic uint32_t rings_done;
 
 static void
 say(const char *text)
@@ -130,6 +150,38 @@ report(const char *what, uint64_t value, uint64_t other)
 	}
 	line[at++] = '\n';
 	erx_fiasco_console_write(line, at);
+}
+
+typedef struct line {
+	char	text[192];
+	size_t	at;
+} line_t;
+
+static void
+line_text(line_t *line, const char *text)
+{
+	while (*text != '\0' && line->at < sizeof(line->text))
+		line->text[line->at++] = *text++;
+}
+
+static void
+line_number(line_t *line, uint64_t value)
+{
+	char digits[20];
+	size_t used = 0;
+
+	do {
+		digits[used++] = (char)('0' + value % 10);
+		value /= 10;
+	} while (value != 0);
+	while (used > 0 && line->at < sizeof(line->text))
+		line->text[line->at++] = digits[--used];
+}
+
+static void
+line_write(const line_t *line)
+{
+	erx_fiasco_console_write(line->text, line->at);
 }
 
 /*
@@ -273,6 +325,55 @@ trigger_and_see(uint64_t irq)
 		erx_fiasco_test_ipc_sleep_us(POLL_US);
 }
 
+/*
+ * A thread of the root's that starts at main on cpu, its stack ending at stack_top. Its class
+ * is an executor's or a worker's.
+ */
+static void
+root_thread_start(void (*main)(uint64_t), uint8_t *stack_top, uint32_t cpu, uint64_t thread_class)
+{
+	erx_fiasco_start_t start = { 0 };
+	const uint64_t *const words = (const uint64_t *)(const void *)&start;
+	erx_utcb_t *const utcb = erx_utcb_self();
+	uint64_t thread;
+
+	start.regs.sp = (uint64_t)(uintptr_t)stack_top;
+	start.regs.pc = (uint64_t)(uintptr_t)main;
+	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
+	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
+		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
+	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, thread_class, &thread) != ERX_OK ||
+	    erx_thread_set_affinity(thread, UINT64_C(1) << cpu) != ERX_OK ||
+	    erx_thread_start(thread) != ERX_OK)
+		fail("erx: irq: a thread of the root's did not start FAILED\n");
+}
+
+/* The group's epoch once it has stood still for SETTLE_US: the dispatcher has received every fire so far. */
+static uint64_t
+epoch_settled(void)
+{
+	for (;;) {
+		const uint64_t epoch = group_epoch();
+
+		erx_fiasco_test_ipc_sleep_us(SETTLE_US);
+		if (group_epoch() == epoch)
+			return (epoch);
+	}
+}
+
+/* Takes the one label a run of fires of the software object left, and nothing after it. */
+static void
+take_once(void)
+{
+	const int taken = erx_group_take_ready(ERX_MSG_WORDS);
+
+	if (taken > 1)
+		fail("erx: irq: repeated delivery: the take returned the object more than once FAILED\n");
+	if (taken != 1 || mr_label(0) != LABEL_SOFT)
+		fail("erx: irq: repeated delivery: the fires left no label FAILED\n");
+	expect_empty();
+}
+
 static void
 case_parked_wake(void)
 {
@@ -304,6 +405,50 @@ case_trigger_before_park(void)
 		fail("erx: irq: the wrong label after the park FAILED\n");
 	expect_empty();
 	say("erx: irq: a trigger before the park returned at once\n");
+}
+
+static _Noreturn void
+ringer_main(uint64_t unused)
+{
+	(void)unused;
+	for (uint32_t ring = 0; ring < REPEATED_RINGS; ring++)
+		if (erx_irq_trigger(irq_soft) != ERX_OK)
+			fail("erx: irq: repeated delivery: a ring was refused FAILED\n");
+	atomic_store_explicit(&rings_done, 1, memory_order_release);
+	erx_fiasco_sleep_forever();
+}
+
+/*
+ * The repeated delivery case (docs/design-fiasco.md, "Verification", repeated delivery): a
+ * ringer on another CPU, the first, fires the doorbell REPEATED_RINGS times while the executor
+ * postpones its take, asleep rather than parked. The take then returns the object once. The
+ * dispatcher's deliveries, the group's epoch's advance, are the load FD31 publishes, and the
+ * case reports them; it reports the wakes unsupported, since no counter counts the wakes a
+ * signal makes. Fires that merged into one delivery would show nothing of the listed flag, so
+ * the case wants two. On one CPU the ringer shares the executor's.
+ */
+static void
+case_repeated_delivery(void)
+{
+	const uint64_t group = group_epoch();
+	uint64_t deliveries;
+	line_t line = { .at = 0 };
+
+	if (erx_group_take_ready(ERX_MSG_WORDS) != 0)
+		fail("erx: irq: repeated delivery: the ready list was not empty FAILED\n");
+	root_thread_start(ringer_main, ringer_stack + sizeof(ringer_stack), 0, ERX_THREAD_CLASS_WORKER);
+	while (atomic_load_explicit(&rings_done, memory_order_acquire) == 0)
+		erx_fiasco_test_ipc_sleep_us(POLL_US);
+	deliveries = epoch_settled() - group;
+	if (deliveries < 2 || deliveries > REPEATED_RINGS)
+		fail("erx: irq: repeated delivery: the deliveries do not fit the rings FAILED\n");
+	take_once();
+	line_text(&line, "erx: irq: repeated delivery: rings ");
+	line_number(&line, REPEATED_RINGS);
+	line_text(&line, ", deliveries ");
+	line_number(&line, deliveries);
+	line_text(&line, ", wakes unsupported, one take\n");
+	line_write(&line);
 }
 
 /* Every fire seen, the object taken once; two objects in the order they fired. */
@@ -712,12 +857,117 @@ case_holder(void)
 		fail("erx: irq: the holder's objects were not the root's FAILED\n");
 }
 
+/*
+ * The fixed work of the doorbell flood case: FLOOD_WORK_STEPS steps of a base-level thread of
+ * the root's, which may take at most limit_ns. Returns the time it took.
+ */
+static uint64_t
+flood_work(uint64_t limit_ns)
+{
+	const uint64_t start = erx_fiasco_clock_ns();
+	volatile uint64_t sink = 0;
+
+	for (uint64_t step = 0; step < FLOOD_WORK_STEPS; step++) {
+		sink += step;
+		if ((step & 0xfffff) == 0 && erx_fiasco_clock_ns() - start > limit_ns)
+			fail("erx: irq: doorbell flood: the work took more than ten times its unloaded time FAILED\n");
+	}
+	return (erx_fiasco_clock_ns() - start);
+}
+
+/*
+ * The flood's ringer task, at the app band as every launched task is, its first thread on the
+ * first CPU and a ringer of its own on each other CPU but the work's; it holds the root's
+ * doorbell with ERX_HR_TRIGGER alone (holder.h, HOLDER_FLOOD).
+ */
+static uint64_t
+flood_ringers_start(uint32_t work_cpu)
+{
+	const uint64_t others = ((UINT64_C(1) << work_cpu) - 1) & ~UINT64_C(1);
+	uint64_t group, task, pc, thread, bell = ERX_CAP_NULL;
+
+	if (erx_group_create(ERX_CAP_SELF, 0, &group) != ERX_OK || erx_fiasco_launch_make(holder_entry, 0, &task, &pc) != ERX_OK)
+		fail("erx: irq: doorbell flood: no ringer task FAILED\n");
+	item_put(0, irq_soft, ERX_HR_TRIGGER);
+	if (erx_cap_pass(ERX_CAP_SELF, task, 1) != ERX_OK || !erx_utcb_mr_load(erx_utcb_self(), 1, &bell) ||
+	    bell == ERX_CAP_NULL || bell > HOLDER_HANDLE_MASK)
+		fail("erx: irq: doorbell flood: the doorbell was not passed FAILED\n");
+	erx_fiasco_launch_set_registers(pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ HOLDER_FLOOD |
+	    bell << (HOLDER_ROOT_SOFT * HOLDER_HANDLE_BITS) | others << HOLDER_FLOOD_CPUS_SHIFT });
+	if (erx_thread_create(ERX_CAP_SELF, task, group, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
+	    erx_thread_set_affinity(thread, UINT64_C(1)) != ERX_OK || erx_thread_start(thread) != ERX_OK)
+		fail("erx: irq: doorbell flood: the ringers did not start FAILED\n");
+	return (task);
+}
+
+/*
+ * The doorbell flood case (docs/design-fiasco.md, "Verification", doorbell flood): on four
+ * CPUs, an app-band task rings the root's doorbell from three of them as fast as it can while
+ * this thread, the executor, a base-level thread of the root's, does fixed work on the fourth,
+ * where the root's dispatcher is moved first. The work under the flood takes at most
+ * FLOOD_BOUND times its unloaded time, a threshold for this workload, not a bound on any
+ * flood (FD31): the dispatcher waits at the base, so its deliveries share the CPU with the
+ * work, a quantum each in turn, and a fire while one is pending merges with it on the
+ * ringer's CPU. The case reports both times, their ratio and the dispatcher's deliveries during
+ * the flooded work, and the wakes unsupported; on other CPU counts it reports itself unsupported.
+ */
+static void
+case_doorbell_flood(void)
+{
+	const uint32_t cpus = erx_fiasco_test_cpu_count(), work_cpu = cpus - 1;
+	const uint32_t dispatcher = erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->dispatcher;
+	uint64_t alone, flooded, from, deliveries, task, started, patience;
+	int64_t status = INT64_MIN;
+	line_t line = { .at = 0 };
+
+	if (cpus != FLOOD_CPUS) {
+		say("erx: irq: doorbell flood: unsupported on other than four CPUs\n");
+		return;
+	}
+	if (dispatcher == 0 ||
+	    erx_thread_set_affinity(erx_fiasco_thread_handle(dispatcher - 1), UINT64_C(1) << work_cpu) != ERX_OK)
+		fail("erx: irq: doorbell flood: the dispatcher was not moved FAILED\n");
+	alone = flood_work(UINT64_MAX);
+	task = flood_ringers_start(work_cpu);
+	started = group_epoch() + FLOOD_STARTED;
+	patience = erx_fiasco_clock_ns() + PATIENCE_NS;
+	while (group_epoch() < started) {
+		if (erx_fiasco_clock_ns() > patience)
+			fail("erx: irq: doorbell flood: the ringers did not ring FAILED\n");
+		erx_fiasco_test_ipc_sleep_us(POLL_US);
+	}
+	from = group_epoch();
+	flooded = flood_work(FLOOD_BOUND * alone);
+	deliveries = group_epoch() - from;
+	if (flooded > FLOOD_BOUND * alone)
+		fail("erx: irq: doorbell flood: the work took more than ten times its unloaded time FAILED\n");
+	if (erx_space_stop(task, FLOOD_STOPPED) != ERX_OK || erx_fiasco_task_join(task, &status) != ERX_OK ||
+	    status != FLOOD_STOPPED)
+		fail("erx: irq: doorbell flood: the ringers were not stopped FAILED\n");
+	(void)epoch_settled();
+	take_once();
+	line_text(&line, "erx: irq: doorbell flood: alone ");
+	line_number(&line, alone);
+	line_text(&line, " ns, flooded ");
+	line_number(&line, flooded);
+	line_text(&line, " ns, ratio ");
+	line_number(&line, flooded / alone);
+	line_text(&line, ".");
+	line_number(&line, flooded * 10 / alone % 10);
+	line_number(&line, flooded * 100 / alone % 10);
+	line_text(&line, ", deliveries ");
+	line_number(&line, deliveries);
+	line_text(&line, ", wakes unsupported\n");
+	line_write(&line);
+}
+
 static void
 executor_main(uint64_t unused)
 {
 	(void)unused;
 	case_parked_wake();
 	case_trigger_before_park();
+	case_repeated_delivery();
 	case_once_and_order();
 	case_move_and_unbind();
 	case_timed_park();
@@ -730,6 +980,7 @@ executor_main(uint64_t unused)
 	case_pending_bind();
 	case_uart("erx: irq: type another\n");
 	case_holder();
+	case_doorbell_flood();
 	say("erx: irq: done\n");
 	erx_fiasco_end(ERX_FIASCO_END_ASKED_OFF, NULL);
 }
@@ -737,21 +988,8 @@ executor_main(uint64_t unused)
 static void
 start_executor(void)
 {
-	erx_fiasco_start_t start = { 0 };
-	const uint64_t *const words = (const uint64_t *)(const void *)&start;
-	erx_utcb_t *const utcb = erx_utcb_self();
-	const uint32_t cpus = erx_fiasco_test_cpu_count();
-	uint64_t thread;
-
-	start.regs.sp = (uint64_t)(uintptr_t)(executor_stack + sizeof(executor_stack));
-	start.regs.pc = (uint64_t)(uintptr_t)executor_main;
-	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
-	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
-		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_EXECUTOR, &thread) != ERX_OK ||
-	    erx_thread_set_affinity(thread, UINT64_C(1) << (cpus - 1)) != ERX_OK ||
-	    erx_thread_start(thread) != ERX_OK)
-		fail("erx: irq: no executor FAILED\n");
+	root_thread_start(executor_main, executor_stack + sizeof(executor_stack), erx_fiasco_test_cpu_count() - 1,
+	    ERX_THREAD_CLASS_EXECUTOR);
 }
 
 /* The executor's slot is the group's first: nothing else here claims one. */

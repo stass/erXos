@@ -339,6 +339,44 @@ mode_spin(void)
 	erx_fiasco_sleep_forever();
 }
 
+/* MODE_CEILING (modes.h): its spinners, the first moved by a raw mask, then a sleep until the root stops it. */
+static int64_t
+mode_ceiling(uint64_t argument)
+{
+	const uint64_t online = (argument >> 8) & 0xff, set = (argument >> 16) & 0xff;
+	uint64_t thread;
+
+	for (uint32_t spinner = 0; spinner < SPIN_THREADS; spinner++) {
+		const int64_t step = thread_spawn(spin_helper, spinner, 0, NULL, &thread);
+
+		if (step != 0)
+			return (step);
+		while (atomic_load_explicit(&spin_counts[spinner], memory_order_relaxed) == 0)
+			erx_yield();
+		if (spinner != 0)
+			continue;
+		if (erx_thread_set_affinity(thread, online) != ERX_OK)
+			return (CEILING_MOVED);
+		if ((online & ~set) != 0 && erx_thread_set_affinity(thread, online & ~set) != ERX_EINVAL)
+			return (CEILING_OUTSIDE);
+	}
+	erx_fiasco_sleep_forever();
+}
+
+/* MODE_ECHO (modes.h): how far its thread counts on CPU 0 in ECHO_WINDOW_MS. */
+static int64_t
+mode_echo(void)
+{
+	const uint64_t end = erx_fiasco_clock_ns() + (uint64_t)ECHO_WINDOW_MS * 1000000;
+	int64_t count = 0;
+
+	if (erx_thread_set_affinity(erx_fiasco_thread_handle(erx_fiasco_thread_self()->index), UINT64_C(1)) != ERX_OK)
+		return (ECHO_PINNED);
+	while (erx_fiasco_clock_ns() < end)
+		count++;
+	return (count);
+}
+
 /*
  * MODE_CYCLES, the benchmarks' cycle probe (docs/design-bench.md, "The cycle counter"): the
  * cycle counter's advance over one second of the system counter, in thousandths of a cycle
@@ -842,8 +880,9 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 	const uint64_t argument = args[0];
 	int64_t step;
 
-	/* Only MODE_SHARE and MODE_WAKE_ORDER take parameters above their mode byte. */
-	if ((argument & MODE_BITS) != MODE_SHARE && (argument & MODE_BITS) != MODE_WAKE_ORDER && argument > MODE_BITS)
+	/* Only MODE_SHARE, MODE_WAKE_ORDER and MODE_CEILING take parameters above their mode byte. */
+	if ((argument & MODE_BITS) != MODE_SHARE && (argument & MODE_BITS) != MODE_WAKE_ORDER &&
+	    (argument & MODE_BITS) != MODE_CEILING && argument > MODE_BITS)
 		return (90);
 	switch (argument & MODE_BITS) {
 	case MODE_SHARE:
@@ -871,6 +910,10 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (mode_spin_stop());
 	case MODE_SPIN:
 		return (mode_spin());
+	case MODE_CEILING:
+		return (mode_ceiling(argument));
+	case MODE_ECHO:
+		return (mode_echo());
 	case MODE_TURNS:
 		return (mode_turns());
 	case MODE_WAKE_ORDER:

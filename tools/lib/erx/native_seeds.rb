@@ -46,6 +46,14 @@ module Erx
       # row's own record instead is refused by the chokepoint fiasco-domain-band-opaque.
       'the domain slice dropped' => seed(Plant[SERVICE, "base, domain.slice_us);\n", "base, 0);\n"],
                                          suite: :task, cpus: 1, expected: /quantum FAILED/),
+      # The CPU ceiling's seed (docs/design-fiasco.md, "Verification", CPU ceiling): a thread
+      # that set a mask takes that mask's lowest CPU, not narrowed to its domain's set, so the
+      # spinner moved by a raw mask of every CPU lands on CPU 0, the echo's.
+      'the narrowing skipped' =>
+        seed(Plant[SERVICE, "\tconst uint32_t cpu = erx_seat_cpu(&domain.run, row->seat[index], mask != 0 ? mask : domain.run.cpuset);\n",
+                   "\tconst uint32_t cpu = row->affinity[index] != 0 ? (uint32_t)__builtin_ctzll(row->affinity[index]) :\n" \
+                   "\t    erx_seat_cpu(&domain.run, row->seat[index], domain.run.cpuset);\n\t(void)mask;\n"],
+             suite: :task, cpus: 4, expected: /cpu_ceiling FAILED/),
       'the clear before the deletion' => seed(Plant[THREAD, "#{REAP_CALL}\tif (record->release_size", "#{CLEAR}#{REAP_CALL}\tif (record->release_size"],
                                               suite: :threads, cpus: 4, expected: /join_loop FAILED/),
       'the clear removed' => seed(Plant[THREAD, CLEAR, ''], suite: :threads, cpus: 1, expected: /join_loop FAILED/),
@@ -85,9 +93,21 @@ module Erx
       # character's wait is the first case to find the lost wake.
       'the ack removed' => seed(Plant[STUBS, '!l4_msgtag_has_error(l4_irq_unmask(slot))', 'l4_msgtag_label(l4_task_cap_valid(L4_BASE_TASK_CAP, slot)) > 0'],
                                 suite: :irq, cpus: 1, expected: /a lost wake/),
-      'the listed flag ignored' => seed(Plant[PARK, 'if ((park->listed & (UINT64_C(1) << event->object)) == 0) {', '{'],
-                                        suite: :irq, cpus: 1, expected: /status page's ready disagrees/),
+      # Within the list's bound, so the repeated delivery case's ten thousand fires overrun
+      # nothing: its take returns the object up to a full message's worth of times. The
+      # case runs before the once-and-order case, whose status page check sees the same fault.
+      'the listed flag ignored' => seed(Plant[PARK, 'if ((park->listed & (UINT64_C(1) << event->object)) == 0) {',
+                                              'if (park->ready_count < ERX_BACKEND_PARK_OBJECTS_MAX) {'],
+                                        suite: :irq, cpus: 1, expected: /repeated delivery: the take returned the object more than once FAILED/),
       'the interlock removed' => seed(Plant[PARK, EPOCHS, ''], suite: :irq, cpus: 1, expected: /a trigger before the park was lost/),
+      # The doorbell flood's seed (docs/design-fiasco.md, "Verification", doorbell flood): a
+      # dispatcher, once named, moves to its band's ceiling, so the flood's deliveries preempt
+      # the base-level work on its CPU, where the case moves it, rather than share the CPU.
+      'the dispatcher started at its band\'s ceiling' =>
+        seed(Plant[SERVICE, "\tl4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(row->bands.band).base, domain.slice_us);\n",
+                   "\tl4_sched_param_t param = l4_sched_param(row->dispatcher == index + 1 ? erx_fiasco_band_levels(row->bands.band).ceiling :\n" \
+                   "\t    erx_fiasco_band_levels(row->bands.band).base, domain.slice_us);\n"],
+             suite: :irq, cpus: 4, expected: /doorbell flood: the work took more than ten times its unloaded time FAILED/),
       'the dispatcher triggers nothing' => seed(Plant[DISPATCHER, "\t\terx_fiasco_group_signal((uint32_t)record);\n", "\t\tcontinue;\n"],
                                                 suite: :irq, cpus: 1, expected: /a lost wake/),
       'the hook before the park removed' => seed(Plant[IRQ_GUEST, "\ttrigger_and_see(irq_soft);\n\tif (erx_park(group, slot,", "\tif (erx_park(group, slot,"],

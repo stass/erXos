@@ -15,6 +15,18 @@ item(id: :fd31_doorbell_bound, title: "a doorbell flood: measured or bounded", s
     """).
   see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
   asks(question: "Keep FD31 and relax the CPU-ceiling case, or bound the flood?").
+  closed(as: :done, note: "decided: FD31 stays, a ringer's deliveries measured and reported, not bounded, a published downside, and the doorbell flood case's ten times is a regression threshold for its stated workload, resting on Bands, not a general guarantee; design-fiasco.md's flood row says so and the hostile doorbell row names a victim's ratio under a paced ringer, a first release build's case not built here. The cases repeated delivery and doorbell flood are in native_irq (test/guest/native_irq/guest.c) and CPU ceiling in native_task, each with its seed in tools/lib/erx/native_seeds.rb").
+}
+
+item(id: :doorbell_wakes_counted, title: "a doorbell's wakes are not counted", severity: :low) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    The release cases repeated delivery and doorbell flood (test/guest/native_irq/guest.c) report a
+    dispatcher's deliveries but its wakes as unsupported: a signal wakes a parked executor through
+    park_take_oldest, which advances no counter, and the slot epoch counts only erx_wake. A counter of the
+    wakes a signal makes, on the group's status page, lets both cases and FD31's published load report them.
+    """).
+  see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
 }
 
 # Open work on Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
@@ -127,9 +139,10 @@ item(id: :n_0_2_on_fiasco_cpu_ceiling_liberx, title: "0.2 on Fiasco, `liberx/bac
     0.2 on Fiasco, `liberx/backend/fiasco/service.c` (`service_sched_param`), the CPU ceiling: the root
     narrows every start and move to the domain's set and hands Fiasco one CPU, but the narrowed mask is a plain
     `l4_sched_param_t` that four other `l4_scheduler_run_thread` sites (`service_start`, `watchdog_thread.c`,
-    the test hook) build for themselves, and the release case "CPU ceiling" with its seeds is not written. Make
-    the narrowing's result the single-member type design-fiasco.md names, with the build that must fail, and add
-    the case ([design-fiasco.md](design-fiasco.md#threads-bands-and-stops)).
+    the test hook) build for themselves. Make the narrowing's result the single-member type design-fiasco.md
+    names, with the build that must fail ([design-fiasco.md](design-fiasco.md#threads-bands-and-stops)). The
+    release case "CPU ceiling" (`native_task`, `case_cpu_ceiling`) and its seed, the narrowing skipped, are
+    written; the admission check's seed is not, since the case calls that check, `erx_grant_effective`, itself.
     """).
   see(target: "docs/design-fiasco.md#threads-bands-and-stops").
   tag(name: :major_initiative).

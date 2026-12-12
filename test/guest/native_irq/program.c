@@ -10,7 +10,8 @@
  * here the holder maps the register window and the contiguous run, asks the run's DMA
  * address, binds the line to its own group and takes one delivery, acks it and unbinds.
  * Whatever names a group it does not home is refused. Its status is 0 on success, and
- * otherwise names the first step that went wrong; the root says which.
+ * otherwise names the first step that went wrong; the root says which. Launched with
+ * HOLDER_FLOOD, it is instead the doorbell flood's ringer (holder.h).
  */
 
 #include <stdatomic.h>
@@ -223,12 +224,55 @@ executor_start(void)
 	return (0);
 }
 
+/* A ringer of the doorbell flood: it rings as fast as it can until the root stops the task. */
+static _Noreturn void
+ringer_main(uint64_t unused)
+{
+	(void)unused;
+	while (erx_irq_trigger(handles[HOLDER_ROOT_SOFT]) == ERX_OK)
+		continue;
+	erx_fiasco_sleep_forever();
+}
+
+/*
+ * The doorbell flood's task (guest.c, case_doorbell_flood): a ringer on each CPU of cpus,
+ * then the first thread rings too, on the CPU the root started it on. A ringer whose ring is
+ * refused stops, which the root sees as fewer deliveries; the task never ends by itself.
+ */
+static int64_t
+flood(uint64_t cpus)
+{
+	for (uint32_t cpu = 0; cpu < HOLDER_FLOOD_CPUS_BITS; cpu++) {
+		erx_fiasco_start_t start = { 0 };
+		const uint64_t *const words = (const uint64_t *)(const void *)&start;
+		erx_utcb_t *const utcb = erx_utcb_self();
+		uint64_t stack, thread;
+
+		if ((cpus & (UINT64_C(1) << cpu)) == 0)
+			continue;
+		if (!reserve(STACK_BYTES, &stack) || erx_vm_commit(ERX_CAP_SELF, stack, STACK_BYTES) != ERX_OK)
+			return (100);
+		start.regs.sp = stack + STACK_BYTES;
+		start.regs.pc = (uint64_t)(uintptr_t)ringer_main;
+		for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
+			atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
+		if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
+		    erx_thread_set_affinity(thread, UINT64_C(1) << cpu) != ERX_OK || erx_thread_start(thread) != ERX_OK)
+			return (101);
+	}
+	ringer_main(0);
+}
+
 int64_t
 erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 {
 	const uint64_t argument = args[0];
 	int64_t status;
 
+	if ((argument & HOLDER_FLOOD) != 0) {
+		handles[HOLDER_ROOT_SOFT] = (argument >> (HOLDER_ROOT_SOFT * HOLDER_HANDLE_BITS)) & HOLDER_HANDLE_MASK;
+		return (flood((argument >> HOLDER_FLOOD_CPUS_SHIFT) & ((UINT64_C(1) << HOLDER_FLOOD_CPUS_BITS) - 1)));
+	}
 	for (uint32_t index = 0; index < HOLDER_HANDLES; index++)
 		handles[index] = (argument >> (index * HOLDER_HANDLE_BITS)) & HOLDER_HANDLE_MASK;
 	status = executor_start();

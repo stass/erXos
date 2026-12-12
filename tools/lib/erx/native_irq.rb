@@ -55,6 +55,7 @@ module Erx
        point('irq-object-space', /\Aerx: irq: the object space ends at slot 65535/n, 30),
        point('irq-parked-wake', /\Aerx: irq: a parked executor woke/n, 60),
        point('irq-before-park', /\Aerx: irq: a trigger before the park returned/n, 60),
+       point('irq-repeated-delivery', /\Aerx: irq: repeated delivery: rings /n, 60),
        point('irq-once-and-order', /\Aerx: irq: each label once, oldest first/n, 60),
        point('irq-move-unbind', /\Aerx: irq: a bind moves, an unbind stops/n, 60),
        point('irq-timed-park', /\Aerx: irq: a timed park ended/n, 60),
@@ -69,6 +70,7 @@ module Erx
        point('irq-second-character', uart_line(SECOND), 60),
        point('irq-holder-prompt', /\Aerx: irq: the holder waits for a character/n, 60, type: HOLDER),
        point('irq-holder-character', uart_line(HOLDER, who: 'holder', label: LABEL_HOLDER), 60),
+       point('irq-doorbell-flood', /\Aerx: irq: doorbell flood: /n, 60),
        point('irq-done', /\Aerx: irq: done/n, 30)].freeze
     end
 

@@ -30,10 +30,12 @@
 #define MODE_CYCLES	19	/* the cycle counter over one second of the system counter: ends with its cycles per tick in thousandths */
 #define MODE_CAP_SENT	20	/* a capability sent to the service right after a doorbell's create: refused, the doorbell kept: ends with 0 */
 #define MODE_WAKE_ORDER	21	/* two threads asleep until the root's spin while a third spins: ends with their order (WAKE_ORDER_ARGUMENT) */
+#define MODE_CEILING	22	/* in a domain of one CPU: spinners, one moved by a raw mask, until the root stops the task (CEILING_ARGUMENT) */
+#define MODE_ECHO	23	/* counts on CPU 0 for ECHO_WINDOW_MS: ends with its count, or a negative status */
 
 /*
- * The argument names its mode in its low byte; only MODE_SHARE and MODE_WAKE_ORDER read the
- * rest, which SHARE_ARGUMENT and WAKE_ORDER_ARGUMENT pack. SHARE_ARGUMENT packs its
+ * The argument names its mode in its low byte; only MODE_SHARE, MODE_WAKE_ORDER and MODE_CEILING
+ * read the rest, which SHARE_ARGUMENT, WAKE_ORDER_ARGUMENT and CEILING_ARGUMENT pack. SHARE_ARGUMENT packs its
  * spinners, the one CPU they are pinned to, its windows, and each window's length in
  * milliseconds (docs/design-bench.md, "2. `sched`: how a CPU is shared").
  */
@@ -73,6 +75,21 @@
 /* The places the three never took before WAKE_ORDER_PATIENCE_MS passed: a stuck case. */
 #define WAKE_ORDER_STUCK	(-70)
 #define WAKE_ORDER_PATIENCE_MS	2000u
+
+/*
+ * MODE_CEILING (docs/design-fiasco.md, "Verification", CPU ceiling): the argument packs the
+ * machine's online CPUs and the domain's set, a byte each. The task starts SPIN_THREADS
+ * spinners with no mask, the first moved, once it runs, by a raw request naming every online
+ * CPU, and a request naming only the CPUs outside the set refused with ERX_EINVAL; it ends
+ * early with CEILING_MOVED when the move is refused, CEILING_OUTSIDE when the outside request
+ * is not, or a spinner's spawn status.
+ */
+#define CEILING_ARGUMENT(online, set)	((uint64_t)MODE_CEILING | (uint64_t)(online) << 8 | (uint64_t)(set) << 16)
+#define CEILING_MOVED		120
+#define CEILING_OUTSIDE		121
+/* MODE_ECHO's window, and its status when its thread is not moved to CPU 0. */
+#define ECHO_WINDOW_MS		50u
+#define ECHO_PINNED		(-60)
 
 /* The threads MODE_WAIT starts before it sleeps, each asleep for good. */
 #define WAIT_THREADS	2u

@@ -550,6 +550,94 @@ case_share(void)
 	case_ends("share", 0, SHARE_ARGUMENT(SHARE_SPINNERS, cpus - 1, SHARE_WINDOWS, SHARE_WINDOW_MS), 0);
 }
 
+/*
+ * The CPU ceiling case (docs/design-fiasco.md, "Verification", CPU ceiling): a domain at the
+ * driver band whose CPU set is the last CPU, not the root service's, spins SPIN_THREADS
+ * threads started with no mask, one of them moved by a raw request naming every CPU, while an
+ * echo, a launched task at the lower app band, counts on CPU 0, the root service's. The root
+ * narrows every start and move to the domain's set, so the echo counts at least half as far
+ * as alone, where a spinner on its CPU would leave it next to nothing. A grant whose set
+ * names only a CPU past the online ones is refused, with its diagnostic, by the check every
+ * domain's admission takes its grant through. One CPU has no CPU outside the root service's,
+ * so there the case is unsupported past the admission check.
+ */
+/*
+ * The echo beside the domain's spinners: its count, or INT64_MIN when it has not ended within
+ * ECHO_PATIENCE_NS, a spinner on its CPU having kept it from running. *echo is then the task
+ * still to join once the spinners stop, and ERX_CAP_NULL otherwise.
+ */
+#define ECHO_PATIENCE_NS	UINT64_C(2000000000)
+
+static int64_t
+echo_beside(uint64_t *echo)
+{
+	int64_t count = INT64_MIN;
+
+	if (erx_fiasco_launch(program_entry, 0, MODE_ECHO, echo) != ERX_OK) {
+		*echo = ERX_CAP_NULL;
+		return (INT64_MIN);
+	}
+	if (erx_fiasco_task_join_until(*echo, erx_fiasco_clock_ns() + ECHO_PATIENCE_NS, &count) != ERX_OK)
+		return (INT64_MIN);
+	*echo = ERX_CAP_NULL;
+	return (count);
+}
+
+static void
+case_cpu_ceiling(void)
+{
+	const uint32_t cpus = erx_fiasco_test_cpu_count();
+	const uint64_t online = erx_fiasco_cpus_online(), set = UINT64_C(1) << (cpus - 1);
+	const erx_share_t past = { .cpuset = UINT64_C(1) << cpus, .quota_ns = ERX_QUOTA_NONE, .slice_us = ERX_FIASCO_ROOT_SLICE_US };
+	const erx_share_t share = { .cpuset = set, .quota_ns = ERX_QUOTA_NONE, .slice_us = ERX_FIASCO_ROOT_SLICE_US };
+	const erx_space_domain_t domain = { .band = ERX_BAND_DRIVER, .space_band = ERX_BAND_DRIVER };
+	erx_grant_effective_t unused, effective;
+	const char *const refused = erx_grant_effective(&past, online, &unused);
+	uint64_t gate = ERX_CAP_NULL, space = 0, alone_echo, echo = ERX_CAP_NULL, pc;
+	int64_t alone, beside = INT64_MIN, status = INT64_MIN;
+	uint32_t pairs;
+	bool passed;
+
+	say("erx: task: admission refused: ");
+	say(refused != NULL ? refused : "nothing");
+	say("\n");
+	say_case("cpu_ceiling_admission", refused != NULL);
+	if (cpus == 1) {
+		say("erx: task: cpu_ceiling unsupported on one CPU\n");
+		return;
+	}
+	alone = task_run(0, MODE_ECHO, &alone_echo);
+	passed = erx_grant_effective(&share, online, &effective) == NULL &&
+	    erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK;
+	pairs = erx_fiasco_test_pool_free();
+	if (passed)
+		passed = erx_space_create_domain(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &domain,
+		    &effective, &space) == ERX_OK;
+	if (passed && (erx_image_map(space, 0, program_entry, &pc) != ERX_OK ||
+	    erx_fiasco_launch_start(space, pc, CEILING_ARGUMENT(online, set)) != ERX_OK)) {
+		(void)erx_space_stop(space, ERX_EINVAL);
+		(void)erx_fiasco_task_join(space, &status);
+		passed = false;
+	}
+	if (passed && task_live(pairs, SPIN_THREADS))
+		beside = echo_beside(&echo);
+	/* Stopped and joined even when its threads never came up, so a failure leaves nothing running. */
+	if (space != 0 && passed)
+		passed = erx_space_stop(space, 33) == ERX_OK && erx_fiasco_task_join(space, &status) == ERX_OK && status == 33;
+	if (echo != ERX_CAP_NULL) {
+		int64_t late;
+
+		(void)erx_fiasco_task_join(echo, &late);
+	}
+	if (gate != ERX_CAP_NULL && erx_object_destroy(gate) != ERX_OK)
+		passed = false;
+	/* The statuses in order: the echo alone, the echo beside the domain's spinners, the domain's. */
+	say_status(alone);
+	say_status(beside);
+	say_status(status);
+	say_case("cpu_ceiling", passed && alone > 0 && beside >= alone / 2);
+}
+
 /* A thread requesting while another faults, and the label reused at once each time. */
 static void
 case_race(void)
@@ -611,6 +699,7 @@ erx_fiasco_root_main(void)
 	case_quantum();
 	case_wake_order();
 	case_root_stops();
+	case_cpu_ceiling();
 	case_race();
 	say("erx: task: done\n");
 	(void)erx_machine_end(0, ERX_END_OFF);
