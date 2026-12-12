@@ -2448,3 +2448,38 @@ item(id: :serving_core_read_answer_two_copies, title: "serving core, a read it a
   see(target: "liberx/erx_file_serve.c").
   see(target: "docs/design-file-requests.md#the-serving-core").
 }
+
+item(id: :net_send_flattens_iodata, title: "net client, sends flatten the owner's iodata", severity: :medium) {
+  body(text: """
+    **net client, sends flatten the owner's iodata.** `erx_gen_tcp:send/2` (`erlang/apps/erx_net_client/src/erx_gen_tcp.erl`) makes the owner's iodata one binary before the call, because `erx_gen_tcp_core` cuts it with binary patterns and guards it `is_binary`; `erx_net_packet:encode/2` then copies it again behind a length header, and `erx_gen_udp` and `erx_gen_icmp` flatten each datagram the same way. The lane gathers a list of binaries into its ring without a copy, so each flatten is a whole-payload copy no consumer needs. [design-network-stack.md](design-network-stack.md) sanctions the send's flatten as a copy site (`tools/lib/erx/net_checks.rb`, `COPY_SITES`), so removing it is a design change. Measure the wire bench's stream-out row and a counting test of copies per 64 KiB send. Fix: keep the iodata (validated with `iolist_size/1`), cut it by leaves as `erx_gen_tcp_core:cut/3` already does for held pieces, and return `[Header, Data]` from the packet encoder; flatten only an iolist with integer leaves.
+    """).
+  see(target: "docs/design-network-stack.md").
+}
+
+item(id: :net_ether_frame_flatten, title: "net, the ether transport flattens every transmitted frame", severity: :medium) {
+  body(text: """
+    **net, the ether transport flattens every transmitted frame.** `erx_net_ether:one/2` (`erlang/apps/erx_net/erxos/erx_net_ether.erl`) makes each frame, headers and payload, one binary, because the ether message's grammar (`erx_ether_message:send/3`, `[binary()]`) carries a frame as one binary; the lane would gather the pieces. The module is outside the net-payload-copy check's `PAYLOAD_MODULE` pattern (`tools/lib/erx/net_checks.rb`), as are `erx_ether_message`, `erx_gen_udp`, `erx_gen_icmp`, `erx_udp_sock`, `erx_ip4`, `erx_ip6`, their reassemblers and `erx_net_packet`. Measure the wire bench's stream-out row against a frame sent as a list of binaries. Fix: a frame in the ether message is iodata (`abi/services/ether.txt`), and the check's pattern covers every module on the payload path.
+    """).
+  see(target: "docs/design-network-stack.md").
+}
+
+item(id: :program_data_write_copies_twice, title: "program driver, a read reply into a data slot is copied twice", severity: :medium) {
+  body(text: """
+    **program driver, a read reply into a data slot is copied twice.** `erx_program:data_write/3` (`otp/erts/preloaded/src/erx_program.erl`) calls `port_control(Port, DATA_WRITE, [<<Slot:64>>, Bytes])`; ERTS copies an iolist argument into one buffer (`otp/erts/emulator/beam/io.c`, the control path) before the driver copies it into the slot (`erx_program_drv.c`, the data write). The slot copy is required, since the slot is shared memory; the first is not, as a bare binary reaches the driver by pointer. Measure a 64 KiB `read(2)` of a file served from Erlang with a counting test of bytes copied. Fix: carry the slot in the command word or a fixed-size prefix the driver reads apart from the payload, so `Bytes` is passed alone.
+    """).
+  see(target: "docs/design-runtime.md").
+}
+
+item(id: :file_reads_writes_join_chunks, title: "files, multi-chunk reads and iodata writes are joined before they cross", severity: :low) {
+  body(text: """
+    **files, multi-chunk reads and iodata writes are joined before they cross.** `erx_ramfs_core:bytes/3` (`erlang/apps/erx_files/src/erx_ramfs_core.erl`) joins the 4 KiB chunks of a read that spans more than one, and `erx_file_remote:written/4` (`otp/erts/preloaded/src/erx_file_remote.erl`) makes a write's iodata one binary before cutting it into records; both payloads then cross a lane, which gathers a list of binaries. The read's client joins its parts once anyway, since a `prim_file` read returns one binary. Measure a 64 KiB read of a `/tmp` file and a `file:write/2` of an iolist with a counting test of bytes copied. Fix: the read and write records' data field takes a list of binaries ([design-file-requests.md](design-file-requests.md)); the server returns sub-binaries and the client cuts iodata by leaves.
+    """).
+  see(target: "docs/design-file-requests.md").
+}
+
+item(id: :misc_payload_joins, title: "net and storage, payload joins on rarer paths", severity: :low) {
+  body(text: """
+    **net and storage, payload joins on rarer paths.** Each copies a payload whole where its consumer could take pieces: `erx_net_frame:finish/1` (`erlang/apps/erx_net/src/erx_net_frame.erl`, the software checksum) joins the frame and then splices the sum in with a second whole copy, where `[Head, Before, <<Sum:16>>, After]` would do; `erx_ip4` and `erx_ip6` join a payload past the MTU before fragmenting it; `erx_pipe_srv:write/3` joins a pipe write before its NIF loop; `erx_media_blocks:runs/5` joins a block read's runs before cutting blocks. Measure each with a counting test where its path is common in a workload (the pipe write in the shell's pipelines first). Fix: cut by leaves, or return the pieces.
+    """).
+  see(target: "docs/design-network-stack.md").
+}
