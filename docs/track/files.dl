@@ -800,8 +800,9 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     `liberx` resends it on the channel. An open the core answers is a core open: `read`,
     `write`, `pread`, `pwrite`, `lseek`, `fstat`, `fsync`, `fdatasync`, `ftruncate`, `fchmod`,
     `futimens` and `close` of it are gate records the step answers (`fchown` is a `fstat`;
-    a `futimens` of a time before the epoch is `EINVAL` on a core open, since the record's
-    seconds are unsigned), and a spawn hands it on as `{core, Index, Generation}`. Still on
+    a `futimens` of a time before the epoch is `EINVAL`, as on a handler's open, since a
+    file's server and the record keep unsigned seconds), and a spawn hands it on as
+    `{core, Index, Generation}`. Still on
     the channel alone: a relative path (the core's working directory is not kept current
     until the handler's `cwd` control exists), a path from a directory open, `unlink`,
     `mkdir`, `rmdir`, `rename`, `link`, `readlink`, `access` and `chmod` by name. An open the
@@ -831,8 +832,18 @@ item(id: :file_gate_first_program_calls, title: "files, a program's path calls o
     for it). The core leaves to the handler a relative path, a path from an open, a create
     ending in `/`, and a directory, whose description would need its place. The programs
     suite's `stdio` case counts the file requests the handler takes for a copy between two
-    `/tmp` files, 0; the core's steps and the program's kernel calls of the counting rows
-    are not counted on QEMU, since nothing reports a core's steps.
+    `/tmp` files, 0 by absolute paths and 12 one-slot reads and 12 writes by paths relative
+    to `/tmp`, which the handler opens; the core's steps and the program's kernel calls of
+    the counting rows are not counted on QEMU, since nothing reports a core's steps. End to
+    end, the suite's rc points read back with `rcio cat`, by an absolute `/tmp` path the
+    core answers, what rc's `>` wrote through the session's Erlang; that case does not
+    count which side opened it. A program's spawn of a child whose standard output a file action
+    dup2s from a core open fails: posix_spawn answers an error in the programs cell, so a
+    child cannot yet write through an inherited core open at the offset it shares with its
+    parent, and that check of spawnio lands with the fix. An untar into `/tmp` is the posix
+    benchmark's untar row, whose check compares every extracted file with the tree's; its
+    toybox `tar` extracts by paths relative to the directory it made, so those opens are
+    the handler's until relative paths take the gate.
     
     Before that too: fstat of a handler open back on the channel, so the gate never carries a
     handler's number. A program's image holds at most `prog_fds_max` core opens (the core

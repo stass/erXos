@@ -94,7 +94,8 @@ class ErxFileCoreTest < Minitest::Test
     "a record of an image whose owner ended queued for it" =>
       ["\tif (!erx_file_owner_live(c, im->owner) && op", "\tif (im->owner == UINT32_MAX && op", 'receiver'],
     'the authority check made against the access mode' =>
-      ['== 0 && d->authority != ERX_FILE_RW) {', '== 0 && (d->access & ERX_TMP_WRITE) == 0) {', 'authority', DESC],
+      ['return (d->authority == ERX_FILE_RW ? 0 : EROFS);', 'return ((d->access & ERX_TMP_WRITE) != 0 ? 0 : EROFS);',
+       'authority', DESC],
     'the share made as a copy of the description' =>
       ["\t\ta->open = open_take(c, to_label, from->description);\n",
        "\t{ const description_t *src = &c->description[from->description];\n" \
@@ -170,8 +171,15 @@ class ErxFileCoreTest < Minitest::Test
     "a create's empty-root EROFS answered" => ['return (action.error == EROFS ? ELSEWHERE : action.error);', 'return (action.error);',
                                                'gateopen', DESC],
     "a gate's setattr wider than its entry's rights" =>
-      ["\tif (d->authority != ERX_FILE_RW)\n\t\treturn (EROFS);\n\tmemcpy(&h, r->head, sizeof(h));",
-       "\tmemcpy(&h, r->head, sizeof(h));", 'gateopen', DESC],
+      ["if ((error = setattr_authority(d)) != 0)\n\t\treturn (error);\n\tq.u.setattr", "if ((error = 0) != 0)\n\t\treturn (error);\n\tq.u.setattr", 'gateopen', DESC],
+    "a gate's EROFS answered ahead of its time's EINVAL" =>
+      ['return (error != 0 ? error : description_setattr(c, d, ch, now, lack));',
+       'return (setattr_authority(d) != 0 ? EROFS : error != 0 ? error : description_setattr(c, d, ch, now, lack));',
+       'gateopen', DESC],
+    "a gate's seconds past INT64_MAX taken as a time before the epoch" =>
+      ['sec > INT64_MAX || __builtin_mul_overflow', '__builtin_mul_overflow', 'gateopen', DESC],
+    "a gate's now taken as the record's seconds" =>
+      ["\t\t*set |= bit | now_bit;\n", "\t\t*set |= bit | (now_bit & 0);\n", 'gateopen', DESC],
     "a gate's time past the tree's nanoseconds wrapped" =>
       ['__builtin_mul_overflow((int64_t)sec, INT64_C(1000000000), &ns) ||', '((ns = (int64_t)(sec * 1000000000u)) & 0) ||',
        'gateopen', DESC],

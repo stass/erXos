@@ -547,26 +547,56 @@ erx_file_open_getattr(erx_file_core_t *c, uint64_t label, uint64_t open, int64_t
 	return (erx_file_leave(c, answered(error, lack, a)));
 }
 
-/* fchmod, ftruncate and a change of times through a description need rw in its authority, whatever its access mode. */
+/*
+ * Whether description d may be changed by an fchmod, an ftruncate or a
+ * change of times: rw in its authority, whatever its access mode, else EROFS.
+ */
+static int
+setattr_authority(const description_t *d)
+{
+	return (d->authority == ERX_FILE_RW ? 0 : EROFS);
+}
+
+/*
+ * An fchmod, an ftruncate or a change of times through /tmp description d,
+ * the tree's changes, once setattr_authority allows it: the tree's answer
+ * through d's handle, 0, an errno or SHORT.
+ */
+static int
+description_setattr(erx_file_core_t *c, const description_t *d, const erx_tmp_changes_t *changes, int64_t now,
+    uint32_t *lack)
+{
+	erx_tmp_request_t q = { .op = ERX_TMP_SETATTR };
+	erx_tmp_reply_t r;
+	int error;
+
+	if ((error = setattr_authority(d)) != 0)
+		return (error);
+	q.u.setattr.via_handle = true;
+	q.u.setattr.handle = d->file.tmp.handle;
+	q.u.setattr.changes = *changes;
+	return (tree_step(c, &q, now, &r, lack));
+}
+
+/*
+ * fchmod, ftruncate and a change of times through a description: a /tmp
+ * one's in the tree (description_setattr), an owner's carried to its owner
+ * once setattr_authority allows it; a refused one is not carried.
+ */
 erx_file_effects_t
 erx_file_open_setattr(erx_file_core_t *c, uint64_t label, uint64_t open, const erx_tmp_changes_t *changes,
     int64_t now, erx_file_tmp_answer_t *a)
 {
-	erx_tmp_request_t q = { .op = ERX_TMP_SETATTR };
 	const description_t *d;
-	erx_tmp_reply_t r;
 	uint32_t lack = 0;
 	int error;
 
 	memset(a, 0, sizeof(*a));
-	if ((error = reach(c, label, open, &d, a)) == 0 && d->authority != ERX_FILE_RW) {
-		error = EROFS;
-		a->carry = false;
-	} else if (error == 0 && d->kind == DESCRIPTION_TMP) {
-		q.u.setattr.via_handle = true;
-		q.u.setattr.handle = d->file.tmp.handle;
-		q.u.setattr.changes = *changes;
-		error = tree_step(c, &q, now, &r, &lack);
+	if ((error = reach(c, label, open, &d, a)) == 0) {
+		error = d->kind == DESCRIPTION_TMP ? description_setattr(c, d, changes, now, &lack) :
+		    setattr_authority(d);
+		if (error != 0)
+			a->carry = false;
 	}
 	return (erx_file_leave(c, answered(error, lack, a)));
 }
@@ -1347,8 +1377,12 @@ seek_open(erx_file_core_t *c, description_t *d, const erx_file_record_t *r, int6
 
 /*
  * A record's time to set as the tree takes one: now, or nanoseconds since
- * the epoch, which sets bit and with now now_bit as well.  EINVAL for a
- * time past the tree's int64_t nanoseconds.
+ * the epoch, which sets bit and with now now_bit as well (the decoder holds
+ * nanoseconds other than now to 999999999).  EINVAL for a time past the
+ * tree's int64_t nanoseconds.  The seconds are unsigned, as a file's
+ * server keeps them (docs/design-programs.md, "Users and files"), so
+ * seconds past INT64_MAX are refused too: cast, they would be a time
+ * before the epoch.
  */
 static int
 change_time(uint64_t sec, uint32_t nsec, unsigned int bit, unsigned int now_bit, int64_t *at, unsigned int *set)
@@ -1368,23 +1402,20 @@ change_time(uint64_t sec, uint32_t nsec, unsigned int bit, unsigned int now_bit,
 
 /*
  * An fchmod, an ftruncate or a futimens of a /tmp description d: the
- * record's set as the tree's changes, through the description's handle.
- * As erx_file_open_setattr, a description whose authority is not rw answers
- * EROFS whatever its access mode; the tree refuses a size through a
- * read-only open and an owner other than the domain's user.  0, an errno, or
- * SHORT.
+ * record's set as the tree's changes, through description_setattr, which
+ * answers EROFS for a description whose authority is not rw; the tree
+ * refuses a size through a read-only open and an owner other than the
+ * domain's user.  A time the record cannot carry is EINVAL first, as
+ * FreeBSD's getutimens refuses one before the file system's EROFS.  0, an
+ * errno, or SHORT.
  */
 static int
 setattr_open(erx_file_core_t *c, const description_t *d, const erx_file_record_t *r, int64_t now, uint32_t *lack)
 {
-	erx_tmp_request_t q = { .op = ERX_TMP_SETATTR, .u.setattr = { .via_handle = true, .handle = d->file.tmp.handle } };
-	erx_tmp_changes_t *ch = &q.u.setattr.changes;
+	erx_tmp_changes_t changes = { 0 }, *ch = &changes;
 	erx_file_setattr_head_t h;
-	erx_tmp_reply_t t;
 	int error = 0;
 
-	if (d->authority != ERX_FILE_RW)
-		return (EROFS);
 	memcpy(&h, r->head, sizeof(h));
 	if ((h.set.present & ERX_FILE_SETATTR_SET_MODE) != 0)
 		*ch = (erx_tmp_changes_t){ .set = ERX_TMP_SET_MODE, .mode = h.set.mode };
@@ -1407,7 +1438,7 @@ setattr_open(erx_file_core_t *c, const description_t *d, const erx_file_record_t
 	if (error == 0 && (h.set.present & ERX_FILE_SETATTR_SET_MTIME) != 0)
 		error = change_time(h.set.mtime.e0, h.set.mtime.e1, ERX_TMP_SET_MTIME, ERX_TMP_SET_MTIME_NOW, &ch->mtime,
 		    &ch->set);
-	return (error != 0 ? error : tree_step(c, &q, now, &t, lack));
+	return (error != 0 ? error : description_setattr(c, d, ch, now, lack));
 }
 
 /*

@@ -1458,8 +1458,9 @@ gate_setattr(const erx_file_setattr_head_t *head)
 /*
  * futimens of an open of the core: each time not UTIME_OMIT as the record
  * sets one, {0, now} for UTIME_NOW and for NULL times, which
- * erx_prog_file_times_asked checked.  The record's seconds are unsigned, so
- * a time before the epoch is EINVAL on an open of the core.
+ * erx_prog_file_times_asked checked.  A time before the epoch is EINVAL, as
+ * on a handler's open: a file's server keeps unsigned seconds, and so does
+ * the record (docs/design-programs.md, "Users and files").
  */
 static int
 gate_futimens(uint64_t open, const struct timespec times[2])
