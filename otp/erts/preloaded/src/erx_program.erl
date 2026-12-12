@@ -433,6 +433,8 @@ grants({erx_prog, _, Slot, Reply}) when is_integer(Slot), Slot >= 0, Slot < ?ERX
 %% write's count, for a getattr's attributes, or for the place a chdir reached.
 reply_grants({ok, Read, Write}) -> descriptor_grants(Read) ++ descriptor_grants(Write);
 reply_grants({ok, Number}) when is_integer(Number) -> [];
+%% A core open the handler made for an open it resolved onto /tmp grants no end.
+reply_grants({core, Index, Generation}) when is_integer(Index), is_integer(Generation) -> [];
 reply_grants({ok, Stat}) when is_map(Stat) -> [];
 reply_grants({ok, Place}) when is_binary(Place) -> [];
 reply_grants(ok) -> [];

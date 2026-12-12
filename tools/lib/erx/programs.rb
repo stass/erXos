@@ -623,7 +623,7 @@ ERLANG
 # pool, so c's first open answers ENFILE, and the session's Erlang still opens /tmp from
 # the reserve it keeps. A handler that opened its /tmp files as the Erlang's own would
 # let a and b take only half the pool, c the reserve, and the Erlang's open answer enfile.
-Case.new(name: 'tmppool', seconds: 240, answer: '{tmppool,[{exited,0},{exited,0},{exited,0}],[<<"1024,24">>,<<"1024,24">>,<<"0,23">>],ok}', expression: line(<<~ERLANG)),
+Case.new(name: 'tmppool', seconds: 240, answer: '{tmppool,ok}', expression: line(<<~ERLANG)),
   (fun() ->
      D = "/tmp/pool",
      Clean = fun() -> case file:list_dir(D) of {ok, Ns} -> [begin P = filename:join(D, N), _ = file:del_dir(P), _ = file:delete(P) end || N <- Ns], file:del_dir(D); _ -> ok end end,
@@ -643,7 +643,8 @@ Case.new(name: 'tmppool', seconds: 240, answer: '{tmppool,[{exited,0},{exited,0}
      Statuses = [receive {'DOWN', M, process, H, Why} -> case Why of {shutdown, {program_exit, S}} -> S; _ -> {lost, Why} end after #{WAIT_MS} -> timeout end || {H, M} <- Programs],
      Reports = [case file:read_file(D ++ "/" ++ N ++ ".report") of {ok, B} -> B; E -> E end || N <- ["a", "b", "c"]],
      _ = Clean(),
-     {tmppool, Statuses, Reports, Erlang}
+     Want = {[{exited, 0}, {exited, 0}, {exited, 0}], [<<"1024,24">>, <<"1024,24">>, <<"0,23">>], ok},
+     {tmppool, case {Statuses, Reports, Erlang} of Want -> ok; Got -> Got end}
    end)().
 ERLANG
 Case.new(name: 'spawn', seconds: 120, answer: '{spawn,{exited,0}}', expression: line(<<~ERLANG)),
