@@ -511,6 +511,12 @@ scripts live in `~/erxos-scratch/tools/`.
     immutable image, a resolved name, a parsed header) is kept, not
     recomputed. Contiguous work is batched, and data is passed by
     reference or mapping rather than copied where the interfaces allow.
+  * Nothing flattens or copies early: data stays in the shape its
+    producer made it (an iolist, a vector, a reference-counted buffer)
+    until the one consumer that needs it contiguous, and a receiver takes
+    over the buffer it was handed rather than copying it again. The one
+    copy a trust boundary requires (out of memory another domain can
+    still write) is stated where it happens.
   * Each stated cost has a **counting test**: a host test or QEMU probe
     that counts copies, round trips or device operations for the
     operation and fails above the stated figure. Counts, unlike times,
