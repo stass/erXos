@@ -23,6 +23,15 @@ or read on it.
   mistakes, not against a program that means to break out
   ([TODO items](../track/fiasco.dl);
   [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel)).
+* **A domain's memory limit is not enforced.** The root service hands a
+  domain pages until the machine has none left, whatever the `memory`
+  of its limits says, so a program that keeps allocating, even by
+  mistake, can use up all of the machine's memory, and other domains and
+  the root service then fail. The domain's own usage is reported as
+  unsupported; only the system domain's figure for the whole pool counts
+  it
+  ([TODO item](../track/fiasco.dl);
+  [design](../design-fiasco.md#memory-and-budgets)).
 * **Fiasco is not watched for upstream security fixes.** 0.2 ships
   without the monthly review of the upstream project's changes, so a
   defect its maintainers fixed after the imported commit may still be
