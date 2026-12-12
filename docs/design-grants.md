@@ -30,7 +30,8 @@ configured domains, people's session templates), and `offer` names apps,
 which hold an offer only when they request it and the machine does not
 deny it. For each grantee and service exactly one line applies: the line
 naming the grantee, or else the line naming its class. Every other grant
-the system makes (an app's own package, a session's `code_objects`) is a
+the system makes (an app's own package, a row's release file, a session's
+`code_objects`) is a
 fixed rule of its own design, which no line can state; every grant is
 minted on one path and kept in one record with one lifecycle; and the
 namespace, the `/svc` tree's visibility and the connection counts are
@@ -489,23 +490,46 @@ roots nothing today. Whether `erx_fs` serves a grant whose root is a
 regular file needs no change is unverified; the first test below
 settles it.
 
-**A row's release file** takes the same rule. A configured domain or a
-session whose release the placement splits
-([design-storage.md](design-storage.md#data-model)) holds one grant of
-the `system` tree, `rx`, rooted at its row's release file,
-`domains/NAME.rel` for the configured domain NAME and
-`templates/NAME.rel` for a session of the template NAME. The server
-computes the root from the row the mint states, which the domain
-service writes from the domain it is creating, never from anything the
-grantee says, as it computes an app's package from the principal the
-mint states; principals are shared by rows, so the row and not the
-principal names the file. The domain service plans the grant from the
-placement, no line states it, and the domain mounts it at `/release`.
-It reaches that file's bytes and nothing else, and the storage domain
-can only withhold it. An app's session holds its template's release
-grant beside its package grant, which widens D3 by that one file, the
-code every app of the template runs; the widening is an open decision
-of [design-storage.md](design-storage.md#risks-and-open-questions).
+**A row's release file** takes the same rule (decision D3). A
+configured domain or a session whose release the placement splits
+([design-storage.md](design-storage.md#data-model)) holds one
+**release grant**, of the `system` tree, by a fixed rule:
+
+* **Root.** The row's release file, `domains/NAME.rel` for the
+  configured domain NAME and `templates/NAME.rel` for a session of the
+  template NAME, which the server computes from the row the mint
+  states. The domain service writes that row from the domain it is
+  creating, never from anything the grantee says, as it writes the
+  principal from which the server computes an app's package; principals
+  are shared by rows, so the row and not the principal names the file.
+  The grant reaches that file's bytes and nothing else.
+* **Rights.** `rx`, read-only, fixed by the rule as the package grant's
+  are.
+* **Name.** Its record's service is `system` and its installed name
+  `{system, release}` ([design-system.md](design-system.md#facets-a-configured-domain-serves),
+  "One operation per grant"), so it is a record of its own beside any
+  other grant of the same service: an app's session of an image package
+  holds both `system`, its package grant, and `{system, release}`, and
+  each is looked up, minted again and ended by its own name. No line
+  states it; the domain service plans it from the placement, and the
+  boot order and the connection counts take it as they take a line
+  ([What reads the relation](#what-reads-the-relation)).
+* **Mount.** The runtime mounts it at `/release` with `{erofs, release}`,
+  opening the grant's root with an empty path, and the layout comes
+  from the release record the domain service sends
+  ([design-storage.md](design-storage.md#data-model), "A split row's
+  start").
+* **What the storage domain can do, and restart.** As for the package
+  grant: withhold the file, never change it unseen; when the storage
+  domain restarts the grant is minted again at the same file, and the
+  `/release` mount's fid answers `eio`, as `/app`'s does. A split row
+  loads its modules at its start, so only a later read of a program or
+  data file of its release meets that `eio`, which fails that read.
+
+An app's session holds its template's release grant beside its package
+grant, so it reads that one file of the system partition beyond its own
+package: the code every app of the template runs, nothing secret and
+never another app's package (D3).
 
 ### Parameters
 
@@ -555,7 +579,12 @@ read them.
 
 Every fact of the relation that a domain incarnation holds has one
 record in the mint core, keyed by the grantee's incarnation and the
-service, through one lifecycle:
+grant's installed name, which is the service's name except where one
+service grants one grantee more than once: a grant of `svc`, of a
+drive, and a release grant, whose installed names
+[design-system.md](design-system.md#facets-a-configured-domain-serves)
+("One operation per grant") gives. Each record goes through one
+lifecycle:
 
 ```text
 idle --(grantee ready, server owner current)--> minting(tag) --> installed(owner, tag)
@@ -590,7 +619,9 @@ operation, the system domain's in the facets answer.
   `scoped_machine_path/1`.
 * **Connections:** the pairs are the relation's (server, grantee) pairs
   with neither side the system domain, over every line, not over what a
-  session's plan selects at run time, plus `introduce` rows and lines.
+  session's plan selects at run time, plus `introduce` rows and lines
+  and the release grants the placement plans
+  ([An app's package](#an-apps-package), "A row's release file").
   A party's count is the sum of its partners' instances: the app
   template at the `apps` row's `max`, each image package once more for
   its own lines, as
@@ -1129,6 +1160,7 @@ property this design restates.
 | `manifest_domains_test`: write and exec | `grant @session.system rwx` of `home` accepted; a service `scratch` with role `parts`, or with no role, granting `@session.system rwx` refused `write_and_exec`, and so is `grant system rwx` of `packages` | the exception keyed to the grantee being a person's template instead of to the `homes` role: the `scratch` sample passes |
 | AM2 and AM3's tests, kept | a file a person wrote runs from a home marked `rwx`, not from `/tmp` or a `noexec` bind of it; a native app's program cannot start or map a file it wrote to `/data` (QEMU) | AM2's seeds: a check that ignores the entry, one that ignores the mode, a lowering that takes either side's bit |
 | `erx_fs` host test: a file root | a grant of `packages` for app `hello` reads `installed/hello.app`; a walk to any name from its root, `other.app` and `..` included, answers `enotdir` | the rule rooting at `installed/`: the walk to `other.app` succeeds |
+| `erx_storage_system` host test: release grants | an app session of the image package `hello` holds `system`, rooted at `apps/hello.app`, and `{system, release}`, rooted at the app template's release file, as two records; each reads its own file, a walk from either root answers `enotdir`, and ending one record leaves the other installed | the release grant keyed by its service alone: the second mint replaces the first record, and the package grant reads the release file |
 | `erx_ns_test`: package bytes | a package file one of whose blocks is changed after admission fails the `/app` mount with `erx_verity`'s diagnostic | the block check skipped |
 | `erx_app_admit_test`: package source | an image package plans a `system` grant and an installed one a `packages` grant; a record naming a file does not change the grant's root | the plan taking the place from the record's names |
 | `manifest_domains_test`: quantities | a `files` line stating `in_flight` refused; a `net` line stating its default refused | the tree-interface rule removed |
@@ -1258,11 +1290,16 @@ open.
   table of [design.md](design.md) states in Strata's row. Upstream is
   not tracked, so a fix to Strata is erXos's, as for the other
   imported code.
-* **D3. An app's package grant is rooted at its own package file.** An
-  app reads no other app's package and nothing else of the system
-  partition. Reason: it narrows authority; it costs a file root in two
-  tree modules and removes the scope rule's third case and two packed
-  fields.
+* **D3. An app's package grant is rooted at its own package file, and
+  a release grant at its row's release file.** An app reads no other
+  app's package, and nothing else of the system partition but its
+  template's release file, read-only, where the placement of
+  [design-storage.md](design-storage.md#data-model) splits that
+  template's release. Reason: it narrows authority; it costs a file
+  root in two tree modules and removes the scope rule's third case and
+  two packed fields; and one placement rule serves every row, the app
+  template's included, for one file of code that every app of the
+  template already runs.
 * **D4. `reductions` and `period_ns` leave grants.** Reason: they bind
   nothing ("an unbuilt feature gets no rules"); they return with the
   scheduler's admission of facets that reads them.

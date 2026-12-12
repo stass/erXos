@@ -1145,8 +1145,9 @@ the shared decoder and a frontend and block source of its own:
   volume with `erx_erofs:mount_source/2` over `erx_media_blocks` and
   serves it from its root with the same `erx_fs` callbacks over the
   decoder that serve the `system` tree, one module, `erx_erofs_tree`,
-  rooted at `apps/` for the `system` tree and at the image's root for a
-  volume. Its reads run in the volume's process, not the client's grant,
+  rooted at the partition's root for the `system` tree, whose grants
+  root as [design-storage.md](design-storage.md#the-system-tree) states,
+  and at the image's root for a volume. Its reads run in the volume's process, not the client's grant,
   so a structure the decoder cannot decode fails that operation, and
   anything worse ends that volume's process, and with it its medium's
   mounts ([Time and memory](#time-and-memory)).

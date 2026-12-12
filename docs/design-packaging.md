@@ -726,7 +726,9 @@ header's `kind`, how the app starts, has three values: `erlang`, its
 applications on the interpreter; `erlang_jit`, its applications on
 BeamAsm; and `native`, its program. So the runtime is part of the kind,
 and a native app that asks for BeamAsm is a header no field can
-express, rather than one a reader must refuse.
+express, rather than one a reader must refuse. A fourth value,
+`release`, marks the container's release variant, which is no app
+([The package](#the-package), "The release variant").
 
 ### The package
 
@@ -761,6 +763,27 @@ header names, and every file a program of the package opens there, is
 the package's own. The image's entries carry fixed owner, mode and
 time, so the same inputs give the same bytes and no host metadata leaks
 into a package. The image names no device or socket.
+
+**The release variant.** A release file of a slot's system partition
+([design-storage.md](design-storage.md#data-model), "A release file")
+is the same container, three parts with the same decoder, with a header
+of kind `release`. It is no app: its image holds the applications of
+one manifest row's release that the boot image lacks, under `lib/`, and
+its header holds the image's layout, the ABI version, the architecture
+and `name`, the name of that row, which diagnostics show and no check
+reads, and none of a declaration's fields
+(needs, GATT services, applications, program, arguments, `serves`,
+memory) and no seal, since nothing but its hash authenticates it. The
+reader's choice on `kind` holds those fields at zero and the seal count
+at 0 for `release`, as it holds a native app's applications at zero, so
+a release header that carries a declaration or a signature is one the
+reader refuses. A row is a configured domain or a session template, and
+its release file is named for it, `domains/NAME.rel` or
+`templates/NAME.rel`; the two directories keep a domain's name and a
+template's apart. Nothing in the header decides where the file lies or
+which row it serves: the boot image's manifest pins it by its row's
+release hash, the SHA-256 of its header, and the file check admits it
+only under that hash (below).
 
 **The decoder**, `erx_pkg_header:decode(Length, Bytes)`, is the one
 parser of a package file's structure, whatever the file's origin and
@@ -809,14 +832,21 @@ overlap and none reaches past the file.
 
 **The file check**, `erx_pkg_header:check_file(File, Authority)`, is the
 one entry that judges a package file, at a copy's close, at recovery and
-for the image's packages at boot and at build. `File` is the file's name
+for the image's packages at boot and at build, and a release file at
+its row's first start. `File` is the file's name
 in the directory, its length and its first bytes, at most
 `pkg_header_max`. It runs the decoder, and then checks, the first
 failure answering:
 
-1. the name is `NAME.app` with NAME the declaration's app name:
-   `{name, File, App}`;
-2. the header is authenticated by the means `Authority` names:
+1. the kind is one `Authority` admits: `{release, Sha256}` admits only
+   `release`, and `{hash, Sha256}` and `{signers, Keys}` only an app's
+   kinds, so no release file passes for a package and no package for a
+   release file: `{kind, Kind}`;
+2. for an app's kind, the name is `NAME.app` with NAME the
+   declaration's app name: `{name, File, App}`; a release file has no
+   name rule, since the domain service names it from its row and the
+   hash binds its bytes to that row;
+3. the header is authenticated by the means `Authority` names:
    * `{hash, Sha256}`, for a package of the image: the header's SHA-256
      must equal the one its `package` row records. The signer and
      signature fields are not read, so a package someone else signed is
@@ -825,9 +855,13 @@ failure answering:
    * `{signers, Keys}`, for a package installed at run time: the header's
      signer must be one of `Keys` and its signature valid. The app's
      signer is the key's `signer` row name, or `development`;
+   * `{release, Sha256}`, for a release file: the header's SHA-256 must
+     equal its row's release hash, which the boot image's manifest
+     records; a release file has no signer;
    `{untrusted, Reason}`.
 
-It answers `{ok, Header}`, with the signer named, the header's SHA-256
+It answers `{ok, Header}`, with the signer named (none for a release
+file), the header's SHA-256
 and the layout of its image, or `{error, Reason}`. It is pure but for
 the signature check, which the small Ed25519 verifier of
 [design.md](design.md#dependencies) makes, as for an update's manifest.
@@ -1225,7 +1259,11 @@ third from the package the entry was registered from:
   rows the admission kept, and the `code_objects` facet the domain
   service grants every session by its own policy, with no row
   ([design-system.md](design-system.md#creating-a-domain), "The
-  `code_objects` facet"), and no others; each mint computes its parameters from
+  `code_objects` facet"), and, where the placement of
+  [design-storage.md](design-storage.md#data-model) splits the
+  template's release, the template's release grant `{system, release}`
+  ([design-grants.md](design-grants.md#an-apps-package), "A row's
+  release file"), and no others; each mint computes its parameters from
   the session's principal, the app's, as every mint does
   ([design-system.md](design-system.md#facets-a-configured-domain-serves)),
   and the plan gives the `ble` row, when the admission kept it, with its
@@ -1239,18 +1277,19 @@ third from the package the entry was registered from:
   declares it ([design-app-trees.md](design-app-trees.md#serving-erx_svc)),
   ([design-apps.md](design-apps.md#starting-a-session)), and the domain
   service sends it the app's record, in a message of its own after the
-  facets answer: the place of the package's file, `{Facet, Names}`, the
-  facet whose grant holds it and its names below that facet's tree
-  (`{packages, [NAME.app]}`, at the root of the `packages` grant, or, for
-  a package of the image, `{system, [NAME.app]}` at the root of the `system`
-  grant, the system partition's `apps/`; neither service has a mount point in the
+  facets answer: the place of the package's file, `{Facet, []}`, the
+  facet whose grant is rooted at it and the empty path below that root
+  (`{packages, []}` for an installed package, `{system, []}` for a
+  package of the image; the root is the package's own file, D3 of
+  [design-grants.md](design-grants.md#an-apps-package); neither service
+  has a mount point in the
   session's namespace, and what the session reaches through either
   grant, by `erx:cap/1` or by any entry its code puts in its table, is
-  what the grant reaches: the `packages` grant, packages of
-  `installed/`, each accepted by the file check, and never an upload's
-  temporary file in `new/` ([The `apps` row](#the-apps-row)); the
-  `system` grant, the system partition's packages, every block of which
-  matched the root hash the boot image's manifest records
+  what the grant reaches: the app's own package file, accepted by the
+  file check, never another package and never an upload's temporary
+  file in `new/` ([The `apps` row](#the-apps-row)), and, for the
+  `system` grant, every block of it matched the root hash the boot
+  image's manifest records
   ([design-storage.md](design-storage.md#the-system-tree)). Both hold
   nothing secret, and a package file begins with its header, not an
   executable's), the
@@ -2325,7 +2364,7 @@ through the `apps` grant; neither takes a layout.
 | the start service ([design-apps.md](design-apps.md#the-start-table)) | its tree at `/svc/start`, holding `ctl`; the package rows after the manifest's; `packages/2`, answered once the dropped apps' sessions have ended and refused for an ended lifetime; the merge's grants for an app from its admission; `purge` in its `ctl` |
 | the file service ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)) | a tree's `clunk` answers `ok` or `{error, Errno}`, and `erx_fs` answers the client's clunk with it once the grant has run it, after every request sent before it through the fid; the fid ends whatever the answer, as clunk(5) says; the `apps` facet mounted at `/apps` as any facet with a mount point; a session's export naming each local provider's tree when it is mounted ([design-files.md](design-files.md#narrowing-for-a-program)) |
 | the shell ([design-shell.md](design-shell.md#commands)) | `cp` opens its target itself, copies in pieces as its info report needs, and reports a failed close of the target as it reports a failed write; `mount FILE DIR`, the EROFS mount `{header, FILE}` of a package file of `/apps`, `ro`, `einval` for any other file; `service NAME purge` |
-| the storage service ([design-storage.md](design-storage.md#interfaces)) | the `packages` tree, the data partition's directory, with `new/` and `installed/` and `tree installed` rooted at `installed/`; the `system` tree, the booted slot's system partition's `apps/`, read-only, from the storage domain that serves `system`; `apps/` and `tree apps`, rooted at `apps/NAME/SIGNER/`; `remove_app` on the durability facet |
+| the storage service ([design-storage.md](design-storage.md#interfaces)) | the `packages` tree, the data partition's directory, with `new/` and `installed/` and `tree installed` rooted at `installed/`; the `system` tree, the booted slot's system partition, read-only, from the storage domain that serves `system`, with the grant roots of [design-storage.md](design-storage.md#the-system-tree); `apps/` and `tree apps`, rooted at `apps/NAME/SIGNER/`; `remove_app` on the durability facet |
 | the EROFS reader | `erx_verity` reading an image from one fid of a file, which `erx_ns`'s process opens and owns and every reading process of the session sends its reads on, at an offset, with a layout `erx_ns`'s process took itself, from the app's record for `/app` or from the header the `apps` tree served through the same fid for the shell's `mount`, at rights no wider than that fid's grant's; and, in the storage domain that serves `system`, the system partition's own image, read through `erx_verity` over its window against the root hash of that domain's boot record ([design-storage.md](design-storage.md#the-system-tree)) |
 | programs ([design-programs.md](design-programs.md)) | an executable file from `/app/bin`; `open` through the handler; `erx_prog_handler:start/1` with a window |
 | the display ([design-display.md](design-display.md#the-window-tree)) | a program started with a window; `erx-lvgl` in every image whose release holds `erx_ui` |

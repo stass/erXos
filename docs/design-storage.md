@@ -189,7 +189,7 @@ commits by rewriting the record only once the trial is healthy.
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
 | **PW1.** Only storage domains, the slot writer and the media domain hold windows: a file system on the boot medium reaches it only through a window on its own partition, a drive's medium is reached only through its `drive` window, which the media domain alone holds and in which each volume's format reaches only its volume's sectors ([design-drives.md](design-drives.md#the-table)), no window but the slot writer's covers a boot partition, the slot writer's two windows on the record partition cover the record's sector and the reset count's alone, the one other window on the record partition is the read-only `record_volume` window of the storage domain that serves `system`, which reads the card's login keys from it ([design-ssh.md](design-ssh.md#login-keys-on-the-medium)), and the one window on a system partition besides the slot writer's is the read-only window of the storage domain that serves `system`, on the booted slot's | a window is a process of the block driver that checks every request against the sectors the device service named for it; the device service derives windows from the medium layout of the ABI file, the system configuration's roles and the boot value, names the boot, system A, system B, record and reset count windows for the slot writer alone, the last two of one sector each, and the read-only `record_volume` window for the holder its manifest row names, and the one read-only `system` window for the domain the manifest's `system` window row names as its holder, on the system partition of the slot the boot value names, and names that one on no `unknown` boot; a file system holds a window's pid and nothing of the device, since only the block driver's modules call the device NIF, a build check; native code that parses a file system runs in a sub-space holding only its channel, so it reaches no window and no device | a window named by sectors from anything but the layout; a writable window on any sector of the record partition but the record's and the reset count's; a window named for a domain that is neither a storage domain, the slot writer nor, for a `drive` window, the media domain; a `drive` window on the boot medium's device; a parser that calls the device NIF or holds another window; native file-system code in the driver's domain | a host test of the device service's derivation: no domain but a storage domain, the slot writer or, for `drive` rows, the media domain receives any window, and the media domain receives no other; the manifest check's drive rules ([design-drives.md](design-drives.md#manifest-rows)); the vault's storage domain receives the vault's partition alone; the principals' storage domain receives the data partition's; the holder of the `system` window, that domain or a storage domain of its own, receives the booted slot's system partition, read-only, and no system partition on an `unknown` boot; every window on the record partition but the record's and the reset count's refuses a write, and those two cover one sector each ([design.md](design.md#chokepoint-checks)); the build check that only the block driver's modules reference `erx_device`, with a seeded violation; a test that every other request for those windows fails |
-| **E1.** The tree's code parses only EROFS blocks that passed a hash tree whose root the boot image pins, but for a drive's volume, which only the media domain parses: a package's or a release or runtime file's, through a header the system domain's file check accepted, or the system partition's own, through the root hash the booted boot image's manifest records for it | the EROFS decoder reads every block through its mount's stored source, which `erx_erofs:mount/2`, the one frontend outside the media domain, builds only over the hash-checking reader, `erx_verity`, of the handle it is given; `erx_verity` is the only module that reads the fid of an EROFS file mount or the `system` window, the header of a `{header, Path}` mount included, which `erx_verity:header/1` reads: it receives each block as a binary in the domain's own memory, checks it against the image's tree with the SHA-256 primitive and returns the binary only if it matches. Two modules open an image in it, and neither takes the layout from a caller. `erx_ns`'s process opens one for the one EROFS file mount, which takes no layout ([design-files.md](design-files.md#building-binding-and-mounting)), and takes it from one of the places the system domain fixed. For `release` it is the domain's release record, which the domain service fills from its file check, run with `{hash, H}` from the row's file row. For `app` it is the app's record, which the domain service fills from the answer of its file check, run with `{hash, H}` from a `package` row or `{signers, Keys}` from the manifest's keys, and sends the session over the runtime protocol. For `{header, Path}` it is the decoder's layout of the header bytes at the start of a file reached through the `apps` grant, which the `apps` tree serves only once their SHA-256 is the one it recorded when the file check accepted them (PK3 of [design-packaging.md](design-packaging.md#invariants)); a file reached through any other grant is refused with `einval`. E1 binds the code of the tree: a domain's own code can call any function of its runtime and parse what it likes, which harms only itself, and what that domain may run is bounded by the grant each mount's fid came through (F6 of [design-files.md](design-files.md#invariants)), which E1 does not need. The other module, the `system` backend, `erx_storage_system`, opens the system partition's image over the `system` window that PW1 gives to one storage domain, with the image's length and its tree's offset, length, salt and root hash from that domain's boot record, which the domain library writes, in the system domain, from the manifest the boot image holds ([The `system` tree](#the-system-tree)). Every handle `erx_verity` opens has a tree: it has no unchecked form. A drive's EROFS volume lies outside E1, since no tree the boot image pins covers it: the EROFS decoder reads its blocks through its mount's source function, `erx_erofs:mount/2` mounts over an `erx_verity` handle's reads alone, and only it and the media domain's `erx_media_erofs` call `erx_erofs:mount_source/2`; `erx_media_erofs` and its block source, `erx_media_blocks`, lie in `erx_media`, which no release but the media domain's holds, so in a runtime that mounts a package or holds the `system` window every block the decoder reads came through `erx_verity`, and the media domain holds no window of the boot medium ([design-drives.md](design-drives.md#erofs-unauthenticated)) | a read path around the hash-checking reader; an unchecked form of `erx_verity`; a call of `erx_erofs:mount_source/2` from a module other than `erx_erofs` and `erx_media_erofs`, or `erx_media` in another release; a check on a copy the server still holds rather than the domain's; a form of the EROFS mount that takes a layout, a root hash or header bytes from its caller; an image opened in `erx_verity` by a module other than those two; a `header` mount through any grant but `apps`; a `system` image opened with a root hash from anything but its boot record; a `system` window named for a second domain | `Erx::ErofsReads`, a cross-reference check over the target releases: no module but `erx_verity` names the handle through which a file mount's fid or the `system` window is read; the decoder reaches a block only through its mount's stored source, and `erx_erofs:mount/2` builds that source only over `erx_verity:read/3`; only `erx_erofs:mount/2` and `erx_media_erofs` call `erx_erofs:mount_source/2`, by name, as a function reference or through `apply` with literal names, a rule on the tree's code at build time, not a capability at run time, as E1 binds the tree's code alone; no module but `erx_ns` and `erx_storage_system` opens an image in `erx_verity`, each by its own open, `erx_ns` a fid by `erx_verity:open_file/3` and `erx_storage_system` the `system` window by `erx_verity:open/2`, and the reader mounts only the handle they return, so it opens none itself; seeded, an `erx_ns` that opens with `open/2`; `erx_storage_system` exports no mount that takes its layout from a caller; a test that `erx_ns`'s `app` mount reads the package through the record's place and layout and refuses every source that carries a layout or an image, seeded with a source `{layout, Place, Layout}` taken from the caller; each rule with a seeded violation; a test that a `header` mount of a file reached through any grant but `apps` is refused with `einval`; a test in which one flipped byte of an image reads `eio`, of a package and of the system partition's directory, and the hash-checking reader's fuzz target; a host test of `erx_storage_system`'s open over a fixture window holding a changed partition whose tree was rebuilt to match it, with the boot record naming the original root: every read answers `eio`, and seeded, an open that takes the root from the partition's own tree, which serves the changed files; `Erx::ErofsReads` also refuses an `unchecked` in `erx_verity`, each rule seeded: `erx_ns` calling `mount_source/2`, `erx_ns` holding `fun erx_erofs:mount_source/2`, and a `mount/2` whose source reads through anything but `erx_verity:read/3`; the release check refuses `erx_media` in any release but the media domain's, seeded with a session template's release that names it |
+| **E1.** The tree's code parses only EROFS blocks that passed a hash tree whose root the boot image pins, but for a drive's volume, which only the media domain parses: a package's or a release file's, through a header the system domain's file check accepted, or the system partition's own, through the root hash the booted boot image's manifest records for it | the EROFS decoder reads every block through its mount's stored source, which `erx_erofs:mount/2`, the one frontend outside the media domain, builds only over the hash-checking reader, `erx_verity`, of the handle it is given; `erx_verity` is the only module that reads the fid of an EROFS file mount or the `system` window, the header of a `{header, Path}` mount included, which `erx_verity:header/1` reads: it receives each block as a binary in the domain's own memory, checks it against the image's tree with the SHA-256 primitive and returns the binary only if it matches. Two modules open an image in it, and neither takes the layout from a caller. `erx_ns`'s process opens one for the one EROFS file mount, which takes no layout ([design-files.md](design-files.md#building-binding-and-mounting)), and takes it from one of the places the system domain fixed. For `release` it is the domain's release record, which the domain service fills from its file check, run with `{release, H}` from the row's release hash, and the grant is the domain's release grant, `{system, release}`, whose root is the file. For `app` it is the app's record, which the domain service fills from the answer of its file check, run with `{hash, H}` from a `package` row or `{signers, Keys}` from the manifest's keys, and sends the session over the runtime protocol. For `{header, Path}` it is the decoder's layout of the header bytes at the start of a file reached through the `apps` grant, which the `apps` tree serves only once their SHA-256 is the one it recorded when the file check accepted them (PK3 of [design-packaging.md](design-packaging.md#invariants)); a file reached through any other grant is refused with `einval`. E1 binds the code of the tree: a domain's own code can call any function of its runtime and parse what it likes, which harms only itself, and what that domain may run is bounded by the grant each mount's fid came through (F6 of [design-files.md](design-files.md#invariants)), which E1 does not need. The other module, the `system` backend, `erx_storage_system`, opens the system partition's image over the `system` window that PW1 gives to one storage domain, with the image's length and its tree's offset, length, salt and root hash from that domain's boot record, which the domain library writes, in the system domain, from the manifest the boot image holds ([The `system` tree](#the-system-tree)). Every handle `erx_verity` opens has a tree: it has no unchecked form. A drive's EROFS volume lies outside E1, since no tree the boot image pins covers it: the EROFS decoder reads its blocks through its mount's source function, `erx_erofs:mount/2` mounts over an `erx_verity` handle's reads alone, and only it and the media domain's `erx_media_erofs` call `erx_erofs:mount_source/2`; `erx_media_erofs` and its block source, `erx_media_blocks`, lie in `erx_media`, which no release but the media domain's holds, so in a runtime that mounts a package or holds the `system` window every block the decoder reads came through `erx_verity`, and the media domain holds no window of the boot medium ([design-drives.md](design-drives.md#erofs-unauthenticated)) | a read path around the hash-checking reader; an unchecked form of `erx_verity`; a call of `erx_erofs:mount_source/2` from a module other than `erx_erofs` and `erx_media_erofs`, or `erx_media` in another release; a check on a copy the server still holds rather than the domain's; a form of the EROFS mount that takes a layout, a root hash or header bytes from its caller; an image opened in `erx_verity` by a module other than those two; a `header` mount through any grant but `apps`; a `system` image opened with a root hash from anything but its boot record; a `system` window named for a second domain | `Erx::ErofsReads`, a cross-reference check over the target releases: no module but `erx_verity` names the handle through which a file mount's fid or the `system` window is read; the decoder reaches a block only through its mount's stored source, and `erx_erofs:mount/2` builds that source only over `erx_verity:read/3`; only `erx_erofs:mount/2` and `erx_media_erofs` call `erx_erofs:mount_source/2`, by name, as a function reference or through `apply` with literal names, a rule on the tree's code at build time, not a capability at run time, as E1 binds the tree's code alone; no module but `erx_ns` and `erx_storage_system` opens an image in `erx_verity`, each by its own open, `erx_ns` a fid by `erx_verity:open_file/3` and `erx_storage_system` the `system` window by `erx_verity:open/2`, and the reader mounts only the handle they return, so it opens none itself; seeded, an `erx_ns` that opens with `open/2`; `erx_storage_system` exports no mount that takes its layout from a caller; a test that `erx_ns`'s `app` mount reads the package through the record's place and layout and refuses every source that carries a layout or an image, seeded with a source `{layout, Place, Layout}` taken from the caller; each rule with a seeded violation; a test that a `header` mount of a file reached through any grant but `apps` is refused with `einval`; a test in which one flipped byte of an image reads `eio`, of a package and of the system partition's directory, and the hash-checking reader's fuzz target; a host test of `erx_storage_system`'s open over a fixture window holding a changed partition whose tree was rebuilt to match it, with the boot record naming the original root: every read answers `eio`, and seeded, an open that takes the root from the partition's own tree, which serves the changed files; `Erx::ErofsReads` also refuses an `unchecked` in `erx_verity`, each rule seeded: `erx_ns` calling `mount_source/2`, `erx_ns` holding `fun erx_erofs:mount_source/2`, and a `mount/2` whose source reads through anything but `erx_verity:read/3`; the release check refuses `erx_media` in any release but the media domain's, seeded with a session template's release that names it |
 | **U1.** Neither partition of the slot the machine runs from, nor of the slot a failed trial falls back to, is ever written | the slot writer allows a slot write only on `normal(C)` with the record naming `C`, and only to the other slot's boot and system partitions, which the medium layout pairs | a slot write allowed on any other boot value, or from a service's word; a pairing of partitions recorded anywhere but the layout | the exhaustive model of the update path, with each slot's two partitions written separately |
 | **U2.** The record names only the slot first installed or a slot that passed a healthy trial | the slot writer rewrites the record only on `trial(S)` with the record naming the other slot, naming `S`, and the update service asks for that only once the trial is healthy; no other boot value, a firmware's fallback boot included, allows a record write | a record write on a normal boot | the exhaustive model, with every boot value against every record |
 | **U3.** After a power cut, a crash or a hang at any point, the machine boots the committed slot, or the spare once as a requested trial | the record changes only by one sector, the trial's request is one-shot, and a hang during a trial ends in the watchdog's reset; the firmware starts the watchdog as it reads `config.txt`, after its check of `boot.img`, on a board configured as [design-platforms.md](design-platforms.md#slots-and-the-boot-selection-record) describes, and on a board without that configuration a trial whose firmware stage hangs, before the kernel's first decision, needs a power cycle | a multi-sector record; a request that survives the trial | the model with a power cut after every write; runs on each board |
@@ -885,18 +885,24 @@ drive whatever its maker wrote:
   placement once, from the manifest and whether the build packs the
   image for a slot, and the packed manifest records it: the rescue set's
   rows are marked, and each row whose release the placement splits
-  names a **file row**, which gives its release file on the system
-  partition by its path and the SHA-256 of its header. The packer writes
-  the boot image and the system partition from that record alone, and
-  the domain service reads it alone, so no reader decides for itself
-  where a file lies and the packer and the loader cannot disagree. The
-  domain library's plans do not change: every row is created from a
-  runtime image and a release slice of the boot image, as property 12 of
+  carries a **release hash**, the SHA-256 of its release file's header.
+  The record holds no path: a release file's place follows from its
+  row alone, `domains/NAME.rel` for the configured domain NAME and
+  `templates/NAME.rel` for the session template NAME (A release file,
+  below), so the packer that writes the file and the server that roots
+  a grant at it compute the same name from the same row. The packer
+  writes the boot image and the system partition from that record
+  alone, and the domain service reads it alone, so no reader decides
+  for itself where a file lies and the packer and the loader cannot
+  disagree. The domain library's plans do not change: every row is
+  created from a runtime image and a release slice of the boot image,
+  as property 12 of
   [design-system.md](design-system.md#the-manifest) plans it, and a row's
-  release file is read only once the row runs.
+  release file is read only when the row starts (A split row's start,
+  below).
 
   **Trust.** The boot image's manifest records the system partition's
-  root hash and every file row's header hash, and the medium layout of
+  root hash and every split row's release hash, and the medium layout of
   the ABI file alone pairs the booted boot partition with its system
   partition (One source, above), so a boot reads only its own slot's
   system partition, checked against hashes its own boot image carries,
@@ -906,9 +912,13 @@ drive whatever its maker wrote:
   `enoent`, the row whose file it is fails to start and climbs the
   domain service's restart ladder while the rescue configuration runs
   on ([design-system.md](design-system.md#boot), "Boot failure"), and a
-  row marked `required` ends the machine, after which the reset count,
-  which the slot writer of the rescue configuration advances, brings the
-  machine up in its rescue configuration. No file of the partition is
+  row marked `required` ends the machine. The reset count, which the
+  slot writer of the rescue configuration advances, then brings the
+  machine up in its rescue configuration after the fourth such end,
+  since no login and no kept session clears the count before every
+  `required` row of the boot has reported ready
+  ([design-system.md](design-system.md#boot), "A reset loop ends in
+  rescue"). No file of the partition is
   ever believed for its place or its name alone (E1), and no native code
   is ever read from it but a program of a release file, which starts
   only as a sealed copy of checked bytes
@@ -937,9 +947,13 @@ drive whatever its maker wrote:
   with the boot image alone, and the packer refuses a slot's `boot.img`
   larger than its board port's limit: the board's boot-time budget for
   that check times the checking rate the port measured
-  ([design-platforms.md](design-platforms.md#trust-in-the-boot)). An
-  image packed for no slot is bounded only by what loads it, a netboot
-  entry by the bootloader's RAM disk limit.
+  ([design-platforms.md](design-platforms.md#trust-in-the-boot)). The
+  budget is an open question until secure-boot installation is
+  designed ([Risks and open questions](#risks-and-open-questions)), and
+  this one check waits for it: until a board port states its budget,
+  the packer states the slot's `boot.img` size and refuses nothing for
+  it. An image packed for no slot is bounded only by what loads it, a
+  netboot entry by the bootloader's RAM disk limit.
 * The **system partition** of each slot is one EROFS file system,
   read-only, holding the image builder's packages at `apps/NAME.app`
   and the release files at `domains/NAME.rel` and `templates/NAME.rel`,
@@ -981,37 +995,87 @@ drive whatever its maker wrote:
   release that the boot image lacks, under `lib/` as in a release, with
   their programs: `domains/NAME.rel` for the configured domain NAME and
   `templates/NAME.rel` for the session template NAME, in two directories
-  so that a domain's name and a template's never meet. Its header is of
-  the container's **release kind**, which names the row and no app. The
-  system domain's file check admits a release-kind header only with the
-  authority `{hash, H}`, H the file row's hash, never with signer keys,
-  and admits no app-kind header for a file row, so a release file never
-  passes for a package nor a package for a release file, and a
-  release-kind file copied into `/apps` is refused there
-  ([design-packaging.md](design-packaging.md#the-package)). A row with a
-  release file starts in two steps, the way an app's session starts
-  ([design-packaging.md](design-packaging.md#an-apps-session)): its
-  runtime boots from the boot image's domain release, whose script for
-  the row starts the applications the boot image holds; then the domain
-  service sends the domain its **release record**, the file's name and
-  the layout the file check built, and the runtime mounts the image `rx`
-  at `/release` with `{erofs, release}`
-  ([design-files.md](design-files.md#building-binding-and-mounting)),
-  which holds no links as a package mount holds none, and starts the rest
-  of the row's applications from it. It reads the file through a
-  `system` grant of its own, `rx`, rooted at the file by the rule that
-  roots an app's grant at its package
-  ([design-grants.md](design-grants.md#an-apps-package)), which the
-  domain service plans from the placement with no manifest line. Every
-  block of a release file is therefore checked in the domain that loads
-  it, against a header the manifest pins, before the reader parses it,
-  and a program of the release starts only as a sealed copy of checked
-  bytes ([design-programs.md](design-programs.md#file-objects)). An app's
+  so that a domain's name and a template's never meet. It is the
+  package container's **release variant**
+  ([design-packaging.md](design-packaging.md#the-package)): its header
+  is of kind `release`, names its row and holds no declaration and no
+  signature, and what binds it to its row is the row's release hash
+  alone. The system domain's file check admits a release-variant header
+  only under the authority `{release, H}`, H that row's release hash,
+  and that authority admits no other kind, so a release file never
+  passes for a package nor a package for a release file, and a release
+  file copied into `/apps` is refused there.
+
+  **A split row's start.** Mounting a row's release file and starting
+  what it holds are steps of the row's boot, so the row reports ready
+  once, after its last application has started, as every domain does
+  ([design-domains.md](design-domains.md#domain-lifecycle), "The ready
+  report"):
+
+  1. Before it plans the row, the domain service reads the release
+     file's header through the system domain's own `system` grant, at
+     the path the row gives, and runs the file check with
+     `{release, H}`. It keeps the layout the check built for the rest
+     of the boot, since the partition does not change while it is
+     served, and keeps no failure. A header it cannot read, or one the
+     check refuses, fails the start with the reason before anything of
+     the domain exists: for a configured domain a start that failed, on
+     the restart ladder ([design-system.md](design-system.md#boot),
+     "Boot failure"), and for a session the answer to its start.
+  2. The domain is created as any row is, with one grant more in its
+     plan, the row's **release grant**: of the `system` tree, `rx` and
+     so read-only, rooted at the release file and installed as
+     `{system, release}`, which the domain service plans from the
+     placement with no manifest line
+     ([design-grants.md](design-grants.md#an-apps-package), "A row's
+     release file").
+  3. The runtime boots from the boot image's domain release. The row's
+     script there, which the packer writes from the placement, starts
+     the applications the boot image holds, `kernel` first, and ends
+     with one step, `erx_split:start(Apps)`, a function of `erx`, which
+     every domain boots from the boot image, `Apps` the row's
+     remaining applications in its release's start order, each with its
+     start type.
+  4. Once the release grant is installed, the domain service sends the
+     domain its **release record**, `{erx_release, Layout}`, the layout
+     the check built and nothing else, since the grant names the file;
+     the connection agent keeps it, as it keeps an app's record
+     ([design-domains.md](design-domains.md#messages-between-the-domain-service-and-a-runtime)).
+  5. `erx_split:start/1` asks the agent for the record
+     (`erx:release/0`), which answers once it has come, mounts
+     `{erofs, release}` at `/release` `rx`
+     ([design-files.md](design-files.md#building-binding-and-mounting)),
+     which holds no links as a package mount holds none, appends each
+     application's `/release/lib/APP/ebin` to the code path, loads every
+     module of `Apps`, as an embedded boot loads its release's modules
+     before it starts them, and starts each application of `Apps` in
+     order. Init then reports ready. So every module block of the file
+     is read and checked before the ready report, and a damaged one
+     fails the start, not a later load.
+
+  **When a step fails.** A mount the reader refuses, a block that
+  answers `eio` or an application that does not start raises in
+  `erx_split:start/1`, so the boot script fails and init ends the
+  runtime with the reason, as any failed boot script does. The domain
+  ends before its ready report and nothing of it remains: its namespace,
+  `/release` among it, goes with its runtime, and its release grant's
+  record goes with the grantee. The domain service counts a start that
+  failed, as at step 1. A record that never comes, because the storage
+  domain serving `system` ended between steps 1 and 4, holds the row at
+  step 5 until its boot timeout, which counts the same way; the boot
+  order puts that domain before every split row (property 10 of
+  [design-system.md](design-system.md#the-manifest)), so on a normal
+  boot the record comes.
+
+  Every block of a release file is therefore checked in the domain that
+  loads it, against a header the manifest pins, before the reader
+  parses it, and a program of the release starts only as a sealed copy
+  of checked bytes
+  ([design-programs.md](design-programs.md#file-objects)). An app's
   session holds its template's release grant beside its package grant,
   so it reads one file of the system partition beyond its own package,
-  the code every app of that template already runs; that widening of
-  decision D3 of [design-grants.md](design-grants.md#decisions) is an
-  open decision ([Risks and open questions](#risks-and-open-questions)).
+  the code every app of that template already runs, as decision D3 of
+  [design-grants.md](design-grants.md#decisions) states.
 
   The packer writes the system partition's image and each self-checking
   file's image with fsimg, the project's own tool
@@ -2309,10 +2373,17 @@ reader parses it (E1), and a block of a crafted partition answers `eio`.
 A package block a client reads through the tree is therefore hashed
 twice, once here against the partition's tree and once in the client
 against the package's ([docs/track/performance.dl](track/performance.dl)). The backend serves the partition's root, which holds `apps/`,
-`domains/` and `templates/`, and a grant's root is the whole tree for
-the system domain, `apps/` for the app template's row, so that grant
-reaches the packages and nothing else the packer wrote, and its own
-release file for a row that has one. The packer writes the three
+`domains/` and `templates/`, and a grant's root is one of three, each
+computed by the server from the mint, never from the grantee: the
+whole tree for the system domain's grant; for an app's package grant,
+its own package file, `apps/NAME.app`, NAME the app principal the mint
+states; and for a release grant, the release file of the row the mint
+states, `domains/NAME.rel` or `templates/NAME.rel`
+([design-grants.md](design-grants.md#an-apps-package)). A grant rooted
+at a file reaches that file's bytes and nothing else, so an app's
+session reaches its own package and its template's release file, and a
+configured domain its own release file, and no other file the packer
+wrote. The packer writes the three
 directories on every slot medium, each empty when the placement puts
 nothing there, so a partition without them is a fault, which the backend
 logs as `no system tree` and serves as no tree; since every block matches the root hash the manifest records,
@@ -2335,8 +2406,8 @@ image packages' headers
 ([design-packaging.md](design-packaging.md#boot-and-recovery)), and the
 app template's, `rx`, from which an app's session mounts its package at
 `/app`. The tree has no mount point in a session's namespace; whatever
-a session's code does with the grant, it reaches what the grant
-reaches, the packages the packer wrote, every block of which matched
+a session's code does with a grant, it reaches what the grant
+reaches, the one file its root names, every block of which matched
 the root hash, and it runs a file of the tree only through an entry and
 a grant that both carry `rx`
 ([design-files.md](design-files.md#building-binding-and-mounting),
@@ -4398,7 +4469,11 @@ from the boot's side: the update service has the slot writer add one to
 it early in every boot, before the network domain or any user domain
 exists, and set it to zero at an ordered end and at the first successful
 login at any line, typed or automatic, a development build's automatic
-logins of `root` at the UART and the host link included. A count past three when it is read makes the system release boot
+logins of `root` at the UART and the host link included, that comes once
+every row of the boot that the manifest marks `required` has reported
+ready ([design-system.md](design-system.md#boot)), so a `required` row
+that fails at its start at every boot ends in rescue however early a
+login comes. A count past three when it is read makes the system release boot
 its rescue configuration, the console, a login and the services a login
 needs, with no user domain and no network
 ([design-system.md](design-system.md#boot)). The slot writer alone
@@ -4571,8 +4646,9 @@ reported as a durable checkpoint.
   where it holds that domain.
 * **The `system` tree**, `system_service`, which the storage domain that
   serves `system` serves over the booted slot's system partition's
-  `apps/`, read-only to its two grants, the system domain's and the app
-  template's ([The `system` tree](#the-system-tree)). On an `unknown`
+  root, read-only, to grants rooted as [The `system` tree](#the-system-tree)
+  states: the whole tree for the system domain, an app's own package
+  file, and a row's release file. On an `unknown`
   boot it is not served, and a walk of it answers `eio`.
 * **The EROFS reader**, `erx_erofs`, serves `prim_file`'s operations on an
   EROFS mount in the calling process
@@ -5375,22 +5451,44 @@ holds"). Each test is paired with the seeded fault that proves it ran.
   not; seeded: the boot image's check made to pass every file, which a
   medium built with one release file copied into its boot image then
   passes.
-* The packer refuses a slot `boot.img` one byte over its board's limit
-  and packs one at the limit; seeded: the comparison made `>=`, which
-  refuses the one at the limit.
-* The file check refuses a release-kind header under signer keys and an
-  app-kind header for a file row; seeded: the kind test removed, after
-  which an image package listed in a file row is admitted.
-* A QEMU test boots a slot medium and finds a row with a release file
-  ready, its applications loaded from `/release`; seeded: one byte
-  flipped in that file's image, after which the row's mount answers
-  `eio`, the row is held and the rescue configuration's rows are
-  ready.
-* The same test swaps two rows' release files, each valid in itself,
-  and both rows fail to start, since each header's hash differs from
-  its row's file row; seeded: the file check's hash comparison
-  removed, after which each row mounts the other's file, which the
-  test finds by the applications each loads.
+* Once a board port states its boot-time budget, the packer refuses a
+  slot `boot.img` one byte over its board's limit and packs one at the
+  limit; seeded: the comparison made `>=`, which refuses the one at the
+  limit.
+* The file check refuses a release-variant header under `{signers,
+  Keys}` and under `{hash, H}`, and an app's header under
+  `{release, H}` with H that header's own hash; seeded: the kind test
+  removed, after which the app's header is admitted as a release file.
+* A QEMU test boots a slot medium and finds a split row's remaining
+  applications started from `/release` before its one ready report,
+  which the test reads from the domain service's log; seeded: a row
+  script without its `erx_split:start/1` step, after which the row
+  reports ready without them, which the test names.
+* The same test with a block of the row's release file changed on the
+  partition finds the row's start failing on `eio` and the row held,
+  with the rescue configuration's rows ready; seeded: an
+  `erx_split:start/1` that logs the mount's error and returns, after
+  which the row reports ready without its applications.
+* A host test serves the `system` tree from a hostile fixture server,
+  which answers with release files each valid in itself, its header,
+  image and tree consistent, but not the one the row's release hash
+  pins. When it gives the domain service another row's file at the
+  header read, the file check refuses the start; seeded: the file
+  check's hash comparison removed, after which the row mounts the other
+  file, which the test finds by the applications it starts. When it
+  gives the domain service the pinned header and the row's release
+  grant another file, the row's reads of `/release` answer `eio`;
+  seeded: an `erx_ns` that takes the layout from the file's own header
+  rather than the release record, after which the row mounts the other
+  file. The partition's own hash plays no part, so each seed is the
+  only check that stands.
+* A QEMU test of a fixture manifest whose `required` split row's
+  release file is damaged boots a development build, whose automatic
+  login comes before the row fails, and finds the machine in its
+  rescue configuration after the fourth unordered end; seeded: an
+  update service that clears the count at the first login whatever the
+  `required` rows, after which the harness's loop stop ends the run
+  without a rescue boot.
 * A QEMU test boots a slot medium as an unknown boot (the harness
   writes no `/chosen/bootloader`) and finds the rescue configuration's
   rows ready and no other row started; seeded: a domain service that
@@ -5464,11 +5562,15 @@ same as an image package's block (the double hash is on the watch list,
 [docs/track/performance.dl](track/performance.dl)). The least the
 operation needs is one read, one copy and one hash in the row; the
 second copy and the storage domain's hash are what reading every
-package through one served tree costs. A block is read only when a row
-loads a module from it, so a row that loads part of its release reads
-part of its file, and the memory the moved files held in the boot
+package through one served tree costs. A row reads its applications'
+modules once, at its start, and a program or data file of its release
+only when it is used, and the memory the moved files held in the boot
 image from power-on to shutdown is charged instead to each loading
-row's own budget, for what it loads.
+row's own budget, for what it loads. The header costs once per row and
+boot: the domain service's file check reads it, at most
+`pkg_header_max`, in one positioned read and hashes it once at the row's
+first start, and keeps the layout, so a restart or a further session of
+the template reads no header again.
 
 The FAT server's common operations cost, in window requests, with D the
 sectors a directory holds up to its end marker, R the sectors one request
@@ -5996,8 +6098,7 @@ request, about 17 minutes at 512 KiB. Rejected.
 | Open: a client cache for ordinary reads of file data ([The metadata cache](#the-metadata-cache)) | open | a file read again crosses to its server, which answers it from its data share | recommendation: design it with the file-backed evictable object, keyed by identity and `data_version` as file objects are; until then measure repeated reads in `tools/erx bench fs` against the release file system |
 | Open: whether `erx_verity`'s cache of checked blocks takes the metadata cache's segmented order, so one module holds the replacement policy of both ([research-fs-caching.md](research-fs-caching.md#questions-erxoss-design-must-answer), 8) | open | two replacement policies for blocks of the same kind of work | recommendation: keep them apart: `erx_verity` runs in every reading process and keeps its blocks in the process dictionary, while the metadata cache is one volume's private table; revisit when the evictable file object's design decides where checked package blocks live |
 | Open: the SD card's cache ([Why the cache stays off](#the-sd-host-controller)) | open | A2 cards' small-write figures out of reach | recommendation: keep it off until the card profile shows a gain with one request at a time; turning it on changes the start and the flush alone |
-| Open: the boot-time budget for the firmware's check of a slot's `boot.img`, from which each board port's size limit follows ([Data model](#data-model), "The packer's checks") | open | a budget too tight refuses the boot image; one too loose spends seconds on every signed boot | recommendation: 3 s on the Pi 4, about 37 MB at the measured 12.5 MB/s; the boot image's size under the placement is unmeasured, and the first slot build with it measures it. If the board port's trial test finds that the watchdog a trial arms, 4 s, runs through the reset, the budget must cover loading `boot.img`, its check and the kernel's takeover within that timeout, not the check alone ([design-platforms.md](design-platforms.md#trust-in-the-boot)) |
-| Open: an app's session reads its template's release file as well as its own package, a widening of D3 of [design-grants.md](design-grants.md#decisions), which says an app reads its own package and nothing else of the system partition ([Data model](#data-model), "A release file") | open | one more file within an app's reach: the code every app of its template runs, nothing secret, never another app's package | recommendation: accept the widening, which costs nothing and keeps the placement one rule; the other way places the app template's applications in the boot image as a second case of the rule, about their size more for the firmware's check of every boot |
+| Open, until secure-boot installation is designed: the boot-time budget for the firmware's check of a slot's `boot.img`, from which each board port's size limit follows ([Data model](#data-model), "The packer's checks"); the packer's size check waits for it | open | a budget too tight refuses the boot image; one too loose spends seconds on every signed boot; until it is set, nothing bounds a slot's `boot.img` but the partition | recommendation: 3 s on the Pi 4, about 37 MB at the measured 12.5 MB/s; the boot image's size under the placement is unmeasured, and the first slot build with it measures it. If the board port's trial test finds that the watchdog a trial arms, 4 s, runs through the reset, the budget must cover loading `boot.img`, its check and the kernel's takeover within that timeout, not the check alone ([design-platforms.md](design-platforms.md#trust-in-the-boot)) |
 | The Erlang block driver misses the controller's timing or costs too much of its throughput | medium | slow storage on the boards | `tools/erx bench blk` at gate G9 per controller; completion batching; a per-byte C primitive for the ring work as a measured exception row in the driver table ([design-system.md](design-system.md#the-driver-table)) |
 | The default configuration puts the block device and the data partition's file system in one domain | low | a logic bug in the Erlang file system that reaches the device NIF, or a storage-domain restart that drops every window on the medium | the build check that only the driver's modules reference the NIF; Erlang's memory safety; the configuration that gives the device a domain of its own, required where the controller is unconfined and available elsewhere |
 | Erlang file systems are slower than the boards need, on the Raspberry Pi 4 above all, which has no SHA-256 instructions | medium | medium | `tools/erx bench fs` on both boards; metadata caching in the reader; the per-byte work already in C |

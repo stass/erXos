@@ -1376,18 +1376,24 @@ item(id: :storage_platforms_pi_4_boot_image, title: "storage and platforms, the 
     partial-boot program, the vault's seal-marked release, and one domain release with the rescue
     configuration's applications and every row's boot script; every other row's remaining applications
     lie in a release file (`domains/NAME.rel`, `templates/NAME.rel`) on the system partition, pinned by
-    a file row's header hash in the boot image's manifest; an image packed for no slot keeps every file
+    its row's release hash, the SHA-256 of its header, in the boot image's manifest; an image packed for no slot keeps every file
     in its boot image. The work: the rescue set derived as the boot-order closure (facets, windows,
     devices) of the rescue rows, the `system` window's holder, the slot writer's holder and the vault,
     with the manifest check refusing an unmarked row of that closure; the placement recorded in the
-    packed manifest; the release kind of the package container and its file-check rules; the release
-    record, the `{erofs, release}` mount at `/release` and the release grant rooted by row
+    packed manifest; the release variant of the package container and the file check's
+    `{release, H}` authority ([design-packaging.md](design-packaging.md#the-package)); the release
+    record `{erx_release, Layout}`, `erx_split:start/1` as the last step of a split row's boot script
+    before its one ready report, the `{erofs, release}` mount at `/release` and the release grant
+    `{system, release}` rooted by row
     ([design-files.md](design-files.md#building-binding-and-mounting),
     [design-grants.md](design-grants.md#an-apps-package)); the domain service booting the rescue
     configuration on an unknown boot of a slot image; and the packer's size limit from the board's
-    boot-time budget. Two decisions are open in
-    [design-storage.md](design-storage.md#risks-and-open-questions): the budget (recommendation 3 s on
-    the Pi 4) and the app session's grant to its template's release file, a widening of D3. The
+    boot-time budget, which stays open in
+    [design-storage.md](design-storage.md#risks-and-open-questions) until secure-boot installation is
+    designed (recommendation 3 s on the Pi 4), so the size check waits for it; and the reset count
+    cleared at a login only once every `required` row has reported ready
+    ([design-system.md](design-system.md#boot)). An app's session reads its template's release file
+    beside its own package (D3 of [design-grants.md](design-grants.md#decisions)). The
     firmware's check runs before it reads `config.txt`, so no watchdog `config.txt` starts runs during
     it: the desk's Pi 4 checked a signed 95 MB `boot.img` in 7.6 s, about 12.5 MB/s
     ([design-platforms.md](design-platforms.md#trust-in-the-boot)); whether a trial's check runs under

@@ -620,7 +620,8 @@ only the rescue configuration's code: a domain outside it boots what it
 shares with that configuration, `kernel` and `stdlib` among them, from
 the slice, and the rest of its release from a release file on the
 slot's system partition, mounted at `/release` and checked block by
-block as an app's package is
+block as an app's package is, as the last step of its boot script, so
+the domain reports ready only once that code has started
 ([chapter 16](16-storage.md#1623-the-system-tree-and-every-reader-checks-for-itself)).
 
 **Apps.** An installed app's code is not in the boot image. It comes in

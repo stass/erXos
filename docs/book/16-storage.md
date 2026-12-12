@@ -376,9 +376,11 @@ whose header's hash the boot image's manifest records; every runtime
 image stays in the boot image, the one place code is mapped from. Such
 a domain boots
 the code it shares with the rescue configuration from the boot image,
-then mounts its release file at `/release` through a grant that
+then, as the last step of its boot and before it reports ready,
+mounts its release file at `/release` through a read-only grant that
 reaches that one file, and checks every block it loads as an app's
-session does. A broken system partition therefore costs packages and
+session does. An app's session holds the same grant to its template's
+release file beside the one to its own package. A broken system partition therefore costs packages and
 the domains outside the rescue configuration, never the console and a
 login, and a boot that cannot find its slot comes up in the rescue
 configuration. An image built for no slot, as a netboot from a Mac
@@ -1067,8 +1069,10 @@ is ever asked for.
 
 The design adds a **reset count** in a sector of its own beside the
 record: the number of boots in a row that ended unordered. It rises
-early in every boot and is cleared at an ordered end or a successful
-login. A count past three makes the system boot its rescue
+early in every boot and is cleared at an ordered end, or at a
+successful login once every domain the manifest marks required has
+reported ready, so a required domain that fails at its start at every
+boot ends in rescue however early a login comes. A count past three makes the system boot its rescue
 configuration, the console and a login with no network and no user
 domain. The reset count is designed and not built.
 

@@ -877,7 +877,8 @@ pid. The domain library then builds the domain as one plan: its budget,
 its address space, its group, its runtime image and release from the
 boot image, and its connection to the system domain. (In the design, a
 domain outside the rescue configuration takes the rest of its release
-from a release file on the slot's system partition;
+from a release file on the slot's system partition, which it mounts
+and starts before it reports ready;
 [chapter 16](16-storage.md#1623-the-system-tree-and-every-reader-checks-for-itself).) If any step
 fails, every step before it is undone, and nothing of the domain
 remains. Only then does the library start the first thread.

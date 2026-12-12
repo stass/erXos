@@ -809,7 +809,8 @@ incarnation from the same record, with the same mark, so the new
 incarnation knows it as the display's session.
 
 **The reset count.** The reset count grows by one at every boot and is
-cleared at an ordered end and at the first login, typed or automatic
+cleared at an ordered end and at the first login, typed or automatic,
+once the boot's `required` rows have reported ready
 ([design-system.md](design-system.md#boot)). The first session a start
 row keeps that reports ready clears it too, as an automatic login does,
 so a kiosk that sees no login and is switched off at its power does not
@@ -1455,7 +1456,7 @@ Decisions:
    [Packaging](#packaging).
 3. **A kept session counts as a login for the reset count**: the first
    session a start row keeps that reports ready clears the count, as an
-   automatic login does ([Keeping a session](#keeping-a-session)).
+   automatic login does, once the boot's `required` rows are ready ([Keeping a session](#keeping-a-session)).
 4. **A start row for a person's principal is the image builder's**,
    until the login design says what an automatic login at a display is.
 5. **`start.conf` is an ordinary file, `/etc/start.conf`**, in rc.conf(5)'s

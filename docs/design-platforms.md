@@ -1508,8 +1508,10 @@ holds"): the boot image holds the rescue set, and the system partition's
 self-checking files, pinned by the hashes the boot image carries, hold
 the rest. Each board port states a boot-time budget for the check, and
 the packer refuses a slot's `boot.img` larger than that budget times the
-rate the port measured; the budget is an open decision of
-[design-storage.md](design-storage.md#risks-and-open-questions). The
+rate the port measured; the budget is an open question of
+[design-storage.md](design-storage.md#risks-and-open-questions) until
+secure-boot installation is designed, and the packer's size check waits
+for it. The
 port also records the bootloader version whose trial path it has
 checked to load `boot.img` from the trial's partition.
 The boot image's own hashes, the BLAKE3 hash of its index and of each
@@ -2721,7 +2723,7 @@ running (PL4).
 | A reset through the power-management watchdog boots `kernel_watchdog_partition` rather than `autoboot.txt`'s slot | low | a reset boots the wrong slot | each slot's `config.txt` leaves the setting unset; the board port checks which slot a watchdog reset boots |
 | The system runtime's first pet comes after the kernel's deadline on a board | medium | a boot loop | the board port measures the time to the first pet and checks that it fits `B` |
 | A firmware version answers the mailbox's read of the key's rows differently, or not at all | low | the board has no device secret, and a vault configured for `device` serves no login | the board port records the firmware version its read needs, as it does for the trial request |
-| Checking `boot.img` under secure boot lengthens every boot | certain | the image's size over the checking rate, 7.6 s for a 95 MB image on the Pi 4 | the boot image holds the rescue set alone and the packer refuses one over the board's budget ([design-storage.md](design-storage.md#data-model)); the board port measures the rate |
+| Checking `boot.img` under secure boot lengthens every boot | certain | the image's size over the checking rate, 7.6 s for a 95 MB image on the Pi 4 | the boot image holds the rescue set alone, and once the board's budget is set the packer refuses one over it ([design-storage.md](design-storage.md#data-model)); the board port measures the rate |
 | The Pi firmware mishandles the extended partition in the fourth entry of the boot medium's table | low | the board does not boot the medium | the firmware boots only partitions of the first three entries; the boot probe checks the layout on each board before anything depends on it |
 | The system domain's console driver leaves the UART unable to transmit when the kernel panics or ends the machine | low | the kernel's report lost on the console | the bound on each polled byte ends the machine regardless; on the boards the crash region keeps the record |
 | RP1, one unit, puts the Raspberry Pi 5's Ethernet, USB hosts and RP1's slow devices in one domain | certain | a register abort of any of RP1's devices ends the domain and every RP1 driver with it, and a reset of one RP1 device resets all | the domain service restarts the domain from the manifest, and each RP1 driver resets its device as it starts; RP1's devices cannot be given apart, since they share one function, one reset and one interrupt boundary |

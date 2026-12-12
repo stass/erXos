@@ -251,8 +251,10 @@ manifest holds:
   domains, and quota of names it may bind.
 * **Each configured domain:** its name; its principal; its kind (`service`
   or `secret`); its runtime image and release, as boot-image entries,
-  and the file row of its release file where the placement of
-  [design-storage.md](design-storage.md#data-model) splits its release; its
+  and the release hash of its release file where the placement of
+  [design-storage.md](design-storage.md#data-model) splits its release,
+  from the packed placement record, which gives a session template's the
+  same way; its
   own and outer budgets, grant, lane size, `connections` quota and crash
   area; whether it holds `SPACES`, and its sub-space group's grant; on
   Fiasco, its priority band and its thread, object and mapping limits,
@@ -310,7 +312,8 @@ manifest holds:
   packaging design's ([design-apps.md](design-apps.md#packaging)).
 * **The boot order**, the configured domains in an order in which every
   domain follows every configured domain that serves it: one whose
-  service its facets name, the holder of the unit whose device a window
+  service its facets name, the holder of the `system` window for a row
+  whose release the placement splits, the holder of the unit whose device a window
   it holds lies on, and, for a row holding a `pci` device, the PCIe
   domain ([design-pcie.md](design-pcie.md#the-catalogue-and-gives)),
   which the check computes, breaking ties by stable name order.
@@ -535,7 +538,10 @@ violation fails the build with the property, the record and the field:
 10. **The domains have a boot order:** no configured domain follows
     itself, through its facets, its windows and its `pci` devices, by
     the boot order's relation, so the check can order every server
-    before its clients, and it writes that order.
+    before its clients, and it writes that order; a row whose release
+    the placement of [design-storage.md](design-storage.md#data-model)
+    splits also follows the holder of the `system` window, which serves
+    its release grant.
 11. **The rescue configuration stands alone:** every facet of a domain
     the rescue configuration starts names the system release or another
     domain it starts, and it starts no domain that holds a network device.
@@ -824,7 +830,8 @@ every installed app present, is the packaging design's
     and the manifest joins a pair by a line whose server and grantee
     are both other than the system domain, over every line and not over
     what a session's plan selects at run time, each image package's own
-    lines counted once more
+    lines counted once more, and by each release grant the placement
+    plans
     ([design-grants.md](design-grants.md#what-reads-the-relation)); by an
     `introduce` row; by an app tree, as
     [design-app-trees.md](design-app-trees.md#what-the-grants-count)
@@ -1235,14 +1242,21 @@ advanced at boot and cleared at the two points that prove the boot good:
 the update service has the slot writer add one early in every boot, a
 trial boot included, as step 3 says,
 and set it to zero at an ordered end, before the storage services freeze,
-and at the first successful login at any line, typed or automatic: at
-the UART, the host link or the web, and in a
-development build the console's own logins of `root` at the UART at boot
-and at the host link's `console` line, and when the first session a
-start row keeps reports ready, which counts as an automatic login
-([design-apps.md](design-apps.md#keeping-a-session)). A development build's automatic
-login comes early in every boot, so there rescue catches only a fault
-before the console's first login. When the
+and at the first of these that comes once every row of the boot that
+the manifest marks `required` has reported ready: a successful login at
+any line, typed or automatic, at the UART, the host link or the web, and
+in a development build the console's own logins of `root` at the UART at
+boot and at the host link's `console` line; or the ready report of the
+first session a start row keeps, which counts as an automatic login
+([design-apps.md](design-apps.md#keeping-a-session)). The domain service,
+which keeps every row's state, tells the update service, a process of
+the same system domain, by a message when the last `required` row of
+the boot has reported ready, at once on a boot that starts none; the
+login and the start service tell it of a login. A development
+build's automatic login comes early in every boot, so there rescue
+catches a fault before the boot's `required` rows are ready, and a
+`required` row that fails at its start at every boot, one whose release
+file is damaged among them, ends in rescue however early a login comes. When the
 count it read is past three, the system release boots its **rescue
 configuration**: the console, a login, and the domains the manifest marks
 for rescue, in the default manifests the devices domain, the storage
@@ -3271,9 +3285,14 @@ ready report provides a mint for, which the mint request carries, and
 its **installed name**, which keys the record beside its grantee and
 names the facet in the grantee's registry. For a facet row's grant and
 a session's line the two are the same name, the service's; a grant of
-`svc` has the service `svc` and the installed name `{svc, NAME}`, and a
+`svc` has the service `svc` and the installed name `{svc, NAME}`, a
 drive's grant the service `drive` and the installed name `{drive, N}`,
-so the several grants one mint serves are separate records. The
+and a release grant the service `system` and the installed name
+`{system, release}`
+([design-grants.md](design-grants.md#an-apps-package), "A row's
+release file"), so the several grants one mint serves are separate
+records, an app session's package grant, installed as `system`, and its
+release grant among them. The
 grant's **pair** is the current ready incarnation of its server, if that
 incarnation provides the record's service, and the current **reachable**
 incarnation of its grantee, one whose connection agent has reported itself

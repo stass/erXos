@@ -2001,19 +2001,22 @@ and its hash tree's offset, length, salt and root hash itself, from one
 of the places the system domain fixed, and no argument carries them.
 `Source` is one of:
 
-* `app`, the session's own package: `erx_ns`'s process takes the file's
-  name, its grant and its layout from the app's record, which the domain
-  service sends the session over the runtime protocol and the session's
-  connection agent keeps
+* `app`, the session's own package: `erx_ns`'s process takes the grant
+  and the layout from the app's record, which the domain service sends
+  the session over the runtime protocol and the session's connection
+  agent keeps
   ([design-packaging.md](design-packaging.md#an-apps-session)), and
-  walks the name on that grant, the session's `packages` or `system`
-  grant; a session that received no record is refused with `enoent`;
-* `release`, the domain's own release file on the system partition,
-  taken the same way from the release record the domain service sends a
-  domain whose release the placement splits
-  ([design-storage.md](design-storage.md#data-model)), walked on the
-  domain's `system` grant rooted at that file; a domain that received
-  no record is refused with `enoent`;
+  opens that grant's root with an empty path: the session's `packages`
+  or `system` grant, rooted at the package's file
+  ([design-grants.md](design-grants.md#an-apps-package)), so no name is
+  walked; a session that received no record is refused with `enoent`;
+* `release`, the domain's own release file on the system partition:
+  `erx_ns`'s process takes the layout from the release record the
+  domain service sends a domain whose release the placement splits
+  ([design-storage.md](design-storage.md#data-model), "A split row's
+  start") and opens the root of the domain's release grant,
+  `{system, release}`, rooted at that file, with an empty path; a
+  domain that received no record is refused with `enoent`;
 * `{header, Path}`, a package of `/apps`: `erx_ns`'s process decodes the
   layout from the package header at the file's start, which
   `erx_verity:header/1` reads through the mount's own fid: the
