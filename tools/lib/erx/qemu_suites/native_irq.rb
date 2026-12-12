@@ -9,13 +9,12 @@ require_relative '../qemu_gate'
 # at each CPU count (tools/lib/erx/native_irq.rb). Run raises on the first
 # disagreement, which the gate reports as this suite failing. check_qemu builds the kernel before any suite runs,
 # so this suite does not.
-# Its multi-CPU cells run under TCG on a second host, so it declares offload (QemuGate::Suite);
-# there the doorbell flood's ratio is measured, not judged (NativeIrq.flood_verdict), so such a
-# cell is partial and its note gives the ratio: only an HVF cell judges the threshold.
+# It declares no offload, so its multi-CPU cells run under HVF at the landing gate too: only an
+# HVF cell judges the doorbell flood's threshold. Under TCG the flood's ratio is measured, not
+# judged (NativeIrq.flood_verdict), so such a cell is partial and its note gives the ratio.
 cpus = [1, 4]
 Erx::QemuGate.declare_suite(
   cells: Erx::QemuGate.suite_cells(cpus),
-  offload: true,
   run: lambda do |context|
     run = Erx::NativeIrq::Run.new(root: context.root)
     ran = run.call(accels: [Erx::QemuGate::SUITE_ACCELERATOR], cpus: cpus, jobs: context.jobs, build: false,
