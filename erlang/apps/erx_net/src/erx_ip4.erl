@@ -122,7 +122,7 @@ it or a socket sends.
 
 `input/4` takes the packet with its header as erx_ip4_wire decoded it, once, for the
 interface's classification (docs/design-network-stack.md, "Packets become checked records
-once"), and makes `ip_input`'s decisions with
+once; sequence numbers are integers"), and makes `ip_input`'s decisions with
 FreeBSD's defaults: no forwarding, the weak end-system model (`ip_strong_es` 0) and
 source address validation (`ip_sav` 1). It returns the datagram for the layer above, a
 fragment for erx_ip4_reass, the pointer of the parameter problem to answer a malformed

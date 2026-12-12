@@ -215,7 +215,7 @@ dhcp_comes_first_test() ->
     ?assertMatch({drop, _}, classify(ip4_frame(Offer), view())).
 
 %% An IPv4 header is parsed once per packet (docs/design-network-stack.md, "Packets become
-%% checked records once"): the DHCP filter and the IP layer read the one decoded header, on
+%% checked records once; sequence numbers are integers"): the DHCP filter and the IP layer read the one decoded header, on
 %% an interface with DHCP and without, for a frame, a looped packet and a reassembled
 %% datagram alike. Counted by call counts on the codec's decode.
 ip4_header_is_decoded_once_test() ->
