@@ -255,11 +255,14 @@ session code and the program's own driver.
 %% as an open of its own on that description; another descriptor of the start,
 %% `{dup, M}`; or none, `null`, which the start passes on as they are.
 -type starter_fd() :: {0..1023, {pipe, term()} | {buffer, pos_integer(), pos_integer()}
-                               | {open, open()} | plain_fd()}.
+                               | {open, open()} | core_share() | plain_fd()}.
 -type plain_fd() :: {dup, 0..1023} | null.
+%% A core open the starter's image holds, by its image's label and the open's number.
+-type core_share() :: {core_share, pos_integer(), pos_integer()}.
 %% A descriptor as erx_program:start/1 takes it.
 -type program_fd() :: {0..1023, {pipe_hand, pos_integer(), term()} | {mem, pos_integer(), pos_integer()}
-                               | {file, 0..65535, access()} | {dir, 0..65535} | plain_fd()}.
+                               | {file, 0..65535, access()} | {dir, 0..65535} | core_share()
+                               | plain_fd()}.
 
 -type event() :: {resolved, {ok, erx_path:entry(), [erx_path:name()]} | {error, atom()}}
                | {holder, ok | {error, atom()}}
@@ -348,8 +351,10 @@ session code and the program's own driver.
 %% Every action that carries a table a program's path resolves over carries it as
 %% erx_facets:program(), which only erx_facets:program_table/1 reads; an open and
 %% a path call of the program's own carry it in a program(), with where its /dev
-%% names come from.
--type action() :: {resolve, binary(), erx_facets:program()}
+%% names come from. A start's resolve names the table before the image: Dialyzer
+%% widens the actions of three elements into one tuple, and the table keeps its
+%% opaque type only where no action holds a tuple, as a getattr's record target is.
+-type action() :: {resolve, erx_facets:program(), binary()}
                 | holder
                 | {inherit, term()}
                 | {lend, pos_integer(), pos_integer()}
@@ -453,7 +458,7 @@ resolve carries in the same place of an action().".
                cwd = [] :: erx_path:place(),
                slots = 1 :: 1..?ERX_PROG_DATA_SLOTS_MAX,
                opens = #{} :: #{0..65535 => open()},
-               pending = #{} :: #{slot() => pending()},
+               pending = #{} :: #{slot() | {record, record_tag()} => pending()},
                %% running: the pipe a request is making, from the request to
                %% its reply, all within the steps of one event: the request's
                %% slot, the hand-offs still to install, the next first, and the
@@ -525,7 +530,7 @@ new(Pid, Fds, #{table := Table, within := Within, cwd := Cwd, slots := Slots} = 
                       spawn = maps:get(spawn, Files, false) =:= true},
             case Files of
                 #{image := <<"/", _/binary>> = Image} ->
-                    {ok, C#core{phase = resolving}, [{resolve, Image, erx_facets:program(Table)}]};
+                    {ok, C#core{phase = resolving}, [{resolve, erx_facets:program(Table), Image}]};
                 #{} ->
                     {ok, C, [holder]}
             end
@@ -1387,10 +1392,12 @@ record_done(Tag, R, Op, _Other) ->
     record_reply(Tag, R, Op, {error, eio}).
 
 %% The reply to carried record R, tagged Tag, of operation Op, as the port hands it
-%% to the core; R is none for bytes that are no record, whose reply is an error.
-%% A reply the record's grammar does not hold, a field past its bound, is eoverflow,
-%% as done/4 answers a stat's, and an errno the protocol lacks eio, so no value is
-%% ever cut to fit its field.
+%% to the core; R is none for bytes that are no record, whose reply is einval, an
+%% error with no record's grammar to hold it to. A reply the record's grammar does
+%% not hold, a field past its bound, is eoverflow, as done/4 answers a stat's, and an
+%% errno the protocol lacks eio, so no value is ever cut to fit its field.
+record_reply(Tag, none, Op, {error, einval} = Refused) ->
+    {file_record_reply, Tag, Op, erx_file_record:encode_reply(caller, none, Refused)};
 record_reply(Tag, R, Op, Reply) ->
     Held = case erx_file_grammar:decode_reply(caller, R, Reply) of
                {ok, Reply} -> Reply;

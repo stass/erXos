@@ -339,7 +339,7 @@ perform([Action | Rest], H) ->
         H1 -> perform(Rest, H1)
     end.
 
-act({resolve, Image, Program}, H) ->
+act({resolve, Program, Image}, H) ->
     {event, {resolved, image(Image, erx_facets:program_table(Program))}, H};
 act(holder, #h{spec = #{pid := Pid}} = H) ->
     {event, {holder, erx_pipe_nif:program_holder(Pid)}, H};

@@ -147,7 +147,10 @@ module Erx
                 throw:einval -> {error, eio}
             end.
 
-        -spec encode_reply(caller | owner, tuple(), term()) -> binary().
+        %% A reply's bytes to Record in Form. An error names none of a record's fields,
+        %% so it is also the reply to bytes that decoded to no record, none.
+        -spec encode_reply(caller | owner, tuple(), term()) -> binary();
+                          (caller | owner, none, {error, atom()}) -> binary().
         encode_reply(_Form, _Record, {error, Errno}) ->
             <<(errno_number(Errno)):32/little-signed, 0:32>>;
         encode_reply(_Form, _Record, held) ->

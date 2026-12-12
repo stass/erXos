@@ -122,6 +122,7 @@ refuses it.
               spawn := boolean(), sigmask := [atom()], sigignore := [atom()],
               umask := non_neg_integer(), guarantee => non_neg_integer(),
               cap => non_neg_integer(), slots => pos_integer(),
+              table => erx_path:table(), place => [binary()],
               fds => [{non_neg_integer(), {mem, pos_integer(), pos_integer()} |
                                           {pipe_hand, pos_integer(), term()} |
                                           {core_share, pos_integer(), non_neg_integer()} |

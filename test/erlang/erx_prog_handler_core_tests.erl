@@ -1392,9 +1392,9 @@ start_resolves_an_absolute_image_test_() ->
     {ok, C0, Actions} = erx_prog_handler_core:new(?PID, [{0, {pipe, r}}], Files),
     Entry = hd(?TABLE),
     Narrowing = Files#{within => [{<<"/data">>, ro}]},
-    [?_assertEqual([{resolve, <<"/app/bin/x">>, erx_facets:program(?TABLE)}], Actions),
+    [?_assertEqual([{resolve, erx_facets:program(?TABLE), <<"/app/bin/x">>}], Actions),
      %% The starter's own table, not the program's narrowed one.
-     ?_assertEqual([{resolve, <<"/app/bin/x">>, erx_facets:program(?TABLE)}],
+     ?_assertEqual([{resolve, erx_facets:program(?TABLE), <<"/app/bin/x">>}],
                    element(3, erx_prog_handler_core:new(?PID, [], Narrowing))),
      ?_assertMatch({ok, _, [holder]}, erx_prog_handler_core:new(?PID, [], (files())#{image => <<"bin/x">>})),
      [?_assertEqual([{answer, {error, Errno}}], element(2, erx_prog_handler_core:step(C0, {resolved, {error, Errno}})))
