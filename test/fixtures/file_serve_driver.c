@@ -21,7 +21,7 @@ bool port;
 word_state_t ledger[WORDS];
 uint64_t words_next = 1;
 uint32_t caller_ends;
-uint8_t reply_bytes[EDGE_SLOT];
+const uint8_t *reply_slot;
 
 /*
  * The input task's takes not yet handed to the stand-in owner, in the queue's
@@ -310,21 +310,23 @@ send_record(edge_lane_t *d, const msg_t *m, erx_file_carry_t *carry, uint32_t *e
 	return (out.status);
 }
 
-/* The client reads its reply on entry e, its tail into reply_bytes: its status. */
+/* The client reads its reply on entry e, its tail left in the slot reply_slot points to: its status. */
 int32_t
 client_status(edge_lane_t *d, uint32_t e, erx_file_reply_t *out)
 {
 	static uint8_t copy[ERX_FILE_COPY_MAX];
+	const void *slot;
 
-	CHECK(erx_file_lane_reply(d->client, e, &d->rec[e], reply_bytes, copy, out) == ERX_FILE_LANE_REPLIED,
+	CHECK(erx_file_lane_reply(d->client, e, &d->rec[e], &slot, copy, out) == ERX_FILE_LANE_REPLIED,
 	    "no reply on entry %u", e);
+	reply_slot = slot;
 	return (out->status);
 }
 
 /*
  * Sends m from d and reads what the core did with it: true with its carry and
  * entry when it reached the owner, false with the core's own reply in *out,
- * the reply's tail in reply_bytes.
+ * the reply's tail in the slot reply_slot points to.
  */
 bool
 reaches(edge_lane_t *d, const msg_t *m, erx_file_carry_t *carry, uint32_t *entry, erx_file_reply_t *out)

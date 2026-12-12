@@ -16,6 +16,10 @@
 
 #include "file_serve_driver.h"
 
+/* The table an image starts with: no entry, which reaches nothing. */
+static erx_file_ns_t no_ns;
+#define	START	(&(const erx_file_start_t){ .ns = &no_ns })
+
 /* A grant needs a live lane, a domain has one live lane, and the grant rows bound the grants. */
 void
 lanes(void)
@@ -63,11 +67,11 @@ labels(void)
 	msg_t m;
 
 	core_shaped(&sh);
-	CHECK(erx_file_image_start(core, &area, &image), "no image");
+	CHECK(erx_file_image_start(core, &area, ERX_FILE_OWNER_SESSION, START, &image), "no image");
 	lane_up(&a, 1);
 	CHECK(image != a.label, "the first image and the first lane share a label");
 	CHECK(lane_stepped(image, 0, &c) == LANE_NOTHING, "a lane's step took an image's label");
-	CHECK(!erx_file_step(core, a.label, call_args, sizeof(call_args), &ans).port, "an image's step took a lane's label");
+	CHECK(!erx_file_step(core, a.label, call_args, sizeof(call_args), 0, &ans).port, "an image's step took a lane's label");
 	memcpy(&status, ans.head, sizeof(status));
 	CHECK(status == EINVAL, "an image's step took a lane's label");
 	o = owner_new();

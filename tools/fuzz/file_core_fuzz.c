@@ -155,7 +155,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	if (posix_memalign(&mem, 64, erx_file_core_size(&shape)) != 0)
 		abort();
 	core = erx_file_core_init(mem, &shape);
-	if (core == NULL || !erx_file_owner_start(core, 0, 0, &owner[0]) || !erx_file_owner_start(core, 0, 0, &owner[1]) ||
+	if (core == NULL || !erx_file_owner_start(core, &(const erx_file_owner_shape_t){ 0 }, &owner[0]) || !erx_file_owner_start(core, &(const erx_file_owner_shape_t){ 0 }, &owner[1]) ||
 	    !erx_file_image_start(core, &area, owner[0], &start, &label) || !erx_file_image_start(core, &area1, owner[1], &start, &other))
 		abort();
 	pages_give(core, 1);
@@ -230,7 +230,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			nrung = 0;
 			if (erx_file_owner_end(core, *by, rung, &nrung).ok && nrung > IMAGES)
 				abort();
-			if (!erx_file_owner_start(core, 0, 0, by))
+			if (!erx_file_owner_start(core, &(const erx_file_owner_shape_t){ 0 }, by))
 				abort();
 			break;
 		}

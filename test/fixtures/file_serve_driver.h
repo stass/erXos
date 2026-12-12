@@ -86,8 +86,8 @@ extern word_state_t ledger[WORDS];
 extern uint64_t words_next;
 /* The lanes' ends the stand-in runtime has taken: a caller's end goes to the runtime, never to an owner. */
 extern uint32_t caller_ends;
-/* The tail of the last reply a client read. */
-extern uint8_t reply_bytes[EDGE_SLOT];
+/* The server's slot the tail of the last reply a client read lies in. */
+extern const uint8_t *reply_slot;
 
 /* The core's calls, their effects as served_t or the port's trigger in *p. */
 bool		serve_reply(uint32_t, erx_file_tag_t, uint16_t, const void *, size_t, const void *, size_t,

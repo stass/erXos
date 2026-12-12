@@ -63,7 +63,7 @@ answers(void)
 	open = open_of(&out);
 	rowword = row_of(o, 11)->row.word;
 	CHECK(at_core(&a, M(read_msg(open, 10, 16)), &out) == 0 && out.tail.span[0].len == 16 &&
-	    reply_bytes[out.tail.span[0].at] == 0x5a,
+	    reply_slot[out.tail.span[0].at] == 0x5a,
 	    "a resident read");
 	CHECK(at_core(&a, M(read_msg(open, 6000, 16)), &out) == 0 && out.tail.span[0].len == 0,
 	    "a read past the size");

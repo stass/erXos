@@ -215,7 +215,7 @@ world_shaped(world_t *wd, const erx_file_shape_t *shape, int programs)
 		memset(wd->area[i], 0, sizeof(area_t));
 		CHECK(erx_file_area_of(wd->area[i], sizeof(area_t), ERX_PROG_DATA_SLOTS_MAX, &a) == ERX_OK &&
 		    a.cells == wd->area[i]->cells && a.slots == wd->area[i]->slots, "the area not laid out as its session maps it");
-		CHECK(i >= programs || erx_file_owner_start(wd->core, 0, 0, &owner), "no owner for program %d", i);
+		CHECK(i >= programs || erx_file_owner_start(wd->core, &(const erx_file_owner_shape_t){ 0 }, &owner), "no owner for program %d", i);
 		CHECK(erx_file_image_start(wd->core, &a, owner, START, &wd->label[i]), "image %d not started", i);
 	}
 }
@@ -1312,7 +1312,7 @@ test_receiver(void)
 	a.area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	b.area = mmap(NULL, sizeof(area_t), PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	CHECK(a.core != NULL && a.area != MAP_FAILED && b.area != MAP_FAILED, "no memory");
-	CHECK(erx_file_owner_start(a.core, 0, 0, &a_owner) && erx_file_owner_start(a.core, 0, 0, &b_owner), "no owner");
+	CHECK(erx_file_owner_start(a.core, &(const erx_file_owner_shape_t){ 0 }, &a_owner) && erx_file_owner_start(a.core, &(const erx_file_owner_shape_t){ 0 }, &b_owner), "no owner");
 	area = (erx_file_area_t){ .cells = a.area->cells, .slots = a.area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
 	CHECK(erx_file_image_start(a.core, &area, a_owner, START, &a.label), "image A not started");
 	area = (erx_file_area_t){ .cells = b.area->cells, .slots = b.area->slots, .nslots = ERX_PROG_DATA_SLOTS_MAX };
@@ -1866,7 +1866,7 @@ test_owners(void)
 	erx_file_tmp_answer_t a;
 
 	program_world(&wd);
-	CHECK(erx_file_owner_start(wd.core, 0, 0, &o), "no owner");
+	CHECK(erx_file_owner_start(wd.core, &(const erx_file_owner_shape_t){ 0 }, &o), "no owner");
 	a = described(&wd, 0, o, number, ERX_TMP_READ, ERX_FILE_RO);
 	CHECK(a.error == 0, "a session's core refused an owner open's description: %d", a.error);
 	mine = a.open;

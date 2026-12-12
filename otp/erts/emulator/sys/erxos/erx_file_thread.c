@@ -139,7 +139,7 @@ receiver_made(erx_file_core_t *c, ErlDrvTermData pid)
 	for (size_t i = 0; i < FILE_OWNERS; i++) {
 		if (receivers[i].owner != 0)
 			continue;
-		if (!erx_file_owner_start(c, 0, 0, &receivers[i].owner))
+		if (!erx_file_owner_start(c, &(const erx_file_owner_shape_t){ 0 }, &receivers[i].owner))
 			return (NULL);
 		receivers[i].pid = pid;
 		receivers[i].watched = false;
