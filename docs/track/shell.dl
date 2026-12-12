@@ -2158,3 +2158,19 @@ item(id: :shell_relay_open_holder_by_construction, title: "shell, terminal relay
   see(target: "docs/design-shell.md#interfaces").
   tag(name: :security_residual).
 }
+
+item(id: :mount_source_names_a_facet, title: "shell, `mount`: a facet's entry prints the grant's pid, not the facet's name", severity: :low) {
+  body(text: """
+    shell, `mount` ([design-files.md](design-files.md#building-binding-and-mounting)): the design prints
+    an entry on a facet as `NAME:/TREE` and one on a facet the registry no longer holds as `ended:NAME`,
+    as `ns` does ([design-authority-ux.md](design-authority-ux.md), AU3). `erx_cmd_mount` prints the
+    resolved table, `prim_file:erx_table/0`, as AU3 asks, but `erx_facets:table/1` resolves
+    `{facet, Name}` to `{grant, Pid, Tree}` or `ended` and drops the name, so it prints every grant as
+    `PID:/TREE` and a lost facet as `ended`. The resolution should keep the facet's name in the term it
+    gives, a grant's and an ended one's, so `mount` and `ns` print one resolved term; reading the stored
+    table instead would print a lost facet as reachable and a facet's rights as its mount asked.
+    """).
+  see(target: "docs/design-files.md#building-binding-and-mounting").
+  see(target: "docs/design-authority-ux.md").
+  tag(name: :bug).
+}

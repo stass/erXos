@@ -12,8 +12,9 @@ SOURCE reaches placed at DIR too.
 * **Source.** What provides the entry: `release`, `erofs` or `core`, the
   session's file core that holds /tmp, for a local provider, `PID:/TREE`
   for a grant, the server's pid and the tree it roots in, as NFS writes
-  `host:/export`, and `ended` for a grant whose server ended. A bind's root within the provider follows as a path:
-  `release:/lib`, `PID:/data/a`.
+  `host:/export`, and `ended` for a grant whose server ended. A bind's
+  root within the provider follows as a path: `release:/lib`,
+  `PID:/data/a`.
 * **Type.** The file system behind the entry, FreeBSD's `f_fstypename`:
   a local provider's own (`release`, `erofs`), `tmpfs` for the file
   core, and a grant's as its

@@ -399,7 +399,7 @@ session code and the program's own driver.
 -type dev() :: shared | own.
 -doc "A program's table as an open, a path call or a spawn's resolve carries it, with where its /dev names
 come from (joined/3). Tagged, so Dialyzer keeps it apart from the bare erx_facets:program() a start's
-resolve carries in the same place of an action().".
+resolve carries.".
 -type program() :: {program, erx_facets:program(), dev()}.
 %% The handles of the session's grants of its shared export (joined/3).
 -type export() :: #{dev := erx_fs:grant_handle() | none, bin := erx_fs:grant_handle() | none}.

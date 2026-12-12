@@ -515,7 +515,7 @@ two_writers(_F) ->
 %% did, so a write that lands is answered as landed; only then is the open's handle
 %% clunked and the close answered (docs/design-file-requests.md#trees). Meanwhile the
 %% open takes no record: one that names it answers eio, as every open number the owner
-%% does not have (docs/design-file-requests.md, "The serving core", check 3); a program's
+%% does not have does (docs/design-file-requests.md, "The serving core", check 3); a program's
 %% own core answers ebadf for a descriptor it closed and sends nothing. s1 returns once
 %% the window has flushed.
 held_while_closed(#{window := Window}) ->
