@@ -317,6 +317,9 @@ Eshell V17.1.1 (type help(). for help)
   `nosuspend`, or toward the sender's own node, is `badarg`; this is a
   documented difference from stock OTP
   ([design-runtime.md](docs/design-runtime.md#connections-in-erts)).
+  A frame to another domain is copied once, from ERTS's own pieces into
+  the lane's ring, with no flatten first (two copies of every byte
+  before); a counting test checks it against ERTS's own count.
 * On the development manifests a session's share spans every CPU, so its
   programs may pin a thread to any CPU. A program can therefore load, and
   on the Pi 4 heat, the whole board; Fiasco has no quota to stop it
@@ -409,7 +412,18 @@ Eshell V17.1.1 (type help(). for help)
   `SIGCHLD` ignored or `SA_NOCLDWAIT` reaping them. A program lists a
   directory (`getdents64`), `/bin` included, and `/bin` is in every
   program's table beside what its starter handed it. The programs suite
-  checks these on QEMU; `fork` and `exec` do not exist. The command shell runs a program of the session's
+  checks these on QEMU; `fork` and `exec` do not exist. A program starts
+  from its image's entry in a table of names, not by walking the release,
+  and shares its code and read-only data from a slice the root makes at
+  boot, so a start copies only the writable segments (752 bytes for the
+  native-space test program, against 35,070 without sharing). The posix
+  bench's `spawn-main` p50 on an Apple M3 Max with QEMU 11.1.3 `virt`
+  under HVF at 1 guest CPU, three boots each, falls from about 1,080 us
+  to about 640 us with the table. A program's open of an absolute `/tmp`
+  path, and the reads, writes and `fstat` on it, are answered by a file
+  core in C inside the session's runtime, without the program's handler;
+  on the same host `fstat` through it takes 26.6 us against 16.1 us on
+  the handler's channel, a cost on the watch list. The command shell runs a program of the session's
   `/bin` by name or as `/bin/NAME`, alone or in a pipeline with Erlang
   commands: its standard streams are pipes to the terminal and its
   neighbours, `$status` is its exit status or signal, and `Ctrl-C` ends
@@ -539,6 +553,17 @@ Eshell V17.1.1 (type help(). for help)
   as `priv/cacerts.pem` for `public_key:cacerts_get/0`. Host tests fetch over HTTPS from
   loopback `ssl` servers with no internet; the kiosk suite's quotes cell
   fetches over HTTPS from an offline fixture, never from the internet.
+  `httpd` does less per answer: a plain request parses without
+  `normalize`, `strip` or `trim` (+3.4% answers/s), a TCP connection's
+  socket stays at `{active, 16}` instead of one `setopts` per answer
+  (+4.0%), the head and body of an answer go out in one send, and the
+  `Date` header is formatted once a second. The two percentages are
+  wrk keep-alive `GET /body` medians (`-t4 -c64`, three runs) on an Apple
+  M3 Max with QEMU 11.1.3 under HVF at 1 guest CPU, each against the tree
+  before that one change; the first one's runs overlap. A chunked trailer no
+  longer sets a field `inets` frames or routes by, which closes a request
+  smuggling hole behind a proxy that forwards trailers. The IP stack
+  decodes an IPv4 header once per packet.
 * On QEMU `virt` the Bluetooth domain brings up a controller over a serial
   line, a virtio console, whose device the line's grant names. A QEMU
   suite boots it against an emulated controller (Bumble) and checks the
