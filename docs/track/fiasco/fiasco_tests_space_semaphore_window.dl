@@ -13,4 +13,5 @@ item(id: :fiasco_tests_space_semaphore_window, title: "native_space's semaphore 
     semaphore), and the seed then joins the table naming gate_notice.
     """).
   see(target: "docs/design-fiasco.md#verification").
+  closed(as: :done, note: "gate_notice's semaphore step starts a MODE_CODE_WRITE task that faults while the root is in a 200 ms umtx wait, so the post lands during it on one CPU; root_sleep sleeps out its whole time, so revoke's settle no longer depends on the umtx wait; the seed, a post that also ups the thread's semaphore, is in Erx::NativeSeeds naming gate_notice").
 }

@@ -7,10 +7,11 @@ item(id: :fiasco_backend_fault_gate_notice_hooked, title: "Fiasco backend, the f
     the host rows "The notice's rule" and "Counting" (`test/host/fiasco_gate_test.rb`) and
     `native_space`'s `thread_binds` and `gate_notice` cases, which cover "Coalesced posts",
     the withdrawal, destroy and create-and-destroy parts of "Withdrawal and ends", and "The
-    semaphore untouched", each record an exit record rather than a fault. Still open: the rows
+    semaphore untouched", each record an exit record but the semaphore step's fault, and `gate_empty`,
+    which covers "Empty notices" but for its doorbell through the hook `erx_fiasco_test_notice_on_empty`. Still open: the rows
     that need a hook holding the gate's thread or triggering its notice from the service, "A
     trigger before the receive", "A shortened deadline" (its first part, a doorbell fired
-    from another thread during a 13 s wait, too), "Empty notices", and the rebind and thread
+    from another thread during a 13 s wait, too), and the rebind and thread
     exit parts of "Withdrawal and ends", each with its seeded fault; `native_space` builds
     with `ERX_FIASCO_TEST_HOOKS`, so the hooks go beside the stub's receive and take
     (`service_stubs.c`) and the service's take (`fault_gate.c`). "A notice at an upcall"

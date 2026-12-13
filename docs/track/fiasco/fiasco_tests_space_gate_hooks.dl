@@ -1,14 +1,18 @@
-item(id: :fiasco_tests_space_gate_hooks, title: "native_space lacks the fault gate's test-hook cases", severity: :medium) {
+item(id: :fiasco_tests_space_gate_hooks, title: "native_space lacks the fault gate's hold hook and its cases", severity: :medium) {
   serves(criterion: "fiasco-tests").
   tag(name: :bug).
   body(text: """
-    The rows "A trigger before the receive" and "Empty notices" of design-fiasco.md's Verification
-    table, and the hook steps of "A shortened deadline", run in a test-hook image that holds the gate's
-    thread between an empty take and its receive, or triggers the notice at every empty take. No such
-    hook exists (ERX_FIASCO_TEST_HOOKS has none) and native_space has no such case. The seed of "Empty
-    notices", the clock read after an empty take removed (liberx/backend/core/gate.c,
-    erx_backend_gate_wait), passes native_space. The hooks and cases are to be built, and their seeds
-    added to Erx::NativeSeeds.
+    The row "Empty notices" of design-fiasco.md's Verification table is built but for its doorbell: fault_gate.c's
+    test hook erx_fiasco_test_notice_on_empty triggers a gate's notice again at every take that
+    finds nothing, native_space's gate_empty case waits 50 ms against it, and its seed, the clock
+    read after an empty take removed (liberx/backend/core/gate.c, erx_backend_gate_wait), is in
+    Erx::NativeSeeds. Still open: that row's doorbell fired during the wait, returned by that wait
+    or the thread's next one (a doorbell bound to the root's thread, rung before the wait); the row
+    "A trigger before the receive" and the hook steps of
+    "A shortened deadline", which need a hook that holds the gate's thread between an empty take
+    and its receive (beside the stub's take, service_stubs.c), a child that faults while it is
+    held, and, for the shortened deadline, a doorbell fired from another thread of the task and
+    the notice triggered every 10 ms for the first 30 ms; each with its seed in Erx::NativeSeeds.
     """).
   see(target: "docs/design-fiasco.md#verification").
 }

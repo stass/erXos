@@ -75,6 +75,21 @@ static erx_backend_gate_t *gate_of(const gate_space_t *);
 static int	gate_fill(uint32_t, const void *);
 
 static erx_backend_gates_t gates;
+
+/*
+ * Only the test suites' images, built with ERX_FIASCO_TEST_HOOKS, have this hook: while it
+ * is set, a take that finds nothing triggers again the notice of a gate bound to the caller,
+ * so one is always queued at the thread (docs/design-fiasco.md, "Verification", "Empty
+ * notices").
+ */
+#ifdef ERX_FIASCO_TEST_HOOKS
+_Atomic bool erx_fiasco_test_notice_on_empty;
+static const erx_backend_gate_t *gate_bound_to(uint64_t);
+#define GATE_EMPTY_TAKE_NOTICE(thread) \
+	(atomic_load_explicit(&erx_fiasco_test_notice_on_empty, memory_order_relaxed) ? gate_bound_to(thread) : NULL)
+#else
+#define GATE_EMPTY_TAKE_NOTICE(thread) NULL
+#endif
 /* Each space's gate part, by its task's index. */
 static erx_backend_grow_table_t gate_spaces;
 /* Each gate's notice, by the gate's index: the pool pair whose first slot holds its IRQ object. */
@@ -395,6 +410,8 @@ erx_fiasco_gate_take_body(const erx_fiasco_caller_t *caller, uint64_t *taken, ui
 		__builtin_memcpy(words, &record, sizeof(words));
 		for (size_t word = 0; word < sizeof(words) / sizeof(words[0]); word++)
 			atomic_store_explicit(&thread->utcb.mr[word], words[word], memory_order_relaxed);
+	} else {
+		gate_trigger(GATE_EMPTY_TAKE_NOTICE(gate_thread_id(task, caller->thread)));
 	}
 	return (ERX_OK);
 }
@@ -425,6 +442,23 @@ gate_trigger(const erx_backend_gate_t *gate)
 	if (gate != NULL)
 		(void)l4_irq_trigger((l4_cap_idx_t)gate_notice_cap(gate->index));
 }
+
+#ifdef ERX_FIASCO_TEST_HOOKS
+/* The first gate bound to thread, or NULL. */
+static const erx_backend_gate_t *
+gate_bound_to(uint64_t thread)
+{
+	const uint32_t capacity = erx_backend_grow_table_capacity(&gates.table);
+
+	for (uint32_t index = 0; index < capacity; index++) {
+		const erx_backend_gate_t *const gate = erx_backend_gate_at(&gates, index);
+
+		if (gate != NULL && gate->thread == thread)
+			return (gate);
+	}
+	return (NULL);
+}
+#endif
 
 static uint64_t
 gate_notice_cap(uint32_t index)

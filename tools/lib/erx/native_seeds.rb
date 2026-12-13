@@ -183,6 +183,23 @@ module Erx
                    "\tgate_trigger(again);\n\tif (*taken != 0) {\n",
                    "\tgate_trigger(again);\n\t*taken = 1;\n\tif (*taken != 0) {\n"],
              suite: :space, cpus: 1, expected: /space: gate_notice FAILED/),
+      # The row "Empty notices": with a notice queued at every empty take, the wait never ends,
+      # and gate_empty's checkpoint deadline ends the run.
+      "the clock read after an empty take removed" =>
+        seed(Plant["liberx/backend/core/gate.c",
+                   "\t\tif (effects->clock_ns(context) >= deadline)\n\t\t\treturn (ERX_ETIMEDOUT);\n",
+                   ""],
+             suite: :space, cpus: 1, expected: /space-gate_empty/),
+      # The row "The semaphore untouched": the gate's thread is the root's, so its umtx semaphore is
+      # the root thread's; gate_notice's semaphore step waits in a umtx wait while its task faults.
+      "a post that also ups the thread's semaphore" =>
+        seed(Plant["liberx/backend/fiasco/fault_gate.c",
+                   "\t\t(void)l4_irq_trigger((l4_cap_idx_t)gate_notice_cap(gate->index));\n",
+                   "\t\t(void)l4_irq_trigger((l4_cap_idx_t)gate_notice_cap(gate->index));\n" \
+                   "\tif (gate != NULL && gate->thread != ERX_BACKEND_GATE_NO_THREAD)\n" \
+                   "\t\terx_fiasco_test_semaphore_up(erx_fiasco_task_semaphore_cap(\n" \
+                   "\t\t    (uint32_t)((gate->thread - 1) / ERX_FIASCO_TASK_THREADS), (uint32_t)((gate->thread - 1) % ERX_FIASCO_TASK_THREADS)));\n"],
+             suite: :space, cpus: 1, expected: /space: gate_notice FAILED/),
       "the deferred bind dropped" =>
         seed(Plant[IRQ,
                    "\t\tif (irq_try_make(object) != ERX_OK)\n\t\t\tirq_unbind(object);\n",

@@ -46,4 +46,12 @@ int	erx_fiasco_gate_take_body(const erx_fiasco_caller_t *caller, uint64_t *taken
 	    ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_gate_call_body(const erx_fiasco_arg_gate_t *gate) ERX_WARN_UNUSED_RESULT;
 
+#ifdef ERX_FIASCO_TEST_HOOKS
+#include <stdatomic.h>
+#include <stdbool.h>
+
+/* See fault_gate.c: while set, a take that finds nothing triggers a notice of the caller's gate again. */
+extern _Atomic bool erx_fiasco_test_notice_on_empty;
+#endif
+
 #endif /* ERX_FIASCO_FAULT_GATE_H */

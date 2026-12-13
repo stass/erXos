@@ -27,6 +27,7 @@
 #include "liberx/backend/core/group_report.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/console.h"
+#include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/launcher.h"
 #include "liberx/backend/fiasco/log.h"
@@ -84,6 +85,13 @@ handle_close(uint64_t handle)
 #define BIND_LABEL	UINT64_C(0xb1d0000000000001)
 #define NOTICE_LABEL	UINT64_C(0x5e00000000010000)
 #define NOTICE_ROUNDS	1000u
+/*
+ * The empty-notice wait's deadline, and how late it may end: with a notice always queued the
+ * receive never blocks, so the wait ends one receive, one take and one clock read past its
+ * deadline, a few microseconds, plus the root's own scheduling, which the design leaves unbounded.
+ */
+#define EMPTY_WAIT_NS	UINT64_C(50000000)
+#define EMPTY_LATE_NS	UINT64_C(1000000)
 /* A futex word no one wakes, which the notice case's umtx wait blocks on. */
 static _Atomic uint32_t notice_never_woken;
 #define RELEASE_LABEL	UINT64_C(0x5e0000000000c000)
@@ -227,14 +235,17 @@ exit_record_is(const erx_fault_t *record, uint64_t label, uint64_t got_label, in
  * between looks: the root's threads run in the root band, above the app band of the tasks
  * it makes, and a task's threads stay on the CPU the root service made them on, so a root
  * that polls without blocking keeps its tasks from ever running (docs/design-fiasco.md,
- * "Bands").
+ * "Bands"). It sleeps out the whole time though the wait ends early, so a settle never
+ * depends on the umtx wait the notice case checks.
  */
 static void
 root_sleep(uint64_t ns)
 {
 	static _Atomic uint32_t never_woken;
+	const uint64_t deadline = erx_fiasco_clock_ns() + ns;
 
-	(void)erx_umtx_wait((uint64_t)(uintptr_t)&never_woken, 0, erx_fiasco_clock_ns() + ns);
+	while (erx_fiasco_clock_ns() < deadline)
+		(void)erx_umtx_wait((uint64_t)(uintptr_t)&never_woken, 0, deadline);
 }
 
 /* Whether a task sets the signal word at addr before the deadline. */
@@ -735,9 +746,10 @@ gate_churn(void)
  * on the notice the first's take triggers, which a short deadline gives the time to arrive
  * from the service's CPU. A record withdrawn before the wait, by its space's join,
  * and a gate destroyed with its notice queued, leave waits that time out at their deadlines. A
- * umtx wait ends at its deadline and not before though a record and its notice wait, and the
- * next wait returns the record. Creates and destroys of a gate give back every pair of the slot
- * pool its notice took.
+ * umtx wait ends at its deadline and not before though a task faults during it, its record
+ * posted and its notice queued at the waiting thread (the task runs only while the root
+ * blocks, on one CPU), and the next wait returns the record. Creates and destroys of a gate
+ * give back every pair of the slot pool its notice took.
  */
 static void
 case_gate_notice(void)
@@ -759,8 +771,10 @@ case_gate_notice(void)
 	    erx_space_stop(first, 3) == ERX_OK && erx_fiasco_task_join(first, &status) == ERX_OK &&
 	    nothing_until(erx_fiasco_clock_ns() + SHORT_NS));
 	passed = say_step("gate_notice", "semaphore", passed && task_make_gated(&first, gate, NOTICE_LABEL) &&
-	    erx_space_stop(first, 4) == ERX_OK && settled() && umtx_quiet(SHORT_NS) &&
-	    record_wait(erx_fiasco_clock_ns() + SHORT_NS, &record, &label) &&
+	    erx_fiasco_launch_start(first, program_pc, MODE_CODE_WRITE) == ERX_OK && umtx_quiet(SETTLE_NS) &&
+	    record_wait(erx_fiasco_clock_ns() + SHORT_NS, &record, &label) && label == NOTICE_LABEL &&
+	    record.kind == ERX_FAULT_MEMORY && erx_space_stop(first, 4) == ERX_OK &&
+	    record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) &&
 	    exit_record_is(&record, NOTICE_LABEL, label, 4) && erx_fiasco_task_join(first, &status) == ERX_OK);
 	passed = say_step("gate_notice", "destroyed", passed && task_make_gated(&first, gate, NOTICE_LABEL) &&
 	    erx_space_stop(first, 5) == ERX_OK && settled() && erx_object_destroy(gate) == ERX_OK &&
@@ -772,6 +786,37 @@ case_gate_notice(void)
 		churned = gate_churn();
 	passed = say_step("gate_notice", "pairs", churned && erx_fiasco_test_pool_free() == pairs) && passed;
 	say_case("gate_notice", passed);
+}
+
+/*
+ * Empty notices (docs/design-fiasco.md, "Verification"): with the service's hook triggering a
+ * gate's notice again at every take that finds nothing, a notice is always queued at the
+ * gate's thread and no record ever is. The root's own empty take queues the first; a wait
+ * then ends with ERX_ETIMEDOUT at its deadline, not before and no later than EMPTY_LATE_NS
+ * after, since each empty take reads the clock. A notice is left queued at the destroy, whose
+ * withdrawal gate_notice's destroyed step checks.
+ */
+static void
+case_gate_empty(void)
+{
+	const erx_fiasco_gate_take_request_t request = { .caller = erx_fiasco_thread_self()->index };
+	erx_fiasco_reply_t reply;
+	uint64_t gate = ERX_CAP_NULL, deadline = 0, ended = 0, label;
+	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK;
+
+	atomic_store(&erx_fiasco_test_notice_on_empty, true);
+	passed = passed && erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_TAKE, &request, sizeof(request), &reply) == ERX_OK &&
+	    reply.first == 0;
+	if (passed) {
+		deadline = erx_fiasco_clock_ns() + EMPTY_WAIT_NS;
+		passed = erx_ipc_wait(deadline, &tag, &label) == ERX_ETIMEDOUT;
+		ended = erx_fiasco_clock_ns();
+	}
+	atomic_store(&erx_fiasco_test_notice_on_empty, false);
+	passed = passed && ended >= deadline && ended - deadline <= EMPTY_LATE_NS;
+	if (gate != ERX_CAP_NULL)
+		passed = erx_object_destroy(gate) == ERX_OK && handle_close(gate) == ERX_ESTALE && passed;
+	say_case("gate_empty", passed);
 }
 
 /*
@@ -2137,6 +2182,7 @@ erx_fiasco_root_main(void)
 	case_windows_root();
 	case_gate_root_close();
 	case_gate_notice();
+	case_gate_empty();
 	case_created();
 	case_space_refusals();
 	case_released();
