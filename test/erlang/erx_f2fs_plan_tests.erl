@@ -43,11 +43,13 @@ each fact where the change that makes it is made.
 
 %%% The medium: blocks by address, zeros where nothing was written
 
-fresh() ->
-    Geometry = #{start => ?ERX_MEDIUM_DATA_START, sectors => ?SECTORS},
+fresh() -> fresh(?SECTORS).
+
+fresh(Sectors) ->
+    Geometry = #{start => ?ERX_MEDIUM_DATA_START, sectors => Sectors},
     {ok, Plan} = erx_f2fs_format:plan(Geometry, #{version => 16#2468ace1, uuid => binary:copy(<<16#5a>>, 16),
                                                   time => 1700000000}),
-    {?SECTORS div 8, written(#{}, Plan)}.
+    {Sectors div 8, written(#{}, Plan)}.
 
 %% The fresh volume re-described with sections of two segments, as another
 %% writer may leave one: only its superblock and copy change, the main area
@@ -130,7 +132,7 @@ check_plan(#{superblock := #{segs_per_sec := S, main_blkaddr := Main} = Super,
     ?assertEqual(6, length(lists:usort([Section(A) || A <- Logs]))),
     Durable = lists:usort([Section(lists:nth(?WARM_NODE + 1, Logs)) |
                            [Segno div S || {Segno, #{valid_blocks := V}}
-                                               <- lists:enumerate(0, tuple_to_list(Sit)), V > 0]]),
+                                               <- lists:enumerate(0, erx_f2fs_sit:to_list(Sit)), V > 0]]),
     ?assertEqual([], ordsets:intersection(Durable, erx_f2fs_core:free_sections(Committed))),
     Free = erx_f2fs_core:free_sections(Before),
     Positions = erx_f2fs_core:logs(Before),
@@ -223,9 +225,9 @@ a_log_resumes_past_the_durable_blocks_of_its_whole_section_test() ->
     Mounted = Wide#{logs := Logs},
     {?WARM_NODE, Segno, 1, _} = lists:keyfind(?WARM_NODE, 1, Logs),
     Later = Segno + 1,
-    Entry = element(Later + 1, Sit),
-    Live = Mounted#{sit := setelement(Later + 1, Sit, Entry#{valid_blocks := 1, type := ?WARM_NODE,
-                                                            valid_map := <<0:7, 1:1, 0:504>>})},
+    Entry = erx_f2fs_sit:get(Later, Sit),
+    Live = Mounted#{sit := erx_f2fs_sit:put(Later, Entry#{valid_blocks := 1, type := ?WARM_NODE,
+                                                         valid_map := <<0:7, 1:1, 0:504>>}, Sit)},
     Moved = lists:nth(?WARM_NODE + 1, erx_f2fs_core:logs(state(Live, Medium))),
     ?assertNotEqual(Segno div 2, (Moved - Main) div ?SEG div 2),
     ?assertEqual(0, (Moved - Main) rem (2 * ?SEG)),
@@ -246,8 +248,8 @@ resumed_in_another_type() ->
     {Partition, Medium} = Image = fresh(),
     {ok, #{sit := Sit, logs := Logs, root := Root} = Fresh} = mount(Image),
     Held = [Segno || {_, Segno, _, _} <- Logs],
-    [Segno | _] = [S || S <- lists:seq(0, tuple_size(Sit) - 1), not lists:member(S, Held),
-                        #{valid_blocks := 0, type := Type} <- [element(S + 1, Sit)],
+    [Segno | _] = [S || S <- lists:seq(0, erx_f2fs_sit:segments(Sit) - 1), not lists:member(S, Held),
+                        #{valid_blocks := 0, type := Type} <- [erx_f2fs_sit:get(S, Sit)],
                         Type < ?ERX_F2FS_LOG_HOT_NODE],
     {?WARM_NODE, _, _, Alloc} = lists:keyfind(?WARM_NODE, 1, Logs),
     Mounted = Fresh#{logs := lists:keyreplace(?WARM_NODE, 1, Logs, {?WARM_NODE, Segno, 0, Alloc})},
@@ -257,7 +259,7 @@ resumed_in_another_type() ->
     Remounted = mount({Partition, written(Medium, Plan)}),
     ?assertMatch({ok, #{}}, Remounted),
     {ok, #{sit := After}} = Remounted,
-    ?assertMatch(#{type := ?WARM_NODE, valid_blocks := 1}, element(Segno + 1, After)).
+    ?assertMatch(#{type := ?WARM_NODE, valid_blocks := 1}, erx_f2fs_sit:get(Segno, After)).
 
 %%% set_node, set_slot and the dirty blocks
 
@@ -449,7 +451,7 @@ slot_effect(State, Before, Address) ->
     #{volume := #{superblock := #{main_blkaddr := Main}, sit := Sit},
       counts := #{valid_block_count := Count}, nodes := Nodes} = erx_f2fs_core:epoch(State),
     #{counts := #{valid_block_count := Was}} = erx_f2fs_core:epoch(Before),
-    #{valid_map := Map} = element((Address - Main) div ?SEG + 1, Sit),
+    #{valid_map := Map} = erx_f2fs_sit:get((Address - Main) div ?SEG, Sit),
     {_, {inode, #{i_blocks := IBlocks}}} = lists:keyfind(?ERX_F2FS_ROOT_INO, 1, Nodes),
     {erx_f2fs_codec:bit(Map, (Address - Main) rem ?SEG), Count - Was, IBlocks}.
 
@@ -692,7 +694,7 @@ an_unmount_checkpoint_carries_umount_and_the_node_summaries_test_() ->
 valid_node_summaries(State, #{logs := Logs, sit := Sit}) ->
     #{summaries := Summaries} = erx_f2fs_core:epoch(State),
     [{Segno, [lists:nth(I + 1, Entries)
-              || {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= maps:get(valid_map, element(Segno + 1, Sit))])]}
+              || {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= maps:get(valid_map, erx_f2fs_sit:get(Segno, Sit))])]}
      || {Type, Segno, _, _} <- Logs, Type >= ?ERX_F2FS_LOG_HOT_NODE,
         {_, Entries} <- [lists:keyfind(Segno, 1, Summaries)]].
 
@@ -754,6 +756,49 @@ a_dirty_node_is_read_as_its_value_test() ->
            end,
     Made0 = maps:from_keys(node_codec(), 0),
     ?assertEqual(Made0, calls(node_codec(), Uses)).
+
+%% A change of one block's valid bit and a log entering a segment each
+%% copy one chunk of the SIT, not the table (docs/design-f2fs.md, "The SIT
+%% in memory"): on a volume of 60 GiB, about 30 k main segments, a log
+%% filling a segment and entering the next, then 16 one-block writes, each
+%% valid_bit/4 and enter/3 call allocates at most ?CHANGE_WORDS words,
+%% where one copy of the whole table is 30 k.
+a_valid_bit_change_copies_a_chunk_of_the_sit_not_the_table_test_() ->
+    {timeout, 300, fun valid_bit_words/0}.
+
+-define(CHANGE_WORDS, 2048).
+
+valid_bit_words() ->
+    {_Partition, Medium} = Fresh = fresh(60 * 1024 * ?MIB_SECTORS),
+    {ok, Mounted} = mount(Fresh),
+    State = state(Mounted, Medium),
+    Cache = erx_f2fs_cached:cache(Mounted),
+    {{ok, {{made, Ino, _}, _, Made}}, _} =
+        erx_f2fs_cached:pooled(Cache, State, fun(S, B) -> erx_f2fs_core:change(S, create(), 0, B) end, Medium, ?ROUNDS),
+    Changes = [{erx_f2fs_core, valid_bit, 4}, {erx_f2fs_core, enter, 3}],
+    Words = words(Changes, fun() ->
+                                   {ok, _, Filled} = erx_f2fs_core:allocate(Made, ?WARM_DATA, ?SEG),
+                                   lists:foldl(fun(Block, S) -> written_block(Cache, S, Ino, Block, Medium) end,
+                                               Filled, lists:seq(0, 15))
+                           end),
+    ?assertEqual([], [{MFA, Calls, Total} || MFA := {Calls, Total} <- Words,
+                                            Calls =:= 0 orelse Total div Calls > ?CHANGE_WORDS]).
+
+%% The calls of each of MFAs while Fun runs in this process, and the words
+%% they allocate, each call's with those of what it calls.
+words(MFAs, Fun) ->
+    [erlang:trace_pattern(MFA, true, [call_memory]) || MFA <- MFAs],
+    erlang:trace(self(), true, [call]),
+    try
+        Fun(),
+        maps:from_list([{MFA, case erlang:trace_info(MFA, call_memory) of
+                                  {call_memory, [{_Pid, Calls, Words}]} -> {Calls, Words};
+                                  {call_memory, []} -> {0, 0}
+                              end} || MFA <- MFAs])
+    after
+        erlang:trace(self(), false, [call]),
+        [erlang:trace_pattern(MFA, false, [call_memory]) || MFA <- MFAs]
+    end.
 
 %% The codec's node encoders and its node decoder.
 node_codec() ->

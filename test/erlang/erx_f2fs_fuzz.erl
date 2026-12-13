@@ -1164,7 +1164,7 @@ data_block(Volume, Address) ->
 %% the SIT marks valid, else none.
 valid_segment(#{superblock := #{main_blkaddr := Main}, sit := Sit}, Address) ->
     Segment = (Address - Main) div (1 bsl ?ERX_F2FS_LOG_BLOCKS_PER_SEG),
-    case Address >= Main andalso Segment < tuple_size(Sit) andalso element(Segment + 1, Sit) of
+    case Address >= Main andalso Segment < erx_f2fs_sit:segments(Sit) andalso erx_f2fs_sit:get(Segment, Sit) of
         #{valid_map := Map} = Entry ->
             case erx_f2fs_codec:bit(Map, (Address - Main) rem (1 bsl ?ERX_F2FS_LOG_BLOCKS_PER_SEG)) of
                 1 -> Entry;

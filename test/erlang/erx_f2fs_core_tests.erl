@@ -60,11 +60,11 @@ mounted() ->
 
 valid(Sit, Addresses) ->
     lists:foldl(fun(Address, Table) ->
-                        Segment = (Address - ?MAIN) div ?SEGMENT + 1,
+                        Segment = (Address - ?MAIN) div ?SEGMENT,
                         Offset = (Address - ?MAIN) rem ?SEGMENT,
-                        #{valid_map := Map} = Entry = element(Segment, Table),
+                        #{valid_map := Map} = Entry = erx_f2fs_sit:get(Segment, Table),
                         <<Before:Offset, _:1, After/bitstring>> = Map,
-                        setelement(Segment, Table, Entry#{valid_map := <<Before:Offset, 1:1, After/bitstring>>})
+                        erx_f2fs_sit:put(Segment, Entry#{valid_map := <<Before:Offset, 1:1, After/bitstring>>}, Table)
                 end, Sit, Addresses).
 
 %% The node at offset Offset of the test file, Words its addresses or nids.

@@ -419,7 +419,7 @@ same(Expected, Listing, Which, Fail) -> Fail({Which, erx_f2fs_listing:diff(Expec
 recounted(Medium, Listing, Fail) ->
     #{checkpoint := Header, sit := Sit} = erx_f2fs_volume_tests:mount_of(Medium),
     Counted = maps:with([valid_block_count, valid_inode_count], Header),
-    Segments = tuple_to_list(Sit),
+    Segments = erx_f2fs_sit:to_list(Sit),
     Classes = lists:usort([maps:get(link_class, Attributes) || {_Path, #{kind := Kind} = Attributes} <- Listing,
                                                                Kind =/= directory]),
     Directories = [Path || {Path, #{kind := directory}} <- Listing],

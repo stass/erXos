@@ -1394,7 +1394,7 @@ valid_node_summaries(Medium, From) ->
     {ok, State} = on_medium(Medium, Given, fun(Blocks) -> erx_f2fs_core:state(Given, Blocks) end),
     #{summaries := Summaries} = erx_f2fs_core:epoch(State),
     [{Segno, [lists:nth(I + 1, Entries)
-              || {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= maps:get(valid_map, element(Segno + 1, Sit))])]}
+              || {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= maps:get(valid_map, erx_f2fs_sit:get(Segno, Sit))])]}
      || {Type, Segno, _, _} <- Logs, Type >= ?ERX_F2FS_LOG_HOT_NODE,
         {_, Entries} <- [lists:keyfind(Segno, 1, Summaries)]].
 

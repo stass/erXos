@@ -196,7 +196,7 @@ root inode, and the mode: erx_f2fs_core's volume.
                      orphans := [non_neg_integer()],
                      data_summaries := [[erx_f2fs_codec:summary()]],
                      node_summaries := [[erx_f2fs_codec:summary()]] | none,
-                     sit := tuple(),
+                     sit := erx_f2fs_sit:sit(),
                      sit_journal := [#{segno := non_neg_integer(),
                                        entry := erx_f2fs_codec:sit_entry()}],
                      logs := [{0..5, non_neg_integer(), non_neg_integer(), 0 | 1}],
@@ -596,7 +596,7 @@ sit_addresses(#{segment_count_main := Main} = Super, Checkpoint) ->
     [erx_f2fs_codec:current_block(sit, Super, Checkpoint, Index)
      || Index <- lists:seq(0, ceil_div(Main, ?ERX_F2FS_SIT_ENTRIES_PER_BLOCK) - 1)].
 
-%% The SIT, whole, as a tuple of the main segments' entries with the
+%% The SIT, whole, of the main segments' entries (erx_f2fs_sit) with the
 %% journal's over the blocks', then checked as a whole.
 sit(#{segment_count_main := Main} = Super, Header, #{sit_journal := Journal}, Blocks) ->
     PerBlock = ?ERX_F2FS_SIT_ENTRIES_PER_BLOCK,
@@ -605,8 +605,8 @@ sit(#{segment_count_main := Main} = Super, Header, #{sit_journal := Journal}, Bl
                 [ok(erx_f2fs_codec:sit_block(Block, min(PerBlock, Main - Index * PerBlock)))
                  || {Index, Block} <- Read]),
     Sit = lists:foldl(fun(#{segno := Segment, entry := Entry}, Table) ->
-                              setelement(Segment + 1, Table, Entry)
-                      end, list_to_tuple(Entries), Journal),
+                              erx_f2fs_sit:put(Segment, Entry, Table)
+                      end, erx_f2fs_sit:from_list(Entries), Journal),
     check_sit(Header, Sit),
     Sit.
 
@@ -615,7 +615,7 @@ sit(#{segment_count_main := Main} = Super, Header, #{sit_journal := Journal}, Bl
 %% holds a valid block, of the log's own type, so the pack's summaries of
 %% it and its SIT entry describe blocks of one kind.
 check_sit(#{valid_node_count := Nodes, valid_block_count := Valid} = Header, Sit) ->
-    Segments = tuple_to_list(Sit),
+    Segments = erx_f2fs_sit:to_list(Sit),
     require(lists:sum([Count || #{type := Type, valid_blocks := Count} <- Segments,
                                 Type >= ?ERX_F2FS_LOG_HOT_NODE]) =:= Nodes,
             {sit, valid_nodes}),
@@ -629,7 +629,7 @@ check_sit(#{valid_node_count := Nodes, valid_block_count := Valid} = Header, Sit
 %% empty segment of another type, which would discard live summaries if
 %% this allowed one of the same kind.
 own_type(Sit, {Type, Segment, _Offset, _Alloc}) ->
-    case element(Segment + 1, Sit) of
+    case erx_f2fs_sit:get(Segment, Sit) of
         #{valid_blocks := 0} -> true;
         #{type := Owner} -> Owner =:= Type
     end.
@@ -637,7 +637,7 @@ own_type(Sit, {Type, Segment, _Offset, _Alloc}) ->
 %% A log's next block is free, and for an LFS log, which appends, every
 %% block after it too.
 next_block_free(Sit, {_Type, Segment, Offset, Alloc}) ->
-    #{valid_map := Map} = element(Segment + 1, Sit),
+    #{valid_map := Map} = erx_f2fs_sit:get(Segment, Sit),
     <<_:Offset, Next:1, Later/bitstring>> = Map,
     Next =:= 0 andalso (Alloc =:= ?ERX_F2FS_ALLOC_SSR orelse Later =:= <<0:(bit_size(Later))>>).
 
@@ -709,7 +709,7 @@ kept(Matching) ->
 
 %% Whether the SIT marks main area block Address valid.
 valid(#{main_blkaddr := Main}, Sit, Address) ->
-    #{valid_map := Map} = element((Address - Main) div ?BLOCKS_PER_SEG + 1, Sit),
+    #{valid_map := Map} = erx_f2fs_sit:get((Address - Main) div ?BLOCKS_PER_SEG, Sit),
     erx_f2fs_codec:bit(Map, (Address - Main) rem ?BLOCKS_PER_SEG) =:= 1.
 
 %% Whether a node footer's cp_ver is the checkpoint's: its version with its

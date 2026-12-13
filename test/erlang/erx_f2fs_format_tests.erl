@@ -177,7 +177,7 @@ valid(#{start := Start, sectors := Sectors} = Geometry) ->
     %% The SIT marks valid exactly the main-area blocks the plan fills.
     Valid = [Main + Segno * 512 + Offset
              || Segno <- lists:seq(0, MainSegments - 1),
-                #{valid_map := Map} <- [element(Segno + 1, Sit)],
+                #{valid_map := Map} <- [erx_f2fs_sit:get(Segno, Sit)],
                 Offset <- lists:seq(0, 511), erx_f2fs_codec:bit(Map, Offset) =:= 1],
     Filled = lists:sort([A || {A, Block} <- maps:to_list(Blocks), A >= Main, Block =/= Zero]),
     ?assertEqual(Filled, Valid),

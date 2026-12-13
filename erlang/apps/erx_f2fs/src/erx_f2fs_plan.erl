@@ -353,9 +353,9 @@ sit(#{volume := #{superblock := Super, checkpoint := #{sit_version_bitmap := Bit
     %% erx-seed: f2fs-sit-block-current
     Writes = [{erx_f2fs_codec:table_block(sit, Super, 1 - erx_f2fs_codec:bit(Bitmap, Index), Index),
                erx_f2fs_codec:encode_sit_block(
-                 [element(Segno + 1, Sit)
+                 [erx_f2fs_sit:get(Segno, Sit)
                   || Segno <- lists:seq(Index * PerBlock,
-                                        min(tuple_size(Sit), (Index + 1) * PerBlock) - 1)])}
+                                        min(erx_f2fs_sit:segments(Sit), (Index + 1) * PerBlock) - 1)])}
               || Index <- Indices],
     {Writes, flip(Bitmap, Indices)}.
 
@@ -364,7 +364,7 @@ sit(#{volume := #{superblock := Super, checkpoint := #{sit_version_bitmap := Bit
 ssa(#{volume := #{superblock := #{ssa_blkaddr := Ssa, main_blkaddr := Main}, sit := Sit},
       logs := Logs, summaries := Summaries}) ->
     LogSegments = [(A - Main) div ?BLOCKS_PER_SEG || A <- Logs],
-    [{Ssa + Segno, erx_f2fs_codec:encode_summary_block(Entries, summary_type(element(Segno + 1, Sit)))}
+    [{Ssa + Segno, erx_f2fs_codec:encode_summary_block(Entries, summary_type(erx_f2fs_sit:get(Segno, Sit)))}
      || {Segno, Entries} <- Summaries, not lists:member(Segno, LogSegments)].
 
 summary_type(#{type := Type}) when Type >= ?ERX_F2FS_LOG_HOT_NODE -> ?ERX_F2FS_SUMMARY_NODE;
@@ -396,8 +396,13 @@ header(#{volume := #{superblock := #{main_blkaddr := Main}, checkpoint := Commit
     Positions = [{(A - Main) div ?BLOCKS_PER_SEG, (A - Main) rem ?BLOCKS_PER_SEG} || A <- Logs],
     {Data, Node} = lists:split(?LOGS_PER_KIND, Positions),
     LogSegments = [Segno || {Segno, _} <- Positions],
-    Free = length([Segno || {Segno, #{valid_blocks := 0}} <- lists:enumerate(0, tuple_to_list(Sit)),
-                            not lists:member(Segno, LogSegments)]),
+    Free = erx_f2fs_sit:fold(fun(Segno, #{valid_blocks := 0}, N) ->
+                                     case lists:member(Segno, LogSegments) of
+                                         true -> N;
+                                         false -> N + 1
+                                     end;
+                                (_Segno, #{}, N) -> N
+                             end, 0, Sit),
     maps:merge(Committed,
                %% The next version, modulo 2^64 as versions wrap ([F 22]).
                Counts#{checkpoint_ver => (Version + 1) band (1 bsl 64 - 1),

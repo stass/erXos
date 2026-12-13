@@ -7,9 +7,9 @@ require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
-# F2FS's volume state and checkpoint plan, erx_f2fs_core's state and erx_f2fs_plan
-# (docs/design-f2fs.md, "The volume state", "Checkpoints" and "Read-write mounts: the mount
-# checkpoint"): their EUnit cases on stock's emulator (ERX_ERL and ERX_ERLC) over the fresh
+# F2FS's volume state and checkpoint plan, erx_f2fs_core's state, erx_f2fs_sit and erx_f2fs_plan
+# (docs/design-f2fs.md, "The volume state", "The SIT in memory", "Checkpoints" and "Read-write
+# mounts: the mount checkpoint"): their EUnit cases on stock's emulator (ERX_ERL and ERX_ERLC) over the fresh
 # volumes and the corpus images the fetch step put under build/third_party, then the same
 # cases against a tree with one seeded fault each, which must fail the case named for it.
 class ErxF2fsPlanTest < Minitest::Test
@@ -18,7 +18,9 @@ class ErxF2fsPlanTest < Minitest::Test
   PLAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_plan.erl'
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   MOUNT = 'erlang/apps/erx_f2fs/src/erx_f2fs_mount.erl'
-  TESTS = %w[test/erlang/erx_f2fs_plan_tests.erl test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_corpus.erl].freeze
+  SIT = 'erlang/apps/erx_f2fs/src/erx_f2fs_sit.erl'
+  TESTS = %w[test/erlang/erx_f2fs_plan_tests.erl test/erlang/erx_f2fs_sit_tests.erl test/erlang/erx_f2fs_cached.erl
+             test/erlang/erx_f2fs_corpus.erl].freeze
   CORPUS = File.join(ROOT, 'build/third_party')
   LOCK = File.join(ROOT, 'deps.lock')
   FAILED = /failed/
@@ -136,7 +138,11 @@ class ErxF2fsPlanTest < Minitest::Test
     Seed.new(fault: 'a node a record wrote left dirty', file: CORE,
              anchor: 'noted(State#state{nodes = maps:without(Nids, Nodes),',
              replacement: 'noted(State#state{nodes = maps:without(Nids -- Nids, Nodes),',
-             case_name: 'a_record_writes_the_commit_block_over_its_pre_image_and_leaves_the_file_clean_test')
+             case_name: 'a_record_writes_the_commit_block_over_its_pre_image_and_leaves_the_file_clean_test'),
+    Seed.new(fault: "an SIT entry's update copying the whole table", file: SIT,
+             anchor: "    setelement(I, Sit, setelement(Segno rem ?CHUNK + 1, element(I, Sit), Entry)).\n",
+             replacement: "    from_list(tuple_to_list(setelement(Segno + 1, list_to_tuple(to_list(Sit)), Entry))).\n",
+             case_name: 'a_valid_bit_change_copies_a_chunk_of_the_sit_not_the_table_test_')
   ].freeze
 
   def test_eunit_cases_pass
@@ -161,7 +167,7 @@ class ErxF2fsPlanTest < Minitest::Test
   def eunit(replaced, only: nil)
     Dir.mktmpdir('erx-f2fs-plan-test') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_blk erx_f2fs], tests: TESTS, replaced: replaced)
-      spec = ErlangBuild.eunit_spec(TESTS.take(1), only)
+      spec = ErlangBuild.eunit_spec(TESTS, only)
       ErlangBuild.capture_eunit({ 'ERX_F2FS_CORPUS' => CORPUS, 'ERX_DEPS_LOCK' => LOCK }, 'gtimeout', '-k', '10', '900',
                                 ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')

@@ -490,8 +490,8 @@ the_fixture_answers_its_contents_and_tables_test() ->
            node_summaries := [[_], [_], [_]], sit := Sit, nat := _,
            root := #{i_mode := 8#40755, i_size := ?BLOCK}}} =
         mount(volume(super())),
-    ?assertEqual(24, tuple_size(Sit)),
-    ?assertMatch(#{type := ?ERX_F2FS_LOG_HOT_NODE, valid_blocks := 1}, element(1, Sit)).
+    ?assertEqual(24, erx_f2fs_sit:segments(Sit)),
+    ?assertMatch(#{type := ?ERX_F2FS_LOG_HOT_NODE, valid_blocks := 1}, erx_f2fs_sit:get(0, Sit)).
 
 %% A pack of Total blocks with Flags added and its start_sum at StartSum,
 %% and the blocks Extra puts after its header.
@@ -624,7 +624,7 @@ the_sit_journal_overrides_the_blocks_test() ->
                         sit_copies([{0, ?ERX_F2FS_LOG_HOT_NODE, [0]}, {3, 0, [0]},
                                     {9, ?ERX_F2FS_LOG_HOT_NODE, [4]}])),
     {ok, #{sit := Sit}} = mount(Blocks),
-    ?assertMatch(#{valid_blocks := 0, type := ?ERX_F2FS_LOG_HOT_NODE}, element(10, Sit)).
+    ?assertMatch(#{valid_blocks := 0, type := ?ERX_F2FS_LOG_HOT_NODE}, erx_f2fs_sit:get(9, Sit)).
 
 %% With the root in the NAT journal, the journal's entry wins over the
 %% block's, which holds the root's nid free.

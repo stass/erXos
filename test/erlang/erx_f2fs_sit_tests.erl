@@ -1,0 +1,42 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% The SIT in memory, erx_f2fs_sit (docs/design-f2fs.md, "The SIT in
+%% memory"), against a flat tuple of the entries as its model: over random
+%% churns of puts on tables of sizes around a chunk's edges and of a large
+%% card, every read, the size, the walk and the list agree with the model's.
+-module(erx_f2fs_sit_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+
+%% Sizes at and around the chunk edges, and a 60 GiB card's segment count.
+-define(SIZES, [0, 1, 2, 127, 128, 129, 255, 256, 257, 1000, 30720]).
+-define(PUTS, 400).
+
+the_sit_answers_as_a_flat_tuple_over_random_churns_test_() ->
+    {timeout, 120, fun() -> [churn(Size, Seed) || Size <- ?SIZES, Seed <- [1, 2, 3]] end}.
+
+churn(Size, Seed) ->
+    rand:seed(exsss, {Size, Seed, 17}),
+    Entries = [entry(Segno) || Segno <- lists:seq(0, Size - 1)],
+    {Sit, Model} = lists:foldl(fun(_, {S, M}) when Size =:= 0 -> {S, M};
+                                  (_, {S, M}) ->
+                                       Segno = rand:uniform(Size) - 1,
+                                       Entry = entry(rand:uniform(1 bsl 20)),
+                                       {erx_f2fs_sit:put(Segno, Entry, S), setelement(Segno + 1, M, Entry)}
+                               end, {erx_f2fs_sit:from_list(Entries), list_to_tuple(Entries)}, lists:seq(1, ?PUTS)),
+    ?assertEqual(tuple_size(Model), erx_f2fs_sit:segments(Sit)),
+    ?assertEqual(tuple_to_list(Model), erx_f2fs_sit:to_list(Sit)),
+    ?assertEqual([element(Segno + 1, Model) || Segno <- lists:seq(0, Size - 1)],
+                 [erx_f2fs_sit:get(Segno, Sit) || Segno <- lists:seq(0, Size - 1)]),
+    ?assertEqual(lists:enumerate(0, tuple_to_list(Model)),
+                 lists:reverse(erx_f2fs_sit:fold(fun(Segno, Entry, Acc) -> [{Segno, Entry} | Acc] end, [], Sit))).
+
+%% A segment past the table is no segment: get and put fail.
+a_segment_past_the_table_is_refused_test() ->
+    Sit = erx_f2fs_sit:from_list([entry(Segno) || Segno <- lists:seq(0, 199)]),
+    ?assertError(badarg, erx_f2fs_sit:get(200, Sit)),
+    ?assertError(badarg, erx_f2fs_sit:put(256, entry(0), Sit)).
+
+entry(N) ->
+    #{valid_blocks => N rem 513, type => N rem 6, mtime => N, valid_map => <<N:4096>>}.

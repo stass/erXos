@@ -169,13 +169,13 @@ nid.
 -opaque nat() :: #{non_neg_integer() => erx_f2fs_codec:nat_entry()}.
 -doc """
 The tables a read needs: the superblock, the checkpoint header with its
-version bitmaps, the SIT (element S + 1 for main segment S) and the NAT,
+version bitmaps, the SIT (erx_f2fs_sit) and the NAT,
 and for a data block's owner the committed logs and their data
 summaries from the pack, as erx_f2fs_mount answers them.
 """.
 -type volume() :: #{superblock := erx_f2fs_codec:superblock(),
                     checkpoint := erx_f2fs_codec:checkpoint(),
-                    sit := tuple(), nat := nat(),
+                    sit := erx_f2fs_sit:sit(), nat := nat(),
                     logs => [{0..5, non_neg_integer(), non_neg_integer(), 0 | 1}],
                     data_summaries => [[erx_f2fs_codec:summary()]], writable => boolean(),
                     atom() => term()}.
@@ -285,7 +285,7 @@ written_kind(#state{volume = #{superblock := Super, sit := Sit}}, Address, Data)
     case Within(Nat, NatSegments) of
         true -> nat;
         false when Address >= Main ->
-            case element((Address - Main) div ?BLOCKS_PER_SEG + 1, Sit) of
+            case erx_f2fs_sit:get((Address - Main) div ?BLOCKS_PER_SEG, Sit) of
                 #{type := Type} when Type >= ?ERX_F2FS_LOG_HOT_NODE -> node;
                 #{} -> Data
             end;
@@ -452,7 +452,7 @@ form_footer({node, Footer, _Words}) -> Footer.
 block_kind(#{superblock := #{main_blkaddr := Main} = Super, sit := Sit}, Address) ->
     case Address >= Main andalso Address < erx_f2fs_codec:main_end(Super) of
         true ->
-            #{valid_map := Map, type := Type} = element((Address - Main) div ?BLOCKS_PER_SEG + 1, Sit),
+            #{valid_map := Map, type := Type} = erx_f2fs_sit:get((Address - Main) div ?BLOCKS_PER_SEG, Sit),
             case erx_f2fs_codec:bit(Map, (Address - Main) rem ?BLOCKS_PER_SEG) of
                 1 when Type < ?ERX_F2FS_LOG_HOT_NODE -> data;
                 1 -> node;
@@ -893,7 +893,7 @@ state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
         data_summaries := Data, node_summaries := Node} = Mounted, Blocks) ->
     run(fun() ->
                 Volume = maps:with([superblock, checkpoint, sit, nat, pack], Mounted),
-                Sections = tuple_size(Sit) div S,
+                Sections = erx_f2fs_sit:segments(Sit) div S,
                 Footprint = Walked ++ chain_addresses(Volume, Chain),
                 Footed = lists:usort([(A - Main) div ?BLOCKS_PER_SEG div S || A <- Footprint]),
                 LogSections = [Segno div S || {_, Segno, _, _} <- Committed],
@@ -916,7 +916,7 @@ state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
 node_summaries(_Volume, _Logs, Node, _Blocks) when Node =/= none -> pad(Node);
 node_summaries(#{superblock := #{main_blkaddr := Main}, sit := Sit}, Logs, none, Blocks) ->
     [begin
-         #{valid_map := Map} = element(Segno + 1, Sit),
+         #{valid_map := Map} = erx_f2fs_sit:get(Segno, Sit),
          Valid = [I || {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= Map])],
          Footers = maps:from_list(
                      [{I, ok(erx_f2fs_codec:node_footer(Block))}
@@ -934,7 +934,7 @@ pad(Lists) ->
      || Entries <- Lists].
 
 empty_section(Sit, S, Sec) ->
-    lists:all(fun(Segno) -> maps:get(valid_blocks, element(Segno + 1, Sit)) =:= 0 end,
+    lists:all(fun(Segno) -> maps:get(valid_blocks, erx_f2fs_sit:get(Segno, Sit)) =:= 0 end,
               lists:seq(Sec * S, Sec * S + S - 1)).
 
 %% A log's next block at mount, from the last durable block in its section.
@@ -944,19 +944,19 @@ resume(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S
     First = Main + Sec * S * ?BLOCKS_PER_SEG,
     Live = [First + K * ?BLOCKS_PER_SEG + I
             || K <- lists:seq(0, S - 1),
-               #{valid_map := Map} <- [element(Sec * S + K + 1, Sit)],
+               #{valid_map := Map} <- [erx_f2fs_sit:get(Sec * S + K, Sit)],
                {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= Map])],
     InSection = [A || A <- Footprint, A >= First, A < First + S * ?BLOCKS_PER_SEG],
     Next = lists:max([Main + Segno * ?BLOCKS_PER_SEG + Offset | [A + 1 || A <- Live ++ InSection]]),
     NextSegno = (Next - Main) div ?BLOCKS_PER_SEG,
     Shared = length([L || L <- LogSections, L =:= Sec]) > 1,
     Stranded = NextSegno =/= Segno andalso Next < First + S * ?BLOCKS_PER_SEG andalso
-        maps:get(valid_blocks, element(NextSegno + 1, Sit)) > 0,
+        maps:get(valid_blocks, erx_f2fs_sit:get(NextSegno, Sit)) > 0,
     case Alloc =:= ?ERX_F2FS_ALLOC_SSR orelse Shared orelse Stranded orelse
         Next =:= First + S * ?BLOCKS_PER_SEG of
         true -> take_section(State, Type);
         false ->
-            case element(NextSegno + 1, Sit) of
+            case erx_f2fs_sit:get(NextSegno, Sit) of
                 %% erx-seed: f2fs-log-resume
                 #{type := Type} when NextSegno =:= Segno -> put_log(State, Type, Next);
                 %% Empty: the mount refuses a log's own segment that holds a
@@ -982,8 +982,8 @@ take_section(#state{free = Free, volume = #{superblock := #{main_blkaddr := Main
 %% log's type and its summary starts empty.
 enter(#state{volume = #{sit := Sit} = Volume, sit_dirty = Dirty, summaries = Summaries} = State,
       Type, Segno) ->
-    Entry = element(Segno + 1, Sit),
-    State#state{volume = Volume#{sit := setelement(Segno + 1, Sit, Entry#{type := Type})},
+    Entry = erx_f2fs_sit:get(Segno, Sit),
+    State#state{volume = Volume#{sit := erx_f2fs_sit:put(Segno, Entry#{type := Type}, Sit)},
                 sit_dirty = ordsets:add_element(Segno, Dirty),
                 summaries = Summaries#{Segno => erlang:make_tuple(?BLOCKS_PER_SEG, ?NO_SUMMARY)}}.
 
@@ -1035,9 +1035,9 @@ The closed sections, neither free nor any log's, in order, each
 closed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}, sit := Sit},
               free = Free} = State) ->
     LogSections = [(A - Main) div ?BLOCKS_PER_SEG div S || A <- logs(State)],
-    [{Sec, lists:sum([maps:get(valid_blocks, element(Segno + 1, Sit))
+    [{Sec, lists:sum([maps:get(valid_blocks, erx_f2fs_sit:get(Segno, Sit))
                       || Segno <- lists:seq(Sec * S, Sec * S + S - 1)])}
-     || Sec <- lists:seq(0, tuple_size(Sit) div S - 1),
+     || Sec <- lists:seq(0, erx_f2fs_sit:segments(Sit) div S - 1),
         not gb_sets:is_member(Sec, Free), not lists:member(Sec, LogSections)].
 
 -doc """
@@ -1050,7 +1050,7 @@ block's ([F 45]), read only when the segment holds a valid block.
 segment(#state{volume = #{superblock := #{main_blkaddr := Main} = Super, sit := Sit},
                summaries = Held}, Segno, Blocks) ->
     run(fun() ->
-                #{type := Type, valid_map := Map} = element(Segno + 1, Sit),
+                #{type := Type, valid_map := Map} = erx_f2fs_sit:get(Segno, Sit),
                 case [I || {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= Map])] of
                     [] ->
                         {Type, []};
@@ -1508,11 +1508,11 @@ valid_bit(#state{volume = #{superblock := #{main_blkaddr := Main} = Super, sit :
     require(Address >= Main andalso Address < erx_f2fs_codec:main_end(Super), {sit, block_addr}),
     Segno = (Address - Main) div ?BLOCKS_PER_SEG,
     Offset = (Address - Main) rem ?BLOCKS_PER_SEG,
-    #{valid_map := Map, valid_blocks := Count} = Entry = element(Segno + 1, Sit),
+    #{valid_map := Map, valid_blocks := Count} = Entry = erx_f2fs_sit:get(Segno, Sit),
     <<Before:Offset/bitstring, Was:1, After/bitstring>> = Map,
     require(Was =:= 1 - Bit, {sit, valid_bit}),
-    Sit1 = setelement(Segno + 1, Sit, Entry#{valid_map := <<Before/bitstring, Bit:1, After/bitstring>>,
-                                             valid_blocks := Count + 2 * Bit - 1}),
+    Sit1 = erx_f2fs_sit:put(Segno, Entry#{valid_map := <<Before/bitstring, Bit:1, After/bitstring>>,
+                                          valid_blocks := Count + 2 * Bit - 1}, Sit),
     Summaries1 = case Summary of
                      none -> Summaries;
                      #{} ->
@@ -1690,7 +1690,7 @@ committed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec :
           Header, Pack) ->
     LogSegments = [(A - Main) div ?BLOCKS_PER_SEG || A <- logs(State)],
     LogSections = [Segno div S || Segno <- LogSegments],
-    Free = gb_sets:from_ordset([Sec || Sec <- lists:seq(0, tuple_size(Sit) div S - 1),
+    Free = gb_sets:from_ordset([Sec || Sec <- lists:seq(0, erx_f2fs_sit:segments(Sit) div S - 1),
                                        not lists:member(Sec, LogSections), empty_section(Sit, S, Sec)]),
     State#state{volume = Volume#{checkpoint := Header, pack => Pack, nat := #{}},
                 free = Free, summaries = maps:with(LogSegments, Summaries),
@@ -2815,7 +2815,7 @@ adopted(#state{volume = #{superblock := #{main_blkaddr := Main} = Super, sit := 
                summaries = Held} = State, Address, #{sit := Committed, footprint := Footprint}) ->
     require(Address >= Main andalso Address < erx_f2fs_codec:main_end(Super), {replay, address}),
     Segno = (Address - Main) div ?BLOCKS_PER_SEG,
-    #{type := Type, valid_map := Map} = element(Segno + 1, Sit),
+    #{type := Type, valid_map := Map} = erx_f2fs_sit:get(Segno, Sit),
     require(erx_f2fs_codec:bit(Map, (Address - Main) rem ?BLOCKS_PER_SEG) =:= 0, {replay, valid}),
     case is_map_key(Segno, Held) of
         true ->

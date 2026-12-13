@@ -1,0 +1,12 @@
+item(id: :f2fs_sit_tuple_copied_per_block, title: "F2FS, every valid-bit change copies the whole in-memory SIT", severity: :high) {
+  body(text: """
+    F2FS ([design-f2fs.md](design-f2fs.md), "The SIT in memory"): the volume state held the SIT as one tuple with an
+    element per main segment, and `erx_f2fs_core:valid_bit/4` and `enter/3` replaced an entry with `setelement/3`,
+    copying all of it: about 30 k words on the Pi 4's 60 GB `/data`, 2.3 times per 4 KiB write, 79 % of the 89.5 k
+    words a write allocated and 7.8 ms of collections in each kv-fsync sample; a throwaway map in its place took the
+    board's sample from 47.2 to 38.2 ms (erxos-history, bench-investigations/2026-12-13-f2fs-write-step).
+    """).
+  see(target: "docs/design-f2fs.md").
+  tag(name: :bug).
+  closed(as: :done, note: "erx_f2fs_sit holds the SIT as a tuple of 128-entry chunks behind get/put/fold; on a 60 GiB volume model (30720 segments, Apple Silicon host, stock OTP 29.1.2 JIT, call_memory words) an entry change copies 370 words against the tuple's 30721 and a map's 63, a walk 485 words against a map's 123 k, the build 0.44 ms against a map's 4.1 ms; the counting test's valid_bit/4 and enter/3 calls fell from about 31 k to 959 and 940 words each (~/erxos-history/bench-investigations/2026-12-13-f2fs-write-step); the board figure follows separately").
+}

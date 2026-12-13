@@ -250,7 +250,7 @@ one_partial_section(Image) ->
     Core = core(Volume),
     #{sit := Sit} = erx_f2fs_core:view(Core),
     [Section] = [Sec || {Sec, Valid} <- erx_f2fs_core:closed(Core), Valid > 0, Valid < ?SEG,
-                        map_get(type, element(Sec + 1, Sit)) < ?ERX_F2FS_LOG_HOT_NODE],
+                        map_get(type, erx_f2fs_sit:get(Sec, Sit)) < ?ERX_F2FS_LOG_HOT_NODE],
     #{superblock := #{ssa_blkaddr := Ssa, segs_per_sec := 1}} = erx_f2fs_core:view(Core),
     ?assertEqual(ok, erx_f2fs_volume:unmount(Volume)),
     {Medium, _} = gen_server:call(Device, journal),

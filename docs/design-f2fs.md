@@ -701,6 +701,7 @@ the only effects.
 | `erx_f2fs_core` | the volume state and every operation on it: lookup, create, write, truncate, link, unlink, rename, setattr, readdir, holds, and the freeing of orphans, the steps orphan cleanup runs too; the NAT's one lookup and the node tree's reads; the allocator, the room rule and the one slot-setting function |
 | `erx_f2fs_request` | each request of the callback module as steps over `erx_f2fs_core`, the answer each step gives and every errno; the volume process runs the steps |
 | `erx_f2fs_plan` | the checkpoint plan, the mount checkpoint's copies, the `fsync` record plan and the decision between record and checkpoint, and `need/1`, the free sections the next checkpoint takes |
+| `erx_f2fs_sit` | the SIT in memory: each main segment's entry by number, read, replaced and walked without copying the table |
 | `erx_f2fs_clean` | victim choice and the move step |
 | `erx_f2fs_format` | the format plan of a new volume |
 
@@ -715,7 +716,8 @@ The state is one record that `erx_f2fs_core` alone constructs:
   it recorded;
 * **the SIT**, whole: per main segment its type, its valid map as a
   bitstring and its age ([F 37]); loaded at mount, since allocation and
-  cleaning read every segment;
+  cleaning read every segment, and held in chunks so a change copies one
+  ([The SIT in memory](#the-sit-in-memory));
 * **the NAT**, by block: the NAT blocks read so far, in the metadata
   cache, and every entry changed since the checkpoint, dirty, each
   `{Ino, Addr, Version}` ([F 33]); a NAT block is fetched when a lookup
@@ -889,6 +891,41 @@ alone:
   checkpoint writes from one call of `epoch/1`, and allocates each dirty
   node's address from the state directly, so N dirty nodes cost one
   sort of the nodes and one expansion of the summaries, not N.
+
+### The SIT in memory
+
+`erx_f2fs_sit` holds the SIT the state carries, each main segment's
+entry by its segment number, and it alone knows how: the core, the
+plan, the mount and the tests read an entry with `get/2`, replace one
+with `put/3`, and walk the table with `fold/3` or `to_list/1`. The table
+is a tuple of chunks of 128 entries, the last chunk holding the rest.
+
+Every block written sets a valid bit, every block it replaces clears
+one, and a log entering a segment retypes its entry: about 2.3 entry
+changes a 4 KiB write. Each change copies one chunk and the tuple of
+chunks, 370 words on a volume of 60 GiB (30,720 main segments), and is
+a read of two elements; a whole-table tuple would copy 30,721 words a
+change, which with the collections that follow would be the largest
+part of a small write's own work. A walk in segment order, as the
+checkpoint header's free count and the mount's checks take, allocates
+nothing beyond what its function does (485 words at 30,720 segments),
+and the mount builds the table once from the SIT blocks' entries, the
+journal's over them.
+
+A map from segment number to entry would copy less a change (63 words)
+but more a walk: folding it allocates about four words an entry, 123 k
+words at 30,720 segments, and a walk in segment order sorts its keys
+first, 1.35 M words. A checkpoint walks the table, so the chunks win.
+The chunk size is near the square root of a large card's segment count,
+so the chunk and the tuple of chunks a change copies are of a size; 128
+and 256 cost the same a change at 60 GiB, and 128 keeps the chunk the
+smaller part as cards grow.
+
+The counting test (`erx_f2fs_plan_tests`) writes to a volume of 60 GiB
+and fails when a `valid_bit/4` or `enter/3` call of the core allocates
+more than 2,048 words; each takes about 950, most of it the segment's
+512-entry summary tuple, and a seeded `put/3` that copies the whole
+table fails it.
 
 ### Allocation
 
