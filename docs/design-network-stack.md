@@ -46,7 +46,7 @@ Decisions every reader needs:
   process per layer.
 * **Deadlines, not timers.** A connection's timers are deadlines in its
   state, as FreeBSD 15 keeps them and as every protocol core keeps them
-  ([design.md](design.md#drivers-and-dma), "Deadlines in state"), and the process holds one Erlang timer at the earliest, moved when the earliest moves. A timer message is a hint to look at the clock, never
+  ([design.md](design.md#drivers-and-dma), "Deadlines in state"), and the process holds one Erlang timer no later than the earliest, moved when the earliest comes earlier. A timer message is a hint to look at the clock, never
   an event in itself, so a late, early or duplicate one changes nothing.
 * **Every packet queue is credited.** A process that hands packets to
   another does so only against a credit the receiver published. Every
@@ -388,21 +388,32 @@ shape. A connection's state holds its deadlines (retransmission or
 persist, keepalive, delayed ACK, 2MSL, which also ends FIN-WAIT-2, and
 whatever the loss-detection module asks for);
 `erx_tcp:next_deadline/1` returns the earliest. After
-every step the process keeps its one hint armed at that deadline,
-through `erx_net_clock:arm_by/2` ([The clock](#the-clock)), as
+every step the process keeps its one hint armed no later than that
+deadline, through `erx_net_clock:arm_by/2` ([The clock](#the-clock)).
 `tcp_timer_activate` resets FreeBSD's one callout at `tcp_timer_next`'s
-earliest or stops it when none is left (`tcp_timer.c:906-935`): when the
-earliest deadline changes, the outstanding timer is cancelled and one
-is started at the new deadline, if there is one. A deadline that moves
-later or goes away, as the delayed ACK's does when the reply carries the
-ACK, thus sends no hint at the old time. When a hint arrives, the
-process calls `step({expired, Now}, ...)`, which runs every deadline at
-or before `Now` and does nothing for the rest.
+earliest whenever any of its timers starts or stops, or stops the
+callout when none is left (`tcp_timer.c:906-935`). An
+Erlang timer's cancel and start are two calls into ERTS's timer wheel,
+a measured share of a connection's step, and nearly every step moves
+the earliest deadline later or clears it, as the delayed ACK's goes when the reply carries the
+ACK and the retransmission's when the peer acknowledges the reply. So
+the clock moves the timer only when the earliest deadline comes earlier
+than it: a deadline that moves later or goes away keeps the pending
+timer, whose hint then comes early. When a hint arrives, the process
+calls `step({expired, Now}, ...)`, which runs every deadline at or before
+`Now` and does nothing for the rest; after an early hint it finds
+nothing due and arms the timer at the real earliest deadline. The timer
+thus never fires after a deadline, however a peer moves the deadlines,
+so no retransmission or keepalive waits on it, and each timer started
+costs at most one early hint and one step that finds nothing due. A
+connection that ends leaves no timer behind: the timer is sent to its
+pid, and ERTS cancels it when the process exits.
 
 A timer message carries no meaning of its own: restarting the
 retransmission timer on an ACK is a field update in the step, after
-which the process moves its one timer, and a hint whose cancel crossed
-it in the mailbox is a look at the clock that finds nothing due. FreeBSD's rule that the
+which the process keeps or moves its one timer, and a hint that comes
+early, or whose cancel crossed it in the mailbox, is a look at the clock
+that finds nothing due. FreeBSD's rule that the
 retransmission and persist timers are never both armed becomes a type:
 `send_timer :: none | {rexmt, Deadline} | {persist, Deadline}`. The
 count of timeouts in a row, `t_rxtshift`, is a field of its own,
@@ -3464,7 +3475,7 @@ The clock is chosen once, from the `clock` key, before any process
 starts. `monotonic`, the default and the only value the network domain's
 configuration sets, is ERTS's monotonic clock, `erlang:send_after/4` at
 the deadline rounded up to the millisecond, `erlang:cancel_timer/2` when
-the deadline changes, and `erx_bytes:entropy/1`.
+a deadline comes earlier than the pending timer, and `erx_bytes:entropy/1`.
 `{virtual, Clock}` is a test's clock process, served by `erx_net_vclock`,
 test code packed into no image and no release; where it is absent the
 application refuses to start with `{error, {seam, clock,

@@ -21,15 +21,20 @@ The clock is chosen once, by `select/1`, before any process of the stack starts:
 
 A hint, the message `{erx_net_clock, hint}`, is only a hint: a process that gets one
 looks at its own deadlines, which may have moved. `arm_by/2` keeps at most one timer per
-caller, at its earliest deadline, as the virtual clock keeps one deadline per caller and
-FreeBSD's TCP keeps one callout at `tcp_timer_next`'s earliest (`tcp_timer_activate`,
-`tcp_timer.c:906-935`): when that deadline changes, it cancels the armed timer and starts
-one at the new deadline, if there is one. A process passes
-its `armed()` through `hinted/1` when a hint arrives: the cancel is asynchronous, so the
-hint may be the replaced timer's, and only a hint at or after the armed deadline is that
-timer's own. Both sources keep the contract this rests on: the hint for a deadline arrives
-only once `now/0` has reached it (`send_after/4` at the deadline rounded up, never early;
-the virtual clock sets the time before it sends).
+caller, never later than its earliest deadline, as FreeBSD's TCP keeps one callout at
+`tcp_timer_next`'s earliest (`tcp_timer_activate`, `tcp_timer.c:906-935`). FreeBSD resets
+its callout whenever any of its timers starts or stops; `arm_by/2` moves the timer only when
+the deadline comes earlier than it. A deadline that moves later or goes away keeps the
+pending timer, whose hint then comes early: the process's step finds nothing due, and the
+next `arm_by/2` starts the timer at the real deadline, so each timer started costs at most
+one look that finds nothing due (docs/design-network-stack.md, "Deadlines, not timers",
+says why). A process passes its `armed()` through `hinted/1` when a hint arrives: the
+cancel is asynchronous, so the hint may be the replaced timer's, and only a hint at or
+after the armed deadline is that timer's own. Both sources keep the contract this rests
+on: the hint for a deadline arrives only once `now/0` has reached it (`send_after/4` at
+the deadline rounded up, never early; the virtual clock sets the time before it sends).
+A timer is sent to the caller's pid, so ERTS cancels it when the caller exits
+(`erlang:send_after/4`), and a process that ends leaves no timer behind.
 """.
 
 -export([select/1, now/0, arm/1, arm_by/2, hinted/1, entropy/1]).
@@ -43,8 +48,9 @@ the virtual clock sets the time before it sends).
 -type source() :: monotonic | {virtual, Clock :: pid()}.
 
 -doc """
-The one timer a process has pending: its deadline and the timer to cancel when the
-deadline changes, or `infinity` when none is pending.
+The one timer a process has pending: when it fires, at or before the process's earliest
+deadline, and the timer to cancel when a deadline comes earlier, or `infinity` when none is
+pending.
 """.
 -type armed() :: {integer(), reference()} | infinity.
 
@@ -77,19 +83,21 @@ arm(Deadline) when is_integer(Deadline) ->
     ok.
 
 -doc """
-Keeps the one pending timer at `Next`, the caller's earliest deadline, and returns what is
-armed now: the pending timer when it is already at `Next`; otherwise the pending one is
-cancelled, and a timer at `Next` started unless `Next` is `infinity`. A deadline that
-moves later or goes away thus sends no hint at the old one.
+Keeps the one pending timer at or before `Next`, the caller's earliest deadline, and returns
+what is armed now. A pending timer at or before `Next` stays, and so does one when `Next` is
+`infinity`: its hint comes early, at a deadline that has moved, and finds nothing due. A
+`Next` earlier than the pending timer cancels it and starts one at `Next`, and with none
+pending a timer at `Next` is started unless `Next` is `infinity`. The hint is thus never
+later than the deadline, and a timer started costs at most one early hint.
 """.
 -spec arm_by(integer() | infinity, armed()) -> armed().
-arm_by(Next, {Next, _Timer} = Armed) ->
+arm_by(infinity, Armed) ->
     Armed;
-arm_by(Next, {_Deadline, Timer}) ->
+arm_by(Next, {Pending, _Timer} = Armed) when Next >= Pending ->
+    Armed;
+arm_by(Next, {_Pending, Timer}) ->
     _ = cancel(Timer),
-    arm_by(Next, infinity);
-arm_by(infinity, infinity) ->
-    infinity;
+    {Next, start(Next)};
 arm_by(Next, infinity) ->
     {Next, start(Next)}.
 

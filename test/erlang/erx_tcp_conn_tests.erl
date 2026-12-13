@@ -38,6 +38,7 @@ conn_test_() ->
       {"a connection's death answers its connect", fun connect_is_answered_when_the_connection_dies/0},
       {"the credit is taken as items arrive", fun credit_is_taken_as_items_arrive/0},
       {"queued items are stepped once", fun queued_items_are_stepped_once/0},
+      {"keep-alive answers keep one timer", fun keep_alive_answers_keep_one_timer/0},
       {"reading opens the window", fun reading_opens_the_window/0},
       {"a read sends its window update", fun a_read_sends_its_window_update/0},
       {"a recv of the whole buffer completes", fun recv_of_the_whole_buffer_completes/0},
@@ -203,6 +204,53 @@ queued_items_are_stepped_once() ->
     ?assertEqual(none, receive {transmit, _} -> another after 200 -> none end),
     [#{credit := Credit}] = erx_net_tables:demux(key(Port)),
     ?assertEqual(256, erx_net_credit:free(Credit)).
+
+%% The timer calls of a keep-alive exchange, as an HTTP server's (docs/design-network-stack.md,
+%% "Deadlines, not timers"): a request in, its answer out, the peer's ACK. Each answer moves
+%% the connection's earliest deadline from the delayed ACK's to the retransmission's, and the
+%% ACK clears it, so a loop that re-arms on every change makes four timer calls an answer.
+%% The clock keeps the pending timer instead and moves it only when a deadline comes earlier,
+%% so the calls come only after the pending timer fires: its hint's step starts one at the
+%% next deadline, and a retransmission deadline undercutting the delayed ACK's cancels and
+%% starts once more. The figure is three calls a hint taken, plus three for the first
+%% exchange, against about 200 for these 50 answers when every step re-arms; at the exchange's
+%% speed on a host, under one call an answer.
+keep_alive_answers_keep_one_timer() ->
+    #{conn := Conn, port := Port, sock := Sock, snd := Snd0, rcv := Rcv0} = established(),
+    Counted = [{erlang, send_after, 4}, {erlang, cancel_timer, 2}, {erx_net_clock, hinted, 1}],
+    [1 = erlang:trace_pattern(MFA, true, [call_count]) || MFA <- Counted],
+    Answers = 50,
+    try
+        lists:foldl(fun(_, {Snd, Rcv}) -> exchange(Conn, Port, Sock, Snd, Rcv) end,
+                    {Snd0, Rcv0}, lists:seq(1, Answers)),
+        _ = sys:get_state(Conn),
+        [Starts, Cancels, Hints] = [element(2, erlang:trace_info(MFA, call_count)) || MFA <- Counted],
+        ?assert(Starts + Cancels =< 3 * (Hints + 1),
+                #{starts => Starts, cancels => Cancels, hints => Hints, answers => Answers})
+    after
+        [erlang:trace_pattern(MFA, false, [call_count]) || MFA <- Counted]
+    end.
+
+%% One request of 100 bytes in, read by the owner, answered with 1,000, and the answer's
+%% ACK handed back; returns the sequence numbers after it.
+exchange(Conn, Port, Sock, Snd, Rcv) ->
+    Request = binary:copy(<<"r">>, 100),
+    hand(Conn, Port, #{seq => Rcv, ack => Snd, flags => ?TH_ACK bor ?TH_PUSH}, Request),
+    {ok, Request} = erx_gen_tcp:recv(Sock, 0, ?WAIT),
+    Answer = binary:copy(<<"a">>, 1000),
+    ok = erx_gen_tcp:send(Sock, Answer),
+    Answer = answer_bytes(Snd, 1000),
+    hand(Conn, Port, #{seq => Rcv + 100, ack => Snd + 1000, flags => ?TH_ACK}, <<>>),
+    {Snd + 1000, Rcv + 100}.
+
+%% The payload the connection sends from Seq on, until Len bytes, skipping bare ACKs.
+answer_bytes(Seq, Len) ->
+    Got = << <<P/binary>> || {#tcp{seq = S}, P} <- segments(), S >= Seq, P =/= <<>> >>,
+    case byte_size(Got) of
+        Len -> Got;
+        0 -> answer_bytes(Seq, Len);
+        N when N < Len -> <<Got/binary, (answer_bytes(Seq + N, Len - N))/binary>>
+    end.
 
 %% Bytes past what the passive socket process holds, its target of 64 KiB, stay in the
 %% receive buffer and keep the window closed; reading them grants credit again, and the

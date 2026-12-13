@@ -65,6 +65,15 @@ class ErxNetEffectTest < Minitest::Test
   # of a domain that is not its grantee's, and a socket process that grants no credit,
   # whose owner stalls with the bytes in the connection.
   PROTOCOL_FAULTS = {
+    # The clock re-armed on every step: each deadline that moves later or goes away
+    # cancels the pending timer and starts another, four calls an answer.
+    keep_alive_answers_keep_one_timer: [
+      'erx_net_clock',
+      ["arm_by(infinity, Armed) ->\n    Armed;\narm_by(Next, {Pending, _Timer} = Armed) when Next >= Pending ->\n" \
+       "    Armed;\narm_by(Next, {_Pending, Timer}) ->\n    _ = cancel(Timer),\n    {Next, start(Next)};",
+       "arm_by(Next, {Next, _Timer} = Armed) ->\n    Armed;\narm_by(Next, {_Pending, Timer}) ->\n" \
+       "    _ = cancel(Timer),\n    arm_by(Next, infinity);\narm_by(infinity, infinity) ->\n    infinity;"]
+    ],
     a_non_grantee_envelope_is_dropped_and_counted: [
       'erx_net_admit', ['when Origin =/= local, D =:= Origin, is_pid(SockProc) ->', 'when Origin =:= Origin, D =:= D, is_pid(SockProc) ->']
     ],
