@@ -192,7 +192,7 @@ task_drop(uint64_t space)
 	(void)erx_fiasco_task_join(space, &ignored);
 }
 
-/* The tag of the last erx_ipc_wait; record_wait checks that it describes a record. */
+/* The tag of a wait of the root's first thread, which the function that waited reads at once. */
 static erx_msgtag_t tag;
 
 /* A task made from the program with its image, its records going to gate under label, whose first thread has not started. */
@@ -211,17 +211,18 @@ task_make_gated(uint64_t *space, uint64_t gate, uint64_t label)
 
 /*
  * The next record at the gates bound to the calling thread, with its label:
- * a message of a record's words and no items.
+ * a message of a record's words and no items. Any thread of the root's may wait here.
  */
 static bool
 record_wait(uint64_t deadline, erx_fault_t *record, uint64_t *label)
 {
 	const erx_utcb_t *const utcb = erx_utcb_self();
 	uint64_t words[sizeof(*record) / sizeof(uint64_t)];
+	erx_msgtag_t got;
 
-	if (erx_ipc_wait(deadline, &tag, label) != ERX_OK ||
-	    erx_msgtag_raw_words_get(tag.raw) != sizeof(words) / sizeof(words[0]) ||
-	    erx_msgtag_raw_items_get(tag.raw) != 0)
+	if (erx_ipc_wait(deadline, &got, label) != ERX_OK ||
+	    erx_msgtag_raw_words_get(got.raw) != sizeof(words) / sizeof(words[0]) ||
+	    erx_msgtag_raw_items_get(got.raw) != 0)
 		return (false);
 	for (size_t word = 0; word < sizeof(words) / sizeof(words[0]); word++)
 		words[word] = atomic_load_explicit(&utcb->mr[word], memory_order_relaxed);
@@ -804,9 +805,15 @@ case_gate_notice(void)
  * gate's notice again at every take that finds nothing, a notice is always queued at the
  * gate's thread and no record ever is. The root's own empty take queues the first; a wait
  * then ends with ERX_ETIMEDOUT at its deadline, not before and no later than EMPTY_LATE_NS
- * after, since each empty take reads the clock. A notice is left queued at the destroy, whose
+ * after, since each empty take reads the clock. Then a doorbell bound to the same thread and
+ * fired from another thread of the task during such a wait is returned by that wait or by
+ * the thread's next one (gate_empty_bell). A notice is left queued at the destroy, whose
  * withdrawal gate_notice's destroyed step checks.
  */
+#define EMPTY_BELL_LABEL	(BIND_LABEL + 5)
+
+static bool	gate_empty_bell(void);
+
 static void
 case_gate_empty(void)
 {
@@ -824,7 +831,8 @@ case_gate_empty(void)
 		ended = erx_fiasco_clock_ns();
 	}
 	atomic_store(&erx_fiasco_test_notice_on_empty, false);
-	passed = passed && ended >= deadline && ended - deadline <= EMPTY_LATE_NS;
+	passed = say_step("gate_empty", "deadline", passed && ended >= deadline && ended - deadline <= EMPTY_LATE_NS);
+	passed = say_step("gate_empty", "doorbell", passed && gate_empty_bell());
 	if (gate != ERX_CAP_NULL)
 		passed = erx_object_destroy(gate) == ERX_OK && handle_close(gate) == ERX_ESTALE && passed;
 	say_case("gate_empty", passed);
@@ -967,6 +975,50 @@ prompt_since(uint64_t since)
 }
 
 /*
+ * The doorbell of "Empty notices": with the service queuing the gate's notice again at every
+ * empty take, so the thread's receive always finds one, a doorbell bound to the same thread
+ * and fired FIRE_AFTER_NS into a wait of EMPTY_WAIT_NS is returned by that wait or, if the
+ * wait ended first, by the thread's next one, which the hook no longer feeds.
+ */
+static bool
+gate_empty_bell(void)
+{
+	uint64_t bell = ERX_CAP_NULL, firer = ERX_CAP_NULL, label = 0;
+	int first = ERX_EINVAL;
+	bool rang = false;
+	bool made = erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &bell, NULL) == ERX_OK &&
+	    erx_irq_bind(bell, ERX_CAP_SELF_THREAD, EMPTY_BELL_LABEL) == ERX_OK && notice_queued();
+
+	if (made) {
+		atomic_store(&erx_fiasco_test_notice_on_empty, true);
+		made = helper_start(bell_fire_thread, bell, &firer);
+		if (made)
+			first = erx_ipc_wait(erx_fiasco_clock_ns() + EMPTY_WAIT_NS, &tag, &label);
+		atomic_store(&erx_fiasco_test_notice_on_empty, false);
+	}
+	if (first == ERX_OK)
+		rang = erx_msgtag_raw_words_get(tag.raw) == 0 && label == EMPTY_BELL_LABEL;
+	else if (first == ERX_ETIMEDOUT)
+		rang = bell_wait(erx_fiasco_clock_ns() + WAIT_NS, EMPTY_BELL_LABEL);
+	rang = rang && erx_irq_ack(bell) == ERX_OK;
+	/*
+	 * The firing thread ends after its fire; the settle lets its end run, so the next helper may
+	 * take the stack, and its reap may have made the handle stale.
+	 */
+	if (firer != ERX_CAP_NULL) {
+		int closed;
+
+		(void)settled();
+		closed = handle_close(firer);
+
+		rang = (closed == ERX_OK || closed == ERX_ESTALE) && rang;
+	}
+	if (bell != ERX_CAP_NULL)
+		rang = handle_close(bell) == ERX_OK && rang;
+	return (made && rang);
+}
+
+/*
  * A trigger before the receive: the gate's thread is held after an empty take while a task
  * faults and its record's post triggers the notice, which Fiasco keeps pending at the thread
  * outside its receive; released, the wait returns the record within SHORT_NS beyond one
@@ -1091,6 +1143,143 @@ case_gate_deadline(void)
 	if (gate != ERX_CAP_NULL)
 		passed = erx_object_destroy(gate) == ERX_OK && handle_close(gate) == ERX_ESTALE && passed;
 	say_case("gate_deadline", passed);
+}
+
+/*
+ * Withdrawal and ends, its rebind and its thread's exit (docs/design-fiasco.md,
+ * "Verification"): the take hold (erx_fiasco_test_take_hold) keeps a gate's thread between
+ * the notice it received and its take. Rebind: while the root's first thread is held there,
+ * the hold binds the gate to a second thread of the root's task; the first thread's take is
+ * empty, so its wait ends at its deadline with nothing, and the second thread's wait returns
+ * the record. Exit: a second thread bound to the gate ends in the hold, with two records
+ * queued; the gate bound to the first thread then gives it both, in order.
+ */
+#define ENDS_LABEL	(NOTICE_LABEL + 3)
+
+/* The case's gate, its second thread, what that thread's wait got, and what the hold did. */
+static uint64_t ends_gate, ends_thread, ends_label;
+static erx_fault_t ends_record;
+static int ends_rebound;
+static _Atomic bool ends_got, ends_done, ends_held;
+
+/* Binds the gate to the second thread, on the first thread held before its take. */
+static void
+hold_rebind(void)
+{
+	ends_rebound = erx_gate_bind(ends_gate, ends_thread, 0);
+	atomic_store(&ends_held, true);
+}
+
+/* Ends the held thread before its take. */
+static void
+hold_exit(void)
+{
+	atomic_store(&ends_held, true);
+	atomic_store(&ends_done, true);
+	erx_thread_exit();
+}
+
+/* The second thread: waits for a record until deadline, says whether it got one, and ends. */
+static void
+ends_waiter(uint64_t deadline)
+{
+	atomic_store(&ends_got, record_wait(deadline, &ends_record, &ends_label));
+	atomic_store(&ends_done, true);
+	erx_thread_exit();
+}
+
+/* Starts the second thread, waiting until WAIT_NS from now; ends_ended follows whatever this answers. */
+static bool
+ends_start(void)
+{
+	atomic_store(&ends_got, false);
+	atomic_store(&ends_done, false);
+	atomic_store(&ends_held, false);
+	ends_thread = ERX_CAP_NULL;
+	return (helper_start(ends_waiter, erx_fiasco_clock_ns() + WAIT_NS, &ends_thread));
+}
+
+/*
+ * Waits, blocking between looks, until the second thread has ended its wait, then gives its
+ * end the settle to run, so the next helper may take the stack; closes its handle, which its
+ * reap may have made stale. Whether it ended.
+ */
+static bool
+ends_ended(void)
+{
+	const uint64_t deadline = erx_fiasco_clock_ns() + WAIT_NS + SETTLE_NS;
+	int closed;
+
+	while (!atomic_load(&ends_done) && erx_fiasco_clock_ns() < deadline)
+		root_sleep(SHORT_NS);
+	(void)settled();
+	closed = ends_thread == ERX_CAP_NULL ? ERX_OK : handle_close(ends_thread);
+	atomic_store(&erx_fiasco_test_take_hold, NULL);
+	return (atomic_load(&ends_done) && (closed == ERX_OK || closed == ERX_ESTALE));
+}
+
+/*
+ * The rebind: the root's first thread, bound to the gate, is held after its notice while the
+ * hold binds the gate to the second thread; the first thread's wait ends at its deadline with
+ * nothing, and the second thread's returns space's exit record.
+ */
+static bool
+ends_rebind(uint64_t space)
+{
+	bool passed = erx_gate_bind(ends_gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK && ends_start();
+
+	ends_rebound = ERX_EINVAL;
+	if (passed)
+		atomic_store(&erx_fiasco_test_take_hold, hold_rebind);
+	passed = passed && erx_space_stop(space, 7) == ERX_OK && settled() && nothing_until(erx_fiasco_clock_ns() + SHORT_NS) &&
+	    atomic_load(&ends_held) && ends_rebound == ERX_OK;
+	passed = ends_ended() && passed;
+	return (passed && atomic_load(&ends_got) && exit_record_is(&ends_record, ENDS_LABEL, ends_label, 7));
+}
+
+/*
+ * The exit: the second thread, bound to the gate, ends in the hold with the exit records of
+ * first and second queued; the gate bound to the root's first thread then gives it both, in order.
+ */
+static bool
+ends_exit(uint64_t first, uint64_t second)
+{
+	erx_fault_t record;
+	uint64_t label;
+	bool passed = ends_start() && erx_gate_bind(ends_gate, ends_thread, 0) == ERX_OK;
+
+	if (passed)
+		atomic_store(&erx_fiasco_test_take_hold, hold_exit);
+	passed = passed && erx_space_stop(first, 8) == ERX_OK && erx_space_stop(second, 9) == ERX_OK;
+	passed = ends_ended() && passed;
+	return (passed && atomic_load(&ends_held) && !atomic_load(&ends_got) &&
+	    erx_gate_bind(ends_gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
+	    record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) && exit_record_is(&record, ENDS_LABEL + 1, label, 8) &&
+	    record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) && exit_record_is(&record, ENDS_LABEL + 2, label, 9));
+}
+
+static void
+case_gate_ends(void)
+{
+	uint64_t space[3] = { 0 };
+	int64_t status;
+	const bool made = erx_gate_create(ERX_CAP_SELF, &ends_gate) == ERX_OK && task_make_gated(&space[0], ends_gate, ENDS_LABEL) &&
+	    task_make_gated(&space[1], ends_gate, ENDS_LABEL + 1) && task_make_gated(&space[2], ends_gate, ENDS_LABEL + 2);
+	/* Each step its own verdict, so a fault that breaks both shows in both. */
+	const bool rebound = say_step("gate_ends", "rebind", made && ends_rebind(space[0]));
+	const bool exited = say_step("gate_ends", "exit", made && ends_exit(space[1], space[2]));
+	bool passed = made && rebound && exited;
+
+	/* Each task stopped, again if a step did, and joined whatever the steps found, so none outlives the case. */
+	for (size_t at = 0; at < sizeof(space) / sizeof(space[0]); at++) {
+		if (space[at] == 0)
+			continue;
+		(void)erx_space_stop(space[at], 0);
+		passed = say_step("gate_ends", "join", erx_fiasco_task_join(space[at], &status) == ERX_OK) && passed;
+	}
+	if (ends_gate != ERX_CAP_NULL)
+		passed = erx_object_destroy(ends_gate) == ERX_OK && handle_close(ends_gate) == ERX_ESTALE && passed;
+	say_case("gate_ends", passed);
 }
 
 /*
@@ -2460,6 +2649,7 @@ erx_fiasco_root_main(void)
 	case_gate_empty();
 	case_gate_held();
 	case_gate_deadline();
+	case_gate_ends();
 	case_created();
 	case_space_refusals();
 	case_released();

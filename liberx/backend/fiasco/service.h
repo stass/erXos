@@ -306,9 +306,14 @@ int erx_fiasco_test_thread_priority(uint32_t, uint32_t, uint64_t);
  */
 #define ERX_FIASCO_TEST_EMPTY_SLOT_ERROR	UINT64_C(4)
 uint64_t erx_fiasco_test_empty_slot_call(void);
-/* See service_stubs.c: while set, called after every empty take of a wait, on the waiting thread. */
+/*
+ * See service_stubs.c: while set, erx_fiasco_test_hold is called after every empty take of a
+ * wait, on the waiting thread, and erx_fiasco_test_take_hold, taken out of the hook, by the next
+ * wait to receive a notice, before its take.
+ */
 typedef void (*erx_fiasco_test_hold_t)(void);
 extern _Atomic(erx_fiasco_test_hold_t) erx_fiasco_test_hold;
+extern _Atomic(erx_fiasco_test_hold_t) erx_fiasco_test_take_hold;
 /*
  * Fiasco's answer to a UTCB area of 2^order bytes at address in the root's space: 0 when it
  * grants the area, ERX_FIASCO_TEST_KU_MEM_REFUSED (l4sys's -L4_EINVAL) when it refuses one

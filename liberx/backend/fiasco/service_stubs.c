@@ -62,6 +62,15 @@ erx_fiasco_test_empty_slot_call(void)
  */
 _Atomic(erx_fiasco_test_hold_t) erx_fiasco_test_hold;
 
+/*
+ * The take hold (docs/design-fiasco.md, "Verification", "Withdrawal and ends"): while
+ * erx_fiasco_test_take_hold is set, the next wait to receive a notice, on whichever thread,
+ * takes the function out of the hook and calls it before its take, so that thread is held
+ * between the two, where a rebind or the thread's exit can come. Taken once, it holds one
+ * thread, and a thread it ends leaves no hook behind for the next waiter.
+ */
+_Atomic(erx_fiasco_test_hold_t) erx_fiasco_test_take_hold;
+
 static void
 stub_empty_take_hold(void)
 {
@@ -70,9 +79,20 @@ stub_empty_take_hold(void)
 	if (hold != NULL)
 		hold();
 }
+
+static void
+stub_take_hold(void)
+{
+	const erx_fiasco_test_hold_t hold = atomic_exchange_explicit(&erx_fiasco_test_take_hold, NULL, memory_order_acq_rel);
+
+	if (hold != NULL)
+		hold();
+}
 #define STUB_EMPTY_TAKE_HOLD()	stub_empty_take_hold()
+#define STUB_TAKE_HOLD()	stub_take_hold()
 #else
 #define STUB_EMPTY_TAKE_HOLD()	((void)0)
+#define STUB_TAKE_HOLD()	((void)0)
 #endif
 
 static int stub_range(uint32_t, uint64_t, uint64_t, uint64_t);
@@ -937,6 +957,7 @@ stub_wait_take(void *context, int *status)
 	const erx_fiasco_gate_take_request_t request = { .caller = erx_fiasco_thread_self()->index };
 	erx_fiasco_reply_t reply;
 
+	STUB_TAKE_HOLD();
 	*status = erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_TAKE, &request, sizeof(request), &reply);
 	if (*status != ERX_OK)
 		return (false);

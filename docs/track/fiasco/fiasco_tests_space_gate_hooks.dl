@@ -13,4 +13,5 @@ item(id: :fiasco_tests_space_gate_hooks, title: "native_space lacks the empty no
     one (a doorbell bound to the root's thread, rung before the wait).
     """).
   see(target: "docs/design-fiasco.md#verification").
+  closed(as: :done, note: "native_space's gate_empty has its doorbell step: a doorbell bound to the root's thread and fired from a second thread during the hooked wait is returned by that wait or the next one; its seed, a delivery dropped when it follows an empty take (liberx/backend/core/gate.c), is in Erx::NativeSeeds").
 }

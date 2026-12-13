@@ -27,6 +27,7 @@ module Erx
     IRQ = 'liberx/backend/fiasco/irq.c'
     FAULT_GATE = 'liberx/backend/fiasco/fault_gate.c'
     DISPATCHER = 'liberx/backend/fiasco/park.c'
+    WIRE = 'build/gen/liberx/backend/fiasco/generated/wire.c'
     IRQ_GUEST = 'test/guest/native_irq/guest.c'
     LOCK = 'liberx/backend/fiasco/lock.h'
     LOCK_DOWN = "\t(void)erx_fiasco_semaphore_down(lock->semaphore, ERX_FIASCO_UMTX_FOREVER);\n"
@@ -192,6 +193,29 @@ module Erx
                    "\t\tif (effects->clock_ns(context) >= deadline)\n\t\t\treturn (ERX_ETIMEDOUT);\n",
                    ""],
              suite: :space, cpus: 1, expected: /space-gate_empty/),
+      # The row "Empty notices", its doorbell: a delivery that comes after an empty take is
+      # dropped, so with a notice queued at every empty take, gate_empty's doorbell is returned
+      # by neither its wait nor the next one, which sleeps out WAIT_NS.
+      "a delivery after an empty take dropped" =>
+        seed(Plant["liberx/backend/core/gate.c",
+                   "\tint status = ERX_OK;\n\n\tfor (;;) {\n",
+                   "\tint status = ERX_OK;\n\tbool seed_emptied = false;\n\n\tfor (;;) {\n"],
+             Plant["liberx/backend/core/gate.c",
+                   "\t\tcase ERX_BACKEND_GATE_GOT_DELIVERY:\n\t\tcase ERX_BACKEND_GATE_GOT_MESSAGE:\n\t\t\t*got = got_now;\n",
+                   "\t\tcase ERX_BACKEND_GATE_GOT_DELIVERY:\n\t\tcase ERX_BACKEND_GATE_GOT_MESSAGE:\n" \
+                   "\t\t\tif (seed_emptied && got_now == ERX_BACKEND_GATE_GOT_DELIVERY)\n\t\t\t\tbreak;\n\t\t\t*got = got_now;\n"],
+             Plant["liberx/backend/core/gate.c",
+                   "\t\t\tif (status != ERX_OK)\n\t\t\t\treturn (status);\n\t\t\tbreak;\n",
+                   "\t\t\tif (status != ERX_OK)\n\t\t\t\treturn (status);\n\t\t\tseed_emptied = true;\n\t\t\tbreak;\n"],
+             suite: :space, cpus: 1, expected: /space: gate_empty FAILED/),
+      # The row "Withdrawal and ends", its rebind and its thread's exit: a bind that triggers
+      # nothing leaves the records queued, so gate_ends's second thread's wait, after the rebind,
+      # and the first thread's, after the second thread's exit, each time out.
+      "a bind that triggers nothing" =>
+        seed(Plant[FAULT_GATE,
+                   "\tgate_trigger(erx_backend_gate_bind(bound, id));\n",
+                   "\t(void)erx_backend_gate_bind(bound, id);\n"],
+             suite: :space, cpus: 1, expected: /space: gate_ends FAILED/),
       # The row "The semaphore untouched": the gate's thread is the root's, so its umtx semaphore is
       # the root thread's; gate_notice's semaphore step waits in a umtx wait while its task faults.
       "a post that also ups the thread's semaphore" =>
@@ -323,7 +347,7 @@ module Erx
              suite: :domain, cpus: 1, expected: /domain: warm FAILED/),
       # gate_call's argument needs CALL (abi/erx_abi.txt), generated into its field's alternative.
       "gate_call's CALL right dropped" =>
-        seed(Plant["build/gen/liberx/backend/fiasco/generated/wire.c",
+        seed(Plant[WIRE,
                    "static const erx_backend_admit_alternative_t wire_gate_call_gate[] = {\n\t{ .type = ERX_K_GATE, .rights = ERX_HR_CALL },\n",
                    "static const erx_backend_admit_alternative_t wire_gate_call_gate[] = {\n\t{ .type = ERX_K_GATE, .rights = 0 },\n"],
              suite: :space, cpus: 1, expected: /space: gate_refusals FAILED/),
@@ -373,10 +397,28 @@ module Erx
       # The caller rule is a row of the wire (abi/erx_abi.txt, domain_space_create's caller
       # root), generated into the plan the dispatch reads, which is where it is dropped.
       "the root-only check dropped" =>
-        seed(Plant["build/gen/liberx/backend/fiasco/generated/wire.c",
+        seed(Plant[WIRE,
                    "\t.caller = ERX_BACKEND_CALLER_ROOT, .count = 3, .fields = wire_domain_space_create_fields\n",
                    "\t.caller = ERX_BACKEND_CALLER_ANY, .count = 3, .fields = wire_domain_space_create_fields\n"],
-             suite: :domain, cpus: 1, expected: /domain: space_refused FAILED/)
+             suite: :domain, cpus: 1, expected: /domain: space_refused FAILED/),
+      # The release case "the wall clock": WRITE is a row of the wire (abi/erx_abi.txt,
+      # time_set_offset's time_page and mem_copy's dst), generated into the field's alternative
+      # the admission reads, which is where each is dropped. The task's set through the time
+      # page's handle without WRITE, or its copy into the page, then succeeds.
+      "WRITE dropped from time_set_offset's row" =>
+        seed(Plant[WIRE,
+                   "static const erx_backend_admit_alternative_t wire_time_set_offset_time_page[] = {\n" \
+                   "\t{ .type = ERX_K_MEMORY, .rights = ERX_HR_WRITE },\n",
+                   "static const erx_backend_admit_alternative_t wire_time_set_offset_time_page[] = {\n" \
+                   "\t{ .type = ERX_K_MEMORY, .rights = 0 },\n"],
+             suite: :space, cpus: 1, expected: /space: clock FAILED/),
+      "WRITE dropped from mem_copy's dst row" =>
+        seed(Plant[WIRE,
+                   "static const erx_backend_admit_alternative_t wire_mem_copy_dst[] = {\n" \
+                   "\t{ .type = ERX_K_MEMORY, .rights = ERX_HR_WRITE },\n",
+                   "static const erx_backend_admit_alternative_t wire_mem_copy_dst[] = {\n" \
+                   "\t{ .type = ERX_K_MEMORY, .rights = 0 },\n"],
+             suite: :space, cpus: 1, expected: /space: clock FAILED/)
     }.freeze
 
     # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The

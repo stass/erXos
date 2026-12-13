@@ -8,12 +8,12 @@ item(id: :fiasco_backend_fault_gate_notice_hooked, title: "Fiasco backend, the f
     `native_space`'s `thread_binds` and `gate_notice` cases, which cover "Coalesced posts",
     the withdrawal, destroy and create-and-destroy parts of "Withdrawal and ends", and "The
     semaphore untouched", each record an exit record but the semaphore step's fault, and `gate_empty`,
-    which covers "Empty notices" but for its doorbell through the hook `erx_fiasco_test_notice_on_empty`,
+    which covers "Empty notices", its doorbell included, through the hook `erx_fiasco_test_notice_on_empty`,
     and `gate_held` and `gate_deadline`, which cover "A trigger before the receive" and "A
-    shortened deadline" through the stub's hold after an empty take (`erx_fiasco_test_hold`).
-    Still open: the rebind and thread exit parts of "Withdrawal and ends", each with its seeded
-    fault, which need a hold after the thread receives its notice and before its take, beside
-    the stub's receive (`service_stubs.c`). "A notice at an upcall"
+    shortened deadline" through the stub's hold after an empty take (`erx_fiasco_test_hold`), and
+    `gate_ends`, which covers the rebind and thread exit parts of "Withdrawal and ends" through the
+    stub's hold between a received notice and its take (`erx_fiasco_test_take_hold`).
+    Still open: "A notice at an upcall"
       waits for vCPU upcalls, which the backend does not arm yet. Also open: a test that a homeless group joining a task with thread binds moves a clashing
     entry and that a thread's reaping and its task's stop unbind what was bound to it,
     which need a task of `program.c` that binds to its own thread; and FD31's refusal of a

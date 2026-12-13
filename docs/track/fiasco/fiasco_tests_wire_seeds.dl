@@ -12,4 +12,5 @@ body(text: """
   """).
   see(target: "docs/design-fiasco.md#the-releases-cases").
   see(target: "test/integration/native_seeds_test.rb").
+  closed(as: :done, note: "both rows planted in the generated wire.c, in the admitted alternatives of time_set_offset's time_page and mem_copy's dst (Erx::NativeSeeds, WRITE dropped from each), each failing native_space's clock case").
 }

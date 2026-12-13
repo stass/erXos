@@ -35,7 +35,7 @@ module Erx
                     BackendCore::REFUSED, 'test/guest/native_space/guest.c'].freeze
     PROGRAM_SOURCES = [*NativeRoot::TASK, 'test/guest/native_space/program.c'].freeze
     CASES = %w[program_found writer_released between_tasks bounds revoke slice_revoke gate_refusals gate_queue windows_root gate_root_close gate_notice gate_empty
-               gate_held gate_deadline created space_refusals released stop_steps first_thread first_thread_entry budget_calls budget_destroy dispatcher_bound groups thread_binds passing time clock
+               gate_held gate_deadline gate_ends created space_refusals released stop_steps first_thread first_thread_entry budget_calls budget_destroy dispatcher_bound groups thread_binds passing time clock
                rights_shrink carve budget_held doorbells made gate_calls typed_items slices copy code_objects supply_bounds child_objects call_rights
                child_offset image_shared program_shared program_verdict].freeze
     # The image's domains/sample/ release, as test/guest/native_space/modes.h describes it.
