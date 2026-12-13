@@ -78,10 +78,12 @@ Writes `Line` once to the `ctl` of `Name`'s tree, waiting at most
 `Deadline` milliseconds. `unknown` is the answer whenever the write may
 have reached the server and its answer is lost. A `Line` longer than
 `svc_ctl_max` answers `{error, einval}` and is not written, so one write
-holds it whatever the server's largest write.
+holds it whatever the server's largest write. The error is one of the file
+protocol's (docs/design-files.md, "Errors"), `enetunreach` among them, which
+`/svc/network/ctl` answers for a route no network reaches.
 """.
 -spec command(name(), binary(), command_deadline()) ->
-          ok | {error, file:posix()} | not_serving | unknown.
+          ok | {error, file:posix() | enetunreach} | not_serving | unknown.
 command(Name, Line, Deadline) ->
     command(file, Name, Line, Deadline).
 

@@ -32,7 +32,7 @@ class Erx9pTest < Minitest::Test
   end
 
   def test_a_table_with_a_wrong_error_number_fails_the_cases
-    source = with_table(->(text) { text.sub("    error enoent 2\n", "    error enoent 3\n") }) do |root|
+    source = with_table(->(text) { text.sub("    error enoent 2\n", "    error enoent 7\n") }) do |root|
       schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: root))
       Erx::ABI::WireEmitter.outputs(schema).fetch(CODEC)
     end
