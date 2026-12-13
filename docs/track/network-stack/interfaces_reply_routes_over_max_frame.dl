@@ -1,0 +1,7 @@
+item(id: :interfaces_reply_routes_over_max_frame, title: "an interfaces reply at its routes bound exceeds the default max_frame", severity: :medium) {
+  body(text: """
+    The `interfaces` answer check (`erx_sock_admit`) admits 64 interfaces of 256 routes each; at that bound the routes alone encode to about 2.3 MB, past the default `max_frame` of 1 MiB, so such a reply is dropped and its caller waits (design-network-stack.md, "Message sizes", which still names the 168 KiB addresses case as the largest). Unreachable today: router advertisements hold at most 16 prefixes (`erx_nd6_rtr`) and an interface at most 64 manual routes. Settle it by bounding the reply as a whole (lower `MAX_ROUTES` or count routes across interfaces) so the worst case fits the floor, and state the figure in "Message sizes"; the floor in `abi/services/net.txt`, 128 KiB written by hand, is already below the addresses case and should be the generated one the design names.
+    """).
+  see(target: "docs/design-network-stack.md#message-sizes").
+  tag(name: :bug).
+}

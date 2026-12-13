@@ -71,8 +71,9 @@ Decision 20). A `sockets` or `buffers` limit that is not a non-negative integer 
 the grant's start with `{error, badarg}`.
 
 **Interfaces.** `interfaces` answers `{ok, Interfaces}`, each interface's name, link-layer
-address, MTU, link state, configuration and addresses as erx_net:interfaces/0 gives them,
-which any holder of the grant may read, as FreeBSD's ifconfig shows them to any user.
+address, MTU, link state, configuration, addresses and routes as erx_net:interfaces/0 gives
+them, which any holder of the grant may read, as FreeBSD's ifconfig and netstat -rn show
+them to any user.
 
 **Routes.** `{route, Dst}` is `route get`: it answers `{ok, #{prefix, plen, gateway,
 ifname, source}}`, the route row erx_net_frame:way/4 chose for `Dst`, or
@@ -398,11 +399,11 @@ handle_info({'EXIT', Conn, _Reason}, #{callers := Callers0, sockets := Sockets} 
 handle_info(Message, S) ->
     admit(Message, S).
 
-%% The interfaces as the `interfaces` operation shows them: what ifconfig prints, and not
-%% the routes and resolver servers, which the resolver operation answers.
+%% The interfaces as the `interfaces` operation shows them: what ifconfig and netstat -rn
+%% print, and not the name servers and search list, which the resolver operation answers.
 interfaces() ->
     case erx_net:interfaces() of
-        {ok, Ifs} -> {ok, [(maps:with([lladdr, mtu, link, config, addrs], If))#{name => name(Name)}
+        {ok, Ifs} -> {ok, [(maps:with([lladdr, mtu, link, config, addrs, routes], If))#{name => name(Name)}
                            || #{name := Name} = If <- Ifs]};
         {error, _} = Error -> Error
     end.

@@ -6726,8 +6726,10 @@ finds no grant or the grant ends. What it admits:
 * `interfaces`: at most 64 interfaces, each rebuilt from the keys
   `ifconfig` shows and nothing else: a name of 1 to 15 bytes, FreeBSD's
   `IFNAMSIZ`, of letters, digits, `.`, `-` and `_`; a six-byte
-  link-layer address; an MTU; the link state; the configuration; and at
-  most 64 well-formed addresses with their prefix lengths;
+  link-layer address; an MTU; the link state; the configuration; at
+  most 64 well-formed addresses with their prefix lengths; and at most
+  256 routes, each a well-formed prefix and length, a gateway of its
+  family or none, a metric of 0 to 2^32 - 1 and one of the five sources;
 * `hostname`: a name of labels as FreeBSD's `res_hnok` admits;
 * `resolver` and `watch_resolver`: a map of at most three IPv4 name
   servers on port 53 and at most six search domains, the check

@@ -242,6 +242,10 @@ route_checked() ->
 interfaces_checked() ->
     Answer = gen_server:call(erx_net_grant, interfaces),
     ?assertMatch({ok, [#{name := <<"en0">>, mtu := 1500, link := up, config := dhcp}]}, Answer),
+    %% netstat -rn reads the routes from this answer, as erx_net:interfaces/0 gives them.
+    {ok, [#{routes := Routes}]} = Answer,
+    ?assertMatch({ok, [#{routes := Routes}]}, erx_net:interfaces()),
+    ?assertNotEqual([], Routes),
     ?assertEqual({ok, Answer}, erx_sock_admit:answer(interfaces, whereis(erx_net_grant), Answer)),
     ?assertEqual(#{unknown => 0, refused => 0}, erx_net_grant:counts(whereis(erx_net_grant))).
 
@@ -633,7 +637,13 @@ interface() ->
     spawn(fun() ->
                   Status = #{name => en0, lladdr => <<2, 0, 0, 0, 0, 1>>, mtu => 1500, link => up, config => dhcp,
                              addrs => [#{addr => <<10, 0, 2, 15>>, plen => 24, broadcast => <<10, 0, 2, 255>>}],
-                             routes => [], dns => [], search => []},
+                             routes => [#{prefix => <<10, 0, 2, 0>>, plen => 24, ifname => en0, gateway => none,
+                                          metric => 0, source => connected},
+                                        #{prefix => <<0:32>>, plen => 0, ifname => en0, gateway => <<10, 0, 2, 2>>,
+                                          metric => 0, source => dhcp},
+                                        #{prefix => <<16#fe80:16, 0:112>>, plen => 64, ifname => en0,
+                                          gateway => none, metric => 0, source => ra}],
+                             dns => [], search => []},
                   interface_loop(Status)
           end).
 
