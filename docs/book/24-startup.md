@@ -11,14 +11,15 @@
 > session takes it, with `Ctrl-G` `s` for the system domain's shell; the root service's watchdog, petted by
 > `erx_watchdog`, and on the Pi 4 the code that arms the board's
 > hardware watchdog; one end path with a crash record on the console;
-> `reboot` and `halt`; seeding from the Pi 4's hardware random
+> `reboot` and `halt`, whose ordered end asks the domains outside the
+> kept set to stop and freezes the storage services, the media
+> service's volumes and the data partition; seeding from the Pi 4's hardware random
 > generator; a release that refuses to boot on a weak seed;
 > reproducible images.
 > **Designed:** a typed login at the console; the manifest's partial
 > boot; a domain's authority delivered before its applications start,
 > and no start that waits on a device; a watchdog pet that waits on the services' answers; the
-> ordered end's deadline, its stop of the domains, the vault's quiesce and the storage services'
-> freeze (the media service's freeze is built);
+> ordered end's deadline, its stop of a domain that does not answer, and the vault's quiesce;
 > the reset count and the rescue configuration; the trial request;
 > signed slots; the Raspberry Pi 5.
 
@@ -838,15 +839,20 @@ the stop was confirmed, and otherwise resets into the committed slot; `off` and 
 ahead regardless, logging that durability is
 incomplete.
 
-The ending record, its deadline, the stop of the domains, the vault's
-quiesce and the storage services' freeze are designed and not built;
-as built, the ordered end stops no domain before the machine ends, and
-the coordinator keeps the
-accepted request in its own state. Its freeze is built for the media
-service: before init's stop it asks every durability facet the system
+The ending record and the stop of the domains are built: the
+coordinator installs the record, asks every domain outside the kept
+set to stop and waits at most 4 seconds for the count, logging any
+domain it did not see end. The deadline that stops such a domain
+and ends the machine at 13 seconds, and the vault's quiesce, are
+designed and not built, so a domain that ignores the ask runs on
+until init's stop ends the machine. The freeze is built: before
+init's stop the coordinator asks every durability facet the system
 domain holds for a freezing checkpoint, all at once, waits at most 5
-seconds and logs each answer, so a stick's FAT volumes are finished,
-with every acknowledged write on the medium, by `off` and `reset`. The reset count, whose passing
+seconds and logs each answer. The media service's facet finishes a
+stick's FAT volumes, and the storage domain's `data_durability`
+writes the data partition's unmount checkpoint, so every
+acknowledged write is on the medium by `off` and `reset`, however
+recent. The reset count, whose passing
 three boots the rescue configuration, is designed and not built too
 ([chapter 16](16-storage.md#1664-hangs-faults-and-the-reset-count)).
 

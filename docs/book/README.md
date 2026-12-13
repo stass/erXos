@@ -1960,11 +1960,13 @@ domains in boot order and restarting them within their intensity;
 root's automatic session at the console in a development build; the
 root service's watchdog, petted by `erx_watchdog`, and on the Pi 4 the
 code that arms the board's hardware watchdog; one end path with a
-crash record on the console; `reboot` and `halt`; seeding from the Pi
-4's hardware random generator; reproducible images. Designed: a typed
+crash record on the console; `reboot` and `halt`, whose ordered end
+stops the domains outside the kept set and freezes the media service's
+volumes and the data partition; seeding from the Pi 4's hardware
+random generator; reproducible images. Designed: a typed
 login at the console; the manifest's partial boot; a watchdog pet that
 waits on the services' answers; the ordered end's deadline, its stop
-of the domains, the vault's quiesce and the storage freeze; the reset
+of a domain that does not answer, and the vault's quiesce; the reset
 count and the rescue
 configuration; the trial request; a release that refuses to boot on a
 weak seed; signed slots; the Raspberry Pi 5.
