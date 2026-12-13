@@ -133,22 +133,30 @@ say_case(const char *name, bool passed)
 	say(passed ? " ok\n" : " FAILED\n");
 }
 
+/* Says " name value", one field of a line under way. */
+static void
+say_field(const char *name, uint64_t value)
+{
+	char digits[24];
+	size_t used = sizeof(digits) - 1;
+
+	digits[used] = '\0';
+	do {
+		digits[--used] = (char)('0' + value % 10);
+		value /= 10;
+	} while (value != 0 && used > 0);
+	say(" ");
+	say(name);
+	say(" ");
+	say(&digits[used]);
+}
+
 /* Says a count the case compares, so a failure shows what it saw. */
 static void
 say_count(const char *name, uint64_t value)
 {
-	char line[24];
-	size_t used = sizeof(line) - 1;
-
-	line[used] = '\0';
-	do {
-		line[--used] = (char)('0' + value % 10);
-		value /= 10;
-	} while (value != 0 && used > 0);
-	say("erx: space: ");
-	say(name);
-	say(" ");
-	say(&line[used]);
+	say("erx: space:");
+	say_field(name, value);
 	say("\n");
 }
 
@@ -844,6 +852,12 @@ case_gate_empty(void)
  * The seed it guards against ends the wait PACE_ROUNDS * PACE_NS late.
  */
 #define PACED_LATE_NS	UINT64_C(10000000)
+/*
+ * The most of one receive and one take that gate_held's bound counts: 1.8 ms was seen under
+ * TCG slowed by background scheduling, and a wait that found its record by polling the take
+ * every 10 ms or more fails.
+ */
+#define RECEIVE_TAKE_MAX_NS	UINT64_C(10000000)
 /* How long the firing thread sleeps before it fires, so the wait is in its receive by then. */
 #define FIRE_AFTER_NS	UINT64_C(20000000)
 #define HELPER_STACK_BYTES	16384u
@@ -938,20 +952,28 @@ helper_start(void (*entry)(uint64_t), uint64_t argument, uint64_t *thread)
 	    erx_thread_start(*thread) == ERX_OK);
 }
 
+/* Whether a wait that ended at ended ended within allowance of since, a moment stamped (not 0). */
+static bool
+prompt_within(uint64_t since, uint64_t ended, uint64_t allowance)
+{
+	return (since != 0 && ended >= since && ended - since <= allowance);
+}
+
 /* Whether the last wait, which ended now, ended within SHORT_NS of since. */
 static bool
 prompt_since(uint64_t since)
 {
-	const uint64_t now = erx_fiasco_clock_ns();
-
-	return (since != 0 && now >= since && now - since <= SHORT_NS);
+	return (prompt_within(since, erx_fiasco_clock_ns(), SHORT_NS));
 }
 
 /*
  * A trigger before the receive: the gate's thread is held after an empty take while a task
  * faults and its record's post triggers the notice, which Fiasco keeps pending at the thread
- * outside its receive; released, the wait returns the record within SHORT_NS. The task's exit
- * record follows its stop.
+ * outside its receive; released, the wait returns the record within SHORT_NS beyond one
+ * receive and one take. The task's exit record follows its stop, and the thread's
+ * wait for it measures that receive and take on this machine, up to RECEIVE_TAKE_MAX_NS: on a
+ * slow TCG host one take alone is most of SHORT_NS. The seed's released wait sleeps to its
+ * deadline and gets nothing.
  */
 static void
 case_gate_held(void)
@@ -959,7 +981,8 @@ case_gate_held(void)
 	uint64_t gate = ERX_CAP_NULL, label;
 	erx_fault_t record;
 	int64_t status;
-	bool stopped = false, joined = false;
+	uint64_t released = 0, ended = 0, queued_ns = 0;
+	bool got = false, stopped = false, joined = false;
 	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK;
 	const bool made = passed && task_make_gated(&hold_space, gate, HOLD_LABEL);
 
@@ -968,20 +991,46 @@ case_gate_held(void)
 	atomic_store(&hold_released, 0);
 	hold_launched = false;
 	passed = passed && notice_queued();
-	if (passed)
+	if (passed) {
 		atomic_store(&erx_fiasco_test_hold, hold_fault);
-	passed = say_step("gate_held", "record", passed && record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) &&
-	    hold_launched && prompt_since(atomic_load(&hold_released)) && label == HOLD_LABEL && record.kind == ERX_FAULT_MEMORY);
+		got = record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) && label == HOLD_LABEL &&
+		    record.kind == ERX_FAULT_MEMORY;
+		ended = erx_fiasco_clock_ns();
+		released = atomic_load(&hold_released);
+	}
 	/* A launch the hold could not make shows as its own step, not only as the record's. */
-	if (!hold_launched)
+	if (passed && !hold_launched)
 		passed = say_step("gate_held", "launch", false);
 	atomic_store(&erx_fiasco_test_hold, NULL);
 	/* Stopped and joined whatever the record step found, so no task outlives the case. */
 	if (made) {
-		stopped = erx_space_stop(hold_space, 6) == ERX_OK && record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) &&
-		    exit_record_is(&record, HOLD_LABEL, label, 6);
+		/*
+		 * The stop's later steps post the exit record within SETTLE_NS, so its wait is one
+		 * receive and one take; were it not queued yet, RECEIVE_TAKE_MAX_NS bounds what that
+		 * adds to the record step's bound. The join comes after: it withdraws the task's records.
+		 */
+		stopped = erx_space_stop(hold_space, 6) == ERX_OK && settled();
+		if (stopped) {
+			const uint64_t asked = erx_fiasco_clock_ns();
+
+			stopped = record_wait(asked + WAIT_NS, &record, &label) && exit_record_is(&record, HOLD_LABEL, label, 6);
+			if (stopped)
+				queued_ns = erx_fiasco_clock_ns() - asked;
+		}
 		joined = erx_fiasco_task_join(hold_space, &status) == ERX_OK;
 	}
+	if (passed && !(got && prompt_within(released, ended,
+	    SHORT_NS + (queued_ns < RECEIVE_TAKE_MAX_NS ? queued_ns : RECEIVE_TAKE_MAX_NS)))) {
+		/* Which failed: the record, the release's stamp or its promptness, on one line. */
+		say("erx: space: gate_held: record");
+		say_field("got", got);
+		say_field("released_ns", released);
+		say_field("ended_ns", ended);
+		say_field("queued_ns", queued_ns);
+		say("\n");
+		passed = false;
+	}
+	passed = say_step("gate_held", "record", passed);
 	passed = say_step("gate_held", "exit", passed && stopped && joined);
 	if (gate != ERX_CAP_NULL)
 		passed = erx_object_destroy(gate) == ERX_OK && handle_close(gate) == ERX_ESTALE && passed;
