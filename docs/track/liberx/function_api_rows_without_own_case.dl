@@ -1,0 +1,17 @@
+item(id: :function_api_rows_without_own_case, title: "function-API set: call-table rows whose answers no case of the set checks", severity: :low) {
+  serves(criterion: "function-api").
+  body(text: """
+    `test/guest/function_api` runs as the root task, so some rows of
+    [the call table](design-fiasco.md#the-call-table) have no case there that checks their answers on Fiasco,
+    beyond the calls `covered_elsewhere.txt` names:
+    `erx_image_slice` and `erx_image_map` past their rights (the guest's root boots with no archive, so it makes
+    no slice); `erx_budget_create`'s and `_resize`'s refusals, which wait for
+    `first_release_build_on_fiasco_liberx_backend` (budgets as walls); `erx_thread_set_urgency` on the caller's
+    own thread, which waits for `fiasco_backend_refused_whatever_it_is`; `erx_trace_read`'s refusals in the
+    root; every row's "from a task other than the root `ERX_ENOTSUP`" answer, which needs a task in the set; and
+    a thread's fault, which `test/guest/native_crash` and `test/guest/native_space` drive. A case for each lands
+    with what it waits for, or with a test task the set starts.
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  see(target: "test/guest/function_api/covered_elsewhere.txt").
+}

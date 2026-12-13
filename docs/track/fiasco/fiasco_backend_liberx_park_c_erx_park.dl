@@ -1,11 +1,19 @@
-item(id: :fiasco_backend_liberx_park_c_erx_park, title: "Fiasco backend, `liberx/backend/fiasco/park.c`: `erx_park` and `erx_group_take_ready`...", severity: :medium) {
+item(id: :fiasco_backend_liberx_park_c_erx_park, title: "Fiasco backend, the executor rule: no refusal for a gate bind, a vCPU arming or a shared umtx word", severity: :medium) {
   body(text: """
-    Fiasco backend, `liberx/backend/fiasco/park.c`: `erx_park` and `erx_group_take_ready` refuse a thread
-    that is not an executor (`ERX_ETYPE`), and that is all of the executor rule. Refusing to arm a vCPU
-    upcall on an executor, and refusing an executor every other blocking wait with `ERX_EWOULDBLOCK`
-    ([design-fiasco.md](design-fiasco.md), the blocking-call row, FD18), are not built, and
-    `ERX_EWOULDBLOCK` is not defined in `abi/erx_abi.txt`.
+    Fiasco backend, the executor rule ([design-fiasco.md](design-fiasco.md), the blocking-call row, FD18):
+    `erx_park` and `erx_group_take_ready` refuse a thread that is not an executor (`ERX_ETYPE`,
+    `liberx/backend/fiasco/park.c`), and `erx_ipc_wait`, `erx_ipc_call` and `erx_ipc_reply_wait` refuse an
+    executor with `ERX_EWOULDBLOCK` (`liberx/backend/fiasco/service_stubs.c`, the function-API case
+    `executor_blocking_refused`). Three parts of the rule are not built: refusing a gate bind to an executor
+    with `ERX_ETYPE` (`erx_fiasco_gate_bind_body` in `liberx/backend/fiasco/fault_gate.c` reads no thread class, where
+    the IRQ bind does, `irq.c`), refusing to arm a vCPU upcall on an
+    executor (`erx_vcpu_control`, which has no header yet), and refusing an executor's `erx_umtx_wait` on a
+    word in a shared memory object ([design-scheduler.md](design-scheduler.md#executor-class-enforcement)),
+    which Fiasco's per-task umtx table cannot tell from private memory (FD22). The stubs list the refused calls by hand; once the IPC calls carry
+    `executor: refuse` in `abi/erx_abi.txt`, the refusal comes from the generated check instead
+    (`tools/lib/erx/abi_emit_calls.rb`).
     """).
   see(target: "docs/design-fiasco.md").
+  see(target: "docs/design-scheduler.md#executor-class-enforcement").
   tag(name: :bug).
 }

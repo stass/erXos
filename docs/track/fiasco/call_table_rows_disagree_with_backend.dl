@@ -1,0 +1,24 @@
+item(id: :call_table_rows_disagree_with_backend, title: "call table: three answers the Fiasco backend and its tests give otherwise", severity: :medium) {
+  serves(criterion: "function-api").
+  body(text: """
+    Three answers of [the call table](design-fiasco.md#the-call-table) differ from what the Fiasco backend
+    answers and its tests pin, so the function-API set (`test/guest/function_api/row_cases.c`) leaves them
+    unchecked until the table or the code changes:
+    `erx_vm_map` over addresses outside a reservation is `ERX_EINVAL` in the row, `ERX_ERANGE` in
+    `liberx/backend/core/vm_table.c` (`erx_backend_vm_map_object`, the `range_reserved` check), which
+    `test/fixtures/fiasco_vm_driver.c` and `test/guest/native_space/guest.c` pin, and as `erx_space_protect`
+    answers for an unreserved range;
+    `erx_mem_child` of a child is `ERX_ETYPE` ("a child included") in the row, but a child's entry carries no
+    `CHILD` (`abi/kernel.txt`, the copy-on-write child kind), so admission answers `ERX_ERIGHTS` first, as the
+    table's own preamble orders rights before a row's refusals: the row contradicts itself;
+    `erx_ipc_call` through a fault gate is `ERX_ENOTSUP` in the row and in the `ERX_ENOTSUP` row, but the stub
+    makes no request and finds the gate window's slot empty, `ERX_ESTALE` (`stub_call_refused` in
+    `liberx/backend/fiasco/service_stubs.c`), which `test/guest/native_space/guest.c` pins.
+    The recommendation is to change the table to the code's answers in all three, since each follows from a
+    rule stated elsewhere (the range table's reservation check, admission order, a call stub that makes no
+    request); then add the three checks to `row_cases.c`.
+    """).
+  see(target: "docs/design-fiasco.md#the-call-table").
+  see(target: "test/guest/function_api/row_cases.c").
+  tag(name: :bug).
+}

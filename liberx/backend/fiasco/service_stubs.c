@@ -743,6 +743,18 @@ erx_gate_bind(uint64_t gate, uint64_t thread, uint64_t label)
 }
 
 /*
+ * The executor rule (docs/design-fiasco.md, "The call table", the blocking-call row, FD18):
+ * an executor never waits in IPC, so its runtime keeps every executor it has; each of
+ * the waits below answers it ERX_EWOULDBLOCK before it could wait. Its umtx waits and its
+ * park are its own (umtx.c, park.c).
+ */
+static bool
+stub_caller_executor(void)
+{
+	return (erx_fiasco_thread_self()->executor_slot != ERX_BACKEND_PARK_NO_SLOT);
+}
+
+/*
  * A message gate's words (docs/design-fiasco.md, "Message gates"): a tag of words alone, no
  * more than the message registers hold, in *words; ERX_EINVAL for any other tag.
  */
@@ -818,6 +830,8 @@ erx_ipc_call(uint64_t gate, uint64_t tag, uint64_t send_by, uint64_t reply_by, e
 	l4_msgtag_t answer;
 	unsigned words, error;
 
+	if (stub_caller_executor())
+		return (ERX_EWOULDBLOCK);
 	if (stub_message_words(tag, &words) != ERX_OK)
 		return (ERX_EINVAL);
 	if (!l4_is_valid_cap(slot))
@@ -967,6 +981,8 @@ erx_ipc_wait(uint64_t wait_by, erx_msgtag_t *tag, uint64_t *label)
 {
 	stub_wait_t wait = { .label = label };
 
+	if (stub_caller_executor())
+		return (ERX_EWOULDBLOCK);
 	return (stub_wait_run(&wait, wait_by, tag));
 }
 
@@ -977,6 +993,8 @@ erx_ipc_reply_wait(uint64_t tag, uint64_t wait_by, erx_msgtag_t *got, uint64_t *
 	unsigned words;
 	stub_wait_t wait = { .label = label, .replying = true };
 
+	if (stub_caller_executor())
+		return (ERX_EWOULDBLOCK);
 	if (stub_message_words(tag, &words) != ERX_OK)
 		return (ERX_EINVAL);
 	stub_words_send(l4_utcb(), words);

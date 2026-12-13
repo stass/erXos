@@ -30,6 +30,12 @@ bool	function_api_case_stale_handle(void);
 bool	function_api_case_dup_and_close(void);
 bool	function_api_case_memory_where_another_belongs(void);
 bool	function_api_case_call_rights(void);
+bool	function_api_case_mem_map_refusals(void);
+bool	function_api_case_mem_copy(void);
+bool	function_api_case_paged_and_child(void);
+bool	function_api_case_time_offset_refusals(void);
+bool	function_api_case_space_and_gate(void);
+bool	function_api_case_executor_blocking_refused(void);
 
 /* QEMU's docs/specs/fw_cfg.rst and hw/arm/virt.c. Each register and field is big-endian. */
 #define FW_CFG_PHYS		UINT64_C(0x9020000)
@@ -195,5 +201,12 @@ const function_api_case_t function_api_device_cases[] = {
 	{ "dup_and_close", function_api_case_dup_and_close },
 	{ "memory_where_another_belongs", function_api_case_memory_where_another_belongs },
 	{ "call_rights", function_api_case_call_rights },
+	/* The rows no case above reaches: row_cases.c. */
+	{ "mem_map_refusals", function_api_case_mem_map_refusals },
+	{ "mem_copy", function_api_case_mem_copy },
+	{ "paged_and_child", function_api_case_paged_and_child },
+	{ "time_offset_refusals", function_api_case_time_offset_refusals },
+	{ "space_and_gate", function_api_case_space_and_gate },
+	{ "executor_blocking_refused", function_api_case_executor_blocking_refused },
 };
 const size_t function_api_device_case_count = sizeof(function_api_device_cases) / sizeof(function_api_device_cases[0]);
