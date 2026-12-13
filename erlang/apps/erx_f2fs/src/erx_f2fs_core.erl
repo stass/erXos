@@ -76,7 +76,7 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
-         free_sections/1, free_count/1, charge/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+         free_sections/1, free_count/1, charge/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, taken/3, cut_taken/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
@@ -942,18 +942,10 @@ resume(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S
        {Type, Segno, Offset, Alloc}, Footprint, LogSections) ->
     Sec = Segno div S,
     First = Main + Sec * S * ?BLOCKS_PER_SEG,
-    Live = [First + K * ?BLOCKS_PER_SEG + I
-            || K <- lists:seq(0, S - 1),
-               #{valid_map := Map} <- [erx_f2fs_sit:get(Sec * S + K, Sit)],
-               {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= Map])],
     InSection = [A || A <- Footprint, A >= First, A < First + S * ?BLOCKS_PER_SEG],
-    Next = lists:max([Main + Segno * ?BLOCKS_PER_SEG + Offset | [A + 1 || A <- Live ++ InSection]]),
+    Next = lists:max([Main + Segno * ?BLOCKS_PER_SEG + Offset, live_end(State, Sec) | [A + 1 || A <- InSection]]),
     NextSegno = (Next - Main) div ?BLOCKS_PER_SEG,
-    Shared = length([L || L <- LogSections, L =:= Sec]) > 1,
-    Stranded = NextSegno =/= Segno andalso Next < First + S * ?BLOCKS_PER_SEG andalso
-        maps:get(valid_blocks, erx_f2fs_sit:get(NextSegno, Sit)) > 0,
-    case Alloc =:= ?ERX_F2FS_ALLOC_SSR orelse Shared orelse Stranded orelse
-        Next =:= First + S * ?BLOCKS_PER_SEG of
+    case Alloc =:= ?ERX_F2FS_ALLOC_SSR orelse leaves(State, Segno, Next, LogSections) of
         true -> take_section(State, Type);
         false ->
             case erx_f2fs_sit:get(NextSegno, Sit) of
@@ -961,10 +953,52 @@ resume(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S
                 #{type := Type} when NextSegno =:= Segno -> put_log(State, Type, Next);
                 %% Empty: the mount refuses a log's own segment that holds a
                 %% valid block of another type (own_type/2, exact type), and a
-                %% later segment holding one took the Stranded branch above.
+                %% later segment holding one is stranded (leaves/4).
                 #{} -> enter(put_log(State, Type, Next), Type, NextSegno)
             end
     end.
+
+%% Whether the mount's position rule moves a log of segment Segno out of
+%% its section, to a fresh one, when the block after the last durable
+%% block of the section is Next: when Next is the section's end, when
+%% another log of LogSections shares the section, or when Next lies in a
+%% later segment of the section that holds a live block, whose summary
+%% only its SSA block holds (stranded).
+leaves(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}, sit := Sit}},
+       Segno, Next, LogSections) ->
+    Sec = Segno div S,
+    End = Main + (Sec + 1) * S * ?BLOCKS_PER_SEG,
+    NextSegno = (Next - Main) div ?BLOCKS_PER_SEG,
+    Shared = length([L || L <- LogSections, L =:= Sec]) > 1,
+    Stranded = NextSegno =/= Segno andalso Next < End andalso
+        maps:get(valid_blocks, erx_f2fs_sit:get(NextSegno, Sit)) > 0,
+    Shared orelse Stranded orelse Next =:= End.
+
+%% The block after the last live block of section Sec, by the SIT's valid
+%% maps, or the section's first block when it holds none: its segments in
+%% order, so a later segment's live block replaces an earlier one's.
+live_end(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}, sit := Sit}}, Sec) ->
+    lists:foldl(fun(Segno, End) ->
+                        #{valid_map := Map} = erx_f2fs_sit:get(Segno, Sit),
+                        case last_valid(Map, byte_size(Map) - 1) of
+                            none -> End;
+                            I -> Main + Segno * ?BLOCKS_PER_SEG + I + 1
+                        end
+                end, Main + Sec * S * ?BLOCKS_PER_SEG, lists:seq(Sec * S, Sec * S + S - 1)).
+
+%% The index of the last valid block of a segment's valid map, whose bit I,
+%% most significant first, is block I, from its byte Byte back; or none.
+%% It reads the map in place, a byte at a time.
+last_valid(_Map, -1) ->
+    none;
+last_valid(Map, Byte) ->
+    case binary:at(Map, Byte) of
+        0 -> last_valid(Map, Byte - 1);
+        Bits -> Byte * 8 + 7 - lowest_set(Bits)
+    end.
+
+lowest_set(Bits) when Bits band 1 =:= 1 -> 0;
+lowest_set(Bits) -> 1 + lowest_set(Bits bsr 1).
 
 put_log(#state{logs = Logs} = State, Type, Next) -> State#state{logs = Logs#{Type => Next}}.
 
@@ -990,16 +1024,18 @@ enter(#state{volume = #{sit := Sit} = Volume, sit_dirty = Dirty, summaries = Sum
 -doc """
 The next N blocks of log Type (docs/design-f2fs.md, "Allocation"), in
 order, and the state with the log past them: within its section, then
-the lowest free section, or enospc, the state unchanged.
+the lowest free section, or enospc, the state unchanged, when the free
+sections cannot take the taken/3 sections they need.
 """.
 -spec allocate(state(), 0..5, non_neg_integer()) ->
           {ok, [non_neg_integer()], state()} | {error, enospc}.
 allocate(State, Type, N) ->
-    try
-        {Addresses, Next} = lists:mapfoldl(fun(_, S) -> advance(S, Type) end, State, lists:seq(1, N)),
-        {ok, Addresses, Next#state{allocated = Next#state.allocated + N}}
-    catch
-        throw:{?MODULE, failure, {space, no_free_section}} -> {error, enospc}
+    case taken(State, Type, N) > free_count(State) of
+        true ->
+            {error, enospc};
+        false ->
+            {Addresses, Next} = lists:mapfoldl(fun(_, S) -> advance(S, Type) end, State, lists:seq(1, N)),
+            {ok, Addresses, Next#state{allocated = Next#state.allocated + N}}
     end.
 
 advance(#state{logs = Logs, volume = #{superblock := #{main_blkaddr := Main,
@@ -1260,34 +1296,54 @@ margin(step) -> ?CLEANING_SECTIONS;
 margin(cleaning) -> 0.
 
 -doc """
-State's free sections less those a read-write mount takes after a cut
-that left Chain blocks of log Type written from its next block on, each naming the block
-after it, as a checkpoint's nodes do (docs/design-f2fs.md, "The room
-rule"): the blocks lie where the allocator places them, the walk reads
-them and the block after them, and the mount's position rule (state/2)
-moves the log past all of them, to a free section when they reach its
-section's end. The mount walks from the committed checkpoint's position;
-the records the epoch wrote lie between it and the log's next block,
-already allocated in State, so walking on from the log's next block
-takes the sections the whole walk takes; and its free set holds
-State's, so only the difference is the mount's. {error, enospc} when no
-free section is left for them.
+The free sections log Type takes for its next N blocks, as allocate/3
+hands them out: one each time a block it hands out is the last of its
+section, counted from the log's offset in its section without placing a
+block (docs/design-f2fs.md, "The room rule"). More than free_count/1
+when the free sections cannot take them, where allocate/3 answers
+enospc.
 """.
--spec cut_free(state(), 0..5, non_neg_integer()) -> {ok, non_neg_integer()} | {error, enospc}.
-cut_free(#state{logs = Logs, volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}}} = State,
-         Type, Chain) ->
+-spec taken(state(), 0..5, non_neg_integer()) -> non_neg_integer().
+taken(#state{logs = Logs, volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}}}, Type, N) ->
     #{Type := Next} = Logs,
-    Log = {Type, (Next - Main) div ?BLOCKS_PER_SEG, (Next - Main) rem ?BLOCKS_PER_SEG, ?ERX_F2FS_ALLOC_LFS},
+    Section = S * ?BLOCKS_PER_SEG,
+    ((Next - Main) rem Section + N) div Section.
+
+-doc """
+The free sections a read-write mount takes after a cut that left Chain
+blocks of log Type written from its next block on, each naming the
+block after it, as a checkpoint's nodes do (docs/design-f2fs.md, "The
+room rule"): the blocks lie where the allocator places them, taking
+taken/3 sections, the walk reads them and the block after them, and the
+mount's position rule (state/2) moves the log past all of them and the
+section's live blocks, to one more free section when it leaves the
+section the log's next block is in (leaves/4). The mount walks from the
+committed checkpoint's position; the records the epoch wrote lie
+between it and the log's next block, already allocated in State, so
+walking on from the log's next block takes the sections the whole walk
+takes; and its free set holds State's, so only the difference is the
+mount's. The blocks the walk reads in that section run from the log's
+next block to the block after the chain, or to the section's end when
+the chain reaches it, so the count reads one section's valid maps and
+places no block. More than free_count/1 when the free sections cannot
+take them.
+""".
+-spec cut_taken(state(), 0..5, non_neg_integer()) -> non_neg_integer().
+cut_taken(#state{logs = Logs, volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}}} = State,
+          Type, Chain) ->
+    #{Type := Next} = Logs,
+    Segno = (Next - Main) div ?BLOCKS_PER_SEG,
+    Sec = Segno div S,
+    %% The walk reads the chain and the block after it; in this section,
+    %% that is up to the section's end when the chain reaches it.
+    WalkEnd = min(Next + Chain + 1, Main + (Sec + 1) * S * ?BLOCKS_PER_SEG),
+    Resumed = max(WalkEnd, live_end(State, Sec)),
     LogSections = [(A - Main) div ?BLOCKS_PER_SEG div S || A <- logs(State)],
-    case allocate(State, Type, Chain) of
-        {ok, Written, #state{logs = #{Type := End}} = Placed} ->
-            case run(fun() -> resume(Placed, Log, Written ++ [End], LogSections) end) of
-                {ok, Resumed} -> {ok, free_count(Resumed)};
-                {error, {space, no_free_section}} -> {error, enospc}
-            end;
-        {error, enospc} ->
-            {error, enospc}
-    end.
+    Leaves = case leaves(State, Segno, Resumed, LogSections) of
+                 true -> 1;
+                 false -> 0
+             end,
+    taken(State, Type, Chain) + Leaves.
 
 -doc """
 Whether State holds a change for the next checkpoint: a dirty node or

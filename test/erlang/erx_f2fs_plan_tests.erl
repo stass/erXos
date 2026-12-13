@@ -233,7 +233,14 @@ a_log_resumes_past_the_durable_blocks_of_its_whole_section_test() ->
     ?assertEqual(0, (Moved - Main) rem (2 * ?SEG)),
     Walked = Mounted#{footprint := [Main + Later * ?SEG + 3]},
     ?assertEqual(Main + Later * ?SEG + 4,
-                 lists:nth(?WARM_NODE + 1, erx_f2fs_core:logs(state(Walked, Medium)))).
+                 lists:nth(?WARM_NODE + 1, erx_f2fs_core:logs(state(Walked, Medium)))),
+    %% Blocks 0, 16, 18 and 19 live in the log's own segment: it resumes
+    %% after the last of them, the last set bit of a byte holding several.
+    Own = erx_f2fs_sit:get(Segno, Sit),
+    Scattered = Mounted#{sit := erx_f2fs_sit:put(Segno, Own#{valid_blocks := 4,
+                                                            valid_map := <<1:1, 0:15, 2#10110000:8, 0:488>>}, Sit)},
+    ?assertEqual(Main + Segno * ?SEG + 20,
+                 lists:nth(?WARM_NODE + 1, erx_f2fs_core:logs(state(Scattered, Medium)))).
 
 %% A log the checkpoint leaves in an empty segment whose SIT type is
 %% another log's, as a checkpoint another writer left may, gives the
@@ -783,6 +790,148 @@ valid_bit_words() ->
                            end),
     ?assertEqual([], [{MFA, Calls, Total} || MFA := {Calls, Total} <- Words,
                                             Calls =:= 0 orelse Total div Calls > ?CHANGE_WORDS]).
+
+%% The room rule's check of a write request counts the sections the
+%% epoch's blocks take; it does not allocate them block by block
+%% (docs/design-f2fs.md, "The room rule"): on a volume of 60 GiB, an epoch
+%% of 128 dirty nodes, a dirty dentry block and a chain of 96 blocks, each
+%% of 16 one-block writes is followed by room/2, as the volume's step is,
+%% and room/2 allocates at most ?ROOM_WORDS words a call on average.
+room_check_counts_the_epoch_and_allocates_no_block_test_() ->
+    {timeout, 300, fun room_words/0}.
+
+-define(ROOM_WORDS, 512).
+
+room_words() ->
+    {_Partition, Medium} = Fresh = fresh(60 * 1024 * ?MIB_SECTORS),
+    {ok, #{root := Root} = Mounted} = mount(Fresh),
+    Cache = erx_f2fs_cached:cache(Mounted),
+    {{ok, {{made, Ino, _}, _, Made}}, _} =
+        erx_f2fs_cached:pooled(Cache, state(Mounted, Medium),
+                               fun(S, B) -> erx_f2fs_core:change(S, create(), 0, B) end, Medium, ?ROUNDS),
+    Epoch = erx_f2fs_core:recorded(erx_f2fs_core:put_dentries(dirtied(Made, 128, Root), {1000, 0}, []),
+                                   Ino, [], 96, false),
+    Room = {erx_f2fs_core, room, 2},
+    #{Room := {Calls, Words}} =
+        words([Room], fun() ->
+                              lists:foldl(fun(Block, S) ->
+                                                  Written = written_block(Cache, S, Ino, Block, Medium),
+                                                  true = erx_f2fs_core:room(Written, step),
+                                                  Written
+                                          end, Epoch, lists:seq(0, 15))
+                      end),
+    ?assertEqual(16, Calls),
+    ?assert(Words div Calls =< ?ROOM_WORDS, {room_words_a_call, Words div Calls}).
+
+%% need/1 answers what the block-by-block form below answers, the
+%% allocator run over the epoch's blocks and the mount's position rule over
+%% the section the warm node log is in, over random churns of a volume with
+%% sections of one segment and of one with sections of two whose logs share
+%% sections in pairs: logs moved on, sections drained to none, nodes and
+%% dentry blocks dirtied and chains charged.
+need_counts_what_the_allocator_and_the_mount_take_test_() ->
+    [{Name, {timeout, 120, fun() -> churned_need(Image) end}} || {Name, Image} <- [{"one segment a section", small()},
+                                                                               {"two segments a section", wide(small())}]].
+
+churned_need({_Partition, Medium} = Image) ->
+    {ok, #{root := Root} = Mounted} = mount(Image),
+    State = state(Mounted, Medium),
+    rand:seed(exsss, {16#f2f5, 16#7004, 16#0c11}),
+    Differ = lists:filtermap(fun(_) ->
+                                     Churned = churned(State, Root, Mounted),
+                                     Old = block_by_block_need(Churned),
+                                     case erx_f2fs_plan:need(Churned) of
+                                         Old -> false;
+                                         New -> {true, {Old, New, erx_f2fs_core:logs(Churned), erx_f2fs_core:charge(Churned),
+                                                        erx_f2fs_core:free_count(Churned)}}
+                                     end
+                             end, lists:seq(1, 400)),
+    ?assertEqual([], Differ).
+
+%% State with its logs moved on, its free sections drained and an epoch
+%% charged, each by a random amount.
+churned(State, Root, Mounted) ->
+    Moved = lists:foldl(fun(Type, S) ->
+                                {ok, _, Next} = erx_f2fs_core:allocate(S, Type, rand:uniform(700) - 1),
+                                Next
+                        end, State, [?WARM_DATA, ?WARM_NODE, ?WARM_NODE]),
+    Free = erx_f2fs_core:free_count(Moved),
+    %% Drained to a few free sections, or to any number of them.
+    Left = case rand:uniform(2) of
+               1 -> rand:uniform(min(Free + 1, 4)) - 1;
+               2 -> rand:uniform(Free + 1) - 1
+           end,
+    Drained = drained(Moved, Left, Mounted),
+    %% An empty epoch; one whose nodes and chain end within two blocks of
+    %% the warm node log's section end; or one at random. Dirty nodes from
+    %% 1000 on, which the dentry blocks name, exist from two nodes on.
+    Chain = rand:uniform(250) - 1,
+    Epoch = case rand:uniform(3) of
+                1 -> empty;
+                2 -> max(2, tail(Drained, ?WARM_NODE, Mounted) - Chain + rand:uniform(4) - 3);
+                3 -> rand:uniform(300) + 1
+            end,
+    case Epoch of
+        empty ->
+            Drained;
+        Nodes ->
+            Dentries = lists:foldl(fun(Block, S) -> erx_f2fs_core:put_dentries(S, {1000, Block}, []) end,
+                                   dirtied(Drained, Nodes, Root), lists:seq(1, rand:uniform(64) - 1)),
+            erx_f2fs_core:recorded(Dentries, ?ERX_F2FS_ROOT_INO, [], Chain, false)
+    end.
+
+%% need/1 as the allocator and the mount compute it block by block: the
+%% sections allocate/3 takes for the charge's dentry blocks and nodes, and
+%% those it takes for the nodes and the chain in the warm node log, with
+%% one more when the mount's position rule, over the live blocks of the
+%% log's section and the blocks the walk reads, the chain and the block
+%% after it, leaves that section; one more than the free sections when
+%% they cannot take it.
+block_by_block_need(State) ->
+    Free = erx_f2fs_core:free_count(State),
+    #{nodes := Nodes, dentry_blocks := Dentries, chain := Chain} = erx_f2fs_core:charge(State),
+    Running = case erx_f2fs_core:allocate(State, ?WARM_DATA, Dentries) of
+                  {ok, _, WithDentries} -> erx_f2fs_core:allocate(WithDentries, ?WARM_NODE, Nodes);
+                  {error, enospc} -> {error, enospc}
+              end,
+    Mount = case erx_f2fs_core:allocate(State, ?WARM_NODE, Nodes + Chain) of
+                {ok, Written, Placed} ->
+                    Left = erx_f2fs_core:free_count(Placed),
+                    case {left_section(State, Written ++ [lists:nth(?WARM_NODE + 1, erx_f2fs_core:logs(Placed))]), Left} of
+                        {true, 0} -> Free + 1;
+                        {true, _} -> Free - Left + 1;
+                        {false, _} -> Free - Left
+                    end;
+                {error, enospc} ->
+                    Free + 1
+            end,
+    max(case Running of
+            {ok, _, Placed1} -> Free - erx_f2fs_core:free_count(Placed1);
+            {error, enospc} -> Free + 1
+        end, Mount).
+
+%% Whether the mount's position rule moves State's warm node log out of its
+%% section after a walk that read Footprint: past the last live block or
+%% walked block in the section, the log is at its end, another log shares
+%% the section, or the block it would resume at lies in a later segment of
+%% the section that holds a live block.
+left_section(State, Footprint) ->
+    #{superblock := #{main_blkaddr := Main, segs_per_sec := S}, sit := Sit} = erx_f2fs_core:view(State),
+    Logs = erx_f2fs_core:logs(State),
+    At = lists:nth(?WARM_NODE + 1, Logs),
+    Segno = (At - Main) div ?SEG,
+    Sec = Segno div S,
+    First = Main + Sec * S * ?SEG,
+    End = First + S * ?SEG,
+    Live = [First + K * ?SEG + I || K <- lists:seq(0, S - 1),
+                                    #{valid_map := Map} <- [erx_f2fs_sit:get(Sec * S + K, Sit)],
+                                    {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= Map])],
+    Next = lists:max([At | [A + 1 || A <- Live ++ Footprint, A >= First, A < End]]),
+    NextSegno = (Next - Main) div ?SEG,
+    Shared = length([L || L <- Logs, (L - Main) div ?SEG div S =:= Sec]) > 1,
+    Stranded = NextSegno =/= Segno andalso Next < End andalso
+        maps:get(valid_blocks, erx_f2fs_sit:get(NextSegno, Sit)) > 0,
+    Shared orelse Stranded orelse Next =:= End.
 
 %% The calls of each of MFAs while Fun runs in this process, and the words
 %% they allocate, each call's with those of what it calls.

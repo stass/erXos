@@ -89,31 +89,25 @@ The free sections the next checkpoint takes, need in the room rule
 take as checkpoint/2 allocates them, the charge's dentry blocks in the
 warm data log and then its nodes in the warm node log, and those a mount
 after a cut during it takes, the warm node log moved past the nodes it
-wrote and the block the walk reads after them (erx_f2fs_core:cut_free/3),
+wrote and the block the walk reads after them (erx_f2fs_core:cut_taken/3),
 the chain the epoch's records left among them, and then what that
 mount's own checkpoint writes for the chain, its share of the charge,
 counted in the warm node log past them. At that mount the warm data log, which the walk never reads, resumes
 where the committed checkpoint left it, which the allocator never leaves
 at a section's end, and the logs the volume does not write stay where
 they are, so neither takes a section. One more than the free sections
-when the logs cannot take what they need.
+when the logs cannot take what they need. Each is counted from the
+logs' offsets in their sections and the counts of the charge
+(erx_f2fs_core:taken/3), so need allocates no block and costs the same
+whatever the epoch holds.
 """.
 -spec need(erx_f2fs_core:state()) -> non_neg_integer().
 need(State) ->
     Free = erx_f2fs_core:free_count(State),
     #{nodes := Nodes, dentry_blocks := Dentries, chain := Chain} = erx_f2fs_core:charge(State),
-    Running = case erx_f2fs_core:allocate(State, ?WARM_DATA, Dentries) of
-                  {ok, _, WithDentries} -> placed(erx_f2fs_core:allocate(WithDentries, ?WARM_NODE, Nodes));
-                  {error, enospc} -> {error, enospc}
-              end,
-    Mount = erx_f2fs_core:cut_free(State, ?WARM_NODE, Nodes + Chain),
-    max(taken(Free, Running), taken(Free, Mount)).
-
-placed({ok, _Addresses, Placed}) -> {ok, erx_f2fs_core:free_count(Placed)};
-placed({error, enospc}) -> {error, enospc}.
-
-taken(Free, {ok, Left}) -> Free - Left;
-taken(Free, {error, enospc}) -> Free + 1.
+    Running = erx_f2fs_core:taken(State, ?WARM_DATA, Dentries) + erx_f2fs_core:taken(State, ?WARM_NODE, Nodes),
+    Mount = erx_f2fs_core:cut_taken(State, ?WARM_NODE, Nodes + Chain),
+    min(Free + 1, max(Running, Mount)).
 
 -doc """
 Whether an fsync whose file and epoch Facts describe writes a record or

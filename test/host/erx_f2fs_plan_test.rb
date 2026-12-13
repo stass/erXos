@@ -67,9 +67,9 @@ class ErxF2fsPlanTest < Minitest::Test
              anchor: '                    _ -> count(State2, Ino, Delta, Counts)',
              replacement: '                    _ -> count(State2, none, Delta, Counts)',
              case_name: 'set_node_keeps_every_count_a_node_is_in_test_'),
-    Seed.new(fault: 'a mount resuming within only the committed segment', file: CORE,
-             anchor: '            || K <- lists:seq(0, S - 1),',
-             replacement: '            || K <- [Segno rem S],',
+    Seed.new(fault: 'a mount reading only the first segment of the section', file: CORE,
+             anchor: 'end, Main + Sec * S * ?BLOCKS_PER_SEG, lists:seq(Sec * S, Sec * S + S - 1)).',
+             replacement: 'end, Main + Sec * S * ?BLOCKS_PER_SEG, [Sec * S]).',
              case_name: 'a_log_resumes_past_the_durable_blocks_of_its_whole_section_test'),
     Seed.new(fault: 'a log resuming in a segment of another type without entering it', file: CORE,
              anchor: '                #{type := Type} when NextSegno =:= Segno -> put_log(State, Type, Next);',
@@ -100,8 +100,8 @@ class ErxF2fsPlanTest < Minitest::Test
              replacement: 'margin(step) -> 0;',
              case_name: 'the_room_rule_leaves_need_and_two_more_for_a_step_test'),
     Seed.new(fault: 'need leaving out the mount after a cut', file: PLAN,
-             anchor: '    max(taken(Free, Running), taken(Free, Mount)).',
-             replacement: '    max(taken(Free, Running), 0 * taken(Free, Mount)).',
+             anchor: '    min(Free + 1, max(Running, Mount)).',
+             replacement: '    min(Free + 1, max(Running, 0 * Mount)).',
              case_name: 'need_is_what_a_checkpoint_and_a_mount_after_its_cut_take_test_'),
     Seed.new(fault: "the walk's bound one past the charge's", file: MOUNT,
              anchor: 'walk_blocks() -> erx_f2fs_core:charge_bound().',
@@ -142,7 +142,14 @@ class ErxF2fsPlanTest < Minitest::Test
     Seed.new(fault: "an SIT entry's update copying the whole table", file: SIT,
              anchor: "    setelement(Chunk, Sit, setelement(Segno rem ?CHUNK + 1, element(Chunk, Sit), Entry)).\n",
              replacement: "    from_list(tuple_to_list(setelement(Segno + 1, list_to_tuple(to_list(Sit)), Entry))).\n",
-             case_name: 'a_valid_bit_change_copies_a_chunk_of_the_sit_not_the_table_test_')
+             case_name: 'a_valid_bit_change_copies_a_chunk_of_the_sit_not_the_table_test_'),
+    Seed.new(fault: "the room rule's need allocating the epoch's blocks one by one", file: PLAN,
+             anchor: "    Running = erx_f2fs_core:taken(State, ?WARM_DATA, Dentries) + " \
+                     "erx_f2fs_core:taken(State, ?WARM_NODE, Nodes),\n",
+             replacement: "    {ok, _, WithDentries} = erx_f2fs_core:allocate(State, ?WARM_DATA, Dentries),\n" \
+                          "    {ok, _, Placed} = erx_f2fs_core:allocate(WithDentries, ?WARM_NODE, Nodes),\n" \
+                          "    Running = Free - erx_f2fs_core:free_count(Placed),\n",
+             case_name: 'room_check_counts_the_epoch_and_allocates_no_block_test_')
   ].freeze
 
   def test_eunit_cases_pass

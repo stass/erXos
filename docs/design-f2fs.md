@@ -2044,6 +2044,20 @@ cut, since every step leaves `need` and a checkpoint takes at most that,
 and a freeze or an `fsync` never fails for
 want of room (F2-R8).
 
+**What the rule costs.** The rule runs after every step, so `need` is
+counted, never placed: the sections a log takes for N blocks follow from
+its offset in its section (one each time a block fills the section), the
+mount's position rule reads the valid maps of the one section the warm
+node log is in, from the last byte back, and the free count is the free
+set's size. The check therefore costs the same whatever the epoch holds
+and whatever the number of sections; it reads 64 bytes of valid map for
+each segment of one section. On a host model of a 60 GiB volume whose
+epoch holds 128 dirty nodes, a dirty dentry block and a 96-block chain
+(Apple Silicon, macOS, stock OTP 29.1.2 with the JIT;
+`erx_f2fs_plan_tests`), a check allocates 56 words and takes about
+1.4 us; placing the charge's blocks one by one would allocate 19.7 k
+words and take 26 us. The counting test fails above 512 words a check.
+
 ### The cleaner
 
 The cleaner is steps of the volume process. When free sections fall
