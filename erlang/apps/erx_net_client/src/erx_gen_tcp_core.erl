@@ -151,10 +151,23 @@ send waits and what its deadline does.
 %% (docs/design-network-stack.md, "Options"). A watermark is kept as stock's inet driver
 %% keeps it, a signed 32-bit value with below 0 taken as 0; the connection's send buffer,
 %% not a watermark, decides when a send waits. Their defaults are stock's inet driver's
-%% (INET_HIGH_WATERMARK and INET_LOW_WATERMARK in inet_drv.c).
+%% (INET_HIGH_WATERMARK and INET_LOW_WATERMARK in inet_drv.c), as the message queue's are.
+%% `keepalive` changes nothing, since the connection probes every idle connection, as
+%% FreeBSD's tcp_always_keepalive does; `reuseaddr` acts only at a listener's bind;
+%% `broadcast` and `multicast_if` act on no TCP segment; and `dontroute`, `linger` and
+%% `show_econnreset` are kept only at the values that state what the socket does: it routes,
+%% closes in the background and shows a reset as `closed`.
 -type kept() :: #{high_watermark := watermark(), low_watermark := watermark(),
-                  delay_send := boolean()}.
--define(KEPT_DEFAULTS, #{high_watermark => 8192, low_watermark => 4096, delay_send => false}).
+                  delay_send := boolean(), high_msgq_watermark := pos_integer(),
+                  low_msgq_watermark := pos_integer(), keepalive := boolean(),
+                  reuseaddr := boolean(), broadcast := boolean(),
+                  multicast_if := inet:ip4_address(), dontroute := false,
+                  linger := {false, non_neg_integer()}, show_econnreset := false}.
+-define(KEPT_DEFAULTS, #{high_watermark => 8192, low_watermark => 4096, delay_send => false,
+                         high_msgq_watermark => 8192, low_msgq_watermark => 4096,
+                         keepalive => false, reuseaddr => false, broadcast => false,
+                         multicast_if => {0, 0, 0, 0}, dontroute => false, linger => {false, 0},
+                         show_econnreset => false}).
 -type watermark() :: 0..2147483647.
 
 %% What a send's deadline does, fixed when the send is taken: none, answer the rest, or
@@ -167,7 +180,7 @@ send waits and what its deadline does.
 
 -doc "A request to the connection (the socket protocol's `{call, N, Request}`).".
 -type request() :: {shutdown, read | write | read_write} | close
-                 | {setopts, [{nodelay, boolean()}]} | {getopts, [nodelay]} | sockname | peername
+                 | {setopts, [{atom(), term()}]} | {getopts, [atom()]} | sockname | peername
                  | {accept, pid(), timeout()}.
 
 -type from() :: gen_statem:from().
@@ -206,7 +219,7 @@ socket process.
 
 %% What a request in flight answers: its caller, and what the core does with its result.
 -type tag() :: {shutdown, from()} | {setopts, from()}
-             | {getopts, from(), [{atom(), term()}]} | {sockname, from()} | {peername, from()}
+             | {getopts, from(), [atom()], [{atom(), term()}]} | {sockname, from()} | {peername, from()}
              | {accept, from(), pid()}.
 
 %% A direction's statistics as stock's inet driver keeps them (inet_drv.c,
@@ -289,7 +302,7 @@ release(C) ->
     settle(C#core{holding = false}, []).
 
 -doc "As options/2 over stock's defaults: a list, active socket with no packet framing.".
--spec options([term()]) -> {ok, own(), [{nodelay, boolean()}]} | {error, einval}.
+-spec options([term()]) -> {ok, own(), [{atom(), term()}]} | {error, einval}.
 options(Opts) ->
     Presenting = #{mode => list, active => true, packet => raw, packet_size => 0, buffer => ?TARGET,
                    send_timeout => infinity, send_timeout_close => false, exit_on_close => true,
@@ -302,7 +315,7 @@ and those for the connection, each at most once, a later one replacing an earlie
 stock takes them; `{error, einval}` for one neither takes. `Own` is a TCP socket's
 own(), or the mode and active a datagram socket keeps.
 """.
--spec options([term()], Own) -> {ok, Own, [{nodelay, boolean()}]} | {error, einval}
+-spec options([term()], Own) -> {ok, Own, [{atom(), term()}]} | {error, einval}
           when Own :: #{atom() => term()}.
 options(Opts, Own) ->
     options(Opts, Own, []).
@@ -353,7 +366,31 @@ option(inet, Own) -> {own, Own};
 %% (tls_socket:internal_inet_values/1), on a datagram socket too. A header of N bytes is not
 %% presented, so any other length is refused.
 option({header, 0}, Own) -> {own, Own};
+option({Name, B}, Own) when (Name =:= keepalive orelse Name =:= reuseaddr orelse Name =:= broadcast),
+                            is_boolean(B) ->
+    keep(Name, B, Own);
+option({multicast_if, Ip}, Own) when is_tuple(Ip), tuple_size(Ip) =:= 4 ->
+    case inet:is_ipv4_address(Ip) of
+        true -> keep(multicast_if, Ip, Own);
+        false -> error
+    end;
+option({Name, N}, Own) when (Name =:= high_msgq_watermark orelse Name =:= low_msgq_watermark),
+                            is_integer(N), N >= 1 ->
+    keep(Name, N, Own);
+%% Each is taken only at the value that states what the socket does; a route only to the
+%% link, a lingering or aborting close and a reset shown as `econnreset` are refused.
+option({Name, false}, Own) when Name =:= dontroute; Name =:= show_econnreset -> keep(Name, false, Own);
+option({linger, {false, T}}, Own) when is_integer(T), T >= 0 -> keep(linger, {false, T}, Own);
 option({nodelay, B}, _Own) when is_boolean(B) -> {fwd, {nodelay, B}};
+%% A buffer's size as stock's inet driver hands it to setsockopt: the low 32 bits, signed.
+option({Name, N}, _Own) when (Name =:= recbuf orelse Name =:= sndbuf), is_integer(N) -> {fwd, {Name, int32(N)}};
+%% `tos` as stock takes it: the low 32 bits, signed; past 255 refused, and a negative value
+%% as its low byte.
+option({tos, N}, _Own) when is_integer(N) ->
+    case int32(N) of
+        Tos when Tos =< 255 -> {fwd, {tos, Tos band 255}};
+        _ -> error
+    end;
 option(_, _) -> error.
 
 %% An option of the socket's own sets its key in Own, and only a key Own holds: each kind
@@ -364,8 +401,12 @@ keep(_Key, _Value, _Own) -> error.
 
 %% A watermark's value as stock's inet driver takes it: the low 32 bits, signed, below 0 as 0.
 watermark(N) ->
+    max(int32(N), 0).
+
+%% An integer option's value as stock's inet driver passes it on: its low 32 bits, signed.
+int32(N) ->
     <<V:32/signed>> = <<N:32>>,
-    max(V, 0).
+    V.
 
 running(Count) when is_integer(Count) -> Count;
 running(_) -> 0.
@@ -380,9 +421,26 @@ sockets start with, applied over stock's defaults, and the listener's: `backlog`
 listen_options(Opts) ->
     {Listener, Rest} = lists:partition(fun listener_option/1, Opts),
     case options(Rest) of
-        {ok, Own, Fwd} -> {ok, Own, Listener ++ Fwd};
-        {error, _} = Error -> Error
+        %% The listener's bind has `reuseaddr`, and its sockets show it, as FreeBSD's accepted
+        %% socket takes its listener's so_options.
+        {ok, Own, Fwd} ->
+            listener_fwd({ok, Own#{reuseaddr := last(reuseaddr, Listener, false)}, Listener ++ Fwd});
+        {error, _} = Error ->
+            Error
     end.
+
+%% A listener forwards only `nodelay` of the connection's options: it keeps no size or TOS
+%% for the connections it hands out (the design's "Options"), so the others are refused.
+listener_fwd({ok, _Own, Fwd} = Ok) ->
+    case lists:all(fun({Key, _}) -> not lists:member(Key, erx_tcp_conn_opts:names()) orelse Key =:= nodelay end, Fwd) of
+        true -> Ok;
+        false -> {error, einval}
+    end;
+listener_fwd({error, _} = Error) ->
+    Error.
+
+last(Key, Opts, Default) ->
+    lists:foldl(fun({K, V}, _) when K =:= Key -> V; (_, Acc) -> Acc end, Default, Opts).
 
 listener_option({Key, _}) -> Key =:= backlog orelse Key =:= reuseaddr orelse Key =:= reuseport;
 listener_option(_) -> false.
@@ -426,8 +484,6 @@ address(Addr) ->
         _ -> none
     end.
 
-%% The option names the connection answers.
--define(SOCKET_NAMES, [nodelay]).
 
 -doc "Steps `Event`: the next core and the actions to perform, in order.".
 -spec step(event(), core()) -> {core(), [action()]}.
@@ -516,9 +572,9 @@ call({setopts, Opts}, From, C) ->
     end;
 call({getopts, Names}, From, C) when is_list(Names) ->
     Local = values(Names, own(C)),
-    case [Name || Name <- lists:uniq(Names), lists:member(Name, ?SOCKET_NAMES)] of
+    case [Name || Name <- lists:uniq(Names), lists:member(Name, erx_tcp_conn_opts:names())] of
         [] -> {C, [{reply, From, {ok, Local}}]};
-        Asked -> issue({getopts, Asked}, {getopts, From, Local}, C, [])
+        Asked -> issue({getopts, Asked}, {getopts, From, Names, Local}, C, [])
     end;
 call(sockname, From, C) ->
     issue(sockname, {sockname, From}, C, []);
@@ -635,7 +691,7 @@ listening_call({accept, SockProc, Timeout}, From, C) when ?IS_TIMEOUT(Timeout) -
 listening_call({accept, SockProc, _}, From, C) ->
     {C, refuse_accept(From, SockProc, einval)};
 listening_call({setopts, Opts}, From, #core{nodelay = Nodelay} = C) ->
-    case options(Opts, own(C)) of
+    case listener_fwd(options(Opts, own(C))) of
         {ok, Own, Fwd} ->
             C1 = set_own(Own, C#core{nodelay = proplists:get_value(nodelay, Fwd, Nodelay)}),
             case Fwd of
@@ -646,7 +702,13 @@ listening_call({setopts, Opts}, From, #core{nodelay = Nodelay} = C) ->
             {C, [{reply, From, Error}]}
     end;
 listening_call({getopts, Names}, From, #core{nodelay = Nodelay} = C) when is_list(Names) ->
-    {C, [{reply, From, {ok, values(Names, (own(C))#{nodelay => Nodelay})}}]};
+    %% The listener keeps no size or TOS for the connections it hands out (the design's
+    %% "Options"), so it refuses to show one rather than leave it out of the list.
+    Unkept = lists:delete(nodelay, erx_tcp_conn_opts:names()),
+    case lists:any(fun(Name) -> lists:member(Name, Unkept) end, Names) of
+        true -> {C, [{reply, From, {error, enotsup}}]};
+        false -> {C, [{reply, From, {ok, values(Names, (own(C))#{nodelay => Nodelay})}}]}
+    end;
 listening_call(sockname, From, C) ->
     issue(sockname, {sockname, From}, C, []);
 listening_call(peername, From, C) ->
@@ -757,7 +819,7 @@ replied(N, Result, #core{in_flight = InFlight} = C) ->
 kind({accept, _From, _SockProc}, #core{listener_node = Node}) -> {accept, Node};
 kind(Tag, _C) -> element(1, Tag).
 
-caller({getopts, From, _Local}) -> From;
+caller({getopts, From, _Names, _Local}) -> From;
 caller({accept, From, _SockProc}) -> From;
 caller({_Kind, From}) -> From.
 
@@ -765,8 +827,10 @@ answered({accept, From, SockProc}, {ok, Conn}, C) ->
     {C, [{hand_over, From, SockProc, Conn, own(C)}]};
 answered({accept, From, SockProc}, {error, Reason}, C) ->
     {C, refuse_accept(From, SockProc, Reason)};
-answered({getopts, From, Local}, {ok, Remote}, C) ->
-    {C, [{reply, From, {ok, Local ++ Remote}}]};
+answered({getopts, From, Names, Local}, {ok, Remote}, C) ->
+    %% In the order asked, as stock answers.
+    Known = Local ++ Remote,
+    {C, [{reply, From, {ok, [Kv || Name <- Names, {_, _} = Kv <- [lists:keyfind(Name, 1, Known)]]}}]};
 answered(Tag, Result, C) ->
     {C, [{reply, caller(Tag), Result}]}.
 

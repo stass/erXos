@@ -65,7 +65,7 @@ A push of any other shape is refused (`push`), and the socket process aborts the
 kind's reply type, its errors from that kind's closed list:
 
 * `shutdown`: `ok`, or `enotconn`, `badarg` or an end reason; `setopts`: `ok`;
-  `getopts`: `{ok, [{nodelay, Boolean}]}`; `sockname` and `peername`: `{ok, {Ip, Port}}`
+  `getopts`: `{ok, Opts}`, the connection's own options as erx_tcp_conn_opts admits them; `sockname` and `peername`: `{ok, {Ip, Port}}`
   with an IPv4 address;
 * `udp_send`: `ok`, or a refusal of the datagram's path or of the driver
   (`edestaddrreq`, `emsgsize`, `enobufs`, `enetunreach`, `ehostunreach`,
@@ -241,10 +241,11 @@ result({accept, _Node}, {ok, _}) ->
 result(Kind, ok) when Kind =:= shutdown; Kind =:= setopts; Kind =:= udp_send;
                       Kind =:= udp_connect; Kind =:= echo_send; Kind =:= close ->
     {ok, ok};
-result(getopts, {ok, []}) ->
-    {ok, {ok, []}};
-result(getopts, {ok, [{nodelay, B}]}) when is_boolean(B) ->
-    {ok, {ok, [{nodelay, B}]}};
+result(getopts, {ok, Opts} = Answer) ->
+    case erx_tcp_conn_opts:is_options(Opts) of
+        true -> {ok, Answer};
+        false -> {refused, shape}
+    end;
 result(Kind, {ok, {{A, B, C, D}, Port}})
   when (Kind =:= sockname orelse Kind =:= peername), ?IS_BYTE(A), ?IS_BYTE(B), ?IS_BYTE(C), ?IS_BYTE(D),
        is_integer(Port), Port >= 0, Port =< 16#ffff ->

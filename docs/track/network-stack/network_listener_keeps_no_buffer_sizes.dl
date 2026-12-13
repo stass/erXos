@@ -1,0 +1,14 @@
+item(id: :network_listener_keeps_no_buffer_sizes, title: "a listener keeps no recbuf, sndbuf or tos for the connections it accepts", severity: :low) {
+  body(text: """
+    A listening socket refuses `recbuf`, `sndbuf` and `tos` at `listen` and in `setopts` with
+    `einval`, and its `getopts` of one answers `{error, enotsup}`, where FreeBSD's listener keeps
+    the sizes (sbsetopt's SOLISTENING branch, uipc_sockbuf.c) and its accepted sockets start with
+    them and with its `so_options`. A server that sizes its buffers on the listener gets an
+    error instead. Settle by carrying the sizes and the TOS in the listener's entry
+    (erx_tcp_listen, its `accept` map), reserved by the grant when each connection is adopted, and
+    forwarding the listener's `getopts` to it.
+    """).
+  tag(name: :planned_feature).
+  see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
+  see(target: "docs/design-network-stack.md").
+}

@@ -136,7 +136,7 @@ active open, and any other exit, its listener's once bound among them, changes n
 -doc """
 What the grant starts a connection with: its owner, the socket process; how its grantee's
 messages arrive; the connect caller it answers; the remote address and port; the
-connection's own options (`nodelay`); the connect timeout in milliseconds; the generator
+connection's own options (erx_tcp_conn_opts); the connect timeout in milliseconds; the generator
 split from the grant's; the grant itself, which reserves the buffers; the token that names
 this connection in the grant's buffer calls; and the initial buffer sizes it reserved.
 """.
@@ -175,6 +175,9 @@ pid and sender credit, under which a refused connection hands back its RST.
                 grant :: pid(),                      % reserves the buffers
                 token :: reference(),                % names this connection to the grant
                 buffers = held :: held | released,   % released in TIME-WAIT once the owner closed
+                %% The most of each buffer the grant reserved for it, which a smaller size
+                %% keeps reserved: what was taken in at the larger one may still be held.
+                reserved :: #{snd := non_neg_integer(), rcv := non_neg_integer()},
                 push_credit = 0 :: non_neg_integer(), % bytes the socket process granted
                 pending = #{} :: #{non_neg_integer() => shutdown}, % requests in flight
                 send_grant = 0 :: non_neg_integer(), % send credit the step granted, not yet pushed
@@ -212,7 +215,7 @@ init(#{owner := Owner, origin := Origin, from := From, remote := {Raddr, Rport},
     %% The requests in flight, the close that goes out past them, and a credit message.
     ok = (erx_net_sup:runtime()):serve(?MAX_IN_FLIGHT + 2),
     maybe
-        {ok, Opts} ?= options(Opts0, #{}),
+        {ok, Opts} ?= options(Opts0),
         {ConfigGen, Snap} = erx_net_tables:configuration(),
         {ok, #{src := Src} = Path} ?= erx_net_frame:path(Raddr, #{}, Snap),
         Credit = erx_net_credit:new(?CREDIT_LIMIT),
@@ -229,12 +232,13 @@ init(#{owner := Owner, origin := Origin, from := From, remote := {Raddr, Rport},
                                  iss => Iss, ts_offset => TsOffset,
                                  cc => erx_tcp_cc_cubic, loss => erx_tcp_loss_dupack,
                                  snd_hiwat => SndBuf, rcv_hiwat => RcvBuf, gen => TcbGen,
-                                 now => Now, nodelay => maps:get(nodelay, Opts, false)}),
+                                 now => Now, nodelay => false}),
         S = #state{tcb = Tcb, key = KeyOf(Port), credit = Credit, owner = Owner,
                    owner_ref = erlang:monitor(process, Owner), origin = Origin, grant = Grant,
-                   token = Token, connect = {From, deadline(Timeout, Now)},
-                   path = Path, config_gen = ConfigGen, gen = Rand},
-        {ok, S, {continue, connect}}
+                   token = Token, reserved = #{snd => SndBuf, rcv => RcvBuf},
+                   connect = {From, deadline(Timeout, Now)}, path = Path, config_gen = ConfigGen,
+                   gen = Rand},
+        {ok, S, {continue, {connect, Opts}}}
     else
         {error, Reason} -> {stop, Reason}
     end.
@@ -316,7 +320,8 @@ accepted_tcb(#{entry := #{accept := Init}, conn := {Local, Lport, Remote, Rport}
 accepted_state(#{entry := #{pid := Listener, grant := Grant, origin := Origin}, conn := Conn,
                  credit := Credit}, {Tcb, Rand}, Token, Path, ConfigGen) ->
     #state{tcb = Tcb, key = key(Conn), credit = Credit, owner = {listener, Listener},
-           owner_ref = none, origin = Origin, grant = Grant, token = Token, connect = none,
+           owner_ref = none, origin = Origin, grant = Grant, token = Token,
+           reserved = #{snd => Tcb#tcb.snd_hiwat, rcv => Tcb#tcb.rcv_hiwat}, connect = none,
            path = Path, config_gen = ConfigGen, gen = Rand}.
 
 %% A refused adoption: the unit released, the refusal's RST handed to the interface under
@@ -364,8 +369,10 @@ family(<<_:128>>) -> inet6.
 %% The connect's step runs once the grant is out of start_link/1, so a buffer the step asks
 %% for can be asked of the grant.
 -doc false.
-handle_continue(connect, #state{connect = {From, _}} = S) ->
-    settle(step({user, {connect, From}}, S)).
+handle_continue({connect, Opts}, #state{connect = {From, _}} = S) ->
+    %% The start's options are set before the SYN, out of init/1: the grant that started
+    %% this connection waits in start_link until init returns, and a larger buffer asks it.
+    settle(step({user, {connect, From}}, lists:foldl(fun setopt/2, S, Opts))).
 
 -doc false.
 handle_call(_Request, _From, S) ->
@@ -453,10 +460,10 @@ request({call, N, {shutdown, How}}, #state{pending = Pending} = S) ->
     settle(step({user, {shutdown, {call, N}, How}}, S#state{pending = Pending#{N => shutdown}}));
 request({call, _N, close}, S) ->
     settle(owner_closed(S));
-request({call, N, {setopts, Opts}}, #state{tcb = #tcb{nodelay = Nodelay} = Tcb} = S) ->
-    {noreply, answer(N, ok, S#state{tcb = Tcb#tcb{nodelay = proplists:get_value(nodelay, Opts, Nodelay)}})};
-request({call, N, {getopts, Names}}, #state{tcb = #tcb{nodelay = Nodelay}} = S) ->
-    {noreply, answer(N, {ok, [{nodelay, Nodelay} || lists:member(nodelay, Names)]}, S)};
+request({call, N, {setopts, Opts}}, S) ->
+    settle(answer(N, ok, lists:foldl(fun setopt/2, S, Opts)));
+request({call, N, {getopts, Names}}, S) ->
+    {noreply, answer(N, {ok, [{Name, getopt(Name, S)} || Name <- Names]}, S)};
 request({call, N, sockname}, #state{tcb = #tcb{local = {Ip, Port}}} = S) ->
     {noreply, answer(N, {ok, {tuple(Ip), Port}}, S)};
 request({call, N, peername}, #state{tcb = #tcb{remote = {Ip, Port}}} = S) ->
@@ -529,16 +536,31 @@ step(Event, S0) ->
 
 ask_grant([], S) ->
     S;
-ask_grant([{reserve_buffer, Kind, Bytes} | Rest], #state{grant = Grant, token = Token} = S0) ->
-    Answer = case erx_net_grant:reserve_buffer(Grant, Token, Kind, Bytes) of
-                 ok -> Bytes;
-                 {error, enobufs} -> refused;
-                 %% The grant does not know this connection or its token: a bug, which
-                 %% ends the connection rather than counting it as a raised step.
-                 {error, badarg} -> exit(badarg)
-             end,
-    {S, More} = step_once({buffer, Kind, Answer}, S0),
+ask_grant([{reserve_buffer, Kind, Bytes} | Rest], S0) ->
+    {Answer, S1} = case reserve(Kind, Bytes, S0) of
+                       {ok, Reserved} -> {Bytes, Reserved};
+                       refused -> {refused, S0}
+                   end,
+    {S, More} = step_once({buffer, Kind, Answer}, S1),
     ask_grant(Rest ++ More, S).
+
+%% Kind's buffer at Bytes, reserved at the grant first. The grant keeps the most the buffer
+%% was reserved at: a buffer made smaller may still hold what it took in at the larger
+%% size, and the window it advertised then never shrinks, so the grant's account covers
+%% every byte the connection can hold.
+reserve(Kind, Bytes, #state{grant = Grant, token = Token, reserved = Reserved} = S) ->
+    case maps:get(Kind, Reserved) of
+        Most when Bytes =< Most ->
+            {ok, S};
+        _ ->
+            case erx_net_grant:reserve_buffer(Grant, Token, Kind, Bytes) of
+                ok -> {ok, S#state{reserved = Reserved#{Kind := Bytes}}};
+                {error, enobufs} -> refused;
+                %% The grant does not know this connection or its token: a bug, which
+                %% ends the connection rather than counting it as a raised step.
+                {error, badarg} -> exit(badarg)
+            end
+    end.
 
 %% One step of the TCB with its actions performed, but for the buffer reservations it asks
 %% for, which it returns in order.
@@ -562,13 +584,13 @@ perform_actions(Actions, S) ->
 
 %% The path, built again over the configuration when its generation moved; a path that no
 %% longer exists keeps the old one and makes the route the step's EHOSTUNREACH.
-configured(#state{config_gen = Gen0, path = #{src := Src}, tcb = #tcb{remote = {Raddr, _}}} = S) ->
+configured(#state{config_gen = Gen0, path = #{src := Src, tos := Tos}, tcb = #tcb{remote = {Raddr, _}}} = S) ->
     case erx_net_tables:generation() of
         Gen0 ->
             S;
         _ ->
             {Gen, Snap} = erx_net_tables:configuration(),
-            case erx_net_frame:path(Raddr, #{src => Src}, Snap) of
+            case erx_net_frame:path(Raddr, #{src => Src, tos => Tos}, Snap) of
                 {ok, Path} -> S#state{config_gen = Gen, path = Path, route = ok};
                 {error, _} -> S#state{config_gen = Gen, route = {error, ehostunreach}}
             end
@@ -783,13 +805,38 @@ deadline(Ms, Now) -> Now + Ms * 1000.
 
 %% --- Options -----------------------------------------------------------------------
 
-%% The options the connection takes at its start: `nodelay`; the socket process keeps the
-%% rest. Any other is refused.
-options([], Acc) ->
-    {ok, Acc};
-options([{nodelay, B} | Rest], Acc) when is_boolean(B) ->
-    options(Rest, Acc#{nodelay => B});
-options(_Opts, _Acc) ->
-    {error, einval}.
+%% The options the connection takes at its start, its own (erx_tcp_conn_opts); the socket
+%% process keeps the rest. Any other is refused.
+options(Opts) ->
+    case erx_tcp_conn_opts:is_options(Opts) of
+        true -> {ok, Opts};
+        false -> {error, einval}
+    end.
+
+%% One of the connection's own options set, as FreeBSD's tcp_ctloutput and sosetopt take
+%% it. A buffer's size is its high watermark from now on and ends its autosizing, as
+%% SO_SNDBUF and SO_RCVBUF clear SB_AUTOSIZE; a size below 1, past sb_max or one the grant
+%% refuses leaves the buffer as it was, as sbsetopt fails with EINVAL or ENOBUFS
+%% (uipc_sockbuf.c) and stock's inet driver answers `ok` over the failure. `tos` is the IPv4 TOS byte, or the IPv6 traffic class, of
+%% every packet the connection sends from now on, with the stack's own ECN field
+%% (erx_net_frame's tos/2).
+setopt({nodelay, B}, #state{tcb = Tcb} = S) ->
+    S#state{tcb = Tcb#tcb{nodelay = B}};
+setopt({Name, Bytes}, S) when Name =:= recbuf; Name =:= sndbuf ->
+    Kind = buffer_kind(Name),
+    case Bytes >= 1 andalso Bytes =< ?SB_MAX_ADJ andalso reserve(Kind, Bytes, S) of
+        {ok, S1} -> step({buffer, Kind, {set, Bytes}}, S1);
+        _ -> S
+    end;
+setopt({tos, Tos}, #state{path = Path} = S) ->
+    S#state{path = Path#{tos := Tos}, template = erx_net_frame:no_template()}.
+
+getopt(nodelay, #state{tcb = #tcb{nodelay = Nodelay}}) -> Nodelay;
+getopt(recbuf, #state{tcb = #tcb{rcv_hiwat = Hiwat}}) -> Hiwat;
+getopt(sndbuf, #state{tcb = #tcb{snd_hiwat = Hiwat}}) -> Hiwat;
+getopt(tos, #state{path = #{tos := Tos}}) -> Tos.
+
+buffer_kind(recbuf) -> rcv;
+buffer_kind(sndbuf) -> snd.
 
 tuple(<<A, B, C, D>>) -> {A, B, C, D}.

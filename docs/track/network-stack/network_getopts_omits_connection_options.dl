@@ -11,4 +11,5 @@ item(id: :network_getopts_omits_connection_options, title: "getopts leaves out a
   tag(name: :bug).
   see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
   see(target: "docs/design-network-stack.md").
+  closed(as: :done, note: "recbuf, sndbuf and tos are the connection's (erx_tcp_conn, through erx_tcp_conn_opts), bounded by sb_max and the grant's buffers limit; keepalive, reuseaddr, broadcast, multicast_if and the message-queue watermarks are kept and shown; dontroute, linger and show_econnreset are taken at what the socket does; a listener refuses to show a size or TOS with enotsup (design-network-stack.md, Options). Every option stock answers on a connection is compared in test/erlang/erx_gen_tcp_listen_tests.erl.").
 }

@@ -214,9 +214,45 @@ scenario(#{listen := Listen, connect := Connect}) ->
                  inet:setopts(A8, [{active, 2}]), queued(A8), gen_tcp:controlling_process(A8, Helper),
                  begin Helper ! go, receive {port_moved, MovedMsgs} -> MovedMsgs after ?WAIT -> none end end],
     PortSteps = [{deliver_port, DeliverPort}, {deliver_port_moved, PortMoved}],
-    _ = [gen_tcp:close(S) || S <- [C, L, L4, C5, L5, C6, A6, L6, L7, C8, A8, L8]],
+    %% Every option stock answers on a connection, each asked alone over inet:options/0, so
+    %% that a name answered on one side and left out on the other fails; what the host's
+    %% kernel picks is shown as its kind (sized/1). Then the connection's own options as ssh and
+    %% inets set and ask them: the buffers, `tos` and `keepalive`, with stock's answers to
+    %% a value past 32 bits, below one and of no kind, and an answer in the order asked.
+    {ok, L9} = Listen(0, [binary, {active, false}]),
+    {ok, {_, Port9}} = inet:sockname(L9),
+    {ok, C9} = Connect(Port9, [binary, {active, false}]),
+    {ok, A9} = gen_tcp:accept(L9, ?WAIT),
+    Answers = fun(Side, S) -> [{{Side, Name}, sized(inet:getopts(S, [Name]))} || Name <- inet:options()] end,
+    SetGet = fun(Opts, Names) -> {inet:setopts(A9, Opts), inet:getopts(A9, Names)} end,
+    Conn = Answers(accepted, A9) ++ Answers(connected, C9) ++
+           [{buffers_set, SetGet([{recbuf, 10000}, {sndbuf, 20000}], [sndbuf, recbuf])},
+            {buffer_past_32_bits, SetGet([{recbuf, 16#100000000 + 12000}], [recbuf])},
+            {buffer_below_one, SetGet([{recbuf, 0}, {sndbuf, -5}], [recbuf, sndbuf])},
+            {buffer_bad_value, inet:setopts(A9, [{recbuf, big}])},
+            {tos_set, SetGet([{tos, 16#10}], [tos])},
+            {tos_negative, SetGet([{tos, -129}], [tos])},
+            {tos_past_32_bits, SetGet([{tos, 16#100000000 + 8}], [tos])},
+            {tos_too_big, SetGet([{tos, 256}], [tos])},
+            {keepalive_set, SetGet([{keepalive, true}], [keepalive])},
+            {keepalive_bad_value, inet:setopts(A9, [{keepalive, 1}])},
+            {asked_order, inet:getopts(A9, [tos, active, recbuf, nodelay, keepalive, sndbuf])},
+            %% The stream still carries data both ways at the sizes set.
+            {data_after, [gen_tcp:send(C9, <<"ping">>), gen_tcp:recv(A9, 4, ?WAIT),
+                          gen_tcp:send(A9, <<"pong">>), gen_tcp:recv(C9, 4, ?WAIT)]}],
+    _ = [gen_tcp:close(S) || S <- [C, L, L4, C5, L5, C6, A6, L6, L7, C8, A8, L8, C9, A9, L9]],
     lists:append([Listening, Accepted, Moved, MovedListener, Closed, ListenTime, HalfClosed, Stats, OnClose, Otp,
-                  PortSteps]).
+                  PortSteps, Conn]).
+
+%% A getopts answer with what the host's kernel picks shown as its kind: a buffer's size as
+%% `size`, and the multicast interface, which macOS shows as 0.0.0.0 or 0.0.0.1, as `address`.
+sized({ok, [{Name, N}]}) when (Name =:= recbuf orelse Name =:= sndbuf orelse Name =:= buffer),
+                              is_integer(N), N > 0 ->
+    {ok, [{Name, size}]};
+sized({ok, [{multicast_if, Ip}]}) ->
+    {ok, [{multicast_if, case inet:is_ipv4_address(Ip) of true -> address; false -> Ip end}]};
+sized(Answer) ->
+    Answer.
 
 %% The next N messages of S under `{deliver, port}`, with no socket in them.
 collect(_S, 0) -> [];
@@ -266,6 +302,35 @@ read_to_end(S, Acc) ->
 %% port. Stock answers the same on a FreeBSD host; on macOS it is refused for longer than
 %% this waits (an MSL, net.inet.tcp.msl, of 15 s and no local one as a sysctl), so stock is
 %% compared on FreeBSD only.
+%% erXos's own bounds on the connection's buffers, which stock's kernel draws elsewhere: a
+%% size past sb_max (FreeBSD's 2 MiB less the mbuf share, 1,864,135 bytes) leaves the buffer
+%% as it was and answers `ok`, as stock's driver answers over a failed setsockopt; a size
+%% within it is taken, larger or smaller, and the stream still carries data at it; and a
+%% listener, which keeps no size or TOS for its connections, refuses to show or set one.
+buffer_bound_test_() ->
+    {setup, fun start_stack/0, fun stop_stack/1,
+     fun() ->
+             {ok, L} = erx_gen_tcp:listen(0, [binary, {active, false}]),
+             {ok, {_, Port}} = inet:sockname(L),
+             {ok, C} = erx_gen_tcp:connect(?LOOPBACK, Port, [binary, {active, false}], ?WAIT),
+             {ok, A} = gen_tcp:accept(L, ?WAIT),
+             {ok, [{recbuf, Initial}]} = inet:getopts(A, [recbuf]),
+             ?assertEqual({ok, [{recbuf, Initial}]},
+                          (fun() -> ok = inet:setopts(A, [{recbuf, 1864136}]), inet:getopts(A, [recbuf]) end)()),
+             ?assertEqual({ok, [{recbuf, 1864135}, {sndbuf, 1048576}]},
+                          (fun() -> ok = inet:setopts(A, [{recbuf, 1864135}, {sndbuf, 1048576}]),
+                                    inet:getopts(A, [recbuf, sndbuf]) end)()),
+             ?assertEqual({ok, [{recbuf, 4096}]},
+                          (fun() -> ok = inet:setopts(A, [{recbuf, 4096}]), inet:getopts(A, [recbuf]) end)()),
+             Data = binary:copy(<<"x">>, 100000),
+             ok = gen_tcp:send(C, Data),
+             ?assertEqual({ok, Data}, gen_tcp:recv(A, byte_size(Data), ?WAIT)),
+             ?assertEqual({error, enotsup}, inet:getopts(L, [active, recbuf])),
+             ?assertEqual({error, einval}, inet:setopts(L, [{sndbuf, 4096}])),
+             ?assertEqual({error, einval}, erx_gen_tcp:listen(0, [{tos, 16}])),
+             _ = [gen_tcp:close(S) || S <- [C, A, L]]
+     end}.
+
 time_wait_test_() ->
     {setup, fun start_stack/0, fun stop_stack/1,
      {timeout, 60,

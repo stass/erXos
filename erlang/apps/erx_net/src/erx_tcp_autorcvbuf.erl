@@ -126,7 +126,7 @@ received(Len, #tcb{rcv_auto = #period{since = Since, count = Count} = Period, rt
 received(_, #tcb{rcv_auto = off} = Tcb, _) ->
     {Tcb, []}.
 
--doc "The grant refused a growth of the receive buffer: autosizing is off for good.".
+-doc "The grant refused a growth of the receive buffer, or the owner set its size: autosizing is off for good.".
 -spec refused(#tcb{}) -> #tcb{}.
 refused(Tcb) ->
     Tcb#tcb{rcv_auto = off}.

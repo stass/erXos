@@ -52,7 +52,8 @@ a piece within the send credit that is never answered, or
 `{call, N, Request}` with `N` a request count and `Request` one of its kind's requests:
 
 * `tcp`: `{shutdown, How}`, `close`,
-  `{setopts, [{nodelay, Boolean}]}`, `{getopts, [nodelay]}`, `sockname` or `peername`;
+  `{setopts, Opts}` and `{getopts, Names}` of the connection's own options as
+  erx_tcp_conn_opts admits them, `sockname` or `peername`;
 * `tcp_listen`: `{accept, SockProc, Timeout}`, with `SockProc` a pid of the grantee's
   domain (of this node when the grantee is `local`) and `Timeout` as for `tcp_connect`;
   `{setopts, [{nodelay, Boolean}]}`, `sockname` or `close`;
@@ -137,7 +138,7 @@ socket.
                  | {send, binary()}
                  | {call, non_neg_integer(),
                     {shutdown, read | write | read_write} | close
-                    | {setopts, [{nodelay, boolean()}]} | {getopts, [nodelay]} | sockname | peername
+                    | {setopts, [{atom(), term()}]} | {getopts, [atom()]} | sockname | peername
                     | {send_to, inet:ip4_address(), inet:port_number(), binary()} | {send, binary()}
                     | {connect, inet:ip4_address(), 1..16#ffff}
                     | {echo_send, inet:ip4_address(), 0..16#ffff, 1..255 | default, binary()}
@@ -316,10 +317,10 @@ of_grantee({accept, SockProc, _}, Grantee) -> domain(SockProc) =:= Grantee;
 of_grantee(_Request, _Origin) -> true.
 
 call(tcp, {shutdown, How}) -> How =:= read orelse How =:= write orelse How =:= read_write;
-call(Kind, {setopts, []}) when Kind =:= tcp; Kind =:= tcp_listen -> true;
-call(Kind, {setopts, [{nodelay, B}]}) when Kind =:= tcp; Kind =:= tcp_listen -> is_boolean(B);
-call(tcp, {getopts, []}) -> true;
-call(tcp, {getopts, [nodelay]}) -> true;
+call(tcp, {setopts, Opts}) -> erx_tcp_conn_opts:is_options(Opts);
+call(tcp_listen, {setopts, []}) -> true;
+call(tcp_listen, {setopts, [{nodelay, B}]}) -> is_boolean(B);
+call(tcp, {getopts, Names}) -> erx_tcp_conn_opts:is_names(Names);
 call(tcp, peername) -> true;
 call(tcp_listen, {accept, SockProc, Timeout}) -> is_pid(SockProc) andalso timeout(Timeout);
 call(udp, {send_to, Ip, Port, Data}) ->

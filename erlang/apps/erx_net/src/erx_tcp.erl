@@ -139,13 +139,15 @@ the one the step uses; an ICMP or ICMPv6 error quoting one of the connection's s
 failed `sbreserve` clears SB_AUTOSIZE (tcp_output.c:2173-2176, tcp_input.c:1934-1937;
 erx_tcp_autorcvbuf). A refused rounding of
 `tcp_mss` to whole segments turns autosizing off too, where FreeBSD ignores a failed
-`sbreserve` there and keeps autosizing (tcp_input.c:3903).
+`sbreserve` there and keeps autosizing (tcp_input.c:3903). `{set, Bytes}` is the owner's
+`recbuf` or `sndbuf`, already reserved: the buffer's size from now on, with its autosizing
+off, as SO_RCVBUF and SO_SNDBUF clear SB_AUTOSIZE (uipc_socket.c, sosetopt).
 """.
 -type event() :: {segments, [segment()]}
                | {user, request()}
                | {expired, Hint :: integer()}
                | {icmp, erx_tcp_icmp:report()}
-               | {buffer, snd | rcv, Bytes :: non_neg_integer() | refused}.
+               | {buffer, snd | rcv, Bytes :: non_neg_integer() | refused | {set, pos_integer()}}.
 
 -doc """
 A received segment as the interface hands it on: the header and payload erx_tcp_wire
@@ -219,7 +221,11 @@ dispatch({buffer, rcv, Bytes}, Tcb, _) when is_integer(Bytes), Bytes >= 0 ->
 dispatch({buffer, snd, refused}, Tcb, _) ->
     {Tcb#tcb{snd_autosize = false}, []};
 dispatch({buffer, rcv, refused}, Tcb, _) ->
-    {erx_tcp_autorcvbuf:refused(Tcb), []}.
+    {erx_tcp_autorcvbuf:refused(Tcb), []};
+dispatch({buffer, snd, {set, Bytes}}, Tcb, _) when is_integer(Bytes), Bytes >= 1 ->
+    {Tcb#tcb{snd_hiwat = Bytes, snd_autosize = false}, []};
+dispatch({buffer, rcv, {set, Bytes}}, Tcb, _) when is_integer(Bytes), Bytes >= 1 ->
+    {erx_tcp_autorcvbuf:refused(Tcb#tcb{rcv_hiwat = Bytes}), []}.
 
 settle(#tcb{ended = true} = Tcb0, Actions, Ctx) ->
     {Tcb, Out} = case Tcb0#tcb.reset_peer of

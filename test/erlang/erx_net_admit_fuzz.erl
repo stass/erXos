@@ -212,8 +212,11 @@ acceptor_ok({accept, Acceptor, _}, Grantee) -> creation(Acceptor) =:= Grantee;
 acceptor_ok(_Request, _Origin) -> true.
 
 call_ok(tcp, {shutdown, How}) -> lists:member(How, [read, write, read_write]);
-call_ok(Kind, {setopts, Options}) when Kind =:= tcp; Kind =:= tcp_listen -> lists:member(Options, [[], [{nodelay, true}], [{nodelay, false}]]);
-call_ok(tcp, {getopts, Options}) -> lists:member(Options, [[], [nodelay]]);
+call_ok(tcp, {setopts, Options}) -> conn_options_ok(Options);
+call_ok(tcp_listen, {setopts, Options}) -> lists:member(Options, [[], [{nodelay, true}], [{nodelay, false}]]);
+call_ok(tcp, {getopts, Names}) ->
+    is_list(Names) andalso lists:all(fun(N) -> lists:member(N, [nodelay, recbuf, sndbuf, tos]) end, Names)
+        andalso length(lists:uniq(Names)) =:= length(Names);
 call_ok(tcp, peername) -> true;
 call_ok(tcp_listen, {accept, Acceptor, Timeout}) -> is_pid(Acceptor) andalso timeout_ok(Timeout);
 call_ok(udp, {send_to, Ip, Port, Data}) -> ip4(Ip) andalso within(Port, 0, 65535) andalso datagram(Data, 65527);
@@ -246,8 +249,9 @@ socket_call() ->
         3 -> {shutdown, pick([read, write, read_write, rw, 1])};
         4 -> close;
         5 -> {setopts, pick([[], [{nodelay, true}], [{nodelay, false}], [{nodelay, 1}], [{nodelay, true}, {nodelay, true}],
-                             [{keepalive, true}], x])};
-        6 -> {getopts, pick([[], [nodelay], [nodelay, nodelay], [keepalive], x])};
+                             [{keepalive, true}], x, conn_options(), conn_options(), [{recbuf, 1} | x]])};
+        6 -> {getopts, pick([[], [nodelay], [nodelay, nodelay], [keepalive], x, [tos, recbuf, sndbuf],
+                             [recbuf, recbuf], [sndbuf | tos]])};
         7 -> sockname;
         8 -> peername;
         9 -> pick([{close}, {send}, abc, {sockname, 1}, [], <<>>]);
@@ -273,7 +277,7 @@ port() -> pick([0, 1, 53, 53, 53, 53, 65535, 65536, -1, x]).
 datagram() ->
     case rand:uniform(6) of
         1 -> pick([<<1:3>>, [<<"io">>], x]);
-        _ -> binary:copy(<<"d">>, pick([0, 1, 65507, 65508, 65527, 65528, 70000]))
+        _ -> binary:copy(<<"d">>, pick([0, 1, 65507, 65508, 65527, 65528, 65528, 70000]))
     end.
 
 piece() ->
@@ -535,7 +539,7 @@ interfaces() ->
 
 interface(Mode) ->
     Sound = Mode =/= free,
-    Interface = sound(Sound, #{name => name(Sound), lladdr => lladdr(),
+    Interface = sound(Sound, #{name => name(Mode), lladdr => lladdr(),
                                mtu => pick([1500, 1500, 1500, 1500, 1500, 1500, 1500, 1, 65535, 0, 65536, -1, 1500.0, x]),
                                link => pick([up, down, up, down, up, down, up, down, left, 1]),
                                config => pick([static, dhcp, static, dhcp, static, dhcp, static, dhcp, manual]),
@@ -551,18 +555,20 @@ sound(true, Interface) -> Interface#{lladdr := <<0:48>>, mtu := 1500, link := up
 sound(false, Interface) -> Interface.
 
 %% Names at and over the bound of 15 bytes, with the bytes a name admits and now and then
-%% one it does not.
-name(Sound) ->
-    Length = case Sound of
-                 true -> pick([1, 5, 15]);
-                 false -> pick([1, 2, 5, 14, 15, 15, 16, 16, 17, 17, 18, 0, 40])
+%% one it does not. An interface whose other fields are sound has a name one past the bound
+%% now and then, so that a check without the bound meets a list wrong in its name alone.
+name(Mode) ->
+    Length = case Mode of
+                 sound -> pick([1, 5, 15]);
+                 addrs -> pick([1, 5, 15, 15, 16]);
+                 free -> pick([1, 2, 5, 14, 15, 15, 16, 16, 17, 17, 18, 0, 40])
              end,
     Name = << <<(pick("abzAZ09.-_"))>> || _ <- lists:seq(1, Length) >>,
     case rand:uniform(24) of
-        1 when Length > 0, not Sound ->
+        1 when Length > 0, Mode =:= free ->
             <<(pick([0, $\s, $/, $:, 128, $\n, 255, $\e])), (binary:part(Name, 1, Length - 1))/binary>>;
-        2 when not Sound -> pick(["eth0", eth0, 7]);
-        3 when not Sound -> <<Name/binary, 0>>;
+        2 when Mode =:= free -> pick(["eth0", eth0, 7]);
+        3 when Mode =:= free -> <<Name/binary, 0>>;
         _ -> Name
     end.
 
@@ -776,7 +782,8 @@ result_value() ->
     case rand:uniform(16) of
         1 -> ok;
         2 -> pick([{ok, []}, {ok, [{nodelay, true}]}, {ok, [{nodelay, false}]}, {ok, [{nodelay, 1}]},
-                   {ok, [{nodelay, true}, {nodelay, true}]}, {ok, [nodelay]}, {ok, x}]);
+                   {ok, [{nodelay, true}, {nodelay, true}]}, {ok, [nodelay]}, {ok, x}, {ok, conn_options()},
+                   {ok, conn_options()}]);
         3 -> {ok, {pick([gen_ip4(), gen_ip4(), {10, 0, 2, 3}]), port(0)}};
         4 -> {ok, {gen_ip6(), 80}};
         5 -> {ok, pick([self(), self(), pid(other_node(), 5), pid(other_node(), 5), sock, make_ref()])};
@@ -799,10 +806,8 @@ expected_result(Kind, Result) ->
 
 result_ok(Kind, ok) ->
     lists:member(Kind, [shutdown, setopts, udp_send, udp_connect, echo_send, close]);
-result_ok(getopts, {ok, []}) ->
-    true;
-result_ok(getopts, {ok, [{nodelay, Boolean}]}) ->
-    is_boolean(Boolean);
+result_ok(getopts, {ok, Options}) ->
+    conn_options_ok(Options);
 result_ok(Kind, {ok, {Ip, Port}}) ->
     lists:member(Kind, [sockname, peername]) andalso ip4(Ip) andalso within(Port, 0, 16#ffff);
 result_ok({accept, Node}, {ok, Conn}) ->
@@ -934,3 +939,27 @@ garbage_term(Depth) ->
     end.
 
 pick(List) -> lists:nth(rand:uniform(length(List)), List).
+
+%% The connection's own options as the protocol takes them, restated here as the oracle:
+%% `nodelay` a boolean, a buffer's size a signed 32-bit integer and `tos` a byte, each named
+%% at most once in a proper list.
+conn_options_ok(Options) ->
+    try length(Options) of
+        Length ->
+            Length =:= length(lists:ukeysort(1, [O || {_, _} = O <- Options]))
+                andalso lists:all(fun conn_option_ok/1, Options)
+    catch
+        error:badarg -> false
+    end.
+
+conn_option_ok({nodelay, B}) -> is_boolean(B);
+conn_option_ok({Name, N}) when Name =:= recbuf; Name =:= sndbuf -> is_integer(N) andalso within(N, -16#80000000, 16#7fffffff);
+conn_option_ok({tos, T}) -> is_integer(T) andalso within(T, 0, 255);
+conn_option_ok(_) -> false.
+
+%% A list of the connection's options, in and out of their bounds, sometimes with a name
+%% twice.
+conn_options() ->
+    Pool = [{nodelay, pick([true, false, 1])}, {recbuf, pick([1, 65536, 16#7fffffff, 16#80000000, -16#80000000, 0, big])},
+            {sndbuf, pick([4096, -16#80000001, 1.5])}, {tos, pick([0, 255, 256, -1])}, {keepalive, true}],
+    [pick(Pool) || _ <- lists:seq(1, rand:uniform(4))].

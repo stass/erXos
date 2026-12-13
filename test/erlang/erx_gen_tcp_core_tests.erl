@@ -461,9 +461,12 @@ ssl_transport_options_test() ->
     ?assertEqual({error, einval}, erx_gen_tcp_core:options([binary, {header, 4}])).
 
 listen_options_test() ->
-    ?assertEqual({ok, (own())#{active => true}, [{backlog, 8}, {reuseaddr, true}, {nodelay, true}]},
+    %% The listener's `reuseaddr` is shown by its sockets too; it forwards no buffer size or TOS.
+    ?assertEqual({ok, (own())#{active => true, reuseaddr => true}, [{backlog, 8}, {reuseaddr, true}, {nodelay, true}]},
                  erx_gen_tcp_core:listen_options([{backlog, 8}, binary, {nodelay, true}, {reuseaddr, true}])),
-    ?assertEqual({error, einval}, erx_gen_tcp_core:listen_options([{keepalive, true}])).
+    ?assertMatch({ok, #{keepalive := true}, []}, erx_gen_tcp_core:listen_options([{keepalive, true}])),
+    ?assertEqual({error, einval}, erx_gen_tcp_core:listen_options([{recbuf, 4096}])),
+    ?assertEqual({error, einval}, erx_gen_tcp_core:listen_options([{keepalive, 1}])).
 
 %% The local address of a listen or an open, in every spelling stock's inet takes
 %% (inet:translate_ip/2): `any` and `{0, 0, 0, 0}` are the wildcard, `loopback` is

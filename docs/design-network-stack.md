@@ -5895,9 +5895,10 @@ which its send buffer's reservation covers.
 
 | Options | Where they act |
 | --- | --- |
-| `nodelay`, `keepalive`, `linger`, `sndbuf`, `recbuf`, `tos`, `tclass`, `reuseaddr`, `reuseport`, `ipv6_v6only`, `{congestion, Name}`, `{loss, Name}`, the `raw` options FreeBSD's `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT` and `TCP_MAXSEG` map to | the socket's state, read by its step |
-| `active`, `mode`, `binary`, `list`, `header`, `packet`, `packet_size`, `line_delimiter`, `deliver`, `buffer`, `exit_on_close`, `show_econnreset`, `send_timeout`, `send_timeout_close` | the socket process: how it presents data to its owner, its credit, and how long a `send` waits for send credit |
-| `high_watermark`, `low_watermark`, `delay_send`, `priority` | the socket process keeps them to show them, and they change nothing |
+| `nodelay`, `sndbuf`, `recbuf`, `tos`, `tclass`, `reuseaddr` and `reuseport` at a bind, `ipv6_v6only`, `{congestion, Name}`, `{loss, Name}`, the `raw` options FreeBSD's `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT` and `TCP_MAXSEG` map to | the socket's state, read by its step |
+| `active`, `mode`, `binary`, `list`, `header`, `packet`, `packet_size`, `line_delimiter`, `deliver`, `buffer`, `exit_on_close`, `send_timeout`, `send_timeout_close` | the socket process: how it presents data to its owner, its credit, and how long a `send` waits for send credit |
+| `high_watermark`, `low_watermark`, `high_msgq_watermark`, `low_msgq_watermark`, `delay_send`, `priority`, `keepalive`, a connection's `reuseaddr`, `multicast_if` | the socket process keeps them to show them, and they change nothing |
+| `linger`, `dontroute`, `show_econnreset` | the socket process takes each only at the value that states what the socket does |
 | `broadcast`, `multicast_*`, `add_membership`, `drop_membership` | `broadcast` acts; the multicast options act through `erx_mcast` ([Scope](#scope)) |
 | `fd`, `netns`, `bind_to_device`, other `raw` options | `{error, enotsup}` |
 
@@ -5940,9 +5941,70 @@ it to `getopts`, and they change no byte on the wire:
   driver does on a system without it, macOS among them (`inet_drv.c`,
   `INET_OPT_PRIORITY`).
 
+* `high_msgq_watermark` and `low_msgq_watermark` bound the port's queue
+  of messages from senders; a `send` to erXos's socket process is a
+  call that waits for send credit, so there is no such queue to bound.
+* `keepalive` is `SO_KEEPALIVE`. The connection probes every idle
+  connection, as FreeBSD does by default (`tcp_always_keepalive` 1,
+  `tcp_timer.c`), so the value is kept and shown: `true` adds nothing
+  and `false` stops no probe, as on FreeBSD.
+* A connection's `reuseaddr`, and `multicast_if`, act on no segment of a
+  connection already bound; an accepted socket shows its listener's
+  `reuseaddr`, as FreeBSD's accepted socket takes its listener's
+  `so_options`.
+
 What it costs: a program that tunes the watermarks to bound its own
 memory gets no tuning, and one that measured busy-port behaviour
-measures the send buffer's instead. Neither runs in the tree.
+measures the send buffer's instead. Neither runs in the tree. A program
+that turns `keepalive` off to keep an idle connection silent still
+probes after two hours, as it does on FreeBSD.
+
+**Options taken at what the socket does.** Three options state a
+behaviour the socket has one of: it routes every packet, closes in the
+background with nothing lingering, and shows a peer's reset as `closed`.
+`getopts` answers `{dontroute, false}`, `{linger, {false, T}}` and
+`{show_econnreset, false}`, and `setopts` takes those values and refuses
+any other with `einval`: a route only to the link, a lingering or an
+aborting close and a reset shown as `econnreset` are not built, and a
+socket that took them would answer `ok` and do otherwise. What it
+costs: a caller that sets one of them gets an error where stock answers
+`ok`. Nothing in the tree sets them.
+
+**The connection's own options.** `nodelay`, `recbuf`, `sndbuf` and `tos`
+are the connection's (`erx_tcp_conn`), one list both domains check
+against (`erx_tcp_conn_opts`): the socket process forwards them, the
+network domain admits a `setopts` or `getopts` only in their shapes, and
+the socket process admits only them in an answer. Each value is taken as
+stock's inet driver hands it on, its low 32 bits, signed.
+
+* `recbuf` and `sndbuf` set the buffer's high watermark and end its
+  autosizing, as `SO_RCVBUF` and `SO_SNDBUF` clear `SB_AUTOSIZE`
+  (`sbsetopt`, `uipc_sockbuf.c`). A size below 1, past `sb_max`
+  (1,864,135 bytes, `SB_MAX` less the mbuf share) or past what the
+  grant's `buffers` limit admits ([Sockets act for one domain](#sockets-act-for-one-domain))
+  leaves the buffer as it was and is answered `ok`, as `sbsetopt` fails
+  with `EINVAL` or `ENOBUFS` and stock's driver answers `ok` over a
+  failed `setsockopt`; `getopts` shows the size the buffer has. So no
+  value lets a domain pin more memory in the network domain than its
+  `buffers` limit, and no single buffer exceeds `sb_max`. The grant keeps
+  the most a buffer was ever reserved at, until the connection gives
+  both buffers back: a buffer made smaller may still hold what it took
+  in at the larger size, since the send credit already granted is spent
+  and the receive window already advertised never shrinks, so the
+  grant's account covers every byte the connection can hold. What it
+  costs: shrinking a buffer frees nothing for the domain's other sockets
+  until the connection ends, where FreeBSD's `chgsbsize` gives the
+  difference back at once. A connect's sizes are set before its SYN;
+  unlike stock, `recbuf` does not raise `buffer`.
+* `tos` is the TOS byte of every IPv4 packet the connection sends from
+  then on, and the traffic class of an IPv6 one, with the stack's own
+  ECN field in its low two bits. A value past 255 is refused with
+  `einval` and a negative one taken as its low byte, as stock takes them.
+* A listener keeps no size or TOS for the connections it hands out: it
+  refuses `recbuf`, `sndbuf` and `tos` at `listen` and in `setopts`
+  with `einval`, and its `getopts` of one is `{error, enotsup}`, never a
+  list without it, where FreeBSD's listener keeps the sizes for the
+  sockets it accepts.
 `deliver` acts: under `{deliver, port}` a delivery is
 `{S, {data, List}}`, a list in every mode, instead of `{tcp, S, Data}`, as stock's inet shows
 it, and `controlling_process/2` moves those messages too; the end and the
