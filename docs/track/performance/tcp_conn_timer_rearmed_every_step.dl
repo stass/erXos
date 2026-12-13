@@ -1,19 +1,25 @@
 item(id: :tcp_conn_timer_rearmed_every_step, title: "network, a connection's timer re-armed on every TCP step", severity: :low) {
   body(text: """
-    **network, `erx_net_clock:arm_by/2` re-arms a connection's timer on every TCP step.** An answer makes
-    2.06 steps and starts and cancels 2.06 timers. A hack that keeps the pending timer when the next
-    deadline is later or gone, and re-arms only when it moves earlier, starts 0.14 timers an answer and
-    saves 1.1 and 2.7 us an answer in two boots (about 3 to 8 % of the network domain's 32 us), at the
-    price of 0.09 more empty steps an answer (a kept timer fires as a stale hint) and a failing
-    `erx_net_effect_test:later_deadline_no_hint`, which states that a later deadline sends no hint
-    (QEMU 11.1.3 HVF, one CPU, Apple M3 Max, wrk -t4 -c64;
-    `~/erxos-history/bench-investigations/2026-12-12-tcp-hacks`, hack h2). A phase probe of the
-    connection's step agrees: every step does one `erlang:cancel_timer/2` and one
-    `erlang:send_after/4` (`erx_net_clock.erl:86-93`, `:111`), 2.01 each an answer, about 3.0 us raw
-    an answer for 59 reductions, the costliest phase per reduction of the step (record
-    ~/erxos-history/bench-investigations/2026-12-12-tcp-step-phases/README.md (erxos-history commit cfc636ba)). Settled by a design review of
-    the deadline-hint semantics, whether a stale hint is part of `erx_net`'s contract (the app is usable
-    outside erXos) or only the test's choice, and then by the same two-boot measurement on the Pi 4.
+    **network, `erx_net_clock:arm_by/2` re-armed a connection's timer on every TCP step.** An answer
+    made 2.06 steps and started and cancelled 2.06 timers. The clock now keeps the pending timer when
+    a deadline moves later or goes away and moves it only when a deadline comes earlier
+    ([Deadlines, not timers](design-network-stack.md)); a kept timer's hint finds nothing due (0.09 more
+    empty steps an answer).
+
+    Measured on an Apple M3 Max, QEMU 11.1.3 under HVF, an httpd in root's session on the JIT, the
+    network domain on BeamAsm with one scheduler, `wrk -t4 -c64 -d150s` keep-alive GET `/body`
+    (1,024-byte body), median of 3 windows of the same boot, the branch's clock against master's
+    re-arm rule switched in the same image (`~/erxos-history/bench-investigations/2026-12-12-lazy-timer`):
+
+    | CPUs | answers/s, branch | answers/s, master | network-domain busy us/answer, branch | master |
+    |---|---|---|---|---|
+    | 2 (network domain alone on CPU 1) | 42,584 | 35,799 | 19.93 | 24.25 |
+    | 1 | 22,290 | 21,668 | 25.06 | 26.34 |
+
+    At 2 CPUs the network domain is the bottleneck: 4.3 us (18 %) less busy time and 19 % more
+    answers a second. At 1 CPU the gain is 1.3 us (5 %) and 2.9 % more answers, inside the windows'
+    ranges (21,815-22,797 against 21,218-22,181).
     """).
   see(target: "docs/design-network-stack.md").
+  closed(as: :done, note: "commit e40b2bfa10 (branch net-conn-lazy-timer): erx_net_clock keeps the pending timer when a deadline moves later; numbers in the body").
 }

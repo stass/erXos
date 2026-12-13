@@ -1,0 +1,13 @@
+item(id: :timer_count_test_counts_every_process, title: "network, the timer-count test counts every process's timer calls", severity: :low) {
+  body(text: """
+    **network, `erx_tcp_conn_tests:keep_alive_answers_keep_one_timer` counts the timer calls of every
+    process, not the connection's.** The test ([Deadlines, not timers](design-network-stack.md)) turns on
+    `call_count` tracing of `erlang:send_after/4`, `erlang:cancel_timer/2` and `erx_net_clock:hinted/1`
+    node-wide and compares `starts + cancels` with `3 * (hints + 1)`, so a timer call another process
+    makes in the window (the test's own socket, a neighbouring case's leftover timer) is counted as the
+    connection's, and a hint another process takes raises the allowance. Settled by a test in which a
+    second process calls `erx_net_clock:arm_by/2` meanwhile and which fails when the second process's
+    calls are included, by counting only the connection's calls (a `call_time` or trace on its pid).
+    """).
+  see(target: "docs/design-network-stack.md").
+}
