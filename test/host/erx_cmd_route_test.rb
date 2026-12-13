@@ -24,8 +24,8 @@ class ErxCmdRouteTest < Minitest::Test
   WRITE = 'changed(outcome(Request, Write(ctl_line(Request))), Ctx);'
   RETRY = 'changed(outcome(Request, case Write(ctl_line(Request)) of unknown -> Write(ctl_line(Request)); ' \
           'Answer -> Answer end), Ctx);'
-  MASKED = '{masked(address(Address), plen(Len)), plen(Len), false, Address}'
-  UNMASKED = '{address(Address), plen(Len), false, Address}'
+  MASKED = '{masked(Prefix, Plen), Plen, false, Address}'
+  UNMASKED = '{Prefix, Plen, false, Address}'
 
   def test_route_and_netstat_cases_pass_under_eunit
     output, status = eunit({})

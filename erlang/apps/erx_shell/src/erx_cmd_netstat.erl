@@ -11,7 +11,7 @@ interface, with its gateway, metric and source. Any holder of `net` may read it.
 
 The layout is FreeBSD's: `Routing tables`, then for each family that has a route a
 blank line, `Internet:` or `Internet6:`, the column heads and a line per route, sorted
-by prefix and length as FreeBSD's tree walk orders them. The destination column is 18
+by prefix, then length. The destination column is 18
 wide for IPv4 and 33 for IPv6, the gateway column 18 and 29, flags 6 and the interface
 12, right-aligned and cut at 12, each column followed by a space and each text wider
 than its column pushing the next one right, as p_sockaddr's protrusion does
@@ -23,8 +23,8 @@ interface's index, which erXos interfaces do not have. The flags are `U` for eve
 route, `G` for one through a gateway, `H` for a host route, and `S` for a `static` or
 `manual` route; an address's own subnet route (`connected`) and a lease's or a router
 advertisement's carry no `S`, where FreeBSD marks `dhclient`'s routes `S` too. There is
-no `Expire` value, since no route of the table expires. A link-local IPv6 prefix is
-printed without FreeBSD's `%IFNAME` scope.
+no `Expire` value, since no route of the table expires. A link-local IPv6 prefix or
+gateway is printed without FreeBSD's `%IFNAME` scope.
 
 The rows are the interfaces' published routes and nothing else: `route get` of an
 address of the stack answers a host route on `lo0` that no interface publishes, and

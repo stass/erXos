@@ -26,7 +26,7 @@ gateway that is no four-part address is `route: bad address: X`, status 68 (EX_N
 route.c:1339, :1373), and a length off 0 to 32 `route: bad mask length: N`, 68
 (route.c:1341-1342). The commands and modifiers route(8) has and erXos does not
 (`change`, `flush`, `monitor`, `-fib`, `-iface`, `-inet6`, the metric and flag
-modifiers, and the others in `?UNSUPPORTED`) are `route: WORD: not supported`, status 64
+modifiers, the flags `-d`, `-q`, `-t` and `-v`, and the others in `?UNSUPPORTED`) are `route: WORD: not supported`, status 64
 (EX_USAGE). `-n` prints `0.0.0.0` where route(8) prints `default`; no name is ever
 resolved, so the two differ only there. `-4` and `-inet` name the one family there is.
 
@@ -83,8 +83,12 @@ as typed for its line, or the route a destination takes.
                       <<"-sendpipe">>, <<"-ssthresh">>, <<"-rtt">>, <<"-rttvar">>, <<"-weight">>,
                       <<"-lock">>, <<"-lockrest">>, <<"-blackhole">>, <<"-reject">>, <<"-static">>,
                       <<"-nostatic">>, <<"-proto1">>, <<"-proto2">>, <<"-proto3">>, <<"-llinfo">>,
-                      <<"-xresolve">>, <<"-sticky">>, <<"-nosticky">>, <<"-sa">>, <<"-genmask">>]).
+                      <<"-xresolve">>, <<"-sticky">>, <<"-nosticky">>, <<"-sa">>, <<"-genmask">>, <<"-dst">>,
+                      <<"-gateway">>, <<"-proxy">>, <<"-d">>, <<"-q">>, <<"-t">>, <<"-v">>]).
 -define(EX_NOHOST, <<"68">>).
+%% How long a write to ctl waits for its answer before it is `unknown`
+%% (docs/design-network-stack.md, "Concurrency and failure").
+-define(WRITE_WAIT, 2000).
 -define(EX_USAGE, <<"64">>).
 -define(FAILED, {error, {reported, <<"1">>}}).
 -define(NOT_FOUND, {error, {reported, <<"255">>}}).
@@ -96,7 +100,7 @@ as typed for its line, or the route a destination takes.
 
 -doc false.
 run(Args, Ctx) ->
-    run(Args, Ctx, #{write => fun(Line) -> erx_svc_client:command(<<"network">>, Line, ?ERX_SVC_WAIT_MAX) end,
+    run(Args, Ctx, #{write => fun(Line) -> erx_svc_client:command(<<"network">>, Line, ?WRITE_WAIT) end,
                      call => fun erx_inet:call/1}).
 
 -doc """
@@ -137,13 +141,13 @@ got(_Dst, {error, Reason}, _Options, Ctx) ->
     ?NOT_FOUND.
 
 refused({unsupported, Word}, Ctx) ->
-    erx_cmd:diagnostic(Ctx, [<<"route: ">>, erx_text:escape_field(Word), <<": not supported">>]),
+    erx_cmd:diagnostic(Ctx, [<<"route: ">>, Word, <<": not supported">>]),
     {error, {reported, ?EX_USAGE}};
 refused({bad_address, Text}, Ctx) ->
-    erx_cmd:diagnostic(Ctx, [<<"route: bad address: ">>, erx_text:escape_field(Text)]),
+    erx_cmd:diagnostic(Ctx, [<<"route: bad address: ">>, Text]),
     {error, {reported, ?EX_NOHOST}};
 refused({bad_mask, Text}, Ctx) ->
-    erx_cmd:diagnostic(Ctx, [<<"route: bad mask length: ">>, erx_text:escape_field(Text)]),
+    erx_cmd:diagnostic(Ctx, [<<"route: bad mask length: ">>, Text]),
     {error, {reported, ?EX_NOHOST}}.
 
 %%% The command line
@@ -208,12 +212,12 @@ unsupported(Word) ->
 
 change(Kind, Dst, GatewayText) ->
     {Prefix, Plen, Host, DestText} = destination(Kind, Dst),
-    Gateway = case GatewayText of
-                  none -> none;
-                  _ -> address(GatewayText)
-              end,
+    {Gateway, Typed} = case GatewayText of
+                           none -> {none, <<>>};
+                           _ -> {address(GatewayText), GatewayText}
+                       end,
     #{prefix => Prefix, plen => Plen, host => Host, gateway => Gateway, dest_text => DestText,
-      gateway_text => case GatewayText of none -> <<>>; _ -> GatewayText end}.
+      gateway_text => Typed}.
 
 %% A destination's prefix, length, whether it is a host, and its text as route(8)
 %% prints it: up to its `/LEN`.
@@ -225,7 +229,11 @@ destination(Kind, Text) ->
     case binary:split(Text, <<"/">>) of
         [Address] when Kind =/= net -> {address(Address), 32, true, Address};
         [_Address] -> refuse(usage);
-        [Address, Len] when Kind =/= host -> {masked(address(Address), plen(Len)), plen(Len), false, Address};
+        [Address, Len] when Kind =/= host ->
+            %% The address is judged before the length, as route(8) does (route.c:1339-1342).
+            Prefix = address(Address),
+            Plen = plen(Len),
+            {masked(Prefix, Plen), Plen, false, Address};
         [_Address, _Len] -> refuse(usage)
     end.
 

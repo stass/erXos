@@ -2804,6 +2804,13 @@ and costs a FreeBSD user only an option erXos does not have:
   takes no second path (route_ctl.c:191-202, :837-862); it breaks
   nothing that relied on the refusal, and lets root override a route
   a DHCP server put on the link;
+* `route` resolves no names, so `route get` and `netstat -r` print
+  addresses with or without `-n`, `default` aside; its lines leave out
+  the ` fib 0` FreeBSD prints before a refusal's reason; `route get`
+  prints no `PINNED` flag; and it refuses with a usage error the forms
+  FreeBSD reads loosely: `-host` with `/LEN`, both `-host` and `-net`,
+  `get` of a prefix, and joined options; it breaks a script that
+  parses those lines or relies on those forms;
 * IPv4 only; an IPv6 route is refused with `-inet6: not supported`;
 * `netstat -rn` prints a link-local IPv6 prefix without FreeBSD's
   `%IFNAME` scope, and lists no host route of a stack address on

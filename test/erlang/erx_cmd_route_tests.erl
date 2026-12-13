@@ -51,6 +51,9 @@ refusals_test_() ->
      ?_assertEqual({error, {bad_address, <<"default">>}}, Parse([<<"add">>, <<"1.1.1.1">>, <<"default">>])),
      ?_assertEqual({error, {bad_mask, <<"33">>}}, Parse([<<"add">>, <<"10.0.0.0/33">>, <<"10.0.2.2">>])),
      ?_assertEqual({error, {bad_mask, <<"x">>}}, Parse([<<"add">>, <<"10.0.0.0/x">>, <<"10.0.2.2">>])),
+     %% The address is judged before the length, as route(8) judges them.
+     ?_assertEqual({error, {bad_address, <<"10.1">>}}, Parse([<<"add">>, <<"10.1/40">>, <<"10.0.2.2">>])),
+     ?_assertEqual({error, {unsupported, <<"-q">>}}, Parse([<<"-q">>, <<"add">>, <<"1.1.1.1">>, <<"10.0.2.2">>])),
      ?_assertEqual({error, {unsupported, <<"-iface">>}}, Parse([<<"add">>, <<"1.1.1.1">>, <<"-iface">>, <<"wlan0">>])),
      ?_assertEqual({error, {unsupported, <<"-inet6">>}}, Parse([<<"add">>, <<"-inet6">>, <<"::1">>, <<"::2">>])),
      ?_assertEqual({error, {unsupported, <<"flush">>}}, Parse([<<"flush">>])),
