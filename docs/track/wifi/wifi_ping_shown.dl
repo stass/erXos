@@ -3,4 +3,5 @@ item(id: :wifi_ping_shown, title: "how the wifi criterion's ping is shown on ope
   asks(question: "The test AP drops ICMP echo to itself on its open networks (SD-test-open, "
                  "SD-test-5G-open; WPA2 SD-test answers): which host does the criterion's ping "
                  "reach over wlan0, and how (ping -S exists; a host route needs route add)?").
+  closed(as: :done, note: "decided 2026-12-13: on an open network the criterion's ping reaches google.com over wlan0 (the gateway answers on WPA2 SD-test); design-wifi.md's board checklist, under Verification, names the target").
 }

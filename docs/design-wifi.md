@@ -4485,7 +4485,9 @@ chosen. Fuchsia drives an access point from its tests the same way
 profile: W0's and W1's log lines; no scan before a country
 (`no_country` at `/svc/wifi`); a scan listing the test access point with
   its verdict; DHCP, ping and TCP under `open`, across a
-rekey under `wpa2-rekey`, and under `wpa3`; `secret_failed` and recovery
+rekey under `wpa2-rekey`, and under `wpa3`, a ping under `open` reaching
+`google.com` over `wlan0`, since an access point may drop ICMP echo
+to itself on an open network, as the lab's does; `secret_failed` and recovery
 under `wpa2-wrong`; the mark under `transition-td`; the accepting BSS
 under `twin`; under `wpa3`, the link surviving the unprotected and
 replayed frames and rejoining after the protected deauthentication,
