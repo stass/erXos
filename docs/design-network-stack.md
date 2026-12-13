@@ -5925,8 +5925,8 @@ it to `getopts`, and they change no byte on the wire:
 * `delay_send` lets the driver gather small sends into one write. Each
   `send` is already one message to the connection, which segments by
   `nodelay` and the window, so the value is kept and shown only.
-* `priority` is `SO_PRIORITY`, which FreeBSD lacks: it is taken and
-  shows 0, as the driver does on a system without it (`inet_drv.c`,
+* `priority` is Linux's `SO_PRIORITY`: it is taken and shows 0, as the
+  driver does on a system without it, macOS among them (`inet_drv.c`,
   `INET_OPT_PRIORITY`).
 
 What it costs: a program that tunes the watermarks to bound its own
@@ -5935,7 +5935,9 @@ measures the send buffer's instead. Neither runs in the tree.
 `deliver` acts: under `{deliver, port}` a delivery is
 `{S, {data, List}}`, a list in every mode, instead of `{tcp, S, Data}`, as stock's inet shows
 it, and `controlling_process/2` moves those messages too; the end and the
-passive notice are the same under both.
+passive notice are the same under both. A passive `recv` under
+`{deliver, port}` is answered as under `term`, where stock's driver
+leaves it unanswered, past its timeout too.
 
 **Statistics.** `inet:getstat/1,2` is answered by the socket process
 from what it counts, as stock's inet driver counts at its port

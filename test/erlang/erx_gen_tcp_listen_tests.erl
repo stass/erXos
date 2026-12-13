@@ -192,8 +192,6 @@ scenario(#{listen := Listen, connect := Connect}) ->
     {ok, C8} = Connect(Port8, [binary, {active, false}]),
     {ok, A8} = gen_tcp:accept(L8, ?WAIT),
     SetMarks = fun(Opts) -> {inet:setopts(C8, Opts), inet:getopts(C8, Marks)} end,
-    DeliverPort = [inet:setopts(A8, [{deliver, port}, {active, once}]), gen_tcp:send(C8, <<"dist">>),
-            receive {A8, {data, Dist}} -> Dist after ?WAIT -> none end],
     Otp = [{each_taken, Taken},
            {kept_listener, inet:getopts(L8, Kept)},
            {kept_accepted, inet:getopts(A8, Kept)},
@@ -205,10 +203,29 @@ scenario(#{listen := Listen, connect := Connect}) ->
            {watermark_bad_value, inet:setopts(C8, [{high_watermark, big}])},
            {priority_set, {inet:setopts(C8, [{priority, 6}]), inet:getopts(C8, [priority])}},
            {deliver_bad_value, inet:setopts(C8, [{deliver, foo}])},
-           {delay_send_bad_value, inet:setopts(C8, [{delay_send, 1}])},
-           {deliver_port, DeliverPort}],
+           {delay_send_bad_value, inet:setopts(C8, [{delay_send, 1}])}],
+    DeliverPort = [inet:setopts(A8, [{deliver, port}, {active, once}]), gen_tcp:send(C8, <<"dist">>),
+            receive {A8, {data, Dist}} -> Dist after ?WAIT -> none end],
+    %% Port deliveries in a packet mode under `{active, 2}`, moved to a new owner with the
+    %% data, which controlling_process/2 moves as stock does (the passive notice it leaves).
+    Self = self(),
+    Helper = spawn(fun() -> receive go -> Self ! {port_moved, collect(A8, 2)} end end),
+    PortMoved = [inet:setopts(A8, [{packet, 2}]), gen_tcp:send(C8, <<0, 2, "ab", 0, 1, "c">>),
+                 inet:setopts(A8, [{active, 2}]), queued(A8), gen_tcp:controlling_process(A8, Helper),
+                 begin Helper ! go, receive {port_moved, MovedMsgs} -> MovedMsgs after ?WAIT -> none end end],
+    PortSteps = [{deliver_port, DeliverPort}, {deliver_port_moved, PortMoved}],
     _ = [gen_tcp:close(S) || S <- [C, L, L4, C5, L5, C6, A6, L6, L7, C8, A8, L8]],
-    lists:append([Listening, Accepted, Moved, MovedListener, Closed, ListenTime, HalfClosed, Stats, OnClose, Otp]).
+    lists:append([Listening, Accepted, Moved, MovedListener, Closed, ListenTime, HalfClosed, Stats, OnClose, Otp,
+                  PortSteps]).
+
+%% The next N messages of S under `{deliver, port}`, with no socket in them.
+collect(_S, 0) -> [];
+collect(S, N) ->
+    receive
+        {S, {data, Data}} -> [{data, Data} | collect(S, N - 1)];
+        {tcp_passive, S} -> [tcp_passive | collect(S, N - 1)]
+    after ?WAIT -> [timeout]
+    end.
 
 %% Accepts one connection on L and sends back what each recv takes until the peer's end;
 %% answers the bytes echoed and the close's answer, or the first call that failed.
@@ -316,7 +333,7 @@ queued(S) ->
 
 queued(S, Deadline) ->
     {messages, Messages} = process_info(self(), messages),
-    case [M || {tcp, Sock, _} = M <- Messages, Sock =:= S] of
+    case [M || M <- Messages, element(1, M) =:= tcp andalso element(2, M) =:= S orelse element(1, M) =:= S] of
         [_ | _] -> true;
         [] ->
             case erlang:monotonic_time(millisecond) < Deadline of

@@ -126,9 +126,6 @@ within the credit it granted; release/1 presents what was held to the new owner.
 %% stock's TCP_MAX_PACKET_SIZE (inet_drv.c): the longest recv, the largest `buffer`, the
 %% longest packet, and the most credit outstanding.
 -define(MAX_RECV, 67108864).
-%% stock's inet driver's defaults (INET_HIGH_WATERMARK, INET_LOW_WATERMARK in inet_drv.c).
--define(HIGH_WATERMARK, 8192).
--define(LOW_WATERMARK, 4096).
 %% The most send credit outstanding: more than the largest send buffer FreeBSD's sbreserve
 %% allows (sb_max_adj, about 1.78 MiB).
 -define(MAX_SEND_CREDIT, 2097152).
@@ -148,15 +145,16 @@ send waits and what its deadline does.
                  send_timeout := timeout(), send_timeout_close := boolean(),
                  exit_on_close := boolean(), deliver := term | port,
                  high_watermark := watermark(), low_watermark := watermark(),
-                 delay_send := boolean(), priority := 0}.
+                 delay_send := boolean()}.
 
 %% The options the socket process keeps only to show them: they change nothing it does
 %% (docs/design-network-stack.md, "Options"). A watermark is kept as stock's inet driver
 %% keeps it, a signed 32-bit value with below 0 taken as 0; the connection's send buffer,
-%% not a watermark, decides when a send waits. `priority` is always 0.
+%% not a watermark, decides when a send waits. Their defaults are stock's inet driver's
+%% (INET_HIGH_WATERMARK and INET_LOW_WATERMARK in inet_drv.c).
 -type kept() :: #{high_watermark := watermark(), low_watermark := watermark(),
-                  delay_send := boolean(), priority := 0}.
--define(KEPT, [high_watermark, low_watermark, delay_send, priority]).
+                  delay_send := boolean()}.
+-define(KEPT_DEFAULTS, #{high_watermark => 8192, low_watermark => 4096, delay_send => false}).
 -type watermark() :: 0..2147483647.
 
 %% What a send's deadline does, fixed when the send is taken: none, answer the rest, or
@@ -293,10 +291,10 @@ release(C) ->
 -doc "As options/2 over stock's defaults: a list, active socket with no packet framing.".
 -spec options([term()]) -> {ok, own(), [{nodelay, boolean()}]} | {error, einval}.
 options(Opts) ->
-    options(Opts, #{mode => list, active => true, packet => raw, packet_size => 0, buffer => ?TARGET,
-                    send_timeout => infinity, send_timeout_close => false, exit_on_close => true,
-                    deliver => term, high_watermark => ?HIGH_WATERMARK, low_watermark => ?LOW_WATERMARK,
-                    delay_send => false, priority => 0}).
+    Presenting = #{mode => list, active => true, packet => raw, packet_size => 0, buffer => ?TARGET,
+                   send_timeout => infinity, send_timeout_close => false, exit_on_close => true,
+                   deliver => term},
+    options(Opts, maps:merge(?KEPT_DEFAULTS, Presenting)).
 
 -doc """
 Splits `gen_tcp`'s options `Opts` into the socket process's own, applied over `Own`,
@@ -346,9 +344,9 @@ option({high_watermark, N}, #{low_watermark := Low} = Own) when is_integer(N) ->
 option({low_watermark, N}, #{high_watermark := High} = Own) when is_integer(N) ->
     Low = watermark(N),
     keep(low_watermark, Low, Own#{high_watermark := max(High, Low)});
-%% `priority` is taken and shows 0, as stock's inet driver does on a system with no
-%% SO_PRIORITY, FreeBSD and macOS among them (inet_drv.c, INET_OPT_PRIORITY).
-option({priority, N}, Own) when is_integer(N) -> keep(priority, 0, Own);
+%% `priority` is taken and shows 0 (values/2), as stock's inet driver does on a system with
+%% no SO_PRIORITY, macOS among them (inet_drv.c, INET_OPT_PRIORITY).
+option({priority, N}, Own) when is_integer(N) -> {own, Own};
 option({delay_send, B}, Own) when is_boolean(B) -> keep(delay_send, B, Own);
 option(inet, Own) -> {own, Own};
 %% `{header, 0}`, no list header, is stock's default and changes no delivery; ssl sets it
@@ -589,7 +587,7 @@ fresh(Sock, #{mode := Mode, active := Active, packet := Packet, packet_size := S
               exit_on_close := ExitOnClose, deliver := Deliver} = Own) ->
     #core{sock = Sock, mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer,
           send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose,
-          deliver = Deliver, kept = maps:with(?KEPT, Own),
+          deliver = Deliver, kept = maps:with(maps:keys(?KEPT_DEFAULTS), Own),
           waiting = queue:new(), sends = queue:new(), recvs = queue:new()}.
 
 set_own(#{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer,
@@ -597,18 +595,18 @@ set_own(#{mode := Mode, active := Active, packet := Packet, packet_size := Size,
           exit_on_close := ExitOnClose, deliver := Deliver} = Own, C) ->
     %% A packet in progress is framed again only under new framing options.
     Wait = case C of
-               #core{packet = Packet, packet_size = Size, buffer = Buffer, wait = Kept} -> Kept;
+               #core{packet = Packet, packet_size = Size, buffer = Buffer, wait = Waiting} -> Waiting;
                _ -> none
            end,
     C#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer, wait = Wait,
            send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose,
-           deliver = Deliver, kept = maps:with(?KEPT, Own)}.
+           deliver = Deliver, kept = maps:with(maps:keys(?KEPT_DEFAULTS), Own)}.
 
 %% The values of the named options Known holds, in the order asked, as stock shows them:
 %% no packet framing is `{packet, 0}`.
-%% `header` is always 0, the only length option/2 takes.
+%% `header` is always 0, the only length option/2 takes, and `priority` 0, which it ignores.
 values(Names, Known) ->
-    Shown = Known#{header => 0},
+    Shown = Known#{header => 0, priority => 0},
     [{Name, shown(Name, Value)} || Name <- Names, {ok, Value} <- [maps:find(Name, Shown)]].
 
 shown(packet, raw) -> 0;
@@ -875,9 +873,9 @@ present(C, Acts) ->
     {C, Acts}.
 
 %% A delivery's message: `{tcp, S, Data}` in the socket's mode, or under `{deliver, port}`
-%% `{S, {data, List}}` in every mode, as stock's inet driver gives a port's own data
-%% (inet_port_binary_data in inet_drv.c, a port opened without `binary`); only data
-%% changes, the end and the passive notice are the same under both.
+%% `{S, {data, List}}` in every mode, as stock's inet driver shows it (seen on stock and
+%% pinned by erx_gen_tcp_listen_tests; inet_port_data and inet_port_binary_data in
+%% inet_drv.c); only data changes, the end and the passive notice are the same under both.
 delivery(term, Mode, Sock, Data) -> {tcp, Sock, data(Mode, Data)};
 delivery(port, _Mode, Sock, Data) -> {Sock, {data, binary_to_list(Data)}}.
 
