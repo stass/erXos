@@ -1,5 +1,36 @@
 item(id: :fd15_ceiling_wording, title: "FD15's CPU-ceiling downside wording", severity: :medium) {
   serves(criterion: "downsides").
+  body(text: """
+    Proposed rewording of FD15's row in design-fiasco.md, "Downsides against erXos's kernel". Its
+    "Fiasco gives instead" cell reads "a group's grant is a record, of which Fiasco honours the CPU set
+    and the slice; its threads run in its home task, and affinity runs a thread on one CPU of its mask,
+    narrowed to its domain's CPU set". Replace that cell with:
+
+    "priority bands with no rank among the configured domains, CPU sets and thread limits ([Threads,
+    bands and stops](#threads-bands-and-stops)); the root service, not Fiasco, applies a domain's CPU set
+    as the ceiling of its threads: at each start and move it hands Fiasco a one-CPU mask, the thread's
+    seat's CPU in its domain's run when the thread's requested mask holds it, else the lowest CPU of that
+    mask within the set, and it refuses a mask that names no CPU of the set with `ERX_EINVAL`; every
+    thread runs with its domain's slice as its quantum; `erx_group_configure` on any group but the root's
+    checks the grant and keeps nothing of it, so a group's own CPU set, quota and slice place and charge
+    no thread; a group's threads run in its home task"
+
+    and add to the downside cell, after "none of them runs ahead of another;": "a thread stays on the one
+    CPU it was given until an affinity request moves it, so it does not move to an idle CPU of its domain's set;".
+    The other cells stay as they are.
+
+    Why: the cell credits Fiasco with honouring a group's CPU set and slice, but Fiasco knows no domain
+    or group and runs a thread wherever its mask says; the root service applies the ceiling, in
+    `service_sched_param` (`liberx/backend/fiasco/service.c:712-721`), from the domain row's run and
+    slice that the domain's grant fixed at creation (`band.c:62-63`, `service_task.c:227`), and refuses
+    a move outside the set (`service.c:752-753`). A group's grant is not even a record: the body checks
+    it and keeps nothing (`body_group.c:39-43`), and only the root's own group keeps a CPU set, for
+    `erx_group_info` (`group.c:189-199`). "One CPU of its mask" also hides which CPU (the seat's,
+    `erx_seat_cpu`, `include/erx/core/seat.h:53-59`) and the consequence a reader needs against "a thread
+    on any CPU of its mask": a thread pinned to one CPU is never moved to an idle one. The prose under
+    "Threads, bands and stops" ("A group's configured CPU set is recorded narrowed to the domain's set")
+    disagrees with `body_group.c` the same way and wants the same correction.
+    """).
   see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
   asks(question: "Accept the proposed rewording of FD15's CPU-ceiling downside row?").
 }
