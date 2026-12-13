@@ -190,8 +190,11 @@ enum { RIGHTS_SLICE_READ, RIGHTS_SLICE_MAP, RIGHTS_PARENT_NO_CHILD, RIGHTS_PAREN
  * server's status is GATE_ENDED with the low bits Fiasco's IPC error for the child's call
  * that carried an item, which the child sends in its last call. GATE_WINDOW_ENTRY is the
  * entry whose slot the server opens a receive window at before every wait, and finds empty
- * after every call, since the wait closes the window first.
+ * after every call, since the wait closes the window first. The child's argument holds its
+ * entry of the gate at SLOT_SHIFT and, at GATE_DEAD_SHIFT, its entry of a second message
+ * gate, whose thread ended before the child started.
  */
+#define GATE_DEAD_SHIFT	32u
 #define GATE_LABEL	UINT64_C(0x0123456789abcde)
 #define GATE_CHILD_LABEL	UINT64_C(9)
 #define GATE_WORD	UINT64_C(0x6a7e000000000000)

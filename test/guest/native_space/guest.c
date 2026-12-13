@@ -1391,7 +1391,8 @@ case_made(void)
 /*
  * Raw calls at a message gate (docs/design-file-requests.md, "Tests", the row "Raw calls at the gate"):
  * a task makes a gate, binds it to its own thread and passes it into a child at CALL
- * alone, which calls through it (MODE_GATE and MODE_CALLER in program.c). The root's own
+ * alone, which calls through it (MODE_GATE and MODE_CALLER in program.c), and is refused
+ * through a gate whose thread has ended. The root's own
  * pass of a gate is refused, since the root's band runs above the base. The transcript
  * shows the status Fiasco gives the child's call whose item met the server's closed
  * window, which the task's status carries below GATE_ENDED.

@@ -25,6 +25,7 @@ module Erx
     END_PATH = 'liberx/backend/fiasco/end.c'
     PARK = 'liberx/backend/core/park_table.c'
     IRQ = 'liberx/backend/fiasco/irq.c'
+    FAULT_GATE = 'liberx/backend/fiasco/fault_gate.c'
     DISPATCHER = 'liberx/backend/fiasco/park.c'
     IRQ_GUEST = 'test/guest/native_irq/guest.c'
     LOCK = 'liberx/backend/fiasco/lock.h'
@@ -326,6 +327,13 @@ module Erx
                    "static const erx_backend_admit_alternative_t wire_gate_call_gate[] = {\n\t{ .type = ERX_K_GATE, .rights = ERX_HR_CALL },\n",
                    "static const erx_backend_admit_alternative_t wire_gate_call_gate[] = {\n\t{ .type = ERX_K_GATE, .rights = 0 },\n"],
              suite: :space, cpus: 1, expected: /space: gate_refusals FAILED/),
+      # The child of gate_calls calls through a gate whose thread has ended (MODE_CALLER).
+      "gate_call's answer for a gate whose thread has ended dropped" =>
+        seed(Plant[FAULT_GATE,
+                   "\tif (message_gate && erx_backend_gate_at(&gates, index)->thread == ERX_BACKEND_GATE_NO_THREAD)\n" \
+                   "\t\treturn (ERX_EDEAD);\n",
+                   "\t(void)message_gate;\n"],
+             suite: :space, cpus: 1, expected: /space: gate_calls FAILED/),
       # The caller rule is a row of the wire (abi/erx_abi.txt, domain_space_create's caller
       # root), generated into the plan the dispatch reads, which is where it is dropped.
       "the root-only check dropped" =>

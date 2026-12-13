@@ -288,7 +288,7 @@ mode_clock(uint64_t argument)
 #define BELL_WAIT_NS	UINT64_C(10000000000)
 #define BELL_STACK_BYTES	16384u
 
-static _Alignas(16) uint8_t bell_stack[BELL_STACK_BYTES];
+static _Alignas(16) uint8_t executor_stack[BELL_STACK_BYTES];
 static _Atomic int64_t bell_result = BELL_RUNNING;
 /* The label the executor waits for, written before it starts. */
 static uint64_t bell_label;
@@ -324,25 +324,35 @@ bell_executor(uint64_t argument)
 	erx_thread_exit();
 }
 
+/*
+ * Creates, unstarted, an executor of this task's home group that runs entry(argument) on
+ * executor_stack, which only one such thread of a task uses, into *thread.
+ */
+static bool
+executor_create(void (*entry)(uint64_t), uint64_t argument, uint64_t *thread)
+{
+	erx_fiasco_start_t start = { 0 };
+	const uint64_t *const words = (const uint64_t *)(const void *)&start;
+
+	start.regs.gpr[0] = argument;
+	start.regs.sp = (uint64_t)(uintptr_t)(executor_stack + sizeof(executor_stack));
+	start.regs.pc = (uint64_t)(uintptr_t)entry;
+	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
+	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
+		(void)erx_utcb_mr_store(erx_utcb_self(), word, words[word]);
+	return (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, ERX_CAP_NULL, ERX_THREAD_CLASS_EXECUTOR, thread) == ERX_OK);
+}
+
 /* From the first thread, a worker, once: starts the executor for label, and returns its result once it has one. */
 static int64_t
 bell_run(uint64_t argument, uint64_t label)
 {
-	erx_fiasco_start_t start = { 0 };
-	const uint64_t *const words = (const uint64_t *)(const void *)&start;
 	const uint64_t deadline = erx_fiasco_clock_ns() + 2 * BELL_WAIT_NS;
 	int64_t result;
 	uint64_t thread;
 
 	bell_label = label;
-	start.regs.gpr[0] = argument;
-	start.regs.sp = (uint64_t)(uintptr_t)(bell_stack + sizeof(bell_stack));
-	start.regs.pc = (uint64_t)(uintptr_t)bell_executor;
-	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
-	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
-		(void)erx_utcb_mr_store(erx_utcb_self(), word, words[word]);
-	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, ERX_CAP_NULL, ERX_THREAD_CLASS_EXECUTOR, &thread) != ERX_OK ||
-	    erx_thread_start(thread) != ERX_OK)
+	if (!executor_create(bell_executor, argument, &thread) || erx_thread_start(thread) != ERX_OK)
 		return (60);
 	while ((result = atomic_load_explicit(&bell_result, memory_order_acquire)) == BELL_RUNNING &&
 	    erx_fiasco_clock_ns() < deadline)
@@ -959,19 +969,65 @@ gate_serve(void)
 	return (item_status <= 0xffff ? GATE_ENDED | (int64_t)item_status : 163);
 }
 
+/* gate_dead's thread's clear word, which its reaper stores 0 to once the thread is deleted. */
+static _Atomic uint32_t gate_dead_word = 1;
+
+/* gate_dead's second thread: bound to the gate across its pass, it ends at once. */
+static void
+gate_dead_thread(uint64_t argument)
+{
+	(void)argument;
+	erx_thread_exit();
+}
+
+/*
+ * A message gate whose thread has ended, for the child to call (MODE_CALLER): bound to a
+ * second thread of this task, as a gate is bound to any thread of its binder's own, and
+ * passed into the child at CALL while bound; the thread then exits, and this returns once
+ * the reaper has deleted it, so every call of the child's comes after the deletion. Its
+ * handle travels in the child's argument without its generation, which is 0 in the
+ * child's fresh table, as for the gate at SLOT_SHIFT. Its
+ * Fiasco gate keeps its reference to the dead thread, which refuses every call. *value is
+ * the child's entry.
+ */
+static int64_t
+gate_dead(uint64_t budget, uint64_t child, uint64_t *value)
+{
+	const uint64_t deadline = erx_fiasco_clock_ns() + CREATOR_WAIT_NS;
+	uint64_t gate, thread;
+
+	if (erx_gate_create(budget, &gate) != ERX_OK || !executor_create(gate_dead_thread, 0, &thread) ||
+	    erx_gate_bind(gate, thread, GATE_LABEL) != ERX_OK)
+		return (168);
+	item_put(0, gate, ERX_HR_CALL);
+	if (erx_cap_pass(ERX_CAP_SELF, child, 1) != ERX_OK)
+		return (169);
+	*value = item_value(0);
+	if (erx_fiasco_thread_set_clear_word(thread, (uint64_t)(uintptr_t)&gate_dead_word) != ERX_OK ||
+	    erx_thread_start(thread) != ERX_OK)
+		return (159);
+	while (atomic_load_explicit(&gate_dead_word, memory_order_acquire) != 0) {
+		if (erx_fiasco_clock_ns() >= deadline)
+			return (149);
+		erx_yield();
+	}
+	return (ERX_OK);
+}
+
 /*
  * A session's file gate, made from this task's own authority (MODE_GATE): a gate the
  * child's space names as its fault gate, and a message gate bound to this thread with
  * GATE_LABEL and passed into the child at CALL alone, after the pass refusals
- * (gate_refusals). A soft IRQ object bound to this thread under the same label is
- * triggered once. The child (MODE_CALLER) calls through the gate; this thread serves the
- * calls and takes the trigger and the child's exit record on the same receive (gate_serve).
+ * (gate_refusals), and a second message gate whose thread has ended (gate_dead). A soft
+ * IRQ object bound to this thread under the same label is triggered once. The child
+ * (MODE_CALLER) calls through the gates; this thread serves the calls and takes the
+ * trigger and the child's exit record on the same receive (gate_serve).
  */
 static int64_t
 mode_gate(uint64_t argument, uint64_t held)
 {
 	const uint64_t slice = argument >> MAKER_SLICE_SHIFT & HANDLE_MASK;
-	uint64_t budget, faults, calls, child, pc, thread, value, bell;
+	uint64_t budget, faults, calls, child, pc, thread, value, dead, bell;
 	int64_t step;
 
 	if (erx_budget_create(held, ERX_BUDGET_WALL, MAKER_PAGES, MAKER_PAGES, &budget) != ERX_OK ||
@@ -983,10 +1039,13 @@ mode_gate(uint64_t argument, uint64_t held)
 	if (step != ERX_OK)
 		return (step);
 	value = item_value(0);
+	step = gate_dead(budget, child, &dead);
+	if (step != ERX_OK)
+		return (step);
 	if (erx_irq_create(budget, 0, ERX_IRQ_SOFT, 0, &bell, NULL) != ERX_OK ||
 	    erx_irq_bind(bell, ERX_CAP_SELF_THREAD, GATE_LABEL) != ERX_OK || erx_irq_trigger(bell) != ERX_OK)
 		return (158);
-	first_registers(pc, MODE_CALLER | value << SLOT_SHIFT);
+	first_registers(pc, MODE_CALLER | value << SLOT_SHIFT | dead << GATE_DEAD_SHIFT);
 	if (erx_thread_create(ERX_CAP_SELF, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		return (156);
 	step = gate_serve();
@@ -1005,21 +1064,13 @@ alias_sender(uint64_t slot)
 	erx_thread_exit();
 }
 
-/* Starts alias_sender on bell_stack, an executor of this task's group, as bell_run does. */
+/* Starts alias_sender, an executor of this task's group. */
 static bool
 alias_sender_start(uint64_t slot)
 {
-	erx_fiasco_start_t start = { 0 };
-	const uint64_t *const words = (const uint64_t *)(const void *)&start;
 	uint64_t thread;
 
-	start.regs.gpr[0] = slot;
-	start.regs.sp = (uint64_t)(uintptr_t)(bell_stack + sizeof(bell_stack));
-	start.regs.pc = (uint64_t)(uintptr_t)alias_sender;
-	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
-		(void)erx_utcb_mr_store(erx_utcb_self(), word, words[word]);
-	return (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, ERX_CAP_NULL, ERX_THREAD_CLASS_EXECUTOR, &thread) == ERX_OK &&
-	    erx_thread_start(thread) == ERX_OK);
+	return (executor_create(alias_sender, slot, &thread) && erx_thread_start(thread) == ERX_OK);
 }
 
 /* A word of the page at addr, which this task maps there. */
@@ -1125,15 +1176,17 @@ windows_widened(void)
  * The program behind a session's file gate (MODE_CALLER): its windows are a task's
  * (windows_widened, status 176); a trigger and an ack through
  * the gate's handle find its IRQ slot empty and deliver nothing (ERX_ESTALE, FD1); a call
- * through the stub is
+ * through the gate whose thread has ended is ERX_EDEAD, not reaching the server
+ * (docs/design-fiasco.md, "Message gates"); a call through the stub is
  * answered; a raw call with a typed item, the child's own gate, gains nothing, and its
  * status is kept; a raw call of no words is answered with none; a raw send is taken and
  * costs the server nothing; and the next call is answered, carrying the item call's status.
  */
 static int64_t
-mode_caller(uint64_t gate)
+mode_caller(uint64_t gate, uint64_t dead)
 {
 	const uint64_t slot = entry_slot(gate);
+	const uint64_t deadline = erx_fiasco_clock_ns() + CREATOR_WAIT_NS;
 	erx_msgtag_t reply;
 	uint64_t sum = 0, item_status;
 
@@ -1143,6 +1196,8 @@ mode_caller(uint64_t gate)
 		return (174);
 	if (erx_irq_ack(gate) != ERX_ESTALE)
 		return (175);
+	if (erx_ipc_call(dead, words_tag(0).raw, deadline, deadline, &reply) != ERX_EDEAD)
+		return (177);
 	if (erx_ipc_call(gate, gate_message(1, 2).raw, ERX_WAIT_FOREVER, ERX_WAIT_FOREVER, &reply) != ERX_OK ||
 	    erx_msgtag_raw_words_get(reply.raw) != 1 || !erx_utcb_mr_load(erx_utcb_self(), 0, &sum) || sum != 2 * GATE_WORD + 3)
 		return (170);
@@ -1281,7 +1336,7 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 	case MODE_ALIAS:
 		return (mode_alias(budget));
 	case MODE_CALLER:
-		return (mode_caller(argument >> SLOT_SHIFT & HANDLE_MASK));
+		return (mode_caller(argument >> SLOT_SHIFT & HANDLE_MASK, argument >> GATE_DEAD_SHIFT & HANDLE_MASK));
 	case MODE_RINGER:
 		return (mode_ringer(argument >> SLOT_SHIFT));
 	case MODE_RELEASE:
