@@ -105,8 +105,11 @@ class FacetNamesTest < Minitest::Test
       k(T) -> erx_fs_mint:start_link(rogue, T, erx_erofs_tree).
       l() -> erx_facets:find(rogue).
       m() -> erx_facets:file_grant(rogue, ro).
+      n(F) -> erx_durability:start_link(rogue, F).
+      o(F) -> {erx_durability, start_link, [rogue, F]}.
+      p(S, M) -> erx_durability:mint_request(S, rogue, M).
     ERL
-    assert_equal (1..14).map { |line| [MODULE, line] }, found(source)
+    assert_equal (1..17).map { |line| [MODULE, line] }, found(source)
   end
 
   # A create spec that hands a domain a facet by a name the table does not list, and a

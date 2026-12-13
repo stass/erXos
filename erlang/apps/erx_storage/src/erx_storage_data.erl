@@ -130,8 +130,6 @@ grant of the old incarnation ends with it.
 -define(MIB_SECTORS, ((1 bsl 20) div ?ERX_VIRTIO_BLK_SECTOR_SIZE)).
 -define(ROOT, <<"/">>).
 -define(POINT, <<"/data">>).
-%% The durability service of the volume (config/manifest/development.txt).
--define(DURABILITY, data_durability).
 
 -doc """
 Starts the data volume pending, then the data trees' mints, each holding the volume's
@@ -157,10 +155,12 @@ init([]) ->
                restart => permanent, shutdown => brutal_kill, type => worker,
                modules => [erx_fs_mint]}
              || Tree <- minted(erx_serves:declared())],
-    Durability = [#{id => ?DURABILITY, start => {?MODULE, start_durability, []},
+    %% The durability service's name is written out, here and in start_durability/0,
+    %% so the facet-name check (tools/lib/erx/facet_names.rb) holds it to the manifest.
+    Durability = [#{id => durability, start => {?MODULE, start_durability, []},
                     restart => permanent, shutdown => brutal_kill, type => worker,
                     modules => [erx_durability]}
-                  || lists:member({atom_to_binary(?DURABILITY), ?ERX_SERVICE_DURABILITY}, erx_serves:declared())],
+                  || lists:member({<<"data_durability">>, ?ERX_SERVICE_DURABILITY}, erx_serves:declared())],
     {ok, {Flags, [Volume | Mints] ++ Durability ++ [Mount]}}.
 
 -doc """
@@ -238,7 +238,7 @@ the system domain's ordered end freezes the volume (erx_durability; docs/design-
 -spec start_durability() -> {ok, pid()}.
 start_durability() ->
     Volume = whereis(?NAME),
-    erx_durability:start_link(?DURABILITY, fun() -> freeze(Volume) end).
+    erx_durability:start_link(data_durability, fun() -> freeze(Volume) end).
 
 -doc """
 The freeze of Volume (docs/design-f2fs.md, "Freezing"): its freezing checkpoint, `ok`
