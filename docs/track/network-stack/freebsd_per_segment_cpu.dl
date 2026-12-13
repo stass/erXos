@@ -1,0 +1,10 @@
+item(id: :freebsd_per_segment_cpu, title: "FreeBSD's CPU time an answer, the floor for erx_net's protocol work", severity: :low) {
+  body(text: """
+    FreeBSD's CPU time per keep-alive answer on the same host and load is unknown, so erx_net's
+    protocol work (about 28 us of the 29.8 us an answer) has no floor number. Measure one FreeBSD
+    15.1 guest under QEMU HVF serving the same GET, with `pmcstat` or `getrusage` of the server
+    and the kernel's netisr time. The record is
+    ~/erxos-history/bench-investigations/2026-12-12-net-hops/README.md (erxos-history commit a45b615a).
+    """).
+  tag(name: :planned_feature).
+}

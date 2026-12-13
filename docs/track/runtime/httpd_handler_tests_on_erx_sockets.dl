@@ -1,0 +1,9 @@
+item(id: :httpd_handler_tests_on_erx_sockets, title: "the httpd handler tests run only on stock gen_tcp", severity: :low) {
+  body(text: """
+    `test/host/httpd_handler_test.rb` runs the request handler on stock's `gen_tcp`, whose `inet`
+    takes options that `erx_gen_tcp` may refuse, so a socket-option failure like item
+    httpd_no_answers_under_load passes it. Run the same cases over `erx_gen_tcp` too.
+    """).
+  tag(name: :planned_feature).
+  see(target: "test/host/httpd_handler_test.rb").
+}

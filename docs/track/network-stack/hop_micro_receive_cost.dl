@@ -1,0 +1,9 @@
+item(id: :hop_micro_receive_cost, title: "the hop micro-benchmark's receive-alone cost is unexplained", severity: :low) {
+  body(text: """
+    The idle hop micro-benchmark's receive-alone figure, 2.4 us for a 26-word message drained from
+    20,000 queued (43 ns for 3 words), is unexplained. Rerun it with the sink's
+    `message_queue_data` set to `off_heap` and a 1,000-message queue. The record is
+    ~/erxos-history/bench-investigations/2026-12-12-net-hops/README.md (erxos-history commit a45b615a).
+    """).
+  tag(name: :planned_feature).
+}

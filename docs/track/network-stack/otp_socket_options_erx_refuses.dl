@@ -1,0 +1,12 @@
+item(id: :otp_socket_options_erx_refuses, title: "socket options the tree's OTP apps set that erx_gen_tcp_core refuses", severity: :medium) {
+  body(text: """
+    `inets`, `ssl` and `ssh` set `high_watermark`, `low_watermark`, `priority` and `deliver`, which
+    `erx_gen_tcp_core` refuses with `einval`; `httpd` takes `einval` for a closed socket and closes
+    silently, the failure of item httpd_no_answers_under_load. Settle with a differential test
+    against stock `gen_tcp` covering each option the tree's OTP apps set, each either taken as stock
+    takes it or refused as a documented difference.
+    """).
+  tag(name: :bug).
+  see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
+  see(target: "test/host/erx_gen_tcp_core_test.rb").
+}

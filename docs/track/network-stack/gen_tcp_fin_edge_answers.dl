@@ -1,0 +1,10 @@
+item(id: :gen_tcp_fin_edge_answers, title: "erx_gen_tcp_core answers differ from stock's around a received FIN", severity: :low) {
+  body(text: """
+    Three answers of `erx_gen_tcp_core` differ from stock's around a FIN: a send blocked at the FIN
+    goes on where stock answers `closed`; a failed send posts a second `tcp_closed`; and a hold or
+    recv answers after a kept FIN, then the end. Each is a bug or a documented difference with a
+    test.
+    """).
+  tag(name: :bug).
+  see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
+}

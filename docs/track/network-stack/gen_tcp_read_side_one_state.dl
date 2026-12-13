@@ -1,0 +1,10 @@
+item(id: :gen_tcp_read_side_one_state, title: "erx_gen_tcp_core's read side is four fields, not one state", severity: :medium) {
+  body(text: """
+    `erx_gen_tcp_core` keeps its read side in four fields (`state`, `ended`, `recv_met_end`,
+    `read_ended`) and writes the `own()` keys in six places, so a legal combination is a matter of
+    each writer remembering the others. Fold them into one field of a closed set, so an illegal
+    combination cannot be written.
+    """).
+  tag(name: :planned_feature).
+  see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
+}

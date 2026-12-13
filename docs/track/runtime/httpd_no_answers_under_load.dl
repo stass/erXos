@@ -1,0 +1,15 @@
+item(id: :httpd_no_answers_under_load, title: "httpd in root's session answers nothing under keep-alive load", severity: :critical) {
+  body(text: """
+    Under `wrk -t4 -c64` keep-alive GET /body (QEMU HVF, 1 CPU, root's session on the JIT), httpd
+    answered no request at 1e04a660ab, where 557c494f62 served 18,500 answers a second. Cause:
+    5df11f7a23 armed each accepted socket with `{exit_on_close, false}`, which `erx_gen_tcp_core`
+    refused with `einval`; `httpd_request_handler:setopts/3` takes any setopts error for a closed
+    socket and ended the handler before its first request. `erx_gen_tcp_core` takes
+    `exit_on_close`, as stock's `inet` does. The record is
+    ~/erxos-history/bench-investigations/2026-12-12-net-hops/README.md (erxos-history commit a45b615a).
+    """).
+  tag(name: :bug).
+  see(target: "otp/lib/inets/src/http_server/httpd_request_handler.erl").
+  see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
+  closed(as: :done, note: "fbab424985, erx_gen_tcp_core: a socket takes exit_on_close, as stock's inet does").
+}

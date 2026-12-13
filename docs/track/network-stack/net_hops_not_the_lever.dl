@@ -1,0 +1,15 @@
+item(id: :net_hops_not_the_lever, title: "the network domain's 30 us an answer: fewer process hops are not the lever", severity: :low) {
+  body(text: """
+    The network domain spends 29.8 us of busy time an answer on HVF, of which 1,052 reductions in
+    `erx_tcp_conn`, 266 in the interface and 111 in the driver (74%, 19%, 8%). The hops between
+    them switch processes 2.78 times an answer, and fewer hops would save at most 1.5 to 2.3 us (5
+    to 8%). The lever is the work inside `erx_tcp_conn`. Next: a `call_time` profile of
+    `erx_tcp_conn` alone with its step split into decide, settle and output. The record is
+    ~/erxos-history/bench-investigations/2026-12-12-net-hops/README.md (erxos-history commit a45b615a).
+    """).
+  see(target: "docs/design-network-stack.md#the-fast-path").
+  idea(name: :fewer_hops, claim: "fewer process hops in the network domain would cut its cost an answer",
+       verdict: :refuted, evidence: "net-hops 2026-12-12 (erxos-history a45b615a): hops cost 1.5-2.3 us of 29.8; removing the conn-to-driver hop raised doorbells 0.25 to 1.00 an answer and busy time to 38.0 us").
+  idea(name: :tcp_conn_step_split, claim: "erx_tcp_conn's step (74% of reductions) holds a removable cost in decide, settle or output",
+       verdict: :untested, evidence: "net-hops 2026-12-12 (erxos-history a45b615a): 1,052 reductions an answer, not yet split by phase").
+}
