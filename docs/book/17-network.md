@@ -785,8 +785,9 @@ statistics are read through the inspector. The route becomes a row of the
 interface whose subnet holds the gateway, kept apart from the routes
 its lease brings, so a DHCP renewal never removes it. The table holds
 at most one such route of a prefix, its key the prefix alone, and it
-ranks ahead of the routes leases bring and behind a subnet route of
-the same prefix, so `route add default 192.168.9.1` moves the default even when
+ranks ahead of the routes leases bring, a route a lease puts on the link
+included, and behind only the subnet route of an address of the same
+prefix, so `route add default 192.168.9.1` moves the default even when
 both interfaces hold one from DHCP. One function decides whether the
 interface's addresses can carry the route; the interface asks it again
 whenever its addresses change and drops the route in that step if they

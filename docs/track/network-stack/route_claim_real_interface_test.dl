@@ -1,0 +1,11 @@
+item(id: :route_claim_real_interface_test, title: "routes: test the manual route claim through a real interface process", severity: :medium) {
+  body(text: """
+    `erx_net_if:perform({claim, ...})` is the only place a manual route's prefix is claimed, and no
+    test drives it: erx_net_tables_tests' interfaces are stand-ins and the core tests feed the
+    claim's answer by hand, so replacing the claim with `true` passes every test. Run
+    `erx_net:add_route/3` against `erx_net_tables` and two real interface processes (genet0 and
+    wlan0 adding one prefix: one `ok`, one `eexist`, one manual row), with that seed.
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+  tag(name: :bug).
+}

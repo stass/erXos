@@ -72,7 +72,7 @@ configured(#{iface := Iface, addrs := Addrs, routes := Routes}, Core) ->
     Pid = self(),
     Snap = erx_net_frame:snapshot([Iface#{pid => Pid, driver => Pid}],
                                   [{Pid, Order, Row} || {Order, Row} <- Addrs],
-                                  [{Pid, Row} || Row <- Routes]),
+                                  [{Pid, 0, Row} || Row <- Routes]),
     {Core1, []} = step({config, 1, Snap}, Core),
     Core1.
 
@@ -475,7 +475,7 @@ snapshot_of(RowSets) ->
     Pid = self(),
     erx_net_frame:snapshot([Iface#{pid => Pid, driver => Pid} || #{iface := Iface} <- RowSets],
                            [{Pid, Order, Row} || #{addrs := Addrs} <- RowSets, {Order, Row} <- Addrs],
-                           [{Pid, Row} || #{routes := Routes} <- RowSets, Row <- Routes]).
+                           [{Pid, 0, Row} || #{routes := Routes} <- RowSets, Row <- Routes]).
 
 looped(Zone, Packet, Core) ->
     View = (erx_net_if_core:view(Core))#{demux => fun(_) -> [] end},

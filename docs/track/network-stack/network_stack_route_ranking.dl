@@ -5,9 +5,8 @@ item(id: :network_stack_route_ranking, title: "network stack, route ranking", se
     on the interface that bound first can teach a classless route (option 121) for another
     interface's own subnet and win over that interface's connected route, steering its LAN traffic
     to the server's router (an IPv6 router advertisement may do the same, untraced). Rank an
-    interface's connected route ahead of routes a lease or advertisement taught (a metric above 0
-    for taught routes would do it); what FreeBSD does when a subnet route meets an existing route
-    of the same prefix is unverified (`sys/netinet/in.c` not read).
+    interface's connected route ahead of routes a lease or advertisement taught.
     """).
   tag(name: :security_residual).
+  closed(as: :done, note: "an address's own subnet route has the source connected and ranks first (erx_net_route:rank/2); a lease's or advertisement's route, through a gateway or on the link, ranks as learnt, behind it and behind root's; built by route_control_build piece 3").
 }

@@ -2367,9 +2367,14 @@ checks the generation on every output pass
 ([What owners publish](#what-owners-publish), [Framing](#framing)).
 
 A route is chosen by its destination alone. Among the rows of the
-longest matching prefix, a subnet route, a row without a gateway, ranks
-first, so a link's own traffic stays on it; then the route root added
-([Routes root adds](#routes-root-adds)); then the lowest metric wins,
+longest matching prefix, an address's own subnet route ranks first,
+with the source `connected`, as FreeBSD pins the prefix route of an
+address (`RTF_PINNED`, `sys/netinet/in.c:874-908`) and lets it replace
+an ordinary route of its prefix (`sys/net/route/route_ctl.c:777-832`),
+so a link's own traffic stays on it; then the route root added
+([Routes root adds](#routes-root-adds)); then the routes learnt, a
+route a lease or a router advertisement puts on the link, without a
+gateway, among them; among those the lowest metric wins,
 and among equal metrics the row installed first: each route row carries the moment its
 interface first published a route of that prefix, kept while the
 interface keeps one, through renewals and a link that goes down and
@@ -2580,14 +2585,16 @@ session, as FreeBSD's outlives route(8); the tree holds no state
 sees its own address change in the step that makes it.
 
 **Which interface.** The network domain chooses the interface as
-FreeBSD's `ifa_ifwithnet` does (`sys/net/route.c:269-318`): the one
-whose subnet route, a row without a gateway, is the longest match for
-the gateway. A gateway that only a gateway route reaches is refused, as
-FreeBSD refuses one reachable only through the default route
-(`sys/net/route.c:304-310`), since erXos resolves no next hop through
-another. The choice is made on the published rows and checked again by
-the chosen interface in its step against its own addresses, which
-decide.
+FreeBSD's `ifa_ifwithnet` does (`sys/net/if.c:1933-2015`): the one
+with an address whose subnet holds the gateway, the most specific mask
+winning. A gateway that no address's subnet holds is refused with
+`enetunreach`, even one a route on the link reaches, such as the host
+route a lease with a /32 address installs to its router: FreeBSD's
+`ifa_ifwithroute` (`sys/net/route.c:268-318`) falls back to a route
+lookup for such a gateway (`:296-311`), and erXos does not, since it
+resolves no next hop through another route. The choice is made on the
+published rows and checked again by the chosen interface in its step
+against its own addresses, which decide.
 
 **One route per prefix.** A learnt row of `erx_net_routes` is keyed by
 interface, prefix and length; a manual row by prefix and length alone,
@@ -2597,14 +2604,19 @@ claim and the publication are one write. An `add` of a prefix and
 length that a manual route already holds, on any interface, is refused
 with `eexist`, FreeBSD's "route already in table" (route.c:1134-1135,
 `sys/net/route/route_ctl.c:861-862`), and so is one that is an
-interface's subnet, which the manual route would rank behind. FreeBSD
+address's subnet, whose `connected` route the manual route would rank
+behind. FreeBSD
 answers the same: an address's prefix route has no gateway, so it can
 take no second path (`nhop_can_multipath`, route_ctl.c:191-202), and
 `add_route_flags` refuses the add with `EEXIST` (route_ctl.c:852-862).
 This is the one answer for a subnet's prefix, whichever check meets it. A prefix
-that only learnt routes hold is accepted: the manual route ranks ahead
+that only learnt routes hold is accepted, a lease's or an advertisement's
+route on the link included: the manual route ranks ahead
 of them on every interface ([Addresses and routes](#addresses-and-routes)),
-and they stay published and unused while it lasts. So on a machine
+and they stay published and unused while it lasts. A longer prefix
+still wins before any rank, so a DHCP server that teaches routes more
+specific than root's still carries the traffic they cover, as on
+FreeBSD. So on a machine
 whose `genet0` and `wlan0` both hold a default route from DHCP, `route
 add default 192.168.9.1` moves the default to `wlan0` at once, and
 `route delete default` then deletes that manual route and gives the
@@ -2707,8 +2719,8 @@ delivery. Any holder of `net` may ask, as any FreeBSD user may send
 **`netstat -rn`.** The listing reads the grant's `interfaces`
 operation, `erx_net:interfaces/0`, the one read path for an interface's
 state ([The grant](#the-grant)), whose answer carries each interface's
-routes with their gateway, metric and `source` (`static`, `dhcp`, `ra`
-or `manual`). Any holder of `net` may read it, as any FreeBSD user may
+routes with their gateway, metric and `source` (`connected`, `static`,
+`dhcp`, `ra` or `manual`). Any holder of `net` may read it, as any FreeBSD user may
 dump the table: netlink's `RTM_GETROUTE` handler is registered with no
 privilege, where `RTM_DELROUTE` and `RTM_NEWROUTE` require
 `PRIV_NET_ROUTE` (`sys/netlink/route/rt.c:1119-1140`). When the stack's
@@ -2783,8 +2795,15 @@ and costs a FreeBSD user only an option erXos does not have:
   invent values;
 * `netstat -rn` prints an on-link route's gateway as `link#wlan0`, since
   erXos interfaces have no index; FreeBSD prints `link#2`. Its flags are
-  `U`, `G`, `H` and `S` for `static` and `manual` routes; FreeBSD would
+  `U`, `G`, `H` and `S` for `static` and `manual` routes, so a static
+  address's own subnet route, `connected`, shows no `S`; FreeBSD would
   print `S` on `dhclient`'s routes too;
+* a manual route of a prefix that a lease's or an advertisement's route
+  on the link holds is added and ranks ahead of it, where FreeBSD
+  refuses the add with `EEXIST`, since such a route has no gateway and
+  takes no second path (route_ctl.c:191-202, :837-862); it breaks
+  nothing that relied on the refusal, and lets root override a route
+  a DHCP server put on the link;
 * IPv4 only; an IPv6 route is refused with `-inet6: not supported`.
 
 **Cost.** The least an `add` or `delete` takes is one round trip from

@@ -9,15 +9,11 @@ item(id: :route_control_build, title: "routes: build route add, delete and get, 
     2. Built: `erx_net_if_core`'s `manual` list, its admission (`admit/2`, with the destination rule
        `erx_net_route:destination/3` that `erx_dhcp4_core` shares), re-admission in every address
        change (`readdress/3`), the dropped-route log line, the 64-route limit, deletes within one
-       interface, and `erx_net_if:route/2`; route rows carry `source`. Until piece 3, the interface
-       publishes its manual rows under the learnt key `{Pid, Prefix, Plen}`, so a manual route and a
-       learnt one of the same prefix on one interface share one `erx_net_routes` key, and which of
-       the two the row holds is not defined (`ets:insert/2` of a list with a repeated key), so
-       nothing may call `erx_net_if:route/2` before piece 3's key lands.
-    3. The table and its ranking (`erx_net_tables`, `erx_net_route`): manual rows keyed by prefix and
+       interface, and `erx_net_if:route/2`; route rows carry `source`.
+    3. Built: the table and its ranking (`erx_net_tables`, `erx_net_route`): manual rows keyed by prefix and
        length alone, claimed by `insert_new`; the ranking subnet route, then manual, then metric,
-       then install stamp, which builds on network_stack_route_ranking and
-       network_stack_route_ranking_by (land them first or with it); the portable API
+       then install stamp, each row carrying its stamp, an address's own subnet route `connected`
+       (closing network_stack_route_ranking and network_stack_route_ranking_by); the portable API
        `erx_net:add_route/3` and `delete_route/2,3` with the interface chosen as `ifa_ifwithnet` does,
        and their answers `eexist`, `ebusy`, `enospc`, `esrch`, `enetunreach`, `einval`; the ranking and
        race tests.

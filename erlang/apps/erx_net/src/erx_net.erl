@@ -16,10 +16,13 @@ development host", "Addresses and routes"):
   answer (erx_net_if_core), in `inet`'s address forms. Each interface answers for itself,
   so an answer is one interface's state at one moment, and no reader depends on how the
   stack's tables lay out their rows. An interface that ends while it is asked is left
-  out, since it no longer exists.
+  out, since it no longer exists;
+* `add_route/3` and `delete_route/2,3` add and delete the routes root adds
+  (docs/design-network-stack.md, "Routes root adds"): each chooses the interface on the
+  configuration snapshot every sender reads, and asks it, whose step decides.
 """.
 
--export([local_grant/0, mint_grant/4, interfaces/0]).
+-export([local_grant/0, mint_grant/4, interfaces/0, add_route/3, delete_route/2, delete_route/3]).
 
 -export_type([interface/0]).
 
@@ -74,6 +77,108 @@ interfaces() ->
             {ok, [public(Status) || {_Name, Pid} <- lists:sort(erx_net_tables:interfaces()),
                                     {ok, Status} <- [status(Pid)]]}
     end.
+
+-doc """
+Adds root's route to Prefix/Plen through Gateway on the interface whose address's subnet
+holds Gateway, the most specific mask winning, as FreeBSD's `ifa_ifwithnet` chooses it
+(sys/net/if.c:1933-2015); answered once that interface has published it, or refused
+having changed nothing (docs/design-network-stack.md, "Routes root adds", "Refusals").
+A prefix that an address's subnet route (`connected`) holds is `eexist`, as is one a
+manual route holds, which the interface's claim finds; a gateway on no address's subnet
+`enetunreach`; an interface that ends before it answers, `enetunreach`, since its rows
+end with it, whether it ended for its own reasons or crashed on the request, which its
+supervisor's report shows. The choice is made on the published rows and can be stale;
+the interface's own admission decides, and the ranking settles a subnet route published
+since.
+""".
+-spec add_route(inet:ip4_address(), 0..32, inet:ip4_address()) ->
+          ok | {error, einval | enetunreach | eexist | enospc | enotconn}.
+add_route(Prefix, Plen, Gateway) ->
+    case {binary_address(Prefix), plen(Plen), binary_address(Gateway)} of
+        {{ok, P}, {ok, L}, {ok, G}} -> on_configuration(fun(Snap) -> add(P, L, G, Snap) end);
+        _ -> {error, einval}
+    end.
+
+%% An address's subnet route ranks first among its prefix's rows, so the first row of the
+%% prefix is one exactly when an address holds the prefix.
+add(Prefix, Plen, Gateway, Snap) ->
+    Held = erx_net_route:exact(Prefix, Plen, any, erx_net_frame:routes(Snap)),
+    case {Held, erx_net_frame:on_link(Gateway, Snap)} of
+        {{ok, #{source := connected}}, _} -> {error, eexist};
+        {_, none} -> {error, enetunreach};
+        {_, {ok, Pid}} -> ask(Pid, {add, #{prefix => Prefix, plen => Plen, gateway => Gateway}})
+    end.
+
+-doc """
+Deletes the route of exactly Prefix/Plen that the lookup ranks first, a learnt route as
+well as a manual one: its interface is asked to delete the row through that row's
+gateway, so the row deleted is the one the lookup ranks first. `esrch` when none is in
+the table, `ebusy` from its interface when it is an address's own subnet route
+(docs/design-network-stack.md, "Routes root adds").
+""".
+-spec delete_route(inet:ip4_address(), 0..32) ->
+          ok | {error, einval | enetunreach | esrch | ebusy | enotconn}.
+delete_route(Prefix, Plen) ->
+    delete(Prefix, Plen, any).
+
+-doc "As `delete_route/2`, the route of that prefix through Gateway.".
+-spec delete_route(inet:ip4_address(), 0..32, inet:ip4_address()) ->
+          ok | {error, einval | enetunreach | esrch | ebusy | enotconn}.
+delete_route(Prefix, Plen, Gateway) ->
+    case binary_address(Gateway) of
+        {ok, G} -> delete(Prefix, Plen, G);
+        error -> {error, einval}
+    end.
+
+delete(Prefix, Plen, Gateway) ->
+    case {binary_address(Prefix), plen(Plen)} of
+        {{ok, P}, {ok, L}} -> on_configuration(fun(Snap) -> delete(P, L, Gateway, Snap) end);
+        _ -> {error, einval}
+    end.
+
+%% The row the lookup ranks first of the prefix, through Gateway unless it is `any`, asked
+%% of its interface by its own gateway. A row of the snapshot has its interface there,
+%% since snapshot/3 keeps only the rows of current interfaces.
+delete(Prefix, Plen, Gateway, Snap) ->
+    case erx_net_route:exact(Prefix, Plen, Gateway, erx_net_frame:routes(Snap)) of
+        none ->
+            {error, esrch};
+        {ok, #{ifname := Ifname, gateway := Via}} ->
+            {ok, Pid} = erx_net_frame:interface_pid(Ifname, Snap),
+            ask(Pid, {delete, #{prefix => Prefix, plen => Plen, gateway => Via}})
+    end.
+
+%% Decide reads the configuration snapshot every sender builds its path from, the one
+%% read of the stack's rows.
+on_configuration(Decide) ->
+    case whereis(erx_net_tables) of
+        undefined ->
+            {error, enotconn};
+        _ ->
+            {_Gen, Snap} = erx_net_tables:configuration(),
+            Decide(Snap)
+    end.
+
+%% The interface's answer; one that ends before it answers, however it ends, is
+%% `enetunreach`, since its rows end with it and the route with them.
+ask(Pid, Request) ->
+    try
+        erx_net_if:route(Pid, Request)
+    catch
+        exit:_ -> {error, enetunreach}
+    end.
+
+binary_address({_, _, _, _} = Address) ->
+    Parts = tuple_to_list(Address),
+    case lists:all(fun(Part) -> is_integer(Part) andalso Part >= 0 andalso Part =< 255 end, Parts) of
+        true -> {ok, list_to_binary(Parts)};
+        false -> error
+    end;
+binary_address(_) ->
+    error.
+
+plen(Plen) when is_integer(Plen), Plen >= 0, Plen =< 32 -> {ok, Plen};
+plen(_) -> error.
 
 %% The interface's answer, or `gone` when it ended before it answered, however it ended:
 %% no exit of an interface reaches the caller.

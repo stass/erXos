@@ -6,4 +6,5 @@ item(id: :network_stack_route_ranking_by, title: "network stack, route ranking b
     `best/1` by metric and stamp, deleting the ordering contract from three modules.
     """).
   tag(name: :security_residual).
+  closed(as: :done, note: "each row of the route table carries its stamp (erx_net_route:put/3) and rank/2 orders a prefix's rows by tier, metric and stamp; configuration/0 no longer sorts, snapshot/3 folds in any order and the buckets keep no order; built by route_control_build piece 3").
 }

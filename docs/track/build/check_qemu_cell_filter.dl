@@ -1,0 +1,8 @@
+item(id: :check_qemu_cell_filter, title: "check-qemu: run only a suite's 1-CPU cells", severity: :low) {
+  body(text: """
+    `tools/erx check-qemu --suite NAME` boots every cell of the suite, its multi-CPU ones included,
+    so an agent limited to HVF 1-CPU boots (memory, a shared host) cannot run a suite's one cell;
+    add a cell selector (`--cells hvf-1cpu`) over `QemuCells`.
+    """).
+  tag(name: :planned_feature).
+}

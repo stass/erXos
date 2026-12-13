@@ -48,9 +48,17 @@ route(Prefix, Plen, Gateway) -> #{prefix => Prefix, plen => Plen, gateway => Gat
 
 host_route() -> route(?HOST, 32, ?GW).
 
+%% An event stepped as the interface steps it: an add the core admits asks for the
+%% table's claim of its prefix and changes nothing until the claim's answer, here won.
+settle(Event, Core0) ->
+    case step(Event, Core0) of
+        {Core0, [{claim, Route, From}]} -> step({claimed, Route, From, true}, Core0);
+        Stepped -> Stepped
+    end.
+
 %% An add answered ok, with the publication before the answer.
 added(Route, Core0) ->
-    {Core, [{publish, _}, {reply, f, ok}]} = step({route, {add, Route}, f}, Core0),
+    {Core, [{publish, _}, {reply, f, ok}]} = settle({route, {add, Route}, f}, Core0),
     Core.
 
 %% The answer to an add that is refused: the core unchanged and nothing published.
@@ -79,12 +87,22 @@ dropped(Actions) ->
 
 add_publishes_a_manual_row_and_answers_after_test() ->
     {Core, [{publish, #{routes := Routes}}, {reply, f, ok}]} =
-        step({route, {add, host_route()}, f}, bound()),
+        settle({route, {add, host_route()}, f}, bound()),
     ?assert(lists:member(#{prefix => ?HOST, plen => 32, gateway => ?GW, ifname => wlan0,
                            metric => 0, source => manual}, Routes)),
     %% The learnt rows keep their source.
-    ?assertEqual([dhcp, dhcp, manual], [S || #{source := S} <- Routes]),
+    ?assertEqual([connected, dhcp, manual], [S || #{source := S} <- Routes]),
     ?assertEqual([{?HOST, 32, ?GW}], manual(Core)).
+
+%% An add whose claim another interface's manual route of the prefix won first, between
+%% the choice of this interface and its step, is eexist and changes nothing.
+a_claim_lost_is_already_in_the_table_test() ->
+    Core0 = bound(),
+    {Core0, [{claim, Route, f}]} = step({route, {add, host_route()}, f}, Core0),
+    ?assertMatch(#{prefix := ?HOST, plen := 32, gateway := ?GW, ifname := wlan0,
+                   source := manual}, Route),
+    ?assertEqual({Core0, [{reply, f, {error, eexist}}]},
+                 step({claimed, Route, f, false}, Core0)).
 
 add_stores_the_destination_masked_test() ->
     Core = added(route(<<10, 1, 2, 3>>, 16, ?GW), bound()),
@@ -93,8 +111,8 @@ add_stores_the_destination_masked_test() ->
 add_on_a_static_interface_test() ->
     {Core, _} = step(start, new(#{ip4 => #{addr => ?ME, plen => 24}})),
     {_, [{publish, #{routes := Routes}}, {reply, f, ok}]} =
-        step({route, {add, host_route()}, f}, Core),
-    ?assertEqual([static, manual], [S || #{source := S} <- Routes]).
+        settle({route, {add, host_route()}, f}, Core),
+    ?assertEqual([connected, manual], [S || #{source := S} <- Routes]).
 
 the_default_may_be_added_test() ->
     ?assertEqual([{<<0:32>>, 0, ?GW}], manual(added(route(<<0:32>>, 0, ?GW), bound()))).
@@ -147,7 +165,7 @@ delete_removes_the_manual_route_test() ->
     {Core, [{publish, #{routes := Routes}}, {reply, f, ok}]} =
         deleted(#{prefix => ?HOST, plen => 32}, added(host_route(), bound())),
     ?assertEqual([], manual(Core)),
-    ?assertEqual([dhcp, dhcp], [S || #{source := S} <- Routes]).
+    ?assertEqual([connected, dhcp], [S || #{source := S} <- Routes]).
 
 delete_with_a_gateway_takes_only_that_route_test() ->
     Core = added(host_route(), bound()),
@@ -167,7 +185,7 @@ delete_of_a_route_not_in_the_table_is_esrch_test() ->
 malformed_deletes_are_invalid_test() ->
     Core = added(host_route(), bound()),
     [?assertMatch({Core, [{reply, f, {error, einval}}]}, deleted(Spec, Core))
-     || Spec <- [#{prefix => ?HOST, plen => 32, gateway => none}, #{prefix => ?HOST, plen => 33},
+     || Spec <- [#{prefix => ?HOST, plen => 32, gateway => <<1, 2, 3>>}, #{prefix => ?HOST, plen => 33},
                  #{prefix => <<1, 1, 1>>, plen => 24}, #{plen => 32}, [?HOST, 32]]].
 
 delete_of_the_subnet_route_is_busy_test() ->
@@ -268,7 +286,7 @@ sequences(Alphabet, N) ->
 walk([], _Core, _Model) ->
     ok;
 walk([Event | Rest], Core0, Model0) ->
-    {Core, _} = step(core_event(Event), Core0),
+    {Core, _} = settle(core_event(Event), Core0),
     Model = model(Event, Model0),
     ?assertEqual(lists:sort(element(2, Model)), lists:sort(manual(Core)), {Event, Model0}),
     walk(Rest, Core, Model).

@@ -316,6 +316,8 @@ perform({dhcp, _Msg}, #state{dhcp = none} = S) ->
 perform({reply, From, Reply}, S) ->
     gen_server:reply(From, Reply),
     S;
+perform({claim, Route, From}, S) ->
+    step({claimed, Route, From, erx_net_tables:claim_route(self(), Route)}, S);
 perform({route_log, Log}, S) ->
     logger:notice("~ts", [erx_net_if_core:route_line(Log)]),
     S;

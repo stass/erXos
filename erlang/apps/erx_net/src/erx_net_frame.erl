@@ -217,7 +217,7 @@ holds the pseudo-header's sum, not complemented. The transport's copy finishes i
 -include("erx_tcp_wire.hrl").
 -include("erx_udp_wire.hrl").
 
--export([snapshot/3, addresses/1, path/3, tcp/3, tcp/4, no_template/0, template/2, cut/1,
+-export([snapshot/3, routes/1, interface_pid/2, on_link/2, addresses/1, path/3, tcp/3, tcp/4, no_template/0, template/2, cut/1,
          run_tail/2, frames/1, units/1, udp/5, ip/4, address/3, link/3, finish/1,
          finishable/2]).
 
@@ -329,7 +329,7 @@ The configuration of the rows read from `erx_net_ifs`, `erx_net_addrs` and
 `erx_net_routes`. An address row (`erx_net_addr:published()`) or route row
 (`erx_net_route:published()`) is kept only when the pid it carries is the pid of its
 interface's row; the addresses are kept in the order their interfaces added them, and
-the routes are put in the order given, which erx_net_tables makes their install order.
+the routes carry the stamps they are ranked by (erx_net_route).
 """.
 -spec snapshot([iface()], [erx_net_addr:published()], [erx_net_route:published()]) ->
           snapshot().
@@ -344,9 +344,40 @@ snapshot(Ifs, Addrs, Routes) ->
     Ordered = lists:sort([{Order, Ifname, Row}
                           || {Pid, Order, #{ifname := Ifname} = Row} <- Addrs,
                              Current(Ifname, Pid)]),
-    Table = lists:foldl(fun erx_net_route:put/2, erx_net_route:new(),
-                        [Row || {Pid, #{ifname := Ifname} = Row} <- Routes, Current(Ifname, Pid)]),
+    Table = lists:foldl(fun({Stamp, Row}, T) -> erx_net_route:put(Row, Stamp, T) end,
+                        erx_net_route:new(),
+                        [{Stamp, Row} || {Pid, Stamp, #{ifname := Ifname} = Row} <- Routes,
+                                         Current(Ifname, Pid)]),
     #{ifs => ByName, addrs => [Row || {_, _, Row} <- Ordered], routes => Table}.
+
+-doc "The route table of a snapshot, for the choices `erx_net`'s route operations make on it.".
+-spec routes(snapshot()) -> erx_net_route:table().
+routes(#{routes := Routes}) -> Routes.
+
+-doc """
+The interface whose IPv4 address's subnet holds Gateway, the most specific mask winning
+among several, as FreeBSD's `ifa_ifwithnet` chooses it (sys/net/if.c:1933-2015), and the
+pid of its incarnation; `none` when no address's subnet holds it, even when a route on
+the link reaches it, which FreeBSD's `ifa_ifwithroute` falls back to
+(sys/net/route.c:296-311) and erXos does not (docs/design-network-stack.md, "Which
+interface").
+""".
+-spec on_link(<<_:32>>, snapshot()) -> {ok, pid()} | none.
+on_link(Gateway, #{ifs := Ifs, addrs := Addrs}) ->
+    Holding = [{Plen, Ifname} || #{addr := <<_:32>> = Addr, plen := Plen, ifname := Ifname} <- Addrs,
+                                 erx_net_addr:masked(Addr, Plen) =:= erx_net_addr:masked(Gateway, Plen)],
+    case lists:reverse(lists:keysort(1, Holding)) of
+        [{_, Ifname} | _] -> {ok, maps:get(pid, maps:get(Ifname, Ifs))};
+        [] -> none
+    end.
+
+-doc "The pid of the incarnation of interface Ifname a snapshot holds.".
+-spec interface_pid(term(), snapshot()) -> {ok, pid()} | none.
+interface_pid(Ifname, #{ifs := Ifs}) ->
+    case Ifs of
+        #{Ifname := #{pid := Pid}} -> {ok, Pid};
+        #{} -> none
+    end.
 
 -doc """
 The stack's addresses in a snapshot, every interface's, the loopback interface's

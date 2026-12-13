@@ -27,11 +27,55 @@ class ErxNetAddrRouteTest < Minitest::Test
     assert_erx_net_eunit(:erx_nd6_rtr_tests)
   end
 
-  # A bucket that puts its newest key first gives a tie to the route installed last.
-  def test_ties_ranked_newest_first_are_caught
-    fault = ['maps:get(Prefix, Bucket, []) ++ [Key]', '[Key | maps:get(Prefix, Bucket, [])]']
-    output = refute_erx_net_eunit(:erx_net_route_tests, fault: { 'erx_net_route' => fault })
-    assert_match(/equal_routes_rank_by_install_order/, output)
+  # The seeded failures of the ranking (docs/design-network-stack.md, "Routes root adds",
+  # Tests), each failing the case named.
+  RANKING_FAULTS = {
+    # A ranking without the subnet tier: a lease's route outranks an address's subnet.
+    without_the_subnet_tier: [
+      :erx_net_route_tests, 'erx_net_route',
+      ['rank(Stamp, #{source := connected, metric := Metric}) -> {0, Metric, Stamp};',
+       'rank(Stamp, #{source := connected, metric := Metric}) -> {2, Metric, Stamp};'],
+      /ranking_over_every_pair_of_states/
+    ],
+    # A ranking without the manual tier: a lease of a lower metric or an earlier stamp wins.
+    without_the_manual_tier: [
+      :erx_net_route_tests, 'erx_net_route',
+      ['rank(Stamp, #{source := manual, metric := Metric}) -> {1, Metric, Stamp};',
+       'rank(Stamp, #{source := manual, metric := Metric}) -> {2, Metric, Stamp};'],
+      /ranking_over_every_pair_of_states/
+    ],
+    # A ranking that ignores the stamp: a tie goes to whichever row the bucket holds first.
+    without_the_stamp: [
+      :erx_net_route_tests, 'erx_net_route',
+      ['rank(Stamp, #{metric := Metric}) -> {2, Metric, Stamp}.',
+       'rank(_Stamp, #{metric := Metric}) -> {2, Metric, 0}.'],
+      /ranking_over_every_pair_of_states/
+    ],
+    # erx_net's add without its check of an address's subnet prefix.
+    add_without_the_subnet_prefix_check: [
+      :erx_net_tables_tests, 'erx_net',
+      ['{{ok, #{source := connected}}, _} -> {error, eexist};', '{{ok, #{source := nothing}}, _} -> {error, eexist};'],
+      /add_route_asks_the_gateways_interface/
+    ],
+    # A choice of interface by the least specific address.
+    the_least_specific_address: [
+      :erx_net_tables_tests, 'erx_net_frame',
+      ['case lists:reverse(lists:keysort(1, Holding)) of', 'case lists:keysort(1, Holding) of'],
+      /the_gateways_interface_is_the_most_specific_address/
+    ],
+    # A manual key that includes the interface: two interfaces both claim one prefix.
+    a_manual_key_with_the_interface: [
+      :erx_net_tables_tests, 'erx_net_tables',
+      ['ets:insert_new(?ROUTES, {manual_key(Row), Pid,', 'ets:insert_new(?ROUTES, {{Pid, manual_key(Row)}, Pid,'],
+      /a_manual_default_wins_over_both_leases/
+    ]
+  }.freeze
+
+  RANKING_FAULTS.each do |name, (tests, mod, fault, failing)|
+    define_method("test_seeded_fault_fails_a_ranking_#{name}") do
+      output = refute_erx_net_eunit(tests, fault: { mod => fault })
+      assert_match(failing, output)
+    end
   end
 
   # A route row that takes a fresh moment each time it is published moves behind the

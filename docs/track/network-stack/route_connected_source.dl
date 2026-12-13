@@ -1,0 +1,9 @@
+item(id: :route_connected_source, title: "routes: an address's own subnet route gets the source connected", severity: :high) {
+  body(text: """
+    Rank only an address's own subnet route ahead of root's, not every row without a gateway, so a
+    DHCP classless route through 0.0.0.0 can neither outrank nor block a manual route
+    ([design-network-stack.md](design-network-stack.md#addresses-and-routes)).
+    """).
+  tag(name: :bug).
+  closed(as: :done, note: "decided 2026-12-13 (option A): erx_net_if_core gives the subnet route the source connected; rank/2, erx_net:add_route's eexist and the core's ebusy read it; the interface is chosen from addresses (erx_net_frame:on_link/2); built by route_control_build piece 3").
+}

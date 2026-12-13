@@ -44,7 +44,9 @@ beside the routes it learnt from its configuration or its lease, and publishes b
 whether the interface's addresses can carry a manual route: its destination passes the
 rule a leased route passes (erx_net_route:destination/3), and its gateway is on one of
 their subnets and not one of them. `{route, {add, Route}, From}` asks it of the new
-route; every change of the addresses goes through `readdress/3`, which asks it again of
+route, and an admitted route asks the table to claim its prefix (`claim`, whose answer
+comes back as `claimed`), since a manual route's prefix is held by one interface at
+most; every change of the addresses goes through `readdress/3`, which asks it again of
 each manual route against the new addresses and keeps exactly those it admits, in the
 step and the publication that change the addresses, with a `route_log` action for
 each route it drops. Nothing that replaces the learnt list touches `manual`, so a renewal
@@ -109,6 +111,7 @@ and its burst.
     | {accept_refused, Conn :: term(), erx_tcp:segment()}
     | {admin, Request :: term(), From :: term()}     % netadmin's requests
     | {route, route_request(), From :: term()}       % a route root adds or deletes
+    | {claimed, erx_net_route:row(), From :: term(), Won :: boolean()} % the claim's answer
     | {drop, Reason :: atom()}                       % the loop dropped a frame
     | {merged, Units :: pos_integer(), Segments :: pos_integer()} % a batch's units of the merge
     | {expired, Now :: integer()}.
@@ -122,6 +125,7 @@ and its burst.
     | {accept, erx_net_input:entry(), erx_tcp_syncache:conn(), erx_tcp_syncache:handshake(),
        erx_tcp:segment(), erx_net_rand:gen()}  % a completed handshake, for the listener
     | {route_log, route_log()}                       % a line for the network domain's log
+    | {claim, erx_net_route:row(), From :: term()}   % claim a manual route's prefix
     | {reply, From :: term(), Reply :: term()}.
 
 -doc """
@@ -131,7 +135,7 @@ the interface ranks first, its subnet route, then its manual route, then the lea
 """.
 -type route_request() ::
       {add, #{prefix := <<_:32>>, plen := 0..32, gateway := <<_:32>>}}
-    | {delete, #{prefix := <<_:32>>, plen := 0..32, gateway => <<_:32>>}}.
+    | {delete, #{prefix := <<_:32>>, plen := 0..32, gateway => <<_:32>> | none}}.
 
 -doc """
 Why the addresses cannot carry a manual route: its destination is one no router reaches
@@ -303,10 +307,19 @@ step({admin, Request, From}, Core, _Ctx) ->
     {Core, [{reply, From, admin(Request, Core)}]};
 step({route, Request, From}, Core0, _Ctx) ->
     case route(Request, Core0) of
+        {claim, Route} -> {Core0, [{claim, Route, From}]};
         {ok, Core} -> {Core, [publish(Core), {reply, From, ok}]};
         {error, Errno} -> {Core0, [{reply, From, {error, Errno}}]};
         {error, Errno, Log} -> {Core0, [{route_log, Log}, {reply, From, {error, Errno}}]}
     end;
+%% The table's answer to an add's claim of its prefix (erx_net_tables:claim_route/2): won,
+%% the route joins `manual` and is published; lost to another interface's manual route of
+%% the prefix, the add is refused and changes nothing.
+step({claimed, Route, From, true}, #core{manual = Manual} = Core0, _Ctx) ->
+    Core = Core0#core{manual = Manual ++ [Route]},
+    {Core, [publish(Core), {reply, From, ok}]};
+step({claimed, _Route, From, false}, Core, _Ctx) ->
+    {Core, [{reply, From, {error, eexist}}]};
 step({drop, Reason}, Core, _Ctx) when is_atom(Reason) ->
     {count(Reason, Core), []};
 %% The units of the merge a batch held and the segments in them, the totals the benchmarks
@@ -558,7 +571,8 @@ broadcast_dhcp(From, Msg, #core{lladdr = Lladdr, mtu = Mtu, gen = Gen0} = Core) 
             {count(Reason, Core), []}
     end.
 
-%% The address, its subnet's route and further routes, replacing what was configured. Only
+%% The address, its subnet's route (`connected`, which no learnt route of its prefix
+%% shadows) and further routes, replacing what was configured. Only
 %% Ethernet has a broadcast address: the loopback interface has no IFF_BROADCAST, so
 %% its address gets none (in.c:597).
 configure(Addr, Plen, Routes, #core{name = Name, medium = Medium, order = Order} = Core) ->
@@ -568,18 +582,20 @@ configure(Addr, Plen, Routes, #core{name = Name, medium = Medium, order = Order}
               true -> Row0#{broadcast => broadcast(Subnet, Plen)};
               false -> Row0
           end,
-    OnLink = #{prefix => Subnet, plen => Plen, gateway => none},
-    readdress([{Order, Row}], [OnLink | Routes], Core#core{order = Order + 1}).
+    Connected = #{prefix => Subnet, plen => Plen, gateway => none, source => connected},
+    Learnt = [R || #{prefix := P, plen := L} = R <- Routes, {P, L} =/= {Subnet, Plen}],
+    readdress([{Order, Row}], [Connected | Learnt], Core#core{order = Order + 1}).
 
 %% The one way the addresses change: they and the learnt routes are replaced, and each
 %% manual route is judged again against the new addresses, kept exactly when they admit
 %% it, with a route_log action for each one dropped. The learnt routes take the
-%% source of the configuration.
+%% source of the configuration; the subnet route keeps `connected`.
 readdress(Addrs, Routes, #core{name = Name, dhcp = Dhcp, manual = Manual} = Core) ->
     Source = case Dhcp of true -> dhcp; false -> static end,
     Judged = [{Route, admit(Route, Addrs)} || Route <- Manual],
     {Core#core{addrs = Addrs,
-               routes = [R#{ifname => Name, metric => 0, source => Source} || R <- Routes],
+               routes = [maps:merge(#{source => Source}, R#{ifname => Name, metric => 0})
+                         || R <- Routes],
                manual = [Route || {Route, ok} <- Judged]},
      [{route_log, {dropped, Route, Reason}} || {Route, {refused, Reason}} <- Judged]}.
 
@@ -679,39 +695,38 @@ route({delete, #{prefix := <<_:32>> = Prefix, plen := Plen} = Spec}, Core)
   when is_integer(Plen), Plen >= 0, Plen =< 32 ->
     Masked = erx_net_addr:masked(Prefix, Plen),
     case Spec of
-        #{gateway := <<_:32>> = Gateway} -> delete_route(Masked, Plen, Gateway, Core);
+        #{gateway := Gateway} when Gateway =:= none; byte_size(Gateway) =:= 4 ->
+            delete_route(Masked, Plen, Gateway, Core);
         #{gateway := _} -> {error, einval};
         #{} -> delete_route(Masked, Plen, any, Core)
     end;
 route(_Request, _Core) ->
     {error, einval}.
 
-%% A route the addresses admit, of a prefix no manual route holds, within the limit; the
-%% learnt routes of its prefix stay, and the table ranks the manual one ahead of them.
+%% A route the addresses admit, of a prefix no manual route of this interface holds, within
+%% the limit, to be claimed in the table; the learnt routes of its prefix stay, and the
+%% table ranks the manual one ahead of them.
 add_route(#{prefix := Prefix, plen := Plen} = Route0,
-          #core{name = Name, addrs = Addrs, manual = Manual} = Core) ->
+          #core{name = Name, addrs = Addrs, manual = Manual}) ->
     Route = Route0#{ifname => Name, metric => 0, source => manual},
     Held = [R || #{prefix := P, plen := L} = R <- Manual, {P, L} =:= {Prefix, Plen}],
     case admit(Route, Addrs) of
         {refused, Reason} -> {error, refusal(Reason)};
         ok when Held =/= [] -> {error, eexist};
         ok when length(Manual) >= ?MANUAL_MAX -> {error, enospc, {full, Route}};
-        ok -> {ok, Core#core{manual = Manual ++ [Route]}}
+        ok -> {claim, Route}
     end.
 
-%% The route of exactly Prefix/Plen, through Gateway unless it is `any`, that the interface
+%% The route of exactly Prefix/Plen, through Gateway (`none`: on the link) unless it is
+%% `any`, that the interface
 %% ranks first: an address's subnet route follows its address and is busy; then the manual
 %% route; then the learnt one, which comes back when the interface is configured again.
 delete_route(Prefix, Plen, Gateway,
-             #core{addrs = Addrs, routes = Routes, manual = Manual} = Core) ->
-    Subnets = subnets(Addrs),
+             #core{routes = Routes, manual = Manual} = Core) ->
     Matches = fun(#{prefix := P, plen := L, gateway := G}) ->
                       {P, L} =:= {Prefix, Plen} andalso (Gateway =:= any orelse G =:= Gateway)
               end,
-    IsSubnet = fun(#{prefix := P, plen := L, gateway := G}) ->
-                       G =:= none andalso lists:member({P, L}, Subnets)
-               end,
-    {Own, Learnt} = lists:partition(IsSubnet, Routes),
+    {Own, Learnt} = lists:partition(fun(#{source := S}) -> S =:= connected end, Routes),
     case {lists:any(Matches, Own), lists:search(Matches, Manual), lists:search(Matches, Learnt)} of
         {true, _, _} -> {error, ebusy};
         {false, {value, Row}, _} -> {ok, Core#core{manual = lists:delete(Row, Manual)}};
