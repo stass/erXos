@@ -48,6 +48,8 @@
  * and differs between the two.
  */
 #define RTC_PHYS	UINT64_C(0x9010000)
+/* The PL031's line (config/platforms/qemu-virt.json): the holder's second device line, which it never fires. */
+#define RTC_LINE	34u
 #define ID_OFFSET	0xfe0u
 
 /* QEMU virt's MSI frame, as config/platforms/qemu-virt.json names it, and its doorbell's offset. */
@@ -716,15 +718,16 @@ item_put(uint32_t item, uint64_t cap, uint32_t mask)
 	(void)erx_utcb_mr_store(erx_utcb_self(), 2 * item + 1, cap);
 }
 
+_Static_assert(HOLDER_ARGS <= ERX_FIASCO_START_ARGS, "the holder's handles fit its arguments");
+
 /*
  * Passes the holder's handles into task, in holder.h's order and as many at a time as a
- * pass takes, and gives their values in task's table packed as the holder's argument.
+ * pass takes, and packs their values in task's table into the holder's arguments.
  */
-static uint64_t
-holder_pass(uint64_t task, const uint64_t objects[HOLDER_HANDLES], const uint32_t masks[HOLDER_HANDLES])
+static void
+holder_pass(uint64_t task, const uint64_t objects[HOLDER_HANDLES], const uint32_t masks[HOLDER_HANDLES],
+    uint64_t args[ERX_FIASCO_START_ARGS])
 {
-	uint64_t argument = 0;
-
 	for (uint32_t first = 0; first < HOLDER_HANDLES; first += ERX_MSG_CAPS) {
 		const uint32_t count = HOLDER_HANDLES - first < ERX_MSG_CAPS ? HOLDER_HANDLES - first : ERX_MSG_CAPS;
 
@@ -738,16 +741,16 @@ holder_pass(uint64_t task, const uint64_t objects[HOLDER_HANDLES], const uint32_
 			(void)erx_utcb_mr_load(erx_utcb_self(), 2 * item + 1, &value);
 			if (value == ERX_CAP_NULL || value > HOLDER_HANDLE_MASK)
 				fail("erx: irq: a holder's handle does not fit its argument FAILED\n");
-			argument |= value << ((first + item) * HOLDER_HANDLE_BITS);
+			args[holder_arg(first + item)] |= value << holder_shift(first + item);
 		}
 	}
-	return (argument);
 }
 
 /*
  * The holder's objects, made in the root as the domain library makes a device's for its
  * holder: the root gives up its own object of the UART's line, which a line has one of,
- * and makes it again, then a register window over the UART and a contiguous run. The
+ * and makes it again, then a register window over the UART, a contiguous run and a
+ * second line's object, the RTC's, which the holder must not bind. The
  * run's first word holds the DMA address the root got for it, for the holder to compare.
  */
 static void
@@ -773,6 +776,8 @@ holder_objects_make(uint64_t objects[HOLDER_HANDLES])
 	objects[HOLDER_ROOT_SOFT] = irq_soft;
 	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &objects[HOLDER_INSPECT], NULL) != ERX_OK)
 		fail("erx: irq: the holder's inspection-only object was not made FAILED\n");
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_LINE, RTC_LINE, &objects[HOLDER_LINE_UNBOUND], NULL) != ERX_OK)
+		fail("erx: irq: the holder's second line was not made FAILED\n");
 }
 
 /*
@@ -809,18 +814,18 @@ holder_run(const uint64_t objects[HOLDER_HANDLES])
 	static const uint32_t masks[HOLDER_HANDLES] = {
 		[HOLDER_LINE] = ERX_HR_BIND | ERX_HR_ACK, [HOLDER_WINDOW] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP,
 		[HOLDER_RUN] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP | ERX_HR_PHYS, [HOLDER_ROOT_GROUP] = ERX_HR_ATTACH | ERX_HR_SIGNAL | ERX_HR_DUP,
-		[HOLDER_ROOT_SOFT] = ERX_HR_TRIGGER, [HOLDER_INSPECT] = ERX_HR_INSPECT | ERX_HR_DUP };
-	uint64_t group, task, pc, thread, argument;
+		[HOLDER_ROOT_SOFT] = ERX_HR_TRIGGER, [HOLDER_INSPECT] = ERX_HR_INSPECT | ERX_HR_DUP, [HOLDER_LINE_UNBOUND] = ERX_HR_ACK };
+	uint64_t group, task, pc, thread, args[ERX_FIASCO_START_ARGS] = { 0 };
 	int64_t status = INT64_MIN;
 
 	if (erx_group_create(ERX_CAP_SELF, 0, &group) != ERX_OK)
 		fail("erx: irq: no group for the holder FAILED\n");
 	if (erx_fiasco_launch_make(holder_entry, 0, &task, &pc) != ERX_OK)
 		fail("erx: irq: no holder task FAILED\n");
-	argument = holder_pass(task, objects, masks);
+	holder_pass(task, objects, masks, args);
 	/* Before the registers, which erx_thread_create takes from the same UTCB words. */
 	moved_check(task);
-	erx_fiasco_launch_set_registers(pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ argument });
+	erx_fiasco_launch_set_registers(pc, args);
 	if (erx_thread_create(ERX_CAP_SELF, task, group, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		fail("erx: irq: the holder's first thread did not start FAILED\n");
 	if (erx_fiasco_task_join(task, &status) != ERX_OK)
@@ -852,7 +857,7 @@ case_holder(void)
 	byte = uart_read_field("dr", "data");
 	report("erx: irq: holder label byte", HOLDER_LABEL, byte);
 	if (erx_object_destroy(objects[HOLDER_LINE]) != ERX_OK || erx_object_destroy(objects[HOLDER_WINDOW]) != ERX_OK ||
-	    erx_object_destroy(objects[HOLDER_RUN]) != ERX_OK)
+	    erx_object_destroy(objects[HOLDER_RUN]) != ERX_OK || erx_object_destroy(objects[HOLDER_LINE_UNBOUND]) != ERX_OK)
 		fail("erx: irq: the holder's objects were not the root's FAILED\n");
 }
 
@@ -892,7 +897,7 @@ flood_ringers_start(uint32_t work_cpu)
 	    bell == ERX_CAP_NULL || bell > HOLDER_HANDLE_MASK)
 		fail("erx: irq: doorbell flood: the doorbell was not passed FAILED\n");
 	erx_fiasco_launch_set_registers(pc, (const uint64_t[ERX_FIASCO_START_ARGS]){ HOLDER_FLOOD |
-	    bell << (HOLDER_ROOT_SOFT * HOLDER_HANDLE_BITS) | others << HOLDER_FLOOD_CPUS_SHIFT });
+	    bell << holder_shift(HOLDER_ROOT_SOFT) | others << HOLDER_FLOOD_CPUS_SHIFT });
 	if (erx_thread_create(ERX_CAP_SELF, task, group, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
 	    erx_thread_set_affinity(thread, UINT64_C(1)) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		fail("erx: irq: doorbell flood: the ringers did not start FAILED\n");

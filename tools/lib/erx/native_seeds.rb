@@ -254,7 +254,15 @@ module Erx
         seed(Plant["liberx/backend/fiasco/object.c",
                    "type == ERX_K_GATE ? mask & ERX_HR_CALL : mask & ~ERX_HR_DESTROY,",
                    "type == ERX_K_GATE ? mask & ERX_HR_CALL : ~ERX_HR_DESTROY,"],
-             suite: :irq, cpus: 1, expected: /the holder's status 33 FAILED/),
+             suite: :irq, cpus: 1, expected: /the holder's status 80 FAILED/),
+      # The trigger-only doorbell row: a bind is a request admission refuses on the entry's
+      # rights, so native_irq's holder, which holds the root's doorbell to ring it, detaches it
+      # through its own slot, which sees the right Fiasco's capability carries.
+      "a trigger-only doorbell placed with the special right" =>
+        seed(Plant['liberx/backend/fiasco/charge.c',
+                   "\treturn (place(task, cap, L4_CAP_FPAGE_RO, slot));\n",
+                   "\treturn (place(task, cap, L4_CAP_FPAGE_RWS, slot));\n"],
+             suite: :irq, cpus: 1, expected: /the holder's status 35 FAILED/),
       "a destroyed object never reaped" =>
         seed(Plant["liberx/backend/fiasco/object.c",
                    "\tif (erx_backend_object_free(&object_records, index))\n\t\tobject_reap = true;\n",

@@ -24,11 +24,15 @@
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/park.h"
+#include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/task_start.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/time.h"
 #include "test/guest/native_irq/holder.h"
+#include "test/guest/native_irq/raw_irq.h"
+
+_Static_assert(HOLDER_ARGS <= ERX_FIASCO_START_ARGS, "the holder's handles fit its arguments");
 
 #define PAGE		((uint64_t)ERX_PAGE_SIZE)
 #define STACK_BYTES	(4 * PAGE)
@@ -95,7 +99,8 @@ run_check(void)
  * with ERX_ETYPE (irq_group_allowed). The root's own object, held with TRIGGER alone, is
  * neither moved nor unbound: admission refuses each with ERX_ERIGHTS, as a bind takes the
  * object's BIND. The line is unbound throughout, so no move's refusal stands in for the
- * group check's.
+ * group check's. Nor does Fiasco detach the doorbell through the holder's slot, since the
+ * root placed its capability without the special right a detach or a bind takes.
  */
 static int64_t
 foreign_groups_refused(void)
@@ -112,7 +117,20 @@ foreign_groups_refused(void)
 		return (33);
 	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_NULL, 0) != ERX_ERIGHTS)
 		return (34);
+	if (!raw_detach_refused(erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, handles[HOLDER_ROOT_SOFT])))
+		return (35);
 	return (0);
+}
+
+/*
+ * A creator's pass (docs/design-fiasco.md, "The release's cases"): the second device line,
+ * passed with ERX_HR_ACK and without ERX_HR_BIND, is not bound to the holder's own group,
+ * which line_take binds the first line to.
+ */
+static int64_t
+unbound_line_refused(void)
+{
+	return (erx_irq_bind(handles[HOLDER_LINE_UNBOUND], ERX_CAP_SELF, HOLDER_LABEL) == ERX_ERIGHTS ? 0 : 80);
 }
 
 /* The one label the executor takes once the line fires, or 0 when the patience runs out or a park fails. */
@@ -194,6 +212,8 @@ executor_main(uint64_t unused)
 	if (status == 0)
 		status = run_check();
 	if (status == 0)
+		status = unbound_line_refused();
+	if (status == 0)
 		status = foreign_groups_refused();
 	if (status == 0)
 		status = inspect_only();
@@ -270,11 +290,11 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 	int64_t status;
 
 	if ((argument & HOLDER_FLOOD) != 0) {
-		handles[HOLDER_ROOT_SOFT] = (argument >> (HOLDER_ROOT_SOFT * HOLDER_HANDLE_BITS)) & HOLDER_HANDLE_MASK;
+		handles[HOLDER_ROOT_SOFT] = (argument >> holder_shift(HOLDER_ROOT_SOFT)) & HOLDER_HANDLE_MASK;
 		return (flood((argument >> HOLDER_FLOOD_CPUS_SHIFT) & ((UINT64_C(1) << HOLDER_FLOOD_CPUS_BITS) - 1)));
 	}
 	for (uint32_t index = 0; index < HOLDER_HANDLES; index++)
-		handles[index] = (argument >> (index * HOLDER_HANDLE_BITS)) & HOLDER_HANDLE_MASK;
+		handles[index] = (args[holder_arg(index)] >> holder_shift(index)) & HOLDER_HANDLE_MASK;
 	status = executor_start();
 	if (status != 0)
 		return (status);

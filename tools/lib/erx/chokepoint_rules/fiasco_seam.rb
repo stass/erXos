@@ -382,6 +382,10 @@ module Erx
           # whether one of the root's own slots holds a capability (docs/design-file-requests.md,
           # "Tests", the row "Raw calls at the gate"); the suite's one raw-IPC file names exactly
           # the headers, symbols and map item below.
+          # The native interrupt suite's holder asks Fiasco to detach a doorbell it holds, which
+          # only the special right allows and no liberx call reaches (docs/design-fiasco.md,
+          # "The release's cases", trigger-only doorbell); its one raw file names exactly the
+          # headers and symbols below.
           sites: [Chokepoints::Site.new(glob: 'test/fixtures/l4_stub/**/*'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/ops.h'),
@@ -389,7 +393,9 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',
                                         permits: %r{\A<l4/sys/(?:consts|err|ipc|types|utcb)\.h\z}),
                   Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h',
-                                        permits: %r{\A<l4/sys/(?:ipc|task|utcb)\.h\z})],
+                                        permits: %r{\A<l4/sys/(?:ipc|task|utcb)\.h\z}),
+                  Chokepoints::Site.new(glob: 'test/guest/native_irq/raw_irq.h',
+                                        permits: %r{\A<l4/sys/(?:err|irq)\.h\z})],
           seed: { 'liberx/seeded.c' => "#include <l4/sys/ipc.h>\n", 'kernel/core/seeded.c' => "#include <l4/re/env.h>\n" }
         ),
         # Names the backend's headers outside it, so a plain include of a
@@ -475,7 +481,9 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h',
                                         permits: /\Al4_(?:cap_idx_t|addr_t|umword_t|uint32_t|utcb(?:_t|_mr_u|_br_u)?|msg_regs_t|buf_regs_t|
                                                      msgtag(?:_t|_label|_words|_items)?|ipc_call|ipc_send|ipc_wait|ipc_error|
-                                                     timeout(?:_from_us)?|task_cap_valid|map_(?:obj_)?control|(?:obj_)?fpage)\z/x)],
+                                                     timeout(?:_from_us)?|task_cap_valid|map_(?:obj_)?control|(?:obj_)?fpage)\z/x),
+                  # The native interrupt suite's raw detach (see fiasco-headers-in-backend).
+                  Chokepoints::Site.new(glob: 'test/guest/native_irq/raw_irq.h', permits: /\Al4_(?:cap_idx_t|error|irq_detach)\z/)],
           seed: { 'kernel/core/seeded.c' => "void f(void) { l4_ipc_call(0, 0, 0, 0); }\n",
                   'liberx/seeded.c' => "void f(void) { l4re_env(); }\n" }
         ),
