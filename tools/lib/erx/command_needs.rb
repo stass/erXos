@@ -4,6 +4,7 @@
 
 require_relative 'erlang_text'
 require_relative 'ns_places'
+require_relative 'service_names'
 
 module Erx
   # The chokepoint that only a command declaring a service's facet reaches that service
@@ -32,6 +33,13 @@ module Erx
   # erx_svc_client, the one route to /svc (docs/design-app-trees.md, AT6): a call of its
   # read, command or open whose first argument is a string literal naming the service,
   # as reboot's erx_svc_client:command(<<"machine">>, ...) is, counts as a name of it.
+  # A command declares such a tree that only some of its operations write with
+  # -erx_needs_some instead of -erx_needs: the shell checks no such name before the
+  # command runs, and the operation that reaches the tree reports its absence itself, as
+  # erx_svc_client's not_serving (docs/design-shell.md, "Interfaces"). Either declaration
+  # declares the facet, and a name in -erx_needs_some that no system manifest declares
+  # with interface svc (ServiceNames) is refused, since only erx_svc_client reports a
+  # missing tree truthfully.
   # Comments, other strings and quoted atoms are left out, so
   # 'erx_net':f(), an OTP function named through apply, and a path built from pieces
   # or written as a quoted atom, a triple-quoted string or another sigil form get past
@@ -67,6 +75,8 @@ module Erx
     COMMAND = /^-erx_command\s*\(/
     # -erx_needs([a, b]) or -erx_needs(a), as the compiler keeps either.
     NEEDS = /^-erx_needs\s*\(\s*\[?(?<names>[^\])]*)\]?\s*\)/
+    # -erx_needs_some([a, b]), in either of the same forms.
+    NEEDS_SOME = /^-erx_needs_some\s*\(\s*\[?(?<names>[^\])]*)\]?\s*\)/
     # -erx_needs_apps([a, b]), in either of the same forms.
     NEEDS_APPS = /^-erx_needs_apps\s*\(\s*\[?(?<names>[^\])]*)\]?\s*\)/
     # An application file's optional_applications.
@@ -82,9 +92,10 @@ module Erx
     Use = Data.define(:application, :line, :name)
     # Each service's facet by the names that reach it: its sources' modules as
     # atoms, the OTP names as Module or Module:Function before a call, and its tree's
-    # mount point as the start of a path; and each application by its modules that no
-    # service holds, with each application's optional applications by its name.
-    Names = Data.define(:atoms, :calls, :points, :libraries, :optional)
+    # mount point as the start of a path; each application by its modules that no
+    # service holds, with each application's optional applications by its name; and the
+    # trees of interface svc the manifests declare.
+    Names = Data.define(:atoms, :calls, :points, :libraries, :optional, :trees)
     # A plain string literal, or one of the sigils ~, ~b and ~s with double quotes,
     # that holds an absolute path.
     PATH_LITERAL = %r{\A(?:~[bs]?)?"(?<path>/[^"\\]*)"\z}
@@ -101,9 +112,12 @@ module Erx
 
     def covers?(path) = SCOPE.any? { |glob| File.fnmatch?(glob, path, GLOB_FLAGS) }
 
-    # Whether the check reads path: a module it checks, an application file, or a
-    # service's module.
-    def reads?(path) = covers?(path) || File.fnmatch?(APPLICATION_FILE, path, GLOB_FLAGS) || !service_of(path).nil?
+    # Whether the check reads path: a module it checks, an application file, a system
+    # manifest, or a service's module.
+    def reads?(path)
+      covers?(path) || File.fnmatch?(APPLICATION_FILE, path, GLOB_FLAGS) || ServiceNames.manifest?(path) ||
+        !service_of(path).nil?
+    end
 
     # The facet of the service whose sources hold the module at path, nil for none.
     def service_of(path)
@@ -158,8 +172,9 @@ module Erx
         found = APP_MODULE.match(path)
         found && service_of(path).nil? ? [found[:module], found[:application]] : nil
       end
+      trees = ServiceNames.declared(files.select { |path, _| ServiceNames.manifest?(path) })
       Names.new(atoms: atoms.to_h, calls: calls.to_h, points: points, libraries: libraries.to_h,
-                optional: optional_of(files))
+                optional: optional_of(files), trees: trees)
     end
 
     # Each application's optional applications, by its name, from the application files
@@ -172,15 +187,26 @@ module Erx
       end.to_h
     end
 
-    # The first reach of each service whose facet the command does not declare,
-    # and the first use of each optional application it does not declare.
+    # The first reach of each service whose facet the command declares with neither
+    # -erx_needs nor -erx_needs_some, each name of -erx_needs_some that is no tree of
+    # interface svc, and the first use of each optional application it does not declare.
     def undeclared(path, code, skeleton, names)
-      declared = declared(skeleton, NEEDS)
+      declared = declared(skeleton, NEEDS) + declared(skeleton, NEEDS_SOME)
       facets = reaches(code, skeleton, names).reject { |reach| declared.include?(reach.facet) }.uniq(&:facet).map do |reach|
         Violation.new(path: path, line: reach.line,
                       detail: "names #{reach.name}, of the #{reach.facet} service, without -erx_needs([#{reach.facet}])")
       end
-      facets + undeclared_libraries(path, skeleton, names)
+      facets + no_trees(path, skeleton, names) + undeclared_libraries(path, skeleton, names)
+    end
+
+    # Each name the command's -erx_needs_some declares that is no tree of interface svc,
+    # at its declaration's line.
+    def no_trees(path, skeleton, names)
+      matches(skeleton, NEEDS_SOME).flat_map do |found, line|
+        names_in(found[:names]).reject { |name| names.trees.include?(name) }.map do |name|
+          Violation.new(path: path, line: line, detail: "-erx_needs_some names #{name}, which is no service of interface svc")
+        end
+      end
     end
 
     # The first use of each optional application of its own application's that the

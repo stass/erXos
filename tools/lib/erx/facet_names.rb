@@ -39,7 +39,7 @@ module Erx
   #   erx_domain:create/1 or in start_session/2's Start, less its display and
   #   default_display, which name services and are no facets, a lookup (erx:cap/1,
   #   erx_facets:find/1 and file_grant/2, erx_cmd:facet/2, a
-  #   key read from erx:caps/0), a command's -erx_needs, a
+  #   key read from erx:caps/0), a command's -erx_needs and -erx_needs_some, a
   #   mount of {facet, Name}, a
   #   server's mint (erx_facet:provide/2 and serve/2, erx_driver_ctl's start_mint and
   #   mint_request, erx_durability's start_link and mint_request,
@@ -109,7 +109,7 @@ module Erx
       /\{\s*(?:erx_driver_ctl\s*,\s*start_mint|erx_durability\s*,\s*start_link)\s*,\s*\[\s*(?<name>#{NAME})\s*,/,
       /(?<![A-Za-z0-9_@])(?:erx_driver_ctl|erx_durability)\s*:\s*mint_request\s*\(\s*[A-Za-z_][A-Za-z0-9_@]*\s*,\s*(?<name>#{NAME})\s*,/,
       /(?<![A-Za-z0-9_@])erx_ns\s*:\s*mount\s*\(\s*\{\s*facet\s*,\s*(?<name>#{NAME})\s*\}/,
-      /^-erx_needs\s*\(\s*\[?(?<names>[^\])]*)\]?\s*\)/
+      /^-erx_needs(?:_some)?\s*\(\s*\[?(?<names>[^\])]*)\]?\s*\)/
     ].freeze
     # A map in a call's arguments, and a group nested in a map.
     MAP = /\#(?<map>\{(?:[^{}]|\g<map>)*\})/

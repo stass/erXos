@@ -41,11 +41,11 @@ status 1. A `get` that no route reaches is `route: route has not been found`, st
 255, route(8)'s `exit(-1)`; one the grant cannot answer prints the network stack's
 reason, status 255 too.
 
-Authority. `route` declares `net`, for `get`, and the `network` tree, for `add` and
-`delete`, both with `-erx_needs`, so the shell refuses the whole command, `get` among
-it, in a session without the tree, a user's: whether `get` may run without the tree is
-the open decision of `-erx_needs_some` (docs/design-shell.md, "Risks and open
-questions"). The interface name a route answer carries is written through the field
+Authority. `route` declares `net`, for `get`, with `-erx_needs`, and the `network` tree,
+for `add` and `delete`, with `-erx_needs_some` (docs/design-shell.md, "Interfaces"): the
+shell checks the tree before no `route`, so `get` runs in a session without it, a
+user's, and `add` and `delete` there reach no tree and report `not_serving` themselves,
+as above. The interface name a route answer carries is written through the field
 escape (erx_text:escape_field/1), although the grant's answer check (erx_sock_admit)
 already holds it to letters, digits, `.`, `-` and `_`.
 
@@ -57,7 +57,8 @@ can stand in for either.
 
 -erx_command(route).
 -erx_usage("route [-n] add|delete|get [-net|-host] destination [gateway]").
--erx_needs([net, network]).
+-erx_needs([net]).
+-erx_needs_some([network]).
 
 -include("generated/erx_abi.hrl").
 

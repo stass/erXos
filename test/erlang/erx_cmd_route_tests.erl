@@ -263,3 +263,23 @@ netstat_without_routes_test() ->
 netstat_usage_test_() ->
     [?_assertEqual({error, usage}, erx_cmd_netstat:run(Args, ctx())) || Args <- [[], [<<"-a">>], [<<"-n">>],
                                                                                 [<<"-r">>, <<"x">>]]].
+
+%% --- the shell, in a session without the network tree ---------------------------------
+
+%% route declares net with -erx_needs and the network tree with -erx_needs_some
+%% (docs/design-shell.md, "Interfaces"), so in a session that holds net and not the tree,
+%% a user's, the shell runs it: get asks the grant, here a domain's without one, whose
+%% eacces is the network stack's reason with status 255, and add's write reaches no tree
+%% under /svc, the host's included, and route reports that itself, status 1.
+route_runs_in_a_session_without_the_network_tree_test() ->
+    Me = self(),
+    Err = {tty, fun(Bytes) -> Me ! {err, iolist_to_binary(Bytes)}, ok end},
+    {Table, []} = erx_shell_namespace:build(
+                    [{erx_cmd_route, erx_cmd_route:module_info(attributes), erx_cmd_route:module_info(exports)}]),
+    Session = erx_shell_runner:state(#{cwd => <<"/">>, fds => #{0 => null, 1 => null, 2 => Err},
+                                       table => Table, facets => fun() -> #{net => self()} end}),
+    Run = fun(Argv) -> {Status, _} = (erx_shell_runner:runner())({run, Argv, #{}}, Session), Status end,
+    ?assertEqual(<<"255">>, Run([<<"route">>, <<"get">>, <<"1.1.1.1">>])),
+    ?assertMatch(<<"route: network stack: ", _/binary>>, shown(err)),
+    ?assertEqual(<<"1">>, Run([<<"route">>, <<"add">>, <<"10.0.0.0/8">>, <<"10.0.2.2">>])),
+    ?assertEqual(<<"route: /svc/network/ctl: not served in this session\n">>, shown(err)).

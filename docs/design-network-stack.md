@@ -2755,7 +2755,7 @@ reason and status 1.
 
 | Case | `ctl` answer | `route` prints, exits |
 | --- | --- | --- |
-| no `network` tree in the session (a user's session, an app, or the network domain restarting, which `erx_svc_client` cannot tell apart) | `not_serving` | `route: /svc/network/ctl: not served in this session`, 1; FreeBSD's "must be root" (route.c:849) would be untrue while the domain restarts. This row assumes `route` declares the tree with `-erx_needs_some`, an open decision of [design-shell.md](design-shell.md#risks-and-open-questions); without it the shell refuses `route` in a session without the tree before it starts, `route get` included |
+| no `network` tree in the session (a user's session, an app, or the network domain restarting, which `erx_svc_client` cannot tell apart) | `not_serving` | `route: /svc/network/ctl: not served in this session`, 1; FreeBSD's "must be root" (route.c:849) would be untrue while the domain restarts. `route` declares the tree with `-erx_needs_some` ([design-shell.md](design-shell.md#interfaces)), so the shell runs it there and `route get` answers |
 | gateway on no interface's subnet, or reached only through a gateway route | `enetunreach` | `...: Network is unreachable`, 1 |
 | gateway an address of the stack | `einval` | `...: Invalid argument`, 1; FreeBSD makes an interface route of it, which erXos does not offer |
 | prefix already held by a manual route, or an interface's subnet | `eexist` | `...: route already in table`, 1 |

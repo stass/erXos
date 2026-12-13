@@ -34,10 +34,16 @@ module Erx
     # The violations of DESCRIBED, the schema's service names, against
     # MANIFESTS, each manifest's text by its path.
     def violations(described:, manifests:)
-      declared = manifests.flat_map { |path, text| Manifest::Frontend.records(text, path: path) }
-                          .select { |record| record.kind == 'service' && interface(record) == INTERFACE }
-                          .to_set(&:name)
+      declared = declared(manifests)
       described.uniq.sort.reject { |name| declared.include?(name) }.map { |name| Violation.new(name: name) }
+    end
+
+    # The services some manifest of MANIFESTS, each manifest's text by its path, declares
+    # with interface svc: the trees a reader reaches at /svc/NAME.
+    def declared(manifests)
+      manifests.flat_map { |path, text| Manifest::Frontend.records(text, path: path) }
+               .select { |record| record.kind == 'service' && interface(record) == INTERFACE }
+               .to_set(&:name)
     end
 
     # The services the inspection schema of the ABI tree at ROOT describes.

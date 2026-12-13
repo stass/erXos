@@ -17,7 +17,8 @@ class CommandNeedsTest < Minitest::Test
   STACK = { 'erlang/apps/erx_net/src/erx_net.erl' => "-module(erx_net).\n", Erx::NsPlaces::SOURCE => NS }.freeze
 
   def tree
-    paths = Dir.glob('erlang/apps/**/*.{erl,app.src}', base: ROOT).select { |path| Erx::CommandNeeds.reads?(path) }
+    paths = Dir.glob(['erlang/apps/**/*.{erl,app.src}', Erx::ServiceNames::MANIFESTS], base: ROOT)
+               .select { |path| Erx::CommandNeeds.reads?(path) }
     paths.to_h { |path| [path, File.binread(File.join(ROOT, path))] }
   end
 
@@ -28,16 +29,39 @@ class CommandNeedsTest < Minitest::Test
      needs && "-erx_needs([#{needs}]).\n", apps && "-erx_needs_apps([#{apps}]).\n", body].join
   end
 
-  # route writes the network tree's ctl through erx_svc_client, so it declares network
-  # beside net; seeded, the declaration without network is refused.
-  def test_route_declares_the_network_tree
+  # route reads with net and writes the network tree's ctl through erx_svc_client, which
+  # only root's sessions hold, so it declares net with -erx_needs and network with
+  # -erx_needs_some; seeded, the tree's declaration dropped, the reach is refused.
+  def test_route_declares_the_network_tree_with_needs_some
     files = tree
     route = 'erlang/apps/erx_shell/src/erx_cmd_route.erl'
-    assert_match(/^-erx_needs\(\[net, network\]\)\.$/, files.fetch(route))
-    seeded = files.fetch(route).sub(/^-erx_needs\(\[net, network\]\)\.\n/, "-erx_needs([net]).\n")
+    assert_match(/^-erx_needs\(\[net\]\)\.$/, files.fetch(route))
+    assert_match(/^-erx_needs_some\(\[network\]\)\.$/, files.fetch(route))
+    seeded = files.fetch(route).sub(/^-erx_needs_some\(\[network\]\)\.\n/, '')
+    refute_equal files.fetch(route), seeded
     violations = Erx::CommandNeeds.violations(files.merge(route => seeded))
     assert_equal 1, violations.size
     assert_match(%r{names /svc/network, of the network service, without -erx_needs\(\[network\]\)}, violations.first.to_s)
+  end
+
+  # -erx_needs_some holds only a tree of interface svc, a service some manifest declares
+  # so, since only erx_svc_client reports a missing tree: a name of the net service, a
+  # facet that is no service and a name no manifest serves as svc are refused at the
+  # declaration, and so is machine where no manifest is read; machine, of interface svc,
+  # passes in the tree. Seeded, the refusal dropped from the check, net passes and the
+  # test fails.
+  def test_needs_some_names_only_a_tree_of_interface_svc
+    files = tree
+    path = 'erlang/apps/erx_shell/src/erx_cmd_seeded.erl'
+    body = "-erx_needs_some([machine]).\nrun(_, _) -> erx_svc_client:command(<<\"machine\">>, <<>>, 0).\n"
+    assert_empty Erx::CommandNeeds.violations(files.merge(path => command(body)))
+    %w[net inspect nosuch].each do |name|
+      seeded = command("-erx_needs_some([machine, #{name}]).\nrun(_, _) -> ok.\n")
+      violations = Erx::CommandNeeds.violations(files.merge(path => seeded))
+      assert_equal [[path, 4]], violations.map { |violation| [violation.path, violation.line] }
+      assert_match(/-erx_needs_some names #{name}, which is no service of interface svc/, violations.first.to_s)
+    end
+    assert_equal [[path, 4]], found(path => command("-erx_needs_some([machine]).\nrun(_, _) -> ok.\n"))
   end
 
   def test_the_tree_passes_and_its_network_commands_declare_net
