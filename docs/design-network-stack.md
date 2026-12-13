@@ -6002,6 +6002,10 @@ stock's inet driver hands it on, its low 32 bits, signed.
   then on, and the traffic class of an IPv6 one, with the stack's own
   ECN field in its low two bits. A value past 255 is refused with
   `einval` and a negative one taken as its low byte, as stock takes them.
+  The connection keeps the value with its ECN bits cleared and `getopts`
+  answers that, as FreeBSD's `tcp_ctloutput_set` clears
+  `IPTOS_ECN_MASK` (`tcp_usrreq.c:1705-1707`); stock on macOS answers
+  the bits as set.
 * A listener keeps no size or TOS for the connections it hands out: it
   refuses `recbuf`, `sndbuf` and `tos` at `listen` and in `setopts`
   with `einval`, and its `getopts` of one is `{error, enotsup}`, never a

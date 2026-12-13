@@ -231,7 +231,7 @@ scenario(#{listen := Listen, connect := Connect}) ->
             {buffer_below_one, SetGet([{recbuf, 0}, {sndbuf, -5}], [recbuf, sndbuf])},
             {buffer_bad_value, inet:setopts(A9, [{recbuf, big}])},
             {tos_set, SetGet([{tos, 16#10}], [tos])},
-            {tos_negative, SetGet([{tos, -129}], [tos])},
+            {tos_negative, SetGet([{tos, -132}], [tos])},
             {tos_past_32_bits, SetGet([{tos, 16#100000000 + 8}], [tos])},
             {tos_too_big, SetGet([{tos, 256}], [tos])},
             {keepalive_set, SetGet([{keepalive, true}], [keepalive])},
@@ -340,6 +340,27 @@ buffer_bound_test_() ->
              ?assertEqual({error, einval}, inet:setopts(L, [{sndbuf, 4096}])),
              ?assertEqual({error, einval}, erx_gen_tcp:listen(0, [{tos, 16}])),
              _ = [gen_tcp:close(S) || S <- [C, A, C2, A2, L]]
+     end}.
+
+%% FreeBSD's TCP keeps the connection's own ECN field: tcp_ctloutput_set clears the low two
+%% bits of a TOS byte set (inp_ip_tos &= ~IPTOS_ECN_MASK, sys/netinet/tcp_usrreq.c:1705-1707
+%% at release/15.1.0; IPTOS_ECN_MASK 0x03, ip.h:133), after ip_ctloutput has kept its low
+%% byte (ip_output.c:1207-1208, inp_ip_tos a u_char, in_pcb.h:205), and getopts answers
+%% what is kept. Stock's answer is its host kernel's, and macOS keeps the ECN bits, so the
+%% scenario sets only values whose ECN bits are clear and this states FreeBSD's rule.
+tos_ecn_test_() ->
+    {setup, fun start_stack/0, fun stop_stack/1,
+     fun() ->
+             {ok, L} = erx_gen_tcp:listen(0, [binary, {active, false}]),
+             {ok, {_, Port}} = inet:sockname(L),
+             {ok, C} = erx_gen_tcp:connect(?LOOPBACK, Port, [binary, {active, false}, {tos, 16#13}], ?WAIT),
+             {ok, A} = gen_tcp:accept(L, ?WAIT),
+             SetGet = fun(Tos) -> ok = inet:setopts(A, [{tos, Tos}]), inet:getopts(A, [tos]) end,
+             ?assertEqual({ok, [{tos, 16#10}]}, inet:getopts(C, [tos])),
+             ?assertEqual({ok, [{tos, 16#b8}]}, SetGet(16#bb)),
+             ?assertEqual({ok, [{tos, 124}]}, SetGet(-129)),
+             ?assertEqual({ok, [{tos, 0}]}, SetGet(3)),
+             _ = [gen_tcp:close(S) || S <- [C, A, L]]
      end}.
 
 time_wait_test_() ->
