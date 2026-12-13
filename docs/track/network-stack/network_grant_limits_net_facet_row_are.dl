@@ -2,10 +2,9 @@ item(id: :network_grant_limits_net_facet_row_are, title: "network, grant limits:
   body(text: """
     network, grant limits (`abi/services/net.txt`, `erx_net_grant_core:new/1`): a net facet row's
     `sockets` and `buffers` are each bounded per grant, but nothing sums the grants' buffers, stated or default,
-    against the network domain's memory (36 MiB on development.txt beside 16 MiB a grant by default), nor the
-    52.9 KiB heap floor each connection a grant counts holds, and the old heap a busy one grows to (140 KiB in all in
-    the httpd benchmark; [design-network-stack.md](design-network-stack.md#the-connections-heap)),
-    so grantees that fill their grants, or remote peers that open connections to their listeners, can exhaust it and
+    against the network domain's memory (36 MiB on development.txt beside 16 MiB a grant by default; `buffers`
+    counts each connection's 52.9 KiB heap floor beside its buffers, so a default grant holds at most 110
+    connections; [design-network-stack.md](design-network-stack.md#the-connections-heap)), so grantees that fill their grants, or remote peers that open connections to their listeners, can exhaust it and
     restart the domain for all of them. And the grant and the mint
     (`erx_net_admit:mint/2`) read the limits, `ports` and `listen` among them, by atoms written by hand, falling
     back to the default for a missing key, so a parameter renamed in net.txt alone widens every row that states

@@ -715,7 +715,7 @@ service net
   interface net
   grant @session.system
   offer apps
-  offer @app.ntpd sockets 2 buffers 131072
+  offer @app.ntpd sockets 2 buffers 163840
 service clock
   server system
   interface clock

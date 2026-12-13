@@ -119,7 +119,7 @@ active open, and any other exit, its listener's once bound among them, changes n
 
 -include("erx_tcp.hrl").
 
--export([start_link/1, accept/1, accepted/1]).
+-export([start_link/1, accept/1, accepted/1, heap_floor/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, handle_continue/2,
          format_status/1]).
 
@@ -143,6 +143,9 @@ active open, and any other exit, its listener's once bound among them, changes n
 %% and takes the floor there, an accepted connection once its grant adopts it, and each
 %% gives it up with its place in TIME-WAIT.
 -define(HEAP_FLOOR, 6772).
+%% How a connection is spawned: every collection a full sweep, so it keeps no old heap and
+%% holds its floor alone while its live set fits there, the heap its grant reserves for it.
+-define(SPAWN_OPTS, [{fullsweep_after, 0}]).
 
 -doc """
 What the grant starts a connection with: its owner, the socket process; how its grantee's
@@ -217,7 +220,15 @@ once the connection is established, fails, or its timeout passes.
 """.
 -spec start_link(start()) -> {ok, pid()} | {error, term()}.
 start_link(Start) ->
-    gen_server:start_link(?MODULE, Start, [{spawn_opt, [{min_heap_size, ?HEAP_FLOOR}]}]).
+    gen_server:start_link(?MODULE, Start, [{spawn_opt, [{min_heap_size, ?HEAP_FLOOR} | ?SPAWN_OPTS]}]).
+
+-doc """
+The bytes of heap a connection holds while its grant counts it, its floor: the grant
+reserves them with its buffers before the connection takes the floor (erx_net_grant_core).
+""".
+-spec heap_floor() -> pos_integer().
+heap_floor() ->
+    ?HEAP_FLOOR * erlang:system_info(wordsize).
 
 -doc false.
 init(#{owner := Owner, origin := Origin, from := From, remote := {Raddr, Rport}, opts := Opts0,
@@ -268,7 +279,7 @@ accept(#{entry := #{credit := Unit, grant := Grant}, conn := Conn} = Accept) ->
             full;
         ok ->
             Credit = erx_net_credit:new(?CREDIT_LIMIT),
-            Pid = proc_lib:spawn(?MODULE, accepted, [Accept#{credit => Credit}]),
+            Pid = proc_lib:spawn_opt(?MODULE, accepted, [Accept#{credit => Credit}], ?SPAWN_OPTS),
             Pid ! case erx_net_bind:insert(key(Conn), Pid, #{pid => Pid, credit => Credit,
                                                           grant => Grant}) of
                       ok -> go;
@@ -775,11 +786,13 @@ pieces(Rest, _Room, _Count, Acc, Bytes) ->
 %% more can enter them.
 release_buffers(#state{buffers = held, owner = none, tcb = #tcb{state = time_wait},
                        grant = Grant, token = Token} = S) ->
-    ok = erx_net_grant:release_buffers(Grant, Token),
-    %% Out of the grant's count, the connection holds only what it still needs for 2MSL.
+    %% The floor goes before its reservation does, so the grant never admits a connection
+    %% into heap this one still holds; out of the grant's count, the connection holds only
+    %% what it still needs for 2MSL.
     {min_heap_size, Least} = erlang:system_info(min_heap_size),
     _ = process_flag(min_heap_size, Least),
     true = erlang:garbage_collect(),
+    ok = erx_net_grant:release_buffers(Grant, Token),
     S#state{buffers = released};
 release_buffers(S) ->
     S.

@@ -4600,7 +4600,9 @@ words (`erx_tcp_conn`'s `HEAP_FLOOR`), while its grant counts it among
 its sockets: an active open, admitted before its spawn, takes it at the
 spawn (`gen_server:start_link/3`'s `spawn_opt`), an accepted connection
 once its grant has adopted it, and each gives it up, with a collection,
-when it leaves the grant's sockets in TIME-WAIT. The floor is the ERTS
+when it leaves the grant's sockets in TIME-WAIT. Every connection is
+spawned with a `fullsweep_after` of 0 (`erx_tcp_conn`'s `SPAWN_OPTS`),
+so each of its collections is a full sweep. The floor is the ERTS
 heap size class that holds a keep-alive exchange's working set. On a
 connected pair over `lo0` trading the httpd benchmark's answers (a
 46-byte request, then a header and a 1 KiB body sent apart, nodelay on;
@@ -4610,7 +4612,7 @@ across answers and allocates 5,060 to 5,530 words an answer, about
 the floor ERTS sizes the heap to the small live set, 987 to 4,185
 words, and the connection collects 2.7 to 3.1 times an answer, a major
 collection about every 13 answers; at the floor it collects 0.8 to 0.9
-times an answer and makes no major collection (an Apple M3 Max host,
+times an answer, with or without full sweeps (an Apple M3 Max host,
 OTP 29.1.2's JIT). Binaries do not drive the collections: the binary
 virtual heap stays under 1% of its block, so `min_bin_vheap_size` keeps
 its default. In the network domain under the httpd benchmark the floor
@@ -4621,31 +4623,47 @@ more (medians of 3 windows, the floor's and the system's least taken
 in turn in one boot; HVF, 2 guest CPUs, QEMU 11.1.3, wrk 4.2.0 with 64
 connections; erxos-history, `2026-12-12-net-conn-heap-floor`).
 
-The floor costs 52.9 KiB a connection that its grant counts, whether it
-carries traffic or not, and a busy connection holds more besides: with
-no major collection, what its minor collections promote stays in its
-old heap until that fills, so in the benchmark a connection holds about
-18,000 words, 140 KiB, heap and old heap, where it holds about 6,000
-words, 47 KiB, without the floor. The grant's limits bound the
-connections that hold it: its `sockets`, 1,024 by default and at most
-4,096 by a facet row, and its `buffers`, 16 MiB by default and at most
-64 MiB, from which each connection reserves its initial 96 KiB. A
-default grant thus holds at most 170 such connections, 8.8 MiB of
-floors and up to 23 MiB at the benchmark's busy heaps beside its 16 MiB
-of buffers, and 52.9 MiB of floors at 1,024 sockets opened with small
-buffers. Each exceeds what the network domain's 36 MiB leave above its
-measured use, 2.4 MiB ([Where C is used, and what is
-measured](#where-c-is-used-and-what-is-measured)), as a grant's buffers
-alone already do: nothing sums what the grants' sockets hold against
-the domain's memory, a security residual in `docs/track`
-(`network_grant_limits_net_facet_row_are`). A connection a remote peer
-holds open before its adoption, on a unit of its listener's accept
-credit, or after it in TIME-WAIT, which no grant limit counts
+The network-domain figures above were taken with ERTS's generational
+default, where a busy connection kept what its minor collections
+promoted in an old heap until that filled: about 17,730 words, 139 KiB,
+heap and old heap (an old heap of 10,958 words), against about 6,000
+words, 47 KiB, without the floor. Full sweeps keep no old heap, so a
+connection holds its floor and no more while its live set fits there:
+on the `lo0` pair a busy connection holds 6,772 to 6,812 words and
+collects 0.89 times an answer (the accepted end 0.81) against 0.86
+(0.80), its collecting time 2.1 against 2.0 us an answer (medians of 3
+runs of 2,000 answers, same host; erxos-history,
+`2026-12-13-net-conn-full-sweep`).
+
+The floor costs 52.9 KiB, 54,176 bytes, a connection that its grant
+counts, whether it carries traffic or not, and the grant reserves it
+with the connection's buffers, from its `buffers` limit
+(`erx_net_grant_core`; `erx_tcp_conn:heap_floor/0` gives the floor in
+bytes, the one source of the figure): a connect before the connection
+is spawned, an adoption before the connection takes its floor, each
+refused with `enobufs` when the buffers and the floor do not fit, as a
+buffer reservation that does not fit is, and the connection gives both
+back in TIME-WAIT, where it gives up the floor. A socket that takes no
+floor, a listener, a datagram or an echo socket, reserves no heap. A
+connection at the initial 96 KiB of buffers thus reserves 148.9 KiB, so
+a default grant, 16 MiB, holds at most 110 connections (110 x 152,480
+is 16,772,800 bytes), and at most 309 whose buffers start small; a
+facet row's 64 MiB holds 440 and 1,238. The least `buffers` a facet
+row may state, 160 KiB (`abi/services/net.txt`), holds one connection.
+What a grant's sockets hold of the network domain's memory, their
+buffers and floors, is thus within its `buffers` limit. A heap that
+outgrows its floor, a live set larger than the floor, is not reserved;
+the bytes a connection queues are binaries its buffers count. Even so a
+default grant's 16 MiB exceeds what the network domain's 36 MiB leave
+above its measured use, 2.4 MiB ([Where C is used, and what is
+measured](#where-c-is-used-and-what-is-measured)): nothing sums the
+grants' limits against the domain's memory, a security residual in
+`docs/track` (`network_grant_limits_net_facet_row_are`). A connection a
+remote peer holds open before its adoption, on a unit of its listener's
+accept credit, or after it in TIME-WAIT, which no grant limit counts
 (`erx_net_tcp_time_wait_grant_limit`), holds no floor. A floor that
-fits 170 connections in the 2.4 MiB, 1,598 words, saves no
-collections (2.8 an answer), so the floor stays at the class the
-working set needs and is counted with the buffers when that residual
-is closed.
+fits 170 connections in the 2.4 MiB, 1,598 words, saves no collections
+(2.8 an answer), so the floor stays at the class the working set needs.
 
 ### Copies
 
@@ -5167,7 +5185,7 @@ principal's policy:
 | Limit | Meaning | Default |
 | --- | --- | --- |
 | `sockets` | sockets open at once, listeners and accepted connections included | 1,024 |
-| `buffers` | bytes of send and receive buffer reserved across the grant's sockets; what a socket has pushed to its socket process is the client's own memory and does not count; growth past the sizes the sockets opened with takes at most half of it | 16 MiB |
+| `buffers` | bytes of send and receive buffer, and each connection's heap floor ([The connection's heap](#the-connections-heap)), reserved across the grant's sockets; what a socket has pushed to its socket process is the client's own memory and does not count; growth past the sizes the sockets opened with takes at most half of it | 16 MiB |
 | `time_wait` | connections in TIME-WAIT | 4,096 |
 | `ports` | `[{Lo, Hi}]`, inclusive ranges of the local ports the grant may bind explicitly; ports below 1,024 only when listed, as FreeBSD requires privilege for them (`ipport_reservedhigh`, `in_pcb.c:132`). A facet row states it as a set of at most 16 ports, which replaces the default and which the mint takes as one-port ranges; a port below 1,024 is listed by one grant of a network domain alone (property 15 of [design-system.md](design-system.md#the-manifest)) | `[{1024, 65535}]` |
 | `listen` | `true`, `false` or `[{Lo, Hi}]`: whether the grant may listen, and on which of its `ports`; a listener's bind may claim the ports both hold. A facet row states it as a set of at most 16 of its `ports`, taken as one-port ranges, or leaves it out for `true`; no row states `false` | `true` |
@@ -5344,7 +5362,7 @@ socket by `INP_SOCKREF`, and `tcp_twstart` only calls
 `soisdisconnected`, which empties the send buffer but keeps its
 reservation); its per-user limit is unlimited by default, so the
 charge costs nothing there. A grant's limit is finite, and a client
-that makes many short connections would otherwise hold 96 KiB for each
+that makes many short connections would otherwise hold 148.9 KiB, its buffers and heap floor, for each
 of them for a minute after closing it.
 
 ### Ports and the demultiplexing table

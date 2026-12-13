@@ -87,10 +87,12 @@ a subscriber, after each notice of erx_net_tables, so a grant nobody asks never 
 interface.
 
 **Buffers.** Every byte of a connection's send and receive buffers is reserved at the
-grant, within its `buffers` limit (erx_net_grant_core). A connect reserves the initial
-buffers, FreeBSD's `tcp_sendspace` and `tcp_recvspace`, before the connection starts, and
-is answered `{error, enobufs}` when they do not fit; the connection starts with those
-sizes. The grant makes a token for each connection and hands it over in the start; every
+grant, within its `buffers` limit (erx_net_grant_core), and with them the heap floor the
+connection holds while the grant counts it (erx_tcp_conn:heap_floor/0). A connect
+reserves the initial buffers, FreeBSD's `tcp_sendspace` and `tcp_recvspace`, and the
+heap before the connection starts, and is answered `{error, enobufs}` when they do not
+fit; the connection starts with those sizes. The grant makes a token for each connection
+and hands it over in the start; every
 later call for the connection's buffers names it, and any call without the right token is
 answered `{error, badarg}`, so no process charges or frees another's buffers by naming its
 pid in a call. Before a connection grows a buffer, by rounding it to whole segments or by
@@ -105,8 +107,9 @@ as any other message.
 "An accepted connection's start") links to the grant and asks `adopt/2` to count it as
 one of the grant's sockets, with the two buffer sizes its control block starts at, its
 listener's rounded up to whole segments (erx_tcp_user:accepted/3); the
-grant reserves them under a new token, as a connect does, and answers `{ok, Token}`,
-`{error, emfile}` at its `sockets` limit, or `{error, enobufs}` when they do not fit. The
+grant reserves them and the heap under a new token, as a connect does, and answers `{ok,
+Token}`, `{error, emfile}` at its `sockets` limit, or `{error, enobufs}` when they do not
+fit; the connection takes its heap floor only once adopted. The
 socket adopted is the caller, so nothing is reserved on the word of a pid in a message,
 and its exit releases what it holds as any connection's does.
 
@@ -254,13 +257,13 @@ act({tcp_connect, inet, {A, B, C, D}, Port, Opts, Timeout}, {Owner, _} = From,
                                               token => Token, buffers => Initial})
             end,
     %% The connection answers the caller, or its exit does.
-    case open_socket(Initial, Start, S) of
+    case open_socket(conn_sizes(Initial), Start, S) of
         {ok, Conn, _Token, Opened} -> {noreply, Opened#{callers := Callers#{Conn => From}}};
         {error, _} = Error -> {reply, Error, S}
     end;
 act({adopt, Sizes}, {Conn, _}, S) ->
     %% The socket adopted is the caller, already running; a second adoption is refused.
-    case open_socket(Sizes, fun(_Token) -> {ok, Conn} end, S) of
+    case open_socket(conn_sizes(Sizes), fun(_Token) -> {ok, Conn} end, S) of
         {ok, Conn, Token, Opened} -> {reply, {ok, Token}, Opened};
         {error, _} = Error -> {reply, Error, S}
     end;
@@ -333,10 +336,14 @@ open_socket(Sizes, Start, #{sockets := Sockets0} = S) ->
         {ok, Socket, Token, S#{sockets := Sockets}}
     end.
 
-%% A socket that holds no buffer, a listener, a datagram or an echo socket, opened by Start;
-%% the socket, or the refusal, is the reply.
+%% What a connection whose buffers are Buffers reserves: those buffers and its heap floor.
+conn_sizes(#{snd := Snd, rcv := Rcv}) ->
+    #{snd => Snd, rcv => Rcv, heap => erx_tcp_conn:heap_floor()}.
+
+%% A socket that holds no buffer and no heap floor, a listener, a datagram or an echo
+%% socket, opened by Start; the socket, or the refusal, is the reply.
 open_unbuffered(Start, S) ->
-    case open_socket(#{snd => 0, rcv => 0}, fun(_Token) -> Start() end, S) of
+    case open_socket(#{snd => 0, rcv => 0, heap => 0}, fun(_Token) -> Start() end, S) of
         {ok, Socket, _Token, Opened} -> {reply, {ok, Socket}, Opened};
         {error, _} = Error -> {reply, Error, S}
     end.

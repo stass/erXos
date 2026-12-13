@@ -690,13 +690,13 @@ class ManifestDomainsTest < Minitest::Test
     # Stated out of key order; the packer writes them sorted.
     assert_equal({ 'sockets' => 80, 'buffers' => 1_048_576 },
                  packed.call("  parameter buffers 1048576\n  parameter sockets 80\n"))
-    [[1, 131_072], [4096, 67_108_864]].each do |sockets, buffers|
+    [[1, 163_840], [4096, 67_108_864]].each do |sockets, buffers|
       assert_equal({ 'sockets' => sockets, 'buffers' => buffers },
                    packed.call("  parameter sockets #{sockets}\n  parameter buffers #{buffers}\n"))
     end
     { "  parameter sockets 0\n" => /outside 1 to 4096/, "  parameter sockets 4097\n" => /outside 1 to 4096/,
-      "  parameter buffers 131071\n" => /outside 131072 to 67108864/,
-      "  parameter buffers 67108865\n" => /outside 131072 to 67108864/ }.each do |line, message|
+      "  parameter buffers 163839\n" => /outside 163840 to 67108864/,
+      "  parameter buffers 67108865\n" => /outside 163840 to 67108864/ }.each do |line, message|
       refused(Erx::Manifest::Invalid, 'facet.parameter', granted.call(line), message: message)
     end
     ["  parameter sockets many\n", "  parameter sockets \"80\"\n"].each do |line|

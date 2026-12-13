@@ -466,7 +466,7 @@ close_reaches_time_wait_with_its_timer() ->
 %% real exit gives its reservation back.
 buffers_are_reserved_at_the_grant() ->
     Initial = 32768 + 65536,
-    Grant = restart_grant(#{buffers => Initial}),
+    Grant = restart_grant(#{buffers => Initial + erx_tcp_conn:heap_floor()}),
     try
         #{conn := Conn} = established(),
         #tcb{snd_hiwat = Snd, rcv_hiwat = Rcv} = element(2, sys:get_state(Conn)),
@@ -497,7 +497,7 @@ restart_grant(Limits) ->
 %% they reach it: a grant with room for one connection's buffers takes connection after
 %% connection, though each closed one waits out 2MSL.
 short_connections_give_their_buffers_back() ->
-    Grant = restart_grant(#{buffers => 32768 + 65536}),
+    Grant = restart_grant(#{buffers => 32768 + 65536 + erx_tcp_conn:heap_floor()}),
     try
         [begin
              #{conn := Conn} = closed_into_time_wait(),
@@ -512,7 +512,7 @@ short_connections_give_their_buffers_back() ->
 %% A connection in TIME-WAIT whose owner still holds the socket, with the peer's bytes not
 %% yet read, keeps its buffers; the owner's close gives them back.
 an_open_socket_in_time_wait_keeps_its_buffers() ->
-    Grant = restart_grant(#{buffers => 32768 + 65536}),
+    Grant = restart_grant(#{buffers => 32768 + 65536 + erx_tcp_conn:heap_floor()}),
     try
         #{conn := Conn, port := Port, sock := Sock, snd := Snd, rcv := Rcv} = established(),
         ok = erx_gen_tcp:shutdown(Sock, write),

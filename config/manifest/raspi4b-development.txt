@@ -230,8 +230,9 @@ domain network
 # table carries them (docs/track/runtime, "time, ntpd"). ntpd_net grants the network stack with small
 # limits: two sockets (docs/design-time.md, "Who does what"), a lookup's UDP socket and
 # the TCP connection inet_res opens beside it for a truncated answer, while an exchange
-# holds one socket alone; 128 KiB of buffers, the least a row may state and that
-# connection's; and two requests in flight; ntpd_clock grants the clock interface's
+# holds one socket alone; 160 KiB of buffers, the least a row may state and that
+# connection's buffers and heap floor; and two requests in flight; ntpd_clock grants the
+# clock interface's
 # sample operation alone, so ntpd measures and the clock service decides.
 principal ntpd
   grant @share.users
@@ -250,7 +251,7 @@ facet ntpd_net
   grantee @session.ntpd
   service @service.net
   parameter sockets 2
-  parameter buffers 131072
+  parameter buffers 163840
   operations none
   in_flight 2
 facet ntpd_clock

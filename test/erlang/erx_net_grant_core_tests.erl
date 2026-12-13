@@ -12,18 +12,18 @@
 open_within_the_limit_test() ->
     B0 = new(#{buffers => 1000}),
     ?assertEqual(1000, erx_net_grant_core:room(B0)),
-    {ok, B1} = erx_net_grant_core:open(a, make_ref(), #{snd => 300, rcv => 400}, B0),
+    {ok, B1} = erx_net_grant_core:open(a, make_ref(), #{snd => 300, rcv => 400, heap => 0}, B0),
     ?assertEqual(300, erx_net_grant_core:room(B1)),
     ?assertEqual({error, enobufs},
-                 erx_net_grant_core:open(b, make_ref(), #{snd => 200, rcv => 101}, B1)),
-    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 200, rcv => 100}, B1),
+                 erx_net_grant_core:open(b, make_ref(), #{snd => 200, rcv => 101, heap => 0}, B1)),
+    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 200, rcv => 100, heap => 0}, B1),
     ?assertEqual(0, erx_net_grant_core:room(B2)).
 
 %% Growing a buffer charges only the difference, and a refusal changes nothing; shrinking
 %% always fits and gives the difference back.
 reserve_charges_the_difference_test() ->
     T = make_ref(),
-    {ok, B0} = erx_net_grant_core:open(a, T, #{snd => 300, rcv => 400},
+    {ok, B0} = erx_net_grant_core:open(a, T, #{snd => 300, rcv => 400, heap => 0},
                                        new(#{buffers => 1000})),
     {ok, B1} = erx_net_grant_core:reserve(a, T, snd, 600, B0),
     ?assertEqual(0, erx_net_grant_core:room(B1)),
@@ -38,8 +38,8 @@ only_the_socket_token_acts_test() ->
     T = make_ref(),
     B0 = new(#{buffers => 1000}),
     ?assertEqual({error, badarg}, erx_net_grant_core:reserve(a, T, snd, 1, B0)),
-    {ok, B1} = erx_net_grant_core:open(a, T, #{snd => 300, rcv => 400}, B0),
-    ?assertEqual({error, badarg}, erx_net_grant_core:open(a, T, #{snd => 1, rcv => 1}, B1)),
+    {ok, B1} = erx_net_grant_core:open(a, T, #{snd => 300, rcv => 400, heap => 0}, B0),
+    ?assertEqual({error, badarg}, erx_net_grant_core:open(a, T, #{snd => 1, rcv => 1, heap => 0}, B1)),
     ?assertEqual({error, badarg}, erx_net_grant_core:reserve(a, make_ref(), snd, 0, B1)),
     ?assertEqual({error, badarg}, erx_net_grant_core:reserve(b, T, snd, 0, B1)),
     ?assertEqual({error, badarg}, erx_net_grant_core:release(a, make_ref(), B1)),
@@ -52,34 +52,34 @@ only_the_socket_token_acts_test() ->
 %% exit of an open socket frees what it holds, and that of a socket never opened nothing.
 release_and_exit_free_both_buffers_test() ->
     T = make_ref(),
-    {ok, B0} = erx_net_grant_core:open(a, T, #{snd => 300, rcv => 400},
+    {ok, B0} = erx_net_grant_core:open(a, T, #{snd => 300, rcv => 400, heap => 0},
                                        new(#{buffers => 1000, sockets => 1})),
     {ok, B1} = erx_net_grant_core:release(a, T, B0),
     ?assertEqual(1000, erx_net_grant_core:room(B1)),
     ?assertEqual({error, badarg}, erx_net_grant_core:reserve(a, T, snd, 100, B1)),
     ?assertEqual({error, badarg}, erx_net_grant_core:release(a, T, B1)),
     ?assertEqual(B1, erx_net_grant_core:exited(a, B1)),
-    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 300, rcv => 400}, B1),
+    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 300, rcv => 400, heap => 0}, B1),
     B3 = erx_net_grant_core:exited(b, B2),
     ?assertEqual(1000, erx_net_grant_core:room(B3)),
     ?assertEqual(B3, erx_net_grant_core:exited(c, B3)),
-    ?assertMatch({ok, _}, erx_net_grant_core:open(c, make_ref(), #{snd => 0, rcv => 0}, B3)).
+    ?assertMatch({ok, _}, erx_net_grant_core:open(c, make_ref(), #{snd => 0, rcv => 0, heap => 0}, B3)).
 
 %% The `sockets` limit counts every open socket, one that holds no buffer too, and is
 %% inclusive. Past it an open is refused emfile and records nothing, ahead of a buffer
 %% refusal, as a FreeBSD socket's descriptor is allocated before its buffers are reserved.
 %% An exit gives the place back.
 sockets_limit_test() ->
-    None = #{snd => 0, rcv => 0},
+    None = #{snd => 0, rcv => 0, heap => 0},
     B0 = new(#{sockets => 2, buffers => 100}),
     ?assertEqual(ok, erx_net_grant_core:admits(None, B0)),
     {ok, B1} = erx_net_grant_core:open(a, make_ref(), None, B0),
-    ?assertEqual({error, enobufs}, erx_net_grant_core:admits(#{snd => 50, rcv => 51}, B1)),
-    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 50, rcv => 50}, B1),
+    ?assertEqual({error, enobufs}, erx_net_grant_core:admits(#{snd => 50, rcv => 51, heap => 0}, B1)),
+    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 50, rcv => 50, heap => 0}, B1),
     ?assertEqual({error, emfile}, erx_net_grant_core:admits(None, B2)),
     ?assertEqual({error, emfile}, erx_net_grant_core:open(c, make_ref(), None, B2)),
     B3 = erx_net_grant_core:exited(b, B2),
-    ?assertEqual({error, emfile}, erx_net_grant_core:open(c, make_ref(), #{snd => 101, rcv => 0},
+    ?assertEqual({error, emfile}, erx_net_grant_core:open(c, make_ref(), #{snd => 101, rcv => 0, heap => 0},
                                                           new(#{sockets => 0, buffers => 100}))),
     ?assertEqual(ok, erx_net_grant_core:admits(None, B3)),
     {ok, B4} = erx_net_grant_core:open(c, make_ref(), None, B3),
@@ -88,7 +88,7 @@ sockets_limit_test() ->
 %% The design's defaults: 16 MiB across the grant's sockets, and 1,024 sockets.
 default_limit_test() ->
     ?assertEqual(16 * 1024 * 1024, erx_net_grant_core:room(new(#{}))),
-    None = #{snd => 0, rcv => 0},
+    None = #{snd => 0, rcv => 0, heap => 0},
     Open = fun(N, B) -> {ok, B1} = erx_net_grant_core:open(N, make_ref(), None, B), B1 end,
     Full = lists:foldl(Open, new(#{}), lists:seq(1, 1024)),
     ?assertEqual({error, emfile}, erx_net_grant_core:admits(None, Full)).
@@ -135,18 +135,18 @@ bind_ports_malformed_limits_fail_closed_test() ->
 %% buffer and growing it back costs nothing, and a socket's exit takes its growth with it.
 growth_takes_at_most_half_test() ->
     T = make_ref(),
-    {ok, B0} = erx_net_grant_core:open(a, T, #{snd => 100, rcv => 100}, new(#{buffers => 1000})),
+    {ok, B0} = erx_net_grant_core:open(a, T, #{snd => 100, rcv => 100, heap => 0}, new(#{buffers => 1000})),
     {ok, B1} = erx_net_grant_core:reserve(a, T, snd, 600, B0),
     ?assertEqual(300, erx_net_grant_core:room(B1)),
     ?assertEqual({error, enobufs}, erx_net_grant_core:reserve(a, T, rcv, 101, B1)),
-    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 150, rcv => 150}, B1),
+    {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 150, rcv => 150, heap => 0}, B1),
     ?assertEqual(0, erx_net_grant_core:room(B2)),
     {ok, B3} = erx_net_grant_core:reserve(a, T, snd, 100, B1),
     {ok, B4} = erx_net_grant_core:reserve(a, T, rcv, 600, B3),
     ?assertEqual({error, enobufs}, erx_net_grant_core:reserve(a, T, snd, 101, B4)),
-    {ok, B5} = erx_net_grant_core:open(c, make_ref(), #{snd => 0, rcv => 0}, B4),
+    {ok, B5} = erx_net_grant_core:open(c, make_ref(), #{snd => 0, rcv => 0, heap => 0}, B4),
     T6 = make_ref(),
-    {ok, B6} = erx_net_grant_core:open(d, T6, #{snd => 100, rcv => 100}, erx_net_grant_core:exited(a, B5)),
+    {ok, B6} = erx_net_grant_core:open(d, T6, #{snd => 100, rcv => 100, heap => 0}, erx_net_grant_core:exited(a, B5)),
     {ok, _} = erx_net_grant_core:reserve(d, T6, rcv, 600, B6).
 
 %% Over random opens, reservations, releases and exits: the total stays within the limit,
@@ -187,9 +187,9 @@ grant_steps(N, Limit, S0, Model, Seed) ->
                 {ok, S1} = erx_net_grant_core:release(Socket, Token, S0),
                 {S1, maps:remove(Socket, Model)};
             {_, _} ->
-                Sizes = #{snd => Size(), rcv => Size()},
+                Sizes = #{snd => Size(), rcv => Size(), heap => Size()},
                 Token = make_ref(),
-                New = maps:get(snd, Sizes) + maps:get(rcv, Sizes),
+                New = lists:sum(maps:values(Sizes)),
                 Opened = lists:sum([O || {_, _, O} <- maps:values(Model)]),
                 case erx_net_grant_core:open(Socket, Token, Sizes, S0) of
                     {ok, S1} ->
@@ -210,8 +210,8 @@ grant_steps(N, Limit, S0, Model, Seed) ->
     grant_steps(N - 1, Limit, S, Model1, Seed).
 
 %% The model's bytes held, and its growth past each socket's opened sizes (0 below them).
-held(Model) -> lists:sum([Snd + Rcv || {_, #{snd := Snd, rcv := Rcv}, _} <- maps:values(Model)]).
-growth(Model) -> lists:sum([max(0, Snd + Rcv - O) || {_, #{snd := Snd, rcv := Rcv}, O} <- maps:values(Model)]).
+held(Model) -> lists:sum([lists:sum(maps:values(Sizes)) || {_, Sizes, _} <- maps:values(Model)]).
+growth(Model) -> lists:sum([max(0, lists:sum(maps:values(Sizes)) - O) || {_, Sizes, O} <- maps:values(Model)]).
 
 %% A core of Limits, which the case knows are well formed.
 new(Limits) ->

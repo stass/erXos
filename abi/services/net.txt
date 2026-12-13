@@ -10,11 +10,13 @@
 # docs/design-network-stack.md, "Message sizes").
 # A facet row's parameters of net are the grant's limits of the same names, which the
 # mint hands the grant: sockets, the sockets it may hold open at once, and buffers, the
-# bytes of send and receive buffer it may reserve across them. A limit a row leaves out
+# bytes of send and receive buffer, and of each connection's heap floor, it may reserve across
+# them. A limit a row leaves out
 # takes the grant's default (erx_net_grant_core). The bounds cap one grant, not their sum:
 # at most 4,096 sockets, the design's TIME-WAIT limit and a small part
-# of the ephemeral ports and ICMP echo identifiers, and from 128 KiB, room for one
-# connection's initial buffers (erx_net_grant's tcp_sendspace and tcp_recvspace), to
+# of the ephemeral ports and ICMP echo identifiers, and from 160 KiB, room for one
+# connection's initial buffers (erx_net_grant's tcp_sendspace and tcp_recvspace) and its
+# heap floor (erx_tcp_conn:heap_floor/0), 148.9 KiB, to
 # 64 MiB of buffers; nothing sums the grants' buffers against the network domain's memory
 # (docs/track).
 # ports and listen are sets of at most 16 ports, each stated by a parameter line of its
@@ -34,7 +36,7 @@ service net 3
   served_as message
   offered_to apps
   parameter sockets 1 u64 optional range 1 4096 checked_by net_grant
-  parameter buffers 2 u64 optional range 131072 67108864 checked_by net_grant
+  parameter buffers 2 u64 optional range 163840 67108864 checked_by net_grant
   parameter ports 3 u64 set 16 range 1 65535 checked_by net_grant
   parameter listen 4 u64 set 16 range 1 65535 checked_by net_grant
   quantity max_request 64

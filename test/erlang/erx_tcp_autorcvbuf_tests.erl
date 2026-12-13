@@ -176,7 +176,7 @@ open_sockets(N, Sockets0) -> open_sockets(N, 1, Sockets0).
 open_sockets(N, First, Sockets0) ->
     lists:foldl(fun(I, {Tokens, S0}) ->
                         Token = make_ref(),
-                        {ok, S} = erx_net_grant_core:open(I, Token, #{snd => 32768, rcv => ?RECVSPACE}, S0),
+                        {ok, S} = erx_net_grant_core:open(I, Token, #{snd => 32768, rcv => ?RECVSPACE, heap => 0}, S0),
                         {Tokens#{I => Token}, S}
                 end, {#{}, Sockets0}, lists:seq(First, First + N - 1)).
 

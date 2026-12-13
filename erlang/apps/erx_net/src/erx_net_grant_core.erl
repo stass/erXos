@@ -10,13 +10,18 @@ else keeps it: an open past the `sockets` limit, 1,024 by default, is refused wi
 `emfile`, as FreeBSD's `falloc` refuses past a process's descriptor limit, and every byte
 of send and receive buffer a socket holds is reserved here first, and refused with
 `enobufs` past the `buffers` limit, as FreeBSD's `chgsbsize` refuses past a user's
-`RLIMIT_SBSIZE` (kern_resource.c). The count comes first, as a FreeBSD socket's descriptor
-is allocated before its buffers are reserved.
+`RLIMIT_SBSIZE` (kern_resource.c). The `buffers` limit also counts what the network
+domain's memory holds for a connection beyond its buffers, its heap floor (erx_tcp_conn's
+heap_floor/0), reserved beside its buffers at its open and given back with them, so a peer
+opens no more connections than the limit holds heaps for; a socket that holds no floor
+reserves no heap. The count comes first, as a FreeBSD socket's descriptor is allocated
+before its buffers are reserved.
 
-A socket opens with both of its buffers reserved, none for a socket that holds no buffer
-(a listener, a datagram or an echo socket), under a token only the grant and the socket
-know, and each later reservation names that token and replaces what that socket held of
-the buffer it names, so growing charges only the difference and shrinking always fits.
+A socket opens with both of its buffers and its heap reserved, none for a socket that holds
+no buffer (a listener, a datagram or an echo socket), under a token only the grant and
+the socket know, and each later reservation names that token and replaces what that
+socket held of the buffer it names, so growing charges only the difference and shrinking
+always fits.
 Growth, what each socket holds beyond the sizes it opened with (none for a socket below
 them, which frees nothing for its neighbours), takes at most half the
 `buffers` limit, so the other half always admits new sockets however their neighbours
@@ -24,7 +29,7 @@ grew: a reservation that would take the growth past half is refused with `enobuf
 room is left, where FreeBSD's `chgsbsize` refuses only at the limit
 (docs/design-network-stack.md, "Sockets act for one domain"). A
 socket the grant did not open, or a call with another token, reserves nothing. A
-connection gives both of its buffers back in TIME-WAIT once its socket process is gone,
+connection gives both of its buffers and its heap back in TIME-WAIT once its socket process is gone,
 and then is none of the grant's sockets (the design's "TIME-WAIT"): the grant forgets it,
 as it forgets a socket that exits, releasing whatever it still holds.
 
@@ -56,7 +61,9 @@ The grant's other limits and its account are not built.
                   open = #{} :: #{term() => {reference(), sizes(), non_neg_integer()}}}).
 
 -opaque sockets() :: #sockets{}.
--type sizes() :: #{snd := non_neg_integer(), rcv := non_neg_integer()}.
+%% What a socket holds of the `buffers` limit: its send and receive buffers, which it may
+%% resize, and the heap floor it holds while the grant counts it, fixed at its open.
+-type sizes() :: #{snd := non_neg_integer(), rcv := non_neg_integer(), heap := non_neg_integer()}.
 
 -doc """
 No sockets, within the `sockets` and `buffers` limits of `Limits`, 1,024 sockets and 16 MiB
@@ -71,37 +78,38 @@ new(Limits) when is_map(Limits) ->
         false -> {error, badarg}
     end.
 
--doc "The bytes still free under the `buffers` limit.".
+-doc "The bytes still free under the `buffers` limit, of buffers and heaps.".
 -spec room(sockets()) -> non_neg_integer().
 room(#sockets{buffers_limit = Limit, total = Total}) ->
     Limit - Total.
 
 -doc """
-Whether a new socket whose buffers are `Sizes` would be admitted: `ok`, or `{error,
-emfile}` with the `sockets` limit reached, else `{error, enobufs}` when its buffers do not
-fit. open/4 decides the same; this asks before the socket is started.
+Whether a new socket whose buffers and heap are `Sizes` would be admitted: `ok`, or
+`{error, emfile}` with the `sockets` limit reached, else `{error, enobufs}` when its buffers
+and its heap do not fit. open/4 decides the same; this asks before the socket is started.
 """.
 -spec admits(sizes(), sockets()) -> ok | {error, emfile | enobufs}.
-admits(#{snd := Snd, rcv := Rcv},
+admits(#{snd := Snd, rcv := Rcv, heap := Heap},
        #sockets{sockets_limit = SocketsLimit, buffers_limit = BuffersLimit, total = Total, open = Open}) ->
     if
         map_size(Open) >= SocketsLimit -> {error, emfile};
-        Total + Snd + Rcv > BuffersLimit -> {error, enobufs};
+        Total + Snd + Rcv + Heap > BuffersLimit -> {error, enobufs};
         true -> ok
     end.
 
 -doc """
-Opens a new socket, one of the grant's sockets from now on, with its two buffers reserved
-under `Token`, which every later call for the socket must name; refused as admits/2
-refuses, or with `badarg` for a socket already open, and then nothing is recorded.
+Opens a new socket, one of the grant's sockets from now on, with its two buffers and its
+heap reserved under `Token`, which every later call for the socket must name; refused as
+admits/2 refuses, or with `badarg` for a socket already open, and then nothing is recorded.
 """.
 -spec open(term(), reference(), sizes(), sockets()) ->
           {ok, sockets()} | {error, emfile | enobufs | badarg}.
-open(Socket, Token, #{snd := Snd, rcv := Rcv} = Sizes, #sockets{open = Open} = S)
-  when is_reference(Token), is_integer(Snd), Snd >= 0, is_integer(Rcv), Rcv >= 0 ->
+open(Socket, Token, #{snd := Snd, rcv := Rcv, heap := Heap} = Sizes, #sockets{open = Open} = S)
+  when is_reference(Token), is_integer(Snd), Snd >= 0, is_integer(Rcv), Rcv >= 0,
+       is_integer(Heap), Heap >= 0 ->
     case {is_map_key(Socket, Open), admits(Sizes, S)} of
         {true, _} -> {error, badarg};
-        {false, ok} -> charge(Socket, none, {Token, Sizes, Snd + Rcv}, S);
+        {false, ok} -> charge(Socket, none, {Token, Sizes, Snd + Rcv + Heap}, S);
         {false, {error, _} = Refused} -> Refused
     end.
 
@@ -122,7 +130,7 @@ reserve(Socket, Token, Kind, Bytes, #sockets{open = Open} = S)
     end.
 
 -doc """
-Gives back both buffers of an open socket that needs them no more, a connection in
+Gives back both buffers and the heap of an open socket that needs them no more, a connection in
 TIME-WAIT whose socket process is gone, and its place among the grant's sockets: the grant
 forgets it, as at its exit, so its token reserves nothing more. `badarg` unless `Token` is
 the one it opened with.
@@ -224,9 +232,9 @@ charge(Socket, Before, Entry,
         false -> {error, enobufs}
     end.
 
-%% The bytes a socket's entry holds of both buffers.
+%% The bytes a socket's entry holds of the `buffers` limit: both buffers and its heap.
 held(none) -> 0;
-held({_, #{snd := Snd, rcv := Rcv}, _}) -> Snd + Rcv.
+held({_, #{snd := Snd, rcv := Rcv, heap := Heap}, _}) -> Snd + Rcv + Heap.
 
 %% What a socket holds beyond the sizes it opened with, 0 for a socket below them, so a
 %% socket that shrank frees none of the half for its neighbours.

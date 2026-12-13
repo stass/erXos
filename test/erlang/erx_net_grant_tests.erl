@@ -170,6 +170,8 @@ grant_test_() ->
        fun tcp_listen_ports/0},
       {"at its sockets limit the grant refuses every open emfile, whatever kind it holds, until it ends",
        fun sockets_limit/0},
+      {"each connection reserves its heap floor with its buffers, refused enobufs past the limit",
+       fun heap_reserved/0},
       {"an 'EXIT' naming no process of this node is left out, and the grant serves on",
        fun forged_exit_left_out/0},
       {"a malformed sockets or buffers limit refuses the grant's start", fun malformed_limits_refused/0}]}.
@@ -397,6 +399,31 @@ forged_exit_left_out() ->
     Grant ! {'EXIT', not_a_pid, killed},
     Grant ! {'EXIT', pid_of(?OTHER), killed},
     ?assertEqual(#{unknown => 2, refused => 0}, erx_net_grant:counts(Grant)).
+
+%% Each connection the grant counts reserves its heap floor beside its buffers, so a grant
+%% whose `buffers` limit holds two connections of one-byte buffers and their heaps adopts
+%% two and refuses a third enobufs, as a buffer that does not fit, while a socket that
+%% holds no heap floor, a datagram socket, still opens; and a grant with room for a
+%% connect's initial buffers but not its heap refuses the connect enobufs.
+heap_reserved() ->
+    ok = gen_server:stop(erx_net_grant),
+    routed(),
+    Heap = erx_tcp_conn:heap_floor(),
+    {ok, Grant} = erx_net_grant:start_link(local, #{buffers => 2 * (Heap + 2)}),
+    try
+        _ = [hold(Grant, adopt) || _ <- [1, 2]],
+        ?assertEqual({error, enobufs}, adopted(Grant)),
+        ?assertMatch({ok, _}, gen_server:call(Grant, {udp_open, inet, any, 0, []}))
+    after
+        ok = gen_server:stop(Grant)
+    end,
+    {ok, Connects} = erx_net_grant:start_link(local, #{buffers => 32768 + 65536 + Heap - 1}),
+    try
+        ?assertEqual({error, enobufs},
+                     gen_server:call(Connects, {tcp_connect, inet, {10, 0, 2, 2}, 80, [], infinity}))
+    after
+        ok = gen_server:stop(Connects)
+    end.
 
 %% A grant whose sockets or buffers limit is not a non-negative integer is refused at its
 %% start, and leaves no process behind.

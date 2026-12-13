@@ -10,8 +10,9 @@ require_relative 'erx_net_eunit'
 # Then seeded faults, each of which must fail: an admission that takes any reply target, a
 # pid or a reply alias of another domain, as a grant that takes a caller-supplied owner
 # would; a mint that admits the system domain as a grantee; a grant that starts without
-# exporting itself; a sockets limit one too wide; an open that records nothing; and a grant
-# that outlives its connection to the grantee.
+# exporting itself; a sockets limit one too wide; a connection reserved without its heap
+# floor; an open that records nothing; and a grant that outlives its connection to the
+# grantee.
 class ErxNetGrantTest < Minitest::Test
   include ErxNetEunit
 
@@ -53,6 +54,14 @@ class ErxNetGrantTest < Minitest::Test
     output = refute_erx_net_eunit(:erx_net_grant_tests,
                                   fault: { 'erx_net_grant_core' => ['map_size(Open) >= SocketsLimit', 'map_size(Open) > SocketsLimit'] })
     assert_case_failed(:sockets_limit, output)
+  end
+
+  # A connection reserved without its heap floor: the grant whose limit holds two
+  # connections' heaps adopts a third.
+  def test_a_connection_reserved_without_its_heap_is_caught
+    output = refute_erx_net_eunit(:erx_net_grant_tests,
+                                  fault: { 'erx_net_grant' => ['heap => erx_tcp_conn:heap_floor()', 'heap => 0'] })
+    assert_case_failed(:heap_reserved, output)
   end
 
   # An open that starts its socket but keeps the sockets it had before it, so it records

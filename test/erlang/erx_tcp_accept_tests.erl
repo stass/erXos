@@ -215,7 +215,7 @@ sockets_limit_resets() ->
 %% connection, where FreeBSD ignores the failed sbreserve in tcp_mss (tcp_input.c:3935,
 %% :3968) and keeps the listener's sizes.
 rounded_buffers_past_the_limit_reset() ->
-    refused_adoption_resets(#{buffers => 32768 + 65536}).
+    refused_adoption_resets(#{buffers => 32768 + 65536 + erx_tcp_conn:heap_floor()}).
 
 %% A grant of Limits that refuses the adoption: the connection releases its unit, hands the
 %% interface the RST, deletes its key and is never queued.

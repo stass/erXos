@@ -273,7 +273,7 @@ class DomPlannerTest < Minitest::Test
     [Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT), Erx::NetDevice.manifest(qemu)].each do |source|
       facet = Erx::Manifest::Frontend.read(source).records.fetch('facet').find { |row| row.name == 'ntpd_net' }
       parameters = facet.to_h.fetch(:parameters).to_h { |key, value| [key.value, value.value] }
-      assert_equal %w[2 131072], parameters.values_at('sockets', 'buffers')
+      assert_equal %w[2 163840], parameters.values_at('sockets', 'buffers')
     end
   end
 
