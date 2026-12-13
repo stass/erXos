@@ -383,7 +383,7 @@ module Erx
       headers = @fiasco.user_include_directories.flat_map { |path| ['-isystem', path] }
       # musl declares the BSD memory primitives (bcmp, bcopy, bzero) only under _BSD_SOURCE,
       # which -std=c17 leaves undefined.
-      libc = (LIBC_SOURCES + DEVICE_TREE).include?(source) ? ['-isystem', self.class.libc_headers(@source), '-D_BSD_SOURCE'] : []
+      libc = (LIBC_SOURCES + DEVICE_TREE).include?(source) ? ['-isystem', libc_include, '-D_BSD_SOURCE'] : []
       tree = DEVICE_TREE.include?(source) ? DEVICE_TREE_FLAGS : []
       lvgl = LVGL_SOURCES.include?(source) ? LVGL_FLAGS : []
       base = FP_SOURCES.include?(source) ? FLAGS - ['-mgeneral-regs-only'] : FLAGS
@@ -394,6 +394,10 @@ module Erx
       end
       object
     end
+
+    # musl's headers, which the root's runtime build made (libc_headers): from a seeded source
+    # tree too, which holds the C alone, so they are named by the root's absolute path.
+    def libc_include = File.join(@root, self.class.libc_headers(@root))
 
     def object_path(source, directory) = File.join(directory, "#{source.tr('/', '_').tr('.', '_')}.o")
 

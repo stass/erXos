@@ -225,6 +225,16 @@ module Erx
                    "\tif (record->type == ERX_K_GROUP && erx_fiasco_group_home_has_threads(index))\n\t\treturn (ERX_ENOTSUP);\n",
                    ""],
              suite: :space, cpus: 1, expected: /space: groups FAILED/),
+      # The walk stops the top first and each child after it, so the top's teardown goes first.
+      "a parent stopped before its children" =>
+        seed(Plant[TASK,
+                   "\tuint32_t at = task;\n\n\tfor (;;) {\n" \
+                   "\t\tconst uint32_t child = task_live_child(at);\n\n\t\tif (child != 0) {\n\t\t\tat = child;\n\t\t\tcontinue;\n\t\t}\n" \
+                   "\t\ttask_stop(at, stopper, at == task ? status : ERX_EXIT_PARENT);\n",
+                   "\tuint32_t at = task;\n\n\ttask_stop(task, stopper, status);\n\tfor (;;) {\n" \
+                   "\t\tconst uint32_t child = task_live_child(at);\n\n\t\tif (child != 0) {\n\t\t\tat = child;\n\t\t\tcontinue;\n\t\t}\n" \
+                   "\t\tif (at != task)\n\t\t\ttask_stop(at, stopper, ERX_EXIT_PARENT);\n"],
+             suite: :space, cpus: 1, expected: /space: created FAILED/),
       # The release rows of docs/design-fiasco.md, "Verification", "The release's cases", in
       # the native_space, native_irq and function_api suites: each seed makes its suite fail, naming
       # the case its expected names.
@@ -264,7 +274,21 @@ module Erx
         seed(Plant["liberx/backend/core/handles.c",
                    "\tentry->generation++;\n\tentry_append(handles, number);\n",
                    "\tentry_append(handles, number);\n"],
-             suite: :function_api, cpus: 1, expected: /function-api: stale_handle FAILED/)
+             suite: :function_api, cpus: 1, expected: /function-api: stale_handle FAILED/),
+      # The release rows of native_domain. The warm case's first sub-space is the own budget
+      # case's, through ERX_CAP_SELF first, so warm is the first case to fail.
+      "the own budget carrying SPACES" =>
+        seed(Plant["liberx/backend/core/handles.c",
+                   "\t\t    ERX_KIND_FIASCO_OWN_BUDGET);\n",
+                   "\t\t    ERX_KIND_FIASCO_OWN_BUDGET) | ERX_HR_SPACES;\n"],
+             suite: :domain, cpus: 1, expected: /domain: warm FAILED/),
+      # The caller rule is a row of the wire (abi/erx_abi.txt, domain_space_create's caller
+      # root), generated into the plan the dispatch reads, which is where it is dropped.
+      "the root-only check dropped" =>
+        seed(Plant["build/gen/liberx/backend/fiasco/generated/wire.c",
+                   "\t.caller = ERX_BACKEND_CALLER_ROOT, .count = 3, .fields = wire_domain_space_create_fields\n",
+                   "\t.caller = ERX_BACKEND_CALLER_ANY, .count = 3, .fields = wire_domain_space_create_fields\n"],
+             suite: :domain, cpus: 1, expected: /domain: space_refused FAILED/)
     }.freeze
 
     # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The

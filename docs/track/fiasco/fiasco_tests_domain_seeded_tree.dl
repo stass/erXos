@@ -11,4 +11,5 @@ item(id: :fiasco_tests_domain_seeded_tree, title: "native_domain cannot boot a s
     """).
   see(target: "docs/design-fiasco.md#the-releases-cases").
   see(target: "tools/lib/erx/native_domain.rb").
+  closed(as: :done, note: "Erx::NativeDomain::Run takes the source tree its C comes from, and NativeRoot names musl's headers by the root's path, so a seeded copy holding the C alone builds. Two :domain seeds in Erx::NativeSeeds, each caught by native_seeds_test.rb on one HVF 1-CPU cell: own budget (the own budget carrying SPACES, caught first by warm, whose first sub-space is the own budget case's) and root-only domain form (the caller rule dropped from domain_space_create's plan in the generated wire.c, caught by space_refused). No task capability's seed is a build that must fail, fiasco_tests_build_must_fail").
 }

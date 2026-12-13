@@ -106,9 +106,11 @@ module Erx
 
     # Builds the image and boots it at each accelerator and CPU count.
     class Run
-      def initialize(root:, runner: Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs')),
+      # source is the tree the C comes from, which a test may seed with a fault.
+      def initialize(root:, source: root, runner: Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs')),
                      compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''), platform: Platform.development(root))
         @root = File.expand_path(root)
+        @source = File.expand_path(source)
         @platform = platform
         @runner = runner
         @compiler = compiler
@@ -131,7 +133,7 @@ module Erx
       private
 
       def image(fiasco)
-        native = NativeRoot.new(root: @root, source: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
+        native = NativeRoot.new(root: @root, source: @source, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
                                 fiasco: fiasco)
         program = native.build_task(name: 'native-domain', sources: PROGRAM_SOURCES, directory: File.join(@build, 'program'), flags: [])
         erts = NativeRuntime.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform, fiasco: fiasco).build

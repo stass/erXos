@@ -8,6 +8,7 @@ require 'tmpdir'
 require_relative '../../tools/lib/erx/bench_suite'
 require_relative '../../tools/lib/erx/function_api'
 require_relative '../../tools/lib/erx/native_console_ring'
+require_relative '../../tools/lib/erx/native_domain'
 require_relative '../../tools/lib/erx/native_irq'
 require_relative '../../tools/lib/erx/native_kernel_trap'
 require_relative '../../tools/lib/erx/native_lock'
@@ -48,6 +49,7 @@ class NativeSeedsTest < Minitest::Test
     when :irq then Erx::NativeIrq::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :lock then Erx::NativeLock::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :space then Erx::NativeSpace::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
+    when :domain then Erx::NativeDomain::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :function_api then Erx::FunctionApi::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     end
   end

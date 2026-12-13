@@ -136,8 +136,9 @@ record_take(erx_fault_t *record, uint64_t *label)
  * ERX_ENOTSUP, and the start through the root's handle of a first thread in a task
  * this one did not create, a value of the root's table and not of this one's,
  * ERX_ESTALE. The child's end stops the
- * grandchild below it, and both exit records come to the gate. Its own end frees what
- * is left.
+ * grandchild below it, and both exit records come to the gate, a child's before its
+ * parent's (docs/design-fiasco.md, "Task exit"): the grandchild's with ERX_EXIT_PARENT,
+ * then the child's with its own status. Its own end frees what is left.
  */
 static int64_t
 mode_creator(uint64_t argument, uint64_t budget)
@@ -147,7 +148,6 @@ mode_creator(uint64_t argument, uint64_t budget)
 	const uint64_t others = argument >> CREATOR_THREAD_SHIFT;
 	uint64_t gate, mem, child, grandchild, refused, pc, thread, label;
 	erx_fault_t record;
-	bool child_ended = false, grandchild_ended = false;
 
 	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) != ERX_OK)
 		return (40);
@@ -173,16 +173,14 @@ mode_creator(uint64_t argument, uint64_t budget)
 		return (48);
 	if (erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		return (49);
-	while (!child_ended || !grandchild_ended) {
-		if (!record_take(&record, &label) || record.kind != ERX_FAULT_EXIT)
-			return (120);
-		if (label == CREATOR_LABEL && !child_ended && record.status == FIRST_STATUS)
-			child_ended = true;
-		else if (label == CREATOR_LABEL + 1 && !grandchild_ended)
-			grandchild_ended = true;
-		else
-			return (121);
-	}
+	if (!record_take(&record, &label) || record.kind != ERX_FAULT_EXIT)
+		return (120);
+	if (label != CREATOR_LABEL + 1 || record.status != ERX_EXIT_PARENT)
+		return (121);
+	if (!record_take(&record, &label) || record.kind != ERX_FAULT_EXIT)
+		return (122);
+	if (label != CREATOR_LABEL || record.status != FIRST_STATUS)
+		return (123);
 	return (0);
 }
 

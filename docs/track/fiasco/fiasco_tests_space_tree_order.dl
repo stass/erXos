@@ -10,4 +10,5 @@ item(id: :fiasco_tests_space_tree_order, title: "native_space does not check tha
     with that status; the seed then joins Erx::NativeSeeds.
     """).
   see(target: "docs/design-fiasco.md#verification").
+  closed(as: :done, note: "MODE_CREATOR takes the grandchild's exit record first, with ERX_EXIT_PARENT, then the child's with its own status; the seed 'a parent stopped before its children' (task_stop_tree stopping the top first) joins Erx::NativeSeeds and is caught by native_space's created case on one HVF 1-CPU cell").
 }

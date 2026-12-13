@@ -92,7 +92,7 @@ check-qemu-mutant:
 check-openssl:
 	$(RUBY_TOOLCHAIN) test/integration/libcrypto_build_test.rb
 
-# Each seeded failure of the threads, watchdog, task and interrupt suites and of the
+# Each seeded failure of the native suites (Erx::NativeSeeds) and of the
 # benchmarks' guests, erXos's and Linux's, seen to fail. Needs a built kernel, and for
 # Linux's guests `tools/erx fetch --linux` and the oracle's install export. It runs at
 # the milestone gate.

@@ -1,14 +1,15 @@
-item(id: :fiasco_tests_wire_seeds, title: "Seeds that are rows of the wire cannot be planted", severity: :medium) {
+item(id: :fiasco_tests_wire_seeds, title: "The wall clock row's seeds in the wire are not planted", severity: :medium) {
   serves(criterion: "fiasco-tests").
-  body(text: """
-    The rows "the wall clock" and "root-only domain form" of design-fiasco.md's release cases name seeds in
-    the wire, abi/erx_abi.txt: WRITE dropped from time_set_offset's or mem_copy's row, and caller root dropped
-    from domain_space_create's. native_seeds_test.rb seeds a copy of the C sources and takes build/gen from
-    the tree, so a plant in abi/ changes nothing the guests build. The wall clock's one C seed, the map body
-    not asking for WRITE, is the writable peer side's, which the passing case catches before the clock case
-    runs. Seeding a row of the wire needs seed_tree to regenerate build/gen from the seeded abi
-    (Erx::Generated.ensure on the copy); the two seeds then join Erx::NativeSeeds.
-    """).
+body(text: """
+  The row "the wall clock" of design-fiasco.md's release cases names seeds in the wire, abi/erx_abi.txt:
+  WRITE dropped from time_set_offset's or mem_copy's row. native_seeds_test.rb seeds a copy of the C
+  sources with the tree's generated build/gen, so a plant in abi/ changes nothing the guests build. The
+  root-only domain form's seed, caller root dropped from domain_space_create's row, is planted in the
+  generated wire.c, the plan's caller field that the dispatch reads; the wall clock's two rows can be
+  planted there the same way, in the generated admission plans of time_set_offset and mem_copy. The
+  wall clock's one C seed, the map body not asking for WRITE, is the writable peer side's, which the
+  passing case catches before the clock case runs.
+  """).
   see(target: "docs/design-fiasco.md#the-releases-cases").
   see(target: "test/integration/native_seeds_test.rb").
 }
