@@ -8,8 +8,8 @@ segment's entry by its segment number, from 0. It is a tuple of chunks of
 128 entries, the last chunk holding the rest, so changing one entry
 copies one chunk and the tuple of chunks, about 370 words on a volume of
 60 GiB (30 k segments), where one flat tuple would copy every entry; a
-read is two element/2 calls, and a walk in segment order allocates only
-what its function does. Only this module knows the representation.
+read is two element/2 calls, and a fold in segment order allocates a few
+words a chunk. Only this module knows the representation.
 """.
 
 -export([from_list/1, segments/1, get/2, put/3, fold/3, to_list/1]).
@@ -47,8 +47,8 @@ get(Segno, Sit) -> element(Segno rem ?CHUNK + 1, element(Segno div ?CHUNK + 1, S
 -doc "The SIT with Entry for segment Segno, which must be below segments/1.".
 -spec put(non_neg_integer(), erx_f2fs_codec:sit_entry(), sit()) -> sit().
 put(Segno, Entry, Sit) ->
-    I = Segno div ?CHUNK + 1,
-    setelement(I, Sit, setelement(Segno rem ?CHUNK + 1, element(I, Sit), Entry)).
+    Chunk = Segno div ?CHUNK + 1,
+    setelement(Chunk, Sit, setelement(Segno rem ?CHUNK + 1, element(Chunk, Sit), Entry)).
 
 -doc "Fun(Segno, Entry, Acc) folded over every segment in segment order.".
 -spec fold(fun((non_neg_integer(), erx_f2fs_codec:sit_entry(), Acc) -> Acc), Acc, sit()) -> Acc.

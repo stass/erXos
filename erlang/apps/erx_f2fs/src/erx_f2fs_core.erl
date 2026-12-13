@@ -2822,7 +2822,7 @@ adopted(#state{volume = #{superblock := #{main_blkaddr := Main} = Super, sit := 
             require(Type < ?ERX_F2FS_LOG_HOT_NODE, {replay, kind}),
             State;
         false ->
-            require(maps:get(valid_blocks, element(Segno + 1, Committed)) =:= 0, {replay, copy}),
+            require(maps:get(valid_blocks, erx_f2fs_sit:get(Segno, Committed)) =:= 0, {replay, copy}),
             require(not lists:any(fun(A) -> (A - Main) div ?BLOCKS_PER_SEG =:= Segno end, Footprint),
                     {replay, kind}),
             enter(State, ?WARM_DATA, Segno)

@@ -760,9 +760,9 @@ a_dirty_node_is_read_as_its_value_test() ->
 %% A change of one block's valid bit and a log entering a segment each
 %% copy one chunk of the SIT, not the table (docs/design-f2fs.md, "The SIT
 %% in memory"): on a volume of 60 GiB, about 30 k main segments, a log
-%% filling a segment and entering the next, then 16 one-block writes, each
-%% valid_bit/4 and enter/3 call allocates at most ?CHANGE_WORDS words,
-%% where one copy of the whole table is 30 k.
+%% filling a segment and entering the next, then 16 one-block writes, the
+%% valid_bit/4 and the enter/3 calls each allocate at most ?CHANGE_WORDS
+%% words a call on average, where one copy of the whole table is 30 k.
 a_valid_bit_change_copies_a_chunk_of_the_sit_not_the_table_test_() ->
     {timeout, 300, fun valid_bit_words/0}.
 

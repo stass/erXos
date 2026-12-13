@@ -140,7 +140,7 @@ class ErxF2fsPlanTest < Minitest::Test
              replacement: 'noted(State#state{nodes = maps:without(Nids -- Nids, Nodes),',
              case_name: 'a_record_writes_the_commit_block_over_its_pre_image_and_leaves_the_file_clean_test'),
     Seed.new(fault: "an SIT entry's update copying the whole table", file: SIT,
-             anchor: "    setelement(I, Sit, setelement(Segno rem ?CHUNK + 1, element(I, Sit), Entry)).\n",
+             anchor: "    setelement(Chunk, Sit, setelement(Segno rem ?CHUNK + 1, element(Chunk, Sit), Entry)).\n",
              replacement: "    from_list(tuple_to_list(setelement(Segno + 1, list_to_tuple(to_list(Sit)), Entry))).\n",
              case_name: 'a_valid_bit_change_copies_a_chunk_of_the_sit_not_the_table_test_')
   ].freeze

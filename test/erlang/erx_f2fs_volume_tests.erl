@@ -585,6 +585,22 @@ a_read_write_mount_replays_records_test() ->
     ?assertEqual(maps:get(<<"b">>, Expected), file_bytes(Again, <<"b">>)),
     stop(Again).
 
+%% A record whose data blocks run past the warm data log's segment into
+%% the next, which no log held at the checkpoint, is replayed with every
+%% block where the record wrote it: the mount adopts the next segment,
+%% whose committed SIT entry holds no valid block ("Replay").
+a_record_past_its_logs_segment_is_replayed_test_() ->
+    {timeout, 120,
+     fun() ->
+             %% More blocks than a segment holds, so some reach the next.
+             Written = [{Block, integer_to_binary(Block)} || Block <- lists:seq(0, 519)],
+             {Partition, Medium, _} = erx_f2fs_mount_tests:chained_volume([{<<"a">>, Written}]),
+             {Volume, _Device} = start_on({Partition, Medium}, read_write),
+             ?assertEqual(<< <<Bytes/binary, 0:((?BLOCK - byte_size(Bytes)) * 8)>> || {_, Bytes} <- Written >>,
+                          file_bytes(Volume, <<"a">>)),
+             stop(Volume)
+     end}.
+
 %% A record whose commit block a cut kept from the medium is not replayed:
 %% a keeps its first record's block and size.
 a_torn_record_is_not_replayed_test() ->

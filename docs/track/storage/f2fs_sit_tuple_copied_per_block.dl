@@ -8,5 +8,5 @@ item(id: :f2fs_sit_tuple_copied_per_block, title: "F2FS, every valid-bit change 
     """).
   see(target: "docs/design-f2fs.md").
   tag(name: :bug).
-  closed(as: :done, note: "erx_f2fs_sit holds the SIT as a tuple of 128-entry chunks behind get/put/fold; on a 60 GiB volume model (30720 segments, Apple Silicon host, stock OTP 29.1.2 JIT, call_memory words) an entry change copies 370 words against the tuple's 30721 and a map's 63, a walk 485 words against a map's 123 k, the build 0.44 ms against a map's 4.1 ms; the counting test's valid_bit/4 and enter/3 calls fell from about 31 k to 959 and 940 words each (~/erxos-history/bench-investigations/2026-12-13-f2fs-write-step); the board figure follows separately").
+  closed(as: :done, note: "erx_f2fs_sit holds the SIT as a tuple of 128-entry chunks behind get/put/fold; on a 60 GiB volume model (30720 segments, Apple Silicon host, stock OTP 29.1.2 JIT, call_memory words) an entry change copies 370 words against the tuple's 30721 and a map's 63, a walk 485 words against a map's 123 k, the build 0.44 ms against a map's 4.1 ms; the counting test's valid_bit/4 and enter/3 calls fell from about 31 k to 959 and 940 words each (~/erxos-history/bench-investigations/2026-12-13-f2fs-sit-chunks); the board figure follows separately").
 }

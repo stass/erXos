@@ -906,11 +906,11 @@ changes a 4 KiB write. Each change copies one chunk and the tuple of
 chunks, 370 words on a volume of 60 GiB (30,720 main segments), and is
 a read of two elements; a whole-table tuple would copy 30,721 words a
 change, which with the collections that follow would be the largest
-part of a small write's own work. A walk in segment order, as the
-checkpoint header's free count and the mount's checks take, allocates
-nothing beyond what its function does (485 words at 30,720 segments),
-and the mount builds the table once from the SIT blocks' entries, the
-journal's over them.
+part of a small write's own work. A fold in segment order, as the
+checkpoint header's free count takes, allocates only its own few words
+a chunk (485 words for a count at 30,720 segments); the mount builds the
+table once from the SIT blocks' entries, the journal's over them, and
+checks it as one list.
 
 A map from segment number to entry would copy less a change (63 words)
 but more a walk: folding it allocates about four words an entry, 123 k
@@ -922,8 +922,8 @@ and 256 cost the same a change at 60 GiB, and 128 keeps the chunk the
 smaller part as cards grow.
 
 The counting test (`erx_f2fs_plan_tests`) writes to a volume of 60 GiB
-and fails when a `valid_bit/4` or `enter/3` call of the core allocates
-more than 2,048 words; each takes about 950, most of it the segment's
+and fails when the core's `valid_bit/4` or `enter/3` calls allocate more
+than 2,048 words a call on average; each takes about 950, most of it the segment's
 512-entry summary tuple, and a seeded `put/3` that copies the whole
 table fails it.
 
