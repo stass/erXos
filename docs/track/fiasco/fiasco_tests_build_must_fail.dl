@@ -1,0 +1,13 @@
+item(id: :fiasco_tests_build_must_fail, title: "No build-must-fail test for a domain's own task capability", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    The row "no task capability" of design-fiasco.md's release cases keeps its seed, a placement of the
+    domain's own task capability, as a build that must fail. No such test exists, and the tree has no
+    harness for one. What keeps the placement unwritable today is that place() in
+    liberx/backend/fiasco/charge.c is static and only its lock, semaphore, gate, IRQ and window wrappers
+    call it. The test is a host build of a file that calls a placement of a task capability and must
+    fail to compile; the slot probe (native_domain's slots case) stays the run-time check.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-cases").
+  see(target: "liberx/backend/fiasco/charge.c").
+}

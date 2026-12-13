@@ -1,0 +1,14 @@
+item(id: :fiasco_tests_domain_seeded_tree, title: "native_domain cannot boot a seeded tree", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    The row "own budget" of design-fiasco.md's release cases has its seed, fiasco_own_budget carrying
+    SPACES, as one plant: reserved_admit (liberx/backend/core/handles.c) adding ERX_HR_SPACES to
+    ERX_KIND_FIASCO_OWN_BUDGET's mask. Erx::NativeDomain::Run given the seeded copy as its NativeRoot source
+    fails before QEMU: the domain runtime's build looks for the musl sysroot under the copy's
+    build/runtime, which the copy does not have. NativeDomain::Run needs a source tree whose runtime
+    artifacts still come from the root. The warm case also asks for a sub-space through the own budget, so
+    it fails first under the seed.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-cases").
+  see(target: "tools/lib/erx/native_domain.rb").
+}

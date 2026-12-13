@@ -1,0 +1,15 @@
+item(id: :fiasco_tests_ringer_special_right, title: "The trigger-only doorbell case does not see the ringer's special right", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    The row "trigger-only doorbell" of design-fiasco.md's release cases names the seed "the root places the
+    ringer's capability with Fiasco's special right". Planted as window_place (charge.c) placing with
+    L4_CAP_FPAGE_RWS in place of L4_CAP_FPAGE_RO, native_space passes: the ringer (mode_ringer,
+    test/guest/native_space/program.c) checks only erx_irq_bind, a request to the root that admission
+    refuses on the entry's rights, so the right on the Fiasco slot never matters to it. The case should
+    also bind or detach the doorbell's slot directly through Fiasco (erx_fiasco_window_slot) and expect a
+    refusal; the seed then joins Erx::NativeSeeds.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-cases").
+  see(target: "tools/lib/erx/native_seeds.rb").
+}

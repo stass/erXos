@@ -224,7 +224,47 @@ module Erx
         seed(Plant["liberx/backend/fiasco/object.c",
                    "\tif (record->type == ERX_K_GROUP && erx_fiasco_group_home_has_threads(index))\n\t\treturn (ERX_ENOTSUP);\n",
                    ""],
-             suite: :space, cpus: 1, expected: /space: groups FAILED/)
+             suite: :space, cpus: 1, expected: /space: groups FAILED/),
+      # The release rows of docs/design-fiasco.md, "Verification", "The release's cases", in
+      # the native_space, native_irq and function_api suites: each seed makes its suite fail, naming
+      # the case its expected names.
+      "the map not asking for WRITE" =>
+        seed(Plant["liberx/backend/fiasco/vm_rules.c",
+                   "\tcase ERX_PROT_RW:\n\t\treturn (ERX_HR_MAP | ERX_HR_READ | ERX_HR_WRITE);\n",
+                   "\tcase ERX_PROT_RW:\n\t\treturn (ERX_HR_MAP | ERX_HR_READ);\n"],
+             suite: :space, cpus: 1, expected: /space: passing FAILED/),
+      # first_thread_entry's masked pass, before rights_shrink, is the first copy whose mask names a
+      # right its source lacks; the guest's transcript shows rights_shrink failing after it.
+      "a copy recording the mask alone" =>
+        seed(Plant["liberx/backend/core/handles.c",
+                   "\t*rights = source->rights & mask;\n",
+                   "\t*rights = mask;\n"],
+             suite: :space, cpus: 1, expected: /space: first_thread_entry FAILED/),
+      "a pass ignoring its mask" =>
+        seed(Plant["liberx/backend/fiasco/object.c",
+                   "type == ERX_K_GATE ? mask & ERX_HR_CALL : mask & ~ERX_HR_DESTROY,",
+                   "type == ERX_K_GATE ? mask & ERX_HR_CALL : ~ERX_HR_DESTROY,"],
+             suite: :irq, cpus: 1, expected: /the holder's status 33 FAILED/),
+      "a destroyed object never reaped" =>
+        seed(Plant["liberx/backend/fiasco/object.c",
+                   "\tif (erx_backend_object_free(&object_records, index))\n\t\tobject_reap = true;\n",
+                   "\t(void)erx_backend_object_free(&object_records, index);\n"],
+             suite: :irq, cpus: 1, expected: /a destroyed doorbell's entries stayed taken FAILED/),
+      "the trigger stub sending a request" =>
+        seed(Plant[STUBS,
+                   "\treturn (l4_is_valid_cap(slot) && !l4_msgtag_has_error(l4_irq_trigger(slot)) ? ERX_OK : ERX_ESTALE);\n",
+                   "\tconst erx_fiasco_irq_request_t request = { .caller = erx_fiasco_thread_self()->index, .irq.raw = ERX_CAP_NULL };\n" \
+                   "\terx_fiasco_reply_t reply;\n\n" \
+                   "\t(void)erx_fiasco_service_call(ERX_FIASCO_CALL_IRQ_UNBIND, &request, sizeof(request), &reply);\n" \
+                   "\treturn (l4_is_valid_cap(slot) && !l4_msgtag_has_error(l4_irq_trigger(slot)) ? ERX_OK : ERX_ESTALE);\n"],
+             suite: :irq, cpus: 1, expected: /a ring or its wake made a request to the root FAILED/),
+      # entry_close serves a close and the reap alike, so this also removes the destroyed
+      # handle row's second seed, which native_irq's run of it does not show.
+      "a close or reap keeping the entry's generation" =>
+        seed(Plant["liberx/backend/core/handles.c",
+                   "\tentry->generation++;\n\tentry_append(handles, number);\n",
+                   "\tentry_append(handles, number);\n"],
+             suite: :function_api, cpus: 1, expected: /function-api: stale_handle FAILED/)
     }.freeze
 
     # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The

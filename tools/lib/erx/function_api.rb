@@ -60,8 +60,13 @@ module Erx
        { name: 'entropy-quality', pattern: /\Aerx: entropy: quality: low, from the counter alone/n, seconds: 30 }.freeze,
        { name: 'function-api-up', pattern: /\A#{Regexp.escape(PREFIX)}service up/n, seconds: 30 }.freeze,
        *[*CASES, *DEVICE_CASES, *IRQ_CASES, LAST_CASE].map do |name|
-         { name: "function-api-#{name}", pattern: /\A#{Regexp.escape(PREFIX)}#{name} ok/n,
-           seconds: LONG_CASES.fetch(name, CASE_SECONDS) }.freeze
+         # A case line names its result, so a failed case fails here, naming the case.
+         { name: "function-api-#{name}", pattern: /\A#{Regexp.escape(PREFIX)}#{name} (?<result>ok|FAILED)/n,
+           seconds: LONG_CASES.fetch(name, CASE_SECONDS),
+           verify: lambda do |text|
+             result = /\A#{Regexp.escape(PREFIX)}#{name} (?<result>ok|FAILED)/n.match(text)[:result]
+             raise Error, "the function-API case reports #{text.strip.inspect}" unless result == 'ok'
+           end }.freeze
        end,
        { name: 'function-api-done', pattern: /\A#{Regexp.escape(PREFIX)}done/n, seconds: 30 }.freeze].freeze
     end

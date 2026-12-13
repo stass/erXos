@@ -1,0 +1,24 @@
+item(id: :fiasco_tests_release_seeds, title: "The release rows of native_space, native_domain, native_irq and function_api have no planted seeds", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    Thirteen rows of design-fiasco.md's release cases had no seed planted for them: a creator's pass,
+    trigger-only doorbell, rights shrink, delete revokes everywhere, the wall clock and writable peer side
+    (native_space); no task capability, root-only domain form and own budget (native_domain); destroyed
+    handle, direct doorbell and doorbell flood (native_irq); and the stale handle (function_api).
+    Erx::NativeSeeds holds a seed for each row where one plant removes the property and the suite
+    catches it, one seed a row where the row names several. Notes: the creator's pass is checked by native_irq's holder, whose second handle is a
+    software doorbell passed without BIND, not a second device line; rights shrink's seed is caught first
+    by first_thread_entry's masked pass; delete revokes everywhere is native_space's revoke case, whose seed
+    "the revoke step removed" was already planted; doorbell flood's seed "the dispatcher started at its
+    band's ceiling" was already planted, at 4 CPUs; the stale handle's seed advances no generation at
+    the reap either. Not planted: the creator's pass's "pass intersecting with the type's pass set", rights
+    shrink's "root maps the source's Fiasco rights unmasked", and the stale handle's wrapper and
+    lookup-order seeds. The rows left are the items
+    fiasco_tests_ringer_special_right, fiasco_tests_wire_seeds, fiasco_tests_domain_seeded_tree and
+    fiasco_tests_build_must_fail and fiasco_tests_creator_pass_device_line.
+    """).
+  see(target: "docs/design-fiasco.md#the-releases-cases").
+  see(target: "tools/lib/erx/native_seeds.rb").
+  closed(as: :done, note: "6 seeds added to Erx::NativeSeeds, each caught on one HVF 1-CPU cell (native_seeds_test.rb limited to them): writable peer side, rights shrink, a creator's pass, destroyed handle, direct doorbell, stale handle; 2 rows covered by seeds already planted (delete revokes everywhere, doorbell flood). Not seeded: trigger-only doorbell (its case misses the seed), the wall clock and root-only domain form (seeds in the wire), own budget (native_domain cannot boot a seeded tree), no task capability (no build-must-fail test); each is its own item").
+}
