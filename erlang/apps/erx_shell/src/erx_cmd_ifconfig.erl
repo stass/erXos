@@ -123,9 +123,11 @@ stack, `/proc` and the tree and writes the lines.
 -erx_usage("ifconfig [-a] [interface] | ifconfig wlan0 scan | list scan | country CC | ssid NAME [authmode open] | ssid -").
 %% The network stack is a service of the system domain: a session reaches it
 %% only through its net facet, which the shell checks for every operand, the WiFi
-%% parameters' too. They need no other facet declared: a session without the tree or
-%% the inspector is told so.
+%% parameters' too. The WiFi parameters write the wifi tree through erx_svc_client,
+%% so they declare it with -erx_needs_some, which the shell does not check: a session
+%% without the tree or the inspector is told so.
 -erx_needs([net]).
+-erx_needs_some([wifi]).
 
 -include("generated/erx_abi.hrl").
 

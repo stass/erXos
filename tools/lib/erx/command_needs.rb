@@ -29,17 +29,18 @@ module Erx
   # service whose tree erx_ns mounts (erx_ns:place/1, read through NsPlaces) is reached
   # by path too: a string literal that is the tree's mount point or a path beneath it,
   # as "/data/x" is of data's, counts as a name of the service; prose is never exactly
-  # a path. A service of the svc interface, start, machine and network, is reached through
-  # erx_svc_client, the one route to /svc (docs/design-app-trees.md, AT6): a call of its
-  # read, command or open whose first argument is a string literal naming the service,
-  # as reboot's erx_svc_client:command(<<"machine">>, ...) is, counts as a name of it.
-  # A command declares such a tree that only some of its operations write with
-  # -erx_needs_some instead of -erx_needs: the shell checks no such name before the
-  # command runs, and the operation that reaches the tree reports its absence itself, as
-  # erx_svc_client's not_serving (docs/design-shell.md, "Interfaces"). Either declaration
-  # declares the facet, and a name in -erx_needs_some that no system manifest declares
-  # with interface svc (ServiceNames) is refused, since only erx_svc_client reports a
-  # missing tree truthfully.
+  # a path. A tree some system manifest declares with interface svc (ServiceNames) is
+  # reached through erx_svc_client, the one route to /svc (docs/design-app-trees.md,
+  # AT6): a call of its read, command or open whose first argument is a string literal
+  # naming the tree, as reboot's erx_svc_client:command(<<"machine">>, ...) is, counts as
+  # a name of it; a /svc path literal does not. A command declares such a tree that only
+  # some of its operations write with -erx_needs_some instead of -erx_needs: the shell
+  # checks no such name before the command runs, and the operation that reaches the tree
+  # reports its absence itself, as erx_svc_client's not_serving (docs/design-shell.md,
+  # "Interfaces"). Since only erx_svc_client reports a missing tree truthfully, a name of
+  # -erx_needs_some covers only the reaches through it: a module of the service named
+  # directly still needs -erx_needs, and a name in -erx_needs_some that is no tree of
+  # interface svc is refused.
   # Comments, other strings and quoted atoms are left out, so
   # 'erx_net':f(), an OTP function named through apply, and a path built from pieces
   # or written as a quoted atom, a triple-quoted string or another sigil form get past
@@ -69,8 +70,7 @@ module Erx
                                          inet:getifaddrs]),
       'start' => Service.new(sources: %w[erlang/apps/erx_starter/**/*.erl], modules: [], functions: []),
       'machine' => Service.new(sources: %w[erlang/apps/erx_domain/src/erx_machine{,_fs}.erl], modules: [],
-                               functions: []),
-      'network' => Service.new(sources: [], modules: [], functions: [])
+                               functions: [])
     }.freeze
     COMMAND = /^-erx_command\s*\(/
     # -erx_needs([a, b]) or -erx_needs(a), as the compiler keeps either.
@@ -85,8 +85,9 @@ module Erx
     APP_MODULE = %r{\Aerlang/apps/(?<application>[^/]+)/src/(?<module>[^/]+)\.erl\z}
     ATOM = /(?<![A-Za-z0-9_@?])(?<atom>[a-z][A-Za-z0-9_@]*)(?![A-Za-z0-9_@])/
     CALL = /(?<![A-Za-z0-9_@?])(?<module>[a-z][A-Za-z0-9_@]*)\s*:\s*(?<function>[a-z][A-Za-z0-9_@]*)/
-    # Where a module names a service: the service's facet, the line and the name.
-    Reach = Data.define(:facet, :line, :name)
+    # Where a module names a service: the service's facet, the line, the name, and whether
+    # it is a tree's name that erx_svc_client reaches, which reports the tree's absence.
+    Reach = Data.define(:facet, :line, :name, :through_svc_client)
     # Where a command names a module of an optional application: the application, the
     # line and the module.
     Use = Data.define(:application, :line, :name)
@@ -130,7 +131,10 @@ module Erx
     # and erx_ns's places come from the same map, so it holds their sources too; a map
     # without erx_ns.erl, a test's own tree, has no paths to see, and the tree's own
     # seed (reboot without its declaration, in command_needs_test) proves the real
-    # tree's erx_ns is read.
+    # tree's erx_ns is read. The svc trees come from the system manifests in the map: a
+    # map without them sees no reach through erx_svc_client, and route's
+    # -erx_needs_some([network]), refused where no manifest declares the tree, proves the
+    # real tree's manifests are read.
     def violations(files)
       names = names_of(files)
       files.select { |path, _| covers?(path) }.flat_map do |path, text|
@@ -187,14 +191,20 @@ module Erx
       end.to_h
     end
 
-    # The first reach of each service whose facet the command declares with neither
-    # -erx_needs nor -erx_needs_some, each name of -erx_needs_some that is no tree of
-    # interface svc, and the first use of each optional application it does not declare.
+    # The first reach of each service whose facet the command does not declare with
+    # -erx_needs, other than a reach through erx_svc_client of a tree -erx_needs_some
+    # declares; each name of -erx_needs_some that is no tree of interface svc; and the
+    # first use of each optional application it does not declare.
     def undeclared(path, code, skeleton, names)
-      declared = declared(skeleton, NEEDS) + declared(skeleton, NEEDS_SOME)
-      facets = reaches(code, skeleton, names).reject { |reach| declared.include?(reach.facet) }.uniq(&:facet).map do |reach|
+      needs = declared(skeleton, NEEDS)
+      some = declared(skeleton, NEEDS_SOME)
+      missing = reaches(code, skeleton, names).reject do |reach|
+        needs.include?(reach.facet) || (reach.through_svc_client && some.include?(reach.facet))
+      end
+      facets = missing.uniq(&:facet).map do |reach|
+        note = some.include?(reach.facet) ? '; -erx_needs_some covers only a reach through erx_svc_client' : ''
         Violation.new(path: path, line: reach.line,
-                      detail: "names #{reach.name}, of the #{reach.facet} service, without -erx_needs([#{reach.facet}])")
+                      detail: "names #{reach.name}, of the #{reach.facet} service, without -erx_needs([#{reach.facet}])#{note}")
       end
       facets + no_trees(path, skeleton, names) + undeclared_libraries(path, skeleton, names)
     end
@@ -243,26 +253,26 @@ module Erx
         facet = names.atoms[found[:atom]]
         next unless facet
 
-        Reach.new(facet: facet, line: line, name: found[:atom])
+        Reach.new(facet: facet, line: line, name: found[:atom], through_svc_client: false)
       end
       calls = matches(skeleton, CALL).filter_map do |found, line|
         name = [found[:module], "#{found[:module]}:#{found[:function]}"].find { |candidate| names.calls.key?(candidate) }
         next unless name
 
-        Reach.new(facet: names.calls.fetch(name), line: line, name: name)
+        Reach.new(facet: names.calls.fetch(name), line: line, name: name, through_svc_client: false)
       end
       paths = matches(code, ErlangText::LEXEME).filter_map do |found, line|
         path = PATH_LITERAL.match(found[:kept].to_s)&.[](:path)
         facet = path && facet_at(path, names.points)
         next unless facet
 
-        Reach.new(facet: facet, line: line, name: path)
+        Reach.new(facet: facet, line: line, name: path, through_svc_client: false)
       end
       trees = matches(skeleton, SVC_CALL).filter_map do |found, line|
         name = SVC_NAME.match(code, found.end(0))&.[](:name)
-        next unless SERVICES.key?(name)
+        next unless names.trees.include?(name)
 
-        Reach.new(facet: name, line: line, name: "/svc/#{name}")
+        Reach.new(facet: name, line: line, name: "/svc/#{name}", through_svc_client: true)
       end
       (atoms + calls + paths + trees).sort_by(&:line)
     end

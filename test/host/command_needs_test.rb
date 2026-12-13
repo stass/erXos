@@ -15,6 +15,9 @@ class CommandNeedsTest < Minitest::Test
   IFCONFIG = 'erlang/apps/erx_shell/src/erx_cmd_ifconfig.erl'
   NS = "place(data) -> {<<\"/data\">>, [rw]};\nplace(_Name) -> none.\n"
   STACK = { 'erlang/apps/erx_net/src/erx_net.erl' => "-module(erx_net).\n", Erx::NsPlaces::SOURCE => NS }.freeze
+  # A system manifest that declares machine, start and bluetooth with interface svc.
+  TREES = { 'config/manifest/seeded.txt' =>
+              %w[machine start bluetooth].map { |name| "service #{name}\n  server system\n  interface svc\n" }.join }.freeze
 
   def tree
     paths = Dir.glob(['erlang/apps/**/*.{erl,app.src}', Erx::ServiceNames::MANIFESTS], base: ROOT)
@@ -62,6 +65,28 @@ class CommandNeedsTest < Minitest::Test
       assert_match(/-erx_needs_some names #{name}, which is no service of interface svc/, violations.first.to_s)
     end
     assert_equal [[path, 4]], found(path => command("-erx_needs_some([machine]).\nrun(_, _) -> ok.\n"))
+  end
+
+  # -erx_needs_some covers a tree only where erx_svc_client reaches it, since only that
+  # reports the tree's absence: a direct call of the machine tree's coordinator, or of
+  # the start service's module, crashes with undef in a session without the tree, so it
+  # still needs -erx_needs, and the refusal says why. Seeded, the narrowing dropped from
+  # the check, both pass and the test fails.
+  def test_needs_some_covers_only_a_reach_through_erx_svc_client
+    path = 'erlang/apps/erx_shell/src/erx_cmd_seeded.erl'
+    modules = { 'erlang/apps/erx_domain/src/erx_machine.erl' => '',
+                'erlang/apps/erx_starter/src/erx_starter_fs.erl' => '' }.merge(TREES)
+    direct = command("-erx_needs_some([machine]).\nrun(_, _) -> erx_machine:stop(system).\n")
+    violations = Erx::CommandNeeds.violations(STACK.merge(modules, path => direct))
+    assert_equal [[path, 5]], violations.map { |violation| [violation.path, violation.line] }
+    assert_match(/names erx_machine, of the machine service, without -erx_needs\(\[machine\]\); -erx_needs_some/,
+                 violations.first.to_s)
+    started = command("-erx_needs_some([start]).\nrun(_, _) ->\n    erx_starter_fs:control(<<>>).\n")
+    assert_equal [[path, 6]], found(modules.merge(path => started))
+    both = "-erx_needs_some([machine]).\nrun(_, _) -> erx_svc_client:command(<<\"machine\">>, <<>>, 0), " \
+           "erx_machine:stop(system).\n"
+    assert_equal [[path, 5]], found(modules.merge(path => command(both)))
+    assert_empty found(modules.merge(path => command(both, needs: 'machine')))
   end
 
   def test_the_tree_passes_and_its_network_commands_declare_net
@@ -141,9 +166,9 @@ class CommandNeedsTest < Minitest::Test
   # A path in a string literal reaches the service whose tree erx_ns mounts at its
   # place, the mount point itself included, from a command or a helper of erx_shell; a
   # declared facet, a doc string, a comment, a longer name and a path below none do not.
-  # A tree of the svc interface is reached through erx_svc_client by its name, which
-  # counts in any of the literal's forms; another name, a name held in a variable and a
-  # comment do not.
+  # A tree a manifest declares with interface svc is reached through erx_svc_client by its
+  # name, which counts in any of the literal's forms, bluetooth's as machine's; a name no
+  # manifest read declares so, a name held in a variable and a comment do not.
   def test_a_path_under_a_services_mount_point_counts
     path = 'erlang/apps/erx_shell/src/erx_cmd_seeded.erl'
     # A place the fixture gives start, which has none in the tree, since start is reached
@@ -155,14 +180,15 @@ class CommandNeedsTest < Minitest::Test
     quiet = "-doc \"\"\"\nWrites `/start/ctl`.\n\"\"\".\n%% \"/start/ctl\"\n" \
             "run(_, _) -> file:read_file(\"/started\"), file:read_file(\"/data/x\").\n"
     assert_empty found(places.merge(path => command(quiet)))
-    assert_equal [[path, 4]], found(path => command("run(_, _) -> erx_svc_client:command(<<\"machine\">>, <<>>, 0).\n"))
-    assert_equal [[path, 5]], found(path => command("run(_, _) ->\n    erx_svc_client:read(~\"start\", <<\"status\">>, 1, 0).\n"))
+    assert_equal [[path, 4]], found(TREES.merge(path => command("run(_, _) -> erx_svc_client:command(<<\"machine\">>, <<>>, 0).\n")))
+    assert_equal [[path, 5]], found(TREES.merge(path => command("run(_, _) ->\n    erx_svc_client:read(~\"start\", <<\"status\">>, 1, 0).\n")))
+    assert_equal [[path, 4]], found(TREES.merge(path => command("run(_, _) -> erx_svc_client:open(<<\"bluetooth\">>, <<\"pair\">>, []).\n")))
     assert_equal [['erlang/apps/erx_shell/src/seeded.erl', 2]],
-                 found('erlang/apps/erx_shell/src/seeded.erl' => "-module(seeded).\nf() -> erx_svc_client:open(\"machine\", <<\"ctl\">>, []).\n")
-    assert_empty found(path => command("run(_, _) -> erx_svc_client:command(<<\"machine\">>, <<>>, 0).\n", needs: 'machine'))
+                 found(TREES.merge('erlang/apps/erx_shell/src/seeded.erl' => "-module(seeded).\nf() -> erx_svc_client:open(\"machine\", <<\"ctl\">>, []).\n"))
+    assert_empty found(TREES.merge(path => command("run(_, _) -> erx_svc_client:command(<<\"machine\">>, <<>>, 0).\n", needs: 'machine')))
     other = "%% erx_svc_client:command(<<\"start\">>, L, 0)\n" \
-            "run(_, _) -> erx_svc_client:command(<<\"bluetooth\">>, <<>>, 0), erx_svc_client:command(N, <<>>, 0).\n"
-    assert_empty found(path => command(other))
+            "run(_, _) -> erx_svc_client:command(<<\"wifi\">>, <<>>, 0), erx_svc_client:command(N, <<>>, 0).\n"
+    assert_empty found(TREES.merge(path => command(other)))
   end
 
   # The seed of the library rule: newfs_msdos without its -erx_needs_apps, which a

@@ -30,7 +30,8 @@ may or may not have been made. Nothing is sent twice.
 
 Authority. The command needs the `wpa_admin` facet, which the development manifest
 grants root's session template alone, so any other session refuses it with the shell's
-`no_facet` before it starts.
+`no_facet` before it starts. It declares the `wifi` tree, which it tells to read the
+names again, with `-erx_needs_some`: without the tree it keeps the key and says so.
 
 parse/1 decides; run/2 reads, derives and sends.
 """.
@@ -39,6 +40,7 @@ parse/1 decides; run/2 reads, derives and sends.
 -erx_command(wlankey).
 -erx_usage("wlankey set [-s [-i id]] ssid | wlankey forget ssid").
 -erx_needs([wpa_admin]).
+-erx_needs_some([wifi]).
 
 -export([run/2]).
 -export([parse/1]).

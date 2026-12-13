@@ -1,16 +1,14 @@
-item(id: :needs_some_counts_every_reach, title: "shell: -erx_needs_some satisfies a module or path reach of the tree too", severity: :medium) {
+item(id: :needs_some_counts_every_reach, title: "shell: the command-needs check counts no /svc/NAME path literal as a reach of the tree", severity: :low) {
   body(text: """
-    The command-needs check (tools/lib/erx/command_needs.rb, undeclared) counts a name of
-    `-erx_needs_some` as declaring the facet for every kind of reach, as docs/design-shell.md
-    ("Interfaces") states, so `-erx_needs_some([machine])` with a direct `erx_machine:stop/1`
-    call, or `[start]` with an `erx_starter` call, passes; in a user's session such a call
-    crashes with `undef` instead of reporting `not_serving`, against the design's own reason
-    that only `erx_svc_client` reports a missing tree truthfully. No authority is widened.
-    Recommended: a name only in `-erx_needs_some` satisfies only `erx_svc_client` reaches, the
-    design text narrowed to match, with a seeded test. Related: the `erx_svc_client` reach
-    filters on the hand-written SERVICES table rather than the manifests' svc trees, so
-    `bluetooth` and `wifi` calls produce no reach, and a plain `/svc/NAME` path literal is
-    no reach at all.
+    The command-needs check (tools/lib/erx/command_needs.rb) counts a tree of interface svc,
+    as the system manifests declare it, only where a call of erx_svc_client's read, command
+    or open names it. A plain path literal under /svc, as `file:write_file("/svc/machine/ctl",
+    ...)`, is no reach of the tree: the check's paths come from erx_ns's places, and no place
+    is under /svc. Such a command passes without declaring the tree and, in a session
+    without it, fails with the file call's own error instead of the shell's `no_facet`; no
+    authority is widened. Recommended: count a path literal at or beneath /svc/NAME, for a
+    NAME the manifests declare with interface svc, as a reach of that tree that
+    -erx_needs_some does not cover, with a seeded test.
     """).
   tag(name: :bug).
   see(target: "docs/design-shell.md#interfaces").
