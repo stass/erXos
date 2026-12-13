@@ -6000,14 +6000,16 @@ stock's inet driver hands it on, its low 32 bits, signed.
   unlike stock, `recbuf` does not raise `buffer`.
 * `tos` is the TOS byte of every IPv4 packet the connection sends from
   then on, and the traffic class of an IPv6 one, with the stack's own
-  ECN field in its low two bits. A value past 255 is refused with
-  `einval` and a negative one taken as its low byte, as stock takes them.
+  ECN field in its low two bits. Any integer is taken as the low byte
+  of its low 32 bits, as stock's driver hands it on and FreeBSD's
+  `ip_ctloutput` keeps it (`ip_output.c:1207-1208`), never refused.
   The connection keeps the value with its ECN bits cleared and `getopts`
   answers that: for IPv4 as FreeBSD's `tcp_ctloutput_set` clears
   `IPTOS_ECN_MASK` from `IP_TOS` (`tcp_usrreq.c:1705-1707`), and for
   IPv6 because the stack writes the ECN field, so the answer is the
   class sent. Stock's answer is its host kernel's; on macOS the
-  differential test observes the bits kept.
+  differential test observes the bits kept and a value past 255
+  refused with `einval`.
 * A listener keeps no size or TOS for the connections it hands out: it
   refuses `recbuf`, `sndbuf` and `tos` at `listen` and in `setopts`
   with `einval`, and its `getopts` of one is `{error, enotsup}`, never a

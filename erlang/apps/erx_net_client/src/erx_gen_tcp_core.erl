@@ -389,13 +389,9 @@ option({linger, {false, T}}, Own) when is_integer(T), T >= 0 -> keep(linger, {fa
 option({nodelay, B}, _Own) when is_boolean(B) -> {fwd, {nodelay, B}};
 %% A buffer's size as stock's inet driver hands it to setsockopt: the low 32 bits, signed.
 option({Name, N}, _Own) when (Name =:= recbuf orelse Name =:= sndbuf), is_integer(N) -> {fwd, {Name, int32(N)}};
-%% `tos` as stock takes it: the low 32 bits, signed; past 255 refused, and a negative value
-%% as its low byte.
-option({tos, N}, _Own) when is_integer(N) ->
-    case int32(N) of
-        Tos when Tos =< 255 -> {fwd, {tos, Tos band 255}};
-        _ -> error
-    end;
+%% `tos` as stock on FreeBSD takes it: the low 32 bits as the driver hands them on, of
+%% which ip_ctloutput keeps the low byte, whatever the value (ip_output.c:1207-1208).
+option({tos, N}, _Own) when is_integer(N) -> {fwd, {tos, int32(N) band 255}};
 option(_, _) -> error.
 
 %% An option of the socket's own sets its key in Own, and only a key Own holds: each kind

@@ -219,6 +219,8 @@ scenario(#{listen := Listen, connect := Connect}) ->
     %% kernel picks is shown as its kind (sized/1). Then the connection's own options as ssh and
     %% inets set and ask them: the buffers, `tos` and `keepalive`, with stock's answers to
     %% a value past 32 bits, below one and of no kind, and an answer in the order asked.
+    %% A `tos` past 255 or with its ECN bits set is answered by the host's kernel, not by
+    %% stock's driver, so FreeBSD's rule for it is tos_ecn_test_'s.
     {ok, L9} = Listen(0, [binary, {active, false}]),
     {ok, {_, Port9}} = inet:sockname(L9),
     {ok, C9} = Connect(Port9, [binary, {active, false}]),
@@ -233,7 +235,6 @@ scenario(#{listen := Listen, connect := Connect}) ->
             {tos_set, SetGet([{tos, 16#10}], [tos])},
             {tos_negative, SetGet([{tos, -132}], [tos])},
             {tos_past_32_bits, SetGet([{tos, 16#100000000 + 8}], [tos])},
-            {tos_too_big, SetGet([{tos, 256}], [tos])},
             {keepalive_set, SetGet([{keepalive, true}], [keepalive])},
             {keepalive_bad_value, inet:setopts(A9, [{keepalive, 1}])},
             {asked_order, inet:getopts(A9, [tos, active, recbuf, nodelay, keepalive, sndbuf])},
@@ -342,14 +343,16 @@ buffer_bound_test_() ->
              _ = [gen_tcp:close(S) || S <- [C, A, C2, A2, L]]
      end}.
 
-%% FreeBSD's TCP keeps the connection's own ECN field: tcp_ctloutput_set clears the low two
-%% bits of a TOS byte set (inp_ip_tos &= ~IPTOS_ECN_MASK, sys/netinet/tcp_usrreq.c:1705-1707
-%% at release/15.1.0; IPTOS_ECN_MASK 0x03, ip.h:133), after ip_ctloutput has kept its low
-%% byte (ip_output.c:1207-1208, inp_ip_tos a u_char, in_pcb.h:205), and getopts answers
-%% what is kept. Stock's answer is its host kernel's (on macOS the differential observes
-%% the ECN bits kept), so the scenario sets only values whose ECN bits are clear and this
-%% states FreeBSD's rule. The cases: ECN bits set at connect, both ECN bits set by
-%% setopts, a negative value whose low byte (16#7f) has them set, and the ECN field alone.
+%% FreeBSD's rule for `tos`: ip_ctloutput takes any int, checking only its size
+%% (sooptcopyin, ip_output.c:1184-1205 at release/15.1.0), and keeps its low byte
+%% (inp_ip_tos = optval, :1207-1208, inp_ip_tos a u_char, in_pcb.h:205); TCP then clears
+%% the ECN field (inp_ip_tos &= ~IPTOS_ECN_MASK, sys/netinet/tcp_usrreq.c:1705-1707;
+%% IPTOS_ECN_MASK 0x03, ip.h:133), and getopts answers what is kept. Stock's answer is its
+%% host kernel's (on macOS the differential observes the ECN bits kept and a value past
+%% 255 refused with einval), so the scenario sets only values both rules take alike and
+%% this states FreeBSD's. The cases: ECN bits set at connect, both ECN bits set by
+%% setopts, a negative value whose low byte (16#7f) has them set, the ECN field alone, and
+%% values past 255, taken as their low byte.
 tos_ecn_test_() ->
     {setup, fun start_stack/0, fun stop_stack/1,
      fun() ->
@@ -362,6 +365,8 @@ tos_ecn_test_() ->
              ?assertEqual({ok, [{tos, 16#b8}]}, SetGet(16#bb)),
              ?assertEqual({ok, [{tos, 124}]}, SetGet(-129)),
              ?assertEqual({ok, [{tos, 0}]}, SetGet(3)),
+             ?assertEqual({ok, [{tos, 16#a0}]}, SetGet(16#1a0)),
+             ?assertEqual({ok, [{tos, 0}]}, SetGet(256)),
              _ = [gen_tcp:close(S) || S <- [C, A, L]]
      end}.
 
