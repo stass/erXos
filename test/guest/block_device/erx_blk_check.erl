@@ -44,6 +44,13 @@
 %% there, which an earlier volume's file would be, and then writes both power-cut files as
 %% data_write does, so a later boot's data_read reads them back.
 %%
+%% data_reboot/0 and data_rebooted/0 are the reboot's two boots on one fresh medium.
+%% data_reboot writes and closes /data/rebooted at the storage domain's node, without a
+%% sync, and then, in the system domain, at once asks the coordinator for the machine's
+%% end, erx_machine:request(reset, <<"root">>), the entry root's `reboot` reaches, and
+%% prints its answer; the ordered end's freeze must make the file durable before the
+%% machine ends. data_rebooted reads the file back and reports its size and MD5 digest.
+%%
 %% data_restart/0 is the driver domains suite's: it writes and closes /data/restarted at the
 %% storage domain's node, kills that node's volume process, sees the node go down, which is
 %% the storage domain ending, waits for the domain's next incarnation to run erx_storage, and
@@ -73,11 +80,12 @@
 
 -module(erx_blk_check).
 
--export([main/0, medium/0, data_write/0, data_read/0, data_fresh/0, data_restart/0, data_corrupt/0, blk_kill/0]).
+-export([main/0, medium/0, data_write/0, data_read/0, data_fresh/0, data_restart/0, data_corrupt/0, blk_kill/0,
+         data_reboot/0, data_rebooted/0]).
 %% Run at the storage domain's node by step/1.
 -export([run/1, main_here/0, read_again_here/0, medium_here/0, data_write_here/0,
          data_read_here/0, data_fresh_here/0, restart_write_here/0, restart_kill_here/0, restart_read_here/0,
-         blk_kill_here/1, blk_read_here/2]).
+         blk_kill_here/1, blk_read_here/2, reboot_write_here/0, rebooted_read_here/0]).
 
 -define(ROLES, [record, boot_a, boot_b, vault, data]).
 
@@ -114,6 +122,8 @@
 %% end once its volume process is killed. The kill waits KILL_DELAY_MS, so the kill step's answer
 %% leaves the node before the domain's end can overtake it.
 -define(RESTARTED, "/data/restarted").
+%% data_reboot/0's file, which the reboot's second boot reads back.
+-define(REBOOTED, "/data/rebooted").
 -define(STORAGE_END_MS, 60000).
 -define(KILL_DELAY_MS, 200).
 %% data_corrupt's storage domain: its manifest row's name, its ends (a first boot and its
@@ -143,6 +153,14 @@ data_write() -> report(at_storage({data, data_write_here})).
 
 -spec data_read() -> ok.
 data_read() -> report(at_storage({data, data_read_here})).
+
+-spec data_reboot() -> ok.
+data_reboot() ->
+    Lines = at_storage({data, reboot_write_here}),
+    report(Lines ++ [text("reboot ~0p", [erx_machine:request(reset, <<"root">>)])]).
+
+-spec data_rebooted() -> ok.
+data_rebooted() -> report(at_storage({data, rebooted_read_here})).
 
 -spec data_fresh() -> ok.
 data_fresh() -> report(at_storage({data, data_fresh_here})).
@@ -354,6 +372,7 @@ wait_storage(Tries) ->
 %% read as a lost file.
 -spec run(main_here | read_again_here | medium_here | restart_kill_here
           | {data, data_write_here | data_read_here | data_fresh_here | restart_write_here
+                   | reboot_write_here | rebooted_read_here
                    | restart_read_here | {blk_kill_here | blk_read_here, [term()]}}) -> [binary()].
 run(Step) ->
     put(lines, []),
@@ -477,6 +496,24 @@ data_read_here() ->
             line("data unsynced absent", []);
         _Other ->
             line("data unsynced failed", []),
+            timer:sleep(?LOG_DRAIN_MS)
+    end.
+
+%% Writes and closes /data/rebooted, with no sync: what `echo > /data/rebooted` does.
+-spec reboot_write_here() -> ok.
+reboot_write_here() ->
+    case file:write_file(?REBOOTED, data_content(2)) of
+        ok -> line("data rebooted written", []);
+        {error, Reason} -> line("data rebooted failed: ~0p", [Reason])
+    end.
+
+-spec rebooted_read_here() -> ok.
+rebooted_read_here() ->
+    case file:read_file(?REBOOTED) of
+        {ok, Bytes} ->
+            line("data rebooted ~b bytes md5 ~s", [byte_size(Bytes), binary:encode_hex(erlang:md5(Bytes), lowercase)]);
+        {error, Reason} ->
+            line("data rebooted failed: ~0p", [Reason]),
             timer:sleep(?LOG_DRAIN_MS)
     end.
 

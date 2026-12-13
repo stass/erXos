@@ -154,6 +154,28 @@ module Erx
   # the earlier volume's blocks past the image may still hold its data. A third boot on that medium starts `data_read`, reads
   # the file the second wrote back, and logs the mount alone.
   #
+  # The reboot (docs/design-system.md, "Shutting down", step 2): a fresh medium, two boots
+  # on it. The first formats /data's volume and starts `data_reboot`, which writes and
+  # closes /data/rebooted, data_content(2), without a sync, and at once asks the
+  # coordinator for the machine's end, erx_machine:request(reset, <<"root">>), the one
+  # entry root's `reboot` reaches through the `machine` tree, and prints
+  #
+  #   blk: data rebooted written    the file is written and closed
+  #   blk: reboot ok                the coordinator accepted the end
+  #   blk: done
+  #
+  # and the harness waits for the end's own line, REBOOT_END, which follows the freeze;
+  # -no-reboot turns the reset into QEMU's exit. The volume's checkpoint period is 5 s,
+  # so the write is in no periodic checkpoint unless the freeze writes it. The medium's
+  # data volume must then end in an unmount checkpoint, which only a freeze or an unmount
+  # writes (docs/design-f2fs.md, "Freezing"; unmount_difference). The second boot starts
+  # `data_rebooted`, which prints
+  #
+  #   blk: data rebooted 10000 bytes md5 H
+  #                                 /data/rebooted read back whole, H the MD5 digest of
+  #                                 data_content(2)
+  #   blk: done
+  #
   # The recovery (driver_domains.rb's corrupt volume, which BlockDevice::Run#boot_corrupt_and_recover
   # runs): after the boot whose storage domain ends on the corrupt volume, the same medium
   # boots with DATA_FORMAT_WORD on the kernel command line and starts `data_fresh`; its
@@ -195,6 +217,13 @@ module Erx
     WRITE_ARGUMENTS = ['-pa', GUEST_PATH, '-run', GUEST_MODULE, 'data_write'].freeze
     READ_ARGUMENTS = ['-pa', GUEST_PATH, '-run', GUEST_MODULE, 'data_read'].freeze
     FRESH_ARGUMENTS = ['-pa', GUEST_PATH, '-run', GUEST_MODULE, 'data_fresh'].freeze
+    REBOOT_ARGUMENTS = ['-pa', GUEST_PATH, '-run', GUEST_MODULE, 'data_reboot'].freeze
+    REBOOTED_ARGUMENTS = ['-pa', GUEST_PATH, '-run', GUEST_MODULE, 'data_rebooted'].freeze
+    # The line the end path writes as it resets the machine (erx_machine_end), after the
+    # ordered end's freeze, and the seconds it has after "blk: done": the coordinator's
+    # 4 s wait for the stop of the domains and its 5 s for the freeze, and room for init's
+    # stop.
+    REBOOT_END = { name: 'machine-end', pattern: /erx: end reset/n, seconds: 60 }.freeze
     # The larger disk's length, and the seconds a boot on it has, its first boot's format of
     # the grown partition included.
     GROWN_BYTES = 64 << 30
@@ -269,6 +298,14 @@ module Erx
     # The lines of a good second power-cut boot; one is a pattern every outcome that passes matches.
     def read_expected_lines
       ["blk: data synced #{DATA_BYTES} bytes md5 #{Digest::MD5.hexdigest(data_content(0))}", UNSYNCED_LINE, 'blk: done']
+    end
+
+    # The lines of a good first reboot boot, before the machine's end.
+    def reboot_expected_lines = ['blk: data rebooted written', 'blk: reboot ok', 'blk: done']
+
+    # The lines of a good boot after the reboot: the file the first wrote, whole.
+    def rebooted_expected_lines
+      ["blk: data rebooted #{DATA_BYTES} bytes md5 #{Digest::MD5.hexdigest(data_content(2))}", 'blk: done']
     end
 
     # What the second boot saw of the unsynced file, as its line says it, or nil.
@@ -369,6 +406,37 @@ module Erx
       end
     end
 
+    # Why the medium's data volume does not end in an unmount checkpoint, or nil when it
+    # does: the newer by version of the two checkpoint packs' headers, at the superblock's
+    # cp_blkaddr and one segment on (abi/formats/f2fs.txt), has f2fs_cp_umount set. A
+    # periodic checkpoint never sets it; a freeze's and an unmount's always do.
+    def unmount_difference(path)
+      codec = MediumImage::CODEC
+      block = 1 << codec.constant('f2fs_log_block_size')
+      start = MediumImage.constant('data_start') * MediumImage::SECTOR_BYTES
+      File.open(path, File::RDONLY | File::NOFOLLOW) do |medium|
+        medium.binmode
+        super_at = start + codec.constant('f2fs_super_offset')
+        segment = 1 << f2fs_field(medium, super_at, 'erx_f2fs_super_block', 'log_blocks_per_seg')
+        packs = [0, segment].map { |blocks| start + ((f2fs_field(medium, super_at, 'erx_f2fs_super_block', 'cp_blkaddr') + blocks) * block) }
+        newest = packs.max_by { |at| f2fs_field(medium, at, 'erx_f2fs_checkpoint', 'checkpoint_ver') }
+        return if f2fs_field(medium, newest, 'erx_f2fs_checkpoint', 'ckpt_flags').anybits?(codec.constant('f2fs_cp_umount'))
+
+        "the data volume's last checkpoint, version #{f2fs_field(medium, newest, 'erx_f2fs_checkpoint', 'checkpoint_ver')}, " \
+          'is no unmount checkpoint'
+      end
+    end
+
+    # The unsigned little-endian field name of the F2FS layout (abi/formats/f2fs.txt) that
+    # starts at byte at of medium, read where the layout places it.
+    def f2fs_field(medium, at, layout, name)
+      field = ABI::Generated::SCHEMA.types.fetch(layout).fields.find { |candidate| candidate.name == name }
+      bytes = medium.pread(field.type.size, at + field.offset)
+      raise Error, "the medium ends inside #{layout}.#{name}" unless bytes&.bytesize == field.type.size
+
+      bytes.unpack1({ 4 => 'V', 8 => 'Q<' }.fetch(field.type.size))
+    end
+
     # The SHA-256 digest of the suite medium's partition of role (MediumImage.windows).
     def partition_digest(path, role)
       window = MediumImage.windows.find { |candidate| candidate.role == role }
@@ -448,10 +516,11 @@ module Erx
 
     # The checkpoints of one boot: the usual banner with its test-image line, then the
     # test module's last line, within seconds of the banner, on a machine of memory_mib.
-    def checkpoints(memory_mib:, seconds: GUEST_SECONDS)
+    # A boot that ends the machine itself adds the end's line, ending.
+    def checkpoints(memory_mib:, seconds: GUEST_SECONDS, ending: nil)
       [*Qemu.boot_transcript(memory_mib: memory_mib, test_image: true),
        { name: 'block-done', pattern: /^#{DRIVER_HEAD}blk: done\r?\n/n,
-         seconds: seconds }.freeze].freeze
+         seconds: seconds }.freeze, *[ending].compact].freeze
     end
 
     # The kernel command line of a boot under accel: the harness's words for it, words,
@@ -476,7 +545,7 @@ module Erx
       # (the driver test runs one CPU); any disagreement raises.
       def call(accels:, jobs: 4, build: true)
         image = test_image_for(accels: accels, jobs: jobs, build: build)
-        accels.to_h { |accel| ["#{accel}-1cpu", run_one(accel, image) && run_medium(accel, image) && run_power_cut(accel, image) &&
+        accels.to_h { |accel| ["#{accel}-1cpu", run_one(accel, image) && run_medium(accel, image) && run_power_cut(accel, image) && run_reboot(accel, image) &&
                                               run_grown(accel, image)] }
       end
 
@@ -560,6 +629,19 @@ module Erx
         'passed'
       end
 
+      # The reboot (header): a fresh medium, a boot that writes a file under /data and asks
+      # for the machine's end at once, whose medium must then end in an unmount checkpoint,
+      # and a boot on the same medium that reads the file back. Each boot keeps its serial
+      # log in a directory of its own beside the medium.
+      def run_reboot(accel, image)
+        directory = run_directory(accel)
+        disk = fresh_medium(directory)
+        boot(accel, image, directory: File.join(directory, 'reboot'), disk: disk, arguments: REBOOT_ARGUMENTS,
+                           expected: BlockDevice.reboot_expected_lines, ending: REBOOT_END) { BlockDevice.unmount_difference(disk) }
+        boot(accel, image, directory: File.join(directory, 'rebooted'), disk: disk, arguments: REBOOTED_ARGUMENTS,
+                           expected: BlockDevice.rebooted_expected_lines) { nil }
+      end
+
       # The first boot on a larger disk (header): an installation on the packed medium at the
       # start of GROWN_BYTES, the packed medium written over it again, a reinstallation on the
       # earlier one's bytes and a later boot that reads its file back. Each boot keeps its
@@ -609,11 +691,11 @@ module Erx
 
       # One boot with disk attached and words on its kernel command line, judged by its lines
       # and then by the block, which is handed the serial bytes and may read the disk back.
-      def boot(accel, image, directory:, disk:, arguments:, expected:, seconds: GUEST_SECONDS, words: [])
+      def boot(accel, image, directory:, disk:, arguments:, expected:, seconds: GUEST_SECONDS, words: [], ending: nil)
         serial = File.join(directory, 'serial.log')
         begin
           Qemu.new(root: @root, runner: @runner).run(platform: @machine.platform, accel: accel, image: image, memory_mib: @machine.memory_mib, directory: directory,
-                                                     checkpoints: BlockDevice.checkpoints(memory_mib: @machine.memory_mib, seconds: seconds), disks: [QemuPlan::Disk.new(path: disk)],
+                                                     checkpoints: BlockDevice.checkpoints(memory_mib: @machine.memory_mib, seconds: seconds, ending: ending), disks: [QemuPlan::Disk.new(path: disk)],
                                                      command_line: BlockDevice.command_line(accel, arguments: arguments, words: words))
         rescue TranscriptTimeout => error
           # A driver that fails stops printing before "blk: done": say which step.

@@ -3824,7 +3824,7 @@ module Erx
       # facet of the durability interface, whose freezing checkpoint makes its server
       # refuse every later write until the machine ends, so any other grantee could stop a
       # service's writes for everyone. Each server's mint refuses any other grantee too
-      # (erx_media_durability); this refuses the row before an image is made.
+      # (erx_durability); this refuses the row before an image is made.
       def check_durability_grantees(tables)
         invalid('only the system domain holds a durability facet', 'facet.grantee') unless
           facets_of(tables.fetch('facets'), 'durability', tables).all? { |row| row.fetch('grantee_kind') == grantee_kind('system') }

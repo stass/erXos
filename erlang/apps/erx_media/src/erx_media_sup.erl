@@ -9,7 +9,7 @@ started at the first ask for it under the id `{drive, N}` and restarted if it en
 that the registry's drives, and no name a caller makes up, bound how many there are;
 and the mints of the files services `media`, whose tree is erx_media_tree, and
 `media_raw`, whose tree is erx_media_raw_tree (erx_fs_mint), and of the system domain's
-durability facet, `durability` (erx_media_durability), the three children it starts
+durability facet, `durability` (erx_durability), the three children it starts
 with. It makes the domain's mount counter
 (erx_media_volume:new_mounts/0) before any volume can start. A mint lives as long as
 its domain (erx_facet:provide/2), so each is a temporary, `significant` child and the
@@ -60,7 +60,7 @@ init([]) ->
             start => {erx_fs_mint, start_link, [media_raw, erx_media_raw_tree:tree_name(), erx_media_raw_tree,
                                                 fun() -> {ok, media_raw} end]},
             restart => temporary, significant => true, modules => [erx_fs_mint, erx_media_raw_tree]},
-    Durability = #{id => durability, start => {erx_media_durability, start_link, [fun freeze/0]},
-                   restart => temporary, significant => true, modules => [erx_media_durability]},
+    Durability = #{id => durability, start => {erx_durability, start_link, [durability, fun freeze/0]},
+                   restart => temporary, significant => true, modules => [erx_durability]},
     {ok, {#{strategy => one_for_one, intensity => 5, period => 60, auto_shutdown => any_significant},
           [Mint, RawMint, Durability]}}.

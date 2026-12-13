@@ -456,13 +456,13 @@ the_freezing_checkpoint_leaves_an_unsynced_change_on_the_medium_test() ->
         {ok, dir, Root} = erx_media_volume:root(Volume),
         {ok, file, Path} = erx_media_volume:create(Volume, Root, <<"unsynced.txt">>),
         {ok, 6} = erx_media_volume:write(Volume, Path, 0, <<"kept!\n">>),
-        {ok, S0} = erx_media_durability:init(#{freeze => fun() -> erx_media_drive:freeze(fun() -> [Drive] end) end}),
-        {reply, ok, S1} = erx_media_durability:admit({checkpoint, #{freeze => true}}, self(), S0),
-        ?assertMatch({reply, ok, _}, erx_media_durability:admit({checkpoint, #{freeze => true}}, self(), S1)),
+        {ok, S0} = erx_durability:init(#{freeze => fun() -> erx_media_drive:freeze(fun() -> [Drive] end) end}),
+        {reply, ok, S1} = erx_durability:admit({checkpoint, #{freeze => true}}, self(), S0),
+        ?assertMatch({reply, ok, _}, erx_durability:admit({checkpoint, #{freeze => true}}, self(), S1)),
         ?assertMatch({reply, {error, enotsup}, _},
-                     erx_media_durability:admit({checkpoint, #{freeze => false}}, self(), S1)),
+                     erx_durability:admit({checkpoint, #{freeze => false}}, self(), S1)),
         ?assertMatch({reply, {error, badarg}, _},
-                     erx_media_durability:admit({checkpoint, #{freeze => true, more => 1}}, self(), S0)),
+                     erx_durability:admit({checkpoint, #{freeze => true, more => 1}}, self(), S0)),
         ?assertEqual({error, eio}, erx_media_volume:root(Volume)),
         {Medium, _Writes, _Log} = erx_ram_window:ram_final(Window),
         {Sup, {none, [{_, Again}], 0}} = read(Medium, ok),
@@ -480,7 +480,7 @@ the_freezing_checkpoint_leaves_an_unsynced_change_on_the_medium_test() ->
 %% that accepts an end asks every durability facet the system domain holds for a
 %% freezing checkpoint before init's stop, so a FAT32 change written with no sync is on
 %% the medium, in a volume that mounts again clean, by the time the stop runs. The
-%% stand-in facet answers through erx_media_durability over the real drive process.
+%% stand-in facet answers through erx_durability over the real drive process.
 the_ordered_end_freezes_the_media_before_the_stop_test() ->
     Window = erx_ram_window:ram(image("fat32.img"), infinity),
     unlink(Window),
@@ -574,16 +574,16 @@ a_mint_s_end_ends_the_media_supervisor_test() ->
      end || Id <- [media, media_raw, durability]],
     persistent_term:erase({erx, provides}).
 
-%% A stand-in for the media domain's durability facet: erx_media_durability's callback
+%% A stand-in for the media domain's durability facet: erx_durability's callback
 %% behind a process that answers gen_server calls, as erx_facet does.
 durability_facet(Freeze) ->
-    {ok, State} = erx_media_durability:init(#{freeze => Freeze}),
+    {ok, State} = erx_durability:init(#{freeze => Freeze}),
     spawn(fun() -> durability_loop(State) end).
 
 durability_loop(State) ->
     receive
         {'$gen_call', From, Request} ->
-            {reply, Answer, Next} = erx_media_durability:admit(Request, From, State),
+            {reply, Answer, Next} = erx_durability:admit(Request, From, State),
             gen_server:reply(From, Answer),
             durability_loop(Next)
     end.
@@ -593,13 +593,16 @@ durability_loop(State) ->
 %% other grantee, and ignores one outside that envelope.
 the_durability_mint_grants_only_the_system_domain_test() ->
     Mint = fun(Origin, Grantee) ->
-                   erx_media_durability:mint_request(4, {erx_origin, Origin,
+                   erx_durability:mint_request(4, durability, {erx_origin, Origin,
                        {erx_facet_mint, 7, durability, Grantee, <<"root">>, #{in_flight => 1}}})
            end,
     ?assertEqual({grant, 7, #{in_flight => 1, grantee => 4}}, Mint(4, 4)),
     ?assertEqual({refuse, 7}, Mint(4, 9)),
     ?assertEqual(unknown, Mint(9, 4)),
-    ?assertEqual(unknown, erx_media_durability:mint_request(4, {erx_facet_mint, 7, durability, 4, <<"root">>, #{}})).
+    %% A mint of another durability service, the storage domain's, ignores this one's.
+    ?assertEqual(unknown, erx_durability:mint_request(4, data_durability, {erx_origin, 4,
+                     {erx_facet_mint, 7, durability, 4, <<"root">>, #{}}})),
+    ?assertEqual(unknown, erx_durability:mint_request(4, durability, {erx_facet_mint, 7, durability, 4, <<"root">>, #{}})).
 
 %% The ownership check holds what it needs within the volume's memory bound, whatever
 %% the volume's size: FAT32 sticks shaped as an 8 GB one, 15,628,288 sectors in

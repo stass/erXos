@@ -38,7 +38,7 @@ class ErxMediaVolumeTest < Minitest::Test
   FAT = 'erlang/apps/erx_fat/src/erx_fat.erl'
   FAT_DIR = 'erlang/apps/erx_fat/src/erx_fat_dir.erl'
   ALLOC = 'erlang/apps/erx_fat/src/erx_fat_alloc.erl'
-  DURABILITY = 'erlang/apps/erx_media/src/erx_media_durability.erl'
+  DURABILITY = 'erlang/apps/erx/src/erx_durability.erl'
   MACHINE = 'erlang/apps/erx_domain/src/erx_machine.erl'
 
   # caught_by is the failing line's case as eunit prints it; its leading name is the

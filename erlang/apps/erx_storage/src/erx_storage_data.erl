@@ -83,7 +83,11 @@ gets no mint, since the domain service refuses a ready report that names more mi
 than the row declares services. The mount then mounts the volume in its own process
 (mount/3), hands the volume its state (erx_f2fs_volume:hand/2), which roots every
 row and answers the records it held, adds the volume's own grant of the `data` tree
-and mounts it at `/data` in this domain, and ends. When the block service answers
+and mounts it at `/data` in this domain, and ends. When the declaration names the
+durability service `data_durability`, the supervisor also starts its mint
+(start_durability/0), whose facet the system domain's ordered end asks for the volume's
+freezing checkpoint (docs/design-system.md, "Shutting down", step 2), so a write the
+volume answered before a reboot is on the medium however recent it is. When the block service answers
 that it has no data window or no device, the machine has no `/data`: the mount
 hands the volume the outcome `none`, at which the volume ends, and every grant with
 it. Any other refusal of the window, a device that did not answer within its
@@ -101,7 +105,7 @@ grant of the old incarnation ends with it.
 
 -include("generated/erx_abi.hrl").
 
--export([start_link/0, start_volume/0, start_mount/0, start_mint/1]).
+-export([start_link/0, start_volume/0, start_mount/0, start_mint/1, start_durability/0, freeze/1]).
 -export([mount/3, mode/1, trees/0, minted/1, args/1, make_layout/2]).
 -export([init/1]).
 %% The mount's process.
@@ -126,6 +130,8 @@ grant of the old incarnation ends with it.
 -define(MIB_SECTORS, ((1 bsl 20) div ?ERX_VIRTIO_BLK_SECTOR_SIZE)).
 -define(ROOT, <<"/">>).
 -define(POINT, <<"/data">>).
+%% The durability service of the volume (config/manifest/development.txt).
+-define(DURABILITY, data_durability).
 
 -doc """
 Starts the data volume pending, then the data trees' mints, each holding the volume's
@@ -151,7 +157,11 @@ init([]) ->
                restart => permanent, shutdown => brutal_kill, type => worker,
                modules => [erx_fs_mint]}
              || Tree <- minted(erx_serves:declared())],
-    {ok, {Flags, [Volume | Mints] ++ [Mount]}}.
+    Durability = [#{id => ?DURABILITY, start => {?MODULE, start_durability, []},
+                    restart => permanent, shutdown => brutal_kill, type => worker,
+                    modules => [erx_durability]}
+                  || lists:member({atom_to_binary(?DURABILITY), ?ERX_SERVICE_DURABILITY}, erx_serves:declared())],
+    {ok, {Flags, [Volume | Mints] ++ Durability ++ [Mount]}}.
 
 -doc """
 Starts the data volume, linked to the caller, pending: the owner of every data tree's
@@ -219,6 +229,26 @@ and adds each grant it makes as a row of the volume, rooted at Tree's place (erx
 -spec start_mint(atom()) -> {ok, pid()}.
 start_mint(Tree) ->
     erx_fs_mint:start_rows(Tree, whereis(?NAME), args(Tree)).
+
+-doc """
+Starts the mint of the data volume's durability facet, `data_durability`, through which
+the system domain's ordered end freezes the volume (erx_durability; docs/design-storage.md,
+"Interfaces"): its freeze is freeze/1 of the volume this supervisor started.
+""".
+-spec start_durability() -> {ok, pid()}.
+start_durability() ->
+    Volume = whereis(?NAME),
+    erx_durability:start_link(?DURABILITY, fun() -> freeze(Volume) end).
+
+-doc """
+The freeze of Volume (docs/design-f2fs.md, "Freezing"): its freezing checkpoint, `ok`
+once an unmount checkpoint holds every write the volume answered and the window's
+flush is answered, after which the volume answers every mutation erofs; `{error, eio}`
+when a write or the flush failed, the volume ending, or when the volume has already
+ended, which on a machine with no data window it does at its outcome `none`.
+""".
+-spec freeze(pid()) -> ok | {error, eio}.
+freeze(Volume) -> erx_f2fs_volume:checkpoint(Volume, #{freeze => true}).
 
 -doc """
 The mount step on Window in Mode under Recovery, in the calling process:

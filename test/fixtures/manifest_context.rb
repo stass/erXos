@@ -110,7 +110,7 @@ module ManifestContextFixture
 
   # The development manifest's own configured domains, storage, network, web, display, pcie, usb and media,
   # with the profiles and runtime limits only they name, their services (storage's
-  # driver-control, data, packages, system and login_keys, network's driver-control and net, web's relay, the display's
+  # driver-control, data, data_durability, packages, system and login_keys, network's driver-control and net, web's relay, the display's
   # window tree with its display record, and the PCIe domain's pcie) and the system domain's facets of them, the
   # PCIe domain's pci_bus facet, the display unit, which only a display domain holds (docs/design-fiasco.md, "Device
   # records"), so a manifest without one places none, the ECAM bridge's unit, which only the PCIe domain holds, and the
@@ -120,7 +120,7 @@ module ManifestContextFixture
   # session's facets of them are among SESSION_FACETS).
   DOMAIN_ROWS = [/^runtime_limits storage\n(?:  .*\n)*/, /^limits storage\n(?:  .*\n)*/, /^domain storage\n(?:  .*\n)*/,
                  /^service storage_ctl\n(?:  .*\n)*/, /^facet storage_ctl\n(?:  .*\n)*/,
-                 /^service data\n(?:  .*\n)*/, /^service home\n(?:  .*\n)*/, /^facet data\n(?:  .*\n)*/, /^service packages\n(?:  .*\n)*/,
+                 /^service data\n(?:  .*\n)*/, /^service data_durability\n(?:  .*\n)*/, /^facet data_durability\n(?:  .*\n)*/, /^service home\n(?:  .*\n)*/, /^facet data\n(?:  .*\n)*/, /^service packages\n(?:  .*\n)*/,
                  /^service system\n(?:  .*\n)*/, /^service login_keys\n(?:  .*\n)*/, /^facet login_keys\n(?:  .*\n)*/,
                  /^runtime_limits network\n(?:  .*\n)*/, /^limits network\n(?:  .*\n)*/, /^domain network\n(?:  .*\n)*/,
                  /^service network_ctl\n(?:  .*\n)*/, /^facet network_ctl\n(?:  .*\n)*/,

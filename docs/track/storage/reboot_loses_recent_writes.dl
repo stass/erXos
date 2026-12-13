@@ -1,0 +1,16 @@
+item(id: :reboot_loses_recent_writes, title: "a write to /data just before `reboot` is lost", severity: :high) {
+  body(text: """
+    On the Raspberry Pi 4 a file written to /data 0.2 s before root's `reboot` was gone after the
+    boot, while one written 12 s before survived (`~/erxos-history/wifi/2026-12-13-criterion-routes/`,
+    `s6-nocountry.log` and `s6b-nocountry-why.log`). The data volume writes a checkpoint every 5 s
+    (docs/design-f2fs.md), and the ordered end's step 2 (docs/design-system.md, "Shutting down") froze
+    only the durability facets the system domain holds, the media service's alone: the storage domain
+    served none, so the machine ended without the data volume's freezing checkpoint. Root's `reboot` and
+    `halt` already reach the coordinator's one entry through the `machine` tree (erx_cmd_reboot,
+    erx_machine:request/2); FreeBSD's reboot(8) likewise syncs before the end.
+    """).
+  see(target: "docs/design-system.md").
+  see(target: "docs/design-storage.md").
+  tag(name: :bug).
+  closed(as: :done, note: "the storage domain serves `data_durability` (erx_storage_data:start_durability/0 through erx_durability, the media facet's module shared), which the development manifest grants the system domain, so step 2 writes the data volume's unmount checkpoint before the end; block_device's reboot case writes a file, reboots at once, checks the medium ends in an unmount checkpoint and reads the file back").
+}

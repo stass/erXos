@@ -67,6 +67,7 @@
              erx_dist,
              erx_domain_lib,
              erx_driver_ctl,
+             erx_durability,
              erx_facet,
              erx_file,
              erx_file_description,

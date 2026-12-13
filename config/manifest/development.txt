@@ -273,6 +273,25 @@ facet data_session
   reductions 100000
   period_ns 1000000000
   max_heap_size 262144
+# data_durability: the data volume's durability facet (docs/design-storage.md,
+# "Interfaces"), which only the system domain holds and through which its ordered end
+# writes the volume's freezing checkpoint before the machine ends (docs/design-system.md,
+# "Shutting down", step 2; erx_storage_data:freeze/1), so a write the volume answered just
+# before a `reboot` is on the medium. It travels on the storage domain's system
+# connection. Its one request is a checkpoint with a freeze in a few dozen bytes, one at
+# a time; its quantities are the media service's durability facet's.
+service data_durability
+  server @domain.storage
+  interface durability
+facet data_durability
+  grantee system
+  service @service.data_durability
+  operations none
+  max_request 1024
+  in_flight 1
+  reductions 100000
+  period_ns 1000000000
+  max_heap_size 8192
 # home: the users' homes, the data volume's root/ and home/ directories, which the
 # storage domain serves as a files service of its own; each grant reaches its grantee's
 # own home alone. Its name is home_service (abi/manifest.txt), by which the build finds

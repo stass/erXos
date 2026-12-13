@@ -1,70 +1,74 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
--module(erx_media_durability).
+-module(erx_durability).
 -moduledoc """
-The media service's durability facet (docs/design-drives.md, "Finishing a volume" and
-"The ordered end"; abi/services/durability.txt): the mint of the service `durability`
-and the facet's erx_facet callback, through which the system domain's ordered end
-freezes the media service (docs/design-system.md, "Shutting down", step 2).
+A durability facet (abi/services/durability.txt; docs/design-storage.md, "Interfaces"):
+the mint of one service of the durability interface and the facet's erx_facet callback,
+through which the system domain's ordered end freezes a service that keeps written
+bytes (docs/design-system.md, "Shutting down", step 2). The media service serves one,
+`durability`, whose freeze finishes every mounted volume of every drive
+(erx_media_sup:freeze/0; docs/design-drives.md, "Finishing a volume"), and the storage
+domain another, `data_durability`, whose freeze writes the data volume's freezing
+checkpoint (erx_storage_data:freeze/1; docs/design-f2fs.md, "Freezing").
 
-* **The mint.** start_link/1 names its process the mint of `durability`
+* **The mint.** start_link/2 names its process the mint of its service
   (erx_facet:provide/2), which init's ready report carries. It takes a mint request
   only in the system domain's envelope and only for the system domain itself as the
-  grantee, so no other domain can hold the facet and freeze the media; a request for
+  grantee, so no other domain can hold the facet and freeze the service; a request for
   another grantee it refuses eperm, and any other message it ignores.
 * **The facet.** The one request is `{checkpoint, #{freeze => true}}`, the freezing
-  checkpoint: the facet calls the freeze it was started with, erx_media_sup:freeze/0
-  in the domain, which finishes every mounted volume of every drive, each writing its
-  last batch and having its window flush, and answers `ok` once all have, else the
-  first failure. A checkpoint without a freeze answers `{error, enotsup}`: the media
-  service offers none, since only the vault uses it. Anything else is refused
-  `{error, badarg}` before it reaches the freeze.
+  checkpoint: the facet calls the freeze it was started with and answers what that
+  answers, `ok` once the service is frozen with every write it acknowledged on the
+  medium, else the failure. A checkpoint without a freeze answers `{error, enotsup}`:
+  only the vault asks for one, of its own storage service, which neither of these is.
+  Anything else is refused `{error, badarg}` before it reaches the freeze.
 * **Once.** A freeze is final. The facet freezes at its first freezing checkpoint and
   answers every later one with that first answer, so a repeated request neither
-  reports the finished volumes as a failure nor turns a failure into success.
+  reports the frozen service as a failure nor turns a failure into success.
 
-The decisions are pure, mint_request/2 and checkpoint/2; the freeze is the effect,
-which a test hands start_link/1 or a grant in place of the domain's.
+The decisions are pure, mint_request/3 and checkpoint/2; the freeze is the effect,
+which a test hands start_link/2 or a grant in place of the domain's.
 """.
 -behaviour(erx_facet).
 
--export([start_link/1, mint_request/2, checkpoint/2]).
--export([mint_init/2]).
+-export([start_link/2, mint_request/3, checkpoint/2]).
+-export([mint_init/3]).
 -export([init/1, admit/3]).
 -export_type([freeze/0]).
 
--doc "The media service's freeze: `ok` once every volume finished, else the first failure.".
+-doc "A service's freeze: `ok` once the service is frozen, else the first failure.".
 -type freeze() :: fun(() -> ok | {error, atom()}).
 %% What the facet has answered: no freezing checkpoint yet, or the first one's answer.
 -type frozen() :: no | {yes, ok | {error, atom()}}.
 
 -doc """
-Starts the mint of `durability`, linked to the caller, erx_media_sup. Freeze is the
-media service's freeze, which every facet the mint starts calls.
+Starts the mint of the durability service Name, linked to the caller, the serving
+domain's supervisor. Freeze is that service's freeze, which every facet the mint starts
+calls.
 """.
--spec start_link(freeze()) -> {ok, pid()}.
-start_link(Freeze) when is_function(Freeze, 0) ->
-    proc_lib:start_link(?MODULE, mint_init, [self(), Freeze]).
+-spec start_link(atom(), freeze()) -> {ok, pid()}.
+start_link(Name, Freeze) when is_atom(Name), is_function(Freeze, 0) ->
+    proc_lib:start_link(?MODULE, mint_init, [self(), Name, Freeze]).
 
 -doc false.
-mint_init(Parent, Freeze) ->
-    ok = erx_facet:provide(durability, self()),
+mint_init(Parent, Name, Freeze) ->
+    ok = erx_facet:provide(Name, self()),
     proc_lib:init_ack(Parent, {ok, self()}),
-    mint(erx_kernel_records:system_domain(), Freeze).
+    mint(erx_kernel_records:system_domain(), Name, Freeze).
 
-mint(System, Freeze) ->
+mint(System, Name, Freeze) ->
     receive
         Message ->
-            _ = case mint_request(System, Message) of
+            _ = case mint_request(System, Name, Message) of
                     {grant, Tag, Grant} -> erx_facet:minted(Tag, facet(Grant#{freeze => Freeze}));
                     {refuse, Tag} -> erx_facet:minted(Tag, {error, eperm});
                     unknown -> ok
                 end,
-            mint(System, Freeze)
+            mint(System, Name, Freeze)
     end.
 
-%% The facet of the system domain, the one grantee (mint_request/2): it travels on this
+%% The facet of the system domain, the one grantee (mint_request/3): it travels on this
 %% domain's system connection, which no introduction makes and which lasts as long as
 %% this domain, so the facet ends only with the mint, as the system domain's grants of
 %% erx_fs_mint and erx_driver_ctl do. erx_connections holds no connection to the
@@ -73,21 +77,23 @@ facet(Grant) ->
     erx_facet:start(?MODULE, Grant#{ends_with => [self()], exports => erx_dist}, #{}).
 
 -doc """
-The mint's decision on Message, given the system domain's number System: a grant of
-`durability` to the system domain itself, in the system domain's envelope, is
-`{grant, Tag, Limits}` with the grantee added; one in that envelope for any other
+The mint's decision on Message for the service Name, given the system domain's number
+System: a grant of Name to the system domain itself, in the system domain's envelope,
+is `{grant, Tag, Limits}` with the grantee added; one in that envelope for any other
 grantee is `{refuse, Tag}`, which the mint answers `{error, eperm}`
-(abi/services/durability.txt); any other message is `unknown`, which the mint does not
-answer, since only the system domain asks for a mint.
+(abi/services/durability.txt); any other message, a mint of another service among
+them, is `unknown`, which the mint does not answer, since only the system domain asks
+for a mint.
 """.
--spec mint_request(pos_integer(), term()) -> {grant, pos_integer(), map()} | {refuse, pos_integer()} | unknown.
-mint_request(System, {erx_origin, System, {erx_facet_mint, Tag, durability, System, Principal, Limits}})
+-spec mint_request(pos_integer(), atom(), term()) ->
+          {grant, pos_integer(), map()} | {refuse, pos_integer()} | unknown.
+mint_request(System, Name, {erx_origin, System, {erx_facet_mint, Tag, Name, System, Principal, Limits}})
   when is_integer(Tag), Tag > 0, is_binary(Principal), is_map(Limits) ->
     {grant, Tag, Limits#{grantee => System}};
-mint_request(System, {erx_origin, System, {erx_facet_mint, Tag, durability, Other, _Principal, _Limits}})
+mint_request(System, Name, {erx_origin, System, {erx_facet_mint, Tag, Name, Other, _Principal, _Limits}})
   when is_integer(Tag), Tag > 0, Other =/= System ->
     {refuse, Tag};
-mint_request(_System, _Message) ->
+mint_request(_System, _Name, _Message) ->
     unknown.
 
 -doc """
