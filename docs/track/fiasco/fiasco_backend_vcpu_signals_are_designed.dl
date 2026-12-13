@@ -6,8 +6,9 @@ item(id: :fiasco_backend_vcpu_signals_are_designed, title: "Fiasco backend, `lib
     [vCPU upcalls on Fiasco](design-fiasco.md#vcpu-upcalls-on-fiasco) states, for Track P
     ([plan.md](plan.md)). The function-API case `irq_thread_target` (`test/guest/function_api/irq_cases.c`)
     pins today's `ERX_ENOTSUP` for a bind to the caller's own thread, which the call table's IRQ row admits,
-    and changes with the build. The `native_signal` suite of [Verification](design-fiasco.md#verification) waits
-    for it.
+    and changes with the build. The two `native_signal` rows of [Verification](design-fiasco.md#verification)
+    (a notice at an upcall, vCPU upcalls) wait for it and for the first release build: 0.2's fiasco-tests
+    criterion leaves them to that release, so this item does not serve it.
     """).
   see(target: "docs/design-fiasco.md#vcpu-upcalls-on-fiasco").
   see(target: "docs/plan.md").

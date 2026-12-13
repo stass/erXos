@@ -2481,7 +2481,9 @@ MSIs.
   urgency ceiling, line to a thread, thread-bound doorbell, urgency kept
   across a move, donated call, blocking lock); the rows DMA confinement, trial, release entropy (its
   boot refusal), release licenses and writable or executable (at
-  Fiasco's map, whose kernel patch 0.2 does not carry); and the
+  Fiasco's map, whose kernel patch 0.2 does not carry); the two
+  `native_signal` rows, a notice at an upcall and vCPU upcalls, which
+  need the backend's vCPU signals, built with track P's Fiasco form; and the
   urgent-scheduler family (pinned schedulers, urgent scheduler, line
   behind urgent work, a block, an MSI to the urgent scheduler, urgent
   roster) with the Raspberry Pi 4's interrupt measurement, which depend
@@ -2693,7 +2695,8 @@ neighbour answering. The release notes carry the downsides table.
   and catches its seeded failure, those rows included that 0.2's
   criterion leaves to this release: DMA confinement, trial, release
   entropy, release licenses, writable or executable at Fiasco's map,
-  the urgency family on the bands, the urgent-scheduler family and the
+  a notice at an upcall and vCPU upcalls (`native_signal`), the urgency
+  family on the bands, the urgent-scheduler family and the
   Raspberry Pi 4's interrupt measurement.
 * The system-call fuzz campaign runs its full budget with no open
   finding.
