@@ -144,8 +144,13 @@ send waits and what its deadline does.
                  packet_size := non_neg_integer(), buffer := pos_integer(),
                  send_timeout := timeout(), send_timeout_close := boolean(),
                  exit_on_close := boolean(), deliver := term | port,
+                 %% and every option of kept(), as typed there
                  high_watermark := watermark(), low_watermark := watermark(),
-                 delay_send := boolean()}.
+                 delay_send := boolean(), high_msgq_watermark := pos_integer(),
+                 low_msgq_watermark := pos_integer(), keepalive := boolean(),
+                 reuseaddr := boolean(), broadcast := boolean(),
+                 multicast_if := inet:ip4_address(), dontroute := false,
+                 linger := {false, non_neg_integer()}, show_econnreset := false}.
 
 %% The options the socket process keeps only to show them: they change nothing it does
 %% (docs/design-network-stack.md, "Options"). A watermark is kept as stock's inet driver
