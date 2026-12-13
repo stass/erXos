@@ -913,7 +913,17 @@ and `gethostname/0` ask the domain's network grant. 62. `inet_dns` keeps raw
 the data of every record type it has no format for, the types OTP names
 without one included, and A, AAAA and WKS of a class other than IN; stock fails the whole decode with `function_clause` on
 such a reply, which any host on the path can forge, and crashes the
-resolver's caller, an upstream bug. 63. Where `crypto` is not loaded,
+resolver's caller, an upstream bug. 93. A query for a name `inet_dns`
+cannot encode, one with an empty label (`a..b`, `.a`), a label over 63
+bytes or more than 255 bytes in all, fails with `formerr` before anything
+is sent (`inet_res`'s `make_query/4`, by `inet_dns:name_fault/1`, which
+`host` asks too), as a name with a byte the resolver
+will not send already does, so `inet:gethostbyname/1,2` and `inet:getaddr/2`
+answer `{error, einval}`, `inet_res:lookup/3,4` `[]`, and `host a..b` writes
+FreeBSD's `is not a legal name` diagnostic. Stock raises `function_clause`
+or `badarg` from the encoder in the caller, which ends the command that
+looked up a name a user typed, an upstream bug; `inet_dns:encode/1` itself
+raises `badarg` for every such name, as stock does for one too long (`inet_dns_tests`, `erx_cmd_host_tests`). 63. Where `crypto` is not loaded,
 `inet_db` draws its random ranges from `erx_bytes:entropy/1`, so resolver
 query IDs and the backend's random ports come from the kernel's generator in
 a domain without `crypto`, as the network domain is, and not from a counter

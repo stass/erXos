@@ -1,0 +1,7 @@
+item(id: :runtime_report_upstream_bug_otp_inet_res_malformed_name, title: "Runtime, `otp/lib/kernel/src/inet_res.erl`: report the malformed-name crash to OTP", severity: :low) {
+  body(text: """
+    Runtime, `otp/lib/kernel/src/inet_res.erl` and `inet_dns.erl`: report the upstream bug to OTP. In stock OTP 29.1.2, a lookup of a name with an empty label, a label over 63 bytes or over 255 bytes in all (`inet:gethostbyname("a..b")`, `inet_res:resolve(".a", in, a)`) raises function_clause or badarg from inet_dns's encoder in the caller instead of returning an error, probed on the development host's stock build. erXos's copy answers formerr, einval through inet (edit 93).
+    """).
+  see(target: "docs/design-runtime.md").
+  tag(name: :bug).
+}

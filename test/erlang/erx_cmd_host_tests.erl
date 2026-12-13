@@ -52,6 +52,8 @@ failure_line_test() ->
     ?assertEqual({ok, <<"Host www not found: 2(SERVFAIL)\n">>}, erx_cmd_host:failure_line("www", servfail)),
     ?assertEqual({ok, <<";; connection timed out; no servers could be reached\n">>},
                  erx_cmd_host:failure_line("www", timeout)),
+    ?assertEqual({ok, <<"Host www not found: 1(FORMERR)\n">>}, erx_cmd_host:failure_line("www", qfmterror)),
+    ?assertEqual({ok, <<"Host www not found: 1(FORMERR)\n">>}, erx_cmd_host:failure_line("www", formerr)),
     ?assertEqual(error, erx_cmd_host:failure_line("www", enetunreach)).
 
 server_lines_test() ->
@@ -68,6 +70,7 @@ run_test_() ->
               {"an address by its pointer", fun address_found/0},
               {"names from the wire are escaped", fun hostile_names/0},
               {"a server that never answers", fun no_answer/0},
+              {"a name no query can carry", fun illegal_names/0},
               {"usage", fun usage/0}]
      end}.
 
@@ -95,6 +98,23 @@ no_answer() ->
                   [<<";; connection timed out; no servers could be reached\n">>]},
                  host([<<"silent">>])).
 
+%% FreeBSD's host(1) refuses a name ldns cannot parse before it sends a query, with
+%% `host: 'NAME' is not a legal name (REASON)` on standard error and status 1
+%% (contrib/ldns-host/ldns-host.c, safe_str2rdf_dname; the reasons are ldns's error.c).
+%% A typed name ending in two dots is refused too, as ldns refuses it, though the
+%% search plan would drop one; a single label of 64 bytes is refused as typed, before a
+%% search domain is appended.
+illegal_names() ->
+    Long = iolist_to_binary(lists:join($., lists:duplicate(64, <<"abc">>))),
+    [?assertEqual({{error, {reported, Fault}}, [],
+                   [<<"host: '", Name/binary, "' is not a legal name (", Why/binary, ")\n">>]},
+                  host_stderr([Name]))
+     || {Name, Fault, Why} <- [{<<"a..b">>, empty_label, <<"Empty label">>},
+                               {<<".a">>, empty_label, <<"Empty label">>},
+                               {<<"a..">>, empty_label, <<"Empty label">>},
+                               {binary:copy(<<"a">>, 64), label_overflow, <<"Label length overflow">>},
+                               {Long, name_overflow, <<"Domainname length overflow">>}]].
+
 usage() ->
     ?assertEqual({error, usage}, erx_cmd_host:run([], ctx())),
     ?assertEqual({error, usage}, erx_cmd_host:run([<<"a">>, <<"b">>, <<"c">>], ctx())),
@@ -104,6 +124,16 @@ usage() ->
 host(Args) ->
     Status = erx_cmd_host:run(Args, ctx()),
     {Status, written()}.
+
+%% Runs host and answers its status and what it wrote to standard output and error.
+host_stderr(Args) ->
+    Status = erx_cmd_host:run(Args, ctx()),
+    {Status, written(), stderr()}.
+
+stderr() ->
+    receive {stderr, Bytes} -> [Bytes | stderr()]
+    after 0 -> []
+    end.
 
 ctx() ->
     Me = self(),

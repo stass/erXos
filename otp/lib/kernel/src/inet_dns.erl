@@ -17,7 +17,10 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
-%% Modified by erXos: decode_data/3 keeps any type's data raw.
+%% Modified by erXos: decode_data/3 keeps any type's data raw, and encode_labels/4
+%% raises badarg on an empty label or one over 63 bytes, as encode_name/4 does on a
+%% name over 255 bytes, where stock raised function_clause; name_fault/1 says which
+%% rule a name breaks before anything encodes it.
 %%
 %% %CopyrightEnd%
 %%
@@ -43,6 +46,7 @@
 
 -export([decode/1, decode/2, decode_reply/3,
          update_id/2, encode/1, encode/2]).
+-export([name_fault/1]).
 -export([decode_algname/1, encode_algname/1]).
 
 -import(lists, [reverse/1]).
@@ -1078,6 +1082,23 @@ encode_name(Bin0, Comp0, Pos, Name) ->
 	    erlang:error(badarg, [Bin0,Comp0,Pos,Name])
     end.
 
+%% Whether encode_name can encode Name, or the first rule it breaks: an empty label,
+%% a label over 63 bytes, or more than 255 bytes in all, each label taking a length
+%% byte and the name the root label's one.
+-spec name_fault(string()) -> ok | empty_label | label_overflow | name_overflow.
+name_fault(Name) ->
+    Labels = name2labels(Name),
+    Bad = fun(L) -> byte_size(L) < 1 orelse byte_size(L) > 63 end,
+    case lists:search(Bad, Labels) of
+        {value, <<>>} -> empty_label;
+        {value, _} -> label_overflow;
+        false ->
+            case lists:sum([1 + byte_size(L) || L <- Labels]) + 1 of
+                Size when Size > 255 -> name_overflow;
+                _ -> ok
+            end
+    end.
+
 name2labels("") ->  [];
 name2labels(".") -> [];
 name2labels(Cs) ->  name2labels(<<>>, Cs).
@@ -1111,7 +1132,10 @@ encode_labels(Bin, Comp0, Pos, [L|Ls]=Labels)
 	{value,Ptr} ->
 	    %% Name compression - point to already encoded name
 	    {<<Bin/binary,3:2,Ptr:14>>,Comp0}
-    end.
+    end;
+encode_labels(Bin, Comp, Pos, Labels) ->
+    %% An empty label or one over 63 bytes: the name cannot be encoded
+    erlang:error(badarg, [Bin,Comp,Pos,Labels]).
 
 
 decode_loc_angle(X) ->

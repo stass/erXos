@@ -39,3 +39,48 @@ kept_raw(Type, Class, Data) ->
     {ok, Msg} = inet_dns:decode(reply(Type, Class, Data)),
     [RR] = inet_dns:msg(Msg, anlist),
     ?assertEqual(Data, inet_dns:rr(RR, data)).
+
+%% --- Names the encoder cannot put in a query --------------------------------------
+
+%% A name with an empty label, a label over 63 bytes or more than 255 bytes in all
+%% cannot be encoded. inet_res answers formerr for it without sending a query, as for
+%% a name with a character it cannot send, and inet:gethostbyname/2 einval, where
+%% stock raises function_clause or badarg in the caller.
+%% The name servers are a closed port: no case may reach one.
+unencodable_name_test_() ->
+    {setup,
+     fun() ->
+             Saved = [{Opt, inet_db:res_option(Opt)} || Opt <- [nameservers, search, timeout, retry]],
+             ok = inet_db:res_option(nameservers, [{{127, 0, 0, 1}, 1}]),
+             ok = inet_db:res_option(search, []),
+             ok = inet_db:res_option(timeout, 100),
+             ok = inet_db:res_option(retry, 1),
+             Lookup = inet_db:res_option(lookup),
+             ok = inet_db:set_lookup([dns]),
+             {Lookup, Saved}
+     end,
+     fun({Lookup, Saved}) ->
+             ok = inet_db:set_lookup(Lookup),
+             [ok = inet_db:res_option(Opt, Value) || {Opt, Value} <- Saved]
+     end,
+     [{Why, fun() -> refused(Name, Fault) end} || {Why, Name, Fault} <- unencodable_names()]}.
+
+unencodable_names() ->
+    [{"an empty label inside", "a..b", empty_label},
+     {"an empty first label", ".a", empty_label},
+     {"a label of 64 bytes", lists:duplicate(64, $a) ++ ".test", label_overflow},
+     {"256 bytes in all", lists:join($., lists:duplicate(64, "abc")), name_overflow}].
+
+refused(Name, Fault) ->
+    Flat = lists:flatten(Name),
+    ?assertEqual(Fault, inet_dns:name_fault(Flat)),
+    ?assertEqual(ok, inet_dns:name_fault("a.b")),
+    ?assertError(badarg, inet_dns:encode(query(Flat))),
+    ?assertEqual({error, formerr}, inet_res:resolve(Flat, in, a, [{nameservers, [{{127, 0, 0, 1}, 1}]}])),
+    ?assertEqual({error, formerr}, inet_res:getbyname(Flat, a)),
+    ?assertEqual([], inet_res:lookup(Flat, in, a)),
+    ?assertEqual({error, einval}, inet:gethostbyname(Flat, inet)).
+
+query(Name) ->
+    inet_dns:make_msg([{header, inet_dns:make_header([{id, 1}, {qr, false}, {opcode, 'query'}])},
+                       {qdlist, [inet_dns:make_dns_query([{domain, Name}, {type, a}, {class, in}])]}]).

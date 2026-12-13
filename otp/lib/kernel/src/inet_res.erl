@@ -17,6 +17,10 @@
 %% See the License for the specific language governing permissions and
 %% limitations under the License.
 %%
+%% Modified by erXos: a query for a name inet_dns cannot encode (an empty label, a
+%% label over 63 bytes, more than 255 bytes) fails with formerr, where stock raised in
+%% the caller (make_query/4, by inet_dns:name_fault/1).
+%%
 %% %CopyrightEnd%
 %%
 %% RFC 1035, 2782, 2915, 6891.
@@ -1003,8 +1007,10 @@ res_query(Name, Class, Type, Options, Timer, NSs) ->
         [] ->
             {error,nxdomain};
         [_|_] ->
-            Q = make_query(Name, Class, Type, Options),
-            do_query(Q, NSs, Timer)
+            case make_query(Name, Class, Type, Options) of
+                {ok, Q} -> do_query(Q, NSs, Timer);
+                {error, formerr} = Error -> Error
+            end
     end.
 
 %% Query first nameservers list then alt_nameservers list;
@@ -1015,23 +1021,37 @@ res_query(Name, Class, Type, Options, Timer) ->
         #options{
            nameservers = Nameservers,
            alt_nameservers = AltNameservers} ->
-            Q = make_query(Name, Class, Type, Options),
-            case res_query(Q, Nameservers, {error,nxdomain}, Timer) of
-                {error,nxdomain} = Error ->
-                    res_query(Q, AltNameservers, Error, Timer);
-                {error,{nxdomain,_}} = Error ->
-                    res_query(Q, AltNameservers, Error, Timer);
-                {ok,#dns_rec{anlist=[]}} = Reply ->
-                    res_query(Q, AltNameservers, Reply, Timer);
-                Reply -> Reply
+            case make_query(Name, Class, Type, Options) of
+                {ok, Q} -> res_query_all(Q, Nameservers, AltNameservers, Timer);
+                {error, formerr} = Error -> Error
             end
+    end.
+
+res_query_all(Q, Nameservers, AltNameservers, Timer) ->
+    case res_query(Q, Nameservers, {error,nxdomain}, Timer) of
+        {error,nxdomain} = Error ->
+            res_query(Q, AltNameservers, Error, Timer);
+        {error,{nxdomain,_}} = Error ->
+            res_query(Q, AltNameservers, Error, Timer);
+        {ok,#dns_rec{anlist=[]}} = Reply ->
+            res_query(Q, AltNameservers, Reply, Timer);
+        Reply -> Reply
     end.
 
 res_query(_Q, [], Result, _Timer) -> Result;
 res_query(Q, NSs, _Result, Timer) -> do_query(Q, NSs, Timer).
 
 
+%% The query for Dname, or formerr for a name inet_dns cannot encode: an empty
+%% label, a label over 63 bytes or a name over 255 bytes. The query without EDNS
+%% that make_query_rec/4 makes later, on a server's FORMERR, carries the same name.
 make_query(Dname, Class, Type, Options) ->
+    case inet_dns:name_fault(Dname) of
+        ok -> {ok, make_query_rec(Dname, Class, Type, Options)};
+        _Fault -> {error, formerr}
+    end.
+
+make_query_rec(Dname, Class, Type, Options) ->
     case Options#options.edns of
 	false ->
 	    #q{options=Options,

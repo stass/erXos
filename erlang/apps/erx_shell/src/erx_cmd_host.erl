@@ -28,7 +28,10 @@ An alias the A and AAAA answers both carry is written once. A name with
 no such record writes `Host name not found: 3(NXDOMAIN)`, and the other
 DNS failures their own code and name in the same line; no answer from
 any server writes `;; connection timed out; no servers could be
-reached`. Each ends the command with a failure status.
+reached`. A name no query can carry, with an empty label, a label
+over 63 bytes or more than 255 bytes, is not sent: it writes FreeBSD's
+diagnostic, `host: 'a..b' is not a legal name (Empty label)`, to
+standard error. Each ends the command with a failure status.
 
 Every name in a line comes from a DNS reply, which any host on the path
 can forge, so it passes the field escape (erx_text:escape_field/1), as
@@ -81,17 +84,34 @@ with_server(Ctx, Name, Server) ->
 lookup(Ctx, Name, Opts) ->
     case inet:parse_strict_address(Name) of
         {ok, Address} -> answer(Ctx, reverse(Address), [ptr], Opts);
-        {error, einval} -> search(Ctx, Name, candidates(Name, search_list(), ?NDOTS), Opts)
+        {error, einval} ->
+            legal(Ctx, Name, fun() -> search(Ctx, Name, candidates(Name, search_list(), ?NDOTS), Opts) end)
     end.
 
 %% The first candidate whose A query is not NXDOMAIN is answered; when every one is,
 %% the name as typed is the one not found.
 search(Ctx, Name, [Candidate | Rest], Opts) ->
-    case query(Candidate, a, Opts) of
-        {error, nxdomain} when Rest =/= [] -> search(Ctx, Name, Rest, Opts);
-        {error, nxdomain} -> failed(Ctx, Name, nxdomain);
-        {error, Reason} -> failed(Ctx, Candidate, Reason);
-        {ok, ARecords} -> answer(Ctx, Candidate, ARecords, [aaaa], Opts)
+    legal(Ctx, Candidate,
+          fun() ->
+                  case query(Candidate, a, Opts) of
+                      {error, nxdomain} when Rest =/= [] -> search(Ctx, Name, Rest, Opts);
+                      {error, nxdomain} -> failed(Ctx, Name, nxdomain);
+                      {error, Reason} -> failed(Ctx, Candidate, Reason);
+                      {ok, ARecords} -> answer(Ctx, Candidate, ARecords, [aaaa], Opts)
+                  end
+          end).
+
+%% Runs Then when a query can carry Name. Otherwise writes FreeBSD's diagnostic and
+%% fails, as its host(1) checks the name typed and each name with a search domain
+%% appended before querying (contrib/ldns-host/ldns-host.c, safe_str2rdf_dname and
+%% safe_dname_cat_clone).
+legal(Ctx, Name, Then) ->
+    case inet_dns:name_fault(Name) of
+        ok ->
+            Then();
+        Fault ->
+            ok = erx_cmd:diagnostic(Ctx, illegal_name(Name, Fault)),
+            {error, {reported, Fault}}
     end.
 
 %% Queries Name for each of Types in turn and writes every record found, in the order
@@ -214,12 +234,26 @@ failure_line(Name, Reason) ->
     end.
 
 rcode(formerr) -> {1, <<"FORMERR">>};
+rcode(qfmterror) -> {1, <<"FORMERR">>};
 rcode(servfail) -> {2, <<"SERVFAIL">>};
 rcode(nxdomain) -> {3, <<"NXDOMAIN">>};
 rcode(notimp) -> {4, <<"NOTIMP">>};
 rcode(refused) -> {5, <<"REFUSED">>};
 rcode(badvers) -> {16, <<"BADVERS">>};
 rcode(_Reason) -> none.
+
+-doc """
+FreeBSD's diagnostic for a name no query can carry, `host: 'NAME' is not
+a legal name (REASON)`, with ldns's text for the rule inet_dns:name_fault/1
+found broken (contrib/ldns/error.c).
+""".
+-spec illegal_name(string(), empty_label | label_overflow | name_overflow) -> iodata().
+illegal_name(Name, Fault) ->
+    [<<"host: '">>, list_to_binary(Name), <<"' is not a legal name (">>, fault_text(Fault), <<")">>].
+
+fault_text(empty_label) -> <<"Empty label">>;
+fault_text(label_overflow) -> <<"Label length overflow">>;
+fault_text(name_overflow) -> <<"Domainname length overflow">>.
 
 -doc "The header naming the server the queries go to, as typed and as its address.".
 -spec server_lines(binary(), inet:ip4_address()) -> iodata().

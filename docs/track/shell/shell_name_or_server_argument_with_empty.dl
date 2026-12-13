@@ -10,4 +10,5 @@ item(id: :shell_name_or_server_argument_with_empty, title: "shell, `host`: a nam
     `inet_dns` report.
     """).
   tag(name: :bug).
+  closed(as: :done, note: "host checks the typed name and each candidate with inet_dns:name_fault/1 and writes ldns-host's line; a server argument no query can carry reports couldn't get address, since inet:getaddr/2 answers einval (otp_dns_encoder_crashes_on_malformed_name, edit 93)").
 }

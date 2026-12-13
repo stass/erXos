@@ -1039,7 +1039,10 @@ then its AAAA records, with the search list tried as `res_search(3)`
 tries it. The lines are FreeBSD's: `has address`, `has IPv6 address`,
 `is an alias for`, `domain name pointer`, `Host name not found:
 3(NXDOMAIN)` and `;; connection timed out; no servers could be
-reached`, a failure ending the command with a failure status. Every
+reached`, and a name no query can carry, one with an empty label, a
+label over 63 bytes or over 255 bytes in all, is FreeBSD's diagnostic
+`host: 'a..b' is not a legal name (Empty label)`; a failure ends the
+command with a failure status. Every
 name in a line comes from a reply any host on the path can forge, so
 each passes the field escape.
 
