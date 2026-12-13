@@ -11,6 +11,7 @@
 #include <l4/sys/types.h>
 
 #include "erx/cdefs.h"
+#include "liberx/backend/core/slot_pool.h"
 
 /*
  * The root's steps that take kernel memory (docs/design-fiasco.md, "The
@@ -50,11 +51,19 @@ int	erx_fiasco_charge_place_lock(uint32_t task, uint32_t lock) ERX_WARN_UNUSED_R
  */
 int	erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t number) ERX_WARN_UNUSED_RESULT;
 /*
- * The root's IPC gate at cap, read-only, which a holder can call, in the gate slot of
- * task's entry numbered number; ERX_ENOTSUP when the entry is past the task's gate
- * window, as every entry of the root's is.
+ * A message gate's pool pair, whose first slot holds its Fiasco IPC gate (fault_gate.c): a
+ * type of its own, apart from a thread's or a task's pool pair, so a gate placement names a
+ * gate's pair and never a capability or another object's pair.
  */
-int	erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t number) ERX_WARN_UNUSED_RESULT;
+typedef struct erx_fiasco_gate_pair {
+	erx_slot_pair_t	pair;
+} erx_fiasco_gate_pair_t;
+/*
+ * The root's IPC gate of the pair gate, read-only, which a holder can call, in the gate slot
+ * of task's entry numbered number; ERX_ENOTSUP when the entry is past the task's gate window,
+ * as every entry of the root's is.
+ */
+int	erx_fiasco_charge_place_gate(uint32_t task, erx_fiasco_gate_pair_t gate, uint32_t number) ERX_WARN_UNUSED_RESULT;
 /* Empties the IRQ or gate slot of task's entry numbered number, when the task's window has one. */
 void	erx_fiasco_charge_unplace_irq(uint32_t task, uint32_t number);
 void	erx_fiasco_charge_unplace_gate(uint32_t task, uint32_t number);

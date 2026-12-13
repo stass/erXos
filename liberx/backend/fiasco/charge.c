@@ -137,9 +137,9 @@ erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t number)
 }
 
 int
-erx_fiasco_charge_place_gate(uint32_t task, uint64_t cap, uint32_t number)
+erx_fiasco_charge_place_gate(uint32_t task, erx_fiasco_gate_pair_t gate, uint32_t number)
 {
-	return (window_place(task, ERX_FIASCO_WINDOW_GATE, number, cap));
+	return (window_place(task, ERX_FIASCO_WINDOW_GATE, number, erx_fiasco_task_pool_pair_cap(gate.pair)));
 }
 
 void

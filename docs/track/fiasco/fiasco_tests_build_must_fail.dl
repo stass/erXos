@@ -10,4 +10,5 @@ item(id: :fiasco_tests_build_must_fail, title: "No build-must-fail test for a do
     """).
   see(target: "docs/design-fiasco.md#the-releases-cases").
   see(target: "liberx/backend/fiasco/charge.c").
+  closed(as: :done, note: "a placement names a kind, and a gate placement names a message gate's own pair type (erx_fiasco_charge_place_gate takes an erx_fiasco_gate_pair_t, neither a capability nor a thread's or task's pool pair), so placing a domain's own task capability does not build: chokepoints_charge_test's test_a_placement_names_a_kind_never_a_capability compiles each kind and refuses erx_fiasco_charge_place_gate with erx_fiasco_task_cap(1), which built while the gate wrapper took a raw capability, and with a plain pool pair").
 }

@@ -61,7 +61,7 @@ typedef struct gate_space {
  */
 typedef struct gate_message {
 	bool		 made;		/* the IPC gate is made, at ipc's first slot */
-	erx_slot_pair_t	 ipc;
+	erx_fiasco_gate_pair_t ipc;
 	uint64_t	 label;		/* the last bind's, below ERX_FIASCO_GATE_LABEL_END */
 } gate_message_t;
 
@@ -245,11 +245,11 @@ erx_fiasco_gate_free(uint32_t index)
 	erx_backend_gate_close(&gates, index);
 	if (gate_message(index)->made) {
 		gate_message_t *const message = gate_message(index);
-		const uint64_t ipc = erx_fiasco_task_pool_pair_cap(message->ipc);
+		const uint64_t ipc = erx_fiasco_task_pool_pair_cap(message->ipc.pair);
 
 		/* Fiasco's delete of the IPC gate empties every holder's slot of it before the destroy answers. */
 		erx_fiasco_caps_delete(&ipc, 1);
-		erx_fiasco_task_pool_pair_free(&message->ipc);
+		erx_fiasco_task_pool_pair_free(&message->ipc.pair);
 		message->made = false;
 	}
 	/* Fiasco's delete of the object detaches it and withdraws a notice still queued at its thread. */
@@ -297,7 +297,7 @@ erx_fiasco_gate_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_ar
 
 		if (status != ERX_OK)
 			return (status);
-		if (message->made && l4_error(l4_rcv_ep_bind_thread((l4_cap_idx_t)erx_fiasco_task_pool_pair_cap(message->ipc),
+		if (message->made && l4_error(l4_rcv_ep_bind_thread((l4_cap_idx_t)erx_fiasco_task_pool_pair_cap(message->ipc.pair),
 		    (l4_cap_idx_t)erx_fiasco_task_thread_cap(caller->task, index), ERX_BACKEND_GATE_MESSAGE_WORD(label))) < 0)
 			return (ERX_EINVAL);
 		if (l4_error(l4_rcv_ep_bind_thread(notice, (l4_cap_idx_t)erx_fiasco_task_thread_cap(caller->task, index),
@@ -361,12 +361,12 @@ gate_make(uint32_t index)
 	const uint64_t thread = erx_backend_gate_at(&gates, index)->thread - 1;
 
 	if (!message->made) {
-		if (!erx_fiasco_task_pool_pair_take(&message->ipc))
+		if (!erx_fiasco_task_pool_pair_take(&message->ipc.pair))
 			return (ERX_ENOMEM);
-		if (erx_fiasco_charge_gate(erx_fiasco_task_pool_pair_cap(message->ipc),
+		if (erx_fiasco_charge_gate(erx_fiasco_task_pool_pair_cap(message->ipc.pair),
 		    erx_fiasco_task_thread_cap((uint32_t)(thread / ERX_FIASCO_TASK_THREADS),
 		    (uint32_t)(thread % ERX_FIASCO_TASK_THREADS)), ERX_BACKEND_GATE_MESSAGE_WORD(message->label)) != ERX_OK) {
-			erx_fiasco_task_pool_pair_free(&message->ipc);
+			erx_fiasco_task_pool_pair_free(&message->ipc.pair);
 			return (ERX_ENOMEM);
 		}
 		message->made = true;
@@ -388,8 +388,7 @@ erx_fiasco_gate_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t r
 
 	if ((rights & ERX_HR_CALL) == 0 || !message->made)
 		return (ERX_OK);
-	return (erx_fiasco_charge_place_gate(task, erx_fiasco_task_pool_pair_cap(message->ipc),
-	    ERX_BACKEND_HANDLE_NUMBER(handle)));
+	return (erx_fiasco_charge_place_gate(task, message->ipc, ERX_BACKEND_HANDLE_NUMBER(handle)));
 }
 
 int

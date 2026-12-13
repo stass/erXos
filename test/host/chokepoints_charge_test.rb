@@ -47,11 +47,16 @@ class ChokepointsChargeTest < Minitest::Test
   # The range table's raise rests on no task holding a task capability
   # (docs/design-fiasco.md, "The range table"): a placement names one of its
   # kinds, never a capability. The attempt to place a raw one does not build,
-  # where the kinds do.
+  # where the kinds do; a gate is named by a gate's own pair type, so a
+  # domain's own task capability, or a thread's or task's pool pair, placed
+  # as a gate (the release case "no task capability") does not build either.
   def test_a_placement_names_a_kind_never_a_capability
     kinds = 'erx_fiasco_charge_place_pager(1) | erx_fiasco_charge_place_semaphore(1, 0) | ' \
-            'erx_fiasco_charge_place_irq(1, 0, 0)'
+            'erx_fiasco_charge_place_lock(1, 0) | erx_fiasco_charge_place_irq(1, 0, 0) | ' \
+            'erx_fiasco_charge_place_gate(1, (erx_fiasco_gate_pair_t){ { 1 } }, 1)'
     assert_builds(kinds)
+    refute_builds('erx_fiasco_charge_place_gate(1, erx_fiasco_task_cap(1), 1)')
+    refute_builds('erx_fiasco_charge_place_gate(1, (erx_slot_pair_t){ 1 }, 1)')
     refute_builds('erx_fiasco_charge_place(erx_fiasco_task_cap(2), erx_fiasco_task_cap(1), 0, 0)')
     refute_builds('erx_fiasco_charge_map(erx_fiasco_task_cap(2), (l4_fpage_t){ 0 }, 0, 0)')
   end
