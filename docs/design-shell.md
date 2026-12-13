@@ -1005,6 +1005,11 @@ flags, netmask in hex and broadcast included, selects one by name and
 refuses an unknown one; a configuring argument or a bad flag is a usage
 error. **`ping`** takes FreeBSD's options `-c`, `-i`, `-S`, `-s` and `-t`
 with their diagnostics and writes FreeBSD's reply lines and statistics.
+It looks a host or source name up for its IPv4 address through the
+domain's resolver, the `inet_db` and `inet_res` that `host` uses, and
+names the host, as FreeBSD's does, by the canonical name of the answer,
+field-escaped since a DNS reply can be forged; a name that does not
+resolve is FreeBSD's `cannot resolve` diagnostic with status 68.
 `-S src_addr` binds its echo socket to an address of the machine, which
 sets the requests' source and, as on FreeBSD, not the interface they
 leave through ([design-network-stack.md](design-network-stack.md#addresses-and-routes)). Its pure core counts a reply

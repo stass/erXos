@@ -1,0 +1,7 @@
+item(id: :otp_dns_encoder_crashes_on_malformed_name, title: "a malformed name crashes inet:gethostbyname/2 and inet_res:resolve/4", severity: :medium) {
+  body(text: """
+    inet_dns:encode_labels has no clause for an empty label or one over 63 bytes, and encode_name raises badarg for a name over 255 bytes (`otp/lib/kernel/src/inet_dns.erl`), outside any catch on inet_res's query path, so `ping a..b` or a 64-byte label ends the command as crashed instead of `cannot resolve` with status 68; `host` likely shares the path through inet_res:resolve/4 (not probed). The crash ends only the command. Fix the class in OTP: make the query encoder refuse a name it cannot encode with `{error, formerr}`, which inet turns into einval, with a regression test of `ping a..b` through the real lookup.
+    """).
+  see(target: "docs/design-shell.md").
+  tag(name: :bug).
+}

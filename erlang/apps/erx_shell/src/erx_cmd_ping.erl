@@ -5,22 +5,32 @@
 -moduledoc """
 `ping [-c count] [-i wait] [-S src_addr] [-s packetsize] [-t timeout] host`: sends ICMP echo requests
 to an IPv4 host and writes each reply, then the statistics, as FreeBSD's ping does
-(sbin/ping/ping.c, ping(8)). The host is an address in dotted form; ping resolves
-no names, and one that is not an address is reported as FreeBSD reports a name it
-cannot resolve, `ping: cannot resolve HOST: Unknown host`, with status 68.
+(sbin/ping/ping.c, ping(8)). The host is an address in dotted form or a name, which
+ping looks up for its IPv4 address through inet:gethostbyname/2, the domain's inet_db
+and the name servers inet_res asks, the resolver `host` uses, as FreeBSD's ping asks
+gethostbyname2 (ping.c:585-598). The header and the statistics then name the host by
+the canonical name the lookup returns, as FreeBSD's do. A host that does not resolve
+is FreeBSD's diagnostic with status 68 and getaddrinfo's reason (main.c:156-159,
+gai_strerror.c:57), `ping: cannot resolve HOST: Name does not resolve`. A difference
+from FreeBSD: OTP's inet:gethostbyname/2 answers every failed lookup as nxdomain or
+einval (otp/lib/kernel/src/inet.erl, gethostbyname_tm), so a name server that did not
+answer is reported as a name that does not resolve, where FreeBSD says `Name could not
+be resolved at this time`.
 
 Flags, as FreeBSD's: `-c` stops after that many requests, `-i` waits that many seconds
 between requests (1 when absent; a fraction allowed down to 1 ms, as root may), `-s`
 sends that many data bytes (56 when absent, at most 65507, which an IPv4 datagram
 holds), and `-t` ends ping after that many seconds (1 to 3600) however many replies came.
-`-S` sends from that source address, which must be an address of the machine in dotted
-form, as FreeBSD binds its socket to it (ping.c:554-578): the header then names it
-(`PING host (addr) from src_addr: ...`), a source that is not an address is reported as
-the host is, and one the machine does not hold, or the domain's grant does not let it
+`-S` sends from that source address, an address of the machine or a name resolved as
+the host is, as FreeBSD binds its socket to it (ping.c:554-578): the header then names
+it (`PING host (addr) from src_addr: ...`), a source that does not resolve is reported
+with hstrerror's reason, as FreeBSD's (ping.c:557-560, herror.c:68),
+`ping: cannot resolve SRC: Unknown host`, and one the machine does not hold, or the
+domain's grant does not let it
 bind, is `ping: bind: ...` with status 1. As on FreeBSD, the source chooses no interface:
 the requests leave through the interface of the destination's route, whichever interface
 holds the source (docs/design-network-stack.md, "Addresses and routes"). The last `-S`
-counts, resolved after every flag and before the host, as FreeBSD resolves it, and
+counts, resolved after every flag and after the host, as FreeBSD resolves it, and
 `-S 0.0.0.0` binds nothing, as `rip_bind` skips it, though the header names it.
 A value out of range is FreeBSD's usage diagnostic with status 64. Without `-c` or
 `-t`, ping runs until it is interrupted, which ends it without the statistics.
@@ -47,10 +57,14 @@ last 1024), and every other reply is ignored. The round-trip time is measured fr
 command's own record of when it sent that sequence number, never from the time the
 request carried, since a reply's data are the peer's bytes. Nothing of a reply's data is
 written: the sender is an address the stack decoded and the other fields are numbers.
+A name in a line, the host's and the source's, is the canonical name of a DNS reply,
+which any host on the path can forge, so it passes the field escape
+(erx_text:escape_field/1); a diagnostic passes the line escape of erx_cmd:diagnostic/2.
 
-The options, the record of what was sent and received, and every line are a pure core
-(options/1, payload/2, sent/3, reply/3, header/2, statistics/2), which the tests drive
-directly; run/2 owns the socket and the clock.
+The options, their resolution through a lookup it is given, the record of what was sent
+and received, and every line are a pure core (options/1, resolve/2, payload/2, sent/3,
+reply/3, header/2, statistics/2), which the tests drive directly; run/2 owns the
+lookup, the socket and the clock.
 """.
 
 -behaviour(erx_cmd).
@@ -60,10 +74,12 @@ directly; run/2 owns the socket and the clock.
 %% only through its net facet.
 -erx_needs([net]).
 
--export([run/2, ping/3]).
--export([options/1, payload/2, sent/3, reply/3, header/2, statistics/2, new/1]).
+-export([run/2, run/3, ping/3]).
+-export([options/1, resolve/2, payload/2, sent/3, reply/3, header/2, statistics/2, new/1]).
 
--export_type([options/0, tally/0]).
+-export_type([args/0, options/0, lookup/0, tally/0]).
+
+-include_lib("kernel/include/inet.hrl").
 
 -define(DEFDATALEN, 56).
 -define(MAXPAYLOAD, 65507).                % IP_MAXPACKET less the IP and ICMP headers
@@ -75,10 +91,23 @@ directly; run/2 owns the socket and the clock.
 -define(EX_USAGE, <<"64">>).
 -define(EX_NOHOST, <<"68">>).
 
+-doc "The flags and operand of an argument list, the host and the source as typed.".
+-type args() :: #{count := pos_integer() | infinity, interval := pos_integer(),
+                  size := 0..?MAXPAYLOAD, timeout := 1..?MAXALARM | infinity,
+                  source := any | binary(), target := binary()}.
+
+-doc """
+The arguments with the host and the source resolved: the host's address and name, and
+the source's address and name, or `any` without -S; each name is the canonical name of a
+lookup or the address as typed.
+""".
 -type options() :: #{count := pos_integer() | infinity, interval := pos_integer(),
                      size := 0..?MAXPAYLOAD, timeout := 1..?MAXALARM | infinity,
-                     source := any | inet:ip4_address(),
+                     source := any | {inet:ip4_address(), binary()},
                      host := inet:ip4_address(), name := binary()}.
+
+-doc "Looks a name up for an IPv4 address: the address and the canonical name, or `error`.".
+-type lookup() :: fun((binary()) -> {ok, inet:ip4_address(), binary()} | error).
 
 -doc """
 What ping knows of its requests and replies: the counts, the send time of each of the
@@ -94,12 +123,37 @@ round-trip times in milliseconds.
 %%% The command
 
 run(Args, Ctx) ->
-    case options(Args) of
-        {ok, Opts} -> ping(Opts, Ctx);
+    run(Args, Ctx, fun lookup/1).
+
+-doc "run/2 with the names looked up by Lookup, which the tests stand in for the resolver.".
+-spec run([binary()], erx_cmd:ctx(), lookup()) -> ok | {error, term()}.
+run(Args, Ctx, Lookup) ->
+    maybe
+        {ok, Parsed} ?= options(Args),
+        {ok, Opts} ?= resolve(Parsed, Lookup),
+        ping(Opts, Ctx)
+    else
         {error, usage} -> {error, usage};
         {error, {usage, Text}} -> fail(Ctx, Text, ?EX_USAGE);
-        {error, {no_host, Name}} -> fail(Ctx, [<<"cannot resolve ">>, Name, <<": Unknown host">>], ?EX_NOHOST)
+        {error, {no_host, Which, Name}} ->
+            fail(Ctx, [<<"cannot resolve ">>, Name, <<": ">>, unresolved(Which)], ?EX_NOHOST)
     end.
+
+%% The resolver's answer for Name, as FreeBSD's ping asks gethostbyname2 for an IPv4
+%% address and keeps the first and the canonical name (ping.c:588-598). A DNS name
+%% is bytes, so the canonical name, a string of them, converts to a binary.
+lookup(Name) ->
+    case inet:gethostbyname(binary_to_list(Name), inet) of
+        {ok, #hostent{h_name = Canonical, h_addr_list = [Address | _]}} ->
+            {ok, Address, list_to_binary(Canonical)};
+        {error, _} -> error
+    end.
+
+%% FreeBSD's reason for a name that does not resolve: the host's is getaddrinfo's,
+%% EAI_NONAME's text (main.c:156-159, gai_strerror.c:57), the source's hstrerror's,
+%% HOST_NOT_FOUND's (ping.c:557-560, herror.c:68).
+unresolved(host) -> <<"Name does not resolve">>;
+unresolved(source) -> <<"Unknown host">>.
 
 fail(Ctx, Text, Status) ->
     erx_cmd:diagnostic(Ctx, [<<"ping: ">>, Text]),
@@ -111,8 +165,9 @@ fail(Ctx, Text, Status) ->
 %% does not let it bind). 0.0.0.0 binds nothing, as rip_bind skips it (raw_ip.c:953).
 ping(#{source := Source} = Opts, Ctx) ->
     Local = case Source of
-                {0, 0, 0, 0} -> any;
-                _ -> Source
+                any -> any;
+                {{0, 0, 0, 0}, _} -> any;
+                {Address, _} -> Address
             end,
     case erx_gen_icmp:open(Local) of
         {ok, Sock} ->
@@ -214,28 +269,51 @@ now_us() -> erlang:monotonic_time(microsecond).
 %%% The core
 
 -doc """
-The options and host of an argument list, or the diagnostic FreeBSD gives: a usage error
-for an unknown flag or a missing or extra operand, `{usage, Text}` for a value out of
-range, `{no_host, Name}` for a host that is not an IPv4 address.
+The flags and operand of an argument list, the host and the source as typed, or the
+diagnostic FreeBSD gives: a usage error for an unknown flag or a missing or extra
+operand, `{usage, Text}` for a value out of range. It looks no name up.
 """.
--spec options([binary()]) ->
-          {ok, options()} | {error, usage | {usage, iodata()} | {no_host, binary()}}.
+-spec options([binary()]) -> {ok, args()} | {error, usage | {usage, iodata()}}.
 options(Args) ->
     Defaults = #{count => infinity, interval => 1000, size => ?DEFDATALEN, timeout => infinity,
                  source => any},
     maybe
-        {ok, Flags, [Name]} ?= operands(erx_cmd:getopt(Args, "c:i:S:s:t:")),
+        {ok, Flags, [Target]} ?= operands(erx_cmd:getopt(Args, "c:i:S:s:t:")),
         {ok, Opts} ?= flags(Flags, Defaults),
-        {ok, Source} ?= source(maps:get(source, Opts)),
-        {ok, Host} ?= host(Name),
-        {ok, Opts#{source := Source, host => Host, name => Name}}
+        {ok, Opts#{target => Target}}
     end.
 
-%% The source, as FreeBSD resolves it after the flags and before the host (ping.c:554-575):
-%% like the host, only an address in dotted form, anything else a name that cannot be
-%% resolved.
-source(any) -> {ok, any};
-source(Text) -> host(Text).
+-doc """
+The arguments with the host, then the source, resolved, as FreeBSD's main.c resolves the
+host before ping4 resolves -S (main.c:156, ping.c:554-598): an address in dotted form is
+taken as typed, and anything else looked up by Lookup. `{no_host, Which, Name}` names
+the first that does not resolve, `host` or `source`, as typed.
+""".
+-spec resolve(args(), lookup()) ->
+          {ok, options()} | {error, {no_host, host | source, binary()}}.
+resolve(#{target := Target, source := Source} = Args, Lookup) ->
+    maybe
+        {ok, Host, Name} ?= address(host, Target, Lookup),
+        {ok, From} ?= source(Source, Lookup),
+        {ok, (maps:remove(target, Args))#{host => Host, name => Name, source := From}}
+    end.
+
+source(any, _Lookup) ->
+    {ok, any};
+source(Text, Lookup) ->
+    maybe
+        {ok, Address, Name} ?= address(source, Text, Lookup),
+        {ok, {Address, Name}}
+    end.
+
+address(Which, Text, Lookup) ->
+    case inet:parse_ipv4strict_address(binary_to_list(Text)) of
+        {ok, Address} -> {ok, Address, Text};
+        {error, einval} -> looked_up(Which, Text, Lookup(Text))
+    end.
+
+looked_up(_Which, _Text, {ok, Address, Name}) -> {ok, Address, Name};
+looked_up(Which, Text, error) -> {error, {no_host, Which, Text}}.
 
 operands({ok, Flags, [Name]}) -> {ok, Flags, [Name]};
 operands({ok, _, _}) -> {error, usage};
@@ -259,7 +337,7 @@ flag($i, Value) ->
         {ok, Ms} when Ms >= 1, Ms =< 16#7fffffff -> {ok, interval, Ms};
         _ -> invalid(<<"invalid timing interval">>, Value)
     end;
-%% The source as typed, the last -S given, resolved after every flag (source/1).
+%% The source as typed, the last -S given, resolved after every flag (resolve/2).
 flag($S, Value) ->
     {ok, source, Value};
 flag($s, Value) ->
@@ -304,12 +382,6 @@ scaled(Whole, Fraction) ->
             {ok, binary_to_integer(<<"0", Whole/binary>>) * 1000 + binary_to_integer(Milli)};
         false ->
             error
-    end.
-
-host(Name) ->
-    case inet:parse_ipv4strict_address(binary_to_list(Name)) of
-        {ok, Host} -> {ok, Host};
-        {error, einval} -> {error, {no_host, Name}}
     end.
 
 -doc "A new record, for requests of Size data bytes.".
@@ -376,18 +448,22 @@ time(#{timing := false}, _Ms) -> [].
 
 ms(Ms) -> float_to_binary(float(Ms), [{decimals, 3}]).
 
--doc "The line ping writes first.".
--spec header(#{host := inet:ip4_address(), name := binary(), source := any | inet:ip4_address(),
-                atom() => term()}, non_neg_integer()) -> iodata().
+-doc "The line ping writes first, naming the source when -S gave one (ping.c:823-831).".
+-spec header(#{host := inet:ip4_address(), name := binary(),
+               source := any | {inet:ip4_address(), binary()}, atom() => term()},
+             non_neg_integer()) -> iodata().
 header(#{host := Host, name := Name, source := Source}, Size) ->
-    [<<"PING ">>, Name, <<" (">>, inet:ntoa(Host), $), [[<<" from ">>, inet:ntoa(Source)] || Source =/= any],
+    [<<"PING ">>, erx_text:escape_field(Name), <<" (">>, inet:ntoa(Host), $), from(Source),
      <<": ">>, integer_to_binary(Size), <<" data bytes\n">>].
+
+from(any) -> [];
+from({_Address, Name}) -> [<<" from ">>, erx_text:escape_field(Name)].
 
 -doc "The statistics ping writes last.".
 -spec statistics(#{name := binary(), atom() => term()}, tally()) -> iodata().
 statistics(#{name := Name}, #{transmitted := Sent, received := Received, repeats := Repeats,
                               timing := Timing} = Record) ->
-    [<<"\n--- ">>, Name, <<" ping statistics ---\n">>,
+    [<<"\n--- ">>, erx_text:escape_field(Name), <<" ping statistics ---\n">>,
      integer_to_binary(Sent), <<" packets transmitted, ">>,
      integer_to_binary(Received), <<" packets received, ">>,
      [[$+, integer_to_binary(Repeats), <<" duplicates, ">>] || Repeats > 0],

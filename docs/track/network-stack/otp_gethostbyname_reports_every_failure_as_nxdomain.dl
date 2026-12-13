@@ -1,0 +1,7 @@
+item(id: :otp_gethostbyname_reports_every_failure_as_nxdomain, title: "inet:gethostbyname/2 reports every failed lookup as nxdomain", severity: :medium) {
+  body(text: """
+    OTP's inet:gethostbyname/2 tries each lookup method in turn and, when the list runs out, answers any error as `{error, nxdomain}` (only formerr survives, as einval: `otp/lib/kernel/src/inet.erl`, gethostbyname_tm), and inet_res keeps its initial nxdomain as the best reason when every server timed out (`otp/lib/kernel/src/inet_res.erl`, query_nss_result and query_retries_error). So `ping` cannot tell a name that does not exist from a name server that did not answer: on a machine with no route to its server, `ping google.com` says `Name does not resolve` where FreeBSD's says `Name could not be resolved at this time` (EAI_AGAIN). Fix in OTP: keep the last DNS reason through both places, with a test against stock OTP's documented results; then erx_cmd_ping maps timeout and servfail to EAI_AGAIN's text, as its moduledoc's difference now records.
+    """).
+  see(target: "docs/design-shell.md").
+  tag(name: :bug).
+}

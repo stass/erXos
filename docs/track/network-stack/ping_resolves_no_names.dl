@@ -1,0 +1,9 @@
+item(id: :ping_resolves_no_names, title: "ping resolves no names", severity: :high) {
+  serves(criterion: "wifi").
+  body(text: """
+    `ping google.com` failed with `ping: cannot resolve google.com: Unknown host` and status 68 while `host google.com` resolved the name in the same session: erx_cmd_ping took only an address in dotted form, where FreeBSD's ping resolves the host (sbin/ping/main.c:156, ping.c:585-598). ping now resolves the host and an `-S` source through inet:gethostbyname/2, the domain's inet_db and inet_res that `host` uses, names the host by the answer's canonical name, field-escaped, and reports a host that does not resolve with getaddrinfo's reason and a source with hstrerror's, status 68, as FreeBSD does. Checked by host tests with a stand-in resolver and the net_device QEMU suite; the board check, the wifi criterion's `ping -c 4 google.com`, has not run and also waits on the route through wlan0. Left open: otp_gethostbyname_reports_every_failure_as_nxdomain and otp_dns_encoder_crashes_on_malformed_name.
+    """).
+  see(target: "docs/design-shell.md").
+  tag(name: :bug).
+  closed(as: :done, note: "erx_cmd_ping resolves names through the session's resolver; erx_cmd_net_tests' name cases fake the lookup").
+}

@@ -5,9 +5,10 @@
 -moduledoc """
 EUnit cases of the command shell's `ifconfig` and `ping` (erx_cmd_ifconfig, erx_cmd_ping,
 docs/design-shell.md, "Commands"): FreeBSD's layout of an interface, its flags with and
-without a link, the selection of one by name; ping's options and their diagnostics, the
-lines of a reply and of the statistics, and its matching of replies to the requests it
-sent, by sequence number, with duplicates.
+without a link, the selection of one by name; ping's options and their diagnostics, its
+resolution of names through a stand-in resolver, the lines of a reply and of the
+statistics, and its matching of replies to the requests it sent, by sequence number,
+with duplicates.
 """.
 
 -include_lib("eunit/include/eunit.hrl").
@@ -68,13 +69,17 @@ configuration_is_a_usage_error_test() ->
 
 options_and_their_defaults_test() ->
     ?assertMatch({ok, #{count := infinity, interval := 1000, size := 56, timeout := infinity,
-                        source := any, host := {10, 0, 2, 2}, name := <<"10.0.2.2">>}},
+                        source := any, target := <<"10.0.2.2">>}},
                  erx_cmd_ping:options([<<"10.0.2.2">>])),
+    %% An address is taken as typed, never looked up.
+    ?assertMatch({ok, #{source := any, host := {10, 0, 2, 2}, name := <<"10.0.2.2">>}},
+                 erx_cmd_ping:resolve(#{source => any, target => <<"10.0.2.2">>},
+                                      fun(Name) -> error({looked_up, Name}) end)),
     ?assertMatch({ok, #{count := 3, interval := 250, size := 0, timeout := 5}},
                  erx_cmd_ping:options([<<"-c">>, <<"3">>, <<"-i0.25">>, <<"-s">>, <<"0">>,
                                        <<"-t">>, <<"5">>, <<"192.168.86.1">>])),
-    ?assertMatch({ok, #{source := {10, 0, 2, 15}, host := {10, 0, 2, 2}}},
-                 erx_cmd_ping:options([<<"-S">>, <<"10.0.2.15">>, <<"10.0.2.2">>])).
+    ?assertMatch({ok, #{source := {{10, 0, 2, 15}, <<"10.0.2.15">>}, host := {10, 0, 2, 2}}},
+                 resolved([<<"-S">>, <<"10.0.2.15">>, <<"10.0.2.2">>])).
 
 option_diagnostics_are_freebsds_test() ->
     Usage = fun(Args) ->
@@ -88,19 +93,88 @@ option_diagnostics_are_freebsds_test() ->
     ?assertEqual(<<"invalid timeout: `3601'">>, Usage([<<"-t">>, <<"3601">>])),
     %% A value is kept as typed; erx_cmd:diagnostic/2 escapes the line it is in.
     ?assertEqual(<<"invalid count of packets to transmit: `\e[2J'">>, Usage([<<"-c">>, <<"\e[2J">>])),
-    ?assertEqual({error, {no_host, <<"example.org">>}}, erx_cmd_ping:options([<<"example.org">>])),
-    %% A source that is not an address is reported as a name -S cannot resolve, before the host.
-    ?assertEqual({error, {no_host, <<"wlan0">>}},
-                 erx_cmd_ping:options([<<"-S">>, <<"wlan0">>, <<"example.org">>])),
-?assertEqual({error, usage}, erx_cmd_ping:options([<<"10.0.2.2">>, <<"-S">>])),
-%% The source is resolved after every flag, and the last -S counts (ping.c:554).
-?assertEqual(<<"invalid count of packets to transmit: `0'">>,
-             Usage([<<"-S">>, <<"wlan0">>, <<"-c">>, <<"0">>])),
-?assertMatch({ok, #{source := {10, 0, 2, 15}}},
-             erx_cmd_ping:options([<<"-S">>, <<"wlan0">>, <<"-S">>, <<"10.0.2.15">>, <<"10.0.2.2">>])),
+    ?assertEqual({error, {no_host, host, <<"example.org">>}}, resolved([<<"example.org">>])),
+    %% A source that does not resolve is reported as one.
+    ?assertEqual({error, {no_host, source, <<"wlan0">>}},
+                 resolved([<<"-S">>, <<"wlan0">>, <<"10.0.2.2">>])),
+    ?assertEqual({error, usage}, erx_cmd_ping:options([<<"10.0.2.2">>, <<"-S">>])),
+    %% The source is resolved after every flag, and the last -S counts (ping.c:554).
+    ?assertEqual(<<"invalid count of packets to transmit: `0'">>,
+                 Usage([<<"-S">>, <<"wlan0">>, <<"-c">>, <<"0">>])),
+    ?assertMatch({ok, #{source := {{10, 0, 2, 15}, _}}},
+                 resolved([<<"-S">>, <<"wlan0">>, <<"-S">>, <<"10.0.2.15">>, <<"10.0.2.2">>])),
     ?assertEqual({error, usage}, erx_cmd_ping:options([])),
     ?assertEqual({error, usage}, erx_cmd_ping:options([<<"10.0.2.2">>, <<"10.0.2.3">>])),
     ?assertEqual({error, usage}, erx_cmd_ping:options([<<"-f">>, <<"10.0.2.2">>])).
+
+%% --- ping: names ---------------------------------------------------------------
+
+%% Stands for the resolver: google.com and me.erxos.test have an address of their own,
+%% www.erxos.test is an alias of web.erxos.test, a hostile server's answer names its host
+%% with escape sequences, and every other name does not resolve.
+lookup(<<"google.com">>) -> {ok, {142, 251, 34, 78}, <<"google.com">>};
+lookup(<<"www.erxos.test">>) -> {ok, {192, 0, 2, 10}, <<"web.erxos.test">>};
+lookup(<<"me.erxos.test">>) -> {ok, {10, 0, 2, 15}, <<"me.erxos.test">>};
+lookup(<<"hostile.test">>) -> {ok, {192, 0, 2, 66}, <<"\e]0;owned\^G\e[2J.test">>};
+lookup(_) -> error.
+
+resolved(Args) ->
+    {ok, Parsed} = erx_cmd_ping:options(Args),
+    erx_cmd_ping:resolve(Parsed, fun lookup/1).
+
+%% Runs ping on Args, a name that does not resolve, with the stand-in resolver: its
+%% status and what it wrote to standard error.
+unresolved(Args) ->
+    Self = self(),
+    Ctx = #{stdout => null, stderr => {tty, fun(Bytes) -> Self ! {stderr, Bytes}, ok end},
+            name => <<"ping">>},
+    Status = erx_cmd_ping:run(Args, Ctx, fun lookup/1),
+    receive {stderr, Line} -> {Status, Line} after 1000 -> {Status, none} end.
+
+%% FreeBSD's ping resolves a name and names, in its header and statistics, the
+%% canonical name the resolver returns with the address (ping.c:585-598, 823-826).
+a_name_is_resolved_as_freebsd_resolves_it_test() ->
+    {ok, Google} = resolved([<<"-c">>, <<"4">>, <<"google.com">>]),
+    ?assertMatch(#{host := {142, 251, 34, 78}, name := <<"google.com">>, count := 4}, Google),
+    ?assertEqual(<<"PING google.com (142.251.34.78): 56 data bytes\n">>,
+                 text(erx_cmd_ping:header(Google, 56))),
+    {ok, Alias} = resolved([<<"www.erxos.test">>]),
+    ?assertEqual(<<"PING web.erxos.test (192.0.2.10): 56 data bytes\n">>,
+                 text(erx_cmd_ping:header(Alias, 56))),
+    ?assertEqual(<<"\n--- web.erxos.test ping statistics ---\n"
+                   "0 packets transmitted, 0 packets received, \n">>,
+                 text(erx_cmd_ping:statistics(Alias, erx_cmd_ping:new(56)))),
+    %% -S takes a name too, and the header names the source as it was resolved.
+    {ok, From} = resolved([<<"-S">>, <<"me.erxos.test">>, <<"google.com">>]),
+    ?assertMatch(#{source := {{10, 0, 2, 15}, <<"me.erxos.test">>}}, From),
+    ?assertEqual(<<"PING google.com (142.251.34.78) from me.erxos.test: 56 data bytes\n">>,
+                 text(erx_cmd_ping:header(From, 56))).
+
+%% A name is from a DNS reply any host on the path can forge: the lines that name it
+%% hold none of its control characters.
+a_resolved_name_is_escaped_test() ->
+    {ok, Hostile} = resolved([<<"hostile.test">>]),
+    Lines = text([erx_cmd_ping:header(Hostile, 56),
+                  erx_cmd_ping:statistics(Hostile, erx_cmd_ping:new(56))]),
+    ?assertEqual(nomatch, binary:match(Lines, [<<"\e">>, <<"\^G">>])),
+    ?assertNotEqual(nomatch, binary:match(Lines, <<"(192.0.2.66)">>)).
+
+%% A name that does not resolve is FreeBSD's EX_NOHOST, 68: the host's with getaddrinfo's
+%% reason (main.c:156-159, gai_strerror.c:57), the source's with hstrerror's (ping.c:557-560,
+%% herror.c:68). The host is resolved before the source, as FreeBSD's main.c resolves it
+%% before ping4 resolves -S, and a typed name is line-escaped in the diagnostic.
+a_name_that_does_not_resolve_is_freebsds_diagnostic_test() ->
+    ?assertEqual({{error, {reported, <<"68">>}},
+                  <<"ping: cannot resolve nowhere.test: Name does not resolve\n">>},
+                 unresolved([<<"-c">>, <<"1">>, <<"nowhere.test">>])),
+    ?assertEqual({{error, {reported, <<"68">>}},
+                  <<"ping: cannot resolve nowhere.test: Name does not resolve\n">>},
+                 unresolved([<<"-S">>, <<"wlan0">>, <<"nowhere.test">>])),
+    ?assertEqual({{error, {reported, <<"68">>}},
+                  <<"ping: cannot resolve wlan0: Unknown host\n">>},
+                 unresolved([<<"-S">>, <<"wlan0">>, <<"google.com">>])),
+    {{error, {reported, <<"68">>}}, Escaped} = unresolved([<<"\e]0;owned\^G.test">>]),
+    ?assertEqual(nomatch, binary:match(Escaped, [<<"\e">>, <<"\^G">>])).
 
 %% --- ping: matching and lines ------------------------------------------------------
 
@@ -157,7 +231,7 @@ no_reply_is_total_loss_test() ->
     %% With -S, FreeBSD's header names the source (ping.c:823-826).
     ?assertEqual(<<"PING 10.0.2.9 (10.0.2.9) from 10.0.2.15: 56 data bytes\n">>,
                  text(erx_cmd_ping:header(#{host => {10, 0, 2, 9}, name => <<"10.0.2.9">>,
-                                            source => {10, 0, 2, 15}}, 56))),
+                                            source => {{10, 0, 2, 15}, <<"10.0.2.15">>}}, 56))),
     ?assertEqual(<<"\n--- 10.0.2.9 ping statistics ---\n"
                    "3 packets transmitted, 0 packets received, 100.0% packet loss\n">>,
                  text(erx_cmd_ping:statistics(#{name => <<"10.0.2.9">>}, R))).
