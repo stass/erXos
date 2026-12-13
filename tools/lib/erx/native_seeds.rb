@@ -257,11 +257,13 @@ module Erx
              suite: :irq, cpus: 1, expected: /the holder's status 80 FAILED/),
       # The trigger-only doorbell row: a bind is a request admission refuses on the entry's
       # rights, so native_irq's holder, which holds the root's doorbell to ring it, detaches it
-      # through its own slot, which sees the right Fiasco's capability carries.
+      # through its own slot, which sees the right Fiasco's capability carries. The root's own
+      # placements keep theirs, as the seed is a task's capability; the object space probe
+      # copies the root's and would fail first.
       "a trigger-only doorbell placed with the special right" =>
         seed(Plant['liberx/backend/fiasco/charge.c',
                    "\treturn (place(task, cap, L4_CAP_FPAGE_RO, slot));\n",
-                   "\treturn (place(task, cap, L4_CAP_FPAGE_RWS, slot));\n"],
+                   "\treturn (place(task, cap, task == ERX_FIASCO_TASK_ROOT ? L4_CAP_FPAGE_RO : L4_CAP_FPAGE_RWS, slot));\n"],
              suite: :irq, cpus: 1, expected: /the holder's status 35 FAILED/),
       "a destroyed object never reaped" =>
         seed(Plant["liberx/backend/fiasco/object.c",

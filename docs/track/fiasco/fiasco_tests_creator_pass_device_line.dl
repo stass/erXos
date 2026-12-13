@@ -8,4 +8,5 @@ item(id: :fiasco_tests_creator_pass_device_line, title: "The creator's pass case
     gains a second device line, as the row says, or the row names the doorbell.
     """).
   see(target: "docs/design-fiasco.md#the-releases-cases").
+  closed(as: :done, note: "the case gains a second device line: native_irq's root makes a line object over QEMU virt's PL031 line (34) and passes it to the holder with ERX_HR_ACK and without ERX_HR_BIND, and the holder's bind of it answers ERX_ERIGHTS (test/guest/native_irq/program.c, unbound_line_refused, status 80) before the first line's bind in line_take. The seed a pass ignoring its mask is now caught there, at the holder's status 80, on one HVF 1-CPU cell").
 }

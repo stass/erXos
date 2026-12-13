@@ -12,4 +12,5 @@ item(id: :fiasco_tests_ringer_special_right, title: "The trigger-only doorbell c
     """).
   see(target: "docs/design-fiasco.md#the-releases-cases").
   see(target: "tools/lib/erx/native_seeds.rb").
+  closed(as: :done, note: "native_irq's holder, which holds the root's doorbell with ERX_HR_TRIGGER alone, also asks Fiasco to detach it through its own slot (test/guest/native_irq/raw_irq.h, the suite's one raw Fiasco call, a site of the fiasco-headers-in-backend and fiasco-symbols-in-backend chokepoints) and expects -L4_EPERM, status 35; the check is in native_irq rather than native_space's ringer. The seed a trigger-only doorbell placed with the special right (window_place placing a task's capability with L4_CAP_FPAGE_RWS; the root's own keep RO, since the object space probe copies the root's and would fail first) joins Erx::NativeSeeds and is caught at status 35 on one HVF 1-CPU cell. design-fiasco.md's row names the refused detach").
 }
