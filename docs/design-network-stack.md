@@ -6007,9 +6007,9 @@ stock's inet driver hands it on, its low 32 bits, signed.
   answers that: for IPv4 as FreeBSD's `tcp_ctloutput_set` clears
   `IPTOS_ECN_MASK` from `IP_TOS` (`tcp_usrreq.c:1705-1707`), and for
   IPv6 because the stack writes the ECN field, so the answer is the
-  class sent. Stock's answer is its host kernel's; on macOS the
-  differential test observes the bits kept and a value past 255
-  refused with `einval`.
+  class sent. Stock's answer is its host kernel's; stock on macOS is
+  observed, not read from source, to keep the bits and refuse a value
+  past 255 with `einval`.
 * A listener keeps no size or TOS for the connections it hands out: it
   refuses `recbuf`, `sndbuf` and `tos` at `listen` and in `setopts`
   with `einval`, and its `getopts` of one is `{error, enotsup}`, never a
