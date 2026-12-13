@@ -1,0 +1,8 @@
+item(id: :bench_kv_fsync_dets_sync_writes, title: "a dets sync sends 5 writes where 3 are expected", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    The kv-fsync workload's dets sync sends 5 writes where 3 are expected. Trace one insert
+    and sync to see which are extra. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-storage-wait/README.md (erxos-history commit c4f9608b).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}

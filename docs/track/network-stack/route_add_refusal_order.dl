@@ -1,0 +1,8 @@
+item(id: :route_add_refusal_order, title: "route add answers eexist before it checks the gateway; FreeBSD answers ENETUNREACH first", severity: :low) {
+  body(text: """
+    A route add that is both a duplicate and has an unreachable gateway answers `eexist`;
+    FreeBSD answers `ENETUNREACH` first. Follow FreeBSD's order or state the difference.
+    Found in the second review of the route core (erXos commit 3f9f9800d5).
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+}

@@ -1,0 +1,9 @@
+item(id: :bench_erl_start_board, title: "erl-start has no board form on either system", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    The `erl-start` workload has no board form on erXos or on Linux (`system_bench.rb:53`
+    and `:58`), so the board record has no erl-start row. Build it and run it on both. The
+    record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}

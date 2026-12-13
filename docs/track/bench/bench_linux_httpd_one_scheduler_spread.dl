@@ -1,0 +1,9 @@
+item(id: :bench_linux_httpd_one_scheduler_spread, title: "Linux's httpd at +S 1 on the board spreads from 3238 to 4334", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    Linux's httpd at `+S 1` on the board spread from 3238 to 4334 answers a second over three
+    boots. Run two more boots to know whether the spread is the cell's or the boots'. The
+    record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229) (the re-run is erxos-history commit 19279df3).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}

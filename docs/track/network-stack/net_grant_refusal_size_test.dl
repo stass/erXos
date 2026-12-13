@@ -1,0 +1,8 @@
+item(id: :net_grant_refusal_size_test, title: "no test of the grant's refusal of a size, or of a shrink leaving its account unchanged", severity: :medium) {
+  body(text: """
+    Add tests that the grant refuses a reservation it cannot hold, and that a shrink of a
+    connection's buffers leaves the grant's account unchanged. Found in the
+    connection-options work (erXos commits 376878d81c and 05379c261c).
+    """).
+  see(target: "docs/design-network-stack.md#the-grants-contract").
+}

@@ -1,0 +1,11 @@
+item(id: :wifi_fake_chip_net_suites, title: "no UDP or TCP suite runs over the fake Wi-Fi chip", severity: :medium) {
+  serves(criterion: "wifi").
+  body(text: """
+    The hosted test over `erx_bwfm_fake` carries one DHCP offer and frames; no UDP or TCP
+    suite of the network stack runs over the fake chip, which the wifi criterion names.
+    Settled by a hosted test that runs the suites over the fake chip, with a seeded fault.
+    The record is ~/erxos-history/wifi/2026-12-13-criterion/README.md (not yet committed to
+    erxos-history).
+    """).
+  see(target: "docs/design-wifi.md").
+}

@@ -1,0 +1,11 @@
+item(id: :bench_walk_ssh_reboot, title: "every board walk's ssh reboot fails and falls back to the console", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    Every walk's ssh reboot of the board fails, and the walk types `reboot` on the console
+    instead. Find why the ssh reboot fails (the session's ssh exit status, the key, the
+    port) and fix it, so the fallback is a rare path. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229).
+    """).
+  tag(name: :bug).
+  see(target: "docs/track/build/benchmarks_typed_walk_console_reboot.dl").
+  see(target: "docs/track/bench/wire_rows_on_the_board.dl").
+}

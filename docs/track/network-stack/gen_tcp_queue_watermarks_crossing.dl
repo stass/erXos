@@ -1,0 +1,10 @@
+item(id: :gen_tcp_queue_watermarks_crossing, title: "erx_gen_tcp_core keeps the message-queue watermarks crossing as stock does", severity: :low) {
+  body(text: """
+    Stock's `inet` driver keeps the message-queue high and low watermarks as a crossing: a
+    socket above the high mark stops delivering until the queue falls to the low mark.
+    `erx_gen_tcp_core` takes the options; make the crossing behave as stock's, with a
+    differential test. Found in the connection-options work (erXos commits 376878d81c and
+    05379c261c).
+    """).
+  see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
+}

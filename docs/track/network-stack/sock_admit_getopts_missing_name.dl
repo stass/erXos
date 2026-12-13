@@ -1,0 +1,8 @@
+item(id: :sock_admit_getopts_missing_name, title: "erx_sock_admit accepts a getopts answer that lacks an asked name", severity: :low) {
+  body(text: """
+    `erx_sock_admit` should refuse a getopts answer from the network domain that lacks a name
+    the caller asked for, as it refuses other malformed answers. Found in the
+    connection-options work (erXos commits 376878d81c and 05379c261c).
+    """).
+  see(target: "erlang/apps/erx_net_client/src/erx_sock_admit.erl").
+}

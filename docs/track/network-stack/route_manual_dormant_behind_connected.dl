@@ -1,0 +1,14 @@
+item(id: :route_manual_dormant_behind_connected, title: "a lease's connected prefix pushes a manual route behind it unlogged", severity: :medium) {
+  body(text: """
+    A lease on another interface whose connected prefix equals a manual route's pushes the
+    manual row behind it without a log line; a plain delete then answers `ebusy`, and the
+    manual route returns when the lease ends, against the design's "never kept dormant".
+    FreeBSD's pinned route replaces the static one (`route_ctl.c:777-832`). Drop the manual
+    route with a log line, or state the behavior in the design and the book. Found in the
+    second review of the route core (erXos commit 3f9f9800d5), which has no Critical or
+    High finding.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+  see(target: "erlang/apps/erx_net/src/erx_net_route.erl").
+}

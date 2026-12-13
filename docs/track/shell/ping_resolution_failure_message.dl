@@ -1,0 +1,10 @@
+item(id: :ping_resolution_failure_message, title: "ping shows a resolver einval as FreeBSD's name-resolution failure", severity: :low) {
+  body(text: """
+    When name resolution answers `einval` (a malformed name), `ping` should print FreeBSD's
+    `cannot resolve NAME: Non-recoverable failure in name resolution` (`EAI_FAIL`) and exit
+    with status 68, as FreeBSD's `ping` does (`res_query.c` and `getaddrinfo.c`; the
+    mapping was read in the source, not run). Follows the malformed-name fix of
+    `otp_dns_encoder_crashes_on_malformed_name`.
+    """).
+  see(target: "docs/design-shell.md").
+}

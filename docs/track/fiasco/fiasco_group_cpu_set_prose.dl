@@ -1,0 +1,10 @@
+item(id: :fiasco_group_cpu_set_prose, title: "design-fiasco.md says a group's CPU set is recorded narrowed; the code keeps nothing", severity: :low) {
+  body(text: """
+    design-fiasco.md:885 says a group's configured CPU set "is recorded narrowed to the
+    domain's set", but `body_group.c:39-43` checks the grant and keeps nothing. Fix the
+    prose, with or after the FD15 decision (`fd15_ceiling_wording`). Found in the
+    security-limits review (erXos commit 6e5194a31d).
+    """).
+  see(target: "docs/design-fiasco.md").
+  needs(on: :fd15_ceiling_wording).
+}

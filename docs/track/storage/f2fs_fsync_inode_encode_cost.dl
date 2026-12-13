@@ -1,0 +1,8 @@
+item(id: :f2fs_fsync_inode_encode_cost, title: "an fsync record encodes its inode through about 900 comprehension steps", severity: :low) {
+  body(text: """
+    An fsync record encodes its inode through about 900 comprehension steps
+    (`erx_f2fs_codec:encode_inode/2` and `erx_abi_packed:encode/2`, 924 steps an fsync).
+    Settled by the encode's time per fsync measured alone. The record is ~/erxos-history/bench-investigations/2026-12-13-f2fs-write-step/README.md (erxos-history commit 42c111e8).
+    """).
+  see(target: "docs/design-f2fs.md").
+}

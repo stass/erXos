@@ -1,0 +1,9 @@
+item(id: :bench_kv_fsync_board_extra_writes, title: "kv-fsync on the board issues 11.2 SD writes a sample where 8 are expected", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    The board's kv-fsync sample issues 11.2 SD writes and 46 KiB where 8 are expected (4 data
+    writes and 2 records of two writes each). Find the extra writes with counters per request
+    kind in `erx_f2fs_volume`. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523).
+    """).
+  see(target: "docs/design-storage.md").
+}

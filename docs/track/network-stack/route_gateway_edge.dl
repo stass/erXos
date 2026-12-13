@@ -1,0 +1,8 @@
+item(id: :route_gateway_edge, title: "the manual gateway check accepts a subnet's network or broadcast address", severity: :low) {
+  body(text: """
+    The check of a manually added gateway accepts a subnet's network or broadcast address,
+    where DHCP's `next_hop` refuses them. Share `next_hop` with `admit/2`, or rule the
+    difference fine and state it. Found in the route core (erXos commit c152bd0295).
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+}

@@ -1,0 +1,10 @@
+item(id: :bench_kv_fsync_board_x9, title: "kv-fsync on the board is 9.3 times Linux's", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4 erXos's kv-fsync is 9.32 times Linux's (9.4 in the first run). Split it into
+    legs: the legs are `bench_kv_fsync_board_storage_wait` and the items beside it
+    (`bench_kv_fsync_board_extra_writes`, `bench_storage_domain_jit`,
+    `sd_write_data_phase_split`). The records are ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229) and ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}

@@ -1,0 +1,8 @@
+item(id: :inet_res_getbyname_trailing_dot, title: "inet_res:getbyname of a name with two trailing dots queries one dot", severity: :low) {
+  body(text: """
+    `inet_res:getbyname("a..")` drops one trailing dot and queries `"a."`, as stock OTP
+    does. A behavior shared with stock, recorded so that a difference test does not read it
+    as a bug of erXos; decide whether to pin it with a test or to refuse the name.
+    """).
+  see(target: "otp/lib/kernel/src/inet_res.erl").
+}

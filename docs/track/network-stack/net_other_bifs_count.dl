@@ -1,0 +1,8 @@
+item(id: :net_other_bifs_count, title: "about 2.5 us an answer of the network domain's BIF time is unidentified", severity: :low) {
+  body(text: """
+    About 2.5 us an answer of the network domain's busy time is BIFs other than the timers,
+    and the row is the least certain of the split (~/erxos-history/bench-investigations/2026-12-12-net-time-by-kind/README.md (erxos-history commit 14d476f2)). Settled by `call_count` on
+    every `erlang` BIF with the domain traced, in one window, per answer.
+    """).
+  see(target: "docs/design-network-stack.md#the-fast-path").
+}

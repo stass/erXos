@@ -1,0 +1,9 @@
+item(id: :wifi_no_country_board_step, title: "no board step boots without a country configured", severity: :low) {
+  body(text: """
+    The board runs of `reconfigure` keep the country of the earlier configuration (`US`), so
+    "no frame before a country" is never shown. Add a step that boots with a configuration
+    naming no country. The record is ~/erxos-history/wifi/2026-12-13-criterion/README.md (not yet
+    committed to erxos-history).
+    """).
+  see(target: "docs/design-wifi.md#the-country").
+}

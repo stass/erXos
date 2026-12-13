@@ -1,0 +1,9 @@
+item(id: :bench_kv_fsync_board_linux_writes, title: "Linux's write count for a kv-fsync run on the board is not measured", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    Linux's SD writes for the same kv-fsync run on the board are not measured. Settled by
+    `/sys/block/mmcblk0/stat` before and after a Linux run, for the comparison with the 11.2
+    writes of `bench_kv_fsync_board_extra_writes`. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}

@@ -8,7 +8,9 @@ item(id: :net_domain_time_not_reductions, title: "the network domain's 26 us an 
     kind of operation (timer calls, message sends and lane port work, garbage collection, Erlang
     code), for example perf-counter deltas around the calls, or by a hack that removes about 300
     reductions of plain Erlang, one stage group, to see whether the time moves at all. The record is
-    ~/erxos-history/bench-investigations/2026-12-12-tcp-step-phases/README.md (erxos-history commit cfc636ba).
+    ~/erxos-history/bench-investigations/2026-12-12-tcp-step-phases/README.md (erxos-history commit cfc636ba). The split by kind is ~/erxos-history/bench-investigations/2026-12-12-net-time-by-kind/README.md (erxos-history commit 14d476f2): the device NIFs ~5.5 us of 23, garbage collection 3.4, timer BIFs 3.0, allocation 2.7, other BIFs 2.5 and plain Erlang ~3.3 us, which is 3 to 4 ns a reduction.
     """).
   see(target: "docs/design-network-stack.md#the-fast-path").
+  idea(name: :domain_time_by_kind, claim: "the domain's time goes to NIFs, garbage collection and timer BIFs rather than to plain Erlang",
+       verdict: :confirmed, evidence: "net-time-by-kind 2026-12-12 (erxos-history 14d476f2): the time goes to the device NIFs (~5.5 of 23 us an answer), garbage collection (3.4), timer BIFs (3.0), allocation (2.7) and other BIFs (2.5); plain Erlang runs at 3-4 ns a reduction (~3.3 us), so reductions do not rank the time").
 }

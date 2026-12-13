@@ -1,4 +1,5 @@
-item(id: :network_stack_routing_nothing_can_send, title: "network stack, routing: nothing can send to a remote host through an interface that...", severity: :medium) {
+item(id: :network_stack_routing_nothing_can_send, title: "network stack, routing: nothing can send to a remote host through an interface that...", severity: :high) {
+  serves(criterion: "wifi").
   body(text: """
     network stack, routing (`erx_net_route`, design-network-stack.md "Addresses and
     routes"): nothing can send to a remote host through an interface that does not hold the default

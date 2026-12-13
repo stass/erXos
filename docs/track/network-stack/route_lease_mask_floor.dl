@@ -1,0 +1,8 @@
+item(id: :route_lease_mask_floor, title: "a DHCP lease with a non-contiguous or /1 mask is accepted", severity: :low) {
+  body(text: """
+    Non-contiguous and /1 lease masks are accepted (`erx_dhcp4_core.erl:513`,
+    `erx_net_if_core.erl:605`). Give the lease a floor on its mask. Found in the second review
+    of the route core (erXos commit 3f9f9800d5).
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+}

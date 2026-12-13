@@ -1,0 +1,9 @@
+item(id: :bench_sd_bus_default_speed, title: "the SD bus runs at 25 MHz default speed", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    The SD bus runs at 25 MHz default speed, 0.33 ms a 4 KiB block. By calculation high
+    speed saves about 3.7 ms of the board's kv-fsync sample; the saving is not measured. The
+    record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523).
+    """).
+  see(target: "docs/design-storage.md").
+}

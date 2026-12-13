@@ -5,5 +5,5 @@ item(id: :security_residual_lets_every_liberx, title: "security residual, `liber
     root maps RX into a child made without `ERX_SPACE_JIT`. No single mapping is ever writable and executable,
     but code-making does not yet follow from the image.
     """).
-  tag(name: :stopgap_replacement).
+  tag(name: :security_residual).
 }

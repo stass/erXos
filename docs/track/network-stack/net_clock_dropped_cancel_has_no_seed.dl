@@ -1,0 +1,8 @@
+item(id: :net_clock_dropped_cancel_has_no_seed, title: "the network clock's cancel before a re-arm has no seeded fault", severity: :low) {
+  body(text: """
+    Add a `DRIVER_FAULTS` seed that removes the cancel in `erx_net_clock:arm_by/2`. It fails
+    `erx_net_driver_tests` `clock_keeps_one_timer_per_caller_test` (checked by hand), so the
+    seed only has to be written down. The record is ~/erxos-history/bench-investigations/2026-12-12-lazy-timer/README.md (erxos-history commit 0aeedf82).
+    """).
+  see(target: "erlang/apps/erx_net/src/erx_net_clock.erl").
+}

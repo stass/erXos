@@ -1,0 +1,12 @@
+item(id: :net_device_nif_trap_cost, title: "the device shim's NIFs are a quarter of the network domain's time an answer", severity: :medium) {
+  body(text: """
+    The device shim's NIFs (`erx_device:post_frame/4`, `post/3`, `read/2`, `complete/2`) take
+    about 5.5 of the network domain's 23 us busy time an answer under HVF at 2 CPUs (24%):
+    `call_time` per call gives `post_frame` 19.8 us, `post` 15.4 us, `read` 6.2 us and
+    `complete` 1.8 us, and the doorbell and register NIFs trap to the hypervisor. Settled by
+    `call_count` (no `call_time`) of `post/3`, `post_frame/4` and `read/2` per answer at 2 CPUs,
+    and whether virtio's notification suppression is in use. It sits beside
+    `net_doorbell_batching_test`, which counts the doorbells. The record is ~/erxos-history/bench-investigations/2026-12-12-net-time-by-kind/README.md (erxos-history commit 14d476f2).
+    """).
+  see(target: "docs/design-network-stack.md#transmitting").
+}

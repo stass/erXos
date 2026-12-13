@@ -1,0 +1,10 @@
+item(id: :net_tcp_conn_reserved_copy, title: "erx_tcp_conn keeps a copy of the grant's reservation", severity: :medium) {
+  body(text: """
+    `erx_net_grant_core:reserve/5` keeps the larger of the held and the asked reservation, so
+    the grant is the one source of what a connection holds. `erx_tcp_conn` keeps its own
+    `reserved` copy of the same number. Delete the copy (one source for the reservation,
+    CLAUDE.md "One source for every fact"). Found in the connection-options work (erXos
+    commits 376878d81c and 05379c261c).
+    """).
+  see(target: "erlang/apps/erx_net/src/erx_net_grant_core.erl").
+}

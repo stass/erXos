@@ -1,0 +1,8 @@
+item(id: :route_source_flags, title: "netstat's route flags must derive from the gateway and the source", severity: :low) {
+  body(text: """
+    The `S` flag of `netstat -r` must derive from the route's gateway and source; it must not
+    read a source of `static` or `ra` as FreeBSD's `RTF_STATIC`. Found in the route core
+    (erXos commit c152bd0295).
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+}

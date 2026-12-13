@@ -1,0 +1,9 @@
+item(id: :net_admit_fuzz_seeds_by_luck, title: "erx_net_admit_fuzz's seeded faults are caught by luck of the random stream", severity: :low) {
+  body(text: """
+    The seeded faults of `erx_net_admit_fuzz` are detected because of the random stream's
+    values, so a change to the stream could silence them. Make each seed's detection
+    independent of the stream (a corpus entry that reaches the fault). Found in the
+    connection-options work (erXos commits 376878d81c and 05379c261c).
+    """).
+  see(target: "test/erlang/erx_net_admit_fuzz.erl").
+}

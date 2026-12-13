@@ -1,0 +1,9 @@
+item(id: :route_readdress_source_explicit, title: "the route readdress path leaves its source implicit; delete/3 and delete/4 read alike", severity: :low) {
+  body(text: """
+    Readability: the readdress path takes the route's source implicitly, and `erx_net`'s
+    `delete/3` and `delete/4` differ by a name that does not say how. Make the source
+    explicit and name the two deletes for what each does. Found in the second review of the
+    route core (erXos commit 3f9f9800d5).
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+}

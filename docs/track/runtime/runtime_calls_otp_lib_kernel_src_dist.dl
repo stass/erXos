@@ -1,6 +1,7 @@
 item(id: :runtime_calls_otp_lib_kernel_src_dist, title: "runtime, `otp/lib/kernel/src/dist_util.erl`: `gen_challenge/0` calls...", severity: :medium) {
   body(text: """
     runtime, `otp/lib/kernel/src/dist_util.erl`: `gen_challenge/0` calls `statistics(runtime)`, which fails with `notsup`, so a distribution handshake ends there. No `1>` reaches it; the first carrier does.
+    `erlang:statistics(runtime)` answers `notsup` on erXos in general, not only in `dist_util`: implement it, or state the difference among the runtime's documented differences with a test. It surfaced again when the kv-fsync legs were measured on the board (~/erxos-history/bench-investigations/2026-12-13-kv-fsync-storage-wait/README.md (erxos-history commit c4f9608b)).
     """).
   tag(name: :bug).
 }

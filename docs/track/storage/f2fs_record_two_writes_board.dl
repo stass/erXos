@@ -1,0 +1,8 @@
+item(id: :f2fs_record_two_writes_board, title: "an fsync record is two writes; its cost against a checkpoint-only fsync is unmeasured on the board", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    An fsync record is a pre-image and a commit, two writes. Measure on the board the cost of
+    records against fsyncs that take a checkpoint alone. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-storage-wait/README.md (erxos-history commit c4f9608b).
+    """).
+  see(target: "docs/design-f2fs.md").
+}

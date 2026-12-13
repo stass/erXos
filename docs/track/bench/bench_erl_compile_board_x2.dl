@@ -1,0 +1,8 @@
+item(id: :bench_erl_compile_board_x2, title: "erl-compile on the board is 2.15 times Linux's at one scheduler", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4 erXos's erl-compile is 2.15 times Linux's. Add a Linux cell at `+S 1` beside
+    the four-scheduler one, so the ratio compares like with like. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}

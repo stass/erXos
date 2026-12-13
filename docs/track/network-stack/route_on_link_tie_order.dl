@@ -1,0 +1,8 @@
+item(id: :route_on_link_tie_order, title: "equal-mask on-link routes: the last added wins, FreeBSD keeps the first", severity: :low) {
+  body(text: """
+    For two on-link routes with equal masks the last one added wins; FreeBSD keeps the first
+    (`if.c:2004-2008`). Follow FreeBSD or state the difference. Found in the second review
+    of the route core (erXos commit 3f9f9800d5).
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+}

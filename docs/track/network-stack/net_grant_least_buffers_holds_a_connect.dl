@@ -1,0 +1,7 @@
+item(id: :net_grant_least_buffers_holds_a_connect, title: "no test that a grant at net.txt's smallest buffers admits a connect", severity: :low) {
+  body(text: """
+    Add one eunit case: a grant at the smallest buffers `abi/net.txt` allows (160 KiB)
+    admits a connect. Found with the connection heap floor (erXos commit 2aab701971).
+    """).
+  see(target: "docs/design-network-stack.md#the-grants-contract").
+}

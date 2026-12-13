@@ -1,0 +1,8 @@
+item(id: :route_on_link_one_source, title: "the subnet-holds-gateway test is written in on_link/2 and in admit/2", severity: :low) {
+  body(text: """
+    The test that a subnet holds a gateway is written twice, in `on_link/2` and `admit/2`.
+    Make it one helper in `erx_net_addr`. Found in the second review of the route core
+    (erXos commit 3f9f9800d5).
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+}

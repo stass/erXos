@@ -1,0 +1,9 @@
+item(id: :bench_linux_board_form_fresh_worktree, title: "the session driver does not export the Linux oracle or fetch Linux sources in a fresh worktree", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    In a fresh worktree the session driver neither exports the Linux oracle nor fetches the
+    Linux sources, so a Linux board form fails until both are done by hand. Make the driver
+    do both. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit 824df229) (the re-run is erxos-history commit 19279df3).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}

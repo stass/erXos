@@ -1,0 +1,9 @@
+item(id: :f2fs_checkpoint_scans_every_segment, title: "an F2FS checkpoint walks all of the SIT's entries", severity: :medium) {
+  body(text: """
+    A checkpoint's `committed/3`, `erx_f2fs_plan:header/4` and `empty_section/3` walk all of
+    the SIT's entries, about 30 k on the board's 60 GB `/data`; the setattr probe's
+    checkpoint allocates 22 k words in `cleared/4`. Settled by the checkpoint's cost on the
+    board measured alone, and a free count kept by the core. The record is ~/erxos-history/bench-investigations/2026-12-13-f2fs-write-step/README.md (erxos-history commit 42c111e8).
+    """).
+  see(target: "docs/design-f2fs.md#checkpoints").
+}

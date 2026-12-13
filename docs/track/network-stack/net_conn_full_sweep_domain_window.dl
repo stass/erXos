@@ -1,0 +1,9 @@
+item(id: :net_conn_full_sweep_domain_window, title: "fullsweep_after 0 for connection processes is measured on the host only", severity: :low) {
+  body(text: """
+    The cost of `fullsweep_after 0` for the connection processes was measured on the host.
+    Settle it with the httpd windows (HVF, 2 CPUs), with and without `SPAWN_OPTS`. The
+    measurement is in ~/erxos-history/bench-investigations/2026-12-13-net-conn-full-sweep/README.md
+    (not yet committed to erxos-history); it follows erXos commit 2aab701971.
+    """).
+  see(target: "docs/design-network-stack.md#the-fast-path").
+}

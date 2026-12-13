@@ -1,0 +1,11 @@
+item(id: :net_bench_one_cpu_gap, title: "the network domain's busy time at 1 CPU is 4 us above its time alone on a CPU", severity: :low) {
+  body(text: """
+    The network domain's busy time is 27.1 us an answer at 1 CPU against 23.1 us alone on a
+    CPU, and the timer hacks show a third of their 2-CPU effect at 1 CPU (~/erxos-history/bench-investigations/2026-12-12-net-time-by-kind/README.md (erxos-history commit 14d476f2)). The lazy
+    timer record's 1-CPU windows give busy 25.06 against 26.34 us with the port work at
+    16.2 us (~/erxos-history/bench-investigations/2026-12-12-lazy-timer/README.md (erxos-history commit 0aeedf82)). Settled by the same windows at 1 CPU with the extra-states build,
+    which shows where the 4 us goes, and a decision whether to measure network-domain costs
+    at 2 CPUs.
+    """).
+  see(target: "docs/design-network-stack.md#the-fast-path").
+}

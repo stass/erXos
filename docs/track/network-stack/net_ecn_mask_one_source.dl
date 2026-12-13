@@ -1,0 +1,8 @@
+item(id: :net_ecn_mask_one_source, title: "erx_tcp_conn, erx_net_frame and erx_tcp_ecn each define the ECN mask", severity: :low) {
+  body(text: """
+    `erx_tcp_conn`, `erx_net_frame` and `erx_tcp_ecn` each define `IPTOS_ECN_MASK`. Move the
+    macro into one `erx_net` header and make `erx_net_frame:tos/2` a plain `Tos bor Ecn`.
+    Found in the type-of-service fix (erXos commits 386ea19643 and d100ad2d6e).
+    """).
+  see(target: "erlang/apps/erx_net/src/erx_net_frame.erl").
+}

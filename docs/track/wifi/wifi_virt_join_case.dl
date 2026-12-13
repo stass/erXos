@@ -1,0 +1,9 @@
+item(id: :wifi_virt_join_case, title: "the design's virt open and WPA2 join case does not exist", severity: :medium) {
+  serves(criterion: "wifi").
+  body(text: """
+    The `virt` image case of an open join and a WPA2 join over the fake chip, which
+    design-wifi.md states (lines 4409-4425), has no test. Write it. The record is
+    ~/erxos-history/wifi/2026-12-13-criterion/README.md (not yet committed to erxos-history).
+    """).
+  see(target: "docs/design-wifi.md").
+}
