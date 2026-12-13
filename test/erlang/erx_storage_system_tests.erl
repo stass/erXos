@@ -318,18 +318,27 @@ minted_grants_of_no_tree_end_test() ->
     Outcome = open(Bytes, []),
     ?assertEqual(none, Outcome),
     ?assertMatch([<<"no system tree: ", _/binary>>], logged()),
-    Grant = minted(Outcome, ro),
+    %% Watched while its root is pending: the outcome is a message, and the grant may end
+    %% on it before a monitor set after it, which would then see noproc.
+    Grant = pending(ro),
     Monitor = monitor(process, pid(Grant)),
+    ok = erx_fs:outcome(pid(Grant), Outcome),
     ?assertEqual({shutdown, no_tree}, receive {'DOWN', Monitor, _, _, Why} -> Why after 5000 -> alive end).
+
+%% The system domain's grant with Rights, as the mint makes it, handed Outcome, the
+%% tree's outcome.
+minted(Outcome, Rights) ->
+    Grant = pending(Rights),
+    ok = erx_fs:outcome(pid(Grant), Outcome),
+    Grant.
 
 %% The system domain's grant with Rights, as the mint makes it: under the mint's
 %% grants supervisor, bound to the system domain, exported through export/3, its root
-%% pending until it is handed Outcome, the tree's outcome.
-minted(Outcome, Rights) ->
+%% pending until it is handed the tree's outcome.
+pending(Rights) ->
     {ok, Grants} = erx_fs_grants:start_pending(erx_erofs_tree, ?TREE),
     unlink(Grants),
     {ok, Grant, _Tree} = erx_fs_mint:grant(Grants, ?SYSTEM, ?SYSTEM, <<"system">>, #{rights => Rights}, ?MODULE),
-    ok = erx_fs:outcome(pid(Grant), Outcome),
     Grant.
 
 %% The stand-in of the export table, which exports every grant.
