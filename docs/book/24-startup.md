@@ -850,8 +850,8 @@ init's stop the coordinator asks every durability facet the system
 domain holds for a freezing checkpoint, all at once, waits at most 5
 seconds and logs each answer. The media service's facet finishes a
 stick's FAT volumes, and the storage domain's `data_durability`
-writes the data partition's unmount checkpoint, so every
-acknowledged write is on the medium by `off` and `reset`, however
+writes the data partition's unmount checkpoint, so when each freeze
+answers `ok` every acknowledged write is on the medium by `off` and `reset`, however
 recent. The reset count, whose passing
 three boots the rescue configuration, is designed and not built too
 ([chapter 16](16-storage.md#1664-hangs-faults-and-the-reset-count)).

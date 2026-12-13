@@ -391,10 +391,10 @@ Eshell V17.1.1 (type help(). for help)
   the row, which FreeBSD's does not.
 * Root's session can end the machine: `reboot` resets it and `halt`
   powers it off, at root's console session and at the system domain's
-  shell. A reboot first asks the domains outside the kept set to stop,
-  and stops one that does not answer at a deadline. It then freezes the
-  storage, so a file written to `/data` or to a USB stick just before
-  the reboot is on the medium after it.
+  shell. A reboot first asks the domains outside the kept set to stop.
+  It then freezes the storage and logs any freeze that fails, so a file
+  written to `/data` or to a USB stick just before the reboot is on the
+  medium after it.
 * A command can ask the terminal's size and stop its own job; the console
   passes a change of its line's size to the foreground jobs that asked
   for it.
