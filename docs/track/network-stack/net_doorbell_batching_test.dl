@@ -5,7 +5,7 @@ item(id: :net_doorbell_batching_test, title: "a counting test for the network do
     Removing the connection-to-driver hop raised doorbells to 1.00 an answer and busy time from
     29.8 to 38.0 us (+8.3 us). No test counts them: add one that fails when `post_frame` calls per
     answer exceed the stated figure, and state the batching as a design property in
-    [Transmitting](../../design-network-stack.md#transmitting). The record is
+    [Transmitting](design-network-stack.md#transmitting). The record is
     ~/erxos-history/bench-investigations/2026-12-12-net-hops/README.md (erxos-history commit a45b615a).
     """).
   tag(name: :planned_feature).
