@@ -226,8 +226,8 @@ operations write it declares with `-erx_needs_some` instead, as
 `route` does its `network` tree: the shell runs the command without
 it, so `route get` answers in a user's session, and the operation
 that writes reports the tree's absence itself, `route:
-/svc/network/ctl: not served in this session`. A command that calls a library a release may leave
-out declares it too, as `newfs_msdos` does with
+/svc/network/ctl: not served in this session`. A command that calls a
+library a release may leave out declares it too, as `newfs_msdos` does with
 `-erx_needs_apps([erx_fat, erx_media])`, and in a release without it
 the shell refuses the command before it starts: `newfs_msdos: not
 available in this release: needs erx_fat, erx_media`. A command that

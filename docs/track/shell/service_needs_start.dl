@@ -1,0 +1,12 @@
+item(id: :service_needs_start, title: "shell: `service` declares -erx_needs([start]) against its design", severity: :medium) {
+  body(text: """
+    erlang/apps/erx_shell/src/erx_cmd_service.erl declares `-erx_needs([start])`, so in a
+    session without the `start` tree `service X status` and `service -e`, which read only
+    /proc, fail with `no_facet`; docs/design-app-trees.md names that declaration as its
+    seeded fault and its test bullet "`service` needs no `start`" has no test. The command
+    already reports a missing tree as `not_serving`. Fix: move `start` to `-erx_needs_some`,
+    with the runner test the design names.
+    """).
+  tag(name: :bug).
+  see(target: "docs/design-app-trees.md").
+}

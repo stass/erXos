@@ -93,7 +93,8 @@ module Erx
           test: 'test/host/net_checks_test.rb'
         ),
         Chokepoints::Elsewhere.new(
-          name: 'command-needs', rule: "only a command that declares a service's facet with -erx_needs names a module " \
+          name: 'command-needs', rule: "only a command that declares a service's facet with -erx_needs, or a tree of " \
+                                       "interface svc with -erx_needs_some, names a module " \
                                        "of that service of the system domain or a path under its tree's mount point, " \
                                        'and no other module of erx_shell names one',
           design: 'docs/design-shell.md#invariants', check: 'CommandNeeds, in Checks',
