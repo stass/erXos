@@ -9,4 +9,5 @@ item(id: :otp_socket_options_erx_refuses, title: "socket options the tree's OTP 
   tag(name: :bug).
   see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
   see(target: "test/host/erx_gen_tcp_core_test.rb").
+  closed(as: :done, note: "20827bfedd: erx_gen_tcp_core takes high_watermark, low_watermark, delay_send, priority and deliver as stock's inet driver does; {deliver, port} acts and the other four are kept and shown (design-network-stack.md, Options kept only to be shown).").
 }

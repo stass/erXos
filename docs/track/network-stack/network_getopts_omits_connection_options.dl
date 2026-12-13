@@ -1,0 +1,14 @@
+item(id: :network_getopts_omits_connection_options, title: "getopts leaves out a connection's options, which setopts refuses", severity: :medium) {
+  body(text: """
+    `erx_gen_tcp_core` answers `getopts` for a connection's own options (`recbuf`, `sndbuf`, `tos`,
+    `keepalive`) by leaving them out of the list, where stock answers each, and refuses them in
+    `setopts`. A caller that asks gets a shorter list and no error: `ssh` keeps its default buffers
+    without knowing it, and `inets` reads no `recbuf`, `sndbuf` or `tos`. A missing answer is a
+    silent wrong one. Settle by forwarding these options to `erx_tcp_conn`, which owns the buffers,
+    with differential cases in test/erlang/erx_gen_tcp_listen_tests.erl for what `ssh` and `inets`
+    ask; until then `getopts` refuses an option it cannot answer.
+    """).
+  tag(name: :bug).
+  see(target: "erlang/apps/erx_net_client/src/erx_gen_tcp_core.erl").
+  see(target: "docs/design-network-stack.md").
+}
