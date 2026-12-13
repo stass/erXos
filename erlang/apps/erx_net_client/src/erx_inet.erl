@@ -73,16 +73,17 @@ fails is dropped and the rest of the answer, its name servers included, is loade
                  | {udp_open, inet, any | inet:ip4_address(), inet:port_number(), [term()]}
                  | {tcp_listen, inet, any | inet:ip4_address(), inet:port_number(), [term()]}
                  | {icmp_open, inet, any | inet:ip4_address()}
+                 | {route, inet:ip4_address()}
                  | interfaces
                  | resolver
                  | watch_resolver.
 
 -doc """
 Calls the grant with `Request` and answers its reply as erx_sock_admit admitted it: an
-open's `{ok, Pid}`, the interfaces' `{ok, [map()]}`, a resolver's `{ok, resolver()}`, or
-`{error, Reason}`.
+open's `{ok, Pid}`, the interfaces' `{ok, [map()]}`, a route's `{ok, map()}`, a resolver's
+`{ok, resolver()}`, or `{error, Reason}`.
 """.
--spec call(request()) -> {ok, pid() | [map()] | resolver()} | {error, term()}.
+-spec call(request()) -> {ok, pid() | [map()] | map() | resolver()} | {error, term()}.
 call(Request) ->
     case find() of
         {ok, Grant, _Origin} -> ask(Grant, Request);

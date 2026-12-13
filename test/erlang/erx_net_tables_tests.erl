@@ -239,3 +239,132 @@ the_gateways_interface_is_the_most_specific_address_test() ->
         ?assertMatch({asked, genet0, _}, asked()),
         ?assertEqual({error, enetunreach}, erx_net:add_route({1, 1, 1, 1}, 32, {172, 16, 0, 1}))
     end).
+
+%% --- route get -------------------------------------------------------------------
+
+%% erx_net:route/1 answers the route a destination's packets take, read from the
+%% configuration snapshot: a destination on a subnet its connected route, a remote one
+%% the first lease's default until root's default ranks ahead of it, a manual host route
+%% its own row. It asks no interface: the stand-ins get no message of any kind.
+route_get_answers_the_route_the_way_takes_test() ->
+    with_leases(fun(_) -> ok end, fun(Wlan, Genet) ->
+        ?assertEqual({ok, #{prefix => {10, 0, 0, 0}, plen => 24, gateway => none, ifname => genet0,
+                            source => connected}}, erx_net:route({10, 0, 0, 9})),
+        ?assertEqual({ok, #{prefix => {0, 0, 0, 0}, plen => 0, gateway => {10, 0, 0, 1}, ifname => genet0,
+                            source => dhcp}}, erx_net:route({8, 8, 8, 8})),
+        Host = manual(wlan0, <<1, 1, 1, 1>>, 32, ?WLAN_GW),
+        Default = manual(wlan0, <<0:32>>, 0, <<192, 168, 1, 2>>),
+        ?assert(erx_net_tables:claim_route(Wlan, Host)),
+        ?assert(erx_net_tables:claim_route(Wlan, Default)),
+        ok = erx_net_tables:publish_routes(Wlan, lease(wlan0, ?WLAN_ADDR, ?WLAN_GW) ++ [Host, Default]),
+        ?assertEqual({ok, #{prefix => {1, 1, 1, 1}, plen => 32, gateway => {192, 168, 1, 1}, ifname => wlan0,
+                            source => manual}}, erx_net:route({1, 1, 1, 1})),
+        ?assertEqual({ok, #{prefix => {0, 0, 0, 0}, plen => 0, gateway => {192, 168, 1, 2}, ifname => wlan0,
+                            source => manual}}, erx_net:route({8, 8, 8, 8})),
+        ?assertEqual(none, asked()),
+        ?assertEqual({message_queue_len, 0}, process_info(Wlan, message_queue_len)),
+        ?assertEqual({message_queue_len, 0}, process_info(Genet, message_queue_len))
+    end).
+
+%% A destination no route reaches is enetunreach; a stack address is its host route on the
+%% loopback interface, as FreeBSD answers lo0 for one, never the subnet route that the
+%% table's lookup alone would give.
+route_get_unreachable_and_stack_address_test() ->
+    with_leases(fun(_) -> ok end, fun(Wlan, Genet) ->
+        Lo = loopback(),
+        ok = erx_net_tables:publish_routes(Wlan, [hd(lease(wlan0, ?WLAN_ADDR, ?WLAN_GW))]),
+        ok = erx_net_tables:publish_routes(Genet, [hd(lease(genet0, ?GENET_ADDR, ?GENET_GW))]),
+        ?assertEqual({error, enetunreach}, erx_net:route({8, 8, 8, 8})),
+        ?assertEqual({ok, #{prefix => {10, 0, 0, 20}, plen => 32, gateway => none, ifname => lo0,
+                            source => connected}}, erx_net:route({10, 0, 0, 20})),
+        ?assertEqual(none, asked()),
+        exit(Lo, kill)
+    end).
+
+%% A destination that is not an IPv4 address tuple is einval and reads nothing.
+route_get_malformed_is_einval_test() ->
+    with_leases(fun(_) -> ok end, fun(_Wlan, _Genet) ->
+        [?assertEqual({error, einval}, erx_net:route(Dst))
+         || Dst <- [{1, 1, 1}, {1, 1, 1, 256}, {1, 1, 1, -1}, {0, 0, 0, 0, 0, 0, 0, 1}, <<8, 8, 8, 8>>,
+                    "8.8.8.8", foo, {a, b, c, d}]]
+    end).
+
+%% The loopback interface and its address.
+loopback() ->
+    Lo = idle(),
+    Iface = #{name => lo0, pid => Lo, link => none, lladdr => none, mtu => 16384, mtu6 => 16384,
+              hlim => 64, finish => none, driver => none},
+    true = ets:insert(erx_net_ifs, {lo0, Lo, Iface}),
+    true = ets:insert(erx_net_addrs, {{Lo, <<127, 0, 0, 1>>}, Lo, 0,
+                                      #{addr => <<127, 0, 0, 1>>, plen => 8, ifname => lo0, flags => []}}),
+    Lo.
+
+%% Over random tables and destinations, route get's interface and gateway are those the
+%% path every sender builds chooses (erx_net_frame:path/3), and it is enetunreach exactly
+%% where the path is. A path refused for its source or a broadcast's permission still has
+%% its route: route get stops before those, and only its interface is compared, with the
+%% way's. Every outcome, and a stack address, a gateway route and an on-link one, occur
+%% among the draws, so the property is never met vacuously.
+route_get_agrees_with_the_path_property_test() ->
+    with_leases(fun(_) -> ok end, fun(Wlan, Genet) ->
+        Lo = loopback(),
+        rand:seed(exsss, {17, 29, 31}),
+        Seen = lists:usort([agrees(Wlan, Genet) || _ <- lists:seq(1, 300)]),
+        exit(Lo, kill),
+        ?assertEqual([gateway, loopback, on_link, refused, unreachable], Seen)
+    end).
+
+agrees(Wlan, Genet) ->
+    ok = erx_net_tables:publish_routes(Wlan, []),
+    ok = erx_net_tables:publish_routes(Genet, []),
+    Tables = [{wlan0, Wlan, random_routes(wlan0, Wlan, ?WLAN_ADDR)},
+              {genet0, Genet, random_routes(genet0, Genet, ?GENET_ADDR)}],
+    [ok = erx_net_tables:publish_routes(Pid, Rows) || {_, Pid, Rows} <- Tables],
+    Dst = pick([?WLAN_ADDR, ?GENET_ADDR, <<127, 0, 0, 1>>, random_addr(), random_addr(),
+                <<192, 168, 1, (rand:uniform(256) - 1)>>, <<10, 0, 0, (rand:uniform(256) - 1)>>,
+                <<255, 255, 255, 255>>, <<224, 0, 0, 1>>]),
+    {_Gen, Snap} = erx_net_tables:configuration(),
+    <<A, B, C, D>> = Dst,
+    case {erx_net:route({A, B, C, D}), erx_net_frame:path(Dst, #{}, Snap)} of
+        {{error, enetunreach}, {error, enetunreach}} ->
+            unreachable;
+        {{ok, #{ifname := Ifname} = Route}, {ok, #{iface := #{name := Ifname}} = Path}} ->
+            hop(Route, Path, Dst);
+        {{ok, #{ifname := Ifname}}, {error, Refused}} when Refused =:= eaddrnotavail; Refused =:= eacces ->
+            {ok, #{iface := #{name := Ifname}}} = erx_net_frame:way(Dst, none, #{}, Snap),
+            refused;
+        Other ->
+            ?assertEqual({Dst, agree}, {Dst, Other})
+    end.
+
+%% The gateway both ways: a route on the link sends to Dst itself, and a gateway route to
+%% its gateway, unless the destination fixes the link address (a broadcast or multicast).
+hop(#{gateway := none, ifname := lo0}, #{next_hop := Dst, loopback := true}, Dst) ->
+    loopback;
+hop(#{gateway := none}, #{next_hop := Dst}, Dst) ->
+    on_link;
+hop(#{gateway := Gateway}, #{next_hop := Hop, link := neighbour}, _Dst) ->
+    ?assertEqual(Gateway, address(Hop)),
+    gateway;
+hop(#{gateway := Gateway}, #{next_hop := Dst, link := {fixed, _}}, Dst) when Gateway =/= none ->
+    on_link.
+
+%% An interface's connected route, and a random few of the other sources, prefixes and
+%% gateways; manual rows only where the claim wins.
+random_routes(Name, Pid, Addr) ->
+    Connected = hd(lease(Name, Addr, none)),
+    Gw = <<(binary:part(Addr, 0, 3))/binary, (rand:uniform(254))>>,
+    Rows = [#{prefix => erx_net_addr:masked(random_addr(), Plen), plen => Plen, ifname => Name,
+              gateway => pick([none, Gw]), metric => rand:uniform(3) - 1,
+              source => pick([dhcp, static, manual])}
+            || _ <- lists:seq(1, rand:uniform(4) - 1), Plen <- [pick([0, 8, 16, 24, 32])]],
+    [Connected | [Row || Row <- Rows, claimed(Pid, Row)]].
+
+claimed(Pid, #{source := manual} = Row) -> erx_net_tables:claim_route(Pid, Row);
+claimed(_Pid, _Row) -> true.
+
+random_addr() -> <<(rand:uniform(256) - 1), (rand:uniform(256) - 1), (rand:uniform(256) - 1), (rand:uniform(256) - 1)>>.
+
+pick(List) -> lists:nth(rand:uniform(length(List)), List).
+
+address(<<A, B, C, D>>) -> {A, B, C, D}.

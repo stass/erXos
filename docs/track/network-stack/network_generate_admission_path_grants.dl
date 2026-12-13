@@ -3,8 +3,16 @@ item(id: :network_generate_admission_path_grants, title: "network, `erx_net_admi
     network, `erx_net_admit` ([design-network-stack.md](design-network-stack.md#the-grants-contract)):
     generate the admission path of grants and sockets from `abi/services/net.txt`. The module is
     hand-written with the generated module's exact signature, since no generator over `abi/services`
-    emits an Erlang admission module.
+    emits an Erlang admission module. Its twin on the client side, `erx_sock_admit`'s reply types, is
+    hand-written alike, and `abi/services/net.txt` declares no operation at all ("Their operations are
+    the socket protocol's own messages, which no facet row names"), where
+    [design-network-stack.md](design-network-stack.md#the-grant) says the schema declares every operation
+    and its `route get` text says it declares `{route, Dst}` with the others. An operation is therefore
+    three hand edits that must agree (`erx_net_admit`'s `grant/1`, `erx_sock_admit`'s `reply_type/1` and
+    `erx_inet`'s request type), with the admission fuzz target's oracle a fourth copy that checks them.
     """).
   see(target: "docs/design-network-stack.md#the-grants-contract").
+  see(target: "docs/design-network-stack.md#the-grant").
+  see(target: "abi/services/net.txt").
   tag(name: :stopgap_replacement).
 }

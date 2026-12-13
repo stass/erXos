@@ -74,6 +74,13 @@ the grant's start with `{error, badarg}`.
 address, MTU, link state, configuration and addresses as erx_net:interfaces/0 gives them,
 which any holder of the grant may read, as FreeBSD's ifconfig shows them to any user.
 
+**Routes.** `{route, Dst}` is `route get`: it answers `{ok, #{prefix, plen, gateway,
+ifname, source}}`, the route row erx_net_frame:way/4 chose for `Dst`, or
+`{error, enetunreach}`, as erx_net:route/1 reads it from the configuration snapshot,
+the interface named as `interfaces` names it. It calls no interface and changes
+nothing, and any holder of the grant may ask, as any FreeBSD user may send `RTM_GET`
+(docs/design-network-stack.md, "Routes root adds").
+
 **Resolver.** `resolver` answers `{ok, #{nameservers := [{Ip, 53}], search :=
 [binary()]}}`, the name servers and search list of the interfaces' rows
 (erx_net:interfaces/0), and changes nothing. `watch_resolver` answers the same and
@@ -313,6 +320,8 @@ act(counts, _From, #{unknown := Unknown, refused := Refused} = S) ->
     {reply, #{unknown => Unknown, refused => Refused}, S};
 act(interfaces, _From, S) ->
     {reply, interfaces(), S};
+act({route, Dst}, _From, S) ->
+    {reply, route(Dst), S};
 act(resolver, _From, S) ->
     {reply, {ok, resolver()}, S};
 act(watch_resolver, {Pid, _}, #{subscriber := Old} = S) ->
@@ -395,6 +404,12 @@ interfaces() ->
     case erx_net:interfaces() of
         {ok, Ifs} -> {ok, [(maps:with([lladdr, mtu, link, config, addrs], If))#{name => name(Name)}
                            || #{name := Name} = If <- Ifs]};
+        {error, _} = Error -> Error
+    end.
+
+route(Dst) ->
+    case erx_net:route(Dst) of
+        {ok, #{ifname := Name} = Route} -> {ok, Route#{ifname := name(Name)}};
         {error, _} = Error -> Error
     end.
 

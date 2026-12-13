@@ -29,6 +29,7 @@ operations, within its bounds:
 * `{udp_open, inet, Local, Port, Opts}` and `{tcp_listen, inet, Local, Port, Opts}`: `any`
   or an IPv4 address, a port from 0, at most 64 options;
 * `{icmp_open, inet, Local}`: `any` or an IPv4 address;
+* `{route, Dst}`: an IPv4 address tuple, `route get`'s destination;
 * `interfaces`, `resolver` and `watch_resolver`.
 
 The admitted request comes back with its caller, `{ok, Request, From}`, and the caller's
@@ -122,7 +123,8 @@ here with its signatures.
 -type grant_request() :: {tcp_connect, inet, inet:ip4_address(), 1..16#ffff, list(), timeout()}
                        | {udp_open, inet, any | inet:ip4_address(), 0..16#ffff, list()}
                        | {tcp_listen, inet, any | inet:ip4_address(), 0..16#ffff, list()}
-                       | {icmp_open, inet, any | inet:ip4_address()} | interfaces | resolver | watch_resolver
+                       | {icmp_open, inet, any | inet:ip4_address()} | {route, inet:ip4_address()}
+                       | interfaces | resolver | watch_resolver
                        | {adopt, #{snd := pos_integer(), rcv := non_neg_integer()}}
                        | {reserve_buffer, reference(), snd | rcv, non_neg_integer()}
                        | {release_buffers, reference()} | counts.
@@ -182,6 +184,9 @@ grant({tcp_listen, inet, Local, Port, Opts}) ->
     local_bind(Local, Port, Opts);
 grant({icmp_open, inet, Local}) ->
     Local =:= any orelse (is_tuple(Local) andalso ?IS_IP4(Local));
+grant({route, Dst}) ->
+    %% erx-seed: net-admit-route-address
+    is_tuple(Dst) andalso ?IS_IP4(Dst);
 grant(interfaces) -> true;
 grant(resolver) -> true;
 grant(watch_resolver) -> true;

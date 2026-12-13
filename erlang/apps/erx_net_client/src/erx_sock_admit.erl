@@ -26,6 +26,11 @@ taken out of its envelope, against the reply type of the call's operation:
   `#{addr, plen}` with an IPv4 or IPv6 address tuple and a prefix length within it, and an
   IPv4 `broadcast` beside an IPv4
   address. Each interface comes back rebuilt from those keys alone;
+* `{route, Dst}`: `{ok, Route}`, a map of `prefix`, an IPv4 address tuple; `plen`, 0 to
+  32; `gateway`, an IPv4 address tuple or `none`; `ifname`, an interface name as
+  `interfaces` takes it; and `source`, `connected`, `static`, `dhcp`, `ra` or `manual`;
+  rebuilt from those keys alone. Its errors are `enetunreach`, no route reaches `Dst`,
+  and the grant's own;
 * `resolver` and `watch_resolver`: `{ok, Map}` that erx_inet:resolver_config/1 takes,
   its search domains as strings;
 * any of them: `{error, Reason}` with `Reason` from the operation's closed list.
@@ -87,7 +92,8 @@ that breaks the protocol.
 -export_type([operation/0, origin/0, kind/0, result_kind/0, check/0, push/0, end_reason/0]).
 
 -doc "An operation of the grant whose reply this module checks.".
--type operation() :: tcp_connect | tcp_listen | udp_open | icmp_open | interfaces | resolver | watch_resolver.
+-type operation() :: tcp_connect | tcp_listen | udp_open | icmp_open | route | interfaces | resolver
+                   | watch_resolver.
 
 -doc "How the grant's domain's messages arrive: bare (`local`) or in an envelope naming that domain.".
 -type origin() :: local | term().
@@ -95,7 +101,8 @@ that breaks the protocol.
 -doc """
 The check that refused a term: `operation`, an operation with no declared reply type;
 `shape`, a term of none of the reply's forms; `socket`, an open's socket that is not a
-pid of the grant's node, or an accepted connection not of its listener's; `interface`, an interface the interfaces check refuses; `reason`, an error reason outside the operation's closed list;
+pid of the grant's node, or an accepted connection not of its listener's; `interface`, an interface the interfaces check refuses;
+`route`, a route answer the route check refuses; `reason`, an error reason outside the operation's closed list;
 `resolver`, a resolver answer the resolver check refuses; `origin`, a change message
 without the grant's envelope or from another grant; `push`, a socket's push of none of
 the protocol's shapes. The socket process adds its own checks of a push: `reply`, a
@@ -103,7 +110,7 @@ reply to no request in flight; `credit`, data past the credit outstanding or sen
 past 2 MiB outstanding; `order`, data
 or `eof` after `eof`.
 """.
--type check() :: operation | shape | socket | interface | reason | resolver | origin | push | reply | credit | order.
+-type check() :: operation | shape | socket | interface | route | reason | resolver | origin | push | reply | credit | order.
 
 -doc "A socket's kind: a TCP connection, a TCP listener, a UDP datagram socket or an ICMP echo socket.".
 -type kind() :: tcp | tcp_listen | udp | icmp.
@@ -131,6 +138,8 @@ or `eof` after `eof`.
                           | ?OPEN_REASONS]).
 -define(RESOLVER_REASONS, [eacces, badarg]).
 -define(INTERFACES_REASONS, [enotconn, eacces, badarg]).
+-define(ROUTE_REASONS, [enetunreach | ?INTERFACES_REASONS]).
+-define(SOURCES, [connected, static, dhcp, ra, manual]).
 %% A datagram's or an echo request's refusals of a send: its path's (erx_net_frame:path/3,
 %% `eacces` for a broadcast destination as FreeBSD refuses one without SO_BROADCAST; udp/5,
 %% echo/5), the driver's full credit, and the socket protocol's `badarg`.
@@ -270,6 +279,7 @@ reply_type(tcp_listen) -> {ok, {socket, ?OPEN_REASONS}};
 reply_type(udp_open) -> {ok, {socket, ?OPEN_REASONS}};
 reply_type(icmp_open) -> {ok, {socket, ?OPEN_REASONS}};
 reply_type(interfaces) -> {ok, {interfaces, ?INTERFACES_REASONS}};
+reply_type(route) -> {ok, {route, ?ROUTE_REASONS}};
 reply_type(resolver) -> {ok, {resolver, ?RESOLVER_REASONS}};
 reply_type(watch_resolver) -> {ok, {resolver, ?RESOLVER_REASONS}};
 reply_type(_) -> none.
@@ -287,8 +297,9 @@ admit({_, Reasons}, _Grant, {error, Reason}) ->
 admit(_Type, _Grant, _Answer) ->
     {refused, shape}.
 
-%% What an `ok` answer carries, checked: a connection's or a datagram socket's pid.
+%% What an `ok` answer carries, checked: a socket's pid, a route, a resolver or the interfaces.
 carried(socket, Grant, Pid) -> socket(Grant, Pid);
+carried(route, _Grant, Answer) -> route(Answer);
 carried(resolver, _Grant, Answer) -> resolver(Answer);
 carried(interfaces, _Grant, Interfaces) -> interfaces(Interfaces, 0, []).
 
@@ -318,6 +329,22 @@ interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, config := 
     end;
 interface(_) ->
     error.
+
+%% route get's answer, rebuilt from its five keys.
+route(#{prefix := {A, B, C, D} = Prefix, plen := Plen, gateway := Gateway, ifname := Name, source := Source})
+  when ?IS_BYTE(A), ?IS_BYTE(B), ?IS_BYTE(C), ?IS_BYTE(D), is_integer(Plen), Plen >= 0, Plen =< 32,
+       is_binary(Name), byte_size(Name) >= 1, byte_size(Name) =< ?IFNAMSIZ, is_atom(Source) ->
+    %% erx-seed: net-sock-route-source
+    case gateway(Gateway) andalso ifname(Name) andalso lists:member(Source, ?SOURCES) of
+        true -> {ok, #{prefix => Prefix, plen => Plen, gateway => Gateway, ifname => Name, source => Source}};
+        false -> {refused, route}
+    end;
+route(_) ->
+    {refused, route}.
+
+gateway(none) -> true;
+gateway({A, B, C, D}) -> ?IS_BYTE(A) andalso ?IS_BYTE(B) andalso ?IS_BYTE(C) andalso ?IS_BYTE(D);
+gateway(_) -> false.
 
 ifname(Name) ->
     lists:all(fun(C) -> (C >= $a andalso C =< $z) orelse (C >= $A andalso C =< $Z) orelse (C >= $0 andalso C =< $9)

@@ -42,12 +42,16 @@ module ErxNetAdmitFuzz
       Seed.new(name: 'net-admit-accept-domain', fault: "an accept check without the acceptor's domain",
                from: '{accept, SockProc, _}, Grantee) -> domain(SockProc) =:= Grantee',
                to: '{accept, _SockProc, _}, _Grantee) -> true', verdict: 'request3_admitted_bad'),
+      Seed.new(name: 'net-admit-route-address', fault: "a route get check that takes any tuple as its destination",
+               from: 'is_tuple(Dst) andalso ?IS_IP4(Dst)', to: 'is_tuple(Dst)', verdict: 'request2_admitted_bad'),
       Seed.new(name: 'net-admit-mint-system', fault: 'a mint that admits the system domain as a grantee',
                from: 'Grantee =:= System', to: 'Grantee =:= -1', verdict: 'mint_admitted_bad')
     ],
     'sock' => [
       Seed.new(name: 'net-sock-ifname-bound', fault: 'an interfaces check without the name bound',
                from: 'byte_size(Name) =< ?IFNAMSIZ, ', to: '', verdict: 'answer_admitted_bad'),
+      Seed.new(name: 'net-sock-route-source', fault: 'a route answer check without the closed list of sources',
+               from: ' andalso lists:member(Source, ?SOURCES)', to: '', verdict: 'answer_admitted_bad'),
       Seed.new(name: 'net-sock-push-bound', fault: 'a datagram push check without the datagram bound',
                from: ', byte_size(Data) =< ?MAX_UDP', to: '', verdict: 'push_admitted_bad'),
       Seed.new(name: 'net-sock-credit-bound', fault: 'a send credit push check without the 2 MiB bound',

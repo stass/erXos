@@ -20,7 +20,7 @@ tools/fuzz/erx_net_admit.rb. Two targets:
 * `sock`: erx_sock_admit's answer/3, change/3, push/4 and result/2 on the
   same kind of input, as the network domain could send it. An admitted
   answer must be rebuilt of checked parts only (an interface of exactly its
-  six keys, names of 1 to 15 bytes of letters, digits, `.`, `-` and `_`, at
+  six keys, a route of its five, names of 1 to 15 bytes of letters, digits, `.`, `-` and `_`, at
   most 64 interfaces and 64 addresses each, socket pids of the grant's node
   only, accepted connections of the listener's node only, data of at most 64 pieces and 65536 bytes). A verdict that admits
   what the rules refuse prints `answer_admitted_bad`, `change_admitted_bad`,
@@ -135,6 +135,7 @@ grant_ok({icmp_open, inet, Local}) -> Local =:= any orelse ip4(Local);
 grant_ok(interfaces) -> true;
 grant_ok(resolver) -> true;
 grant_ok(watch_resolver) -> true;
+grant_ok({route, Dst}) -> ip4(Dst);
 grant_ok(_) -> false.
 
 timeout_ok(infinity) -> true;
@@ -338,7 +339,9 @@ grant_request() ->
         8 -> pick([{reserve_buffer, make_ref(), pick([snd, rcv, other]), pick([0, 1500, -1, x])},
                    {reserve_buffer, make_ref()}, {release_buffers, make_ref()}, {release_buffers, x}, counts,
                    {counts}, {reserve_buffer}]);
-        9 -> pick([interfaces, resolver, watch_resolver, {interfaces}, {resolver, 1}, 'resolver']);
+        9 -> pick([interfaces, resolver, watch_resolver, {interfaces}, {resolver, 1}, 'resolver', {route, ip()},
+                   {route, ip()}, {route, pick([x, {1, 2, 3}, <<8, 8, 8, 8>>, {0, 0, 0, 0, 0, 0, 0, 1}])}, {route},
+                   {route, ip(), x}, route]);
         10 -> garbage();
         _ -> {tcp_connect, inet, ip(), port(1), options(), timeout_value()}
     end.
@@ -372,7 +375,8 @@ deep(Depth) -> lists:foldl(fun(_, Acc) -> [Acc] end, [], lists:seq(1, Depth)).
 %% --- the grant's answers and the socket's messages -------------------------------
 
 answer() ->
-    Operation = pick([tcp_connect, udp_open, icmp_open, interfaces, interfaces, interfaces, resolver, watch_resolver,
+    Operation = pick([tcp_connect, udp_open, icmp_open, interfaces, interfaces, interfaces, route, route, route,
+                      resolver, watch_resolver,
                       counts, bogus]),
     Grant = pick([self(), pid(other_node(), 1)]),
     Answer = answer_value(Operation, Grant),
@@ -382,11 +386,12 @@ answer() ->
 answer_value(Operation, Grant) ->
     Natural = case Operation of
                   interfaces -> interfaces;
+                  route -> route;
                   Resolver when Resolver =:= resolver; Resolver =:= watch_resolver -> resolver;
                   _ -> socket
               end,
     case rand:uniform(14) of
-        1 -> {ok, ok_value(pick([socket, interfaces, resolver]), Grant)};
+        1 -> {ok, ok_value(pick([socket, interfaces, route, resolver]), Grant)};
         2 -> {error, reason()};
         3 -> {error, reason()};
         4 -> garbage();
@@ -399,6 +404,8 @@ ok_value(socket, Grant) ->
           {global, sock}, {via, global, sock}, {erx_net_grant, node()}, "pid", make_ref()]);
 ok_value(interfaces, _Grant) ->
     interfaces();
+ok_value(route, _Grant) ->
+    route_map();
 ok_value(resolver, _Grant) ->
     resolver_map().
 
@@ -423,6 +430,7 @@ reply_type(tcp_connect) -> {socket, connect_reasons()};
 reply_type(udp_open) -> {socket, open_reasons()};
 reply_type(icmp_open) -> {socket, open_reasons()};
 reply_type(interfaces) -> {interfaces, [enotconn, eacces, badarg]};
+reply_type(route) -> {route, [enetunreach, enotconn, eacces, badarg]};
 reply_type(resolver) -> {resolver, [eacces, badarg]};
 reply_type(watch_resolver) -> {resolver, [eacces, badarg]};
 reply_type(_) -> none.
@@ -460,6 +468,11 @@ carried(interfaces, _Grant, Value) ->
         {ok, Interfaces} -> {ok, {ok, Interfaces}};
         error -> {refused, interface}
     end;
+carried(route, _Grant, Value) ->
+    case expected_route(Value) of
+        {ok, Route} -> {ok, {ok, Route}};
+        error -> {refused, route}
+    end;
 carried(resolver, _Grant, Value) ->
     case erx_inet:resolver_config(Value) of
         {ok, Resolver} -> {ok, {ok, Resolver}};
@@ -489,6 +502,16 @@ expected_interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, c
         false -> error
     end;
 expected_interface(_) ->
+    error.
+
+%% route get's answer the rules admit, rebuilt of its five keys alone.
+expected_route(#{prefix := Prefix, plen := Plen, gateway := Gateway, ifname := Name, source := Source}) ->
+    case ip4(Prefix) andalso within(Plen, 0, 32) andalso (Gateway =:= none orelse ip4(Gateway))
+        andalso valid_name(Name) andalso lists:member(Source, [connected, static, dhcp, ra, manual]) of
+        true -> {ok, #{prefix => Prefix, plen => Plen, gateway => Gateway, ifname => Name, source => Source}};
+        false -> error
+    end;
+expected_route(_) ->
     error.
 
 valid_name(Name) ->
@@ -528,6 +551,23 @@ expected_addr(#{addr := Ip, plen := Plen} = Addr) when is_tuple(Ip) ->
     end;
 expected_addr(_) ->
     error.
+
+%% A route answer, sound in most draws, else with one key off its rules or missing.
+route_map() ->
+    Route = #{prefix => pick([{0, 0, 0, 0}, {10, 0, 2, 0}, {1, 1, 1, 1}]), plen => pick([0, 24, 32]),
+              gateway => pick([none, {10, 0, 2, 2}]), ifname => pick([<<"wlan0">>, <<"lo0">>]),
+              source => pick([connected, static, dhcp, ra, manual])},
+    case rand:uniform(12) of
+        1 -> Route#{prefix := pick([{256, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}, {1, 2, 3}, x, <<0:32>>])};
+        2 -> Route#{plen := pick([33, -1, 24.0, x])};
+        3 -> Route#{gateway := pick([{1, 2, 3}, {1, 2, 3, 256}, gateway, <<10, 0, 2, 2>>])};
+        4 -> Route#{ifname := name(free)};
+        5 -> Route#{source := pick([kernel, "manual", <<"dhcp">>, 1])};
+        6 -> maps:remove(pick(maps:keys(Route)), Route);
+        7 -> Route#{extra => garbage()};
+        8 -> pick([[Route], {Route}, ok]);
+        _ -> Route
+    end.
 
 %% Lists at the bound of 64 hold only sound interfaces, so that the bound alone decides them.
 %% Of the shorter ones half have sound fields and the addresses, if any, to decide them.

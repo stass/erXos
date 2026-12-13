@@ -78,6 +78,33 @@ class ErxNetAddrRouteTest < Minitest::Test
     end
   end
 
+  # The seeded failures of route get (docs/design-network-stack.md, "Routes root adds",
+  # Tests), each failing the case named.
+  ROUTE_GET_FAULTS = {
+    # An answer from the table's lookup alone: a stack address gets its subnet route, not
+    # its host route on the loopback interface.
+    from_the_lookup: [
+      'case erx_net_frame:way(Dst, none, #{}, Snap) of',
+      'case case erx_net_route:lookup(Dst, erx_net_frame:routes(Snap)) of {ok, R} -> {ok, #{route => R}}; ' \
+      'none -> {error, enetunreach} end of',
+      /route_get_unreachable_and_stack_address.*route_get_agrees_with_the_path|route_get_agrees_with_the_path.*route_get_unreachable_and_stack_address/m
+    ],
+    # An answer that asks the interfaces, as one built through interfaces/0 does.
+    asking_the_interfaces: [
+      '{ok, D} -> on_configuration(fun(Snap) -> route_on(D, Snap) end);',
+      '{ok, D} -> _ = [P ! {admin, status} || {_, P} <- erx_net_tables:interfaces()], ' \
+      'on_configuration(fun(Snap) -> route_on(D, Snap) end);',
+      /route_get_answers_the_route_the_way_takes/
+    ]
+  }.freeze
+
+  ROUTE_GET_FAULTS.each do |name, (from, to, failing)|
+    define_method("test_seeded_fault_fails_route_get_#{name}") do
+      output = refute_erx_net_eunit(:erx_net_tables_tests, fault: { 'erx_net' => [from, to] })
+      assert_match(failing, output)
+    end
+  end
+
   # A route row that takes a fresh moment each time it is published moves behind the
   # other interface's at every renewal.
   def test_republished_route_losing_its_place_is_caught

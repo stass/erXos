@@ -19,10 +19,13 @@ development host", "Addresses and routes"):
   out, since it no longer exists;
 * `add_route/3` and `delete_route/2,3` add and delete the routes root adds
   (docs/design-network-stack.md, "Routes root adds"): each chooses the interface on the
-  configuration snapshot every sender reads, and asks it, whose step decides.
+  configuration snapshot every sender reads, and asks it, whose step decides;
+* `route/1` is `route get`, the grant's `{route, Dst}`: the route a destination's packets
+  take, read from that snapshot through erx_net_frame:way/4, the choice every sender's
+  path makes, asking no interface.
 """.
 
--export([local_grant/0, mint_grant/4, interfaces/0, add_route/3, delete_route/2, delete_route/3]).
+-export([local_grant/0, mint_grant/4, interfaces/0, add_route/3, delete_route/2, delete_route/3, route/1]).
 
 -export_type([interface/0]).
 
@@ -128,6 +131,35 @@ delete_route(Prefix, Plen, Gateway) ->
     case binary_address(Gateway) of
         {ok, G} -> delete(Prefix, Plen, G);
         error -> {error, einval}
+    end.
+
+-doc """
+The route `Dst` takes (docs/design-network-stack.md, "Routes root adds", `route get`):
+the route row erx_net_frame:way/4 chose for it, as for a socket's packet, the configuration
+snapshot read once and no interface asked. A stack address answers its host route on the loopback
+interface. It stops before socket permissions, source choice and neighbour resolution,
+so it names the selection, not a promise of delivery. `enetunreach` when no route
+reaches `Dst`; `einval` for anything but an IPv4 address tuple.
+""".
+-spec route(inet:ip4_address()) ->
+          {ok, #{prefix := inet:ip4_address(), plen := 0..32, gateway := inet:ip4_address() | none,
+                 ifname := term(), source := erx_net_route:source()}}
+          | {error, einval | enetunreach | enotconn}.
+route(Dst) ->
+    case binary_address(Dst) of
+        {ok, D} -> on_configuration(fun(Snap) -> route_on(D, Snap) end);
+        error -> {error, einval}
+    end.
+
+%% Without `via` every way has a route: only a multicast sent `via` an interface has none.
+route_on(Dst, Snap) ->
+    case erx_net_frame:way(Dst, none, #{}, Snap) of
+        {ok, #{route := #{prefix := Prefix, plen := Plen, gateway := Gateway, ifname := Ifname,
+                          source := Source}}} ->
+            {ok, #{prefix => address(Prefix), plen => Plen, gateway => address(Gateway), ifname => Ifname,
+                   source => Source}};
+        {error, enetunreach} = Error ->
+            Error
     end.
 
 delete(Prefix, Plen, Gateway) ->

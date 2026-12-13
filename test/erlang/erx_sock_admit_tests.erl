@@ -30,7 +30,8 @@ answer_test_() ->
      {"an answer off the reply type is refused", fun answer_off_schema/0},
      {"an error reason off the operation's list is refused", fun answer_off_reasons/0},
      {"an operation with no reply type is refused", fun answer_unknown_operation/0},
-     {"a resolver answer passes the resolver check", fun answer_resolver/0}].
+     {"a resolver answer passes the resolver check", fun answer_resolver/0},
+     {"a route answer is rebuilt of its checked keys; any other is refused", fun answer_route/0}].
 
 open_socket_taken() ->
     Grant = self(),
@@ -82,6 +83,29 @@ answer_resolver() ->
                  erx_sock_admit:answer(watch_resolver, self(), {ok, ?ANSWER})),
     ?assertEqual({refused, resolver},
                  erx_sock_admit:answer(resolver, self(), {ok, #{nameservers => [{{10, 0, 2, 3}, 54}], search => []}})).
+
+route() -> #{prefix => {0, 0, 0, 0}, plen => 0, gateway => {10, 0, 2, 2}, ifname => <<"wlan0">>,
+           source => dhcp}.
+
+%% route get's answer: an IPv4 prefix and its length, a gateway or `none`, an interface
+%% name as the interfaces check takes it and one of the five sources, rebuilt of those
+%% keys alone; its errors are enetunreach and the grant's own.
+answer_route() ->
+    Me = self(),
+    Route = route(),
+    ?assertEqual({ok, {ok, Route}}, erx_sock_admit:answer(route, Me, {ok, Route})),
+    ?assertEqual({ok, {ok, Route}}, erx_sock_admit:answer(route, Me, {ok, Route#{extra => <<1:8000>>}})),
+    Host = Route#{prefix := {127, 0, 0, 1}, plen := 32, gateway := none, ifname := <<"lo0">>, source := connected},
+    ?assertEqual({ok, {ok, Host}}, erx_sock_admit:answer(route, Me, {ok, Host})),
+    [?assertEqual({ok, {error, Reason}}, erx_sock_admit:answer(route, Me, {error, Reason}))
+     || Reason <- [enetunreach, enotconn, eacces, badarg]],
+    ?assertEqual({refused, reason}, erx_sock_admit:answer(route, Me, {error, econnrefused})),
+    Off = [Route#{prefix := {256, 0, 0, 0}}, Route#{prefix := {0, 0, 0, 0, 0, 0, 0, 0}}, Route#{plen := 33},
+           Route#{plen := -1}, Route#{gateway := {1, 2, 3}}, Route#{gateway := gateway},
+           Route#{ifname := <<"wlan0\e[2J">>}, Route#{ifname := <<"abcdefghijklmnop">>},
+           Route#{ifname := <<>>}, Route#{ifname := wlan0}, Route#{source := kernel},
+           maps:remove(source, Route), [Route], ok],
+    [?assertEqual({refused, route}, erx_sock_admit:answer(route, Me, {ok, Bad})) || Bad <- Off].
 
 %% --- change/3 ----------------------------------------------------------------------
 

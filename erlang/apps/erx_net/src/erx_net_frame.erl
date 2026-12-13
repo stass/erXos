@@ -217,11 +217,11 @@ holds the pseudo-header's sum, not complemented. The transport's copy finishes i
 -include("erx_tcp_wire.hrl").
 -include("erx_udp_wire.hrl").
 
--export([snapshot/3, routes/1, interface_pid/2, on_link/2, addresses/1, path/3, tcp/3, tcp/4, no_template/0, template/2, cut/1,
+-export([snapshot/3, routes/1, interface_pid/2, on_link/2, addresses/1, path/3, way/4, tcp/3, tcp/4, no_template/0, template/2, cut/1,
          run_tail/2, frames/1, units/1, udp/5, ip/4, address/3, link/3, finish/1,
          finishable/2]).
 
--export_type([iface/0, zoned/0, snapshot/0, opts/0, path/0, packet/0, frame/0, delayed/0,
+-export_type([iface/0, zoned/0, snapshot/0, opts/0, path/0, way/0, packet/0, frame/0, delayed/0,
               run/0, template_cache/0]).
 
 -define(IPPROTO_TCP, 6).
@@ -278,6 +278,16 @@ broadcast destination is allowed (`broadcast`, false unless given: a socket's
 -type opts() :: #{src => erx_net_addr:addr(), via => term(), ttl => 0..255, hlim => 0..255,
                   tos => 0..255, tclass => 0..255, flow => 0..16#fffff,
                   broadcast => boolean()}.
+
+-doc """
+How a destination's packets leave, as way/4 chooses it: the interface (`iface`), the
+interface whose addresses the source is chosen among (`out`: on the loopback path the
+address's owner, not `iface`), the next hop, the link address or `neighbour` for the next hop's neighbour row, whether the
+destination is a stack address (`loopback`) or an IPv4 broadcast, and the route chosen.
+""".
+-type way() :: #{iface := iface(), out := term(), next_hop := erx_net_addr:addr(),
+                 link := {fixed, term()} | neighbour, loopback := boolean(), broadcast := boolean(),
+                 route := erx_net_route:row() | none}.
 
 -doc """
 The way to one destination. `iface` is the interface the frames leave through, `next_hop`
@@ -464,15 +474,27 @@ loopback(Ifs) ->
         [] -> error
     end.
 
-%% How the packets leave: through which interface, to which next hop, with which link
-%% address, and which interface's addresses the source is chosen among.
+-doc """
+How the packets to Dst leave, before socket permissions, source choice and neighbour
+resolution: through which interface (`iface`), which interface's addresses the source is
+chosen among (`out`), to which next hop, with which link address, and the route that chose them (`route`). `Zone` is the zone path/3 found
+for Dst, `none` for an unscoped one. path/3 builds every sender's path on it, and the
+grant's `{route, Dst}` answers from it, so `route get` names the way a socket's packet
+takes (docs/design-network-stack.md, "Routes root adds"). A stack address's route is its
+host route on the loopback interface, as FreeBSD's `ifa_maintain_loopback_route` adds
+one (`route_ifaddrs.c:156`); a multicast or the limited broadcast sent `via` an
+interface takes no route, `none`.
+""".
+-spec way(erx_net_addr:addr(), term(), opts(), snapshot()) -> {ok, way()} | {error, enetunreach}.
 way(Dst, Zone, Opts, #{ifs := Ifs, addrs := Addrs, routes := Routes}) ->
     case own(Dst, Zone, Addrs) of
         {ok, Owner} ->
             maybe
-                {ok, Lo} ?= ok_or(loopback(Ifs), enetunreach),
+                {ok, #{name := LoName} = Lo} ?= ok_or(loopback(Ifs), enetunreach),
+                Host = #{prefix => Dst, plen => 8 * byte_size(Dst), ifname => LoName, gateway => none,
+                         metric => 0, source => connected},
                 {ok, #{iface => Lo, next_hop => Dst, link => {fixed, Owner}, out => Owner,
-                       loopback => true, broadcast => false}}
+                       loopback => true, broadcast => false, route => Host}}
             end;
         none ->
             Unrouted = erx_net_addr:is_multicast(Dst) orelse Dst =:= <<16#ffffffff:32>>,
@@ -502,7 +524,7 @@ unrouted(Dst, Ifname, Ifs) ->
     case Ifs of
         #{Ifname := If} ->
             {ok, #{iface => If, next_hop => Dst, link => {fixed, link_addr(If, Dst)}, out => Ifname,
-                   loopback => false, broadcast => Dst =:= <<16#ffffffff:32>>}};
+                   loopback => false, broadcast => Dst =:= <<16#ffffffff:32>>, route => none}};
         #{} ->
             {error, enetunreach}
     end.
@@ -513,7 +535,7 @@ routed(Dst, Zone, Ifs, Addrs, Routes) ->
                  _ -> erx_net_route:lookup(Dst, Zone, Routes)
              end,
     case Lookup of
-        {ok, #{ifname := Ifname, gateway := Gateway}} when is_map_key(Ifname, Ifs) ->
+        {ok, #{ifname := Ifname, gateway := Gateway} = Route} when is_map_key(Ifname, Ifs) ->
             If = map_get(Ifname, Ifs),
             Broadcast = byte_size(Dst) =:= 4 andalso erx_net_addr:is_broadcast(Dst, Ifname, Addrs),
             Link = if
@@ -530,7 +552,7 @@ routed(Dst, Zone, Ifs, Addrs, Routes) ->
                       _ -> Dst
                   end,
             {ok, #{iface => If, next_hop => Hop, link => Link, out => Ifname, loopback => false,
-                   broadcast => Broadcast}};
+                   broadcast => Broadcast, route => Route}};
         _ ->
             {error, enetunreach}
     end.

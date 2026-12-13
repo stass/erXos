@@ -17,11 +17,12 @@ item(id: :route_control_build, title: "routes: build route add, delete and get, 
        `erx_net:add_route/3` and `delete_route/2,3` with the interface chosen as `ifa_ifwithnet` does,
        and their answers `eexist`, `ebusy`, `enospc`, `esrch`, `enetunreach`, `einval`; the ranking and
        race tests.
-    4. `route get`: the `net` grant's `{route, Dst}` operation, admitted by `erx_net_admit` and
-       checked by `erx_sock_admit` (today `erx_net_admit`'s hand-written table, beside
-       `interfaces` and `resolver`), answered from the configuration snapshot through
-       `erx_net_frame:way/4`, exported for it; the property test against `path/3` and the counting
-       test (one grant call, no interface call).
+    4. Built: `route get`, the `net` grant's `{route, Dst}` operation, admitted by `erx_net_admit`
+       and checked by `erx_sock_admit` in their hand-written tables beside `interfaces` and
+       `resolver` (network_generate_admission_path_grants), answered by `erx_net:route/1` from the
+       configuration snapshot through `erx_net_frame:way/4`, exported for it and carrying the
+       route it chose; the property test against `path/3`, the counting test (no interface
+       call), and the admission fuzz target's route requests and answers with a seed each.
     5. The control path: the `network` tree (`erx_fs`, interface `svc`, one file `ctl`) and its mint
        under `erlang/apps/erx_net/erxos`, named before the ready report; the manifest rows
        `service network` and facet `network_root` for `@session.system` in every manifest with a
@@ -37,7 +38,9 @@ item(id: :route_control_build, title: "routes: build route add, delete and get, 
     7. The shell commands: `route` (`add`, `delete`, `get`, `-n`, `-host`, `-net`, FreeBSD's lines
        and exit statuses, the refusals table, `unknown` reported once and never retried) and
        `netstat -rn` from `erx_net:interfaces/0`, with their facet declarations under the SH1
-       check; how `route` declares `network` waits on route_needs_some's answer. The host test
+       check (`route get` of a stack address answers its host route on `lo0`, which is no row
+       of the table, so `netstat -rn` lists no such route unless it adds one per address);
+       how `route` declares `network` waits on route_needs_some's answer. The host test
        counting `route add`'s three round trips.
     8. The QEMU network suite's route case (add through 10.0.2.2, `route get`, `netstat -rn`
        with `S`, delete, a user's session refused) and the Raspberry Pi 4 WiFi run's

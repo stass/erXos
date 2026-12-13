@@ -40,7 +40,7 @@ local_admitted() ->
     [?assertEqual({ok, Request, From}, erx_net_admit:request({'$gen_call', From, Request}, local))
      || Request <- [{tcp_connect, inet, {192, 0, 2, 1}, 80, [binary], 1000}, {udp_open, inet, any, 0, []},
                     {icmp_open, inet, any}, {icmp_open, inet, {10, 0, 2, 15}}, interfaces, resolver,
-                    watch_resolver]].
+                    watch_resolver, {route, {8, 8, 8, 8}}, {route, {0, 0, 0, 0}}]].
 
 grantee_admitted() ->
     From = {pid_of(?GRANTEE), [alias | ref_of(?GRANTEE)]},
@@ -89,6 +89,8 @@ bounds_refused() ->
                     {icmp_open, inet6},
                     {icmp_open, inet},
                     {icmp_open, inet, {1, 2, 3}},
+                    {route, {1, 2, 3}}, {route, {256, 0, 0, 1}}, {route, {0, 0, 0, 0, 0, 0, 0, 1}},
+                    {route, <<8, 8, 8, 8>>}, {route, "8.8.8.8"}, {route}, {route, {8, 8, 8, 8}, en0},
                     {reserve_buffer, make_ref(), snd, -1},
                     {spawn, erlang, halt}]],
     ?assertMatch({ok, _, From}, erx_net_admit:request({'$gen_call', From, {tcp_connect, inet, Ip, 80,
@@ -158,6 +160,8 @@ grant_test_() ->
       {"a call of the grantee past its bounds is answered badarg", fun remote_bounds_refused/0},
       {"a local process's call of a remote grant is left out", fun remote_bare_dropped/0},
       {"the interfaces pass the client's check", fun interfaces_checked/0},
+      {"route get answers the route and passes the client's check; a malformed one is badarg",
+       fun route_checked/0},
       {"an echo socket is its caller's, and ends with it", fun icmp_open_owned/0},
       {"an echo socket bound to an address of the machine sends from it; another is refused",
        fun icmp_open_bound/0},
@@ -206,6 +210,34 @@ remote_bare_dropped() ->
     Request = gen_server:send_request(Grant, interfaces),
     ?assertEqual(timeout, gen_server:wait_response(Request, ?QUIET)),
     ?assertEqual(#{unknown => 1, refused => 0}, erx_net_grant:counts(Grant)).
+
+%% route get answers from the configuration snapshot, the interface named as the
+%% interfaces operation names it, and calls no interface: the stand-in answers only
+%% `status`, and none reaches it.
+route_checked() ->
+    Grant = whereis(erx_net_grant),
+    [{en0, Me, _}] = ets:lookup(erx_net_ifs, en0),
+    true = ets:insert(erx_net_ifs, {en0, Me, #{name => en0, pid => Me, link => ethernet,
+                                               lladdr => <<2, 0, 0, 0, 0, 1>>, mtu => 1500, mtu6 => 1500,
+                                               hlim => 64, finish => none, driver => Me}}),
+    true = ets:insert(erx_net_addrs, {{Me, <<10, 0, 2, 15>>}, Me, 0,
+                                      #{addr => <<10, 0, 2, 15>>, plen => 24, ifname => en0, flags => []}}),
+    ok = erx_net_tables:publish_routes(Me, [#{prefix => <<10, 0, 2, 0>>, plen => 24, ifname => en0,
+                                              gateway => none, metric => 0, source => connected},
+                                            #{prefix => <<0:32>>, plen => 0, ifname => en0,
+                                              gateway => <<10, 0, 2, 2>>, metric => 0, source => dhcp}]),
+    erlang:trace(Me, true, ['receive']),
+    Answer = gen_server:call(Grant, {route, {8, 8, 8, 8}}),
+    ?assertEqual({ok, #{prefix => {0, 0, 0, 0}, plen => 0, gateway => {10, 0, 2, 2}, ifname => <<"en0">>,
+                        source => dhcp}}, Answer),
+    ?assertEqual({ok, Answer}, erx_sock_admit:answer(route, Grant, Answer)),
+    ?assertEqual({error, badarg}, gen_server:call(Grant, {route, {10, 0, 2}})),
+    ?assertEqual(#{unknown => 0, refused => 1}, erx_net_grant:counts(Grant)),
+    erlang:trace(Me, false, ['receive']),
+    %% The trace flag off, a trace message still on its way arrives before this reply.
+    _ = erlang:trace_delivered(Me),
+    receive {trace_delivered, Me, _} -> ok end,
+    receive {trace, Me, 'receive', Message} -> ?assertEqual(none, Message) after 0 -> ok end.
 
 interfaces_checked() ->
     Answer = gen_server:call(erx_net_grant, interfaces),
