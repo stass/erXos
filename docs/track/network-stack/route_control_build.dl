@@ -12,7 +12,8 @@ item(id: :route_control_build, title: "routes: build route add, delete and get, 
        interface, and `erx_net_if:route/2`; route rows carry `source`. Until piece 3, the interface
        publishes its manual rows under the learnt key `{Pid, Prefix, Plen}`, so a manual route and a
        learnt one of the same prefix on one interface share one `erx_net_routes` key, and which of
-       the two the row holds is not defined (`ets:insert/2` of a list with a repeated key).
+       the two the row holds is not defined (`ets:insert/2` of a list with a repeated key), so
+       nothing may call `erx_net_if:route/2` before piece 3's key lands.
     3. The table and its ranking (`erx_net_tables`, `erx_net_route`): manual rows keyed by prefix and
        length alone, claimed by `insert_new`; the ranking subnet route, then manual, then metric,
        then install stamp, which builds on network_stack_route_ranking and

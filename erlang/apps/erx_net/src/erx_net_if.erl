@@ -80,7 +80,8 @@ admin(If, Request) ->
 -doc """
 Adds or deletes a route root adds on the interface (docs/design-network-stack.md, "Routes
 root adds"), answered once the interface has published the change, or refused having
-changed nothing.
+changed nothing. The caller exits if the interface ends first; the portable API that
+calls it answers that `enetunreach`.
 """.
 -spec route(pid(), erx_net_if_core:route_request()) ->
           ok | {error, einval | enetunreach | eexist | enospc | esrch | ebusy}.
@@ -315,8 +316,8 @@ perform({dhcp, _Msg}, #state{dhcp = none} = S) ->
 perform({reply, From, Reply}, S) ->
     gen_server:reply(From, Reply),
     S;
-perform({route_dropped, Route, Reason}, S) ->
-    logger:notice("~ts", [erx_net_if_core:dropped_line(Route, Reason)]),
+perform({route_log, Log}, S) ->
+    logger:notice("~ts", [erx_net_if_core:route_line(Log)]),
     S;
 %% A completed handshake starts its connection (erx_tcp_conn:accept/1), which the interface
 %% never waits on; a listener with no accept credit left has it refused with the RST of

@@ -73,7 +73,7 @@ published_manual(Actions) ->
     [{P, L, G} || #{prefix := P, plen := L, gateway := G, source := manual} <- Routes].
 
 dropped(Actions) ->
-    [{P, L, G, Reason} || {route_dropped, #{prefix := P, plen := L, gateway := G}, Reason} <- Actions].
+    [{P, L, G, Reason} || {route_log, {dropped, #{prefix := P, plen := L, gateway := G}, Reason}} <- Actions].
 
 %% --- Adds ------------------------------------------------------------------------
 
@@ -133,7 +133,10 @@ sixty_four_routes_and_no_more_test() ->
     Core = lists:foldl(fun(N, C) -> added(route(<<10, 0, N, 0>>, 24, ?GW), C) end,
                        bound(), lists:seq(1, 64)),
     ?assertEqual(64, length(manual(Core))),
-    ?assertEqual(enospc, refused(route(<<10, 0, 65, 0>>, 24, ?GW), Core)),
+    {Core, [{route_log, Full}, {reply, f, {error, enospc}}]} =
+        step({route, {add, route(<<10, 0, 65, 0>>, 24, ?GW)}, f}, Core),
+    ?assertEqual("route: refused 10.0.65.0/24 via 192.168.9.1 on wlan0: 64 manual routes held",
+                 erx_net_if_core:route_line(Full)),
     %% A delete frees its place.
     {Freed, [_, {reply, f, ok}]} = deleted(#{prefix => <<10, 0, 1, 0>>, plen => 24}, Core),
     ?assertEqual(64, length(manual(added(route(<<10, 0, 65, 0>>, 24, ?GW), Freed)))).
@@ -160,6 +163,12 @@ delete_of_a_route_not_in_the_table_is_esrch_test() ->
                  deleted(#{prefix => <<1, 1, 1, 0>>, plen => 24}, Core)),
     ?assertMatch({_, [{reply, f, {error, esrch}}]},
                  deleted(#{prefix => <<1, 1, 1, 1>>, plen => 32}, bound())).
+
+malformed_deletes_are_invalid_test() ->
+    Core = added(host_route(), bound()),
+    [?assertMatch({Core, [{reply, f, {error, einval}}]}, deleted(Spec, Core))
+     || Spec <- [#{prefix => ?HOST, plen => 32, gateway => none}, #{prefix => ?HOST, plen => 33},
+                 #{prefix => <<1, 1, 1>>, plen => 24}, #{plen => 32}, [?HOST, 32]]].
 
 delete_of_the_subnet_route_is_busy_test() ->
     Core = bound(),
@@ -298,10 +307,11 @@ trailing_zeros(M) -> length(lists:takewhile(fun(B) -> M band (1 bsl B) =:= 0 end
 
 the_dropped_line_names_the_route_and_why_test() ->
     {_, Actions} = step({dhcp, unconfigure}, added(host_route(), bound())),
-    [{route_dropped, Row, Reason}] = [A || {route_dropped, _, _} = A <- Actions],
+    [{route_log, {dropped, Row, Reason} = Log}] = [A || {route_log, _} = A <- Actions],
     ?assertEqual("route: dropped 1.1.1.1/32 via 192.168.9.1 on wlan0: gateway off-link",
-                 erx_net_if_core:dropped_line(Row, Reason)),
+                 erx_net_if_core:route_line(Log)),
     ?assertEqual("route: dropped 192.168.0.0/16 via 192.168.9.1 on wlan0: prefix is the subnet's",
-                 erx_net_if_core:dropped_line(Row#{prefix := <<192, 168, 0, 0>>, plen := 16}, subnet)),
+                 erx_net_if_core:route_line({dropped, Row#{prefix := <<192, 168, 0, 0>>, plen := 16}, subnet})),
     ?assertEqual("route: dropped 1.1.1.1/32 via 192.168.9.1 on wlan0: gateway is a local address",
-                 erx_net_if_core:dropped_line(Row, gateway_local)).
+                 erx_net_if_core:route_line({dropped, Row, gateway_local})),
+    ?assertEqual(gateway_off_link, Reason).

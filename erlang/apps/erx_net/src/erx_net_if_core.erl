@@ -46,7 +46,7 @@ rule a leased route passes (erx_net_route:destination/3), and its gateway is on 
 their subnets and not one of them. `{route, {add, Route}, From}` asks it of the new
 route; every change of the addresses goes through `readdress/3`, which asks it again of
 each manual route against the new addresses and keeps exactly those it admits, in the
-step and the publication that change the addresses, with a `route_dropped` action for
+step and the publication that change the addresses, with a `route_log` action for
 each route it drops. Nothing that replaces the learnt list touches `manual`, so a renewal
 keeps it. An interface holds at most 64 manual routes.
 
@@ -69,10 +69,10 @@ it while it asks.
 -include("erx_udp_wire.hrl").
 -include("erx_tcp_wire.hrl").
 
--export([new/1, step/3, view/1, next_deadline/1, dropped_line/2]).
+-export([new/1, step/3, view/1, next_deadline/1, route_line/1]).
 
 -export_type([core/0, config/0, context/0, event/0, action/0, rows/0, status/0,
-              route_request/0, drop_reason/0]).
+              route_request/0, drop_reason/0, route_log/0]).
 
 -define(PROTO_UDP, 17).
 -define(DHCP_CLIENT_PORT, 68).
@@ -121,7 +121,7 @@ and its burst.
     | {dhcp, {reply, #dhcp4{}} | {link, up | down}}
     | {accept, erx_net_input:entry(), erx_tcp_syncache:conn(), erx_tcp_syncache:handshake(),
        erx_tcp:segment(), erx_net_rand:gen()}  % a completed handshake, for the listener
-    | {route_dropped, erx_net_route:row(), drop_reason()} % a manual route the new addresses refused
+    | {route_log, route_log()}                       % a line for the network domain's log
     | {reply, From :: term(), Reply :: term()}.
 
 -doc """
@@ -141,11 +141,17 @@ subnet of the addresses (`gateway_off_link`) or one of them (`gateway_local`).
 -type drop_reason() :: reserved | subnet | gateway_off_link | gateway_local.
 
 -doc """
+What the network domain's log notes of the routes root adds: a manual route an address
+change dropped and why, and an add refused because the interface holds 64, which the
+answer `enospc` alone does not name.
+""".
+-type route_log() :: {dropped, erx_net_route:row(), drop_reason()} | {full, erx_net_route:row()}.
+
+-doc """
 What the `status` request answers, netadmin's view of the interface: its name, link-layer
 address and MTU; the driver's latest link state; whether its IPv4 configuration is static
 or from DHCP; its addresses in the order it added them and its routes, learnt then
-manual; and the name
-servers and search list of its lease, empty without one.
+manual; and the name servers and search list of its lease, empty without one.
 """.
 -type status() :: #{name := term(), lladdr := <<_:48>> | none, mtu := pos_integer(),
                     link := up | down, config := static | dhcp,
@@ -298,7 +304,8 @@ step({admin, Request, From}, Core, _Ctx) ->
 step({route, Request, From}, Core0, _Ctx) ->
     case route(Request, Core0) of
         {ok, Core} -> {Core, [publish(Core), {reply, From, ok}]};
-        {error, _} = Refused -> {Core0, [{reply, From, Refused}]}
+        {error, Errno} -> {Core0, [{reply, From, {error, Errno}}]};
+        {error, Errno, Log} -> {Core0, [{route_log, Log}, {reply, From, {error, Errno}}]}
     end;
 step({drop, Reason}, Core, _Ctx) when is_atom(Reason) ->
     {count(Reason, Core), []};
@@ -566,7 +573,7 @@ configure(Addr, Plen, Routes, #core{name = Name, medium = Medium, order = Order}
 
 %% The one way the addresses change: they and the learnt routes are replaced, and each
 %% manual route is judged again against the new addresses, kept exactly when they admit
-%% it, with a route_dropped action for each one dropped. The learnt routes take the
+%% it, with a route_log action for each one dropped. The learnt routes take the
 %% source of the configuration.
 readdress(Addrs, Routes, #core{name = Name, dhcp = Dhcp, manual = Manual} = Core) ->
     Source = case Dhcp of true -> dhcp; false -> static end,
@@ -574,7 +581,7 @@ readdress(Addrs, Routes, #core{name = Name, dhcp = Dhcp, manual = Manual} = Core
     {Core#core{addrs = Addrs,
                routes = [R#{ifname => Name, metric => 0, source => Source} || R <- Routes],
                manual = [Route || {Route, ok} <- Judged]},
-     [{route_dropped, Route, Reason} || {Route, {refused, Reason}} <- Judged]}.
+     [{route_log, {dropped, Route, Reason}} || {Route, {refused, Reason}} <- Judged]}.
 
 broadcast(<<Net:32>>, Plen) ->
     <<(Net bor ((1 bsl (32 - Plen)) - 1)):32>>.
@@ -662,34 +669,41 @@ arp_action({conflict, _Ip, _Mac}, _Core) ->
 
 %% --- Routes root adds --------------------------------------------------------------
 
+%% A request of the shape route_request() is answered with its destination masked, as
+%% FreeBSD's table masks it (route_ctl.c:949); any other is einval.
 route({add, #{prefix := <<_:32>> = Prefix, plen := Plen, gateway := <<_:32>> = Gateway}}, Core)
   when is_integer(Plen), Plen >= 0, Plen =< 32 ->
-    add(#{prefix => erx_net_addr:masked(Prefix, Plen), plen => Plen, gateway => Gateway}, Core);
+    Masked = erx_net_addr:masked(Prefix, Plen),
+    add_route(#{prefix => Masked, plen => Plen, gateway => Gateway}, Core);
 route({delete, #{prefix := <<_:32>> = Prefix, plen := Plen} = Spec}, Core)
   when is_integer(Plen), Plen >= 0, Plen =< 32 ->
+    Masked = erx_net_addr:masked(Prefix, Plen),
     case Spec of
-        #{gateway := <<_:32>> = Gateway} -> delete(erx_net_addr:masked(Prefix, Plen), Plen, Gateway, Core);
+        #{gateway := <<_:32>> = Gateway} -> delete_route(Masked, Plen, Gateway, Core);
         #{gateway := _} -> {error, einval};
-        #{} -> delete(erx_net_addr:masked(Prefix, Plen), Plen, any, Core)
+        #{} -> delete_route(Masked, Plen, any, Core)
     end;
 route(_Request, _Core) ->
     {error, einval}.
 
 %% A route the addresses admit, of a prefix no manual route holds, within the limit; the
 %% learnt routes of its prefix stay, and the table ranks the manual one ahead of them.
-add(#{prefix := Prefix, plen := Plen} = Route, #core{name = Name, addrs = Addrs, manual = Manual} = Core) ->
+add_route(#{prefix := Prefix, plen := Plen} = Route0,
+          #core{name = Name, addrs = Addrs, manual = Manual} = Core) ->
+    Route = Route0#{ifname => Name, metric => 0, source => manual},
     Held = [R || #{prefix := P, plen := L} = R <- Manual, {P, L} =:= {Prefix, Plen}],
     case admit(Route, Addrs) of
         {refused, Reason} -> {error, refusal(Reason)};
         ok when Held =/= [] -> {error, eexist};
-        ok when length(Manual) >= ?MANUAL_MAX -> {error, enospc};
-        ok -> {ok, Core#core{manual = Manual ++ [Route#{ifname => Name, metric => 0, source => manual}]}}
+        ok when length(Manual) >= ?MANUAL_MAX -> {error, enospc, {full, Route}};
+        ok -> {ok, Core#core{manual = Manual ++ [Route]}}
     end.
 
 %% The route of exactly Prefix/Plen, through Gateway unless it is `any`, that the interface
 %% ranks first: an address's subnet route follows its address and is busy; then the manual
 %% route; then the learnt one, which comes back when the interface is configured again.
-delete(Prefix, Plen, Gateway, #core{addrs = Addrs, routes = Routes, manual = Manual} = Core) ->
+delete_route(Prefix, Plen, Gateway,
+             #core{addrs = Addrs, routes = Routes, manual = Manual} = Core) ->
     Subnets = subnets(Addrs),
     Matches = fun(#{prefix := P, plen := L, gateway := G}) ->
                       {P, L} =:= {Prefix, Plen} andalso (Gateway =:= any orelse G =:= Gateway)
@@ -707,7 +721,7 @@ delete(Prefix, Plen, Gateway, #core{addrs = Addrs, routes = Routes, manual = Man
 
 %% Whether addresses Addrs can carry a manual route: its destination passes the rule a
 %% leased route passes, and its gateway is on one of their subnets and not one of them.
-%% `add` asks it of a new route and `readdress/3` of every manual route at each change of
+%% `add_route` asks it of a new route and `readdress/3` of every manual route at each change of
 %% the addresses.
 admit(#{prefix := Prefix, plen := Plen, gateway := Gateway}, Addrs) ->
     Subnets = subnets(Addrs),
@@ -732,14 +746,17 @@ refusal(gateway_off_link) -> enetunreach;
 refusal(subnet) -> eexist.
 
 -doc """
-The log line for a manual route an address change dropped, naming the route, its
-interface and why: `route: dropped 1.1.1.1/32 via 192.168.9.1 on wlan0: gateway
-off-link`.
+The log line of a `route_log` action, naming the route, its interface and why:
+`route: dropped 1.1.1.1/32 via 192.168.9.1 on wlan0: gateway off-link`, or
+`route: refused 1.1.1.1/32 via 192.168.9.1 on wlan0: 64 manual routes held`.
 """.
--spec dropped_line(erx_net_route:row(), drop_reason()) -> string().
-dropped_line(#{prefix := Prefix, plen := Plen, gateway := Gateway, ifname := Name}, Reason) ->
-    lists:flatten(io_lib:format("route: dropped ~ts/~w via ~ts on ~w: ~ts",
-                                [ntoa(Prefix), Plen, ntoa(Gateway), Name, reason_text(Reason)])).
+-spec route_line(route_log()) -> string().
+route_line({dropped, Route, Reason}) -> route_line("dropped", Route, reason_text(Reason));
+route_line({full, Route}) -> route_line("refused", Route, "64 manual routes held").
+
+route_line(What, #{prefix := Prefix, plen := Plen, gateway := Gateway, ifname := Name}, Why) ->
+    lists:flatten(io_lib:format("route: ~ts ~ts/~w via ~ts on ~w: ~ts",
+                                [What, ntoa(Prefix), Plen, ntoa(Gateway), Name, Why])).
 
 ntoa(<<A, B, C, D>>) -> inet:ntoa({A, B, C, D}).
 
