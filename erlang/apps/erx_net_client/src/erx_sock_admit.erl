@@ -25,7 +25,10 @@ taken out of its envelope, against the reply type of the call's operation:
   or `down`; `config`, `static` or `dhcp`; and `addrs`, at most 64 addresses, each
   `#{addr, plen}` with an IPv4 or IPv6 address tuple and a prefix length within it, and an
   IPv4 `broadcast` beside an IPv4
-  address. Each interface comes back rebuilt from those keys alone;
+  address; and `routes`, at most 256, each `#{prefix, plen, gateway, metric, source}` with an
+  IPv4 or IPv6 prefix and a length within it, a gateway of the same family or `none`, a
+  metric of 0 to 2^32 - 1 and one of the five sources. Each interface comes back rebuilt
+  from those keys alone;
 * `{route, Dst}`: `{ok, Route}`, a map of `prefix`, an IPv4 address tuple; `plen`, 0 to
   32; `gateway`, an IPv4 address tuple or `none`; `ifname`, an interface name as
   `interfaces` takes it; and `source`, `connected`, `static`, `dhcp`, `ra` or `manual`;
@@ -147,6 +150,10 @@ or `eof` after `eof`.
                            einval, badarg]).
 -define(MAX_INTERFACES, 64).
 -define(MAX_ADDRS, 64).
+%% An interface's routes: one per address (64), its lease's (erx_dhcp4_core's 32), its
+%% manual ones (64), and room for router advertisements'.
+-define(MAX_ROUTES, 256).
+-define(MAX_METRIC, 16#ffffffff).
 -define(IFNAMSIZ, 15).
 %% The largest UDP payload and the largest echo data of an IPv4 datagram.
 -define(MAX_UDP, 65527).
@@ -315,7 +322,7 @@ interfaces(_, _, _) ->
     {refused, interface}.
 
 interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, config := Config,
-            addrs := Addrs})
+            addrs := Addrs, routes := Routes})
   when (Lladdr =:= none orelse bit_size(Lladdr) =:= 48), is_binary(Name), byte_size(Name) >= 1,
        %% erx-seed: net-sock-ifname-bound
        byte_size(Name) =< ?IFNAMSIZ, is_integer(Mtu), Mtu >= 1,
@@ -323,7 +330,9 @@ interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, config := 
     maybe
         true ?= ifname(Name),
         {ok, Checked} ?= addrs(Addrs, 0, []),
-        {ok, #{name => Name, lladdr => Lladdr, mtu => Mtu, link => Link, config => Config, addrs => Checked}}
+        {ok, CheckedRoutes} ?= routes(Routes, 0, []),
+        {ok, #{name => Name, lladdr => Lladdr, mtu => Mtu, link => Link, config => Config, addrs => Checked,
+               routes => CheckedRoutes}}
     else
         _ -> error
     end;
@@ -378,6 +387,32 @@ addr(#{addr := Ip, plen := Plen})
         false -> error
     end;
 addr(_) ->
+    error.
+
+%% A proper list of at most ?MAX_ROUTES routes, each rebuilt from its five checked keys.
+routes([], _Count, Acc) ->
+    {ok, lists:reverse(Acc)};
+routes([Route | Rest], Count, Acc) when Count < ?MAX_ROUTES ->
+    case table_route(Route) of
+        {ok, Checked} -> routes(Rest, Count + 1, [Checked | Acc]);
+        error -> error
+    end;
+routes(_, _, _) ->
+    error.
+
+%% A route of an interface: a prefix and its length as an address is checked, a gateway of
+%% the prefix's family or `none` on the link, its metric and one of the five sources.
+table_route(#{prefix := Prefix, plen := Plen, gateway := Gateway, metric := Metric, source := Source})
+  when is_integer(Metric), Metric >= 0, Metric =< ?MAX_METRIC ->
+    %% erx-seed: net-sock-interfaces-route-source
+    Fine = lists:member(Source, ?SOURCES) andalso addr(#{addr => Prefix, plen => Plen}) =/= error
+        andalso (Gateway =:= none orelse
+                 is_tuple(Gateway) andalso tuple_size(Gateway) =:= tuple_size(Prefix) andalso addr(#{addr => Gateway, plen => 0}) =/= error),
+    case Fine of
+        true -> {ok, #{prefix => Prefix, plen => Plen, gateway => Gateway, metric => Metric, source => Source}};
+        false -> error
+    end;
+table_route(_) ->
     error.
 
 %% An open's socket: a pid of the grant's node, so no other domain's process and no

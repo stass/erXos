@@ -2804,7 +2804,11 @@ and costs a FreeBSD user only an option erXos does not have:
   takes no second path (route_ctl.c:191-202, :837-862); it breaks
   nothing that relied on the refusal, and lets root override a route
   a DHCP server put on the link;
-* IPv4 only; an IPv6 route is refused with `-inet6: not supported`.
+* IPv4 only; an IPv6 route is refused with `-inet6: not supported`;
+* `netstat -rn` prints a link-local IPv6 prefix without FreeBSD's
+  `%IFNAME` scope, and lists no host route of a stack address on
+  `lo0`, which FreeBSD's table holds and erXos's does not; it breaks
+  a script that looks for those rows.
 
 **Cost.** The least an `add` or `delete` takes is one round trip from
 root's session to the network domain. Through the tree it takes the

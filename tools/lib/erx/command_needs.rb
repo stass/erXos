@@ -28,7 +28,7 @@ module Erx
   # service whose tree erx_ns mounts (erx_ns:place/1, read through NsPlaces) is reached
   # by path too: a string literal that is the tree's mount point or a path beneath it,
   # as "/data/x" is of data's, counts as a name of the service; prose is never exactly
-  # a path. A service of the svc interface, start and machine, is reached through
+  # a path. A service of the svc interface, start, machine and network, is reached through
   # erx_svc_client, the one route to /svc (docs/design-app-trees.md, AT6): a call of its
   # read, command or open whose first argument is a string literal naming the service,
   # as reboot's erx_svc_client:command(<<"machine">>, ...) is, counts as a name of it.
@@ -61,7 +61,8 @@ module Erx
                                          inet:getifaddrs]),
       'start' => Service.new(sources: %w[erlang/apps/erx_starter/**/*.erl], modules: [], functions: []),
       'machine' => Service.new(sources: %w[erlang/apps/erx_domain/src/erx_machine{,_fs}.erl], modules: [],
-                               functions: [])
+                               functions: []),
+      'network' => Service.new(sources: [], modules: [], functions: [])
     }.freeze
     COMMAND = /^-erx_command\s*\(/
     # -erx_needs([a, b]) or -erx_needs(a), as the compiler keeps either.

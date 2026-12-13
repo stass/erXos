@@ -491,17 +491,45 @@ expected_interfaces(List) ->
             end
     end.
 
-expected_interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, config := Config, addrs := Addrs}) ->
+expected_interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, config := Config, addrs := Addrs,
+                     routes := Routes}) ->
     Checked = expected_addrs(Addrs),
+    CheckedRoutes = expected_routes(Routes),
     Fine = valid_name(Name) andalso (Lladdr =:= none orelse is_bitstring(Lladdr) andalso bit_size(Lladdr) =:= 48)
         andalso within(Mtu, 1, 16#ffff)
-        andalso lists:member(Link, [up, down]) andalso lists:member(Config, [static, dhcp]) andalso Checked =/= error,
+        andalso lists:member(Link, [up, down]) andalso lists:member(Config, [static, dhcp]) andalso Checked =/= error
+        andalso CheckedRoutes =/= error,
     case Fine of
         true -> {ok, #{name => Name, lladdr => Lladdr, mtu => Mtu, link => Link, config => Config,
-                       addrs => element(2, Checked)}};
+                       addrs => element(2, Checked), routes => element(2, CheckedRoutes)}};
         false -> error
     end;
 expected_interface(_) ->
+    error.
+
+%% An interface's routes the rules admit: at most 256, each rebuilt of its five keys alone.
+expected_routes(Routes) ->
+    case proper_upto(Routes, 256) of
+        false -> error;
+        true ->
+            Rebuilt = [expected_table_route(Route) || Route <- Routes],
+            case lists:member(error, Rebuilt) of
+                true -> error;
+                false -> {ok, [Checked || {ok, Checked} <- Rebuilt]}
+            end
+    end.
+
+expected_table_route(#{prefix := Prefix, plen := Plen, gateway := Gateway, metric := Metric, source := Source}) ->
+    Family = expected_addr(#{addr => Prefix, plen => Plen}) =/= error,
+    Via = Gateway =:= none orelse
+        is_tuple(Gateway) andalso Family andalso tuple_size(Gateway) =:= tuple_size(Prefix)
+        andalso expected_addr(#{addr => Gateway, plen => 0}) =/= error,
+    case Family andalso Via andalso within(Metric, 0, 16#ffffffff)
+        andalso lists:member(Source, [connected, static, dhcp, ra, manual]) of
+        true -> {ok, #{prefix => Prefix, plen => Plen, gateway => Gateway, metric => Metric, source => Source}};
+        false -> error
+    end;
+expected_table_route(_) ->
     error.
 
 %% route get's answer the rules admit, rebuilt of its five keys alone.
@@ -570,10 +598,11 @@ route_map() ->
     end.
 
 %% Lists at the bound of 64 hold only sound interfaces, so that the bound alone decides them.
-%% Of the shorter ones half have sound fields and the addresses, if any, to decide them.
+%% Of the shorter ones two thirds have sound fields, and the addresses, if any, or the
+%% routes, with sound addresses, to decide them.
 interfaces() ->
     Count = pick([0, 1, 1, 1, 2, 3, 64, 64, 65, 65]),
-    Mode = if Count >= 64 -> sound; true -> pick([free, free, addrs, addrs]) end,
+    Mode = if Count >= 64 -> sound; true -> pick([free, free, addrs, addrs, routes, routes]) end,
     List = [interface(Mode) || _ <- lists:seq(1, Count)],
     case rand:uniform(30) of
         1 -> List ++ pick([a, <<>>]);
@@ -588,12 +617,52 @@ interface(Mode) ->
                                mtu => pick([1500, 1500, 1500, 1500, 1500, 1500, 1500, 1, 65535, 0, 65536, -1, 1500.0, x]),
                                link => pick([up, down, up, down, up, down, up, down, left, 1]),
                                config => pick([static, dhcp, static, dhcp, static, dhcp, static, dhcp, manual]),
-                               addrs => addrs(Mode)}),
+                               addrs => addrs(Mode), routes => table_routes(Mode)}),
     case rand:uniform(40) of
         1 when not Sound -> maps:remove(pick(maps:keys(Interface)), Interface);
         2 -> Interface#{extra => pick([1, #{a => b}, broadcast])};
         3 when not Sound -> pick([#{}, [], x]);
         _ -> Interface
+    end.
+
+%% An interface's routes: sound for a sound interface; else sound in most draws, at and
+%% past the bound of 256, with one route off its rules, or not a list.
+table_routes(sound) ->
+    [table_route(true) || _ <- lists:seq(1, pick([0, 1, 2]))];
+table_routes(routes) ->
+    [table_route(rand:uniform(2) =:= 1) || _ <- lists:seq(1, pick([1, 1, 2]))];
+table_routes(_Mode) ->
+    Count = pick([0, 1, 2, 3, 256, 257]),
+    List = [table_route(Count >= 256 orelse rand:uniform(4) > 1) || _ <- lists:seq(1, Count)],
+    case rand:uniform(30) of
+        1 -> List ++ [x];
+        2 -> pick([x, #{}]);
+        _ -> List
+    end.
+
+table_route(Sound) ->
+    Route = case pick([4, 4, 6]) of
+                4 -> #{prefix => pick([{0, 0, 0, 0}, {10, 0, 2, 0}, {1, 1, 1, 1}]), plen => pick([0, 24, 32]),
+                       gateway => pick([none, {10, 0, 2, 2}])};
+                6 -> #{prefix => {16#fe80, 0, 0, 0, 0, 0, 0, 0}, plen => pick([64, 128]),
+                       gateway => pick([none, {16#fe80, 0, 0, 0, 0, 0, 0, 1}])}
+            end,
+    Full = Route#{metric => pick([0, 0, 1, 16#ffffffff]), source => pick([connected, static, dhcp, ra, manual])},
+    case Sound of
+        true -> Full;
+        false -> off_route(Full)
+    end.
+
+off_route(Route) ->
+    case rand:uniform(8) of
+        1 -> Route#{prefix := pick([{256, 0, 0, 0}, x, {1, 2, 3}, <<0:32>>])};
+        2 -> Route#{plen := pick([33, 129, -1, x])};
+        3 -> Route#{gateway := pick([{0, 0, 0, 0, 0, 0, 0, 1}, {10, 0, 2, 2}, {1, 2, 3}, gateway])};
+        4 -> Route#{metric := pick([-1, 1 bsl 32, 1.0, x])};
+        5 -> Route#{source := pick([kernel, "manual", <<"dhcp">>])};
+        6 -> maps:remove(pick(maps:keys(Route)), Route);
+        7 -> Route#{extra => garbage()};
+        _ -> Route
     end.
 
 sound(true, Interface) -> Interface#{lladdr := <<0:48>>, mtu := 1500, link := up, config := static};
@@ -604,7 +673,7 @@ sound(false, Interface) -> Interface.
 %% now and then, so that a check without the bound meets a list wrong in its name alone.
 name(Mode) ->
     Length = case Mode of
-                 sound -> pick([1, 5, 15]);
+                 Sound when Sound =:= sound; Sound =:= routes -> pick([1, 5, 15]);
                  addrs -> pick([1, 5, 15, 15, 16]);
                  free -> pick([1, 2, 5, 14, 15, 15, 16, 16, 17, 17, 18, 0, 40])
              end,
@@ -627,6 +696,8 @@ lladdr() ->
         _ -> rand:bytes(6)
     end.
 
+addrs(routes) ->
+    [addr(true)];
 addrs(addrs) ->
     [addr(false) || _ <- lists:seq(1, pick([1, 1, 2]))];
 addrs(Mode) ->

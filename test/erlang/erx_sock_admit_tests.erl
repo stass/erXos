@@ -31,7 +31,8 @@ answer_test_() ->
      {"an error reason off the operation's list is refused", fun answer_off_reasons/0},
      {"an operation with no reply type is refused", fun answer_unknown_operation/0},
      {"a resolver answer passes the resolver check", fun answer_resolver/0},
-     {"a route answer is rebuilt of its checked keys; any other is refused", fun answer_route/0}].
+     {"a route answer is rebuilt of its checked keys; any other is refused", fun answer_route/0},
+     {"an interface keeps its routes, each with its metric and source", fun answer_interfaces/0}].
 
 open_socket_taken() ->
     Grant = self(),
@@ -106,6 +107,38 @@ answer_route() ->
            Route#{ifname := <<>>}, Route#{ifname := wlan0}, Route#{source := kernel},
            maps:remove(source, Route), [Route], ok],
     [?assertEqual({refused, route}, erx_sock_admit:answer(route, Me, {ok, Bad})) || Bad <- Off].
+
+%% The interfaces answer as erx_net converts an interface's status (erx_net:public/1),
+%% checked: each route keeps its prefix, length, gateway, metric and source, which
+%% `netstat -rn` prints, rebuilt of those keys alone; a route off its rules refuses the
+%% whole answer.
+answer_interfaces() ->
+    Me = self(),
+    Status = #{name => <<"wlan0">>, lladdr => <<2, 0, 0, 0, 0, 1>>, mtu => 1500, link => up, config => dhcp,
+               addrs => [#{addr => <<192, 168, 9, 2>>, plen => 24, broadcast => <<192, 168, 9, 255>>}],
+               routes => [#{prefix => <<192, 168, 9, 0>>, plen => 24, gateway => none, ifname => <<"wlan0">>,
+                            metric => 0, source => connected},
+                          #{prefix => <<1, 1, 1, 1>>, plen => 32, gateway => <<192, 168, 9, 1>>,
+                            ifname => <<"wlan0">>, metric => 0, source => manual},
+                          #{prefix => <<16#fe80:16, 0:112>>, plen => 64, gateway => none, ifname => <<"wlan0">>,
+                            metric => 0, source => connected}],
+               dns => [], search => []},
+    Public = erx_net:public(Status),
+    {ok, {ok, [Checked]}} = erx_sock_admit:answer(interfaces, Me, {ok, [Public]}),
+    ?assertEqual([#{prefix => {192, 168, 9, 0}, plen => 24, gateway => none, metric => 0, source => connected},
+                  #{prefix => {1, 1, 1, 1}, plen => 32, gateway => {192, 168, 9, 1}, metric => 0, source => manual},
+                  #{prefix => {16#fe80, 0, 0, 0, 0, 0, 0, 0}, plen => 64, gateway => none, metric => 0,
+                    source => connected}],
+                 maps:get(routes, Checked)),
+    [Route | _] = maps:get(routes, Public),
+    Off = [Route#{source := kernel}, Route#{metric := -1}, Route#{metric := 1 bsl 32}, Route#{plen := 33},
+           Route#{prefix := {256, 0, 0, 0}}, Route#{gateway := {1, 2, 3}}, Route#{gateway := {0, 0, 0, 0, 0, 0, 0, 1}},
+           maps:remove(metric, Route), maps:remove(source, Route), ok],
+    [?assertEqual({refused, interface}, erx_sock_admit:answer(interfaces, Me, {ok, [Public#{routes := [Bad]}]}))
+     || Bad <- Off],
+    ?assertEqual({refused, interface},
+                 erx_sock_admit:answer(interfaces, Me, {ok, [Public#{routes := lists:duplicate(257, Route)}]})),
+    ?assertEqual({refused, interface}, erx_sock_admit:answer(interfaces, Me, {ok, [maps:remove(routes, Public)]})).
 
 %% --- change/3 ----------------------------------------------------------------------
 

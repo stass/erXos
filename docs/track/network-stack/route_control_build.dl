@@ -41,13 +41,19 @@ item(id: :route_control_build, title: "routes: build route add, delete and get, 
        requests of `erx_net_if:admin/2` stay: the inspection paths of
        network_stack_inspection_no_inspection read them, and `status` stays the read of
        `erx_net:interfaces/0`.
-    7. The shell commands: `route` (`add`, `delete`, `get`, `-n`, `-host`, `-net`, FreeBSD's lines
-       and exit statuses, the refusals table, `unknown` reported once and never retried) and
-       `netstat -rn` from `erx_net:interfaces/0`, with their facet declarations under the SH1
-       check (`route get` of a stack address answers its host route on `lo0`, which is no row
-       of the table, so `netstat -rn` lists no such route unless it adds one per address);
-       how `route` declares `network` waits on route_needs_some's answer. The host test
-       counting `route add`'s three round trips.
+    7. Built: the shell commands `route` (`erx_cmd_route`: `add`, `delete`, `get` and `show`, `-n`,
+       `-host`, `-net`, FreeBSD's lines and exit statuses, the refusals table, `unknown` reported
+       once and never written again) and `netstat -r [-n]` (`erx_cmd_netstat`, FreeBSD's columns)
+       from `erx_net:interfaces/0`, whose answer carries each route's metric and source
+       through the grant's answer check (`erx_sock_admit`, at most 256 routes an interface,
+       with the admission fuzz target's model and a seeded fault); the command-needs check
+       knows the `network` tree. `route get` of a stack address answers its host route on
+       `lo0`, which is no row of the table, so `netstat -rn` lists no such route: it lists the
+       interfaces' published rows and invents none. `route` declares `net` and `network` both
+       with `-erx_needs`, so a session without the tree refuses `route get` too, until
+       route_needs_some is answered; with `-erx_needs_some` adopted the declaration of
+       `network` moves there. The host test counting `route add`'s three round trips, with a
+       stat before the open seeded.
     8. The QEMU network suite's route case (add through 10.0.2.2, `route get`, `netstat -rn`
        with `S`, delete, a user's session refused) and the Raspberry Pi 4 WiFi run's
        `route add -host 1.1.1.1 192.168.9.1` and ping over `wlan0`, which serves the criterion.

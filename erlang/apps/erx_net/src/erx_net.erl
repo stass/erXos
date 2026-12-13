@@ -26,6 +26,7 @@ development host", "Addresses and routes"):
 """.
 
 -export([local_grant/0, mint_grant/4, interfaces/0, add_route/3, delete_route/2, delete_route/3, route/1]).
+-export([public/1]).
 
 -export_type([interface/0]).
 
@@ -34,7 +35,7 @@ One interface as `interfaces/0` answers it: its name, link-layer address (`none`
 loopback interface, `lo0`, which has none) and MTU; its
 link state; whether its IPv4 configuration is static or from DHCP; its addresses, each
 with its prefix length and, for IPv4, its subnet's broadcast address; its routes, each
-with its gateway or `none` for a route on the link; and its lease's name servers and
+with its gateway or `none` for a route on the link, its metric and its source; and its lease's name servers and
 search list, empty without a lease.
 """.
 -type interface() :: #{name := term(), lladdr := <<_:48>> | none, mtu := pos_integer(),
@@ -42,7 +43,8 @@ search list, empty without a lease.
                        addrs := [#{addr := inet:ip_address(), plen := 0..128,
                                    broadcast => inet:ip4_address()}],
                        routes := [#{prefix := inet:ip_address(), plen := 0..128,
-                                    gateway := inet:ip_address() | none}],
+                                    gateway := inet:ip_address() | none, metric := non_neg_integer(),
+                                    source := erx_net_route:source()}],
                        dns := [inet:ip4_address()], search := [binary()]}.
 
 -doc "The node's own grant, `local`, which erx_net_sup started; its messages arrive bare, from the origin `local`.".
@@ -222,10 +224,18 @@ status(Pid) ->
             gone
     end.
 
+-doc """
+One interface as `interfaces/0` answers it, from the status its process answers: each
+address, gateway and name server a tuple, and each route its prefix, length, gateway,
+metric and source.
+""".
+-spec public(map()) -> interface().
 public(#{addrs := Addrs, routes := Routes, dns := Dns} = Status) ->
     Status#{addrs := [public_addr(Row) || Row <- Addrs],
-            routes := [#{prefix => address(Prefix), plen => Plen, gateway => address(Gateway)}
-                       || #{prefix := Prefix, plen := Plen, gateway := Gateway} <- Routes],
+            routes := [#{prefix => address(Prefix), plen => Plen, gateway => address(Gateway), metric => Metric,
+                         source => Source}
+                       || #{prefix := Prefix, plen := Plen, gateway := Gateway, metric := Metric,
+                            source := Source} <- Routes],
             dns := [address(Server) || Server <- Dns]}.
 
 public_addr(#{addr := Addr, plen := Plen} = Row) ->
