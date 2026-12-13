@@ -16,7 +16,7 @@ erx_net_sup  (one_for_one, intensity 0)
  |       |- erx_net_if
  |       |- erx_dhcp4, when the interface is configured for DHCP
  |- the runtime's children (erx_net_runtime:children/1): the node's grant `local`, and
-    on erXos the mints of `net` and `network_ctl`
+    on erXos the mints of `net`, `network_ctl` and `network`
 ```
 
 Every child of `erx_net_sup` is permanent and none is restarted: the end of any of them,

@@ -336,6 +336,22 @@ facet net
   grantee @session.system
   service @service.net
   operations none
+# network: the network domain's tree, ctl alone (docs/design-network-stack.md, "Routes
+# root adds", "The control path"), a service tree of the svc interface
+# (docs/design-app-trees.md) whose mint the domain names before its ready report.
+service network
+  server @domain.network
+  interface svc
+# network_root: root's grant of the network tree, read-write, mounted at /svc/network, so
+# root adds and deletes routes with route; it is the authority to change the routing
+# table, and a user's session template holds no row. Its quantities are the svc
+# interface's (abi/services/svc.txt).
+facet network_root
+  name "network"
+  grantee @session.system
+  service @service.network
+  operations none
+  parameter rights rw
 service network_ctl
   server @domain.network
   interface driver_control

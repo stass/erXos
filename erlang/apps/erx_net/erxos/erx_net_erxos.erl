@@ -42,6 +42,8 @@ The mints of the services the stack provides; the domain holds no grant of its o
   the link stopped; a start builds its driver, interface and DHCP client again; neither
   touches a grant. The driver, a temporary child of the link, is not the controlled
   object: a stop would remove it for good.
+* `network`, the mint of the `network` tree, whose `ctl` root's sessions add and delete
+  routes through (erx_network_tree; docs/design-network-stack.md, "Routes root adds").
 * one mint of each interface another domain lends this one (erx_ether:start_mint/1),
   named after it: one for each `ether` service the domain's declaration names among
   the names it can lend, `wlan0` (erx_serves:declared/0), the manifest's service row being the one source of the fact
@@ -53,7 +55,8 @@ The mints of the services the stack provides; the domain holds no grant of its o
 -spec children([map()]) -> [{atom(), {module(), atom(), [term()]}}].
 children(Interfaces) ->
     [{net, {?MODULE, start_mint, []}},
-     {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, units(Interfaces)]}}
+     {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, units(Interfaces)]}},
+     {network, {erx_network_tree, start_mint, []}}
      | [{Name, {erx_ether, start_mint, [#{name => Name, ip4 => dhcp}]}} || Name <- lent()]].
 
 %% The names of the interfaces lent to this domain: of the names this runtime can lend,

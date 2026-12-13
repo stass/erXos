@@ -2218,9 +2218,9 @@ module Erx
       end
 
       # The network domain's rows, its net unit and its services' facets, which the narrow
-      # manifest leaves out; the sessionless source has no session facet of net.
+      # manifest leaves out; the sessionless source has no session facet of net or network.
       NARROW_DROPPED = ['runtime_limits network', 'limits network', 'domain network', 'unit net', 'service net',
-                        'service network_ctl', 'facet network_ctl'].freeze
+                        'service network_ctl', 'facet network_ctl', 'service network'].freeze
 
       # share, a capped share record, narrowed to those of its CPUs cpuset names: its
       # period and slice, its quota_ns capped at period_ns per CPU kept and its capacity_mcpu at 1000

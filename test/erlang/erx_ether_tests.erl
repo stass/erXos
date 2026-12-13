@@ -386,10 +386,10 @@ the_units_never_see_a_lent_interface_test() ->
         persistent_term:erase(erx_serves)
     end.
 
-%% The runtime's children for Declared, less the mints of net and network_ctl.
+%% The runtime's children for Declared, less the mints of net, network_ctl and network.
 lent_children(Declared) ->
     persistent_term:put(erx_serves, Declared),
-    [Child || {Id, _} = Child <- erx_net_erxos:children([]), Id =/= net, Id =/= network_ctl].
+    [Child || {Id, _} = Child <- erx_net_erxos:children([]), not lists:member(Id, [net, network_ctl, network])].
 
 %% --- Helpers -------------------------------------------------------------------------
 

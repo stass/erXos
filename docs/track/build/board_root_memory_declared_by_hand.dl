@@ -1,0 +1,22 @@
+item(id: :board_root_memory_declared_by_hand, title: "board manifests: root_memory is written by hand, so a new facet or domain row means a hand raise", severity: :low) {
+  body(text: """
+    Each board manifest states `root_memory` by hand (`config/manifest/qemu-virt-development.txt`,
+    `config/manifest/raspi4b-development.txt`), while the check derives what it holds: the system
+    baseline, the devices' memory, each principal's memory with its record lanes, and the apps
+    row's floor (Manifest::Check#apps_remainder). On QEMU virt the apps row sits a few MiB above its
+    floor, so any row that adds to a principal's memory, such as one facet's record lanes (the
+    `network_root` facet added three lanes, 6,328,320 bytes, to two outer budgets),
+    makes setup refuse the manifest as short, and raising the figure only by the shortfall the
+    refusal prints leaves no slack for the tests that add a principal or a device. That is a declared fact the build can compute: derive
+    root_memory from the board's RAM and the boot's room (ProductionImage::Machine already does
+    this for larger machines) or from what it holds plus a stated apps row, so a row added to
+    the development manifest needs no edit of a board file. Settled by a change after which
+    adding a facet to `config/manifest/development.txt` needs no root_memory edit. The same
+    figure is also bounded from above by a test: suite_manifests_test admits the posix_bench
+    suite's manifest against QEMU virt's 768 MiB record, though the suite boots with GROWTH_MIB
+    more (PosixBench.machine), so it held QEMU virt's apps row to 148 MiB rather than 150.
+    """).
+  see(target: "docs/design-system.md#the-manifest").
+  see(target: "docs/track/build/packer_reports_least_root_memory.dl").
+  tag(name: :bug).
+}

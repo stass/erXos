@@ -422,6 +422,7 @@ From the development manifests' grants to `@session.system`:
 | `root_clock` | setting the clock | `date` |
 | `data_session`, `login_keys_session` | `/data`, the card's login keys, for stage 1's import in 0.2 | files, `erx_ssh_dev` |
 | `net` | the network stack | `ifconfig`, `ping`, `erx_ssh_dev` |
+| `network_root` | the network domain's `ctl`: routes root adds and deletes | `route` |
 | `display_root`, `media`, `media_raw`, `bluetooth_root`, `wifi_root` | the display, media, Bluetooth and WiFi services | their commands and apps |
 
 `remote`, the principal remote logins come in as, holds none of these

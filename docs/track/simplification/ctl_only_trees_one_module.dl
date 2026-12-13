@@ -1,0 +1,17 @@
+item(id: :ctl_only_trees_one_module, title: "svc trees: one module for the ctl-only trees (wifi, machine, network)", severity: :low) {
+  body(text: """
+    Three `erx_fs` callback modules serve a tree of one file, `ctl`, that opens for
+    writing only, refuses a read with `eacces` and a write at an offset other than 0, and
+    hands each line to its own parser and target: `erx_wifi_fs_tree` (the `wifi` tree),
+    `erx_machine_fs` (the `machine` tree) and `erx_network_tree` (the `network` tree). The
+    tree's shape (open, stat, walk, write at offset 0) is the same in each; what differs is
+    the parser and what a parsed command calls. Fold them into one ctl-only tree module
+    that takes the parser and the target as its grant's argument, so a fourth such tree
+    is a parser and a call, not another copy of the tree. Settled by a change that
+    deletes two of the three tree modules with their tests passing unchanged.
+    """).
+  see(target: "docs/design-app-trees.md").
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+  see(target: "docs/design-wifi.md").
+  tag(name: :planned_feature).
+}

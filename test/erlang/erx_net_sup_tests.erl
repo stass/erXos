@@ -233,8 +233,8 @@ units_of(Interfaces) ->
     %% A domain that declares no lent interface, so the runtime starts no ether mint.
     persistent_term:put(erx_serves, []),
     try
-        [{net, _}, {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, Units]}}] =
-            erx_net_erxos:children(Interfaces),
+        {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, Units]}} =
+            lists:keyfind(network_ctl, 1, erx_net_erxos:children(Interfaces)),
         Units
     after
         persistent_term:erase(erx_serves)

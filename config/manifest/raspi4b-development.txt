@@ -102,9 +102,9 @@ principal system
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): 2779 MiB, what root_memory
+# The apps row (docs/design-packaging.md, "The apps row"): 2765 MiB, what root_memory
 # leaves beside the system's budgets, which the build derives (root_memory's comment): two
-# apps of about 1.36 GiB each, room for an unkernel machine apiece as separate
+# apps of about 1.35 GiB each, room for an unkernel machine apiece as separate
 # apps, with each session's outer 1 MiB, the outer budget of one that has ended and 1 MiB
 # to spare, or more apps that declare less between them; max 4, the card's dashboard and three more
 # apps a user installs, so the display domain's outer budget pays for four pixel areas,

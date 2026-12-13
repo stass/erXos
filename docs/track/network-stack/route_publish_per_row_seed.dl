@@ -1,0 +1,13 @@
+item(id: :route_publish_per_row_seed, title: "routes: a seeded publish-per-row fault for the one-generation-bump count", severity: :low) {
+  body(text: """
+    The counting test of the network tree's control path relies on the interface core
+    publishing once per change (`erx_net_if_core`, one `{publish, _}` action, and so one
+    configuration generation bump per route add or delete), which
+    erx_net_if_core_route_tests asserts by matching exactly one `publish` action. No seeded
+    fault proves the assertion catches a core that publishes once per row instead (a
+    readdress that drops or re-admits several manual routes, each with its own
+    publication). Plant that fault, confirm the test fails on it, and keep it as the
+    count's seed. Settled by the seeded run recorded in the commit that adds it.
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+}

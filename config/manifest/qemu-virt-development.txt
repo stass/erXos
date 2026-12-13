@@ -271,7 +271,7 @@ principal system
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): what root_memory leaves, 150 MiB,
+# The apps row (docs/design-packaging.md, "The apps row"): what root_memory leaves, 148 MiB,
 # at least three sessions with their outer budgets and the outer budget of one that has ended, so
 # the kiosk suite's two-app fixtures declare 60 MiB and one app at the default 64 MiB
 # runs at a time; max 4, which the archive's room beside root_memory bounds; and data, the display and
@@ -287,7 +287,7 @@ machine
   console "/pl011@9000000"
   hostlink "/pl011@9040000"
   platform "qemu-virt"
-  root_memory 615116800
+  root_memory 619335680
   system_baseline 48234496
   system_share @share.system
   users_share @share.users

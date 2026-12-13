@@ -1096,7 +1096,7 @@ class DomPlannerTest < Minitest::Test
                 %w[display 0 windows], %w[durability 1 durability], %w[home 4 files], %w[inspect none inspect], %w[install none code],
                 %w[line none line],
                 %w[log none log], %w[login none login], %w[login_keys 4 files], %w[machine none svc], %w[media 1 media],
-                %w[media_raw 1 media], %w[net 2 net],
+                %w[media_raw 1 media], %w[net 2 net], %w[network 2 svc],
                 %w[network_ctl 2 driver_control],
                 %w[packages 4 files], %w[pci none pci], %w[pci_bus none pci_bus], %w[pcie 3 pcie],
                 %w[start none svc], %w[storage_ctl 4 driver_control],

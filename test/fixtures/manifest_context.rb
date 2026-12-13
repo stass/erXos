@@ -124,7 +124,7 @@ module ManifestContextFixture
                  /^service system\n(?:  .*\n)*/, /^service login_keys\n(?:  .*\n)*/, /^facet login_keys\n(?:  .*\n)*/,
                  /^runtime_limits network\n(?:  .*\n)*/, /^limits network\n(?:  .*\n)*/, /^domain network\n(?:  .*\n)*/,
                  /^service network_ctl\n(?:  .*\n)*/, /^facet network_ctl\n(?:  .*\n)*/,
-                 /^service net\n(?:  .*\n)*/,
+                 /^service net\n(?:  .*\n)*/, /^service network\n(?:  .*\n)*/,
                  /^runtime_limits web\n(?:  .*\n)*/, /^limits web\n(?:  .*\n)*/, /^domain web\n(?:  .*\n)*/,
                  /^service web\n(?:  .*\n)*/, /^facet web\n(?:  .*\n)*/,
                  /^runtime_limits display\n(?:  .*\n)*/, /^limits display\n(?:  .*\n)*/, /^domain display\n(?:  .*\n)*/,
@@ -140,12 +140,12 @@ module ManifestContextFixture
                  /^service media\n(?:  .*\n)*/, /^service media_raw\n(?:  .*\n)*/,
                  /^service durability\n(?:  .*\n)*/, /^facet durability\n(?:  .*\n)*/, /^window \w+\n  holder @domain\.media\n(?:  .*\n)*/].freeze
   # Root's session template's facets, of data, net, inspect, start, machine, dev, the clock,
-  # login_keys, install, media and media_raw, which a sessionless source (ProductionImage.without_sessions) does not hold.
+  # login_keys, install, media, media_raw and network, which a sessionless source (ProductionImage.without_sessions) does not hold.
   SESSION_FACETS = [/^facet data_session\n(?:  .*\n)*/, /^facet net\n(?:  .*\n)*/, /^facet inspect\n(?:  .*\n)*/,
                     /^facet start\n(?:  .*\n)*/, /^facet machine\n(?:  .*\n)*/, /^facet dev\n(?:  .*\n)*/,
                     /^facet root_clock\n(?:  .*\n)*/, /^facet login_keys_session\n(?:  .*\n)*/,
                     /^facet display_root\n(?:  .*\n)*/, /^facet install\n(?:  .*\n)*/, /^facet media\n(?:  .*\n)*/,
-                    /^facet media_raw\n(?:  .*\n)*/].freeze
+                    /^facet media_raw\n(?:  .*\n)*/, /^facet network_root\n(?:  .*\n)*/].freeze
   # A service the system domain serves (inspect, start, machine, dev, clock and install, to session templates
   # alone; log and code_objects, which no facet row grants), by its server line, so a new
   # one goes with the rest.

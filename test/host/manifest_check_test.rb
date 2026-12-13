@@ -264,9 +264,9 @@ class ManifestCheckTest < Minitest::Test
   def test_accepted_services_reach_the_encoded_manifest
     view = @codec.open('manifest', admit(@source + SERVICE).bytes)
     # The development manifest's own, clock, code_objects, data, dev, display, durability, home, inspect, install,
-    # line, log, login, login_keys, machine, media, media_raw, net, network_ctl, packages, pci, pci_bus, pcie, start, storage_ctl,
+    # line, log, login, login_keys, machine, media, media_raw, net, network, network_ctl, packages, pci, pci_bus, pcie, start, storage_ctl,
     # system, usb_ctl, usb_input and web, and this one.
-    assert_equal %w[clock code_objects data dev display durability home inspect install line log login login_keys machine media media_raw net network_ctl packages pci pci_bus pcie probe start storage_ctl system usb_ctl usb_input web], view.count('services').times.map { |index| view.string(view.fetch('services', index).fetch('name')) }
+    assert_equal %w[clock code_objects data dev display durability home inspect install line log login login_keys machine media media_raw net network network_ctl packages pci pci_bus pcie probe start storage_ctl system usb_ctl usb_input web], view.count('services').times.map { |index| view.string(view.fetch('services', index).fetch('name')) }
     assert_equal 0, view.count('liveness')
   end
 
@@ -1178,12 +1178,12 @@ class ManifestCheckTest < Minitest::Test
   # and a page for the bell. To the outer budget each QEMU virt record states the packer
   # adds each record's record lanes, a lane for each instance of each partner
   # and one for a predecessor still closing, at the costliest party that takes the record:
-  # the storage domain serves root's session and the app template's 4 sessions, the media
-  # domain root's session, and limits session, which root's template and the app template
-  # share, is judged by root's, a client of both. A manifest stating less still packs them.
+  # the storage domain serves root's session and the app template's 4 sessions, the media and
+  # network domains root's session, and limits session, which root's template and the app template
+  # share, is judged by root's, a client of all three. A manifest stating less still packs them.
   def test_an_outer_budget_holds_its_record_lanes
     pair = 2_109_440
-    lanes = { 'storage' => (1 + 4 + 1) * pair, 'media' => (1 + 1) * pair, 'session' => (2 + 1) * pair }
+    lanes = { 'storage' => (1 + 4 + 1) * pair, 'media' => (1 + 1) * pair, 'network' => (1 + 1) * pair, 'session' => (3 + 1) * pair }
     packed = lambda do |source|
       view = @codec.open('manifest', admit(source).bytes)
       view.each('limits').to_h { |row| [view.string(row.fetch('name')), row.fetch('outer')] }

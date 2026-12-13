@@ -30,10 +30,10 @@ item(id: :route_control_build, title: "routes: build route add, delete and get, 
        and three seeded faults; the counting test (one interface call per write, none for a
        refused line; the interface core's one publication per change, and so one generation
        bump, is erx_net_if_core_route_tests').
-       To build: the mint as a child of `erx_net_erxos`, named before the ready report; the
+       Built: the mint as a child of `erx_net_erxos`, named before the ready report; the
        manifest rows `service network` and facet `network_root` (name `network`, `rights rw`) for
        `@session.system` in `config/manifest/development.txt`, with what they move: qemu-virt's
-       `root_memory`, the lists that enumerate the network domain's rows (`NARROW_DROPPED`, the
+       `root_memory` (the facet's three record lanes), the lists that enumerate the network domain's rows (`NARROW_DROPPED`, the
        manifest context fixture, the service-name and planner tests) and the `network_root` row of
        design-root-session.md's table of root's facets; and the net_device suite.
     6. Built: netadmin deleted, its service row in `abi/services/net.txt`, its interface in
