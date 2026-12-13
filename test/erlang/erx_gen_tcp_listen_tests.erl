@@ -346,8 +346,10 @@ buffer_bound_test_() ->
 %% bits of a TOS byte set (inp_ip_tos &= ~IPTOS_ECN_MASK, sys/netinet/tcp_usrreq.c:1705-1707
 %% at release/15.1.0; IPTOS_ECN_MASK 0x03, ip.h:133), after ip_ctloutput has kept its low
 %% byte (ip_output.c:1207-1208, inp_ip_tos a u_char, in_pcb.h:205), and getopts answers
-%% what is kept. Stock's answer is its host kernel's, and macOS keeps the ECN bits, so the
-%% scenario sets only values whose ECN bits are clear and this states FreeBSD's rule.
+%% what is kept. Stock's answer is its host kernel's (on macOS the differential observes
+%% the ECN bits kept), so the scenario sets only values whose ECN bits are clear and this
+%% states FreeBSD's rule. The cases: ECN bits set at connect, both ECN bits set by
+%% setopts, a negative value whose low byte (16#7f) has them set, and the ECN field alone.
 tos_ecn_test_() ->
     {setup, fun start_stack/0, fun stop_stack/1,
      fun() ->

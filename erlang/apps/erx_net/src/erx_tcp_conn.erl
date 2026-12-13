@@ -825,9 +825,10 @@ options(Opts) ->
 %% SO_SNDBUF and SO_RCVBUF clear SB_AUTOSIZE; a size below 1, past sb_max or one the grant
 %% refuses leaves the buffer as it was, as sbsetopt fails with EINVAL or ENOBUFS
 %% (uipc_sockbuf.c) and stock's inet driver answers `ok` over the failure. `tos` is the IPv4 TOS byte, or the IPv6 traffic class, of
-%% every packet the connection sends from now on, kept with its ECN field cleared, as
-%% tcp_ctloutput_set clears IPTOS_ECN_MASK (tcp_usrreq.c:1705-1707), for the stack's own
-%% ECN field takes those bits (erx_net_frame's tos/2).
+%% every packet the connection sends from now on, kept with its ECN field cleared: for
+%% IPv4 as tcp_ctloutput_set clears IPTOS_ECN_MASK from IP_TOS (tcp_usrreq.c:1705-1707),
+%% and for IPv6 because the stack's own ECN field takes those bits on the wire
+%% (erx_net_frame's tos/2), so getopts answers what is sent.
 setopt({nodelay, B}, #state{tcb = Tcb} = S) ->
     S#state{tcb = Tcb#tcb{nodelay = B}};
 setopt({Name, Bytes}, S) when (Name =:= recbuf orelse Name =:= sndbuf), Bytes < 1 ->
