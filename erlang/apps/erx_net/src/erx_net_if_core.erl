@@ -38,6 +38,18 @@ inside one step ([Receiving](#receiving)). The bucket refills at `rate` frames p
 up to `burst`. An ARP reply from a neighbour the table is resolving is free, so address
 resolution keeps working under a flood ("The ingress limiter").
 
+**Routes root adds.** The core keeps root's routes in a list of their own, `manual`,
+beside the routes it learnt from its configuration or its lease, and publishes both
+(docs/design-network-stack.md, "Routes root adds"). One function, `admit/2`, decides
+whether the interface's addresses can carry a manual route: its destination passes the
+rule a leased route passes (erx_net_route:destination/3), and its gateway is on one of
+their subnets and not one of them. `{route, {add, Route}, From}` asks it of the new
+route; every change of the addresses goes through `readdress/3`, which asks it again of
+each manual route against the new addresses and keeps exactly those it admits, in the
+step and the publication that change the addresses, with a `route_dropped` action for
+each route it drops. Nothing that replaces the learnt list touches `manual`, so a renewal
+keeps it. An interface holds at most 64 manual routes.
+
 **Time.** The step's context is the time in microseconds; erx_arp and the limiters keep
 milliseconds and get it divided.
 
@@ -57,9 +69,10 @@ it while it asks.
 -include("erx_udp_wire.hrl").
 -include("erx_tcp_wire.hrl").
 
--export([new/1, step/3, view/1, next_deadline/1]).
+-export([new/1, step/3, view/1, next_deadline/1, dropped_line/2]).
 
--export_type([core/0, config/0, context/0, event/0, action/0, rows/0, status/0]).
+-export_type([core/0, config/0, context/0, event/0, action/0, rows/0, status/0,
+              route_request/0, drop_reason/0]).
 
 -define(PROTO_UDP, 17).
 -define(DHCP_CLIENT_PORT, 68).
@@ -71,6 +84,7 @@ it while it asks.
 -define(ETHER_BROADCAST, <<16#ffffffffffff:48>>).
 -define(TOKEN, 1000000).                 % one frame, in token-microseconds
 -define(INGRESS_DEFAULT, #{rate => 1000, burst => 256}).
+-define(MANUAL_MAX, 64).                  % manual routes per interface
 
 -doc """
 How the interface is configured: `ip4` is `dhcp`, or a static address with its prefix
@@ -94,6 +108,7 @@ and its burst.
     | {ifid, Ref :: reference(), {ok, binary()} | unavailable}
     | {accept_refused, Conn :: term(), erx_tcp:segment()}
     | {admin, Request :: term(), From :: term()}     % netadmin's requests
+    | {route, route_request(), From :: term()}       % a route root adds or deletes
     | {drop, Reason :: atom()}                       % the loop dropped a frame
     | {merged, Units :: pos_integer(), Segments :: pos_integer()} % a batch's units of the merge
     | {expired, Now :: integer()}.
@@ -106,12 +121,30 @@ and its burst.
     | {dhcp, {reply, #dhcp4{}} | {link, up | down}}
     | {accept, erx_net_input:entry(), erx_tcp_syncache:conn(), erx_tcp_syncache:handshake(),
        erx_tcp:segment(), erx_net_rand:gen()}  % a completed handshake, for the listener
+    | {route_dropped, erx_net_route:row(), drop_reason()} % a manual route the new addresses refused
     | {reply, From :: term(), Reply :: term()}.
+
+-doc """
+A route root adds, through `Gateway` to destinations within `Prefix/Plen`, or deletes: the
+route of exactly that prefix and length, through `Gateway` when it is given, else the one
+the interface ranks first, its subnet route, then its manual route, then the learnt one.
+""".
+-type route_request() ::
+      {add, #{prefix := <<_:32>>, plen := 0..32, gateway := <<_:32>>}}
+    | {delete, #{prefix := <<_:32>>, plen := 0..32, gateway => <<_:32>>}}.
+
+-doc """
+Why the addresses cannot carry a manual route: its destination is one no router reaches
+for this host (`reserved`) or a subnet's own prefix (`subnet`), or its gateway is on no
+subnet of the addresses (`gateway_off_link`) or one of them (`gateway_local`).
+""".
+-type drop_reason() :: reserved | subnet | gateway_off_link | gateway_local.
 
 -doc """
 What the `status` request answers, netadmin's view of the interface: its name, link-layer
 address and MTU; the driver's latest link state; whether its IPv4 configuration is static
-or from DHCP; its addresses in the order it added them and its routes; and the name
+or from DHCP; its addresses in the order it added them and its routes, learnt then
+manual; and the name
 servers and search list of its lease, empty without one.
 """.
 -type status() :: #{name := term(), lladdr := <<_:48>> | none, mtu := pos_integer(),
@@ -122,7 +155,7 @@ servers and search list of its lease, empty without one.
 -doc """
 The complete set of the interface's rows, without what only its process knows (its pid,
 its credits and its driver's): its `erx_net_ifs` fields, its addresses in the order it
-added them, and its routes.
+added them, and its routes, learnt then manual.
 """.
 -type rows() :: #{iface := #{name := term(), link := ethernet | none, lladdr := <<_:48>> | none,
                              mtu := pos_integer(), mtu6 := pos_integer(), hlim := 0..255,
@@ -145,7 +178,8 @@ added them, and its routes.
                link :: up | down,                % the driver's latest link state
                addrs = [] :: [{non_neg_integer(), erx_net_addr:row()}],
                order = 0 :: non_neg_integer(),   % the next address's place
-               routes = [] :: [erx_net_route:row()],
+               routes = [] :: [erx_net_route:row()],  % learnt: configuration or lease
+               manual = [] :: [erx_net_route:row()],  % root's, in the order added
                lease = none :: none | erx_dhcp4_core:lease(),
                arp :: erx_arp:table(),
                syncache = erx_tcp_syncache:new() :: erx_tcp_syncache:syncache(),
@@ -185,7 +219,8 @@ new(#{name := Name,
         #{addr := Addr, plen := Plen} ->
             Gateway = maps:get(gateway, Ip4, none),
             Routes = [#{prefix => <<0:32>>, plen => 0, gateway => Gateway} || Gateway =/= none],
-            configure(Addr, Plen, Routes, Core)
+            {Configured, []} = configure(Addr, Plen, Routes, Core),
+            Configured
     end.
 
 -doc """
@@ -260,6 +295,11 @@ step({dhcp, Action}, #core{dhcp = true} = Core, #{now := Now}) ->
     dhcp(Action, Core, Now);
 step({admin, Request, From}, Core, _Ctx) ->
     {Core, [{reply, From, admin(Request, Core)}]};
+step({route, Request, From}, Core0, _Ctx) ->
+    case route(Request, Core0) of
+        {ok, Core} -> {Core, [publish(Core), {reply, From, ok}]};
+        {error, _} = Refused -> {Core0, [{reply, From, Refused}]}
+    end;
 step({drop, Reason}, Core, _Ctx) when is_atom(Reason) ->
     {count(Reason, Core), []};
 %% The units of the merge a batch held and the segments in them, the totals the benchmarks
@@ -489,11 +529,11 @@ dhcp({send, Server, From, Msg}, Core, Now) ->
                  payload => erx_dhcp4_wire:encode(Msg)},
     send_udp(Server, From, Datagram, Core, Now);
 dhcp({configure, #{addr := Addr, mask := Mask, routes := Routes, mtu := Mtu} = Lease}, Core0, _Now) ->
-    Core = configure(Addr, masklen(Mask), Routes, Core0#core{lease = Lease, mtu = Mtu}),
-    {Core, [publish(Core) | announce(Core)]};
+    {Core, Dropped} = configure(Addr, masklen(Mask), Routes, Core0#core{lease = Lease, mtu = Mtu}),
+    {Core, [publish(Core) | announce(Core)] ++ Dropped};
 dhcp(unconfigure, #core{device_mtu = Mtu} = Core0, _Now) ->
-    Core = Core0#core{addrs = [], routes = [], lease = none, mtu = Mtu},
-    {Core, [publish(Core)]}.
+    {Core, Dropped} = readdress([], [], Core0#core{lease = none, mtu = Mtu}),
+    {Core, [publish(Core) | Dropped]}.
 
 %% A message before the client holds an address: from 0.0.0.0 or its address to the
 %% limited broadcast, framed to the Ethernet broadcast address without a path.
@@ -522,8 +562,19 @@ configure(Addr, Plen, Routes, #core{name = Name, medium = Medium, order = Order}
               false -> Row0
           end,
     OnLink = #{prefix => Subnet, plen => Plen, gateway => none},
-    Core#core{addrs = [{Order, Row}], order = Order + 1,
-              routes = [R#{ifname => Name, metric => 0} || R <- [OnLink | Routes]]}.
+    readdress([{Order, Row}], [OnLink | Routes], Core#core{order = Order + 1}).
+
+%% The one way the addresses change: they and the learnt routes are replaced, and each
+%% manual route is judged again against the new addresses, kept exactly when they admit
+%% it, with a route_dropped action for each one dropped. The learnt routes take the
+%% source of the configuration.
+readdress(Addrs, Routes, #core{name = Name, dhcp = Dhcp, manual = Manual} = Core) ->
+    Source = case Dhcp of true -> dhcp; false -> static end,
+    Judged = [{Route, admit(Route, Addrs)} || Route <- Manual],
+    {Core#core{addrs = Addrs,
+               routes = [R#{ifname => Name, metric => 0, source => Source} || R <- Routes],
+               manual = [Route || {Route, ok} <- Judged]},
+     [{route_dropped, Route, Reason} || {Route, {refused, Reason}} <- Judged]}.
 
 broadcast(<<Net:32>>, Plen) ->
     <<(Net bor ((1 bsl (32 - Plen)) - 1)):32>>.
@@ -609,13 +660,101 @@ arp_action({unpublish, Ip}, _Core) ->
 arp_action({conflict, _Ip, _Mac}, _Core) ->
     {count, arp_conflict}.
 
+%% --- Routes root adds --------------------------------------------------------------
+
+route({add, #{prefix := <<_:32>> = Prefix, plen := Plen, gateway := <<_:32>> = Gateway}}, Core)
+  when is_integer(Plen), Plen >= 0, Plen =< 32 ->
+    add(#{prefix => erx_net_addr:masked(Prefix, Plen), plen => Plen, gateway => Gateway}, Core);
+route({delete, #{prefix := <<_:32>> = Prefix, plen := Plen} = Spec}, Core)
+  when is_integer(Plen), Plen >= 0, Plen =< 32 ->
+    case Spec of
+        #{gateway := <<_:32>> = Gateway} -> delete(erx_net_addr:masked(Prefix, Plen), Plen, Gateway, Core);
+        #{gateway := _} -> {error, einval};
+        #{} -> delete(erx_net_addr:masked(Prefix, Plen), Plen, any, Core)
+    end;
+route(_Request, _Core) ->
+    {error, einval}.
+
+%% A route the addresses admit, of a prefix no manual route holds, within the limit; the
+%% learnt routes of its prefix stay, and the table ranks the manual one ahead of them.
+add(#{prefix := Prefix, plen := Plen} = Route, #core{name = Name, addrs = Addrs, manual = Manual} = Core) ->
+    Held = [R || #{prefix := P, plen := L} = R <- Manual, {P, L} =:= {Prefix, Plen}],
+    case admit(Route, Addrs) of
+        {refused, Reason} -> {error, refusal(Reason)};
+        ok when Held =/= [] -> {error, eexist};
+        ok when length(Manual) >= ?MANUAL_MAX -> {error, enospc};
+        ok -> {ok, Core#core{manual = Manual ++ [Route#{ifname => Name, metric => 0, source => manual}]}}
+    end.
+
+%% The route of exactly Prefix/Plen, through Gateway unless it is `any`, that the interface
+%% ranks first: an address's subnet route follows its address and is busy; then the manual
+%% route; then the learnt one, which comes back when the interface is configured again.
+delete(Prefix, Plen, Gateway, #core{addrs = Addrs, routes = Routes, manual = Manual} = Core) ->
+    Subnets = subnets(Addrs),
+    Matches = fun(#{prefix := P, plen := L, gateway := G}) ->
+                      {P, L} =:= {Prefix, Plen} andalso (Gateway =:= any orelse G =:= Gateway)
+              end,
+    IsSubnet = fun(#{prefix := P, plen := L, gateway := G}) ->
+                       G =:= none andalso lists:member({P, L}, Subnets)
+               end,
+    {Own, Learnt} = lists:partition(IsSubnet, Routes),
+    case {lists:any(Matches, Own), lists:search(Matches, Manual), lists:search(Matches, Learnt)} of
+        {true, _, _} -> {error, ebusy};
+        {false, {value, Row}, _} -> {ok, Core#core{manual = lists:delete(Row, Manual)}};
+        {false, false, {value, Row}} -> {ok, Core#core{routes = lists:delete(Row, Routes)}};
+        {false, false, false} -> {error, esrch}
+    end.
+
+%% Whether addresses Addrs can carry a manual route: its destination passes the rule a
+%% leased route passes, and its gateway is on one of their subnets and not one of them.
+%% `add` asks it of a new route and `readdress/3` of every manual route at each change of
+%% the addresses.
+admit(#{prefix := Prefix, plen := Plen, gateway := Gateway}, Addrs) ->
+    Subnets = subnets(Addrs),
+    OnLink = lists:any(fun({Subnet, L}) -> erx_net_addr:masked(Gateway, L) =:= Subnet end, Subnets),
+    Local = lists:any(fun({_, #{addr := A}}) -> A =:= Gateway end, Addrs),
+    case erx_net_route:destination(Prefix, Plen, Subnets) of
+        {refused, _} = Refused -> Refused;
+        ok when Local -> {refused, gateway_local};
+        ok when not OnLink -> {refused, gateway_off_link};
+        ok -> ok
+    end.
+
+subnets(Addrs) ->
+    [{erx_net_addr:masked(A, P), P} || {_, #{addr := A, plen := P}} <- Addrs].
+
+%% The answer to an add the admission refuses, as route(8) prints it: a subnet's prefix is
+%% FreeBSD's EEXIST, since the subnet route already holds it and cannot share it
+%% (route_ctl.c:191-202, :852-862).
+refusal(reserved) -> einval;
+refusal(gateway_local) -> einval;
+refusal(gateway_off_link) -> enetunreach;
+refusal(subnet) -> eexist.
+
+-doc """
+The log line for a manual route an address change dropped, naming the route, its
+interface and why: `route: dropped 1.1.1.1/32 via 192.168.9.1 on wlan0: gateway
+off-link`.
+""".
+-spec dropped_line(erx_net_route:row(), drop_reason()) -> string().
+dropped_line(#{prefix := Prefix, plen := Plen, gateway := Gateway, ifname := Name}, Reason) ->
+    lists:flatten(io_lib:format("route: dropped ~ts/~w via ~ts on ~w: ~ts",
+                                [ntoa(Prefix), Plen, ntoa(Gateway), Name, reason_text(Reason)])).
+
+ntoa(<<A, B, C, D>>) -> inet:ntoa({A, B, C, D}).
+
+reason_text(gateway_off_link) -> "gateway off-link";
+reason_text(gateway_local) -> "gateway is a local address";
+reason_text(subnet) -> "prefix is the subnet's";
+reason_text(reserved) -> "destination reserved".
+
 %% --- Publishing and administration -------------------------------------------------
 
 publish(#core{name = Name, medium = Medium, lladdr = Lladdr, mtu = Mtu, finish = Finish,
-              addrs = Addrs, routes = Routes}) ->
+              addrs = Addrs, routes = Routes, manual = Manual}) ->
     {publish, #{iface => #{name => Name, link => Medium, lladdr => Lladdr, mtu => Mtu,
                            mtu6 => Mtu, hlim => ?HLIM, finish => Finish},
-                addrs => Addrs, routes => Routes}}.
+                addrs => Addrs, routes => Routes ++ Manual}}.
 
 admin(counters, #core{counters = Counters}) -> {ok, Counters};
 admin(lease, #core{lease = Lease}) -> {ok, Lease};
@@ -623,14 +762,15 @@ admin(status, Core) -> {ok, status(Core)};
 admin(_Request, _Core) -> {error, enotsup}.
 
 status(#core{name = Name, lladdr = Lladdr, mtu = Mtu, link = Link, dhcp = Dhcp, addrs = Addrs,
-             routes = Routes, lease = Lease}) ->
+             routes = Routes, manual = Manual, lease = Lease}) ->
     {Dns, Search} = case Lease of
                         #{dns := D, search := S} -> {D, S};
                         none -> {[], []}
                     end,
     #{name => Name, lladdr => Lladdr, mtu => Mtu, link => Link,
       config => case Dhcp of true -> dhcp; false -> static end,
-      addrs => [Row || {_, Row} <- Addrs], routes => Routes, dns => Dns, search => Search}.
+      addrs => [Row || {_, Row} <- Addrs], routes => Routes ++ Manual, dns => Dns,
+      search => Search}.
 
 count(Reason, Core) ->
     add(Reason, 1, Core).

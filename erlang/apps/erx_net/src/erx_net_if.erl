@@ -47,7 +47,7 @@ Messages:
 
 -behaviour(gen_server).
 
--export([start_link/2, admin/2]).
+-export([start_link/2, admin/2, route/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -define(RX_LIMIT, 256).
@@ -77,6 +77,16 @@ start_link(Name, Config) ->
 admin(If, Request) ->
     gen_server:call(If, {admin, Request}, infinity).
 
+-doc """
+Adds or deletes a route root adds on the interface (docs/design-network-stack.md, "Routes
+root adds"), answered once the interface has published the change, or refused having
+changed nothing.
+""".
+-spec route(pid(), erx_net_if_core:route_request()) ->
+          ok | {error, einval | enetunreach | eexist | enospc | esrch | ebusy}.
+route(If, Request) ->
+    gen_server:call(If, {route, Request}, infinity).
+
 %% --- gen_server ------------------------------------------------------------------
 
 -doc false.
@@ -93,7 +103,9 @@ init({Name, Config}) ->
 
 -doc false.
 handle_call({admin, Request}, From, S) ->
-    {noreply, finish(step({admin, Request, From}, sync(S)))}.
+    {noreply, finish(step({admin, Request, From}, sync(S)))};
+handle_call({route, Request}, From, S) ->
+    {noreply, finish(step({route, Request, From}, sync(S)))}.
 
 -doc false.
 handle_cast(_Msg, S) ->
@@ -302,6 +314,9 @@ perform({dhcp, _Msg}, #state{dhcp = none} = S) ->
     S;
 perform({reply, From, Reply}, S) ->
     gen_server:reply(From, Reply),
+    S;
+perform({route_dropped, Route, Reason}, S) ->
+    logger:notice("~ts", [erx_net_if_core:dropped_line(Route, Reason)]),
     S;
 %% A completed handshake starts its connection (erx_tcp_conn:accept/1), which the interface
 %% never waits on; a listener with no accept credit left has it refused with the RST of

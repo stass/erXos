@@ -2597,7 +2597,11 @@ claim and the publication are one write. An `add` of a prefix and
 length that a manual route already holds, on any interface, is refused
 with `eexist`, FreeBSD's "route already in table" (route.c:1134-1135,
 `sys/net/route/route_ctl.c:861-862`), and so is one that is an
-interface's subnet, which the manual route would rank behind. A prefix
+interface's subnet, which the manual route would rank behind. FreeBSD
+answers the same: an address's prefix route has no gateway, so it can
+take no second path (`nhop_can_multipath`, route_ctl.c:191-202), and
+`add_route_flags` refuses the add with `EEXIST` (route_ctl.c:852-862).
+This is the one answer for a subnet's prefix, whichever check meets it. A prefix
 that only learnt routes hold is accepted: the manual route ranks ahead
 of them on every interface ([Addresses and routes](#addresses-and-routes)),
 and they stay published and unused while it lasts. So on a machine
@@ -2609,9 +2613,11 @@ prefix when multipath is on, its default (route_ctl.c:837-859,
 route.8:405-409), and refuses the add with `EEXIST` when it is off;
 erXos has no multipath, and ranking the manual route first is what
 keeps it from being ranked silently behind an older one. A manual
-route passes the rule a leased route passes: no destination inside
-0.0.0.0/8 other than the default, 127.0.0.0/8 or 224.0.0.0/3, and not
-its interface's subnet's own prefix, one function for both.
+route passes the rule a leased route passes, one function for both
+(`erx_net_route:destination/3`): no destination inside 0.0.0.0/8 other
+than the default, 127.0.0.0/8 or 224.0.0.0/3, which an `add` answers
+with `einval`, and not its interface's subnet's own prefix, which it
+answers with `eexist`, as above.
 
 `delete` removes the row of exactly that prefix and length, never a
 longer match: with a gateway, the row with that gateway; without one,
@@ -2744,7 +2750,7 @@ reason and status 1.
 | `delete` of a route not in the table | `esrch` | `...: not in table`, 1 (route.c:1118-1119) |
 | `delete` of an address's own subnet route | `ebusy` | `...: entry in use`, 1 |
 | 64 manual routes on the interface | `enospc` | `...: No space left on device`, 1, route(8)'s `strerror` for an errno it does not name (route.c:1137-1138); the write's answer is the errno alone ([design-app-trees.md](design-app-trees.md#commanding-ctl)), so the interface is named only in the network domain's log |
-| a destination the shared rule forbids | `einval` | `...: Invalid argument`, 1 |
+| a destination inside 0.0.0.0/8 other than the default, 127.0.0.0/8 or 224.0.0.0/3 | `einval` | `...: Invalid argument`, 1 |
 | answer lost | `unknown` | `...: outcome unknown`, 1, never retried |
 | malformed line (only a hand-written `echo` sends one) | `einval` | `route` never writes one |
 | a name, not an address, or classful shorthand such as `10.1` | not written | `route: bad address: 10.1`, 68 (`EX_NOHOST`, route.c:1339, :1373); `route` resolves no names and takes only four-part addresses, where FreeBSD's `inet_aton` reads `10.1` as `10.0.0.1` |

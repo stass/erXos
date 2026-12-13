@@ -732,13 +732,15 @@ default route through the installed router.
 """.
 -spec routes(state()) -> [erx_net_route:row()].
 routes(#{ifname := If, prefixes := Prefixes, routers := Routers, installed := Installed}) ->
-    OnLink = [#{prefix => ?LINK_LOCAL, plen => 64, ifname => If, gateway => none, metric => 0}
-              | [#{prefix => P, plen => L, ifname => If, gateway => none, metric => 0}
+    OnLink = [#{prefix => ?LINK_LOCAL, plen => 64, ifname => If, gateway => none, metric => 0,
+                source => ra}
+              | [#{prefix => P, plen => L, ifname => If, gateway => none, metric => 0,
+                  source => ra}
                  || #{prefix := P, plen := L, onlink := true} <- Prefixes]],
     case lists:any(fun(#{addr := A}) -> A =:= Installed end, Routers) of
         false -> OnLink;
         true -> OnLink ++ [#{prefix => <<0:128>>, plen => 0, ifname => If,
-                               gateway => Installed, metric => 0}]
+                               gateway => Installed, metric => 0, source => ra}]
     end.
 
 -doc "The default-router list, in order, for the inspector.".

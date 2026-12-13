@@ -7,9 +7,10 @@ The route table and its longest-prefix lookup (docs/design-network-stack.md,
 "Addresses and routes"). This is erXos's own code: the stack needs nothing
 of FreeBSD's forwarding tables, only a small table on a host.
 
-A row is one route an interface process learnt, from its configuration,
-a router advertisement or its DHCP client, keyed by its prefix, prefix
-length and interface (`key()`). The table holds both families. Rows are
+A row is one route of an interface process, learnt from its
+configuration, a router advertisement or its DHCP client, or added by
+root (docs/design-network-stack.md, "Routes root adds"), as its `source`
+names, keyed by its prefix, prefix length and interface (`key()`). The table holds both families. Rows are
 stored with the bits past their prefix cleared, so two rows for the same
 prefix written differently are one row.
 
@@ -38,16 +39,23 @@ pid of the interface incarnation that wrote it (`published()`).
 """.
 
 -export([new/0, put/2, delete/2, delete_interface/2, lookup/2, lookup/3,
-         generation/1, rows/1]).
+         generation/1, rows/1, destination/3]).
 
--export_type([row/0, published/0, key/0, table/0]).
+-export_type([row/0, source/0, published/0, key/0, table/0]).
 
 -doc """
 A route: destinations within Prefix/Plen leave through interface Ifname,
 to Gateway or, when it is `none`, directly to the destination on the link.
 """.
 -type row() :: #{prefix := erx_net_addr:addr(), plen := 0..128, ifname := term(),
-                 gateway := erx_net_addr:addr() | none, metric := non_neg_integer()}.
+                 gateway := erx_net_addr:addr() | none, metric := non_neg_integer(),
+                 source := source()}.
+
+-doc """
+Where an interface has a route from: its static configuration, its DHCP
+lease, a router advertisement, or root's `route add`.
+""".
+-type source() :: static | dhcp | ra | manual.
 
 -doc "A row as the configuration reads it from `erx_net_routes`: the pid of the interface that wrote it, and the row.".
 -type published() :: {pid(), row()}.
@@ -125,6 +133,26 @@ generation(#{gen := Gen}) -> Gen.
 -doc "Every row, in no particular order.".
 -spec rows(table()) -> [row()].
 rows(#{rows := Rows}) -> maps:values(Rows).
+
+-doc """
+Whether an IPv4 route other than a subnet route may take the masked
+destination Prefix/Plen on an interface whose addresses have Subnets: not
+inside 0.0.0.0/8 other than the default, 127.0.0.0/8 or 224.0.0.0/3, which
+are this host's own or groups and which no router reaches for it
+(`reserved`), and not one of the subnets' own prefixes, whose route the
+address's configuration owns (`subnet`). A route a DHCP lease installs and
+one root adds pass this one rule (docs/design-network-stack.md, "Routes
+root adds").
+""".
+-spec destination(<<_:32>>, 0..32, [{<<_:32>>, 0..32}]) -> ok | {refused, reserved | subnet}.
+destination(<<0, _:24>>, Plen, _Subnets) when Plen >= 8 -> {refused, reserved};
+destination(<<127, _:24>>, Plen, _Subnets) when Plen >= 8 -> {refused, reserved};
+destination(<<7:3, _:29>>, Plen, _Subnets) when Plen >= 3 -> {refused, reserved};
+destination(Prefix, Plen, Subnets) ->
+    case lists:member({Prefix, Plen}, Subnets) of
+        true -> {refused, subnet};
+        false -> ok
+    end.
 
 %% Walks the prefix lengths present for Dst's family from the longest
 %% down and returns the best row of the first length whose bucket holds

@@ -19,6 +19,10 @@ class ErxNetEffectTest < Minitest::Test
     assert_erx_net_eunit(:erx_net_if_core_tests)
   end
 
+  def test_interface_core_manual_routes_pass_under_eunit
+    assert_erx_net_eunit(:erx_net_if_core_route_tests)
+  end
+
   def test_clock_hints_only_at_the_live_deadline
     assert_erx_net_eunit(:erx_net_clock_tests)
   end
@@ -147,6 +151,46 @@ class ErxNetEffectTest < Minitest::Test
     fault = ["settle(step({user, abort}, S))\n    after 0", "settle(owner_closed(S))\n    after 0"]
     output = refute_erx_net_eunit(:erx_tcp_accept_tests, fault: { 'erx_tcp_conn' => fault })
     assert_match(/bind_to_a_gone_socket_process_aborts/, output)
+  end
+
+  # The seeded failures of the routes root adds (docs/design-network-stack.md, "Routes
+  # root adds", Tests), each failing the case named.
+  MANUAL_FAULTS = {
+    # A configure that rebuilds the manual list with the learnt one: a renewal loses it.
+    an_unchanged_renewal_keeps_it: [
+      'erx_net_if_core', ['manual = [Route || {Route, ok} <- Judged]}', 'manual = []}']
+    ],
+    # An address change that skips the admission: the lease's end keeps the route.
+    the_leases_end_drops_it: [
+      'erx_net_if_core', ['Judged = [{Route, admit(Route, Addrs)} || Route <- Manual],',
+                          'Judged = [{Route, ok} || Route <- Manual],']
+    ],
+    # An admission that checks only the gateway's subnet: the address becoming the gateway
+    # and a mask widened to the route's prefix keep it.
+    the_address_becoming_the_gateway_drops_it: [
+      'erx_net_if_core', ['ok when Local -> {refused, gateway_local};',
+                          'ok when Local andalso false -> {refused, gateway_local};']
+    ],
+    a_mask_widened_to_the_routes_prefix_drops_it: [
+      'erx_net_if_core', ['case erx_net_route:destination(Prefix, Plen, Subnets) of',
+                          'case element(1, {ok, Prefix, Plen}) of']
+    ],
+    # An add without the on-link check.
+    off_link_gateway_is_unreachable: [
+      'erx_net_if_core', ['ok when not OnLink -> {refused, gateway_off_link};',
+                          'ok when not OnLink andalso false -> {refused, gateway_off_link};']
+    ],
+    # An add without the subnet prefix check.
+    the_subnets_prefix_is_already_in_the_table: [
+      'erx_net_route', ['true -> {refused, subnet};', 'true -> ok;']
+    ]
+  }.freeze
+
+  MANUAL_FAULTS.each do |name, (mod, fault)|
+    define_method("test_seeded_fault_fails_#{name}") do
+      output = refute_erx_net_eunit(:erx_net_if_core_route_tests, fault: { mod => fault })
+      assert_match(/#{name}/, output)
+    end
   end
 
   # A failed check that keeps the token it spent starves the interface of its bucket.

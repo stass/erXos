@@ -486,13 +486,10 @@ next_hop(Router, Addr, Links) ->
     host_address(Router) andalso Router =/= Addr andalso Holding =/= []
         andalso not lists:any(fun(Link) -> edge(Router, Link) end, Holding).
 
-%% A destination a router may take: not inside 0.0.0.0/8, 127.0.0.0/8 or 224.0.0.0/3,
-%% which are this host's own or groups, and not the subnet's own route, which the
-%% address's configuration owns and a server's route would replace.
-destination_ok(<<0, _:24>>, Plen, _Addr, _Mask) when Plen >= 8 -> false;
-destination_ok(<<127, _:24>>, Plen, _Addr, _Mask) when Plen >= 8 -> false;
-destination_ok(<<7:3, _:29>>, Plen, _Addr, _Mask) when Plen >= 3 -> false;
-destination_ok(Prefix, Plen, Addr, Mask) -> {Prefix, Plen} =/= subnet(Addr, Mask).
+%% A destination a router may take: the rule a route root adds passes too
+%% (erx_net_route:destination/3), against the lease's subnet.
+destination_ok(Prefix, Plen, Addr, Mask) ->
+    erx_net_route:destination(Prefix, Plen, [subnet(Addr, Mask)]) =:= ok.
 
 %% The subnet as a prefix and its length.
 subnet(<<A:32>>, <<M:32>>) -> {<<(A band M):32>>, prefix_length(M)}.

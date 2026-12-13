@@ -63,7 +63,7 @@ ra_forms_router_prefix_and_address_test() ->
     %% The default route waits for a selected router.
     S5 = erx_nd6_rtr:select_router(fun(_) -> true end, S4),
     ?assert(lists:member(#{prefix => <<0:128>>, plen => 0, ifname => <<"vtnet0">>,
-                           gateway => router(1), metric => 0}, erx_nd6_rtr:routes(S5))),
+                           gateway => router(1), metric => 0, source => ra}, erx_nd6_rtr:routes(S5))),
     %% The router's lifetime ends 1,800 s after its last advertisement,
     %% the address's and the prefix's 3,600 s after theirs.
     ?assertEqual(1800011, erx_nd6_rtr:next_deadline(S5)),
