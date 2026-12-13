@@ -1344,8 +1344,7 @@ the IPv4 header checksum over the header's own bytes.
 call as the copy and travels with its binary as a value; nothing else
 holds it, and no process or message is added. A broken core or a lying
 transport makes frames fail their check; they are counted as `bad_sum`,
-as a corrupted frame is, and `netadmin` and the inspector show that
-count. `complete/3` with an odd offset is `badarg`, and so is
+as a corrupted frame is, and the inspector shows that count. `complete/3` with an odd offset is `badarg`, and so is
 `post_frame/5` with an odd start or field offset, or a field outside the
 frame; the transport's own check drops such a frame first as
 `malformed`, so only a bug in the transport reaches `badarg`, and only a
@@ -2488,8 +2487,8 @@ of the interface process, not a socket, so it needs no exception in
 machine whose `genet0` bound first sends everything beyond its subnets
 through `genet0`, and a host beyond the WiFi access point is reachable
 over `wlan0` only by a route root adds: `route add -host 1.1.1.1
-192.168.9.1`, after which `ping 1.1.1.1` leaves through `wlan0`. That is
-0.2's WiFi criterion, and it is FreeBSD's way: route(8) adds a static
+192.168.9.1`, after which `ping 1.1.1.1` leaves through `wlan0`. That
+is FreeBSD's way: route(8) adds a static
 route (`sbin/route/route.c:845-852`, every route it adds is marked
 `RTF_STATIC`, route.8:307), and only the superuser may change the table
 (route.c:848-849, route.8:396-403). `route get` (FreeBSD's `route show`
@@ -2565,7 +2564,8 @@ exactly the routes it admits. Everything else follows from those facts:
   flush of every route through an interface that detaches
   (`sys/net/if.c:1117`, `:1233`; `sys/net/route.c:337-359`). Root adds
   the route again; making routes outlive their interface is the
-  persistent configuration of [todo-network.md](todo-network.md),
+  persistent configuration of the tracker item
+  [route_persistent](track/network-stack/route_persistent.dl),
   FreeBSD's `static_routes` (`libexec/rc/rc.d/routing:140-199`), not a
   replay of what root typed.
 * **A sender uses it at once.** Publishing bumps the configuration
@@ -2706,8 +2706,9 @@ or `manual`). Any holder of `net` may read it, as any FreeBSD user may
 dump the table: netlink's `RTM_GETROUTE` handler is registered with no
 privilege, where `RTM_DELROUTE` and `RTM_NEWROUTE` require
 `PRIV_NET_ROUTE` (`sys/netlink/route/rt.c:1119-1140`). When the stack's
-routes become inspection records (the inspection item of
-[todo-network.md](todo-network.md)), `netstat` and `ifconfig` move to
+routes become inspection records (the tracker item
+[network_stack_inspection_no_inspection](track/network-stack/network_stack_inspection_no_inspection.dl)),
+`netstat` and `ifconfig` move to
 them together.
 
 **Concurrency and failure.** A command is one step of one interface,
@@ -2736,7 +2737,7 @@ reason and status 1.
 
 | Case | `ctl` answer | `route` prints, exits |
 | --- | --- | --- |
-| no `network` tree in the session (a user's session, an app, or the network domain restarting, which `erx_svc_client` cannot tell apart) | `not_serving` | `route: /svc/network/ctl: not served in this session`, 1; FreeBSD's "must be root" (route.c:849) would be untrue while the domain restarts |
+| no `network` tree in the session (a user's session, an app, or the network domain restarting, which `erx_svc_client` cannot tell apart) | `not_serving` | `route: /svc/network/ctl: not served in this session`, 1; FreeBSD's "must be root" (route.c:849) would be untrue while the domain restarts. This row assumes `route` declares the tree with `-erx_needs_some`, an open decision of [design-shell.md](design-shell.md#risks-and-open-questions); without it the shell refuses `route` in a session without the tree before it starts, `route get` included |
 | gateway on no interface's subnet, or reached only through a gateway route | `enetunreach` | `...: Network is unreachable`, 1 |
 | gateway an address of the stack | `einval` | `...: Invalid argument`, 1; FreeBSD makes an interface route of it, which erXos does not offer |
 | prefix already held by a manual route, or an interface's subnet | `eexist` | `...: route already in table`, 1 |
@@ -3063,7 +3064,7 @@ IPv6 does nothing on a link event outside its `EXPERIMENTAL` option
 (`nd6_ifnet_link_event`, `nd6_rtr.c:339-351`), and `ether_output` tests
 only the interface's administrative and driver flags, not its link
 (`if_ethersubr.c:337-339`). The link state is the interface's own state,
-shown by `netadmin` and the inspector, not a published row, so a
+shown by `ifconfig` and the inspector, not a published row, so a
 flapping link moves no configuration generation.
 
 **Transmitting.** A sender hands `{transmit, Frames}` against the
@@ -5134,8 +5135,15 @@ has one and otherwise leaves it the wildcard (`prison_local_ip4`,
 a key to one socket and a wildcard key would take every address of the
 port from other grants, so a client given addresses names one of them.
 
-Configuring interfaces and reading every client's statistics is a second
-facet, `netadmin`, granted to administrators. Reading the interfaces
+The socket service, `net`, has one facet and no administrative one.
+The network domain's manifest arguments configure its interfaces; at
+run time root changes the routing table, the one piece of the stack's
+configuration a command changes, through the `network` tree's `ctl`
+file, which the manifest grants to root's sessions alone
+([Routes root adds](#routes-root-adds)); and every client's
+statistics, an interface's counters and its lease among them, are
+state the stack reports, read through the inspector, not through a
+facet. Reading the interfaces
 needs only `net`, as FreeBSD's `ifconfig` shows them to any user:
 `erx_net:interfaces/0` is the one read
 path for an interface's state: each interface process answers for itself
@@ -6809,7 +6817,9 @@ client domain is affected beyond its sockets.
 | `{error, eaddrnotavail}` | the local address is not the machine's, no usable source address leaves through the route's interface, or no ephemeral port is free |
 | `{error, econnrefused}` | a RST answered the SYN |
 | `{error, etimedout}` | connection setup or retransmission exceeded FreeBSD's limits |
-| `{error, enetunreach}` | `connect`, or a datagram sent without a local address, finds no route (`in_pcbladdr`) |
+| `{error, enetunreach}` | `connect`, or a datagram sent without a local address, finds no route (`in_pcbladdr`); `route get` of a destination no route reaches; a route `add` whose gateway no interface's subnet holds, or only a gateway route reaches, or whose interface ends during the command ([Routes root adds](#routes-root-adds)) |
+| `{error, esrch}` | a route `delete` of a prefix and length, or of a gateway, the table does not hold ([Routes root adds](#routes-root-adds)) |
+| `{error, eexist}`, `{error, ebusy}`, `{error, enospc}` | a route `add` of a prefix already held, a `delete` of an address's own subnet route, an `add` past 64 manual routes on the interface; these, and the route operations' `einval`, are listed in **Refusals** of [Routes root adds](#routes-root-adds) |
 | `{error, ehostunreach}` | a datagram's route has gone (`ip_output`); a synchronized connection's soft error at its timeout; an unreachable report in SYN-SENT |
 | `{error, econnreset}` | a RST in a synchronized state, under `show_econnreset` as on stock; under `show_econnreset`, the first `send` waiting when a reset or an abort ends the socket or, when none waits, the first `send` after it, and the first `send` that meets its write side shut, as the socket backend curates them |
 | `{error, econnaborted}` | the socket protocol broken either way, and the socket aborted: by the connection, on bytes past its send credit or after its write side's `shutdown` or `close`; by the socket process, on a push that fails `erx_sock_admit`, a grant past 2 MiB among them; a socket that exits without a last push; a connection step that raises; an `accept` whose connection ended after the listener chose it, before its first contact, or whose acceptor's socket process ended while it waited |
@@ -7881,7 +7891,7 @@ except pacing, which BBR brings.
 
 ## Decisions
 
-These are settled; two questions remain open
+These are settled; one question remains open
 ([Open decisions](#open-decisions)).
 
 1. **The grant's account covers its sockets.** Every reduction a grant's
@@ -8102,18 +8112,6 @@ These are settled; two questions remain open
    every domain, one rule but a change to design-runtime's default for
    domains that talk to no other service, and a quota each socket process
    sets on itself, which needs a new runtime call.
-2. **Whether the bar on the system domain covers `netadmin` too.**
-   Decision 19 bars the `net` grant. `netadmin` carries no socket and no
-   packet, but its answers, every client's statistics and the interfaces'
-   state, are built by the domain that parses the network's traffic, and
-   nothing in the system domain configures interfaces, which the network
-   domain's manifest arguments set. The recommendation: property 15
-   refuses every facet of the network service to the system domain, `net`
-   and `netadmin` alike, so the rule reads "the system domain holds
-   nothing the network domain serves", and administrators use `netadmin`
-   from their sessions. It costs nothing; the alternative keeps
-   `netadmin` available to the system shell for an operator whose only
-   line is the system shell's.
 
 ## Alternatives considered
 

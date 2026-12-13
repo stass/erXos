@@ -1,3 +1,3 @@
 item(id: :route_manual_first, title: "routes: manual routes over leased ones", severity: :medium) {
-  asks(question: "Does a route root adds by hand win over one a DHCP lease installs for the same destination?").
+  closed(as: :done, note: "user decision 2026-12-13: manual wins; a route root adds ranks first over one a DHCP lease installs for the same destination, behind only a subnet route of that prefix (design-network-stack.md's Addresses and routes and Routes root adds); built by route_control_build").
 }

@@ -1,0 +1,14 @@
+item(id: :route_persistent, title: "routes: routes in the network domain's configuration, applied as each interface starts", severity: :low) {
+  body(text: """
+    A route root adds with `route` ends with its interface process and with the network domain
+    ([design-network-stack.md](design-network-stack.md#routes-root-adds)), so a restart loses it and
+    root adds it again. FreeBSD keeps such routes in configuration, rc.conf's `static_routes`,
+    optionally tagged `:ifname` and applied when that interface starts (`libexec/rc/rc.d/routing:140-199`,
+    `rc.d/netif:89-93`, FreeBSD 15.1.0 in `~/erxos-ref/sources/freebsd-15.1.0-routing-kernel`): add
+    routes to the network domain's configuration, applied by each interface as it starts, rather than
+    replaying what root typed.
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+  needs(on: :route_control_build).
+  tag(name: :planned_feature).
+}

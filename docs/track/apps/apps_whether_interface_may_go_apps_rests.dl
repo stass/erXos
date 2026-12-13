@@ -7,4 +7,5 @@ item(id: :apps_whether_interface_may_go_apps_rests, title: "apps, whether an int
     beside inspect and files) and require quantities only of grantable interfaces.
     """).
   tag(name: :major_initiative).
+  closed(as: :done, note: "grantability is an explicit fact: an interface's ABI file states `offered_to apps`, which `offered_to_apps?` in tools/lib/erx/manifest.rb reads, and any other service is refused to apps; netadmin itself is deleted by route_control_build's piece 6 (user decision 2026-12-13)").
 }

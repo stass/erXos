@@ -616,8 +616,8 @@ violation fails the build with the property, the record and the field:
     grant adds nothing to the boot order. Its limits are judged
     against its principal's ceilings, budget and quota when a session is
     made from it, by the request path every principal's domain takes.
-15. **The system domain holds no `net` grant:** no facet of the `net` or
-    `netadmin` service names the system domain as its grantee, so the
+15. **The system domain holds no `net` grant:** no facet of the `net`
+    service names the system domain as its grantee, so the
     trusted base takes no socket's traffic and no answer of the network
     domain's grant ([The network domain](#the-network-domain)). The check
     compares the service row's interface number with the numbers
@@ -5426,8 +5426,13 @@ system domain gives it and keeps for it:
   itself for what it could not carry
   ([design-domains.md](design-domains.md#principals-sessions-and-quotas),
   [design-network-stack.md](design-network-stack.md#message-sizes)).
-  The `netadmin` facet, which configures interfaces and reads every
-  client's statistics, is granted to administrators only.
+  No facet of the `net` service configures the network or reads every
+  client's statistics: the network domain's manifest arguments
+  configure its interfaces, the inspector shows the stack's statistics,
+  and root changes routes through
+  the `network` tree's `ctl` file, which the manifest grants to root's
+  sessions alone and, as every `svc` tree, never to the system domain
+  ([design-network-stack.md](design-network-stack.md#routes-root-adds)).
 * **The system domain holds no `net` grant** (property 15). The
   trusted base parses no network traffic, its own or a client's, and
   takes no stream of a socket into its queues; what in it would need

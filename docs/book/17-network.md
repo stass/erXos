@@ -778,7 +778,10 @@ default route, a host beyond the WiFi access point is reached over
 `wlan0` only by a route root adds, as on FreeBSD: `route add -host
 1.1.1.1 192.168.9.1`. The command writes one line to
 `/svc/network/ctl`, a tree the network domain serves and the manifest
-grants to root's sessions alone. The route becomes a row of the
+grants to root's sessions alone. It is the network domain's one
+control: the socket service, `net`, has no administrative facet, the
+manifest's arguments configure each interface, and every client's
+statistics are read through the inspector. The route becomes a row of the
 interface whose subnet holds the gateway, kept apart from the routes
 its lease brings, so a DHCP renewal never removes it. The table holds
 at most one such route of a prefix, its key the prefix alone, and it
