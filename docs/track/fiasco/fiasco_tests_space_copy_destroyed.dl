@@ -1,0 +1,13 @@
+item(id: :fiasco_tests_space_copy_destroyed, title: "no seed found for native_space's copy of a destroyed object", severity: :low) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    The row "Copy and slices" of design-fiasco.md's Verification table names two seeds. The destroyed
+    check removed, tried as the liveness test in handle_lookup (liberx/backend/core/handles.c), passes
+    native_space: the copy case still gets ERX_ESTALE, so another path refuses the destroyed handle
+    and the seed removed nothing the suite sees. A slice mapped with write is refused twice, by the
+    slice's rights (service_task.c) and by vm_rules.c's slice rule, so no single plant removes it.
+    Find the check that answers ERX_ESTALE there and seed it, or record the two layers as the
+    row's seed.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+}

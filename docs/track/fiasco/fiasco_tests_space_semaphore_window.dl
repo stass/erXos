@@ -1,0 +1,16 @@
+item(id: :fiasco_tests_space_semaphore_window, title: "native_space's semaphore step never has the post land in its umtx wait", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    The row "The semaphore untouched" of design-fiasco.md's Verification table has a gate's thread
+    blocked in a timed umtx wait while its child faults. gate_notice's semaphore step
+    (test/guest/native_space/guest.c) stops the child during settled(), itself an umtx wait on the same
+    semaphore, so the seed, a post that also ups the thread's semaphore (fault_gate.c, gate_trigger),
+    ends the settle early and the step's own umtx_quiet still times out. The seed fails native_space
+    only at revoke, whose settle sleep it cuts short before a task has faulted: a catch that depends on
+    the order the root and the task run on one CPU, so it is not in Erx::NativeSeeds. The step should
+    post while the thread is in umtx_quiet (stop the child from another thread, or settle without the
+    semaphore), and the seed then joins the table naming gate_notice.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+}

@@ -1,0 +1,16 @@
+item(id: :fiasco_tests_native_space_seeds, title: "native_space's rows have no planted seeds", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    The 21 rows of design-fiasco.md's Verification table that name native_space passed with no seed
+    planted, so nothing showed that a case catches the fault its row guards. Erx::NativeSeeds now holds
+    one seed per row where a single plant removes the property and the suite catches it; the rows left
+    are the items fiasco_tests_space_tree_order, fiasco_tests_space_gate_hooks,
+    fiasco_tests_space_copy_destroyed and fiasco_tests_space_semaphore_window. The budget seed removes the
+    leaf sweep, so the carved budgets' records outlive a destroy; the row's own seed, the walk skipping
+    carved budgets in budget_below, is not yet planted.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+  see(target: "tools/lib/erx/native_seeds.rb").
+  closed(as: :done, note: "16 seeds in Erx::NativeSeeds (suite :space), each caught by `make check-native-seeds` on one HVF 1-CPU cell: Mapping between tasks, Revoke, Passing, A session's install, Fault gates, Coalesced posts, A shortened deadline, Withdrawal and ends, Doorbells between tasks, A budget's destroy, Code objects, Call rights, Shared image segments, A task's start/time/release, Bounds, A group and its threads. Not seeded: The tree (the suite does not check the order), A trigger before the receive and Empty notices (their test-hook cases are not built), Copy and slices (the seed tried removed nothing the suite sees), The semaphore untouched (its seed is caught only by revoke, through timing); each is its own item").
+}

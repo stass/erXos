@@ -1,0 +1,13 @@
+item(id: :fiasco_tests_space_tree_order, title: "native_space does not check that children stop before their parent", severity: :medium) {
+  serves(criterion: "fiasco-tests").
+  tag(name: :bug).
+  body(text: """
+    The row "The tree" of design-fiasco.md's Verification table says a child's exit record,
+    ERX_EXIT_PARENT, comes before its parent's. Its seed, task_stop_tree (service_task.c) stopping the
+    parent before walking its children, passes native_space: the created case's MODE_CREATOR
+    (test/guest/native_space/program.c, mode_creator) takes its child's and grandchild's exit records in
+    either order and never checks ERX_EXIT_PARENT. The case should require the grandchild's record first
+    with that status; the seed then joins Erx::NativeSeeds.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+}

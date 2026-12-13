@@ -135,7 +135,96 @@ module Erx
       # A waiter whose cancelled down is not retried goes on without the lock.
       'a cancelled lock down not retried' => seed(Plant[LOCK, LOCK_DOWN,
                                                         "\t(void)l4_semaphore_down((l4_cap_idx_t)lock->semaphore, L4_IPC_NEVER);\n"],
-                                                  suite: :lock, cpus: 1, expected: /cancelled_down FAILED/)
+                                                  suite: :lock, cpus: 1, expected: /cancelled_down FAILED/),
+      # The native_space rows of docs/design-fiasco.md, "Verification": each seed is its row's, and
+      # the case its expected names is the first to fail on it, its row's own unless a note says why.
+      "a mapping never released" =>
+        seed(Plant["liberx/backend/fiasco/object.c",
+                   "\trecord->mappings--;\n",
+                   ""],
+             suite: :space, cpus: 1, expected: /space: between_tasks FAILED/),
+      # Every holder's mapping survives the destroy, so no holder faults.
+      "the revoke step removed" =>
+        seed(Plant["liberx/backend/fiasco/vm.c",
+                   "\tif (!by_records) {\n\t\tfor (uint64_t offset = 0; offset < object->size; offset += ERX_PAGE_SIZE) {\n",
+                   "\tif (!by_records && object->size == 0) {\n\t\tfor (uint64_t offset = 0; offset < object->size; offset += ERX_PAGE_SIZE) {\n"],
+             suite: :space, cpus: 1, expected: /space: revoke FAILED/),
+      "a passed handle keeps its destroy right" =>
+        seed(Plant["liberx/backend/fiasco/object.c",
+                   "type == ERX_K_GATE ? mask & ERX_HR_CALL : mask & ~ERX_HR_DESTROY,",
+                   "type == ERX_K_GATE ? mask & ERX_HR_CALL : mask,"],
+             suite: :space, cpus: 1, expected: /space: passing FAILED/),
+      "the creator's bind refused" =>
+        seed(Plant[IRQ,
+                   "\treturn (task == ERX_FIASCO_TASK_ROOT || erx_fiasco_task(task)->group == group + 1 ||\n\t    erx_fiasco_object_at(group)->creator == task);\n",
+                   "\treturn (task == ERX_FIASCO_TASK_ROOT || erx_fiasco_task(task)->group == group + 1);\n"],
+             suite: :space, cpus: 1, expected: /space: made FAILED/),
+      # Every record waits out its deadline; revoke's first fault record is the first such wait.
+      "a post that triggers nothing" =>
+        seed(Plant["liberx/backend/core/gate.c",
+                   "\tgate->tail = entry;\n\treturn (gate);\n",
+                   "\tgate->tail = entry;\n\treturn (NULL);\n"],
+             suite: :space, cpus: 1, expected: /space: revoke FAILED/),
+      # revoke takes three records posted while the root sleeps outside its wait: the first coalesced take.
+      "the take's trigger removed" =>
+        seed(Plant["liberx/backend/fiasco/fault_gate.c",
+                   "\tgate_trigger(again);\n",
+                   "\t(void)again;\n"],
+             suite: :space, cpus: 1, expected: /space: revoke FAILED/),
+      # dispatcher_bound's doorbell wait is the first a delivery taken as a notice leaves to its deadline;
+      # the row's hook steps are not built (docs/track fiasco_tests_space_gate_hooks).
+      "a stub that takes every delivery as a notice" =>
+        seed(Plant[STUBS,
+                   "\tgot = erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label);\n",
+                   "\tgot = erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label);\n\tif (got == ERX_BACKEND_GATE_GOT_DELIVERY)\n\t\tgot = ERX_BACKEND_GATE_GOT_NOTICE;\n"],
+             suite: :space, cpus: 1, expected: /space: dispatcher_bound FAILED/),
+      "an empty take answered as a record" =>
+        seed(Plant["liberx/backend/fiasco/fault_gate.c",
+                   "\tgate_trigger(again);\n\tif (*taken != 0) {\n",
+                   "\tgate_trigger(again);\n\t*taken = 1;\n\tif (*taken != 0) {\n"],
+             suite: :space, cpus: 1, expected: /space: gate_notice FAILED/),
+      "the deferred bind dropped" =>
+        seed(Plant[IRQ,
+                   "\t\tif (irq_try_make(object) != ERX_OK)\n\t\t\tirq_unbind(object);\n",
+                   ""],
+             suite: :space, cpus: 1, expected: /space: doorbells FAILED/),
+      # The leaf sweep removed: the carved budgets' records outlive the destroy, which budget_calls counts.
+      "the carved budgets left at a destroy" =>
+        seed(Plant["liberx/backend/fiasco/budget.c",
+                   "\twhile (budget_sweep(index, BUDGET_SWEEP_LEAVES))\n\t\tcontinue;\n",
+                   ""],
+             suite: :space, cpus: 1, expected: /space: budget_calls FAILED/),
+      "the sealed flag not read at the map" =>
+        seed(Plant["liberx/backend/fiasco/vm_rules.c",
+                   "\t\treturn (object.sealed ? ERX_OK : ERX_EBUSY);\n",
+                   "\t\t(void)object.sealed;\n\t\treturn (ERX_OK);\n"],
+             suite: :space, cpus: 1, expected: /space: code_objects FAILED/),
+      "the physical right left out of the lookup" =>
+        seed(Plant["liberx/backend/core/handles.c",
+                   "\tif (!rights_hold(entry->rights, alternative->rights))\n",
+                   "\tif (!rights_hold(entry->rights, alternative->rights & ~(uint32_t)ERX_HR_PHYS))\n"],
+             suite: :space, cpus: 1, expected: /space: call_rights FAILED/),
+      "the writable segment shared" =>
+        seed(Plant[TASK,
+                   "\t\tconst bool shared = file.kind == ERX_ENTRY_IMAGE ? load->segment.prot != ERX_PROT_RW :\n",
+                   "\t\tconst bool shared = file.kind == ERX_ENTRY_IMAGE ? true :\n"],
+             suite: :space, cpus: 1, expected: /space: image_shared FAILED/),
+      "release offsets from the archive's start" =>
+        seed(Plant["liberx/backend/fiasco/slice.c",
+                   "\treply->second = entry.data_off - base.data_off;\n",
+                   "\treply->second = entry.data_off;\n"],
+             suite: :space, cpus: 1, expected: /space: slices FAILED/),
+      # The wrapped source offset reads outside the object and stops the root at the copy case.
+      "the copy's end without checked arithmetic" =>
+        seed(Plant["liberx/backend/fiasco/vm.c",
+                   "\t    __builtin_add_overflow(src_offset, len, &src_end) || src_end > src->size)\n",
+                   "\t    (src_end = src_offset + len) > src->size)\n"],
+             suite: :space, cpus: 1, expected: /QEMU checkpoint timed out: space-copy\b/),
+      "a live group's destroy allowed" =>
+        seed(Plant["liberx/backend/fiasco/object.c",
+                   "\tif (record->type == ERX_K_GROUP && erx_fiasco_group_home_has_threads(index))\n\t\treturn (ERX_ENOTSUP);\n",
+                   ""],
+             suite: :space, cpus: 1, expected: /space: groups FAILED/)
     }.freeze
 
     # The system-call fuzz campaign's memory check's plants (docs/design-fiasco.md, "The
