@@ -666,7 +666,9 @@ invoke it, with no request to the root, and an empty slot answers
 `ERX_ESTALE`. A message gate a session passes to a program takes the
 same index in a second window of slots, the gate window, so a ring
 through a gate's handle finds its own window empty and delivers
-nothing, and a call through an interrupt's answers `ERX_ETYPE`. In the root
+nothing. A call Fiasco refuses asks the root, whose admission answers
+it as any request's, `ERX_ETYPE` through an interrupt's handle, and a
+gate's handle with no message gate behind it answers `ERX_ENOTSUP`. In the root
 the interrupt window comes first, and its gate, its interrupt objects
 and each task's run lie past it, in one layout derived at build time
 (`root_layout.h`); the root has no gate window. Only a direct use after

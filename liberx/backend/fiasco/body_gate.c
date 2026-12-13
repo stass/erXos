@@ -43,3 +43,14 @@ erx_fiasco_body_gate_take(const erx_fiasco_caller_t *caller,
 	(void)request;
 	return (erx_fiasco_gate_take_body(caller, &reply->first, &reply->second));
 }
+
+int
+erx_fiasco_body_gate_call(const erx_fiasco_caller_t *caller,
+    const erx_fiasco_gate_call_view_t *request, const erx_fiasco_arg_gate_t *gate,
+    erx_fiasco_reply_t *reply)
+{
+	(void)caller;
+	(void)request;
+	(void)reply;
+	return (erx_fiasco_gate_call_body(gate));
+}

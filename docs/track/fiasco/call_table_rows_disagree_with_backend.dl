@@ -20,4 +20,5 @@ item(id: :call_table_rows_disagree_with_backend, title: "call table: a call thro
   see(target: "docs/design-fiasco.md#message-gates").
   see(target: "test/guest/function_api/row_cases.c").
   tag(name: :bug).
+  closed(as: :done, note: "the row's ERX_ENOTSUP kept: a call Fiasco refuses asks the root once with the new gate_call row (abi/erx_abi.txt), whose generated admission answers ERX_ESTALE, ERX_ETYPE or ERX_ERIGHTS and whose body ERX_ENOTSUP, or ERX_EDEAD for a message gate whose thread has ended; the stub's IRQ-slot probe is gone and FD1 no longer lists calls. function_api's space_and_gate checks the gate before its pass and as a fault gate (ERX_ENOTSUP), a closed handle (ERX_ESTALE) and a memory object's and a budget's handle (ERX_ETYPE); native_space's gate_refusals and gate_root_close expect ERX_ENOTSUP").
 }

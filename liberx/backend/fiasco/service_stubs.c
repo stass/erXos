@@ -681,27 +681,21 @@ erx_fiasco_window_slot(erx_fiasco_window_t window, uint64_t handle)
 /*
  * A trigger, an ack and a call are the holder's own, on the capability the root placed at
  * the slot of the handle's entry in the window of the use's kind, and make no request
- * (docs/design-fiasco.md, "Handles"). A slot Fiasco finds empty there is a closed,
- * destroyed, never-placed or absent entry's, ERX_ESTALE, or an entry's of another kind. A
- * task holds no capability to its own task, so it cannot ask Fiasco whether a slot is
- * full: the call asks the IRQ object at the entry's IRQ slot, which answers a call of
- * protocol 0 and no words with a negative label and fires nothing (Irq_sender::kinvoke,
- * kern/irq.cpp), so a full IRQ slot is ERX_ETYPE; a trigger or an ack through a gate's
- * handle stays ERX_ESTALE, since a probe of a gate would reach its thread (FD1). The
- * generation is not checked here, so a value whose entry was closed, or freed by its
- * object's destroy, and taken again reaches the new entry's object (FD1).
+ * (docs/design-fiasco.md, "Handles"). A trigger or an ack whose slot Fiasco finds empty is
+ * ERX_ESTALE, whatever the entry, since a task holds no capability to its own task to ask
+ * Fiasco what the slot holds (FD1). A call Fiasco refuses asks the root once, with
+ * gate_call, whose admission of the handle answers ERX_ESTALE, ERX_ETYPE or ERX_ERIGHTS and
+ * whose body ERX_ENOTSUP or ERX_EDEAD (fault_gate.c). The generation is not checked on the
+ * way to the slot, so a value whose entry was closed, or freed by its object's destroy, and
+ * taken again reaches the new entry's object (FD1).
  */
 static int
 stub_call_refused(uint64_t gate)
 {
-	const l4_cap_idx_t slot = (l4_cap_idx_t)erx_fiasco_window_slot(ERX_FIASCO_WINDOW_IRQ, gate);
-	l4_utcb_t *const utcb = l4_utcb();
+	const erx_fiasco_gate_call_request_t request = { .caller = erx_fiasco_thread_self()->index, .gate.raw = gate };
+	erx_fiasco_reply_t reply;
 
-	if (!l4_is_valid_cap(slot))
-		return (ERX_ESTALE);
-	erx_fiasco_window_close(utcb);
-	return (l4_ipc_error(l4_ipc_call(slot, utcb, l4_msgtag(0, 0, 0, 0), L4_IPC_BOTH_TIMEOUT_0), utcb) ==
-	    L4_IPC_ENOT_EXISTENT ? ERX_ESTALE : ERX_ETYPE);
+	return (erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_CALL, &request, sizeof(request), &reply));
 }
 
 int
@@ -810,13 +804,13 @@ stub_timeout(uint64_t deadline)
 
 /*
  * A call through a message gate (docs/design-fiasco.md, "Message gates"): l4_ipc_call on the
- * capability at gate's entry's slot in the gate window, which holds nothing else, and which
- * a closed entry leaves empty (stub_call_refused). The caller's window is closed too, so its
- * reply maps nothing whatever its tag says.
+ * capability at gate's entry's slot in the gate window, which holds nothing else; a call
+ * Fiasco refuses is the root's to answer (stub_call_refused). The caller's window is closed
+ * too, so its reply maps nothing whatever its tag says.
  *
  * A cancelled call is made again with the same words from the public UTCB: the root's pause
  * (docs/design-fiasco.md, "The pause") cancels it and resumes the thread, so no caller sees the
- * pause, and a receiver whose thread ended answers the next try Not_existent, refused below; a
+ * pause, and a receiver whose thread ended answers the next try Not_existent, which the root answers ERX_EDEAD; a
  * receiver that took the first call answers the second as its protocol does for a call made
  * twice (the file gate's request slots, docs/design-file-requests.md, "Waiting").
  */

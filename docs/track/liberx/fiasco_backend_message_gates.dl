@@ -12,8 +12,15 @@ item(id: :fiasco_backend_message_gates, title: "Fiasco backend, message gates", 
     gave a mean of 331 ns on an Apple M3 Max under HVF, QEMU 11.1.3, the tree's native build, no baseline row), which needs the same
     pattern of a task that passes the gate into a child it times from;
     a message gate whose thread is deleted stays bound in Fiasco (the IPC gate keeps its
-    reference to the dead thread, `kern/ipc_gate.cpp`) and its record keeps the thread, so a
-    caller's answer is Fiasco's for a dead partner, unchecked by any case.
+    reference to the dead thread, `kern/ipc_gate.cpp`), while the deletion clears its record's
+    thread, so the call Fiasco refuses answers the root's `gate_call`, `ERX_EDEAD`, unchecked
+    by any case, as is `gate_call`'s `ERX_ERIGHTS` through an entry without `CALL`: a
+    native_space case that passes a bound gate to a child, reaps the thread and has the
+    child call, then calls through a duplicate without `CALL`, checks both. And
+    `erx_fiasco_service_call` answers any IPC error `ERX_EINVAL` without retrying a
+    cancelled call, so a pause may turn a refused call's `gate_call` into `ERX_EINVAL`, as
+    it may any service call (unverified: whether the pause reaches a thread queued at the
+    service gate).
     """).
   see(target: "docs/design-fiasco.md#message-gates").
   see(target: "docs/design-fiasco.md#the-call-table").

@@ -375,20 +375,22 @@ A ring or an acknowledgement through an interrupt handle that its holder
 has closed, or whose object was destroyed, reaches whatever interrupt
 object the holder's entry holds next. The effect is a spurious wake-up for
 the owner of another doorbell the holder holds, or an early unmask of a
-line the holder holds. Nothing is mapped, passed, bound or destroyed through
-such a handle, and it needs a program that uses a handle it has closed.
+line the holder holds. A call through a file gate's handle that its holder
+has closed likewise reaches whatever file gate the entry holds next.
+Nothing is mapped, passed, bound or destroyed through such a handle, and it
+needs a program that uses a handle it has closed.
 
-A different mix-up shows in the error code. A ring, an acknowledgement or
-a call through the handle of an object that has no slot of its own (a
-budget or a memory object), and a ring or an acknowledgement through a
-file gate's handle, answer `ERX_ESTALE` on Fiasco, where erXos's kernel
-answers `ERX_ETYPE`. A program cannot ask Fiasco what a slot holds, because
-a task holds no capability to its own task, so the library cannot tell a
-wrong kind of handle from a stale one. A program that treats `ERX_ESTALE`
-as "this handle is gone" and `ERX_ETYPE` as "I used the wrong handle" sees
-the first on Fiasco for both.
+A different mix-up shows in the error code. A ring or an acknowledgement
+through the handle of an object that has no interrupt slot (a file gate, a
+budget or a memory object) answers `ERX_ESTALE` on Fiasco, where erXos's
+kernel answers `ERX_ETYPE`. A program cannot ask Fiasco what a slot holds,
+because a task holds no capability to its own task, so the library cannot
+tell a wrong kind of handle from a stale one there. A program that treats
+`ERX_ESTALE` as "this handle is gone" and `ERX_ETYPE` as "I used the wrong
+handle" sees the first on Fiasco for both. A call that Fiasco refuses asks
+the root service instead, so it answers as on erXos's kernel.
 
-<!-- row cd0b05af6fbb -->
+<!-- row faba826ecb72 -->
 
 ### FD8: Any domain can run code it wrote
 

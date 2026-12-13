@@ -461,7 +461,8 @@ case_slice_revoke(void)
  * through an IRQ object's handle (ERX_ETYPE), which the root answers once Fiasco refuses
  * the call; a call that names an item, a send, a lone reply and a reply with no caller; a
  * bind wider than a message gate's label; a bind of a handle that names no gate, or no
- * entry; a bind to another task's thread; a space whose fault names no gate. A bound thread with nothing queued waits until its deadline.
+ * entry; a bind to another task's thread; a space whose fault names no gate. A bound thread
+ * with nothing queued waits until its deadline.
  */
 static void
 case_gate_refusals(void)

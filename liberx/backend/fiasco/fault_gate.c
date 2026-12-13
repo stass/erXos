@@ -5,7 +5,8 @@
 
 /*
  * Fault gates on the service: each space's gate part, the bodies of erx_gate_create,
- * erx_gate_bind and erx_ipc_wait's request, and the posting of faults and exits.
+ * erx_gate_bind, erx_ipc_wait's request and erx_ipc_call's refusal, and the posting of
+ * faults and exits.
  * See fault_gate.h.
  */
 
@@ -312,6 +313,25 @@ erx_fiasco_gate_passes(uint32_t task, uint32_t index)
 		if (gate_space(space)->fault_gate == index + 1)
 			return (ERX_ENOTSUP);
 	return (gate_make(index));
+}
+
+/*
+ * Why Fiasco refused a call through an admitted handle of gate, which the stub asks only
+ * then (docs/design-fiasco.md, "Message gates", "The call"). A message gate is unbound
+ * only by its thread's end, after which its Fiasco gate refuses every call: ERX_EDEAD,
+ * through any handle. Any other gate has no message gate in the caller's slot (a fault
+ * gate, a gate before its pass, a creator's own handle): ERX_ENOTSUP. The answer is the
+ * gate's state when asked, so a gate bound again after the refusal answers ERX_ENOTSUP.
+ */
+int
+erx_fiasco_gate_call_body(const erx_fiasco_arg_gate_t *gate)
+{
+	const uint32_t index = *erx_fiasco_arg_gate_record(gate);
+	const bool message_gate = gate_message(index)->made;
+
+	if (message_gate && erx_backend_gate_at(&gates, index)->thread == ERX_BACKEND_GATE_NO_THREAD)
+		return (ERX_EDEAD);
+	return (ERX_ENOTSUP);
 }
 
 /*

@@ -1086,6 +1086,10 @@ wire fiasco_call u32
     caller any
     arg irq cap irq bind
     arg target cap group signal or thread configure
+  value gate_call 34
+    request erx_fiasco_gate_call_request
+    caller any
+    arg gate cap gate call
   value time_set_offset 36
     request erx_fiasco_time_set_offset_request
     caller any
@@ -1597,6 +1601,13 @@ layout erx_fiasco_gate_bind_request wire_le 8 32
 # its words in the caller's public UTCB.
 layout erx_fiasco_gate_take_request wire_le 8 8
   field caller u64 0
+
+# erx_ipc_call's refusal, gate_call: the stub asks it only once Fiasco has
+# refused a call through gate, and returns its status; the reply carries
+# nothing else (docs/design-fiasco.md, "Message gates").
+layout erx_fiasco_gate_call_request wire_le 8 16
+  field caller u64 0
+  field gate cap 8
 
 layout erx_fiasco_reply wire_le 8 40
   field status i64 0
