@@ -2,8 +2,8 @@
 
 > **Status.** **Built:** `erx_net`, the TCP/IP stack, runs in the
 > network domain on QEMU and the Raspberry Pi 4: Ethernet, IPv4 and
-> IPv6, ICMP, UDP, TCP and DHCP. `ifconfig`, `ping` and `host` work in
-> root's session, and Erlang's `gen_tcp` and `gen_udp` work in any
+> IPv6, ICMP, UDP, TCP and DHCP. `ifconfig`, `ping`, `host`, `route`
+> and `netstat -rn` work in root's session, and Erlang's `gen_tcp` and `gen_udp` work in any
 > domain that holds the network service's facet. The bounded queues,
 > per-domain limits, merging of received segments, an exhaustive test
 > of the TCP core and fuzz tests of the packet decoders are built.
@@ -13,8 +13,7 @@
 > (checksums computed in the copy, and sending many segments as one
 > unit); a leaner per-segment step; a faster host test transport;
 > sockets for native programs; generated admission code; enabling `ntpd` from
-> `/etc/start.conf`; WiFi as a network interface; routes root adds
-> with `route`, and `netstat -r`.
+> `/etc/start.conf`; WiFi as a network interface.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) (drivers,
 DMA), [chapter 3](03-erlang.md) (processes, supervisors, binaries,
