@@ -11,8 +11,8 @@ development host", "Addresses and routes"):
 * `mint_grant/4` starts the grant of another domain, the one function the network
   service's mint calls when the system domain introduces a client ("The grant's
   contract");
-* `interfaces/0` is the read path of netadmin's view of the interfaces, which `ifconfig`
-  shows and the resolver reads its name servers from: each interface's own `status`
+* `interfaces/0` is the read path of the interfaces' state, which `ifconfig` and
+  `netstat -rn` show and the resolver reads its name servers from: each interface's own `status`
   answer (erx_net_if_core), in `inet`'s address forms. Each interface answers for itself,
   so an answer is one interface's state at one moment, and no reader depends on how the
   stack's tables lay out their rows. An interface that ends while it is asked is left

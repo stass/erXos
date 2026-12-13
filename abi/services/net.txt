@@ -1,10 +1,9 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
-# The network domain's interfaces (docs/design-network-stack.md, "The grant"): net,
-# a client's sockets, and netadmin, interface configuration and every client's
-# statistics. Their operations are the socket protocol's own messages, which no
-# facet row names, so neither declares any. The manifest grants neither to the
-# system domain (property 15), and every grantee of net carries frames of at least
+# The network domain's interface (docs/design-network-stack.md, "The grant"): net, a
+# client's sockets. Its operations are the socket protocol's own messages, which no
+# facet row names, so it declares none. The manifest never grants it to the system
+# domain (property 15), and every grantee of net carries frames of at least
 # net_max_frame_min bytes, the protocol's max_frame floor: a piece of 64 KiB and its
 # envelope (docs/design-domains.md, "Floors from a protocol";
 # docs/design-network-stack.md, "Message sizes").
@@ -30,8 +29,7 @@
 # declarations bound them, every listen port is one of the grant's ports, and a port below
 # 1024 is listed by one grant alone, to a configured domain, so no other grant can bind it
 # first; the grant enforces them at run time.
-# A facet row of net the build derives takes the quantities below; netadmin declares
-# none, so no derived row grants it. net is offered to apps; netadmin is not.
+# A facet row of net the build derives takes the quantities below. net is offered to apps.
 service net 3
   served_as message
   offered_to apps
@@ -44,8 +42,6 @@ service net 3
   quantity reductions 100000
   quantity period_ns 1000000000
   quantity max_heap_size 65536
-service netadmin 4
-  served_as message
 limit net_max_frame_min u32 131072
 # The least port FreeBSD does not reserve to privilege (ipport_reservedhigh + 1,
 # in_pcb.c:132), the low end of the grant's default ports (erx_net_grant_core).

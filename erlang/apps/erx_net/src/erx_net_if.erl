@@ -42,7 +42,8 @@ Messages:
 * from its erx_dhcp4: `{dhcp_attach, Pid}` once, then `{dhcp, Pid, erx_dhcp4_core:action()}`;
   to it, `{erx_net_if, {reply, Msg} | {link, up | down}}`, the link's state first, at the
   attach, and then each change;
-* `admin/2`, a call, for netadmin's requests (`counters`, `lease`, `status`).
+* `admin/2`, a call, for the interface's state (`counters`, `lease`, `status`), which
+  erx_net:interfaces/0 reads.
 """.
 
 -behaviour(gen_server).

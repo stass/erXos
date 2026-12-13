@@ -280,7 +280,7 @@ lease_configures_and_unconfigure_withdraws_test() ->
     {_, [{publish, Gone}]} = step({dhcp, unconfigure}, Core1),
     ?assertMatch(#{iface := #{mtu := 1500}, addrs := [], routes := []}, Gone).
 
-%% The status netadmin and ifconfig read: the link from the driver's attach, then each
+%% The status erx_net:interfaces/0 and ifconfig read: the link from the driver's attach, then each
 %% change; the addresses and routes configured; the lease's name servers under DHCP.
 status_shows_the_link_addresses_and_lease_test() ->
     Static = started(static()),

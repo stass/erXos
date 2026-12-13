@@ -79,6 +79,8 @@ module ErxNetEunit
       # stale, so the modules compile against the checked-in abi/ and hw/ sources.
       Erx::Generated.ensure(root: ROOT)
       includes = ['-I', Erx::Generated.path('erlang/apps/erx/include', root: ROOT), '-I', Erx::ErxNetHost::INCLUDE]
+      # erx's own headers, for a source of erx or erx_files a test adds (erx_fs_waits.hrl).
+      includes += ['-I', File.join(ROOT, 'erlang/apps/erx/include')]
       if pkt
         tree = Erx::Dependencies.new(root: ROOT, runner: nil).fetched_tree('pkt')
         includes += ['-I', File.join(tree, 'include')]

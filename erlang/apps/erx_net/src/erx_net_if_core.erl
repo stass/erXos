@@ -109,7 +109,7 @@ and its burst.
     | {dhcp, erx_dhcp4_core:action()}                % from the interface's erx_dhcp4
     | {ifid, Ref :: reference(), {ok, binary()} | unavailable}
     | {accept_refused, Conn :: term(), erx_tcp:segment()}
-    | {admin, Request :: term(), From :: term()}     % netadmin's requests
+    | {admin, Request :: term(), From :: term()}     % a read of the interface's state
     | {route, route_request(), From :: term()}       % a route root adds or deletes
     | {claimed, erx_net_route:row(), From :: term(), Won :: boolean()} % the claim's answer
     | {drop, Reason :: atom()}                       % the loop dropped a frame
@@ -152,8 +152,8 @@ answer `enospc` alone does not name.
 -type route_log() :: {dropped, erx_net_route:row(), drop_reason()} | {full, erx_net_route:row()}.
 
 -doc """
-What the `status` request answers, netadmin's view of the interface: its name, link-layer
-address and MTU; the driver's latest link state; whether its IPv4 configuration is static
+What the `status` request answers, the interface's state as erx_net:interfaces/0 reads
+it: its name, link-layer address and MTU; the driver's latest link state; whether its IPv4 configuration is static
 or from DHCP; its addresses in the order it added them and its routes, learnt then
 manual; and the name servers and search list of its lease, empty without one.
 """.

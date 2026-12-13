@@ -641,11 +641,11 @@ class ManifestDomainsTest < Minitest::Test
             with_session(self.class.session) + service('s', 'system') + facet('f', 'system', '@service.s'), message: /the system domain takes no facet of its own service/)
   end
 
-  # Property 15: the system domain holds no facet of the net or netadmin interface,
+  # Property 15: the system domain holds no facet of the net interface,
   # however the service row spells the interface.
   def test_the_system_domain_holds_no_network_facet
     net = service('n', '@domain.beta')
-    ['interface net', 'interface 3', 'interface netadmin', 'interface 4'].each do |interface|
+    ['interface net', 'interface 3'].each do |interface|
       source = with_session(self.class.session) + net.sub('interface 1', interface) + facet('n', 'system', '@service.n')
       refused(Erx::Manifest::Invalid, 'facet.grantee', source, message: /facet n grants the system domain/)
     end

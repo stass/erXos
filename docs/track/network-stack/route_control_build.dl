@@ -23,16 +23,22 @@ item(id: :route_control_build, title: "routes: build route add, delete and get, 
        configuration snapshot through `erx_net_frame:way/4`, exported for it and carrying the
        route it chose; the property test against `path/3`, the counting test (no interface
        call), and the admission fuzz target's route requests and answers with a seed each.
-    5. The control path: the `network` tree (`erx_fs`, interface `svc`, one file `ctl`) and its mint
-       under `erlang/apps/erx_net/erxos`, named before the ready report; the manifest rows
-       `service network` and facet `network_root` for `@session.system` in every manifest with a
-       network domain; the `ctl` grammar and its fuzz target with a seed per command and refusal;
-       the counting test (one interface call, one generation bump per write).
-    6. Delete netadmin: `service netadmin 4` and its comments in `abi/services/net.txt`, the
-       netadmin interface in property 15's check (`tools/lib/erx/manifest.rb`, its test in
-       `test/host/manifest_domains_test.rb`), and netadmin's name in the module docs of `erx_net`,
-       `erx_net_if` and `erx_net_if_core` and in `test/erlang/erx_net_if_core_tests.erl`. The
-       `counters` and `lease` requests of `erx_net_if:admin/2` stay: the inspection paths of
+    5. The control path. Built: the `network` tree (`erx_network_tree`: `erx_fs`, interface `svc`,
+       one file `ctl`, start_mint/0); the
+       `ctl` grammar (`erx_network_tree:parse/2`, canonical decimal without leading zeros) and
+       its fuzz target `tools/fuzz/erx_route_ctl.rb` with a seed line per command and refusal
+       and three seeded faults; the counting test (one interface call per write, none for a
+       refused line; the interface core's one publication per change, and so one generation
+       bump, is erx_net_if_core_route_tests').
+       To build: the mint as a child of `erx_net_erxos`, named before the ready report; the
+       manifest rows `service network` and facet `network_root` (name `network`, `rights rw`) for
+       `@session.system` in `config/manifest/development.txt`, with what they move: qemu-virt's
+       `root_memory`, the lists that enumerate the network domain's rows (`NARROW_DROPPED`, the
+       manifest context fixture, the service-name and planner tests) and the `network_root` row of
+       design-root-session.md's table of root's facets; and the net_device suite.
+    6. Built: netadmin deleted, its service row in `abi/services/net.txt`, its interface in
+       property 15's check, and its name in the stack's module docs. The `counters` and `lease`
+       requests of `erx_net_if:admin/2` stay: the inspection paths of
        network_stack_inspection_no_inspection read them, and `status` stays the read of
        `erx_net:interfaces/0`.
     7. The shell commands: `route` (`add`, `delete`, `get`, `-n`, `-host`, `-net`, FreeBSD's lines

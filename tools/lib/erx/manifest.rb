@@ -3044,18 +3044,18 @@ module Erx
         (bytes + page - 1) / page * page
       end
 
-      # Property 15: the system domain holds no facet of the network domain's net or
-      # netadmin interface, compared by number, however the service row spells it. Each
+      # Property 15: the system domain holds no facet of the network domain's net
+      # interface, compared by number, however the service row spells it. Each
       # grantee of net, a configured domain or a session template, and its server take
       # frames of at least net_max_frame_min bytes under their own runtime limits, since
       # the socket protocol's piece and its envelope arrive in one frame. The manifest is the only
       # source of a net grant, since no requested create carries one, so this holds for
       # every grant there is. The grants' ports are its parameter clause (check_net_ports).
       def check_network_grants(facets, values, tables)
-        net, netadmin = fetch_interface('net'), fetch_interface('netadmin')
+        net = fetch_interface('net')
         interface = ->(row) { tables.fetch('services').fetch(row.fetch('service')).fetch('interface') }
         facets.each do |row|
-          next unless row.fetch('grantee_kind') == grantee_kind('system') && [net, netadmin].include?(interface.call(row))
+          next unless row.fetch('grantee_kind') == grantee_kind('system') && interface.call(row) == net
 
           invalid("facet #{row.fetch('name')} grants the system domain a network interface, which it never holds", 'facet.grantee')
         end
