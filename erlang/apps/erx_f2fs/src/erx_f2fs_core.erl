@@ -76,7 +76,7 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
-         free_sections/1, charge/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+         free_sections/1, free_count/1, charge/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
@@ -148,7 +148,10 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 %% is emptying, or none, and passed the sections it passes over, each one
 %% a cleaning step failed on, until the section joins the free set
 %% (docs/design-f2fs.md, "The cleaner"). facts are the epoch's facts,
-%% which committed/3 empties.
+%% which committed/3 empties. free is the gb_set of free sections, from
+%% which a log takes the lowest; its size, which the set keeps itself, is
+%% the count the room rule and the cleaner read, never recounted ("The
+%% cleaner").
 -record(state, {volume, logs, free, summaries, sit_dirty, nodes, dentries, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
                 retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new(),
@@ -898,7 +901,7 @@ state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
                                            not empty_section(Sit, S, Sec)] ++ Footed ++ LogSections),
                 Free = ordsets:subtract(lists:seq(0, Sections - 1), Held),
                 Summaries = held(Committed, Data, node_summaries(Volume, Committed, Node, Blocks)),
-                State0 = #state{volume = Volume, logs = #{}, free = Free, summaries = Summaries,
+                State0 = #state{volume = Volume, logs = #{}, free = gb_sets:from_ordset(Free), summaries = Summaries,
                                 mounted_version = maps:get(checkpoint_ver, Header),
                                 sit_dirty = lists:usort([Segno || #{segno := Segno} <- Journal]),
                                 nodes = #{}, dentries = #{}, orphans = Orphans, allocated = 0,
@@ -966,12 +969,14 @@ resume(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S
 put_log(#state{logs = Logs} = State, Type, Next) -> State#state{logs = Logs#{Type => Next}}.
 
 %% The log takes the lowest free section and enters its first segment.
-take_section(#state{free = []}, _Type) ->
-    fail({space, no_free_section});
-take_section(#state{free = [Sec | Free],
-                    volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}}} = State,
+take_section(#state{free = Free, volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}}} = State,
              Type) ->
-    enter(put_log(State#state{free = Free}, Type, Main + Sec * S * ?BLOCKS_PER_SEG), Type, Sec * S).
+    case gb_sets:is_empty(Free) of
+        true -> fail({space, no_free_section});
+        false ->
+            {Sec, Rest} = gb_sets:take_smallest(Free),
+            enter(put_log(State#state{free = Rest}, Type, Main + Sec * S * ?BLOCKS_PER_SEG), Type, Sec * S)
+    end.
 
 %% A log enters Segno, a segment with no live block: the SIT gives it the
 %% log's type and its summary starts empty.
@@ -1012,9 +1017,13 @@ advance(#state{logs = Logs, volume = #{superblock := #{main_blkaddr := Main,
 -spec logs(state()) -> [non_neg_integer()].
 logs(#state{logs = Logs}) -> [maps:get(Type, Logs) || Type <- lists:seq(0, ?ERX_F2FS_SIT_TYPES - 1)].
 
--doc "The free sections, in order.".
+-doc "The free sections, in order: a walk of the whole free set, for tests; free_count/1 counts them.".
 -spec free_sections(state()) -> [non_neg_integer()].
-free_sections(#state{free = Free}) -> Free.
+free_sections(#state{free = Free}) -> gb_sets:to_list(Free).
+
+-doc "How many sections are free: the free set's size, which it keeps itself.".
+-spec free_count(state()) -> non_neg_integer().
+free_count(#state{free = Free}) -> gb_sets:size(Free).
 
 %%% What the cleaner reads (docs/design-f2fs.md, "The cleaner")
 
@@ -1025,10 +1034,11 @@ The closed sections, neither free nor any log's, in order, each
 -spec closed(state()) -> [{non_neg_integer(), non_neg_integer()}].
 closed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}, sit := Sit},
               free = Free} = State) ->
-    Open = maps:from_keys(Free ++ [(A - Main) div ?BLOCKS_PER_SEG div S || A <- logs(State)], open),
+    LogSections = [(A - Main) div ?BLOCKS_PER_SEG div S || A <- logs(State)],
     [{Sec, lists:sum([maps:get(valid_blocks, element(Segno + 1, Sit))
                       || Segno <- lists:seq(Sec * S, Sec * S + S - 1)])}
-     || Sec <- lists:seq(0, tuple_size(Sit) div S - 1), not is_map_key(Sec, Open)].
+     || Sec <- lists:seq(0, tuple_size(Sit) div S - 1),
+        not gb_sets:is_member(Sec, Free), not lists:member(Sec, LogSections)].
 
 -doc """
 Main segment Segno's type and its valid blocks, in order, each {Address,
@@ -1242,9 +1252,9 @@ for any step but a cleaning step. Every step that changes the volume is a
 step, an unlink and the freeing of an orphan or a truncate included.
 """.
 -spec room(state(), step | cleaning) -> boolean().
-room(#state{free = Free} = State, Kind) ->
+room(State, Kind) ->
     charged(State) =< charge_bound() andalso
-        length(Free) >= erx_f2fs_plan:need(State) + margin(Kind).
+        free_count(State) >= erx_f2fs_plan:need(State) + margin(Kind).
 
 margin(step) -> ?CLEANING_SECTIONS;
 margin(cleaning) -> 0.
@@ -1272,7 +1282,7 @@ cut_free(#state{logs = Logs, volume = #{superblock := #{main_blkaddr := Main, se
     case allocate(State, Type, Chain) of
         {ok, Written, #state{logs = #{Type := End}} = Placed} ->
             case run(fun() -> resume(Placed, Log, Written ++ [End], LogSections) end) of
-                {ok, #state{free = Free}} -> {ok, length(Free)};
+                {ok, Resumed} -> {ok, free_count(Resumed)};
                 {error, {space, no_free_section}} -> {error, enospc}
             end;
         {error, enospc} ->
@@ -1680,18 +1690,18 @@ committed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec :
           Header, Pack) ->
     LogSegments = [(A - Main) div ?BLOCKS_PER_SEG || A <- logs(State)],
     LogSections = [Segno div S || Segno <- LogSegments],
-    Free = [Sec || Sec <- lists:seq(0, tuple_size(Sit) div S - 1),
-                   not lists:member(Sec, LogSections), empty_section(Sit, S, Sec)],
+    Free = gb_sets:from_ordset([Sec || Sec <- lists:seq(0, tuple_size(Sit) div S - 1),
+                                       not lists:member(Sec, LogSections), empty_section(Sit, S, Sec)]),
     State#state{volume = Volume#{checkpoint := Header, pack => Pack, nat := #{}},
                 free = Free, summaries = maps:with(LogSegments, Summaries),
                 sit_dirty = [], nodes = #{}, dentries = #{}, allocated = 0, facts = #facts{},
                 pool = gb_sets:union(Pool, gb_sets:filter(fun(Nid) -> Nid < Cursor end, Pending)),
                 pending = gb_sets:new(),
-                victim = case lists:member(Victim, Free) of
+                victim = case gb_sets:is_member(Victim, Free) of
                              true -> none;
                              false -> Victim
                          end,
-                passed = gb_sets:subtract(Passed, gb_sets:from_list(Free))}.
+                passed = gb_sets:subtract(Passed, Free)}.
 
 %%% The namespace
 

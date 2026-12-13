@@ -2015,7 +2015,10 @@ each request it asks itself for one step, which runs behind the requests
 already waiting. Whether it is below is kept with the state it was
 asked of, and asked again only when that state has changed: by the
 request itself, or since the request before by a cleaning step, a
-tick's checkpoint or an orphan freed at a release. The holds grants
+tick's checkpoint or an orphan freed at a release. Asking reads the
+size of the free set, a balanced tree from which a log takes the
+lowest section and which keeps its own size, so asking costs the same
+on a volume of any size and never walks the set. The holds grants
 place on nodes are the volume's own, kept beside that state and never
 in it, so no space decision can read them, and a request that changes
 only holds, a read, a walk or a `getattr`, leaves the state as it was
@@ -3507,12 +3510,17 @@ the cache for a block's first read, and none for a block the cache holds:
 Whether the cleaner is due is kept between requests ("The cleaner"), so
 K reads, walks or `getattr`s of a read-write volume plan no checkpoint
 for it, where asking afresh plans one each. Its counting test,
-`a_request_that_changes_only_holds_counts_no_free_section_test` in
+`a_request_that_changes_only_holds_reads_no_free_count_test` in
 `test/erlang/erx_f2fs_clean_volume_tests.erl`, counts no call of
-`free_sections/1` over a read, a walk and a `getattr` after a write,
+`free_count/1` over a read, a walk and a `getattr` after a write,
 and checks that once the cleaner is due a `getattr` still asks for a
 cleaning step. It is seeded with a kept verdict reused after its state
 has changed, and checks that those requests leave the state as it was.
+Asking afresh costs the same on any volume:
+`the_due_check_costs_the_same_on_any_volume_test_` in
+`test/erlang/erx_f2fs_clean_tests.erl` counts no more reductions for
+`due/1` and for the room rule's `room/2` on a volume of 4 GiB than on
+one of 64 MiB, and is seeded with each of them counting the free set.
 
 Each row has a counting test on the host, over a fake window that counts
 requests, with call counts (`erlang:trace_pattern/3` with `call_count`)

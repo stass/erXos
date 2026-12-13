@@ -1,0 +1,13 @@
+item(id: :f2fs_clean_due_lists_free_sections, title: "F2FS, the cleaner's due check walks every free section after each request", severity: :high) {
+  body(text: """
+    F2FS ([design-f2fs.md](design-f2fs.md), "The cleaner"): after every request that changed the state the volume
+    asks `erx_f2fs_clean:due/1` whether to clean, which took the length of the free set, and `erx_f2fs_plan:need/1`
+    under it took it three more times, so each request walked every free section four times: 0.94 ms a request on
+    the Pi 4's 60 GB `/data`, 8.8 ms of each 55.6 ms kv-fsync sample
+    (erxos-history, bench-investigations/2026-12-13-kv-fsync-storage-wait, commit c4f9608b). The room rule's `room/2` did the same
+    for every step.
+    """).
+  see(target: "docs/design-f2fs.md").
+  tag(name: :bug).
+  closed(as: :done, note: "erx_f2fs_core keeps the free set as a gb_set, which keeps its own size, and due/1, need/1, room/2 and cut_free/3 read free_count/1, its size; a host micro-benchmark of due/1 on a freshly mounted 60 GB volume (30531 free sections, Apple Silicon host, stock OTP 29.1.2 JIT) went from 140 us to 7.5 us, flat with the volume's size (~/erxos-history/bench-investigations/2026-12-13-f2fs-free-count)").
+}

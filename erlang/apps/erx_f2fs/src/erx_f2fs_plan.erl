@@ -100,7 +100,7 @@ when the logs cannot take what they need.
 """.
 -spec need(erx_f2fs_core:state()) -> non_neg_integer().
 need(State) ->
-    Free = length(erx_f2fs_core:free_sections(State)),
+    Free = erx_f2fs_core:free_count(State),
     #{nodes := Nodes, dentry_blocks := Dentries, chain := Chain} = erx_f2fs_core:charge(State),
     Running = case erx_f2fs_core:allocate(State, ?WARM_DATA, Dentries) of
                   {ok, _, WithDentries} -> placed(erx_f2fs_core:allocate(WithDentries, ?WARM_NODE, Nodes));
@@ -109,7 +109,7 @@ need(State) ->
     Mount = erx_f2fs_core:cut_free(State, ?WARM_NODE, Nodes + Chain),
     max(taken(Free, Running), taken(Free, Mount)).
 
-placed({ok, _Addresses, Placed}) -> {ok, length(erx_f2fs_core:free_sections(Placed))};
+placed({ok, _Addresses, Placed}) -> {ok, erx_f2fs_core:free_count(Placed)};
 placed({error, enospc}) -> {error, enospc}.
 
 taken(Free, {ok, Left}) -> Free - Left;

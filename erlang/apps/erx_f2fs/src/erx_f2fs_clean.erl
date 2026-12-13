@@ -64,7 +64,7 @@ an invalid block; or nothing, as no free section takes the move's blocks.
 -doc "Whether the volume cleans between requests: fewer than need + 6 free sections.".
 -spec due(erx_f2fs_core:state()) -> boolean().
 due(State) ->
-    length(erx_f2fs_core:free_sections(State)) < erx_f2fs_plan:need(State) + ?BACKGROUND_SECTIONS.
+    erx_f2fs_core:free_count(State) < erx_f2fs_plan:need(State) + ?BACKGROUND_SECTIONS.
 
 -doc """
 A verdict of due/1 as the volume keeps it between requests: none yet, or

@@ -96,8 +96,8 @@ class ErxF2fsHarnessTest < Minitest::Test
     Seed.new(fault: 'the cleaner never due',
              source: CLEAN,
              edits: [
-               Edit.new(anchor: "due(State) ->\n    length(",
-                        replacement: "due(State) ->\n    State =:= never andalso length(")
+               Edit.new(anchor: "due(State) ->\n    erx_f2fs_core:free_count(",
+                        replacement: "due(State) ->\n    State =:= never andalso erx_f2fs_core:free_count(")
              ],
              caught_by: 'churn',
              failure: /harness failed: .*disagreement.*\{error,\s*enospc\}/m,

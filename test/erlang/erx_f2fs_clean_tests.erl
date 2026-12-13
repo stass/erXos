@@ -69,6 +69,20 @@ a_victim_ends_with_the_commit_that_frees_it_test() ->
     ?assertEqual({true, []}, {lists:member(Section, erx_f2fs_core:free_sections(Unpassed)),
                               gb_sets:to_list(erx_f2fs_core:passed(Unpassed))}).
 
+%% Whether the cleaner is due, and whether the room rule admits a step,
+%% cost the same on any volume: due/1 and room/2 read the free set's size,
+%% which the set keeps itself, and never walk it, so asking of a volume of
+%% 4 GiB, with 64 times the segments of one of 64 MiB, takes no more
+%% reductions (docs/design-f2fs.md, "The cleaner").
+the_due_check_costs_the_same_on_any_volume_test_() ->
+    {timeout, 600,
+     fun() ->
+             Checks = [fun erx_f2fs_clean:due/1, fun(State) -> erx_f2fs_core:room(State, step) end],
+             [Small, Large] = [[reductions(Check, State) || Check <- Checks]
+                               || MiB <- [64, 4096], #{state := State} <- [mounted(format(MiB))]],
+             ?assertMatch([{S, L}, {S2, L2}] when L =< S andalso L2 =< S2, lists:zip(Small, Large))
+     end}.
+
 %% A data block is live only while the node its summary entry names holds
 %% its address at the entry's index: a closed section moves each of its
 %% valid blocks, but with every entry of its SSA block naming the slot
@@ -227,7 +241,7 @@ cleaning(#{state := State, medium := Medium, victims := Victims, largest := Larg
 %% The world with State adopted once Writes are on the medium; every state
 %% adopted leaves need free sections.
 adopted(#{medium := Medium} = World, State, Writes) ->
-    ?assert(length(erx_f2fs_core:free_sections(State)) >= erx_f2fs_plan:need(State)),
+    ?assert(erx_f2fs_core:free_count(State) >= erx_f2fs_plan:need(State)),
     World#{medium := put_all(Writes, Medium), state := State}.
 
 checkpointed(#{state := State, medium := Medium} = World) ->
@@ -281,6 +295,18 @@ pattern(Tag) ->
         Block ->
             Block
     end.
+
+%% The reductions Check of State takes: the least of five calls after a
+%% collection, so a garbage collection that falls in one call is not
+%% counted as Check's work.
+reductions(Check, State) ->
+    true = erlang:garbage_collect(),
+    lists:min([begin
+                   {reductions, Before} = process_info(self(), reductions),
+                   _ = Check(State),
+                   {reductions, After} = process_info(self(), reductions),
+                   After - Before
+               end || _ <- lists:seq(1, 5)]).
 
 %% Map with each {Key, Value} of Pairs put in it: one put each, where a
 %% merge would copy the medium on every write.

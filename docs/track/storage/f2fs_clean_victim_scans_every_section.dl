@@ -1,0 +1,13 @@
+item(id: :f2fs_clean_victim_scans_every_section, title: "F2FS, every cleaning step scans every section to choose its victim", severity: :medium) {
+  body(text: """
+    F2FS ([design-f2fs.md](design-f2fs.md), "The cleaner"): each cleaning step's `erx_f2fs_clean:victim/1` asks
+    `erx_f2fs_core:closed/1` for the closed sections, which walks every section of the main area and sums the valid
+    blocks of each one's segments from the SIT, then sorts the closed ones for the greedy choice. That is
+    O(sections x segments per section) per step: about 30,000 sections on the Pi 4's 60 GB `/data`, walked again for
+    every step of a victim already in progress. Settled by a host micro-benchmark of one cleaning step's
+    `victim/1` on a 60 GB volume, as for `due/1` in ~/erxos-history/bench-investigations/2026-12-13-f2fs-free-count,
+    and, if it costs a measurable share of a cleaning step, by keeping the closed sections' valid counts with the
+    SIT as it changes, or by reading the victim in progress first, without the scan.
+    """).
+  see(target: "docs/design-f2fs.md").
+}
