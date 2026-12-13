@@ -287,6 +287,8 @@ mode_clock(uint64_t argument)
 #define BELL_RUNNING	INT64_C(-1)
 #define BELL_WAIT_NS	UINT64_C(10000000000)
 #define BELL_STACK_BYTES	16384u
+/* gate_uncallable's call's deadline, which only a call that reached a thread would wait out. */
+#define UNCALLABLE_WAIT_NS	UINT64_C(10000000)
 
 static _Alignas(16) uint8_t executor_stack[BELL_STACK_BYTES];
 static _Atomic int64_t bell_result = BELL_RUNNING;
@@ -1015,10 +1017,36 @@ gate_dead(uint64_t budget, uint64_t child, uint64_t *value)
 }
 
 /*
+ * A copy of calls without CALL, made after the pass made the gate's IPC gate: the one
+ * placement puts the IPC gate only at an entry that holds CALL (erx_fiasco_gate_place),
+ * so the copy's slot in this task's gate window is empty and a call through it, with a
+ * deadline, is the root's to answer, ERX_ERIGHTS. Were the IPC gate placed, the call would
+ * reach this thread, the gate's, which is not receiving, and end at the deadline.
+ */
+static int64_t
+gate_uncallable(uint64_t calls)
+{
+	const uint64_t deadline = erx_fiasco_clock_ns() + UNCALLABLE_WAIT_NS;
+	erx_msgtag_t reply;
+	uint64_t copy;
+	int status;
+
+	if (erx_cap_dup(calls, UINT32_MAX & ~ERX_HR_CALL, &copy) != ERX_OK)
+		return (148);
+	status = erx_ipc_call(copy, words_tag(0).raw, deadline, deadline, &reply);
+	if (erx_cap_close((erx_cap_t){ .raw = copy }) != ERX_OK)
+		return (146);
+	if (status != ERX_ERIGHTS)
+		return (147);
+	return (ERX_OK);
+}
+
+/*
  * A session's file gate, made from this task's own authority (MODE_GATE): a gate the
  * child's space names as its fault gate, and a message gate bound to this thread with
  * GATE_LABEL and passed into the child at CALL alone, after the pass refusals
- * (gate_refusals), and a second message gate whose thread has ended (gate_dead). A soft
+ * (gate_refusals), a copy of it without CALL that no call goes through (gate_uncallable),
+ * and a second message gate whose thread has ended (gate_dead). A soft
  * IRQ object bound to this thread under the same label is triggered once. The child
  * (MODE_CALLER) calls through the gates; this thread serves the calls and takes the
  * trigger and the child's exit record on the same receive (gate_serve).
@@ -1038,7 +1066,11 @@ mode_gate(uint64_t argument, uint64_t held)
 	step = gate_refusals(budget, faults, calls, child);
 	if (step != ERX_OK)
 		return (step);
+	/* Before the next call, which writes the message registers the pass answered in. */
 	value = item_value(0);
+	step = gate_uncallable(calls);
+	if (step != ERX_OK)
+		return (step);
 	step = gate_dead(budget, child, &dead);
 	if (step != ERX_OK)
 		return (step);

@@ -173,13 +173,13 @@ module Erx
                    "\tgate_trigger(again);\n",
                    "\t(void)again;\n"],
              suite: :space, cpus: 1, expected: /space: revoke FAILED/),
-      # dispatcher_bound's doorbell wait is the first a delivery taken as a notice leaves to its deadline;
-      # the row's hook steps are not built (docs/track fiasco_tests_space_gate_hooks).
+      # The row "A shortened deadline": gate_deadline's fired step, the first wait a delivery taken as a
+      # notice leaves to its deadline, sleeps out 13 s; dispatcher_bound's doorbell wait fails later the same way.
       "a stub that takes every delivery as a notice" =>
         seed(Plant[STUBS,
                    "\tgot = erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label);\n",
                    "\tgot = erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label);\n\tif (got == ERX_BACKEND_GATE_GOT_DELIVERY)\n\t\tgot = ERX_BACKEND_GATE_GOT_NOTICE;\n"],
-             suite: :space, cpus: 1, expected: /space: dispatcher_bound FAILED/),
+             suite: :space, cpus: 1, expected: /space: gate_deadline FAILED/),
       "an empty take answered as a record" =>
         seed(Plant["liberx/backend/fiasco/fault_gate.c",
                    "\tgate_trigger(again);\n\tif (*taken != 0) {\n",
@@ -333,6 +333,42 @@ module Erx
                    "\tif (message_gate && erx_backend_gate_at(&gates, index)->thread == ERX_BACKEND_GATE_NO_THREAD)\n" \
                    "\t\treturn (ERX_EDEAD);\n",
                    "\t(void)message_gate;\n"],
+             suite: :space, cpus: 1, expected: /space: gate_calls FAILED/),
+      # The row "A trigger before the receive": a post that triggers nothing while the stub's hold
+      # keeps the gate's thread outside its receive, as a wake that reached only a thread already
+      # in its receive would. gate_held's released wait sleeps to its deadline with the record queued.
+      "the post's trigger dropped while the thread is held" =>
+        seed(Plant[FAULT_GATE,
+                   "#include \"liberx/backend/fiasco/vm_records_impl.h\"\n",
+                   "#include \"liberx/backend/fiasco/vm_records_impl.h\"\n\nextern _Atomic(void (*)(void)) erx_fiasco_test_hold;\n"],
+             Plant[FAULT_GATE,
+                   "\telse\n\t\tgate_trigger(erx_backend_gate_post(&gates, gate, entry, &record, space->label));\n",
+                   "\telse if (atomic_load(&erx_fiasco_test_hold) == NULL)\n" \
+                   "\t\tgate_trigger(erx_backend_gate_post(&gates, gate, entry, &record, space->label));\n" \
+                   "\telse\n\t\t(void)erx_backend_gate_post(&gates, gate, entry, &record, space->label);\n"],
+             suite: :space, cpus: 1, expected: /space: gate_held FAILED/),
+      # The row "A shortened deadline": every receive of a wait takes the first receive's relative
+      # timeout, so gate_deadline's paced wait, whose last notice comes 30 ms in, ends about 80 ms in.
+      "the first receive's relative timeout reused after an empty take" =>
+        seed(Plant[STUBS,
+                   "static erx_backend_gate_got_t\nstub_wait_receive(void *context, uint64_t deadline)\n",
+                   "static uint64_t seed_relative;\n\nstatic erx_backend_gate_got_t\nstub_wait_receive(void *context, uint64_t deadline)\n"],
+             Plant[STUBS,
+                   "\t\t    l4_timeout(L4_IPC_TIMEOUT_NEVER, stub_timeout(deadline)));\n",
+                   "\t\t    l4_timeout(L4_IPC_TIMEOUT_NEVER, stub_timeout(deadline == ERX_WAIT_FOREVER ? deadline :\n" \
+                   "\t\t    erx_fiasco_clock_ns() + seed_relative)));\n"],
+             Plant[STUBS,
+                   "\tconst int status = erx_backend_gate_wait(&stub_wait_effects, wait, wait_by, &got);\n",
+                   "\tconst int status = (seed_relative = wait_by - erx_fiasco_clock_ns(),\n" \
+                   "\t    erx_backend_gate_wait(&stub_wait_effects, wait, wait_by, &got));\n"],
+             suite: :space, cpus: 1, expected: /space: gate_deadline FAILED/),
+      # The CALL test of the one placement removed: the server's copy of its gate without CALL
+      # holds the IPC gate, and its call through it reaches its own thread and ends at the deadline
+      # instead of the root's ERX_ERIGHTS (program.c, gate_uncallable).
+      "the placement's CALL test removed" =>
+        seed(Plant[FAULT_GATE,
+                   "\tif ((rights & ERX_HR_CALL) == 0 || !message->made)\n",
+                   "\t(void)rights;\n\tif (!message->made)\n"],
              suite: :space, cpus: 1, expected: /space: gate_calls FAILED/),
       # The caller rule is a row of the wire (abi/erx_abi.txt, domain_space_create's caller
       # root), generated into the plan the dispatch reads, which is where it is dropped.

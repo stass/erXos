@@ -52,6 +52,27 @@ erx_fiasco_test_empty_slot_call(void)
 
 	return (l4_ipc_error(l4_ipc_call(0, utcb, l4_msgtag(0, 0, 0, 0), L4_IPC_NEVER), utcb));
 }
+
+/*
+ * The hold (docs/design-fiasco.md, "Verification", "A trigger before the receive" and "A
+ * shortened deadline"): while erx_fiasco_test_hold is set, a wait's take that finds nothing
+ * calls it on the waiting thread before the wait's next receive, so the thread is held after
+ * an empty take and outside its receive until the function returns. The function clears the
+ * hook once it is done. Only the test suites' images, built with ERX_FIASCO_TEST_HOOKS, have it.
+ */
+_Atomic(erx_fiasco_test_hold_t) erx_fiasco_test_hold;
+
+static void
+stub_empty_take_hold(void)
+{
+	const erx_fiasco_test_hold_t hold = atomic_load_explicit(&erx_fiasco_test_hold, memory_order_acquire);
+
+	if (hold != NULL)
+		hold();
+}
+#define STUB_EMPTY_TAKE_HOLD()	stub_empty_take_hold()
+#else
+#define STUB_EMPTY_TAKE_HOLD()	((void)0)
 #endif
 
 static int stub_range(uint32_t, uint64_t, uint64_t, uint64_t);
@@ -917,8 +938,12 @@ stub_wait_take(void *context, int *status)
 	erx_fiasco_reply_t reply;
 
 	*status = erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_TAKE, &request, sizeof(request), &reply);
-	if (*status != ERX_OK || reply.first == 0)
+	if (*status != ERX_OK)
 		return (false);
+	if (reply.first == 0) {
+		STUB_EMPTY_TAKE_HOLD();
+		return (false);
+	}
 	*wait->label = reply.second;
 	return (true);
 }
