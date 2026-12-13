@@ -126,7 +126,8 @@ expect(int line, int got, int want)
 /*
  * A map off a page, of size 0, past the object's end (by checked arithmetic too), over
  * committed or mapped pages is refused; two mappings of one
- * object show the same bytes, and a release over a whole mapping removes it.
+ * object show the same bytes, and a release over a whole mapping removes it; a map over
+ * the hole the release left is ERX_ERANGE, as a protect over a hole is.
  */
 /* Call table row: `erx_mem_create`, `erx_vm_map` (FD5, FD9). */
 bool
@@ -157,6 +158,7 @@ function_api_case_mem_map_refusals(void)
 		ok = word_at(base + PAGE) == PATTERN && expect(__LINE__, erx_vm_map(ERX_CAP_SELF, base, PAGE, mem, 0, ERX_PROT_RW), ERX_EINVAL);
 	}
 	ok = expect(__LINE__, erx_vm_release(ERX_CAP_SELF, base, 4 * PAGE), ERX_OK) && ok;
+	ok = ok && expect(__LINE__, erx_vm_map(ERX_CAP_SELF, base, PAGE, mem, 0, ERX_PROT_RW), ERX_ERANGE);
 	return (expect(__LINE__, handle_close(mem), ERX_OK) && ok);
 }
 
@@ -207,7 +209,8 @@ function_api_case_mem_copy(void)
  * takes a seal again, no supply and no writable map, and maps read-only with what was
  * supplied. A seal of an object erx_mem_create made is ERX_ENOTSUP. Its child holds the
  * parent's bytes and its own writes, and never runs; a child of size 0 or off
- * a page is ERX_EINVAL, past the parent ERX_ERANGE, and of a mutable object ERX_ETYPE.
+ * a page is ERX_EINVAL, past the parent ERX_ERANGE, and of a mutable object ERX_ETYPE; a
+ * child's entry carries no CHILD, so a child of the child is ERX_ERIGHTS.
  */
 /* Call table rows: `erx_mem_create_paged` (FD9) and `erx_mem_child`. */
 bool
@@ -235,6 +238,7 @@ function_api_case_paged_and_child(void)
 	    expect(__LINE__, erx_mem_child(paged, ERX_CAP_SELF, PAGE, 2 * PAGE, &other), ERX_ERANGE) &&
 	    expect(__LINE__, erx_mem_child(src, ERX_CAP_SELF, 0, PAGE, &other), ERX_ETYPE) &&
 	    expect(__LINE__, erx_mem_child(paged, ERX_CAP_SELF, 0, PAGE, &child), ERX_OK) &&
+	    expect(__LINE__, erx_mem_child(child, ERX_CAP_SELF, 0, PAGE, &other), ERX_ERIGHTS) &&
 	    expect(__LINE__, map_fresh(child, 0, PAGE, ERX_PROT_RX, &addr), ERX_ERIGHTS) && expect(__LINE__, map_fresh(child, 0, PAGE, ERX_PROT_RW, &at_child), ERX_OK);
 	if (ok) {
 		ok = word_at(at_child + 8) == PATTERN;

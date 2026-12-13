@@ -1,24 +1,23 @@
-item(id: :call_table_rows_disagree_with_backend, title: "call table: three answers the Fiasco backend and its tests give otherwise", severity: :medium) {
+item(id: :call_table_rows_disagree_with_backend, title: "call table: a call through a fault gate is ERX_ENOTSUP in the row, ERX_ESTALE in the stub", severity: :medium) {
   serves(criterion: "function-api").
   body(text: """
-    Three answers of [the call table](design-fiasco.md#the-call-table) differ from what the Fiasco backend
-    answers and its tests pin, so the function-API set (`test/guest/function_api/row_cases.c`) leaves them
-    unchecked until the table or the code changes:
-    `erx_vm_map` over addresses outside a reservation is `ERX_EINVAL` in the row, `ERX_ERANGE` in
-    `liberx/backend/core/vm_table.c` (`erx_backend_vm_map_object`, the `range_reserved` check), which
-    `test/fixtures/fiasco_vm_driver.c` and `test/guest/native_space/guest.c` pin, and as `erx_space_protect`
-    answers for an unreserved range;
-    `erx_mem_child` of a child is `ERX_ETYPE` ("a child included") in the row, but a child's entry carries no
-    `CHILD` (`abi/kernel.txt`, the copy-on-write child kind), so admission answers `ERX_ERIGHTS` first, as the
-    table's own preamble orders rights before a row's refusals: the row contradicts itself;
-    `erx_ipc_call` through a fault gate is `ERX_ENOTSUP` in the row and in the `ERX_ENOTSUP` row, but the stub
-    makes no request and finds the gate window's slot empty, `ERX_ESTALE` (`stub_call_refused` in
-    `liberx/backend/fiasco/service_stubs.c`), which `test/guest/native_space/guest.c` pins.
-    The recommendation is to change the table to the code's answers in all three, since each follows from a
-    rule stated elsewhere (the range table's reservation check, admission order, a call stub that makes no
-    request); then add the three checks to `row_cases.c`.
+    `erx_ipc_call` through a fault gate is `ERX_ENOTSUP` in its row of [the call table](design-fiasco.md#the-call-table)
+    and in the `ERX_ENOTSUP` row, but the stub (`erx_ipc_call` and `stub_call_refused` in
+    `liberx/backend/fiasco/service_stubs.c`) makes no request, finds no gate at the handle's slot and answers
+    `ERX_ESTALE`, which `test/guest/native_space/guest.c` (`case_gate_refusals`) pins; so
+    `test/guest/function_api/row_cases.c` leaves the call unchecked. Both readings follow a stated rule:
+    CLAUDE.md's "the backend refuses a call it cannot implement over Fiasco with `ERX_ENOTSUP`" and
+    "a clear error, never a silent wrong answer" favor the row; [Handles](design-fiasco.md#handles) and
+    [Message gates](design-fiasco.md#message-gates) ("The call") answer a handle with no gate at its slot
+    `ERX_ESTALE` without asking the root (FD1), as a ring through a gate's handle already is. The choice is
+    the owner's: (a) keep the row and have the stub, on its refusal path alone, ask the root the entry's kind,
+    one round trip only when the call is already refused; or (b) take the stub's answer into both rows and add
+    the case to FD1's text (erXos's kernel carries the call, FD3). Then add the check to `row_cases.c`,
+    after the space create that makes the gate a fault gate. The other two rows the function-API set left
+    unchecked (a map over a hole, a child's child) take the backend's answers and are checked.
     """).
   see(target: "docs/design-fiasco.md#the-call-table").
+  see(target: "docs/design-fiasco.md#message-gates").
   see(target: "test/guest/function_api/row_cases.c").
   tag(name: :bug).
 }
