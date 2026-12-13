@@ -12,13 +12,14 @@ require_relative '../../tools/lib/erx/native_kernel_trap'
 require_relative '../../tools/lib/erx/native_lock'
 require_relative '../../tools/lib/erx/native_seeds'
 require_relative '../../tools/lib/erx/native_semaphore_race'
+require_relative '../../tools/lib/erx/native_space'
 require_relative '../../tools/lib/erx/native_syscall_fuzz'
 require_relative '../../tools/lib/erx/native_threads'
 require_relative '../../tools/lib/erx/native_task'
 require_relative '../../tools/lib/erx/native_watchdog'
 require_relative '../fixtures/generated_tree'
 
-# The threads, watchdog, task and interrupt suites' seeded failures (docs/design-fiasco.md,
+# The threads, watchdog, task, interrupt, lock and space suites' seeded failures (docs/design-fiasco.md,
 # "Verification"): each seed breaks one thing in a copy of the sources, and the suite's
 # run under HVF must say so, naming the case. A seed that makes no difference means its
 # case does not run the code it claims to. The native bench guests' seeded builds
@@ -45,6 +46,7 @@ class NativeSeedsTest < Minitest::Test
     when :watchdog then Erx::NativeWatchdog::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :irq then Erx::NativeIrq::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     when :lock then Erx::NativeLock::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
+    when :space then Erx::NativeSpace::Run.new(root: ROOT, source: source).call(accels: %w[hvf], cpus: [seed.cpus], build: false)
     end
   end
 
