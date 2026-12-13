@@ -18,7 +18,8 @@ item(id: :network_tcp_effect_layer, title: "network, TCP effect layer", severity
     TIME-WAIT (E3, counted `reinject`); the grant's limits other than `sockets` and `buffers`, and its account
     (`erx_net_grant_core` holds only the sockets and their buffer reservations); receive-buffer autosizing (`tcp_do_autorcvbuf`, a
     `reserve_buffer` for the receive side like the send side's); the packet modes,
-    every option but `binary`, `list`, `mode`, `active` and `nodelay`; the
+    every option of the connection's but `nodelay` (design-network-stack, "Options": `sndbuf`,
+    `recbuf`, `keepalive`, `linger`, `tos` and the rest); the
     connection's credit limit and buffer sizes are fixed defines, not application keys.
     """).
   tag(name: :bug).

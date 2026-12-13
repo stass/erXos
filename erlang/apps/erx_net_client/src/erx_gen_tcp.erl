@@ -229,7 +229,8 @@ controlling_process({'$inet', ?MODULE, Pid} = S, NewOwner) when is_pid(NewOwner)
 move_messages(S, NewOwner) ->
     receive
         {tcp, S, _} = Msg -> NewOwner ! Msg, move_messages(S, NewOwner);
-        {tcp_closed, S} = Msg -> NewOwner ! Msg, move_messages(S, NewOwner)
+        {tcp_closed, S} = Msg -> NewOwner ! Msg, move_messages(S, NewOwner);
+        {S, {data, _}} = Msg -> NewOwner ! Msg, move_messages(S, NewOwner)
     after 0 ->
         ok
     end.

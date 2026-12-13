@@ -51,7 +51,9 @@ passive after one delivery, with no notice, and `{active, N}` counts deliveries 
 sends `{tcp_passive, S}` at zero, as stock's inet does. A passive
 `recv(S, 0)` takes all that is held, `recv(S, Length)` exactly `Length` bytes; a recv
 that times out leaves what is held for the next one. Recvs that wait when the socket
-turns active are answered `{error, einval}`, as a recv of an active socket is.
+turns active are answered `{error, einval}`, as a recv of an active socket is. Under
+`{deliver, port}` a delivery is `{S, {data, List}}`, as stock's inet shows one. The
+watermarks, `delay_send` and `priority` are kept only to be shown (kept()).
 
 **Packets.** In a packet mode (`{packet, 1 | 2 | 4 | line}`) a delivery is one packet,
 framed by erx_net_packet from the bytes held when it is presented, so a change of packet
@@ -124,6 +126,9 @@ within the credit it granted; release/1 presents what was held to the new owner.
 %% stock's TCP_MAX_PACKET_SIZE (inet_drv.c): the longest recv, the largest `buffer`, the
 %% longest packet, and the most credit outstanding.
 -define(MAX_RECV, 67108864).
+%% stock's inet driver's defaults (INET_HIGH_WATERMARK, INET_LOW_WATERMARK in inet_drv.c).
+-define(HIGH_WATERMARK, 8192).
+-define(LOW_WATERMARK, 4096).
 %% The most send credit outstanding: more than the largest send buffer FreeBSD's sbreserve
 %% allows (sb_max_adj, about 1.78 MiB).
 -define(MAX_SEND_CREDIT, 2097152).
@@ -141,7 +146,18 @@ send waits and what its deadline does.
 -type own() :: #{mode := binary | list, active := active(), packet := packet(),
                  packet_size := non_neg_integer(), buffer := pos_integer(),
                  send_timeout := timeout(), send_timeout_close := boolean(),
-                 exit_on_close := boolean()}.
+                 exit_on_close := boolean(), deliver := term | port,
+                 high_watermark := watermark(), low_watermark := watermark(),
+                 delay_send := boolean(), priority := 0}.
+
+%% The options the socket process keeps only to show them: they change nothing it does
+%% (docs/design-network-stack.md, "Options"). A watermark is kept as stock's inet driver
+%% keeps it, a signed 32-bit value with below 0 taken as 0; the connection's send buffer,
+%% not a watermark, decides when a send waits. `priority` is always 0.
+-type kept() :: #{high_watermark := watermark(), low_watermark := watermark(),
+                  delay_send := boolean(), priority := 0}.
+-define(KEPT, [high_watermark, low_watermark, delay_send, priority]).
+-type watermark() :: 0..2147483647.
 
 %% What a send's deadline does, fixed when the send is taken: none, answer the rest, or
 %% answer `timeout` and close.
@@ -210,6 +226,8 @@ socket process.
                send_timeout :: timeout(),
                send_timeout_close :: boolean(),
                exit_on_close :: boolean(),            % the peer's FIN, shown, closes the socket
+               deliver :: term | port,                % {tcp, S, Data} or {S, {data, Data}}
+               kept :: kept(),                        % shown by getopts, acting on nothing
                held = [] :: [[binary()]],            % pushes' pieces and a take's leftover:
                                                      % lists newest first, each oldest first
                held_bytes = 0 :: non_neg_integer(),
@@ -276,7 +294,9 @@ release(C) ->
 -spec options([term()]) -> {ok, own(), [{nodelay, boolean()}]} | {error, einval}.
 options(Opts) ->
     options(Opts, #{mode => list, active => true, packet => raw, packet_size => 0, buffer => ?TARGET,
-                    send_timeout => infinity, send_timeout_close => false, exit_on_close => true}).
+                    send_timeout => infinity, send_timeout_close => false, exit_on_close => true,
+                    deliver => term, high_watermark => ?HIGH_WATERMARK, low_watermark => ?LOW_WATERMARK,
+                    delay_send => false, priority => 0}).
 
 -doc """
 Splits `gen_tcp`'s options `Opts` into the socket process's own, applied over `Own`,
@@ -318,6 +338,18 @@ option({buffer, N}, Own) when is_integer(N) -> keep(buffer, min(max(N, 1), ?MAX_
 option({send_timeout, T}, Own) when ?IS_TIMEOUT(T) -> keep(send_timeout, T, Own);
 option({send_timeout_close, B}, Own) when is_boolean(B) -> keep(send_timeout_close, B, Own);
 option({exit_on_close, B}, Own) when is_boolean(B) -> keep(exit_on_close, B, Own);
+option({deliver, D}, Own) when D =:= term; D =:= port -> keep(deliver, D, Own);
+%% Each watermark moves the other past it, as stock's inet driver keeps low =< high.
+option({high_watermark, N}, #{low_watermark := Low} = Own) when is_integer(N) ->
+    High = watermark(N),
+    keep(high_watermark, High, Own#{low_watermark := min(Low, High)});
+option({low_watermark, N}, #{high_watermark := High} = Own) when is_integer(N) ->
+    Low = watermark(N),
+    keep(low_watermark, Low, Own#{high_watermark := max(High, Low)});
+%% `priority` is taken and shows 0, as stock's inet driver does on a system with no
+%% SO_PRIORITY, FreeBSD and macOS among them (inet_drv.c, INET_OPT_PRIORITY).
+option({priority, N}, Own) when is_integer(N) -> keep(priority, 0, Own);
+option({delay_send, B}, Own) when is_boolean(B) -> keep(delay_send, B, Own);
 option(inet, Own) -> {own, Own};
 %% `{header, 0}`, no list header, is stock's default and changes no delivery; ssl sets it
 %% (tls_socket:internal_inet_values/1), on a datagram socket too. A header of N bytes is not
@@ -331,6 +363,11 @@ option(_, _) -> error.
 %% `buffer` or `packet`) is refused, never added.
 keep(Key, Value, Own) when is_map_key(Key, Own) -> {own, Own#{Key := Value}};
 keep(_Key, _Value, _Own) -> error.
+
+%% A watermark's value as stock's inet driver takes it: the low 32 bits, signed, below 0 as 0.
+watermark(N) ->
+    <<V:32/signed>> = <<N:32>>,
+    max(V, 0).
 
 running(Count) when is_integer(Count) -> Count;
 running(_) -> 0.
@@ -539,29 +576,33 @@ timed_out(close, _Unsent) -> {error, timeout};
 timed_out(rest, Unsent) -> {error, {timeout, Unsent}}.
 
 own(#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer,
-          send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose}) ->
-    #{mode => Mode, active => Active, packet => Packet, packet_size => Size, buffer => Buffer,
-      send_timeout => SendTimeout, send_timeout_close => SendTimeoutClose, exit_on_close => ExitOnClose}.
+          send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose,
+          deliver = Deliver, kept = Kept}) ->
+    Kept#{mode => Mode, active => Active, packet => Packet, packet_size => Size, buffer => Buffer,
+          send_timeout => SendTimeout, send_timeout_close => SendTimeoutClose,
+          exit_on_close => ExitOnClose, deliver => Deliver}.
 
 %% A core with nothing held, queued or waiting, presenting as Own says; built whole, so
 %% no field is ever undefined against its declared type.
 fresh(Sock, #{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer,
               send_timeout := SendTimeout, send_timeout_close := SendTimeoutClose,
-              exit_on_close := ExitOnClose}) ->
+              exit_on_close := ExitOnClose, deliver := Deliver} = Own) ->
     #core{sock = Sock, mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer,
           send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose,
+          deliver = Deliver, kept = maps:with(?KEPT, Own),
           waiting = queue:new(), sends = queue:new(), recvs = queue:new()}.
 
 set_own(#{mode := Mode, active := Active, packet := Packet, packet_size := Size, buffer := Buffer,
           send_timeout := SendTimeout, send_timeout_close := SendTimeoutClose,
-          exit_on_close := ExitOnClose}, C) ->
+          exit_on_close := ExitOnClose, deliver := Deliver} = Own, C) ->
     %% A packet in progress is framed again only under new framing options.
     Wait = case C of
                #core{packet = Packet, packet_size = Size, buffer = Buffer, wait = Kept} -> Kept;
                _ -> none
            end,
     C#core{mode = Mode, active = Active, packet = Packet, packet_size = Size, buffer = Buffer, wait = Wait,
-           send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose}.
+           send_timeout = SendTimeout, send_timeout_close = SendTimeoutClose, exit_on_close = ExitOnClose,
+           deliver = Deliver, kept = maps:with(?KEPT, Own)}.
 
 %% The values of the named options Known holds, in the order asked, as stock shows them:
 %% no packet framing is `{packet, 0}`.
@@ -833,14 +874,21 @@ present(#core{active = false, recv = {From, Length}} = C, Acts) ->
 present(C, Acts) ->
     {C, Acts}.
 
+%% A delivery's message: `{tcp, S, Data}` in the socket's mode, or under `{deliver, port}`
+%% `{S, {data, List}}` in every mode, as stock's inet driver gives a port's own data
+%% (inet_port_binary_data in inet_drv.c, a port opened without `binary`); only data
+%% changes, the end and the passive notice are the same under both.
+delivery(term, Mode, Sock, Data) -> {tcp, Sock, data(Mode, Data)};
+delivery(port, _Mode, Sock, Data) -> {Sock, {data, binary_to_list(Data)}}.
+
 %% The active deliveries and the passive notice a count ends in, Told newest first, so a
 %% push of many small packets costs one message each.
 deliveries(#core{active = false} = C, Told) ->
     {C, lists:reverse(Told)};
-deliveries(#core{active = Active, sock = Sock, mode = Mode} = C, Told) ->
+deliveries(#core{active = Active, sock = Sock, mode = Mode, deliver = As} = C, Told) ->
     case deliver(0, C) of
         {ok, Data, C1} ->
-            Delivered = [{tell, {tcp, Sock, data(Mode, Data)}} | Told],
+            Delivered = [{tell, delivery(As, Mode, Sock, Data)} | Told],
             case spend(Active) of
                 N when is_integer(N), N =< 0 -> deliveries(C1#core{active = false}, [{tell, {tcp_passive, Sock}} | Delivered]);
                 Left -> deliveries(C1#core{active = Left}, Delivered)

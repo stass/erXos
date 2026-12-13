@@ -5884,8 +5884,9 @@ which its send buffer's reservation covers.
 
 | Options | Where they act |
 | --- | --- |
-| `nodelay`, `keepalive`, `linger`, `sndbuf`, `recbuf`, `tos`, `tclass`, `priority`, `reuseaddr`, `reuseport`, `ipv6_v6only`, `high_watermark`, `low_watermark`, `{congestion, Name}`, `{loss, Name}`, the `raw` options FreeBSD's `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT` and `TCP_MAXSEG` map to | the socket's state, read by its step |
+| `nodelay`, `keepalive`, `linger`, `sndbuf`, `recbuf`, `tos`, `tclass`, `reuseaddr`, `reuseport`, `ipv6_v6only`, `{congestion, Name}`, `{loss, Name}`, the `raw` options FreeBSD's `TCP_KEEPIDLE`, `TCP_KEEPINTVL`, `TCP_KEEPCNT` and `TCP_MAXSEG` map to | the socket's state, read by its step |
 | `active`, `mode`, `binary`, `list`, `header`, `packet`, `packet_size`, `line_delimiter`, `deliver`, `buffer`, `exit_on_close`, `show_econnreset`, `send_timeout`, `send_timeout_close` | the socket process: how it presents data to its owner, its credit, and how long a `send` waits for send credit |
+| `high_watermark`, `low_watermark`, `delay_send`, `priority` | the socket process keeps them to show them, and they change nothing |
 | `broadcast`, `multicast_*`, `add_membership`, `drop_membership` | `broadcast` acts; the multicast options act through `erx_mcast` ([Scope](#scope)) |
 | `fd`, `netns`, `bind_to_device`, other `raw` options | `{error, enotsup}` |
 
@@ -5898,6 +5899,43 @@ options are the listener's, which pass to the connections it accepts
 from then on ([The listener](#the-listener), **Its entry**), and the
 socket process's own pass to the socket processes it starts for later
 `accept` calls.
+
+**Options kept only to be shown.** Stock's inet driver acts on four
+options that erXos's socket has nothing to act with, and OTP's
+applications set or read them: ssh asks for `delay_send` to tell a TCP
+socket from another (`is_tcp_socket/1`, `ssh.erl`), inets asks for
+`priority` (`http_transport:getopts/2`), and ssl hands a user's
+watermarks to inet (`tls_socket.erl`). Refusing them would break those
+callers, and a caller of `httpd`'s kind takes any `setopts` error for a
+closed socket. So the socket process takes each, keeps it and answers
+it to `getopts`, and they change no byte on the wire:
+
+* `high_watermark` and `low_watermark` bound the driver's queue of
+  bytes the kernel has not taken. erXos has no such queue: a `send`
+  waits until its last byte is in the connection's send buffer
+  ([The socket process](#the-socket-process), **Send credit**), whose high watermark, `sndbuf` and
+  autosizing, alone decides when a sender waits, so a sender waits at
+  least as early as on stock. The values are kept as the driver keeps
+  them, each moving the other past it and taken as a signed 32-bit
+  number with below 0 as 0, and reserve nothing in the network domain:
+  no value lets a sender pin memory there. This is what stock's own
+  socket backend gives, which takes them and acts on neither
+  (`gen_tcp_socket.erl`, `ignore_optname/1`); it also leaves them out of
+  `getopts`, which the driver, the backend OTP runs by default, shows.
+* `delay_send` lets the driver gather small sends into one write. Each
+  `send` is already one message to the connection, which segments by
+  `nodelay` and the window, so the value is kept and shown only.
+* `priority` is `SO_PRIORITY`, which FreeBSD lacks: it is taken and
+  shows 0, as the driver does on a system without it (`inet_drv.c`,
+  `INET_OPT_PRIORITY`).
+
+What it costs: a program that tunes the watermarks to bound its own
+memory gets no tuning, and one that measured busy-port behaviour
+measures the send buffer's instead. Neither runs in the tree.
+`deliver` acts: under `{deliver, port}` a delivery is
+`{S, {data, List}}`, a list in every mode, instead of `{tcp, S, Data}`, as stock's inet shows
+it, and `controlling_process/2` moves those messages too; the end and the
+passive notice are the same under both.
 
 **Statistics.** `inet:getstat/1,2` is answered by the socket process
 from what it counts, as stock's inet driver counts at its port

@@ -25,7 +25,10 @@ echoing a passive connection until the peer's FIN, then closing; an active conne
 shown the peer's FIN, closed by default and kept open for sends at `{exit_on_close,
 false}`, as inets' request handler arms its socket; and the statistics `inet:getstat/2` answers for a listener, for
 the sender of two framed sends and for their receiver once it has read them, among them
-the one ssh's rekeying check asks for, `send_oct`.
+the one ssh's rekeying check asks for, `send_oct`; and the options OTP's applications in
+the tree set or ask for that only stock's inet driver acts on: the watermarks, `priority`,
+`delay_send` and `deliver`, kept and shown as stock shows them, and `{deliver, port}`'s
+delivery.
 
 A port held only by a loopback connection in TIME-WAIT is a case of its own, against
 FreeBSD's rule: free 20 ms after the close, where macOS holds it for the full 2MSL, so
@@ -174,8 +177,38 @@ scenario(#{listen := Listen, connect := Connect}) ->
         [{exit_on_close_default, Ended([{active, 16}])},
          {exit_on_close_false, Ended([{exit_on_close, false}, {active, 16}])},
          {exit_on_close_bad_value, inet:setopts(L7, [{exit_on_close, 1}])}],
-    _ = [gen_tcp:close(S) || S <- [C, L, L4, C5, L5, C6, A6, L6, L7]],
-    lists:append([Listening, Accepted, Moved, MovedListener, Closed, ListenTime, HalfClosed, Stats, OnClose]).
+    %% The options OTP's applications in the tree set or ask for that only stock's inet
+    %% driver acts on, each taken and shown as stock shows it: kernel's distribution sets
+    %% `{deliver, port}` (inet_tcp_dist.erl), ssh asks for `delay_send` to tell a TCP
+    %% socket (ssh.erl, is_tcp_socket/1), inets asks for `priority` (http_transport.erl,
+    %% getopts/2), and ssl hands a user's watermarks to inet (tls_socket.erl).
+    Kept = [high_watermark, low_watermark, priority, deliver, delay_send],
+    Marks = [high_watermark, low_watermark],
+    Each = [{high_watermark, 65536}, {low_watermark, 32768}, {priority, 3}, {delay_send, true},
+            {deliver, term}],
+    {ok, L8} = Listen(0, [binary, {active, false}]),
+    {ok, {_, Port8}} = inet:sockname(L8),
+    Taken = [{Opt, inet:setopts(L8, [Opt])} || Opt <- Each],
+    {ok, C8} = Connect(Port8, [binary, {active, false}]),
+    {ok, A8} = gen_tcp:accept(L8, ?WAIT),
+    SetMarks = fun(Opts) -> {inet:setopts(C8, Opts), inet:getopts(C8, Marks)} end,
+    DeliverPort = [inet:setopts(A8, [{deliver, port}, {active, once}]), gen_tcp:send(C8, <<"dist">>),
+            receive {A8, {data, Dist}} -> Dist after ?WAIT -> none end],
+    Otp = [{each_taken, Taken},
+           {kept_listener, inet:getopts(L8, Kept)},
+           {kept_accepted, inet:getopts(A8, Kept)},
+           {kept_defaults, inet:getopts(C8, Kept)},
+           {low_above_high, SetMarks([{low_watermark, 100000}])},
+           {high_below_low, SetMarks([{high_watermark, 10}])},
+           {negative_watermark, SetMarks([{high_watermark, -5}])},
+           {watermark_past_32_bits, SetMarks([{low_watermark, 16#100000000 + 7000}])},
+           {watermark_bad_value, inet:setopts(C8, [{high_watermark, big}])},
+           {priority_set, {inet:setopts(C8, [{priority, 6}]), inet:getopts(C8, [priority])}},
+           {deliver_bad_value, inet:setopts(C8, [{deliver, foo}])},
+           {delay_send_bad_value, inet:setopts(C8, [{delay_send, 1}])},
+           {deliver_port, DeliverPort}],
+    _ = [gen_tcp:close(S) || S <- [C, L, L4, C5, L5, C6, A6, L6, L7, C8, A8, L8]],
+    lists:append([Listening, Accepted, Moved, MovedListener, Closed, ListenTime, HalfClosed, Stats, OnClose, Otp]).
 
 %% Accepts one connection on L and sends back what each recv takes until the peer's end;
 %% answers the bytes echoed and the close's answer, or the first call that failed.
