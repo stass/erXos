@@ -1,0 +1,10 @@
+item(id: :fiasco_tests_space_slice_write, title: "no seed for native_space's slice mapped with write", severity: :low) {
+  serves(criterion: "fiasco-tests").
+  body(text: """
+    The row "Copy and slices" of design-fiasco.md's Verification table names a slice mapped with
+    write as a seed. The write is refused twice, by the slice's rights (service_task.c) and by
+    vm_rules.c's slice rule, so its seed is two plants in Erx::NativeSeeds, which names the case
+    that fails first.
+    """).
+  see(target: "docs/design-fiasco.md#verification").
+}

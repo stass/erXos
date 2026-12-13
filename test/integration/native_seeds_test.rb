@@ -144,22 +144,24 @@ class NativeSeedsTest < Minitest::Test
     end
   end
 
-  # A copy of the tree's sources in directory, with the plant's from replaced by its to in its
-  # file; `make check` has checked that the file holds the from text exactly once.
-  def seed_tree(directory, plant)
+  # A copy of the tree's sources in directory, with each plant's from replaced by its to in its
+  # file, in order; `make check` has checked that the file holds each from text exactly once.
+  def seed_tree(directory, *plants)
     COPIED.each do |entry|
       parent = File.join(directory, File.dirname(entry))
       FileUtils.mkdir_p(parent)
       FileUtils.cp_r(File.join(ROOT, entry), parent)
     end
-    path = File.join(directory, plant.file)
-    File.write(path, File.read(path).sub(plant.from) { plant.to })
+    plants.each do |plant|
+      path = File.join(directory, plant.file)
+      File.write(path, File.read(path).sub(plant.from) { plant.to })
+    end
   end
 
   Erx::NativeSeeds::SEEDS.each do |name, seed|
     define_method("test_#{name.tr(' ', '_')}") do
       Dir.mktmpdir('erx-native-seed-') do |directory|
-        seed_tree(directory, seed.plant)
+        seed_tree(directory, *seed.plants)
         error = assert_raises(Erx::Error) { run_suite(directory, seed) }
         assert_match seed.expected, error.message
       end

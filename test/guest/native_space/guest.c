@@ -468,17 +468,18 @@ case_slice_revoke(void)
 }
 
 /*
- * What the gate calls refuse: a call through a fault gate's handle (ERX_ENOTSUP) and one
- * through an IRQ object's handle (ERX_ETYPE), which the root answers once Fiasco refuses
- * the call; a call that names an item, a send, a lone reply and a reply with no caller; a
- * bind wider than a message gate's label; a bind of a handle that names no gate, or no
+ * What the gate calls refuse: a call through a fault gate's handle (ERX_ENOTSUP), one
+ * through an IRQ object's handle (ERX_ETYPE) and one through a duplicate without CALL
+ * (ERX_ERIGHTS), which the root answers once Fiasco refuses the call; a call that names
+ * an item, a send, a lone reply and a reply with no caller; a bind wider than a message
+ * gate's label; a bind of a handle that names no gate, or no
  * entry; a bind to another task's thread; a space whose fault names no gate. A bound thread
  * with nothing queued waits until its deadline.
  */
 static void
 case_gate_refusals(void)
 {
-	uint64_t gate, mem, irq = 0, space = 0, thread = 0, refused, label, item_tag = 0;
+	uint64_t gate, mem, irq = 0, space = 0, thread = 0, refused, label, item_tag = 0, uncalled = ERX_CAP_NULL;
 	erx_msgtag_t reply;
 	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) == ERX_OK &&
 	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) == ERX_OK && task_make_gated(&space, gate, 1) &&
@@ -487,6 +488,7 @@ case_gate_refusals(void)
 	(void)erx_msgtag_raw_items_set(&item_tag, 1);
 	passed = passed && erx_ipc_call(gate, 0, 0, 0, &reply) == ERX_ENOTSUP && erx_ipc_call(gate, item_tag, 0, 0, &reply) == ERX_EINVAL &&
 	    erx_ipc_call(irq, 0, 0, 0, &reply) == ERX_ETYPE &&
+	    erx_cap_dup(gate, UINT32_MAX & ~ERX_HR_CALL, &uncalled) == ERX_OK && erx_ipc_call(uncalled, 0, 0, 0, &reply) == ERX_ERIGHTS &&
 	    erx_ipc_send(gate, 0, 0) == ERX_ENOTSUP && erx_ipc_reply(0) == ERX_ENOTSUP &&
 	    erx_ipc_reply_wait(0, 0, &reply, &label) == ERX_ENOCALLER &&
 	    erx_gate_bind(gate, ERX_CAP_SELF_THREAD, ERX_FIASCO_GATE_LABEL_END) == ERX_EINVAL &&
@@ -505,6 +507,7 @@ case_gate_refusals(void)
 		passed = passed && erx_space_stop(space, 0) == ERX_OK && erx_fiasco_task_join(space, &status) == ERX_OK &&
 		    erx_ipc_wait(erx_fiasco_clock_ns() + SHORT_NS, &tag, &label) == ERX_ETIMEDOUT;
 	}
+	passed = (uncalled == ERX_CAP_NULL || handle_close(uncalled) == ERX_OK) && passed;
 	passed = passed && handle_close(mem) == ERX_OK && handle_close(gate) == ERX_OK && handle_close(irq) == ERX_OK;
 	say_case("gate_refusals", passed);
 }

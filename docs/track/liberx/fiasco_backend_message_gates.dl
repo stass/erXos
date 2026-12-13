@@ -14,9 +14,13 @@ item(id: :fiasco_backend_message_gates, title: "Fiasco backend, message gates", 
     a message gate whose thread is deleted stays bound in Fiasco (the IPC gate keeps its
     reference to the dead thread, `kern/ipc_gate.cpp`), while the deletion clears its record's
     thread, so the call Fiasco refuses answers the root's `gate_call`, `ERX_EDEAD`, unchecked
-    by any case, as is `gate_call`'s `ERX_ERIGHTS` through an entry without `CALL`: a
-    native_space case that passes a bound gate to a child, reaps the thread and has the
-    child call, then calls through a duplicate without `CALL`, checks both. And
+    by any case. MODE_GATE's gate is bound to its task's first thread, whose end ends the task
+    and its child, so the case needs a second thread of that task bound to the gate across
+    the pass, which then exits, and the child's call after its reap. Unchecked too is the
+    right a call through Fiasco needs: erx_fiasco_gate_place places no message gate for an
+    entry without `CALL` (fault_gate.c), which a duplicate without `CALL` in the caller child,
+    called and refused `ERX_ERIGHTS`, would check, with a seed removing that test, and neither
+    seed is in a Verification row of design-fiasco.md. And
     `erx_fiasco_service_call` answers any IPC error `ERX_EINVAL` without retrying a
     cancelled call, so a pause may turn a refused call's `gate_call` into `ERX_EINVAL`, as
     it may any service call (unverified: whether the pause reaches a thread queued at the

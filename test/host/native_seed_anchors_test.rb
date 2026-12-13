@@ -31,7 +31,7 @@ class NativeSeedAnchorsTest < Minitest::Test
   # The seed: a source edit that moves away from a seed's from text, as the ack's move out of
   # irq.c left 'the ack removed' planting nothing.
   def test_a_stale_seed_fails_by_name
-    plant = Erx::NativeSeeds::SEEDS.fetch('a missed pet powers off').plant
+    plant = Erx::NativeSeeds::SEEDS.fetch('a missed pet powers off').plants.first
     files = tree
     files[plant.file] = files.fetch(plant.file).sub(plant.from, 'machine_end(ERX_FIASCO_END_PET, 0);')
     assert_equal ["native seed a missed pet powers off: #{plant.file} holds its from text 0 times, not once"], Erx::NativeSeeds.violations(files)

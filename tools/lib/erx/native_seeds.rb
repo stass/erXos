@@ -13,8 +13,9 @@ module Erx
   # check refuses such a plant at the landing gate instead, without QEMU.
   module NativeSeeds
     Plant = Data.define(:file, :from, :to)
-    # A plant whose suite's run, on cpus CPUs under HVF, must fail naming expected.
-    Seed = Data.define(:plant, :suite, :cpus, :expected)
+    # Plants, applied in order, whose suite's run, on cpus CPUs under HVF, must fail naming
+    # expected. A check built in layers, each of which refuses alone, takes a plant for each.
+    Seed = Data.define(:plants, :suite, :cpus, :expected)
 
     THREAD = 'liberx/backend/fiasco/thread.c'
     SERVICE = 'liberx/backend/fiasco/service.c'
@@ -37,7 +38,7 @@ module Erx
     EPOCHS = "if (park->group_epoch != event->group_seen || park->slot_epoch[slot] != event->slot_seen)\n" \
              "\t\t\treturn ((erx_backend_park_result_t){ .action = ERX_BACKEND_PARK_RETURN });\n"
 
-    def self.seed(plant, suite:, cpus:, expected:) = Seed.new(plant: plant, suite: suite, cpus: cpus, expected: expected)
+    def self.seed(*plants, suite:, cpus:, expected:) = Seed.new(plants: plants, suite: suite, cpus: cpus, expected: expected)
     private_class_method :seed
 
     SEEDS = {
@@ -237,6 +238,16 @@ module Erx
                    "\t    __builtin_add_overflow(src_offset, len, &src_end) || src_end > src->size)\n",
                    "\t    (src_end = src_offset + len) > src->size)\n"],
              suite: :space, cpus: 1, expected: /QEMU checkpoint timed out: space-copy\b/),
+      # The destroyed check is two layers, each of which refuses alone: the reap frees every entry
+      # whose object went before the next request, the destroyer's own included, and the lookup's
+      # object step refuses an entry whose record is not the object it was made for
+      # (docs/design-fiasco.md, "The one lookup"). revoke, the first case to use a handle of an
+      # object its creator destroyed, fails first, before copy runs.
+      "the destroyed check removed" =>
+        seed(Plant["liberx/backend/fiasco/object.c", "\tif (erx_backend_object_free(&object_records, index))\n\t\tobject_reap = true;\n",
+                   "\t(void)erx_backend_object_free(&object_records, index);\n"],
+             Plant["liberx/backend/core/handles.c", "\tif (entry == NULL || !entry_live(objects, entry))\n", "\tif (entry == NULL)\n"],
+             suite: :space, cpus: 1, expected: /space: revoke FAILED/),
       "a live group's destroy allowed" =>
         seed(Plant["liberx/backend/fiasco/object.c",
                    "\tif (record->type == ERX_K_GROUP && erx_fiasco_group_home_has_threads(index))\n\t\treturn (ERX_ENOTSUP);\n",
@@ -309,6 +320,12 @@ module Erx
                    "\t\t    ERX_KIND_FIASCO_OWN_BUDGET);\n",
                    "\t\t    ERX_KIND_FIASCO_OWN_BUDGET) | ERX_HR_SPACES;\n"],
              suite: :domain, cpus: 1, expected: /domain: warm FAILED/),
+      # gate_call's argument needs CALL (abi/erx_abi.txt), generated into its field's alternative.
+      "gate_call's CALL right dropped" =>
+        seed(Plant["build/gen/liberx/backend/fiasco/generated/wire.c",
+                   "static const erx_backend_admit_alternative_t wire_gate_call_gate[] = {\n\t{ .type = ERX_K_GATE, .rights = ERX_HR_CALL },\n",
+                   "static const erx_backend_admit_alternative_t wire_gate_call_gate[] = {\n\t{ .type = ERX_K_GATE, .rights = 0 },\n"],
+             suite: :space, cpus: 1, expected: /space: gate_refusals FAILED/),
       # The caller rule is a row of the wire (abi/erx_abi.txt, domain_space_create's caller
       # root), generated into the plan the dispatch reads, which is where it is dropped.
       "the root-only check dropped" =>
@@ -327,8 +344,10 @@ module Erx
                                to: "\tstatus = neighbour_calls();\n\tcanary[0] ^= 1;\n")
     }.freeze
 
-    # Every plant by the name its test method takes.
-    PLANTS = SEEDS.transform_values(&:plant).merge(SYSFUZZ_PLANTS.transform_keys { |side| "the syscall fuzz memory check catches a write in the #{side}" }).freeze
+    # Every plant by the name its test method takes, a seed's plants past its first by their place.
+    PLANTS = SEEDS.flat_map do |name, seed|
+      seed.plants.each_with_index.map { |plant, index| ["#{name}#{" #{index + 1}" if index.positive?}", plant] }
+    end.to_h.merge(SYSFUZZ_PLANTS.transform_keys { |side| "the syscall fuzz memory check catches a write in the #{side}" }).freeze
 
     module_function
 
