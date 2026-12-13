@@ -7,7 +7,11 @@ item(id: :tcp_conn_timer_rearmed_every_step, title: "network, a connection's tim
     price of 0.09 more empty steps an answer (a kept timer fires as a stale hint) and a failing
     `erx_net_effect_test:later_deadline_no_hint`, which states that a later deadline sends no hint
     (QEMU 11.1.3 HVF, one CPU, Apple M3 Max, wrk -t4 -c64;
-    `~/erxos-history/bench-investigations/2026-12-12-tcp-hacks`, hack h2). Settled by a design review of
+    `~/erxos-history/bench-investigations/2026-12-12-tcp-hacks`, hack h2). A phase probe of the
+    connection's step agrees: every step does one `erlang:cancel_timer/2` and one
+    `erlang:send_after/4` (`erx_net_clock.erl:86-93`, `:111`), 2.01 each an answer, about 3.0 us raw
+    an answer for 59 reductions, the costliest phase per reduction of the step (record
+    ~/erxos-history/bench-investigations/2026-12-12-tcp-step-phases/README.md (erxos-history commit cfc636ba)). Settled by a design review of
     the deadline-hint semantics, whether a stale hint is part of `erx_net`'s contract (the app is usable
     outside erXos) or only the test's choice, and then by the same two-boot measurement on the Pi 4.
     """).

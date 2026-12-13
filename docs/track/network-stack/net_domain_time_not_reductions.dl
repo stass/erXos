@@ -1,0 +1,14 @@
+item(id: :net_domain_time_not_reductions, title: "the network domain's 26 us an answer does not follow its reductions", severity: :low) {
+  body(text: """
+    The network domain spends about 26 us of busy time an answer, and the time does not follow
+    the reductions: a hack that removes 70 of the conn's 1,170 reductions an answer (6%) moved
+    answers/s by +0.5% and busy time by -0.1 us, inside the noise of both sets (0.4 to 0.8 us), where the
+    domain's average cost of 17 ns a reduction predicts 1.2 us. The time sits in fewer, dearer
+    operations, not in the plain Erlang of decide. Settled by a split of the domain's busy time by
+    kind of operation (timer calls, message sends and lane port work, garbage collection, Erlang
+    code), for example perf-counter deltas around the calls, or by a hack that removes about 300
+    reductions of plain Erlang, one stage group, to see whether the time moves at all. The record is
+    ~/erxos-history/bench-investigations/2026-12-12-tcp-step-phases/README.md (erxos-history commit cfc636ba).
+    """).
+  see(target: "docs/design-network-stack.md#the-fast-path").
+}

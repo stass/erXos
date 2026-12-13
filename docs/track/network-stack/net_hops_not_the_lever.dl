@@ -4,12 +4,18 @@ item(id: :net_hops_not_the_lever, title: "the network domain's 30 us an answer: 
     `erx_tcp_conn`, 266 in the interface and 111 in the driver (74%, 19%, 8%). The hops between
     them switch processes 2.78 times an answer, and fewer hops would save at most 1.5 to 2.3 us (5
     to 8%). The lever is the work inside `erx_tcp_conn`. Next: a `call_time` profile of
-    `erx_tcp_conn` alone with its step split into decide, settle and output. The record is
-    ~/erxos-history/bench-investigations/2026-12-12-net-hops/README.md (erxos-history commit a45b615a).
+    `erx_tcp_conn` alone with its step split into decide, settle and output; that split is done:
+    decide is 64% of the conn's 1,059 reductions an answer, settle 22%, output 5%, delivery 4%, the
+    loop 5%, and reductions do not rank time. The records are
+    ~/erxos-history/bench-investigations/2026-12-12-net-hops/README.md (erxos-history commit a45b615a) and
+    ~/erxos-history/bench-investigations/2026-12-12-tcp-step-phases/README.md (erxos-history commit cfc636ba). What is left is where the domain's time goes, whatever its reductions say
+    (`net_domain_time_not_reductions`).
     """).
   see(target: "docs/design-network-stack.md#the-fast-path").
   idea(name: :fewer_hops, claim: "fewer process hops in the network domain would cut its cost an answer",
        verdict: :refuted, evidence: "net-hops 2026-12-12 (erxos-history a45b615a): hops cost 1.5-2.3 us of 29.8; removing the conn-to-driver hop raised doorbells 0.25 to 1.00 an answer and busy time to 38.0 us").
   idea(name: :tcp_conn_step_split, claim: "erx_tcp_conn's step (74% of reductions) holds a removable cost in decide, settle or output",
-       verdict: :untested, evidence: "net-hops 2026-12-12 (erxos-history a45b615a): 1,052 reductions an answer, not yet split by phase").
+       verdict: :inconclusive, evidence: "tcp-step-phases 2026-12-12 (erxos-history cfc636ba): decide 64% (682 of 1,059 reductions), settle 22%, output 5%, delivery 4%, loop 5%; skipping output's empty pass removes 70 reductions and moves answers/s +0.5% with overlapping ranges, so the reductions do not rank the time; the timer arming in settle is tcp_conn_timer_rearmed_every_step").
+  idea(name: :domain_time_by_kind, claim: "the domain's time goes to timer calls, message sends and lane port work or garbage collection rather than to Erlang code",
+       verdict: :untested, evidence: "tcp-step-phases 2026-12-12 (erxos-history cfc636ba): reductions overstate decide's share; split by kind in net_domain_time_not_reductions").
 }

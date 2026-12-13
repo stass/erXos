@@ -5,6 +5,11 @@ item(id: :freebsd_per_segment_cpu, title: "FreeBSD's CPU time an answer, the flo
     15.1 guest under QEMU HVF serving the same GET, with `pmcstat` or `getrusage` of the server
     and the kernel's netisr time. The record is
     ~/erxos-history/bench-investigations/2026-12-12-net-hops/README.md (erxos-history commit a45b615a).
+    The comparison of what the segment does is in ~/erxos-history/bench-investigations/2026-12-12-tcp-step-phases/README.md (erxos-history commit cfc636ba): header
+    prediction declines this segment in both stacks (it carries data and moves `snd_una`), and
+    two output passes an answer are inherent, since the full acknowledgement sets `needoutput`
+    (FreeBSD 15.1.0 `tcp_input.c:2968-2970`). The `tcp_input` and `tcp_output` times per segment come
+    from dtrace `fbt` entry and return probes or from `pmcstat` sampling in the FreeBSD guest.
     """).
   tag(name: :planned_feature).
 }
