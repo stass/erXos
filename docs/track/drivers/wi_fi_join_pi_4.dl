@@ -29,7 +29,7 @@ item(id: :wi_fi_join_pi_4, title: "Wi-Fi join, Pi 4: about one attempt in three 
   idea(name: :bt_coexistence, claim: "the Bluetooth side, on the shared 2.4 GHz radio, takes the air or the antenna from the join",
        verdict: :inconclusive, evidence: "pi4/2026-12-08-wifi-btcoex, 20 joins by ctl each, no reboot between: with the bt stack 3 of 20 first attempts no_answer on SD-test-open (2.4 GHz) and 0 of 20 on SD-test-5G-open; with the bt domain not starting its stack 1 of 20 on 2.4 GHz; within chance, and 2.4 GHz still fails without Bluetooth, so coexistence is at most a part; the bt stack doubles the time to join, about 8 s against 3.4 s").
   idea(name: :mpc_or_pm, claim: "erXos's mpc 1 (OpenBSD's setting, erx_bwfm_talk:settings/1) lets the radio power down between scan and join on 2.4 GHz",
-       verdict: :untested, evidence: "Linux logs power save enabled too (pi4/2026-12-07-wifi-reference), so PM is not a difference; mpc is unrecorded for the Linux reference; settles by 20 ctl joins on SD-test-open with an image setting mpc 0").
+       verdict: :untested, evidence: "Linux logs power save enabled too (pi4/2026-12-07-wifi-reference), so PM is not a difference; mpc is unrecorded for the Linux reference; settles by 20 ctl joins on SD-test-open with an image setting mpc 0; with erXos's mpc 1 on channel 6, 20 of 20 joins succeeded at about 5.9 s each (~/erxos-history/wifi/2026-12-13-criterion-routes/, erxos-history commit 50d6a639), so an mpc 0 comparison needs a failing baseline (channel 11, or joins after reboots), and without one the idea is closed").
   see(target: "docs/design-wifi.md#failure-memory").
   tag(name: :bug).
 }

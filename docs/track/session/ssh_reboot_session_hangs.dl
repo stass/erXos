@@ -1,0 +1,10 @@
+item(id: :ssh_reboot_session_hangs, title: "an ssh session does not end when the machine reboots", severity: :low) {
+  body(text: """
+    An ssh session into the board does not end on `reboot`: it ran into its 90 s deadline twice.
+    Whether this is the cause
+    of `bench_walk_ssh_reboot` (the walk's ssh reboot failing) is not established. The record is
+    ~/erxos-history/wifi/2026-12-13-criterion-routes/ (erxos-history commit 50d6a639).
+    """).
+  see(target: "docs/track/bench/bench_walk_ssh_reboot.dl").
+  tag(name: :bug).
+}

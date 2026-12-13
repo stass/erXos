@@ -15,4 +15,5 @@ item(id: :network_stack_routing_nothing_can_send, title: "network stack, routing
     """).
   needs(on: :route_control_build).
   tag(name: :bug).
+  closed(as: :done, note: "on the Pi 4 a host route added by root (`route add -host` over wlan0, genet0 holding the default route) carries `ping google.com`, 3 of 3: ~/erxos-history/wifi/2026-12-13-criterion-routes/ (erxos-history commit 50d6a639).").
 }

@@ -1,0 +1,11 @@
+item(id: :bench_kv_fsync_slow_sample, title: "kv-fsync on the board: one 0.72-0.77 s sample in every boot is unexplained", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    Each boot's kv-fsync run on the Pi 4 holds one sample of 0.72 to 0.77 s among the 300, against
+    a median of 35.6 ms. Find what it is with the legs
+    of `bench_kv_fsync_split_cpu_card`. The record is
+    ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-after-f2fs/README.md (erxos-history
+    commit ea07d4dd).
+    """).
+  see(target: "docs/track/bench/bench_kv_fsync_board_x9.dl").
+}

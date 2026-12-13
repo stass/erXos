@@ -1220,7 +1220,9 @@ it shows any file another principal wrote ([Security](#security)).
   ([design-domains.md](design-domains.md#introduction-and-connection-down))
   and counted against both sides' `connections` quotas by the build
   ([What the grants count](#what-the-grants-count)), and only for an app
-  whose template or package declares `serves svc`.
+  whose template or package declares `serves svc`. The connection counts
+  its record lanes: two per pair, 2,109,440 bytes each
+  ([design-domains.md](design-domains.md#record-lanes)).
 * **The trusted base** reads no bytes of another domain's tree: the
   system domain holds no `svc` grant, and mounts only its own `start`
   and `machine`.

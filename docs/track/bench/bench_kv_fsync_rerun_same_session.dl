@@ -1,0 +1,13 @@
+item(id: :bench_kv_fsync_rerun_same_session, title: "kv-fsync after the F2FS fixes: re-measure Linux in the same session as a clean-master bench walk", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    After the F2FS fixes erXos's kv-fsync on the Pi 4 is 35.64 ms [35.45..36.10] (was 55.57 ms),
+    6.0 times the Linux figure of 5.964 ms, which comes from the `02-rows` session, an earlier one.
+    Re-measure Linux in the same session as a `tools/erx bench erl` walk of a clean master, so the
+    ratio compares one session's boards. The records are
+    ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-after-f2fs/README.md (erxos-history
+    commit ea07d4dd) and ~/erxos-history/bench/2026-12-13-02-rows/README.md (erxos-history commit
+    824df229).
+    """).
+  see(target: "docs/track/bench/bench_kv_fsync_board_x9.dl").
+}

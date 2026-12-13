@@ -1,0 +1,10 @@
+item(id: :net_interfaces_answer_drops_route_metric_source, title: "the interfaces answer drops each route's metric and source", severity: :low) {
+  body(text: """
+    The design says the interfaces answer carries each route with its metric and source; the code
+    drops both. `netstat -rn` needs them to show what a FreeBSD user expects of a route table.
+    Carry them through the answer and the command.
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+  see(target: "docs/track/network-stack/route_source_flags.dl").
+  tag(name: :bug).
+}

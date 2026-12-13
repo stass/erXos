@@ -1,0 +1,11 @@
+item(id: :net_on_configuration_tables_race, title: "erx_net on_configuration/1 can crash the grant when the tables process dies between lookup and read", severity: :low) {
+  body(text: """
+    `erx_net`'s `on_configuration/1` looks up the tables process and then reads from it. If the
+    tables process dies between the two steps the read fails and the grant's process crashes.
+    Route `get` lets any holder of the net grant reach this path, so any net holder can reach
+    the window. Answer a dead tables
+    process with an error reply instead of a crash.
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+  tag(name: :bug).
+}

@@ -1,0 +1,19 @@
+item(id: :file_record_lane_size_per_pair, title: "every files-style pair pays 2,109,440 bytes per record lane, however small its files", severity: :medium) {
+  body(text: """
+    Every files-style pair costs 2,109,440 bytes per record lane (32 positions of 256 bytes,
+    32 slots of 64 KiB, and the bell; `abi_record_layout.rb:81`), and a party holds (partners + 1)
+    such lanes (`manifest.rb:2913`: property 20's predecessor lane). A pair that serves only `svc`
+    trees (control files of at most 4 KiB, status files of at most 64 KiB, a few writes a day)
+    pays 6.3 MB for it: `network_root`, `wifi_root` and `bluetooth_root` each. The lane's size
+    is fixed by the file protocol's maxima, not by what the pair's interfaces carry.
+
+    Options: derive each lane's size per pair from its interfaces' maxima, which needs a per-pair
+    entry pool because positions map one to one to the entries of `file_records`
+    ([design-domains.md](design-domains.md#record-lanes)); or question the predecessor lane.
+    `network_root` stays as designed meanwhile. The cost an app tree imposes counts these lanes
+    in [design-app-trees.md](design-app-trees.md).
+    """).
+  asks(question: "shrink a pair's record lanes to its interfaces' maxima (a per-pair entry pool), drop the predecessor lane, or keep 2,109,440 bytes a lane for every pair?").
+  see(target: "docs/design-domains.md#record-lanes").
+  see(target: "docs/design-app-trees.md").
+}

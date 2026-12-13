@@ -1,0 +1,11 @@
+item(id: :bench_kv_fsync_split_cpu_card, title: "kv-fsync on the board: split the remaining 35.6 ms into CPU and card legs", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    Of the 35.6 ms that kv-fsync takes on the Pi 4 after the F2FS fixes, split how much is CPU
+    (the F2FS write path's allocation, the storage domain's work) and how much waits on the card,
+    each measured alone. The record is
+    ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-after-f2fs/README.md (erxos-history
+    commit ea07d4dd).
+    """).
+  see(target: "docs/track/bench/bench_kv_fsync_board_x9.dl").
+}

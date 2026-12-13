@@ -6,4 +6,5 @@ item(id: :wifi_no_country_board_step, title: "no board step boots without a coun
     committed to erxos-history).
     """).
   see(target: "docs/design-wifi.md#the-country").
+  closed(as: :done, note: "the board boots with a configuration naming no country and sends no frame before one: ~/erxos-history/wifi/2026-12-13-criterion-routes/s6c-nocountry-boot.log (erxos-history commit 50d6a639).").
 }
