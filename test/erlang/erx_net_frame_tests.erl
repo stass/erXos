@@ -40,7 +40,8 @@ iface(Name, Pid, Mac, Extra) ->
 addr(Name, Addr, Plen) -> #{addr => Addr, plen => Plen, ifname => Name, flags => []}.
 
 route(Name, Prefix, Plen, Gateway) ->
-    #{prefix => Prefix, plen => Plen, ifname => Name, gateway => Gateway, metric => 0}.
+    #{prefix => Prefix, plen => Plen, ifname => Name, gateway => Gateway, metric => 0,
+      source => static}.
 
 %% lo0, eth0 (10.0.0.5/24 and fe80::5, default routes through 10.0.0.1 and fe80::1), eth1
 %% (10.1.0.5/16, 10.1.2.0/24 through 10.1.0.254, an IPv6 link MTU of 1280 and a hop limit

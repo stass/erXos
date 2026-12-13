@@ -61,8 +61,9 @@ interface(Name, Pid, Addr) ->
 %% a default route to the router.
 lease(Name, Addr, Router) ->
     [#{prefix => erx_net_addr:masked(Addr, 24), plen => 24, ifname => Name, gateway => none,
-       metric => 0},
-     #{prefix => <<0:32>>, plen => 0, ifname => Name, gateway => Router, metric => 0}].
+       metric => 0, source => dhcp},
+     #{prefix => <<0:32>>, plen => 0, ifname => Name, gateway => Router, metric => 0,
+       source => dhcp}].
 
 idle() ->
     spawn(fun() -> receive stop -> ok end end).

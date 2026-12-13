@@ -66,10 +66,12 @@ random_addr(Size) ->
 random_row(Size) ->
     Plens = [0, 1, 4, 8, 9, 12, Size * 8],
     #{prefix => random_addr(Size), plen => lists:nth(rand:uniform(length(Plens)), Plens),
-      ifname => rand:uniform(3), gateway => none, metric => rand:uniform(2)}.
+      ifname => rand:uniform(3), gateway => none, metric => rand:uniform(2),
+      source => static}.
 
 generation_moves_only_on_change_test() ->
-    Row = #{prefix => <<10, 0, 0, 0>>, plen => 8, ifname => eth0, gateway => none, metric => 0},
+    Row = #{prefix => <<10, 0, 0, 0>>, plen => 8, ifname => eth0, gateway => none, metric => 0,
+            source => static},
     T1 = erx_net_route:put(Row, erx_net_route:new()),
     ?assertEqual(1, erx_net_route:generation(T1)),
     %% The same row written with host bits set is the same row.
@@ -88,7 +90,7 @@ generation_moves_only_on_change_test() ->
 %% routes"; dhclient-script's is_default_interface).
 equal_routes_rank_by_install_order_test() ->
     Default = fun(If, Gw) -> #{prefix => <<0:32>>, plen => 0, ifname => If,
-                               gateway => Gw, metric => 0} end,
+                               gateway => Gw, metric => 0, source => dhcp} end,
     Wlan = Default(wlan0, <<192, 168, 1, 1>>),
     Genet = Default(genet0, <<10, 0, 0, 1>>),
     Dst = <<8, 8, 8, 8>>,
@@ -105,7 +107,8 @@ equal_routes_rank_by_install_order_test() ->
     ?assertMatch({ok, #{ifname := wlan0}}, erx_net_route:lookup(Dst, T5)).
 
 bad_rows_refused_test() ->
-    Row = #{prefix => <<10, 0, 0, 0>>, plen => 8, ifname => eth0, gateway => none, metric => 0},
+    Row = #{prefix => <<10, 0, 0, 0>>, plen => 8, ifname => eth0, gateway => none, metric => 0,
+            source => static},
     ?assertError(badarg, erx_net_route:put(Row#{plen := 33}, erx_net_route:new())),
     ?assertError(badarg, erx_net_route:put(Row#{prefix := <<1, 2, 3>>}, erx_net_route:new())),
     ?assertError(badarg, erx_net_route:put(Row#{gateway := <<0:128>>}, erx_net_route:new())).
