@@ -174,13 +174,14 @@ module Erx
                    "\tgate_trigger(again);\n",
                    "\t(void)again;\n"],
              suite: :space, cpus: 1, expected: /space: revoke FAILED/),
-      # The row "A shortened deadline": gate_deadline's fired step, the first wait a delivery taken as a
-      # notice leaves to its deadline, sleeps out 13 s; dispatcher_bound's doorbell wait fails later the same way.
+      # The rows "Empty notices" and "A shortened deadline": gate_empty's doorbell, taken as a notice,
+      # is never returned, the first case it fails; gate_deadline's fired step would sleep out 13 s and
+      # dispatcher_bound's doorbell wait fail the same way.
       "a stub that takes every delivery as a notice" =>
         seed(Plant[STUBS,
                    "\tgot = erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label);\n",
                    "\tgot = erx_backend_gate_delivery(erx_fiasco_labels(), label, wait->label);\n\tif (got == ERX_BACKEND_GATE_GOT_DELIVERY)\n\t\tgot = ERX_BACKEND_GATE_GOT_NOTICE;\n"],
-             suite: :space, cpus: 1, expected: /space: gate_deadline FAILED/),
+             suite: :space, cpus: 1, expected: /space: gate_empty FAILED/),
       "an empty take answered as a record" =>
         seed(Plant["liberx/backend/fiasco/fault_gate.c",
                    "\tgate_trigger(again);\n\tif (*taken != 0) {\n",

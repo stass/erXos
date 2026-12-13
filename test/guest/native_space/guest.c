@@ -861,9 +861,9 @@ case_gate_empty(void)
  */
 #define PACED_LATE_NS	UINT64_C(10000000)
 /*
- * The most of one receive and one take that gate_held's bound counts: 1.8 ms was seen under
- * TCG slowed by background scheduling, and a wait that found its record by polling the take
- * every 10 ms or more fails.
+ * The most of one receive and one take that gate_held's bound counts, and of one receive that
+ * gate_deadline's held step counts: 1.8 ms was seen under TCG slowed by background scheduling,
+ * and a wait that found its record by polling the take every 10 ms or more fails.
  */
 #define RECEIVE_TAKE_MAX_NS	UINT64_C(10000000)
 /* How long the firing thread sleeps before it fires, so the wait is in its receive by then. */
@@ -965,6 +965,17 @@ static bool
 prompt_within(uint64_t since, uint64_t ended, uint64_t allowance)
 {
 	return (since != 0 && ended >= since && ended - since <= allowance);
+}
+
+/*
+ * How long after a hold's release its wait may end: SHORT_NS beyond the receive (and take)
+ * measured_ns that the thread's own wait for a delivery already queued took on this machine,
+ * counted up to RECEIVE_TAKE_MAX_NS.
+ */
+static uint64_t
+released_allowance(uint64_t measured_ns)
+{
+	return (SHORT_NS + (measured_ns < RECEIVE_TAKE_MAX_NS ? measured_ns : RECEIVE_TAKE_MAX_NS));
 }
 
 /* Whether the last wait, which ended now, ended within SHORT_NS of since. */
@@ -1071,8 +1082,7 @@ case_gate_held(void)
 		}
 		joined = erx_fiasco_task_join(hold_space, &status) == ERX_OK;
 	}
-	if (passed && !(got && prompt_within(released, ended,
-	    SHORT_NS + (queued_ns < RECEIVE_TAKE_MAX_NS ? queued_ns : RECEIVE_TAKE_MAX_NS)))) {
+	if (passed && !(got && prompt_within(released, ended, released_allowance(queued_ns)))) {
 		/* Which failed: the record, the release's stamp or its promptness, on one line. */
 		say("erx: space: gate_held: record");
 		say_field("got", got);
@@ -1092,8 +1102,10 @@ case_gate_held(void)
 /*
  * A shortened deadline: a thread bound to a fault gate and to a doorbell waits against a
  * deadline DEADLINE_WAIT_NS away, and the doorbell fired from another thread of the task ends
- * the wait within SHORT_NS; so does one fired while the hold keeps the thread before its
- * receive. Then the service queues a notice at every empty take for the first
+ * the wait within SHORT_NS. One fired while the hold keeps the thread before its receive
+ * ends the wait within SHORT_NS of the release beyond one receive of a doorbell already
+ * pending, which a wait for the doorbell fired just before it measures on this machine, up
+ * to RECEIVE_TAKE_MAX_NS. Then the service queues a notice at every empty take for the first
  * PACE_ROUNDS * PACE_NS of a wait EMPTY_WAIT_NS long, with no record posted: each receive
  * takes its timeout from the deadline afresh, so the wait ends at its deadline, not before and
  * no later than PACED_LATE_NS after.
@@ -1101,7 +1113,10 @@ case_gate_held(void)
 static void
 case_gate_deadline(void)
 {
-	uint64_t gate = ERX_CAP_NULL, firer = ERX_CAP_NULL, deadline = 0, ended = 0, label;
+	uint64_t gate = ERX_CAP_NULL, firer = ERX_CAP_NULL, label = 0;
+	uint64_t released = 0, held_ended = 0, pending_ns = 0, deadline = 0, ended = 0;
+	int held = ERX_EINVAL, paced = ERX_EINVAL;
+	bool held_rang = false, measured = false;
 	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
 	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &hold_bell, NULL) == ERX_OK &&
 	    erx_irq_bind(hold_bell, ERX_CAP_SELF_THREAD, DEADLINE_BELL_LABEL) == ERX_OK;
@@ -1112,27 +1127,60 @@ case_gate_deadline(void)
 	    prompt_since(atomic_load(&bell_fired)) && erx_irq_ack(hold_bell) == ERX_OK);
 	atomic_store(&hold_released, 0);
 	passed = passed && notice_queued();
-	if (passed)
+	if (passed) {
 		atomic_store(&erx_fiasco_test_hold, hold_fire);
-	passed = say_step("gate_deadline", "held", passed &&
-	    bell_wait(erx_fiasco_clock_ns() + DEADLINE_WAIT_NS, DEADLINE_BELL_LABEL) &&
-	    prompt_since(atomic_load(&hold_released)) && erx_irq_ack(hold_bell) == ERX_OK);
+		held = erx_ipc_wait(erx_fiasco_clock_ns() + DEADLINE_WAIT_NS, &tag, &label);
+		held_ended = erx_fiasco_clock_ns();
+		released = atomic_load(&hold_released);
+	}
 	atomic_store(&erx_fiasco_test_hold, NULL);
+	held_rang = held == ERX_OK && erx_msgtag_raw_words_get(tag.raw) == 0 && label == DEADLINE_BELL_LABEL;
+	/* The same receive with no hold: the doorbell fired and pending first, then the wait alone timed. */
+	if (passed && erx_irq_ack(hold_bell) == ERX_OK && erx_irq_trigger(hold_bell) == ERX_OK) {
+		const uint64_t asked = erx_fiasco_clock_ns();
+
+		measured = bell_wait(asked + DEADLINE_WAIT_NS, DEADLINE_BELL_LABEL);
+		pending_ns = erx_fiasco_clock_ns() - asked;
+		measured = erx_irq_ack(hold_bell) == ERX_OK && measured;
+	}
+	if (passed && !(held_rang && measured && prompt_within(released, held_ended, released_allowance(pending_ns)))) {
+		/* Which failed: the wait, its label, the measurement or the promptness, on one line; status negated. */
+		say("erx: space: gate_deadline: held");
+		say_field("status", (uint64_t)-(int64_t)held);
+		say_field("label", label);
+		say_field("released_ns", released);
+		say_field("ended_ns", held_ended);
+		say_field("measured", measured);
+		say_field("pending_ns", pending_ns);
+		say("\n");
+		passed = false;
+	}
+	passed = say_step("gate_deadline", "held", passed);
 	hold_paces = 0;
 	passed = passed && notice_queued();
 	if (passed) {
 		atomic_store(&erx_fiasco_test_notice_on_empty, true);
 		atomic_store(&erx_fiasco_test_hold, hold_pace);
 		deadline = erx_fiasco_clock_ns() + EMPTY_WAIT_NS;
-		passed = erx_ipc_wait(deadline, &tag, &label) == ERX_ETIMEDOUT;
+		paced = erx_ipc_wait(deadline, &tag, &label);
 		ended = erx_fiasco_clock_ns();
 	}
 	atomic_store(&erx_fiasco_test_hold, NULL);
 	atomic_store(&erx_fiasco_test_notice_on_empty, false);
 	if (ended != 0)
 		say_count("gate_deadline_late_ns", ended - deadline);
-	passed = say_step("gate_deadline", "paced", passed && hold_paces > PACE_ROUNDS && ended >= deadline &&
-	    ended - deadline <= PACED_LATE_NS);
+	if (passed && !(paced == ERX_ETIMEDOUT && hold_paces > PACE_ROUNDS && ended >= deadline &&
+	    ended - deadline <= PACED_LATE_NS)) {
+		/* Which failed: the wait's answer (negated), the paces or when it ended against its deadline. */
+		say("erx: space: gate_deadline: paced");
+		say_field("status", (uint64_t)-(int64_t)paced);
+		say_field("paces", hold_paces);
+		say_field("deadline_ns", deadline);
+		say_field("ended_ns", ended);
+		say("\n");
+		passed = false;
+	}
+	passed = say_step("gate_deadline", "paced", passed);
 	/* The thread has ended by now, and its reap may have made the handle stale. */
 	if (firer != ERX_CAP_NULL) {
 		const int closed = handle_close(firer);
