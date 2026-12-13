@@ -285,19 +285,24 @@ function_api_case_time_offset_refusals(void)
  * fault handle that is no gate, ERX_CAP_NULL as the fault gate outside the launcher's test
  * create, and a stale parent; the create it takes, stopped, leaves its exit record at its
  * fault gate under the space's label. A wait on a fault gate with nothing queued ends at
- * its deadline.
+ * its deadline. A call through the gate is ERX_ENOTSUP before its pass, through the
+ * creator's own handle, and once it is a fault gate; through a closed handle ERX_ESTALE, and
+ * through a memory object's or a budget's handle ERX_ETYPE.
  */
-/* Call table rows: `erx_space_create` (FD1, FD9, FD17, FD20, FD21) and `erx_gate_create` (FD3, FD19). */
+/* Call table rows: `erx_space_create` (FD1, FD9, FD17, FD20, FD21) and `erx_gate_create`, `erx_ipc_call` (FD3, FD19). */
 bool
 function_api_case_space_and_gate(void)
 {
-	uint64_t gate = 0, mem = 0, gone = 0, space = 0, label = 0, deadline;
+	uint64_t gate = 0, mem = 0, gone = 0, budget = 0, space = 0, label = 0, deadline;
 	erx_msgtag_t tag = { 0 };
 	erx_fault_t record = { 0 };
 	bool ok;
 
 	ok = expect(__LINE__, erx_gate_create(ERX_CAP_SELF, &gate), ERX_OK) && expect(__LINE__, erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem), ERX_OK) &&
-	    expect(__LINE__, erx_mem_create(ERX_CAP_SELF, PAGE, 0, &gone), ERX_OK) && expect(__LINE__, handle_close(gone), ERX_OK);
+	    expect(__LINE__, erx_mem_create(ERX_CAP_SELF, PAGE, 0, &gone), ERX_OK) && expect(__LINE__, handle_close(gone), ERX_OK) &&
+	    expect(__LINE__, erx_budget_create(ERX_CAP_SELF, ERX_BUDGET_WALL, 1, 1, &budget), ERX_OK);
+	ok = ok && expect(__LINE__, erx_ipc_call(gate, 0, 0, 0, &tag), ERX_ENOTSUP) && expect(__LINE__, erx_ipc_call(gone, 0, 0, 0, &tag), ERX_ESTALE) &&
+	    expect(__LINE__, erx_ipc_call(mem, 0, 0, 0, &tag), ERX_ETYPE) && expect(__LINE__, erx_ipc_call(budget, 0, 0, 0, &tag), ERX_ETYPE);
 	ok = ok &&
 	    expect(__LINE__, erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, SPACE_LABEL, 0, erx_space_cap_limit_max() + 1, &space), ERX_EINVAL) &&
 	    expect(__LINE__, erx_space_create(ERX_CAP_SELF, mem, gate, SPACE_LABEL, 0, ERX_PROGRAM_CAP_LIMIT, &space), ERX_ETYPE) &&
@@ -310,6 +315,7 @@ function_api_case_space_and_gate(void)
 		ok = expect(__LINE__, erx_ipc_wait(deadline, &tag, &label), ERX_ETIMEDOUT) && erx_clock_ns() >= deadline;
 	}
 	ok = ok && expect(__LINE__, erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, SPACE_LABEL, 0, ERX_PROGRAM_CAP_LIMIT, &space), ERX_OK) &&
+	    expect(__LINE__, erx_ipc_call(gate, 0, 0, 0, &tag), ERX_ENOTSUP) &&
 	    expect(__LINE__, erx_space_stop(space, 0), ERX_OK) && expect(__LINE__, erx_ipc_wait(erx_clock_ns() + RECORD_NS, &tag, &label), ERX_OK);
 	if (ok) {
 		uint64_t words[sizeof(record) / sizeof(uint64_t)];
@@ -323,6 +329,7 @@ function_api_case_space_and_gate(void)
 		ok = expect(__LINE__, erx_gate_bind(gate, ERX_CAP_NULL, 0), ERX_OK) && ok;
 	ok = close_made(space) && ok;
 	ok = close_made(mem) && ok;
+	ok = close_made(budget) && ok;
 	ok = close_made(gate) && ok;
 	return (ok);
 }

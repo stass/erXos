@@ -457,12 +457,11 @@ case_slice_revoke(void)
 }
 
 /*
- * What the gate calls refuse: a call through an entry whose slot holds no message gate, a
- * call through an IRQ object's handle, which the IRQ answers with a label (ERX_ETYPE), a
- * call that names an item, a send, a lone reply and a reply with no caller; a bind wider than
- * a message gate's label; a bind of a handle that names no
- * gate, or no entry; a bind to another task's thread; a space whose fault names no
- * gate. A bound thread with nothing queued waits until its deadline.
+ * What the gate calls refuse: a call through a fault gate's handle (ERX_ENOTSUP) and one
+ * through an IRQ object's handle (ERX_ETYPE), which the root answers once Fiasco refuses
+ * the call; a call that names an item, a send, a lone reply and a reply with no caller; a
+ * bind wider than a message gate's label; a bind of a handle that names no gate, or no
+ * entry; a bind to another task's thread; a space whose fault names no gate. A bound thread with nothing queued waits until its deadline.
  */
 static void
 case_gate_refusals(void)
@@ -474,7 +473,7 @@ case_gate_refusals(void)
 	    erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK;
 
 	(void)erx_msgtag_raw_items_set(&item_tag, 1);
-	passed = passed && erx_ipc_call(gate, 0, 0, 0, &reply) == ERX_ESTALE && erx_ipc_call(gate, item_tag, 0, 0, &reply) == ERX_EINVAL &&
+	passed = passed && erx_ipc_call(gate, 0, 0, 0, &reply) == ERX_ENOTSUP && erx_ipc_call(gate, item_tag, 0, 0, &reply) == ERX_EINVAL &&
 	    erx_ipc_call(irq, 0, 0, 0, &reply) == ERX_ETYPE &&
 	    erx_ipc_send(gate, 0, 0) == ERX_ENOTSUP && erx_ipc_reply(0) == ERX_ENOTSUP &&
 	    erx_ipc_reply_wait(0, 0, &reply, &label) == ERX_ENOCALLER &&
@@ -571,9 +570,9 @@ gate_slot_of(uint64_t gate)
  * A gate's close in the root unmaps nothing, since the root's slot at a gate slot's index
  * is its pool's (root_layout.h). The root makes gates, each with its notice in the first
  * slot of a pool pair, so the victim is the first gate whose gate slot is a pair's first
- * slot; then gates until a notice fills that slot. A call through the victim is refused,
- * as the root has no gate window, and its close leaves the notice in the slot. The
- * transcript shows the victim's entry and the gates made.
+ * slot; then gates until a notice fills that slot. A call through the victim is
+ * ERX_ENOTSUP, as the root has no gate window, and its close leaves the notice in the
+ * slot. The transcript shows the victim's entry and the gates made.
  */
 static void
 case_gate_root_close(void)
@@ -593,7 +592,7 @@ case_gate_root_close(void)
 	}
 	say_count("gate_root_close_entry", victim < made ? ERX_BACKEND_HANDLE_NUMBER(fill_gates[victim]) : 0);
 	say_count("gate_root_close_fill", made);
-	passed = passed && victim < made && raw_root_slot_full(slot) && erx_ipc_call(fill_gates[victim], 0, 0, 0, &reply) == ERX_ESTALE;
+	passed = passed && victim < made && raw_root_slot_full(slot) && erx_ipc_call(fill_gates[victim], 0, 0, 0, &reply) == ERX_ENOTSUP;
 	closed = victim < made && handle_close(fill_gates[victim]) == ERX_OK;
 	passed = passed && closed && raw_root_slot_full(slot);
 	while (made > 0)
