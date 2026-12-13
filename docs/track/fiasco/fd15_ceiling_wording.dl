@@ -33,4 +33,5 @@ item(id: :fd15_ceiling_wording, title: "FD15's CPU-ceiling downside wording", se
     """).
   see(target: "docs/design-fiasco.md#downsides-against-erxoss-kernel").
   asks(question: "Accept the proposed rewording of FD15's CPU-ceiling downside row?").
+  closed(as: :done, note: "user decision 2026-12-13: the rewording applied as written to FD15's row in design-fiasco.md, to the prose under Threads, bands and stops and to the guide's FD15 section").
 }

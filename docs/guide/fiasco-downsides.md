@@ -160,19 +160,23 @@ manifest is sized for its largest case. A task holds at most 128 threads.
 
 ### FD15: CPU grants are not enforced
 
-Fiasco gives priority bands and CPU sets, not shares. The system domain,
+Fiasco gives priority bands, not shares; the root service applies a
+domain's CPU set as the ceiling of its threads, and a group's own CPU set
+and quota place and charge nothing. The system domain,
 the drivers, the interactive domains and the root service share each CPU
 round robin, in proportion to their ready threads, whatever quota a group
 was given. While configured domains keep a CPU busy, app threads placed on
 it do not run, and a program that spins takes only its share of the app
-level. The inspector reports CPU use per domain as `unsupported`.
+level. A thread stays on the one CPU it was given until an affinity request
+moves it, so it does not move to an idle CPU of its domain's set. The
+inspector reports CPU use per domain as `unsupported`.
 
 On the development manifests an app session's programs may pin a thread
 to any CPU and take the idle time of every core, with no quota to stop
 them. A program spinning on all four cores of a Raspberry Pi 4 can heat
 it until the firmware throttles the CPU, which slows every domain.
 
-<!-- row 5ca004dc75de -->
+<!-- row 070333988ed0 -->
 
 ### FD16: ERTS wakes up and waits more slowly
 
