@@ -4593,6 +4593,60 @@ within the socket process's credit, at most a piece per push as at most
 socket process hands over a delivery within one piece as a sub-binary
 and joins one that spans pieces once, in the owner's domain.
 
+#### The connection's heap
+
+A connection collects at a heap floor, a `min_heap_size` of 6,772
+words (`erx_tcp_conn`'s `HEAP_FLOOR`), while its grant counts it among
+its sockets: an active open, admitted before its spawn, takes it at the
+spawn (`gen_server:start_link/3`'s `spawn_opt`), an accepted connection
+once its grant has adopted it, and each gives it up, with a collection,
+when it leaves the grant's sockets in TIME-WAIT. The floor is the ERTS
+heap size class that holds a keep-alive exchange's working set. On a
+connected pair over `lo0` trading the httpd benchmark's answers (a
+46-byte request, then a header and a 1 KiB body sent apart, nodelay on;
+`erx_tcp_conn_heap_tests`), a connection keeps 450 to 650 words live
+across answers and allocates 5,060 to 5,530 words an answer, about
+6,100 in all, more than 4,185 words, the class below, holds. Without
+the floor ERTS sizes the heap to the small live set, 987 to 4,185
+words, and the connection collects 2.7 to 3.1 times an answer, a major
+collection about every 13 answers; at the floor it collects 0.8 to 0.9
+times an answer and makes no major collection (an Apple M3 Max host,
+OTP 29.1.2's JIT). Binaries do not drive the collections: the binary
+virtual heap stays under 1% of its block, so `min_bin_vheap_size` keeps
+its default. In the network domain under the httpd benchmark the floor
+takes the domain's collections from 1.95 to 0.68 an answer, its
+collecting time from 3.55 to 2.01 us an answer and its busy time from
+24.06 to 21.55 us, and the answers from 35,853 to 39,523 a second, 10%
+more (medians of 3 windows, the floor's and the system's least taken
+in turn in one boot; HVF, 2 guest CPUs, QEMU 11.1.3, wrk 4.2.0 with 64
+connections; erxos-history, `2026-12-12-net-conn-heap-floor`).
+
+The floor costs 52.9 KiB a connection that its grant counts, whether it
+carries traffic or not, and a busy connection holds more besides: with
+no major collection, what its minor collections promote stays in its
+old heap until that fills, so in the benchmark a connection holds about
+18,000 words, 140 KiB, heap and old heap, where it holds about 6,000
+words, 47 KiB, without the floor. The grant's limits bound the
+connections that hold it: its `sockets`, 1,024 by default and at most
+4,096 by a facet row, and its `buffers`, 16 MiB by default and at most
+64 MiB, from which each connection reserves its initial 96 KiB. A
+default grant thus holds at most 170 such connections, 8.8 MiB of
+floors and up to 23 MiB at the benchmark's busy heaps beside its 16 MiB
+of buffers, and 52.9 MiB of floors at 1,024 sockets opened with small
+buffers. Each exceeds what the network domain's 36 MiB leave above its
+measured use, 2.4 MiB ([Where C is used, and what is
+measured](#where-c-is-used-and-what-is-measured)), as a grant's buffers
+alone already do: nothing sums what the grants' sockets hold against
+the domain's memory, a security residual in `docs/track`
+(`network_grant_limits_net_facet_row_are`). A connection a remote peer
+holds open before its adoption, on a unit of its listener's accept
+credit, or after it in TIME-WAIT, which no grant limit counts
+(`erx_net_tcp_time_wait_grant_limit`), holds no floor. A floor that
+fits 170 connections in the 2.4 MiB, 1,598 words, saves no
+collections (2.8 an answer), so the floor stays at the class the
+working set needs and is counted with the buffers when that residual
+is closed.
+
 ### Copies
 
 Copies of a payload byte, by path and medium:

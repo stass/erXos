@@ -1,0 +1,12 @@
+item(id: :net_conn_heap_floor, title: "network, a connection collects more than once an answer at its default heap", severity: :medium) {
+  body(text: """
+    Each `erx_tcp_conn` process ran at a heap of about 2.7k words and collected about every 0.8
+    httpd answers: the network domain made 1.94 collections an answer, 3.40 us of its 23.1 us busy
+    an answer (HVF, 2 guest CPUs; erxos-history, `2026-12-12-net-time-by-kind`). A heap floor sized
+    from the working set a keep-alive exchange holds would cut them; its memory, at the connections
+    a grant admits, is stated against the domain's budget
+    ([design-network-stack.md](design-network-stack.md#the-connections-heap)).
+    """).
+  see(target: "docs/design-network-stack.md#the-connections-heap").
+  closed(as: :done, note: "branch net-conn-heap-floor: a 6,772-word min_heap_size while the grant counts the connection, given up in TIME-WAIT; erx_tcp_conn_heap_tests counts 0.8-0.9 collections an answer a connection on the host against 2.7-3.1 without; in the network domain 1.95 to 0.68 collections an answer, busy 24.06 to 21.55 us, 35,853 to 39,523 answers/s (HVF, 2 CPUs, 3 windows; erxos-history 2026-12-12-net-conn-heap-floor)").
+}

@@ -135,6 +135,14 @@ active open, and any other exit, its listener's once bound among them, changes n
 -define(MAX_PUSH_CREDIT, 67108864).
 %% A delivered piece smaller than this joins a small newest piece of the receive queue.
 -define(SMALL_PIECE, 512).
+%% The heap a connection never collects below while the grant counts it among its sockets,
+%% in words: the ERTS heap size class (erl_gc.c's heap_sizes) that holds a keep-alive
+%% exchange's working set, what lives across answers and what one request and its answer
+%% allocate (docs/design-network-stack.md, "The connection's heap"; erx_tcp_conn_heap_tests
+%% counts the collections it saves). An active open has its sockets' place before its spawn
+%% and takes the floor there, an accepted connection once its grant adopts it, and each
+%% gives it up with its place in TIME-WAIT.
+-define(HEAP_FLOOR, 6772).
 
 -doc """
 What the grant starts a connection with: its owner, the socket process; how its grantee's
@@ -209,7 +217,7 @@ once the connection is established, fails, or its timeout passes.
 """.
 -spec start_link(start()) -> {ok, pid()} | {error, term()}.
 start_link(Start) ->
-    gen_server:start_link(?MODULE, Start, []).
+    gen_server:start_link(?MODULE, Start, [{spawn_opt, [{min_heap_size, ?HEAP_FLOOR}]}]).
 
 -doc false.
 init(#{owner := Owner, origin := Origin, from := From, remote := {Raddr, Rport}, opts := Opts0,
@@ -302,6 +310,7 @@ adopt(#{entry := #{grant := Grant}, conn := {Local, _, Remote, _}, segment := Se
         {ok, Path} ?= erx_net_frame:path(Remote, #{src => Local}, Snap),
         {#tcb{snd_hiwat = Snd, rcv_hiwat = Rcv}, _Rand} = Made = accepted_tcb(Accept, Path),
         {ok, Token} ?= grant_adopt(Grant, #{snd => Snd, rcv => Rcv}),
+        _ = process_flag(min_heap_size, ?HEAP_FLOOR),
         start_queued(Segment, accepted_state(Accept, Made, Token, Path, ConfigGen))
     else
         {error, _} -> refuse(Accept)
@@ -767,6 +776,10 @@ pieces(Rest, _Room, _Count, Acc, Bytes) ->
 release_buffers(#state{buffers = held, owner = none, tcb = #tcb{state = time_wait},
                        grant = Grant, token = Token} = S) ->
     ok = erx_net_grant:release_buffers(Grant, Token),
+    %% Out of the grant's count, the connection holds only what it still needs for 2MSL.
+    {min_heap_size, Least} = erlang:system_info(min_heap_size),
+    _ = process_flag(min_heap_size, Least),
+    true = erlang:garbage_collect(),
     S#state{buffers = released};
 release_buffers(S) ->
     S.
