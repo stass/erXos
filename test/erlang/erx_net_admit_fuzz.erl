@@ -215,8 +215,13 @@ call_ok(tcp, {shutdown, How}) -> lists:member(How, [read, write, read_write]);
 call_ok(tcp, {setopts, Options}) -> conn_options_ok(Options);
 call_ok(tcp_listen, {setopts, Options}) -> lists:member(Options, [[], [{nodelay, true}], [{nodelay, false}]]);
 call_ok(tcp, {getopts, Names}) ->
-    is_list(Names) andalso lists:all(fun(N) -> lists:member(N, [nodelay, recbuf, sndbuf, tos]) end, Names)
-        andalso length(lists:uniq(Names)) =:= length(Names);
+    try length(Names) of
+        Length ->
+            lists:all(fun(N) -> lists:member(N, [nodelay, recbuf, sndbuf, tos]) end, Names)
+                andalso length(lists:uniq(Names)) =:= Length
+    catch
+        error:badarg -> false
+    end;
 call_ok(tcp, peername) -> true;
 call_ok(tcp_listen, {accept, Acceptor, Timeout}) -> is_pid(Acceptor) andalso timeout_ok(Timeout);
 call_ok(udp, {send_to, Ip, Port, Data}) -> ip4(Ip) andalso within(Port, 0, 65535) andalso datagram(Data, 65527);

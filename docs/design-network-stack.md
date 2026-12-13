@@ -5991,7 +5991,9 @@ stock's inet driver hands it on, its low 32 bits, signed.
   both buffers back: a buffer made smaller may still hold what it took
   in at the larger size, since the send credit already granted is spent
   and the receive window already advertised never shrinks, so the
-  grant's account covers every byte the connection can hold. What it
+  grant's account covers what the connection can hold, but for the
+  window's rounding up to its scale (fewer than 2^14 bytes, as on
+  FreeBSD). What it
   costs: shrinking a buffer frees nothing for the domain's other sockets
   until the connection ends, where FreeBSD's `chgsbsize` gives the
   difference back at once. A connect's sizes are set before its SYN;

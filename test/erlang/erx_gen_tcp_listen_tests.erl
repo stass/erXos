@@ -314,7 +314,7 @@ buffer_bound_test_() ->
              {ok, {_, Port}} = inet:sockname(L),
              {ok, C} = erx_gen_tcp:connect(?LOOPBACK, Port, [binary, {active, false}], ?WAIT),
              {ok, A} = gen_tcp:accept(L, ?WAIT),
-             {ok, [{recbuf, Initial}]} = inet:getopts(A, [recbuf]),
+             {ok, [{recbuf, Initial}, {buffer, Buffer}]} = inet:getopts(A, [recbuf, buffer]),
              ?assertEqual({ok, [{recbuf, Initial}]},
                           (fun() -> ok = inet:setopts(A, [{recbuf, 1864136}]), inet:getopts(A, [recbuf]) end)()),
              ?assertEqual({ok, [{recbuf, 1864135}, {sndbuf, 1048576}]},
@@ -322,13 +322,24 @@ buffer_bound_test_() ->
                                     inet:getopts(A, [recbuf, sndbuf]) end)()),
              ?assertEqual({ok, [{recbuf, 4096}]},
                           (fun() -> ok = inet:setopts(A, [{recbuf, 4096}]), inet:getopts(A, [recbuf]) end)()),
+             %% Unlike stock, `recbuf` leaves `buffer` as it was (the design's "Options").
+             ?assertEqual({ok, [{buffer, Buffer}]}, inet:getopts(A, [buffer])),
+             %% A connect's sizes and TOS are set before its SYN, and the rounding to whole
+             %% segments that follows takes no buffer past sb_max.
+             {ok, C2} = erx_gen_tcp:connect(?LOOPBACK, Port, [binary, {active, false}, {sndbuf, 1864135},
+                                                              {recbuf, 8192}, {tos, 16}], ?WAIT),
+             {ok, A2} = gen_tcp:accept(L, ?WAIT),
+             {ok, [{sndbuf, Snd2}, {recbuf, Rcv2}, {tos, 16}]} = inet:getopts(C2, [sndbuf, recbuf, tos]),
+             ?assert(Snd2 =< 1864135 andalso Rcv2 >= 8192 andalso Rcv2 < Initial),
+             ok = gen_tcp:send(C2, <<"syn">>),
+             ?assertEqual({ok, <<"syn">>}, gen_tcp:recv(A2, 3, ?WAIT)),
              Data = binary:copy(<<"x">>, 100000),
              ok = gen_tcp:send(C, Data),
              ?assertEqual({ok, Data}, gen_tcp:recv(A, byte_size(Data), ?WAIT)),
              ?assertEqual({error, enotsup}, inet:getopts(L, [active, recbuf])),
              ?assertEqual({error, einval}, inet:setopts(L, [{sndbuf, 4096}])),
              ?assertEqual({error, einval}, erx_gen_tcp:listen(0, [{tos, 16}])),
-             _ = [gen_tcp:close(S) || S <- [C, A, L]]
+             _ = [gen_tcp:close(S) || S <- [C, A, C2, A2, L]]
      end}.
 
 time_wait_test_() ->

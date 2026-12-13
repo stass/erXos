@@ -65,7 +65,7 @@ Only IPv4 is taken: a host name given to `connect/4` resolves through inet's own
 tried in order within the one timeout, each by a socket process of its own. The options
 taken are the socket process's own (`binary`, `list`, `mode`, `active`, `packet` raw, 0,
 1, 2, 4 or `line`, `packet_size` and `buffer`, framed by erx_gen_tcp_core, and `header`
-0, stock's default, which ssl sets) and the connection's `nodelay`; `listen/2` also
+0, stock's default, which ssl sets) and the connection's own (erx_tcp_conn_opts); `listen/2` also
 takes the local address (`ip` or `ifaddr`) and the listener's `backlog`, `reuseaddr`
 and `reuseport`. `listen/2` and
 `connect/4` first check the options as stock's gen_tcp does, with inet's own parser, so an
@@ -235,7 +235,7 @@ move_messages(S, NewOwner) ->
         ok
     end.
 
--doc "Sets options: the socket process's own, and `nodelay` on the connection.".
+-doc "Sets options: the socket process's own, and the connection's (erx_tcp_conn_opts).".
 -spec setopts(socket(), [term()]) -> ok | {error, term()}.
 setopts({'$inet', ?MODULE, Pid}, Opts) ->
     call(Pid, {setopts, Opts}).

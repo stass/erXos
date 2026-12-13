@@ -265,8 +265,9 @@ answer_connect(#tcb{connect_waiter = From} = Tcb) ->
 %% shortfall, the high watermark less the bytes held and the credit outstanding, is
 %% granted when it reaches half the high watermark, or whatever it is when no credit is
 %% outstanding and no awaited acknowledgement will free room: every byte sent is
-%% acknowledged, or the peer offers a zero window. The high watermark never falls, so
-%% what is held and granted always fits the buffer the grant reserved. Nothing is
+%% acknowledged, or the peer offers a zero window. What is held and granted never passes
+%% the most the high watermark has been, which the grant keeps reserved however the
+%% owner sets it lower (erx_tcp_conn, reserve/3). Nothing is
 %% granted once the write side is shut, since the socket process sends nothing after it.
 grant(#tcb{snd_closed = false, snd_hiwat = Hiwat, sndbuf = Buf, snd_credit = Credit,
            snd_una = Una, snd_max = Max, snd_wnd = Wnd} = Tcb) ->

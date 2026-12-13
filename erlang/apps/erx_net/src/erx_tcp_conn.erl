@@ -68,10 +68,13 @@ the socket process still its owner.
 
 **Bounds.** The interface hands segments only against the connection's credit, and the
 step keeps the bytes it delivered counted until they are pushed (`rcv_buffered`), so the
-receive queue holds at most the receive buffer, whatever the peer sends or the socket
-process grants. A payload smaller than a quarter of its frame is copied out as it is
-queued, so tiny segments do not keep their frames alive. The send buffer holds at most its
-high watermark, since a piece arrives only within the credit granted. What a client
+receive queue holds at most the largest the receive buffer has been, whatever the peer
+sends or the socket process grants: a buffer set smaller still holds what arrived within
+the window it advertised before. A payload smaller than a quarter of its frame is copied out as it is
+queued, so tiny segments do not keep their frames alive. The send buffer holds at most the
+largest its high watermark has been, since a piece arrives only within the credit granted.
+The grant keeps each buffer reserved at the largest it has been (reserve/3), and no buffer
+past sb_max. What a client
 domain can make the connection hold in requests is 64 requests of the protocol's bounded
 shapes, and in pieces its send credit.
 
@@ -372,7 +375,7 @@ family(<<_:128>>) -> inet6.
 handle_continue({connect, Opts}, #state{connect = {From, _}} = S) ->
     %% The start's options are set before the SYN, out of init/1: the grant that started
     %% this connection waits in start_link until init returns, and a larger buffer asks it.
-    settle(step({user, {connect, From}}, lists:foldl(fun setopt/2, S, Opts))).
+    settle(step({user, {connect, From}}, lists:foldl(fun setopt/2, S, sndbuf_first(Opts)))).
 
 -doc false.
 handle_call(_Request, _From, S) ->
@@ -461,7 +464,7 @@ request({call, N, {shutdown, How}}, #state{pending = Pending} = S) ->
 request({call, _N, close}, S) ->
     settle(owner_closed(S));
 request({call, N, {setopts, Opts}}, S) ->
-    settle(answer(N, ok, lists:foldl(fun setopt/2, S, Opts)));
+    settle(answer(N, ok, lists:foldl(fun setopt/2, S, sndbuf_first(Opts))));
 request({call, N, {getopts, Names}}, S) ->
     {noreply, answer(N, {ok, [{Name, getopt(Name, S)} || Name <- Names]}, S)};
 request({call, N, sockname}, #state{tcb = #tcb{local = {Ip, Port}}} = S) ->
@@ -548,6 +551,10 @@ ask_grant([{reserve_buffer, Kind, Bytes} | Rest], S0) ->
 %% was reserved at: a buffer made smaller may still hold what it took in at the larger
 %% size, and the window it advertised then never shrinks, so the grant's account covers
 %% every byte the connection can hold.
+%% No buffer is reserved past sb_max, whoever asks (autosizing, the rounding to whole
+%% segments, the owner's size), as sbreserve refuses past it (uipc_sockbuf.c).
+reserve(_Kind, Bytes, _S) when Bytes > ?SB_MAX_ADJ ->
+    refused;
 reserve(Kind, Bytes, #state{grant = Grant, token = Token, reserved = Reserved} = S) ->
     case maps:get(Kind, Reserved) of
         Most when Bytes =< Most ->
@@ -590,7 +597,7 @@ configured(#state{config_gen = Gen0, path = #{src := Src, tos := Tos}, tcb = #tc
             S;
         _ ->
             {Gen, Snap} = erx_net_tables:configuration(),
-            case erx_net_frame:path(Raddr, #{src => Src, tos => Tos}, Snap) of
+            case erx_net_frame:path(Raddr, #{src => Src, tos_key(S) => Tos}, Snap) of
                 {ok, Path} -> S#state{config_gen = Gen, path = Path, route = ok};
                 {error, _} -> S#state{config_gen = Gen, route = {error, ehostunreach}}
             end
@@ -822,14 +829,26 @@ options(Opts) ->
 %% (erx_net_frame's tos/2).
 setopt({nodelay, B}, #state{tcb = Tcb} = S) ->
     S#state{tcb = Tcb#tcb{nodelay = B}};
+setopt({Name, Bytes}, S) when (Name =:= recbuf orelse Name =:= sndbuf), Bytes < 1 ->
+    S;
 setopt({Name, Bytes}, S) when Name =:= recbuf; Name =:= sndbuf ->
     Kind = buffer_kind(Name),
-    case Bytes >= 1 andalso Bytes =< ?SB_MAX_ADJ andalso reserve(Kind, Bytes, S) of
+    case reserve(Kind, Bytes, S) of
         {ok, S1} -> step({buffer, Kind, {set, Bytes}}, S1);
-        _ -> S
+        refused -> S
     end;
 setopt({tos, Tos}, #state{path = Path} = S) ->
-    S#state{path = Path#{tos := Tos}, template = erx_net_frame:no_template()}.
+    S#state{path = Path#{tos := Tos}}.
+
+%% The send buffer's size first, so that no other option's step grants send credit at the
+%% size it replaces.
+sndbuf_first(Opts) ->
+    {Sndbuf, Rest} = lists:partition(fun({Name, _}) -> Name =:= sndbuf end, Opts),
+    Sndbuf ++ Rest.
+
+%% The path option that carries the TOS byte: the IPv6 traffic class is `tclass`.
+tos_key(#state{tcb = #tcb{family = inet6}}) -> tclass;
+tos_key(#state{}) -> tos.
 
 getopt(nodelay, #state{tcb = #tcb{nodelay = Nodelay}}) -> Nodelay;
 getopt(recbuf, #state{tcb = #tcb{rcv_hiwat = Hiwat}}) -> Hiwat;
