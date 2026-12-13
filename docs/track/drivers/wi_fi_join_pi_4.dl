@@ -13,9 +13,7 @@ item(id: :wi_fi_join_pi_4, title: "Wi-Fi join, Pi 4: about one attempt in three 
     after 92 s. The Linux reference on the same board and access point
     (`pi4/2026-12-08-wifi-reference/`) joined 8 of 8, about a 3% chance at the measured 9 in 25,
     with no Bluetooth loaded, while erXos's `bt` domain runs the chip's Bluetooth side on the shared
-    2.4 GHz radio through every join. Next board run, with no reboot between attempts: about 20 joins
-    by `ctl` on SD-test-open (2.4 GHz) and as many on SD-test-5G-open (5 GHz, which Bluetooth does
-    not use); if 5 GHz never fails, repeat the 2.4 GHz run on an image without the `bt` domain. How
+    2.4 GHz radio through every join. The 20-join runs on each band, with and without the Bluetooth stack, are the `bt_coexistence` idea's evidence; `mpc_or_pm` is the next. How
     fast a `no_answer` is retried is `wifi_no_answer_pace`.
     """).
   idea(name: :ap_holds_station, claim: "the access point still holding the station from the boot before causes every failure",
@@ -29,7 +27,9 @@ item(id: :wi_fi_join_pi_4, title: "Wi-Fi join, Pi 4: about one attempt in three 
   idea(name: :own_deadline, claim: "erXos's own auth or assoc deadline is too short",
        verdict: :refuted, evidence: "status 2 is the firmware's timeout, about 0.8 s after join (F22); erXos's wifi_connect_ms is 10 s, wpa_supplicant's too").
   idea(name: :bt_coexistence, claim: "the Bluetooth side, on the shared 2.4 GHz radio, takes the air or the antenna from the join",
-       verdict: :untested, evidence: "the Linux reference loaded no Bluetooth and joined 8 of 8; erXos's bt domain downloads its patch and runs during the joins").
+       verdict: :inconclusive, evidence: "pi4/2026-12-08-wifi-btcoex, 20 joins by ctl each, no reboot between: with the bt stack 3 of 20 first attempts no_answer on SD-test-open (2.4 GHz) and 0 of 20 on SD-test-5G-open; with the bt domain not starting its stack 1 of 20 on 2.4 GHz; within chance, and 2.4 GHz still fails without Bluetooth, so coexistence is at most a part; the bt stack doubles the time to join, about 8 s against 3.4 s").
+  idea(name: :mpc_or_pm, claim: "erXos's mpc 1 (OpenBSD's setting, erx_bwfm_talk:settings/1) lets the radio power down between scan and join on 2.4 GHz",
+       verdict: :untested, evidence: "Linux logs power save enabled too (pi4/2026-12-07-wifi-reference), so PM is not a difference; mpc is unrecorded for the Linux reference; settles by 20 ctl joins on SD-test-open with an image setting mpc 0").
   see(target: "docs/design-wifi.md#failure-memory").
   tag(name: :bug).
 }
