@@ -4675,7 +4675,11 @@ reported as a durable checkpoint.
   every write the service acknowledged, so a mount without roll-forward
   reads them, which may also **freeze** the service, so that it answers
   every later write `{error, erofs}` until the machine ends. A freeze is
-  final; there is no thaw request. The system domain's ordered end freezes
+  final; there is no thaw request. The data partition's service on a
+  boot with no data window, as the block service decides once per boot,
+  answers a checkpoint `ok` at once, having acknowledged nothing; a
+  volume that ended on a failed write answers `{error, eio}`, since a
+  write it acknowledged may not be on the medium. The system domain's ordered end freezes
   every storage service and selects a trial only after every preparation
   succeeds; a failed preparation selects a normal reset to the committed
   slot instead

@@ -241,14 +241,21 @@ start_durability() ->
     erx_durability:start_link(data_durability, fun() -> freeze(Volume) end).
 
 -doc """
-The freeze of Volume (docs/design-f2fs.md, "Freezing"): its freezing checkpoint, `ok`
-once an unmount checkpoint holds every write the volume answered and the window's
-flush is answered, after which the volume answers every mutation erofs; `{error, eio}`
-when a write or the flush failed, the volume ending, or when the volume has already
-ended, which on a machine with no data window it does at its outcome `none`.
+The freeze of Volume (docs/design-f2fs.md, "Freezing"). On a boot with no data window,
+which only the block service's verdict decides (erx_blk_service:window/1 answering
+`none`, once per boot), `ok` at once: the volume ended at its outcome `none` having
+acknowledged no write. Otherwise its freezing checkpoint: `ok` once an unmount
+checkpoint holds every write the volume answered and the window's flush is answered,
+after which the volume answers every mutation erofs; `{error, eio}` when a write or the
+flush failed, the volume ending, or when the volume has already ended, since writes it
+acknowledged may then not be on the medium.
 """.
 -spec freeze(pid()) -> ok | {error, eio}.
-freeze(Volume) -> erx_f2fs_volume:checkpoint(Volume, #{freeze => true}).
+freeze(Volume) ->
+    case erx_blk_service:window(data) of
+        none -> ok;
+        _ -> erx_f2fs_volume:checkpoint(Volume, #{freeze => true})
+    end.
 
 -doc """
 The mount step on Window in Mode under Recovery, in the calling process:

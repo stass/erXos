@@ -963,6 +963,42 @@ with_silent_service(Then) ->
         persistent_term:erase({erx, provides})
     end.
 
+%% A boot with no data window, as the block service decides once per boot, has
+%% acknowledged no write to /data: the freeze answers ok, though the volume has ended.
+a_freeze_with_no_data_window_answers_ok_test() ->
+    with_window(none, fun() -> ?assertEqual(ok, erx_storage_data:freeze(ended(normal))) end).
+
+%% A served data window whose volume ended, as one does on a failed write, answers eio:
+%% writes it acknowledged may not be on the medium.
+a_freeze_of_an_ended_volume_with_a_window_answers_eio_test() ->
+    Window = spawn(fun() -> receive stop -> ok end end),
+    try
+        with_window({ok, Window},
+                    fun() -> ?assertEqual({error, eio}, erx_storage_data:freeze(ended({write, eio}))) end)
+    after
+        exit(Window, kill)
+    end.
+
+%% Runs Then with a block service stand-in registered that answers every window ask Answer.
+with_window(Answer, Then) ->
+    Service = spawn(fun Serve() ->
+                        receive {'$gen_call', From, {window, _Role}} -> gen_server:reply(From, Answer) end,
+                        Serve()
+                    end),
+    true = register(erx_blk_service, Service),
+    try Then() after ended_by_kill(Service) end.
+
+%% Kills Pid and returns once it has ended, so its registered name is free again.
+ended_by_kill(Pid) ->
+    Down = monitor(process, Pid),
+    exit(Pid, kill),
+    receive {'DOWN', Down, process, Pid, _} -> ok end.
+
+%% A process that has ended with Why.
+ended(Why) ->
+    {Pid, Down} = spawn_monitor(fun() -> exit(Why) end),
+    receive {'DOWN', Down, process, Pid, _} -> Pid end.
+
 %% The block service's stand-in: each call it takes, handed to Test to answer.
 forward(Test) ->
     receive

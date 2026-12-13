@@ -175,7 +175,12 @@ class ErxStorageDataTest < Minitest::Test
              anchor: "    proc_lib:init_ack(Parent, {ok, self()}),\n    mounted(whereis(?NAME), erx_blk_service:window(data)).\n",
              replacement: "    Window = erx_blk_service:window(data),\n    proc_lib:init_ack(Parent, {ok, self()}),\n" \
                           "    mounted(whereis(?NAME), Window).\n",
-             caught_by: 'the_data_start_waits_on_no_device_test')
+             caught_by: 'the_data_start_waits_on_no_device_test'),
+    Seed.new(fault: 'any volume end answering the freeze ok, a failed write claimed durable', source: LAYOUT,
+             anchor: "        _ -> erx_f2fs_volume:checkpoint(Volume, \#{freeze => true})\n",
+             replacement: "        _ -> case erx_f2fs_volume:checkpoint(Volume, \#{freeze => true}) of\n" \
+                          "                 {error, eio} -> ok;\n                 Answer -> Answer\n             end\n",
+             caught_by: 'a_freeze_of_an_ended_volume_with_a_window_answers_eio_test')
   ].freeze
 
   def test_eunit_cases_pass
