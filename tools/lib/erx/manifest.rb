@@ -50,10 +50,11 @@ module Erx
     # held, what it holds before the apps row (Check#held_parts), so Manifest.held_memory
     # reads the figure from a manifest whose root_memory does not hold it yet.
     class RootMemoryShort < Invalid
-      attr_reader :held
+      attr_reader :held, :promised
 
-      def initialize(message, held:)
+      def initialize(message, held:, promised:)
         @held = held
+        @promised = promised
         super(message, field: 'machine.root_memory')
       end
     end
@@ -68,6 +69,15 @@ module Erx
       Check.new(Frontend.parse(source), codec: codec, context: context, planner: nil).check.last.fetch('held_memory')
     rescue RootMemoryShort => e
       e.held
+    end
+
+    # What root_memory must hold for source's check: what it holds before the apps row
+    # and the apps row's floor (Check#apps_remainder), from the refusal of a short one;
+    # source's own root_memory where the check admits it.
+    def self.least_root_memory(source:, codec:, context:)
+      Check.new(Frontend.parse(source), codec: codec, context: context, planner: nil).check.last.fetch('root_memory')
+    rescue RootMemoryShort => e
+      e.promised
     end
 
     # A principal's memory, which the build derives and no manifest states
@@ -2986,7 +2996,8 @@ module Erx
         return remainder if promised <= root_memory && remainder >= floor
 
         raise RootMemoryShort.new("root_memory #{root_memory} is #{promised - root_memory} bytes short of the #{promised} it holds: " +
-                                  parts.map { |name, bytes| "#{name} #{bytes}" }.join(', '), held: held.values.sum)
+                                  parts.map { |name, bytes| "#{name} #{bytes}" }.join(', '), held: held.values.sum,
+                                                                                          promised: promised)
       end
 
       # The least the apps row holds: APPS_HELD sessions of the app template, each its

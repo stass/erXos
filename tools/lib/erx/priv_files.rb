@@ -79,7 +79,7 @@ module Erx
     end
 
     # files split in two by stand_ins, a map from a file's name to a test image's own file
-    # (ProductionImage#build_test_image). The first list places each stood-in file at its
+    # (ProductionImage's priv_stand_ins). The first list places each stood-in file at its
     # stand-in's path, erXos's own under the tree's license (LICENSE); the second is the
     # rest, as named returned them, for place. A stand-in for a name no row gives is
     # refused, so a harness never believes it replaced a file the image packs from its pin.

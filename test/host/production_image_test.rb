@@ -818,7 +818,8 @@ end
   def test_the_production_build_takes_no_additions
     production = Erx::ProductionImage.instance_method(:build).parameters
     refute_includes production.map(&:last), :added
-    assert_equal [%i[keyreq directory], %i[keyreq added], %i[key machine], %i[key domains], %i[key manifest_source]],
+    assert_equal [%i[keyreq directory], %i[keyreq added], %i[key machine], %i[key domains], %i[key manifest_source],
+                  %i[key priv_stand_ins]],
                  Erx::ProductionImage.instance_method(:build_test_image).parameters
   end
 
