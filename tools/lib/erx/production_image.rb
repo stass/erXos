@@ -111,7 +111,10 @@ module Erx
     # is their ERX_PACK_TEST_CODE bit, set only in an image build_test_image made. release
     # is the system release's entries, which the release medium's EROFS image, erofs, holds;
     # the archive's manifest records that image's extent.
-    Built = Data.define(:single, :archive, :first_stage, :index_hash, :build_id, :flags, :test_code, :report, :release, :erofs)
+    # artifacts is the map the pack resolved from the archive's sorted paths
+    # (ProductionImage.resolve), which a harness that types a domain's specification reads.
+    Built = Data.define(:single, :archive, :first_stage, :index_hash, :build_id, :flags, :test_code, :report, :release, :erofs,
+                        :artifacts)
 
     # What a test image adds to the system release (OracleQemu): entries for Pack#build,
     # each with its receipt, the files those receipts name, and the imported trees their
@@ -119,9 +122,19 @@ module Erx
     # of that no receipt describes, each attributed whole (Archive). A production image
     # adds nothing of this kind. The domain release's own parts (domain_parts) take the same shape,
     # LVGL's liblvgl.a for erx-lvgl among their archives (toolkit_parts), and in a published
-    # medium Doom's libdoom.a for /bin/doom (example_parts).
-    Added = Data.define(:entries, :inputs, :imports, :archives) do
-      def initialize(entries:, inputs:, imports:, archives: [].freeze) = super
+    # medium Doom's libdoom.a for /bin/doom (example_parts). writers are callables that
+    # write the bytes of entries declared here by path alone. The pack calls each with the
+    # archive's artifacts map (ProductionImage.resolve) before it hashes its inputs; a
+    # system set's plan is written so, since it holds the archive's own indexes. Parts
+    # combine only through join, so no field, a writer least of all, is dropped.
+    Added = Data.define(:entries, :inputs, :imports, :archives, :writers) do
+      def initialize(entries:, inputs:, imports:, archives: [].freeze, writers: [].freeze) = super
+
+      def self.join(*parts)
+        new(entries: parts.flat_map(&:entries).freeze, inputs: parts.flat_map(&:inputs).uniq.freeze,
+            imports: parts.map(&:imports).reduce({}, :merge).freeze, archives: parts.flat_map(&:archives).freeze,
+            writers: parts.flat_map(&:writers).freeze)
+      end
     end
     NOTHING_ADDED = Added.new(entries: [].freeze, inputs: [].freeze, imports: {}.freeze)
     private_constant :NOTHING_ADDED
@@ -790,10 +803,10 @@ module Erx
                               test_roots: test_roots, doom: doom, manifest_source: manifest_source,
                               priv_stand_ins: priv_stand_ins)
         packages = self.class.package_entries(apps, directory: directory, root: @root)
-        report = pack(entries: [*entries(root_task, kernel, sigma0), *release, *system_release.directories, *domain.entries,
+        report, artifacts = pack(entries: [*entries(root_task, kernel, sigma0), *release, *system_release.directories, *domain.entries,
                                 *added.entries],
                       partition: packages,
-                      root_task: root_task, added_archives: [*domain.archives, *added.archives], apps: apps,
+                      root_task: root_task, added_archives: [*domain.archives, *added.archives], apps: apps, writers: added.writers,
                       images: images, boots: domains, manifest_source: manifest_source, erts: erts, jit: jit, output: archive,
                       imports: IMPORTS.merge(added.imports),
                       inputs: [kernel, sigma0, *ReleaseFiles.inputs_of(release, root: @root, otp: erts.otp), *made_sources, *domain.inputs,
@@ -838,7 +851,7 @@ module Erx
 
         Built.new(single: single, archive: archive, first_stage: @fiasco.first_stage_path(machine.platform),
                   index_hash: header.fetch('index_hash').unpack1('H*'), build_id: build_id,
-                  flags: flags, test_code: marked, report: report, release: release, erofs: erofs)
+                  flags: flags, test_code: marked, report: report, release: release, erofs: erofs, artifacts: artifacts)
       end
     end
     private :assemble
@@ -2419,19 +2432,34 @@ module Erx
       named.reduce(:merge)
     end
 
+    # The archive's artifacts map for entries and the two files every pack adds, the
+    # manifest at manifest_path and the notices, from their paths sorted as the pack
+    # sorts its rows.
+    def self.resolve(entries, manifest_path:, images:, boots:, apps:)
+      paths = (entries.map { |entry| entry.fetch('path') } + [manifest_path, NOTICES_PATH]).map(&:b).sort
+      artifacts(paths, images: images, boots: boots, apps: apps)
+    end
+
+    # The pack's report and the artifacts map it resolved. Each writer is called with the
+    # map before catalog hashes inputs, which its files are among; it writes the bytes of
+    # an entry that entries already names by path, so the map it is given is the packed
+    # archive's own.
     def pack(entries:, partition:, root_task:, added_archives:, apps:, images:, boots:, manifest_source:, inputs:, erts:, jit:,
-             output:, imports:, test_code:, machine:)
+             output:, imports:, test_code:, machine:, writers:)
+      artifacts = self.class.resolve(entries, manifest_path: @codec.fixed_bytes('system_manifest_path'), images: images,
+                                              boots: boots, apps: apps)
+      writers.each { |writer| writer.call(artifacts) }
       tools = PackTools.build(root: @root, owner_root: @root, directory: File.join(@root, 'build/production-image-tools'),
                               runner: @runner, compiler: @compiler, sanitizers: [])
       provenance = PackProvenance.new(root: @root, catalog: catalog(root_task, inputs), external: external(erts, jit, added_archives, apps), runner: @runner,
                                       imports: imports, compiler: @compiler)
-      paths = (entries.map { |entry| entry.fetch('path') } + [@codec.fixed_bytes('system_manifest_path'), NOTICES_PATH]).map(&:b).sort
-      Pack.new(root: @root, output_root: @root, codec: @codec, planner: ElfPlanner.new(helper: tools.fetch('planner'), runner: @runner, codec: @codec),
-               checker: tools.fetch('checker'), hasher: tools.fetch('hasher'), runner: @runner, provenance: provenance,
-               domain_planner: DomainPlanner.new(helper: tools.fetch('domains'), runner: @runner))
-          .build(entries: entries, root_path: ROOT_ENTRY_PATH, build_kind: BUILD_KIND, platform: machine.record,
-                 artifacts: self.class.artifacts(paths, images: images, boots: boots, apps: apps),
-                 manifest_source: manifest_source, output: output, test_code: test_code, partition: partition)
+      report = Pack.new(root: @root, output_root: @root, codec: @codec, planner: ElfPlanner.new(helper: tools.fetch('planner'), runner: @runner, codec: @codec),
+                        checker: tools.fetch('checker'), hasher: tools.fetch('hasher'), runner: @runner, provenance: provenance,
+                        domain_planner: DomainPlanner.new(helper: tools.fetch('domains'), runner: @runner))
+                   .build(entries: entries, root_path: ROOT_ENTRY_PATH, build_kind: BUILD_KIND, platform: machine.record,
+                          artifacts: artifacts, manifest_source: manifest_source, output: output, test_code: test_code,
+                          partition: partition)
+      [report, artifacts]
     end
 
     def catalog(root_task, inputs)

@@ -1632,7 +1632,7 @@ lies, and the start boot script, `bin/erx_bench_start.boot`, in the
 domain release.
 
 **The set.** As a bench set's: `BootPartition.write_set` into
-`build/bench-board/blk/` with its build record, the firmware and
+`build/bench-board/NAME/` with its build record, the firmware and
 `config.txt` of the development set with the bench set's clock lines
 ([The bench image's boot set](#the-bench-images-boot-set)), and the
 development card's `cmdline.txt` followed by the bench words

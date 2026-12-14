@@ -89,6 +89,10 @@ module Erx
       "\#{warmup=>#{profile.warmup},samples=>#{profile.samples},requests=>#{requests},scratch=>#{scratch},sizes=>[#{sizes.join(',')}]}"
     end
 
+    # The guest list a system set's plan carries (SystemBench.plan_source): erx_blk_bench
+    # with arguments; blk's plan reads nothing of the archive or the manifest.
+    def plan_guests(asked, **) = "[{erx_blk_bench, #{arguments(asked)}}]"
+
     def run_line(asked)
       TypedBench.run_line("[io:put_chars([BlkL,$\\n])||BlkL<-erpc:call(#{NODE},erx_bench_hist,run,[[{erx_blk_bench,#{arguments(asked)}}]]," \
                           "#{ERPC_SECONDS * 1000})]")

@@ -139,7 +139,7 @@ class SystemBenchTest < Minitest::Test
   end
 
   def test_the_plan_carries_blks_arguments_its_guests_and_its_deadline
-    source = Erx::SystemBench.plan_source('blk')
+    source = Erx::SystemBench.plan_source('blk', artifacts: {}, manifest: '')
     assert_includes source, "-module(erx_bench_plan)."
     assert_includes source, "arguments => [{erx_blk_bench, #{Erx::BlkBench.arguments(Erx::BlkBench.asked)}}]"
     assert_includes source, 'guests => [erx_bench_hist, erx_blk_bench]'
@@ -149,6 +149,28 @@ class SystemBenchTest < Minitest::Test
     assert_includes source, "deadline_ms => #{Erx::BlkBench::ERPC_SECONDS * 1000}"
     assert(source.ascii_only?)
     assert_equal %w[erx.arg=-pa erx.arg=/test/bench erx.arg=-run erx.arg=erx_bench_boot erx.arg=main], Erx::SystemBench.start_words
+  end
+
+  # erl-start's plan (docs/design-bench.md, "The plan's indexes"): its writer, given the
+  # map the pack resolves for an archive whose added entries include a domain test file,
+  # writes the start domain's runtime and release as their entries in the archive's
+  # sorted paths, and the plan compiles to the system node's data.
+  def test_erl_starts_plan_takes_its_indexes_from_the_archives_own_map
+    plan = start_plan(start_entries)
+    assert_start_indexes(plan, start_entries.map { |entry| entry.fetch('path') })
+    assert_equal "[true,erx_domain,[],[erx_bench_hist,erx_erl_bench]]",
+                 planned_data(plan, 'begin P = erx_bench_plan:plan(), [maps:get(node, P) =:= node() | ' \
+                                    '[maps:get(K, P) || K <- [application, log_filters, guests]]] end')
+  end
+
+  # Seeded: the map resolved before the image's added entries join the paths, so the
+  # domain test file is not counted and every index after it is one short. erl-start's own
+  # added entries lie in the system release, after every index its plan reads; the seed
+  # guards the join for any set whose added entries reach the domain release.
+  def test_a_map_resolved_without_the_added_entries_shifts_the_runtimes_index
+    added = start_entries.select { |entry| entry.fetch('path').include?('/test/') }
+    plan = start_plan(start_entries - added)
+    assert_raises(Minitest::Assertion) { assert_start_indexes(plan, start_entries.map { |entry| entry.fetch('path') }) }
   end
 
   def test_a_set_that_is_not_a_development_test_image_is_refused
@@ -165,6 +187,51 @@ class SystemBenchTest < Minitest::Test
       Erx::SystemBench.check_set(@scratch, codec: codec)
     end
   end
+
+  ROOT = File.expand_path('../..', __dir__)
+
+  # An archive's entries: the root, the domain runtime, the domain release with erl-start's
+  # boot script, and the added entries, a domain test file and the system set's plan.
+  def start_entries
+    codec = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: ROOT).schema)
+    added = [Erx::ReleaseFiles.test_file('/test/bench/erx_erl_bench.beam', system: false, codec: codec),
+             Erx::ReleaseFiles.test_file('/test/bench/erx_bench_plan.beam', system: true, codec: codec)]
+    [*%w[system/root runtimes/emu domains/erxos/bin/erx_bench_start.boot domains/erxos/lib/kernel/ebin/kernel.app]
+      .map { |entry_path| { 'path' => entry_path } }, *added.map { |row| row.slice('path') }]
+  end
+
+  # The plan erl-start's writer would compile, given the map the pack resolves for entries.
+  def start_plan(entries)
+    platform = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    manifest = Erx::SystemBench.declared('erl-start').manifest.call(Erx::ProductionImage::Machine.development(platform).test_manifest(ROOT))
+    codec = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: ROOT).schema)
+    artifacts = Erx::ProductionImage.resolve(entries, manifest_path: codec.fixed_bytes('system_manifest_path'), images: {},
+                                                      boots: [Erx::ErlBench::START_BOOT], apps: Erx::ImageApps.none)
+    Erx::SystemBench.plan_source('erl-start', artifacts: artifacts, manifest: manifest)
+  end
+
+  # The start spec's runtime and release are the runtime's entry and the domain release's
+  # run in paths as the pack sorts them, with the manifest and the notices.
+  def assert_start_indexes(plan, paths)
+    codec = Erx::ABI::Codec.new(Erx::ABI::Generator.plan(root: ROOT).schema)
+    sorted = [*paths, codec.fixed_bytes('system_manifest_path'), Erx::ProductionImage::NOTICES_PATH].map(&:b).sort
+    domain = sorted.each_index.select { |index| sorted[index].start_with?(Erx::ReleaseFiles::DOMAINS_PREFIX) }
+    assert_includes plan, "runtime=>#{sorted.index(Erx::ProductionImage::DOMAIN_RUNTIME_PATH)}," \
+                          "release=>#{domain.first},release_files=>#{domain.size},"
+  end
+
+  # What expression, over the compiled plan, prints with ~w, on stock OTP.
+  def planned_data(plan, expression)
+    Dir.mktmpdir('erx-system-plan') do |work|
+      File.write(File.join(work, 'erx_bench_plan.erl'), plan)
+      assert system(ENV.fetch('ERX_ERLC'), '+warnings_as_errors', '-o', work, File.join(work, 'erx_bench_plan.erl'), in: File::NULL)
+      output, status = Open3.capture2('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
+                                      "io:format(\"~w\", [#{expression}]), halt().", stdin_data: '')
+      assert status.success?, output
+      output
+    end
+  end
+
   # The set builds its image from the board's development test manifest
   # (ProductionImage::Machine#test_manifest, build_test_image's default), which the
   # manifest check admits on each board that boots a set: on raspi4b, whose manifest
@@ -179,6 +246,15 @@ class SystemBenchTest < Minitest::Test
       context = Erx::Manifest::Context.new(**ManifestContextFixture.manifest_arguments(codec, source).merge(platform: record))
       assert Erx::Manifest.admit(source: source, codec: codec, context: context, planner: ManifestContextFixture.accepting_planner), board
     end
+  end
+
+  def test_erl_starts_image_manifest_is_admitted_on_the_board
+    codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
+    platform = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    source = Erx::SystemBench.declared('erl-start').manifest.call(Erx::ProductionImage::Machine.development(platform).test_manifest(ROOT))
+    record = JSON.parse(File.read(File.join(ROOT, 'config/platforms/raspi4b.json')))
+    context = Erx::Manifest::Context.new(**ManifestContextFixture.manifest_arguments(codec, source).merge(platform: record))
+    assert Erx::Manifest.admit(source: source, codec: codec, context: context, planner: ManifestContextFixture.accepting_planner)
   end
 
   # A typed entry's steps (docs/design-bench.md, "The program rows on the board"): the

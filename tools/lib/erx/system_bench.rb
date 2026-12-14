@@ -65,11 +65,18 @@ module Erx
     RUN_LINE_BYTES = 70
     BOOT_NAME = /\A[0-9a-f]{32}\z/
     REFUSED = 'a system set runs test code, which only a development test image carries'
-    # A benchmark the system set runs: the module that owns its cells (asked, arguments
-    # and its deadline), its guests under bench/ in load order, the node they run at, the
-    # application that node runs before the work starts, and the prefixes of the kernel
-    # log's lines the boot writes, none for a benchmark whose boot reads no log.
-    Declared = Data.define(:owner, :guests, :node, :application, :log_filters)
+    # A benchmark the system set runs: the module that owns its cells (asked, the plan's
+    # guest list, plan_guests, its boots' details and ERPC_SECONDS), its guest modules under
+    # bench/ in load order, the node they run at (OWN_NODE: the system domain's own), the application that node runs before
+    # the work starts, the prefixes of the kernel log's lines the boot writes, none for a
+    # benchmark whose boot reads no log, and what its image adds beside the code: the
+    # domain boot scripts it carries in place of the manifest's own, and manifest, the
+    # edit of the board's development test manifest it boots.
+    Declared = Data.define(:owner, :guests, :node, :application, :log_filters, :domains, :manifest)
+    UNEDITED = ->(source) { source }
+    # The node erx_bench_boot runs at, the system domain's, whose processes may create
+    # domains: the plan names it as node(), so no name is written down.
+    OWN_NODE = :own
     ERLC_DEADLINE = 120
 
     module_function
@@ -80,7 +87,11 @@ module Erx
 
     def declarations
       { BlkBench::BENCHMARK => Declared.new(owner: BlkBench, guests: BlkBench::MODULES, node: BlkBench::NODE_NAME,
-                                            application: 'erx_storage', log_filters: [BlkBench::START_QUERY]) }.freeze
+                                            application: 'erx_storage', log_filters: [BlkBench::START_QUERY], domains: [],
+                                            manifest: UNEDITED),
+        ErlBench::Start::BENCHMARK => Declared.new(owner: ErlBench::Start, guests: ErlBench::MODULES, node: OWN_NODE,
+                                                   application: 'erx_domain', log_filters: [],
+                                                   domains: [ErlBench::START_BOOT], manifest: ErlBench.method(:manifest)) }.freeze
     end
 
     def typed?(name) = TYPED.include?(name)
@@ -152,9 +163,10 @@ module Erx
     # The start words as the set's kernel command line carries them.
     def start_words(words = START_WORDS) = words.map { |word| "#{NativeBench::NAME_WORD}#{word}" }.freeze
 
-    # erx_bench_plan's source for name at what asked asks: one function that returns the
-    # plan's data, ASCII and generated, never checked in.
-    def plan_source(name, asked: asked(name))
+    # erx_bench_plan's source for name at what asked asks, in the archive whose artifacts
+    # map is artifacts (ProductionImage.resolve) and whose manifest is manifest: one
+    # function that returns the plan's data, ASCII and generated, never checked in.
+    def plan_source(name, artifacts:, manifest:, asked: asked(name))
       declared = declared(name)
       owner = declared.owner
       <<~ERLANG
@@ -167,9 +179,9 @@ module Erx
         -spec plan() -> map().
         plan() ->
             \#{guests => [#{declared.guests.join(', ')}],
-              node => '#{declared.node}',
+              node => #{declared.node == OWN_NODE ? 'node()' : "'#{declared.node}'"},
               application => #{declared.application},
-              arguments => [{#{declared.guests.last}, #{owner.arguments(asked)}}],
+              arguments => #{owner.plan_guests(asked, artifacts: artifacts, manifest: manifest)},
               log_filters => [#{declared.log_filters.map { |filter| "<<\"#{filter}\">>" }.join(', ')}],
               deadline_ms => #{owner::ERPC_SECONDS * 1000}}.
       ERLANG
@@ -232,36 +244,61 @@ module Erx
                                  .to_h { |beam| [File.basename(beam, '.beam'), Digest::SHA256.file(beam).hexdigest] })
       end
 
-      # The development test image with the starter, the plan and the guests added to the
-      # system release under GUEST_PATH, each a system file with a compiled receipt.
+      # The development test image of the declared manifest, carrying the declared domain
+      # boot scripts, with the starter, the guests and the plan added to the system release
+      # under GUEST_PATH, each a system file with a compiled receipt. The plan is written by
+      # its writer (planned), within the pack.
       def image(fiasco, name, build)
+        declared = SystemBench.declared(name)
         code = OutputDirectory.prepare(root: @root, path: ProductionImage.clear_directory(root: @root, path: File.join(build, 'code')))
-        plan = File.join(code, "#{PLAN}.erl")
-        File.write(plan, SystemBench.plan_source(name))
-        sources = [*[STARTER, *SystemBench.declared(name).guests].map { |module_name| File.join(@root, 'bench', "#{module_name}.erl") }, plan]
         codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
-        added = entries(code, sources, codec, system: true)
+        manifest = declared.manifest.call(@machine.test_manifest(@root))
+        sources = [STARTER, *declared.guests].map { |module_name| File.join(@root, 'bench', "#{module_name}.erl") }
+        added = [entries(code, sources, codec, system: true), planned(code, name, codec, manifest)]
         ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine, fiasco: fiasco)
                        .build_test_image(directory: ProductionImage.clear_directory(root: @root, path: File.join(build, 'image')),
-                                         added: added)
+                                         added: ProductionImage::Added.join(*added),
+                                         domains: declared.domains, manifest_source: manifest)
+      end
+
+      # The plan's entry, declared by its path, and its writer, which the pack calls with
+      # the archive's artifacts map (ProductionImage.resolve) before it hashes its inputs:
+      # the plan's source from that map and manifest, compiled into code, with its receipt.
+      def planned(code, name, codec, manifest)
+        source = File.join(code, "#{PLAN}.erl")
+        beam = File.join(code, "#{PLAN}.beam")
+        writer = lambda do |artifacts|
+          File.write(source, SystemBench.plan_source(name, artifacts: artifacts, manifest: manifest))
+          receipt(compile(code, source), source)
+        end
+        ProductionImage::Added.new(entries: [row(beam, codec, system: true)], inputs: [beam, source, receipt_path(beam)],
+                                   imports: {}, writers: [writer])
       end
 
       # Each of sources compiled into code, as a file under GUEST_PATH in the system
       # release when system, else the domain release (ReleaseFiles.test_file), with a
       # compiled receipt.
       def entries(code, sources, codec, system:)
-        entries = sources.map { |source| entry(compile(code, source), source, codec, system: system) }
-        ProductionImage::Added.new(entries: entries.map(&:first), inputs: entries.flat_map(&:last), imports: {})
+        beams = sources.map { |source| [compile(code, source), source] }
+        beams.each { |beam, source| receipt(beam, source) }
+        ProductionImage::Added.new(entries: beams.map { |beam, _| row(beam, codec, system: system) },
+                                   inputs: beams.flat_map { |beam, source| [beam, source, receipt_path(beam)] }, imports: {})
       end
 
-      def entry(beam, source, codec, system:)
-        receipt = "#{beam.delete_suffix('.beam')}.receipt.json"
-        File.write(receipt, JSON.pretty_generate('version' => 1, 'kind' => 'compiled', 'artifact' => reference(beam),
-                                                 'sources' => [reference(source)]))
+      # beam's entry row, which names its bytes and its receipt by path.
+      def row(beam, codec, system:)
         name = File.basename(beam, '.beam')
-        [{ **ReleaseFiles.test_file("#{GUEST_PATH}/#{name}.beam", system: system, codec: codec),
-           'kind' => codec.member('entry_kind', 'file'), 'id' => "system-bench-#{name.tr('_', '-')}", 'artifact' => beam,
-           'receipt' => receipt }, [beam, source, receipt]]
+        { **ReleaseFiles.test_file("#{GUEST_PATH}/#{name}.beam", system: system, codec: codec),
+          'kind' => codec.member('entry_kind', 'file'), 'id' => "system-bench-#{name.tr('_', '-')}", 'artifact' => beam,
+          'receipt' => receipt_path(beam) }
+      end
+
+      def receipt_path(beam) = "#{beam.delete_suffix('.beam')}.receipt.json"
+
+      # beam's compiled receipt, naming source.
+      def receipt(beam, source)
+        File.write(receipt_path(beam), JSON.pretty_generate('version' => 1, 'kind' => 'compiled', 'artifact' => reference(beam),
+                                                            'sources' => [reference(source)]))
       end
 
       # source's beam, compiled into directory by the stock oracle's erlc with the flags

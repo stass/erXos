@@ -928,7 +928,9 @@ Only a hang below the benchmark's own deadline needs the board's power
 cycled by hand.
 
 The block driver's throughput needs the whole system rather than a
-benchmark image, since only the storage domain can time it. The same
+benchmark image, since only the storage domain can time it, and so does
+starting a new Erlang runtime, since only the system domain may create a
+domain; that one runs at the system domain's own node. The same
 queue boots it as an image of the development system that carries the
 benchmark as test code, which the kernel refuses in anything but a
 development build, and whose command line starts it at boot. Nothing
@@ -936,8 +938,7 @@ is typed at the board: the benchmark names its boot from the boot's own
 command line before and after its results, writes each result line to
 the console in one write, so no log line lands inside it, ends at a
 deadline of its own if the run stalls, and resets the machine, so the
-board walks on by itself as it does after a benchmark image. This path
-is designed and not built.
+board walks on by itself as it does after a benchmark image.
 
 The programs' rows run in a user's session, which nothing starts from
 the boot's command line, so for them the host types. The same queue

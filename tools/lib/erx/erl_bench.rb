@@ -18,7 +18,6 @@ require_relative 'manifest_edit'
 require_relative 'medium_boot'
 require_relative 'medium_image'
 require_relative 'native_bench'
-require_relative 'pack_wire'
 require_relative 'production_image'
 require_relative 'programs'
 require_relative 'qemu'
@@ -183,19 +182,51 @@ module Erx
     end
 
     # erXos's arguments beside the cells: the scratch directories, the inputs under
-    # GUEST_PATH and erl-start's spec, less the name and boot timeout the guest sets, from
-    # the packed archive's paths.
-    def erxos_arguments(paths, grant:)
-      runtime = paths.index(ProductionImage::DOMAIN_RUNTIME_PATH.b)
-      run = ReleaseFiles.domain_runs(paths)[START_BOOT.name]
+    # GUEST_PATH and erl-start's spec (start_spec).
+    def erxos_arguments(artifacts, grant:)
+      { tmp: '/tmp', data: '/data', **INPUTS.slice(:archive, :digests).transform_values { |name| "#{GUEST_PATH}/#{name}" },
+        spec: start_spec(artifacts, grant: grant) }
+    end
+
+    # erl-start's spec, erx_domain:create/1's request less the name and boot timeout the
+    # guest sets, as Text: its runtime and its release are the entries the archive's
+    # artifacts map names (ProductionImage.resolve), the domain runtime and the start
+    # boot script's run of the domain release.
+    def start_spec(artifacts, grant:)
+      runtime = artifacts[ProductionImage::DOMAIN_RUNTIME_ARTIFACT]
+      run = artifacts[START_BOOT.name]
       raise Error, 'erl bench: the image lacks the domain runtime or the start boot script' unless runtime && run
 
-      spec = MediumBoot.erlang_map(runtime: runtime, release: run.fetch('entry'), release_files: run.fetch('files'),
-                                   memory: DOMAIN_MEMORY, outer: MediumBoot::DOMAIN_OUTER, grant: grant, lane: 4096,
-                                   args: MediumBoot.binary_args(DOMAIN_ARGS), env: '<<>>', connections: 1,
-                                   boot: "<<\"#{START_BOOT.name}\">>")
-      { tmp: '/tmp', data: '/data', **INPUTS.slice(:archive, :digests).transform_values { |name| "#{GUEST_PATH}/#{name}" },
-        spec: Text.new(text: spec) }
+      Text.new(text: MediumBoot.erlang_map(runtime: runtime.fetch('entry'), release: run.fetch('entry'),
+                                           release_files: run.fetch('files'), memory: DOMAIN_MEMORY,
+                                           outer: MediumBoot::DOMAIN_OUTER, grant: grant, lane: 4096,
+                                           args: MediumBoot.binary_args(DOMAIN_ARGS), env: '<<>>', connections: 1,
+                                           boot: "<<\"#{START_BOOT.name}\">>"))
+    end
+
+    # erl-start in a started system set (docs/design-bench.md, "The system set"): its
+    # one cell at the system domain's own node, the one whose processes may create
+    # domains, in an image that adds what the erl boot's adds for it (ErlBench.manifest,
+    # START_BOOT). SystemBench reads it as it reads BlkBench.
+    module Start
+      BENCHMARK = 'erl-start'
+      # The slowest of the board and raspi4b's model under TCG, as blk's: the hour the
+      # harness gives a TCG run, an estimate the first runs revise.
+      ERPC_SECONDS = 3600
+
+      module_function
+
+      def asked = ErlBench.asked(BenchSuite.benchmark(BENCHMARK), clock: 'counter')
+
+      # A boot reads no log, so it has no details of its own.
+      def details(_own) = {}
+
+      # The plan's guest list: erx_erl_bench with the scratch directories and the start
+      # domain's spec, its indexes from artifacts and its grant from the image's manifest.
+      def plan_guests(asked, artifacts:, manifest:)
+        ErlBench.guests(asked, { tmp: '/tmp', data: '/data',
+                                 spec: ErlBench.start_spec(artifacts, grant: MediumBoot.created_grant(manifest)) })
+      end
     end
 
     # One boot of the erl image for one benchmark: built once, booted on a fresh medium.
@@ -250,11 +281,9 @@ module Erx
                                        fiasco: Fiasco.new(root: @root, runner: @runner, compiler: @compiler),
                                        build: File.join(@root, 'build/erl-bench'), programs: {}, manifest_source: @manifest,
                                        domains: [START_BOOT], added: added)
-          codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
-          paths = PackWire.entries_of(File.binread(image.archive), codec).map(&:first)
           bench = Bench.new(root: @root, runner: @runner)
           { built: image, beams: MODULES.to_h { |name| [name, bench.compile_beam(name: name)] },
-            arguments: ErlBench.erxos_arguments(paths, grant: MediumBoot.created_grant(@manifest)) }.freeze
+            arguments: ErlBench.erxos_arguments(image.artifacts, grant: MediumBoot.created_grant(@manifest)) }.freeze
         end
       end
 

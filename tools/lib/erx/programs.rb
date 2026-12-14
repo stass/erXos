@@ -920,7 +920,7 @@ ERLANG
         entries: [*linked.map { |name, program| ProductionImage.program_entry(name, program, codec: codec) },
                   *added&.entries].freeze,
         inputs: [*linked.values.flat_map { |program| program.fetch(:inputs) }, *added&.inputs].uniq.freeze,
-        imports: {}.freeze, archives: [*added&.archives].freeze
+        imports: {}.freeze, archives: [*added&.archives].freeze, writers: [*added&.writers].freeze
       )
       built = ProductionImage.new(root: root, runner: runner, compiler: compiler, linker: linker, machine: machine,
                                   fiasco: fiasco, runtime: runtime)
