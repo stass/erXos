@@ -8,4 +8,5 @@ item(id: :wifi_fake_chip_net_suites, title: "no UDP or TCP suite runs over the f
     erxos-history).
     """).
   see(target: "docs/design-wifi.md").
+  closed(as: :superseded, note: "wifi_virt_join_case: the wifi criterion takes UDP and TCP over wlan0 by hand on the board, and on virt a join with a lease, ping and a UDP echo burst past the lend's credit against the scripted air; no suite of the network stack runs over the fake chip").
 }

@@ -2,8 +2,12 @@ item(id: :wifi_virt_join_case, title: "the design's virt open and WPA2 join case
   serves(criterion: "wifi").
   body(text: """
     The `virt` image case of an open join and a WPA2 join over the fake chip, which
-    design-wifi.md states (lines 4409-4425), has no test. Write it. The record is
-    ~/erxos-history/wifi/2026-12-13-criterion/README.md (not yet committed to erxos-history).
+    design-wifi.md states (lines 4409-4425), has no test. Write it: each join takes a
+    lease from the scripted air and passes `ping` and a UDP echo burst over `wlan0` past
+    the lend's credit (more than `wifi_ether_credit` frames in flight), and the case fails
+    on the design's seeded fault. The record is
+    ~/erxos-history/wifi/2026-12-13-criterion/README.md (not yet committed to
+    erxos-history).
     """).
   see(target: "docs/design-wifi.md").
 }

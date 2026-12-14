@@ -2451,10 +2451,12 @@ MSIs.
   its user's home; a home rooted at the volume's root fails that test.
 * **wifi.** 1b-I's part (f), Wi-Fi, passes its tests: the join machine's
   exhaustive exploration, the supplicant's vectors, the differential
-  against recorded exchanges, the scenarios against the scripted air
-  and the network stack's suites over the fake chip pass and catch
-  their seeded faults, and the Wi-Fi parsers' fuzz targets run their
-  budgets clean. On the Pi 4, a join to an open network and to a
+  against recorded exchanges and the scenarios against the scripted air
+  pass and catch their seeded faults; on QEMU `virt`, an open and a
+  WPA2 join over the fake chip each take a lease and pass `ping` and a
+  UDP echo burst past the lend's credit over `wlan0` against the
+  scripted air, and the case fails on its seeded fault; and the Wi-Fi parsers' fuzz targets run
+  their budgets clean. On the Pi 4, a join to an open network and to a
   WPA2-PSK network takes an address over DHCP and passes `ping`, and no
   frame is sent before a country is configured. A WPA3-SAE network is
   joined where the firmware's `cap` names `sae_ext`, and is otherwise
@@ -3568,8 +3570,10 @@ by side; (f) needs (b) and (c).
   Linux test access point, since hostapd's BSD driver carries no SAE
   frames; a fake chip behind the
   `sdio` interface runs the WiFi domain in hosted mode and on QEMU
-  `virt`, where the network stack's suites run over `wlan0` unchanged
-  and the station's scenarios run against a scripted air
+  `virt` against a scripted air with no bridge to a peer, where the
+  station's scenarios run and a join takes a lease and passes `ping`
+  and a UDP echo burst over `wlan0`; UDP and TCP over `wlan0` beyond
+  that run by hand on the board
   ([design-wifi.md](design-wifi.md#verification)).
 
 **Exit criteria.**
@@ -3625,8 +3629,9 @@ by side; (f) needs (b) and (c).
   other, retransmitted and replayed key messages among its events,
   the choice's properties, the key holder's tests,
   the Annex J and J.10 vectors, the differential against wpa_supplicant's
-  recordings, the scenarios against the scripted air and the network
-  stack's suites over the fake chip pass, each
+  recordings and the scenarios against the scripted air pass, and on
+  `virt` a join takes a lease and passes `ping` and a UDP echo burst
+  past the lend's credit over `wlan0` against the scripted air, each
   failing on its seeded fault; the WiFi parsers run their fuzz budgets
   clean.
 
