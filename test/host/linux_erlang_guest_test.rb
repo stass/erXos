@@ -261,11 +261,25 @@ class LinuxErlangGuestBoardTest < Minitest::Test
 
   def flags(boot, board:) = Guest.init_flags(Guest::WORKLOADS.fetch(boot), bindir: '/otp/bin', modules: [], board: board)
 
-  def test_the_board_form_runs_erxoss_typed_erlang_runs_on_the_monotonic_clock
-    assert_equal({ 'erl' => 'erl', 'wire' => 'wire' }, %w[erl wire xdomain posix].to_h { |name| [name, Guest.board_boot(name)] }.compact)
+  def test_a_benchmark_runs_in_the_board_boot_its_cells_land_in_on_the_monotonic_clock
+    assert_equal({ 'erl' => 'erl', 'erl-start' => 'erl', 'wire' => 'wire' },
+                 %w[erl erl-start wire xdomain posix blk wake].to_h { |name| [name, Guest.board_boot(name)] }.compact)
     asked = Guest.board_asked('wire')
     assert_equal ['monotonic', %w[stream-in stream-out httpd httpd]], [asked.clock, asked.benchmarks.fetch(0).cells.map(&:operation)]
     assert_equal 'monotonic', Guest.board_asked('erl').clock
+  end
+
+  # erl-start, which erXos runs in a system set, runs on Linux in the board form's erl boot,
+  # the boot its cells land in: its node at one scheduler, started by the stock erlexec
+  # from the start .rel under bench/erl, and only its own cell.
+  def test_the_board_form_runs_erl_start_in_its_erl_boot
+    asked = Guest.board_asked('erl-start')
+    assert_equal [['erl-start'], %w[node]], [asked.benchmarks.map { |wanted| wanted.benchmark.name },
+                                            asked.benchmarks.fetch(0).cells.map(&:operation)]
+    guests = Guest.guests(asked, boot: Guest.board_boot('erl-start'), bindir: '/otp/bin')
+    assert_includes guests, "erl=>atom_to_binary('/otp/bin/erlexec')"
+    assert_includes guests, "rel=>atom_to_binary('/bench/erl/erx_bench_start.rel')"
+    assert_includes guests, 'schedulers=>1'
   end
 
   # The vendor's kernel builds the card's driver and F2FS in, so the board's erl boot loads
@@ -306,7 +320,7 @@ class LinuxErlangGuestBoardTest < Minitest::Test
 
   # Each board boot's term is within the longest /init reads.
   def test_each_board_boots_term_fits_what_init_reads
-    %w[erl wire].each do |name|
+    %w[erl erl-start wire].each do |name|
       term = Guest.guests(Guest.board_asked(name), boot: Guest.board_boot(name), bindir: '/install/lib/erlang/erts-17.1.2/bin')
       assert_operator term.bytesize, :<=, Guest::TERM_MAX, name
     end

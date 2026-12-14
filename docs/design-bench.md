@@ -4203,9 +4203,13 @@ the initramfs, which syncs nothing.
 On Linux the C rows run in [Linux's guest](#linuxs-guest), booted as
 [Linux on the same board](#linux-on-the-same-board) boots it, and the
 Erlang and wire rows in [Linux's Erlang guest](#linuxs-erlang-guest),
-booted the same way with its own initramfs. The board runs Linux's
-side of erXos's two typed Erlang runs, `erl` and `wire`
-(`SystemBench::ERLANG`), but untyped: `/init` (`erlang_init.c` built
+booted the same way with its own initramfs. The guest's board boots
+are those of erXos's two typed Erlang runs, `erl` and `wire`
+(`SystemBench::ERLANG`), and a benchmark runs on Linux's side of the
+board in the one boot its cells land in when that is a board boot:
+`erl` and `wire` in their own, and `erl-start`, which erXos runs in a
+started set, in `erl`, whose card mount its one cell leaves unused. The
+board runs them untyped: `/init` (`erlang_init.c` built
 with `ERX_INIT_BOARD`) takes the netboot entry's boot name off its
 arguments, prints the entry's naming line, runs the client with
 `erx_bench_hist:main/1` on the monotonic clock as under QEMU, prints the

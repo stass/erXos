@@ -33,7 +33,8 @@ module Erx
   # appends the boot name /init takes off again. Its build record names Linux under
   # inputs, which is what makes BoardRecord record the set as Linux's.
   #
-  # erXos's typed Erlang runs (SystemBench::ERLANG) run in the board form of Linux's
+  # A benchmark whose cells land in a boot of erXos's typed Erlang runs (SystemBench::ERLANG)
+  # runs in the board form of Linux's
   # Erlang guest instead (LinuxErlangGuest, docs/design-bench.md, "Workloads: real work and
   # the wire"): its initramfs and /init built for the board, the client's term a file of
   # the initramfs, and a line that also asks the kernel for the wired interface's address

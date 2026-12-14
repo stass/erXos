@@ -48,9 +48,11 @@ class LinuxBoardTest < Minitest::Test
     assert Erx::LinuxBoard.runs?('posix')
     assert Erx::LinuxBoard.runs?('wake')
     refute Erx::LinuxBoard.runs?('xdomain')
-    # The Erlang runs erXos types on the board run in Linux's Erlang guest.
+    # A benchmark whose cells land in a board boot of Linux's Erlang guest runs there.
     assert Erx::LinuxBoard.runs?('erl')
     assert Erx::LinuxBoard.runs?('wire')
+    assert Erx::LinuxBoard.runs?('erl-start')
+    refute Erx::LinuxBoard.runs?('blk')
   end
 
   # An Erlang run's line also asks the kernel for the wired address by DHCP and hands

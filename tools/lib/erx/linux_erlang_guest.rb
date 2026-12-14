@@ -286,9 +286,17 @@ module Erx
                     'initramfs_bytes' => File.size(initramfs), 'guests' => guests)
     end
 
-    # The boot of the board form that runs benchmark name, or nil: erXos's typed Erlang
-    # runs on the board (SystemBench::ERLANG), each its bench's boot.
-    def board_boot(name) = SystemBench::ERLANG[name]&.const_get(:BOOT)
+    # The boots of the board form: those of erXos's typed Erlang runs (SystemBench::ERLANG).
+    BOARD_BOOTS = SystemBench::ERLANG.values.map { |owner| owner::BOOT }.freeze
+
+    # The boot of the board form that runs benchmark name, or nil: the one boot name's
+    # cells land in, where that is a board boot: each typed Erlang run its own bench's,
+    # and a benchmark erXos runs elsewhere (erl-start, in a started set) the board boot
+    # its cells name.
+    def board_boot(name)
+      boots = BenchSuite.benchmark(name).landing.keys
+      boots.first if boots.one? && BOARD_BOOTS.include?(boots.first)
+    end
 
     # What the board form's boot of benchmark name asks.
     def board_asked(name)
