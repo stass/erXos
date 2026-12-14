@@ -7,4 +7,5 @@ item(id: :fiasco_tests_space_slice_write, title: "no seed for native_space's sli
     that fails first.
     """).
   see(target: "docs/design-fiasco.md#verification").
+  closed(as: :done, note: "the seed \"a slice mapped with write\" in tools/lib/erx/native_seeds.rb plants both refusals, the map body's rights check (service_task.c) and the slice rule (vm_rules.c), and native_space's slices reports its writable map no longer ERX_ERIGHTS; design-fiasco.md's row Copy and slices names what the case checks, a writable map refused, rather than a write fault").
 }

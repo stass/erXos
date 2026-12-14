@@ -258,6 +258,15 @@ module Erx
                    "\treply->second = entry.data_off - base.data_off;\n",
                    "\treply->second = entry.data_off;\n"],
              suite: :space, cpus: 1, expected: /space: slices FAILED/),
+      # A slice's write is refused twice, each refusing alone: by the map body's check of the
+      # handle's rights, since a slice's (abi/kernel.txt) hold no WRITE, and by vm_rules.c's
+      # slice rule. With both gone, slices' writable map is no longer ERX_ERIGHTS, and no case
+      # before it maps with rights it lacks.
+      "a slice mapped with write" =>
+        seed(Plant[TASK, "\tif ((erx_fiasco_arg_rights(mem) & needed) != needed)\n\t\treturn (ERX_ERIGHTS);\n", "\t(void)needed;\n"],
+             Plant["liberx/backend/fiasco/vm_rules.c", "\t\treturn (prot == ERX_PROT_R ? ERX_OK : ERX_ERIGHTS);\n",
+                   "\t\treturn (ERX_OK);\n"],
+             suite: :space, cpus: 1, expected: /space: slices FAILED/),
       # The wrapped source offset reads outside the object and stops the root at the copy case.
       "the copy's end without checked arithmetic" =>
         seed(Plant["liberx/backend/fiasco/vm.c",
