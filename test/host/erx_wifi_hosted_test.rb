@@ -26,6 +26,7 @@ class ErxWifiHostedTest < Minitest::Test
   REPORT = 'erlang/apps/erx/src/erx_report.erl'
   SUP = 'erlang/apps/erx_wifi/src/erx_wifi_sup.erl'
   JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
+  CHOOSE = 'erlang/apps/erx_wifi/src/erx_wifi_choose.erl'
   SLOTS = 'Item <- Offered, slot_key(Slot, Slots) =/= Key]'
   MESSAGE_4 = 'message_4_dropped_is_sent_again_and_each_key_installed_once_test_'
 
@@ -66,7 +67,11 @@ class ErxWifiHostedTest < Minitest::Test
     Fault.new(name: 'the `secret` class never assigned', source: JOIN,
               from: 'unopened_class(#{proof := tested}, _Reason) -> secret;',
               to: 'unopened_class(#{proof := tested}, _Reason) -> bss;',
-              case_name: 'a_wrong_passphrase_is_secret_failed_after_the_third_join_test_')
+              case_name: 'a_wrong_passphrase_is_secret_failed_after_the_third_join_test_'),
+    Fault.new(name: 'a choice that ignores the memory', source: CHOOSE,
+              from: 'case erx_wifi_memory:held(Memory, {Bssid, Ssid}, Now) of',
+              to: '_ = Memory, case erx_wifi_memory:held(erx_wifi_memory:new(), {Bssid, Ssid}, Now) of',
+              case_name: 'the_weaker_twin_is_joined_when_the_stronger_refuses_test_')
   ].freeze
 
   def test_the_domain_runs_end_to_end

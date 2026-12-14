@@ -151,6 +151,18 @@ a_wrong_passphrase_is_secret_failed_after_the_third_join_test_() ->
         ?assertMatch(#{joined := #{bss := #{bssid := ?AP4}}}, erx_wifi_station:view(?WAIT))
     end).
 
+%% Two WPA2 access points of the network, the stronger refusing the station's
+%% authentication: the first choice picks it and its join fails, the failure memory
+%% holds it, and the second choice joins the weaker, the only one the station saw a
+%% handshake with.
+the_weaker_twin_is_joined_when_the_stronger_refuses_test_() ->
+    Scenario = wpa2(#{aps => [(wpa2_ap(?AP, -50, ?PASSPHRASE))#{refuses => true}, wpa2_ap(?AP2, -70, ?PASSPHRASE)]}),
+    domain_test(#{scenario => Scenario, conf => conf(<<"DE">>, <<"WPA-PSK">>)}, fun(#{aps := Air}) ->
+        ?assertMatch(#{joined := #{bss := #{bssid := ?AP2}}}, erx_wifi_station:view(?WAIT)),
+        ?assertMatch({held, bss, _}, verdict(?AP, fun(_) -> true end)),
+        ?assertEqual([{message_2, ?AP2}, {message_4, ?AP2}], seen(Air, 2))
+    end).
+
 %% The access point deauthenticates the station soon after the join: the link goes down,
 %% the BSS is held as a short link, and the station joins the network's other access
 %% point at once, the link up again.

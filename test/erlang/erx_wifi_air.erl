@@ -14,7 +14,8 @@ A scenario is a map:
 
 * `aps`, the access points, each `#{ssid, bssid, signal, security, passphrase}` with
   `channel` 36 (the one channel whose chanspec the BSS records here encode) and
-  `security` `open` or `wpa2` (WPA-PSK, CCMP); `passphrase` only for `wpa2`;
+  `security` `open` or `wpa2` (WPA-PSK, CCMP); `passphrase` only for `wpa2`; one with
+  `refuses` `true` refuses the station's authentication, through the fake's `refuse`;
 * `rules`, what the air does to frames: `{drop, Kind, N}` drops the station's first N
   EAPOL-Key frames of Kind (`message_2`, `message_4`) on their way to the access
   point;
@@ -99,6 +100,7 @@ start(Card, Scenario) ->
                        || #{bssid := Bssid, ssid := Ssid} = Ap <- Aps},
               rules => maps:get(rules, Scenario, []), retransmit => maps:get(retransmit, Scenario, 100),
               counter => 0, auth => none, seen => []},
+    ok = erx_bwfm_fake:configure(Card, refuse, [Bssid || #{bssid := Bssid, refuses := true} <- Aps]),
     Air = spawn_link(fun() -> loop(State) end),
     Answer = maps:get(peer, Scenario, fun(_Frame) -> [] end),
     ok = erx_bwfm_fake:configure(Card, peer, fun({joined, _Bssid, _Sent} = Joined) -> Air ! Joined, [];
