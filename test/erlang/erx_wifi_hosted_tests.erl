@@ -284,6 +284,21 @@ a_transition_disable_mark_refuses_a_psk_impostor_across_a_restart_test_() ->
         stop(Again)
     end).
 
+%% Row 5 with the holder unable to take the mark: a transition access point that
+%% disables its transition in message 3, a key holder whose `mark` answers
+%% `unavailable`, and a PSK-only impostor of the network. The station joins with SAE,
+%% the holder's names show no mark, and the impostor is refused `sae_only` at the next
+%% choice by the station's own mark alone, the one the join's indication made.
+a_transition_disable_mark_the_holder_cannot_take_is_kept_by_the_station_test_() ->
+    Aps = [(transition_ap(?AP, -50, ?PASSPHRASE))#{transition_disable => true}, wpa2_ap(?AP2, -60, ?PASSPHRASE)],
+    domain_test(#{scenario => wpa3(#{aps => Aps}), conf => conf(<<"DE">>, <<"SAE WPA-PSK">>), mark => unavailable},
+                fun(_Domain) ->
+        ?assertMatch(#{joined := #{bss := #{bssid := ?AP}, akm := sae}}, erx_wifi_station:view(?WAIT)),
+        ?assertEqual(none, mark(fun(Mark) -> Mark =:= none end)),
+        ok = erx_wifi_station:ctl(scan),
+        ?assertEqual({refused, sae_only}, verdict(?AP2, fun(Verdict) -> Verdict =:= {refused, sae_only} end))
+    end).
+
 %% WPA3 at one access point that deauthenticates the station 3 s after each port opens:
 %% the link goes down, and the BSS is held as a short link, its port open less than
 %% `wifi_short_link`.
@@ -475,6 +490,7 @@ domain_test(Options, Test) ->
     {timeout, 60, fun() ->
         Etc = etc(maps:get(conf, Options, conf(<<"DE">>))),
         process_flag(trap_exit, true),
+        _ = [persistent_term:put({?MODULE, mark}, Answer) || #{mark := Answer} <- [Options]],
         Domain = start(Options#{etc => Etc}),
         try
             Test(Domain)
@@ -482,7 +498,8 @@ domain_test(Options, Test) ->
             stop(Domain),
             _ = file:del_dir_r(Etc),
             persistent_term:erase({?MODULE, names}),
-            persistent_term:erase({?MODULE, keys})
+            persistent_term:erase({?MODULE, keys}),
+            persistent_term:erase({?MODULE, mark})
         end
     end}.
 
@@ -544,13 +561,13 @@ start(#{etc := Etc} = Options) ->
 
 %% erx_wifi_sup's options: the station reads its configuration with Conf and asks the key
 %% holder's stand-in, or the scripted air's holder through Names, its key operations
-%% through keys/1; the chip process runs
+%% through keys/1 and its `mark` through holder_mark/1; the chip process runs
 %% over the test's card and lends wlan0 to Net.
 stack(Test, Conf, Net) ->
     stack(Test, Conf, Net, fun names/0).
 
 stack(Test, Conf, Net, Names) ->
-    #{station => #{conf => Conf, names => Names, keys => fun keys/1},
+    #{station => #{conf => Conf, names => Names, keys => fun keys/1, mark => fun holder_mark/1},
       chip => #{facet => fun() -> {ok, ?T:facet(Test)} end, files => fun() -> {ok, ?T:files(70000)} end,
                 pace => {20, 80}, lend => fun() -> Net end,
                 entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}}.
@@ -634,6 +651,13 @@ keys(Request) ->
     case persistent_term:get({?MODULE, keys}, pass) of
         pass -> erx_wifi_keys:ask(Request);
         raise -> persistent_term:erase({?MODULE, keys}), error({hosted_fault, ?SSID, ?AP}, [Request])
+    end.
+
+%% The holder's `mark`, or the answer a case's `mark` option planted in its place.
+holder_mark(Ssid) ->
+    case persistent_term:get({?MODULE, mark}, pass) of
+        pass -> erx_wifi_keys:mark(Ssid);
+        Answer -> Answer
     end.
 
 %% The reports of a crash and the domain's end, as the report filter leaves them: the
