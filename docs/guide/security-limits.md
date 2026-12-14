@@ -8,7 +8,12 @@ design section or `docs/track` item that records it. The release notes link
 to this page, so there is one list, and to the
 [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel),
 which is what Fiasco, the kernel 0.2 runs on, lacks against erXos's own
-kernel.
+kernel. [What Fiasco lacks](fiasco-downsides.md) explains each row of
+that table in plain words. This page repeats the rows its own items rest
+on: FD12, FD15, FD29, FD31, FD33 and FD35, which that page counts among
+the rows that still matter on a development build, and FD8, which it
+counts as moot there but which makes the network domain's item below
+worse. The end of the page says why it leaves the other rows out.
 
 Keep the machine off networks and out of radio range of people you do
 not trust, keep the card with you, and do not run code you did not write
@@ -53,14 +58,15 @@ or read on it.
   evidence that the handover to the system is safe is also not yet
   recorded for the boards. A device the firmware left running can write
   memory until its driver resets it
-  ([FD12](../design-fiasco.md#downsides-against-erxoss-kernel);
+  ([FD12](fiasco-downsides.md#fd12-a-driver-that-masters-dma-can-reach-all-memory);
   [DMA](../design-platforms.md#dma);
   tracker items [DMA evidence](../track/fiasco/dma_platform_evidence_smmuv3.dl), [bus masters the loader left](../track/drivers/platforms_bus_masters_loader_left.dl)).
 * **A flood from the network can take CPU from other domains.** On
   Fiasco the network domain's CPU share and its limit on incoming
   traffic are records, not enforced, and no domain has a wall around it
   ([tracker item](../track/fiasco/fiasco_phase_1b_deferred_guarantees.dl);
-  [downsides table](../design-fiasco.md#downsides-against-erxoss-kernel)).
+  [FD15](fiasco-downsides.md#fd15-cpu-grants-are-not-enforced),
+  [FD31](fiasco-downsides.md#fd31-a-client-can-make-a-server-spend-its-cpu)).
 * **A hardware error can be blamed on the wrong domain, and some hangs
   last until the power is cycled.** An error a device raises while a
   domain is in the kernel, or from a write it posted earlier, is
@@ -74,13 +80,14 @@ or read on it.
   root's watchdog thread runs, so a hang in the firmware or early in
   Fiasco's boot stays until you cycle the power
   (tracker items [a device's input and a fault's reach](../track/fiasco/fiasco_backend_device_input_fault_reach.dl), [late errors](../track/kernel/kernel_attributing_asynchronous_errors.dl), [nested traps](../track/fiasco/fiasco_release_kernel_fatal_trap.dl), [the watchdog](../track/fiasco/fiasco_backend_pi_4_hardware_watchdog.dl);
-  [watchdog](../design-fiasco.md#the-watchdog)).
+  [watchdog](../design-fiasco.md#the-watchdog);
+  [FD29](fiasco-downsides.md#fd29-a-crash-leaves-little-behind-and-an-early-hang-does-not-reset)).
 * **A misbehaving device can take the machine down.** Fiasco's interrupt,
   exception and asynchronous-error code is checked by what a program does,
   not by what a device does, so a device that misbehaves, or a driver that
   makes it misbehave, such as a storm of interrupts on one line, may hang
   or panic Fiasco and end the machine instead of only the driver's domain
-  ([FD33](../design-fiasco.md#downsides-against-erxoss-kernel);
+  ([FD33](fiasco-downsides.md#fd33-a-misbehaving-device-can-take-the-machine-down);
   [tracker item](../track/drivers/hostile_suites_interrupt_storm_on_driver.dl)).
 * **Idle CPUs sleep no deeper than a plain wait, and every CPU clock stands
   at its sustained level.** Fiasco reports no idle time and enters no deeper
@@ -88,13 +95,14 @@ or read on it.
   a program that states an energy allowance is refused. A board on mains
   power whose record states no cost for its levels, the Raspberry Pi 4
   among them, sees no difference
-  ([FD35](../design-fiasco.md#downsides-against-erxoss-kernel)).
+  ([FD35](fiasco-downsides.md#fd35-idle-cpus-sleep-no-deeper-than-a-plain-wait)).
 * **On the Raspberry Pi 4, a kernel message can damage the console.**
   Fiasco writes its own messages to the same UART the console driver
   reads. A message written while the driver has paused input can hide
   that the UART's buffer overran, so a damaged line is read as whole,
-  or can undo the pause or the resume, so the console stops reading
-  until output next polls the UART
+  or can undo the driver's resume, so the console stops reading until
+  output next polls the UART, or its pause, so input interrupts storm
+  until the driver answers
   ([tracker item](../track/release/erx_uart_raspberry_pi_4_console.dl)).
 * **The boot's random seeds may stay in memory after they are taken.**
   The seeds that the host key and other secrets are drawn from are taken
@@ -330,13 +338,15 @@ or read on it.
   could still run the domain's existing code against the domain's own
   authority, but could not add machine code, which makes it harder to
   exploit. Either way it reaches no more than the domain holds. What
-  still holds:
-  no page is writable and executable at once, the JIT compiles only the
-  Erlang modules the domain loads and never packet data, and the system
-  domain and command domains still make no code. On 0.2's Fiasco the
-  JIT only makes such a bug easier to exploit, since there any domain
-  can run code it wrote
-  ([FD8](fiasco-downsides.md#fd8-any-domain-can-run-code-it-wrote)).
+  still holds: no mapping the root service makes for a domain is
+  writable and executable at once (the root's own window onto every
+  page is), the JIT compiles only the Erlang modules the domain loads
+  and never packet data, and the system domain and command domains run
+  no JIT. On 0.2's Fiasco the difference between the images is small:
+  any domain, on either image, can map memory it wrote as code, so such
+  a bug can add machine code either way
+  ([FD8](fiasco-downsides.md#fd8-any-domain-can-run-code-it-wrote);
+  [tracker item](../track/liberx/security_residual_lets_every_liberx.dl)).
   The domain holds only the network device and the facets the manifest
   grants it
   ([design](../design-runtime.md#who-may-make-code);
@@ -408,21 +418,8 @@ or read on it.
 
 These need no hostile program, only a peer on the same link. Each
 refuses or degrades service, or leaks only what the link already
-carried, except the first, which redirects traffic, and the last, which
-can hand one phone's packets to another.
+carried, except the last, which can hand one phone's packets to another.
 
-* **A DHCP server on your network can steer your traffic to another
-  network.**
-  On a machine with two network interfaces, a DHCP server on the one that
-  came up first can teach a classless route (option 121) for the other
-  interface's own subnet. Routes of equal prefix and metric rank by the
-  order they were installed, so the taught route wins over the other
-  interface's own connected route, and that LAN's traffic goes to the
-  server's router, which can read or change it. An IPv6 router
-  advertisement may do the same; whether it can has not been checked.
-  Ranking an interface's own route ahead of the routes a lease or
-  advertisement taught would close this
-  (tracker items [route ranking](../track/network-stack/network_stack_route_ranking.dl), [its ordering](../track/network-stack/network_stack_route_ranking_by.dl)).
 * A device on your local network can fill the machine's neighbour table
   and its IPv6 prefix list until reboot, send blind acknowledgements that
   the TCP stack does not rate-limit, and send a forged "packet too big"
@@ -492,12 +489,21 @@ its reason for leaving it out:
   terminal restarts, the display domain's restart, which can fail for
   lack of memory until the next boot, the system's Erlang shell ending
   under heavy load when its terminal does not answer in time, a grant
-  left failing after its root moves, and a machine-stop record that
-  names a lock nobody held; Bluetooth protocol details that refuse or
+  left failing after its root moves, a machine-stop record that
+  names a lock nobody held, and calls to another domain's server that
+  wait forever because its reply arrives wrapped; Bluetooth protocol details that refuse or
   stall but expose nothing; design decisions awaiting confirmation; an
   error in a design document; features 0.2 does not have (the network
   carrier between machines, `tools/erx web --open`, the SSH domain in the
   demo image); and the web site's missing Content Security Policy.
+* **Fiasco's other downside rows.** [What Fiasco lacks](fiasco-downsides.md)
+  sorts the rows into two groups: those a development build makes moot,
+  because they need a hostile program or cannot be reached from a
+  program at all, and those that still matter. Of the rows that still
+  matter, this page repeats FD12, FD15, FD29, FD31, FD33 and FD35. The
+  others cost speed, memory or availability, hide what you could see
+  when something breaks, or make a trusted program behave differently;
+  none lets anyone in or reads anything out.
 * **They differ only once sessions have users other than root.** In 0.2
   every session is root's, so the kernel log that every holder of scope
   `all` reads, and `ping`'s root limits for every session, give no
