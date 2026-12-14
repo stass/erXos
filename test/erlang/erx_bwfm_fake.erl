@@ -38,7 +38,7 @@ and plays nothing). `BWFM_C_DISASSOC` is answered, then followed by `disassoc` o
 reason 8 and the link's loss, as the board's were (it saw them before the answer too); an access point's
 deauthentication is deauth/2's. Of each, only the events the mask the host set asks
 for are sent. Each data frame the host sends goes to `peer`, the access point, whose
-answers are queued behind it, and so does `{joined, Bssid}` as a join ends (the scripted
+answers are queued behind it, and so does `{joined, Bssid, Ies}`, Ies the request's elements, as a join ends (the scripted
 air, erx_wifi_air, starts its handshake there). The frames the chip sends, each a
 whole SDPCM frame with the next sequence number and the window the chip
 grants, are read from a queue as a FIFO: a read takes the head frame's next
@@ -391,20 +391,32 @@ played(Name, Status, Fw) ->
 %% A BSS that refuses authentication fails the auth and ends the join with a set_ssid of
 %% status 1 and a zero address, as the board's failed authentication did; the auth's
 %% status, 1, and its zero address are the fake's choice. The association request the
-%% join sent carries the `wpaie` the host set, so `assoc_info` answers its length, the
-%% four bytes of fixed fields counted, and `assoc_req_ies` its elements.
+%% join sent carries the `wpaie` the host set with the firmware's own capabilities, as
+%% the Pi 4's firmware sends 0x008c for the station's 0x0080 (sent_rsn/1), so
+%% `assoc_info` answers its length, the four bytes of fixed fields counted, and
+%% `assoc_req_ies` its elements; the peer is handed them with the join's end.
 join(Bssid, #{refuse := Refusing, vars := Vars} = Fw) ->
     case lists:member(Bssid, Refusing) of
         false ->
-            Ies = maps:get(<<"wpaie">>, Vars, <<>>),
+            Ies = sent_rsn(maps:get(<<"wpaie">>, Vars, <<>>)),
             Sent = Vars#{<<"assoc_info">> => <<(4 + byte_size(Ies)):32/little, 0:32>>, <<"assoc_req_ies">> => Ies},
             #{peer := Peer} = Joined =
                 play([{87, 0, 0, 0}, {?ERX_BWFM_EVENT_AUTH, 0, 0, 0}, {88, 0, 0, 0}, {?ERX_BWFM_EVENT_ASSOC, 0, 0, 0},
                       {?ERX_BWFM_EVENT_LINK, 0, 0, ?ERX_BWFM_EVENT_FLAG_LINK}, {59, 0, 0, 0}, {75, 0, 0, 0}, {?JOIN, 0, 0, 0},
                       {?ERX_BWFM_EVENT_SET_SSID, 0, 0, 0}], Bssid, Fw#{joined := Bssid, vars := Sent}),
-            queue([{data, Answer} || Answer <- Peer({joined, Bssid})], Joined);
+            queue([{data, Answer} || Answer <- Peer({joined, Bssid, Ies})], Joined);
         true -> play([{87, 0, 0, 0}, {?ERX_BWFM_EVENT_AUTH, 1, 0, 0}, {?ERX_BWFM_EVENT_SET_SSID, 1, 0, 0}], <<0:48>>, Fw)
     end.
+
+%% The station's RSN element as the firmware sends it in the association request: the
+%% PTKSA replay counters of its capabilities set (bits 2-3), the rest the station's.
+%% An element of another shape, or none, goes as it was given.
+sent_rsn(<<?ERX_IEEE80211_EID_RSN, ?ERX_IEEE80211_RSN_STATION_SIZE, Head:?ERX_IEEE80211_RSN_STATION_OFF_CAPABILITIES/binary,
+           Caps:16/little>>) ->
+    <<?ERX_IEEE80211_EID_RSN, ?ERX_IEEE80211_RSN_STATION_SIZE, Head/binary,
+      (Caps bor ?ERX_IEEE80211_RSN_CAP_PTKSA_REPLAY):16/little>>;
+sent_rsn(Ies) ->
+    Ies.
 
 %% Events of {Type, Status, Reason, Flags} from Address, those the event mask the host
 %% set asks for queued in order.

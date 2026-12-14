@@ -101,7 +101,7 @@ start(Card, Scenario) ->
               counter => 0, auth => none, seen => []},
     Air = spawn_link(fun() -> loop(State) end),
     Answer = maps:get(peer, Scenario, fun(_Frame) -> [] end),
-    ok = erx_bwfm_fake:configure(Card, peer, fun({joined, _Bssid} = Joined) -> Air ! Joined, [];
+    ok = erx_bwfm_fake:configure(Card, peer, fun({joined, _Bssid, _Sent} = Joined) -> Air ! Joined, [];
                                                 (<<_:12/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, _/binary>> = Frame) ->
                                                      Air ! {station, Frame}, [];
                                                 (Frame) -> Answer(Frame)
@@ -125,19 +125,21 @@ pmk(Passphrase, Ssid) ->
 
 loop(State) ->
     receive
-        {joined, Bssid} -> loop(joined(Bssid, State));
+        {joined, Bssid, Sent} -> loop(joined(Bssid, Sent, State));
         {station, Frame} -> loop(station(Frame, State));
         {retransmit, Timer} -> loop(retransmit(Timer, State));
         {seen, To} -> To ! {seen, self(), lists:reverse(maps:get(seen, State))}, loop(State)
     end.
 
-%% An association: an open access point is done; a WPA2 one starts the 4-way
-%% handshake with message 1 under a new ANonce.
-joined(Bssid, #{aps := Aps} = State) ->
+%% An association: an open access point is done; a WPA2 one keeps the RSN element and
+%% RSNXE of the station's request, Sent, and starts the 4-way handshake with message 1
+%% under a new ANonce.
+joined(Bssid, Sent, #{aps := Aps} = State) ->
     case maps:get(Bssid, Aps) of
         #{security := open} -> State#{auth := none};
-        #{security := wpa2} -> send(State#{auth := #{bssid => Bssid, phase => sent1, anonce => crypto:strong_rand_bytes(32),
-                                                     ptk => none, tries => 1, timer => none}})
+        #{security := wpa2} -> send(State#{auth := #{bssid => Bssid, sent => offered(Sent), phase => sent1,
+                                                     anonce => crypto:strong_rand_bytes(32), ptk => none, tries => 1,
+                                                     timer => none}})
     end.
 
 %% A frame the station sent: seen, dropped where a rule says so, else taken.
@@ -169,15 +171,19 @@ dropped(Kind, [Rule | Rest]) ->
 dropped(_Kind, []) -> false.
 
 %% Message 2 under the PMK of the access point's passphrase and the counter of the last
-%% message 1 sets the PTK and answers message 3; message 4 under that PTK ends the
-%% handshake. Anything else, a MIC under another passphrase among them, is ignored, as
-%% the access point waits for its retransmission's answer.
-take(message_2, #{replay_counter := Counter, nonce := SNonce, mic := Mic} = Key,
+%% message 1, carrying the RSN element and RSNXE of the association request, sets the
+%% PTK and answers message 3; message 4 under that PTK ends the handshake. Anything
+%% else, a MIC under another passphrase or elements the request did not carry among
+%% them, is ignored, as the access point waits for its retransmission's answer
+%% (design-wifi.md, "The 4-way handshake": the access point compares message 2's
+%% elements with the association request's).
+take(message_2, #{replay_counter := Counter, nonce := SNonce, mic := Mic, data := Data} = Key,
      #{counter := Counter, station := Sta, aps := Aps,
-       auth := #{bssid := Bssid, phase := sent1, anonce := ANonce} = Auth} = State) ->
+       auth := #{bssid := Bssid, phase := sent1, anonce := ANonce, sent := Sent} = Auth} = State) ->
     #{pmk := Pmk} = maps:get(Bssid, Aps),
     Ptk = erx_wpa_kdf:ptk(suite(psk), Pmk, Bssid, Sta, ANonce, SNonce),
-    case erx_wpa_kdf:check_mic(suite(psk), maps:get(kck, Ptk), erx_wpa_key:mic_input(Key), Mic) of
+    case erx_wpa_kdf:check_mic(suite(psk), maps:get(kck, Ptk), erx_wpa_key:mic_input(Key), Mic)
+        andalso offered(Data) =:= Sent andalso Sent =/= malformed of
         true -> send(State#{auth := (cancel(Auth))#{phase := sent3, ptk := Ptk, tries := 1,
                                                   gtk => {1, crypto:strong_rand_bytes(16)}}});
         false -> State
@@ -205,6 +211,14 @@ send(#{card := Card, station := Sta, counter := Counter0, retransmit := Ms,
     State#{counter := Counter, auth := Auth#{timer := Timer}}.
 
 cancel(Auth) -> Auth#{timer := none}.
+
+%% The RSN element and RSNXE of Elements, an association request's or a message 2's key
+%% data; `malformed` where they do not parse, which no well-formed request matches.
+offered(Elements) ->
+    case erx_wpa_key:key_data(Elements) of
+        {ok, #{rsn := Rsn, rsnxe := Rsnxe}} -> {Rsn, Rsnxe};
+        {error, _} -> malformed
+    end.
 
 %% No answer in time: the message again, until the fourth try, then the deauthentication.
 retransmit(Timer, #{card := Card, auth := #{timer := Timer, tries := Tries} = Auth} = State) ->
