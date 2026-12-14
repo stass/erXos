@@ -1,0 +1,33 @@
+item(id: :f2fs_per_file_write_buffer, title: "F2FS: build dirty file blocks, so a write waits in memory until a drain writes it once", severity: :medium) {
+  serves(criterion: "bench").
+  tag(name: :planned_feature).
+  body(text: """
+    Build docs/design-f2fs.md#dirty-file-blocks: a write is one
+    step that makes the blocks it covers dirty in the volume state (one map of dirty file blocks,
+    `put_block/3` its one writer, the dentry map it replaces), `NEW_ADDR` in a hole's slot and the
+    node holding each slot made dirty at the write; one plan part, the drain, gives each dirty data
+    block the warm data log's next address in file order and sets its slot; the checkpoint's first
+    step, a record's first phase and the room rule's drain (a step that would pass the charge or the
+    dirty state's share) are its only callers; a truncate and a freed node drop the dirty blocks they
+    cut; the view reads a dirty block's value before its address. Nothing drains at close.
+
+    On the Pi 4 kv-fsync makes 11.16 SD writes a sample (QEMU 10.2), of which 7 are data writes,
+    one a dets write call; the design counts 6 requests, 8 blocks and 4 flushes a sample, about
+    8.5 ms of the row's 28.84 ms (computed). Records:
+    ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-write-kinds/README.md (erxos-history
+    commit b3ac80c5), 2026-12-13-kv-fsync-legs-2 (fd989cb8), 2026-12-14-kv-fsync-linux-writes
+    (e539ff9d).
+
+    Done when the counting tests of the design's Performance section pass, each failing on its
+    seeded fault: `the_kv_fsync_sequence_cost_test_` (at most 6 write requests, 8 blocks and
+    4 flushes a sample of dets's traced calls; seeded with each write written at its call, and with
+    the truncate's block written at its call), `the_checkpoint_periods_cost_test_` at its new
+    figures (18 blocks and 4 flushes at 30 s, 108 and 24 at 5 s),
+    `a_sequential_write_drains_without_a_checkpoint_test_` (no flush before the `fsync`, at most 12
+    data requests; seeded with the room rule's drain removed), and the record's counting test (the
+    data block and the pre-image, a flush, the commit block, a flush); with the power-cut harness's
+    two new property rows and the three new unit rows passing; and the board's kv-fsync row re-run.
+    """).
+  see(target: "docs/design-f2fs.md#dirty-file-blocks").
+  see(target: "docs/design-f2fs.md#performance").
+}

@@ -5,4 +5,5 @@ item(id: :bench_kv_fsync_dets_sync_writes, title: "a dets sync sends 5 writes wh
     and sync to see which are extra. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-storage-wait/README.md (erxos-history commit c4f9608b).
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+  closed(as: :superseded, note: "dets's sync makes 4 write calls (a pwrite of two locations, a write at eof, a pwrite at 0), not 3; the board's fifth request, which QEMU does not make, is f2fs_kv_fsync_board_extra_write (~/erxos-history/bench-investigations/2026-12-14-kv-fsync-write-kinds/README.md, erxos-history commit b3ac80c5)").
 }

@@ -1,10 +1,14 @@
 item(id: :bench_kv_fsync_dets_growth_sample, title: "kv-fsync on the board: sample 257 of every loop takes 0.5 s", severity: :low) {
   serves(criterion: "bench").
+  needs(on: :f2fs_per_file_write_buffer).
   body(text: """
     Sample 257 of every console loop on the Pi 4 takes 0.5 s: about 140 extra one-block write requests reach the
-    volume in one `dets:sync/1`. Trace the session's file calls in that sync (which dets function, how many
-    pwrites) and decide whether erXos's file layer should batch them; Linux absorbs them in its page cache. The
-    record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
+    volume in one `dets:sync/1`, each its own SD write. With design-f2fs.md's dirty file blocks
+    (f2fs_per_file_write_buffer) those writes wait in memory and the sync's record writes them as runs, so the
+    SD writes fall to a few requests and the requests to the volume stay. Re-measure the sample once the buffer
+    lands, and trace the session's file calls in that sync (which dets function, how many pwrites) if it is
+    still slow. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md
+    (erxos-history commit fd989cb8).
     """).
-  see(target: "docs/track/bench/bench_kv_fsync_dets_sync_writes.dl").
+  see(target: "docs/design-f2fs.md#dirty-file-blocks").
 }

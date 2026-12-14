@@ -1,8 +1,16 @@
 item(id: :f2fs_record_two_writes_board, title: "an fsync record is two writes; its cost against a checkpoint-only fsync is unmeasured on the board", severity: :medium) {
   serves(criterion: "bench").
+  needs(on: :f2fs_per_file_write_buffer).
   body(text: """
     An fsync record is a pre-image and a commit, two writes. Measure on the board the cost of
-    records against fsyncs that take a checkpoint alone. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-storage-wait/README.md (erxos-history commit c4f9608b).
+    records against fsyncs that take a checkpoint alone. With dirty file blocks
+    (f2fs_per_file_write_buffer) the pre-images are two of kv-fsync's six writes a sample, about
+    3.9 ms on the board; a record of one write would take the sample to 4 against Linux's 5.28, but
+    it reverses the record's torn-write construction (design-f2fs.md, fsync, ordering 4), so it is
+    the owner's decision, asked once the buffer lands and the row is re-measured. The records are
+    ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-storage-wait/README.md (erxos-history
+    commit c4f9608b) and ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-write-kinds/README.md
+    (erxos-history commit b3ac80c5).
     """).
-  see(target: "docs/design-f2fs.md").
+  see(target: "docs/design-f2fs.md#fsync").
 }

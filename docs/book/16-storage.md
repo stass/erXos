@@ -20,7 +20,9 @@
 > in a session, and `fsck_fat` and `newfs_msdos` check and make a FAT volume
 > over a drive's raw sectors, `fsck_fat` repairing as well as checking.
 > F2FS's block cache keeps the data of its files within a share of its own.
-> **Designed:** a slot's boot image that holds only the rescue
+> **Designed:** F2FS's dirty file blocks, which hold a write's blocks
+> in memory until a checkpoint, an `fsync` record or a full charge
+> writes each once; a slot's boot image that holds only the rescue
 > configuration, every other domain's code lying on the system
 > partition; the slot writer, updates with a trial boot and a
 > commit, the reset count, the vault's storage domain, drives that carry an
@@ -552,6 +554,24 @@ A checkpoint runs at least every five seconds while anything is dirty,
 so a change no `fsync` commits is lost to a power cut for at most about
 five seconds; closing a file commits nothing, as on every UNIX system
 ([design-f2fs.md, What is durable when](../design-f2fs.md#what-is-durable-when)).
+
+In the design a write puts nothing on the medium. The volume keeps each
+block a write changes in its own memory, as it keeps a directory block
+a new name changes, and three things write it: the next checkpoint,
+the `fsync` record of its file, and the epoch's bound on what the next
+checkpoint may write, which, when a write would pass it, writes every
+waiting data block at once without a checkpoint. Each block is
+written once however often it changed, at the end of the data log, so
+the blocks written together lie next to each other and travel as one
+request ([design-f2fs.md, Dirty file blocks](../design-f2fs.md#dirty-file-blocks)).
+Erlang's `dets` table store rewrites a few blocks of its file several
+times between two syncs. For one insert and sync the design counts six
+writes to the card, where a volume that writes each call at once was
+measured making eleven on the Pi 4. A power cut loses what it loses
+when every write goes to the medium at once, every change since the
+last checkpoint that no record covers, since a block written early is
+referenced by nothing the next mount reads. This is designed and not
+built.
 
 The allocator holds this rule by itself. It never hands out a single
 block: a log takes a whole free section and appends through it, and

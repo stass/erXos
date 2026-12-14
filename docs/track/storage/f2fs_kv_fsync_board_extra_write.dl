@@ -1,0 +1,14 @@
+item(id: :f2fs_kv_fsync_board_extra_write, title: "kv-fsync on the board: the sync makes a fifth data write request that dets and QEMU do not", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4, each kv-fsync sample's dets sync reaches the SD card as 5 one-block data write
+    requests, where dets makes 4 write calls and QEMU's run of the same calls, on the same F2FS
+    code, makes 4 (QEMU 10.2 writes a sample against the board's 11.06, checkpoints left out).
+    Settled by the board's own trace (scripts/wkinds_hack.rb of the record: each request's offset
+    and length), or without the board by QEMU running erx_erl_bench's own node over thousands of
+    samples, whichever brings the fifth write back. The record is
+    ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-write-kinds/README.md (erxos-history
+    commit b3ac80c5).
+    """).
+  see(target: "docs/track/bench/bench_kv_fsync_board_extra_writes.dl").
+}

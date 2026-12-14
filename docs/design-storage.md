@@ -3369,8 +3369,10 @@ Each requirement follows from that:
   ([research-fs-caching.md](research-fs-caching.md#synthesis-the-design-dimensions),
   7). erXos does not, because each of its file systems already holds
   its dirty state, and orders its writing, where its design proves the
-  crash states: F2FS's dirty nodes and dentry blocks in its volume state,
-  written by checkpoint and record plans, and the FAT server's changes
+  crash states: F2FS's dirty nodes and file blocks, dentry and data
+  blocks alike, in its volume state, written by checkpoint, record and
+  drain plans
+  ([design-f2fs.md](design-f2fs.md#dirty-file-blocks)), and the FAT server's changes
   in its batch, written in steps with flushes between. A cache that held
   dirty blocks would be a second place for that state and would enter
   every crash argument. So the cache never writes, a write's bytes
@@ -6043,17 +6045,6 @@ a medium. The window cannot decode, and the decoding is much of the cost;
 it also serves the raw tree and every volume of a medium, so a write
 through one would have to reach the cache entries of all, a rule the one
 writer per mount makes unnecessary. Rejected.
-
-**File data in the volume's cache**, as a class beside metadata with a
-share of its own. It saves a device read for a block read again and
-lets a short append find its last block, but not the round trip between
-domains, which a client's cache saves too; and once a client maps the
-file it holds a second copy of every page, the double caching the
-systems that unify files with virtual memory removed
-([research-fs-caching.md](research-fs-caching.md#synthesis-the-design-dimensions),
-1 and 2). File data belongs to the file's identity and version, in the
-session's file objects and the planned evictable file object.
-Rejected.
 
 **Keeping a written block's form from the writer's value.** It saves one
 decode a written block, but the encoder changes the value on its way to
