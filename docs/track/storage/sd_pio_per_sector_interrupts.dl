@@ -1,0 +1,9 @@
+item(id: :sd_pio_per_sector_interrupts, title: "an SD write takes eight buffer-ready interrupts for one 4 KiB block", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    A 4 KiB SD write on the Pi 4 takes eight buffer-ready interrupts (0.08 ms a sector) and 0.65 ms of data phase
+    where the bus needs 0.33 ms: about 3.4 ms of a kv-fsync sample. Measure an ADMA2 (or one-interrupt) write path
+    on the board, per the ADMA2 plan row of [design-device-dma.md](design-device-dma.md). The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
+    """).
+  see(target: "docs/design-device-dma.md").
+}

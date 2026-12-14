@@ -10,4 +10,5 @@ item(id: :bench_kv_fsync_rerun_same_session, title: "kv-fsync after the F2FS fix
     824df229).
     """).
   see(target: "docs/track/bench/bench_kv_fsync_board_x9.dl").
+  closed(as: :done, note: "Linux and erXos measured in one session on the Pi 4: erXos 30.541 ms [29.751 .. 32.955] against Linux 6.095 ms [5.833 .. 6.423], a ratio of 5.01 (~/erxos-history/bench-investigations/2026-12-13-kv-fsync-same-session/README.md, erxos-history commit a28d9638); the legs are bench_kv_fsync_board_x5").
 }

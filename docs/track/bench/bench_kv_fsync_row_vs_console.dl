@@ -1,0 +1,9 @@
+item(id: :bench_kv_fsync_row_vs_console, title: "kv-fsync on the board: the bench row is 5.6 percent under the console loop", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    The bench row `erl.kv-fsync` (kernel trace rings off, 100 samples a boot) gives 28.84 ms; the console loop
+    (trace rings on, 300 samples) gives 30.54 ms. Run one console loop with `erx.trace=0` to learn whether the
+    rings account for the difference, or note in the record that the figures use the row. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
+    """).
+  see(target: "docs/track/bench/bench_kv_fsync_board_x9.dl").
+}

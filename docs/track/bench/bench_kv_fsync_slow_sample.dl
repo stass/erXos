@@ -8,4 +8,5 @@ item(id: :bench_kv_fsync_slow_sample, title: "kv-fsync on the board: one 0.72-0.
     commit ea07d4dd).
     """).
   see(target: "docs/track/bench/bench_kv_fsync_board_x9.dl").
+  closed(as: :superseded, note: "the worst sample of every boot, 0.47-0.83 s, is bench_kv_fsync_worst_sample (~/erxos-history/bench-investigations/2026-12-13-kv-fsync-same-session/README.md, erxos-history commit a28d9638)").
 }

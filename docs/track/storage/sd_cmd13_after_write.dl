@@ -1,0 +1,9 @@
+item(id: :sd_cmd13_after_write, title: "CMD13 after every SD write costs 0.10 ms", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    The driver sends CMD13 (card status) after every write: 0.10 ms each, 1.1 ms of a kv-fsync sample on the
+    Pi 4. State in [design-storage.md](design-storage.md) what it guards, measure a sample without it once
+    (throwaway), then keep or drop it. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
+    """).
+  see(target: "docs/design-storage.md").
+}

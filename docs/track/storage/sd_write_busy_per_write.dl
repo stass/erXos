@@ -1,0 +1,11 @@
+item(id: :sd_write_busy_per_write, title: "each 4 KiB SD write waits 1.06 ms for the card's busy after its data", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4 a 4 KiB write waits 1.06 ms for the card's busy (`transfer_complete`,
+    `erx_blk_sd.erl:321`) after its data: 11.8 ms of a kv-fsync sample, where Linux's whole sample is 6.1 ms on the
+    same card. Time the same write under Linux on the board (a block layer trace of one 4 KiB direct write) to
+    tell the card's own programming time from anything erXos's command sequence adds, and measure erXos's bus at
+    50 MHz (high speed). The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
+    """).
+  see(target: "docs/design-storage.md").
+}

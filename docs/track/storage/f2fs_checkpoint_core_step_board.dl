@@ -1,0 +1,9 @@
+item(id: :f2fs_checkpoint_core_step_board, title: "F2FS: a checkpoint's core step takes about 46 ms on the Pi 4", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    A checkpoint's core step (`{t_us,tick,stepped}`) takes about 46 ms on the Pi 4, so every checkpoint sample of
+    kv-fsync is 50 to 100 ms and the bench row's worst bucket is 84 to 89 ms. Profile one checkpoint's
+    `stepped/2` on a board-sized volume and name its functions and allocations. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
+    """).
+  see(target: "docs/design-f2fs.md").
+}

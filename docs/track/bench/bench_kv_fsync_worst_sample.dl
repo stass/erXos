@@ -1,0 +1,11 @@
+item(id: :bench_kv_fsync_worst_sample, title: "kv-fsync on the board: the worst sample of every boot is 0.47-0.83 s", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    The slowest sample of each erXos boot's kv-fsync loop on the Pi 4 takes 0.47 to 0.83 s, 15 to 25 times the
+    median of about 30 ms, and the cause is unknown. Trace the slowest samples with `erx.trace` on and name
+    whether the cleaner or a checkpoint runs in them. The record is
+    ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-same-session/README.md (erxos-history commit
+    a28d9638).
+    """).
+  see(target: "docs/track/bench/bench_kv_fsync_board_x9.dl").
+}
