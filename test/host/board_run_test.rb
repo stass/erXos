@@ -11,7 +11,7 @@ require_relative '../../tools/lib/erx/board_run'
 
 # A board run's walk around its effects (docs/design-bench.md, "The walk"), with the
 # queue's maker, the console and ssh replaced: the queue's and walk's files beside the
-# log, the link pointed back however the walk ends, the way back the card whatever the
+# log, the link removed however the walk ends, the way back the card whatever the
 # link names, a found target that is an earlier run's queue refused, and the board's
 # bytes shown only escaped.
 class BoardRunTest < Minitest::Test
@@ -113,14 +113,14 @@ class BoardRunTest < Minitest::Test
     assert_nil Erx::BoardFiles.read_queue(File.join(run_directory, Erx::BoardFiles::QUEUE)).return_identity
   end
 
-  def test_a_walk_writes_its_queue_and_walk_beside_the_log_and_points_the_link_back
+  def test_a_walk_writes_its_queue_and_walk_beside_the_log_and_removes_the_link
     walk = walk_board
     assert_equal ['returned', %w[ended ended], true], [walk.ending, walk.outcomes, walk.restored]
     queue = Erx::BoardFiles.read_queue(File.join(run_directory, Erx::BoardFiles::QUEUE))
     assert_equal [@prepared.last.fetch(:names), [1, 2], [0, 0]], [queue.entries.map(&:name), queue.entries.map(&:position), queue.entries.map(&:set)]
     assert_equal Digest::SHA256.hexdigest('image 2'), queue.entries.last.image_sha256
     assert_equal walk, Erx::BoardFiles.read_walk(File.join(run_directory, Erx::BoardFiles::WALK))
-    assert_equal [File.basename(@found), false], [File.readlink(@link), Dir.exist?("#{@link}.ffeeddccbbaa9988")]
+    assert_equal [false, true, false], [File.symlink?(@link), Dir.exist?(@found), Dir.exist?("#{@link}.ffeeddccbbaa9988")]
     assert_equal [true, '/keys/signing.pem'], [@prepared.last.fetch(:way_back), @prepared.last.fetch(:key)]
     assert_equal %i[sensors reboot sensors], @shell.calls
     assert_equal [%w[before after], walk], [@ran.last.then { |ran| [ran.before.taken, ran.after.taken] }, @ran.last.walk]
@@ -155,11 +155,11 @@ class BoardRunTest < Minitest::Test
     assert_equal [[], File.basename(@found), []], [@prepared, File.readlink(@link), @shell.calls]
   end
 
-  def test_an_interrupted_walk_points_the_link_back_and_writes_its_walk
+  def test_an_interrupted_walk_removes_the_link_and_writes_its_walk
     assert_raises(Interrupt) { walk_board(interrupt_at: 3) }
     walk = Erx::BoardFiles.read_walk(File.join(run_directory, Erx::BoardFiles::WALK))
     assert_equal ['interrupted', %w[stopped not_run]], [walk.ending, walk.outcomes]
-    assert_equal File.basename(@found), File.readlink(@link)
+    assert_equal [false, true], [File.symlink?(@link), Dir.exist?(@found)]
   end
 
   def test_a_run_directory_whose_path_crosses_a_link_is_refused_and_the_queue_removed

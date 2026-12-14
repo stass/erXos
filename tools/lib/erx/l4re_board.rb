@@ -34,7 +34,8 @@ module Erx
   # netbooted as a queue of one entry and an empty way back, the card. The run asks
   # the board to reboot, reads the console to `Benchmarks done.` or the run's deadline,
   # types the kernel debugger's reboot (ESC, ^, Return), and waits for erXos's banner from
-  # the way back; the link is pointed back at the found target however the run ends. The
+  # the way back; a served link is removed however the run ends, so a power cycle boots the
+  # card too. The
   # run's log is imported as a record of environment pi4-4gb-l4re, its cells through
   # L4Re's importer (Ipcbench), and set beside erXos's newest board record of the
   # benchmark.
@@ -98,7 +99,7 @@ module Erx
     # registers, or a further CPU that has the boot CPU's.
     STARTED_CPU = /\ACPU(?<cpu>\d{1,4})(?:: ID_PFR| booted \(same IDs as CPU)/n
     NOT_RETURNED = 'the board did not come back to erXos by the deadline: reset it by hand (a power cycle); ' \
-                   'the link names the found target again, so it comes back on it'
+                   'the link is gone, so it comes back on its card'
 
     # The run's state: its phase (:running to the done line, :returning to the banner), the
     # phase's deadline in the clock's seconds, whether the done line came, and how the run
@@ -268,16 +269,18 @@ module Erx
           raise Error, "bench: #{BoardRun::QUEUE_LEFT}" if found.target && NetbootEntry.entries(found.target) > 1
 
           queue = @prepare.call(root: @link, sets: [set], names: [SecureRandom.hex(16)], key: key, way_back: true)
+          pointed = false
           begin
-            served(queue, set)
+            served(queue, set) { pointed = true }
           ensure
-            point_back(found, queue)
+            pointed ? cleared(queue) : FileUtils.rm_rf(queue)
           end
         end
       end
 
       private
 
+      # Serves queue and walks it; yields once the link names the queue.
       def served(queue, set)
         directory = run_directory
         log = File.join(directory, LOG)
@@ -289,6 +292,7 @@ module Erx
         console = @console.call(log: log, classify: ->(text, stop) { L4ReBoard.classify(text, stop, guest: @guest) })
         begin
           Netboot.point(root: @link, target: queue)
+          yield
           say("bench: #{LineEscape.escape(@link)} serves #{@guest.system}'s queue; the log is #{log}")
           state = walk(console)
         ensure
@@ -339,14 +343,12 @@ module Erx
         end
       end
 
-      # Points the link back at the found target, or removes it when there was none, and
-      # removes the queue; says what restores the link when that fails.
-      def point_back(found, queue)
-        Netboot.point(root: @link, target: found.target)
+      # Removes the link and then the queue; says what removes the link when that fails.
+      def cleared(queue)
+        Netboot.point(root: @link, target: nil)
         FileUtils.rm_rf(queue)
       rescue Error, SystemCallError => e
-        restore = found.target ? ['ln', '-sfh', File.basename(found.target), @link] : ['rm', @link]
-        say("bench: the link could not be pointed back (#{LineEscape.escape(e.message)}); restore it with: #{Netboot.shell_line(restore)}")
+        say("bench: the link could not be removed (#{LineEscape.escape(e.message)}); remove it with: #{Netboot.shell_line(['rm', @link])}")
       end
 
       def run_directory

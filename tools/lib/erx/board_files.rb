@@ -123,7 +123,7 @@ module Erx
     OUTCOMES = %w[ended ended_unseen timed_out stopped not_run].freeze
 
     # A walk's outcomes: one per bench entry in position order, its ending, restored
-    # (whether the link named the found target again, on the host), returned, and each
+    # (whether the link was removed at the end, on the host), returned, and each
     # entry's Mac client's end (WireChild::ENDS), nil for an entry whose walk started none.
     Walk = Data.define(:outcomes, :ending, :restored, :returned, :clients) do
       def initialize(outcomes:, ending:, restored:, returned:, clients: nil)

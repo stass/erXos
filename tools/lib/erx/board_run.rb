@@ -30,11 +30,12 @@ module Erx
   # pi4-4gb-erxos`'s effects around BoardWalk's decisions. Under the stager's lock it reads
   # the found target, refuses one that is a queue an earlier run left, prepares the queue,
   # writes queue.json beside the console's log, reads the sensors, points the link at the
-  # queue, asks the board to reboot, walks the console's lines, and at the end points the
-  # link back, removes the queue, writes walk.json, reads the sensors again and hands what
-  # it has to the record's seam. The link is pointed back however the walk ends,
-  # an interruption included. The queue's way back is empty, so the board returns to its
-  # card, whose build the host does not know: the return identity is unknown.
+  # queue, asks the board to reboot, walks the console's lines, and at the end removes the
+  # link and the queue, writes walk.json, reads the sensors again and hands what it has to
+  # the record's seam. A served link is removed however the walk ends, an interruption
+  # included, so every later download is answered 404: the found target names whatever was
+  # staged last, and a power cycle must not boot it. The queue's way back is empty, so the
+  # board returns to its card, whose build the host does not know: its return is unknown.
   #
   # A typed walk (docs/design-bench.md, "The program rows on the board") also does the
   # walk's acts (BoardWalk::Act), each once: it types each step on the console, and asks
@@ -249,7 +250,7 @@ module Erx
         names = entries.map { SecureRandom.hex(16) }
         @clients = Array.new(names.size)
         queue_path = @prepare.call(root: @link, sets: entries.map(&:set), names: names, key: key, way_back: true)
-        directory, queue, state, interruption, restored = walked(benchmark, entries, names, queue_path, found)
+        directory, queue, state, interruption, restored = walked(benchmark, entries, names, queue_path)
         walk = BoardWalk.walk(state, restored: restored, clients: @clients)
         ended(directory, queue, walk)
         raise interruption if interruption
@@ -262,20 +263,20 @@ module Erx
 
     # Writes queue.json and walks the served queue; returns the run's directory, the queue,
     # the ended state, the interruption that ended it (or nil) and whether the link was
-    # pointed back. The queue is removed, and the link pointed back once it was served,
-    # whatever happens here.
-    def walked(benchmark, entries, names, queue_path, found)
+    # removed. The queue is removed, and the link with it once it was served, whatever
+    # happens here.
+    def walked(benchmark, entries, names, queue_path)
       served = false
       restored = nil
       directory = run_directory(benchmark)
       queue = queue_of(benchmark, entries, names, queue_path)
       BoardFiles.write_queue(directory, queue)
       state, interruption = served_walk(plan_of(benchmark, entries, names), directory, queue_path) { served = true }
-      restored = point_back(found, queue_path)
+      restored = cleared(queue_path)
       [directory, queue, state, interruption, restored]
     ensure
       if restored.nil?
-        served ? point_back(found, queue_path) : remove(queue_path)
+        served ? cleared(queue_path) : remove(queue_path)
       end
     end
 
@@ -414,15 +415,13 @@ module Erx
       @record.call(Ran.new(directory: directory, queue: queue, walk: walk, before: @before, after: after))
     end
 
-    # Points the link back at the found target, or removes it when there was none, and
-    # removes the queue; says what restores the link when that fails.
-    def point_back(found, queue_path)
-      Netboot.point(root: @link, target: found.target)
+    # Removes the link and then the queue; says what removes the link when that fails.
+    def cleared(queue_path)
+      Netboot.point(root: @link, target: nil)
       remove(queue_path)
     rescue Error, SystemCallError => e
-      restore = found.target ? ['ln', '-sfh', File.basename(found.target), @link] : ['rm', @link]
-      say("bench: the link could not be pointed back at #{found.target || 'nothing'} (#{LineEscape.escape(e.message)}); " \
-          "the queue is left in place; restore it with: #{Netboot.shell_line(restore)}")
+      say("bench: the link could not be removed (#{LineEscape.escape(e.message)}); " \
+          "the queue is left in place; remove the link with: #{Netboot.shell_line(['rm', @link])}")
       false
     end
 

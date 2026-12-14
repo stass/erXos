@@ -10,7 +10,7 @@ module Erx
   # over what the console gives, from the reboot request to the walk's end. Its input is
   # the queue's bench entries (Plan) and one event at a time; its output is the next
   # State, and once a State has ended no event changes it, so the run's one effect at the
-  # end (pointing the link back) happens exactly once.
+  # end (removing the link) happens exactly once.
   #
   # Three deadlines bound the walk, each started at most once per entry and only ever
   # forward: the boot deadline, from the reboot request or an entry's end to the next

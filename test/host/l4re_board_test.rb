@@ -160,7 +160,8 @@ class L4ReBoardTest < Minitest::Test
   end
 
   # The served link at a found target, a run over it with console, and what the run left:
-  # [Ran or the error raised, what the link names afterwards, the queues left beside it].
+  # [Ran or the error raised, what the link names afterwards (nil when it is gone), the
+  # queues left beside it].
   def ran(console, shell: Shell.new(false))
     found = File.join(@scratch, 'found')
     Dir.mkdir(found)
@@ -174,7 +175,7 @@ class L4ReBoardTest < Minitest::Test
     rescue Erx::Error => e
       e
     end
-    [outcome, File.readlink(link), Dir.children(@scratch).grep(/\Aqueue/)]
+    [outcome, File.symlink?(link) ? File.readlink(link) : nil, Dir.children(@scratch).grep(/\Aqueue/)]
   end
 
   # A set as lay_out answers it: its partition's directory, with its build record beside it.
@@ -186,18 +187,18 @@ class L4ReBoardTest < Minitest::Test
   end
 
   # The run leaves the set's build record beside its log, where the import reads the card.
-  def test_the_run_types_only_reboot_and_the_debuggers_keys_and_points_the_link_back
+  def test_the_run_types_only_reboot_and_the_debuggers_keys_and_removes_the_link
     console = Console.new([line('Benchmarks done.', 1), line("erx: boot image build #{'0' * 16} index #{'a' * 64} rest", 2)])
     outcome, target, queues = ran(->(**) { console })
-    assert_equal [true, 'returned', ["\x03reboot\r", "\e", '^', "\r"], 'found', []],
+    assert_equal [true, 'returned', ["\x03reboot\r", "\e", '^', "\r"], nil, []],
                  [outcome.done, outcome.ending, console.typed, target, queues]
     assert_equal SET_RECORD, JSON.parse(File.read(File.join(outcome.directory, Erx::BootPartition::SET_RECORD)))
   end
 
-  def test_a_console_that_cannot_be_written_ends_the_run_with_the_link_on_the_found_target
+  def test_a_console_that_cannot_be_written_ends_the_run_with_the_link_removed
     console = Console.new([line('Benchmarks done.', 1)], typable: false)
     outcome, target, queues = ran(->(**) { console }, shell: Shell.new(true))
-    assert_equal [true, 'console_closed', ["\e"], 'found', []], [outcome.done, outcome.ending, console.typed, target, queues]
+    assert_equal [true, 'console_closed', ["\e"], nil, []], [outcome.done, outcome.ending, console.typed, target, queues]
   end
 
   def test_a_console_that_cannot_be_opened_leaves_the_link_on_the_found_target
