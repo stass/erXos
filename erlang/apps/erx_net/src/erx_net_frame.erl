@@ -372,8 +372,12 @@ the link reaches it, which FreeBSD's `ifa_ifwithroute` falls back to
 (sys/net/route.c:296-311) and erXos does not (docs/design-network-stack.md, "Which
 interface"). Between interfaces whose addresses hold it in subnets of one mask, the one
 that published its route of that subnet first wins, as the route table ranks the two
-rows (erx_net_route) and as `ifa_ifwithnet` keeps its first match, so an address a later
-lease puts in another interface's subnet does not take that subnet's gateways.
+rows (erx_net_route) and as `ifa_ifwithnet` keeps its first match. That is the
+first-published subnet, not the rightful one: the moment belongs to the route's interface,
+prefix and length, so a rogue lease's option-121 route of the subnet, published first,
+hands its moment to the subnet's connected route when the rogue later puts an address
+there, and a restart or lease lapse of the real interface, or a rogue winning the DHCP
+exchange at boot, also leaves the rogue first.
 """.
 -spec on_link(<<_:32>>, snapshot()) -> {ok, pid()} | none.
 on_link(Gateway, #{ifs := Ifs, addrs := Addrs, routes := Routes}) ->

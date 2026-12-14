@@ -160,16 +160,18 @@ release(Socket, Token, #sockets{open = Open, time_wait_limit = Limit, time_wait 
     end.
 
 -doc """
-Forgets a socket that ended, as its link reports it, releasing both of its buffers, or its
-place among the connections in TIME-WAIT; one the grant does not count changes nothing.
+Forgets a socket that ended, as its link reports it, releasing both of its buffers and its
+place among the connections in TIME-WAIT, either or both (a connection in TIME-WAIT
+adopted again holds both); one the grant does not count changes nothing.
 """.
 -spec exited(term(), sockets()) -> sockets().
-exited(Socket, #sockets{total = Total, growth = Growth, open = Open0, time_wait = TimeWait} = S) ->
+exited(Socket, #sockets{total = Total, growth = Growth, open = Open0, time_wait = TimeWait} = S0) ->
+    S = S0#sockets{time_wait = maps:remove(Socket, TimeWait)},
     case maps:take(Socket, Open0) of
         {Entry, Open} ->
             S#sockets{total = Total - held(Entry), growth = Growth - growth(Entry), open = Open};
         error ->
-            S#sockets{time_wait = maps:remove(Socket, TimeWait)}
+            S
     end.
 
 -doc """

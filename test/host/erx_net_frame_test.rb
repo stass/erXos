@@ -76,7 +76,8 @@ class ErxNetFrameTest < Minitest::Test
       'runs_give_the_bytes_of_their_segments_test'
     ],
     # Two interfaces holding a gateway in subnets of one mask: the later-published one wins,
-    # so a rogue lease in another interface's subnet takes root's route-add gateways.
+    # so a lease published after another interface's, in that interface's subnet, takes
+    # root's route-add gateways.
     on_link_tie_to_the_latest: ['erx_net_frame', '{ok, Stamp} -> Stamp;', '{ok, Stamp} -> -Stamp;',
                                 'on_link_tie_goes_to_the_first_published_subnet_test'],
     run_push_on_every_frame: ['erx_net_frame', 'Flags band bnot (?TH_PUSH bor ?TH_FIN).', 'Flags band bnot ?TH_FIN.',

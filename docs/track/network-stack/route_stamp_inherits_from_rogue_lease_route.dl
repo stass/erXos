@@ -1,0 +1,22 @@
+item(id: :route_stamp_inherits_from_rogue_lease_route, title: "a route-add gateway's interface tie goes to the first-published subnet, which a rogue lease can be", severity: :medium) {
+  body(text: """
+    `erx_net_frame:on_link/2` breaks a tie between two interfaces holding a gateway in
+    subnets of one mask by the moment each published its route of that subnet, and that
+    moment belongs to the row's key, its interface, prefix and length
+    (`since/1` in `erlang/apps/erx_net/src/erx_net_tables.erl`), not to the row's source.
+    So a rogue lease whose classless static route (DHCP option 121) for the subnet is
+    published before the real interface's route hands its earlier moment to the subnet's
+    `connected` row when the rogue later puts an address there, and root's route-add
+    gateways in that subnet go to the rogue's interface. A restart or lease lapse of the
+    real interface, or a rogue lease that wins the DHCP exchange at boot, also leaves the
+    rogue first; the first-published rule cannot help there.
+
+    Two options: a fresh moment whenever a row's source changes to `connected`, which
+    closes the inheritance but not the restart and boot-race cases; or a fixed interface
+    order, as FreeBSD's `ifa_ifwithnet` keeps its first match in the order interfaces
+    attached (unverified: read `sys/net/if.c` at release/15.1.0 before relying on it),
+    which closes all three. The choice goes to the two advisors.
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+  tag(name: :bug).
+}

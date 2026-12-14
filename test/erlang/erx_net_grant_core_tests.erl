@@ -83,6 +83,18 @@ time_wait_within_its_limit_test() ->
     ?assertEqual({error, badarg}, erx_net_grant_core:new(#{time_wait => -1})),
     ?assertEqual({error, badarg}, erx_net_grant_core:new(#{time_wait => many})).
 
+%% A pid in TIME-WAIT that is opened again, as a local adopt opens it, holds a place in both
+%% maps; its one exit forgets it from both, so its TIME-WAIT place does not leak.
+time_wait_place_freed_after_adopt_test() ->
+    Sizes = #{snd => 100, rcv => 100, heap => 0},
+    {Ta, Tb} = {make_ref(), make_ref()},
+    {ok, B0} = erx_net_grant_core:open(a, Ta, Sizes, new(#{buffers => 1000, time_wait => 1})),
+    {ok, B1} = erx_net_grant_core:release(a, Ta, B0),
+    {ok, B2} = erx_net_grant_core:open(a, make_ref(), Sizes, B1),
+    {ok, B3} = erx_net_grant_core:open(b, Tb, Sizes, erx_net_grant_core:exited(a, B2)),
+    ?assertEqual(800, erx_net_grant_core:room(B3)),
+    ?assertMatch({ok, _}, erx_net_grant_core:release(b, Tb, B3)).
+
 %% The `sockets` limit counts every open socket, one that holds no buffer too, and is
 %% inclusive. Past it an open is refused emfile and records nothing, ahead of a buffer
 %% refusal, as a FreeBSD socket's descriptor is allocated before its buffers are reserved.

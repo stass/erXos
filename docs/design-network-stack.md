@@ -2590,8 +2590,14 @@ with an address whose subnet holds the gateway, the most specific mask
 winning, and between two subnets of one mask the first match, which in
 erXos is the interface that published its route of that subnet first,
 as the route table ranks the two rows ([Addresses and
-routes](#addresses-and-routes)); so an address a later lease puts in
-another interface's subnet does not take that subnet's gateways. A
+routes](#addresses-and-routes)). The first-published subnet wins, not
+the rightful one: a route's moment belongs to its interface, prefix
+and length, so a rogue lease whose classless static route (DHCP
+option 121) for the subnet was published before the real interface's
+hands that earlier moment to the subnet's connected route when it
+later puts an address there, and a restart or lease lapse of the real
+interface, or a rogue lease that wins the DHCP exchange at boot, also
+leaves the rogue first. A
 gateway that no address's subnet holds is refused with
 `enetunreach`, even one a route on the link reaches, such as the host
 route a lease with a /32 address installs to its router: FreeBSD's

@@ -603,9 +603,9 @@ template_cache_and_irregular_runs_test() ->
                  [iolist_to_binary(P) || P <- Held]).
 
 %% The interface that carries a gateway is the one whose address's subnet holds it, the most
-%% specific mask winning; between two addresses of one subnet on two interfaces, as a rogue
-%% lease of an address in another interface's subnet makes, the interface whose subnet route
-%% was published first, as the route table ranks the two rows and as FreeBSD's
+%% specific mask winning; between two addresses of one subnet on two interfaces, as a lease
+%% of an address in another interface's subnet makes, the interface whose subnet route was
+%% published first, whichever that is, as the route table ranks the two rows and as FreeBSD's
 %% `ifa_ifwithnet` keeps its first match (sys/net/if.c:1956-2013). Neither the interfaces'
 %% names nor their addresses' order decides.
 on_link_tie_goes_to_the_first_published_subnet_test() ->
