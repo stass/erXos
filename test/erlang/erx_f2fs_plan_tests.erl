@@ -418,20 +418,11 @@ log_of(A, State) ->
 
 %%% Dirty file blocks (docs/design-f2fs.md, "Dirty file blocks")
 
-%% World with file block Index of node Owner dirty, holding Bytes: over a
-%% hole its slot set to NEW_ADDR first, as a write counts it; over a
-%% written block its address kept.
-dirty_block({State, Cache, Medium}, {Owner, Index} = Slot, Bytes, Over) ->
-    Counted = case Over of
-                  hole ->
-                      {ok, S} = erx_f2fs_cached:over(Cache, fun(B) -> erx_f2fs_core:set_slot(State, Owner, Index,
-                                                                                             ?ERX_F2FS_NEW_ADDR, B) end,
-                                                     Medium, ?ROUNDS),
-                      S;
-                  written ->
-                      State
-              end,
-    {erx_f2fs_core:put_block(Counted, Slot, {data, Bytes}), Cache, Medium}.
+%% World with file block Index of node Owner dirty, holding Bytes:
+%% put_block/3 gives a hole's slot NEW_ADDR, as a write counts it, and
+%% keeps a written block's address.
+dirty_block({State, Cache, Medium}, Slot, Bytes) ->
+    {erx_f2fs_core:put_block(State, Slot, {data, Bytes}), Cache, Medium}.
 
 %% World's drain of Which: {Runs, Kinds, Drained}.
 drain({State, Cache, Medium}, Which) ->
@@ -456,9 +447,9 @@ two_files() ->
     {inode, #{addresses := Addresses}} = proplists:get_value(A, maps:get(nodes, erx_f2fs_core:epoch(State0))),
     State1 = written_block(Cache, State0, A, byte_size(Addresses) div 4, Medium),
     {inode, #{i_nid := [Direct | _]}} = proplists:get_value(A, maps:get(nodes, erx_f2fs_core:epoch(State1))),
-    World = lists:foldl(fun({Slot, Byte, Over}, W) -> dirty_block(W, Slot, block_of(Byte), Over) end,
+    World = lists:foldl(fun({Slot, Byte}, W) -> dirty_block(W, Slot, block_of(Byte)) end,
                         {State1, Cache, Medium},
-                        [{{B, 0}, $b, hole}, {{Direct, 0}, $d, written}, {{A, 0}, $a, hole}]),
+                        [{{B, 0}, $b}, {{Direct, 0}, $d}, {{A, 0}, $a}]),
     {A, B, Direct, World}.
 
 %% A drain gives the dirty file blocks the warm data log's addresses in
@@ -515,7 +506,7 @@ a_checkpoint_writes_dirty_data_in_its_first_phase_test() ->
 %% for the next checkpoint, and the record leaves it clean.
 a_record_carries_its_files_dirty_data_in_its_first_phase_test() ->
     {F, Made} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
-    {State, Cache, Medium} = Dirty = dirty_block(Made, {F, 0}, block_of($f), hole),
+    {State, Cache, Medium} = Dirty = dirty_block(Made, {F, 0}, block_of($f)),
     {#{blocks := Blocks, charge := Charge}, record} = route(Made, F),
     ?assertMatch({#{blocks := Blocks1, charge := Charge}, record} when Blocks1 =:= Blocks + 1, route(Dirty, F)),
     Start = lists:nth(?WARM_DATA + 1, erx_f2fs_core:logs(State)),
@@ -558,9 +549,9 @@ a_drain_follows_file_order_through_a_files_node_tree_test() ->
     {inode, #{i_nid := [Direct, _, Indirect | _]}} = proplists:get_value(F, Nodes),
     {indirect, <<Below:32/little, _/binary>>, _Footer} = proplists:get_value(Indirect, Nodes),
     ?assert(Below < Direct),
-    {State, _, _} = World = lists:foldl(fun({Slot, Byte, Over}, W) -> dirty_block(W, Slot, block_of(Byte), Over) end,
+    {State, _, _} = World = lists:foldl(fun({Slot, Byte}, W) -> dirty_block(W, Slot, block_of(Byte)) end,
                                         {State2, Cache, Medium},
-                                        [{{Below, 0}, $i, written}, {{Direct, 0}, $d, written}, {{F, 0}, $f, hole}]),
+                                        [{{Below, 0}, $i}, {{Direct, 0}, $d}, {{F, 0}, $f}]),
     ?assertEqual([{F, 0}, {Direct, 0}, {Below, 0}], [Slot || {Slot, _, _, _} <- erx_f2fs_core:file_blocks(State, {file, F})]),
     Start = lists:nth(?WARM_DATA + 1, erx_f2fs_core:logs(State)),
     {Runs, _Kinds, _Drained} = drain(World, {file, F}),
@@ -586,9 +577,9 @@ a_truncate_drops_the_dirty_blocks_it_cuts_off_test() ->
     {inode, #{addresses := Addresses}} = proplists:get_value(F, maps:get(nodes, erx_f2fs_core:epoch(State0))),
     State1 = written_block(Cache, State0, F, byte_size(Addresses) div 4, Medium),
     {inode, #{i_nid := [Direct | _]}} = proplists:get_value(F, maps:get(nodes, erx_f2fs_core:epoch(State1))),
-    Dirty = lists:foldl(fun({Slot, Byte, Over}, W) -> dirty_block(W, Slot, block_of(Byte), Over) end,
+    Dirty = lists:foldl(fun({Slot, Byte}, W) -> dirty_block(W, Slot, block_of(Byte)) end,
                         {State1, Cache, Medium},
-                        [{{F, 0}, $k, hole}, {{F, 1}, $c, hole}, {{Direct, 0}, $d, written}]),
+                        [{{F, 0}, $k}, {{F, 1}, $c}, {{Direct, 0}, $d}]),
     {State, _, _} = pruned(changed(Dirty, [{setattr, F, #{size => ?BLOCK}}]), F, 1),
     ?assertEqual([{{F, 0}, data, F, block_of($k)}], erx_f2fs_core:file_blocks(State, data)).
 
@@ -602,8 +593,8 @@ a_truncate_drops_the_dirty_blocks_it_cuts_off_test() ->
 a_truncate_visits_only_the_held_slots_past_the_cut_test() ->
     {F, {State0, Cache, Medium}} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
     State1 = lists:foldl(fun(Block, S) -> written_block(Cache, S, F, Block, Medium) end, State0, [0, 2, 3]),
-    Dirty = lists:foldl(fun({Slot, Over}, W) -> dirty_block(W, Slot, block_of($d), Over) end,
-                        {State1, Cache, Medium}, [{{F, 3}, written}, {{F, 1}, hole}]),
+    Dirty = lists:foldl(fun(Slot, W) -> dirty_block(W, Slot, block_of($d)) end,
+                        {State1, Cache, Medium}, [{F, 3}, {F, 1}]),
     Cut = changed(Dirty, [{setattr, F, #{size => ?BLOCK}}]),
     {inode, #{addresses := <<First:32/little, _/binary>> = Before, i_blocks := Blocks}} = inode_in(Cut, F),
     Remove = {maps, remove, 2},
@@ -631,8 +622,8 @@ null_addr_in_a_slot_drops_its_dirty_block_test() ->
     InodeSlots = byte_size(Addresses) div 4,
     State1 = written_block(Cache, State0, F, InodeSlots, Medium),
     {inode, #{i_nid := [Direct | _]}} = inode_in({State1, Cache, Medium}, F),
-    Dirty = lists:foldl(fun({Slot, Over}, W) -> dirty_block(W, Slot, block_of($d), Over) end,
-                        {State1, Cache, Medium}, [{{F, 1}, hole}, {{Direct, 0}, written}, {{Direct, 1}, hole}]),
+    Dirty = lists:foldl(fun(Slot, W) -> dirty_block(W, Slot, block_of($d)) end,
+                        {State1, Cache, Medium}, [{F, 1}, {Direct, 0}, {Direct, 1}]),
     Held = fun({S, _, _}) -> lists:sort([Slot || {{Owner, _} = Slot, _, _, _} <- erx_f2fs_core:file_blocks(S, all),
                                                  Owner =:= F orelse Owner =:= Direct]) end,
     Charge = fun({S, _, _}) -> erx_f2fs_core:charged(S) end,
@@ -656,15 +647,57 @@ null_addr_in_a_slot_drops_its_dirty_block_test() ->
     Unlinked = pruned(changed(Dirty, [{unlink, ?ERX_F2FS_ROOT_INO, <<"f">>}]), F),
     ?assertEqual([], Held(Unlinked)).
 
+%% put_block/3 gives a hole's slot NEW_ADDR itself, so no dirty block's
+%% slot holds NULL_ADDR whichever caller puts the block: over a hole of
+%% the inode or of a direct node the block counts once in i_blocks and
+%% valid_block_count, and over a written block or a NEW_ADDR slot the
+%% slot and the counts stay.
+a_put_block_over_a_hole_gives_its_slot_new_addr_test() ->
+    {F, {State0, Cache, Medium}} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    {inode, #{addresses := Addresses}} = inode_in({State0, Cache, Medium}, F),
+    State1 = written_block(Cache, State0, F, byte_size(Addresses) div 4, Medium),
+    {inode, #{i_nid := [Direct | _]}} = inode_in({State1, Cache, Medium}, F),
+    Nodes = fun(S) -> maps:get(nodes, erx_f2fs_core:epoch(S)) end,
+    SlotOf = fun(S, {Owner, Index}) -> erx_f2fs_core:value_slot(proplists:get_value(Owner, Nodes(S)), Index) end,
+    Counted = fun(S) ->
+                      {inode, #{i_blocks := IBlocks}} = proplists:get_value(F, Nodes(S)),
+                      {IBlocks, maps:get(valid_block_count, maps:get(counts, erx_f2fs_core:epoch(S)))}
+              end,
+    Put = fun(Slot, S) ->
+                  Before = SlotOf(S, Slot),
+                  {IBlocks, Valid} = Counted(S),
+                  Next = erx_f2fs_core:put_block(S, Slot, {data, block_of($p)}),
+                  case Before of
+                      ?ERX_F2FS_NULL_ADDR ->
+                          ?assertEqual(?ERX_F2FS_NEW_ADDR, SlotOf(Next, Slot)),
+                          ?assertEqual({IBlocks + 1, Valid + 1}, Counted(Next));
+                      _ ->
+                          ?assertEqual(Before, SlotOf(Next, Slot)),
+                          ?assertEqual({IBlocks, Valid}, Counted(Next))
+                  end,
+                  ?assertEqual([], [Held || {Held, _, _, _} <- erx_f2fs_core:file_blocks(Next, all),
+                                            SlotOf(Next, Held) =:= ?ERX_F2FS_NULL_ADDR]),
+                  Next
+          end,
+    Slots = [{F, 1}, {Direct, 1}, {Direct, 0}, {F, 1}],
+    ?assertMatch([?ERX_F2FS_NULL_ADDR, ?ERX_F2FS_NULL_ADDR, Written | _]
+                     when Written =/= ?ERX_F2FS_NULL_ADDR andalso Written =/= ?ERX_F2FS_NEW_ADDR,
+                 [SlotOf(State1, Slot) || Slot <- Slots]),
+    Done = lists:foldl(Put, State1, Slots),
+    ?assertEqual([{F, 1}, {Direct, 0}, {Direct, 1}],
+                 lists:sort([Held || {{Owner, _} = Held, _, _, _} <- erx_f2fs_core:file_blocks(Done, all),
+                                     Owner =:= F orelse Owner =:= Direct])).
+
 %% A dirty file block's kind is held with the block, not read from its
 %% file's inode: a dentry block of the root's under a direct node drains
 %% as a dentry block, and no data drain takes it, while the root's inode
-%% is not dirty.
+%% is not dirty: the slot holds NEW_ADDR already, so the put counts
+%% nothing in the inode.
 a_dirty_blocks_kind_is_held_with_it_test() ->
     {_Partition, Medium} = Image = fresh(),
     {ok, Mounted} = mount(Image),
     Root = ?ERX_F2FS_ROOT_INO,
-    Direct = {direct, <<0:(?ERX_F2FS_ADDRS_PER_BLOCK * 32)>>,
+    Direct = {direct, <<?ERX_F2FS_NEW_ADDR:32/little, 0:((?ERX_F2FS_ADDRS_PER_BLOCK - 1) * 32)>>,
               #{nid => 4, ino => Root, flag => 1 bsl ?ERX_F2FS_NODE_MARK_BITS, cp_ver => 0, next_blkaddr => 0}},
     State = erx_f2fs_core:put_block(erx_f2fs_core:put_node(state(Mounted, Medium), 4, Direct), {4, 0}, {dentry, empty_dentries()}),
     ?assertEqual([], [Nid || {Nid, inode, _Ino} <- maps:get(nodes, erx_f2fs_core:dirty(State))]),
@@ -790,7 +823,7 @@ a_record_crossing_both_logs_section_ends_takes_two_sections_test() ->
     #{volume := Volume} = erx_f2fs_core:epoch(State0),
     DataAtEnd = to_tail(State0, ?WARM_DATA, 1, Volume),
     AtEnds = to_tail(DataAtEnd, ?WARM_NODE, 1, Volume),
-    {Base, _, _} = dirty_block({AtEnds, Cache, Medium}, {F, 0}, block_of($f), written),
+    {Base, _, _} = dirty_block({AtEnds, Cache, Medium}, {F, 0}, block_of($f)),
     {ok, _Plan, Probe} = fsync_plan({Base, Cache, Medium}, F),
     ?assertEqual(erx_f2fs_core:free_count(Base) - 2, erx_f2fs_core:free_count(Probe)),
     Need = erx_f2fs_plan:need(Probe),

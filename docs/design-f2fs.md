@@ -1254,10 +1254,12 @@ dentry block as its value under its slot, the node holding the slot
 and the index in it, with `NEW_ADDR` in a hole's slot so the block
 counts in `i_blocks` and `valid_block_count` from the change, and with
 no address until a plan writes it ([Directories](#directories)). A
-dirty block's slot never holds `NULL_ADDR`: a hole's slot takes
-`NEW_ADDR` before its block is made dirty, and `set_slot`, the one way
-a slot of a held node changes, drops the slot's dirty block whenever
-it writes `NULL_ADDR`, whichever caller clears the slot. A node's
+dirty block's slot never holds `NULL_ADDR`, and both halves hold by
+construction, whichever caller puts the block or clears the slot:
+`put_block/3`, the one writer of dirty file blocks, gives a hole's
+slot `NEW_ADDR` as it puts the block there, and `set_slot/5`, the one
+way any other caller changes a slot of a held node, drops the slot's
+dirty block whenever it writes `NULL_ADDR`. A node's
 whole address area is written only when the node is new, freed or
 read from the medium, and freeing a node drops the dirty blocks under
 it, so no such write lands over a dirty block. A truncate therefore need not look past the

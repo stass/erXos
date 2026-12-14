@@ -229,14 +229,19 @@ class ErxF2fsPlanTest < Minitest::Test
     # The write's step leaving a clean direct node that holds an address clean, the block
     # held beside it, so only the drain's set_slot/5 would make the node dirty.
     Seed.new(fault: 'the node holding a slot made dirty at the drain instead of at the write', file: CORE,
-             anchor: "                  _ -> State\n              end,\n    put_block(Counted, {Owner, Index}, {Kind, Bytes}).",
-             replacement: "                  _ -> State\n              end,\n" \
-                          '    case Address =/= ?ERX_F2FS_NULL_ADDR andalso Owner =/= Ino ' \
-                          "andalso not is_map_key(Owner, State0#state.nodes) of\n" \
+             anchor: '    put_block(State, {Owner, Index}, {Kind, Bytes}).',
+             replacement: '    case value_slot(maps:get(Owner, State#state.nodes), Index) =/= ?ERX_F2FS_NULL_ADDR ' \
+                          "andalso Owner =/= Ino andalso not is_map_key(Owner, State0#state.nodes) of\n" \
                           "        true -> #state{blocks = Held} = State0, State0#state{blocks = Held\#{{Owner, Index} => {Kind, Bytes}}};\n" \
-                          "        false -> put_block(Counted, {Owner, Index}, {Kind, Bytes})\n" \
+                          "        false -> put_block(State, {Owner, Index}, {Kind, Bytes})\n" \
                           '    end.',
              case_name: 'an_overwrite_under_a_clean_direct_node_dirties_it_in_its_step_test'),
+    Seed.new(fault: "a hole's slot left NULL_ADDR under its dirty block", file: CORE,
+             anchor: "            ?ERX_F2FS_NULL_ADDR ->\n" \
+                     "                moved(State0, Owner, Index, {?ERX_F2FS_NULL_ADDR, ?ERX_F2FS_NULL_ADDR},\n" \
+                     "                      {?ERX_F2FS_NEW_ADDR, none});\n",
+             replacement: "            ?ERX_F2FS_NULL_ADDR ->\n                State0;\n",
+             case_name: 'a_put_block_over_a_hole_gives_its_slot_new_addr_test'),
     Seed.new(fault: "a commit's candidates leaving out the sections the last commit withheld", file: CORE,
              anchor: '    Candidates = ordsets:union(Withheld, lists:usort([Segno div S || Segno <- erx_f2fs_sit:changed(Sit)])),',
              replacement: '    Candidates = lists:usort([Segno div S || Segno <- erx_f2fs_sit:changed(Sit)]), _ = Withheld,',

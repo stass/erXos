@@ -1533,12 +1533,25 @@ unshared_binary(Field) ->
 State with the file block of slot Index of dirty node Owner dirty,
 holding Value, its kind and bytes, and Owner's file altered unless the
 block held Value already; a drain writes it to the warm data log
-(docs/design-f2fs.md, "Dirty file blocks"). The one writer of the
-epoch's dirty file blocks.
+(docs/design-f2fs.md, "Dirty file blocks"). A slot holding NULL_ADDR, a
+hole, takes NEW_ADDR here, so the block counts in i_blocks and
+valid_block_count from the put on and no dirty block's slot holds
+NULL_ADDR whichever caller puts it; an address or a NEW_ADDR stays,
+its count already taken. The one writer of the epoch's dirty file
+blocks; the owning inode must be dirty too.
 """.
 -spec put_block(state(), {non_neg_integer(), non_neg_integer()}, block_value()) -> state().
-put_block(#state{nodes = Nodes, blocks = FileBlocks, altered = Altered} = State, {Owner, _} = Slot,
+put_block(#state{nodes = Nodes0} = State0, {Owner, Index} = Slot,
           {Kind, <<_:(?BLOCK_SIZE * 8)>> = Bytes} = Value) when Kind =:= data; Kind =:= dentry ->
+    #state{nodes = Nodes, blocks = FileBlocks, altered = Altered} = State =
+        case value_slot(maps:get(Owner, Nodes0), Index) of
+            %% A hole: no old block to clear, and NEW_ADDR takes no summary.
+            ?ERX_F2FS_NULL_ADDR ->
+                moved(State0, Owner, Index, {?ERX_F2FS_NULL_ADDR, ?ERX_F2FS_NULL_ADDR},
+                      {?ERX_F2FS_NEW_ADDR, none});
+            Address when is_integer(Address) ->
+                State0
+        end,
     State#state{blocks = FileBlocks#{Slot => {Kind, unshared_binary(Bytes)}},
                 altered = case FileBlocks of
                               #{Slot := Value} -> Altered;
@@ -1580,27 +1593,42 @@ holds NULL_ADDR whichever caller clears it ("Dirty file blocks").
           result(state()).
 set_slot(#state{nodes = Nodes} = State, Owner, Index, Address, Blocks) ->
     run(fun() ->
-                {Ino, Old, Node} = case maps:get(Owner, Nodes) of
-                                       {inode, #{addresses := As} = I} ->
-                                           {Owner, erx_f2fs_codec:node_word(As, Index),
-                                            {inode, I#{addresses := replace_word(As, Index, Address)}}};
-                                       {direct, As, #{ino := I} = Footer} ->
-                                           {I, erx_f2fs_codec:node_word(As, Index),
-                                            {direct, replace_word(As, Index, Address), Footer}}
-                                   end,
-                #{version := Version} = epoch_nat_entry(State, Owner, Blocks),
-                Summary = #{nid => Owner, version => Version, ofs_in_node => Index},
+                Old = value_slot(maps:get(Owner, Nodes), Index),
                 %% The old address the slot gives up: a block its summary does
                 %% not confirm stays its owner's, so the slot clears nothing.
                 Cleared = case not real(Old) orelse confirms(State, Old, Owner, Index, Blocks) of
                               true -> Old;
                               false -> ?ERX_F2FS_NULL_ADDR
                           end,
-                Emptied = emptied(State, {Owner, Index}, Address),
-                State1 = mark(unmark(put_node(Emptied, Owner, Node), Cleared), Address, Summary),
-                count(State1, Ino, weight(Address) - weight(Old),
-                      [{valid_block_count, weight(Address) - weight(Cleared)}])
+                %% Only a real address takes a summary entry, which names the
+                %% slot at its node's version.
+                Summary = case real(Address) of
+                              true ->
+                                  #{version := Version} = epoch_nat_entry(State, Owner, Blocks),
+                                  #{nid => Owner, version => Version, ofs_in_node => Index};
+                              false ->
+                                  none
+                          end,
+                moved(State, Owner, Index, {Old, Cleared}, {Address, Summary})
         end).
+
+%% State with slot Index of dirty node Owner moved from Old to Address,
+%% Cleared the old block whose valid bit it clears (NULL_ADDR for none)
+%% and Summary the new block's entry (none for an address that is not
+%% real), both as set_slot/5 decided them: the node, the valid maps, the
+%% dirty file blocks (emptied/3) and the counts, Owner's inode dirty too.
+%% It reads nothing, so put_block/3 moves a hole's slot to NEW_ADDR
+%% through it.
+moved(#state{nodes = Nodes} = State, Owner, Index, {Old, Cleared}, {Address, Summary}) ->
+    {Ino, Node} = case maps:get(Owner, Nodes) of
+                      {inode, #{addresses := As} = I} ->
+                          {Owner, {inode, I#{addresses := replace_word(As, Index, Address)}}};
+                      {direct, As, #{ino := I} = Footer} ->
+                          {I, {direct, replace_word(As, Index, Address), Footer}}
+                  end,
+    Emptied = emptied(State, {Owner, Index}, Address),
+    State1 = mark(unmark(put_node(Emptied, Owner, Node), Cleared), Address, Summary),
+    count(State1, Ino, weight(Address) - weight(Old), [{valid_block_count, weight(Address) - weight(Cleared)}]).
 
 %% State without the dirty file block of Slot when the slot takes
 %% NULL_ADDR: a slot that holds no block holds no dirty block, so no drain
@@ -1890,23 +1918,18 @@ dirty_inode(State, Ino, Blocks) ->
 
 %% State with file block Block of dirty inode Ino dirty, holding Bytes, a
 %% data block's or a dentry block's 4 KiB as the inode's mode makes it,
-%% the kind read here once and held with the bytes: the slot held_slot/4
-%% makes dirty given NEW_ADDR when it holds a hole, so the block counts in
-%% i_blocks and valid_block_count from the step that makes it dirty, and
-%% within_space/2 judges it there; a slot holding an address, or a NEW_ADDR
-%% another writer left, keeps it, its count already taken. The one way a
-%% step makes a file block dirty (docs/design-f2fs.md, "Dirty file blocks").
+%% the kind read here once and held with the bytes, in the slot
+%% held_slot/4 makes dirty: put_block/3 gives a hole's slot NEW_ADDR, so
+%% the block counts in i_blocks and valid_block_count from the step that
+%% makes it dirty, and within_space/2 judges it there. The one way a step
+%% makes a file block dirty (docs/design-f2fs.md, "Dirty file blocks").
 dirtied(State0, Ino, Block, Bytes, Blocks) ->
     Kind = case maps:get(i_mode, inode_of(State0, Ino)) band ?ERX_F2FS_MODE_TYPE_MASK of
                ?ERX_F2FS_MODE_DIR -> dentry;
                _ -> data
            end,
-    {State, Owner, Index, Address} = held_slot(State0, Ino, Block, Blocks),
-    Counted = case Address of
-                  ?ERX_F2FS_NULL_ADDR -> ok(set_slot(State, Owner, Index, ?ERX_F2FS_NEW_ADDR, Blocks));
-                  _ -> State
-              end,
-    put_block(Counted, {Owner, Index}, {Kind, Bytes}).
+    {State, Owner, Index} = held_slot(State0, Ino, Block, Blocks),
+    put_block(State, {Owner, Index}, {Kind, Bytes}).
 
 -doc """
 What the next checkpoint must place, from State: the dirty nodes, each
@@ -2391,14 +2414,14 @@ edit_area(State, Dir, Block, Edit, Blocks) ->
 %%% Nodes
 
 %% State with the node holding file block Block of dirty inode Ino dirty,
-%% and that node's nid, the slot's index there and its address: the
-%% inode's address array, or a direct node, each node on the path to it
+%% and that node's nid and the slot's index there: the inode's address
+%% array, or a direct node, each node on the path to it
 %% created when its parent names none ([F 53]).
 held_slot(State, Ino, Block, Blocks) ->
     #{addresses := Addresses, i_nid := Nids} = inode_of(State, Ino),
     case Block < byte_size(Addresses) div 4 of
         true ->
-            {State, Ino, Block, erx_f2fs_codec:node_word(Addresses, Block)};
+            {State, Ino, Block};
         false ->
             case place(Block - byte_size(Addresses) div 4) of
                 none -> fail({file, unmapped});
@@ -2414,8 +2437,7 @@ held_under(State0, Ino, Parent, Child, [{Offset, Index}], Blocks) ->
                        0 -> created_node(State0, Ino, Parent, direct, Offset, Blocks);
                        _ -> {dirty_node(State0, direct, Ino, Child, Offset, Blocks), Child}
                    end,
-    {direct, Addresses, _Footer} = maps:get(Nid, State#state.nodes),
-    {State, Nid, Index, erx_f2fs_codec:node_word(Addresses, Index)};
+    {State, Nid, Index};
 held_under(State0, Ino, Parent, 0, [{Offset, Index} | Path], Blocks) ->
     {State, Nid} = created_node(State0, Ino, Parent, indirect, Offset, Blocks),
     held_under(State, Ino, {Nid, Index}, 0, Path, Blocks);
@@ -3051,7 +3073,7 @@ replayed(State0, #{ino := Ino, address := Address, value := {inode, Inode}}, Pla
 replayed(State0, #{ino := Ino, value := {direct, Offset, Addresses}}, Placed, Blocks) ->
     State1 = dirty_inode(State0, Ino, Blocks),
     #{addresses := Held} = regular(inode_of(State1, Ino)),
-    {State2, Owner, Index, _First} = held_slot(State1, Ino, byte_size(Held) div 4 + dnode_block(Offset), Blocks),
+    {State2, Owner, Index} = held_slot(State1, Ino, byte_size(Held) div 4 + dnode_block(Offset), Blocks),
     require(Index =:= 0, {replay, layout}),
     slots(State2, Owner, Addresses, Placed, Blocks).
 
