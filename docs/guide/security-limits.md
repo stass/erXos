@@ -361,6 +361,15 @@ or read on it.
   exposure is to the network, which sees packets with a wrong source,
   and to the other host, whose address is used
   ([tracker item](../track/network-stack/network_stack_bound_sources.dl)).
+* **A peer on one link can take another link's traffic by answering
+  first.** When two interfaces' routes tie, the one published first
+  wins. A rogue DHCP server that leases the machine an address inside
+  another interface's subnet, or a router that advertises one IPv6
+  prefix on two links, wins the tie if its route is published first,
+  and keeps it after the other interface restarts, so traffic meant for
+  the other link goes out on the rogue one
+  ([design](../design-network-stack.md#addresses-and-routes);
+  [tracker item](../track/network-stack/net_route_ties_first_published_order.dl)).
 
 ## The console and your terminal
 

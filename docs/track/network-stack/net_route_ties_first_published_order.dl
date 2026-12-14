@@ -1,13 +1,14 @@
-item(id: :net_route_ties_first_published_order, title: "Unverified: two route ties still fall to first-published order", severity: :low) {
+item(id: :net_route_ties_first_published_order, title: "A rogue lease or a prefix on two links wins a route tie by publishing first", severity: :low) {
   body(text: """
-    Unverified. Two ties in the network stack's route choice may still fall to the order in which the
-    routes were published: a rogue DHCP lease of an address inside another interface's subnet (IPv4),
-    and one prefix advertised for address autoconfiguration on two interfaces (IPv6). Settle it with a
-    host test of the route choice that builds each case and checks which route wins and whether the
-    winner depends on publication order. If either case holds, a peer on one link can steer traffic
-    meant for another link, and the item becomes a `security_residual` that
-    `docs/guide/security-limits.md` lists.
+    Two ties in the network stack's route choice fall to the order in which the routes were published,
+    so a peer on one link can steer traffic meant for another. A rogue DHCP server that leases this
+    machine an address inside another interface's subnet (IPv4), or a router that advertises one IPv6
+    prefix for address autoconfiguration on two links, wins the tie when its route is published first,
+    and it keeps winning after the legitimate interface's process restarts and publishes its route
+    again, because the restarted route arrives second. The host tests of the route table pin both cases:
+    which route wins and that the winner follows publication order.
     """).
   see(target: "docs/design-network-stack.md#addresses-and-routes").
   see(target: "docs/guide/security-limits.md").
+  tag(name: :security_residual).
 }
