@@ -25,11 +25,11 @@ class ErxMediaVolumeTest < Minitest::Test
   # Helpers the suites call: erx_crash_run's fsck judge, erx_fault_plan for the window's
   # faults, fsimg's verify and its port, the EROFS reader's fixtures and their tree,
   # and the FAT checker's volume generator for a crafted volume.
-  HELPERS = %w[erx_fat_alloc_tests erx_fault_plan erx_ram_window erx_crash_run erx_erofs_tests erx_fat_damage].freeze
+  HELPERS = %w[erx_fat_alloc_tests erx_ram_window erx_crash_run erx_erofs_tests erx_fat_damage].freeze
   # The suites eunit runs.
   SUITES = MODULES.map { |name| "test/erlang/#{name}.erl" }.freeze
   # What the build compiles: the suites and the helpers they call.
-  TESTS = (SUITES + HELPERS.map { |name| "test/erlang/#{name}.erl" }).freeze
+  TESTS = (SUITES + HELPERS.map { |name| "test/erlang/#{name}.erl" } + ['test/erlang/apps/erx_wifi_fake_test/src/erx_fault_plan.erl']).freeze
   MEDIUM = 'erlang/apps/erx_media/src/erx_media_medium.erl'
   VOLUME = 'erlang/apps/erx_media/src/erx_media_volume.erl'
   PLAN = 'erlang/apps/erx_fat/src/erx_fat_plan.erl'

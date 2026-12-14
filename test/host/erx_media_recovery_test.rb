@@ -20,9 +20,9 @@ class ErxMediaRecoveryTest < Minitest::Test
   MODULES = %w[erx_media_recovery_tests].freeze
   # The volume suite's fixtures, its helper, the window stand-in with its fault plan, and
   # the tree suite's grant of the media tree.
-  HELPERS = %w[erx_media_volume_tests erx_fat_alloc_tests erx_fault_plan erx_ram_window erx_media_tree_tests
+  HELPERS = %w[erx_media_volume_tests erx_fat_alloc_tests erx_ram_window erx_media_tree_tests
                erx_media_volume_write_tests].freeze
-  TESTS = (MODULES + HELPERS).map { |name| "test/erlang/#{name}.erl" }.freeze
+  TESTS = [*(MODULES + HELPERS).map { |name| "test/erlang/#{name}.erl" }, 'test/erlang/apps/erx_wifi_fake_test/src/erx_fault_plan.erl'].freeze
   MEDIUM = 'erlang/apps/erx_media/src/erx_media_medium.erl'
   DRIVE = 'erlang/apps/erx_media/src/erx_media_drive.erl'
   WINDOW = 'test/erlang/erx_ram_window.erl'
