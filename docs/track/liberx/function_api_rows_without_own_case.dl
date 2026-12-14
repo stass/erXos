@@ -10,7 +10,7 @@ item(id: :function_api_rows_without_own_case, title: "function-API set: call-tab
     `handle_cases.c` an image map without `MAP`); `erx_budget_create`'s and `_resize`'s refusals, which wait for
     `first_release_build_on_fiasco_liberx_backend` (budgets as walls); `erx_thread_set_urgency` on the caller's
     own thread, which waits for `fiasco_backend_refused_whatever_it_is`; `erx_trace_read`'s `cpu`, cursor and
-    `max` refusals over mapped kernel rings (the set's root reads no boot line, so its boot maps none, and its
+    `max` refusals and an exhausted ring's `ERX_ELIMIT` over mapped kernel rings (the set's root reads no boot line, so its boot maps none, and its
     `trace_refusals` checks only the `ERX_ENOTSUP` of that; `test/fixtures/trace_window_driver.c` checks the
     window reader on the host); every row's "from a task other than the root `ERX_ENOTSUP`" answer, which needs
     a task in the set; and a task's fault with no fault gate, a crash record and the task's end

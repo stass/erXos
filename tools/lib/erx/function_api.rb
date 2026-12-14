@@ -20,18 +20,14 @@ module Erx
     MEMORY_MIB = 512
     PREFIX = 'erx: function-api: '
     GUEST = HostedSources::GUEST
-    # The case lists in the order function_api_run (cases.c) runs them, each the array of
-    # names a harness hands it: [file, array]. The arrays are the lists' one copy, which
-    # case_names reads, so a case added to one is awaited here and judged.
-    SHARED = ["#{GUEST}/cases.c", 'shared_cases'].freeze
-    LAST = ["#{GUEST}/cases.c", 'last_cases'].freeze
-    # The native lists (guest.c): what takes a device, then the handle cases and the rows no
-    # shared case reaches (row_cases.c), whose calls only native has; and the IRQ row.
-    NATIVE = [SHARED, ["#{GUEST}/device_cases.c", 'function_api_device_cases'],
-              ["#{GUEST}/irq_fiasco_cases.c", 'function_api_irq_cases'], LAST].freeze
-    # The hosted lists (hosted.c): that there is no device, and what of the IRQ row holds hosted.
-    HOSTED = [SHARED, ["#{GUEST}/hosted.c", 'hosted_device_cases'],
-              ["#{GUEST}/irq_cases.c", 'function_api_hosted_irq_cases'], LAST].freeze
+    # The harness of each backend: native Fiasco's root task and the hosted process.
+    NATIVE = "#{GUEST}/guest.c"
+    HOSTED = "#{GUEST}/hosted.c"
+    # function_api_run (cases.c) runs shared_cases, then the device and the extra array its
+    # harness hands it, then last_cases. case_names reads the two from the harness's call and
+    # every array from its definition, so the C is the lists' one copy and a case added there
+    # is awaited here and judged.
+    RUN_CALL = /^\tfunction_api_run\((?<extra>\w+), \w+, (?<device>\w+),/
     # An array's lines as the case files write them: one `{ "name", function },` a line,
     # with comment lines between.
     ENTRY = /\A\t\{ "(?<case>[a-z0-9_]+)", \w+ \},\z/
@@ -47,15 +43,25 @@ module Erx
 
     module_function
 
-    # The names of the cases lists holds, in order, read from source's tree.
-    def case_names(source, lists)
-      lists.flat_map do |file, array|
-        body = File.read(File.join(source, file))[/^(?:static )?const function_api_case_t #{array}\[\] = \{\n(.*?)^\};$/m, 1]
-        raise Error, "#{file}: no case array #{array}" if body.nil?
+    # The names of the cases harness runs, in order, read from source's tree.
+    def case_names(source, harness)
+      files = Dir.glob(File.join(source, GUEST, '*.c')).sort.to_h { |path| [path.delete_prefix("#{source}/"), File.read(path)] }
+      call = RUN_CALL.match(files.fetch(harness)) or raise Error, "#{harness}: no call of function_api_run"
+      %w[shared_cases].push(call[:device], call[:extra], 'last_cases').flat_map { |array| array_names(files, array) }
+    end
 
-        body.lines(chomp: true).reject { |line| COMMENT.match?(line) }.map do |line|
-          ENTRY.match(line)&.[](:case) or raise Error, "#{file}: #{array}: #{line.inspect} is no case entry"
-        end
+    # An array's names: the one file that defines it, then one `{ "name", function },` a
+    # line, with comment lines between.
+    def array_names(files, array)
+      defined = files.filter_map do |file, text|
+        body = text[/^(?:static )?const function_api_case_t #{array}\[\] = \{\n(.*?)^\};$/m, 1]
+        [file, body] if body
+      end
+      raise Error, "#{GUEST}: #{defined.size} definitions of the case array #{array}" unless defined.size == 1
+
+      file, body = defined.first
+      body.lines(chomp: true).reject { |line| COMMENT.match?(line) }.map do |line|
+        ENTRY.match(line)&.[](:case) or raise Error, "#{file}: #{array}: #{line.inspect} is no case entry"
       end
     end
 
