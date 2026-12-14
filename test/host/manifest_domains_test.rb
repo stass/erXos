@@ -1292,6 +1292,23 @@ class ManifestDomainsTest < Minitest::Test
     assert_equal memory.call(rooted) - memory.call(@source), root.call(rooted) - root.call(@source)
   end
 
+  # An edit that raises the app template's limits (limits session) past what the apps
+  # row's remainder holds, from a root_memory at the report's least_root_memory, whose
+  # remainder is the apps row's floor: Manifest::Edit.rooted grows root_memory to the
+  # edit's least, so the apps row holds its new floor and a page less is refused.
+  # Seeded: rooted growing by the principals' memory alone.
+  def test_rooted_grows_root_memory_to_the_apps_rows_floor
+    apps = for_apps(@source + self.class.apps, 8)
+    least = admit(apps).report.fetch('least_root_memory')
+    source = Erx::Manifest::Edit.set(apps, { %w[machine root_memory] => least })
+    raised = Erx::Manifest::Edit.grow(source, { ['limits session', 'memory'] => 4096 })
+    report = admit(Erx::Manifest::Edit.rooted(source, raised)).report
+    assert_equal report.fetch('least_root_memory'), report.fetch('root_memory')
+    assert_operator report.fetch('root_memory'), :>, least
+    short = Erx::Manifest::Edit.set(raised, { %w[machine root_memory] => report.fetch('root_memory') - 4096 })
+    refused(Erx::Manifest::RootMemoryShort, 'machine.root_memory', short, message: /short of .*the apps row, 3 sessions/)
+  end
+
   def test_a_manifest_holds_at_most_one_apps_row
     refused(Erx::Manifest::Invalid, 'apps', for_apps(@source + self.class.apps + self.class.apps(packages: false), 8),
             message: /at most one apps row/)

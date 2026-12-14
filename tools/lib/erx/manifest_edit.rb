@@ -56,32 +56,28 @@ module Erx
 
       # after, an edit of before, followed by rows as written, with root_memory before's
       # grown by what the edit and rows add to what root_memory holds before the apps
-      # row, as the packer derives it (held_memory): the principals' memory with the
-      # record lanes and whole pages the packer adds, and the devices' memory; a negative
-      # sum shrinks it. So a harness that adds a principal, a domain, a connection, a
-      # device or room in a quota, or changes the limits they take, never states their
-      # memory, and the apps row's remainder stays what before's was, or grows to the
-      # apps row's floor where the edit raises it (a template's limits grown). Each of
-      # before and after + rows is a manifest the check admits but for a short root_memory.
+      # row, as the packer derives it (root_memory's held): the principals' memory with
+      # the record lanes and whole pages the packer adds, and the devices' memory; a
+      # negative sum shrinks it. So a harness that adds a principal, a domain, a
+      # connection, a device or room in a quota, or changes the limits they take, never
+      # states their memory, and the apps row's remainder stays what before's was, or
+      # grows to the apps row's floor where the edit raises it (a template's limits
+      # grown), root_memory then the least the check admits (root_memory's least). Each
+      # of before and after + rows is a manifest the check admits but for a short
+      # root_memory.
       def rooted(before, after, rows: '')
-        root = value(before, record: 'machine', field: 'root_memory') + held_memory(after + rows) - held_memory(before)
-        set(after, { %w[machine root_memory] => [root, least_root_memory(after + rows)].max }) + rows
+        grown = root_memory(after + rows)
+        root = value(before, record: 'machine', field: 'root_memory') + grown.held - root_memory(before).held
+        set(after, { %w[machine root_memory] => [root, grown.least].max }) + rows
       end
 
-      # What text's root_memory holds before the apps row, by the packer's own check
-      # (Manifest.held_memory), admitted for the platform its machine record names over a
+      # text's figures of property 4 by the packer's own check (Manifest.root_memory):
+      # what its root_memory holds before the apps row and the least root_memory the
+      # check admits, admitted for the platform its machine record names over a
       # structural archive of the releases text names (StructuralPack.archive_arguments):
       # no figure the check derives memory from is the archive's, and the image's own
       # pack checks the real archive.
-      def held_memory(text) = with_check_context(text) { |codec, context| Manifest.held_memory(source: text, codec: codec, context: context) }
-
-      # The least root_memory text's check admits (Manifest.least_root_memory), over the
-      # same structural archive as held_memory, asked of text with root_memory at what it
-      # holds before the apps row, which only a manifest without the row is admitted at.
-      def least_root_memory(text)
-        held = set(text, { %w[machine root_memory] => held_memory(text) })
-        with_check_context(held) { |codec, context| Manifest.least_root_memory(source: held, codec: codec, context: context) }
-      end
+      def root_memory(text) = with_check_context(text) { |codec, context| Manifest.root_memory(source: text, codec: codec, context: context) }
 
       def with_check_context(text)
         root = File.expand_path('../../..', __dir__)
@@ -453,8 +449,8 @@ module Erx
       end
       private_class_method :changed, :with_field, :replaced, :removed, :named, :defined_by, :with_unused_definitions,
                            :reference_of, :names?, :unit_dma, :platform_dma, :platform_unit, :windows_on, :pci?,
-                           :device_names, :with_pci_device, :pci_function?, :held_memory,
-                           :least_root_memory, :with_check_context
+                           :device_names, :with_pci_device, :pci_function?, :root_memory,
+                           :with_check_context
     end
   end
 end

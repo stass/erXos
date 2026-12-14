@@ -46,38 +46,35 @@ module Erx
       Admitted.send(:new, bytes: bytes, report: report)
     end
 
-    # The refusal of a root_memory short of what it holds (Check#apps_remainder), with
-    # held, what it holds before the apps row (Check#held_parts), so Manifest.held_memory
-    # reads the figure from a manifest whose root_memory does not hold it yet.
-    class RootMemoryShort < Invalid
-      attr_reader :held, :promised
+    # A manifest's two figures of property 4 (Check#root_memory_least): held, what
+    # root_memory holds before the apps row (Check#held_parts), and least, the least
+    # root_memory the check admits.
+    RootMemory = Data.define(:held, :least)
 
-      def initialize(message, held:, promised:)
-        @held = held
-        @promised = promised
+    # The refusal of a root_memory short of what it holds (Check#apps_remainder), with
+    # its figures (RootMemory), so Manifest.root_memory reads them from a manifest whose
+    # root_memory does not hold them yet.
+    class RootMemoryShort < Invalid
+      attr_reader :figures
+
+      def initialize(message, figures:)
+        @figures = figures
         super(message, field: 'machine.root_memory')
       end
     end
 
-    # What source's root_memory holds before the apps row, as the packer derives it
-    # (Check#held_parts): the system baseline, the devices' memory and each principal's
-    # memory, with the record lanes the packer adds to outer budgets
-    # (Check#with_record_lanes). Every check before the apps remainder runs as it does in
-    # admit, and any refusal of theirs is raised; a short root_memory ends the check there,
-    # its refusal carrying the figure (RootMemoryShort), and the library's plans are not run.
-    def self.held_memory(source:, codec:, context:)
-      Check.new(Frontend.parse(source), codec: codec, context: context, planner: nil).check.last.fetch('held_memory')
+    # source's figures of property 4 (RootMemory), as the packer derives them: the
+    # system baseline, the devices' memory and each principal's memory, with the record
+    # lanes the packer adds to outer budgets (Check#with_record_lanes), and the apps
+    # row's floor. Every check before the apps remainder runs as it does in admit, and
+    # any refusal of theirs is raised; the figures are the report's where source's
+    # root_memory holds them, and a short root_memory's refusal carries them
+    # (RootMemoryShort), the check ending there and the library's plans not run.
+    def self.root_memory(source:, codec:, context:)
+      report = Check.new(Frontend.parse(source), codec: codec, context: context, planner: nil).check.last
+      RootMemory.new(held: report.fetch('held_memory'), least: report.fetch('least_root_memory'))
     rescue RootMemoryShort => e
-      e.held
-    end
-
-    # What root_memory must hold for source's check: what it holds before the apps row
-    # and the apps row's floor (Check#apps_remainder), from the refusal of a short one;
-    # source's own root_memory where the check admits it.
-    def self.least_root_memory(source:, codec:, context:)
-      Check.new(Frontend.parse(source), codec: codec, context: context, planner: nil).check.last.fetch('root_memory')
-    rescue RootMemoryShort => e
-      e.promised
+      e.figures
     end
 
     # A principal's memory, which the build derives and no manifest states
@@ -415,7 +412,7 @@ module Erx
         check_and_place(rows, root_memory: root_memory, baseline: baseline)
         rows['principals'] = with_principal_memory(rows)
         held = held_parts(rows, baseline: baseline, device_memory: device_memory)
-        apps_memory = apps_remainder(rows, held, root_memory: root_memory)
+        apps_memory, figures = apps_remainder(rows, held, root_memory: root_memory)
         rows['apps'] = rows.fetch('apps').map { |row| row.merge('memory' => apps_memory) }
         check_enabled_packages(apps_memory)
         promised = @apps == NO_APPS ? root_memory - apps_memory : root_memory
@@ -448,7 +445,7 @@ module Erx
         end
         report = { 'root_image_private_bytes' => root_private_bytes, 'root_memory' => root_memory,
                    'dma_memory' => device_memory, 'promised_memory' => promised, 'apps_memory' => apps_memory,
-                   'held_memory' => held.values.sum,
+                   'held_memory' => figures.held, 'least_root_memory' => figures.least,
                    'effective_system_cpuset' => system_cpus,
                    'effective_users_cpuset' => users_cpus, 'boot_pin_rows' => boot_pin_rows(rows),
                    # Whether the console logs root in at boot (root_party), so that a boot's
@@ -2975,7 +2972,7 @@ module Erx
       # What root_memory holds before the apps row, each part by its name: the system
       # baseline, the devices' memory and each principal's derived memory. Their sum is
       # the report's held_memory, which a harness's edit grows root_memory by
-      # (Manifest.held_memory, Edit.rooted).
+      # (Manifest.root_memory, Edit.rooted).
       def held_parts(tables, baseline:, device_memory:)
         parts = { 'the system baseline' => baseline, "the devices' memory" => device_memory }
         tables.fetch('principals').each { |row| parts["principal #{row.fetch('name')}"] = row.fetch('memory') }
@@ -2983,24 +2980,25 @@ module Erx
       end
 
       # Property 4 of docs/design-system.md ("The manifest"): root_memory, the one figure
-      # a board states for its memory, holds the parts of held (held_parts), and what
-      # remains is the apps row's memory (docs/design-app-model.md, "What the build
-      # derives"), which holds APPS_HELD sessions of the app template beside the outer
-      # budget of one that has ended. A manifest without the row keeps the remainder
-      # unpromised. Answers the remainder in whole pages, as every budget is carved; a
-      # short root_memory is refused naming each part (RootMemoryShort).
+      # a board states for its memory, holds the parts of held (held_parts) and the apps
+      # row's floor (apps_floor), and what remains is the apps row's memory
+      # (docs/design-app-model.md, "What the build derives"). A manifest without the row
+      # keeps the remainder unpromised. Every budget is carved in whole pages, so the
+      # least root_memory is held's sum and the floor in whole pages. Answers the
+      # remainder in whole pages and the figures (RootMemory); a short root_memory is
+      # refused naming each part, its refusal carrying the figures (RootMemoryShort).
       def apps_remainder(tables, held, root_memory:)
         page = @codec.constant('page_size')
-        remainder = (root_memory - held.values.sum).clamp(0, nil) / page * page
+        pages = ->(bytes) { (bytes + page - 1) / page * page }
         floor = @apps == NO_APPS ? 0 : apps_floor(tables)
+        figures = RootMemory.new(held: held.values.sum, least: pages.call(held.values.sum + pages.call(floor)))
+        return [(root_memory - figures.held) / page * page, figures] if root_memory >= figures.least
+
         apps = "the apps row, #{APPS_HELD} sessions of the app template and one ended's outer budget"
         parts = floor.zero? ? held : held.merge(apps => floor)
-        promised = parts.values.sum
-        return remainder if promised <= root_memory && remainder >= floor
-
-        raise RootMemoryShort.new("root_memory #{root_memory} is #{promised - root_memory} bytes short of the #{promised} it holds: " +
-                                  parts.map { |name, bytes| "#{name} #{bytes}" }.join(', '), held: held.values.sum,
-                                                                                          promised: promised)
+        raise RootMemoryShort.new("root_memory #{root_memory} is #{figures.least - root_memory} bytes short of the " \
+                                  "#{figures.least} it holds in whole pages: " +
+                                  parts.map { |name, bytes| "#{name} #{bytes}" }.join(', '), figures: figures)
       end
 
       # The least the apps row holds: APPS_HELD sessions of the app template, each its

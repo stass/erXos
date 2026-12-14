@@ -92,7 +92,7 @@ class ManifestTest < Minitest::Test
     source = @source.sub('root_memory 402653184', "root_memory #{held - 4096}")
     error = assert_raises(Erx::Manifest::RootMemoryShort) { fixture(source) }
     assert_equal 'machine.root_memory', error.field
-    assert_equal held, error.held
+    assert_equal held, error.figures.held
   end
 
   def test_raw_admitted_constructor_is_private
