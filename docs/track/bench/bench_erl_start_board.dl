@@ -9,9 +9,12 @@ item(id: :bench_erl_start_board, title: "erl-start has no board form on erXos", 
     list of log filters, and the start domain's runtime and release indexes come from
     the archive's artifacts map, which the pack hands the plan's writer before it hashes
     the build's inputs ("The plan's indexes"). `Erx::SystemBench` declares the set and the pack writes its plan,
-    so `tools/erx bench erl-start --env pi4-4gb-erxos` walks it. What remains is a boot of
-    the set as built: a `raspi4b` TCG boot like the `blk` set's, whose plan creates and stops
-    the domains under the system `/tmp` cap, then the first board walk, which gives the row. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md
+    so `tools/erx bench erl-start --env pi4-4gb-erxos` walks it. The set as built boots
+    under QEMU's `raspi4b` model (TCG, 4 CPUs) as the `blk` set does (`Raspi4bShell#system_set_boot`):
+    the system node waits for `erx_domain`, the start domain is created from the archive's
+    runtime and release indexes, and the boot ends in its done form with one `node` cell
+    that `BenchMeasurement.boot` accepts as measured (20 samples, nothing refused). What
+    remains is the first board walk, which gives the row. The record is ~/erxos-history/bench/2026-12-13-02-rows/README.md
     (erxos-history commit 824df229).
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
