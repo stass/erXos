@@ -45,6 +45,11 @@ class RecordingCheck
   def check(root:) = @commands << [[@name, root], { name: @name }]
 end
 
+# The security limits check, which takes the tracker's model.
+class RecordingModelCheck < RecordingCheck
+  def check(model:, root:) = @commands << [[@name, root], { name: @name, model: model }]
+end
+
   class UnbuiltOracle
     def with_runtime(_flavour) = raise Erx::Error, 'not built'
   end
@@ -102,6 +107,7 @@ end
     yield runner_class: Factory.new(recording_runner(commands, fail_name: fail_name)),
           checks_class: Factory.new(PassingChecks.new), arch_terms: RecordingCheck.new(commands, 'arch-terms'),
           fiasco_downsides: RecordingCheck.new(commands, 'fiasco-downsides'), track: RecordingCheck.new(commands, 'track'),
+          security_limits: RecordingModelCheck.new(commands, 'security-limits'),
           runtime: runtime,
           rc_oracle: rc_oracle, web: web, dialyzer: RecordingDialyzer.new(commands)
   end
@@ -160,6 +166,9 @@ def test_check_runs_the_document_checks
   assert_includes ran, 'arch-terms'
   assert_includes ran, 'fiasco-downsides'
   assert_includes ran, 'track'
+  limits = commands.find { |_argv, options| options[:name] == 'security-limits' }.last
+  assert limits.fetch(:model).equal?(commands), 'the security limits check takes the model the tracker check returned'
+  assert_operator ran.index('track'), :<, ran.index('security-limits')
   assert_equal ['dialyzer', Erx::ROOT, '/verified/erlc'], commands.find { |_argv, options| options[:name] == 'dialyzer' }.first
   assert_operator ran.index('dialyzer'), :<, ran.index { |name| name.start_with?('host-tests') }
 end

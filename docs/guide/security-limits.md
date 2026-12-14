@@ -445,7 +445,10 @@ carried, except the last, which can hand one phone's packets to another.
 
 Every open security residual, as `tools/track --tag security_residual`
 lists them, is either on this page or in one of these groups, each with
-its reason for leaving it out:
+its reason for leaving it out and links to the items it leaves out.
+`make check` refuses the page if an open residual is linked nowhere on
+it, or if it links a tracker item that is closed
+(`tools/lib/erx/security_limits.rb`):
 
 * **They need hostile code on the machine: a hostile program, a domain
   already broken into, or system-domain code that misuses its own
@@ -475,16 +478,83 @@ its reason for leaving it out:
   counter and share), a key copy left in freed memory, a writer racing a
   program's `rm -r`, and the storage domain's windows and write
   authority.
+  Tracker items:
+  [blocks_release_gate_notice_liberx](../track/liberx/blocks_release_gate_notice_liberx.dl),
+  [bluetooth_link_events_reach_every_app](../track/bluetooth/bluetooth_link_events_reach_every_app.dl),
+  [code_service_atoms_from_loads](../track/domains/code_service_atoms_from_loads.dl),
+  [console_lost_output_lines](../track/shell/console_lost_output_lines.dl),
+  [device_nif_otp_erts_emulator_nifs_erxos_erx](../track/runtime/device_nif_otp_erts_emulator_nifs_erxos_erx.dl),
+  [device_nif_otp_erts_emulator_nifs_erxos_erx_c](../track/runtime/device_nif_otp_erts_emulator_nifs_erxos_erx_c.dl),
+  [device_nif_virtio_gpu_requests_on](../track/runtime/device_nif_virtio_gpu_requests_on.dl),
+  [display_layout_work_in_erx_screen](../track/display/display_layout_work_in_erx_screen.dl),
+  [domains_control_records_domain_that](../track/domains/domains_control_records_domain_that.dl),
+  [domains_funnel_until_rt8_adds_queue](../track/domains/domains_funnel_until_rt8_adds_queue.dl),
+  [domains_slice_pins_sender_binary](../track/domains/domains_slice_pins_sender_binary.dl),
+  [erx_net_tcp_time_wait_grant_limit](../track/network-stack/erx_net_tcp_time_wait_grant_limit.dl),
+  [facet_limits_in_create_spec](../track/liberx/facet_limits_in_create_spec.dl),
+  [facet_replacement_own_link_ends_link_by](../track/release/facet_replacement_own_link_ends_link_by.dl),
+  [fiasco_aarch64_spin_lock](../track/release/fiasco_aarch64_spin_lock.dl),
+  [fiasco_backend_fiasco_vcpu_state_area](../track/fiasco/fiasco_backend_fiasco_vcpu_state_area.dl),
+  [fiasco_backend_on_board_pin_window](../track/fiasco/fiasco_backend_on_board_pin_window.dl),
+  [fiasco_backend_system_domain_device](../track/fiasco/fiasco_backend_system_domain_device.dl),
+  [file_clients_alias_stays_active_until](../track/storage/file_clients_alias_stays_active_until.dl),
+  [file_handler_tmp_dir_opens_erlang_label](../track/files/file_handler_tmp_dir_opens_erlang_label.dl),
+  [files_domain_file_version_counter_as](../track/storage/files_domain_file_version_counter_as.dl),
+  [files_flood_frames_at_tree_owner](../track/storage/files_flood_frames_at_tree_owner.dl),
+  [forged_pids_erx_owner_1](../track/domains/forged_pids_erx_owner_1.dl),
+  [funnel_down_is_matched_by_reference](../track/domains/funnel_down_is_matched_by_reference.dl),
+  [grant_takes_keeper_answer_at_wait_erlang](../track/storage/grant_takes_keeper_answer_at_wait_erlang.dl),
+  [host_link_web_facet_casts](../track/web/host_link_web_facet_casts.dl),
+  [inspect_service_runtime_agent_leg](../track/inspection/inspect_service_runtime_agent_leg.dl),
+  [liberx_system_dom_boot_view_c_boot](../track/liberx/liberx_system_dom_boot_view_c_boot.dl),
+  [namespace_facet_mount](../track/domains/namespace_facet_mount.dl),
+  [network_autosized_buffers_hold_grant_room](../track/network-stack/network_autosized_buffers_hold_grant_room.dl),
+  [network_erx_net_if_core_erx_lltable](../track/network-stack/network_erx_net_if_core_erx_lltable.dl),
+  [network_grant_limits_net_facet_row_are](../track/network-stack/network_grant_limits_net_facet_row_are.dl),
+  [network_portable_erx_bytes_siphash24_2](../track/network-stack/network_portable_erx_bytes_siphash24_2.dl),
+  [network_sockets_socket_bound_specific](../track/network-stack/network_sockets_socket_bound_specific.dl),
+  [pixel_area_zero_before_reuse](../track/display/pixel_area_zero_before_reuse.dl),
+  [programs_dir_open_resolves_by_name](../track/files/programs_dir_open_resolves_by_name.dl),
+  [runtime_group_leaders_toward_another](../track/runtime/runtime_group_leaders_toward_another.dl),
+  [runtime_local_decode_echoed_reference](../track/runtime/runtime_local_decode_echoed_reference.dl),
+  [runtime_origins_edit_16_wraps_every](../track/runtime/runtime_origins_edit_16_wraps_every.dl),
+  [runtime_origins_reply_needs_no_check](../track/runtime/runtime_origins_reply_needs_no_check.dl),
+  [runtime_reads_pid_creation_alone_while](../track/release/runtime_reads_pid_creation_alone_while.dl),
+  [runtime_system_domain_safe_decode](../track/runtime/runtime_system_domain_safe_decode.dl),
+  [scheduler_budgets_group_charge](../track/kernel/scheduler_budgets_group_charge.dl),
+  [scheduler_track_k_m11](../track/kernel/scheduler_track_k_m11.dl),
+  [serving_core_recency_channel](../track/files/serving_core_recency_channel.dl),
+  [session_tty_input_each_is_checked_at_4](../track/session/session_tty_input_each_is_checked_at_4.dl),
+  [session_window_terminal_relay](../track/session/session_window_terminal_relay.dl),
+  [shapes_g3_display_memdraw_display](../track/display/shapes_g3_display_memdraw_display.dl),
+  [shell_console_who_may_take_console](../track/shell/shell_console_who_may_take_console.dl),
+  [shell_relay_open_holder_by_construction](../track/shell/shell_relay_open_holder_by_construction.dl),
+  [storage_domain_write_authority](../track/storage/storage_domain_write_authority.dl),
+  [storage_window_served_another_domain](../track/storage/storage_window_served_another_domain.dl),
+  [what_grantee_can_make_serving_domain](../track/release/what_grantee_can_make_serving_domain.dl).
 * **They need a hostile or misbehaving device, or a disk or card someone
   crafted.** Your media and devices are yours: the FAT directory writer
   against a device that answers a sector differently twice, a Bluetooth
   controller that adds parameters to an event, an input device that
   breaks its queue again and again, a PCIe bridge the firmware set up,
   and the SD driver's cache option, which is off by default.
+  Tracker items:
+  [bluetooth_octets_past_hci_event](../track/bluetooth/bluetooth_octets_past_hci_event.dl),
+  [erx_blk_sd_sd_cache_option_restart_cmd0](../track/release/erx_blk_sd_sd_cache_option_restart_cmd0.dl),
+  [input_drivers_count_toward_display](../track/display/input_drivers_count_toward_display.dl),
+  [pcie_bus_numbers_root_bus_bridge_walk](../track/release/pcie_bus_numbers_root_bus_bridge_walk.dl),
+  [storage_fat_name_placed_from_sector_that](../track/release/storage_fat_name_placed_from_sector_that.dl).
 * **They belong to erXos's own kernel, a release build or the SSH
   domain**, none of which 0.2 runs: the kernel's entropy registers and
   residue test and its device binding (Track K), the release manifest's
   refusal of a recording window, and the SSH domain's channel window.
+  Tracker items:
+  [entropy_generator_burn_on_kernel_objects](../track/runtime/entropy_generator_burn_on_kernel_objects.dl),
+  [entropy_generator_registers_secrets_stay](../track/runtime/entropy_generator_registers_secrets_stay.dl),
+  [kernel_design_data_model_docs_platforms](../track/kernel/kernel_design_data_model_docs_platforms.dl),
+  [kernel_log_limit_is_per_space_ring_is](../track/inspection/kernel_log_limit_is_per_space_ring_is.dl),
+  [ssh_channel_window_packet](../track/session/ssh_channel_window_packet.dl),
+  [ssh_release_builds_record_volume](../track/session/ssh_release_builds_record_volume.dl).
 * **They are checks, tests and tools of the build, not the running
   system.** Chokepoint and build-check rules that a macro or an unusual
   directive could slip past, manifest checks that our own manifests
@@ -492,6 +562,42 @@ its reason for leaving it out:
   built, benchmark rules, the Bumble test environment, the license
   audit's linker inputs, and how host tools start `git`, which matters
   only for a hostile repository.
+  Tracker items:
+  [bench_linux_peer_runs_at_thread_default](../track/release/bench_linux_peer_runs_at_thread_default.dl),
+  [bench_native_guest_cells_batch_as_fast](../track/release/bench_native_guest_cells_batch_as_fast.dl),
+  [bench_statistic_is_trusted_tenth_lives](../track/release/bench_statistic_is_trusted_tenth_lives.dl),
+  [bluetooth_bumble_environment_packages](../track/bluetooth/bluetooth_bumble_environment_packages.dl),
+  [bluetooth_codecs_compared_with_bumble](../track/bluetooth/bluetooth_codecs_compared_with_bumble.dl),
+  [bluetooth_what_makes_domain_bluetooth](../track/bluetooth/bluetooth_what_makes_domain_bluetooth.dl),
+  [build_git_started_by_host_tooling](../track/build/build_git_started_by_host_tooling.dl),
+  [build_license_audit_fiasco_links](../track/build/build_license_audit_fiasco_links.dl),
+  [build_link_input_list](../track/build/build_link_input_list.dl),
+  [c_half_it_catches_slip_not_evasion_tools](../track/liberx/c_half_it_catches_slip_not_evasion_tools.dl),
+  [chip_process_sends_network_domain_have](../track/release/chip_process_sends_network_domain_have.dl),
+  [crypto_is_built_whatever_libcrypto_while](../track/network-stack/crypto_is_built_whatever_libcrypto_while.dl),
+  [device_nif_sd_driver_fifo_runs](../track/runtime/device_nif_sd_driver_fifo_runs.dl),
+  [fiasco_backend_bodies_boundary](../track/fiasco/fiasco_backend_bodies_boundary.dl),
+  [fiasco_backend_bodies_build_checks](../track/fiasco/fiasco_backend_bodies_build_checks.dl),
+  [fiasco_backend_boot_inits_in_body](../track/fiasco/fiasco_backend_boot_inits_in_body.dl),
+  [fiasco_kernel_upstream_fixes_taken_at](../track/fiasco/fiasco_kernel_upstream_fixes_taken_at.dl),
+  [joins_literals_with_tools_lib_erx](../track/kernel/joins_literals_with_tools_lib_erx.dl),
+  [lane_reader_chokepoint_in_pages_tools](../track/liberx/lane_reader_chokepoint_in_pages_tools.dl),
+  [liberx_boot_page_node_name_is_checked](../track/liberx/liberx_boot_page_node_name_is_checked.dl),
+  [liberx_fiasco_backend_erx_exception_kind](../track/fiasco/liberx_fiasco_backend_erx_exception_kind.dl),
+  [liberx_wire_emitter](../track/fiasco/liberx_wire_emitter.dl),
+  [manifest_abi_manifest_txt_erx_mf_domain](../track/domains/manifest_abi_manifest_txt_erx_mf_domain.dl),
+  [manifest_check_line_grants](../track/domains/manifest_check_line_grants.dl),
+  [manifest_check_property_8_pin_controller](../track/domains/manifest_check_property_8_pin_controller.dl),
+  [manifest_check_who_may_hold_raw_input](../track/domains/manifest_check_who_may_hold_raw_input.dl),
+  [namespace_raw_resolved_tables](../track/domains/namespace_raw_resolved_tables.dl),
+  [pipe_core_exploration_covers_one_write](../track/shell/pipe_core_exploration_covers_one_write.dl),
+  [pipe_shared_page_chokepoint_in_pages](../track/shell/pipe_shared_page_chokepoint_in_pages.dl),
+  [raw_word_half_tools_lib_erx_chokepoint](../track/kernel/raw_word_half_tools_lib_erx_chokepoint.dl),
+  [root_physical_records_whether_record_is](../track/domains/root_physical_records_whether_record_is.dl),
+  [rule_names_tools_lib_erx_chokepoint](../track/kernel/rule_names_tools_lib_erx_chokepoint.dl),
+  [usb_usb_domain_holdings](../track/storage/usb_usb_domain_holdings.dl),
+  [wifi_fuzz_target_link_host_test_crypto](../track/network-stack/wifi_fuzz_target_link_host_test_crypto.dl),
+  [wifi_overrides_stock_configured_makefile](../track/network-stack/wifi_overrides_stock_configured_makefile.dl).
 * **They cost availability or accuracy but give no way in, or are not
   exposures of the running system.** Bugs such as a driver that does not
   start at a large cache granule, a session detached for good after its
@@ -505,6 +611,34 @@ its reason for leaving it out:
   error in a design document; features 0.2 does not have (the network
   carrier between machines, `tools/erx web --open`, the SSH domain in the
   demo image); and the web site's missing Content Security Policy.
+  Tracker items:
+  [bluetooth_att_server_smaller_gaps](../track/bluetooth/bluetooth_att_server_smaller_gaps.dl),
+  [bluetooth_gatt_declarations_smaller_gaps](../track/bluetooth/bluetooth_gatt_declarations_smaller_gaps.dl),
+  [bluetooth_reconnection_security_request](../track/bluetooth/bluetooth_reconnection_security_request.dl),
+  [config_platforms_qemu_virt_json_erlang](../track/display/config_platforms_qemu_virt_json_erlang.dl),
+  [console_restarted_relay](../track/shell/console_restarted_relay.dl),
+  [design_decisions_made_on_user_behalf](../track/domains/design_decisions_made_on_user_behalf.dl),
+  [device_nif_only_driver_accesses_go_otp](../track/runtime/device_nif_only_driver_accesses_go_otp.dl),
+  [device_nif_otp_erts_emulator_nifs_erxos](../track/runtime/device_nif_otp_erts_emulator_nifs_erxos.dl),
+  [docs_design_fiasco_md_device_records](../track/site/docs_design_fiasco_md_device_records.dl),
+  [domain_service_display_domain_end_keeps](../track/domains/domain_service_display_domain_end_keeps.dl),
+  [domain_service_erx_srv_build_7_start](../track/domains/domain_service_erx_srv_build_7_start.dl),
+  [erx_console_terminal_0_domain_line_is](../track/shell/erx_console_terminal_0_domain_line_is.dl),
+  [erx_fs_grant_client_grant_whose_is](../track/storage/erx_fs_grant_client_grant_whose_is.dl),
+  [fault_address_rule_twice](../track/fiasco/fault_address_rule_twice.dl),
+  [fiasco_backend_failed_start_after_ex](../track/fiasco/fiasco_backend_failed_start_after_ex.dl),
+  [files_mark_on_tree_domain_serves_for](../track/apps/files_mark_on_tree_domain_serves_for.dl),
+  [files_path_named_grant_moved_root](../track/storage/files_path_named_grant_moved_root.dl),
+  [host_tool_front_end_tools_erx_web_open](../track/build/host_tool_front_end_tools_erx_web_open.dl),
+  [include_erx_dom_h_erx_dom_devices_max](../track/domains/include_erx_dom_h_erx_dom_devices_max.dl),
+  [manifest_check_rows_signer](../track/domains/manifest_check_rows_signer.dl),
+  [network_tcp_time_wait_configuration](../track/network-stack/network_tcp_time_wait_configuration.dl),
+  [origins_from_other_machines](../track/storage/origins_from_other_machines.dl),
+  [pass_whose_fails_spuriously_kern_arm_64](../track/fiasco/pass_whose_fails_spuriously_kern_arm_64.dl),
+  [platforms_qemu_fw_cfg_device_virt](../track/drivers/platforms_qemu_fw_cfg_device_virt.dl),
+  [ssh_browser_demo_manifest](../track/session/ssh_browser_demo_manifest.dl),
+  [tests_system_domain_suite_4_cpu_cell](../track/build/tests_system_domain_suite_4_cpu_cell.dl),
+  [website_page_has_no_content_security](../track/site/website_page_has_no_content_security.dl).
 * **Fiasco's other downside rows.** [What Fiasco lacks](fiasco-downsides.md)
   sorts the rows into two groups: those a development build makes moot,
   because they need a hostile program or cannot be reached from a
@@ -517,6 +651,9 @@ its reason for leaving it out:
   every session is root's, so the kernel log that every holder of scope
   `all` reads, and `ping`'s root limits for every session, give no
   session more than root already has.
+  Tracker items:
+  [kernel_log_has_no_reader_gate_on_fiasco](../track/inspection/kernel_log_has_no_reader_gate_on_fiasco.dl),
+  [shell_every_session_is_root_so_ping](../track/shell/shell_every_session_is_root_so_ping.dl).
 
 `tools/track --tag security_residual` lists the open residuals, one
 line each; `tools/track ID` prints one with its prose and links.

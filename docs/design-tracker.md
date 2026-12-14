@@ -189,7 +189,9 @@ of what replaced it. Every other state is derived by the core's rules:
 `open` (not closed); `ready` (open, waiting on no open item and asking
 nothing); `on_user` (open with a question); `open_tagged` (the open
 items with each tag: with `security_residual`, what a release's list of
-security limits answers for, [security-limits.md](guide/security-limits.md));
+security limits answers for, [security-limits.md](guide/security-limits.md),
+which `make check` holds to them: the page links every such item and no
+closed one, [security_limits.rb](../tools/lib/erx/security_limits.rb));
 `holds_up` (the open items serving a milestone's criteria, and every
 open item they wait on, through any chain); `unserved` (the criteria
 no open item serves); and `out_of_ideas` (open, with ideas, none of

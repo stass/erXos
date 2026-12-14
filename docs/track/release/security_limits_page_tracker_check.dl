@@ -9,4 +9,5 @@ item(id: :security_limits_page_tracker_check, title: "A check that keeps the sec
     """).
   see(target: "docs/guide/security-limits.md").
   tag(name: :planned_feature).
+  closed(as: :done, note: "Erx::SecurityLimits (tools/lib/erx/security_limits.rb) runs in erx check over the tracker's model; test/host/security_limits_test.rb seeds both faults (user decision 2026-12-14)").
 }
