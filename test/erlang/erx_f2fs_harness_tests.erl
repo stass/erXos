@@ -199,9 +199,12 @@ dirty_blocks_workload() ->
 %% end, the header and fsync; then a write into a hole past the end,
 %% fsynced. No checkpoint follows, so every cut after an answered fsync
 %% recovers the file through its record's replay, a rewrite of a block the
-%% checkpoint holds and a write into a hole alike.
+%% checkpoint holds and a write into a hole alike. The slice enumerates
+%% phases of up to two unflushed blocks whole and samples the record of
+%% blocks 0 to 2 and the pre-image, whose four blocks' sector subsets are
+%% some 2,700 states; the host runs (deep/0) enumerate them whole.
 a_record_carries_its_files_data_after_a_cut_test_() ->
-    {timeout, 600, fun() -> report(kv_fsync, erx_f2fs_harness:run(slice(), kv_fsync_workload())) end}.
+    {timeout, 600, fun() -> report(kv_fsync, erx_f2fs_harness:run((slice())#{unflushed => 2}, kv_fsync_workload())) end}.
 
 kv_fsync_workload() ->
     Pay = fun erx_f2fs_workload:payload/3,
@@ -248,8 +251,9 @@ report(Name, #{phases := Phases, enumerated := Enumerated, sampled := Sampled}) 
 %%% The host runs
 
 -doc """
-The host runs' part of the harness: the stale-block workload with up to
-ten unflushed block writes enumerated whole, the churn (churn/0), and the
+The host runs' part of the harness: the stale-block and kv-fsync
+workloads with up to ten unflushed block writes enumerated whole, the
+churn (churn/0), and the
 generator's workloads under the fsync_chains and general profiles at the
 small geometry.
 """.
@@ -258,6 +262,7 @@ deep() ->
     shown(fun() ->
                   Deep = (slice())#{unflushed => 10, samples => 64, mount_samples => 2},
                   report(no_stale_block, erx_f2fs_harness:run(Deep, stale_block_workload())),
+                  report(kv_fsync, erx_f2fs_harness:run(Deep, kv_fsync_workload())),
                   churned(),
                   [report(io_lib:format("~s seed ~b", [Profile, Seed]),
                           erx_f2fs_harness:run(Deep#{seed => Seed}, erx_f2fs_workload:generate(Seed, Profile)))

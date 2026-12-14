@@ -1,0 +1,20 @@
+item(id: :f2fs_drain_summary_reads_one_round, title: "F2FS: a drain reads the summary blocks it needs one round at a time, re-running its plan each round", severity: :low) {
+  body(text: """
+    `erx_f2fs_plan:drain/3` places each dirty data block through `erx_f2fs_core:drained/5`,
+    whose `set_slot/5` reads the summary block of the segment an overwritten block leaves
+    (`confirms/5`). A missing block throws its need at once, so the volume's `cached/3` reads
+    that one block and runs the whole plan again: a checkpoint, a record or the room rule's
+    drain over dirty blocks that leave K segments whose summary blocks the metadata cache does
+    not hold takes K + 1 runs of its plan and K one-block reads, where one run that collects
+    every block's need, then one read of all of them and one more run, would do
+    (docs/design-f2fs.md, "Dirty file blocks"). The common path, a
+    sequential write or kv-fsync's three blocks of one segment, needs at most one.
+
+    The change: `drain_blocks/3` keeps placing after a block that needs a read, gathers each
+    block's needs, and throws them together at the end of the pass. Settled by a counting
+    test: a checkpoint over overwrites in four segments of a freshly mounted volume runs
+    `erx_f2fs_plan:checkpoint/3` twice and reads the four summary blocks in one round, seeded
+    with the need thrown at the first block (five runs).
+    """).
+  see(target: "docs/design-f2fs.md#dirty-file-blocks").
+}
