@@ -54,10 +54,11 @@ ordinary one otherwise: each
 phase's blocks written, contiguous ones as one request, all sent at
 once, then a flush, and the committed state adopted only once the last
 flush is answered
-("Checkpoints"). A write's blocks are claimed in the warm data log and
-set in their slots in a state of its own, which is adopted only once the
-blocks are written, so a checkpoint's first flush covers them (ordering
-1); a state the room rule refuses is dropped while the volume cleans or
+("Checkpoints"). A write writes nothing: its blocks are made dirty in a
+state of its own ("Dirty file blocks"), and a drain, the first phase of
+a checkpoint or of an fsync's record, gives them addresses and writes
+them before that plan's first flush, its state adopted only once they
+are written (ordering 1); a state the room rule refuses is dropped while the volume cleans or
 checkpoints, and the step is tried again, and a write past the space the
 volume offers answers enospc having changed nothing. Every block written
 replaces the cache's entry at its address, so no read and no plan takes a
@@ -88,7 +89,7 @@ between steps. A step the room rule refuses waits for rounds of
 foreground cleaning, each a cleaning step while the cleaner is due, else
 a checkpoint of what the epoch holds, and answers enospc when a round
 can make no room or a bound of rounds has passed. A cleaning step's moves
-are written before the state holding them is adopted, as a write's are,
+are written before the state holding them is adopted, as a drain's are,
 and only a state the rule admits for cleaning is; the checkpoint the
 cleaner asks for is taken. A step over a victim that fails a check is
 logged, and the state passing that section over is adopted, so no later
@@ -144,8 +145,6 @@ counter that can draw no more fails the mount, or refuses the step, eio.
 %% The window's sector.
 -define(SECTOR_SIZE, 512).
 -define(SECTORS_PER_BLOCK, (?BLOCK_SIZE div ?SECTOR_SIZE)).
-%% The log a write's blocks are claimed in (docs/design-f2fs.md, "Scope: features and forms").
--define(WARM_DATA, 1).
 -doc """
 Starts the volume, linked to the caller, pending: its tree's owner, which
 takes grants as rows and holds their records until the mount hands it the
@@ -903,9 +902,9 @@ frozen(#{core := _} = State) ->
     end.
 
 %% A write or a change tried on the state by Attempt: a write's blocks
-%% claimed in the warm data log and set in their slots, a change made. The
-%% state that leaves is adopted once the write's blocks are written, if it
-%% is a step the room rule admits (erx_f2fs_core:room/2); else it is
+%% made dirty, a change made, neither writing a block. The state that
+%% leaves is adopted if it is a step the room rule admits
+%% (erx_f2fs_core:room/2); else it is
 %% tried again after each round of foreground cleaning (made_room/3). A
 %% step short of nids that the nids freed since the checkpoint would
 %% cover (erx_f2fs_core:scan/3) is tried again after a checkpoint, which
@@ -915,8 +914,8 @@ frozen(#{core := _} = State) ->
 %% restart begins a new life that takes those nids again
 %% (docs/design-f2fs.md, "The volume state"). A
 %% step past the space the volume offers answers enospc at once, as
-%% cleaning frees none of it. Nothing is written or adopted before the
-%% step is admitted.
+%% cleaning frees none of it. Nothing is adopted before the step is
+%% admitted.
 %%
 %% Every step starts at stored/2, which first takes the checkpoint of a tick
 %% that fell due while the request ran: a step's start is a boundary a
@@ -951,13 +950,11 @@ rounds(#{core := Core}) ->
 
 attempted(Attempt, State, Rounds) ->
     case Attempt(State) of
-        {ok, Core, Writes, Files, Reply, State1} ->
+        {ok, Core, Files, Reply, State1} ->
             case erx_f2fs_core:room(Core, step) of
-                true -> adopted(Core, Writes, Files, Reply, State1);
+                true -> adopted(Core, Files, Reply, State1);
                 false -> made_room(Attempt, State1, Rounds)
             end;
-        {no_room, State1} ->
-            made_room(Attempt, State1, Rounds);
         {checkpoint, State1} ->
             case commit(State1, ordinary) of
                 {ok, Committed} -> attempted(Attempt, Committed, Rounds);
@@ -1049,34 +1046,21 @@ cleaned(#{core := Core} = State) ->
             {unread, State}
     end.
 
-%% The core's state after the write, and the blocks to write, {Address,
-%% Bytes} each; no_room when no free section takes the blocks. The write's
-%% blocks are claimed in the warm data log inside the step, so the state
-%% every answer leaves is the core with the scans that ran for the step
-%% (pooled/3), never a claim a refused step made.
+%% The core's state after the write, its blocks dirty and none of them
+%% written: a drain writes them later (docs/design-f2fs.md, "Dirty file
+%% blocks"). The state every answer leaves is the core with the scans
+%% that ran for the step (pooled/3).
 tried({write, Ino, Placed, Size, Reply}, #{core := Core} = State) ->
-    {Blocks, Bytes} = lists:unzip(Placed),
     Time = erlang:system_time(nanosecond),
-    Set = fun(Pooled, Given) ->
-                  case erx_f2fs_core:allocate(Pooled, ?WARM_DATA, length(Placed)) of
-                      {ok, Addresses, Claimed} ->
-                          case erx_f2fs_core:write(Claimed, Ino, lists:zip(Blocks, Addresses), Size, Time, Given) of
-                              {ok, Slotted} -> {ok, {Addresses, Slotted}};
-                              Other -> Other
-                          end;
-                      {error, enospc} ->
-                          no_room
-                  end
-          end,
-    {Answer, Scanned} = pooled(Set, Core, State),
+    {Answer, Scanned} = pooled(fun(Pooled, Given) -> erx_f2fs_core:write(Pooled, Ino, Placed, Size, Time, Given) end,
+                               Core, State),
     Kept = State#{core := Scanned},
     case Answer of
-        {ok, {Addresses, {Files, Written}}} -> {ok, Written, lists:zip(Addresses, Bytes), Files, Reply, Kept};
-        no_room -> {no_room, Kept};
+        {ok, {Files, Written}} -> {ok, Written, Files, Reply, Kept};
         checkpoint -> {checkpoint, Kept};
         spent -> {spent, Kept};
         {unread, _Runs} -> {{error, eio}, Kept};
-        {error, Failure} -> {{error, failed("setting a write's slots", Failure)}, Kept}
+        {error, Failure} -> {{error, failed("making a write's blocks dirty", Failure)}, Kept}
     end.
 
 %% A change made on the core's state: the state it leaves, the files it
@@ -1089,28 +1073,20 @@ applied(Change, #{core := Core} = State) ->
                                Core, State),
     Kept = State#{core := Scanned},
     case Answer of
-        {ok, {Made, Files, Changed}} -> {ok, Changed, [], Files, Made, Kept};
+        {ok, {Made, Files, Changed}} -> {ok, Changed, Files, Made, Kept};
         checkpoint -> {checkpoint, Kept};
         spent -> {spent, Kept};
         {unread, _Runs} -> {{error, eio}, Kept};
         {error, Failure} -> {{error, failed("a change", Failure)}, Kept}
     end.
 
-%% A step's state adopted: a version drawn for Files, the files it changed,
-%% then its blocks written. A counter that can draw no version refuses the
-%% step eio before anything is written.
-adopted(Core, Writes, Files, Reply, #{versions := Versions} = State) ->
+%% A step's state adopted and its answer given, once a version is drawn
+%% for Files, the files it changed; a counter that can draw no version
+%% refuses the step eio, adopting nothing.
+adopted(Core, Files, Reply, #{versions := Versions} = State) ->
     case drawn_for(Files, Versions) of
-        {ok, Drawn} -> written_and_adopted(Core, Writes, Reply, State#{versions := Drawn});
+        {ok, Drawn} -> {Reply, State#{versions := Drawn, core := Core}};
         {error, eio} -> {{error, eio}, State}
-    end.
-
-%% A step's blocks written, then its state adopted and its answer given.
-written_and_adopted(Core, Writes, Reply, State) ->
-    case written(Writes, kinds(Core, data), State) of
-        {ok, State1} -> {Reply, State1#{core := Core}};
-        {error, eio} ->
-            {ended, {error, eio}, State}
     end.
 
 %%% Checkpoints and writes

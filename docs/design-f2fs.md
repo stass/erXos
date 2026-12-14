@@ -3878,7 +3878,7 @@ The tests count merges as call counts (`erlang:trace_pattern/3` with
 `call_count`) on the merge, as the rows below count decoders, and
 joined blocks from a call trace of the join, whose argument is the list
 of blocks it joins. The merge and the join are the only functions of
-the volume that build a data block's bytes, and the core's tests check
+the volume that build a data block's bytes, and the volume's tests check
 that a dirty value refers into no binary larger than its 4 KiB
 (`binary:referenced_byte_size/1`).
 

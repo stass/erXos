@@ -42,11 +42,12 @@ volume map with the state's dirty nodes, and on it a regular file opens
 for writing, a write is the first step of "Operations", answering the move
 {write, Ino, Blocks, Size, Reply}: at most ?WRITE_BLOCKS whole blocks in file
 order, each {Block, Bytes} merged over the old block's bytes below the
-file's size and zeros at and past it, the size once they are set (or, for
+file's size and zeros at and past it by merged/4, each block its own
+fresh 4 KiB binary, the size once they are set (or, for
 a truncate's rewrite, {setattr, Changes}, the setattr's changes, the size
 among them) and the write's answer, naming the bytes they take, so a write may be short. The
-volume claims the blocks, sets them in their slots and writes them
-(erx_f2fs_volume). An fsync answers the move {fsync, Ino}, its file's
+volume makes the blocks dirty and writes none of them; a drain writes
+them later (erx_f2fs_volume; docs/design-f2fs.md, "Dirty file blocks"). An fsync answers the move {fsync, Ino}, its file's
 inode, whose record or checkpoint the volume writes. A make of a
 regular file, a directory, a symlink or a hard link, an unlink, a rename
 and a setattr are checked
@@ -100,6 +101,9 @@ one per slot.
 """.
 
 -export([reader/2, start/2, numbered/2, handle_hold/1]).
+-ifdef(TEST).
+-export([merge/3]).
+-endif.
 -export_type([request/0, reader/0, node_ref/0, handle/0, step/0, move/0, failure/0]).
 
 -include("generated/erx_abi.hrl").
@@ -446,11 +450,29 @@ write(#{i_size := Size, footer := #{ino := Ino}} = Inode, Offset, Bytes0, Raised
         Trail = (Last + 1) * ?BLOCK_SIZE - End,
         {ok, Head} ?= kept(Reader, Inode, First * ?BLOCK_SIZE, Lead, Blocks),
         {ok, Tail} ?= kept(Reader, Inode, End, Trail, Blocks),
-        Merged = <<Head/binary, Bytes/binary, Tail/binary>>,
-        {write, Ino, [{Block, binary:part(Merged, (Block - First) * ?BLOCK_SIZE, ?BLOCK_SIZE)}
-                 || Block <- lists:seq(First, Last)],
-         max(Size, End), {ok, byte_size(Bytes), Offset}}
+        {write, Ino, merged(First, Head, Bytes, Tail), max(Size, End), {ok, byte_size(Bytes), Offset}}
     end.
+
+%% The blocks from Block on that Head, Bytes and Tail fill, Head the kept
+%% bytes before Bytes in the first and Tail those after it in the last,
+%% which together are whole blocks: {Block, Value} each, Value built by
+%% merge/3.
+merged(Block, Head, Bytes, Tail) ->
+    Taken = min(byte_size(Bytes), ?BLOCK_SIZE - byte_size(Head)),
+    <<Part:Taken/binary, Rest/binary>> = Bytes,
+    case Rest of
+        <<>> -> [{Block, merge(Head, Part, Tail)}];
+        _ -> [{Block, merge(Head, Part, <<>>)} | merged(Block + 1, <<>>, Rest, Tail)]
+    end.
+
+%% One block of a write, its kept Head, the request's Part and its kept
+%% Tail, built afresh as one 4 KiB binary: the write's merge
+%% (docs/design-f2fs.md, "Dirty file blocks"), the one builder of a dirty
+%% data block's value, which so refers into no larger binary, the
+%% request's bytes included, and counts exactly in the dirty state.
+%% iolist_to_binary/1 allocates the exact size, where an append
+%% (<<Head/binary, ...>>) may leave room to grow.
+merge(Head, Part, Tail) -> iolist_to_binary([Head, Part, Tail]).
 
 %% ok when a file of Inode's reaches End bytes, else efbig.
 fits(End, Inode) ->
@@ -497,8 +519,7 @@ sized(#{footer := #{ino := Ino}} = Inode, #{size := Size} = Changes, Reader, Blo
     maybe
         true ?= rewrites(Inode, Block, Kept, Reader, Blocks),
         {ok, Old} ?= kept(Reader, Inode, Block * ?BLOCK_SIZE, Kept, Blocks),
-        Zeroed = <<Old/binary, 0:((?BLOCK_SIZE - Kept) * 8)>>,
-        {ok, {write, Ino, [{Block, Zeroed}], {setattr, Changes}, ok}}
+        {ok, {write, Ino, merged(Block, Old, <<>>, <<0:((?BLOCK_SIZE - Kept) * 8)>>), {setattr, Changes}, ok}}
     else
         false -> {ok, {change, {setattr, Ino, Changes}, fun(ok) -> {reply, ok} end}};
         Other -> Other

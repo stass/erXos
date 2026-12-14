@@ -830,12 +830,16 @@ recorded({Name, Written}, State0, #{mounted := #{superblock := Super, root := Ro
                 {ok, {{made, Nid, _Inode}, _Made, Made}} = pooled(Create, State0, Medium0, Cache),
                 {Nid, true, Made}
         end,
-    {ok, Data, State2} = erx_f2fs_core:allocate(State1, 1, length(Written)),
-    Placed = [{Block, Address} || {{Block, _Bytes}, Address} <- lists:zip(Written, Data)],
     Size = lists:max([(Block + 1) * ?BLOCK || {Block, _} <- Written]),
-    Write = fun(S, C) -> erx_f2fs_core:write(S, Ino, Placed, Size, 2, C) end,
-    {ok, {_Altered, State3}} = pooled(Write, State2, Medium0, Cache),
-    Medium1 = maps:merge(Medium0, maps:from_list([{A, pad(Bytes)} || {{_, Bytes}, A} <- lists:zip(Written, Data)])),
+    Write = fun(S, C) ->
+                    {ok, {_Altered, Dirty}} = erx_f2fs_core:write(S, Ino, [{B, pad(Bytes)} || {B, Bytes} <- Written], Size, 2, C),
+                    case erx_f2fs_plan:drain(Dirty, {file, Ino}, C) of
+                        {ok, Runs, _Kinds, Drained} -> {ok, {Runs, Drained}};
+                        Other -> Other
+                    end
+            end,
+    {ok, {Runs, State3}} = pooled(Write, State1, Medium0, Cache),
+    Medium1 = maps:merge(Medium0, maps:from_list(erx_f2fs_plan:blocks(Runs))),
     #{nodes := Dirty} = erx_f2fs_core:epoch(State3),
     Direct = [{Nid, V} || {Nid, {direct, _, #{ino := I}} = V} <- Dirty, I =:= Ino],
     {inode, Inode} = proplists:get_value(Ino, Dirty),

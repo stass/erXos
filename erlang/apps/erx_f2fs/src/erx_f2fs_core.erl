@@ -61,8 +61,8 @@ here alone, by state/2 from what the mount answers, and changed only by
 allocate/3, which hands out a log's next blocks within whole sections,
 set_slot/5 and set_node/5, which keep the SIT's valid maps, the
 unpublished summaries and the counters, and put_node/3 and
-put_block/3, which make a node or a file block dirty, write/6, which sets a
-file's written blocks in their slots, and change/4, which makes a change
+put_block/3, which make a node or a file block dirty, write/6, which makes a
+file's written blocks dirty, and change/4, which makes a change
 of the namespace ("Directories", "Operations"). erx_f2fs_plan places what
 dirty/1 names, reads the rest through epoch/1 once and hands back the state its checkpoint commits through
 committed/3, the one place sections join the free set. Reads of a
@@ -1679,25 +1679,29 @@ block_kind(Bytes) when is_binary(Bytes) -> data;
 block_kind(_Dentries) -> dentry.
 
 -doc """
-State with file blocks Placed of regular file Ino, each {Block, Address}
-a block written at Address of the warm data log, set in its slot
-(docs/design-f2fs.md, "Operations"): the node holding the slot made
-dirty, from the medium when it was clean, then set_slot/5; and the
+State with file blocks Placed of regular file Ino dirty, each {Block,
+Bytes} the block's 4 KiB as the write's merge built them
+(docs/design-f2fs.md, "Operations", "Dirty file blocks"): the node
+holding the slot made dirty, from the medium when it was clean, whether
+the slot holds a hole or an address, so a drain makes no node dirty;
+NEW_ADDR set in a hole's slot, so the block counts in i_blocks and
+valid_block_count from the write on; the bytes made the block's value by
+put_block/3, with no address and no block written; and the
 inode's size raised to at least Size and its mtime and ctime Time, in
 nanoseconds; or, for {setattr, Changes}, the inode given Changes at Time as
 change/4's setattr gives them, as a truncate's rewrite of the block
 holding its new size sets that size with the setattr's other attributes,
 so the move that publishes the size publishes them too. A slot no node holds gets the nodes on
 its path made; a block past the largest a file addresses fails {file,
-unmapped}, which the step that claimed the blocks refused first. A
+unmapped}, which the request's check of each slot refused first. A
 write that would take valid_block_count past the space the volume offers
 fails {space, full} (docs/design-f2fs.md, "The space a volume offers").
 An inline file converts to blocks in the write ("Directories"): Placed
 holds its block 0, which carries its bytes below the size, else the write
 fails {file, inline}. It answers {Altered, State1}, Altered the files whose
-data or size it changed: Ino, unless it placed no block and left the size.
+data or size it changed: Ino, unless no block's value changed and it left the size.
 """.
--spec write(state(), non_neg_integer(), [{non_neg_integer(), non_neg_integer()}],
+-spec write(state(), non_neg_integer(), [{non_neg_integer(), binary()}],
             non_neg_integer() | {setattr, attributes()}, non_neg_integer(), blocks()) ->
           stepped({[non_neg_integer()], state()}).
 write(State, Ino, Placed, Size, Time, Blocks) ->
@@ -1717,7 +1721,7 @@ written(State0, Ino, Placed, Size, Time, Blocks) ->
                     #{} ->
                         Dirty
                 end,
-    State = lists:foldl(fun({Block, Address}, S) -> place_block(S, Ino, Block, Address, Blocks) end,
+    State = lists:foldl(fun({Block, Bytes}, S) -> dirtied(S, Ino, Block, Bytes, Blocks) end,
                         Addressed, Placed),
     {inode, #{i_size := Old} = Inode} = maps:get(Ino, State#state.nodes),
     Stamp = {Time div 1000000000, Time rem 1000000000},
@@ -1743,11 +1747,20 @@ dirty_inode(State, Ino, Blocks) ->
     Inode = ok(erx_f2fs_codec:node_as(node_form(view(State), Ino, Ino, Blocks), inode, Ino, Ino, 0)),
     put_node(State, Ino, {inode, Inode}).
 
-%% File block Block of dirty inode Ino set to Address, through the slot
-%% held_slot/4 makes dirty.
-place_block(State0, Ino, Block, Address, Blocks) ->
-    {State, Owner, Index, _Old} = held_slot(State0, Ino, Block, Blocks),
-    ok(set_slot(State, Owner, Index, Address, Blocks)).
+%% State with file block Block of dirty inode Ino dirty, holding Value, a
+%% data block's bytes or a dentry block's slots: the slot held_slot/4
+%% makes dirty given NEW_ADDR when it holds a hole, so the block counts in
+%% i_blocks and valid_block_count from the step that makes it dirty, and
+%% within_space/2 judges it there; a slot holding an address, or a NEW_ADDR
+%% another writer left, keeps it, its count already taken. The one way a
+%% step makes a file block dirty (docs/design-f2fs.md, "Dirty file blocks").
+dirtied(State0, Ino, Block, Value, Blocks) ->
+    {State, Owner, Index, Address} = held_slot(State0, Ino, Block, Blocks),
+    Counted = case Address of
+                  ?ERX_F2FS_NULL_ADDR -> ok(set_slot(State, Owner, Index, ?ERX_F2FS_NEW_ADDR, Blocks));
+                  _ -> State
+              end,
+    put_block(Counted, {Owner, Index}, Value).
 
 -doc """
 What the next checkpoint must place, from State: the dirty nodes, each
@@ -2213,17 +2226,11 @@ empty_area() ->
     Slots = ?DENTRY_SLOTS,
     #{bitmap => <<0:Slots>>, entries => []}.
 
-%% State with block Block of directory Dir's dentries Edit(Area), dirty:
-%% the slot made, its nodes created when none holds it, NEW_ADDR set in a
-%% hole's slot, so the block counts from now on.
-edit_area(State0, Dir, Block, Edit, Blocks) ->
-    Area = area(State0, inode_of(State0, Dir), Block, Blocks),
-    {State, Owner, Index, Address} = held_slot(State0, Dir, Block, Blocks),
-    Counted = case Address of
-                  ?ERX_F2FS_NULL_ADDR -> ok(set_slot(State, Owner, Index, ?ERX_F2FS_NEW_ADDR, Blocks));
-                  _ -> State
-              end,
-    put_block(Counted, {Owner, Index}, Edit(Area)).
+%% State with block Block of directory Dir's dentries Edit(Area), dirty
+%% through dirtied/5: the slot made, its nodes created when none holds it.
+edit_area(State, Dir, Block, Edit, Blocks) ->
+    Area = area(State, inode_of(State, Dir), Block, Blocks),
+    dirtied(State, Dir, Block, Edit(Area), Blocks).
 
 %%% Nodes
 

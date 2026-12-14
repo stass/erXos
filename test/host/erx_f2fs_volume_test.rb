@@ -38,8 +38,8 @@ class ErxF2fsVolumeTest < Minitest::Test
 
   SEEDS = [
     Seed.new(fault: 'a write adopted without drawing its file a version', source: VOLUME,
-             anchor: '{ok, {Addresses, {Files, Written}}} -> {ok, Written, lists:zip(Addresses, Bytes), Files, Reply, Kept};',
-             replacement: '{ok, {Addresses, {_Files, Written}}} -> {ok, Written, lists:zip(Addresses, Bytes), [], Reply, Kept};',
+             anchor: '{ok, {Files, Written}} -> {ok, Written, Files, Reply, Kept};',
+             replacement: '{ok, {_Files, Written}} -> {ok, Written, [], Reply, Kept};',
              caught_by: 'a_files_version_follows_its_data_and_size_test'),
     Seed.new(fault: 'the cache never evicting', source: VOLUME,
              anchor: "    Answer = cached(Step, Cache, Effects),\n    erx_blk_cache:trim(Cache),\n",
@@ -73,14 +73,14 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: "a read taking a dirty node's committed block", source: CORE,
              anchor: 'node_form(#{dirty := Dirty}, Nid, Ino, _Blocks) when is_map_key(Nid, Dirty) ->',
              replacement: 'node_form(#{dirty := Dirty}, Nid, Ino, _Blocks) when is_map_key(Nid, Dirty), false ->',
-             caught_by: 'a_write_survives_fsync_unmount_and_every_cut_test_'),
+             caught_by: 'a_dirty_blocks_value_refers_into_no_larger_binary_test'),
     Seed.new(fault: "a checkpoint's phases written without the flush between them", source: VOLUME,
              anchor: 'fun(Phase, {ok, S}) -> flushed(written(Phase, KindOf, S));',
              replacement: 'fun(Phase, {ok, S}) -> written(Phase, KindOf, S);',
              caught_by: 'a_write_survives_fsync_unmount_and_every_cut_test_'),
     Seed.new(fault: "a write's first block merged over zeros, not the old bytes", source: REQUEST,
-             anchor: 'Merged = <<Head/binary, Bytes/binary, Tail/binary>>,',
-             replacement: 'Merged = <<0:(Lead * 8), Bytes/binary, Tail/binary>>,',
+             anchor: '{write, Ino, merged(First, Head, Bytes, Tail), max(Size, End)',
+             replacement: '{write, Ino, merged(First, <<0:(Lead * 8)>>, Bytes, Tail), max(Size, End)',
              caught_by: 'writes_read_back_across_checkpoints_test_'),
     Seed.new(fault: "a write reading the whole old block of an edge it keeps none of", source: REQUEST,
              anchor: '{ok, Bytes} ?= erx_f2fs_core:read(volume(Reader), Inode, From, Length, Blocks),',
@@ -117,8 +117,8 @@ class ErxF2fsVolumeTest < Minitest::Test
              replacement: '        false ?= not Raised andalso First > Size div ?BLOCK_SIZE andalso false andalso',
              caught_by: 'a_read_write_volume_appends_and_fills_gaps_with_zeros_test'),
     Seed.new(fault: "a truncate's kept block left with its tail", source: REQUEST,
-             anchor: 'Zeroed = <<Old/binary, 0:((?BLOCK_SIZE - Kept) * 8)>>,',
-             replacement: '{ok, Zeroed} ?= kept(Reader, Inode, Block * ?BLOCK_SIZE, ?BLOCK_SIZE, Blocks),',
+             anchor: 'merged(Block, Old, <<>>, <<0:((?BLOCK_SIZE - Kept) * 8)>>)',
+             replacement: '[{Block, element(2, kept(Reader, Inode, Block * ?BLOCK_SIZE, ?BLOCK_SIZE, Blocks))}]',
              caught_by: 'the_truncate_workload_reads_back_after_unmount_test_'),
     Seed.new(fault: 'a freed node left linked from its parent', source: CORE,
              anchor: "    {gone, unlinked(ok(set_node(Released, Nid, Ino, ?ERX_F2FS_NULL_ADDR, Blocks)), Ino, Parent, Blocks),\n",
@@ -147,10 +147,6 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: '-define(WRITE_BLOCKS, 64).',
              replacement: '-define(WRITE_BLOCKS, 65).',
              caught_by: 'a_write_reads_zeros_past_the_size_and_is_cut_at_64_blocks_test_'),
-    Seed.new(fault: 'a failed write leaving the volume running', source: VOLUME,
-             anchor: "        {error, eio} ->\n            {ended, {error, eio}, State}\n",
-             replacement: "        {error, eio} ->\n            {{error, eio}, State}\n",
-             caught_by: 'a_failed_write_or_flush_ends_the_volume_with_eio_test_'),
     Seed.new(fault: 'a failed fsync leaving the volume running', source: VOLUME,
              anchor: "        {ok, Synced} -> {ok, Synced};\n        {error, _} -> {ended, {error, eio}, State}",
              replacement: "        {ok, Synced} -> {ok, Synced};\n        {error, _} -> {{error, eio}, State}",
@@ -328,7 +324,7 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: "true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | Runs ++ DnodeWrites]),\n" \
                      '                              [{Commit, CommitBlock}]], Kinds, Recorded1};',
              replacement: 'true -> {ok, [lists:keysort(1, [{Commit, CommitBlock} | Runs ++ DnodeWrites])], Kinds, Recorded1};',
-             caught_by: 'a_one_block_files_fsync_is_a_record_of_two_writes_and_two_flushes_test'),
+             caught_by: 'a_one_block_files_fsync_is_a_record_of_three_writes_and_two_flushes_test'),
     Seed.new(fault: 'a read-only mount committing its replayed chain with the mount checkpoint', source: VOLUME,
              anchor: '{{ok, Core}, true} -> writable_core(State, Core);',
              replacement: '{{ok, Core}, _} -> writable_core(State, Core);',
@@ -341,7 +337,62 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: 'binary:part(Bytes, At * ?BLOCK_SIZE, min(Max, Count - At) * ?BLOCK_SIZE)}',
              replacement: 'binary:copy(binary:part(Bytes, At * ?BLOCK_SIZE, min(Max, Count - At) * ?BLOCK_SIZE))}',
              caught_by: 'a_joined_run_is_cut_into_requests_by_reference_test')
-  ].freeze
+  ]
+  # The passage of tried/2 that makes a write's blocks dirty, and the same passage writing
+  # them at the write's call, a drain of the file's dirty data in the write's own step
+  # written before the step is admitted:
+  # each fails the counting test of docs/design-f2fs.md, "Performance", named against it.
+  # GUARD limits the writes so written to truncates' rewrites.
+  WRITTEN_AT_CALL = <<-'ERL'.chomp
+    {Answer, Scanned} = pooled(fun(Pooled, Given) -> erx_f2fs_core:write(Pooled, Ino, Placed, Size, Time, Given) end,
+                               Core, State),
+    Kept = State#{core := Scanned},
+    case Answer of
+        {ok, {Files, Written}} -> {ok, Written, Files, Reply, Kept};
+  ERL
+  WRITTEN_NOW = <<-'ERL'.chomp
+    {Answer, Scanned} = pooled(fun(Pooled, Given) ->
+                                       case {Size, erx_f2fs_core:write(Pooled, Ino, Placed, Size, Time, Given)} of
+                                           {GUARD, {ok, {F, W}}} ->
+                                               case erx_f2fs_plan:drain(W, {file, Ino}, Given) of
+                                                   {ok, R, _K, D} -> put(seeded_runs, R), {ok, {F, D}};
+                                                   O -> O
+                                               end;
+                                           {_, O} -> O
+                                       end
+                               end, Core, State),
+    Runs = case erase(seeded_runs) of undefined -> []; Drained -> Drained end,
+    {ok, Kept} = written(Runs, kinds(Scanned, data), State#{core := Scanned}),
+    case Answer of
+        {ok, {Files, Written}} -> {ok, Written, Files, Reply, Kept};
+  ERL
+  RECORD_PHASES = <<-'ERL'.chomp
+                true -> {ok, [lists:keysort(1, [{Commit, pre_image(CommitBlock)} | Runs ++ DnodeWrites]),
+                              [{Commit, CommitBlock}]], Kinds, Recorded1};
+  ERL
+  SEEDS.push(
+    Seed.new(fault: "each write's blocks written at its call", source: VOLUME, anchor: WRITTEN_AT_CALL,
+             replacement: WRITTEN_NOW.sub('GUARD', '_'), caught_by: 'the_kv_fsync_sequence_cost_test_'),
+    Seed.new(fault: "each write's blocks written at its call", source: VOLUME, anchor: WRITTEN_AT_CALL,
+             replacement: WRITTEN_NOW.sub('GUARD', '_'), caught_by: 'the_checkpoint_periods_cost_test_'),
+    Seed.new(fault: "a truncate's block written at its call", source: VOLUME, anchor: WRITTEN_AT_CALL,
+             replacement: WRITTEN_NOW.sub('GUARD', '{setattr, _}'), caught_by: 'the_kv_fsync_sequence_cost_test_'),
+    Seed.new(fault: 'a drain merging each block again before it joins it', source: PLAN,
+             anchor: 'join(Values) -> iolist_to_binary([erx_f2fs_core:dirty_bytes(Value) || Value <- Values]).',
+             replacement: 'join(Values) -> iolist_to_binary([erx_f2fs_request:merge(erx_f2fs_core:dirty_bytes(Value), ' \
+                          '<<>>, <<>>) || Value <- Values]).',
+             caught_by: 'the_kv_fsync_sequence_cost_test_'),
+    Seed.new(fault: "a record's data blocks sent in its commit phase", source: PLAN, anchor: RECORD_PHASES,
+             replacement: RECORD_PHASES.sub(' | Runs ++ DnodeWrites]', ' | DnodeWrites]')
+                                       .sub('[{Commit, CommitBlock}]]', 'lists:keysort(1, [{Commit, CommitBlock} | Runs])]'),
+             caught_by: 'a_one_block_files_fsync_is_a_record_of_three_writes_and_two_flushes_test'),
+    Seed.new(fault: "a write's blocks parts of the merged range, not blocks of their own", source: REQUEST,
+             anchor: '{write, Ino, merged(First, Head, Bytes, Tail), max(Size, End)',
+             replacement: '{write, Ino, [{B, binary:part(<<Head/binary, Bytes/binary, Tail/binary>>, ' \
+                          '(B - First) * ?BLOCK_SIZE, ?BLOCK_SIZE)} || B <- lists:seq(First, Last)], max(Size, End)',
+             caught_by: 'a_dirty_blocks_value_refers_into_no_larger_binary_test')
+  )
+  SEEDS.freeze
 
   def test_eunit_cases_pass
     output, status = eunit({})
@@ -364,13 +415,14 @@ class ErxF2fsVolumeTest < Minitest::Test
   # erx_blk and erx_f2fs with the given sources replaced; the output and status. The 300 s
   # deadline is the bound on one run, below the longer timeouts some cases give EUnit, so a
   # hung case is killed without its verdict and fails the assertion on the output.
-  # The volume is always compiled again with TEST, which exports read_only_from/2, errno/1 and write_runs/2
-  # to the cases; replaced may seed it. That copy takes the replaced modules' flags, without
+  # The volume and the request are always compiled again with TEST, which exports
+  # read_only_from/2, errno/1, write_runs/2 and the request's merge/3 to the cases; replaced
+  # may seed them. That copy takes the replaced modules' flags, without
   # -Werror, while the applications' own build of the same file keeps -Werror.
   def eunit(replaced, only: nil)
     Dir.mktmpdir('erx-f2fs-volume-test') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS,
-                                replaced: { VOLUME => File.read(File.join(ROOT, VOLUME)) }.merge(replaced),
+                                replaced: [VOLUME, REQUEST].to_h { |path| [path, File.read(File.join(ROOT, path))] }.merge(replaced),
                                 defines: %w[TEST])
       ErlangBuild.capture_eunit({ 'ERX_F2FS_CORPUS' => CORPUS, 'ERX_DEPS_LOCK' => LOCK }, 'gtimeout', '-k', '10', '300',
                                 ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval', ErlangBuild.eunit_eval(ErlangBuild.eunit_spec([VOLUME_TESTS, DATA_CACHE_TESTS], only)),

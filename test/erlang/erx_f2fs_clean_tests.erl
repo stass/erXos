@@ -30,11 +30,12 @@ blocks as last written.
 -define(SEG, 512).
 -define(MIB_SECTORS, 2048).
 -define(ALLOWANCE, (64 bsl 20)).
--define(WARM_DATA, 1).
 %% The blocks one churn write overwrites at most, and the steps one request
 %% waits on at most before the driver calls the volume stuck.
 -define(RUN, 16).
 -define(STEPS, 4096).
+%% The blocks one write covers at most (erx_f2fs_request's ?WRITE_BLOCKS).
+-define(WRITE_BLOCKS, 64).
 %% The cleaning steps the driver runs between two requests at most.
 -define(BACKGROUND, 4).
 -define(FILES, 4).
@@ -140,22 +141,18 @@ churn(#{rand := Rand0} = World, Inos, FileBlocks, Count) ->
     churn(written(World#{rand := Rand3}, lists:nth(I, Inos), Blocks), Inos, FileBlocks, Count - Length).
 
 %% The world with file Ino's Blocks written afresh, each a block of a tag
-%% one past the tag it held.
+%% one past the tag it held, by writes of at most the 64 blocks the volume
+%% takes in one (docs/design-f2fs.md, "Operations"), each a step.
+written(World, Ino, Blocks) when length(Blocks) > ?WRITE_BLOCKS ->
+    {First, Rest} = lists:split(?WRITE_BLOCKS, Blocks),
+    written(written(World, Ino, First), Ino, Rest);
 written(#{model := Model} = World, Ino, Blocks) ->
     Tagged = [{Block, (maps:get({Ino, Block}, Model, 0) + 1) band 255} || Block <- Blocks],
     Size = (lists:max(Blocks) + 1) * ?BLOCK,
     Step = fun(State, B) ->
-                   case erx_f2fs_core:allocate(State, ?WARM_DATA, length(Tagged)) of
-                       {ok, Addresses, Claimed} ->
-                           Placed = lists:zip([Block || {Block, _} <- Tagged], Addresses),
-                           case erx_f2fs_core:write(Claimed, Ino, Placed, Size, 0, B) of
-                               {ok, {_Altered, Written}} ->
-                                   {ok, {ok, Written, [{A, pattern(Tag)} || {{_, Tag}, A} <- lists:zip(Tagged, Addresses)]}};
-                               Other ->
-                                   Other
-                           end;
-                       {error, enospc} ->
-                           no_room
+                   case erx_f2fs_core:write(State, Ino, [{Block, pattern(Tag)} || {Block, Tag} <- Tagged], Size, 0, B) of
+                       {ok, {_Altered, Written}} -> {ok, {ok, Written, []}};
+                       Other -> Other
                    end
            end,
     {ok, Done} = requested(World, Step, ?STEPS),
@@ -244,8 +241,14 @@ adopted(#{medium := Medium} = World, State, Writes) ->
     ?assert(erx_f2fs_core:free_count(State) >= erx_f2fs_plan:need(State)),
     World#{medium := put_all(Writes, Medium), state := State}.
 
+%% The world once State's checkpoint is on the medium. Its drain asks for
+%% the summary block of each segment a drained block's old address lies
+%% in, so its needs are bounded by the main area's segments beside a
+%% step's.
 checkpointed(#{state := State, medium := Medium} = World) ->
-    {ok, Plan, _Kinds, Committed} = erx_f2fs_cached:answered(State, fun(B) -> erx_f2fs_plan:checkpoint(State, ordinary, B) end, Medium, ?ROUNDS),
+    #{superblock := #{segment_count_main := Segments}} = erx_f2fs_core:view(State),
+    {ok, Plan, _Kinds, Committed} = erx_f2fs_cached:answered(State, fun(B) -> erx_f2fs_plan:checkpoint(State, ordinary, B) end,
+                                                              Medium, ?ROUNDS + Segments),
     adopted(World, Committed, erx_f2fs_plan:blocks(lists:append(Plan))).
 
 %%% Volumes

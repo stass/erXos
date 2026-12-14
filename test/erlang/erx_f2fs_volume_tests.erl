@@ -1262,19 +1262,140 @@ cuts(Medium, Journal, Check) -> indexed_cuts(Medium, Journal, fun(Crashed, _Phas
 since(Before, Journal) -> lists:nthtail(length(Before), Journal).
 
 %% A one-link file of one block, made, written and fsynced, its first
-%% fsync a record: two block writes of its commit block's address, the
-%% pre-image and the commit block, each followed by a flush, and no
-%% checkpoint, so the volume's version stays the mount checkpoint's.
-a_one_block_files_fsync_is_a_record_of_two_writes_and_two_flushes_test() ->
+%% fsync a record: the write writes nothing, and the record's first phase
+%% is the file's data block and the commit block's pre-image, two
+%% requests, then a flush, the commit block at the pre-image's address and
+%% a flush ("Dirty file blocks", "fsync"), and no checkpoint, so the
+%% volume's version stays the mount checkpoint's.
+a_one_block_files_fsync_is_a_record_of_three_writes_and_two_flushes_test() ->
     {Volume, Device} = start_on(fresh(), read_write),
     {_F, Handle} = file(Volume, root_of(Volume), <<"f">>),
-    ?assertEqual({ok, ?BLOCK, 0}, erx_f2fs_calls:write(Handle, 0, binary:copy(<<16#7e>>, ?BLOCK), Volume)),
+    Bytes = binary:copy(<<16#7e>>, ?BLOCK),
     {Mounted, Before} = gen_server:call(Device, journal),
+    ?assertEqual({ok, ?BLOCK, 0}, erx_f2fs_calls:write(Handle, 0, Bytes, Volume)),
+    {_Written, Wrote} = gen_server:call(Device, journal),
+    ?assertEqual([], since(Before, Wrote)),
     ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
     {Synced, Journal} = gen_server:call(Device, journal),
     stop(Volume),
-    ?assertMatch([{write, [{A, _}]}, flush, {write, [{A, _}]}, flush], since(Before, Journal)),
+    ?assertMatch([{write, [_]}, {write, [_]}, flush, {write, [_]}, flush], since(Before, Journal)),
+    [{write, [First]}, {write, [Second]}, flush, {write, [{Commit, _}]}, flush] = since(Before, Journal),
+    ?assertEqual([pre_image, {data, Bytes}], lists:sort([record_block(B, Commit, Bytes) || B <- [First, Second]])),
     ?assertEqual(version(Mounted), version(Synced)).
+
+record_block({_Address, Bytes}, _Commit, Bytes) -> {data, Bytes};
+record_block({Commit, _PreImage}, Commit, _Bytes) -> pre_image.
+
+%% dets's calls for one kv-fsync sample, an insert of a key and a value
+%% and a sync, as the history repository's
+%% bench-investigations/2026-12-14-kv-fsync-write-kinds traced them on a
+%% table of about 10 KiB, blocks 0 to 2: the insert's mark of the header,
+%% fsync and truncate of the free lists, then the sync's read and write
+%% of a slot pointer, its record, the free lists written at the end, the
+%% header and fsync ("Performance", the counting tests). Twenty
+%% samples on a 12 KiB file with no checkpoint due each make at most 6
+%% write requests of 8 blocks and 4 flushes, none of them between the two
+%% fsyncs: a record of block 0 and the inode's pre-image, its commit, a
+%% record of blocks 0 to 2 as one run and the pre-image, its commit
+%% ("Dirty file blocks", "Performance"). Each block of each write is
+%% merged once, 6 merges, and each drained block joined once, 4.
+the_kv_fsync_sequence_cost_test_() ->
+    {timeout, 120,
+     fun() ->
+             {Volume, Device} = start_on(fresh(), read_write),
+             {F, Handle} = file(Volume, root_of(Volume), <<"kv">>),
+             ?assertEqual({ok, 3 * ?BLOCK, 0}, erx_f2fs_calls:write(Handle, 0, binary:copy(<<16#11>>, 3 * ?BLOCK), Volume)),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+             Samples = 20,
+             {Counts, Joined} =
+                 joined_blocks(Volume,
+                               fun() ->
+                                       calls([{erx_f2fs_request, merge, 3}],
+                                             fun() -> [kv_sample(Volume, Device, F, Handle, S) || S <- lists:seq(1, Samples)] end)
+                               end),
+             {Costs, #{{erx_f2fs_request, merge, 3} := Merges}} = Counts,
+             ?debugFmt("kv-fsync samples, {requests, blocks, flushes, between the fsyncs}: ~p", [Costs]),
+             stop(Volume),
+             ?assertEqual([], [Cost || {Requests, Blocks, Flushes, Between} = Cost <- Costs,
+                                       Requests > 6 orelse Blocks > 8 orelse Flushes > 4 orelse Between =/= []]),
+             ?assertEqual(6 * Samples, Merges),
+             ?assertEqual(4 * Samples, Joined)
+     end}.
+
+%% One sample of dets's calls (the_kv_fsync_sequence_cost_test_) on file
+%% F, the bytes it writes moving with Sample: {Requests, Blocks, Flushes,
+%% Between}, Between what the medium saw between the two fsyncs.
+kv_sample(Volume, Device, F, Handle, Sample) ->
+    {_, Before} = gen_server:call(Device, journal),
+    ?assertMatch({ok, 4, 8}, erx_f2fs_calls:write(Handle, 8, <<Sample:32>>, Volume)),
+    ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+    {_, Synced} = gen_server:call(Device, journal),
+    ?assertEqual(ok, set_attrs({node, F}, #{size => 10314}, Volume)),
+    ?assertMatch({ok, <<_:64>>}, erx_f2fs_calls:read(Handle, 4248, 8, Volume)),
+    ?assertMatch({ok, 8, _}, erx_f2fs_calls:write(Handle, 4248, <<Sample:64>>, Volume)),
+    ?assertMatch({ok, 141, _}, erx_f2fs_calls:write(Handle, 9784, binary:copy(<<Sample>>, 141), Volume)),
+    ?assertMatch({ok, 336, 10314}, erx_f2fs_calls:write(Handle, 10314, binary:copy(<<16#f1>>, 336), Volume)),
+    ?assertMatch({ok, 312, 0}, erx_f2fs_calls:write(Handle, 0, binary:copy(<<16#4e>>, 312), Volume)),
+    {_, Written} = gen_server:call(Device, journal),
+    ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+    {_, After} = gen_server:call(Device, journal),
+    Sampled = since(Before, After),
+    {length([W || {write, _} = W <- Sampled]), lists:sum([length(Blocks) || {write, Blocks} <- Sampled]),
+     length([flush || flush <- Sampled]), since(Synced, Written)}.
+
+%% Fun's answer, and the blocks erx_f2fs_plan:join/1 joined in Volume
+%% while it ran: join/1 is the one place a drain joins blocks, so the
+%% blocks it is handed are the blocks drained.
+joined_blocks(Volume, Fun) ->
+    Join = {erx_f2fs_plan, join, 1},
+    {module, _} = code:ensure_loaded(erx_f2fs_plan),
+    1 = erlang:trace_pattern(Join, true, [local]),
+    1 = erlang:trace(Volume, true, [call]),
+    Answer = try
+                 Fun()
+             after
+                 erlang:trace(Volume, false, [call]),
+                 erlang:trace_pattern(Join, false, [local])
+             end,
+    Ref = erlang:trace_delivered(Volume),
+    receive {trace_delivered, Volume, Ref} -> ok end,
+    {Answer, joined(0)}.
+
+joined(Count) ->
+    receive
+        {trace, _Pid, call, {erx_f2fs_plan, join, [Values]}} -> joined(Count + length(Values))
+    after 0 -> Count
+    end.
+
+%% How many times each of MFAs is called while Fun runs, by any process,
+%% beside Fun's answer.
+calls(MFAs, Fun) ->
+    [{module, M} = code:ensure_loaded(M) || {M, _F, _A} <- MFAs],
+    [erlang:trace_pattern(MFA, true, [call_count]) || MFA <- MFAs],
+    try
+        Answer = Fun(),
+        {Answer, maps:from_list([{MFA, element(2, erlang:trace_info(MFA, call_count))} || MFA <- MFAs])}
+    after
+        [erlang:trace_pattern(MFA, false, [call_count]) || MFA <- MFAs]
+    end.
+
+%% Every dirty data block's value is its own 4 KiB binary, referring into
+%% no larger one, whatever the write that made it: a write of 64 blocks
+%% from inside a block, one inside a block, and a truncate's block
+%% ("Dirty file blocks": the merge builds each value afresh).
+a_dirty_blocks_value_refers_into_no_larger_binary_test() ->
+    {Volume, _Device} = start_on(fresh(), read_write),
+    {F, Handle} = file(Volume, root_of(Volume), <<"f">>),
+    Large = binary:copy(<<16#5a>>, 64 * ?BLOCK),
+    {ok, Wrote, 100} = erx_f2fs_calls:write(Handle, 100, Large, Volume),
+    ?assertEqual(64 * ?BLOCK - 100, Wrote),
+    ?assertMatch({ok, 10, _}, erx_f2fs_calls:write(Handle, 70 * ?BLOCK + 7, binary:copy(<<1>>, 10), Volume)),
+    ?assertEqual(ok, set_attrs({node, F}, #{size => 30 * ?BLOCK + 9}, Volume)),
+    Values = [Value || {_Slot, data, _Ino, Value} <- erx_f2fs_core:file_blocks(maps:get(core, erx_f2fs_calls:state(Volume)), data)],
+    stop(Volume),
+    ?assertEqual(31, length(Values)),
+    ?assertEqual([], [{byte_size(V), binary:referenced_byte_size(V)} || V <- Values,
+                                                                        binary:referenced_byte_size(V) =/= ?BLOCK]).
 
 %% A record is durable without a checkpoint: a volume stopped after an
 %% fsync's record, with no checkpoint after it, leaves a medium whose next
@@ -1627,7 +1748,7 @@ medium_at(Device, Time) ->
 
 %% A light steady load, one 100-byte write a second to one file for a
 %% minute, with a checkpoint each period's worth of writes, as the timer
-%% takes one: the blocks written and the flushes in that minute, at the
+%% takes one, the block dirty until each ("Dirty file blocks"): the blocks written and the flushes in that minute, at the
 %% 30 s period and at f2fs_checkpoint_period_ms, each no more than
 %% docs/design-f2fs.md, "Performance", states for those periods, 30 s
 %% and 5 s.
@@ -1638,8 +1759,8 @@ the_checkpoint_periods_cost_test_() ->
                       || Seconds <- [30, ?ERX_F2FS_CHECKPOINT_PERIOD_MS div 1000]],
              ?debugFmt("blocks written and flushes a minute, by period in s: ~p", [Costs]),
              ?assertMatch([{30, {Blocks30, Flushes30}}, {5, {Blocks5, Flushes5}}]
-                            when Blocks30 =< 76 andalso Flushes30 =< 4
-                                 andalso Blocks5 =< 156 andalso Flushes5 =< 24, Costs)
+                            when Blocks30 =< 18 andalso Flushes30 =< 4
+                                 andalso Blocks5 =< 108 andalso Flushes5 =< 24, Costs)
      end}.
 
 %% The blocks written and the flushes of steady_load_cost/1's minute at a
@@ -2116,8 +2237,8 @@ a_write_reads_zeros_past_the_size_and_is_cut_at_64_blocks_test_() ->
 %% head only or a partial tail only reads that edge's block, one with both
 %% reads both, and one inside a single block reads it once; a write from
 %% the start of the block holding the size to past the size reads none,
-%% the edge it keeps lying past the size. The step writes exactly the
-%% blocks the write covers, each holding the file's old bytes wherever the
+%% the edge it keeps lying past the size. The step makes dirty exactly
+%% the blocks the write covers, each holding the file's old bytes wherever the
 %% write does not cover them and zeros past the size.
 a_write_reads_only_the_partial_edges_it_keeps_test_() ->
     {timeout, 300,
@@ -2522,14 +2643,14 @@ data_version(Volume, Node) ->
     Drawn.
 
 %% A write the medium refuses, or a flush it fails, ends the volume with
-%% eio, and every later request answers eio.
+%% eio, and every later request answers eio: a file's write writes
+%% nothing, and its fsync's record drains it ("Dirty file blocks").
 a_failed_write_or_flush_ends_the_volume_with_eio_test_() ->
     {timeout, 300,
      fun() ->
              {Medium, Path, _Mounted, _File} = writable_file(fun any_size/1),
-             Write = fun(Handle, Volume) -> erx_f2fs_calls:write(Handle, 0, <<"x">>, Volume) end,
              Fsync = fun(Handle, Volume) ->
-                             {ok, 1, 0} = Write(Handle, Volume),
+                             {ok, 1, 0} = erx_f2fs_calls:write(Handle, 0, <<"x">>, Volume),
                              erx_f2fs_calls:fsync(Handle, Volume)
                      end,
              [begin
@@ -2543,7 +2664,7 @@ a_failed_write_or_flush_ends_the_volume_with_eio_test_() ->
                                                after 5000 -> {Failing, running}
                                                end),
                   ?assertEqual({error, eio}, erx_f2fs_calls:read(Handle, 0, 1, Volume))
-              end || {Failing, Request} <- [{write, Write}, {flush, Fsync}]],
+              end || {Failing, Request} <- [{write, Fsync}, {flush, Fsync}]],
              ok
      end}.
 
@@ -3925,9 +4046,15 @@ filled(Core, G, Block, Left, Read) ->
             Core;
         true ->
             {ok, Addresses, Claimed} = erx_f2fs_core:allocate(Core, ?COLD_DATA, ?SECTION_BLOCKS),
-            {_Altered, Set} = Read(fun(Given) ->
-                               erx_f2fs_core:write(Claimed, nid(G), [{Block, lists:last(Addresses)}],
-                                                   (Block + 1) * ?BLOCK, 0, Given)
+            Set = Read(fun(Given) ->
+                               case erx_f2fs_core:write(Claimed, nid(G), [{Block, <<0:(?BLOCK * 8)>>}],
+                                                        (Block + 1) * ?BLOCK, 0, Given) of
+                                   {ok, {_Altered, Dirty}} ->
+                                       [{{Owner, Index}, data, _, _}] = erx_f2fs_core:file_blocks(Dirty, {file, nid(G)}),
+                                       erx_f2fs_core:drained(Dirty, Owner, Index, lists:last(Addresses), Given);
+                                   Other ->
+                                       Other
+                               end
                        end),
             filled(Set, G, Block + 1, Left, Read)
     end.

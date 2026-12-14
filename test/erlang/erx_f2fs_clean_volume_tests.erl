@@ -80,7 +80,7 @@ a_request_that_changes_only_holds_reads_no_free_count_test() ->
     erx_f2fs_volume_tests:stop(Volume).
 
 %% A cleaning step that fails a check, here over a section whose SSA block
-%% names for each valid block the slot after its own, passes the section
+%% names for each of a's blocks the slot after its own, passes the section
 %% over: the volume adopts the state the step answers, so the next steps
 %% choose other victims, and the section stays passed over until it is
 %% free.
@@ -92,7 +92,7 @@ a_failed_cleaning_step_passes_its_section_over_test_() ->
              {ok, #{entries := Entries, entry_type := Type}} =
                  erx_f2fs_codec:summary_block(maps:get(Ssa + Section, Blocks)),
              Shifted = erx_f2fs_codec:encode_summary_block(
-                         [E#{ofs_in_node := I + 1} || #{ofs_in_node := I} = E <- Entries], Type),
+                         [shifted(E) || E <- Entries], Type),
              {Volume, _Device} = erx_f2fs_volume_tests:start_on({Partition, Blocks#{Ssa + Section => Shifted}},
                                                                 read_write),
              erx_f2fs_calls:replace_state(Volume, fun(#{core := Core} = S) ->
@@ -255,6 +255,13 @@ one_partial_section(Image) ->
     ?assertEqual(ok, erx_f2fs_volume:unmount(Volume)),
     {Medium, _} = gen_server:call(Device, journal),
     {Medium, Section, Ssa}.
+
+%% A summary entry naming the slot after its own, unless it is the root's:
+%% the drain that writes a's first blocks writes the root's dentry block
+%% before them in the same section, and the walk to a must still find
+%% that block's owner.
+shifted(#{nid := ?ERX_F2FS_ROOT_INO} = Entry) -> Entry;
+shifted(#{ofs_in_node := I} = Entry) -> Entry#{ofs_in_node := I + 1}.
 
 %% Core with whole sections taken by the cold data log until the cleaner is
 %% due, none of their blocks valid.

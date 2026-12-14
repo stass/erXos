@@ -39,22 +39,23 @@ class ErxF2fsHarnessTest < Minitest::Test
   BACKEND = 'test/erlang/erx_f2fs_backend_volume.erl'
   CLEAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_clean.erl'
 
-  # A write's state adopted before its blocks are written: the step answers with its slots
-  # set and its blocks held back, and the next checkpoint sends them with its last block, past
-  # the flush that should cover them. The medium ends whole, so only a cut that keeps the
-  # last block and loses a data sector shows the slot naming a block its write never reached.
+  # A drain's data runs held back from the first phase of the plan that holds them to its
+  # last, the checkpoint's copy of its pack or a record's commit block: sent with that last
+  # block, past the flush that should cover them. The medium ends whole, so only a cut that
+  # keeps the last block and loses a data sector shows a slot naming a block its drain never
+  # reached.
   HELD_DATA = [
-    Edit.new(anchor: "    case written(Writes, kinds(Core, data), State) of\n        {ok, State1} -> {Reply, State1\#{core := Core}};",
-             replacement: "    put(seeded_held, case get(seeded_held) of undefined -> Writes; H -> H ++ Writes end),\n" \
-                          "    case {ok, State} of\n        {ok, State1} -> {Reply, State1\#{core := Core}};"),
     Edit.new(anchor: "                     end, {ok, State}, Plan) of",
-             replacement: "                     end, {ok, State}, case erase(seeded_held) of\n" \
-                          "                         undefined -> Plan;\n" \
-                          "                         Held -> lists:droplast(Plan) ++ [Held ++ lists:last(Plan)]\n" \
+             replacement: "                     end, {ok, State}, case Plan of\n" \
+                          "                         [First | Later] when Later =/= [] ->\n" \
+                          "                             {Data, Rest} = lists:partition(fun({A, _}) -> maps:get(A, Drained, none) =:= data end, First),\n" \
+                          "                             [Rest | lists:droplast(Later)] ++ [Data ++ lists:last(Later)];\n" \
+                          "                         _ ->\n" \
+                          "                             Plan\n" \
                           "                     end) of")
   ].freeze
   SEEDS = [
-    Seed.new(fault: 'an address installed before its write is answered',
+    Seed.new(fault: "a drain's data sent past the flush that should cover it",
              source: VOLUME, edits: HELD_DATA, caught_by: 'no_stale_block_after_a_cut_test_',
              failure: /cut_failed.*failure =>\s*\{read_only,/m),
     # The format's superblocks written with the body, so a cut of the second phase that keeps

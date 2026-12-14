@@ -739,9 +739,8 @@ a_write_stays_within_the_space_the_volume_offers_test_() ->
              Space = Valid + 2,
              State0 = state(Mounted#{checkpoint := Header#{user_block_count := Space}}, Medium),
              Write = fun(State, Slots) ->
-                             {ok, Addresses, Claimed} = erx_f2fs_core:allocate(State, ?WARM_DATA, length(Slots)),
-                             erx_f2fs_cached:answered(Claimed, fun(B) -> erx_f2fs_core:write(Claimed, ?ERX_F2FS_ROOT_INO,
-                                                                lists:zip(Slots, Addresses), 0, 0, B) end,
+                             erx_f2fs_cached:answered(State, fun(B) -> erx_f2fs_core:write(State, ?ERX_F2FS_ROOT_INO,
+                                                                [{S, block_of(0)} || S <- Slots], 0, 0, B) end,
                                   Medium, ?ROUNDS)
                      end,
              {ok, {_, Full}} = Write(State0, [1, 2]),
@@ -1183,9 +1182,14 @@ created(Cache, State, Files, Medium) ->
 
 %% State with block Block of file Ino written at a fresh address.
 written_block(Cache, State, Ino, Block, Medium) ->
-    {ok, [Address], Claimed} = erx_f2fs_core:allocate(State, ?WARM_DATA, 1),
-    Write = fun(S, B) -> erx_f2fs_core:write(S, Ino, [{Block, Address}], (Block + 1) * ?BLOCK, 0, B) end,
-    {{ok, {_, Written}}, _} = erx_f2fs_cached:pooled(Cache, Claimed, Write, Medium, ?ROUNDS),
+    Write = fun(S, B) ->
+                    {ok, {_, Dirty}} = erx_f2fs_core:write(S, Ino, [{Block, block_of($w)}], (Block + 1) * ?BLOCK, 0, B),
+                    case erx_f2fs_plan:drain(Dirty, {file, Ino}, B) of
+                        {ok, _Runs, _Kinds, Drained} -> {ok, Drained};
+                        Other -> Other
+                    end
+            end,
+    {{ok, Written}, _} = erx_f2fs_cached:pooled(Cache, State, Write, Medium, ?ROUNDS),
     Written.
 
 %% How many times each of MFAs is called while Fun runs, by any process.
@@ -1339,11 +1343,10 @@ scanned_write(Partition, Medium, Ino) ->
         erx_f2fs_cached:answered(State, fun(B) -> erx_f2fs_core:inode(Mounted, Ino, B) end, Medium, ?ROUNDS),
     First = byte_size(Array) div 4,
     Blocks = [First, First + 2 * ?ERX_F2FS_ADDRS_PER_BLOCK],
-    {ok, Addresses, Claimed} = erx_f2fs_core:allocate(State, ?WARM_DATA, length(Blocks)),
     Runs = counters:new(1, []),
     Size = (lists:last(Blocks) + 1) * ?BLOCK,
     Write = fun(S, B) ->
-                    case erx_f2fs_core:write(S, Ino, lists:zip(Blocks, Addresses), Size, 0, B) of
+                    case erx_f2fs_core:write(S, Ino, [{Block, block_of($s)} || Block <- Blocks], Size, 0, B) of
                         {need, _} = Need ->
                             Need;
                         Answer ->
@@ -1358,7 +1361,7 @@ scanned_write(Partition, Medium, Ino) ->
                    maps:from_list([{A, maps:get(A, Medium, <<0:(?BLOCK * 8)>>)} || A <- Wanted])
            end,
     put(read, #{}),
-    Answer = erx_f2fs_cached:pooled(erx_f2fs_cached:cache(Mounted), Claimed, Write, Read, ?ROUNDS),
+    Answer = erx_f2fs_cached:pooled(erx_f2fs_cached:cache(Mounted), State, Write, Read, ?ROUNDS),
     erase(read),
     Answer.
 
