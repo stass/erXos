@@ -75,6 +75,10 @@ class ErxNetFrameTest < Minitest::Test
       'Sum = bnot erx_bytes:inet_csum(0, [<<4:4, 5:4, Tos, 0:16, IdFrag:32, Ttl, Proto>>, Src, Dst]) band 16#ffff,',
       'runs_give_the_bytes_of_their_segments_test'
     ],
+    # Two interfaces holding a gateway in subnets of one mask: the later-published one wins,
+    # so a rogue lease in another interface's subnet takes root's route-add gateways.
+    on_link_tie_to_the_latest: ['erx_net_frame', '{ok, Stamp} -> Stamp;', '{ok, Stamp} -> -Stamp;',
+                                'on_link_tie_goes_to_the_first_published_subnet_test'],
     run_push_on_every_frame: ['erx_net_frame', 'Flags band bnot (?TH_PUSH bor ?TH_FIN).', 'Flags band bnot ?TH_FIN.',
                               'runs_give_the_bytes_of_their_segments_test'],
     run_tail_a_piece_short: ['erx_net_frame', 'payload = Rest}.', 'payload = tl(Rest)}.',

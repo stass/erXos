@@ -60,7 +60,8 @@ class ErxNetAddrRouteTest < Minitest::Test
     # A choice of interface by the least specific address.
     the_least_specific_address: [
       :erx_net_tables_tests, 'erx_net_frame',
-      ['case lists:reverse(lists:keysort(1, Holding)) of', 'case lists:keysort(1, Holding) of'],
+      ['[{-Plen, subnet_stamp(Subnet, Plen, Ifname, Routes), Ifname}',
+       '[{Plen, subnet_stamp(Subnet, Plen, Ifname, Routes), Ifname}'],
       /the_gateways_interface_is_the_most_specific_address/
     ],
     # A manual key that includes the interface: two interfaces both claim one prefix.

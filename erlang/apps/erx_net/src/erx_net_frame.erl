@@ -370,15 +370,31 @@ among several, as FreeBSD's `ifa_ifwithnet` chooses it (sys/net/if.c:1933-2015),
 pid of its incarnation; `none` when no address's subnet holds it, even when a route on
 the link reaches it, which FreeBSD's `ifa_ifwithroute` falls back to
 (sys/net/route.c:296-311) and erXos does not (docs/design-network-stack.md, "Which
-interface").
+interface"). Between interfaces whose addresses hold it in subnets of one mask, the one
+that published its route of that subnet first wins, as the route table ranks the two
+rows (erx_net_route) and as `ifa_ifwithnet` keeps its first match, so an address a later
+lease puts in another interface's subnet does not take that subnet's gateways.
 """.
 -spec on_link(<<_:32>>, snapshot()) -> {ok, pid()} | none.
-on_link(Gateway, #{ifs := Ifs, addrs := Addrs}) ->
-    Holding = [{Plen, Ifname} || #{addr := <<_:32>> = Addr, plen := Plen, ifname := Ifname} <- Addrs,
-                                 erx_net_addr:masked(Addr, Plen) =:= erx_net_addr:masked(Gateway, Plen)],
-    case lists:reverse(lists:keysort(1, Holding)) of
-        [{_, Ifname} | _] -> {ok, maps:get(pid, maps:get(Ifname, Ifs))};
+on_link(Gateway, #{ifs := Ifs, addrs := Addrs, routes := Routes}) ->
+    %% Ranked by the longest mask, then by the stamp of the subnet's route. An interface
+    %% whose subnet route the snapshot lacks ranks last among its mask's: `unpublished`,
+    %% an atom, sorts after every integer stamp.
+    Holding = lists:sort([{-Plen, subnet_stamp(Subnet, Plen, Ifname, Routes), Ifname}
+                          || #{addr := <<_:32>> = Addr, plen := Plen, ifname := Ifname} <- Addrs,
+                             Subnet <- [erx_net_addr:masked(Addr, Plen)],
+                             Subnet =:= erx_net_addr:masked(Gateway, Plen)]),
+    case Holding of
+        [{_, _, Ifname} | _] -> {ok, maps:get(pid, maps:get(Ifname, Ifs))};
         [] -> none
+    end.
+
+%% The stamp of interface Ifname's own route of its subnet Subnet/Plen: the moment it first
+%% published a route of that prefix.
+subnet_stamp(Subnet, Plen, Ifname, Routes) ->
+    case erx_net_route:stamp({Subnet, Plen, Ifname}, Routes) of
+        {ok, Stamp} -> Stamp;
+        none -> unpublished
     end.
 
 -doc "The pid of the incarnation of interface Ifname a snapshot holds.".

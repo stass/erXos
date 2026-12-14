@@ -2587,7 +2587,12 @@ sees its own address change in the step that makes it.
 **Which interface.** The network domain chooses the interface as
 FreeBSD's `ifa_ifwithnet` does (`sys/net/if.c:1933-2015`): the one
 with an address whose subnet holds the gateway, the most specific mask
-winning. A gateway that no address's subnet holds is refused with
+winning, and between two subnets of one mask the first match, which in
+erXos is the interface that published its route of that subnet first,
+as the route table ranks the two rows ([Addresses and
+routes](#addresses-and-routes)); so an address a later lease puts in
+another interface's subnet does not take that subnet's gateways. A
+gateway that no address's subnet holds is refused with
 `enetunreach`, even one a route on the link reaches, such as the host
 route a lease with a /32 address installs to its router: FreeBSD's
 `ifa_ifwithroute` (`sys/net/route.c:268-318`) falls back to a route

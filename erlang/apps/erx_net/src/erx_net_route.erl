@@ -47,7 +47,7 @@ path again when that generation moves (docs/design-network-stack.md,
 pid of the interface incarnation that wrote it (`published()`).
 """.
 
--export([new/0, put/3, delete/2, delete_interface/2, lookup/2, lookup/3, exact/4,
+-export([new/0, put/3, delete/2, delete_interface/2, lookup/2, lookup/3, exact/4, stamp/2,
          generation/1, rows/1, destination/3]).
 
 -export_type([row/0, source/0, published/0, key/0, table/0]).
@@ -162,6 +162,14 @@ exact(Prefix, Plen, Gateway, #{rows := Rows, index := Index}) when is_binary(Pre
                    Gateway =:= any orelse G =:= Gateway] of
         [] -> none;
         Candidates -> {ok, best(Candidates)}
+    end.
+
+-doc "The stamp of the row of Key, or `none` when the table holds no such row.".
+-spec stamp(key(), table()) -> {ok, stamp()} | none.
+stamp(Key, #{rows := Rows}) ->
+    case Rows of
+        #{Key := {Stamp, _}} -> {ok, Stamp};
+        #{} -> none
     end.
 
 -doc "The count of changes to the table's rows, not the configuration generation.".

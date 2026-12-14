@@ -601,3 +601,28 @@ template_cache_and_irregular_runs_test() ->
     {resolve, Held} = erx_net_frame:address(Path#{link := neighbour}, none, [Whole]),
     ?assertEqual([iolist_to_binary(P) || P <- erx_net_frame:cut(Whole)],
                  [iolist_to_binary(P) || P <- Held]).
+
+%% The interface that carries a gateway is the one whose address's subnet holds it, the most
+%% specific mask winning; between two addresses of one subnet on two interfaces, as a rogue
+%% lease of an address in another interface's subnet makes, the interface whose subnet route
+%% was published first, as the route table ranks the two rows and as FreeBSD's
+%% `ifa_ifwithnet` keeps its first match (sys/net/if.c:1956-2013). Neither the interfaces'
+%% names nor their addresses' order decides.
+on_link_tie_goes_to_the_first_published_subnet_test() ->
+    Eth0 = spawn(fun() -> ok end),
+    Eth1 = spawn(fun() -> ok end),
+    Snap = fun(Eth0Stamp, Eth1Stamp) ->
+                   erx_net_frame:snapshot(
+                     [iface(eth0, Eth0, ?MAC0, #{}), iface(eth1, Eth1, ?MAC1, #{})],
+                     [{Eth0, 1, addr(eth0, v4("10.0.0.5"), 24)},
+                      {Eth1, 1, addr(eth1, v4("10.0.0.6"), 24)},
+                      {Eth1, 2, addr(eth1, v4("10.0.0.130"), 25)}],
+                     [{Eth0, Eth0Stamp, (route(eth0, v4("10.0.0.0"), 24, none))#{source := connected}},
+                      {Eth1, Eth1Stamp, (route(eth1, v4("10.0.0.0"), 24, none))#{source := connected}},
+                      {Eth1, Eth1Stamp, (route(eth1, v4("10.0.0.128"), 25, none))#{source := connected}}])
+           end,
+    ?assertEqual({ok, Eth0}, erx_net_frame:on_link(v4("10.0.0.1"), Snap(1, 2))),
+    ?assertEqual({ok, Eth1}, erx_net_frame:on_link(v4("10.0.0.1"), Snap(2, 1))),
+    %% A longer mask wins whatever the order, and no address's subnet is none.
+    ?assertEqual({ok, Eth1}, erx_net_frame:on_link(v4("10.0.0.200"), Snap(1, 2))),
+    ?assertEqual(none, erx_net_frame:on_link(v4("10.9.0.1"), Snap(1, 2))).
