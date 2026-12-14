@@ -180,7 +180,32 @@ class ErxF2fsPlanTest < Minitest::Test
              anchor: '#{nodes => map_size(Nodes), file_blocks => map_size(FileBlocks), chain => Chain}.',
              replacement: '#{nodes => map_size(Nodes), file_blocks => map_size(maps:filter(fun(_, V) -> not is_binary(V) end, FileBlocks)), ' \
                           'chain => Chain}.',
-             case_name: 'the_charge_stays_within_a_segment_and_bounds_the_walk_test')
+             case_name: 'the_charge_stays_within_a_segment_and_bounds_the_walk_test'),
+    Seed.new(fault: "a record's room checked before its nodes take their section", file: PLAN,
+             anchor: 'case erx_f2fs_core:room(Recorded1, step) of',
+             replacement: 'case erx_f2fs_core:room(Drained, step) of',
+             case_name: 'a_record_crossing_both_logs_section_ends_takes_two_sections_test'),
+    Seed.new(fault: "the room rule's need counting the dentry blocks alone", file: PLAN,
+             anchor: 'taken(State, ?WARM_DATA, Files)',
+             replacement: 'taken(State, ?WARM_DATA, length(erx_f2fs_core:file_blocks(State, all)) - ' \
+                          'length(erx_f2fs_core:file_blocks(State, data)))',
+             case_name: 'need_counts_what_the_allocator_and_the_mount_take_test_'),
+    Seed.new(fault: "a file's blocks drained in its owners' nid order", file: CORE,
+             anchor: '    Ordered = [{{Ino, node_offset(Node), Index, Nid}, {Slot,',
+             replacement: '    Ordered = [{{Ino, Nid, Index}, {Slot,',
+             case_name: 'a_drain_follows_file_order_through_a_files_node_tree_test'),
+    Seed.new(fault: 'a drain joining each block onto its run', file: PLAN,
+             anchor: '{[{First, join([Value || {_Address, _Kind, Value} <- Run])}',
+             replacement: '{[{First, << <<(join([Value]))/binary>> || {_Address, _Kind, Value} <- Run >>}',
+             case_name: 'a_drain_joins_each_run_once_test'),
+    Seed.new(fault: "a freed node's dirty file blocks kept", file: CORE,
+             anchor: 'blocks = maps:filter(fun({Owner, _}, _) -> Owner =/= Nid end, FileBlocks)}.',
+             replacement: 'blocks = FileBlocks}.',
+             case_name: 'a_truncate_drops_the_dirty_blocks_it_cuts_off_test'),
+    Seed.new(fault: "a cleared slot's dirty file block kept", file: CORE,
+             anchor: 'Dropped = S#state{blocks = maps:remove({Owner, Index}, FileBlocks)},',
+             replacement: 'Dropped = S#state{blocks = FileBlocks},',
+             case_name: 'a_truncate_drops_the_dirty_blocks_it_cuts_off_test')
   ].freeze
 
   def test_eunit_cases_pass

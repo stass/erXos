@@ -75,8 +75,8 @@ class ErxF2fsVolumeTest < Minitest::Test
              replacement: 'node_form(#{dirty := Dirty}, Nid, Ino, _Blocks) when is_map_key(Nid, Dirty), false ->',
              caught_by: 'a_write_survives_fsync_unmount_and_every_cut_test_'),
     Seed.new(fault: "a checkpoint's phases written without the flush between them", source: VOLUME,
-             anchor: 'fun(Phase, {ok, S}) -> flushed(written(Phase, Kinds, S));',
-             replacement: 'fun(Phase, {ok, S}) -> written(Phase, Kinds, S);',
+             anchor: 'fun(Phase, {ok, S}) -> flushed(written(Phase, KindOf, S));',
+             replacement: 'fun(Phase, {ok, S}) -> written(Phase, KindOf, S);',
              caught_by: 'a_write_survives_fsync_unmount_and_every_cut_test_'),
     Seed.new(fault: "a write's first block merged over zeros, not the old bytes", source: REQUEST,
              anchor: 'Merged = <<Head/binary, Bytes/binary, Tail/binary>>,',
@@ -332,7 +332,15 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: 'a read-only mount committing its replayed chain with the mount checkpoint', source: VOLUME,
              anchor: '{{ok, Core}, true} -> writable_core(State, Core);',
              replacement: '{{ok, Core}, _} -> writable_core(State, Core);',
-             caught_by: 'a_read_only_mount_serves_the_replayed_records_test')
+             caught_by: 'a_read_only_mount_serves_the_replayed_records_test'),
+    Seed.new(fault: 'every drained block admitted to the cache as a dentry block', source: VOLUME,
+             anchor: 'maps:get(Address, Drained, data))',
+             replacement: 'maps:get(Address, maps:map(fun(_, _) -> dentry end, Drained), dentry))',
+             caught_by: 'a_drained_data_block_enters_the_cache_as_data_test'),
+    Seed.new(fault: "a drain's run copied into each request cut from it", source: VOLUME,
+             anchor: 'binary:part(Bytes, At * ?BLOCK_SIZE, min(Max, Count - At) * ?BLOCK_SIZE)}',
+             replacement: 'binary:copy(binary:part(Bytes, At * ?BLOCK_SIZE, min(Max, Count - At) * ?BLOCK_SIZE))}',
+             caught_by: 'a_joined_run_is_cut_into_requests_by_reference_test')
   ].freeze
 
   def test_eunit_cases_pass
@@ -356,7 +364,7 @@ class ErxF2fsVolumeTest < Minitest::Test
   # erx_blk and erx_f2fs with the given sources replaced; the output and status. The 300 s
   # deadline is the bound on one run, below the longer timeouts some cases give EUnit, so a
   # hung case is killed without its verdict and fails the assertion on the output.
-  # The volume is always compiled again with TEST, which exports read_only_from/2 and errno/1
+  # The volume is always compiled again with TEST, which exports read_only_from/2, errno/1 and write_runs/2
   # to the cases; replaced may seed it. That copy takes the replaced modules' flags, without
   # -Werror, while the applications' own build of the same file keeps -Werror.
   def eunit(replaced, only: nil)

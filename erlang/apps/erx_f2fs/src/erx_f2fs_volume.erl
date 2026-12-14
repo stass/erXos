@@ -135,7 +135,7 @@ counter that can draw no more fails the mount, or refuses the step, eio.
 -export([adopt/1, step/3, release/4, info/2]).
 
 -ifdef(TEST).
--export([read_only_from/2, errno/1]).
+-export([read_only_from/2, errno/1, write_runs/2]).
 -endif.
 
 -include("generated/erx_abi.hrl").

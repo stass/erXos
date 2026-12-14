@@ -3314,6 +3314,45 @@ inode_patch(Node, Change) ->
             erx_f2fs_core:put_node(Core, Ino, {inode, Change(Inode)})
     end.
 
+%% A drained data block enters the cache as data, the kind the plan's
+%% drain names it (erx_f2fs_plan:drain/3), and a dentry block as dentry:
+%% with f's block dirty in the volume's core over the block a write wrote,
+%% the next checkpoint drains it beside the root's dentry block, and a
+%% volume whose data share keeps no block holds only the dentry block's
+%% entry, then reads f's block back.
+a_drained_data_block_enters_the_cache_as_data_test() ->
+    {ok, Volume, _Device} = start_on(fresh(), read_write, #{shares => ?NO_DATA_SHARE}),
+    {F, Handle} = file(Volume, root_of(Volume), <<"f">>),
+    ?assertEqual({ok, ?BLOCK, 0}, erx_f2fs_calls:write(Handle, 0, binary:copy(<<$w>>, ?BLOCK), Volume)),
+    Dirty = binary:copy(<<$y>>, ?BLOCK),
+    #{core := Core} = erx_f2fs_calls:replace_state(Volume, fun(#{core := C} = S) ->
+                                                                   S#{core := erx_f2fs_core:put_block(C, {nid(F), 0}, Dirty)}
+                                                           end),
+    %% The warm data log, log 1 of the six.
+    Start = lists:nth(2, erx_f2fs_core:logs(Core)),
+    Drained = lists:enumerate(Start, [Kind || {_Slot, Kind, _Ino, _Value} <- erx_f2fs_core:file_blocks(Core, all)]),
+    ?assertEqual([dentry, data], [Kind || {_, Kind} <- Drained]),
+    ok = erx_f2fs_volume:checkpoint(Volume, #{freeze => false}),
+    Cached = erx_f2fs_volume:call(Volume, {apply, fun(#{cache := Cache} = S) ->
+                                                          {[A || {A, _, _} <- erx_blk_cache:entries(Cache)], S}
+                                                  end}),
+    ?assertEqual([dentry], [Kind || {Address, Kind} <- Drained, lists:member(Address, Cached)]),
+    ?assertEqual({ok, Dirty}, erx_f2fs_calls:read(Handle, 0, ?BLOCK, Volume)),
+    ok = erx_f2fs_volume:unmount(Volume).
+
+%% write_runs/2 cuts a run a drain joined into requests of at most Max
+%% blocks, each a part of the run, never a copy, and joins the single
+%% blocks after it at contiguous addresses: a five-block run at 10 with
+%% Max 2, then blocks at 15 and 16.
+a_joined_run_is_cut_into_requests_by_reference_test() ->
+    Block = fun(Byte) -> binary:copy(<<Byte>>, ?BLOCK) end,
+    Run = iolist_to_binary([Block(Byte) || Byte <- lists:seq(1, 5)]),
+    Requests = erx_f2fs_volume:write_runs([{10, Run}, {15, Block(6)}, {16, Block(7)}], 2),
+    ?assertEqual([{10, 2}, {12, 2}, {14, 1}, {15, 2}], [{First, Count} || {First, Count, _} <- Requests]),
+    ?assertEqual(iolist_to_binary([Run, Block(6), Block(7)]), iolist_to_binary([Bytes || {_, _, Bytes} <- Requests])),
+    {Parts, _Joined} = lists:split(3, Requests),
+    ?assertEqual([byte_size(Run)], lists:usort([binary:referenced_byte_size(Bytes) || {_, _, Bytes} <- Parts])).
+
 %% The nid of Node, for a crafted patch of the core or a match on what a
 %% mount lists.
 nid(Node) -> erx_f2fs_core:ref_nid(Node).

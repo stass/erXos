@@ -531,6 +531,97 @@ a_read_answers_dirty_blocks_before_their_addresses_test() ->
            end,
     ?assertEqual([{ok, block_of($a)}, {ok, block_of(0)}, {ok, block_of($d)}], [Read(0), Read(1), Read(Past)]).
 
+%% Within one file a drain follows file order, not its owners' nids: a
+%% block in the inode's slots, one under the first direct node and one
+%% under the first direct node below the first indirect node, whose nodes
+%% a write made before the first direct node's, so they hold smaller
+%% nids. The owners' footer offsets, 0, 1 and 4, number the nodes in the
+%% order of the file blocks they map.
+a_drain_follows_file_order_through_a_files_node_tree_test() ->
+    {F, {State0, Cache, Medium}} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    {inode, #{addresses := Addresses}} = proplists:get_value(F, maps:get(nodes, erx_f2fs_core:epoch(State0))),
+    Past = byte_size(Addresses) div 4,
+    State1 = written_block(Cache, State0, F, Past + 2 * ?ERX_F2FS_ADDRS_PER_BLOCK, Medium),
+    State2 = written_block(Cache, State1, F, Past, Medium),
+    #{nodes := Nodes} = erx_f2fs_core:epoch(State2),
+    {inode, #{i_nid := [Direct, _, Indirect | _]}} = proplists:get_value(F, Nodes),
+    {indirect, [Below | _], _Footer} = proplists:get_value(Indirect, Nodes),
+    ?assert(Below < Direct),
+    {State, _, _} = World = lists:foldl(fun({Slot, Byte, Over}, W) -> dirty_block(W, Slot, block_of(Byte), Over) end,
+                                        {State2, Cache, Medium},
+                                        [{{Below, 0}, $i, written}, {{Direct, 0}, $d, written}, {{F, 0}, $f, hole}]),
+    ?assertEqual([{F, 0}, {Direct, 0}, {Below, 0}], [Slot || {Slot, _, _, _} <- erx_f2fs_core:file_blocks(State, {file, F})]),
+    Start = lists:nth(?WARM_DATA + 1, erx_f2fs_core:logs(State)),
+    {Runs, _Kinds, _Drained} = drain(World, {file, F}),
+    ?assertEqual([{Start, iolist_to_binary([block_of($f), block_of($d), block_of($i)])}], Runs).
+
+%% A drain joins each run of contiguous addresses once, reading each
+%% drained block's bytes once: the four blocks of two_files/0, one run.
+%% join/1 is the one place a drain joins blocks, so its count is the
+%% count of joins.
+a_drain_joins_each_run_once_test() ->
+    {_A, _B, _Direct, World} = two_files(),
+    Join = {erx_f2fs_plan, join, 1},
+    Bytes = {erx_f2fs_core, dirty_bytes, 1},
+    ?assertEqual(#{Join => 1, Bytes => 4}, calls([Join, Bytes], fun() -> drain(World, all) end)).
+
+%% A truncate, its setattr and its prune, drops the dirty file blocks it
+%% cuts off, so no drain places them: the one in an inode slot it clears
+%% (cleared) and the one under the direct node it frees (forget); it
+%% keeps the one it leaves.
+a_truncate_drops_the_dirty_blocks_it_cuts_off_test() ->
+    {F, {State0, Cache, Medium}} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    {inode, #{addresses := Addresses}} = proplists:get_value(F, maps:get(nodes, erx_f2fs_core:epoch(State0))),
+    State1 = written_block(Cache, State0, F, byte_size(Addresses) div 4, Medium),
+    {inode, #{i_nid := [Direct | _]}} = proplists:get_value(F, maps:get(nodes, erx_f2fs_core:epoch(State1))),
+    Dirty = lists:foldl(fun({Slot, Byte, Over}, W) -> dirty_block(W, Slot, block_of(Byte), Over) end,
+                        {State1, Cache, Medium},
+                        [{{F, 0}, $k, hole}, {{F, 1}, $c, hole}, {{Direct, 0}, $d, written}]),
+    {State, _, _} = pruned(changed(Dirty, [{setattr, F, #{size => ?BLOCK}}]), F, 1),
+    ?assertEqual([{{F, 0}, data, F, block_of($k)}], erx_f2fs_core:file_blocks(State, data)).
+
+%% A record whose drained data block is the last of the warm data log's
+%% section and whose inode is the last of the warm node log's takes two
+%% free sections, one for each log, and the room rule admits it only
+%% where it leaves need + 2 (docs/design-f2fs.md, "The room rule"): from
+%% need + 4 free sections it leaves need + 2, and from need + 3 the fsync
+%% checkpoints, though its facts route it to a record. The volume is
+%% fragmented(), so the cold node log, which no need counts, takes the
+%% sections between within user_block_count.
+a_record_crossing_both_logs_section_ends_takes_two_sections_test() ->
+    {F, Fragmented} = fragmented(),
+    %% f's inode dirty, as the owner of a dirty block's slot must be.
+    {State0, Cache, Medium} = changed(Fragmented, [{setattr, F, #{mode => 8#600}}]),
+    #{volume := Volume} = erx_f2fs_core:epoch(State0),
+    DataAtEnd = to_tail(State0, ?WARM_DATA, 1, Volume),
+    AtEnds = to_tail(DataAtEnd, ?WARM_NODE, 1, Volume),
+    {Base, _, _} = dirty_block({AtEnds, Cache, Medium}, {F, 0}, block_of($f), written),
+    {ok, _Plan, Probe} = fsync_plan({Base, Cache, Medium}, F),
+    ?assertEqual(erx_f2fs_core:free_count(Base) - 2, erx_f2fs_core:free_count(Probe)),
+    Need = erx_f2fs_plan:need(Probe),
+    Leaving = fun(Free) ->
+                      Taken = erx_f2fs_core:free_count(Base) - Free,
+                      {lists:foldl(fun(_, S) -> to_tail(S, ?COLD_NODE, 0, Volume) end, Base, lists:seq(1, Taken)),
+                       Cache, Medium}
+              end,
+    {ok, _, Recorded} = fsync_plan(Leaving(Need + 4), F),
+    ?assertEqual({Need, Need + 2}, {erx_f2fs_plan:need(Recorded), erx_f2fs_core:free_count(Recorded)}),
+    Short = Leaving(Need + 3),
+    ?assertMatch({_, record}, route(Short, F)),
+    ?assertEqual(checkpoint, fsync_plan(Short, F)).
+
+%% The small volume with file f made and committed, holding one block in
+%% each section the warm data log passed until about ten free sections
+%% were left, as a fragmented volume holds its blocks: few free sections
+%% and few valid blocks, so taking sections stays within
+%% user_block_count, which the record decision checks.
+fragmented() ->
+    {F, {State0, Cache, Medium}} = made(world(small()), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    #{volume := Volume} = erx_f2fs_core:epoch(State0),
+    Spread = lists:foldl(fun(Block, S) -> to_tail(written_block(Cache, S, F, Block, Medium), ?WARM_DATA, 0, Volume) end,
+                         State0, lists:seq(0, erx_f2fs_core:free_count(State0) - 10)),
+    {F, committed({Spread, Cache, Medium})}.
+
 %% set_slot clears a block's valid bit only when the block's summary names
 %% the slot it clears: a crafted second slot of the root naming the root's
 %% dentry block, its i_blocks counting both slots, cleared, leaves the
@@ -950,7 +1041,7 @@ room_words() ->
 %% the section the warm node log is in, over random churns of a volume with
 %% sections of one segment and of one with sections of two whose logs share
 %% sections in pairs: logs moved on, sections drained to none, nodes and
-%% dentry blocks dirtied and chains charged.
+%% dentry and data blocks dirtied and chains charged.
 need_counts_what_the_allocator_and_the_mount_take_test_() ->
     [{Name, {timeout, 120, fun() -> churned_need(Image) end}} || {Name, Image} <- [{"one segment a section", small()},
                                                                                {"two segments a section", wide(small())}]].
@@ -984,26 +1075,31 @@ churned(State, Root, Mounted) ->
                2 -> rand:uniform(Free + 1) - 1
            end,
     Drained = drained(Moved, Left, Mounted),
+    %% The warm data log moved on within its section, which draining leaves
+    %% at its start, so the file blocks can cross the section's end.
+    Placed = to_tail(Drained, ?WARM_DATA, rand:uniform(tail(Drained, ?WARM_DATA, Mounted)), Mounted),
     %% An empty epoch; one whose nodes and chain end within two blocks of
     %% the warm node log's section end; or one at random. Dirty nodes from
     %% 1000 on, which the dentry blocks name, exist from two nodes on.
     Chain = rand:uniform(250) - 1,
     Epoch = case rand:uniform(3) of
                 1 -> empty;
-                2 -> max(2, tail(Drained, ?WARM_NODE, Mounted) - Chain + rand:uniform(4) - 3);
+                2 -> max(2, tail(Placed, ?WARM_NODE, Mounted) - Chain + rand:uniform(4) - 3);
                 3 -> rand:uniform(300) + 1
             end,
     case Epoch of
         empty ->
-            Drained;
+            Placed;
         Nodes ->
             Dentries = lists:foldl(fun(Block, S) -> erx_f2fs_core:put_block(S, {1000, Block}, []) end,
-                                   dirtied(Drained, Nodes, Root), lists:seq(1, rand:uniform(64) - 1)),
-            erx_f2fs_core:recorded(Dentries, ?ERX_F2FS_ROOT_INO, [], Chain, false)
+                                   dirtied(Placed, Nodes, Root), lists:seq(1, rand:uniform(64) - 1)),
+            Data = lists:foldl(fun(Block, S) -> erx_f2fs_core:put_block(S, {1000, Block}, block_of($x)) end,
+                               Dentries, lists:seq(64, 62 + rand:uniform(300))),
+            erx_f2fs_core:recorded(Data, ?ERX_F2FS_ROOT_INO, [], Chain, false)
     end.
 
 %% need/1 as the allocator and the mount compute it block by block: the
-%% sections allocate/3 takes for the charge's dentry blocks and nodes, and
+%% sections allocate/3 takes for the charge's file blocks and nodes, and
 %% those it takes for the nodes and the chain in the warm node log, with
 %% one more when the mount's position rule, over the live blocks of the
 %% log's section and the blocks the walk reads, the chain and the block
@@ -1011,9 +1107,9 @@ churned(State, Root, Mounted) ->
 %% they cannot take it.
 block_by_block_need(State) ->
     Free = erx_f2fs_core:free_count(State),
-    #{nodes := Nodes, file_blocks := Dentries, chain := Chain} = erx_f2fs_core:charge(State),
-    Running = case erx_f2fs_core:allocate(State, ?WARM_DATA, Dentries) of
-                  {ok, _, WithDentries} -> erx_f2fs_core:allocate(WithDentries, ?WARM_NODE, Nodes);
+    #{nodes := Nodes, file_blocks := Files, chain := Chain} = erx_f2fs_core:charge(State),
+    Running = case erx_f2fs_core:allocate(State, ?WARM_DATA, Files) of
+                  {ok, _, WithFiles} -> erx_f2fs_core:allocate(WithFiles, ?WARM_NODE, Nodes);
                   {error, enospc} -> {error, enospc}
               end,
     Mount = case erx_f2fs_core:allocate(State, ?WARM_NODE, Nodes + Chain) of
@@ -1094,6 +1190,7 @@ written_block(Cache, State, Ino, Block, Medium) ->
 
 %% How many times each of MFAs is called while Fun runs, by any process.
 calls(MFAs, Fun) ->
+    [{module, M} = code:ensure_loaded(M) || {M, _F, _A} <- MFAs],
     [erlang:trace_pattern(MFA, true, [call_count]) || MFA <- MFAs],
     try
         Fun(),
@@ -1317,9 +1414,11 @@ the_decision_over_every_combination_of_the_facts_test() ->
     ?assert(lists:any(Admits, Combinations)).
 
 %% A fresh volume mounted read-write: its state, a cache and its medium.
-world() ->
-    {_Partition, Medium} = Fresh = fresh(),
-    {ok, Mounted} = mount(Fresh),
+world() -> world(fresh()).
+
+%% Image mounted read-write: its state, a cache and its medium.
+world({_Partition, Medium} = Image) ->
+    {ok, Mounted} = mount(Image),
     {state(Mounted, Medium), erx_f2fs_cached:cache(Mounted), Medium}.
 
 %% Change's answer, and the world with it made.
@@ -1458,8 +1557,12 @@ a_freed_node_keeps_its_file_from_a_record_test() ->
     ?assertMatch({#{freed := true}, checkpoint}, route(pruned(Written, F), F)).
 
 %% The world with file Ino's blocks freed from block 0 on, a step at a time.
-pruned(World, Ino) ->
-    case change(World, {prune, Ino, 0}) of
+pruned(World, Ino) -> pruned(World, Ino, 0).
+
+%% The world with file Ino's blocks freed from block From on, a step at a
+%% time.
+pruned(World, Ino, From) ->
+    case change(World, {prune, Ino, From}) of
         {done, Pruned} -> Pruned;
-        {more, Pruned} -> pruned(Pruned, Ino)
+        {more, Pruned} -> pruned(Pruned, Ino, From)
     end.
