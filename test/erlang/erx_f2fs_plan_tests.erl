@@ -398,7 +398,7 @@ a_dirty_dentry_block_goes_to_the_warm_data_log_test() ->
                                                          ?ERX_F2FS_NULL_ADDR, B) end, Medium, ?ROUNDS),
     #{superblock := #{segs_per_sec := S}} = Mounted,
     ?assertNot(lists:member((Old - main(Mounted)) div ?SEG div S, erx_f2fs_core:free_sections(Cleared))),
-    State = erx_f2fs_core:put_block(State0, {?ERX_F2FS_ROOT_INO, 0}, Dentries),
+    State = erx_f2fs_core:put_block(State0, {?ERX_F2FS_ROOT_INO, 0}, {dentry, Dentries}),
     {Plan, Committed} = checkpoint(State, Medium),
     check_plan(Mounted, State, Plan, Committed),
     Main = main(Mounted),
@@ -431,7 +431,7 @@ dirty_block({State, Cache, Medium}, {Owner, Index} = Slot, Bytes, Over) ->
                   written ->
                       State
               end,
-    {erx_f2fs_core:put_block(Counted, Slot, Bytes), Cache, Medium}.
+    {erx_f2fs_core:put_block(Counted, Slot, {data, Bytes}), Cache, Medium}.
 
 %% World's drain of Which: {Runs, Kinds, Drained}.
 drain({State, Cache, Medium}, Which) ->
@@ -592,6 +592,21 @@ a_truncate_drops_the_dirty_blocks_it_cuts_off_test() ->
     {State, _, _} = pruned(changed(Dirty, [{setattr, F, #{size => ?BLOCK}}]), F, 1),
     ?assertEqual([{{F, 0}, data, F, block_of($k)}], erx_f2fs_core:file_blocks(State, data)).
 
+%% A dirty file block's kind is held with the block, not read from its
+%% file's inode: a dentry block of the root's under a direct node drains
+%% as a dentry block, and no data drain takes it, while the root's inode
+%% is not dirty.
+a_dirty_blocks_kind_is_held_with_it_test() ->
+    {_Partition, Medium} = Image = fresh(),
+    {ok, Mounted} = mount(Image),
+    Root = ?ERX_F2FS_ROOT_INO,
+    Direct = {direct, <<0:(?ERX_F2FS_ADDRS_PER_BLOCK * 32)>>,
+              #{nid => 4, ino => Root, flag => 1 bsl ?ERX_F2FS_NODE_MARK_BITS, cp_ver => 0, next_blkaddr => 0}},
+    State = erx_f2fs_core:put_block(erx_f2fs_core:put_node(state(Mounted, Medium), 4, Direct), {4, 0}, {dentry, empty_dentries()}),
+    ?assertEqual([], [Nid || {Nid, inode, _Ino} <- maps:get(nodes, erx_f2fs_core:dirty(State))]),
+    ?assertEqual([{{4, 0}, dentry, Root, empty_dentries()}], erx_f2fs_core:file_blocks(State, all)),
+    ?assertEqual([], erx_f2fs_core:file_blocks(State, data)).
+
 %% An overwrite of a block whose slot holds an address in a direct node
 %% outside the inode, clean since a checkpoint, makes that direct node
 %% dirty in the write's own step, and a drain then leaves the charge less
@@ -684,7 +699,7 @@ dirty_held(State, #{superblock := #{main_blkaddr := Main}}) ->
     #{nodes := Nodes, nat := Nat, summaries := Summaries} = erx_f2fs_core:epoch(State),
     Logs = [(A - Main) div ?SEG || A <- erx_f2fs_core:logs(State)],
     Parts = {maps:from_list(Nodes),
-             maps:from_list([{Slot, Value} || {Slot, _, _, Value} <- erx_f2fs_core:file_blocks(State, all)]),
+             maps:from_list([{Slot, {Kind, Bytes}} || {Slot, Kind, _, Bytes} <- erx_f2fs_core:file_blocks(State, all)]),
              maps:from_list(Nat),
              maps:from_list([{Segno, list_to_tuple(S)} || {Segno, S} <- Summaries, not lists:member(Segno, Logs)])},
     erts_debug:flat_size(Parts) * 8 + lists:sum([binary:referenced_byte_size(B) || B <- binaries(Parts),
@@ -874,7 +889,7 @@ a_write_stays_within_the_space_the_volume_offers_test_() ->
 
 %% The epoch's charge stays within one segment's blocks, the least a section
 %% holds, and the walk's bound is that charge: an epoch of 512 dirty nodes
-%% and dentry blocks has room, one more block has none.
+%% has room, and one more dentry block or data block has none.
 the_charge_stays_within_a_segment_and_bounds_the_walk_test() ->
     {_Partition, Medium} = Fresh = fresh(),
     {ok, #{root := Root} = Mounted} = mount(Fresh),
@@ -883,8 +898,8 @@ the_charge_stays_within_a_segment_and_bounds_the_walk_test() ->
     ?assertEqual(erx_f2fs_core:charge_bound(), erx_f2fs_mount:walk_blocks()),
     ?assert(erx_f2fs_core:room(dirtied(State, 512, Root), step)),
     ?assertNot(erx_f2fs_core:room(dirtied(State, 513, Root), step)),
-    ?assertNot(erx_f2fs_core:room(erx_f2fs_core:put_block(dirtied(State, 512, Root), {1000, 0}, empty_dentries()), step)),
-    ?assertNot(erx_f2fs_core:room(erx_f2fs_core:put_block(dirtied(State, 512, Root), {1000, 1}, block_of(0)), step)),
+    ?assertNot(erx_f2fs_core:room(erx_f2fs_core:put_block(dirtied(State, 512, Root), {1000, 0}, {dentry, empty_dentries()}), step)),
+    ?assertNot(erx_f2fs_core:room(erx_f2fs_core:put_block(dirtied(State, 512, Root), {1000, 1}, {data, block_of(0)}), step)),
     ?assertNot(erx_f2fs_core:changed(State)),
     ?assert(erx_f2fs_core:changed(dirtied(State, 1, Root))).
 
@@ -905,7 +920,7 @@ the_room_rule_leaves_need_and_two_more_for_a_step_test() ->
     ?assertEqual({false, true}, Admits(drained(Clean, 1, Mounted))),
     Dentry = erx_f2fs_core:put_block(erx_f2fs_core:put_node(to_tail(drained(State, 3, Mounted), ?WARM_DATA, 1, Mounted),
                                                            ?ERX_F2FS_ROOT_INO, {inode, Root}),
-                                        {?ERX_F2FS_ROOT_INO, 0}, empty_dentries()),
+                                        {?ERX_F2FS_ROOT_INO, 0}, {dentry, empty_dentries()}),
     ?assertEqual(1, erx_f2fs_plan:need(Dentry)),
     ?assertEqual({true, true}, Admits(Dentry)),
     Node = dirtied(to_tail(drained(State, 4, Mounted), ?WARM_NODE, 1, Mounted), 1, Root),
@@ -1137,7 +1152,7 @@ room_words() ->
     {{ok, {{made, Ino, _}, _, Made}}, _} =
         erx_f2fs_cached:pooled(Cache, state(Mounted, Medium),
                                fun(S, B) -> erx_f2fs_core:change(S, create(), 0, B) end, Medium, ?ROUNDS),
-    Epoch = erx_f2fs_core:recorded(erx_f2fs_core:put_block(dirtied(Made, 128, Root), {1000, 0}, empty_dentries()),
+    Epoch = erx_f2fs_core:recorded(erx_f2fs_core:put_block(dirtied(Made, 128, Root), {1000, 0}, {dentry, empty_dentries()}),
                                    Ino, [], 96, false),
     Room = {erx_f2fs_core, room, 2},
     #{Room := {Calls, Words}} =
@@ -1212,9 +1227,9 @@ churned(State, Root, Mounted) ->
             File = Root#{i_mode := ?ERX_F2FS_MODE_REG bor 8#644, footer := Footer#{nid := 1000, ino := 1000}},
             Dirtied = erx_f2fs_core:put_node(dirtied(Placed, Nodes, Root), 1000, {inode, File}),
             Dentries = lists:foldl(fun(Block, S) ->
-                                           erx_f2fs_core:put_block(S, {?ERX_F2FS_ROOT_INO, Block}, empty_dentries())
+                                           erx_f2fs_core:put_block(S, {?ERX_F2FS_ROOT_INO, Block}, {dentry, empty_dentries()})
                                    end, Dirtied, lists:seq(1, rand:uniform(64) - 1)),
-            Data = lists:foldl(fun(Block, S) -> erx_f2fs_core:put_block(S, {1000, Block}, block_of($x)) end,
+            Data = lists:foldl(fun(Block, S) -> erx_f2fs_core:put_block(S, {1000, Block}, {data, block_of($x)}) end,
                                Dentries, lists:seq(64, 62 + rand:uniform(300))),
             erx_f2fs_core:recorded(Data, ?ERX_F2FS_ROOT_INO, [], Chain, false)
     end.

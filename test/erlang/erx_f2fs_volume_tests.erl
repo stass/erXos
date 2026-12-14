@@ -1530,23 +1530,35 @@ calls(MFAs, Fun) ->
         [erlang:trace_pattern(MFA, false, [call_count]) || MFA <- MFAs]
     end.
 
-%% Every dirty data block's value is its own 4 KiB binary, referring into
-%% no larger one, whatever the write that made it: a write of 64 blocks
-%% from inside a block, one inside a block, and a truncate's block
-%% ("Dirty file blocks": the merge builds each value afresh).
-a_dirty_blocks_value_refers_into_no_larger_binary_test() ->
+%% No binary a dirty value holds refers into a larger one, so a cached
+%% block the cache drops is not kept alive behind it ("The volume state"):
+%% g's inode, clean since a checkpoint, made dirty again by a chmod from
+%% its block as the cache holds it, its address array kept as read; and
+%% f's data blocks, from a write of 64 blocks from inside a block, one
+%% inside a block, and a truncate's block.
+a_dirty_value_refers_into_no_larger_binary_test() ->
     {Volume, _Device} = start_on(fresh(), read_write),
+    {G, GHandle} = file(Volume, root_of(Volume), <<"g">>),
+    ?assertEqual({ok, ?BLOCK, 0}, erx_f2fs_calls:write(GHandle, 0, binary:copy(<<7>>, ?BLOCK), Volume)),
+    ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+    ?assertEqual(ok, set_attrs({node, G}, #{mode => 8#600}, Volume)),
     {F, Handle} = file(Volume, root_of(Volume), <<"f">>),
     Large = binary:copy(<<16#5a>>, 64 * ?BLOCK),
     {ok, Wrote, 100} = erx_f2fs_calls:write(Handle, 100, Large, Volume),
     ?assertEqual(64 * ?BLOCK - 100, Wrote),
     ?assertMatch({ok, 10, _}, erx_f2fs_calls:write(Handle, 70 * ?BLOCK + 7, binary:copy(<<1>>, 10), Volume)),
     ?assertEqual(ok, set_attrs({node, F}, #{size => 30 * ?BLOCK + 9}, Volume)),
-    Values = [Value || {_Slot, data, _Ino, Value} <- erx_f2fs_core:file_blocks(maps:get(core, erx_f2fs_calls:state(Volume)), data)],
+    Core = maps:get(core, erx_f2fs_calls:state(Volume)),
     stop(Volume),
-    ?assertEqual(31, length(Values)),
-    ?assertEqual([], [{byte_size(V), binary:referenced_byte_size(V)} || V <- Values,
-                                                                        binary:referenced_byte_size(V) =/= ?BLOCK]).
+    ?assertMatch({inode, _}, proplists:get_value(nid(G), maps:get(nodes, erx_f2fs_core:epoch(Core)))),
+    Blocks = [Bytes || {_Slot, data, _Ino, Bytes} <- erx_f2fs_core:file_blocks(Core, data)],
+    ?assertEqual(31, length(Blocks)),
+    Held = Blocks ++ [V || {_Nid, Value} <- maps:get(nodes, erx_f2fs_core:epoch(Core)), V <- node_binaries(Value)],
+    ?assertEqual([], [{byte_size(B), binary:referenced_byte_size(B)} || B <- Held,
+                                                                        binary:referenced_byte_size(B) > byte_size(B)]).
+
+node_binaries({inode, Inode}) -> [V || _Field := V <- Inode, is_binary(V)];
+node_binaries({_Kind, Words, _Footer}) -> [Words].
 
 %% A record is durable without a checkpoint: a volume stopped after an
 %% fsync's record, with no checkpoint after it, leaves a medium whose next
@@ -3652,7 +3664,7 @@ a_drained_data_block_enters_the_cache_as_data_test() ->
     ?assertEqual({ok, ?BLOCK, 0}, erx_f2fs_calls:write(Handle, 0, binary:copy(<<$w>>, ?BLOCK), Volume)),
     Dirty = binary:copy(<<$y>>, ?BLOCK),
     #{core := Core} = erx_f2fs_calls:replace_state(Volume, fun(#{core := C} = S) ->
-                                                                   S#{core := erx_f2fs_core:put_block(C, {nid(F), 0}, Dirty)}
+                                                                   S#{core := erx_f2fs_core:put_block(C, {nid(F), 0}, {data, Dirty})}
                                                            end),
     %% The warm data log, log 1 of the six.
     Start = lists:nth(2, erx_f2fs_core:logs(Core)),
@@ -3802,7 +3814,7 @@ a_rename_takes_the_kind_from_the_inode_test() ->
                                      #{ino := ENid} -> Entry#{file_type := ?ERX_F2FS_FT_REG_FILE};
                                      #{} -> Entry
                                  end || Entry <- Entries],
-                      erx_f2fs_core:put_block(Core, {RootNid, 0}, erx_f2fs_codec:encode_dentry_block(Area#{entries := Typed}))
+                      erx_f2fs_core:put_block(Core, {RootNid, 0}, {dentry, erx_f2fs_codec:encode_dentry_block(Area#{entries := Typed})})
               end,
     {Volume, _Device} = start_on(crafted(Base, Retyped), read_write),
     Links = fun(Node) -> {ok, #{nlink := N}} = erx_f2fs_calls:getattr(Node, Volume), N end,

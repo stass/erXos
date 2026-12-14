@@ -602,8 +602,8 @@ slot_form(Key, Slot, Kind, Dirty, Data) ->
     end.
 
 %% A dirty file block's form, from the block a drain writes.
-dirty_form(data, Block) -> Block;
-dirty_form(dentry, Block) -> ok(erx_f2fs_codec:dentry_block(Block)).
+dirty_form(data, {_Held, Block}) -> Block;
+dirty_form(dentry, {_Held, Block}) -> ok(erx_f2fs_codec:dentry_block(Block)).
 
 data_addresses(Slots) ->
     lists:usort([Address || {_Nid, _Index, Address} <- Slots, real(Address)]).
@@ -861,11 +861,13 @@ counters. Only this module builds or changes it.
 
 -doc """
 A dirty file block's value (docs/design-f2fs.md, "Dirty file blocks"):
-the 4 KiB a drain writes, a directory's dentry block encoded or a
-regular file's data block, a binary of its own that refers into no
-larger one (put_block/3). Its kind is its file's (file_kind/2).
+its kind, read once from its file's mode as it is made dirty, and the 4 KiB a
+drain writes, a directory's dentry block encoded or a regular file's
+data block, a binary of its own that refers into no larger one
+(put_block/3). The kind travels with the bytes, so a drain never asks
+the file's inode, which need not be dirty, what the block is.
 """.
--type block_value() :: <<_:32768>>.
+-type block_value() :: {data | dentry, <<_:32768>>}.
 
 -doc """
 What the next checkpoint writes, from State: the tables, the six logs'
@@ -1404,7 +1406,7 @@ widest(Super) ->
     Summary = ones(erx_f2fs_summary_entry, ?ERX_F2FS_SUMMARY_ENTRY_SIZE),
     #{nodes => [{Nid, unshared({inode, Inode})},
                 {Nid, unshared({direct, <<-1:(?ERX_F2FS_ADDRS_PER_BLOCK * 32)>>, Footer})}],
-      blocks => [{{Nid, ?ERX_F2FS_ADDRS_PER_BLOCK}, unshared_binary(<<-1:(?BLOCK_SIZE * 8)>>)}],
+      blocks => [{{Nid, ?ERX_F2FS_ADDRS_PER_BLOCK}, {dentry, unshared_binary(<<-1:(?BLOCK_SIZE * 8)>>)}}],
       nat_entries => [{Nid, ones(erx_f2fs_nat_entry, ?ERX_F2FS_NAT_ENTRY_SIZE)}],
       summaries => [{Nid, list_to_tuple(lists:duplicate(?BLOCKS_PER_SEG, Summary))}]}.
 
@@ -1523,14 +1525,15 @@ unshared_binary(Field) ->
 
 -doc """
 State with the file block of slot Index of dirty node Owner dirty,
-holding Value, and Owner's file altered unless the block held Value
-already; a drain writes it to the warm data log (docs/design-f2fs.md,
-"Dirty file blocks"). The one writer of the epoch's dirty file blocks.
+holding Value, its kind and bytes, and Owner's file altered unless the
+block held Value already; a drain writes it to the warm data log
+(docs/design-f2fs.md, "Dirty file blocks"). The one writer of the
+epoch's dirty file blocks.
 """.
 -spec put_block(state(), {non_neg_integer(), non_neg_integer()}, block_value()) -> state().
 put_block(#state{nodes = Nodes, blocks = FileBlocks, altered = Altered} = State, {Owner, _} = Slot,
-          <<_:(?BLOCK_SIZE * 8)>> = Value) ->
-    State#state{blocks = FileBlocks#{Slot => unshared_binary(Value)},
+          {Kind, <<_:(?BLOCK_SIZE * 8)>> = Bytes} = Value) when Kind =:= data; Kind =:= dentry ->
+    State#state{blocks = FileBlocks#{Slot => {Kind, unshared_binary(Bytes)}},
                 altered = case FileBlocks of
                               #{Slot := Value} -> Altered;
                               #{} -> ordsets:add_element(node_ino(maps:get(Owner, Nodes)), Altered)
@@ -1800,16 +1803,6 @@ node_ino({_Kind, _Body, #{ino := Ino}}) -> Ino.
 node_offset({inode, _Inode}) -> 0;
 node_offset({_Kind, _Body, #{flag := Flag}}) -> Flag bsr ?ERX_F2FS_NODE_MARK_BITS.
 
-%% A dirty file block's kind: a dentry block when its file, inode Ino, is
-%% a directory, else a data block. The inode is dirty, since held_slot/4
-%% makes it dirty before any block of its file.
-file_kind(Nodes, Ino) ->
-    {inode, #{i_mode := Mode}} = maps:get(Ino, Nodes),
-    case Mode band ?ERX_F2FS_MODE_TYPE_MASK of
-        ?ERX_F2FS_MODE_DIR -> dentry;
-        _ -> data
-    end.
-
 -doc """
 State with file blocks Placed of regular file Ino dirty, each {Block,
 Bytes} the block's 4 KiB as the write's merge built them
@@ -1879,20 +1872,25 @@ dirty_inode(State, Ino, Blocks) ->
     Inode = ok(erx_f2fs_codec:node_as(node_form(view(State), Ino, Ino, Blocks), inode, Ino, Ino, 0)),
     put_node(State, Ino, {inode, Inode}).
 
-%% State with file block Block of dirty inode Ino dirty, holding Value, a
-%% data block's bytes or a dentry block's slots: the slot held_slot/4
+%% State with file block Block of dirty inode Ino dirty, holding Bytes, a
+%% data block's or a dentry block's 4 KiB as the inode's mode makes it,
+%% the kind read here once and held with the bytes: the slot held_slot/4
 %% makes dirty given NEW_ADDR when it holds a hole, so the block counts in
 %% i_blocks and valid_block_count from the step that makes it dirty, and
 %% within_space/2 judges it there; a slot holding an address, or a NEW_ADDR
 %% another writer left, keeps it, its count already taken. The one way a
 %% step makes a file block dirty (docs/design-f2fs.md, "Dirty file blocks").
-dirtied(State0, Ino, Block, Value, Blocks) ->
+dirtied(State0, Ino, Block, Bytes, Blocks) ->
+    Kind = case maps:get(i_mode, inode_of(State0, Ino)) band ?ERX_F2FS_MODE_TYPE_MASK of
+               ?ERX_F2FS_MODE_DIR -> dentry;
+               _ -> data
+           end,
     {State, Owner, Index, Address} = held_slot(State0, Ino, Block, Blocks),
     Counted = case Address of
                   ?ERX_F2FS_NULL_ADDR -> ok(set_slot(State, Owner, Index, ?ERX_F2FS_NEW_ADDR, Blocks));
                   _ -> State
               end,
-    put_block(Counted, {Owner, Index}, Value).
+    put_block(Counted, {Owner, Index}, {Kind, Bytes}).
 
 -doc """
 What the next checkpoint must place, from State: the dirty nodes, each
@@ -1914,11 +1912,11 @@ by block, the order a drain gives them the warm data log's addresses in
 its owner's slot, never its value, so a plan reads the value here.
 """.
 -spec file_blocks(state(), all | data | {file, non_neg_integer()}) ->
-          [{{non_neg_integer(), non_neg_integer()}, data | dentry, non_neg_integer(), block_value()}].
+          [{{non_neg_integer(), non_neg_integer()}, data | dentry, non_neg_integer(), <<_:32768>>}].
 file_blocks(#state{nodes = Nodes, blocks = FileBlocks}, Which) ->
-    Ordered = [{{Ino, node_offset(Node), Index, Nid}, {Slot, Kind, Ino, Value}}
-               || {Nid, Index} = Slot := Value <- FileBlocks,
-                  Node <- [maps:get(Nid, Nodes)], Ino <- [node_ino(Node)], Kind <- [file_kind(Nodes, Ino)],
+    Ordered = [{{Ino, node_offset(Node), Index, Nid}, {Slot, Kind, Ino, Bytes}}
+               || {Nid, Index} = Slot := {Kind, Bytes} <- FileBlocks,
+                  Node <- [maps:get(Nid, Nodes)], Ino <- [node_ino(Node)],
                   selected(Which, Kind, Ino)],
     [Block || {_Order, Block} <- lists:keysort(1, Ordered)].
 

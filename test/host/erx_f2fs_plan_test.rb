@@ -190,7 +190,7 @@ class ErxF2fsPlanTest < Minitest::Test
              case_name: 'the_dirty_states_share_counts_nat_entries_and_summaries_test'),
     Seed.new(fault: "an epoch's charge leaving out its data blocks", file: CORE,
              anchor: '#{nodes => map_size(Nodes), file_blocks => map_size(FileBlocks), chain => Chain}.',
-             replacement: '#{nodes => map_size(Nodes), file_blocks => map_size(maps:filter(fun(_, V) -> not is_binary(V) end, FileBlocks)), ' \
+             replacement: '#{nodes => map_size(Nodes), file_blocks => map_size(maps:filter(fun(_, {Kind, _}) -> Kind =/= data end, FileBlocks)), ' \
                           'chain => Chain}.',
              case_name: 'the_charge_stays_within_a_segment_and_bounds_the_walk_test'),
     Seed.new(fault: "a record's room checked before its nodes take their section", file: PLAN,
@@ -221,12 +221,12 @@ class ErxF2fsPlanTest < Minitest::Test
     # The write's step leaving a clean direct node that holds an address clean, the block
     # held beside it, so only the drain's set_slot/5 would make the node dirty.
     Seed.new(fault: 'the node holding a slot made dirty at the drain instead of at the write', file: CORE,
-             anchor: "                  _ -> State\n              end,\n    put_block(Counted, {Owner, Index}, Value).",
+             anchor: "                  _ -> State\n              end,\n    put_block(Counted, {Owner, Index}, {Kind, Bytes}).",
              replacement: "                  _ -> State\n              end,\n" \
                           '    case Address =/= ?ERX_F2FS_NULL_ADDR andalso Owner =/= Ino ' \
                           "andalso not is_map_key(Owner, State0#state.nodes) of\n" \
-                          "        true -> #state{blocks = Held} = State0, State0#state{blocks = Held\#{{Owner, Index} => Value}};\n" \
-                          "        false -> put_block(Counted, {Owner, Index}, Value)\n" \
+                          "        true -> #state{blocks = Held} = State0, State0#state{blocks = Held\#{{Owner, Index} => {Kind, Bytes}}};\n" \
+                          "        false -> put_block(Counted, {Owner, Index}, {Kind, Bytes})\n" \
                           '    end.',
              case_name: 'an_overwrite_under_a_clean_direct_node_dirties_it_in_its_step_test')
   ].freeze

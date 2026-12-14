@@ -849,14 +849,14 @@ binaries it refers to, measured by the core at mount from the widest
 value of each kind it builds, never written down: a dirty node at the
 wider of an inode, held decoded with its address array as a binary,
 and a direct or indirect node, held as its footer and its block's
-words as the block holds them, about 5.6 KiB; a dirty file block, held
-as the 4 KiB a drain writes, a directory's dentry block encoded once
+words as the block holds them, about 5.7 KiB; a dirty file block, held
+as its kind and the 4 KiB a drain writes, a directory's dentry block encoded once
 per change, about 4.1 KiB; a dirty NAT entry about 100 bytes; and an
 unpublished segment's summaries about 44 KiB. A dirty value refers
 into no larger binary: the one writer of dirty nodes and the one
 writer of dirty file blocks copy out a part of a cached block, so no
 block the cache dropped stays alive behind one. The share so holds
-about 180 dirty nodes, or about 249 data blocks when nothing else is
+about 180 dirty nodes, or about 247 data blocks when nothing else is
 dirty, and a counting test fills it through the core's own steps with
 items of every kind and checks that the memory measured stays within
 the bytes counted. The storage domain's memory holds the share
@@ -1238,8 +1238,11 @@ and the index in it, with `NEW_ADDR` in a hole's slot so the block
 counts in `i_blocks` and `valid_block_count` from the change, and with
 no address until a plan writes it ([Directories](#directories)). A
 regular file's data block is held the same way, in the same map of the
-epoch's **dirty file blocks**, which only `put_block/3` adds to: a
-write makes each block it covers dirty, its value the block's 4 KiB,
+epoch's **dirty file blocks**, which only `put_block/3` adds to. Each
+value holds the block's kind, data or dentry, read once from its
+file's mode when it is made dirty, beside its bytes, so a drain tells the two apart
+without asking the file's inode, which need not be dirty. A
+write makes each block it covers dirty, its bytes the block's 4 KiB,
 which the write's **merge** builds afresh from the request's bytes over
 the block's current bytes, one 4 KiB copy for each block of each write,
 so it refers into no larger binary and the dirty state counts it
@@ -1328,7 +1331,7 @@ share, and of the dirty state, counted in bytes against its share
 volume, out of the storage domain's grant, whatever the number of files
 written. A bound per file would multiply with the files open and bound
 nothing the domain admits. The share decides how much data waits, at
-most about 249 blocks, 1 MiB, when nothing else is dirty; a smaller share
+most about 247 blocks, 1 MiB, when nothing else is dirty; a smaller share
 drains sooner, which costs requests and never correctness.
 
 | Event | Writes | Why |
@@ -3785,7 +3788,7 @@ watch list ([docs/track/performance](track/performance)):
   two at one address, as three requests, and two flushes
   (`erx_f2fs_volume_tests`, the record's counting test);
 * the drain's stall: a write that finds the dirty state's share full
-  waits for the room rule's drain, at most about 249 blocks, 1 MiB, which on
+  waits for the room rule's drain, at most about 247 blocks, 1 MiB, which on
   the Pi's card at its 25 MHz default speed is 84 ms of bus time and
   about 166 ms at the 0.081 ms a sector the board's writes take (computed,
   from the legs record of [Dirty file blocks](#dirty-file-blocks)),

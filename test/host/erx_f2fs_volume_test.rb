@@ -73,7 +73,7 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: "a read taking a dirty node's committed block", source: CORE,
              anchor: 'node_form(#{dirty := Dirty}, Nid, Ino, _Blocks) when is_map_key(Nid, Dirty) ->',
              replacement: 'node_form(#{dirty := Dirty}, Nid, Ino, _Blocks) when is_map_key(Nid, Dirty), false ->',
-             caught_by: 'a_dirty_blocks_value_refers_into_no_larger_binary_test'),
+             caught_by: 'a_dirty_value_refers_into_no_larger_binary_test'),
     Seed.new(fault: "a checkpoint's phases written without the flush between them", source: VOLUME,
              anchor: 'fun(Phase, {ok, S}) -> flushed(written(Phase, KindOf, S));',
              replacement: 'fun(Phase, {ok, S}) -> written(Phase, KindOf, S);',
@@ -411,11 +411,10 @@ class ErxF2fsVolumeTest < Minitest::Test
              replacement: RECORD_PHASES.sub(' | Runs ++ DnodeWrites]', ' | DnodeWrites]')
                                        .sub('[{Commit, CommitBlock}]]', 'lists:keysort(1, [{Commit, CommitBlock} | Runs])]'),
              caught_by: 'a_one_block_files_fsync_is_a_record_of_three_writes_and_two_flushes_test'),
-    Seed.new(fault: "a write's blocks parts of the merged range, not blocks of their own", source: REQUEST,
-             anchor: '{write, Ino, merged(First, Head, Bytes, Tail), max(Size, End)',
-             replacement: '{write, Ino, [{B, binary:part(<<Head/binary, Bytes/binary, Tail/binary>>, ' \
-                          '(B - First) * ?BLOCK_SIZE, ?BLOCK_SIZE)} || B <- lists:seq(First, Last)], max(Size, End)',
-             caught_by: 'a_dirty_blocks_value_refers_into_no_larger_binary_test')
+    Seed.new(fault: 'a dirty value keeping the larger binary it refers into', source: CORE,
+             anchor: '        true -> binary:copy(B);',
+             replacement: '        true -> B;',
+             caught_by: 'a_dirty_value_refers_into_no_larger_binary_test')
   )
   SEEDS.freeze
 
