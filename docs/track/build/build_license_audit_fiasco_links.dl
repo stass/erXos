@@ -1,10 +1,21 @@
 item(id: :build_license_audit_fiasco_links, title: "build, the license audit of Fiasco's links", severity: :low) {
   serves(criterion: "licenses").
   body(text: """
-    build, the license audit of Fiasco's links (`FiascoProvenance#audit_executable`): LLD's
-    `--trace` names no linker script (`-T`, `INCLUDE`), and a script can put bytes into the output.
-    NativeRoot names its script in the receipt's `inputs`; check that Fiasco's audit attributes the
-    kernel's, bootstrap's and sigma0's scripts, and add them if it does not.
+    build, the license audit of Fiasco's links (`FiascoProvenance#audit_executable`): it reads each
+    link's inputs from LLD's `--trace` (`NAME.inputs`), which names no linker script, so the kernel's
+    `kernel.arm.lds`, bootstrap's `bootstrap.ld` (the main build's and each board's) and sigma0's script
+    are not attributed, and a script can put bytes into the output. NativeRoot names its script in the
+    receipt's `inputs`. Checked with Homebrew LLD 23.1.3: a link with `-T main.ld`, where `main.ld`
+    holds `INCLUDE inc.ld`, prints only the object under `--trace`, while `--dependency-file=FILE`
+    lists `main.ld`, `inc.ld` and the object. The fix: the link rules (kernel/src/Makerules.KERNEL,
+    mk/mk/prog.mk) also write `--dependency-file` beside `NAME.inputs`, and the audit takes each entry
+    the trace does not name, other than an archive, as a script and attributes it through the record
+    of how it was made. `kernel.arm.lds` has one (`.kernel.arm.lds.d`, from cpp, which also names the
+    host SDK's `SDKSettings.json`, a file no object's record names, so the audit needs a rule for
+    it); `bootstrap.ld` is made by `cpp -P` with no record (bootstrap/server/src/Make.rules, rule
+    `%.ld: %.ld.in`), so that rule needs `-MD`; sigma0's script is made by l4re-core's `ldscripts`
+    package, whose rule needs the same record, or the generation profile takes the script as a fixed
+    generated file.
     """).
   tag(name: :security_residual).
 }
