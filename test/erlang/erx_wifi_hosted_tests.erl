@@ -330,6 +330,23 @@ a_stalled_holder_under_a_flood_keeps_the_station_bounded_and_joins_test_() ->
         ?assert(erlang:monotonic_time(millisecond) - Started >= ?ERX_WIFI_SCAN_MS)
     end).
 
+%% Row 11: joined under WPA2 and under WPA3 with PMF, the stack stopped by its
+%% supervisor: the chip process leaves the network, one BWFM_C_DISASSOC of reason 3 to
+%% the BSS's address reaching the firmware before the process ends, within
+%% `wifi_leave_ms` of the stop (erx_bwfm_leave_tests holds the leave's bounds over an
+%% open network).
+a_supervisors_stop_leaves_a_protected_network_test_() ->
+    [domain_test(#{scenario => Scenario, conf => conf(<<"DE">>, KeyMgmt)}, fun(#{card := Card, sup := Sup}) ->
+         ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT)),
+         Chip = monitor(process, erx_bwfm),
+         Start = erlang:monotonic_time(millisecond),
+         exit(Sup, shutdown),
+         receive {'DOWN', Chip, process, _, _} -> ok after ?WAIT -> error(not_stopped) end,
+         ?assert(erlang:monotonic_time(millisecond) - Start < ?ERX_WIFI_LEAVE_MS),
+         ?assertEqual([{3, ?AP}], erx_bwfm_fake:leaves(Card))
+     end)
+     || {Scenario, KeyMgmt} <- [{wpa2(#{retransmit => 1000}), <<"WPA-PSK">>}, {wpa3(#{retransmit => 1000}), <<"SAE">>}]].
+
 %% The access point deauthenticates the station soon after the join: the link goes down,
 %% the BSS is held as a short link, and the station joins the network's other access
 %% point at once, the link up again.

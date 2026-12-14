@@ -31,7 +31,7 @@
 a_supervisors_stop_leaves_the_network_test_() ->
     joined(fun(#{card := Card, chip := Chip}) ->
         Elapsed = stopped(Chip),
-        ?assertEqual([{3, ?AP}], leaves(Card)),
+        ?assertEqual([{3, ?AP}], erx_bwfm_fake:leaves(Card)),
         ?assert(Elapsed < ?ERX_WIFI_LEAVE_MS)
     end).
 
@@ -61,7 +61,7 @@ the_leaves_lists_leave_from_a_process_of_their_own_test_() ->
         _ = erx_bwfm:counts(),
         _ = drained(),
         _ = stopped(Chip),
-        ?assertEqual([{3, ?AP}], leaves(Card)),
+        ?assertEqual([{3, ?AP}], erx_bwfm_fake:leaves(Card)),
         Callers = [Caller || {run_by, Caller} <- drained()],
         ?assertNotEqual([], Callers),
         ?assertNot(lists:member(Chip, Callers))
@@ -76,7 +76,7 @@ an_end_of_its_own_sends_no_leave_test_() ->
         Ended = line(<<"erx_bwfm: the firmware's conversation ended: ">>),
         receive {'EXIT', Chip, _} -> ok after ?WAIT -> error(not_ended) end,
         ?assert(erlang:monotonic_time(millisecond) - Ended < ?ERX_WIFI_LEAVE_MS div 2),
-        ?assertEqual([], leaves(Card))
+        ?assertEqual([], erx_bwfm_fake:leaves(Card))
     end).
 
 %% The station gone before the stop, as when its crash makes the supervisor stop the
@@ -88,7 +88,7 @@ a_leave_outlives_the_station_test_() ->
         Chip ! {set_keys, Ref, 1, [#{slot => pairwise, key => <<0:128>>, rsc => 0}]},
         ended(whereis(?STATION)),
         _ = stopped(Chip),
-        ?assertEqual([{3, ?AP}], leaves(Card))
+        ?assertEqual([{3, ?AP}], erx_bwfm_fake:leaves(Card))
     end).
 
 %% The station's own leave, still behind a request in flight when the stop comes, goes
@@ -98,7 +98,7 @@ a_leave_the_station_asked_goes_out_test_() ->
         Chip ! {set_keys, Ref, 1, [#{slot => pairwise, key => <<0:128>>, rsc => 0}]},
         Chip ! {disconnect, Ref, auth_leave},
         _ = stopped(Chip),
-        ?assertEqual([{3, ?AP}], leaves(Card))
+        ?assertEqual([{3, ?AP}], erx_bwfm_fake:leaves(Card))
     end).
 
 %%% Helpers
@@ -197,11 +197,6 @@ stopped(Chip) ->
 assert_bounded(Elapsed) ->
     ?assert(Elapsed >= ?ERX_WIFI_LEAVE_MS - 50),
     ?assert(Elapsed < ?ERX_WIFI_LEAVE_MS + 300).
-
-%% The disassociations the firmware took: each one's reason and address.
-leaves(Card) ->
-    [{Reason, Address} || {command, ?ERX_BWFM_COMMAND_DISASSOC, <<Reason:32/little, Address:6/binary, _/binary>>}
-                              <- erx_bwfm_fake:log(Card)].
 
 %% The next indication to the station; log lines, notes and interrupt notices skipped.
 indication() ->

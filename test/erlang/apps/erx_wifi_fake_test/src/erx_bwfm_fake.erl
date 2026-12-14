@@ -71,7 +71,7 @@ an empty frame that carries the new grant.
 
 %% The card and the test's knobs.
 -export([model/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, deauth/2, auth_frame/2, held/1, confirm/1,
-         sent/1, log/1, event_frame/1]).
+         sent/1, log/1, leaves/1, event_frame/1]).
 %% The firmware's model, which the stand-in card calls as the chip.
 %% The frames the chip sends, built byte by byte, for every test of the bus.
 -export([sdpcm_header/3, bcdc_reply/5]).
@@ -172,6 +172,10 @@ confirm(Card) ->
 sent(Card) -> call(Card, sent).
 -doc "What the firmware took and refused, oldest first.".
 log(Card) -> call(Card, log).
+-doc "The disassociations the firmware took, oldest first: each one's reason and address.".
+leaves(Card) ->
+    [{Reason, Address} || {command, ?ERX_BWFM_COMMAND_DISASSOC, <<Reason:32/little, Address:6/binary, _/binary>>}
+                              <- log(Card)].
 
 %% Card is the card's record, whose stand_in is the process that plays the card:
 %% hosted mode's erx_sdio_standin player, or `virt`'s erx_sdio_fake_host.
