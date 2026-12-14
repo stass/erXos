@@ -1,0 +1,11 @@
+item(id: :sd_poll_plus_high_speed, title: "polled SD sectors with high speed", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    The question was whether polling Buffer Write Enable and the high-speed switch together gain more than
+    either alone. Three boots against the same baseline answer it; the change itself is sd_bus_high_speed.
+    The records are ~/erxos-history/bench-investigations/2026-12-14-sd-pio-poll/README.md (erxos-history commit 28547d08) and
+    ~/erxos-history/bench-investigations/2026-12-14-sd-poll-hs/README.md (erxos-history commit 451e1b38).
+    """).
+  see(target: "docs/design-storage.md").
+  closed(as: :done, note: "poll plus high speed takes a write 1.948 to 1.788 ms over poll alone (1.81 ms of SD time a sample; KVRES 31.23 to 30.39 ms) and the estimate held; the one change to land is sd_bus_high_speed (~/erxos-history/bench-investigations/2026-12-14-sd-poll-hs/README.md, erxos-history commit 451e1b38)").
+}

@@ -1,0 +1,9 @@
+item(id: :sd_commands_at_high_speed, title: "SD commands at high speed cost 0.014 ms a write more at 50 MHz", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    On the Pi 4 the CMD24 and CMD13 of a write take 0.014 ms more at 50 MHz than at 25 MHz in these boots,
+    and the high-speed record shows no such cost. Take a second set of boots, or drop the item. The record
+    is ~/erxos-history/bench-investigations/2026-12-14-sd-poll-hs/README.md (erxos-history commit 451e1b38).
+    """).
+  see(target: "docs/design-storage.md").
+}

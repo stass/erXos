@@ -4,7 +4,8 @@ item(id: :bench_kv_fsync_board_sd_cache, title: "kv-fsync on the board with the 
     With the card's cache on (`-erx_blk sd_cache true`) the board's kv-fsync took 58.4 to
     60.9 ms against 55.6 ms with it off: 6% slower, because each single-block write
     then waits for a flush. Record this under "The cache option" in design-storage.md and
-    keep the option off. The records are ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523) and ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-storage-wait/README.md (erxos-history commit c4f9608b).
+    keep the option off. The card's cache is not what separates erXos from Linux on this card: Linux's kernel (5.28
+    writes a sample, no flushes) writes through, so the comparison is not cache on against cache off. The records are ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523) and ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-storage-wait/README.md (erxos-history commit c4f9608b); Linux's writes are in ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-linux-writes/README.md (erxos-history commit e539ff9d).
     """).
   see(target: "docs/design-storage.md").
 }

@@ -6,4 +6,5 @@ item(id: :bench_sd_bus_default_speed, title: "the SD bus runs at 25 MHz default 
     record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523).
     """).
   see(target: "docs/design-storage.md").
+  closed(as: :superseded, note: "sd_bus_high_speed measures it: high speed alone saves 0.087 ms a write (~/erxos-history/bench-investigations/2026-12-14-sd-high-speed/README.md, erxos-history commit 6c9c40b1)").
 }

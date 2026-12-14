@@ -1,0 +1,12 @@
+item(id: :sd_uhs_ddr50, title: "the SD bus could run at UHS DDR50, 1.8 V", severity: :low) {
+  serves(criterion: "bench").
+  needs(on: :sd_bus_high_speed).
+  needs(on: :f2fs_per_file_write_buffer).
+  body(text: """
+    Linux runs the board's card at UHS DDR50, 50 MHz at 1.8 V. Switch erXos's bus to DDR50 only if the
+    card's busy still separates erXos from Linux once ADMA2 with high speed and the lower write count have
+    landed; settle it by one throwaway run at DDR50 against the row then. The record is
+    ~/erxos-history/bench-investigations/2026-12-14-sd-high-speed/README.md (erxos-history commit 6c9c40b1).
+    """).
+  see(target: "docs/design-storage.md").
+}

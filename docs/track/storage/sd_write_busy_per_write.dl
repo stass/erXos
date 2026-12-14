@@ -1,11 +1,17 @@
 item(id: :sd_write_busy_per_write, title: "each 4 KiB SD write waits 1.06 ms for the card's busy after its data", severity: :medium) {
   serves(criterion: "bench").
+  needs(on: :f2fs_per_file_write_buffer).
   body(text: """
-    On the Pi 4 a 4 KiB write waits 1.06 ms for the card's busy (`transfer_complete`,
-    `erx_blk_sd.erl:321`) after its data: 11.8 ms of a kv-fsync sample, where Linux's whole sample is 6.1 ms on the
-    same card. Time the same write under Linux on the board (a block layer trace of one 4 KiB direct write) to
-    tell the card's own programming time from anything erXos's command sequence adds, and measure erXos's bus at
-    50 MHz (high speed). The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
+    On the Pi 4 a 4 KiB write waits about 1.0 ms for the card's busy (`transfer_complete`,
+    `erx_blk_sd.erl:321`) after its data: 11.8 ms of a kv-fsync sample, where Linux's whole sample is 6.1 ms on
+    the same card. The busy is the card's own programming time: it is about 1.1 ms a write however the sectors
+    are fed (interrupts or polled) and at 25 or 50 MHz, and Linux's writes on this card take 1.0 to 1.1 ms
+    each too. The lever is the number of writes a sample (erXos 11.16, Linux 5.28), which
+    f2fs_per_file_write_buffer takes to 6; re-measure the busy share after it lands. The records are
+    ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8),
+    ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-linux-writes/README.md (erxos-history commit e539ff9d),
+    ~/erxos-history/bench-investigations/2026-12-14-sd-high-speed/README.md (erxos-history commit 6c9c40b1) and
+    ~/erxos-history/bench-investigations/2026-12-14-sd-pio-poll/README.md (erxos-history commit 28547d08).
     """).
   see(target: "docs/design-storage.md").
 }

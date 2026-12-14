@@ -6,4 +6,5 @@ item(id: :bench_kv_fsync_board_linux_writes, title: "Linux's write count for a k
     writes of `bench_kv_fsync_board_extra_writes`. The record is ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md (erxos-history commit 0c3eb523).
     """).
   see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+  closed(as: :done, note: "Linux makes 5.28 SD writes a sample, 4724 B on average, about 1.0 to 1.1 ms on the card each, and sends no flushes (write_cache is \"write through\"); ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-linux-writes/README.md, erxos-history commit e539ff9d").
 }

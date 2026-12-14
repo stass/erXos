@@ -1,0 +1,21 @@
+item(id: :sd_bus_high_speed, title: "the SD bus runs at 25 MHz default speed, with one interrupt a sector", severity: :medium) {
+  serves(criterion: "bench").
+  body(text: """
+    erXos runs the card at 25 MHz default speed (`erx_blk_sd_card.erl:77`, `:252`); Linux runs it at UHS
+    DDR50, 50 MHz at 1.8 V. The card switches to high speed (CMD6) cleanly, but at 50 MHz alone a 4 KiB
+    write saves only 0.087 ms (1.937 to 1.850 ms; the bench row 29.10 to 28.31 ms), because the data phase
+    is set by one buffer-ready interrupt round trip per 512-byte sector (about 0.072 ms each, 0.58 ms a
+    write) at either clock, and the bus time is hidden behind it. Polling Buffer Write Enable for sectors 2
+    to 8 alone cuts the data phase 0.601 to 0.158 ms, but the busy then rises 1.100 to 1.507 ms, so a write
+    gains about 0.04 ms at 25 MHz. Both together, high speed with back-to-back sectors, take a write
+    1.948 to 1.788 ms over polling alone: about 0.20 ms a write (10%) over master, neither change alone.
+    Implement it as one change, ADMA2 or polled PIO with high speed (the ADMA2 row of
+    [design-device-dma.md](design-device-dma.md)), and settle it by the board's `erl.kv-fsync` row.
+    The records are ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-linux-writes/README.md (erxos-history commit e539ff9d),
+    ~/erxos-history/bench-investigations/2026-12-14-sd-high-speed/README.md (erxos-history commit 6c9c40b1),
+    ~/erxos-history/bench-investigations/2026-12-14-sd-pio-poll/README.md (erxos-history commit 28547d08) and
+    ~/erxos-history/bench-investigations/2026-12-14-sd-poll-hs/README.md (erxos-history commit 451e1b38).
+    """).
+  see(target: "docs/design-device-dma.md").
+  see(target: "docs/design-storage.md").
+}

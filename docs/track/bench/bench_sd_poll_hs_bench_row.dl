@@ -1,0 +1,10 @@
+item(id: :bench_sd_poll_hs_bench_row, title: "the polled-sector, high-speed erl.kv-fsync row is not run", severity: :low) {
+  serves(criterion: "bench").
+  needs(on: :sd_bus_high_speed).
+  body(text: """
+    The `erl.kv-fsync` bench row has not run with polled sectors and high speed together: the poll-only
+    p50 of 29.10 ms equals master's. Run the row once the change of sd_bus_high_speed lands. The record is
+    ~/erxos-history/bench-investigations/2026-12-14-sd-poll-hs/README.md (erxos-history commit 451e1b38).
+    """).
+  see(target: "docs/design-bench.md#running-on-the-raspberry-pi-4").
+}
