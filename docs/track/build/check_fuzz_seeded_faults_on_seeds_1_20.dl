@@ -9,4 +9,5 @@ item(id: :check_fuzz_seeded_faults_on_seeds_1_20, title: "check-fuzz, seeded fau
     Bluetooth targets do.
     """).
   tag(name: :bug).
+  closed(as: :done, note: "erx_device_record_fuzz gains a record with every number 0 or 1 but one at or past its field width, or an odd path, a drive set naming one number twice, and an absent region with an offset in a placed BAR; erx_media_table_fuzz gains a header widened over its metadata with an entry moved into it; every seeded fault of both targets fails on each seed of 1..20").
 }

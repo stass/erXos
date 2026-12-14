@@ -6,7 +6,8 @@
 %% erx_media_table_cases:seeds/0 writes: MBRs, FAT boot sectors and GPTs. A round
 %% takes one, mutates its capacity, sector 0's entries, the GPT headers' fields and the
 %% arrays' entries (bytes flipped, fields set to random or telling values: 0, 1, the
-%% medium's last sector and its neighbours, the largest 32- and 64-bit values), mends
+%% medium's last sector and its neighbours, the largest 32- and 64-bit values), widens a
+%% header's usable range over the table and moves an entry into what it took, mends
 %% the CRCs of the headers it can in half the rounds so the checks past them are
 %% reached, and reads the table. Whatever the medium holds, the reader never raises and
 %% makes no atom, asks only for sectors of the medium and at most five times, and
@@ -60,12 +61,13 @@ capacity(Seed) ->
 
 mutate(Image, Capacity) ->
     Last = Capacity - 1,
-    case rand:uniform(4) of
+    case rand:uniform(5) of
         1 -> flip(Image);
         2 -> {Offset, Bits} = lists:nth(rand:uniform(4), [{0, 8}, {4, 8}, {8, 32}, {12, 32}]),
              field(Image, 0, 446 + 16 * (rand:uniform(4) - 1) + Offset, Bits, Last);
         3 -> header_field(Image, Last);
-        4 -> entry_field(Image, Last)
+        4 -> entry_field(Image, Last);
+        5 -> over_metadata(Image, Last)
     end.
 
 flip(Image) ->
@@ -91,9 +93,33 @@ entry_field(Image, Last) ->
                   128 * (rand:uniform(4) - 1) + element(rand:uniform(2), {32, 40}), 64, Last)
     end.
 
+%% A header whose usable range is widened to the sector past the protective MBR, or to
+%% the one before the medium's last, and an entry of an array moved to start, or end,
+%% in what the widening took: the sectors of the primary array, or of the backup array
+%% and header, which only the GPT metadata rule keeps from being served.
+over_metadata(Image, Last) ->
+    case {[Lba || Lba := <<"EFI PART", _/binary>> <- Image],
+          [Lba || Lba := <<"erxos test type!", _/binary>> <- Image]} of
+        {[_ | _] = Headers, [_ | _] = Arrays} ->
+            Header = lists:nth(rand:uniform(length(Headers)), Headers),
+            Entry = {lists:nth(rand:uniform(length(Arrays)), Arrays), 128 * (rand:uniform(4) - 1)},
+            Taken = rand:uniform(33),
+            case rand:uniform(2) of
+                1 -> entry_set(set(Image, Header, 40, 64, 1), Entry, 32, Taken);
+                2 -> entry_set(set(Image, Header, 48, 64, Last - 1), Entry, 40, Last - Taken)
+            end;
+        _ ->
+            Image
+    end.
+
+entry_set(Image, {Lba, Slot}, Offset, Value) -> set(Image, Lba, Slot + Offset, 64, Value).
+
 field(Image, Lba, Offset, Bits, Last) ->
     Value = element(rand:uniform(9), {0, 1, 2, Last - 1, Last, Last + 1, (1 bsl Bits) - 1,
                                       rand:uniform(1 bsl Bits) - 1, rand:uniform(Last + 2) - 1}),
+    set(Image, Lba, Offset, Bits, Value).
+
+set(Image, Lba, Offset, Bits, Value) ->
     Bytes = Bits div 8,
     Sector = maps:get(Lba, Image, <<0:(?SECTOR * 8)>>),
     <<Before:Offset/binary, _:Bytes/binary, After/binary>> = Sector,

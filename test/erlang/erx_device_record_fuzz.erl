@@ -360,11 +360,13 @@ arguments() ->
     [entry() || _ <- lists:seq(1, rand:uniform(?MAX_ENTRIES + 1) - 1)] ++ drive_set().
 
 %% One round in six also carries a whole set of drive records of distinct numbers, up to
-%% usb_drives_max + 1 usb and up to two block, so both bounds are reached often.
+%% usb_drives_max + 1 usb and up to two block, so both bounds are reached often; one in
+%% twelve a set otherwise within the bounds that names one number twice.
 drive_set() ->
     Run = fun(Role, Count, First) -> [["drive", Role, integer_to_list(First + N)] || N <- lists:seq(1, Count)] end,
-    case rand:uniform(6) of
-        1 -> Run("usb", rand:uniform(?ERX_USB_DRIVES_MAX + 2) - 1, 10) ++ Run("block", rand:uniform(3) - 1, 20);
+    case rand:uniform(12) of
+        N when N =< 2 -> Run("usb", rand:uniform(?ERX_USB_DRIVES_MAX + 2) - 1, 10) ++ Run("block", rand:uniform(3) - 1, 20);
+        3 -> Run("usb", rand:uniform(?ERX_USB_DRIVES_MAX - 1), 10) ++ [["drive", lists:nth(rand:uniform(2), ["usb", "block"]), "11"]];
         _ -> []
     end.
 
@@ -383,7 +385,8 @@ entry() ->
     %% record of a given's ten numbers is still accepted often.
     Number = Pick([fun number/0, fun() -> Pick(["0", "1"]) end]),
     Numbers = fun(N) -> [Number() || _ <- lists:seq(1, N)] end,
-    case rand:uniform(7) of
+    case rand:uniform(8) of
+        8 -> Pick([function_entry(Words), edge_entry()]);
         7 -> Pick([function_entry(Words), drive_entry()]);
         6 -> system_image_entry();
         5 -> framebuffer_entry(Words);
@@ -403,9 +406,33 @@ path() ->
     Longest = "/" ++ lists:duplicate(?ERX_DEVICE_PATH_MAX - 1, $a),
     case rand:uniform(20) of
         1 -> Longest ++ "a";
-        2 -> Pick(["", "virtio_mmio", "/virtio mmio", "/a\e[2J", [$/, 16#661], "/a:b", word()]);
+        2 -> Pick(odd_paths());
         _ -> Pick(["/virtio_mmio@a003e00", Longest])
     end.
+
+odd_paths() -> ["", "virtio_mmio", "/virtio mmio", "/a\e[2J", [$/, 16#661], "/a:b", word()].
+
+%% A record of the asked role and peripheral, in either form, every number 0 or 1 but
+%% one at its field's largest value or one past it, or else the path a byte past its
+%% bound or odd, so each field's width and the path's rules decide the verdict in
+%% every run, whatever the seed.
+edge_entry() ->
+    Pick = fun(List) -> lists:nth(rand:uniform(length(List)), List) end,
+    %% Each form's largest value of the numbers before the mark word and after it.
+    {Form, Before, After} = Pick([{"device", [?U64, ?U64, ?U32], [?U32, ?U32, ?U16, ?U16]},
+                                  {"given", [?U64, ?U64, ?U64, ?U64], [?U64, ?U64, ?U32, 1, ?U48, ?U32]}]),
+    Largest = Before ++ After,
+    Edge = rand:uniform(length(Largest) + 1),
+    Numbers = [case Field of
+                   Edge -> integer_to_list(Max + rand:uniform(2) - 1);
+                   _ -> Pick(["0", "1"])
+               end || {Field, Max} <- lists:enumerate(Largest)],
+    Path = case Edge > length(Largest) of
+               true -> Pick(["/" ++ lists:duplicate(?ERX_DEVICE_PATH_MAX, $a) | odd_paths()]);
+               false -> "/virtio_mmio@a003e00"
+           end,
+    {Front, Back} = lists:split(length(Before), Numbers),
+    [Form, "block", "virtio_mmio", Path | Front ++ ["direct" | Back]].
 
 %% A framebuffer record, most with a geometry at the reader's bounds: a stride of a whole
 %% row, a byte past it or a byte short of it, and bytes of whole rows or a byte short of
@@ -450,7 +477,8 @@ system_image_entry() ->
 %% first placed BAR not BAR 0, a placed BAR under 16 bytes or over 2 to
 %% pcie_bar_size_log2_max, or none placed, an MSI-X table in another BAR, of no entries or
 %% 2049, or ending a byte past its BAR, and regions present or absent, at their bounds, or in a
-%% BAR not placed, absent but not all zero, with a stride off notify, or of a word too wide;
+%% BAR not placed, absent but not all zero (an offset in a placed BAR, so only that rule
+%% refuses it), with a stride off notify, or of a word too wide;
 %% some records too short, some run on into other words.
 function_entry(Words) ->
     Pick = fun(List) -> lists:nth(rand:uniform(length(List)), List) end,
@@ -470,7 +498,7 @@ function_entry(Words) ->
                      Often(Pick([["0", "0", "0", "0"],
                                  [InBar, Pick(["0", "4096", "4294967295"]), Pick(["2", "4096", "4294967295"]),
                                   case Name of notify -> Pick(["0", "4", "4294967295"]); _ -> "0" end]]),
-                           [[Pick(["2", "6", "255"]), "0", "16", "0"], [InBar, "0", "0", "0"], [InBar, "0", "16", "4"],
+                           [[Pick(["2", "6", "255"]), "0", "16", "0"], [InBar, "0", "0", "0"], [InBar, "16", "0", "0"], [InBar, "0", "16", "4"],
                             ["256", "0", "16", "0"], [InBar, "4294967296", "16", "0"], [InBar, "0", "16", "x"]])
              end,
     Record = ["function", "usb", "xhci", Often(Pick(["0", "4294967295"]), [number()]),
