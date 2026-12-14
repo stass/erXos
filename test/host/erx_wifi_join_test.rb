@@ -16,7 +16,9 @@ require_relative '../fixtures/erlang_build'
 
 class ErxWifiJoinTest < Minitest::Test
   JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
-  TESTS = %w[test/erlang/erx_wifi_join_tests.erl test/erlang/erx_sae_peer.erl test/erlang/erx_wifi_air.erl].freeze
+  TESTS = %w[test/erlang/erx_wifi_join_tests.erl test/erlang/erx_sae_peer.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_wifi_air.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake_bytes.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
   # A fault planted by replacing each anchor, which must occur once, with its text.

@@ -13,7 +13,7 @@ require_relative '../fixtures/erlang_build'
 # named for it.
 class ErxBwfmBssTest < Minitest::Test
   APPLICATIONS = %w[erx erx_wifi].freeze
-  TESTS = %w[test/erlang/erx_bwfm_bss_tests.erl].freeze
+  TESTS = %w[test/erlang/erx_bwfm_bss_tests.erl test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake_bytes.erl].freeze
   DEADLINE_SECONDS = '120'
   DECODER = 'erlang/apps/erx_wifi/src/erx_bwfm_bss.erl'
   WALKER = 'erlang/apps/erx_wifi_client/src/erx_wifi_elements.erl'

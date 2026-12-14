@@ -1,7 +1,7 @@
 item(id: :wifi_scripted_air_rows, title: "the stalled-holder, exception and leave rows of the scripted air's table have no hosted case", severity: :medium) {
   body(text: """
     The scripted air of design-wifi.md ("The fake chip and its air") exists as
-    test/erlang/erx_wifi_air.erl: a scenario as data, a WPA2 authenticator built from the
+    test/erlang/apps/erx_wifi_fake_test/src/erx_wifi_air.erl: a scenario as data, a WPA2 authenticator built from the
     supplicant's cores, which compares message 2's RSN element and RSNXE with the association
     request's, and a WPA3 one, SAE with hash-to-element from erx_sae_peer's access point
     through the fake chip's external authentication, then the 4-way handshake under the

@@ -1086,11 +1086,11 @@ drive({{wait, Ms}, Boot}, Host, Ref, Now, Lists) ->
 drive({Result, done}, _Host, _Ref, Now, Lists) ->
     {Result, Now, lists:reverse(Lists)}.
 
-%% The fake chip (erx_bwfm_fake:card/1), whose Options set the waits' lateness, the chip
+%% The fake chip (erx_bwfm_fake:model/1) on the hosted stand-in card, whose Options set the waits' lateness, the chip
 %% id, the ROM pointer, the banks, the capabilities, the save-and-restore word and a byte
 %% stored corrupt.
 cyw43455(Options) ->
-    erx_bwfm_fake:card(Options).
+    erx_sdio_standin:card(erx_bwfm_fake:model(Options)).
 
 %% A synthetic firmware of Size bytes, its first word the reset vector, and the NVRAM text.
 files(Size) ->

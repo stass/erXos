@@ -85,7 +85,7 @@ record(#{ssid := Ssid, bssid := Bssid, signal := Signal, channel := 36, security
                             open -> {16#0401, <<>>};
                             _Protected -> {16#0411, elements(Security)}
                         end,
-    erx_bwfm_bss_tests:record(#{bssid => Bssid, rssi => Signal, ssid => Ssid, capability => Capability,
+    erx_bwfm_fake_bytes:bss(#{bssid => Bssid, rssi => Signal, ssid => Ssid, capability => Capability,
                                 chanspec => ?CHANSPEC_36_80,
                                 elements => <<0, (byte_size(Ssid)), Ssid/binary, Rsn/binary>>}).
 

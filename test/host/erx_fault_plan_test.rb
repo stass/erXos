@@ -12,7 +12,7 @@ require_relative '../fixtures/erlang_build'
 # emulator (ERX_ERL and ERX_ERLC, which make check supplies), against the module as it is
 # and against each seeded fault, where the named case must fail.
 class ErxFaultPlanTest < Minitest::Test
-  PLAN = 'test/erlang/erx_fault_plan.erl'
+  PLAN = 'test/erlang/apps/erx_wifi_fake_test/src/erx_fault_plan.erl'
   TESTS = [PLAN, 'test/erlang/erx_fault_plan_tests.erl'].freeze
   DEADLINE_SECONDS = '120'
 

@@ -5,17 +5,22 @@ item(id: :wifi_virt_join_case, title: "the design's virt open and WPA2 join case
     design-wifi.md states ("The fake chip and its air"), has no test. Each join takes a
     lease from the scripted air and passes `ping` and a UDP echo burst over `wlan0` past
     the lend's credit (more than `wifi_ether_credit` frames in flight), and the case fails
-    on the design's seeded fault. The card model (test/erlang/erx_sdio_fake_card.erl) and the stand-in host
-    (test/erlang/erx_sdio_fake_host.erl) exist and pass their host tests. Left: a test-only
-    application holding them with erx_bwfm_fake and erx_fault_plan (dialyzer analyses every
-    test-only application, so the firmware model moves in with them), a storage-domain
-    test boot script that starts the stand-in over a chip with synthetic firmware, the test image built through
-    ProductionImage#build_test_image with a test manifest that adds the WiFi domain and
-    `wlan0` from config/manifest/raspi4b-development.txt's WiFi rows, and the QEMU case's
-    open join with its seeded fault; the WPA2 join waits for the scripted air's
-    authenticator (branch wifi-virt). The record is
-    ~/erxos-history/wifi/2026-12-13-criterion/README.md (not yet committed to
-    erxos-history).
+    on the design's seeded fault. The test-only application erx_wifi_fake_test
+    (test/erlang/apps/erx_wifi_fake_test) holds the card model, the stand-in host, the fake
+    chip, the scripted air with its WPA2 authenticator and erx_fault_plan, closed under
+    Dialyzer: the ROM descriptor and BSS record builders the fake and the air use are
+    its erx_bwfm_fake_bytes, and the fake gives the card model (model/1) that hosted
+    mode's stand-in card and the stand-in host both play. Left: the access point's own
+    answers to DHCP, ARP, ping and UDP echo (the air's `peer`, which erx_wifi_hosted_tests
+    gives a DHCP function), an application callback that starts the stand-in
+    host and the air in the storage domain, the storage domain's test boot script
+    (ReleaseFiles.domain_boot with test: true, loading crypto, erx_wifi and erx_wifi_client
+    for the air's WPA modules), the test image built through ProductionImage#build_test_image
+    (its harness added to Checks::TEST_IMAGE_BUILDERS) with a test manifest that adds
+    config/manifest/raspi4b-development.txt's WiFi rows read by record (BtDomain's
+    named_records and Manifest::Frontend.records_text are the precedent), the guest side
+    of the UDP burst, and the QEMU suite's open and WPA2 joins with the seeded fault. The
+    record is ~/erxos-history/wifi/2026-12-13-criterion/README.md.
     """).
   see(target: "docs/design-wifi.md").
 }

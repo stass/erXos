@@ -7,7 +7,7 @@ The fake chip (docs/design-wifi.md, "Verification", "The fake chip and its
 air"): a CYW43455 behind the `sdio` interface, past its bring-up. It is the
 stand-in card's chip (test/erlang/erx_sdio_standin.erl, `chip`), which plays
 the CCCR, function 1's window into the backplane, the cores' reset and halt
-registers, the RAM the read-back returns, the clocks and KSO; card/1 builds
+registers, the RAM the read-back returns, the clocks and KSO; model/1 gives
 that chip with a firmware, the part this module plays: what starts when the
 CR4 is released from its halt with a vector at address 0.
 
@@ -70,7 +70,7 @@ an empty frame that carries the new grant.
 -include("generated/erx_abi.hrl").
 
 %% The card and the test's knobs.
--export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, deauth/2, auth_frame/2, held/1, confirm/1,
+-export([model/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, deauth/2, auth_frame/2, held/1, confirm/1,
          sent/1, log/1, event_frame/1]).
 %% The firmware's model, which the stand-in card calls as the chip.
 %% The frames the chip sends, built byte by byte, for every test of the bus.
@@ -94,7 +94,9 @@ an empty frame that carries the new grant.
 %%% The card
 
 -doc """
-The stand-in card playing the chip: the ROM names the common, 802.11, SDIO
+The card model of the chip, as erx_sdio_fake_card:new/1 takes it, which
+erx_sdio_standin:card/1 plays in hosted mode and erx_sdio_fake_host on
+`virt`: the ROM names the common, 802.11, SDIO
 (revision 21, so KSO runs) and CR4 cores with their wrappers, the CR4's
 four banks give 800 KiB, and a PMU sits in the common core (of revision 28
 unless given, a synthetic value). Options set the waits' lateness (`late`),
@@ -103,10 +105,10 @@ capabilities, the save-and-restore word, a byte stored corrupt, and the
 firmware's: `plan`, its erx_fault_plan rules, `window`, `vars`, overriding
 its variables, `io_type`, `air` and `join` (`played`, the default, or `held`).
 """.
-card(Options) ->
+model(Options) ->
     Rom = iolist_to_binary(
-            [[erx_bwfm_chip_tests:component(Id, 0, 1, Rev), erx_bwfm_chip_tests:address(Base, 0),
-              erx_bwfm_chip_tests:address(Wrapper, 2)]
+            [[erx_bwfm_fake_bytes:component(Id, 0, 1, Rev), erx_bwfm_fake_bytes:address(Base, 0),
+              erx_bwfm_fake_bytes:address(Wrapper, 2)]
              || {{Id, Rev, Base}, Wrapper} <- lists:zip([{16#800, 40, ?CHIPCOMMON}, {16#812, 7, 16#18001000},
                                                          {16#829, 21, ?SDIO}, {16#83E, 1, ?CR4}], ?WRAPPERS)]
             ++ [<<16#F:32/little>>]),
@@ -114,18 +116,17 @@ card(Options) ->
     Pointer = maps:get(rom_pointer, Options, ?ROM),
     Words = maps:from_list([{Pointer + 4 * N, W} || {N, W} <- lists:enumerate(0, [W || <<W:32/little>> <= Rom])]),
     Cap = case length(Banks) of 4 -> 16#13; N -> N end,
-    erx_sdio_standin:card(
-      #{functions => 2,
-        backplane => Words#{?CHIPCOMMON => maps:get(id, Options, ?CHIP_ID(6)),
-                            ?CHIPCOMMON + ?ERX_BWFM_CHIP_ROM_POINTER => Pointer,
-                            ?CHIPCOMMON + ?ERX_BWFM_CHIP_CAPABILITIES => maps:get(capabilities, Options,
-                                                                                  ?ERX_BWFM_CHIP_PMU),
-                            ?CHIPCOMMON + ?ERX_BWFM_PMU_CAPABILITIES => maps:get(pmu_capabilities, Options, 28),
-                            ?CR4 + ?ERX_BWFM_CR4_CAP => Cap},
-        chip => #{late => maps:get(late, Options, #{}), wrappers => ?WRAPPERS, cr4 => ?CR4, banks => Banks,
-                  pmu => ?CHIPCOMMON, sr => maps:get(sr, Options, ?ERX_BWFM_PMU_SR_ENABLED),
-                  corrupt => maps:get(corrupt, Options, none), sdio => ?SDIO,
-                  cr4_wrapper => lists:last(?WRAPPERS), firmware => firmware(Options)}}).
+    #{functions => 2,
+      backplane => Words#{?CHIPCOMMON => maps:get(id, Options, ?CHIP_ID(6)),
+                          ?CHIPCOMMON + ?ERX_BWFM_CHIP_ROM_POINTER => Pointer,
+                          ?CHIPCOMMON + ?ERX_BWFM_CHIP_CAPABILITIES => maps:get(capabilities, Options,
+                                                                                ?ERX_BWFM_CHIP_PMU),
+                          ?CHIPCOMMON + ?ERX_BWFM_PMU_CAPABILITIES => maps:get(pmu_capabilities, Options, 28),
+                          ?CR4 + ?ERX_BWFM_CR4_CAP => Cap},
+      chip => #{late => maps:get(late, Options, #{}), wrappers => ?WRAPPERS, cr4 => ?CR4, banks => Banks,
+                pmu => ?CHIPCOMMON, sr => maps:get(sr, Options, ?ERX_BWFM_PMU_SR_ENABLED),
+                corrupt => maps:get(corrupt, Options, none), sdio => ?SDIO,
+                cr4_wrapper => lists:last(?WRAPPERS), firmware => firmware(Options)}}.
 
 -doc """
 Sets the firmware's `window` (0 stalls the host), `air`, `peer` (the access point's
@@ -172,8 +173,10 @@ sent(Card) -> call(Card, sent).
 -doc "What the firmware took and refused, oldest first.".
 log(Card) -> call(Card, log).
 
-call(Card, Message) ->
-    erx_sdio_standin:player(Card) ! {firmware, self(), Message},
+%% Card is the card's record, whose stand_in is the process that plays the card:
+%% hosted mode's erx_sdio_standin player, or `virt`'s erx_sdio_fake_host.
+call(#{stand_in := Player}, Message) ->
+    Player ! {firmware, self(), Message},
     receive {firmware, Answer} -> Answer after 5000 -> error(no_answer) end.
 
 -doc """

@@ -34,10 +34,13 @@ require_relative '../fixtures/erlang_build'
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi].freeze
-  TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_lend_tests.erl test/erlang/erx_bwfm_bus_tests.erl test/erlang/erx_bwfm_chip_tests.erl
+  TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_lend_tests.erl test/erlang/erx_bwfm_bus_tests.erl
                  test/erlang/erx_bwfm_seam_tests.erl test/erlang/erx_bwfm_leave_tests.erl test/erlang/erx_bwfm_bss_tests.erl
-                 test/erlang/erx_sdio_standin.erl test/erlang/erx_sdio_fake_card.erl test/erlang/erx_bwfm_fake.erl test/erlang/erx_bwfm_fake_tests.erl
-                 test/erlang/erx_fault_plan.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
+                 test/erlang/erx_sdio_standin.erl test/erlang/apps/erx_wifi_fake_test/src/erx_sdio_fake_card.erl
+                 test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake.erl
+                 test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake_bytes.erl test/erlang/erx_bwfm_fake_tests.erl
+                 test/erlang/apps/erx_wifi_fake_test/src/erx_fault_plan.erl test/erlang/stand_in/erx_device.erl
+                 test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   BWFM = 'erlang/apps/erx_wifi/src/erx_bwfm.erl'
   LEND = 'erlang/apps/erx_wifi/src/erx_bwfm_lend.erl'

@@ -1,7 +1,7 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
-%% EUnit cases of the fake chip (test/erlang/erx_bwfm_fake.erl; docs/design-wifi.md,
+%% EUnit cases of the fake chip (test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake.erl; docs/design-wifi.md,
 %% "Verification"): the bring-up core, erx_bwfm_boot, runs through it over the SDIO host
 %% to a running firmware, and a small bus loop here, the cores' own calls in order
 %% (status read and cleared, the mailbox, function 2's frames header first, `rearm`),
@@ -224,7 +224,7 @@ events(Frames) ->
 %% The bring-up through a fresh fake, the host attached to this process.
 up(Options) ->
     _ = [done(#{host => Left}) || Left <- [whereis(erx_sdio_host)], is_pid(Left)],
-    Card = erx_bwfm_fake:card(Options),
+    Card = erx_sdio_standin:card(erx_bwfm_fake:model(Options)),
     {ok, Host} = erx_sdio_host:start_link(Card),
     unlink(Host),
     {ok, #{ref := Ref}} = erx_sdio_host:attach(Host, self(), ?CALL_MS),

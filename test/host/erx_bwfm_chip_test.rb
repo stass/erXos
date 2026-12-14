@@ -16,7 +16,8 @@ require_relative '../fixtures/erlang_build'
 class ErxBwfmChipTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_wifi].freeze
-  TESTS = %w[test/erlang/erx_bwfm_chip_tests.erl test/erlang/erx_bwfm_nvram_tests.erl].freeze
+  TESTS = %w[test/erlang/erx_bwfm_chip_tests.erl test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake_bytes.erl
+             test/erlang/erx_bwfm_nvram_tests.erl].freeze
   CHIP = 'erlang/apps/erx_wifi/src/erx_bwfm_chip.erl'
   NVRAM = 'erlang/apps/erx_wifi/src/erx_bwfm_nvram.erl'
 

@@ -11,7 +11,8 @@
 -module(erx_bwfm_bss_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-%% The record builder, for the fake chip's air (erx_bwfm_seam_tests).
+%% The record builder with this module's defaults, for erx_bwfm_seam_tests and
+%% erx_wifi_hosted_tests.
 -export([record/1]).
 
 -define(B, erx_bwfm_bss).
@@ -31,30 +32,13 @@ rsn() -> ie(48, <<1:16/little, ?OUI, 4, 1:16/little, ?OUI, 4, 1:16/little, ?OUI,
 rsn_values() ->
     #{group => ccmp, pairwise => [ccmp], akms => [psk], mfpc => true, mfpr => false}.
 
-%% A BSS record of version 109: the fixed part, its elements and Tail, with every field
-%% Over leaves out at a well-formed value. The length, the SSID's length, the rate count
-%% and the elements' range follow from the bytes unless Over states them.
+%% A BSS record of version 109 (erx_bwfm_fake_bytes:bss/1): the fixed part, its elements
+%% and Tail, with every field Over leaves out at a well-formed value.
 record(Over) ->
-    Fields = maps:merge(#{version => 109, bssid => ?ADDRESS, beacon => 100, capability => 16#0411,
-                          ssid => <<"home">>, rates => <<16#82, 16#84, 16#8b, 16#96>>,
-                          chanspec => ?CHANSPEC_36_80, rssi => -60, noise => -92,
-                          elements => <<(ie(0, <<"home">>))/binary, (rsn())/binary>>, tail => <<>>},
-                        Over),
-    #{version := Version, bssid := Bssid, beacon := Beacon, capability := Capability, ssid := Ssid,
-      rates := Rates, chanspec := Chanspec, rssi := Rssi, noise := Noise, elements := Elements,
-      tail := Tail} = Fields,
-    Length = maps:get(length, Fields, 128 + byte_size(Elements) + byte_size(Tail)),
-    SsidLen = maps:get(ssid_len, Fields, byte_size(Ssid)),
-    Nrates = maps:get(nrates, Fields, byte_size(Rates)),
-    IeOffset = maps:get(ie_offset, Fields, 128),
-    IeLength = maps:get(ie_length, Fields, byte_size(Elements)),
-    <<Version:32/little, Length:32/little, Bssid/binary, Beacon:16/little, Capability:16/little,
-      SsidLen, (pad(Ssid, 32))/binary, 0, Nrates:32/little, (pad(Rates, 16))/binary,
-      Chanspec:16/little, 0:16, 3, 0, Rssi:16/little-signed, Noise:8/signed, 0, 0:16, 0:32,
-      0, 0:24, 0:32, 0, 0:24, 0:128, IeOffset:16/little, 0:16, IeLength:32/little, 0:16, 0:16,
-      Elements/binary, Tail/binary>>.
-
-pad(Bytes, Size) -> <<Bytes/binary, 0:((Size - byte_size(Bytes)) * 8)>>.
+    erx_bwfm_fake_bytes:bss(maps:merge(#{bssid => ?ADDRESS, capability => 16#0411, ssid => <<"home">>,
+                                         chanspec => ?CHANSPEC_36_80, rssi => -60,
+                                         elements => <<(ie(0, <<"home">>))/binary, (rsn())/binary>>},
+                                       Over)).
 
 %% An escan result's data: the results header, then the records, with the length, the
 %% count Over leaves out following from them, version 109 and sync id ?SYNC_ID.

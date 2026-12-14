@@ -7,21 +7,13 @@
 -module(erx_bwfm_chip_tests).
 -include_lib("eunit/include/eunit.hrl").
 
-%% The descriptor builders, which the bring-up's tests use for their chip's ROM.
--export([component/4, address/2]).
+%% The descriptor builders, shared with the fake chip's ROM.
+-import(erx_bwfm_fake_bytes, [component/4, address/2]).
 
 -define(C, erx_bwfm_chip).
 -define(END, <<16#F:32/little>>).
 -define(MiB, (1024 * 1024)).
 
-%% A component's two descriptors: the id in bits 19:8 of the first, the wrappers and the
-%% revision in the second.
-component(Id, Masters, Slaves, Revision) ->
-    <<(16#4BF00001 bor (Id bsl 8)):32/little,
-      (1 bor (Masters bsl 14) bor (Slaves bsl 19) bor (Revision bsl 24)):32/little>>.
-
-%% An address descriptor of a kind (0 slave, 2 slave wrapper, 3 master wrapper), 4 KiB.
-address(Base, Kind) -> <<(Base bor (Kind bsl 6) bor 5):32/little>>.
 
 master_port() -> <<16#3:32/little>>.
 

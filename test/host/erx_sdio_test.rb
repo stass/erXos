@@ -17,8 +17,8 @@ class ErxSdioTest < Minitest::Test
   TESTS = %w[test/erlang/erx_sdio_card_tests.erl test/erlang/erx_blk_write_sdio_tests.erl
              test/erlang/erx_sdio_host_tests.erl test/erlang/erx_sdio_tests.erl
              test/erlang/erx_sdio_standin.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl
-             test/erlang/erx_sdio_fake_host_tests.erl test/erlang/erx_sdio_fake_card.erl
-             test/erlang/erx_sdio_fake_host.erl].freeze
+             test/erlang/erx_sdio_fake_host_tests.erl test/erlang/apps/erx_wifi_fake_test/src/erx_sdio_fake_card.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_sdio_fake_host.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   CARD = 'erlang/apps/erx_blk/src/erx_sdio_card.erl'
   WRITE = 'erlang/apps/erx_blk/src/erx_blk_write.erl'

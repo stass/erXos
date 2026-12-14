@@ -17,8 +17,12 @@ class ErxWifiHostedTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi_client erx_wifi].freeze
   TESTS = %w[test/erlang/erx_wifi_hosted_tests.erl test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_bss_tests.erl
-             test/erlang/erx_bwfm_chip_tests.erl test/erlang/erx_sdio_standin.erl test/erlang/erx_sdio_fake_card.erl
-             test/erlang/erx_bwfm_fake.erl test/erlang/erx_fault_plan.erl test/erlang/erx_wifi_air.erl
+             test/erlang/erx_sdio_standin.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_sdio_fake_card.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake_bytes.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_fault_plan.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_wifi_air.erl
              test/erlang/erx_sae_peer.erl
              test/erlang/stand_in/erx_device.erl
              test/erlang/stand_in/erx_irq_line.erl].freeze
