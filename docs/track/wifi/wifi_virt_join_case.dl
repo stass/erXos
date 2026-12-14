@@ -1,4 +1,4 @@
-item(id: :wifi_virt_join_case, title: "the virt WiFi join case has no WPA2-only seed and copies the air's facts", severity: :low) {
+item(id: :wifi_virt_join_case, title: "the virt WiFi join case copies the air's facts", severity: :low) {
   serves(criterion: "wifi").
   body(text: """
     The `virt` case of design-wifi.md ("The fake chip and its air") runs as the QEMU suite
@@ -7,18 +7,12 @@ item(id: :wifi_virt_join_case, title: "the virt WiFi join case has no WPA2-only 
     shell (the WPA2 cell first gives the secret with `wlankey set`), send `reconfigure`,
     wait for the lease on wlan0, ping 192.168.1.1 and send a UDP echo burst of three
     credits from root's Erlang shell; both fail when the lend never returns the credit of
-    frames sent to the chip. Left: a seeded fault the WPA2 cell alone catches. Dropping the
-    port's opening at set_keys_confirm (erx_wifi_join.erl, `{keys, true}`) did not stop the
-    WPA2 cell's lease, so either the port opens by another route or that clause is not the
-    one a first join takes; find which before choosing the seed. From the review: the air's
-    addresses, lease, SSIDs, BSSIDs, channel and test passphrase are written both in
-    erx_wifi_fake_test (erx_wifi_air_net, erx_wifi_fake_test_app) and in WifiVirt; one
-    checked-in scenario file both read would hold them once. Manifest::Edit.rooted grows
-    root_memory to the apps row's floor (Manifest.root_memory) when an edit raises
-    it, found by probing the check's refusal at the held figure; the check should instead
-    report its least root_memory (held plus the page-rounded floor) beside held, which
-    removes the probe and its two extra check runs, and the growth needs a host case in
-    manifest_domains_test whose edit raises the app template's limits. STORAGE_BOOT's
+    frames sent to the chip, and the WPA2 cell alone at its lease when the port's opening
+    at set_keys_confirm is dropped. Left: the air's addresses, lease, SSIDs, BSSIDs,
+    channel and test passphrase are written both in erx_wifi_fake_test (erx_wifi_air_net,
+    erx_wifi_fake_test_app) and in WifiVirt; giving them one source needs a choice of
+    format (a scenario file both read, or the harness asking the Erlang module on the host
+    erl). STORAGE_BOOT's
     load-only applications are also listed in the production SCRIPT_START_TYPES (a test
     DomainBoot carrying its own load list would remove the copy); WifiVirt.named_records
     copies BtDomain's.

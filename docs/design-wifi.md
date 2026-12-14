@@ -4434,7 +4434,9 @@ air's host, and the Erlang shell sends a UDP echo burst of three
 credits' worth of datagrams, more than `wifi_ether_credit` in flight
 toward the chip, trying a send again on `enobufs`, and every echo
 comes back. Seeded: the lend's credit for frames sent to the chip
-never returned, which stalls the burst. W3 rests on the hosted cases and
+never returned, which stalls the burst; and the port's opening once a
+WPA2 join's keys are confirmed dropped, which the WPA2 join alone
+catches, at its lease. W3 rests on the hosted cases and
 the board, where the network stack's UDP and TCP suites run over
 `wlan0` by hand; the `virt` image, which guards an open and a WPA2
 join at once, comes with W4 at the latest and before stage (f) of
