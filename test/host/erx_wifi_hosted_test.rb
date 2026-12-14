@@ -43,6 +43,7 @@ class ErxWifiHostedTest < Minitest::Test
   SLOTS = 'Item <- Offered, slot_key(Slot, Slots) =/= Key]'
   AIR_NET = 'the_air_answers_dhcp_arp_ping_and_udp_echo_test_'
   MESSAGE_4 = 'message_4_dropped_is_sent_again_and_each_key_installed_once_test_'
+  FLOOD = 'a_stalled_holder_under_a_flood_keeps_the_station_bounded_and_joins_test_'
 
   # The tree's crypto, built once for every case of the run and removed at its end.
   def self.crypto_ebin
@@ -107,6 +108,14 @@ class ErxWifiHostedTest < Minitest::Test
               from: 'case Opened =/= none andalso Now - Opened >= ?ERX_WIFI_SHORT_LINK_MS of',
               to: 'case Opened =/= none of',
               case_name: 'a_wpa3_link_deauthenticated_3_s_after_the_port_opens_is_held_as_short_test_'),
+    Fault.new(name: 'a chip process that ignores the credit', source: MLME,
+              from: 'phase = pending}} = Mlme) when Credit > 0 ->',
+              to: 'phase = pending}} = Mlme) when Credit > -1000000 ->', case_name: FLOOD),
+    Fault.new(name: 'an unbounded BSS table', source: STA,
+              from: '#{} when map_size(Found) < ?ERX_WIFI_BSS_MAX ->', to: '#{} when map_size(Found) >= 0 ->',
+              case_name: FLOOD),
+    Fault.new(name: 'no scan deadline', source: MLME,
+              from: '{Asked ++ [{deadline, Due}], Scanning};', to: '{Asked, Scanning};', case_name: FLOOD),
     Fault.new(name: 'a fallback to PSK after a failed SAE', source: CHOOSE,
               from: '        {Kind, Until} -> {held, Kind, Until}',
               to: "        {bss, _Until} when Akm =:= sae -> {candidate, psk, Pmf};\n        {Kind, Until} -> {held, Kind, Until}",

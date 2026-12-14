@@ -47,6 +47,9 @@
 -define(PASSPHRASE, <<"correct horse battery">>).
 %% Another test passphrase, an access point's that the key holder does not hold.
 -define(OTHER, <<"staple battery horse">>).
+%% What the station's mailbox may hold past the chip's credit while it waits on the key
+%% holder: the answers to its requests in flight and its timers.
+-define(IN_FLIGHT, 4).
 
 %%% Cases
 
@@ -289,6 +292,42 @@ a_wpa3_link_deauthenticated_3_s_after_the_port_opens_is_held_as_short_test_() ->
                 fun(#{ref := Ref}) ->
         ?assertEqual({erx_ether, Ref, link, down}, from_chip(Ref)),
         ?assertMatch({held, bss, _}, verdict(?AP, fun({held, _, _}) -> true; (_) -> false end))
+    end).
+
+%% Row 9: a flooding chip and a stalled key holder. Each scan plays 1,000 BSSs, the
+%% network's WPA3 access point the strongest: the station's table keeps `wifi_bss_max` of
+%% them and counts the rest dropped. The firmware holds the join; the holder is suspended
+%% as it is played, so the station waits in the holder's call for the SAE commit, and for
+%% 1.5 s, within the call's 2 s deadline, the chip floods the access point's SAE frames,
+%% EAPOL-Key frames and events: the station's mailbox stays within the credit and the
+%% requests in flight, the chip process counts what it dropped, and once the holder
+%% answers the exchange and the 4-way handshake complete. A scan the firmware then never
+%% ends is ended by the chip process at `wifi_scan_ms`, and `ctl scan` answers.
+a_stalled_holder_under_a_flood_keeps_the_station_bounded_and_joins_test_() ->
+    Flood = [#{ssid => <<"flood">>, bssid => <<2, 1, N:32>>, channel => 36, signal => -90, security => open}
+             || N <- lists:seq(1, 999)],
+    Scenario = wpa3(#{aps => [wpa3_ap(?AP, -50) | Flood], retransmit => 1000}),
+    domain_test(#{scenario => Scenario, conf => conf(<<"DE">>, <<"SAE">>), join => held},
+                fun(#{card := Card, ref := Ref, holder := Holder}) ->
+        ?assertEqual(?AP, erx_bwfm_fake:held(Card)),
+        #{table := Table, counts := Counts} = erx_wifi_station:view(?WAIT),
+        ?assert(length(Table) =< ?ERX_WIFI_BSS_MAX),
+        ?assert(erx_wifi_counts:count(bss_dropped, Counts) > 0),
+        ok = sys:suspend(Holder),
+        ok = erx_bwfm_fake:confirm(Card),
+        Most = flood(Card, whereis(erx_wifi_station), erlang:monotonic_time(millisecond) + 1500, 0, 0),
+        ok = sys:resume(Holder),
+        ?assertEqual({erx_ether, Ref, link, up}, from_chip(Ref)),
+        ?assert(Most =< ?ERX_WIFI_IND_CREDIT + ?IN_FLIGHT),
+        Dropped = [N || {Reason, N} <- erx_wifi_counts:to_list(erx_bwfm:counts()),
+                        lists:member(Reason, [ind_dropped_auth_frame, ind_dropped_eapol])],
+        ?assert(lists:sum(Dropped) > 0),
+        ok = erx_bwfm_fake:configure(Card, rule, {scan_end, silent}),
+        Test = self(),
+        Started = erlang:monotonic_time(millisecond),
+        _ = spawn_link(fun() -> Test ! {scanned, erx_wifi_station:ctl(scan)} end),
+        ?assertEqual(ok, receive {scanned, Answer} -> Answer after ?ERX_WIFI_SCAN_ANSWER_MS -> no_answer end),
+        ?assert(erlang:monotonic_time(millisecond) - Started >= ?ERX_WIFI_SCAN_MS)
     end).
 
 %% The access point deauthenticates the station soon after the join: the link goes down,
@@ -718,6 +757,26 @@ wpa3_ap(Bssid, Signal) ->
 %% capable, at Bssid and Signal under Passphrase.
 transition_ap(Bssid, Signal, Passphrase) ->
     #{ssid => ?SSID, bssid => Bssid, channel => 36, signal => Signal, security => transition, passphrase => Passphrase}.
+
+%% The chip flooded until Until, every 100 ms with 20 Authentication frames of the SAE
+%% exchange's access point, 20 EAPOL-Key frames to the station, malformed, and 20 events
+%% no request asked for; the most messages Station's mailbox held, sampled every 10 ms.
+flood(Card, Station, Until, Tick, Most) ->
+    case erlang:monotonic_time(millisecond) >= Until of
+        true -> Most;
+        false ->
+            _ = [flood_round(Card) || Tick rem 10 =:= 0],
+            {message_queue_len, Length} = process_info(Station, message_queue_len),
+            timer:sleep(10),
+            flood(Card, Station, Until, Tick + 1, max(Most, Length))
+    end.
+
+flood_round(Card) ->
+    Eapol = <<?OWN/binary, ?AP/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, 2, 3, 0, 4, 0:32>>,
+    Twenty = lists:seq(1, 20),
+    _ = [ok = erx_bwfm_fake:auth_frame(Card, <<3:16/little, 1:16/little, 0:16>>) || _ <- Twenty],
+    _ = [ok = erx_bwfm_fake:data(Card, Eapol) || _ <- Twenty],
+    ok = erx_bwfm_fake:events(Card, [#{type => 75, address => ?AP} || _ <- Twenty]).
 
 %% The verdict of the last choice for the BSS at Bssid once Wanted takes it, polled
 %% within ?WAIT; the last one seen otherwise.
