@@ -368,3 +368,102 @@ random_addr() -> <<(rand:uniform(256) - 1), (rand:uniform(256) - 1), (rand:unifo
 pick(List) -> lists:nth(rand:uniform(length(List)), List).
 
 address(<<A, B, C, D>>) -> {A, B, C, D}.
+
+%% --- Ties between two links ------------------------------------------------------
+
+%% Two interfaces holding a subnet route of one prefix and length tie at `connected` and
+%% one metric, and the tie falls to the order their routes were first published: the
+%% interface that published first carries the subnet's traffic through its renewals, the
+%% other's route waits unused and takes over when the first's goes, and a restarted
+%% interface publishes after the one that kept its route. FreeBSD orders the tie the same
+%% way: an address whose prefix route another interface already holds installs none
+%% (in_addprefix, in_hasrtprefix, sys/netinet/in.c:1056-1114, with
+%% net.inet.ip.no_same_prefix off), and the route moves to the other address when its
+%% holder's goes (in_scrubprefix, in.c:1160-1251). So a lease of an address inside another
+%% interface's subnet, from a rogue DHCP server, takes the traffic of that same prefix only
+%% when it is published first: before the other interface is configured, or after its
+%% interface process restarts. A longer prefix inside the subnet wins by length whatever
+%% the order, on FreeBSD too.
+a_lease_inside_another_subnet_ties_by_first_published_test() ->
+    Rogue = <<10, 0, 0, 77>>,
+    RogueGw = <<10, 0, 0, 66>>,
+    Dst = <<10, 0, 0, 9>>,
+    %% genet0 configured first, then wlan0's rogue lease in genet0's subnet.
+    with_two(fun(Wlan, Genet) ->
+        interface(genet0, Genet, ?GENET_ADDR),
+        interface(wlan0, Wlan, Rogue),
+        ok = erx_net_tables:publish_routes(Genet, lease(genet0, ?GENET_ADDR, ?GENET_GW)),
+        ok = erx_net_tables:publish_routes(Wlan, lease(wlan0, Rogue, RogueGw)),
+        ?assertEqual(genet0, ifname_toward(Dst)),
+        %% genet0 renews, naming another router, after the rogue lease: it keeps its place.
+        ok = erx_net_tables:publish_routes(Genet, lease(genet0, ?GENET_ADDR, <<10, 0, 0, 254>>)),
+        ?assertEqual(genet0, ifname_toward(Dst)),
+        %% genet0's interface process restarts and publishes again, after wlan0. The old
+        %% process's rows stay in the table here; the snapshot keeps only the rows of the
+        %% pid in genet0's interface row.
+        Genet2 = idle(),
+        try
+            interface(genet0, Genet2, ?GENET_ADDR),
+            ok = erx_net_tables:publish_routes(Genet2, lease(genet0, ?GENET_ADDR, ?GENET_GW)),
+            ?assertEqual(wlan0, ifname_toward(Dst)),
+            %% The rogue lease ends: the subnet's traffic goes back to genet0.
+            ok = erx_net_tables:publish_routes(Wlan, []),
+            ?assertEqual(genet0, ifname_toward(Dst))
+        after
+            stop(Genet2)
+        end
+    end),
+    %% The rogue lease binds before genet0 is configured.
+    with_two(fun(Wlan, Genet) ->
+        interface(genet0, Genet, ?GENET_ADDR),
+        interface(wlan0, Wlan, Rogue),
+        ok = erx_net_tables:publish_routes(Wlan, lease(wlan0, Rogue, RogueGw)),
+        ok = erx_net_tables:publish_routes(Genet, lease(genet0, ?GENET_ADDR, ?GENET_GW)),
+        ?assertEqual(wlan0, ifname_toward(Dst))
+    end).
+
+%% One prefix advertised on two links for autoconfiguration: each interface puts it on its
+%% link as a learnt route at one metric, and the tie falls to the order of first
+%% publication, as for the IPv4 subnet route above.
+one_prefix_on_two_links_ties_by_first_published_test() ->
+    Prefix = <<16#2001:16, 16#db8:16, 1:16, 0:80>>,
+    Dst = <<16#2001:16, 16#db8:16, 1:16, 0:64, 9:16>>,
+    with_two(fun(Wlan, Genet) ->
+        interface(genet0, Genet, ?GENET_ADDR),
+        interface(wlan0, Wlan, ?WLAN_ADDR),
+        ok = erx_net_tables:publish_routes(Genet, [onlink(genet0, Prefix)]),
+        ok = erx_net_tables:publish_routes(Wlan, [onlink(wlan0, Prefix)]),
+        ?assertEqual(genet0, ifname_toward(Dst))
+    end),
+    with_two(fun(Wlan, Genet) ->
+        interface(genet0, Genet, ?GENET_ADDR),
+        interface(wlan0, Wlan, ?WLAN_ADDR),
+        ok = erx_net_tables:publish_routes(Wlan, [onlink(wlan0, Prefix)]),
+        ok = erx_net_tables:publish_routes(Genet, [onlink(genet0, Prefix)]),
+        ?assertEqual(wlan0, ifname_toward(Dst))
+    end).
+
+%% A router advertisement's on-link prefix as erx_nd6_rtr:routes/1 gives it.
+onlink(Name, Prefix) ->
+    #{prefix => Prefix, plen => 64, ifname => Name, gateway => none, metric => 0, source => ra}.
+
+%% Tables with two idle interface processes, Test run on them.
+with_two(Test) ->
+    ok = persistent_term:put({erx_net_sup, runtime}, erx_net_local),
+    {ok, Tables} = erx_net_tables:start_link(),
+    unlink(Tables),
+    Wlan = idle(),
+    Genet = idle(),
+    try Test(Wlan, Genet) after [stop(P) || P <- [Tables, Wlan, Genet]] end.
+
+%% Pid killed and gone, so that the next case starts its own tables.
+stop(Pid) ->
+    Ref = monitor(process, Pid),
+    exit(Pid, kill),
+    receive {'DOWN', Ref, _, _, _} -> ok end.
+
+%% The interface the configuration's route table sends Dst through.
+ifname_toward(Dst) ->
+    {_Gen, Snap} = erx_net_tables:configuration(),
+    {ok, #{ifname := Ifname}} = erx_net_route:lookup(Dst, erx_net_frame:routes(Snap)),
+    Ifname.
