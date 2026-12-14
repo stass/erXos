@@ -81,7 +81,11 @@ class ErxF2fsCleanTest < Minitest::Test
     Seed.new(fault: "a checkpoint's dirty dentry block placed in the hot data log", source: PLAN,
              anchor: '{[Address], State1} = allocate(State, ?WARM_DATA),',
              replacement: '{[Address], State1} = allocate(State, 0),',
-             caught_by: 'filling_churning_and_deleting_makes_room_again_test_')
+             caught_by: 'filling_churning_and_deleting_makes_room_again_test_'),
+    Seed.new(fault: "a step whose room rule's drain the rule refuses answering enospc", source: VOLUME,
+             anchor: '                false -> made_room(Attempt, State, Rounds);',
+             replacement: '                false -> {{error, enospc}, State};',
+             caught_by: 'a_refused_drain_gives_way_to_cleaning_or_a_checkpoint_test_')
   ].freeze
 
   def test_eunit_cases_pass

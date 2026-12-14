@@ -79,6 +79,61 @@ a_request_that_changes_only_holds_reads_no_free_count_test() ->
     ?assert(Steps > 0),
     erx_f2fs_volume_tests:stop(Volume).
 
+%% A step past the charge whose room rule's drain the rule refuses gives
+%% way to a round of cleaning or a checkpoint, as any refused step does,
+%% and is answered (docs/design-f2fs.md, "The room rule"). The drain is
+%% refused where it takes a section and need stays: the warm data log's
+%% section ends within the dirty data, so the drain takes a section, while
+%% the warm node log's holds the dirty nodes but not the block a mount's
+%% walk reads after them, so the mount's need, which the drain leaves as
+%% it was, is need; and the free sections are need + 2.
+a_refused_drain_gives_way_to_cleaning_or_a_checkpoint_test_() ->
+    {timeout, 120,
+     fun() ->
+             {Volume, Device} = erx_f2fs_volume_tests:start_on(erx_f2fs_volume_tests:fresh(), read_write),
+             Root = erx_f2fs_volume_tests:root_of(Volume),
+             {_Name, Made} = made(Volume, Root, <<"a">>),
+             [{ok, _, _} = erx_f2fs_calls:write(Made, At * ?BLOCK, binary:copy(<<$a>>, 64 * ?BLOCK), Volume)
+              || At <- lists:seq(0, 447, 64)],
+             erx_f2fs_calls:replace_state(Volume, fun(#{core := Core} = S) -> S#{core := refusing(Core)} end),
+             {_, Before} = gen_server:call(Device, journal),
+             {Answer, Steps} = counted({erx_f2fs_clean, step, 2},
+                                       fun() -> erx_f2fs_calls:write(Made, 448 * ?BLOCK, binary:copy(<<$b>>, 64 * ?BLOCK), Volume) end),
+             {_, After} = gen_server:call(Device, journal),
+             erx_f2fs_volume_tests:stop(Volume),
+             ?assertMatch({ok, _, _}, Answer),
+             Flushes = length([flush || flush <- lists:nthtail(length(Before), After)]),
+             ?debugFmt("refused drain: ~w cleaning steps, ~w flushes", [Steps, Flushes]),
+             ?assert(Steps + Flushes > 0)
+     end}.
+
+%% Core with the warm data log 16 blocks short of its section's end, the
+%% warm node log one block more than its dirty nodes short of its own, and
+%% the cold data log taking whole sections until the free ones are need +
+%% 2 (a_refused_drain_gives_way_to_cleaning_or_a_checkpoint_test_).
+refusing(Core) ->
+    #{nodes := Nodes} = erx_f2fs_core:charge(Core),
+    Placed = to_tail(to_tail(Core, ?WARM_DATA, 16), ?WARM_NODE, Nodes + 1),
+    taken_to(Placed, erx_f2fs_plan:need(Placed) + 2).
+
+%% Core with log Type moved on until Left blocks remain in its section.
+to_tail(Core, Type, Left) ->
+    #{superblock := #{main_blkaddr := Main, segs_per_sec := Segs}} = erx_f2fs_core:view(Core),
+    Next = lists:nth(Type + 1, erx_f2fs_core:logs(Core)),
+    Section = Segs * ?SEG,
+    {ok, _, Moved} = erx_f2fs_core:allocate(Core, Type, Section - (Next - Main) rem Section - Left),
+    Moved.
+
+%% Core with whole sections taken by the cold data log until Free remain.
+taken_to(Core, Free) ->
+    case erx_f2fs_core:free_count(Core) > Free of
+        true ->
+            {ok, _, Taken} = erx_f2fs_core:allocate(Core, ?COLD_DATA, ?SEG),
+            taken_to(Taken, Free);
+        false ->
+            Core
+    end.
+
 %% A cleaning step that fails a check, here over a section whose SSA block
 %% names for each of a's blocks the slot after its own, passes the section
 %% over: the volume adopts the state the step answers, so the next steps

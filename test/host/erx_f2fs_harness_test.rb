@@ -76,6 +76,14 @@ class ErxF2fsHarnessTest < Minitest::Test
                               replacement: '{Runs, Kinds, Drained} = {[], #{}, State0},')],
              caught_by: 'a_record_carries_its_files_data_after_a_cut_test_',
              failure: /cut_failed.*failure =>\s*\{read_only,/m),
+    # The room rule's drain adopted with its runs never written, so the record's replay
+    # and the checkpoint after it name blocks the medium never received.
+    Seed.new(fault: "the room rule's drain adopted without writing its runs",
+             source: VOLUME,
+             edits: [Edit.new(anchor: 'erx_f2fs_core:room(Drained, step) andalso written(Runs, drained_kinds(Drained, Kinds), State) of',
+                              replacement: 'erx_f2fs_core:room(Drained, step) andalso element(1, {{ok, State}, Runs, Kinds}) of')],
+             caught_by: 'the_room_rules_drain_after_a_cut_test_',
+             failure: /cut_failed.*failure =>\s*\{read_only,/m),
     # The format's superblocks written with the body, so a cut of the second phase that keeps
     # them and loses part of the body mounts a volume the format never finished.
     Seed.new(fault: 'the superblocks written in the second phase',

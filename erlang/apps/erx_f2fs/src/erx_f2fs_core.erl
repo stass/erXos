@@ -76,7 +76,7 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_block/3, file_blocks/2, drained/5, dirty_bytes/1, logs/1,
-         free_sections/1, free_count/1, charge/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, taken/3, cut_taken/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+         free_sections/1, free_count/1, charge/1, charged/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, taken/3, cut_taken/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
@@ -1213,7 +1213,8 @@ from the first part to the chain, and is dirty again only when it changes.
 charge(#state{nodes = Nodes, blocks = FileBlocks, facts = #facts{chain = Chain}}) ->
     #{nodes => map_size(Nodes), file_blocks => map_size(FileBlocks), chain => Chain}.
 
-%% The epoch's charge in blocks, its parts summed.
+-doc "The epoch's charge (charge/1) in blocks, its parts summed.".
+-spec charged(state()) -> non_neg_integer().
 charged(State) ->
     #{nodes := Nodes, file_blocks := Files, chain := Chain} = charge(State),
     Nodes + Files + Chain.

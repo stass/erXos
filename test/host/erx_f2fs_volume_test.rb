@@ -344,7 +344,20 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: "a drain's run copied into each request cut from it", source: VOLUME,
              anchor: 'binary:part(Bytes, At * ?BLOCK_SIZE, min(Max, Count - At) * ?BLOCK_SIZE)}',
              replacement: 'binary:copy(binary:part(Bytes, At * ?BLOCK_SIZE, min(Max, Count - At) * ?BLOCK_SIZE))}',
-             caught_by: 'a_joined_run_is_cut_into_requests_by_reference_test')
+             caught_by: 'a_joined_run_is_cut_into_requests_by_reference_test'),
+    Seed.new(fault: "the room rule's drain removed, a step past the charge waiting for a checkpoint", source: VOLUME,
+             anchor: 'false -> drained_room(Attempt, Core, State1, Rounds)',
+             replacement: 'false -> made_room(Attempt, State1, Rounds)',
+             caught_by: 'a_sequential_write_drains_without_a_checkpoint_test_'),
+    Seed.new(fault: "the room rule's drain planned twice, each run joined twice", source: VOLUME,
+             anchor: 'stepped(fun(Given) -> erx_f2fs_plan:drain(Before, data, Given) end, State) of',
+             replacement: 'element(2, {stepped(fun(Given) -> erx_f2fs_plan:drain(Before, data, Given) end, State), ' \
+                          'stepped(fun(Given) -> erx_f2fs_plan:drain(Before, data, Given) end, State)}) of',
+             caught_by: 'a_sequential_write_drains_without_a_checkpoint_test_'),
+    Seed.new(fault: 'the room rule admitting a step on its file blocks alone', source: CORE,
+             anchor: "    charged(State) =< charge_bound() andalso\n",
+             replacement: "    maps:get(file_blocks, charge(State)) =< charge_bound() andalso\n",
+             caught_by: 'a_write_past_the_charge_drains_the_dirty_data_first_test_')
   ]
   # The passage of tried/2 that makes a write's blocks dirty, and the same passage writing
   # them at the write's call, a drain of the file's dirty data in the write's own step

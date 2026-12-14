@@ -904,8 +904,9 @@ frozen(#{core := _} = State) ->
 %% A write or a change tried on the state by Attempt: a write's blocks
 %% made dirty, a change made, neither writing a block. The state that
 %% leaves is adopted if it is a step the room rule admits
-%% (erx_f2fs_core:room/2); else it is
-%% tried again after each round of foreground cleaning (made_room/3). A
+%% (erx_f2fs_core:room/2); else it is tried again after the room rule's
+%% drain when it passes the charge (drained_room/4), or after each round
+%% of foreground cleaning (made_room/3). A
 %% step short of nids that the nids freed since the checkpoint would
 %% cover (erx_f2fs_core:scan/3) is tried again after a checkpoint, which
 %% returns them to the pool and leaves none waiting; one they would not
@@ -923,7 +924,7 @@ frozen(#{core := _} = State) ->
 %% request takes, no tick waits for its answer. The tick's message, left in
 %% the mailbox, is a stray once the state names the next tick. A state with
 %% no tick, a read-only volume's or a mount's before its checkpoint, has
-%% none due. Only made_room/3's tries after a round, and attempted/3's own
+%% none due. Only the tries after a drain or a round, and attempted/3's own
 %% try after the checkpoint a step short of nids asked for, enter
 %% attempted/3 directly.
 stored(Attempt, #{tick := Tick} = State) ->
@@ -953,7 +954,7 @@ attempted(Attempt, State, Rounds) ->
         {ok, Core, Files, Reply, State1} ->
             case erx_f2fs_core:room(Core, step) of
                 true -> adopted(Core, Files, Reply, State1);
-                false -> made_room(Attempt, State1, Rounds)
+                false -> drained_room(Attempt, Core, State1, Rounds)
             end;
         {checkpoint, State1} ->
             case commit(State1, ordinary) of
@@ -969,6 +970,33 @@ attempted(Attempt, State, Rounds) ->
             end;
         Refused ->
             Refused
+    end.
+
+%% The room rule's drain (docs/design-f2fs.md, "The room rule"): a step
+%% the rule refused, Core the state it would leave, waits for a drain of
+%% the epoch's dirty data blocks when Core passes the charge, and is
+%% tried again on the drained state. The drain is a step of the volume's
+%% own, which the rule admits as any other and which writes its runs
+%% before the drained state is adopted, with no flush: its blocks lie at
+%% addresses no checkpoint names until the next one flushes them. A drain
+%% never adds to the charge, so a step it leaves still passing the charge
+%% finds no dirty data the next time. A step refused within the charge,
+%% for want of free sections, or with no dirty data, or whose drain the
+%% rule refuses, waits for a round of cleaning (made_room/3).
+drained_room(Attempt, Core, #{core := Before} = State, Rounds) ->
+    case erx_f2fs_core:charged(Core) > erx_f2fs_core:charge_bound() andalso
+             stepped(fun(Given) -> erx_f2fs_plan:drain(Before, data, Given) end, State) of
+        {ok, [_ | _] = Runs, Kinds, Drained} ->
+            case erx_f2fs_core:room(Drained, step) andalso written(Runs, drained_kinds(Drained, Kinds), State) of
+                false -> made_room(Attempt, State, Rounds);
+                {ok, Written} -> attempted(Attempt, Written#{core := Drained}, Rounds);
+                {error, eio} -> {ended, {error, eio}, State}
+            end;
+        {unread, _Runs} -> {{error, eio}, State};
+        {error, {space, _}} -> made_room(Attempt, State, Rounds);
+        {error, Failure} -> {{error, failed("the room rule's drain", Failure)}, State};
+        {ok, [], _Kinds, _Drained} -> made_room(Attempt, State, Rounds);
+        false -> made_room(Attempt, State, Rounds)
     end.
 
 %% The step the rule refused tried again after each round of foreground
@@ -1131,7 +1159,7 @@ lived(ordinary, #{core := Core} = State) ->
 %% or a flush that failed, with nothing adopted. A block of a data segment
 %% enters the cache as the kind Drained, the plan's drain, gives its address.
 phased(Plan, Drained, Core, State) ->
-    KindOf = fun(Address) -> erx_f2fs_core:written_kind(Core, Address, maps:get(Address, Drained, data)) end,
+    KindOf = drained_kinds(Core, Drained),
     case lists:foldl(fun(Phase, {ok, S}) -> flushed(written(Phase, KindOf, S));
                         (_Phase, Failed) -> Failed
                      end, {ok, State}, Plan) of
@@ -1250,6 +1278,12 @@ cached(Step, Cache, Effects) ->
         Answer ->
             Answer
     end.
+
+%% The kind each block a plan of Core writes enters the cache as, a data
+%% segment's the kind Drained, the plan's drain, gives its address, data
+%% where it gives none.
+drained_kinds(Core, Drained) ->
+    fun(Address) -> erx_f2fs_core:written_kind(Core, Address, maps:get(Address, Drained, data)) end.
 
 %% The kind each block a plan of Core writes enters the cache as, a data
 %% segment's Data.

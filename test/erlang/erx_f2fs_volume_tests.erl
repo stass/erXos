@@ -1074,12 +1074,13 @@ start_on(Medium, Mode) ->
     {Volume, Device}.
 
 %% A volume over Medium in Mode whose device starts answering as failing
-%% says (recorder/2), none unless given, and whose cache has shares,
-%% ?SHARES unless given; or the start's error.
+%% says (recorder/2), none unless given, whose cache has shares, ?SHARES
+%% unless given, and whose window takes requests of at most sectors, 64
+%% unless given; or the start's error.
 start_on(Medium, Mode, Options) ->
     ok = erx_fs_version:init(),
     Device = recorder(Medium, maps:get(failing, Options, none)),
-    case erx_f2fs_volume:start_link(window_on(Medium, Device),
+    case erx_f2fs_volume:start_link(window_on(Medium, Device, maps:get(sectors, Options, 64)),
                                     #{shares => maps:get(shares, Options, ?SHARES), allowance => ?ALLOWANCE,
                                       mode => Mode, period => ?LONG_PERIOD}) of
         {ok, Volume} ->
@@ -1098,8 +1099,10 @@ window_on(Medium) -> window_on(Medium, recorder(Medium)).
 %% waiting to be bound again, and one left linked to a long-lived caller is
 %% a process per volume started, which a power-cut harness run of some
 %% 100,000 states takes past the process limit.
-window_on({Partition, _}, Device) ->
-    {ok, Window} = erx_blk_window:start_link({data, 0, Partition * ?BLOCK div ?SECTOR}, Device, {64, own_domain}),
+window_on(Medium, Device) -> window_on(Medium, Device, 64).
+
+window_on({Partition, _}, Device, Sectors) ->
+    {ok, Window} = erx_blk_window:start_link({data, 0, Partition * ?BLOCK div ?SECTOR}, Device, {Sectors, own_domain}),
     Device ! {link, Window},
     unlink(Window),
     Window.
@@ -1342,6 +1345,123 @@ kv_sample(Volume, Device, F, Handle, Sample) ->
     Sampled = since(Before, After),
     {length([W || {write, _} = W <- Sampled]), lists:sum([length(Blocks) || {write, Blocks} <- Sampled]),
      length([flush || flush <- Sampled]), since(Synced, Written)}.
+
+%% A sequential write of 4 MiB, sixteen 64-block writes, on a window of
+%% 1,024 sectors, then an fsync: the room rule's drain writes the dirty
+%% data blocks each time the charge would pass 512, so nothing is flushed
+%% before the fsync, and the 1,024 data blocks go out in at most 12
+%% requests, each block merged once and joined once ("Dirty file blocks",
+%% "The room rule"). Each write's blocks carry a byte of their own, so a
+%% data request is one whose blocks all carry a write's byte.
+a_sequential_write_drains_without_a_checkpoint_test_() ->
+    {timeout, 120,
+     fun() ->
+             {ok, Volume, Device} = start_on(fresh(), read_write, #{sectors => 1024}),
+             {_F, Handle} = file(Volume, root_of(Volume), <<"seq">>),
+             Run = 64 * ?BLOCK,
+             {_, Before} = gen_server:call(Device, journal),
+             {{{Written, Synced}, #{{erx_f2fs_request, merge, 3} := Merges}}, Joined} =
+                 joined_blocks(Volume,
+                               fun() ->
+                                       calls([{erx_f2fs_request, merge, 3}],
+                                             fun() ->
+                                                     [?assertMatch({ok, Run, _}, erx_f2fs_calls:write(Handle, N * Run, binary:copy(<<(N + 1)>>, Run), Volume))
+                                                      || N <- lists:seq(0, 15)],
+                                                     {_, W} = gen_server:call(Device, journal),
+                                                     ?assertEqual(ok, erx_f2fs_calls:fsync(Handle, Volume)),
+                                                     {_, S} = gen_server:call(Device, journal),
+                                                     {W, S}
+                                             end)
+                               end),
+             stop(Volume),
+             Data = [Blocks || {write, Blocks} <- since(Before, Synced),
+                               lists:all(fun({_Address, Block}) -> sequential_block(Block) end, Blocks)],
+             ?debugFmt("sequential write, data requests: ~p", [[length(Blocks) || Blocks <- Data]]),
+             ?assertEqual([], [flush || flush <- since(Before, Written)]),
+             ?assertEqual(1024, length(lists:append(Data))),
+             ?assert(length(Data) =< 12),
+             ?assertEqual(1024, Merges),
+             ?assertEqual(1024, Joined)
+     end}.
+
+%% Whether Block carries one of a_sequential_write_drains_without_a_
+%% checkpoint_test_'s sixteen bytes throughout.
+sequential_block(<<Byte, _/binary>> = Block) -> Byte >= 1 andalso Byte =< 16 andalso Block =:= binary:copy(<<Byte>>, ?BLOCK).
+
+%% A 64-block write into a hole within the size of a clean file, under a
+%% new indirect node and a new direct node, while the charge is 448, mostly
+%% another file's
+%% dirty data: the write's step counts 67 blocks, its data and the three
+%% nodes, so the room rule drains the dirty data first, and every charge
+%% adopted stays within 512 and equals a recount of the dirty nodes and
+%% file blocks (docs/design-f2fs.md, "The room rule"). The other file's
+%% data overwrites blocks under its clean direct node, which the first
+%% overwrite's step makes dirty with the inode, and the drain leaves the
+%% charge less exactly the blocks it wrote, writing them before any flush.
+a_write_past_the_charge_drains_the_dirty_data_first_test_() ->
+    {timeout, 120,
+     fun() ->
+             {Volume, Device} = start_on(fresh(), read_write),
+             {F, Big} = file(Volume, root_of(Volume), <<"big">>),
+             %% The first indirect node's range: past the inode's 923 addresses
+             %% and its two direct nodes' 1,018 each, within the size, so the
+             %% write is one step.
+             Hole = 923 + 2 * 1018,
+             ?assertEqual(ok, set_attrs({node, F}, #{size => (Hole + 64) * ?BLOCK}, Volume)),
+             {_G, Other} = file(Volume, root_of(Volume), <<"other">>),
+             %% The other file's first direct node holds file blocks 923 on.
+             Under = 923,
+             Over = fun(Byte) ->
+                            [?assertMatch({ok, _, _}, erx_f2fs_calls:write(Other, (Under + At) * ?BLOCK,
+                                                                           binary:copy(<<Byte>>, min(64, 446 - At) * ?BLOCK), Volume))
+                             || At <- lists:seq(0, 445, 64)]
+                    end,
+             Over($a),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+             {_, Before} = gen_server:call(Device, journal),
+             Adopted = adopted_charges(Volume,
+                                       fun() ->
+                                               Over($b),
+                                               ?assertMatch({ok, _, _}, erx_f2fs_calls:write(Big, Hole * ?BLOCK,
+                                                                                             binary:copy(<<$c>>, 64 * ?BLOCK), Volume))
+                                       end),
+             {_, After} = gen_server:call(Device, journal),
+             stop(Volume),
+             ?assertEqual([], [Adopt || {Charge, Recount} = Adopt <- Adopted, Charge > 512 orelse Charge =/= Recount]),
+             %% The first overwrite's step dirties the direct node and the inode with its 64 blocks.
+             ?assertEqual([66, 130, 194, 258, 322, 386, 448, 69], [Charge || {Charge, _} <- Adopted]),
+             Drained = [Blocks || {write, Blocks} <- since(Before, After)],
+             ?assertEqual(446, length(lists:append(Drained))),
+             ?assertEqual([binary:copy(<<$b>>, ?BLOCK)], lists:usort([Block || {_, Block} <- lists:append(Drained)])),
+             ?assertEqual([], [flush || flush <- since(Before, After)])
+     end}.
+
+%% The charge of each state Volume adopted for a step while Fun ran, beside
+%% a recount of the state's dirty nodes and file blocks: {Charge, Recount}
+%% each, oldest first, the chain counted in both.
+adopted_charges(Volume, Fun) ->
+    Adopted = {erx_f2fs_volume, adopted, 4},
+    {module, _} = code:ensure_loaded(erx_f2fs_volume),
+    1 = erlang:trace_pattern(Adopted, true, [local]),
+    1 = erlang:trace(Volume, true, [call]),
+    try
+        Fun()
+    after
+        erlang:trace(Volume, false, [call]),
+        erlang:trace_pattern(Adopted, false, [local])
+    end,
+    Ref = erlang:trace_delivered(Volume),
+    receive {trace_delivered, Volume, Ref} -> ok end,
+    adopted_charges().
+
+adopted_charges() ->
+    receive
+        {trace, _Pid, call, {erx_f2fs_volume, adopted, [Core | _]}} ->
+            #{nodes := Nodes, file_blocks := Files, chain := Chain} = erx_f2fs_core:charge(Core),
+            Recount = length(maps:get(nodes, erx_f2fs_core:dirty(Core))) + length(erx_f2fs_core:file_blocks(Core, all)) + Chain,
+            [{Nodes + Files + Chain, Recount} | adopted_charges()]
+    after 0 -> []
+    end.
 
 %% Fun's answer, and the blocks erx_f2fs_plan:join/1 joined in Volume
 %% while it ran: join/1 is the one place a drain joins blocks, so the

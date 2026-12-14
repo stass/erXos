@@ -219,6 +219,23 @@ kv_fsync_workload() ->
      {write, kv, 5 * ?BLOCK, Pay(5 * ?BLOCK, ?BLOCK, 2)},
      {fsync, kv}].
 
+%% The room rule's drain (docs/design-f2fs.md, "The room rule"): a file
+%% written in 64-block writes past the charge, so the eighth write waits
+%% for a drain of the dirty data, written with no flush; then a rewrite of
+%% a drained block and an fsync. Every cut before the record's commit
+%% holds the empty file the create's checkpoint left or none, and every cut
+%% after it the file through the record's replay, the drained blocks and
+%% those the record drains alike.
+the_room_rules_drain_after_a_cut_test_() ->
+    {timeout, 600, fun() -> report(room_drain, erx_f2fs_harness:run(slice(), room_drain_workload())) end}.
+
+room_drain_workload() ->
+    Pay = fun erx_f2fs_workload:payload/3,
+    Run = 64 * ?BLOCK,
+    [{create, d, [<<"d">>], 8#644}, sync]
+    ++ [{write, d, R * Run, Pay(R * Run, Run, R + 1)} || R <- lists:seq(0, 8)]
+    ++ [{write, d, ?BLOCK, Pay(?BLOCK, ?BLOCK, 20)}, {fsync, d}].
+
 %% The format over a volume holding a file: every cut leaves the earlier
 %% volume, no valid superblock or the empty volume, as its phase allows.
 a_cut_format_test_() ->
