@@ -46,10 +46,10 @@ module Erx
       def initialize(boot_seconds:, end_seconds:, return_seconds:, session_seconds: nil) = super
     end
     # The walk's subject: the bench entries' boot names in queue order, the identity each
-    # one's set's banner names (BoardFiles::Identity, nil when unknown), the deadlines, a boot's byte limit, and each
-    # entry's steps (SystemBench::Step: after, :session or :erlang, and line), nil for a
-    # walk whose entries type nothing, and whether a typed run's READY line starts the Mac
-    # client (the wire rows).
+    # one's set's banner names (BoardFiles::Identity, nil when unknown), the deadlines, a
+    # boot's byte limit, and each entry's steps (SystemBench::Step: after, :session or
+    # :erlang, and line), nil for a walk whose entries type nothing, and whether a typed
+    # run's READY line starts the Mac client (the wire rows).
     Plan = Data.define(:names, :identities, :deadlines, :byte_limit, :steps, :peer) do
       def initialize(names:, identities:, deadlines:, byte_limit:, steps: nil, peer: false) = super
 

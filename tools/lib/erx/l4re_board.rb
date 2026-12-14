@@ -99,7 +99,7 @@ module Erx
     # registers, or a further CPU that has the boot CPU's.
     STARTED_CPU = /\ACPU(?<cpu>\d{1,4})(?:: ID_PFR| booted \(same IDs as CPU)/n
     NOT_RETURNED = 'the board did not come back to erXos by the deadline: reset it by hand (a power cycle); ' \
-                   'the link is gone, so it comes back on its card'
+                   'once the link is removed, it comes back on its card'
 
     # The run's state: its phase (:running to the done line, :returning to the banner), the
     # phase's deadline in the clock's seconds, whether the done line came, and how the run

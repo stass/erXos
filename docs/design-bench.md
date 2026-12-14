@@ -1016,8 +1016,7 @@ returns on its card build. Two facts carry the walk:
    ([The system set](#the-system-set)).
 
 The host changes nothing while the board walks: it points the served
-link at the queue once, at the start, and back at what it named once, at
-the end. Each requirement follows:
+link at the queue once, at the start, and removes it once, at the end. Each requirement follows:
 
 * **Runs.** N runs of one image are N entries of its set, each with a
   name of its own.
@@ -1333,7 +1332,7 @@ with `--http DIR` the served link that `tools/erx netboot --http` stages and
 **The pieces.** `Netboot`'s HTTP form has two steps:
 `prepare(root:, sets:, names:, key:, way_back:)` writes a queue as a fresh sibling
 of the served link, and `point(root:, target:)` renames the link, where
-`target` is a sibling, the found target or none (the link removed);
+`target` is a sibling or none (the link removed);
 `way_back` is true for every walk, which ends its queue with the empty
 entry, and false for a stage, whose queue has no way back. Its
 `stage` is `prepare` of a one-entry queue, `point`, and the removal of
@@ -1412,8 +1411,7 @@ queue's file, `queue.json`, which the walk writes beside its log under
 `build/bench-board/` before it serves the queue, names when it was made,
 each entry's name, its position, its `boot.img` SHA-256 and the set it
 was made from (the set's directory, its build record's SHA-256 and its
-root's flags, which the build record does not hold), and the return
-identity, which a walk's queue leaves null; the walk's outcomes, `walk.json`, are written
+root's flags, which the build record does not hold); the walk's outcomes, `walk.json`, are written
 beside it as the walk ends: each entry's outcome (`ended`,
 `ended_unseen`, `stopped` by the walk's ending, `timed_out` for a typed
 entry, or `not_run`), how the walk ended, `restored` and `returned`
@@ -3028,8 +3026,7 @@ a position-independent `bootstrap` runs where it is loaded. The set is
 netbooted through the HTTP form as a walk's queue is: one entry for
 L4Re and the empty way back (`Netboot.prepare` with `way_back: true`,
 under the stager's lock), the link pointed at
-the queue while the board runs and back at the found target when the
-run ends. The console log from the reboot to `Benchmarks done.`, or to
+the queue while the board runs and removed when the run ends. The console log from the reboot to `Benchmarks done.`, or to
 a deadline of 300 seconds, is the run's log. L4Re does not reset the
 board, so the run does what a person at the console would: it types
 Fiasco's kernel debugger's reboot on the console it holds, a key a
@@ -5925,9 +5922,7 @@ last, in practice a stale netboot image, not what the board runs, and
 booting it would boot a stale build. A power cycle is left to a
 person only after a hang below the bench root, a boot that halted the
 board, or a board that could not be asked to reboot; in each case the
-link is gone, so the board comes back on its card. The walk never
-points the link back at the found target: a power cycle would boot that
-stale build. The
+link is gone, so the board comes back on its card. The
 construction adds nothing to the image but its reset, its deadline and
 its boot name, and a power cycle is the board's recovery for every other
 hang below the root

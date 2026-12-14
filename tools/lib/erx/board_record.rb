@@ -116,7 +116,7 @@ module Erx
 
     # The run's facts: the queue's date; the ARM clock its sets' config.txt set (CardSettings),
     # nil unless every set states the same one; the sensor readings, each named for when it was
-    # read and nil when none was; how the walk ended and whether the link was restored,
+    # read and nil when none was; how the walk ended and whether the link was removed,
     # nil without the walk; and what the board returned to (BoardLog's read).
     def run(queue:, walk:, read:, readings:, started_by:, arm_clock_hz:)
       BenchRecord::Run.new(
