@@ -1328,6 +1328,27 @@ case_entropy_take(void)
 	    atomic_load(&utcb->mr[0]) == ENTROPY_FILL);
 }
 
+/*
+ * The root's own ring answers its head at UINT64_MAX; a cursor past the head, or a max of 0
+ * or past ERX_TRACE_READ_MAX, is ERX_EINVAL. The kernel's rings: this set's root reads no
+ * boot line, so its boot maps none, and a hosted process has none, so ERX_ENOTSUP. The
+ * records hold one more than the most a read may take, so a read that let a max past it
+ * through would still write only into them.
+ */
+/* Call table row: `erx_backend_trace_read`, `erx_trace_read` (FD26). */
+static bool
+case_trace_refusals(void)
+{
+	static erx_trace_record_t records[ERX_TRACE_READ_MAX + 1];
+	erx_trace_read_result_t result;
+
+	return (erx_backend_trace_read(UINT64_MAX, records, 1, &result) == ERX_OK &&
+	    erx_backend_trace_read(UINT64_MAX - 1, records, 1, &result) == ERX_EINVAL &&
+	    erx_backend_trace_read(0, records, 0, &result) == ERX_EINVAL &&
+	    erx_backend_trace_read(0, records, ERX_TRACE_READ_MAX + 1, &result) == ERX_EINVAL &&
+	    erx_trace_read(ERX_ROOT_SLOT_ROOT_RESOURCE, 0, UINT64_MAX, records, 1, &result) == ERX_ENOTSUP);
+}
+
 /* What is wrong with a request before any device comes into it. */
 /* Call table rows: `erx_mem_create_physical` (FD13) and `erx_mem_create_contiguous` (FD12, FD13). */
 static bool
@@ -1391,6 +1412,7 @@ static const function_api_case_t shared_cases[] = {
 	{ "entropy_refusals", case_entropy_refusals },
 	{ "entropy_take", case_entropy_take },
 	{ "mem_device_refusals", case_mem_device_refusals },
+	{ "trace_refusals", case_trace_refusals },
 };
 
 /* After every other list, since it uses up the thread table's indices. */

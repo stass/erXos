@@ -51,7 +51,8 @@ class HostedFunctionApiTest < Minitest::Test
     'a worker may park' => ['liberx/backend/hosted/group.c', "\tif (slot == ERX_NO_EXECUTOR_SLOT)\n\t\treturn (ERX_ETYPE);\n\treturn (erx_backend_park_wait", "\treturn (erx_backend_park_wait", 'park_refusals'],
     'a line is created' => ['liberx/backend/hosted/group.c', 'if (kind == ERX_IRQ_LINE || kind == ERX_IRQ_MSI)', 'if (kind == ERX_IRQ_MSI)', 'irq_line_refused'],
     'an MSI is created' => ['liberx/backend/hosted/group.c', 'if (kind == ERX_IRQ_LINE || kind == ERX_IRQ_MSI)', 'if (kind == ERX_IRQ_LINE)', 'irq_refusals'],
-    'a take leaves its bytes in mr' => ['liberx/backend/core/entropy_take.c', "\t\t\t(void)erx_utcb_mr_store(utcb, at / sizeof(uint64_t), 0);\n", '', 'entropy_take']
+    'a take leaves its bytes in mr' => ['liberx/backend/core/entropy_take.c', "\t\t\t(void)erx_utcb_mr_store(utcb, at / sizeof(uint64_t), 0);\n", '', 'entropy_take'],
+    'a read takes past its max' => ['kernel/core/trace_ring.c', 'max == 0 || max > ERX_TRACE_READ_MAX', 'max == 0', 'trace_refusals']
   }.freeze
 
   def setup

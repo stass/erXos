@@ -3,7 +3,6 @@
 # that nothing can yet. The build check FunctionApiCoverage (tools/lib/erx/
 # function_api_coverage.rb) requires an entry for each such call, refuses one for a call a
 # case calls, and requires the path to name the call.
-erx_backend_trace_read test/fixtures/trace_ring_driver.c
 erx_budget_watch test/guest/native_space/guest.c
 erx_cpu_wake_limit docs/track/liberx/liberx_call_table_calls_no_header.dl
 erx_cpu_watch docs/track/liberx/liberx_call_table_calls_no_header.dl
@@ -22,7 +21,6 @@ erx_space_copy docs/track/liberx/liberx_call_table_calls_no_header.dl
 erx_space_pause docs/track/liberx/liberx_call_table_calls_no_header.dl
 erx_space_quiesce docs/track/liberx/liberx_call_table_calls_no_header.dl
 erx_space_resume docs/track/liberx/liberx_call_table_calls_no_header.dl
-erx_trace_read tools/lib/erx/production_image.rb
 erx_vcpu_control docs/track/liberx/liberx_call_table_calls_no_header.dl
 erx_vcpu_resume docs/track/liberx/liberx_call_table_calls_no_header.dl
 erx_watchdog_pet test/guest/native_watchdog/guest.c

@@ -1,16 +1,21 @@
 item(id: :function_api_rows_without_own_case, title: "function-API set: call-table rows whose answers no case of the set checks", severity: :low) {
   serves(criterion: "function-api").
   body(text: """
-    `test/guest/function_api` runs as the root task, so some rows of
-    [the call table](design-fiasco.md#the-call-table) have no case there that checks their answers on Fiasco,
-    beyond the calls `covered_elsewhere.txt` names:
-    `erx_image_slice` and `erx_image_map` past their rights (the guest's root boots with no archive, so it makes
-    no slice); `erx_budget_create`'s and `_resize`'s refusals, which wait for
+    `test/guest/function_api` runs as the root task, so some answers of rows of
+    [the call table](design-fiasco.md#the-call-table) have no case that checks them on Fiasco, beyond the
+    calls `covered_elsewhere.txt` names:
+    `erx_image_slice`'s `ERX_ENOMEM` for a slice past the page index's slice entries, and its `ERX_ERANGE` for a
+    file of the system release asked by a task (the guest's root boots with no archive, so it makes no slice;
+    `test/guest/native_space`'s `case_slices` checks a writable map of a slice and a run past the index, and
+    `handle_cases.c` an image map without `MAP`); `erx_budget_create`'s and `_resize`'s refusals, which wait for
     `first_release_build_on_fiasco_liberx_backend` (budgets as walls); `erx_thread_set_urgency` on the caller's
-    own thread, which waits for `fiasco_backend_refused_whatever_it_is`; `erx_trace_read`'s refusals in the
-    root; every row's "from a task other than the root `ERX_ENOTSUP`" answer, which needs a task in the set; and
-    a thread's fault, which `test/guest/native_crash` and `test/guest/native_space` drive. A case for each lands
-    with what it waits for, or with a test task the set starts.
+    own thread, which waits for `fiasco_backend_refused_whatever_it_is`; `erx_trace_read`'s `cpu`, cursor and
+    `max` refusals over mapped kernel rings (the set's root reads no boot line, so its boot maps none, and its
+    `trace_refusals` checks only the `ERX_ENOTSUP` of that; `test/fixtures/trace_window_driver.c` checks the
+    window reader on the host); every row's "from a task other than the root `ERX_ENOTSUP`" answer, which needs
+    a task in the set; and a task's fault with no fault gate, a crash record and the task's end
+    (`test/guest/native_space` checks a fault at a gate, `test/guest/native_crash` the root's own). A case for
+    each lands with what it waits for, or with a test task the set starts.
     """).
   see(target: "docs/design-fiasco.md#the-call-table").
   see(target: "test/guest/function_api/covered_elsewhere.txt").
