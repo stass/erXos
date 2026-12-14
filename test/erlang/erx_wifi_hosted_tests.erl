@@ -163,6 +163,21 @@ the_weaker_twin_is_joined_when_the_stronger_refuses_test_() ->
         ?assertEqual([{message_2, ?AP2}, {message_4, ?AP2}], seen(Air, 2))
     end).
 
+%% A network the configuration does not name, whose secret only the key holder could
+%% know, while the holder is unavailable (the scenario starts none, so the station cannot
+%% tell whether it keeps one), and an open impostor of its SSID: the impostor is refused
+%% as `keys_unavailable` and no open join follows within 500 ms of `ssid NAME`. The
+%% verdict holds before the `ctl` too; the row seed, names read as an empty list, turns
+%% it `unknown`, and the window guards `ssid NAME` against a join of the open network.
+an_open_impostor_is_refused_while_the_holder_is_unavailable_test_() ->
+    Scenario = #{aps => [#{ssid => ?SSID, bssid => ?AP, channel => 36, signal => -50, security => open}], station => ?OWN},
+    domain_test(#{scenario => Scenario, conf => <<"country=DE\n">>, up => false}, fun(#{ref := Ref}) ->
+        ok = erx_wifi_station:ctl({ssid, ?SSID}),
+        ?assertEqual({refused, keys_unavailable}, verdict(?AP, fun(V) -> V =/= none end)),
+        ?assertEqual(nothing, receive {erx_ether, Ref, link, up} -> joined after 500 -> nothing end),
+        ?assertMatch(#{joined := none}, erx_wifi_station:view(?WAIT))
+    end).
+
 %% The access point deauthenticates the station soon after the join: the link goes down,
 %% the BSS is held as a short link, and the station joins the network's other access
 %% point at once, the link up again.

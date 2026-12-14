@@ -71,7 +71,10 @@ class ErxWifiHostedTest < Minitest::Test
     Fault.new(name: 'a choice that ignores the memory', source: CHOOSE,
               from: 'case erx_wifi_memory:held(Memory, {Bssid, Ssid}, Now) of',
               to: '_ = Memory, case erx_wifi_memory:held(erx_wifi_memory:new(), {Bssid, Ssid}, Now) of',
-              case_name: 'the_weaker_twin_is_joined_when_the_stronger_refuses_test_')
+              case_name: 'the_weaker_twin_is_joined_when_the_stronger_refuses_test_'),
+    Fault.new(name: 'unavailable names read as an empty list', source: 'erlang/apps/erx_wifi/src/erx_wifi_keys.erl',
+              from: '{error, unavailable} -> unavailable;', to: '{error, unavailable} -> {ok, #{}};',
+              case_name: 'an_open_impostor_is_refused_while_the_holder_is_unavailable_test_')
   ].freeze
 
   def test_the_domain_runs_end_to_end

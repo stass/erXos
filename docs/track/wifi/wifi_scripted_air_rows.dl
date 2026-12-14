@@ -1,24 +1,22 @@
-item(id: :wifi_scripted_air_rows, title: "most rows of the scripted air's scenario table have no hosted case", severity: :medium) {
+item(id: :wifi_scripted_air_rows, title: "the WPA3, stalled-holder, exception and leave rows of the scripted air's table have no hosted case", severity: :medium) {
   body(text: """
     The scripted air of design-wifi.md ("The fake chip and its air") exists as
     test/erlang/erx_wifi_air.erl: a scenario as data and a WPA2 authenticator built from the
-    supplicant's cores, with a hosted WPA2 join and the table's first row (message 4 dropped,
-    message 3 again before and after the install's confirmation) and that row's two seeded
-    faults. Left, each a hosted case over the air with the seeded fault the table names: the
-    wrong passphrase (`secret_failed` after the third join, then `wlankey set`); the WPA3 rows
+    supplicant's cores, which compares message 2's RSN element and RSNXE with the association
+    request's, behind a fake chip that sends its own RSN capabilities as the firmware does
+    (for the station's RSN element alone: an RSNXE beside it passes unchanged, for the WPA3
+    rows to settle).
+    Hosted cases with their seeded faults cover the table's rows 1 (message 4 dropped), 2 (the
+    wrong passphrase, over four access points, since each failed join also holds its BSS), 4
+    (the twin access points) and 7 (the holder `unavailable` with an open impostor). Left,
+    each a hosted case over the air with the seeded fault the table names: the WPA3 rows
     (silent impostor, transition network with Transition Disable and a restart, failed SAE
     with no PSK fallback, deauthentication 3 s after each port opens), which need an SAE
-    authenticator in the air (erx_sae_peer's cores) and a fake chip with PMF; the twin access
-    points over the air (the choice's memory is covered only in erx_wifi_sta_join_tests); the
-    holder `unavailable` with an open impostor; the stalled holder under a flood of frames,
-    events and BSSs with a scan that never ends; the parsers' exception during a handshake;
-    and the leave on a supervisor's stop joined under WPA2 and WPA3 with PMF (the leave cases of
-    erx_bwfm_leave_tests join open networks only). The air's rules have `drop` only; `delay`
-    and `weaken` come with the first row that needs them. The fake answers `assoc_req_ies` with
-    the `wpaie` the host set, where the board's firmware sends its own capabilities, and the air
-    does not compare message 2's RSN element with the request's, so a station that repeats the
-    element it asked for instead of the one sent still joins in hosted mode; settled by a fake
-    that sends the firmware's element and an air that drops a message 2 differing from it.
+    authenticator in the air (erx_sae_peer's cores) and a fake chip with PMF; the stalled
+    holder under a flood of frames, events and BSSs with a scan that never ends; the parsers'
+    exception during a handshake; and the leave on a supervisor's stop joined under WPA2 and
+    WPA3 with PMF (the leave cases of erx_bwfm_leave_tests join open networks only). The air's
+    rules have `drop` only; `delay` and `weaken` come with the first row that needs them.
     """).
   serves(criterion: "wifi").
   see(target: "docs/design-wifi.md").
