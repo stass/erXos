@@ -54,7 +54,9 @@ conn_test_() ->
       {"short connections give their buffers back",
        fun short_connections_give_their_buffers_back/0},
       {"an open socket in TIME-WAIT keeps its buffers",
-       fun an_open_socket_in_time_wait_keeps_its_buffers/0}]].
+       fun an_open_socket_in_time_wait_keeps_its_buffers/0},
+      {"the TIME-WAIT a peer piles on a server that closes first is bounded",
+       fun server_closing_first_is_bounded/0}]].
 
 %% --- The stand-in interface ------------------------------------------------------
 
@@ -563,3 +565,59 @@ connect_is_answered_when_the_connection_dies() ->
     [{_, Conn, _}] = ets:lookup(erx_net_demux, key(Port)),
     exit(Conn, kill),
     ?assertEqual({reply, {error, closed}}, gen_statem:receive_response(Req, ?WAIT)).
+
+%% A remote peer opens connection after connection to a server that accepts each and
+%% closes it at once, so the server side holds TIME-WAIT out of its grant's sockets. The
+%% grant's `time_wait` limit bounds those connections: past it a closing connection skips
+%% TIME-WAIT and ends, its port free at once (docs/design-network-stack.md, "TIME-WAIT").
+-define(LPORT, 8080).
+server_closing_first_is_bounded() ->
+    Limit = 4,
+    Grant = restart_grant(#{sockets => Limit, time_wait => Limit}),
+    try
+        {ok, L} = erx_gen_tcp:listen(?LPORT, [binary, {active, false}]),
+        [Entry] = erx_net_tables:demux({tcp_listen, inet, any, ?LPORT}),
+        Fates = [served_and_closed(L, Entry, PeerPort)
+                 || PeerPort <- lists:seq(40001, 40000 + 3 * Limit)],
+        ?assertEqual(lists:duplicate(Limit, time_wait) ++ lists:duplicate(2 * Limit, ended),
+                     Fates)
+    after
+        unlink(Grant),
+        exit(Grant, kill)
+    end.
+
+%% One connection from the peer's PeerPort, completed through the listener's entry as the
+%% interface completes it from the syncache, accepted, closed by the server, and answered
+%% by the peer's ACK and FIN: our FIN, then our ACK of theirs. Returns what became of it
+%% once it settled: `time_wait`, or `ended`, its key gone from the demultiplexing table.
+served_and_closed(L, Entry, PeerPort) ->
+    Iss = 5000,
+    Irs = 9000,
+    Conn = {?OURS, ?LPORT, ?PEER, PeerPort},
+    Handshake = #{iss => Iss, irs => Irs, rcv_wnd => 65535, peer_mss => 1460, wscale => none,
+                  sack => false, ts => none, ecn => false, rxmits => 0, challenge => none},
+    Ack = #tcp{sport = PeerPort, dport = ?LPORT, seq = Irs + 1, ack = Iss + 1, flags = ?TH_ACK,
+               win = 65535, urp = 0},
+    ok = erx_tcp_conn:accept(#{entry => Entry, conn => Conn, handshake => Handshake,
+                               segment => {Ack, <<>>, 0, unicast},
+                               gen => erx_net_rand:new(<<PeerPort:128>>),
+                               interface => self(), sender => erx_net_credit:new(256)}),
+    {ok, A} = gen_tcp:accept(L, ?WAIT),
+    Key = {tcp, inet, ?OURS, ?LPORT, ?PEER, PeerPort},
+    [{_, Pid, _}] = ets:lookup(erx_net_demux, Key),
+    ok = gen_tcp:close(A),
+    [{#tcp{flags = Fin}, <<>>}] = segments(),
+    ?assert(Fin band ?TH_FIN =/= 0),
+    [#{credit := Credit}] = erx_net_tables:demux(Key),
+    PeerFin = Ack#tcp{ack = Iss + 2, flags = ?TH_ACK bor ?TH_FIN},
+    ok = erx_net_credit:hand(Pid, Credit, 1, {items, self(), [{PeerFin, <<>>, 0, unicast}]}),
+    [{#tcp{flags = ?TH_ACK}, <<>>}] = segments(),
+    %% The system message is taken after the peer's FIN has settled, or finds the process
+    %% gone when that ended it.
+    try sys:get_state(Pid) of
+        State -> (element(2, State))#tcb.state
+    catch
+        exit:{Gone, {sys, get_state, _}} when Gone =:= noproc; Gone =:= normal ->
+            ?assertEqual([], ets:lookup(erx_net_demux, Key)),
+            ended
+    end.

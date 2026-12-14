@@ -30,8 +30,11 @@ room is left, where FreeBSD's `chgsbsize` refuses only at the limit
 (docs/design-network-stack.md, "Sockets act for one domain"). A
 socket the grant did not open, or a call with another token, reserves nothing. A
 connection gives both of its buffers and its heap back in TIME-WAIT once its socket process is gone,
-and then is none of the grant's sockets (the design's "TIME-WAIT"): the grant forgets it,
-as it forgets a socket that exits, releasing whatever it still holds.
+and then is none of the grant's sockets but one of its connections in TIME-WAIT until its
+exit (the design's "TIME-WAIT"). Past the `time_wait` limit, 4,096 by default, the release
+is refused and the connection skips TIME-WAIT, ending at once, as FreeBSD closed a
+connection whose time-wait zone was full before 15; so connections a peer makes close
+first hold no more of the network domain's processes than the two limits together.
 
 An explicit bind of the grant, a listener's or a bound datagram socket's, may claim only the
 ports `bind_ports/3` gives it from the grant's `ports`, `listen` and `addresses` limits; the
@@ -46,19 +49,24 @@ The grant's other limits and its account are not built.
 -define(DEFAULT_BUFFERS, 16777216).
 %% The design's default `sockets` limit.
 -define(DEFAULT_SOCKETS, 1024).
+%% The design's default `time_wait` limit.
+-define(DEFAULT_TIME_WAIT, 4096).
 %% The `ports` limit's default: FreeBSD reserves the ports below 1024 to privilege
 %% (`ipport_reservedhigh`, in_pcb.c:132).
 -define(DEFAULT_PORTS, [{1024, 65535}]).
 
 -record(sockets, {sockets_limit :: non_neg_integer(),  % the most sockets open at once
                   buffers_limit :: non_neg_integer(),  % the most bytes they hold together
+                  time_wait_limit :: non_neg_integer(),  % the most connections in TIME-WAIT
                   %% The sum of every size in `open`.
                   total = 0 :: non_neg_integer(),
                   %% The sum of each open socket's growth/1, at most half buffers_limit.
                   growth = 0 :: non_neg_integer(),
                   %% Each open socket's token, what it holds of each buffer, and the sum of
                   %% both at its open, from which its growth counts.
-                  open = #{} :: #{term() => {reference(), sizes(), non_neg_integer()}}}).
+                  open = #{} :: #{term() => {reference(), sizes(), non_neg_integer()}},
+                  %% The connections released into TIME-WAIT whose exit has not come.
+                  time_wait = #{} :: #{term() => []}}).
 
 -opaque sockets() :: #sockets{}.
 %% What a socket holds of the `buffers` limit: its send and receive buffers, which it may
@@ -66,15 +74,18 @@ The grant's other limits and its account are not built.
 -type sizes() :: #{snd := non_neg_integer(), rcv := non_neg_integer(), heap := non_neg_integer()}.
 
 -doc """
-No sockets, within the `sockets` and `buffers` limits of `Limits`, 1,024 sockets and 16 MiB
-when it names none; a limit that is not a non-negative integer is refused with `badarg`.
+No sockets, within the `sockets`, `buffers` and `time_wait` limits of `Limits`, 1,024
+sockets, 16 MiB and 4,096 connections in TIME-WAIT for a limit it does not name; a limit
+that is not a non-negative integer is refused with `badarg`.
 """.
 -spec new(map()) -> {ok, sockets()} | {error, badarg}.
 new(Limits) when is_map(Limits) ->
     Sockets = maps:get(sockets, Limits, ?DEFAULT_SOCKETS),
     Buffers = maps:get(buffers, Limits, ?DEFAULT_BUFFERS),
-    case is_integer(Sockets) andalso Sockets >= 0 andalso is_integer(Buffers) andalso Buffers >= 0 of
-        true -> {ok, #sockets{sockets_limit = Sockets, buffers_limit = Buffers}};
+    TimeWait = maps:get(time_wait, Limits, ?DEFAULT_TIME_WAIT),
+    case lists:all(fun(Limit) -> is_integer(Limit) andalso Limit >= 0 end, [Sockets, Buffers, TimeWait]) of
+        true -> {ok, #sockets{sockets_limit = Sockets, buffers_limit = Buffers,
+                              time_wait_limit = TimeWait}};
         false -> {error, badarg}
     end.
 
@@ -131,27 +142,34 @@ reserve(Socket, Token, Kind, Bytes, #sockets{open = Open} = S)
 
 -doc """
 Gives back both buffers and the heap of an open socket that needs them no more, a connection in
-TIME-WAIT whose socket process is gone, and its place among the grant's sockets: the grant
-forgets it, as at its exit, so its token reserves nothing more. `badarg` unless `Token` is
-the one it opened with.
+TIME-WAIT whose socket process is gone, and its place among the grant's sockets, and counts
+it among the connections in TIME-WAIT until its exit, so its token reserves nothing more.
+Refused with `time_wait` at the `time_wait` limit: the connection then skips TIME-WAIT and
+ends, and its exit releases what it holds. `badarg` unless `Token` is the one it opened
+with. A refusal changes nothing.
 """.
--spec release(term(), reference(), sockets()) -> {ok, sockets()} | {error, badarg}.
-release(Socket, Token, #sockets{open = Open} = S) ->
+-spec release(term(), reference(), sockets()) -> {ok, sockets()} | {error, time_wait | badarg}.
+release(Socket, Token, #sockets{open = Open, time_wait_limit = Limit, time_wait = TimeWait} = S) ->
     case Open of
-        #{Socket := {Token, _, _}} -> {ok, exited(Socket, S)};
-        #{} -> {error, badarg}
+        #{Socket := {Token, _, _}} when map_size(TimeWait) >= Limit ->
+            {error, time_wait};
+        #{Socket := {Token, _, _}} ->
+            {ok, (exited(Socket, S))#sockets{time_wait = TimeWait#{Socket => []}}};
+        #{} ->
+            {error, badarg}
     end.
 
 -doc """
-Releases both buffers of a socket that ended, as its link reports it, and forgets it; one
-not open changes nothing.
+Forgets a socket that ended, as its link reports it, releasing both of its buffers, or its
+place among the connections in TIME-WAIT; one the grant does not count changes nothing.
 """.
 -spec exited(term(), sockets()) -> sockets().
-exited(Socket, #sockets{total = Total, growth = Growth, open = Open0} = S) ->
+exited(Socket, #sockets{total = Total, growth = Growth, open = Open0, time_wait = TimeWait} = S) ->
     case maps:take(Socket, Open0) of
         {Entry, Open} ->
             S#sockets{total = Total - held(Entry), growth = Growth - growth(Entry), open = Open};
-        error -> S
+        error ->
+            S#sockets{time_wait = maps:remove(Socket, TimeWait)}
     end.
 
 -doc """

@@ -4,9 +4,8 @@ item(id: :net_time_wait_not_hibernated, title: "network, a connection in TIME-WA
     hibernates for the 2MSL period, so that it holds only its smallest heap, but nothing under
     `erlang/apps/erx_net` calls `erlang:hibernate` or returns `hibernate`: a TIME-WAIT connection keeps
     the heap it had, less what the collection at its release of the grant's sockets frees
-    ([the connection's heap](design-network-stack.md#the-connections-heap)). Until the grant's `time_wait`
-    limit exists (`erx_net_tcp_time_wait_grant_limit`) a peer that makes the server close first keeps
-    about 60 s of such processes. Hibernate at the release (or after it, where the timer allows) and
+    ([the connection's heap](design-network-stack.md#the-connections-heap)). A peer that makes the server close
+    first keeps up to the grant's `time_wait` limit, 4,096 by default, of such processes for about 60 s. Hibernate at the release (or after it, where the timer allows) and
     measure a TIME-WAIT process's heap.
     """).
   see(target: "docs/design-network-stack.md#connection-setup").

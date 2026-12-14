@@ -44,7 +44,9 @@ socket process is gone then gives both of its buffers back to the grant
 (erx_net_grant:release_buffers/2): its send buffer is empty, since the peer acknowledged
 the FIN, its receive queue was dropped with the socket process, and nothing more can be
 queued or delivered; with them it leaves the grant's sockets, so a client's closed
-connections hold none of the grant's `buffers` or `sockets` limit through the 2MSL wait.
+connections hold none of the grant's `buffers` or `sockets` limit through the 2MSL wait,
+only a place of its `time_wait` limit. Past that limit the grant refuses, and the
+connection skips TIME-WAIT and ends.
 Then the loop arms the clock at the earliest of the step's deadline and the connect
 deadline.
 
@@ -783,7 +785,9 @@ pieces(Rest, _Room, _Count, Acc, Bytes) ->
 
 %% Both buffers, and the connection's place among the grant's sockets, given back once the
 %% connection is in TIME-WAIT and its owner is gone: nothing is left in them and nothing
-%% more can enter them.
+%% more can enter them. The grant counts it among its connections in TIME-WAIT then, and
+%% past its `time_wait` limit refuses: the connection skips TIME-WAIT and ends, as FreeBSD
+%% closed one whose time-wait zone was full before 15; the peer has its ACK of the FIN.
 release_buffers(#state{buffers = held, owner = none, tcb = #tcb{state = time_wait},
                        grant = Grant, token = Token} = S) ->
     %% The floor goes before its reservation does, so the grant never admits a connection
@@ -792,8 +796,10 @@ release_buffers(#state{buffers = held, owner = none, tcb = #tcb{state = time_wai
     {min_heap_size, Least} = erlang:system_info(min_heap_size),
     _ = process_flag(min_heap_size, Least),
     true = erlang:garbage_collect(),
-    ok = erx_net_grant:release_buffers(Grant, Token),
-    S#state{buffers = released};
+    case erx_net_grant:release_buffers(Grant, Token) of
+        ok -> S#state{buffers = released};
+        {error, time_wait} -> S#state{finished = true}
+    end;
 release_buffers(S) ->
     S.
 

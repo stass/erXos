@@ -4696,8 +4696,8 @@ measured](#where-c-is-used-and-what-is-measured)): nothing sums the
 grants' limits against the domain's memory, a security residual in
 `docs/track` (`network_grant_limits_net_facet_row_are`). A connection a
 remote peer holds open before its adoption, on a unit of its listener's
-accept credit, or after it in TIME-WAIT, which no grant limit counts
-(`erx_net_tcp_time_wait_grant_limit`), holds no floor. A floor that
+accept credit, or after it in TIME-WAIT, where the grant's `time_wait`
+limit counts it ([TIME-WAIT](#time-wait)), holds no floor. A floor that
 fits 170 connections in the 2.4 MiB, 1,598 words, saves no collections
 (2.8 an answer), so the floor stays at the class the working set needs.
 

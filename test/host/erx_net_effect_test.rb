@@ -69,6 +69,13 @@ class ErxNetEffectTest < Minitest::Test
   # of a domain that is not its grantee's, and a socket process that grants no credit,
   # whose owner stalls with the bytes in the connection.
   PROTOCOL_FAULTS = {
+    # The grant counts no connection in TIME-WAIT, so its `time_wait` limit never refuses
+    # and a peer has a server's closed connections pile up without bound.
+    server_closing_first_is_bounded: [
+      'erx_net_grant_core',
+      ['{ok, (exited(Socket, S))#sockets{time_wait = TimeWait#{Socket => []}}};',
+       '{ok, exited(Socket, S)};']
+    ],
     # The clock re-armed on every step: each deadline that moves later or goes away
     # cancels the pending timer and starts another, four calls an answer.
     keep_alive_answers_keep_one_timer: [

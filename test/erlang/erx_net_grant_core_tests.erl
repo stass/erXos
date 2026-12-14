@@ -48,7 +48,7 @@ only_the_socket_token_acts_test() ->
 
 %% A socket that gives its buffers back frees both and its place among the grant's sockets,
 %% as a connection in TIME-WAIT whose socket process is gone is none of them: the grant
-%% forgets it, so its token reserves nothing more and its later exit changes nothing. The
+%% forgets it, so its token reserves nothing more and its later exit frees no bytes. The
 %% exit of an open socket frees what it holds, and that of a socket never opened nothing.
 release_and_exit_free_both_buffers_test() ->
     T = make_ref(),
@@ -58,12 +58,30 @@ release_and_exit_free_both_buffers_test() ->
     ?assertEqual(1000, erx_net_grant_core:room(B1)),
     ?assertEqual({error, badarg}, erx_net_grant_core:reserve(a, T, snd, 100, B1)),
     ?assertEqual({error, badarg}, erx_net_grant_core:release(a, T, B1)),
-    ?assertEqual(B1, erx_net_grant_core:exited(a, B1)),
+    ?assertEqual(1000, erx_net_grant_core:room(erx_net_grant_core:exited(a, B1))),
     {ok, B2} = erx_net_grant_core:open(b, make_ref(), #{snd => 300, rcv => 400, heap => 0}, B1),
     B3 = erx_net_grant_core:exited(b, B2),
     ?assertEqual(1000, erx_net_grant_core:room(B3)),
     ?assertEqual(B3, erx_net_grant_core:exited(c, B3)),
     ?assertMatch({ok, _}, erx_net_grant_core:open(c, make_ref(), #{snd => 0, rcv => 0, heap => 0}, B3)).
+
+%% The `time_wait` limit counts the connections released into TIME-WAIT until their exit,
+%% and is inclusive. Past it a release is refused and changes nothing: the connection stays
+%% one of the grant's sockets, holding its buffers, until its exit. A malformed limit
+%% refuses the grant.
+time_wait_within_its_limit_test() ->
+    Sizes = #{snd => 100, rcv => 100, heap => 0},
+    {Ta, Tb} = {make_ref(), make_ref()},
+    {ok, B0} = erx_net_grant_core:open(a, Ta, Sizes, new(#{buffers => 1000, time_wait => 1})),
+    {ok, B1} = erx_net_grant_core:open(b, Tb, Sizes, B0),
+    {ok, B2} = erx_net_grant_core:release(a, Ta, B1),
+    ?assertEqual({error, time_wait}, erx_net_grant_core:release(b, Tb, B2)),
+    ?assertEqual(800, erx_net_grant_core:room(B2)),
+    ?assertMatch({ok, _}, erx_net_grant_core:reserve(b, Tb, snd, 200, B2)),
+    {ok, B3} = erx_net_grant_core:release(b, Tb, erx_net_grant_core:exited(a, B2)),
+    ?assertEqual(1000, erx_net_grant_core:room(B3)),
+    ?assertEqual({error, badarg}, erx_net_grant_core:new(#{time_wait => -1})),
+    ?assertEqual({error, badarg}, erx_net_grant_core:new(#{time_wait => many})).
 
 %% The `sockets` limit counts every open socket, one that holds no buffer too, and is
 %% inclusive. Past it an open is refused emfile and records nothing, ahead of a buffer

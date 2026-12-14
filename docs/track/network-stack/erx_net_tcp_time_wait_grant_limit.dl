@@ -9,4 +9,5 @@ item(id: :erx_net_tcp_time_wait_grant_limit, title: "erx_net TCP TIME-WAIT, the 
     grant's core and let a close past the limit skip TIME-WAIT.
     """).
   tag(name: :security_residual).
+  closed(as: :done, note: "erx_net_grant_core counts the connections released into TIME-WAIT until their exit and refuses a release past the `time_wait` limit, 4,096 by default; erx_tcp_conn then skips TIME-WAIT and ends; erx_tcp_conn_tests' server_closing_first_is_bounded, with a seed that removes the count").
 }

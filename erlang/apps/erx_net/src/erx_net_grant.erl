@@ -67,8 +67,8 @@ the grant, so each is counted and its exit frees its place, whatever its kind. W
 `sockets` limit reached, `connect`, `listen`, `udp_open` and `icmp_open` are answered
 `{error, emfile}` before anything is started, and an adoption is refused alike, so the
 interface resets that connection and `accept` never answers `emfile` (the design's
-Decision 20). A `sockets` or `buffers` limit that is not a non-negative integer refuses
-the grant's start with `{error, badarg}`.
+Decision 20). A `sockets`, `buffers` or `time_wait` limit that is not a non-negative
+integer refuses the grant's start with `{error, badarg}`.
 
 **Interfaces.** `interfaces` answers `{ok, Interfaces}`, each interface's name, link-layer
 address, MTU, link state, configuration, addresses and routes as erx_net:interfaces/0 gives
@@ -106,8 +106,10 @@ answered `{error, badarg}`, so no process charges or frees another's buffers by 
 pid in a call. Before a connection grows a buffer, by rounding it to whole segments or by
 autosizing, it asks `reserve_buffer/4`; a refusal leaves its buffer as it was. A connection
 gives both buffers back with `release_buffers/2` once it needs them no more, in TIME-WAIT
-with its socket process gone, and leaves the grant's sockets with them; its exit, by
-whatever means, releases what it still holds. An `'EXIT'` message naming a process still
+with its socket process gone, and leaves the grant's sockets with them for its
+connections in TIME-WAIT, which the `time_wait` limit bounds; past it the release is
+refused and the connection skips TIME-WAIT. Its exit, by whatever means, releases what
+it still holds. An `'EXIT'` message naming a process still
 alive is not an exit and is ignored, and one naming no process of this node is admitted
 as any other message.
 
@@ -122,7 +124,7 @@ socket adopted is the caller, so nothing is reserved on the word of a pid in a m
 and its exit releases what it holds as any connection's does.
 
 The grant's other limits and its account are not built: the grant admits every
-well-formed request within its sockets and buffers.
+well-formed request within its sockets, buffers and connections in TIME-WAIT.
 """.
 
 -behaviour(gen_server).
@@ -186,15 +188,18 @@ reserve_buffer(Grant, Token, Kind, Bytes) ->
 -doc """
 Gives back both buffers of the calling connection, whose start carried `Token`, once it
 needs them no more, in TIME-WAIT with its socket process gone, and with them its place
-among the grant's sockets, so its token reserves nothing more: `ok`, or `{error, badarg}`
-for any other caller or token.
+among the grant's sockets, so its token reserves nothing more: `ok`, the connection counted
+among the grant's connections in TIME-WAIT until its exit; `{error, time_wait}` at the
+`time_wait` limit, when the connection skips TIME-WAIT and ends; or `{error, badarg}` for
+any other caller or token.
 """.
--spec release_buffers(pid(), reference()) -> ok | {error, badarg}.
+-spec release_buffers(pid(), reference()) -> ok | {error, time_wait | badarg}.
 release_buffers(Grant, Token) ->
     gen_server:call(Grant, {release_buffers, Token}, infinity).
 
 -doc false.
-%% A malformed `sockets` or `buffers` limit refuses the grant before it is exported.
+%% A malformed `sockets`, `buffers` or `time_wait` limit refuses the grant before it is
+%% exported.
 init({Client, Limits}) ->
     maybe
         {ok, Sockets} ?= erx_net_grant_core:new(Limits),
