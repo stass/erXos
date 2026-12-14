@@ -46,12 +46,12 @@ module Erx
       Admitted.send(:new, bytes: bytes, report: report)
     end
 
-    # A manifest's two figures of property 4 (Check#root_memory_least): held, what
+    # A manifest's two figures of property 4 (Check#root_memory_figures): held, what
     # root_memory holds before the apps row (Check#held_parts), and least, the least
     # root_memory the check admits.
     RootMemory = Data.define(:held, :least)
 
-    # The refusal of a root_memory short of what it holds (Check#apps_remainder), with
+    # The refusal of a root_memory short of what it holds (Check#root_memory_figures), with
     # its figures (RootMemory), so Manifest.root_memory reads them from a manifest whose
     # root_memory does not hold them yet.
     class RootMemoryShort < Invalid
@@ -412,7 +412,8 @@ module Erx
         check_and_place(rows, root_memory: root_memory, baseline: baseline)
         rows['principals'] = with_principal_memory(rows)
         held = held_parts(rows, baseline: baseline, device_memory: device_memory)
-        apps_memory, figures = apps_remainder(rows, held, root_memory: root_memory)
+        figures = root_memory_figures(rows, held, root_memory: root_memory)
+        apps_memory = (root_memory - figures.held) / page * page
         rows['apps'] = rows.fetch('apps').map { |row| row.merge('memory' => apps_memory) }
         check_enabled_packages(apps_memory)
         promised = @apps == NO_APPS ? root_memory - apps_memory : root_memory
@@ -2985,14 +2986,13 @@ module Erx
       # (docs/design-app-model.md, "What the build derives"). A manifest without the row
       # keeps the remainder unpromised. Every budget is carved in whole pages, so the
       # least root_memory is held's sum and the floor in whole pages. Answers the
-      # remainder in whole pages and the figures (RootMemory); a short root_memory is
+      # figures (RootMemory), the remainder being root_memory less held in whole pages
+      # (Check#check); a short root_memory is
       # refused naming each part, its refusal carrying the figures (RootMemoryShort).
-      def apps_remainder(tables, held, root_memory:)
-        page = @codec.constant('page_size')
-        pages = ->(bytes) { (bytes + page - 1) / page * page }
+      def root_memory_figures(tables, held, root_memory:)
         floor = @apps == NO_APPS ? 0 : apps_floor(tables)
-        figures = RootMemory.new(held: held.values.sum, least: pages.call(held.values.sum + pages.call(floor)))
-        return [(root_memory - figures.held) / page * page, figures] if root_memory >= figures.least
+        figures = RootMemory.new(held: held.values.sum, least: pages(held.values.sum + pages(floor)))
+        return figures if root_memory >= figures.least
 
         apps = "the apps row, #{APPS_HELD} sessions of the app template and one ended's outer budget"
         parts = floor.zero? ? held : held.merge(apps => floor)

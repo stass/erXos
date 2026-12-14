@@ -156,7 +156,7 @@ class MediumBootTest < Minitest::Test
     grown = Boot.manifest(site)
     sessionless = Erx::ProductionImage.without_sessions(site)
     root = ->(text) { Erx::Manifest::Edit.value(text, record: 'machine', field: 'root_memory') }
-    left = ->(text) { root.call(text) - Erx::Manifest::Edit.send(:held_memory, text) }
+    left = ->(text) { root.call(text) - Erx::Manifest::Edit.send(:root_memory, text).held }
     assert_equal left.call(sessionless), left.call(grown)
     assert_operator root.call(grown), :>, root.call(sessionless)
     assert_equal 1, Erx::Manifest::Edit.value(grown, record: 'principal system', field: 'domains')
@@ -195,7 +195,7 @@ class MediumBootTest < Minitest::Test
     figure = ->(text, pattern) { text[pattern, 1].to_i }
     # The figures grow from the site manifest's.
     assert_equal figure.(site, /^  max_domains ([0-9]+)$/) + 3, figure.(grown, /^  max_domains ([0-9]+)$/)
-    left = ->(text) { figure.(text, /^  root_memory ([0-9]+)$/) - Erx::Manifest::Edit.send(:held_memory, text) }
+    left = ->(text) { figure.(text, /^  root_memory ([0-9]+)$/) - Erx::Manifest::Edit.send(:root_memory, text).held }
     assert_equal left.call(Erx::ProductionImage.without_sessions(site)), left.call(grown)
     assert_equal cell::MEMORY, Erx::Manifest::Edit.value(grown, record: "limits #{Boot::CEILING}", field: 'memory')
     assert_equal %w[storage network bare blk net], grown.scan(/^domain ([a-z]+)$/).flatten
