@@ -865,9 +865,11 @@ case_gate_empty(void)
  * and the release's stamp run on the waiting thread itself, so only that thread's own receive
  * (and gate_held's take) lies between, which a loaded TCG host stretches past any receive
  * timed beside it: 1.8 ms was seen in gate_held, and 1.3 ms in gate_deadline where the same
- * receive, timed just after, took 0.07 ms. A trigger dropped while held sleeps out the wait's
- * deadline (10 s, 13 s), and a wait that found its record by polling the take every 10 ms or
- * more fails.
+ * receive, timed just after, took 0.07 ms. gate_deadline's fired step takes the same bound
+ * after the fire: there another thread's fire wakes the receive, a wake that may cross CPUs,
+ * which a loaded TCG host stretches at least as far. A trigger dropped while held sleeps out
+ * the wait's deadline (10 s, 13 s), a fire lost sleeps out 13 s, and a wait that found its
+ * record by polling the take every 10 ms or more fails.
  */
 #define RECEIVE_TAKE_MAX_NS	UINT64_C(10000000)
 /* How long the firing thread sleeps before it fires, so the wait is in its receive by then. */
@@ -971,11 +973,11 @@ prompt_within(uint64_t since, uint64_t ended, uint64_t allowance)
 	return (since != 0 && ended >= since && ended - since <= allowance);
 }
 
-/* Whether the last wait, which ended now, ended within SHORT_NS of since. */
+/* Whether the last wait, which ended now, ended within RECEIVE_TAKE_MAX_NS of since. */
 static bool
 prompt_since(uint64_t since)
 {
-	return (prompt_within(since, erx_fiasco_clock_ns(), SHORT_NS));
+	return (prompt_within(since, erx_fiasco_clock_ns(), RECEIVE_TAKE_MAX_NS));
 }
 
 /*
@@ -1083,7 +1085,7 @@ case_gate_held(void)
 /*
  * A shortened deadline: a thread bound to a fault gate and to a doorbell waits against a
  * deadline DEADLINE_WAIT_NS away, and the doorbell fired from another thread of the task ends
- * the wait within SHORT_NS. One fired while the hold keeps the thread before its receive
+ * the wait within RECEIVE_TAKE_MAX_NS of the fire, a wake that may cross CPUs. One fired while the hold keeps the thread before its receive
  * ends the wait after the release and within RECEIVE_TAKE_MAX_NS of it: the thread's one
  * receive of a doorbell already pending, which a slow TCG host can stretch past what a
  * receive timed on it shows. Then the service queues a notice at every empty take for the first

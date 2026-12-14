@@ -11,4 +11,5 @@ item(id: :gate_deadline_fired_bound, title: "gate_deadline's fired step keeps a 
     fire, and say so in the row "A shortened deadline".
     """).
   see(target: "docs/design-fiasco.md#verification").
+  closed(as: :done, note: "bounded as the held step is, before any cell failed: native_space's gate_deadline fired step requires the wait to return within RECEIVE_TAKE_MAX_NS (10 ms) of the fire, which a lost fire, sleeping out 13 s, still fails by far; design-fiasco.md's row A shortened deadline says so").
 }
