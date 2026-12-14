@@ -412,8 +412,9 @@ limit f2fs_cache_metadata_bytes u32 4194304
 limit f2fs_cache_data_bytes u32 4194304
 # erXos's own bound, not on the medium: a read-write volume's dirty state's
 # share in bytes, its dirty nodes and file blocks, dirty NAT entries and
-# unpublished summaries, 256 blocks' worth (docs/design-f2fs.md, "The volume
-# state"). The storage domain starts its volume with it, and the manifest
-# check holds its memory to twice it beside the cache's shares, since a
+# unpublished summaries, each counted at what the state holds for its widest
+# item, about 249 data blocks (docs/design-f2fs.md, "The volume state").
+# The storage domain starts its volume with it, and the manifest check
+# holds its memory to twice it beside the cache's shares, since a
 # drain joins its runs while the state before it still holds their values.
 limit f2fs_dirty_bytes u32 1048576

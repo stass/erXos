@@ -283,7 +283,7 @@ node(Super, Image, Nid, Ino, Block, Acc) ->
           when Nid =/= Ino, Flag bsr ?ERX_F2FS_NODE_MARK_BITS =/= ?ERX_F2FS_XATTR_NODE_OFFSET ->
             Offset = Flag bsr ?ERX_F2FS_NODE_MARK_BITS,
             round_trip(node, Block, erx_f2fs_codec:direct_node(Nid, Ino, Offset, Block),
-                       fun(Words) -> erx_f2fs_codec:encode_direct_node(Words, Footer) end,
+                       fun(Words) -> erx_f2fs_codec:encode_node(<< <<W:32/little>> || W <- Words >>, Footer) end,
                        fun(Encoded) -> erx_f2fs_codec:direct_node(Nid, Ino, Offset, Encoded) end,
                        Acc);
         _ ->

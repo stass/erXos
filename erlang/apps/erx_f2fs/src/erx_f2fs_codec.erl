@@ -79,7 +79,7 @@ a summary block is always written with an empty journal.
          node/2, node_as/5, node_word/2, nat_entry/2, summary_entry/2,
          encode_superblock/1, encode_checkpoint/2, encode_orphan_block/3, encode_pack/4,
          encode_nat_block/1, encode_sit_block/1, encode_summary_block/2,
-         encode_inode/2, inline_data/3, addressed/2, encode_direct_node/2, encode_indirect_node/2,
+         encode_inode/2, inline_data/3, addressed/2, encode_node/2,
          encode_dentry_block/1, empty_journal/0, blank_inode/2,
          dentry_hash/1, dentry_slots/1, name_slots/1, file_type/1, bit/2, extra_attr_features/0,
          nat_capacity/1, valid_nid/2, node_capacity/1, main_end/1, copy_blocks/1, bitmap_bytes/1,
@@ -743,20 +743,14 @@ encode_inode(Super, #{i_name := Name, i_ext := Extent, i_extra_isize := ExtraSiz
     end.
 
 -doc """
-The block of a direct node holding Addresses, f2fs_addrs_per_block of
-them, under Footer: what direct_node/4 and node_footer/1 answer ([F 43]).
+The block of a direct or indirect node whose words are Words, its
+f2fs_addrs_per_block addresses or f2fs_nids_per_block nids as the block
+holds them (node_as/5), under Footer: what direct_node/4 or
+indirect_node/4, node/2 and node_footer/1 answer ([F 43]).
 """.
--spec encode_direct_node([non_neg_integer()], footer()) -> binary().
-encode_direct_node(Addresses, Footer) ->
-    erx_abi_packed:encode(erx_f2fs_direct_node, #{addr => Addresses, footer => Footer}).
-
--doc """
-The block of an indirect node holding Nids, f2fs_nids_per_block of them,
-under Footer: what indirect_node/4 and node_footer/1 answer ([F 43]).
-""".
--spec encode_indirect_node([non_neg_integer()], footer()) -> binary().
-encode_indirect_node(Nids, Footer) ->
-    erx_abi_packed:encode(erx_f2fs_indirect_node, #{nid => Nids, footer => Footer}).
+-spec encode_node(<<_:32576>>, footer()) -> binary().
+encode_node(<<_:(?ERX_F2FS_ADDRS_PER_BLOCK * ?WORD)/binary>> = Words, Footer) ->
+    iolist_to_binary([Words, erx_abi_packed:encode(erx_f2fs_node_footer, Footer)]).
 
 -doc """
 A dentry block of Dentries, as dentry_block/1 answers them: the bitmap in

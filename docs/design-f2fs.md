@@ -738,8 +738,9 @@ The state is one record that `erx_f2fs_core` alone constructs:
 * **nodes and file blocks**: the clean ones in the metadata cache, and
   the dirty ones, held in the state as their values until a plan writes
   them; a dirty node or file block has no address until then. A file
-  block is a block of a file's data: a directory's dentry block, held as
-  its slots, or a regular file's data block, held as its bytes
+  block is a block of a file's data: a directory's dentry block or a
+  regular file's data block, each held as the 4 KiB a drain writes, a
+  dentry block encoded once per change, and of the kind its file is
   ([Dirty file blocks](#dirty-file-blocks));
 * **the six logs**: each a section, a segment in it and the next offset
   in that segment, and whether the volume writes it; the log knows its
@@ -842,10 +843,23 @@ its share after each step and each written run, its share and headroom
 state's; and the epoch's **dirty
 state**, its dirty nodes and file blocks, dirty NAT entries and
 unpublished summaries, is counted in bytes against a fixed share of the
-storage domain's grant, `f2fs_dirty_bytes`, 1 MiB: a dirty node or file
-block at its 4 KiB, and a dirty NAT entry and an unpublished segment's
-summaries at what the state holds for them, 128 bytes and 32 KiB, each
-above its measured size. The storage domain's memory holds the share
+storage domain's grant, `f2fs_dirty_bytes`, 1 MiB. Each part is charged
+what the state holds for its widest item, its heap words and the
+binaries it refers to, measured by the core at mount from the widest
+value of each kind it builds, never written down: a dirty node at the
+wider of an inode, held decoded with its address array as a binary,
+and a direct or indirect node, held as its footer and its block's
+words as the block holds them, about 5.6 KiB; a dirty file block, held
+as the 4 KiB a drain writes, a directory's dentry block encoded once
+per change, about 4.1 KiB; a dirty NAT entry about 100 bytes; and an
+unpublished segment's summaries about 44 KiB. A dirty value refers
+into no larger binary: the one writer of dirty nodes and the one
+writer of dirty file blocks copy out a part of a cached block, so no
+block the cache dropped stays alive behind one. The share so holds
+about 180 dirty nodes, or about 249 data blocks when nothing else is
+dirty, and a counting test fills it through the core's own steps with
+items of every kind and checks that the memory measured stays within
+the bytes counted. The storage domain's memory holds the share
 twice, since a drain joins its runs while the state before it still
 holds their values, and the manifest check derives the domain's memory
 from its use at rest and every share its volume is given, refusing a
@@ -1314,7 +1328,7 @@ share, and of the dirty state, counted in bytes against its share
 volume, out of the storage domain's grant, whatever the number of files
 written. A bound per file would multiply with the files open and bound
 nothing the domain admits. The share decides how much data waits, at
-most 256 blocks, 1 MiB, when nothing else is dirty; a smaller share
+most about 249 blocks, 1 MiB, when nothing else is dirty; a smaller share
 drains sooner, which costs requests and never correctness.
 
 | Event | Writes | Why |
@@ -3771,7 +3785,7 @@ watch list ([docs/track/performance](track/performance)):
   two at one address, as three requests, and two flushes
   (`erx_f2fs_volume_tests`, the record's counting test);
 * the drain's stall: a write that finds the dirty state's share full
-  waits for the room rule's drain, at most 256 blocks, 1 MiB, which on
+  waits for the room rule's drain, at most about 249 blocks, 1 MiB, which on
   the Pi's card at its 25 MHz default speed is 84 ms of bus time and
   about 166 ms at the 0.081 ms a sector the board's writes take (computed,
   from the legs record of [Dirty file blocks](#dirty-file-blocks)),

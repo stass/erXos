@@ -1,0 +1,12 @@
+item(id: :f2fs_storage_shares_generated, title: "F2FS: generate the storage domain's shares from abi/formats/f2fs.txt", severity: :low) {
+  tag(name: :planned_feature).
+  body(text: """
+    The storage domain's shares are written down twice: erx_storage_data's ?SHARES map (metadata, data and
+    dirty, each an f2fs limit) and tools/lib/erx/manifest.rb's STORAGE_SHARES, which names the same limits and
+    how often the domain holds each at once (the dirty state's twice, for a drain). Add a share row kind to
+    abi/formats/f2fs.txt that names each share, its limit and how often it is held, and generate both from it,
+    so a new share cannot reach the volume without reaching the manifest check's storage_room.
+    """).
+  see(target: "docs/design-f2fs.md").
+  see(target: "tools/lib/erx/manifest.rb").
+}

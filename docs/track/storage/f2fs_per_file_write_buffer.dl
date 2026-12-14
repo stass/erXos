@@ -10,11 +10,11 @@ item(id: :f2fs_per_file_write_buffer, title: "F2FS: build dirty file blocks, so 
     step, a record's first phase and the room rule's drain (a step that would pass the charge or the
     dirty state's share) are its only callers; a truncate and a freed node drop the dirty blocks they
     cut; the view reads a dirty block's value before its address. Nothing drains at close. The
-dirty state's share, `f2fs_dirty_bytes` (1 MiB), is built beside the charge: it counts the dirty
-nodes and file blocks, NAT entries and unpublished summaries in bytes, the room rule's drain
-answers a step past it, and the manifest check holds the storage domain's memory to twice it
-(`a_write_past_the_dirty_states_share_drains_test_`,
-`the_dirty_states_share_counts_nat_entries_and_summaries_test`).
+    dirty state's share, `f2fs_dirty_bytes` (1 MiB), is built beside the charge: it counts the dirty
+    nodes and file blocks, NAT entries and unpublished summaries in bytes, the room rule's drain
+    answers a step past it, and the manifest check holds the storage domain's memory to twice it
+    (`a_write_past_the_dirty_states_share_drains_test_`,
+    `the_dirty_states_share_counts_nat_entries_and_summaries_test`).
 
     On the Pi 4 kv-fsync makes 11.16 SD writes a sample (QEMU 10.2), of which 7 are data writes,
     one a dets write call; the design counts 6 requests, 8 blocks and 4 flushes a sample, about

@@ -1441,7 +1441,7 @@ a_write_past_the_charge_drains_the_dirty_data_first_test_() ->
      end}.
 
 %% Six 64-block writes of a file, 384 blocks, within the 512-block charge
-%% but past the dirty state's share of 1 MiB, 256 blocks: the room rule's
+%% but past the dirty state's share of 1 MiB, about 249 data blocks: the room rule's
 %% drain writes the dirty data each time a write's step would pass the
 %% share, so no state adopted holds more than the share's blocks, the
 %% data goes out with no flush, and only the last writes stay dirty
@@ -3802,7 +3802,7 @@ a_rename_takes_the_kind_from_the_inode_test() ->
                                      #{ino := ENid} -> Entry#{file_type := ?ERX_F2FS_FT_REG_FILE};
                                      #{} -> Entry
                                  end || Entry <- Entries],
-                      erx_f2fs_core:put_block(Core, {RootNid, 0}, Area#{entries := Typed})
+                      erx_f2fs_core:put_block(Core, {RootNid, 0}, erx_f2fs_codec:encode_dentry_block(Area#{entries := Typed}))
               end,
     {Volume, _Device} = start_on(crafted(Base, Retyped), read_write),
     Links = fun(Node) -> {ok, #{nlink := N}} = erx_f2fs_calls:getattr(Node, Volume), N end,

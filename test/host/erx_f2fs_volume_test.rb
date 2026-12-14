@@ -404,9 +404,8 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: "a truncate's block written at its call", source: VOLUME, anchor: WRITTEN_AT_CALL,
              replacement: WRITTEN_NOW.sub('GUARD', '{setattr, _}'), caught_by: 'the_kv_fsync_sequence_cost_test_'),
     Seed.new(fault: 'a drain merging each block again before it joins it', source: PLAN,
-             anchor: 'join(Values) -> iolist_to_binary([erx_f2fs_core:dirty_bytes(Value) || Value <- Values]).',
-             replacement: 'join(Values) -> iolist_to_binary([erx_f2fs_request:merge(erx_f2fs_core:dirty_bytes(Value), ' \
-                          '<<>>, <<>>) || Value <- Values]).',
+             anchor: 'join(Values) -> iolist_to_binary(Values).',
+             replacement: 'join(Values) -> iolist_to_binary([erx_f2fs_request:merge(Value, <<>>, <<>>) || Value <- Values]).',
              caught_by: 'the_kv_fsync_sequence_cost_test_'),
     Seed.new(fault: "a record's data blocks sent in its commit phase", source: PLAN, anchor: RECORD_PHASES,
              replacement: RECORD_PHASES.sub(' | Runs ++ DnodeWrites]', ' | DnodeWrites]')

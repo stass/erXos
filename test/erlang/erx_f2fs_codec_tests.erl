@@ -1070,8 +1070,11 @@ direct_and_indirect_nodes_encode_to_their_blocks_test_() ->
     {ok, Addresses} = erx_f2fs_codec:direct_node(40, 4, 7, Direct),
     {ok, Indirect} = erx_f2fs_codec:indirect_node(40, 4, 7, Direct),
     {ok, Read} = erx_f2fs_codec:node_footer(Direct),
-    [?_assertEqual(Direct, erx_f2fs_codec:encode_direct_node(Addresses, Read)),
-     ?_assertEqual(Direct, erx_f2fs_codec:encode_indirect_node(Indirect, Read))].
+    [?_assertEqual(Direct, erx_f2fs_codec:encode_node(packed(Addresses), Read)),
+     ?_assertEqual(Direct, erx_f2fs_codec:encode_node(packed(Indirect), Read))].
+
+%% A node's words as its block holds them.
+packed(Words) -> << <<Word:32/little>> || Word <- Words >>.
 
 %% Dots, a name that fills its slot, one that runs on, one at the last
 %% slots, and a hash other than the fixture's.
@@ -1140,12 +1143,11 @@ generated_nodes_decode_to_their_values_test() ->
                          next_blkaddr => uniform(32)}}
               end,
               fun({Words, #{nid := Nid, ino := Ino, flag := Flag} = Footer}) ->
-                      Direct = erx_f2fs_codec:encode_direct_node(Words, Footer),
+                      Direct = erx_f2fs_codec:encode_node(packed(Words), Footer),
                       Offset = Flag bsr 3,
                       ?assertEqual({ok, Words}, erx_f2fs_codec:direct_node(Nid, Ino, Offset, Direct)),
                       ?assertEqual({ok, Footer}, erx_f2fs_codec:node_footer(Direct)),
-                      Indirect = erx_f2fs_codec:encode_indirect_node(Words, Footer),
-                      ?assertEqual({ok, Words}, erx_f2fs_codec:indirect_node(Nid, Ino, Offset, Indirect))
+                      ?assertEqual({ok, Words}, erx_f2fs_codec:indirect_node(Nid, Ino, Offset, Direct))
               end).
 
 %% Slots in order, each entry starting after the last one's run, names of

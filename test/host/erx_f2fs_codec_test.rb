@@ -75,11 +75,11 @@ class ErxF2fsCodecTest < Minitest::Test
              anchor: '    crc(?ERX_F2FS_MAGIC, [Before, After]).',
              replacement: '    crc(?ERX_F2FS_MAGIC, [Before]).',
              failure: /a_checkpoint_checksum_is_computed_at_its_offset_test[^\n]*failed/),
-    Seed.new(fault: "a direct node's footer written with its nid and ino swapped",
-             anchor: '    erx_abi_packed:encode(erx_f2fs_direct_node, #{addr => Addresses, footer => Footer}).',
+    Seed.new(fault: "a node's footer written with its nid and ino swapped",
+             anchor: '    iolist_to_binary([Words, erx_abi_packed:encode(erx_f2fs_node_footer, Footer)]).',
              replacement: "    \#{nid := Nid, ino := Ino} = Footer,\n" \
-                          '    erx_abi_packed:encode(erx_f2fs_direct_node, ' \
-                          '#{addr => Addresses, footer => Footer#{nid := Ino, ino := Nid}}).',
+                          '    iolist_to_binary([Words, erx_abi_packed:encode(erx_f2fs_node_footer, ' \
+                          'Footer#{nid := Ino, ino := Nid})]).',
              failure: /direct_and_indirect_nodes_encode_to_their_blocks[^\n]*failed/),
     Seed.new(fault: "a dentry block's reserved bytes left nonzero",
              anchor: '    iolist_to_binary([Stored, <<0:(Reserved * 8)>>,',

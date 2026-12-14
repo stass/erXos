@@ -75,8 +75,8 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 """.
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
--export([state/3, allocate/3, set_slot/5, set_node/5, put_node/3, put_block/3, file_blocks/2, drained/5, dirty_bytes/1, logs/1,
-         free_sections/1, free_count/1, charge/1, charged/1, charge_bound/0, dirty_state/1, dirty_state_bytes/1, within_bounds/1, dirty_room/2, fsync_facts/3, recorded/5, room/2, taken/3, cut_taken/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+-export([state/3, allocate/3, set_slot/5, set_node/5, put_node/3, put_block/3, file_blocks/2, drained/5, logs/1,
+         free_sections/1, free_count/1, charge/1, charged/1, charge_bound/0, dirty_state/1, dirty_state_bytes/1, dirty_charges/1, within_bounds/1, dirty_room/2, fsync_facts/3, recorded/5, room/2, taken/3, cut_taken/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
@@ -110,16 +110,9 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 %% The nodes one step frees at most (docs/design-f2fs.md, "Processes and ownership").
 -define(FREE_NODES, 64).
 
-%% What the dirty state's share counts for each of its parts, in bytes
-%% (docs/design-f2fs.md, "The volume state"): a dirty node or file block
-%% at the block it is; a dirty NAT entry and an unpublished segment's
-%% summaries at what the state holds for them, a map of three small
-%% integers under its nid, about 10 words, and a tuple of 512 such maps,
-%% about 7 words an entry (erts_debug:size/1, 64-bit OTP 29.1.2), each
-%% rounded up to 16 and 8 words.
--define(DIRTY_BLOCK_BYTES, ?BLOCK_SIZE).
--define(DIRTY_NAT_ENTRY_BYTES, 128).
--define(DIRTY_SUMMARIES_BYTES, (?BLOCKS_PER_SEG * 64)).
+%% The largest binary the emulator keeps on a process heap; a larger one
+%% is kept off it, referred to from the heap (ERL_ONHEAP_BINARY_LIMIT).
+-define(HEAP_BINARY_BYTES, 64).
 
 %% The NAT blocks the free nid scan reads as one need (docs/design-f2fs.md,
 %% "The volume state").
@@ -163,11 +156,12 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 %% which a log takes the lowest; its size, which the set keeps itself, is
 %% the count the room rule and the cleaner read, never recounted ("The
 %% cleaner"). dirty_share is the dirty state's share in bytes, which the
-%% room rule holds a step's state to (dirty_state_bytes/1).
+%% room rule holds a step's state to (dirty_state_bytes/1), and charges
+%% what it counts for an item of each of its parts (charges/1).
 -record(state, {volume, logs, free, summaries, sit_dirty, nodes, blocks, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
                 retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new(),
-                facts = #facts{}, dirty_share}).
+                facts = #facts{}, dirty_share, charges}).
 
 -doc """
 A node as a caller holds it (docs/design-f2fs.md, "The interface"): an
@@ -448,10 +442,10 @@ node_form(#{superblock := Super, checkpoint := Header, nat := Journal} = Volume,
     [Node] = fetch(Blocks, node, [Address]),
     Node.
 
-%% A dirty node's value as the form of its block: an inode's map as it is,
-%% a direct or indirect node's words packed as the block holds them.
+%% A dirty node's value as the form of its block, which it holds as the
+%% cache holds a clean one's: an inode's map, or a node's footer and words.
 value_form({inode, _Inode} = Form) -> Form;
-value_form({_Kind, Words, Footer}) -> {node, Footer, << <<Word:32/little>> || Word <- Words >>}.
+value_form({_Kind, Words, Footer}) -> {node, Footer, Words}.
 
 %% A node form's footer.
 form_footer({inode, #{footer := Footer}}) -> Footer;
@@ -555,10 +549,12 @@ node(Structure, Volume, Ino, Nid, Offset, Blocks) ->
 words(Words, From) ->
     [Word || <<Word:32/little>> <= binary:part(Words, From * 4, byte_size(Words) - From * 4)].
 
-%% Words with word Index replaced by Word.
+%% Words with word Index replaced by Word, a binary of Words' size, built
+%% from its parts at once and not by an append, which allocates twice the
+%% size, room to grow that a dirty node would keep.
 replace_word(Words, Index, Word) ->
     <<Before:Index/binary-unit:32, _:32, After/binary>> = Words,
-    <<Before/binary, Word:32/little, After/binary>>.
+    iolist_to_binary([Before, <<Word:32/little>>, After]).
 
 %%% Bytes
 
@@ -601,17 +597,9 @@ slot_blocks(Volume, Slots, Kind, Blocks) ->
 
 slot_form(Key, Slot, Kind, Dirty, Data) ->
     case Dirty of
-        #{Key := Value} -> dirty_form(Kind, dirty_bytes(Value));
+        #{Key := Value} -> dirty_form(Kind, Value);
         #{} -> block_bytes(Slot, Data)
     end.
-
--doc """
-A dirty file block's bytes, the block a drain writes: a data block's
-value itself, by reference, or a dentry block's slots encoded.
-""".
--spec dirty_bytes(block_value()) -> binary().
-dirty_bytes(Bytes) when is_binary(Bytes) -> Bytes;
-dirty_bytes(Dentries) -> erx_f2fs_codec:encode_dentry_block(Dentries).
 
 %% A dirty file block's form, from the block a drain writes.
 dirty_form(data, Block) -> Block;
@@ -855,11 +843,13 @@ fail(Failure) -> throw({?MODULE, failure, Failure}).
 %%% The volume state
 
 -doc """
-State Ino of node Nid's footer and one body: an inode's map, a direct
-node's address array or an indirect node's nids ([F 43], [F 53]).
+State Ino of node Nid's footer and one body: an inode's map, or a
+direct node's address array or an indirect node's nids as the block
+holds them, f2fs_addrs_per_block or f2fs_nids_per_block words ([F 43],
+[F 53]). A dirty one refers into no larger binary (put_node/3).
 """.
 -type node_value() :: {inode, erx_f2fs_codec:inode()} |
-                      {direct | indirect, [non_neg_integer()], erx_f2fs_codec:footer()}.
+                      {direct | indirect, <<_:32576>>, erx_f2fs_codec:footer()}.
 
 -doc """
 A read-write volume's state (docs/design-f2fs.md, "The volume state"):
@@ -871,10 +861,11 @@ counters. Only this module builds or changes it.
 
 -doc """
 A dirty file block's value (docs/design-f2fs.md, "Dirty file blocks"):
-a directory's dentry block's slots, or a regular file's data block's
-4 KiB, a binary of its own that refers into no larger one.
+the 4 KiB a drain writes, a directory's dentry block encoded or a
+regular file's data block, a binary of its own that refers into no
+larger one (put_block/3). Its kind is its file's (file_kind/2).
 """.
--type block_value() :: erx_f2fs_codec:dentries() | <<_:32768>>.
+-type block_value() :: <<_:32768>>.
 
 -doc """
 What the next checkpoint writes, from State: the tables, the six logs'
@@ -912,7 +903,7 @@ the entries of invalid blocks are read by no one and are left empty.
 -spec state(erx_f2fs_mount:mounted(), non_neg_integer(), blocks()) -> result(state()).
 state(#{mode := {read_only, _}}, _Share, _Blocks) ->
     {error, {mode, read_only}};
-state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
+state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S} = Super,
         checkpoint := Header, sit := Sit, logs := Committed,
         footprint := Walked, chain := Chain, sit_journal := Journal, orphans := Orphans,
         data_summaries := Data, node_summaries := Node} = Mounted, Share, Blocks) ->
@@ -930,6 +921,7 @@ state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
                                 mounted_version = maps:get(checkpoint_ver, Header),
                                 sit_dirty = lists:usort([Segno || #{segno := Segno} <- Journal]),
                                 nodes = #{}, blocks = #{}, orphans = Orphans, allocated = 0, dirty_share = Share,
+                                charges = charges(Super),
                                 counts = maps:with([valid_block_count, valid_node_count,
                                                     valid_inode_count], Header)},
                 lists:foldl(fun(Log, State) -> resume(State, Log, Footprint, LogSections) end,
@@ -1150,8 +1142,8 @@ or a direct node's, the slots set_slot/5 sets; none for any other slot.
 -spec value_slot(node_value(), non_neg_integer()) -> non_neg_integer() | none.
 value_slot({inode, #{addresses := Addresses}}, Index) when Index < byte_size(Addresses) div 4 ->
     erx_f2fs_codec:node_word(Addresses, Index);
-value_slot({direct, Addresses, _Footer}, Index) when Index < length(Addresses) ->
-    lists:nth(Index + 1, Addresses);
+value_slot({direct, Addresses, _Footer}, Index) when Index < byte_size(Addresses) div 4 ->
+    erx_f2fs_codec:node_word(Addresses, Index);
 value_slot(_Value, _Index) ->
     none.
 
@@ -1164,8 +1156,8 @@ medium_node(Nid, Ino, Form) ->
     case offset_kind(Offset) of
         inode when Nid =:= Ino -> {inode, As(inode)};
         inode -> fail({node, offset});
-        direct -> {direct, words(As(direct_node), 0), Footer};
-        indirect -> {indirect, words(As(indirect_node), 0), Footer};
+        direct -> {direct, As(direct_node), Footer};
+        indirect -> {indirect, As(indirect_node), Footer};
         none -> fail({node, offset})
     end.
 
@@ -1338,7 +1330,7 @@ within_bounds(#state{dirty_share = Share} = State) ->
 
 -doc """
 The nodes the dirty state's share still has room for when a cleaning
-step of Kind's moves make them dirty, each counted as a dirty block is
+step of Kind's moves make them dirty, each charged as a dirty node is
 (dirty_state_bytes/1): the most such a step makes dirty, its moves
 capped to them (erx_f2fs_clean:step/2). Data moves take the warm data
 log's next blocks, at most a segment's, so they may leave the segment
@@ -1346,31 +1338,92 @@ the log moves out of with its summaries unpublished: their room keeps
 one segment's summaries back.
 """.
 -spec dirty_room(state(), data | node) -> non_neg_integer().
-dirty_room(#state{dirty_share = Share} = State, Kind) ->
-    max(0, Share - dirty_state_bytes(State) - moved_summaries(Kind)) div ?DIRTY_BLOCK_BYTES.
+dirty_room(#state{dirty_share = Share, charges = #{nodes := Node} = Charges} = State, Kind) ->
+    max(0, Share - dirty_state_bytes(State) - moved_summaries(Kind, Charges)) div Node.
 
-moved_summaries(data) -> ?DIRTY_SUMMARIES_BYTES;
-moved_summaries(node) -> 0.
+moved_summaries(data, #{summaries := Summaries}) -> Summaries;
+moved_summaries(node, _Charges) -> 0.
 
 -doc """
 The epoch's dirty state, its parts counted (docs/design-f2fs.md, "The
-volume state"): its dirty nodes and file blocks, its dirty NAT entries,
-and its unpublished summaries, those of the segments it holds summaries
-of that no log is in, each a segment's whole tuple of entries.
+volume state"): its dirty nodes, its dirty file blocks, its dirty NAT
+entries, and its unpublished summaries, those of the segments it holds
+summaries of that no log is in, each a segment's whole tuple of entries.
 """.
--spec dirty_state(state()) -> #{blocks := non_neg_integer(), nat_entries := non_neg_integer(),
-                                summaries := non_neg_integer()}.
+-spec dirty_state(state()) -> #{nodes := non_neg_integer(), blocks := non_neg_integer(),
+                                nat_entries := non_neg_integer(), summaries := non_neg_integer()}.
 dirty_state(#state{volume = #{superblock := #{main_blkaddr := Main}, nat := Nat}, nodes = Nodes,
                    blocks = FileBlocks, summaries = Summaries} = State) ->
     LogSegments = [(Address - Main) div ?BLOCKS_PER_SEG || Address <- logs(State)],
-    #{blocks => map_size(Nodes) + map_size(FileBlocks), nat_entries => map_size(Nat),
+    #{nodes => map_size(Nodes), blocks => map_size(FileBlocks), nat_entries => map_size(Nat),
       summaries => map_size(maps:without(LogSegments, Summaries))}.
 
--doc "The epoch's dirty state (dirty_state/1) in bytes, the measure of its share.".
+-doc """
+The epoch's dirty state (dirty_state/1) in bytes, the measure of its
+share: each part's count times its charge (charges/1).
+""".
 -spec dirty_state_bytes(state()) -> non_neg_integer().
-dirty_state_bytes(State) ->
-    #{blocks := Blocks, nat_entries := Entries, summaries := Summaries} = dirty_state(State),
-    Blocks * ?DIRTY_BLOCK_BYTES + Entries * ?DIRTY_NAT_ENTRY_BYTES + Summaries * ?DIRTY_SUMMARIES_BYTES.
+dirty_state_bytes(#state{charges = Charges} = State) ->
+    maps:fold(fun(Part, Count, Sum) -> Sum + Count * maps:get(Part, Charges) end, 0, dirty_state(State)).
+
+-doc """
+What State's dirty state's share charges an item of each of its parts
+(dirty_state/1), in bytes (charges/1).
+""".
+-spec dirty_charges(state()) -> #{nodes | blocks | nat_entries | summaries => pos_integer()}.
+dirty_charges(#state{charges = Charges}) -> Charges.
+
+%% What the dirty state's share charges an item of each of its parts
+%% (dirty_state/1) on a volume whose superblock is Super, in bytes
+%% (docs/design-f2fs.md, "The volume state"): the memory the state holds
+%% for the widest item of the part (widest/1), measured on this emulator
+%% (held_bytes/1), so a part's count times its charge bounds the memory
+%% it takes.
+charges(Super) ->
+    #{Part => lists:max([held_bytes(Item) || Item <- Items]) || Part := Items <- widest(Super)}.
+
+%% The widest items of each part of the dirty state, as its map holds
+%% them, {Key, Value}, each binary of its own (unshared/1) and each integer
+%% the widest its field holds, a layout's fields decoded from all-ones
+%% bytes: of the nodes an inode whose name is the longest and whose
+%% address array takes the whole address area, beside the smallest inline
+%% xattr kept off the heap, which shares that area ([F 48]), and a direct
+%% or indirect node; a file block; a NAT entry; and a segment's summaries.
+%% A node is charged as the wider, an inode, so a step's room is counted
+%% without telling the kinds of its nodes apart.
+widest(Super) ->
+    Nid = 16#ffffffff,
+    Footer = ones(erx_f2fs_node_footer, ?ERX_F2FS_NODE_FOOTER_SIZE),
+    Fields = maps:merge(ones(erx_f2fs_inode, ?ERX_F2FS_INODE_SIZE),
+                        ones(erx_f2fs_inode_extra, ?ERX_F2FS_INODE_EXTRA_SIZE)),
+    Inode = (maps:merge(erx_f2fs_codec:blank_inode(Super, Nid), Fields))#{
+              i_name := binary:copy(<<"n">>, ?ERX_F2FS_NAME_LEN_MAX),
+              addresses := <<-1:(?ERX_F2FS_ADDRS_PER_INODE * 32)>>,
+              inline_xattr := <<-1:((?HEAP_BINARY_BYTES + 1) * 8)>>,
+              i_nid := lists:duplicate(?ERX_F2FS_NIDS_PER_INODE, Nid), footer := Footer},
+    Summary = ones(erx_f2fs_summary_entry, ?ERX_F2FS_SUMMARY_ENTRY_SIZE),
+    #{nodes => [{Nid, unshared({inode, Inode})},
+                {Nid, unshared({direct, <<-1:(?ERX_F2FS_ADDRS_PER_BLOCK * 32)>>, Footer})}],
+      blocks => [{{Nid, ?ERX_F2FS_ADDRS_PER_BLOCK}, unshared_binary(<<-1:(?BLOCK_SIZE * 8)>>)}],
+      nat_entries => [{Nid, ones(erx_f2fs_nat_entry, ?ERX_F2FS_NAT_ENTRY_SIZE)}],
+      summaries => [{Nid, list_to_tuple(lists:duplicate(?BLOCKS_PER_SEG, Summary))}]}.
+
+%% Layout's fields, each the widest its field holds.
+ones(Layout, Size) -> erx_abi_packed:decode(Layout, <<-1:(Size * 8)>>).
+
+%% The memory Term takes: its heap words, every part counted as often as
+%% it occurs, and the bytes of each binary off the heap it refers to,
+%% whole.
+held_bytes(Term) ->
+    erts_debug:flat_size(Term) * erlang:system_info(wordsize) +
+        lists:sum([Size || B <- binaries(Term), Size <- [binary:referenced_byte_size(B)],
+                           Size > ?HEAP_BINARY_BYTES]).
+
+binaries(B) when is_binary(B) -> [B];
+binaries(T) when is_tuple(T) -> binaries(tuple_to_list(T));
+binaries(M) when is_map(M) -> binaries(maps:values(M));
+binaries(L) when is_list(L) -> lists:flatmap(fun binaries/1, L);
+binaries(_Term) -> [].
 
 -doc """
 The free sections log Type takes for its next N blocks, as allocate/3
@@ -1437,7 +1490,7 @@ from the node's dirty value.
 """.
 -spec put_node(state(), non_neg_integer(), node_value()) -> state().
 put_node(#state{nodes = Nodes, altered = Altered} = State, Nid, Value) ->
-    State#state{nodes = Nodes#{Nid => Value},
+    State#state{nodes = Nodes#{Nid => unshared(Value)},
                 altered = case alters(maps:find(Nid, Nodes), Value) of
                               true -> ordsets:add_element(node_ino(Value), Altered);
                               false -> Altered
@@ -1454,6 +1507,20 @@ alters(error, _New) -> false.
 
 contents(Inode) -> maps:with([i_size, addresses, i_nid, inline_data, inline_dentries], Inode).
 
+%% Value with each of its binaries that refers into a larger one, a node
+%% read through the cache, a part of its block, copied out, so the dirty
+%% state holds no more than its own bytes (charges/1).
+unshared({inode, Inode}) -> {inode, maps:map(fun(_Field, V) -> unshared_binary(V) end, Inode)};
+unshared({Kind, Words, Footer}) -> {Kind, unshared_binary(Words), Footer}.
+
+unshared_binary(B) when is_binary(B) ->
+    case binary:referenced_byte_size(B) > byte_size(B) of
+        true -> binary:copy(B);
+        false -> B
+    end;
+unshared_binary(Field) ->
+    Field.
+
 -doc """
 State with the file block of slot Index of dirty node Owner dirty,
 holding Value, and Owner's file altered unless the block held Value
@@ -1461,9 +1528,9 @@ already; a drain writes it to the warm data log (docs/design-f2fs.md,
 "Dirty file blocks"). The one writer of the epoch's dirty file blocks.
 """.
 -spec put_block(state(), {non_neg_integer(), non_neg_integer()}, block_value()) -> state().
-put_block(#state{nodes = Nodes, blocks = FileBlocks, altered = Altered} = State, {Owner, _} = Slot, Value)
-  when not is_binary(Value); byte_size(Value) =:= ?BLOCK_SIZE ->
-    State#state{blocks = FileBlocks#{Slot => Value},
+put_block(#state{nodes = Nodes, blocks = FileBlocks, altered = Altered} = State, {Owner, _} = Slot,
+          <<_:(?BLOCK_SIZE * 8)>> = Value) ->
+    State#state{blocks = FileBlocks#{Slot => unshared_binary(Value)},
                 altered = case FileBlocks of
                               #{Slot := Value} -> Altered;
                               #{} -> ordsets:add_element(node_ino(maps:get(Owner, Nodes)), Altered)
@@ -1507,8 +1574,8 @@ set_slot(#state{nodes = Nodes} = State, Owner, Index, Address, Blocks) ->
                                            {Owner, erx_f2fs_codec:node_word(As, Index),
                                             {inode, I#{addresses := replace_word(As, Index, Address)}}};
                                        {direct, As, #{ino := I} = Footer} ->
-                                           {I, lists:nth(Index + 1, As),
-                                            {direct, replace(As, Index, Address), Footer}}
+                                           {I, erx_f2fs_codec:node_word(As, Index),
+                                            {direct, replace_word(As, Index, Address), Footer}}
                                    end,
                 #{version := Version} = epoch_nat_entry(State, Owner, Blocks),
                 Summary = #{nid => Owner, version => Version, ofs_in_node => Index},
@@ -1722,8 +1789,7 @@ inode's under Super's rules ([F 41], [F 43], [F 53]).
 """.
 -spec encode_node(erx_f2fs_codec:superblock(), node_value()) -> binary().
 encode_node(Super, {inode, Inode}) -> erx_f2fs_codec:encode_inode(Super, Inode);
-encode_node(_Super, {direct, Addresses, Footer}) -> erx_f2fs_codec:encode_direct_node(Addresses, Footer);
-encode_node(_Super, {indirect, Nids, Footer}) -> erx_f2fs_codec:encode_indirect_node(Nids, Footer).
+encode_node(_Super, {_Kind, Words, Footer}) -> erx_f2fs_codec:encode_node(Words, Footer).
 
 node_ino({inode, #{footer := #{ino := Ino}}}) -> Ino;
 node_ino({_Kind, _Body, #{ino := Ino}}) -> Ino.
@@ -1734,10 +1800,15 @@ node_ino({_Kind, _Body, #{ino := Ino}}) -> Ino.
 node_offset({inode, _Inode}) -> 0;
 node_offset({_Kind, _Body, #{flag := Flag}}) -> Flag bsr ?ERX_F2FS_NODE_MARK_BITS.
 
-%% A dirty file block's kind, by its value: a data block's bytes or a
-%% dentry block's slots.
-block_kind(Bytes) when is_binary(Bytes) -> data;
-block_kind(_Dentries) -> dentry.
+%% A dirty file block's kind: a dentry block when its file, inode Ino, is
+%% a directory, else a data block. The inode is dirty, since held_slot/4
+%% makes it dirty before any block of its file.
+file_kind(Nodes, Ino) ->
+    {inode, #{i_mode := Mode}} = maps:get(Ino, Nodes),
+    case Mode band ?ERX_F2FS_MODE_TYPE_MASK of
+        ?ERX_F2FS_MODE_DIR -> dentry;
+        _ -> data
+    end.
 
 -doc """
 State with file blocks Placed of regular file Ino dirty, each {Block,
@@ -1847,7 +1918,7 @@ its owner's slot, never its value, so a plan reads the value here.
 file_blocks(#state{nodes = Nodes, blocks = FileBlocks}, Which) ->
     Ordered = [{{Ino, node_offset(Node), Index, Nid}, {Slot, Kind, Ino, Value}}
                || {Nid, Index} = Slot := Value <- FileBlocks,
-                  Node <- [maps:get(Nid, Nodes)], Ino <- [node_ino(Node)], Kind <- [block_kind(Value)],
+                  Node <- [maps:get(Nid, Nodes)], Ino <- [node_ino(Node)], Kind <- [file_kind(Nodes, Ino)],
                   selected(Which, Kind, Ino)],
     [Block || {_Order, Block} <- lists:keysort(1, Ordered)].
 
@@ -2287,11 +2358,12 @@ empty_area() ->
     Slots = ?DENTRY_SLOTS,
     #{bitmap => <<0:Slots>>, entries => []}.
 
-%% State with block Block of directory Dir's dentries Edit(Area), dirty
-%% through dirtied/5: the slot made, its nodes created when none holds it.
+%% State with block Block of directory Dir's dentries Edit(Area), encoded
+%% once and dirty through dirtied/5: the slot made, its nodes created when
+%% none holds it.
 edit_area(State, Dir, Block, Edit, Blocks) ->
     Area = area(State, inode_of(State, Dir), Block, Blocks),
-    dirtied(State, Dir, Block, Edit(Area), Blocks).
+    dirtied(State, Dir, Block, erx_f2fs_codec:encode_dentry_block(Edit(Area)), Blocks).
 
 %%% Nodes
 
@@ -2320,7 +2392,7 @@ held_under(State0, Ino, Parent, Child, [{Offset, Index}], Blocks) ->
                        _ -> {dirty_node(State0, direct, Ino, Child, Offset, Blocks), Child}
                    end,
     {direct, Addresses, _Footer} = maps:get(Nid, State#state.nodes),
-    {State, Nid, Index, lists:nth(Index + 1, Addresses)};
+    {State, Nid, Index, erx_f2fs_codec:node_word(Addresses, Index)};
 held_under(State0, Ino, Parent, 0, [{Offset, Index} | Path], Blocks) ->
     {State, Nid} = created_node(State0, Ino, Parent, indirect, Offset, Blocks),
     held_under(State, Ino, {Nid, Index}, 0, Path, Blocks);
@@ -2341,14 +2413,14 @@ created_node(State0, Ino, Parent, Kind, Offset, Blocks) ->
             end,
     Footer = #{nid => Nid, ino => Ino, flag => Offset bsl ?ERX_F2FS_NODE_MARK_BITS, cp_ver => 0,
                next_blkaddr => 0},
-    State2 = ok(set_node(put_node(State1, Nid, {Kind, lists:duplicate(Width, 0), Footer}), Nid, Ino,
+    State2 = ok(set_node(put_node(State1, Nid, {Kind, <<0:(Width * 32)>>, Footer}), Nid, Ino,
                          ?ERX_F2FS_NEW_ADDR, Blocks)),
     Linked = case Parent of
                  {inode, Tree} ->
                      changed_inode(State2, Ino, fun(#{i_nid := Nids} = I) -> I#{i_nid := replace(Nids, Tree, Nid)} end);
                  {Above, Index} ->
                      {indirect, Nids, F} = maps:get(Above, State2#state.nodes),
-                     put_node(State2, Above, {indirect, replace(Nids, Index, Nid), F})
+                     put_node(State2, Above, {indirect, replace_word(Nids, Index, Nid), F})
              end,
     {Linked, Nid}.
 
@@ -2368,7 +2440,7 @@ dirty_node(#state{nodes = Nodes} = State, Kind, Ino, Nid, Offset, Blocks) ->
             State;
         false ->
             Footer = form_footer(node_form(View, Nid, Ino, Blocks)),
-            put_node(State, Nid, {Kind, words(Words, 0), Footer})
+            put_node(State, Nid, {Kind, Words, Footer})
     end.
 
 %% The free nid pool's lowest nid and State without it; an empty pool ends
@@ -2661,7 +2733,7 @@ unlinked(State, Ino, {inode, Tree}, _Blocks) ->
 unlinked(State0, Ino, {Above, AboveOffset, K}, Blocks) ->
     State = dirty_node(State0, indirect, Ino, Above, AboveOffset, Blocks),
     {indirect, Nids, Footer} = maps:get(Above, State#state.nodes),
-    put_node(State, Above, {indirect, replace(Nids, K, 0), Footer}).
+    put_node(State, Above, {indirect, replace_word(Nids, K, 0), Footer}).
 
 %% State with the slots Slots, {Index, Address} each, of dirty node Owner
 %% cleared through set_slot/5, and any dirty file block of a cleared

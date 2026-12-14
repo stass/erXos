@@ -1,0 +1,12 @@
+item(id: :f2fs_dirty_share_minimum_at_mount, title: "F2FS: a dirty-state share smaller than one step should be refused at mount", severity: :low) {
+  tag(name: :bug).
+  body(text: """
+    erx_f2fs_core:state/3 takes any dirty-state share, and the room rule then holds every step's state within it.
+    A share smaller than the most one step can make dirty (a write's inode, nodes, blocks and NAT entries, or a
+    data cleaning step's one segment's summaries and one node) leaves a step that can never fit, which waits for
+    checkpoints that cannot make room. Derive that minimum from the core's per-item charges (dirty_charges/1) and
+    the largest step, and refuse a smaller share at mount with a diagnostic, with a test at the minimum and one
+    below it.
+    """).
+  see(target: "docs/design-f2fs.md").
+}

@@ -362,7 +362,7 @@ split(Address, <<Block:?BLOCK_SIZE/binary, Rest/binary>>) -> [{Address, Block} |
 
 %% A run's dirty values as the one binary its requests write, the one
 %% place a drain joins blocks.
-join(Values) -> iolist_to_binary([erx_f2fs_core:dirty_bytes(Value) || Value <- Values]).
+join(Values) -> iolist_to_binary(Values).
 
 %% A dirty node given an address in the warm node log: {Nid, Address,
 %% Next}, Next the log's next block, read after the allocation, which its

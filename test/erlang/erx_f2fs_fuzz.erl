@@ -1364,10 +1364,7 @@ round_trip(inode, [Super, Nid, _Block], #{i_ext := Extent} = Inode) ->
 round_trip(Node, [Nid, Ino, Offset, Block], Words)
   when Node =:= direct_node; Node =:= indirect_node ->
     {ok, Footer} = erx_f2fs_codec:node_footer(Block),
-    Encoded = case Node of
-                  direct_node -> erx_f2fs_codec:encode_direct_node(Words, Footer);
-                  indirect_node -> erx_f2fs_codec:encode_indirect_node(Words, Footer)
-              end,
+    Encoded = erx_f2fs_codec:encode_node(<< <<Word:32/little>> || Word <- Words >>, Footer),
     same(Words, erx_f2fs_codec:Node(Nid, Ino, Offset, Encoded)),
     same(Footer, erx_f2fs_codec:node_footer(Encoded));
 round_trip(dentry_block, [_Block], Dentries) ->
