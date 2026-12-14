@@ -53,12 +53,17 @@ item(id: :route_control_build, title: "routes: build route add, delete and get, 
        and `network` with `-erx_needs_some`, so in a session without the tree `route get`
        answers and `route add` is not served. The host test counting `route add`'s three round trips, with a
        stat before the open seeded.
-    8. The QEMU network suite's route case (add through 10.0.2.2, `route get`, `netstat -rn`
-       with `S`, delete, and in a user's session `route get` answered and `route add` not served) and the Raspberry Pi 4 WiFi run's
-       `route add -host 1.1.1.1 192.168.9.1` and ping over `wlan0`, which serves the criterion.
+    8. Built: the QEMU network suite's route case in root's session (net_device's
+       route_checkpoints: add of a host through 10.0.2.2, `route -n get`, `netstat -rn` with
+       `UGHS`, delete, and `route -n get` refused once it is gone; seeded, an interface core
+       that answers an add without keeping the route fails at `route get`). The same case in a
+       user's session waits for a user's login at the console (route_case_user_session_qemu).
+       Recorded: the Raspberry Pi 4 WiFi run's `route add -host 1.1.1.1 192.168.9.1` and ping
+       over `wlan0`, which serves the criterion.
     """).
   see(target: "docs/design-network-stack.md#routes-root-adds").
   see(target: "docs/design-shell.md").
   serves(criterion: "wifi").
   tag(name: :planned_feature).
+  closed(as: :done, note: "pieces 1-8 built; the QEMU route case is net_device's route_checkpoints (branch route-case), the Pi 4 WiFi run's route add -host 1.1.1.1 192.168.9.1 and ping over wlan0 are ~/erxos-history/wifi/2026-12-13-criterion-routes/ (erxos-history 50d6a639); the user's-session half of the QEMU case is route_case_user_session_qemu").
 }

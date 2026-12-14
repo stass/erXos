@@ -34,7 +34,14 @@ module Erx
   # (NameServer) and types at that shell (shell_checkpoints):
   # `ifconfig`, which must show vtnet0 up with the link-layer address that answered ARP
   # and slirp's lease; `ping -c 3` to slirp's gateway, which must show three replies and
-  # FreeBSD's statistics with no loss; `host www HOST_IP`, which must find www in the
+  # FreeBSD's statistics with no loss; the route case (route_checkpoints): `route add` of a
+  # host route to ROUTE_HOST through slirp's gateway, which root's session's `network` tree
+  # takes, `route -n get` of it, `netstat -rn` listing it with flag `S`, `route delete`, and
+  # `route -n get` again, which no route must answer, since slirp's lease has no router; that
+  # the shell lets `route get` through to the `net` grant and answers `route add` not served
+  # in a session without the tree is erx_cmd_route_tests' on the host, as QEMU logs in no
+  # user (docs/design-network-stack.md,
+  # "Routes root adds"); `host www HOST_IP`, which must find www in the
   # lease's domain, NIC_DOMAIN, slirp's option 15, with its address and IPv6 address;
   # `host nonexistent HOST_IP`, which must be NXDOMAIN; `host ADDRESS HOST_IP`, which
   # must give the pointer back; ntpd's step, which its session, started at boot with the
@@ -120,6 +127,12 @@ module Erx
     SHELL_SECONDS = 30
     IFCONFIG_LINE = "ifconfig\r"
     PING_LINE = "ping -c 3 10.0.2.2\r"
+    # The route case's host, in TEST-NET-2 (RFC 5737), which no route of slirp's lease reaches.
+    ROUTE_HOST = '198.51.100.7'
+    ROUTE_ADD_LINE = "route add -host #{ROUTE_HOST} 10.0.2.2\r".freeze
+    ROUTE_GET_LINE = "route -n get #{ROUTE_HOST}\r".freeze
+    NETSTAT_LINE = "netstat -rn\r"
+    ROUTE_DELETE_LINE = "route delete -host #{ROUTE_HOST} 10.0.2.2\r".freeze
     MS = '[0-9]+\.[0-9]{3}'
     SERVER = HOST_IP.join('.')
     HOST_LINE = "host www #{SERVER}\r".freeze
@@ -304,8 +317,26 @@ module Erx
        *(0..2).map { |seq| shell_point("ping-reply-#{seq}", "64 bytes from 10\\.0\\.2\\.2: icmp_seq=#{seq} ttl=[0-9]+ time=#{MS} ms") },
        shell_point('ping-statistics', Regexp.escape('--- 10.0.2.2 ping statistics ---')),
        shell_point('ping-counts', Regexp.escape('3 packets transmitted, 3 packets received, 0.0% packet loss')),
-       shell_point('ping-round-trip', "round-trip min/avg/max/stddev = #{MS}/#{MS}/#{MS}/#{MS} ms", type: HOST_LINE),
+       shell_point('ping-round-trip', "round-trip min/avg/max/stddev = #{MS}/#{MS}/#{MS}/#{MS} ms", type: ROUTE_ADD_LINE),
+       *route_checkpoints,
        *resolver_checkpoints(fix_ntp_time: fix_ntp_time)].freeze
+    end
+
+    # What the route case shows (docs/design-network-stack.md, "Routes root adds"):
+    # route(8)'s line for the add; `route get`'s lines for the static host route through
+    # slirp's gateway on vtnet0; its row in `netstat -rn`, flags UGHS; the delete's line;
+    # and `route get` refused once the route is gone, which no other route reaches.
+    def route_checkpoints
+      host = Regexp.escape(ROUTE_HOST)
+      [shell_point('route-add', "add host #{host}: gateway 10\\.0\\.2\\.2", type: ROUTE_GET_LINE),
+       shell_point('route-get-to', "   route to: #{host}"),
+       shell_point('route-get-destination', "destination: #{host}"),
+       shell_point('route-get-gateway', Regexp.escape('    gateway: 10.0.2.2')),
+       shell_point('route-get-interface', Regexp.escape('  interface: vtnet0')),
+       shell_point('route-get-flags', Regexp.escape('      flags: <UP,GATEWAY,HOST,DONE,STATIC>'), type: NETSTAT_LINE),
+       shell_point('netstat-route', "#{host} +10\\.0\\.2\\.2 +UGHS +vtnet0", type: ROUTE_DELETE_LINE),
+       shell_point('route-delete', "delete host #{host}: gateway 10\\.0\\.2\\.2", type: ROUTE_GET_LINE),
+       shell_point('route-gone', Regexp.escape('route: route has not been found'), type: HOST_LINE)].freeze
     end
 
     # What ntpd's session logs: its step to the harness's time, by NTP_AHEAD seconds give or
@@ -673,7 +704,8 @@ module Erx
 
         @notes << "#{accel}, #{tree.coherent ? 'stock' : 'non-coherent'} tree: the root's line and the network domain's record said #{node} is #{tree.coherent ? '' : 'not '}coherent; " \
                   "the guest at #{GUEST_IP.join('.')} (#{answered.fetch(:mac)}) answered ARP and ICMP echo, " \
-                  'and its shell showed vtnet0 with the lease, pinged 10.0.2.2 three times and resolved www ' \
+                  'and its shell showed vtnet0 with the lease, pinged 10.0.2.2 three times, added a host route ' \
+                  'through it that route get and netstat -rn showed static and deleted it, and resolved www ' \
                   "in the lease's domain through the name server at #{SERVER}, with random query IDs; " \
                   "its Erlang shell sent #{TCP_BYTES} bytes over TCP to the echo server and read them back, " \
                   "and was refused the host's loopback; it listened on #{LISTEN_PORT} and its acceptor " \

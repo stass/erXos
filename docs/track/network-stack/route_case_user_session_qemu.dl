@@ -1,0 +1,22 @@
+item(id: :route_case_user_session_qemu, title: "routes: the QEMU route case's user's session, once a user can log in at the console", severity: :low) {
+  body(text: """
+    [design-network-stack.md](design-network-stack.md#routes-root-adds)'s Tests list has the QEMU
+    network suite show a user's session refused `route add` with the table unchanged while
+    `route get` answers. No QEMU suite can reach a user's session with a shell: the console logs
+    root in alone, and its lock and another principal's login at a locked line
+    ([design-live.md](design-live.md), "The console") and `within`
+    ([design-shell.md](design-shell.md#starting-programs)) are not built. Until then the shell's
+    behavior in a session that holds `net` and not the `network` tree is the host test
+    `erx_cmd_route_tests:route_runs_in_a_session_without_the_network_tree_test`, and net_device's
+    route case covers root's session alone (tools/lib/erx/net_device.rb, route_checkpoints). Fix:
+    once a principal other than root can log in at the console, add that principal to
+    net_device's manifest with a `net` facet and no `network` row, log it in after root's route
+    case, and check that `route -n get 10.0.2.2` answers and that `route add` prints
+    `route: /svc/network/ctl: not served in this session`, status 1, with `netstat -rn`
+    unchanged; seeded, the principal granted the `network` tree.
+    """).
+  see(target: "docs/design-network-stack.md#routes-root-adds").
+  see(target: "docs/design-live.md").
+  see(target: "docs/design-shell.md#starting-programs").
+  tag(name: :planned_feature).
+}
