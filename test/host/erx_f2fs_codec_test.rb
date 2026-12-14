@@ -84,7 +84,17 @@ class ErxF2fsCodecTest < Minitest::Test
     Seed.new(fault: "a dentry block's reserved bytes left nonzero",
              anchor: '    iolist_to_binary([Stored, <<0:(Reserved * 8)>>,',
              replacement: '    iolist_to_binary([Stored, <<1:(Reserved * 8)>>,',
-             failure: /a_dentry_block_encodes_to_its_block_test[^\n]*failed/)
+             failure: /a_dentry_block_encodes_to_its_block_test[^\n]*failed/),
+    Seed.new(fault: "an inode's area written with its inline xattr words before its body",
+             anchor: 'i_addr => <<Extra/binary, Body/binary, Xattr/binary>>,',
+             replacement: 'i_addr => <<Extra/binary, Xattr/binary, Body/binary>>,',
+             failure: /an_inode_encodes_to_its_block_test_.*failed/m),
+    Seed.new(fault: "an inode's area packed again a word at a time",
+             anchor: 'i_addr => <<Extra/binary, Body/binary, Xattr/binary>>,',
+             replacement: 'i_addr => << <<W:32/little>> || <<W:32/little>> <= <<Extra/binary, Body/binary, Xattr/binary>>, ' \
+                          'is_binary(erx_abi_packed:encode(erx_f2fs_summary_entry, ' \
+                          '#{nid => W, version => 0, ofs_in_node => 0})) >>,',
+             failure: /an_inode_encode_packs_no_address_word_test[^\n]*failed/)
   ].freeze
 
   def test_eunit_cases_pass

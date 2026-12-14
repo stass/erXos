@@ -3996,6 +3996,15 @@ the cache for a block's first read, and none for a block the cache holds:
 | a node in use while a read of many data blocks or a one-time walk passes | read again after 1,024 other blocks, with one first-in first-out order for every kind | not read while it stays in the protected segment | none |
 | a short append into a file's last block | its old bytes found among the last 1,024 blocks read or written | none while the block is dirty, whose value is its bytes; after a drain, its bytes from the data share | none |
 
+An inode's encode, one in each `fsync` record, copies the area of 923
+words after the fixed part (the extra attributes, the address array or
+the inline area, and the inline xattr area) as the bytes the inode
+holds: `erx_f2fs_inode_block` declares the area as bytes, so nothing
+splits it into words and packs them back one at a time. Its counting
+test, `an_inode_encode_packs_no_address_word_test` in
+`test/erlang/erx_f2fs_codec_tests.erl`, counts fewer packed integers in
+an encode than the area has words.
+
 Whether the cleaner is due is kept between requests ("The cleaner"), so
 K reads, walks or `getattr`s of a read-write volume plan no checkpoint
 for it, where asking afresh plans one each. Its counting test,

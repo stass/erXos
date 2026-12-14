@@ -246,6 +246,11 @@ limit f2fs_compact_summary_end u32 4091
 # An inode block holds 923 address words and 5 node ids after its fixed part
 # [F 40]; a name is at most 255 bytes [F 40, F 59].
 limit f2fs_addrs_per_inode u32 923
+# The area of those 923 words, which the extra attributes, the address
+# array or the inline area, and the inline xattr area share [F 41, F 48]:
+# the codec holds it as its bytes, so an inode is written back without
+# packing its words one at a time. The layout's i_nid offset fixes it.
+limit f2fs_inode_area_size u32 3692
 limit f2fs_nids_per_inode u32 5
 limit f2fs_name_len_max u32 255
 # i_inline's flags [F 40].
@@ -380,7 +385,7 @@ layout erx_f2fs_indirect_node packed_le 1 4096
 # double indirect node, and the footer.
 layout erx_f2fs_inode_block packed_le 1 4096
   field inode erx_f2fs_inode 0
-  field i_addr u32 360 count @f2fs_addrs_per_inode
+  field i_addr u8 360 count @f2fs_inode_area_size
   field i_nid u32 4052 count @f2fs_nids_per_inode
   field footer erx_f2fs_node_footer 4072
 # A dentry slot record, and the bytes of name each slot carries [F 59]. A

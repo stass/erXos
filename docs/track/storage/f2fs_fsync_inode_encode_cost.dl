@@ -10,4 +10,5 @@ item(id: :f2fs_fsync_inode_encode_cost, title: "an fsync record's inode encode i
     ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md (erxos-history commit e649de88).
     """).
   see(target: "docs/design-f2fs.md").
+  closed(as: :done, note: "erx_f2fs_inode_block declares the inode's area as bytes and encode_inode/2 copies it: the fsync's core step on the same host model went from 39.7 to 14.7 us (stepped/2 medians); the record's addendum on the encode and the truncate, ~/erxos-history/bench-investigations/2026-12-15-f2fs-core-profile/README.md").
 }

@@ -21,7 +21,7 @@
          checkpoint_block/2, orphan_block/2, crc_reference/2,
          nat_entry/3, nat_block/1, nat_journal/2, sit_entry/2, sit_block/1,
          sit_journal/2, summary_block/1, compact_blocks/3, inode_fields/0,
-         inode_block/2, inode_checksum_applies/2, with_inode_checksum/2,
+         inode_block/2, packed_inode/1, inode_checksum_applies/2, with_inode_checksum/2,
          dentry_block/1, dentry_area/3, inline_inode/3]).
 
 -define(BLOCK, 4096).
@@ -457,11 +457,16 @@ extra_words(Size, XattrWords) ->
 %% An inode block of Super's volume, its checksum computed when [F 50]
 %% asks for one.
 inode_block(Super, Fields) ->
-    Block = erx_abi_packed:encode(erx_f2fs_inode_block, Fields),
+    Block = packed_inode(Fields),
     case inode_checksum_applies(Super, Fields) of
         true -> with_inode_checksum(Super, Block);
         false -> Block
     end.
+
+%% The block of Fields, whose i_addr is the area's words as the fixtures
+%% write them, packed as erx_f2fs_inode_block holds the area: its bytes.
+packed_inode(#{i_addr := Words} = Fields) ->
+    erx_abi_packed:encode(erx_f2fs_inode_block, Fields#{i_addr := << <<Word:32/little>> || Word <- Words >>}).
 
 inode_checksum_applies(#{feature := Feature},
                        #{inode := #{i_inline := Inline}, i_addr := [Word0 | _]}) ->
@@ -662,8 +667,7 @@ an_inode_without_a_checksum_is_not_checked_test_() ->
     NoChecksum = (superblock_fields())#{feature => ?ERX_F2FS_FEATURE_EXTRA_ATTR},
     [?_assertMatch({ok, #{i_extra_isize := 8}}, inode(Short)),
      ?_assertMatch({ok, _}, erx_f2fs_codec:inode(NoChecksum, 4,
-                                                 erx_abi_packed:encode(erx_f2fs_inode_block,
-                                                                       Fields)))].
+                                                 packed_inode(Fields)))].
 
 %% Each rule of [F 41] and [F 42] that concerns one inode block.
 each_inode_rule_fails_with_its_name_test_() ->
@@ -1039,6 +1043,23 @@ an_inode_is_written_without_its_extent_test() ->
     Block = erx_f2fs_codec:encode_inode(Super, Inode#{i_ext := #{fofs => 1, blk => 5000, len => 2}}),
     ?assertMatch({ok, #{i_ext := #{fofs := 1, blk := 5000, len := 0}}},
                  erx_f2fs_codec:inode(Super, 4, Block)).
+
+%% An inode's encode, which every fsync record makes, takes its address
+%% area as the bytes the inode holds: the packed encoder packs the fixed
+%% part, the extra attributes, the node ids and the footer, never the
+%% area's words one at a time (docs/design-f2fs.md, "Performance").
+an_inode_encode_packs_no_address_word_test() ->
+    Super = superblock_fields(),
+    {ok, Inode} = erx_f2fs_codec:inode(Super, 4, inode_block(Super, inode_fields())),
+    Uint = {erx_abi_packed, uint, 2},
+    1 = erlang:trace_pattern(Uint, true, [local, call_count]),
+    try
+        _ = erx_f2fs_codec:encode_inode(Super, Inode),
+        {call_count, Calls} = erlang:trace_info(Uint, call_count),
+        ?assert(Calls < ?ERX_F2FS_ADDRS_PER_INODE)
+    after
+        erlang:trace_pattern(Uint, false, [local, call_count])
+    end.
 
 %% An inline inode a change leaves inline is written back with its inline
 %% area: a file's bytes below its size and zeros after them, whatever the

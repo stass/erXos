@@ -733,10 +733,11 @@ encode_inode(Super, #{i_name := Name, i_ext := Extent, i_extra_isize := ExtraSiz
                    i_namelen := byte_size(Name), i_ext := Extent#{len := 0}},
     <<Extra:ExtraSize/binary, _/binary>> = erx_abi_packed:encode(erx_f2fs_inode_extra, Inode),
     Body = body_bytes(Inode, inline_area(Super, Inode, ExtraSize)),
-    Words = [Word || <<Word:32/little>> <= <<Extra/binary, Body/binary, Xattr/binary>>],
+    %% The area is copied as the bytes the inode holds, never split into
+    %% its words and packed back (docs/design-f2fs.md, "Performance").
     Block = erx_abi_packed:encode(erx_f2fs_inode_block,
-                                  #{inode => Fixed, i_addr => Words, i_nid => Nids,
-                                    footer => Footer}),
+                                  #{inode => Fixed, i_addr => <<Extra/binary, Body/binary, Xattr/binary>>,
+                                    i_nid => Nids, footer => Footer}),
     case inode_checksum(Super, ExtraSize, Generation, Ino, Block) of
         none -> Block;
         {At, Checksum} -> put_word(Block, At, Checksum)

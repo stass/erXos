@@ -599,7 +599,7 @@ inode_case() ->
                   4 -> Fields#{footer := mutated(erx_f2fs_node_footer, Footer)};
                   5 -> Fields
               end,
-    Encoded = erx_abi_packed:encode(erx_f2fs_inode_block, Changed),
+    Encoded = erx_f2fs_codec_tests:packed_inode(Changed),
     Written = case rand:uniform(3) of
                   1 -> mutate_bytes(Encoded, ?BLOCK);
                   2 -> stretch(Encoded, NameLengths);
