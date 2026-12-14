@@ -109,6 +109,23 @@ a_wpa2_join_opens_the_port_after_the_4_way_handshake_test_() ->
         ?assertEqual(2, length(installs(Card)))
     end).
 
+%% WPA2 with message 4 dropped twice, the chip's confirmation of the first install 600 ms
+%% late and the access point sending message 3 again every 400 ms: the retransmission at
+%% 400 ms arrives before the chip confirms the install, the one at 800 ms after it. Each is
+%% answered with message 4 again, each key is installed once, and the port opens. The
+%% installs are counted a retransmission's wait after the last message 4, so an install
+%% the last message 3 asked for has reached the chip.
+message_4_dropped_is_sent_again_and_each_key_installed_once_test_() ->
+    Scenario = wpa2(#{rules => [{drop, message_4, 2}], retransmit => 400,
+                      chip => [{{control, <<"wsec_key">>}, {late, 600}}]}),
+    domain_test(#{scenario => Scenario, conf => conf(<<"DE">>, <<"WPA-PSK">>)},
+                fun(#{card := Card, aps := Air}) ->
+        ?assertEqual([{message_2, ?AP}, {message_4, ?AP}, {message_4, ?AP}, {message_4, ?AP}], seen(Air, 4)),
+        timer:sleep(400),
+        ?assertEqual(2, length(installs(Card))),
+        ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT))
+    end).
+
 %% The access point deauthenticates the station soon after the join: the link goes down,
 %% the BSS is held as a short link, and the station joins the network's other access
 %% point at once, the link up again.

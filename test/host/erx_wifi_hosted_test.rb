@@ -25,6 +25,9 @@ class ErxWifiHostedTest < Minitest::Test
   MLME = 'erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl'
   REPORT = 'erlang/apps/erx/src/erx_report.erl'
   SUP = 'erlang/apps/erx_wifi/src/erx_wifi_sup.erl'
+  JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
+  SLOTS = 'Item <- Offered, slot_key(Slot, Slots) =/= Key]'
+  MESSAGE_4 = 'message_4_dropped_is_sent_again_and_each_key_installed_once_test_'
 
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
@@ -54,7 +57,12 @@ class ErxWifiHostedTest < Minitest::Test
               case_name: 'an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_test_'),
     Fault.new(name: 'the supervisor restarting a child, not ending the domain', source: SUP,
               from: 'intensity => 0', to: 'intensity => 1',
-              case_name: 'an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_test_')
+              case_name: 'an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_test_'),
+    Fault.new(name: 'every accepted message 3 installing', source: JOIN,
+              from: SLOTS, to: 'Item <- Offered, slot_key(Slot, Slots) =/= Key orelse true]', case_name: MESSAGE_4),
+    Fault.new(name: 'a slot filled only at the confirmation', source: JOIN, from: SLOTS,
+              to: 'Item <- Offered, slot_key(Slot, maps:filter(fun(_, #{confirmed := C}) -> C end, Slots)) =/= Key]',
+              case_name: MESSAGE_4)
   ].freeze
 
   def test_the_domain_runs_end_to_end
