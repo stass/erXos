@@ -29,4 +29,5 @@ item(id: :wifi_scripted_air_rows, title: "the stalled-holder, exception and leav
   serves(criterion: "wifi").
   see(target: "docs/design-wifi.md").
   tag(name: :planned_feature).
+  closed(as: :done, note: "erx_wifi_hosted_tests covers the rows left: 9, a WPA3 join over 1,000 BSSs a scan with the key holder suspended while the chip floods SAE frames, EAPOL-Key frames and events, then a scan the firmware never ends (seeds: a chip process that ignores the credit, an unbounded BSS table, no scan deadline); 10, a parser's exception during a WPA2 handshake (seed: the report filter left out); 11, the supervisor's stop joined under WPA2 and WPA3 with PMF (seed: a chip process that does not trap exits); no row needed `delay` or `weaken`").
 }
