@@ -861,9 +861,11 @@ case_gate_empty(void)
  */
 #define PACED_LATE_NS	UINT64_C(10000000)
 /*
- * The most of one receive and one take that gate_held's bound counts, and of one receive that
- * gate_deadline's held step counts: 1.8 ms was seen under TCG slowed by background scheduling,
- * and a wait that found its record by polling the take every 10 ms or more fails.
+ * The most of one receive and one take that gate_held's bound counts: 1.8 ms was seen under
+ * TCG slowed by background scheduling, and a wait that found its record by polling the take
+ * every 10 ms or more fails. Also how long after the release gate_deadline's held wait may
+ * end: 1.3 ms was seen under TCG where the same receive, timed just after, took 0.07 ms, so
+ * one timed receive does not bound it, and a fire dropped while held sleeps out 13 s.
  */
 #define RECEIVE_TAKE_MAX_NS	UINT64_C(10000000)
 /* How long the firing thread sleeps before it fires, so the wait is in its receive by then. */
@@ -1103,9 +1105,9 @@ case_gate_held(void)
  * A shortened deadline: a thread bound to a fault gate and to a doorbell waits against a
  * deadline DEADLINE_WAIT_NS away, and the doorbell fired from another thread of the task ends
  * the wait within SHORT_NS. One fired while the hold keeps the thread before its receive
- * ends the wait within SHORT_NS of the release beyond one receive of a doorbell already
- * pending, which a wait for the doorbell fired just before it measures on this machine, up
- * to RECEIVE_TAKE_MAX_NS. Then the service queues a notice at every empty take for the first
+ * ends the wait after the release and within RECEIVE_TAKE_MAX_NS of it: the thread's one
+ * receive of a doorbell already pending, which a slow TCG host can stretch past what a
+ * receive timed on it shows. Then the service queues a notice at every empty take for the first
  * PACE_ROUNDS * PACE_NS of a wait EMPTY_WAIT_NS long, with no record posted: each receive
  * takes its timeout from the deadline afresh, so the wait ends at its deadline, not before and
  * no later than PACED_LATE_NS after.
@@ -1114,9 +1116,9 @@ static void
 case_gate_deadline(void)
 {
 	uint64_t gate = ERX_CAP_NULL, firer = ERX_CAP_NULL, label = 0;
-	uint64_t released = 0, held_ended = 0, pending_ns = 0, deadline = 0, ended = 0;
+	uint64_t released = 0, held_ended = 0, deadline = 0, ended = 0;
 	int held = ERX_EINVAL, paced = ERX_EINVAL;
-	bool held_rang = false, measured = false;
+	bool held_rang = false;
 	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
 	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &hold_bell, NULL) == ERX_OK &&
 	    erx_irq_bind(hold_bell, ERX_CAP_SELF_THREAD, DEADLINE_BELL_LABEL) == ERX_OK;
@@ -1134,24 +1136,15 @@ case_gate_deadline(void)
 		released = atomic_load(&hold_released);
 	}
 	atomic_store(&erx_fiasco_test_hold, NULL);
-	held_rang = held == ERX_OK && erx_msgtag_raw_words_get(tag.raw) == 0 && label == DEADLINE_BELL_LABEL;
-	/* The same receive with no hold: the doorbell fired and pending first, then the wait alone timed. */
-	if (passed && erx_irq_ack(hold_bell) == ERX_OK && erx_irq_trigger(hold_bell) == ERX_OK) {
-		const uint64_t asked = erx_fiasco_clock_ns();
-
-		measured = bell_wait(asked + DEADLINE_WAIT_NS, DEADLINE_BELL_LABEL);
-		pending_ns = erx_fiasco_clock_ns() - asked;
-		measured = erx_irq_ack(hold_bell) == ERX_OK && measured;
-	}
-	if (passed && !(held_rang && measured && prompt_within(released, held_ended, released_allowance(pending_ns)))) {
-		/* Which failed: the wait, its label, the measurement or the promptness, on one line; status negated. */
+	held_rang = held == ERX_OK && erx_msgtag_raw_words_get(tag.raw) == 0 && label == DEADLINE_BELL_LABEL &&
+	    erx_irq_ack(hold_bell) == ERX_OK;
+	if (passed && !(held_rang && prompt_within(released, held_ended, RECEIVE_TAKE_MAX_NS))) {
+		/* Which failed: the wait, its label or ack, or the promptness, on one line; status negated. */
 		say("erx: space: gate_deadline: held");
 		say_field("status", (uint64_t)-(int64_t)held);
 		say_field("label", label);
 		say_field("released_ns", released);
 		say_field("ended_ns", held_ended);
-		say_field("measured", measured);
-		say_field("pending_ns", pending_ns);
 		say("\n");
 		passed = false;
 	}

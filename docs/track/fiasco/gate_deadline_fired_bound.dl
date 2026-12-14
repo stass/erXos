@@ -2,14 +2,13 @@ item(id: :gate_deadline_fired_bound, title: "gate_deadline's fired step keeps a 
   serves(criterion: "fiasco-tests").
   tag(name: :bug).
   body(text: """
-    native_space's gate_deadline bounds its held step by SHORT_NS beyond the thread's own
-    measured receive of a doorbell already pending, as gate_held's bound counts its receive and
-    take. Its fired step still requires the wait to return within a fixed SHORT_NS (1 ms) of
+    native_space's gate_deadline bounds its held step by RECEIVE_TAKE_MAX_NS (10 ms) after the
+    release, since a slow TCG host stretched its one receive past what a receive timed just
+    after showed. Its fired step still requires the wait to return within a fixed SHORT_NS (1 ms) of
     another thread's fire, a wake that may cross CPUs on a 4-CPU cell and is slower under TCG
     on a loaded host than the held step's same-thread receive. It has passed on every TCG cell
-    seen so far; if it fails on one, give it a measured bound the same way (a wake from another
-    thread timed on this machine, capped at RECEIVE_TAKE_MAX_NS) and say so in the row "A
-    shortened deadline".
+    seen so far; if it fails on one, bound it the same way, by RECEIVE_TAKE_MAX_NS after the
+    fire, and say so in the row "A shortened deadline".
     """).
   see(target: "docs/design-fiasco.md#verification").
 }
