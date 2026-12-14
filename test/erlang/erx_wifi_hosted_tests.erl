@@ -373,12 +373,29 @@ an_exception_in_the_event_path_restarts_the_domain_without_state_in_its_report_t
         Again = restart(Domain, fun() -> ok end),
         ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT)),
         stop(Again),
-        ?assertEqual([{supervisor, child_terminated}, {supervisor, shutdown}],
-                     [Label || #{msg := {report, #{label := {supervisor, _} = Label}}} <- Reports]),
-        ?assertEqual([], [Msg || #{msg := Msg} <- Reports, not summary(Msg)]),
-        Printed = iolist_to_binary(io_lib:format("~p", [Reports])),
-        ?assertEqual(nomatch, binary:match(Printed, [?SSID, <<"p8">>])),
-        ?assertEqual(nomatch, binary:match(Printed, <<"<<2,0,0,0,0,9>>">>))
+        unmarked(Reports)
+    end).
+
+%% Row 10: a parser's exception during a WPA2 handshake ends the domain. The key
+%% operation's stand-in raises once, as the station's step of message 1 asks for the
+%% PTK, with a reason and an argument that hold the network's name, the BSS and the
+%% handshake's request, as a parser's would. The domain restarts and joins at its first
+%% attempt, and its reports, through the report filter, carry none of it.
+a_parsers_exception_during_a_handshake_restarts_the_domain_without_state_in_its_report_test_() ->
+    domain_test(#{scenario => wpa2(#{retransmit => 1000}), conf => conf(<<"DE">>, <<"WPA-PSK">>), join => held},
+                fun(#{card := Card, sup := Sup} = Domain) ->
+        ?assertEqual(?AP, erx_bwfm_fake:held(Card)),
+        Reports = logged(whereis(erx_wifi_station), fun() ->
+            persistent_term:put({?MODULE, keys}, raise),
+            Monitor = monitor(process, Sup),
+            ok = erx_bwfm_fake:confirm(Card),
+            receive {'DOWN', Monitor, process, Sup, _} -> ok after ?WAIT -> error(no_crash) end
+        end),
+        Again = restart(Domain, fun() -> ok end),
+        ?assertMatch(#{joined := #{bss := #{bssid := ?AP}}}, erx_wifi_station:view(?WAIT)),
+        ?assertEqual([{message_2, ?AP}, {message_4, ?AP}], seen(maps:get(aps, Again), 2)),
+        stop(Again),
+        unmarked(Reports)
     end).
 
 %% The storage domain's grants reach the WiFi domain after its start, as they do when the
@@ -447,7 +464,8 @@ domain_test(Options, Test) ->
         after
             stop(Domain),
             _ = file:del_dir_r(Etc),
-            persistent_term:erase({?MODULE, names})
+            persistent_term:erase({?MODULE, names}),
+            persistent_term:erase({?MODULE, keys})
         end
     end}.
 
@@ -508,13 +526,14 @@ start(#{etc := Etc} = Options) ->
     end.
 
 %% erx_wifi_sup's options: the station reads its configuration with Conf and asks the key
-%% holder's stand-in, or the scripted air's holder through Names; the chip process runs
+%% holder's stand-in, or the scripted air's holder through Names, its key operations
+%% through keys/1; the chip process runs
 %% over the test's card and lends wlan0 to Net.
 stack(Test, Conf, Net) ->
     stack(Test, Conf, Net, fun names/0).
 
 stack(Test, Conf, Net, Names) ->
-    #{station => #{conf => Conf, names => Names},
+    #{station => #{conf => Conf, names => Names, keys => fun keys/1},
       chip => #{facet => fun() -> {ok, ?T:facet(Test)} end, files => fun() -> {ok, ?T:files(70000)} end,
                 pace => {20, 80}, lend => fun() -> Net end,
                 entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}}.
@@ -591,6 +610,26 @@ names() ->
         %% A reason and an argument that hold the network's name and BSS, as a parser's would.
         raise -> persistent_term:erase({?MODULE, names}), error({hosted_fault, ?SSID, ?AP}, [?SSID, ?AP])
     end.
+
+%% The key operations: the holder's, but an exception once where the case planted one,
+%% its reason and argument holding the network's name, the BSS and the request.
+keys(Request) ->
+    case persistent_term:get({?MODULE, keys}, pass) of
+        pass -> erx_wifi_keys:ask(Request);
+        raise -> persistent_term:erase({?MODULE, keys}), error({hosted_fault, ?SSID, ?AP}, [Request])
+    end.
+
+%% The reports of a crash and the domain's end, as the report filter leaves them: the
+%% supervisor's report of the one child it saw end, then of its own end, restarting
+%% nothing; every report a summary of names alone (docs/design-log.md, "Reports carry no
+%% term"), so neither the network's name nor the BSS appears.
+unmarked(Reports) ->
+    ?assertEqual([{supervisor, child_terminated}, {supervisor, shutdown}],
+                 [Label || #{msg := {report, #{label := {supervisor, _} = Label}}} <- Reports]),
+    ?assertEqual([], [Msg || #{msg := Msg} <- Reports, not summary(Msg)]),
+    Printed = iolist_to_binary(io_lib:format("~p", [Reports])),
+    ?assertEqual(nomatch, binary:match(Printed, [?SSID, <<"p8">>])),
+    ?assertEqual(nomatch, binary:match(Printed, <<"<<2,0,0,0,0,9>>">>)).
 
 %% Whether a logged message is the report filter's summary: a report of names alone.
 summary({report, Report}) when is_map(Report) ->
