@@ -61,10 +61,14 @@ limit wifi_scan_min u32 1000
 limit wifi_scan_max u32 60000
 limit wifi_bss_max u32 64
 limit wifi_ind_credit u32 32
+# How long the station waits in a call to the key holder before it takes `timeout`
+# (docs/design-wifi.md, "Concurrency and ordering"), erXos's choice.
+limit wifi_holder_call_ms u32 2000
 # How long a `scan` written to ctl waits for the station's answer (docs/design-wifi.md,
 # "Scanning and the lifecycle"): the key holder's call the station may be in when the
-# write arrives, 2 s ("Concurrency and ordering"), before it takes the write and starts
-# the scan, then wifi_scan_ms until the chip process ends a scan the firmware has not.
+# write arrives, wifi_holder_call_ms ("Concurrency and ordering"), before it takes the
+# write and starts the scan, then wifi_scan_ms until the chip process ends a scan the
+# firmware has not.
 # The chip process's own latency, the transport and further holder calls are not in it
 # (docs/track/network-stack).
 limit wifi_scan_answer_ms u32 12000

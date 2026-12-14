@@ -165,7 +165,7 @@ a_configured_network_joins_with_its_key_from_the_holder_test_() ->
         end
     end}.
 
-%% A holder that does not answer within its 2 s deadline gives the station's names
+%% A holder that does not answer within its deadline, `wifi_holder_call_ms`, gives the station's names
 %% `timeout`, which `ctl names` answers `etimedout`, apart from one that is not running,
 %% `unavailable`; a join's request reads either as `unavailable` ("Concurrency and
 %% ordering").

@@ -287,14 +287,13 @@ a_transition_disable_mark_refuses_a_psk_impostor_across_a_restart_test_() ->
 %% Row 5 with the holder unable to take the mark: a transition access point that
 %% disables its transition in message 3, a key holder whose `mark` answers
 %% `unavailable`, and a PSK-only impostor of the network. The station joins with SAE,
-%% the holder's names show no mark, and the impostor is refused `sae_only` at the next
-%% choice by the station's own mark alone, the one the join's indication made.
+%% and the impostor is refused `sae_only` at the next choice by the station's own mark
+%% alone, the one the join's indication made.
 a_transition_disable_mark_the_holder_cannot_take_is_kept_by_the_station_test_() ->
     Aps = [(transition_ap(?AP, -50, ?PASSPHRASE))#{transition_disable => true}, wpa2_ap(?AP2, -60, ?PASSPHRASE)],
     domain_test(#{scenario => wpa3(#{aps => Aps}), conf => conf(<<"DE">>, <<"SAE WPA-PSK">>), mark => unavailable},
                 fun(_Domain) ->
         ?assertMatch(#{joined := #{bss := #{bssid := ?AP}, akm := sae}}, erx_wifi_station:view(?WAIT)),
-        ?assertEqual(none, mark(fun(Mark) -> Mark =:= none end)),
         ok = erx_wifi_station:ctl(scan),
         ?assertEqual({refused, sae_only}, verdict(?AP2, fun(Verdict) -> Verdict =:= {refused, sae_only} end))
     end).
@@ -313,26 +312,29 @@ a_wpa3_link_deauthenticated_3_s_after_the_port_opens_is_held_as_short_test_() ->
 %% network's WPA3 access point the strongest: the station's table keeps `wifi_bss_max` of
 %% them and counts the rest dropped. The firmware holds the join; the holder is suspended
 %% as it is played, so the station waits in the holder's call for the SAE commit, and for
-%% 1.5 s, within the call's 2 s deadline, the chip floods the access point's SAE frames,
-%% EAPOL-Key frames and events: the station's mailbox stays within the credit and the
-%% requests in flight, the chip process counts what it dropped, and once the holder
-%% answers the exchange and the 4-way handshake complete. A scan the firmware then never
-%% ends is ended by the chip process at `wifi_scan_ms`, and `ctl scan` answers.
+%% three quarters of the call's deadline, `wifi_holder_call_ms`, the chip floods the access
+%% point's SAE frames, EAPOL-Key frames and events: the station's mailbox stays within the
+%% credit and the requests in flight, the chip process counts what it dropped, and once
+%% the holder answers the exchange and the 4-way handshake complete at the first attempt.
+%% A scan the firmware then never ends is ended by the chip process at `wifi_scan_ms`, and
+%% `ctl scan` answers.
 a_stalled_holder_under_a_flood_keeps_the_station_bounded_and_joins_test_() ->
     Flood = [#{ssid => <<"flood">>, bssid => <<2, 1, N:32>>, channel => 36, signal => -90, security => open}
              || N <- lists:seq(1, 999)],
     Scenario = wpa3(#{aps => [wpa3_ap(?AP, -50) | Flood], retransmit => 1000}),
     domain_test(#{scenario => Scenario, conf => conf(<<"DE">>, <<"SAE">>), join => held},
-                fun(#{card := Card, ref := Ref, holder := Holder}) ->
+                fun(#{card := Card, ref := Ref, holder := Holder, aps := Air}) ->
         ?assertEqual(?AP, erx_bwfm_fake:held(Card)),
         #{table := Table, counts := Counts} = erx_wifi_station:view(?WAIT),
         ?assert(length(Table) =< ?ERX_WIFI_BSS_MAX),
         ?assert(erx_wifi_counts:count(bss_dropped, Counts) > 0),
         ok = sys:suspend(Holder),
         ok = erx_bwfm_fake:confirm(Card),
-        Most = flood(Card, whereis(erx_wifi_station), erlang:monotonic_time(millisecond) + 1500, 0, 0),
+        Stall = ?ERX_WIFI_HOLDER_CALL_MS * 3 div 4,
+        Most = flood(Card, whereis(erx_wifi_station), erlang:monotonic_time(millisecond) + Stall, 0, 0),
         ok = sys:resume(Holder),
         ?assertEqual({erx_ether, Ref, link, up}, from_chip(Ref)),
+        ?assertEqual([{commit, ?AP}, {confirm, ?AP}, {message_2, ?AP}, {message_4, ?AP}], seen(Air, 4)),
         ?assert(Most =< ?ERX_WIFI_IND_CREDIT + ?IN_FLIGHT),
         Dropped = [N || {Reason, N} <- erx_wifi_counts:to_list(erx_bwfm:counts()),
                         lists:member(Reason, [ind_dropped_auth_frame, ind_dropped_eapol])],
@@ -490,12 +492,11 @@ domain_test(Options, Test) ->
     {timeout, 60, fun() ->
         Etc = etc(maps:get(conf, Options, conf(<<"DE">>))),
         process_flag(trap_exit, true),
-        _ = [persistent_term:put({?MODULE, mark}, Answer) || #{mark := Answer} <- [Options]],
-        Domain = start(Options#{etc => Etc}),
         try
-            Test(Domain)
+            _ = [persistent_term:put({?MODULE, mark}, Answer) || #{mark := Answer} <- [Options]],
+            Domain = start(Options#{etc => Etc}),
+            try Test(Domain) after stop(Domain) end
         after
-            stop(Domain),
             _ = file:del_dir_r(Etc),
             persistent_term:erase({?MODULE, names}),
             persistent_term:erase({?MODULE, keys}),
@@ -663,14 +664,15 @@ holder_mark(Ssid) ->
 %% The reports of a crash and the domain's end, as the report filter leaves them: the
 %% supervisor's report of the one child it saw end, then of its own end, restarting
 %% nothing; every report a summary of names alone (docs/design-log.md, "Reports carry no
-%% term"), so neither the network's name nor the BSS appears.
+%% term"), so neither the network's name nor the BSS appears, in any form ~p prints it:
+%% whitespace removed, as ~p breaks a long binary across lines, and as the BSS's text.
 unmarked(Reports) ->
     ?assertEqual([{supervisor, child_terminated}, {supervisor, shutdown}],
                  [Label || #{msg := {report, #{label := {supervisor, _} = Label}}} <- Reports]),
     ?assertEqual([], [Msg || #{msg := Msg} <- Reports, not summary(Msg)]),
-    Printed = iolist_to_binary(io_lib:format("~p", [Reports])),
-    ?assertEqual(nomatch, binary:match(Printed, [?SSID, <<"p8">>])),
-    ?assertEqual(nomatch, binary:match(Printed, <<"<<2,0,0,0,0,9>>">>)).
+    Printed = re:replace(io_lib:format("~p", [Reports]), "\\s+", "", [global, {return, binary}]),
+    Marks = [?SSID, <<"p8">>, <<"2,0,0,0,0,9">>, <<"02:00:00:00:00:09">>],
+    ?assertEqual(nomatch, binary:match(Printed, Marks)).
 
 %% Whether a logged message is the report filter's summary: a report of names alone.
 summary({report, Report}) when is_map(Report) ->

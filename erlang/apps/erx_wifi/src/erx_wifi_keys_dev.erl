@@ -35,8 +35,6 @@ rewrites what its end reports to names.
 -export([start_link/1, request/1]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 
-%% The holder call's deadline (docs/design-wifi.md, "Concurrency and ordering").
--define(CALL_MS, 2000).
 %% The largest file the layout allows: the header and wifi_networks_max entries.
 -define(FILE_MAX, (?ERX_WPA_KEYS_HEADER_SIZE + ?ERX_WIFI_NETWORKS_MAX * ?ERX_WPA_KEYS_ENTRY_SIZE)).
 
@@ -60,7 +58,7 @@ request(Operation) ->
 %% kind: the deadline's, `timeout`, or the holder's absence, `unavailable`.
 call(Request) ->
     try
-        gen_server:call(?MODULE, Request, ?CALL_MS)
+        gen_server:call(?MODULE, Request, ?ERX_WIFI_HOLDER_CALL_MS)
     catch
         exit:{timeout, _} -> timeout;
         exit:_ -> {error, unavailable}

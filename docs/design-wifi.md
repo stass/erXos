@@ -1547,7 +1547,7 @@ the policy for each because each has a retry of its own: an access
 point sends its EAPOL-Key and SAE frames again, and a scan that lost
 results lists fewer BSSs until the next. Every other indication answers
 one request of the station's, at most once, so those are as many as the
-requests in flight, a handful. While the station waits up to 2 s for
+requests in flight, a handful. While the station waits up to `wifi_holder_call_ms`, 2 s, for
 the key holder ([Concurrency](#concurrency-and-ordering)), at most 32
 repeatable indications and that handful wait in its mailbox, whatever
 the firmware or the air sends.
@@ -2819,7 +2819,7 @@ station's end ends the file service with it, and so the domain:
 | `ssid -` | `want` becomes every known network, FreeBSD's way to clear the SSID (`ifconfig.8:2116-2123`) | at once |
 | `leave` | `want` becomes none; the station leaves its network | at once |
 | `country CC` | sets the country and starts the radio ([The country](#the-country)) | when the chip process has started the radio or refused the country |
-| `names` | reads the names again: every secret hold ends, a join the new names no longer admit is left, and an idle station scans and chooses; `wlankey` writes it after each change | when the holder has answered; a holder that answers `unavailable` fails it with `eagain`, since the holder's absence passes as it starts or unlocks, and one that misses its 2 s deadline with `etimedout`; a failed `names` changes nothing |
+| `names` | reads the names again: every secret hold ends, a join the new names no longer admit is left, and an idle station scans and chooses; `wlankey` writes it after each change | when the holder has answered; a holder that answers `unavailable` fails it with `eagain`, since the holder's absence passes as it starts or unlocks, and one that misses its deadline, `wifi_holder_call_ms`, with `etimedout`; a failed `names` changes nothing |
 | `reconfigure` | reads the configuration again, clears the memory, leaves and chooses afresh, the choice reading the names | when the file is read; a file the station refuses, or cannot read, fails it with `einval` and changes nothing |
 
 A malformed command fails the write with `einval`, and a command of the
@@ -3264,8 +3264,9 @@ so that there PT, PWE and `rand` are never terms.
   W4's board test settles it ([Facts](#facts-this-design-does-not-have)).
 * **A key request is answered before the next event.** The station
   performs a request to the key holder as a call, with a deadline of
-  2 s, and gives the answer, or `timeout` at the deadline, to the
-  step before it takes anything else from its mailbox. So the join
+  `wifi_holder_call_ms`, 2 s, and gives the answer, or `timeout` at
+  the deadline, to the step before it takes anything else from its
+  mailbox. So the join
   machine has no state that waits for the holder, and the exhaustive
   test explores no interleaving of a request with another event. The
   join machine takes `timeout` as `unavailable`; `ctl`'s `names`
@@ -3306,7 +3307,7 @@ so that there PT, PWE and `rand` are never terms.
 | A join ends before its port has stayed open `wifi_short_link` | the join machine, with the end's class | the other access points and networks | the memory holds the BSS, and after three ends of the `secret` class the SSID's secret; the station scans at once and joins the next candidate ([Failure memory](#failure-memory)) |
 | A network's secret is wrong, or an impostor tests guesses of it | three joins ending in the `secret` class | every other network | the SSID's verdict is `{held, secret_failed, Until}`; one attempt when the hold ends, at most one an hour; a new secret, with `wlankey`'s `names`, ends the hold |
 | A key install is refused | `set_keys_confirm` | the WiFi domain | the join ends: the station deauthenticates and deletes what it installed |
-| The key holder answers `unavailable`, or not within 2 s | the station | the configuration, open networks of a block, the station's marks, and a port already open, until its next rekey asks for a PTK | a join that needed the answer ends with the class `none`; the names the station reads before a choice are `unavailable`, so every protected network and every SSID no block names reads `keys_unavailable` and no open BSS is admitted but by a statement; the station asks `names` again before each choice; a `names` written to `ctl` keeps the names, holds and join it had and answers `eagain`, or `etimedout` at the deadline; `wlankey` reports `unavailable` |
+| The key holder answers `unavailable`, or not within `wifi_holder_call_ms` | the station | the configuration, open networks of a block, the station's marks, and a port already open, until its next rekey asks for a PTK | a join that needed the answer ends with the class `none`; the names the station reads before a choice are `unavailable`, so every protected network and every SSID no block names reads `keys_unavailable` and no open BSS is admitted but by a statement; the station asks `names` again before each choice; a `names` written to `ctl` keeps the names, holds and join it had and answers `eagain`, or `etimedout` at the deadline; `wlankey` reports `unavailable` |
 | The holder cannot publish a change: a trial boot, or a store that fails | the publication's answer | the change in the holder's memory, for a mark | `set` and `forget` answer `unavailable`; a mark is recorded and answered `pending`, enforced, and written at the next change the holder publishes ([The SAE-only mark](#the-sae-only-mark)); a write renamed into place whose directory sync failed is taken, as the file now holds it, and `set` and `forget` answer `eio`, outcome unknown, its marks left `pending` |
 | The holder restarts, the vault | the facet's answers | the entries and the `kept` marks, which are its file | the exchange in progress is lost with it: the join ends, and the next join starts a new one; a `pending` mark is lost, which the station logged as pending when it learned it |
 | The SDIO host faults | `erx_sdio_sup`; the client's monitor of its attachment's proxy | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; the attachment and its proxy end with it, so the chip process ends and the WiFi domain restarts, its `attach` answered `failed` until the next host registers, which it waits out with `erx_ladder`'s pause; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
@@ -3349,7 +3350,7 @@ storage domain's or a link's, or the next choice.
 | `ctl` `enxio` | `scan` while the radio is down; `country` while it is down for `no_firmware`, which no country changes, and a `country` waiting for its start when the chip process reports no firmware |
 | `ctl` `eagain` | `names` when the key holder answers `unavailable`, an absence that passes as the holder starts or unlocks; the names, holds and join stay as they were |
 | `ctl` `ebusy` | `scan` while a join or a rekey is in progress; `country` while a start is in flight or the radio is up |
-| `ctl` `etimedout` | `country` written before the chip has described itself, when it does not within `wifi_describe_ms`; `names` when the key holder does not answer within 2 s |
+| `ctl` `etimedout` | `country` written before the chip has described itself, when it does not within `wifi_describe_ms`; `names` when the key holder does not answer within `wifi_holder_call_ms` |
 | `ctl` `enotsup` | a command of [the tree's](#control-and-inspection) the build does not serve |
 | a BSS's verdict at `/svc/wifi` | `unknown`, `{held, bss \| secret_failed, Until}`, and the refusals `not_wanted`, `no_secret`, `keys_unavailable`, `sae_only`, `no_sae_ext`, `no_h2e`, `pmf_required`, `pmf_unavailable`, `akm_unsupported`, `cipher_unsupported` and `not_open` |
 | the station's reasons at `/svc/wifi` | `no_firmware`, `no_country`, `starting`, `country_refused`, `config {Line, Key}`, `config {Line, secret_in_file}`, `keys_unavailable`, and the last join's end: `connect {Status}`, `connect_timeout`, `sae {Status}`, `sae_confirm`, `sae_timeout`, `sae_rejected_group`, `connect_rsne`, `handshake {Check}`, `handshake_timeout`, `install_refused`, `disconnected {By, Reason}`, `short_link` |
@@ -3402,7 +3403,8 @@ process's waits and pauses and `wifi_ether_credit`; the scan's
 deadline `wifi_scan_ms`, 10,000; the lifecycle's `wifi_scan_min`, 1,000,
 and `wifi_scan_max`, 60,000; `wifi_bss_max`, 64; `wifi_ind_credit`,
 32, the bound on a scan's SSIDs being `wifi_networks_max`; the station's bound for answering
-a `scan`, `wifi_scan_answer_ms`, 12,000; and the leave's deadline as the
+a `scan`, `wifi_scan_answer_ms`, 12,000; the key holder's call deadline,
+`wifi_holder_call_ms`, 2,000; and the leave's deadline as the
 stack stops, `wifi_leave_ms`, 500),
 `abi/formats/ieee80211.txt` (element ids, RSN and RSNXE
 fields, suite selectors, the AKM table, EAPOL-Key frames and KDEs, the
@@ -4469,10 +4471,11 @@ implementations. Each runs in hosted mode in well under a second:
 | WPA3, an impostor silent after the station's confirm, at a new address each time | `secret_failed` after the third exchange | SAE silence classed `bss` |
 | two access points of one SSID, the stronger refusing association | the weaker joined at the second choice | a choice that ignores the memory |
 | transition network, Transition Disable with the holder `pending`, a PSK-only impostor, a WiFi domain restart | an SAE join; the mark `pending`; the impostor `sae_only` before and after the restart | a mark the choice does not read; a mark applied only once kept |
+| transition network, Transition Disable with the holder answering the mark `unavailable`, a PSK-only impostor | an SAE join; the impostor `sae_only` at the next choice, by the station's own mark | a join's indication that never makes the station's mark |
 | an impostor that fails every SAE exchange | no PSK join follows on a block that allows both | a fallback to PSK after a failed SAE |
 | a saved network known only by its secret, the holder `unavailable`, an open impostor under `ssid NAME` | the impostor refused, no open join | unavailable names read as an empty list |
 | WPA3, deauthentication 3 s after each port opens | the BSS held as a short link | a memory that counts only ends before the port |
-| the holder stalled to its 2 s deadline while the chip floods EAPOL-Key and SAE frames, events and 1,000 BSSs a scan, then a scan that never ends | the mailbox within the credit and requests in flight, the BSS table within 64, drops counted, the scan ended at its deadline, the handshake completing once the holder answers | a chip process that ignores the credit; an unbounded BSS table; no scan deadline |
+| the holder stalled within its deadline, `wifi_holder_call_ms`, while the chip floods EAPOL-Key and SAE frames, events and 1,000 BSSs a scan, then a scan that never ends | the mailbox within the credit and requests in flight, the BSS table within 64, drops counted, the scan ended at its deadline, the handshake completing once the holder answers, at the first attempt | a chip process that ignores the credit; an unbounded BSS table; no scan deadline |
 | the parsers ended by an exception during a handshake | the domain restarts and joins again, nothing marked in a report | the report filter left out |
 | joined under WPA2 and under WPA3 with PMF, the stack stopped by its supervisor | the air sees one `BWFM_C_DISASSOC` with reason 3 and the BSS's address before the chip process ends, within 500 ms | a chip process that does not trap exits, so its `terminate/2` never runs |
 | joined, the stack stopped while the fake chip never answers the leave | the chip process ends 500 ms after its `terminate/2` began, before its supervisor's 1 s | the leave's deadline removed, so the supervisor kills the process at 1 s |
