@@ -2,13 +2,16 @@ item(id: :tooling_raspberry_pi_4_build_record, title: "tooling, the Raspberry Pi
   serves(criterion: "licenses").
   serves(criterion: "reproducible").
   body(text: """
-    tooling, the Raspberry Pi 4's build record (`ProductionImage#catalog`, `Fiasco#build_board_bootstrap`):
-    every pack of the card runs the link audit over the board's own bootstrap and refuses it unless its closure is
-    permissive, but records nothing, and the card's build record catalogs QEMU's `images/bootstrap.raw` and the main
-    build's receipt, not `images/bootstrap-raspi4b.raw`, the first stage the card boots. Record the board's audit
-    beside its image and catalog that image and record in the card's build record. The audit also re-reads the
-    development kernel and the users, and rewrites their construction captures, on every pack of the card; once
-    its record exists, make it read the board's bootstrap alone and join the build memo.
+    tooling, the Raspberry Pi 4's build record: a board pack keeps the audit of its own bootstrap
+    beside the first stage the card boots (`images/bootstrap-raspi4b.provenance.json` beside
+    `images/bootstrap-raspi4b.raw`, `FiascoProvenance#record_board`), but no pack reads that record.
+    `ProductionImage#catalog` only bounds what `PackProvenance` may read and is written nowhere, the
+    first stage has no receipt (`resolve_fiasco` takes only `images/bootstrap.raw`), and the pack's
+    one re-audit is the main build's, so the card's NOTICES and build record name the sources of
+    QEMU's bootstrap, not of the board's, and `BootFile.write` reads the first stage from disk
+    unchecked. Give the first stage a receipt the pack resolves as it resolves the main one: a
+    fresh audit of the board's bootstrap that equals the record, its sources attributed into the
+    records NOTICES is built from, and the first stage read through the catalog by hash.
     """).
   tag(name: :stopgap_replacement).
 }

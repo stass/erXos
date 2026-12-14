@@ -174,28 +174,47 @@ module Erx
     end
 
     # A board's own bootstrap (BOARD_BOOTSTRAPS): built from the same imported sources
-    # and boot cores as the main one, in users-NAME, and copied out as
-    # images/bootstrap-NAME.raw. The kernel and sigma0 stay the main build's, which
-    # must have run.
+    # and boot cores as the main one, in users-NAME, and copied out as board_image, with
+    # the record of the board's link audit (FiascoProvenance's plan for the board)
+    # beside it as board_record. The kernel and sigma0 stay the main build's, which
+    # must have run, and its own receipt records them.
     #
-    # The image is copied out only once the board's link audit (FiascoProvenance's
-    # plan for the board) finds every source the bootstrap links permissive, as the
-    # main build's audit finds its own: an earlier image goes first, so a pack never
-    # reads a first stage the audit has not passed.
+    # The image stays only beside the record of an audit that found every source the
+    # bootstrap links permissive, as the main build's audit finds its own: an earlier
+    # image and record go first, and a build or audit that fails removes both, so a
+    # pack never reads a first stage the audit has not passed. A build whose every
+    # input is unchanged since the last one, with its image and record in place, does
+    # nothing (board_memo_key).
     def build_board_bootstrap(name, jobs: 4)
       raise Error, "platform #{name} has no bootstrap build of its own" unless BOARD_BOOTSTRAPS.key?(name)
       raise Error, 'jobs must be between 1 and 64' unless jobs.is_a?(Integer) && jobs.between?(1, 64)
 
       output = board_image_path(name)
+      outputs = [output, board_record_path(name)]
+      memo = BuildMemo.new(root: @root)
+      step = "#{MEMO_STEP}-#{name}"
+      before_waiting = memo.stamp(step)
       with_tree_lock do
-        FileUtils.rm_f(output)
-        users = build_board_users(name, jobs: jobs)
-        provenance_auditor(kind: BuildKind::DEVELOPMENT, board: name).certify
-        build_image(users: users, output: output)
+        prepare_source_cache
+        memo.in_place(step, key: board_memo_key, outputs: outputs, written_since: before_waiting) do
+          passed = false
+          FileUtils.rm_f(outputs)
+          build_image(users: build_board_users(name, jobs: jobs), output: output)
+          provenance_auditor(kind: BuildKind::DEVELOPMENT, board: name).certify
+          passed = true
+        ensure
+          FileUtils.rm_f(outputs) unless passed
+        end
       end
+      output
     end
 
-    def board_image_path(name) = File.join(@build, "images/bootstrap-#{name}.raw")
+    # Where a board's own first stage and the record of its audit lie under build/fiasco.
+    def self.board_image(name) = "images/bootstrap-#{name}.raw"
+    def self.board_record(name) = "images/bootstrap-#{name}.provenance.json"
+
+    def board_image_path(name) = File.join(@build, self.class.board_image(name))
+    def board_record_path(name) = File.join(@build, self.class.board_record(name))
 
     # What an image for platform packs: the main build and, for a board with a
     # bootstrap of its own, that bootstrap (first_stage_path).
@@ -384,6 +403,16 @@ module Erx
                     'toolchain' => toolchain.programs.map { |program| BuildMemo.program_identity(program) },
                     'programs' => programs,
                     'system' => BuildMemo.system_release, 'environment' => environment)
+    end
+
+    # What a board's own bootstrap build reads: the build's (memo_key), and the policy
+    # its audit judges by, config/provenance (the generation profile, the LLVM profile,
+    # the notices), which no pack re-reads for the board's record, as it re-audits the
+    # main build against provenance.json.
+    def board_memo_key
+      files = Dir.glob('config/provenance/**/*', base: @root).sort.select { |path| File.file?(File.join(@root, path)) }
+      BuildMemo.key('build' => memo_key,
+                    'provenance' => files.to_h { |path| [path, Digest::SHA256.file(File.join(@root, path)).hexdigest] })
     end
 
     # What build leaves for the image and the native builds (products), and the records

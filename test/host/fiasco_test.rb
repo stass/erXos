@@ -237,24 +237,41 @@ class FiascoTest < Minitest::Test
   end
 
 # A development pack for a board with a bootstrap of its own audits that
-# bootstrap's links as the release's gate does, by the development kernel's
-# audit read with the board's tree: a bootstrap the audit refuses fails the
-# build and is not left where a pack reads its first stage.
+# bootstrap's links as the release's gate does, and the record of that audit
+# stays beside the image: a bootstrap the audit refuses fails the build, and
+# neither it nor a record is left where a pack reads its first stage. A pack
+# whose inputs are unchanged reuses the image and record the last build left
+# (BuildMemo).
 def test_a_boards_bootstrap_is_audited_and_a_refused_one_removed
   audited = []
   @fiasco.build
+  record = File.join(@directory, 'build/fiasco/images/bootstrap-raspi4b.provenance.json')
+  accepting = Object.new
+  accepting.define_singleton_method(:certify) { File.write(record, 'the board audit') }
   @fiasco.define_singleton_method(:provenance_auditor) do |kind:, board: nil|
     audited << [kind, board]
-    FixtureBuild::AcceptingAudit.new
+    accepting
   end
   image = @fiasco.build_board_bootstrap('raspi4b', jobs: 2)
   assert_equal [[Erx::BuildKind::DEVELOPMENT, 'raspi4b']], audited
   assert File.file?(image)
+  assert_equal 'the board audit', File.read(record)
+  if Erx::BuildMemo::REUSE
+    assert_equal image, @fiasco.build_board_bootstrap('raspi4b', jobs: 2)
+    assert_equal 1, audited.size
+    # A change to the policy the audit judges by audits the bootstrap again.
+    FileUtils.mkdir_p(File.join(@directory, 'config/provenance'))
+    File.write(File.join(@directory, 'config/provenance/llvm.json'), '{}')
+    assert_equal image, @fiasco.build_board_bootstrap('raspi4b', jobs: 2)
+    assert_equal 2, audited.size
+  end
+  File.write(record, 'an earlier audit')
   refusing = Object.new
   refusing.define_singleton_method(:certify) { raise Erx::Error, 'the kernel links sources that are not permissive' }
   @fiasco.define_singleton_method(:provenance_auditor) { |kind:, board: nil| refusing }
   assert_raises(Erx::Error) { @fiasco.build_board_bootstrap('raspi4b', jobs: 2) }
   refute File.exist?(image)
+  refute File.exist?(record)
 end
 
   # Seeded fault: a defconfig that turns the debugger on, which no build may

@@ -269,20 +269,19 @@ class FiascoProvenanceTest < Minitest::Test
     end
   end
 
-  # A development pack for a board with a bootstrap of its own audits the
-  # development kernel and the users with that board's bootstrap, built in its
-  # own tree. It does not replay QEMU's image, which the build's own audit
-  # pins, and its generated files are read unpinned, as a release's are.
-  def test_a_boards_development_audit_reads_its_own_bootstrap
+  # A development pack for a board with a bootstrap of its own audits that
+  # bootstrap alone, built in its own tree: the kernel and the users are the
+  # main build's, which its own audit records. It replays the image the card
+  # boots, not QEMU's, and its generated files are read unpinned, as a
+  # release's are.
+  def test_a_boards_development_audit_reads_its_own_bootstrap_alone
     Dir.mktmpdir do |temporary|
       root = File.realpath(temporary)
       auditor = Erx::FiascoProvenance.new(root: root, runner: nil, kind: Erx::BuildKind::DEVELOPMENT, board: 'raspi4b')
       board = 'build/fiasco/users-raspi4b/pkg/bootstrap/server/src/OBJ-arm64_armv8a-nofpu-plain/bootstrap.elf'
-      links = auditor.executable_links
-      assert_equal File.join(root, 'build/fiasco/kernel/fiasco'), links.fetch('kernel').first
-      assert_equal File.join(root, board), links.fetch('bootstrap-raspi4b').first
+      assert_equal({ 'bootstrap-raspi4b' => [File.join(root, board), File.join(root, "#{board}.inputs")] }, auditor.executable_links)
       plan = auditor.instance_variable_get(:@plan)
-      assert_equal Erx::FiascoProvenance::Replay.new(executable: 'bootstrap-raspi4b', path: board.delete_prefix('build/fiasco/').sub(/\.elf\z/, '.raw')),
+      assert_equal Erx::FiascoProvenance::Replay.new(executable: 'bootstrap-raspi4b', path: 'images/bootstrap-raspi4b.raw'),
                    plan.image
       refute plan.pinned
       assert_raises(Erx::Error) { Erx::FiascoProvenance.new(root: root, runner: nil, kind: Erx::BuildKind::DEVELOPMENT, board: 'virt') }
@@ -308,6 +307,32 @@ class FiascoProvenanceTest < Minitest::Test
       error = assert_raises(Erx::Error) { auditor.certify }
       assert_includes error.message, "#{header} (LGPL-2.1-only)"
       assert_empty Dir.glob(File.join(root, 'build/**/*'))
+    end
+  end
+
+  # A board's audit that passes is recorded beside the image it replayed, so the
+  # card's build record can name the first stage the card boots and the audit of
+  # it. It reads no construction of the kernel's or the users', and a report that
+  # judged another image is not recorded as this board's.
+  def test_a_boards_audit_is_recorded_beside_its_image
+    Dir.mktmpdir do |temporary|
+      root = File.realpath(temporary)
+      record = File.join(root, 'build/fiasco/images/bootstrap-raspi4b.provenance.json')
+      FileUtils.mkdir_p(File.dirname(record))
+      certify = lambda do |image|
+        auditor = Erx::FiascoProvenance.new(root: root, runner: nil, kind: Erx::BuildKind::DEVELOPMENT, board: 'raspi4b')
+        auditor.define_singleton_method(:capture_construction) { raise 'a board audit captures no main construction' }
+        report = { 'state' => 'complete', 'unresolved' => [], 'sources' => [{ 'path' => 'kip.cpp', 'license' => 'MIT' }],
+                   'image' => { 'artifact' => { 'path' => image, 'sha256' => '0' * 64 } } }.freeze
+        auditor.define_singleton_method(:audit) { report }
+        [auditor.certify, report]
+      end
+      path, report = certify.call('build/fiasco/images/bootstrap-raspi4b.raw')
+      assert_equal record, path
+      assert_equal Erx::FiascoProvenance.canonical_report(report), File.read(record)
+      FileUtils.rm_f(record)
+      assert_raises(Erx::Error) { certify.call('build/fiasco/images/bootstrap.raw') }
+      refute File.exist?(record)
     end
   end
 
