@@ -10,4 +10,5 @@ item(id: :bench_walk_way_back_stale_pair, title: "a board walk's way back boots 
     """).
   tag(name: :bug).
   see(target: "docs/track/build/benchmarks_desk_pi_4_sd_card_holds_build.dl").
+  closed(as: :done, note: "bench-fixes: a walk's way back stages an empty entry and the walk removes the served link at its end, through one funnel (Netboot.withdrawing) both board runs use; that the Pi 4 bootloader moves to the card after a 404 is unverified (docs/design-bench.md)").
 }
