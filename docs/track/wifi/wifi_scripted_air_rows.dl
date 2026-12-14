@@ -1,22 +1,26 @@
 item(id: :wifi_scripted_air_rows, title: "the WPA3, stalled-holder, exception and leave rows of the scripted air's table have no hosted case", severity: :medium) {
   body(text: """
     The scripted air of design-wifi.md ("The fake chip and its air") exists as
-    test/erlang/erx_wifi_air.erl: a scenario as data and a WPA2 authenticator built from the
+    test/erlang/erx_wifi_air.erl: a scenario as data, a WPA2 authenticator built from the
     supplicant's cores, which compares message 2's RSN element and RSNXE with the association
-    request's, behind a fake chip that sends its own RSN capabilities as the firmware does
-    (for the station's RSN element alone: an RSNXE beside it passes unchanged, for the WPA3
-    rows to settle).
+    request's, and a WPA3 one, SAE with hash-to-element from erx_sae_peer's access point
+    through the fake chip's external authentication, then the 4-way handshake under the
+    exchange's PMK with PMF, behind a fake chip with PMF and `sae_ext`.
     Hosted cases with their seeded faults cover the table's rows 1 (message 4 dropped), 2 (the
-    wrong passphrase, over four access points, since each failed join also holds its BSS), 4
-    (the twin access points) and 7 (the holder `unavailable` with an open impostor). Left,
-    each a hosted case over the air with the seeded fault the table names: the WPA3 rows
-    (silent impostor, transition network with Transition Disable and a restart, failed SAE
-    with no PSK fallback, deauthentication 3 s after each port opens), which need an SAE
-    authenticator in the air (erx_sae_peer's cores) and a fake chip with PMF; the stalled
-    holder under a flood of frames, events and BSSs with a scan that never ends; the parsers'
-    exception during a handshake; and the leave on a supervisor's stop joined under WPA2 and
-    WPA3 with PMF (the leave cases of erx_bwfm_leave_tests join open networks only). The air's
-    rules have `drop` only; `delay` and `weaken` come with the first row that needs them.
+    wrong passphrase), 3 (the SAE impostor silent after the station's confirm, over four
+    access points), 4 (the twin access points), 7 (the holder `unavailable` with an open
+    impostor) and 8 (deauthentication 3 s after the port opens, held as a short link).
+    Left, each a hosted case over the air with the seeded fault the table names: row 5, the
+    transition network with Transition Disable, a PSK-only impostor and a restart, and row 6,
+    the impostor that fails every SAE exchange with no PSK join after it, which need a
+    transition access point in the air (PSK and SAE in one RSN element, PMF capable) and
+    Transition Disable in its message 3; row 6's seed, "a fallback to PSK after a failed
+    SAE", names no code path yet, so its case first shows which rule (the failure memory's
+    hold of the BSS, the AKM preference) keeps the PSK join away; the stalled holder under a flood of frames, events and
+    BSSs with a scan that never ends; the parsers' exception during a handshake; and the
+    leave on a supervisor's stop joined under WPA2 and WPA3 with PMF (the leave cases of
+    erx_bwfm_leave_tests join open networks only). The air's rules have `drop` and
+    `deauth`; `delay` and `weaken` come with the first row that needs them.
     """).
   serves(criterion: "wifi").
   see(target: "docs/design-wifi.md").
