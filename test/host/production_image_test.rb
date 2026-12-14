@@ -850,6 +850,17 @@ end
     Erx::ProductionImage.check_test_roots([], test_code: false)
   end
 
+  # A priv stand-in (the virt WiFi case's synthetic firmware, WifiVirt) makes the image a
+  # test image, and the one build refuses one for an image without the test-code mark, so
+  # no production image packs a chip's firmware other than deps.lock's pin.
+  def test_only_a_test_image_packs_a_priv_stand_in
+    stand_ins = { 'cyfmac43455-sdio-standard.bin' => 'build/fw.bin' }
+    error = assert_raises(Erx::Error) { Erx::ProductionImage.check_priv_stand_ins(stand_ins, test_code: false) }
+    assert_match(/only a test image packs a priv file of its own: cyfmac43455-sdio-standard\.bin/, error.message)
+    Erx::ProductionImage.check_priv_stand_ins(stand_ins, test_code: true)
+    Erx::ProductionImage.check_priv_stand_ins({}, test_code: false)
+  end
+
   # A release name the release scripts table does not hold is refused, not booted as the
   # base, so a misspelt `release @artifact.NAME` fails the build.
   def test_a_release_the_table_does_not_hold_is_refused

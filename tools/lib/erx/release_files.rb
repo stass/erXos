@@ -77,11 +77,15 @@ module Erx
     # erx_fat and erx_media, which the media and storage scripts start, so newfs_msdos
     # runs their pure functions as its plan's verdict (docs/design-newfs-msdos.md, "A
     # plan, and the readers' verdict on it") and no drive process or FAT server starts in
-    # a session.
+    # a session. A test image's storage script (WifiVirt::STORAGE_BOOT) only loads
+    # erx_wifi_client, erx_wifi and erx_net, as every script loads crypto (LOADED), whose modules the fake chip's air calls, so no
+    # WiFi stack or network stack starts in the storage domain; the production storage
+    # script carries none of them.
     SCRIPT_START_TYPES = {
       'bt' => { 'crypto' => :start }.freeze,
       'wifi' => { 'crypto' => :start }.freeze,
-      'session' => { 'erx_fat' => :load, 'erx_media' => :load }.freeze
+      'session' => { 'erx_fat' => :load, 'erx_media' => :load }.freeze,
+      'storage' => { 'erx_wifi_client' => :load, 'erx_wifi' => :load, 'erx_net' => :load }.freeze
     }.freeze
 
     NAME = 'erxos'

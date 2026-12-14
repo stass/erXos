@@ -194,6 +194,14 @@ module Erx
       raise Error, "only a test image carries a test domain boot script: #{tests.join(', ')}" unless test_code || tests.empty?
     end
 
+    # Refuses priv_stand_ins, files a test image packs in place of deps.lock's pins
+    # (build_test_image), unless the image is a test image, so no image without the mark
+    # carries a chip's firmware that is not the pinned one.
+    def self.check_priv_stand_ins(priv_stand_ins, test_code:)
+      raise Error, "only a test image packs a priv file of its own: #{priv_stand_ins.keys.join(', ')}" unless
+        test_code || priv_stand_ins.empty?
+    end
+
     # Refuses test_roots, root files a test image adds to its trust store, unless the
     # image is a test image, so no image without the mark trusts a test root.
     def self.check_test_roots(test_roots, test_code:)
@@ -712,7 +720,11 @@ module Erx
     # each in place of the manifest's script of its name; one of them may be a test
     # script, booting a test-only application (ErlangApps::TEST_ONLY), which is test code
     # too. manifest_source is machine's manifest unless a harness names its own.
-    def build_test_image(directory:, added:, machine: @machine, domains: [], manifest_source: machine.test_manifest(@root))
+    # priv_stand_ins maps a priv file the manifest's domain rows name (PrivFiles) to a
+    # file of the harness's own, packed under that name in place of deps.lock's pin, as
+    # the `virt` WiFi case's synthetic firmware stands in for the chip's (WifiVirt).
+    def build_test_image(directory:, added:, machine: @machine, domains: [], manifest_source: machine.test_manifest(@root),
+                         priv_stand_ins: {})
       on_own_board(machine)
       raise Error, 'a test image adds test code' unless
         added.is_a?(Added) && (!added.entries.empty? || domains.any?(&:test))
@@ -720,7 +732,7 @@ module Erx
       source = manifest_source
       carried = domain_boots(source, given: domains)
       assemble(directory: directory, manifest_source: source, added: added, test_code: true, machine: machine,
-               domains: carried, apps: ImageApps.none, record: false)
+               domains: carried, apps: ImageApps.none, record: false, priv_stand_ins: priv_stand_ins)
     end
 
     # Both entry points' one build: the system release, the domain releases with their
@@ -733,10 +745,12 @@ module Erx
     # to the domain release (domain_parts), and needs it fetched: a tree without it is
     # refused before this build begins (DoomProgram.check_fetched), whatever asked for it;
     # `tools/erx pack` refuses it earlier still, before Fiasco builds (pack_platform).
-    def assemble(directory:, manifest_source:, added:, test_code:, machine:, domains:, apps:, record:, test_roots: [], doom: false)
+    def assemble(directory:, manifest_source:, added:, test_code:, machine:, domains:, apps:, record:, test_roots: [], doom: false,
+                 priv_stand_ins: {})
       raise Error, 'a test image gets no build record' if record && test_code
       self.class.check_test_scripts(domains, test_code: test_code)
       self.class.check_test_roots(test_roots, test_code: test_code)
+      self.class.check_priv_stand_ins(priv_stand_ins, test_code: test_code)
       DoomProgram.check_fetched(root: @root, runner: @runner) if doom
 
       manifest_source = "#{manifest_source}#{apps.rows}"
@@ -773,7 +787,8 @@ module Erx
         # the pack judges their receipts as it judges its entries'.
         erofs, images = ReleaseMedium.image(entries: release, apps: apps, directory: directory, runner: @runner)
         domain = domain_parts(domains, erts: erts, jit: jit, archives: erts.domain_archives, made: made, directory: directory,
-                              test_roots: test_roots, doom: doom, manifest_source: manifest_source)
+                              test_roots: test_roots, doom: doom, manifest_source: manifest_source,
+                              priv_stand_ins: priv_stand_ins)
         packages = self.class.package_entries(apps, directory: directory, root: @root)
         report = pack(entries: [*entries(root_task, kernel, sigma0), *release, *system_release.directories, *domain.entries,
                                 *added.entries],
@@ -2320,20 +2335,21 @@ module Erx
     # no boot scripts, where doom is refused. ReleaseFiles.domain
     # refuses a script it did not make, whose name could leave the work directory, and
     # two scripts of one name.
-    def domain_parts(boots, erts:, jit:, archives:, made:, directory:, test_roots:, doom:, manifest_source:)
+    def domain_parts(boots, erts:, jit:, archives:, made:, directory:, test_roots:, doom:, manifest_source:, priv_stand_ins: {})
       raise Error, 'the Doom example is a program of the domain release, which this image does not carry' if doom && boots.empty?
       return NOTHING_ADDED if boots.empty?
 
       release = ReleaseFiles.domain(boots)
-      priv_files = PrivFiles.place(PrivFiles.named(Manifest.domain_args(source: manifest_source)),
-                                   dependencies: Dependencies.new(root: @root, runner: @runner))
+      stand_ins, named = PrivFiles.stood_in(PrivFiles.named(Manifest.domain_args(source: manifest_source)), priv_stand_ins)
+      priv_files = PrivFiles.place(named, dependencies: Dependencies.new(root: @root, runner: @runner))
       toolkit = self.class.toolkit_parts(release, codec: @codec) { lvgl_program(erts, directory: directory) }
       example = doom ? self.class.example_parts(doom_program(erts, directory: directory), codec: @codec) : NOTHING_ADDED
       runtime = NativeRoot.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @machine.platform,
                                fiasco: @fiasco)
                           .build_domain_runtime_receipted(directory: File.join(directory, 'domain-runtime'), archives: archives)
       domain_release = ReleaseFiles.new(root: @root, otp: erts.otp, directory: File.join(directory, 'domains'), runner: @runner,
-                                        codec: @codec, release: release, test_roots: test_roots, priv_files: priv_files)
+                                        codec: @codec, release: release, test_roots: test_roots,
+                                        priv_files: [*priv_files, *stand_ins])
       releases = [*domain_release.entries, *made_entries(made, release: release)]
       beamasm = NativeRoot.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @machine.platform,
                                fiasco: @fiasco)
@@ -2346,7 +2362,8 @@ module Erx
       Added.new(entries: [image, jit_image, *releases, *toolkit.entries, *example.entries, *domain_release.directories].freeze,
                 inputs: [*runtime.fetch(:inputs), *beamasm.fetch(:inputs), *ReleaseFiles.inputs_of(releases, root: @root, otp: erts.otp, applications: release.applications),
                          *toolkit.inputs, *example.inputs].freeze,
-                imports: {}.freeze, archives: [*toolkit.archives, *example.archives, *priv_files.map { |file| priv_archive(file) }])
+                imports: {}.freeze, archives: [*toolkit.archives, *example.archives, *priv_files.map { |file| priv_archive(file) },
+                                                                       *stand_ins.map { |file| stand_in_archive(file) }])
     end
 
     # A priv file's registration: the fetched file, under the license and status of its
@@ -2355,6 +2372,13 @@ module Erx
       Archive.new(path: file.path, label: file.label, license: file.license, status: file.status,
                   notices: [file.notice.delete_prefix("#{@root}/")],
                   evidence: 'a file source of deps.lock, verified by the fetch step and packed unmodified')
+    end
+
+    # A test image's priv stand-in (PrivFiles.stood_in), a file its harness wrote: erXos's
+    # own, under the tree's license, so the pack accounts for it as it does a pinned file.
+    def stand_in_archive(file)
+      Archive.new(path: file.path, label: file.label, license: file.license, status: DependencyStatus::PERMANENT,
+                  notices: [file.notice], evidence: 'a synthetic file a test image\'s harness wrote in place of a pin')
     end
 
     # erx-lvgl (Lvgl::Program) linked over erts's musl libc.a and compiler-rt builtins,

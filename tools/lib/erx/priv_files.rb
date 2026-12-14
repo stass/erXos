@@ -78,6 +78,23 @@ module Erx
       end
     end
 
+    # files split in two by stand_ins, a map from a file's name to a test image's own file
+    # (ProductionImage#build_test_image). The first list places each stood-in file at its
+    # stand-in's path, erXos's own under the tree's license (LICENSE); the second is the
+    # rest, as named returned them, for place. A stand-in for a name no row gives is
+    # refused, so a harness never believes it replaced a file the image packs from its pin.
+    def stood_in(files, stand_ins)
+      unused = stand_ins.keys - files.map(&:name)
+      raise Error, "a priv stand-in names #{unused.join(', ')}, which no domain row names" unless unused.empty?
+
+      replaced, pinned = files.partition { |file| stand_ins.key?(file.name) }
+      placed = replaced.map do |file|
+        Placed.new(application: file.kind.application, name: file.name, path: stand_ins.fetch(file.name),
+                   license: 'BSD-2-Clause', status: nil, label: "test stand-in #{file.name}", notice: 'LICENSE')
+      end
+      [placed, pinned]
+    end
+
     # The fetched file of source id; the refusal of one not fetched names the command that
     # fetches it with its license's text, which the kind's license source pins.
     def fetched(dependencies, id, kind:)

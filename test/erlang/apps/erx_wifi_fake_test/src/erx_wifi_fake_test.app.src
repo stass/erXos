@@ -13,6 +13,7 @@
  [{description, "erXos test: the fake WiFi chip, its scripted air and the stand-in SDIO host"},
   {vsn, "1"},
   {modules, [erx_bwfm_fake, erx_bwfm_fake_bytes, erx_fault_plan, erx_sdio_fake_card, erx_sdio_fake_host,
-             erx_wifi_air, erx_wifi_air_net]},
-  {registered, []},
+             erx_wifi_air, erx_wifi_air_net, erx_wifi_fake_test_app]},
+  {registered, [erx_wifi_fake_test_app]},
+  {mod, {erx_wifi_fake_test_app, []}},
   {applications, [kernel, stdlib, erx, erx_blk]}]}.

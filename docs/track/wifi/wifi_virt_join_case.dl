@@ -12,14 +12,21 @@ item(id: :wifi_virt_join_case, title: "the design's virt open and WPA2 join case
     its erx_bwfm_fake_bytes, and the fake gives the card model (model/1) that hosted
     mode's stand-in card and the stand-in host both play. The air's access point answers
     DHCP, ARP, ping and UDP echo itself (erx_wifi_air_net, over erx_net's codecs), which
-    erx_wifi_hosted_tests checks through the domain. Left: an application callback that starts the stand-in
-    host and the air in the storage domain, the storage domain's test boot script
-    (ReleaseFiles.domain_boot with test: true, loading crypto, erx_wifi and erx_wifi_client
-    for the air's WPA modules and erx_net for its network's codecs), the test image built through ProductionImage#build_test_image
-    (its harness added to Checks::TEST_IMAGE_BUILDERS) with a test manifest that adds
-    config/manifest/raspi4b-development.txt's WiFi rows read by record (BtDomain's
-    named_records and Manifest::Frontend.records_text are the precedent), the guest side
-    of the UDP burst, and the QEMU suite's open and WPA2 joins with the seeded fault. The
+    erx_wifi_hosted_tests checks through the domain. The test image is
+    WifiVirt (tools/lib/erx/wifi_virt.rb): the development manifest with the Pi 4's WiFi
+    records read by record, the storage domain's test boot script that loads crypto,
+    erx_wifi_client, erx_wifi and erx_net and starts erx_wifi_fake_test, whose callback
+    (erx_wifi_fake_test_app) starts the stand-in host and the air of an open and a WPA2
+    access point, and synthetic firmware, NVRAM and CLM packed through build_test_image's
+    test-only priv_stand_ins. Left: the QEMU case that boots it from its release medium,
+    writes /etc/wifi/wpa_supplicant.conf, sends `reconfigure` to /svc/wifi/ctl, waits for
+    the lease on wlan0 and pings 192.168.1.1; the UDP echo burst past the credit, whose
+    guest side is erx_gen_udp (erx_net_client) from root's Erlang shell, as net_device's
+    TCP case uses erx_gen_tcp; the WPA2 join, its passphrase set with `wlankey set`; and
+    each join's seeded fault. Not yet done: the image has never been built (the
+    review found two build stoppers, fixed unrun); STORAGE_BOOT's load-only applications
+    are also listed in the production SCRIPT_START_TYPES (a test DomainBoot carrying its
+    own load list would remove the copy); WifiVirt.named_records copies BtDomain's. The
     record is ~/erxos-history/wifi/2026-12-13-criterion/README.md.
     """).
   see(target: "docs/design-wifi.md").
