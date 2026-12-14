@@ -2237,7 +2237,8 @@ a_write_reads_zeros_past_the_size_and_is_cut_at_64_blocks_test_() ->
 %% head only or a partial tail only reads that edge's block, one with both
 %% reads both, and one inside a single block reads it once; a write from
 %% the start of the block holding the size to past the size reads none,
-%% the edge it keeps lying past the size. The step makes dirty exactly
+%% the edge it keeps lying past the size; an edge the epoch holds dirty
+%% reads no block, its dirty value its old bytes. The step makes dirty exactly
 %% the blocks the write covers, each holding the file's old bytes wherever the
 %% write does not cover them and zeros past the size.
 a_write_reads_only_the_partial_edges_it_keeps_test_() ->
@@ -2254,23 +2255,76 @@ a_write_reads_only_the_partial_edges_it_keeps_test_() ->
                                                                     fun(B) -> erx_f2fs_core:slot(View, Inode, Block, B) end)]],
              ?assertMatch([_, _, _], [A || A <- Data, A =/= ?ERX_F2FS_NULL_ADDR, A =/= ?ERX_F2FS_NEW_ADDR]),
              {ok, Old} = on_medium(Medium, Mounted, fun(B) -> erx_f2fs_core:read(View, Inode, 0, Size, B) end),
-             Handle = opened({View, Blocks}, Nid, ?ERX_P9_O_RDWR),
-             Reads = fun(Offset, Length) ->
-                             Bytes = binary:copy(<<16#c3>>, Length),
-                             {{write, Nid, Writes, _, _}, Needed} =
-                                 needed(View, Blocks, {write, {Handle, Offset, Bytes}}),
-                             Merged = <<(overwritten(Old, Offset, Bytes))/binary, 0:(?BLOCK * 8)>>,
-                             ?assertEqual([{B, binary:part(Merged, B * ?BLOCK, ?BLOCK)}
-                                           || B <- lists:seq(Offset div ?BLOCK, (Offset + Length - 1) div ?BLOCK)],
-                                          Writes),
-                             length([A || A <- Needed, lists:member(A, Data)])
-                     end,
+             ReadsOver = fun(Over, Contents) ->
+                                 Handle = opened({Over, Blocks}, Nid, ?ERX_P9_O_RDWR),
+                                 fun(Offset, Length) ->
+                                         Bytes = binary:copy(<<16#c3>>, Length),
+                                         {{write, Nid, Writes, _, _}, Needed} =
+                                             needed(Over, Blocks, {write, {Handle, Offset, Bytes}}),
+                                         Merged = <<(overwritten(Contents, Offset, Bytes))/binary, 0:(?BLOCK * 8)>>,
+                                         ?assertEqual([{B, binary:part(Merged, B * ?BLOCK, ?BLOCK)}
+                                                       || B <- lists:seq(Offset div ?BLOCK, (Offset + Length - 1) div ?BLOCK)],
+                                                      Writes),
+                                         length([A || A <- Needed, lists:member(A, Data)])
+                                 end
+                         end,
+             Reads = ReadsOver(View, Old),
              ?assertEqual([{aligned_two, 0}, {aligned_one, 0}, {head_only, 1}, {tail_only, 1}, {both, 2},
                            {inside_one, 1}, {past_size, 0}],
                           [{aligned_two, Reads(0, 2 * ?BLOCK)}, {aligned_one, Reads(?BLOCK, ?BLOCK)},
                            {head_only, Reads(100, 2 * ?BLOCK - 100)}, {tail_only, Reads(0, 2 * ?BLOCK - 100)},
                            {both, Reads(100, 2 * ?BLOCK - 200)}, {inside_one, Reads(100, 200)},
-                           {past_size, Reads(Sized * ?BLOCK, Size rem ?BLOCK + 1)}])
+                           {past_size, Reads(Sized * ?BLOCK, Size rem ?BLOCK + 1)}]),
+             %% An edge the epoch holds dirty is kept from its dirty value, so
+             %% the write reads no block for it: over a dirty block 0, a write
+             %% with a partial head there reads nothing, and one whose tail lies
+             %% in the clean block 1 reads that block alone.
+             Dirty0 = binary:copy(<<16#5a>>, ?BLOCK),
+             {ok, {_, Dirtied}} = on_medium(Medium, Mounted,
+                                            fun(B) -> erx_f2fs_core:write(State, Nid, [{0, Dirty0}], Size, 0, B) end),
+             DirtyReads = ReadsOver(erx_f2fs_core:view(Dirtied), overwritten(Old, 0, Dirty0)),
+             ?assertEqual([{dirty_head, 0}, {dirty_inside, 0}, {dirty_head_clean_tail, 1}],
+                          [{dirty_head, DirtyReads(100, ?BLOCK - 100)}, {dirty_inside, DirtyReads(100, 200)},
+                           {dirty_head_clean_tail, DirtyReads(100, 2 * ?BLOCK - 200)}])
+     end}.
+
+%% A truncate into a file whose blocks past the new size are dirty, a
+%% rewrite over checkpointed blocks and a write into a hole past a gap,
+%% drops them, and keeps the block holding the size with zeros past it: an
+%% extension then reads zeros there, before the checkpoint that drains the
+%% rest and after it. i_blocks and valid_block_count count the file's own
+%% blocks at each step, through the writes into holes, the rewrites, the
+%% truncate and the drain (docs/design-f2fs.md, "Dirty file blocks").
+a_truncate_past_dirty_blocks_then_an_extension_reads_zeros_test_() ->
+    {timeout, 300,
+     fun() ->
+             {Volume, _Device} = start_on(fresh(), read_write),
+             {F, Handle} = file(Volume, root_of(Volume), <<"f">>),
+             #{valid_block_count := Fresh} = counts(Volume),
+             Held = fun(Data) ->
+                            {ok, #{blocks := Sectors}} = erx_f2fs_calls:getattr(F, Volume),
+                            ?assertEqual({1 + Data, Fresh + Data},
+                                         {Sectors div (?BLOCK div 512), maps:get(valid_block_count, counts(Volume))})
+                    end,
+             Fill = fun(K, Length) -> binary:copy(<<K>>, Length) end,
+             ?assertMatch({ok, _, 0}, erx_f2fs_calls:write(Handle, 0, Fill(1, 4 * ?BLOCK), Volume)),
+             Held(4),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+             ?assertMatch({ok, _, ?BLOCK}, erx_f2fs_calls:write(Handle, ?BLOCK, Fill(2, 2 * ?BLOCK), Volume)),
+             Held(4),
+             ?assertMatch({ok, _, _}, erx_f2fs_calls:write(Handle, 6 * ?BLOCK, Fill(3, ?BLOCK), Volume)),
+             Held(5),
+             ?assertEqual(ok, set_attrs({node, F}, #{size => ?BLOCK + 100}, Volume)),
+             Held(2),
+             ?assertEqual(ok, set_attrs({node, F}, #{size => 8 * ?BLOCK}, Volume)),
+             Extended = [Fill(1, ?BLOCK), <<(Fill(2, 100))/binary, 0:((?BLOCK - 100) * 8)>>
+                         | [<<0:(?BLOCK * 8)>> || _ <- lists:seq(2, 7)]],
+             ?assertEqual(Extended, [block_at(Volume, Handle, B) || B <- lists:seq(0, 7)]),
+             Held(2),
+             ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+             ?assertEqual(Extended, [block_at(Volume, Handle, B) || B <- lists:seq(0, 7)]),
+             Held(2),
+             stop(Volume)
      end}.
 
 %% Request's moves over View, each step's needs answered from the block map

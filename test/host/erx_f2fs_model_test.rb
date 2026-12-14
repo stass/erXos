@@ -34,6 +34,12 @@ class ErxF2fsModelTest < Minitest::Test
              anchor: '{true, #{kind := directory, entries := E}} when map_size(E) > 0 -> refuse([enotempty, eexist]);',
              replacement: '',
              caught_by: 'fixed_workloads_agree_with_the_volume_test_'),
+    Seed.new(fault: "the model holding a write's every block prefix as a state of its progress", source: MODEL,
+             anchor: "            First = At div ?BLOCK,\n" \
+                     "            Ends = [L || K <- lists:seq(1, byte_size(Bytes) div (?WRITE_BLOCKS * ?BLOCK) + 1),\n" \
+                     '                         L <- [(First + K * ?WRITE_BLOCKS) * ?BLOCK - At], L < byte_size(Bytes)],',
+             replacement: '            Ends = [L || L <- lists:seq(1, max(byte_size(Bytes) - 1, 0)), (At + L) rem ?BLOCK =:= 0],',
+             caught_by: 'a_commit_during_a_write_holds_it_whole_or_not_at_all_test'),
     Seed.new(fault: 'the model reading a gap before a write as ones', source: MODEL,
              anchor: 'true -> <<Old/binary, 0:((At - byte_size(Old)) * 8)>>;',
              replacement: 'true -> <<Old/binary, (binary:copy(<<1>>, At - byte_size(Old)))/binary>>;',

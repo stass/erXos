@@ -169,6 +169,56 @@ unlinked_room_workload() ->
     ++ [sync, {create, {f, 5}, Path(5), 8#644}]
     ++ [{write, {f, 5}, R * Run, Pay(R * Run, Run, 5)} || R <- lists:seq(0, 9)].
 
+%% Dirty file blocks (docs/design-f2fs.md, "Dirty file blocks"): a file
+%% written and synced, then a rewrite of a block the checkpoint holds, a
+%% rewrite of that dirty block and the next, a write into a hole past a
+%% gap, a second file written, closed and unlinked with its blocks dirty,
+%% and a sync: every cut of the sync's checkpoint that commits it holds
+%% every block a write answered before it began.
+a_checkpoint_commits_every_answered_write_after_a_cut_test_() ->
+    {timeout, 600, fun() -> report(dirty_blocks, erx_f2fs_harness:run(slice(), dirty_blocks_workload())) end}.
+
+dirty_blocks_workload() ->
+    Pay = fun erx_f2fs_workload:payload/3,
+    [{create, a, [<<"a">>], 8#644},
+     {write, a, 0, Pay(0, 3 * ?BLOCK, 1)},
+     sync,
+     {write, a, ?BLOCK, Pay(?BLOCK, 100, 2)},
+     {write, a, ?BLOCK + 50, Pay(?BLOCK + 50, ?BLOCK, 3)},
+     {write, a, 5 * ?BLOCK, Pay(5 * ?BLOCK, ?BLOCK, 4)},
+     {create, b, [<<"b">>], 8#644},
+     {write, b, 0, Pay(0, 2 * ?BLOCK, 5)},
+     {close, b},
+     {unlink, [<<"b">>]},
+     sync].
+
+%% dets's kv-fsync sequence (erx_f2fs_volume_tests's
+%% the_kv_fsync_sequence_cost_test_) on a 12 KiB table synced first: one
+%% sample, the insert's mark of the header and fsync, the truncate of the
+%% free lists, the slot pointer, the record, the free lists written at the
+%% end, the header and fsync; then a write into a hole past the end,
+%% fsynced. No checkpoint follows, so every cut after an answered fsync
+%% recovers the file through its record's replay, a rewrite of a block the
+%% checkpoint holds and a write into a hole alike.
+a_record_carries_its_files_data_after_a_cut_test_() ->
+    {timeout, 600, fun() -> report(kv_fsync, erx_f2fs_harness:run(slice(), kv_fsync_workload())) end}.
+
+kv_fsync_workload() ->
+    Pay = fun erx_f2fs_workload:payload/3,
+    [{create, kv, [<<"kv">>], 8#644},
+     {write, kv, 0, Pay(0, 3 * ?BLOCK, 1)},
+     sync,
+     {write, kv, 8, <<1:32>>},
+     {fsync, kv},
+     {truncate, [<<"kv">>], 10314},
+     {write, kv, 4248, <<1:64>>},
+     {write, kv, 9784, binary:copy(<<1>>, 141)},
+     {write, kv, 10314, binary:copy(<<16#f1>>, 336)},
+     {write, kv, 0, binary:copy(<<16#4e>>, 312)},
+     {fsync, kv},
+     {write, kv, 5 * ?BLOCK, Pay(5 * ?BLOCK, ?BLOCK, 2)},
+     {fsync, kv}].
+
 %% The format over a volume holding a file: every cut leaves the earlier
 %% volume, no valid superblock or the empty volume, as its phase allows.
 a_cut_format_test_() ->

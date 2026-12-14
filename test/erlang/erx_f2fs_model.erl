@@ -62,9 +62,12 @@ compared.
          reader/1, listing/1, comparable/1]).
 -export_type([model/0, tree/0, op/0, reply/0, path/0, handle/0, access/0]).
 
-%% The block a long write is split on, for the states a checkpoint during
-%% the write may commit, and the bytes the space counts in one block.
+%% The bytes in one block: a long write's steps end on blocks, and the
+%% space counts in them.
 -define(BLOCK, 4096).
+%% The blocks one write of the volume covers at most (docs/design-f2fs.md,
+%% "Operations").
+-define(WRITE_BLOCKS, 64).
 -define(NAME_MAX, 255).
 -define(ROOT, 1).
 
@@ -168,14 +171,18 @@ acceptable(#{tree := Tree}, {next, none}) -> [Tree];
 acceptable(Model, {next, Op}) -> progress(Model, Op).
 
 %% The states of progress Op may have reached when a checkpoint commits
-%% during it: for a write, each prefix of its bytes in file order that ends
-%% on a block boundary, from none to all of them; for any other operation
-%% the tree before it and, unless it is refused, the tree after it.
+%% during it: the tree before it and, unless it is refused, the tree after
+%% it. A write of the volume is one step, but it covers at most
+%% ?WRITE_BLOCKS blocks and answers short past them, and the client writes
+%% the rest as writes of their own (docs/design-f2fs.md, "Operations"), so
+%% a workload's write also reaches the end of each of those writes.
 progress(#{tree := Tree, handles := Handles}, {write, Handle, Offset, Bytes}) ->
     case maps:find(Handle, Handles) of
         {ok, {Ino, Access}} when Access =/= read ->
             At = write_at(Tree, Ino, Access, Offset),
-            Ends = [L || L <- lists:seq(1, max(byte_size(Bytes) - 1, 0)), (At + L) rem ?BLOCK =:= 0],
+            First = At div ?BLOCK,
+            Ends = [L || K <- lists:seq(1, byte_size(Bytes) div (?WRITE_BLOCKS * ?BLOCK) + 1),
+                         L <- [(First + K * ?WRITE_BLOCKS) * ?BLOCK - At], L < byte_size(Bytes)],
             [written(Tree, Ino, At, binary:part(Bytes, 0, L)) || L <- lists:usort([0, byte_size(Bytes) | Ends])];
         _ ->
             [Tree]

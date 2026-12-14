@@ -38,6 +38,8 @@ class ErxF2fsHarnessTest < Minitest::Test
   end
   BACKEND = 'test/erlang/erx_f2fs_backend_volume.erl'
   CLEAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_clean.erl'
+  CORE = 'erlang/apps/erx_f2fs/src/erx_f2fs_core.erl'
+  PLAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_plan.erl'
 
   # A drain's data runs held back from the first phase of the plan that holds them to its
   # last, the checkpoint's copy of its pack or a record's commit block: sent with that last
@@ -57,6 +59,22 @@ class ErxF2fsHarnessTest < Minitest::Test
   SEEDS = [
     Seed.new(fault: "a drain's data sent past the flush that should cover it",
              source: VOLUME, edits: HELD_DATA, caught_by: 'no_stale_block_after_a_cut_test_',
+             failure: /cut_failed.*failure =>\s*\{read_only,/m),
+    # The checkpoint's drain taking the dirty dentry blocks alone, so it commits each data
+    # block's slot as NEW_ADDR or its old address while the model holds the write.
+    Seed.new(fault: "a checkpoint's first step draining the dentry blocks alone",
+             source: CORE,
+             edits: [Edit.new(anchor: 'selected(all, _Kind, _Ino) -> true;',
+                              replacement: 'selected(all, Kind, _Ino) -> Kind =:= dentry;')],
+             caught_by: 'a_checkpoint_commits_every_answered_write_after_a_cut_test_',
+             failure: /cut_failed.*failure =>\s*\{read_only,/m),
+    # A record that leaves its file's dirty data blocks to the next checkpoint, so its
+    # replay finds the old address of a rewritten block and NEW_ADDR in a hole's slot.
+    Seed.new(fault: "a record leaving its file's dirty data to the next checkpoint",
+             source: PLAN,
+             edits: [Edit.new(anchor: '{Runs, Kinds, Drained} = drain_blocks(State0, {file, Ino}, Blocks),',
+                              replacement: '{Runs, Kinds, Drained} = {[], #{}, State0},')],
+             caught_by: 'a_record_carries_its_files_data_after_a_cut_test_',
              failure: /cut_failed.*failure =>\s*\{read_only,/m),
     # The format's superblocks written with the body, so a cut of the second phase that keeps
     # them and loses part of the body mounts a volume the format never finished.

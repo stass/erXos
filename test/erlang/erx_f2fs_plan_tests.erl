@@ -580,6 +580,29 @@ a_truncate_drops_the_dirty_blocks_it_cuts_off_test() ->
     {State, _, _} = pruned(changed(Dirty, [{setattr, F, #{size => ?BLOCK}}]), F, 1),
     ?assertEqual([{{F, 0}, data, F, block_of($k)}], erx_f2fs_core:file_blocks(State, data)).
 
+%% An overwrite of a block whose slot holds an address in a direct node
+%% outside the inode, clean since a checkpoint, makes that direct node
+%% dirty in the write's own step, and a drain then leaves the charge less
+%% exactly the block it wrote (docs/design-f2fs.md, "Dirty file blocks").
+%% A write into a hole or into the inode's own slots would not show a node
+%% dirtied at the drain instead: NEW_ADDR and the times dirty their node at
+%% the write anyway.
+an_overwrite_under_a_clean_direct_node_dirties_it_in_its_step_test() ->
+    {F, {State0, Cache, Medium}} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    {inode, #{addresses := Addresses}} = proplists:get_value(F, maps:get(nodes, erx_f2fs_core:epoch(State0))),
+    Block = byte_size(Addresses) div 4,
+    State1 = written_block(Cache, State0, F, Block, Medium),
+    {inode, #{i_nid := [Direct | _]}} = proplists:get_value(F, maps:get(nodes, erx_f2fs_core:epoch(State1))),
+    {Clean, CleanCache, CleanMedium} = committed({State1, Cache, Medium}),
+    ?assertEqual(#{nodes => []}, erx_f2fs_core:dirty(Clean)),
+    {ok, {_, Written}} = erx_f2fs_cached:over(CleanCache, fun(B) -> erx_f2fs_core:write(Clean, F, [{Block, block_of($o)}],
+                                                                                        (Block + 1) * ?BLOCK, 0, B) end,
+                                              CleanMedium, ?ROUNDS),
+    ?assertEqual(lists:sort([{Direct, direct, F}, {F, inode, F}]), maps:get(nodes, erx_f2fs_core:dirty(Written))),
+    #{file_blocks := 1} = Charge = erx_f2fs_core:charge(Written),
+    {_Runs, _Kinds, Drained} = drain({Written, CleanCache, CleanMedium}, data),
+    ?assertEqual(Charge#{file_blocks := 0}, erx_f2fs_core:charge(Drained)).
+
 %% A record whose drained data block is the last of the warm data log's
 %% section and whose inode is the last of the warm node log's takes two
 %% free sections, one for each log, and the room rule admits it only

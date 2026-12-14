@@ -170,13 +170,22 @@ an_fsync_records_only_its_file_where_a_record_can_express_it_test() ->
     Checkpointed([{{unlink, [<<"g">>]}, [ok]}, {{create, n, [<<"g">>], 8#644}, [ok]}, {{fsync, n}, [ok]}]),
     Checkpointed([{{open, r, [<<"d">>], read}, [ok]}, {{mkdir, [<<"d">>, <<"e">>], 8#755}, [ok]}, {{fsync, r}, [ok]}]).
 
-a_commit_during_a_long_write_holds_each_block_prefix_test() ->
+%% A write of the volume is one step, so a commit during it holds the tree
+%% before it or after it, never a block prefix; a workload's write of more
+%% blocks than one write of the volume covers is several of them, and a
+%% commit may also hold the end of each.
+a_commit_during_a_write_holds_it_whole_or_not_at_all_test() ->
     M = run([{{create, h, [<<"f">>], 8#644}, [ok]}, {{write, h, 0, <<"old">>}, [{ok, 3}]}]),
-    Bytes = binary:copy(<<"n">>, 2 * ?BLOCK),
-    Op = {write, h, ?BLOCK - 1, Bytes},
-    Sizes = [S || T <- erx_f2fs_model:acceptable(M, {next, Op}), {[<<"f">>], #{size := S}} <- erx_f2fs_model:listing(T)],
-    %% Nothing, one byte to the first boundary, a block more, and all of it.
-    ?assertEqual([3, ?BLOCK, 2 * ?BLOCK, 3 * ?BLOCK - 1], Sizes),
+    Sizes = fun(Op) -> [S || T <- erx_f2fs_model:acceptable(M, {next, Op}),
+                             {[<<"f">>], #{size := S}} <- erx_f2fs_model:listing(T)] end,
+    ?assertEqual([3, 3 * ?BLOCK - 1], Sizes({write, h, ?BLOCK - 1, binary:copy(<<"n">>, 2 * ?BLOCK)})),
+    %% From inside block 0, the first write covers blocks 0 to 63 and the
+    %% next 64 to 127.
+    ?assertEqual([3, 64 * ?BLOCK, 128 * ?BLOCK, 131 * ?BLOCK - 1],
+                 Sizes({write, h, ?BLOCK - 1, binary:copy(<<"n">>, 130 * ?BLOCK)})),
+    ?assertEqual([3, 64 * ?BLOCK], Sizes({write, h, 0, binary:copy(<<"n">>, 64 * ?BLOCK)})),
+    %% 64 blocks of bytes from inside block 0 cover 65 blocks: two writes.
+    ?assertEqual([3, 64 * ?BLOCK, 65 * ?BLOCK - 1], Sizes({write, h, ?BLOCK - 1, binary:copy(<<"n">>, 64 * ?BLOCK)})),
     %% A write of no bytes has one state, the tree as it is.
     ?assertEqual([erx_f2fs_model:tree(M)], erx_f2fs_model:acceptable(M, {next, {write, h, 9, <<>>}})).
 

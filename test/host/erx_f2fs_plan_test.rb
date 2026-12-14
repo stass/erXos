@@ -205,7 +205,18 @@ class ErxF2fsPlanTest < Minitest::Test
     Seed.new(fault: "a cleared slot's dirty file block kept", file: CORE,
              anchor: 'Dropped = S#state{blocks = maps:remove({Owner, Index}, FileBlocks)},',
              replacement: 'Dropped = S#state{blocks = FileBlocks},',
-             case_name: 'a_truncate_drops_the_dirty_blocks_it_cuts_off_test')
+             case_name: 'a_truncate_drops_the_dirty_blocks_it_cuts_off_test'),
+    # The write's step leaving a clean direct node that holds an address clean, the block
+    # held beside it, so only the drain's set_slot/5 would make the node dirty.
+    Seed.new(fault: 'the node holding a slot made dirty at the drain instead of at the write', file: CORE,
+             anchor: "                  _ -> State\n              end,\n    put_block(Counted, {Owner, Index}, Value).",
+             replacement: "                  _ -> State\n              end,\n" \
+                          '    case Address =/= ?ERX_F2FS_NULL_ADDR andalso Owner =/= Ino ' \
+                          "andalso not is_map_key(Owner, State0#state.nodes) of\n" \
+                          "        true -> #state{blocks = Held} = State0, State0#state{blocks = Held\#{{Owner, Index} => Value}};\n" \
+                          "        false -> put_block(Counted, {Owner, Index}, Value)\n" \
+                          '    end.',
+             case_name: 'an_overwrite_under_a_clean_direct_node_dirties_it_in_its_step_test')
   ].freeze
 
   def test_eunit_cases_pass
