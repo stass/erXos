@@ -9,6 +9,8 @@
  * the run's seed, sixteen lowercase hexadecimal digits, the number of rounds and the
  * number of threads of each fuzz task; a replay adds one word a thread, its list of calls
  * as runs of gen.c's indices, FIRST+COUNT joined by commas, which every round makes again.
+ * The build gives SYSFUZZ_DRAW, the hash of the sources that decide each call (limits.h),
+ * which the seed line names and a finding's record keeps.
  * A fuzz run's threads each carry on through every index from round to round. Each round
  * the root fills its canary, launches a
  * neighbour task, then fuzz tasks one after another until the round's end, each a task
@@ -23,7 +25,7 @@
  * and the run ends with each operation's reach and the verdict.
  *
  * Lines (tools/lib/erx/native_syscall_fuzz.rb reads them):
- *	erx: sysfuzz: seed S rounds R threads T [replay]
+ *	erx: sysfuzz: seed S rounds R threads T draw D [replay]
  *	erx: sysfuzz: task K starts FIRST ... (one number a thread, before the task is made)
  *	erx: sysfuzz: task K ended fault|exit|stop|refused calls FIRST+COUNT ... (one pair a thread) utcb ok|CHANGED
  * FIRST and COUNT number calls in the thread's list, from 0 (share.h).
@@ -613,6 +615,8 @@ erx_fiasco_root_main(void)
 	say_number(run_rounds);
 	say(" threads ");
 	say_number(run_threads);
+	say(" draw ");
+	say_hex(SYSFUZZ_DRAW);
 	say(replaying ? " replay\n" : "\n");
 	for (uint64_t round = 1; round <= run_rounds; round++)
 		round_run(round, gate, next, &label);

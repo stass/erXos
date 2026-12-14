@@ -388,7 +388,9 @@ module Erx
           # headers and symbols below.
           sites: [Chokepoints::Site.new(glob: 'test/fixtures/l4_stub/**/*'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/call.h'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/ops.h'),
+                  Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/limits.h', permits: %r{\A<l4/sys/consts\.h\z}),
                   Chokepoints::Site.new(glob: 'test/guest/native_task/program.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/slot_probe.h',
                                         permits: %r{\A<l4/sys/(?:consts|err|ipc|types|utcb)\.h\z}),
@@ -470,6 +472,7 @@ module Erx
           # let fiasco_end_test build that code; they declare those names and call nothing.
           sites: [Chokepoints::Site.new(glob: 'test/fixtures/l4_stub/**/*'),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/call.h'),
                   Chokepoints::Site.new(glob: 'test/guest/native_task/program.c'),
                   # The slot probe (see fiasco-headers-in-backend) and the two places that hold a
                   # slot's capability index for it.
@@ -614,6 +617,7 @@ module Erx
                                         permits: /\Al4_ipc_(?:wait|wait_ext|reply_and_wait|reply_and_wait_ext)\z/),
                   Chokepoints::Site.new(glob: 'liberx/backend/fiasco/console_warn.c', permits: /\Al4_ipc\z/),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/call.h'),
                   Chokepoints::Site.new(glob: 'test/guest/native_space/raw_gate.h', permits: /\Al4_ipc_wait\z/)],
           seed: { 'liberx/backend/fiasco/service.c' => "void f(void) { l4_ipc_reply_and_wait_ext(0, 0, 0, 0, 0); }\n",
                   'liberx/backend/fiasco/thread.c' => "void f(void) { l4_ipc_wait(0, 0, 0); }\n",

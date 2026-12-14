@@ -18,7 +18,7 @@ module Erx
   module NativeSyscallFuzzFuzz
     ROOT = File.expand_path('../..', __dir__)
     SEED = 0x5eed
-    SAMPLE = ["erx: sysfuzz: seed #{format('%016x', SEED)} rounds 2 threads 2\r\n",
+    SAMPLE = ["erx: sysfuzz: seed #{format('%016x', SEED)} rounds 2 threads 2 draw 00000000000d4a3e\r\n",
               "erx: sysfuzz: task 1 starts 0 0\r\n",
               "erx: sysfuzz: task 1 ended stop calls 0+100 0+90 utcb ok\r\n",
               "erx: sysfuzz: task 2 starts 100 90\r\n",
@@ -32,11 +32,11 @@ module Erx
               "erx: sysfuzz: verdict missing self 10\r\n", "erx: sysfuzz: done\r\n"].join.b.freeze
     # Bytes the mutations insert: the grammar's own, so mutants stay near it.
     TOKENS = ['erx: sysfuzz: ', 'round ', 'task ', ' ended ', ' calls ', '+', ' 1+1', ' memory root ', ' utcb ', 'ok', 'CHANGED', 'unknown',
-              'reach ', ' neighbour ', 'FAILED ', 'ok 0', 'verdict ', 'done', 'stopped: ', ' threads ', ' starts ', ' replay',
+              'reach ', ' neighbour ', 'FAILED ', 'ok 0', 'verdict ', 'done', 'stopped: ', ' threads ', ' draw ', ' starts ', ' replay',
               'thread 0 ', ',', 'found ', 'sysfuzz finding', "\n",
               "\r\n", "\n", '18446744073709551616', '0', ' 64 ', 'self', 'seed '].map(&:b).freeze
 
-    RECORD = "sysfuzz finding\nseed 0000000000005eed\nfound round 2: the neighbour 12; tasks 3 to 4\nthread 0 0+100,103+5\nthread 1 0+0\n".b.freeze
+    RECORD = "sysfuzz finding\nseed 0000000000005eed\ndraw 00000000000d4a3e\nfound round 2: the neighbour 12; tasks 3 to 4\nthread 0 0+100,103+5\nthread 1 0+0\n".b.freeze
     REPLAYED = NativeSyscallFuzz::Record.parse(RECORD)
 
     module_function
@@ -68,8 +68,9 @@ module Erx
           # A typed refusal is the reader's answer to a line out of its grammar.
         end
         replay = random.rand(2).zero?
-        bytes = bytes.sub('threads 2', 'threads 2 replay') if replay
-        outcome = NativeSyscallFuzz.judge(bytes, rounds: 2, threads: 2, names: names, seed: SEED, cell: 'fuzz', path: 'serial.log',
+        bytes = bytes.sub('draw 00000000000d4a3e', 'draw 00000000000d4a3e replay') if replay
+        outcome = NativeSyscallFuzz.judge(bytes, rounds: 2, threads: 2, names: names, seed: SEED, draw: '00000000000d4a3e', cell: 'fuzz',
+                                                 path: 'serial.log',
                                                  replayed: replay ? REPLAYED : nil)
         raise "judge answered #{outcome.class}" unless outcome.is_a?(NativeSyscallFuzz::Outcome)
 

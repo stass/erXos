@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'digest'
 require 'fileutils'
 require_relative 'abi'
 require_relative 'boot_image'
@@ -50,6 +51,11 @@ module Erx
     # campaign"): one Record a file, NAME.txt, which every run replays before it fuzzes.
     CORPUS = "#{GUEST}/corpus"
     CORPUS_NAME = /\A[a-z0-9][a-z0-9-]{0,62}\.txt\z/
+    # The draw's sources: the generator, the limits and operation tables the program gives
+    # it, and how the program makes a drawn call, which together decide what call a seed,
+    # a thread and an index make (limits.h). Their hash, the draw, is printed in the seed line and kept by a record,
+    # whose replay under another draw would make other calls.
+    DRAW_SOURCES = %w[call.h gen.c gen.h limits.h ops.h].map { |name| "#{GUEST}/#{name}" }.freeze
     # A corpus record's replay makes its calls again in each of this many rounds.
     CORPUS_ROUNDS = 2
 
@@ -67,12 +73,13 @@ module Erx
     # 'negative' or the status it ended with; root_memory and neighbour_memory are :ok,
     # :changed, or for the neighbour's :unknown when it did not answer.
     Round = Data.define(:number, :tasks, :neighbour, :root_memory, :neighbour_memory)
-    # The run's lines read whole. replay is whether the seed line says the run replays a
+    # The run's lines read whole. draw is the seed line's, the hash of the guest's draw
+    # sources it was built from. replay is whether the seed line says the run replays a
     # record. tasks holds the tasks after the last round's line, the one started and not
     # ended among them; reach maps [surface, op] to its count; verdict is :complete or
     # [surface, op]; stopped is the root's reason, or nil.
     # nexts is where each thread's next task starts, as the guest carries it.
-    Report = Data.define(:seed, :rounds_asked, :threads, :replay, :tasks, :task_count, :nexts, :rounds, :reach, :verdict, :done,
+    Report = Data.define(:seed, :rounds_asked, :threads, :draw, :replay, :tasks, :task_count, :nexts, :rounds, :reach, :verdict, :done,
                          :stopped)
     # What a run found: findings are the kernel's, failures the campaign's; records holds
     # a Record for each finding, of the calls of the round or of the tasks it names.
@@ -109,7 +116,7 @@ module Erx
 
     NUMBER = '(?:0|[1-9][0-9]{0,19})'
     LINE = /\Aerx: sysfuzz: (?<body>.*?)\r?\z/n
-    SEED_LINE = /\Aseed (?<seed>[0-9a-f]{16}) rounds (?<rounds>[1-9][0-9]{0,6}) threads (?<threads>[1-9][0-9]?)(?<replay> replay)?\z/n
+    SEED_LINE = /\Aseed (?<seed>[0-9a-f]{16}) rounds (?<rounds>[1-9][0-9]{0,6}) threads (?<threads>[1-9][0-9]?) draw (?<draw>[0-9a-f]{16})(?<replay> replay)?\z/n
     STARTS_LINE = /\Atask (?<number>#{NUMBER}) starts (?<firsts>#{NUMBER}(?: #{NUMBER}){0,98})\z/n
     TASK_LINE = /\Atask (?<number>#{NUMBER}) ended (?<ended>fault|exit|stop|refused) calls (?<calls>#{NUMBER}\+#{NUMBER}(?: #{NUMBER}\+#{NUMBER}){0,98}) utcb (?<utcb>ok|CHANGED)\z/n
     ROUND_LINE = /\Around (?<number>#{NUMBER}) neighbour (?:ok 0|FAILED (?<why>timeout|negative|[1-9][0-9]{0,18})) memory root (?<root>ok|CHANGED) neighbour (?<other>ok|CHANGED|unknown)\z/n
@@ -165,6 +172,16 @@ module Erx
       fuzz.call.after_corpus(replays)
     end
 
+    # The tree's draw: the first 64 bits of the SHA-256 of DRAW_SOURCES, each its path,
+    # its length and its bytes, as sixteen lowercase hexadecimal digits.
+    def draw(root)
+      digest = DRAW_SOURCES.each_with_object(Digest::SHA256.new) do |name, sha|
+        bytes = File.binread(File.join(root, name))
+        sha << "#{name}\0#{bytes.bytesize}\0" << bytes
+      end
+      digest.hexdigest[0, 16]
+    end
+
     # The guest's round length, from share.h, and the rounds a budget of seconds buys.
     def rounds_for(root, seconds:)
       match = File.binread(File.join(root, GUEST, 'share.h')).match(/^#define SYSFUZZ_ROUND_MS\s+([1-9][0-9]*)u$/n)
@@ -217,7 +234,7 @@ module Erx
       lines.each_with_index.reduce(empty_report) { |report, (body, index)| take(report, body, index, names) }.then { |report| finish(report) }
     end
 
-    def empty_report = Report.new(seed: nil, rounds_asked: nil, threads: nil, replay: false, tasks: [].freeze, task_count: 0, nexts: nil,
+    def empty_report = Report.new(seed: nil, rounds_asked: nil, threads: nil, draw: nil, replay: false, tasks: [].freeze, task_count: 0, nexts: nil,
                                   rounds: [].freeze, reach: {}.freeze, verdict: nil, done: false, stopped: nil)
 
     # The report with one more line, which must come where it does.
@@ -229,7 +246,7 @@ module Erx
       in SEED_LINE if index.zero?
         match = SEED_LINE.match(body)
         threads = number(match[:threads])
-        report.with(seed: match[:seed], rounds_asked: number(match[:rounds]), threads: threads, replay: !match[:replay].nil?,
+        report.with(seed: match[:seed], rounds_asked: number(match[:rounds]), threads: threads, draw: match[:draw], replay: !match[:replay].nil?,
                     nexts: Array.new(threads, 0).freeze)
       in STARTS_LINE if report.verdict.nil? && report.reach.empty? && running(report).nil?
         take_starts(report, STARTS_LINE.match(body))
@@ -330,8 +347,9 @@ module Erx
     # Judges a run: the kernel's findings and the campaign's failures, as an Outcome, with
     # a record of each finding's calls. ended is how QEMU ended when it did not reach the
     # done line, or nil. replayed is the record a replay ran, whose lists the task lines
-    # count calls of, or nil for a fuzz run.
-    def judge(serial, rounds:, threads:, names:, seed:, cell:, path:, ended: nil, replayed: nil)
+    # count calls of, or nil for a fuzz run. draw is the tree's (NativeSyscallFuzz.draw), which the
+    # seed line must print: an image built from other draw sources made other calls.
+    def judge(serial, rounds:, threads:, names:, seed:, draw:, cell:, path:, ended: nil, replayed: nil)
       frame = CrashFrame.read(serial)
       stop = ("kernel stop: #{CrashFrame.report(frame).join(' / ')}" unless frame.status == :absent)
       report, failures = begin
@@ -353,9 +371,12 @@ module Erx
         named = tasks_named(report.tasks)
         ["#{text}; #{named}", report.tasks, "#{kind}; #{named}"]
       end
-      failures.concat(campaign_failures(report, rounds: rounds, threads: threads, seed: seed, replay: !replayed.nil?))
-      # A seed line of other threads than asked is a failure already, and its tasks name no thread of the record.
-      records = report.threads == threads ? found.filter_map { |_text, tasks, kind| Record.of_tasks(seed: seed, threads: threads, tasks: tasks, found: kind, replayed: replayed) } : []
+      failures.concat(campaign_failures(report, rounds: rounds, threads: threads, seed: seed, draw: draw, replay: !replayed.nil?))
+      # A seed line of other threads or another draw than asked is a failure already, and its tasks name no
+      # thread of the record, or calls the tree would not make again.
+      records = report.threads == threads && report.draw == draw ? found.filter_map do |_text, tasks, kind|
+        Record.of_tasks(seed: seed, threads: threads, draw: report.draw, tasks: tasks, found: kind, replayed: replayed)
+      end : []
       Outcome.new(seed: seed, cell: cell, serial: path, findings: found.map(&:first), failures: failures, report: report,
                   records: records.freeze)
     end
@@ -386,11 +407,12 @@ module Erx
     end
 
     # Whether a replay's outcome finds what the record found. Only a run whose seed line
-    # says it replayed the record's seed with its threads counts: a boot that never started
+    # says it replayed the record's seed with its threads and draw counts: a boot that never started
     # the guest, or ran another run, ends as a "hang or end" that replayed nothing.
     def reproduces(record, outcome)
       report = outcome.report
-      return false unless report&.replay && report.seed == format('%016x', record.seed) && report.threads == record.threads
+      return false unless report&.replay && report.seed == format('%016x', record.seed) && report.threads == record.threads &&
+                          report.draw == record.draw
 
       kind = finding_kind(record.found)
       outcome.findings.any? { |text| finding_kind(text) == kind }
@@ -413,11 +435,12 @@ module Erx
     end
 
     # The campaign's failures; a replay's few calls need not reach every operation or call from every thread.
-    def campaign_failures(report, rounds:, threads:, seed:, replay:)
+    def campaign_failures(report, rounds:, threads:, seed:, draw:, replay:)
       unreached = report.reach.select { |_key, count| count.zero? }.keys.map { |key| key.join(' ') }
       [("the root stopped: #{report.stopped}" if report.stopped),
        ("the seed line says #{report.seed}" unless report.seed == format('%016x', seed)),
        ("the seed line says #{report.threads} threads, not #{threads}" unless report.threads == threads),
+       ("the seed line says draw #{report.draw}, not the tree's #{draw}" unless report.draw == draw || report.stopped),
        ("the seed line says replay #{report.replay}, not #{replay}" unless report.replay == replay || report.stopped),
        *(replay ? [] : idle_threads(report).map { |thread| "thread #{thread} made no call" }),
        ("#{report.rounds.size} rounds, not #{rounds}" unless report.rounds.size == rounds),
@@ -427,20 +450,21 @@ module Erx
        ('no done line' unless report.done)].compact
     end
 
-    RECORD_TEXT = /\Asysfuzz finding\nseed (?<seed>[0-9a-f]{16})\nfound (?<found>[ -~]{1,300})\n(?<threads>(?:thread [0-9] [0-9+,]{3,4096}\n){1,9})\z/n
+    RECORD_TEXT = /\Asysfuzz finding\nseed (?<seed>[0-9a-f]{16})\ndraw (?<draw>[0-9a-f]{16})\nfound (?<found>[ -~]{1,300})\n(?<threads>(?:thread [0-9] [0-9+,]{3,4096}\n){1,9})\z/n
     RECORD_THREAD = /\Athread (?<thread>[0-9]) (?<word>[0-9]{1,19}\+[0-9]{1,19}(?:,[0-9]{1,19}\+[0-9]{1,19})*)\z/n
 
-    # A finding's record: the run's seed, its threads, and each thread's calls in the
+    # A finding's record: the run's seed, its threads, the draw the guest made its calls
+    # with (NativeSyscallFuzz.draw), and each thread's calls in the
     # order that thread made them, as runs [first, count] of gen.c's indices; found is
     # what the run found (docs/design-fiasco.md, "The system-call fuzz campaign"). Its text
     # is lines of the grammar below, its replay the command line's list words.
-    Record = Data.define(:seed, :threads, :calls, :found) do
+    Record = Data.define(:seed, :threads, :draw, :calls, :found) do
       # The list word of one thread: FIRST+COUNT runs joined by commas, 0+0 for none.
       def self.list_word(runs) = runs.empty? ? '0+0' : runs.map { |first, count| "#{first}+#{count}" }.join(',')
 
       # The record of the tasks' calls, in a fuzz run their numbers, in a replay the
       # replayed record's calls at those numbers; nil for no tasks.
-      def self.of_tasks(seed:, threads:, tasks:, found:, replayed:)
+      def self.of_tasks(seed:, threads:, draw:, tasks:, found:, replayed:)
         return nil if tasks.empty?
 
         calls = (0...threads).map do |thread|
@@ -448,7 +472,7 @@ module Erx
           count = tasks.sum { |task| task.calls.fetch(thread).last }
           replayed ? Runs.take(replayed.calls.fetch(thread), first, count) : Runs.normal([[first, count]])
         end
-        new(seed: seed, threads: threads, calls: calls.freeze, found: found)
+        new(seed: seed, threads: threads, draw: draw, calls: calls.freeze, found: found)
       end
 
       # A record from its text, which must be the grammar's whole, each thread once in order.
@@ -460,11 +484,11 @@ module Erx
 
           Runs.normal(words[:word].split(',').map { |run| run.split('+').map { |text| NativeSyscallFuzz.number(text) } })
         end
-        new(seed: Integer(match[:seed], 16), threads: calls.size, calls: calls.freeze, found: match[:found])
+        new(seed: Integer(match[:seed], 16), threads: calls.size, draw: match[:draw], calls: calls.freeze, found: match[:found])
       end
 
       def text
-        ["sysfuzz finding\n", format("seed %016x\n", seed), "found #{found}\n",
+        ["sysfuzz finding\n", format("seed %016x\n", seed), "draw #{draw}\n", "found #{found}\n",
          *calls.each_with_index.map { |runs, thread| "thread #{thread} #{Record.list_word(runs)}\n" }].join
       end
 
@@ -625,6 +649,7 @@ module Erx
           raise Error, "a task runs 1 to #{NativeSyscallFuzz.threads_max(@source)} threads, not #{threads.inspect}"
         end
 
+        refuse_other_draw(record) if record
         command_line = NativeSyscallFuzz.command_line(seed, rounds, threads, record: record)
         limit = ABI::Codec.new(ABI::Generator.plan(root: @root).schema).constant('boot_strings_max')
         raise Error, "the command line takes #{command_line.bytesize} bytes, past the boot's #{limit}" if command_line.bytesize > limit
@@ -639,9 +664,22 @@ module Erx
         ended = boot(image: image, accel: accel, cpus: cpus, command_line: command_line, rounds: rounds, directory: directory)
         serial = Qemu.serial_log(directory)
         outcome = NativeSyscallFuzz.judge(File.binread(serial), rounds: rounds, threads: threads, names: NativeSyscallFuzz.surfaces(@source),
-                                                                seed: seed, cell: cell, path: serial, ended: ended, replayed: record)
+                                                                seed: seed, draw: NativeSyscallFuzz.draw(@source), cell: cell, path: serial, ended: ended, replayed: record)
         write_records(outcome, findings) if findings
         outcome
+      end
+
+      # A record's calls are what its draw made of its indices; the tree's draw would make
+      # others, so its replay could pass without the calls that found it.
+      def refuse_other_draw(record)
+        draw = NativeSyscallFuzz.draw(@source)
+        return if record.draw == draw
+
+        raise Error, "the record of seed #{format('%016x', record.seed)} was drawn by draw #{record.draw}, and this tree's " \
+                     "#{DRAW_SOURCES.join(', ')} make draw #{draw}, which would replay other calls: re-record it: remove it, " \
+                     'find its defect again with this tree on a kernel that has it (the syscall_fuzz_full suite, or ' \
+                     'Run.new(seeded: true) for the seeded kernel, with findings:), shrink the finding with ' \
+                     'tools/syscall_fuzz_minimize.rb (--seeded for the seeded kernel) and commit it under the old name'
       end
 
       # Each record into its own file, named by the seed, the cell and the time.
@@ -676,7 +714,8 @@ module Erx
         native = NativeRoot.new(root: @root, source: @source, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
                                 fiasco: fiasco)
         program = native.build_task(name: 'syscall-fuzz', sources: PROGRAM_SOURCES, directory: File.join(@build, 'program'), flags: FLAGS)
-        root_task = native.build(name: 'syscall-fuzz-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'), flags: FLAGS)
+        root_task = native.build(name: 'syscall-fuzz-root', sources: ROOT_SOURCES, directory: File.join(@build, 'root'),
+                                 flags: [*FLAGS, "-DSYSFUZZ_DRAW=UINT64_C(0x#{NativeSyscallFuzz.draw(@source)})"])
         BootImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, kernel: kernel)
                  .build(directory: File.join(@build, 'image'), stand_in_root: root_task, programs: { PROGRAM_PATH => program })
       end

@@ -12,4 +12,5 @@ item(id: :system_call_fuzz_corpus_record_names_no_generator, title: "System-call
     """).
   see(target: "docs/design-fiasco.md#verification").
   tag(name: :bug).
+  closed(as: :done, note: "a record keeps its draw, the hash of call.h, gen.c, gen.h, limits.h and ops.h (call.h, how the program makes a drawn call, and limits.h, the limits, both moved out of program.c), which the build passes to the root as SYSFUZZ_DRAW and the seed line prints; Run#run refuses a replay of another draw before it boots, with how to re-record it (test_a_replay_of_a_record_another_draw_made_is_refused), and test/guest/syscall_fuzz/corpus/send-items-past-the-bound.txt is re-recorded, shrunk from a seeded campaign finding, under draw 440bded50119e8df").
 }

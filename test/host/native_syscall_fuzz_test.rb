@@ -16,6 +16,7 @@ class NativeSyscallFuzzTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   SEED = 0x5eed
   THREADS = 2
+  DRAW = '00000000000d4a3e'
   NAMES = Erx::NativeSyscallFuzz.surfaces(ROOT)
   OPS = { 'any' => 2, 'irq' => 5, 'semaphore' => 2, 'gate' => 2, 'empty' => 2, 'wait' => 4, 'self' => 11 }.freeze
 
@@ -40,7 +41,7 @@ class NativeSyscallFuzzTest < Minitest::Test
     reach = OPS.flat_map do |surface, ops|
       (0...ops).map { |op| "erx: sysfuzz: reach #{surface} #{op} #{[surface, op] == zero ? 0 : op + 1}\r\n" }
     end
-    ["boot lines\r\n", "erx: sysfuzz: seed #{format('%016x', SEED)} rounds #{rounds} threads #{THREADS}#{' replay' if replay}\r\n",
+    ["boot lines\r\n", "erx: sysfuzz: seed #{format('%016x', SEED)} rounds #{rounds} threads #{THREADS} draw #{DRAW}#{' replay' if replay}\r\n",
      *(1..rounds).flat_map do |number|
        [*tasks(number, idle: idle, replay: replay, utcb: utcb), round(number, neighbour: neighbour.fetch(number, 'ok 0'),
                                                                      memory: memory.fetch(number, 'root ok neighbour ok'))]
@@ -49,7 +50,7 @@ class NativeSyscallFuzzTest < Minitest::Test
   end
 
   def judge(text, rounds: 2, threads: THREADS, ended: nil, replayed: nil)
-    Erx::NativeSyscallFuzz.judge(text, rounds: rounds, threads: threads, names: NAMES, seed: SEED, cell: 'hvf-1cpu',
+    Erx::NativeSyscallFuzz.judge(text, rounds: rounds, threads: threads, names: NAMES, seed: SEED, draw: DRAW, cell: 'hvf-1cpu',
                                        path: 'serial.log', ended: ended, replayed: replayed)
   end
 
@@ -113,6 +114,13 @@ class NativeSyscallFuzzTest < Minitest::Test
 
   def test_the_threads_asked_are_the_threads_run
     assert_includes judge(serial, threads: 4).failures, 'the seed line says 2 threads, not 4'
+  end
+
+  def test_a_run_of_another_draw_fails_and_keeps_no_record
+    outcome = judge(serial(neighbour: { 2 => 'FAILED 11' }).sub("draw #{DRAW}", 'draw 00000000000d4a3f'))
+
+    assert_includes outcome.failures, "the seed line says draw 00000000000d4a3f, not the tree's #{DRAW}"
+    assert_empty outcome.records
   end
 
   def test_an_operation_no_input_reached_fails_the_run
@@ -211,7 +219,7 @@ class NativeSyscallFuzzTest < Minitest::Test
 
   # A replay's task lines count calls of the replayed lists, which the record maps back to indices.
   def test_a_replay_s_finding_records_the_replayed_calls
-    replayed = Fuzz::Record.new(seed: SEED, threads: 2, calls: [[[100, 5], [200, 20]], [[7, 14]]], found: 'the neighbour 11')
+    replayed = Fuzz::Record.new(seed: SEED, draw: DRAW, threads: 2, calls: [[[100, 5], [200, 20]], [[7, 14]]], found: 'the neighbour 11')
     outcome = judge(serial(replay: true, neighbour: { 1 => 'FAILED 11' }), replayed: replayed)
 
     assert_empty outcome.failures
@@ -228,7 +236,7 @@ class NativeSyscallFuzzTest < Minitest::Test
     assert_equal [[0, 15]], Fuzz::Runs.normal([[0, 10], [10, 5], [30, 0]])
   end
 
-  RECORD = "sysfuzz finding\nseed 0000000000005eed\nfound the neighbour 11\nthread 0 1+2,5+1\nthread 1 0+0\n"
+  RECORD = "sysfuzz finding\nseed 0000000000005eed\ndraw 00000000000d4a3e\nfound the neighbour 11\nthread 0 1+2,5+1\nthread 1 0+0\n"
 
   def test_a_record_out_of_its_grammar_is_refused
     assert_equal [[[1, 2], [5, 1]], []], Fuzz::Record.parse(RECORD).calls
@@ -240,7 +248,7 @@ class NativeSyscallFuzzTest < Minitest::Test
 
   # A stand-in for the replay: the finding needs thread 0's call 3 and thread 1's call 57, in that order.
   def test_the_minimizer_drops_every_call_the_finding_does_not_need
-    record = Fuzz::Record.new(seed: SEED, threads: 3, calls: [[[0, 40]], [[50, 30]], [[0, 9]]], found: 'the neighbour 11')
+    record = Fuzz::Record.new(seed: SEED, draw: DRAW, threads: 3, calls: [[[0, 40]], [[50, 30]], [[0, 9]]], found: 'the neighbour 11')
     needs = lambda do |candidate|
       indices = candidate.calls.map { |runs| runs.flat_map { |first, count| (first...first + count).to_a } }
       indices.fetch(0).include?(3) && (indices[1] || []).include?(57)
@@ -292,7 +300,7 @@ class NativeSyscallFuzzTest < Minitest::Test
     assert_includes error.message, 'does not reproduce'
   end
 
-  CORPUS_RECORD = "sysfuzz finding\nseed 0000000000005eed\nfound round 2: the neighbour 12; tasks 3 to 4\nthread 0 0+100,103+5\nthread 1 0+0\n"
+  CORPUS_RECORD = "sysfuzz finding\nseed 0000000000005eed\ndraw 00000000000d4a3e\nfound round 2: the neighbour 12; tasks 3 to 4\nthread 0 0+100,103+5\nthread 1 0+0\n"
 
   # A tree whose corpus holds files, each name mapped to its text, beside the guest's share.h.
   def with_corpus(files)
@@ -346,11 +354,35 @@ class NativeSyscallFuzzTest < Minitest::Test
     end
   end
 
-  # The committed corpus reads whole, and each record names threads the guest can run.
+  # A record names the draw that made its calls (the hash of the generator's and the
+  # limits' sources), and a replay under another draw would make other calls, so it is
+  # refused before any boot with how to re-record the record; an edit of the program
+  # outside the limits, such as the neighbour's seeded write, keeps the draw. Seeded
+  # fault: a replay that does not compare the draws (the runner stand-in fails on first use).
+  def test_a_replay_of_a_record_another_draw_made_is_refused
+    record = Fuzz::Record.parse(CORPUS_RECORD.sub(DRAW, Fuzz.draw(ROOT)))
+    Dir.mktmpdir do |source|
+      guest = File.join(source, Fuzz::GUEST)
+      FileUtils.mkdir_p(File.dirname(guest))
+      FileUtils.cp_r(File.join(ROOT, Fuzz::GUEST), File.dirname(guest))
+      File.write(File.join(guest, 'program.c'), "#{File.read(File.join(guest, 'program.c'))}\n/* outside the limits */\n")
+      assert_equal Fuzz.draw(ROOT), Fuzz.draw(source), 'an edit outside the limits changed the draw'
+      File.write(File.join(guest, 'gen.c'), "#{File.read(File.join(guest, 'gen.c'))}\n/* a changed generator */\n")
+      run = Fuzz::Run.new(root: source, runner: Object.new, platform: Object.new)
+      error = assert_raises(Erx::Error) { run.replay(record, accel: 'hvf', rounds: 1, build: false) }
+      assert_includes error.message, 're-record'
+    end
+  end
+
+  # The committed corpus reads whole, and each record names threads the guest can run and
+  # the tree's draw, so every run replays it rather than refusing it.
   def test_the_committed_corpus_reads
     corpus = Fuzz.corpus(ROOT)
 
     refute_empty corpus
-    corpus.each { |name, record| assert_includes 1..Fuzz.threads_max(ROOT), record.threads, name }
+    corpus.each do |name, record|
+      assert_includes 1..Fuzz.threads_max(ROOT), record.threads, name
+      assert_equal Fuzz.draw(ROOT), record.draw, "#{name} was drawn by another draw: re-record it"
+    end
   end
 end

@@ -5548,7 +5548,15 @@ and makes them again every round, and the minimizer drops whole threads, then ev
 each thread's calls, keeping each drop whose replay still finds what the record found.
 `ruby tools/syscall_fuzz_minimize.rb RECORD` runs it on a record the full suite wrote, once a replay of
 the whole record has found it again; a replay counts only when its seed line names the record's
-seed and threads. No
+seed, threads and draw. A record's indices mean the calls one generator drew within one set of
+limits, so a record also keeps its draw: the first 64 bits of the SHA-256 of the guest's draw
+sources (`gen.c`, `gen.h`, the limits of `limits.h`, the operation tables of `ops.h` and `call.h`,
+which makes each drawn call), which the build derives and the root prints in its seed line. A
+replay of a record whose draw is not the tree's is refused before it boots, with how to re-record
+it, since it would make other calls and could pass without the ones that found its defect. The draw hashes those sources rather than the
+preprocessed program, so an edit elsewhere in the guest or in a header it includes leaves every
+record valid, at the cost that a change to a constant those sources take from a header
+(`erx/abi.h`, `root_layout.h` or Fiasco's) moves calls without changing the draw. No
 memory outside the domain changed is checked through canaries: pages of the root's own and pages of
 the neighbour's own, which each fills with a pattern before a round and finds unchanged after it,
 and the root's service thread's UTCB past its message registers, where every fuzz task's gate

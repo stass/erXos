@@ -17,15 +17,17 @@ require_relative 'lib/erx/qemu_cells'
 
 root = File.expand_path('..', __dir__)
 options = { accel: Erx::QemuCells::LOCAL_ACCELERATOR, cpus: 1, rounds: Erx::NativeSyscallFuzz::CORPUS_ROUNDS, jobs: 4, build: true }
+seeded = false
 output = nil
 parser = OptionParser.new do |flags|
   flags.banner = 'Usage: ruby tools/syscall_fuzz_minimize.rb [--accel ACCEL] [--cpus N] [--rounds N] [--jobs N] ' \
-                 '[--no-build] [--output OUTPUT] RECORD'
+                 '[--no-build] [--seeded] [--output OUTPUT] RECORD'
   flags.on('--accel ACCEL', %w[hvf tcg], 'The accelerator each replay boots under (hvf)') { |value| options[:accel] = value }
   flags.on('--cpus N', Integer, 'The CPUs each replay boots with (1)') { |value| options[:cpus] = value }
   flags.on('--rounds N', Integer, "The rounds each replay makes its calls in (#{options[:rounds]})") { |value| options[:rounds] = value }
   flags.on('--jobs N', Integer, 'Parallel build jobs (4)') { |value| options[:jobs] = value }
   flags.on('--no-build', 'Boot the kernel already built') { options[:build] = false }
+  flags.on('--seeded', 'Replay on the kernel built with the seeded defect (NativeSyscallFuzz::KERNEL_SEED)') { seeded = true }
   flags.on('--output OUTPUT', 'Where the minimized record goes') { |value| output = value }
   flags.on('--help') { puts flags; exit 0 }
 end
@@ -41,7 +43,7 @@ begin
   record = Erx::NativeSyscallFuzz::Record.parse(File.binread(ARGV.first))
   # OUTPUT is written once before the first boot, so a path it cannot take fails before the replays.
   File.write(output, '') if output
-  minimal = Erx::NativeSyscallFuzz::Run.new(root: root).minimize(record, **options, log: ->(line) { Erx::Terminal.puts(line) })
+  minimal = Erx::NativeSyscallFuzz::Run.new(root: root, seeded: seeded).minimize(record, **options, log: ->(line) { Erx::Terminal.puts(line) })
   if output
     File.write(output, minimal.text)
   else
