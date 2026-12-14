@@ -1219,18 +1219,24 @@ no address until a plan writes it ([Directories](#directories)). A
 regular file's data block is held the same way, in the same map of the
 epoch's **dirty file blocks**, which only `put_block/3` adds to: a
 write makes each block it covers dirty, its value the block's 4 KiB,
-built once by the write's merge of the request's bytes over the
-block's current bytes, so it refers into no larger binary and the
-dirty state counts it exactly. Everything else follows:
+which the write's **merge** builds afresh from the request's bytes over
+the block's current bytes, one 4 KiB copy for each block of each write,
+so it refers into no larger binary and the dirty state counts it
+exactly. The merge alone builds a data block's value, and the drain
+below alone joins values into the bytes of a request. Everything else
+follows:
 
 * **A write writes nothing.** It is one step: it merges into each
   block's dirty value when the block is dirty, and otherwise over its
   old bytes, read as [Operations](#operations) says; makes the node
-  holding each slot dirty, as it must for a hole's `NEW_ADDR`, so a
-  later drain adds no node to the charge; and raises the size and sets
-  the times. A rewrite of a block already dirty replaces its value and
-  adds nothing to the charge. The step allocates no block and sends no
-  request; the room rule admits it as any step.
+  holding each slot dirty, whether the slot holds a hole, whose
+  `NEW_ADDR` needs it, or an address, so a later drain adds no node to
+  the charge; and raises the size and sets the times. A rewrite
+  of a block already dirty replaces its value and adds nothing to the
+  charge. The step allocates no block and sends no request; the room
+  rule admits it as any step, on the charge of the state it leaves, its
+  data blocks and every node it makes dirty counted alike
+  ([Operations](#operations)).
 * **One plan part writes dirty data blocks, the drain.** It gives each
   dirty data block it covers the warm data log's next address, in file
   order, by inode and then by block, and sets the slot to it with
@@ -1256,9 +1262,13 @@ dirty state counts it exactly. Everything else follows:
   dirty block past the size leaves the state with its slot, its
   `NEW_ADDR` and the count that came with it taken back by `set_slot`;
   and a freed node's dirty blocks leave with the node, as a freed
-  directory node's dentry blocks do. So a file written and unlinked
-  within an epoch writes no data, and a block a truncate cuts is never
-  read again after an extension, which reads zeros there.
+  directory node's dentry blocks do. So a block freed before its first
+  drain is never written: a temporary file whose last link and last
+  open both go before a drain writes no data, while one held open after
+  its unlink stays live, as every open file does
+  ([Fills and change reports](#fills-and-change-reports)), and its
+  blocks drain as any file's. A block a truncate cuts is never read
+  again after an extension, which reads zeros there.
 * **A read reads a dirty block as its value.** The view answers a slot
   that holds a dirty block with the block's bytes, before its address,
   as it answers a dirty dentry block, so a read sees every write the
@@ -1269,10 +1279,16 @@ dirty state counts it exactly. Everything else follows:
   dirty block has none, so the cache never holds one: a drain's blocks
   enter it as every write's do, and the entry at the old address, which
   the view no longer reaches, leaves by its age.
-* **`NEW_ADDR` never reaches the medium from erXos's writes.** Every
-  checkpoint and every record drains the blocks it covers before it
-  writes the nodes that hold their slots, so no node erXos writes holds
-  `NEW_ADDR`, and replay still refuses one in a chain ([Replay](#replay)).
+* **No reservation of a dirty block reaches the medium.** A slot holds
+  `NEW_ADDR` for a dirty block only in memory: every checkpoint and
+  every record drains the blocks it covers before it writes the nodes
+  that hold their slots, so no node erXos writes holds a `NEW_ADDR` that
+  one of its dirty blocks put there. A `NEW_ADDR` another writer left, in
+  a checkpointed slot or in a Linux chain that replay takes
+  ([Replay](#replay)), is a slot with no dirty block: it reads as zeros,
+  a node erXos writes for another change keeps it as it found it, and a
+  write over it makes the block dirty as over a hole, its count already
+  taken, so the next drain gives it an address.
 * **The cleaner needs no rule.** A block whose slot also holds a dirty
   value is still live by its slot ([The cleaner](#the-cleaner)), so a
   cleaning step moves its old bytes, and the drain later replaces them:
@@ -1377,9 +1393,15 @@ one step, so a checkpoint sees it whole or not at all.
 write covers, merges the request's bytes into each, makes each dirty
 with `put_block/3`, raises `i_size` and sets the times; a drain writes
 the blocks later ([Dirty file blocks](#dirty-file-blocks)). A write
-covers at most 64 blocks, so a step adds at most 64 to the epoch's
-charge, and one past them is answered short. A checkpoint between two
-requests commits every write answered before it, whole.
+covers at most 64 blocks, and one past them is answered short. The
+room rule admits the write on the charge of the state it leaves
+([The room rule](#the-room-rule)), which counts every block the step
+makes dirty: at most 64 data blocks, the inode, the at most two direct
+nodes that 64 consecutive slots span, and the indirect nodes that a
+new path to them makes or changes, at most three (the indirect node
+above a direct node that is new, and a new double indirect node with
+its first indirect node), so at most 70 blocks. A checkpoint between
+two requests commits every write answered before it, whole.
 
 What a write reads of the file's old data is the least the merge
 needs: the old block of a partial first or last block whose bytes it
@@ -2224,7 +2246,11 @@ count of segments in them is of sections, the logs' unit:
   (the node and the two indirect nodes a new path can need) and eight for
   each dentry mark in it (the parent's dentry blocks, nodes and inode
   when its directory grows a level, and the entry and inode of a name it
-  replaces). The charge stays within 512 blocks: a step that would pass
+  replaces). The charge is counted from the state, never declared by a
+  step, so a step's share is whatever the state it leaves holds beyond
+  the state before: a write's data blocks and every node it makes dirty
+  alike ([Operations](#operations)). The charge stays within 512
+  blocks: a step whose state would pass
   it first waits for the **room rule's drain**, a step of the volume's
   own that writes every dirty data block and leaves the charge its
   nodes, dentry blocks and chain share, and waits for a checkpoint when
@@ -2233,7 +2259,9 @@ count of segments in them is of sections, the logs' unit:
   each block's write made the node holding its slot dirty already. So any checkpoint, a running one or a
   mount's after a cut, writes at most 512 blocks into the logs, and,
   since a section holds at least 512, no log takes more than one free
-  section for them.
+  section for them. The same holds for every plan that writes within
+  the charge, a drain and a record among them: it takes at most one
+  free section in each log it writes.
 * **`need(State)`**, which the checkpoint planner answers, is the larger
   of the free sections the next checkpoint takes, from the written logs'
   free tails and the blocks the charge puts in each, and the free
@@ -2331,16 +2359,27 @@ One step moves the live blocks of one segment of the victim, at most 512
 blocks, whatever the section's size, so requests run between steps. Cost-benefit victim choice for background cleaning ([R 84]) is
 left for a measurement to ask for ([Performance](#performance)).
 
-**Why a victim exists.** No step but a cleaning step or a checkpoint
-takes more than one free section: a write takes none, and a drain's
-blocks and a record's are held within the charge. So when the rule refuses such a step,
+**Why a victim exists.** Every plan but a cleaning step or a
+checkpoint writes within the charge, so it takes at most one free
+section in each log it writes ([The room rule](#the-room-rule)). A
+write takes none, and the room rule's drain writes the warm data log
+alone, so at most one. A record writes its data blocks to the warm data
+log and its nodes to the warm node log, so it takes two when both
+logs' free tails run out, and the rule admits it only when it leaves
+`need + 2` after both; but a record the rule refuses never waits for
+the cleaner, since its `fsync` takes a checkpoint instead, which `need`
+covers. So every step that waits for the cleaner takes at most one
+free section, and when the rule refuses one,
 fewer than `need + 3` free sections remain, at most four, and the six
 logs hold six more, written or not, so at least M - 10 sections are
 closed, holding every valid block outside the logs. Valid blocks number
 at most (M - 16) x B, fewer than M - 10 full sections hold, so some closed
 section has an invalid block, and the greedy victim gains at least one;
 the format's 2 % overprovisioning raises that gain to about ten blocks
-on large volumes. Each cleaning-and-checkpoint round frees the victim's
+on large volumes. The 16 sections that
+[The space a volume offers](#the-space-a-volume-offers) keeps back
+therefore still cover the argument, which needs more than 10. Each
+cleaning-and-checkpoint round frees the victim's
 section and writes its valid blocks, and the dnodes their moves dirty,
 into the logs' free tails, taking a free section only when a tail runs
 out, so the rounds gain free sections on balance whenever the victims'
@@ -3195,7 +3234,7 @@ committed checkpoint; "its chain" is the records written since.
 | [C 9] | as C8, for a file created in the epoch | its entry recreated from `i_name` and `i_pino` | the same | the dentry mark; its parent was in CP N |
 | [C 10] | data not durable before its marked dnode | cannot arise from erXos's writes: every data block a record names was answered and flushed before its commit block | an image Linux wrote can hold it; erXos replays it as Linux does and shows the same block | orderings 1 and 2 |
 | [C 11] | an in-place data update | cannot arise from erXos's writes: no data is written in place | a Linux image can show new or torn bytes in CP N's view; erXos reads them as Linux does | no in-place writes |
-| [C 12] | a checkpoint covering data in flight | cannot arise from erXos's writes: no slot holds an address before its write is answered, and erXos writes no `NEW_ADDR`, which a dirty block's slot holds only in memory, since every checkpoint and record drains the blocks it covers first | in a Linux image `NEW_ADDR` reads zeros and other slots their old contents, in erXos as in Linux | ordering 1 |
+| [C 12] | a checkpoint covering data in flight | cannot arise from erXos's writes: no slot holds an address before its write is answered, and no node erXos writes holds a `NEW_ADDR` of its own dirty blocks, which their slots hold only in memory, since every checkpoint and record drains the blocks it covers first; a `NEW_ADDR` another writer left is kept as found | in a Linux image `NEW_ADDR` reads zeros and other slots their old contents, in erXos as in Linux | ordering 1 |
 | [C 13] | replay at mount | nothing written; the next mount replays the same | the same | replay is pure |
 | [C 14] | the mount checkpoint | before its commit: CP N with the whole chain, recovered the same way again; after it: CP N+1 with no chain | before the commit the image mounts at CP N with its chain: the mount checkpoint wrote nothing the walk read, no data block the records name and no SSA block the old view reads, and its node blocks lie past the walk's end block | the durable view's blocks; the summary rule; the copies |
 | [C 15] | orphans listed in CP N | freed at mount, after replay | the same, freed before replay | [R 75] |
@@ -3290,7 +3329,7 @@ selection reproduce a failing state whatever schedule made the writes.
 | no stale block after a cut | an address installed before its write is answered |
 | freed blocks stay until the commit is durable | prefree sections freed at the last block's write, before its flush |
 | a checkpoint commits every block a write answered before it began | the checkpoint's first step draining the dentry blocks alone, so a committed size reads zeros, or old bytes, where the model holds a write |
-| a record carries its file's data | the record's first phase leaving the file's dirty data blocks to the next checkpoint, so a cut after the `fsync` answered shows the old bytes, or a record whose slot holds `NEW_ADDR`, which replay refuses |
+| a record carries its file's data: after a cut that follows an answered `fsync`, the mount's replay recovers the file's bytes as the model holds them, a rewrite of a block the last checkpoint holds and a write into a hole alike | the record's first phase leaving the file's dirty data blocks to the next checkpoint, so the recovered file reads the old bytes where the block was rewritten and zeros where the record's slot holds `NEW_ADDR` |
 | a run never carries a block past the flush it must follow | a record's two phases sent as one run, the commit block with its dnodes |
 | no stale chain after a crash and a mount | the mount checkpoint skipped when nothing was replayed |
 | a rename made durable by an `fsync` survives a cut, over generated workloads | the record decision's rename fact ignored: the record replays the file under its old name, which no allowed state holds |
@@ -3636,7 +3675,8 @@ inputs, each paired with the seeded fault it must catch:
 | truncating to one byte and extending reads zeros | the kept block's tail left as it was |
 | a read of a range whose blocks are dirty over holes and over blocks the data share holds answers the dirty bytes | the view taking a slot's address before its dirty value, so the share's old bytes answer |
 | a truncate into a file whose blocks past the new size are dirty, then an extension, reads zeros there, and `i_blocks` and `valid_block_count` equal a recount through writes into holes, rewrites, truncates and drains | a dirty block past the size kept, and drained with the next write |
-| a drain leaves the charge less exactly the blocks it wrote, the room rule's drain included | the node holding a slot made dirty at the drain instead of at the write |
+| an overwrite of blocks whose slots hold addresses in a direct node outside the inode, clean since a checkpoint, makes that direct node dirty in the write's own step, and a drain then leaves the charge less exactly the blocks it wrote, the room rule's drain included | the node holding a slot made dirty at the drain instead of at the write, which a write into a hole or into the inode's own slots does not show, since `NEW_ADDR` and the times dirty their node at the write anyway |
+| a write of 64 blocks into a hole of a file whose inode and nodes are clean, its slots under a direct node and an indirect node it must make, with the charge at 448, most of it another file's dirty data blocks: the room rule counts 67 blocks for the step and drains first, and the charge of every state the volume adopts stays within 512 and equals a recount of its dirty blocks | the rule admitting a write on its data blocks alone, so the adopted state's charge is 515 |
 | a `setattr` raise and a write past a gap read zeros over a stale tail and over nodes past a size | the truncate to the old size skipped for writes past a gap |
 | a large file unlinked and checkpointed between its freeing steps is an orphan in that checkpoint, and a mount frees the rest | the inode dropped from the orphans when its last hold goes |
 | one process opens a file twice and takes a `hold` on it, and the file is unlinked: it stays readable through whichever open handle is clunked last, a second `clunk` of the first handle and a `forget` of its node release nothing, `getattr` answers its node while only the `hold`'s handle keeps it, and its freeing starts at the last handle's `clunk` | an open's hold counted by process and node: the second `clunk` of the first handle releases the other open's hold, whose read then answers `estale`; or `hold` kept as a walk's: the `forget` releases it, and `getattr` answers `estale` |
@@ -3655,6 +3695,7 @@ inputs, each paired with the seeded fault it must catch:
 | `set_node` keeps `valid_block_count` and each inode's `i_blocks` equal to a recount through creating, moving and freeing direct, indirect and xattr nodes | an indirect node left out of its inode's `i_blocks` |
 | replay of a Linux chain whose last marked block is a direct node past the end of the file gives the size Linux's mount gives | the size left as the inode block had it |
 | filling and churning at every format size keeps `need` covered and the cleaner freeing segments | victims restricted to full segments |
+| a record whose drained data blocks and nodes each cross the end of their log's section, both logs a few blocks short of it, takes two free sections and leaves at least `need + 2`; with fewer free sections than `need + 4` the rule refuses it and the `fsync` takes a checkpoint, and the file's bytes and the free sections after either match the model | the rule counting a record's sections from the warm node log alone, so the record is admitted and leaves `need + 1` |
 | repeated mounts of a busy volume keep the room rule | the mount checkpoint moving every log to a free section |
 | after every commit the six current segments lie in six sections, through a read-write mount and churn of syzkaller's writable seeds with two segments per section and of erXos-formatted volumes re-described with two and four segments per section, whose logs at main segments 0 to 5 then share sections as `mkfs.f2fs`'s do ([T 19]) | the shared-section test dropped from the mount checkpoint, so the hot node log appends into the section the warm node log holds |
 | every plan, for partitions from 56 MiB to 8 GiB at starts to 4 GiB, writes one-segment sections with segment 0 on an absolute segment boundary of the medium | segment 0 placed from the partition's start rather than the medium's |
@@ -3777,14 +3818,25 @@ each write call's blocks at once and against the least:
 | a write call of b blocks | b blocks written, one request a run, answered before the call's reply | no block written and no request | none written |
 | a block written k times between two drains | k block writes | one | one |
 | a truncate into a block, then writes into it before a drain | one write for the truncate and one a write | the block once, at the drain | one |
-| a file written and unlinked within an epoch | every block written | none | none |
+| a block freed before its first drain: truncated away, or its file's last link and last open gone (a file held open after its unlink stays live and drains as any other) | every write of it | none | none |
 | dets's kv-fsync sample: five writes, a truncate and two `fsync`s | 10 requests of one block (QEMU: 10.2 a sample), 4 flushes | 6 requests, 8 blocks, 4 flushes: per `fsync` one data run, a pre-image and a commit block | 6 requests under the record's design; 4 with a record of one write ([Risks](#risks)) |
 | a sequential write of 4 MiB as 16 writes of 64 blocks on a window of 1,024 sectors, then an `fsync` | 16 data requests of 64 blocks | at most 12 data requests, most of 128 blocks, and no flush before the `fsync` | 8 |
 
-A block the drain writes is copied as a written block always is, its
-value built once by the write's merge and the run built once for the
-window; a block rewritten, truncated or freed before its drain costs
-neither copy nor write. Round trips between domains are unchanged, one
+A data block's bytes are copied in the volume process in two places,
+the merge and the drain's join, which the counting tests count apart:
+
+| Copy | When | Each | Least |
+| --- | --- | --- | --- |
+| the merge | each write call, for each block it covers, and a truncate, for the block it keeps | one 4 KiB value, the request's bytes over the block's current ones; the value it replaces is dropped | the request's bytes once, which the 4 KiB value exceeds by what a short write keeps of the block |
+| the join | each drain, for each block it writes | the block's 4 KiB into the one binary of the request that carries its run, since the window's write takes one binary ([design-storage.md](design-storage.md#data-model)) | none; the device then copies the request into its own memory, as for every write |
+
+So a block written k times between two drains costs k merges, one
+join and one write, where a volume that writes each call at once makes
+the same k merges and k writes; a block freed before its first drain
+costs its merges and no join and no write. dets's kv-fsync sample makes
+6 merges, of four distinct blocks' versions, and 4 joined blocks, the
+data blocks of its two records' runs; the 4 MiB sequential write of the
+table makes 1,024 merges and 1,024 joined blocks. Round trips between domains are unchanged, one
 a file call; the window's round trips fall with its requests. On the
 board, kv-fsync's 6 requests against 11.16 save five writes at 1.95 ms,
 less the larger run's data phase, two more blocks at 0.081 ms a sector,
@@ -3801,20 +3853,34 @@ recording window, each with the seeded fault that must fail it:
   4,248, writes of 8 bytes at 4,248, 141 at 9,784, 336 at 10,314 and
   312 at 0, `fsync`), on a file of 12 KiB that a checkpoint holds and
   with no tick due: at most 6 write requests, 8 blocks and 4 flushes a
-  sample, and no write request between an `fsync` and the next. Seeded
-  with each write's blocks written at its call (10 requests) and with
-  the truncate's block written at its call (7).
+  sample, and no write request between an `fsync` and the next; and
+  6 merges and 4 joined blocks a sample. Seeded with each write's
+  blocks written at its call (10 requests), with the truncate's block
+  written at its call (7), and with a drain that merges each block
+  again before it joins it, one more full-block copy for each drained
+  block (10 merges a sample), which no device count shows.
 * `the_checkpoint_periods_cost_test_`, above: at most 18 blocks and
   4 flushes at 30 s and 108 and 24 at 5 s. Seeded with each write's
   block written at its call (76 and 156).
 * `a_sequential_write_drains_without_a_checkpoint_test_`: the 4 MiB
-  write of the table: no flush before the `fsync`, and at most 12 data
-  write requests. Seeded with the room rule's drain removed, so the
-  charge's refusals take checkpoints and their flushes.
+  write of the table: no flush before the `fsync`, at most 12 data
+  write requests, 1,024 merges and 1,024 joined blocks. Seeded with the
+  room rule's drain removed, so the charge's refusals take checkpoints
+  and their flushes, and with a drain that joins each request's blocks
+  twice, once to size the request and once to send it (2,048 joined
+  blocks).
 * the record's counting test, above: a file of one dirty block whose
   slot its inode holds writes exactly its data block and the pre-image,
   a flush, the commit block and a flush. Seeded with the data block sent
   in the second phase beside the commit block.
+
+The tests count merges as call counts (`erlang:trace_pattern/3` with
+`call_count`) on the merge, as the rows below count decoders, and
+joined blocks from a call trace of the join, whose argument is the list
+of blocks it joins. The merge and the join are the only functions of
+the volume that build a data block's bytes, and the core's tests check
+that a dirty value refers into no binary larger than its 4 KiB
+(`binary:referenced_byte_size/1`).
 
 The common operations' costs in the volume process, with K accesses to
 an unchanged file, B the blocks of one write inside one direct node and
@@ -3999,8 +4065,8 @@ must fail it:
   in the warm data log, its I/O and an install. Every call then writes
   whole blocks: dets's kv-fsync writes 10 blocks a sample in 10 requests
   where 6 requests carry the same calls, a stream of short appends
-  rewrites its last block at every call, and a file written and
-  unlinked within an epoch is written whole. Its one property, that an
+  rewrites its last block at every call, and a temporary file freed
+  before a drain would have run is written whole. Its one property, that an
   answered write's bytes are on the medium, is no promise: they are not
   durable until a checkpoint or a record, so a cut loses the same either
   way. Rejected for [Dirty file blocks](#dirty-file-blocks).

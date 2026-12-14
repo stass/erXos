@@ -1,6 +1,7 @@
 item(id: :storage_f2fs_5_s_checkpoint_period_on_sd, title: "storage, F2FS's 5 s checkpoint period on an SD card", severity: :low) {
+  needs(on: :f2fs_per_file_write_buffer).
   body(text: """
-    **storage, F2FS's 5 s checkpoint period on an SD card.** The period (`f2fs_checkpoint_period_ms`, [design-f2fs.md](design-f2fs.md#performance)) makes a light steady load, one small write a second, write 156 blocks and 24 flushes a minute against 76 and 4 at 30 s, counted on the host. What the 20 extra flushes and 80 extra blocks a minute cost on the Pi 4's card is unmeasured. Settled by that load's write and flush latencies at both periods on the Pi 4's card.
+    **storage, F2FS's 5 s checkpoint period on an SD card.** The period (`f2fs_checkpoint_period_ms`, [design-f2fs.md](design-f2fs.md#performance)) makes a light steady load, one 100-byte write a second into one block of one file, write more than a 30 s period would. The baseline, counted on the host with each write's block written at its call: 156 blocks and 24 flushes a minute at 5 s against 76 and 4 at 30 s. With dirty file blocks, which keep that block dirty until each checkpoint writes it, the design counts 108 blocks and 24 flushes at 5 s against 18 and 4 at 30 s (`the_checkpoint_periods_cost_test_`). What the 20 extra flushes and 90 extra blocks a minute cost on the Pi 4's card is unmeasured. Settled once dirty file blocks are built, by that load's write and flush latencies at both periods on the Pi 4's card, against the 108-versus-18 target, the baseline's 156 versus 76 kept for comparison.
     """).
   see(target: "docs/design-f2fs.md#performance").
 }

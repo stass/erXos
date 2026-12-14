@@ -20,13 +20,18 @@ item(id: :f2fs_per_file_write_buffer, title: "F2FS: build dirty file blocks, so 
 
     Done when the counting tests of the design's Performance section pass, each failing on its
     seeded fault: `the_kv_fsync_sequence_cost_test_` (at most 6 write requests, 8 blocks and
-    4 flushes a sample of dets's traced calls; seeded with each write written at its call, and with
-    the truncate's block written at its call), `the_checkpoint_periods_cost_test_` at its new
-    figures (18 blocks and 4 flushes at 30 s, 108 and 24 at 5 s),
+    4 flushes, 6 merges and 4 joined blocks a sample of dets's traced calls; seeded with each write
+    written at its call, with the truncate's block written at its call, and with a drain that merges
+    each block again), `the_checkpoint_periods_cost_test_` at its new figures (18 blocks and
+    4 flushes at 30 s, 108 and 24 at 5 s),
     `a_sequential_write_drains_without_a_checkpoint_test_` (no flush before the `fsync`, at most 12
-    data requests; seeded with the room rule's drain removed), and the record's counting test (the
-    data block and the pre-image, a flush, the commit block, a flush); with the power-cut harness's
-    two new property rows and the three new unit rows passing; and the board's kv-fsync row re-run.
+    data requests, 1,024 merges and 1,024 joined blocks; seeded with the room rule's drain removed,
+    and with each request's blocks joined twice), and the record's counting test (the data block
+    and the pre-image, a flush, the commit block, a flush); with the power-cut harness's two new
+    property rows (the record's recovered bytes among them) and the five new unit rows passing (the
+    write near the 512-block charge, whose room rule counts its nodes with its data, the overwrite
+    under a clean direct node outside the inode, and the record that crosses both logs' sections
+    among them); and the board's kv-fsync row re-run.
     """).
   see(target: "docs/design-f2fs.md#dirty-file-blocks").
   see(target: "docs/design-f2fs.md#performance").

@@ -563,7 +563,9 @@ checkpoint may write, which, when a write would pass it, writes every
 waiting data block at once without a checkpoint. Each block is
 written once however often it changed, at the end of the data log, so
 the blocks written together lie next to each other and travel as one
-request ([design-f2fs.md, Dirty file blocks](../design-f2fs.md#dirty-file-blocks)).
+request for each run of up to the window's `max_sectors`, a run broken
+only where the log moves to another section
+([design-f2fs.md, Dirty file blocks](../design-f2fs.md#dirty-file-blocks)).
 Erlang's `dets` table store rewrites a few blocks of its file several
 times between two syncs. For one insert and sync the design counts six
 writes to the card, where a volume that writes each call at once was
