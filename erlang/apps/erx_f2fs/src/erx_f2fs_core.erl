@@ -155,10 +155,15 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 %% which committed/3 empties. free is the gb_set of free sections, from
 %% which a log takes the lowest; its size, which the set keeps itself, is
 %% the count the room rule and the cleaner read, never recounted ("The
-%% cleaner"). dirty_share is the dirty state's share in bytes, which the
+%% cleaner"). withheld is the ordset of the sections the mount or the last
+%% commit kept out of the free set for a reason other than a valid block:
+%% the logs' sections, and at the mount the chain footprint's. With the
+%% sections of the segments in sit_dirty they are the only sections the
+%% next commit can free, so committed/3 tests them alone ("Checkpoints").
+%% dirty_share is the dirty state's share in bytes, which the
 %% room rule holds a step's state to (dirty_state_bytes/1), and charges
 %% what it counts for an item of each of its parts (charges/1).
--record(state, {volume, logs, free, summaries, sit_dirty, nodes, blocks, counts, orphans,
+-record(state, {volume, logs, free, withheld, summaries, sit_dirty, nodes, blocks, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
                 retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new(),
                 facts = #facts{}, dirty_share, charges}).
@@ -915,11 +920,13 @@ state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S} = Super,
                 Footprint = Walked ++ chain_addresses(Volume, Chain),
                 Footed = lists:usort([(A - Main) div ?BLOCKS_PER_SEG div S || A <- Footprint]),
                 LogSections = [Segno div S || {_, Segno, _, _} <- Committed],
+                Withheld = lists:usort(Footed ++ LogSections),
                 Held = lists:usort([Sec || Sec <- lists:seq(0, Sections - 1),
-                                           not empty_section(Sit, S, Sec)] ++ Footed ++ LogSections),
+                                           not empty_section(Sit, S, Sec)] ++ Withheld),
                 Free = ordsets:subtract(lists:seq(0, Sections - 1), Held),
                 Summaries = held(Committed, Data, node_summaries(Volume, Committed, Node, Blocks)),
-                State0 = #state{volume = Volume, logs = #{}, free = gb_sets:from_ordset(Free), summaries = Summaries,
+                State0 = #state{volume = Volume, logs = #{}, free = gb_sets:from_ordset(Free), withheld = Withheld,
+                                summaries = Summaries,
                                 mounted_version = maps:get(checkpoint_ver, Header),
                                 sit_dirty = lists:usort([Segno || #{segno := Segno} <- Journal]),
                                 nodes = #{}, blocks = #{}, orphans = Orphans, allocated = 0, dirty_share = Share,
@@ -1938,23 +1945,32 @@ State once a checkpoint whose header is Header, in the pack at Pack, has
 committed (docs/design-f2fs.md, "Checkpoints"): the epoch's dirty state
 cleared, the summaries the six logs' alone, and the free set every
 section with no live block that no log holds, so the sections the epoch
-emptied join it here and nowhere else, as the pending nids the scan has
-passed join the free nid pool; those it has not it finds free itself.
+emptied join it here and nowhere else. Only a candidate can join: a
+section of a segment whose SIT entry the epoch changed, or one the mount
+or the last commit withheld. A free section leaves the set only when a
+log takes it and enters its first segment, and a section loses its last
+valid block only by a change of its segment's entry, so the free set the
+epoch left and the candidates with no valid block and no log are the
+whole recount, and the commit reads no other SIT entry. The new logs'
+sections are the next commit's withheld ones. The pending nids the scan
+has passed join the free nid pool; those it has not it finds free itself.
 The victim in progress ends when its section joins the free set, so no
 victim outlives its section's freeing, and so does the cleaner's passing
 over a section.
 """.
 -spec committed(state(), erx_f2fs_codec:checkpoint(), non_neg_integer()) -> state().
 committed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec := S}, sit := Sit} = Volume,
+                 free = Left, withheld = Withheld, sit_dirty = Changed,
                  summaries = Summaries, nid_cursor = Cursor, pool = Pool, pending = Pending,
                  victim = Victim, passed = Passed} = State,
           Header, Pack) ->
     LogSegments = [(A - Main) div ?BLOCKS_PER_SEG || A <- logs(State)],
-    LogSections = [Segno div S || Segno <- LogSegments],
-    Free = gb_sets:from_ordset([Sec || Sec <- lists:seq(0, erx_f2fs_sit:segments(Sit) div S - 1),
-                                       not lists:member(Sec, LogSections), empty_section(Sit, S, Sec)]),
+    LogSections = lists:usort([Segno div S || Segno <- LogSegments]),
+    Candidates = ordsets:union(Withheld, lists:usort([Segno div S || Segno <- Changed])),
+    Free = lists:foldl(fun gb_sets:add_element/2, Left,
+                       [Sec || Sec <- ordsets:subtract(Candidates, LogSections), empty_section(Sit, S, Sec)]),
     State#state{volume = Volume#{checkpoint := Header, pack => Pack, nat := #{}},
-                free = Free, summaries = maps:with(LogSegments, Summaries),
+                free = Free, withheld = LogSections, summaries = maps:with(LogSegments, Summaries),
                 sit_dirty = [], nodes = #{}, blocks = #{}, allocated = 0, facts = #facts{},
                 pool = gb_sets:union(Pool, gb_sets:filter(fun(Nid) -> Nid < Cursor end, Pending)),
                 pending = gb_sets:new(),
@@ -1962,7 +1978,7 @@ committed(#state{volume = #{superblock := #{main_blkaddr := Main, segs_per_sec :
                              true -> none;
                              false -> Victim
                          end,
-                passed = gb_sets:subtract(Passed, Free)}.
+                passed = gb_sets:filter(fun(Sec) -> not gb_sets:is_member(Sec, Free) end, Passed)}.
 
 %%% The namespace
 

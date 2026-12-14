@@ -580,7 +580,10 @@ block: a log takes a whole free section and appends through it, and
 only a checkpoint's commit makes a section free, so a block that stops
 being used stays out of reach until the next checkpoint commits, and a
 mount rebuilds the free set from the durable view itself, so the rule
-holds across a cut as well. Four rules
+holds across a cut as well. A commit finds the sections that become
+free among those whose segments the epoch changed and those the last
+commit kept for its logs, never by testing every section of the
+volume. Four rules
 about the order of writes and flushes complete it. With these, stale
 chains, torn
 records and blocks freed too early cannot arise from erXos's writes, and

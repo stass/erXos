@@ -228,7 +228,20 @@ class ErxF2fsPlanTest < Minitest::Test
                           "        true -> #state{blocks = Held} = State0, State0#state{blocks = Held\#{{Owner, Index} => {Kind, Bytes}}};\n" \
                           "        false -> put_block(Counted, {Owner, Index}, {Kind, Bytes})\n" \
                           '    end.',
-             case_name: 'an_overwrite_under_a_clean_direct_node_dirties_it_in_its_step_test')
+             case_name: 'an_overwrite_under_a_clean_direct_node_dirties_it_in_its_step_test'),
+    Seed.new(fault: "a commit's candidates leaving out the sections the last commit withheld", file: CORE,
+             anchor: '    Candidates = ordsets:union(Withheld, lists:usort([Segno div S || Segno <- Changed])),',
+             replacement: '    Candidates = lists:usort([Segno div S || Segno <- Changed]), _ = Withheld,',
+             case_name: 'the_free_set_and_count_are_the_recount_after_every_commit_test_'),
+    Seed.new(fault: "a commit's candidates leaving out the lowest section the epoch changed", file: CORE,
+             anchor: '    Candidates = ordsets:union(Withheld, lists:usort([Segno div S || Segno <- Changed])),',
+             replacement: '    Candidates = ordsets:union(Withheld, case lists:usort([Segno div S || Segno <- Changed]) of ' \
+                          '[] -> []; [_ | Secs] -> Secs end),',
+             case_name: 'the_free_set_and_count_are_the_recount_after_every_commit_test_'),
+    Seed.new(fault: "the SIT's count of empty entries not updated by a put", file: SIT,
+             anchor: '    {Empty + emptied(Valid) - emptied(Was),',
+             replacement: '    {Empty + 0 * (emptied(Valid) - emptied(Was)),',
+             case_name: 'the_free_set_and_count_are_the_recount_after_every_commit_test_')
   ].freeze
 
   def test_eunit_cases_pass

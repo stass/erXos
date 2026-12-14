@@ -9,10 +9,14 @@ segment's entry by its segment number, from 0. It is a tuple of chunks of
 copies one chunk and the tuple of chunks, about 370 words on a volume of
 60 GiB (30 k segments), where one flat tuple would copy every entry; a
 read is two element/2 calls, and a fold in segment order allocates a few
-words a chunk. Only this module knows the representation.
+words a chunk. Beside the chunks the table keeps how many of its entries
+have no valid block: put/3 changes the count by what the entry it
+replaces and the one it puts say, so the count is a fact of the table,
+which empty/1 answers without a walk. Only this module knows the
+representation.
 """.
 
--export([from_list/1, segments/1, get/2, put/3, fold/3, to_list/1]).
+-export([from_list/1, segments/1, empty/1, get/2, put/3, fold/3, to_list/1]).
 -export_type([sit/0]).
 
 %% Entries a chunk holds: about the square root of a large card's segment
@@ -20,12 +24,13 @@ words a chunk. Only this module knows the representation.
 %% size (128 and 240 words at 30 k segments).
 -define(CHUNK, 128).
 
--doc "The SIT: its chunks of entries, in segment order.".
--opaque sit() :: tuple().
+-doc "The SIT: how many of its entries have no valid block, and its chunks of entries in segment order.".
+-opaque sit() :: {non_neg_integer(), tuple()}.
 
 -doc "The SIT of Entries, the main segments' entries in segment order.".
 -spec from_list([erx_f2fs_codec:sit_entry()]) -> sit().
-from_list(Entries) -> list_to_tuple(chunks(Entries)).
+from_list(Entries) ->
+    {lists:sum([emptied(Valid) || #{valid_blocks := Valid} <- Entries]), list_to_tuple(chunks(Entries))}.
 
 chunks([]) -> [];
 chunks(Entries) ->
@@ -37,26 +42,36 @@ take(_N, Rest, Taken) -> {lists:reverse(Taken), Rest}.
 
 -doc "The number of main segments the SIT describes.".
 -spec segments(sit()) -> non_neg_integer().
-segments({}) -> 0;
-segments(Sit) -> (tuple_size(Sit) - 1) * ?CHUNK + tuple_size(element(tuple_size(Sit), Sit)).
+segments({_Empty, {}}) -> 0;
+segments({_Empty, Chunks}) -> (tuple_size(Chunks) - 1) * ?CHUNK + tuple_size(element(tuple_size(Chunks), Chunks)).
+
+-doc "How many segments have no valid block.".
+-spec empty(sit()) -> non_neg_integer().
+empty({Empty, _Chunks}) -> Empty.
 
 -doc "Segment Segno's entry; Segno must be below segments/1.".
 -spec get(non_neg_integer(), sit()) -> erx_f2fs_codec:sit_entry().
-get(Segno, Sit) -> element(Segno rem ?CHUNK + 1, element(Segno div ?CHUNK + 1, Sit)).
+get(Segno, {_Empty, Chunks}) -> element(Segno rem ?CHUNK + 1, element(Segno div ?CHUNK + 1, Chunks)).
 
 -doc "The SIT with Entry for segment Segno, which must be below segments/1.".
 -spec put(non_neg_integer(), erx_f2fs_codec:sit_entry(), sit()) -> sit().
-put(Segno, Entry, Sit) ->
+put(Segno, #{valid_blocks := Valid} = Entry, {Empty, Chunks} = Sit) ->
+    #{valid_blocks := Was} = get(Segno, Sit),
     Chunk = Segno div ?CHUNK + 1,
-    setelement(Chunk, Sit, setelement(Segno rem ?CHUNK + 1, element(Chunk, Sit), Entry)).
+    {Empty + emptied(Valid) - emptied(Was),
+     setelement(Chunk, Chunks, setelement(Segno rem ?CHUNK + 1, element(Chunk, Chunks), Entry))}.
+
+%% 1 for an entry of Valid valid blocks that has none, else 0.
+emptied(0) -> 1;
+emptied(_Valid) -> 0.
 
 -doc "Fun(Segno, Entry, Acc) folded over every segment in segment order.".
 -spec fold(fun((non_neg_integer(), erx_f2fs_codec:sit_entry(), Acc) -> Acc), Acc, sit()) -> Acc.
-fold(Fun, Acc, Sit) -> fold_chunks(Fun, Acc, Sit, 1).
+fold(Fun, Acc, {_Empty, Chunks}) -> fold_chunks(Fun, Acc, Chunks, 1).
 
-fold_chunks(_Fun, Acc, Sit, I) when I > tuple_size(Sit) -> Acc;
-fold_chunks(Fun, Acc, Sit, I) ->
-    fold_chunks(Fun, fold_chunk(Fun, Acc, element(I, Sit), (I - 1) * ?CHUNK, 1), Sit, I + 1).
+fold_chunks(_Fun, Acc, Chunks, I) when I > tuple_size(Chunks) -> Acc;
+fold_chunks(Fun, Acc, Chunks, I) ->
+    fold_chunks(Fun, fold_chunk(Fun, Acc, element(I, Chunks), (I - 1) * ?CHUNK, 1), Chunks, I + 1).
 
 fold_chunk(_Fun, Acc, Chunk, _Base, K) when K > tuple_size(Chunk) -> Acc;
 fold_chunk(Fun, Acc, Chunk, Base, K) ->
@@ -64,4 +79,4 @@ fold_chunk(Fun, Acc, Chunk, Base, K) ->
 
 -doc "Every segment's entry, in segment order.".
 -spec to_list(sit()) -> [erx_f2fs_codec:sit_entry()].
-to_list(Sit) -> lists:append([tuple_to_list(Chunk) || Chunk <- tuple_to_list(Sit)]).
+to_list({_Empty, Chunks}) -> lists:append([tuple_to_list(Chunk) || Chunk <- tuple_to_list(Chunks)]).

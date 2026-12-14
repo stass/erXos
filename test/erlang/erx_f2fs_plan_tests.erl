@@ -1705,3 +1705,135 @@ pruned(World, Ino, From) ->
         {done, Pruned} -> Pruned;
         {more, Pruned} -> pruned(Pruned, Ino, From)
     end.
+
+%%% The free set and count a commit leaves (docs/design-f2fs.md, "Checkpoints")
+
+%% Over random runs of writes and rewrites of up to 128 blocks, truncates,
+%% fsyncs, checkpoints and remounts that replay their chain, of three files
+%% of up to 192 blocks a checkpoint committed, on volumes with sections of
+%% one segment and of two, the free set and the header's
+%% free_segment_count after every commit are what a recount of the SIT
+%% gives, and the SIT's count of empty entries is its recount after every
+%% step. The files are small and rewritten often, so sections empty and
+%% join the free set through the epoch's changed segments and through the
+%% sections withheld; the walks see at least ?WALK_JOINED join.
+-define(WALK_STEPS, 400).
+-define(WALK_FILES, 3).
+-define(WALK_BLOCKS, 192).
+-define(WALK_JOINED, 40).
+
+the_free_set_and_count_are_the_recount_after_every_commit_test_() ->
+    Small = fresh(128 * ?MIB_SECTORS),
+    {timeout, 900, fun() ->
+                           Joined = [free_walk(Image, Seed) || {Image, Seed} <- [{Small, 1}, {Small, 2}, {Small, 3},
+                                                                               {wide(Small), 4}, {wide(Small), 5},
+                                                                               {wide(Small), 6}]],
+                           ?assertMatch(J when J >= ?WALK_JOINED, lists:sum(Joined))
+                   end}.
+
+%% How many sections joined the free set over a walk of Image.
+free_walk({Partition, _} = Image, Seed) ->
+    rand:seed(exsss, {16#f2ee, Seed, 16#5e7}),
+    {Files, World} = lists:mapfoldl(fun(N, W) -> made(W, ?ERX_F2FS_ROOT_INO, integer_to_binary(N), regular) end,
+                                    world(Image), lists:seq(1, ?WALK_FILES)),
+    {_, Joined} = lists:foldl(fun(_, {W, J}) -> walk_step(Partition, Files, W, J) end, {walk_commit(World), 0},
+                              lists:seq(1, ?WALK_STEPS)),
+    Joined.
+
+%% World after one random step on one of Files, and Joined with the
+%% sections the step added to the free set.
+walk_step(Partition, Files, {State, _Cache, Medium} = World, Joined) ->
+    File = lists:nth(rand:uniform(length(Files)), Files),
+    {Stepped, _, _} = Next = case rand:uniform(20) of
+                                 N when N =< 10 -> walk_write(World, File);
+                                 N when N =< 12 -> walk_truncate(World, File);
+                                 N when N =< 15 ->
+                                     case fsync_plan(World, File) of
+                                         {ok, Plan, Recorded} -> recached(Recorded, written(Medium, Plan));
+                                         checkpoint -> walk_commit(World)
+                                     end;
+                                 N when N =< 18 -> walk_commit(World);
+                                 _ -> walk_remount(Partition, Medium)
+                             end,
+    #{volume := #{sit := Sit}} = erx_f2fs_core:epoch(Stepped),
+    ?assertEqual(length([E || #{valid_blocks := 0} = E <- erx_f2fs_sit:to_list(Sit)]), erx_f2fs_sit:empty(Sit)),
+    {Next, Joined + length(erx_f2fs_core:free_sections(Stepped) -- erx_f2fs_core:free_sections(State))}.
+
+%% A write of 1 to 128 blocks of File within its first ?WALK_BLOCKS,
+%% drained to the medium; a checkpoint instead when its step cannot be
+%% taken.
+walk_write({State, Cache, Medium} = World, File) ->
+    First = rand:uniform(?WALK_BLOCKS div 3) - 1,
+    Blocks = [{B, block_of(B)} || B <- lists:seq(First, First + rand:uniform(?WALK_BLOCKS * 2 div 3) - 1)],
+    Size = (First + length(Blocks)) * ?BLOCK,
+    Write = fun(S, B) ->
+                    case erx_f2fs_core:write(S, File, Blocks, Size, 0, B) of
+                        {ok, {_, Dirty}} -> erx_f2fs_plan:drain(Dirty, {file, File}, B);
+                        Other -> Other
+                    end
+            end,
+    case erx_f2fs_cached:pooled(Cache, State, Write, Medium, ?ROUNDS) of
+        {{ok, Runs, _Kinds, Drained}, _} -> recached(Drained, written(Medium, [Runs]));
+        {_Refused, _} -> walk_commit(World)
+    end.
+
+%% File cut to a random size below ?WALK_BLOCKS blocks, its blocks past
+%% it freed.
+walk_truncate(World, File) ->
+    Blocks = rand:uniform(?WALK_BLOCKS) - 1,
+    pruned(changed(World, [{setattr, File, #{size => Blocks * ?BLOCK}}]), File, Blocks).
+
+%% World once a checkpoint commits it, its free set and the header's free
+%% segment count checked against a recount of the SIT.
+walk_commit({State, _Cache, Medium}) ->
+    {Plan, Committed} = checkpoint(State, Medium),
+    #{volume := #{checkpoint := #{free_segment_count := Count}}} = erx_f2fs_core:epoch(Committed),
+    ?assertEqual(recount(Committed), {erx_f2fs_core:free_sections(Committed), Count}),
+    recached(Committed, written(Medium, Plan)).
+
+%% The medium mounted again, as a cut leaves it: its chain replayed and
+%% the mount checkpoint committed.
+walk_remount(Partition, Medium) ->
+    {ok, Mounted} = mount({Partition, Medium}),
+    State = state(Mounted, Medium),
+    {{ok, Replayed}, _} = erx_f2fs_cached:pooled(erx_f2fs_cached:cache(Mounted), State,
+                                                 fun(S, B) -> erx_f2fs_core:replay(S, Mounted, 0, B) end, Medium, ?ROUNDS),
+    walk_commit(recached(Replayed, Medium)).
+
+recached(State, Medium) -> {State, erx_f2fs_cached:cache(State), Medium}.
+
+%% The free sections and the free segment count a recount of State's SIT
+%% gives: sections with no valid block that no log holds, and segments
+%% with none that are no log's.
+recount(State) ->
+    #{volume := #{superblock := #{segs_per_sec := S, main_blkaddr := Main}, sit := Sit}} = erx_f2fs_core:epoch(State),
+    Empty = ordsets:from_list([Segno || {Segno, #{valid_blocks := 0}} <- lists:enumerate(0, erx_f2fs_sit:to_list(Sit))]),
+    LogSegments = lists:usort([(A - Main) div ?SEG || A <- erx_f2fs_core:logs(State)]),
+    LogSections = [Segno div S || Segno <- LogSegments],
+    Free = [Sec || Sec <- lists:seq(0, erx_f2fs_sit:segments(Sit) div S - 1), not lists:member(Sec, LogSections),
+                   lists:all(fun(Segno) -> ordsets:is_element(Segno, Empty) end, lists:seq(Sec * S, Sec * S + S - 1))],
+    {Free, length(ordsets:subtract(Empty, LogSegments))}.
+
+%% A commit reads the SIT entries of its candidates only, and no
+%% checkpoint walks the SIT (docs/design-f2fs.md, "Checkpoints"): on a
+%% volume of 60 GiB, about 30 k sections, after 16 one-block writes,
+%% committed/3 reads at most segs_per_sec entries for each section of a
+%% segment the epoch changed and each log's section, which the mount
+%% withheld, and the checkpoint folds the SIT never.
+a_commit_reads_the_sit_entries_of_its_candidates_only_test_() ->
+    {timeout, 300, fun commit_reads/0}.
+
+commit_reads() ->
+    {_Partition, Medium} = Fresh = fresh(60 * 1024 * ?MIB_SECTORS),
+    {ok, #{superblock := #{segs_per_sec := S, main_blkaddr := Main}} = Mounted} = mount(Fresh),
+    Cache = erx_f2fs_cached:cache(Mounted),
+    {Ino, {Made, _, _}} = made({state(Mounted, Medium), Cache, Medium}, ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    Written = lists:foldl(fun(Block, St) -> written_block(Cache, St, Ino, Block, Medium) end, Made, lists:seq(0, 15)),
+    #{sit_segments := Dirty, volume := #{checkpoint := Header}} = erx_f2fs_core:epoch(Written),
+    Candidates = lists:usort([Segno div S || Segno <- Dirty] ++
+                                 [(A - Main) div ?SEG div S || A <- erx_f2fs_core:logs(Written)]),
+    Get = {erx_f2fs_sit, get, 2},
+    Fold = {erx_f2fs_sit, fold, 3},
+    #{Get := Reads} = calls([Get], fun() -> erx_f2fs_core:committed(Written, Header, 0) end),
+    ?assertMatch({R, Bound} when R =< Bound, {Reads, S * length(Candidates)}),
+    ?assertEqual(#{Fold => 0}, calls([Fold], fun() -> checkpoint(Written, Medium) end)).

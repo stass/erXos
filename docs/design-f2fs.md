@@ -827,8 +827,9 @@ The state is one record that `erx_f2fs_core` alone constructs:
 * **the counters** `valid_block_count`, `valid_node_count` and
   `valid_inode_count`, changed only by the one slot-setting function and
   the one NAT-setting function, and checked against a recount by a
-  property test; `free_segment_count` is never kept but computed from the
-  SIT a plan writes.
+  property test; `free_segment_count` is not kept here but follows
+  from the count of empty entries the SIT keeps
+  ([Checkpoints](#checkpoints)).
 
 **What the state holds is admitted against memory.** The mount's
 allowance ([Mount](#mount)) admits the SIT and the retired nids' masks
@@ -945,16 +946,22 @@ changes a 4 KiB write. Each change copies one chunk and the tuple of
 chunks, 370 words on a volume of 60 GiB (30,720 main segments), and is
 a read of two elements; a whole-table tuple would copy 30,721 words a
 change, which with the collections that follow would be the largest
-part of a small write's own work. A fold in segment order, as the
-checkpoint header's free count takes, allocates only its own few words
-a chunk (485 words for a count at 30,720 segments); the mount builds the
-table once from the SIT blocks' entries, the journal's over them, and
-checks it as one list.
+part of a small write's own work. A fold in segment order allocates
+only its own few words a chunk (485 words at 30,720 segments); the
+mount builds the table once from the SIT blocks' entries, the journal's
+over them, and checks it as one list.
+
+The table also keeps how many of its entries have no valid block:
+`put/3` changes the count by what the entry it replaces and the one it
+puts say, so the count is a fact of the table that no caller keeps or
+can let drift, and `empty/1` answers it without a walk. The
+checkpoint's header takes its free segment count from it
+([Checkpoints](#checkpoints)).
 
 A map from segment number to entry would copy less a change (63 words)
 but more a walk: folding it allocates about four words an entry, 123 k
 words at 30,720 segments, and a walk in segment order sorts its keys
-first, 1.35 M words. A checkpoint walks the table, so the chunks win.
+first, 1.35 M words. The mount walks the table, so the chunks win.
 The chunk size is near the square root of a large card's segment count,
 so the chunk and the tuple of chunks a change copies are of a size; 128
 and 256 cost the same a change at 60 GiB, and 128 keeps the chunk the
@@ -1698,6 +1705,51 @@ whole from the state at its start:
    count of blocks allocated in the epoch returns to zero, the epoch
    ends, and the checkpoint is reported.
 
+**The free set a commit leaves** is every section with no valid block in
+the SIT that no log of the new checkpoint holds; the free set a mount
+builds is the same, less every section the chain's footprint touches
+([The mount checkpoint](#read-write-mounts-the-mount-checkpoint)). The
+commit does not test every section for it. It keeps the free set the
+epoch left, and tests only the **candidates**: each section of a
+segment whose SIT entry the epoch changed (the segments whose SIT
+entries the checkpoint writes), and each section the mount or the last
+commit **withheld**, kept out of the free set for a reason other than a
+valid block: the logs' sections, and at the mount the footprint's,
+which the state keeps as an ordered set. A candidate with no valid
+block that no log of the new checkpoint holds joins the free set; the
+new logs' sections are the next commit's withheld ones. The result is
+the full recount, which a wrong free set would make a write land on a
+block the durable view references:
+
+* every section of the epoch's free set has no valid block and no log
+  in it, since only a log's taking it removes it from the set, nothing
+  is allocated in a section the set holds, and the set held only such
+  sections at the commit or mount before; and each candidate that
+  joins is tested as the recount tests it. So nothing outside the
+  recount is free.
+* every section the recount holds is in the epoch's free set or a
+  candidate. At the commit or mount before, it was free, withheld, or
+  held a valid block. Free and no longer: a log took it and entered its
+  first segment, which retyped that segment's entry. Withheld: a
+  candidate by name. Holding a valid block and no longer: only clearing
+  a valid bit removes one, which changes its segment's entry. Each
+  change of an SIT entry marks its segment for the checkpoint to write,
+  so the section is a candidate.
+
+So a commit reads at most `segs_per_sec` SIT entries for each candidate
+section, and the header reads one for each log, where both read every
+entry of the volume before: about 30,000 each on the Pi 4's 59 GiB
+`/data`, whatever the epoch changed. In `erx_f2fs_plan_tests`,
+`the_free_set_and_count_are_the_recount_after_every_commit_test_`
+runs random writes, truncates, `fsync`s, checkpoints and remounts, with
+sections of one segment and of two, and after every commit compares the
+free set and the header's `free_segment_count` with a recount of the
+SIT; `a_commit_reads_the_sit_entries_of_its_candidates_only_test_`
+fails when a commit on a volume of 60 GiB reads more than
+`segs_per_sec` entries a candidate section or a checkpoint walks the
+SIT. A candidate dropped and a count update skipped are seeded faults
+that each fails one of them.
+
 The header carries the new version, one above the committed one, the
 counts, the six logs' positions, all `alloc_type` LFS, and the flags:
 `CRC_RECOVERY` always, `ORPHAN_PRESENT` exactly when orphan blocks are
@@ -1706,8 +1758,10 @@ unmount's, after which no write follows, `FSCK` once the volume has met a malfor
 cleared ([R 27]), and `FSCK` and `QUOTA_NEED_FSCK` when the mounted
 checkpoint had them; erXos sets no other flag. The CRC covers the header
 as [F 51] says, with `checksum_offset` 4092. `free_segment_count` is
-counted from the SIT the plan writes: segments with no valid block that
-are not a log's ([T 74]). The orphan list is bounded as Linux bounds it,
+the segments with no valid block that are not a log's ([T 74]): the
+count the SIT keeps of its entries with no valid block
+([The SIT in memory](#the-sit-in-memory)), less the log segments among
+them. The orphan list is bounded as Linux bounds it,
 (512 - 8 - `cp_payload`) x 1020 inodes ([R 74]); an unlink that would
 pass it answers `enospc`.
 

@@ -4,7 +4,8 @@
 %% The SIT in memory, erx_f2fs_sit (docs/design-f2fs.md, "The SIT in
 %% memory"), against a flat tuple of the entries as its model: over random
 %% churns of puts on tables of sizes around a chunk's edges and of a large
-%% card, every read, the size, the walk and the list agree with the model's.
+%% card, every read, the size, the walk, the list and the count of entries
+%% with no valid block agree with the model's.
 -module(erx_f2fs_sit_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -22,10 +23,14 @@ churn(Size, Seed) ->
     {Sit, Model} = lists:foldl(fun(_, {S, M}) when Size =:= 0 -> {S, M};
                                   (_, {S, M}) ->
                                        Segno = rand:uniform(Size) - 1,
-                                       Entry = entry(rand:uniform(1 bsl 20)),
+                                       Entry = entry(case rand:uniform(2) of
+                                                         1 -> 513 * rand:uniform(1000);
+                                                         2 -> rand:uniform(1 bsl 20)
+                                                     end),
                                        {erx_f2fs_sit:put(Segno, Entry, S), setelement(Segno + 1, M, Entry)}
                                end, {erx_f2fs_sit:from_list(Entries), list_to_tuple(Entries)}, lists:seq(1, ?PUTS)),
     ?assertEqual(tuple_size(Model), erx_f2fs_sit:segments(Sit)),
+    ?assertEqual(length([E || #{valid_blocks := 0} = E <- tuple_to_list(Model)]), erx_f2fs_sit:empty(Sit)),
     ?assertEqual(tuple_to_list(Model), erx_f2fs_sit:to_list(Sit)),
     ?assertEqual([element(Segno + 1, Model) || Segno <- lists:seq(0, Size - 1)],
                  [erx_f2fs_sit:get(Segno, Sit) || Segno <- lists:seq(0, Size - 1)]),
