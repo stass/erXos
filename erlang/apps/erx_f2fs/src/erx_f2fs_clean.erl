@@ -35,10 +35,12 @@ victim is chosen among the passed sections, so the volume that adopts
 that state does not take the same failing step again at every request,
 and a passed section is a candidate again once it is free.
 
-step/2 answers which of these the volume does next; whether the step's
-state has room is the room rule's question (erx_f2fs_core:room/2, with
-cleaning), and when cleaning runs is due/1's, which due/2 keeps between
-requests.
+step/2 answers which of these the volume does next, a step's moves
+capped to the nodes the dirty state's share has room for
+(erx_f2fs_core:dirty_room/2), and a checkpoint when it has room for
+none; whether the step's state has room is the room rule's question
+(erx_f2fs_core:room/2, with cleaning), and when cleaning runs is
+due/1's, which due/2 keeps between requests.
 """.
 
 -export([due/1, due/2, no_verdict/0, step/2]).
@@ -138,11 +140,14 @@ segs_per_sec(State) ->
     S.
 
 %% The step over Section: the moves of its first segment that has one,
+%% capped to the nodes the dirty state's share has room for, or the
+%% checkpoint that empties the dirty state when it has room for none;
 %% else a checkpoint for the dirty nodes it waits on.
 cleaned(State0, Section, Blocks) ->
     S = segs_per_sec(State0),
     State = erx_f2fs_core:put_victim(State0, Section),
     case first_moves(State, lists:seq(Section * S, Section * S + S - 1), Blocks, false) of
+        {_Kind, []} -> checkpoint;
         {data, Moves} -> data_moved(State, Moves, Blocks);
         {node, Moves} -> {moved, [], nodes_moved(State, Moves)};
         waiting -> checkpoint;
@@ -159,7 +164,7 @@ first_moves(_State, [], _Blocks, Waiting) ->
 first_moves(State, [Segno | Segnos], Blocks, Waiting) ->
     case classified(State, Segno, Blocks) of
         {_Kind, [], Waits} -> first_moves(State, Segnos, Blocks, Waiting orelse Waits);
-        {Kind, Moves, _Waits} -> {Kind, Moves}
+        {Kind, Moves, _Waits} -> {Kind, capped(Kind, Moves, erx_f2fs_core:dirty_room(State, Kind))}
     end.
 
 %% Segment Segno's kind, data or node, the moves of its live blocks, and
@@ -180,12 +185,28 @@ classified(State, Segno, Blocks) ->
             {node, Moves, Waits}
     end.
 
-%% The live data blocks, each {Address, Nid, Index}: the node the summary
-%% names still holds the block's address at the summary's index.
+%% The live data blocks, each {Address, Nid, Index, Dirty}: the node the
+%% summary names still holds the block's address at the summary's index,
+%% and Dirty is whether that node is dirty already.
 data_moves(Judged) ->
-    [{Address, Nid, Index}
-     || {Address, #{nid := Nid, ofs_in_node := Index}, #{value := Value}} <- Judged,
+    [{Address, Nid, Index, Dirty}
+     || {Address, #{nid := Nid, ofs_in_node := Index}, #{value := Value, dirty := Dirty}} <- Judged,
         erx_f2fs_core:value_slot(Value, Index) =:= Address].
+
+%% The longest prefix of Moves that makes at most Room nodes dirty that
+%% were not (docs/design-f2fs.md, "The room rule"): a node move makes its
+%% node dirty, a data move its block's node unless that node is dirty
+%% already or an earlier move of the prefix made it so; data moves as
+%% data_moved/3 takes them.
+capped(node, Moves, Room) -> lists:sublist(Moves, Room);
+capped(data, Moves, Room) -> data_capped(Moves, Room, #{}).
+
+data_capped([{Address, Nid, Index, Dirty} | Moves], Room, Made) when Dirty; is_map_key(Nid, Made) ->
+    [{Address, Nid, Index} | data_capped(Moves, Room, Made)];
+data_capped([{Address, Nid, Index, false} | Moves], Room, Made) when map_size(Made) < Room ->
+    [{Address, Nid, Index} | data_capped(Moves, Room, Made#{Nid => true})];
+data_capped(_Moves, _Room, _Made) ->
+    [].
 
 %% The live node blocks, those the NAT still places their node at: the
 %% clean ones' moves, each {Nid, Value}, and whether a dirty one's block

@@ -149,7 +149,7 @@ limits session
   peer_held 4096
   peer_held_total 4096
 limits storage
-  memory 39845888
+  memory 41943040
   outer 1048576
   grant @share.users
   spaces none

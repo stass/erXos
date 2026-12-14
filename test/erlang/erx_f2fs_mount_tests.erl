@@ -779,7 +779,7 @@ recorded(checkpoint, {State, #{medium := Medium, cache := Cache} = Epoch}) ->
 epoch(Medium, Epoch) ->
     {ok, Mounted} = chain_mounted(?CHAIN_PARTITION, Medium),
     Cache = cache(Mounted),
-    {ok, State} = cached(fun(C) -> erx_f2fs_core:state(Mounted, C) end, Medium, Cache),
+    {ok, State} = cached(fun(C) -> erx_f2fs_core:state(Mounted, ?ERX_F2FS_DIRTY_BYTES, C) end, Medium, Cache),
     {State, Epoch#{mounted => Mounted, medium => Medium, cache => Cache}}.
 
 %% The mount of Medium with its root, as erx_f2fs_volume runs it.

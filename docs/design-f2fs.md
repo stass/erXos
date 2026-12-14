@@ -842,7 +842,14 @@ its share after each step and each written run, its share and headroom
 state's; and the epoch's **dirty
 state**, its dirty nodes and file blocks, dirty NAT entries and
 unpublished summaries, is counted in bytes against a fixed share of the
-storage domain's grant, a dirty data block at its 4 KiB. Repeated writes can cross many data segments
+storage domain's grant, `f2fs_dirty_bytes`, 1 MiB: a dirty node or file
+block at its 4 KiB, and a dirty NAT entry and an unpublished segment's
+summaries at what the state holds for them, 128 bytes and 32 KiB, each
+above its measured size. The storage domain's memory holds the share
+twice, since a drain joins its runs while the state before it still
+holds their values, and the manifest check derives the domain's memory
+from its use at rest and every share its volume is given, refusing a
+smaller figure. Repeated writes can cross many data segments
 while the dirty nodes stay few, so the charge alone bounds neither the
 summaries nor the NAT entries a large unlink dirties; a step that would
 pass the share first drains the dirty data blocks, and waits for a
@@ -1307,9 +1314,8 @@ share, and of the dirty state, counted in bytes against its share
 volume, out of the storage domain's grant, whatever the number of files
 written. A bound per file would multiply with the files open and bound
 nothing the domain admits. The share decides how much data waits, at
-most the charge's 512 blocks, 2 MiB, when nothing else is dirty; a
-smaller share drains sooner, which costs requests and never
-correctness.
+most 256 blocks, 1 MiB, when nothing else is dirty; a smaller share
+drains sooner, which costs requests and never correctness.
 
 | Event | Writes | Why |
 | --- | --- | --- |
@@ -2255,7 +2261,16 @@ count of segments in them is of sections, the logs' unit:
   own that writes every dirty data block and leaves the charge its
   nodes, dentry blocks and chain share, and waits for a checkpoint when
   it would pass it still; an `fsync` whose record would pass it
-  takes a checkpoint instead. A drain never adds to the charge, since
+  takes a checkpoint instead. A step whose state would pass the dirty
+  state's share ([The volume state](#the-volume-state)) waits the same
+  way, for the drain and, when the drain leaves it past the share still,
+  for a checkpoint rather than a round of cleaning, whose moves would
+  only add to the dirty state. A cleaning step is held to the share like
+  any step: its moves are capped to the nodes the share has room for,
+  and with room for none the cleaner asks for the checkpoint that
+  empties the dirty state, so no state the volume adopts passes the
+  share, and a drain's peak, the state before it beside the runs it
+  joins, stays within twice it. A drain never adds to the charge, since
   each block's write made the node holding its slot dirty already. So any checkpoint, a running one or a
   mount's after a cut, writes at most 512 blocks into the logs, and,
   since a section holds at least 512, no log takes more than one free
@@ -3755,10 +3770,10 @@ watch list ([docs/track/performance](track/performance)):
   block's slot its inode holds writes three blocks, the data block and
   two at one address, as three requests, and two flushes
   (`erx_f2fs_volume_tests`, the record's counting test);
-* the drain's stall: a write that finds the charge full waits for the
-  room rule's drain, at most 512 blocks, about 2 MiB, which on the Pi's
-  card at its 25 MHz default speed is 168 ms of bus time and about
-  330 ms at the 0.081 ms a sector the board's writes take (computed,
+* the drain's stall: a write that finds the dirty state's share full
+  waits for the room rule's drain, at most 256 blocks, 1 MiB, which on
+  the Pi's card at its 25 MHz default speed is 84 ms of bus time and
+  about 166 ms at the 0.081 ms a sector the board's writes take (computed,
   from the legs record of [Dirty file blocks](#dirty-file-blocks)),
   where its other writes answer from memory; `tools/erx
   bench fs`'s sequential writes on the board measure the stall and
@@ -4144,7 +4159,7 @@ must fail it:
 | A card's unit is larger than the 2 MiB section | medium | a cleaned section frees part of a unit, and the card copies the rest | accepted: `mkfs.f2fs`'s default makes the same one-segment sections on such cards ([T 2]); no measurement of section sizes is planned |
 | SD cards that ignore flushes | medium | any ordering lost on the Pi | recorded with the block driver's residual; the Pi's half of G13 measures it |
 | Two flushes and a pre-image per `fsync` too slow | medium | commit latency at G13 | the measurement decides; group commit across waiting `fsync`s and a forced-unit-access write are the fixes on the table. With [Dirty file blocks](#dirty-file-blocks), the pre-images are two of kv-fsync's six writes a sample on the Pi 4, about 3.9 ms |
-| A write that fills the charge stalls behind the room rule's drain | medium | one write in a stream of large ones waits for up to 2 MiB of writes, about 330 ms on the Pi's card at its default speed, where the others answer from memory | `tools/erx bench fs`'s sequential writes on the board measure it; a smaller dirty-state share shortens each stall and drains more often, and a faster bus mode shortens every write |
+| A write that fills the dirty state's share stalls behind the room rule's drain | medium | one write in a stream of large ones waits for up to 1 MiB of writes, about 166 ms on the Pi's card at its default speed, where the others answer from memory | `tools/erx bench fs`'s sequential writes on the board measure it; a smaller dirty-state share shortens each stall and drains more often, and a faster bus mode shortens every write |
 | A fragmented volume whose cleaner cannot gain | low | `enospc` before the volume is full | the property tests measure it at every format size; the overprovisioning is the knob |
 | The clean room is challenged | low | high | facts only through separate writers; implementers read only this document, the records and permissive sources; a legal review before any distribution, as [design-storage.md](design-storage.md#read-write-storage) requires |
 | The reference model is wrong, so the host tests pass a wrong result | medium | a bug every host test agrees on | the model is checked against Linux's F2FS and `tmpfs` over every profile; the guests compare erXos with Linux without the model |

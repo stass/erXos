@@ -196,7 +196,7 @@ replayed(Partition, Medium, Read) ->
             shaped(mount, need_loop(mount, fun(C) -> erx_f2fs_mount:root(Unrooted, C) end,
                                     Partition, Medium, cache(Unrooted), ?MOUNT_ROUNDS)),
         {{ok, State}, Cache} ?=
-            shaped(state, need_loop(state, fun(C) -> erx_f2fs_core:state(Mounted, C) end,
+            shaped(state, need_loop(state, fun(C) -> erx_f2fs_core:state(Mounted, ?ERX_F2FS_DIRTY_BYTES, C) end,
                                     Partition, Medium, Cache, ?MOUNT_ROUNDS)),
         Run = fun(Step) -> element(1, need_loop(replay, Step, Partition, Medium, Cache, ?MOUNT_ROUNDS)) end,
         {{ok, Replayed}, _Scanned} ?=
@@ -870,7 +870,7 @@ commit(Partition, Medium, Change) ->
             shaped(mount, need_loop(mount, fun(C) -> erx_f2fs_mount:root(Unrooted, C) end,
                                     Partition, Medium, cache(Unrooted), ?MOUNT_ROUNDS)),
         {{ok, State}, Cache} ?=
-            shaped(state, need_loop(state, fun(C) -> erx_f2fs_core:state(Mounted, C) end,
+            shaped(state, need_loop(state, fun(C) -> erx_f2fs_core:state(Mounted, ?ERX_F2FS_DIRTY_BYTES, C) end,
                                     Partition, Medium, Cache, ?MOUNT_ROUNDS)),
         {{ok, Plan, _Kinds, Committed}, Cache} ?=
             shaped(checkpoint, need_loop(checkpoint,

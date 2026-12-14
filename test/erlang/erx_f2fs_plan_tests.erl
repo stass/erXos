@@ -40,6 +40,8 @@ each fact where the change that makes it is made.
 -define(WARM_DATA, 1).
 -define(WARM_NODE, 4).
 -define(COLD_NODE, 5).
+%% A dirty state's share the 512-block charge and the free sections reach first.
+-define(CHARGE_FIRST, (64 bsl 20)).
 
 %%% The medium: blocks by address, zeros where nothing was written
 
@@ -67,8 +69,11 @@ written(Medium, Plan) ->
 mount({Partition, Medium}) ->
     erx_f2fs_cached:mounted(fun(Blocks) -> erx_f2fs_mount:mount(Partition, ?ALLOWANCE, Blocks) end, Medium, ?ROUNDS).
 
-state(Mounted, Medium) ->
-    {ok, State} = erx_f2fs_cached:answered(Mounted, fun(Blocks) -> erx_f2fs_core:state(Mounted, Blocks) end, Medium, ?ROUNDS),
+state(Mounted, Medium) -> state(Mounted, Medium, ?ERX_F2FS_DIRTY_BYTES).
+
+%% The writable state of Mounted with a dirty state's share of Share bytes.
+state(Mounted, Medium, Share) ->
+    {ok, State} = erx_f2fs_cached:answered(Mounted, fun(Blocks) -> erx_f2fs_core:state(Mounted, Share, Blocks) end, Medium, ?ROUNDS),
     State.
 
 checkpoint(State, Medium) -> checkpoint(State, ordinary, Medium).
@@ -208,7 +213,7 @@ a_read_only_mount_gets_no_writable_state_test() ->
     Image = fresh(),
     {ok, Mounted} = mount(Image),
     ?assertEqual({error, {mode, read_only}},
-                 erx_f2fs_core:state(Mounted#{mode := {read_only, [{section_count, 16}]}}, erx_f2fs_cached:cache(Mounted))).
+                 erx_f2fs_core:state(Mounted#{mode := {read_only, [{section_count, 16}]}}, ?ERX_F2FS_DIRTY_BYTES, erx_f2fs_cached:cache(Mounted))).
 
 %% A block live in a later segment of the warm node log's section moves the
 %% log past it, here to a free section, since the segment it would resume
@@ -603,6 +608,24 @@ an_overwrite_under_a_clean_direct_node_dirties_it_in_its_step_test() ->
     {_Runs, _Kinds, Drained} = drain({Written, CleanCache, CleanMedium}, data),
     ?assertEqual(Charge#{file_blocks := 0}, erx_f2fs_core:charge(Drained)).
 
+%% The dirty state's share counts a dirty NAT entry and an unpublished
+%% segment's summaries beside the dirty blocks (docs/design-f2fs.md, "The
+%% volume state"): a committed state holds none of them; the warm data
+%% log moved on to a new section leaves its old segment's summaries
+%% unpublished with nothing dirty; a create adds its nid's NAT entry.
+the_dirty_states_share_counts_nat_entries_and_summaries_test() ->
+    {State0, Cache, Medium} = committed(world()),
+    ?assertEqual(0, erx_f2fs_core:dirty_state_bytes(State0)),
+    #{volume := Volume} = erx_f2fs_core:epoch(State0),
+    Moved = to_tail(State0, ?WARM_DATA, 0, Volume),
+    ?assertEqual(#{nodes => []}, erx_f2fs_core:dirty(Moved)),
+    ?assertEqual(#{blocks => 0, nat_entries => 0, summaries => 1}, erx_f2fs_core:dirty_state(Moved)),
+    ?assert(erx_f2fs_core:dirty_state_bytes(Moved) > 0),
+    {_F, {Made, _, _}} = made({State0, Cache, Medium}, ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    #{blocks := Blocks, nat_entries := Entries} = erx_f2fs_core:dirty_state(Made),
+    ?assert(Entries >= 1),
+    ?assert(erx_f2fs_core:dirty_state_bytes(Made) > Blocks * ?BLOCK).
+
 %% A record whose drained data block is the last of the warm data log's
 %% section and whose inode is the last of the warm node log's takes two
 %% free sections, one for each log, and the room rule admits it only
@@ -785,7 +808,7 @@ a_write_stays_within_the_space_the_volume_offers_test_() ->
 the_charge_stays_within_a_segment_and_bounds_the_walk_test() ->
     {_Partition, Medium} = Fresh = fresh(),
     {ok, #{root := Root} = Mounted} = mount(Fresh),
-    State = state(Mounted, Medium),
+    State = state(Mounted, Medium, ?CHARGE_FIRST),
     ?assertEqual(?SEG, erx_f2fs_core:charge_bound()),
     ?assertEqual(erx_f2fs_core:charge_bound(), erx_f2fs_mount:walk_blocks()),
     ?assert(erx_f2fs_core:room(dirtied(State, 512, Root), step)),
@@ -804,7 +827,7 @@ the_charge_stays_within_a_segment_and_bounds_the_walk_test() ->
 the_room_rule_leaves_need_and_two_more_for_a_step_test() ->
     {_Partition, Medium} = Image = small(),
     {ok, #{root := Root} = Mounted} = mount(Image),
-    State = state(Mounted, Medium),
+    State = state(Mounted, Medium, ?CHARGE_FIRST),
     Admits = fun(S) -> {erx_f2fs_core:room(S, step), erx_f2fs_core:room(S, cleaning)} end,
     Clean = drained(State, 2, Mounted),
     ?assertEqual(0, erx_f2fs_plan:need(Clean)),

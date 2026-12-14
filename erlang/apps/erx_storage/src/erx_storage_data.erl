@@ -126,7 +126,8 @@ grant of the old incarnation ends with it.
 -define(ALLOWANCE, (8 bsl 20)).
 %% The volume's metadata cache's shares, which the storage domain's memory holds
 %% beyond its use at rest (abi/formats/f2fs.txt).
--define(SHARES, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => ?ERX_F2FS_CACHE_DATA_BYTES}).
+-define(SHARES, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => ?ERX_F2FS_CACHE_DATA_BYTES,
+                  dirty => ?ERX_F2FS_DIRTY_BYTES}).
 -define(MIB_SECTORS, ((1 bsl 20) div ?ERX_VIRTIO_BLK_SECTOR_SIZE)).
 -define(ROOT, <<"/">>).
 -define(POINT, <<"/data">>).

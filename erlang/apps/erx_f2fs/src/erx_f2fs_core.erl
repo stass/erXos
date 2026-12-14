@@ -75,8 +75,8 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 """.
 
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
--export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_block/3, file_blocks/2, drained/5, dirty_bytes/1, logs/1,
-         free_sections/1, free_count/1, charge/1, charged/1, charge_bound/0, fsync_facts/3, recorded/5, room/2, taken/3, cut_taken/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
+-export([state/3, allocate/3, set_slot/5, set_node/5, put_node/3, put_block/3, file_blocks/2, drained/5, dirty_bytes/1, logs/1,
+         free_sections/1, free_count/1, charge/1, charged/1, charge_bound/0, dirty_state/1, dirty_state_bytes/1, within_bounds/1, dirty_room/2, fsync_facts/3, recorded/5, room/2, taken/3, cut_taken/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
          change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, no_holds/0, hold/4, release/4, release_grant/2, walked/2,
          unheld_orphans/2, chain_node/3, replay/4]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
@@ -109,6 +109,17 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 -define(LINK_MAX, 16#ffffffff).
 %% The nodes one step frees at most (docs/design-f2fs.md, "Processes and ownership").
 -define(FREE_NODES, 64).
+
+%% What the dirty state's share counts for each of its parts, in bytes
+%% (docs/design-f2fs.md, "The volume state"): a dirty node or file block
+%% at the block it is; a dirty NAT entry and an unpublished segment's
+%% summaries at what the state holds for them, a map of three small
+%% integers under its nid, about 10 words, and a tuple of 512 such maps,
+%% about 7 words an entry (erts_debug:size/1, 64-bit OTP 29.1.2), each
+%% rounded up to 16 and 8 words.
+-define(DIRTY_BLOCK_BYTES, ?BLOCK_SIZE).
+-define(DIRTY_NAT_ENTRY_BYTES, 128).
+-define(DIRTY_SUMMARIES_BYTES, (?BLOCKS_PER_SEG * 64)).
 
 %% The NAT blocks the free nid scan reads as one need (docs/design-f2fs.md,
 %% "The volume state").
@@ -151,11 +162,12 @@ frozen volume, or a read-only mount that replayed its chain, reads\nread_only_vi
 %% which committed/3 empties. free is the gb_set of free sections, from
 %% which a log takes the lowest; its size, which the set keeps itself, is
 %% the count the room rule and the cleaner read, never recounted ("The
-%% cleaner").
+%% cleaner"). dirty_share is the dirty state's share in bytes, which the
+%% room rule holds a step's state to (dirty_state_bytes/1).
 -record(state, {volume, logs, free, summaries, sit_dirty, nodes, blocks, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
                 retired = 0, retired_unscanned = #{}, mounted_version, altered = [], victim = none, passed = gb_sets:new(),
-                facts = #facts{}}).
+                facts = #facts{}, dirty_share}).
 
 -doc """
 A node as a caller holds it (docs/design-f2fs.md, "The interface"): an
@@ -897,13 +909,13 @@ The committed logs' summaries are their pack's, or for node logs without
 them rebuilt from the footers of their segments' valid blocks ([F 31]);
 the entries of invalid blocks are read by no one and are left empty.
 """.
--spec state(erx_f2fs_mount:mounted(), blocks()) -> result(state()).
-state(#{mode := {read_only, _}}, _Blocks) ->
+-spec state(erx_f2fs_mount:mounted(), non_neg_integer(), blocks()) -> result(state()).
+state(#{mode := {read_only, _}}, _Share, _Blocks) ->
     {error, {mode, read_only}};
 state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
         checkpoint := Header, sit := Sit, logs := Committed,
         footprint := Walked, chain := Chain, sit_journal := Journal, orphans := Orphans,
-        data_summaries := Data, node_summaries := Node} = Mounted, Blocks) ->
+        data_summaries := Data, node_summaries := Node} = Mounted, Share, Blocks) ->
     run(fun() ->
                 Volume = maps:with([superblock, checkpoint, sit, nat, pack], Mounted),
                 Sections = erx_f2fs_sit:segments(Sit) div S,
@@ -917,7 +929,7 @@ state(#{superblock := #{main_blkaddr := Main, segs_per_sec := S},
                 State0 = #state{volume = Volume, logs = #{}, free = gb_sets:from_ordset(Free), summaries = Summaries,
                                 mounted_version = maps:get(checkpoint_ver, Header),
                                 sit_dirty = lists:usort([Segno || #{segno := Segno} <- Journal]),
-                                nodes = #{}, blocks = #{}, orphans = Orphans, allocated = 0,
+                                nodes = #{}, blocks = #{}, orphans = Orphans, allocated = 0, dirty_share = Share,
                                 counts = maps:with([valid_block_count, valid_node_count,
                                                     valid_inode_count], Header)},
                 lists:foldl(fun(Log, State) -> resume(State, Log, Footprint, LogSections) end,
@@ -1299,18 +1311,66 @@ charge_bound() -> ?BLOCKS_PER_SEG.
 
 -doc """
 Whether the room rule admits State, the state a step of Kind leaves
-(docs/design-f2fs.md, "The room rule"): its charge within charge_bound/0,
-and at least erx_f2fs_plan:need/1 free sections, ?CLEANING_SECTIONS more
-for any step but a cleaning step. Every step that changes the volume is a
-step, an unlink and the freeing of an orphan or a truncate included.
+(docs/design-f2fs.md, "The room rule"): State within the charge and the
+dirty state's share (within_bounds/1), and at least erx_f2fs_plan:need/1
+free sections, ?CLEANING_SECTIONS more for any step but a cleaning step.
+Every step that changes the volume is a step, an unlink and the freeing
+of an orphan or a truncate included.
 """.
 -spec room(state(), step | cleaning) -> boolean().
 room(State, Kind) ->
-    charged(State) =< charge_bound() andalso
+    within_bounds(State) andalso
         free_count(State) >= erx_f2fs_plan:need(State) + margin(Kind).
 
 margin(step) -> ?CLEANING_SECTIONS;
 margin(cleaning) -> 0.
+
+-doc """
+Whether State is within the two bounds the room rule holds every step's
+state to, a cleaning step's included, whose passing the room rule's
+drain answers first (docs/design-f2fs.md, "The room rule" and "The
+volume state"): the epoch's charge within charge_bound/0, and the dirty
+state within its share.
+""".
+-spec within_bounds(state()) -> boolean().
+within_bounds(#state{dirty_share = Share} = State) ->
+    charged(State) =< charge_bound() andalso dirty_state_bytes(State) =< Share.
+
+-doc """
+The nodes the dirty state's share still has room for when a cleaning
+step of Kind's moves make them dirty, each counted as a dirty block is
+(dirty_state_bytes/1): the most such a step makes dirty, its moves
+capped to them (erx_f2fs_clean:step/2). Data moves take the warm data
+log's next blocks, at most a segment's, so they may leave the segment
+the log moves out of with its summaries unpublished: their room keeps
+one segment's summaries back.
+""".
+-spec dirty_room(state(), data | node) -> non_neg_integer().
+dirty_room(#state{dirty_share = Share} = State, Kind) ->
+    max(0, Share - dirty_state_bytes(State) - moved_summaries(Kind)) div ?DIRTY_BLOCK_BYTES.
+
+moved_summaries(data) -> ?DIRTY_SUMMARIES_BYTES;
+moved_summaries(node) -> 0.
+
+-doc """
+The epoch's dirty state, its parts counted (docs/design-f2fs.md, "The
+volume state"): its dirty nodes and file blocks, its dirty NAT entries,
+and its unpublished summaries, those of the segments it holds summaries
+of that no log is in, each a segment's whole tuple of entries.
+""".
+-spec dirty_state(state()) -> #{blocks := non_neg_integer(), nat_entries := non_neg_integer(),
+                                summaries := non_neg_integer()}.
+dirty_state(#state{volume = #{superblock := #{main_blkaddr := Main}, nat := Nat}, nodes = Nodes,
+                   blocks = FileBlocks, summaries = Summaries} = State) ->
+    LogSegments = [(Address - Main) div ?BLOCKS_PER_SEG || Address <- logs(State)],
+    #{blocks => map_size(Nodes) + map_size(FileBlocks), nat_entries => map_size(Nat),
+      summaries => map_size(maps:without(LogSegments, Summaries))}.
+
+-doc "The epoch's dirty state (dirty_state/1) in bytes, the measure of its share.".
+-spec dirty_state_bytes(state()) -> non_neg_integer().
+dirty_state_bytes(State) ->
+    #{blocks := Blocks, nat_entries := Entries, summaries := Summaries} = dirty_state(State),
+    Blocks * ?DIRTY_BLOCK_BYTES + Entries * ?DIRTY_NAT_ENTRY_BYTES + Summaries * ?DIRTY_SUMMARIES_BYTES.
 
 -doc """
 The free sections log Type takes for its next N blocks, as allocate/3

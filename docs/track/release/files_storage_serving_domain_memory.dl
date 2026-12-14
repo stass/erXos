@@ -30,8 +30,8 @@ item(id: :files_storage_serving_domain_memory, title: "files and storage, the se
       system tree's, `erx_storage_system.erl`), `readdir`'s answers retained as Erlang terms, and nodes whose
       size grows with depth (`erx_procfs`'s `{dir, Path}`); and on the owner's mailbox (docs/track/storage, "a
       flood of frames at a tree's owner"), which a hostile domain fills by bypassing its sender;
-    * the storage domain's budget derived from its grants: `limits storage` is 38 MiB, about 37.8 MiB of it
-      used at rest with both cache shares full (docs/track/storage, "the cache shares' room"), while the
+    * the storage domain's budget derived from its grants: `limits storage` is 40 MiB, about 37.8 MiB of it
+      used at rest with both cache shares full, 2 MiB for the dirty state's share and a drain of it (docs/track/storage, "the cache shares' room"), while the
       collection of one full grant peaked at about 1.35 million words (10.8 MiB) and the F2FS volume's heap at
       about 1.2 million words, 1.9 million with the binaries it held (2,000 files of 4 KiB in 20 directories
       through one grant, 128 MiB and 4 GiB volumes, stock OTP 29.1.2's JIT emulator on an Apple Silicon host);

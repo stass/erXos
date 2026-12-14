@@ -70,6 +70,36 @@ a_victim_ends_with_the_commit_that_frees_it_test() ->
     ?assertEqual({true, []}, {lists:member(Section, erx_f2fs_core:free_sections(Unpassed)),
                               gb_sets:to_list(erx_f2fs_core:passed(Unpassed))}).
 
+%% A cleaning step is held to the dirty state's share like any step
+%% (docs/design-f2fs.md, "The room rule"): its moves are capped to the
+%% nodes the share has room for, so the state it leaves is within the
+%% share, and with no room left the cleaner asks for the checkpoint that
+%% empties the dirty state. Nine files of 64 blocks each fill the first
+%% data section with the blocks of eight inodes, and a tenth of 440
+%% leaves the warm data log 8 blocks short of its segment's end, so the
+%% moves cross into the next and leave one segment's summaries
+%% unpublished; remounted with a share of those summaries and three
+%% blocks, a step over that section dirties at most three nodes.
+a_cleaning_step_stays_within_the_dirty_states_share_test() ->
+    {Partition, _} = Image = format(64),
+    Filled = lists:foldl(fun(N, World0) ->
+                                 {Ino, World} = created(World0, <<"f", (integer_to_binary(N))/binary>>),
+                                 written(World, Ino, lists:seq(0, 63))
+                         end, mounted(Image), lists:seq(1, 9)),
+    {Last, Tenth} = created(Filled, <<"f10">>),
+    #{state := Full, medium := Medium} = checkpointed(written(Tenth, Last, lists:seq(0, 439))),
+    [{Section, _} | _] = lists:reverse(lists:keysort(2, erx_f2fs_core:closed(Full))),
+    Share = 3 * ?BLOCK + ?SEG * 64,
+    #{state := State0} = World0 = mounted({Partition, Medium}, Share),
+    World = World0#{state := erx_f2fs_core:put_victim(State0, Section)},
+    {moved, #{state := Moved}} = cleaning(World),
+    ?assert(erx_f2fs_core:dirty_state_bytes(Moved) =< Share),
+    ?assert(erx_f2fs_core:within_bounds(Moved)),
+    #{state := None} = mounted({Partition, Medium}, 0),
+    ?assertEqual({ok, checkpoint},
+                 erx_f2fs_cached:answered(None, fun(B) -> erx_f2fs_clean:step(erx_f2fs_core:put_victim(None, Section), B) end,
+                                          Medium, ?ROUNDS)).
+
 %% Whether the cleaner is due, and whether the room rule admits a step,
 %% cost the same on any volume: due/1 and room/2 read the free set's size,
 %% which the set keeps itself, and never walk it, so asking of a volume of
@@ -279,9 +309,12 @@ wide({Partition, Medium}, S) ->
     {Partition, Medium#{0 => Block, 1 => Block}}.
 
 %% Image mounted read-write and its mount checkpoint taken.
-mounted({Partition, Medium}) ->
+mounted(Image) -> mounted(Image, ?ERX_F2FS_DIRTY_BYTES).
+
+%% Image mounted read-write with a dirty state's share of Share bytes.
+mounted({Partition, Medium}, Share) ->
     {ok, Mounted} = erx_f2fs_cached:mounted(fun(B) -> erx_f2fs_mount:mount(Partition, ?ALLOWANCE, B) end, Medium, ?ROUNDS),
-    {ok, State} = erx_f2fs_cached:answered(Mounted, fun(B) -> erx_f2fs_core:state(Mounted, B) end, Medium, ?ROUNDS),
+    {ok, State} = erx_f2fs_cached:answered(Mounted, fun(B) -> erx_f2fs_core:state(Mounted, Share, B) end, Medium, ?ROUNDS),
     checkpointed(#{medium => Medium, state => State, model => #{}, rand => none, victims => 0, largest => 0}).
 
 %% Each of file Ino's blocks, read through a fresh mount, as last written.

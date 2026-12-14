@@ -64,8 +64,8 @@
 # manifest's system baseline; the storage domain holds the block driver and F2FS);
 # 1,000 more idle processes
 # add about 4 MiB, and the rest of the baseline over ERTS and /tmp, 5.8 MiB, is the
-# margin. The system principal's 345 MiB and 48 KiB holds root's one session, whose limits'
-# memory is 36 MiB and outer 1 MiB, the storage domain, 38 MiB and outer 1 MiB, the
+# margin. The system principal's 347 MiB and 48 KiB holds root's one session, whose limits'
+# memory is 36 MiB and outer 1 MiB, the storage domain, 40 MiB and outer 1 MiB, the
 # network domain, 36 MiB and outer 1 MiB, the web domain, 24 MiB and outer 1 MiB, the
 # display domain, 24 MiB and outer 97 MiB and 48 KiB (see below), the PCIe domain, 25 MiB and
 # outer 1 MiB, the USB domain, 32 MiB and outer 1 MiB, the media domain, 25 MiB and outer 1 MiB, and 1 MiB for the outer budget of a domain
@@ -105,11 +105,13 @@
 # since the manifest places the device; with it the devices' 11.375 MiB take the
 # contiguous pool to its 16 MiB bound (docs/design-fiasco.md, "The pool"), which the
 # boot keeps beside root_memory, and leave 4.625 MiB for any other device's memory.
-# The storage domain's 38 MiB (development.txt, limits storage) is its use rounded up
-# to a whole MiB, 30 MiB, and the 8 MiB of the block cache's two full shares, 4 MiB of
+# The storage domain's 40 MiB (development.txt, limits storage) is its use rounded up
+# to a whole MiB, 30 MiB, the 8 MiB of the block cache's two full shares, 4 MiB of
 # metadata and 4 MiB of files' data (abi/formats/f2fs.txt, f2fs_cache_metadata_bytes
-# and f2fs_cache_data_bytes), which its use at rest does not hold; the manifest check
-# refuses less (tools/lib/erx/manifest.rb, storage_room). Its use: 7,635 pool pages, 29.8 MiB, with BeamAsm (more than the
+# and f2fs_cache_data_bytes), and twice the volume's 1 MiB dirty state's share
+# (f2fs_dirty_bytes), which a drain holds twice, none of which its use at rest holds;
+# the manifest check derives the sum and refuses less (tools/lib/erx/manifest.rb,
+# storage_room). Its use: 7,635 pool pages, 29.8 MiB, with BeamAsm (more than the
 # interpreter the row runs: docs/design-shared-code.md, DlJitExtra), erx_blk
 # and erx_storage running and /data mounted, at rest, measured as Footprint measures
 # (the root's pool pages in use with the domain up minus those once it has ended;
@@ -171,8 +173,8 @@
 #
 # The development machine admits the system domain, root's session and the storage, network,
 # web, display, PCIe, USB and media domains. Admission charges budgets, not use: the system baseline, 46 MiB,
-# the system principal's 345 MiB and 48 KiB (root's session, 36 MiB and outer 1 MiB, the storage
-# domain, 38 MiB and outer 1 MiB, the network domain, 36 MiB and outer 1 MiB, the web
+# the system principal's 347 MiB and 48 KiB (root's session, 36 MiB and outer 1 MiB, the storage
+# domain, 40 MiB and outer 1 MiB, the network domain, 36 MiB and outer 1 MiB, the web
 # domain, 24 MiB and outer 1 MiB, the display domain, 24 MiB and outer 97 MiB and 48 KiB, the PCIe
 # domain, 25 MiB and outer 1 MiB, the USB domain, 32 MiB and outer 1 MiB, the media domain,
 # 25 MiB and outer 1 MiB, and an ended domain's
@@ -271,7 +273,7 @@ principal system
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): what root_memory leaves, 148 MiB,
+# The apps row (docs/design-packaging.md, "The apps row"): what root_memory leaves, 146 MiB,
 # at least three sessions with their outer budgets and the outer budget of one that has ended, so
 # the kiosk suite's two-app fixtures declare 60 MiB and one app at the default 64 MiB
 # runs at a time; max 4, which the archive's room beside root_memory bounds; and data, the display and

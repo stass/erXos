@@ -32,6 +32,10 @@ class ErxF2fsCleanTest < Minitest::Test
   end
 
   SEEDS = [
+    Seed.new(fault: "a cleaning step's moves not capped to the dirty state's share",
+             anchor: '{Kind, capped(Kind, Moves, erx_f2fs_core:dirty_room(State, Kind))}',
+             replacement: '{Kind, capped(Kind, Moves, 1 bsl 30)}',
+             caught_by: 'a_cleaning_step_stays_within_the_dirty_states_share_test'),
     Seed.new(fault: 'victims restricted to full segments',
              anchor: '<- Closed, Valid < Full])', replacement: '<- Closed, Valid =:= Full])',
              caught_by: CHURN),
@@ -39,9 +43,9 @@ class ErxF2fsCleanTest < Minitest::Test
              anchor: '{ok, cleaned(State, Section, Blocks)}',
              replacement: '{ok, none}', caught_by: CHURN),
     Seed.new(fault: 'a step that moves the whole victim',
-             anchor: '{Kind, Moves, _Waits} -> {Kind, Moves}',
-             replacement: '{Kind, Moves, _Waits} -> {Kind, Moves ++ lists:append(' \
-                          '[element(2, classified(State, G, Blocks)) || G <- Segnos])}',
+             anchor: '{Kind, Moves, _Waits} -> {Kind, capped(Kind, Moves, erx_f2fs_core:dirty_room(State, Kind))}',
+             replacement: '{Kind, Moves, _Waits} -> {Kind, capped(Kind, Moves ++ lists:append(' \
+                          '[element(2, classified(State, G, Blocks)) || G <- Segnos]), erx_f2fs_core:dirty_room(State, Kind))}',
              caught_by: 'filling_and_churning_with_wide_sections_moves_a_segment_a_step_test_'),
     Seed.new(fault: "a data block moved whatever its summary's slot holds",
              anchor: 'erx_f2fs_core:value_slot(Value, Index) =:= Address].', replacement: 'true].',
@@ -83,7 +87,7 @@ class ErxF2fsCleanTest < Minitest::Test
              replacement: '{[Address], State1} = allocate(State, 0),',
              caught_by: 'filling_churning_and_deleting_makes_room_again_test_'),
     Seed.new(fault: "a step whose room rule's drain the rule refuses answering enospc", source: VOLUME,
-             anchor: '                false -> made_room(Attempt, State, Rounds);',
+             anchor: '                false -> made_room(Attempt, State, Rounds, fun committed_round/1);',
              replacement: '                false -> {{error, enospc}, State};',
              caught_by: 'a_refused_drain_gives_way_to_cleaning_or_a_checkpoint_test_')
   ].freeze

@@ -151,6 +151,10 @@ class ErxF2fsVolumeTest < Minitest::Test
              replacement: '{ok, Bytes} ?= erx_f2fs_core:read(volume(Reader), ' \
                           'Inode#{i_size := (From div ?BLOCK_SIZE + 1) * ?BLOCK_SIZE}, From, Length, Blocks),',
              caught_by: 'a_write_reads_zeros_past_the_size_and_is_cut_at_64_blocks_test_'),
+    Seed.new(fault: "the room rule ignoring the dirty state's share", source: CORE,
+             anchor: 'charged(State) =< charge_bound() andalso dirty_state_bytes(State) =< Share.',
+             replacement: 'charged(State) =< charge_bound() andalso is_integer(Share).',
+             caught_by: 'a_write_past_the_dirty_states_share_drains_test_'),
     Seed.new(fault: 'a write taking 65 blocks', source: REQUEST,
              anchor: '-define(WRITE_BLOCKS, 64).',
              replacement: '-define(WRITE_BLOCKS, 65).',
@@ -347,7 +351,7 @@ class ErxF2fsVolumeTest < Minitest::Test
              caught_by: 'a_joined_run_is_cut_into_requests_by_reference_test'),
     Seed.new(fault: "the room rule's drain removed, a step past the charge waiting for a checkpoint", source: VOLUME,
              anchor: 'false -> drained_room(Attempt, Core, State1, Rounds)',
-             replacement: 'false -> made_room(Attempt, State1, Rounds)',
+             replacement: 'false -> made_room(Attempt, State1, Rounds, fun room_round/1)',
              caught_by: 'a_sequential_write_drains_without_a_checkpoint_test_'),
     Seed.new(fault: "the room rule's drain planned twice, each run joined twice", source: VOLUME,
              anchor: 'stepped(fun(Given) -> erx_f2fs_plan:drain(Before, data, Given) end, State) of',
@@ -355,8 +359,9 @@ class ErxF2fsVolumeTest < Minitest::Test
                           'stepped(fun(Given) -> erx_f2fs_plan:drain(Before, data, Given) end, State)}) of',
              caught_by: 'a_sequential_write_drains_without_a_checkpoint_test_'),
     Seed.new(fault: 'the room rule admitting a step on its file blocks alone', source: CORE,
-             anchor: "    charged(State) =< charge_bound() andalso\n",
-             replacement: "    maps:get(file_blocks, charge(State)) =< charge_bound() andalso\n",
+             anchor: 'charged(State) =< charge_bound() andalso dirty_state_bytes(State) =< Share.',
+             replacement: 'maps:get(file_blocks, charge(State)) =< charge_bound() andalso ' \
+                          'dirty_state_bytes(State) =< Share.',
              caught_by: 'a_write_past_the_charge_drains_the_dirty_data_first_test_')
   ]
   # The passage of tried/2 that makes a write's blocks dirty, and the same passage writing

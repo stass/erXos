@@ -45,10 +45,14 @@
 -define(SECTOR, 512).
 -define(ALLOWANCE, (1 bsl 30)).
 %% The metadata cache's shares the storage domain starts its volume with.
--define(SHARES, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => ?ERX_F2FS_CACHE_DATA_BYTES}).
+-define(SHARES, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => ?ERX_F2FS_CACHE_DATA_BYTES,
+                  dirty => ?ERX_F2FS_DIRTY_BYTES}).
+%% The shares with a dirty state's share the 512-block charge reaches first.
+-define(CHARGE_FIRST, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => ?ERX_F2FS_CACHE_DATA_BYTES,
+                       dirty => 8 bsl 20}).
 %% Shares that keep no data block past its step, as a volume whose data share has
 %% evicted every block finds it.
--define(NO_DATA_SHARE, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => 0}).
+-define(NO_DATA_SHARE, #{metadata => ?ERX_F2FS_CACHE_METADATA_BYTES, data => 0, dirty => ?ERX_F2FS_DIRTY_BYTES}).
 %% The chunk a reader folds a file in, and the bytes of each file it folds.
 -define(CHUNK, 65536).
 -define(FOLD_BYTES, (1 bsl 20)).
@@ -1401,7 +1405,7 @@ sequential_block(<<Byte, _/binary>> = Block) -> Byte >= 1 andalso Byte =< 16 and
 a_write_past_the_charge_drains_the_dirty_data_first_test_() ->
     {timeout, 120,
      fun() ->
-             {Volume, Device} = start_on(fresh(), read_write),
+             {ok, Volume, Device} = start_on(fresh(), read_write, #{shares => ?CHARGE_FIRST}),
              {F, Big} = file(Volume, root_of(Volume), <<"big">>),
              %% The first indirect node's range: past the inode's 923 addresses
              %% and its two direct nodes' 1,018 each, within the size, so the
@@ -1433,6 +1437,33 @@ a_write_past_the_charge_drains_the_dirty_data_first_test_() ->
              Drained = [Blocks || {write, Blocks} <- since(Before, After)],
              ?assertEqual(446, length(lists:append(Drained))),
              ?assertEqual([binary:copy(<<$b>>, ?BLOCK)], lists:usort([Block || {_, Block} <- lists:append(Drained)])),
+             ?assertEqual([], [flush || flush <- since(Before, After)])
+     end}.
+
+%% Six 64-block writes of a file, 384 blocks, within the 512-block charge
+%% but past the dirty state's share of 1 MiB, 256 blocks: the room rule's
+%% drain writes the dirty data each time a write's step would pass the
+%% share, so no state adopted holds more than the share's blocks, the
+%% data goes out with no flush, and only the last writes stay dirty
+%% (docs/design-f2fs.md, "The volume state" and "The room rule").
+a_write_past_the_dirty_states_share_drains_test_() ->
+    {timeout, 120,
+     fun() ->
+             {Volume, Device} = start_on(fresh(), read_write),
+             {_F, Handle} = file(Volume, root_of(Volume), <<"share">>),
+             Run = 64 * ?BLOCK,
+             {_, Before} = gen_server:call(Device, journal),
+             Adopted = adopted_charges(Volume,
+                                       fun() ->
+                                               [?assertMatch({ok, Run, _}, erx_f2fs_calls:write(Handle, N * Run, binary:copy(<<(N + 1)>>, Run), Volume))
+                                                || N <- lists:seq(0, 5)]
+                                       end),
+             {_, After} = gen_server:call(Device, journal),
+             stop(Volume),
+             Shared = ?ERX_F2FS_DIRTY_BYTES div ?BLOCK,
+             ?assertEqual([], [Adopt || {Charge, _} = Adopt <- Adopted, Charge > Shared]),
+             Drained = lists:append([Blocks || {write, Blocks} <- since(Before, After)]),
+             ?assert(length(Drained) >= 6 * 64 - Shared),
              ?assertEqual([], [flush || flush <- since(Before, After)])
      end}.
 
@@ -1648,7 +1679,7 @@ valid_node_summaries(Medium, From) ->
                 pack -> Mounted;
                 footers -> Mounted#{node_summaries := none}
             end,
-    {ok, State} = on_medium(Medium, Given, fun(Blocks) -> erx_f2fs_core:state(Given, Blocks) end),
+    {ok, State} = on_medium(Medium, Given, fun(Blocks) -> erx_f2fs_core:state(Given, ?ERX_F2FS_DIRTY_BYTES, Blocks) end),
     #{summaries := Summaries} = erx_f2fs_core:epoch(State),
     [{Segno, [lists:nth(I + 1, Entries)
               || {I, 1} <- lists:enumerate(0, [B || <<B:1>> <= maps:get(valid_map, erx_f2fs_sit:get(Segno, Sit))])]}
@@ -1741,7 +1772,7 @@ read_only_from_keeps_the_mount_while_the_header_holds_test() ->
 %% Medium's mount and the core state built from it.
 mounted_core(Medium) ->
     Mounted = mount_of(Medium),
-    {ok, Core} = on_medium(Medium, Mounted, fun(Blocks) -> erx_f2fs_core:state(Mounted, Blocks) end),
+    {ok, Core} = on_medium(Medium, Mounted, fun(Blocks) -> erx_f2fs_core:state(Mounted, ?ERX_F2FS_DIRTY_BYTES, Blocks) end),
     {Mounted, Core}.
 
 %% A freezing checkpoint (docs/design-f2fs.md, "Freezing") commits what the
@@ -2367,7 +2398,7 @@ a_write_reads_only_the_partial_edges_it_keeps_test_() ->
              {{_Partition, Blocks} = Medium, _Path, Mounted, {Nid, Size}} =
                  writable_file(fun(S) -> S rem ?BLOCK > 0 andalso S < 16 * ?BLOCK end),
              Sized = Size div ?BLOCK,
-             {ok, State} = on_medium(Medium, Mounted, fun(B) -> erx_f2fs_core:state(Mounted, B) end),
+             {ok, State} = on_medium(Medium, Mounted, fun(B) -> erx_f2fs_core:state(Mounted, ?ERX_F2FS_DIRTY_BYTES, B) end),
              View = erx_f2fs_core:view(State),
              {ok, Inode} = on_medium(Medium, Mounted, fun(B) -> erx_f2fs_core:inode(View, Nid, B) end),
              Data = [Address || Block <- [0, 1, Sized],
@@ -4278,7 +4309,7 @@ a_truncate_the_room_rule_stops_keeps_its_size_and_the_next_frees_the_rest_test_(
                                           {F, G, [element(1, file(Volume, Root, <<"p", (integer_to_binary(I))/binary>>))
                                                || I <- lists:seq(1, 20)]}
                                   end),
-             {Volume, Device} = start_on(Medium, read_write),
+             {ok, Volume, Device} = start_on(Medium, read_write, #{shares => ?CHARGE_FIRST}),
              Root = root_of(Volume),
              {{_Partition, Blocks}, _} = gen_server:call(Device, journal),
              Read = reader(maps:get(volume, erx_f2fs_calls:state(Volume)), Blocks),

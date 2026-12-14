@@ -738,19 +738,22 @@ module Erx
       end
 
       # The storage domain's memory, which the check computes rather than trusts: its use at
-      # rest, 29.8 MiB at four schedulers on QEMU virt, rounded up, plus the two shares of
-      # the metadata cache its volume starts with (abi/formats/f2fs.txt), so a reader that
-      # fills the data share does not end the domain with its clients' unsynced writes on a
-      # medium like QEMU's (the use at rest is measured there alone). The rule is keyed on
-      # the limits record named storage, the one the storage domain's row names.
+      # rest, 29.8 MiB at four schedulers on QEMU virt, rounded up, plus every share its
+      # volume starts with (abi/formats/f2fs.txt), each as many times as the domain holds
+      # it at once: the metadata cache's two once, so a reader that fills the data share
+      # does not end the domain with its clients' unsynced writes on a medium like QEMU's
+      # (the use at rest is measured there alone), and the dirty state's twice, since a
+      # drain joins its runs while the state before it still holds their values
+      # (docs/design-f2fs.md, "The volume state"). The rule is keyed on the limits record
+      # named storage, the one the storage domain's row names.
       STORAGE_AT_REST = 30 << 20
-      STORAGE_CACHE_SHARES = %w[f2fs_cache_metadata_bytes f2fs_cache_data_bytes].freeze
+      STORAGE_SHARES = { 'f2fs_cache_metadata_bytes' => 1, 'f2fs_cache_data_bytes' => 1, 'f2fs_dirty_bytes' => 2 }.freeze
 
       def storage_room(memory)
-        needed = STORAGE_AT_REST + STORAGE_CACHE_SHARES.sum { |name| @codec.constant(name) }
+        needed = STORAGE_AT_REST + STORAGE_SHARES.sum { |name, held| held * @codec.constant(name) }
         return if memory >= needed
 
-        invalid("the storage domain's memory is below its use at rest and its cache shares, #{needed} bytes",
+        invalid("the storage domain's memory is below its use at rest and its shares, #{needed} bytes",
                 "limits.memory")
       end
 

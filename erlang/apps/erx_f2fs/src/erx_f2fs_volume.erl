@@ -159,7 +159,7 @@ The volume over Window, mounted in the caller (mount/2) and handed to a
 volume start/0 starts, linked to the caller: {ok, Pid}, or the mount's
 failure, with no volume left.
 """.
--spec start_link(pid(), #{allowance := non_neg_integer(), shares := erx_blk_cache:shares(),
+-spec start_link(pid(), #{allowance := non_neg_integer(), shares := shares(),
                           mode => read_only | read_write, period => pos_integer()}) ->
           {ok, pid()} | {error, {refused, atom()} | atom()}.
 start_link(Window, #{allowance := _} = Options) when is_pid(Window) ->
@@ -173,6 +173,12 @@ start_link(Window, #{allowance := _} = Options) when is_pid(Window) ->
             exit(Volume, kill),
             Failed
     end.
+
+-doc """
+The storage domain's shares of a volume in bytes: the metadata cache's two
+(erx_blk_cache:shares/0) and the dirty state's.
+""".
+-type shares() :: #{metadata := non_neg_integer(), data := non_neg_integer(), dirty := non_neg_integer()}.
 
 -doc """
 The state of the volume over Window, an erx_blk_window, mounted in the
@@ -194,13 +200,16 @@ read_only unless given, asks for a read-write mount; period, in
 milliseconds, is its checkpoint timer's, f2fs_checkpoint_period_ms unless
 given. Shares are the metadata cache's two shares in bytes, of metadata
 blocks and their forms and of files' data blocks (docs/design-storage.md,
-"The metadata cache"); a data share of 0 keeps a data block for its step
-alone.
+"The metadata cache"), a data share of 0 keeping a data block for its
+step alone, and the dirty state's share in bytes, which the room rule
+holds a read-write volume's steps to (docs/design-f2fs.md, "The volume
+state").
 """.
--spec mount(pid(), #{allowance := non_neg_integer(), shares := erx_blk_cache:shares(),
+-spec mount(pid(), #{allowance := non_neg_integer(), shares := shares(),
                      mode => read_only | read_write, period => pos_integer()}) ->
           {ok, map()} | {error, {refused, atom()} | atom()}.
-mount(Window, #{allowance := Allowance, shares := Shares} = Options) when is_pid(Window) ->
+mount(Window, #{allowance := Allowance, shares := #{metadata := _, data := _, dirty := _} = Shares} = Options)
+  when is_pid(Window) ->
     mounted({Window, Allowance, Shares, maps:get(mode, Options, read_only),
              maps:get(period, Options, ?ERX_F2FS_CHECKPOINT_PERIOD_MS)}).
 
@@ -258,6 +267,7 @@ mounted({Window, Allowance, Shares, Mode, Period}) ->
         {ok, #{sectors := Sectors, max_sectors := MaxSectors, role := Role}}
           when is_integer(MaxSectors), MaxSectors >= ?SECTORS_PER_BLOCK ->
             Effects = #{window => Window, max_blocks => MaxSectors div ?SECTORS_PER_BLOCK,
+            dirty_share => maps:get(dirty, Shares),
                         monitors => #{}, stuck => #{}, period => Period, handles => 1},
             Partition = Sectors div ?SECTORS_PER_BLOCK,
             Mount = fun(Blocks) -> erx_f2fs_mount:mount(Partition, Allowance, Blocks) end,
@@ -305,7 +315,8 @@ read_only_because(Reason) ->
 rooted(Mount, Shares, Effects) ->
     case mapped(Mount, #{}, Effects) of
         {ok, #{superblock := Super} = Unrooted} ->
-            Cache = erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super), shares => Shares}),
+            Cache = erx_blk_cache:new(#{kinds => erx_f2fs_core:kinds(Super),
+                            shares => maps:with([metadata, data], Shares)}),
             Cached = Effects#{cache => Cache},
             {stepped(fun(Given) -> erx_f2fs_mount:root(Unrooted, Given) end, Cached), Cached};
         Failed ->
@@ -320,8 +331,8 @@ rooted(Mount, Shares, Effects) ->
 %% mounts").
 mounted_state(#{volume := #{chain := []}} = State, false, _Allowance) ->
     {ok, State};
-mounted_state(#{volume := Volume} = State, Writable, Allowance) ->
-    case stepped(fun(Given) -> erx_f2fs_core:state(Volume, Given) end, State) of
+mounted_state(#{volume := Volume, dirty_share := Share} = State, Writable, Allowance) ->
+    case stepped(fun(Given) -> erx_f2fs_core:state(Volume, Share, Given) end, State) of
         {ok, Core0} ->
             case {replayed(State, Core0, Allowance), Writable} of
                 {{ok, Core}, true} -> writable_core(State, Core);
@@ -905,8 +916,9 @@ frozen(#{core := _} = State) ->
 %% made dirty, a change made, neither writing a block. The state that
 %% leaves is adopted if it is a step the room rule admits
 %% (erx_f2fs_core:room/2); else it is tried again after the room rule's
-%% drain when it passes the charge (drained_room/4), or after each round
-%% of foreground cleaning (made_room/3). A
+%% drain when it passes the charge or the dirty state's share
+%% (drained_room/4), or after each round
+%% of foreground cleaning (made_room/4). A
 %% step short of nids that the nids freed since the checkpoint would
 %% cover (erx_f2fs_core:scan/3) is tried again after a checkpoint, which
 %% returns them to the pool and leaves none waiting; one they would not
@@ -974,39 +986,44 @@ attempted(Attempt, State, Rounds) ->
 
 %% The room rule's drain (docs/design-f2fs.md, "The room rule"): a step
 %% the rule refused, Core the state it would leave, waits for a drain of
-%% the epoch's dirty data blocks when Core passes the charge, and is
-%% tried again on the drained state. The drain is a step of the volume's
+%% the epoch's dirty data blocks when Core passes the charge or the dirty
+%% state's share (erx_f2fs_core:within_bounds/1), and is tried again on
+%% the drained state. The drain is a step of the volume's
 %% own, which the rule admits as any other and which writes its runs
 %% before the drained state is adopted, with no flush: its blocks lie at
 %% addresses no checkpoint names until the next one flushes them. A drain
-%% never adds to the charge, so a step it leaves still passing the charge
-%% finds no dirty data the next time. A step refused within the charge,
-%% for want of free sections, or with no dirty data, or whose drain the
-%% rule refuses, waits for a round of cleaning (made_room/3).
+%% never adds to the charge or the share's count of blocks, so a step it
+%% leaves still past them finds no dirty data the next time. A step past
+%% them with no dirty data, or whose drain the rule refuses, waits for a
+%% checkpoint, which empties the dirty state, not a round of cleaning,
+%% whose moves would only add to it; a step refused within both, for
+%% want of free sections, or whose drain has no free section, waits for
+%% a round of cleaning or a checkpoint (made_room/4).
 drained_room(Attempt, Core, #{core := Before} = State, Rounds) ->
-    case erx_f2fs_core:charged(Core) > erx_f2fs_core:charge_bound() andalso
+    case not erx_f2fs_core:within_bounds(Core) andalso
              stepped(fun(Given) -> erx_f2fs_plan:drain(Before, data, Given) end, State) of
         {ok, [_ | _] = Runs, Kinds, Drained} ->
             case erx_f2fs_core:room(Drained, step) andalso written(Runs, drained_kinds(Drained, Kinds), State) of
-                false -> made_room(Attempt, State, Rounds);
+                false -> made_room(Attempt, State, Rounds, fun committed_round/1);
                 {ok, Written} -> attempted(Attempt, Written#{core := Drained}, Rounds);
                 {error, eio} -> {ended, {error, eio}, State}
             end;
         {unread, _Runs} -> {{error, eio}, State};
-        {error, {space, _}} -> made_room(Attempt, State, Rounds);
+        {error, {space, _}} -> made_room(Attempt, State, Rounds, fun room_round/1);
         {error, Failure} -> {{error, failed("the room rule's drain", Failure)}, State};
-        {ok, [], _Kinds, _Drained} -> made_room(Attempt, State, Rounds);
-        false -> made_room(Attempt, State, Rounds)
+        {ok, [], _Kinds, _Drained} -> made_room(Attempt, State, Rounds, fun committed_round/1);
+        false -> made_room(Attempt, State, Rounds, fun room_round/1)
     end.
 
-%% The step the rule refused tried again after each round of foreground
-%% cleaning that made room, at most Rounds rounds; enospc when a round can
+%% The step the rule refused tried again after each Round that made room,
+%% a round of foreground cleaning (room_round/1) or a checkpoint
+%% (committed_round/1), at most Rounds rounds; enospc when a round can
 %% make none or the rounds have passed, eio when a round's block read the
 %% window refused.
-made_room(_Attempt, State, 0) ->
+made_room(_Attempt, State, 0, _Round) ->
     {{error, enospc}, State};
-made_room(Attempt, State, Rounds) ->
-    case room_round(State) of
+made_room(Attempt, State, Rounds, Round) ->
+    case Round(State) of
         {made, State1} -> attempted(Attempt, State1, Rounds - 1);
         {stuck, State1} -> {{error, enospc}, State1};
         {unread, State1} -> {{error, eio}, State1};

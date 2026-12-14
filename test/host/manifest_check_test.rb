@@ -1194,14 +1194,16 @@ class ManifestCheckTest < Minitest::Test
     assert_equal lanes.fetch('storage'), packed.call(stated_zero).fetch('storage')
   end
 
-  # The storage domain's memory holds its use at rest and both of its volume's cache
-  # shares: a page less than the sum is refused, the sum itself admitted.
-  def test_a_storage_memory_short_of_its_cache_shares_is_refused
+  # The storage domain's memory holds its use at rest, both of its volume's cache
+  # shares and twice its dirty state's share, which a drain holds twice: a page less
+  # than the sum is refused, the sum itself admitted.
+  def test_a_storage_memory_short_of_its_shares_is_refused
     needed = Erx::Manifest::Check::STORAGE_AT_REST +
-             %w[f2fs_cache_metadata_bytes f2fs_cache_data_bytes].sum { |name| @codec.constant(name) }
+             %w[f2fs_cache_metadata_bytes f2fs_cache_data_bytes].sum { |name| @codec.constant(name) } +
+             2 * @codec.constant('f2fs_dirty_bytes')
     memory = ->(bytes) { Erx::Manifest::Edit.set(@source, { ['limits storage', 'memory'] => bytes }) }
     refused(Erx::Manifest::Invalid, 'limits.memory', changed(memory.call(needed - 4096)),
-            message: /storage domain's memory is below its use at rest and its cache shares, #{needed} bytes/)
+            message: /storage domain's memory is below its use at rest and its shares, #{needed} bytes/)
     admit(memory.call(needed))
   end
 
