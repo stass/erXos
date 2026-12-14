@@ -94,7 +94,11 @@ class ErxWifiHostedTest < Minitest::Test
     Fault.new(name: 'a memory that counts only ends before the port', source: STA,
               from: 'case Opened =/= none andalso Now - Opened >= ?ERX_WIFI_SHORT_LINK_MS of',
               to: 'case Opened =/= none of',
-              case_name: 'a_wpa3_link_deauthenticated_3_s_after_the_port_opens_is_held_as_short_test_')
+              case_name: 'a_wpa3_link_deauthenticated_3_s_after_the_port_opens_is_held_as_short_test_'),
+    Fault.new(name: 'a fallback to PSK after a failed SAE', source: CHOOSE,
+              from: '        {Kind, Until} -> {held, Kind, Until}',
+              to: "        {bss, _Until} when Akm =:= sae -> {candidate, psk, Pmf};\n        {Kind, Until} -> {held, Kind, Until}",
+              case_name: 'an_sae_impostor_brings_no_psk_join_on_a_block_that_allows_both_test_')
   ].freeze
 
   def test_the_domain_runs_end_to_end

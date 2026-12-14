@@ -210,6 +210,23 @@ a_silent_sae_impostor_is_secret_failed_after_the_third_exchange_test_() ->
         ?assertEqual([?AP, ?AP2, ?AP3], [Bssid || {commit, Bssid} <- erx_wifi_air:seen(Air)])
     end).
 
+%% A block that allows both SAE and PSK, at three transition access points of the
+%% network, each an impostor under another passphrase that fails the station's SAE
+%% exchange: the station takes SAE at each, since failure never changes admission, and
+%% after the third the network's secret is held; no PSK join follows, so no 4-way
+%% handshake begins. The scenario is wpa3/1's for its holder and station, with the
+%% transition access points in place of its own.
+an_sae_impostor_brings_no_psk_join_on_a_block_that_allows_both_test_() ->
+    Aps = [transition_ap(Bssid, Signal, <<"not the network's">>) || {Bssid, Signal} <- [{?AP, -50}, {?AP2, -55}, {?AP3, -60}]],
+    domain_test(#{scenario => wpa3(#{aps => Aps}), conf => conf(<<"DE">>, <<"SAE WPA-PSK">>), up => false},
+                fun(#{aps := Air}) ->
+        ?assertMatch({held, secret_failed, _},
+                     verdict(?AP, fun({held, secret_failed, _}) -> true; (_) -> false end, 2000)),
+        Seen = erx_wifi_air:seen(Air),
+        ?assertEqual([?AP, ?AP2, ?AP3], [Bssid || {commit, Bssid} <- Seen]),
+        ?assertEqual([], [Kind || {Kind, _Bssid} <- Seen, Kind =/= commit, Kind =/= confirm])
+    end).
+
 %% WPA3 at one access point that deauthenticates the station 3 s after each port opens:
 %% the link goes down, and the BSS is held as a short link, its port open less than
 %% `wifi_short_link`.
@@ -585,6 +602,11 @@ wpa3(Over) ->
 %% A WPA3 access point of the network at Bssid and Signal under the holder's passphrase.
 wpa3_ap(Bssid, Signal) ->
     #{ssid => ?SSID, bssid => Bssid, channel => 36, signal => Signal, security => wpa3, passphrase => ?PASSPHRASE}.
+
+%% A transition access point of the network, PSK and SAE in one RSN element with PMF
+%% capable, at Bssid and Signal under Passphrase.
+transition_ap(Bssid, Signal, Passphrase) ->
+    #{ssid => ?SSID, bssid => Bssid, channel => 36, signal => Signal, security => transition, passphrase => Passphrase}.
 
 %% The verdict of the last choice for the BSS at Bssid once Wanted takes it, polled
 %% within ?WAIT; the last one seen otherwise.

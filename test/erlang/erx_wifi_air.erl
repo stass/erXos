@@ -14,10 +14,10 @@ A scenario is a map:
 
 * `aps`, the access points, each `#{ssid, bssid, signal, security, passphrase}` with
   `channel` 36 (the one channel whose chanspec the BSS records here encode) and
-  `security` `open`, `wpa2` (WPA-PSK, CCMP) or `wpa3` (SAE with hash-to-element, CCMP,
-  PMF required, through the fake's external authentication); `passphrase` only for the
-  latter two; one with `refuses` `true` refuses the station's authentication, through
-  the fake's `refuse`; a `wpa3` one with `silent` `confirm` answers the station's SAE
+  `security` `open`, `wpa2` (WPA-PSK, CCMP), `wpa3` (SAE with hash-to-element, CCMP,
+  PMF required, through the fake's external authentication) or `transition` (PSK and SAE
+  in one RSN element, PMF capable); `passphrase` only for the protected ones; one with
+  `refuses` `true` refuses the station's authentication, through the fake's `refuse`; a `wpa3` one with `silent` `confirm` answers the station's SAE
   commit but never its confirm;
 * `rules`, what the air does to frames: `{drop, Kind, N}` drops the station's first N
   EAPOL-Key frames of Kind (`message_2`, `message_4`) on their way to the access
@@ -66,12 +66,12 @@ plan(Scenario) ->
     maps:get(chip, Scenario, []).
 
 -doc """
-The fake chip's variables: where an access point runs SAE, a chip with PMF, whose
-firmware answers `mfp` (the station's test of it), and a `cap` that names `sae_ext`,
-the firmware's external authentication.
+The fake chip's variables: where an access point runs SAE (a WPA3 or a transition
+one), a chip with PMF, whose firmware answers `mfp` (the station's test of it), and a
+`cap` that names `sae_ext`, the firmware's external authentication.
 """.
 vars(#{aps := Aps}) ->
-    case [sae || #{security := wpa3} <- Aps] of
+    case [sae || #{security := Security} <- Aps, lists:member(Security, [wpa3, transition])] of
         [] -> #{};
         _Sae -> #{<<"mfp">> => <<?ERX_BWFM_MFP_NONE:32/little>>,
                   <<"cap">> => <<"ap sta wme 802.11d 802.11h mfp sae_ext">>}
@@ -143,14 +143,19 @@ stop(Air) ->
     ok.
 
 %% An access point with what its passphrase gives: a WPA2 one's PMK, a WPA3 one's PT
-%% for SAE with hash-to-element.
+%% for SAE with hash-to-element, a transition one both.
 secret(#{security := wpa2, ssid := Ssid, passphrase := Passphrase} = Ap) ->
     Ap#{pmk => pmk(Passphrase, Ssid)};
 secret(#{security := wpa3, ssid := Ssid, passphrase := Passphrase} = Ap) ->
-    {U1, U2} = erx_sae_peer:hashed_values(Ssid, Passphrase, <<>>),
-    Ap#{pt => erx_sae_peer:pt(U1, U2)};
+    Ap#{pt => pt(Passphrase, Ssid)};
+secret(#{security := transition, ssid := Ssid, passphrase := Passphrase} = Ap) ->
+    Ap#{pmk => pmk(Passphrase, Ssid), pt => pt(Passphrase, Ssid)};
 secret(#{security := open} = Ap) ->
     Ap.
+
+pt(Passphrase, Ssid) ->
+    {U1, U2} = erx_sae_peer:hashed_values(Ssid, Passphrase, <<>>),
+    erx_sae_peer:pt(U1, U2).
 
 pmk(Passphrase, Ssid) ->
     {ok, Pmk} = erx_wpa_secret:pmk(Passphrase, Ssid),
@@ -169,12 +174,21 @@ loop(State) ->
 %% An association: an open access point is done; a WPA2 one keeps the RSN element and
 %% RSNXE of the station's request, Sent, and starts the 4-way handshake with message 1
 %% under a new ANonce, under its passphrase's PMK; a WPA3 one under the PMK of the SAE
-%% exchange that ended last, with PMF.
+%% exchange that ended last, with PMF; a transition one under the AKM the request's RSN
+%% element names, SAE's PMK or its passphrase's, with PMF where the station offers MFPC;
+%% SAE without MFPC, which a transition access point refuses, ends the air.
 joined(Bssid, Sent, #{aps := Aps, saes := Saes} = State) ->
     {Akm, Pmk, Pmf} = case maps:get(Bssid, Aps) of
                           #{security := open} -> {none, none, none};
                           #{security := wpa2, pmk := Psk} -> {psk, Psk, none};
-                          #{security := wpa3} -> {sae, erx_sae_peer:ap_pmk(maps:get(Bssid, Saes)), required}
+                          #{security := wpa3} -> {sae, erx_sae_peer:ap_pmk(maps:get(Bssid, Saes)), required};
+                          #{security := transition, pmk := Psk} ->
+                              {ok, #{rsn := #{akms := [Chosen], mfpc := Mfpc}}} = erx_wifi_elements:read(Sent),
+                              case {Chosen, Mfpc} of
+                                  {sae, true} -> {sae, erx_sae_peer:ap_pmk(maps:get(Bssid, Saes)), capable};
+                                  {psk, true} -> {psk, Psk, capable};
+                                  {psk, false} -> {psk, Psk, none}
+                              end
                       end,
     case Akm of
         none -> State#{auth := none};
@@ -319,9 +333,13 @@ message_3(#{security := Security}, #{akm := Akm, pmf := Pmf, anonce := ANonce, p
 
 %% A protected access point's elements, as its beacon and message 3 carry them, each
 %% with sixteen PTKSA replay counters: WPA2's RSN element of PSK without PMF; WPA3's
-%% of SAE with PMF required (MFPR and MFPC, 0xc0), and an RSNXE of hash-to-element.
-elements(wpa2) -> rsn(psk, 16#0c);
-elements(wpa3) -> <<(rsn(sae, 16#cc))/binary, ?ERX_IEEE80211_EID_RSNXE, 1, ?ERX_IEEE80211_RSNXE_H2E>>.
+%% of SAE with PMF required (MFPR and MFPC, 0xc0), and an RSNXE of hash-to-element; a
+%% transition one's of PSK and SAE with PMF capable (MFPC alone, 0x80), and that RSNXE.
+elements(wpa2) -> rsn([psk], 16#0c);
+elements(wpa3) -> <<(rsn([sae], 16#cc))/binary, (rsnxe())/binary>>;
+elements(transition) -> <<(rsn([psk, sae], 16#8c))/binary, (rsnxe())/binary>>.
+
+rsnxe() -> <<?ERX_IEEE80211_EID_RSNXE, 1, ?ERX_IEEE80211_RSNXE_H2E>>.
 
 %%% The frames an access point builds
 
@@ -391,9 +409,11 @@ suite(Akm) ->
     Suite.
 
 -doc """
-An RSN element of CCMP, one AKM and the capabilities Caps, the element's first
+An RSN element of CCMP, the AKMs Akms and the capabilities Caps, the element's first
 capability byte: MFPR is bit 6, MFPC bit 7, the PTKSA replay counters bits 2-3.
 """.
-rsn(Akm, Caps) ->
-    <<48, 20, 1:16/little, 0, 16#0f, 16#ac, 4, 1:16/little, 0, 16#0f, 16#ac, 4, 1:16/little,
-      0, 16#0f, 16#ac, (suite(Akm)), Caps, 0>>.
+rsn(Akms, Caps) ->
+    Suites = << <<0, 16#0f, 16#ac, (suite(Akm))>> || Akm <- Akms >>,
+    Body = <<1:16/little, 0, 16#0f, 16#ac, 4, 1:16/little, 0, 16#0f, 16#ac, 4, (length(Akms)):16/little,
+             Suites/binary, Caps, 0>>,
+    <<48, (byte_size(Body)), Body/binary>>.

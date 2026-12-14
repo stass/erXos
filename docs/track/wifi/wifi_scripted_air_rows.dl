@@ -5,18 +5,21 @@ item(id: :wifi_scripted_air_rows, title: "the WPA3, stalled-holder, exception an
     supplicant's cores, which compares message 2's RSN element and RSNXE with the association
     request's, and a WPA3 one, SAE with hash-to-element from erx_sae_peer's access point
     through the fake chip's external authentication, then the 4-way handshake under the
-    exchange's PMK with PMF, behind a fake chip with PMF and `sae_ext`.
+    exchange's PMK with PMF, behind a fake chip with PMF and `sae_ext`, and a transition one,
+    PSK and SAE in one RSN element with PMF capable, under the AKM the association request
+    names.
     Hosted cases with their seeded faults cover the table's rows 1 (message 4 dropped), 2 (the
     wrong passphrase), 3 (the SAE impostor silent after the station's confirm, over four
-    access points), 4 (the twin access points), 7 (the holder `unavailable` with an open
-    impostor) and 8 (deauthentication 3 s after the port opens, held as a short link).
+    access points), 4 (the twin access points), 6 (transition impostors that fail every SAE
+    exchange, no PSK join after them: "Failure never changes admission", whose seed turns the
+    memory's hold of a BSS where SAE failed into a PSK candidate), 7 (the holder `unavailable` with an
+    open impostor) and 8 (deauthentication 3 s after the port opens, held as a short link).
     Left, each a hosted case over the air with the seeded fault the table names: row 5, the
-    transition network with Transition Disable, a PSK-only impostor and a restart, and row 6,
-    the impostor that fails every SAE exchange with no PSK join after it, which need a
-    transition access point in the air (PSK and SAE in one RSN element, PMF capable) and
-    Transition Disable in its message 3; row 6's seed, "a fallback to PSK after a failed
-    SAE", names no code path yet, so its case first shows which rule (the failure memory's
-    hold of the BSS, the AKM preference) keeps the PSK join away; the stalled holder under a flood of frames, events and
+    transition network with Transition Disable, a PSK-only impostor and a restart, which waits
+    for the station to take the indication at all (wifi_supplicant_cores_left_by_first:
+    `erx_wifi_join` reports no `{transition_disable, SSID}`, the station keeps no marks and
+    `erx_wifi_keys` has no `mark` request), then needs the air's message 3 to carry the KDE;
+    the stalled holder under a flood of frames, events and
     BSSs with a scan that never ends; the parsers' exception during a handshake; and the
     leave on a supervisor's stop joined under WPA2 and WPA3 with PMF (the leave cases of
     erx_bwfm_leave_tests join open networks only). The air's rules have `drop` and
