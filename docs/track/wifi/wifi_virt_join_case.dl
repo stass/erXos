@@ -10,12 +10,12 @@ item(id: :wifi_virt_join_case, title: "the design's virt open and WPA2 join case
     chip, the scripted air with its WPA2 authenticator and erx_fault_plan, closed under
     Dialyzer: the ROM descriptor and BSS record builders the fake and the air use are
     its erx_bwfm_fake_bytes, and the fake gives the card model (model/1) that hosted
-    mode's stand-in card and the stand-in host both play. Left: the access point's own
-    answers to DHCP, ARP, ping and UDP echo (the air's `peer`, which erx_wifi_hosted_tests
-    gives a DHCP function), an application callback that starts the stand-in
+    mode's stand-in card and the stand-in host both play. The air's access point answers
+    DHCP, ARP, ping and UDP echo itself (erx_wifi_air_net, over erx_net's codecs), which
+    erx_wifi_hosted_tests checks through the domain. Left: an application callback that starts the stand-in
     host and the air in the storage domain, the storage domain's test boot script
     (ReleaseFiles.domain_boot with test: true, loading crypto, erx_wifi and erx_wifi_client
-    for the air's WPA modules), the test image built through ProductionImage#build_test_image
+    for the air's WPA modules and erx_net for its network's codecs), the test image built through ProductionImage#build_test_image
     (its harness added to Checks::TEST_IMAGE_BUILDERS) with a test manifest that adds
     config/manifest/raspi4b-development.txt's WiFi rows read by record (BtDomain's
     named_records and Manifest::Frontend.records_text are the precedent), the guest side

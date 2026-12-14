@@ -36,8 +36,9 @@ A scenario is a map:
   deauthenticates the station with reason 15, the 4-way handshake's timeout, as an
   access point does;
 * `station`, the station's address, the fake's `cur_etheraddr`;
-* `peer`, the access points' answers to the station's other frames (a DHCP server), a
-  function as erx_bwfm_fake's `peer`.
+* `peer`, the access points' answers to the station's other frames, a function as
+  erx_bwfm_fake's `peer`; unless given, the network behind them (erx_wifi_air_net), at
+  the first access point's address, answers DHCP, ARP, ping and UDP echo.
 
 records/1 gives the fake its BSS records and start/2 the access points' process; the
 fake hands it each association and each EAPOL frame the station sends, and the process
@@ -133,7 +134,12 @@ start(Card, Scenario) ->
               counter => 0, auth => none, saes => #{}, seen => []},
     ok = erx_bwfm_fake:configure(Card, refuse, [Bssid || #{bssid := Bssid, refuses := true} <- Aps]),
     Air = spawn_link(fun() -> loop(State) end),
-    Answer = maps:get(peer, Scenario, fun(_Frame) -> [] end),
+    Answer = case Scenario of
+                 #{peer := Peer} -> Peer;
+                 #{} -> [#{bssid := Host} | _] = Aps,
+                        Net = erx_wifi_air_net:new(Host),
+                        fun(Frame) -> erx_wifi_air_net:answer(Frame, Net) end
+             end,
     ok = erx_bwfm_fake:configure(Card, peer, fun({joined, _Bssid, _Sent} = Joined) -> Air ! Joined, [];
                                                 ({auth_frame, _Bssid, _Body} = Auth) -> Air ! Auth, [];
                                                 (<<_:12/binary, ?ERX_WIFI_ETHERTYPE_EAPOL:16, _/binary>> = Frame) ->

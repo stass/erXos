@@ -15,7 +15,7 @@ require_relative '../fixtures/sae_crypto'
 # Then each scenario's seeded fault is planted, and the scenario must fail.
 class ErxWifiHostedTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
-  APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi_client erx_wifi].freeze
+  APPLICATIONS = %w[erx erx_net_client erx_net erx_blk erx_wifi_client erx_wifi].freeze
   TESTS = %w[test/erlang/erx_wifi_hosted_tests.erl test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_bss_tests.erl
              test/erlang/erx_sdio_standin.erl
              test/erlang/apps/erx_wifi_fake_test/src/erx_sdio_fake_card.erl
@@ -23,10 +23,15 @@ class ErxWifiHostedTest < Minitest::Test
              test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake_bytes.erl
              test/erlang/apps/erx_wifi_fake_test/src/erx_fault_plan.erl
              test/erlang/apps/erx_wifi_fake_test/src/erx_wifi_air.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_wifi_air_net.erl
              test/erlang/erx_sae_peer.erl
              test/erlang/stand_in/erx_device.erl
              test/erlang/stand_in/erx_irq_line.erl].freeze
-  LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
+  # The stand-ins stock's emulator needs: erx_log's, and erx_bytes's in Erlang for the
+  # network stack's codecs the air's network (erx_wifi_air_net) builds its answers with.
+  STAND_INS = { 'erlang/apps/erx/src/erx_log.erl' => 'test/fixtures/erx_log_standin.erl',
+                'erlang/apps/erx/src/erx_bytes.erl' => 'test/erlang/host_bytes/erx_bytes.erl' }
+              .transform_values { |path| File.read(File.join(ROOT, path)) }.freeze
   STATION = 'erlang/apps/erx_wifi/src/erx_wifi_station.erl'
   STA = 'erlang/apps/erx_wifi/src/erx_wifi_sta.erl'
   LEND = 'erlang/apps/erx_wifi/src/erx_bwfm_lend.erl'
@@ -36,6 +41,7 @@ class ErxWifiHostedTest < Minitest::Test
   JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
   CHOOSE = 'erlang/apps/erx_wifi/src/erx_wifi_choose.erl'
   SLOTS = 'Item <- Offered, slot_key(Slot, Slots) =/= Key]'
+  AIR_NET = 'the_air_answers_dhcp_arp_ping_and_udp_echo_test_'
   MESSAGE_4 = 'message_4_dropped_is_sent_again_and_each_key_installed_once_test_'
 
   # The tree's crypto, built once for every case of the run and removed at its end.
@@ -60,7 +66,9 @@ class ErxWifiHostedTest < Minitest::Test
               case_name: 'an_open_join_opens_the_port_to_frames_both_ways_test_'),
     Fault.new(name: 'IPv4 not carried', source: LEND,
               from: 'Type =:= ?ERX_WIFI_ETHERTYPE_IPV4 orelse ', to: '',
-              case_name: 'a_dhcp_offer_comes_through_the_air_test_'),
+              case_name: AIR_NET),
+    Fault.new(name: 'ARP not carried', source: LEND,
+              from: 'Type =:= ?ERX_WIFI_ETHERTYPE_ARP orelse ', to: '', case_name: AIR_NET),
     Fault.new(name: "the access point's deauthentication and the link's loss not ending the connection", source: MLME,
               from: 'when Kind =:= deauth; Kind =:= deauth_ind; Kind =:= disassoc_ind; Kind =:= link, not Link ->',
               to: 'when Kind =:= deauth; Kind =:= disassoc_ind ->',
@@ -115,7 +123,7 @@ class ErxWifiHostedTest < Minitest::Test
 
   def test_the_domain_runs_end_to_end
     Dir.mktmpdir('erx-wifi-hosted') do |work|
-      ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: LOG)
+      ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: STAND_INS)
       output, status = eunit(work, 'erx_wifi_hosted_tests')
       assert ErlangBuild.eunit_passed?(output, status), output
     end
@@ -127,7 +135,7 @@ class ErxWifiHostedTest < Minitest::Test
       assert_equal 1, text.scan(fault.from).size, "#{fault.name}: its text must occur once in #{fault.source}"
       Dir.mktmpdir('erx-wifi-hosted-fault') do |work|
         ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS,
-                                  replaced: LOG.merge(fault.source => text.sub(fault.from, fault.to)))
+                                  replaced: STAND_INS.merge(fault.source => text.sub(fault.from, fault.to)))
         output, status = eunit(work, fault.case_name)
         refute status.success?, "#{fault.name} passed #{fault.case_name}:\n#{output}"
       end

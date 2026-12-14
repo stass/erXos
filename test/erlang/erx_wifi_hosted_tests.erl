@@ -15,6 +15,11 @@
 -module(erx_wifi_hosted_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
+-include("erx_arp_wire.hrl").
+-include("erx_dhcp4_wire.hrl").
+-include("erx_icmp4_wire.hrl").
+-include("erx_ip4_wire.hrl").
+-include("erx_udp_wire.hrl").
 
 -behaviour(supervisor).
 
@@ -30,6 +35,14 @@
 -define(AP3, <<2, 0, 0, 0, 0, 11>>).
 -define(AP4, <<2, 0, 0, 0, 0, 12>>).
 -define(BROADCAST, <<16#ff:48>>).
+%% The network behind the air's access points (erx_wifi_air_net): the access point's
+%% address, the one lease its DHCP server gives, a DHCP transaction's id, IPv4 broadcast.
+-define(HOST, <<192, 168, 1, 1>>).
+-define(LEASE, <<192, 168, 1, 50>>).
+-define(XID, 16#5EED).
+-define(BROADCAST_IP, <<255, 255, 255, 255>>).
+-define(IPPROTO_ICMP, 1).
+-define(IPPROTO_UDP, 17).
 %% A test passphrase, never a real one.
 -define(PASSPHRASE, <<"correct horse battery">>).
 %% Another test passphrase, an access point's that the key holder does not hold.
@@ -92,14 +105,35 @@ an_open_join_opens_the_port_to_frames_both_ways_test_() ->
         ?assertEqual([ipv4(?OWN, ?AP, <<"out, open">>)], erx_bwfm_fake:sent(Card))
     end).
 
-%% The air's access point answers a DHCP discover with an offer, which reaches the
-%% network domain's driver whole.
-a_dhcp_offer_comes_through_the_air_test_() ->
-    domain_test(#{}, fun(#{card := Card, ref := Ref}) ->
-        ok = erx_bwfm_fake:configure(Card, peer, fun dhcp_server/1),
-        whereis(erx_bwfm) ! {erx_origin, 3, {erx_ether, Ref, frames, [dhcp(?OWN, ?BROADCAST, 1, 16#5EED)]}},
-        ?assertEqual({erx_ether, Ref, credit, 1}, from_chip(Ref)),
-        ?assertEqual({erx_ether, Ref, frames, [dhcp(?AP, ?OWN, 2, 16#5EED)]}, from_chip(Ref))
+%% The air's access point answers on its network itself (erx_wifi_air_net), each answer
+%% reaching the network domain's driver whole: a DHCP discover is offered the lease and
+%% a request for it acknowledged, an ARP request for the access point's address
+%% answered, and a ping and a UDP echo come back with what they carried.
+the_air_answers_dhcp_arp_ping_and_udp_echo_test_() ->
+    Scenario = #{aps => [#{ssid => ?SSID, bssid => ?AP, channel => 36, signal => -50, security => open}],
+                 station => ?OWN},
+    domain_test(#{scenario => Scenario}, fun(#{ref := Ref}) ->
+        Offer = exchange(Ref, dhcp(#{message_type => discover})),
+        ?assertMatch({?BROADCAST_IP, {ok, #dhcp4{op = reply, xid = ?XID, yiaddr = ?LEASE,
+                                                 options = #{message_type := offer, server_id := ?HOST}}}},
+                     dhcp_of(Offer)),
+        Ack = exchange(Ref, dhcp(#{message_type => request, requested_ip => ?LEASE, server_id => ?HOST})),
+        ?assertMatch({?BROADCAST_IP, {ok, #dhcp4{yiaddr = ?LEASE, options = #{message_type := ack, lease_time := 3600,
+                                                                             routers := [?HOST]}}}},
+                     dhcp_of(Ack)),
+        Request = #arp{hrd = ?ARPHRD_ETHER, op = ?ARPOP_REQUEST, sha = ?OWN, spa = ?LEASE, tha = <<0:48>>, tpa = ?HOST},
+        Reply = body_of(?ERX_WIFI_ETHERTYPE_ARP, exchange(Ref, <<?BROADCAST/binary, ?OWN/binary, ?ERX_WIFI_ETHERTYPE_ARP:16,
+                            (erx_arp_wire:encode(Request))/binary>>)),
+        ?assertMatch({ok, #arp{op = ?ARPOP_REPLY, sha = ?AP, spa = ?HOST, tha = ?OWN, tpa = ?LEASE}, _},
+                     erx_arp_wire:decode(Reply)),
+        Echo = #icmp4{type = ?ICMP_ECHO, code = 0, msg = {echo, 16#77, 3}},
+        ?assertEqual({ok, #icmp4{type = ?ICMP_ECHOREPLY, code = 0, msg = {echo, 16#77, 3}}, <<"ping">>},
+                     erx_icmp4_wire:decode(ip_of(?IPPROTO_ICMP, exchange(Ref, ip(?IPPROTO_ICMP, erx_icmp4_wire:encode(Echo, <<"ping">>)))))),
+        Datagram = ip(?IPPROTO_UDP, erx_udp_wire:encode(#udp{sport = 5555, dport = 7}, <<"echo">>,
+                                                       erx_ip4_wire:pseudo_sum(?LEASE, ?HOST, 0, ?IPPROTO_UDP))),
+        Back = ip_of(?IPPROTO_UDP, exchange(Ref, Datagram)),
+        ?assertEqual({ok, #udp{sport = 7, dport = 5555}, <<"echo">>},
+                     erx_udp_wire:decode(inet, erx_ip4_wire:pseudo_sum(?HOST, ?LEASE, byte_size(Back), ?IPPROTO_UDP), Back))
     end).
 
 %% A WPA2 join over the scripted air: its authenticator plays the access point under the
@@ -594,22 +628,73 @@ open(Bssid, Signal) ->
 ipv4(Source, Destination, Body) ->
     <<Destination/binary, Source/binary, ?ERX_WIFI_ETHERTYPE_IPV4:16, Body/binary>>.
 
-%% A BOOTP message of Op (1, a discover; 2, an offer of 192.168.1.50) and Xid in a UDP
-%% datagram from port 68 or 67, behind an IPv4 header of its length; only the fields a
-%% client and the server here read, the rest zero.
-dhcp(Source, Destination, Op, Xid) ->
-    {From, To, Offered} = case Op of 1 -> {68, 67, 0}; 2 -> {67, 68, 16#C0A80132} end,
-    Bootp = <<Op, 1, 6, 0, Xid:32, 0:64, Offered:32, 0:64, ?OWN/binary, 0:(202 * 8), 99, 130, 83, 99, 255>>,
-    Udp = <<From:16, To:16, (8 + byte_size(Bootp)):16, 0:16, Bootp/binary>>,
-    ipv4(Source, Destination, <<16#45, 0, (20 + byte_size(Udp)):16, 0:32, 64, 17, 0:16, 0:32, 16#ffffffff:32,
-                                Udp/binary>>).
+%% What the air's network leaves unanswered, its answer/2 alone: a request for another
+%% address is refused with a NAK and one that chose another server is not answered, nor
+%% an ARP for another address, a ping to the broadcast address or another host, a UDP
+%% echo from port 7, a fragment, or bytes that are no frame.
+the_air_network_answers_only_what_it_serves_test() ->
+    Net = erx_wifi_air_net:new(?AP),
+    Other = <<192, 168, 1, 2>>,
+    [Nak] = erx_wifi_air_net:answer(dhcp(#{message_type => request, requested_ip => <<192, 168, 1, 77>>}), Net),
+    ?assertMatch({_, {ok, #dhcp4{yiaddr = <<0:32>>, options = #{message_type := nak}}}}, dhcp_of(Nak)),
+    ?assertEqual([], erx_wifi_air_net:answer(dhcp(#{message_type => request, requested_ip => ?LEASE,
+                                                    server_id => Other}), Net)),
+    Arp = #arp{hrd = ?ARPHRD_ETHER, op = ?ARPOP_REQUEST, sha = ?OWN, spa = ?LEASE, tha = <<0:48>>, tpa = Other},
+    ?assertEqual([], erx_wifi_air_net:answer(<<?BROADCAST/binary, ?OWN/binary, ?ERX_WIFI_ETHERTYPE_ARP:16,
+                                               (erx_arp_wire:encode(Arp))/binary>>, Net)),
+    Ping = iolist_to_binary(erx_icmp4_wire:encode(#icmp4{type = ?ICMP_ECHO, code = 0, msg = {echo, 1, 1}}, <<>>)),
+    ?assertEqual([], erx_wifi_air_net:answer(frame(?BROADCAST, ?LEASE, ?BROADCAST_IP, ?IPPROTO_ICMP, Ping), Net)),
+    ?assertEqual([], erx_wifi_air_net:answer(frame(?AP, ?LEASE, Other, ?IPPROTO_ICMP, Ping), Net)),
+    FromEcho = iolist_to_binary(erx_udp_wire:encode(#udp{sport = 7, dport = 7}, <<"loop">>,
+                                                    erx_ip4_wire:pseudo_sum(?LEASE, ?HOST, 0, ?IPPROTO_UDP))),
+    ?assertEqual([], erx_wifi_air_net:answer(frame(?AP, ?LEASE, ?HOST, ?IPPROTO_UDP, FromEcho), Net)),
+    Fragment = erx_ip4_wire:encode(#ip4{len = 20 + byte_size(Ping), mf = 1, ttl = 64, p = ?IPPROTO_ICMP,
+                                        src = ?LEASE, dst = ?HOST}),
+    ?assertEqual([], erx_wifi_air_net:answer(<<?AP/binary, ?OWN/binary, ?ERX_WIFI_ETHERTYPE_IPV4:16,
+                                               Fragment/binary, Ping/binary>>, Net)),
+    ?assertEqual([], erx_wifi_air_net:answer(<<"not a frame">>, Net)).
 
-%% The access point's DHCP server: an offer for each discover, to wlan0's address.
-dhcp_server(<<_:12/binary, 16#0800:16, 16#45, _:8/binary, 17, _:10/binary, 68:16, 67:16, _:4/binary,
-              1, _:3/binary, Xid:32, _/binary>>) ->
-    [dhcp(?AP, ?OWN, 2, Xid)];
-dhcp_server(_Frame) ->
-    [].
+%% Frame sent as the network domain's driver, its credit back, and the one frame the air
+%% answers it with.
+exchange(Ref, Frame) ->
+    whereis(erx_bwfm) ! {erx_origin, 3, {erx_ether, Ref, frames, [Frame]}},
+    {erx_ether, Ref, credit, 1} = receive {erx_ether, Ref, credit, _} = Credit -> Credit after ?WAIT -> error(no_credit) end,
+    receive {erx_ether, Ref, frames, [Answer]} -> Answer after ?WAIT -> error(no_answer) end.
+
+%% A DHCP client message of Options and ?XID from wlan0, broadcast from no address. The
+%% UDP encoder takes the pseudo-header's sum with its length zero, the decoder with it.
+dhcp(Options) ->
+    Bytes = erx_dhcp4_wire:encode(#dhcp4{op = request, xid = ?XID, chaddr = ?OWN, options = Options}),
+    Udp = iolist_to_binary(erx_udp_wire:encode(#udp{sport = 68, dport = 67}, Bytes,
+                                               erx_ip4_wire:pseudo_sum(<<0:32>>, ?BROADCAST_IP, 0, ?IPPROTO_UDP))),
+    frame(?BROADCAST, <<0:32>>, ?BROADCAST_IP, ?IPPROTO_UDP, Udp).
+
+%% The IPv4 destination of a frame to wlan0 and the DHCP message it carries.
+dhcp_of(Frame) ->
+    Packet = body_of(?ERX_WIFI_ETHERTYPE_IPV4, Frame),
+    {ok, #ip4{p = ?IPPROTO_UDP, src = ?HOST, dst = To}, Udp} = erx_ip4_wire:decode(Packet),
+    {ok, #udp{sport = 67, dport = 68}, Bytes} = erx_udp_wire:decode(inet, erx_ip4_wire:pseudo_sum(?HOST, To, byte_size(Udp), ?IPPROTO_UDP), Udp),
+    {To, erx_dhcp4_wire:decode(Bytes)}.
+
+%% A packet of Protocol from the lease to the access point's address.
+ip(Protocol, Payload) ->
+    frame(?AP, ?LEASE, ?HOST, Protocol, iolist_to_binary(Payload)).
+
+%% The payload of a packet of Protocol from the access point's address to the lease.
+ip_of(Protocol, Frame) ->
+    Packet = body_of(?ERX_WIFI_ETHERTYPE_IPV4, Frame),
+    {ok, #ip4{p = Protocol, src = ?HOST, dst = ?LEASE}, Payload} = erx_ip4_wire:decode(Packet),
+    Payload.
+
+%% The body of a frame of Type from the access point to wlan0.
+body_of(Type, Frame) ->
+    {Header, Body} = split_binary(Frame, 14),
+    ?assertEqual(<<?OWN/binary, ?AP/binary, Type:16>>, Header),
+    Body.
+
+frame(Destination, From, To, Protocol, Payload) ->
+    Header = erx_ip4_wire:encode(#ip4{len = 20 + byte_size(Payload), ttl = 64, p = Protocol, src = From, dst = To}),
+    <<Destination/binary, ?OWN/binary, ?ERX_WIFI_ETHERTYPE_IPV4:16, Header/binary, Payload/binary>>.
 
 %% A scenario of one WPA2 access point of the network at ?AP, its passphrase the one the
 %% key holder holds, over Over.
