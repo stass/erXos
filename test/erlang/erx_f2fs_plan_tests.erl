@@ -579,7 +579,7 @@ a_drain_joins_each_run_once_test() ->
 
 %% A truncate, its setattr and its prune, drops the dirty file blocks it
 %% cuts off, so no drain places them: the one in an inode slot it clears
-%% (cleared) and the one under the direct node it frees (forget); it
+%% (set_slot/5) and the one under the direct node it frees (forget); it
 %% keeps the one it leaves.
 a_truncate_drops_the_dirty_blocks_it_cuts_off_test() ->
     {F, {State0, Cache, Medium}} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
@@ -616,6 +616,45 @@ a_truncate_visits_only_the_held_slots_past_the_cut_test() ->
     ?assertEqual([], [Slot || {{Owner, _} = Slot, _, _, _} <- erx_f2fs_core:file_blocks(State, all), Owner =:= F]).
 
 inode_in({State, _Cache, _Medium}, Ino) -> proplists:get_value(Ino, maps:get(nodes, erx_f2fs_core:epoch(State))).
+
+%% A slot that takes NULL_ADDR loses its dirty file block, so no dirty
+%% block's slot holds NULL_ADDR and the charge is smaller by each dropped
+%% block (docs/design-f2fs.md, "Dirty file blocks"): set_slot/5 itself, in
+%% the inode's slots and a direct node's; a truncate that cuts inside the
+%% direct node, then one inside the inode's slots that frees the direct
+%% node; and an unlink. A file of a written block under its first direct
+%% node, with dirty blocks over the inode's slot 1 (a hole), the direct
+%% node's slot 0 (written) and its slot 1 (a hole).
+null_addr_in_a_slot_drops_its_dirty_block_test() ->
+    {F, {State0, Cache, Medium}} = made(world(), ?ERX_F2FS_ROOT_INO, <<"f">>, regular),
+    {inode, #{addresses := Addresses}} = inode_in({State0, Cache, Medium}, F),
+    InodeSlots = byte_size(Addresses) div 4,
+    State1 = written_block(Cache, State0, F, InodeSlots, Medium),
+    {inode, #{i_nid := [Direct | _]}} = inode_in({State1, Cache, Medium}, F),
+    Dirty = lists:foldl(fun({Slot, Over}, W) -> dirty_block(W, Slot, block_of($d), Over) end,
+                        {State1, Cache, Medium}, [{{F, 1}, hole}, {{Direct, 0}, written}, {{Direct, 1}, hole}]),
+    Held = fun({S, _, _}) -> lists:sort([Slot || {{Owner, _} = Slot, _, _, _} <- erx_f2fs_core:file_blocks(S, all),
+                                                 Owner =:= F orelse Owner =:= Direct]) end,
+    Charge = fun({S, _, _}) -> erx_f2fs_core:charged(S) end,
+    ?assertEqual([{F, 1}, {Direct, 0}, {Direct, 1}], Held(Dirty)),
+    Nulled = fun({S, C, M}, {Owner, Index}) ->
+                     {ok, Set} = erx_f2fs_cached:over(C, fun(B) -> erx_f2fs_core:set_slot(S, Owner, Index,
+                                                                                          ?ERX_F2FS_NULL_ADDR, B) end,
+                                                      M, ?ROUNDS),
+                     {Set, C, M}
+             end,
+    lists:foreach(fun(Slot) ->
+                          Set = Nulled(Dirty, Slot),
+                          ?assertEqual(Held(Dirty) -- [Slot], Held(Set)),
+                          ?assertEqual(Charge(Dirty) - 1, Charge(Set))
+                  end, Held(Dirty)),
+    InDirect = pruned(changed(Dirty, [{setattr, F, #{size => (InodeSlots + 1) * ?BLOCK}}]), F, InodeSlots + 1),
+    ?assertEqual([{F, 1}, {Direct, 0}], Held(InDirect)),
+    ?assertEqual(Charge(Dirty) - 1, Charge(InDirect)),
+    InInode = pruned(changed(InDirect, [{setattr, F, #{size => ?BLOCK}}]), F, 1),
+    ?assertEqual([], Held(InInode)),
+    Unlinked = pruned(changed(Dirty, [{unlink, ?ERX_F2FS_ROOT_INO, <<"f">>}]), F),
+    ?assertEqual([], Held(Unlinked)).
 
 %% A dirty file block's kind is held with the block, not read from its
 %% file's inode: a dentry block of the root's under a direct node drains

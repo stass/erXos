@@ -115,6 +115,10 @@ class ErxF2fsPlanTest < Minitest::Test
              anchor: 'Used = max(From, (byte_size(Words) - Trailing + 3) div 4),',
              replacement: 'Used = max(From, (byte_size(Words) - Trailing) div 4),',
              case_name: 'a_truncate_visits_only_the_held_slots_past_the_cut_test'),
+    Seed.new(fault: 'a slot given NULL_ADDR keeping its dirty block', file: CORE,
+             anchor: '    State#state{blocks = maps:remove(Slot, FileBlocks)};',
+             replacement: '    State#state{blocks = FileBlocks};',
+             case_name: 'null_addr_in_a_slot_drops_its_dirty_block_test'),
     Seed.new(fault: 'UMOUNT set on an ordinary checkpoint', file: PLAN,
              anchor: '                               ordinary -> 0;',
              replacement: '                               ordinary -> ?ERX_F2FS_CP_UMOUNT;',
@@ -219,8 +223,8 @@ class ErxF2fsPlanTest < Minitest::Test
              replacement: 'blocks = FileBlocks}.',
              case_name: 'a_truncate_drops_the_dirty_blocks_it_cuts_off_test'),
     Seed.new(fault: "a cleared slot's dirty file block kept", file: CORE,
-             anchor: 'Dropped = S#state{blocks = maps:remove({Owner, Index}, FileBlocks)},',
-             replacement: 'Dropped = S#state{blocks = FileBlocks},',
+             anchor: '    State#state{blocks = maps:remove(Slot, FileBlocks)};',
+             replacement: '    State#state{blocks = FileBlocks};',
              case_name: 'a_truncate_drops_the_dirty_blocks_it_cuts_off_test'),
     # The write's step leaving a clean direct node that holds an address clean, the block
     # held beside it, so only the drain's set_slot/5 would make the node dirty.

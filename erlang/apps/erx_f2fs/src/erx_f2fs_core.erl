@@ -1572,7 +1572,9 @@ old address's valid bit cleared when its block's summary names the slot,
 the new one's set with its summary entry, the owning inode's i_blocks
 moved by the slots' weights, a real address or NEW_ADDR one and
 NULL_ADDR none, and valid_block_count by the same less an old block the
-summary does not confirm, which stays its owner's ([F 46]).
+summary does not confirm, which stays its owner's ([F 46]). A slot that
+takes NULL_ADDR loses its dirty file block, so no dirty block's slot
+holds NULL_ADDR whichever caller clears it ("Dirty file blocks").
 """.
 -spec set_slot(state(), non_neg_integer(), non_neg_integer(), non_neg_integer(), blocks()) ->
           result(state()).
@@ -1594,10 +1596,19 @@ set_slot(#state{nodes = Nodes} = State, Owner, Index, Address, Blocks) ->
                               true -> Old;
                               false -> ?ERX_F2FS_NULL_ADDR
                           end,
-                State1 = mark(unmark(put_node(State, Owner, Node), Cleared), Address, Summary),
+                Emptied = emptied(State, {Owner, Index}, Address),
+                State1 = mark(unmark(put_node(Emptied, Owner, Node), Cleared), Address, Summary),
                 count(State1, Ino, weight(Address) - weight(Old),
                       [{valid_block_count, weight(Address) - weight(Cleared)}])
         end).
+
+%% State without the dirty file block of Slot when the slot takes
+%% NULL_ADDR: a slot that holds no block holds no dirty block, so no drain
+%% places one there and the charge no longer counts it.
+emptied(#state{blocks = FileBlocks} = State, Slot, ?ERX_F2FS_NULL_ADDR) ->
+    State#state{blocks = maps:remove(Slot, FileBlocks)};
+emptied(State, _Slot, _Address) ->
+    State.
 
 -doc """
 State with node Nid of inode Ino at Address (docs/design-f2fs.md,
@@ -2762,13 +2773,11 @@ used_slots(Words, From) ->
               Address =/= ?ERX_F2FS_NULL_ADDR].
 
 %% State with the slots Indexes of dirty node Owner, each holding an
-%% address or NEW_ADDR (used_slots/2), cleared through set_slot/5, and
-%% any dirty file block of a cleared slot dropped, so no drain places it.
+%% address or NEW_ADDR (used_slots/2), cleared through set_slot/5, which
+%% drops any dirty file block of a cleared slot, so no drain places it.
 cleared(State, Owner, Indexes, Blocks) ->
-    lists:foldl(fun(Index, #state{blocks = FileBlocks} = S) ->
-                        Dropped = S#state{blocks = maps:remove({Owner, Index}, FileBlocks)},
-                        ok(set_slot(Dropped, Owner, Index, ?ERX_F2FS_NULL_ADDR, Blocks))
-                end, State, Indexes).
+    lists:foldl(fun(Index, S) -> ok(set_slot(S, Owner, Index, ?ERX_F2FS_NULL_ADDR, Blocks)) end,
+                State, Indexes).
 
 %% State with the slots Addresses of node Owner, freed with it, given up:
 %% each takes one from inode Ino's i_blocks, and a NEW_ADDR slot, or a real
