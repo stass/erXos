@@ -24,6 +24,7 @@ class ErxWifiOracleTest < Minitest::Test
   TESTS = %w[test/erlang/erx_wifi_oracle_tests.erl test/erlang/erx_sae_peer.erl].freeze
   JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
   KDF = 'erlang/apps/erx_wifi/src/erx_wpa_kdf.erl'
+  WPA_KEY = 'erlang/apps/erx_wifi/src/erx_wpa_key.erl'
 
   # A fault planted in a module (`edits` of its text) or in a fixture (`fixture`,
   # a run whose text `edits` change), and the line of the test's output that shows
@@ -49,7 +50,11 @@ class ErxWifiOracleTest < Minitest::Test
     Seed.new(fault: "one byte of the access point's nonce changed", module: nil, fixture: 'wpa2-joins',
              edits: { 'frame 1 ap>sta eapol 0203005f02008a001000000000000000016c54' =>
                         'frame 1 ap>sta eapol 0203005f02008a001000000000000000016d54' },
-             caught: /oracle wpa2-joins fail \{frame,2\}/)
+             caught: /oracle wpa2-joins fail \{frame,2\}/),
+    Seed.new(fault: 'the Transition Disable KDE dropped', module: WPA_KEY, fixture: nil,
+             edits: { '  when Type =:= ?ERX_WPA_KDE_TYPE_TRANSITION_DISABLE ->' =>
+                        '  when Type =:= ?ERX_WPA_KDE_TYPE_TRANSITION_DISABLE, false ->' },
+             caught: /oracle sae-transition-disable fail \{indication,transition_disable,<<"01">>\}: \{expected,1,got,0\}/)
   ].freeze
 
   def test_every_comparison_passes_or_is_accounted_for

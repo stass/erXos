@@ -29,7 +29,9 @@ unchanged except after the holder's `bad_element`, which returns it to before th
 
 Every frame here came from the air through the chip and is hostile: it is decoded by
 erx_wpa_key and accepted only after the checks of "The 4-way handshake" and "The
-group key handshake", in their order.
+group key handshake", in their order. An accepted message 3 of an SAE join whose key
+data carries the Transition Disable KDE with WPA3-Personal's bit set reports
+`{transition_disable, SSID}` to the lifecycle, which marks the SSID SAE-only.
 """.
 
 -include("generated/erx_abi.hrl").
@@ -65,7 +67,8 @@ group key handshake", in their order.
                | {key, reference(), term()} | {deadline, reference()}.
 -type install() :: erx_wifi_mlme:install().
 -type action() :: {chip, erx_wifi_mlme:request()} | {keys, reference(), erx_wpa_holder:key_operation()}
-                | {ended, erx_wifi_memory:class(), term()} | {log, sent_rsn()}.
+                | {ended, erx_wifi_memory:class(), term()} | {log, sent_rsn()}
+                | {transition_disable, erx_wifi_mlme:ssid()}.
 %% An association request whose RSN element is not the station's but for the bits the
 %% firmware may set: the station's element and the request's, for the station's log.
 -type sent_rsn() :: {sent_rsn_differs, binary(), binary() | none}.
@@ -385,13 +388,17 @@ message_3(_State, _Key, #{gtk := none}, _Join, _Ctx) ->
     {drop, no_gtk};
 message_3(_State, _Key, #{igtk := none}, #{pmf := Pmf}, _Ctx) when Pmf =/= none ->
     {drop, no_igtk};
-message_3(State, #{replay_counter := Counter, rsc := Rsc}, Data, Join, #{now := Now}) ->
-    #{ref := Ref, akm := Akm, pending := #{ptk := #{kck := Kck, tk := Tk} = Ptk}} = Join,
+message_3(State, #{replay_counter := Counter, rsc := Rsc}, #{transition_disable := Disable} = Data, Join,
+          #{now := Now}) ->
+    #{ref := Ref, ssid := Ssid, akm := Akm, pending := #{ptk := #{kck := Kck, tk := Tk} = Ptk}} = Join,
     Offered = [#{slot => pairwise, key => Tk, rsc => 0} | group_keys(Data, Rsc, Join)],
     Message4 = erx_wpa_key:build(message_4, suite(Akm), Kck, #{replay_counter => Counter}),
     {Installs, Installed} = install(Offered, Join),
     Deadline = case State of open -> none; _ -> Now + ?NEXT_MESSAGE_MS end,
-    {[{chip, {eapol, Ref, Message4}} | Installs],
+    %% The Transition Disable indication, once the message is accepted, and under SAE
+    %% alone: only a PMK SAE produced makes its MIC the network's own word.
+    Disabled = [{transition_disable, Ssid} || Akm =:= sae, Disable],
+    {[{chip, {eapol, Ref, Message4}} | Installs] ++ Disabled,
      Installed#{watermark := Counter, ptk := Ptk, deadline := Deadline,
                 need := [Slot || #{slot := Slot} <- Offered]}}.
 

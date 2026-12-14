@@ -1,4 +1,4 @@
-item(id: :wifi_scripted_air_rows, title: "the WPA3, stalled-holder, exception and leave rows of the scripted air's table have no hosted case", severity: :medium) {
+item(id: :wifi_scripted_air_rows, title: "the stalled-holder, exception and leave rows of the scripted air's table have no hosted case", severity: :medium) {
   body(text: """
     The scripted air of design-wifi.md ("The fake chip and its air") exists as
     test/erlang/erx_wifi_air.erl: a scenario as data, a WPA2 authenticator built from the
@@ -7,18 +7,19 @@ item(id: :wifi_scripted_air_rows, title: "the WPA3, stalled-holder, exception an
     through the fake chip's external authentication, then the 4-way handshake under the
     exchange's PMK with PMF, behind a fake chip with PMF and `sae_ext`, and a transition one,
     PSK and SAE in one RSN element with PMF capable, under the AKM the association request
-    names.
+    names; an access point with `transition_disable` carries the Transition Disable KDE in
+    every message 3, and a scenario's holder may refuse every write (`store` `refused`) or
+    run on across a restart of the domain (`holder` `kept`).
     Hosted cases with their seeded faults cover the table's rows 1 (message 4 dropped), 2 (the
     wrong passphrase), 3 (the SAE impostor silent after the station's confirm, over four
-    access points), 4 (the twin access points), 6 (transition impostors that fail every SAE
+    access points), 4 (the twin access points), 5 (Transition Disable with the holder's mark
+    `pending`, a PSK-only impostor refused `sae_only` before and after a restart of the
+    domain; seeded by a mark the choice does not read and a mark applied only once kept), 6
+    (transition impostors that fail every SAE
     exchange, no PSK join after them: "Failure never changes admission", whose seed turns the
     memory's hold of a BSS where SAE failed into a PSK candidate), 7 (the holder `unavailable` with an
     open impostor) and 8 (deauthentication 3 s after the port opens, held as a short link).
-    Left, each a hosted case over the air with the seeded fault the table names: row 5, the
-    transition network with Transition Disable, a PSK-only impostor and a restart, which waits
-    for the station to take the indication at all (wifi_supplicant_cores_left_by_first:
-    `erx_wifi_join` reports no `{transition_disable, SSID}`, the station keeps no marks and
-    `erx_wifi_keys` has no `mark` request), then needs the air's message 3 to carry the KDE;
+    Left, each a hosted case over the air with the seeded fault the table names:
     the stalled holder under a flood of frames, events and
     BSSs with a scan that never ends; the parsers' exception during a handshake; and the
     leave on a supervisor's stop joined under WPA2 and WPA3 with PMF (the leave cases of

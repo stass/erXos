@@ -87,8 +87,18 @@ of the domain (F20). The blocks are the choice's.
 
 A join request carries, for a protected pick, the station's own RSN element and RSNXE
 and the ones the scan reported for the BSS. The choice reads the key holder's last
-names. The station keeps no marks of a disabled transition, since the join machine
-reports none, so the choice reads none.
+names and the station's marks ("The SAE-only mark"). The join machine's
+`{transition_disable, SSID}` adds the SSID to the marks in the step that takes it, and
+the station asks the holder to `mark` it with the action `{mark, SSID}`, which the
+process answers at once with the event `{marked, SSID, Answer}`; before each choice it
+asks again for every mark it keeps. A mark comes only from an SAE join and forbids only
+PSK, so it never leaves the join that reported it. An answer that lists the names is
+the names from then on, logged `mark_pending` while the SSID's mark is `pending`; one
+the holder could not give, `unavailable` or past its deadline, is logged
+`mark_not_recorded`. The station drops its mark once any names it takes show the mark
+`kept`, the holder's to keep from then on, or no longer list the SSID's entry, which
+`no_entry` also says: the administrator's `forget`, so a secret set again is not
+marked again by the station.
 """.
 
 -export([new/0, step/3, view/1]).
@@ -130,7 +140,7 @@ writer, a timer's deadline, the configuration file read at the station's start o
 -type event() :: erx_wifi_mlme:indication() | {chip, erx_bwfm_talk:description()}
                | {radio, {down, no_firmware}} | {ctl, from(), command()} | {deadline, deadline()}
                | {conf, start | from(), read()} | {names, names_for(), names()}
-               | {key, reference(), erx_wpa_holder:answer()}.
+               | {marked, ssid(), names() | {error, no_entry}} | {key, reference(), erx_wpa_holder:answer()}.
 -doc """
 A deadline the process keeps a timer for, one timer each: the next scan's, the chip's
 description's, and the join machine's.
@@ -139,8 +149,9 @@ description's, and the join machine's.
 -doc "What a step asks of the process.".
 -type action() :: {chip, erx_wifi_mlme:request()} | {reply, from(), answer()}
                 | {timer, deadline(), non_neg_integer()} | {read_conf, from()} | {names, names_for()}
-                | {keys, reference(), erx_wpa_holder:key_operation()}
-                | {log, {start_refused, integer()} | {conf_refused, conf_refusal()} | erx_wifi_join:sent_rsn()}.
+                | {keys, reference(), erx_wpa_holder:key_operation()} | {mark, ssid()}
+                | {log, {start_refused, integer()} | {conf_refused, conf_refusal()} | erx_wifi_join:sent_rsn()
+                        | {mark_pending | mark_not_recorded, ssid()}}.
 -doc "The step's inputs from the process: the time in milliseconds, a fresh reference, and for an EAPOL frame 32 random bytes.".
 -type ctx() :: #{now := integer(), ref := reference(), random => <<_:256>>}.
 -doc """
@@ -158,15 +169,16 @@ writers waiting for the scan's end, the BSSs found.
 The station: the chip's description, the country the firmware took, the radio, `want`,
 the failure memory, the scan in flight, the last choice's table with its verdicts, the
 next backoff interval, the counts, the configuration and the refusal of the last read
-of it, `none` once a read was taken; the names; the join machine, the candidate it
-joins, and how the last join ended.
+of it, `none` once a read was taken; the names and the marks, in SSID order; the join
+machine, the candidate it joins, and how the last join ended.
 """.
 -type state() :: #{chip := none | erx_bwfm_talk:description(), country := none | country(),
                      conf := erx_wpa_conf:conf(), conf_refused := none | conf_refusal(),
                      radio := radio(), want := erx_wifi_choose:want(), memory := erx_wifi_memory:memory(),
                      scan := none | scan(), table := [{bss(), erx_wifi_choose:verdict()}],
                      backoff := pos_integer(), counts := erx_wifi_counts:counts(),
-                     names := erx_wifi_choose:names(), join := erx_wifi_join:join(), joined := none | candidate(),
+                     names := erx_wifi_choose:names(), marks := [ssid()],
+                     join := erx_wifi_join:join(), joined := none | candidate(),
                      last_end := none | {erx_wifi_memory:class(), term()}}.
 -doc """
 What the station reports: the chip's description or `none`, the country the firmware
@@ -189,7 +201,7 @@ new() ->
     #{chip => none, country => none, radio => {down, no_country}, want => any,
       conf => #{country => none, blocks => #{}}, conf_refused => none,
       memory => erx_wifi_memory:new(), scan => none, table => [], backoff => ?ERX_WIFI_SCAN_MIN,
-      counts => erx_wifi_counts:new(), names => unavailable, join => erx_wifi_join:new(), joined => none,
+      counts => erx_wifi_counts:new(), names => unavailable, marks => [], join => erx_wifi_join:new(), joined => none,
       last_end => none}.
 
 -doc "The station after Event, and what the process is to do.".
@@ -241,13 +253,13 @@ event({scan_result, Ref, Bss}, #{scan := #{ref := Ref, found := Found} = Scan, c
 event({scan_end, Ref, _End}, #{scan := #{ref := Ref} = Scan} = State, Ctx) ->
     pass_ended(Scan, State, Ctx);
 event({names, {choose, Bsss}, Names}, State, Ctx) ->
-    chain(State#{names := known(Names)}, [fun(S) -> recheck(S, Ctx) end, fun(S) -> choose(Bsss, S, Ctx) end]);
+    chain(with_names(known(Names), State), [fun(S) -> recheck(S, Ctx) end, fun(S) -> choose(Bsss, S, Ctx) end]);
 event({names, {ctl, From}, unavailable}, State, _Ctx) ->
     {State, replies([From], {error, eagain})};
 event({names, {ctl, From}, timeout}, State, _Ctx) ->
     {State, replies([From], {error, etimedout})};
 event({names, {ctl, From}, {ok, _} = Names}, #{memory := Memory} = State, Ctx) ->
-    {Next, Actions} = chain(State#{names := Names, memory := erx_wifi_memory:forget_secrets(Memory)},
+    {Next, Actions} = chain(with_names(Names, State#{memory := erx_wifi_memory:forget_secrets(Memory)}),
                             [fun(S) -> recheck(S, Ctx) end, fun(S) -> rescan(S, Ctx) end]),
     {Next, replies([From], ok) ++ Actions};
 event({deadline, scan}, #{radio := up, scan := none, want := Want, join := Join} = State, Ctx) when Want =/= none ->
@@ -268,6 +280,8 @@ event({ctl, From, Command}, State, Ctx) ->
     ctl(Command, From, State, Ctx);
 event({conf, Origin, Read}, State, Ctx) ->
     configure(Origin, taken(Read), State, Ctx);
+event({marked, Ssid, Answer}, State, Ctx) ->
+    marked(Ssid, Answer, State, Ctx);
 event(Event, State, Ctx) ->
     case for_join(Event) of
         true -> join_step(Event, State, Ctx);
@@ -339,6 +353,42 @@ forgotten(Ssid, #{memory := Memory, table := Table} = State) ->
     State#{memory := erx_wifi_memory:forget(Memory, Ssid, [Bssid || {#{bssid := Bssid, ssid := S}, _} <- Table,
                                                                     S =:= Ssid])}.
 
+%% The holder's answer to `mark`: names it lists are the names from then on, the joined
+%% BSS admitted again under them, logged while SSID's mark is `pending`; a holder that
+%% could not answer leaves the names, logged; `no_entry` changes nothing.
+marked(Ssid, {ok, Entries} = Names, State, Ctx) ->
+    Pending = case Entries of
+                  #{Ssid := #{mark := pending}} -> [{log, {mark_pending, Ssid}}];
+                  #{} -> []
+              end,
+    {Next, Actions} = recheck(with_names(Names, State), Ctx),
+    {Next, Pending ++ Actions};
+marked(Ssid, {error, no_entry}, #{marks := Marks} = State, _Ctx) ->
+    {State#{marks := lists:delete(Ssid, Marks)}, []};
+marked(Ssid, _Unanswered, State, _Ctx) ->
+    {State, [{log, {mark_not_recorded, Ssid}}]}.
+
+%% State with the holder's names Names. The station's own marks are those the holder
+%% has not yet kept: a mark the names show `kept` is the holder's to keep from then on,
+%% and one whose entry they no longer list was forgotten, the one way a mark ends, so a
+%% secret set again after a `forget` is never marked again by the station.
+with_names(Names, #{marks := Marks} = State) ->
+    State#{names := Names, marks := [Ssid || Ssid <- Marks, not settled(Ssid, Names)]}.
+
+settled(Ssid, {ok, Entries}) ->
+    case Entries of
+        #{Ssid := #{mark := kept}} -> true;
+        #{Ssid := _} -> false;
+        #{} -> true
+    end;
+settled(_Ssid, unavailable) ->
+    false.
+
+%% The marks to ask the holder for again before a choice: every one the station still
+%% keeps, since the holder has not kept it.
+unkept(#{marks := Marks}) ->
+    [{mark, Ssid} || Ssid <- Marks].
+
 %% The configuration Read gives: a missing file is the empty one.
 taken({error, enoent}) -> {ok, #{country => none, blocks => #{}}};
 taken({ok, Bytes}) -> erx_wpa_conf:parse(Bytes);
@@ -390,7 +440,7 @@ pass(Pass, Ssids, Scan, State, #{ref := Ref}) ->
 %% answered and a choice over what it found.
 pass_ended(#{waiters := Waiters, found := Found} = Scan, State, Ctx) ->
     case second_pass(Scan, State) of
-        none -> {State#{scan := none}, replies(Waiters, ok) ++ [{names, {choose, table(Found)}}]};
+        none -> {State#{scan := none}, replies(Waiters, ok) ++ unkept(State) ++ [{names, {choose, table(Found)}}]};
         Ssid -> pass(second, [Ssid], Scan, State, Ctx)
     end.
 
@@ -480,18 +530,22 @@ case erx_wifi_choose:choose((choice_view(State, [Bss], Now))#{joined := Joined})
 end.
 
 %% One event of the join machine: its actions the station's, its deadline the timer
-%% `join` when it moves, and its end the lifecycle's.
-join_step(Event, #{join := Join} = State, #{now := Now} = Ctx) ->
+%% `join` when it moves, a Transition Disable indication the marks' and the holder's
+%% `mark`, and its end the lifecycle's.
+join_step(Event, #{join := Join, marks := Marks} = State, #{now := Now} = Ctx) ->
     {Next, Actions} = erx_wifi_join:step(Join, Event, maps:with([now, random], Ctx)),
     Deadline = erx_wifi_join:deadline(Next),
     Timer = [{timer, join, max(0, Deadline - Now)} || Deadline =/= none, Deadline =/= erx_wifi_join:deadline(Join)],
-    Own = [Action || Action <- Actions, element(1, Action) =/= ended],
+    Own = [Action || Action <- Actions, element(1, Action) =/= ended, element(1, Action) =/= transition_disable],
+    Disabled = [Ssid || {transition_disable, Ssid} <- Actions],
+    Marked = State#{join := Next, marks := lists:usort(Disabled ++ Marks)},
+    Asks = [{mark, Ssid} || Ssid <- Disabled],
     case [{Class, Reason} || {ended, Class, Reason} <- Actions] of
         [] ->
-            {State#{join := Next}, Own ++ Timer};
+            {Marked, Own ++ Timer ++ Asks};
         [End] ->
-            {Ended, More} = ended(End, erx_wifi_join:opened(Join), State#{join := Next}, Ctx),
-            {Ended, Own ++ More}
+            {Ended, More} = ended(End, erx_wifi_join:opened(Join), Marked, Ctx),
+            {Ended, Own ++ Asks ++ More}
     end.
 
 %% A join's end, to the memory: a port that stayed open `wifi_short_link` forgets its
@@ -541,12 +595,12 @@ hidden(Ssid) -> Ssid =:= <<0:(bit_size(Ssid))>>.
 table(Found) ->
     [Bss || {_, _, Bss} <- lists:sort([{-Signal, Id, Bss} || Id := #{signal := Signal} = Bss <- Found])].
 
-%% The choice's view: the configuration's blocks, the key holder's last names, no marks,
-%% and as joined the candidate of a join whose port is open.
+%% The choice's view: the configuration's blocks, the key holder's last names, the
+%% station's marks, and as joined the candidate of a join whose port is open.
 choice_view(#{chip := #{cap := Cap, mfp := Mfp}, want := Want, memory := Memory, conf := #{blocks := Blocks},
-              names := Names, join := Join, joined := Joined}, Bsss, Now) ->
+              names := Names, marks := Marks, join := Join, joined := Joined}, Bsss, Now) ->
     Open = lists:member(erx_wifi_join:state(Join), [open, rekey]),
-    #{blocks => Blocks, names => Names, marks => [], bsss => Bsss, memory => Memory, want => Want,
+    #{blocks => Blocks, names => Names, marks => Marks, bsss => Bsss, memory => Memory, want => Want,
       chip => #{sae_ext => lists:member(<<"sae_ext">>, Cap), mfp => Mfp},
       joined => case Open of true -> Joined; false -> none end, now => Now}.
 

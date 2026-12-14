@@ -227,6 +227,26 @@ an_sae_impostor_brings_no_psk_join_on_a_block_that_allows_both_test_() ->
         ?assertEqual([], [Kind || {Kind, _Bssid} <- Seen, Kind =/= commit, Kind =/= confirm])
     end).
 
+%% Row 5: a transition access point that disables its transition in message 3, a key
+%% holder whose every write is refused (its file replaced by a directory), so its mark stays
+%% `pending`, and a PSK-only impostor of the network: the station joins with SAE, the
+%% names show the mark `pending`, and the impostor is refused `sae_only` at the next
+%% choice. The WiFi domain then restarts, the holder running on as the vault's purpose
+%% does outside it ("Where the holder runs"): the station's own marks are gone, and the
+%% first choice refuses the impostor `sae_only` by the holder's names alone.
+a_transition_disable_mark_refuses_a_psk_impostor_across_a_restart_test_() ->
+    Aps = [(transition_ap(?AP, -50, ?PASSPHRASE))#{transition_disable => true}, wpa2_ap(?AP2, -60, ?PASSPHRASE)],
+    domain_test(#{scenario => wpa3(#{aps => Aps, store => refused}), conf => conf(<<"DE">>, <<"SAE WPA-PSK">>)},
+                fun(#{sup := Sup} = Domain) ->
+        ?assertMatch(#{joined := #{bss := #{bssid := ?AP}, akm := sae}}, erx_wifi_station:view(?WAIT)),
+        ?assertEqual(pending, mark(fun(Mark) -> Mark =:= pending end)),
+        ok = erx_wifi_station:ctl(scan),
+        ?assertEqual({refused, sae_only}, verdict(?AP2, fun(Verdict) -> Verdict =:= {refused, sae_only} end)),
+        Again = restart_keeping_holder(Domain, fun() -> ?T:stop(Sup) end),
+        ?assertEqual({refused, sae_only}, verdict(?AP2, fun(Verdict) -> Verdict =/= none end)),
+        stop(Again)
+    end).
+
 %% WPA3 at one access point that deauthenticates the station 3 s after each port opens:
 %% the link goes down, and the BSS is held as a short link, its port open less than
 %% `wifi_short_link`.
@@ -386,7 +406,8 @@ pad(Bytes) ->
 %% supervisor, its station and chip process over them; once the link is lent and up.
 start(#{etc := Etc} = Options) ->
     ?T:capture_log(),
-    _ = [?T:stop(Left) || Left <- [whereis(erx_wifi_sup), whereis(erx_sdio_host), whereis(erx_wifi_keys_dev)], is_pid(Left)],
+    Kept = case Options of #{scenario := #{holder := kept}} -> []; #{} -> [whereis(erx_wifi_keys_dev)] end,
+    _ = [?T:stop(Left) || Left <- [whereis(erx_wifi_sup), whereis(erx_sdio_host) | Kept], is_pid(Left)],
     Test = self(),
     {Records, Plan, Vars} = case Options of
                                 #{scenario := Scenario} ->
@@ -434,6 +455,11 @@ restart(#{host := Host, net := Net} = Domain, End) ->
     exit(Net, kill),
     stop_air(Domain),
     start(maps:without([join], Domain)).
+
+%% The domain restarted as restart/2 does, its key holder running on with what it holds
+%% in memory, as the release's holder, a purpose of the vault, runs outside the domain.
+restart_keeping_holder(#{scenario := Scenario} = Domain, End) ->
+    restart(maps:remove(holder, Domain#{scenario := Scenario#{holder := kept}}), End).
 
 stop(#{sup := Sup, host := Host, net := Net} = Domain) ->
     _ = [?T:stop(Pid) || Pid <- [Sup, Host, Net], is_process_alive(Pid)],
@@ -619,6 +645,21 @@ verdict(Bssid, Wanted, Tries) ->
     case Wanted(Verdict) orelse Tries =:= 0 of
         true -> Verdict;
         false -> timer:sleep(20), verdict(Bssid, Wanted, Tries - 1)
+    end.
+
+%% The mark of the network in the station's names once Wanted takes it, polled within
+%% ?WAIT; the last one seen otherwise, `none` while the names list no entry.
+mark(Wanted) ->
+    mark(Wanted, ?WAIT div 20).
+
+mark(Wanted, Tries) ->
+    Mark = case erx_wifi_station:view(?WAIT) of
+               #{names := {ok, #{?SSID := #{mark := Found}}}} -> Found;
+               #{} -> none
+           end,
+    case Wanted(Mark) orelse Tries =:= 0 of
+        true -> Mark;
+        false -> timer:sleep(20), mark(Wanted, Tries - 1)
     end.
 
 %% The station's SAE and EAPOL-Key frames the air has seen once it has seen Count of them.

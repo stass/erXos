@@ -8,17 +8,11 @@ item(id: :wifi_supplicant_cores_left_by_first, title: "WiFi supplicant cores, le
       no such frame (its hwsim tests are not in it);
     - whether a second RSN element in message 3 is allowed is checked against the standard (the
       codec refuses it);
-    - `erx_wpa_key:key_data/1` reads the Transition Disable KDE, but `erx_wifi_join` reports no
-      `{transition_disable, SSID}` from it yet ("The 4-way handshake"), and Verification's
-      property and seed for it wait with it, and the hostapd differential test
-      (`test/erlang/erx_wifi_oracle_tests.erl`) reports the indication as a known difference
-      until then. The KDE's OUI (0x506f9a), type (0x20) and bit 0 in
-      `abi/formats/ieee80211.txt` match the KDE `dd 05 50 6f 9a 20 01` wpa_supplicant 2.12.1 logged
-      from hostapd 2.12.1's message 3 (the hwsim recording's `sae-transition-disable` run);
-      the test checks them once the join reports the indication;
-    - the station keeps no marks of a disabled transition, since `erx_wifi_join` reports none
-      (above), and never sends the holder `mark`: `erx_wifi_keys` has no `mark` request, and
-      the choice reads the marks as none, so only the holder's names make an SSID SAE-only;
+    - the station's lifecycle scenario of a Transition Disable mark (erx_wifi_sta_join_tests)
+      sets the station's marks directly rather than driving an SAE join to an accepted
+      message 3 through erx_wifi_sta, so the step that turns the join's indication into a
+      mark and a `mark` request is covered only end to end, by the scripted air's row 5
+      (erx_wifi_hosted_tests), whose seeds sit in the choice;
     - the development key holder, `erx_wifi_keys_dev`, runs: `erx_wifi_top` starts it over
       `/data/wifi/keys` once the `wifi_state` tree is mounted, and the station reaches its
       `wpa_key` entry through `erx_wifi_keys`;

@@ -33,9 +33,7 @@
 %% The documented differences: what erXos does not do that the recording does, and
 %% where that is recorded.
 known() ->
-    #{{indication, transition_disable, <<"01">>} =>
-          "erx_wifi_join reports no Transition Disable (docs/track/network-stack, \"The 4-way handshake\")",
-      rsn_element_difference =>
+    #{rsn_element_difference =>
           "the station sends erx_ieee80211_rsn_station, wpa_supplicant a PMKID count and BIP-CMAC-128 too (docs/design-wifi.md, \"The RSN element difference\")",
       hunting_and_pecking =>
           "the station offers hash-to-element only (docs/design-wifi.md, W5; erx_sae.erl)"}.

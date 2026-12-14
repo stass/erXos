@@ -18,14 +18,17 @@ A scenario is a map:
   PMF required, through the fake's external authentication) or `transition` (PSK and SAE
   in one RSN element, PMF capable); `passphrase` only for the protected ones; one with
   `refuses` `true` refuses the station's authentication, through the fake's `refuse`; a `wpa3` one with `silent` `confirm` answers the station's SAE
-  commit but never its confirm;
+  commit but never its confirm; one with `transition_disable` `true` carries the
+  Transition Disable KDE, WPA3-Personal's bit set, in every message 3;
 * `rules`, what the air does to frames: `{drop, Kind, N}` drops the station's first N
   EAPOL-Key frames of Kind (`message_2`, `message_4`) on their way to the access
   point; `{deauth, Ms}` deauthenticates the station (reason 3) Ms after each 4-way
   handshake ends;
 * `holder`, the key holder's stand-in: `#{Ssid => Passphrase}`, the development holder
-  (erx_wifi_keys_dev) over a `keys` file of those PMKs and SAE hashed values, or
-  `unavailable`, no holder;
+  (erx_wifi_keys_dev) over a `keys` file of those PMKs and SAE hashed values,
+  `unavailable`, no holder, or `kept`, the holder an earlier start left running;
+* `store`, `refused` for a holder whose every write is refused, its file replaced by a
+  directory once read, so no rename lands over it and its marks stay `pending`;
 * `chip`, erx_fault_plan rules for the fake chip, such as a late `wsec_key` answer, the
   chip's confirmation of a key's install;
 * `retransmit`, the milliseconds the authenticator waits for the station's answer
@@ -48,7 +51,7 @@ access point builds the same messages, so the two never keep copies of the layou
 -include("generated/erx_abi.hrl").
 
 -export([records/1, plan/1, vars/1, start/2, seen/1, stop/1, holder/2]).
--export([key_frame/7, pad/1, wrap/2, group_kdes/3, suite/1, rsn/2]).
+-export([key_frame/7, pad/1, wrap/2, group_kdes/3, transition_disable_kde/0, suite/1, rsn/2]).
 
 -define(CHANSPEC_36_80, 16#e02a).
 -define(TRIES, 4).
@@ -91,7 +94,7 @@ The key holder's stand-in the scenario names, started under Dir: the development
 holder over a `keys` file holding the PMK of each SSID's passphrase, as the holder's
 own `set` writes it; `none` where the scenario has no holder.
 """.
-holder(#{holder := Secrets}, Dir) when is_map(Secrets) ->
+holder(#{holder := Secrets} = Scenario, Dir) when is_map(Secrets) ->
     {ok, Empty} = erx_wpa_holder:loaded(absent),
     {_Store, Bytes} =
         maps:fold(fun(Ssid, Passphrase, {Store, _Written}) ->
@@ -105,7 +108,17 @@ holder(#{holder := Secrets}, Dir) when is_map(Secrets) ->
     Path = filename:join(Dir, "keys"),
     ok = file:write_file(Path, Bytes),
     {ok, Holder} = erx_wifi_keys_dev:start_link(Path),
+    case Scenario of
+        #{store := refused} ->
+            %% A call is answered only after the holder's load, so the file was read.
+            {ok, _} = erx_wifi_keys_dev:request(names),
+            ok = file:delete(Path),
+            ok = file:make_dir(Path);
+        #{} -> ok
+    end,
     Holder;
+holder(#{holder := kept}, _Dir) ->
+    whereis(erx_wifi_keys_dev);
 holder(#{}, _Dir) ->
     none.
 
@@ -323,10 +336,11 @@ message_1(Akm, ANonce, Counter) ->
     key_frame(Akm, ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK, Counter, ANonce, 0, <<>>, none).
 
 %% Message 3 carries the elements of the access point's beacon and its group keys,
-%% the IGTK too under PMF.
-message_3(#{security := Security}, #{akm := Akm, pmf := Pmf, anonce := ANonce, ptk := #{kck := Kck, kek := Kek},
-                                      gtk := Gtk, igtk := Igtk}, Counter) ->
-    Plain = <<(elements(Security))/binary, (group_kdes(Gtk, Igtk, Pmf))/binary>>,
+%% the IGTK too under PMF, and the Transition Disable KDE where the access point sends it.
+message_3(#{security := Security} = Ap, #{akm := Akm, pmf := Pmf, anonce := ANonce, ptk := #{kck := Kck, kek := Kek},
+                                           gtk := Gtk, igtk := Igtk}, Counter) ->
+    Disable = case maps:get(transition_disable, Ap, false) of true -> transition_disable_kde(); false -> <<>> end,
+    Plain = <<(elements(Security))/binary, (group_kdes(Gtk, Igtk, Pmf))/binary, Disable/binary>>,
     Info = ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK bor ?ERX_WPA_KEY_INFO_MIC bor
         ?ERX_WPA_KEY_INFO_INSTALL bor ?ERX_WPA_KEY_INFO_SECURE bor ?ERX_WPA_KEY_INFO_ENCRYPTED,
     key_frame(Akm, Info, Counter, ANonce, 0, wrap(Kek, pad(Plain)), Kck).
@@ -342,6 +356,10 @@ elements(transition) -> <<(rsn([psk, sae], 16#8c))/binary, (rsnxe())/binary>>.
 rsnxe() -> <<?ERX_IEEE80211_EID_RSNXE, 1, ?ERX_IEEE80211_RSNXE_H2E>>.
 
 %%% The frames an access point builds
+
+-doc "The Transition Disable KDE with WPA3-Personal's bit, bit 0, set.".
+transition_disable_kde() ->
+    <<16#dd, 5, ?ERX_WFA_OUI:24, ?ERX_WPA_KDE_TYPE_TRANSITION_DISABLE, ?ERX_WPA_TRANSITION_DISABLE_WPA3_PERSONAL>>.
 
 -doc "The GTK KDE of `{Id, Gtk}`, followed under PMF by the IGTK KDE of `{Id, Igtk}`.".
 group_kdes({GtkId, Gtk}, Igtk, Pmf) ->

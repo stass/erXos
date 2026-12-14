@@ -93,6 +93,9 @@ class ErxWifiJoinTest < Minitest::Test
              edits: { "unopened_class(\#{proof := tested}, _Reason) -> secret;\n" => '',
                       'unopened_class(#{}, _Reason) -> bss.' =>
                         "unopened_class(\#{proof := tested}, _Reason) -> secret;\nunopened_class(\#{}, _Reason) -> bss." },
+             failure: EXPLORATION),
+    Seed.new(fault: 'the Transition Disable indication reported on a PSK join',
+             edits: { '|| Akm =:= sae, Disable]' => '|| Disable]' },
              failure: EXPLORATION)
   ].freeze
 

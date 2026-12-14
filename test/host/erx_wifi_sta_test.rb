@@ -144,7 +144,13 @@ class ErxWifiStaTest < Minitest::Test
              failure: failed('a_file_block_without_scan_ssid_is_never_probed')),
     Seed.new(fault: "a hidden beacon's empty SSID kept over the name a probe's answer gave",
              edits: [['true -> Kept#{ssid := Other};', 'true -> Kept;']],
-             failure: failed('a_hidden_network_a_command_names_is_probed_after_a_passive_miss_and_joined'))
+             failure: failed('a_hidden_network_a_command_names_is_probed_after_a_passive_miss_and_joined')),
+    Seed.new(fault: "the station's marks left out of the choice's view",
+             edits: [['names => Names, marks => Marks, bsss => Bsss', 'names => Names, marks => [], bsss => Bsss']],
+             failure: failed('a_transition_disable_mark_refuses_a_psk_impostor_until_kept')),
+    Seed.new(fault: 'a mark asked of the holder once, not again until kept',
+             edits: [['[{mark, Ssid} || Ssid <- Marks]', '[{mark, Ssid} || Ssid <- Marks, false]']],
+             failure: failed('a_transition_disable_mark_refuses_a_psk_impostor_until_kept'))
   ].freeze
 
   def test_eunit_cases_pass

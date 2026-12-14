@@ -86,7 +86,7 @@ class ErxWifiHostedTest < Minitest::Test
               to: '_ = Memory, case erx_wifi_memory:held(erx_wifi_memory:new(), {Bssid, Ssid}, Now) of',
               case_name: 'the_weaker_twin_is_joined_when_the_stronger_refuses_test_'),
     Fault.new(name: 'unavailable names read as an empty list', source: 'erlang/apps/erx_wifi/src/erx_wifi_keys.erl',
-              from: '{error, unavailable} -> unavailable;', to: '{error, unavailable} -> {ok, #{}};',
+              from: 'listed({error, unavailable}) -> unavailable;', to: 'listed({error, unavailable}) -> {ok, #{}};',
               case_name: 'an_open_impostor_is_refused_while_the_holder_is_unavailable_test_'),
     Fault.new(name: 'SAE silence classed `bss`', source: 'erlang/apps/erx_wifi/src/erx_sae.erl',
               from: "    case tested(Sae) of\n        true -> secret;", to: "    case tested(Sae) of\n        true -> bss;",
@@ -98,7 +98,15 @@ class ErxWifiHostedTest < Minitest::Test
     Fault.new(name: 'a fallback to PSK after a failed SAE', source: CHOOSE,
               from: '        {Kind, Until} -> {held, Kind, Until}',
               to: "        {bss, _Until} when Akm =:= sae -> {candidate, psk, Pmf};\n        {Kind, Until} -> {held, Kind, Until}",
-              case_name: 'an_sae_impostor_brings_no_psk_join_on_a_block_that_allows_both_test_')
+              case_name: 'an_sae_impostor_brings_no_psk_join_on_a_block_that_allows_both_test_'),
+    Fault.new(name: 'a mark the choice does not read', source: CHOOSE,
+              from: 'sae_only => Marked orelse Mark =/= none}',
+              to: 'sae_only => (Marked orelse Mark =/= none) andalso false}',
+              case_name: 'a_transition_disable_mark_refuses_a_psk_impostor_across_a_restart_test_'),
+    Fault.new(name: 'a mark applied only once kept', source: CHOOSE,
+              from: 'sae_only => Marked orelse Mark =/= none}',
+              to: 'sae_only => Marked orelse Mark =:= kept}',
+              case_name: 'a_transition_disable_mark_refuses_a_psk_impostor_across_a_restart_test_')
   ].freeze
 
   def test_the_domain_runs_end_to_end

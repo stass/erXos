@@ -14,11 +14,12 @@ Every request has a fixed shape, an SSID of 1 to 32 bytes, addresses of 6 bytes,
 nonces of 32 and one of three AKMs, so a request of any other shape is refused
 here, where it is made, and the holder checks lengths and parses nothing.
 
-names/0 and ask/1 are the two calls the station's process makes, to the development
-build's holder, erx_wifi_keys_dev, whose `wpa_key` entry this module alone calls
-("Where the holder runs"). Each answers within the holder call's deadline: a holder
-that is not running answers `unavailable`, and one that does not answer in time
-`timeout` to names/0, which `ctl names` tells apart, and `unavailable` to ask/1,
+names/0, mark/1 and ask/1 are the three calls the station's process makes, to the
+development build's holder, erx_wifi_keys_dev, whose `wpa_key` entry this module alone
+calls ("Where the holder runs"). Each answers within the holder call's deadline: a
+holder that is not running answers `unavailable`, and one that does not answer in time
+`timeout` to names/0, which `ctl names` tells apart, and to mark/1, and `unavailable`
+to ask/1,
 since the join machine takes the two alike ("Concurrency and ordering"). What they
 carry back is what the facet gives the station: the names, which never hold a key,
 and a request's answer. The requests and answers are the facet's protocol, which
@@ -27,7 +28,7 @@ erx_wpa_holder declares.
 
 -include("generated/erx_abi.hrl").
 
--export([names/0, ask/1, sae_commit/3, sae_key/4, ptk/6]).
+-export([names/0, mark/1, ask/1, sae_commit/3, sae_key/4, ptk/6]).
 
 -type akm() :: erx_abi_enums:ieee80211_akm().
 -type request() :: erx_wpa_holder:key_operation().
@@ -41,11 +42,23 @@ is not running, and `timeout` while it does not answer by its deadline ("The nam
 """.
 -spec names() -> erx_wifi_sta:names().
 names() ->
-    case erx_wifi_keys_dev:request(names) of
-        {ok, Entries} -> {ok, #{Ssid => maps:remove(ssid, Entry) || #{ssid := Ssid} = Entry <- Entries}};
-        {error, unavailable} -> unavailable;
-        timeout -> timeout
-    end.
+    listed(erx_wifi_keys_dev:request(names)).
+
+-doc """
+The holder's mark of SSID as SAE-only ("The SAE-only mark"), the one change the
+station's facet makes, and one that only narrows: the holder's names as names/0 gives
+them, SSID's mark `pending` until written and `kept` once; `{error, no_entry}` when the
+holder has no entry for SSID; `unavailable` and `timeout` as for names/0.
+""".
+-spec mark(binary()) -> erx_wifi_sta:names() | {error, no_entry}.
+mark(Ssid) when byte_size(Ssid) >= 1, byte_size(Ssid) =< ?ERX_IEEE80211_SSID_MAX ->
+    listed(erx_wifi_keys_dev:request({mark, Ssid})).
+
+%% A holder's answer that lists its names, keyed by SSID; or why it lists none.
+listed({ok, Entries}) -> {ok, #{Ssid => maps:remove(ssid, Entry) || #{ssid := Ssid} = Entry <- Entries}};
+listed({error, no_entry} = NoEntry) -> NoEntry;
+listed({error, unavailable}) -> unavailable;
+listed(timeout) -> timeout.
 
 -doc "The holder's answer to Request, one this module made; its deadline is `unavailable`.".
 -spec ask(request()) -> erx_wpa_holder:answer().

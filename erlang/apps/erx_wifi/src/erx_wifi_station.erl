@@ -47,13 +47,14 @@ start_link() ->
 -doc """
 Starts the station, registered under its module's name. Options: `chip`, where the
 station's requests go (erx_bwfm's registered name by default); `conf`, what reads the
-configuration (read_conf/1 of `/etc/wpa_supplicant.conf` by default); `names` and
-`keys`, what asks the key holder for its names and performs a join's request to it,
-each answering at once: by default erx_wifi_keys's names/0 and ask/1, the holder's
-`wpa_key` facet.
+configuration (read_conf/1 of `/etc/wpa_supplicant.conf` by default); `names`, `mark`
+and `keys`, what asks the key holder for its names, asks it to mark an SSID SAE-only
+and performs a join's request to it, each answering at once: by default
+erx_wifi_keys's names/0, mark/1 and ask/1, the holder's `wpa_key` facet.
 """.
 -spec start_link(#{chip => pid() | atom(), conf => fun(() -> erx_wifi_sta:read()),
                    names => fun(() -> erx_wifi_sta:names()),
+                   mark => fun((binary()) -> erx_wifi_sta:names() | {error, no_entry}),
                    keys => fun((erx_wpa_holder:key_operation()) -> erx_wpa_holder:answer())}) -> {ok, pid()}.
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
@@ -103,6 +104,7 @@ init(Options) ->
     Conf = maps:get(conf, Options, fun() -> read_conf(?CONF) end),
     Station = #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), conf => Conf,
                 names => maps:get(names, Options, fun erx_wifi_keys:names/0),
+                mark => maps:get(mark, Options, fun erx_wifi_keys:mark/1),
                 keys => maps:get(keys, Options, fun erx_wifi_keys:ask/1),
                 entropy => maps:get(entropy, Options, fun crypto:strong_rand_bytes/1), timers => #{}},
     {ok, Station, {continue, conf}}.
@@ -155,6 +157,7 @@ nonce(_Event, _Entropy, Ctx) -> Ctx.
 
 asks_holder({names, _For}) -> true;
 asks_holder({keys, _Ref, _Request}) -> true;
+asks_holder({mark, _Ssid}) -> true;
 asks_holder(_Action) -> false.
 
 act({chip, Request}, #{chip := Chip} = Station) ->
@@ -177,6 +180,15 @@ act({names, For}, #{names := Names} = Station) ->
     step({names, For, Names()}, Station);
 act({keys, Ref, Request}, #{keys := Keys} = Station) ->
     step({key, Ref, Keys(Request)}, Station);
+act({mark, Ssid}, #{mark := Mark} = Station) ->
+    step({marked, Ssid, Mark(Ssid)}, Station);
+%% The SSID came from the air, so it reaches the log through the line escape.
+act({log, {mark_pending, Ssid}}, Station) ->
+    logger:notice("wifi: mark pending for ~ts: the key holder has not written it", [erx_text:escape_line(Ssid)]),
+    Station;
+act({log, {mark_not_recorded, Ssid}}, Station) ->
+    logger:notice("wifi: mark not recorded for ~ts: the key holder did not answer", [erx_text:escape_line(Ssid)]),
+    Station;
 act({log, {start_refused, Status}}, Station) ->
     logger:notice("wifi: the firmware refused the country, status ~b", [Status]),
     Station;

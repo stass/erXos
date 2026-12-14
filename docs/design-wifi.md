@@ -2627,7 +2627,10 @@ once and stays narrowed whatever happens to its record:
   each choice for every SSID of its marks whose name is not `kept`,
   and at each later indication, which an access point sends in every
   handshake. While the holder answers `unavailable` the station's own
-  mark holds.
+  mark holds. The station drops its own mark once the names show it
+  `kept`, the holder's to keep from then on, or no longer list the
+  SSID: an administrator's `forget`, after which a secret set again is
+  not marked again until the network's next indication.
 * **Across restarts.** A restart of the WiFi domain loses the station's
   marks, not the holder's: the names it reads before its first choice carry every
   mark the holder recorded, `pending` ones included. A restart of the

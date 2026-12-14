@@ -86,7 +86,7 @@ joined(Name) ->
     Own = #{rsn => own_rsn(Akm), rsnxe => case Akm of sae -> <<244, 1, 16#20>>; _ -> none end},
     World = #{akm => Akm, pmf => Pmf, ref => Ref, old => make_ref(), now => 0, join => erx_wifi_join:new(),
               ap => ap_new(Akm, Pmf), up => [], recorded => [], chip => chip_new(), trace => trace_new(),
-              sent => #{rsn => sent_rsn(Akm), rsnxe => none}},
+              sent => #{rsn => sent_rsn(Akm), rsnxe => none}, td => []},
     Request = #{candidate => #{bss => Bss, akm => Akm, pmf => Pmf}, address => ?SPA, own => Own,
                 scan => #{rsn => ap_rsn(Akm), rsnxe => none}},
     [Joined | _] = step(World, {join, Ref, Request}, genuine),
@@ -171,9 +171,11 @@ air(ap_rekey, #{ap := Ap} = W) ->
     Fresh = Next#{anonce := crypto:hash(sha256, <<"anonce", (maps:get(counter, Next)):64>>), cand := none,
                   phase := sent1},
     {message_1(Fresh, maps:get(counter, Fresh)), W#{ap := Fresh}, genuine};
-air(ap_msg3, #{ap := Ap} = W) ->
+air(ap_msg3, #{ap := Ap, td := Td} = W) ->
     Next = bump(Ap),
-    {message_3(Next, #{}), W#{ap := Next#{phase := sent3}}, genuine};
+    Frame = message_3(Next, #{}),
+    Carried = case Next of #{td := true} -> [Frame | Td]; #{} -> Td end,
+    {Frame, W#{ap := Next#{phase := sent3}, td := Carried}, genuine};
 air(ap_msg3_other_rsn, #{ap := Ap, akm := Akm} = W) ->
     Next = bump(Ap),
     {message_3(Next, #{rsn => other_rsn(Akm)}), W#{ap := Next}, forged};
@@ -220,6 +222,7 @@ step(#{join := Join, now := Now} = World, Event, Class) ->
     due(Event, Join, Now) andalso ?assertNot(Dropped),
     is_message_1(Event) andalso
         ?assertEqual(maps:get(watermark, Join, none), maps:get(watermark, Joined, none)),
+    indication(Event, World, Actions),
     Done = check_world(effects((proof(Event, World))#{join := Joined}, Event, Actions)),
 
     case [Request || {keys, _, Request} <- Actions] of
@@ -232,6 +235,20 @@ step(#{join := Join, now := Now} = World, Event, Class) ->
 
 kind(leave) -> leave;
 kind(Event) -> element(1, Event).
+
+%% The Transition Disable indication: reported exactly for an accepted message 3, the
+%% one a message 4 answers, of an SAE join whose frame carries the KDE with bit 0 set.
+indication(Event, #{akm := Akm, td := Td}, Actions) ->
+    Accepted = [Frame || {chip, {eapol, _, Frame}} <- Actions, is_message_4(Frame)] =/= [],
+    Carried = case Event of {eapol, _, Frame} -> lists:member(Frame, Td); _ -> false end,
+    ?assertEqual({Event, [?SSID || Akm =:= sae, Accepted, Carried]},
+                 {Event, [Ssid || {transition_disable, Ssid} <- Actions]}).
+
+is_message_4(Frame) ->
+    case erx_wpa_key:decode(Frame) of
+        {ok, #{pairwise := true, nonce := <<0:256>>}} -> true;
+        _ -> false
+    end.
 
 %% Whether the machine must refuse an event before any handler, and the count that
 %% refusal makes: another join's reference first, then a cell the table leaves empty.
@@ -412,7 +429,8 @@ ap_new(Akm, Pmf) ->
     Igtk = {4, key(igtk, 0)},
     Issued = issue(issue(#{}, {gtk, 0}, element(2, Gtk)), {igtk, 4}, element(2, Igtk)),
     #{akm => Akm, pmf => Pmf, counter => 0, anonce => crypto:hash(sha256, <<"anonce">>), phase => idle,
-      cand => none, ptk => none, gtk => Gtk, igtk => Igtk, generation => 0, issued => Issued}.
+      cand => none, ptk => none, gtk => Gtk, igtk => Igtk, generation => 0, issued => Issued,
+      td => Akm =/= psk_sha256}.
 
 issue(Issued, Slot, Key) -> Issued#{Key => Slot}.
 
@@ -449,9 +467,10 @@ message_1(#{akm := Akm, anonce := ANonce}, Counter) ->
     ?AIR:key_frame(Akm, ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK, Counter, ANonce, 0, <<>>, none).
 
 message_3(#{akm := Akm, anonce := ANonce, counter := Counter, cand := #{kck := Kck, kek := Kek},
-            gtk := Gtk, igtk := Igtk, pmf := Pmf}, Bent) ->
+            gtk := Gtk, igtk := Igtk, pmf := Pmf, td := Td}, Bent) ->
     Rsn = maps:get(rsn, Bent, ap_rsn(Akm)),
-    Plain = <<Rsn/binary, (?AIR:group_kdes(Gtk, Igtk, Pmf))/binary>>,
+    Kde = case Td of true -> ?AIR:transition_disable_kde(); false -> <<>> end,
+    Plain = <<Rsn/binary, (?AIR:group_kdes(Gtk, Igtk, Pmf))/binary, Kde/binary>>,
     Info = ?ERX_WPA_KEY_INFO_PAIRWISE bor ?ERX_WPA_KEY_INFO_ACK bor ?ERX_WPA_KEY_INFO_MIC bor
         ?ERX_WPA_KEY_INFO_INSTALL bor ?ERX_WPA_KEY_INFO_SECURE bor ?ERX_WPA_KEY_INFO_ENCRYPTED,
     ?AIR:key_frame(Akm, Info, Counter, maps:get(anonce, Bent, ANonce), 5, ?AIR:wrap(Kek, ?AIR:pad(Plain)), Kck).
@@ -474,12 +493,12 @@ pmk() ->
 %% own, the one the firmware's association request carries, with the PTKSA replay
 %% counter's bits 2-3 set, and a weaker one a forged beacon could have shown.
 ap_rsn(none) -> none;
-ap_rsn(Akm) -> ?AIR:rsn(Akm, 16#c0).
+ap_rsn(Akm) -> ?AIR:rsn([Akm], 16#c0).
 own_rsn(none) -> none;
-own_rsn(Akm) -> ?AIR:rsn(Akm, 16#80).
+own_rsn(Akm) -> ?AIR:rsn([Akm], 16#80).
 sent_rsn(none) -> none;
-sent_rsn(Akm) -> ?AIR:rsn(Akm, 16#8c).
-other_rsn(Akm) -> ?AIR:rsn(Akm, 16#00).
+sent_rsn(Akm) -> ?AIR:rsn([Akm], 16#8c).
+other_rsn(Akm) -> ?AIR:rsn([Akm], 16#00).
 
 %% ---- Liveness ----
 

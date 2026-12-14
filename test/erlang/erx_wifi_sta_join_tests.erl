@@ -28,13 +28,18 @@ bss(Id, Signal, Ssid) ->
       capability => 16#01, rates => <<>>, elements => <<>>, security => open, h2e => false}.
 
 %% One step as erx_wifi_station takes it: a request for the key holder's names answered
-%% at once with Names, its actions in the request's place.
+%% at once with Names, its actions in the request's place, and a `mark` answered at once
+%% with Marked, its actions after the request's.
 step(State, Event, Now) -> step(State, Event, Now, unavailable).
-step(State, Event, Now, Names) ->
+step(State, Event, Now, Names) -> step(State, Event, Now, Names, unavailable).
+step(State, Event, Now, Names, Marked) ->
     {Next, Actions} = erx_wifi_sta:step(State, Event, #{now => Now, ref => make_ref(), random => <<0:256>>}),
     lists:foldl(fun({names, For}, {Current, Done}) ->
-                        {Answered, More} = step(Current, {names, For, Names}, Now, Names),
+                        {Answered, More} = step(Current, {names, For, Names}, Now, Names, Marked),
                         {Answered, Done ++ More};
+                   ({mark, Ssid} = Ask, {Current, Done}) ->
+                        {Answered, More} = step(Current, {marked, Ssid, Marked}, Now, Names, Marked),
+                        {Answered, Done ++ [Ask | More]};
                    (Action, {Current, Done}) ->
                         {Current, Done ++ [Action]}
                 end, {Next, []}, Actions).
@@ -53,9 +58,10 @@ up(Conf) ->
 
 %% The scan Ref ending at Now with Bsss found.
 scanned(State, Ref, Bsss, Now) -> scanned(State, Ref, Bsss, Now, unavailable).
-scanned(State, Ref, Bsss, Now, Names) ->
+scanned(State, Ref, Bsss, Now, Names) -> scanned(State, Ref, Bsss, Now, Names, unavailable).
+scanned(State, Ref, Bsss, Now, Names, Marked) ->
     Found = lists:foldl(fun(Bss, S) -> element(1, step(S, {scan_result, Ref, Bss}, Now)) end, State, Bsss),
-    step(Found, {scan_end, Ref, ok}, Now, Names).
+    step(Found, {scan_end, Ref, ok}, Now, Names, Marked).
 
 %% A station joined to BSS 1 of `home` at time 0, its port open, and the join's reference.
 open() ->
@@ -306,6 +312,43 @@ names_answers_eagain_etimedout_or_ok_test() ->
     {Listed, Actions} = step(Idle, {ctl, writer(n), names}, 10, {ok, #{}}),
     ?assertMatch([{reply, _, ok}, {chip, {scan, _, _}}], Actions),
     ?assertEqual({ok, #{}}, view(Listed, names)).
+
+%% A Transition Disable mark (WF14, "The SAE-only mark"), the station's own as the step
+%% that takes the join's indication leaves it, refuses a PSK-only impostor while the
+%% holder answers names that lack it, and is asked of the holder before each choice until
+%% the names show it `kept`: an `unavailable` answer is logged `mark_not_recorded`, a
+%% `pending` one `mark_pending`, and once `kept` no `mark` is sent. A station started
+%% afresh, as after a restart of the WiFi domain, has no marks of its own, and the
+%% holder's names, the mark `pending`, refuse the impostor alone. The indication reaches
+%% the marks end to end in the scripted air's row 5 (erx_wifi_hosted_tests).
+a_transition_disable_mark_refuses_a_psk_impostor_until_kept_test() ->
+    Impostor = (bss(2, -40))#{capability := 16#11,
+                              security := {rsn, #{akms => [psk], pairwise => [ccmp], group => ccmp,
+                                                  mfpc => false, mfpr => false}}},
+    Names = fun(Mark) -> {ok, #{?HOME => #{psk => true, sae => true, identifier => none, mark => Mark}}} end,
+    Conf = <<"country=DE\nnetwork={\n\tssid=\"home\"\n\tkey_mgmt=SAE WPA-PSK\n}\n">>,
+    Asks = fun(Actions) -> [Action || {mark, _} = Action <- Actions] end,
+    Logs = fun(Actions) -> [Log || {log, {Kind, _}} = Log <- Actions, Kind =:= mark_pending orelse Kind =:= mark_not_recorded] end,
+    {Up, Scan} = up(Conf),
+    {Unrecorded, First} = scanned(Up#{marks := [?HOME]}, Scan, [Impostor], 0, Names(none), unavailable),
+    ?assertEqual({[{mark, ?HOME}], [{log, {mark_not_recorded, ?HOME}}]}, {Asks(First), Logs(First)}),
+    ?assertEqual({refused, sae_only}, verdict(Unrecorded, 2)),
+    ?assertEqual([], [Connect || {chip, {connect, _, _, _, _, _}} = Connect <- First]),
+    Rescanned = fun(State, Now, Listed, Marked) ->
+                        {Due, Scanning} = step(State, {deadline, scan}, Now),
+                        scanned(Due, hd(scans(Scanning)), [Impostor], Now, Listed, Marked)
+                end,
+    {Pending, Second} = Rescanned(Unrecorded, 1000, Names(pending), Names(pending)),
+    ?assertEqual({[{mark, ?HOME}], [{log, {mark_pending, ?HOME}}]}, {Asks(Second), Logs(Second)}),
+    ?assertEqual({refused, sae_only}, verdict(Pending, 2)),
+    {Kept, Third} = Rescanned(Pending, 3000, Names(kept), Names(kept)),
+    ?assertEqual({[{mark, ?HOME}], []}, {Asks(Third), Logs(Third)}),
+    {_, Fourth} = Rescanned(Kept, 7000, Names(kept), Names(kept)),
+    ?assertEqual([], Asks(Fourth)),
+    {Restarted, Scan2} = up(Conf),
+    {Afresh, Fifth} = scanned(Restarted, Scan2, [Impostor], 0, Names(pending), unavailable),
+    ?assertEqual([], Asks(Fifth)),
+    ?assertEqual({refused, sae_only}, verdict(Afresh, 2)).
 
 a_stale_join_event_is_counted_not_acted_on_test() ->
     {Open, _Join} = open(),
