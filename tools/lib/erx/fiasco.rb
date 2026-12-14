@@ -354,6 +354,14 @@ module Erx
 
     def boot_core_archive = File.join(@build, 'boot-cores', CoreArchive::BOOT_ARCHIVE)
 
+    # What build_for(platform) leaves for an image of platform and for the native builds
+    # that link against L4Re: the main build's first stage, kernel, sigma0, boot cores,
+    # libraries and header trees, and a board's own first stage (BOARD_BOOTSTRAPS). The
+    # records beside them name paths of this checkout and are not among them.
+    def products(platform)
+      [*main_products, *(BOARD_BOOTSTRAPS.key?(platform.name) ? [board_image_path(platform.name)] : [])]
+    end
+
     private
 
     # Runs the block holding build/fiasco's lock (LOCK) exclusively, waiting while another
@@ -378,12 +386,14 @@ module Erx
                     'system' => BuildMemo.system_release, 'environment' => environment)
     end
 
-    # What the build leaves for the image and the native builds, and the receipt that
-    # vouches for it: a hit needs each with the bytes the finished build left, the header
-    # trees the native compiles include by content (BuildMemo#in_place).
-    def memo_outputs
+    # What build leaves for the image and the native builds (products), and the records
+    # that vouch for it: a hit needs each with the bytes the finished build left, the
+    # header trees the native compiles include by content (BuildMemo#in_place).
+    def memo_outputs = [*main_products, File.join(@build, 'receipt.json'), File.join(@build, 'provenance.json')]
+
+    def main_products
       [image_path, kernel_path, sigma0_path, boot_core_archive, *USER_LIBRARIES.keys.map { |name| user_library(name) },
-       *user_include_directories, File.join(@build, 'receipt.json'), File.join(@build, 'provenance.json')]
+       *user_include_directories]
     end
 
     def record_provenance = provenance_auditor(kind: BuildKind::DEVELOPMENT).certify

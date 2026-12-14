@@ -275,6 +275,22 @@ module Erx
          .each { FileUtils.rm_rf(it) }
     end
 
+    # Each output by content: a file by its SHA-256, a directory by its tree's
+    # (tree_digest), and anything else, a link included, as absent; each path is relative
+    # to the root. What a memo hit compares, and what FiascoReproducibility compares
+    # across two checkouts.
+    def digests(paths)
+      paths.to_h do |path|
+        absolute = File.join(@root, path)
+        digest = if File.symlink?(absolute) then 'absent'
+                 elsif File.file?(absolute) then Digest::SHA256.file(absolute).hexdigest
+                 elsif File.directory?(absolute) then "tree #{self.class.tree_digest(absolute)}"
+                 else 'absent'
+                 end
+        [path, digest]
+      end
+    end
+
     private
 
     # Where step keeps what it holds under key; a key is checked before it names a file.
@@ -316,20 +332,6 @@ module Erx
         staged = File.join(temporary, 'file')
         File.binwrite(staged, bytes)
         File.rename(staged, path)
-      end
-    end
-
-    # Each output by content: a file by its SHA-256, a directory by its tree's
-    # (tree_digest), and anything else, a link included, as absent.
-    def digests(paths)
-      paths.to_h do |path|
-        absolute = File.join(@root, path)
-        digest = if File.symlink?(absolute) then 'absent'
-                 elsif File.file?(absolute) then Digest::SHA256.file(absolute).hexdigest
-                 elsif File.directory?(absolute) then "tree #{self.class.tree_digest(absolute)}"
-                 else 'absent'
-                 end
-        [path, digest]
       end
     end
 

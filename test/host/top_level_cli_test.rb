@@ -376,7 +376,7 @@ end
   def test_integration_tests_run_unless_excused
     Dir.mktmpdir('erx-cli-integration-') do |root|
       FileUtils.mkdir_p(File.join(root, 'test/integration'))
-      %w[new_test.rb fiasco_reproducible_test.rb oracle_reporter_test.rb helper.rb].each do |name|
+      %w[new_test.rb domain_image_test.rb oracle_reporter_test.rb helper.rb].each do |name|
         File.write(File.join(root, 'test/integration', name), '')
       end
       assert_equal [File.join(root, 'test/integration/new_test.rb')], Erx::CLI.integration_tests(root)

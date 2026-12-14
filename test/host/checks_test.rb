@@ -367,7 +367,7 @@ class ChecksTest < Minitest::Test
     Dir.mkdir(plain)
     File.binwrite(File.join(plain, 'source.c'), "int value;\n")
     error = assert_raises(Erx::Error) { checks(root: plain).run }
-    assert_match(/\Athe source check lists its files with git, and .* is not the top of a git checkout\z/,
+    assert_match(/\Athe project's files are listed with git, and .* is not the top of a git checkout\z/,
                  error.message)
   end
 
@@ -379,13 +379,13 @@ class ChecksTest < Minitest::Test
   end
 
   def test_listing_parse_refuses_anything_but_nul_terminated_printable_names
-    assert_equal %w[a b], Erx::Checks.listed_names("b\0a\0a\0".b, log: 'log')
-    assert_equal ["\u00e9.c"], Erx::Checks.listed_names("\xc3\xa9.c\0".b, log: 'log')
-    error = assert_raises(Erx::Error) { Erx::Checks.listed_names(''.b, log: 'log') }
+    assert_equal %w[a b], Erx::ProjectFiles.listed_names("b\0a\0a\0".b, log: 'log')
+    assert_equal ["\u00e9.c"], Erx::ProjectFiles.listed_names("\xc3\xa9.c\0".b, log: 'log')
+    error = assert_raises(Erx::Error) { Erx::ProjectFiles.listed_names(''.b, log: 'log') }
     assert_equal 'git listed no project files; log: log', error.message
     ["a\0warning: could not open directory 'x/'\n".b, "a\0b".b, "a\0\0b\0".b, "warning: x\nb\0".b,
      "\xff\0".b, "a\x1b[31m\0".b].each do |bytes|
-      error = assert_raises(Erx::Error) { Erx::Checks.listed_names(bytes, log: 'log') }
+      error = assert_raises(Erx::Error) { Erx::ProjectFiles.listed_names(bytes, log: 'log') }
       assert_match(/\Agit reported a problem while listing sources/, error.message)
     end
   end

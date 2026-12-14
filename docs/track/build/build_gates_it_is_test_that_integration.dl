@@ -12,4 +12,5 @@ item(id: :build_gates_it_is_test_that_integration, title: "build gates, `test/in
     `check-reproducible` rebuild the kernel at another path.
     """).
   tag(name: :bug).
+  closed(as: :done, note: "`tools/erx check-reproducible` builds the platform's Fiasco products again in a copy of the checkout at another path and compares them (tools/lib/erx/fiasco_reproducibility.rb); the standalone test is deleted").
 }

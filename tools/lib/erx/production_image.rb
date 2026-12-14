@@ -845,8 +845,8 @@ module Erx
     # its board tree is built for each; the card's image holds every file of the partition,
     # so its digest covers them. A path under those directories that reached an output
     # shows; OTP and musl build at one path
-    # both times, so a path of theirs does not. Fiasco's own assembly has its own test
-    # (test/integration/fiasco_reproducible_test.rb); both builds here pack its one result.
+    # both times, so a path of theirs does not. The Fiasco build is checked at two paths
+    # of its own (FiascoReproducibility) before this; both builds here pack its one result.
     # Both builds read build/gen, which the check never replaces while its inputs are
     # unchanged, so it moves no tree from under another build reading it. That the tree
     # is a function of its inputs shows instead in a tree of the check's own, generated

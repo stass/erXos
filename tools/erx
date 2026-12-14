@@ -226,7 +226,7 @@ module Erx
     # suites' runtime, need the hosted runtime built, or need Arm's register
     # archive fetched, or build OpenSSL. check ensures the rc oracle first (ensure_rc_oracle),
     # so the tests that read plan9port's rc run in it.
-    STANDALONE_INTEGRATION_TESTS = %w[domain_image fiasco_reproducible libcrypto_build license_seed linux_guest_seed native_seeds oracle_ct_oracle oracle_reporter qemu_gate_mutant runtime_console runtime_device runtime_dirty_io_reductions runtime_eval_receive runtime_genet runtime_hosted_smoke runtime_literal_token runtime_prepare_loading runtime_prim_file runtime_release runtime_service_nifs sysreg_refresh oracle_log_tree].freeze
+    STANDALONE_INTEGRATION_TESTS = %w[domain_image libcrypto_build license_seed linux_guest_seed native_seeds oracle_ct_oracle oracle_reporter qemu_gate_mutant runtime_console runtime_device runtime_dirty_io_reductions runtime_eval_receive runtime_genet runtime_hosted_smoke runtime_literal_token runtime_prepare_loading runtime_prim_file runtime_release runtime_service_nifs sysreg_refresh oracle_log_tree].freeze
 
     def self.integration_tests(root)
       excused = STANDALONE_INTEGRATION_TESTS.map { |name| "#{name}_test.rb" }
@@ -304,20 +304,25 @@ module Erx
       not_run.empty? ? '' : "; #{not_run.size} test files not run on this host (listed above)"
     end
 
-    # The production image and its medium, built twice and compared: QEMU virt's by
-    # default, or with --platform NAME that board's.
+    # The Fiasco build, built in this checkout and in a copy at another path and
+    # compared (FiascoReproducibility), then the production image and its medium, built
+    # twice and compared: QEMU virt's by default, or with --platform NAME that board's.
     def self.check_reproducible(arguments)
       platform = platform_option(arguments)
       no_arguments(arguments)
+      require_relative 'lib/erx/fiasco_reproducibility'
       require_relative 'lib/erx/production_image'
       runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
       environment = host_environment(runner: runner)
       compiler = environment.fetch('ERX_CLANG')
-      fiasco = Fiasco.new(root: ROOT, runner: runner, compiler: compiler)
-      fiasco.build_for(platform, jobs: 4)
+      linker = environment.fetch('ERX_LLD')
       parent = File.join(ROOT, 'build/reproducible')
       OutputDirectory.prepare(root: ROOT, path: parent)
-      report = ProductionImage.new(root: ROOT, runner: runner, compiler: compiler, linker: environment.fetch('ERX_LLD'),
+      fiasco_report = FiascoReproducibility.check(root: ROOT, platform: platform, compiler: compiler, linker: linker,
+                                                  directory: Dir.mktmpdir('fiasco-', parent))
+      Terminal.puts("Fiasco: byte-identical at two paths; #{fiasco_report.fetch('report')}")
+      fiasco = Fiasco.new(root: ROOT, runner: runner, compiler: compiler, linker: linker)
+      report = ProductionImage.new(root: ROOT, runner: runner, compiler: compiler, linker: linker,
                                    machine: ProductionImage::Machine.development(platform), fiasco: fiasco)
                               .check_reproducible(directory: Dir.mktmpdir('production-', parent))
       Terminal.puts("production image: byte-identical; #{report.fetch('report')}")

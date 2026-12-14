@@ -1,5 +1,8 @@
 # -*- Makefile -*-
 # vim:set ft=make:
+# Modified by erXos: kconfig reads the generated Kconfig by its path within
+# OBJ_BASE, where it runs, like the other KCONFIG_* paths, so its make
+# dependency record names no checkout path.
 #
 # L4Re Buildsystem
 #
@@ -48,7 +51,7 @@ MAKECONFIGGOALS := config menuconfig textconfig oldconfig olddefconfig xconfig \
 KCONFIG_OBJ_DIR  = $(OBJ_BASE)/scripts/kconfig
 
 kconfig_call = $(MAKE) -C $(L4DIR)/tool/kconfig O=$(OBJ_BASE) \
-	       KBUILD_KCONFIG=$(KCONFIG_FILE) \
+	       KBUILD_KCONFIG=$(patsubst $(OBJ_BASE)/%,%,$(KCONFIG_FILE)) \
 	       KCONFIG_AUTOHEADER=include/generated/autoconf.h \
 	       KCONFIG_CONFIG=.kconfig \
 	       KCONFIG_AUTOCONFIG=include/config/auto.conf \
