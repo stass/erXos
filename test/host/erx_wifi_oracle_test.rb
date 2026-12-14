@@ -21,7 +21,7 @@ require_relative '../fixtures/erlang_build'
 class ErxWifiOracleTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   FIXTURES = File.join(ROOT, 'test/wifi/oracle')
-  TESTS = %w[test/erlang/erx_wifi_oracle_tests.erl test/erlang/erx_sae_peer.erl].freeze
+  TESTS = %w[test/erlang/erx_wifi_oracle_tests.erl test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl].freeze
   JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
   KDF = 'erlang/apps/erx_wifi/src/erx_wpa_kdf.erl'
   WPA_KEY = 'erlang/apps/erx_wifi/src/erx_wpa_key.erl'

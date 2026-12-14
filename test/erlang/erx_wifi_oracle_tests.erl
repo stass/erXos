@@ -14,7 +14,8 @@
 %%
 %% Each comparison prints one line, `oracle RUN STATUS NAME`, where STATUS is
 %%   pass     erXos's code gives the recorded value;
-%%   model    test/erlang/erx_sae_peer.erl, the tests' SAE model, gives it, because
+%%   model    test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl, the tests' SAE model,
+%%            gives it, because
 %%            erXos's code for it runs only over crypto's SAE NIF, which the host's
 %%            OTP lacks: PT, PWE and keyseed;
 %%   pending  the fixture's own `pending` line: the recording cannot support it;

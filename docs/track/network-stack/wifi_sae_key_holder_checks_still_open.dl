@@ -4,8 +4,8 @@ item(id: :wifi_sae_key_holder_checks_still_open, title: "WiFi, the key holder's 
     `wpa_admin` facet): what its checks still lack.
     - The recorded hostapd SAE exchange (commit, confirm, PMK and keyseed from a hostapd run) is pending; until it
       lands, PT, PWE and the keyseed are checked only against the tests' model
-      (`test/erlang/erx_sae_peer.erl`, `test/fixtures/sae_crypto.rb`) and the Annex J.10 vectors, not against
-      hostapd's bytes.
+      (`test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl`, `test/fixtures/sae_crypto.rb`) and the Annex J.10
+      vectors, not against hostapd's bytes.
     - [Medium] the holder's fuzz target never sends a well-formed SAE request, so it does not reach the
       `sae_commit` and `sae_key` paths past their first checks.
     - [Low] an exchange is keyed by SSID only, so two exchanges for one SSID (two BSSs) share one slot.

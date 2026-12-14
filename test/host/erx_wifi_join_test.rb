@@ -7,7 +7,8 @@
 # "Verification"): its EUnit cases explore every sequence of events up to a bound
 # against a fake access point, chip and key holder, and run the design's scenarios;
 # each seeded fault of the design's list for these parts fails its case. An SAE join
-# runs the real erx_sae against test/erlang/erx_sae_peer.erl's holder and access point.
+# runs the real erx_sae against the holder and access point of
+# test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl.
 
 require 'minitest/autorun'
 require 'open3'
@@ -16,7 +17,7 @@ require_relative '../fixtures/erlang_build'
 
 class ErxWifiJoinTest < Minitest::Test
   JOIN = 'erlang/apps/erx_wifi/src/erx_wifi_join.erl'
-  TESTS = %w[test/erlang/erx_wifi_join_tests.erl test/erlang/erx_sae_peer.erl
+  TESTS = %w[test/erlang/erx_wifi_join_tests.erl test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl
              test/erlang/apps/erx_wifi_fake_test/src/erx_wifi_air.erl
              test/erlang/apps/erx_wifi_fake_test/src/erx_bwfm_fake_bytes.erl].freeze
   ROOT = File.expand_path('../..', __dir__)

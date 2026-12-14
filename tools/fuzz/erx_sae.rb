@@ -14,9 +14,9 @@ require_relative '../lib/erx/fuzz_warm'
 # docs/design-wifi.md, "Untrusted input"): mutated commits, confirms and token requests
 # from a hostile access point are dropped, end the exchange or are taken as erx_sae's
 # contract says, never a crash. Its seeds are the genuine frames of
-# test/erlang/erx_sae_peer.erl's access point, made at run time. Compiled from source with
-# every module it calls (Erx::FuzzWarm.closure) and run on stock's emulator (ERX_ERL and
-# ERX_ERLC, the oracle's). It runs the sources as they are, then, for each seeded fault,
+# test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl's access point, made at run time.
+# Compiled from source with every module it calls (Erx::FuzzWarm.closure) and run on
+# stock's emulator (ERX_ERL and ERX_ERLC, the oracle's). It runs the sources as they are, then, for each seeded fault,
 # the sources with the fault planted at its erx-seed marker, which must fail with the
 # verdict the fault breaks: a crash for the extension element's length bound by the frame
 # dropped, and the broken property for the reflection check removed.

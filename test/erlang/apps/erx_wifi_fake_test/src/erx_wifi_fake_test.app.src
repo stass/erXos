@@ -5,15 +5,16 @@
 %% its air (docs/design-wifi.md, "The fake chip and its air"), the card model they run in,
 %% the `virt` test image's stand-in SDIO host over it, and the fault plans the fakes ask.
 %% Its applications are those that run where it runs; the air derives its keys with
-%% crypto and erx_wifi's and erx_wifi_client's WPA modules, and its network
+%% crypto and erx_wifi's and erx_wifi_client's WPA modules, and its WPA3 access point's
+%% SAE with erx_sae_peer, the tests' SAE model, and its network
 %% (erx_wifi_air_net) builds its answers with erx_net's codecs, which its boot script loads
 %% and none of which it starts. Hosted mode's tests compile the same modules; only a
 %% test image's storage domain boot script boots the application.
 {application, erx_wifi_fake_test,
  [{description, "erXos test: the fake WiFi chip, its scripted air and the stand-in SDIO host"},
   {vsn, "1"},
-  {modules, [erx_bwfm_fake, erx_bwfm_fake_bytes, erx_fault_plan, erx_sdio_fake_card, erx_sdio_fake_host,
-             erx_wifi_air, erx_wifi_air_net, erx_wifi_fake_test_app]},
+  {modules, [erx_bwfm_fake, erx_bwfm_fake_bytes, erx_fault_plan, erx_sae_peer, erx_sdio_fake_card,
+             erx_sdio_fake_host, erx_wifi_air, erx_wifi_air_net, erx_wifi_fake_test_app]},
   {registered, [erx_wifi_fake_test_app]},
   {mod, {erx_wifi_fake_test_app, []}},
   {applications, [kernel, stdlib, erx, erx_blk]}]}.

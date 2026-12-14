@@ -578,7 +578,7 @@ while the holder works. While the holder
 computes the keys of one peer commit, any other commit is dropped, so
 the station confirms only over the commit whose key it asked for.
 `erx_sae` is built, and runs in its tests against a test-only holder
-and access point (`test/erlang/erx_sae_peer.erl`) that do the
+and access point (`test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl`) that do the
 arithmetic on integers.
 
 The secret half cannot: elliptic-curve arithmetic on Erlang integers

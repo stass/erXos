@@ -9,12 +9,12 @@ require_relative '../fixtures/erlang_build'
 
 # erx_sae, SAE's exchange in the join machine (docs/design-wifi.md, "SAE and protected
 # management frames" and "Verification"): its EUnit cases on stock's emulator, Annex
-# J.10's vectors and whole exchanges against test/erlang/erx_sae_peer.erl's holder and
-# access point among them, then the same cases against an erx_sae with one seeded fault
-# each, which must fail the case named for it.
+# J.10's vectors and whole exchanges against the holder and access point of
+# test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl among them, then the same cases against
+# an erx_sae with one seeded fault each, which must fail the case named for it.
 class ErxSaeTest < Minitest::Test
   SAE = 'erlang/apps/erx_wifi/src/erx_sae.erl'
-  TESTS = %w[test/erlang/erx_sae_tests.erl test/erlang/erx_sae_peer.erl].freeze
+  TESTS = %w[test/erlang/erx_sae_tests.erl test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
   Seed = Data.define(:fault, :anchor, :replacement, :failure)

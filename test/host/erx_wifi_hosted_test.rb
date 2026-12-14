@@ -24,7 +24,7 @@ class ErxWifiHostedTest < Minitest::Test
              test/erlang/apps/erx_wifi_fake_test/src/erx_fault_plan.erl
              test/erlang/apps/erx_wifi_fake_test/src/erx_wifi_air.erl
              test/erlang/apps/erx_wifi_fake_test/src/erx_wifi_air_net.erl
-             test/erlang/erx_sae_peer.erl
+             test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl
              test/erlang/stand_in/erx_device.erl
              test/erlang/stand_in/erx_irq_line.erl].freeze
   # The stand-ins stock's emulator needs: erx_log's, and erx_bytes's in Erlang for the

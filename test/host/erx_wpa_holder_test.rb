@@ -19,7 +19,7 @@ class ErxWpaHolderTest < Minitest::Test
   DEV = 'erlang/apps/erx_wifi/src/erx_wifi_keys_dev.erl'
   FACET = 'erlang/apps/erx_wifi/src/erx_wpa_admin_facet.erl'
   TESTS = %w[test/erlang/erx_wpa_holder_tests.erl test/erlang/erx_wpa_admin_facet_tests.erl
-              test/erlang/erx_sae_peer.erl].freeze
+              test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
   # The tree's crypto, built once for every case of the run and removed at its end.

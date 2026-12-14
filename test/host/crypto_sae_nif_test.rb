@@ -20,7 +20,7 @@ class CryptoSaeNifTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   CRYPTO = SaeCrypto::CRYPTO
   EC = 'c_src/ec.c'
-  TESTS = %w[test/erlang/crypto_sae_tests.erl test/erlang/erx_sae_peer.erl].freeze
+  TESTS = %w[test/erlang/crypto_sae_tests.erl test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl].freeze
   RETRY = "case SAE_RETRY:\n        return enif_make_atom(env, \"retry\");"
 
   def test_eunit_cases_pass

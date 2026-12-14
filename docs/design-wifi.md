@@ -4247,7 +4247,7 @@ there ([Decisions](#decisions), 4).
     are `erx_wpa_secret`'s and the KCK and PMK the holder's KDF in
     `erx_wpa_arith`; PT and PWE, which the host's OTP cannot compute
     without the NIF, and keyseed, which no answer carries, are held to
-    `test/erlang/erx_sae_peer.erl`, the tests' SAE model, and reported
+    `test/erlang/apps/erx_wifi_fake_test/src/erx_sae_peer.erl`, the tests' SAE model, and reported
     as such. No erXos code uses the PMKID, which is not
     compared;
   * *the repeated message 3*: erXos answers each copy with a message 4
