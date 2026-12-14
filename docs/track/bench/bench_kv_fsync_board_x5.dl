@@ -1,15 +1,18 @@
-item(id: :bench_kv_fsync_board_x5, title: "kv-fsync on the board is 4.7 times Linux's", severity: :medium) {
+item(id: :bench_kv_fsync_board_x5, title: "kv-fsync on the board is 3.5 times Linux's", severity: :medium) {
   serves(criterion: "bench").
   body(text: """
-    On the Pi 4 the bench row `erl.kv-fsync` takes 28.84 ms [28.84 .. 29.10] against Linux's 6.095 ms,
-    a ratio of 4.73 (5.01 with the console loop's 30.54 ms). A sample is about 21.7 ms of SD writes (11.16
-    writes at 1.95 ms), 7 ms of the volume's own work and 3 ms elsewhere. The legs are
-    `sd_write_busy_per_write`, `sd_pio_per_sector_interrupts`, `sd_cmd13_after_write`,
+    On the Pi 4 the bench row `erl.kv-fsync` takes 21.50 ms [21.50 .. 21.76] against Linux's 6.095 ms,
+    a ratio of 3.53. A sample is about 11.9 ms of SD writes (6.096 writes at 1.95 ms, computed) and
+    about 9.6 ms by subtraction. The legs are `sd_write_busy_per_write`,
+    `sd_pio_per_sector_interrupts` (with `sd_bus_high_speed`, as one change), `sd_cmd13_after_write`,
     `f2fs_checkpoint_core_step_board`, `f2fs_volume_core_steps_board`,
-    `bench_kv_fsync_dets_growth_sample` and `bench_kv_fsync_worst_sample`; each leg's decision and a
-    re-run of the row settle this item. The records are
-    ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-same-session/README.md (erxos-history commit
-    a28d9638) and ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md (erxos-history commit fd989cb8).
+    `bench_kv_fsync_dets_growth_sample`, `bench_kv_fsync_worst_sample` and
+    `bench_kv_fsync_board_flushes`; each leg's decision and a re-run of the row settle this item.
+    The records are ~/erxos-history/bench-investigations/2026-12-15-kv-fsync-write-buffer/README.md (erxos-history
+    commit 883cc22f),
+    ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-same-session/README.md (erxos-history
+    commit a28d9638) and ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-legs-2/README.md
+    (erxos-history commit fd989cb8).
     """).
   see(target: "docs/track/bench/bench_kv_fsync_board_x9.dl").
 }

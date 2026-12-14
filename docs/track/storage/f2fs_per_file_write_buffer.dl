@@ -40,4 +40,5 @@ item(id: :f2fs_per_file_write_buffer, title: "F2FS: build dirty file blocks, so 
     """).
   see(target: "docs/design-f2fs.md#dirty-file-blocks").
   see(target: "docs/design-f2fs.md#performance").
+  closed(as: :done, note: "landed at 103aa7b625; on the Pi 4 kv-fsync makes 6.096 SD writes, 6.144 blocks and 4.008 flushes a sample against the design's 6, 8 and 4, and the row falls from 28.84 to 21.50 ms (record ~/erxos-history/bench-investigations/2026-12-15-kv-fsync-write-buffer/README.md, erxos-history commit 883cc22f; the counting tests, property rows and unit rows are the landing's gate)").
 }

@@ -1,17 +1,14 @@
-item(id: :bench_kv_fsync_board_extra_writes, title: "kv-fsync on the board issues 11.2 SD writes a sample where the design counts 6", severity: :medium) {
+item(id: :bench_kv_fsync_board_extra_writes, title: "kv-fsync on the board issues 6.10 SD writes a sample where Linux issues 5.28", severity: :low) {
   serves(criterion: "bench").
-  needs(on: :f2fs_per_file_write_buffer).
   body(text: """
-    The board's kv-fsync sample issues 11.16 SD writes: 7 data writes and 4 record writes. Six of
-    the data writes are dets's write calls, one each (block 0 twice and block 2 three times a
-    sample, each its own one-block request); the seventh is the board-only write of
-    f2fs_kv_fsync_board_extra_write. QEMU makes 10.2 for the same calls. With design-f2fs.md's
-    dirty file blocks the design counts 6 requests a sample (per fsync one data run, a pre-image
-    and a commit block), against Linux's 5.28 (4724 B on average). Settled by the board's row re-run once
-    f2fs_per_file_write_buffer lands. The records are
-    ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-write-kinds/README.md (erxos-history
-    commit b3ac80c5) and ~/erxos-history/bench-investigations/2026-12-13-kv-fsync-board/README.md
-    (erxos-history commit 0c3eb523); Linux's figure is in
+    The board's kv-fsync sample issues 6.096 SD writes, 0.10 of them checkpoints, and 6.144 blocks;
+    Linux issues 5.28 writes (4724 B on average) for the same bytes. The 0.82 writes over Linux's
+    are each fsync's three one-block requests against Linux's 2.64, and the checkpoints. Settled by
+    deciding whether a record's blocks may go out in fewer requests: the pre-image and the commit
+    block are separated by a flush, and whether the data block and the pre-image could be one
+    request is not read. The records are
+    ~/erxos-history/bench-investigations/2026-12-15-kv-fsync-write-buffer/README.md (erxos-history
+    commit 883cc22f) and, for Linux's figure,
     ~/erxos-history/bench-investigations/2026-12-14-kv-fsync-linux-writes/README.md (erxos-history
     commit e539ff9d).
     """).

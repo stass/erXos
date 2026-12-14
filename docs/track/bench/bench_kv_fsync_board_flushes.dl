@@ -1,0 +1,14 @@
+item(id: :bench_kv_fsync_board_flushes, title: "kv-fsync on the board makes 4 flushes a sample where Linux makes none", severity: :low) {
+  serves(criterion: "bench").
+  body(text: """
+    The board's kv-fsync sample makes 4.008 flushes where Linux makes none on the same write-through
+    card (cache off). The cost of a flush with the cache off, and whether the device layer can skip
+    it when the card holds nothing back, is not measured. Settled by timing the flush calls in a
+    counter build (count, total and longest) on this loop and reading what each sends the card.
+    The row's 15.4 ms gap to Linux is the ceiling: the flushes are a part of the 9.6 ms outside SD
+    writes or of the SD time, which the record does not split. The record is
+    ~/erxos-history/bench-investigations/2026-12-15-kv-fsync-write-buffer/README.md (erxos-history
+    commit 883cc22f).
+    """).
+  see(target: "docs/track/bench/bench_kv_fsync_board_x5.dl").
+}
